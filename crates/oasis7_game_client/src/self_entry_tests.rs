@@ -152,6 +152,15 @@ fn write_http(stream: &mut TcpStream, status: u16, value: &Value, cookie: Option
     stream.write_all(&bytes).unwrap();
 }
 
+fn write_world_response<T: Serialize>(stream: &mut TcpStream, signed: &T) {
+    write_http(
+        stream,
+        200,
+        &json!({"api_version": 2, "ok": true, "world_response": signed}),
+        None,
+    );
+}
+
 struct SeededSelfDir {
     root: TempRoot,
     seal: machine_seal::MachineSeal,
@@ -698,12 +707,7 @@ fn self_goal_blocks_when_unsettled_operation_store_write_original_exists() {
                     &service_priv,
                 )
                 .unwrap();
-                write_http(
-                    &mut stream,
-                    200,
-                    &json!({"api_version":2,"ok":true,"world_response":signed}),
-                    None,
-                );
+                write_world_response(&mut stream, &signed);
             } else if path.ends_with("/entry-owner/control") {
                 *owner_calls_srv.lock().unwrap() += 1;
                 panic!("self_goal must not call owner control when unsettled originals exist");
@@ -819,12 +823,7 @@ fn self_goal_prepares_publishes_verifies_and_atomically_updates_active_fence() {
                             &service_priv,
                         )
                         .unwrap();
-                        write_http(
-                            &mut stream,
-                            200,
-                            &json!({"api_version":2,"ok":true,"world_response":signed}),
-                            None,
-                        );
+                        write_world_response(&mut stream, &signed);
                     }
                     EntryOwnerOperationV1::Lookup(lookup) => {
                         let outcome = if published {
@@ -857,12 +856,7 @@ fn self_goal_prepares_publishes_verifies_and_atomically_updates_active_fence() {
                             &service_priv,
                         )
                         .unwrap();
-                        write_http(
-                            &mut stream,
-                            200,
-                            &json!({"api_version":2,"ok":true,"world_response":signed}),
-                            None,
-                        );
+                        write_world_response(&mut stream, &signed);
                     }
                     EntryOwnerOperationV1::Submit(submit) => {
                         published = true;
@@ -896,6 +890,14 @@ fn self_goal_prepares_publishes_verifies_and_atomically_updates_active_fence() {
                                 .executor_public_key,
                             executor_pk
                         );
+                        let pub_receipt = serde_json::to_value(
+                            oasis7_client_api::legacy_task_results::PublishReceipt {
+                                task_id: current_task.task_id.clone(),
+                                task_revision: current_task.task_revision,
+                                goal_reference: current_task.active_goal_reference.clone().unwrap(),
+                            },
+                        )
+                        .unwrap();
                         let intent_resp: IntentResponse<Value> = IntentResponse {
                             terminal_recovery_authority: None,
                             formal_profile: None,
@@ -904,7 +906,7 @@ fn self_goal_prepares_publishes_verifies_and_atomically_updates_active_fence() {
                             correlation: submit.correlation.clone(),
                             outcome: IntentOutcome::Committed {
                                 commit: Box::new(commit_ref(11)),
-                                receipt: json!({"status": "committed"}),
+                                receipt: pub_receipt,
                             },
                         };
                         let signed = ws::sign_service_response(
@@ -914,12 +916,7 @@ fn self_goal_prepares_publishes_verifies_and_atomically_updates_active_fence() {
                             &service_priv,
                         )
                         .unwrap();
-                        write_http(
-                            &mut stream,
-                            200,
-                            &json!({"api_version":2,"ok":true,"world_response":signed}),
-                            None,
-                        );
+                        write_world_response(&mut stream, &signed);
                     }
                     EntryOwnerOperationV1::ReadGoal(req) => {
                         let resp = CurrentGoalResponse {
@@ -936,12 +933,7 @@ fn self_goal_prepares_publishes_verifies_and_atomically_updates_active_fence() {
                             &service_priv,
                         )
                         .unwrap();
-                        write_http(
-                            &mut stream,
-                            200,
-                            &json!({"api_version":2,"ok":true,"world_response":signed}),
-                            None,
-                        );
+                        write_world_response(&mut stream, &signed);
                         break;
                     }
                     _ => panic!("unexpected owner operation"),

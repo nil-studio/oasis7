@@ -587,7 +587,7 @@ fn verify_zero_unsettled_write_originals(
     )?;
     let originals = client.state.list_write_originals()?;
     for original in &originals {
-        let response = client.poll_original(original).map_err(|_| {
+        let response = client.lookup_typed(original).map_err(|_| {
             "blocked: unable to confirm OperationStore write original settlement before self-goal"
                 .to_owned()
         })?;

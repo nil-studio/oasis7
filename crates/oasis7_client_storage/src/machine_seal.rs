@@ -220,6 +220,7 @@ mod tests {
     #[test]
     fn machine_seal_rejects_symlink_state_dir_and_symlink_seal_file() {
         let root = temp_dir("symlink");
+        std::fs::create_dir(&root.0).unwrap();
         let real_dir = root.0.join("real");
         let _ = load_or_create(&real_dir).unwrap();
 
