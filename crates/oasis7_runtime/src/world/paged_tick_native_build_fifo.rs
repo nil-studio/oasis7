@@ -106,7 +106,8 @@ where
                 ctx.charge_work(2, 0)?;
                 if !matches!(
                     &front.original.action,
-                    Action::BuildFactory { .. }
+                    Action::WorldServiceIntent { .. }
+                        | Action::BuildFactory { .. }
                         | Action::ScheduleRecipe { .. }
                         | Action::MaintainFactory { .. }
                         | Action::PauseFactoryProduction { .. }

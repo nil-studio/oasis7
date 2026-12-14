@@ -159,6 +159,19 @@ where
         let production = self.production_context(front)?;
         let mut routes = SettledEventRoutes::Original;
         let published = match &selected.action {
+            // This terminal error belongs after Rule and its fees. Only the
+            // canonical replicated driver may execute a service intent.
+            Action::WorldServiceIntent { .. } => {
+                return self.contribute(|ctx| {
+                    super::governance::reject_ordinary(
+                        crate::world::governance_authorization::GovernanceGateFailure::Ordinary(
+                            crate::world::event_processing::SERVICE_ADMISSION_REQUIRED,
+                        ),
+                        maximum,
+                        ctx,
+                    )
+                });
+            }
             Action::MoveAgent { .. } => {
                 let Some(prepared) = settled.movement.take() else {
                     return self.contribute(|_| {
