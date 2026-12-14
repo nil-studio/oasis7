@@ -20,11 +20,15 @@ where
         &self,
         maximum: usize,
     ) -> Result<(), PagedActionError> {
-        if self.base.capability_grants_v2.is_empty() && self.commands.updates.grants.is_empty() {
-            return Ok(());
+        // Planning already holds the control loan. Verify the identical
+        // read-only prefix immediately after it returns and before publishing
+        // either a successful plan or a business rejection.
+        if self.manifest_root_pending.get() {
+            self.commands
+                .check_manifest_root(self.base, self.control, maximum)?;
+            self.manifest_root_pending.set(false);
         }
-        self.commands
-            .check_manifest_root(self.base, self.control, maximum)
+        Ok(())
     }
 
     pub(in super::super) fn with_manifest_caps<T>(
@@ -42,7 +46,7 @@ where
                 .map_or(self.base.capability_authorization_root.as_str(), |r| {
                     r.value.as_str()
                 }),
-            // Only grant rows are read here. The root check above includes receipts.
+            // Only grant rows are read here. The publication check includes receipts.
             closures: &[],
         };
         let view = CommandReadView::staged(self.base, self.commands.stage.as_ref(), Some(prefix));
@@ -65,6 +69,7 @@ where
             let Some(encoded) = view.grant(cap) else {
                 return self.base.validate_module_cap_at(cap, now);
             };
+            self.manifest_root_pending.set(true);
             let mut check = || -> Result<(), StageError> {
                 let mut work = IndexedAuthorityWork::<R, W, C>::for_manifest(ctx, maximum);
                 let grant = work.decode(encoded, "v2 capability grant is malformed")?;

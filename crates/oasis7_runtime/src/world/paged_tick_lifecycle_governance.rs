@@ -341,12 +341,12 @@ where
         self.ensure_tick_journal_stage()?;
         let selected = self.admitted_rule_action(front, &settled)?;
         let action_id = front.original.id;
-        self.check_manifest_root(maximum)?;
         let release = match self
             .contribute(|ctx| self.prepare_release(action_id, &selected.action, maximum, ctx))?
         {
             Ok(value) => value,
             Err(event) => {
+                self.check_manifest_root(maximum)?;
                 let result = self.publish_industry_denial(front, event, maximum)?;
                 return Ok(Some((result, settled.into_origin())));
             }
@@ -368,6 +368,7 @@ where
                 ctx,
             )
         })?;
+        self.check_manifest_root(maximum)?;
         let event = match decision {
             Err(reason) => reason,
             Ok(Plan {

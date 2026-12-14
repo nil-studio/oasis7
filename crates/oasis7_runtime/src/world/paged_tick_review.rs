@@ -479,11 +479,9 @@ where
         let selected = self.admitted_rule_action(front, &settled)?;
         self.ensure_tick_journal_stage()?;
         let id = front.original.id;
-        if matches!(&selected.action, Action::ModuleReleaseShadow { .. }) {
-            self.check_manifest_root(maximum)?;
-        }
         let (event, fee, retained) =
             self.contribute(|ctx| self.decide_review(id, &selected.action, maximum, ctx))?;
+        self.check_manifest_root(maximum)?;
         if matches!(event.value(), DomainEvent::ActionRejected { .. }) {
             let result = self.publish_industry_denial(front, event, maximum)?;
             return Ok(Some((result, settled.into_origin())));

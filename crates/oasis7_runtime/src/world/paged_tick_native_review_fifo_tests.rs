@@ -582,3 +582,30 @@ fn first_registration_validates_v2_at_the_candidate_tick() {
         });
     }
 }
+
+#[test]
+fn only_a_consumed_manifest_grant_requires_the_current_authorization_root() {
+    for required in [false, true] {
+        let (mut source, mut manifest) = lifecycle::fixture(0);
+        let id = crate::tests::seed_expired_requirement(&mut source);
+        source.refresh_capability_authorization_root().unwrap();
+        if required {
+            manifest.required_caps.push(id);
+        }
+        source.submit_action(lifecycle::install(manifest));
+        with_phase(source, no_stop, |mut phase, worker| {
+            let control = phase.frame.control;
+            let commands = &mut phase.frame.commands;
+            commands
+                .refresh_root(phase.frame.base, control, MAX)
+                .unwrap();
+            // An unrelated root mismatch must not suppress an ordinary install.
+            commands.root.as_mut().unwrap().value.clear();
+            let result = phase.drain_native_fifo(worker, MAX);
+            assert_eq!(result.is_err(), required);
+            if required {
+                assert_aborted(control);
+            }
+        });
+    }
+}
