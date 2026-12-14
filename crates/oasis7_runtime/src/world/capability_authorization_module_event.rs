@@ -360,6 +360,8 @@ impl Domain {
                         | crate::DomainEvent::ModuleReleaseRolesBound { .. }
                         | crate::DomainEvent::ModuleReleaseAttested { .. }
                         | crate::DomainEvent::ModuleReleaseRoleApproved { .. }
+                        | crate::DomainEvent::ModuleReleaseApplied { .. }
+                        | crate::DomainEvent::ModuleReleaseShadowed { .. }
                         | crate::DomainEvent::ModuleReleaseRejected { .. }
                 )
             ),

@@ -125,10 +125,21 @@ where
                         | Action::ValidateProduct { .. }
                         | Action::DeployModuleArtifact { .. }
                         | Action::CompileModuleArtifactFromSource { .. }
+                        | Action::ModuleReleaseApply { .. }
+                        | Action::ModuleReleaseApplyWithFinality { .. }
+                        | Action::InstallModuleFromArtifact { .. }
+                        | Action::InstallModuleFromArtifactWithFinality { .. }
+                        | Action::InstallModuleToTargetFromArtifact { .. }
+                        | Action::InstallModuleToTargetFromArtifactWithFinality { .. }
+                        | Action::UpgradeModuleFromArtifact { .. }
+                        | Action::UpgradeModuleFromArtifactWithFinality { .. }
+                        | Action::RollbackModuleInstance { .. }
+                        | Action::RollbackModuleInstanceWithFinality { .. }
                         | Action::ModuleReleaseSubmit { .. }
                         | Action::ModuleReleaseSubmitAttestation { .. }
                         | Action::ModuleReleaseApproveRole { .. }
                         | Action::ModuleReleaseBindRoles { .. }
+                        | Action::ModuleReleaseShadow { .. }
                         | Action::ModuleReleaseReject { .. }
                         | Action::ListModuleArtifactForSale { .. }
                         | Action::RedeemPower { .. }
