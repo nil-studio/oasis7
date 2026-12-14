@@ -714,4 +714,122 @@ mod intent_session_recheck {
             );
         });
     }
+
+    fn batch_wire(cert: &SessionDelegationCert, seq: u64, expiry: u64, missing: bool) -> Vec<u8> {
+        use oasis7_proto::orthogonal_intent::{BlobKind, BlobRef};
+        let mut env = IntentEnvelope::decode(&signed_intent(cert, 90)).unwrap();
+        env.client_seq = seq;
+        env.max_tick_expiry = expiry;
+        if missing {
+            env.blob_refs
+                .push(BlobRef {
+                    cid: [11; 32],
+                    byte_len: 9,
+                    kind: BlobKind::Blueprint,
+                })
+                .unwrap();
+        }
+        env.sign(&SigningKey::from_bytes(&[90; 32])).unwrap();
+        env.encode().unwrap()
+    }
+
+    #[test]
+    fn batch_authenticates_expired_and_live_originals_after_the_same_registration() {
+        use oasis7_cas::{LocalCasStore, verified_retention::VerifiedAssetScope};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let world = base();
+        let cert = certificate(&world, 72, 0);
+        let register = cert.encode();
+        let revoked = revoke(&cert);
+        let first = batch_wire(&cert, 1, 0, true);
+        with_writer(&world, None, |writer| {
+            for case in [
+                "live",
+                "expired",
+                "gap",
+                "repeat",
+                "signature",
+                "missing",
+                "revoked",
+                "wrong scope",
+                "limit",
+                "trailing",
+            ] {
+                let dir = std::env::temp_dir().join(format!(
+                    "o7-batch-admission-{}-{}",
+                    std::process::id(),
+                    NEXT.fetch_add(1, Ordering::Relaxed)
+                ));
+                with_unchanged_live_owner(
+                    &world,
+                    || false,
+                    |frame, memory| {
+                        let mut id = cert.world_id;
+                        if case == "wrong scope" {
+                            id[0] ^= 1;
+                        }
+                        let scope =
+                            VerifiedAssetScope::create_new(LocalCasStore::new(&dir), memory, id)
+                                .unwrap();
+                        if case == "expired" {
+                            scope.require_recovery();
+                        }
+                        let seq = match case {
+                            "gap" => 3,
+                            "repeat" => 1,
+                            _ => 2,
+                        };
+                        let mut second = batch_wire(
+                            &cert,
+                            seq,
+                            u64::from(case != "expired"),
+                            case == "missing" || case == "expired",
+                        );
+                        if case == "signature" {
+                            *second.last_mut().unwrap() ^= 1;
+                        }
+                        if case == "trailing" {
+                            second.push(0);
+                        }
+                        let auth = [
+                            SessionAuthorityOriginal::Register(&register),
+                            SessionAuthorityOriginal::Revoke(&revoked),
+                        ];
+                        let auth = &auth[..1 + usize::from(case == "revoked")];
+                        let mut wires = vec![first.as_slice(), second.as_slice()];
+                        if case == "limit" {
+                            wires.resize(128, &second);
+                        }
+                        let result =
+                            frame.admit_stage_s1_batch(writer, auth, &wires, &scope, LIMIT);
+                        if matches!(case, "live" | "expired") {
+                            let batch = result.unwrap();
+                            assert!(std::ptr::eq(batch.parent, writer.tip()));
+                            assert_eq!(batch.ordered.len(), 2);
+                            for (index, row) in batch.ordered.iter().enumerate() {
+                                assert_eq!(row.ordinal as usize, index + 1);
+                                assert_eq!(row.envelope.client_seq, index as u64 + 1);
+                                assert_eq!(row.intent.signed_bytes, wires[index]);
+                                assert_eq!(row.starting_spend, 0);
+                            }
+                            assert_eq!(
+                                batch.lease.as_ref().map(|l| l.references()),
+                                (case == "live").then_some(&BlobRefList::default())
+                            );
+                            drop(batch);
+                            assert!(
+                                frame
+                                    .admit_stage_s1_batch(writer, &[], &wires, &scope, LIMIT)
+                                    .is_err()
+                            );
+                        } else {
+                            assert!(result.is_err(), "{case}");
+                        }
+                        assert_aborted(frame);
+                    },
+                );
+                std::fs::remove_dir_all(dir).unwrap();
+            }
+        });
+    }
 }
