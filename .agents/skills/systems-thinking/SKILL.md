@@ -40,19 +40,21 @@ file_names:
 4. **二阶演进扇出推演（Second-Order Evolution Check）**
    - 推演“后续新增一个同类 crate / binary / feature / workflow job 或负载翻倍”时会发生什么：若仍需开发者记得同步第 2 处影子列表，或被迫先提过渡白名单微 PR，说明方案仍停留在症状层，须退回第 3 步收敛单一真源或单调边界不变量。
 
-## 3. 范围收口、三段式切片与反模式红线
+## 3. 范围收口、三步因果顺序与反模式红线
 
 ### 3.1 与最小完整变更对齐
 
 系统性思维的目标是用**更干净的机制消灭重复修补**，而非借机做无边界重构。按 [最小完整变更](../../../doc/engineering/workflow/source-of-truth.md#minimal-complete-change) 与 [设计检查与修复](../../../doc/engineering/workflow/source-of-truth.md#root-cause-design-check) 核对设计契约：设计本身存在漏洞时，先修订受影响的设计文档，再同步落地不变量实现与回归测试；改动范围收敛在支撑该结构不变量所需的最小职责集内。涉及高风险跨模块边界重划时，衔接 [reviewing-architecture-design](../reviewing-architecture-design/SKILL.md)。
 
-### 3.2 跨切片结构治理的三段式收口顺序
+### 3.2 结构治理的三步因果顺序与拆单边界
 
-当根因治理超出单 PR 切片预算或横跨受信基线/运行环时，按 [范围变化的处置](../../../doc/engineering/workflow/source-of-truth.md#task-scope-change) 拆分为有序闭环切片，严禁只合入临时止血却把过渡分支永久留在主干：
+完整结构收口包含三个因果步骤，**默认在同一 PR 内连续完成**（切勿把本可单 PR 原子交付并同步删除旧特判的改动机械拆成多个 PR）：
 
-1. **前置承接与容量止血**：先加固目标反馈环的资源上界、并发度或兼容读端，确保切流后不发生 OOM、I/O 争抢或混合版本断裂；
-2. **核心不变量与权威派生切流**：落地编译期/规划期硬锁、从权威 Schema 派生的路由逻辑及快速显影检查；
-3. **清退旧特判与过渡存量**：在同一任务周期内删除旧单例黑名单、暗态隔离分支与过时口诀，并用反证单测锁定边界（必要时衔接 [engineering-asset-review](../engineering-asset-review/SKILL.md) 清扫跨模块残留）。
+1. **前置承接与容量止血**：确认或加固目标反馈环的资源上界、并发度与兼容读端，确保切流后不发生 OOM、I/O 争抢或混合版本断裂；
+2. **核心不变量与权威派生切流**：落地编译期/规划期/产物层硬锁、从权威 Schema 派生的路由逻辑及快速显影检查；
+3. **清退旧特判与过渡存量**：按 [退役收口规则](../../../doc/engineering/workflow/pr-slicing-and-circuit-breaker.md#transitional-code-and-cutover-retirement) 同步删除已替代的单例黑名单、暗态隔离分支与过时口诀，并用反证单测锁定边界（跨模块残留清扫可衔接 [engineering-asset-review](../engineering-asset-review/SKILL.md)）。
+
+是否拆分为多个 PR 严格按 [小而完整的 PR](../../../doc/engineering/workflow/source-of-truth.md#small-complete-pr) 与 [范围变化的处置](../../../doc/engineering/workflow/source-of-truth.md#task-scope-change) 判定：仅当超出单片行数/Crate/架构环硬边界（如 `Cutover <= 600` 行无法同时容纳大规模旧代码拆除）、需先行解除真实下游容量阻塞，或确实触及 `policy_sha` `FIXED_TESTS`/分步生效兼容契约时，才按上述顺序拆为紧邻闭环切片，并在同一任务周期内清退过渡分支。
 
 ### 3.3 四条反模式红线
 
@@ -83,5 +85,5 @@ file_names:
 
 - 把“最小变更”机械理解为“改动字符数最少”，在同一脆弱接缝连续叠加第 2、第 3 个单例特判或字符串修补，导致变更放大与未知连带断裂。
 - 只看见快环耗时下降，未核验被转移负载在慢环或下游共享池的内存/I/O/并发预算，引发延迟环 OOM 或超时雪崩。
-- 把“系统性修复”膨胀成无边界大重写，突破单 PR 切片职责与环跨度约束，或未修订失配设计文档就直接硬改实现。
+- 把“系统性修复”膨胀成无边界大重写，或把本可单 PR 原子交付并同步清理旧开关的改动机械拆成多单。
 - 上线新结构机制后遗留旧黑名单、过渡开关或过时文档口诀未清退，造成新旧规则并存干扰后续判断。
