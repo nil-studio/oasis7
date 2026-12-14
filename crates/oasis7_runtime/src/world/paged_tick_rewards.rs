@@ -1,4 +1,5 @@
 //! Paid node reward writes share balances with redemption, industry and OC.
+use super::super::resource_transfer::{power_input, reward_electricity};
 use super::*;
 use crate::{
     MAIN_TOKEN_TREASURY_BUCKET_NODE_SERVICE_REWARD as BUCKET,
@@ -7,7 +8,6 @@ use crate::{
     NodeRewardMintRecord as Mint, NodeSettlement, ProtocolPowerReserve as Reserve,
     SystemOrderPoolBudget as Budget, World,
 };
-use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_proto::memory_budget::requested_btree_bytes;
 use oasis7_world_state::world::{
     node_points_settlement_publication::{SettlementDelta, SettlementRead},
@@ -35,7 +35,7 @@ fn mint_size(m: &Mint) -> Result<usize> {
 }
 
 enum Change {
-    Settlement(SettlementDelta),
+    Settlement(Box<SettlementDelta>),
     Burn {
         balance: Node,
         reserve: Reserve,
@@ -97,7 +97,7 @@ impl StarterRows<'_> {
         }
         let state = self.base;
         let rows = &self.rewards;
-        let mut bytes = 16384;
+        let mut bytes = 16384 + size_of::<SettlementDelta>();
         let mut text = 0;
         let mut n = 1;
         ctx.charge_work(128, size_of::<Action>() as u64)?;
@@ -247,6 +247,7 @@ impl StarterRows<'_> {
         selected: &ActionEnvelope,
         world: &World,
         agents: &AgentRows<'_>,
+        commanded: &BTreeMap<String, oasis7_world_state::state::CommandAgentResourceUpdate>,
         maximum: usize,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<(OwnedTickDomainEvent, Change, MemoryReservation)> {
@@ -284,7 +285,10 @@ impl StarterRows<'_> {
                     mint_records,
                     &mut delta,
                 );
-                (event, delta.map_or(Change::Reject, Change::Settlement))
+                (
+                    event,
+                    delta.map_or(Change::Reject, |d| Change::Settlement(Box::new(d))),
+                )
             }
             Action::RedeemPower {
                 node_id,
@@ -321,11 +325,7 @@ impl StarterRows<'_> {
                         .nonces
                         .get(node_id)
                         .or_else(|| state.node_redeem_nonces.get(node_id)),
-                    electricity: agents.latest_actor_stock(
-                        target_agent_id,
-                        ResourceKind::Electricity,
-                        ctx,
-                    )?,
+                    electricity: reward_electricity(agents, commanded, target_agent_id, ctx)?,
                 };
                 let event = world.decide_power(
                     &read,
@@ -495,9 +495,23 @@ where
         maximum: usize,
     ) -> Result<Option<(PublishedActionResult, RuleActionOrigin<'front>)>> {
         let selected = self.admitted_rule_action(front, &settled)?;
+        self.ensure_tick_journal_stage()?;
+        let commanded = self
+            .commands
+            .stage
+            .as_ref()
+            .ok_or_else(invalid)?
+            .indexed_state_root_fields(self.control)?
+            .agent_resources;
         let (body, change, _fee) = self.contribute(|ctx| {
-            self.starter_claims
-                .reward_decision(selected, self.base, &self.agents, maximum, ctx)
+            self.starter_claims.reward_decision(
+                selected,
+                self.base,
+                &self.agents,
+                commanded,
+                maximum,
+                ctx,
+            )
         })?;
         if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
             self.publish_action_outcome(front, accepted, maximum)?;
@@ -509,6 +523,32 @@ where
         }
         let now = self.clock.time();
         let stage = self.commands.stage.as_mut().ok_or_else(invalid)?;
+        let stocks = if let Change::Burn { electricity, .. } = &change {
+            let commanded = stage
+                .indexed_state_root_fields(self.control)?
+                .agent_resources;
+            Some(self.control.with_io(|tx, _, _, ctx| {
+                tx.contribute(|tx| {
+                    ctx.charge_work(
+                        8,
+                        size_of::<oasis7_formal_protocol::incremental_execution::PreparedGuard>()
+                            as u64,
+                    )?;
+                    let input = power_input(
+                        &self.agents,
+                        commanded,
+                        (front.original.id, tx.guard()),
+                        body.value(),
+                        now,
+                        *electricity,
+                        ctx,
+                    )?;
+                    stage.prepare_native_power_stock(input, maximum, ctx)
+                })
+            })?)
+        } else {
+            None
+        };
         let index = stage.private_event_count();
         let cause = CausedBy::Action(front.original.id);
         let meta = TickEventMeta {
@@ -524,18 +564,24 @@ where
             })
         })?;
         let agents = &mut self.agents;
-        let id = stage.append_indexed_reward_using(control, front.original.id, event, |body| {
-            control.with_io(|tx, _, _, ctx| {
-                tx.contribute(|_| agents.route_mailbox_data(body, maximum, ctx))
-            })
-        })?;
+        let id = stage.append_indexed_reward_using(
+            control,
+            front.original.id,
+            event,
+            stocks,
+            |body| {
+                control.with_io(|tx, _, _, ctx| {
+                    tx.contribute(|_| agents.route_mailbox_data(body, maximum, ctx))
+                })
+            },
+        )?;
         normalize.apply();
         let tokens = &mut self.starter_claims;
         control.with_io(|tx, _, _, ctx| {
             tx.contribute(|_| {
                 match (&selected.action, change) {
                     (_, Change::Settlement(delta)) => {
-                        tokens.install_settlement(delta, maximum, ctx)?
+                        tokens.install_settlement(*delta, maximum, ctx)?
                     }
                     (
                         Action::RedeemPower {

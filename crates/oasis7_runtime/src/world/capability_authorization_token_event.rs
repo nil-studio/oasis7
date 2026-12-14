@@ -110,6 +110,7 @@ impl TrustedCommandStage<'_> {
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
         action_id: u64,
         event: OwnedTickEvent,
+        stocks: Option<PreparedNativeActorStocks>,
         route: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
     ) -> Result<u64, PagedActionError>
     where
@@ -125,17 +126,33 @@ impl TrustedCommandStage<'_> {
                 PagedActionError::Invalid("main token event work"),
             ));
         }
-        self.append_owned_module_event(
+        let id = self.append_owned_module_event(
             io,
             event,
             Domain::Reward(action_id),
-            |_, _| Ok(()),
+            |stage, event| match (&stocks, &event.body) {
+                (Some(stock), WorldEventBody::Domain(crate::DomainEvent::PowerRedeemed { .. })) => {
+                    stock.qualify(stage, io, action_id, event)
+                }
+                (
+                    None,
+                    WorldEventBody::Domain(
+                        crate::DomainEvent::PowerRedeemRejected { .. }
+                        | crate::DomainEvent::NodePointsSettlementApplied { .. },
+                    ),
+                ) => Ok(()),
+                _ => Err(PagedActionError::Invalid("reward stock mismatch")),
+            },
             |_, body| {
                 let WorldEventBody::Domain(body) = body else {
                     return Err(PagedActionError::Invalid("main token domain body"));
                 };
                 route(body)
             },
-        )
+        )?;
+        if let Some(stock) = stocks {
+            stock.install(self);
+        }
+        Ok(id)
     }
 }

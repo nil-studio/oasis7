@@ -245,3 +245,43 @@ fn saturated_cap_allocation_preserves_rank_and_finishes_in_one_pass() {
     assert_eq!(budget.node_credit_caps["a"], 1u64 << 63);
     assert_eq!(budget.node_credit_caps["b"], (1u64 << 63) - 1);
 }
+#[test]
+fn transfers_before_and_after_redemption_share_electricity_and_preserve_data() {
+    use crate::{AgentCell, agent_state::AgentState};
+    let (mut w, _) = setup();
+    for id in ["target", "other"] {
+        w.state.agents.insert(
+            id.into(),
+            AgentCell::new(AgentState::new(id, GeoPos::new(0, 0, 0)), 0),
+        );
+    }
+    w.set_agent_resource_balance("other", ResourceKind::Electricity, 8)
+        .unwrap();
+    w.set_agent_resource_balance("target", ResourceKind::Electricity, 0)
+        .unwrap();
+    w.set_agent_resource_balance("target", ResourceKind::Data, 9)
+        .unwrap();
+    w.mint_node_power_credits("node-a", 8).unwrap();
+    let send = |from: &str, to: &str, amount| Action::EmitResourceTransfer {
+        from_agent_id: from.into(),
+        to_agent_id: to.into(),
+        kind: ResourceKind::Electricity,
+        amount,
+    };
+    w.submit_action(send("other", "target", 3));
+    w.submit_action(redeem(1));
+    w.submit_action(send("target", "other", 5));
+    let last = w.submit_action(redeem(2));
+    compare(w, last, |prefix, _| {
+        let stock = &prefix.state.agents["target"].state.resources;
+        assert_eq!(stock.get(ResourceKind::Electricity), 2);
+        assert_eq!(stock.get(ResourceKind::Data), 9);
+        assert_eq!(
+            prefix.state.agents["other"]
+                .state
+                .resources
+                .get(ResourceKind::Electricity),
+            10
+        );
+    });
+}
