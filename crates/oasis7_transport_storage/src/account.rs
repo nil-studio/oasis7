@@ -18,15 +18,11 @@ enum Source {
 }
 #[cfg(target_os = "linux")]
 struct Credit {
-    parent: MemoryBudget,
     available: Mutex<Balance>,
 }
 #[cfg(target_os = "linux")]
-#[cfg_attr(not(any(test, debug_assertions)), repr(transparent))]
 struct Balance {
     free: OrdinaryReservation,
-    // Keep production control size and startup limits unchanged.
-    #[cfg(any(test, debug_assertions))]
     low: usize,
 }
 impl Account {
@@ -81,10 +77,8 @@ impl Account {
             available: total,
         })?;
         let value = Credit {
-            parent: parent.clone(),
             available: Mutex::new(Balance {
                 free: available,
-                #[cfg(any(test, debug_assertions))]
                 low: amount,
             }),
         };
@@ -104,7 +98,6 @@ impl Account {
     /// Direct parents have no fixed prepaid balance.
     // dark: #8602
     #[cfg(target_os = "linux")]
-    #[cfg(any(test, debug_assertions))]
     pub fn prepaid_remaining(&self) -> Option<(usize, usize)> {
         let Source::Prepaid(source) = &self.source else {
             return None;
@@ -165,10 +158,7 @@ impl Account {
                         requested: layout.size(),
                         available: bytes,
                     })?;
-                #[cfg(any(test, debug_assertions))]
-                {
-                    available.low = available.low.min(available.free.bytes());
-                }
+                available.low = available.low.min(available.free.bytes());
                 Ok(AllocationLease {
                     fee: Some(fee),
                     layout,
@@ -177,23 +167,32 @@ impl Account {
             }
         }
     }
-    fn parent(&self) -> &MemoryBudget {
+    // The immutable root lease came from the same Ordinary credit as
+    // the available balance. No second parent handle or nested lock.
+    pub(crate) fn same_parent(&self, other: &Self) -> bool {
         match &self.source {
-            Source::Parent(parent) => parent,
+            Source::Parent(parent) => other.uses_parent(parent),
             #[cfg(target_os = "linux")]
-            Source::Prepaid(source) => &source.parent,
+            Source::Prepaid(source) => other.funds(source.root_lease()),
         }
     }
-    pub(crate) fn same_parent(&self, other: &Self) -> bool {
-        self.parent().same_pool(other.parent())
+    fn funds(&self, lease: &AllocationLease) -> bool {
+        match &self.source {
+            Source::Parent(parent) => lease.uses_parent(parent),
+            #[cfg(target_os = "linux")]
+            Source::Prepaid(source) => source
+                .root_lease()
+                .fee
+                .as_ref()
+                .zip(lease.fee.as_ref())
+                .is_some_and(|(a, b)| a.same_pool(b)),
+        }
     }
     pub fn uses_parent(&self, parent: &MemoryBudget) -> bool {
         match &self.source {
             Source::Parent(actual) => actual.same_pool(parent),
             #[cfg(target_os = "linux")]
-            Source::Prepaid(source) => {
-                source.parent.same_pool(parent) && source.root_uses_budget(parent)
-            }
+            Source::Prepaid(source) => source.root_uses_budget(parent),
         }
     }
 }
@@ -225,7 +224,7 @@ impl AllocationLease {
         destination: &Account,
         work: impl FnMut(u64, u64) -> Result<(), E>,
     ) -> Result<AllocationLeaseTransfer<'a>, Error<E>> {
-        if !self.uses_parent(destination.parent()) {
+        if !destination.funds(self) {
             return Err(Error::ForeignPool);
         }
         let next = destination.acquire(self.layout, work)?;
@@ -285,6 +284,33 @@ mod tests {
             panic!("prepaid source")
         };
         source.available.lock().unwrap().free.bytes()
+    }
+    #[test]
+    fn prepaid_observation_preserves_metadata_and_root_identity() {
+        struct PriorCredit {
+            _parent: MemoryBudget,
+            _available: Mutex<OrdinaryReservation>,
+        }
+        assert_eq!(
+            Account::prepaid_control_bytes(),
+            Shared::<PriorCredit>::allocation_size()
+        );
+        let pool = MemoryBudget::new(4096, 0).unwrap();
+        let foreign = MemoryBudget::new(4096, 0).unwrap();
+        let prepaid = Account::prepaid(&pool, 1024, work).unwrap();
+        let other = Account::prepaid(&foreign, 1024, work).unwrap();
+        let direct = Account::from_parent(&pool);
+        assert!(direct.same_parent(&prepaid) && prepaid.same_parent(&direct));
+        assert!(!prepaid.same_parent(&other));
+        let before = other.prepaid_remaining();
+        let mut lease = prepaid.acquire(Layout::new::<u64>(), work).unwrap();
+        assert!(matches!(
+            lease.prepare_transfer(&other, work),
+            Err(Error::ForeignPool)
+        ));
+        assert_eq!(other.prepaid_remaining(), before);
+        lease.prepare_transfer(&direct, work).unwrap().commit();
+        assert!(lease.uses_parent(&pool));
     }
     #[test]
     fn prepaid_startup_refuses_total_minus_one_and_refunds_all_partial_credit() {

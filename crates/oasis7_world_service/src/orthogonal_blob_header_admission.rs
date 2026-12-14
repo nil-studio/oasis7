@@ -60,7 +60,7 @@ impl HeaderPool {
 
     // Each slot includes its inline handle and the prepaid control block.
     // Reading after all owners drop still captures short-lived overlap.
-    #[cfg(all(test, debug_assertions, target_os = "linux"))]
+    #[cfg(all(test, target_os = "linux"))]
     pub(super) fn returned_peaks(&self) -> [usize; SLOTS] {
         assert_eq!(self.active(), 0);
         let capacity = Self::prepaid_slot_bytes() - Account::prepaid_control_bytes();

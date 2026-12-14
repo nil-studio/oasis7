@@ -116,7 +116,6 @@ fn mixed_upload(case: UploadCase) {
     assert!(NativeDataSockets::prepare(&http, &profile, "bad:port").is_err());
     let address = listener.local_addr().unwrap();
     let sockets = NativeDataListener::new(listener, &http, &profile, "localhost").unwrap();
-    #[cfg(debug_assertions)]
     let idle = http.returned_header_peaks();
     let baseline = f.budget.used();
     std::thread::scope(|scope| {
@@ -320,7 +319,6 @@ fn mixed_upload(case: UploadCase) {
         );
     });
     assert_eq!(http.active_headers(), 0);
-    #[cfg(debug_assertions)]
     {
         let peaks = http.returned_header_peaks();
         for (index, peak) in peaks.iter().copied().enumerate() {
