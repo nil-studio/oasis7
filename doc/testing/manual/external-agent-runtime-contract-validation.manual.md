@@ -31,9 +31,9 @@ Trace refs: O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196；[AC-EXT-018](../../pro
 
 - Trace refs: O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196；产品 [AC-EXT-018](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-018)，系统 [bootstrap](../../world-simulator/llm/external-agent-game-api.design.md#api-autonomous-entry)与[客户端编排](../../world-simulator/llm/external-agent-runtime-adapter.design.md#adapter-autonomous-entry)。
 - 层/环境：普通网络客户端合同/持久故障注入为 `test_tier_required`；每个声明支持的真实 Runtime/profile 的独立冷入场为 `test_tier_full`。仅使用获准隔离世界和有界预算，不操作公开部署或真实账号。
-- 给定：世界已经正常存在；新机器主体没有预置游戏 Agent、task、goal 或执行 grant（合法身份/准入证明不在此禁止之列）。输入仅含可信 Skill/发现入口、获准凭据获取/必要确认通道及预算；记录预置清单，不给 operator 权限、隐藏世界答案或人工代建路径。正常身份准入资格与必要人类核验可以由测试环境合法提供，不能代做待测产品步骤。
-- 正向：记录可信发现→注册/登录→世界准入→正常首次注册/绑定→canonical owner 与必要 starter→task/自选目标→独立 delegation/executor→观察/行动/权威成果→断连和进程重启恢复。每段保存原 operation/receipt、主体/world/Agent/task/goal/fence 关联及实际执行者；必要确认记录 action_required 与实际恢复，不算缺陷或自动略过。
-- 负向：错误/未受信身份服务或世界、重放/错用途/过期 PoP、撤销凭据、未获准入或配额、未知/冲突绑定、他人 Agent、自报 owner、starter 不足/重复领取、owner key 当 delegate、executor 自改目标/自审批、注册关闭及未发布公开能力。均应安全拒绝或明确阻塞，无额外角色、资源、费用或世界效果。
+- 给定：开放普通玩家注册/准入的测试世界已经正常存在；新机器主体没有预置游戏 Agent、task、goal 或执行 grant，也不提供人工预写 `plan.json`、交互口令解锁或额外人工确认操作。输入仅含可信 Skill、公开发现 HTTPS 入口 URL 及受测模型运行预算；如实记录初始预置清单（`setup_assisted=false`），不给 operator 权限、隐藏世界答案或人工代建路径。
+- 正向：在全程零额外人工干预下记录可信发现（HTTPS discovery TOFU pin）→机器注册/登录→世界准入→正常首次注册/绑定→canonical owner 与必要 starter→task/自选目标（含后续自身目标演进）→独立 delegation/executor→观察/行动/权威成果→断连和进程重启恢复。每段保存原 operation/receipt、主体/world/Agent/task/goal/fence 关联及实际执行者（登录响应丢失缺 cookie 的故障分支按同主体显式 `fresh-login` 对账恢复）。
+- 负向：错误/未受信身份服务或世界、发现后世界/服务公钥静默篡改、重放/错用途/过期 PoP、撤销凭据、未获准入或超出配额、未知/冲突绑定、他人 Agent、自报 owner、starter 不足/重复领取、owner key 当 delegate、受托角色 `broker-call` 试图调用 `self-entry`/`cold-entry`/自改人类主人目标/自审批、注册关闭及未发布公开能力。均应安全拒绝或明确阻塞，无额外角色、资源、费用或世界效果。
 - 故障：分别在账号提交、角色绑定、starter、task/goal/delegation 提交成功后丢回包并重启；同键同内容回读原结果，同键异内容拒绝，pending/unknown 不自动换 key/nonce 重提。账号成功但世界准入失败恢复原账号；canonical owner 条件未齐不得先启动 executor。并发首次请求只产生同主体/世界的一个合法绑定，不复用其他账号角色；注入受保护原请求 outbox 丢失时只能按支持路径重新认证/回查，无法确认原结果则阻塞，不重新注册或重签。
 - 判定：原世界不重建，各阶段只确认本 authority 的结果，首局成果仍依玩法 receipt；恢复不重复建号、角色、task、grant、领取或世界副作用。查询缺权限/证据时 blocked/unknown，不泄露主体可枚举状态。两 Runtime 分别成案，不能拼接不同候选/主体或用普通客户端代签真实自主入场。
 - 证明边界：prepared-world、预建 task/grant、人工代做角色绑定只证明其后执行范围；现有 private loopback 或 import_only 不能作为公开冷入场成功。缺安全入口时报告 blocked/not_run，禁止临时暴露私有接口以通过。自有/受托共存另执行 [api-auth](#api-auth)。

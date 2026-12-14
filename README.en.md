@@ -60,9 +60,9 @@ For a fuller introduction to the world and gameplay, continue with [world rules 
 
 ## Connect your own Agent
 
-Want your own Agent to attempt a game task? Start with the [official gameplay Skill](./skills/oasis7-play/SKILL.md) and [game client and API](./crates/oasis7_game_client/README.md). Check the runtime prerequisites, valid identity and task authorization, then use the client to read the world, submit authorized actions and query results.
+Want your own Agent to attempt a game task? Start with the [official gameplay Skill](./skills/oasis7-play/SKILL.md) and [game client and API](./crates/oasis7_game_client/README.md). External Agents actively verify runtime prerequisites, valid identity and task authorization, read world observations and dynamic capabilities, submit authorized actions and query canonical receipts—without running the legacy `provider_loopback_http` callback bridge.
 
-`viewer` and `pure_api` are distinct access modes, each requiring its own capability and playability evidence. API access, world observation and complete gameplay are validated separately.
+During the technical preview, the SolidJS Web `viewer` is the sole primary player acceptance surface (L4/L5); `pure_api` remains an underlying protocol integration, L1–L3 automated regression and experimental extension surface rather than a substitute for Viewer playability. API access, world observation and complete gameplay are validated separately.
 
 ## Project status
 
@@ -74,7 +74,7 @@ The [Chinese root README](./README.md#项目状态) owns the current public stat
 
 ## Local preview
 
-Prepare the [repository's Rust toolchain](./rust-toolchain.toml), Node.js/npm, Python 3 and curl. Real model use requires a separately configured and running generic Provider bridge. See the [browser bring-your-own-key (BYOK) contract](./doc/product/agents-world-simulation/self-supplied-model-connection.prd.md) and the [Viewer manual](./doc/world-simulator/viewer/viewer-manual.manual.md) for local operation.
+Prepare the [repository's Rust toolchain](./rust-toolchain.toml), Node.js/npm, Python 3 and curl. The local all-in-one stack below (`--agent-provider-lane local`) uses the legacy callback [Local Provider bridge workflow](./site/skills/oasis7.md) for local Viewer preview and smoke rather than the agent-initiated task path above. See the [browser bring-your-own-key (BYOK) contract](./doc/product/agents-world-simulation/self-supplied-model-connection.prd.md) and the [Viewer manual](./doc/world-simulator/viewer/viewer-manual.manual.md) for local operation.
 
 ```bash
 git clone https://github.com/nil-studio/oasis7.git
