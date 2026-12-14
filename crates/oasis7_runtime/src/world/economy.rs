@@ -1038,14 +1038,7 @@ pub(super) fn factory_build_priority(
     hardware: i64,
 ) -> ProductionQueuePriority {
     production_priority_from_keywords(
-        |keyword| {
-            factory_priority_tokens(spec).any(|token| {
-                token
-                    .as_bytes()
-                    .windows(keyword.len())
-                    .any(|window| window.eq_ignore_ascii_case(keyword.as_bytes()))
-            })
-        },
+        |keyword| priority_match(factory_priority_tokens(spec), keyword),
         electricity <= CRITICAL_ELECTRICITY_FLOOR,
         hardware <= CRITICAL_HARDWARE_PART_FLOOR,
         ProductionQueuePriority::Expansion,
@@ -1123,14 +1116,7 @@ pub(super) fn recipe_priority(
 ) -> ProductionQueuePriority {
     let baseline = role.unwrap_or_else(|| {
         production_priority_from_keywords(
-            |keyword| {
-                recipe_priority_tokens(job).any(|token| {
-                    token
-                        .as_bytes()
-                        .windows(keyword.len())
-                        .any(|window| window.eq_ignore_ascii_case(keyword.as_bytes()))
-                })
-            },
+            |keyword| priority_match(recipe_priority_tokens(job), keyword),
             electricity <= CRITICAL_ELECTRICITY_FLOOR,
             hardware <= CRITICAL_HARDWARE_PART_FLOOR,
             ProductionQueuePriority::Scale,
@@ -1141,6 +1127,15 @@ pub(super) fn recipe_priority(
     } else {
         baseline
     }
+}
+
+fn priority_match<'a>(mut tokens: impl Iterator<Item = &'a str>, keyword: &str) -> bool {
+    tokens.any(|token| {
+        token
+            .as_bytes()
+            .windows(keyword.len())
+            .any(|w| w.eq_ignore_ascii_case(keyword.as_bytes()))
+    })
 }
 
 fn production_priority_from_keywords(
