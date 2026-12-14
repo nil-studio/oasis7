@@ -42,6 +42,10 @@ pub(in crate::world) struct ContractActorStockSource<'a> {
 
 enum NativeStockEvent<T> {
     Contract(T),
+    Market {
+        kind: ResourceKind,
+        amount: i64,
+    },
     ResourceTransfer {
         kind: ResourceKind,
         amount: i64,
@@ -135,6 +139,11 @@ impl PreparedNativeActorStocks {
                 ctx.contribute(|ctx| {
                     let first_actor = || self.updates[0].as_ref().map_or("", |(key, _)| key);
                     let (event_key, visits, bytes) = match &self.event {
+                        NativeStockEvent::Market { .. } => (
+                            "",
+                            16,
+                            self.updates.iter().flatten().map(|(k, _)| k.len()).sum(),
+                        ),
                         NativeStockEvent::Contract(id) => (id.as_str(), 9, id.len()),
                         NativeStockEvent::ResourceTransfer { .. } => ("", 13, 0),
                         NativeStockEvent::Transit { .. } => {
@@ -154,6 +163,15 @@ impl PreparedNativeActorStocks {
                     ctx.charge_work(visits, bytes as u64)?;
                     tx.validate_exact_transaction_identity(&self.guard)?;
                     let correct_event = match (&self.event, &event.body) {
+                        (
+                            NativeStockEvent::Market { kind, amount },
+                            WorldEventBody::Domain(body),
+                        ) => market_stock_fields(body).is_some_and(|(from, to, k, n)| {
+                            first_actor() == from
+                                && self.updates[1].as_ref().map(|(key, _)| key.as_str()) == to
+                                && k == *kind
+                                && n == *amount
+                        }),
                         (
                             NativeStockEvent::Contract(_),
                             WorldEventBody::Domain(DomainEvent::EconomicContractSettled {
@@ -358,6 +376,25 @@ impl TrustedCommandStage<'_> {
     }
 
     // dark: #8600
+    pub(in crate::world) fn prepare_native_market_stocks<C: FnMut() -> bool>(
+        &self,
+        input:crate::world::paged_actions::commands::authorization::tick::resource_transfer::NativeResourceTransferStock<'_>,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedNativeActorStocks, PagedActionError> {
+        let (id, guard, event, stocks) = input.into_stage_input();
+        ctx.charge_work(4, 0)?;
+        let (_, _, kind, amount) =
+            market_stock_fields(event).ok_or(PagedActionError::Invalid("market stock event"))?;
+        self.prepare_stock_event(
+            id,
+            guard,
+            NativeStockEvent::Market { kind, amount },
+            stocks,
+            maximum,
+            ctx,
+        )
+    }
     pub(in crate::world) fn prepare_native_resource_transfer_stocks<C: FnMut() -> bool>(
         &self,
         input: crate::world::paged_actions::commands::authorization::tick::resource_transfer::NativeResourceTransferStock<'_>,
@@ -607,6 +644,7 @@ impl TrustedCommandStage<'_> {
         )?;
         let event_bytes = match &event {
             NativeStockEvent::Contract(id) => id.len(),
+            NativeStockEvent::Market { .. } => 0,
             NativeStockEvent::ResourceTransfer { .. }
             | NativeStockEvent::Transit { .. }
             | NativeStockEvent::FactoryBuild { .. }
@@ -648,6 +686,9 @@ impl TrustedCommandStage<'_> {
             action_id,
             event: match event {
                 NativeStockEvent::Contract(id) => NativeStockEvent::Contract(id.to_owned()),
+                NativeStockEvent::Market { kind, amount } => {
+                    NativeStockEvent::Market { kind, amount }
+                }
                 NativeStockEvent::Transit { tariff } => NativeStockEvent::Transit { tariff },
                 NativeStockEvent::ResourceTransfer { kind, amount } => {
                     NativeStockEvent::ResourceTransfer { kind, amount }
@@ -783,5 +824,41 @@ impl TrustedCommandStage<'_> {
             patch_bytes,
             _temporary: fee,
         })
+    }
+}
+
+fn market_stock_fields(event: &DomainEvent) -> Option<(&str, Option<&str>, ResourceKind, i64)> {
+    match event {
+        DomainEvent::ModuleArtifactListed {
+            seller_agent_id: actor,
+            fee_kind,
+            fee_amount,
+            ..
+        }
+        | DomainEvent::ModuleArtifactDelisted {
+            seller_agent_id: actor,
+            fee_kind,
+            fee_amount,
+            ..
+        }
+        | DomainEvent::ModuleArtifactDestroyed {
+            owner_agent_id: actor,
+            fee_kind,
+            fee_amount,
+            ..
+        } => Some((actor, None, *fee_kind, *fee_amount)),
+        DomainEvent::ModuleArtifactSaleCompleted {
+            buyer_agent_id,
+            seller_agent_id,
+            price_kind,
+            price_amount,
+            ..
+        } => Some((
+            buyer_agent_id,
+            Some(seller_agent_id),
+            *price_kind,
+            *price_amount,
+        )),
+        _ => None,
     }
 }

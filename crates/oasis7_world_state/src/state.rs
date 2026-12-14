@@ -102,10 +102,11 @@ pub use projection::TickVoteRow;
 pub use projection::{
     BodyOverlay, TickAllianceRows, TickClaimFields, TickClaimTokenFields, TickContractFields,
     TickFactoryBuildFields, TickGameplayFinalization, TickGameplayProposals, TickIndustryEdits,
-    TickIndustryRow, TickMaterialCellEdit, TickMaterialLedgerEdits, TickMaterialReplayFields,
-    TickMembershipBinding, TickMembershipInterval, TickMembershipMember, TickModuleStateFields,
-    TickOrganizationMembership, TickOrganizationMembershipRow, TickOrganizationSettlement,
-    TickPendingRecipeJobs, TickRecipeFields, TickWarFields, WorldStateProjection,
+    TickIndustryRow, TickMarket, TickMarketBook, TickMaterialCellEdit, TickMaterialLedgerEdits,
+    TickMaterialReplayFields, TickMembershipBinding, TickMembershipInterval, TickMembershipMember,
+    TickModuleStateFields, TickOrganizationMembership, TickOrganizationMembershipRow,
+    TickOrganizationSettlement, TickPendingRecipeJobs, TickRecipeFields, TickWarFields,
+    WorldStateProjection,
 };
 pub use tick_projection::{
     TickAgentFields, TickAgentResourceEdits, TickFactoryFields, TickStateOverlay,

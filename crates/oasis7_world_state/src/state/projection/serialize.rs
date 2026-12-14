@@ -964,8 +964,12 @@ where
         } else {
             output.serialize_field("module_artifact_owners", &state.module_artifact_owners)?;
         }
-        output.serialize_field("module_artifact_listings", &state.module_artifact_listings)?;
-        output.serialize_field("module_artifact_bids", &state.module_artifact_bids)?;
+        if let Some(market) = tick_module_fields.and_then(|m| m.market) {
+            market.serialize_books(state, &mut output)?;
+        } else {
+            output.serialize_field("module_artifact_listings", &state.module_artifact_listings)?;
+            output.serialize_field("module_artifact_bids", &state.module_artifact_bids)?;
+        }
     }
     if let Some(modules) = tick_module_fields {
         modules.serialize_instances(&mut output)?;
@@ -1027,11 +1031,17 @@ where
     } else {
         output.serialize_field(
             "next_module_market_order_id",
-            &state.next_module_market_order_id,
+            &tick_module_fields
+                .and_then(|m| m.market)
+                .and_then(|m| m.order)
+                .unwrap_or(state.next_module_market_order_id),
         )?;
         output.serialize_field(
             "next_module_market_sale_id",
-            &state.next_module_market_sale_id,
+            &tick_module_fields
+                .and_then(|m| m.market)
+                .and_then(|m| m.sale)
+                .unwrap_or(state.next_module_market_sale_id),
         )?;
     }
     output.serialize_field("main_token_config", &state.main_token_config)?;

@@ -1,7 +1,11 @@
 use super::*;
 use oasis7_wasm_abi::{MaterialProfileV1, ProductProfileV1, RecipeProfileV1};
 
-fn compare(source: World, last: crate::ActionId, check: impl FnOnce(&World, &[crate::WorldEvent])) {
+pub(super) fn compare(
+    source: World,
+    last: crate::ActionId,
+    check: impl FnOnce(&World, &[crate::WorldEvent]),
+) {
     let mut hot = source.clone();
     let before = hot.journal.events.len();
     hot.step_with_modules(&mut NoModule).unwrap();

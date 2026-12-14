@@ -31,7 +31,7 @@ pub use tick_material_replay::{
     TickIndustryEdits, TickIndustryRow, TickMaterialCellEdit, TickMaterialLedgerEdits,
     TickMaterialReplayFields,
 };
-pub use tick_modules::TickModuleStateFields;
+pub use tick_modules::{TickMarket, TickMarketBook, TickModuleStateFields};
 pub use tick_organization_membership::{
     TickMembershipBinding, TickMembershipInterval, TickMembershipMember,
     TickOrganizationMembership, TickOrganizationMembershipRow, TickOrganizationSettlement,

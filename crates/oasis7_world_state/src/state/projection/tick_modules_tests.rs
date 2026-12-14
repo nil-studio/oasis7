@@ -34,6 +34,7 @@ fn fields<'a>(
     freezes: &'a [(&'a str, &'a ModuleAdmissionFreeze)],
 ) -> TickModuleStateFields<'a> {
     TickModuleStateFields {
+        market: None,
         instances,
         targets,
         artifact_owners: owners,
