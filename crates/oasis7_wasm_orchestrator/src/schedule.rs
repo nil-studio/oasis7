@@ -199,4 +199,117 @@ mod tests {
             Err(ColumnError::InvalidContract)
         );
     }
+
+    #[test]
+    fn four_node_supply_example_composes_schedule_and_column_arena() {
+        use crate::{BatchRange, ColumnArena, ColumnSpec, PortError};
+
+        let descriptor = RuleDescriptorRefV1 {
+            id: "power".into(),
+            version: "1".into(),
+            hash: [1; 32],
+        };
+        let source = RuleInputRefV1::Source;
+        let output = |node| RuleInputRefV1::EarlierNode { node, column: 0 };
+        let node = |id: &str, inputs| RuleNodeV1 {
+            node_id: id.into(),
+            system_id: "s".into(),
+            instance_id: id.into(),
+            module_id: "m".into(),
+            module_version: "1".into(),
+            module_manifest_hash: [1; 32],
+            wasm_hash: [2; 32],
+            interface_version: "wasm-1".into(),
+            metering_schedule_hash: [3; 32],
+            schema: descriptor.clone(),
+            inputs,
+            batch_limits: RuleBatchLimitsV1 {
+                rows: 1,
+                input_bytes: 100,
+                request_bytes: 100,
+                output_bytes: 100,
+                batches: 2,
+            },
+        };
+        let group = RuleGroupV1 {
+            group_id: "power".into(),
+            source: descriptor.clone(),
+            max_rows: 2,
+            nodes: vec![
+                node("a", vec![source(0), source(1)]),
+                node("b", vec![source(2), source(3)]),
+                node("c", vec![output(0), output(1)]),
+                node("d", vec![output(0), output(2)]),
+            ],
+            sinks: vec![RuleSinkV1 {
+                adapter: descriptor.clone(),
+                inputs: vec![output(0), output(2), output(3)],
+            }],
+        };
+        let counts = GroupReferenceCounts {
+            source: vec![1; 4],
+            outputs: vec![vec![3], vec![1], vec![2], vec![1]],
+        };
+        let schedule = build_schedule(&group, &counts, 11).unwrap();
+        assert_eq!(schedule.output(0, 0), Some(&[4, 6, 8][..]));
+        assert_eq!(schedule.output(2, 0), Some(&[7, 9][..]));
+        assert_eq!(build_schedule(&group, &counts, 10), Err(ColumnError::Limit));
+
+        let specs: Vec<_> = (0..8)
+            .map(|column| ColumnSpec {
+                consumers: if column < 4 {
+                    schedule.source(column).unwrap()
+                } else {
+                    schedule.output(column - 4, 0).unwrap()
+                },
+                min: 0,
+                max: 10,
+            })
+            .collect();
+        // 8 slots, 11 consumers and at most 4 live one-row columns.
+        let metadata = 8 * 32 + 11 * 8;
+        let limit = metadata + 4 * 8;
+        for (first, input, expected) in [
+            (0, [10, 3, 6, 5], [5, 2]),
+            (1, [2, 4, 7, 9], [0, 0]),
+        ] {
+            let batch = BatchRange { first, rows: 1 };
+            let mut arena = ColumnArena::new(batch, &specs, 8, 11, limit).unwrap();
+            for (column, value) in input.into_iter().enumerate() {
+                arena.publish(batch, column, &[value]).unwrap();
+            }
+            let read = |arena: &mut ColumnArena<'_>, column, position| {
+                arena.consume(batch, column, position, |values| Ok(values[0]))
+            };
+
+            // Native test formulas are only an independent component oracle;
+            // these are not guest calls or a production serial executor.
+            let supply = read(&mut arena, 0, 0).unwrap();
+            let reserve = read(&mut arena, 1, 1).unwrap();
+            arena.publish(batch, 4, &[supply.saturating_sub(reserve)]).unwrap();
+            let demand = read(&mut arena, 2, 2).unwrap();
+            let line = read(&mut arena, 3, 3).unwrap();
+            arena.publish(batch, 5, &[demand.min(line)]).unwrap();
+            let a = read(&mut arena, 4, 4).unwrap();
+            let b = read(&mut arena, 5, 5).unwrap();
+            arena.publish(batch, 6, &[a.min(b)]).unwrap();
+            let a = read(&mut arena, 4, 6).unwrap();
+            let c = read(&mut arena, 6, 7).unwrap();
+            arena.publish(batch, 7, &[a - c]).unwrap();
+
+            // All three terminal inputs must still be live, including A
+            // after its two earlier reads. A wrong read cannot skip ahead.
+            assert_eq!(arena.live_logical_bytes(), metadata + 3 * 8);
+            assert_eq!(read(&mut arena, 4, 6), Err(PortError::Refused));
+            let a = read(&mut arena, 4, 8).unwrap();
+            let c = read(&mut arena, 6, 9).unwrap();
+            let d = read(&mut arena, 7, 10).unwrap();
+            assert_eq!(c + d, a);
+            assert_eq!([c, d], expected);
+            assert_eq!(arena.live_logical_bytes(), metadata);
+            assert_eq!(arena.peak_logical_bytes(), limit);
+            arena.finish().unwrap();
+        }
+    }
+
 }
