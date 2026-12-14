@@ -4632,7 +4632,7 @@ jobs:
           venv=$(mktemp -d "$RUNNER_TEMP/full-doc-venv.XXXXXX")
           python3 -m venv "$venv"
           "$venv/bin/python" -m pip install --disable-pip-version-check --requirement scripts/doc-governance-requirements.txt
-          PATH="$venv/bin:$PATH" CI_VERBOSE=1 python3 scripts/ci-full-metrics.py ./scripts/ci-tests.sh full-extended
+          PATH="$venv/bin:$PATH" CI_VERBOSE=1 python3 scripts/ci-full-metrics.py bash ./scripts/ci-tests.sh full-extended
 
       - name: Run Rust governance report
         if: always()
