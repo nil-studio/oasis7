@@ -130,6 +130,38 @@ impl<'a> OrganizationRows<'a> {
         }
         Ok(None)
     }
+    fn lot_factory(
+        &self,
+        id: &str,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+    ) -> Result<Option<&str>> {
+        self.qualify(ctx)?;
+        let mut work = self
+            .base
+            .state
+            .world_rules
+            .as_ref()
+            .map(|r| &r.industrial_work);
+        for entry in self.entries.iter().rev() {
+            ctx.charge_work(1, 0)?;
+            if let Entry::Effect(effect, _) = entry
+                && let OrganizationEffect::Recovery(row) = &effect.delta
+                && let Some(w) = row.work.as_deref()
+            {
+                pay_lookup(w.lots.len(), id, ctx)?;
+                if w.lots.contains_key(id) {
+                    work = Some(w);
+                    break;
+                }
+            }
+        }
+        let Some(w) = work else { return Ok(None) };
+        pay_lookup(w.lots.len(), id, ctx)?;
+        Ok(w.lots.get(id).and_then(|lot| match &lot.source_ledger {
+            crate::MaterialLedgerId::Factory(f) => Some(f.as_str()),
+            _ => None,
+        }))
+    }
     fn prepare_deposit_entry(
         &self,
         owned: OwnedOrganizationDepositDelta,
@@ -335,15 +367,20 @@ where
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Option<DepositActionPlan<Update>>> {
         let now = self.clock.time();
+        use oasis7_agent_api::world_action::IndustrialWorkCommandV1 as Industrial;
         let root_factory = match &envelope.action {
             Action::WorldRule {
                 command: WorldRuleCommandV1::IndustrialWork { command },
                 ..
             } => match command.as_ref() {
-                oasis7_agent_api::world_action::IndustrialWorkCommandV1::AcceptRoot {
-                    factory_id,
-                    ..
-                } => Some(factory_id.as_str()),
+                Industrial::ImportQualifiedLot { facts, .. } => match &facts.source_ledger {
+                    crate::MaterialLedgerId::Factory(id) => Some(id.as_str()),
+                    _ => None,
+                },
+                Industrial::ReleaseLot { lot_ref } => {
+                    self.organization.lot_factory(&lot_ref.id, ctx)?
+                }
+                Industrial::AcceptRoot { factory_id, .. } => Some(factory_id.as_str()),
                 _ => None,
             },
             _ => None,

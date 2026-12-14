@@ -102,8 +102,9 @@ fn ledger_access(
     actor: &str,
     ledger: &MaterialLedgerId,
     now: WorldTime,
-    latest: Option<&crate::FactorySiteAuthorityV1>,
+    prefix: Option<&IndustrialPrefix<'_>>,
 ) -> Result<(), WorldError> {
+    let latest = prefix.and_then(|p| p.site);
     let allowed = match ledger {
         MaterialLedgerId::Agent(owner) => owner == actor,
         MaterialLedgerId::Site(site) => latest
@@ -115,20 +116,30 @@ fn ledger_access(
                     && (a.owner_agent_id == actor
                         || a.authorized_agent_ids.iter().any(|id| id == actor))
             }),
-        MaterialLedgerId::Factory(id) => state.factories.get(id).is_some_and(|f| {
-            f.builder_agent_id == actor
-                && !state.retired_factory_ids.contains(id)
-                && f.durability_ppm > 0
-                && latest
-                    .or_else(|| state.factory_site_authorities.get(&f.site_id))
-                    .is_some_and(|a| {
-                        a.active
-                            && a.chunk_ready
-                            && a.registered_at <= now
-                            && (a.owner_agent_id == actor
-                                || a.authorized_agent_ids.iter().any(|id| id == actor))
-                    })
-        }),
+        MaterialLedgerId::Factory(id) => {
+            let current = match prefix {
+                Some(p) => p
+                    .factory
+                    .as_ref()
+                    .filter(|f| f.id == id.as_str())
+                    .map(|f| (f.factory, f.durability_ppm)),
+                None => state.factories.get(id).map(|f| (f, f.durability_ppm)),
+            };
+            current.is_some_and(|(f, durability)| {
+                f.builder_agent_id == actor
+                    && !state.retired_factory_ids.contains(id)
+                    && durability > 0
+                    && latest
+                        .or_else(|| state.factory_site_authorities.get(&f.site_id))
+                        .is_some_and(|a| {
+                            a.active
+                                && a.chunk_ready
+                                && a.registered_at <= now
+                                && (a.owner_agent_id == actor
+                                    || a.authorized_agent_ids.iter().any(|id| id == actor))
+                        })
+            })
+        }
         MaterialLedgerId::World => false,
     };
     if !allowed {
@@ -280,13 +291,7 @@ impl PreparedWorldRule {
                 {
                     return Err(invalid("industrial_import_authority_invalid"));
                 }
-                ledger_access(
-                    state,
-                    actor,
-                    &facts.source_ledger,
-                    now,
-                    prefix.as_ref().and_then(|p| p.site),
-                )?;
+                ledger_access(state, actor, &facts.source_ledger, now, prefix.as_ref())?;
                 material_profile(&facts.material_profile)?;
                 for item in [
                     &facts.material,
@@ -607,13 +612,7 @@ impl PreparedWorldRule {
                     })
                     .ok_or_else(|| invalid("industrial_release_lot_invalid"))?
                     .clone();
-                ledger_access(
-                    state,
-                    actor,
-                    &lot.source_ledger,
-                    now,
-                    prefix.as_ref().and_then(|p| p.site),
-                )?;
+                ledger_access(state, actor, &lot.source_ledger, now, prefix.as_ref())?;
                 let authority = self
                     .rules
                     .industrial_work

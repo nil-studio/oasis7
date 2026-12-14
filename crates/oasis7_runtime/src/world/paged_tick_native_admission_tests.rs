@@ -733,7 +733,11 @@ fn emergency_freeze_allocate_partial_delivery_and_overdraw_share_the_successor()
 
 #[test]
 fn certified_lot_escrow_and_release_share_one_material_cell_and_authority() {
-    use crate::world_rules::industrial_work_admission::tests::{certificate, facts, fixture};
+    compare_lot(false);
+    compare_lot(true);
+}
+fn compare_lot(worn: bool) {
+    use crate::world_rules::industrial_work_admission::tests::{certificate, facts, root_fixture};
     use oasis7_agent_api::world_action::{
         IndustrialWorkCommandV1 as Op, MaterialLedgerId, WorldRuleCommandV1 as Rule,
     };
@@ -741,8 +745,32 @@ fn certified_lot_escrow_and_release_share_one_material_cell_and_authority() {
         industrial_work::industrial_ref, industrial_work_admission::industrial_import_manifest,
         request_key,
     };
-    let (state, key) = fixture();
+    let (mut state, key, _) = root_fixture();
     let mut facts = facts(&state);
+    if worn {
+        let factory = state.factories.get_mut("smelter").unwrap();
+        factory.durability_ppm = 1000;
+        factory.spec.maintenance_per_tick = 1;
+        factory.built_at = 0;
+        state.factory_site_authorities.insert(
+            "site".into(),
+            FactorySiteAuthorityV1 {
+                site_id: "site".into(),
+                location_id: "yard".into(),
+                owner_agent_id: "owner".into(),
+                authorized_agent_ids: vec![],
+                chunk_ready: true,
+                active: true,
+                authority_revision: 1,
+                registered_at: 0,
+            },
+        );
+        facts.source_ledger = MaterialLedgerId::Factory("smelter".into());
+        state.material_ledgers.insert(
+            facts.source_ledger.clone(),
+            [("iron_ore".into(), 20)].into(),
+        );
+    }
     let mut source = World::new_with_state(state);
     source.chain_resource_manifest.world_id = "lot-world".into();
     source.chain_resource_manifest.chain_id = "lot-chain".into();
@@ -787,7 +815,18 @@ fn certified_lot_escrow_and_release_share_one_material_cell_and_authority() {
         })
     };
     let bad = submit("wrong-key", import.clone());
-    submit("lot", import.clone());
+    let first = submit("lot", import.clone());
+    if worn {
+        industry_fifo::compare(source, first, |prefix, events| {
+            assert_eq!(prefix.state.factories["smelter"].durability_ppm, 0);
+            assert_eq!(
+                prefix.state.material_ledgers[&MaterialLedgerId::Factory("smelter".into())]["iron_ore"],
+                20
+            );
+            assert!(events.iter().any(|e|matches!(&e.body,WorldEventBody::Domain(DomainEvent::ActionRejected{action_id,..}) if *action_id==first)));
+        });
+        return;
+    }
     submit("lot", import);
     let release = Op::ReleaseLot { lot_ref };
     submit("release", release.clone());

@@ -70,7 +70,10 @@ fn pay_ledger<'a, 'rows>(
         MaterialLedgerId::Factory(id) => {
             meter.lookup(state.factories.len(), id.len())?;
             meter.lookup(state.retired_factory_ids.len(), id.len())?;
-            (id.as_str(), state.factories.get(id).map(|f| &f.site_id))
+            (
+                id.as_str(),
+                prefix.factory.as_ref().map(|f| &f.factory.site_id),
+            )
         }
         MaterialLedgerId::World => ("", None),
     };
