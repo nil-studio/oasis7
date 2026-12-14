@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::error::Error;
 use std::fmt;
 
 use oasis7_wasm_abi::{AgentCommandResponse, CapabilityCatalogSnapshot, ModuleCommandCatalogEntry};
@@ -279,7 +278,7 @@ impl fmt::Display for DecisionRequestContractError {
     }
 }
 
-impl Error for DecisionRequestContractError {}
+impl std::error::Error for DecisionRequestContractError {}
 
 /// Serialization-only invocation context; the Runtime owns grants and
 /// revocation checks.
