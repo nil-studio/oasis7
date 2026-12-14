@@ -197,7 +197,7 @@ AUTHZ-01..18 的原文与原 required/full tier 继续有效；其唯一规则 a
 <a id="sr2-obligation-e11"></a>
 
 ### 实现要点（E11）
-- 将 `crates/oasis7/Cargo.toml` 的 `wasmtime` 依赖从 `18` 升级到 `41`，并刷新 `Cargo.lock`。
+- 将 `crates/oasis7_wasm_executor/Cargo.toml` 的 `wasmtime` 依赖从 `18` 升级到 `41`，并刷新 `Cargo.lock`。
 - 保持现有 `ModuleSandbox` 的 Wasmtime API 调用路径不变（`Config/Engine/Store/Linker/TypedFunc`），验证升级后可直接兼容。
 - 升级后通过 `--features wasmtime` 执行 `cargo check` 与 `wasm_executor` 相关测试，确保执行器闭环可用。
 

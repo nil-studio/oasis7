@@ -160,8 +160,8 @@
   - `ProviderAdapter`: 为不同 provider 提供具体适配实现；`Local ProviderAdapter` 作为其中之一。
   - `Trace & Memory Bridge`: 把 provider trace / memory 意图映射回本地 `AgentDecisionTrace` 与 `AgentMemory`。
 - Integration Points:
-- `crates/oasis7/src/simulator/agent.rs`
-- `crates/oasis7/src/simulator/memory.rs`
+- `crates/oasis7_runtime_host/src/agent.rs`
+- `crates/oasis7_agent_harness/src/memory.rs`
 - `crates/oasis7_proto/src/viewer.rs`
   - `doc/world-simulator/viewer/viewer-control-plane-split-live-playback.prd.md`（Viewer live 观测与无伪进展边界）
   - `doc/world-simulator/prd.md`（runtime 事件、快照与恢复真值）

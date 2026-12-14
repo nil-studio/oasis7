@@ -93,8 +93,8 @@ Native Launcher 探测的[响应预算与安全诊断](provider-loopback-http-co
   - `Viewer`：负责展示 trace、provider 状态、最近错误与最近动作摘要。
   - `Runtime/Kernel`：继续负责动作校验、执行、事件与状态演化。
 - Integration Points:
-  - `crates/oasis7/src/simulator/agent.rs`
-  - `crates/oasis7/src/simulator/memory.rs`
+  - `crates/oasis7_runtime_host/src/agent.rs`
+  - `crates/oasis7_agent_harness/src/memory.rs`
   - `crates/oasis7_proto/src/viewer.rs`
   - `crates/oasis7_client_launcher/src/*`
   - `crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/gui_agent_api.rs`

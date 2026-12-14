@@ -39,8 +39,8 @@
 
 ## 范围
 - In scope
-  - `crates/oasis7/Cargo.toml`
-    - 默认 feature 启用 `wasmtime`。
+  - `crates/oasis7_wasm_executor/Cargo.toml`
+    - `wasmtime` feature 执行链路配置。
   - `crates/oasis7_node/src/libp2p_replication_network.rs`
     - gossipsub + request_response 双通道行为。
     - `request` 与 `register_handler` 的真实实现与错误映射。
@@ -51,7 +51,7 @@
   - `crates/oasis7_consensus/src/node_consensus_action.rs`
   - `crates/oasis7_node/src/gossip_udp.rs`
   - `crates/oasis7_node/src/lib.rs`
-  - `crates/oasis7_chain_runtime/src/viewer/live/consensus_bridge.rs`
+  - `crates/oasis7_legacy_viewer_host/src/viewer/live/consensus_bridge.rs`
     - 新增玩家身份字段与校验链路。
   - 覆盖以上变更的 required-tier 测试。
 - Out of scope

@@ -875,7 +875,7 @@ C0 counters 只表示 native Harness protocol admission；opaque ProviderBacked 
 
 可执行入口固定为：文档阶段运行 `./scripts/doc-governance-check.sh`；P0.1 实现阶段运行
 `env -u RUSTC_WRAPPER cargo test -p oasis7_provider_local_bridge --bin oasis7_provider_local_bridge -- decision_identity`
-与 `env -u RUSTC_WRAPPER cargo test -p oasis7 --lib provider_loopback_adapter`；集成阶段运行
+与 `env -u RUSTC_WRAPPER cargo test -p oasis7_runtime_host --lib provider_loopback_adapter`；集成阶段运行
 `env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib agent_cognition_mvcc`（P0.2 paired runtime）与
 `env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib agent_cognition_recovery`（P0.3 paired runtime）；
 `./scripts/ci-tests.sh required`，完整多 Agent/retry/restore/parity 证明运行
@@ -885,12 +885,12 @@ fixture、canonical bytes/digest/key、provider invocation count 与 feedback pa
 
 ### 12.1 C0 与 host goal 的局部验证
 
-- `env -u RUSTC_WRAPPER cargo test -p oasis7 --lib cognition_budget`：wire 必填/未知字段、
+- `env -u RUSTC_WRAPPER cargo test -p oasis7_runtime_host --lib cognition_budget`：wire 必填/未知字段、
   model/tool zero、repair/transport retry、计数与 exhaustion 无新效果；同时检查预算任一上限
   改变会改变 request digest，原 request key 重绑预算产生 collision。
 - `env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --features legacy-viewer-host --lib runtime_live_host_goal`：host 默认目标、
   profile override、revision/text digest 变化、NFC/trim 与超限拒绝。
-- `env -u RUSTC_WRAPPER cargo test -p oasis7 --lib agent_cognition_live_harness`：共同 actor
+- `env -u RUSTC_WRAPPER cargo test -p oasis7_runtime_host --lib agent_cognition_live_harness`：共同 actor
   消费 host goal、receipt-gated memory、失败不冒充成功等待与 continuation 终态隔离。
 
 上述测试只支持局部实现结论；未执行或失败不得算通过。它们不替代 required/full、
