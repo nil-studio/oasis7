@@ -39,12 +39,15 @@ decode_struct!(
 );
 
 // Source: crates/oasis7_agent_api/src/cognition.rs :: BudgetContractV1
-decode_struct!(oasis7_agent_api::BudgetContractV1, roundtrip_budget_contract_v1 {
-    max_latency_ms: ("max_latency_ms", u64, required),
-    max_repair_attempts: ("max_repair_attempts", u32, required),
-    max_model_calls: ("max_model_calls", u32, required),
-    max_tool_calls: ("max_tool_calls", u32, required),
-});
+decode_struct!(
+    oasis7_agent_api::BudgetContractV1,
+    roundtrip_budget_contract_v1 {
+        max_latency_ms: ("max_latency_ms", u64, required),
+        max_repair_attempts: ("max_repair_attempts", u32, required),
+        max_model_calls: ("max_model_calls", u32, required),
+        max_tool_calls: ("max_tool_calls", u32, required),
+    }
+);
 
 // Source: crates/oasis7_proto/src/canonical_agent_chat.rs :: CanonicalAgentChatAuthorityV1
 decode_struct!(
