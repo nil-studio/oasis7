@@ -66,7 +66,7 @@ fn synced_replication_commit_rolls_back_execution_on_apply_error() {
     };
 
     let err = engine
-        .apply_synced_replication_commit(&config.world_id, &payload, Some(&mut hook))
+        .apply_synced_replication_commit(&config.world_id, payload, Some(&mut hook))
         .expect_err("ordinary synced execution error should fail");
 
     assert!(

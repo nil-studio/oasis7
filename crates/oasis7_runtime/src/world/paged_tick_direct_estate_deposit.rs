@@ -7,7 +7,10 @@ use super::super::{
 };
 use super::*;
 use crate::Action;
-use oasis7_formal_protocol::{incremental_state::MerkleNodeReader, incremental_value::{ValueNodeReader, ValueNodeWriter}};
+use oasis7_formal_protocol::{
+    incremental_state::MerkleNodeReader,
+    incremental_value::{ValueNodeReader, ValueNodeWriter},
+};
 use oasis7_world_state::world_rules::OwnedOrganizationDepositDelta;
 
 pub(super) struct SharedMaterialEntry<'a> {
@@ -24,9 +27,19 @@ impl<'a> SharedMaterialEntry<'a> {
     }
 }
 
+// Keep funded delta owners on the stack until admission. Boxing would
+// require a second reservation before the acceptance check.
+#[allow(clippy::large_enum_variant)]
+enum Update {
+    Recovery(oasis7_world_state::world_rules::OwnedSupplyRecovery),
+    Registration(oasis7_world_state::world_rules::OwnedOrganizationRegistrationDelta),
+    Case(oasis7_world_state::world_rules::OwnedOrganizationCaseDelta),
+    Deposit(OwnedOrganizationDepositDelta),
+    Availability(oasis7_world_state::world_rules::OwnedOrganizationAvailabilityDelta),
+}
 struct DepositState<'a> {
     organization: SharedMaterialEntry<'a>,
-    material: PreparedBuildMaterials,
+    material: Option<PreparedBuildMaterials>,
     actor: Option<PreparedBuildActor>,
 }
 
@@ -55,13 +68,19 @@ impl<'a> OrganizationRows<'a> {
     ) -> Result<SharedMaterialEntry<'a>> {
         self.qualify(ctx)?;
         let mut structural = delta.install_backing(
-            &self.base.state, &self.entries, shared_custody, maximum, ctx,
+            &self.base.state,
+            &self.entries,
+            shared_custody,
+            maximum,
+            ctx,
         )?;
         let mut strings = delta.install_strings(maximum, ctx)?;
         let storage = reserve(size_of::<InstallEffect>(), maximum, ctx)?;
         let growth = self.prepare_next(maximum, ctx)?;
-        fee.merge(&mut structural).expect("same-pool organization backing");
-        fee.merge(&mut strings._fee).expect("same-pool organization keys");
+        fee.merge(&mut structural)
+            .expect("same-pool organization backing");
+        fee.merge(&mut strings._fee)
+            .expect("same-pool organization keys");
         let effect = InstallEffect {
             delta,
             strings,
@@ -77,12 +96,93 @@ impl<'a> OrganizationRows<'a> {
     }
 }
 
-impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
+impl<'frame, R, W, C> TickFrame<'frame, '_, '_, '_, R, W, C>
 where
     R: MerkleNodeReader + ValueNodeReader + Send + Sync,
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
+    fn prepare_rule_update(
+        &self,
+        update: Update,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<DepositState<'frame>> {
+        let activity = match &update {
+            Update::Recovery(row) => &row.change().activity,
+            Update::Registration(row) => &row.change().activity,
+            Update::Case(row) => &row.change().activity,
+            Update::Availability(row) => &row.change().activity,
+            Update::Deposit(row) => &row.change().activity,
+        };
+        let actor = activity
+            .as_ref()
+            .map(|(actor, at)| self.agents.prepare_build_actor(actor, None, *at, ctx))
+            .transpose()?;
+        let balance = match &update {
+            Update::Recovery(row) => row
+                .change()
+                .credit
+                .as_ref()
+                .map(|(ledger, kind, value)| (ledger, kind, *value)),
+            Update::Case(row) => match &row.change().change {
+                oasis7_world_state::world_rules::OrganizationCaseChange::Custody(change) => {
+                    let credit = &change.credit;
+                    Some((&credit.ledger, &credit.material, credit.balance))
+                }
+                _ => None,
+            },
+            Update::Deposit(row) => {
+                let debit = &row.change().debit;
+                Some((&debit.ledger, &debit.material, debit.balance))
+            }
+            Update::Registration(_) | Update::Availability(_) => None,
+        };
+        let material = balance
+            .map(|(ledger, kind, value)| {
+                self.materials
+                    .prepare_raw_agent_material_write(ledger, kind, value, maximum, ctx)
+            })
+            .transpose()?;
+        let mut fee = reserve(0, maximum, ctx)?;
+        let organization = match update {
+            Update::Recovery(row) => self.organization.prepare_shared_material_entry(
+                OrganizationEffect::Recovery(Box::new(row.transfer_into(&mut fee)?)),
+                fee,
+                true,
+                maximum,
+                ctx,
+            )?,
+            Update::Deposit(row) => self.organization.prepare_deposit_entry(row, maximum, ctx)?,
+            Update::Case(row) => self.organization.prepare_shared_material_entry(
+                OrganizationEffect::Case(row.transfer_into(&mut fee)?),
+                fee,
+                true,
+                maximum,
+                ctx,
+            )?,
+            Update::Registration(row) => self.organization.prepare_shared_material_entry(
+                OrganizationEffect::Registration(row.transfer_into(&mut fee)?),
+                fee,
+                true,
+                maximum,
+                ctx,
+            )?,
+            Update::Availability(row) => self.organization.prepare_shared_material_entry(
+                OrganizationEffect::Availability(row.transfer_into(&mut fee)?),
+                fee,
+                true,
+                maximum,
+                ctx,
+            )?,
+        };
+        Ok(DepositState {
+            organization,
+            material,
+            actor,
+        })
+    }
+
     /// Prepare the typed domain event and all of its fields before the
     /// caller's normal event/audit admission. The final cancellation check
     /// happens before any source can observe an accepted effect.
@@ -108,18 +208,40 @@ where
                 return Err(invalid());
             }
             let envelope = rewritten.map_or(&*front.original, OwnedTickEnvelope::envelope);
-            let Action::WorldRule {
-                command: WorldRuleCommandV1::DepositOrganizationEstate { .. },
-                ..
-            } = &envelope.action
-            else {
+            let Action::WorldRule { command, .. } = &envelope.action else {
                 return Ok(None);
             };
 
+            if !super::super::organization_deposit_action::supported(command) {
+                return Ok(None);
+            }
             let (body, delta) = {
                 let edits = self.materials.organization_material_edits(ctx)?;
-                let views = self.organization.views(Some(&self.agents), loans, maximum, ctx)?;
-                let read = OrganizationAvailabilityRead::from_world(&self.organization.base.state)
+                let base = &self.organization.base.state;
+                let alliances = self.alliances.settlement_rows(base, maximum, ctx)?;
+                let remaining = maximum
+                    .checked_sub(alliances.as_ref().map_or(0, |rows| rows.bytes()))
+                    .ok_or_else(invalid)?;
+                let contract = if let WorldRuleCommandV1::OrganizationContinuity {
+                    command: Command::RegisterActivityContract { contract_id, .. },
+                } = command
+                {
+                    self.contracts.registration_stage(contract_id, ctx)?
+                } else {
+                    None
+                };
+                let mut views = self.organization.views_with_tail(
+                    Some(&self.agents),
+                    loans,
+                    usize::from(contract.is_some()),
+                    remaining,
+                    ctx,
+                )?;
+                views.append_contract_observations(contract.into_iter(), ctx)?;
+                let read = OrganizationAvailabilityRead::from_world(base)
+                    .with_settlement_alliances(
+                        alliances.as_ref().map_or(&[], |r| r.settlement_edits()),
+                    )
                     .with_staged(&views.availability)
                     .with_staged_activity(&views.activity)
                     .with_staged_governance(&views.governance)
@@ -128,38 +250,61 @@ where
                     world: self.organization.base,
                     organization: read,
                 }
-                .prepare_action(
+                .prepare_with(
                     envelope,
                     now,
-                    DepositActionLimits { event_bytes: maximum, delta_bytes: maximum },
+                    DepositActionLimits {
+                        event_bytes: maximum,
+                        delta_bytes: maximum,
+                    },
                     ctx,
+                    |event, maximum, ctx| {
+                        if matches!(
+                            command,
+                            WorldRuleCommandV1::MinimumService { .. }
+                                | WorldRuleCommandV1::SettleSupply { .. }
+                                | WorldRuleCommandV1::CloseSupply { .. }
+                        ) {
+                            ctx.prepare_supply_recovery(read, &views.recovery, event, now, maximum)
+                                .map(|v| v.map(Update::Recovery))
+                        } else if matches!(
+                            command,
+                            WorldRuleCommandV1::OrganizationContinuity {
+                                command: Command::Enable { .. }
+                                    | Command::RegisterActivityContract { .. }
+                            }
+                        ) {
+                            ctx.prepare_organization_registration(read, event, now, maximum)
+                                .map(|v| v.map(Update::Registration))
+                        } else if super::super::organization_deposit_action::availability(command) {
+                            ctx.prepare_organization_availability(read, event, now, maximum)
+                                .map(|v| v.map(Update::Availability))
+                        } else if matches!(
+                            command,
+                            WorldRuleCommandV1::OrganizationContinuity { .. }
+                        ) {
+                            ctx.prepare_organization_case(read, event, now, maximum)
+                                .map(|v| v.map(Update::Case))
+                        } else {
+                            ctx.prepare_organization_deposit(read, event, now, maximum)
+                                .map(|v| v.map(Update::Deposit))
+                        }
+                    },
                 )?;
                 (body, delta)
             };
-            let mailbox: Option<PreparedAgentMailbox> = if let Some(actor) = body.value().agent_id() {
-                Some(self.agents.prepare_mailbox_data(actor, body.value(), maximum, ctx)?.ok_or_else(invalid)?)
+            let mailbox: Option<PreparedAgentMailbox> = if let Some(actor) = body.value().agent_id()
+            {
+                Some(
+                    self.agents
+                        .prepare_mailbox_data(actor, body.value(), maximum, ctx)?
+                        .ok_or_else(invalid)?,
+                )
             } else {
                 None
             };
             let state = delta
-                .map(|owned| {
-                    let row = owned.change();
-                    let material = self.materials.prepare_raw_agent_material_write(
-                        &row.debit.ledger,
-                        &row.debit.material,
-                        row.debit.balance,
-                        maximum,
-                        ctx,
-                    )?;
-                    let actor = row.activity.as_ref().map(|(actor, at)| {
-                        self.agents.prepare_build_actor(actor, None, *at, ctx)
-                    }).transpose()?;
-                    Ok::<_, PagedActionError>(DepositState {
-                        organization: self.organization.prepare_deposit_entry(owned, maximum, ctx)?,
-                        material,
-                        actor,
-                    })
-                })
+                .map(|update| self.prepare_rule_update(update, maximum, ctx))
                 .transpose()?;
             Ok(admit(&body, ctx)?.then_some((body, mailbox, state)))
         })?;
@@ -173,7 +318,9 @@ where
             if let Some(actor) = state.actor {
                 actor.apply(&mut self.agents);
             }
-            state.material.apply(&mut self.materials);
+            if let Some(material) = state.material {
+                material.apply(&mut self.materials);
+            }
             state.organization.apply(&mut self.organization);
         }
         Ok(Some(body))

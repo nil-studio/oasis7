@@ -27,11 +27,29 @@ fn times(a: usize, b: usize) -> Result<usize> {
     a.checked_mul(b)
         .ok_or(StageError::Invalid("grant allocation overflow"))
 }
+// Manifest validation may report a paid business rejection. Command
+// validation instead propagates it through the enclosing transaction.
+fn checked<T, C: FnMut() -> bool>(
+    ctx: &mut ControlPageContext<'_, C>,
+    manifest: bool,
+    f: impl FnOnce(&mut ControlPageContext<'_, C>) -> Result<T>,
+) -> Result<T> {
+    if !manifest {
+        return ctx.contribute(f);
+    }
+    ctx.contribute(|ctx| match f(ctx) {
+        Err(e @ StageError::PaidWorld { .. }) => Ok(Err(e)),
+        Err(e) => Err(e),
+        Ok(v) => Ok(Ok(v)),
+    })?
+}
+
 fn denial<C: FnMut() -> bool>(
     ctx: &mut ControlPageContext<'_, C>,
     message: &'static str,
+    manifest: bool,
 ) -> StageError {
-    let result: Result<()> = ctx.contribute(|ctx| {
+    let result: Result<()> = checked(ctx, manifest, |ctx| {
         ctx.charge_work(1, message.len() as u64)?;
         let fee = ctx
             .memory_budget()
@@ -64,7 +82,14 @@ pub(super) fn formatted_denial<C: FnMut() -> bool>(
     ctx: &mut ControlPageContext<'_, C>,
     args: fmt::Arguments<'_>,
 ) -> StageError {
-    let result: Result<()> = ctx.contribute(|ctx| {
+    diagnostic(ctx, args, false)
+}
+fn diagnostic<C: FnMut() -> bool>(
+    ctx: &mut ControlPageContext<'_, C>,
+    args: fmt::Arguments<'_>,
+    manifest: bool,
+) -> StageError {
+    let result: Result<()> = checked(ctx, manifest, |ctx| {
         let mut counter = Counter {
             ctx,
             bytes: 0,
@@ -101,21 +126,22 @@ fn hex_array<const N: usize, C: FnMut() -> bool>(
     encoded: &str,
     invalid: &'static str,
     length: &'static str,
+    manifest: bool,
 ) -> Result<[u8; N]> {
     ctx.charge_work(1, encoded.len() as u64)?;
     // decode() checks odd length before examining any character. Preserve that
     // error class, then invalid hex before the exact-width conversion failure.
     if !encoded.len().is_multiple_of(2) {
-        return Err(denial(ctx, invalid));
+        return Err(denial(ctx, invalid, manifest));
     }
     if !encoded.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(denial(ctx, invalid));
+        return Err(denial(ctx, invalid, manifest));
     }
     if encoded.len() != 2 * N {
-        return Err(denial(ctx, length));
+        return Err(denial(ctx, length, manifest));
     }
     let mut bytes = [0; N];
-    hex::decode_to_slice(encoded, &mut bytes).map_err(|_| denial(ctx, invalid))?;
+    hex::decode_to_slice(encoded, &mut bytes).map_err(|_| denial(ctx, invalid, manifest))?;
     Ok(bytes)
 }
 pub(in crate::world) struct AuthorityMessage(ReservedValue<Vec<u8>>);
@@ -129,8 +155,12 @@ pub(in crate::world) struct AuthorityVisited {
     fee: Option<MemoryReservation>,
     nodes: usize,
 }
+enum AuthoritySource<'b, 'io, 'tx, 'ctx, R: MerkleNodeReader, W, C> {
+    Command(&'b IndexedCommandControl<'io, 'tx, 'ctx, R, W, C>),
+    Manifest(std::cell::RefCell<&'b mut ControlPageContext<'ctx, C>>),
+}
 pub(in crate::world) struct IndexedAuthorityWork<'b, 'io, 'tx, 'ctx, R: MerkleNodeReader, W, C> {
-    control: &'b IndexedCommandControl<'io, 'tx, 'ctx, R, W, C>,
+    source: AuthoritySource<'b, 'io, 'tx, 'ctx, R, W, C>,
     maximum_owned: usize,
 }
 impl<
@@ -151,17 +181,35 @@ impl<
             ctx.contribute(|ctx| ctx.qualify_owned_control_allocations())
         })?;
         Ok(Self {
-            control,
+            source: AuthoritySource::Command(control),
             maximum_owned,
         })
+    }
+    fn manifest(&self) -> bool {
+        matches!(&self.source, AuthoritySource::Manifest(_))
+    }
+    fn with_ctx<T>(&self, f: impl FnOnce(&mut ControlPageContext<'ctx, C>) -> T) -> T {
+        match &self.source {
+            AuthoritySource::Command(control) => control.with_io(|_, _, _, ctx| f(ctx)),
+            AuthoritySource::Manifest(ctx) => f(&mut ctx.borrow_mut()),
+        }
+    }
+    pub(in crate::world) fn for_manifest(
+        ctx: &'b mut ControlPageContext<'ctx, C>,
+        maximum_owned: usize,
+    ) -> Self {
+        Self {
+            source: AuthoritySource::Manifest(std::cell::RefCell::new(ctx)),
+            maximum_owned,
+        }
     }
     pub(in crate::world) fn validate_shape(
         &mut self,
         grant: &CapabilityGrantV2,
         label: &'static str,
     ) -> Result<()> {
-        self.control.with_io(|_, _, _, ctx| {
-            ctx.contribute(|ctx| {
+        self.with_ctx(|ctx| {
+            checked(ctx, self.manifest(), |ctx| {
                 // These are precisely the ABI validator's owned-error cases:
                 // InvalidEnum clones one of four strings; selector errors own
                 // only '*' or the fixed empty-set diagnostic. Required/id/tick
@@ -183,15 +231,19 @@ impl<
                     grant.validate_with_fallible_work_v1(&mut |v, b| ctx.charge_work(v, b))?;
                 match &result {
                     Ok(()) => Ok(()),
-                    Err(error) => Err(formatted_denial(ctx, format_args!("{label}: {error}"))),
+                    Err(error) => Err(diagnostic(
+                        ctx,
+                        format_args!("{label}: {error}"),
+                        self.manifest(),
+                    )),
                 }
                 // result (including its actual error String) drops before credit.
             })
         })
     }
     pub(in crate::world) fn hash_valid(&mut self, grant: &CapabilityGrantV2) -> Result<bool> {
-        self.control.with_io(|_, _, _, ctx| {
-            ctx.contribute(|ctx| {
+        self.with_ctx(|ctx| {
+            checked(ctx, self.manifest(), |ctx| {
                 let hash = ctx.canonical_sha256(&grant.canonical_body_input_v1())?;
                 ctx.charge_work(1, plus(hash.len(), grant.canonical_body_hash.len())? as u64)?;
                 if hash.as_str() != grant.canonical_body_hash {
@@ -209,20 +261,18 @@ impl<
         encoded: &serde_json::Value,
         message: &'static str,
     ) -> Result<ReservedValue<CapabilityGrantV2>> {
-        self.control.with_io(|_, _, _, ctx| {
-            ctx.contribute(|ctx| {
+        self.with_ctx(|ctx| {
+            checked(ctx, self.manifest(), |ctx| {
                 ctx.charge_work(1, message.len() as u64)?;
                 let credit = ctx
                     .memory_budget()
                     .reserve(message.len(), MemoryClass::Ordinary)?;
-                match ctx.decode_capability_grant_value(encoded, self.maximum_owned) {
-                    Ok(value) => Ok(value),
-                    Err(ControlPageError::Invalid("capability grant JSON shape")) => {
-                        Err(StageError::PaidWorld {
-                            error: deny(message),
-                            _fee: credit,
-                        })
-                    }
+                match ctx.try_decode_capability_grant_value(encoded, self.maximum_owned) {
+                    Ok(Some(value)) => Ok(value),
+                    Ok(None) => Err(StageError::PaidWorld {
+                        error: deny(message),
+                        _fee: credit,
+                    }),
                     Err(error) => Err(StageError::Control(error)),
                 }
             })
@@ -250,8 +300,8 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
         &mut self,
         block: &oasis7_world_state::consensus::TickBlock,
     ) -> Result<AuthorityBlockHash> {
-        self.control.with_io(|_, _, _, ctx| {
-            ctx.contribute(|ctx| {
+        self.with_ctx(|ctx| {
+            checked(ctx, self.manifest(), |ctx| {
                 use oasis7_world_state::consensus::{TICK_BLOCK_HEADER_SCHEMA_V2, TickBlockHeader};
                 let TickBlockHeader {
                     schema_version,
@@ -306,16 +356,19 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
         })
     }
     fn charge(&mut self, v: u64, b: u64) -> Result<()> {
-        self.control
-            .with_io(|_, _, _, ctx| ctx.charge_work(v, b))
+        self.with_ctx(|ctx| ctx.charge_work(v, b))
             .map_err(StageError::from)
     }
     fn denied(&mut self, message: &'static str) -> StageError {
-        self.control.with_io(|_, _, _, ctx| denial(ctx, message))
+        self.with_ctx(|ctx| denial(ctx, message, self.manifest()))
     }
     fn missing_authority_field(&mut self, field: &'static str) -> StageError {
-        self.control.with_io(|_, _, _, ctx| {
-            formatted_denial(ctx, format_args!("authority record {field} is required"))
+        self.with_ctx(|ctx| {
+            diagnostic(
+                ctx,
+                format_args!("authority record {field} is required"),
+                self.manifest(),
+            )
         })
     }
     fn proof(
@@ -324,41 +377,52 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
         record: &crate::CapabilityAuthorityRecord,
         proof: &crate::CapabilityAuthorityFinalityProof,
     ) -> Result<()> {
-        self.control.with_io(|_, _, _, ctx| {
-            world.verify_indexed_capability_authority_finality_proof(record, proof, ctx)
+        self.with_ctx(|ctx| {
+            if !self.manifest() {
+                return world
+                    .verify_indexed_capability_authority_finality_proof(record, proof, ctx);
+            }
+            checked(ctx, true, |ctx| {
+                let mut work = crate::world::governance::FinalityAdmission::paid(ctx)?;
+                let result = world.verify_authority_proof_with_admission(record, proof, &mut work);
+                work.finish(result)
+            })
         })
     }
     fn public_key(&mut self, encoded: &str, purpose: AuthorityKeyPurpose) -> Result<VerifyingKey> {
-        self.control.with_io(|_, _, _, ctx| {
-            ctx.contribute(|ctx| {
+        self.with_ctx(|ctx| {
+            checked(ctx, self.manifest(), |ctx| {
                 ctx.charge_work(1, times(encoded.len(), 2)? as u64)?;
                 let bytes = hex_array::<32, _>(
                     ctx,
                     encoded.trim(),
                     purpose.invalid_hex(),
                     purpose.invalid_length(),
+                    self.manifest(),
                 )?;
                 ctx.charge_work(1, 32)?;
-                VerifyingKey::from_bytes(&bytes).map_err(|_| denial(ctx, purpose.invalid_point()))
+                VerifyingKey::from_bytes(&bytes)
+                    .map_err(|_| denial(ctx, purpose.invalid_point(), self.manifest()))
             })
         })
     }
     fn signature(&mut self, encoded: &str) -> Result<Signature> {
-        self.control.with_io(|_, _, _, ctx| {
-            ctx.contribute(|ctx| {
+        self.with_ctx(|ctx| {
+            checked(ctx, self.manifest(), |ctx| {
                 hex_array::<64, _>(
                     ctx,
                     encoded,
                     "issuer signature is invalid hex",
                     "issuer signature length is invalid",
+                    self.manifest(),
                 )
                 .map(|b| Signature::from_bytes(&b))
             })
         })
     }
     fn body(&mut self, grant: &CapabilityGrantV2, _: &'static str) -> Result<AuthorityMessage> {
-        self.control.with_io(|_, _, _, ctx| {
-            ctx.contribute(|ctx| {
+        self.with_ctx(|ctx| {
+            checked(ctx, self.manifest(), |ctx| {
                 // This derived signing message is constrained by the same Ordinary
                 // budget; the decoded-grant graph limit is a different quantity.
                 let bytes = ctx.canonical_bytes(&grant.canonical_body_input_v1(), usize::MAX)?;
@@ -386,8 +450,8 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
         })
     }
     fn insert_visited(&mut self, visited: &mut AuthorityVisited, key: &str) -> Result<bool> {
-        self.control.with_io(|_, _, _, ctx| {
-            ctx.contribute(|ctx| {
+        self.with_ctx(|ctx| {
+            checked(ctx, self.manifest(), |ctx| {
                 let n = plus(visited.values.len(), 1)?;
                 let depth = (usize::BITS - n.leading_zeros()) as usize;
                 let comparisons = times(times(11, depth)?, 2)?;
@@ -419,19 +483,17 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
         })
     }
     fn scope_subset(&mut self, parent: &CapabilityScope, child: &CapabilityScope) -> Result<bool> {
-        self.control
-            .with_io(|_, _, _, ctx| {
-                parent
-                    .contains_subset_with_fallible_work_v1(child, &mut |v, b| ctx.charge_work(v, b))
-            })
-            .map_err(StageError::from)
+        self.with_ctx(|ctx| {
+            parent.contains_subset_with_fallible_work_v1(child, &mut |v, b| ctx.charge_work(v, b))
+        })
+        .map_err(StageError::from)
     }
     fn parent_binding_work(
         &mut self,
         parent: &CapabilityGrantV2,
         child: &CapabilityGrantV2,
     ) -> Result<()> {
-        self.control.with_io(|_, _, _, ctx| {
+        self.with_ctx(|ctx| {
             for grant in [parent, child] {
                 use oasis7_wasm_abi::CapabilitySubject;
                 let strings: &[&str] = match &grant.subject {

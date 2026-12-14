@@ -348,7 +348,9 @@ impl Model {
                     format!("oasis7_agent_api::legacy_scheduler::{n}")
                 } else if p == "crates/oasis7_agent_api/src/world_cognition.rs" {
                     format!("oasis7_agent_api::world_cognition::{n}")
-                } else if p == "crates/oasis7_agent_api/src/provider.rs" {
+                } else if p == "crates/oasis7_agent_api/src/provider.rs"
+                    || p == "crates/oasis7_agent_api/src/cognition.rs"
+                {
                     format!("oasis7_agent_api::{n}")
                 } else if p.starts_with("crates/oasis7_agent_api/src/game/")
                     || p == "crates/oasis7_agent_api/src/game.rs"

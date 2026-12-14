@@ -79,10 +79,6 @@ where
         let current = self.governance.manifest(ctx)?;
         let (registry, storage, paid) =
             self.validation_registry(module, row.activate, None, graph, maximum, ctx)?;
-        let key = oasis7_wasm_abi::ModuleRegistry::record_key(&module.module_id, &module.version);
-        if !registry.records.contains_key(&key) {
-            self.pay_manifest_requirements(module, ctx)?;
-        }
         for p in &changes.product_profiles {
             pay_lookup(state.product_profiles.len(), &p.product_id, ctx)?;
             pay_lookup(edits.products.len(), &p.product_id, ctx)?;
@@ -96,26 +92,37 @@ where
             pay_lookup(edits.factories.len(), &p.factory_id, ctx)?;
         }
         let verb = if applying { "apply" } else { "shadow" };
-        let result = crate::World::validate_release_profiles_at(
+        if let Err(reason) = crate::World::validate_release_profiles_at(
             changes,
             |k| edits.products.contains_key(k) || state.product_profiles.contains_key(k),
             |k| edits.recipes.contains_key(k) || state.recipe_profiles.contains_key(k),
             |k| edits.factories.contains_key(k) || state.factory_profiles.contains_key(k),
-        )
-        .map_err(|reason| format!("module release {verb} rejected: {reason}"))
-        .and_then(|()| {
-            if applying && row.shadow_manifest_hash.is_none(){
-                return Err(format!("module release apply rejected: profile-bearing request {} has no reviewed commitment; resubmit and shadow again",row.request_id));
-            }
+        ) {
+            return Ok((
+                Err(format!("module release {verb} rejected: {reason}")),
+                paid,
+            ));
+        }
+        if applying && row.shadow_manifest_hash.is_none() {
+            return Ok((
+                Err(format!(
+                    "module release apply rejected: profile-bearing request {} has no reviewed commitment; resubmit and shadow again",
+                    row.request_id
+                )),
+                paid,
+            ));
+        }
+        let result = self.with_manifest_caps(maximum, ctx, |check_cap| {
             self.base.evaluate_shadow_at(
                 module,
                 row.activate,
                 changes,
                 crate::world::module_actions::ShadowInput {
                     current,
-                    registry: &registry,storage:Some(storage),
+                    registry: &registry,
+                    storage: Some(storage),
                     artifact,
-                    now: self.clock.time(),
+                    check_cap,
                     admission: &|candidate| {
                         // The outer decision already checked this exact release against the latest freeze.
                         if candidate == module {
@@ -126,7 +133,7 @@ where
                     },
                 },
             )
-        });
+        })?;
         Ok((result, paid))
     }
 
@@ -178,20 +185,6 @@ where
             }
         }
         Ok(true)
-    }
-    pub(super) fn pay_manifest_requirements(
-        &self,
-        module: &oasis7_wasm_abi::ModuleManifest,
-        ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<()> {
-        for cap in &module.required_caps {
-            pay_lookup(self.base.capability_grants_v2.len(), cap, ctx)?;
-            pay_lookup(self.base.capabilities.len(), cap, ctx)?;
-            if self.base.capability_grants_v2.contains_key(cap) {
-                return Err(invalid());
-            }
-        }
-        Ok(())
     }
     pub(super) fn validation_registry(
         &self,
@@ -488,6 +481,7 @@ where
         let id = front.original.id;
         let (event, fee, retained) =
             self.contribute(|ctx| self.decide_review(id, &selected.action, maximum, ctx))?;
+        self.check_manifest_root(maximum)?;
         if matches!(event.value(), DomainEvent::ActionRejected { .. }) {
             let result = self.publish_industry_denial(front, event, maximum)?;
             return Ok(Some((result, settled.into_origin())));
@@ -583,3 +577,6 @@ where
         Ok(PublishedActionResult { id, index })
     }
 }
+
+#[path = "paged_tick_manifest_caps.rs"]
+mod caps;

@@ -63,7 +63,7 @@ oasis7 是一款正在开发的开源 **AI Agent 文明模拟游戏**。你设�
 
 ## 接入自己的 Agent
 
-希望让自己的 Agent 尝试游戏任务？从[正式游戏 Skill](./skills/oasis7-play/SKILL.md)与[游戏客户端及 API](./crates/oasis7_game_client/README.md)开始：先核对运行环境、合法身份和任务授权，再使用客户端读取世界、提交受授权的动作、查询结果。
+希望让自己的 Agent 尝试游戏任务？从[正式游戏 Skill](./skills/oasis7-play/SKILL.md)与[游戏客户端及 API](./crates/oasis7_game_client/README.md)开始：外部 Agent 以主动调用方式核对运行环境、合法身份和任务授权，读取世界观察与动态能力目录、提交受授权动作并核对权威回执（无需运行旧 `provider_loopback_http` 回调桥）。
 
 技术预览期以 SolidJS Web `viewer` 为唯一玩家主验收面（L4/L5）。`pure_api` 保留为底层协议接入、L1–L3 自动化回归及实验性扩展，不独立阻断 Viewer 玩家验收，也不代签可玩性。接入 API、观察世界与完成完整玩法分别验证；此口径不改变当前公开就绪状态。
 
@@ -77,7 +77,7 @@ oasis7 是一款正在开发的开源 **AI Agent 文明模拟游戏**。你设�
 
 ## 本地预览
 
-先准备[仓库指定的 Rust 工具链](./rust-toolchain.toml)、Node.js/npm、Python 3 和 curl。真实模型需要自己配置并运行通用 Provider 桥；浏览器自带模型的产品边界见[自带模型连接（BYOK）](./doc/product/agents-world-simulation/self-supplied-model-connection.prd.md)，本地操作见 [Viewer 手册](./doc/world-simulator/viewer/viewer-manual.manual.md)。
+先准备[仓库指定的 Rust 工具链](./rust-toolchain.toml)、Node.js/npm、Python 3 和 curl。下方本地一体化栈（`--agent-provider-lane local`）走旧回调式 [Local Provider 桥说明](./site/skills/oasis7.md)用于本地 Viewer 预览与 smoke，不等同于上方外部 Agent 主动任务接入路径；浏览器自带模型的产品边界见[自带模型连接（BYOK）](./doc/product/agents-world-simulation/self-supplied-model-connection.prd.md)，本地操作见 [Viewer 手册](./doc/world-simulator/viewer/viewer-manual.manual.md)。
 
 ```bash
 git clone https://github.com/nil-studio/oasis7.git

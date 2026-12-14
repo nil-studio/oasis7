@@ -206,7 +206,7 @@ impl World {
         self.validate_module_manifest_at(
             module,
             self.module_artifacts.contains(&module.wasm_hash),
-            self.state.time,
+            |cap| self.validate_module_cap_at(cap, self.state.time),
         )
     }
 
@@ -214,7 +214,7 @@ impl World {
         &self,
         module: &ModuleManifest,
         artifact: bool,
-        now: crate::WorldTime,
+        mut check_cap: impl FnMut(&str) -> Result<(), WorldError>,
     ) -> Result<(), WorldError> {
         if module.module_id.trim().is_empty() {
             return Err(WorldError::ModuleChangeInvalid {
@@ -274,10 +274,8 @@ impl World {
         self.validate_module_limits(&module.module_id, &module.limits)?;
 
         for cap in &module.required_caps {
-            self.validate_module_cap_at(cap, now).map_err(|error| {
-                WorldError::ModuleChangeInvalid {
-                    reason: format!("module cap admission failed {cap}: {error:?}"),
-                }
+            check_cap(cap).map_err(|error| WorldError::ModuleChangeInvalid {
+                reason: format!("module cap admission failed {cap}: {error:?}"),
             })?;
         }
 

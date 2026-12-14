@@ -485,26 +485,24 @@ where
             let (next, era) = self.governance.proposal_allocator(ctx)?;
             proposal_id = World::preview_next_proposal_id(next, era).0;
             let artifact = view.has_module_artifact(&wasm_hash, ctx)?;
-            if !changes.register.is_empty() || !changes.upgrade.is_empty() {
-                self.pay_manifest_requirements(module, ctx)?;
-            }
-            let shadow = self
-                .base
-                .validate_registry_change(&changes, &registry, Some(storage), |m| {
-                    if m == module {
-                        Ok(())
-                    } else {
-                        Err(WorldError::JournalMismatch)
-                    }
-                })
-                .and_then(|()| {
-                    if changes.register.is_empty() && changes.upgrade.is_empty() {
-                        Ok(())
-                    } else {
-                        self.base
-                            .validate_module_manifest_at(module, artifact, self.clock.time())
-                    }
-                });
+            let shadow = self.with_manifest_caps(maximum, ctx, |check_cap| {
+                self.base
+                    .validate_registry_change(&changes, &registry, Some(storage), |m| {
+                        if m == module {
+                            Ok(())
+                        } else {
+                            Err(WorldError::JournalMismatch)
+                        }
+                    })
+                    .and_then(|()| {
+                        if changes.register.is_empty() && changes.upgrade.is_empty() {
+                            Ok(())
+                        } else {
+                            self.base
+                                .validate_module_manifest_at(module, artifact, check_cap)
+                        }
+                    })
+            })?;
             let hash = crate::util::hash_json(&manifest)?;
             let applied = manifest.without_module_changes()?;
             manifest_hash = crate::util::hash_json(&applied)?;

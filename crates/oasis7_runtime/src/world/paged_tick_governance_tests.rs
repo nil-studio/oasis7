@@ -15,7 +15,7 @@ use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
 use oasis7_world_state::control_page_cbor::{ControlPageContext, indexed_action_count};
 use std::collections::BTreeMap;
 
-fn proof() -> GovernanceAuthorizationV1 {
+pub(in super::super) fn proof() -> GovernanceAuthorizationV1 {
     // Intentionally structurally invalid. Ordinary qualification must reject
     // before touching signing bytes or changing that original error priority.
     GovernanceAuthorizationV1 {
@@ -43,7 +43,7 @@ fn owner(world: World, p: &Pages) -> PagedActionWorld<Pages> {
         .map_err(|(_, error)| error)
         .unwrap()
 }
-fn required_actions() -> Vec<Action> {
+pub(in super::super) fn required_actions() -> Vec<Action> {
     // The legacy corpus covers 90 variants; the two rotation actions have a
     // separate independent ABI oracle. Feed both through the original classifier.
     let mut actions:Vec<Action>=serde_json::from_str(include_str!(

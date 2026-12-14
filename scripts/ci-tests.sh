@@ -2450,11 +2450,25 @@ prepare_full_provider_artifact() {
 }
 
 run_full_extended_tier_tests() {
-  run_oasis7_full_tier_tests
-  run_workspace_support_full_feature_tests
-  run_oasis7_llm_baseline_fixture_smoke
-  run_oasis7_production_mock_guard
-  run_oasis7_test_tier_with_viewer "test_tier_required,wasmtime" --lib --bins
+  local shard=all
+  if [[ "${tier:-}" == full-extended && "${GITHUB_JOB:-}" == full-regression ]]; then
+    shard=${OASIS7_FULL_SHARD:?missing trusted Full shard}
+  fi
+  case "$shard" in
+    core|support|wasmtime|all) ;;
+    *) echo "unknown Full shard" >&2; return 2 ;;
+  esac
+  if [[ "$shard" == core || "$shard" == all ]]; then
+    run_oasis7_full_tier_tests
+  fi
+  if [[ "$shard" == support || "$shard" == all ]]; then
+    run_workspace_support_full_feature_tests
+  fi
+  if [[ "$shard" == wasmtime || "$shard" == all ]]; then
+    run_oasis7_llm_baseline_fixture_smoke
+    run_oasis7_production_mock_guard
+    run_oasis7_test_tier_with_viewer "test_tier_required,wasmtime" --lib --bins
+  fi
 }
 
 run_rust_baseline() {
@@ -2747,7 +2761,11 @@ if [[ -z "$group" ]]; then
 fi
 # Exercise the focused entry itself, in full tiers only.
 case "$tier:$group" in
-  full:|full-standard:|full-extended:) run bash "$repo_root/scripts/main-token-regression.sh" full ;;
+  full:|full-standard:|full-extended:)
+    if [[ "$tier" != full-extended || "${GITHUB_JOB:-}" != full-regression || "${OASIS7_FULL_SHARD:-}" == core ]]; then
+      run bash "$repo_root/scripts/main-token-regression.sh" full
+    fi
+    ;;
 esac
 
 # Only the full extension dispatch opts into exporting Rust owner snapshots.

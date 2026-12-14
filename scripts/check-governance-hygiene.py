@@ -14,8 +14,8 @@ Enforces strictly the two baseline single-tree diff rules (paired with
    - `.pm/**` transient runtime receipts/tasks/scratch (preserving `.pm/README.md`
      and `.pm/.gitignore` maintenance edits; historical tracked files remain
      untouched when unmodified),
-   - `.codex/**` runtime session/cache files (preserving `.codex/config.toml`
-     and `.codex/agents/*.toml` static role configs),
+   - `.codex/**` runtime session/cache/subagent files (preserving only
+     `.codex/config.toml`),
    - `session.meta` (`**/session.meta`),
    - unmanaged `*.log` files (excluding `third_party/` and `vendor/`).
 
@@ -38,7 +38,7 @@ from typing import Any
 
 
 ALLOWED_PM_MAINTENANCE_PATHS = frozenset({".pm/README.md", ".pm/.gitignore"})
-ALLOWED_CODEX_CONFIG_RE = re.compile(r"^\.codex/(?:config\.toml|agents/[A-Za-z0-9_-]+\.toml)$")
+ALLOWED_CODEX_CONFIG_RE = re.compile(r"^\.codex/config\.toml$")
 
 
 class GovernanceHygieneError(RuntimeError):
@@ -101,7 +101,7 @@ def classify_runtime_scratch_path(rel_path: str) -> str | None:
     if norm.startswith(".codex/"):
         if ALLOWED_CODEX_CONFIG_RE.fullmatch(norm):
             return None
-        return "Remove `.codex/` runtime cache/session file from commit (only `.codex/config.toml` and `.codex/agents/*.toml` belong in Git)."
+        return "Remove `.codex/` runtime cache/session/subagent file from commit (only `.codex/config.toml` belongs in Git)."
 
     if name == "session.meta":
         return "Remove `session.meta` runtime session metadata before committing."

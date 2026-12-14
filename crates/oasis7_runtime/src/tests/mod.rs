@@ -138,6 +138,24 @@ pub(crate) mod capability_command_raw_publication_transaction_regressions;
 mod capability_effect_receipt_raw_publication_transaction_regressions;
 mod capability_effect_receipt_service_result;
 mod capability_grant_v2;
+pub(super) fn register_manifest_requirement(world: &mut crate::World) -> String {
+    use capability_grant_v2::*;
+    install_test_capability_authority_with_metadata(
+        world,
+        Default::default(),
+        "finality-9",
+        BRANCH_ID,
+        "block-hash-4",
+        3,
+        9,
+        false,
+    )
+    .unwrap();
+    let grant = signed_effect_grant();
+    let id = grant.grant_id.clone();
+    world.register_capability_grant_v2(grant).unwrap();
+    id
+}
 pub(super) fn seed_expired_requirement(world: &mut crate::World) -> String {
     let grant = capability_grant_v2::signed_grant(capability_grant_v2::grant_json(
         serde_json::json!({"expires_at_tick":1}),

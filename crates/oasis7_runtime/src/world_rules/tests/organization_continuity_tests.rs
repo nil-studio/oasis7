@@ -60,7 +60,7 @@ fn outer(command: ContinuityCommand) -> WorldRuleCommandV1 {
     WorldRuleCommandV1::OrganizationContinuity { command }
 }
 
-fn install_finality_registry(state: &mut WorldState) -> BTreeMap<String, SigningKey> {
+pub(crate) fn install_finality_registry(state: &mut WorldState) -> BTreeMap<String, SigningKey> {
     let keys = BTreeMap::from([
         ("finality-a".to_owned(), SigningKey::from_bytes(&[11; 32])),
         ("finality-b".to_owned(), SigningKey::from_bytes(&[22; 32])),
@@ -82,7 +82,7 @@ fn install_finality_registry(state: &mut WorldState) -> BTreeMap<String, Signing
 
 // Tests independently vary all signed interval and availability-channel facts.
 #[allow(clippy::too_many_arguments)]
-fn availability_certificate(
+pub(crate) fn availability_certificate(
     state: &WorldState,
     signing_keys: &BTreeMap<String, SigningKey>,
     organization_id: &str,

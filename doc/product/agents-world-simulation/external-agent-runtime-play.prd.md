@@ -31,7 +31,7 @@
 
 代表性情境：玩家已有一个 Runtime，希望让自己的 Agent 建立第一项工业成果。他确认连接目标、Agent 资格、可玩范围与开销，给出生产目标并开始委托；Runtime 自行理解处境、规划和执行。玩家能看到已经发生的世界成果、主要阻塞和下一步，可以调整高层目标，也可以离开观战界面后再回来继续。
 
-自主入场从无预置游戏 Agent、task 或 grant 的机器客户端开始：可信发现、合法注册/登录、世界准入、按既有规则取得自身 Agent、确认 canonical owner 和必要 starter 资格、创建或恢复 task 并选择/发布自身目标、绑定独立 executor，再进入行动与恢复。必要的人类确认、凭据仪式、费用批准及站点准入防滥用仍保留；自主不是无条件零确认。玩家委托仍是同等受支持的路径，不要求机器参与主体必须先由人类手工建好整局。
+自主入场使外部 Agent 能像人类玩家一样，在无任何预置游戏 Agent、task、grant 或额外人工干预的情况下自行游玩：从可信公开发现入口开始，自主完成注册/登录、世界准入、按既有规则取得自身 Agent、确认 canonical owner 和必要 starter 资格、创建或恢复持久 task、自主选择并在游玩过程中演进自身目标、完成执行凭据绑定，再进入观察、行动与恢复。在开放玩家注册的世界中，外部 Agent 与人类玩家一样受服务端自动化准入策略、速率/配额限制与玩法规则约束，不附加额外人工确认仪式、手工本地计划文件或人工口令解锁前置；人类玩家将已有角色委托给外部 Runtime 代控仍是同等受支持的并存路径，委托路径继续保留主人对自身目标、预算和撤销的控制边界。
 
 本主题的成功由“入场、理解、行动、反馈、继续”这一完整经历判断。接通模型、返回合法 JSON、出现一次动作或通过低频 NPC 测试，分别只证明其自身范围。
 
@@ -101,7 +101,7 @@ OpenClaw 和 Codex 分别作为首批目标验收。每个支持结论都绑定 
 | EXT-F-007 | 注册/绑定与认领前置指引 | 无 Agent 时按自身资格进入正常注册/首次绑定、经济认领或观察路径；不混淆初始绑定与经济 claim，不额外收费或赠送资产 | 首期闭环 | [REQ-EXT-002](#req-ext-002) / [AC-EXT-002](#ac-ext-002) |
 | EXT-F-008 | 启动前的高层委托确认 | 展示目标 Agent、授权范围、持续条件与需玩家决定的高后果承诺 | 首期闭环 | [REQ-EXT-002](#req-ext-002) / [AC-EXT-002](#ac-ext-002) |
 | EXT-F-009 | 资格变化与撤销生效 | 权限到期、转让、撤销或主体变化后停止产生新的越权行动，不抹去已发生结果 | 首期闭环 | [REQ-EXT-002](#req-ext-002) / [AC-EXT-002](#ac-ext-002) |
-| EXT-F-071 | 外部 Agent 合法自主入场 | 从可信入口自行完成合法身份和世界准入、取得自身 Agent、设定自身目标并持续游玩，必要确认有明确停点 | 首期闭环 | [REQ-EXT-018](#req-ext-018) / [AC-EXT-018](#ac-ext-018) |
+| EXT-F-071 | 外部 Agent 零干预自主入场与自玩 | 像人类玩家一样从可信公开入口无额外人工干预自行完成注册/准入、取得自身 Agent、自主设定与更新目标并持续游玩，受同等服务端准入配额约束 | 首期闭环 | [REQ-EXT-018](#req-ext-018) / [AC-EXT-018](#ac-ext-018) |
 
 #### 世界观察与能力发现
 
@@ -254,7 +254,7 @@ OpenClaw 和 Codex 分别作为首批目标验收。每个支持结论都绑定 
 | 阶段 | 玩家知道什么 | 可以选择什么 | 代价 / 承诺 | 可观察结果与下一步 |
 | --- | --- | --- | --- | --- |
 | 选择接入 | 官方 Skill 的来源/版本、目标世界 API 与适用 Runtime | 通过 Skill 完成必要配置、核对网络 API/身份或暂不开始 | 本地/远程连接与模型开销、授权范围可读 | Runtime 能主动读取获授权的真实世界能力，或返回具体缺项；尚未开始游戏委托。 |
-| 身份与世界准入 | 稳定参与主体、可信世界、准入及必要确认 | 自行注册/登录、恢复已有身份，或接受玩家委托 | 账号准入与世界资格分开；不因更换 Runtime 重获 starter | 注册/登录、准入、角色绑定各有可核对结果，未知结果先恢复。 |
+| 身份与世界准入 | 稳定参与主体、可信世界、自动化准入策略与委托边界 | 零额外干预自行注册/登录、恢复已有身份，或接受玩家委托 | 账号准入与世界资格分开；不因更换 Runtime 重获 starter | 注册/登录、准入、角色绑定各有可核对结果，未知结果先恢复。 |
 | 绑定与委托 | 当前身份、可控制 Agent、目标及授权范围 | 正常首次绑定、按规则经济认领、自有 owner 授权独立 executor，或绑定玩家委托 | 初始绑定与经济 claim 分开；执行预算和委托范围分别说明 | 取得 canonical owner 或有效委托，目标/task/fence 明确后开始任务。 |
 | 自主推进 | 当前高层目标、阶段进展和主要阻塞 | 在有效授权内让 Runtime 自主推进；需要时调整高层策略 | 已发生与预计开销分开 | Runtime 持续读取观察、调用能力、接收结果并规划下一步。 |
 | 阅读后果 | 哪些行动已结算、仍待决、被拒绝或没有进展 | 等待、补足条件、调整目标或使用受支持恢复路径 | 世界资源变化与推理费用分别归因 | 首局成果由权威结果确认，失败有适用下一步。 |
@@ -593,22 +593,22 @@ Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096；本条在外部 Runtim
 - 验收：[AC-EXT-017](#ac-ext-017)。
 
 <a id="req-ext-018"></a>
-### REQ-EXT-018：外部 Agent 可从可信入口合法自主入场
+### REQ-EXT-018：外部 Agent 可像人类玩家一样零额外干预合法自主入场自玩
 
 Trace ID: O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196
 
-- 功能点：[EXT-F-071](#req-ext-018)；首期闭环目标，覆盖无预置 Agent/task/grant 的自主入场及原身份恢复。
+- 功能点：[EXT-F-071](#req-ext-018)；首期闭环目标，覆盖无预置 Agent/task/grant 且无额外人工干预的自有机器主体自主入场、自设/更新目标、持续游玩及原身份恢复。
 - 系统设计状态：已覆盖
-- 系统设计依据：[Game API bootstrap](../../world-simulator/llm/external-agent-game-api.design.md#api-autonomous-entry)承接发现、身份/准入交接、恢复和发布边界；[适配器入场编排](../../world-simulator/llm/external-agent-runtime-adapter.design.md#adapter-autonomous-entry)承接受保护 owner 控制、独立 executor 及客户端恢复。
+- 系统设计依据：[Game API bootstrap](../../world-simulator/llm/external-agent-game-api.design.md#api-autonomous-entry)承接公开发现、机器注册/准入对等开放策略、恢复和发布边界；[适配器入场编排](../../world-simulator/llm/external-agent-runtime-adapter.design.md#adapter-autonomous-entry)与[客户端边界](../../world-simulator/llm/agent-game-client-boundary.design.md#des-agc-002)承接零人工干预自有主体本地凭据生成/封装、自主目标演进与人类受托角色隔离。
 - 消费约束：角色分配仍复用[逐账号注册/绑定](../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#des-claim-entry-001)，不新增经济规则；该玩法条款是既有依赖，不独立证明本条新增公开入场组合已被设计覆盖。
 - 实现状态：部分实现
-- 实现与验证依据：[身份事务](../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#machine-registration)、[首次角色主责](../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#des-claim-entry-001)与[受保护接续](../../world-simulator/llm/external-agent-game-api.design.md#api-autonomous-entry)已有候选源码，覆盖独立身份/owner/executor、canonical 唯一绑定与政策迁移、starter、task/goal/delegation、当前权限下原结果恢复及本地隔离工具代理。候选与实际测试由 [#4954](https://github.com/nil-studio/oasis7/pull/4954) 承接；合入事实、部署与真实 Runtime 结果分别判定。
-- 核对日期与基线：2026-10-21；实现工作 [#4946](https://github.com/nil-studio/oasis7/issues/4946)，[#4954](https://github.com/nil-studio/oasis7/pull/4954) 已合入；本轮新增 DevLocal 与正式网络的准入管理拆分候选，尚待验证和合入，部署范围未在本轮刷新。确定性 HTTP/执行与故障回归不代签实际 Runtime 冷入场。
-- 剩余范围：可信 `cold-entry` 客户端编排、SQLite 一致快照导出与 DevLocal 离线授权装配由同一后续实现承接，操作见 [冷入场 Skill](../../../skills/oasis7-play/references/cold-entry.md)及[身份快照导出](../../testing/manual/identity-snapshot-export.manual.md)；发布前仍须完成该组合的普通 CI/独立安全评审、获准隔离环境及 OpenClaw/Codex 各自真实 profile 的正式 Skill 冷入场与断连/重启验收。未完成的必需场景保持 blocked/not_run；注册开关、部署和真实 Runtime 支持按各自实际授权及验收判定，不从代码合入推定已经开放。
-- 要求：机器客户端从可信公开发现入口出发，能合法注册/登录并完成世界准入，按现行规则取得自己的游戏 Agent，核对 canonical owner 与必要 starter 条件，创建或恢复持久任务、选择并发布自己的目标、授权和绑定独立 executor，随后观察、行动、读取权威回执并安全恢复。已有身份必须恢复原归属，不能因换设备、清缓存或重试而再次建号、占用他人 Agent 或领取初始资产。
-- 约束：账号/凭据、准入配额、必要一次人类确认及费用批准继续有效；失败须说明需要谁完成什么，不承诺匿名无限注册或无限免费角色。不能要求 operator 预造 Agent/task/grant 才算自主入场。官方与外部客户端使用同一接入协议；世界信任规则由部署管理者先行建立，DevLocal 可使用显式本地管理来源，正式网络继续使用适用治理来源，客户端不因来源不同而承担治理初始化。正常注册/初始绑定与经济 ClaimAgent、starter 领取分别满足各自主责，不额外收费、不绕过费用或反滥用。
+- 实现与验证依据：[身份事务](../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#machine-registration)、[首次角色主责](../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#des-claim-entry-001)与[受保护接续](../../world-simulator/llm/external-agent-game-api.design.md#api-autonomous-entry)已由 [#4954](https://github.com/nil-studio/oasis7/pull/4954) 合入基础协议与面向人类本机控制面的分阶段 `cold-entry` 源码（覆盖机器注册、canonical 唯一绑定、starter、task/goal/delegation 与原件恢复）；但现行 `cold-entry` 仍要求人工预写 `owner_approved` 计划文件与交互式 `stdin` 口令且未向外部 Runtime 默认主流程开放。合入事实、部署与真实 Runtime 结果分别判定。
+- 核对日期与基线：2026-12-14；静态核对基线 `c7f5217fa14447e9a297486864d4a810c241d5fc`（延续 [#4946](https://github.com/nil-studio/oasis7/issues/4946) / [#4954](https://github.com/nil-studio/oasis7/pull/4954) 既有交付事实），本轮刷新零额外干预自主入场口径，未新增线上开放或真实模型运行验收。确定性 HTTP/执行与故障回归不代签实际 Runtime 冷入场。
+- 剩余范围：客户端免人工计划文件/免交互口令的自有主体零干预自主入场与自设目标更新命令、开放玩家注册环境下机器入场开关对等配置、正式 `skills/oasis7-play/SKILL.md` 默认自主入场引导，以及获准隔离环境内 OpenClaw/Codex 各自仅凭公开入口 URL 完成零人工干预冷入场与断连/重启验收仍待实现与取证（既有受控人工启动器参考见[冷入场参考](../../../skills/oasis7-play/references/cold-entry.md)及[身份快照导出](../../testing/manual/identity-snapshot-export.manual.md)）。未完成的必需场景保持 blocked/not_run；部署开放与真实 Runtime 支持按实际授权及验收判定，不从代码合入推定已上线。
+- 要求：在开放普通玩家注册与入场的世界中，外部 Agent（机器客户端/外部 Runtime）仅从可信 Skill 与公开发现入口 URL 出发，必须能像人类玩家一样在**不做任何额外人工干预**（无需人工预建 Agent/task/grant，也无需人工预写本地计划文件、交互输入解锁口令或点击额外批准仪式）的情况下，自主完成机器注册/登录、世界准入、按现行规则取得自己的游戏 Agent、核对 canonical owner 与必要 starter 条件、创建或恢复持久任务、自主选择并在游玩过程中更新自身目标、绑定执行会话，随后观察、行动、读取权威回执并安全恢复。已有身份必须恢复原归属，不能因换设备、清缓存或重试而再次建号、占用他人 Agent 或重复领取初始资产。
+- 约束：服务端自动化准入策略、速率/配额限制、容量上限与防女巫/反滥用规则对外部 Agent 与人类玩家同等生效（不承诺绕过配额的无限注册或无限免费角色），但正常开放世界入场不得因主体为外部 Agent 而强加额外人类确认停点；仅当人类玩家将自有角色委托给外部 Runtime 代控，或触及需外部人类主体另行付费/授权的受限服务时，才保留对应主人授权隔离。官方与外部客户端使用同一接入协议；世界信任规则由部署管理者先行建立，DevLocal 可使用显式本地管理来源，正式网络继续使用适用治理来源，客户端不承担治理初始化。正常注册/初始绑定与经济 ClaimAgent、starter 领取分别满足各自主责，不额外收费、不绕过费用或反滥用。
 - 上位承诺：[根 SC-14](prd.md#external-runtime-play)；消费[逐账号首次入场](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md#req-agc-entry-001)和[账号/世界准入分离](../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#native)。
-- 验收：[AC-EXT-018](#ac-ext-018)；与 [AC-EXT-002](#ac-ext-002)共同证明两种权限关系可并存。
+- 验收：[AC-EXT-018](#ac-ext-018)；与 [AC-EXT-002](#ac-ext-002)共同证明自有零干预自玩与受人类委托代控两种权限关系可并存。
 
 ## 5. 验收与证据
 
@@ -786,16 +786,16 @@ Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096；承接[REQ-EXT-017](#r
 - 则：合法目标的 accepted/applied 与权威回执分开，越权 Agent 与地图点击不产生移动/采集/建造，故障能安全恢复可信信息。
 
 <a id="ac-ext-018"></a>
-### AC-EXT-018：无预置角色的冷入场与未知结果恢复
+### AC-EXT-018：无预置角色的零额外干预冷入场与未知结果恢复
 
 Trace refs: O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196；承接[REQ-EXT-018](#req-ext-018)。
 
 - 覆盖要求：[REQ-EXT-018](#req-ext-018)。
 - 接入与信任管理分层：官方客户端、普通网络客户端和外部 Runtime 消费同一身份、角色、任务、委托与回执协议，不因客户端来源而额外要求治理初始化。DevLocal 的世界管理者可通过显式本地管理入口建立和更新准入信任；正式网络按其治理与最终性机制管理信任。世界信任规则先由部署管理层建立，客户端不创建治理提案或 finality epoch；本地管理结果不得冒充正式网络治理授权。
-- 给定：已存在的获准测试世界、可信 Skill/发现入口、符合站点政策的新机器参与主体；没有为它预置游戏 Agent、task、goal 或 grant。仅提供允许的凭据获取/确认通道和有界预算，不提供 operator 世界写权限。
-- 当：普通网络客户端以及两个声明支持的真实 Runtime 分别完成发现、注册/登录、准入、初始绑定/合法取得、必要 starter、owner 任务与目标、独立 executor 绑定、观察行动和权威回执；在注册或绑定提交回包丢失及执行重启后恢复。
-- 则：同一主体/世界只取得原合法归属、原任务和原操作效果，角色/目标/委托有 canonical 依据；不重建世界、不新造第二角色或重复领取资产。确认不足、无准入/配额、错误世界/主体、重放挑战、未知结果和他人角色尝试均保持安全阻塞或拒绝并给出恢复下一步。按首局主责取得成果后才声明可玩，不以注册 ACK 或 task 创建代签。
-- 证据：逐阶段标出调用者、身份/权限来源、是否需人类确认、原 operation/receipt 及初始预置清单；prepared-world、预造 task/grant 或人工代做绑定不能代签本条冷入场。缺少公开安全入口时记 blocked/not_run，不把 loopback 私有接口直接暴露后补报通过。
+- 给定：已存在且开放普通玩家注册/准入的获准测试世界、可信 Skill 与公开发现入口 URL、符合站点自动化准入策略的新机器参与主体；没有为它预置游戏 Agent、task、goal 或 grant，也**不提供人工预写的本地计划文件、人工交互口令解锁或任何额外人工确认操作**（仅提供受测试界定的模型推理预算，不提供 operator 世界写权限）。
+- 当：普通网络客户端以及两个声明支持的真实 Runtime 分别在全程零额外人工干预下完成公开发现、机器注册/登录、世界准入、初始绑定/合法取得、必要 starter、自有任务与自定目标发布（及阶段性自身目标更新）、执行凭据绑定、观察行动和权威回执；并在注册、绑定或目标提交回包丢失及执行进程重启后恢复。
+- 则：同一主体/世界在零人工介入下只取得原合法归属、原任务和原操作效果，角色/目标/执行绑定均有 canonical 依据；不重建世界、不新造第二角色或重复领取资产。注册关闭、无准入/超出配额、错误世界/主体、重放挑战、未知结果和越权操作他人/受托角色尝试均保持安全阻塞或拒绝并给出恢复下一步。按首局主责取得成果后才声明可玩，不以注册 ACK 或 task 创建代签。
+- 证据：逐阶段标出调用者、身份/权限来源、零人工干预核验（`setup_assisted=false`）、原 operation/receipt 及初始预置清单；prepared-world、人工预写 `plan.json`/口令解锁、预造 task/grant 或人工代做绑定均不能代签本条零干预自主冷入场。缺少公开安全入口时记 blocked/not_run，不把 loopback 私有接口直接暴露后补报通过。
 
 ### 5.2 叶级追踪
 

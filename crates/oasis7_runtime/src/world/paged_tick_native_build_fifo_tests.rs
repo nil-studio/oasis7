@@ -5,10 +5,8 @@ use crate::world::paged_actions::tests::no_stop;
 use crate::world::paged_actions::tests::{
     Pages, bootstrap_with_roots, limits, pages, parent, quota, work,
 };
-use crate::world::safe_alternative::tests::{execute, fixture, proposal, signed};
 use crate::{CausedBy, DomainEvent, World, WorldEventBody};
 use oasis7_agent_api::world_action::{GeoPos, MaterialLedgerId, ResourceKind};
-use oasis7_client_api::safe_alternative::SafeAlternativeOperationV1 as Alt;
 use oasis7_formal_protocol::{
     incremental_execution::{ExecutionError, ExecutionTransaction, RootSetV1},
     incremental_value::ValueTreeError,
@@ -127,57 +125,9 @@ fn funded_build() -> (World, Action) {
     (world, build)
 }
 
-// Match with_live_owner_frame so ordinary and cancelling tests reuse the
-// same Tick dispatcher and all of its business action implementations.
-fn with_phase<'cancel, C: FnMut() -> bool + 'cancel>(
-    world: World,
-    poll: C,
-    run: impl FnOnce(
-        TickBeforeFifo<'_, '_, '_, '_, Pages, Pages, Box<dyn FnMut() -> bool + 'cancel>>,
-        &mut RawCommandWorker<'_>,
-    ),
-) {
-    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
-    let pages = pages(&memory);
-    // Capture the real pending queue through the same indexed owner bootstrap
-    // used by Runtime, from actual submissions with native allocated IDs.
-    let original = world.pending_actions.iter().cloned().collect::<Vec<_>>();
-    let (live, journal) = (world.state.clone(), world.journal.clone());
-    let mut roots = RootSetV1::empty("owner".into(), [9; 32]).unwrap();
-    roots.simulation_tick = world.state.time;
-    let owner = bootstrap_with_roots(world, &pages, &roots);
-    let mut sink = pages.clone();
-    let mut q = quota();
-    let mut bootstrap_ctx =
-        ControlPageContext::new(&memory, &mut q, work(), 1_000_000, no_stop).unwrap();
-    let owner = owner
-        .bootstrap_effects(&mut sink, &mut bootstrap_ctx)
-        .map_err(|(_, error)| error)
-        .unwrap();
-    let before = owner.roots().clone();
-
-    {
-        let mut q = quota();
-        let poll: Box<dyn FnMut() -> bool + 'cancel> = Box::new(poll);
-        let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, poll).unwrap();
-        let mut tx =
-            ExecutionTransaction::begin(parent(before.clone()), [8; 32], &pages, &memory, limits())
-                .unwrap();
-        let control =
-            IndexedCommandControl::new(&mut tx, &pages, &mut sink, &mut ctx, 8192, MAX).unwrap();
-        let cancelled = AtomicBool::new(false);
-        let mut worker = worker(&cancelled);
-        let route = FactoryDepreciationRoute::WithModules(&mut worker);
-        let phase = TickFrame::begin_before_fifo(&owner, &control, route, MAX)
-            .unwrap_or_else(|_| panic!("real paid depreciation"));
-        run(phase, &mut worker);
-    }
-    let snapshot = owner.snapshot(&mut bootstrap_ctx, MAX).unwrap();
-    assert_eq!(snapshot.pending_actions, original);
-    assert_eq!(owner.state().world.state, live);
-    assert_eq!(owner.state().world.journal, journal);
-    assert_eq!(owner.roots(), &before);
-}
+#[path = "paged_tick_native_fifo_fixture.rs"]
+mod fixture;
+use fixture::with_phase;
 
 fn worker(cancelled: &AtomicBool) -> RawCommandWorker<'_> {
     RawCommandWorker {
@@ -193,6 +143,8 @@ fn worker(cancelled: &AtomicBool) -> RawCommandWorker<'_> {
     }
 }
 
+#[path = "paged_tick_native_admission_tests.rs"]
+mod admission;
 #[path = "paged_tick_native_claim_fifo_tests.rs"]
 mod claim_fifo;
 
@@ -955,58 +907,40 @@ fn assert_aborted<C: FnMut() -> bool>(
 }
 
 #[test]
-fn native_build_fifo_rejects_an_earlier_unsupported_original() {
-    let (mut world, build) = funded_build();
-    world.submit_action(Action::WorldServiceIntent {
-        request: serde_json::json!({}),
-    });
-    world.submit_action(build);
-    assert_unsupported(world, "native actor/factory FIFO front");
+fn unsupported_original_aborts_before_or_after_a_paid_build() {
+    for late in [false, true] {
+        let (mut world, build) = funded_build();
+        let order = Action::WorldRule {
+            actor_id: BUILDER.into(),
+            request_id: "future".into(),
+            command: oasis7_agent_api::world_action::WorldRuleCommandV1::DeliverAgentOrder {
+                order_id: "pending".into(),
+            },
+        };
+        let mut actions = [build, order];
+        if !late {
+            actions.reverse();
+        }
+        for action in actions {
+            world.submit_action(action);
+        }
+        assert_unsupported(world, "native actor/factory FIFO front");
+    }
 }
 
-#[test]
-fn native_build_fifo_aborts_an_already_charged_prefix_on_unsupported_original() {
-    let (mut world, build) = funded_build();
-    world.submit_action(build);
-    world.submit_action(Action::WorldServiceIntent {
-        request: serde_json::json!({}),
-    });
-    assert_unsupported(world, "native actor/factory FIFO front");
-}
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime"
+))]
+#[path = "paged_tick_native_active_rule_tests.rs"]
+mod active_rule;
+
+#[path = "paged_tick_native_safe_fifo_tests.rs"]
+mod safe_fifo;
 
 #[test]
-fn native_build_fifo_rejects_real_safe_alternative_binding() {
-    let (mut world, private) = fixture();
-    let record = world
-        .apply_authenticated_safe_alternative(&proposal(&private, "guard-native-build"))
-        .unwrap();
-    let candidate = &record["candidates"][0];
-    let confirmation = signed(
-        &private,
-        Alt::Confirm {
-            request_id: record["request_id"].as_str().unwrap().into(),
-            generation: 1,
-            candidate_id: candidate["candidate_id"].as_str().unwrap().into(),
-            candidate_digest: candidate["candidate_digest"].as_str().unwrap().into(),
-            confirmation_id: "native-build-confirm".into(),
-            valid_until_tick: 15,
-        },
-    );
-    let record = world
-        .apply_authenticated_safe_alternative(&confirmation)
-        .unwrap();
-    let accepted = world
-        .apply_authenticated_safe_alternative(&execute(&private, &record))
-        .unwrap();
-    let actual = world.pending_actions.front().unwrap();
-    let protected_id = accepted["authorization"]["action_id"].as_u64();
-    assert_eq!(protected_id, Some(actual.id));
-    assert!(world.safe_alternative_action_guard(actual).is_ok());
-    assert_unsupported(world, "native actor/factory SafeAlternative");
-}
-
-#[test]
-fn native_build_fifo_rejects_a_matching_active_rule() {
+fn matching_active_rule_without_its_artifact_aborts_before_factory_publication() {
     let (mut world, build) = funded_build();
     let manifest = ModuleManifest {
         module_id: "build-rule".into(),
@@ -1014,7 +948,7 @@ fn native_build_fifo_rejects_a_matching_active_rule() {
         version: "v1".into(),
         kind: ModuleKind::Reducer,
         role: ModuleRole::Rule,
-        wasm_hash: "rule-no-worker".into(),
+        wasm_hash: "a".repeat(64),
         interface_version: "wasm-1".into(),
         exports: vec!["run".into()],
         subscriptions: vec![ModuleSubscription {
@@ -1042,7 +976,14 @@ fn native_build_fifo_rejects_a_matching_active_rule() {
         },
     );
     world.submit_action(build);
-    assert_unsupported(world, "native actor/factory module/rule profile");
+    with_phase(world, no_stop, |phase, worker| {
+        let control = phase.frame.control;
+        assert!(matches!(
+            phase.drain_native_fifo(worker, MAX),
+            Err(NativeBuildFifoFailure::Rule(_))
+        ));
+        assert_aborted(control);
+    });
 }
 
 fn assert_unsupported(world: World, expected: &'static str) {
@@ -1185,6 +1126,13 @@ mod industry_fifo;
 #[path = "paged_tick_native_market_fifo_tests.rs"]
 mod market_fifo;
 
+#[cfg(all(
+    target_os = "linux",
+    feature = "wasmtime",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[path = "paged_tick_native_economy_fifo_tests.rs"]
+mod economy_fifo;
 #[path = "paged_tick_native_monetary_fifo_tests.rs"]
 mod monetary_fifo;
 #[path = "paged_tick_native_restricted_fifo_tests.rs"]

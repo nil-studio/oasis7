@@ -62,6 +62,10 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             ][..],
         ),
         (
+            "crates/oasis7_agent_api/src/cognition.rs",
+            &["BudgetContractV1", "Digest32", "RuntimeBindingV1"][..],
+        ),
+        (
             "crates/oasis7_agent_api/src/world_cognition.rs",
             &[
                 "RuntimeCognitionBaseBindingV1",
@@ -100,6 +104,8 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
     let mut closure = model.closure_from(&[
         "SignedReadRequest",
         "SubmitIntentRequest",
+        "BudgetContractV1",
+        "RuntimeBindingV1",
         "AgentChatRequest",
         "CognitionCausalProposalV1",
         "CognitionContextDigestsV1",
@@ -214,6 +220,9 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             | "RuntimeCognitionResponseArtifactV1" => {
                 Some("crates/oasis7_agent_api/src/world_cognition.rs")
             }
+            "BudgetContractV1" | "Digest32" | "RuntimeBindingV1" => {
+                Some("crates/oasis7_agent_api/src/cognition.rs")
+            }
             "CognitionLeaseQuoteV1" | "CognitionLeaseRequestV1" => {
                 Some("crates/oasis7_agent_api/src/legacy_economy.rs")
             }
@@ -321,12 +330,19 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
                         || game_owner.is_some()
                         || name == "FeedbackAckIntentV1"
                         || name == "CanonicalAgentChatAuthorityV1"
-                        || name == "CognitionCausalProposalV1",
+                        || name == "CognitionCausalProposalV1"
+                        || name == "BudgetContractV1",
                     ..Attrs::default()
                 },
             )
         };
-        if file != Path::new(owner) || site_attrs(decl.attributes(), site)? != expected_attrs {
+        let actual_attrs = if name == "Digest32" {
+            emitter::verify_digest32(file, decl)?;
+            Attrs::default()
+        } else {
+            site_attrs(decl.attributes(), site)?
+        };
+        if file != Path::new(owner) || actual_attrs != expected_attrs {
             return Err(format!("unreviewed legacy correlation declaration {name}"));
         }
         let generic = model.generic_struct(name)?;
@@ -342,6 +358,7 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             let skip_none = field_id.is_some_and(|id| match name.as_str() {
                 "AgentChatRequest" => id != "agent_id" && id != "message",
                 "CognitionIntentV1" => id == "causal_proposal" || id == "task_fence",
+                "RuntimeBindingV1" => id == "finality_block_hash",
                 "SafeAlternativeOperationV1" => id == "predecessor_request_id",
                 "TaskContextIdentityV1" => {
                     id == "authority_mode" || id == "native_authorization_root"

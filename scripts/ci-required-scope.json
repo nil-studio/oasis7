@@ -1391,6 +1391,7 @@
     "scripts/tests/ci-local-signer-tests.test.py": ["workflow_governance"],
     "scripts/ci-required-result.py": ["workflow_governance"],
     "scripts/tests/ci-required-result.test.py": ["workflow_governance"],
+    "scripts/ci-full-metrics.py": ["workflow_governance"],
     "scripts/ci-rust-cache-admission.py": ["workflow_governance"],
     "scripts/tests/ci-rust-cache-admission.test.py": ["workflow_governance"],
     "scripts/ci-rust-cache-idempotency.py": ["workflow_governance"],
@@ -1867,6 +1868,7 @@
         "scripts/tests/ci-required-result.test.py"
       ]
     },
+    "scripts/ci-full-metrics.py": {"group": "workflow_governance", "tests": ["scripts/tests/ci-workflow-core-part9.test.py"]},
     "scripts/ci-rust-cache-admission.py": {
       "group": "workflow_governance",
       "tests": [
