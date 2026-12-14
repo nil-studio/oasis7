@@ -105,6 +105,8 @@ pub struct NativeTaskContext {
 pub enum NativeTaskPreparation {
     Ready(Box<NativeTaskContext>),
     Blocked(NativeTaskRecovery),
+    /// Observation baseline drifted before opening a write turn; model must replan.
+    ReplanRequired(Value),
 }
 #[derive(Debug, Clone)]
 pub struct NativeTaskToolResult {
@@ -147,6 +149,20 @@ pub trait NativeTaskHost: Send + Sync + 'static {
     ) -> Result<Option<NativeTaskRecovery>, String> {
         Ok(None)
     }
+    /// Lock-free goal & observation snapshot read before acquiring a 16-tick write turn.
+    /// Returns `Ok(None)` for hosts that prepare write contexts eagerly.
+    fn observe_goal_snapshot(
+        &self,
+        _operation: &str,
+    ) -> Result<
+        Option<(
+            NativeTaskContext,
+            oasis7_game_client::task_lifecycle::ObservationBaseline,
+        )>,
+        String,
+    > {
+        Ok(None)
+    }
     fn prepare(&self, operation: &str) -> Result<NativeTaskContext, String>;
     /// Existing adapters keep their original preparation/error behavior. An
     /// adapter with a verified uncommitted response may report it explicitly;
@@ -154,6 +170,14 @@ pub trait NativeTaskHost: Send + Sync + 'static {
     fn prepare_observed(&self, operation: &str) -> Result<NativeTaskPreparation, String> {
         self.prepare(operation)
             .map(|context| NativeTaskPreparation::Ready(Box::new(context)))
+    }
+    /// Late write-context acquisition checked against an optional observation baseline.
+    fn acquire_write_context(
+        &self,
+        operation: &str,
+        _baseline: Option<&oasis7_game_client::task_lifecycle::ObservationBaseline>,
+    ) -> Result<NativeTaskPreparation, String> {
+        self.prepare_observed(operation)
     }
     fn current_control(&self) -> Result<NativeTaskControl, String>;
     /// The exact authenticated fence bound when this run budget was initialized.
@@ -365,12 +389,23 @@ impl<H: NativeTaskHost> NativeTaskRunner<H> {
                 report.stop_reason = NativeTaskStopReason::ControlChanged;
                 break;
             }
-            let context = match self.host.prepare_observed(&operation)? {
-                NativeTaskPreparation::Ready(context) => *context,
-                NativeTaskPreparation::Blocked(state) => {
-                    report.stop_reason =
-                        terminal(state).unwrap_or(NativeTaskStopReason::HostFailure);
-                    return Ok(report);
+            let (mut context, mut observation_baseline, mut write_context_acquired) = if state
+                != NativeTaskRecovery::Ready
+                && let Some((observed, baseline)) = self.host.observe_goal_snapshot(&operation)?
+            {
+                (observed, Some(baseline), false)
+            } else {
+                match self.host.prepare_observed(&operation)? {
+                    NativeTaskPreparation::Ready(context) => (*context, None, true),
+                    NativeTaskPreparation::Blocked(state) => {
+                        report.stop_reason =
+                            terminal(state).unwrap_or(NativeTaskStopReason::HostFailure);
+                        return Ok(report);
+                    }
+                    NativeTaskPreparation::ReplanRequired(_) => {
+                        report.stop_reason = NativeTaskStopReason::ControlChanged;
+                        return Ok(report);
+                    }
                 }
             };
             if context.operation != operation || context.fence != run_fence {
@@ -385,7 +420,11 @@ impl<H: NativeTaskHost> NativeTaskRunner<H> {
                     return Ok(report);
                 }
                 if report.model_calls_spent >= self.config.max_model_calls {
-                    report.stop_reason = self.settle_exhausted_context(&operation, &run_fence)?;
+                    report.stop_reason = if write_context_acquired {
+                        self.settle_exhausted_context(&operation, &run_fence)?
+                    } else {
+                        NativeTaskStopReason::BudgetExhausted
+                    };
                     return Ok(report);
                 }
                 let feedback = if provider_history {
@@ -473,6 +512,58 @@ impl<H: NativeTaskHost> NativeTaskRunner<H> {
                         );
                         report.stop_reason = reason;
                         return Ok(report);
+                    }
+                    if !write_context_acquired && tool_requires_write_context(&tool) {
+                        match self
+                            .host
+                            .acquire_write_context(&operation, observation_baseline.as_ref())?
+                        {
+                            NativeTaskPreparation::Ready(acquired) => {
+                                if acquired.operation != operation || acquired.fence != run_fence {
+                                    let _ = self.record_supplier_results(
+                                        &pending,
+                                        supplier_results,
+                                        "execution_stopped",
+                                    );
+                                    report.stop_reason = NativeTaskStopReason::ControlChanged;
+                                    return Ok(report);
+                                }
+                                context = *acquired;
+                                write_context_acquired = true;
+                                observation_baseline = None;
+                            }
+                            NativeTaskPreparation::ReplanRequired(replan_payload) => {
+                                if let Some((fresh_ctx, fresh_base)) =
+                                    self.host.observe_goal_snapshot(&operation)?
+                                {
+                                    context = fresh_ctx;
+                                    observation_baseline = Some(fresh_base);
+                                }
+                                if !provider_history {
+                                    transcript.push(serde_json::json!({
+                                        "tool": tool,
+                                        "result": replan_payload,
+                                    }));
+                                }
+                                if let Some(call) = pending.get(index) {
+                                    supplier_results.push(ModelProviderToolResult {
+                                        call_id: call.call_id.clone(),
+                                        content: replan_payload,
+                                    });
+                                }
+                                break;
+                            }
+                            NativeTaskPreparation::Blocked(blocked_state) => {
+                                let _ = self.record_supplier_results(
+                                    &pending,
+                                    supplier_results,
+                                    "not_executed",
+                                );
+                                report.stop_reason = terminal(blocked_state)
+                                    .unwrap_or(NativeTaskStopReason::HostFailure);
+                                return Ok(report);
+                            }
+                        }
                     }
                     let result = match self.host.invoke(&context, &tool) {
                         Ok(result) => result,
@@ -692,6 +783,13 @@ impl NativeTaskRunReport {
             NativeTaskStopReason::ModelFailed
         };
     }
+}
+fn tool_requires_write_context(tool: &NativeTaskTool) -> bool {
+    tool.side_effect()
+        || matches!(
+            tool,
+            NativeTaskTool::QuoteBuild(_) | NativeTaskTool::QuoteSchedule(_)
+        )
 }
 fn terminal(state: NativeTaskRecovery) -> Option<NativeTaskStopReason> {
     match state {
