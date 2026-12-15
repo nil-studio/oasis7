@@ -207,3 +207,45 @@ fn v3_ordering_workspace_refusal_is_atomic_and_equal_ids_stay_stable() {
     drop(paid);
     assert_eq!(memory.used(), 0);
 }
+
+#[test]
+fn v3_copy_pressure_after_pruning_preserves_queue_and_concurrent_reservation() {
+    let current = governance(2, 7, 43);
+    let tail = ordinary(3);
+    let stale = governance(1, 1, 41);
+    let concurrent = 37;
+    let retained = concurrent + current.payload_cbor.len() + tail.payload_cbor.len();
+    let bytes = AtomicUsize::new(retained + stale.payload_cbor.len());
+    let required = clone_layout(std::iter::once(&current)).unwrap();
+    let memory = MemoryBudget::new(required, 0).unwrap();
+    let blocker = memory.reserve(1, MemoryClass::Ordinary).unwrap();
+    let pointers = [current.payload_cbor.as_ptr(), tail.payload_cbor.as_ptr()];
+    let mut pending = vec![tail, stale, current];
+
+    // Ordering fits, but the selected prefix is one byte short of admission.
+    for _ in 0..2 {
+        assert!(
+            select_current_paid(&mut pending, &bytes, &context(), 1, &memory)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(memory.used(), 1);
+        assert_eq!(bytes.load(Ordering::Acquire), retained);
+        assert_eq!(pending.len(), 2);
+        for (action, pointer) in pending.iter().zip(pointers) {
+            assert_eq!(action.payload_cbor.as_ptr(), pointer);
+        }
+    }
+
+    drop(blocker);
+    let paid = select_current_paid(&mut pending, &bytes, &context(), 1, &memory)
+        .unwrap()
+        .unwrap();
+    assert_eq!(memory.used(), required);
+    assert_eq!(paid.actions.as_slice(), &pending[..1]);
+    assert_ne!(paid.actions[0].payload_cbor.as_ptr(), pointers[0]);
+    drop(paid);
+    assert_eq!(memory.used(), 0);
+    assert_eq!(bytes.load(Ordering::Acquire), retained);
+    assert_eq!(pending, vec![governance(2, 7, 43), ordinary(3)]);
+}
