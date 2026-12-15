@@ -131,17 +131,27 @@ fn publication<'a, C: FnMut() -> bool>(
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<&'a GovernanceEvent> {
     use crate::WorldEventBody;
-    ctx.charge_work(2, 0)?;
-    let [.., update, applied] = after.journal.events.as_slice() else {
+    ctx.charge_work(4, 0)?;
+    let [prefix @ .., update, applied] = after.journal.events.as_slice() else {
         return Err(Invalid("missing publication events"));
     };
     let (first, next, era) =
         World::preview_next_event_id(before.next_event_id, before.next_event_id_era);
     let (second, end, end_era) = World::preview_next_event_id(next, era);
+    // Either journal may have evicted the preceding event. When visible,
+    // its position must agree with the cut, even across an ID rollover.
+    let wrong_predecessor = |event: &crate::WorldEvent| {
+        event.id == 0
+            || event.time > before.state.time
+            || (first == 1 && before.next_event_id_era == 0)
+            || World::preview_next_event_id(event.id, 0).1 != first
+    };
     // Rolling allocation normalizes zero and saturates at the last era.
     // Neither is an unambiguous historical cursor.
     if before.next_event_id == 0
         || end_era == u64::MAX
+        || before.journal.events.last().is_some_and(wrong_predecessor)
+        || prefix.last().is_some_and(wrong_predecessor)
         || update.id != first
         || applied.id != second
         || (after.next_event_id_era, after.next_event_id) != (end_era, end)

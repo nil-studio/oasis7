@@ -72,6 +72,12 @@ fn activation_publication_hashes_actual_projected_manifest_under_shared_budget()
 fn activation_publication_rejects_gaps_wrong_time_or_foreign_cause() {
     let cases: &[fn(&mut Fixture)] = &[
         |f| f.before.next_event_id += 1,
+        |f| f.before.journal.events.last_mut().unwrap().id += 1,
+        |f| {
+            let duplicate = pair(f).0.clone();
+            let events = &mut f.after.journal.events;
+            events.insert(events.len() - 2, duplicate);
+        },
         |f| f.after.next_event_id += 1,
         |f| f.after.next_event_id_era += 1,
         |f| f.after.next_proposal_id_era += 1,
@@ -97,6 +103,9 @@ fn activation_publication_rejects_gaps_wrong_time_or_foreign_cause() {
 #[test]
 fn activation_publication_checks_event_era_across_rollover() {
     let mut f = fixture(true);
+    f.before.journal.events.clear();
+    let len = f.after.journal.events.len();
+    f.after.journal.events.drain(..len - 2);
     f.before.next_event_id = u64::MAX;
     let (update, applied) = pair(&mut f);
     update.id = u64::MAX;
@@ -110,6 +119,9 @@ fn activation_publication_checks_event_era_across_rollover() {
     assert!(f.check().is_err());
 
     let mut f = fixture(false);
+    f.before.journal.events.clear();
+    let len = f.after.journal.events.len();
+    f.after.journal.events.drain(..len - 2);
     f.before.next_event_id = 0;
     let (update, applied) = pair(&mut f);
     update.id = 1;
