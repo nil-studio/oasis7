@@ -7,15 +7,19 @@ use oasis7_world_service::consensus_action_payload::{
 
 #[test]
 fn paid_simulator_catalog_matches_host_mixed_batch_and_retains_originals() {
-    use oasis7_client_api::consensus_action_wire::{
-        ConsensusActionPayloadBody as CatalogBody, decode_paid_native_catalog_v1,
-    };
+    use super::super::world_service_cleanup_v2::RegisteredServiceIntent;
     use oasis7_proto::memory_budget::MemoryBudget;
     use oasis7_wasm_abi::CanonicalCborWorkV1;
+    use oasis7_world_service::SubmitIntentRequest;
     use oasis7_world_service::consensus_action_payload::{
-        ConsensusActionPayloadBody, decode_paid_simulator_catalog_v1,
-        encode_paid_canonical_consensus_payload_v1,
+        ConsensusActionPayloadBody, decode_paid_consensus_catalog_v1,
+        decode_paid_simulator_catalog_v1, encode_paid_canonical_consensus_payload_v1,
     };
+    let corpus: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../oasis7_client_api/tests/fixtures/legacy_scheduler_baseline.json"
+    ))
+    .unwrap();
+    let record = &corpus["records"][0];
     let envelopes = [
         ConsensusActionPayloadEnvelope::from_simulator_action(
             SimulatorAction::RegisterPowerPlant {
@@ -32,6 +36,19 @@ fn paid_simulator_catalog_matches_host_mixed_batch_and_retains_originals() {
             },
             ActionSubmitter::System,
         ),
+        ConsensusActionPayloadEnvelope {
+            version: 1,
+            gameplay_submission_origin: None,
+            auth: None,
+            body: ConsensusActionPayloadBody::WorldServiceIntent {
+                request: SubmitIntentRequest {
+                    contract_version: 1,
+                    correlation: serde_json::from_value(record["correlation"].clone()).unwrap(),
+                    deadline_unix_ms: None,
+                    signed_payload: serde_json::from_str(record["json"].as_str().unwrap()).unwrap(),
+                },
+            },
+        },
         ConsensusActionPayloadEnvelope::from_runtime_action(RuntimeAction::RegisterAgent {
             agent_id: "runtime".into(),
             pos: oasis7_agent_api::world_action::GeoPos::new(1, 2, 3),
@@ -84,7 +101,8 @@ fn paid_simulator_catalog_matches_host_mixed_batch_and_retains_originals() {
         super::decode_committed_actions(&context).unwrap();
     assert_eq!(runtime.len(), 1);
     assert_eq!(simulator.len(), 3);
-    assert!(bootstrap.is_none() && intents.is_empty());
+    assert!(bootstrap.is_none());
+    assert_eq!(intents.len(), 1);
     let mut expected = simulator.iter();
     let maximum = 16 << 20;
     let memory = MemoryBudget::new(maximum, 0).unwrap();
@@ -95,8 +113,7 @@ fn paid_simulator_catalog_matches_host_mixed_batch_and_retains_originals() {
         max_map_keys: 256,
         max_key_bytes: 4096,
     };
-    let mut native = Vec::new();
-    let mut simulated = Vec::new();
+    let mut retained = Vec::new();
     let mut charged = 0;
     for (envelope, committed) in envelopes.iter().zip(&context.committed_actions) {
         let raw = encode_paid_canonical_consensus_payload_v1(
@@ -107,51 +124,48 @@ fn paid_simulator_catalog_matches_host_mixed_batch_and_retains_originals() {
             maximum,
         )
         .unwrap();
+        let paid =
+            decode_paid_consensus_catalog_v1(&raw, &memory, &mut work, &mut || false, maximum)
+                .unwrap();
+        charged += paid.reserved_bytes();
+        assert_eq!(memory.used(), charged + raw.reserved_bytes());
         if matches!(
-            &envelope.body,
+            &paid.value().body,
             ConsensusActionPayloadBody::RuntimeAction { .. }
         ) {
-            let paid =
-                decode_paid_native_catalog_v1(&raw, &memory, &mut work, &mut || false, maximum)
-                    .unwrap();
-            charged += paid.reserved_bytes();
-            native.push(paid);
-            // Negative control only. Routing above uses the known fixture kind.
+            // Independent negative control, never used to choose the decoder.
             assert!(matches!(
                 decode_paid_simulator_catalog_v1(&raw, &memory, &mut work, &mut || false, maximum),
                 Err(oasis7_proto::budgeted_cbor::DecodeError::Invalid)
             ));
-        } else {
-            let paid =
-                decode_paid_simulator_catalog_v1(&raw, &memory, &mut work, &mut || false, maximum)
-                    .unwrap();
-            charged += paid.reserved_bytes();
-            simulated.push((paid, committed));
         }
-        assert_eq!(memory.used(), charged + raw.reserved_bytes());
+        retained.push((paid, committed));
         drop(raw);
         assert_eq!(memory.used(), charged);
     }
-    assert_eq!(native.len(), runtime.len());
-    for (paid, (expected_action, _, _)) in native.into_iter().zip(&runtime) {
-        let CatalogBody::RuntimeAction { action } = &paid.value().body else {
-            panic!("expected runtime")
-        };
-        assert_eq!(action, expected_action);
-        charged -= paid.reserved_bytes();
-        drop(paid);
-        assert_eq!(memory.used(), charged);
-    }
-    for (paid, committed) in simulated {
-        let ConsensusActionPayloadBody::SimulatorAction { action, submitter } = &paid.value().body
-        else {
-            panic!("expected simulator")
-        };
-        let (host_action, host_submitter) = expected.next().unwrap();
-        assert_eq!(action, host_action);
-        assert_eq!(submitter, host_submitter);
-        if let SimulatorAction::RegisterPowerPlant { degradation, .. } = host_action {
-            assert_eq!(degradation.to_bits(), (-0.0_f64).to_bits());
+    let mut native = runtime.iter();
+    let mut service = intents.iter();
+    for (paid, committed) in retained {
+        match &paid.value().body {
+            ConsensusActionPayloadBody::RuntimeAction { action } => {
+                assert_eq!(action, &native.next().unwrap().0);
+            }
+            ConsensusActionPayloadBody::WorldServiceIntent { request } => {
+                let (id, RegisteredServiceIntent::LegacyV1(host)) = service.next().unwrap() else {
+                    panic!("expected a legacy scheduler intent")
+                };
+                assert_eq!(*id, committed.action_id);
+                assert_eq!(request, host.as_ref());
+            }
+            ConsensusActionPayloadBody::SimulatorAction { action, submitter } => {
+                let (host_action, host_submitter) = expected.next().unwrap();
+                assert_eq!(action, host_action);
+                assert_eq!(submitter, host_submitter);
+                if let SimulatorAction::RegisterPowerPlant { degradation, .. } = action {
+                    assert_eq!(degradation.to_bits(), (-0.0_f64).to_bits());
+                }
+            }
+            ConsensusActionPayloadBody::WorldCleanupV2 { .. } => panic!("unexpected cleanup"),
         }
         // Byte equality also distinguishes negative from positive zero.
         assert_eq!(
@@ -162,6 +176,6 @@ fn paid_simulator_catalog_matches_host_mixed_batch_and_retains_originals() {
         drop(paid);
         assert_eq!(memory.used(), charged);
     }
-    assert!(expected.next().is_none());
+    assert!(expected.next().is_none() && native.next().is_none() && service.next().is_none());
     assert_eq!(memory.used(), 0);
 }
