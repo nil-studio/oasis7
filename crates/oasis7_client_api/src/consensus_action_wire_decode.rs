@@ -121,7 +121,7 @@ pub fn decode_consensus_action_payload_envelope_with<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::{json, Value};
+    use serde_json::{Value, json};
 
     type Body = ConsensusActionPayloadBody<Value, (), Value, Value>;
     type Envelope = ConsensusActionPayloadEnvelope<Body>;
@@ -448,7 +448,7 @@ mod tests {
     #[test]
     fn legacy_indefinite_map_and_nonminimal_integer_are_not_definite_preflight_policy() {
         use oasis7_proto::cbor_decode_preflight::{
-            preflight_definite_cbor_v1, CborPreflightErrorV1, CborPreflightWorkV1,
+            CborPreflightErrorV1, CborPreflightWorkV1, preflight_definite_cbor_v1,
         };
 
         let envelope = Envelope::from_runtime_action(action());
