@@ -51,6 +51,7 @@ impl NodeExecutionHook for RecordingExecutionHook {
 }
 
 struct MismatchingRollbackExecutionHook {
+    received: Vec<NodeConsensusAction>,
     restores: Arc<Mutex<Vec<(String, u64)>>>,
 }
 
@@ -59,6 +60,7 @@ impl NodeExecutionHook for MismatchingRollbackExecutionHook {
         &mut self,
         context: NodeExecutionCommitContext,
     ) -> Result<NodeExecutionCommitResult, String> {
+        self.received = context.committed_actions;
         Ok(NodeExecutionCommitResult {
             execution_height: context.height,
             execution_block_hash: format!("local-exec-block-{}", context.height),
@@ -821,6 +823,19 @@ fn local_proposer_rolls_back_execution_when_replication_checkpoint_export_fails(
 
 #[test]
 fn synced_replication_commit_rolls_back_execution_on_peer_hash_mismatch() {
+    check_peer_mismatch_rollback(Vec::new());
+}
+
+#[test]
+fn synced_replication_rolls_back_after_transferring_original_actions() {
+    let action = NodeConsensusAction::from_payload(1, "player-a", vec![0x01]).unwrap();
+    check_peer_mismatch_rollback(vec![action]);
+}
+
+fn check_peer_mismatch_rollback(actions: Vec<NodeConsensusAction>) {
+    let original = actions.as_ptr();
+    let child = actions.first().map(|action| action.payload_cbor.as_ptr());
+    let expected = actions.clone();
     let config = NodeConfig::new("node-b", "world-synced-exec-rollback", NodeRole::Storage)
         .expect("config");
     let mut engine = PosNodeEngine::new(&config).expect("engine");
@@ -836,8 +851,8 @@ fn synced_replication_commit_rolls_back_execution_on_peer_hash_mismatch() {
         slot: 8,
         epoch: 0,
         block_hash: "block-8".to_string(),
-        action_root: empty_action_root(),
-        actions: Vec::new(),
+        action_root: compute_consensus_action_root(&actions).unwrap(),
+        actions,
         committed_at_ms: 8_000,
         execution_block_hash: Some("peer-exec-block-8".to_string()),
         execution_state_root: Some("peer-exec-state-8".to_string()),
@@ -846,6 +861,7 @@ fn synced_replication_commit_rolls_back_execution_on_peer_hash_mismatch() {
     };
     let restores = Arc::new(Mutex::new(Vec::new()));
     let mut hook = MismatchingRollbackExecutionHook {
+        received: Vec::new(),
         restores: Arc::clone(&restores),
     };
 
@@ -857,6 +873,11 @@ fn synced_replication_commit_rolls_back_execution_on_peer_hash_mismatch() {
         matches!(err, NodeError::Replication { ref reason } if reason.contains("execution hash validation failed")),
         "unexpected error: {err:?}"
     );
+    assert_eq!(hook.received, expected);
+    if let Some(child) = child {
+        assert_eq!(hook.received.as_ptr(), original);
+        assert_eq!(hook.received[0].payload_cbor.as_ptr(), child);
+    }
     assert_eq!(engine.last_execution_height, 7);
     assert_eq!(
         engine.last_execution_block_hash.as_deref(),
@@ -904,6 +925,7 @@ fn synced_replication_commit_rolls_back_execution_when_peer_hashes_missing_after
     };
     let restores = Arc::new(Mutex::new(Vec::new()));
     let mut hook = MismatchingRollbackExecutionHook {
+        received: Vec::new(),
         restores: Arc::clone(&restores),
     };
 
