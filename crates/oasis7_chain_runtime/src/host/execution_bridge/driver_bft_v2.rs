@@ -279,11 +279,7 @@ impl NodeRuntimeExecutionDriver {
         if requested_schedule != &state.cursor_schedule {
             return Err("BFT V2 action batch uses a stale or foreign schedule".into());
         }
-        let actions_cbor = serde_cbor::to_vec(&actions)
-            .map_err(|error| format!("encode BFT V2 action batch: {error}"))?;
-        if actions_cbor.len() > BFT_MAX_ACTIONS_CBOR_BYTES_V2 {
-            return Err("BFT V2 action batch exceeds the protocol bound".into());
-        }
+        check_action_batch_size(actions, BFT_MAX_ACTIONS_CBOR_BYTES_V2)?;
         let context = make_commit_context(
             &state.config,
             requested_schedule.height(),
@@ -721,6 +717,34 @@ fn execute_candidate_v2(
     })
 }
 
+// Preflight needs only the encoded length. Count the actual CBOR bytes, including
+// array headers and variable-width payload integers, without retaining the batch.
+fn check_action_batch_size(actions: &[NodeConsensusAction], limit: usize) -> Result<(), String> {
+    const TOO_LARGE: &str = "BFT V2 action batch exceeds the protocol bound";
+    struct Budget(Option<usize>);
+
+    impl std::io::Write for Budget {
+        fn write(&mut self, chunk: &[u8]) -> std::io::Result<usize> {
+            self.0 = self.0.and_then(|left| left.checked_sub(chunk.len()));
+            self.0.ok_or_else(|| std::io::Error::other(TOO_LARGE))?;
+            Ok(chunk.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let mut budget = Budget(Some(limit));
+    serde_cbor::to_writer(&mut budget, &actions).map_err(|error| {
+        if budget.0.is_none() {
+            TOO_LARGE.to_owned()
+        } else {
+            format!("encode BFT V2 action batch: {error}")
+        }
+    })
+}
+
 fn decode_actions_v2(bytes: &[u8]) -> Result<Vec<NodeConsensusAction>, String> {
     if bytes.is_empty() || bytes.len() > BFT_MAX_ACTIONS_CBOR_BYTES_V2 {
         return Err("BFT V2 action bytes are empty or exceed the protocol bound".into());
@@ -981,4 +1005,21 @@ fn bft_action_decoders_require_exact_cbor_for_both_versions() {
         decode_actions_v2(&indefinite).unwrap_err(),
         "BFT V2 action bytes are not canonical CBOR"
     );
+}
+
+#[test]
+fn bft_v2_preflight_budget_matches_encoded_action_batch_boundaries() {
+    let actions: Vec<_> = (1..=24)
+        .map(|id| NodeConsensusAction::from_payload(id, "v0", vec![0, 23, 24, 255]).unwrap())
+        .collect();
+    for count in [0, 1, 23, 24] {
+        let batch = &actions[..count];
+        let exact = serde_cbor::to_vec(&batch).unwrap().len();
+        check_action_batch_size(batch, exact).unwrap();
+        check_action_batch_size(batch, exact + 1).unwrap();
+        assert_eq!(
+            check_action_batch_size(batch, exact - 1).unwrap_err(),
+            "BFT V2 action batch exceeds the protocol bound"
+        );
+    }
 }
