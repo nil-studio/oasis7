@@ -1,4 +1,4 @@
-//! Dark #8337. Only the fully represented power plant variant is accepted.
+//! Dark #8337. Only fully represented Simulator variants are accepted.
 use super::{ActionSubmitter, ConsensusActionPayloadEnvelope, SimulatorAction};
 use oasis7_proto::{
     budgeted_cbor::{CborSpan, DecodeError, DecodeFrame, DecodeResult, decode_budgeted_cbor_root},
@@ -59,7 +59,90 @@ fn owner(f: &mut DecodeFrame<'_, '_>, span: CborSpan, depth: usize) -> DecodeRes
     }
 }
 
-fn root(
+// Field identifiers also supply their wire keys. Construct the original enum
+// directly so a changed Rust field or variant cannot silently disappear.
+macro_rules! read_field {
+    ($f:ident, $span:ident, $depth:ident, owner) => {
+        self::owner($f, required($span)?, $depth)?
+    };
+    ($f:ident, $span:ident, $depth:ident, $method:ident) => {
+        $f.$method(required($span)?, $depth)?
+    };
+}
+
+#[cfg(test)]
+macro_rules! sample {
+    (string, $name:ident) => {
+        stringify!($name).to_owned()
+    };
+    (integer, $name:ident) => {
+        stringify!($name).len() as _
+    };
+    (boolean, $name:ident) => {
+        true
+    };
+    (owner, $name:ident) => {
+        ResourceOwner::Agent {
+            agent_id: stringify!($name).to_owned(),
+        }
+    };
+}
+
+macro_rules! simple_actions {
+    ($($variant:ident { $($field:ident: $method:ident),+ }),+ $(,)?) => {
+        fn simple_action(f: &mut DecodeFrame<'_, '_>, name: &str, span: CborSpan, depth: usize) -> DecodeResult<SimulatorAction> {
+            f.comparisons([$(stringify!($variant)),+].len(), name.len())?;
+            match name {
+                $(stringify!($variant) => {
+                    let [$($field),+] = f.fields(span, [$(stringify!($field)),+], None, depth)?;
+                    let child = depth + 1;
+                    Ok(SimulatorAction::$variant { $($field: read_field!(f, $field, child, $method)),+ })
+                },)+
+                _ => Err(DecodeError::Invalid),
+            }
+        }
+
+        #[cfg(test)]
+        fn samples() -> Vec<SimulatorAction> {
+            vec![$(SimulatorAction::$variant { $($field: sample!($method, $field)),+ }),+]
+        }
+    };
+}
+
+simple_actions! {
+    RegisterAgent { agent_id: string, location_id: string },
+    RemoveModuleVisualEntity { entity_id: string },
+    MoveAgent { agent_id: string, to: string },
+    InspectTarget { agent_id: string, target_kind: string, target_id: string },
+    SimpleInteract { agent_id: string, target_kind: string, target_id: string, interaction: string },
+    HarvestRadiation { agent_id: string, max_amount: integer },
+    BuyPower { buyer: owner, seller: owner, amount: integer, price_per_pu: integer },
+    SellPower { seller: owner, buyer: owner, amount: integer, price_per_pu: integer },
+    CancelPowerOrder { owner: owner, order_id: integer },
+    MineCompound { owner: owner, location_id: string, compound_mass_g: integer },
+    RefineCompound { owner: owner, compound_mass_g: integer },
+    BuildFactory { owner: owner, location_id: string, factory_id: string, factory_kind: string },
+    ScheduleRecipe { owner: owner, factory_id: string, recipe_id: string, batches: integer },
+    InstallModuleFromArtifact { installer_agent_id: string, module_id: string, module_version: string, wasm_hash: string, activate: boolean },
+    PayMicroDepotUpkeep { agent_id: string, facility_id: string },
+    SuspendMicroDepot { agent_id: string, facility_id: string },
+    ReclaimMicroDepot { agent_id: string, facility_id: string },
+    BuyModuleArtifact { buyer_agent_id: string, wasm_hash: string },
+    DelistModuleArtifact { seller_agent_id: string, wasm_hash: string },
+    DestroyModuleArtifact { owner_agent_id: string, wasm_hash: string, reason: string },
+    CancelModuleArtifactBid { bidder_agent_id: string, wasm_hash: string, bid_order_id: integer },
+    RevokeSocialFact { actor: owner, fact_id: integer, reason: string },
+    JoinAlliance { operator_agent_id: string, alliance_id: string, member_agent_id: string },
+    LeaveAlliance { operator_agent_id: string, alliance_id: string, member_agent_id: string },
+    DissolveAlliance { operator_agent_id: string, alliance_id: string, reason: string },
+    DeclareWar { initiator_agent_id: string, war_id: string, aggressor_alliance_id: string, defender_alliance_id: string, objective: string, intensity: integer },
+    CastGovernanceVote { voter_agent_id: string, proposal_key: string, option: string, weight: integer },
+    ResolveCrisis { resolver_agent_id: string, crisis_id: string, strategy: string, success: boolean },
+    AcceptEconomicContract { accepter_agent_id: string, contract_id: string },
+    SettleEconomicContract { operator_agent_id: string, contract_id: string, success: boolean, notes: string },
+}
+
+fn root<const PLANT_ONLY: bool>(
     f: &mut DecodeFrame<'_, '_>,
     span: CborSpan,
 ) -> DecodeResult<ConsensusActionPayloadEnvelope> {
@@ -77,7 +160,13 @@ fn root(
     let (tag, data, d) = f.tag(required(action)?, "adjacent", "type", "data", d + 1, None)?;
     f.comparisons(1, tag.0.len())?;
     if tag.0 != "RegisterPowerPlant" {
-        return Err(DecodeError::Invalid);
+        if PLANT_ONLY {
+            return Err(DecodeError::Invalid);
+        }
+        let action = simple_action(f, tag.0, required(data)?, d)?;
+        return Ok(ConsensusActionPayloadEnvelope::from_simulator_action(
+            action, source,
+        ));
     }
     let [
         facility,
@@ -127,8 +216,119 @@ pub fn decode_paid_simulator_power_plant_v1(
     cancelled: &mut dyn FnMut() -> bool,
     maximum: usize,
 ) -> DecodeResult<PaidValue<ConsensusActionPayloadEnvelope>> {
+    decode::<true>(raw, memory, work, cancelled, maximum)
+}
+
+/// Dark catalog for supported Simulator actions. Unknown variants fail closed.
+pub fn decode_paid_simulator_catalog_v1(
+    raw: &ReservedValue<Vec<u8>>,
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    maximum: usize,
+) -> DecodeResult<PaidValue<ConsensusActionPayloadEnvelope>> {
+    decode::<false>(raw, memory, work, cancelled, maximum)
+}
+
+fn decode<const PLANT_ONLY: bool>(
+    raw: &ReservedValue<Vec<u8>>,
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    maximum: usize,
+) -> DecodeResult<PaidValue<ConsensusActionPayloadEnvelope>> {
     if !raw.uses_budget(memory) || raw.reserved_bytes() < raw.capacity() {
         return Err(DecodeError::Memory);
     }
-    decode_budgeted_cbor_root(raw.as_slice(), memory, work, cancelled, maximum, root)
+    decode_budgeted_cbor_root(
+        raw.as_slice(),
+        memory,
+        work,
+        cancelled,
+        maximum,
+        root::<PLANT_ONLY>,
+    )
+}
+
+#[test]
+fn catalog_roundtrips_simple_actions_without_releasing_the_producer() {
+    let memory = MemoryBudget::new(16 << 20, 0).unwrap();
+    let allowance = || CanonicalCborWorkV1 {
+        visits_remaining: 1_000_000,
+        bytes_remaining: 16 << 20,
+        max_depth: 64,
+        max_map_keys: 256,
+        max_key_bytes: 4096,
+    };
+    let actions = samples();
+    assert_eq!(actions.len(), 30);
+    for action in actions {
+        let envelope = ConsensusActionPayloadEnvelope::from_simulator_action(
+            action,
+            ActionSubmitter::Player {
+                player_id: "player".into(),
+            },
+        );
+        let mut work = allowance();
+        let raw = super::encode_paid_canonical_consensus_payload_v1(
+            &envelope,
+            &memory,
+            &mut work,
+            &mut || false,
+            1 << 20,
+        )
+        .unwrap();
+        let before = work.bytes_remaining;
+        let typed =
+            decode_paid_simulator_catalog_v1(&raw, &memory, &mut work, &mut || false, 1 << 20)
+                .unwrap();
+        assert_eq!(typed.value(), &envelope);
+        assert_eq!(memory.used(), raw.reserved_bytes() + typed.reserved_bytes());
+        drop(typed);
+        assert_eq!(memory.used(), raw.reserved_bytes());
+        let mut short = allowance();
+        short.bytes_remaining = before - work.bytes_remaining - 1;
+        assert!(matches!(
+            decode_paid_simulator_catalog_v1(&raw, &memory, &mut short, &mut || false, 1 << 20),
+            Err(DecodeError::Work)
+        ));
+        assert_eq!(memory.used(), raw.reserved_bytes());
+        drop(raw);
+        assert_eq!(memory.used(), 0);
+    }
+}
+
+#[test]
+fn catalog_rejects_unsupported_optional_fields_without_fallback() {
+    let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+    let mut work = CanonicalCborWorkV1 {
+        visits_remaining: 1_000_000,
+        bytes_remaining: 16 << 20,
+        max_depth: 64,
+        max_map_keys: 256,
+        max_key_bytes: 4096,
+    };
+    let envelope = ConsensusActionPayloadEnvelope::from_simulator_action(
+        SimulatorAction::SpeakToNearby {
+            agent_id: "actor".into(),
+            message: "hello".into(),
+            target_agent_id: Some("listener".into()),
+        },
+        ActionSubmitter::System,
+    );
+    let raw = super::encode_paid_canonical_consensus_payload_v1(
+        &envelope,
+        &memory,
+        &mut work,
+        &mut || false,
+        1 << 20,
+    )
+    .unwrap();
+    assert!(matches!(
+        decode_paid_simulator_catalog_v1(&raw, &memory, &mut work, &mut || false, 1 << 20),
+        Err(DecodeError::Invalid)
+    ));
+    assert_eq!(memory.used(), raw.reserved_bytes());
+    drop(raw);
+    assert_eq!(memory.used(), 0);
 }
