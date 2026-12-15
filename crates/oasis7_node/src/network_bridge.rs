@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 mod network_bridge_world_head;
 
 use oasis7_proto::distributed::WorldHeadAnnounce;
+use oasis7_proto::distributed_checkpoint_lineage::CheckpointLineageEnvelopeV1;
 use oasis7_proto::distributed_dht as proto_dht;
 use oasis7_proto::distributed_net::{
     DistributedNetwork, NetworkLane, NetworkLaneOperation, NetworkSubscription,
@@ -826,11 +827,10 @@ impl ReplicationNetworkEndpoint {
     pub(crate) fn remember_validated_fetch_commit_success(
         &self,
         request: &FetchCommitRequest,
-        response: &FetchCommitResponse,
+        message: &GossipReplicationMessage,
+        lineage_envelope: Option<&CheckpointLineageEnvelopeV1>,
     ) {
-        let Some(response) = cacheable_fetch_commit_success_response(response) else {
-            return;
-        };
+        let response = cacheable_fetch_commit_success_response(message, lineage_envelope);
         let now = Instant::now();
         let mut cache = self
             .recent_fetch_commit_successes
@@ -1012,15 +1012,31 @@ impl ReplicationNetworkEndpoint {
 }
 
 fn cacheable_fetch_commit_success_response(
-    response: &FetchCommitResponse,
-) -> Option<FetchCommitResponse> {
-    if !response.found {
-        return None;
+    message: &GossipReplicationMessage,
+    lineage_envelope: Option<&CheckpointLineageEnvelopeV1>,
+) -> FetchCommitResponse {
+    let GossipReplicationMessage {
+        version,
+        world_id,
+        node_id,
+        record,
+        payload: _,
+        public_key_hex,
+        signature_hex,
+    } = message;
+    FetchCommitResponse {
+        found: true,
+        message: Some(GossipReplicationMessage {
+            version: *version,
+            world_id: world_id.clone(),
+            node_id: node_id.clone(),
+            record: record.clone(),
+            payload: Vec::new(),
+            public_key_hex: public_key_hex.clone(),
+            signature_hex: signature_hex.clone(),
+        }),
+        lineage_envelope: lineage_envelope.cloned(),
     }
-    let mut cached = response.clone();
-    let message = cached.message.as_mut()?;
-    message.payload = Vec::new();
-    Some(cached)
 }
 
 #[cfg(test)]

@@ -104,7 +104,7 @@ DERIVED_SCOPE_PATHS = (
     "crates/oasis7_world_state/src/events/domain_event.rs",
     "crates/oasis7_agent_api/src/world_action/action.rs",
     "crates/oasis7_world_state/src/state.rs",
-    "crates/oasis7/src/simulator/llm_agent/decision_flow.rs",
+    "crates/oasis7_runtime_host/src/agent_execution/llm_agent/decision_flow.rs",
 )
 
 

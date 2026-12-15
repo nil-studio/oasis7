@@ -16,6 +16,9 @@ pub(super) struct PaidConsensus {
     fee: MemoryReservation,
 }
 impl PaidConsensus {
+    pub(super) fn record(&self) -> &TickConsensusRecord {
+        &self.value
+    }
     // Only callers that have admitted both destination capacities may move it.
     pub(super) fn replace_at(
         self,

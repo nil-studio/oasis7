@@ -25,6 +25,9 @@ pub(in super::super::super) struct BusinessLedger {
 }
 
 impl BusinessLedger {
+    pub(in super::super::super) fn originals(&self) -> &[StageS1OriginalOperation] {
+        &self.operations
+    }
     pub(super) fn bytes(count: usize) -> usize {
         size_of::<Self>()
             + size_of::<MemoryReservation>()

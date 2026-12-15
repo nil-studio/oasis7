@@ -508,7 +508,7 @@ fn run_child(dir: &Path, mode: &str) {
             assert_eq!(&actual, expected);
         }
         assert_eq!(host.owner.writer.last_tick(), 4);
-        assert_eq!(host.owner.watermark_tick, 4);
+        assert_eq!(host.owner.watermarks.binding.tick, 4);
         assert_eq!(host.owner.watermarks.slots().len(), 1);
         assert_eq!(ctx.root_digest(&host.roots).unwrap(), digest);
         assert_eq!(wal_bytes(&wal), before);
@@ -662,7 +662,7 @@ fn run_child(dir: &Path, mode: &str) {
                 })
                 .unwrap();
             assert_eq!(host.owner.writer.last_tick(), COMMIT);
-            assert_eq!(host.owner.watermark_tick, COMMIT);
+            assert_eq!(host.owner.watermarks.binding.tick, COMMIT);
             assert_eq!(host.owner.watermarks.slots()[0].last_seq, 3);
             assert_eq!(host.world.as_ref().unwrap().state().time, before + 1);
             assert_eq!(receipts.len(), 3);
@@ -783,7 +783,7 @@ fn run_child(dir: &Path, mode: &str) {
                 receipt.original_intent_digest,
                 *blake3::hash(wire).as_bytes()
             );
-            assert_eq!(host.owner.watermark_tick, 42);
+            assert_eq!(host.owner.watermarks.binding.tick, 42);
             assert_eq!(host.owner.watermarks.slots()[0].last_seq, 41);
             assert_eq!(
                 before,
@@ -873,7 +873,7 @@ fn run_child(dir: &Path, mode: &str) {
                 host.owner.watermarks.slots()[0].last_seq,
                 request.client_seq
             );
-            assert_eq!(host.owner.watermark_tick, paid_tick);
+            assert_eq!(host.owner.watermarks.binding.tick, paid_tick);
             assert_each_build_paid_once(
                 host.world.as_deref().unwrap(),
                 &initial_material,
@@ -1070,7 +1070,7 @@ fn run_child(dir: &Path, mode: &str) {
                 );
                 assert_eq!(ctx.root_digest(&host.roots).unwrap(), digest);
                 assert_eq!(receipt.client_seq.get(), seq);
-                assert_eq!(host.owner.watermark_tick, paid_tick);
+                assert_eq!(host.owner.watermarks.binding.tick, paid_tick);
                 assert_eq!(host.owner.watermarks.slots()[0].last_seq, 42);
             }
         }
@@ -1102,7 +1102,7 @@ fn run_child(dir: &Path, mode: &str) {
                 host.owner.watermarks.slots()[0].last_seq,
                 request.client_seq
             );
-            assert_eq!(host.owner.watermark_tick, paid_tick);
+            assert_eq!(host.owner.watermarks.binding.tick, paid_tick);
             assert_eq!(ctx.root_digest(&host.roots).unwrap(), digest);
             assert_each_build_paid_once(
                 host.world.as_deref().unwrap(),
@@ -1189,3 +1189,6 @@ mod group_tail;
 #[cfg(target_os = "linux")]
 #[path = "stage_s1_paid_tls_crash_tests.rs"]
 mod tls_crash;
+
+#[path = "stage_s1_factory_runtime_crash_tests.rs"]
+mod indexed;

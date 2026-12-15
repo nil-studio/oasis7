@@ -2,10 +2,9 @@
 mod native_context_display;
 use crate::device_client::{Client, pending, print};
 use crate::operation_store::ClientStateKind;
-use oasis7_client_api::world_service::*;
 use serde_json::json;
 use std::{collections::BTreeMap, path::Path};
-const HELP: &str = "oasis7_game_client --config <device.json> <command> [options]\nCommands:\n  schedule-essential --context <context-id> --factory <factory-id> --recipe <recipe-id> --batches <positive-u32> --obligation <registered-id>\n  world-rule-key --request <stable-id>\n  world-rule --context <context-id> --request <stable-id> --command <typed-json>\n  describe\n  task\n  capabilities\n  industry\n  wait --ticks <1..16>\n  context --operation <stable-prepare-id>\n  move --context <prepare-id> --to <x,y,z>\n  transfer --context <prepare-id> --from <ledger> --to <ledger> --material <kind> --amount <positive-i64> --distance-km <nonnegative-i64> --priority <standard|urgent> --routes <route-id,...|direct>\n  quote-build --context <prepare-id> --site <site-id> --factory <factory-id> --kind <factory.smelter.mk1|factory.assembler.mk1>\n  build --context <prepare-id> --site <site-id> --factory <factory-id> --kind <factory.smelter.mk1|factory.assembler.mk1>\n  quote-schedule --context <prepare-id> --factory <factory-id> --recipe <canonical-recipe-id> --batches <positive-u32>\n  schedule --context <prepare-id> --factory <factory-id> --recipe <canonical-recipe-id> --batches <positive-u32>\n  outcome --context <prepare-id> --reason <executor_aborted|provider_failed|transport_exhausted|context_expired>\n  recover --context <prepare-id>\n  lookup --context <prepare-id> --kind <prefix|action|outcome>\nConfiguration: endpoint, world_id, genesis_digest, agent_id, service_public_key, signer_file, state_directory.\nThe signer is an operator-owned mode-0600 raw 32-byte file; state_directory is a private encrypted operation cache.\nAuthenticated executor: --executor-config <executor.json> <same-command> [same-options]. Public config contains identity, login_operation, executor_vault_directory, service_public_key, full fence, state_directory and optional authority_mode (native_executor_v1; omitted means legacy provider); private unlock only through trusted local stdin. No owner signing or Runtime launch.\nHTTP loopback requires all local listening processes to be trusted. Use authenticated TLS for untrusted multi-user hosts.";
+const HELP: &str = "oasis7_game_client --config <device.json> <command> [options]\nCommands:\n  schedule-essential --context <context-id> --factory <factory-id> --recipe <recipe-id> --batches <positive-u32> --obligation <registered-id>\n  world-rule-key --request <stable-id>\n  world-rule --context <context-id> --request <stable-id> --command <typed-json>\n  describe\n  task\n  goal-snapshot\n  capabilities\n  industry\n  wait --ticks <1..16>\n  context --operation <stable-prepare-id> [--expected-goal-revision <u64>]\n  move --context <prepare-id> --to <x,y,z>\n  transfer --context <prepare-id> --from <ledger> --to <ledger> --material <kind> --amount <positive-i64> --distance-km <nonnegative-i64> --priority <standard|urgent> --routes <route-id,...|direct>\n  quote-build --context <prepare-id> --site <site-id> --factory <factory-id> --kind <factory.smelter.mk1|factory.assembler.mk1>\n  build --context <prepare-id> --site <site-id> --factory <factory-id> --kind <factory.smelter.mk1|factory.assembler.mk1>\n  quote-schedule --context <prepare-id> --factory <factory-id> --recipe <canonical-recipe-id> --batches <positive-u32>\n  schedule --context <prepare-id> --factory <factory-id> --recipe <canonical-recipe-id> --batches <positive-u32>\n  outcome --context <prepare-id> --reason <executor_aborted|provider_failed|transport_exhausted|context_expired>\n  recover --context <prepare-id>\n  lookup --context <prepare-id> --kind <prefix|action|outcome>\nConfiguration: endpoint, world_id, genesis_digest, agent_id, service_public_key, signer_file, state_directory.\nThe signer is an operator-owned mode-0600 raw 32-byte file; state_directory is a private encrypted operation cache.\nAuthenticated executor: --executor-config <executor.json> <same-command> [same-options]. Public config contains identity, login_operation, executor_vault_directory, service_public_key, full fence, state_directory and optional authority_mode (native_executor_v1; omitted means legacy provider); private unlock only through trusted local stdin. No owner signing or Runtime launch.\nHTTP loopback requires all local listening processes to be trusted. Use authenticated TLS for untrusted multi-user hosts.";
 
 pub fn run(args: Vec<String>) -> Result<(), String> {
     #[cfg(unix)]
@@ -82,7 +81,7 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
     }
     let command = &args[2];
     let allowed: &[&str] = match command.as_str() {
-        "describe" | "task" | "capabilities" | "industry" => &[],
+        "describe" | "task" | "goal-snapshot" | "capabilities" | "industry" => &[],
         "wait" => &["--ticks"],
         "quote-build" | "build" => &["--context", "--site", "--factory", "--kind"],
         "quote-schedule" | "schedule" => &["--context", "--factory", "--recipe", "--batches"],
@@ -105,7 +104,7 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
             "--batches",
             "--obligation",
         ],
-        "context" => &["--operation"],
+        "context" => &["--operation", "--expected-goal-revision"],
         "move" => &["--context", "--to"],
         "outcome" => &["--context", "--reason"],
         "lookup" => &["--context", "--kind"],
@@ -175,6 +174,26 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
                 .map_err(|_| "signed service discovery unavailable")?,
         ),
         "task" => print(&client.task_fence()?),
+        "goal-snapshot" => {
+            let observed = crate::task_lifecycle::read_lock_free_goal_snapshot(&client)?;
+            let display = json!({
+                "api_revision": 1,
+                "goal": {
+                    "revision": observed.snapshot.control.active_goal_revision,
+                    "content": observed.snapshot.active_goal.owner_proof.request.content,
+                },
+                "actor_observation_schema": observed.snapshot.actor_observation_schema,
+                "actor_observation": observed.snapshot.actor_observation,
+                "capabilities": observed.snapshot.provider_authority.as_ref().map(|authority| &authority.capability_catalog),
+                "native_authority": observed.snapshot.native_authority,
+                "read_commit": observed.snapshot.read_commit,
+                "baseline": observed.baseline,
+            });
+            print(&native_context_display::annotate_verified_native_context(
+                display,
+                observed.snapshot.native_authority.as_ref(),
+            ))
+        }
         "recover" => print(&client.recover_operation(required("--context")?)?),
         "capabilities" => print(&client.capabilities()?),
         "industry" => print(&client.industry()?),
@@ -185,29 +204,83 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
         )?),
         "context" => {
             let operation = required("--operation")?;
-            let prefix = client.prefix(operation)?;
-            let response = client.submit_and_poll(&prefix)?;
-            if !matches!(response.outcome, IntentOutcome::Committed { .. }) {
-                return print(&pending(&response));
+            let expected_baseline = match options.get("--expected-goal-revision").copied() {
+                Some(raw) => {
+                    let expected_rev = raw
+                        .parse::<u64>()
+                        .map_err(|_| "invalid --expected-goal-revision")?;
+                    let observed = crate::task_lifecycle::read_lock_free_goal_snapshot(&client)?;
+                    if observed.baseline.goal_revision.0 != expected_rev {
+                        return print(&json!({
+                            "status": "replan_required",
+                            "reasons": [crate::task_lifecycle::BaselineDriftReason::GoalRevisionChanged],
+                            "expected_goal_revision": expected_rev.to_string(),
+                            "current": observed.baseline,
+                            "usable_context": false,
+                        }));
+                    }
+                    Some(observed.baseline)
+                }
+                None => None,
+            };
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64);
+            match crate::task_lifecycle::acquire_write_context_checked(
+                &client,
+                operation,
+                expected_baseline.as_ref(),
+                now_ms,
+            )? {
+                crate::task_lifecycle::WriteContextAcquisition::Acquired { captured, .. } => {
+                    let prepared = &captured.prepared;
+                    let display = json!({
+                        "api_revision":1,"context":prepared.identity,
+                        "goal":{"revision":prepared.snapshot.control.active_goal_revision,"content":prepared.snapshot.active_goal.owner_proof.request.content},
+                        "actor_observation_schema":prepared.snapshot.actor_observation_schema,
+                        "actor_observation":prepared.snapshot.actor_observation,
+                        "capabilities":captured.current_public_context.provider_authority.as_ref().map(|authority| &authority.capability_catalog),
+                        "native_authority":captured.current_public_context.native_authority,
+                        "capture_commit":captured.capture_commit,
+                        "current_read_commit":captured.current_public_context.read_commit,
+                        "prepare_operation_id":operation,
+                        "action_correlation_identity":prepared.identity.decision_request_id
+                    });
+                    print(&native_context_display::annotate_verified_native_context(
+                        display,
+                        captured.current_public_context.native_authority.as_ref(),
+                    ))
+                }
+                crate::task_lifecycle::WriteContextAcquisition::ReplanRequired {
+                    reasons,
+                    expected,
+                    current,
+                    ..
+                } => print(&json!({
+                    "status": "replan_required",
+                    "reasons": reasons,
+                    "expected": expected,
+                    "current": current,
+                    "usable_context": false,
+                })),
+                crate::task_lifecycle::WriteContextAcquisition::RecoveryRequired {
+                    operation_id,
+                    reason,
+                    response,
+                    ..
+                } => match response {
+                    Some(resp) => print(&pending(&resp)),
+                    None => print(&json!({
+                        "status": "recovery_required",
+                        "operation_id": operation_id,
+                        "reason": reason,
+                        "usable_context": false,
+                    })),
+                },
+                crate::task_lifecycle::WriteContextAcquisition::Rejected { response, .. } => {
+                    print(&pending(&response))
+                }
             }
-            let captured = client.captured(operation)?;
-            let prepared = &captured.prepared;
-            let display = json!({
-                "api_revision":1,"context":prepared.identity,
-                "goal":{"revision":prepared.snapshot.control.active_goal_revision,"content":prepared.snapshot.active_goal.owner_proof.request.content},
-                "actor_observation_schema":prepared.snapshot.actor_observation_schema,
-                "actor_observation":prepared.snapshot.actor_observation,
-                "capabilities":captured.current_public_context.provider_authority.as_ref().map(|authority| &authority.capability_catalog),
-                "native_authority":captured.current_public_context.native_authority,
-                "capture_commit":captured.capture_commit,
-                "current_read_commit":captured.current_public_context.read_commit,
-                "prepare_operation_id":operation,
-                "action_correlation_identity":prepared.identity.decision_request_id
-            });
-            print(&native_context_display::annotate_verified_native_context(
-                display,
-                captured.current_public_context.native_authority.as_ref(),
-            ))
         }
         "world-rule-key" => {
             let request_id = required("--request")?;
