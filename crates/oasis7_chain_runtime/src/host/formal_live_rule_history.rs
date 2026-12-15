@@ -101,6 +101,36 @@ pub(crate) fn read(
     resolver.rule_interval(target, limits, deadline, cancelled)
 }
 
+/// A common cut, not a causal link. The exact input can have been rejected
+/// or unrelated to any proposal. No Applied association is inferred here.
+#[derive(Debug)]
+pub(crate) struct JointHistory {
+    pub interval: Interval,
+    pub input: original_input::Match,
+}
+
+#[derive(Clone, Copy)]
+enum PublicationCheck {
+    Publications,
+    WithApprovals,
+}
+
+fn input_resolver(
+    validated: &ValidatedFormalLiveConfigV1,
+    query: &original_input::Query<'_>,
+    deadline: Instant,
+    cancelled: &impl Fn() -> bool,
+) -> Read<NativeHistoryResolver> {
+    remaining(deadline)?;
+    if cancelled() {
+        return Err(unavailable("cancelled"));
+    }
+    query.required_commitment()?;
+    let reader =
+        formal_live_runtime::business_reader_for(validated).map_err(FormalReadError::Internal)?;
+    resolver_from_validated(validated, reader).map_err(FormalReadError::Internal)
+}
+
 pub(crate) fn read_original_input(
     validated: &ValidatedFormalLiveConfigV1,
     target: &FormalReadAnchorRefV1,
@@ -109,15 +139,20 @@ pub(crate) fn read_original_input(
     deadline: Instant,
     cancelled: impl Fn() -> bool,
 ) -> Read<original_input::Match> {
-    remaining(deadline)?;
-    if cancelled() {
-        return Err(unavailable("cancelled"));
-    }
-    query.required_commitment()?;
-    let reader =
-        formal_live_runtime::business_reader_for(validated).map_err(FormalReadError::Internal)?;
-    let resolver = resolver_from_validated(validated, reader).map_err(FormalReadError::Internal)?;
-    resolver.rule_original_input(target, limits, query, deadline, cancelled)
+    input_resolver(validated, &query, deadline, &cancelled)?
+        .rule_original_input(target, limits, query, deadline, cancelled)
+}
+
+pub(crate) fn read_joint_history(
+    validated: &ValidatedFormalLiveConfigV1,
+    target: &FormalReadAnchorRefV1,
+    limits: Limits,
+    query: original_input::Query<'_>,
+    deadline: Instant,
+    cancelled: impl Fn() -> bool,
+) -> Read<JointHistory> {
+    input_resolver(validated, &query, deadline, &cancelled)?
+        .rule_joint_history(target, limits, query, deadline, cancelled)
 }
 
 impl NativeHistoryResolver {
@@ -131,6 +166,45 @@ impl NativeHistoryResolver {
         deadline: Instant,
         cancelled: impl Fn() -> bool,
     ) -> Read<original_input::Match> {
+        self.rule_input_projection(
+            target,
+            limits,
+            query,
+            deadline,
+            cancelled,
+            PublicationCheck::Publications,
+        )
+        .map(|(_, input)| input)
+    }
+
+    pub(super) fn rule_joint_history(
+        &self,
+        target: &FormalReadAnchorRefV1,
+        limits: Limits,
+        query: original_input::Query<'_>,
+        deadline: Instant,
+        cancelled: impl Fn() -> bool,
+    ) -> Read<JointHistory> {
+        let (interval, input) = self.rule_input_projection(
+            target,
+            limits,
+            query,
+            deadline,
+            cancelled,
+            PublicationCheck::WithApprovals,
+        )?;
+        Ok(JointHistory { interval, input })
+    }
+
+    fn rule_input_projection(
+        &self,
+        target: &FormalReadAnchorRefV1,
+        limits: Limits,
+        query: original_input::Query<'_>,
+        deadline: Instant,
+        cancelled: impl Fn() -> bool,
+        verification: PublicationCheck,
+    ) -> Read<(Interval, original_input::Match)> {
         remaining(deadline)?;
         if cancelled() {
             return Err(unavailable("cancelled"));
@@ -138,11 +212,12 @@ impl NativeHistoryResolver {
         target.validate().map_err(|_| invalid("original target"))?;
         query.required_commitment()?;
         let mut found = None;
-        self.rule_interval_with_target(
+        let interval = self.rule_interval_with_target(
             target,
             limits,
             deadline,
             cancelled,
+            verification,
             |candidate, budget| {
                 let (manifest, input, native) = roles::original(candidate, budget)?;
                 let result = original_input::lookup(
@@ -160,7 +235,8 @@ impl NativeHistoryResolver {
         )?;
         // No projected value escapes before the final authority and complete
         // replay interval have been checked, even at a transition boundary.
-        found.ok_or_else(|| unavailable("initial record has no execution input"))
+        let input = found.ok_or_else(|| unavailable("initial record has no execution input"))?;
+        Ok((interval, input))
     }
 
     pub(super) fn rule_interval(
@@ -170,7 +246,14 @@ impl NativeHistoryResolver {
         deadline: Instant,
         cancelled: impl Fn() -> bool,
     ) -> Read<Interval> {
-        self.rule_interval_with_target(target, limits, deadline, cancelled, |_, _| Ok(()))
+        self.rule_interval_with_target(
+            target,
+            limits,
+            deadline,
+            cancelled,
+            PublicationCheck::Publications,
+            |_, _| Ok(()),
+        )
     }
 
     fn rule_interval_with_target(
@@ -179,6 +262,7 @@ impl NativeHistoryResolver {
         limits: Limits,
         deadline: Instant,
         cancelled: impl Fn() -> bool,
+        verification: PublicationCheck,
         mut on_target: impl FnMut(&FormalCandidateMaterialV1, &mut Budget<'_>) -> Read<()>,
     ) -> Read<Interval> {
         let mut budget = Budget {
@@ -269,6 +353,7 @@ impl NativeHistoryResolver {
                             anchor,
                             proof,
                             candidate,
+                            verification,
                             &mut budget,
                         )
                         .map_err(ReplayFailure::Invalid)?;
@@ -356,6 +441,7 @@ impl NativeHistoryResolver {
         anchor: &VerifiedFormalReadAnchorV1,
         proof: &FormalQualifiedCommitProofV1,
         candidate: Option<&FormalCandidateMaterialV1>,
+        verification: PublicationCheck,
         budget: &mut Budget<'_>,
     ) -> Read<Step> {
         budget.check()?;
@@ -393,7 +479,7 @@ impl NativeHistoryResolver {
             budget,
         )?;
         verify_governance_successor(&previous.governance, &next.governance, || budget.check())?;
-        let publications = collect(previous, &next, budget)?;
+        let publications = collect(previous, &next, verification, budget)?;
         if publications.from_record != last.record_id
             || publications.to_record != anchor.head().head().record_id
             || publications.position != record.position
@@ -439,15 +525,21 @@ fn step(
 fn collect(
     before: &Projection,
     after: &Projection,
+    verification: PublicationCheck,
     budget: &mut Budget<'_>,
 ) -> Read<ManifestPublications> {
-    let facts = oasis7_runtime::collect_manifest_publications(
+    let check = || budget.check().map_err(|e| e.to_string());
+    let collect = match verification {
+        PublicationCheck::Publications => oasis7_runtime::collect_manifest_publications,
+        PublicationCheck::WithApprovals => ManifestPublications::collect_with_approvals,
+    };
+    let facts = collect(
         &before.governance.snapshot,
         &before.snapshot_bytes,
         &after.governance.snapshot,
         &after.snapshot_bytes,
         budget.limits.per_step,
-        || budget.check().map_err(|e| e.to_string()),
+        check,
     );
     let source_error = before
         .governance
