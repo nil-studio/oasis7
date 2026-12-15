@@ -3,7 +3,7 @@
 //! to locally allocated World action IDs or infer execution from a match.
 use super::{
     ArtifactObject, ArtifactRole, FormalCandidateMaterialV1, FormalExecutionManifestV1,
-    ReleaseSecurityPolicy, World, blake3_hex, compute_consensus_action_root, to_cbor,
+    ReleaseSecurityPolicy, World, compute_consensus_action_root,
 };
 use oasis7_proto::cbor_decode_preflight::{
     CborPreflightErrorV1, CborPreflightWorkV1, preflight_definite_cbor_v1,
@@ -240,15 +240,15 @@ impl<'de> Deserialize<'de> for Batch {
     }
 }
 
-fn encoded<T: serde::Serialize>(value: T) -> Read<Vec<u8>> {
-    to_cbor(value).map_err(|_| invalid("formal encoding"))
-}
+#[path = "formal_original_projection.rs"]
+pub(crate) mod projection;
 
 fn check_manifest(
     manifest: &FormalExecutionManifestV1,
     candidate: &FormalCandidateMaterialV1,
     object: &ArtifactObject,
     release: &ReleaseSecurityPolicy,
+    check: &impl Fn() -> Read<()>,
 ) -> Read<()> {
     let body = &candidate
         .frozen
@@ -320,15 +320,18 @@ fn check_manifest(
         return Err(invalid("execution manifest context or role references"));
     }
     // Reproduce the historical preimage, without consulting the local binary.
-    let policy = encoded((
-        "oasis7.formal.execution_policy.v1",
-        &manifest.execution_policy_cbor,
-        &manifest.executable_digest,
-        release,
-    ))?;
+    let policy = projection::digest(
+        &(
+            "oasis7.formal.execution_policy.v1",
+            &manifest.execution_policy_cbor,
+            &manifest.executable_digest,
+            release,
+        ),
+        check,
+    )?;
     if &manifest.release_security_policy != release
         || manifest.execution_policy_digest != body.execution_policy_digest
-        || blake3_hex(&policy) != body.execution_policy_digest
+        || policy.to_hex().as_str() != body.execution_policy_digest
     {
         return Err(invalid("original execution policy"));
     }
@@ -460,10 +463,10 @@ pub(crate) fn lookup(
     check()?;
     let decoded: FormalExecutionManifestV1 =
         serde_cbor::from_slice(&manifest.bytes).map_err(|_| invalid("execution manifest"))?;
-    if encoded(&decoded)? != manifest.bytes {
-        return Err(invalid("non-exact execution manifest"));
-    }
-    check_manifest(&decoded, candidate, manifest, release)?;
+    projection::exact(&decoded, &manifest.bytes, &check, || {
+        invalid("non-exact execution manifest")
+    })?;
+    check_manifest(&decoded, candidate, manifest, release, &check)?;
     if native.map(|object| &object.content_hash) != decoded.native_environment_ref.as_ref() {
         return Err(invalid("native descriptor role"));
     }
@@ -494,13 +497,17 @@ pub(crate) fn lookup(
         || continuation.predecessor_execution_height != continuation.predecessor_committed_height
         || continuation.predecessor_committed_height.checked_add(1) != Some(context.height)
         || continuation.reserved_action_bytes != batch.total
-        || encoded(actions)? != input.bytes
-        || blake3_hex(&encoded((
-            "oasis7.formal.node_request.v1",
-            &record.world,
-            continuation,
-        ))?) != record.request_digest
     {
+        return Err(invalid("continuation, request or original input mismatch"));
+    }
+    projection::exact(actions, &input.bytes, &check, || {
+        invalid("continuation, request or original input mismatch")
+    })?;
+    let request = projection::digest(
+        &("oasis7.formal.node_request.v1", &record.world, continuation),
+        &check,
+    )?;
+    if request.to_hex().as_str() != record.request_digest {
         return Err(invalid("continuation, request or original input mismatch"));
     }
     check()?;
