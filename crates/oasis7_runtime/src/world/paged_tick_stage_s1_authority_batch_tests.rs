@@ -123,7 +123,10 @@ fn authority_only_standalone_batches_return_receipts_and_recover_without_advanci
         .dedup_binding();
     let mut table = DedupTable::new_paid(&memory).unwrap();
 
-    {
+    for authority in [
+        &[][..],
+        &[SessionAuthorityOriginal::Register(&certificate)][..],
+    ] {
         let mut io = quota();
         let mut ctx =
             ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
@@ -139,7 +142,7 @@ fn authority_only_standalone_batches_return_receipts_and_recover_without_advanci
                         table: &mut table,
                     },
                     FactoryInput {
-                        authority: &[],
+                        authority,
                         wires: &[],
                         assets: &assets
                     },

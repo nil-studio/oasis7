@@ -81,6 +81,9 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
         storage: &mut S,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<ReservedValue<Vec<IntentReceipt>>, Error> {
+        if input.wires.is_empty() {
+            return Err(invalid().into());
+        }
         self.prepare_live_batch(parent, input, profile, storage, ctx, intent_receipt)
     }
 
