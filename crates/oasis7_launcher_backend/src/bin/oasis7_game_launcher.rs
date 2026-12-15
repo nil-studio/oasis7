@@ -41,6 +41,10 @@ mod hosted_model_client;
 mod hosted_player_session;
 #[path = "oasis7_game_launcher/hosted_strong_auth.rs"]
 mod hosted_strong_auth;
+#[path = "oasis7_game_launcher/local_stack.rs"]
+mod local_stack;
+#[path = "oasis7_game_launcher/managed_local_server.rs"]
+mod managed_local_server;
 #[path = "oasis7_game_launcher/runtime_paths.rs"]
 mod runtime_paths;
 #[path = "oasis7_game_launcher/runtime_presence.rs"]
@@ -335,7 +339,7 @@ fn main() {
 
     if let Err(err) = run_launcher(&options, trace_session_id.as_str()) {
         error!(trace_session_id = %trace_session_id, error = %err, "oasis7_game_launcher failed");
-        process::exit(1);
+        process::exit(if err == local_stack::BUSY { 75 } else { 1 });
     }
 }
 
@@ -378,33 +382,13 @@ fn run_launcher(options: &CliOptions, trace_session_id: &str) -> Result<(), Stri
         }
     }
 
-    let oasis7_viewer_live_bin = resolve_oasis7_viewer_live_binary()?;
-    let oasis7_chain_runtime_bin = if options.chain_enabled {
-        Some(resolve_oasis7_chain_runtime_binary()?)
-    } else {
-        None
-    };
     let viewer_static_dir = resolve_viewer_static_dir(options.viewer_static_dir.as_str())?;
-
-    let mut chain_child = if let Some(chain_bin) = oasis7_chain_runtime_bin.as_ref() {
-        Some(spawn_oasis7_chain_runtime(
-            chain_bin.as_path(),
-            options,
-            trace_session_id,
-        )?)
-    } else {
-        None
-    };
-    let mut world_child =
-        match spawn_oasis7_viewer_live(&oasis7_viewer_live_bin, options, trace_session_id) {
-            Ok(child) => child,
-            Err(err) => {
-                if let Some(child) = chain_child.as_mut() {
-                    terminate_child(child);
-                }
-                return Err(err);
-            }
-        };
+    let (mut writer, mut world_child) = local_stack::start(options, trace_session_id)?;
+    let mut effective = options.clone();
+    if matches!(writer, local_stack::Writer::Local(_)) {
+        effective.chain_enabled = false;
+    }
+    let options = &effective;
     let mut server = match start_static_http_server(
         viewer_deployment_mode_from_options(options),
         options.live_bind.as_str(),
@@ -421,20 +405,26 @@ fn run_launcher(options: &CliOptions, trace_session_id: &str) -> Result<(), Stri
         Ok(server) => server,
         Err(err) => {
             terminate_child(&mut world_child);
-            if let Some(child) = chain_child.as_mut() {
-                terminate_child(child);
-            }
             return Err(err);
         }
     };
 
-    let ready_result = wait_until_ready(options, &mut world_child, chain_child.as_mut());
+    let ready_result = wait_until_ready(options, &mut world_child, writer.child()).and_then(|()| {
+        if let local_stack::Writer::Local(server) = &mut writer {
+            let (host, port) = parse_host_port(&options.live_bind, "--live-bind")?;
+            wait_for_tcp_ready(
+                &host,
+                port,
+                Duration::from_secs(30),
+                &mut world_child,
+                Some(server.child_mut()),
+            )?;
+        }
+        Ok::<(), String>(())
+    });
     if let Err(err) = ready_result {
         stop_static_http_server(&mut server);
         terminate_child(&mut world_child);
-        if let Some(child) = chain_child.as_mut() {
-            terminate_child(child);
-        }
         return Err(err);
     }
 
@@ -443,7 +433,7 @@ fn run_launcher(options: &CliOptions, trace_session_id: &str) -> Result<(), Stri
         trace_session_id = %trace_session_id,
         game_url = %game_url,
         viewer_live_pid = world_child.id(),
-        chain_runtime_pid = chain_child.as_ref().map(Child::id),
+        chain_runtime_pid = writer.child().map(|child|child.id()),
         chain_status_bind = %options.chain_status_bind,
         chain_link_policy = %options.chain_link_policy,
         viewer_static_dir = %viewer_static_dir.display(),
@@ -451,15 +441,21 @@ fn run_launcher(options: &CliOptions, trace_session_id: &str) -> Result<(), Stri
     );
     println!("Launcher stack is ready.");
     println!("- URL: {game_url}");
-    println!("- oasis7_viewer_live pid: {}", world_child.id());
-    if let Some(chain_child) = chain_child.as_ref() {
-        println!("- oasis7_chain_runtime pid: {}", chain_child.id());
-        println!(
-            "- chain status: http://{}/v1/chain/status",
-            options.chain_status_bind
-        );
+    if let local_stack::Writer::Local(server) = &mut writer {
+        println!("- local world: {}", server.origin.endpoint);
+        println!("- oasis7_local_server pid: {}", server.child_mut().id());
+        println!("- viewer bridge pid: {}", world_child.id());
     } else {
-        println!("- oasis7_chain_runtime: disabled");
+        println!("- oasis7_viewer_live pid: {}", world_child.id());
+        if let local_stack::Writer::Chain(chain_child) = &writer {
+            println!("- oasis7_chain_runtime pid: {}", chain_child.id());
+            println!(
+                "- chain status: http://{}/v1/chain/status",
+                options.chain_status_bind
+            );
+        } else {
+            println!("- oasis7_chain_runtime: disabled");
+        }
     }
     println!("- web static root: {}", viewer_static_dir.display());
     println!("Press Ctrl+C to stop.");
@@ -482,12 +478,9 @@ fn run_launcher(options: &CliOptions, trace_session_id: &str) -> Result<(), Stri
     }
 
     let monitor_result =
-        monitor_world_chain_and_server(&mut world_child, chain_child.as_mut(), &mut server);
+        monitor_world_chain_and_server(&mut world_child, writer.child(), &mut server);
     stop_static_http_server(&mut server);
     terminate_child(&mut world_child);
-    if let Some(child) = chain_child.as_mut() {
-        terminate_child(child);
-    }
     monitor_result
 }
 
@@ -540,6 +533,44 @@ fn spawn_oasis7_chain_runtime(
     })
 }
 
+#[cfg(test)]
+fn hosted_account_for_server(
+    _config: &static_http::StaticHttpRuntimeConfig,
+    root: &Path,
+) -> Result<HostedAccountIdentityBroker, String> {
+    HostedAccountIdentityBroker::with_store_path(root.join(".hosted-account-store-test.json"))
+}
+
+#[cfg(not(test))]
+fn hosted_account_for_server(
+    config: &static_http::StaticHttpRuntimeConfig,
+    _root: &Path,
+) -> Result<HostedAccountIdentityBroker, String> {
+    if config
+        .identity
+        .lock()
+        .map_err(|_| "identity lock poisoned")?
+        .is_some()
+    {
+        Ok(HostedAccountIdentityBroker::disabled())
+    } else {
+        HostedAccountIdentityBroker::from_env()
+    }
+}
+
+fn hosted_session_for_deployment(
+    mode: DeploymentMode,
+    path: PathBuf,
+) -> Result<HostedPlayerSessionIssuer, String> {
+    if mode == DeploymentMode::HostedPublicJoin {
+        HostedPlayerSessionIssuer::with_ledger_path(path)
+            .map_err(|err| format!("initialize durable hosted player-session ledger failed: {err}"))
+    } else {
+        // Trusted local clients never issue hosted sessions or touch the hosted ledger.
+        Ok(HostedPlayerSessionIssuer::default())
+    }
+}
+
 fn start_static_http_server(
     deployment_mode: DeploymentMode,
     live_bind: &str,
@@ -573,32 +604,13 @@ fn start_static_http_server(
     let hosted_session_ledger_path = env::var_os(HOSTED_PLAYER_SESSION_LEDGER_PATH_ENV)
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(".oasis7-hosted-player-sessions.json"));
-    let hosted_session_issuer = Arc::new(Mutex::new(
-        HostedPlayerSessionIssuer::with_ledger_path(hosted_session_ledger_path).map_err(|err| {
-            format!("initialize durable hosted player-session ledger failed: {err}")
-        })?,
-    ));
+    let hosted_session_issuer = Arc::new(Mutex::new(hosted_session_for_deployment(
+        deployment_mode,
+        hosted_session_ledger_path,
+    )?));
     let hosted_account_broker = Arc::new(Mutex::new(
         if deployment_mode == DeploymentMode::HostedPublicJoin {
-            #[cfg(test)]
-            {
-                HostedAccountIdentityBroker::with_store_path(
-                    root_dir.join(".hosted-account-store-test.json"),
-                )?
-            }
-            #[cfg(not(test))]
-            {
-                if runtime_config
-                    .identity
-                    .lock()
-                    .map_err(|_| "identity lock poisoned")?
-                    .is_some()
-                {
-                    HostedAccountIdentityBroker::disabled()
-                } else {
-                    HostedAccountIdentityBroker::from_env()?
-                }
-            }
+            hosted_account_for_server(&runtime_config, &root_dir)?
         } else {
             HostedAccountIdentityBroker::disabled()
         },

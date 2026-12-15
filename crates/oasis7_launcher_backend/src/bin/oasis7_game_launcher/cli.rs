@@ -824,6 +824,10 @@ Options:\n\
   --deployment-mode <mode>    hosted_public_join (default: {DEFAULT_DEPLOYMENT_MODE})\n\
   --allow-trusted-local-playtest
                               Internal-only: allow --deployment-mode trusted_local_only for local playtest stacks\n\
+  Managed local playtest: set OASIS7_LOCAL_WORLD_DIR and OASIS7_LOCAL_NODE_CONFIG to absolute paths,
+  load the initialized private/viewer.env and specify the provisioned --chain-node-id.
+  OASIS7_LOCAL_SERVER_BIN overrides the packaged oasis7_local_server.
+
   --scenario <name>            optional debug scenario; default uses formal release fixed world\n\
   --generated-world-dir <dir>  generated-world root with generated-scenario-world sidecar\n\
   --live-bind <host:port>      oasis7_viewer_live bind (default: {DEFAULT_LIVE_BIND})\n\
