@@ -14,6 +14,20 @@ pub(super) struct Mapping {
     path: String,
 }
 pub(super) fn inventory() -> Result<Vec<Mapping>, String> {
+    inventory_inner(None)
+}
+pub(super) fn inventory_for_loaded_executable(image: &File) -> Result<Vec<Mapping>, String> {
+    use std::os::fd::AsRawFd;
+    crate::executable_image::validate_loaded_file(image)?;
+    // SAFETY: F_GET_SEALS takes no extra arguments and borrows a live file.
+    let seals = unsafe { libc::fcntl(image.as_raw_fd(), libc::F_GET_SEALS) };
+    let required = libc::F_SEAL_SEAL | libc::F_SEAL_WRITE | libc::F_SEAL_SHRINK | libc::F_SEAL_GROW;
+    if seals < 0 || seals & required != required {
+        return Err("native bound image requires immutable seals".into());
+    }
+    inventory_inner(Some(&image.metadata().map_err(|e| e.to_string())?))
+}
+fn inventory_inner(executable: Option<&Metadata>) -> Result<Vec<Mapping>, String> {
     let mut bytes = Vec::new();
     File::open("/proc/self/maps")
         .map_err(|e| e.to_string())?
@@ -25,6 +39,7 @@ pub(super) fn inventory() -> Result<Vec<Mapping>, String> {
     }
     let text = std::str::from_utf8(&bytes).map_err(|e| e.to_string())?;
     let mut files = BTreeMap::new();
+    let mut found_image = false;
     for line in text.lines() {
         let mut rest = line;
         let mut fields = Vec::new();
@@ -41,9 +56,6 @@ pub(super) fn inventory() -> Result<Vec<Mapping>, String> {
         if inode == 0 {
             continue;
         }
-        if !path.starts_with('/') || path.ends_with(" (deleted)") {
-            return Err("Unavailable: mapped backing file is deleted or unnamed".into());
-        }
         let (major, minor) = fields[3].split_once(':').ok_or("malformed map device")?;
         let major = u32::from_str_radix(major, 16).map_err(|e| e.to_string())?;
         let minor = u32::from_str_radix(minor, 16).map_err(|e| e.to_string())?;
@@ -54,6 +66,15 @@ pub(super) fn inventory() -> Result<Vec<Mapping>, String> {
             inode,
             path: path.into(),
         };
+        // Bound mode permits only the exact already-validated actual sealed
+        // image to have a memfd/deleted pathname. Never exempt a DSO by name.
+        if executable.is_some_and(|actual| matches(&mapping, actual)) {
+            found_image = true;
+            continue;
+        }
+        if !path.starts_with('/') || path.ends_with(" (deleted)") {
+            return Err("Unavailable: mapped backing file is deleted or unnamed".into());
+        }
         // One file may be mapped through multiple loader aliases. Choose a
         // stable logical path rather than whichever ASLR address sorts first.
         files
@@ -64,6 +85,9 @@ pub(super) fn inventory() -> Result<Vec<Mapping>, String> {
                 }
             })
             .or_insert(mapping);
+    }
+    if executable.is_some() && !found_image {
+        return Err("loaded image missing from native inventory".into());
     }
     if files.len() > 253 {
         return Err("Unavailable: mapped component budget".into());
