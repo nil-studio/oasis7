@@ -41,14 +41,15 @@ mod producer;
 pub use producer::{
     RuntimeIntentConversionError, convert_paid_catalog_runtime_intent_v1,
     convert_paid_runtime_intent_v1, encode_paid_canonical_consensus_payload_v1,
+    encode_paid_canonical_result_v1,
 };
 
 // Dark #8337: full paid RuntimeAction root, not yet connected to ingress.
 #[path = "consensus_action_payload_strict.rs"]
 mod strict;
 pub use strict::{
-    decode_paid_consensus_batch_v1, decode_paid_consensus_catalog_v1,
-    decode_paid_runtime_consensus_payload_v1,
+    decode_paid_canonical_result_v1, decode_paid_consensus_batch_v1,
+    decode_paid_consensus_catalog_v1, decode_paid_runtime_consensus_payload_v1,
 };
 
 #[path = "consensus_action_payload_simulator.rs"]

@@ -214,3 +214,84 @@ fn paid_batch_refunds_partial_results_and_keeps_originals_for_retry() {
     drop(values);
     assert_eq!(memory.used(), 0);
 }
+
+#[test]
+fn scheduler_result_original_and_decoded_owner_share_one_budget() {
+    use super::{decode_paid_canonical_result_v1, encode_paid_canonical_result_v1};
+    use oasis7_client_api::legacy_world_service::CanonicalIntentResultV1;
+    let corpus: serde_json::Value = serde_json::from_str(include_str!(
+        "../../oasis7_client_api/tests/fixtures/legacy_scheduler_baseline.json"
+    ))
+    .unwrap();
+    let memory = pool();
+    let foreign = pool();
+    let records = corpus["records"].as_array().unwrap();
+    assert_eq!(records.len(), 19);
+    for record in records {
+        let result: CanonicalIntentResultV1 =
+            serde_json::from_str(record["result"].as_str().unwrap()).unwrap();
+        let expected = oasis7_wasm_abi::encode_canonical_cbor(&result).unwrap();
+        let mut work = CanonicalCborWorkV1 {
+            visits_remaining: 100_000_000,
+            bytes_remaining: 1 << 30,
+            max_depth: 64,
+            max_map_keys: 4096,
+            max_key_bytes: 4096,
+        };
+        assert!(matches!(
+            encode_paid_canonical_result_v1(
+                &result,
+                &memory,
+                &mut work,
+                &mut || false,
+                expected.len() - 1,
+            ),
+            Err(oasis7_wasm_abi::CanonicalCborStreamError::ResourceLimited(
+                _
+            ))
+        ));
+        assert_eq!(memory.used(), 0);
+        let raw = encode_paid_canonical_result_v1(
+            &result,
+            &memory,
+            &mut work,
+            &mut || false,
+            expected.len(),
+        )
+        .unwrap();
+        assert_eq!(raw.as_slice(), expected.as_slice());
+        assert_eq!(
+            raw.reserved_bytes(),
+            std::mem::size_of::<Vec<u8>>() + raw.capacity()
+        );
+        let before = work.bytes_remaining;
+        assert!(matches!(
+            decode_paid_canonical_result_v1(&raw, &foreign, &mut work, &mut || false, LIMIT),
+            Err(DecodeError::Memory)
+        ));
+        assert_eq!(foreign.used(), 0);
+        assert_eq!(work.bytes_remaining, before);
+        let blocker = memory
+            .reserve(LIMIT - raw.reserved_bytes(), MemoryClass::Ordinary)
+            .unwrap();
+        assert!(matches!(
+            decode_paid_canonical_result_v1(&raw, &memory, &mut work, &mut || false, LIMIT),
+            Err(DecodeError::Pool(_))
+        ));
+        assert!(work.bytes_remaining < before);
+        drop(blocker);
+        assert_eq!(memory.used(), raw.reserved_bytes());
+        let decoded =
+            decode_paid_canonical_result_v1(&raw, &memory, &mut work, &mut || false, LIMIT)
+                .unwrap();
+        assert_eq!(
+            memory.used(),
+            raw.reserved_bytes() + decoded.reserved_bytes()
+        );
+        drop(raw);
+        assert_eq!(memory.used(), decoded.reserved_bytes());
+        assert_eq!(decoded.value(), &result);
+        drop(decoded);
+        assert_eq!(memory.used(), 0);
+    }
+}
