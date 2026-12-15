@@ -23,8 +23,7 @@ fn task_prefixes(
         }
     };
     for (key, value) in &world.capability_revocation_state().world_service_results {
-        correlation::validate_result(key, value)?;
-        retain(serde_json::from_value(value.clone()).map_err(|_| "invalid task prefix")?);
+        retain(correlation::validate_result_record(key, value)?);
     }
     for result in staged {
         correlation::validate_result(
@@ -145,8 +144,7 @@ pub fn retire_task_contexts(
         }
     };
     for (key, value) in &world.capability_revocation_state().world_service_results {
-        correlation::validate_result(key, value)?;
-        retain(serde_json::from_value(value.clone()).map_err(|_| "invalid legacy prefix result")?);
+        retain(correlation::validate_result_record(key, value)?);
     }
     for result in staged {
         retain(result.clone());
