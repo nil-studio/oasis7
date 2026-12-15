@@ -95,7 +95,7 @@ pub(super) fn serve_paged<'host, C: FnMut() -> bool>(
         Traffic {
             first,
             stop_at: 1,
-            requests: if first { 1 } else { 27 },
+            requests: if first { 1 } else { 28 },
             stable: 7,
         },
         work,
@@ -553,6 +553,7 @@ pub(super) fn exercise_paged(dir: &Path, spawn: impl Fn(&str) -> KillOnDrop) {
                 )
                 .is_err()
             );
+            check_native_view(&replacement, &successor, &view);
             observed_view = Some(view);
             for refused in [
                 wrong_agent,
@@ -886,4 +887,35 @@ fn resource_get(cert: &SessionDelegationCert, agent: &str, key: [u8; 32]) -> (Ve
     let raw = serde_json::to_vec(&signed).unwrap();
     let request=format!("GET {VIEW_PATH} HTTP/1.1\r\nHost: localhost\r\nX-Oasis7-Session-Certificate: {}\r\nX-Oasis7-Signed-Request: {}\r\n\r\n",hex::encode(cert.encode()),hex::encode(&raw)).into_bytes();
     (raw, request)
+}
+
+/// Keep the process fixture's pinned certificate and TLS carrier. The SDK
+/// prepares a separate nonce and checks the service response independently.
+fn check_native_view(
+    client: &Client,
+    cert: &SessionDelegationCert,
+    expected: &oasis7_client_api::orthogonal_control::SessionView,
+) {
+    use oasis7_client_api::world_service::VIEW_PATH;
+    use oasis7_game_client::orthogonal_native_client::{NativeViewQuery, NativeViewRequest};
+    let config = NativeViewRequest {
+        endpoint: "https://localhost".into(),
+        world: client.world.clone(),
+        service_public_key: hex::encode(
+            SigningKey::from_bytes(&[68; 32]).verifying_key().to_bytes(),
+        ),
+        certificate_hex: hex::encode(cert.encode()),
+        agent_id: BUILDER.into(),
+        timeout_ms: Some(15000),
+    };
+    let query = NativeViewQuery::prepare(&config, &SigningKey::from_bytes(&[91; 32])).unwrap();
+    let mut get = format!("GET {VIEW_PATH} HTTP/1.1\r\nHost: localhost\r\n");
+    for (name, value) in query.headers() {
+        get.push_str(&format!("{name}: {value}\r\n"));
+    }
+    get.push_str("\r\n");
+    let view = query.verify(&client.response(get.as_bytes())).unwrap();
+    let mut independent = expected.clone();
+    independent.request.nonce = view.request.nonce;
+    assert_eq!(view, independent);
 }
