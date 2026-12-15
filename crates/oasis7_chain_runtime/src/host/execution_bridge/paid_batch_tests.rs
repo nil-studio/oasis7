@@ -139,6 +139,12 @@ struct VerificationWork<'a> {
 impl CanonicalCborAllocator for VerificationWork<'_> {
     type Charge = MemoryReservation;
 
+    // Borrow fixed field names across signing and correlation. Dynamic maps
+    // still pay the general comparator cost under the same batch allowance.
+    fn use_static_struct_keys(&self) -> bool {
+        true
+    }
+
     fn reserve(&self, bytes: usize) -> Result<Self::Charge, WorkError> {
         self.memory
             .reserve(bytes, MemoryClass::Ordinary)
@@ -197,7 +203,9 @@ pub(super) fn verify_scheduler(
     // Partition this fixture's remaining allowance so neither can overspend it.
     let codec = CanonicalCborWorkV1 {
         visits_remaining: work.visits_remaining / 2,
-        bytes_remaining: work.bytes_remaining / 2,
+        // Encoded bytes are also charged to callbacks, which additionally
+        // prepay sorting and hashing. Leave most byte work for those passes.
+        bytes_remaining: work.bytes_remaining / 8,
         ..*work
     };
     work.visits_remaining -= codec.visits_remaining;
