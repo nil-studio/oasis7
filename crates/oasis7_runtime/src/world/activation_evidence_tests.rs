@@ -244,6 +244,22 @@ fn activation_sets_have_strict_complete_keys() {
 }
 
 #[test]
+fn activation_rejects_nonminimal_certificate_even_with_rebound_reference() {
+    let mut f = fixture(true);
+    // Retain the exact map entries and signatures, but widen the map header.
+    let count = f.receipt[0].checked_sub(0xa0).unwrap();
+    assert!(count < 24);
+    f.receipt.splice(..1, [0xb8, count]);
+    let cert: GovernanceFinalityCertificate = serde_cbor::from_slice(&f.receipt).unwrap();
+    assert_ne!(encode_canonical_cbor(&cert).unwrap(), f.receipt);
+    f.core.governance_receipt_ref = reference(&f.receipt);
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("noncanonical governance certificate"))
+    ));
+}
+
+#[test]
 fn governance_requires_original_receipt_and_authorized_historical_key() {
     let mut f = fixture(true);
     let receipt = f.receipt.clone();

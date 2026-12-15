@@ -19,10 +19,10 @@ pub(super) fn check<C: FnMut() -> bool>(
     if cert.signatures.is_empty()
         || cert.signatures.keys().any(|v| !id(v))
         || (cert.threshold != 0 && cert.threshold != cert.effective_min_unique_signers())
-        || encode_canonical_cbor(&cert).map_err(|_| Invalid("certificate encoding"))? != bytes
     {
         return Err(Invalid("noncanonical governance certificate"));
     }
+    super::core::require_original(&cert, bytes, "noncanonical governance certificate", ctx)?;
     let world = input.before;
     let epoch = world.current_governance_epoch();
     // A bare decimal proposal ID cannot disambiguate reuse across eras.
