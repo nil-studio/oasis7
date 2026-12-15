@@ -655,10 +655,11 @@ fn execute_candidate(
         epoch: block.authority_epoch,
         node_block_hash: deterministic_node_hash.clone(),
         action_root: block.action_root.clone(),
-        committed_actions: actions.clone(),
+        committed_actions: actions,
         committed_at_unix_ms: 0,
     };
     let runtime_actions = decode_closed_runtime_actions(&commit_context)?;
+    drop(commit_context);
     for (action, origin, authorization) in runtime_actions {
         if let Some(authorization) = authorization {
             next_world.submit_governance_action(action, authorization);
