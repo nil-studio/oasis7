@@ -1,0 +1,390 @@
+//! Read-only cross-check of a profile 2 publication interval. The ordinary
+//! governance cache does not attest Rules, Wasm, or any intervening step.
+//! No activation, plan, release approval or execution token is produced.
+use super::super::super::{execution_bridge::formal_writer, formal_live_runtime};
+use super::*;
+use oasis7_runtime::{
+    GovernanceHistoryVerificationError, ManifestHistoryLimits, ManifestPublications,
+};
+
+#[path = "formal_live_rule_roles.rs"]
+mod roles;
+
+type Read<T> = Result<T, FormalReadError>;
+
+#[derive(Clone, Copy)]
+pub(crate) struct Limits {
+    /// Includes the independently pinned initial publication.
+    pub positions: usize,
+    /// Cumulative budgets for material examined by this projection. Existing
+    /// native transport, restore and package bounds remain in force.
+    pub snapshot_bytes: usize,
+    pub role_bytes: usize,
+    pub artifact_bytes: usize,
+    pub registry_records: usize,
+    pub publications: usize,
+    pub per_step: ManifestHistoryLimits,
+}
+
+struct Budget<'a> {
+    limits: Limits,
+    deadline: Instant,
+    cancelled: &'a dyn Fn() -> bool,
+}
+
+fn unavailable(reason: &str) -> FormalReadError {
+    FormalReadError::HistoryUnavailable(format!("HistoryUnavailable: rule history {reason}"))
+}
+fn invalid(reason: &str) -> FormalReadError {
+    FormalReadError::Integrity(format!("rule history: {reason}"))
+}
+
+impl Budget<'_> {
+    fn check(&self) -> Read<()> {
+        remaining(self.deadline)?;
+        if (self.cancelled)() {
+            return Err(unavailable("cancelled"));
+        }
+        Ok(())
+    }
+    fn spend(remaining: &mut usize, n: usize, reason: &'static str) -> Read<()> {
+        *remaining = remaining
+            .checked_sub(n)
+            .ok_or_else(|| unavailable(reason))?;
+        Ok(())
+    }
+}
+
+/// Checkpoints and role identities retain the association with each exact
+/// publication. A durable-set marker can change the reading authority at the
+/// same position. It cannot substitute a different record or manifest.
+#[derive(Debug)]
+pub(crate) struct Interval {
+    pub origin: FormalReadCheckpointV1,
+    pub target: FormalReadCheckpointV1,
+    pub steps: Vec<Step>,
+}
+
+#[derive(Debug)]
+pub(crate) struct Step {
+    pub position: u64,
+    pub record_id: String,
+    pub rules_root: String,
+    pub wasm_root: String,
+    pub manifest_hash: String,
+    pub publications: Option<ManifestPublications>,
+}
+
+struct Projection {
+    governance: GovernanceProjection,
+    snapshot_bytes: Vec<u8>,
+    snapshot: Snapshot,
+}
+
+pub(crate) fn read(
+    validated: &ValidatedFormalLiveConfigV1,
+    target: &FormalReadAnchorRefV1,
+    limits: Limits,
+    deadline: Instant,
+    cancelled: impl Fn() -> bool,
+) -> Read<Interval> {
+    remaining(deadline)?;
+    if cancelled() {
+        return Err(unavailable("cancelled"));
+    }
+    let reader =
+        formal_live_runtime::business_reader_for(validated).map_err(FormalReadError::Internal)?;
+    let resolver = resolver_from_validated(validated, reader).map_err(FormalReadError::Internal)?;
+    resolver.rule_interval(target, limits, deadline, cancelled)
+}
+
+impl NativeHistoryResolver {
+    pub(super) fn rule_interval(
+        &self,
+        target: &FormalReadAnchorRefV1,
+        limits: Limits,
+        deadline: Instant,
+        cancelled: impl Fn() -> bool,
+    ) -> Read<Interval> {
+        let mut budget = Budget {
+            limits,
+            deadline,
+            cancelled: &cancelled,
+        };
+        budget.check()?;
+        let origin = &self.external_origin;
+        let first = origin.head().record();
+        if first.kind != FormalRecordKindV1::InitialActivation
+            || origin.authority().definition().profile_version != 2
+        {
+            return Err(invalid(
+                "expected a controlled profile 2 initial publication",
+            ));
+        }
+        let count = target
+            .position
+            .checked_sub(first.position)
+            .and_then(|distance| distance.checked_add(1))
+            .and_then(|n| usize::try_from(n).ok())
+            .ok_or_else(|| invalid("invalid target range"))?;
+        if count > limits.positions {
+            return Err(unavailable("position limit"));
+        }
+
+        // Even the zero-distance case must prove the actual external origin
+        // and check its material. A user-supplied target is never an anchor.
+        let (mut previous, initial) = {
+            // There is no earlier replay step to vouch for the local proof.
+            // Passing None invokes verify_formal_qualified on that proof.
+            let cut = self.governance_cut(origin, None)?;
+            let local =
+                formal_writer::read_published_candidate_at(&self.writer_directory, first.position)
+                    .map_err(FormalReadError::Internal)?;
+            let restored;
+            let (candidate, proof) = if let Some((candidate, proof)) = &local {
+                (candidate, proof)
+            } else {
+                restored = self.restore_exact_history_cut(&cut, deadline)?;
+                (restored.candidate(), restored.proof())
+            };
+            let expanded = self.validate_material_for_replayed_cut(&cut, candidate, proof)?;
+            let projection =
+                self.rule_projection(origin, &candidate.material, expanded, &mut budget)?;
+            let roots = roles::check(
+                &candidate.material,
+                None,
+                &projection.snapshot,
+                &self.release,
+                &mut budget,
+            )?;
+            (projection, roots)
+        };
+        let mut steps = vec![step(origin, &previous.snapshot, initial, None, &budget)?];
+
+        // Use the existing uncached exact replay, including recovery and
+        // durable-set transitions. The semantic callback runs only after
+        // the proof advances its opaque predecessor.
+        let replayed = self
+            .replay_exact_origin_for_prewarm(
+                target,
+                ReplayTargetPolicy::Exact,
+                deadline,
+                |cursor, position, pending, operation_deadline| {
+                    if cancelled() {
+                        return Err(ReplayFailure::Invalid(unavailable("cancelled")));
+                    }
+                    if let Some((candidate, proof)) =
+                        formal_writer::read_published_candidate_at(&self.writer_directory, position)
+                            .map_err(|e| ReplayFailure::Invalid(FormalReadError::Internal(e)))?
+                    {
+                        return Ok(ReplayStepProof {
+                            proof,
+                            candidate: Some(candidate),
+                        });
+                    }
+                    self.restore_history_step(cursor, position, pending, operation_deadline)
+                        .map_err(ReplayFailure::Invalid)
+                },
+                |predecessor, anchor, proof, candidate| {
+                    let checked = self
+                        .rule_step(
+                            &mut previous,
+                            steps.last().expect("initial publication"),
+                            predecessor,
+                            anchor,
+                            proof,
+                            candidate,
+                            &mut budget,
+                        )
+                        .map_err(ReplayFailure::Invalid)?;
+                    steps.push(checked);
+                    Ok(())
+                },
+            )
+            .map_err(ReplayFailure::into_read_error)?;
+        budget.check()?;
+        if steps.len() != count
+            || !requested_anchor_matches(&replayed.anchor, target)?
+            || steps
+                .last()
+                .is_none_or(|last| last.record_id != target.record_id)
+            || replayed.anchor.authority().definition().profile_version != 2
+            || replayed.anchor.head().record().world != first.world
+        {
+            return Err(invalid("incomplete interval or wrong final authority"));
+        }
+        Ok(Interval {
+            origin: origin.checkpoint(),
+            target: replayed.anchor.checkpoint(),
+            steps,
+        })
+    }
+
+    fn rule_projection(
+        &self,
+        anchor: &VerifiedFormalReadAnchorV1,
+        material: &ClosedRecord,
+        expanded: Option<Vec<u8>>,
+        budget: &mut Budget<'_>,
+    ) -> Read<Projection> {
+        budget.check()?;
+        let bytes = match expanded {
+            Some(bytes) => bytes,
+            None => material
+                .snapshot_bytes()
+                .map_err(|e| invalid(&e.to_string()))?,
+        };
+        if bytes.len() > budget.limits.per_step.snapshot_bytes {
+            return Err(unavailable("per-step snapshot limit"));
+        }
+        Budget::spend(
+            &mut budget.limits.snapshot_bytes,
+            bytes.len(),
+            "snapshot byte limit",
+        )?;
+        let snapshot = oasis7_world_state::codec::snapshot_from_cbor(&bytes)
+            .map_err(|e| invalid(&e.to_string()))?;
+        let scope = &snapshot.chain_resource_manifest;
+        let expected = &anchor.head().record().world;
+        if scope.world_id != expected.world_id
+            || scope.chain_id != expected.chain_id
+            || scope.genesis_ref.as_deref() != Some(expected.genesis_digest.as_str())
+        {
+            return Err(invalid("snapshot world, chain or genesis mismatch"));
+        }
+        budget.check()?;
+        let governance =
+            self.governance_projection_from_bytes(anchor, material, &bytes, budget.deadline)?;
+        if snapshot.journal_commitment.is_empty() {
+            return Err(invalid("missing journal commitment"));
+        }
+        budget.check()?;
+        Ok(Projection {
+            governance,
+            snapshot_bytes: bytes,
+            snapshot,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn rule_step(
+        &self,
+        previous: &mut Projection,
+        last: &Step,
+        predecessor: &VerifiedFormalReadAnchorV1,
+        anchor: &VerifiedFormalReadAnchorV1,
+        proof: &FormalQualifiedCommitProofV1,
+        candidate: Option<&FormalCandidateMaterialV1>,
+        budget: &mut Budget<'_>,
+    ) -> Read<Step> {
+        budget.check()?;
+        let record = anchor.head().record();
+        let parent = predecessor.head().record();
+        if predecessor.authority().definition().profile_version != 2
+            || anchor.authority().definition().profile_version != 2
+            || record.kind != FormalRecordKindV1::Execution
+            || record.world != parent.world
+            || record.world != self.external_origin.head().record().world
+            || parent.position != last.position
+            || last.position.checked_add(1) != Some(record.position)
+            || predecessor.head().head().record_id != last.record_id
+            || record.parent_record_id != last.record_id
+            || record.before_state_root != parent.after_state_root
+            || record.execution_policy_digest != parent.execution_policy_digest
+        {
+            return Err(invalid("discontinuous profile, policy or predecessor"));
+        }
+        let candidate = candidate.ok_or_else(|| unavailable("missing qualified material"))?;
+        let cut = self.governance_cut(anchor, Some(proof.clone()))?;
+        let expanded = self.validate_material_for_replayed_cut(&cut, candidate, proof)?;
+        budget.check()?;
+        let frozen = candidate
+            .frozen_material
+            .as_ref()
+            .ok_or_else(|| unavailable("missing Frozen prestate"))?;
+        roles::check(frozen, None, &previous.snapshot, &self.release, budget)?;
+        let next = self.rule_projection(anchor, &candidate.material, expanded, budget)?;
+        let roots = roles::check(
+            &candidate.material,
+            Some(&previous.snapshot),
+            &next.snapshot,
+            &self.release,
+            budget,
+        )?;
+        verify_governance_successor(&previous.governance, &next.governance, || budget.check())?;
+        let publications = collect(previous, &next, budget)?;
+        if publications.from_record != last.record_id
+            || publications.to_record != anchor.head().head().record_id
+            || publications.position != record.position
+        {
+            return Err(invalid("publication events refer to another proof step"));
+        }
+        let checked = step(anchor, &next.snapshot, roots, Some(publications), budget)?;
+        *previous = next;
+        Ok(checked)
+    }
+}
+
+fn step(
+    anchor: &VerifiedFormalReadAnchorV1,
+    snapshot: &Snapshot,
+    (rules_root, wasm_root): (String, String),
+    publications: Option<ManifestPublications>,
+    budget: &Budget<'_>,
+) -> Read<Step> {
+    use oasis7_world_state::util::{JsonHashWorkErrorV1, hash_json_with_work_v1};
+    let mut left = budget.limits.per_step.hash_bytes;
+    let manifest_hash = hash_json_with_work_v1(&snapshot.manifest, &mut |_, bytes| {
+        budget.check()?;
+        left = left
+            .checked_sub(bytes)
+            .ok_or_else(|| unavailable("manifest digest limit"))?;
+        Ok(())
+    })
+    .map_err(|e| match e {
+        JsonHashWorkErrorV1::Work(e) => e,
+        JsonHashWorkErrorV1::Codec(_) => invalid("manifest digest"),
+    })?;
+    Ok(Step {
+        position: anchor.head().record().position,
+        record_id: anchor.head().head().record_id,
+        rules_root,
+        wasm_root,
+        manifest_hash,
+        publications,
+    })
+}
+
+fn collect(
+    before: &Projection,
+    after: &Projection,
+    budget: &mut Budget<'_>,
+) -> Read<ManifestPublications> {
+    let facts = oasis7_runtime::collect_manifest_publications(
+        &before.governance.snapshot,
+        &before.snapshot_bytes,
+        &after.governance.snapshot,
+        &after.snapshot_bytes,
+        budget.limits.per_step,
+        || budget.check().map_err(|e| e.to_string()),
+    );
+    let source_error = before
+        .governance
+        .reader
+        .take_error()?
+        .or(after.governance.reader.take_error()?);
+    let facts = facts.map_err(|e| match e {
+        GovernanceHistoryVerificationError::Capacity(diagnostic)
+        | GovernanceHistoryVerificationError::Budget(diagnostic) => unavailable(&diagnostic),
+        GovernanceHistoryVerificationError::Invalid(diagnostic) => {
+            source_error.unwrap_or_else(|| invalid(&diagnostic))
+        }
+    })?;
+    Budget::spend(
+        &mut budget.limits.publications,
+        facts.changes.len(),
+        "publication count limit",
+    )?;
+    budget.check()?;
+    Ok(facts)
+}
