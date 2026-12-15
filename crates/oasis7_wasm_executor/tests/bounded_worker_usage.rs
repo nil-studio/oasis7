@@ -207,27 +207,28 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
         boundary.trace_id = format!("usage-process-boundary-{gas}");
         boundary.limits.max_gas = gas;
         let mut output = Sink::default();
-        let result = worker.call_to_typed_with_usage_v1(
+        let result = worker.call_to_audited_usage_v1(
             &boundary,
             &mut output,
             &mut || false,
             &mut |_, _| true,
         );
-        match result {
-            Err(WorkerExecutionErrorV1::Host(error)) => {
+        let failure = result.unwrap_err();
+        assert!(failure.undelivered.is_none());
+        match failure.cause {
+            WorkerExecutionErrorV1::Host(error) => {
                 let error = error.legacy_failure();
                 assert_eq!(error.code, ModuleCallErrorCode::SandboxUnavailable);
                 assert_eq!(error.detail, "saturated fuel usage evidence");
                 assert_eq!(error.module_id, boundary.module_id);
                 assert_eq!(error.trace_id, boundary.trace_id);
             }
-            Err(WorkerExecutionErrorV1::Vm(error)) => {
+            WorkerExecutionErrorV1::Vm(error) => {
                 assert!(gas < actual.fuel_used);
                 assert_eq!(error.code, ModuleCallErrorCode::OutOfFuel);
                 assert_eq!(error.module_id, boundary.module_id);
                 assert_eq!(error.trace_id, boundary.trace_id);
             }
-            Ok(usage) => panic!("unexpected admitted boundary usage: {usage:?}"),
         }
         assert_eq!(output.calls, 0);
         assert!(output.bytes.is_empty());
@@ -237,11 +238,18 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
     // Request cancellation inside the final admission callback, after the
     // usage prefix, single output byte and validation pass. Neither a typed
     // receipt nor raw bytes may escape, even when admission itself succeeds.
+    let expected_hash: [u8; 32] = Sha256::digest(serde_cbor::to_vec(&req).unwrap()).into();
+    let expected_audit = oasis7_wasm_executor::bounded_worker::UndeliveredUsageV1 {
+        request_sha256: expected_hash,
+        fuel_limit: actual.fuel_limit,
+        fuel_used: actual.fuel_used,
+        output_bytes: actual.output_bytes,
+    };
     for atomic_stop in [false, true] {
         let mut output = Sink::default();
         let local_stop = std::cell::Cell::new(false);
         let mut recent = [0_u64; 4];
-        let result = worker.call_to_typed_with_usage_v1(
+        let result = worker.call_to_audited_usage_v1(
             &req,
             &mut output,
             &mut || local_stop.get(),
@@ -261,7 +269,9 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
         );
         assert_eq!(stop.swap(false, Ordering::AcqRel), atomic_stop);
         assert_eq!(local_stop.get(), !atomic_stop);
-        let Err(WorkerExecutionErrorV1::Host(error)) = result else {
+        let failure = result.unwrap_err();
+        assert_eq!(failure.undelivered, Some(expected_audit));
+        let WorkerExecutionErrorV1::Host(error) = failure.cause else {
             panic!("expected host cancellation before usage publication");
         };
         let error = error.legacy_failure();
@@ -325,6 +335,28 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
         Err(WorkerExecutionErrorV1::Host(_))
     ));
     assert_eq!(rejected.calls, 1);
+    let rejected_audit = worker
+        .call_to_audited_usage_v1(&req, &mut rejected, &mut || false, &mut |_, _| true)
+        .unwrap_err();
+    assert_eq!(rejected_audit.undelivered, Some(expected_audit));
+    assert!(matches!(
+        rejected_audit.cause,
+        WorkerExecutionErrorV1::Host(_)
+    ));
+    assert_eq!(rejected.calls, 2);
+
+    // A different attempt cannot inherit the previous verified frame.
+    let failed_vm = worker
+        .call_to_audited_usage_v1(&request(true), &mut refused, &mut || false, &mut |_, _| true)
+        .unwrap_err();
+    assert!(matches!(failed_vm.cause, WorkerExecutionErrorV1::Vm(_)));
+    assert!(failed_vm.undelivered.is_none());
+    let denied = worker
+        .call_to_audited_usage_v1(&req, &mut refused, &mut || false, &mut |_, _| false)
+        .unwrap_err();
+    assert!(matches!(denied.cause, WorkerExecutionErrorV1::Host(_)));
+    assert!(denied.undelivered.is_none());
+    assert_eq!(refused.calls, 0);
     assert_eq!(pool.used.load(Ordering::Acquire), reserved);
 
     let mut no_fuel = req.clone();

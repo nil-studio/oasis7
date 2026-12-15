@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 pub(super) struct UsageReceiver<'a> {
     request: &'a ModuleCallRequest,
     sink: &'a mut dyn ModuleRawOutputSinkV1,
-    usage: Option<WasmExecutionUsageV1>,
+    verified: Option<([u8; 32], WasmExecutionUsageV1)>,
 }
 
 pub(super) trait ReceiveUsage {
@@ -86,6 +86,7 @@ impl ReceiveUsage for UsageReceiver<'_> {
                 "saturated fuel usage evidence",
             ));
         }
+        self.verified = Some((hash, usage));
         // The final admission callback may itself observe a stop request.
         // Check both cancellation sources again before exposing any bytes.
         if cancelled() {
@@ -96,7 +97,6 @@ impl ReceiveUsage for UsageReceiver<'_> {
             ));
         }
         self.sink.consume_output(&output)?;
-        self.usage = Some(usage);
         Ok(())
     }
 }
@@ -105,10 +105,36 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
     /// Explicit opt-in. No fixture-path or in-process fallback.
     /// A saturated successful Store measurement is a host evidence failure,
     /// not a VM trap, and is rejected before the sink is called.
-    pub fn call_to_typed_with_usage_v1(
+    pub fn call_to_audited_usage_v1(
         &mut self,
         request: &ModuleCallRequest,
         sink: &mut dyn ModuleRawOutputSinkV1,
+        cancelled: &mut impl FnMut() -> bool,
+        work: &mut impl FnMut(u64, u64) -> bool,
+    ) -> Result<WasmExecutionUsageV1, MeteredWorkerFailureV1> {
+        let mut receiver = UsageReceiver {
+            request,
+            sink,
+            verified: None,
+        };
+        let result = self.run_usage_worker(request, &mut receiver, cancelled, work);
+        result.map_err(|cause| MeteredWorkerFailureV1 {
+            cause,
+            undelivered: receiver
+                .verified
+                .map(|(request_sha256, usage)| UndeliveredUsageV1 {
+                    request_sha256,
+                    fuel_limit: usage.fuel_limit,
+                    fuel_used: usage.fuel_used,
+                    output_bytes: usage.output_bytes,
+                }),
+        })
+    }
+
+    fn run_usage_worker(
+        &mut self,
+        request: &ModuleCallRequest,
+        receiver: &mut UsageReceiver<'_>,
         cancelled: &mut impl FnMut() -> bool,
         work: &mut impl FnMut(u64, u64) -> bool,
     ) -> Result<WasmExecutionUsageV1, WorkerExecutionErrorV1> {
@@ -142,11 +168,6 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
         let _charge = self
             .admit_component(request, USAGE_PREFIX_BYTES_V1 as u64, cancelled, work)
             .map_err(host_failure)?;
-        let mut receiver = UsageReceiver {
-            request,
-            sink,
-            usage: None,
-        };
         let protocol = |mode| WorkerProtocolV1 {
             mode: Some(mode),
             request_max: self.limits.max_request_bytes,
@@ -168,7 +189,7 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
                         request,
                         descriptor,
                     },
-                    WorkerResponseTarget::Usage(&mut receiver),
+                    WorkerResponseTarget::Usage(receiver),
                     protocol("--oasis7-native-bound-usage-worker-v1"),
                     cancelled,
                     work,
@@ -178,7 +199,7 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
                 self,
                 request,
                 request,
-                WorkerResponseTarget::Usage(&mut receiver),
+                WorkerResponseTarget::Usage(receiver),
                 protocol("usage-v1"),
                 cancelled,
                 work,
@@ -186,7 +207,7 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
             WorkerExecutableV1::FixturePath(_) => unreachable!("sealed executable checked above"),
         };
         match outcome {
-            Ok(None) => receiver.usage.ok_or_else(|| {
+            Ok(None) => receiver.verified.map(|(_, usage)| usage).ok_or_else(|| {
                 host_failure(failure(
                     request,
                     ModuleCallErrorCode::InvalidOutput,

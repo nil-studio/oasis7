@@ -126,6 +126,26 @@ pub enum WorkerExecutionErrorV1 {
     Host(WorkerHostFailureV1),
     Vm(ModuleCallFailure),
 }
+/// Audit-only observation after the trusted worker has returned a complete,
+/// verified, unsaturated success frame but host delivery subsequently failed.
+/// This is not a success receipt, a VM failure cost or permission to commit.
+#[cfg(feature = "wasmtime")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UndeliveredUsageV1 {
+    pub request_sha256: [u8; 32],
+    pub fuel_limit: u64,
+    pub fuel_used: u64,
+    pub output_bytes: u64,
+}
+
+#[cfg(feature = "wasmtime")]
+#[derive(Debug)]
+pub struct MeteredWorkerFailureV1 {
+    pub cause: WorkerExecutionErrorV1,
+    /// None means no verified measurement. Never substitute zero or the limit.
+    pub undelivered: Option<UndeliveredUsageV1>,
+}
+
 pub(crate) fn host_failure(failure: ModuleCallFailure) -> WorkerExecutionErrorV1 {
     WorkerExecutionErrorV1::Host(WorkerHostFailureV1 { failure })
 }
@@ -212,6 +232,20 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
         }
     }
 }
+#[cfg(feature = "wasmtime")]
+impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
+    /// Preserve the original typed interface for callers without failure audit.
+    pub fn call_to_typed_with_usage_v1(
+        &mut self,
+        request: &ModuleCallRequest,
+        sink: &mut dyn ModuleRawOutputSinkV1,
+        cancelled: &mut impl FnMut() -> bool,
+        work: &mut impl FnMut(u64, u64) -> bool,
+    ) -> Result<crate::WasmExecutionUsageV1, WorkerExecutionErrorV1> {
+        self.call_to_audited_usage_v1(request, sink, cancelled, work)
+            .map_err(|failure| failure.cause)
+    }
+}
 #[cfg(all(
     feature = "wasmtime",
     not(all(
@@ -221,18 +255,21 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
 ))]
 impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
     /// Unsupported platforms cannot produce bounded-process usage evidence.
-    pub fn call_to_typed_with_usage_v1(
+    pub fn call_to_audited_usage_v1(
         &mut self,
         request: &ModuleCallRequest,
         _sink: &mut dyn ModuleRawOutputSinkV1,
         _cancelled: &mut impl FnMut() -> bool,
         _work: &mut impl FnMut(u64, u64) -> bool,
-    ) -> Result<crate::WasmExecutionUsageV1, WorkerExecutionErrorV1> {
-        Err(host_failure(failure(
-            request,
-            ModuleCallErrorCode::SandboxUnavailable,
-            "usage worker unsupported on this platform",
-        )))
+    ) -> Result<crate::WasmExecutionUsageV1, MeteredWorkerFailureV1> {
+        Err(MeteredWorkerFailureV1 {
+            cause: host_failure(failure(
+                request,
+                ModuleCallErrorCode::SandboxUnavailable,
+                "usage worker unsupported on this platform",
+            )),
+            undelivered: None,
+        })
     }
 }
 
