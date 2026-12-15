@@ -553,6 +553,72 @@ mod tests {
     }
 
     #[test]
+    fn plan_hash_covers_the_complete_bounded_preimage() {
+        use sha2::{Digest, Sha256};
+        let plan = fixture_plan();
+        let body = encode_rule_plan_v1(&plan, BOUNDS).unwrap();
+        // The fixture consumes 62 items. The outer array, version and two
+        // digests add four more, independent of the version's CBOR width.
+        for (len, header) in [
+            (1, &[0x61][..]),
+            (23, &[0x77]),
+            (24, &[0x78, 24]),
+            (255, &[0x78, 255]),
+            (256, &[0x79, 1, 0]),
+        ] {
+            let version = "v".repeat(len);
+            let mut preimage = vec![0x84];
+            preimage.extend_from_slice(header);
+            preimage.extend_from_slice(version.as_bytes());
+            for digest in [[4; 32], [5; 32]] {
+                preimage.extend_from_slice(&[0x58, 32]);
+                preimage.extend_from_slice(&digest);
+            }
+            preimage.extend_from_slice(&body);
+            let mut reference = Sha256::new();
+            reference.update(b"oasis7/rule-plan/v1\0");
+            reference.update(&preimage);
+            let expected: RuleHashV1 = reference.finalize().into();
+            let exact = RuleWireBoundsV1 {
+                max_bytes: preimage.len(),
+                max_items: 66,
+            };
+            let hash = |bounds| rule_plan_hash_v1(&version, [4; 32], [5; 32], &plan, bounds);
+            assert_eq!(hash(exact), Ok(expected));
+            assert_eq!(
+                hash(RuleWireBoundsV1 {
+                    max_bytes: exact.max_bytes - 1,
+                    ..exact
+                }),
+                Err(RuleWireErrorV1::Bounds)
+            );
+            assert_eq!(
+                hash(RuleWireBoundsV1 {
+                    max_items: exact.max_items - 1,
+                    ..exact
+                }),
+                Err(RuleWireErrorV1::Bounds)
+            );
+        }
+    }
+
+    #[test]
+    fn plan_hash_rejects_invalid_version_and_late_encoding_errors() {
+        let mut plan = fixture_plan();
+        for version in ["", &"v".repeat(257)] {
+            assert_eq!(
+                rule_plan_hash_v1(version, [4; 32], [5; 32], &plan, BOUNDS),
+                Err(RuleWireErrorV1::Shape)
+            );
+        }
+        plan.groups[0].sinks[0].adapter.id.clear();
+        assert_eq!(
+            rule_plan_hash_v1("v", [4; 32], [5; 32], &plan, BOUNDS),
+            Err(RuleWireErrorV1::Shape)
+        );
+    }
+
+    #[test]
     fn raw_result_checks_trace_row_types_and_actual_bytes() {
         use crate::{ModuleCallRequest, ModuleEmit, ModuleLimits, ModuleOutput};
         let request = ModuleCallRequest {
