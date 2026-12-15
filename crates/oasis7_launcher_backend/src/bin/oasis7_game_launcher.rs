@@ -567,9 +567,14 @@ fn start_static_http_server(
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(".oasis7-hosted-player-sessions.json"));
     let hosted_session_issuer = Arc::new(Mutex::new(
-        HostedPlayerSessionIssuer::with_ledger_path(hosted_session_ledger_path).map_err(|err| {
-            format!("initialize durable hosted player-session ledger failed: {err}")
-        })?,
+        if deployment_mode == DeploymentMode::HostedPublicJoin {
+            HostedPlayerSessionIssuer::with_ledger_path(hosted_session_ledger_path).map_err(
+                |err| format!("initialize durable hosted player-session ledger failed: {err}"),
+            )?
+        } else {
+            // Trusted local clients never issue hosted sessions or touch their durable ledger.
+            HostedPlayerSessionIssuer::default()
+        },
     ));
     let hosted_account_broker = Arc::new(Mutex::new(
         if deployment_mode == DeploymentMode::HostedPublicJoin {

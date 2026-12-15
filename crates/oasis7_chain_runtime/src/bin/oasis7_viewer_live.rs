@@ -88,7 +88,7 @@ impl Default for CliOptions {
     }
 }
 
-#[allow(dead_code)] // This entry point is also compiled as the local server's shared module.
+#[allow(dead_code)] // #8603: This entry point is also compiled as the local server's shared module.
 fn main() {
     let raw_args: Vec<_> = env::args().skip(1).collect();
     run_cli(&raw_args, false);
