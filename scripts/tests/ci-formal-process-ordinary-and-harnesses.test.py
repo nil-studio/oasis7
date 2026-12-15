@@ -594,17 +594,23 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
                 child.returncode = 73
                 with self.assertRaisesRegex(RuntimeError, 'build failed: required'):
                     artifacts.build(Path(work) / 'bundle', 'ordinary')
-                run_prewarm.assert_called_once()
-                prewarm_cmd = run_prewarm.call_args.args[0]
+                self.assertEqual(run_prewarm.call_count, 2)
+                prewarm_cmd = run_prewarm.call_args_list[0].args[0]
+                target_prewarm_cmd = run_prewarm.call_args_list[1].args[0]
                 self.assertEqual(prewarm_cmd[:2], ['cargo', 'build'])
                 self.assertIn('oasis7_runtime', prewarm_cmd)
                 self.assertIn('oasis7_node', prewarm_cmd)
                 self.assertIn('--lib', prewarm_cmd)
                 self.assertNotIn('--tests', prewarm_cmd)
+                self.assertEqual(target_prewarm_cmd[:3], ['cargo', 'test', '--no-run'])
+                self.assertNotIn('--lib', target_prewarm_cmd)
+                self.assertNotIn('--tests', target_prewarm_cmd)
+                self.assertIn('pr_fast_runtime', target_prewarm_cmd)
                 self.assertEqual(popen.call_args.args[0][1:1 + len(batch)], batch)
                 self.assertIn(','.join(required), popen.call_args.args[0])
-                self.assertEqual(run_prewarm.call_args.kwargs['env']['CARGO_BUILD_JOBS'], '4')
-                self.assertNotIn('RUSTC_WRAPPER', run_prewarm.call_args.kwargs['env'])
+                self.assertEqual([c.kwargs['env']['CARGO_BUILD_JOBS'] for c in run_prewarm.call_args_list], ['4', '3'])
+                for c in run_prewarm.call_args_list:
+                    self.assertNotIn('RUSTC_WRAPPER', c.kwargs['env'])
                 self.assertEqual(popen.call_args.kwargs['env']['CARGO_BUILD_JOBS'], '1')
 
     def test_trusted_prewarm_batched_viewer_with_real_cargo(self):
@@ -717,9 +723,11 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
                 ]
                 self.assertTrue(non_test_after)
                 self.assertTrue(all(fresh is True for _, fresh in non_test_after), non_test_after)
-            # Also verify parallel non-Runtime --bin / --test harness prewarming preserves unified
-            # features (including owner-only dev-dependencies), skips heavy Runtime libtests and
-            # cross-package unmet-required-feature collisions, and leaves prewarmed harnesses fresh=True.
+            # Also verify parallel thin --bin / --test harness prewarming preserves unified
+            # features (including owner-only dev-dependencies), includes thin integration/bin
+            # harnesses even on heavy packages (and single-heavy roots), strictly skips heavy
+            # [lib] libtests and cross-package unmet-required-feature collisions, and leaves
+            # prewarmed harnesses fresh=True.
             (root / owner / 'tests').mkdir()
             (root / owner / 'tests/rt_heavy_integ.rs').write_text('#[test] fn r() {}\n')
             (root / owner / 'tests/shared_collision.rs').write_text('#[test] fn c() {}\n')
@@ -732,17 +740,23 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
             with patch.object(artifacts, 'ROOT', root):
                 lib_warm = artifacts.ordinary_non_libtest_prewarm_args(full_with_cli)
                 target_warm = artifacts.ordinary_non_runtime_target_libtest_prewarm_args(full_with_cli)
+                single_heavy_warm = artifacts.ordinary_non_runtime_target_libtest_prewarm_args(
+                    ['test', '-p', owner, '--tests', '--no-run'])
                 self.assertIsNone(artifacts.ordinary_non_runtime_target_libtest_prewarm_args(
-                    ['test', '-p', owner, '--tests', '--no-run']))
+                    ['test', '-p', other, '--tests', '--no-run']))
+            self.assertIsNotNone(single_heavy_warm)
+            self.assertIn('rt_heavy_integ', single_heavy_warm)
+            self.assertNotIn('--lib', single_heavy_warm)
+            self.assertNotIn('--tests', single_heavy_warm)
             self.assertIsNotNone(target_warm)
             self.assertEqual(target_warm[:2], ['test', '--no-run'])
             self.assertIn(owner, target_warm)
             self.assertIn('cli_tool', target_warm)
             self.assertIn('other_integ', target_warm)
             self.assertIn('cli_integ', target_warm)
-            self.assertNotIn(binary, target_warm)
-            self.assertNotIn('rt_heavy_integ', target_warm)
-            self.assertNotIn('shared_collision', target_warm)
+            self.assertIn(binary, target_warm)
+            self.assertIn('rt_heavy_integ', target_warm)
+            self.assertIn('shared_collision', target_warm)
             self.assertNotIn('gated_collision', target_warm)
             subprocess.run(['cargo', *lib_warm, '--locked', '--offline'], cwd=root, check=True)
             t_proc = subprocess.run(
@@ -753,7 +767,7 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
                 if (m := json.loads(line)).get('reason') == 'compiler-artifact'
             ]
             self.assertFalse(any(
-                m['profile']['test'] and Path(m['manifest_path']).parent.name == owner
+                m['profile']['test'] and m['target']['kind'] == ['lib']
                 for m in t_msgs
             ), t_msgs)
             ext_t_feats = next(m['features'] for m in t_msgs if m['target']['name'] == 'ext_dep')
@@ -762,15 +776,17 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
                 ['cargo', *full_with_cli, '--locked', '--offline', '--message-format=json'],
                 cwd=root, check=True, text=True, capture_output=True)
             final_test_fresh = {
-                (m['target']['name'], tuple(m['target']['kind'])): m['fresh']
+                (m['target']['name'], tuple(m['target']['kind']), Path(m['manifest_path']).parent.name): m['fresh']
                 for line in final_proc.stdout.splitlines()
                 if (m := json.loads(line)).get('reason') == 'compiler-artifact'
                 and m['profile']['test'] is True
             }
             for prewarmed_key in (
-                ('cli_tool', ('bin',)),
-                ('other_integ', ('test',)),
-                ('cli_integ', ('test',)),
+                ('cli_tool', ('bin',), 'cli_only'),
+                (binary, ('bin',), owner),
+                ('rt_heavy_integ', ('test',), owner),
+                ('other_integ', ('test',), other),
+                ('cli_integ', ('test',), 'cli_only'),
             ):
                 self.assertIs(final_test_fresh.get(prewarmed_key), True, final_test_fresh)
 
@@ -855,7 +871,7 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
     def test_build_applies_limit_to_actual_spawn_and_records_original_exit(self):
         required = ['oasis7_runtime/test_tier_required']
         for variant, extra_pkgs, selector, features, expected_jobs, expected_prewarm_jobs in (
-            ('required', [], ['--tests'], required, '1', ['4']),
+            ('required', [], ['--tests'], required, '1', ['4', '3']),
             ('required', ['-p', 'oasis7_ops_tools'], ['--tests'], required, '1', ['4', '3']),
             ('required', [], ['--tests', '-j2'], required, '4', []),
             ('required', [], ['--test', 'incremental_full_scales'], required, '4', []),
@@ -1663,6 +1679,560 @@ class FullFastBatchTests(unittest.TestCase):
                 records = [json.loads(line) for line in results.read_text().splitlines()]
                 self.assertTrue(records)
                 self.assertTrue(all(record['passed'] for record in records))
+
+
+class OrdinaryCandidateShardingAndSlowTailTests(unittest.TestCase):
+    def test_workspace_candidate_compiler_environment_bounds_non_runtime_to_two_jobs(self):
+        rt_pkg = artifacts._DEFAULT_SCOPE_CONFIG['ordinary_runtime_observer_package']
+        chain_pkg = artifacts._PRIMARY_RUNTIME_PACKAGE
+        ws_env = {
+            'GITHUB_JOB': 'oasis7-test-build-candidate-workspace',
+            'ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER': 'true',
+            'ORDINARY_BUILD_IMAGE': 'sha256:ordinary-image',
+            'OASIS7_FORBID_ORDINARY_DOCKER_WASM': '1',
+        }
+        self.assertTrue(artifacts.limit_ordinary_runtime_libtest_jobs(
+            'ordinary', ['test', '-p', chain_pkg, '--tests', '--no-run'],
+            [f'{chain_pkg}/test_tier_required'], ws_env))
+        with ExitStack() as stack:
+            bounded, policy = artifacts.ordinary_runtime_compiler_environment(
+                ws_env, stack, args=['test', '-p', chain_pkg, '--tests', '--no-run'])
+            self.assertEqual(policy, 'bounded_candidate_workspace_libtest')
+            self.assertEqual(bounded['CARGO_BUILD_JOBS'], '2')
+            self.assertNotIn('RUSTC_WRAPPER', bounded)
+
+            capped, policy = artifacts.ordinary_runtime_compiler_environment(
+                {**ws_env, 'CARGO_BUILD_JOBS': '1'}, stack,
+                args=['test', '-p', chain_pkg, '--tests', '--no-run'])
+            self.assertEqual(policy, 'serial_candidate_runtime_libtest')
+            self.assertEqual(capped['CARGO_BUILD_JOBS'], '1')
+
+            rt_serial, policy = artifacts.ordinary_runtime_compiler_environment(
+                ws_env, stack, args=['test', '-p', rt_pkg, '--tests', '--no-run'])
+            self.assertEqual(policy, 'serial_candidate_runtime_libtest')
+            self.assertEqual(rt_serial['CARGO_BUILD_JOBS'], '1')
+
+            omitted_serial, policy = artifacts.ordinary_runtime_compiler_environment(ws_env, stack)
+            self.assertEqual(policy, 'serial_candidate_runtime_libtest')
+            self.assertEqual(omitted_serial['CARGO_BUILD_JOBS'], '1')
+
+    def test_candidate_shards_build_pack_merge_parity_and_fail_closed_guards(self):
+        rt_pkg = artifacts._DEFAULT_SCOPE_CONFIG['ordinary_runtime_observer_package']
+        chain_pkg = artifacts._PRIMARY_RUNTIME_PACKAGE
+        viewer_spec = artifacts._DEFAULT_SCOPE_CONFIG['artifact_build_contracts']['viewer_binary']
+        viewer_pkg, viewer_bin = viewer_spec['package'], viewer_spec['bin']
+        with tempfile.TemporaryDirectory(prefix='o7-cand-shard-') as tmp:
+            root = Path(tmp).resolve()
+            pkgs = sorted({rt_pkg, chain_pkg, viewer_pkg, 'shared_inc'})
+            (root / 'Cargo.toml').write_text(
+                '[workspace]\nresolver = "2"\nmembers = ['
+                + ', '.join(f'"{p}"' for p in pkgs)
+                + ']\n'
+            )
+            (root / 'shared_inc/src').mkdir(parents=True)
+            (root / 'shared_inc/Cargo.toml').write_text(
+                '[package]\nname = "shared_inc"\nversion = "0.1.0"\nedition = "2021"\n'
+                '[features]\ndefault = []\ntest_support = []\n'
+            )
+            (root / 'shared_inc/src/lib.rs').write_text(
+                '#[cfg(feature = "test_support")]\npub fn helper() -> u32 { 7 }\n'
+                'pub fn base() -> u32 { 1 }\n'
+            )
+            (root / rt_pkg / 'src').mkdir(parents=True)
+            (root / rt_pkg / 'tests').mkdir(parents=True)
+            (root / rt_pkg / 'Cargo.toml').write_text(
+                f'[package]\nname = "{rt_pkg}"\nversion = "0.1.0"\nedition = "2021"\n'
+                '[dependencies]\nshared_inc = { path = "../shared_inc" }\n'
+                '[features]\ndefault = []\ntest_support = ["shared_inc/test_support"]\ntest_tier_required = []\n'
+            )
+            (root / rt_pkg / 'src/lib.rs').write_text(
+                'pub fn rt_val() -> u32 { shared_inc::base() }\n'
+                '#[cfg(feature = "test_support")]\npub fn rt_test_helper() -> u32 { shared_inc::helper() }\n'
+                '#[cfg(test)]\nmod tests {\n'
+                '    #[test]\n    fn rt_unit() {\n'
+                '        assert_eq!(super::rt_val(), 1);\n'
+                '        #[cfg(feature = "test_support")]\n'
+                '        assert_eq!(super::rt_test_helper(), 7);\n'
+                '    }\n}\n'
+            )
+            (root / rt_pkg / 'tests/rt_integ.rs').write_text(
+                f'#[test]\nfn rt_integ_case() {{ assert_eq!({rt_pkg}::rt_val(), 1); }}\n'
+            )
+            if chain_pkg != viewer_pkg:
+                (root / chain_pkg / 'src').mkdir(parents=True)
+                (root / chain_pkg / 'Cargo.toml').write_text(
+                    f'[package]\nname = "{chain_pkg}"\nversion = "0.1.0"\nedition = "2021"\n'
+                    f'[dependencies]\n{rt_pkg} = {{ path = "../{rt_pkg}" }}\n'
+                    f'[dev-dependencies]\n{rt_pkg} = {{ path = "../{rt_pkg}", features = ["test_support"] }}\n'
+                    '[features]\ndefault = []\ntest_tier_required = []\n'
+                )
+                (root / chain_pkg / 'src/lib.rs').write_text(
+                    '#[cfg(test)]\nmod tests {\n'
+                    f'    #[test]\n    fn chain_unit_a() {{ assert_eq!({rt_pkg}::rt_test_helper(), 7); }}\n'
+                    f'    #[test]\n    fn chain_unit_b() {{ assert_eq!({rt_pkg}::rt_val(), 1); }}\n'
+                    '}\n'
+                )
+            (root / viewer_pkg / 'src/bin').mkdir(parents=True, exist_ok=True)
+            viewer_deps = (
+                f'[dependencies]\n{rt_pkg} = {{ path = "../{rt_pkg}" }}\n'
+                f'[dev-dependencies]\n{rt_pkg} = {{ path = "../{rt_pkg}", features = ["test_support"] }}\n'
+            )
+            (root / viewer_pkg / 'Cargo.toml').write_text(
+                f'[package]\nname = "{viewer_pkg}"\nversion = "0.1.0"\nedition = "2021"\n'
+                + viewer_deps
+                + '[features]\ndefault = []\ntest_tier_required = []\n'
+            )
+            (root / viewer_pkg / 'src/lib.rs').write_text(
+                '#[cfg(test)]\nmod tests {\n'
+                f'    #[test]\n    fn viewer_unit() {{ assert_eq!({rt_pkg}::rt_test_helper(), 7); }}\n'
+                f'    #[test]\n    fn viewer_unit_b() {{ assert_eq!({rt_pkg}::rt_val(), 1); }}\n'
+                '}\n'
+            )
+            (root / viewer_pkg / 'src/bin' / f'{viewer_bin}.rs').write_text('fn main() {}\n')
+
+            subprocess.run(['git', 'init', '-q'], cwd=root, check=True)
+            subprocess.run(['git', 'config', 'user.email', 'ci@example.com'], cwd=root, check=True)
+            subprocess.run(['git', 'config', 'user.name', 'CI'], cwd=root, check=True)
+            config = root / 'ci-formal-process-suites.json'
+            config.write_text(json.dumps({'version': 1, 'shards': {}, 'suites': {}, 'binary_dependencies': {}, 'script_dependencies': {}}))
+            subprocess.run(['cargo', 'generate-lockfile', '--offline'], cwd=root, check=True)
+            subprocess.run(['git', 'add', '.'], cwd=root, check=True)
+            subprocess.run(['git', 'commit', '-qm', 'fixture'], cwd=root, check=True)
+            sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+
+            req_pkgs = sorted({rt_pkg, chain_pkg, viewer_pkg})
+            req_feats = [f'{p}/test_tier_required' for p in req_pkgs]
+            costs = {
+                'version': 1,
+                'fallback_ms': 5000,
+                'evidence': {
+                    'run_id': 1, 'run_attempt': 1,
+                    'source_sha': sha, 'tested_sha': sha, 'policy_sha': sha,
+                },
+                'harnesses': [
+                    {
+                        'package': rt_pkg, 'target_kind': 'lib', 'target_name': rt_pkg,
+                        'variant': 'required', 'mode': 'batch', 'selector': '', 'elapsed_ms': 10000,
+                    },
+                ],
+            }
+            plan = {
+                'fast_plan_version': 1,
+                'execution_profile': 'pr-fast',
+                'scope': 'targeted',
+                'test_policy_changed': False,
+                'groups': ['oasis7_required'],
+                'oasis7_required_packages': req_pkgs,
+                'oasis7_required_wasm_packages': [],
+                'ordinary_artifact_partition_version': 2,
+                'ordinary_artifact_delivery_version': 2,
+                'ordinary_dynamic_partition_version': 1,
+                'ordinary_universal_sharding_version': 1,
+                'ordinary_partitions': ['controls', 'native-0', 'native-1'],
+                'ordinary_harness_costs': costs,
+                'architecture': {'source': sha, 'tested': sha},
+            }
+            req_args = [
+                *(tok for p in req_pkgs for tok in ('-p', p)),
+                '--tests', '--features', ','.join(req_feats),
+            ]
+            env_vars = {
+                'SOURCE_SHA': sha,
+                'GITHUB_RUN_ID': '9494',
+                'GITHUB_RUN_ATTEMPT': '1',
+                'RUST_TOOLCHAIN': '1.96.0',
+                'ImageOS': 'ubuntu24',
+            }
+            with patch.object(artifacts, 'ROOT', root), \
+                 patch.object(artifacts, 'CONFIG', config), \
+                 patch.object(artifacts, 'required_packages', return_value=req_pkgs), \
+                 patch.object(artifacts, 'required_arguments', return_value=req_args), \
+                 patch.object(artifacts, 'load_ordinary_artifact_isolated_packages', return_value=frozenset()), \
+                 patch.object(artifacts, 'load_legacy_viewer_process_consumers', return_value=frozenset({viewer_pkg})), \
+                 patch.object(artifacts, 'package_features', return_value=[f'{viewer_pkg}/test_tier_required']), \
+                 patch.object(artifacts, 'preview_provider_required', return_value=False), \
+                 patch.object(artifacts.BuiltinTestArtifact, 'required', return_value=False), \
+                 patch.dict(os.environ, env_vars, clear=False):
+                unsplit_bundle = root / 'bundle-unsplit'
+                rt_bundle = root / 'bundle-rt'
+                ws_bundle = root / 'bundle-ws'
+                ws_archive = root / 'ws-shard.tar.gz'
+
+                artifacts.build(unsplit_bundle, 'ordinary', plan=plan)
+                artifacts.build(rt_bundle, 'ordinary', plan=plan, candidate_shard='runtime')
+                artifacts.build(ws_bundle, 'ordinary', plan=plan, candidate_shard='workspace')
+
+                # Partial candidate shards must fail closed if consumed directly before merge.
+                for partial in (rt_bundle, ws_bundle):
+                    with self.assertRaisesRegex(ValueError, 'partial ordinary candidate shard'):
+                        artifacts.pack(partial, root / 'illegal.tar.gz', suite='ordinary', plan=plan)
+                    with self.assertRaisesRegex(ValueError, 'partial ordinary candidate shard'):
+                        artifacts.load(partial, 'ordinary', plan=plan)
+
+                # Trusted cache writer must never build a partial candidate shard.
+                with patch.dict(os.environ, GITHUB_JOB='oasis7-test-build-trusted'):
+                    with self.assertRaisesRegex(ValueError, 'trusted cache writer cannot build a partial candidate shard'):
+                        artifacts.build(root / 'illegal-trusted', 'ordinary', plan=plan, candidate_shard='runtime')
+
+                # Runtime shard cannot be packed as workspace shard archive.
+                with self.assertRaisesRegex(ValueError, 'invalid ordinary candidate shard manifest'):
+                    artifacts.pack_ordinary_candidate_shard(rt_bundle, ws_archive, plan=plan)
+
+                artifacts.pack_ordinary_candidate_shard(ws_bundle, ws_archive, plan=plan)
+
+                # Identity mismatch (e.g. different run_id or compiler_environment) must fail closed without corrupting input archive.
+                bad_rt_copy = root / 'bundle-rt-bad-id'
+                shutil.copytree(rt_bundle, bad_rt_copy)
+                with patch.dict(os.environ, GITHUB_RUN_ID='9999'):
+                    with self.assertRaisesRegex(ValueError, 'identity mismatch: producer_run_id'):
+                        artifacts.merge_ordinary_candidate_shards(bad_rt_copy, ws_archive, plan=plan)
+
+                bad_rt_env = root / 'bundle-rt-bad-env'
+                shutil.copytree(rt_bundle, bad_rt_env)
+                with patch.dict(os.environ, RUSTFLAGS='-C debuginfo=2'):
+                    with self.assertRaisesRegex(ValueError, 'identity mismatch: compiler_environment'):
+                        artifacts.merge_ordinary_candidate_shards(bad_rt_env, ws_archive, plan=plan)
+
+                # Tampered binary bytes in workspace archive must fail closed and leave no consumable manifest.json.
+                tampered_ws = root / 'bundle-ws-tampered'
+                shutil.copytree(ws_bundle, tampered_ws)
+                first_ws_bin = next((tampered_ws / 'bin').iterdir())
+                first_ws_bin.write_bytes(first_ws_bin.read_bytes() + b'\x00')
+                with self.assertRaisesRegex(ValueError, 'executable bytes or mode|missing, invalid or corrupt'):
+                    artifacts.pack_ordinary_candidate_shard(tampered_ws, root / 'tampered.tar.gz', plan=plan)
+
+                # Nested or path-traversal logical binary names must fail closed.
+                nested_ws = root / 'bundle-ws-nested'
+                shutil.copytree(ws_bundle, nested_ws)
+                nested_manifest_path = nested_ws / 'manifest.json'
+                nested_manifest = json.loads(nested_manifest_path.read_text())
+                orig_key, orig_val = next(iter(nested_manifest['binaries'].items()))
+                (nested_ws / 'bin/sub').mkdir(parents=True, exist_ok=True)
+                shutil.copy2(nested_ws / orig_val['path'], nested_ws / 'bin/sub/evil')
+                bad_entry = dict(orig_val, path='bin/sub/evil')
+                nested_manifest['binaries'] = {'sub/evil': bad_entry}
+                nested_manifest['included_binaries'] = ['sub/evil']
+                nested_manifest_path.write_text(json.dumps(nested_manifest))
+                with self.assertRaisesRegex(ValueError, 'invalid ordinary candidate shard executable metadata'):
+                    artifacts.pack_ordinary_candidate_shard(nested_ws, root / 'nested.tar.gz', plan=plan)
+
+                # Selective rerun (`GITHUB_RUN_ATTEMPT=2` runtime shard + inherited Attempt 1 workspace shard archive):
+                rerun_rt = root / 'bundle-rt-attempt2'
+                with patch.dict(os.environ, GITHUB_RUN_ATTEMPT='2'):
+                    artifacts.build(rerun_rt, 'ordinary', plan=plan, candidate_shard='runtime')
+                    # Mismatched expected_workspace_attempt fails closed before mutating runtime shard.
+                    mismatch_rt = root / 'bundle-rt-attempt2-mismatch'
+                    shutil.copytree(rerun_rt, mismatch_rt)
+                    with self.assertRaisesRegex(ValueError, 'workspace shard identity mismatch: producer_attempt'):
+                        artifacts.merge_ordinary_candidate_shards(
+                            mismatch_rt, ws_archive, plan=plan, expected_workspace_attempt='2')
+                    # Proven Attempt 1 workspace shard merges cleanly into Attempt 2 runtime shard.
+                    artifacts.merge_ordinary_candidate_shards(
+                        rerun_rt, ws_archive, plan=plan, expected_workspace_attempt='1')
+                    rerun_merged = json.loads((rerun_rt / 'manifest.json').read_text())
+                    self.assertEqual(rerun_merged['producer_attempt'], '2')
+                    self.assertEqual(rerun_merged['ordinary_candidate_shards']['runtime']['producer_attempt'], '2')
+                    self.assertEqual(rerun_merged['ordinary_candidate_shards']['workspace']['producer_attempt'], '1')
+
+                # Future workspace shard attempt (`producer_attempt=2` when `GITHUB_RUN_ATTEMPT=1`) must fail closed.
+                ws_attempt2 = root / 'bundle-ws-attempt2'
+                ws_archive2 = root / 'ws-shard-attempt2.tar.gz'
+                with patch.dict(os.environ, GITHUB_RUN_ATTEMPT='2'):
+                    artifacts.build(ws_attempt2, 'ordinary', plan=plan, candidate_shard='workspace')
+                    artifacts.pack_ordinary_candidate_shard(ws_attempt2, ws_archive2, plan=plan)
+                future_rt = root / 'bundle-rt-future-check'
+                shutil.copytree(rt_bundle, future_rt)
+                with self.assertRaisesRegex(ValueError, 'workspace shard identity mismatch: producer_attempt'):
+                    artifacts.merge_ordinary_candidate_shards(future_rt, ws_archive2, plan=plan)
+
+                # Valid merge produces exact binary, feature (including lifted dev-dep test_support!), and test inventory parity.
+                artifacts.merge_ordinary_candidate_shards(rt_bundle, ws_archive, plan=plan, expected_workspace_attempt='1')
+                unsplit_manifest = json.loads((unsplit_bundle / 'manifest.json').read_text())
+                merged_manifest = json.loads((rt_bundle / 'manifest.json').read_text())
+                self.assertEqual(merged_manifest['scope'], 'ordinary')
+                self.assertNotIn('ordinary_candidate_shard_version', merged_manifest)
+                self.assertIn('ordinary_candidate_shards', merged_manifest)
+                fields = (
+                    'package', 'target_kind', 'target', 'variant', 'features',
+                    'requested_features', 'default_features', 'test', 'ordinary',
+                    'tests', 'ignored_tests', 'test_list_sha256',
+                )
+                def snap(m):
+                    return {k: {f: v.get(f) for f in fields} for k, v in m['binaries'].items()}
+                self.assertEqual(snap(merged_manifest), snap(unsplit_manifest))
+
+                # Merged bundle packs and executes across split ordinary partitions cleanly.
+                delivery_dir = root / 'delivery'
+                artifacts.pack_ordinary_delivery(rt_bundle, delivery_dir, plan)
+                for part in ('native-0', 'native-1'):
+                    unpacked = root / f'unpacked-{part}'
+                    artifacts.unpack_ordinary_delivery(
+                        delivery_dir / 'common.tar.gz',
+                        delivery_dir / f'{part}.tar.gz',
+                        unpacked, plan, part,
+                    )
+                    res_file = root / f'results-{part}.jsonl'
+                    artifacts.execute(unpacked, 'ordinary', res_file, plan=plan, ordinary_partition=part)
+                    rows = [json.loads(line) for line in res_file.read_text().splitlines()]
+                    self.assertTrue(rows)
+                    self.assertTrue(all(r['passed'] for r in rows))
+
+    def test_wait_ordinary_candidate_shard_polls_and_enforces_security_invariants(self):
+        base_env = {
+            'GITHUB_TOKEN': 'ghs_test_token_123',
+            'GITHUB_API_URL': 'http://127.0.0.1:18494',
+            'GITHUB_REPOSITORY': 'nil-studio/oasis7',
+            'GITHUB_RUN_ID': '49400',
+            'GITHUB_RUN_ATTEMPT': '1',
+        }
+        # Reject non-HTTPS non-loopback API URLs and missing tokens.
+        with self.assertRaisesRegex(ValueError, 'invalid GITHUB_API_URL'):
+            artifacts.wait_ordinary_candidate_shard(
+                'oasis7-test-build-candidate-workspace', 'art-1',
+                env={**base_env, 'GITHUB_API_URL': 'http://api.github.com'},
+            )
+        with self.assertRaisesRegex(ValueError, 'missing or invalid GITHUB_TOKEN'):
+            artifacts.wait_ordinary_candidate_shard(
+                'oasis7-test-build-candidate-workspace', 'art-1',
+                env={**base_env, 'GITHUB_TOKEN': ''},
+            )
+
+        class FakeResponse:
+            def __init__(self, payload):
+                self._raw = json.dumps(payload).encode('utf-8')
+            def read(self, limit=-1):
+                return self._raw[:limit] if limit >= 0 else self._raw
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+
+        class SequenceOpener:
+            def __init__(self, steps):
+                self.steps = list(steps)
+                self.urls = []
+            def open(self, req, timeout=30):
+                self.urls.append(req.full_url)
+                item = self.steps.pop(0)
+                if isinstance(item, BaseException):
+                    raise item
+                return FakeResponse(item)
+
+        clock = [100.0]
+        def fake_mono():
+            return clock[0]
+        def fake_sleep(dt):
+            clock[0] += max(0.01, float(dt))
+
+        # 1) Pending -> completed success + live artifact -> returns verified report.
+        ok_opener = SequenceOpener([
+            {'jobs': [{'id': 11, 'name': 'oasis7-test-build-candidate / oasis7-test-build-candidate-workspace',
+                       'status': 'in_progress', 'conclusion': None}]},
+            {'jobs': [{'id': 11, 'name': 'oasis7-test-build-candidate / oasis7-test-build-candidate-workspace',
+                       'status': 'completed', 'conclusion': 'success'}]},
+            {'artifacts': [{'id': 77, 'name': 'ordinary-candidate-workspace-sha-49400-1',
+                            'expired': False, 'size_in_bytes': 12345}]},
+        ])
+        report = artifacts.wait_ordinary_candidate_shard(
+            'oasis7-test-build-candidate-workspace',
+            'ordinary-candidate-workspace-sha-49400-1',
+            timeout_seconds=120, poll_interval_seconds=1.0,
+            env=base_env, opener=ok_opener, sleep_fn=fake_sleep, monotonic_fn=fake_mono,
+        )
+        self.assertEqual(report['job_id'], 11)
+        self.assertEqual(report['artifact_id'], 77)
+
+        # 2) Sibling job failure fails closed immediately without waiting for timeout.
+        fail_opener = SequenceOpener([
+            {'jobs': [{'id': 12, 'name': 'oasis7-test-build-candidate / oasis7-test-build-candidate-workspace',
+                       'status': 'completed', 'conclusion': 'failure'}]},
+        ])
+        with self.assertRaisesRegex(RuntimeError, "failed with conclusion='failure'"):
+            artifacts.wait_ordinary_candidate_shard(
+                'oasis7-test-build-candidate-workspace', 'art-1',
+                timeout_seconds=120, poll_interval_seconds=1.0,
+                env=base_env, opener=fail_opener, sleep_fn=fake_sleep, monotonic_fn=fake_mono,
+            )
+
+        # 3) Ambiguous job match fails closed.
+        ambig_opener = SequenceOpener([
+            {'jobs': [
+                {'id': 1, 'name': 'oasis7-test-build-candidate-workspace', 'status': 'completed', 'conclusion': 'success'},
+                {'id': 2, 'name': 'caller / oasis7-test-build-candidate-workspace', 'status': 'completed', 'conclusion': 'success'},
+            ]},
+        ])
+        with self.assertRaisesRegex(ValueError, 'ambiguous candidate shard job match'):
+            artifacts.wait_ordinary_candidate_shard(
+                'oasis7-test-build-candidate-workspace', 'art-1',
+                timeout_seconds=120, poll_interval_seconds=1.0,
+                env=base_env, opener=ambig_opener, sleep_fn=fake_sleep, monotonic_fn=fake_mono,
+            )
+
+        # 4) Expired artifact fails closed.
+        exp_opener = SequenceOpener([
+            {'jobs': [{'id': 13, 'name': 'oasis7-test-build-candidate-workspace',
+                       'status': 'completed', 'conclusion': 'success'}]},
+            {'artifacts': [{'id': 88, 'name': 'art-1', 'expired': True}]},
+        ])
+        with self.assertRaisesRegex(RuntimeError, 'is expired'):
+            artifacts.wait_ordinary_candidate_shard(
+                'oasis7-test-build-candidate-workspace', 'art-1',
+                timeout_seconds=120, poll_interval_seconds=1.0,
+                env=base_env, opener=exp_opener, sleep_fn=fake_sleep, monotonic_fn=fake_mono,
+            )
+
+        # 5) _SameOriginRedirectHandler refuses cross-origin redirect before forwarding Authorization.
+        handler = artifacts._SameOriginRedirectHandler()
+        orig_req = artifacts.urllib.request.Request(
+            'https://api.github.com/repos/nil-studio/oasis7/actions/runs/1/jobs',
+            headers={'Authorization': 'Bearer secret'},
+        )
+        with self.assertRaisesRegex(ValueError, 'refusing cross-origin GitHub API redirect'):
+            handler.redirect_request(orig_req, None, 302, 'Found', {}, 'https://evil.example/leak')
+
+        # 6) Selective rerun (`GITHUB_RUN_ATTEMPT=3` inheriting Attempt 1 execution) resolves `...-1` and writes GITHUB_OUTPUT.
+        inherited_job = {
+            'name': 'oasis7-test-build-candidate / oasis7-test-build-candidate-workspace',
+            'status': 'completed', 'conclusion': 'success',
+            'started_at': '2026-12-15T01:00:00Z', 'completed_at': '2026-12-15T01:09:00Z',
+            'runner_id': 501, 'runner_name': 'actions-runner-501',
+        }
+        rerun_opener = SequenceOpener([
+            {'jobs': [{**inherited_job, 'id': 303}]},  # attempt 3 alias
+            {'jobs': [{**inherited_job, 'id': 202}]},  # attempt 2 alias
+            {'jobs': [{**inherited_job, 'id': 101}]},  # attempt 1 producer
+            {'artifacts': [{'id': 901, 'name': 'ordinary-candidate-workspace-sha-49400-1',
+                            'expired': False, 'size_in_bytes': 54321}]},
+        ])
+        with tempfile.TemporaryDirectory() as out_tmp:
+            gh_out = Path(out_tmp) / 'github_output.txt'
+            inh_report = artifacts.wait_ordinary_candidate_shard(
+                'oasis7-test-build-candidate-workspace',
+                artifact_prefix='ordinary-candidate-workspace-sha-49400',
+                github_output=gh_out,
+                timeout_seconds=120, poll_interval_seconds=1.0,
+                env={**base_env, 'GITHUB_RUN_ATTEMPT': '3'},
+                opener=rerun_opener, sleep_fn=fake_sleep, monotonic_fn=fake_mono,
+            )
+            self.assertEqual(inh_report['artifact'], 'ordinary-candidate-workspace-sha-49400-1')
+            self.assertEqual(inh_report['producer_attempt'], '1')
+            self.assertEqual(
+                gh_out.read_text(),
+                'artifact_name=ordinary-candidate-workspace-sha-49400-1\nproducer_attempt=1\n',
+            )
+
+        # 7) Full rerun (`GITHUB_RUN_ATTEMPT=2` with distinct timestamps) never falls back to stale `...-1`.
+        full_rerun_opener = SequenceOpener([
+            {'jobs': [{
+                'id': 222, 'name': 'oasis7-test-build-candidate-workspace',
+                'status': 'completed', 'conclusion': 'success',
+                'started_at': '2026-12-15T02:00:00Z', 'completed_at': '2026-12-15T02:09:00Z',
+                'runner_id': 502, 'runner_name': 'actions-runner-502',
+            }]},
+            {'jobs': [{**inherited_job, 'id': 101}]},  # attempt 1 had different timestamps
+        ] + [{'artifacts': []} for _ in range(40)])
+        with self.assertRaisesRegex(RuntimeError, "artifact 'ordinary-candidate-workspace-sha-49400-2' missing"):
+            artifacts.wait_ordinary_candidate_shard(
+                'oasis7-test-build-candidate-workspace',
+                artifact_prefix='ordinary-candidate-workspace-sha-49400',
+                timeout_seconds=120, poll_interval_seconds=5.0,
+                env={**base_env, 'GITHUB_RUN_ATTEMPT': '2'},
+                opener=full_rerun_opener, sleep_fn=fake_sleep, monotonic_fn=fake_mono,
+            )
+
+    def test_slow_runtime_cases_sort_ahead_of_fast_harnesses_without_polluting_drift_estimates(self):
+        slow_case = next(iter(sorted(artifacts.SLOW_RUNTIME_CASES)))
+        rt_pkg = artifacts.SLOW_RUNTIME_PACKAGE
+        sha = 'a' * 40
+        with tempfile.TemporaryDirectory(prefix='o7-slow-order-') as tmp:
+            root = Path(tmp).resolve()
+            bundle = root / 'bundle'
+            (bundle / 'bin').mkdir(parents=True)
+            (bundle / 'lib').mkdir(parents=True)
+            for name in ('rt-lib', 'fast-integ'):
+                exe = bundle / 'bin' / name
+                exe.write_text('#!/bin/sh\nexit 0\n')
+                exe.chmod(0o755)
+            plan = {
+                'fast_plan_version': 1,
+                'execution_profile': 'pr-fast',
+                'scope': 'targeted',
+                'test_policy_changed': False,
+                'groups': ['oasis7_required'],
+                'oasis7_required_packages': sorted({rt_pkg, artifacts._PRIMARY_RUNTIME_PACKAGE}),
+                'oasis7_required_wasm_packages': [],
+                'ordinary_artifact_partition_version': 2,
+                'ordinary_artifact_delivery_version': 2,
+                'ordinary_dynamic_partition_version': 1,
+                'ordinary_universal_sharding_version': 1,
+                'ordinary_partitions': ['controls', 'native-0', 'native-1'],
+                'ordinary_harness_costs': {
+                    'version': 1,
+                    'fallback_ms': 5000,
+                    'evidence': {
+                        'run_id': 1, 'run_attempt': 1,
+                        'source_sha': sha, 'tested_sha': sha, 'policy_sha': sha,
+                    },
+                    'harnesses': [
+                        {
+                            'package': rt_pkg, 'target_kind': 'test', 'target_name': 'fast_integ',
+                            'variant': 'required', 'mode': 'batch', 'selector': '', 'elapsed_ms': 15000,
+                        },
+                    ],
+                },
+            }
+            manifest = {
+                'schema_version': 2,
+                'scope': 'ordinary',
+                'execution_plan': plan,
+                'binaries': {
+                    'rt-lib': {
+                        'path': 'bin/rt-lib', 'sha256': artifacts.digest(bundle / 'bin/rt-lib'),
+                        'package': rt_pkg, 'target': rt_pkg, 'target_kind': ['lib'],
+                        'variant': 'required', 'test': True, 'ordinary': True,
+                        'features': ['test_tier_required'], 'requested_features': ['test_tier_required'],
+                        'default_features': True, 'cwd': '.', 'libraries': [],
+                        'tests': ['fast_unit_case', slow_case], 'ignored_tests': [],
+                    },
+                    'fast-integ': {
+                        'path': 'bin/fast-integ', 'sha256': artifacts.digest(bundle / 'bin/fast-integ'),
+                        'package': rt_pkg, 'target': 'fast_integ', 'target_kind': ['test'],
+                        'variant': 'required', 'test': True, 'ordinary': True,
+                        'features': ['test_tier_required'], 'requested_features': ['test_tier_required'],
+                        'default_features': True, 'cwd': '.', 'libraries': [],
+                        'tests': ['integ_a', 'integ_b'], 'ignored_tests': [],
+                    },
+                },
+                'libraries': {},
+                'included_binaries': ['fast-integ', 'rt-lib'],
+                'selection': {'suite': 'ordinary'},
+            }
+            captured_jobs = []
+            def capture_inline(jobs, results, **kwargs):
+                captured_jobs.extend(jobs)
+                with results.open('w') as f:
+                    for j in jobs:
+                        f.write(json.dumps({'test_name': j['name'], 'passed': True, 'elapsed_seconds': 0.1,
+                                            'cleanup_result': 'clean'}) + '\n')
+
+            entries = [
+                {'binary': 'fast-integ', 'batch': True, 'estimated_ms': 15000},
+                {'binary': 'rt-lib', 'batch': True, 'estimated_ms': 5000},
+            ]
+            with patch.object(artifacts, 'ROOT', root), \
+                 patch.object(artifacts, 'load', return_value=(manifest, {})), \
+                 patch.object(artifacts, 'ordinary_artifact_entries', return_value=entries), \
+                 patch.object(artifacts, 'execute_inline_jobs', side_effect=capture_inline), \
+                 redirect_stdout(io.StringIO()) as out:
+                artifacts.execute(bundle, 'ordinary', root / 'res.jsonl', plan=plan, ordinary_partition='native-0')
+            self.assertEqual([j['name'] for j in captured_jobs], [slow_case, 'fast-integ', 'rt-lib'])
+            telemetry = next(
+                json.loads(line.split('=', 1)[1])
+                for line in out.getvalue().splitlines()
+                if line.startswith('ordinary_partition_telemetry=')
+            )
+            # Raw estimated_slot_ms stays 15000 + 5000 + 0 = 20000 (not inflated by the 240000 scheduling floor).
+            self.assertEqual(telemetry['estimated_slot_ms'], 20000)
 
 
 if __name__ == '__main__':

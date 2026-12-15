@@ -255,8 +255,12 @@ class Workspace(unittest.TestCase):
                          reusable.split('\nenv:\n')[1].split('\njobs:')[0].strip())
         self.assertEqual(producer.split('    timeout-minutes: 90')[1].split('    steps:')[0],
                          trusted.split('    timeout-minutes: 90')[1].split('    steps:')[0])
-        for text, count in ((producer, 1), (reusable, 2)):
+        for text, count in ((producer, 1), (reusable, 3)):
             self.assertEqual(text.count('outputs.prefix }}\n            ${{ steps.ordinary-cache-identity.outputs.compat_prefix }}'), count)
+        ws_candidate = reusable.split('  oasis7-test-build-candidate-workspace:\n')[1]
+        self.assertIn('save-if: false', ws_candidate)
+        self.assertNotIn('actions/cache/save', ws_candidate)
+        self.assertNotIn('ci-workspace-cache.py stage', ws_candidate)
         self.assertIn('cancel-in-progress: false', producer)
         self.assertIn('save-if: false', producer)
         self.assertIn("outputs.cache_confirmed != 'true'", producer)
