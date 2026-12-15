@@ -1,4 +1,4 @@
-#![cfg(feature = "test_tier_full")]
+#![cfg(feature = "test_tier_required")]
 
 use super::*;
 use crate::{Action, WorldState};
@@ -133,6 +133,7 @@ fn result(
         rejected: None,
     }
 }
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn game_task_bootstrap_persists_suspended_and_rejects_conflicting_create() {
     let (mut world, private) = fixture();
@@ -184,6 +185,7 @@ fn game_task_bootstrap_persists_suspended_and_rejects_conflicting_create() {
     assert!(control.executor_id.is_none());
     assert_eq!(control.created_operation_id, "first");
 }
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn game_task_owner_history_and_receipt_integrity_fail_closed() {
     let (mut world, private) = fixture();
@@ -320,6 +322,7 @@ fn goal_result(
         rejected: None,
     }
 }
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn game_goal_publish_staged_create_activation_restart_and_exact_receipt() {
     let (mut world, private) = fixture();
@@ -381,6 +384,7 @@ fn game_goal_publish_staged_create_activation_restart_and_exact_receipt() {
     );
     assert_eq!(active_publish(&restored, "agent").unwrap().unwrap(), second);
 }
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn game_goal_publish_signature_fences_and_body_independence() {
     let (mut world, private) = fixture();
@@ -444,6 +448,7 @@ fn game_goal_publish_signature_fences_and_body_independence() {
     assert!(prepare_publish(&world, &original, [], 2).is_err());
     assert!(current_control(&world, "agent").unwrap().is_none());
 }
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn game_goal_publish_restore_rejects_missing_predecessor_and_double_version() {
     let (mut world, private) = fixture();
@@ -490,6 +495,7 @@ fn game_goal_publish_restore_rejects_missing_predecessor_and_double_version() {
     assert!(format!("{error:?}").contains("goal publication predecessor"));
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn game_goal_publish_restore_rejects_invalid_journal_tail() {
     for missing_predecessor in [true, false] {
@@ -528,6 +534,7 @@ fn game_goal_publish_restore_rejects_invalid_journal_tail() {
     }
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn game_goal_publish_restore_accepts_valid_create_publish_journal_tail() {
     let (mut world, private) = fixture();
@@ -545,6 +552,7 @@ fn game_goal_publish_restore_accepts_valid_create_publish_journal_tail() {
     assert_eq!(active_publish(&recovered, "agent").unwrap(), Some(accepted));
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn game_goal_publish_restore_rejects_orphan_journal_tail() {
     let (mut world, private) = fixture();
@@ -569,6 +577,7 @@ fn game_goal_publish_restore_rejects_orphan_journal_tail() {
     assert!(format!("{error:?}").contains("goal publication has no canonical task predecessor"));
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn retention_history_matches_current_task_selection_across_agent_and_owner_changes() {
     let (mut world, private) = fixture();
@@ -623,6 +632,7 @@ fn retention_history_matches_current_task_selection_across_agent_and_owner_chang
     assert!(forked.active_publish("agent").unwrap().is_none());
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn retention_history_validates_rejected_unrelated_records_before_filtering() {
     let (mut world, private) = fixture();
@@ -678,6 +688,7 @@ fn retention_history_validates_rejected_unrelated_records_before_filtering() {
     assert!(validate_retention_history_results(&world, &corrupted).is_err());
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn retention_history_rejects_duplicate_canonical_owner_scope() {
     let (mut world, private) = fixture();
@@ -698,6 +709,7 @@ fn retention_history_rejects_duplicate_canonical_owner_scope() {
     ));
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn world_snapshot_restore_rejects_corrupt_non_task_result_identity() {
     let (mut world, private) = fixture();
@@ -809,6 +821,7 @@ fn world_snapshot_restore_rejects_corrupt_non_task_result_identity() {
     assert_restore_denied(invalid_outer_key);
 }
 
+#[cfg(feature = "test_tier_full")]
 fn goal_snapshot(world: &World) -> crate::Snapshot {
     world.snapshot_with_chain_resource_context(
         crate::ChainResourceDerivationContext {
@@ -828,8 +841,10 @@ fn goal_snapshot(world: &World) -> crate::Snapshot {
 #[path = "tests/executor.rs"]
 mod executor_tests;
 
+#[cfg(feature = "test_tier_full")]
 #[derive(Clone, Default)]
 struct TaskHistoryNodes(std::sync::Arc<std::sync::Mutex<BTreeMap<String, Vec<u8>>>>);
+#[cfg(feature = "test_tier_full")]
 impl oasis7_formal_protocol::controlled_authority::formal::business_index::BusinessIndexNodeReader
     for TaskHistoryNodes
 {
@@ -837,6 +852,7 @@ impl oasis7_formal_protocol::controlled_authority::formal::business_index::Busin
         Ok(self.0.lock().unwrap().get(digest).cloned())
     }
 }
+#[cfg(feature = "test_tier_full")]
 fn archive_task_history(world: &mut World) -> TaskHistoryNodes {
     let nodes = TaskHistoryNodes::default();
     // Keep the fixture's earlier verified parent while compacting the actual
@@ -859,6 +875,7 @@ fn archive_task_history(world: &mut World) -> TaskHistoryNodes {
     nodes
 }
 
+#[cfg(feature = "test_tier_full")]
 fn begin_task_history_successor(world: &mut World) -> crate::RuntimeCommittedTickContext {
     let parent = world.state().time;
     let context = crate::RuntimeCommittedTickContext {
@@ -874,6 +891,7 @@ fn begin_task_history_successor(world: &mut World) -> crate::RuntimeCommittedTic
     context
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn game_goal_cold_revision_chain_restores_and_accepts_next_publication() {
     let (mut world, private) = fixture_with_formal_history(true);
@@ -939,6 +957,7 @@ fn game_goal_cold_revision_chain_restores_and_accepts_next_publication() {
     );
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn game_task_canonical_empty_retained_checkpoint_restores_hot_chain_without_reader() {
     let (mut world, private) = fixture_with_formal_history(true);
