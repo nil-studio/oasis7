@@ -86,6 +86,15 @@ impl ReceiveUsage for UsageReceiver<'_> {
                 "saturated fuel usage evidence",
             ));
         }
+        // The final admission callback may itself observe a stop request.
+        // Check both cancellation sources again before exposing any bytes.
+        if cancelled() {
+            return Err(failure(
+                request,
+                ModuleCallErrorCode::Interrupted,
+                "usage final cancellation",
+            ));
+        }
         self.sink.consume_output(&output)?;
         self.usage = Some(usage);
         Ok(())

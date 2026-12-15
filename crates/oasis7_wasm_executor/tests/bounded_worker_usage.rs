@@ -234,6 +234,44 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
         assert_eq!(pool.used.load(Ordering::Acquire), reserved);
     }
 
+    // Request cancellation inside the final admission callback, after the
+    // usage prefix, single output byte and validation pass. Neither a typed
+    // receipt nor raw bytes may escape, even when admission itself succeeds.
+    for atomic_stop in [false, true] {
+        let mut output = Sink::default();
+        let local_stop = std::cell::Cell::new(false);
+        let mut recent = [0_u64; 4];
+        let result = worker.call_to_typed_with_usage_v1(
+            &req,
+            &mut output,
+            &mut || local_stop.get(),
+            &mut |visits, bytes| {
+                recent.rotate_left(1);
+                recent[3] = bytes;
+                // V1 usage prefix, payload read, digest pass, final admission.
+                if visits == 1 && recent == [89, 1, 1, 0] {
+                    if atomic_stop {
+                        stop.store(true, Ordering::Release);
+                    } else {
+                        local_stop.set(true);
+                    }
+                }
+                true
+            },
+        );
+        assert_eq!(stop.swap(false, Ordering::AcqRel), atomic_stop);
+        assert_eq!(local_stop.get(), !atomic_stop);
+        let Err(WorkerExecutionErrorV1::Host(error)) = result else {
+            panic!("expected host cancellation before usage publication");
+        };
+        let error = error.legacy_failure();
+        assert_eq!(error.code, ModuleCallErrorCode::Interrupted);
+        assert_eq!(error.detail, "usage final cancellation");
+        assert_eq!(output.calls, 0);
+        assert!(output.bytes.is_empty());
+        assert_eq!(pool.used.load(Ordering::Acquire), reserved);
+    }
+
     // The ordinary path does not consume the new metering evidence.
     let mut boundary = req.clone();
     boundary.limits.max_gas = actual.fuel_used;
