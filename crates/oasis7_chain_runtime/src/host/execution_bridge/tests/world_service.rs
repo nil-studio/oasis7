@@ -482,11 +482,13 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
         assert_eq!(&stored.request, intent);
         assert_eq!(stored.action_id, consensus_id);
         assert_eq!(stored.receipt["runtime_action_id"], runtime_id);
+        // Keep the owned-event serialization as the reference for borrowed receipts.
         let events: Vec<_> = world
             .journal()
             .events
             .iter()
             .filter(|event| event.caused_by == Some(oasis7_runtime::CausedBy::Action(runtime_id)))
+            .cloned()
             .collect();
         assert!(!events.is_empty());
         assert_eq!(
