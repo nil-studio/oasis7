@@ -41,7 +41,7 @@ pub fn derive_correlation(
 /// Validate the signed request identity and its pure receipt association.
 pub fn validate_canonical_result(key: &str, value: &serde_json::Value) -> Result<(), String> {
     let result: CanonicalIntentResultV1 =
-        serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+        serde::Deserialize::deserialize(value).map_err(|e| e.to_string())?;
     validate_canonical_result_fields(key, &result)
 }
 

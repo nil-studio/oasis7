@@ -512,3 +512,93 @@ fn serial_segment_native_charges_and_polls_through_the_last_record() {
         }
     });
 }
+
+#[test]
+fn serial_segment_native_checks_capacity_before_dispatch_with_protected_tail() {
+    use crate::world::paid_rule_budget_scope::LaterBounds;
+    fixture(|memory, file| {
+        let a = call(memory, Guest::Good, 1024);
+        let b = call(memory, Guest::Good, 2048);
+        let first = record(memory, file, &a);
+        let second = record(memory, file, &b);
+        let used = first.logical;
+        let high = upper(&b.prepare(memory));
+        let baseline = memory.used();
+        // One previous settlement, the two calls and three pending phases.
+        // There is room for the first actual plus the second upper, but
+        // never enough fuel to reserve both call maxima simultaneously.
+        let exact = LogicalUsage {
+            calls: 6,
+            fuel: 2 * used.fuel + high.fuel,
+            input_bytes: 2 * used.input_bytes + high.input_bytes,
+            request_bytes: 2 * used.request_bytes + high.request_bytes,
+            output_bytes: 2 * used.output_bytes + high.output_bytes,
+            ..Default::default()
+        };
+        let one = LogicalUsage {
+            calls: 1,
+            ..Default::default()
+        };
+        for axis in ["calls", "fuel", "input", "request", "output", "exact"] {
+            let mut cap = exact;
+            match axis {
+                "calls" => cap.calls -= 1,
+                "fuel" => cap.fuel -= 1,
+                "input" => cap.input_bytes -= 1,
+                "request" => cap.request_bytes -= 1,
+                "output" => cap.output_bytes -= 1,
+                "exact" => (),
+                _ => unreachable!(),
+            }
+            let stop = AtomicBool::new(false);
+            let mut io = quota();
+            let mut ctx =
+                ControlPageContext::new(memory, &mut io, work(), 100_000, || false).unwrap();
+            let mut budget = PaidRuleBudgetScope::new(&mut ctx, cap).unwrap();
+            budget.with_reserved(used, |_| Ok(used)).unwrap();
+            let result = budget.with_protected_tail(
+                &stop,
+                LaterBounds {
+                    fifo: one,
+                    due: one,
+                    commit_preparation: one,
+                },
+                |rules| {
+                    let mut native = source(file, &stop);
+                    native.executable = WorkerExecutableV1::NativeBoundSealedFd {
+                        file,
+                        descriptor: b"test-descriptor",
+                    };
+                    let attempt = native.check_segment(
+                        rules,
+                        vec![a.prepare(memory), b.prepare(memory)].into_iter(),
+                        &[first, second],
+                    );
+                    // Exact capacity reaches the independent digest check.
+                    // The unbound fixture still cannot authorize a call.
+                    assert_eq!(attempt.last_index, (axis == "exact").then_some(0));
+                    assert_eq!(attempt.failure_audit.is_some(), axis == "exact");
+                    assert!(attempt.delivery_audit.is_none());
+                    attempt.settlement
+                },
+                |_, _| panic!("rejected replay must not enter the tail"),
+            );
+            if axis == "exact" {
+                assert!(matches!(
+                    result,
+                    Err(PaidRuleBudgetError::Logical(PortError::Refused))
+                ));
+            } else {
+                assert!(matches!(
+                    result,
+                    Err(PaidRuleBudgetError::Logical(PortError::Limit))
+                ));
+            }
+            assert_eq!(budget.used(), used);
+            drop(budget);
+            assert!(ctx.is_poisoned());
+            drop(ctx);
+            assert_eq!(memory.used(), baseline);
+        }
+    });
+}
