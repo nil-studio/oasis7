@@ -185,6 +185,7 @@ pub(super) fn verify_scheduler(
     request: &oasis7_client_api::world_service::SubmitIntentRequest<
         oasis7_client_api::legacy_world_service::WorldServicePayloadV1,
     >,
+    expected_key: &str,
     memory: &MemoryBudget,
     work: &mut CanonicalCborWorkV1,
     maximum: usize,
@@ -193,7 +194,7 @@ pub(super) fn verify_scheduler(
         WorldServicePayloadV1, derive_correlation_with_work_v1,
     };
     use oasis7_client_api::world_service::{
-        ServiceAuthorityWorkErrorV1, verify_read_request_with_work_v1,
+        ServiceAuthorityWorkErrorV1, request_digest_with_work_v1, verify_read_request_with_work_v1,
     };
     let WorldServicePayloadV1::Scheduler(signed) = &request.signed_payload else {
         panic!("expected scheduler request")
@@ -246,7 +247,16 @@ pub(super) fn verify_scheduler(
     assert!(source.callbacks.borrow().bytes_remaining < remaining);
     assert!(memory.used() > baseline);
     assert_eq!(derived.correlation(), &request.correlation);
+    // The lookup key must retain its own fee after its source is released.
+    let correlation_fee = memory.used() - baseline;
+    let key =
+        request_digest_with_work_v1("request-key", &derived.correlation().key, &source).unwrap();
+    let key_fee = memory.used() - baseline - correlation_fee;
+    assert_eq!(key_fee, std::mem::size_of_val(&key) + expected_key.len());
     drop(derived);
+    assert_eq!(memory.used(), baseline + key_fee);
+    assert_eq!(key.as_str(), expected_key);
+    drop(key);
     assert_eq!(memory.used(), baseline);
     let codec = source.codec.into_inner();
     let callbacks = source.callbacks.into_inner();
