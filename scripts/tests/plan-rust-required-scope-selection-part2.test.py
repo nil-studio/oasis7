@@ -79,7 +79,7 @@ class SelectionPart2(unittest.TestCase):
         package = 'oasis7_chain_runtime'
         directory = 'crates/' + package
         producer = directory + '/build.rs'
-        consumer = directory + '/src/host/native_environment_capture.rs'
+        consumer = directory + '/src/host/native_environment_capture_worker.rs'
         self.write(directory + '/Cargo.toml', f'[package]\nname="{package}"\nversion="0.1.0"\n')
         self.write(directory + '/src/lib.rs', '')
         for path in (producer, consumer):
@@ -464,10 +464,10 @@ class SelectionPart2(unittest.TestCase):
                 self.assertEqual(graph[2].get('__unresolved_embed__', set()), unresolved)
 
     def test_generated_cross_package_reader_requires_every_owner_binding(self):
-        producer, _, declaration = self.native_generated_fixture()
+        producer, consumer, declaration = self.native_generated_fixture()
+        relative = Path(consumer).relative_to('crates').as_posix()
         self.write('crates/core/src/lib.rs',
-                   '#[path = "../../oasis7_chain_runtime/src/host/'
-                   'native_environment_capture.rs"] mod captured;\n')
+                   f'#[path = "../../{relative}"] mod captured;\n')
         self.base = self.commit()
         self.assert_unresolved_document('only the physical source owner has a producer')
         graph = selector.cargo_graph(self.base, self.config['generated_inputs'])

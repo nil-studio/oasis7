@@ -371,12 +371,11 @@ fn cleanup_v2_alignment_preserves_legacy_public_and_null_auth_envelopes() {
 
 #[test]
 fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
-    use oasis7_client_api::consensus_action_wire::decode_paid_native_catalog_v1;
     use oasis7_proto::memory_budget::MemoryBudget;
     use oasis7_wasm_abi::CanonicalCborWorkV1;
     use oasis7_world_service::consensus_action_payload::{
-        convert_paid_runtime_intent_v1, decode_consensus_action_payload_envelope,
-        encode_paid_canonical_consensus_payload_v1,
+        ConsensusActionPayloadEnvelope, convert_paid_catalog_runtime_intent_v1,
+        decode_paid_consensus_catalog_v1, encode_paid_canonical_consensus_payload_v1,
     };
     let corpus: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../oasis7_client_api/tests/fixtures/legacy_scheduler_baseline.json"
@@ -385,6 +384,7 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
     let records = corpus["records"].as_array().unwrap();
     assert_eq!(records.len(), 19);
     let mut actions = Vec::new();
+    let mut envelopes = Vec::with_capacity(records.len());
     for (index, record) in records.iter().enumerate() {
         let request = SubmitIntentRequest {
             contract_version: 1,
@@ -396,6 +396,13 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
             .unwrap(),
         };
         let bytes = oasis7_world_service::correlation::encode_consensus_intent(&request).unwrap();
+        // Build the candidate from the frozen request, independently of
+        // historical decoding. Only the Host oracle consumes committed bytes.
+        envelopes.push(ConsensusActionPayloadEnvelope::from_runtime_action(
+            oasis7_runtime::Action::WorldServiceIntent {
+                request: serde_json::to_value(&request).unwrap(),
+            },
+        ));
         actions.push(
             oasis7_node::NodeConsensusAction::from_payload(101 + index as u64, "transport", bytes)
                 .unwrap(),
@@ -420,14 +427,17 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
     };
     let mut retained = Vec::with_capacity(records.len());
     let mut charged = 0;
-    for ((action, (id, input)), record) in
-        committed.committed_actions.iter().zip(&inputs).zip(records)
+    for (((action, (id, input)), record), envelope) in committed
+        .committed_actions
+        .iter()
+        .zip(&inputs)
+        .zip(records)
+        .zip(envelopes)
     {
         assert_eq!(*id, action.action_id);
         let RegisteredServiceIntent::LegacyV1(expected) = input else {
             panic!("unexpected cleanup routing");
         };
-        let envelope = decode_consensus_action_payload_envelope(&action.payload_cbor).unwrap();
         let raw = encode_paid_canonical_consensus_payload_v1(
             &envelope,
             &memory,
@@ -436,8 +446,10 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
             maximum,
         )
         .unwrap();
-        let typed = decode_paid_native_catalog_v1(&raw, &memory, &mut work, &mut || false, maximum)
-            .unwrap();
+        let typed =
+            decode_paid_consensus_catalog_v1(&raw, &memory, &mut work, &mut || false, maximum)
+                .unwrap();
+        assert_eq!(typed.value(), &envelope);
         if retained.len() + 1 == records.len() {
             use oasis7_proto::memory_budget::MemoryClass;
             use oasis7_wasm_abi::CanonicalCborStreamError;
@@ -450,7 +462,13 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
                 .reserve(maximum - baseline, MemoryClass::Ordinary)
                 .unwrap();
             assert!(matches!(
-                convert_paid_runtime_intent_v1(&typed, &memory, &mut work, &mut || false, maximum),
+                convert_paid_catalog_runtime_intent_v1(
+                    &typed,
+                    &memory,
+                    &mut work,
+                    &mut || false,
+                    maximum
+                ),
                 Err(RuntimeIntentConversionError::Encode(
                     CanonicalCborStreamError::ResourceLimited(_)
                 ))
@@ -459,9 +477,14 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
             drop(blocker);
             assert_eq!(memory.used(), baseline);
         }
-        let converted =
-            convert_paid_runtime_intent_v1(&typed, &memory, &mut work, &mut || false, maximum)
-                .unwrap();
+        let converted = convert_paid_catalog_runtime_intent_v1(
+            &typed,
+            &memory,
+            &mut work,
+            &mut || false,
+            maximum,
+        )
+        .unwrap();
         assert_eq!(converted.value(), expected.as_ref());
         assert_eq!(
             serde_json::to_string(&converted.value().signed_payload).unwrap(),

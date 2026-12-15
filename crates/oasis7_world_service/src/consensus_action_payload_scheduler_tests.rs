@@ -19,7 +19,8 @@ fn frozen_legacy_scheduler_originals_survive_both_consensus_envelopes() {
     .unwrap();
     let records = baseline["records"].as_array().unwrap();
     assert_eq!(records.len(), 19);
-    let memory = MemoryBudget::new(16 << 20, 0).unwrap();
+    use crate::consensus_action_payload::catalog_tests;
+    let memory = catalog_tests::pool();
     for record in records {
         let original = record["json"].as_str().unwrap();
         let payload: WorldServicePayloadV1 = serde_json::from_str(original).unwrap();
@@ -129,6 +130,7 @@ fn frozen_legacy_scheduler_originals_survive_both_consensus_envelopes() {
             // Compare both representations before releasing the typed owner.
             // The decode cap covers the typed root and children, not just wire bytes.
             let maximum = 16 << 20;
+            catalog_tests::assert_refunds(&paid, &memory, &work, maximum);
             let unified = crate::consensus_action_payload::decode_paid_consensus_catalog_v1(
                 &paid,
                 &memory,
@@ -142,7 +144,53 @@ fn frozen_legacy_scheduler_originals_survive_both_consensus_envelopes() {
                 memory.used(),
                 paid.reserved_bytes() + unified.reserved_bytes()
             );
-            drop(unified);
+            let baseline = memory.used();
+            let before = work.bytes_remaining;
+            let foreign = MemoryBudget::new(maximum, 0).unwrap();
+            assert!(matches!(
+                convert_paid_catalog_runtime_intent_v1(
+                    &unified,
+                    &foreign,
+                    &mut work,
+                    &mut || false,
+                    maximum
+                ),
+                Err(RuntimeIntentConversionError::Decode(
+                    oasis7_proto::budgeted_cbor::DecodeError::Memory
+                ))
+            ));
+            assert_eq!(foreign.used(), 0);
+            assert_eq!(work.bytes_remaining, before);
+            let converted = convert_paid_catalog_runtime_intent_v1(
+                &unified,
+                &memory,
+                &mut work,
+                &mut || false,
+                maximum,
+            );
+            match &envelope.body {
+                ConsensusActionPayloadBody::RuntimeAction { .. } => {
+                    let converted = converted.unwrap();
+                    assert!(work.bytes_remaining < before);
+                    assert_eq!(memory.used(), baseline + converted.reserved_bytes());
+                    drop(unified);
+                    assert_eq!(memory.used(), retained + converted.reserved_bytes());
+                    assert!(converted.uses_budget(&memory));
+                    assert_eq!(converted.value(), &request);
+                }
+                ConsensusActionPayloadBody::WorldServiceIntent { .. } => {
+                    assert!(matches!(
+                        converted,
+                        Err(RuntimeIntentConversionError::Decode(
+                            oasis7_proto::budgeted_cbor::DecodeError::Invalid
+                        ))
+                    ));
+                    assert_eq!(work.bytes_remaining, before);
+                    assert_eq!(memory.used(), baseline);
+                    drop(unified);
+                }
+                _ => unreachable!(),
+            }
             assert_eq!(memory.used(), paid.reserved_bytes());
             let before = work.bytes_remaining;
             let typed =

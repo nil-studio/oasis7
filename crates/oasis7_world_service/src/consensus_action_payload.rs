@@ -39,8 +39,8 @@ pub fn encode_consensus_action_payload(
 #[path = "consensus_action_payload_producer.rs"]
 mod producer;
 pub use producer::{
-    RuntimeIntentConversionError, convert_paid_runtime_intent_v1,
-    encode_paid_canonical_consensus_payload_v1,
+    RuntimeIntentConversionError, convert_paid_catalog_runtime_intent_v1,
+    convert_paid_runtime_intent_v1, encode_paid_canonical_consensus_payload_v1,
 };
 
 // Dark #8337: full paid RuntimeAction root, not yet connected to ingress.
@@ -86,3 +86,7 @@ mod origin_tests;
 #[cfg(test)]
 #[path = "consensus_action_payload_scheduler_tests.rs"]
 mod scheduler_tests;
+
+#[cfg(test)]
+#[path = "consensus_action_payload_catalog_tests.rs"]
+pub(crate) mod catalog_tests;
