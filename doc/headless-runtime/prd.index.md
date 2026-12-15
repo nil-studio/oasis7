@@ -1,15 +1,12 @@
 # headless-runtime PRD 文件级索引
 
-审计轮次: 6
-
-更新时间：2026-04-14
 
 ## 入口
 - 模块 PRD：`doc/headless-runtime/prd.md`
 - 模块设计总览：`doc/headless-runtime/design.md`
 - 模块标准执行入口：`doc/headless-runtime/prd.md`
 
-当前无独立的活跃专题三件套。鉴权、防重放、长稳运行与冷归档合同已收敛到模块根 `prd.md` / `design.md` / PR、实际 CI 与评审记录（Issue 按需）；检查与事故记录继续使用 `checklists/`、`templates/`。
+当前无独立的活跃专题三件套。鉴权、防重放、长稳运行与冷归档合同已收敛到模块根 `prd.md` / `design.md` / PR、实际 CI 与评审记录（Issue 按需）；检查与事故记录继续使用 [`checklists/lifecycle-auth-consistency-checklist.md`](checklists/lifecycle-auth-consistency-checklist.md)、[`templates/longrun-archive-incident-template.md`](templates/longrun-archive-incident-template.md) 与 [`templates/headless-runtime-release-gate-linkage.md`](templates/headless-runtime-release-gate-linkage.md)。
 
 ## 说明
 - 本索引用于保证模块专题文档在根入口文档树中可达。

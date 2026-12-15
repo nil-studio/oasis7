@@ -31,6 +31,8 @@
 - 想用截图加模型视觉评审替代 routine 人工 review：读 [`model-visual-review-sop-2026-05-29.manual.md`](model-visual-review-sop-2026-05-29.manual.md)，并使用 [`../templates/model-visual-review-card-template.md`](../templates/model-visual-review-card-template.md)。
 
 - 想在单台 ECS 上通过 CI / OSS 自动更新 Preview、保留现有世界并验证 / 恢复：读 [`single-ecs-preview-auto-update.manual.md`](single-ecs-preview-auto-update.manual.md)。
+- 想核对不受支持移动请求的安全 canonical 替代候选比较、独立签名确认、执行与跨刷新原件恢复步骤：读 [`safe-canonical-alternative.manual.md`](safe-canonical-alternative.manual.md)。
+- 想了解或按场景文件（YAML/JSON）运行核心世界初始化断言框架：读 [场景文件驱动测试框架说明](../../../tools/scenario_test_runner/doc/scenario-test-runner.md)。
 
 ## 文档分工
 
@@ -58,6 +60,8 @@
 | 外部 Runtime 私有上下文告知与可信重规划 | [adapter-private-context-recovery](external-agent-runtime-contract-validation.manual.md#adapter-private-context-recovery) | 私有记忆无损迁移、模型理解、世界成果或一个 driver 代签另一个 |
 | 已擦除 validator host 的 no-start 物化 | `doc/p2p/blockchain/public-testnet-governed-bootstrap.runbook.md`，再进入 `public-testnet-fresh-validator-host-bootstrap-2026-07-28.manual.md` | topology 审批、服务启用、网络 readiness 或 release claim |
 | 截图的模型视觉评审 | `model-visual-review-sop-2026-05-29.manual.md` | runtime / security / release 放行结论 |
+| 不受支持移动请求的安全替代候选确认与原件恢复 | `safe-canonical-alternative.manual.md` | 承诺原途经点路径/定时到达，或由模型/预览隐式代签确认 |
+| 场景文件驱动的世界初始化与基础断言 CLI 执行 | [场景文件驱动测试框架说明](../../../tools/scenario_test_runner/doc/scenario-test-runner.md) | Simulator 独立 `scenario-regression` CI 组或长跑性能压测 |
 
 ## 规格与追溯
 
