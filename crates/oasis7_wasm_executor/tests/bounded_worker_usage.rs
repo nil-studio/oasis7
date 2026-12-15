@@ -161,12 +161,7 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
     let mut worker = BoundedWorkerSandboxV1 {
         executable: WorkerExecutableV1::SealedFd(&file),
         allocator: &allocator,
-        limits: WorkerLimitsV1 {
-            address_space_bytes: 512 << 20,
-            max_request_bytes: 1 << 20,
-            max_output_bytes: 4096,
-            wall_time_ms: 10_000,
-        },
+        limits: replay_limits(),
         cancelled: &stop,
     };
     let req = request(false);
@@ -559,6 +554,155 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
     ));
     assert_eq!(refused.calls, 0);
     assert_eq!(pool.used.load(Ordering::Acquire), reserved);
+    drop(file);
+    drop(charge);
+    assert_eq!(pool.used.load(Ordering::Acquire), 0);
+}
+
+fn replay_limits() -> WorkerLimitsV1 {
+    WorkerLimitsV1 {
+        address_space_bytes: 512 << 20,
+        max_request_bytes: 1 << 20,
+        max_output_bytes: 4096,
+        wall_time_ms: 10_000,
+    }
+}
+
+#[test]
+fn replay_request_checks_native_bytes_before_resolving_the_executable() {
+    #[derive(serde::Serialize)]
+    struct Bound<'a> {
+        request: &'a ModuleCallRequest,
+        descriptor: &'a [u8],
+    }
+    let req = request(false);
+    let original = Bound {
+        request: &req,
+        descriptor: b"original",
+    };
+    let digest: [u8; 32] = Sha256::digest(serde_cbor::to_vec(&original).unwrap()).into();
+    // This file cannot be executed as a sealed worker. Its refusal is reached
+    // only if the request matches, independently of the child's implementation.
+    let unsealed = File::open(executable()).unwrap();
+    let pool = Pool {
+        used: AtomicUsize::new(0),
+        limit: 600 << 20,
+    };
+    let allocator = Allocator(&pool);
+    let stop = AtomicBool::new(false);
+    let mut comparison = 0;
+    for (case, descriptor, expected) in [
+        ("mismatch", b"replaced", "worker replay request mismatch"),
+        ("match", b"original", "worker executable kernel seals"),
+        ("work", b"original", "worker replay request admission"),
+        ("stop", b"original", "worker replay request admission"),
+        ("callback", b"replaced", "worker replay request admission"),
+    ] {
+        stop.store(false, Ordering::Release);
+        let armed = std::cell::Cell::new(false);
+        let mut worker = BoundedWorkerSandboxV1 {
+            executable: WorkerExecutableV1::NativeBoundSealedFd {
+                file: &unsealed,
+                descriptor,
+            },
+            allocator: &allocator,
+            limits: replay_limits(),
+            cancelled: &stop,
+        };
+        let mut sink = Sink::default();
+        let mut charges = Vec::new();
+        let failure = expect_failure(worker.call_to_replayed_usage_v1(
+            &req,
+            digest,
+            &mut sink,
+            &mut || {
+                if armed.get() {
+                    stop.store(true, Ordering::Release);
+                }
+                false
+            },
+            &mut |v, b| {
+                charges.push((v, b));
+                if charges.len() == comparison {
+                    if case == "work" {
+                        return false;
+                    }
+                    if case == "callback" {
+                        armed.set(true);
+                    }
+                    if case == "stop" {
+                        stop.store(true, Ordering::Release);
+                    }
+                }
+                true
+            },
+        ));
+        let WorkerExecutionErrorV1::Host(error) = failure.cause else {
+            panic!("expected host refusal")
+        };
+        assert_eq!(error.legacy_failure().detail, expected);
+        assert!(failure.undelivered.is_none() && failure.trap_fuel.is_none());
+        assert_eq!(sink.calls, 0);
+        assert_eq!(pool.used.load(Ordering::Acquire), 0);
+        assert_eq!(charges.last(), Some(&(1, 32)));
+        if case == "mismatch" {
+            comparison = charges.len();
+        }
+        assert_eq!(charges.len(), comparison);
+        if matches!(case, "work" | "stop" | "callback") {
+            assert_eq!(
+                error.legacy_failure().code,
+                ModuleCallErrorCode::Interrupted
+            );
+        }
+    }
+}
+
+#[test]
+fn replay_request_requires_the_original_trace_before_guest_delivery() {
+    let pool = Pool {
+        used: AtomicUsize::new(0),
+        limit: 1024 << 20,
+    };
+    let allocator = Allocator(&pool);
+    let (file, charge) = sealed_fixture(&allocator);
+    let baseline = pool.used.load(Ordering::Acquire);
+    let stop = AtomicBool::new(false);
+    let mut worker = BoundedWorkerSandboxV1 {
+        executable: WorkerExecutableV1::SealedFd(&file),
+        allocator: &allocator,
+        limits: replay_limits(),
+        cancelled: &stop,
+    };
+    let mut req = request(false);
+    let digest = Sha256::digest(serde_cbor::to_vec(&req).unwrap()).into();
+    let mut sink = Sink::default();
+    let MeteredWorkerOutcomeV1::Delivered(frame) =
+        worker.call_to_replayed_usage_v1(&req, digest, &mut sink, &mut || false, &mut |_, _| true)
+    else {
+        panic!("matching replay refused")
+    };
+    assert_eq!(frame.request_sha256, digest);
+    assert_eq!(sink.calls, 1);
+    assert_eq!(sink.bytes, [0xa0]);
+    req.trace_id.push('x');
+    let error = expect_failure(worker.call_to_replayed_usage_v1(
+        &req,
+        digest,
+        &mut sink,
+        &mut || false,
+        &mut |_, _| true,
+    ));
+    let WorkerExecutionErrorV1::Host(host) = error.cause else {
+        panic!("request mismatch dispatched")
+    };
+    assert_eq!(
+        host.legacy_failure().detail,
+        "worker replay request mismatch"
+    );
+    assert_eq!(sink.calls, 1);
+    assert!(error.undelivered.is_none() && error.trap_fuel.is_none());
+    assert_eq!(pool.used.load(Ordering::Acquire), baseline);
     drop(file);
     drop(charge);
     assert_eq!(pool.used.load(Ordering::Acquire), 0);
