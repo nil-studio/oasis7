@@ -501,7 +501,7 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
     assert_eq!(retained.len(), records.len());
     for (converted, action) in retained.drain().zip(&committed.committed_actions) {
         super::super::paid_batch_tests::verify_scheduler(
-            &converted.value().signed_payload,
+            converted.value(),
             &memory,
             &mut work,
             maximum,
