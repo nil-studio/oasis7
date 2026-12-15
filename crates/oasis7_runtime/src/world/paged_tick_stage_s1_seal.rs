@@ -396,7 +396,7 @@ impl<'wire> BatchCut<'wire> {
                         && self.sessions.is_some()
                         && self.batch.ordered.is_empty() =>
                 {
-                    let stage = EffectEventStage::from_owned(&state.world, events, ctx)?;
+                    let stage = EffectEventStage::from_owned_authority(&state.world, events, ctx)?;
                     ctx.charge_work(1, self.roots.state.len() as u64)?;
                     let _root = ctx
                         .memory_budget()
