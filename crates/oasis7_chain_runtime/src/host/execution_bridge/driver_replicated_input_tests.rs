@@ -132,11 +132,7 @@ fn paid_simulator_catalog_matches_host_mixed_batch_and_retains_originals() {
                 assert_eq!(*id, committed.action_id);
                 assert_eq!(request, host.as_ref());
                 super::super::paid_batch_tests::verify_scheduler(
-                    request,
-                    record["key"].as_str().unwrap(),
-                    &memory,
-                    &mut work,
-                    maximum,
+                    request, record, &memory, &mut work, maximum,
                 );
             }
             ConsensusActionPayloadBody::SimulatorAction { action, submitter } => {
