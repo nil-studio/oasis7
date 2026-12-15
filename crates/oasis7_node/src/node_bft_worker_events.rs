@@ -2,17 +2,17 @@ use super::*;
 
 impl Worker {
     pub(super) fn replay(&mut self) -> Result<(), NodeError> {
-        for event in self.setup.wal.state().events.clone() {
+        for event in &self.setup.wal.state().events {
             let effects = match event {
                 BftWalEventV1::Proposal {
                     proposal, now_ms, ..
                 } => {
-                    self.clock_base = self.clock_base.max(now_ms);
+                    self.clock_base = self.clock_base.max(*now_ms);
                     self.validate_candidate(&proposal.block)?;
                     self.seen
                         .insert(message_key(&BftMessageV1::Proposal(proposal.clone()))?);
                     self.machine
-                        .receive_proposal(proposal.as_ref().clone(), true, now_ms)
+                        .receive_proposal(proposal.as_ref().clone(), true, *now_ms)
                         .map_err(error)?
                 }
                 BftWalEventV1::Vote {
@@ -20,21 +20,21 @@ impl Worker {
                     local,
                     now_ms,
                 } => {
-                    self.clock_base = self.clock_base.max(now_ms);
+                    self.clock_base = self.clock_base.max(*now_ms);
                     self.seen
                         .insert(message_key(&BftMessageV1::Vote(vote.as_ref().clone()))?);
-                    if local {
+                    if *local {
                         self.machine
-                            .record_local_vote(vote.as_ref().clone(), now_ms)
+                            .record_local_vote(vote.as_ref().clone(), *now_ms)
                     } else {
-                        self.machine.receive_vote(vote.as_ref().clone(), now_ms)
+                        self.machine.receive_vote(vote.as_ref().clone(), *now_ms)
                     }
                     .map_err(error)?
                 }
                 BftWalEventV1::Timeout { now_ms } => {
-                    self.clock_base = self.clock_base.max(now_ms);
+                    self.clock_base = self.clock_base.max(*now_ms);
                     self.machine
-                        .on_timeout(now_ms, &self.setup.bft.local_validator_id)
+                        .on_timeout(*now_ms, &self.setup.bft.local_validator_id)
                         .map_err(error)?
                 }
             };
