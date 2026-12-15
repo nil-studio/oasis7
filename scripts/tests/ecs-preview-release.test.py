@@ -34,7 +34,7 @@ ORIGINAL_PUBLISHER = r'''  publish-preview:
       always() && !cancelled() && inputs.publish_preview && !inputs.canonical_only_web &&
       github.repository == 'nil-studio/oasis7' && github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
-      ((inputs.retained_release == '' && needs.package.result == 'success' && needs.native-trusted.result == 'success') ||
+      ((inputs.retained_release == '' && needs.package.result == 'success' && needs.package.outputs.preview_ready == 'true' && needs.native-trusted.result == 'success') ||
        (inputs.retained_release != '' && needs.package.result == 'skipped' && needs.native-trusted.result == 'skipped'))
     permissions:
       contents: read
@@ -388,6 +388,7 @@ class ReleaseTests(unittest.TestCase):
             ('--user 1001:1001 --init', '--privileged'),
             ('packages: read', 'packages: write'),
             ('timeout-minutes: 10', 'timeout-minutes: 11'),
+            ("needs.package.outputs.preview_ready == 'true' &&", ""),
             ('inputs.publish_preview &&', 'true &&'),
             ('test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"', 'true'),
             ('role-session-expiration: 1800', 'role-session-expiration: 3600'),

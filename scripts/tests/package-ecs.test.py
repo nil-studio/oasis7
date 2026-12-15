@@ -842,7 +842,9 @@ class PackageTests(unittest.TestCase):
         self.assertIn('--bundle "$GITHUB_WORKSPACE/output/ecs"', smoke)
         self.assertIn('--probe-binary "$GITHUB_WORKSPACE/output/cold-entry-probe/cold_entry_probe"', smoke)
         self.assertNotIn("continue-on-error", smoke)
-        self.assertNotIn("if:", smoke)
+        self.assertEqual([line.strip() for line in smoke.splitlines() if "if:" in line],
+                         ["if: needs.plan.outputs.smoke == 'true'"])
+        self.assertIn("needs.plan.outputs.preview == 'true' && steps.cold_entry_smoke.outcome == 'success'", package)
         self.assertNotIn("|| true", smoke)
         self.assertIn("ref: ${{ github.sha }}", package)
 
@@ -897,6 +899,108 @@ class PackageTests(unittest.TestCase):
                         report = json.loads((root / "runner-temp/ecs-reports/ecs-resources.json").read_text())
                         self.assertTrue(report["complete"])
 
+    def test_selection_matrix_and_preview_requirements(self):
+        defaults = {"package_profile": "ecs", "publish_preview": False, "canonical_only_web": False}
+        for profile, names in (
+            ("ecs", "chain_runtime,game_launcher,viewer_live,game_client,web,skills"),
+            ("ecs-lite", "chain_runtime,game_launcher,viewer_live,game_client"),
+            ("full", "chain_runtime,game_launcher,viewer_live,local_server,game_client,web,skills"),
+        ):
+            plan = ecs.dispatch_plan(dict(defaults, package_profile=profile, include_web=False))
+            self.assertEqual(plan["components"], names)
+            self.assertTrue(plan["smoke"])
+            self.assertEqual(plan["preview"], profile != "ecs-lite")
+        for mask in range(1 << len(ecs.ALL)):
+            flags = {"include_" + name: bool(mask & (1 << i)) for i, name in enumerate(ecs.ALL)}
+            inputs = dict(defaults, package_profile="custom", **flags)
+            if not mask:
+                with self.assertRaises(ValueError):
+                    ecs.dispatch_plan(inputs)
+                continue
+            names = [key[8:] for key, include in flags.items() if include]
+            plan = ecs.dispatch_plan(inputs)
+            self.assertEqual(plan["components"], ",".join(names))
+            self.assertEqual(plan["web"], "web" in names)
+            self.assertEqual(plan["native"], bool(set(names) & set(ecs.PACKAGES)))
+            self.assertEqual(plan["smoke"], set(ecs.CORE) <= set(names))
+            self.assertEqual(plan["standard_programs"], set(ecs.PACKAGES).intersection(names) == set(ecs.CORE))
+            if plan["native"]:
+                command = ecs.cargo_command(names)
+                self.assertEqual([command[i + 1] for i, v in enumerate(command) if v == "--bin"],
+                                 ["oasis7_" + n for n in names if n in ecs.PACKAGES])
+                self.assertEqual([command[i + 1] for i, v in enumerate(command) if v == "-p"],
+                                 list(dict.fromkeys(ecs.PACKAGES[n] for n in names if n in ecs.PACKAGES)))
+                self.assertEqual("--features" in command, "viewer_live" in names or "local_server" in names)
+            if set(ecs.PRESETS["ecs"]) <= set(names):
+                self.assertTrue(ecs.dispatch_plan(dict(inputs, publish_preview=True))["preview"])
+            else:
+                with self.assertRaisesRegex(ValueError, "Preview requires"):
+                    ecs.dispatch_plan(dict(inputs, publish_preview=True))
+        with self.assertRaisesRegex(ValueError, "requires Web"):
+            ecs.dispatch_plan(dict(defaults, package_profile="ecs-lite", canonical_only_web=True))
+        with self.assertRaises(ValueError):
+            ecs.dispatch_plan(dict(defaults, publish_preview=True, canonical_only_web=True))
+        for profile, parts in [("invalid", []), ("custom", ["oops"]), ("custom", ["web", "web"]),
+                               ("ecs", ["web"]), ("full", ecs.CORE)]:
+            with self.assertRaises(ValueError):
+                ecs.selection(profile, parts)
+
+    def test_selected_native_and_assembly_payloads(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / "target/ecs"
+            target.mkdir(parents=True)
+            for key in ecs.PACKAGES:
+                binary = target / ("oasis7_" + key)
+                binary.write_bytes(b"native fixture")
+                binary.chmod(0o755)
+            web = root / "web"
+            web.mkdir()
+            (web / "index.html").write_text("Viewer")
+
+            def invoke(mode, out, profile, components, *stages):
+                args = ["ecs", mode, "--out", str(out), "--package-profile", profile, *stages]
+                if components:
+                    args.extend(["--components", components])
+                with patch.object(sys, "argv", args), patch.dict(os.environ, CARGO_TARGET_DIR=str(target.parent)), \
+                        patch.object(subprocess, "check_output", return_value="a" * 40), \
+                        patch.object(ecs.compatibility, "source_evidence", return_value={}), \
+                        patch.object(ecs.skills, "source_files", return_value={"SKILL.md": b"sample"}), \
+                        patch.object(subprocess, "run") as cargo:
+                    ecs.main()
+                    self.assertEqual(cargo.call_count, int(mode == "native"))
+
+            for i, (profile, components) in enumerate([
+                ("full", None), ("ecs-lite", None), ("custom", "web"), ("custom", "skills"),
+                ("custom", "local_server"), ("custom", "game_client,web"), ("custom", "web,skills"),
+            ]):
+                names = ecs.selection(profile, components.split(",") if components else None)
+                bins = ["oasis7_" + name for name in names if name in ecs.PACKAGES]
+                stage, out = root / f"stage{i}", root / f"bundle{i}"
+                stages = []
+                if bins:
+                    invoke("native", stage, profile, components)
+                    self.assertEqual({p.name for p in stage.iterdir()}, {*bins, "native.json"})
+                    stages.extend(["--native", str(stage)])
+                if "web" in names:
+                    stages.extend(["--web", str(web)])
+                invoke("assemble", out, profile, components, *stages)
+                identity = json.loads((out / "manifest.json").read_text())
+                self.assertEqual(identity["package_profile"], profile)
+                self.assertEqual(identity["components"], list(names))
+                self.assertEqual(identity["binaries"], bins)
+                self.assertEqual({p.name for p in (out / "bin").glob("*")}, set(bins))
+                self.assertEqual((out / "web-dist/index.html").exists(), "web" in names)
+                self.assertEqual((out / "web-dist/skills").exists(), "skills" in names)
+                self.assertEqual((out / "deployment").exists(), {"skills", "game_launcher"} <= set(names))
+                self.assertEqual((out / "compatibility-inputs.json").exists(), set(ecs.PRESETS["ecs"]) <= set(names))
+                self.assertEqual((out / "web-dist").exists(), bool({"web", "skills"} & set(names)))
+            with self.assertRaisesRegex(ValueError, "identity mismatch"):
+                invoke("assemble", root / "mixed", "ecs", None, "--native", str(root / "stage1"), "--web", str(web))
+            (web / "skills").mkdir()
+            with self.assertRaisesRegex(ValueError, "ECS-owned"):
+                invoke("assemble", root / "stale", "custom", "web", "--web", str(web))
+
     def test_build_assembly_and_rejection(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -941,7 +1045,7 @@ class PackageTests(unittest.TestCase):
                 self.assertEqual(sha, ecs.digest(out / path))
             with self.assertRaises(FileExistsError):
                 assemble(out)
-            for key in ("source", "profile", "platform", "binaries"):
+            for key in ("source", "profile", "platform", "binaries", "package_profile", "components"):
                 bad = json.loads(original)
                 bad[key] = "wrong"
                 (stage / "native.json").write_text(json.dumps(bad))
@@ -1014,7 +1118,7 @@ class PackageTests(unittest.TestCase):
         self.assertNotIn("ref_or_sha", text)
         self.assertNotIn("secrets.", text)
         self.assertNotIn("contents: write", text)
-        self.assertIn("needs: [web, native, native-trusted]", text)
+        self.assertIn("needs: [plan, web, native, native-trusted]", text)
         self.assertIn("--web output/web", text)
         assemble_step = text.split("      - name: Assemble versioned ECS bundle\n", 1)[1].split("      - name:", 1)[0]
         self.assertIn('if [[ "${{ inputs.canonical_only_web }}" == true ]]; then', assemble_step)
@@ -1047,13 +1151,19 @@ class PackageTests(unittest.TestCase):
         self.assertIn(f"ECS_NATIVE_DEPENDENCY_NAMESPACE: oasis7-ecs-native-image-{digest}", candidate)
         self.assertIn("container: *ecs-native-container", trusted)
         self.assertIn("env: *ecs-native-image-environment", trusted)
+        for step in ("ecs-cache-identity", "ecs-cache-stage", "ecs-cache-observe"):
+            header = candidate.split("id: " + step + "\n", 1)[1].split("continue-on-error:", 1)[0]
+            self.assertIn("needs.plan.outputs.standard_programs == 'true'", header)
         self.assertIn("cache-mode: write", trusted)
-        self.assertIn("!cancelled() && needs.web.result == 'success'", text)
+        self.assertIn("!cancelled() && needs.plan.result == 'success'", text)
+        self.assertIn("needs.plan.outputs.web == 'true' && needs.web.result == 'success'", text)
+        self.assertIn("needs.plan.outputs.web == 'false' && needs.web.result == 'skipped'", text)
+        self.assertIn("needs.plan.outputs.native == 'false' && needs.native.result == 'skipped' && needs.native-trusted.result == 'skipped'", text)
         self.assertIn("needs.native.result == 'success' && needs.native-trusted.result == 'skipped'", text)
         self.assertIn("needs.native.result == 'skipped' && needs.native-trusted.result == 'success'", text)
         for section in (text.split("  web:\n", 1)[1].split("  native:", 1)[0], text.split("  native:\n", 1)[1].split("  native-trusted:", 1)[0]):
-            self.assertNotIn("needs:", section)
-        self.assertEqual(text.count("ref: ${{ github.sha }}"), 5)
+            self.assertIn("needs: plan", section)
+        self.assertEqual(text.count("ref: ${{ github.sha }}"), 6)
         maintenance = text.split("  cache-maintenance:\n", 1)[1].split("  package:\n", 1)[0]
         self.assertIn("needs: native-trusted", maintenance)
         self.assertIn("always() && !cancelled() && needs.native-trusted.result == 'success'", maintenance)
@@ -1065,7 +1175,7 @@ class PackageTests(unittest.TestCase):
         self.assertIn("actions: write", maintenance)
         self.assertEqual(text.count("actions: write"), 1)
         package_header = text.split("  package:\n", 1)[1].split("    steps:", 1)[0]
-        self.assertIn("needs: [web, native, native-trusted]", package_header)
+        self.assertIn("needs: [plan, web, native, native-trusted]", package_header)
         self.assertNotIn("cache-maintenance", package_header)
 
 

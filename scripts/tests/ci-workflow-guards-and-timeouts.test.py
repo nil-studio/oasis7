@@ -212,6 +212,7 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
                 'deploy': 5,
             },
             '.github/workflows/ecs-packages.yml': {
+                'plan': 5,
                 'web': 18,
                 'native': 135,
                 'native-trusted': 135,

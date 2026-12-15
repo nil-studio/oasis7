@@ -128,6 +128,11 @@ class FixtureAuthorityTests(unittest.TestCase):
                 root=Path(temp);smoke=self.smoke(root);smoke.env={'SSL_CERT_FILE':str(root/'root.crt')}
                 smoke.fixture={'identity_upstream':['127.0.0.1',9000]};smoke.stage='setup'
                 bundle=root/'bundle';(bundle/'bin').mkdir(parents=True)
+                (bundle/'manifest.json').write_text(json.dumps({'components':['web'] if public else []}))
+                if public:
+                    (bundle/'web-dist').mkdir()
+                    with self.assertRaises(RuntimeError):f.static_dir(bundle,root)
+                    (bundle/'web-dist/index.html').write_text('viewer')
                 for name in ['oasis7_chain_runtime','oasis7_game_launcher','oasis7_game_client','oasis7_viewer_live']:(bundle/'bin'/name).touch()
                 calls=[]
                 def command(argv,private=False,start=False):
@@ -148,6 +153,11 @@ class FixtureAuthorityTests(unittest.TestCase):
                 options={'public_origin':'https://authority.example.test:8443','rp_id':'authority.example.test'} if public else {}
                 with patch.object(f,'wait_identity_bootstrap') as wait,patch.object(f.os,'killpg'):
                     result=f.fixture(smoke,bundle,str(bundle/'bin/oasis7_game_client'),**options)
+                launcher=next(c for c in calls if '--viewer-static-dir' in c)
+                static=Path(launcher[launcher.index('--viewer-static-dir')+1])
+                self.assertEqual(static,bundle/'web-dist' if public else root/'external-web')
+                self.assertTrue(static.is_dir())
+                self.assertEqual((bundle/'web-dist').exists(),public)
                 origin=options.get('public_origin','https://localhost:9443');rp='authority.example.test' if public else 'localhost'
                 self.assertEqual(smoke.env['OASIS7_HOSTED_WEBAUTHN_ORIGINS'],origin)
                 self.assertEqual(smoke.env['OASIS7_HOSTED_WEBAUTHN_RP_ID'],rp)
