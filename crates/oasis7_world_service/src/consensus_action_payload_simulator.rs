@@ -59,19 +59,219 @@ fn owner(f: &mut DecodeFrame<'_, '_>, span: CborSpan, depth: usize) -> DecodeRes
     }
 }
 
+use oasis7_client_api::action_seed::ActionSeedDecode;
+use oasis7_simulator::{
+    MicroDepotPressureClass, PowerOrderSide, SocialAdjudicationDecision, SocialStake,
+};
+
+macro_rules! wire_enum {
+    ($fun:ident, $ty:ident, {$($key:literal => $variant:ident),+}) => {
+        fn $fun(f: &mut DecodeFrame<'_, '_>, span: CborSpan, depth: usize) -> DecodeResult<$ty> {
+            let tag = f.text(span, depth)?;
+            f.comparisons([$($key),+].len(), tag.len())?;
+            match tag {
+                $($key => Ok($ty::$variant),)+
+                _ => Err(DecodeError::Invalid),
+            }
+        }
+    }
+}
+wire_enum!(side, PowerOrderSide, {"buy" => Buy, "sell" => Sell});
+wire_enum!(pressure, MicroDepotPressureClass, {"none" => None, "low" => Low, "medium" => Medium, "high" => High, "critical" => Critical});
+wire_enum!(decision, SocialAdjudicationDecision, {"confirm" => Confirm, "retract" => Retract});
+
+fn stake(
+    f: &mut DecodeFrame<'_, '_>,
+    span: CborSpan,
+    depth: usize,
+) -> DecodeResult<Option<SocialStake>> {
+    if f.null(span, depth)? {
+        return Ok(None);
+    }
+    let [kind, amount] = f.fields(span, ["kind", "amount"], None, depth)?;
+    Ok(Some(SocialStake {
+        kind: ActionSeedDecode::read_in_frame(f, required(kind)?, depth + 1)?,
+        amount: f.integer(required(amount)?, depth + 1)?,
+    }))
+}
+
+use oasis7_simulator::{LocationProfile, MaterialKind, ModuleVisualAnchor, ModuleVisualEntity};
+wire_enum!(material, MaterialKind, {"silicate" => Silicate, "metal" => Metal, "ice" => Ice, "carbon" => Carbon, "composite" => Composite});
+
+fn profile(
+    f: &mut DecodeFrame<'_, '_>,
+    span: CborSpan,
+    depth: usize,
+) -> DecodeResult<LocationProfile> {
+    let [kind, radius, emission] = f.fields(
+        span,
+        ["material", "radius_cm", "radiation_emission_per_tick"],
+        None,
+        depth,
+    )?;
+    Ok(LocationProfile {
+        material: material(f, required(kind)?, depth + 1)?,
+        radius_cm: f.integer(required(radius)?, depth + 1)?,
+        radiation_emission_per_tick: f.integer(required(emission)?, depth + 1)?,
+    })
+}
+
+fn entity(
+    f: &mut DecodeFrame<'_, '_>,
+    span: CborSpan,
+    depth: usize,
+) -> DecodeResult<ModuleVisualEntity> {
+    let [id, module, kind, label, anchor] = f.fields(
+        span,
+        ["entity_id", "module_id", "kind", "label", "anchor"],
+        None,
+        depth,
+    )?;
+    let (tag, data, d) = f.tag(
+        required(anchor)?,
+        "adjacent",
+        "type",
+        "data",
+        depth + 1,
+        None,
+    )?;
+    f.comparisons(3, tag.0.len())?;
+    let data = required(data)?;
+    let anchor = match tag.0 {
+        "agent" => {
+            let [id] = f.fields(data, ["agent_id"], None, d)?;
+            ModuleVisualAnchor::Agent {
+                agent_id: f.string(required(id)?, d + 1)?,
+            }
+        }
+        "location" => {
+            let [id] = f.fields(data, ["location_id"], None, d)?;
+            ModuleVisualAnchor::Location {
+                location_id: f.string(required(id)?, d + 1)?,
+            }
+        }
+        "absolute" => {
+            let [pos] = f.fields(data, ["pos"], None, d)?;
+            ModuleVisualAnchor::Absolute {
+                pos: ActionSeedDecode::read_in_frame(f, required(pos)?, d + 1)?,
+            }
+        }
+        _ => return Err(DecodeError::Invalid),
+    };
+    Ok(ModuleVisualEntity {
+        entity_id: f.string(required(id)?, depth + 1)?,
+        module_id: f.string(required(module)?, depth + 1)?,
+        kind: f.string(required(kind)?, depth + 1)?,
+        label: ActionSeedDecode::read_in_frame(f, required(label)?, depth + 1)?,
+        anchor,
+    })
+}
+
 // Field identifiers also supply their wire keys. Construct the original enum
 // directly so a changed Rust field or variant cannot silently disappear.
 macro_rules! read_field {
+    ($f:ident, $span:ident, $depth:ident, profile) => {
+        self::profile($f, required($span)?, $depth)?
+    };
+    ($f:ident, $span:ident, $depth:ident, entity) => {
+        self::entity($f, required($span)?, $depth)?
+    };
+    ($f:ident, $span:ident, $depth:ident, omitted_string) => {
+        $span.map(|span| $f.string(span, $depth)).transpose()?
+    };
+    ($f:ident, $span:ident, $depth:ident, nullable_owner) => {{
+        let span = required($span)?;
+        if $f.null(span, $depth)? {
+            None
+        } else {
+            Some(self::owner($f, span, $depth)?)
+        }
+    }};
+    ($f:ident, $span:ident, $depth:ident, stake) => {
+        self::stake($f, required($span)?, $depth)?
+    };
+    ($f:ident, $span:ident, $depth:ident, pressure) => {
+        self::pressure($f, required($span)?, $depth)?
+    };
+    ($f:ident, $span:ident, $depth:ident, side) => {
+        self::side($f, required($span)?, $depth)?
+    };
+    ($f:ident, $span:ident, $depth:ident, decision) => {
+        self::decision($f, required($span)?, $depth)?
+    };
+
     ($f:ident, $span:ident, $depth:ident, owner) => {
         self::owner($f, required($span)?, $depth)?
     };
     ($f:ident, $span:ident, $depth:ident, $method:ident) => {
-        $f.$method(required($span)?, $depth)?
+        oasis7_client_api::action_seed::ActionSeedDecode::read_in_frame(
+            $f,
+            required($span)?,
+            $depth,
+        )?
     };
 }
 
 #[cfg(test)]
 macro_rules! sample {
+    (profile, $name:ident) => {
+        LocationProfile::default()
+    };
+    (position, $name:ident) => {
+        oasis7_simulator::GeoPos::new(-3, 4, 5)
+    };
+    (entity, $name:ident) => {
+        ModuleVisualEntity::default()
+    };
+    (omitted_string, $name:ident) => {
+        Some(stringify!($name).into())
+    };
+    (nullable_owner, $name:ident) => {
+        Some(ResourceOwner::Location {
+            location_id: "place".into(),
+        })
+    };
+    (stake, $name:ident) => {
+        Some(SocialStake {
+            kind: oasis7_simulator::ResourceKind::Electricity,
+            amount: 9,
+        })
+    };
+    (pressure, $name:ident) => {
+        MicroDepotPressureClass::High
+    };
+    (decision, $name:ident) => {
+        SocialAdjudicationDecision::Retract
+    };
+    (side, $name:ident) => {
+        PowerOrderSide::Sell
+    };
+    (bytes, $name:ident) => {
+        vec![0, 1, 255]
+    };
+    (resource, $name:ident) => {
+        oasis7_simulator::ResourceKind::Data
+    };
+    (target, $name:ident) => {
+        oasis7_simulator::ModuleInstallTarget::LocationInfrastructure {
+            location_id: "site".into(),
+        }
+    };
+    (strings, $name:ident) => {
+        vec!["first".into(), "second".into()]
+    };
+    (sources, $name:ident) => {
+        std::collections::BTreeMap::from([("a".into(), vec![0, 255]), ("b".into(), vec![1])])
+    };
+    (achievement, $name:ident) => {
+        Some("goal".into())
+    };
+    (ttl, $name:ident) => {
+        Some(u64::MAX)
+    };
+    (facts, $name:ident) => {
+        vec![1, u64::MAX]
+    };
     (string, $name:ident) => {
         stringify!($name).to_owned()
     };
@@ -88,9 +288,9 @@ macro_rules! sample {
     };
 }
 
-macro_rules! simple_actions {
+macro_rules! catalog_actions {
     ($($variant:ident { $($field:ident: $method:ident),+ }),+ $(,)?) => {
-        fn simple_action(f: &mut DecodeFrame<'_, '_>, name: &str, span: CborSpan, depth: usize) -> DecodeResult<SimulatorAction> {
+        fn catalog_action(f: &mut DecodeFrame<'_, '_>, name: &str, span: CborSpan, depth: usize) -> DecodeResult<SimulatorAction> {
             f.comparisons([$(stringify!($variant)),+].len(), name.len())?;
             match name {
                 $(stringify!($variant) => {
@@ -102,6 +302,12 @@ macro_rules! simple_actions {
             }
         }
 
+        // An added Simulator action must be reviewed before this catalog builds.
+        const _: fn(&SimulatorAction) = |action| match action {
+            SimulatorAction::RegisterPowerPlant { .. } => (),
+            $(SimulatorAction::$variant { .. } => (),)+
+        };
+
         #[cfg(test)]
         fn samples() -> Vec<SimulatorAction> {
             vec![$(SimulatorAction::$variant { $($field: sample!($method, $field)),+ }),+]
@@ -109,7 +315,17 @@ macro_rules! simple_actions {
     };
 }
 
-simple_actions! {
+catalog_actions! {
+    RegisterLocation { location_id: string, name: string, pos: position, profile: profile },
+    UpsertModuleVisualEntity { entity: entity },
+    SpeakToNearby { agent_id: string, message: string, target_agent_id: omitted_string },
+    PlacePowerOrder { owner: owner, side: side, amount: integer, limit_price_per_pu: integer },
+    DeployModuleArtifact { publisher_agent_id: string, wasm_hash: string, wasm_bytes: bytes, module_id_hint: omitted_string },
+    ServiceMicroDepotRepair { agent_id: string, facility_id: string, target_id: string, base_cost_class: pressure, base_risk_class: pressure, blocker_type: omitted_string },
+    ServiceMicroDepotLogistics { agent_id: string, facility_id: string, target_id: string, base_cost_class: pressure, base_risk_class: pressure, blocker_type: omitted_string },
+    PublishSocialFact { actor: owner, schema_id: string, subject: owner, object: nullable_owner, claim: string, confidence_ppm: integer, evidence_event_ids: facts, ttl_ticks: ttl, stake: stake },
+    ChallengeSocialFact { challenger: owner, fact_id: integer, reason: string, stake: stake },
+    AdjudicateSocialFact { adjudicator: owner, fact_id: integer, decision: decision, notes: string },
     RegisterAgent { agent_id: string, location_id: string },
     RemoveModuleVisualEntity { entity_id: string },
     MoveAgent { agent_id: string, to: string },
@@ -140,6 +356,18 @@ simple_actions! {
     ResolveCrisis { resolver_agent_id: string, crisis_id: string, strategy: string, success: boolean },
     AcceptEconomicContract { accepter_agent_id: string, contract_id: string },
     SettleEconomicContract { operator_agent_id: string, contract_id: string, success: boolean, notes: string },
+    TransferResource { from: owner, to: owner, kind: resource, amount: integer },
+    DebugGrantResource { owner: owner, kind: resource, amount: integer },
+    CompileModuleArtifactFromSource { publisher_agent_id: string, module_id: string, manifest_path: string, source_files: sources },
+    InstallModuleToTargetFromArtifact { installer_agent_id: string, module_id: string, module_version: string, wasm_hash: string, activate: boolean, install_target: target },
+    InstallMicroDepot { installer_agent_id: string, facility_id: string, location_id: string, owner_claim_id: string, regional_blocker_receipt_id: string, module_id: string, module_version: string, wasm_hash: string, entrypoint: string, service_radius_cm: integer, supported_resource_kinds: strings },
+    ListModuleArtifactForSale { seller_agent_id: string, wasm_hash: string, price_kind: resource, price_amount: integer },
+    PlaceModuleArtifactBid { bidder_agent_id: string, wasm_hash: string, price_kind: resource, price_amount: integer },
+    DeclareSocialEdge { declarer: owner, schema_id: string, relation_kind: string, from: owner, to: owner, weight_bps: integer, backing_fact_ids: facts, ttl_ticks: ttl },
+    FormAlliance { proposer_agent_id: string, alliance_id: string, members: strings, charter: string },
+    OpenGovernanceProposal { proposer_agent_id: string, proposal_key: string, title: string, description: string, options: strings, voting_window_ticks: integer, quorum_weight: integer, pass_threshold_bps: integer },
+    GrantMetaProgress { operator_agent_id: string, target_agent_id: string, track: string, points: integer, achievement_id: achievement },
+    OpenEconomicContract { creator_agent_id: string, contract_id: string, counterparty_agent_id: string, settlement_kind: resource, settlement_amount: integer, reputation_stake: integer, expires_at: integer, description: string },
 }
 
 fn root<const PLANT_ONLY: bool>(
@@ -163,7 +391,7 @@ fn root<const PLANT_ONLY: bool>(
         if PLANT_ONLY {
             return Err(DecodeError::Invalid);
         }
-        let action = simple_action(f, tag.0, required(data)?, d)?;
+        let action = catalog_action(f, tag.0, required(data)?, d)?;
         return Ok(ConsensusActionPayloadEnvelope::from_simulator_action(
             action, source,
         ));
@@ -251,7 +479,7 @@ fn decode<const PLANT_ONLY: bool>(
 }
 
 #[test]
-fn catalog_roundtrips_simple_actions_without_releasing_the_producer() {
+fn catalog_roundtrips_actions_without_releasing_the_producer() {
     let memory = MemoryBudget::new(16 << 20, 0).unwrap();
     let allowance = || CanonicalCborWorkV1 {
         visits_remaining: 1_000_000,
@@ -260,8 +488,81 @@ fn catalog_roundtrips_simple_actions_without_releasing_the_producer() {
         max_map_keys: 256,
         max_key_bytes: 4096,
     };
-    let actions = samples();
-    assert_eq!(actions.len(), 30);
+    let mut actions = samples();
+    // Exercise the specialized floating-point branch through the same catalog.
+    actions.push(SimulatorAction::RegisterPowerPlant {
+        facility_id: "plant".into(),
+        location_id: "site".into(),
+        owner: ResourceOwner::Location {
+            location_id: "site".into(),
+        },
+        capacity_per_tick: 100,
+        fuel_cost_per_pu: 1,
+        maintenance_cost: 2,
+        efficiency: 0.1,
+        degradation: -0.0,
+    });
+    assert_eq!(actions.len(), 53);
+    for anchor in [
+        ModuleVisualAnchor::Agent {
+            agent_id: "a".into(),
+        },
+        ModuleVisualAnchor::Location {
+            location_id: "b".into(),
+        },
+    ] {
+        actions.push(SimulatorAction::UpsertModuleVisualEntity {
+            entity: ModuleVisualEntity {
+                entity_id: "entity".into(),
+                module_id: "module".into(),
+                kind: "custom".into(),
+                label: Some("  original  ".into()),
+                anchor,
+            },
+        });
+    }
+    let mut absent = samples();
+    absent.retain_mut(|action| {
+        match action {
+            SimulatorAction::SpeakToNearby {
+                target_agent_id, ..
+            } => *target_agent_id = None,
+            SimulatorAction::DeployModuleArtifact { module_id_hint, .. } => *module_id_hint = None,
+            SimulatorAction::ServiceMicroDepotRepair { blocker_type, .. }
+            | SimulatorAction::ServiceMicroDepotLogistics { blocker_type, .. } => {
+                *blocker_type = None
+            }
+            SimulatorAction::PublishSocialFact {
+                object,
+                ttl_ticks,
+                stake,
+                ..
+            } => {
+                *object = None;
+                *ttl_ticks = None;
+                *stake = None;
+            }
+            SimulatorAction::ChallengeSocialFact { stake, .. } => *stake = None,
+            _ => return false,
+        }
+        true
+    });
+    assert_eq!(absent.len(), 6);
+    actions.extend(absent);
+    // These fields are required on the wire even for null or empty values.
+    actions.push(SimulatorAction::GrantMetaProgress {
+        operator_agent_id: "operator".into(),
+        target_agent_id: "target".into(),
+        track: "track".into(),
+        points: -1,
+        achievement_id: None,
+    });
+    actions.push(SimulatorAction::FormAlliance {
+        proposer_agent_id: "agent".into(),
+        alliance_id: "alliance".into(),
+        members: Vec::new(),
+        charter: String::new(),
+    });
     for action in actions {
         let envelope = ConsensusActionPayloadEnvelope::from_simulator_action(
             action,
@@ -299,7 +600,7 @@ fn catalog_roundtrips_simple_actions_without_releasing_the_producer() {
 }
 
 #[test]
-fn catalog_rejects_unsupported_optional_fields_without_fallback() {
+fn catalog_rejects_explicit_null_for_omitted_string() {
     let memory = MemoryBudget::new(1 << 20, 0).unwrap();
     let mut work = CanonicalCborWorkV1 {
         visits_remaining: 1_000_000,
@@ -316,14 +617,16 @@ fn catalog_rejects_unsupported_optional_fields_without_fallback() {
         },
         ActionSubmitter::System,
     );
-    let raw = super::encode_paid_canonical_consensus_payload_v1(
-        &envelope,
-        &memory,
-        &mut work,
-        &mut || false,
-        1 << 20,
-    )
-    .unwrap();
+    let mut value = serde_json::to_value(envelope).unwrap();
+    value["body"]["data"]["action"]["data"]["target_agent_id"] = serde_json::Value::Null;
+    let bytes = oasis7_wasm_abi::encode_canonical_cbor(&value).unwrap();
+    let raw = memory
+        .reserve(
+            bytes.capacity(),
+            oasis7_proto::memory_budget::MemoryClass::Ordinary,
+        )
+        .unwrap()
+        .retain(bytes);
     assert!(matches!(
         decode_paid_simulator_catalog_v1(&raw, &memory, &mut work, &mut || false, 1 << 20),
         Err(DecodeError::Invalid)
