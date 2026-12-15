@@ -1,7 +1,7 @@
 //! Same sealed libtest image and an actual Store. The fixture has no
 //! production dispatch path, process quota protocol or execution grant.
 use super::*;
-use oasis7_wasm_abi::{ModuleCallRequest, ModuleLimits};
+use oasis7_wasm_abi::{ModuleCallRequest, ModuleRegistry};
 use oasis7_wasm_executor::{WasmExecutor, WasmExecutorConfig};
 use sha2::{Digest, Sha256};
 use std::{cell::Cell, panic::AssertUnwindSafe, path::Path};
@@ -31,24 +31,20 @@ fn measured() {
         .read_to_end(&mut bytes)
         .unwrap();
     assert!(bytes.len() <= 8 << 20);
-    let (descriptor, wasm): (Vec<u8>, Vec<u8>) = serde_cbor::from_slice(&bytes).unwrap();
+    let (descriptor, request): (Vec<u8>, ModuleCallRequest) =
+        serde_cbor::from_slice(&bytes).unwrap();
     let mut verifier = ActualNativeVerifierV1::default();
     let guard = verifier.before(&descriptor).unwrap();
-    assert_eq!(wasm.as_slice(), wasm_fixture::WASM_EXECUTOR_TEST_MODULE);
-    let request = ModuleCallRequest {
-        module_id: "m.wasm".into(),
-        wasm_hash: hex::encode(Sha256::digest(&wasm)),
-        trace_id: "signed-native-test".into(),
-        entrypoint: "call".into(),
-        input: vec![0],
-        limits: ModuleLimits {
-            max_mem_bytes: 65536,
-            max_gas: 1024,
-            max_output_bytes: 1024,
-            ..Default::default()
-        },
-        wasm_bytes: std::sync::Arc::from(wasm),
-    };
+    assert_eq!(
+        request.wasm_bytes.as_ref(),
+        wasm_fixture::WASM_EXECUTOR_TEST_MODULE
+    );
+    assert_eq!(
+        request.wasm_hash,
+        hex::encode(Sha256::digest(request.wasm_bytes.as_ref()))
+    );
+    assert_eq!(request.limits.max_emits, 2);
+    assert_eq!(request.limits.max_call_rate, 1);
     let executor = WasmExecutor::new_for_bounded_worker_v1(WasmExecutorConfig::default()).unwrap();
     let (output, usage) = executor
         .call_with_trusted_usage_v1(&request, |raw| Ok(raw.to_vec()))
@@ -78,10 +74,29 @@ fn scoped() {
     let (world, anchor) = wasm_fixture::world_and_anchor_with_native(Some(&native));
     let frozen = freeze(&world, &anchor, Some(&native));
     let token = VerifiedFrozenSnapshot::new(&frozen, anchor.authority(), anchor.head()).unwrap();
-    let snapshot: Snapshot =
-        serde_cbor::from_slice(token.bytes_for(frozen.material()).unwrap()).unwrap();
-    let hash = hex::encode(Sha256::digest(wasm_fixture::WASM_EXECUTOR_TEST_MODULE));
-    let wasm = &snapshot.module_artifact_bytes[&hash];
+    let snapshot =
+        oasis7_world_state::codec::snapshot_from_cbor(token.bytes_for(frozen.material()).unwrap())
+            .unwrap();
+    // Resolve bytes and limits from this exact test snapshot. The call itself
+    // is synthetic and is not proof that any production invocation was approved.
+    let registry = &snapshot.module_registry;
+    let version = &registry.active["m.wasm"];
+    let key = ModuleRegistry::record_key("m.wasm", version);
+    let manifest = &registry.records[&key].manifest;
+    assert_eq!(manifest.module_id, "m.wasm");
+    assert_eq!(&manifest.version, version);
+    assert!(manifest.exports.iter().any(|name| name == "call"));
+    let request = ModuleCallRequest {
+        module_id: manifest.module_id.clone(),
+        wasm_hash: manifest.wasm_hash.clone(),
+        trace_id: "signed-native-test".into(),
+        entrypoint: "call".into(),
+        input: vec![0],
+        limits: manifest.limits.clone(),
+        wasm_bytes: std::sync::Arc::from(
+            snapshot.module_artifact_bytes[&manifest.wasm_hash].as_slice(),
+        ),
+    };
     let image = native.components[0].byte_len;
     let memory = MemoryBudget::new(image as usize + (256 << 20), 0).unwrap();
     let fds = || std::fs::read_dir("/proc/self/fd").unwrap().count();
@@ -139,7 +154,7 @@ fn scoped() {
                     match case {
                         Case::Success => {
                             let path = format!("/proc/self/fd/{}", file.as_raw_fd());
-                            let input = serde_cbor::to_vec(&(descriptor, wasm)).unwrap();
+                            let input = serde_cbor::to_vec(&(descriptor, &request)).unwrap();
                             subprocess_for(INVOCATION, Path::new(&path), "measured", &input);
                         }
                         Case::Refusal => return Err(ControlPageError::Invalid("consumer refused")),
