@@ -78,6 +78,21 @@ impl Graph {
         if wire != alias {
             return Err("legacy signed branch changed: Scheduler".into());
         }
+        let intent = session.resolve(
+            "oasis7_client_api::world_service_wire",
+            &syn::parse_quote!(SchedulerIntentV1<#operation>),
+        )?;
+        let intent_alias = session.resolve(
+            "oasis7_client_api::legacy_world_service",
+            &syn::parse_quote!(SchedulerIntentV1),
+        )?;
+        if intent != intent_alias {
+            return Err("legacy scheduler intent alias changed".into());
+        }
+        let ConcreteType::Definition(owner, _) = &intent else {
+            return Err("missing scheduler intent definition".into());
+        };
+        session.verify_zero_revision(owner)?;
         for (variant, ty) in [
             (
                 "AgentChat",
