@@ -92,6 +92,46 @@ fn actual_legacy_signed_feedback_and_delegation_subtrees_roundtrip() {
 }
 
 #[test]
+fn signed_scheduler_rejects_explicit_zero_revision_and_refunds_budget() {
+    use crate::{legacy_world_service::SchedulerIntentV1, world_service::SignedReadRequest};
+    type Signed = SignedReadRequest<SchedulerIntentV1>;
+    let mut signed = <Signed as Fixture>::fixture();
+    signed.request.task_prefix_binding_revision = 0;
+    let mut wire = serde_json::to_value(&signed).unwrap();
+    assert!(
+        wire["request"]
+            .get("task_prefix_binding_revision")
+            .is_none()
+    );
+    let canonical = encode_canonical_cbor(&signed).unwrap();
+    assert_eq!(encode_canonical_cbor(&wire).unwrap(), canonical);
+    wire["request"]["task_prefix_binding_revision"] = serde_json::json!(0);
+    assert_eq!(
+        serde_json::from_value::<Signed>(wire.clone()).unwrap(),
+        signed
+    );
+    let explicit = encode_canonical_cbor(&wire).unwrap();
+    let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+    for (raw, cancel, expected) in [
+        (&explicit, false, DecodeError::Verify),
+        (&canonical, true, DecodeError::Cancelled),
+    ] {
+        let result = decode_budgeted_cbor_root(
+            raw,
+            &memory,
+            &mut allowance(),
+            &mut || cancel,
+            64 << 20,
+            |frame, span| Signed::read_in_frame(frame, span, 0),
+        );
+        assert!(
+            matches!(result, Err(actual) if std::mem::discriminant(&actual) == std::mem::discriminant(&expected))
+        );
+        assert_eq!(memory.used(), 0);
+    }
+}
+
+#[test]
 fn signed_scheduler_roundtrips_all_operations_and_both_revision_encodings() {
     use crate::{
         legacy_world_service::{SchedulerIntentV1, SchedulerOperationV1, WorldServicePayloadV1},
