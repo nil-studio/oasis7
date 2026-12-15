@@ -2890,6 +2890,27 @@ def _ordinary_workspace_prewarm_layout():
 
 def _resolve_ordinary_norm_features(roots, req_features, no_default, layout, *, include_dev=False):
     active = {}
+    root_set = set(roots)
+    cli_pkg_features = {}
+    cli_opt_aliases = {}
+    for feat in req_features:
+        if '/' not in feat:
+            continue
+        lhs, rhs = feat.split('/', 1)
+        if lhs in root_set:
+            if lhs in layout and rhs in layout[lhs]['features']:
+                cli_pkg_features.setdefault(lhs, set()).add(rhs)
+        else:
+            for r in roots:
+                if r not in layout:
+                    continue
+                for alias, dep_name, is_opt, _, _ in layout[r]['norm_deps'] + layout[r]['dev_deps']:
+                    if alias == lhs and dep_name in layout and rhs in layout[dep_name]['features']:
+                        cli_pkg_features.setdefault(dep_name, set()).add(rhs)
+                        if is_opt:
+                            cli_opt_aliases.setdefault(r, set()).add(alias)
+                            if alias in layout[r]['features']:
+                                cli_pkg_features.setdefault(r, set()).add(alias)
 
     def activate(pkg, seeds, enable_default):
         avail = layout[pkg]['features']
@@ -2899,14 +2920,9 @@ def _resolve_ordinary_norm_features(roots, req_features, no_default, layout, *, 
             current = set()
             active[pkg] = current
             changed = True
-        candidates = set(seeds)
+        candidates = set(seeds) | cli_pkg_features.get(pkg, set())
         if enable_default and 'default' in avail:
             candidates.add('default')
-        for feat in req_features:
-            if '/' in feat:
-                owner, name = feat.split('/', 1)
-                if owner == pkg and name in avail:
-                    candidates.add(name)
         pending = [name for name in candidates if name in avail and name not in current]
         for name in pending:
             current.add(name)
@@ -2940,7 +2956,7 @@ def _resolve_ordinary_norm_features(roots, req_features, no_default, layout, *, 
         progressed = False
         for pkg, enabled in list(active.items()):
             avail = layout[pkg]['features']
-            opt_enabled = set()
+            opt_enabled = set(cli_opt_aliases.get(pkg, ()))
             subfeats = {}
             for feat in enabled:
                 for token in avail.get(feat, ()):
@@ -3196,6 +3212,44 @@ def ordinary_non_runtime_target_libtest_prewarm_args(args, *, layout=None):
     return out
 
 
+def _enabled_optional_dep_aliases(pkg, enabled_features, layout):
+    avail = layout[pkg]['features']
+    opt = set()
+    for feat in enabled_features:
+        for token in avail.get(feat, ()):
+            if token.startswith('dep:'):
+                opt.add(token.removeprefix('dep:'))
+            elif '/' in token:
+                lhs = token.split('/', 1)[0]
+                if not lhs.endswith('?'):
+                    opt.add(lhs)
+    return opt
+
+
+def _cargo_addressable_shard_qualifiers(shard_roots, cur_active, layout):
+    """Map workspace package -> CLI --features LHS addressable from shard_roots without activating disabled optional deps."""
+    root_set = set(shard_roots)
+    qualifiers = {pkg: pkg for pkg in shard_roots if pkg in layout}
+    alias_bindings = {}
+    for root_pkg in shard_roots:
+        if root_pkg not in layout:
+            continue
+        opt_enabled = _enabled_optional_dep_aliases(
+            root_pkg, cur_active.get(root_pkg, set()), layout)
+        for alias, dep_name, is_opt, _, _ in (
+                layout[root_pkg]['norm_deps'] + layout[root_pkg]['dev_deps']):
+            if alias in root_set:
+                continue
+            safe = (dep_name in layout) and (not is_opt or alias in opt_enabled)
+            alias_bindings.setdefault(alias, []).append((dep_name, safe))
+    for alias in sorted(alias_bindings):
+        entries = alias_bindings[alias]
+        targets = {dep_name for dep_name, _ in entries}
+        if len(targets) == 1 and all(safe for _, safe in entries):
+            qualifiers.setdefault(next(iter(targets)), alias)
+    return qualifiers
+
+
 def split_ordinary_candidate_variants(variants, candidate_shard, *, layout=None):
     """Partition ordinary build variants into disjoint runtime vs workspace candidate shards."""
     if candidate_shard not in ORDINARY_CANDIDATE_SHARDS:
@@ -3223,25 +3277,46 @@ def split_ordinary_candidate_variants(variants, candidate_shard, *, layout=None)
                 continue
             active_full = _resolve_ordinary_norm_features(
                 roots, req_features, no_default, layout, include_dev=True)
+            base_active = _resolve_ordinary_norm_features(
+                shard_roots, [], no_default, layout, include_dev=True)
+            base_qual = _cargo_addressable_shard_qualifiers(shard_roots, base_active, layout)
+            lhs_to_pkg = {alias: pkg for pkg, alias in base_qual.items()}
             shard_req = []
             for feat in req_features:
                 if '/' in feat:
-                    owner, name = feat.split('/', 1)
-                    if owner in shard_roots and name in layout[owner]['features'] and feat not in shard_req:
+                    lhs, rhs = feat.split('/', 1)
+                    target_pkg = lhs_to_pkg.get(lhs)
+                    if (target_pkg is not None
+                            and rhs in layout[target_pkg]['features']
+                            and feat not in shard_req):
                         shard_req.append(feat)
                 elif any(feat in layout[pkg]['features'] for pkg in shard_roots) and feat not in shard_req:
                     shard_req.append(feat)
             while True:
                 cur_active = _resolve_ordinary_norm_features(
                     shard_roots, shard_req, no_default, layout, include_dev=True)
+                qualifiers = _cargo_addressable_shard_qualifiers(shard_roots, cur_active, layout)
+                ordered_pkgs = [pkg for pkg in shard_roots if pkg in cur_active] + [
+                    pkg for pkg in sorted(cur_active) if pkg not in shard_roots
+                ]
                 added = False
-                for pkg in sorted(cur_active):
-                    for feat in sorted(active_full.get(pkg, set()) - cur_active[pkg]):
+                for pkg in ordered_pkgs:
+                    lhs = qualifiers.get(pkg)
+                    if lhs is None:
+                        continue
+                    missing = active_full.get(pkg, set()) - cur_active[pkg]
+                    ordered_feats = (['default'] if 'default' in missing else []) + sorted(
+                        f for f in missing if f != 'default'
+                    )
+                    for feat in ordered_feats:
                         if feat in layout[pkg]['features']:
-                            qualified = f'{pkg}/{feat}'
+                            qualified = f'{lhs}/{feat}'
                             if qualified not in shard_req:
                                 shard_req.append(qualified)
                                 added = True
+                                break
+                    if added:
+                        break
                 if not added:
                     break
             shard_bins = [

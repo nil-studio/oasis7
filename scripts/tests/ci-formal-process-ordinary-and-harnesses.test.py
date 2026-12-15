@@ -1977,6 +1977,97 @@ class OrdinaryCandidateShardingAndSlowTailTests(unittest.TestCase):
                     self.assertTrue(rows)
                     self.assertTrue(all(r['passed'] for r in rows))
 
+    def test_candidate_shard_split_addresses_transitive_features_only_through_cargo_roots_and_direct_deps(self):
+        rt_pkg = artifacts._DEFAULT_SCOPE_CONFIG['ordinary_runtime_observer_package']
+        with tempfile.TemporaryDirectory(prefix='o7-cand-trans-') as tmp:
+            root = Path(tmp).resolve()
+            pkgs = [rt_pkg, 'host_pkg', 'wasm_exec', 'world_inc', 'opt_side']
+            (root / 'Cargo.toml').write_text(
+                '[workspace]\nresolver = "2"\nmembers = ['
+                + ', '.join(f'"{p}"' for p in pkgs)
+                + ']\n'
+            )
+            for p in pkgs:
+                (root / p / 'src').mkdir(parents=True)
+            (root / 'wasm_exec/Cargo.toml').write_text(
+                '[package]\nname = "wasm_exec"\nversion = "0.1.0"\nedition = "2021"\n'
+                '[features]\nwasmtime = []\n'
+            )
+            (root / 'wasm_exec/src/lib.rs').write_text(
+                '#[cfg(feature = "wasmtime")]\npub fn engine_ready() -> bool { true }\n'
+                '#[cfg(not(feature = "wasmtime"))]\npub fn engine_ready() -> bool { false }\n'
+            )
+            (root / 'world_inc/Cargo.toml').write_text(
+                '[package]\nname = "world_inc"\nversion = "0.1.0"\nedition = "2021"\n'
+                '[features]\ntest-support = []\n'
+            )
+            (root / 'world_inc/src/lib.rs').write_text(
+                'pub fn inc_base() -> u32 { 3 }\n'
+                '#[cfg(feature = "test-support")]\npub fn inc_test_only() -> u32 { 9 }\n'
+            )
+            (root / 'opt_side/Cargo.toml').write_text(
+                '[package]\nname = "opt_side"\nversion = "0.1.0"\nedition = "2021"\n'
+                '[features]\nside_feat = []\n'
+            )
+            (root / 'opt_side/src/lib.rs').write_text('')
+            (root / rt_pkg / 'Cargo.toml').write_text(
+                f'[package]\nname = "{rt_pkg}"\nversion = "0.1.0"\nedition = "2021"\n'
+                '[dependencies]\n'
+                'wasm_exec = { path = "../wasm_exec" }\n'
+                'world_inc = { path = "../world_inc" }\n'
+                'opt_side = { path = "../opt_side" }\n'
+                '[dev-dependencies]\n'
+                'world_inc = { path = "../world_inc", features = ["test-support"] }\n'
+                'opt_side = { path = "../opt_side", features = ["side_feat"] }\n'
+                '[features]\n'
+                'default = ["wasmtime"]\n'
+                'wasmtime = ["wasm_exec/wasmtime"]\n'
+                'test_tier_required = []\n'
+                'test-support = []\n'
+            )
+            (root / rt_pkg / 'src/lib.rs').write_text(
+                'pub fn rt_engine() -> bool { wasm_exec::engine_ready() }\n'
+                '#[test]\nfn rt_uses_dev_inc() { assert_eq!(world_inc::inc_test_only(), 9); }\n'
+            )
+            # host_pkg depends on rt_pkg with default-features = false (and has an unactivated optional dep on opt_side),
+            # and does NOT directly depend on wasm_exec or world_inc.
+            (root / 'host_pkg/Cargo.toml').write_text(
+                '[package]\nname = "host_pkg"\nversion = "0.1.0"\nedition = "2021"\n'
+                '[dependencies]\n'
+                f'{rt_pkg} = {{ path = "../{rt_pkg}", default-features = false }}\n'
+                'opt_side = { path = "../opt_side", optional = true }\n'
+                '[dev-dependencies]\n'
+                f'{rt_pkg} = {{ path = "../{rt_pkg}", default-features = false, features = ["test-support"] }}\n'
+                '[features]\n'
+                'test_tier_required = []\n'
+            )
+            (root / 'host_pkg/src/lib.rs').write_text(
+                '#[cfg(feature = "opt_side")]\ncompile_error!("must not activate disabled optional dep opt_side!");\n'
+                f'#[test]\nfn host_sees_unified_wasmtime() {{ assert!({rt_pkg}::rt_engine()); }}\n'
+            )
+            subprocess.run(['cargo', 'generate-lockfile', '--offline'], cwd=root, check=True)
+            with patch.object(artifacts, 'ROOT', root):
+                layout = artifacts._ordinary_workspace_prewarm_layout()
+                feats = [f'{rt_pkg}/test_tier_required', 'host_pkg/test_tier_required']
+                raw_args = ['test', '-p', rt_pkg, '-p', 'host_pkg', '--tests', '--features', ','.join(feats), '--no-run']
+                ws_variants = artifacts.split_ordinary_candidate_variants(
+                    [('required', raw_args, feats)], 'workspace', layout=layout)
+                self.assertEqual(len(ws_variants), 1)
+                _, ws_args, _ = ws_variants[0]
+                feat_csv = ws_args[ws_args.index('--features') + 1]
+                ws_feats = feat_csv.split(',')
+                self.assertIn(f'{rt_pkg}/default', ws_feats)
+                self.assertNotIn('wasm_exec/wasmtime', ws_feats)
+                self.assertNotIn('world_inc/test-support', ws_feats)
+                self.assertNotIn('opt_side/side_feat', ws_feats)
+                # Real Cargo 1.96 must accept and execute the workspace shard command AND pass host_sees_unified_wasmtime!
+                subprocess.run(['cargo', *ws_args, '--offline'], cwd=root, check=True, capture_output=True)
+                test_run = subprocess.run(
+                    ['cargo', *(t for t in ws_args if t != '--no-run'), '--offline'],
+                    cwd=root, check=True, capture_output=True, text=True,
+                )
+                self.assertIn('host_sees_unified_wasmtime ... ok', test_run.stdout)
+
     def test_wait_ordinary_candidate_shard_polls_and_enforces_security_invariants(self):
         base_env = {
             'GITHUB_TOKEN': 'ghs_test_token_123',
