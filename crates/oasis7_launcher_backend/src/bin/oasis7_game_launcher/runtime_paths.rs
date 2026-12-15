@@ -149,3 +149,11 @@ fn find_on_path(file_name: &OsStr) -> Option<PathBuf> {
     }
     None
 }
+
+pub(super) fn resolve_local_server_binary() -> Result<PathBuf, String> {
+    resolve_binary_from_env_or_path(
+        "OASIS7_LOCAL_SERVER_BIN",
+        "oasis7_local_server",
+        "failed to locate packaged oasis7_local_server; set",
+    )
+}

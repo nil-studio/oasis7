@@ -110,6 +110,32 @@ class AdmissionTests(unittest.TestCase):
         self.api.request.assert_not_called()
         self.api.list_caches.assert_not_called()
 
+    def test_full_core_exact_main_inventory_and_capacity(self):
+        namespace, workflow, job = admission.FAMILIES['full-regression']
+        key = 'v0-rust-' + namespace + '-Linux-x64-01234567-abcdef01'
+        self.run['path'] = workflow
+        env = self.environment | {
+            'GITHUB_JOB': job, 'GITHUB_WORKFLOW_REF': f'nil-studio/oasis7/{workflow}@refs/heads/main',
+            'INPUT_SHARED-KEY': namespace, 'INPUT_CACHE-PROVIDER': 'github',
+            'OASIS7_DEPENDENCY_CACHE_FAMILY': 'full-regression', 'OASIS7_FULL_SHARD': 'core',
+            'STATE_RUST_CACHE_CONFIG': json.dumps({'cacheKey': key})}
+        check = lambda **changes: admission.check_archive(self.archive, env | changes, self.api)
+        self.assertTrue(check()['allowed'])
+        for shard in ('support', 'wasmtime', ''):
+            self.assertFalse(check(OASIS7_FULL_SHARD=shard)['allowed'])
+        self.assertFalse(check(GITHUB_JOB='candidate-full-regression')['allowed'])
+        self.assertFalse(check(STATE_RUST_CACHE_CONFIG='{}')['allowed'])
+        self.assertFalse(check(GITHUB_SHA='a'*40)['allowed'])
+        self.api.list_caches.return_value = [self.entry(801)]
+        self.assertEqual(check()['reason'], 'ordinary workspace headroom')
+        row = self.entry(50, key=key, ref='refs/heads/main')
+        for change in ({'ref': 'refs/pull/1/merge'}, {'key': key+'-other'}, {'size_in_bytes': 0}):
+            self.api.list_caches.return_value = [row | change]
+            self.assertIsNone(admission.full_entry(env, self.api))
+        self.api.list_caches.return_value = [row]
+        self.assertFalse(check()['allowed'])
+        self.assertEqual(admission.confirm_full(env, self.api), 0)
+
     def test_final_compressed_bytes_count_every_family_and_ref(self):
         self.api.list_caches.return_value = [self.entry(800)]
         result = admission.check_archive(self.archive, self.environment, self.api)

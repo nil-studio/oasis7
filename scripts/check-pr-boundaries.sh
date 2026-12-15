@@ -391,6 +391,470 @@ sys.exit(0)
 ' "$base_rev" "$head_rev"
 }
 
+is_surface4_dual_write_sync_only_change() {
+  local target_path="$1"
+  local slice_type="$2"
+  local base_rev="$3"
+  local head_rev="$4"
+  case "$slice_type" in
+    Dark|Adapter|Cutover|Bugfix|Chore) ;;
+    *) return 1 ;;
+  esac
+  case "$target_path" in
+    scripts/ci-required-scope.json|scripts/cargo-dev-architecture.json|scripts/ci-tests.sh) ;;
+    *) return 1 ;;
+  esac
+  command -v python3 >/dev/null 2>&1 || return 1
+  python3 -I -c '
+import copy
+import hashlib
+import json
+import re
+import subprocess
+import sys
+
+try:
+    import tomllib
+except ModuleNotFoundError:
+    sys.exit(1)
+
+MAX_BLOB_BYTES = 4_194_304
+HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+CRATE_DIR_RE = re.compile(r"^crates/[a-z0-9_]+$")
+PKG_NAME_RE = re.compile(r"^[a-z0-9_]+$")
+CI_TESTS_PKG_LINE_RE = re.compile(r"^    -p ([a-z0-9_]+) \\$")
+
+
+def _reject_nonfinite(_token: str):
+    raise ValueError("non-finite JSON constant forbidden")
+
+
+def _json_exact_equal(a, b) -> bool:
+    if type(a) is not type(b):
+        return False
+    if type(a) is dict:
+        if a.keys() != b.keys():
+            return False
+        return all(_json_exact_equal(a[k], b[k]) for k in a)
+    if type(a) is list:
+        if len(a) != len(b):
+            return False
+        return all(_json_exact_equal(x, y) for x, y in zip(a, b))
+    return a == b
+
+
+def _load_blob_bytes(rev: str, rel_path: str, allowed_modes: tuple[str, ...]) -> bytes:
+    ls_proc = subprocess.run(
+        ["git", "ls-tree", "-z", rev, "--", rel_path],
+        check=True,
+        capture_output=True,
+    )
+    entries = [e for e in ls_proc.stdout.split(b"\x00") if e]
+    if len(entries) != 1:
+        raise ValueError("missing or ambiguous path")
+    header, sep, path_bytes = entries[0].partition(b"\t")
+    if not sep or path_bytes != rel_path.encode("utf-8"):
+        raise ValueError("unexpected ls-tree path")
+    parts = header.decode("ascii", errors="strict").split(" ")
+    if len(parts) != 3:
+        raise ValueError("unexpected ls-tree header")
+    mode, obj_type, blob_sha = parts
+    if mode not in allowed_modes or obj_type != "blob":
+        raise ValueError("disallowed git entry mode or type")
+    blob_proc = subprocess.run(
+        ["git", "cat-file", "blob", blob_sha],
+        check=True,
+        capture_output=True,
+    )
+    if len(blob_proc.stdout) > MAX_BLOB_BYTES or b"\x00" in blob_proc.stdout:
+        raise ValueError("blob exceeds cap or contains NUL")
+    return blob_proc.stdout
+
+
+def _no_dup_object_pairs(pairs: list[tuple[str, object]]) -> dict:
+    obj = {}
+    for k, v in pairs:
+        if k in obj:
+            raise ValueError(f"duplicate JSON key forbidden: {k}")
+        obj[k] = v
+    return obj
+
+
+def _load_json_dict(rev: str, rel_path: str) -> dict:
+    raw = _load_blob_bytes(rev, rel_path, ("100644",)).decode("utf-8", errors="strict")
+    doc = json.loads(raw, parse_constant=_reject_nonfinite, object_pairs_hook=_no_dup_object_pairs)
+    if type(doc) is not dict:
+        raise ValueError("expected JSON object")
+    return doc
+
+
+def _changed_paths(base_rev: str, head_rev: str) -> set[str]:
+    proc = subprocess.run(
+        ["git", "-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", "-z", f"{base_rev}...{head_rev}"],
+        check=True,
+        capture_output=True,
+    )
+    return {raw.decode("utf-8", errors="strict") for raw in proc.stdout.split(b"\x00") if raw}
+
+
+def _newly_added_workspace_pkgs(base_rev: str, head_rev: str) -> set[str]:
+    try:
+        base_root = tomllib.loads(_load_blob_bytes(base_rev, "Cargo.toml", ("100644",)).decode("utf-8", errors="strict"))
+        head_root = tomllib.loads(_load_blob_bytes(head_rev, "Cargo.toml", ("100644",)).decode("utf-8", errors="strict"))
+    except Exception:
+        return set()
+    base_ws = base_root.get("workspace")
+    head_ws = head_root.get("workspace")
+    if type(base_ws) is not dict or type(head_ws) is not dict:
+        return set()
+    base_members = base_ws.get("members")
+    head_members = head_ws.get("members")
+    if type(base_members) is not list or type(head_members) is not list:
+        return set()
+    if not all(type(x) is str for x in base_members) or not all(type(x) is str for x in head_members):
+        return set()
+    base_pkg_names: set[str] = set()
+    for bm in base_members:
+        base_pkg_names.add(bm.rsplit("/", 1)[-1])
+        try:
+            bm_toml = tomllib.loads(_load_blob_bytes(base_rev, f"{bm}/Cargo.toml", ("100644",)).decode("utf-8", errors="strict"))
+            bm_pkg = bm_toml.get("package")
+            if type(bm_pkg) is dict and type(bm_pkg.get("name")) is str:
+                base_pkg_names.add(bm_pkg["name"])
+        except Exception:
+            pass
+    added_dirs = set(head_members) - set(base_members)
+    new_pkgs: set[str] = set()
+    for member_dir in added_dirs:
+        if not CRATE_DIR_RE.fullmatch(member_dir):
+            continue
+        expected_pkg = member_dir.removeprefix("crates/")
+        if not expected_pkg.startswith("oasis7_") or expected_pkg in base_pkg_names:
+            continue
+        manifest_rel = f"{member_dir}/Cargo.toml"
+        ls_base = subprocess.run(["git", "ls-tree", "-z", base_rev, "--", manifest_rel], check=True, capture_output=True)
+        if any(ls_base.stdout.split(b"\x00")):
+            continue
+        try:
+            pkg_toml = tomllib.loads(_load_blob_bytes(head_rev, manifest_rel, ("100644",)).decode("utf-8", errors="strict"))
+        except Exception:
+            continue
+        pkg_tbl = pkg_toml.get("package")
+        if (
+            type(pkg_tbl) is dict
+            and type(pkg_tbl.get("name")) is str
+            and pkg_tbl["name"] == expected_pkg
+            and PKG_NAME_RE.fullmatch(pkg_tbl["name"])
+        ):
+            new_pkgs.add(pkg_tbl["name"])
+    return new_pkgs
+
+
+def _is_unprivileged_new_pkg_capability(entry) -> bool:
+    if type(entry) is not dict:
+        return False
+    if entry.get("full_tier_requires_host_docker") is True:
+        return False
+    if bool(entry.get("host_docker_wasm_fixtures")):
+        return False
+    sp = entry.get("support_profile")
+    if sp is not None:
+        if type(sp) is not dict or sp.get("requires_host_runner") is True:
+            return False
+    return True
+
+
+def _is_additive_subsequence(base_items: list, head_items: list, is_allowed_added) -> tuple[bool, bool]:
+    bi = 0
+    added = False
+    for h_item in head_items:
+        if bi < len(base_items) and _json_exact_equal(h_item, base_items[bi]):
+            bi += 1
+        else:
+            if not is_allowed_added(h_item):
+                return False, False
+            added = True
+    return bi == len(base_items), added
+
+
+def _verify_scope_json(base_rev: str, head_rev: str, slice_type: str) -> bool:
+    base_doc = _load_json_dict(base_rev, "scripts/ci-required-scope.json")
+    head_doc = _load_json_dict(head_rev, "scripts/ci-required-scope.json")
+    changed = _changed_paths(base_rev, head_rev)
+    new_pkgs = _newly_added_workspace_pkgs(base_rev, head_rev)
+    norm_base = copy.deepcopy(base_doc)
+    norm_head = copy.deepcopy(head_doc)
+    synced = False
+
+    def _verify_pin(rel_path: str, old_sha, new_sha) -> bool:
+        if type(rel_path) is not str or type(old_sha) is not str or type(new_sha) is not str:
+            raise ValueError("invalid pin types")
+        if old_sha == new_sha:
+            return False
+        if not HEX64_RE.fullmatch(new_sha) or rel_path not in changed:
+            raise ValueError("pin update without matching modified target")
+        actual = hashlib.sha256(_load_blob_bytes(head_rev, rel_path, ("100644", "100755"))).hexdigest()
+        if actual != new_sha:
+            raise ValueError("forged pin sha256")
+        return True
+
+    for list_key, path_field, sha_field in (
+        ("generated_inputs", "producer", "producer_sha256"),
+        ("reviewed_member_build_scripts", "script", "sha256"),
+    ):
+        b_list = norm_base.get(list_key)
+        h_list = norm_head.get(list_key)
+        if type(b_list) is list and type(h_list) is list and len(b_list) == len(h_list):
+            for b_item, h_item in zip(b_list, h_list):
+                if type(b_item) is dict and type(h_item) is dict and b_item.get(path_field) == h_item.get(path_field):
+                    if sha_field in b_item and sha_field in h_item:
+                        if _verify_pin(b_item[path_field], b_item[sha_field], h_item[sha_field]):
+                            h_item[sha_field] = b_item[sha_field]
+                            synced = True
+
+    b_sc = norm_base.get("ordinary_scale_contract")
+    h_sc = norm_head.get("ordinary_scale_contract")
+    if type(b_sc) is dict and type(h_sc) is dict:
+        b_anc = b_sc.get("anchors")
+        h_anc = h_sc.get("anchors")
+        if type(b_anc) is dict and type(h_anc) is dict and b_anc.keys() == h_anc.keys():
+            for rel in list(b_anc.keys()):
+                if _verify_pin(rel, b_anc[rel], h_anc[rel]):
+                    h_anc[rel] = b_anc[rel]
+                    synced = True
+
+    b_fc = norm_base.get("ordinary_fast_support_contracts")
+    h_fc = norm_head.get("ordinary_fast_support_contracts")
+    if type(b_fc) is list and type(h_fc) is list and len(b_fc) == len(h_fc):
+        for b_c, h_c in zip(b_fc, h_fc):
+            if type(b_c) is dict and type(h_c) is dict:
+                b_cal = b_c.get("callers")
+                h_cal = h_c.get("callers")
+                if type(b_cal) is dict and type(h_cal) is dict and b_cal.keys() == h_cal.keys():
+                    for rel in list(b_cal.keys()):
+                        if _verify_pin(rel, b_cal[rel], h_cal[rel]):
+                            h_cal[rel] = b_cal[rel]
+                            synced = True
+
+    if new_pkgs:
+        for map_key in ("package_capabilities", "package_groups"):
+            b_map = norm_base.get(map_key)
+            h_map = norm_head.get(map_key)
+            if type(b_map) is dict and type(h_map) is dict:
+                added_keys = set(h_map.keys()) - set(b_map.keys())
+                if added_keys and added_keys <= new_pkgs and set(b_map.keys()) <= set(h_map.keys()):
+                    if map_key == "package_capabilities" and not all(
+                        _is_unprivileged_new_pkg_capability(h_map[k]) for k in added_keys
+                    ):
+                        return False
+                    for k in added_keys:
+                        del h_map[k]
+                    synced = True
+        for pkg_list_key in ("oasis7_required_packages", "native_default_test_packages"):
+            b_pkgs = norm_base.get(pkg_list_key)
+            h_pkgs = norm_head.get(pkg_list_key)
+            if type(b_pkgs) is list and type(h_pkgs) is list and not _json_exact_equal(b_pkgs, h_pkgs):
+                ok_sub, did_add = _is_additive_subsequence(
+                    b_pkgs, h_pkgs, lambda item: type(item) is str and item in new_pkgs
+                )
+                if not ok_sub:
+                    return False
+                if did_add:
+                    norm_head[pkg_list_key] = list(b_pkgs)
+                    synced = True
+
+    if slice_type == "Chore":
+        if type(norm_base.get("ordinary_harness_costs")) is dict and type(norm_head.get("ordinary_harness_costs")) is dict:
+            if not _json_exact_equal(norm_base["ordinary_harness_costs"], norm_head["ordinary_harness_costs"]):
+                norm_head["ordinary_harness_costs"] = copy.deepcopy(norm_base["ordinary_harness_costs"])
+                synced = True
+
+    return synced and _json_exact_equal(norm_base, norm_head)
+
+
+_FEATURE_FACT_LENS = {
+    "feature": 4,
+    "feature-token": 5,
+    "internal-optional": 8,
+    "internal-no-default": 8,
+    "internal-dependency-feature": 9,
+}
+_FP_ENTRY_KEYS = {"fact", "state", "reason", "owner_role", "issue", "exit_condition"}
+_FP_META_KEYS = ("reason", "owner_role", "issue", "exit_condition")
+
+
+def _parse_feature_policy_entries(fp_doc):
+    if (
+        type(fp_doc) is not dict
+        or fp_doc.keys() != {"revision", "entries"}
+        or type(fp_doc["revision"]) is not int
+        or fp_doc["revision"] != 1
+        or type(fp_doc["entries"]) is not list
+    ):
+        return None
+    by_fact = {}
+    for entry in fp_doc["entries"]:
+        if (
+            type(entry) is not dict
+            or entry.keys() != _FP_ENTRY_KEYS
+            or entry["state"] not in ("active", "pending")
+            or type(entry["issue"]) is not int
+            or entry["issue"] <= 0
+            or any(type(entry[k]) is not str or not entry[k].strip() for k in ("reason", "owner_role", "exit_condition"))
+        ):
+            return None
+        fact_raw = entry["fact"]
+        if (
+            type(fact_raw) is not list
+            or not fact_raw
+            or any(type(v) is not str or not v or "*" in v for v in fact_raw)
+            or _FEATURE_FACT_LENS.get(fact_raw[0]) != len(fact_raw)
+        ):
+            return None
+        manifest_idxs = (2,) if fact_raw[0] in ("feature", "feature-token") else (2, 4)
+        for idx in manifest_idxs:
+            m_path = fact_raw[idx]
+            parts = m_path.split("/")
+            if (
+                m_path.startswith("/")
+                or "\\" in m_path
+                or parts[-1] != "Cargo.toml"
+                or any(not p or p in (".", "..") for p in parts)
+            ):
+                return None
+        fact = tuple(fact_raw)
+        if fact in by_fact:
+            return None
+        by_fact[fact] = entry
+    return by_fact
+
+
+def _fact_manifest_changed(fact, changed_set: set[str]) -> bool:
+    if "Cargo.toml" in changed_set or fact[2] in changed_set:
+        return True
+    if len(fact) in (8, 9) and fact[4] in changed_set:
+        return True
+    return False
+
+
+def _verify_feature_policy_sync(b_fp, h_fp, changed_set: set[str]) -> bool:
+    base_by_fact = _parse_feature_policy_entries(b_fp)
+    head_by_fact = _parse_feature_policy_entries(h_fp)
+    if base_by_fact is None or head_by_fact is None:
+        return False
+    if head_by_fact.keys() - base_by_fact.keys():
+        return False
+    did_transition = False
+    for fact in base_by_fact.keys() - head_by_fact.keys():
+        if base_by_fact[fact]["state"] != "active" or not _fact_manifest_changed(fact, changed_set):
+            return False
+        did_transition = True
+    for fact in base_by_fact.keys() & head_by_fact.keys():
+        b_entry = base_by_fact[fact]
+        h_entry = head_by_fact[fact]
+        if _json_exact_equal(b_entry, h_entry):
+            continue
+        if (
+            b_entry["state"] == "pending"
+            and h_entry["state"] == "active"
+            and all(_json_exact_equal(b_entry[k], h_entry[k]) for k in _FP_META_KEYS)
+            and _fact_manifest_changed(fact, changed_set)
+        ):
+            did_transition = True
+            continue
+        return False
+    return did_transition
+
+
+def _verify_arch_json(base_rev: str, head_rev: str) -> bool:
+    new_pkgs = _newly_added_workspace_pkgs(base_rev, head_rev)
+    changed_set = set(_changed_paths(base_rev, head_rev))
+    base_doc = _load_json_dict(base_rev, "scripts/cargo-dev-architecture.json")
+    head_doc = _load_json_dict(head_rev, "scripts/cargo-dev-architecture.json")
+    if _json_exact_equal(base_doc, head_doc):
+        return False
+    norm_base = copy.deepcopy(base_doc)
+    norm_head = copy.deepcopy(head_doc)
+    synced = False
+
+    b_fp = norm_base.get("feature_policy")
+    h_fp = norm_head.get("feature_policy")
+    if not _json_exact_equal(b_fp, h_fp):
+        if not _verify_feature_policy_sync(b_fp, h_fp, changed_set):
+            return False
+        norm_head["feature_policy"] = copy.deepcopy(b_fp)
+        synced = True
+
+    if new_pkgs:
+        b_rules = norm_base.get("rules")
+        h_rules = norm_head.get("rules")
+        if type(b_rules) is list and type(h_rules) is list and len(b_rules) == len(h_rules):
+            for b_rule, h_rule in zip(b_rules, h_rules):
+                if type(b_rule) is dict and type(h_rule) is dict:
+                    b_forb = b_rule.get("forbidden")
+                    h_forb = h_rule.get("forbidden")
+                    if type(b_forb) is list and type(h_forb) is list and not _json_exact_equal(b_forb, h_forb):
+                        ok_sub, did_add = _is_additive_subsequence(
+                            b_forb,
+                            h_forb,
+                            lambda item: type(item) is dict and item.keys() == {"name"} and type(item.get("name")) is str and item["name"] in new_pkgs,
+                        )
+                        if not ok_sub:
+                            return False
+                        if did_add:
+                            h_rule["forbidden"] = copy.deepcopy(b_forb)
+                            synced = True
+
+    return synced and _json_exact_equal(norm_base, norm_head)
+
+
+def _verify_ci_tests_sh(base_rev: str, head_rev: str) -> bool:
+    new_pkgs = _newly_added_workspace_pkgs(base_rev, head_rev)
+    if not new_pkgs:
+        return False
+    base_txt = _load_blob_bytes(base_rev, "scripts/ci-tests.sh", ("100755", "100644")).decode("utf-8", errors="strict")
+    head_txt = _load_blob_bytes(head_rev, "scripts/ci-tests.sh", ("100755",)).decode("utf-8", errors="strict")
+    marker = "run_oasis7_workspace_support_crate_tests() {\n"
+    if base_txt.count(marker) != 1 or head_txt.count(marker) != 1:
+        return False
+    b_pre, b_rest = base_txt.split(marker, 1)
+    h_pre, h_rest = head_txt.split(marker, 1)
+    if b_pre != h_pre or "\n}\n" not in b_rest or "\n}\n" not in h_rest:
+        return False
+    b_body, b_post = b_rest.split("\n}\n", 1)
+    h_body, h_post = h_rest.split("\n}\n", 1)
+    if b_post != h_post:
+        return False
+    b_lines = b_body.splitlines()
+    h_lines = h_body.splitlines()
+    bi = 0
+    added = 0
+    for hl in h_lines:
+        if bi < len(b_lines) and hl == b_lines[bi]:
+            bi += 1
+        else:
+            m = CI_TESTS_PKG_LINE_RE.fullmatch(hl)
+            if not m or m.group(1) not in new_pkgs:
+                return False
+            added += 1
+    return bi == len(b_lines) and added > 0
+
+
+try:
+    target, sl, b_rev, h_rev = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+    ok = False
+    if target == "scripts/ci-required-scope.json":
+        ok = _verify_scope_json(b_rev, h_rev, sl)
+    elif target == "scripts/cargo-dev-architecture.json":
+        ok = _verify_arch_json(b_rev, h_rev)
+    elif target == "scripts/ci-tests.sh":
+        ok = _verify_ci_tests_sh(b_rev, h_rev)
+    sys.exit(0 if ok else 1)
+except Exception:
+    sys.exit(1)
+' "$target_path" "$slice_type" "$base_rev" "$head_rev"
+}
+
 classify_ci_control_plane_surface() {
   local path="$1"
   local slice_type="${2:-}"
@@ -411,15 +875,21 @@ classify_ci_control_plane_surface() {
     ci|ci/RELEASE_MANIFEST.json|ci/*)
       echo "surface-3:policy-static-lock"
       ;;
-    scripts/plan-rust-required-scope.py|\
     scripts/ci-required-scope.json|\
-    scripts/cargo-dev-architecture.py|\
     scripts/cargo-dev-architecture.json|\
+    scripts/ci-tests.sh)
+      if is_surface4_dual_write_sync_only_change "$path" "$slice_type" "$MERGE_BASE" "$HEAD_REF"; then
+        echo ""
+      else
+        echo "surface-4:frozen-ci-engine-entrypoints"
+      fi
+      ;;
+    scripts/plan-rust-required-scope.py|\
+    scripts/cargo-dev-architecture.py|\
     scripts/ci-workspace-cache.py|\
     scripts/ci-test-artifacts.py|\
     scripts/ci-required-result.py|\
     scripts/ci-full-result.py|\
-    scripts/ci-tests.sh|\
     scripts/ci-python-control-contracts.py|\
     scripts/check-ci-scope-paths.py|\
     scripts/check-local.py|\

@@ -74,7 +74,7 @@
 ## 4. Technical Specifications
 - Architecture Overview: headless-runtime 作为无界面运行链路，连接 runtime/p2p 能力，支持生产运维，强调协议一致性与可恢复性。
 - Integration Points:
-  - 旧 Viewer 兼容认证通道：`crates/oasis7_proto/src/viewer.rs` 的 `PlayerAuthProof`、`crates/oasis7_chain_runtime/src/viewer/auth.rs`、`crates/oasis7_client_api/src/viewer_auth.rs`、simulator live auth 路由与 `WorldModel.player_auth_last_nonce`（仍用于现有兼容入口，不得删除防重放约束）。
+  - 旧 Viewer 兼容认证通道：`crates/oasis7_proto/src/viewer.rs` 的 `PlayerAuthProof`、`crates/oasis7_legacy_viewer_host/src/viewer/auth.rs`、`crates/oasis7_client_api/src/viewer_auth.rs`、simulator live auth 路由与 `WorldModel.player_auth_last_nonce`（仍用于现有兼容入口，不得删除防重放约束）。
   - Stage S1 公共意图认证与准入：新 Stage S1 消费者转由主责 Runtime / World Service 合同定义，见 `crates/oasis7_world_service/src/orthogonal_auth.rs` 与 `doc/world-runtime/design.md`（不据此宣称新入口已默认切流）。
   - `doc/world-runtime/runtime/runtime-storage-footprint-governance.prd.md` 的 checkpoint、replay、retention 与 GC 合同。
   - `testing-manual.md`

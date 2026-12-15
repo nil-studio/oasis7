@@ -263,3 +263,29 @@ impl<'a> MailboxCursor<'a> {
         Ok(value)
     }
 }
+impl MailboxDelta {
+    pub(super) fn prepare_handoff(
+        mut self,
+        prefix: usize,
+        prior: usize,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+    ) -> Result<(VecDeque<DomainEvent>, MemoryReservation, MemoryReservation)> {
+        self.check(ctx)?;
+        let count = add(prefix, self.values.len())?;
+        ctx.charge_work(
+            amount(count)?,
+            amount(mul(count, size_of::<DomainEvent>())?)?,
+        )?;
+        if let Some((mut buffer, fee)) = self.event_capacity(count, maximum, ctx)? {
+            buffer.append(&mut self.values);
+            self.values = buffer;
+            self.event_backing = fee;
+        }
+        let mut children = reserve(prior, maximum, ctx)?;
+        for mut fee in self.graph_fees {
+            children.merge(&mut fee).map_err(|_| invalid())?;
+        }
+        Ok((self.values, self.event_backing, children))
+    }
+}

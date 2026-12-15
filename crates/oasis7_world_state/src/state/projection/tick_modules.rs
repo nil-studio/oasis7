@@ -9,6 +9,7 @@ use serde::{Serialize, Serializer};
 /// The caller retains every actual value owner through serialization.
 #[derive(Debug, Clone, Copy)]
 pub struct TickModuleStateFields<'a> {
+    pub review: Option<&'a module_release_transition::TickReview>,
     pub market: Option<&'a TickMarket>,
     pub instances: &'a [(&'a str, &'a ModuleInstanceState)],
     pub targets: &'a [(&'a str, &'a ModuleInstallTarget)],

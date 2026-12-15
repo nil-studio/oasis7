@@ -40,7 +40,7 @@ pub(super) fn apply_registered_intents(
     context: &NodeExecutionCommitContext,
     expected_world: Option<&WorldIdentity>,
     inputs: Vec<(u64, RegisteredServiceIntent)>,
-) -> Result<Vec<super::world_service_execution::StagedResult>, String> {
+) -> Result<super::world_service_execution::StagedResults, String> {
     validate_batch(&inputs).map_err(|e| format!("{e:?}"))?;
     if inputs
         .iter()
@@ -76,7 +76,7 @@ pub(super) fn apply_registered_intents(
         staged.apply_task_revoke_and_close_v2(&request.original)?;
     }
     *world = staged;
-    Ok(Vec::new())
+    Ok(Default::default())
 }
 
 #[cfg(test)]

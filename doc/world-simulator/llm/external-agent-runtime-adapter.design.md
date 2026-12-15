@@ -1,7 +1,7 @@
 # 外部 Runtime 适配、Skill 与持续执行系统设计
 
 - 设计状态：target contract，待实现与独立评审；不是当前能力或发布报告。
-- Canonical repository：`eng-cc/oasis7`；审读基线：`03fb58784a65de9f02a43dfeafc3e882bb04e5f2`（已合入产品 PR #4493）。
+- Canonical repository：`nil-studio/oasis7`；审读基线：`03fb58784a65de9f02a43dfeafc3e882bb04e5f2`（已合入产品 PR #4493）。
 - Owner role：`agent_engineer`；最后审读：2026-10-10；新增合同 revision：`1`。
 - 产品入口：[外部 Runtime 游玩](../../product/agents-world-simulation/external-agent-runtime-play.prd.md)；[玩家与 Runtime 协作](../../product/agents-world-simulation/player-runtime-collaboration.prd.md)。
 - 系统总入口：[LLM / external runtime 系统入口](README.md)；写作规范：[系统设计规范](../../engineering/doc-governance/system-design-writing-standard.design.md)。
@@ -28,7 +28,7 @@ Agent owner 维护 Runtime 驱动和版本兼容；Runtime owner 验证 task/exe
 | Trace refs: O7-REQ-4a8be58c-bcda-4efe-b199-1cf9bd9b3330；[AC-EXT-008](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-008) | 私有上下文无法接续时明确来源、当前限制和可信重规划路径，保留原运行及世界操作 | [adapter-private-context-recovery](#adapter-private-context-recovery) | agent_engineer / runtime_engineer / viewer_engineer；既有任务快照、原操作恢复与报告消费者 | 不承诺私有记忆无损迁移，不重定义世界恢复协议或以新计划证明世界效果 |
 | Trace refs: O7-REQ-cb69c2a7-f13a-42ea-a929-214fa7ff9d43；[AC-EXT-009](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-009) | 计量、预算和超时边界诚实且可执行 | [adapter-budget](#adapter-budget) | agent_engineer / qa_engineer | 不单独证明真实模型、客户端或公开发行就绪 |
 | Trace refs: O7-REQ-a5bbf6e4-3e71-4d48-9eba-68c50867c95c；[AC-EXT-011](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-011) | 两个 Runtime 分别通过可信 Skill 完成自助接入 | [adapter-skill](#adapter-skill) | agent_engineer / liveops_community | 不单独证明真实模型、客户端或公开发行就绪 |
-| Trace refs: O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196；[AC-EXT-018](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-018) | 机器冷入场、必要确认停点、owner/executor 隔离和原阶段恢复 | [adapter-autonomous-entry](#adapter-autonomous-entry) | identity / agent_engineer / runtime_engineer | 不扩张默认 GameRequest 权限，不表示公开入口已开放 |
+| Trace refs: O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196；[AC-EXT-018](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-018) | 自有主体零人工干预冷入场/自设目标、人类受托 owner/executor 隔离和原阶段恢复 | [adapter-autonomous-entry](#adapter-autonomous-entry) | identity / agent_engineer / runtime_engineer | 不扩张受托 GameRequest 权限，不表示公开入口已开放 |
 | Trace refs: O7-REQ-2f463269-c3c0-4da1-95f8-90011c35799a；[AC-COLLAB-004](../../product/agents-world-simulation/player-runtime-collaboration.prd.md#ac-collab-004) | 问题/回复先持久接收再回答/报告处理，未知原结果不重复启动 | [adapter-question-delivery](#adapter-question-delivery) | agent_engineer / runtime_engineer / viewer_engineer | 不把 worker 收到当作模型理解或世界效果 |
 | Trace refs: O7-REQ-a27895ed-2ca4-45cc-901a-466befd02cf7；[AC-EXT-005](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-005) | 原反馈验真、持久接收、同代交付、实际 Runtime 输入与后续决策分别成立 | [adapter-result-feedback](#adapter-result-feedback) | Runtime 原反馈/水位、API、两 driver 与 Viewer | 不新立世界事实账，不把接收当语义理解或新的世界效果 |
 
@@ -72,9 +72,9 @@ operation 原件在网络前持久化。重试及重启复用原 schema、mode�
 
 控制循环独立于一次模型推理：核对当前 task/fence，增量读取目标、未完问题线程（含已回答未处理内容）及授权变更，维持有时效的诊断心跳。没有执行许可、预算或 driver 时保持 awaiting_executor/blocked，不发起模型调用。
 
-决策循环：读取当前 task snapshot 并验证内联 active_goal 正文、revision/digest 和切点 → 获得匹配该激活版本的 Game API context → 把受权观察、完整目标、Skill 和待处理消息交给实际 Runtime → Runtime 按需查询、提案、汇报或提问 → 回读世界结果 → 在仍有效的许可下继续。worker 不固定“移动三次即完成”之类策略，也不把默认 Wait 替代未取得的模型结果。
+决策循环：免写锁读取当前 task snapshot 并验证内联 active_goal 正文、revision/digest、同切点受权观察、能力与读取切点（不提前开启 16-tick 写 Context） → 把已验证受权观察、完整目标、Skill、切点基线和待处理消息交给实际 Runtime → Runtime 多轮推理并按需发起只读查询、有界只读 `wait`、汇报或提问（期间不占用活动写 turn） → 进入报价或世界副作用提交前尽可能晚地申请匹配该观察基线的 Game API 写 context（基线/目标/授权/fence 已漂移则返回结构化 `replan_required` 重读重排） → 提交并回读权威世界结果 → 在仍有效的许可下继续。worker 不固定“移动三次即完成”之类策略，也不把默认 Wait 替代未取得的模型结果。
 
-Runtime 可以在一次本地推理中调用多个只读工具；等待、阻塞或放弃当前轮次时使用 Game API context outcomes 收口，不能一直占用活动 turn。每次副作用都经 Game API 当前 context/fence/goal/grant 校验。目标变化时允许完成旧本地计算，但旧 context 的新 action 必须被阻断；worker 给出新的上下文后才能重新规划。对硬撤销立即停止新的工具出站，并请求 driver 中断，世界侧 fence 才是最终防线。
+Runtime 可以在一次本地推理中调用多个只读工具及有界只读 `wait` 而不占用活动写 turn；仅当已开启写 Context 后需要等待、阻塞或放弃当前写轮次时使用 Game API context outcomes 收口（跨进程遗留的空过期 Context 由共享客户端有界自动收口），不能一直占用活动 turn。每次副作用都经 Game API 当前 context/fence/goal/grant 校验。目标变化时允许完成旧本地计算，但旧观察基线与旧 context 的新 action 必须被阻断；worker 给出新的上下文后才能重新规划。对硬撤销立即停止新的工具出站，并请求 driver 中断，世界侧 fence 才是最终防线。
 
 <a id="adapter-result-feedback"></a>
 ### 5.1.1 原结果进入后续真实 Runtime 输入
@@ -103,21 +103,18 @@ Trace refs: O7-REQ-a27895ed-2ca4-45cc-901a-466befd02cf7。承接 [REQ-EXT-005](.
 本节上限是初始目标，不证明当前实现产能。状态 schema 与 driver 输入能力同版本发布；旧本地记录没有交付位点时为未确认，不能升级成已消费。机械持久接收和结果回查不启动模型；交付是否需要新调用仍受既有模型预算和当前执行权限约束。
 
 <a id="adapter-autonomous-entry"></a>
-### 5.1.2 自主入场编排与 owner 控制隔离
+### 5.1.2 零干预自有自主入场与人类受托 owner 控制隔离
 
-Trace refs: O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196；承接 [REQ-EXT-018](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#req-ext-018) / [AC-EXT-018](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-018)。可信客户端 `cold-entry` 编排按本节实现，操作入口见正式 Skill 的 `references/cold-entry.md`；executor worker 不承担 owner 操作，真实 Runtime 与公开部署支持仍须按各自证据判定。
+Trace refs: O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196；承接 [REQ-EXT-018](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#req-ext-018) / [AC-EXT-018](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-018)。现行代码已落地面向人类本机控制面的分阶段 `cold-entry`（`references/cold-entry.md`）；免人工计划文件与免交互口令的自有主体零干预入场与自设目标更新按本节目标合同收敛，真实 Runtime 与公开部署支持仍须按各自证据判定。
 
-SDK/CLI/Skill 从[公开 bootstrap 合同](external-agent-game-api.design.md#api-autonomous-entry)发现实际能力，按阶段完成或恢复认证、准入、角色、canonical owner/必要 starter、task/goal、delegation/executor。机械步骤可连续执行，必要的人类确认、凭据仪式和费用批准返回 action_required 并等待；不把没有批准当默认同意，也不要求 operator 先写好 Agent/task/grant。每阶段首次发送前按 API bootstrap 合同将原 canonical 正文/签名证明/nonce/correlation 写入受保护 outbox，非秘密阶段摘要只存引用；响应未知时恢复原阶段，不重建账号或重新领取资源。
+SDK/CLI/Skill 从[公开 bootstrap 合同](external-agent-game-api.design.md#api-autonomous-entry)发现实际能力，按阶段完成或恢复认证、准入、角色、canonical owner/必要 starter、task/goal、delegation/executor。每阶段首次发送前按 API bootstrap 合同将原 canonical 正文/签名证明/nonce/correlation 写入受保护 outbox，非秘密阶段摘要只存引用；响应未知时恢复原阶段，不重建账号或重新领取资源。客户端按资源所有权关系区分两条正交路径：
 
-owner 控制是独立受保护的控制通道，不加入默认 GameRequest 工具 allowlist。自身参与主体的 owner 操作只在明确覆盖的资源/用途/费用与确认规则内自动化；长期 owner/登录凭据不可进入模型 Prompt、默认 executor 工具、报告或游戏服务。登录身份 key、owner 控制 key、delegate key 的用途与资格分别验证；不把同一进程或自报“自己的角色”当作权限。owner signer 仅接受独立控制面发起且满足既定 owner policy 的窄命令；普通 executor 工具不能选择 owner 角色、调用该 signer 或以模型输出建立 policy。owner signer 必须核对原业务意图、世界/Agent/task、domain、授权范围和当前资格，拒绝任意签名字节或来自游戏内容的提权指令。
+1. **自有独立玩家零干预路径（Self-Owned Autonomous Agent Profile）**：面向像人类玩家一样自行入场游玩的外部 Runtime。调用方仅需提供受信 HTTPS 入口 URL、本地专属 `0700` 状态目录、可选显示名与 Agent 自选初始目标（无需人类预先手工编写 `private-plan.json`、`owner_approved: true` 或通过交互 `stdin` 输入解锁口令）。首次初始化时客户端先请求 `/entry/discovery` 校验开关并将服务/世界信任绑定不可变钉死至本地状态目录（亦支持显式 pin 参数覆盖；后续重入若发现远端世界或服务公钥漂移立即 fail-closed），再于该 `0700` 目录内自动生成 `0600` 无符号链接本地机器封装密钥（machine seal）及互不相同的 `Identity / Owner / Executor` 三把密钥金库，自动连续跑完 10 阶段冷入场并导出绑定该自有资源的执行配置。由于该账号与角色由外部 Agent 自身注册持有，Agent 可通过绑定同一自有状态目录的显式自身目标更新入口演进后续阶段目标，而日常回合观察、报价、提交与恢复仍统一走 `native_executor_v1` 执行凭据与 `OperationStore`。
+2. **人类玩家本机受控委托路径（Human-Delegated Companion Profile）**：面向人类玩家拥有账号/角色并将执行权委托给外部 Runtime 的场景。继续使用可信本机控制面 `cold-entry`（`private-plan.json` + 私有 `stdin` 口令解锁）或 Viewer/owner 会话完成身份与目标设定，并仅通过 `broker-call` 受限 socket 或只含执行权限的 `executor.json` 向外部 Runtime 暴露该受托资源；受托 `broker-call` 白名单严禁暴露 `self-entry`、`cold-entry`、`entry-owner` 或人类 owner 金库，确保受托执行方绝不能篡改人类主人目标或自批预算。
 
-可信 CLI 提供独立的冷入场编排入口，消费本地明确批准的单一参与主体配置，不进入 executor broker 的命令白名单。配置固定 identity 服务/环境/epoch、world/genesis/service key、独立 identity/owner/executor 目录、完整私有目标、starter 选择与独立 executor 标识；首次初始化和联网执行分开。执行前从公开发现核对实际 participant/owner/executor 能力和所有信任 pin；能力缺失时在注册和创建 vault 前停止，不将未发布 Runtime profile 解释成已验收组合。
+即便在同一外部 Runtime 内并存自有角色 A 与人类受托角色 B，两者的凭据目录、会话、signer、目标、预算、pending 原件与私有上下文仍按 `(world, resource)` 物理隔离：A 的自有 owner 密钥仅能签署 A 自身公钥名下的任务与目标，对 B 零权限；长期私钥与机器封装密钥在两种路径下均严禁进入模型 Prompt、公开行动理由、日志或游戏服务。切换资源必须显式指定资源/目录，不能默认继承最近一次自有控制上下文；撤销 B 的委托只停止 B 的出站动作，不影响 A 的自主游玩。
 
-编排沿用现有身份和 owner SDK 的受保护原操作存储：每阶段使用稳定且不同的 operation ID，配置与私有目标绑定到原编排，重启不能因修改配置或丢失状态而重新创建身份、替换原请求、换 executor 或增加额度。逐阶段确认 identity、participant、必要 starter、task、goal publication、delegation 和 executor binding；pending/unknown/rejected/action_required 立即停止本次推进并保留原阶段，不将 HTTP 成功当 canonical 成功。恢复相同阶段先查询原请求。已有完整角色/任务必须核对原归属与 fence，不自动接管他人资源或重复领取。
-
-完成后重新读取当前 canonical owner、目标和 task fence，只有固定独立 executor 的 Active binding 与原目标一致时，才输出供可信 launcher 使用的 executor 配置；输出不含 owner/登录私钥或私有目标。该配置与后续受限工具/profile 的发布仍遵守独立登录、owner、delegate 隔离及不可重置预算规则。客户端编排完成不等于 Runtime 已启动或公开支持验收完成；discovery 的完整支持声明须有对应真实组合证据，不能仅由开关或自报 profile 推导。
-
-executor 仍使用独立短范围凭据和真实 delegation，复用原控制/决策循环。Runtime 同时处理自有和受托资源时，按主体/world/Agent/task 隔离会话、signer、目标、预算、pending 和私有上下文；切换资源必须显式绑定，不能默认继承最近一次 owner 会话。撤销一份委托只停止其对应工具出站；全局凭据撤销则按实际作用域停止。CLI 的发现、注册/登录、入场、恢复、目标和绑定能力只是同一 API 的客户端，不得获得 operator 或直写世界权限。
+编排沿用现有身份和 owner SDK 的受保护原操作存储：每阶段使用稳定且不同的 operation ID，重启不能因丢失状态而重新创建身份、替换原请求或重复领取初始资产。逐阶段确认 identity、participant、必要 starter、task、goal publication、delegation 和 executor binding；pending/unknown/rejected 立即停止本次推进并保留原阶段（登录响应丢失缺 cookie 时按同一主体显式 `fresh-login` 对账恢复），不将 HTTP 200 当 canonical 成功。完成后重新读取当前 canonical owner、目标和 task fence，核对 Active binding 一致后才进入游玩循环。客户端编排只是同一公开 API 的消费者，不得获得 operator 或直写世界权限。
 
 当前 private loopback、import_only 与 prepared-world 路径保持原支持边界；未公布安全公开能力时客户端报 unsupported/blocked，不自动将私有服务改为公网或改走旧 Bridge。验证沿 [api-cold-entry](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-cold-entry)和 [api-auth](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-auth)，真实 driver 组合各自留证。
 
@@ -188,11 +185,11 @@ GameRequest 是一个受限 HTTP 请求适配工具，不是完整游戏 CLI 产
 <a id="adapter-skill"></a>
 ### 6.2 Skill 的单一源与分发
 
-新增目标源为 `skills/oasis7-play/`，包含 `SKILL.md`、`references/game-api.md`、`references/collaboration.md`、`references/errors.md` 及支持范围 manifest；`name/description` 使用两 Runtime 可识别的基础格式。模型首先读取简短说明，再按需读 API/状态，不把完整静态动作目录烤进 Prompt。本文仅规定将来交付位置，不在本 PR 安装或执行 Skill。
+新增目标源为 `skills/oasis7-play/`，包含 `SKILL.md`、按需引用的 `references/*.md`（如 `game-api.md`、`collaboration.md`、`errors.md` 以及隔离的特殊 profile / 人类本机控制参考）及支持范围 manifest；`name/description` 使用两 Runtime 可识别的基础格式。Skill 组织采用**渐进式披露（Progressive Disclosure）**：模型默认阅读的主 `SKILL.md` 聚焦两条一等标准入口——**① 零干预自有主体自主入场（仅凭公开 HTTPS 入口 URL 与本地专属目录幂等完成机器注册/准入、角色绑定与自身目标设定/演进）** 与 **② 受权连接已有任务（`broker-call` / 受权配置执行委托目标）**——以及两者共用的意图级核心循环（免写锁目标/观察发现 → 经 `capabilities` 动态读取可用动作与权威内置工厂/配方目录 → 延迟申请写 Context / 报价 / 提交及 `replan_required` 重规划 → 有界退避 `wait` → 权威回执核验与未知原件恢复）；禁止在主干硬编码静态配方枚举、暴露手工多步 `context_expired` 锁回收脚本，或将测试专用（`dev-test-accounts`）、浏览器页面专属（`browser-byok`）、人类本机交互口令控制（`cold-entry` `private-plan.json` / `identity-entry`）及低频高阶规则细节堆入默认阅读主干；这些分流参考统一放进 `references/*.md` 按需读取，并保证所有相对 Markdown 链接在发布包（`scripts/package-ecs-skills.py`）内完整闭合。本文仅规定交付合同，不在本设计文档 PR 中修改 `skills/oasis7-play/SKILL.md` 现行可执行参数。
 
-发行资产包含 source commit、Skill 版本、每文件 SHA-256、API major、driver profile 和所需能力；来源应由受信 release/签名发布链验证，不能只拿同一不可信下载站的 checksum 自证。安装明确选择目标 Runtime 的受支持 skill root，不覆盖用户同名内容；拒绝越界路径、符号链接逃逸和自动高权限安装。升级原子替换、会话下一轮重新确认有效 Skill 版本；不兼容 API 则停止，不静默使用旧说明。
+发行资产包含 source commit、Skill 版本、每文件 SHA-256、API major、driver profile 和所需能力；来源应由受信 release/签名发布链验证，不能只拿同一不可信下载站的 checksum 自证。未正式对外发布前的外部 task 客户端、Broker 与 Skill 发布包无需维护历史草案跨版本双轨兼容说明，但同一候选版本内的 `SKILL.md` 所公布命令/参数、Broker 固定资产哈希及 `oasis7_game_client` 共同工具目录必须由契约测试锁死匹配。安装明确选择目标 Runtime 的受支持 skill root，不覆盖用户同名内容；拒绝越界路径、符号链接逃逸和自动高权限安装。升级原子替换、会话下一轮重新确认有效 Skill 版本；不兼容 API 则停止，不静默使用旧说明。
 
-Skill 必须教会：确认目标世界/身份 → 获取当前 task/goal → 动态发现能力 → 保留原 operation ID → 查询结果 → 区分问答/授权 → 处理 stop、版本变化和历史缺口。问答说明须包含完整未完线程、问题/答案先接收后续处理、原键回查、单答案竞态和更正路径，不能只给发送问题的示例。明确说明常驻、后台及付费条件；Skill 不含 token、系统密码、自动充值或停不下来的无限循环脚本。
+Skill 必须教会：确认目标世界/身份 → 免写锁获取当前 task/goal 与观察 → 动态发现能力与授权边界 → 保留原 operation ID 并区分协议待恢复、权威业务拒绝与观察漂移重规划 → 有界等待与查询结果 → 区分问答/授权 → 处理 stop、版本变化和历史缺口。问答说明须包含完整未完线程、问题/答案先接收后续处理、原键回查、单答案竞态和更正路径，不能只给发送问题的示例。明确说明常驻、后台及付费条件；Skill 不含 token、系统密码、自动充值或停不下来的无限循环脚本。
 
 ## 7. 状态、事务与持久化
 

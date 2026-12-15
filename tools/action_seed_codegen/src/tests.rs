@@ -12,7 +12,9 @@ fn model() -> Model {
 }
 #[test]
 fn committed_decoder_and_manifest_are_regenerated_from_the_current_original_types() {
-    produce(&root(), true, false).unwrap();
+    crate::run_on_cached_test_worker(|| {
+        produce(&root(), true, false).unwrap();
+    });
 }
 #[test]
 fn all_current_types_close_and_an_original_new_variant_is_not_a_handwritten_whitelist() {

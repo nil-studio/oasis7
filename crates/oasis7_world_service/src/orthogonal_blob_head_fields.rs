@@ -9,6 +9,8 @@ use super::{
 
 const TRANSFER_ENCODING: usize = 2;
 const SIGNED_REQUEST: usize = 5;
+#[cfg(target_os = "linux")]
+const CERTIFICATE: usize = 6;
 const NAMES: [&str; 11] = [
     "host",
     "content-length",
@@ -36,6 +38,8 @@ pub(crate) enum NativeContentType {
 
 pub(crate) struct HeadFields {
     pub(crate) has_signed_request: bool,
+    #[cfg(target_os = "linux")]
+    pub(crate) has_certificate: bool,
     facts: FieldFacts,
     content_type: Option<NativeContentType>,
 }
@@ -357,6 +361,8 @@ impl FieldScan {
         }
         Ok(HeadFields {
             has_signed_request: self.seen & (1 << SIGNED_REQUEST) != 0,
+            #[cfg(target_os = "linux")]
+            has_certificate: self.seen & (1 << CERTIFICATE) != 0,
             content_type: if data { self.facts.content_type } else { None },
             facts: self.facts,
         })

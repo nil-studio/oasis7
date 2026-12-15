@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::error::Error;
 use std::fmt;
 
 use oasis7_wasm_abi::{AgentCommandResponse, CapabilityCatalogSnapshot, ModuleCommandCatalogEntry};
@@ -38,12 +37,22 @@ fn default_provider_execution_mode() -> ProviderExecutionMode {
     ProviderExecutionMode::HeadlessAgent
 }
 
+/// Borrow the original observation wire default before admitting its owned copy.
+pub const fn provider_observation_schema_version_default_v1() -> &'static str {
+    DEFAULT_PROVIDER_OBSERVATION_SCHEMA_VERSION
+}
+
+/// Borrow the original action wire default before admitting its owned copy.
+pub const fn provider_action_schema_version_default_v1() -> &'static str {
+    DEFAULT_PROVIDER_ACTION_SCHEMA_VERSION
+}
+
 fn default_observation_schema_version() -> String {
-    DEFAULT_PROVIDER_OBSERVATION_SCHEMA_VERSION.to_string()
+    provider_observation_schema_version_default_v1().to_string()
 }
 
 fn default_action_schema_version() -> String {
-    DEFAULT_PROVIDER_ACTION_SCHEMA_VERSION.to_string()
+    provider_action_schema_version_default_v1().to_string()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -279,7 +288,7 @@ impl fmt::Display for DecisionRequestContractError {
     }
 }
 
-impl Error for DecisionRequestContractError {}
+impl std::error::Error for DecisionRequestContractError {}
 
 /// Serialization-only invocation context; the Runtime owns grants and
 /// revocation checks.

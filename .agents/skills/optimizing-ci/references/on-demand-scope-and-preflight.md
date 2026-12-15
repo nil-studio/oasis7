@@ -28,7 +28,7 @@
 
 ### 模式 A：基于 `cargo metadata` 真实依赖闭包清理陈旧映射与冗余准备（`#6934`）
 - **做法**：
-  1. 用 `cargo metadata --no-deps` / `cargo tree --workspace -i <leaf_crate>` 核验终端产物 crate（如 `oasis7_client_launcher`）的真实传递依赖闭包，从 `ci-required-scope.json` `package_groups` 移除已解耦的非依赖包映射；
+  1. 用 `cargo metadata --no-deps` / `cargo tree --workspace -i <leaf_crate>` 核验终端产物 crate（如 `oasis7_launcher_backend`，历史案例为已下线的 `oasis7_client_launcher`）的真实传递依赖闭包，从 `ci-required-scope.json` `package_groups` 移除已解耦的非依赖包映射；
   2. 逐条核查对应 Job 步骤与 `resources` 声明，清理不再被构建脚本消费的安装步骤（如移除 `launcher-web` 内冗余的 `oasis7_viewer` `npm ci` 与残留 `"node"` 资源标签）；
   3. 在 `plan-rust-required-scope.test.py` 同时锁定**负例**（修改已解耦后端包不再选中该组）与**正例**（修改终端 crate 及其真实上游依赖包仍必选该组）。
 - **实测效果**：纯后端 Rust PR 100% 跳过 4–5 分钟的前端 Trunk WASM 构建，轻量后端切片 PR 端到端墙钟收敛至约 `8` 分钟。

@@ -102,6 +102,7 @@ Builtin WASM CI 历史收口：早期 m1 independent multi-runner、required-che
 | `doc/testing/ci/ci-test-coverage.prd.md` | [CI 共享设计：独立承接](ci/ci-tiered-execution.design.md#ci-coverage-design) |
 | `doc/testing/ci/ci-testcase-tiering.prd.md` | [CI 共享设计：独立承接](ci/ci-tiered-execution.design.md#ci-case-tier-design) |
 | `doc/testing/ci/ci-tiered-execution.prd.md` | `doc/testing/ci/ci-tiered-execution.design.md` |
+| [CI 分级执行 PRD（共享原生产物与完整分层）](ci/ci-tiered-execution.prd.md#ci-formal-process) | `doc/testing/ci/preview-provider-native-test-artifacts.design.md` |
 | `doc/testing/governance/llm-skip-tick-ratio-metric.prd.md` | `doc/testing/governance/llm-skip-tick-ratio-metric.design.md` |
 | `doc/testing/prd.md`（Durable Playability Evidence Governance） | `testing-manual.md` 的 L4A/L4B/L5 operator steps | 已吸收的 2026-05 playability governance batch：Git history 与 PR 与实际验证记录 |
 | `doc/testing/governance/token-genesis-allocation-audit-checklist.prd.md` | `doc/testing/governance/token-genesis-allocation-audit-checklist.design.md` |

@@ -683,11 +683,52 @@ fn rule_decision_cost_overflow_rejected_without_partial_apply() {
 }
 
 #[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
+fn bootstrapped_m1_move_rule_world() -> World {
+    static WORLD: std::sync::OnceLock<std::sync::Mutex<World>> = std::sync::OnceLock::new();
+    WORLD
+        .get_or_init(|| {
+            let mut world = World::new();
+            install_m1_move_rule(&mut world);
+            std::sync::Mutex::new(world)
+        })
+        .lock()
+        .unwrap()
+        .clone()
+}
+
+#[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
+fn bootstrapped_m1_visibility_rule_world() -> World {
+    static WORLD: std::sync::OnceLock<std::sync::Mutex<World>> = std::sync::OnceLock::new();
+    WORLD
+        .get_or_init(|| {
+            let mut world = World::new();
+            install_m1_visibility_rule(&mut world);
+            std::sync::Mutex::new(world)
+        })
+        .lock()
+        .unwrap()
+        .clone()
+}
+
+#[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
+fn bootstrapped_m1_transfer_rule_world() -> World {
+    static WORLD: std::sync::OnceLock<std::sync::Mutex<World>> = std::sync::OnceLock::new();
+    WORLD
+        .get_or_init(|| {
+            let mut world = World::new();
+            install_m1_transfer_rule(&mut world);
+            std::sync::Mutex::new(world)
+        })
+        .lock()
+        .unwrap()
+        .clone()
+}
+
+#[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
 #[test]
 fn m1_move_rule_rejects_when_insufficient_resources() {
-    let mut world = World::new();
+    let mut world = bootstrapped_m1_move_rule_world();
     world.set_resource_balance(ResourceKind::Electricity, 0);
-    install_m1_move_rule(&mut world);
 
     let mut sandbox = super::power_bootstrap::shared_test_wasm_executor();
 
@@ -716,9 +757,8 @@ fn m1_move_rule_rejects_when_insufficient_resources() {
 #[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
 #[test]
 fn m1_move_rule_denies_same_position() {
-    let mut world = World::new();
+    let mut world = bootstrapped_m1_move_rule_world();
     world.set_resource_balance(ResourceKind::Electricity, 10);
-    install_m1_move_rule(&mut world);
 
     let mut sandbox = super::power_bootstrap::shared_test_wasm_executor();
 
@@ -747,8 +787,7 @@ fn m1_move_rule_denies_same_position() {
 #[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
 #[test]
 fn m1_visibility_rule_emits_observation() {
-    let mut world = World::new();
-    install_m1_visibility_rule(&mut world);
+    let mut world = bootstrapped_m1_visibility_rule_world();
 
     let mut sandbox = super::power_bootstrap::shared_test_wasm_executor();
 
@@ -781,8 +820,7 @@ fn m1_visibility_rule_emits_observation() {
 #[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
 #[test]
 fn m1_visibility_rule_denies_when_missing_agent() {
-    let mut world = World::new();
-    install_m1_visibility_rule(&mut world);
+    let mut world = bootstrapped_m1_visibility_rule_world();
 
     let mut sandbox = super::power_bootstrap::shared_test_wasm_executor();
 
@@ -803,9 +841,7 @@ fn m1_visibility_rule_denies_when_missing_agent() {
 #[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
 #[test]
 fn m1_transfer_rule_moves_resources() {
-    let mut world = World::new();
-    install_m1_transfer_rule(&mut world);
-    assert_transfer_rule_moves_resources(world, None);
+    assert_transfer_rule_moves_resources(bootstrapped_m1_transfer_rule_world(), None);
 }
 
 #[cfg(feature = "wasmtime")]
@@ -815,6 +851,22 @@ fn transfer_rule_test_executor(
     WasmExecutor,
     oasis7_wasm_executor::SharedWasmExecutorMetrics,
 ) {
+    if prepared.is_none() {
+        static SHARED_TRANSFER: std::sync::OnceLock<(
+            WasmExecutor,
+            oasis7_wasm_executor::SharedWasmExecutorMetrics,
+        )> = std::sync::OnceLock::new();
+        return SHARED_TRANSFER
+            .get_or_init(|| {
+                let metrics = oasis7_wasm_executor::init_shared_wasm_executor_metrics();
+                let mut config = super::test_wasm_executor_config();
+                config.max_call_ms = 60_000;
+                let sandbox = WasmExecutor::new_with_metrics(config, metrics.clone())
+                    .expect("initialize wasm executor");
+                (sandbox, metrics)
+            })
+            .clone();
+    }
     let metrics = oasis7_wasm_executor::init_shared_wasm_executor_metrics();
     let mut config = if prepared.is_some() {
         oasis7_wasm_executor::WasmExecutorConfig::default()
@@ -971,9 +1023,7 @@ fn assert_transfer_rule_moves_resources(mut world: World, prepared: Option<(&str
 #[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
 #[test]
 fn m1_transfer_rule_rejects_when_insufficient() {
-    let mut world = World::new();
-    install_m1_transfer_rule(&mut world);
-    assert_transfer_rule_rejects_when_insufficient(world, None);
+    assert_transfer_rule_rejects_when_insufficient(bootstrapped_m1_transfer_rule_world(), None);
 }
 
 #[cfg(feature = "wasmtime")]
@@ -1017,9 +1067,7 @@ fn assert_transfer_rule_rejects_when_insufficient(
 #[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
 #[test]
 fn m1_transfer_rule_denies_when_not_colocated() {
-    let mut world = World::new();
-    install_m1_transfer_rule(&mut world);
-    assert_transfer_rule_denies_when_not_colocated(world, None);
+    assert_transfer_rule_denies_when_not_colocated(bootstrapped_m1_transfer_rule_world(), None);
 }
 
 #[cfg(feature = "wasmtime")]
@@ -1125,13 +1173,13 @@ fn historical_transfer_guest_executes_original_rule_contract() {
     );
     assert_eq!(&bytes[..8], b"\0asm\x01\0\0\0");
 
-    let original_world = || {
+    let base_world = {
         let mut world = World::new();
         world.register_module_artifact(hash.clone(), bytes).unwrap();
         install_m1_transfer_rule_from_hash(&mut world, hash.clone());
         world
     };
-    assert_transfer_rule_moves_resources(original_world(), Some((&hash, bytes)));
-    assert_transfer_rule_rejects_when_insufficient(original_world(), Some((&hash, bytes)));
-    assert_transfer_rule_denies_when_not_colocated(original_world(), Some((&hash, bytes)));
+    assert_transfer_rule_moves_resources(base_world.clone(), Some((&hash, bytes)));
+    assert_transfer_rule_rejects_when_insufficient(base_world.clone(), Some((&hash, bytes)));
+    assert_transfer_rule_denies_when_not_colocated(base_world, Some((&hash, bytes)));
 }

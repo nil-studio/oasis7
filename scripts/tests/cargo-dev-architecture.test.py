@@ -19,6 +19,23 @@ spec.loader.exec_module(checker)
 
 
 class RepositoryUpstreams(unittest.TestCase):
+    def test_module_source_process_control_stays_on_unix_host(self):
+        # The streaming compiler trait is shared with portable consumers.
+        # Only its Host implementation needs POSIX process groups and file flags.
+        raw = subprocess.check_output(
+            ['cargo', 'metadata', '--format-version', '1', '--no-deps', '--offline', '--locked'],
+            cwd=HERE.parent,
+        )
+        packages = {p['name']: p for p in json.loads(raw)['packages']}
+        api = packages['oasis7_agent_api']
+        service = packages['oasis7_world_service']
+        portable = {dep['name'] for dep in api['dependencies'] if dep['kind'] != 'dev'}
+        self.assertFalse(portable & {'libc', 'oasis7_world_service', 'oasis7_runtime_host'})
+        process_deps = [dep for dep in service['dependencies']
+                        if dep['name'] == 'libc' and dep['kind'] != 'dev']
+        self.assertEqual([(dep['kind'], dep['target'], dep['optional']) for dep in process_deps],
+                         [(None, 'cfg(unix)', False)])
+
     def test_explicit_invalid_plan_file_and_json_fail_before_inspection(self):
         with tempfile.TemporaryDirectory(prefix='oasis7-architecture-input-') as temp:
             plan_path = Path(temp) / 'selection "quoted"\ninput.json'

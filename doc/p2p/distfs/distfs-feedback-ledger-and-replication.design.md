@@ -1,7 +1,7 @@
 # DistFS 反馈账本与复制设计
 
 - 对应需求文档：[DistFS 反馈账本与复制](distfs-feedback-ledger-and-replication.prd.md)
-- Owner role：runtime_engineer；canonical repository：eng-cc/oasis7
+- Owner role：runtime_engineer；canonical repository：nil-studio/oasis7
 - 固定源码审读基线：f97f2253cdcb163bf984e3c90d59d792fe1c9b19（2026-10-15）。current 指静态实现/合同，planned 指未执行场景，历史完成不等于本候选通过。
 
 ## 1. 问题、目标与非目标

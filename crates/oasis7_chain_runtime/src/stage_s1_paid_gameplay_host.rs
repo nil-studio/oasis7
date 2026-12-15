@@ -231,7 +231,7 @@ impl<'lock> PaidGameplayHost<'lock> {
             .clone()
             .ok_or(HostAdmissionError::Invalid("paid gameplay genesis"))?;
         let mut world = Some(world);
-        let mut latest = None;
+        let mut latest: Option<ReservedValue<RootSetV1>> = None;
         let recovered = RecoveredIntentLedger::recover_with_originals(
             directory,
             IntentRecoveryGenesis {
@@ -243,7 +243,14 @@ impl<'lock> PaidGameplayHost<'lock> {
             WalFence::Local(fence),
             limits,
             ctx,
-            |original, ctx| {
+            |parent, original, ctx| {
+                ctx.charge_work(4, 192).map_err(io::Error::other)?;
+                if !parent.table.uses_paid_budget(ctx.memory_budget())
+                    || parent.binding.tick != latest.as_ref().unwrap_or(&initial.roots).height
+                    || parent.binding.ledger != original.metadata().parent_ledger
+                {
+                    return Err(io::Error::other("paid replay stream parent"));
+                }
                 let current = world
                     .take()
                     .ok_or_else(|| io::Error::other("missing replay candidate"))?;
@@ -362,7 +369,8 @@ impl<'lock> PaidGameplayHost<'lock> {
         requested_epoch: u32,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<ResumeView, HostAdmissionError> {
-        self.qualify_resume(world_id, actor, authenticated, requested_epoch, ctx)?
+        SessionHost::Hot(self)
+            .qualify_resume(world_id, actor, authenticated, requested_epoch, ctx)?
             .resume_view(actor, requested_epoch, ctx)
     }
 
@@ -390,7 +398,7 @@ impl<'lock> PaidGameplayHost<'lock> {
             return Err(persistence("resume response allocation exceeded budget"));
         }
         body.resize(MAX_RESPONSE_BYTES, 0u8);
-        let used = self.write_signed_resume(
+        let used = SessionHost::Hot(self).write_signed_resume(
             original,
             ResumeSigningKeys {
                 public: service_public_key,
@@ -403,128 +411,6 @@ impl<'lock> PaidGameplayHost<'lock> {
         )?;
         body.truncate(used);
         Ok(output.retain(body))
-    }
-
-    /// The caller retains the prepaid backing. Never publish a partial write.
-    fn write_signed_resume<C: FnMut() -> bool>(
-        &mut self,
-        original: &oasis7_world_service::orthogonal_auth::AuthorizedResume<'_>,
-        keys: ResumeSigningKeys<'_>,
-        anchor_work: &mut AnchorRecoveryWork,
-        limits: StageS1OriginalLimits,
-        ctx: &mut ControlPageContext<'_, C>,
-        body: &mut [u8],
-    ) -> Result<usize, HostAdmissionError> {
-        use oasis7_client_api::orthogonal_response::{
-            ControlKind, ControlResult, ExpectedResponse, MAX_RESPONSE_BYTES, sign_response,
-        };
-        use oasis7_world_service::orthogonal_auth::WorldAuthority;
-        let ResumeSigningKeys {
-            public: service_public_key,
-            private: private_key_hex,
-        } = keys;
-        if body.len() != MAX_RESPONSE_BYTES {
-            return Err(persistence("resume output backing size"));
-        }
-        if service_public_key.len() != 64 || private_key_hex.len() != 64 {
-            return Err(persistence("invalid resume service key length"));
-        }
-        // Fixed resume schema: each seven-field receipt has three 32-byte
-        // arrays. Allow 256 nodes per receipt (including keys/containers),
-        // 12 passes for cloning, encoding, normalization, small-map sorting
-        // and strict recheck, plus 64K visits for the envelope, bounded
-        // original and both signature images (including 128-byte blocks).
-        const VISITS: u64 =
-            12 * 256 * oasis7_client_api::orthogonal_response::MAX_RESUME_RECORDS as u64 + 65536;
-        // 128 bytes per expanded node at 64 records for materialized
-        // values, plus four wire buffers for the copy and signing images.
-        const SCRATCH: usize =
-            128 * 256 * oasis7_client_api::orthogonal_response::MAX_RESUME_RECORDS
-                + 4 * MAX_RESPONSE_BYTES;
-        let _scratch = ctx
-            .memory_budget()
-            .reserve(SCRATCH, MemoryClass::Ordinary)
-            .map_err(persistence)?;
-        ctx.charge_work(VISITS, SCRATCH as u64)
-            .map_err(persistence)?;
-        let (height, resume) = self.resume_records(
-            original.request(),
-            original.session(),
-            anchor_work,
-            limits,
-            ctx,
-        )?;
-        let world = self
-            .world
-            .as_deref()
-            .ok_or(HostAdmissionError::RecoveryRequired)?;
-        let authority = WorldAuthority::at_host_tick(world, height).map_err(persistence)?;
-        let expected = ExpectedResponse::new(
-            ControlKind::Resume,
-            authority.identity().clone(),
-            service_public_key.to_owned(),
-            original.original(),
-        )
-        .map_err(persistence)?;
-        let signed = sign_response(
-            &expected,
-            height,
-            ControlResult::Resume((*resume).clone()),
-            private_key_hex,
-        )
-        .map_err(persistence)?;
-        let mut out = std::io::Cursor::new(body);
-        serde_json::to_writer(&mut out, &signed).map_err(persistence)?;
-        let used = out.position() as usize;
-        ctx.charge_work(1, used as u64).map_err(persistence)?;
-        Ok(used)
-    }
-
-    fn resume_records<C: FnMut() -> bool>(
-        &mut self,
-        request: &oasis7_client_api::orthogonal_control::ResumeRequest,
-        authenticated: &SessionAuthorityView,
-        anchor_work: &mut AnchorRecoveryWork,
-        limits: StageS1OriginalLimits,
-        ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<(u64, ReservedValue<ResumeResult>), HostAdmissionError> {
-        ctx.charge_work(1, size_of_val(request) as u64)
-            .map_err(persistence)?;
-        if request.session_epoch != authenticated.active_session_epoch || request.nonce.get() == 0 {
-            return Err(HostAdmissionError::Unauthorized(
-                "paid resume request binding",
-            ));
-        }
-        let world_id = request.world_wire_id;
-        let actor = request.actor_pubkey;
-        let requested_epoch = request.requested_session_epoch;
-        let fence = WalFence::Local(self.fence);
-        let parent = self.qualify_resume(world_id, actor, authenticated, requested_epoch, ctx)?;
-        parent.read_resume_records(actor, requested_epoch, fence, anchor_work, limits, ctx)
-    }
-
-    fn qualify_resume<'a, C: FnMut() -> bool>(
-        &'a mut self,
-        world_id: [u8; 16],
-        actor: [u8; 32],
-        authenticated: &SessionAuthorityView,
-        requested_epoch: u32,
-        ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<super::IntentParent<'a>, HostAdmissionError> {
-        let (parent, current) = self.qualified_authority(world_id, actor, ctx)?;
-        current
-            .filter(|row| {
-                row.active
-                    && row.active_session_epoch == authenticated.active_session_epoch
-                    && row.session_pubkey == authenticated.session_pubkey
-                    && row.certificate_digest == authenticated.certificate_digest
-                    && row.allowed_scope_mask
-                        & oasis7_proto::orthogonal_intent::SCOPE_PROJECTION_READ
-                        != 0
-                    && requested_epoch <= row.active_session_epoch
-            })
-            .ok_or(HostAdmissionError::Unauthorized("paid resume session"))?;
-        Ok(parent)
     }
 
     /// Return the durable operation unchanged, even if the actor has since
@@ -897,3 +783,7 @@ mod group;
 #[cfg(target_os = "linux")]
 #[path = "stage_s1_paid_resume_http.rs"]
 mod resume_http;
+
+#[path = "stage_s1_session_host.rs"]
+mod session_host;
+use session_host::SessionHost;

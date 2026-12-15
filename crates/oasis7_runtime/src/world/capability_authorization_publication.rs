@@ -107,10 +107,11 @@ impl SynchronousEventTransition for StagedCapabilityAuthorizationBatch<'_> {
     }
 }
 
-#[allow(dead_code)] // adapter: #6142
+#[cfg(test)]
 pub(crate) struct StagedCapabilityGrantV2 {
     pub(crate) grant: oasis7_wasm_abi::CapabilityGrantV2,
 }
+#[cfg(test)]
 impl StagedTransition for StagedCapabilityGrantV2 {
     type Delta = Option<CapabilityAuthorizationBatchDelta>;
     fn prepare(
@@ -194,12 +195,13 @@ impl StagedTransition for StagedCapabilityGrantV2 {
     }
 }
 
-#[allow(dead_code)] // adapter: #6142
+#[cfg(test)]
 pub(crate) struct StagedCapabilityRevokeV2 {
     pub(crate) grant_id: String,
     pub(crate) record: super::super::capability_authorization::CapabilityAuthorityRecord,
     pub(crate) proof: super::super::capability_authorization::CapabilityAuthorityFinalityProof,
 }
+#[cfg(test)]
 impl StagedTransition for StagedCapabilityRevokeV2 {
     type Delta = CapabilityAuthorizationBatchDelta;
     fn prepare(

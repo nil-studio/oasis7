@@ -218,7 +218,7 @@ fn replay_persisted_replication_commits(
             engine.remember_execution_binding_for_height(payload.height);
         }
         with_execution_hook(execution_hook, |hook| {
-            engine.apply_synced_replication_commit(world_id, &payload, hook)
+            engine.apply_synced_replication_commit(world_id, payload, hook)
         })?;
         if height == latest_persisted_height {
             break;

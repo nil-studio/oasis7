@@ -82,7 +82,7 @@ fn ensure_current_task(
     }
     Ok(())
 }
-pub(super) fn execute(
+pub(crate) fn execute(
     store: &OwnerControlStore,
     immutable: &ImmutablePlan,
     password: &[u8],

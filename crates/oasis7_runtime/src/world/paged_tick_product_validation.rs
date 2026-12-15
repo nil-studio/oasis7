@@ -27,7 +27,20 @@ use oasis7_world_state::{
 const CAPACITY: &str = "tick product validation capacity or source pool";
 type Result<T> = std::result::Result<T, PagedActionError>;
 
+#[path = "paged_tick_validation_call.rs"]
+mod call;
+#[path = "paged_tick_validation_delivery.rs"]
+mod delivery;
+#[path = "paged_tick_validation_history.rs"]
+mod history;
+pub(in crate::world) use delivery::RecipeValidationEvent;
+
 pub(super) struct ProductRows<'a> {
+    pub(super) history: oasis7_world_state::state::TickValidationHistory,
+    pub(super) cursor: crate::ProductValidationDeliveryCursor,
+    nodes: [Option<oasis7_proto::memory_budget::MemoryReservation>; 2],
+    delivered: std::collections::BTreeSet<(crate::ActionId, u32)>,
+    delivery_nodes: Option<oasis7_proto::memory_budget::MemoryReservation>,
     base: &'a Option<LastProductValidationState>,
     latest: Option<ReservedValue<LastProductValidationState>>,
     pool: MemoryBudget,
@@ -36,6 +49,11 @@ pub(super) struct ProductRows<'a> {
 impl<'a> ProductRows<'a> {
     pub(super) fn new(base: &'a WorldState, pool: &MemoryBudget) -> Self {
         Self {
+            history: Default::default(),
+            cursor: base.product_validation_delivery_cursor.clone(),
+            nodes: [None, None],
+            delivered: Default::default(),
+            delivery_nodes: None,
             base: &base.latest_product_validation,
             latest: None,
             pool: pool.clone(),

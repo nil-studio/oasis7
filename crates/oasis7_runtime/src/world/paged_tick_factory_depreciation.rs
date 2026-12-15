@@ -930,13 +930,27 @@ where
         route: FactoryDepreciationRoute<'_, '_>,
         maximum: usize,
     ) -> Result<TickBeforeFifo<'frame, 'io, 'parent, 'ctx, R, W, C>, EventRouteFailure> {
-        let mut frame = Self::begin(owner, control)?;
+        Self::begin(owner, control)?.depreciate_before_fifo(route, maximum)
+    }
+
+    fn depreciate_before_fifo(
+        self,
+        route: FactoryDepreciationRoute<'_, '_>,
+        maximum: usize,
+    ) -> Result<TickBeforeFifo<'frame, 'io, 'parent, 'ctx, R, W, C>, EventRouteFailure> {
+        let mut frame = self;
+        let control = frame.control;
+        let start = frame
+            .commands
+            .stage
+            .as_ref()
+            .map_or(0, |s| s.private_event_count());
         let batch = frame.prepare_factory_depreciation_batch(maximum)?;
         batch.consume_all(|body| frame.publish_depreciation(body, maximum))?;
 
         let with_modules = matches!(&route, FactoryDepreciationRoute::WithModules(_));
         if let FactoryDepreciationRoute::WithModules(worker) = route {
-            // The Frame was just created; its journal had no private entries.
+            // Authority entries, if present, precede depreciation and are not its inputs.
             // Freeze the end now so subscriber output cannot become another
             // prologue input. The same Stage shadows successive routes.
             let end = frame
@@ -950,7 +964,7 @@ where
                 super::agents::pay_lookup(reducer_rows.len(), key, ctx)?;
                 Ok(reducer_rows.get(key).map(Vec::as_slice))
             };
-            for index in 0..end {
+            for index in start..end {
                 frame.run_private_post_event(
                     index,
                     None,
@@ -1066,8 +1080,28 @@ where
 }
 
 #[path = "paged_tick_native_build_fifo.rs"]
-mod native_build_fifo;
+pub(super) mod native_build_fifo;
 
 #[cfg(test)]
 #[path = "paged_tick_factory_depreciation_tests.rs"]
 mod tests;
+
+pub(super) fn order_identity_conflict<C: FnMut() -> bool>(
+    factories: &FactoryRows<'_>,
+    owner: &str,
+    player: &str,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<bool, PagedActionError> {
+    let world = factories.base;
+    let mut meter = PaidIndustrialMeter {
+        world,
+        factories,
+        ctx,
+    };
+    world
+        .industrial_owner_identity_conflicts_with_meter(owner, player, &mut meter)
+        .map_err(|e| match e {
+            IndustrialMeterError::Fatal(e) => e,
+            IndustrialMeterError::Codec => invalid(),
+        })
+}

@@ -143,8 +143,12 @@ impl<T> Shared<T> {
         Ok(Self { ptr: self.ptr })
     }
     pub fn root_uses_budget(&self, budget: &MemoryBudget) -> bool {
-        // SAFETY: live handle; fee is immutable until the last reference drops.
-        unsafe { self.ptr.as_ref().fee.uses_parent(budget) }
+        self.root_lease().uses_parent(budget)
+    }
+    pub(super) fn root_lease(&self) -> &AllocationLease {
+        // SAFETY: this borrow keeps a live handle. The root fee is immutable
+        // until the final reference drops and cannot be moved through &self.
+        unsafe { &self.ptr.as_ref().fee }
     }
 }
 impl<T> Deref for Shared<T> {

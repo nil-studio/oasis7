@@ -1,3 +1,4 @@
+use super::validation_history::ValidationFields;
 use super::*;
 use serde::ser::SerializeMap;
 
@@ -95,6 +96,7 @@ pub(super) fn serialize_world_state<S>(
     tick_alliances: Option<&TickAllianceRows<'_>>,
     tick_claim_fields: Option<&TickClaimFields<'_>>,
     tick_claim_tokens: Option<&TickClaimTokenFields<'_>>,
+    tick_rule_debits: Option<&TickRuleDebits<'_>>,
     tick_organization_membership: Option<&TickOrganizationMembership<'_>>,
     tick_votes: Option<&[TickVoteRow<'_>]>,
     tick_crises: Option<&[CrisisEdit<'_>]>,
@@ -105,7 +107,19 @@ pub(super) fn serialize_world_state<S>(
 where
     S: serde::Serializer,
 {
+    let industrial = tick_rule_debits
+        .map(|d| &d.recovery)
+        .filter(|r| !r.orders.is_empty());
+    // Settlement rows share the paid index but do not create WorldRules.
+    // Keep the industrial loan even on a parent without a rules registry.
+    let tick_rule_debits = tick_rule_debits.filter(|edits| !edits.rules_empty());
     let tick_pending_recipe_jobs = tick_recipes.and_then(|rows| rows.pending);
+    let validation = ValidationFields {
+        state,
+        validation: tick_recipes.and_then(|r| r.validation),
+        legacy: industry_history_overlay,
+    };
+    validation.check::<S::Error>()?;
     let tick_recipe_fields = tick_recipes.and_then(|rows| rows.fields);
     let tick_collect_data_nonces = tick_data_fields.and_then(|fields| fields.nonces);
     let tick_data_permissions = tick_data_fields.and_then(|fields| fields.permissions);
@@ -248,6 +262,7 @@ where
         )
         + usize::from(
             state.world_rules.is_some()
+                || tick_rule_debits.is_some()
                 || world_rule_overlay.is_some()
                 || industry_overlay
                     .and_then(|o| o.world_rules_projection())
@@ -280,19 +295,16 @@ where
                 && tick_collect_data_nonces.is_none_or(|rows| rows.is_empty())
                 && economy_data_overlay.is_none_or(|overlay| !overlay.has_projected_nonces(state)),
         )
-        - usize::from(
-            state.product_validation_receipts.is_empty() && industry_history_overlay.is_none(),
-        )
+        - usize::from(validation.omit_receipts())
         - usize::from(
             state.factory_construction_receipts.is_empty()
                 && industry_overlay.is_none_or(|v| !v.has_construction_receipt())
                 && tick_factory_builds.is_none_or(|fields| fields.receipts.is_empty()),
         )
-        - usize::from(
-            state.product_validation_attempts.is_empty() && industry_history_overlay.is_none(),
-        )
+        - usize::from(validation.omit_attempts())
         - usize::from(
             state.recipe_completion_receipts.is_empty()
+                && industrial.is_none_or(|rows| rows.completed.is_empty())
                 && industry_overlay.is_none_or(|v| !v.has_completion_receipt()),
         )
         - usize::from(
@@ -321,19 +333,24 @@ where
         tick_contract_fields.map_or(&[][..], |rows| rows.organization_settlements);
     if let Some(overlay) = world_rule_overlay {
         output.serialize_field("world_rules", &overlay.rules)?;
-    } else if tick_organization_membership.is_some() || !tick_settlements.is_empty() {
-        let rules = state.world_rules.as_ref().ok_or_else(|| {
-            let reason = if tick_organization_membership.is_some() {
-                "missing Tick organization membership rules"
-            } else {
-                "missing Tick organization settlement rules"
-            };
-            serde::ser::Error::custom(reason)
-        })?;
+    } else if tick_rule_debits.is_some()
+        || tick_organization_membership.is_some()
+        || !tick_settlements.is_empty()
+    {
+        let empty;
+        let rules = match state.world_rules.as_ref() {
+            Some(rules) => rules,
+            None if tick_rule_debits.is_some_and(TickRuleDebits::initializes_rules) => {
+                empty = Default::default();
+                &empty
+            }
+            None => return Err(serde::ser::Error::custom("missing Tick organization rules")),
+        };
         output.serialize_field(
             "world_rules",
             &super::tick_organization_membership::project_tick_rules(
                 rules,
+                tick_rule_debits,
                 tick_organization_membership,
                 tick_settlements,
             ),
@@ -509,7 +526,7 @@ where
             "completed_logistics_route_ids",
             &state.completed_logistics_route_ids,
         )?;
-        tick_recipe::serialize_paths(tick_recipe_fields.as_ref(), state, &mut output)?;
+        tick_recipe::serialize_paths(tick_recipe_fields.as_ref(), state, None, &mut output)?;
         output.serialize_field(
             "settled_logistics_transit_ids",
             &state.settled_logistics_transit_ids,
@@ -525,20 +542,21 @@ where
     }
     if let Some(overlay) = industry_overlay {
         overlay.serialize_failure_dispositions(state, &mut output)?;
+    } else if let Some(r) = industrial {
+        output.serialize_field(
+            "factory_production_failure_dispositions",
+            &tick_material_replay::PatchedRows {
+                base: &state.factory_production_failure_dispositions,
+                changes: &r.failures,
+            },
+        )?;
     } else {
         output.serialize_field(
             "factory_production_failure_dispositions",
             &state.factory_production_failure_dispositions,
         )?;
     }
-    if let Some(overlay) = industry_history_overlay {
-        overlay.serialize_receipts(state, &mut output)?;
-    } else if !state.product_validation_receipts.is_empty() {
-        output.serialize_field(
-            "product_validation_receipts",
-            &state.product_validation_receipts,
-        )?;
-    }
+    validation.receipts(&mut output)?;
     if let Some(overlay) = module_release_overlay {
         output.serialize_field(
             "product_profiles",
@@ -611,6 +629,8 @@ where
     }
     if let Some(overlay) = industry_history_overlay {
         overlay.serialize_authorities(state, &mut output)?;
+    } else if let Some(rows) = tick_rule_debits.filter(|d| !d.recovery.locations.is_empty()) {
+        rows.recovery.serialize_starter_sites(state, &mut output)?;
     } else {
         output.serialize_field(
             "agent_location_authorities",
@@ -657,18 +677,7 @@ where
             )?;
             output.serialize_field("pending_factory_builds", &state.pending_factory_builds)?;
         }
-        if let Some(jobs) = tick_pending_recipe_jobs {
-            output.serialize_field(
-                "pending_recipe_jobs",
-                &tick_material_replay::PatchedRows {
-                    base: &state.pending_recipe_jobs,
-                    changes: jobs,
-                },
-            )?;
-        } else {
-            output.serialize_field("pending_recipe_jobs", &state.pending_recipe_jobs)?;
-        }
-        output.serialize_field("settled_recipe_job_ids", &state.settled_recipe_job_ids)?;
+        super::industrial_terminal::jobs(state, industrial, tick_pending_recipe_jobs, &mut output)?;
     }
     if let Some(overlay) = industry_overlay {
         overlay.serialize_construction_receipts(state, &mut output)?;
@@ -680,14 +689,7 @@ where
             &state.factory_construction_receipts,
         )?;
     }
-    if let Some(overlay) = industry_history_overlay {
-        overlay.serialize_attempts(state, &mut output)?;
-    } else if !state.product_validation_attempts.is_empty() {
-        output.serialize_field(
-            "product_validation_attempts",
-            &state.product_validation_attempts,
-        )?;
-    }
+    validation.attempts(&mut output)?;
     output.serialize_field(
         "product_validation_delivery_cursor",
         &product_validation_delivery_cursor.unwrap_or(&state.product_validation_delivery_cursor),
@@ -695,19 +697,20 @@ where
     if let Some(overlay) = industry_overlay {
         overlay.serialize_settlement_history(state, &mut output)?;
     } else {
-        output.serialize_field(
-            "next_industry_settlement_order",
-            &state.next_industry_settlement_order,
-        )?;
-        output.serialize_field(
-            "industry_settlement_orders",
-            &state.industry_settlement_orders,
-        )?;
+        super::industrial_terminal::orders(state, industrial, &mut output)?;
     }
     if let Some(overlay) = industry_overlay {
         overlay.serialize_terminal_receipts(state, &mut output)?;
     } else {
-        if !state.recipe_completion_receipts.is_empty() {
+        if let Some(rows) = industrial.filter(|rows| !rows.completed.is_empty()) {
+            output.serialize_field(
+                "recipe_completion_receipts",
+                &tick_material_replay::PatchedRows {
+                    base: &state.recipe_completion_receipts,
+                    changes: &rows.completed,
+                },
+            )?;
+        } else if !state.recipe_completion_receipts.is_empty() {
             output.serialize_field(
                 "recipe_completion_receipts",
                 &state.recipe_completion_receipts,
@@ -733,9 +736,16 @@ where
         let stage = tick_factory_builds
             .and_then(|builds| builds.stage)
             .or_else(|| tick_gameplay_policy.and_then(|fields| fields.stage));
-        if stage.is_some() || tick_recipe_fields.is_some() {
+        let completions = tick_material_replay.map_or(0, |r| r.industry.settlements.len() as u64);
+        if stage.is_some()
+            || tick_recipe_fields.is_some()
+            || completions != 0
+            || industrial.is_some()
+        {
             tick_factory_builds::serialize_progress(
+                industrial,
                 &state.industry_progress,
+                completions,
                 stage,
                 tick_recipe_fields.as_ref(),
                 &mut output,
@@ -976,6 +986,10 @@ where
     } else {
         serialize_module_instance_projection(state, module_instance_overlay, &mut output)?;
     }
+    let module_release_overlay = tick_module_fields
+        .and_then(|m| m.review)
+        .map(|r| r.rows())
+        .or(module_release_overlay);
     if let Some(overlay) = module_release_overlay {
         output.serialize_field(
             "module_release_requests",
@@ -1075,6 +1089,7 @@ where
         output.serialize_field("main_token_supply", &state.main_token_supply)?;
         output.serialize_field("main_token_balances", &state.main_token_balances)?;
     }
+    let rewards = tick_claim_tokens.and_then(|r| r.rewards);
     let restricted = tick_claim_tokens.and_then(|t| t.restricted);
     if let Some(overlay) = main_token_restricted_claim_overlay {
         overlay.serialize_grants(state, &mut output)?;
@@ -1137,6 +1152,14 @@ where
     }
     if let Some(overlay) = node_points_settlement_overlay {
         overlay.serialize_bridge(state, &mut output)?;
+    } else if let Some(r) = rewards {
+        output.serialize_field(
+            "main_token_node_points_bridge_records",
+            &tick_material_replay::PatchedRows {
+                base: &state.main_token_node_points_bridge_records,
+                changes: &r.bridges,
+            },
+        )?;
     } else {
         output.serialize_field(
             "main_token_node_points_bridge_records",
@@ -1164,35 +1187,13 @@ where
             &state.restricted_starter_claim_liveops_pool_top_up_records,
         )?;
     }
-    output.serialize_field("reward_asset_config", &state.reward_asset_config)?;
-    if let Some(overlay) = node_points_settlement_overlay {
-        overlay.serialize_node_balances(state, &mut output)?;
-        output.serialize_field("protocol_power_reserve", &state.protocol_power_reserve)?;
-    } else if let Some(overlay) = power_redemption_overlay {
-        overlay.serialize_node_balances(state, &mut output)?;
-        overlay.serialize_reserve(state, &mut output)?;
-    } else {
-        output.serialize_field("node_asset_balances", &state.node_asset_balances)?;
-        output.serialize_field("protocol_power_reserve", &state.protocol_power_reserve)?;
-    }
-    if let Some(overlay) = node_points_settlement_overlay {
-        overlay.serialize_reward_mints(&mut output)?;
-    } else {
-        output.serialize_field("reward_mint_records", &state.reward_mint_records)?;
-    }
-    if let Some(overlay) = power_redemption_overlay {
-        overlay.serialize_nonces(state, &mut output)?;
-    } else {
-        output.serialize_field("node_redeem_nonces", &state.node_redeem_nonces)?;
-    }
-    if let Some(overlay) = node_points_settlement_overlay {
-        overlay.serialize_budgets(state, &mut output)?;
-    } else {
-        output.serialize_field(
-            "system_order_pool_budgets",
-            &state.system_order_pool_budgets,
-        )?;
-    }
+    tick_rewards::serialize(
+        &mut output,
+        state,
+        rewards,
+        node_points_settlement_overlay,
+        power_redemption_overlay,
+    )?;
     governance::serialize_fields(&mut output, state, restricted, governance_registry_overlay)?;
     output.end()
 }

@@ -30,6 +30,7 @@ use serde_json::Value;
 mod gate;
 #[path = "paged_tick_safe_owner.rs"]
 mod owner;
+pub(in crate::world) use owner::retained_master_resources;
 #[path = "paged_tick_safe_terminal.rs"]
 mod terminal;
 

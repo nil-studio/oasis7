@@ -117,6 +117,103 @@ fn artifact(path: PathBuf, bytes: &[u8], mode: u32) -> PinnedArtifact {
         sha256: hex::encode(Sha256::digest(bytes)),
     }
 }
+fn cached_helper_binary() -> &'static [u8] {
+    static HELPER_BYTES: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    HELPER_BYTES
+        .get_or_init(|| {
+            let mut random = [0; 16];
+            getrandom::fill(&mut random).unwrap();
+            let build_root = Path::new("/tmp")
+                .canonicalize()
+                .unwrap()
+                .join(format!("o7-broker-helper-{}", hex::encode(random)));
+            private_dir(&build_root).unwrap();
+            // Compile a synthetic child once per test binary, never a shell or real endpoint.
+            let src = build_root.join("helper.rs");
+            std::fs::write(&src,r#"use std::io::Read;fn main(){let a=std::env::args().collect::<Vec<_>>();assert_eq!(a[1],"--executor-config");assert!(std::env::var("BROKER_TEST_SECRET").is_err());let mut b=String::new();std::io::stdin().read_to_string(&mut b).unwrap();assert_eq!(b,"private-unlock-test");if a[3]=="industry"{std::thread::sleep(std::time::Duration::from_secs(2));}else if a[3]=="task"{print!("{}","\u{1}".repeat(300000));}else if a[3]=="capabilities"{std::thread::sleep(std::time::Duration::from_millis(600));print!("{}","x".repeat(1024));}else{println!("{{\"executor\":\"{}\"}}",a[2]);}}"#).unwrap();
+            let binary = build_root.join("helper");
+            let mut rustc = Command::new("rustc");
+            // Direct rustc does not consume Cargo's target linker configuration itself.
+            let verify_mold = if cfg!(target_os = "linux") {
+                let version = Command::new("rustc").arg("-vV").output().unwrap();
+                assert!(version.status.success(), "failed to query rustc host");
+                configure_fixture_linker(
+                    &mut rustc,
+                    std::str::from_utf8(&version.stdout).unwrap(),
+                    |key| std::env::var_os(key),
+                )
+            } else {
+                false
+            };
+            assert!(
+                rustc
+                    .arg(&src)
+                    .arg("-o")
+                    .arg(&binary)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            if verify_mold {
+                let comment = Command::new("readelf")
+                    .args(["-p", ".comment"])
+                    .arg(&binary)
+                    .output()
+                    .unwrap();
+                assert!(
+                    comment.status.success(),
+                    "cannot inspect broker fixture ELF: {}",
+                    String::from_utf8_lossy(&comment.stderr)
+                );
+                assert!(
+                    fixture_has_pinned_mold_comment(&String::from_utf8_lossy(&comment.stdout)),
+                    "broker fixture was not linked by mold 3.0.0: {}",
+                    String::from_utf8_lossy(&comment.stdout)
+                );
+            }
+            let bytes = std::fs::read(&binary).unwrap();
+            let _ = std::fs::remove_dir_all(&build_root);
+            bytes
+        })
+        .as_slice()
+}
+
+fn cached_broker_vault_templates() -> &'static [(Vec<u8>, Vec<u8>); 2] {
+    static TEMPLATES: std::sync::OnceLock<[(Vec<u8>, Vec<u8>); 2]> = std::sync::OnceLock::new();
+    TEMPLATES.get_or_init(|| {
+        let mut random = [0; 16];
+        getrandom::fill(&mut random).unwrap();
+        let seed_root = Path::new("/tmp")
+            .canonicalize()
+            .unwrap()
+            .join(format!("o7-broker-vault-seed-{}", hex::encode(random)));
+        private_dir(&seed_root).unwrap();
+        let build_one = |slot: &str| {
+            let vault = seed_root.join(slot);
+            private_dir(&vault).unwrap();
+            oasis7_client_storage::identity_store::ExecutorControlStore::create(
+                &vault,
+                b"private-unlock-test",
+            )
+            .unwrap();
+            let dir = oasis7_client_storage::private_storage::open_root(&vault).unwrap();
+            let verifier =
+                oasis7_client_storage::private_storage::read_private(&dir, ".key-verifier-v1", 256)
+                    .unwrap();
+            let envelope = oasis7_client_storage::private_storage::read_private(
+                &dir,
+                "executor-control.encrypted-v1",
+                4096,
+            )
+            .unwrap();
+            (verifier, envelope)
+        };
+        let pair = [build_one("A"), build_one("B")];
+        let _ = std::fs::remove_dir_all(&seed_root);
+        pair
+    })
+}
+
 fn fixture(budget: u64) -> Fixture {
     let mut random = [0; 16];
     getrandom::fill(&mut random).unwrap();
@@ -128,56 +225,10 @@ fn fixture(budget: u64) -> Fixture {
     let source_revision = "a".repeat(40);
     let source_attestation = artifact(root.join("source"), source_revision.as_bytes(), 0o600);
     let skill = artifact(root.join("skill"), b"private test Skill", 0o600);
-    // Compile a synthetic child, never a shell or real identity/runtime endpoint.
-    let src = root.join("helper.rs");
-    std::fs::write(&src,r#"use std::io::Read;fn main(){let a=std::env::args().collect::<Vec<_>>();assert_eq!(a[1],"--executor-config");assert!(std::env::var("BROKER_TEST_SECRET").is_err());let mut b=String::new();std::io::stdin().read_to_string(&mut b).unwrap();assert_eq!(b,"private-unlock-test");if a[3]=="industry"{std::thread::sleep(std::time::Duration::from_secs(2));}else if a[3]=="task"{print!("{}","\u{1}".repeat(300000));}else if a[3]=="capabilities"{std::thread::sleep(std::time::Duration::from_millis(600));print!("{}","x".repeat(1024));}else{println!("{{\"executor\":\"{}\"}}",a[2]);}}"#).unwrap();
-    let binary = root.join("helper");
-    let mut rustc = Command::new("rustc");
-    // Direct rustc does not consume Cargo's target linker configuration itself.
-    let verify_mold = if cfg!(target_os = "linux") {
-        let version = Command::new("rustc").arg("-vV").output().unwrap();
-        assert!(version.status.success(), "failed to query rustc host");
-        configure_fixture_linker(
-            &mut rustc,
-            std::str::from_utf8(&version.stdout).unwrap(),
-            |key| std::env::var_os(key),
-        )
-    } else {
-        false
-    };
-    assert!(
-        rustc
-            .arg(&src)
-            .arg("-o")
-            .arg(&binary)
-            .status()
-            .unwrap()
-            .success()
-    );
-    if verify_mold {
-        let comment = Command::new("readelf")
-            .args(["-p", ".comment"])
-            .arg(&binary)
-            .output()
-            .unwrap();
-        assert!(
-            comment.status.success(),
-            "cannot inspect broker fixture ELF: {}",
-            String::from_utf8_lossy(&comment.stderr)
-        );
-        assert!(
-            fixture_has_pinned_mold_comment(&String::from_utf8_lossy(&comment.stdout)),
-            "broker fixture was not linked by mold 3.0.0: {}",
-            String::from_utf8_lossy(&comment.stdout)
-        );
-    }
-    std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
-    let client_binary = PinnedArtifact {
-        sha256: hex::encode(Sha256::digest(std::fs::read(&binary).unwrap())),
-        path: binary,
-    };
+    let client_binary = artifact(root.join("helper"), cached_helper_binary(), 0o700);
+    let vault_templates = cached_broker_vault_templates();
     let mut resources = BTreeMap::new();
-    for name in ["A", "B"] {
+    for (idx, name) in ["A", "B"].into_iter().enumerate() {
         let vault = root.join(format!("vault-{name}"));
         let identity = root.join(format!("identity-{name}"));
         let state = root.join(format!("state-{name}"));
@@ -185,11 +236,24 @@ fn fixture(budget: u64) -> Fixture {
         for p in [&vault, &identity, &state, &budget_directory] {
             private_dir(p).unwrap();
         }
-        oasis7_client_storage::identity_store::ExecutorControlStore::create(
-            &vault,
-            b"private-unlock-test",
-        )
-        .unwrap();
+        let vault_dir = oasis7_client_storage::private_storage::open_root(&vault).unwrap();
+        let (verifier, envelope) = &vault_templates[idx];
+        assert!(
+            oasis7_client_storage::private_storage::publish_immutable(
+                &vault_dir,
+                ".key-verifier-v1",
+                verifier,
+            )
+            .unwrap()
+        );
+        assert!(
+            oasis7_client_storage::private_storage::publish_immutable(
+                &vault_dir,
+                "executor-control.encrypted-v1",
+                envelope,
+            )
+            .unwrap()
+        );
         let config = json!({"identity":{"endpoint":"https://identity.invalid","identity_service_id":"issuer","environment_id":"private","audience":"game","state_directory":identity},"login_operation":"existing-login","executor_vault_directory":vault,"service_public_key":"11".repeat(32),"state_directory":state,"fence":{"world_id":"w","genesis_digest":"22".repeat(32),"branch_id":"b","reorg_epoch":"0","agent_id":name,"owner_binding":"owner","owner_generation":"1","owner_public_key":"33".repeat(32),"task_id":"t","task_revision":"1","task_status":"active","latest_goal_revision":"0","active_goal_revision":"0","active_goal_reference":null,"executor_epoch":"1","executor_binding":null}});
         let executor_config = artifact(
             root.join(format!("executor-{name}.json")),
@@ -590,4 +654,70 @@ fn broker_oversized_binary_and_aliases_fail_before_hashing() {
             .unwrap_err()
             .contains("path or size invalid")
     );
+}
+
+#[test]
+fn broker_call_continues_to_reject_self_entry_self_goal_and_self_dir() {
+    for args in [
+        vec!["self-entry".into()],
+        vec![
+            "self-entry".into(),
+            "--endpoint".into(),
+            "https://entry.example".into(),
+            "--self-dir".into(),
+            "/tmp/self".into(),
+        ],
+        vec!["self-goal".into()],
+        vec![
+            "self-goal".into(),
+            "--self-dir".into(),
+            "/tmp/self".into(),
+            "--goal".into(),
+            "mine iron".into(),
+        ],
+        vec!["--self-dir".into(), "/tmp/self".into(), "describe".into()],
+        vec!["describe".into(), "--self-dir".into(), "/tmp/self".into()],
+        vec!["task".into(), "--self-dir".into(), "/tmp/self".into()],
+    ] {
+        assert!(
+            allowed(&args).is_err(),
+            "runtime_broker must reject self-owned command/flag: {args:?}"
+        );
+    }
+}
+
+#[test]
+fn broker_allows_bounded_wait_and_rejects_admin_entry_commands() {
+    let args = |items: &[&str]| items.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+    assert!(allowed(&args(&["goal-snapshot"])).is_ok());
+    assert!(
+        allowed(&args(&[
+            "context",
+            "--operation",
+            "op-1",
+            "--expected-goal-revision",
+            "2"
+        ]))
+        .is_ok()
+    );
+    assert!(allowed(&args(&["wait", "--ticks", "1"])).is_ok());
+    assert!(allowed(&args(&["wait", "--ticks", "16"])).is_ok());
+    for bad in ["0", "17", "abc"] {
+        assert!(allowed(&args(&["wait", "--ticks", bad])).is_err(), "{bad}");
+    }
+    assert!(allowed(&args(&["wait"])).is_err());
+    for forbidden in [
+        "self-entry",
+        "self-goal",
+        "--self-dir",
+        "cold-entry",
+        "entry-owner",
+        "entry-owner-init",
+        "recover",
+    ] {
+        assert!(
+            allowed(&args(&[forbidden])).is_err(),
+            "broker must reject {forbidden}"
+        );
+    }
 }

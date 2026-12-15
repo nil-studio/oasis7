@@ -120,6 +120,25 @@ macro_rules! field_value {
     ($d:ident,$s:expr,$depth:expr,$ty:ty,unique_signatures) => {
         $d.signatures($s, $depth)
     };
+    ($d:ident,$s:expr,$depth:expr,$ty:ty,text_default($value:expr)) => {
+        match $s {
+            Some(s) => <$ty>::read_in_frame($d, s, $depth),
+            None => {
+                let text: &str = $value;
+                $d.work(text.len(), $depth)?;
+                $d.pay(text.len())?;
+                let mut value = String::new();
+                value
+                    .try_reserve_exact(text.len())
+                    .map_err(|_| allocation())?;
+                if value.capacity() != text.len() {
+                    return Err(allocation());
+                }
+                value.push_str(text);
+                Ok(value)
+            }
+        }
+    };
     ($d:ident,$s:expr,$depth:expr,$ty:ty,scalar($value:expr)) => {
         match $s {
             Some(s) => <$ty>::read_in_frame($d, s, $depth),
@@ -149,6 +168,27 @@ macro_rules! decode_struct {
             fn fixture()->Self {Self{$($field:<$ft as Fixture>::fixture(),)*}}
         }
         #[cfg(test)] #[test] fn $test(){<$ty as Fixture>::each(crate::action_seed::tests::roundtrip);}
+    };
+}
+// A transparent String wrapper uses the exact same span and prepaid String
+// construction, with no extra wire container or allocating conversion.
+macro_rules! decode_transparent_string {
+    ($ty:path, $test:ident) => {
+        impl ActionSeedDecode for $ty {
+            fn read_in_frame(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> Result<Self> {
+                String::read_in_frame(d, s, depth).map(Self)
+            }
+        }
+        impl sealed::Sealed for $ty {
+            fn fixture() -> Self {
+                Self(String::fixture())
+            }
+        }
+        #[cfg(test)]
+        #[test]
+        fn $test() {
+            crate::action_seed::tests::roundtrip(<$ty as Fixture>::fixture());
+        }
     };
 }
 macro_rules! decode_generic_struct {

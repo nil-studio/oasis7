@@ -5,12 +5,12 @@ use crate::{
 };
 
 impl PosNodeEngine {
-    pub(super) fn restore_guarded_local_decision(
+    pub(super) fn validate_and_reserve_guarded_continuation(
         &mut self,
         saved: &NodeLocalExecutionContinuation,
         node_id: &str,
         world_id: &str,
-    ) -> Result<PosDecision, NodeError> {
+    ) -> Result<(), NodeError> {
         let c = &saved.context;
         let invalid = || NodeError::Execution {
             reason: "guarded local continuation does not match original decision/counters".into(),
@@ -81,15 +81,26 @@ impl PosNodeEngine {
         }
         self.adjust_pending_proposal_reservation(bytes)?;
         self.set_pending_action_reservation(bytes);
+        Ok(())
+    }
+
+    pub(super) fn restore_guarded_local_decision(
+        &mut self,
+        saved: NodeLocalExecutionContinuation,
+        node_id: &str,
+        world_id: &str,
+    ) -> Result<PosDecision, NodeError> {
+        self.validate_and_reserve_guarded_continuation(&saved, node_id, world_id)?;
+        let c = saved.context;
         Ok(PosDecision {
             height: c.height,
             slot: c.slot,
             epoch: c.epoch,
-            proposer_id: c.proposer_id.clone(),
+            proposer_id: c.proposer_id,
             status: PosConsensusStatus::Committed,
-            block_hash: c.node_block_hash.clone(),
-            action_root: c.action_root.clone(),
-            committed_actions: c.committed_actions.clone(),
+            block_hash: c.node_block_hash,
+            action_root: c.action_root,
+            committed_actions: c.committed_actions,
             approved_stake: saved.approved_stake,
             rejected_stake: saved.rejected_stake,
             required_stake: saved.required_stake,

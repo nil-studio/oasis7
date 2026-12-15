@@ -87,6 +87,17 @@ impl MaterialRows<'_> {
         if !matches!(id, MaterialLedgerId::Agent(_)) {
             return Err(invalid());
         }
+        self.prepare_raw_rule_material_write(id, kind, amount, maximum, ctx)
+    }
+    pub(in super::super) fn prepare_raw_rule_material_write<C: FnMut() -> bool>(
+        &self,
+        id: &MaterialLedgerId,
+        kind: &str,
+        amount: i64,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedBuildMaterials> {
+        self.qualify(ctx)?;
         let row = self.sparse.prepare_ledger(
             id,
             || std::iter::once((kind, TickMaterialCellEdit::Set(amount))),
@@ -94,5 +105,54 @@ impl MaterialRows<'_> {
             ctx,
         )?;
         self.sparse.prepare([Some(row), None], false, maximum, ctx)
+    }
+}
+
+impl MaterialRows<'_> {
+    pub(in super::super) fn prepare_conversion<C: FnMut() -> bool>(
+        &self,
+        id: &MaterialLedgerId,
+        values: &std::collections::BTreeMap<String, i64>,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedBuildMaterials> {
+        self.qualify(ctx)?;
+        let row = self.sparse.prepare_ledger(
+            id,
+            || {
+                values
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), TickMaterialCellEdit::Set(*v)))
+            },
+            maximum,
+            ctx,
+        )?;
+        self.sparse.prepare([Some(row), None], false, maximum, ctx)
+    }
+    pub(in super::super) fn prepare_starter_materials<C: FnMut() -> bool>(
+        &self,
+        g: &oasis7_world_state::world_rules::StarterGrant,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedBuildMaterials> {
+        self.qualify(ctx)?;
+        let mut rows = g.ledgers.iter();
+        let mut next = || {
+            let (ledger, values) = rows.next().ok_or_else(invalid)?;
+            self.sparse.prepare_ledger(
+                ledger,
+                || {
+                    values
+                        .iter()
+                        .map(|(kind, value)| (kind.as_str(), TickMaterialCellEdit::Set(*value)))
+                },
+                maximum,
+                ctx,
+            )
+        };
+        let first = next()?;
+        let second = next()?;
+        self.sparse
+            .prepare([Some(first), Some(second)], false, maximum, ctx)
     }
 }

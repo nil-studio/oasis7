@@ -35,6 +35,8 @@ pub(super) struct RuleActionOrigin<'front> {
 }
 
 enum SettledEventRoutes {
+    // Hot handles module operations internally. PostAction receives no result.
+    Handled,
     None,
     Original,
     Material(Option<usize>),
@@ -156,9 +158,31 @@ where
             }));
         }
         let selected = self.admitted_rule_action(front, &settled)?;
-        let production = self.production_context(front)?;
+        let mut production = self.production_context(front)?;
         let mut routes = SettledEventRoutes::Original;
         let published = match &selected.action {
+            // Rule overrides are applied after the module prologue. Match
+            // action_to_event_economy without executing another guest.
+            Action::BuildFactoryWithModule { .. }
+            | Action::ScheduleRecipeWithModule { .. }
+            | Action::ValidateProductWithModule { .. }
+                if settled.final_action.is_some() =>
+            {
+                let note = match &selected.action {
+                    Action::BuildFactoryWithModule { .. } => {
+                        "build_factory_with_module requires module runtime"
+                    }
+                    Action::ScheduleRecipeWithModule { .. } => {
+                        "schedule_recipe_with_module requires module runtime"
+                    }
+                    _ => "validate_product_with_module requires module runtime",
+                };
+                let event = self.contribute(|ctx| {
+                    super::resource_transfer::denied(front.original.id, note, maximum, ctx)
+                })?;
+                let result = self.publish_industry_denial(front, event, maximum)?;
+                Some((result, settled.into_origin()))
+            }
             Action::MoveAgent { .. } => {
                 let Some(prepared) = settled.movement.take() else {
                     return self.contribute(|_| {
@@ -184,13 +208,61 @@ where
                 let result = self.publish_actor_action(front, prepared, maximum)?;
                 Some((result, settled.into_origin()))
             }
+            // This terminal error belongs after Rule and its fees. Only the
+            // canonical replicated driver may execute a service intent.
+            Action::WorldServiceIntent { .. } => {
+                return self.contribute(|ctx| {
+                    super::governance::reject_ordinary(
+                        crate::world::governance_authorization::GovernanceGateFailure::Ordinary(
+                            crate::world::event_processing::SERVICE_ADMISSION_REQUIRED,
+                        ),
+                        maximum,
+                        ctx,
+                    )
+                });
+            }
+            Action::WorldRule { command, .. }
+                if super::organization_deposit_action::supported(command) =>
+            {
+                if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
+                    self.publish_action_outcome(front, accepted, maximum)?;
+                }
+                self.ensure_tick_journal_stage()?;
+                let body = self
+                    .contribute_direct_estate_deposit(
+                        front,
+                        settled.final_action.as_ref(),
+                        &[],
+                        maximum,
+                        |_, _| Ok(true),
+                    )?
+                    .ok_or(PagedActionError::Invalid("missing estate deposit body"))?;
+                let stage = self.commands.stage.as_mut().expect("estate deposit stage");
+                let index = stage.private_event_count();
+                let cause = crate::CausedBy::Action(front.original.id);
+                let meta = oasis7_world_state::control_page_cbor::TickEventMeta {
+                    caused_by: Some(&cause),
+                    ..stage.module_event_metadata()
+                };
+                let event = self.control.with_io(|tx, _, _, ctx| {
+                    tx.contribute(|_| {
+                        ctx.wrap_tick_domain_event(meta, body, maximum)
+                            .map_err(PagedActionError::from)
+                    })
+                })?;
+                let id =
+                    stage.append_indexed_rule_result(self.control, front.original.id, event)?;
+                Some((PublishedActionResult { id, index }, settled.into_origin()))
+            }
             Action::MaintainFactory { .. }
             | Action::RecycleFactory { .. }
             | Action::PauseFactoryProduction { .. } => self
                 .publish_factory_service(front, settled, maximum)?
                 .map(|published| published.into_parts()),
             Action::BuildFactory { .. } => self.publish_factory_build(front, settled, maximum)?,
-            Action::ScheduleRecipe { .. } => self.publish_recipe_start(front, settled, maximum)?,
+            Action::ScheduleRecipe { .. } | Action::ScheduleEssentialRecipe { .. } => {
+                self.publish_recipe_start(front, settled, maximum)?
+            }
             Action::ValidateProduct { .. } => {
                 self.publish_product_validation(front, settled, maximum)?
             }
@@ -215,13 +287,46 @@ where
             Action::GrantDataAccess { .. } | Action::RevokeDataAccess { .. } => {
                 self.publish_data_permission(front, settled, maximum)?
             }
+            Action::DeployModuleArtifact { .. }
+            | Action::CompileModuleArtifactFromSource { .. } => {
+                routes = SettledEventRoutes::Handled;
+                self.publish_artifact(front, settled, maximum)?
+            }
+            Action::ModuleReleaseApply { .. }
+            | Action::ModuleReleaseApplyWithFinality { .. }
+            | Action::InstallModuleFromArtifact { .. }
+            | Action::InstallModuleFromArtifactWithFinality { .. }
+            | Action::InstallModuleToTargetFromArtifact { .. }
+            | Action::InstallModuleToTargetFromArtifactWithFinality { .. }
+            | Action::UpgradeModuleFromArtifact { .. }
+            | Action::UpgradeModuleFromArtifactWithFinality { .. }
+            | Action::RollbackModuleInstance { .. }
+            | Action::RollbackModuleInstanceWithFinality { .. } => {
+                routes = SettledEventRoutes::Handled;
+                self.publish_lifecycle(front, settled, maximum)?
+            }
+            Action::ModuleReleaseSubmit { .. }
+            | Action::ModuleReleaseSubmitAttestation { .. }
+            | Action::ModuleReleaseApproveRole { .. }
+            | Action::ModuleReleaseBindRoles { .. }
+            | Action::ModuleReleaseShadow { .. }
+            | Action::ModuleReleaseReject { .. } => {
+                routes = SettledEventRoutes::Handled;
+                self.publish_review(front, settled, maximum)?
+            }
             Action::ListModuleArtifactForSale { .. }
             | Action::BuyModuleArtifact { .. }
             | Action::DelistModuleArtifact { .. }
             | Action::DestroyModuleArtifact { .. }
             | Action::PlaceModuleArtifactBid { .. }
             | Action::CancelModuleArtifactBid { .. } => {
+                routes = SettledEventRoutes::Handled;
                 self.publish_market(front, settled, maximum)?
+            }
+            Action::RedeemPower { .. }
+            | Action::RedeemPowerSigned { .. }
+            | Action::ApplyNodePointsSettlementSigned { .. } => {
+                self.publish_reward(front, settled, maximum)?
             }
             Action::TopUpRestrictedStarterClaimLiveopsPool { .. }
             | Action::IssueRestrictedStarterClaimGrant { .. }
@@ -281,6 +386,9 @@ where
                 ))
             });
         };
+        if matches!(routes, SettledEventRoutes::Handled) {
+            production = None;
+        }
         Ok(Some(PublishedSettledAction {
             origin,
             result,
@@ -337,7 +445,7 @@ where
         };
         let route = std::mem::replace(&mut published.routes, SettledEventRoutes::Complete);
         let (tail, earlier_calls) = match route {
-            SettledEventRoutes::None => return Ok(0),
+            SettledEventRoutes::None | SettledEventRoutes::Handled => return Ok(0),
             SettledEventRoutes::Complete => {
                 return self
                     .contribute(|_| {
@@ -384,7 +492,7 @@ where
         .map_err(Into::into)
     }
 
-    fn qualified_journal_tail(&self) -> Result<usize, PagedActionError> {
+    pub(super) fn qualified_journal_tail(&self) -> Result<usize, PagedActionError> {
         self.contribute(|ctx| {
             ctx.charge_work(2, 0)?;
             self.commands
@@ -426,15 +534,15 @@ where
         self.run_front_post_action(
             front,
             origin.replacement.as_ref(),
-            Some(published.result.index),
+            (!matches!(published.routes, SettledEventRoutes::Handled))
+                .then_some(published.result.index),
             prefix,
             worker,
             maximum,
         )
     }
 
-    /// Rule phases select from the actual FIFO front. Only the Rule outcome
-    /// can substitute the action while retaining its FIFO identity.
+    #[cfg(test)]
     pub(super) fn run_and_settle_front_rule<'front>(
         &mut self,
         front: &'front FrontData,
@@ -443,12 +551,32 @@ where
         forbidden_locations: &[String],
         maximum: usize,
     ) -> Result<SettledRuleAction<'front>, RulePhaseFailure> {
+        self.settle_resolved_front(front, None, prefix, worker, forbidden_locations, maximum)
+    }
+
+    /// Original identity is used for the override audit even after resolution.
+    pub(super) fn settle_resolved_front<'front>(
+        &mut self,
+        front: &'front FrontData,
+        economy: Option<OwnedTickEnvelope>,
+        prefix: TickRulePrefix<'_, C>,
+        worker: &mut RawCommandWorker<'_>,
+        forbidden_locations: &[String],
+        maximum: usize,
+    ) -> Result<SettledRuleAction<'front>, RulePhaseFailure> {
         let treasury = prefix.treasury;
         let settled = self
-            .run_front_rule_phases(front, None, prefix, worker, maximum)
+            .run_front_rule_phases(front, economy.as_ref(), prefix, worker, maximum)
             .and_then(|outcome| {
-                self.settle_front_rule(front, &outcome, treasury, forbidden_locations, maximum)
-                    .map_err(RulePhaseFailure::from)
+                self.settle_front_rule(
+                    front,
+                    &outcome,
+                    treasury,
+                    forbidden_locations,
+                    maximum,
+                    economy,
+                )
+                .map_err(RulePhaseFailure::from)
             });
         if settled.is_err() {
             // Rule phases can preserve a paid business diagnostic as a successful
@@ -462,7 +590,7 @@ where
         settled
     }
 
-    fn publish_rule_rejection<'front>(
+    pub(super) fn publish_rule_rejection<'front>(
         &mut self,
         front: &'front FrontData,
         build: impl FnOnce(&mut Self) -> Result<PreparedActionOutcome<'front>, PagedActionError>,
@@ -489,8 +617,11 @@ where
         treasury: &BTreeMap<ResourceKind, i64>,
         forbidden_locations: &[String],
         maximum: usize,
+        economy: Option<OwnedTickEnvelope>,
     ) -> Result<SettledRuleAction<'front>, PagedActionError> {
-        let final_action = self.prepare_final_rule_action(front, outcome, maximum)?;
+        let final_action = self
+            .prepare_final_rule_action(front, outcome, maximum)?
+            .or(economy);
         let guard = self.control.with_io(|tx, _, _, _| tx.guard());
         if outcome.decision().verdict == RuleVerdict::Deny {
             let rejection = self.publish_rule_rejection(
@@ -574,7 +705,7 @@ where
         let outcome = self.control.with_io(|_, _, _, ctx| {
             PaidRuleOutcome::from_decision_for_test(&decision, maximum, ctx)
         })?;
-        self.settle_front_rule(front, &outcome, treasury, &[], maximum)
+        self.settle_front_rule(front, &outcome, treasury, &[], maximum, None)
     }
 }
 

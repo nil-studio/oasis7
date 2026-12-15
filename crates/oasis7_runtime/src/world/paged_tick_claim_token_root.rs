@@ -5,6 +5,7 @@ use crate::world::claim_acquisition_admission::LIVEOPS;
 use oasis7_world_state::state::TickClaimTokenFields;
 
 pub(in super::super) struct ProjectedClaimTokens<'a> {
+    rewards: Option<&'a RewardRows>,
     restricted: Option<&'a TickRestrictedRows>,
     monetary: Option<&'a MonetaryEdits>,
     starter_claims: Vec<Edit<'a, StarterOcClaimState>>,
@@ -17,6 +18,7 @@ pub(in super::super) struct ProjectedClaimTokens<'a> {
 impl ProjectedClaimTokens<'_> {
     pub(in super::super) fn fields(&self) -> TickClaimTokenFields<'_> {
         TickClaimTokenFields {
+            rewards: self.rewards,
             restricted: self.restricted,
             monetary: self.monetary,
             starter_claims: &self.starter_claims,
@@ -51,6 +53,7 @@ impl StarterRows<'_> {
             && self.supply.is_none()
             && self.monetary_fee.is_none()
             && self.restricted.is_empty()
+            && self.reward_fee.is_none()
         {
             return Ok(None);
         }
@@ -148,7 +151,9 @@ impl StarterRows<'_> {
             )?;
             Some(&self.restricted)
         };
+        let rewards = self.project_rewards(ctx)?;
         Ok(Some(ProjectedClaimTokens {
+            rewards,
             restricted,
             monetary,
             starter_claims,

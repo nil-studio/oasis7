@@ -10,8 +10,6 @@
 //! Missing/truncated traces do not prove that no request or world effect occurred.
 //! Recording has bounded in-memory overhead; final output is best-effort and may
 //! fail. This is diagnostic evidence, not authority or a deadline replacement.
-// Used by hosted-custody targets and unit tests when default features are enabled (#7609).
-#![allow(dead_code)]
 use serde::Serialize;
 use std::{
     cell::{Cell, RefCell},
@@ -49,6 +47,7 @@ pub(crate) struct Scope {
     _thread: PhantomData<Rc<()>>,
 }
 impl Scope {
+    #[cfg(unix)]
     pub(crate) fn operator_enabled() -> Self {
         Self::enter(std::env::var_os("OASIS7_CLIENT_FRESH_SUBMIT_TIMING").is_some_and(|v| v == "1"))
     }
@@ -133,6 +132,7 @@ pub(crate) fn event(stage: &'static str) {
         }
     });
 }
+#[cfg(unix)]
 pub(crate) fn submit_event(stage: &'static str) {
     if CURRENT.with(|s| s.borrow().as_ref().is_some_and(|s| s.submit)) {
         event(stage);

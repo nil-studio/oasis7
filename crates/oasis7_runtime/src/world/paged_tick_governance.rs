@@ -49,32 +49,41 @@ where
                 Ok(()) => return Ok(()),
                 Err(failure) => failure,
             };
-            let reason = match failure {
-                GovernanceGateFailure::Ordinary(reason)
-                | GovernanceGateFailure::Authorization(reason) => reason,
-            };
-            ctx.charge_work(1, reason.len() as u64)?;
-            let bytes = size_of::<crate::WorldError>()
-                .checked_add(reason.len())
-                .ok_or(PagedActionError::Invalid("tick governance allocation"))?;
-            if bytes > maximum {
-                return Err(PagedActionError::Invalid("tick governance maximum bytes"));
-            }
-            let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
-            let reason = reason.to_owned();
-            let error = match failure {
-                GovernanceGateFailure::Ordinary(_) => {
-                    crate::WorldError::DistributedValidationFailed { reason }
-                }
-                GovernanceGateFailure::Authorization(_) => {
-                    crate::WorldError::GovernancePolicyInvalid { reason }
-                }
-            };
-            Err(StageError::PaidWorld { error, _fee: fee }.into())
+            reject_ordinary(failure, maximum, ctx)
         })
     }
 }
 
+pub(super) fn reject_ordinary<T, C: FnMut() -> bool>(
+    failure: GovernanceGateFailure,
+    maximum: usize,
+    ctx: &mut oasis7_world_state::control_page_cbor::ControlPageContext<'_, C>,
+) -> Result<T, PagedActionError> {
+    let reason = match failure {
+        GovernanceGateFailure::Ordinary(reason) | GovernanceGateFailure::Authorization(reason) => {
+            reason
+        }
+    };
+    ctx.charge_work(1, reason.len() as u64)?;
+    let bytes = size_of::<crate::WorldError>()
+        .checked_add(reason.len())
+        .ok_or(PagedActionError::Invalid("tick governance allocation"))?;
+    if bytes > maximum {
+        return Err(PagedActionError::Invalid("tick governance maximum bytes"));
+    }
+    let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+    let reason = reason.to_owned();
+    let error = match failure {
+        GovernanceGateFailure::Ordinary(_) => {
+            crate::WorldError::DistributedValidationFailed { reason }
+        }
+        GovernanceGateFailure::Authorization(_) => {
+            crate::WorldError::GovernancePolicyInvalid { reason }
+        }
+    };
+    Err(StageError::PaidWorld { error, _fee: fee }.into())
+}
+
 #[cfg(test)]
 #[path = "paged_tick_governance_tests.rs"]
-mod tests;
+pub(super) mod tests;

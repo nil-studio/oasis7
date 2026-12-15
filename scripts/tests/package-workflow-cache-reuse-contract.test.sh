@@ -930,7 +930,7 @@ budget_entries = {
                  1 if 'uses: ./.github/workflows/_reusable-rust-formal-debug-builds.yml' in rust
                  else (2 if 'uses: ./.github/workflows/_reusable-rust-ordinary-builds.yml' in rust else 3)),
     **({'rust-full.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES',
-                          1 if 'uses: ./.github/workflows/_reusable-rust-formal-debug-builds.yml' in (root / '.github/workflows/rust-full.yml').read_text() else 2)}
+                          2 if 'uses: ./.github/workflows/_reusable-rust-formal-debug-builds.yml' in (root / '.github/workflows/rust-full.yml').read_text() else 3)}
        if (root / '.github/workflows/rust-full.yml').is_file() else {}),
     'ordinary-cache.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 0),
     '_reusable-ordinary-cache-retry.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 0),
@@ -981,6 +981,11 @@ def check_repository_cache_budgets(workflows):
                     assert f'OASIS7_DEPENDENCY_CACHE_FAMILY: formal-{role}-image' in body
                     assert f'shared-key: ci-formal-{role}-deps-image-{pinned[1]}' in body
                     assert budget_assignment.findall(body) == [(' ' * 10, 'OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES', reference)]
+        if name == 'rust-full.yml':
+            writer = job_body(text, 'full-regression')
+            assert 'OASIS7_DEPENDENCY_CACHE_FAMILY: full-regression' in writer
+            assert budget_assignment.findall(writer) == [(' ' * 10, 'OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES', reference)]
+            assert not budget_assignment.findall(job_body(text, 'candidate-full-regression'))
         expected += [(10, 'OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES', reference)] * dependency_steps
         if name == 'ecs-packages.yml':
             expected.append((10, 'CI_CACHE_REPOSITORY_BUDGET_BYTES', reference))

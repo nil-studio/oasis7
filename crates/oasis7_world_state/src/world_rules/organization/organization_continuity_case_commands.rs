@@ -163,13 +163,10 @@ fn voluntary(
     {
         return Err(invalid_founder().into());
     }
-    meter.lookup(facts.read.world.alliances.len(), organization_id.len())?;
     meter.charge(1, request.actor.len())?;
     if facts
         .read
-        .world
-        .alliances
-        .get(organization_id)
+        .latest_alliance(organization_id, meter)?
         .is_none_or(|alliance| alliance.formed_by_agent_id != request.actor)
     {
         return Err(invalid_founder().into());

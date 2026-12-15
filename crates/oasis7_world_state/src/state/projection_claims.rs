@@ -30,6 +30,7 @@ impl TickRestrictedRows {
 /// Ordered sparse writes made by the native Tick's Claim token owner.
 #[derive(Debug)]
 pub struct TickClaimTokenFields<'a> {
+    pub rewards: Option<&'a crate::world::node_points_settlement_publication::RewardRows>,
     pub restricted: Option<&'a TickRestrictedRows>,
     pub monetary: Option<&'a crate::world::main_token_monetary_publication::MonetaryEdits>,
     pub starter_claims: &'a [Edit<'a, StarterOcClaimState>],
@@ -231,150 +232,6 @@ pub(super) fn serialize_claim_projection<S: SerializeStruct>(
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn claim_token_projection_retains_outer_keys_zero_balances_and_native_supply() {
-        let mut base = WorldState::default();
-        let old_claim = StarterOcClaimState {
-            agent_id: "retained-agent".into(),
-            ..Default::default()
-        };
-        base.starter_oc_claims.insert("old-key".into(), old_claim);
-        base.main_token_treasury_balances
-            .insert("unchanged".into(), 9);
-        base.main_token_treasury_balances.insert("zeroed".into(), 4);
-        let claim = StarterOcClaimState {
-            agent_id: "inner-agent".into(),
-            amount: 4,
-            ..Default::default()
-        };
-        let account = MainTokenAccountBalance {
-            account_id: "inner-account".into(),
-            liquid_balance: 4,
-            ..Default::default()
-        };
-        let supply = MainTokenSupplyState {
-            total_supply: 9,
-            circulating_supply: 4,
-            ..Default::default()
-        };
-        let mut expected = base.clone();
-        expected.starter_oc_claims.remove("old-key").unwrap();
-        expected
-            .starter_oc_claims
-            .insert("new-key".into(), claim.clone());
-        expected
-            .main_token_balances
-            .insert("outer-account".into(), account.clone());
-        expected
-            .main_token_treasury_balances
-            .insert("new-bucket".into(), 1);
-        expected
-            .main_token_treasury_balances
-            .insert("zeroed".into(), 0);
-        expected.main_token_supply = supply.clone();
-        let starter_claims = [("new-key", Some(&claim)), ("old-key", None)];
-        let accounts = [("outer-account", Some(&account))];
-        let treasury = [("new-bucket", Some(&1u64)), ("zeroed", Some(&0u64))];
-        let projection =
-            WorldStateProjection::borrowed(&base).with_tick_claim_tokens(TickClaimTokenFields {
-                restricted: None,
-                monetary: None,
-                starter_claims: &starter_claims,
-                accounts: &accounts,
-                treasury: &treasury,
-                supply: Some(&supply),
-            });
-        assert_eq!(
-            serde_cbor::to_vec(&projection).unwrap(),
-            serde_cbor::to_vec(&expected).unwrap()
-        );
-
-        let mut empty = base.clone();
-        empty.starter_oc_claims.clear();
-        let deletion = [("old-key", None)];
-        let projection =
-            WorldStateProjection::borrowed(&base).with_tick_claim_tokens(TickClaimTokenFields {
-                restricted: None,
-                monetary: None,
-                starter_claims: &deletion,
-                accounts: &[],
-                treasury: &[],
-                supply: None,
-            });
-        assert_eq!(
-            serde_cbor::to_vec(&projection).unwrap(),
-            serde_cbor::to_vec(&empty).unwrap()
-        );
-    }
-
-    #[test]
-    fn claim_projection_keeps_outer_keys_and_native_optional_sequence_fields() {
-        let mut base = WorldState::default();
-        let claim: AgentClaimState = serde_json::from_value(serde_json::json!({
-            "target_agent_id": "native-inner-id",
-            "claim_owner_id": "owner",
-        }))
-        .unwrap();
-        for key in ["alias", "removed", "untouched"] {
-            base.agent_claims.insert(key.into(), claim.clone());
-        }
-        let mut release = claim.clone();
-        release.release_requested_at_epoch = Some(7);
-        let claim_edits = [
-            ("alias", Some(&release)),
-            ("new", Some(&claim)),
-            ("removed", None),
-        ];
-        let sequence_edits = [("owner", Some(&4u64))];
-        let mut expected = base.clone();
-        expected.agent_claims.remove("removed").unwrap();
-        expected
-            .agent_claims
-            .insert("alias".into(), release.clone());
-        expected.agent_claims.insert("new".into(), claim.clone());
-        expected
-            .agent_claim_acquisition_sequences
-            .insert("owner".into(), 4);
-        expected.agent_claim_last_processed_epoch = 7;
-        let projection =
-            WorldStateProjection::borrowed(&base).with_tick_claim_fields(TickClaimFields {
-                claims: &claim_edits,
-                acquisition_sequences: &sequence_edits,
-                last_epoch: 7,
-            });
-        assert_eq!(
-            serde_cbor::to_vec(&projection).unwrap(),
-            serde_cbor::to_vec(&expected).unwrap()
-        );
-
-        let mut absent = expected.clone();
-        absent.agent_claim_acquisition_sequences.clear();
-        let projection =
-            WorldStateProjection::borrowed(&expected).with_tick_claim_fields(TickClaimFields {
-                claims: &[],
-                acquisition_sequences: &[("owner", None)],
-                last_epoch: 7,
-            });
-        assert_eq!(
-            serde_cbor::to_vec(&projection).unwrap(),
-            serde_cbor::to_vec(&absent).unwrap()
-        );
-
-        let repeated = [("alias", Some(&release)), ("alias", None)];
-        let projection =
-            WorldStateProjection::borrowed(&base).with_tick_claim_fields(TickClaimFields {
-                claims: &repeated,
-                acquisition_sequences: &[],
-                last_epoch: 7,
-            });
-        assert!(serde_cbor::to_vec(&projection).is_err());
-    }
-}
-
 impl TickClaimTokenFields<'_> {
     pub(super) fn serialize_vesting_and_issuance<S: SerializeStruct>(
         tokens: Option<&Self>,
@@ -481,5 +338,151 @@ impl TickClaimTokenFields<'_> {
             )?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn claim_token_projection_retains_outer_keys_zero_balances_and_native_supply() {
+        let mut base = WorldState::default();
+        let old_claim = StarterOcClaimState {
+            agent_id: "retained-agent".into(),
+            ..Default::default()
+        };
+        base.starter_oc_claims.insert("old-key".into(), old_claim);
+        base.main_token_treasury_balances
+            .insert("unchanged".into(), 9);
+        base.main_token_treasury_balances.insert("zeroed".into(), 4);
+        let claim = StarterOcClaimState {
+            agent_id: "inner-agent".into(),
+            amount: 4,
+            ..Default::default()
+        };
+        let account = MainTokenAccountBalance {
+            account_id: "inner-account".into(),
+            liquid_balance: 4,
+            ..Default::default()
+        };
+        let supply = MainTokenSupplyState {
+            total_supply: 9,
+            circulating_supply: 4,
+            ..Default::default()
+        };
+        let mut expected = base.clone();
+        expected.starter_oc_claims.remove("old-key").unwrap();
+        expected
+            .starter_oc_claims
+            .insert("new-key".into(), claim.clone());
+        expected
+            .main_token_balances
+            .insert("outer-account".into(), account.clone());
+        expected
+            .main_token_treasury_balances
+            .insert("new-bucket".into(), 1);
+        expected
+            .main_token_treasury_balances
+            .insert("zeroed".into(), 0);
+        expected.main_token_supply = supply.clone();
+        let starter_claims = [("new-key", Some(&claim)), ("old-key", None)];
+        let accounts = [("outer-account", Some(&account))];
+        let treasury = [("new-bucket", Some(&1u64)), ("zeroed", Some(&0u64))];
+        let projection =
+            WorldStateProjection::borrowed(&base).with_tick_claim_tokens(TickClaimTokenFields {
+                rewards: None,
+                restricted: None,
+                monetary: None,
+                starter_claims: &starter_claims,
+                accounts: &accounts,
+                treasury: &treasury,
+                supply: Some(&supply),
+            });
+        assert_eq!(
+            serde_cbor::to_vec(&projection).unwrap(),
+            serde_cbor::to_vec(&expected).unwrap()
+        );
+
+        let mut empty = base.clone();
+        empty.starter_oc_claims.clear();
+        let deletion = [("old-key", None)];
+        let projection =
+            WorldStateProjection::borrowed(&base).with_tick_claim_tokens(TickClaimTokenFields {
+                rewards: None,
+                restricted: None,
+                monetary: None,
+                starter_claims: &deletion,
+                accounts: &[],
+                treasury: &[],
+                supply: None,
+            });
+        assert_eq!(
+            serde_cbor::to_vec(&projection).unwrap(),
+            serde_cbor::to_vec(&empty).unwrap()
+        );
+    }
+
+    #[test]
+    fn claim_projection_keeps_outer_keys_and_native_optional_sequence_fields() {
+        let mut base = WorldState::default();
+        let claim: AgentClaimState = serde_json::from_value(serde_json::json!({
+            "target_agent_id": "native-inner-id",
+            "claim_owner_id": "owner",
+        }))
+        .unwrap();
+        for key in ["alias", "removed", "untouched"] {
+            base.agent_claims.insert(key.into(), claim.clone());
+        }
+        let mut release = claim.clone();
+        release.release_requested_at_epoch = Some(7);
+        let claim_edits = [
+            ("alias", Some(&release)),
+            ("new", Some(&claim)),
+            ("removed", None),
+        ];
+        let sequence_edits = [("owner", Some(&4u64))];
+        let mut expected = base.clone();
+        expected.agent_claims.remove("removed").unwrap();
+        expected
+            .agent_claims
+            .insert("alias".into(), release.clone());
+        expected.agent_claims.insert("new".into(), claim.clone());
+        expected
+            .agent_claim_acquisition_sequences
+            .insert("owner".into(), 4);
+        expected.agent_claim_last_processed_epoch = 7;
+        let projection =
+            WorldStateProjection::borrowed(&base).with_tick_claim_fields(TickClaimFields {
+                claims: &claim_edits,
+                acquisition_sequences: &sequence_edits,
+                last_epoch: 7,
+            });
+        assert_eq!(
+            serde_cbor::to_vec(&projection).unwrap(),
+            serde_cbor::to_vec(&expected).unwrap()
+        );
+
+        let mut absent = expected.clone();
+        absent.agent_claim_acquisition_sequences.clear();
+        let projection =
+            WorldStateProjection::borrowed(&expected).with_tick_claim_fields(TickClaimFields {
+                claims: &[],
+                acquisition_sequences: &[("owner", None)],
+                last_epoch: 7,
+            });
+        assert_eq!(
+            serde_cbor::to_vec(&projection).unwrap(),
+            serde_cbor::to_vec(&absent).unwrap()
+        );
+
+        let repeated = [("alias", Some(&release)), ("alias", None)];
+        let projection =
+            WorldStateProjection::borrowed(&base).with_tick_claim_fields(TickClaimFields {
+                claims: &repeated,
+                acquisition_sequences: &[],
+                last_epoch: 7,
+            });
+        assert!(serde_cbor::to_vec(&projection).is_err());
     }
 }

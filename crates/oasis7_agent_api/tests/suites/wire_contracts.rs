@@ -157,6 +157,14 @@ fn observation_defaults_match_the_legacy_provider_wire_shape() {
     assert_eq!(decoded.mode, ProviderExecutionMode::HeadlessAgent);
     assert_eq!(decoded.observation_schema_version, "oc_dual_obs_v1");
     assert_eq!(decoded.action_schema_version, "oc_dual_act_v1");
+    assert_eq!(
+        decoded.observation_schema_version,
+        oasis7_agent_api::provider_observation_schema_version_default_v1()
+    );
+    assert_eq!(
+        decoded.action_schema_version,
+        oasis7_agent_api::provider_action_schema_version_default_v1()
+    );
     let mut expected = fixture;
     expected["mode"] = json!("headless_agent");
     expected["observation_schema_version"] = json!("oc_dual_obs_v1");

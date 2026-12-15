@@ -48,6 +48,7 @@ use economy::{ContractEconomy, PreparedEconomy, pair_key};
 #[path = "paged_tick_contract_organization.rs"]
 mod contract_organization;
 use contract_organization::ContractOrganizationSource;
+pub(super) use contract_organization::PriorObservations;
 
 type Result<T> = std::result::Result<T, PagedActionError>;
 const CAPACITY: &str = "tick economic contract capacity or source pool";
@@ -76,6 +77,7 @@ struct TerminalContract {
     row: ReservedValue<EconomicContractState>,
     evidence: Option<OwnedOrganizationAtomicSettlementDelta>,
     observation_ordinal: Option<usize>,
+    organization_position: usize,
     prior_organization_edits: bool,
 }
 
@@ -114,12 +116,19 @@ impl<'a> ContractRows<'a> {
         id: &str,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<i64> {
+        Ok(self.reputation_entry(id, ctx)?.unwrap_or_default())
+    }
+    pub(super) fn reputation_entry<C: FnMut() -> bool>(
+        &self,
+        id: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<i64>> {
         if let Some(latest) = self.economy.score(id, ctx)? {
-            return Ok(latest);
+            return Ok(Some(latest));
         }
         let scores = &self.base.reputation_scores;
         pay_lookup(scores.len(), id, ctx)?;
-        Ok(scores.get(id).copied().unwrap_or_default())
+        Ok(scores.get(id).copied())
     }
 
     pub(super) fn contribute_reputation_delta<C: FnMut() -> bool>(
@@ -565,7 +574,7 @@ fn settlement_error<C: FnMut() -> bool>(
     Ok(StageError::PaidWorld { error, _fee: fee }.into())
 }
 
-fn world_binding<C: FnMut() -> bool>(
+pub(super) fn world_binding<C: FnMut() -> bool>(
     world: &crate::world::World,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<Option<ReservedValue<String>>> {
@@ -1119,6 +1128,10 @@ fn prepare_atomic_writes<C: FnMut() -> bool>(
         maximum,
         read.ctx,
     )?;
+    let organization_position = match &organization {
+        ContractOrganizationSource::Current(rows, _) => rows.input_position(),
+        ContractOrganizationSource::Detached(_) => 0,
+    };
     let (evidence, prior_organization_edits) = read.observe_settlement(
         organization,
         &settled,
@@ -1141,6 +1154,7 @@ fn prepare_atomic_writes<C: FnMut() -> bool>(
                 row: settled,
                 evidence,
                 observation_ordinal,
+                organization_position,
                 prior_organization_edits,
             }),
         },
@@ -1158,3 +1172,6 @@ fn prepare_atomic_writes<C: FnMut() -> bool>(
 #[cfg(test)]
 #[path = "paged_tick_economic_contract_tests.rs"]
 pub(super) mod tests;
+
+#[path = "paged_tick_contract_expiry.rs"]
+pub(super) mod expiry;

@@ -208,11 +208,8 @@ impl PosNodeEngine {
         })?;
         endpoint.remember_validated_fetch_commit_success(
             &request,
-            &FetchCommitResponse {
-                found: true,
-                message: Some(message.clone()),
-                lineage_envelope: fetch_commit.response.lineage_envelope.clone(),
-            },
+            &message,
+            fetch_commit.response.lineage_envelope.as_ref(),
         );
         Ok(GapSyncHeightOutcome::Synced {
             message,
@@ -288,7 +285,7 @@ impl PosNodeEngine {
     pub(super) fn execute_synced_replication_commit(
         &mut self,
         world_id: &str,
-        payload: &ReplicationCommitPayload,
+        payload: &mut ReplicationCommitPayload,
         mut execution_hook: Option<&mut dyn NodeExecutionHook>,
     ) -> Result<(String, i64), NodeError> {
         super::node_engine_guarded_local::ensure_ordinary_network_recovery(
@@ -334,7 +331,7 @@ impl PosNodeEngine {
             status: PosConsensusStatus::Committed,
             block_hash: payload.block_hash.clone(),
             action_root: payload.action_root.clone(),
-            committed_actions: payload.actions.clone(),
+            committed_actions: std::mem::take(&mut payload.actions),
             approved_stake: self.required_stake,
             rejected_stake: 0,
             required_stake: self.required_stake,
@@ -345,7 +342,7 @@ impl PosNodeEngine {
                 payload.node_id.as_str(),
                 world_id,
                 payload.committed_at_ms,
-                &decision,
+                std::borrow::Cow::Owned(decision),
                 Some(&mut **hook),
                 payload.execution_block_hash.as_deref(),
                 payload.execution_state_root.as_deref(),
@@ -354,7 +351,7 @@ impl PosNodeEngine {
                 payload.node_id.as_str(),
                 world_id,
                 payload.committed_at_ms,
-                &decision,
+                std::borrow::Cow::Owned(decision),
                 None,
                 payload.execution_block_hash.as_deref(),
                 payload.execution_state_root.as_deref(),
@@ -473,11 +470,11 @@ impl PosNodeEngine {
     pub(super) fn apply_synced_replication_commit(
         &mut self,
         world_id: &str,
-        payload: &ReplicationCommitPayload,
+        mut payload: ReplicationCommitPayload,
         execution_hook: Option<&mut dyn NodeExecutionHook>,
     ) -> Result<(), NodeError> {
         let (block_hash, committed_at_ms) =
-            self.execute_synced_replication_commit(world_id, payload, execution_hook)?;
+            self.execute_synced_replication_commit(world_id, &mut payload, execution_hook)?;
         self.record_synced_replication_height(payload.height, block_hash, committed_at_ms)
     }
 

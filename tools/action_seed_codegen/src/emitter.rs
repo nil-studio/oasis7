@@ -9,6 +9,52 @@ use std::{
 };
 use syn::{Fields, Type};
 
+// Only this reviewed original transparent String newtype is admitted.
+// Other transparent declarations continue through the ordinary rejecting parser.
+pub(super) fn verify_digest32(path: &Path, decl: &Decl) -> Result<(), String> {
+    let Decl::Struct(st) = decl else {
+        return Err("Digest32 must remain a struct".into());
+    };
+    let Fields::Unnamed(fields) = &st.fields else {
+        return Err("Digest32 must remain a tuple struct".into());
+    };
+    if path != Path::new("crates/oasis7_agent_api/src/cognition.rs")
+        || st.ident != "Digest32"
+        || !matches!(st.vis, syn::Visibility::Public(_))
+        || !st.generics.params.is_empty()
+        || st.generics.where_clause.is_some()
+        || fields.unnamed.len() != 1
+        || !Model::derived(decl, "Serialize")
+        || !Model::derived(decl, "Deserialize")
+    {
+        return Err("unreviewed Digest32 declaration".into());
+    }
+    let field = &fields.unnamed[0];
+    if !matches!(field.vis, syn::Visibility::Public(_))
+        || !field.attrs.is_empty()
+        || field.ty.to_token_stream().to_string() != "String"
+    {
+        return Err("unreviewed Digest32 field".into());
+    }
+    let mut transparent = 0;
+    let mut ordinary = Vec::new();
+    for attr in &st.attrs {
+        if attr.path().is_ident("serde")
+            && attr
+                .parse_args::<syn::Ident>()
+                .is_ok_and(|ident| ident == "transparent")
+        {
+            transparent += 1;
+        } else {
+            ordinary.push(attr.clone());
+        }
+    }
+    if transparent != 1 || site_attrs(&ordinary, Site::Struct)? != Attrs::default() {
+        return Err("unreviewed Digest32 Serde representation".into());
+    }
+    Ok(())
+}
+
 impl Model {
     pub(super) fn generate_grant_json(&self) -> Result<String, String> {
         let closure = self.closure_from(&["CapabilityGrantV2"])?;
@@ -50,6 +96,25 @@ impl Model {
             let (p, d) = &self.types[&n];
             self.graph.verify_export(p, &n, &self.name(&n)?)?;
             self.graph.verify_derives(p, d.attributes())?;
+            if n == "Digest32" {
+                verify_digest32(p, d)?;
+                if struct_macro != "decode_struct" || self.manual_drop.contains(&n) {
+                    return Err("unreviewed Digest32 seed profile".into());
+                }
+                let fields = d.fields();
+                let [field] = fields.as_slice() else {
+                    return Err("Digest32 field changed".into());
+                };
+                if self.ty_at(p, &field.ty)? != "String" {
+                    return Err("Digest32 String binding changed".into());
+                }
+                s += &format!(
+                    "// Source: {} :: {n}\ndecode_transparent_string!({}, roundtrip_digest32);\n\n",
+                    p.display(),
+                    self.name(&n)?
+                );
+                continue;
+            }
             let a = site_attrs(
                 d.attributes(),
                 match d {
@@ -269,11 +334,17 @@ pub(super) fn save_generated(path: &Path, source: &str, check: bool) -> Result<(
                 .position(|(actual, expected)| actual != expected)
                 .unwrap_or_else(|| actual.lines().count().min(output.lines().count()));
             return Err(format!(
-                "generated Action decoder is stale: {} at line {}\nactual: {:?}\nexpected: {:?}",
+                "generated Action decoder is stale: {} at line {}\nactual: {:?}\nexpected: {:?}\nexpected following lines:\n{}",
                 path.display(),
                 first + 1,
                 actual.split_inclusive('\n').nth(first),
                 output.split_inclusive('\n').nth(first),
+                output
+                    .lines()
+                    .skip(first)
+                    .take(80)
+                    .collect::<Vec<_>>()
+                    .join("\n"),
             ));
         }
     } else {
@@ -532,118 +603,120 @@ mod shard_tests {
 
     #[test]
     fn action_extraction_preserves_every_other_root_declaration() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap();
-        let (model, original) = closed_model(root).unwrap();
-
-        let action = model.closure_from(&["ActionEnvelope"]).unwrap();
-        let all = model.closure().unwrap();
-        let other = model
-            .closure_from(&["EffectIntent", "CapabilityEffectReceiptLink", "WorldEvent"])
-            .unwrap();
-        let local = action
-            .iter()
-            .filter(|name| {
-                model.types[*name]
-                    .0
-                    .starts_with("crates/oasis7_world_state")
-            })
-            .cloned()
-            .collect::<BTreeSet<_>>();
-        assert_eq!(
-            local,
-            BTreeSet::from([
-                "ActionEnvelope".to_owned(),
-                "CommittedRecipeOrigin".to_owned(),
-            ])
-        );
-        let previous_shared = action.difference(&local).cloned().collect::<BTreeSet<_>>();
-        let shared = crate::shared_seed::types(&model).unwrap();
-        let retained = all.difference(&shared).cloned().collect::<BTreeSet<_>>();
-        let moved = shared
-            .difference(&previous_shared)
-            .cloned()
-            .collect::<BTreeSet<_>>();
-        assert_eq!(
-            moved,
-            model
-                .closure_from(&["GameTaskRevokeAndCloseV2"])
+        crate::run_on_cached_test_worker(|| {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .parent()
                 .unwrap()
-                .into_iter()
-                .filter(|name| name != "DecimalU64" && !previous_shared.contains(name))
-                .collect::<BTreeSet<_>>()
-        );
-        assert_eq!(moved.len(), 7);
-        assert!(previous_shared.is_subset(&shared));
-        assert_eq!(all, action.union(&other).cloned().collect::<BTreeSet<_>>());
-        assert!(shared.contains("Action"));
-        assert!(shared.contains("GovernanceAuthorizationV1"));
-        assert!(other.contains("Action"));
-        assert!(other.contains("ActionOverrideRecord"));
-        assert!(other.contains("RuleDecisionRecord"));
-        assert!(other.contains("WorldEvent"));
-        assert!(retained.contains("EffectIntent"));
-        assert!(retained.contains("CapabilityEffectReceiptLink"));
-        assert!(retained.contains("WorldEvent"));
-        assert!(retained.is_superset(&local));
-        assert!(shared.is_disjoint(&retained));
+                .parent()
+                .unwrap();
+            let (model, original) = closed_model(root).unwrap();
 
-        // Derive the bridge inventory from the original verified field AST,
-        // not the names of variants or text matches in the generated shards.
-        let bridges = crate::shared_bridge::plan(&model).unwrap();
-        assert_eq!(
-            bridges.get("oasis7_agent_api::world_action::Action"),
-            Some(&true)
-        );
-        assert!(bridges.keys().all(|path| !path.starts_with("crate::")));
-        assert_eq!(
-            bridges.get("oasis7_agent_api::game::GameTaskRevokeAndCloseV2"),
-            Some(&true)
-        );
-        assert_eq!(
-            bridges.get("oasis7_agent_api::game::GameTaskFenceV1"),
-            Some(&true)
-        );
-        let emitted = crate::shared_bridge::emit(&model).unwrap();
-        let index = std::fs::read_to_string(
-            root.join("crates/oasis7_world_state/src/action_reader/generated.rs"),
-        )
-        .unwrap();
-        assert!(
-            index.ends_with(&format_generated(&emitted).unwrap()),
-            "{emitted}"
-        );
-        validate_semantic_contracts(root, &model, false).unwrap();
+            let action = model.closure_from(&["ActionEnvelope"]).unwrap();
+            let all = model.closure().unwrap();
+            let other = model
+                .closure_from(&["EffectIntent", "CapabilityEffectReceiptLink", "WorldEvent"])
+                .unwrap();
+            let local = action
+                .iter()
+                .filter(|name| {
+                    model.types[*name]
+                        .0
+                        .starts_with("crates/oasis7_world_state")
+                })
+                .cloned()
+                .collect::<BTreeSet<_>>();
+            assert_eq!(
+                local,
+                BTreeSet::from([
+                    "ActionEnvelope".to_owned(),
+                    "CommittedRecipeOrigin".to_owned(),
+                ])
+            );
+            let previous_shared = action.difference(&local).cloned().collect::<BTreeSet<_>>();
+            let shared = crate::shared_seed::types(&model).unwrap();
+            let retained = all.difference(&shared).cloned().collect::<BTreeSet<_>>();
+            let moved = shared
+                .difference(&previous_shared)
+                .cloned()
+                .collect::<BTreeSet<_>>();
+            assert_eq!(
+                moved,
+                model
+                    .closure_from(&["GameTaskRevokeAndCloseV2"])
+                    .unwrap()
+                    .into_iter()
+                    .filter(|name| name != "DecimalU64" && !previous_shared.contains(name))
+                    .collect::<BTreeSet<_>>()
+            );
+            assert_eq!(moved.len(), 7);
+            assert!(previous_shared.is_subset(&shared));
+            assert_eq!(all, action.union(&other).cloned().collect::<BTreeSet<_>>());
+            assert!(shared.contains("Action"));
+            assert!(shared.contains("GovernanceAuthorizationV1"));
+            assert!(other.contains("Action"));
+            assert!(other.contains("ActionOverrideRecord"));
+            assert!(other.contains("RuleDecisionRecord"));
+            assert!(other.contains("WorldEvent"));
+            assert!(retained.contains("EffectIntent"));
+            assert!(retained.contains("CapabilityEffectReceiptLink"));
+            assert!(retained.contains("WorldEvent"));
+            assert!(retained.is_superset(&local));
+            assert!(shared.is_disjoint(&retained));
 
-        // Run the same AST emitter for the two disjoint ownership subsets.
-        // No second generator, regenerated files, or altered wire semantics.
-        fn blocks(source: &str) -> BTreeMap<&str, &str> {
-            let mut result = BTreeMap::new();
-            for block in source.split("// Source: ").skip(1) {
-                let name = block.lines().next().unwrap();
-                assert!(result.insert(name, block.trim_end()).is_none());
+            // Derive the bridge inventory from the original verified field AST,
+            // not the names of variants or text matches in the generated shards.
+            let bridges = crate::shared_bridge::plan(&model).unwrap();
+            assert_eq!(
+                bridges.get("oasis7_agent_api::world_action::Action"),
+                Some(&true)
+            );
+            assert!(bridges.keys().all(|path| !path.starts_with("crate::")));
+            assert_eq!(
+                bridges.get("oasis7_agent_api::game::GameTaskRevokeAndCloseV2"),
+                Some(&true)
+            );
+            assert_eq!(
+                bridges.get("oasis7_agent_api::game::GameTaskFenceV1"),
+                Some(&true)
+            );
+            let emitted = crate::shared_bridge::emit(&model).unwrap();
+            let index = std::fs::read_to_string(
+                root.join("crates/oasis7_world_state/src/action_reader/generated.rs"),
+            )
+            .unwrap();
+            assert!(
+                index.ends_with(&format_generated(&emitted).unwrap()),
+                "{emitted}"
+            );
+            validate_semantic_contracts(root, &model, false).unwrap();
+
+            // Run the same AST emitter for the two disjoint ownership subsets.
+            // No second generator, regenerated files, or altered wire semantics.
+            fn blocks(source: &str) -> BTreeMap<&str, &str> {
+                let mut result = BTreeMap::new();
+                for block in source.split("// Source: ").skip(1) {
+                    let name = block.lines().next().unwrap();
+                    assert!(result.insert(name, block.trim_end()).is_none());
+                }
+                result
             }
-            result
-        }
-        let shared_source = model.generate_types(shared).unwrap();
-        let retained_source = model.generate_types(retained).unwrap();
-        let mut reconstructed = blocks(&shared_source);
-        for (name, block) in blocks(&retained_source) {
-            assert!(reconstructed.insert(name, block).is_none());
-        }
-        assert_eq!(reconstructed, blocks(&original));
+            let shared_source = model.generate_types(shared).unwrap();
+            let retained_source = model.generate_types(retained).unwrap();
+            let mut reconstructed = blocks(&shared_source);
+            for (name, block) in blocks(&retained_source) {
+                assert!(reconstructed.insert(name, block).is_none());
+            }
+            assert_eq!(reconstructed, blocks(&original));
 
-        // Scope/size evidence only: this is not a compiled Client API seed
-        // or the final migration diff including glue, tests and shard moves.
-        println!(
-            "Action migration: {} shared blocks, {} retained blocks, {} formatted shared lines",
-            blocks(&shared_source).len(),
-            blocks(&retained_source).len(),
-            format_generated(&shared_source).unwrap().lines().count()
-        );
+            // Scope/size evidence only: this is not a compiled Client API seed
+            // or the final migration diff including glue, tests and shard moves.
+            println!(
+                "Action migration: {} shared blocks, {} retained blocks, {} formatted shared lines",
+                blocks(&shared_source).len(),
+                blocks(&retained_source).len(),
+                format_generated(&shared_source).unwrap().lines().count()
+            );
+        });
     }
 
     #[test]

@@ -190,10 +190,10 @@ Stage S1 的 `commit_tick` 是 WAL 连续提交序号，与 `WorldTime` 模拟�
 World 的会话权威视图从当前注册表读取原证书、epoch、key、scope 和累计额度，读水位使用 Host 提交序号。实际 E 在持有唯一写入者时，以即将提交的序号和真实准备结果的费用重查有效期、scope、额度及注册证书摘要；网关上一个读水位的成功不代替提交时校验。即使意图自身已过期并准备零副作用墓碑，证书也必须在本次提交时仍有效，不能以 no-op 延长过期会话。该委托校验不替代原意图验签、当前 Agent owner 校验或业务可执行性判断。
 
 1. **顺序命令日志 `CommandWal`（唯一提交真相源，Commit Truth）**：
-   - 区分三层对象：`OrderedBatch<I>`（`crates/oasis7_runtime/src/stage_s1/seam.rs`）是定序与执行输入；`CommandWal`（`crates/oasis7_runtime/src/stage_s1/command_wal.rs`）帧层只接收有界 payload，每帧采用固定 `32 B` 二进制帧头 `[magic: 4B ("O7W1")][frame_len: u32][payload_crc32c: u32][header_crc32c: u32][leader_epoch: u64][tick: u64]`，单段文件达 `64 MiB` 自动滚动切段（`wal_00000001.seg`）；回放实现（`crates/oasis7_runtime/src/stage_s1/recovery.rs`）解析 `O7CR`（`crates/oasis7_runtime/src/stage_s1/commit_record.rs`），按原事件/迁移、原回执与双根核验，不把所有 WAL 帧或当前正式 Host 落盘一概等同于 `OrderedBatch` 或 `O7CR`。头 CRC 覆盖 `[0..12]` 与 `[16..32]`，载荷 CRC 仅覆盖载荷；恢复先验头再解释长度，防止已确认帧的长度损坏伪装可截断半帧。此格式在首次接线前固定为 v1。
-   - **提交生效点与发布/解锁守卫**：健康路径下，当某 Tick 的 WAL 帧顺序写入当前段、更新同 inode 定位 guard（见 §4.2.1）并完成 Group Commit `fdatasync` 且通过安全发布守卫后，该批次即不可逆生效，网关随后方可对外推送 `CommandReceipt` 与 `ProjectionDelta`。若同步后发生锁释放异常或发布状态不明（参见 `crates/oasis7_runtime/src/stage_s1/lock_release_tests.rs`），已同步的 tick 仍保留、不得回滚，亦不得向外部返回成功确认或在同一实例盲重试，必须转入未知/恢复路径。
+   - 区分三层对象：`OrderedBatch<I>`（`crates/oasis7_runtime/src/stage_s1/seam.rs`）是定序与执行输入；`CommandWal`（`crates/oasis7_local_wal/src/stage_s1/command_wal.rs`）帧层只接收有界 payload，每帧采用固定 `32 B` 二进制帧头 `[magic: 4B ("O7W1")][frame_len: u32][payload_crc32c: u32][header_crc32c: u32][leader_epoch: u64][tick: u64]`，单段文件达 `64 MiB` 自动滚动切段（`wal_00000001.seg`）；回放实现（`crates/oasis7_local_wal/src/stage_s1/recovery.rs`）解析 `O7CR`（`crates/oasis7_local_wal/src/stage_s1/commit_record.rs`），按原事件/迁移、原回执与双根核验，不把所有 WAL 帧或当前正式 Host 落盘一概等同于 `OrderedBatch` 或 `O7CR`。头 CRC 覆盖 `[0..12]` 与 `[16..32]`，载荷 CRC 仅覆盖载荷；恢复先验头再解释长度，防止已确认帧的长度损坏伪装可截断半帧。此格式在首次接线前固定为 v1。
+   - **提交生效点与发布/解锁守卫**：健康路径下，当某 Tick 的 WAL 帧顺序写入当前段、更新同 inode 定位 guard（见 §4.2.1）并完成 Group Commit `fdatasync` 且通过安全发布守卫后，该批次即不可逆生效，网关随后方可对外推送 `CommandReceipt` 与 `ProjectionDelta`。若同步后发生锁释放异常或发布状态不明（参见 `crates/oasis7_local_wal/src/stage_s1/lock_release_tests.rs`），已同步的 tick 仍保留、不得回滚，亦不得向外部返回成功确认或在同一实例盲重试，必须转入未知/恢复路径。
 2. **温数据幂等去重窗 `DedupTable`**：
-   - 内存常驻紧凑表（`crates/oasis7_runtime/src/stage_s1/dedup_table.rs`）：`200,000` 个固定 `64 B` 会话槽与 `262,144` 个 `u32` 索引桶，合计名义容量约 `13.21 MiB`（`16 MiB` 为预算，非进程 RSS 结论，亦非 `262,144` 个会话槽）。当前满表直接拒绝新会话；#7865 下的持久退休机制仍属后续工作，不得写成 Tick 已自动淘汰。
+   - 内存常驻紧凑表（`crates/oasis7_local_wal/src/stage_s1/dedup_table.rs`）：`200,000` 个固定 `64 B` 会话槽与 `262,144` 个 `u32` 索引桶，合计名义容量约 `13.21 MiB`（`16 MiB` 为预算，非进程 RSS 结论，亦非 `262,144` 个会话槽）。当前满表直接拒绝新会话；#7865 下的持久退休机制仍属后续工作，不得写成 Tick 已自动淘汰。
    - 准入与证据边界：`client_seq == last_seq` 命中缓存可协助防重复执行、返回既有摘要（零重复扣费、零重复执行），但表槽水位本身不证明完整原请求与原回执（跨会话恢复须核对逐原件认证证明与摘要）；`client_seq == last_seq + 1` 准入执行并原子推进水位；`client_seq > last_seq + 1` 返回 `SeqGap { expected: last_seq + 1 }` 驱动客户端按序补齐。
 3. **异步检查点与冷归档 `CheckpointWorker`（承接 `PRD-WORLD_RUNTIME-013`、`PRD-WORLD_RUNTIME-015`）**：
    - 每隔 `K` 个 Tick（默认 `1,000` Ticks），Tick 主线程调用 `snapshot_view()` 在 `< 1 ms` 内切出只读 `SnapshotView` 与 `DedupTable` 克隆，交由后台低优先级线程拆分为 `256 KiB` 内容寻址块写入 `oasis7_cas`。
@@ -525,6 +525,19 @@ Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；承接 [REQ-DWE-004 / 
 | 已正式提交 | 原 block、activation、manifest、receipt 和费用绑定不变 | 新版本、新权限或重连不能回溯改写历史；只读授权变化与历史执行是否合法分别判断 |
 
 准备的版本与实际允许提交的位置不一致时，只有尚无 canonical 决定且未固定 continuation 的候选可以整体丢弃，再基于合法上下文准备。一旦已有正式区块或固定原决定，就保留原身份、位置与绑定；冲突进入隔离核对，不能因本地未落盘而重选输入或版本。业务状态、资源/费用、事件、receipt、lineage winner/loser 和版本引用在同一完整事务内发表，不允许先提交旧版本部分效果再补新版本。缺正式证明时可以保留本地待决诊断，不能伪造 finalized rejection 或成功 receipt。
+
+<a id="runtime-activation-history-vectors"></a>
+#### 计划激活的历史验证向量（目标）
+
+普通和分页入口须从同一已验证历史取得[治理及激活证明](module/module-lifecycle.md#activation-governance-evidence)、[签名身份](module/module-lifecycle.md#activation-artifact-identity)与[计划正文](wasm/wasm-interface.md#rule-plan-activation-binding)。固定 world、branch、权威 profile、目标高度与块 ID，按该 profile 验证自可信锚至目标的连续前缀，包括无升级的位置。受控位置须能对应原决定与已发表证明，不能用本地 Tick 或缓存高度换算正式高度。下表各例独立，设 M0 有合法初锚，升级 A 在高度 12 生效并选择 M1。
+
+| 输入 | 预期判定 |
+| --- | --- |
+| 10 已正式包含 A，11 的 checkpoint 只保留 M0 | 11 仍执行 M0，提前包含不能改变生效高度。查 12 时回到 10 之前的可信锚复验原包含证明及后续连续区间，核对应用清单与 A 后选 M1。仅凭 11 的快照不得选版 |
+| 12 同块包含 A 与首次执行 | 准备结果仅暂存。共同证明须把 A 和执行 core 绑定到同一正式块，成立后整块采用 M1。首次在 13 包含 A 则拒绝追溯生效 |
+| 10 至 12 缺中间页、分页到一半取消、缓存只返回旧计划或以目标自身作无依据的空区间锚 | 阻断选版，释放临时预留，不推断缺页内无升级。命中缓存也需独立核对历史覆盖。原切点补全后重新验证 |
+| 同高不同块、同一生效高度有冲突记录、前驱或历史签名者不符 | 保留最后已验证边界，拒绝按返回顺序择一。普通治理变更缺少相应激活证明时不得升级 |
+| 11 固定的受控决定中断，或在 12 后读取 11 的旧历史 | 先在原位置恢复原决定。已提交的事件按原字节恢复，隔离重执行使用 M0 的原程序与计量表。历史版本未声明计划时保留其原语义，不补写计划或激活。声明必需计划却缺原件时阻断 |
 
 <a id="runtime-activation-lineage-history"></a>
 #### 跨版本替代、历史与消费者

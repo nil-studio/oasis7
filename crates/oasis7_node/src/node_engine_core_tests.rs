@@ -114,3 +114,30 @@ fn sequencer_committed_execution_does_not_wait_for_gap_sync() {
     assert!(engine.last_execution_block_hash.is_none());
     assert!(engine.last_execution_state_root.is_none());
 }
+
+#[test]
+fn local_context_restores_original_batch_before_returning_hook_error() {
+    let config = NodeConfig::new("node-a", "local-hook-error", NodeRole::Sequencer).unwrap();
+    let engine = PosNodeEngine::new(&config).unwrap();
+    let mut decision = engine.idle_pending_decision().unwrap();
+    decision.status = PosConsensusStatus::Committed;
+    decision.committed_actions =
+        vec![NodeConsensusAction::from_payload(1, "player-a", vec![1]).unwrap()];
+    decision.action_root = compute_consensus_action_root(&decision.committed_actions).unwrap();
+    let batch = decision.committed_actions.as_ptr();
+    let child = decision.committed_actions[0].payload_cbor.as_ptr();
+    let result = PosNodeEngine::with_local_commit_context(
+        &mut decision,
+        &config.node_id,
+        &config.world_id,
+        1000,
+        |context| {
+            assert_eq!(context.committed_actions.as_ptr(), batch);
+            assert_eq!(context.committed_actions[0].payload_cbor.as_ptr(), child);
+            Err::<(), String>("hook failed".into())
+        },
+    );
+    assert_eq!(result.unwrap_err(), "hook failed");
+    assert_eq!(decision.committed_actions.as_ptr(), batch);
+    assert_eq!(decision.committed_actions[0].payload_cbor.as_ptr(), child);
+}

@@ -71,13 +71,14 @@ pub(in crate::world) struct CommandSeedFees {
     pub resources: MemoryReservation,
 }
 impl CommandSeed {
-    pub(super) fn new(base: &World, io: &dyn CommandEffectBackend) -> Result<Self> {
-        let n = base.module_cache.len();
-        for count in [
-            n,
-            base.state.module_visual_entities.len(),
-            base.module_tick_schedule.len(),
-        ] {
+    pub(super) fn new(
+        cache: &oasis7_wasm_abi::ModuleCache,
+        visuals: &BTreeMap<String, ModuleVisualEntity>,
+        schedule: &BTreeMap<String, WorldTime>,
+        io: &dyn CommandEffectBackend,
+    ) -> Result<Self> {
+        let n = cache.len();
+        for count in [n, visuals.len(), schedule.len()] {
             let visits = mul(count, 2)?
                 .checked_add(1)
                 .ok_or(WorldError::JournalMismatch)?;
@@ -94,7 +95,7 @@ impl CommandSeed {
         bytes = add(bytes, tree::<String, ModuleArtifact>(n)?)?;
         bytes = add(bytes, tree::<String, u128>(n)?)?;
         bytes = add(bytes, tree::<u128, String>(n)?)?;
-        for (key, artifact) in base.module_cache.iter() {
+        for (key, artifact) in cache.iter() {
             bytes = add(bytes, mul(text(io, key, 2)?, 3)?)?;
             bytes = add(bytes, text(io, &artifact.wasm_hash, 2)?)?;
             // The cloned cache retains the artifact Arc through installation.
@@ -104,22 +105,22 @@ impl CommandSeed {
             io.charge_work_at_depth(1, artifact.bytes.len() as u64, 2)?;
         }
         let cache_fee = io.reserve_owned(bytes)?;
-        bytes = tree::<String, ModuleVisualEntity>(base.state.module_visual_entities.len())?;
-        for (key, value) in &base.state.module_visual_entities {
+        bytes = tree::<String, ModuleVisualEntity>(visuals.len())?;
+        for (key, value) in visuals {
             bytes = add(bytes, add(text(io, key, 1)?, visual(io, value)?)?)?;
         }
         let visual_fee = io.reserve_owned(bytes)?;
-        bytes = tree::<String, WorldTime>(base.module_tick_schedule.len())?;
-        for key in base.module_tick_schedule.keys() {
+        bytes = tree::<String, WorldTime>(schedule.len())?;
+        for key in schedule.keys() {
             bytes = add(bytes, text(io, key, 1)?)?;
         }
         let schedule_fee = io.reserve_owned(bytes)?;
         let resource_fee = io.reserve_owned(tree::<ResourceKind, i64>(2)?)?;
         let fee = io.reserve_owned(size_of::<Self>())?;
         Ok(Self {
-            cache: base.module_cache.clone(),
-            visuals: base.state.module_visual_entities.clone(),
-            schedule: base.module_tick_schedule.clone(),
+            cache: cache.clone(),
+            visuals: visuals.clone(),
+            schedule: schedule.clone(),
             fees: CommandSeedFees {
                 cache: cache_fee,
                 visuals: visual_fee,
@@ -164,13 +165,54 @@ impl<'a> TrustedCommandStage<'a> {
         now: crate::WorldTime,
         backend: &'a dyn CommandEffectBackend,
     ) -> Result<Self> {
+        Self::from_seed(
+            base,
+            now,
+            backend,
+            CommandSeed::new(
+                &base.module_cache,
+                &base.state.module_visual_entities,
+                &base.module_tick_schedule,
+                backend,
+            )?,
+        )
+    }
+
+    /// Trial owns its cache, events and fee patches. It borrows the same
+    /// World; reducer and actor inputs are lent from the live parent separately.
+    pub(super) fn factory_trial(&self) -> Result<Self> {
+        let CommandControl::Indexed(backend) = self.control else {
+            return Err(WorldError::JournalMismatch);
+        };
+        let seed = CommandSeed::new(
+            &self.module_cache,
+            &self.module_visual_entities,
+            &self.module_tick_schedule,
+            backend,
+        )?;
+        let mut trial = Self::from_seed(self.base, self.now, backend, seed)?;
+        trial.next_event_id = self.next_event_id;
+        trial.next_event_id_era = self.next_event_id_era;
+        trial.next_intent_id = self.next_intent_id;
+        trial.next_intent_id_era = self.next_intent_id_era;
+        trial.indexed_visual_extent = self.indexed_visual_extent;
+        backend.charge_work_at_depth(8, 128, 1)?;
+        trial.resource_updates = self.resource_updates.clone();
+        Ok(trial)
+    }
+    fn from_seed(
+        base: &'a World,
+        now: crate::WorldTime,
+        backend: &'a dyn CommandEffectBackend,
+        seed: CommandSeed,
+    ) -> Result<Self> {
         let CommandSeed {
             cache,
             visuals,
             schedule,
             fees,
             fee,
-        } = CommandSeed::new(base, backend)?;
+        } = seed;
         Ok(Self {
             base,
             now,

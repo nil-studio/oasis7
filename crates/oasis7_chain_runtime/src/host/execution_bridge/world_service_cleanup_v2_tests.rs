@@ -368,3 +368,147 @@ fn cleanup_v2_alignment_preserves_legacy_public_and_null_auth_envelopes() {
         oasis7_world_service::correlation::encode_consensus_intent(&legacy).unwrap()
     );
 }
+
+#[test]
+fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
+    use oasis7_proto::memory_budget::MemoryBudget;
+    use oasis7_wasm_abi::CanonicalCborWorkV1;
+    use oasis7_world_service::consensus_action_payload::{
+        ConsensusActionPayloadEnvelope, convert_paid_catalog_runtime_intent_v1,
+        decode_paid_consensus_catalog_v1, encode_paid_canonical_consensus_payload_v1,
+    };
+    let corpus: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../oasis7_client_api/tests/fixtures/legacy_scheduler_baseline.json"
+    ))
+    .unwrap();
+    let records = corpus["records"].as_array().unwrap();
+    assert_eq!(records.len(), 19);
+    let mut actions = Vec::new();
+    let mut envelopes = Vec::with_capacity(records.len());
+    for (index, record) in records.iter().enumerate() {
+        let request = SubmitIntentRequest {
+            contract_version: 1,
+            correlation: serde_json::from_value(record["correlation"].clone()).unwrap(),
+            deadline_unix_ms: None,
+            signed_payload: serde_json::from_str::<WorldServicePayloadV1>(
+                record["json"].as_str().unwrap(),
+            )
+            .unwrap(),
+        };
+        let bytes = oasis7_world_service::correlation::encode_consensus_intent(&request).unwrap();
+        // Build the candidate from the frozen request, independently of
+        // historical decoding. Only the Host oracle consumes committed bytes.
+        envelopes.push(ConsensusActionPayloadEnvelope::from_runtime_action(
+            oasis7_runtime::Action::WorldServiceIntent {
+                request: serde_json::to_value(&request).unwrap(),
+            },
+        ));
+        actions.push(
+            oasis7_node::NodeConsensusAction::from_payload(101 + index as u64, "transport", bytes)
+                .unwrap(),
+        );
+    }
+    let committed = context(actions);
+    let (runtime, simulator, bootstrap, inputs) =
+        super::super::driver_replicated_input::decode_committed_actions(&committed).unwrap();
+    assert!(runtime.is_empty() && simulator.is_empty() && bootstrap.is_none());
+    assert_eq!(inputs.len(), records.len());
+
+    // Use the historical decoder only as an oracle. The paid path consumes a
+    // separate canonical encoding and never rewrites the committed payload.
+    let maximum = 16 << 20;
+    let memory = MemoryBudget::new(maximum, 0).unwrap();
+    let mut work = CanonicalCborWorkV1 {
+        visits_remaining: 100_000_000,
+        bytes_remaining: 1 << 30,
+        max_depth: 64,
+        max_map_keys: 4096,
+        max_key_bytes: 4096,
+    };
+    let mut retained = Vec::with_capacity(records.len());
+    let mut charged = 0;
+    for (((action, (id, input)), record), envelope) in committed
+        .committed_actions
+        .iter()
+        .zip(&inputs)
+        .zip(records)
+        .zip(envelopes)
+    {
+        assert_eq!(*id, action.action_id);
+        let RegisteredServiceIntent::LegacyV1(expected) = input else {
+            panic!("unexpected cleanup routing");
+        };
+        let raw = encode_paid_canonical_consensus_payload_v1(
+            &envelope,
+            &memory,
+            &mut work,
+            &mut || false,
+            maximum,
+        )
+        .unwrap();
+        let typed =
+            decode_paid_consensus_catalog_v1(&raw, &memory, &mut work, &mut || false, maximum)
+                .unwrap();
+        assert_eq!(typed.value(), &envelope);
+        if retained.len() + 1 == records.len() {
+            use oasis7_proto::memory_budget::MemoryClass;
+            use oasis7_wasm_abi::CanonicalCborStreamError;
+            use oasis7_world_service::consensus_action_payload::RuntimeIntentConversionError;
+
+            // A refused final conversion must leave the complete prefix live.
+            let baseline = charged + raw.reserved_bytes() + typed.reserved_bytes();
+            assert_eq!(memory.used(), baseline);
+            let blocker = memory
+                .reserve(maximum - baseline, MemoryClass::Ordinary)
+                .unwrap();
+            assert!(matches!(
+                convert_paid_catalog_runtime_intent_v1(
+                    &typed,
+                    &memory,
+                    &mut work,
+                    &mut || false,
+                    maximum
+                ),
+                Err(RuntimeIntentConversionError::Encode(
+                    CanonicalCborStreamError::ResourceLimited(_)
+                ))
+            ));
+            assert_eq!(memory.used(), maximum);
+            drop(blocker);
+            assert_eq!(memory.used(), baseline);
+        }
+        let converted = convert_paid_catalog_runtime_intent_v1(
+            &typed,
+            &memory,
+            &mut work,
+            &mut || false,
+            maximum,
+        )
+        .unwrap();
+        assert_eq!(converted.value(), expected.as_ref());
+        assert_eq!(
+            serde_json::to_string(&converted.value().signed_payload).unwrap(),
+            record["json"].as_str().unwrap()
+        );
+        assert_eq!(
+            memory.used(),
+            charged + raw.reserved_bytes() + typed.reserved_bytes() + converted.reserved_bytes()
+        );
+        drop(typed);
+        drop(raw);
+        charged += converted.reserved_bytes();
+        assert_eq!(memory.used(), charged);
+        retained.push(converted);
+    }
+    assert_eq!(retained.len(), records.len());
+    for (converted, action) in retained.into_iter().zip(&committed.committed_actions) {
+        assert_eq!(
+            oasis7_world_service::correlation::encode_consensus_intent(converted.value()).unwrap(),
+            action.payload_cbor
+        );
+        charged -= converted.reserved_bytes();
+        drop(converted);
+        assert_eq!(memory.used(), charged);
+    }
+    assert_eq!(memory.used(), 0);
+}

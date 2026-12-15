@@ -81,7 +81,7 @@ Use this skill when:
 Do not use this skill when:
 
 - the user only wants a short blurb, slogan, marketing copy, or one-paragraph synopsis
-- the request is really a product/design spec better owned by `prd.md`, GitHub task issue evidence comments, or `game-architect`
+- the request is really a product/design spec better owned by `prd.md`, `*.design.md`, or GitHub task issue evidence comments
 - the task is only polishing an existing Chinese paragraph and does not need story structure or writeback
 - the output should remain temporary and must not become repo truth
 
@@ -222,7 +222,7 @@ If bound to GitHub-backed task truth, append execution note to GitHub task issue
 ## Integration with Existing Local Surfaces
 
 - governance entrypoint: `.agents/skills/README.md`
-- world/system decomposition: `skills/game-architect/SKILL.md`
+- architecture & design review: `.agents/skills/reviewing-architecture-design/SKILL.md`
 - prose polish: `skills/humanizer-zh/SKILL.md`
 
 This skill does **not** replace bootstrap/router/verification/closeout workflow surfaces.

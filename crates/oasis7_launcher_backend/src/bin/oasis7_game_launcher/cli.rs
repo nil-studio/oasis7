@@ -816,22 +816,26 @@ pub(super) fn print_help() {
     println!(
         "Usage: oasis7_game_launcher [options]\n\n\
 Start player stack with one command:\n\
-- start oasis7_chain_runtime (default)\n\
-- start oasis7_viewer_live\n\
+- provisioned local world: start oasis7_local_server and its authenticated browser bridge\n\
+- hosted, external and diagnostic deployments retain their configured transport\n\
 - start built-in static web server\n\
 - print URL and optionally open browser\n\n\
 Options:\n\
   --deployment-mode <mode>    hosted_public_join (default: {DEFAULT_DEPLOYMENT_MODE})\n\
   --allow-trusted-local-playtest
                               Internal-only: allow --deployment-mode trusted_local_only for local playtest stacks\n\
+  Default local entry: set OASIS7_LOCAL_WORLD_DIR and OASIS7_LOCAL_NODE_CONFIG to absolute paths,
+  load the initialized private/viewer.env and set OASIS7_LOCAL_NODE_ID (or --chain-node-id).
+  OASIS7_LOCAL_SERVER_BIN overrides the packaged oasis7_local_server.
+
   --scenario <name>            optional debug scenario; default uses formal release fixed world\n\
   --generated-world-dir <dir>  generated-world root with generated-scenario-world sidecar\n\
-  --live-bind <host:port>      oasis7_viewer_live bind (default: {DEFAULT_LIVE_BIND})\n\
-  --web-bind <host:port>       oasis7_viewer_live web bridge bind (default: {DEFAULT_WEB_BIND})\n\
+  --live-bind <host:port>      live protocol bind (default: {DEFAULT_LIVE_BIND})\n\
+  --web-bind <host:port>       web bridge bind (default: {DEFAULT_WEB_BIND})\n\
   --viewer-host <host>         web viewer host (default: {DEFAULT_VIEWER_HOST})\n\
   --viewer-port <port>         web viewer port (default: {DEFAULT_VIEWER_PORT})\n\
   --viewer-static-dir <path>   prebuilt web asset dir (default: {DEFAULT_VIEWER_STATIC_DIR})\n\
-  --chain-enable               enable oasis7_chain_runtime (default)\n\
+  --chain-enable               enable a launcher-managed writer for local worlds\n\
   --chain-disable              disable oasis7_chain_runtime\n\
   --chain-execution-world-dir <path> shared local writer/observer checkpoint root\n\
   --chain-status-bind <addr>   oasis7_chain_runtime status bind (default: {DEFAULT_CHAIN_STATUS_BIND})\n\
@@ -889,8 +893,8 @@ Options:\n\
   --chain-node-no-auto-attest-all\n\
                                disable local auto-attestation (default)\n\
   --with-llm                   enable llm mode (default; required for gameplay)\n\
-  --auto-play                  start oasis7_viewer_live gameplay/world progression on connect (default)\n\
-  --no-auto-play               keep oasis7_viewer_live gameplay/world paused until explicit Play actions\n\
+  --auto-play                  start gameplay/world progression on connect (default)\n\
+  --no-auto-play               keep gameplay/world paused until explicit Play actions\n\
   --allow-debug-scenario       allow seeded debug scenarios such as llm_bootstrap\n\
   --provider-lineage-store <path>\n\
                                explicit durable provider lineage checkpoint for formal/synthetic restart recovery\n\
@@ -915,7 +919,7 @@ Options:\n\
   --no-open-browser            do not auto open browser\n\
   -h, --help                   show help\n\n\
 Env:\n\
-  OASIS7_VIEWER_LIVE_BIN              explicit path of oasis7_viewer_live binary\n\
+  OASIS7_VIEWER_LIVE_BIN              explicit hosted or diagnostic Viewer binary\n\
   OASIS7_CHAIN_RUNTIME_BIN            explicit path of oasis7_chain_runtime binary\n\
   OASIS7_GAME_STATIC_DIR              override default viewer static dir when --viewer-static-dir is omitted",
         slot_duration_ms = pos_defaults.slot_duration_ms,

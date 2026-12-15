@@ -61,7 +61,13 @@ fn preflight_headers(out: &mut [u8], origin: Option<&str>, route: BlobRoute) -> 
             "POST",
             "Content-Type, X-Oasis7-Signed-Request, X-Oasis7-Session-Certificate, X-Oasis7-Upload-Token",
         ),
-        BlobRoute::Other | BlobRoute::Resume | BlobRoute::Intent => {
+        BlobRoute::Other
+        | BlobRoute::Resume
+        | BlobRoute::Intent
+        | BlobRoute::Register
+        | BlobRoute::Revoke
+        | BlobRoute::Authority
+        | BlobRoute::View => {
             return Err(io::ErrorKind::InvalidInput.into());
         }
     };

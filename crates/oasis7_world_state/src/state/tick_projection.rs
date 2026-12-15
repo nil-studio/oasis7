@@ -30,6 +30,7 @@ pub struct TickAgentFields<'a> {
 /// One borrowed factory row. This is serialization DATA, not update authority.
 #[derive(Debug)]
 pub struct TickFactoryFields<'a> {
+    pub terminal: Option<&'a super::FactoryProductionState>,
     pub id: &'a str,
     pub factory: &'a FactoryState,
     pub durability_ppm: i64,
@@ -44,6 +45,7 @@ impl Serialize for TickFactoryFields<'_> {
             self.factory,
             self.durability_ppm,
         )
+        .with_terminal(self.terminal)
         .with_paused_production(self.paused)
         .with_recipe_start(self.recipe_start)
         .with_followup(self.followup)

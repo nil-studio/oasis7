@@ -313,8 +313,7 @@ impl<'a> CaseFacts<'a> {
         if !self.controller(row, actor, meter)? {
             return Ok(false);
         }
-        meter.lookup(self.read.world.alliances.len(), organization_id.len())?;
-        let Some(alliance) = self.read.world.alliances.get(organization_id) else {
+        let Some(alliance) = self.read.latest_alliance(organization_id, meter)? else {
             return Ok(false);
         };
         meter.charge(
@@ -365,12 +364,9 @@ impl<'a> CaseFacts<'a> {
         organization_id: &str,
         meter: &mut Meter<'_>,
     ) -> Result<&'a crate::AllianceState> {
-        meter.lookup(self.read.world.alliances.len(), organization_id.len())?;
         Ok(self
             .read
-            .world
-            .alliances
-            .get(organization_id)
+            .latest_alliance(organization_id, meter)?
             .ok_or_else(|| invalid("organization_missing"))?)
     }
 

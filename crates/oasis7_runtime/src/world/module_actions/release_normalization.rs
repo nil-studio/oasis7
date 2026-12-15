@@ -40,7 +40,7 @@ impl World {
         }
     }
 
-    pub(super) fn module_release_roles_satisfied(
+    pub(in crate::world) fn module_release_roles_satisfied(
         required_roles: &[String],
         role_approvals: &std::collections::BTreeMap<String, String>,
     ) -> bool {
@@ -78,7 +78,7 @@ impl World {
             .map_err(|err| format!("module release profile commitment failed: {err:?}"))
     }
 
-    pub(super) fn add_module_release_profile_commitment(
+    pub(in crate::world) fn add_module_release_profile_commitment(
         manifest: &mut super::super::super::manifest::Manifest,
         reviewed_module: &oasis7_wasm_abi::ModuleManifest,
         activate: bool,
@@ -185,12 +185,42 @@ impl World {
         activate: bool,
         profile_changes: &ModuleProfileChanges,
     ) -> Result<String, String> {
+        self.evaluate_shadow_at(
+            manifest,
+            activate,
+            profile_changes,
+            ShadowInput {
+                registry: &self.module_registry,
+                storage: None,
+                current: &self.manifest,
+                artifact: self.module_artifacts.contains(&manifest.wasm_hash),
+                check_cap: &mut |cap| self.validate_module_cap_at(cap, self.state.time),
+                admission: &|m| self.ensure_module_admission_allowed(m),
+            },
+        )
+    }
+
+    pub(in crate::world) fn evaluate_shadow_at(
+        &self,
+        manifest: &oasis7_wasm_abi::ModuleManifest,
+        activate: bool,
+        profile_changes: &ModuleProfileChanges,
+        input: ShadowInput<'_>,
+    ) -> Result<String, String> {
+        let ShadowInput {
+            current,
+            registry,
+            artifact,
+            check_cap,
+            admission,
+            storage,
+        } = input;
         let mut changes = ModuleChangeSet::default();
         let record_key = oasis7_wasm_abi::ModuleRegistry::record_key(
             manifest.module_id.as_str(),
             manifest.version.as_str(),
         );
-        if let Some(record) = self.module_registry.records.get(record_key.as_str()) {
+        if let Some(record) = registry.records.get(record_key.as_str()) {
             if record.manifest != *manifest {
                 return Err(format!(
                     "module release shadow rejected: existing manifest mismatch for {}",
@@ -202,8 +232,7 @@ impl World {
         }
 
         if activate {
-            let already_active_same = self
-                .module_registry
+            let already_active_same = registry
                 .active
                 .get(&manifest.module_id)
                 .map(|version| version == &manifest.version)
@@ -219,19 +248,20 @@ impl World {
         let profile_commitment =
             Self::module_release_profile_commitment(manifest, activate, profile_changes)?;
         if changes.is_empty() && profile_commitment.is_none() {
-            return self
-                .current_manifest_hash()
+            return crate::util::hash_json(current)
                 .map_err(|err| format!("module release shadow hash failed: {err:?}"));
         }
 
-        self.validate_module_changes(&changes)
+        self.validate_registry_change(&changes, registry, storage, admission)
             .map_err(|err| format!("module release shadow validate failed: {err:?}"))?;
-        self.shadow_validate_module_changes(&changes)
-            .map_err(|err| format!("module release shadow dry-run failed: {err:?}"))?;
+        for candidate in &changes.register {
+            self.validate_module_manifest_at(candidate, artifact, &mut *check_cap)
+                .map_err(|err| format!("module release shadow dry-run failed: {err:?}"))?;
+        }
 
         let module_changes_value = serde_json::to_value(&changes)
             .map_err(|err| format!("module release shadow serialize failed: {err}"))?;
-        let mut manifest_update = self.manifest.clone();
+        let mut manifest_update = current.clone();
         manifest_update.version = manifest_update.version.saturating_add(1);
         let serde_json::Value::Object(content) = &mut manifest_update.content else {
             return Err(

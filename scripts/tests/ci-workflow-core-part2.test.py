@@ -710,23 +710,123 @@ class WorkflowCorePart2(unittest.TestCase):
 
     def test_runtime_libtest_scheduling_uses_only_standard_candidate_context(self):
         workflow = (ROOT / '.github/workflows/_reusable-rust-ordinary-builds.yml').read_text()
-        candidate, other = workflow.split('\n  oasis7-wasm-fixtures-candidate:', 1)
-        self.assertIn(
-            "ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER: ${{ inputs.candidate_runs_on == 'ubuntu-24.04' }}",
-            candidate,
+        reusable_jobs = workflow_jobs(workflow)
+        for cand_name in ('oasis7-test-build-candidate', 'oasis7-test-build-candidate-workspace'):
+            cand_job = reusable_jobs[cand_name]
+            self.assertIn(
+                "ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER: ${{ inputs.candidate_runs_on == 'ubuntu-24.04' }}",
+                cand_job,
+            )
+            preflight = next(
+                step for step in re.findall(r'^      - .*?(?=^      - |\Z)', cand_job, re.M | re.S)
+                if 'name: Verify candidate ordinary image and source' in step
+            )
+            if cand_name == 'oasis7-test-build-candidate':
+                self.assertIn('if: job.container.id', preflight)
+            else:
+                self.assertNotIn('if: job.container.id', preflight)
+            for marker in ('ORDINARY_BUILD_IMAGE=', 'OASIS7_FORBID_ORDINARY_DOCKER_WASM=1'):
+                self.assertIn(marker, preflight)
+        for non_cand in ('oasis7-wasm-fixtures-candidate', 'oasis7-test-build-trusted', 'ordinary-dependency-warmup'):
+            non_cand_job = reusable_jobs[non_cand]
+            self.assertNotIn('ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER:', non_cand_job)
+            for marker in ('ORDINARY_BUILD_IMAGE=', 'OASIS7_FORBID_ORDINARY_DOCKER_WASM=1'):
+                self.assertNotIn(marker, non_cand_job)
+        self.assertNotIn('CARGO_BUILD_JOBS', workflow_step_script(
+            reusable_jobs['oasis7-test-build-candidate'], 'Build ordinary test artifacts'))
+        self.assertNotIn('CARGO_BUILD_JOBS', workflow_step_script(
+            reusable_jobs['oasis7-test-build-candidate-workspace'], 'Build candidate workspace shard'))
+
+    def test_parallel_candidate_workspace_shard_isolation_and_condition_parity(self):
+        reusable = (ROOT / '.github/workflows/_reusable-rust-ordinary-builds.yml').read_text()
+        reusable_jobs = workflow_jobs(reusable)
+        cand = reusable_jobs['oasis7-test-build-candidate']
+        ws_cand = reusable_jobs['oasis7-test-build-candidate-workspace']
+        self.assertIn('--user 1001:1001 --init --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec', ws_cand)
+        self.assertIn('ordinary-image-preflight --forbid-docker', ws_cand)
+        self.assertIn('save-if: false', ws_cand)
+        self.assertNotIn('actions/cache/save', ws_cand)
+        self.assertNotIn('ci-workspace-cache.py stage', ws_cand)
+        self.assertIn('ordinary-workspace-cache-workspace-report-${{ github.sha }}', ws_cand)
+        self.assertIn('ordinary-candidate-runtime-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}', cand)
+        self.assertIn('--shard-job-name oasis7-test-build-candidate', ws_cand)
+        self.assertIn('--shard-artifact-prefix "ordinary-candidate-runtime-${GITHUB_SHA}-${GITHUB_RUN_ID}"', ws_cand)
+        self.assertIn('name: ${{ steps.ordinary-wait.outputs.artifact_name }}', ws_cand)
+        self.assertIn('EXPECTED_PEER_ATTEMPT: ${{ steps.ordinary-wait.outputs.producer_attempt }}', ws_cand)
+        self.assertIn('name: native-tests-common-${{ github.sha }}', ws_cand)
+        for diag_job in ('oasis7-test-build-candidate', 'oasis7-test-build-trusted', 'oasis7-test-build-candidate-workspace'):
+            diag_step = next(
+                step for step in re.findall(r'^      - .*?(?=^      - |\Z)', reusable_jobs[diag_job], re.M | re.S)
+                if 'name: Upload ordinary workspace cache diagnostics' in step
+            )
+            self.assertIn('overwrite: true', diag_step, diag_job)
+
+        def normalize_cond(raw):
+            return ' '.join(raw.split())
+
+        job_if_match = re.search(r'^    if: >-\n((?:      .+\n)+)', ws_cand, re.M)
+        self.assertIsNotNone(job_if_match)
+        canonical_cond = normalize_cond(job_if_match.group(1))
+        for step_header in (
+            'Upload parallel candidate runtime shard',
+        ):
+            step_match = re.search(
+                rf'      - name: {re.escape(step_header)}\n(?:        id: [^\n]+\n)?        if: >-\n((?:          .+\n)+)',
+                cand,
+            )
+            self.assertIsNotNone(step_match, step_header)
+            self.assertEqual(normalize_cond(step_match.group(1)), canonical_cond, step_header)
+        env_match = re.search(
+            r'CANDIDATE_WORKSPACE_SHARD: >-\n            \$\{\{\n((?:              .+\n)+)            \}\}',
+            cand,
         )
-        self.assertNotIn('ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER:', other)
-        preflight = next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)', candidate, re.M | re.S)
-                         if 'name: Verify candidate ordinary image and source' in step)
-        self.assertIn('if: job.container.id', preflight)
-        for marker in ('ORDINARY_BUILD_IMAGE=', 'OASIS7_FORBID_ORDINARY_DOCKER_WASM=1'):
-            self.assertIn(marker, preflight)
-            self.assertNotIn(marker, other)
-        self.assertNotIn('CARGO_BUILD_JOBS', workflow_step_script(candidate, 'Build ordinary test artifacts'))
+        self.assertIsNotNone(env_match)
+        env_cond = normalize_cond(env_match.group(1))
+        self.assertTrue(env_cond.endswith("&& 'true' || 'false'"), env_cond)
+        self.assertEqual(env_cond.removesuffix(" && 'true' || 'false'"), canonical_cond)
+        self.assertNotIn("!= ''", canonical_cond)
+
+        def eval_split(role='candidate', build_img='true', cand_img='true', event='pull_request',
+                       head_repo='nil-studio/oasis7', base_repo='nil-studio/oasis7', plan=None):
+            plan = plan or {}
+            pkgs = plan.get('oasis7_required_packages')
+            second_pkg = pkgs[1] if isinstance(pkgs, list) and len(pkgs) > 1 else None
+            return bool(
+                role == 'candidate'
+                and ((build_img or cand_img) == 'true')
+                and (event != 'pull_request' or head_repo == base_repo)
+                and plan.get('ordinary_artifact_delivery_version') in (1, 2)
+                and not plan.get('fast_execution_version')
+                and plan.get('ordinary_execution') != 'inline'
+                and isinstance(pkgs, list) and 'oasis7_runtime' in pkgs
+                and second_pkg
+            )
+
+        full_plan = {
+            'ordinary_artifact_delivery_version': 2,
+            'oasis7_required_packages': ['oasis7_runtime', 'oasis7_world_state'],
+        }
+        self.assertTrue(eval_split(plan=full_plan))
+        self.assertFalse(eval_split(role='trusted', plan=full_plan))
+        self.assertFalse(eval_split(build_img='', cand_img='false', plan=full_plan))
+        self.assertFalse(eval_split(head_repo='fork/oasis7', plan=full_plan))
+        self.assertFalse(eval_split(plan={
+            'ordinary_artifact_delivery_version': 2,
+            'oasis7_required_packages': ['oasis7_runtime'],
+        }))
+        self.assertFalse(eval_split(plan={
+            'ordinary_artifact_delivery_version': 2,
+            'oasis7_required_packages': ['oasis7_world_state', 'oasis7_viewer_runtime'],
+        }))
+        self.assertFalse(eval_split(plan={
+            **full_plan, 'fast_execution_version': 1, 'ordinary_execution': 'inline',
+        }))
 
     def test_candidate_failure_diagnostics_preserve_exit_and_bound_capacity(self):
         reusable = (ROOT / '.github/workflows/_reusable-rust-ordinary-builds.yml').read_text()
+        reusable_jobs = workflow_jobs(reusable)
         job = reusable.split('\n  oasis7-wasm-fixtures-candidate:', 1)[0]
+        ws_job = reusable_jobs['oasis7-test-build-candidate-workspace']
         build = job.index('name: Build ordinary test artifacts')
         upload = job.index('name: Upload failed ordinary build diagnostics')
         capacity = job.index('name: Report candidate build capacity on failure')
@@ -740,11 +840,27 @@ class WorkflowCorePart2(unittest.TestCase):
         self.assertNotIn('native-tests', block)
         self.assertIn('timeout-minutes: 2', job[capacity:])
         self.assertEqual(job[capacity:].count('timeout --kill-after=5s'), 3)
+        ws_diag_start = ws_job.index('name: Upload failed candidate workspace shard diagnostics')
+        ws_diag_block = ws_job[ws_diag_start:ws_job.index('      - uses:', ws_diag_start)]
+        self.assertIn(
+            "if: failure() && (steps.ordinary-workspace-build.outcome == 'failure' || steps.ordinary-merge.outcome == 'failure')",
+            ws_diag_block,
+        )
         script = workflow_step_script(job, 'Build ordinary test artifacts')
+        merge_script = workflow_step_script(ws_job, 'Merge and pack sharded ordinary test artifacts')
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             fake_python = root / 'python3'
-            fake_python.write_text('#!/bin/bash\ncase "$2" in build) exit "${BUILD_RC}";; pack) exit "${PACK_RC}";; *) exit 99;; esac\n')
+            fake_python.write_text(
+                '#!/bin/bash\n'
+                'case "$2" in '
+                'build) exit "${BUILD_RC}";; '
+                'pack-ordinary-candidate-shard) exit "${PACK_SHARD_RC:-0}";; '
+                'merge-ordinary-candidate) exit "${MERGE_RC:-0}";; '
+                'pack) exit "${PACK_RC}";; '
+                '*) exit 99;; '
+                'esac\n'
+            )
             fake_python.chmod(0o755)
             status = root / 'ordinary-cache-build-status.json'
             for build_rc, pack_rc, phase in ((7, 0, 'build'), (0, 9, 'pack'), (0, 0, None)):
@@ -762,6 +878,34 @@ class WorkflowCorePart2(unittest.TestCase):
                     else:
                         self.assertEqual(json.loads(status.read_text()),
                                          {'schema_version': 1, 'phase': phase, 'exit_code': build_rc or pack_rc})
+            status.unlink(missing_ok=True)
+            gh_out = root / 'github_output.txt'
+            sharded_fail = subprocess.run(
+                ['bash', '-c', script],
+                env=dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'],
+                         RUNNER_TEMP=temporary, GITHUB_JOB='oasis7-test-build-candidate',
+                         GITHUB_EVENT_NAME='pull_request', GITHUB_RUN_ID='1',
+                         UNIT_PROFILE_POLICY_SHA='', DEFER_WASM_FIXTURES='false',
+                         CANDIDATE_WORKSPACE_SHARD='true', GITHUB_OUTPUT=str(gh_out),
+                         ORDINARY_DELIVERY_VERSION='2', BUILD_RC='0', PACK_SHARD_RC='13', PACK_RC='0'),
+                capture_output=True, text=True,
+            )
+            self.assertEqual(sharded_fail.returncode, 13)
+            self.assertEqual(json.loads(status.read_text()),
+                             {'schema_version': 1, 'phase': 'pack-shard', 'exit_code': 13})
+            for merge_rc, pack_rc, phase in ((5, 0, 'merge'), (0, 11, 'pack'), (0, 0, None)):
+                with self.subTest(merge_rc=merge_rc, pack_rc=pack_rc):
+                    status.unlink(missing_ok=True)
+                    env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'],
+                               RUNNER_TEMP=temporary, GITHUB_JOB='oasis7-test-build-candidate-workspace',
+                               DEFER_WASM_FIXTURES='true', MERGE_RC=str(merge_rc), PACK_RC=str(pack_rc))
+                    result = subprocess.run(['bash', '-c', merge_script], env=env, capture_output=True, text=True)
+                    self.assertEqual(result.returncode, merge_rc or pack_rc, result.stderr)
+                    if phase is None:
+                        self.assertFalse(status.exists())
+                    else:
+                        self.assertEqual(json.loads(status.read_text()),
+                                         {'schema_version': 1, 'phase': phase, 'exit_code': merge_rc or pack_rc})
 
 
 if __name__ == '__main__':

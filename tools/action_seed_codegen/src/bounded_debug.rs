@@ -70,22 +70,24 @@ mod tests {
     }
     #[test]
     fn bounded_diagnostic_profile_qualifies_only_closed_standard_derived_leaves() {
-        let mut original = model();
-        let identities = qualify(&mut original).unwrap();
-        assert_eq!(identities.len(), 2);
-        assert!(original.semantics["bounded_debug.ResourceKind"].contains("maximum=32"));
-        assert!(original.semantics["bounded_debug.StockError"].contains("maximum=192"));
-        let mut changed = model();
-        let (_, Decl::Enum(en)) = changed.types.get_mut("StockError").unwrap() else {
-            panic!("enum")
-        };
-        en.attrs.retain(|attr| !attr.path().is_ident("derive"));
-        assert!(qualify(&mut changed).unwrap_err().contains("derive(Debug)"));
-        let mut changed = model();
-        let (_, Decl::Enum(en)) = changed.types.get_mut("StockError").unwrap() else {
-            panic!("enum")
-        };
-        en.variants[0].fields.iter_mut().next().unwrap().ty = syn::parse_quote!(String);
-        assert!(qualify(&mut changed).is_err());
+        crate::run_on_cached_test_worker(|| {
+            let mut original = model();
+            let identities = qualify(&mut original).unwrap();
+            assert_eq!(identities.len(), 2);
+            assert!(original.semantics["bounded_debug.ResourceKind"].contains("maximum=32"));
+            assert!(original.semantics["bounded_debug.StockError"].contains("maximum=192"));
+            let mut changed = model();
+            let (_, Decl::Enum(en)) = changed.types.get_mut("StockError").unwrap() else {
+                panic!("enum")
+            };
+            en.attrs.retain(|attr| !attr.path().is_ident("derive"));
+            assert!(qualify(&mut changed).unwrap_err().contains("derive(Debug)"));
+            let mut changed = model();
+            let (_, Decl::Enum(en)) = changed.types.get_mut("StockError").unwrap() else {
+                panic!("enum")
+            };
+            en.variants[0].fields.iter_mut().next().unwrap().ty = syn::parse_quote!(String);
+            assert!(qualify(&mut changed).is_err());
+        });
     }
 }

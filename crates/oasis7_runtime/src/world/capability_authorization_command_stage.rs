@@ -67,6 +67,8 @@ pub(super) use module_call_ports::{
 };
 
 // dark: #8600
+#[path = "capability_authorization_economy_call.rs"]
+pub(in crate::world) mod economy_call;
 #[allow(dead_code)]
 #[path = "capability_authorization_module_rule_input.rs"]
 pub(in crate::world) mod module_rule_input;
@@ -305,7 +307,7 @@ impl<'a> TrustedCommandStage<'a> {
     pub(in crate::world) fn queued_effect_scan_len(&self) -> usize {
         self.events.len()
     }
-    pub(super) fn prefix_journal_len(&self) -> Result<usize, WorldError> {
+    pub(in crate::world) fn prefix_journal_len(&self) -> Result<usize, WorldError> {
         Ok(self
             .base
             .journal
@@ -398,6 +400,9 @@ impl<'a> TrustedCommandStage<'a> {
         Ok(account.remaining_units)
     }
 
+    pub(in crate::world) fn pending_reducer_rows(&self) -> &BTreeMap<String, Vec<u8>> {
+        &self.module_states
+    }
     pub(super) fn module_state(&self, module_id: &str) -> Vec<u8> {
         self.module_states
             .get(module_id)

@@ -1,8 +1,6 @@
 use super::super::*;
 use super::pos;
-use crate::agent_state::{
-    BodyKernelView, BodySlotType, CargoEntityEntry, CargoEntityKind,
-};
+use crate::agent_state::{BodyKernelView, BodySlotType, CargoEntityEntry, CargoEntityKind};
 #[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
 use oasis7_agent_api::world_action::ResourceKind;
 #[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
@@ -226,16 +224,28 @@ fn record_body_attributes_update_rejects_on_rate_violation() {
 }
 
 #[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
+fn registered_agent_with_m1_body_world() -> World {
+    static WORLD: std::sync::OnceLock<std::sync::Mutex<World>> = std::sync::OnceLock::new();
+    WORLD
+        .get_or_init(|| {
+            let mut world = World::new();
+            world.submit_action(Action::RegisterAgent {
+                agent_id: "agent-1".to_string(),
+                pos: pos(0, 0),
+            });
+            world.step().unwrap();
+            install_m1_body_module(&mut world);
+            std::sync::Mutex::new(world)
+        })
+        .lock()
+        .unwrap()
+        .clone()
+}
+
+#[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
 #[test]
 fn body_action_updates_view_and_costs_resources() {
-    let mut world = World::new();
-    world.submit_action(Action::RegisterAgent {
-        agent_id: "agent-1".to_string(),
-        pos: pos(0, 0),
-    });
-    world.step().unwrap();
-
-    install_m1_body_module(&mut world);
+    let mut world = registered_agent_with_m1_body_world();
     world.set_resource_balance(ResourceKind::Electricity, 100);
 
     let view = BodyKernelView {
@@ -265,14 +275,7 @@ fn body_action_updates_view_and_costs_resources() {
 #[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
 #[test]
 fn body_action_rejects_when_insufficient_resources() {
-    let mut world = World::new();
-    world.submit_action(Action::RegisterAgent {
-        agent_id: "agent-1".to_string(),
-        pos: pos(0, 0),
-    });
-    world.step().unwrap();
-
-    install_m1_body_module(&mut world);
+    let mut world = registered_agent_with_m1_body_world();
     world.set_resource_balance(ResourceKind::Electricity, 0);
 
     let view = BodyKernelView {

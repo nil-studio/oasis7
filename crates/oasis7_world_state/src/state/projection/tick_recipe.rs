@@ -23,14 +23,19 @@ impl TickRecipeFields<'_> {
 pub(super) fn serialize_paths<S: SerializeStruct>(
     fields: Option<&TickRecipeFields<'_>>,
     state: &WorldState,
+    settled: Option<&BTreeMap<String, LogisticsPathAuthorityV1>>,
     output: &mut S,
 ) -> Result<(), S::Error> {
-    if let Some(fields) = fields.filter(|fields| !fields.remaining.is_empty()) {
+    let empty = BTreeMap::new();
+    let settled = settled.unwrap_or(&empty);
+    let remaining = fields.map_or(&[][..], |r| r.remaining);
+    if !settled.is_empty() || !remaining.is_empty() {
         output.serialize_field(
             "completed_logistics_paths",
             &RecipePaths {
                 base: &state.completed_logistics_paths,
-                remaining: fields.remaining,
+                remaining,
+                settled,
             },
         )
     } else {
@@ -42,6 +47,7 @@ pub(super) fn serialize_paths<S: SerializeStruct>(
 }
 
 struct RecipePaths<'a> {
+    settled: &'a BTreeMap<String, LogisticsPathAuthorityV1>,
     base: &'a BTreeMap<String, LogisticsPathAuthorityV1>,
     remaining: &'a [(&'a str, &'a i64)],
 }
@@ -60,13 +66,25 @@ struct RecipePath<'a> {
 
 impl Serialize for RecipePaths<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut output = serializer.serialize_map(Some(self.base.len()))?;
+        let added = self
+            .settled
+            .keys()
+            .filter(|id| !self.base.contains_key(*id))
+            .count();
+        let mut output = serializer.serialize_map(Some(self.base.len() + added))?;
+        let mut remaining = self.remaining.iter().copied().peekable();
         visit_sorted(
             self.base.iter().map(|(id, path)| (id.as_str(), path)),
-            self.remaining.iter().copied(),
-            |id, path, remaining| {
-                let path = path
-                    .ok_or_else(|| serde::ser::Error::custom("recipe projection path missing"))?;
+            self.settled.iter().map(|(id, path)| (id.as_str(), path)),
+            |id, old, new| {
+                let remaining = remaining.next_if(|(key, _)| *key == id).map(|(_, n)| n);
+                if remaining.is_some() && old.is_none() {
+                    return Err(serde::ser::Error::custom("recipe projection path missing"));
+                }
+                if let Some(row) = new {
+                    return output.serialize_entry(id, row);
+                }
+                let path = old.expect("union path");
                 if let Some(remaining) = remaining {
                     output.serialize_entry(
                         id,
@@ -85,6 +103,9 @@ impl Serialize for RecipePaths<'_> {
                 }
             },
         )?;
+        if remaining.next().is_some() {
+            return Err(serde::ser::Error::custom("recipe projection path missing"));
+        }
         output.end()
     }
 }

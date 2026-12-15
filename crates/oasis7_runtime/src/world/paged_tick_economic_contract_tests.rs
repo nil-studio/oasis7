@@ -13,7 +13,7 @@ use oasis7_world_state::agent_state::AgentState;
 use std::{cell::Cell, collections::BTreeSet};
 
 #[path = "paged_tick_economic_contract_organization_tests.rs"]
-mod organization_tests;
+pub(in super::super) mod organization_tests;
 #[path = "paged_tick_economic_contract_stock_tests.rs"]
 mod stock_tests;
 use stock_tests::{charge_contract_module, install_contract_module_fixture};

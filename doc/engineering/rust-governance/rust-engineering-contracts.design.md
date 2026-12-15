@@ -127,7 +127,7 @@ Service → Runtime/Projection/Game Client/Client Storage 是合法组合；原�
 <a id="workspace-layering-topology"></a>
 #### 4.3.1 Workspace 五层依赖拓扑参考与净室治理（Current，Refs #6025 / #6152）
 
-为给全仓 54 个活跃 workspace 成员（`crates/oasis7` 历史兼容伞包已于 `#7440` 从 `workspace.members` 退役）提供清晰的宏观依赖视图与长期净室规则，本节记录 L0–L4 五层单向依赖拓扑（`L4 -> L3 -> L2 -> L1 -> L0`）。该表用于架构导航与增量收敛，**不替代**上文 `§4.2`–`§4.3` 的 `package × kind × target/features` 方向矩阵与 `scripts/cargo-dev-architecture.json` 可执行规则；同层内部的禁止关系（如 `oasis7_runtime` 不得依赖 `oasis7_simulator`、`oasis7_world_projection`、`oasis7_node`、`oasis7_distfs`，以及 `oasis7_game_client` 不得依赖 `oasis7_world_state`/`oasis7_runtime`）继续由方向矩阵与原专业合同裁定。
+为给全仓 62 个活跃 workspace 成员（具体成员集合以根 `Cargo.toml` 为准；`crates/oasis7` 历史兼容伞包已于 `#7440` 从 `workspace.members` 退役）提供清晰的宏观依赖视图与长期净室规则，本节记录 `L0–L4` Cargo 五层单向依赖拓扑（`L4 -> L3 -> L2 -> L1 -> L0`，注意区别于 `scripts/check-pr-boundaries.sh` 使用的 `L0–L3` PR 切片四环）。该表用于架构导航与增量收敛，**不替代**上文 `§4.2`–`§4.3` 的 `package × kind × target/features` 方向矩阵与 `scripts/cargo-dev-architecture.json` 可执行规则；同层内部的禁止关系（如 `oasis7_runtime` 不得依赖 `oasis7_simulator`、`oasis7_world_projection`、`oasis7_node`、`oasis7_distfs`，以及 `oasis7_game_client` 不得依赖 `oasis7_world_state`/`oasis7_runtime`）继续由方向矩阵与原专业合同裁定。
 
 ```mermaid
 flowchart TB
@@ -300,7 +300,7 @@ Trace refs: O7-REQ-de947843-4659-4468-8dab-919e6b3924e9；承接 [REQ-RUST-005](
 **第二个试点边界：`oasis7_bft_protocol`。**
 
 - **范围。** 新 crate 原样承接 `distributed_bft`（含 v2/v3 子模块）与签名实现，归 L0。审计确认该模块不导入其他 proto 模块。代码生成登记（`tools/action_seed_codegen`）中没有 bft 路径，无需修改。
-- **依赖方向。** `bft → proto` 永远禁止。`proto → bft` 只在过渡期为保留 `pub use` 而存在，facade 退役后删除，最终 proto 不依赖新 crate。
+- **依赖方向。** `bft → proto` 永远禁止。`proto → bft` 仅在历史拆分过渡期为保留兼容 `pub use` 而存在，facade 退役后立即删除并禁止，最终 proto 不依赖新 crate（严禁借此新增未登记的过渡重导出）。
 - **cbor 兼容测试。** `cbor_compatibility_tests.rs` 是覆盖整数、浮点、`WorldBlock` 与 `BftVoteV1` 的共享 serde_cbor 兼容测试，fixture 标记为不得重新生成。它留在 proto，通过 dev 依赖新 crate 继续执行，不迁移、不重新生成 fixture。
 - **消费者迁移。** 8 个消费者横跨 L0–L3，须按切片环分批（例如 L0：consensus、distfs、node、formal_protocol；L1–L3：runtime、world_service、chain_runtime、game_client），最后单独删除 proto 中的 bft 路径与依赖。
 - **收益判断。** 预期收益：proto 的 28 个传递消费者中有 11 个不再随 bft 改动重编（含 dev 边时为 10/29）。但 bft 近 90 天约 4–7 次提交，而 proto 整体约 32 次，收益中等，排期以首个试点的实测结果为准。
@@ -311,7 +311,7 @@ Trace refs: O7-REQ-de947843-4659-4468-8dab-919e6b3924e9；承接 [REQ-RUST-005](
 - **范围与模块结构。** 新 crate 原样承接 `crates/oasis7_distfs/src/protected_bft{,_v2,_v3}.rs`、对应子目录及 `examples/qualify_luna_bft_key.rs`（`main@2a480b0f66f933785f78cc9b2015039a556715c9` 审计共 77 个文件，约 21.4k 生产行、9.8k 测试行）。审计确认上述文件对 `oasis7_distfs` 其余模块没有 `crate::` 引用，其余 282 个文件亦不引用 `protected_bft*`。
 - **依赖方向与双向收敛。**
   - 新 crate 仅依赖实际引用的下层 crate（`oasis7_agent_api`、`oasis7_formal_protocol`、`oasis7_cas`、`oasis7_consensus`、`oasis7_bft_protocol`、`oasis7_proto`；dev 依赖 `oasis7_formal_protocol` `test-support`）及非 `wasm32` 的 `postgres`、可选 `cryptoki` 等第三方库（仅测试使用的 `sha2`、`polling` 归入 dev 依赖）；不依赖 `oasis7_private_fs`、`oasis7_world_state` 或 `oasis7_wasm_build`。
-  - `oasis7_protected_bft → oasis7_distfs` 在 normal、build、dev 中永久禁止；`oasis7_distfs → oasis7_protected_bft` 仅在过渡期为保留 `pub use` 重导出而存在，facade 退役后在 normal、build、dev 中一并禁止，同时从 `crates/oasis7_distfs/Cargo.toml` 移除不再直接使用的 `oasis7_agent_api`、`oasis7_consensus`、`oasis7_bft_protocol`、`postgres` 与 `cryptoki` 依赖（其中 `oasis7_consensus`、`postgres`、`cryptoki` 完全退出 `oasis7_distfs` 传递闭包）。
+  - `oasis7_protected_bft → oasis7_distfs` 在 normal、build、dev 中永久禁止；`oasis7_distfs → oasis7_protected_bft` 仅在历史拆分过渡期为保留兼容 `pub use` 重导出而存在，facade 退役后在 normal、build、dev 中一并禁止（严禁新增未登记过渡重导出），同时从 `crates/oasis7_distfs/Cargo.toml` 移除不再直接使用的 `oasis7_agent_api`、`oasis7_consensus`、`oasis7_bft_protocol`、`postgres` 与 `cryptoki` 依赖（其中 `oasis7_consensus`、`postgres`、`cryptoki` 完全退出 `oasis7_distfs` 传递闭包）。
   - 层级与禁止列表：五层参考拓扑归 L1（与 `oasis7_consensus`、`oasis7_cas` 同层，非 `pure_l0`），同步加入 `scripts/cargo-dev-architecture.json` 中 `agent-api`、`client-api`、`domain-types`、`runtime`、`world-state`、`viewer-codec-umbrella-retirement` 与 `viewer-runtime-umbrella-retirement` 的 `forbidden` 列表，并为可选 `protected-bft-luna-key` 保持架构/编译检查覆盖；PR 切片环显式登记为 L0（与 `oasis7_consensus`、`oasis7_distfs`、`oasis7_node` 同环）。
 - **Feature 台账与示例迁移。** `protected-bft-luna-key = ["dep:cryptoki"]` 全仓仅由 `protected_bft_v3::luna_key` 与 `qualify_luna_bft_key` 示例消费，无上层 crate 转发，而 `oasis7_distfs` 非 BFT 测试仍需保留自身的 `dev → oasis7_formal_protocol/test-support`。过渡期 `oasis7_distfs` 只重导出 `protected_bft{,_v2,_v3}`，不保留冗余 feature 转发：先按 `#8242` / `#8398` 的 `feature_policy` 准入流程为新 crate 预登记 3 条 `pending` 事实（`feature`、`feature-token` 及 `dev → oasis7_formal_protocol` `test-support` 的 `internal-dependency-feature`），在抽出切片转为 `active` 并同片删除 `oasis7_distfs` 原有 2 条 `protected-bft-luna-key` 事实（`[features]` 声明总数零净增，台账事实因共享 dev `test-support` 净增 1 条）。
 - **测试与可信 CI 交接。**

@@ -103,7 +103,7 @@ Txs 构造请求时同时保留有效的 `action_id`、`account_id`、`status` �
 
 ### 源码接点与独立验证
 
-2026-10-15 固定 main `b57e30eaaa0f3eb48c273eb62363d2ac2ada8981` 静态复核的 `crates/oasis7_client_launcher/src/explorer_window_view.rs` 每帧按 `blocks/txs.is_empty()` 安排请求；`explorer_window.rs::maybe_request_explorer_panel_data` 把到期 overview 放在各 tab 待办之前；列表结果处理又按本页 `.find(...)` 重写 selected detail。三处分别对应 E1、E2、E3，不以一处修复替代另外两处。
+2026-10-15 固定 main `b57e30eaaa0f3eb48c273eb62363d2ac2ada8981` 静态复核的已下线 `crates/oasis7_client_launcher/src/explorer_window_view.rs` 每帧按 `blocks/txs.is_empty()` 安排请求；`explorer_window.rs::maybe_request_explorer_panel_data` 把到期 overview 放在各 tab 待办之前；列表结果处理又按本页 `.find(...)` 重写 selected detail。三处分别对应 E1、E2、E3，不以一处修复替代另外两处。
 
 | 独立义务 | 目标输入与完整消费链 | 需要观察的结果 |
 | --- | --- | --- |

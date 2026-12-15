@@ -62,9 +62,16 @@ pub use atomic_settlement::{
 
 #[path = "organization_deposit.rs"]
 mod deposit;
+#[path = "supply_recovery.rs"]
+mod recovery;
 pub(super) use deposit::apply_hot_estate_deposit;
 pub use deposit::{
     OrganizationDepositDebit, OrganizationDepositDelta, OwnedOrganizationDepositDelta,
+};
+pub(crate) use recovery::Replaced;
+pub use recovery::{
+    Delivery, IndustrialStart, IndustrialStop, OrderChange, OrderFiles, OwnedSupplyRecovery,
+    StarterGrant, SupplyInputs, SupplyRecovery, TickSupplyChanges, escrow_command,
 };
 
 #[path = "organization_cases.rs"]

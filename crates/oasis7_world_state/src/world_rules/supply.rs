@@ -1,4 +1,5 @@
 use super::*;
+use oasis7_agent_api::world_action::ResourceKind;
 use std::collections::BTreeSet;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,9 +58,10 @@ pub fn lineage(auth: &SupplyAuthorizationV1, beneficiary: &str) -> String {
         beneficiary
     )
 }
+const MATERIAL_TRANSIT_AUTHORITY: bool = false;
 fn valid(_state: &WorldState, _auth: &SupplyAuthorizationV1, _now: u64) -> bool {
     // The unactivated draft material contract is not an Electricity authority.
-    false
+    MATERIAL_TRANSIT_AUTHORITY
 }
 
 #[path = "supply_policy.rs"]
@@ -439,3 +441,136 @@ mod observation;
 
 #[path = "supply_read.rs"]
 mod read;
+
+/// Legacy material transfers cannot satisfy the electricity obligation.
+/// Existing shipments and escrow still have independent recovery paths.
+pub(super) fn terminal_supply(command: &WorldRuleCommandV1) -> bool {
+    !MATERIAL_TRANSIT_AUTHORITY
+        && matches!(
+            command,
+            WorldRuleCommandV1::AuthorizeSupply { .. }
+                | WorldRuleCommandV1::RequestSupply { .. }
+                | WorldRuleCommandV1::FreezeSupply { .. }
+                | WorldRuleCommandV1::AllocateSupply { .. }
+                | WorldRuleCommandV1::DispatchSupply { .. }
+        )
+}
+
+pub(super) fn check_terminal_supply(
+    rules: Option<&WorldRulesStateV1>,
+    command: &WorldRuleCommandV1,
+    meter: &mut availability_work::Meter<'_>,
+) -> availability_work::Result<()> {
+    use WorldRuleCommandV1 as C;
+    if !terminal_supply(command) {
+        return Ok(());
+    }
+    let (id, reason) = match command {
+        C::AuthorizeSupply { material, .. } => {
+            meter.charge(1, material.len())?;
+            return Err(invalid(if material == "Electricity" {
+                "unsupported_resource_path"
+            } else {
+                "scope_mismatch"
+            })
+            .into());
+        }
+        C::RequestSupply {
+            authorization_id, ..
+        } => (authorization_id, "authorization_or_collection_closed"),
+        C::FreezeSupply { authorization_id } => {
+            (authorization_id, "batch_not_ready_or_already_frozen")
+        }
+        C::AllocateSupply { batch_id } | C::DispatchSupply { batch_id, .. } => {
+            meter.lookup(rules.map_or(0, |r| r.supply_batches.len()), batch_id.len())?;
+            let batch = rules
+                .and_then(|r| r.supply_batches.get(batch_id))
+                .ok_or_else(|| invalid("batch_missing"))?;
+            (
+                &batch.authorization_id,
+                if matches!(command, C::AllocateSupply { .. }) {
+                    "batch_not_executable"
+                } else {
+                    "allocation_or_dispatch_invalid"
+                },
+            )
+        }
+        _ => return Ok(()),
+    };
+    meter.lookup(rules.map_or(0, |r| r.supply_authorizations.len()), id.len())?;
+    if !rules.is_some_and(|r| r.supply_authorizations.contains_key(id)) {
+        return Err(invalid("authorization_missing").into());
+    }
+    Err(invalid(reason).into())
+}
+
+type OwnerCheck<'a> = dyn FnMut(&str, &str, &str, Option<&str>) -> bool + 'a;
+pub(in crate::world_rules) struct SupplyFacts<'a> {
+    pub prior: &'a [&'a SupplyRecovery],
+    pub state: &'a WorldState,
+    pub electricity: Option<&'a mut i64>,
+    pub owner: &'a mut OwnerCheck<'a>,
+}
+impl SupplyFacts<'_> {
+    pub(in crate::world_rules) fn current(&mut self, source: &MinimumServiceContractV1) -> bool {
+        let r = &source.registration;
+        r.source_ref == source.owner_source_id
+            && (self.owner)(
+                &r.beneficiary_id,
+                &r.controller_id,
+                &r.source_ref,
+                Some(&source.operator_agent_id),
+            )
+    }
+}
+
+pub(super) fn latest_location<'a>(
+    state: &'a WorldState,
+    prior: &'a [&'a SupplyRecovery],
+    agent: &str,
+) -> Option<&'a crate::AgentLocationAuthorityV1> {
+    prior
+        .iter()
+        .rev()
+        .find_map(|r| {
+            if let Some(d) = r.order.as_ref().and_then(|o| o.delivery.as_ref())
+                && d.claim.target_agent_id == agent
+            {
+                return Some(&d.location);
+            }
+            r.starter
+                .as_ref()
+                .filter(|g| g.location.0 == agent)
+                .map(|g| &g.location.1)
+        })
+        .or_else(|| state.agent_location_authorities.get(agent))
+}
+impl PreparedWorldRule {
+    fn refund_supply(
+        &mut self,
+        facts: &mut SupplyFacts<'_>,
+        provider: &str,
+        remaining: i64,
+    ) -> Result<(), WorldError> {
+        let state = facts.state;
+        if let Some(value) = facts.electricity.as_deref_mut() {
+            *value = oasis7_agent_api::world_resource::checked_resource_add_v1(
+                ResourceKind::Electricity,
+                *value,
+                remaining,
+            )
+            .map_err(|_| invalid("numeric_overflow"))?;
+        } else {
+            let agent = self
+                .agents
+                .entry(provider.to_owned())
+                .or_insert_with(|| state.agents[provider].clone());
+            agent
+                .state
+                .resources
+                .add(ResourceKind::Electricity, remaining)
+                .map_err(|_| invalid("numeric_overflow"))?;
+        }
+        Ok(())
+    }
+}

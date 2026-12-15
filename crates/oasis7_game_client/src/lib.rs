@@ -558,6 +558,7 @@ pub use verified_task_view::{
 
 pub mod commands;
 pub mod device_client;
+pub mod task_lifecycle;
 
 #[cfg(test)]
 mod tests;
@@ -655,6 +656,9 @@ mod runtime_broker_cli;
 mod cold_entry;
 
 #[cfg(unix)]
+pub mod self_entry;
+
+#[cfg(unix)]
 pub mod dev_test_service;
 #[cfg(unix)]
 mod dev_test_service_cli;
@@ -688,6 +692,7 @@ pub mod dev_test_local_adapter;
 #[cfg(all(unix, feature = "hosted-custody"))]
 pub mod dev_test_local_business;
 
+#[cfg(any(unix, test))]
 mod fresh_submit_timing;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -706,3 +711,10 @@ pub mod native_blob_download;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native_blob_upload;
+
+pub mod native_tools;
+
+pub mod bounded_wait;
+
+#[cfg(all(test, any(unix, windows)))]
+mod skill_contract_tests;

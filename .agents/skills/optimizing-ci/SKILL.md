@@ -22,9 +22,9 @@ file_names:
 
 对 PR 到达可合入状态的端到端耗时做全局提速时，先按五阶段串行 DAG 拆解墙钟关键路径 `E2E ≈ Σ max(Stage_k)`，再定位单点分册：
 
-1. **只打同阶段木桶短板**：依次核查 `Stage 1`（`select` + `fast-preflight`）→ `Stage 2`（`baseline` / `workflow-governance`）→ `Stage 3`（`max(rust-baseline, oasis7-test-build-*, custody-native/wasm)`）→ `Stage 4`（`max(oasis7-required 分片, custody-node 分片, 模块回归)`）→ `Stage 5`（`required-gate`）。单阶段内短于同层最慢并行兄弟的 Job 提速对端到端墙钟收益为 `0`。
-2. **按真实拓扑分五层建立基线并识别分片盲区**：将近期成功 `pull_request` 运行（剔除 `oasis7-priority-linux`）按实际唤醒拓扑归为 `T1`（轻量治理/JS `~5–11m`）、`T2`（按需 Rust `~16–21m`）、`T3`（Custody `~25m`）、`T4`（宽扇出/`scope=full` `~26–33m`）、`T5`（Formal 进程 `~42–56m`）。排查 `T2` 长尾时须区分三类不同机理：4 分片内单测过重、紧凑预算过宽导致 4 分片塌缩为 2 分片（`COMPACT_ORDINARY_NON_RUNTIME_BUDGET_MS`），以及仅改单个重型包触发 `len(oasis7_required_packages) == 1` 单机 `oasis7-required (all)` 不拆片。
-3. **与在途 PR 零文件重叠的正交分批**：仓库在途开放 PR 密集时，优先将跨层优化拆为文件集两两无交集的正交批次并行推进（例如：产物暂存剥离仅改 `scripts/ci-test-artifacts.py`、Custody 拆片与校验解耦仅改 `crates/oasis7_custody_worker/tests/*` + `scripts/ci-custody-platform.py`、重型单测 Mode B 瘦身仅改目标 crate `tests/**`），避开高频争抢的 `.github/workflows/rust.yml` 与 `Cargo.lock` 热点。
+1. **只打同阶段木桶短板**：依次核查 `Stage 1`（`select` + `fast-preflight`）→ `Stage 2`（`baseline` / `workflow-governance`）→ `Stage 3`（`max(rust-baseline, oasis7-test-build-*)`）→ `Stage 4`（`max(oasis7-required 分片, workspace-support-other, 模块回归)`）→ `Stage 5`（`required-gate`）。单阶段内短于同层最慢并行兄弟的 Job 提速对端到端墙钟收益为 `0`。
+2. **按真实拓扑建立分层基线并识别分片盲区**：将近期成功 `pull_request` 运行（剔除 `oasis7-priority-linux`）按实际唤醒拓扑归为 `T1`（轻量治理/JS `~5–11m`）、`T2`（按需 Rust `~16–21m`）、`T3`（宽扇出/`scope=full` `~26–33m`）、`T4`（Formal 进程 `~42–56m`）。排查 `T2` 长尾时须区分三类不同机理：4 分片内单测过重、紧凑预算过宽导致 4 分片塌缩为 2 分片（`COMPACT_ORDINARY_NON_RUNTIME_BUDGET_MS`），以及仅改单个重型包触发 `len(oasis7_required_packages) == 1` 单机 `oasis7-required (all)` 不拆片。
+3. **与在途 PR 零文件重叠的正交分批**：仓库在途开放 PR 密集时，优先将跨层优化拆为文件集两两无交集的正交批次并行推进（例如：产物暂存剥离仅改 `scripts/ci-test-artifacts.py`、Viewer JS 回归瘦身仅改 `crates/oasis7_viewer/scripts/*`、重型单测 Mode B 瘦身仅改目标 crate `tests/**`），避开高频争抢的 `.github/workflows/rust.yml` 与 `Cargo.lock` 热点。
 
 ### 1.2 分册路由表
 
@@ -73,6 +73,7 @@ file_names:
 - [verification-before-completion](../verification-before-completion/SKILL.md)
 - [requesting-repo-owned-review](../requesting-repo-owned-review/SKILL.md)
 - [systematic-debugging](../systematic-debugging/SKILL.md)
+- [systems-thinking](../systems-thinking/SKILL.md)
 - [evaluating-development-methods](../evaluating-development-methods/SKILL.md)
 
 ## Known Failure Modes

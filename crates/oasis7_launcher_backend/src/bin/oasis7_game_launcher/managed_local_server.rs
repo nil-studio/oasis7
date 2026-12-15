@@ -1,4 +1,4 @@
-//! Managed local service adapter. The existing launcher path remains the default.
+//! Launcher ownership of an isolated local writer and its verified origin.
 use oasis7_client_api::world_service::WorldIdentity;
 use serde::Deserialize;
 use std::{
@@ -15,6 +15,21 @@ const READY_FRAME_LIMIT: usize = 4096;
 const FAILED_START_GRACE: Duration = Duration::from_millis(100);
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(3);
 const WRITER_CONFLICT: i32 = 75;
+const VIEWER_CREDENTIALS: &[&str] = &[
+    "OASIS7_WORLD_SERVICE_READ_PRIVATE_KEY",
+    "OASIS7_WORLD_SERVICE_AGENT_PRIVATE_KEY",
+    "OASIS7_HOSTED_AUTHORIZATION_ISSUER_PRIVATE_KEY",
+    "OASIS7_HOSTED_PARTICIPANT_ISSUER_PRIVATE_KEY",
+    "OASIS7_HOSTED_STRONG_AUTH_PRIVATE_KEY",
+    "OASIS7_HOSTED_IDENTITY_SESSION_KEY",
+    "OASIS7_HOSTED_IDENTITY_EMAIL_KEY",
+    "OASIS7_HOSTED_LOGIN_SMTP_PASSWORD",
+    "OASIS7_HOSTED_ACCOUNT_TABLESTORE_AK_SECRET",
+    "OASIS7_HOSTED_ACCOUNT_TABLESTORE_STS_TOKEN",
+    "OASIS7_CUSTODY_NATIVE_ADAPTER_SECRET",
+    "OASIS7_CUSTODY_REVOCATION_ACK_SECRET",
+    "OASIS7_CUSTODY_REVOCATION_POLL_SECRET",
+];
 
 pub(super) struct ManagedLocalOrigin {
     pub endpoint: String,
@@ -23,9 +38,9 @@ pub(super) struct ManagedLocalOrigin {
 }
 
 /// Independently verified launcher configuration, never derived from child stdout.
-/// The eventual caller must obtain these values before spawning, for example
-/// from a verified local preview provisioning receipt.
-/// Dark: #8603 tracks wiring the provisioned pin into the active Launcher.
+/// The caller obtains these values before spawning, for example from a
+/// verified local preview provisioning receipt.
+// dark: #8603
 pub(super) struct ManagedLocalPin {
     world: WorldIdentity,
     service_public_key: ed25519_dalek::VerifyingKey,
@@ -69,6 +84,10 @@ pub(super) struct ManagedLocalServer {
 }
 
 impl ManagedLocalServer {
+    pub(super) fn child_mut(&mut self) -> &mut Child {
+        &mut self.child
+    }
+
     pub(super) fn spawn(
         binary: &Path,
         world_dir: &Path,
@@ -97,18 +116,10 @@ impl ManagedLocalServer {
         timeout: Duration,
         failed_start_grace: Duration,
     ) -> Result<Self, ManagedLocalError> {
-        let mut child = Command::new(binary)
-            .arg("--world-dir")
-            .arg(world_dir)
-            .arg("--world-id")
-            .arg(&pin.world.world_id)
-            .arg("--node-id")
-            .arg(node_id)
-            .arg("--node-config")
-            .arg(node_config)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
+        let deadline = Instant::now()
+            .checked_add(timeout)
+            .ok_or_else(|| ManagedLocalError::Startup("local ready timeout out of range".into()))?;
+        let mut child = writer_command(binary, world_dir, pin, node_id, node_config)
             .spawn()
             .map_err(|e| ManagedLocalError::Startup(format!("start local service: {e}")))?;
         let parent_pipe = child.stdin.take();
@@ -129,9 +140,12 @@ impl ManagedLocalServer {
                 })
                 .map_err(|e| format!("start local ready receiver: {e}"))?;
             let frame = rx
-                .recv_timeout(timeout)
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
                 .map_err(|e| format!("local ready handshake: {e}"))??;
             let origin = validate_ready(frame, pin)?;
+            if Instant::now() >= deadline {
+                return Err("local ready handshake deadline elapsed".into());
+            }
             if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
                 return Err(format!("local service exited during startup: {status}"));
             }
@@ -152,6 +166,32 @@ impl ManagedLocalServer {
             }
         }
     }
+}
+
+fn writer_command(
+    binary: &Path,
+    world_dir: &Path,
+    pin: &ManagedLocalPin,
+    node_id: &str,
+    node_config: &Path,
+) -> Command {
+    let mut command = Command::new(binary);
+    command
+        .arg("--world-dir")
+        .arg(world_dir)
+        .arg("--world-id")
+        .arg(&pin.world.world_id)
+        .arg("--node-id")
+        .arg(node_id)
+        .arg("--node-config")
+        .arg(node_config)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit());
+    for name in VIEWER_CREDENTIALS {
+        command.env_remove(name);
+    }
+    command
 }
 
 #[derive(Deserialize)]
@@ -199,6 +239,9 @@ fn validate_ready(
     if address.ip() != std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST) || address.port() == 0 {
         return Err("local endpoint must bind 127.0.0.1 on a nonzero port".into());
     }
+    if frame.endpoint != format!("http://{address}") {
+        return Err("local endpoint must use its canonical loopback origin".into());
+    }
     let encoded_key = frame.service_public_key.as_bytes();
     let mut service_public_key = [0; 32];
     if encoded_key.len() != 64
@@ -229,7 +272,11 @@ fn reap(child: &mut Child, grace: Duration) -> Option<ExitStatus> {
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return Some(status),
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(
+                deadline
+                    .saturating_duration_since(Instant::now())
+                    .min(Duration::from_millis(10)),
+            ),
             _ => break,
         }
     }
@@ -292,6 +339,8 @@ mod tests {
             "http://0.0.0.0:1234",
             "http://127.0.0.2:1234",
             "http://127.0.0.1:0",
+            "http://127.0.0.1:01234",
+            "http://127.0.0.1:1234/",
             "https://127.0.0.1:1234",
         ] {
             assert!(validate(frame(endpoint, "world")).is_err());
@@ -345,6 +394,57 @@ mod tests {
         line.insert(READY_FRAME_LIMIT - 1, b' ');
         assert!(read_ready(&mut line.as_slice()).is_err());
     }
+
+    #[test]
+    fn writer_command_removes_viewer_credentials_without_overriding_node_configuration() {
+        let command = writer_command(
+            Path::new("local-server"),
+            Path::new("world-dir"),
+            &pin("world"),
+            "node",
+            Path::new("private-node.toml"),
+        );
+        let stripped: std::collections::BTreeMap<_, _> = command.get_envs().collect();
+        for key in [
+            "OASIS7_WORLD_SERVICE_READ_PRIVATE_KEY",
+            "OASIS7_WORLD_SERVICE_AGENT_PRIVATE_KEY",
+            "OASIS7_HOSTED_IDENTITY_SESSION_KEY",
+            "OASIS7_HOSTED_AUTHORIZATION_ISSUER_PRIVATE_KEY",
+            "OASIS7_CUSTODY_NATIVE_ADAPTER_SECRET",
+        ] {
+            assert_eq!(stripped.get(std::ffi::OsStr::new(key)), Some(&None));
+        }
+        assert_eq!(stripped.len(), VIEWER_CREDENTIALS.len());
+        assert_eq!(
+            command.get_args().collect::<Vec<_>>(),
+            [
+                "--world-dir",
+                "world-dir",
+                "--world-id",
+                "world",
+                "--node-id",
+                "node",
+                "--node-config",
+                "private-node.toml",
+            ]
+            .map(std::ffi::OsStr::new)
+        );
+    }
+
+    #[test]
+    fn unrepresentable_startup_timeout_is_rejected_before_spawning() {
+        assert!(matches!(
+            ManagedLocalServer::spawn(
+                Path::new("must-not-spawn"),
+                Path::new("world-dir"),
+                &pin("world"),
+                "node",
+                Path::new("private-node.toml"),
+                Duration::MAX,
+            ),
+            Err(ManagedLocalError::Startup(message)) if message == "local ready timeout out of range"
+        ));
+    }
 }
 
 #[cfg(test)]
@@ -380,7 +480,7 @@ printf closed >&3
         )
         .unwrap();
         std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let child = ManagedLocalServer::spawn(
+        let mut child = ManagedLocalServer::spawn(
             &binary,
             &root,
             &expected,
@@ -392,6 +492,7 @@ printf closed >&3
         assert_eq!(child.origin.endpoint, "http://127.0.0.1:9000");
         assert_eq!(child.origin.world.world_id, "w");
         assert_eq!(child.origin.service_public_key, super::tests::service_key());
+        assert!(child.child_mut().try_wait().unwrap().is_none());
         drop(child);
         assert_eq!(std::fs::read(root.join("closed")).unwrap(), b"closed");
         let same_name_other_genesis = ManagedLocalPin::new(
@@ -433,7 +534,9 @@ printf closed >&3
             ));
             assert_eq!(std::fs::read(root.join("closed")).unwrap(), b"closed");
         }
-        std::fs::write(&binary, "#!/bin/sh\nwhile IFS= read -r line; do :; done\n").unwrap();
+        // A writer that neither announces readiness nor responds to EOF must
+        // still be killed and reaped after the startup deadline.
+        std::fs::write(&binary, "#!/bin/sh\nwhile :; do :; done\n").unwrap();
         let start = std::time::Instant::now();
         assert!(
             ManagedLocalServer::spawn(

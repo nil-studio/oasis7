@@ -175,7 +175,7 @@ fn native_stored_ack_uses_the_original_phase_through_the_socket_write() {
 fn data_http_nonce_history_expiry_does_not_extend_original_ticket_or_replay_collected_ack() {
     let f = Storage::with_extra(Fixture::new(), HTTP_DATA_ADMISSION_BYTES);
     let signer = SigningKey::from_bytes(&[31; 32]);
-    let http = service(&f, &signer, Duration::from_secs(3));
+    let http = service(&f, &signer, Duration::from_secs(30));
     let data = vec![8; 1024];
     let (req, raw, cert) = request(&f, &data, 1);
     let StorageResult::Upload(old) = verify(
@@ -190,7 +190,7 @@ fn data_http_nonce_history_expiry_does_not_extend_original_ticket_or_replay_coll
     };
     let (_, other, _) = request(&f, &vec![9; 1024], 1);
     assert!(exchange(&http, &presign(&other, &cert)).starts_with(b"HTTP/1.1 409 "));
-    std::thread::sleep(Duration::from_millis(3200));
+    http.expire_records_for_test();
     let StorageResult::Upload(new) = verify(
         &f,
         &signer,
@@ -227,7 +227,6 @@ fn data_http_nonce_history_expiry_does_not_extend_original_ticket_or_replay_coll
         panic!("collected asset must require a new transfer")
     };
 }
-
 #[test]
 fn data_http_headers_cors_proofs_and_disconnect_never_publish_success() {
     let f = Storage::with_extra(Fixture::new(), HTTP_DATA_ADMISSION_BYTES);
@@ -381,7 +380,6 @@ fn data_http_pending_and_active_uploads_share_get_slots_and_abort_workspaces() {
 fn raw_read(path: &str, request: &BlobReadRequest) -> Vec<u8> {
     super::raw(path, request, 8)
 }
-
 #[test]
 fn data_http_completed_history_capacity_and_revocation_never_evict_live_authority() {
     let f = Storage::with_extra(Fixture::new(), HTTP_DATA_ADMISSION_BYTES);
@@ -555,7 +553,6 @@ fn production_native_upload_consumes_real_shared_http_and_cas() {
         .unwrap();
     assert_eq!(output, data);
 }
-
 #[test]
 fn data_http_existing_ack_holds_real_lease_and_rechecks_revocation_at_tail() {
     struct Tail<'a> {
@@ -726,7 +723,6 @@ fn data_http_upload_ticket_last_world_read_revalidates_revocation_not_only_tick(
         String::from_utf8_lossy(&response)
     );
 }
-
 #[test]
 fn data_http_world_change_across_renew_io_requires_stable_final_authorization() {
     for revoke in [false, true] {
@@ -744,7 +740,6 @@ fn data_http_world_change_across_renew_io_requires_stable_final_authorization() 
         );
     }
 }
-
 #[test]
 fn data_http_restart_invalidates_old_generation_without_consuming_current_ticket() {
     let f = Storage::with_extra(Fixture::new(), HTTP_DATA_ADMISSION_BYTES);
@@ -797,7 +792,6 @@ fn data_http_restart_invalidates_old_generation_without_consuming_current_ticket
         StorageResult::Stored(current)
     );
 }
-
 #[test]
 fn stored_ack_callback_keeps_only_real_tail_lease_and_slot_across_physical_write() {
     let f = Storage::new();
@@ -934,7 +928,7 @@ fn shared_get_lazily_reclaims_expired_pending_capacity_and_rejects_old_ticket() 
     let data = vec![83; 1024];
     f.upload(&data);
     let signer = SigningKey::from_bytes(&[31; 32]);
-    let http = service(&f, &signer, Duration::from_secs(3));
+    let http = service(&f, &signer, Duration::from_secs(30));
     let mut first = None;
     for nonce in 1..=16 {
         let bytes = vec![nonce as u8; 1024];
@@ -954,13 +948,12 @@ fn shared_get_lazily_reclaims_expired_pending_capacity_and_rejects_old_ticket() 
         }
     }
     assert!(exchange(&http, &get_wire(&f, &data)).starts_with(b"HTTP/1.1 429 "));
-    std::thread::sleep(Duration::from_millis(3200));
+    http.expire_records_for_test();
     let response = exchange(&http, &get_wire(&f, &data));
     assert!(response.starts_with(b"HTTP/1.1 200 ") && response.ends_with(b"0\r\n\r\n"));
     let (raw, cert, ticket, bytes) = first.unwrap();
     assert!(exchange(&http, &upload(&raw, &cert, &ticket, &bytes)).starts_with(b"HTTP/1.1 410 "));
 }
-
 #[test]
 fn stored_ack_io_error_and_unwind_release_the_actual_tail_without_retracting_storage() {
     for unwind in [false, true] {
@@ -1047,7 +1040,6 @@ fn stored_ack_io_error_and_unwind_release_the_actual_tail_without_retracting_sto
         assert_eq!(f.provider.expire(1000).unwrap(), 1);
     }
 }
-
 #[test]
 fn native_route_consumption_of_compact_fields_preserves_first_rejection() {
     let f = Storage::with_extra(Fixture::new(), HTTP_DATA_ADMISSION_BYTES);

@@ -7,8 +7,8 @@ use zeroize::Zeroizing;
 
 pub struct OperationStore {
     #[cfg(any(unix, windows))]
-    directory: crate::private_storage::Directory,
-    key: Zeroizing<[u8; 32]>,
+    pub(crate) directory: crate::private_storage::Directory,
+    pub(crate) key: Zeroizing<[u8; 32]>,
 }
 impl OperationStore {
     pub fn open(root: &Path, key: [u8; 32]) -> Result<Self, String> {
@@ -107,6 +107,105 @@ impl OperationStore {
             record,
             validate_client_state,
         )
+    }
+    /// Lists all authenticated `Prefix`, `Action`, and `Outcome` write originals
+    /// currently persisted in this store. Fails closed on any corrupt record or
+    /// unexpected file.
+    #[cfg(unix)]
+    pub fn list_write_originals(
+        &self,
+    ) -> Result<
+        Vec<
+            oasis7_client_api::world_service::SubmitIntentRequest<
+                oasis7_client_api::world_service_wire::WorldServicePayloadV1,
+            >,
+        >,
+        String,
+    > {
+        use oasis7_client_api::world_service_wire::{SchedulerOperationV1, WorldServicePayloadV1};
+        crate::private_storage::private_directory(&self.directory)?;
+        crate::private_storage::verify_key(&self.directory, &self.key)?;
+        let mut originals = Vec::new();
+        for entry in self
+            .directory
+            .entries()
+            .map_err(|_| "client operation directory unreadable")?
+        {
+            let entry = entry.map_err(|_| "client operation directory unreadable")?;
+            let os_name = entry.file_name();
+            let Some(name) = os_name.to_str() else {
+                return Err("client operation recovery required".into());
+            };
+            if name == ".key-verifier-v1"
+                || name.starts_with("task-slot-lock-")
+                || name.starts_with("task-slot-index-")
+                || name.starts_with("model-budget-")
+                || name.starts_with("outbox-")
+            {
+                continue;
+            }
+            if !name.starts_with("client-") {
+                return Err("unexpected file in operation store; recovery required".into());
+            }
+            let aad = serde_cbor::to_vec(&(DOMAIN, name))
+                .map_err(|_| "client operation encoding failed")?;
+            let bytes = crate::private_storage::read_bounded_record(
+                &self.directory,
+                &self.key,
+                name,
+                MAGIC,
+                &aad,
+                MAXIMUM,
+            )?
+            .ok_or("client operation recovery required")?;
+            match serde_cbor::from_slice::<ClientStateV1>(&bytes) {
+                Ok(record) => match &record {
+                    ClientStateV1::ContextPrepare(_) => {
+                        validate_client_state(&record, ClientStateKind::Prepare)?;
+                    }
+                    ClientStateV1::PublicIntent(request) => {
+                        let kind = match &request.signed_payload {
+                            WorldServicePayloadV1::Scheduler(s) => match s.request.operation {
+                                SchedulerOperationV1::TaskProviderPrefix { .. } => {
+                                    ClientStateKind::Prefix
+                                }
+                                SchedulerOperationV1::TaskProviderFailure { .. } => {
+                                    ClientStateKind::Outcome
+                                }
+                                _ => return Err("unsupported cached scheduler operation".into()),
+                            },
+                            WorldServicePayloadV1::Cognition(_) => ClientStateKind::Action,
+                            _ => return Err("unsupported cached write operation".into()),
+                        };
+                        validate_client_state(&record, kind)?;
+                        if let ClientStateV1::PublicIntent(request) = record {
+                            originals.push(*request);
+                        }
+                    }
+                },
+                Err(_) => {
+                    // FeedbackAcceptance journals use a custom payload envelope; allow
+                    // only well-formed feedback records and fail closed on corruption.
+                    let feedback: ClientStateV1<serde_cbor::Value> = serde_cbor::from_slice(&bytes)
+                        .map_err(|_| "client operation recovery required")?;
+                    let is_feedback = matches!(
+                        feedback,
+                        ClientStateV1::PublicIntent(req)
+                            if matches!(
+                                &req.signed_payload,
+                                serde_cbor::Value::Map(map)
+                                    if map.contains_key(&serde_cbor::Value::Text("read_authority".into()))
+                                        && map.contains_key(&serde_cbor::Value::Text("feedback".into()))
+                                        && map.contains_key(&serde_cbor::Value::Text("ack".into()))
+                            )
+                    );
+                    if !is_feedback {
+                        return Err("client operation recovery required".into());
+                    }
+                }
+            }
+        }
+        Ok(originals)
     }
 }
 #[cfg(any(unix, windows))]
@@ -300,6 +399,46 @@ mod tests {
             store
                 .read_client_state(ClientStateKind::Prepare, "stable")
                 .is_err()
+        );
+        drop(store);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn list_write_originals_skips_legitimate_sibling_files_and_rejects_unexpected_files() {
+        let mut nonce = [0u8; 16];
+        getrandom::fill(&mut nonce).unwrap();
+        let directory = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("oasis7-opstore-siblings-{}", hex::encode(nonce)));
+        let store = OperationStore::open(&directory, [62; 32]).unwrap();
+        for sibling in [
+            "task-slot-lock-0001",
+            "task-slot-index-0001",
+            "model-budget-0001",
+            "outbox-0001",
+        ] {
+            crate::private_storage::publish_immutable(&store.directory, sibling, b"sibling-data")
+                .unwrap();
+        }
+        assert!(
+            store.list_write_originals().unwrap().is_empty(),
+            "legitimate sibling OperationStore files must be tolerated"
+        );
+        crate::private_storage::publish_immutable(
+            &store.directory,
+            "unexpected-stray-file",
+            b"bad",
+        )
+        .unwrap();
+        assert!(
+            store
+                .list_write_originals()
+                .unwrap_err()
+                .contains("unexpected file in operation store"),
+            "unexpected files must still fail closed"
         );
         drop(store);
         std::fs::remove_dir_all(directory).unwrap();

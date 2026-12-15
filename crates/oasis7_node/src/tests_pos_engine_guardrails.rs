@@ -37,42 +37,22 @@ impl NodeExecutionHook for RecordingExecutionHook {
         &mut self,
         context: NodeExecutionCommitContext,
     ) -> Result<NodeExecutionCommitResult, String> {
-        self.contexts
-            .lock()
-            .expect("recording execution contexts")
-            .push(context.clone());
-        Ok(NodeExecutionCommitResult {
+        let result = NodeExecutionCommitResult {
             execution_height: context.height,
             execution_block_hash: format!("exec-block-{}", context.height),
             execution_state_root: format!("exec-state-{}", context.height),
-        })
-    }
-}
-
-struct MismatchingRollbackExecutionHook {
-    restores: Arc<Mutex<Vec<(String, u64)>>>,
-}
-
-impl NodeExecutionHook for MismatchingRollbackExecutionHook {
-    fn on_commit(
-        &mut self,
-        context: NodeExecutionCommitContext,
-    ) -> Result<NodeExecutionCommitResult, String> {
-        Ok(NodeExecutionCommitResult {
-            execution_height: context.height,
-            execution_block_hash: format!("local-exec-block-{}", context.height),
-            execution_state_root: format!("local-exec-state-{}", context.height),
-        })
-    }
-
-    fn restore_to_height(&mut self, world_id: &str, height: u64) -> Result<bool, String> {
-        self.restores
+        };
+        self.contexts
             .lock()
-            .expect("record restore calls")
-            .push((world_id.to_string(), height));
-        Ok(true)
+            .expect("recording execution contexts")
+            .push(context);
+        Ok(result)
     }
 }
+
+#[path = "tests_synced_rollback_hook.rs"]
+mod synced_rollback_hook;
+use synced_rollback_hook::MismatchingRollbackExecutionHook;
 
 struct FailingCheckpointExportExecutionHook {
     commits: Arc<Mutex<Vec<u64>>>,
@@ -654,7 +634,7 @@ fn synced_non_sequencer_commit_does_not_create_binding_without_local_execution()
     let mut hook = GapWaitingExecutionHook;
 
     engine
-        .apply_synced_replication_commit(&config.world_id, &payload, Some(&mut hook))
+        .apply_synced_replication_commit(&config.world_id, payload, Some(&mut hook))
         .expect("apply synced replication commit");
 
     assert_eq!(engine.last_execution_height, 0);
@@ -667,7 +647,12 @@ fn synced_replication_commit_executes_with_payload_node_id() {
     let config = NodeConfig::new("node-b", "world-synced-exec-producer", NodeRole::Storage)
         .expect("config");
     let mut engine = PosNodeEngine::new(&config).expect("engine");
-    let payload = super::replication_state_reconcile::ReplicationCommitPayload {
+    let actions = vec![
+        NodeConsensusAction::from_payload(1, "player-a", vec![0x01]).unwrap(),
+        NodeConsensusAction::from_payload(2, "player-b", vec![0x02]).unwrap(),
+    ];
+    let action_root = compute_consensus_action_root(&actions).unwrap();
+    let mut payload = super::replication_state_reconcile::ReplicationCommitPayload {
         world_id: config.world_id.clone(),
         node_id: "node-a".to_string(),
             proposer_id: None,
@@ -675,8 +660,8 @@ fn synced_replication_commit_executes_with_payload_node_id() {
         slot: 1,
         epoch: 0,
         block_hash: "block-1".to_string(),
-        action_root: empty_action_root(),
-        actions: Vec::new(),
+        action_root: action_root.clone(),
+        actions: actions.clone(),
         committed_at_ms: 1_000,
         execution_block_hash: Some("exec-block-1".to_string()),
         execution_state_root: Some("exec-state-1".to_string()),
@@ -688,14 +673,31 @@ fn synced_replication_commit_executes_with_payload_node_id() {
         contexts: Arc::clone(&contexts),
     };
 
+    let original_actions = payload.actions.as_ptr();
+    let original_child = payload.actions[0].payload_cbor.as_ptr();
+    let (block_hash, committed_at_ms) = engine
+        .execute_synced_replication_commit(&config.world_id, &mut payload, Some(&mut hook))
+        .expect("execute synced replication commit");
+    assert!(payload.actions.is_empty());
+    assert_eq!(payload.node_id, "node-a");
+    assert_eq!(payload.action_root, action_root);
+    assert_eq!(block_hash, payload.block_hash);
+    assert_eq!(committed_at_ms, payload.committed_at_ms);
     engine
-        .apply_synced_replication_commit(&config.world_id, &payload, Some(&mut hook))
-        .expect("apply synced replication commit");
+        .record_synced_replication_height(payload.height, block_hash, committed_at_ms)
+        .expect("record synced replication height");
 
     let contexts = contexts.lock().expect("recorded contexts");
     assert_eq!(contexts.len(), 1);
     assert_eq!(contexts[0].node_id, "node-a");
     assert_ne!(contexts[0].node_id, config.node_id);
+    assert_eq!(contexts[0].committed_actions, actions);
+    assert_eq!(contexts[0].committed_actions.as_ptr(), original_actions);
+    assert_eq!(
+        contexts[0].committed_actions[0].payload_cbor.as_ptr(),
+        original_child
+    );
+    assert_eq!(contexts[0].action_root, action_root);
 }
 
 #[test]
@@ -798,6 +800,19 @@ fn local_proposer_rolls_back_execution_when_replication_checkpoint_export_fails(
 
 #[test]
 fn synced_replication_commit_rolls_back_execution_on_peer_hash_mismatch() {
+    check_peer_mismatch_rollback(Vec::new());
+}
+
+#[test]
+fn synced_replication_rolls_back_after_transferring_original_actions() {
+    let action = NodeConsensusAction::from_payload(1, "player-a", vec![0x01]).unwrap();
+    check_peer_mismatch_rollback(vec![action]);
+}
+
+fn check_peer_mismatch_rollback(actions: Vec<NodeConsensusAction>) {
+    let original = actions.as_ptr();
+    let child = actions.first().map(|action| action.payload_cbor.as_ptr());
+    let expected = actions.clone();
     let config = NodeConfig::new("node-b", "world-synced-exec-rollback", NodeRole::Storage)
         .expect("config");
     let mut engine = PosNodeEngine::new(&config).expect("engine");
@@ -813,8 +828,8 @@ fn synced_replication_commit_rolls_back_execution_on_peer_hash_mismatch() {
         slot: 8,
         epoch: 0,
         block_hash: "block-8".to_string(),
-        action_root: empty_action_root(),
-        actions: Vec::new(),
+        action_root: compute_consensus_action_root(&actions).unwrap(),
+        actions,
         committed_at_ms: 8_000,
         execution_block_hash: Some("peer-exec-block-8".to_string()),
         execution_state_root: Some("peer-exec-state-8".to_string()),
@@ -823,17 +838,23 @@ fn synced_replication_commit_rolls_back_execution_on_peer_hash_mismatch() {
     };
     let restores = Arc::new(Mutex::new(Vec::new()));
     let mut hook = MismatchingRollbackExecutionHook {
+        received: Vec::new(),
         restores: Arc::clone(&restores),
     };
 
     let err = engine
-        .apply_synced_replication_commit(&config.world_id, &payload, Some(&mut hook))
+        .apply_synced_replication_commit(&config.world_id, payload, Some(&mut hook))
         .expect_err("peer execution mismatch should fail");
 
     assert!(
         matches!(err, NodeError::Replication { ref reason } if reason.contains("execution hash validation failed")),
         "unexpected error: {err:?}"
     );
+    assert_eq!(hook.received, expected);
+    if let Some(child) = child {
+        assert_eq!(hook.received.as_ptr(), original);
+        assert_eq!(hook.received[0].payload_cbor.as_ptr(), child);
+    }
     assert_eq!(engine.last_execution_height, 7);
     assert_eq!(
         engine.last_execution_block_hash.as_deref(),
@@ -881,11 +902,12 @@ fn synced_replication_commit_rolls_back_execution_when_peer_hashes_missing_after
     };
     let restores = Arc::new(Mutex::new(Vec::new()));
     let mut hook = MismatchingRollbackExecutionHook {
+        received: Vec::new(),
         restores: Arc::clone(&restores),
     };
 
     let err = engine
-        .apply_synced_replication_commit(&config.world_id, &payload, Some(&mut hook))
+        .apply_synced_replication_commit(&config.world_id, payload, Some(&mut hook))
         .expect_err("missing peer execution hashes after replay should fail");
 
     assert!(

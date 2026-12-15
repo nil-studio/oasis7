@@ -32,7 +32,7 @@ pub(in crate::world) struct CommandFieldAllocations {
     visual_extent: usize,
     schedule: Option<MemoryReservation>,
     resources: Option<MemoryReservation>,
-    agent_values: BTreeMap<String, Option<MemoryReservation>>,
+    pub(in crate::world) agent_values: BTreeMap<String, Option<MemoryReservation>>,
     agent_slots: Option<MemoryReservation>,
 }
 pub(in crate::world) struct ReadyCommandFields {
@@ -42,7 +42,7 @@ pub(in crate::world) struct ReadyCommandFields {
     schedule: BTreeMap<String, crate::WorldTime>,
     resources: BTreeMap<ResourceKind, i64>,
     agents: BTreeMap<String, CommandAgentResourceUpdate>,
-    agent_values: BTreeMap<String, Option<MemoryReservation>>,
+    pub(in crate::world) agent_values: BTreeMap<String, Option<MemoryReservation>>,
     agent_fees: Vec<MemoryReservation>,
     cache_fee: MemoryReservation,
     visual_fee: MemoryReservation,
@@ -201,10 +201,9 @@ impl ReadyCommandFields {
             // Pinned std removal can retain the empty root leaf. The closed
             // Data/Electricity stock fits one leaf even after both debits;
             // logical length zero cannot prove that its backing has died.
-            let bytes = requested_btree_bytes::<ResourceKind, i64>(
-                update.resources.amounts.len().max(1),
-            )
-            .ok_or(PagedActionError::Invalid("command resource nodes"))?;
+            let bytes =
+                requested_btree_bytes::<ResourceKind, i64>(update.resources.amounts.len().max(1))
+                    .ok_or(PagedActionError::Invalid("command resource nodes"))?;
             fees.push(ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?);
         }
         if let Some(mut event_fee) = parts.event_fee.take() {
@@ -330,35 +329,10 @@ pub(in crate::world) fn hash_projection_with_configuration<C: FnMut() -> bool>(
     projection: &oasis7_world_state::state::WorldStateProjection<'_>,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<ReservedValue<String>, crate::world::effect_event_stage::StageError> {
-    use crate::world::effect_event_stage::StageError;
     use oasis7_world_state::codec::StateRootProjection;
-    use oasis7_world_state::util::{JsonHashWorkErrorV1, hash_json_with_work_v1};
-    // These three concrete serializers are the only inputs. The rotation
-    // holder above separately pays their actual retained-history validation.
-    fn hash<T: serde::Serialize + ?Sized, C: FnMut() -> bool>(
-        value: &T,
-        ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<ReservedValue<String>, StageError> {
-        let fee = ctx.memory_budget().reserve(128, MemoryClass::Ordinary)?;
-        // Prepay the source-field scan before serde_json searches for escapes.
-        // The original serializer retains the acceptance/error verdict.
-        let _walk_complete =
-            oasis7_client_api::world_service_correlation::prepay_json_source_scan_v1(
-                value,
-                &mut |visits, bytes| ctx.charge_work(visits, bytes),
-            )?;
-        let value =
-            hash_json_with_work_v1(value, &mut |v, b| ctx.charge_work(v, b)).map_err(|error| {
-                match error {
-                    JsonHashWorkErrorV1::Work(error) => StageError::Control(error),
-                    JsonHashWorkErrorV1::Codec(error) => StageError::World(error.into()),
-                }
-            })?;
-        Ok(fee.retain(value))
-    }
-    let manifest = hash(manifest_source, ctx)?;
-    let policy = hash(policies, ctx)?;
-    hash(
+    let manifest = hash_projection_value(manifest_source, ctx)?;
+    let policy = hash_projection_value(policies, ctx)?;
+    hash_projection_value(
         &StateRootProjection {
             state: projection,
             manifest_hash: &manifest,
@@ -366,6 +340,30 @@ pub(in crate::world) fn hash_projection_with_configuration<C: FnMut() -> bool>(
         },
         ctx,
     )
+}
+
+// These three concrete serializers are the only inputs. The rotation
+// holder above separately pays their actual retained-history validation.
+pub(in crate::world) fn hash_projection_value<T: serde::Serialize + ?Sized, C: FnMut() -> bool>(
+    value: &T,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<ReservedValue<String>, StageError> {
+    use oasis7_world_state::util::{JsonHashWorkErrorV1, hash_json_with_work_v1};
+    let fee = ctx.memory_budget().reserve(128, MemoryClass::Ordinary)?;
+    // Prepay the source-field scan before serde_json searches for escapes.
+    // The original serializer retains the acceptance/error verdict.
+    let _walk_complete = oasis7_client_api::world_service_correlation::prepay_json_source_scan_v1(
+        value,
+        &mut |visits, bytes| ctx.charge_work(visits, bytes),
+    )?;
+    let value =
+        hash_json_with_work_v1(value, &mut |v, b| ctx.charge_work(v, b)).map_err(|error| {
+            match error {
+                JsonHashWorkErrorV1::Work(error) => StageError::Control(error),
+                JsonHashWorkErrorV1::Codec(error) => StageError::World(error.into()),
+            }
+        })?;
+    Ok(fee.retain(value))
 }
 
 #[cfg(test)]

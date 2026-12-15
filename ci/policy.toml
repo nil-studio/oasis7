@@ -1,4 +1,4 @@
-ci_version = "0.1.1"
+ci_version = "1.0.0"
 carrier_kind = "rust-cli-v1"
 
 [images]
@@ -24,9 +24,9 @@ default_runner = "ubuntu-24.04"
 candidate_cache_mode = "read-only"
 full_schedule_cron = "17,37,57 * * * *"
 rust_template_path = "ci/workflows/rust.yml.tmpl"
-rust_template_sha256 = "9fd7dd4e0d224e49856a6218f17e2b441256a792046c047f3c17dd2a7bec1752"
+rust_template_sha256 = "410771d8f8d8467d9b5c32cda7d9d0f3214989cd4504ce895cecd88dcbf0e681"
 rust_full_template_path = "ci/workflows/rust-full.yml.tmpl"
-rust_full_template_sha256 = "ace7ae32998abb9afac61c5897ff21f24ec35d0584a5e0c7a504f65e1b7822ee"
+rust_full_template_sha256 = "f11e4a1fd819847df040bb1d5fc906954533e5b9352f1eb4448ff088deafbd9a"
 
 [static_topology_projection.select]
 runner = "ubuntu-24.04"
@@ -106,22 +106,3 @@ enable_inline_container_cache = true
 enable_rust_planner = true
 enable_evidence_compile_dedup = true
 enable_tier2_dual_pool = true
-
-
-[[transition_flags]]
-flag = "enable_rust_planner"
-target_version = "0.2.0"
-retire_by_version = "1.0.0"
-introduced_pr = 9196
-
-[[transition_flags]]
-flag = "enable_evidence_compile_dedup"
-target_version = "0.2.0"
-retire_by_version = "1.0.0"
-introduced_pr = 9247
-
-[[transition_flags]]
-flag = "enable_tier2_dual_pool"
-target_version = "0.2.0"
-retire_by_version = "1.0.0"
-introduced_pr = 9248
