@@ -95,12 +95,17 @@ impl Write for CancelOutput<'_> {
 }
 #[test]
 fn original_text_maps_authenticate_utf8_empty_values_and_cold_namespaces() {
+    exercise_original_text_maps(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn original_text_maps_authenticate_utf8_empty_values_and_cold_namespaces_zstd() {
+    exercise_original_text_maps(&[PageCompression::Zstd]);
+}
+
+fn exercise_original_text_maps(compressions: &[PageCompression]) {
     use WorldTextMapFieldV1 as Field;
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
     for &compression in compressions {
         let dir = Directory::new();
         let path = dir.0.join("pages");
