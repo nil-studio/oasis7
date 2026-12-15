@@ -86,3 +86,7 @@ mod origin_tests;
 #[cfg(test)]
 #[path = "consensus_action_payload_scheduler_tests.rs"]
 mod scheduler_tests;
+
+#[cfg(test)]
+#[path = "consensus_action_payload_catalog_tests.rs"]
+pub(crate) mod catalog_tests;
