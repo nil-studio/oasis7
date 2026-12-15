@@ -803,10 +803,26 @@ fn assert_m4_economy_modules_drive_resource_to_product_chain(mut world: World) {
 }
 
 #[test]
-fn install_m4_economy_bootstrap_modules_injects_layered_profiles() {
+fn install_m4_economy_bootstrap_modules_registers_and_activates() {
     assert_m4_economy_bootstrap_registers_and_activates(bootstrapped_m4_economy_world());
+}
+
+#[test]
+fn install_m4_economy_bootstrap_modules_injects_layered_profiles() {
     assert_m4_economy_bootstrap_injects_layered_profiles(bootstrapped_m4_economy_world());
+}
+
+#[test]
+fn install_m4_economy_bootstrap_modules_is_idempotent() {
     assert_m4_economy_bootstrap_is_idempotent(bootstrapped_m4_economy_world());
+}
+
+#[test]
+fn install_m4_economy_bootstrap_modules_reactivates_registered_version() {
     assert_m4_economy_bootstrap_reactivates_registered_version(bootstrapped_m4_economy_world());
+}
+
+#[test]
+fn install_m4_economy_modules_drive_resource_to_product_chain() {
     assert_m4_economy_modules_drive_resource_to_product_chain(bootstrapped_m4_economy_world());
 }
