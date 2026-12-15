@@ -24,6 +24,9 @@ import tempfile
 import threading
 import time
 import tomllib
+import urllib.error
+import urllib.parse
+import urllib.request
 
 import shlex
 
@@ -2249,6 +2252,10 @@ STORAGE_COMPONENTS = {
     'storage-tests': ('distfs-tests', 'storage-libs'),
 }
 BUILD_COMPONENTS = (*FORMAL_COMPONENTS, *STORAGE_COMPONENTS)
+ORDINARY_CANDIDATE_SHARDS = ('runtime', 'workspace')
+ORDINARY_CANDIDATE_SHARD_SCOPES = frozenset(
+    'ordinary-candidate-' + shard for shard in ORDINARY_CANDIDATE_SHARDS
+)
 
 
 def load_oasis7_required_packages(scope_config=None):
@@ -2521,7 +2528,7 @@ def is_featureless_ordinary_libtest(args, features, variant, packages):
 def limit_ordinary_runtime_libtest_jobs(scope, args, features, env, *, variant=None):
     job = env.get('GITHUB_JOB')
     standard_candidate = (
-        job == 'oasis7-test-build-candidate'
+        job in ('oasis7-test-build-candidate', 'oasis7-test-build-candidate-workspace')
         and env.get('ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER') == 'true'
         and env.get('OASIS7_FORBID_ORDINARY_DOCKER_WASM') == '1'
     )
@@ -2723,10 +2730,14 @@ def ordinary_memory_log(variant, env, policy):
         emit('after', elapsed_seconds=round(time.monotonic() - started, 3), **result)
 
 
-def run_trusted_prewarm(variant, args, env):
-    # Respect a serial caller, including relative or unknown Cargo job settings.
-    requested = env.get('CARGO_BUILD_JOBS', '2')
-    jobs = '2' if requested.isdecimal() and int(requested) >= 2 else '1'
+def run_trusted_prewarm(variant, args, env, *, max_jobs=2):
+    # Respect a serial or bounded caller, including relative or unknown Cargo job settings.
+    bound = max_jobs if type(max_jobs) is int and max_jobs >= 1 else 1
+    if 'CARGO_BUILD_JOBS' in env:
+        requested = env['CARGO_BUILD_JOBS']
+        jobs = str(min(bound, int(requested))) if requested.isdecimal() and int(requested) >= 1 else '1'
+    else:
+        jobs = str(bound)
     child_env = {**env, 'CARGO_BUILD_JOBS': jobs}
     command = ['cargo', *args, '--locked']
     print('+ ' + ' '.join(command), flush=True)
@@ -2736,19 +2747,634 @@ def run_trusted_prewarm(variant, args, env):
         process.check_returncode()
 
 
-def warm_ordinary_dependencies(plan):
-    """Build only the non-heavy required roots in the independent cache job."""
+def _ordinary_workspace_prewarm_layout():
+    ws_toml = ROOT / 'Cargo.toml'
+    if not ws_toml.is_file():
+        return {}
+    try:
+        parsed_root = tomllib.loads(ws_toml.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+    ws = parsed_root.get('workspace')
+    if not isinstance(ws, dict):
+        return {}
+    ws_deps = ws.get('dependencies') if isinstance(ws.get('dependencies'), dict) else {}
+    excluded = {d.resolve() for pat in ws.get('exclude', ()) for d in ROOT.glob(pat)}
+    layout = {}
+    for member in ws.get('members', ()):
+        for directory in ROOT.glob(member):
+            manifest_path = directory / 'Cargo.toml'
+            if directory.resolve() in excluded or not manifest_path.is_file():
+                continue
+            try:
+                manifest = tomllib.loads(manifest_path.read_text(encoding='utf-8'))
+            except (OSError, ValueError):
+                continue
+            package = manifest.get('package', {})
+            pkg = package.get('name')
+            if not isinstance(pkg, str) or not pkg:
+                continue
+            has_lib = ('lib' in manifest) or (
+                package.get('autolib', True) is not False and (directory / 'src/lib.rs').is_file()
+            )
+            bins, testable_bins = [], []
+            known_bin_names, known_bin_paths = set(), set()
+            if isinstance(manifest.get('bin'), list):
+                for entry in manifest['bin']:
+                    if isinstance(entry, dict) and isinstance(entry.get('name'), str):
+                        known_bin_names.add(entry['name'])
+                        if isinstance(entry.get('path'), str):
+                            known_bin_paths.add((directory / entry['path']).resolve())
+                        req_f = entry.get('required-features', [])
+                        if isinstance(req_f, list) and all(isinstance(x, str) for x in req_f):
+                            bins.append((entry['name'], tuple(req_f)))
+                            if entry.get('test', True) is not False:
+                                testable_bins.append((entry['name'], tuple(req_f)))
+            if package.get('autobins', True) is not False:
+                main_rs = directory / 'src/main.rs'
+                if (main_rs.is_file() and pkg not in known_bin_names
+                        and main_rs.resolve() not in known_bin_paths):
+                    bins.append((pkg, ()))
+                    testable_bins.append((pkg, ()))
+                bin_dir = directory / 'src/bin'
+                if bin_dir.is_dir():
+                    for path in sorted(bin_dir.glob('*.rs')):
+                        if path.stem not in known_bin_names and path.resolve() not in known_bin_paths:
+                            bins.append((path.stem, ()))
+                            testable_bins.append((path.stem, ()))
+                    for path in sorted(bin_dir.glob('*/main.rs')):
+                        if path.parent.name not in known_bin_names and path.resolve() not in known_bin_paths:
+                            bins.append((path.parent.name, ()))
+                            testable_bins.append((path.parent.name, ()))
+            tests, all_test_names = [], set()
+            known_test_paths = set()
+            if isinstance(manifest.get('test'), list):
+                for entry in manifest['test']:
+                    if isinstance(entry, dict) and isinstance(entry.get('name'), str):
+                        all_test_names.add(entry['name'])
+                        if isinstance(entry.get('path'), str):
+                            known_test_paths.add((directory / entry['path']).resolve())
+                        if entry.get('test', True) is False:
+                            continue
+                        req_f = entry.get('required-features', [])
+                        if isinstance(req_f, list) and all(isinstance(x, str) for x in req_f):
+                            tests.append((entry['name'], tuple(req_f)))
+            if package.get('autotests', True) is not False:
+                test_dir = directory / 'tests'
+                if test_dir.is_dir():
+                    for path in sorted(test_dir.glob('*.rs')):
+                        if path.stem not in all_test_names and path.resolve() not in known_test_paths:
+                            all_test_names.add(path.stem)
+                            tests.append((path.stem, ()))
+                    for path in sorted(test_dir.glob('*/main.rs')):
+                        if path.parent.name not in all_test_names and path.resolve() not in known_test_paths:
+                            all_test_names.add(path.parent.name)
+                            tests.append((path.parent.name, ()))
+            norm_deps, dev_deps = [], []
+
+            def collect_deps(table, out):
+                if not isinstance(table, dict):
+                    return
+                for alias, spec in table.items():
+                    if isinstance(spec, dict):
+                        is_ws = spec.get('workspace') is True and isinstance(ws_deps.get(alias), dict)
+                        base = ws_deps[alias] if is_ws else {}
+                        dep_name = spec.get('package', base.get('package', alias))
+                        if is_ws:
+                            base_df = bool(base.get('default-features', True))
+                            uses_df = True if base_df else bool(spec.get('default-features', False))
+                        else:
+                            uses_df = bool(spec.get('default-features', True))
+                        feats = tuple(sorted(set(base.get('features', ())) | set(spec.get('features', ()))))
+                        out.append((alias, dep_name, bool(spec.get('optional', False)), uses_df, feats))
+                    else:
+                        out.append((alias, alias, False, True, ()))
+
+            collect_deps(manifest.get('dependencies'), norm_deps)
+            collect_deps(manifest.get('build-dependencies'), norm_deps)
+            collect_deps(manifest.get('dev-dependencies'), dev_deps)
+            for target_expr, target_tbl in (manifest.get('target') or {}).items():
+                compact = target_expr.replace(' ', '')
+                if 'wasm32' in compact and 'not(target_arch="wasm32")' not in compact:
+                    continue
+                if isinstance(target_tbl, dict):
+                    collect_deps(target_tbl.get('dependencies'), norm_deps)
+                    collect_deps(target_tbl.get('build-dependencies'), norm_deps)
+                    collect_deps(target_tbl.get('dev-dependencies'), dev_deps)
+            raw_features = manifest.get('features')
+            features_map = (
+                {k: [x for x in v if isinstance(x, str)]
+                 for k, v in raw_features.items()
+                 if isinstance(k, str) and isinstance(v, list)}
+                if isinstance(raw_features, dict) else {}
+            )
+            explicit_dep_refs = {
+                item for items in features_map.values() for item in items if item.startswith('dep:')
+            }
+            for alias, _, is_opt, _, _ in norm_deps:
+                if is_opt and f'dep:{alias}' not in explicit_dep_refs and alias not in features_map:
+                    features_map[alias] = [f'dep:{alias}']
+            layout[pkg] = {
+                'features': features_map,
+                'has_lib': has_lib,
+                'bins': bins,
+                'all_bin_names': known_bin_names | {name for name, _ in bins},
+                'testable_bins': testable_bins,
+                'tests': tests,
+                'all_test_names': all_test_names,
+                'norm_deps': norm_deps,
+                'dev_deps': dev_deps,
+            }
+    return layout
+
+
+def _resolve_ordinary_norm_features(roots, req_features, no_default, layout, *, include_dev=False):
+    active = {}
+    root_set = set(roots)
+    cli_pkg_features = {}
+    cli_opt_aliases = {}
+    for feat in req_features:
+        if '/' not in feat:
+            continue
+        lhs, rhs = feat.split('/', 1)
+        if lhs in root_set:
+            if lhs in layout and rhs in layout[lhs]['features']:
+                cli_pkg_features.setdefault(lhs, set()).add(rhs)
+        else:
+            for r in roots:
+                if r not in layout:
+                    continue
+                for alias, dep_name, is_opt, _, _ in layout[r]['norm_deps'] + layout[r]['dev_deps']:
+                    if alias == lhs and dep_name in layout and rhs in layout[dep_name]['features']:
+                        cli_pkg_features.setdefault(dep_name, set()).add(rhs)
+                        if is_opt:
+                            cli_opt_aliases.setdefault(r, set()).add(alias)
+                            if alias in layout[r]['features']:
+                                cli_pkg_features.setdefault(r, set()).add(alias)
+
+    def activate(pkg, seeds, enable_default):
+        avail = layout[pkg]['features']
+        current = active.get(pkg)
+        changed = False
+        if current is None:
+            current = set()
+            active[pkg] = current
+            changed = True
+        candidates = set(seeds) | cli_pkg_features.get(pkg, set())
+        if enable_default and 'default' in avail:
+            candidates.add('default')
+        pending = [name for name in candidates if name in avail and name not in current]
+        for name in pending:
+            current.add(name)
+            changed = True
+        while pending:
+            item_feat = pending.pop()
+            for token in avail.get(item_feat, ()):
+                if not token.startswith('dep:') and '/' not in token:
+                    if token in avail and token not in current:
+                        current.add(token)
+                        pending.append(token)
+                        changed = True
+                elif '/' in token and not token.startswith('dep:'):
+                    lhs = token.split('/', 1)[0]
+                    if not lhs.endswith('?') and lhs in avail and lhs not in current:
+                        current.add(lhs)
+                        pending.append(lhs)
+                        changed = True
+        return changed
+
+    for root_pkg in roots:
+        unqual = [feat for feat in req_features if '/' not in feat and feat in layout[root_pkg]['features']]
+        activate(root_pkg, unqual, not no_default)
+    if include_dev:
+        for root_pkg in roots:
+            for _, dep_name, is_opt, uses_df, feats in layout[root_pkg]['dev_deps']:
+                if not is_opt and dep_name in layout:
+                    activate(dep_name, feats, uses_df)
+    progressed = True
+    while progressed:
+        progressed = False
+        for pkg, enabled in list(active.items()):
+            avail = layout[pkg]['features']
+            opt_enabled = set(cli_opt_aliases.get(pkg, ()))
+            subfeats = {}
+            for feat in enabled:
+                for token in avail.get(feat, ()):
+                    if token.startswith('dep:'):
+                        opt_enabled.add(token.removeprefix('dep:'))
+                    elif '/' in token:
+                        lhs, rhs = token.split('/', 1)
+                        weak = lhs.endswith('?')
+                        alias = lhs[:-1] if weak else lhs
+                        if not weak:
+                            opt_enabled.add(alias)
+                        subfeats.setdefault(alias, set()).add(rhs)
+            for alias, dep_name, is_opt, uses_df, feats in layout[pkg]['norm_deps']:
+                if is_opt and alias not in opt_enabled:
+                    continue
+                if dep_name not in layout:
+                    continue
+                if activate(dep_name, set(feats) | subfeats.get(alias, set()), uses_df):
+                    progressed = True
+    return active
+
+
+def _parse_ordinary_tests_invocation(args):
+    if not args or args[0] not in ('build', 'test') or '--tests' not in args:
+        return None
+    no_default = False
+    roots, explicit_bins, req_features, other_flags = [], [], [], []
+    idx = 1
+    while idx < len(args):
+        token = args[idx]
+        if token in ('-p', '--package'):
+            if idx + 1 >= len(args):
+                return None
+            pkg_val = args[idx + 1]
+            if not pkg_val or '@' in pkg_val or ':' in pkg_val:
+                return None
+            if pkg_val not in roots:
+                roots.append(pkg_val)
+            idx += 2
+        elif token.startswith('--package='):
+            pkg_val = token.split('=', 1)[1]
+            if not pkg_val or '@' in pkg_val or ':' in pkg_val:
+                return None
+            if pkg_val not in roots:
+                roots.append(pkg_val)
+            idx += 1
+        elif token == '--bin':
+            if idx + 1 >= len(args) or not args[idx + 1]:
+                return None
+            if args[idx + 1] not in explicit_bins:
+                explicit_bins.append(args[idx + 1])
+            idx += 2
+        elif token.startswith('--bin='):
+            bin_val = token.split('=', 1)[1]
+            if not bin_val:
+                return None
+            if bin_val not in explicit_bins:
+                explicit_bins.append(bin_val)
+            idx += 1
+        elif token in ('--features', '-F'):
+            if idx + 1 >= len(args):
+                return None
+            for feat in re.split(r'[,\s]+', args[idx + 1].strip()):
+                if feat and feat not in req_features:
+                    req_features.append(feat)
+            idx += 2
+        elif token.startswith('--features='):
+            for feat in re.split(r'[,\s]+', token.split('=', 1)[1].strip()):
+                if feat and feat not in req_features:
+                    req_features.append(feat)
+            idx += 1
+        elif token == '--no-default-features':
+            no_default = True
+            idx += 1
+        elif token in ('--tests', '--no-run', '--lib'):
+            idx += 1
+        elif token in ('--locked', '--offline', '--frozen', '--release'):
+            if token not in other_flags:
+                other_flags.append(token)
+            idx += 1
+        elif token in ('--profile', '--target'):
+            if idx + 1 >= len(args) or not args[idx + 1]:
+                return None
+            other_flags.extend((token, args[idx + 1]))
+            idx += 2
+        elif token.startswith(('--profile=', '--target=')):
+            if not token.split('=', 1)[1]:
+                return None
+            other_flags.append(token)
+            idx += 1
+        else:
+            return None
+    if not roots:
+        return None
+    return roots, explicit_bins, req_features, no_default, other_flags
+
+
+def ordinary_non_libtest_prewarm_args(args, *, layout=None):
+    """Convert an ordinary --tests graph into an exact unified non-libtest cargo build."""
+    parsed = _parse_ordinary_tests_invocation(args)
+    if parsed is None:
+        return None
+    roots, explicit_bins, req_features, no_default, other_flags = parsed
+    if layout is None:
+        layout = _ordinary_workspace_prewarm_layout()
+    if any(root_pkg not in layout for root_pkg in roots):
+        return None
+    active_norm = _resolve_ordinary_norm_features(roots, req_features, no_default, layout)
+    need_lib = False
+    selected_bins = list(explicit_bins)
+    for root_pkg in roots:
+        info = layout[root_pkg]
+        enabled = active_norm[root_pkg]
+        if info['has_lib']:
+            need_lib = True
+        elif not any(bin_name in selected_bins for bin_name, _ in info['bins']):
+            for bin_name, required_f in info['bins']:
+                if set(required_f) <= enabled:
+                    selected_bins.append(bin_name)
+                    break
+    extra_pkgs, extra_feats = [], []
+    extra_default = {}
+    for root_pkg in roots:
+        for _, dep_name, _, uses_df, feats in layout[root_pkg]['dev_deps']:
+            dep_info = layout.get(dep_name)
+            if dep_info is None:
+                continue
+            in_graph = dep_name in active_norm or dep_name in roots
+            if not in_graph:
+                if (dep_info['has_lib']
+                        and not any(bin_name in selected_bins for bin_name, _ in dep_info['bins'])):
+                    if dep_name not in extra_pkgs:
+                        extra_pkgs.append(dep_name)
+                    extra_default[dep_name] = extra_default.get(dep_name, False) or uses_df
+                    in_graph = True
+            if not in_graph:
+                continue
+            if uses_df and 'default' in dep_info['features']:
+                qualified_df = f'{dep_name}/default'
+                if qualified_df not in extra_feats:
+                    extra_feats.append(qualified_df)
+            for feat in feats:
+                if feat in dep_info['features']:
+                    qualified = f'{dep_name}/{feat}'
+                    if qualified not in extra_feats:
+                        extra_feats.append(qualified)
+    if extra_pkgs:
+        need_lib = True
+    if not need_lib and not selected_bins:
+        return None
+    emit_no_default = no_default or any(not extra_default.get(pkg, False) for pkg in extra_pkgs)
+    effective_features = []
+    if emit_no_default and not no_default:
+        for root_pkg in roots:
+            if 'default' in layout[root_pkg]['features']:
+                effective_features.append(f'{root_pkg}/default')
+    qualify_unqualified = bool(extra_pkgs)
+    for feat in req_features:
+        if qualify_unqualified and '/' not in feat:
+            for root_pkg in roots:
+                if feat in layout[root_pkg]['features']:
+                    qf = f'{root_pkg}/{feat}'
+                    if qf not in effective_features:
+                        effective_features.append(qf)
+        elif feat not in effective_features:
+            effective_features.append(feat)
+    for feat in extra_feats:
+        if feat not in effective_features:
+            effective_features.append(feat)
+    out = ['build']
+    for pkg in [*roots, *extra_pkgs]:
+        out.extend(('-p', pkg))
+    if need_lib:
+        out.append('--lib')
+    for bin_name in selected_bins:
+        out.extend(('--bin', bin_name))
+    if emit_no_default:
+        out.append('--no-default-features')
+    if effective_features:
+        out.extend(('--features', ','.join(effective_features)))
+    out.extend(other_flags)
+    return out
+
+
+def _ordinary_candidate_runtime_package():
+    pkg = _DEFAULT_SCOPE_CONFIG.get('ordinary_runtime_observer_package')
+    if not isinstance(pkg, str) or not pkg:
+        raise ValueError('missing ordinary_runtime_observer_package for candidate shard split')
+    return pkg
+
+
+def _variant_packages(args):
+    return [pkg for flag, pkg in zip(args, args[1:]) if flag in ('-p', '--package')] + [
+        token.split('=', 1)[1] for token in args if token.startswith('--package=')
+    ]
+
+
+def ordinary_non_runtime_target_libtest_prewarm_args(args, *, layout=None):
+    """Prewarm unambiguous thin --bin / --test harnesses in parallel while keeping all -p roots unified."""
+    limited = set(_DEFAULT_SCOPE_CONFIG.get('ordinary_standard_candidate_single_job_libtest_packages', ()))
+    if not limited:
+        return None
+    parsed = _parse_ordinary_tests_invocation(args)
+    if parsed is None:
+        return None
+    roots, _, req_features, no_default, other_flags = parsed
+    if not any(pkg in limited for pkg in roots):
+        return None
+    if layout is None:
+        layout = _ordinary_workspace_prewarm_layout()
+    if any(root_pkg not in layout for root_pkg in roots):
+        return None
+    active_norm = _resolve_ordinary_norm_features(roots, req_features, no_default, layout)
+    forbidden_bins = set()
+    forbidden_tests = set()
+    per_pkg_targets = []
+    for pkg in roots:
+        info = layout[pkg]
+        enabled = active_norm[pkg]
+        enabled_bins = [
+            bin_name for bin_name, required_f in info.get('testable_bins', ())
+            if set(required_f) <= enabled
+        ]
+        enabled_tests = [
+            test_name for test_name, required_f in info.get('tests', ())
+            if set(required_f) <= enabled
+        ]
+        forbidden_bins.update(set(info.get('all_bin_names', ())) - set(enabled_bins))
+        forbidden_tests.update(set(info.get('all_test_names', ())) - set(enabled_tests))
+        per_pkg_targets.append((enabled_bins, enabled_tests))
+    target_bins, target_tests = [], []
+    for enabled_bins, enabled_tests in per_pkg_targets:
+        for bin_name in enabled_bins:
+            if bin_name not in forbidden_bins and bin_name not in target_bins:
+                target_bins.append(bin_name)
+        for test_name in enabled_tests:
+            if test_name not in forbidden_tests and test_name not in target_tests:
+                target_tests.append(test_name)
+    if not target_bins and not target_tests:
+        return None
+    out = ['test', '--no-run']
+    for pkg in roots:
+        out.extend(('-p', pkg))
+    for bin_name in target_bins:
+        out.extend(('--bin', bin_name))
+    for test_name in target_tests:
+        out.extend(('--test', test_name))
+    if no_default:
+        out.append('--no-default-features')
+    if req_features:
+        out.extend(('--features', ','.join(req_features)))
+    out.extend(other_flags)
+    return out
+
+
+def _enabled_optional_dep_aliases(pkg, enabled_features, layout):
+    avail = layout[pkg]['features']
+    opt = set()
+    for feat in enabled_features:
+        for token in avail.get(feat, ()):
+            if token.startswith('dep:'):
+                opt.add(token.removeprefix('dep:'))
+            elif '/' in token:
+                lhs = token.split('/', 1)[0]
+                if not lhs.endswith('?'):
+                    opt.add(lhs)
+    return opt
+
+
+def _cargo_addressable_shard_qualifiers(shard_roots, cur_active, layout):
+    """Map workspace package -> CLI --features LHS addressable from shard_roots without activating disabled optional deps."""
+    root_set = set(shard_roots)
+    qualifiers = {pkg: pkg for pkg in shard_roots if pkg in layout}
+    alias_bindings = {}
+    for root_pkg in shard_roots:
+        if root_pkg not in layout:
+            continue
+        opt_enabled = _enabled_optional_dep_aliases(
+            root_pkg, cur_active.get(root_pkg, set()), layout)
+        for alias, dep_name, is_opt, _, _ in (
+                layout[root_pkg]['norm_deps'] + layout[root_pkg]['dev_deps']):
+            if alias in root_set:
+                continue
+            safe = (dep_name in layout) and (not is_opt or alias in opt_enabled)
+            alias_bindings.setdefault(alias, []).append((dep_name, safe))
+    for alias in sorted(alias_bindings):
+        entries = alias_bindings[alias]
+        targets = {dep_name for dep_name, _ in entries}
+        if len(targets) == 1 and all(safe for _, safe in entries):
+            qualifiers.setdefault(next(iter(targets)), alias)
+    return qualifiers
+
+
+def split_ordinary_candidate_variants(variants, candidate_shard, *, layout=None):
+    """Partition ordinary build variants into disjoint runtime vs workspace candidate shards."""
+    if candidate_shard not in ORDINARY_CANDIDATE_SHARDS:
+        raise ValueError(f'unknown ordinary candidate shard: {candidate_shard!r}')
+    rt_pkg = _ordinary_candidate_runtime_package()
+    if layout is None:
+        layout = _ordinary_workspace_prewarm_layout()
+    selected = []
+    for variant, args, features in variants:
+        if variant == 'required':
+            parsed = _parse_ordinary_tests_invocation(args)
+            if parsed is None:
+                raise ValueError('cannot shard unrecognized ordinary required invocation')
+            roots, explicit_bins, req_features, no_default, other_flags = parsed
+            if any(root_pkg not in layout for root_pkg in roots):
+                raise ValueError('ordinary required invocation references unknown workspace package')
+            for bin_name in explicit_bins:
+                owners = [pkg for pkg in roots if any(bin_name == cand for cand, _ in layout[pkg]['bins'])]
+                if len(owners) != 1:
+                    raise ValueError(f'ordinary required invocation has unmapped or ambiguous binary: {bin_name}')
+            shard_roots = ([pkg for pkg in roots if pkg == rt_pkg]
+                           if candidate_shard == 'runtime'
+                           else [pkg for pkg in roots if pkg != rt_pkg])
+            if not shard_roots:
+                continue
+            active_full = _resolve_ordinary_norm_features(
+                roots, req_features, no_default, layout, include_dev=True)
+            base_active = _resolve_ordinary_norm_features(
+                shard_roots, [], no_default, layout, include_dev=True)
+            base_qual = _cargo_addressable_shard_qualifiers(shard_roots, base_active, layout)
+            lhs_to_pkg = {alias: pkg for pkg, alias in base_qual.items()}
+            shard_req = []
+            for feat in req_features:
+                if '/' in feat:
+                    lhs, rhs = feat.split('/', 1)
+                    target_pkg = lhs_to_pkg.get(lhs)
+                    if (target_pkg is not None
+                            and rhs in layout[target_pkg]['features']
+                            and feat not in shard_req):
+                        shard_req.append(feat)
+                elif any(feat in layout[pkg]['features'] for pkg in shard_roots) and feat not in shard_req:
+                    shard_req.append(feat)
+            while True:
+                cur_active = _resolve_ordinary_norm_features(
+                    shard_roots, shard_req, no_default, layout, include_dev=True)
+                qualifiers = _cargo_addressable_shard_qualifiers(shard_roots, cur_active, layout)
+                ordered_pkgs = [pkg for pkg in shard_roots if pkg in cur_active] + [
+                    pkg for pkg in sorted(cur_active) if pkg not in shard_roots
+                ]
+                added = False
+                for pkg in ordered_pkgs:
+                    lhs = qualifiers.get(pkg)
+                    if lhs is None:
+                        continue
+                    missing = active_full.get(pkg, set()) - cur_active[pkg]
+                    ordered_feats = (['default'] if 'default' in missing else []) + sorted(
+                        f for f in missing if f != 'default'
+                    )
+                    for feat in ordered_feats:
+                        if feat in layout[pkg]['features']:
+                            qualified = f'{lhs}/{feat}'
+                            if qualified not in shard_req:
+                                shard_req.append(qualified)
+                                added = True
+                                break
+                    if added:
+                        break
+                if not added:
+                    break
+            shard_bins = [
+                bin_name for bin_name in explicit_bins
+                if any(bin_name == cand for pkg in shard_roots for cand, _ in layout[pkg]['bins'])
+            ]
+            pkg_args = [tok for pkg in shard_roots for tok in ('-p', pkg)]
+            feat_args = (['--no-default-features'] if no_default else []) + (
+                ['--features', ','.join(shard_req)] if shard_req else []
+            )
+            if shard_bins:
+                bin_args = [tok for bin_name in shard_bins for tok in ('--bin', bin_name)]
+                shard_args = ['build', *pkg_args, '--tests', *bin_args, *feat_args, *other_flags]
+            else:
+                shard_args = ['test', *pkg_args, '--tests', *feat_args, '--no-run', *other_flags]
+            selected.append((variant, shard_args, features))
+        else:
+            pkgs = _variant_packages(args)
+            owns_rt_libtest = rt_pkg in pkgs and ('--lib' in args or '--tests' in args)
+            owner_shard = 'runtime' if owns_rt_libtest else 'workspace'
+            if candidate_shard == owner_shard:
+                selected.append((variant, args, features))
+    return selected
+
+
+def warm_ordinary_dependencies(plan=None):
+    """Build non-libtest unified dependency graphs for all ordinary variants."""
     validate_plan_identity(plan)
-    variants = isolate_ordinary_builds(build_variants('ordinary', plan),
-                                       load_ordinary_artifact_isolated_packages())
-    for name, args, _ in variants:
-        if name == 'required':
-            warm = trusted_non_runtime_prewarm_args(args)
+    layout = _ordinary_workspace_prewarm_layout()
+    variants = list(isolate_ordinary_builds(build_variants('ordinary', plan),
+                                            load_ordinary_artifact_isolated_packages()))
+    if production_binary_contract(plan) is None:
+        variants = batch_ordinary_viewer_build(variants)
+    warm_steps = []
+    for name, args, features in variants:
+        if name == 'required' or name.startswith(_ISOLATED_ORDINARY_BUILD_PREFIX):
+            warm = ordinary_non_libtest_prewarm_args(args, layout=layout)
             if warm:
-                run_trusted_prewarm(name, warm, build_environment('ordinary'))
-                return
-    # A successful empty run would reserve the immutable dependency key.
-    raise ValueError('ordinary dependency warmup requires a non-empty prewarm graph')
+                warm_steps.append((name, warm))
+            if name == 'required' and len(_variant_packages(args)) > 1:
+                for _, shard_args, _ in split_ordinary_candidate_variants(
+                        [(name, args, features)], 'runtime', layout=layout):
+                    rt_warm = ordinary_non_libtest_prewarm_args(shard_args, layout=layout)
+                    if rt_warm and rt_warm != warm:
+                        warm_steps.append(('required-candidate-runtime', rt_warm))
+        elif name in ('viewer', 'default-production-viewer') and args[:1] == ['build']:
+            warm_steps.append((name, list(args)))
+        elif name in ('snapshot-tests', 'viewer-snapshot-tests') and args[:1] == ['test'] and '--lib' in args:
+            warm_steps.append((name, ['build', *(tok for tok in args[1:] if tok != '--no-run')]))
+    if not warm_steps:
+        # A successful empty run would reserve the immutable dependency key.
+        raise ValueError('ordinary dependency warmup requires a non-empty prewarm graph')
+    if native_worker_host() and _WORKER_SPEC.get('package') in layout:
+        worker_name, worker_args, _ = worker_build_variant()
+        warm_steps.append((worker_name, worker_args))
+    env = build_environment('ordinary')
+    for name, warm_args in warm_steps:
+        run_trusted_prewarm(name, warm_args, env, max_jobs=4)
 
 
 def trusted_non_runtime_prewarm_args(args):
@@ -2793,7 +3419,8 @@ def trusted_non_runtime_prewarm_args(args):
     return kept if remaining else None
 
 
-def ordinary_runtime_compiler_environment(env, resources):
+
+def ordinary_runtime_compiler_environment(env, resources, *, args=None):
     """Bound one Cargo graph without changing its features or artifact selection."""
     serial = {**env, 'CARGO_BUILD_JOBS': '1'}
     # Trusted cache writers must not inject a random temporary RUSTC_WRAPPER
@@ -2804,6 +3431,18 @@ def ordinary_runtime_compiler_environment(env, resources):
     # Candidate memory. Bound the entire graph for the selected heavy variants.
     if env.get('GITHUB_JOB') == 'oasis7-test-build-candidate':
         return serial, 'serial_candidate_runtime_libtest'
+    if env.get('GITHUB_JOB') == 'oasis7-test-build-candidate-workspace':
+        rt_pkg = _DEFAULT_SCOPE_CONFIG.get('ordinary_runtime_observer_package')
+        if args is None or (isinstance(rt_pkg, str) and rt_pkg in _variant_packages(args)):
+            return serial, 'serial_candidate_runtime_libtest'
+        raw_jobs = env.get('CARGO_BUILD_JOBS')
+        if raw_jobs is not None:
+            if not raw_jobs.isdecimal() or int(raw_jobs) <= 1:
+                return serial, 'serial_candidate_runtime_libtest'
+            jobs = str(min(2, int(raw_jobs)))
+        else:
+            jobs = '2'
+        return {**env, 'CARGO_BUILD_JOBS': jobs}, 'bounded_candidate_workspace_libtest'
     # Never replace a configured workspace wrapper or increase an explicit
     # serial setting. Without local locking, retain #9001's serial behavior.
     if (sys.platform != 'linux' or env.get('CARGO_BUILD_JOBS') == '1'
@@ -3424,9 +4063,70 @@ def strip_staged_elf_unneeded(path):
     subprocess.run([strip_bin, '--strip-unneeded', str(path)], check=True)
 
 
+def _finalize_ordinary_wasm_fixtures(bundle, manifest, plan, *, scope, defer_host_docker_wasm_fixtures, cache_state=None):
+    provider_required = scope in ('ordinary', 'all') and preview_provider_required(dict(manifest, selection={'suite': 'ordinary'}))
+    builtin_required = BuiltinTestArtifact.required(manifest)
+    if defer_host_docker_wasm_fixtures:
+        if scope != 'ordinary' or not isinstance(plan, dict) or 'ordinary_execution_contract' not in plan:
+            raise ValueError('--defer-host-docker-wasm-fixtures requires ordinary scope with ordinary_execution_contract')
+        contract = resolve_ordinary_execution_contract(plan)
+        declared_deferred = contract.get('deferred_host_docker_wasm_fixtures') or []
+        needed_deferred = []
+        if provider_required:
+            needed_deferred.append('provider_preview_wasm')
+        if builtin_required:
+            needed_deferred.append('builtin_test_modules')
+        if not set(needed_deferred) <= set(declared_deferred):
+            raise ValueError('deferred_host_docker_wasm_fixtures does not cover required host-Docker WASM fixtures')
+        if declared_deferred:
+            before = ProviderArtifact.identity(ROOT)
+            if any(before[key] != manifest[key] for key in ('tested_sha', 'source_sha')):
+                raise ValueError('deferred fixture checker source differs from native identity')
+            checkers = {}
+            if provider_required:
+                checkers['provider_preview_wasm'] = ProviderArtifact.build_checker_record(ROOT, bundle, ProviderArtifact.DIRECTORY)
+            if builtin_required:
+                checkers['builtin_test_modules'] = ProviderArtifact.build_checker_record(ROOT, bundle, BuiltinTestArtifact.DIRECTORY)
+            if ProviderArtifact.identity(ROOT) != before:
+                raise ValueError('checkout source changed during deferred fixture checker build')
+            manifest['deferred_host_docker_wasm_fixtures'] = {
+                'schema_version': 1,
+                'tested_sha': before['tested_sha'],
+                'source_sha': before['source_sha'],
+                'checkout_tree_sha256': before['checkout_tree_sha256'],
+                'fixtures': sorted(needed_deferred),
+                'declared_fixtures': sorted(declared_deferred),
+                'checkers': checkers,
+            }
+    else:
+        if os.environ.get('OASIS7_FORBID_ORDINARY_DOCKER_WASM') == '1' and (provider_required or builtin_required):
+            raise ValueError('candidate ordinary image forbids canonical Docker WASM builds')
+        if cache_state is not None and not cache_state.get('error'):
+            material_manifests = ([ProviderArtifact.MANIFEST] if provider_required else [])
+            if builtin_required:
+                material_manifests += [f'crates/oasis7_builtin_wasm_modules/{crate}/Cargo.toml'
+                                       for crate in BuiltinTestArtifact.MODULES.values()]
+            try:
+                cache_register_canonical_targets(cache_state, material_manifests)
+            except (OSError, ValueError) as error:
+                cache_state['error'] = str(error)
+        if provider_required:
+            manifest['preview_provider'] = provider_artifact.build(ROOT, bundle, manifest)
+        if builtin_required:
+            manifest['builtin_test_resources'] = BuiltinTestArtifact.build(ROOT, bundle, manifest)
+
+
 def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir=None, ordinary_partition=None,
-          *, defer_host_docker_wasm_fixtures=False, unit_profile=None):
+          *, defer_host_docker_wasm_fixtures=False, unit_profile=None, candidate_shard=None):
     validate_plan_identity(plan)
+    if candidate_shard is not None:
+        if candidate_shard not in ORDINARY_CANDIDATE_SHARDS:
+            raise ValueError(f'unknown ordinary candidate shard: {candidate_shard!r}')
+        if (scope != 'ordinary' or ordinary_partition is not None
+                or defer_host_docker_wasm_fixtures or ordinary_fast_targets(plan) is not None):
+            raise ValueError('ordinary candidate shard requires non-fast ordinary build without inline partition')
+        if os.environ.get('GITHUB_JOB') == 'oasis7-test-build-trusted':
+            raise ValueError('trusted cache writer cannot build a partial candidate shard')
     image = storage_build_image() if scope in STORAGE_COMPONENTS else None
     if ordinary_partition is not None:
         if scope != 'ordinary':
@@ -3481,6 +4181,10 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
     full_fast_batches = {}
     if scope == 'ordinary':
         variants, full_fast_batches = batch_full_fast(variants, target_specs)
+    if candidate_shard is not None:
+        variants = split_ordinary_candidate_variants(variants, candidate_shard)
+        if not variants:
+            raise ValueError(f'ordinary candidate shard {candidate_shard!r} selected no build variants')
     # Keep each snapshot variant in its own Cargo invocation so dev-dependencies
     # (such as oasis7_viewer_runtime -> oasis7/test_tier_required) cannot unify
     # test_tier_required into the default-only oasis7 snapshot harness.
@@ -3514,11 +4218,19 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
         with ExitStack() as resources:
             base_variant_env = variant_env
             if limit_runtime_jobs:
-                variant_env, policy = ordinary_runtime_compiler_environment(variant_env, resources)
-                prewarm_args = (trusted_non_runtime_prewarm_args(args)
-                                if policy == 'serial_trusted_cache_writer' else None)
-                if prewarm_args is not None:
-                    run_trusted_prewarm(variant, prewarm_args, base_variant_env)
+                variant_env, policy = ordinary_runtime_compiler_environment(variant_env, resources, args=args)
+                if policy in ('serial_trusted_cache_writer', 'serial_candidate_runtime_libtest',
+                              'bounded_candidate_workspace_libtest'):
+                    prewarm_layout = _ordinary_workspace_prewarm_layout()
+                    prewarm_args = ordinary_non_libtest_prewarm_args(args, layout=prewarm_layout)
+                    if prewarm_args is not None:
+                        run_trusted_prewarm(variant, prewarm_args, base_variant_env, max_jobs=4)
+                    target_prewarm_args = ordinary_non_runtime_target_libtest_prewarm_args(
+                        args, layout=prewarm_layout)
+                    if target_prewarm_args is not None:
+                        rt_pkg = _DEFAULT_SCOPE_CONFIG.get('ordinary_runtime_observer_package')
+                        target_jobs = 3 if (isinstance(rt_pkg, str) and rt_pkg in _variant_packages(args)) else 4
+                        run_trusted_prewarm(variant, target_prewarm_args, base_variant_env, max_jobs=target_jobs)
             else:
                 policy = 'cargo_default'
             if scope == 'ordinary':
@@ -3642,7 +4354,8 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
         print('native_build=' + json.dumps(timings[-1]), flush=True)
         # A dependency's library does not build its executable. Use actual
         # compiled features, including Cargo unification, rather than the plan.
-        if (native_worker_host() and not worker_scheduled and _WASM_WORKER_LOGICAL not in binaries
+        if (candidate_shard != 'workspace'
+                and native_worker_host() and not worker_scheduled and _WASM_WORKER_LOGICAL not in binaries
                 and any(runtime_worker_harness(binary) for binary in binaries.values())):
             variants.append(worker_build_variant())
             worker_scheduled = True
@@ -3672,79 +4385,41 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
         binaries[logical]['tests'] = tests
         binaries[logical]['ignored_tests'] = ignored_tests
         binaries[logical]['test_list_sha256'] = hashlib.sha256(json.dumps(tests).encode()).hexdigest()
-    if scope == 'ordinary':
-        annotate_ordinary_companion_executables(binaries)
-    config = formal_configuration()
-    component = scope in BUILD_COMPONENTS
-    manifest['suites'] = resolve_suites(config, binaries) if scope != 'ordinary' and not component else {}
-    if component:
-        if scope in STORAGE_COMPONENTS:
-            manifest['storage_component_version'] = 1
-            manifest['image'] = image
-        else:
-            manifest['formal_component_version'] = 1
+    if candidate_shard is not None:
+        manifest['scope'] = 'ordinary-candidate-' + candidate_shard
+        manifest['ordinary_candidate_shard_version'] = 1
         manifest['compiler_environment'] = compiler_environment(env)
-    elif scope == 'formal':
-        manifest['formal_execution_version'] = 1
-    if scope != 'ordinary' and not component:
-        resolve_shards(config, manifest['suites'])
-    manifest['libraries'] = {str(p.relative_to(bundle)): digest(p) for p in (bundle / 'lib').iterdir()}
-    manifest['included_binaries'] = sorted(binaries)
-    manifest['selection'] = None
-    provider_required = scope in ('ordinary', 'all') and preview_provider_required(dict(manifest, selection={'suite': 'ordinary'}))
-    builtin_required = BuiltinTestArtifact.required(manifest)
-    if defer_host_docker_wasm_fixtures:
-        if scope != 'ordinary' or not isinstance(plan, dict) or 'ordinary_execution_contract' not in plan:
-            raise ValueError('--defer-host-docker-wasm-fixtures requires ordinary scope with ordinary_execution_contract')
-        contract = resolve_ordinary_execution_contract(plan)
-        declared_deferred = contract.get('deferred_host_docker_wasm_fixtures') or []
-        needed_deferred = []
-        if provider_required:
-            needed_deferred.append('provider_preview_wasm')
-        if builtin_required:
-            needed_deferred.append('builtin_test_modules')
-        if not set(needed_deferred) <= set(declared_deferred):
-            raise ValueError('deferred_host_docker_wasm_fixtures does not cover required host-Docker WASM fixtures')
-        if declared_deferred:
-            before = ProviderArtifact.identity(ROOT)
-            if any(before[key] != manifest[key] for key in ('tested_sha', 'source_sha')):
-                raise ValueError('deferred fixture checker source differs from native identity')
-            checkers = {}
-            if provider_required:
-                checkers['provider_preview_wasm'] = ProviderArtifact.build_checker_record(ROOT, bundle, ProviderArtifact.DIRECTORY)
-            if builtin_required:
-                checkers['builtin_test_modules'] = ProviderArtifact.build_checker_record(ROOT, bundle, BuiltinTestArtifact.DIRECTORY)
-            if ProviderArtifact.identity(ROOT) != before:
-                raise ValueError('checkout source changed during deferred fixture checker build')
-            manifest['deferred_host_docker_wasm_fixtures'] = {
-                'schema_version': 1,
-                'tested_sha': before['tested_sha'],
-                'source_sha': before['source_sha'],
-                'checkout_tree_sha256': before['checkout_tree_sha256'],
-                'fixtures': sorted(needed_deferred),
-                'declared_fixtures': sorted(declared_deferred),
-                'checkers': checkers,
-            }
+        manifest['suites'] = {}
+        manifest['libraries'] = {str(p.relative_to(bundle)): digest(p) for p in (bundle / 'lib').iterdir()}
+        manifest['included_binaries'] = sorted(binaries)
+        manifest['selection'] = None
     else:
-        if os.environ.get('OASIS7_FORBID_ORDINARY_DOCKER_WASM') == '1' and (provider_required or builtin_required):
-            raise ValueError('candidate ordinary image forbids canonical Docker WASM builds')
-        if cache_state is not None and not cache_state.get('error'):
-            material_manifests = ([ProviderArtifact.MANIFEST] if provider_required else [])
-            if builtin_required:
-                material_manifests += [f'crates/oasis7_builtin_wasm_modules/{crate}/Cargo.toml'
-                                       for crate in BuiltinTestArtifact.MODULES.values()]
-            try:
-                cache_register_canonical_targets(cache_state, material_manifests)
-            except (OSError, ValueError) as error:
-                cache_state['error'] = str(error)
-        if provider_required:
-            manifest['preview_provider'] = provider_artifact.build(ROOT, bundle, manifest)
-        if builtin_required:
-            manifest['builtin_test_resources'] = BuiltinTestArtifact.build(ROOT, bundle, manifest)
-    validate_ordinary_selection(manifest)
+        if scope == 'ordinary':
+            annotate_ordinary_companion_executables(binaries)
+        config = formal_configuration()
+        component = scope in BUILD_COMPONENTS
+        manifest['suites'] = resolve_suites(config, binaries) if scope != 'ordinary' and not component else {}
+        if component:
+            if scope in STORAGE_COMPONENTS:
+                manifest['storage_component_version'] = 1
+                manifest['image'] = image
+            else:
+                manifest['formal_component_version'] = 1
+            manifest['compiler_environment'] = compiler_environment(env)
+        elif scope == 'formal':
+            manifest['formal_execution_version'] = 1
+        if scope != 'ordinary' and not component:
+            resolve_shards(config, manifest['suites'])
+        manifest['libraries'] = {str(p.relative_to(bundle)): digest(p) for p in (bundle / 'lib').iterdir()}
+        manifest['included_binaries'] = sorted(binaries)
+        manifest['selection'] = None
+        _finalize_ordinary_wasm_fixtures(
+            bundle, manifest, plan, scope=scope,
+            defer_host_docker_wasm_fixtures=defer_host_docker_wasm_fixtures, cache_state=cache_state)
+        validate_ordinary_selection(manifest)
     (bundle / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
     if cache_state is not None:
-        if scope == 'ordinary':
+        if scope == 'ordinary' and candidate_shard is None:
             _warm_ordinary_targeted_cache(cache_state, env, variants, plan=plan,
                                           **({'unit_profile': unit_profile} if unit_profile is not None else {}))
         try:
@@ -3798,49 +4473,73 @@ def _warm_ordinary_targeted_cache(cache_state, env, variants, *, plan=None, unit
         and selected.get('test_policy_changed', False)
         and not _required_tier_only_policy_plan(selected)
     )
+    warm_invocations = [('targeted-cache-warmup', command, '1')]
+    rt_pkg = _DEFAULT_SCOPE_CONFIG.get('ordinary_runtime_observer_package')
+    if (isinstance(rt_pkg, str) and rt_pkg and rt_pkg != runtime_pkg
+            and (ROOT / 'crates' / rt_pkg / 'Cargo.toml').is_file()
+            and any(v == 'required' and rt_pkg in _variant_packages(a) and len(_variant_packages(a)) > 1
+                    for v, a, _ in variants)):
+        try:
+            source_variants = (
+                [v for v in build_variants('ordinary') if v[0] == 'required']
+                if replace_expanded_baseline
+                else [v for v in variants if v[0] == 'required']
+            )
+            for _, shard_args, _ in split_ordinary_candidate_variants(source_variants, 'runtime'):
+                rt_prewarm = ordinary_non_libtest_prewarm_args(shard_args)
+                if rt_prewarm is not None:
+                    rt_cmd = ['cargo', *rt_prewarm, '--locked', '--message-format=json-render-diagnostics']
+                    if unit_profile is not None and unit_profile.timing is not None:
+                        rt_cmd.append('--timings')
+                    warm_invocations.append(('targeted-candidate-runtime-warmup', rt_cmd, '4'))
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
     prior_baseline = list(cache_state.get('ordinary_baseline_units', ()))
     if replace_expanded_baseline:
         cache_state['ordinary_baseline_units'] = []
     started = time.monotonic()
     local_units = local_fresh = dependency_units = dependency_fresh = 0
-    print('+ ' + ' '.join(command), flush=True)
-    env = {**env, 'CARGO_BUILD_JOBS': '1'}
-    if unit_profile is not None:
-        unit_profile.begin('targeted-cache-warmup', command, warmup=True, env=env)
-    try:
-        with (ordinary_memory_log('targeted-cache-warmup', env, 'serial_trusted_cache_writer') as memory,
-              subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=env, cwd=ROOT) as process):
-            for line in process.stdout:
-                try:
-                    artifact = json.loads(line)
-                except ValueError:
-                    continue
-                if unit_profile is not None:
-                    unit_profile.observe(artifact)
-                if artifact.get('reason') == 'compiler-message':
-                    print(artifact['message'].get('rendered', ''), end='', flush=True)
-                if not cache_state.get('error'):
-                    try:
-                        cache_record(cache_state, artifact, ordinary_baseline=True)
-                    except (OSError, ValueError, KeyError, TypeError) as error:
-                        cache_state['error'] = str(error)
-                if artifact.get('reason') == 'compiler-artifact':
-                    if Path(artifact['manifest_path']).is_relative_to(ROOT):
-                        local_units += 1
-                        local_fresh += bool(artifact['fresh'])
-                    else:
-                        dependency_units += 1
-                        dependency_fresh += bool(artifact['fresh'])
-            exit_code = process.wait()
-            memory['exit_code'] = exit_code
-            if unit_profile is not None:
-                unit_profile.end(exit_code)
-            if exit_code != 0:
-                cache_state['error'] = 'ordinary targeted cache warmup failed'
-    except (OSError, subprocess.SubprocessError) as error:
+    for warm_label, warm_cmd, warm_jobs in warm_invocations:
+        if cache_state.get('error'):
+            break
+        print('+ ' + ' '.join(warm_cmd), flush=True)
+        warm_env = {**env, 'CARGO_BUILD_JOBS': warm_jobs}
         if unit_profile is not None:
-            unit_profile.end(None)
-        cache_state['error'] = str(error)
+            unit_profile.begin(warm_label, warm_cmd, warmup=True, env=warm_env)
+        try:
+            with (ordinary_memory_log(warm_label, warm_env, 'serial_trusted_cache_writer') as memory,
+                  subprocess.Popen(warm_cmd, stdout=subprocess.PIPE, text=True, env=warm_env, cwd=ROOT) as process):
+                for line in process.stdout:
+                    try:
+                        artifact = json.loads(line)
+                    except ValueError:
+                        continue
+                    if unit_profile is not None:
+                        unit_profile.observe(artifact)
+                    if artifact.get('reason') == 'compiler-message':
+                        print(artifact['message'].get('rendered', ''), end='', flush=True)
+                    if not cache_state.get('error'):
+                        try:
+                            cache_record(cache_state, artifact, ordinary_baseline=True)
+                        except (OSError, ValueError, KeyError, TypeError) as error:
+                            cache_state['error'] = str(error)
+                    if artifact.get('reason') == 'compiler-artifact':
+                        if Path(artifact['manifest_path']).is_relative_to(ROOT):
+                            local_units += 1
+                            local_fresh += bool(artifact['fresh'])
+                        else:
+                            dependency_units += 1
+                            dependency_fresh += bool(artifact['fresh'])
+                exit_code = process.wait()
+                memory['exit_code'] = exit_code
+                if unit_profile is not None:
+                    unit_profile.end(exit_code)
+                if exit_code != 0:
+                    cache_state['error'] = 'ordinary targeted cache warmup failed'
+        except (OSError, subprocess.SubprocessError) as error:
+            if unit_profile is not None:
+                unit_profile.end(None)
+            cache_state['error'] = str(error)
     if replace_expanded_baseline and (cache_state.get('error') or not cache_state.get('ordinary_baseline_units')):
         cache_state['ordinary_baseline_units'] = prior_baseline
     print('ordinary_cache_warmup=' + json.dumps(dict(
@@ -3859,6 +4558,8 @@ def complete_bundle_scope(manifest):
         raise ValueError('partial Formal component must be validated and merged before consumption')
     if scope in STORAGE_COMPONENTS:
         raise ValueError('partial Storage component must be validated and merged before consumption')
+    if scope in ORDINARY_CANDIDATE_SHARD_SCOPES:
+        raise ValueError('partial ordinary candidate shard must be validated and merged before consumption')
     if scope not in ('all', 'ordinary', 'formal', 'storage'):
         raise ValueError('unknown native bundle scope')
     if 'formal_execution_version' in manifest and type(manifest['formal_execution_version']) is not int:
@@ -4992,6 +5693,522 @@ def unpack_ordinary_delivery(common, payload, bundle, plan, partition, *, diagno
         raise
 
 
+def _validate_ordinary_candidate_shard_inventory(root_dir, shard_manifest, *, expected_scope):
+    if (not isinstance(shard_manifest, dict)
+            or shard_manifest.get('schema_version') != 2
+            or shard_manifest.get('scope') != expected_scope
+            or type(shard_manifest.get('ordinary_candidate_shard_version')) is not int
+            or shard_manifest['ordinary_candidate_shard_version'] != 1
+            or shard_manifest.get('selection') is not None
+            or shard_manifest.get('suites') != {}
+            or shard_manifest.get('ordinary_partition') is not None):
+        raise ValueError(f'invalid ordinary candidate shard manifest for {expected_scope}')
+    binaries = shard_manifest.get('binaries')
+    if (not isinstance(binaries, dict) or not binaries
+            or shard_manifest.get('included_binaries') != sorted(binaries)):
+        raise ValueError(f'invalid or empty binary inventory in {expected_scope}')
+    libraries = shard_manifest.get('libraries')
+    if not isinstance(libraries, dict):
+        raise ValueError(f'invalid library map in {expected_scope}')
+    target_root = (ROOT / 'target').resolve()
+    needed_libraries = set()
+    files = []
+    for logical in sorted(binaries):
+        entry = binaries[logical]
+        if (not isinstance(entry, dict)
+                or not isinstance(logical, str) or not logical
+                or '/' in logical or '\\' in logical or logical in ('.', '..')
+                or entry.get('path') != 'bin/' + logical
+                or not isinstance(entry.get('sha256'), str)
+                or re.fullmatch('[0-9a-f]{64}', entry['sha256']) is None
+                or not isinstance(entry.get('profile'), dict)
+                or type(entry.get('test')) is not bool
+                or entry['profile'].get('test') is not entry['test']
+                or not isinstance(entry.get('original_executable'), str)
+                or not Path(entry['original_executable']).is_absolute()
+                or not Path(entry['original_executable']).resolve().is_relative_to(target_root)):
+            raise ValueError(f'invalid ordinary candidate shard executable metadata: {logical}')
+        validate_profile(logical, entry, 'ordinary')
+        path = ProviderArtifact.checked(root_dir, entry['path'])
+        if (digest(path) != entry['sha256']
+                or path.stat().st_size != entry.get('bytes')
+                or not os.access(path, os.X_OK)):
+            raise ValueError(f'invalid ordinary candidate shard executable bytes or mode: {logical}')
+        tests = entry.get('tests', [])
+        ignored = entry.get('ignored_tests', [])
+        if (not isinstance(tests, list)
+                or any(not isinstance(name, str) or not name for name in tests)
+                or tests != sorted(set(tests))
+                or not isinstance(ignored, list)
+                or any(not isinstance(name, str) or not name for name in ignored)
+                or ignored != sorted(set(ignored))
+                or not set(ignored) <= set(tests)):
+            raise ValueError(f'invalid ordinary candidate shard case inventory: {logical}')
+        if entry['test']:
+            expected_list_sha = hashlib.sha256(json.dumps(tests).encode()).hexdigest()
+            if entry.get('test_list_sha256') != expected_list_sha:
+                raise ValueError(f'ordinary candidate shard test list digest mismatch: {logical}')
+        entry_libs = entry.get('libraries')
+        if not isinstance(entry_libs, list) or any(not isinstance(lib, str) for lib in entry_libs):
+            raise ValueError(f'invalid ordinary candidate shard binary libraries: {logical}')
+        needed_libraries.update(entry_libs)
+        files.append((entry['path'], entry['sha256']))
+    if not needed_libraries <= set(libraries):
+        raise ValueError(f'missing dynamic library dependency in {expected_scope}')
+    for lib_name in sorted(libraries):
+        lib_sha = libraries[lib_name]
+        if (not isinstance(lib_name, str)
+                or not lib_name.startswith('lib/')
+                or len(Path(lib_name).parts) != 2
+                or Path(lib_name).as_posix() != lib_name
+                or '..' in Path(lib_name).parts
+                or not isinstance(lib_sha, str)
+                or re.fullmatch('[0-9a-f]{64}', lib_sha) is None):
+            raise ValueError(f'invalid ordinary candidate shard library entry: {lib_name!r}')
+        lib_path = ProviderArtifact.checked(root_dir, lib_name)
+        if digest(lib_path) != lib_sha:
+            raise ValueError(f'ordinary candidate shard library digest mismatch: {lib_name}')
+        files.append((lib_name, lib_sha))
+    return files
+
+
+_CANDIDATE_SHARD_SCOPES = {
+    'ordinary-candidate-runtime': 'runtime',
+    'ordinary-candidate-workspace': 'workspace',
+}
+
+
+def pack_ordinary_candidate_shard(bundle, archive_path, plan=None):
+    """Package a verified partial candidate shard (runtime or workspace) for same-run merge."""
+    validate_plan_identity(plan)
+    manifest_path = ProviderArtifact.checked(bundle, 'manifest.json')
+    manifest = json.loads(manifest_path.read_text())
+    if manifest.get('execution_plan') != fast_plan(plan):
+        raise ValueError('ordinary candidate shard execution plan mismatch')
+    if manifest.get('formal_authority_sha256') != formal_authority_digest():
+        raise ValueError('ordinary candidate shard Formal authority mismatch')
+    scope = manifest.get('scope')
+    if scope not in _CANDIDATE_SHARD_SCOPES:
+        raise ValueError(f'invalid ordinary candidate shard manifest for {scope!r}')
+    files = _validate_ordinary_candidate_shard_inventory(
+        bundle, manifest, expected_scope=scope)
+    manifest_bytes = (json.dumps(manifest, indent=2) + '\n').encode()
+    report = write_artifact_archive(bundle, archive_path, {'manifest.json': manifest_bytes}, files)
+    report.update(scope=scope, binaries=len(manifest['binaries']))
+    print('ordinary_candidate_shard_pack=' + json.dumps(report), flush=True)
+    return report
+
+
+class _SameOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        orig = urllib.parse.urlsplit(req.full_url)
+        target = urllib.parse.urlsplit(urllib.parse.urljoin(req.full_url, newurl))
+        if (target.scheme, target.netloc) != (orig.scheme, orig.netloc):
+            raise ValueError('refusing cross-origin GitHub API redirect')
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def wait_ordinary_candidate_shard(job_name, artifact_name=None, *, artifact_prefix=None,
+                                  github_output=None, timeout_seconds=2700,
+                                  poll_interval_seconds=10.0, env=None, opener=None,
+                                  sleep_fn=time.sleep, monotonic_fn=time.monotonic):
+    """Wait fail-closed for the parallel candidate shard job and resolve its run-bound artifact."""
+    env = os.environ if env is None else env
+    token = env.get('GITHUB_TOKEN') or env.get('GH_TOKEN') or ''
+    if not token or any(ord(ch) < 33 or ord(ch) > 126 for ch in token):
+        raise ValueError('missing or invalid GITHUB_TOKEN for candidate shard wait')
+    api_url = (env.get('GITHUB_API_URL') or 'https://api.github.com').rstrip('/')
+    parsed = urllib.parse.urlsplit(api_url)
+    loopback_http = parsed.scheme == 'http' and parsed.hostname in ('127.0.0.1', 'localhost', '::1')
+    if (not (parsed.scheme == 'https' or loopback_http)
+            or not parsed.hostname or parsed.username or parsed.password
+            or parsed.query or parsed.fragment):
+        raise ValueError(f'invalid GITHUB_API_URL for candidate shard wait: {api_url!r}')
+    repo = env.get('GITHUB_REPOSITORY', '')
+    if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo):
+        raise ValueError('invalid GITHUB_REPOSITORY for candidate shard wait')
+    run_id = env.get('GITHUB_RUN_ID', '')
+    run_attempt = env.get('GITHUB_RUN_ATTEMPT', '1')
+    if not re.fullmatch(r'[1-9][0-9]*', run_id) or not re.fullmatch(r'[1-9][0-9]*', run_attempt):
+        raise ValueError('invalid GITHUB_RUN_ID or GITHUB_RUN_ATTEMPT for candidate shard wait')
+    if not isinstance(job_name, str) or not re.fullmatch(r'[A-Za-z0-9_.-]+', job_name):
+        raise ValueError('invalid candidate shard job or artifact name')
+    if (artifact_name is None) == (artifact_prefix is None):
+        raise ValueError('specify exactly one of artifact_name or artifact_prefix for candidate shard wait')
+    target_spec = artifact_name if artifact_name is not None else artifact_prefix
+    if not isinstance(target_spec, str) or not re.fullmatch(r'[A-Za-z0-9_.-]+', target_spec):
+        raise ValueError('invalid candidate shard job or artifact name')
+    if (isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float))
+            or not 1 <= timeout_seconds <= 7200):
+        raise ValueError('invalid candidate shard wait timeout_seconds')
+    if (isinstance(poll_interval_seconds, bool) or not isinstance(poll_interval_seconds, (int, float))
+            or not 0 <= poll_interval_seconds <= 120):
+        raise ValueError('invalid candidate shard poll_interval_seconds')
+    if opener is None:
+        opener = urllib.request.build_opener(_SameOriginRedirectHandler())
+    max_body = 8 * 1024 * 1024
+    started = monotonic_fn()
+    deadline = started + float(timeout_seconds)
+    missing_grace_deadline = started + min(60.0, float(timeout_seconds))
+
+    def api_get_json(endpoint):
+        while True:
+            req = urllib.request.Request(
+                f'{api_url}{endpoint}',
+                headers={
+                    'Accept': 'application/vnd.github+json',
+                    'Authorization': f'Bearer {token}',
+                    'X-GitHub-Api-Version': '2022-11-28',
+                    'User-Agent': 'oasis7-ci-candidate-shard-wait/1',
+                },
+            )
+            try:
+                with opener.open(req, timeout=30) as resp:
+                    raw = resp.read(max_body + 1)
+                if len(raw) > max_body:
+                    raise ValueError('GitHub API response exceeds bounded size limit')
+                payload = json.loads(raw.decode('utf-8'))
+                if not isinstance(payload, dict):
+                    raise ValueError('GitHub API response must be a JSON object')
+                return payload
+            except urllib.error.HTTPError as err:
+                try:
+                    err.close()
+                except OSError:
+                    pass
+                if err.code in (429, 500, 502, 503, 504) and monotonic_fn() < deadline:
+                    sleep_fn(min(max(0.0, deadline - monotonic_fn()), float(poll_interval_seconds)))
+                    continue
+                raise RuntimeError(f'GitHub API HTTP {err.code} while polling {endpoint}') from None
+            except (urllib.error.URLError, TimeoutError) as err:
+                if isinstance(getattr(err, 'reason', None), ValueError):
+                    raise err.reason from None
+                if monotonic_fn() < deadline:
+                    sleep_fn(min(max(0.0, deadline - monotonic_fn()), float(poll_interval_seconds)))
+                    continue
+                raise RuntimeError(f'GitHub API network failure while polling {endpoint}: {type(err).__name__}') from None
+
+    def list_attempt_jobs(attempt_num):
+        rows = []
+        for page in range(1, 21):
+            data = api_get_json(
+                f'/repos/{repo}/actions/runs/{run_id}/attempts/{attempt_num}/jobs?per_page=100&page={page}'
+            )
+            jobs_page = data.get('jobs')
+            if not isinstance(jobs_page, list):
+                raise ValueError('invalid jobs list in GitHub Actions attempt response')
+            rows.extend(jobs_page)
+            if len(jobs_page) < 100:
+                break
+        return rows
+
+    def match_jobs(rows, attempt_label):
+        found = [
+            row for row in rows
+            if isinstance(row, dict) and isinstance(row.get('name'), str)
+            and (row['name'] == job_name or row['name'].endswith(' / ' + job_name))
+        ]
+        active = [row for row in found if row.get('conclusion') != 'skipped']
+        candidates = active if active else found
+        if len(candidates) > 1:
+            raise ValueError(f'ambiguous candidate shard job match for {job_name!r} in attempt {attempt_label}')
+        return candidates
+
+    matched_job = None
+    while True:
+        matches = match_jobs(list_attempt_jobs(run_attempt), run_attempt)
+        if not matches:
+            now = monotonic_fn()
+            if now >= missing_grace_deadline or now >= deadline:
+                raise RuntimeError(
+                    f'candidate shard job {job_name!r} not found in run {run_id} attempt {run_attempt}'
+                )
+        else:
+            row = matches[0]
+            if row.get('status') == 'completed':
+                conclusion = row.get('conclusion')
+                if conclusion != 'success':
+                    raise RuntimeError(
+                        f'candidate shard job {row["name"]!r} failed with conclusion={conclusion!r}'
+                    )
+                matched_job = row
+                break
+        now = monotonic_fn()
+        if now >= deadline:
+            raise TimeoutError(f'timed out waiting for candidate shard job {job_name!r}')
+        sleep_fn(min(max(0.0, deadline - now), float(poll_interval_seconds)))
+
+    origin_attempt = int(run_attempt)
+    if (artifact_prefix is not None and origin_attempt > 1
+            and isinstance(matched_job.get('started_at'), str) and matched_job['started_at']
+            and isinstance(matched_job.get('completed_at'), str) and matched_job['completed_at']):
+        # On selective `gh run rerun --failed`, GitHub Actions aliases a prior successful
+        # sibling job into the new attempt without re-executing or re-uploading its artifact.
+        # Walk backwards only while execution identity matches identically (`ci-full-result.py`).
+        exec_keys = ('started_at', 'completed_at', 'runner_id', 'runner_name')
+        for att in range(origin_attempt - 1, 0, -1):
+            prior_matches = match_jobs(list_attempt_jobs(att), att)
+            if not prior_matches:
+                break
+            prior = prior_matches[0]
+            if (prior.get('status') == 'completed'
+                    and prior.get('conclusion') == 'success'
+                    and all(prior.get(k) == matched_job.get(k) for k in exec_keys)):
+                origin_attempt = att
+            else:
+                break
+
+    resolved_artifact = artifact_name if artifact_name is not None else f'{artifact_prefix}-{origin_attempt}'
+    quoted_artifact = urllib.parse.quote(resolved_artifact, safe='')
+    artifact_grace_deadline = min(deadline, monotonic_fn() + 30.0)
+    matched_artifact = None
+    while True:
+        art_data = api_get_json(
+            f'/repos/{repo}/actions/runs/{run_id}/artifacts?per_page=100&name={quoted_artifact}'
+        )
+        artifacts = art_data.get('artifacts')
+        if not isinstance(artifacts, list):
+            raise ValueError('invalid artifacts list in GitHub Actions run response')
+        exact = [row for row in artifacts if isinstance(row, dict) and row.get('name') == resolved_artifact]
+        live = [row for row in exact if row.get('expired') is False]
+        if live:
+            matched_artifact = live[0]
+            break
+        if exact and all(row.get('expired') is True for row in exact):
+            raise RuntimeError(f'candidate shard artifact {resolved_artifact!r} is expired')
+        now = monotonic_fn()
+        if now >= artifact_grace_deadline:
+            raise RuntimeError(
+                f'candidate shard artifact {resolved_artifact!r} missing after job {matched_job["name"]!r} succeeded'
+            )
+        sleep_fn(min(max(0.0, artifact_grace_deadline - now), min(2.0, float(poll_interval_seconds))))
+
+    if github_output is not None:
+        with Path(github_output).open('a', encoding='utf-8') as out_stream:
+            out_stream.write(f'artifact_name={resolved_artifact}\n')
+            out_stream.write(f'producer_attempt={origin_attempt}\n')
+
+    report = dict(
+        job=matched_job['name'],
+        job_id=matched_job.get('id'),
+        artifact=resolved_artifact,
+        artifact_id=matched_artifact.get('id'),
+        producer_attempt=str(origin_attempt),
+        size_in_bytes=matched_artifact.get('size_in_bytes'),
+        elapsed_seconds=round(monotonic_fn() - started, 3),
+    )
+    print('ordinary_candidate_shard_wait=' + json.dumps(report), flush=True)
+    return report
+
+
+def merge_ordinary_candidate_shards(bundle, peer_archive, plan=None,
+                                    *, defer_host_docker_wasm_fixtures=False,
+                                    expected_peer_attempt=None,
+                                    expected_workspace_attempt=None):
+    """Validate and merge complementary runtime + workspace candidate shards into a complete ordinary bundle."""
+    validate_plan_identity(plan)
+    tested = output(['git', 'rev-parse', 'HEAD'])
+    current_attempt = os.environ.get('GITHUB_RUN_ATTEMPT', '1')
+    if not re.fullmatch(r'[1-9][0-9]*', current_attempt):
+        raise ValueError('invalid current producer attempt')
+    if (expected_peer_attempt is not None and expected_workspace_attempt is not None
+            and expected_peer_attempt != expected_workspace_attempt):
+        raise ValueError('conflicting expected peer producer attempt')
+    peer_expected = (expected_peer_attempt if expected_peer_attempt is not None
+                     else expected_workspace_attempt)
+    if peer_expected is not None and (
+            not isinstance(peer_expected, str)
+            or not re.fullmatch(r'[1-9][0-9]*', peer_expected)
+            or int(peer_expected) > int(current_attempt)):
+        raise ValueError('invalid expected peer producer attempt')
+    env = build_environment('ordinary')
+    identity = dict(
+        schema_version=2,
+        tested_sha=tested,
+        source_sha=os.environ.get('SOURCE_SHA', tested),
+        producer_run_id=os.environ.get('GITHUB_RUN_ID', 'local'),
+        checkout=str(ROOT),
+        config_sha256=digest(CONFIG),
+        formal_authority_sha256=formal_authority_digest(),
+        rust_toolchain=os.environ.get('RUST_TOOLCHAIN', 'local'),
+        rustc_version=output(['rustc', '--version']),
+        target_triple=output(['rustc', '-vV']).split('host: ')[1].splitlines()[0],
+        runner_image=os.environ.get('ImageOS', sys.platform),
+        execution_plan=fast_plan(plan),
+        compiler_environment=compiler_environment(env),
+    )
+    expected_image = ordinary_build_image() if os.environ.get('ORDINARY_BUILD_IMAGE') else None
+
+    def check_shard_identity(label, shard_manifest):
+        for key, expected_val in identity.items():
+            if shard_manifest.get(key) != expected_val:
+                raise ValueError(f'ordinary candidate {label} shard identity mismatch: {key}')
+        if shard_manifest.get('image') != expected_image:
+            raise ValueError(f'ordinary candidate {label} shard identity mismatch: image')
+
+    local_manifest_path = ProviderArtifact.checked(bundle, 'manifest.json')
+    local_manifest_sha = digest(local_manifest_path)
+    local_manifest = json.loads(local_manifest_path.read_text())
+    local_scope = local_manifest.get('scope')
+    if local_scope not in _CANDIDATE_SHARD_SCOPES:
+        raise ValueError(f'invalid ordinary candidate shard manifest for {local_scope!r}')
+    local_label = _CANDIDATE_SHARD_SCOPES[local_scope]
+    peer_scope = (
+        'ordinary-candidate-workspace' if local_scope == 'ordinary-candidate-runtime'
+        else 'ordinary-candidate-runtime'
+    )
+    peer_label = _CANDIDATE_SHARD_SCOPES[peer_scope]
+    _validate_ordinary_candidate_shard_inventory(
+        bundle, local_manifest, expected_scope=local_scope)
+    check_shard_identity(local_label, local_manifest)
+    if local_manifest.get('producer_attempt') != current_attempt:
+        raise ValueError(f'ordinary candidate {local_label} shard identity mismatch: producer_attempt')
+
+    bundle.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=f'ordinary-candidate-{peer_label}-', dir=bundle.parent) as peer_tmp:
+        peer_staging = Path(peer_tmp)
+        with tarfile.open(peer_archive, mode='r|gz') as archive:
+            peer_raw = read_archive_metadata(archive, 'manifest.json')
+            peer_manifest = json.loads(peer_raw)
+            if (not isinstance(peer_manifest, dict)
+                    or peer_manifest.get('scope') != peer_scope
+                    or not isinstance(peer_manifest.get('binaries'), dict)
+                    or not isinstance(peer_manifest.get('libraries'), dict)):
+                raise ValueError(f'invalid {peer_label} candidate shard archive manifest')
+            check_shard_identity(peer_label, peer_manifest)
+            peer_attempt = peer_manifest.get('producer_attempt')
+            if (not isinstance(peer_attempt, str)
+                    or not re.fullmatch(r'[1-9][0-9]*', peer_attempt)
+                    or int(peer_attempt) > int(current_attempt)
+                    or (peer_expected is not None and peer_attempt != peer_expected)):
+                raise ValueError(f'ordinary candidate {peer_label} shard identity mismatch: producer_attempt')
+            expected_files = {}
+            for logical, entry in peer_manifest['binaries'].items():
+                if (not isinstance(logical, str) or not logical
+                        or '/' in logical or '\\' in logical or logical in ('.', '..')
+                        or not isinstance(entry, dict)
+                        or entry.get('path') != 'bin/' + logical
+                        or not isinstance(entry.get('sha256'), str)
+                        or re.fullmatch('[0-9a-f]{64}', entry['sha256']) is None):
+                    raise ValueError(f'invalid {peer_label} shard archive binary entry: {logical!r}')
+                expected_files[entry['path']] = entry['sha256']
+            for lib_name, lib_sha in peer_manifest['libraries'].items():
+                if (not isinstance(lib_name, str) or not lib_name.startswith('lib/')
+                        or len(Path(lib_name).parts) != 2 or Path(lib_name).as_posix() != lib_name
+                        or '..' in Path(lib_name).parts
+                        or not isinstance(lib_sha, str)
+                        or re.fullmatch('[0-9a-f]{64}', lib_sha) is None
+                        or lib_name in expected_files):
+                    raise ValueError(f'invalid {peer_label} shard archive library entry: {lib_name!r}')
+                expected_files[lib_name] = lib_sha
+            extract_artifact_files(archive, peer_staging, expected_files)
+        _validate_ordinary_candidate_shard_inventory(
+            peer_staging, peer_manifest, expected_scope=peer_scope)
+        overlap = set(local_manifest['binaries']) & set(peer_manifest['binaries'])
+        if overlap:
+            raise ValueError('duplicate ordinary candidate shard executable: ' + ', '.join(sorted(overlap)))
+        for lib_name, lib_sha in peer_manifest['libraries'].items():
+            if lib_name in local_manifest['libraries'] and local_manifest['libraries'][lib_name] != lib_sha:
+                raise ValueError('conflicting ordinary candidate shard library: ' + lib_name)
+        for entry in peer_manifest['binaries'].values():
+            dest_check = bundle / entry['path']
+            if dest_check.exists() or dest_check.is_symlink():
+                raise ValueError(f'{peer_label} shard executable collides with existing file: ' + entry['path'])
+        list_env = dict(
+            env,
+            LD_LIBRARY_PATH=(
+                str(peer_staging / 'lib') + os.pathsep + str(bundle / 'lib')
+                + os.pathsep + env.get('LD_LIBRARY_PATH', '')
+            ),
+        )
+        listed = inventory_pairs(
+            [(logical, peer_staging / entry['path'])
+             for logical, entry in peer_manifest['binaries'].items() if entry['test']],
+            env=list_env,
+        )
+        for logical, (tests, ignored_tests) in listed.items():
+            entry = peer_manifest['binaries'][logical]
+            if tests != entry['tests'] or ignored_tests != entry['ignored_tests']:
+                raise ValueError(f'{peer_label} candidate shard actual test inventory mismatch: {logical}')
+
+        # Invalidate partial manifest before mutating bundle so any failure stays non-consumable.
+        local_manifest_path.unlink()
+        try:
+            (bundle / 'bin').mkdir(exist_ok=True)
+            (bundle / 'lib').mkdir(exist_ok=True)
+            for entry in peer_manifest['binaries'].values():
+                src = peer_staging / entry['path']
+                dst = bundle / entry['path']
+                os.replace(src, dst)
+                if digest(dst) != entry['sha256']:
+                    raise ValueError(f'{peer_label} shard executable changed during merge')
+            for lib_name, lib_sha in peer_manifest['libraries'].items():
+                dst = bundle / lib_name
+                if lib_name not in local_manifest['libraries']:
+                    os.replace(peer_staging / lib_name, dst)
+                if digest(dst) != lib_sha:
+                    raise ValueError(f'{peer_label} shard library changed during merge')
+            peer_manifest_sha = hashlib.sha256(peer_raw).hexdigest()
+            if local_label == 'runtime':
+                rt_manifest, rt_sha = local_manifest, local_manifest_sha
+                ws_manifest, ws_sha = peer_manifest, peer_manifest_sha
+            else:
+                rt_manifest, rt_sha = peer_manifest, peer_manifest_sha
+                ws_manifest, ws_sha = local_manifest, local_manifest_sha
+            merged_binaries = {**rt_manifest['binaries'], **ws_manifest['binaries']}
+            annotate_ordinary_companion_executables(merged_binaries)
+            merged_libraries = {str(p.relative_to(bundle)): digest(p) for p in (bundle / 'lib').iterdir()}
+            if merged_libraries != {**rt_manifest['libraries'], **ws_manifest['libraries']}:
+                raise ValueError('merged ordinary candidate library directory mismatch')
+            manifest = dict(local_manifest)
+            manifest.pop('ordinary_candidate_shard_version', None)
+            manifest.pop('compiler_environment', None)
+            manifest['scope'] = 'ordinary'
+            manifest['producer_attempt'] = current_attempt
+            manifest['binaries'] = merged_binaries
+            manifest['libraries'] = merged_libraries
+            manifest['included_binaries'] = sorted(merged_binaries)
+            manifest['suites'] = {}
+            manifest['selection'] = None
+            manifest['build_timings'] = [
+                *rt_manifest.get('build_timings', ()),
+                *ws_manifest.get('build_timings', ()),
+            ]
+            manifest['ordinary_candidate_shards'] = {
+                'runtime': {
+                    'producer_attempt': rt_manifest['producer_attempt'],
+                    'manifest_sha256': rt_sha,
+                    'binaries': len(rt_manifest['binaries']),
+                },
+                'workspace': {
+                    'producer_attempt': ws_manifest['producer_attempt'],
+                    'manifest_sha256': ws_sha,
+                    'binaries': len(ws_manifest['binaries']),
+                },
+            }
+            _finalize_ordinary_wasm_fixtures(
+                bundle, manifest, plan, scope='ordinary',
+                defer_host_docker_wasm_fixtures=defer_host_docker_wasm_fixtures)
+            validate_ordinary_selection(manifest)
+            tmp_manifest = bundle / '.manifest.json.merging'
+            tmp_manifest.write_text(json.dumps(manifest, indent=2) + '\n')
+            os.replace(tmp_manifest, local_manifest_path)
+        except BaseException:
+            for candidate in (bundle / '.manifest.json.merging', local_manifest_path):
+                try:
+                    candidate.unlink()
+                except FileNotFoundError:
+                    pass
+            raise
+    report = dict(
+        shards=manifest['ordinary_candidate_shards'],
+        binaries=len(merged_binaries),
+        libraries=len(merged_libraries),
+    )
+    print('ordinary_candidate_merge=' + json.dumps(report), flush=True)
+    return report
+
+
 def cache_budget(target, maximum=8 * 1024 ** 3):
     # Read-only accounting. An oversized disposable cache must not fail tests
     # or delete Cargo fingerprints to force it under the limit.
@@ -5695,14 +6912,54 @@ def cache_restore(root, cache, maximum=8 * 1024 ** 3, *, consume_source=False, u
                 _cache_walk(destination)
                 overlapping_unit_roots.append(name)
         stale_unhashed_roots = _stale_unhashed_library_fingerprints(target, files, unit_roots)
+        replaced_roots = tuple(Path(name) for name in (*overlapping_unit_roots, *stale_unhashed_roots))
+        max_existing_target_mtime_ns = 0
+        if target.exists():
+            existing_target_files, _ = _cache_walk(target)
+            max_existing_target_mtime_ns = max(
+                (
+                    info.st_mtime_ns
+                    for rel, info in existing_target_files.items()
+                    if rel not in files and not any(Path(rel).is_relative_to(root_rel) for root_rel in replaced_roots)
+                ),
+                default=0,
+            )
+            if max_existing_target_mtime_ns >= time.time_ns():
+                raise ValueError('existing Cargo target contains future timestamp')
+        min_ws_output_mtime_ns = min(item['mtime_ns'] for item in (*files.values(), *directories.values()))
+        if max_existing_target_mtime_ns >= min_ws_output_mtime_ns:
+            max_unchanged_input_mtime_ns = max(
+                (
+                    meta['mtime_ns']
+                    for name in current
+                    if name not in refresh
+                    and (meta := inputs.get(name)) is not None
+                    and all(current[name][key] == meta[key] for key in ('bytes', 'mode', 'sha256'))
+                ),
+                default=0,
+            )
+            unique_ws_mtimes = sorted({item['mtime_ns'] for item in (*files.values(), *directories.values())})
+            base_ns = max(max_existing_target_mtime_ns, max_unchanged_input_mtime_ns) + 1_000
+            remap = {old_ns: base_ns + idx * 1_000 for idx, old_ns in enumerate(unique_ws_mtimes)}
+            max_rebased_ns = base_ns + len(unique_ws_mtimes) * 1_000
+            restore_files = {name: {**meta, 'mtime_ns': remap[meta['mtime_ns']]} for name, meta in files.items()}
+            restore_directories = {
+                name: {**meta, 'mtime_ns': remap[meta['mtime_ns']]} for name, meta in directories.items()
+            }
+            rebased_outputs = len(restore_files)
+        else:
+            restore_files, restore_directories, max_rebased_ns, rebased_outputs = files, directories, 0, 0
         written = True
         for name in [*overlapping_unit_roots, *stale_unhashed_roots]:
             shutil.rmtree(_cache_path(target, name))
-        _cache_copy(cache / 'target', target, files, directories, consume_source=consume_source)
+        _cache_copy(cache / 'target', target, restore_files, restore_directories, consume_source=consume_source)
         changed = matched = refreshed = 0
         # Validation rejects future metadata; this stamp is strictly newer than
         # every restored Cargo freshness reference, including build-script runs.
         stamp = time.time_ns()
+        while stamp <= max_rebased_ns:
+            time.sleep(0.001)
+            stamp = time.time_ns()
         for name in current:
             metadata = inputs.get(name)
             same = metadata is not None and all(
@@ -5723,6 +6980,7 @@ def cache_restore(root, cache, maximum=8 * 1024 ** 3, *, consume_source=False, u
         report.update(restored=True, changed_inputs=changed, matched_inputs=matched,
                       refreshed_inputs=refreshed, replaced_outputs=replaced_outputs,
                       replaced_unit_directories=len(overlapping_unit_roots) + len(stale_unhashed_roots),
+                      rebased_outputs=rebased_outputs,
                       raw_bytes=sum(item['bytes'] for item in files.values()))
     except (OSError, ValueError, KeyError, TypeError) as error:
         if written:
@@ -6672,13 +7930,35 @@ def ordinary_v1_job_sort_key(job, binaries):
 # Isolate slow cases only after partition ownership and inventory validation.
 SLOW_RUNTIME_PACKAGE = _DEFAULT_SCOPE_CONFIG.get('ordinary_runtime_observer_package')
 SLOW_RUNTIME_CASES = frozenset((
-    'world::cognition_orchestration::persisted_wake_authority::paid::tests::'
-    'native_persisted_authority_uses_latest_paid_sources_and_old_diagnostics',
-    'world::cognition_expiry::fields::tests::paid_expiry_pair_matches_native_and_cannot_seal_a_partial_prefix',
+    'tests::agent_cognition_commit_marker_work::'
+    'paid_cold_receipt_membership_uses_native_markers_and_exact_signed_pairs',
+    'world::cognition_expiry::continuation_writes::tests::'
+    'continuation_writer_matches_hot_and_rejects_a_late_unfunded_write',
+    'world::cognition_expiry::fields::tests::'
+    'paid_expiry_pair_handles_pending_noop_and_saturated_tick_bounds',
+    'world::cognition_expiry::fields::tests::'
+    'paid_expiry_pair_matches_native_and_cannot_seal_a_partial_prefix',
+    'world::cognition_expiry::fields::tests::'
+    'paid_expiry_pair_rejects_forged_clock_and_stale_journal_guards',
     'world::cognition_expiry::scheduler_writes::tests::'
     'scheduler_expiry_publishes_exact_native_mixed_bucket_and_legacy_images',
+    'world::cognition_expiry::scheduler_writes::tests::'
+    'scheduler_expiry_publishes_positional_legacy_root_replacement_image',
+    'world::cognition_orchestration::persisted_wake_authority::paid::tests::'
+    'native_persisted_authority_duplicate_and_malformed_binding_diagnostics',
+    'world::cognition_orchestration::persisted_wake_authority::paid::tests::'
+    'native_persisted_authority_in_flight_only_original',
+    'world::cognition_orchestration::persisted_wake_authority::paid::tests::'
+    'native_persisted_authority_positional_scheduler_original',
+    'world::cognition_orchestration::persisted_wake_authority::paid::tests::'
+    'native_persisted_authority_rejects_stale_cancelled_foreign_and_wrong_parent_bindings',
+    'world::cognition_orchestration::persisted_wake_authority::paid::tests::'
+    'native_persisted_authority_uses_latest_paid_sources_and_old_diagnostics',
+    'world::cognition_orchestration::persisted_wake_authority::paid::tests::'
+    'native_persisted_authority_validates_whole_proof_ledger_bindings',
 ))
 SLOW_RUNTIME_TIMEOUT_SECONDS = 1200
+SLOW_RUNTIME_SCHEDULING_FLOOR_MS = 85_000
 
 
 def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=None, *, parallel_ordinary=False):
@@ -6827,10 +8107,10 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
             costs = _ordinary_bundle_cost_lookup(plan, manifest)
             def _v2_job_sort_key(item):
                 entry = item['_entry']
+                binary = manifest['binaries'][entry['binary']]
                 if type(entry.get('estimated_ms')) is int and entry['estimated_ms'] >= 0:
                     est_ms = entry['estimated_ms']
                 else:
-                    binary = manifest['binaries'][entry['binary']]
                     kinds = binary.get('target_kind') or ()
                     full_tier = _is_full_tier_ordinary_binary(binary, plan)
                     est_ms = 0
@@ -6850,9 +8130,16 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
                     )
                     est_ms = max(est_ms, runtime_slice_ms)
                 job_estimates[item['name']] = est_ms
+                sort_ms = (
+                    max(est_ms, SLOW_RUNTIME_SCHEDULING_FLOOR_MS)
+                    if (not entry.get('batch') and entry.get('name') in SLOW_RUNTIME_CASES
+                        and binary.get('package') == SLOW_RUNTIME_PACKAGE
+                        and binary.get('target_kind') == ['lib'])
+                    else est_ms
+                )
                 return (
                     bool(item.get('exclusive')),
-                    -est_ms,
+                    -sort_ms,
                     -(item['count'] or 0),
                     item['name'],
                 )
@@ -6939,15 +8226,30 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
 def main():
     global ROOT, CONFIG, FORMAL_AUTHORITY
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['prepare-test-worker', 'warm-ordinary-dependencies', 'ordinary-image-preflight', 'prepare-provider', 'build', 'build-ordinary-wasm-fixtures',
-                        'merge-formal', 'run', 'pack', 'unpack-ordinary', 'shards', 'required-args',
-                        'cache-build', 'cache-budget', 'cache-stage', 'cache-restore'])
+    parser.add_argument('action', choices=[
+        'prepare-test-worker', 'warm-ordinary-dependencies', 'ordinary-image-preflight',
+        'prepare-provider', 'build', 'build-ordinary-wasm-fixtures',
+        'pack-ordinary-candidate-shard', 'wait-ordinary-candidate-shard', 'merge-ordinary-candidate',
+        'merge-formal', 'run', 'pack', 'unpack-ordinary', 'shards', 'required-args',
+        'cache-build', 'cache-budget', 'cache-stage', 'cache-restore'])
     parser.add_argument('--worker-env-file', type=Path)
     parser.add_argument('--worker-features', default='')
     parser.add_argument('--worker-default-features', action='store_true')
     parser.add_argument('--repo-root', type=Path, default=ROOT)
     parser.add_argument('--bundle', type=Path)
     parser.add_argument('--scope', choices=['all', 'formal', 'ordinary', 'storage', *FORMAL_COMPONENTS], default='all')
+    parser.add_argument('--candidate-shard', choices=ORDINARY_CANDIDATE_SHARDS,
+                        help='build a verified partial candidate shard for parallel ordinary builds')
+    parser.add_argument('--shard-job-name', help='sibling candidate shard job name to await')
+    parser.add_argument('--shard-artifact-name', help='sibling candidate shard artifact name to verify')
+    parser.add_argument('--shard-artifact-prefix',
+                        help='sibling candidate shard artifact prefix (without -<attempt>) to resolve across selective reruns')
+    parser.add_argument('--expected-peer-attempt',
+                        help='verified peer shard producer attempt number resolved by wait-ordinary-candidate-shard')
+    parser.add_argument('--expected-workspace-attempt',
+                        help='backward-compatible alias for --expected-peer-attempt')
+    parser.add_argument('--wait-timeout-seconds', type=int, default=2700,
+                        help='bounded timeout when awaiting sibling candidate shard completion')
     parser.add_argument('--debug-bundle', type=Path)
     parser.add_argument('--endpoint-bundle', type=Path)
     parser.add_argument('--suite', default='ordinary')
@@ -6997,16 +8299,38 @@ def main():
         parser.error('--unit-profile-timings requires --unit-profile-dir')
     if args.unit_profile_dir is not None and (args.action != 'build' or args.scope != 'ordinary'):
         parser.error('--unit-profile-dir requires ordinary build')
+    if args.candidate_shard is not None and (args.action != 'build' or args.scope != 'ordinary'):
+        parser.error('--candidate-shard requires build --scope ordinary')
     if args.parallel_ordinary and (args.action != 'run' or args.suite != 'ordinary' or args.shard is not None):
         parser.error('--parallel-ordinary requires run --suite ordinary without --shard')
-    if args.defer_host_docker_wasm_fixtures and args.action != 'build':
-        parser.error('--defer-host-docker-wasm-fixtures requires build')
+    if args.defer_host_docker_wasm_fixtures and args.action not in ('build', 'merge-ordinary-candidate'):
+        parser.error('--defer-host-docker-wasm-fixtures requires build or merge-ordinary-candidate')
+    if args.defer_host_docker_wasm_fixtures and args.candidate_shard is not None:
+        parser.error('--defer-host-docker-wasm-fixtures cannot be combined with --candidate-shard')
     if args.wasm_fixtures_archive is not None and args.action != 'unpack-ordinary':
         parser.error('--wasm-fixtures-archive requires unpack-ordinary')
     if (args.forbid_docker or args.expected_selection_sha256 is not None) and args.action != 'ordinary-image-preflight':
         parser.error('--forbid-docker and --expected-selection-sha256 require ordinary-image-preflight')
     if args.expected_selection_sha256 is not None and not args.forbid_docker:
         parser.error('--expected-selection-sha256 requires --forbid-docker')
+    if (args.shard_job_name is not None or args.shard_artifact_name is not None
+            or args.shard_artifact_prefix is not None) and args.action != 'wait-ordinary-candidate-shard':
+        parser.error('--shard-job-name and --shard-artifact-* require wait-ordinary-candidate-shard')
+    if (args.expected_peer_attempt is not None or args.expected_workspace_attempt is not None) and args.action != 'merge-ordinary-candidate':
+        parser.error('--expected-peer-attempt and --expected-workspace-attempt require merge-ordinary-candidate')
+    if args.action == 'wait-ordinary-candidate-shard':
+        if not args.shard_job_name or (bool(args.shard_artifact_name) == bool(args.shard_artifact_prefix)):
+            parser.error(
+                'wait-ordinary-candidate-shard requires --shard-job-name and '
+                'exactly one of --shard-artifact-name or --shard-artifact-prefix'
+            )
+        wait_ordinary_candidate_shard(
+            args.shard_job_name, args.shard_artifact_name,
+            artifact_prefix=args.shard_artifact_prefix,
+            github_output=args.github_output,
+            timeout_seconds=args.wait_timeout_seconds,
+        )
+        return
     if args.action == 'warm-ordinary-dependencies':
         if not args.plan:
             parser.error('warm-ordinary-dependencies requires --plan')
@@ -7101,18 +8425,35 @@ def main():
         args.output.write_text(''.join('export ' + key + '=' + shlex.quote(value) + '\n' for key, value in environment.items()))
         args.output.chmod(0o600)
     elif args.action == 'build':
-        profile = (UnitProfile.open(ROOT, args.unit_profile_dir, plan, args.ordinary_partition,
+        profile_partition = args.ordinary_partition or (
+            f'candidate-{args.candidate_shard}' if args.candidate_shard else None
+        )
+        profile = (UnitProfile.open(ROOT, args.unit_profile_dir, plan, profile_partition,
                                     timings=args.unit_profile_timings)
                    if args.unit_profile_dir is not None else None)
         success = False
         try:
             build(args.bundle.resolve(), args.scope, args.cache_state, plan, args.build_diagnostics,
                   args.ordinary_partition, defer_host_docker_wasm_fixtures=args.defer_host_docker_wasm_fixtures,
+                  candidate_shard=args.candidate_shard,
                   **({'unit_profile': profile} if profile is not None else {}))
             success = True
         finally:
             if profile is not None:
                 profile.close(success)
+    elif args.action == 'pack-ordinary-candidate-shard':
+        if not args.output:
+            parser.error('pack-ordinary-candidate-shard requires --output')
+        pack_ordinary_candidate_shard(args.bundle.resolve(), args.output, plan)
+    elif args.action == 'merge-ordinary-candidate':
+        if not args.input_archive:
+            parser.error('merge-ordinary-candidate requires --input-archive')
+        merge_ordinary_candidate_shards(
+            args.bundle.resolve(), args.input_archive, plan,
+            defer_host_docker_wasm_fixtures=args.defer_host_docker_wasm_fixtures,
+            expected_peer_attempt=args.expected_peer_attempt,
+            expected_workspace_attempt=args.expected_workspace_attempt,
+        )
     elif args.action == 'merge-formal':
         if not args.debug_bundle or not args.endpoint_bundle:
             parser.error('merge-formal requires --debug-bundle and --endpoint-bundle')

@@ -23,9 +23,9 @@ use super::World;
 pub(in crate::world) mod factory_depreciation;
 use oasis7_agent_api::world_action::ResourceKind;
 
-const FACTORY_BUILD_DECISION_EMIT_KIND: &str = "economy.factory_build_decision";
-const RECIPE_EXECUTION_PLAN_EMIT_KIND: &str = "economy.recipe_execution_plan";
-const PRODUCT_VALIDATION_EMIT_KIND: &str = "economy.product_validation";
+pub(super) const FACTORY_BUILD_DECISION_EMIT_KIND: &str = "economy.factory_build_decision";
+pub(super) const RECIPE_EXECUTION_PLAN_EMIT_KIND: &str = "economy.recipe_execution_plan";
+pub(super) const PRODUCT_VALIDATION_EMIT_KIND: &str = "economy.product_validation";
 const SURVIVAL_KEYWORDS: &[&str] = &[
     "survival",
     "lifeline",
@@ -65,12 +65,12 @@ pub(super) enum ProductionQueuePriority {
 }
 
 #[derive(Debug, Clone, Serialize)]
-struct ProductValidationModuleCallRequest {
-    product_id: String,
-    stack: MaterialStack,
-    deterministic_seed: u64,
-    kind: String,
-    amount: i64,
+pub(super) struct ProductValidationModuleCallRequest {
+    pub(super) product_id: String,
+    pub(super) stack: MaterialStack,
+    pub(super) deterministic_seed: u64,
+    pub(super) kind: String,
+    pub(super) amount: i64,
 }
 
 #[expect(
@@ -80,6 +80,28 @@ struct ProductValidationModuleCallRequest {
 pub(super) enum EconomyActionResolution {
     Resolved(Action),
     Rejected(RejectReason),
+}
+
+pub(super) fn decode_emit<T: DeserializeOwned>(
+    output: &ModuleOutput,
+    expected_emit_kind: &str,
+) -> Result<T, String> {
+    let mut matches = output
+        .emits
+        .iter()
+        .filter(|emit| emit.kind == expected_emit_kind);
+    let Some(first) = matches.next() else {
+        return Err(format!(
+            "missing {expected_emit_kind} emit in module output"
+        ));
+    };
+    if matches.next().is_some() {
+        return Err(format!(
+            "multiple {expected_emit_kind} emits in module output"
+        ));
+    }
+    serde_json::from_value(first.payload.clone())
+        .map_err(|err| format!("decode {expected_emit_kind} failed: {err}"))
 }
 
 impl World {
@@ -359,7 +381,10 @@ impl World {
     }
 
     #[cfg(test)]
-    fn prepare_due_economy_event_bodies_at(&self, now: super::super::WorldTime) -> Vec<WorldEventBody> {
+    fn prepare_due_economy_event_bodies_at(
+        &self,
+        now: super::super::WorldTime,
+    ) -> Vec<WorldEventBody> {
         let mut due_builds: Vec<_> = self
             .state
             .pending_factory_builds
@@ -409,7 +434,9 @@ impl World {
 
         bodies.reserve(due_recipes.len());
         for job in due_recipes {
-            if let super::industrial_completion::IndustrialCompletionGuard::Blocked(body) = self.industrial_completion_guard(&job) {
+            if let super::industrial_completion::IndustrialCompletionGuard::Blocked(body) =
+                self.industrial_completion_guard(&job)
+            {
                 bodies.extend(body.map(|body| *body));
                 continue;
             }
@@ -789,57 +816,24 @@ impl World {
         &self,
         job: &super::super::RecipeJobState,
     ) -> ProductionQueuePriority {
-        let mut tokens = vec![job.recipe_id.to_ascii_lowercase()];
-        tokens.extend(
-            job.produce
-                .iter()
-                .map(|stack| stack.kind.to_ascii_lowercase()),
-        );
-        tokens.extend(
-            job.byproducts
-                .iter()
-                .map(|stack| stack.kind.to_ascii_lowercase()),
-        );
-        let baseline = self
-            .production_priority_from_recipe_role_tags(job)
-            .unwrap_or_else(|| {
-                production_priority_from_tokens(
-                    &tokens,
-                    self.is_electricity_critical(),
-                    self.is_hardware_parts_critical(),
-                    ProductionQueuePriority::Scale,
-                )
-            });
-        if self.is_bottleneck_pressure_active(&job.bottleneck_tags) {
-            return bump_recipe_priority_under_bottleneck(baseline);
-        }
-        baseline
-    }
-
-    fn production_priority_from_recipe_role_tags(
-        &self,
-        job: &super::super::RecipeJobState,
-    ) -> Option<ProductionQueuePriority> {
-        job.produce
+        let role = job
+            .produce
             .iter()
-            .chain(job.byproducts.iter())
-            .filter_map(|stack| self.product_profile(stack.kind.as_str()))
-            .filter_map(|profile| production_priority_from_role_tag(profile.role_tag.as_str()))
-            .min()
-    }
-
-    fn is_electricity_critical(&self) -> bool {
-        self.resource_balance(ResourceKind::Electricity) <= CRITICAL_ELECTRICITY_FLOOR
-    }
-
-    fn is_hardware_parts_critical(&self) -> bool {
-        self.material_balance("hardware_part") <= CRITICAL_HARDWARE_PART_FLOOR
-    }
-
-    fn is_bottleneck_pressure_active(&self, bottleneck_tags: &[String]) -> bool {
-        bottleneck_tags.iter().any(|tag| {
-            self.total_material_balance(tag.as_str()) <= bottleneck_low_stock_threshold(tag)
-        })
+            .chain(&job.byproducts)
+            .filter_map(|stack| self.product_profile(&stack.kind))
+            .filter_map(|profile| production_priority_from_role_tag(&profile.role_tag))
+            .min();
+        let pressure = job
+            .bottleneck_tags
+            .iter()
+            .any(|tag| self.total_material_balance(tag) <= bottleneck_low_stock_threshold(tag));
+        recipe_priority(
+            job,
+            role,
+            self.resource_balance(ResourceKind::Electricity),
+            self.material_balance("hardware_part"),
+            pressure,
+        )
     }
 
     fn total_material_balance(&self, material_kind: &str) -> i64 {
@@ -897,16 +891,18 @@ impl World {
         self.module_registry
             .active
             .keys()
-            .find(|module_id| {
-                module_id.contains(".product.")
-                    && module_id
-                        .strip_suffix(product_kind)
-                        .is_some_and(|prefix| prefix.ends_with('.'))
-            })
+            .find(|id| Self::product_module_matches(id, product_kind))
             .map(String::as_str)
     }
 
-    fn builtin_product_module_for_kind(product_kind: &str) -> Option<&'static str> {
+    pub(super) fn product_module_matches(id: &str, product_kind: &str) -> bool {
+        id.contains(".product.")
+            && id
+                .strip_suffix(product_kind)
+                .is_some_and(|prefix| prefix.ends_with('.'))
+    }
+
+    pub(super) fn builtin_product_module_for_kind(product_kind: &str) -> Option<&'static str> {
         match product_kind {
             "iron_ingot" => Some(M4_PRODUCT_IRON_INGOT_MODULE_ID),
             "alloy_plate" => Some(M4_PRODUCT_ALLOY_PLATE_MODULE_ID),
@@ -995,34 +991,9 @@ impl World {
         output: &ModuleOutput,
         expected_emit_kind: &str,
     ) -> Result<T, WorldError> {
-        let mut payload = None;
-        for emit in &output.emits {
-            if emit.kind != expected_emit_kind {
-                continue;
-            }
-            if payload.is_some() {
-                return self.economy_module_output_invalid(
-                    module_id,
-                    trace_id,
-                    format!("multiple {expected_emit_kind} emits in module output"),
-                );
-            }
-            payload = Some(emit.payload.clone());
-        }
-        let Some(payload) = payload else {
-            return self.economy_module_output_invalid(
-                module_id,
-                trace_id,
-                format!("missing {expected_emit_kind} emit in module output"),
-            );
-        };
-        match serde_json::from_value(payload) {
-            Ok(parsed) => Ok(parsed),
-            Err(err) => self.economy_module_output_invalid(
-                module_id,
-                trace_id,
-                format!("decode {expected_emit_kind} failed: {err}"),
-            ),
+        match decode_emit(output, expected_emit_kind) {
+            Ok(value) => Ok(value),
+            Err(detail) => self.economy_module_output_invalid(module_id, trace_id, detail),
         }
     }
 
@@ -1067,14 +1038,7 @@ pub(super) fn factory_build_priority(
     hardware: i64,
 ) -> ProductionQueuePriority {
     production_priority_from_keywords(
-        |keyword| {
-            factory_priority_tokens(spec).any(|token| {
-                token
-                    .as_bytes()
-                    .windows(keyword.len())
-                    .any(|window| window.eq_ignore_ascii_case(keyword.as_bytes()))
-            })
-        },
+        |keyword| priority_match(factory_priority_tokens(spec), keyword),
         electricity <= CRITICAL_ELECTRICITY_FLOOR,
         hardware <= CRITICAL_HARDWARE_PART_FLOOR,
         ProductionQueuePriority::Expansion,
@@ -1093,6 +1057,20 @@ pub(super) fn charge_factory_build_priority<C: FnMut() -> bool>(
     spec: &oasis7_wasm_abi::FactoryModuleSpec,
     ctx: &mut oasis7_world_state::control_page_cbor::ControlPageContext<'_, C>,
 ) -> Result<(), oasis7_world_state::control_page_cbor::ControlPageError> {
+    charge_priority_tokens(factory_priority_tokens(spec), ctx)
+}
+
+pub(super) fn charge_recipe_priority<C: FnMut() -> bool>(
+    job: &crate::RecipeJobState,
+    ctx: &mut oasis7_world_state::control_page_cbor::ControlPageContext<'_, C>,
+) -> Result<(), oasis7_world_state::control_page_cbor::ControlPageError> {
+    charge_priority_tokens(recipe_priority_tokens(job), ctx)
+}
+
+fn charge_priority_tokens<'a, C: FnMut() -> bool>(
+    tokens: impl Iterator<Item = &'a str>,
+    ctx: &mut oasis7_world_state::control_page_cbor::ControlPageContext<'_, C>,
+) -> Result<(), oasis7_world_state::control_page_cbor::ControlPageError> {
     // A keyword try can scan all tokens and every possible start byte. Charge
     // all branches even when a preceding match takes the short path.
     const KEYWORDS: usize = SURVIVAL_KEYWORDS.len()
@@ -1109,8 +1087,8 @@ pub(super) fn charge_factory_build_priority<C: FnMut() -> bool>(
         .chain(std::iter::once(&"repair"))
         .map(|keyword| keyword.len() as u64)
         .sum();
-    ctx.charge_work(spec.tags.len() as u64 + 2, 0)?;
-    for token in factory_priority_tokens(spec) {
+    for token in tokens {
+        ctx.charge_work(1, 0)?;
         let starts = (token.len() as u64).saturating_add(1);
         ctx.charge_work(
             starts.saturating_mul(KEYWORDS as u64),
@@ -1120,18 +1098,44 @@ pub(super) fn charge_factory_build_priority<C: FnMut() -> bool>(
     Ok(())
 }
 
-fn production_priority_from_tokens(
-    tokens: &[String],
-    electricity_critical: bool,
-    hardware_critical: bool,
-    default_priority: ProductionQueuePriority,
-) -> ProductionQueuePriority {
-    production_priority_from_keywords(
-        |keyword| tokens.iter().any(|token| token.contains(keyword)),
-        electricity_critical,
-        hardware_critical,
-        default_priority,
+fn recipe_priority_tokens(job: &crate::RecipeJobState) -> impl Iterator<Item = &str> {
+    std::iter::once(job.recipe_id.as_str()).chain(
+        job.produce
+            .iter()
+            .chain(&job.byproducts)
+            .map(|stack| stack.kind.as_str()),
     )
+}
+
+pub(super) fn recipe_priority(
+    job: &crate::RecipeJobState,
+    role: Option<ProductionQueuePriority>,
+    electricity: i64,
+    hardware: i64,
+    pressure: bool,
+) -> ProductionQueuePriority {
+    let baseline = role.unwrap_or_else(|| {
+        production_priority_from_keywords(
+            |keyword| priority_match(recipe_priority_tokens(job), keyword),
+            electricity <= CRITICAL_ELECTRICITY_FLOOR,
+            hardware <= CRITICAL_HARDWARE_PART_FLOOR,
+            ProductionQueuePriority::Scale,
+        )
+    });
+    if pressure {
+        bump_recipe_priority_under_bottleneck(baseline)
+    } else {
+        baseline
+    }
+}
+
+fn priority_match<'a>(mut tokens: impl Iterator<Item = &'a str>, keyword: &str) -> bool {
+    tokens.any(|token| {
+        token
+            .as_bytes()
+            .windows(keyword.len())
+            .any(|w| w.eq_ignore_ascii_case(keyword.as_bytes()))
+    })
 }
 
 fn production_priority_from_keywords(
@@ -1172,19 +1176,22 @@ fn bump_recipe_priority_under_bottleneck(
     }
 }
 
-fn bottleneck_low_stock_threshold(tag: &str) -> i64 {
+pub(super) fn bottleneck_low_stock_threshold(tag: &str) -> i64 {
     BOTTLENECK_LOW_STOCK_THRESHOLDS
         .iter()
         .find_map(|(kind, threshold)| (*kind == tag).then_some(*threshold))
         .unwrap_or(4)
 }
 
-fn production_priority_from_role_tag(role_tag: &str) -> Option<ProductionQueuePriority> {
-    match role_tag.trim().to_ascii_lowercase().as_str() {
-        "survival" => Some(ProductionQueuePriority::Survival),
-        "energy" => Some(ProductionQueuePriority::Energy),
-        "scale" => Some(ProductionQueuePriority::Scale),
-        "explore" | "governance" => Some(ProductionQueuePriority::Expansion),
-        _ => None,
-    }
+pub(super) fn production_priority_from_role_tag(role_tag: &str) -> Option<ProductionQueuePriority> {
+    use ProductionQueuePriority::*;
+    [
+        ("survival", Survival),
+        ("energy", Energy),
+        ("scale", Scale),
+        ("explore", Expansion),
+        ("governance", Expansion),
+    ]
+    .into_iter()
+    .find_map(|(tag, p)| role_tag.trim().eq_ignore_ascii_case(tag).then_some(p))
 }

@@ -414,6 +414,29 @@ where
         )
     }
 
+    pub(super) fn publish_safe_refusal(
+        &mut self,
+        front: &FrontData,
+        reason: &str,
+        maximum: usize,
+    ) -> Result<super::PublishedActionResult, PagedActionError> {
+        self.publish_rule_rejection(
+            front,
+            |frame| {
+                frame.prepare_outcome(
+                    front,
+                    DomainEventParts::ActionRejected {
+                        action_id: front.original.id,
+                        reason: RejectReasonParts::RuleDenied {
+                            notes: TickTextList::Texts(&[reason]),
+                        },
+                    },
+                    maximum,
+                )
+            },
+            maximum,
+        )
+    }
     pub(super) fn prepare_rule_denied<'front>(
         &mut self,
         front: &'front FrontData,

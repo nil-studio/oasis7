@@ -885,9 +885,18 @@ def full_regression_cache_token_steps(job):
         ('Cache pinned Trunk release archive', 'restore', 'trunk'),
         ('Save trusted cache sentinel', 'save', 'sentinel'),
     ]
-    found = []
+    found, dependency = [], []
     for step in re.findall(r'^      - .*?(?=^      - |\Z)', steps, re.M | re.S):
         if 'GH_TOKEN:' not in step:
+            continue
+        if 'id: full-dependencies' in step:
+            # Pin the complete adjacent installer and writer from #9407, including the core-only token and save guard.
+            installer = '      - name: Install Full dependency admission\n'
+            assert not dependency and steps.count(installer) == 1
+            block = steps[steps.index(installer):steps.index(step) + len(step)]
+            assert hashlib.sha256(block.encode()).hexdigest() == '8df12c28a539f9c19a5a692dccb2c1c1e521b52b47fb428e0f2cffa35e3398d2'
+            assert "        shard:\n          - core\n          - support\n          - wasmtime\n" in header and "      OASIS7_FULL_SHARD: ${{ matrix.shard }}\n" in header
+            dependency.append(step)
             continue
         assert step.count('GH_TOKEN:') == step.count(token) == 1 and step.count(action) == 1
         assert action + '        env:\n' + token + '        with:\n' in step
@@ -897,8 +906,8 @@ def full_regression_cache_token_steps(job):
         assert len(name) == len(operation) == len(role) == 1
         found.append(((name[0], operation[0], role[0]), step))
     assert [entry for entry, _ in found] == exact_roles
-    assert job.count('GH_TOKEN:') == len(exact_roles)
-    return [step for _, step in found]
+    assert job.count('GH_TOKEN:') == len(exact_roles) + len(dependency)
+    return [step for _, step in found] + dependency
 
 class Workflow(unittest.TestCase):
     def test_full_cache_admission_tokens_are_limited_to_original_roles(self):
@@ -1876,7 +1885,7 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
         without_admitted_uploads = without_admitted_uploads.replace(admission, '', 1)
         full_wf_jobs = full_jobs()
         for step in full_regression_cache_token_steps(full_wf_jobs['full-regression']):
-            without_admitted_uploads = without_admitted_uploads.replace(step, step.replace('          GH_TOKEN: ${{ github.token }}\n', '', 1), 1)
+            without_admitted_uploads = without_admitted_uploads.replace(step, step.replace('          GH_TOKEN: ${{ github.token }}\n', '', 1).replace("          GH_TOKEN: ${{ matrix.shard == 'core' && github.token || '' }}\n", '', 1), 1)
         full_reg_digests = {}
         for job_name in ('full-regression-provider', 'full-regression-builtins', 'full-regression', 'candidate-full-regression-provider', 'candidate-full-regression-builtins', 'candidate-full-regression'):
             if job_name in full_wf_jobs and '    container:' in full_wf_jobs[job_name].split('    steps:\n', 1)[0]:

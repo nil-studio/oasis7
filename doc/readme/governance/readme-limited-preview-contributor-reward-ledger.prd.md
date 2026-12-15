@@ -34,17 +34,17 @@
   2. Flow-LTRL-002: `producer 审阅逐条 recommended band -> 标记 approved/rejected/deferred -> 对普通 merged PR 默认按 <=150 OC 审批；若超过则补 exceptional case note -> 输出 round summary`
   3. Flow-LTRL-003: `execution owner 根据 approved rows 准备发放 -> producer 先按 actual-value review 确认最终档位/金额 -> 回填 actual amount / distribution ref -> 标记 distributed`
   4. Flow-LTRL-004: `本轮关闭 -> 记录 unresolved items / next action -> 归档供 future governance review`
-  5. Flow-LTRL-005: `某条贡献来自 GitHub PR -> 从 PR reward intake block 读取 Reward Account / evidence link -> 生成或补齐 ledger row -> 再进入 producer review`
-  6. Flow-LTRL-006: `运行导入脚本 -> 若结果为 ready 则生成 draft row；若为 deferred 则生成 deferred row；若为 no_reward_review_requested 则不建 row`
-  7. Flow-LTRL-007: `进入一轮 merged PR 奖励复核 -> 按 merged 时间窗运行 round scan -> 保留窗口级 status_counts 与逐条来源 -> 再把 ready/deferred 行导入本轮 ledger`
+  5. Flow-LTRL-005: `某条贡献来自 GitHub PR -> 从 PR 描述的显式 opt-in Reward Review Intake 区块读取 Reward Account / evidence link -> 生成或补齐 ledger row -> 再进入 producer review`
+  6. Flow-LTRL-006: `liveops 按四态规则核验（原导入脚本已于 #7446 退役） -> 若结果为 ready 则生成 draft row；若为 deferred 则生成 deferred row；若为 no_reward_review_requested/invalid_intake 则不建 row`
+  7. Flow-LTRL-007: `进入一轮 merged PR 奖励复核 -> 按固定 merged 时间窗检索已合入 PR 并复用四态规则归类 -> 保留窗口级统计与逐条来源 -> 再把 ready/deferred 行录入本轮 ledger`
 - Functional Specification Matrix:
 | 功能点 | 字段定义 | 动作行为 | 状态转换 | 计算规则 | 权限逻辑 |
 | --- | --- | --- | --- | --- | --- |
 | Round Meta | `round_id`、`candidate_id`、`window`、`status`、`owner_role` | 初始化本轮 ledger 头部信息 | `planned -> draft -> under_review -> closed` | 每轮只能有 1 个主 ledger | `liveops_community` 维护 |
 | Ledger Row | `ledger_id`、`contributor`、`reward_account`、`source_link`、`contribution_type`、`total_score`、`recommended_band` | 逐条录入真实贡献 | `captured -> reviewed` | 同 contributor 可多条，但 `ledger_id` 必须唯一 | `liveops_community` 维护 |
-| PR Intake Import | `reward_review_request`、`reward_account`、`evidence_link` | 从 GitHub PR reward intake block 导入或补齐执行字段 | `deleted -> submitted -> imported -> reviewed` | 仅当 source type=`PR` 且作者保留该区块并主动申请 reward review 时使用；raw `public key` 不进入名称层 | `liveops_community` 导入 |
-| PR Import Script | `import_status`、`missing_fields`、`validation_error`、`ledger_row` | 解析 PR body 并输出 ledger-ready 结果 | `parsed -> ready/deferred/no_reward_review_requested/invalid_intake` | `Request reward review` 必须显式为 `yes`；未请求或 intake 无效时不建 row | `liveops_community` 执行 |
-| Merged PR Round Scan | `merged_after`、`merged_before`、`entry.pr_number`、`entry.merged_at`、`entry.import_status`、`status_counts`、`ledger_draft_md`、`ledger_csv` | 批量扫描一轮 merged PR 的 reward intake，并输出 ledger 候选 | `window_selected -> scanned -> triaged -> imported` | round scan 只能复用单 PR import contract；`ready/deferred` 才能推进到 ledger，`no_reward_review_requested/invalid_intake` 仅保留在报告；draft 导出不能擅自填 producer/distribution 字段 | `liveops_community` 执行 |
+| PR Intake Import | `reward_review_request`、`reward_account`、`evidence_link` | 从 GitHub PR 显式 opt-in `Reward Review Intake` 区块提取或补齐执行字段 | `omitted -> submitted -> imported -> reviewed` | 仅当 source type=`PR` 且作者按操作包 §3.1 显式附带该区块并申请 reward review 时使用；raw `public key` 不进入名称层 | `liveops_community` 核验导入 |
+| PR Intake Triage | `import_status`、`missing_fields`、`validation_error`、`ledger_row` | 核验 PR body 并归类四态结果（原自动导入脚本已于 `#7446` 退役） | `checked -> ready/deferred/no_reward_review_requested/invalid_intake` | `Request reward review` 必须显式为 `yes`；未请求或 intake 无效时不建 row | `liveops_community` 执行 |
+| Merged PR Window Triage | `merged_after`、`merged_before`、`entry.pr_number`、`entry.merged_at`、`entry.import_status`、`status_counts` | 按固定 merged 时间窗批量核验 merged PR 的 reward intake 并筛选候选（原扫描脚本已于 `#7446` 退役） | `window_selected -> triaged -> imported` | 批量分拣必须复用单 PR 四态合同；仅 `ready/deferred` 可推进到 ledger，`no_reward_review_requested/invalid_intake` 仅保留在分拣记录；草稿不得擅自预填 producer/distribution 字段 | `liveops_community` 执行 |
 | Producer Review | `review_status`、`producer_decision`、`approval_id`、`exceptional_case_note`、`actual_value_note` | 审阅并批准/拒绝/延后 | `reviewed -> approved/rejected/deferred` | 缺证据默认不得批准；普通 merged PR 默认 ceiling `<=150 OC`，若超过则必须记录 exceptional reason；进入待发放前仍可按实际增量价值下调档位与金额 | `producer_system_designer` 决策 |
 | Distribution Closure | `actual_amount`、`distribution_ref`、`distribution_date` | 回填真实执行引用 | `approved -> distributed` | 未执行前允许留空；执行后必须补全 | execution owner 回填 |
 | Round Summary | `band_totals`、`approved_rows`、`distributed_rows`、`unresolved_items` | 输出本轮汇总与遗留事项 | `draft -> summarized -> archived` | 汇总值按 ledger rows 聚合 | `liveops_community` 汇总，producer 审核 |
@@ -54,10 +54,10 @@
   - AC-3: 任何 `approved` row 在后续实际发放后都必须回填 `Approval ID / Actual Amount / Distribution Ref`。
   - AC-4: 模板必须允许 `rejected / deferred / distributed / archived` 等状态，而不是只记录“建议发放”。
   - AC-5: 模板不得包含任何固定 token/point 汇率、公开营销文案或 `play-to-earn` 叙事。
-  - AC-6: 若 row 来源是 GitHub PR，ledger 必须能回溯到 PR intake block 里的 `Reward Account`，或显式记录为何改为 `deferred`。
-  - AC-7: 仓库必须提供可执行导入脚本，至少支持 `--body-file` 离线解析，并在脚本输出里显式返回 `ready / deferred / no_reward_review_requested / invalid_intake`。
-  - AC-8: 若某轮 ledger 以 merged GitHub PR 为主要来源，仓库必须提供按 merged 时间窗批量扫描的脚本入口，输出窗口级 `status_counts` 与逐条 `pr_number / merged_at / source_link / import_status`，并保持与单 PR import 相同的状态 contract。
-  - AC-9: merged PR round scan 必须支持直接导出 `ledger-draft-md` 与 `ledger-csv`；导出只自动填充 `ready/deferred` 的 PR 来源行和 round meta 占位，不得擅自补 producer decision、approval ID 或 distribution closure。
+  - AC-6: 若 row 来源是 GitHub PR，ledger 必须能回溯到 PR 描述显式 opt-in `Reward Review Intake` 区块（模板见操作包 §3.1）里的 `Reward Account`，或显式记录为何改为 `deferred`/经获准渠道后补。
+  - AC-7: 单 PR 来源核验必须显式区分 `ready / deferred / no_reward_review_requested / invalid_intake` 四态（原自动导入脚本已于 `#7446` 退役，现由 `liveops_community` 按同一四态合同核验）。
+  - AC-8: 若某轮 ledger 以 merged GitHub PR 为主要来源，分拣记录必须限定明确 merged 时间窗，记录窗口级 `status_counts` 与逐条 `pr_number / merged_at / source_link / import_status`，并保持与单 PR 核验相同的四态合同（原批量扫描脚本已于 `#7446` 退役）。
+  - AC-9: merged PR 草稿整理（无论 Markdown 或 CSV 视图）只纳入 `ready/deferred` 的 PR 来源行和 round meta 占位，不得擅自预填 producer decision、approval ID 或 distribution closure。
   - AC-10: 若某条普通 merged PR row 的 `Actual Amount` 高于 `150 OC`，approval summary 和 row notes 都必须显式写明 exceptional case 理由；`1500 OC` 不得在没有该说明时直接进入待发放状态。
   - AC-11: 若 producer 认为某条 planned grant 高于其实际增量价值，必须在 distribution 前先下调 `Recommended Band` 或 `Actual Amount`，并在 approval summary / row notes 中留下 actual-value review 理由。
 - Non-Goals:
@@ -77,8 +77,7 @@
   - `doc/readme/governance/readme-limited-preview-contributor-reward-pack.md`
   - `doc/readme/governance/readme-limited-preview-invite-pack-2026-03-22.md`
   - `doc/p2p/token/mainchain-token-genesis-and-contributor-reward.prd.md`
-  - `scripts/readme-reward-pr-intake-import.py`
-  - `scripts/readme-reward-pr-intake-round-scan.py`
+  - 原 `scripts/readme-reward-pr-intake-import.py` 与 `scripts/readme-reward-pr-intake-round-scan.py`（已退役）
 - Edge Cases & Error Handling:
   - 同一贡献被多人重复提交：先核真实归属与独立成果，再保留一个计分主项及其余不可变来源/duplicate关联；first-submit不能抢归属，不能删除原intake或已存在的决定/发放。具体见下文主记录合同。
   - 同一 contributor 有多条有效贡献：允许多行，但每行必须独立 `Ledger ID`。
@@ -86,8 +85,8 @@
   - producer 若批准某条普通 merged PR 高于 `150 OC`，但没有留下 exceptional case note：该 row 必须退回 `under_review`，不得继续进入待发放列表。
   - 某条 row 在文档里先写了 planned grant，但 producer 复核后认为实际价值偏低：必须先改回更低档位或金额，并保留“为何下调”的审计说明；不得带着旧计划值直接执行。
   - 没有链上 reward account：允许先 `deferred`，不得跳过账户字段直接执行。
-  - PR 来源且已删除 reward intake block：视为未申请 reward review；若后续要进入台账，必须补齐 `Reward Account` 并保留 approved follow-up 记录，否则不进入 producer 审批。
-  - PR 来源且 intake block 保留但 `Request reward review` 不是显式 `yes`：导入脚本返回 `invalid_intake`，liveops 需先纠正 PR body，再决定是否入账。
+  - PR 来源且未附带 reward intake 申请块（默认 PR 模板已移除该可选块）：视为未申请 reward review；若后续要进入台账，必须补齐 `Reward Account` 并保留 approved follow-up 记录，否则不进入 producer 审批。
+  - PR 来源且附带 intake 申请块但 `Request reward review` 不是显式 `yes`：按 `invalid_intake` 处理（原自动导入脚本已于 `#7446` 退役，现由 liveops 人工核验并先纠正 PR body），再决定是否入账。
   - 若只拿到 raw `public key` 或账户派生材料，必须先收口为 `Reward Account`，不得把 raw `public key` 直接作为台账名称层字段。
   - 证据链接失效：未批准候选的当前处理退回 `draft` 或 `deferred`，不得进入正式批准；已批准或已发放的历史不覆盖，按下文合同追加当前失效/暂停/复核与原件恢复。
   - round scan 未限定 merged 时间窗：该结果只能算 ad hoc exploration，不得直接当作本轮正式 ledger import。

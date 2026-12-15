@@ -387,8 +387,8 @@ fn strict_paid_cleanup_catalog_preserves_signed_request_and_rejects_old_packets(
 #[test]
 fn native_catalog_dispatch_uses_one_complete_paid_root_without_fallback() {
     use crate::consensus_action_wire::{
-        CleanupPayloadEnvelopeV1, ConsensusActionPayloadBody, ConsensusActionPayloadEnvelope,
-        IgnoredSidePayloadV1, decode_paid_native_catalog_v1,
+        ConsensusActionPayloadBody, ConsensusActionPayloadEnvelope, IgnoredSidePayloadV1,
+        NativeCatalogEnvelopeV1, decode_paid_native_catalog_v1,
     };
     use oasis7_agent_api::world_action::Action;
     use oasis7_proto::{
@@ -417,7 +417,7 @@ fn native_catalog_dispatch_uses_one_complete_paid_root_without_fallback() {
 
     let pool = MemoryBudget::new(16 << 20, 0).unwrap();
     let (lookup, _, _) = fixture();
-    let cleanup: CleanupPayloadEnvelopeV1 = ConsensusActionPayloadEnvelope {
+    let cleanup: NativeCatalogEnvelopeV1 = ConsensusActionPayloadEnvelope {
         version: 1,
         gameplay_submission_origin: None,
         auth: None,
@@ -425,11 +425,21 @@ fn native_catalog_dispatch_uses_one_complete_paid_root_without_fallback() {
             request: lookup.submitted,
         },
     };
-    let runtime = CleanupPayloadEnvelopeV1::from_runtime_action(Action::MoveAgent {
+    let runtime = NativeCatalogEnvelopeV1::from_runtime_action(Action::MoveAgent {
         agent_id: "catalog-agent".into(),
         to: oasis7_agent_api::world_action::GeoPos::new(1, 2, 3),
     });
-    for envelope in [&cleanup, &runtime] {
+    let mut legacy: NativeCatalogEnvelopeV1 = ConsensusActionPayloadEnvelope {
+        version: 1,
+        gameplay_submission_origin: None,
+        auth: None,
+        body: ConsensusActionPayloadBody::WorldServiceIntent {
+            request: <crate::world_service::SubmitIntentRequest<
+                crate::legacy_world_service::WorldServicePayloadV1,
+            > as crate::action_seed::ActionSeedDecode>::minimal_seed_fixture(),
+        },
+    };
+    for envelope in [&cleanup, &runtime, &legacy] {
         let bytes = encode_canonical_cbor(envelope).unwrap();
         let charged = raw(&pool, &bytes);
         let mut allowance = work();
@@ -462,13 +472,21 @@ fn native_catalog_dispatch_uses_one_complete_paid_root_without_fallback() {
     }
 
     let simulator =
-        CleanupPayloadEnvelopeV1::from_simulator_action(IgnoredSidePayloadV1, IgnoredSidePayloadV1);
+        NativeCatalogEnvelopeV1::from_simulator_action(IgnoredSidePayloadV1, IgnoredSidePayloadV1);
     let mut malformed_cleanup = serde_json::to_value(&cleanup).unwrap();
     malformed_cleanup["body"]["data"]["request"]["original"]["request"]["signer_nonce"] =
         serde_json::json!("01");
     let mut wrong_tag = serde_json::to_value(&runtime).unwrap();
     wrong_tag["body"]["type"] = serde_json::json!("world_cleanup_v2");
+    let mut extra = serde_json::to_value(&legacy).unwrap();
+    let mut origin = extra.clone();
+    extra["auth"] = serde_json::Value::Null;
+    origin["gameplay_submission_origin"] = serde_json::Value::Null;
+    legacy.version = 2;
     for bytes in [
+        encode_canonical_cbor(&legacy).unwrap(),
+        encode_canonical_cbor(&extra).unwrap(),
+        encode_canonical_cbor(&origin).unwrap(),
         encode_canonical_cbor(&simulator).unwrap(),
         encode_canonical_cbor(&wrong_tag).unwrap(),
         encode_canonical_cbor(&malformed_cleanup).unwrap(),

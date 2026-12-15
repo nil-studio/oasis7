@@ -60,6 +60,7 @@ fn prefix<'a, 'b>(
     earlier: &'b [&'b ReservedValue<PaidSessionAuthorityStep<'a>>],
 ) -> SessionAuthorityPrefix<'a, 'b> {
     SessionAuthorityPrefix {
+        spends: &[],
         registry,
         earlier,
         world: WORLD,
@@ -201,6 +202,7 @@ fn stage_s1_sparse_history_composes_with_command_closure_and_indexed_link() {
     audit.receipt_id = "embedded-unchanged".into();
     let proposal = [("receipt", &audit)];
     let commands = MixedCommandAuthorizationOverlay {
+        safe_alternatives: &[],
         grants: &[],
         nonces: &[],
         budgets: &[],

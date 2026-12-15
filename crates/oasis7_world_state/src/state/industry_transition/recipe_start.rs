@@ -448,6 +448,30 @@ pub(super) fn plan_recipe_inputs<'a, 'view, S: RecipeStartSource<'view>>(
     })
 }
 
+/// Material and path plan only. The Tick writer separately qualifies the
+/// emergency service and debits its restricted balance instead of Actor stock.
+pub fn plan_restricted_recipe_inputs<'a, 'view, S: RecipeStartSource<'view>>(
+    request: RecipeStart<'a>,
+    now: WorldTime,
+    source: &mut S,
+) -> Result<RecipeStartPlan<'a, S::Reservation>, RecipeStartError<'a, 'view, S::Error>> {
+    if request.emergency_power_obligation.is_none() {
+        return Err(Rejection::Emergency.into());
+    }
+    let inputs = plan_recipe_inputs(request, now, source)?;
+    let electricity = source
+        .electricity(inputs.payer)
+        .map_err(RecipeStartError::Source)?
+        .ok_or(Rejection::PayerAbsent(request.job_id, inputs.payer))?;
+    Ok(RecipeStartPlan {
+        request,
+        payer: inputs.payer,
+        electricity,
+        active_jobs: inputs.active_jobs,
+        started_at: now,
+        inputs,
+    })
+}
 /// Prepare ordinary electricity, activity and material/path changes without
 /// materializing a state graph. Emergency power uses the separate Hot authority.
 pub fn plan_recipe_start<'a, 'view, S: RecipeStartSource<'view>>(

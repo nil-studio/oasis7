@@ -96,6 +96,9 @@ mod effect_publication;
 // dark: #8600 — ordinary Tick paid Rule worker integration.
 #[allow(dead_code)]
 mod paid_rule_worker;
+// dark: #9169, scoped candidate accounting before full host integration.
+#[allow(dead_code)]
+mod paid_rule_budget_scope;
 // dark: #8344 — the sole paged Effects owner consumes this private stage.
 mod effect_event_stage;
 #[cfg(test)]
@@ -1138,6 +1141,9 @@ mod incremental_scheduler_controls;
 mod incremental_module_instance_tests;
 
 mod paged_actions;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "paged_stage_s1_batch.rs"]
+pub mod stage_s1_batch;
 #[cfg(not(target_arch = "wasm32"))]
 pub use paged_actions::StageS1SessionAuthorityLoan;
 pub use paged_actions::{

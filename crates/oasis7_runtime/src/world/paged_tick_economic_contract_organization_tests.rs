@@ -9,10 +9,13 @@ use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
 use oasis7_world_state::world_rules::economic_contract_terms_hash;
 use std::{path::Path, sync::atomic::AtomicBool};
 
-#[test]
-fn selected_contract_settlement_consumes_an_actual_paid_activity_registration() {
+pub(in super::super::super) fn activity_registration() -> (World, WorldRuleCommandV1) {
+    register_source(bound_source(false))
+}
+
+fn register_source(mut source: World) -> (World, WorldRuleCommandV1) {
     const APPROVAL: &str = "native-contract-registration-approval";
-    let mut source = bound_source(false);
+
     let rules = source.state.world_rules.as_mut().unwrap();
     let registration = rules
         .organization_continuity
@@ -56,6 +59,12 @@ fn selected_contract_settlement_consumes_an_actual_paid_activity_registration() 
             vote_weight_snapshot: BTreeMap::new(),
         },
     );
+    (source, command)
+}
+
+#[test]
+fn selected_contract_settlement_consumes_an_actual_paid_activity_registration() {
+    let (source, command) = activity_registration();
     let mut hot = source.clone();
     let mut missing_registration = source.clone();
     let treasury = source.state.resources.clone();
@@ -91,7 +100,15 @@ fn selected_contract_settlement_consumes_an_actual_paid_activity_registration() 
                         else {
                             panic!("expected the original paid Organization registration");
                         };
-                        frame.organization.accept(*original, MAX, ctx)
+                        // This test injects a prepared registration directly.
+                        // Mirror the normal dispatcher's paid mailbox route.
+                        let mailbox = frame
+                            .agents
+                            .prepare_mailbox_data(CREATOR, &registered, MAX, ctx)?
+                            .unwrap();
+                        frame.organization.accept(*original, MAX, ctx)?;
+                        mailbox.apply(&mut frame.agents);
+                        Ok::<(), PagedActionError>(())
                     })
                 })
                 .unwrap();
@@ -191,20 +208,18 @@ fn selected_contract_settlement_consumes_an_actual_paid_activity_registration() 
                     Ok(())
                 })
                 .unwrap();
-            assert!(matches!(
-                frame.prefix_state_root(8 << 20),
-                Err(PagedActionError::Invalid(
-                    "unprojected Tick organization candidate"
-                ))
-            ));
+            assert_eq!(
+                &*frame.prefix_state_root(8 << 20).unwrap(),
+                &hot.current_state_root_hash().unwrap()
+            );
         },
     );
 }
 
-#[test]
-fn accepted_contract_observations_lend_the_actual_order_before_id_order() {
+const EARLIER_KEY: &str = "a-lexically-earlier-contract";
+fn paired_contracts() -> (World, Action) {
     use oasis7_world_state::world_rules::OrganizationControllerBindingV1;
-    const EARLIER_KEY: &str = "a-lexically-earlier-contract";
+
     const OTHER_PEER: &str = "other-external-buyer";
     assert!(EARLIER_KEY < ID);
     let mut source = bound_source(false);
@@ -254,6 +269,27 @@ fn accepted_contract_observations_lend_the_actual_order_before_id_order() {
         unreachable!();
     };
     *contract_id = EARLIER_KEY.into();
+
+    (source, second)
+}
+pub(in super::super::super) fn paired_registration() -> (World, Action, Action, Action) {
+    let (world, second) = paired_contracts();
+    let (mut world, command) = register_source(world);
+    world.pending_actions.clear();
+    (
+        world,
+        Action::WorldRule {
+            actor_id: CREATOR.into(),
+            request_id: "two-activity-sources".into(),
+            command,
+        },
+        settle(),
+        second,
+    )
+}
+#[test]
+fn accepted_contract_observations_lend_the_actual_order_before_id_order() {
+    let (mut source, second) = paired_contracts();
     source.submit_action(second);
     let treasury = source.state.resources.clone();
     let mut hot = source.clone();

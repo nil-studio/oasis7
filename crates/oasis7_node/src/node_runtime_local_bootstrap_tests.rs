@@ -5,6 +5,15 @@ fn restored_continuation(
     slot: u64,
     restore_clock: bool,
 ) -> NodeLocalExecutionContinuation {
+    restore_batch(engine, slot, restore_clock, Vec::new())
+}
+
+fn restore_batch(
+    engine: &mut PosNodeEngine,
+    slot: u64,
+    restore_clock: bool,
+    actions: Vec<NodeConsensusAction>,
+) -> NodeLocalExecutionContinuation {
     let node_id = "node-clock";
     let world_id = "world-clock";
     let predecessor_height = 19;
@@ -22,7 +31,8 @@ fn restored_continuation(
         .expect("apply qualified predecessor boundary");
 
     let height = predecessor_height + 1;
-    let action_root = compute_consensus_action_root(&[]).expect("empty action root");
+    let action_root = compute_consensus_action_root(&actions).expect("action root");
+    let reserved_action_bytes = engine.validate_inbound_proposal_actions(&actions).unwrap();
     let epoch = engine.slot_epoch(slot);
     let node_block_hash = engine
         .compute_block_hash(
@@ -46,7 +56,7 @@ fn restored_continuation(
             epoch,
             node_block_hash,
             action_root,
-            committed_actions: Vec::new(),
+            committed_actions: actions,
             committed_at_unix_ms: 1_000_000,
         },
         predecessor_committed_height: predecessor_height,
@@ -56,7 +66,7 @@ fn restored_continuation(
         predecessor_execution_state_root: Some(predecessor_state_root.into()),
         next_height: height,
         next_slot: slot + 1,
-        reserved_action_bytes: 0,
+        reserved_action_bytes,
         approved_stake: engine.required_stake,
         rejected_stake: 0,
         required_stake: engine.required_stake,
@@ -64,7 +74,7 @@ fn restored_continuation(
     };
     engine.next_slot = saved.next_slot;
     engine
-        .restore_guarded_local_decision(&saved, node_id, world_id)
+        .validate_and_reserve_guarded_continuation(&saved, node_id, world_id)
         .expect("restore exact guarded local decision");
     if restore_clock {
         engine
@@ -187,4 +197,35 @@ fn guarded_continuation_clock_rejects_unbound_successor_slot() {
     assert!(engine.restore_guarded_local_schedule_clock(&saved).is_err());
     assert_eq!(engine.last_observed_tick, 0);
     assert_eq!(engine.last_observed_slot, 0);
+}
+
+#[test]
+fn guarded_resume_moves_original_batch_without_double_reservation() {
+    let config = clock_test_config();
+    let mut engine = PosNodeEngine::new(&config).unwrap();
+    let action = NodeConsensusAction::from_payload(1, "player-a", vec![1]).unwrap();
+    let saved = restore_batch(&mut engine, 128_084, true, vec![action]);
+    let batch = saved.context.committed_actions.as_ptr();
+    let child = saved.context.committed_actions[0].payload_cbor.as_ptr();
+    let bytes = saved.reserved_action_bytes;
+    assert!(bytes > 0);
+    assert_eq!(engine.pending_action_reservation_bytes(), bytes);
+    assert_eq!(
+        engine
+            .pending_consensus_action_queue_bytes
+            .load(std::sync::atomic::Ordering::Acquire),
+        bytes
+    );
+    let decision = engine
+        .restore_guarded_local_decision(saved, &config.node_id, &config.world_id)
+        .unwrap();
+    assert_eq!(decision.committed_actions.as_ptr(), batch);
+    assert_eq!(decision.committed_actions[0].payload_cbor.as_ptr(), child);
+    assert_eq!(engine.pending_action_reservation_bytes(), bytes);
+    assert_eq!(
+        engine
+            .pending_consensus_action_queue_bytes
+            .load(std::sync::atomic::Ordering::Acquire),
+        bytes
+    );
 }

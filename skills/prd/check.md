@@ -177,8 +177,8 @@
 
 例如：
 
-❌ 在订单模块再次定义用户字段
-✅ 引用 user_system/domain_model.md
+❌ 在 Viewer 专题重复定义世界资源或所有权结算字段
+✅ 引用 `doc/product/world-rules-core-gameplay/prd.md` 或对应权威系统设计分册
 
 **否决条件：**
 

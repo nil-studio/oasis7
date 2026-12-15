@@ -17,6 +17,7 @@ workflow_path = Path(sys.argv[1])
 job_header = re.compile(r"^  (?P<name>[A-Za-z0-9_-]+):\s*$")
 run_key = re.compile(r"^(?P<indent>\s*)(?:-\s+)?run:\s*(?P<body>.*)$")
 target = "CI_VERBOSE=1 ./scripts/ci-tests.sh full"
+metrics_target = 'PATH="$venv/bin:$PATH" CI_VERBOSE=1 python3 scripts/ci-full-metrics.py bash ./scripts/ci-tests.sh full-extended'
 mixed_target = 'python3 scripts/ci-trusted-full-regression.py full "$SOURCE_SHA"'
 launcher = (workflow_path.parents[2] / 'scripts/ci-trusted-full-regression.py').read_text()
 trunk_install = 'bash scripts/install-ci-trunk.sh "$RUNNER_TEMP/ci-tools/trunk-x86_64-unknown-linux-gnu.tar.gz" "$RUNNER_TEMP/ci-tools/bin"'
@@ -110,6 +111,7 @@ def validate_workflow(path, required_jobs):
             (line_number, command)
             for line_number, command in commands
             if ((target in command and "--command" not in command)
+                or command == metrics_target
                 or (job_name == "full-regression" and command == mixed_target))
         ]
         if not invocation_lines:
@@ -245,6 +247,15 @@ fixture_failures.extend(
         expected_pass=True,
     )
 )
+for commands, expected_pass in (
+    ([f"      - run: {trunk_install}", f"      - run: {metrics_target}"], True),
+    ([f"      - run: {metrics_target}", f"      - run: {trunk_install}"], False),
+    ([f"      - run: {trunk_install}", f"      - run: echo {metrics_target}"], False),
+):
+    fixture_failures.extend(check_fixture(
+        "metrics-wrapped Trunk prerequisite", fixture_workflow(commands, "full-regression"),
+        expected_pass=expected_pass, required_jobs={"full-regression"},
+    ))
 for commands, expected_pass in (
     ([f"      - run: {trunk_install}", f"      - run: {mixed_target}"], True),
     ([f"      - run: {mixed_target}", f"      - run: {trunk_install}"], False),

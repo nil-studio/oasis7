@@ -9,6 +9,18 @@ const SAFE_OWNER: &str = "crates/oasis7_client_api/src/safe_alternative.rs";
 
 fn owner_path(path: &str) -> String {
     path.replace(
+        "oasis7_client_api::world_service_wire::WorldServicePayloadV1",
+        "crate::world_service_wire::WorldServicePayloadV1",
+    )
+    .replace(
+        "oasis7_client_api::world_service_wire::SchedulerIntentV1",
+        "crate::world_service_wire::SchedulerIntentV1",
+    )
+    .replace(
+        "oasis7_client_api::world_service_wire::SchedulerOperationV1",
+        "crate::world_service_wire::SchedulerOperationV1",
+    )
+    .replace(
         "crate::service_admission::AgentSignerDelegationChangeV1",
         "crate::world_service_wire::AgentSignerDelegationChangeV1",
     )
@@ -25,6 +37,119 @@ fn owner_path(path: &str) -> String {
         "oasis7_client_api::safe_alternative::",
         "crate::safe_alternative::",
     )
+}
+
+// Specialize only this profile's copy of the original enum. Keep the
+// declaration order, wire names and fields under the shared emitter.
+fn specialize_scheduler(model: &mut Model) -> Result<(), String> {
+    let Some((_, Decl::Enum(en))) = model.types.get_mut("SchedulerOperationV1") else {
+        return Err("missing scheduler operation".into());
+    };
+    let Type::Path(path) = bindings::Graph::legacy_scheduler_operation() else {
+        return Err("invalid scheduler operation path".into());
+    };
+    let PathArguments::AngleBracketed(args) = &path.path.segments[0].arguments else {
+        return Err("missing scheduler arguments".into());
+    };
+    if en.generics.params.len() != args.args.len()
+        || en.generics.where_clause.is_some()
+        || en.variants.len() != 12
+    {
+        return Err("scheduler declaration changed".into());
+    }
+    let mut types = BTreeMap::new();
+    for (param, arg) in en.generics.params.iter().zip(&args.args) {
+        let (syn::GenericParam::Type(param), GenericArgument::Type(ty)) = (param, arg) else {
+            return Err("unexpected scheduler parameter".into());
+        };
+        if !param.bounds.is_empty() || !param.attrs.is_empty() {
+            return Err("unexpected scheduler parameter constraints".into());
+        }
+        types.insert(param.ident.to_string(), ty);
+    }
+    for variant in &mut en.variants {
+        for field in &mut variant.fields {
+            if let Some(ty) = types.get(&field.ty.to_token_stream().to_string()) {
+                field.ty = (*ty).clone();
+            }
+        }
+    }
+    en.generics = syn::Generics::default();
+    let Some((_, Decl::Struct(intent))) = model.types.get_mut("SchedulerIntentV1") else {
+        return Err("missing scheduler intent".into());
+    };
+    if intent.generics.to_token_stream().to_string() != "< O = TaskSchedulerOperationV1 >"
+        || intent.generics.where_clause.is_some()
+    {
+        return Err("scheduler intent generic changed".into());
+    }
+    let mut operation_found = false;
+    let mut revision_found = false;
+    for field in &mut intent.fields {
+        let Some(id) = &field.ident else {
+            return Err("unnamed scheduler field".into());
+        };
+        if id == "operation" {
+            if !matches!(&field.ty, Type::Path(p) if p.path.is_ident("O") && p.qself.is_none()) {
+                return Err("scheduler operation parameter changed".into());
+            }
+            field.ty = bindings::Graph::legacy_scheduler_operation();
+            operation_found = true;
+        } else if id == "task_prefix_binding_revision" {
+            let actual =
+                site_attrs_with_predicate(&field.attrs, Site::Field, |p| p == "is_zero_revision")?;
+            let expected = Attrs {
+                default: Some(None),
+                predicate: Some("is_zero_revision".into()),
+                skip: true,
+                ..Attrs::default()
+            };
+            if actual != expected {
+                return Err("scheduler revision attributes changed".into());
+            }
+            // The concrete owner audit already proved the skip predicate and
+            // primitive identity. Only the default affects decoding.
+            field.attrs.retain(|attr| !attr.path().is_ident("serde"));
+            field.attrs.push(syn::parse_quote!(#[serde(default)]));
+            revision_found = true;
+        }
+    }
+    if !operation_found || !revision_found {
+        return Err("incomplete scheduler intent".into());
+    }
+    intent.generics = syn::Generics::default();
+    Ok(())
+}
+
+// Only specialize the legacy alias. The default task profile keeps its
+// unsupported variants and must not inherit a legacy decoder.
+fn specialize_legacy_payload(model: &mut Model) -> Result<(), String> {
+    let Some((_, Decl::Enum(payload))) = model.types.get_mut("WorldServicePayloadV1") else {
+        return Err("missing service payload declaration".into());
+    };
+    if payload.generics.to_token_stream().to_string()
+        != "< C = UnsupportedWireVariant , S = TaskSchedulerIntentV1 >"
+        || payload.generics.where_clause.is_some()
+        || payload.variants.len() != 13
+    {
+        return Err("service payload declaration changed".into());
+    }
+    let operation = bindings::Graph::legacy_scheduler_operation();
+    for variant in &mut payload.variants {
+        for field in &mut variant.fields {
+            // The signed branch audit verifies both concrete instances
+            // against the payload alias before these substitutions.
+            match field.ty.to_token_stream().to_string().as_str() {
+                "C" => field.ty = syn::parse_quote!(oasis7_proto::viewer::AgentChatRequest),
+                "SignedReadRequest < S >" => {
+                    field.ty = syn::parse_quote!(SignedReadRequest<SchedulerIntentV1<#operation>>);
+                }
+                _ => {}
+            }
+        }
+    }
+    payload.generics = syn::Generics::default();
+    Ok(())
 }
 
 pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
@@ -45,6 +170,10 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             &["CanonicalAgentChatAuthorityV1"][..],
         ),
         (
+            "crates/oasis7_agent_api/src/legacy_economy.rs",
+            &["CognitionLeaseQuoteV1", "CognitionLeaseRequestV1"][..],
+        ),
+        (
             "crates/oasis7_agent_api/src/legacy_scheduler.rs",
             &[
                 "CognitionContextDigestsV1",
@@ -55,6 +184,15 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
                 "ContinuationStatusV1",
                 "PreconditionSubjectV1",
                 "WakeConditionV1",
+            ][..],
+        ),
+        (
+            "crates/oasis7_agent_api/src/cognition.rs",
+            &[
+                "BudgetContractV1",
+                "ContinuousAgentRequestContextV1",
+                "Digest32",
+                "RuntimeBindingV1",
             ][..],
         ),
         (
@@ -93,12 +231,25 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         model.absorb_model_file(relative, extracted)?;
     }
     model.graph.verify_legacy_signed_leaf_instances()?;
+    specialize_scheduler(&mut model)?;
+    specialize_legacy_payload(&mut model)?;
     let mut closure = model.closure_from(&[
         "SignedReadRequest",
         "SubmitIntentRequest",
+        "BudgetContractV1",
+        "RuntimeBindingV1",
+        "ProviderObservation",
+        "DecisionRequest",
+        "ContinuousAgentRequestContextV1",
+        "CapabilityCatalogSnapshot",
+        "CapabilityInvocationContext",
+        "ModuleCommandCatalogEntry",
+        "ProviderExecutionMode",
+        "ActionCatalogEntry",
         "AgentChatRequest",
         "CognitionCausalProposalV1",
         "CognitionContextDigestsV1",
+        "CognitionLeaseRequestV1",
         "CognitionContinuationResumeRequestV1",
         "CognitionWakeDispositionV1",
         "RuntimeCognitionCommitRequestV1",
@@ -108,6 +259,7 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         "SafeAlternativeCommandV1",
         "GameStarterClaimV1",
         "GameTaskCreateV1",
+        "TaskContextIdentityV1",
         "GameGoalPublishV1",
         "GameExecutorControlV1",
         "GameNativeDelegationControlV1",
@@ -168,10 +320,16 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             Path::new(OUTLET),
         )?;
     }
+    closure.insert("SchedulerOperationV1".into());
+    closure.insert("SchedulerIntentV1".into());
+    closure.insert("WorldServicePayloadV1".into());
     let mut identities = BTreeSet::new();
     for name in &closure {
         let (file, decl) = &model.types[name];
         let signed_leaf = [
+            "WorldServicePayloadV1",
+            "SchedulerIntentV1",
+            "SchedulerOperationV1",
             "AgentSignerDelegationChangeV1",
             "FeedbackAckIntentV1",
             "CognitionIntentV1",
@@ -185,9 +343,10 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         ]
         .contains(&name.as_str());
         let game_owner = match name.as_str() {
-            "GameExecutorControlV1" | "GameExecutorOperationV1" => {
-                Some("crates/oasis7_agent_api/src/game/executor.rs")
-            }
+            "GameExecutorControlV1"
+            | "GameExecutorOperationV1"
+            | "TaskContextIdentityV1"
+            | "TaskContextAuthorityModeV1" => Some("crates/oasis7_agent_api/src/game/executor.rs"),
             "GameNativeDelegationControlV1" | "GameNativeDelegationOperationV1" => {
                 Some("crates/oasis7_agent_api/src/game/native_delegation.rs")
             }
@@ -206,6 +365,31 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             | "RuntimeCognitionCommitRequestV1"
             | "RuntimeCognitionResponseArtifactV1" => {
                 Some("crates/oasis7_agent_api/src/world_cognition.rs")
+            }
+            "CapabilityAudience"
+            | "CapabilityCatalogEntry"
+            | "CapabilityCatalogSnapshot"
+            | "CapabilityPresenter"
+            | "CapabilitySubject" => Some("crates/oasis7_wasm_abi/src/capability_v2.rs"),
+            "ModuleCommandCatalogEntry" => Some("crates/oasis7_wasm_abi/src/lib.rs"),
+            "ActionCatalogEntry"
+            | "CapabilityInvocationContext"
+            | "DecisionRequest"
+            | "ObservationEnvelope"
+            | "ProviderExecutionMode"
+            | "ProviderInteractionTarget"
+            | "ProviderMissionContext"
+            | "ProviderNavigationNode"
+            | "ProviderNearbyEntity"
+            | "ProviderObservation"
+            | "ProviderRecentEvent"
+            | "ProviderSelfState" => Some("crates/oasis7_agent_api/src/provider.rs"),
+            "BudgetContractV1"
+            | "ContinuousAgentRequestContextV1"
+            | "Digest32"
+            | "RuntimeBindingV1" => Some("crates/oasis7_agent_api/src/cognition.rs"),
+            "CognitionLeaseQuoteV1" | "CognitionLeaseRequestV1" => {
+                Some("crates/oasis7_agent_api/src/legacy_economy.rs")
             }
             "CognitionContextDigestsV1"
             | "CognitionContinuationProposalV1"
@@ -248,7 +432,13 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
                     ..Attrs::default()
                 },
             )
-        } else if name == "ContinuationStatusV1" {
+        } else if [
+            "ContinuationStatusV1",
+            "TaskContextAuthorityModeV1",
+            "ProviderExecutionMode",
+        ]
+        .contains(&name.as_str())
+        {
             let Decl::Enum(variants) = decl else {
                 return Err("continuation status shape changed".into());
             };
@@ -262,6 +452,38 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             (
                 Site::Enum(name),
                 Attrs {
+                    rename_all: Some("snake_case".into()),
+                    ..Attrs::default()
+                },
+            )
+        } else if name == "WorldServicePayloadV1" {
+            (
+                Site::Enum(name),
+                Attrs {
+                    tag: Some("kind".into()),
+                    content: Some("payload".into()),
+                    rename_all: Some("snake_case".into()),
+                    ..Attrs::default()
+                },
+            )
+        } else if name == "SchedulerOperationV1" {
+            (
+                Site::Enum(name),
+                Attrs {
+                    tag: Some("operation".into()),
+                    content: Some("data".into()),
+                    rename_all: Some("snake_case".into()),
+                    ..Attrs::default()
+                },
+            )
+        } else if name == "CapabilitySubject" {
+            if !matches!(decl, Decl::Enum(_)) {
+                return Err("capability subject shape changed".into());
+            }
+            (
+                Site::Enum(name),
+                Attrs {
+                    tag: Some("kind".into()),
                     rename_all: Some("snake_case".into()),
                     ..Attrs::default()
                 },
@@ -311,12 +533,20 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
                         || game_owner.is_some()
                         || name == "FeedbackAckIntentV1"
                         || name == "CanonicalAgentChatAuthorityV1"
-                        || name == "CognitionCausalProposalV1",
+                        || name == "CognitionCausalProposalV1"
+                        || name == "BudgetContractV1"
+                        || name == "ContinuousAgentRequestContextV1",
                     ..Attrs::default()
                 },
             )
         };
-        if file != Path::new(owner) || site_attrs(decl.attributes(), site)? != expected_attrs {
+        let actual_attrs = if name == "Digest32" {
+            emitter::verify_digest32(file, decl)?;
+            Attrs::default()
+        } else {
+            site_attrs(decl.attributes(), site)?
+        };
+        if file != Path::new(owner) || actual_attrs != expected_attrs {
             return Err(format!("unreviewed legacy correlation declaration {name}"));
         }
         let generic = model.generic_struct(name)?;
@@ -332,12 +562,38 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             let skip_none = field_id.is_some_and(|id| match name.as_str() {
                 "AgentChatRequest" => id != "agent_id" && id != "message",
                 "CognitionIntentV1" => id == "causal_proposal" || id == "task_fence",
+                "RuntimeBindingV1" => id == "finality_block_hash",
+                "CapabilityAudience" => id == "target_id",
+                "CapabilityPresenter" => id == "session_id" || id == "attestation_ref",
+                "DecisionRequest" => matches!(
+                    id.to_string().as_str(),
+                    "provider_config_ref"
+                        | "agent_profile"
+                        | "fixture_id"
+                        | "replay_id"
+                        | "capability_catalog"
+                        | "capability_invocation_context"
+                ),
+                "ObservationEnvelope" => {
+                    id == "environment_class" || id == "fallback_reason" || id == "memory_summary"
+                }
+                "ProviderMissionContext" => id == "blocked_reason",
+                "ProviderNearbyEntity" => id == "interaction_hint",
                 "SafeAlternativeOperationV1" => id == "predecessor_request_id",
+                "TaskContextIdentityV1" => {
+                    id == "authority_mode" || id == "native_authorization_root"
+                }
                 _ => false,
             });
             let default_only = field_id.is_some_and(|id| match name.as_str() {
+                "SchedulerIntentV1" => id == "task_prefix_binding_revision",
                 "RuntimeCognitionBaseBindingV1" => id == "finality_block_hash",
                 "PlayerAuthProof" => id == "scheme",
+                "CapabilityCatalogSnapshot" => id == "entries",
+                "ObservationEnvelope" => id == "recent_event_summary" || id == "action_catalog",
+                "ProviderObservation" => id == "nearby_entities" || id == "recent_events",
+                "ProviderSelfState" => id == "status_flags",
+                "CognitionLeaseQuoteV1" => id == "payer_id" || id == "valid_until_tick",
                 "CognitionContinuationProposalV1" => matches!(
                     id.to_string().as_str(),
                     "schema_version"
@@ -370,7 +626,60 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
                 ),
                 _ => false,
             });
-            let expected_field = if skip_none {
+            let quote_default = field_id.filter(|id| {
+                name == "CognitionLeaseQuoteV1"
+                    && [
+                        "resource_version",
+                        "purpose",
+                        "scope",
+                        "policy_revision",
+                        "authority_context",
+                        "world_binding",
+                    ]
+                    .contains(&id.to_string().as_str())
+            });
+            let observation_default = field_id.and_then(|id| {
+                if name != "ObservationEnvelope" {
+                    return None;
+                }
+                match id.to_string().as_str() {
+                    "mode" => Some("default_provider_execution_mode"),
+                    "observation_schema_version" => Some("default_observation_schema_version"),
+                    "action_schema_version" => Some("default_action_schema_version"),
+                    _ => None,
+                }
+            });
+            let empty_predicate = field_id.and_then(|id| match name.as_str() {
+                "ObservationEnvelope" if id == "module_command_catalog" => Some("Vec::is_empty"),
+                "CapabilityCatalogEntry" if id == "eligible_grant_ids" => Some("Vec::is_empty"),
+                "ProviderSelfState" if id == "resource_summary" => Some("BTreeMap::is_empty"),
+                "ProviderObservation"
+                    if id == "local_navigation_graph"
+                        || id == "hazard_summary"
+                        || id == "interaction_targets" =>
+                {
+                    Some("Vec::is_empty")
+                }
+                _ => None,
+            });
+            let expected_field = if let Some(predicate) = empty_predicate {
+                Attrs {
+                    default: Some(None),
+                    predicate: Some(predicate.into()),
+                    skip: true,
+                    ..Attrs::default()
+                }
+            } else if let Some(callback) = observation_default {
+                Attrs {
+                    default: Some(Some(callback.into())),
+                    ..Attrs::default()
+                }
+            } else if let Some(id) = quote_default {
+                Attrs {
+                    default: Some(Some(format!("default_{id}"))),
+                    ..Attrs::default()
+                }
+            } else if skip_none {
                 Attrs {
                     default: Some(None),
                     predicate: Some("Option::is_none".into()),
@@ -404,6 +713,26 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
     }
     model.graph.audit_closed_effects(identities)?;
     let source = owner_path(&model.generate_types(closure)?);
+    let source = source.replace(
+        "decode_enum!(crate::world_service_wire::SchedulerOperationV1,",
+        "decode_enum!(crate::legacy_world_service::SchedulerOperationV1,",
+    );
+    let source = source.replace(
+        "decode_struct!(crate::world_service_wire::SchedulerIntentV1,",
+        "decode_struct!(crate::legacy_world_service::SchedulerIntentV1,",
+    );
+    let operation = owner_path(&model.ty(&bindings::Graph::legacy_scheduler_operation())?);
+    let source = source.replace(
+        &operation,
+        "crate::legacy_world_service::SchedulerOperationV1",
+    );
+    let source = source.replace(
+        "decode_enum!(crate::world_service_wire::WorldServicePayloadV1,",
+        "decode_enum!(crate::legacy_world_service::WorldServicePayloadV1,",
+    ).replace(
+        "crate::world_service_wire::SchedulerIntentV1<crate::legacy_world_service::SchedulerOperationV1>",
+        "crate::legacy_world_service::SchedulerIntentV1",
+    );
     emitter::save_generated(&root.join(OUTLET), &source, check)
 }
 
@@ -413,11 +742,13 @@ mod tests {
 
     #[test]
     fn actual_correlation_outlet_matches_source_emitter() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap();
-        produce(root, true).unwrap();
+        crate::run_on_cached_test_worker(|| {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .parent()
+                .unwrap()
+                .parent()
+                .unwrap();
+            produce(root, true).unwrap();
+        });
     }
 }

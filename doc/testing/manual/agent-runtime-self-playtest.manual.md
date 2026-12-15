@@ -134,8 +134,8 @@
 - Test tier：`test_tier_required`（contract）；`test_tier_full`（live），按[分层矩阵](#selftest-test-tiers)分别执行和记录，不能相互代签。
 
 - 准备：当前正式玩家 Skill、固定 hash、有效私有世界配置；另有 Skill 缺失、错误 major、旧 Bridge 和非法世界目标。
-- 执行：新子会话仅阅读 Skill/公开帮助，使用受限入口启动或连接；分别运行 cold_entry 与 prepared_world。涉及 [AC-EXT-018](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-018) 时，cold_entry 必须从无预置 Agent/task/goal/grant 的主体开始，按 [api-cold-entry](external-agent-runtime-contract-validation.manual.md#api-cold-entry)覆盖身份、准入、角色、owner/starter、task/目标与 executor 的整条链；只启动进程或连接预置角色不足以通过。
-- 判定：必要人类确认、凭据仪式及费用批准按原授权停下并记录，不被“自主”取消。记录每阶段实际执行者、初始预置内容与权限来源；setup 不得临时代做角色/task/grant 来掩盖缺口。进入真实受权世界，知道任务/能力与失败下一步；缺依赖 blocked，不能创造假端点或测试专用玩家说明。记录 setup_assisted，两个启动模式不代签。
+- 执行：新子会话仅阅读 Skill/公开帮助，使用允许入口启动或连接；分别运行零干预自有自主入场（`cold_entry` / self-owned）与受权已有角色（`prepared_world`）。涉及 [AC-EXT-018](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-018) 时，开放注册世界下的自主冷入场必须仅凭正式 Skill 与公开发现入口 URL 从无预置 Agent/task/goal/grant 的主体开始，全程**零额外人工干预**（不提供人工预写 `plan.json`、交互口令解锁或手工确认辅助，`setup_assisted=false`）按 [api-cold-entry](external-agent-runtime-contract-validation.manual.md#api-cold-entry)自主完成身份注册/登录、准入、角色、owner/starter、task/自定目标（及阶段目标更新）与执行绑定的整条链；只启动进程、连接预置角色或依赖人工辅助初始化均不足以通过。
+- 判定：开放世界自有主体冷入场须无人工介入一气呵成并记录每阶段实际执行者、初始预置内容（必须无预造角色/task/grant/人工计划）与权威 receipt；仅显式测试人类受托角色或受限付费外部服务负例时才验证对应主人授权阻断。进入真实受权世界，知道任务/能力与失败下一步；缺公开入口或服务开关未开时如实记 `blocked`，不能创造假端点、临时暴露私有 loopback 或使用测试专用玩家说明。两个启动模式独立留证，不互相代签。
 - 承接：[skill-release](external-agent-runtime-contract-validation.manual.md#skill-release)；此处新增的是独立试玩输入与冷启动体验。
 
 <a id="st-03"></a>

@@ -102,7 +102,7 @@ class PlannerTests(unittest.TestCase):
     def test_frozen_runtime_history_binaries_route_rust_without_admitting_other_binaries(self):
         prefix = 'crates/oasis7_formal_protocol/tests/fixtures/runtime_history/'
         moved_prefix = 'crates/oasis7_formal_fixture_source/tests/fixtures/runtime_history/'
-        for path in (prefix + 'gen.bin', prefix + 'some-zero.bin', moved_prefix + 'gen.bin'):
+        for path in (prefix + 'some-zero.bin', moved_prefix + 'gen.bin'):
             for value in ('original', 'modified', None):
                 with self.subTest(path=path, value=value):
                     self.base = self.git('rev-parse', 'HEAD')
@@ -117,7 +117,7 @@ class PlannerTests(unittest.TestCase):
                     self.assertEqual(result['selected_units'], ['rust-repo'])
                     self.assertIn(path, result['reasons']['rust-repo'])
         clean = self.git('rev-parse', 'HEAD')
-        for path in (prefix + 'unknown.bin', prefix + 'gen.bin.exe',
+        for path in (prefix + 'gen.bin', prefix + 'unknown.bin', prefix + 'gen.bin.exe',
                      moved_prefix + 'unknown.bin', moved_prefix + 'gen.bin.exe',
                      moved_prefix + 'some-zero.bin',
                      'crates/other/tests/fixtures/runtime_history/gen.bin',
@@ -556,8 +556,7 @@ class PlannerTests(unittest.TestCase):
                      'vendor/snow-0.10.0/tests/vectors/snow-extended.txt',
                      'vendor/if-watch-3.2.2/Cargo.toml.orig',
                      'vendor/libp2p-quic-0.15.0/.gitignore',
-                     'vendor/libp2p-quic-0.15.0/LICENSE',
-                     'vendor/libp2p-swarm-0.49.0/LICENSE'):
+                     'vendor/libp2p-quic-0.15.0/LICENSE'):
             with self.subTest(path=path):
                 self.base = self.git('rev-parse', 'HEAD')
                 self.write(path, 'fixed vendor metadata\n')
@@ -634,8 +633,7 @@ class PlannerTests(unittest.TestCase):
                      'vendor/h2-0.4.15/upstream-source-sha256.json',
                      'vendor/if-watch-3.2.2/upstream-source-sha256.json',
                      'vendor/libp2p-quic-0.15.0/local-patch-sha256.json',
-                     'vendor/libp2p-quic-0.15.0/upstream-source-sha256.json',
-                     'vendor/libp2p-swarm-0.49.0/upstream-source-sha256.json'):
+                     'vendor/libp2p-quic-0.15.0/upstream-source-sha256.json'):
             with self.subTest(path=path):
                 self.base = self.git('rev-parse', 'HEAD')
                 self.write(path, '{"sha256": "fixed"}\n')
@@ -989,13 +987,12 @@ class PlannerTests(unittest.TestCase):
             with self.subTest(old=old), self.assertRaisesRegex(ValueError, 'unregistered input'):
                 self.run_plan()
 
-    def test_retired_oasis7_conformance_dockerfile_selects_actions(self):
+    def test_retired_oasis7_conformance_dockerfile_is_unregistered(self):
         path = 'crates/oasis7/scripts/world-service-conformance-runtime.Dockerfile'
         self.write(path, 'FROM scratch\n')
         self.commit()
-        plan = self.run_plan()
-        self.assertEqual(plan['selected_units'], ['actions-repo'])
-        self.assertIn(path, plan['reasons']['actions-repo'])
+        with self.assertRaisesRegex(ValueError, 'unregistered input: ' + re.escape(path)):
+            self.run_plan()
 
     def test_formal_process_suite_inventory_selects_python(self):
         path = 'scripts/ci-formal-process-suites.json'

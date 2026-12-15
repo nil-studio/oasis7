@@ -29,7 +29,7 @@ use facts::CaseFacts;
 pub(super) use facts::{CaseView, for_each_case, has_open_case, staged_asset};
 pub(super) use successor_facts::staged_amount;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum OrganizationCaseChange {
     Open(Box<OrganizationContinuityCaseV1>),
     Notice(OrganizationNoticeChange),
@@ -42,7 +42,7 @@ pub enum OrganizationCaseChange {
     Custody(Box<OrganizationCustodyChange>),
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct OrganizationDispositionChange {
     pub stage: OrganizationDispositionStageV1,
     /// Set only when entering Disposition from the initial stage.
@@ -51,7 +51,7 @@ pub struct OrganizationDispositionChange {
     pub stage_receipt: String,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct OrganizationCustodyChange {
     pub asset_key: String,
     pub asset: OrganizationManifestAssetV1,
@@ -64,7 +64,7 @@ pub struct OrganizationCustodyChange {
     pub stage_receipt: String,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct OrganizationCustodyCredit {
     pub ledger: MaterialLedgerId,
     pub material: String,
@@ -72,7 +72,7 @@ pub struct OrganizationCustodyCredit {
     pub balance: i64,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct OrganizationNoticeChange {
     pub revision: u64,
     pub recipients: BTreeSet<String>,
@@ -82,7 +82,7 @@ pub struct OrganizationNoticeChange {
     pub stage_receipt: String,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct OrganizationPhaseChange {
     pub phase: OrganizationContinuityPhaseV1,
     pub revision: u64,
@@ -93,7 +93,7 @@ pub struct OrganizationPhaseChange {
     pub stage_receipt: String,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct OrganizationSuccessorChange {
     pub candidate_key: String,
     pub candidate: Box<OrganizationSuccessorCandidateV1>,
@@ -101,7 +101,7 @@ pub struct OrganizationSuccessorChange {
     pub stage_receipt: String,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct OrganizationHandoffChange {
     pub previous_candidate_id: Option<String>,
     pub candidate_id: String,
@@ -111,7 +111,7 @@ pub struct OrganizationHandoffChange {
     pub stage_receipt: String,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct OrganizationRemedyChange {
     pub request_key: String,
     pub row: Box<OrganizationRemedyRequestV1>,
@@ -119,14 +119,14 @@ pub struct OrganizationRemedyChange {
     pub stage_receipt: String,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct OrganizationReclaimChange {
     pub phase: OrganizationContinuityPhaseV1,
     pub clears_handoff: bool,
     pub unappoint: Option<String>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct OrganizationRemedyResolution {
     pub request_key: String,
     pub outcome: RemedyOutcome,
@@ -173,7 +173,7 @@ impl OrganizationRemedyResolution {
 
 /// Owned sparse rows. Installation supplies the destination map and vector
 /// backing. Existing candidate, remedy and estate rows remain borrowed.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct OrganizationCaseDelta {
     pub case_key: String,
     pub change: OrganizationCaseChange,

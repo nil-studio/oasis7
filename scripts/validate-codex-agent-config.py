@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate repository Codex configuration syntax, paths, and basic fields."""
+"""Validate repository Codex configuration syntax and minimal execution contract."""
 import argparse
 import pathlib
 try:
@@ -7,20 +7,27 @@ try:
 except ModuleNotFoundError:
     raise SystemExit("Python 3.11 or newer with tomllib is required; select it with scripts/find-python-with-module.sh tomllib")
 
+
 def validate(root):
     directory = root / '.codex'
-    data = tomllib.loads((directory / 'config.toml').read_text())
-    for name, entry in data.get('agents', {}).items():
-        if not isinstance(entry, dict) or not isinstance(entry.get('description'), str):
-            raise ValueError('invalid agent entry: ' + name)
-        path = (directory / entry['config_file']).resolve()
-        if not path.is_relative_to(directory.resolve()) or not path.is_file():
-            raise ValueError('invalid adapter path: ' + name)
-        config = tomllib.loads(path.read_text())
-        for field in ('model', 'model_reasoning_effort', 'developer_instructions'):
-            if field in config and not isinstance(config[field], str):
-                raise ValueError('invalid ' + field + ': ' + name)
-    return len(data.get('agents', {}))
+    config_path = directory / 'config.toml'
+    data = tomllib.loads(config_path.read_text(encoding='utf-8'))
+    sandbox_mode = data.get('sandbox_mode')
+    if not isinstance(sandbox_mode, str) or not sandbox_mode.strip():
+        raise ValueError('missing explicit sandbox_mode in .codex/config.toml')
+    if 'agents' in data or (directory / 'agents').exists():
+        raise ValueError('retired subagent configuration (.codex/agents or [agents]) is not permitted')
+    if 'memories' in data:
+        raise ValueError('retired repo-local [memories] configuration is not permitted in .codex/config.toml')
+    features = data.get('features')
+    if features is not None:
+        if not isinstance(features, dict):
+            raise ValueError('invalid [features] table in .codex/config.toml')
+        for retired_key in ('multi_agent_v2', 'memories'):
+            if retired_key in features:
+                raise ValueError(f'retired feature flag {retired_key!r} is not permitted in .codex/config.toml')
+    return 0
+
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)

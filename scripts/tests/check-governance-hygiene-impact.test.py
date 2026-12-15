@@ -148,6 +148,40 @@ class SemanticImpactAndDocPathsTests(unittest.TestCase):
                  (10, "scripts/double.sh")],
             )
 
+    def test_skill_local_scripts_site_docs_and_chained_historical_lists(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _init_git_repo(root)
+            (root / "Cargo.toml").write_text("[workspace]\nmembers = []\n", encoding="utf-8")
+            (root / ".agents/skills/demo-skill/scripts").mkdir(parents=True)
+            (root / ".agents/skills/demo-skill/scripts/trial.py").write_text("#!/usr/bin/env python3\n", encoding="utf-8")
+            (root / ".agents/skills/demo-skill/SKILL.md").write_text(
+                "- Local skill script: `scripts/trial.py`\n"
+                "- Missing skill script: `scripts/missing_trial.py`\n",
+                encoding="utf-8",
+            )
+            (root / "site/skills").mkdir(parents=True)
+            (root / "site/skills/oasis7.md").write_text(
+                "- Chained retired list: 原 `crates/oasis7_client_launcher/src/a.rs`（旧窗口）、`crates/oasis7_client_launcher/src/b.rs`（旧请求）\n"
+                "- Chained retired suffix: `crates/oasis7_client_launcher/src/c.rs`、`d.rs`（已随 #7326 下线）\n"
+                "- Planned fixture: future `scripts/fixtures/planned-v1.json`\n"
+                "- Table status row: | `.github/workflows/compile-metrics.yml` | Retired. Removed workflow. |\n"
+                "- Real broken site path: `scripts/broken-site-helper.sh`\n",
+                encoding="utf-8",
+            )
+            _commit_all(root, "init")
+            findings = impact.check_explicit_doc_paths(
+                root,
+                [".agents/skills/demo-skill/SKILL.md", "site/skills/oasis7.md"],
+            )
+            self.assertEqual(
+                [(f["path"], f["line"], f["target"]) for f in findings],
+                [
+                    (".agents/skills/demo-skill/SKILL.md", 2, "scripts/missing_trial.py"),
+                    ("site/skills/oasis7.md", 5, "scripts/broken-site-helper.sh"),
+                ],
+            )
+
     def test_gate_reverse_checks_deleted_and_renamed_paths_in_the_selected_tree(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

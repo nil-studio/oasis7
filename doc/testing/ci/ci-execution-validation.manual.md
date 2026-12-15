@@ -7,7 +7,7 @@
 
 <a id="ci-manual-section-2"></a>
 ### 应用主链（world + runtime + simulator + viewer 协议）
-- 历史聚合 crate：`crates/oasis7`（2026-02-18 基线已拆解为各独立分包，现行本地命令不再使用 `cargo test -p oasis7`）
+- 历史聚合 crate：`crates/oasis7`（2026-02-18 基线已拆解为各独立分包，现行本地命令统一按拆包或 `./scripts/ci-tests.sh required --group oasis7_required` 执行）
 - 主要测试分布：
   - 运行时：`crates/oasis7_runtime/src/tests/*.rs`；状态/快照纯值与稀疏投影归 `crates/oasis7_world_state`，服务 DTO/具体 codec/证明适配归 `crates/oasis7_world_projection`。required Rust 测试必须实际执行两个新包的 lib harness，Runtime 的恢复、rollback、retention 与 Service 的 public/owner/delegate/撤权回归继续保留。
   - 模拟器：`crates/oasis7_simulator`（原 `crates/oasis7/src/simulator/tests/*.rs` 历史基线已拆出）
@@ -135,15 +135,15 @@ GITHUB_REPOSITORY=nil-studio/oasis7 python3 scripts/ci-full-result.py health
   - `cargo test -p oasis7_distfs --lib --bin oasis7_durability_endpoint -- --test-threads=1`
   - `npm --prefix crates/oasis7_viewer run test:feedback-contract`
   - `npm --prefix crates/oasis7_viewer run test:ui`
-  - 用途：显式本地诊断 baseline，不由普通 `pre-commit` 自动执行；不包含 `cargo test -p oasis7 --tests --features test_tier_required`，但包含 repo-owned Viewer Web contract + Solid 组件锚点回归。
+  - 用途：显式本地诊断 baseline，不由普通 `pre-commit` 自动执行；不包含 `oasis7_required_packages` 核心拆包测试组（`./scripts/ci-tests.sh required --group oasis7_required`），但包含 repo-owned Viewer Web contract + Solid 组件锚点回归。
   - 范围：该入口不调用 `rust_baseline`，因此不运行 Rust 文件体量检查或 fmt；需要这些检查时另行显式运行 `./scripts/ci-tests.sh required --group rust_baseline`（也会执行该组的其他检查）。
 - `required`：
   - `./scripts/doc-governance-check.sh`
   - `./scripts/check-script-executable-bits.sh`
   - `./scripts/check-rust-file-size.sh`
   - `cargo fmt --check`
-  - `cargo test -p oasis7 --tests --features test_tier_required`
-    - 这是该 package 的必要 feature 入口；hosted ordinary 实际按计划选择 package，并保留全部适用非 ignored 测试。runtime builtin wasm 扩展用例保留在 full，命中必要风险或分级迁移时仍在 PR 加测；标签本身不证明轻量。
+  - `./scripts/ci-tests.sh required --group oasis7_required`（对 `scripts/ci-required-scope.json` 中的 `oasis7_required_packages` 执行 `--tests --features test_tier_required`）
+    - 这是核心拆包集合的必要 feature 入口；hosted ordinary 实际按计划选择受影响 package，并保留全部适用非 ignored 测试。runtime builtin wasm 扩展用例保留在 full，命中必要风险或分级迁移时仍在 PR 加测；标签本身不证明轻量。
   - `cargo test -p oasis7_consensus --lib`
   - `cargo test -p oasis7_distfs --lib --bin oasis7_durability_endpoint -- --test-threads=1`
     - 具名 `tests/incremental_industry_jobs.rs` 迁入后，driver 追加默认 features 的 `cargo test -p oasis7_distfs --test incremental_industry_jobs -- --test-threads=1` 及该目标的严格 Clippy；同一可信计划的精确快速库存未选择行业目标时，两者都不追加，以保持既有快速路径覆盖。无精确库存、策略变化、full 或独立本地组仍执行；行业目标及 support 的直接或混合变化必须保留行业覆盖。行业选测不由 library Clippy 的转交 owner 决定，执行时仍归 DistFS，非法计划和 helper 失败必须传播。Formal 独立产物继续只构建 library。新目标必须先由可信 BASE 的 planner 证明真实执行根与完整模块门控。
@@ -160,15 +160,15 @@ GITHUB_REPOSITORY=nil-studio/oasis7 python3 scripts/ci-full-result.py health
   - 调用 `run_full_required_superset`、`rust_baseline` 及 full 扩展，另加 `formal_process`；`full-standard` 保留普通与扩展部分。
   - 已补齐 `oasis7` / consensus / distfs / node / net 的组级 Clippy（net 默认启用 libp2p）、默认 snapshot 回归，以及依赖本轮实际构建的 `viewer-auth-browser-security-smoke.mjs`；workspace-support 的原检查保留。
   - hosted 完整覆盖由全部配置组、平台矩阵和 full 扩展共同提供，不能仅凭本地函数名或单个 `full` 命令通过推断跨平台完整结果。
-  - 历史基线命令曾写为 `cargo test -p oasis7 -p oasis7_chain_runtime --tests --features test_tier_full,wasmtime,viewer_live_integration`；主包拆解后现行全量执行不再直接指向 `cargo test -p oasis7`，而由 `./scripts/ci-tests.sh full` 按实际拆包库存（`oasis7_runtime`、`oasis7_world_state`、`oasis7_runtime_host`、`oasis7_chain_runtime`、`oasis7_simulator` 等）调度执行（不改变既有 CI 路由）。
+  - 主包拆解后现行全量执行由 `./scripts/ci-tests.sh full` 按 `oasis7_required_packages` 实际拆包库存（`oasis7_runtime`、`oasis7_world_state`、`oasis7_runtime_host`、`oasis7_chain_runtime`、`oasis7_simulator` 等）附加 `--tests --features test_tier_full,wasmtime,viewer_live_integration` 调度执行（不改变既有 CI 路由）。
   - `cargo test -p oasis7_node --lib`
   - `cargo test -p oasis7_net --lib`（默认启用 `libp2p` 和 `self_tests`）；vendor 和 WASM 检查保留各自入口。
   - `./scripts/llm-baseline-fixture-smoke.sh`
   - `run_workspace_support_full_feature_tests` 按实际 manifest 对适用 support 包执行 required/full/wasmtime/viewer 等完整 feature 并集和 `--all-targets`，与原 profile 共同保留首次 PR 之后的周期覆盖。
   - 构建真实生产 `oasis7_chain_runtime` / `oasis7_game_launcher`：Chain 所属包启用 `wasmtime`，Launcher 使用 `oasis7_launcher_backend` 的默认 features，两者均不含 test-tier feature。`scripts/hosted-local-mock-production-guard.py` 按所属包核对 Cargo artifact 清单中的 manifest、bin target、非 test harness 与各自的 feature 要求，再分别启动并核对 Hosted local-mock funding 参数被生产 guard 精确拒绝；不以其他启动错误代替拒绝结果。
-  - `cargo test -p oasis7 --features test_tier_required,wasmtime --lib --bins`：启用跨 crate 测试夹具，保持未启用 `test_tier_full` 时的严格 Wasmtime 默认预算。驱动按相同 features 构建 Viewer，并通过 `PRE2_VIEWER_BINARY` 传入 Cargo 返回的真实路径；不依赖预先存在的 executable。
+  - 对 `oasis7_required_packages` 执行 `--features test_tier_required,wasmtime --lib --bins`：启用跨 crate 测试夹具，保持未启用 `test_tier_full` 时的严格 Wasmtime 默认预算。驱动按相同 features 构建 Viewer，并通过 `PRE2_VIEWER_BINARY` 传入 Cargo 返回的真实路径；不依赖预先存在的 executable。
   - `run_full_required_superset` 显式调用当前 scoped-required capability；重叠 support shard 只保留一次。仍以实际命令为准，不能据函数名推断每个 required 子检查都覆盖。
-  - 独立 `full-support` tier 仍运行 `cargo test -p oasis7 --features wasmtime --lib --bins`；`full` 和 `full-standard` 使用上述 `test_tier_required,wasmtime` 命令及对应 Viewer artifact。
+  - 独立 `full-support` tier 仍对 `oasis7_required_packages` 运行 `--features wasmtime --lib --bins`；`full` 和 `full-standard` 使用上述 `test_tier_required,wasmtime` 参数及对应 Viewer artifact。
 
 `./scripts/ci-tests.sh` 不设默认 tier；省略参数会打印 usage 并失败，避免误把升级专用的 `full` 当成本地默认。
 

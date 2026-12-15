@@ -12,7 +12,7 @@ eventsource-stream = "0.2.3"
 futures-util = "0.3"
 reqwest = { workspace = true, features = ["blocking", "json", "rustls"] }
 tokio = { version = "1", features = ["rt", "time"] }
-toml = "0.9.12"
+toml = "1.1.6"
 serde_json.workspace = true
 serde.workspace = true
 getrandom = "0.4"

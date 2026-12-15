@@ -525,7 +525,7 @@ fn decode_intent(bytes: &[u8]) -> Result<IntentEnvelope, WorldError> {
     IntentEnvelope::decode(bytes).map_err(|_| invalid("invalid original gameplay wire"))
 }
 
-fn factory_action(original: &IntentEnvelope) -> Result<Action, WorldError> {
+pub(super) fn factory_action(original: &IntentEnvelope) -> Result<Action, WorldError> {
     let request = &original.action;
     let builder = request.target_agent_id.trim();
     let (factory, site) = match request.action_id.as_str() {
@@ -545,7 +545,7 @@ fn factory_action(original: &IntentEnvelope) -> Result<Action, WorldError> {
     })
 }
 
-fn construction_spend(
+pub(super) fn construction_spend(
     event: &WorldEvent,
     action_id: u64,
     builder: &str,
@@ -643,7 +643,7 @@ fn debit_delta(
         .ok_or_else(|| invalid(reason))
 }
 
-fn make_receipt(
+pub(super) fn make_receipt(
     intent: &VerifiedIntent<'_>,
     tick: u64,
     spend: u64,
@@ -675,7 +675,7 @@ fn invalid(reason: &'static str) -> WorldError {
     }
 }
 
-fn expired_receipt(
+pub(super) fn expired_receipt(
     original: &IntentEnvelope,
     intent: &VerifiedIntent<'_>,
     commit_tick: u64,
@@ -701,4 +701,4 @@ pub use group::PreparedPaidGroup;
 
 #[cfg(test)]
 #[path = "stage_s1_paid_gameplay_tests.rs"]
-mod tests;
+pub(super) mod tests;

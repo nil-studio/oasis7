@@ -21,36 +21,6 @@ pub(crate) struct PreparedGovernanceApprovalPublication {
     pub(in crate::world::event_processing) consensus_record: TickConsensusRecord,
 }
 
-impl PreparedGovernanceApprovalPublication {
-    // legacy: superseded by StagedGovernanceApproval (#6141)
-    #[allow(dead_code)]
-    fn install(self, world: &mut World) -> Result<(), WorldError> {
-        let PreparedGovernanceApprovalPublication {
-            proposal_id,
-            proposal,
-            events,
-            next_event_id,
-            next_event_id_era,
-            journal_events,
-            journal_events_evicted,
-            consensus_record,
-        } = self;
-        world.install_prepared_tick_consensus_record(consensus_record)?;
-        world.proposals.insert(proposal_id, proposal);
-        if let Some(event) = events.last() {
-            world.state.time = event.time;
-        }
-        world.next_event_id = next_event_id;
-        world.next_event_id_era = next_event_id_era;
-        world.journal.events = journal_events;
-        world.runtime_backpressure_stats.journal_events_evicted = world
-            .runtime_backpressure_stats
-            .journal_events_evicted
-            .saturating_add(journal_events_evicted);
-        Ok(())
-    }
-}
-
 pub(super) fn prepare(
     world: &World,
     body: &WorldEventBody,

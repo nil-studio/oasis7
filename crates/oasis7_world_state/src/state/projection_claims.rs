@@ -13,9 +13,26 @@ pub struct TickClaimFields<'a> {
     pub last_epoch: u64,
 }
 
+#[derive(Debug, Default)]
+pub struct TickRestrictedRows {
+    pub registry: Option<
+        oasis7_proto::memory_budget::ReservedValue<crate::GovernanceMainTokenControllerRegistry>,
+    >,
+    pub grants: BTreeMap<String, super::TickPaidRow<crate::RestrictedStarterClaimGrantState>>,
+    pub topups:
+        BTreeMap<String, super::TickPaidRow<crate::RestrictedStarterClaimLiveopsPoolTopUpRecord>>,
+}
+impl TickRestrictedRows {
+    pub fn is_empty(&self) -> bool {
+        self.registry.is_none() && self.grants.is_empty() && self.topups.is_empty()
+    }
+}
 /// Ordered sparse writes made by the native Tick's Claim token owner.
 #[derive(Debug)]
 pub struct TickClaimTokenFields<'a> {
+    pub rewards: Option<&'a crate::world::node_points_settlement_publication::RewardRows>,
+    pub restricted: Option<&'a TickRestrictedRows>,
+    pub monetary: Option<&'a crate::world::main_token_monetary_publication::MonetaryEdits>,
     pub starter_claims: &'a [Edit<'a, StarterOcClaimState>],
     pub accounts: &'a [Edit<'a, MainTokenAccountBalance>],
     pub treasury: &'a [Edit<'a, u64>],
@@ -215,6 +232,115 @@ pub(super) fn serialize_claim_projection<S: SerializeStruct>(
     Ok(())
 }
 
+impl TickClaimTokenFields<'_> {
+    pub(super) fn serialize_vesting_and_issuance<S: SerializeStruct>(
+        tokens: Option<&Self>,
+        state: &WorldState,
+        output: &mut S,
+    ) -> Result<(), S::Error> {
+        if let Some(edits) = tokens.and_then(|t| t.monetary) {
+            output.serialize_field(
+                "main_token_genesis_buckets",
+                &super::tick_material_replay::PatchedRows {
+                    base: &state.main_token_genesis_buckets,
+                    changes: &edits.buckets,
+                },
+            )?;
+            output.serialize_field(
+                "main_token_epoch_issuance_records",
+                &super::tick_material_replay::PatchedRows {
+                    base: &state.main_token_epoch_issuance_records,
+                    changes: &edits.issuance,
+                },
+            )?;
+        } else {
+            output.serialize_field(
+                "main_token_genesis_buckets",
+                &state.main_token_genesis_buckets,
+            )?;
+            output.serialize_field(
+                "main_token_epoch_issuance_records",
+                &state.main_token_epoch_issuance_records,
+            )?;
+        }
+        Ok(())
+    }
+    pub(super) fn serialize_nonces<S: SerializeStruct>(
+        tokens: Option<&Self>,
+        state: &WorldState,
+        output: &mut S,
+    ) -> Result<(), S::Error> {
+        if let Some(edits) = tokens.and_then(|t| t.monetary) {
+            output.serialize_field(
+                "main_token_claim_nonces",
+                &super::tick_material_replay::PatchedRows {
+                    base: &state.main_token_claim_nonces,
+                    changes: &edits.claims,
+                },
+            )?;
+            output.serialize_field(
+                "main_token_transfer_nonces",
+                &super::tick_material_replay::PatchedRows {
+                    base: &state.main_token_transfer_nonces,
+                    changes: &edits.transfers,
+                },
+            )?;
+        } else {
+            output.serialize_field("main_token_claim_nonces", &state.main_token_claim_nonces)?;
+            output.serialize_field(
+                "main_token_transfer_nonces",
+                &state.main_token_transfer_nonces,
+            )?;
+        }
+        Ok(())
+    }
+}
+
+impl TickClaimTokenFields<'_> {
+    pub(super) fn serialize_policies<S: SerializeStruct>(
+        tokens: Option<&Self>,
+        state: &WorldState,
+        output: &mut S,
+    ) -> Result<(), S::Error> {
+        if let Some(edits) = tokens.and_then(|t| t.monetary) {
+            output.serialize_field(
+                "main_token_scheduled_policy_updates",
+                &super::tick_material_replay::PatchedRows {
+                    base: &state.main_token_scheduled_policy_updates,
+                    changes: &edits.policies,
+                },
+            )?;
+        } else {
+            output.serialize_field(
+                "main_token_scheduled_policy_updates",
+                &state.main_token_scheduled_policy_updates,
+            )?;
+        }
+        Ok(())
+    }
+    pub(super) fn serialize_distributions<S: SerializeStruct>(
+        tokens: Option<&Self>,
+        state: &WorldState,
+        output: &mut S,
+    ) -> Result<(), S::Error> {
+        if let Some(edits) = tokens.and_then(|t| t.monetary) {
+            output.serialize_field(
+                "main_token_treasury_distribution_records",
+                &super::tick_material_replay::PatchedRows {
+                    base: &state.main_token_treasury_distribution_records,
+                    changes: &edits.distributions,
+                },
+            )?;
+        } else {
+            output.serialize_field(
+                "main_token_treasury_distribution_records",
+                &state.main_token_treasury_distribution_records,
+            )?;
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -265,6 +391,9 @@ mod tests {
         let treasury = [("new-bucket", Some(&1u64)), ("zeroed", Some(&0u64))];
         let projection =
             WorldStateProjection::borrowed(&base).with_tick_claim_tokens(TickClaimTokenFields {
+                rewards: None,
+                restricted: None,
+                monetary: None,
                 starter_claims: &starter_claims,
                 accounts: &accounts,
                 treasury: &treasury,
@@ -280,6 +409,9 @@ mod tests {
         let deletion = [("old-key", None)];
         let projection =
             WorldStateProjection::borrowed(&base).with_tick_claim_tokens(TickClaimTokenFields {
+                rewards: None,
+                restricted: None,
+                monetary: None,
                 starter_claims: &deletion,
                 accounts: &[],
                 treasury: &[],

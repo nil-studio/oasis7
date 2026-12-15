@@ -62,17 +62,29 @@ pub(super) fn inputs() -> VecDeque<ActionEnvelope> {
     rows
 }
 
+fn check_string_vector_pending_actions(cells: u64, swap_original: bool) {
+    check_rooted_pending_actions(
+        true,
+        Some(Case {
+            inputs: Inputs::StringVectors,
+            cells,
+            swap_original,
+        }),
+    );
+}
+
 #[test]
 fn real_rooted_pending_string_vectors_match_original_order_and_stop_before_short_row() {
     // 21 trees, 96 fixed cells, 12+0+2+2+2+1 actual vector elements.
-    for (cells, swap_original) in [(115, false), (115, true), (114, false)] {
-        check_rooted_pending_actions(
-            true,
-            Some(Case {
-                inputs: Inputs::StringVectors,
-                cells,
-                swap_original,
-            }),
-        );
-    }
+    check_string_vector_pending_actions(115, false);
+}
+
+#[test]
+fn real_rooted_pending_string_vectors_detect_swapped_role_order() {
+    check_string_vector_pending_actions(115, true);
+}
+
+#[test]
+fn real_rooted_pending_string_vectors_stop_before_short_row_budget() {
+    check_string_vector_pending_actions(114, false);
 }

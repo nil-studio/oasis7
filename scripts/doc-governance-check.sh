@@ -237,7 +237,7 @@ fi
 
 active_governance_docs=()
 if governance_paths=$(find "${scan_roots[@]}" -type f -name '*.md' \
-    ! -path 'doc/devlog/*' ! -path '*/archive/*' ! -path '*/evidence/*' \
+    ! -path 'doc/devlog/*' ! -path '*/doc/devlog/*' ! -path '*/archive/*' ! -path '*/evidence/*' \
     ! -path 'doc/engineering/workflow/source-of-truth.md' \
     | sort); then
   while IFS= read -r file; do

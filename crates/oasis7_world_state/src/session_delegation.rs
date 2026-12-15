@@ -223,7 +223,7 @@ pub use paid::{
     PaidSessionAuthorityStep, PreparedSessionRegistryInstall, ReadySessionRegistryInstall,
     SessionActorInstallAllocations, SessionAuthorityChange, SessionAuthorityError,
     SessionAuthorityOriginal, SessionAuthorityPrefix, SessionAuthorityView,
-    SessionHistoryInstallAllocations, SessionProofInstallAllocation,
+    SessionHistoryInstallAllocations, SessionProofInstallAllocation, SessionQuotaSpend,
     SessionRegistryInstallAllocations,
 };
 pub(crate) use paid::{SessionRegistryCommitment, prepare_registry_commitment};

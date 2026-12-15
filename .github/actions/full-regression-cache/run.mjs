@@ -49,6 +49,8 @@ function helper(operation, role, extra, env, timeout) {
 }
 
 async function save(role, state) {
+  // The other Full matrix legs share the same four tool keys.
+  if (environment.OASIS7_FULL_SHARD && environment.OASIS7_FULL_SHARD !== 'core') return false;
   if (!shouldSaveFullCache(role, state)) return false;
   const permitted = [
     'GITHUB_ACTIONS', 'GITHUB_REPOSITORY', 'GITHUB_WORKFLOW_SHA', 'GITHUB_WORKFLOW_REF',

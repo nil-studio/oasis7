@@ -6,7 +6,7 @@ use crate::service_admission::participant::namespace_was_authorized_with;
 use crate::world::ResolvedAgentOwnerV1;
 use crate::world::industrial_control::{IndustrialIdentityWorkMeter, ResolvedAgentOwnerSourceId};
 use crate::world::paged_actions::PagedActionError;
-use oasis7_agent_api::game::GameIdentityNamespaceV1;
+use oasis7_agent_api::{game::GameIdentityNamespaceV1, world_resource::ResourceStock};
 use oasis7_formal_protocol::incremental_state::MerkleNodeReader;
 use oasis7_formal_protocol::incremental_value::{ValueNodeReader, ValueNodeWriter};
 use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
@@ -110,8 +110,14 @@ fn same_namespace<C: FnMut() -> bool>(
     Ok(!compare_epoch || left.instance_epoch == right.instance_epoch)
 }
 
+struct OwnerClaims<'a, 'b> {
+    claims: &'a super::super::claims::ClaimRows<'b>,
+    starters: &'a super::super::starter_claims::StarterRows<'b>,
+}
+
 fn participant_owner<'a, C: FnMut() -> bool>(
     world: &'a World,
+    rows: Option<OwnerClaims<'_, '_>>,
     member: &'a oasis7_agent_api::game::GameParticipantReceiptV1,
     meter: &mut SafeIdentityWork<'_, '_, C>,
 ) -> Result<Option<OwnerParts<'a>>> {
@@ -153,14 +159,30 @@ fn participant_owner<'a, C: FnMut() -> bool>(
     {
         return Ok(None);
     }
-    meter.lookup(world.state.agent_claims.len(), actor)?;
-    if let Some(claim) = world.state.agent_claims.get(actor)
+    let claim = match &rows {
+        Some(rows) => rows.claims.latest(actor, meter.ctx)?,
+        None => {
+            meter.lookup(world.state.agent_claims.len(), actor)?;
+            world.state.agent_claims.get(actor)
+        }
+    };
+    if let Some(claim) = claim
         && (!meter.text_eq(&claim.claim_owner_id, actor)? || claim.control_source.is_some())
     {
         return Ok(None);
     }
-    meter.lookup(world.state.starter_oc_claims.len(), actor)?;
-    if let Some(starter) = world.state.starter_oc_claims.get(actor) {
+    let accepted_starter = match rows {
+        Some(rows) => rows.starters.accepted_raw(actor, meter.ctx)?,
+        None => None,
+    };
+    let starter = match accepted_starter {
+        Some((_, row)) => Some(row),
+        None => {
+            meter.lookup(world.state.starter_oc_claims.len(), actor)?;
+            world.state.starter_oc_claims.get(actor)
+        }
+    };
+    if let Some(starter) = starter {
         if !meter.text_eq(&starter.agent_id, actor)?
             || !meter.text_eq(&starter.player_id, &member.owner_binding)?
         {
@@ -185,13 +207,14 @@ fn participant_owner<'a, C: FnMut() -> bool>(
 
 fn retained_owner<'a, C: FnMut() -> bool>(
     world: &'a World,
+    rows: Option<OwnerClaims<'_, '_>>,
     actor: &str,
     meter: &mut SafeIdentityWork<'_, '_, C>,
 ) -> Result<Option<OwnerParts<'a>>> {
     let revocation = world.capability_revocation_state();
     for member in revocation.participants.bindings.values() {
         if meter.text_eq(&member.agent_id, actor)? {
-            return participant_owner(world, member, meter);
+            return participant_owner(world, rows, member, meter);
         }
     }
     let Some(owner) = world
@@ -226,6 +249,42 @@ fn retained_owner<'a, C: FnMut() -> bool>(
     }))
 }
 
+pub(in crate::world) fn retained_master_resources<'a, C: FnMut() -> bool>(
+    world: &'a World,
+    agent: &str,
+    master: [u8; 32],
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<Option<&'a ResourceStock>> {
+    let mut meter = SafeIdentityWork { world, ctx };
+    let revocation = world.capability_revocation_state();
+    let participants = revocation.participants.bindings.len() as u64;
+    meter.work(participants.saturating_mul(2).saturating_add(1), 0)?;
+    let Some(owner) = retained_owner(world, None, agent, &mut meter)? else {
+        return Ok(None);
+    };
+    let Some((identity, _)) =
+        world.current_agent_identity_view_with_meter(revocation, agent, &mut meter)?
+    else {
+        return Ok(None);
+    };
+    let Some(key) = owner.key else {
+        return Ok(None);
+    };
+    let mut master_hex = [0; 64];
+    meter.work(2, (master.len() + master_hex.len()) as u64)?;
+    hex::encode_to_slice(master, &mut master_hex).expect("fixed-width master key");
+    let master_hex = std::str::from_utf8(&master_hex).expect("hex master key");
+    if !meter.text_eq(owner.player, identity)? || !meter.text_eq(key, master_hex)? {
+        return Ok(None);
+    }
+    meter.lookup(world.state.agents.len(), agent)?;
+    Ok(world
+        .state
+        .agents
+        .get(agent)
+        .map(|cell| &cell.state.resources))
+}
+
 impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
 where
     R: MerkleNodeReader + ValueNodeReader + Send + Sync,
@@ -241,7 +300,15 @@ where
     ) -> Result<Option<ReservedValue<ResolvedAgentOwnerV1>>> {
         self.contribute(|ctx| {
             let world = self.base;
-            let Some(owner) = retained_owner(world, actor, &mut SafeIdentityWork { world, ctx })?
+            let Some(owner) = retained_owner(
+                world,
+                Some(OwnerClaims {
+                    claims: &self.claims,
+                    starters: &self.starter_claims,
+                }),
+                actor,
+                &mut SafeIdentityWork { world, ctx },
+            )?
             else {
                 return Ok(None);
             };

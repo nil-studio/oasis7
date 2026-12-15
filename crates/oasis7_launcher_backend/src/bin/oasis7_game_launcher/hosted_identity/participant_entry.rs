@@ -442,7 +442,7 @@ impl IdentityService {
         Ok(json!({"api_version":2,"ok":true,"schema_revision":1,
             "identity":{"service_id":self.config.namespace.identity_service_id,"environment_id":self.config.namespace.environment_id,"instance_epoch":self.config.rp.identity_instance_epoch.to_string()},
             "world":entry.map(|e|&e.trust.world),"world_service_public_key":entry.map(|e|&e.trust.service_public_key),
-            "phase_capabilities":{"machine_registration":self.config.registration_enabled&&self.config.machine_registration_enabled,
+            "phase_capabilities":{"machine_registration":self.config.open_registration_machine_entry_parity(),
                 "participant_registration":ready&&view["available"]==true,"participant_recovery":ready,
                 "owner_control":ready&&entry.is_some_and(|e|e.owner_control_enabled),
                 "executor_control":ready&&entry.is_some_and(|e|e.executor_control_enabled),"complete_cold_entry":false},

@@ -19,7 +19,6 @@
 | [周度工程资产熵审](tasks/engineering-asset-review.md) | 每周低频抽样及重大切流后按需核查文档漂移、死代码/过渡残留、测试价值与过程噪音，经反证去重后归并有界 Issue |
 | [开放 Issue 全量复核](tasks/issue-triage.md#daily-open-issue-review) | 每日盘点所有开放项，核对交付与验收，提供建议但不写 GitHub |
 | [增量 Issue 整理](tasks/issue-triage.md) | 每 20 分钟处理五类 Issue 的增量分类、转换、完成核验、去重及归并；不自动开发 |
-| [旧缺陷整理兼容跳转](tasks/defect-triage.md) | 已并入增量 Issue 整理的兼容跳转说明，承接旧实例迁移边界 |
 | [Sites 内容 review](tasks/sites-content-review.md) | 检查公开来源、摘要与任务状态；有新增/过期内容时在既有入口更新，无变化不重复写 |
 
 先读本文件，再依次读取 ROLE、AUTONOMY、WORKFLOW、REPORTING。通用开发规则只由[开发流程规范](../../doc/engineering/workflow/source-of-truth.md)定义；仓库入口为 [AGENTS.md](../../AGENTS.md)。本目录不把 Issue、Project、固定角色链或审批材料设为通用必经流程，不增加 CI 放行条件；已委托工作中的真实问题按 [WORKFLOW 的建单与跟进](WORKFLOW.md#confirmed-problem-followthrough)落实承接，授权边界见 AUTONOMY，时间表中的专项管理仍只适用于对应任务。

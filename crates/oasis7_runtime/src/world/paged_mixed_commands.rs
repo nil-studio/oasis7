@@ -27,6 +27,43 @@ impl<'world> MixedCommands<'world> {
             receipts: None,
         }
     }
+    pub(super) fn check_manifest_root<R, W, C>(
+        &self,
+        world: &World,
+        control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        maximum: usize,
+    ) -> Result<(), PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        let calculated = control.with_io(|tx, source, _, ctx| {
+            calculate_root(
+                RootInput {
+                    world,
+                    updates: &self.updates,
+                    receipts: self.receipts.as_ref(),
+                    sessions: None,
+                },
+                tx,
+                source,
+                ctx,
+                maximum,
+            )
+        })?;
+        let expected = self
+            .root
+            .as_ref()
+            .map_or(world.capability_authorization_root.as_str(), |r| {
+                r.value.as_str()
+            });
+        if calculated.value != expected {
+            return Err(PagedActionError::Invalid("module grant root mismatch"));
+        }
+        Ok(())
+    }
+
     pub(super) fn refresh_root<R, W, C>(
         &mut self,
         world: &World,

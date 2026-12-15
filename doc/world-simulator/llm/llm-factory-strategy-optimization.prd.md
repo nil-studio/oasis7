@@ -92,9 +92,9 @@
 
 ### 3) 固定序列离线回归（TODO-3）
 - 位置：
-  - `crates/oasis7/src/simulator/llm_agent/tests.rs`
-  - `crates/oasis7/src/simulator/llm_agent/tests_followups_actions.rs`
-  - 可按需继续扩展 `crates/oasis7/src/simulator/llm_agent/tests.rs` 或新增分段测试文件
+  - `crates/oasis7_runtime_host/src/agent_execution/llm_agent/tests.rs`
+  - `crates/oasis7_runtime_host/src/agent_execution/llm_agent/tests_followups_actions.rs`
+  - 可按需继续扩展 `crates/oasis7_runtime_host/src/agent_execution/llm_agent/tests.rs` 或新增分段测试文件
 - 用例设计：
   - 用例 A（成功主链路）：
     - mock 决策序列：`build_factory`（失败: insufficient hardware）-> `refine_compound` -> `build_factory`（成功）-> `schedule_recipe`（成功）。

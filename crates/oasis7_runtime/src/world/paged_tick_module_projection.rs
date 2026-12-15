@@ -22,6 +22,8 @@ fn amount(n: usize) -> Result<u64> {
 }
 
 pub(in crate::world) struct ModuleProjection<'a> {
+    review: Option<&'a oasis7_world_state::state::module_release_transition::TickReview>,
+    market: Option<&'a oasis7_world_state::state::TickMarket>,
     instances: Vec<(&'a str, &'a ModuleInstanceState)>,
     targets: Vec<(&'a str, &'a ModuleInstallTarget)>,
     owners: Vec<(&'a str, &'a str)>,
@@ -123,6 +125,14 @@ impl<'a> ModuleProjection<'a> {
             ctx.charge_work(amount(visits)?, amount(hidden)?)?;
             let next_instance_id = view.next_instance_id(ctx)?;
             Ok(Self {
+                review: view
+                    .rows()
+                    .filter(|rows| rows.review_fee.is_some())
+                    .map(|rows| &rows.review),
+                market: view
+                    .rows()
+                    .map(|rows| &rows.market)
+                    .filter(|m| !m.books.is_empty()),
                 instances,
                 targets,
                 owners,
@@ -134,6 +144,8 @@ impl<'a> ModuleProjection<'a> {
     }
     pub(in crate::world) fn fields(&self) -> TickModuleStateFields<'_> {
         TickModuleStateFields {
+            review: self.review,
+            market: self.market,
             instances: &self.instances,
             targets: &self.targets,
             artifact_owners: &self.owners,

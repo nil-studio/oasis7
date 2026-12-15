@@ -94,9 +94,9 @@ Viewer 将密钥导入放入原生 `details` / `summary` 折叠区，默认关�
 
 Trace refs: O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196；承接[合法冷入场](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#req-ext-018)。机器注册使用同一身份 authority 和 `NativeKey` 公钥类型，不新增世界角色或 executor 权限。新增 `/machine-registration/options` 与 `/machine-registration/complete`，仍由现有 HTTPS、Origin/CSRF/JSON、请求上限和事务存储保护。客户端先读取可信 `/capabilities`，保存 preauth cookie/CSRF 于受保护本地存储；它们不进入模型上下文。
 
-注册必须同时满足已有注册总开关及默认关闭的 `OASIS7_HOSTED_MACHINE_REGISTRATION_ENABLED=1`，两者在挑战创建和完成时均重验。配置缺失为关闭，非法值拒绝启动。关闭注册后，已有账号仍可经原 `native-key` 登录、撤销、恢复及查询原结果；网页 `import_only` 入口不接收 register intent。机器 profile 不绕过站点配额或额外人类确认，部署尚未批准时保持关闭。
+注册必须同时满足已有注册总开关及默认关闭的 `OASIS7_HOSTED_MACHINE_REGISTRATION_ENABLED=1`，两者在挑战创建和完成时均重验。配置缺失为关闭，非法值拒绝启动；开放普通玩家注册的世界部署将机器注册开关与人类注册对等开启，统一通过服务端自动化速率/持久配额与准入策略防女巫/反滥用，不因主体为外部 Agent 而强加额外逐账号人类确认停点（运维暂停或未批准环境仍保持关闭）。关闭注册后，已有账号仍可经原 `native-key` 登录、撤销、恢复及查询原结果；网页 `import_only` 入口不接收 register intent。
 
-Unix SDK 的 `IdentityClient` 固定 HTTPS origin、identity service/environment 与 audience，禁用重定向和环境代理；每次响应最多 64 KiB。注册 options/complete 与登录 complete 原件先加密持久化再发送。登录回包丢失后重放原 complete 只对账；缺原 session cookie 时显示 `action_required/explicit_fresh_login`，由调用者显式启动新登录操作。历史进度不代替当前 session 验证。
+Unix SDK 的 `IdentityClient` 固定 HTTPS origin、identity service/environment 与 audience，禁用重定向和环境代理；每次响应最多 64 KiB。注册 options/complete 与登录 complete 原件先加密持久化再发送。登录回包丢失后重放原 complete 只对账；缺原 session cookie 时显示 `action_required/explicit_fresh_login`，由调用者显式启动同主体新登录操作。历史进度不代替当前 session 验证。
 
 客户端在 options 前持久保存随机 32 字节 base64url `operation_id`、公钥和显示名；相同 preauth/operation/内容返回原挑战，异内容拒绝。options 分配原账号引用与一次性 nonce，使用 `purpose=register`、空 account_context 的共享 v1 codec。显示名保存在该不可变 operation 的服务端状态中，不由 complete 再提供。完成请求仅含原 operation/ceremony ID 和确切字节的签名；客户端在发送前持久保存原请求，不能超时后更换键或 nonce。
 
@@ -106,7 +106,7 @@ complete 原件重放只返回原 receipt，不重复建号或签发 session；�
 
 永久公钥 lookup（包括撤销 tombstone）阻止并发、重启和历史请求重复创建主体。失败、耗尽、取消与 proof 过期也持续保留机器注册原 operation 的内容绑定，cleanup 不解除该身份。公开响应不能把此身份 receipt 表示为准入、owner、starter 或任务生效。
 
-Unix 密码解锁 profile 复用 `oasis7_secure_envelope` 的固定 Argon2id（64 MiB、3 次、1 lane）与 XChaCha20-Poly1305，使用独立 `login-identity-v1` kind。登录种子与随机 outbox 密钥只在加密 key envelope 内持久保存；请求原件按独立密钥、服务/操作/阶段 AAD 保护，不含长期私钥。目录/文件沿用无符号链接、当前用户所有、0700/0600、fsync 和不可变原件发布合同；缺失或损坏不自动换钥。解锁仅经可信本机控制面的私有 stdin/API；不从 argv/env/聊天获取，不把身份存储交给默认 executor 工具。不支持的平台拒绝打开，密码 profile 不声明硬件不可导出或 OS 凭据库验收。
+Unix 本地密钥保护支持两类隔离存储 profile，均复用 `oasis7_secure_envelope` 的认证加密（XChaCha20-Poly1305）与 `0700/0600` 无符号链接、当前用户所有、fsync 及不可变原件发布合同，缺失或损坏均 fail-closed 不自动换钥：一是面向人类本机控制面 `cold-entry` 的口令解锁 profile（固定 Argon2id 64 MiB、3 次、1 lane，解锁口令仅经可信控制面私有 `stdin`/API 传入，严禁经 argv/env/聊天传递）；二是面向外部 Agent 自有主体零干预入场的本机机器封装 profile（于专属 `0700` 状态目录内生成并持久保存 `0600` CSPRNG 封装密钥保护分离的 `login/owner/executor` 金库与带服务/操作/阶段 AAD 的请求原件，无需交互口令输入）。两类 profile 均严禁暴露给人类委托资源的默认 executor 工具 socket，且绝不把长期私钥或封装密钥写入 outbox 原件、模型 Prompt 或日志；均不声明硬件不可导出或 OS 凭据库验收。
 
 
 ### 15.3 项目登录身份备份格式

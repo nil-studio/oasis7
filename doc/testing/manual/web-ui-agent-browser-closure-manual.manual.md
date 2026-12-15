@@ -59,7 +59,7 @@ test-login，并将四个 local authority 参数一起传给 `run-launcher-stack
 
 ```bash
 RUN_ID="w3-local-builtin-$(date +%Y%m%d-%H%M%S)"
-OUTPUT_DIR="$ROOT_DIR/.pm/scratch/w3-real-qa/$RUN_ID"
+OUTPUT_DIR="$ROOT_DIR/output/w3-real-qa/$RUN_ID"
 mkdir -p "$OUTPUT_DIR"
 export OASIS7_HOSTED_TEST_LOGIN_ENABLED=1
 export OASIS7_LOCAL_TEST_PROVIDER_SESSION_MODE=hosted_public_join

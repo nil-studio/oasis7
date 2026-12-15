@@ -150,9 +150,9 @@
 | Closed Beta Candidate Runbook | `candidate_signal`、`release_gate_link`、`response_template`、`incident_level` | 招募、反馈、事故模板、FAQ | `tech_preview -> candidate_runbook -> gate_ready` | runbook步骤优先，监测其次 | `liveops_community` 维护，`producer_system_designer` 决定口径 |
 | 实战运营经验 | `post_id`、`working_hook`、`spam_trigger`、`next_adjustment` | 把真实发帖结果沉淀成后续可复用规则 | `observed -> distilled -> adopted` | 先记录高信号模式，再记录高风险模式 | `liveops_community` 维护 |
 | 受控预览执行包 | `round_id`、`callout_copy`、`check_slot`、`signal_bucket`、`claim_drift_flag`、`summary_field` | 把 limited preview 第一轮执行压成可直接照跑的操作包 | `draft -> execution_ready -> reused` | 先冻结文案，再冻结巡检，再冻结回流摘要 | `liveops_community` 维护，`producer_system_designer` 审核边界 |
-| 早期贡献奖励操作包 | `reward_account`、`contribution_type`、`score_band`、`evidence_field`、`reward_recommendation`、`forbidden_phrase`、`intake_surface`、`import_script` | 按贡献评分模板判断是否进入奖励建议池，并约束对外表达 | `signal -> scored -> reviewed -> recommended` | `Reward Account` 仅作执行字段；若来源是 GitHub PR，则通过可选 PR intake block 收集 `Reward Account`，并允许导入脚本直接解析；不公布固定 token/point 比率；仅按贡献审计后给 `eligible-small/medium/large` 建议 | `liveops_community` 记录与初评，`producer_system_designer` 最终审批 |
+| 早期贡献奖励操作包 | `reward_account`、`contribution_type`、`score_band`、`evidence_field`、`reward_recommendation`、`forbidden_phrase`、`intake_surface` | 按贡献评分模板判断是否进入奖励建议池，并约束对外表达 | `signal -> scored -> reviewed -> recommended` | `Reward Account` 仅作执行字段；若来源是 GitHub PR，则由贡献者按操作包 §3.1 显式附带 opt-in `Reward Review Intake` 区块收集 `Reward Account`（默认 PR 模板不预置）；不公布固定 token/point 比率；仅按贡献审计后给 `eligible-small/medium/large` 建议 | `liveops_community` 记录与初评，`producer_system_designer` 最终审批 |
 | 贡献奖励台账 | `round_id`、`candidate_id`、`ledger_id`、`reward_account`、`recommended_band`、`review_status`、`approval_id`、`distribution_ref`、`import_status` | 将真实贡献逐条编目、审批、回填发放记录并归档 | `draft -> reviewed -> approved/rejected -> distributed -> archived` | 同一轮按 contributor 与 ledger id 去重；缺证据默认不得进入审批；PR import 至少区分 `ready / deferred / no_reward_review_requested / invalid_intake` | `liveops_community` 维护，`producer_system_designer` 审核，execution owner 回填发放记录 |
-| Merged PR Reward Round Scan | `merged_after`、`merged_before`、`search_query`、`status_counts`、`entry.pr_number`、`entry.merged_at`、`entry.import_status` | 批量扫描一轮 merged PR，并把 template 中的 reward intake block 转成 ledger 候选 | `window_selected -> scanned -> triaged -> imported` | 必须复用单 PR intake contract；默认只把 `ready/deferred` 推进到 ledger，`no_reward_review_requested/invalid_intake` 只保留扫描报告 | `liveops_community` 执行，`producer_system_designer` 消费汇总结果 |
+| Merged PR Reward Window Triage | `merged_after`、`merged_before`、`search_query`、`status_counts`、`entry.pr_number`、`entry.merged_at`、`entry.import_status` | 按时间窗批量分拣一轮 merged PR 中的 opt-in reward intake 区块并生成 ledger 候选（原扫描脚本已于 `#7446` 退役） | `window_selected -> triaged -> imported` | 必须复用单 PR 四态 intake contract；默认只把 `ready/deferred` 推进到 ledger，`no_reward_review_requested/invalid_intake` 只保留在分拣记录 | `liveops_community` 执行，`producer_system_designer` 消费汇总结果 |
 | 小红书博主 / 微信公众号绿洲币激励包 | `channel_type`、`asset_url`、`claim_safety_status`、`proof_bundle`、`reach_quality`、`ecosystem_return`、`fraud_flag`、`recommended_band`、`actual_amount` | 将小红书笔记与微信公众号文章按质量、准确性、讨论转化与生态回流纳入奖励审核 | `captured -> screened -> scored -> reviewed -> approved/rejected -> distributed` | 原始阅读量或播放量不能单独触发奖励；必须先过事实边界与反作弊检查，再按内容深度和回流质量给档位，并固定映射 `eligible-small=300 OC`、`eligible-medium=800 OC`、`eligible-large=1500 OC` | `liveops_community` 记录与初审，`producer_system_designer` 审批，distribution owner 回填发放记录 |
 | 小红书帖子素材包 | `post_goal`、`title`、`body`、`cover_copy`、`carousel_outline`、`interaction_prompt`、`forbidden_phrase` | 固化单篇小红书可复用文案与轮播结构 | `draft -> reviewed -> ready_for_publish -> published` | 先确定单一帖子目标，再冻结标题/正文/互动问题；正文先给人可理解轮廓，再避免 world-rule dump 与上线口径 | `liveops_community` 起草，`producer_system_designer` 审核边界 |
 - Acceptance Criteria:
@@ -168,9 +168,9 @@
 - AC-10: 已将旧 `closed beta candidate` runbook 与 incident template 收敛到 `readme-limited-preview-invite-pack-2026-03-22.md`，供招募/反馈/事故信号在 `limited playable technical preview` claim envelope 内沟通并可直接回流 unified release gate。
   - AC-11: Moltbook runbook 至少记录一轮真实执行后的“有效讨论钩子”和“高风险 spam 触发模式”，并明确下一轮如何调整。
 - AC-12: 若团队进入 `limited playable technical preview` 的 invite-only 执行阶段，必须补齐受控执行包，明确 callout 文案、巡检窗口、信号分桶、claim drift 纠偏与 producer 摘要字段。
-- AC-13: 若团队决定在 limited preview 阶段使用 early contributor reward，必须补齐独立操作包，明确 `Reward Account` 作为执行字段、评分模板、证据字段、审阅链、禁语与“无固定 token/point 汇率”边界；若贡献来源是 GitHub PR，则必须提供可选 intake block 收集 `Reward Account`。
+- AC-13: 若团队决定在 limited preview 阶段使用 early contributor reward，必须补齐独立操作包，明确 `Reward Account` 作为执行字段、评分模板、证据字段、审阅链、禁语与“无固定 token/point 汇率”边界；若贡献来源是 GitHub PR，操作包 §3.1 必须提供显式 opt-in `Reward Review Intake` 区块模板收集 `Reward Account`（默认 PR 模板不预置）。
 - AC-14: 若团队开始记录真实贡献奖励轮次，必须补齐 round-based ledger，明确 round meta、`Reward Account`、逐条 row 状态、producer 审批引用、distribution ref 与 archive note；PR 来源行必须能追溯到 PR intake 中的 `Reward Account` 或显式补录记录。
-- AC-15: <a id="ac-15-reward-pr-intake"></a>若 GitHub PR intake 已成为重复使用的贡献入口，仓库必须提供脚本化导入路径，将 PR body 中的 reward intake block 解析为 ledger-ready 结构化字段，并显式区分 `ready / deferred / no_reward_review_requested / invalid_intake`，不得把 raw `public_key` 重新引回用户面命名。
+- AC-15: <a id="ac-15-reward-pr-intake"></a>GitHub PR reward intake 核验必须将 PR body 中的显式 opt-in `Reward Review Intake` 区块按统一规则归类为 `ready / deferred / no_reward_review_requested / invalid_intake` 四态（原自动导入脚本已于 `#7446` 退役，现由 `liveops_community` 按同合同核验），不得把 raw `public_key` 重新引回用户面命名。
 - AC-15: <a id="ac-15-xiaohongshu-player-boundary"></a>若小红书内容链路进入第四篇，必须补齐“玩家控制边界”素材包，明确标题、正文、轮播结构、互动问题，并把“玩家不能直接控制角色，但能给方向”的正式口径收进人类开发者叙事。
 - AC-16: 若小红书内容链路进入第五篇，必须补齐“AI时代，你变"懒"了么”素材包，明确如何从 AI 使用习惯切到游戏模式讨论，并保持人类开发者视角与 `limited playable technical preview` 边界。
 - AC-17: 若小红书内容链路进入第六篇，必须补齐“作为游戏工作室主理人，今年的春招视角”素材包，明确标题、正文、封面、互动问题、关键词与禁滑坡边界，并把春招热点收口到团队判断、完成度、AI 使用方式与玩家感觉；若平台标题长度受限，最终发布标题必须优先保留“游戏工作室主理人”和“春招”识别点。
@@ -186,7 +186,7 @@
 - AC-28: 若第十二篇需要独立封面图，必须补齐 `1080x1440` 的 HTML 与 PNG，视觉上要保持“穿越周期”题眼与“岗位 vs 那层工作”的判断钩子同时成立，采用更像 editorial 判断海报的层级抬升构图，不回退到蓝紫科幻 AI、机器人吞岗位、或泛励志海报式表达。
 - AC-29: 若第十二篇需要轮播版，必须补齐独立轮播素材包，明确 4 页逐页文案、HTML、逐页 PNG 与评论区收束页分工，并沿用“暖纸面 + editorial 诊断卡 + 层级上移提示”的视觉语言，把讨论收口到“别等工具来找你 / 先看清岗位里哪层工作在变 / 人要往更高判断层移动”，不回退成恐慌式 AI 预言或泛职场鸡汤。
 - AC-30: 若团队要对小红书博主或微信公众号启用绿洲币激励，必须补齐独立激励包，明确两类对象的可计分/不可计分行为、证据字段、固定档位金额、审批链、发放回填、反作弊与禁语边界，并明确“宣传方是生态参与者与受益者，但激励不按阅读量、播放量或买量口径粗放发放”。
-- AC-31: 若 merged GitHub PR 已成为 reward ledger 的周期性来源，仓库必须提供按 merged 时间窗批量扫描的脚本入口，复用现有 reward intake template contract，并显式输出 `ready / deferred / no_reward_review_requested / invalid_intake` 汇总与逐条来源信息。
+- AC-31: 若 merged GitHub PR 作为 reward ledger 的周期性来源，按 merged 时间窗的批量分拣必须复用单 PR 四态 intake contract，并完整记录 `ready / deferred / no_reward_review_requested / invalid_intake` 汇总与逐条来源信息（原批量扫描脚本已于 `#7446` 退役）。
 - AC-32: 若团队继续对 merged GitHub PR 做贡献奖励审批，必须把普通 merged PR 的默认真实发放 ceiling 收紧到 `150 OC`；任何 `>150 OC` 的 row 都必须留下 exceptional case note，`1500 OC` 不得作为常规 MR 档位扩散。
 - AC-33: 若 contributor reward row 已进入 planned grant 或 pending distribution，producer 在执行前仍必须按实际增量价值复核；若文档里的原计划金额偏高，必须先下调档位或金额并留下审计说明，而不是按原值直接发放。
 - AC-34: 若小红书内容链路进入第十三篇，必须补齐“谁该拥有游戏的所有权 / 谁该成为受益者”素材包，明确标题、正文、互动问题、关键词与“真正推动游戏往前走的人应逐步进入所有权和受益者讨论，但这不是当前已开放的法律股权、链上投票权事实或自动奖励承诺”的表达边界，并保持人类开发者第一人称、非上线宣称、非金融化口径与非空泛共同体口号。
@@ -218,8 +218,7 @@
   - `doc/readme/governance/readme-limited-preview-contributor-reward-ledger.prd.md`
   - `site/social/xiaohongshu/wechat-promoter-oasis-coin-incentive/wechat-promoter-oasis-coin-incentive-pack-2026-04-12.prd.md`
   - `doc/p2p/token/mainchain-token-genesis-and-contributor-reward.prd.md`
-  - `scripts/readme-reward-pr-intake-import.py`
-  - `scripts/readme-reward-pr-intake-round-scan.py`
+  - 原 `scripts/readme-reward-pr-intake-import.py` 与 `scripts/readme-reward-pr-intake-round-scan.py`（已退役）
 - Edge Cases & Error Handling:
   - 链接失效：断链必须在巡检报告中暴露并进入修复队列。
   - 口径冲突：冲突出现时禁止发布“已同步”状态。
@@ -334,8 +333,8 @@
 | DEC-RM-021 | 第二篇采用“团队 roster 轮播卡”而非长文解释 | 继续用长文解释 agent 协作或直接贴角色职责原文 | 用户第二篇更需要快速理解“有哪些队友、为什么重要”，轮播卡比长文更适合这一层信息。 |
 | DEC-RM-022 | 用 round-based reward ledger 承接真实贡献奖励结算 | 继续靠 issue 评论、聊天记录或零散表格临场结算 | 真实发放前必须把评分、审批、执行引用和归档收进统一模板，才能保持可审计性。 |
 | DEC-RM-039 | <a id="dec-rm-039-reward-account"></a>reward intake 与台账执行层统一只要求 `Reward Account` | 在领取模板里继续要求额外 claimant 字段 | 这条链路要先保证可执行收款，review 名称层已有 contributor/public handle，可不再额外要求 PR 作者维护独立 claimant 字段。 |
-| DEC-RM-040 | GitHub PR 作为贡献证据入口时，使用可选 reward intake block 收集 `Reward Account` | 继续让 PR 作者在评论或私聊里零散补账户字段，或在 PR 模板里直接索要 raw `public_key` | PR 已是公开贡献入口；把 payout 字段收进同一模板更利于 liveops/producer 复核，同时继续把底层 `public_key` 留在技术专题。 |
-| DEC-RM-041 | 为 GitHub PR reward intake 提供脚本化导入入口 | 继续让 liveops 手工抄 PR body，或在每轮 ledger 建档时重复肉眼判断 `ready/deferred/no_reward_review_requested` | PR intake 一旦进入重复使用阶段，就应收成可执行脚本；否则 contract 再清晰，也会退化回手工表格流程。 |
+| DEC-RM-040 | GitHub PR 作为贡献证据入口时，由申请者按操作包 §3.1 显式附带 opt-in `Reward Review Intake` 区块收集 `Reward Account`（默认 PR 模板不预置） | 在所有常规工程 PR 默认模板预置奖励块，或在评论/私聊零散补账户、索要 raw `public_key` | 显式 opt-in 兼顾结构化收款核验与日常研发 PR 模板精简，底层 `public_key` 继续留在技术专题。 |
+| DEC-RM-041 | 保持 `ready / deferred / no_reward_review_requested / invalid_intake` 四态判定合同，原低频导入/扫描脚本随 `#7446` 退役后由 liveops 按同合同核验 | 无统一枚举的口头判断，或长期维护零调用专用解析脚本 | 保留结构化四态合同即可消除判定歧义，同时避免维护已退役工具链。 |
 | DEC-RM-042 | merged PR 的周期性奖励归集采用“时间窗扫描 + 复用现有 intake contract”的批量脚本，而不是把单 PR 导入逻辑复制成第二套规则 | 每轮靠 liveops 手工打开 merged PR 重复判断；或为 round scan 单独发明另一套字段/状态 contract | 模板既然已经固定在 PR body，就应把周期性归集也收口到同一 contract 上；否则一旦单 PR 和 batch scan 判定不同，ledger 会再次退回人工表格。 |
 | DEC-RM-043 | 普通 merged PR 的 contributor reward 默认真实发放 ceiling 收紧到 `150 OC`，`1500 OC` 只保留给极少数 exceptional case | 继续让单个 merged PR 在没有 exceptional note 时也能维持 `1500 OC` 待发放 | 当前总量口径改为 `10B` 后，普通 MR 的激励仍应保守；把 ceiling 收紧到 `150 OC` 能更稳地管理预期，避免 contributor reward 被误解成高额 bounty。 |
 | DEC-RM-044 | planned grant 在执行前仍要接受 actual-value review，若原计划金额高于实际增量价值则应先下调 | 文档一旦写出 planned grant，就默认锁定原金额直发 | 奖励治理的目标不是保护最早写下的计划值，而是让最终发放和实际价值匹配，并留下可审计的纠偏痕迹。 |

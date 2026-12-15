@@ -1,0 +1,694 @@
+//! Shared gameplay tool contract, surface capability subsets, argument validation,
+//! and dynamic catalog metadata derived from [`oasis7_agent_api::world_quote`].
+
+use oasis7_agent_api::world_quote::{
+    BUILTIN_FACTORY_KIND_IDS, BUILTIN_RECIPE_IDS, is_builtin_factory_kind, is_builtin_recipe_id,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+
+/// Maximum byte length for bounded string identifiers in gameplay tool arguments.
+pub const MAX_TOOL_ID_BYTES: usize = 256;
+/// Maximum number of route hops permitted in a material transfer argument list.
+pub const MAX_TRANSFER_ROUTES: usize = 16;
+/// Minimum tick count accepted by the bounded `wait` gameplay tool.
+pub const MIN_WAIT_TICKS: u32 = 1;
+/// Maximum tick count accepted by the bounded `wait` gameplay tool.
+pub const MAX_WAIT_TICKS: u32 = 16;
+
+/// CLI-only operator/admin/entry commands that are intentionally excluded from
+/// the shared gameplay tool contract and never exposed as model gameplay tools.
+pub const CLI_ONLY_ADMIN_TOOLS: &[&str] = &[
+    "self-entry",
+    "self-goal",
+    "--self-dir",
+    "cold-entry",
+    "entry-owner",
+    "describe",
+    "recover",
+    "identity-operation-id",
+    "broker-serve",
+    "broker-profile",
+    "broker-call",
+];
+
+/// Returns `true` if `command` is a CLI-only admin/entry command rather than a
+/// shared gameplay tool.
+pub fn is_cli_only_admin_tool(command: &str) -> bool {
+    CLI_ONLY_ADMIN_TOOLS.contains(&command)
+}
+
+/// Execution surface that exposes a subset of shared gameplay tools.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolSurface {
+    Cli,
+    Broker,
+    NativeTask,
+}
+
+/// Canonical shared gameplay tool identifiers across CLI, Broker, and NativeTask surfaces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SharedGameplayToolId {
+    Observe,
+    Industry,
+    Capabilities,
+    QuoteBuild,
+    Build,
+    QuoteSchedule,
+    Schedule,
+    Move,
+    Transfer,
+    Wait,
+    Abort,
+}
+
+impl SharedGameplayToolId {
+    /// Complete ordered list of canonical shared gameplay tools.
+    pub const ALL: &'static [Self] = &[
+        Self::Observe,
+        Self::Industry,
+        Self::Capabilities,
+        Self::QuoteBuild,
+        Self::Build,
+        Self::QuoteSchedule,
+        Self::Schedule,
+        Self::Move,
+        Self::Transfer,
+        Self::Wait,
+        Self::Abort,
+    ];
+
+    /// Canonical snake_case identifier used by structured tool calls and schemas.
+    pub const fn canonical_id(self) -> &'static str {
+        match self {
+            Self::Observe => "observe",
+            Self::Industry => "industry",
+            Self::Capabilities => "capabilities",
+            Self::QuoteBuild => "quote_build",
+            Self::Build => "build",
+            Self::QuoteSchedule => "quote_schedule",
+            Self::Schedule => "schedule",
+            Self::Move => "move",
+            Self::Transfer => "transfer",
+            Self::Wait => "wait",
+            Self::Abort => "abort",
+        }
+    }
+
+    /// CLI/Broker subcommand name when this tool is directly exposed on CLI/Broker surfaces.
+    pub const fn cli_command(self) -> Option<&'static str> {
+        match self {
+            Self::Observe | Self::Abort => None,
+            Self::Industry => Some("industry"),
+            Self::Capabilities => Some("capabilities"),
+            Self::QuoteBuild => Some("quote-build"),
+            Self::Build => Some("build"),
+            Self::QuoteSchedule => Some("quote-schedule"),
+            Self::Schedule => Some("schedule"),
+            Self::Move => Some("move"),
+            Self::Transfer => Some("transfer"),
+            Self::Wait => Some("wait"),
+        }
+    }
+
+    /// Returns `true` if invoking this tool submits a physical world action or closes the context.
+    pub const fn has_side_effect(self) -> bool {
+        matches!(
+            self,
+            Self::Build | Self::Schedule | Self::Move | Self::Transfer | Self::Abort
+        )
+    }
+
+    /// Explicit surface capability membership for this gameplay tool.
+    pub const fn supports_surface(self, surface: ToolSurface) -> bool {
+        match surface {
+            ToolSurface::NativeTask => true,
+            ToolSurface::Cli | ToolSurface::Broker => self.cli_command().is_some(),
+        }
+    }
+
+    /// Returns all canonical gameplay tools supported on `surface`.
+    pub fn for_surface(surface: ToolSurface) -> Vec<Self> {
+        Self::ALL
+            .iter()
+            .copied()
+            .filter(|tool| tool.supports_surface(surface))
+            .collect()
+    }
+
+    /// Look up a shared gameplay tool by its exact canonical snake_case ID.
+    pub fn from_canonical_id(id: &str) -> Option<Self> {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|tool| tool.canonical_id() == id)
+    }
+
+    /// Look up a shared gameplay tool by its exact CLI/Broker subcommand name.
+    /// Always returns `None` for CLI-only admin/entry tools.
+    pub fn from_cli_command(command: &str) -> Option<Self> {
+        if is_cli_only_admin_tool(command) {
+            return None;
+        }
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|tool| tool.cli_command() == Some(command))
+    }
+}
+
+/// Validates a non-empty bounded identifier without control characters.
+pub fn is_valid_bounded_id(value: &str) -> bool {
+    !value.trim().is_empty()
+        && value.len() <= MAX_TOOL_ID_BYTES
+        && !value.chars().any(char::is_control)
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EmptyToolArgs {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MoveToolArgs {
+    pub to: [i64; 3],
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WaitToolArgs {
+    pub ticks: u32,
+}
+
+impl WaitToolArgs {
+    pub fn validate(&self) -> Result<(), String> {
+        if !(MIN_WAIT_TICKS..=MAX_WAIT_TICKS).contains(&self.ticks) {
+            return Err("wait must observe between one and sixteen world ticks".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BuildToolArgs {
+    pub site: String,
+    pub factory: String,
+    pub kind: String,
+}
+
+impl BuildToolArgs {
+    pub fn validate(&self) -> Result<(), String> {
+        if !is_valid_bounded_id(&self.site)
+            || !is_valid_bounded_id(&self.factory)
+            || !is_builtin_factory_kind(&self.kind)
+        {
+            return Err("invalid build selection".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScheduleToolArgs {
+    pub factory: String,
+    pub recipe: String,
+    pub batches: u32,
+}
+
+impl ScheduleToolArgs {
+    pub fn validate(&self) -> Result<(), String> {
+        if !is_valid_bounded_id(&self.factory)
+            || !is_builtin_recipe_id(&self.recipe)
+            || self.batches == 0
+        {
+            return Err("invalid recipe selection".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TransferToolArgs {
+    pub from: String,
+    pub to: String,
+    pub material: String,
+    pub amount: i64,
+    pub distance_km: i64,
+    pub priority: String,
+    pub routes: Vec<String>,
+}
+
+impl TransferToolArgs {
+    pub fn validate(&self) -> Result<(), String> {
+        if !is_valid_bounded_id(&self.from)
+            || !is_valid_bounded_id(&self.to)
+            || self.from == self.to
+            || !is_valid_bounded_id(&self.material)
+            || self.amount <= 0
+            || self.distance_km < 0
+            || !["standard", "urgent"].contains(&self.priority.as_str())
+            || self.routes.len() > MAX_TRANSFER_ROUTES
+            || self.routes.iter().any(|route| !is_valid_bounded_id(route))
+            || self.routes.iter().collect::<BTreeSet<_>>().len() != self.routes.len()
+        {
+            return Err("invalid transfer selection".into());
+        }
+        Ok(())
+    }
+}
+
+/// Typed shared gameplay tool invocation parsed from canonical tool name + JSON arguments.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "tool",
+    content = "arguments",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
+pub enum SharedGameplayToolCall {
+    Observe(EmptyToolArgs),
+    Industry(EmptyToolArgs),
+    Capabilities(EmptyToolArgs),
+    QuoteBuild(BuildToolArgs),
+    Build(BuildToolArgs),
+    QuoteSchedule(ScheduleToolArgs),
+    Schedule(ScheduleToolArgs),
+    Move(MoveToolArgs),
+    Transfer(TransferToolArgs),
+    Wait(WaitToolArgs),
+    Abort(EmptyToolArgs),
+}
+
+impl SharedGameplayToolCall {
+    pub fn parse(name: &str, arguments: &Value) -> Result<Self, String> {
+        let call: Self = serde_json::from_value(json!({ "tool": name, "arguments": arguments }))
+            .map_err(|_| "unsupported shared gameplay tool or arguments")?;
+        call.validate()?;
+        Ok(call)
+    }
+
+    pub const fn id(&self) -> SharedGameplayToolId {
+        match self {
+            Self::Observe(_) => SharedGameplayToolId::Observe,
+            Self::Industry(_) => SharedGameplayToolId::Industry,
+            Self::Capabilities(_) => SharedGameplayToolId::Capabilities,
+            Self::QuoteBuild(_) => SharedGameplayToolId::QuoteBuild,
+            Self::Build(_) => SharedGameplayToolId::Build,
+            Self::QuoteSchedule(_) => SharedGameplayToolId::QuoteSchedule,
+            Self::Schedule(_) => SharedGameplayToolId::Schedule,
+            Self::Move(_) => SharedGameplayToolId::Move,
+            Self::Transfer(_) => SharedGameplayToolId::Transfer,
+            Self::Wait(_) => SharedGameplayToolId::Wait,
+            Self::Abort(_) => SharedGameplayToolId::Abort,
+        }
+    }
+
+    pub const fn has_side_effect(&self) -> bool {
+        self.id().has_side_effect()
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        match self {
+            Self::Observe(_) | Self::Industry(_) | Self::Capabilities(_) | Self::Abort(_) => Ok(()),
+            Self::Move(_) => Ok(()),
+            Self::Wait(args) => args.validate(),
+            Self::QuoteBuild(args) | Self::Build(args) => args.validate(),
+            Self::QuoteSchedule(args) | Self::Schedule(args) => args.validate(),
+            Self::Transfer(args) => args.validate(),
+        }
+    }
+}
+
+/// Builds the JSON Schema `parameters` object for a canonical gameplay tool using
+/// live canonical IDs exported by [`oasis7_agent_api::world_quote`].
+pub fn build_tool_parameter_schema(tool: SharedGameplayToolId) -> Value {
+    let string = json!({
+        "type": "string",
+        "minLength": 1,
+        "maxLength": MAX_TOOL_ID_BYTES
+    });
+    match tool {
+        SharedGameplayToolId::Observe
+        | SharedGameplayToolId::Industry
+        | SharedGameplayToolId::Capabilities
+        | SharedGameplayToolId::Abort => {
+            json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            })
+        }
+        SharedGameplayToolId::QuoteBuild | SharedGameplayToolId::Build => {
+            json!({
+                "type": "object",
+                "properties": {
+                    "site": string,
+                    "factory": string,
+                    "kind": {
+                        "type": "string",
+                        "enum": BUILTIN_FACTORY_KIND_IDS
+                    }
+                },
+                "required": ["site", "factory", "kind"],
+                "additionalProperties": false
+            })
+        }
+        SharedGameplayToolId::QuoteSchedule | SharedGameplayToolId::Schedule => {
+            json!({
+                "type": "object",
+                "properties": {
+                    "factory": string,
+                    "recipe": {
+                        "type": "string",
+                        "enum": BUILTIN_RECIPE_IDS
+                    },
+                    "batches": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": u32::MAX
+                    }
+                },
+                "required": ["factory", "recipe", "batches"],
+                "additionalProperties": false
+            })
+        }
+        SharedGameplayToolId::Move => {
+            json!({
+                "type": "object",
+                "properties": {
+                    "to": {
+                        "type": "array",
+                        "items": { "type": "integer" },
+                        "minItems": 3,
+                        "maxItems": 3
+                    }
+                },
+                "required": ["to"],
+                "additionalProperties": false
+            })
+        }
+        SharedGameplayToolId::Transfer => {
+            json!({
+                "type": "object",
+                "properties": {
+                    "from": string,
+                    "to": string,
+                    "material": string,
+                    "amount": { "type": "integer", "minimum": 1 },
+                    "distance_km": { "type": "integer", "minimum": 0 },
+                    "priority": { "type": "string", "enum": ["standard", "urgent"] },
+                    "routes": {
+                        "type": "array",
+                        "items": string,
+                        "maxItems": MAX_TRANSFER_ROUTES,
+                        "uniqueItems": true
+                    }
+                },
+                "required": ["from", "to", "material", "amount", "distance_km", "priority", "routes"],
+                "additionalProperties": false
+            })
+        }
+        SharedGameplayToolId::Wait => {
+            json!({
+                "type": "object",
+                "properties": {
+                    "ticks": {
+                        "type": "integer",
+                        "minimum": MIN_WAIT_TICKS,
+                        "maximum": MAX_WAIT_TICKS
+                    }
+                },
+                "required": ["ticks"],
+                "additionalProperties": false
+            })
+        }
+    }
+}
+
+/// Builds dynamic catalog/capabilities metadata for `surface` directly from
+/// [`oasis7_agent_api::world_quote::BUILTIN_FACTORY_KIND_IDS`] and
+/// [`oasis7_agent_api::world_quote::BUILTIN_RECIPE_IDS`].
+pub fn build_catalog_capabilities_metadata(surface: ToolSurface) -> Value {
+    let tools: Vec<Value> = SharedGameplayToolId::for_surface(surface)
+        .into_iter()
+        .map(|tool| {
+            json!({
+                "id": tool.canonical_id(),
+                "cli_command": tool.cli_command(),
+                "side_effect": tool.has_side_effect(),
+                "parameters": build_tool_parameter_schema(tool),
+            })
+        })
+        .collect();
+    json!({
+        "surface": surface,
+        "tools": tools,
+        "builtin_factory_kinds": BUILTIN_FACTORY_KIND_IDS,
+        "builtin_recipes": BUILTIN_RECIPE_IDS,
+        "wait_bounds": {
+            "min_ticks": MIN_WAIT_TICKS,
+            "max_ticks": MAX_WAIT_TICKS,
+        },
+        "proposal_forms": [
+            {
+                "action_ref": "native.world_rule",
+                "arguments": {
+                    "request": "stable business request ID",
+                    "command": "typed WorldRuleCommandV1 JSON; exact case/authorization/factory scope",
+                },
+                "admission_required": true,
+            },
+            {
+                "action_ref": "native.build_factory",
+                "arguments": {
+                    "site": "authorized ready site ID",
+                    "factory": "factory ID matching a current BuildFactory grant.object_id",
+                    "kind": BUILTIN_FACTORY_KIND_IDS,
+                },
+                "signed_quote_required": true,
+                "admission_required": true,
+            },
+            {
+                "action_ref": "native.schedule_recipe",
+                "arguments": {
+                    "factory": "factory ID",
+                    "recipe": BUILTIN_RECIPE_IDS,
+                    "batches": "positive u32",
+                },
+                "signed_quote_required": true,
+                "admission_required": true,
+            },
+            {
+                "action_ref": "native.schedule_essential_recipe",
+                "arguments": {
+                    "factory": "factory ID",
+                    "recipe": BUILTIN_RECIPE_IDS,
+                    "batches": "positive u32",
+                    "obligation": "registered essential obligation ID",
+                },
+                "admission_required": true,
+            },
+            {
+                "action_ref": "native.move_agent",
+                "arguments": {
+                    "to": "three signed i64 centimeter coordinates x,y,z",
+                },
+                "admission_required": true,
+            },
+            {
+                "action_ref": "native.transfer_material",
+                "arguments": {
+                    "from": "ledger ID",
+                    "to": "ledger ID",
+                    "material": "kind",
+                    "amount": "positive i64",
+                    "distance_km": "nonnegative i64",
+                    "priority": ["standard", "urgent"],
+                    "routes": "ordered route IDs (max 16) or direct",
+                },
+                "admission_required": true,
+            },
+        ],
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oasis7_agent_api::world_quote::{builtin_factory_spec, builtin_recipe_plan};
+
+    #[test]
+    fn shared_tool_ids_roundtrip_and_exclude_cli_only_admin_tools() {
+        let mut canonical_ids = BTreeSet::new();
+        for &tool in SharedGameplayToolId::ALL {
+            assert!(canonical_ids.insert(tool.canonical_id()));
+            assert_eq!(
+                SharedGameplayToolId::from_canonical_id(tool.canonical_id()),
+                Some(tool)
+            );
+            if let Some(cmd) = tool.cli_command() {
+                assert!(!is_cli_only_admin_tool(cmd));
+                assert_eq!(SharedGameplayToolId::from_cli_command(cmd), Some(tool));
+                assert!(tool.supports_surface(ToolSurface::Cli));
+                assert!(tool.supports_surface(ToolSurface::Broker));
+            } else {
+                assert!(!tool.supports_surface(ToolSurface::Cli));
+                assert!(!tool.supports_surface(ToolSurface::Broker));
+            }
+            assert!(tool.supports_surface(ToolSurface::NativeTask));
+        }
+
+        for &admin in CLI_ONLY_ADMIN_TOOLS {
+            assert!(is_cli_only_admin_tool(admin));
+            assert_eq!(SharedGameplayToolId::from_cli_command(admin), None);
+            assert_eq!(SharedGameplayToolId::from_canonical_id(admin), None);
+        }
+
+        assert_eq!(
+            SharedGameplayToolId::for_surface(ToolSurface::Cli),
+            SharedGameplayToolId::for_surface(ToolSurface::Broker)
+        );
+        assert!(
+            SharedGameplayToolId::for_surface(ToolSurface::NativeTask).len()
+                > SharedGameplayToolId::for_surface(ToolSurface::Cli).len()
+        );
+    }
+
+    #[test]
+    fn dynamic_catalog_metadata_matches_world_quote_catalogs_1_to_1() {
+        let metadata = build_catalog_capabilities_metadata(ToolSurface::NativeTask);
+        let kinds: Vec<&str> = metadata["builtin_factory_kinds"]
+            .as_array()
+            .expect("factory kinds array")
+            .iter()
+            .map(|v| v.as_str().expect("string kind"))
+            .collect();
+        assert_eq!(kinds.as_slice(), BUILTIN_FACTORY_KIND_IDS);
+        for kind in &kinds {
+            assert!(builtin_factory_spec(kind, "factory.verify").is_some());
+        }
+
+        let recipes: Vec<&str> = metadata["builtin_recipes"]
+            .as_array()
+            .expect("recipes array")
+            .iter()
+            .map(|v| v.as_str().expect("string recipe"))
+            .collect();
+        assert_eq!(recipes.as_slice(), BUILTIN_RECIPE_IDS);
+        for recipe in &recipes {
+            assert!(builtin_recipe_plan(recipe, 1).is_some());
+        }
+
+        let build_schema = build_tool_parameter_schema(SharedGameplayToolId::Build);
+        assert_eq!(
+            build_schema["properties"]["kind"]["enum"],
+            json!(BUILTIN_FACTORY_KIND_IDS)
+        );
+        let schedule_schema = build_tool_parameter_schema(SharedGameplayToolId::Schedule);
+        assert_eq!(
+            schedule_schema["properties"]["recipe"]["enum"],
+            json!(BUILTIN_RECIPE_IDS)
+        );
+    }
+
+    #[test]
+    fn tool_argument_validation_enforces_catalog_and_bounds() {
+        assert!(SharedGameplayToolCall::parse("wait", &json!({ "ticks": 1 })).is_ok());
+        assert!(SharedGameplayToolCall::parse("wait", &json!({ "ticks": 16 })).is_ok());
+        assert!(SharedGameplayToolCall::parse("wait", &json!({ "ticks": 0 })).is_err());
+        assert!(SharedGameplayToolCall::parse("wait", &json!({ "ticks": 17 })).is_err());
+
+        for &kind in BUILTIN_FACTORY_KIND_IDS {
+            assert!(
+                SharedGameplayToolCall::parse(
+                    "build",
+                    &json!({ "site": "site.1", "factory": "factory.1", "kind": kind })
+                )
+                .is_ok()
+            );
+        }
+        assert!(
+            SharedGameplayToolCall::parse(
+                "build",
+                &json!({ "site": "site.1", "factory": "factory.1", "kind": "factory.unknown" })
+            )
+            .is_err()
+        );
+
+        for &recipe in BUILTIN_RECIPE_IDS {
+            assert!(
+                SharedGameplayToolCall::parse(
+                    "schedule",
+                    &json!({ "factory": "factory.1", "recipe": recipe, "batches": 2 })
+                )
+                .is_ok()
+            );
+        }
+        assert!(
+            SharedGameplayToolCall::parse(
+                "schedule",
+                &json!({ "factory": "factory.1", "recipe": "recipe.iron_ingot", "batches": 1 })
+            )
+            .is_err()
+        );
+        assert!(
+            SharedGameplayToolCall::parse(
+                "schedule",
+                &json!({ "factory": "factory.1", "recipe": BUILTIN_RECIPE_IDS[0], "batches": 0 })
+            )
+            .is_err()
+        );
+
+        assert!(
+            SharedGameplayToolCall::parse(
+                "transfer",
+                &json!({
+                    "from": "ledger.a",
+                    "to": "ledger.b",
+                    "material": "iron_ore",
+                    "amount": 5,
+                    "distance_km": 10,
+                    "priority": "standard",
+                    "routes": ["route.1", "route.2"]
+                })
+            )
+            .is_ok()
+        );
+        assert!(
+            SharedGameplayToolCall::parse(
+                "transfer",
+                &json!({
+                    "from": "ledger.a",
+                    "to": "ledger.a",
+                    "material": "iron_ore",
+                    "amount": 5,
+                    "distance_km": 10,
+                    "priority": "standard",
+                    "routes": []
+                })
+            )
+            .is_err()
+        );
+        assert!(
+            SharedGameplayToolCall::parse(
+                "transfer",
+                &json!({
+                    "from": "ledger.a",
+                    "to": "ledger.b",
+                    "material": "iron_ore",
+                    "amount": 5,
+                    "distance_km": 10,
+                    "priority": "standard",
+                    "routes": ["route.1", "route.1"]
+                })
+            )
+            .is_err()
+        );
+    }
+}

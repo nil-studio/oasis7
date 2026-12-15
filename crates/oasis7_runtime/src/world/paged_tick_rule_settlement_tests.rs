@@ -108,7 +108,7 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
     })
     .unwrap();
     let settled = frame
-        .settle_front_rule(&front, &outcome, treasury, forbidden, MAX)
+        .settle_front_rule(&front, &outcome, treasury, forbidden, MAX, None)
         .unwrap();
     assert!(settled.rejection.is_none());
     let movement = settled.movement.as_ref().unwrap();
@@ -134,7 +134,7 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
         .with_io(|_, _, _, ctx| PaidRuleOutcome::from_decision_for_test(&fee, MAX, ctx))
         .unwrap();
     let rejected = frame
-        .settle_front_rule(&front, &outcome, treasury, forbidden, MAX)
+        .settle_front_rule(&front, &outcome, treasury, forbidden, MAX, None)
         .unwrap();
     let result = rejected.rejection.unwrap();
     assert!(rejected.movement.is_none());
@@ -162,7 +162,7 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
         .with_io(|_, _, _, ctx| PaidRuleOutcome::from_decision_for_test(&denied, MAX, ctx))
         .unwrap();
     let actual = frame
-        .settle_front_rule(&front, &outcome, treasury, forbidden, MAX)
+        .settle_front_rule(&front, &outcome, treasury, forbidden, MAX, None)
         .unwrap();
     let terminal = frame
         .dispatch_settled_action(&front, &mut Some(actual), MAX)
@@ -245,15 +245,13 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
 }
 
 #[test]
-fn unhandled_family_retains_the_original_transaction_bound_rule_replacement() {
+fn service_replacement_preserves_the_original_id_and_aborts_without_driver_admission() {
     use super::super::build_factory::tests::with_frame;
 
     let world = fixture();
     let treasury = world.state.resources.clone();
-    let replacement = Action::CancelModuleArtifactBid {
-        bidder_agent_id: "builder".into(),
-        wasm_hash: "a".repeat(64),
-        bid_order_id: 1,
+    let replacement = Action::WorldServiceIntent {
+        request: serde_json::json!({}),
     };
     with_frame(
         world,
@@ -263,22 +261,22 @@ fn unhandled_family_retains_the_original_transaction_bound_rule_replacement() {
             let settled = frame
                 .settle_rule_override_for_test(&front, replacement.clone(), &treasury, MAX)
                 .unwrap();
-            let before = frame.commands.stage.as_ref().unwrap().private_event_count();
-            let mut selection = Some(settled);
-            assert!(
-                frame
-                    .dispatch_settled_action(&front, &mut selection, MAX)
-                    .unwrap()
-                    .is_none()
-            );
-            let selection = selection.expect("unsupported bid keeps its exact selected Rule input");
-            let envelope = frame.admitted_rule_action(&front, &selection).unwrap();
+            let envelope = frame.admitted_rule_action(&front, &settled).unwrap();
             assert_eq!(envelope.action, replacement);
             assert_eq!(envelope.id, front.original.id);
-            assert_eq!(
-                frame.commands.stage.as_ref().unwrap().private_event_count(),
-                before
+            let mut selection = Some(settled);
+            let Err(PagedActionError::Effects(error)) =
+                frame.dispatch_settled_action(&front, &mut selection, MAX)
+            else {
+                panic!("service replacement must require driver admission");
+            };
+            assert!(
+                matches!(error.world_error(),Some(crate::WorldError::DistributedValidationFailed{reason}) if reason==crate::world::event_processing::SERVICE_ADMISSION_REQUIRED)
             );
+            assert!(selection.is_none());
+            frame
+                .control
+                .with_io(|_, _, _, ctx| assert!(ctx.is_poisoned()));
         },
     );
 }
@@ -369,7 +367,7 @@ fn native_rule_denial_cannot_be_reused_as_factory_admission() {
                 .with_io(|_, _, _, ctx| PaidRuleOutcome::from_decision_for_test(&denied, MAX, ctx))
                 .unwrap();
             let terminal = frame
-                .settle_front_rule(&front, &outcome, &treasury, &[], MAX)
+                .settle_front_rule(&front, &outcome, &treasury, &[], MAX, None)
                 .unwrap();
             let index = terminal.rejection.as_ref().unwrap().index;
             let stage = frame.commands.stage.as_ref().unwrap();
@@ -447,6 +445,39 @@ fn missing_native_rule_module_preserves_the_business_error_and_aborts_the_fifo()
                     Err(PagedActionError::Execution(ExecutionError::Aborted))
                 ));
             });
+        },
+    );
+}
+
+#[test]
+fn late_rule_replacement_cannot_invoke_an_economy_guest() {
+    use super::super::build_factory::tests::with_frame;
+    let world = fixture();
+    let treasury = world.state.resources.clone();
+    let replacement = Action::ScheduleRecipeWithModule {
+        requester_agent_id: "actor".into(),
+        factory_id: "factory".into(),
+        module_id: "absent".into(),
+        recipe_id: "recipe".into(),
+        desired_batches: 1,
+        deterministic_seed: 0,
+    };
+    with_frame(
+        world,
+        || false,
+        |frame, _| {
+            let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let settled = frame
+                .settle_rule_override_for_test(&front, replacement, &treasury, MAX)
+                .unwrap();
+            let mut selection = Some(settled);
+            assert!(
+                frame
+                    .dispatch_settled_action(&front, &mut selection, MAX)
+                    .unwrap()
+                    .is_some()
+            );
+            assert!(selection.is_none());
         },
     );
 }

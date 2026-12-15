@@ -162,6 +162,38 @@ impl Model {
     }
 
     fn load_for_owned_graph(root: &Path) -> Result<Self, String> {
+        #[cfg(test)]
+        {
+            use std::cell::RefCell;
+            thread_local! {
+                static WORKSPACE_OWNED_GRAPH_MODEL: RefCell<Option<(PathBuf, Model)>> =
+                    const { RefCell::new(None) };
+            }
+            let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .parent()
+                .unwrap()
+                .parent()
+                .unwrap();
+            if root == workspace_root {
+                if let Some(cached) = WORKSPACE_OWNED_GRAPH_MODEL.with(|slot| {
+                    slot.borrow()
+                        .as_ref()
+                        .filter(|(cached_root, _)| cached_root == root)
+                        .map(|(_, model)| model.clone())
+                }) {
+                    return Ok(cached);
+                }
+                let loaded = Self::load_for_owned_graph_uncached(root)?;
+                WORKSPACE_OWNED_GRAPH_MODEL.with(|slot| {
+                    *slot.borrow_mut() = Some((root.to_owned(), loaded.clone()));
+                });
+                return Ok(loaded);
+            }
+        }
+        Self::load_for_owned_graph_uncached(root)
+    }
+
+    fn load_for_owned_graph_uncached(root: &Path) -> Result<Self, String> {
         let mut model = Self::load(root)?;
         for path in [
             "crates/oasis7_world_state/src/agent_claims.rs",
@@ -335,18 +367,29 @@ impl Model {
                 } else if p == "crates/oasis7_client_api/src/safe_alternative.rs" {
                     format!("oasis7_client_api::safe_alternative::{n}")
                 } else if p == "crates/oasis7_client_api/src/world_service_wire.rs"
-                    && ["CognitionIntentV1", "CognitionCausalProposalV1"].contains(&n)
+                    && [
+                        "CognitionIntentV1",
+                        "CognitionCausalProposalV1",
+                        "SchedulerOperationV1",
+                        "SchedulerIntentV1",
+                        "WorldServicePayloadV1",
+                    ]
+                    .contains(&n)
                 {
                     format!("oasis7_client_api::world_service_wire::{n}")
                 } else if p.starts_with("crates/oasis7_client_api/src/world_service") {
                     format!("crate::service_admission::{n}")
                 } else if p.starts_with("crates/oasis7_agent_api/src/world_quote/") {
                     format!("oasis7_agent_api::world_quote::{n}")
+                } else if p == "crates/oasis7_agent_api/src/legacy_economy.rs" {
+                    format!("oasis7_agent_api::legacy_economy::{n}")
                 } else if p == "crates/oasis7_agent_api/src/legacy_scheduler.rs" {
                     format!("oasis7_agent_api::legacy_scheduler::{n}")
                 } else if p == "crates/oasis7_agent_api/src/world_cognition.rs" {
                     format!("oasis7_agent_api::world_cognition::{n}")
-                } else if p == "crates/oasis7_agent_api/src/provider.rs" {
+                } else if p == "crates/oasis7_agent_api/src/provider.rs"
+                    || p == "crates/oasis7_agent_api/src/cognition.rs"
+                {
                     format!("oasis7_agent_api::{n}")
                 } else if p.starts_with("crates/oasis7_agent_api/src/game/")
                     || p == "crates/oasis7_agent_api/src/game.rs"
@@ -494,6 +537,39 @@ impl Model {
 }
 
 fn closed_model(root: &Path) -> Result<(Model, String), String> {
+    #[cfg(test)]
+    {
+        use std::cell::RefCell;
+        thread_local! {
+            static WORKSPACE_CLOSED_MODEL: RefCell<Option<(PathBuf, Model, String)>> =
+                const { RefCell::new(None) };
+        }
+        let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
+        if root == workspace_root {
+            if let Some(cached) = WORKSPACE_CLOSED_MODEL.with(|slot| {
+                slot.borrow()
+                    .as_ref()
+                    .filter(|(cached_root, _, _)| cached_root == root)
+                    .map(|(_, model, source)| (model.clone(), source.clone()))
+            }) {
+                return Ok(cached);
+            }
+            let (loaded_model, loaded_source) = closed_model_uncached(root)?;
+            WORKSPACE_CLOSED_MODEL.with(|slot| {
+                *slot.borrow_mut() =
+                    Some((root.to_owned(), loaded_model.clone(), loaded_source.clone()));
+            });
+            return Ok((loaded_model, loaded_source));
+        }
+    }
+    closed_model_uncached(root)
+}
+
+fn closed_model_uncached(root: &Path) -> Result<(Model, String), String> {
     let model = Model::load(root)?;
     // Resolve every generated outlet and field before checking the explicit
     // semantic contracts. A changed binding is never approved by regeneration.

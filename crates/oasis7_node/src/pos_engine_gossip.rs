@@ -2,9 +2,20 @@ use super::*;
 
 const CONSENSUS_REBROADCAST_INTERVAL_MS: i64 = 1_000;
 
+// A pending proposal outlives a failed send, including unwinding transports.
+struct ProposalBroadcast<'a> {
+    message: GossipProposalMessage,
+    original: &'a mut Vec<NodeConsensusAction>,
+}
+
+impl Drop for ProposalBroadcast<'_> {
+    fn drop(&mut self) {
+        *self.original = std::mem::take(&mut self.message.actions);
+    }
+}
+
 impl PosNodeEngine {
     fn should_broadcast_height(
-        &self,
         height: u64,
         last_height: u64,
         last_at_ms: Option<i64>,
@@ -100,43 +111,9 @@ impl PosNodeEngine {
         world_id: &str,
         now_ms: i64,
     ) -> Result<(), NodeError> {
-        let Some(proposal) = self.pending.as_ref() else {
-            return Ok(());
-        };
-        if proposal.proposer_id != node_id {
-            return Ok(());
-        }
-        if !self.should_broadcast_height(
-            proposal.height,
-            self.last_broadcast_proposal_height,
-            self.last_broadcast_proposal_at_ms,
-            now_ms,
-        ) {
-            return Ok(());
-        }
-        let mut message = GossipProposalMessage {
-            version: 1,
-            world_id: world_id.to_string(),
-            node_id: node_id.to_string(),
-            player_id: self.node_player_id.clone(),
-            proposer_id: proposal.proposer_id.clone(),
-            height: proposal.height,
-            slot: proposal.slot,
-            epoch: proposal.epoch,
-            block_hash: proposal.block_hash.clone(),
-            action_root: proposal.action_root.clone(),
-            actions: proposal.committed_actions.clone(),
-            proposed_at_ms: now_ms,
-            public_key_hex: None,
-            signature_hex: None,
-        };
-        if let Some(signer) = self.consensus_signer.as_ref() {
-            sign_proposal_message(&mut message, signer)?;
-        }
-        endpoint.broadcast_proposal(&message)?;
-        self.last_broadcast_proposal_height = proposal.height;
-        self.last_broadcast_proposal_at_ms = Some(now_ms);
-        Ok(())
+        self.publish_pending_proposal(node_id, world_id, now_ms, |message| {
+            endpoint.broadcast_proposal(message)
+        })
     }
 
     pub(super) fn broadcast_local_proposal_network(
@@ -149,13 +126,25 @@ impl PosNodeEngine {
         if !endpoint.allows_publish() {
             return Ok(());
         }
-        let Some(proposal) = self.pending.as_ref() else {
+        self.publish_pending_proposal(node_id, world_id, now_ms, |message| {
+            endpoint.publish_proposal(message)
+        })
+    }
+
+    pub(super) fn publish_pending_proposal(
+        &mut self,
+        node_id: &str,
+        world_id: &str,
+        now_ms: i64,
+        publish: impl FnOnce(&GossipProposalMessage) -> Result<(), NodeError>,
+    ) -> Result<(), NodeError> {
+        let Some(proposal) = self.pending.as_mut() else {
             return Ok(());
         };
         if proposal.proposer_id != node_id {
             return Ok(());
         }
-        if !self.should_broadcast_height(
+        if !Self::should_broadcast_height(
             proposal.height,
             self.last_broadcast_proposal_height,
             self.last_broadcast_proposal_at_ms,
@@ -163,7 +152,7 @@ impl PosNodeEngine {
         ) {
             return Ok(());
         }
-        let mut message = GossipProposalMessage {
+        let message = GossipProposalMessage {
             version: 1,
             world_id: world_id.to_string(),
             node_id: node_id.to_string(),
@@ -174,15 +163,19 @@ impl PosNodeEngine {
             epoch: proposal.epoch,
             block_hash: proposal.block_hash.clone(),
             action_root: proposal.action_root.clone(),
-            actions: proposal.committed_actions.clone(),
+            actions: std::mem::take(&mut proposal.committed_actions),
             proposed_at_ms: now_ms,
             public_key_hex: None,
             signature_hex: None,
         };
+        let mut outbound = ProposalBroadcast {
+            message,
+            original: &mut proposal.committed_actions,
+        };
         if let Some(signer) = self.consensus_signer.as_ref() {
-            sign_proposal_message(&mut message, signer)?;
+            sign_proposal_message(&mut outbound.message, signer)?;
         }
-        endpoint.publish_proposal(&message)?;
+        publish(&outbound.message)?;
         self.last_broadcast_proposal_height = proposal.height;
         self.last_broadcast_proposal_at_ms = Some(now_ms);
         Ok(())
@@ -201,7 +194,7 @@ impl PosNodeEngine {
         let Some(attestation) = proposal.attestations.get(node_id) else {
             return Ok(());
         };
-        if !self.should_broadcast_height(
+        if !Self::should_broadcast_height(
             proposal.height,
             self.last_broadcast_local_attestation_height,
             self.last_broadcast_local_attestation_at_ms,
@@ -253,7 +246,7 @@ impl PosNodeEngine {
         let Some(attestation) = proposal.attestations.get(node_id) else {
             return Ok(());
         };
-        if !self.should_broadcast_height(
+        if !Self::should_broadcast_height(
             proposal.height,
             self.last_broadcast_local_attestation_height,
             self.last_broadcast_local_attestation_at_ms,
@@ -289,25 +282,14 @@ impl PosNodeEngine {
         Ok(())
     }
 
-    pub(super) fn broadcast_local_commit(
-        &mut self,
-        endpoint: &GossipEndpoint,
+    pub(super) fn with_local_commit_message(
+        &self,
         node_id: &str,
         world_id: &str,
         now_ms: i64,
-        decision: &PosDecision,
+        decision: &mut PosDecision,
+        publish: impl FnOnce(&GossipCommitMessage) -> Result<(), NodeError>,
     ) -> Result<(), NodeError> {
-        if !matches!(decision.status, PosConsensusStatus::Committed) {
-            return Ok(());
-        }
-        if !self.should_broadcast_height(
-            decision.height,
-            self.last_broadcast_gossip_committed_height,
-            self.last_broadcast_gossip_committed_at_ms,
-            now_ms,
-        ) {
-            return Ok(());
-        }
         let (execution_block_hash, execution_state_root) =
             self.commit_execution_binding_for_height(decision.height)?;
         let mut message = GossipCommitMessage {
@@ -320,17 +302,45 @@ impl PosNodeEngine {
             epoch: decision.epoch,
             block_hash: decision.block_hash.clone(),
             action_root: decision.action_root.clone(),
-            actions: decision.committed_actions.clone(),
+            actions: std::mem::take(&mut decision.committed_actions),
             committed_at_ms: now_ms,
             execution_block_hash: execution_block_hash.map(str::to_string),
             execution_state_root: execution_state_root.map(str::to_string),
             public_key_hex: None,
             signature_hex: None,
         };
-        if let Some(signer) = self.consensus_signer.as_ref() {
-            sign_commit_message(&mut message, signer)?;
+        let signed = match self.consensus_signer.as_ref() {
+            Some(signer) => sign_commit_message(&mut message, signer),
+            None => Ok(()),
+        };
+        let result = signed.and_then(|()| publish(&message));
+        // Both transports and the final batch consume the same decision in order.
+        decision.committed_actions = message.actions;
+        result
+    }
+
+    pub(super) fn broadcast_local_commit(
+        &mut self,
+        endpoint: &GossipEndpoint,
+        node_id: &str,
+        world_id: &str,
+        now_ms: i64,
+        decision: &mut PosDecision,
+    ) -> Result<(), NodeError> {
+        if !matches!(decision.status, PosConsensusStatus::Committed) {
+            return Ok(());
         }
-        endpoint.broadcast_commit(&message)?;
+        if !Self::should_broadcast_height(
+            decision.height,
+            self.last_broadcast_gossip_committed_height,
+            self.last_broadcast_gossip_committed_at_ms,
+            now_ms,
+        ) {
+            return Ok(());
+        }
+        self.with_local_commit_message(node_id, world_id, now_ms, decision, |message| {
+            endpoint.broadcast_commit(message)
+        })?;
         self.last_broadcast_gossip_committed_height = decision.height;
         self.last_broadcast_gossip_committed_at_ms = Some(now_ms);
         Ok(())
@@ -342,7 +352,7 @@ impl PosNodeEngine {
         node_id: &str,
         world_id: &str,
         now_ms: i64,
-        decision: &PosDecision,
+        decision: &mut PosDecision,
     ) -> Result<(), NodeError> {
         if !endpoint.allows_publish() {
             return Ok(());
@@ -350,7 +360,7 @@ impl PosNodeEngine {
         if !matches!(decision.status, PosConsensusStatus::Committed) {
             return Ok(());
         }
-        if !self.should_broadcast_height(
+        if !Self::should_broadcast_height(
             decision.height,
             self.last_broadcast_network_committed_height,
             self.last_broadcast_network_committed_at_ms,
@@ -358,29 +368,9 @@ impl PosNodeEngine {
         ) {
             return Ok(());
         }
-        let (execution_block_hash, execution_state_root) =
-            self.commit_execution_binding_for_height(decision.height)?;
-        let mut message = GossipCommitMessage {
-            version: 1,
-            world_id: world_id.to_string(),
-            node_id: node_id.to_string(),
-            player_id: self.node_player_id.clone(),
-            height: decision.height,
-            slot: decision.slot,
-            epoch: decision.epoch,
-            block_hash: decision.block_hash.clone(),
-            action_root: decision.action_root.clone(),
-            actions: decision.committed_actions.clone(),
-            committed_at_ms: now_ms,
-            execution_block_hash: execution_block_hash.map(str::to_string),
-            execution_state_root: execution_state_root.map(str::to_string),
-            public_key_hex: None,
-            signature_hex: None,
-        };
-        if let Some(signer) = self.consensus_signer.as_ref() {
-            sign_commit_message(&mut message, signer)?;
-        }
-        endpoint.publish_commit(&message)?;
+        self.with_local_commit_message(node_id, world_id, now_ms, decision, |message| {
+            endpoint.publish_commit(message)
+        })?;
         self.last_broadcast_network_committed_height = decision.height;
         self.last_broadcast_network_committed_at_ms = Some(now_ms);
         Ok(())
@@ -541,7 +531,7 @@ impl PosNodeEngine {
         else {
             return Ok(());
         };
-        if !self.should_broadcast_height(
+        if !Self::should_broadcast_height(
             height,
             self.last_broadcast_network_replicated_committed_height,
             self.last_broadcast_network_replicated_committed_at_ms,
@@ -569,7 +559,7 @@ impl PosNodeEngine {
         else {
             return Ok(());
         };
-        if !self.should_broadcast_height(
+        if !Self::should_broadcast_height(
             height,
             self.last_broadcast_gossip_replicated_committed_height,
             self.last_broadcast_gossip_replicated_committed_at_ms,

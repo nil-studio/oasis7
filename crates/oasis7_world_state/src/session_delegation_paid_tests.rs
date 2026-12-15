@@ -130,6 +130,7 @@ fn ordered_originals_match_native_fresh_and_repeated_authority() {
         let paid = ctx
             .prepare_stage_s1_authority_step(
                 SessionAuthorityPrefix {
+                    spends: &[],
                     registry: &base,
                     earlier: &earlier,
                     world: WORLD,
@@ -150,6 +151,7 @@ fn ordered_originals_match_native_fresh_and_repeated_authority() {
         let latest = ctx
             .read_stage_s1_session_authority(
                 SessionAuthorityPrefix {
+                    spends: &[],
                     registry: &base,
                     earlier: &earlier,
                     world: WORLD,
@@ -173,6 +175,7 @@ fn ordered_originals_match_native_fresh_and_repeated_authority() {
     assert!(matches!(
         ctx.prepare_stage_s1_authority_step(
             SessionAuthorityPrefix {
+                spends: &[],
                 registry: &base,
                 earlier: &[&steps[1]],
                 world: WORLD,
@@ -207,6 +210,7 @@ fn ordered_prefix_recovers_only_the_legacy_original_before_overwriting_it() {
     let mut quota = io();
     let mut ctx = ControlPageContext::new(&pool, &mut quota, work(), 1 << 18, || false).unwrap();
     let empty = SessionAuthorityPrefix {
+        spends: &[],
         registry: &state,
         earlier: &[],
         world: WORLD,
@@ -233,6 +237,7 @@ fn ordered_prefix_recovers_only_the_legacy_original_before_overwriting_it() {
     let plan = ctx
         .prepare_stage_s1_authority_step(
             SessionAuthorityPrefix {
+                spends: &[],
                 registry: &state,
                 earlier: &earlier,
                 world: WORLD,
@@ -251,6 +256,7 @@ fn ordered_prefix_recovers_only_the_legacy_original_before_overwriting_it() {
     let latest = ctx
         .read_stage_s1_session_authority(
             SessionAuthorityPrefix {
+                spends: &[],
                 registry: &state,
                 earlier: &prior,
                 world: WORLD,
@@ -270,6 +276,7 @@ fn rejected_or_unfunded_original_does_not_retain_a_change() {
     let registry = SessionDelegationRegistry::default();
     let registration = certificate(0).encode();
     let make_prefix = |world| SessionAuthorityPrefix {
+        spends: &[],
         registry: &registry,
         earlier: &[],
         world,

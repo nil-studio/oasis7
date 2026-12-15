@@ -177,11 +177,11 @@ impl WorldKernel {
     fn build_pre_action_wasm_rule_input(
         &self,
         action_id: ActionId,
-        action: &Action,
+        action: Action,
     ) -> KernelRuleModuleInput {
         KernelRuleModuleInput {
             action_id,
-            action: action.clone(),
+            action,
             context: KernelRuleModuleContext {
                 time: self.time,
                 location_ids: self.model.locations.keys().cloned().collect(),
@@ -205,7 +205,7 @@ impl WorldKernel {
         event_time: WorldTime,
     ) -> WorldEvent {
         let action_id = envelope.id;
-        let action = envelope.action;
+        let mut action = envelope.action;
         self.time = rule_context_time;
 
         if let Some(reason) = reject_reason_for_submitter(&envelope.submitter, &action) {
@@ -219,8 +219,10 @@ impl WorldKernel {
                 + usize::from(self.rule_hooks.pre_action_wasm.is_some()),
         );
         if let Some(evaluator) = &self.rule_hooks.pre_action_wasm {
-            let input = self.build_pre_action_wasm_rule_input(action_id, &action);
-            match evaluator(&input) {
+            let input = self.build_pre_action_wasm_rule_input(action_id, action);
+            let result = evaluator(&input);
+            action = input.action;
+            match result {
                 Ok(output) => decisions.push(output.decision),
                 Err(err) => decisions.push(KernelRuleDecision::deny(
                     action_id,
@@ -249,6 +251,11 @@ impl WorldKernel {
                     },
                 },
             },
+            KernelRuleVerdict::Allow if self.rule_hooks.post_action.is_empty() => {
+                let kind = self.apply_action(action_id, action);
+                return self.append_event_at_time(event_time, kind);
+            }
+            // Post hooks observe the original even when application consumes its fields.
             KernelRuleVerdict::Allow => self.apply_action(action_id, action.clone()),
         };
         let event = self.append_event_at_time(event_time, kind);

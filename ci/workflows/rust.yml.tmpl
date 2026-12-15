@@ -1031,6 +1031,7 @@ jobs:
               'oasis7_model_provider', 'oasis7_net',
               'oasis7_node', 'oasis7_protected_bft', 'oasis7_runtime', 'oasis7_runtime_host',
               'oasis7_simulator', 'oasis7_wasm_executor', 'oasis7_wasm_materializer',
+              'oasis7_wasm_orchestrator',
               'oasis7_wasm_router', 'oasis7_wasm_store', 'oasis7_world_incremental',
               'oasis7_world_projection', 'oasis7_world_service', 'oasis7_world_state',
           }
@@ -1560,7 +1561,7 @@ jobs:
           with Path(env['GITHUB_OUTPUT']).open('a', encoding='utf-8') as file:
               file.write('context=' + json.dumps(context, separators=(',', ':')) + '\n')
           PY
-      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2
+      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2
         with:
           tool: cargo-deny@0.19.9
       - name: Execute selected group

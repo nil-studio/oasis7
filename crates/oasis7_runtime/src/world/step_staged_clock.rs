@@ -20,6 +20,9 @@ pub(crate) struct TickClockDelta {
 }
 
 impl TickClockDelta {
+    pub(in crate::world) fn unchanged(now: u64) -> Self {
+        Self { next_tick: now }
+    }
     /// The ordinary step's existing clock rule, shared by both execution
     /// backends. This value alone conveys no parent or execution qualification.
     pub(in crate::world) fn ordinary_after(before: u64) -> Self {

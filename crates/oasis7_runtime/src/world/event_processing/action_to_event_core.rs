@@ -21,35 +21,6 @@ pub(in crate::world) fn registration_plan(exists: bool) -> RegistrationPlan {
 }
 
 impl World {
-    fn ensure_restricted_starter_claim_admin(&self, issuer_account_id: &str) -> Result<(), String> {
-        let registry = self
-            .governance_main_token_controller_registry()
-            .ok_or_else(|| "restricted grant admin registry is not configured".to_string())?;
-        if registry
-            .restricted_starter_claim_admin_account_ids
-            .is_empty()
-        {
-            return Err("restricted grant admin registry is empty".to_string());
-        }
-        if !registry
-            .restricted_starter_claim_admin_account_ids
-            .contains(issuer_account_id)
-        {
-            return Err(format!(
-                "restricted grant issuer is not allowlisted admin: issuer_account_id={issuer_account_id}"
-            ));
-        }
-        if !registry
-            .controller_signer_policies
-            .contains_key(issuer_account_id)
-        {
-            return Err(format!(
-                "restricted grant admin signer policy is not configured: issuer_account_id={issuer_account_id}"
-            ));
-        }
-        Ok(())
-    }
-
     pub(super) fn action_to_event_core(
         &self,
         action_id: ActionId,
@@ -438,112 +409,19 @@ impl World {
                     mint_records.as_slice(),
                 ),
             )),
-            Action::InitializeMainTokenGenesis { allocations } => Ok(WorldEventBody::Domain(
-                self.evaluate_initialize_main_token_genesis_action(
-                    action_id,
-                    allocations.as_slice(),
-                ),
+            Action::InitializeMainTokenGenesis { .. }
+            | Action::ClaimMainTokenVesting { .. }
+            | Action::TransferMainToken { .. }
+            | Action::ApplyMainTokenEpochIssuance { .. }
+            | Action::SettleMainTokenFee { .. }
+            | Action::DistributeMainTokenTreasury { .. }
+            | Action::UpdateMainTokenPolicy { .. } => Ok(WorldEventBody::Domain(
+                super::main_token::hot_monetary(self, action_id, action),
             )),
-            Action::ClaimMainTokenVesting {
-                bucket_id,
-                beneficiary,
-                nonce,
-            } => Ok(WorldEventBody::Domain(
-                self.evaluate_claim_main_token_vesting_action(
-                    action_id,
-                    bucket_id.as_str(),
-                    beneficiary.as_str(),
-                    *nonce,
-                ),
-            )),
-            Action::TransferMainToken {
-                from_account_id,
-                to_account_id,
-                amount,
-                nonce,
-                asset_id,
-                memo,
-                ..
-            } => Ok(WorldEventBody::Domain(
-                self.evaluate_transfer_main_token_action(
-                    action_id,
-                    from_account_id.as_str(),
-                    to_account_id.as_str(),
-                    *amount,
-                    *nonce,
-                    asset_id.as_deref(),
-                    memo.as_deref(),
-                ),
-            )),
-            Action::ApplyMainTokenEpochIssuance {
-                epoch_index,
-                actual_stake_ratio_bps,
-            } => Ok(WorldEventBody::Domain(
-                self.evaluate_apply_main_token_epoch_issuance_action(
-                    action_id,
-                    *epoch_index,
-                    *actual_stake_ratio_bps,
-                ),
-            )),
-            Action::SettleMainTokenFee { fee_kind, amount } => Ok(WorldEventBody::Domain(
-                self.evaluate_settle_main_token_fee_action(action_id, *fee_kind, *amount),
-            )),
-            Action::UpdateMainTokenPolicy { proposal_id, next } => Ok(WorldEventBody::Domain(
-                self.evaluate_update_main_token_policy_action(action_id, *proposal_id, next),
-            )),
-            Action::DistributeMainTokenTreasury {
-                proposal_id,
-                distribution_id,
-                bucket_id,
-                distributions,
-            } => Ok(WorldEventBody::Domain(
-                self.evaluate_distribute_main_token_treasury_action(
-                    action_id,
-                    *proposal_id,
-                    distribution_id.as_str(),
-                    bucket_id.as_str(),
-                    distributions.as_slice(),
-                ),
-            )),
-            Action::TopUpRestrictedStarterClaimLiveopsPool {
-                controller_account_id,
-                top_up_id,
-                amount,
-            } => Ok(WorldEventBody::Domain(
-                self.evaluate_top_up_restricted_starter_claim_liveops_pool_action(
-                    action_id,
-                    controller_account_id.as_str(),
-                    top_up_id.as_str(),
-                    *amount,
-                ),
-            )),
-            Action::IssueRestrictedStarterClaimGrant {
-                issuer_account_id,
-                beneficiary_account_id,
-                amount,
-                issuance_reason,
-                expires_at_epoch,
-            } => Ok(WorldEventBody::Domain(
-                self.evaluate_issue_restricted_starter_claim_grant_action(
-                    action_id,
-                    issuer_account_id.as_str(),
-                    beneficiary_account_id.as_str(),
-                    *amount,
-                    issuance_reason.as_str(),
-                    *expires_at_epoch,
-                ),
-            )),
-            Action::RevokeRestrictedStarterClaimGrant {
-                issuer_account_id,
-                beneficiary_account_id,
-                revoke_reason,
-            } => Ok(WorldEventBody::Domain(
-                self.evaluate_revoke_restricted_starter_claim_grant_action(
-                    action_id,
-                    issuer_account_id.as_str(),
-                    beneficiary_account_id.as_str(),
-                    revoke_reason.as_str(),
-                ),
+            Action::TopUpRestrictedStarterClaimLiveopsPool { .. }
+            | Action::IssueRestrictedStarterClaimGrant { .. }
+            | Action::RevokeRestrictedStarterClaimGrant { .. } => Ok(WorldEventBody::Domain(
+                action_to_event_core_main_token::hot(self, action_id, action),
             )),
             Action::TransferMaterial { .. } => {
                 let request = TransferRequest::from_action(action_id, action)
@@ -692,3 +570,5 @@ impl World {
         }
     }
 }
+
+pub(in crate::world) use action_to_event_core_main_token::evaluate_restricted;

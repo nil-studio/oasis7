@@ -16,6 +16,7 @@ if str(_GOV_DIR) not in sys.path:
 
 from ci_baseline.live_actions_collector import (  # type: ignore[import-not-found]
     _copy_regular_tree_rejecting_symlinks,
+    _resolve_oasis7_ci_binary,
     classify_live_pr_change_class,
     convert_actions_runs_to_health_and_phase4,
     enrich_actions_runs_with_pr_metadata,
@@ -116,14 +117,14 @@ class LiveActionsCollectorTests(unittest.TestCase):
     def test_converts_mixed_4_pool_runs_and_executes_real_oasis7_ci_health(self) -> None:
         base_dt = datetime(2026, 12, 12, 8, 0, 0, tzinfo=timezone.utc)
         runs: list[dict[str, object]] = []
-        # 30 ordinary PR success samples across 30 distinct merged PRs
+        # 30 ordinary PR success samples across 30 distinct merged PRs (<= 1500s v1.0.0 threshold)
         for i in range(1, 31):
             is_warm = i <= 24
             runs.append(
                 _make_ordinary_run(
                     1000 + i,
                     base_dt=base_dt,
-                    duration_s=360 if is_warm else 540,
+                    duration_s=960 if is_warm else 1410,
                     warm=is_warm,
                     pr_number=8000 + i,
                     merged=True,
@@ -239,7 +240,8 @@ class LiveActionsCollectorTests(unittest.TestCase):
         p_eval = report["phase_exit_evaluation"]
         self.assertTrue(p_eval["phase3_exit_passed"], p_eval["phase3_blocking_reasons"])
         self.assertEqual(p_eval["sample_count"], 30)
-        self.assertLessEqual(p_eval["p95_seconds"], 600.0)
+        self.assertGreater(p_eval["p95_seconds"], 600.0)
+        self.assertLessEqual(p_eval["p95_seconds"], 1500.0)
 
     def test_merge_dedup_explicit_cache_evidence_and_generic_full_regression_attribution(self) -> None:
         base_dt = datetime(2026, 12, 12, 9, 0, 0, tzinfo=timezone.utc)
@@ -554,11 +556,29 @@ class LiveActionsCollectorTests(unittest.TestCase):
                 "        {'number': 9102, 'title': 'Other PR', 'headRefOid': '2'*40, 'headRefName': 'task/fast', 'mergedAt': None, 'files': [], 'labels': []}\n"
                 "    ]))\n"
                 "elif 'workflows/rust.yml/runs' in args[1]:\n"
-                "    print(json.dumps({'workflow_runs': [{'id': 7001, 'run_attempt': 2,\n"
-                "        'event': 'pull_request', 'display_title': 'Fast targeted change',\n"
-                "        'conclusion': 'success', 'created_at': '2026-12-13T09:10:00Z',\n"
-                "        'run_started_at': '2026-12-13T09:20:05Z', 'updated_at': '2026-12-13T09:26:45Z',\n"
-                "        'head_sha': 'e'*40, 'head_branch': 'task/fast', 'pull_requests': []}]}))\n"
+                "    print(json.dumps({'workflow_runs': [\n"
+                "        {'id': 7000, 'run_attempt': 1, 'event': 'pull_request', 'display_title': 'Docs only paths-ignore',\n"
+                "         'conclusion': 'skipped', 'created_at': '2026-12-13T09:08:00Z', 'updated_at': '2026-12-13T09:08:01Z',\n"
+                "         'head_sha': 'd'*40, 'head_branch': 'task/docs', 'pull_requests': []},\n"
+                "        {'id': 7001, 'run_attempt': 2,\n"
+                "         'event': 'pull_request', 'display_title': 'Fast targeted change',\n"
+                "         'conclusion': 'success', 'created_at': '2026-12-13T09:10:00Z',\n"
+                "         'run_started_at': '2026-12-13T09:20:05Z', 'updated_at': '2026-12-13T09:26:45Z',\n"
+                "         'head_sha': 'e'*40, 'head_branch': 'task/fast', 'pull_requests': []}\n"
+                "    ]}))\n"
+                "elif 'workflows/ordinary-cache.yml/runs' in args[1]:\n"
+                "    print(json.dumps({'workflow_runs': [\n"
+                "        {'id': 7009, 'run_attempt': 1, 'event': 'push', 'display_title': 'Ordinary Workspace Cache',\n"
+                "         'conclusion': 'success', 'created_at': '2026-12-13T09:05:00Z',\n"
+                "         'run_started_at': '2026-12-13T09:05:02Z', 'updated_at': '2026-12-13T09:09:02Z',\n"
+                "         'head_sha': 'c'*40, 'head_branch': 'main', 'pull_requests': []}\n"
+                "    ]}))\n"
+                "elif '/runs/7009/attempts/1/jobs' in args[1]:\n"
+                "    print(json.dumps({'jobs': [\n"
+                "        {'id': 8901, 'name': 'oasis7-test-build-trusted', 'conclusion': 'success',\n"
+                "         'started_at': '2026-12-13T09:05:02Z', 'completed_at': '2026-12-13T09:09:02Z',\n"
+                "         'labels': ['ubuntu-24.04'], 'steps': []}\n"
+                "    ]}))\n"
                 "elif '/runs/7001/artifacts' in args[1]:\n"
                 "    print(json.dumps({'artifacts': [{'id': 555, 'name': 'ci-selection-7001-2', 'expired': False}]}))\n"
                 "elif '/artifacts/555/zip' in args[1]:\n"
@@ -619,8 +639,12 @@ class LiveActionsCollectorTests(unittest.TestCase):
                 since_created_at="2026-12-13T09:00:00Z",
                 gh_bin=str(gh_stub),
             )
-            self.assertEqual(len(fetched), 2)
-            att1, att2 = fetched[0], fetched[1]
+            self.assertEqual(len(fetched), 4)
+            skipped_live, att1, att2, cache_writer = fetched[0], fetched[1], fetched[2], fetched[3]
+            self.assertEqual(skipped_live["databaseId"], 7000)
+            self.assertEqual(skipped_live["conclusion"], "skipped")
+            self.assertEqual(skipped_live["jobs"], [])
+
             self.assertEqual(att1["databaseId"], "7001-attempt-1")
             self.assertEqual(att1["pr_number"], 9401)
             self.assertEqual(att1["conclusion"], "failure")
@@ -636,16 +660,70 @@ class LiveActionsCollectorTests(unittest.TestCase):
             self.assertNotIn("runner_class", att2)
             self.assertIs(att2["cache_hit"], False)
 
-            bridge = run_live_health_bridge(REPO_ROOT, fetched, window_label="multi-attempt-cold")
-            # Attempt 1 (5 min) + Attempt 2 (2 min + 5 min + 1 min gate = 8 min) = 13 total billed minutes across 1 merged PR
-            self.assertEqual(bridge["oasis7_ci_health"]["cost"]["total_pool_billed_minutes"], 13)
+            self.assertEqual(cache_writer["databaseId"], 7009)
+            self.assertEqual(cache_writer["workflow"], "ordinary-cache.yml")
+
+            # Fail-closed checks on skipped runs: all-skipped run list, executed job, None/"" job conclusion, or nonzero billing
+            with self.assertRaisesRegex(ValueError, "no executed non-skipped"):
+                convert_actions_runs_to_health_and_phase4([skipped_live])
+            for bad_mut in (
+                {"databaseId": 7008, "jobs": [{"name": "select", "conclusion": "success"}]},
+                {"databaseId": 7010, "jobs": [{"name": "select", "conclusion": None}]},
+                {"databaseId": 7011, "jobs": [{"name": "select", "conclusion": ""}]},
+                {"databaseId": 7012, "billed_minutes": 1, "jobs": []},
+            ):
+                with self.assertRaisesRegex(ValueError, "unsupported terminal conclusion 'skipped'"):
+                    convert_actions_runs_to_health_and_phase4([{**skipped_live, **bad_mut}])
+
+            # Live fetcher also fails closed downstream when a 'skipped' listing has an executed job in /jobs
+            bad_gh_stub = root / "gh_bad_skip"
+            bad_gh_stub.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json, sys\n"
+                "args = sys.argv[1:]\n"
+                "if args[0] == 'pr':\n"
+                "    print('[]')\n"
+                "elif 'workflows/rust.yml/runs' in args[1]:\n"
+                "    print(json.dumps({'workflow_runs': [{'id': 7777, 'run_attempt': 1, 'event': 'pull_request',\n"
+                "        'conclusion': 'skipped', 'created_at': '2026-12-13T09:08:00Z',\n"
+                "        'updated_at': '2026-12-13T09:12:00Z', 'head_sha': 'a'*40, 'head_branch': 'task/x', 'pull_requests': []}]}))\n"
+                "elif '/runs/7777/attempts/1/jobs' in args[1]:\n"
+                "    print(json.dumps({'jobs': [{'id': 91, 'name': 'select', 'conclusion': 'success',\n"
+                "        'started_at': '2026-12-13T09:08:05Z', 'completed_at': '2026-12-13T09:09:05Z', 'labels': ['ubuntu-24.04'], 'steps': []}]}))\n"
+                "else:\n"
+                "    print(json.dumps({'workflow_runs': []}))\n",
+                encoding="utf-8",
+            )
+            bad_gh_stub.chmod(0o755)
+            bad_fetched = fetch_github_actions_runs(
+                "nil-studio/oasis7",
+                rust_limit=2,
+                other_limit=1,
+                pr_limit=5,
+                gh_bin=str(bad_gh_stub),
+            )
+            with self.assertRaisesRegex(ValueError, "unsupported terminal conclusion 'skipped' on run 7777"):
+                convert_actions_runs_to_health_and_phase4(bad_fetched)
+
+            bridge = run_live_health_bridge(
+                REPO_ROOT,
+                fetched,
+                window_label="multi-attempt-cold",
+            )
+            self.assertEqual(bridge["skipped_zero_job_run_ids"], ["7000"])
+            # Attempt 1 (5 min) + Attempt 2 (2 min + 5 min + 1 min gate = 8 min) + ordinary-cache.yml (4 min) = 17 total billed minutes across 1 merged PR
+            self.assertEqual(bridge["oasis7_ci_health"]["cost"]["total_pool_billed_minutes"], 17)
+            self.assertEqual(
+                bridge["telemetry_report"]["whole_repo_cost"]["pools"]["image_and_cache_writer"]["total_minutes"],
+                4.0,
+            )
             self.assertEqual(bridge["oasis7_ci_health"]["cost"]["merged_code_pr_count"], 1)
             self.assertEqual(bridge["oasis7_ci_health"]["failure_attribution"]["total_failed_runs"], 1)
             self.assertEqual(bridge["oasis7_ci_health"]["latency"]["sample_count"], 1)
             self.assertEqual(bridge["oasis7_ci_health"]["latency"]["cold_sample_count"], 1)
             self.assertEqual(bridge["oasis7_ci_health"]["latency"]["warm_sample_count"], 0)
 
-    def test_symlink_rejection_and_governance_prereq_propagation(self) -> None:
+    def test_symlink_rejection_private_staging_cache_and_governance_prereq_propagation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             src = root / "src"
@@ -654,6 +732,65 @@ class LiveActionsCollectorTests(unittest.TestCase):
             (src / "bad_link.rs").symlink_to(src / "real.rs")
             with self.assertRaisesRegex(ValueError, "refusing symlink"):
                 _copy_regular_tree_rejecting_symlinks(src, root / "dst")
+
+            # Build a minimal synthetic repo where tools/oasis7-ci (0.2.0) is ahead of third_party/oasis7-ci (0.1.0)
+            repo = root / "repo"
+            cache_dir = root / "priv-cache"
+            stage_tmp = root / "stage-tmp"
+            stage_tmp.mkdir()
+            cargo_toml_tpl = '[workspace]\n[package]\nname = "oasis7-ci"\nversion = "{ver}"\nedition = "2024"\nlicense = "MIT"\n[dependencies]\n'
+            cargo_lock_tpl = 'version = 4\n[[package]]\nname = "oasis7-ci"\nversion = "{ver}"\n'
+            for rel_dir, ver, ret_msg in (
+                ("third_party/oasis7-ci", "0.1.0", "old"),
+                ("tools/oasis7-ci", "0.2.0", "new"),
+            ):
+                pkg = repo / rel_dir
+                (pkg / "src").mkdir(parents=True)
+                (pkg / "Cargo.toml").write_text(cargo_toml_tpl.format(ver=ver), encoding="utf-8")
+                (pkg / "Cargo.lock").write_text(cargo_lock_tpl.format(ver=ver), encoding="utf-8")
+                (pkg / "src" / "main.rs").write_text(f'fn main() {{ println!("{ret_msg}"); }}\n', encoding="utf-8")
+
+            # 1) Cold stage + warm cache hit with private 0o700 cache permissions & full 64-hex bundle key
+            bin_cold = _resolve_oasis7_ci_binary(repo, stage_tmp, cache_root=cache_dir)
+            self.assertTrue(bin_cold.is_file())
+            self.assertEqual(cache_dir.lstat().st_mode & 0o077, 0)
+            staged_entries = list((cache_dir / "staged-bundles").iterdir())
+            self.assertEqual(len(staged_entries), 1)
+            self.assertEqual(len(staged_entries[0].name), len("bundle-") + 64)
+            bin_warm = _resolve_oasis7_ci_binary(repo, stage_tmp, cache_root=cache_dir)
+            self.assertEqual(bin_cold, bin_warm)
+
+            # 2) Even when staged_bundle is warm-cached, replacing tools/oasis7-ci/src/main.rs with a symlink fails closed
+            outside_rs = root / "outside_same.rs"
+            outside_rs.write_text('fn main() { println!("new"); }\n', encoding="utf-8")
+            main_rs = repo / "tools" / "oasis7-ci" / "src" / "main.rs"
+            main_rs.unlink()
+            main_rs.symlink_to(outside_rs)
+            with self.assertRaisesRegex(ValueError, "refusing symlink"):
+                _resolve_oasis7_ci_binary(repo, stage_tmp, cache_root=cache_dir)
+
+            # 3) Parity fast-path check: symlink matching third_party/oasis7-ci content also fails closed
+            outside_old = root / "outside_old.rs"
+            outside_old.write_text('fn main() { println!("old"); }\n', encoding="utf-8")
+            (repo / "tools" / "oasis7-ci" / "Cargo.toml").write_text(cargo_toml_tpl.format(ver="0.1.0"), encoding="utf-8")
+            (repo / "tools" / "oasis7-ci" / "Cargo.lock").write_text(cargo_lock_tpl.format(ver="0.1.0"), encoding="utf-8")
+            main_rs.unlink()
+            main_rs.symlink_to(outside_old)
+            with self.assertRaisesRegex(ValueError, "refusing symlink"):
+                _resolve_oasis7_ci_binary(repo, stage_tmp, cache_root=cache_dir)
+
+            # 4) Root directory symlink at tools/oasis7-ci fails closed
+            import shutil as _shutil
+
+            real_tools_pkg = root / "real_tools_pkg"
+            _shutil.rmtree(repo / "tools" / "oasis7-ci")
+            (real_tools_pkg / "src").mkdir(parents=True)
+            (real_tools_pkg / "Cargo.toml").write_text(cargo_toml_tpl.format(ver="0.2.0"), encoding="utf-8")
+            (real_tools_pkg / "Cargo.lock").write_text(cargo_lock_tpl.format(ver="0.2.0"), encoding="utf-8")
+            (real_tools_pkg / "src" / "main.rs").write_text('fn main() { println!("new"); }\n', encoding="utf-8")
+            (repo / "tools" / "oasis7-ci").symlink_to(real_tools_pkg)
+            with self.assertRaisesRegex(ValueError, "refusing symlink"):
+                _resolve_oasis7_ci_binary(repo, stage_tmp, cache_root=cache_dir)
 
         base_dt = datetime(2026, 12, 13, 10, 0, 0, tzinfo=timezone.utc)
         gov_prereq = _make_ordinary_run(8001, base_dt=base_dt, duration_s=300, warm=True)

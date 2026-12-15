@@ -8,7 +8,7 @@
 - 审读基线：`nil-studio/oasis7@8c0eeaefe3fb7cb39a74f514919b02f81de4c815`；Sites v6 源码基线 `326b1f452175d1d8d0f7bd4db6721f654c1ee1ac`，实现反馈见 §3；两者的实现范围分别记录，不互相代签验收
 - last_reviewed_at：2026-10-23
 - 工程架构专题局部审读：2026-10-25，`nil-studio/oasis7@0433a7c4ca2a7940005b245786bfb39005016457`；阅读与维护合同见 [DES-CC-018](#DES-CC-018)，其他实现证据不据此刷新。
-- 初始设计与评审来源：[PR #4518](https://github.com/eng-cc/oasis7/pull/4518)；架构选择与复核条件见 §12
+- 初始设计与评审来源：[PR #4518](https://github.com/nil-studio/oasis7/pull/4518)；架构选择与复核条件见 §12
 
 本文定义完整非本地工作台和本机辅助能力的最终技术合同。产品行为和验收由配对 PRD 主责；实现次序、迁移任务和本次交付证据留在独立迁移 Issue、PR 与实际验证记录，不把目标状态写成已交付事实。通用授权、开发、验证和交付由 [workflow/source-of-truth](../workflow/source-of-truth.md) 主责，客户端内部状态不增加上游任务准入或审批门禁。
 

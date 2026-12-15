@@ -422,4 +422,117 @@ impl Graph {
         );
         Ok(())
     }
+    // Narrow owner-only string defaults. Prove the actual Serde callback
+    // delegates to the exact borrowed getter, whose only source is a str
+    // literal constant in the same module. No arbitrary allocating callback.
+    pub fn verify_lease_quote_text_default(
+        &self,
+        file: &Path,
+        field: &str,
+    ) -> Result<String, String> {
+        if file != Path::new("crates/oasis7_agent_api/src/legacy_economy.rs") {
+            return Err("unexpected quote default owner".into());
+        }
+        let constant = match field {
+            "resource_version" => "COGNITION_RESOURCE_VERSION_V1",
+            "purpose" => "COGNITION_DEFAULT_PURPOSE",
+            "scope" => "COGNITION_DEFAULT_SCOPE",
+            "policy_revision" => "COGNITION_FIXED_UNIT_EXPERIMENTAL_POLICY_REVISION",
+            "authority_context" => "COGNITION_LEGACY_AUTHORITY_CONTEXT",
+            "world_binding" => "COGNITION_LEGACY_WORLD_BINDING",
+            _ => return Err("unknown quote default field".into()),
+        };
+        let callback = format!("default_{field}");
+        let getter = format!("lease_quote_{field}_default_v1");
+        let exported = format!("oasis7_agent_api::legacy_economy::{getter}");
+        self.verify_borrowed_text_default(file, &callback, &getter, constant, &exported)
+    }
+
+    pub fn verify_provider_text_default(&self, file: &Path, field: &str) -> Result<String, String> {
+        if file != Path::new("crates/oasis7_agent_api/src/provider.rs") {
+            return Err("unexpected provider default owner".into());
+        }
+        let constant = match field {
+            "observation_schema_version" => "DEFAULT_PROVIDER_OBSERVATION_SCHEMA_VERSION",
+            "action_schema_version" => "DEFAULT_PROVIDER_ACTION_SCHEMA_VERSION",
+            _ => return Err("unknown provider default field".into()),
+        };
+        let callback = format!("default_{field}");
+        let getter = format!("provider_{field}_default_v1");
+        let exported = format!("oasis7_agent_api::{getter}");
+        self.verify_borrowed_text_default(file, &callback, &getter, constant, &exported)
+    }
+
+    fn verify_borrowed_text_default(
+        &self,
+        file: &Path,
+        callback: &str,
+        getter: &str,
+        constant: &str,
+        exported: &str,
+    ) -> Result<String, String> {
+        self.verify_function(file, callback)?;
+        let module = self.file_module(file)?;
+        let outlet = self.file_module(Path::new(
+            "crates/oasis7_client_api/src/action_seed/legacy_correlation_seed.rs",
+        ))?;
+        let get_fn = |name: &str| {
+            self.modules[&module]
+                .items
+                .iter()
+                .find_map(|item| match item {
+                    Item::Fn(fun) if fun.sig.ident == name => Some(fun),
+                    _ => None,
+                })
+                .ok_or_else(|| format!("missing quote default {name}"))
+        };
+        let original = get_fn(callback)?;
+        let borrowed = get_fn(getter)?;
+        let callback_ident = &original.sig.ident;
+        let getter_ident = &borrowed.sig.ident;
+        let constant_ident = syn::Ident::new(constant, proc_macro2::Span::call_site());
+        let expected_original: syn::ItemFn = syn::parse_quote! {
+            fn #callback_ident() -> String { #getter_ident().to_string() }
+        };
+        let expected_borrowed: syn::ItemFn = syn::parse_quote! {
+            pub const fn #getter_ident() -> &'static str { #constant_ident }
+        };
+        for (actual, expected) in [
+            (original, &expected_original),
+            (borrowed, &expected_borrowed),
+        ] {
+            if actual.sig.to_token_stream().to_string()
+                != expected.sig.to_token_stream().to_string()
+                || actual.vis.to_token_stream().to_string()
+                    != expected.vis.to_token_stream().to_string()
+                || actual.block.to_token_stream().to_string()
+                    != expected.block.to_token_stream().to_string()
+            {
+                return Err(format!("borrowed text default source changed: {callback}"));
+            }
+        }
+        let actual = self.resolve(
+            &outlet,
+            &exported.split("::").map(str::to_owned).collect::<Vec<_>>(),
+            &mut BTreeSet::new(),
+        )?;
+        let local = self.resolve(&module, &[getter.to_owned()], &mut BTreeSet::new())?;
+        if actual != local {
+            return Err("quote default getter redirected".into());
+        }
+        let constant_item = self.modules[&module]
+            .items
+            .iter()
+            .find_map(|item| match item {
+                Item::Const(value) if value.ident == constant => Some(value),
+                _ => None,
+            })
+            .ok_or("missing quote default constant")?;
+        if constant_item.ty.to_token_stream().to_string() != "& str"
+            || !matches!(&*constant_item.expr, syn::Expr::Lit(value) if matches!(value.lit, syn::Lit::Str(_)))
+        {
+            return Err("quote default must be literal borrowed text".into());
+        }
+        Ok(exported.to_owned())
+    }
 }

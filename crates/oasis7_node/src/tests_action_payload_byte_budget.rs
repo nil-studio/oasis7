@@ -1187,3 +1187,6 @@ fn pos_proposal_filter_keeps_order_and_refunds_rejected_batch() {
         0
     );
 }
+
+#[path = "tests_proposal_broadcast.rs"]
+mod proposal_broadcast;

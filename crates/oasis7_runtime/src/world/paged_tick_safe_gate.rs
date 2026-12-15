@@ -21,8 +21,6 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
-    // dark: #8600 connects the accepted authorization bank and terminal
-    // publication before exposing this guard through the common FIFO driver.
     pub(in super::super) fn prepare_retained_safe_guard(
         &mut self,
         front: &FrontData,
@@ -38,11 +36,24 @@ where
         })?;
         let world = self.base;
         let now = self.clock.time();
-        for record in world
-            .capability_revocation_state()
-            .safe_alternatives
-            .values()
-        {
+        for (key, record) in &world.capability_revocation_state().safe_alternatives {
+            // Only final outcomes can supersede retained rows in this phase.
+            // An already-consumed ID is never eligible to bind again.
+            if let Some(latest) = self.latest_safe_terminal(key)? {
+                let reason = self.contribute(|ctx| {
+                    match decode_safe_candidate(latest, front.original.id, now, maximum, ctx)? {
+                        None => Ok(None),
+                        Some(Err(note)) => Ok(Some(note)),
+                        Some(Ok(_)) => Err(PagedActionError::Invalid(
+                            "nonterminal SafeAlternative update",
+                        )),
+                    }
+                })?;
+                if let Some(note) = reason {
+                    return Ok(Some(self.safe_refusal(note, maximum)?));
+                }
+                continue;
+            }
             let read = self.contribute(|ctx| {
                 decode_safe_candidate(record, front.original.id, now, maximum, ctx)
             })?;

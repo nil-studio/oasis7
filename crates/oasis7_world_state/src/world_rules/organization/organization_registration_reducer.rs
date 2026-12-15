@@ -238,11 +238,8 @@ fn enable(
     else {
         unreachable!("Enable command")
     };
-    meter.lookup(read.world.alliances.len(), organization_id.len())?;
     let alliance = read
-        .world
-        .alliances
-        .get(organization_id)
+        .latest_alliance(organization_id, meter)?
         .ok_or_else(|| invalid("organization_missing"))?;
     meter.charge(1, request.actor.len())?;
     if request.actor != alliance.formed_by_agent_id {
@@ -603,29 +600,7 @@ pub(in super::super) fn counterparty_external(
     counterparty: ResolvedAgentOwnerView<'_>,
     meter: &mut Meter<'_>,
 ) -> Result<bool> {
-    let edits = read.settlement_alliances;
-    let mut current = None;
-    if !edits.is_empty() {
-        meter.scan(edits.len())?;
-        let mut previous = None;
-        for &(key, row) in edits {
-            meter.charge(2, key.len().saturating_mul(2))?;
-            if previous.is_some_and(|prior: &str| prior >= key) {
-                return Err(allocation_limit().into());
-            }
-            previous = Some(key);
-            if key == organization_id {
-                current = Some(row);
-            }
-        }
-    }
-    let alliance = match current {
-        Some(row) => row,
-        None => {
-            meter.lookup(read.world.alliances.len(), organization_id.len())?;
-            read.world.alliances.get(organization_id)
-        }
-    };
+    let alliance = read.latest_alliance(organization_id, meter)?;
     let Some(alliance) = alliance else {
         return Ok(false);
     };

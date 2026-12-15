@@ -607,6 +607,21 @@ impl World {
         let consensus_height = self.journal.events.len() as u64 + 1;
         let epoch_id = self.current_governance_epoch();
         let snapshot = self.governance_finality_epoch_snapshot_for_epoch(epoch_id);
+        Ok(Self::local_certificate_at(
+            proposal_id,
+            manifest_hash,
+            consensus_height,
+            epoch_id,
+            &snapshot,
+        ))
+    }
+    pub(in crate::world) fn local_certificate_at(
+        proposal_id: ProposalId,
+        manifest_hash: String,
+        consensus_height: u64,
+        epoch_id: u64,
+        snapshot: &GovernanceFinalityEpochSnapshot,
+    ) -> GovernanceFinalityCertificate {
         let min_unique_signers = snapshot.effective_min_unique_signers();
         let mut signatures = BTreeMap::new();
         for (node_id, seed_label) in LOCAL_GOVERNANCE_FINALITY_SIGNERS {
@@ -632,18 +647,18 @@ impl World {
                 ),
             );
         }
-        Ok(GovernanceFinalityCertificate {
+        GovernanceFinalityCertificate {
             proposal_id,
             manifest_hash,
             consensus_height,
             epoch_id,
-            validator_set_hash: snapshot.validator_set_hash,
-            stake_root: snapshot.stake_root,
+            validator_set_hash: snapshot.validator_set_hash.clone(),
+            stake_root: snapshot.stake_root.clone(),
             threshold_bps: snapshot.threshold_bps,
             min_unique_signers,
             threshold: min_unique_signers,
             signatures,
-        })
+        }
     }
 
     pub fn apply_proposal(&mut self, proposal_id: ProposalId) -> Result<String, WorldError> {
@@ -708,6 +723,9 @@ impl World {
         if let Some(snapshot) = self.governance_finality_registry_epoch_snapshot(epoch_id) {
             return snapshot;
         }
+        Self::local_epoch_snapshot(epoch_id)
+    }
+    pub(in crate::world) fn local_epoch_snapshot(epoch_id: u64) -> GovernanceFinalityEpochSnapshot {
         let signer_node_ids: Vec<String> = LOCAL_GOVERNANCE_FINALITY_SIGNERS
             .iter()
             .map(|(node_id, _)| (*node_id).to_string())

@@ -527,7 +527,32 @@ where
         };
         Ok(Some((published, settled.into_origin())))
     }
-    pub(super) fn publish_industry_denial(
+    pub(in super::super) fn append_release_profile(
+        &mut self,
+        id: u64,
+        actor: &str,
+        event: OwnedTickDomainEvent,
+        maximum: usize,
+    ) -> Result<()> {
+        let (edit, activity) = self.contribute(|ctx| {
+            Ok((
+                Edit::prepare(&self.transit, event.value(), maximum, ctx)?,
+                self.agents
+                    .prepare_build_actor(actor, None, self.clock.time(), ctx)?,
+            ))
+        })?;
+        self.append_material_transfer_event(
+            id,
+            event,
+            MaterialTransferEventKind::Profile,
+            None,
+            maximum,
+        )?;
+        edit.apply(&mut self.transit);
+        activity.apply(&mut self.agents);
+        Ok(())
+    }
+    pub(in super::super) fn publish_industry_denial(
         &mut self,
         front: &FrontData,
         event: OwnedTickDomainEvent,

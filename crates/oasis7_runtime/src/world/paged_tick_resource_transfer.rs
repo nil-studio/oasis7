@@ -112,6 +112,13 @@ pub(super) fn denied<C: FnMut() -> bool>(
     )
 }
 
+// dark: #8600
+#[path = "paged_tick_lifecycle.rs"]
+mod lifecycle;
+#[path = "paged_tick_market.rs"]
+mod market;
+#[path = "paged_tick_review.rs"]
+mod review;
 struct Payer<'a> {
     actor: AgentRead<'a>,
     commanded: Option<&'a CommandAgentResourceUpdate>,
@@ -431,6 +438,52 @@ where
         let stocks = stage.prepare_native_resource_transfer_stocks(input, maximum, ctx)?;
         Ok((event, Some(stocks)))
     }
+}
+
+pub(super) fn reward_electricity<C: FnMut() -> bool>(
+    agents: &AgentRows<'_>,
+    commanded: &BTreeMap<String, CommandAgentResourceUpdate>,
+    target: &str,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<Option<i64>> {
+    payer(agents, commanded, target, ctx)?
+        .map(|p| p.amount(agents, target, ResourceKind::Electricity, ctx))
+        .transpose()
+}
+pub(super) fn power_input<'a, C: FnMut() -> bool>(
+    agents: &'a AgentRows<'_>,
+    commanded: &'a BTreeMap<String, CommandAgentResourceUpdate>,
+    (action_id, guard): (u64, PreparedGuard),
+    original: &'a DomainEvent,
+    now: u64,
+    amount: i64,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<NativeResourceTransferStock<'a>> {
+    let DomainEvent::PowerRedeemed {
+        target_agent_id,
+        granted_power_units,
+        ..
+    } = original
+    else {
+        return Err(PagedActionError::Invalid("power grant required"));
+    };
+    let target = payer(agents, commanded, target_agent_id, ctx)?
+        .ok_or(PagedActionError::Invalid("power target missing"))?;
+    let kind = ResourceKind::Electricity;
+    if target
+        .amount(agents, target_agent_id, kind, ctx)?
+        .checked_add(*granted_power_units)
+        != Some(amount)
+    {
+        return Err(PagedActionError::Invalid("power stock changed"));
+    }
+    let stock = target.stock(agents, target_agent_id, kind, amount, now, ctx)?;
+    Ok(NativeResourceTransferStock {
+        action_id,
+        guard,
+        original,
+        stocks: [Some(stock), None],
+    })
 }
 
 #[cfg(test)]

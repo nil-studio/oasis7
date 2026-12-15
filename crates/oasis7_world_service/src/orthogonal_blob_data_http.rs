@@ -173,6 +173,10 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         self.get.prepare_native_resume(input, sign)
     }
 
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn returned_header_peaks(&self) -> [usize; 8] {
+        self.get.returned_header_peaks()
+    }
     #[cfg(test)]
     pub(crate) fn active_headers(&self) -> usize {
         self.get.active_headers()
@@ -347,11 +351,26 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         #[cfg(target_os = "linux")]
         if matches!(
             head.route,
-            read::BlobRoute::Resume | read::BlobRoute::Intent
+            read::BlobRoute::Resume
+                | read::BlobRoute::Intent
+                | read::BlobRoute::Register
+                | read::BlobRoute::Revoke
+                | read::BlobRoute::Authority
+                | read::BlobRoute::View
         ) {
             let handler = _handler.ok_or(404_u16)?;
             let body = if head.route == read::BlobRoute::Intent {
                 self.prepare_intent(output, head, authorities, cors, handler)?
+            } else if matches!(
+                head.route,
+                read::BlobRoute::Register | read::BlobRoute::Revoke
+            ) {
+                self.prepare_session_write(output, head, cors, handler)?
+            } else if matches!(
+                head.route,
+                read::BlobRoute::Authority | read::BlobRoute::View
+            ) {
+                self.prepare_session_read(output, head, authorities, cors, handler)?
             } else {
                 if head.method != read::BlobMethod::Get {
                     return Err(405);

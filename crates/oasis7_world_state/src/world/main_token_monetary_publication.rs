@@ -25,12 +25,138 @@ pub struct PreparedMainTokenMonetaryEvent {
     world_materials: BTreeMap<String, i64>,
 }
 
+/// Latest absolute rows not already represented by the starter token projection.
+#[derive(Default, Debug)]
+pub struct MonetaryEdits {
+    pub policies: BTreeMap<u64, super::super::MainTokenScheduledPolicyUpdate>,
+    pub distributions: BTreeMap<String, super::super::MainTokenTreasuryDistributionRecord>,
+    pub buckets: BTreeMap<String, MainTokenGenesisAllocationBucketState>,
+    pub claims: BTreeMap<String, u64>,
+    pub transfers: BTreeMap<String, u64>,
+    pub issuance: BTreeMap<u64, MainTokenEpochIssuanceRecord>,
+}
+
+/// Inputs borrowed only for a single decision. The account and treasury
+/// callbacks include the Tick's earlier starter and terminal settlements.
+pub struct MonetaryRead<'a> {
+    pub base: &'a WorldState,
+    pub now: WorldTime,
+    pub edits: &'a MonetaryEdits,
+    pub supply: &'a MainTokenSupplyState,
+    pub account: &'a dyn Fn(&str) -> Option<&'a MainTokenAccountBalance>,
+    pub treasury: &'a dyn Fn(&str) -> Option<u64>,
+    pub pending_ledger: bool,
+}
+
+pub struct MonetaryDelta {
+    pub supply: Option<MainTokenSupplyState>,
+    pub accounts: BTreeMap<String, MainTokenAccountBalance>,
+    pub treasury: BTreeMap<String, u64>,
+    pub edits: MonetaryEdits,
+}
+impl<'a> MonetaryRead<'a> {
+    pub fn config(&self, epoch: u64) -> &'a super::super::MainTokenConfig {
+        let base = self
+            .base
+            .main_token_scheduled_policy_updates
+            .range(..=epoch)
+            .next_back();
+        let pending = self.edits.policies.range(..=epoch).next_back();
+        pending
+            .into_iter()
+            .chain(base)
+            .max_by_key(|(id, _)| *id)
+            .map(|(_, row)| &row.next_config)
+            .unwrap_or(&self.base.main_token_config)
+    }
+    pub fn scheduled(&self, epoch: u64) -> bool {
+        self.edits.policies.contains_key(&epoch)
+            || self
+                .base
+                .main_token_scheduled_policy_updates
+                .contains_key(&epoch)
+    }
+    pub fn scheduled_proposal(&self, id: u64) -> bool {
+        self.edits
+            .policies
+            .values()
+            .chain(self.base.main_token_scheduled_policy_updates.values())
+            .any(|item| item.proposal_id == id)
+    }
+    pub fn distributed(&self, id: &str) -> bool {
+        self.edits.distributions.contains_key(id)
+            || self
+                .base
+                .main_token_treasury_distribution_records
+                .contains_key(id)
+    }
+    pub fn has_genesis(&self) -> bool {
+        !self.edits.buckets.is_empty() || !self.base.main_token_genesis_buckets.is_empty()
+    }
+    pub fn bucket(&self, key: &str) -> Option<&'a MainTokenGenesisAllocationBucketState> {
+        self.edits
+            .buckets
+            .get(key)
+            .or_else(|| self.base.main_token_genesis_buckets.get(key))
+    }
+    pub fn issued(&self, epoch: u64) -> bool {
+        self.edits.issuance.contains_key(&epoch)
+            || self
+                .base
+                .main_token_epoch_issuance_records
+                .contains_key(&epoch)
+    }
+    /// This sparse result has no authority to install a Hot event.
+    pub fn decide(&self, event: &DomainEvent) -> Result<MonetaryDelta, WorldError> {
+        if matches!(
+            event,
+            DomainEvent::MainTokenPolicyUpdateScheduled { .. }
+                | DomainEvent::MainTokenTreasuryDistributed { .. }
+        ) {
+            return super::main_token_governance_monetary_publication::PreparedMainTokenGovernanceMonetaryEvent::sparse(self,event);
+        }
+        let result = PreparedMainTokenMonetaryEvent::evaluate(self, event, false)?;
+        Ok(MonetaryDelta {
+            supply: result.supply,
+            accounts: result.balances,
+            treasury: result.treasury_balances,
+            edits: MonetaryEdits {
+                buckets: result.genesis_buckets,
+                claims: result.claim_nonces,
+                transfers: result.transfer_nonces,
+                issuance: result.issuance_records,
+                ..Default::default()
+            },
+        })
+    }
+}
 impl PreparedMainTokenMonetaryEvent {
     pub fn prepare(
         state: &WorldState,
         event: &DomainEvent,
         now: WorldTime,
     ) -> Result<Self, WorldError> {
+        Self::evaluate(
+            &MonetaryRead {
+                base: state,
+                now,
+                edits: &MonetaryEdits::default(),
+                supply: &state.main_token_supply,
+                account: &|key| state.main_token_balances.get(key),
+                treasury: &|key| state.main_token_treasury_balances.get(key).copied(),
+                pending_ledger: false,
+            },
+            event,
+            true,
+        )
+    }
+    fn evaluate(
+        read: &MonetaryRead<'_>,
+        event: &DomainEvent,
+        hot: bool,
+    ) -> Result<Self, WorldError> {
+        let state = read.base;
+        let now = read.now;
         let mut out = Self {
             event: event.clone(),
             supply: None,
@@ -42,31 +168,35 @@ impl PreparedMainTokenMonetaryEvent {
             transfer_nonces: BTreeMap::new(),
             issuance_records: BTreeMap::new(),
             treasury_balances: BTreeMap::new(),
-            world_materials: state
-                .material_ledgers
-                .get(&MaterialLedgerId::world())
-                .filter(|ledger| !ledger.is_empty())
-                .unwrap_or(&state.materials)
-                .clone(),
+            world_materials: if !hot {
+                BTreeMap::new()
+            } else {
+                state
+                    .material_ledgers
+                    .get(&MaterialLedgerId::world())
+                    .filter(|ledger| !ledger.is_empty())
+                    .unwrap_or(&state.materials)
+                    .clone()
+            },
         };
         match event {
             DomainEvent::MainTokenGenesisInitialized {
                 total_supply,
                 allocations,
-            } => out.prepare_genesis(state, *total_supply, allocations)?,
+            } => out.prepare_genesis(read, *total_supply, allocations)?,
             DomainEvent::MainTokenVestingClaimed {
                 bucket_id,
                 beneficiary,
                 amount,
                 nonce,
-            } => out.prepare_vesting(state, bucket_id, beneficiary, *amount, *nonce, now)?,
+            } => out.prepare_vesting(read, bucket_id, beneficiary, *amount, *nonce, now)?,
             DomainEvent::MainTokenTransferred {
                 from_account_id,
                 to_account_id,
                 amount,
                 nonce,
                 ..
-            } => out.prepare_transfer(state, from_account_id, to_account_id, *amount, *nonce)?,
+            } => out.prepare_transfer(read, from_account_id, to_account_id, *amount, *nonce)?,
             DomainEvent::MainTokenEpochIssued {
                 epoch_index,
                 inflation_rate_bps,
@@ -76,7 +206,7 @@ impl PreparedMainTokenMonetaryEvent {
                 ecosystem_pool_amount,
                 security_reserve_amount,
             } => out.prepare_epoch(
-                state,
+                read,
                 *epoch_index,
                 *inflation_rate_bps,
                 *issued_amount,
@@ -90,19 +220,24 @@ impl PreparedMainTokenMonetaryEvent {
                 amount,
                 burn_amount,
                 treasury_amount,
-            } => out.prepare_fee(state, *fee_kind, *amount, *burn_amount, *treasury_amount)?,
+            } => out.prepare_fee(read, *fee_kind, *amount, *burn_amount, *treasury_amount)?,
             _ => {
                 return Err(invalid(
                     "main-token monetary preparation requires a monetary event",
                 ));
             }
         }
+        if hot && !out.treasury_balances.is_empty() {
+            let mut full = state.main_token_treasury_balances.clone();
+            full.append(&mut out.treasury_balances);
+            out.treasury_balances = full;
+        }
         Ok(out)
     }
 
     fn prepare_genesis(
         &mut self,
-        state: &WorldState,
+        read: &MonetaryRead<'_>,
         total_supply: u64,
         allocations: &[MainTokenGenesisAllocationBucketState],
     ) -> Result<(), WorldError> {
@@ -112,10 +247,12 @@ impl PreparedMainTokenMonetaryEvent {
         if allocations.is_empty() {
             return Err(invalid("main token genesis allocations cannot be empty"));
         }
-        if !state.main_token_genesis_buckets.is_empty() {
+        let state = read.base;
+        if read.has_genesis() {
             return Err(invalid("main token genesis already initialized"));
         }
-        if !state.main_token_balances.is_empty()
+        if read.pending_ledger
+            || !state.main_token_balances.is_empty()
             || !state.main_token_treasury_balances.is_empty()
             || !state.main_token_claim_nonces.is_empty()
             || !state.main_token_transfer_nonces.is_empty()
@@ -124,7 +261,7 @@ impl PreparedMainTokenMonetaryEvent {
                 "main token ledger is not empty during genesis initialization",
             ));
         }
-        let current = &state.main_token_supply;
+        let current = read.supply;
         if current.total_supply > 0
             || current.total_issued > 0
             || current.total_burned > 0
@@ -211,7 +348,7 @@ impl PreparedMainTokenMonetaryEvent {
 
     fn prepare_vesting(
         &mut self,
-        state: &WorldState,
+        read: &MonetaryRead<'_>,
         bucket_id: &str,
         beneficiary: &str,
         amount: u64,
@@ -224,16 +361,19 @@ impl PreparedMainTokenMonetaryEvent {
         if nonce == 0 {
             return Err(invalid("main token vesting claim nonce must be > 0"));
         }
-        if let Some(last) = state.main_token_claim_nonces.get(beneficiary)
+        if let Some(last) = read
+            .edits
+            .claims
+            .get(beneficiary)
+            .or_else(|| read.base.main_token_claim_nonces.get(beneficiary))
             && nonce <= *last
         {
             return Err(invalid(format!(
                 "main token vesting claim nonce replay: beneficiary={beneficiary} nonce={nonce} last_nonce={last}"
             )));
         }
-        let mut bucket = state
-            .main_token_genesis_buckets
-            .get(bucket_id)
+        let mut bucket = read
+            .bucket(bucket_id)
             .cloned()
             .ok_or_else(|| invalid(format!("main token genesis bucket not found: {bucket_id}")))?;
         if bucket.recipient != beneficiary {
@@ -254,15 +394,11 @@ impl PreparedMainTokenMonetaryEvent {
                 "main token vesting claim amount mismatch: expected={releasable} actual={amount}"
             )));
         }
-        let mut account = state
-            .main_token_balances
-            .get(beneficiary)
-            .cloned()
-            .ok_or_else(|| {
-                invalid(format!(
-                    "main token beneficiary account not found: {beneficiary}"
-                ))
-            })?;
+        let mut account = (read.account)(beneficiary).cloned().ok_or_else(|| {
+            invalid(format!(
+                "main token beneficiary account not found: {beneficiary}"
+            ))
+        })?;
         if account.vested_balance < amount {
             return Err(invalid(format!(
                 "main token vested balance insufficient: beneficiary={beneficiary} vested={} claim={amount}",
@@ -283,7 +419,7 @@ impl PreparedMainTokenMonetaryEvent {
                 bucket.claimed_amount, bucket.allocated_amount
             )));
         }
-        let mut supply = state.main_token_supply.clone();
+        let mut supply = read.supply.clone();
         supply.circulating_supply =
             supply
                 .circulating_supply
@@ -309,7 +445,7 @@ impl PreparedMainTokenMonetaryEvent {
 
     fn prepare_transfer(
         &mut self,
-        state: &WorldState,
+        read: &MonetaryRead<'_>,
         from: &str,
         to: &str,
         amount: u64,
@@ -336,22 +472,22 @@ impl PreparedMainTokenMonetaryEvent {
         if nonce == 0 {
             return Err(invalid("main token transfer nonce must be > 0"));
         }
-        if let Some(last) = state.main_token_transfer_nonces.get(from)
+        if let Some(last) = read
+            .edits
+            .transfers
+            .get(from)
+            .or_else(|| read.base.main_token_transfer_nonces.get(from))
             && nonce <= *last
         {
             return Err(invalid(format!(
                 "main token transfer nonce replay: from_account_id={from} nonce={nonce} last_nonce={last}"
             )));
         }
-        let mut source = state
-            .main_token_balances
-            .get(from)
-            .cloned()
-            .ok_or_else(|| {
-                invalid(format!(
-                    "main token transfer source account not found: {from}"
-                ))
-            })?;
+        let mut source = (read.account)(from).cloned().ok_or_else(|| {
+            invalid(format!(
+                "main token transfer source account not found: {from}"
+            ))
+        })?;
         if source.account_id != from {
             return Err(invalid(format!(
                 "main token transfer source account key mismatch: key={from} value={}",
@@ -364,7 +500,7 @@ impl PreparedMainTokenMonetaryEvent {
                 source.liquid_balance
             )));
         }
-        let target_before = state.main_token_balances.get(to).cloned();
+        let target_before = (read.account)(to).cloned();
         if let Some(target) = &target_before
             && target.account_id != to
         {
@@ -389,7 +525,7 @@ impl PreparedMainTokenMonetaryEvent {
     #[allow(clippy::too_many_arguments)]
     fn prepare_epoch(
         &mut self,
-        state: &WorldState,
+        read: &MonetaryRead<'_>,
         epoch: u64,
         rate: u32,
         issued: u64,
@@ -398,7 +534,7 @@ impl PreparedMainTokenMonetaryEvent {
         ecosystem: u64,
         security: u64,
     ) -> Result<(), WorldError> {
-        if state.main_token_epoch_issuance_records.contains_key(&epoch) {
+        if read.issued(epoch) {
             return Err(invalid(format!(
                 "main token epoch issuance already exists: epoch={epoch}"
             )));
@@ -409,7 +545,7 @@ impl PreparedMainTokenMonetaryEvent {
                 "main token epoch split mismatch: epoch={epoch} issued={issued} split_sum={split}"
             )));
         }
-        let mut supply = state.main_token_supply.clone();
+        let mut supply = read.supply.clone();
         supply.total_issued = supply.total_issued.checked_add(issued).ok_or_else(|| {
             invalid(format!(
                 "main token total_issued overflow: current={} issued={issued}",
@@ -422,8 +558,15 @@ impl PreparedMainTokenMonetaryEvent {
                 supply.total_supply
             ))
         })?;
-        if let Some(max) = super::super::state::apply_domain_event_main_token::helpers::resolve_main_token_effective_config_for_epoch(state, epoch).max_supply && supply.total_supply > max { return Err(invalid(format!("main token total_supply exceeds max_supply: next={} max={max}", supply.total_supply))); }
-        self.treasury_balances = state.main_token_treasury_balances.clone();
+        if let Some(max) = read.config(epoch).max_supply
+            && supply.total_supply > max
+        {
+            return Err(invalid(format!(
+                "main token total_supply exceeds max_supply: next={} max={max}",
+                supply.total_supply
+            )));
+        }
+
         for (bucket, amount) in [
             (
                 super::super::MAIN_TOKEN_TREASURY_BUCKET_STAKING_REWARD,
@@ -442,6 +585,9 @@ impl PreparedMainTokenMonetaryEvent {
                 security,
             ),
         ] {
+            if let Some(prior) = (read.treasury)(bucket) {
+                self.treasury_balances.insert(bucket.into(), prior);
+            }
             super::super::state::apply_domain_event_main_token::helpers::add_main_token_treasury_balance(&mut self.treasury_balances, bucket, amount)?;
         }
         self.supply = Some(supply);
@@ -462,7 +608,7 @@ impl PreparedMainTokenMonetaryEvent {
 
     fn prepare_fee(
         &mut self,
-        state: &WorldState,
+        read: &MonetaryRead<'_>,
         kind: super::super::MainTokenFeeKind,
         amount: u64,
         burn: u64,
@@ -481,7 +627,7 @@ impl PreparedMainTokenMonetaryEvent {
                 "main token fee settled mismatch: amount={amount} burn={burn} treasury={treasury}"
             )));
         }
-        let mut supply = state.main_token_supply.clone();
+        let mut supply = read.supply.clone();
         if supply.circulating_supply < amount {
             return Err(invalid(format!(
                 "main token circulating supply insufficient for fee settlement: circulating={} amount={amount}",
@@ -502,8 +648,11 @@ impl PreparedMainTokenMonetaryEvent {
                 supply.total_burned
             ))
         })?;
-        self.treasury_balances = state.main_token_treasury_balances.clone();
+
         let bucket = super::super::state::apply_domain_event_main_token::helpers::main_token_fee_treasury_bucket(kind);
+        if let Some(prior) = (read.treasury)(bucket) {
+            self.treasury_balances.insert(bucket.into(), prior);
+        }
         super::super::state::apply_domain_event_main_token::helpers::add_main_token_treasury_balance(&mut self.treasury_balances, bucket, treasury)?;
         if supply.circulating_supply > supply.total_supply {
             return Err(invalid(format!(

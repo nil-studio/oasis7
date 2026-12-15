@@ -47,7 +47,7 @@ pub struct AnchorRecoveryWork {
 /// Durable values observed from one live writer under its actual fence.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct QualifiedIntentTip {
-    world: [u8; 16],
+    scope: WalScope,
     tick: u64,
     ledger: [u8; 32],
     committed_epoch: u64,
@@ -56,9 +56,17 @@ pub struct QualifiedIntentTip {
 
 impl QualifiedIntentTip {
     pub fn world(&self) -> [u8; 16] {
-        self.world
+        self.scope.wire
     }
 
+    /// Identity of the actual held stream at qualification, including genesis.
+    pub fn dedup_binding(&self) -> super::dedup_table::DedupCheckpointBinding {
+        super::dedup_table::DedupCheckpointBinding {
+            scope: self.scope,
+            tick: self.tick,
+            ledger: self.ledger,
+        }
+    }
     pub fn tick(&self) -> u64 {
         self.tick
     }
@@ -636,7 +644,7 @@ impl AnchoredWriter {
             fence,
             |visits, bytes| work(visits + 1, bytes + size_of::<QualifiedIntentTip>() as u64),
             |writer, fence_epoch| QualifiedIntentTip {
-                world: writer.scope.wire,
+                scope: writer.scope,
                 tick: writer.guard.tick,
                 ledger: writer.guard.ledger,
                 committed_epoch: writer.guard.epoch,

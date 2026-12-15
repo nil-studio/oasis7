@@ -11,6 +11,7 @@ capacity check, not a cross-job reservation. Upstream pin changes require a
 review of the createTar -> reserve -> upload ordering and argv contract.
 """
 import argparse
+import time
 from datetime import datetime, timezone
 import importlib.util
 import json
@@ -48,6 +49,8 @@ FAMILIES = {
     'windows-qualification': ('ci-rust-windows-qualification-v1',
                               '.github/workflows/rust-cache.yml', 'windows-qualification-cache'),
     'shared-native': ('ci-shared-native-trusted-v4', '.github/workflows/rust-cache.yml', 'shared-native-cache'),
+    'full-regression': ('ci-rust-full-regression-d673f5ff6fe58b0b5a6c838ba2d08925167457585bfe9299bf55228e6be738df-native-v1',
+                        '.github/workflows/rust-full.yml', 'full-regression'),
     'formal-debug': ('ci-formal-debug-deps-trusted-v1', '.github/workflows/rust.yml', 'formal-debug-build-trusted'),
     'formal-endpoint': ('ci-formal-endpoint-deps-trusted-v1', '.github/workflows/rust.yml', 'formal-endpoint-build-trusted'),
     'formal-debug-image': ('ci-formal-debug-deps-image-307e0ed9db69dc7376f18350b2c9d1d3ddc85bad4b30475e4845795fd7b028ad',
@@ -150,7 +153,7 @@ def trusted_writer(environment, api):
     sha, event, run_id = (environment.get(name, '') for name in
                          ('GITHUB_SHA', 'GITHUB_EVENT_NAME', 'GITHUB_RUN_ID'))
     formal_image = family in ('formal-debug-image', 'formal-endpoint-image')
-    rust_full = formal_image or family in ('shared-native', 'windows-qualification', 'formal-debug', 'formal-endpoint', 'release-web', 'release-web-image')
+    rust_full = formal_image or family == 'full-regression' or family in ('shared-native', 'windows-qualification', 'formal-debug', 'formal-endpoint', 'release-web', 'release-web-image')
     component_image = family in COMPONENT_IMAGE_FAMILIES
     ordinary_image = family == 'ordinary-image'
     if ordinary_image and environment.get('GITHUB_JOB') == 'ordinary-dependency-warmup':
@@ -217,7 +220,12 @@ def trusted_writer(environment, api):
         expected_image = 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:' + namespace.rsplit('-image-', 1)[1]
         if environment.get('RUST_PACKAGE_NATIVE_IMAGE') != expected_image:
             raise AdmissionError('native package dependency upload requires its exact image')
-    if (component_image or ordinary_image or formal_image
+    if family == 'full-regression' and (
+            environment.get('OASIS7_FULL_SHARD') != 'core'
+            or environment.get('INPUT_CACHE-PROVIDER') != 'github'
+            or api.repository != 'nil-studio/oasis7'):
+        raise AdmissionError('only the trusted Full core shard can write')
+    if (component_image or ordinary_image or formal_image or family == 'full-regression'
             or family in ('formal-debug', 'formal-endpoint', 'shared-native', 'windows-qualification', 'rust-image-native', 'ecs-image')
             or package_source):
         try:
@@ -264,12 +272,36 @@ def empty_report(environment):
                 saved_confirmed=None, reason='upload not authorized')
 
 
+def full_entry(environment, api):
+    config = json.loads(environment.get('STATE_RUST_CACHE_CONFIG', '{}'))
+    key = config.get('cacheKey') if isinstance(config, dict) else None
+    prefix = 'v0-rust-' + FAMILIES['full-regression'][0] + '-Linux-x64-'
+    if not isinstance(key, str) or not re.fullmatch(re.escape(prefix) + r'[0-9a-f]{8}-[0-9a-f]{8}', key):
+        raise AdmissionError('missing exact Full dependency key')
+    return next((row for row in api.list_caches() if row['ref'] == maintenance.MAIN_REF
+                 and row['key'] == key and row['size_in_bytes'] > 0), None)
+
+
+def confirm_full(environment, api):
+    # Verify availability, not attribution: a concurrent producer can win the reservation.
+    for delay in (0, 2, 5):
+        time.sleep(delay)
+        entry = full_entry(environment, api)
+        if entry:
+            print(json.dumps(dict(saved_confirmed=True, key=entry['key'], id=entry['id'],
+                                  size_in_bytes=entry['size_in_bytes'], created_at=entry['created_at'])))
+            return 0
+    return 1
+
+
 def check_archive(archive, environment, api):
     report = empty_report(environment)
     try:
         before = file_identity(regular_file(archive))
         report['archive_bytes'] = before[2]
         report['family'] = public_family_label(trusted_writer(environment, api))
+        if report['family'] == 'full-regression' and full_entry(environment, api):
+            raise AdmissionError('exact Full dependency cache already present')
         budget = policy.configured_budget(environment.get('OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES'))
         if budget is None:
             raise AdmissionError('verified dependency cache repository budget is missing')
@@ -374,9 +406,12 @@ def main(argv=None):
     if Path(sys.argv[0]).name == 'tar':
         return run_tar(sys.argv[1:])
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=('install', 'install-release', 'check'))
+    parser.add_argument('command', choices=('install', 'install-release', 'check', 'confirm-full'))
     parser.add_argument('--archive')
     args = parser.parse_args(argv)
+    if args.command == 'confirm-full':
+        api = maintenance.GitHubApi(os.environ['GITHUB_REPOSITORY'], os.environ['GH_TOKEN'])
+        return confirm_full(os.environ, api)
     if args.command == 'check':
         report = empty_report(os.environ)
         try:

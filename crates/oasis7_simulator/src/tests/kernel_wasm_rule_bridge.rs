@@ -11,6 +11,38 @@ fn register_location_action(location_id: &str) -> Action {
 }
 
 #[test]
+fn allowed_action_keeps_original_storage_through_evaluation_and_execution() {
+    for batch in [false, true] {
+        let mut kernel = WorldKernel::new();
+        let action = register_location_action("loc-owned");
+        let Action::RegisterLocation { name, .. } = &action else {
+            unreachable!()
+        };
+        let original = name.as_ptr() as usize;
+        kernel.set_pre_action_wasm_rule_evaluator(move |input| {
+            let Action::RegisterLocation { name, .. } = &input.action else {
+                unreachable!()
+            };
+            assert_eq!(name.as_ptr() as usize, original);
+            Ok(KernelRuleModuleOutput::from_decision(
+                KernelRuleDecision::allow(input.action_id),
+            ))
+        });
+        kernel.submit_action(action);
+        let event = if batch {
+            kernel.step_intents_batch().pop().expect("batch event")
+        } else {
+            kernel.step().expect("single event")
+        };
+        let WorldEventKind::LocationRegistered { name, .. } = event.kind else {
+            panic!("registration expected");
+        };
+        assert_eq!(name, "name-loc-owned");
+        assert_eq!(name.as_ptr() as usize, original);
+    }
+}
+
+#[test]
 fn kernel_wasm_pre_action_evaluator_can_allow_and_read_context() {
     let mut kernel = WorldKernel::new();
     kernel.submit_action(register_location_action("loc-ready"));

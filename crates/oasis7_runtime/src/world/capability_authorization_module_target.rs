@@ -68,6 +68,7 @@ pub(in crate::world) struct PaidModuleCallTarget<
     sources: PaidModuleSources<'source>,
     maximum_owned: usize,
     events_at_entry: usize,
+    pub(super) factory_trial: bool,
     _fee: MemoryReservation,
 }
 
@@ -109,6 +110,7 @@ where
             sources,
             maximum_owned,
             events_at_entry,
+            factory_trial: false,
             _fee: fee,
         })
     }
@@ -409,6 +411,12 @@ where
         &mut self,
         intent: Self::Intent,
     ) -> Result<u64, Self::FatalError> {
+        // Effects make the Factory decision invalid even if capability and
+        // policy checks succeeded. The trial must never queue one into the
+        // parent's indexed effect store. No caller consumes this event ID.
+        if self.factory_trial {
+            return Ok(self.stage.next_event_id());
+        }
         self.append(WorldEventBodyParts::EffectQueued(
             EffectIntentParts::borrow_fields(intent.intent()),
         ))

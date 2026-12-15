@@ -136,12 +136,15 @@ impl<C: FnMut() -> bool> AcquisitionRead for PaidAcquisition<'_, '_, '_, '_, C> 
     }
     fn funding(&mut self, id: &str) -> Result<ClaimFunding> {
         let account = latest_token_account(self.tokens, self.state, self.staged, id, self.ctx)?;
-        let active_grant = latest(
-            &self.state.restricted_starter_claim_grants,
-            self.staged.grants,
-            id,
-            self.ctx,
-        )?
+        let active_grant = match self.tokens.accepted_grant(id, self.ctx)? {
+            Some(grant) => Some(grant),
+            None => latest(
+                &self.state.restricted_starter_claim_grants,
+                self.staged.grants,
+                id,
+                self.ctx,
+            )?,
+        }
         .is_some_and(|row| row.status == RestrictedStarterClaimGrantStatus::Issued);
         let liveops = latest_treasury(self.tokens, LIVEOPS, self.staged.liveops_balance, self.ctx)?;
         Ok(ClaimFunding {
@@ -275,6 +278,33 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
+    #[cfg(test)]
+    pub(super) fn claim_occupancy_for_test(
+        &self,
+        owner: &str,
+        target: &str,
+    ) -> Result<(usize, usize, bool)> {
+        self.contribute(|ctx| {
+            let joined = PriorClaimStages::prepare(
+                &self.organization,
+                &self.claims,
+                &self.starter_claims,
+                Default::default(),
+                ctx,
+            )?;
+            let memory = ctx.memory_budget().clone();
+            let mut charge = |visits, bytes| ctx.charge_work(visits, bytes);
+            let mut meter = ClaimAcquisitionMeter::new(&mut charge, Some(&memory));
+            let read =
+                ClaimAcquisitionRead::new(&self.agents.projection_base().state, joined.view());
+            let shape = read.bound_occupancy(owner, target, &mut meter)?.unwrap();
+            Ok((
+                shape.quote_count,
+                shape.capacity_count,
+                shape.creates_identity,
+            ))
+        })
+    }
     // dark: #8600
     pub(super) fn publish_claim_acquisition<'front>(
         &mut self,
@@ -396,8 +426,13 @@ where
             }
 
             let world = self.agents.projection_base();
-            let joined =
-                PriorClaimStages::prepare(&self.claims, &self.starter_claims, staged.claims, ctx)?;
+            let joined = PriorClaimStages::prepare(
+                &self.organization,
+                &self.claims,
+                &self.starter_claims,
+                staged.claims,
+                ctx,
+            )?;
             let mut read = PaidAcquisition {
                 actors: &self.agents,
                 contracts: &self.contracts,
@@ -526,12 +561,16 @@ fn latest_treasury<C: FnMut() -> bool>(
 struct PriorClaimStages<'row> {
     claims: Vec<(&'row str, Option<&'row AgentClaimState>)>,
     starters: Vec<(&'row str, Option<&'row StarterOcClaimState>)>,
-    orders: Staged<'row, oasis7_world_state::world_rules::AgentIndustrialOrderV1>,
+    orders: Vec<(
+        &'row str,
+        Option<&'row oasis7_world_state::world_rules::AgentIndustrialOrderV1>,
+    )>,
     _fee: MemoryReservation,
 }
 
 impl<'row> PriorClaimStages<'row> {
     fn prepare<C: FnMut() -> bool>(
+        organization: &'row super::organization::OrganizationRows<'_>,
         claims: &'row ClaimRows<'_>,
         starters: &'row StarterRows<'_>,
         earlier: ClaimAcquisitionStages<'row>,
@@ -546,13 +585,28 @@ impl<'row> PriorClaimStages<'row> {
             .starter_stage_count()
             .checked_add(earlier.starter_claims.len())
             .ok_or_else(capacity)?;
+        let order_count = earlier
+            .orders
+            .len()
+            .checked_add(organization.input_position())
+            .ok_or_else(capacity)?;
+        let order_bytes = order_count
+            .checked_mul(size_of::<(
+                &str,
+                Option<&oasis7_world_state::world_rules::AgentIndustrialOrderV1>,
+            )>())
+            .ok_or_else(capacity)?;
         let bytes = count
             .checked_mul(size_of::<(&str, Option<&AgentClaimState>)>())
+            .and_then(|n| n.checked_add(order_bytes))
             .zip(starter_count.checked_mul(size_of::<(&str, Option<&StarterOcClaimState>)>()))
             .and_then(|(claims, starters)| claims.checked_add(starters))
             .ok_or_else(capacity)?;
         ctx.charge_work(1, bytes as u64)?;
         let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+        let mut orders = Vec::with_capacity(order_count);
+        orders.extend_from_slice(earlier.orders);
+        organization.append_orders(&mut orders, ctx)?;
         let mut claim_rows = Vec::with_capacity(count);
         claim_rows.extend_from_slice(earlier.claims);
         claims.append_claim_stages(&mut claim_rows, ctx)?;
@@ -562,7 +616,7 @@ impl<'row> PriorClaimStages<'row> {
         Ok(Self {
             claims: claim_rows,
             starters: starter_rows,
-            orders: earlier.orders,
+            orders,
             _fee: fee,
         })
     }
@@ -571,7 +625,7 @@ impl<'row> PriorClaimStages<'row> {
         ClaimAcquisitionStages {
             claims: &self.claims,
             starter_claims: &self.starters,
-            orders: self.orders,
+            orders: &self.orders,
         }
     }
 }
@@ -666,12 +720,15 @@ fn prepare_writes<C: FnMut() -> bool>(
         read.staged.ecosystem_balance,
         read.ctx,
     )?;
-    let active_restricted_grant = latest(
-        &read.state.restricted_starter_claim_grants,
-        read.staged.grants,
-        actor,
-        read.ctx,
-    )?
+    let active_restricted_grant = match read.tokens.accepted_grant(actor, read.ctx)? {
+        Some(grant) => Some(grant),
+        None => latest(
+            &read.state.restricted_starter_claim_grants,
+            read.staged.grants,
+            actor,
+            read.ctx,
+        )?,
+    }
     .is_some_and(|row| row.status == RestrictedStarterClaimGrantStatus::Issued);
     let supply = match read.tokens.accepted_supply().or(read.staged.supply) {
         Some(supply) => supply,

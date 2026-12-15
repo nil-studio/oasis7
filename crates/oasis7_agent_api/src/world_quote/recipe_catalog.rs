@@ -2,6 +2,27 @@
 //! External callers select an exact recipe ID and batch count, never a plan.
 //! Trusted and module-backed custom plans retain their separate execution paths.
 use oasis7_wasm_abi::{MaterialStack, RecipeExecutionPlan};
+
+/// Zero-alloc canonical list of all built-in recipe IDs supported by [`builtin_recipe_plan`].
+pub const BUILTIN_RECIPE_IDS: &[&str] = &[
+    "recipe.smelter.iron_ingot",
+    "recipe.smelter.copper_wire",
+    "recipe.smelter.polymer_resin",
+    "recipe.smelter.alloy_plate",
+    "recipe.assembler.gear",
+    "recipe.assembler.control_chip",
+    "recipe.assembler.motor_mk1",
+    "recipe.assembler.logistics_drone",
+    "recipe.assembler.sensor_pack",
+    "recipe.assembler.module_rack",
+    "recipe.assembler.factory_core",
+];
+
+/// Returns `true` if `recipe_id` is an exact canonical built-in recipe ID.
+pub fn is_builtin_recipe_id(recipe_id: &str) -> bool {
+    BUILTIN_RECIPE_IDS.contains(&recipe_id)
+}
+
 fn literal_stacks<E>(
     stacks: &[(&str, i64)],
     work: &mut impl FnMut(u64, usize, usize) -> Result<(), E>,
@@ -251,6 +272,29 @@ mod tests {
     }
 
     #[test]
+    fn builtin_recipe_ids_match_all_eleven_wasm_definitions_1_to_1() {
+        let mut from_const = std::collections::BTreeSet::new();
+        for &id in BUILTIN_RECIPE_IDS {
+            assert!(from_const.insert(id), "duplicate recipe ID in const: {id}");
+            assert!(is_builtin_recipe_id(id));
+            assert!(
+                builtin_recipe_plan(id, 1).is_some(),
+                "missing builtin_recipe_plan for {id}"
+            );
+            assert!(
+                super::super::canonical_recipe_base_duration_ticks(id).is_some(),
+                "missing base duration for {id}"
+            );
+        }
+        let from_modules: std::collections::BTreeSet<&str> = MODULE_SOURCES
+            .iter()
+            .map(|source| constant(source, "RECIPE_ID").trim_matches('"'))
+            .collect();
+        assert_eq!(from_const, from_modules);
+        assert_eq!(BUILTIN_RECIPE_IDS.len(), 11);
+    }
+
+    #[test]
     fn builtin_recipe_catalog_rejects_aliases_and_noncanonical_ids() {
         for id in [
             "recipe.iron_ingot",
@@ -260,6 +304,7 @@ mod tests {
             "recipe.custom",
             "",
         ] {
+            assert!(!is_builtin_recipe_id(id), "unexpected support {id:?}");
             assert!(
                 builtin_recipe_plan(id, 1).is_none(),
                 "unsupported ID {id:?}"

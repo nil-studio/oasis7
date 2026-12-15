@@ -431,12 +431,18 @@ pub(super) fn bind_mixed_event_metadata<C: FnMut() -> bool>(world: &World,
         next = new_next; era = new_era; count += 1;
     }
     ctx.charge_work(count, 0)?;
-    let mut hash = EventHash { hash: blake3::Hasher::new(), ctx, error: None };
-    let encoded = serde_cbor::to_writer(&mut hash, &EventRefs(stage));
-    if let Some(error) = hash.error { return Err(error.into()); }
-    encoded.map_err(ControlPageError::Decode)?;
+    metadata.event_batch_hash = event_batch_hash(&EventRefs(stage), ctx)?;
     metadata.next_event_id = next; metadata.next_event_era = era;
     metadata.event_batch_count = count;
-    metadata.event_batch_hash = *hash.hash.finalize().as_bytes();
     Ok(metadata)
+}
+
+pub(in crate::world) fn event_batch_hash<C: FnMut() -> bool>(
+    events: &impl Serialize, ctx: &mut ControlPageContext<'_, C>,
+) -> Result<[u8; 32], PagedActionError> {
+    let mut hash = EventHash { hash: blake3::Hasher::new(), ctx, error: None };
+    let encoded = serde_cbor::to_writer(&mut hash, events);
+    if let Some(error) = hash.error { return Err(error.into()); }
+    encoded.map_err(ControlPageError::Decode)?;
+    Ok(*hash.hash.finalize().as_bytes())
 }

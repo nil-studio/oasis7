@@ -591,3 +591,69 @@ fn broker_oversized_binary_and_aliases_fail_before_hashing() {
             .contains("path or size invalid")
     );
 }
+
+#[test]
+fn broker_call_continues_to_reject_self_entry_self_goal_and_self_dir() {
+    for args in [
+        vec!["self-entry".into()],
+        vec![
+            "self-entry".into(),
+            "--endpoint".into(),
+            "https://entry.example".into(),
+            "--self-dir".into(),
+            "/tmp/self".into(),
+        ],
+        vec!["self-goal".into()],
+        vec![
+            "self-goal".into(),
+            "--self-dir".into(),
+            "/tmp/self".into(),
+            "--goal".into(),
+            "mine iron".into(),
+        ],
+        vec!["--self-dir".into(), "/tmp/self".into(), "describe".into()],
+        vec!["describe".into(), "--self-dir".into(), "/tmp/self".into()],
+        vec!["task".into(), "--self-dir".into(), "/tmp/self".into()],
+    ] {
+        assert!(
+            allowed(&args).is_err(),
+            "runtime_broker must reject self-owned command/flag: {args:?}"
+        );
+    }
+}
+
+#[test]
+fn broker_allows_bounded_wait_and_rejects_admin_entry_commands() {
+    let args = |items: &[&str]| items.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+    assert!(allowed(&args(&["goal-snapshot"])).is_ok());
+    assert!(
+        allowed(&args(&[
+            "context",
+            "--operation",
+            "op-1",
+            "--expected-goal-revision",
+            "2"
+        ]))
+        .is_ok()
+    );
+    assert!(allowed(&args(&["wait", "--ticks", "1"])).is_ok());
+    assert!(allowed(&args(&["wait", "--ticks", "16"])).is_ok());
+    for bad in ["0", "17", "abc"] {
+        assert!(allowed(&args(&["wait", "--ticks", bad])).is_err(), "{bad}");
+    }
+    assert!(allowed(&args(&["wait"])).is_err());
+    for forbidden in [
+        "self-entry",
+        "self-goal",
+        "--self-dir",
+        "cold-entry",
+        "entry-owner",
+        "entry-owner-init",
+        "recover",
+    ] {
+        assert!(
+            allowed(&args(&[forbidden])).is_err(),
+            "broker must reject {forbidden}"
+        );
+    }
+}

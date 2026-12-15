@@ -33,10 +33,46 @@ pub struct OrganizationAvailabilityRead<'a> {
     pub(super) activity: &'a [OrganizationActivityStage<'a>],
     proposals: &'a [(&'a str, &'a crate::GovernanceProposalState)],
     pub(super) settlement_alliances: &'a [(&'a str, Option<&'a crate::AllianceState>)],
+    pub(super) blocked: &'a [String],
     material_edits: Option<&'a TickMaterialLedgerEdits>,
 }
 
 impl<'a> OrganizationAvailabilityRead<'a> {
+    pub(super) fn latest_alliance(
+        self,
+        organization_id: &str,
+        meter: &mut Meter<'_>,
+    ) -> availability_work::Result<Option<&'a crate::AllianceState>> {
+        let edits = self.settlement_alliances;
+        let mut current = None;
+        if !edits.is_empty() {
+            meter.scan(edits.len())?;
+            let mut previous = None;
+            for &(key, row) in edits {
+                meter.charge(2, key.len().saturating_mul(2))?;
+                if previous.is_some_and(|prior: &str| prior >= key) {
+                    return Err(allocation_limit().into());
+                }
+                previous = Some(key);
+                if key == organization_id {
+                    current = Some(row);
+                }
+            }
+        }
+        let alliance = match current {
+            Some(row) => row,
+            None => {
+                meter.lookup(self.world.alliances.len(), organization_id.len())?;
+                self.world.alliances.get(organization_id)
+            }
+        };
+        Ok(alliance)
+    }
+
+    pub fn with_blocked_agents(mut self, current: &'a [String]) -> Self {
+        self.blocked = current;
+        self
+    }
     pub fn from_world(world: &'a WorldState) -> Self {
         Self::from_rules(world, world.world_rules.as_ref())
     }
@@ -49,6 +85,7 @@ impl<'a> OrganizationAvailabilityRead<'a> {
             registrations: &[],
             activity: &[],
             proposals: &[],
+            blocked: &world.gameplay_policy.blocked_agents,
             material_edits: None,
             settlement_alliances: &[],
         }
@@ -771,7 +808,6 @@ pub(super) fn prepare_rule_commit(
     event: RuleCommitInput<'_>,
     meter: &mut Meter<'_>,
 ) -> availability_work::Result<Option<CommitKey>> {
-    let state = read.world;
     meter.charge(2, event.actor.len().saturating_add(event.request_id.len()))?;
     validate_id(event.actor)?;
     validate_id(event.request_id)?;
@@ -808,6 +844,9 @@ pub(super) fn prepare_rule_commit(
     }
     if measure_json_with_work_v1(event.command, meter.work)? > 65_536 {
         return Err(invalid("world_rule_command_too_large").into());
+    }
+    if crate::world_rules::retired_organization_command(event.command) {
+        return Err(invalid("organization_continuity_upgrade_required").into());
     }
     if let Some(proposal) = event.command.governance_proposal() {
         if let Some(rules) = read.rules {
@@ -853,8 +892,13 @@ pub(super) fn prepare_rule_commit(
                 | Command::AdvancePhase { .. }
         }
     );
-    if !(system && (observation || case_lifecycle)) {
-        let blocked = &state.gameplay_policy.blocked_agents;
+    if !(system && (observation || case_lifecycle)
+        || matches!(
+            event.command,
+            WorldRuleCommandV1::CloseSupply { .. } | WorldRuleCommandV1::SettleSupply { .. }
+        ))
+    {
+        let blocked = read.blocked;
         meter.charge(
             blocked.len(),
             blocked.len().saturating_mul(event.actor.len()),
@@ -866,6 +910,7 @@ pub(super) fn prepare_rule_commit(
     if observation && !system {
         return Err(invalid("runtime_observation_is_system_only").into());
     }
+    crate::world_rules::supply::check_terminal_supply(read.rules, event.command, meter)?;
     Ok(Some(CommitKey { key, fee: key_fee }))
 }
 
@@ -952,6 +997,41 @@ fn prepare<'a>(
 }
 
 impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
+    /// An exact receipt precedes the upgrade/system-only gate, including
+    /// receipts retained from before the organization cutover.
+    pub fn verify_terminal_rule_replay(
+        &mut self,
+        read: OrganizationAvailabilityRead<'_>,
+        event: &DomainEvent,
+    ) -> Result<(), OrganizationAvailabilityError> {
+        match self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            ctx.charge_work(1, 0)?;
+            let input = RuleCommitInput::read(event)
+                .filter(|input| {
+                    input.action_id != 0 && crate::world_rules::terminal_world_rule(input.command)
+                })
+                .ok_or(ControlPageError::Invalid("terminal rule original"))?;
+            let memory = ctx.memory_budget().clone();
+            let diagnostic = memory.reserve(1024, MemoryClass::Ordinary)?;
+            let mut work = |visits, bytes| ctx.charge_work(visits, bytes);
+            let mut meter = Meter {
+                work: &mut work,
+                memory: Some(&memory),
+            };
+            match prepare_rule_commit(read, input, &mut meter) {
+                Ok(None) => Ok(Ok(())),
+                Ok(Some(_)) => Err(ControlPageError::Invalid("terminal rule produced write")),
+                Err(Failure::Rule(error)) => Ok(Err(diagnostic.retain(error))),
+                Err(Failure::Control(error)) => Err(error),
+            }
+        }) {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(error)) => Err(OrganizationAvailabilityError::Rejected(error)),
+            Err(error) => Err(OrganizationAvailabilityError::Control(error)),
+        }
+    }
+
     /// Prepare exactly one availability command from the latest borrowed
     /// state. An identical stored receipt returns no delta. Business rejection
     /// preserves the original error and funding; a control failure poisons
@@ -1076,3 +1156,44 @@ impl PreparedWorldRule {
 #[cfg(test)]
 #[path = "organization_availability_tests.rs"]
 pub(super) mod tests;
+
+impl OrganizationAvailabilityRead<'_> {
+    pub(super) fn copy_order_ledger(
+        self,
+        ledger: &MaterialLedgerId,
+        state: &mut WorldState,
+        meter: &mut Meter<'_>,
+        scratch: &mut registration::Funding,
+    ) -> availability_work::Result<()> {
+        let bytes = measure_json_with_work_v1(ledger, meter.work)?;
+        meter.lookup(self.world.material_ledgers.len(), bytes)?;
+        if let Some(row) = self.world.material_ledgers.get(ledger) {
+            let n = measure_json_with_work_v1(row, meter.work)?;
+            let nodes =
+                oasis7_proto::memory_budget::requested_btree_bytes::<String, i64>(row.len())
+                    .ok_or_else(allocation_limit)?;
+            scratch.add(meter, checked_sum(&[n, bytes, nodes])?)?;
+            state.material_ledgers.insert(ledger.clone(), row.clone());
+        }
+        if let Some(edits) = self.material_edits {
+            meter.lookup(edits.len(), bytes)?;
+            if let Some(row) = edits.get(ledger) {
+                let nodes =
+                    oasis7_proto::memory_budget::requested_btree_bytes::<String, i64>(row.len())
+                        .ok_or_else(allocation_limit)?;
+                scratch.add(meter, checked_sum(&[bytes, nodes])?)?;
+                let target = state.material_ledgers.entry(ledger.clone()).or_default();
+                for (k, v) in row {
+                    meter.lookup(target.len(), k.len())?;
+                    if let Some(amount) = v.value() {
+                        scratch.add(meter, k.len())?;
+                        target.insert(k.clone(), amount);
+                    } else {
+                        target.remove(k);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}

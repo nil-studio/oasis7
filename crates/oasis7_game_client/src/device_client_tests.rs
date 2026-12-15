@@ -236,4 +236,28 @@ mod native_capability_tests {
         assert!(displayed.iter().all(|g| g["status"] == "revoked"));
         assert!(result["module_capability_catalog"].is_null());
     }
+    #[test]
+    fn capabilities_surfaces_dynamic_world_quote_catalog_wait_and_schedule_essential() {
+        let result = response(&[]);
+        assert_eq!(
+            result["builtin_factory_kinds"],
+            json!(oasis7_agent_api::world_quote::BUILTIN_FACTORY_KIND_IDS)
+        );
+        assert_eq!(
+            result["builtin_recipes"],
+            json!(oasis7_agent_api::world_quote::BUILTIN_RECIPE_IDS)
+        );
+        assert_eq!(
+            result["wait_bounds"],
+            json!({"min_ticks": 1, "max_ticks": 16})
+        );
+        let forms = result["proposal_forms"].as_array().unwrap();
+        assert!(
+            forms
+                .iter()
+                .any(|f| f["action_ref"] == "native.schedule_essential_recipe")
+        );
+        let tools = result["shared_tools"].as_array().unwrap();
+        assert!(tools.iter().any(|t| t["id"] == "wait"));
+    }
 }

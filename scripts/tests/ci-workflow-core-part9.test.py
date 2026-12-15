@@ -4,6 +4,8 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import tempfile
+import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -449,8 +451,13 @@ class WorkflowCorePart9(unittest.TestCase):
             self.assertIn('Pull the fixed image for the canonical Provider', producer)
         self.assertIn(f'shared-key: ci-rust-full-regression-{pin}-native-v1', writer)
         self.assertIn(f'shared-key: ci-rust-full-regression-{pin}-native-v1', candidate)
+        self.assertIn('save-if: false', candidate)
+        self.assertIn('shard:\n          - core\n          - support\n          - wasmtime', writer)
+        self.assertIn('fail-fast: false', writer)
+        self.assertIn("job.status == 'success' && matrix.shard == 'core'", writer)
+        self.assertIn("steps.full-cache-tools.outputs.guard_ready == 'true'", writer)
+        self.assertIn('name: rust-governance-report-${{ matrix.shard }}-', writer)
         for job in (writer, candidate):
-            self.assertIn('save-if: false', job)
             self.assertIn('./scripts/ci-tests.sh full-extended', job)
             self.assertIn('./scripts/ci-rust-governance-report.sh --out-dir output/rust-governance', job)
             self.assertIn('name: rust-governance-report', job)
@@ -501,6 +508,48 @@ class WorkflowCorePart9(unittest.TestCase):
                               ('Install verified pinned Trunk', 'Run full test tier'),
                               ('Save trusted cache sentinel', 'Run full test tier')]:
             self.assertLess(writer.index(before), writer.index(after))
+
+    def test_trusted_full_shards_partition_the_original_dispatch(self):
+        driver = (ROOT / 'scripts/ci-tests.sh').read_text()
+        dispatch = re.search(r'^run_full_extended_tier_tests\(\) \{\n.*?^\}', driver, re.M | re.S)[0]
+        commands = ['run_oasis7_full_tier_tests', 'run_workspace_support_full_feature_tests',
+                    'run_oasis7_llm_baseline_fixture_smoke', 'run_oasis7_production_mock_guard',
+                    'run_oasis7_test_tier_with_viewer']
+        def invoke(shard, job='full-regression', fail=''):
+            stubs = '\n'.join(name+'() { echo '+name+'; return '+('73' if name == fail else '0')+'; }'
+                              for name in commands)
+            return subprocess.run(['bash', '-euc', stubs+'\n'+dispatch+'\nrun_full_extended_tier_tests'],
+                                  env=dict(os.environ, GITHUB_JOB=job, tier='full-extended', OASIS7_FULL_SHARD=shard),
+                                  capture_output=True, text=True)
+        for shard, expected in [('core', commands[:1]), ('support', commands[1:2]), ('wasmtime', commands[2:])]:
+            result = invoke(shard)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.splitlines(), expected)
+            self.assertEqual(invoke(shard, fail=expected[0]).returncode, 73)
+        self.assertEqual(invoke('core', 'candidate-full-regression').stdout.splitlines(), commands)
+        self.assertNotEqual(invoke('missing').returncode, 0)
+
+    def test_full_metrics_keep_failure_and_suite_time(self):
+        # Other Full callers also execute the checked-in driver directly.
+        self.assertTrue((ROOT / 'scripts/ci-tests.sh').stat().st_mode & 0o100,
+                        'scripts/ci-tests.sh must be committed executable')
+        command = 'python3 scripts/ci-full-metrics.py bash ./scripts/ci-tests.sh full-extended'
+        self.assertIn('CI_VERBOSE=1 ' + command + '\n', JOBS['full-regression'])
+        with tempfile.TemporaryDirectory() as tmp:
+            report = Path(tmp) / 'summary'
+            driver = Path(tmp) / 'scripts/ci-tests.sh'
+            driver.parent.mkdir()
+            driver.write_text('[[ "$#" == 1 && "$1" == full-extended ]] || exit 64\n'
+                              'echo Running /tmp/deps/sample-abc\n'
+                              'echo "test result: ok. finished in 12.34s"\nexit 73\n')
+            driver.chmod(0o644)
+            result = subprocess.run([sys.executable, str(ROOT / 'scripts/ci-full-metrics.py'),
+                                     *command.split()[2:]], cwd=tmp,
+                env=dict(os.environ, GITHUB_STEP_SUMMARY=str(report), OASIS7_FULL_SHARD='core'),
+                capture_output=True, text=True)
+            self.assertEqual(result.returncode, 73, result.stderr)
+            self.assertIn('sample-abc` 12.34s', report.read_text())
+            self.assertIn('test result: ok', result.stdout)
 
     def test_candidate_full_preserves_full_setup_and_execution(self):
         # Both lanes run the same full validation. Only the trusted main lane

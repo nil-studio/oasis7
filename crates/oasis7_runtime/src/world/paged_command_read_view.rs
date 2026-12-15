@@ -37,9 +37,11 @@ pub(in crate::world) struct CommandAuthorizationUpdates {
     pub(super) budgets: BTreeMap<String, Update<CapabilityBudgetAccount>>,
     pub(super) audits: BTreeMap<String, Update<CapabilityAuthorizationAuditReceipt>>,
     pub(super) contexts: BTreeMap<String, Update<CapabilityInvocationContext>>,
-    structure: [LatestMapFee; 5],
+    pub(super) safe_alternatives: BTreeMap<String, Update<Value>>,
+    structure: [LatestMapFee; 6],
 }
 pub(super) struct FinalAuthorizationUpdates {
+    pub(super) safe_alternatives: Option<Updates<Value>>,
     pub(super) grants: Option<Updates<Value>>,
     pub(super) nonces: Option<Updates<CapabilityAuthorizationNonceRecord>>,
     pub(super) budgets: Option<Updates<CapabilityBudgetAccount>>,
@@ -81,6 +83,18 @@ impl LatestMapFee {
     }
 }
 impl CommandAuthorizationUpdates {
+    pub(super) fn replace_safe<C: FnMut() -> bool>(
+        &mut self,
+        row: Update<Value>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(), PagedActionError> {
+        latest(
+            &mut self.safe_alternatives,
+            &mut self.structure[5],
+            row,
+            ctx,
+        )
+    }
     pub(super) fn into_updates<C: FnMut() -> bool>(
         mut self,
         ctx: &mut ControlPageContext<'_, C>,
@@ -93,7 +107,9 @@ impl CommandAuthorizationUpdates {
         let budgets = final_updates(std::mem::take(&mut self.budgets), ctx)?;
         let audits = final_updates(std::mem::take(&mut self.audits), ctx)?;
         let contexts = final_updates(std::mem::take(&mut self.contexts), ctx)?;
+        let safe_alternatives = final_updates(std::mem::take(&mut self.safe_alternatives), ctx)?;
         Ok(FinalAuthorizationUpdates {
+            safe_alternatives,
             grants,
             nonces,
             budgets,
@@ -281,7 +297,9 @@ impl<'a> CommandReadView<'a> {
         let budgets = borrowed_updates(&updates.budgets, ctx)?;
         let audits = borrowed_updates(&updates.audits, ctx)?;
         let contexts = borrowed_updates(&updates.contexts, ctx)?;
+        let safe = borrowed_updates(&updates.safe_alternatives, ctx)?;
         let overlay = MixedCommandAuthorizationOverlay {
+            safe_alternatives: &safe.values,
             grants: &grants.values,
             nonces: &nonces.values,
             budgets: &budgets.values,

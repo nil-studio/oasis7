@@ -8,6 +8,10 @@ use std::time::Duration;
 pub fn formal_read_http_client(
     timeout: Duration,
 ) -> Result<reqwest::blocking::Client, reqwest::Error> {
+    direct_read_builder(timeout).build()
+}
+
+pub(crate) fn direct_read_builder(timeout: Duration) -> reqwest::blocking::ClientBuilder {
     reqwest::blocking::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
@@ -18,7 +22,6 @@ pub fn formal_read_http_client(
         .no_zstd()
         .connect_timeout(timeout)
         .timeout(timeout)
-        .build()
 }
 
 #[cfg(test)]

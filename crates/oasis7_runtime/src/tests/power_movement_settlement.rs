@@ -3,28 +3,37 @@ use oasis7_wasm_abi::ModuleSandbox;
 
 // Real WASM/bootstrap and governed gameplay admission share this fixture.
 fn movement_world() -> (World, WasmExecutor) {
-    let mut world = World::new();
-    world.set_resource_balance(ResourceKind::Electricity, 1000);
-    world.set_resource_balance(ResourceKind::Data, 1000);
-    super::rules::install_m1_move_rule(&mut world);
-    world
-        .install_m1_power_bootstrap_modules("bootstrap")
-        .expect("power bootstrap");
-    let mut sandbox = power_module_sandbox();
-    world.submit_action(Action::RegisterAgent {
-        agent_id: "a".into(),
-        pos: pos(0, 0),
-    });
-    world
-        .step_with_modules(&mut sandbox)
-        .expect("register through modules");
-    world
-        .set_agent_resource_balance("a", ResourceKind::Electricity, 1000)
-        .unwrap();
-    world
-        .set_agent_resource_balance("a", ResourceKind::Data, 1000)
-        .unwrap();
-    (world, sandbox)
+    static BOOTSTRAPPED_MOVEMENT_WORLD: std::sync::OnceLock<std::sync::Mutex<World>> =
+        std::sync::OnceLock::new();
+    let world = BOOTSTRAPPED_MOVEMENT_WORLD
+        .get_or_init(|| {
+            let mut world = World::new();
+            world.set_resource_balance(ResourceKind::Electricity, 1000);
+            world.set_resource_balance(ResourceKind::Data, 1000);
+            super::rules::install_m1_move_rule(&mut world);
+            world
+                .install_m1_power_bootstrap_modules("bootstrap")
+                .expect("power bootstrap");
+            let mut sandbox = power_module_sandbox();
+            world.submit_action(Action::RegisterAgent {
+                agent_id: "a".into(),
+                pos: pos(0, 0),
+            });
+            world
+                .step_with_modules(&mut sandbox)
+                .expect("register through modules");
+            world
+                .set_agent_resource_balance("a", ResourceKind::Electricity, 1000)
+                .unwrap();
+            world
+                .set_agent_resource_balance("a", ResourceKind::Data, 1000)
+                .unwrap();
+            std::sync::Mutex::new(world)
+        })
+        .lock()
+        .expect("lock bootstrapped movement world")
+        .clone();
+    (world, power_module_sandbox())
 }
 
 fn battery(world: &World) -> (serde_json::Value, i64) {
@@ -496,7 +505,10 @@ fn movement_settlement_insufficient_general_attempt_fee_does_not_charge_distance
     });
     world.step_with_modules(&mut sandbox).unwrap();
     assert_eq!(world.resource_balance(ResourceKind::Data), 1);
-    assert_eq!(world.resource_balance(ResourceKind::Electricity), electricity);
+    assert_eq!(
+        world.resource_balance(ResourceKind::Electricity),
+        electricity
+    );
     assert_eq!(world.state().agents["a"].state.pos, pos(0, 0));
     assert!(world.journal().events.iter().any(|event| matches!(
         &event.body,
