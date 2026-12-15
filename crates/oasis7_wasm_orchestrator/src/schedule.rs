@@ -21,6 +21,107 @@ impl ConsumerSchedule {
     }
 }
 
+/// Flat arena slots and fixed read positions derived from one compiler schedule.
+/// Source slots precede node outputs in declaration order. The caller must
+/// account for this layout's allocation and work in the plan budget.
+#[derive(Debug, PartialEq, Eq)]
+pub struct SerialColumnLayout {
+    source_count: usize,
+    node_offsets: Vec<usize>,
+    read_columns: Vec<usize>,
+}
+
+impl SerialColumnLayout {
+    pub fn source_count(&self) -> usize {
+        self.source_count
+    }
+
+    pub fn column_count(&self) -> usize {
+        // Construction always includes the final end offset.
+        self.node_offsets[self.node_offsets.len() - 1]
+    }
+
+    pub fn node_outputs(&self, node: usize) -> Option<std::ops::Range<usize>> {
+        let end = node.checked_add(1)?;
+        Some(*self.node_offsets.get(node)?..*self.node_offsets.get(end)?)
+    }
+
+    pub fn read_column(&self, position: u64) -> Option<usize> {
+        let index = usize::try_from(position).ok()?;
+        self.read_columns.get(index).copied()
+    }
+}
+
+impl ConsumerSchedule {
+    /// Build a dense position-to-slot map without relying on caller-provided
+    /// column offsets. Reject oversized layouts before allocating.
+    pub fn serial_layout(
+        &self,
+        max_columns: usize,
+        max_positions: usize,
+    ) -> Result<SerialColumnLayout, ColumnError> {
+        let columns = self
+            .outputs
+            .iter()
+            .try_fold(self.source.len(), |total, node| {
+                total.checked_add(node.len())
+            })
+            .ok_or(ColumnError::Limit)?;
+        if columns > max_columns {
+            return Err(ColumnError::Limit);
+        }
+        let positions = self
+            .source
+            .iter()
+            .chain(self.outputs.iter().flatten())
+            .try_fold(0_usize, |total, column| total.checked_add(column.len()))
+            .ok_or(ColumnError::Limit)?;
+        if positions > max_positions {
+            return Err(ColumnError::Limit);
+        }
+        let mut node_offsets = Vec::new();
+        node_offsets
+            .try_reserve_exact(self.outputs.len().checked_add(1).ok_or(ColumnError::Limit)?)
+            .map_err(|_| ColumnError::Limit)?;
+        let mut offset = self.source.len();
+        node_offsets.push(offset);
+        for node in &self.outputs {
+            offset = offset.checked_add(node.len()).ok_or(ColumnError::Limit)?;
+            node_offsets.push(offset);
+        }
+        let mut read_columns = Vec::new();
+        read_columns
+            .try_reserve_exact(positions)
+            .map_err(|_| ColumnError::Limit)?;
+        read_columns.resize(positions, usize::MAX);
+        for (slot, consumers) in self
+            .source
+            .iter()
+            .chain(self.outputs.iter().flatten())
+            .enumerate()
+        {
+            for &position in consumers {
+                let index = usize::try_from(position).map_err(|_| ColumnError::InvalidContract)?;
+                let column = read_columns
+                    .get_mut(index)
+                    .ok_or(ColumnError::InvalidContract)?;
+                if *column != usize::MAX {
+                    return Err(ColumnError::InvalidContract);
+                }
+                *column = slot;
+            }
+        }
+        if read_columns.contains(&usize::MAX) {
+            return Err(ColumnError::InvalidContract);
+        }
+        Ok(SerialColumnLayout {
+            source_count: self.source.len(),
+            node_offsets,
+            read_columns,
+        })
+    }
+}
+
 fn allocate_columns(counts: &[u64]) -> Result<Vec<Vec<u64>>, ColumnError> {
     let mut columns = Vec::new();
     columns
@@ -254,6 +355,22 @@ mod tests {
         assert_eq!(schedule.output(0, 0), Some(&[4, 6, 8][..]));
         assert_eq!(schedule.output(2, 0), Some(&[7, 9][..]));
         assert_eq!(build_schedule(&group, &counts, 10), Err(ColumnError::Limit));
+        let layout = schedule.serial_layout(8, 11).unwrap();
+        assert_eq!(layout.source_count(), 4);
+        assert_eq!(layout.column_count(), 8);
+        assert_eq!(layout.node_outputs(0), Some(4..5));
+        assert_eq!(layout.node_outputs(3), Some(7..8));
+        assert_eq!(layout.node_outputs(4), None);
+        assert_eq!(
+            (0..11)
+                .map(|p| layout.read_column(p).unwrap())
+                .collect::<Vec<_>>(),
+            [0, 1, 2, 3, 4, 5, 4, 6, 4, 6, 7]
+        );
+        assert_eq!(layout.read_column(11), None);
+        assert_eq!(schedule.serial_layout(7, 11), Err(ColumnError::Limit));
+        assert_eq!(schedule.serial_layout(8, 10), Err(ColumnError::Limit));
+
 
         let specs: Vec<_> = (0..8)
             .map(|column| ColumnSpec {
@@ -277,6 +394,7 @@ mod tests {
                 arena.publish(batch, column, &[value]).unwrap();
             }
             let read = |arena: &mut ColumnArena<'_>, column, position| {
+                assert_eq!(layout.read_column(position), Some(column));
                 arena.consume(batch, column, position, |values| Ok(values[0]))
             };
 
