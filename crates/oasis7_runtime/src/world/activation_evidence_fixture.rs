@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    GovernanceFinalitySignerRegistry, ProposalDecision, WorldEventBody,
+    GovernanceFinalitySignerRegistry, ProposalDecision,
     util::{hash_json, sha256_hex},
 };
 use ed25519_dalek::{Signer, SigningKey};
@@ -181,7 +181,6 @@ fn approve(world: &mut World, key: &SigningKey, strip: bool) -> GovernanceFinali
 
 pub(super) struct Fixture {
     pub before: Box<World>,
-    pub applied: GovernanceEvent,
     pub after: Box<World>,
     pub core: Core,
     pub receipt: Vec<u8>,
@@ -223,9 +222,6 @@ pub(super) fn fixture(strip: bool) -> Fixture {
     let applied_hash = after
         .apply_proposal_with_finality(certificate.proposal_id, &certificate)
         .unwrap();
-    let WorldEventBody::Governance(applied) = &after.journal.events.last().unwrap().body else {
-        panic!("missing application")
-    };
     let binding = Binding {
         module_id: manifest.module_id.clone(),
         module_version: manifest.version.clone(),
@@ -258,7 +254,6 @@ pub(super) fn fixture(strip: bool) -> Fixture {
     let body = encode_rule_plan_v1(&plan(&manifest), LIMITS.plan).unwrap();
     Fixture {
         before,
-        applied: applied.clone(),
         after,
         core,
         receipt,
