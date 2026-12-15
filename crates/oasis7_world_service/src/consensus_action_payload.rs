@@ -45,6 +45,10 @@ pub use producer::encode_paid_canonical_consensus_payload_v1;
 mod strict;
 pub use strict::decode_paid_runtime_consensus_payload_v1;
 
+#[path = "consensus_action_payload_simulator.rs"]
+mod simulator;
+pub use simulator::decode_paid_simulator_power_plant_v1;
+
 #[path = "consensus_action_payload_decode.rs"]
 mod decode;
 pub use decode::{
