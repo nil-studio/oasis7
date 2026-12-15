@@ -12,9 +12,9 @@ use crate::{
     },
 };
 use oasis7_wasm_abi::{
-    CanonicalCborAllocator, CanonicalCborStreamContextV1, CanonicalCborStreamError, ModuleCallCaller,
-    ModuleCallInput, ModuleCallOrigin, ModuleCallRequest, ModuleContext, ModuleLimits,
-    stream_canonical_cbor_v1,
+    CanonicalCborAllocator, CanonicalCborStreamContextV1, CanonicalCborStreamError,
+    ModuleCallCaller, ModuleCallInput, ModuleCallOrigin, ModuleCallRequest, ModuleContext,
+    ModuleLimits, stream_canonical_cbor_v1,
 };
 use std::{io, sync::Arc};
 
@@ -147,13 +147,13 @@ impl<'a> SerialCallSite<'a> {
         let count = usize::try_from(batch.rows).map_err(|_| PortError::Limit)?;
         // A row needs at least one item per value and the row array.
         // Output additionally needs the ordinal and the pair array.
-        // The SDK emits the map, four keys, null state, empty effects,
+        // The SDK emits the map, five keys, null state and lifecycle, empty effects,
         // output_bytes, the emits array, the emit map and its two keys,
         // kind, then four payload items including the rows array.
-        const SDK_ITEMS: usize = 17;
+        const SDK_ITEMS: usize = 19;
         // Each text already contributes one item header. Add its content
         // and the extra header byte needed for a 64-byte trace.
-        const SDK_TEXT: usize = "new_stateeffectsemitsoutput_byteskindpayload".len()
+        const SDK_TEXT: usize = "new_stateeffectsemitstick_lifecycleoutput_byteskindpayload".len()
             + "runtime.rule_result.v1".len()
             + 65;
         let fits = |width: usize, headers: usize, fixed: usize, extra: usize, cap: u64| {
@@ -207,9 +207,10 @@ impl<'a> SerialCallSite<'a> {
                 rows,
             },
             RuleWireBoundsV1 {
-                max_bytes: self.bounds.max_bytes.min(
-                    usize::try_from(self.effective.input_bytes).unwrap_or(usize::MAX),
-                ),
+                max_bytes: self
+                    .bounds
+                    .max_bytes
+                    .min(usize::try_from(self.effective.input_bytes).unwrap_or(usize::MAX)),
                 ..self.bounds
             },
         )
@@ -289,9 +290,9 @@ impl<'a> SerialCallSite<'a> {
         }
         cancellation.check()?;
         let mut bounds = self.bounds;
-        bounds.max_bytes = bounds.max_bytes.min(
-            usize::try_from(self.effective.output_bytes).unwrap_or(usize::MAX),
-        );
+        bounds.max_bytes = bounds
+            .max_bytes
+            .min(usize::try_from(self.effective.output_bytes).unwrap_or(usize::MAX));
         Ok(PreparedSerialCall {
             request,
             expected: RuleResultExpectationV1 {
