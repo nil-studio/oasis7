@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
 license = "MIT"
+autotests = false
 
 [dependencies]
 oasis7_secure_envelope = { path = "../oasis7_secure_envelope" }
@@ -25,6 +26,10 @@ unsafe_code = "warn"
 
 [lints.clippy]
 all = "warn"
+
+[[test]]
+name = "cli"
+path = "tests/cli.rs"
 
 [package.metadata.ci]
 schema_version = 1

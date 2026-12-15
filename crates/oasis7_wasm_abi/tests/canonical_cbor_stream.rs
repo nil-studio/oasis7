@@ -1146,3 +1146,12 @@ fn static_struct_uses_stable_text_order_and_preserves_the_dynamic_map_path() {
     assert_eq!(legacy.metrics(), specialized.metrics());
     assert_eq!(fallback.state.used.get(), 0);
 }
+
+#[path = "capability_grant_v2.rs"]
+mod capability_grant_v2;
+#[path = "module_cache_borrow.rs"]
+mod module_cache_borrow;
+#[path = "open_module_commands.rs"]
+mod open_module_commands;
+#[path = "provenance.rs"]
+mod provenance;

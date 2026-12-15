@@ -3,12 +3,17 @@ name = "oasis7_wasm_abi"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
+autotests = false
 
 [dependencies]
 ciborium = "0.2"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 sha2 = "0.11"
+
+[[test]]
+name = "canonical_cbor_stream"
+path = "tests/canonical_cbor_stream.rs"
 
 [package.metadata.ci]
 schema_version = 1

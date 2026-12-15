@@ -160,3 +160,10 @@ fn info_is_read_only_and_does_not_require_a_store() {
     );
     assert!(!h.root.exists());
 }
+
+#[path = "core.rs"]
+mod core;
+#[path = "git.rs"]
+mod git;
+#[path = "privacy.rs"]
+mod privacy;

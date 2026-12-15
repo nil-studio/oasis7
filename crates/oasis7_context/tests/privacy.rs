@@ -1,4 +1,4 @@
-mod support;
+use crate::support;
 use std::process::{Command, Stdio};
 #[test]
 fn diagnostics_do_not_echo_private_input_and_human_display_escapes_terminal_controls() {
