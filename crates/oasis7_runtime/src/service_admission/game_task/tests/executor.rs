@@ -579,16 +579,10 @@ fn native_task_authority_needs_real_executor_but_no_provider_context() {
         provider_invocation_commitment: format!("blake3:{}", "33".repeat(32)),
         valid_until_tick: DecimalU64(authority.valid_until_tick),
     };
+    let prefix = task_provider_prefix_result(&world, &context, &delegate, "native-prefix", 4, None);
     let mut prefix_world = world.clone();
     prefix_world
-        .record_world_service_result(task_provider_prefix_result(
-            &world,
-            &context,
-            &delegate,
-            "native-prefix",
-            4,
-            None,
-        ))
+        .record_world_service_result(prefix.clone())
         .unwrap();
     let mut intent =
         oasis7_client_api::world_service::task_context::task_cognition_intent_from_public_context(
@@ -612,6 +606,16 @@ fn native_task_authority_needs_real_executor_but_no_provider_context() {
     )
     .unwrap_err();
     assert_eq!(error, "native task action authority root changed");
+    // The same prefix borrowed from the staged batch must reach the same authority check.
+    let staged_error = validate_task_commit_context(
+        &world,
+        &intent.request,
+        &fence,
+        &authority.signer_delegation.delegate_public_key,
+        std::slice::from_ref(&prefix),
+    )
+    .unwrap_err();
+    assert_eq!(staged_error, error);
     let mut changed_world = world.clone();
     let source = changed_world.current_agent_owner("agent").unwrap();
     changed_world
