@@ -43,6 +43,7 @@ struct CliOptions {
     generated_world_dir: Option<PathBuf>,
     provider_lineage_store: Option<PathBuf>,
     provider_backed_bootstrap_authority_paths: Vec<PathBuf>,
+    launcher_bridge: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,19 +83,30 @@ impl Default for CliOptions {
             generated_world_dir: None,
             provider_lineage_store: None,
             provider_backed_bootstrap_authority_paths: Vec::new(),
+            launcher_bridge: false,
         }
     }
 }
 
+#[allow(dead_code)] // This entry point is also compiled as the local server's shared module.
 fn main() {
+    let raw_args: Vec<_> = env::args().skip(1).collect();
+    run_cli(&raw_args, false);
+}
+
+pub(crate) fn run_cli(raw_args: &[String], launcher_bridge: bool) {
     init_tracing("oasis7_viewer_live");
-    let raw_args: Vec<String> = env::args().skip(1).collect();
     if raw_args.iter().any(|arg| arg == "--help" || arg == "-h") {
         print_help();
         return;
     }
 
-    let options = match parse_options(raw_args.iter().map(|arg| arg.as_str())) {
+    let parsed = if launcher_bridge {
+        launcher_client::parse(raw_args)
+    } else {
+        parse_options(raw_args.iter().map(String::as_str))
+    };
+    let options = match parsed {
         Ok(options) => options,
         Err(err) => {
             error!(error = %err, "failed to parse viewer live options");
@@ -154,7 +166,7 @@ fn run_viewer(options: CliOptions) -> Result<(), String> {
     } else {
         None
     };
-    if let Some(web_bind_addr) = options.web_bind_addr.clone() {
+    let web = if let Some(web_bind_addr) = options.web_bind_addr.clone() {
         let upstream_addr = options.bind_addr.clone();
         let bridge = ViewerWebBridge::new(ViewerWebBridgeConfig::new(
             web_bind_addr.clone(),
@@ -165,16 +177,33 @@ fn run_viewer(options: CliOptions) -> Result<(), String> {
         } else {
             bridge
         };
-        thread::spawn(move || {
-            if let Err(err) = bridge.run() {
-                warn!(bind_addr = %web_bind_addr, error = ?err, "viewer web bridge exited with error");
-            }
-        });
-    }
+        Some(move || {
+            bridge.run().map_err(|err| {
+                format!("viewer web bridge at {web_bind_addr} exited with error: {err:?}")
+            })
+        })
+    } else {
+        None
+    };
 
-    server
-        .run()
-        .map_err(|err| format!("runtime viewer server exited with error: {err:?}"))
+    let run = move || {
+        server
+            .run()
+            .map_err(|err| format!("runtime viewer server exited with error: {err:?}"))
+    };
+    if options.launcher_bridge {
+        let web = web.ok_or("launcher viewer bridge requires a web listener")?;
+        launcher_client::run_until_parent_closed(run, web, std::io::stdin())
+    } else {
+        if let Some(web) = web {
+            thread::spawn(move || {
+                if let Err(error) = web() {
+                    warn!(%error, "viewer web bridge exited with error");
+                }
+            });
+        }
+        run()
+    }
 }
 
 fn initialize_viewer_server(options: &CliOptions) -> Result<ViewerRuntimeLiveServer, String> {
@@ -229,10 +258,16 @@ fn initialize_viewer_server(options: &CliOptions) -> Result<ViewerRuntimeLiveSer
     } else {
         config
     };
+    let service = oasis7_world_service::client::WorldServiceClientConfig::from_env()?;
+    if options.launcher_bridge {
+        launcher_client::validate_endpoint(
+            service.as_ref().map(|config| config.endpoint.as_str()),
+        )?;
+    }
     let mut config = world_service_bootstrap::configure(
         config,
         options.allow_debug_scenario && options.chain_status_bind.is_none(),
-        oasis7_world_service::client::WorldServiceClientConfig::from_env()?,
+        service,
         oasis7_world_service::client::WorldServiceAgentSignerConfig::from_env()?,
     )?;
     validate_execution_world_boundary(options, config.world_service.is_some())?;
@@ -278,6 +313,9 @@ fn initialize_viewer_server(options: &CliOptions) -> Result<ViewerRuntimeLiveSer
     }
     Ok(server)
 }
+
+#[path = "oasis7_viewer_live/launcher_client.rs"]
+mod launcher_client;
 
 // Service connections never acquire authority from an operator's node directory.
 // The explicit checkpoint requirement belongs only to the legacy local observer lane.
