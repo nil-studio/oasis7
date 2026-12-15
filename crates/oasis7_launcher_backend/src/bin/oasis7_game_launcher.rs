@@ -533,6 +533,19 @@ fn spawn_oasis7_chain_runtime(
     })
 }
 
+fn hosted_session_for_deployment(
+    mode: DeploymentMode,
+    path: PathBuf,
+) -> Result<HostedPlayerSessionIssuer, String> {
+    if mode == DeploymentMode::HostedPublicJoin {
+        HostedPlayerSessionIssuer::with_ledger_path(path)
+            .map_err(|err| format!("initialize durable hosted player-session ledger failed: {err}"))
+    } else {
+        // Trusted local clients never issue hosted sessions or touch the hosted ledger.
+        Ok(HostedPlayerSessionIssuer::default())
+    }
+}
+
 fn start_static_http_server(
     deployment_mode: DeploymentMode,
     live_bind: &str,
@@ -566,16 +579,10 @@ fn start_static_http_server(
     let hosted_session_ledger_path = env::var_os(HOSTED_PLAYER_SESSION_LEDGER_PATH_ENV)
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(".oasis7-hosted-player-sessions.json"));
-    let hosted_session_issuer = Arc::new(Mutex::new(
-        if deployment_mode == DeploymentMode::HostedPublicJoin {
-            HostedPlayerSessionIssuer::with_ledger_path(hosted_session_ledger_path).map_err(
-                |err| format!("initialize durable hosted player-session ledger failed: {err}"),
-            )?
-        } else {
-            // Trusted local clients never issue hosted sessions or touch their durable ledger.
-            HostedPlayerSessionIssuer::default()
-        },
-    ));
+    let hosted_session_issuer = Arc::new(Mutex::new(hosted_session_for_deployment(
+        deployment_mode,
+        hosted_session_ledger_path,
+    )?));
     let hosted_account_broker = Arc::new(Mutex::new(
         if deployment_mode == DeploymentMode::HostedPublicJoin {
             #[cfg(test)]
