@@ -166,6 +166,10 @@ pub(super) struct CandidateNodeBinding<'a> {
     pub(super) node_id: &'a str,
     pub(super) system_id: &'a str,
     pub(super) instance_id: &'a str,
+    pub(super) module_id: &'a str,
+    pub(super) module_version: &'a str,
+    pub(super) module_manifest_hash: &'a RuleHashV1,
+    pub(super) wasm_hash: &'a RuleHashV1,
     pub(super) descriptor: &'a RuleDescriptorRefV1,
     pub(super) metering_schedule_hash: &'a RuleHashV1,
 }
@@ -230,6 +234,16 @@ impl World {
                     binding.descriptor,
                     binding.metering_schedule_hash,
                 )?;
+                // A matching installed instance alone cannot establish which
+                // executable the independently resolved plan selected. Compare
+                // the complete immutable module identity before artifact work.
+                if binding.module_id != node.module_id
+                    || binding.module_version != node.module_version
+                    || binding.module_manifest_hash != &node.module_manifest_hash
+                    || binding.wasm_hash != &node.wasm_hash
+                {
+                    return Err(NodeManifestError::Identity);
+                }
                 let remaining = limits.total_artifact_bytes - total;
                 let resolved = self.resolve_rule_node_candidate(
                     node,
@@ -476,6 +490,10 @@ mod tests {
             node_id,
             system_id: "s",
             instance_id: "i",
+            module_id: &node.module_id,
+            module_version: &node.module_version,
+            module_manifest_hash: &node.module_manifest_hash,
+            wasm_hash: &node.wasm_hash,
             descriptor: &node.schema,
             metering_schedule_hash: &node.metering_schedule_hash,
         };
@@ -672,6 +690,10 @@ mod tests {
             node_id: "n",
             system_id: "s",
             instance_id: "i",
+            module_id: &node.module_id,
+            module_version: &node.module_version,
+            module_manifest_hash: &node.module_manifest_hash,
+            wasm_hash: &node.wasm_hash,
             descriptor: d,
             metering_schedule_hash: &node.metering_schedule_hash,
         }];
@@ -754,6 +776,27 @@ mod tests {
             world.compile_rule_plan_candidate(&wire, invalid),
             Err(PlanCandidateError::PlanIdentity)
         ));
+        // Keep the wire digest, explicit installation and local artifact
+        // unchanged. An independently selected executable must agree as well.
+        let mut wrong_manifest = node.module_manifest_hash;
+        wrong_manifest[0] ^= 1;
+        let mut wrong_wasm = node.wasm_hash;
+        wrong_wasm[0] ^= 1;
+        for mismatch in 0..4 {
+            let mut other = [CandidateNodeBinding { ..bindings[0] }];
+            match mismatch {
+                0 => other[0].module_id = "other",
+                1 => other[0].module_version = "other",
+                2 => other[0].module_manifest_hash = &wrong_manifest,
+                _ => other[0].wasm_hash = &wrong_wasm,
+            }
+            let mut invalid = input();
+            invalid.bindings = &other;
+            assert!(matches!(
+                world.compile_rule_plan_candidate(&wire, invalid),
+                Err(PlanCandidateError::Nodes(NodeManifestError::Identity))
+            ));
+        }
         let mut invalid = input();
         invalid.node_limits.total_artifact_bytes = artifact_len - 1;
         assert!(matches!(
