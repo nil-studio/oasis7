@@ -179,12 +179,28 @@ fn request_matches_canonical_system_envelope_and_ordered_columns() {
     assert_eq!(rows.column(1), Some(&[20, 10][..]));
 }
 
+// SDK wire::encode_output for [[7,[0,20]],[8,[value,10]]]. Unlike the
+// host ABI serializer the SDK emits an explicit null tick_lifecycle.
+fn sdk_output(trace: &str, value: u8) -> Vec<u8> {
+    let mut raw = b"\xa5inew_state\xf6geffects\x80eemits\x81\xa2dkind".to_vec();
+    raw.extend_from_slice(b"vruntime.rule_result.v1gpayload\x83\x01\x78\x40");
+    raw.extend_from_slice(trace.as_bytes());
+    raw.extend_from_slice(b"\x82\x82\x07\x82\x00\x14\x82\x08\x82");
+    if value >= 24 {
+        raw.push(0x18);
+    }
+    raw.push(value);
+    raw.extend_from_slice(b"\x0antick_lifecycle\xf6loutput_bytes\x00");
+    raw
+}
+
 #[test]
 fn rejects_cross_position_bad_rows_limits_and_last_cancellation() {
     let node = node();
     let mut site = site(&node);
     let trace = prepare(&site, BATCH, INPUTS, 4).unwrap().request.trace_id;
-    let raw = output(&trace, "[[7,[0,20]],[8,[100,10]]]");
+    let raw = sdk_output(&trace, 100);
+    assert_eq!(raw.len(), 175);
     for rows in [
         "[[8,[0,20]],[7,[100,10]]]",
         "[[7,[0,20]],[7,[100,10]]]",
@@ -282,15 +298,30 @@ fn refuses_invalid_shapes_and_enforces_effective_limits_before_handoff() {
 fn budgets_the_complete_sdk_output_before_preparing_the_request() {
     let node = node();
     let mut site = site(&node);
-    for items in [14, 26] {
+    for items in [14, 27, 28] {
         site.bounds.max_items = items;
         assert_eq!(
             prepare(&site, BATCH, INPUTS, 4).err(),
             Some(PortError::Limit)
         );
     }
-    site.bounds.max_items = 27;
+    site.bounds.max_items = 29;
+    let short = RuleBatchLimitsV1 {
+        output_bytes: 173,
+        ..LIMITS
+    };
+    site.effective = &short;
+    assert_eq!(
+        prepare(&site, BATCH, INPUTS, 4).err(),
+        Some(PortError::Limit)
+    );
+    let exact = RuleBatchLimitsV1 {
+        output_bytes: 174,
+        ..LIMITS
+    };
+    site.effective = &exact;
     let call = prepare(&site, BATCH, INPUTS, 4).unwrap();
-    let raw = output(&call.request().trace_id, "[[7,[0,20]],[8,[100,10]]]");
+    let raw = sdk_output(&call.request().trace_id, 1);
+    assert_eq!(raw.len(), 174);
     assert!(call.into_columns(&raw, &mut Checks(6)).is_ok());
 }

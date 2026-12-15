@@ -147,13 +147,13 @@ impl<'a> SerialCallSite<'a> {
         let count = usize::try_from(batch.rows).map_err(|_| PortError::Limit)?;
         // A row needs at least one item per value and the row array.
         // Output additionally needs the ordinal and the pair array.
-        // The SDK emits the map, four keys, null state, empty effects,
+        // The SDK emits the map, five keys, null state and lifecycle, empty effects,
         // output_bytes, the emits array, the emit map and its two keys,
         // kind, then four payload items including the rows array.
-        const SDK_ITEMS: usize = 17;
+        const SDK_ITEMS: usize = 19;
         // Each text already contributes one item header. Add its content
         // and the extra header byte needed for a 64-byte trace.
-        const SDK_TEXT: usize = "new_stateeffectsemitsoutput_byteskindpayload".len()
+        const SDK_TEXT: usize = "new_stateeffectsemitstick_lifecycleoutput_byteskindpayload".len()
             + "runtime.rule_result.v1".len()
             + 65;
         let fits = |width: usize, headers: usize, fixed: usize, extra: usize, cap: u64| {
