@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import subprocess
 import tarfile
+import tempfile
 
 handoff = import_module('ci-trusted-full-provider')
 baseline = import_module('package-release-runtime-sync-container')
@@ -76,9 +77,18 @@ def consume(root, archive, target, source, run, current_attempt, producer_attemp
         raise ValueError('builtin materials came from a future attempt')
     expected = handoff.identity(root, source)
     modules = module_paths(source)
+    # A restored Cargo target can already contain the previous import.
+    # Never reuse or clean it. Only the synchronous hydrator needs the files.
     if any(path.is_symlink() for path in target.parents):
         raise ValueError('builtin import has a symlink ancestor')
-    target.mkdir(mode=0o700)
+    if (target.name in ('', '..') or target.is_symlink()
+            or (target.exists() and not target.is_dir())):
+        raise ValueError('invalid builtin staging path')
+    with tempfile.TemporaryDirectory(dir=target.parent, prefix=target.name + '-') as staging:
+        hydrate(root, archive, Path(staging), sha, expected, run, producer_attempt, modules, source)
+
+
+def hydrate(root, archive, target, sha, expected, run, producer_attempt, modules, source):
     modes = handoff.extract(archive, target, sha, max_members=MAX_MODULES + 1)
     if modes != dict.fromkeys([SEAL, *modules], MODE):
         raise ValueError('builtin material inventory or mode mismatch')

@@ -277,12 +277,58 @@ prepare_full_provider_artifact
             self.archive = original
 
             self.assertEqual(process.call_count, 1)
+            target = options['target']
+            marker = target / 'verified.sha256'
+            imports = []
+
+            def check_hydration(args, *, cwd, check):
+                self.assertEqual(cwd, self.checkout)
+                self.assertTrue(check)
+                self.assertIn('hydrate_builtin_wasm', args)
+                stage = Path(args[args.index('--built-dir') + 1])
+                self.assertEqual(stage.parent, target.parent)
+                self.assertNotEqual(stage, target)
+                self.assertEqual(stage.stat().st_mode & 0o777, 0o700)
+                self.assertNotIn(stage, imports)
+                imports.append(stage)
+                manifest = Path(args[args.index('--manifest') + 1])
+                self.assertEqual(manifest, stage / 'verified.sha256')
+                material_list = manifest.read_text().splitlines()
+                self.assertEqual(dict(line.split() for line in material_list), inventory)
+                self.assertEqual((stage / first_wasm).read_bytes(), (metadata / first_wasm).read_bytes())
+                if len(imports) == 1:
+                    raise subprocess.CalledProcessError(1, args)
+
+            process.side_effect = check_hydration
+            distfs = self.checkout / '.distfs/builtin_wasm'
+            # Even a failed hydrator retires only its own import. DistFS
+            # remains separately protected against reuse on the next attempt.
+            with self.assertRaises(subprocess.CalledProcessError):
+                builtins.consume(**options)
+            self.assertFalse(target.exists())
+            self.assertFalse(imports[0].exists())
+            self.assertTrue(distfs.is_dir())
+            with self.assertRaises(FileExistsError):
+                builtins.consume(**options)
+            distfs.rmdir()  # Empty directory created above in this test checkout.
+
+            target.mkdir()
+            marker.write_text('old manifest')
+            (target / first_wasm).write_bytes(b'old module')
             builtins.consume(**options)
-            self.assertEqual(process.call_count, 2)
-            self.assertIn('hydrate_builtin_wasm', process.call_args.args[0])
-            self.assertTrue((self.checkout / '.distfs/builtin_wasm').is_dir())
-            material_list = (options['target'] / 'verified.sha256').read_text().splitlines()
-            self.assertEqual(dict(line.split() for line in material_list), inventory)
+            self.assertEqual(process.call_count, 3)
+            self.assertTrue(distfs.is_dir())
+            self.assertFalse(imports[1].exists())
+            self.assertEqual(marker.read_text(), 'old manifest')
+            self.assertEqual((target / first_wasm).read_bytes(), b'old module')
+            self.assertEqual(list(target.parent.glob('material-*')), [])
+
+            link = self.directory / 'linked'
+            link.symlink_to(target, target_is_directory=True)
+            for invalid in (link, link / 'child', marker):
+                with self.subTest(target=invalid), self.assertRaises(ValueError):
+                    builtins.consume(**(options | dict(target=invalid)))
+            self.assertEqual(process.call_count, 3)
 
     def test_real_active_storage_manifest_keeps_historical_identity_separate(self):
         builtins = import_module('ci-trusted-full-builtins')
