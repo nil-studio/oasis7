@@ -37,17 +37,22 @@ fn open(
 }
 #[test]
 fn point_options_closed_status_and_lifecycle_replay_in_one_transaction() {
+    exercise_point_options_closed_status_and_lifecycle_replay(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn point_options_closed_status_and_lifecycle_replay_in_one_transaction_zstd() {
+    exercise_point_options_closed_status_and_lifecycle_replay(&[PageCompression::Zstd]);
+}
+
+fn exercise_point_options_closed_status_and_lifecycle_replay(compressions: &[PageCompression]) {
     use MainTokenConfigColumnV1 as Config;
     use MainTokenPolicyCellV1 as Cell;
     use MainTokenPolicyColumnV1 as C;
     use MainTokenPolicyKeyV1 as K;
     use MainTokenPolicyValueRefV1 as P;
     use MainTokenPolicyValueV1 as V;
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
     for &compression in compressions {
         let directory = Directory::new();
         let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();
