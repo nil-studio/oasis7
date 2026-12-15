@@ -272,7 +272,6 @@ pub(super) fn finalize_intents(world: &mut World, staged: StagedResults) -> Resu
                 .events
                 .iter()
                 .filter(|event| event.caused_by == Some(CausedBy::Action(id)))
-                .cloned()
                 .collect();
             if let Some(reason) = events.iter().find_map(|event| match &event.body {
                 WorldEventBody::Domain(DomainEvent::ActionRejected { action_id, reason })
