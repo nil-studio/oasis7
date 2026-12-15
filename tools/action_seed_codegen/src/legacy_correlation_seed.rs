@@ -63,7 +63,12 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         ),
         (
             "crates/oasis7_agent_api/src/cognition.rs",
-            &["BudgetContractV1", "Digest32", "RuntimeBindingV1"][..],
+            &[
+                "BudgetContractV1",
+                "ContinuousAgentRequestContextV1",
+                "Digest32",
+                "RuntimeBindingV1",
+            ][..],
         ),
         (
             "crates/oasis7_agent_api/src/world_cognition.rs",
@@ -108,6 +113,7 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         "RuntimeBindingV1",
         "ProviderObservation",
         "DecisionRequest",
+        "ContinuousAgentRequestContextV1",
         "CapabilityCatalogSnapshot",
         "CapabilityInvocationContext",
         "ModuleCommandCatalogEntry",
@@ -245,9 +251,10 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             | "ProviderObservation"
             | "ProviderRecentEvent"
             | "ProviderSelfState" => Some("crates/oasis7_agent_api/src/provider.rs"),
-            "BudgetContractV1" | "Digest32" | "RuntimeBindingV1" => {
-                Some("crates/oasis7_agent_api/src/cognition.rs")
-            }
+            "BudgetContractV1"
+            | "ContinuousAgentRequestContextV1"
+            | "Digest32"
+            | "RuntimeBindingV1" => Some("crates/oasis7_agent_api/src/cognition.rs"),
             "CognitionLeaseQuoteV1" | "CognitionLeaseRequestV1" => {
                 Some("crates/oasis7_agent_api/src/legacy_economy.rs")
             }
@@ -374,7 +381,8 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
                         || name == "FeedbackAckIntentV1"
                         || name == "CanonicalAgentChatAuthorityV1"
                         || name == "CognitionCausalProposalV1"
-                        || name == "BudgetContractV1",
+                        || name == "BudgetContractV1"
+                        || name == "ContinuousAgentRequestContextV1",
                     ..Attrs::default()
                 },
             )

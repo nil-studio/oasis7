@@ -585,6 +585,9 @@ fn provider_envelope_defaults_are_prepaid_and_omitted_wire_is_not_canonical() {
         Some(<oasis7_wasm_abi::CapabilityCatalogSnapshot as Fixture>::fixture());
     request.capability_invocation_context =
         Some(<oasis7_agent_api::CapabilityInvocationContext as Fixture>::fixture());
+    let mut context = <oasis7_agent_api::ContinuousAgentRequestContextV1 as Fixture>::fixture();
+    context.base_decision_request = request.clone();
+    roundtrip(context);
     roundtrip(request);
 }
 

@@ -343,6 +343,57 @@ decode_enum!(oasis7_agent_api::legacy_scheduler::ContinuationStatusV1, roundtrip
     "rejected" => Rejected,
 });
 
+// Source: crates/oasis7_agent_api/src/cognition.rs :: ContinuousAgentRequestContextV1
+decode_struct!(
+    oasis7_agent_api::ContinuousAgentRequestContextV1,
+    roundtrip_continuous_agent_request_context_v1 {
+        base_decision_request: (
+            "base_decision_request",
+            oasis7_agent_api::DecisionRequest,
+            required
+        ),
+        context_discriminator: ("context_discriminator", String, required),
+        context_version: ("context_version", u16, required),
+        protocol_version: ("protocol_version", String, required),
+        agent_session_id: ("agent_session_id", String, required),
+        agent_turn_id: ("agent_turn_id", String, required),
+        decision_request_id: ("decision_request_id", String, required),
+        retry_seq: ("retry_seq", u64, required),
+        transport_attempt: ("transport_attempt", u64, required),
+        agent_subject: ("agent_subject", String, required),
+        runtime_binding: (
+            "runtime_binding",
+            oasis7_agent_api::RuntimeBindingV1,
+            required
+        ),
+        observation_digest: ("observation_digest", oasis7_agent_api::Digest32, required),
+        capability_catalog_digest: (
+            "capability_catalog_digest",
+            oasis7_agent_api::Digest32,
+            required
+        ),
+        capability_invocation_context_digest: (
+            "capability_invocation_context_digest",
+            oasis7_agent_api::Digest32,
+            required
+        ),
+        memory_snapshot_digest: (
+            "memory_snapshot_digest",
+            oasis7_agent_api::Digest32,
+            required
+        ),
+        goal_snapshot_digest: ("goal_snapshot_digest", oasis7_agent_api::Digest32, required),
+        continuation_digest: ("continuation_digest", oasis7_agent_api::Digest32, required),
+        adapter_protocol_version: ("adapter_protocol_version", String, required),
+        budget_contract: (
+            "budget_contract",
+            oasis7_agent_api::BudgetContractV1,
+            required
+        ),
+        request_digest: ("request_digest", oasis7_agent_api::Digest32, required),
+    }
+);
+
 // Source: crates/oasis7_agent_api/src/provider.rs :: DecisionRequest
 decode_struct!(oasis7_agent_api::DecisionRequest, roundtrip_decision_request {
     observation: ("observation", oasis7_agent_api::ObservationEnvelope, required),
