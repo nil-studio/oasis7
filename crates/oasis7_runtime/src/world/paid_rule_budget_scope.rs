@@ -102,6 +102,39 @@ impl<'a, 'io, C: FnMut() -> bool> PaidRuleBudgetScope<'a, 'io, C> {
         Ok(())
     }
 
+    // Reject an impossible replay before starting any worker. The arithmetic
+    // copy includes prior settlements and every outstanding tail reservation.
+    // Only the next call needs its full upper bound. An exact replay must use
+    // the recorded amount for each preceding call, or fail independently.
+    // Nothing from this projection is installed or available as credit.
+    pub(super) fn check_replay_capacity(
+        &mut self,
+        stop: &AtomicBool,
+        pairs: impl Iterator<Item = (LogicalUsage, LogicalUsage)>,
+    ) -> Result<(), PaidRuleBudgetError> {
+        self.ctx.contribute(|ctx| {
+            ctx.charge_work(COUNTER_WORK, COUNTER_BYTES as u64)?;
+            let _scratch = ctx
+                .memory_budget()
+                .reserve(COUNTER_BYTES, MemoryClass::Ordinary)
+                .map_err(ControlPageError::from)?;
+            let mut projected = self.ledger;
+            for (upper, recorded) in pairs {
+                ctx.charge_work(2 * COUNTER_WORK, COUNTER_BYTES as u64)?;
+                if stop.load(Ordering::Acquire) {
+                    return Err(PortError::Cancelled.into());
+                }
+                projected.reserve(upper)?;
+                projected.settle(upper, recorded)?;
+            }
+            Ok::<_, PaidRuleBudgetError>(())
+        })?;
+        if stop.load(Ordering::Acquire) {
+            return self.ctx.contribute(|_| Err(PortError::Cancelled.into()));
+        }
+        Ok(())
+    }
+
     // Keep the current limit, prior settlements and peak. Only arithmetic
     // is provisional. The control page and physical work never fork.
     pub(super) fn with_private_segment(
@@ -313,6 +346,54 @@ mod tests {
         assert!(ctx.is_poisoned());
         drop(ctx);
         assert_eq!(memory.used(), 0);
+    }
+
+    #[test]
+    fn replay_capacity_charges_each_pair_and_checks_the_last_stop() {
+        let exact = 6 * COUNTER_WORK; // scope, copy, two reserves and two settlements
+        let mut final_poll = None;
+        for (visits, cancel) in [(exact, false), (exact - 1, false), (exact, true)] {
+            let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+            let mut io = quota();
+            let mut allowance = work();
+            allowance.visits_remaining = visits;
+            let stop = AtomicBool::new(false);
+            let polls = Cell::new(0);
+            let mut ctx = ControlPageContext::new(&memory, &mut io, allowance, 0, || {
+                polls.set(polls.get() + 1);
+                if cancel && Some(polls.get()) == final_poll {
+                    stop.store(true, Ordering::Release);
+                }
+                false
+            })
+            .unwrap();
+            let mut budget = PaidRuleBudgetScope::new(&mut ctx, limit()).unwrap();
+            let held = memory.used();
+            let upper = LogicalUsage {
+                calls: 1,
+                fuel: 6,
+                ..Default::default()
+            };
+            let recorded = LogicalUsage { fuel: 4, ..upper };
+            let result = budget.check_replay_capacity(&stop, [(upper, recorded); 2].into_iter());
+            assert_eq!(budget.used(), LogicalUsage::default());
+            assert_eq!(memory.used(), held);
+            drop(budget);
+            assert_eq!(ctx.is_poisoned(), result.is_err());
+            drop(ctx);
+            assert_eq!(memory.used(), 0);
+            if cancel {
+                assert!(matches!(
+                    result,
+                    Err(PaidRuleBudgetError::Logical(PortError::Cancelled))
+                ));
+            } else if visits < exact {
+                assert!(matches!(result, Err(PaidRuleBudgetError::Control(_))));
+            } else {
+                result.unwrap();
+                final_poll = Some(polls.get());
+            }
+        }
     }
 
     #[test]
