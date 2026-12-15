@@ -465,9 +465,8 @@ impl NodeExecutionHook for NodeRuntimeExecutionDriver {
             rollback_on_error!(self.capture_formal_retention(&previous_execution_world));
         }
         let simulator_step_started_at = Instant::now();
-        let (simulator_mirror, simulator_observation) = rollback_on_error!(
-            self.apply_simulator_actions(&context, decoded_simulator_actions)
-        );
+        let (simulator_mirror, simulator_observation) =
+            rollback_on_error!(self.apply_simulator_actions(&context, decoded_simulator_actions));
         let simulator_step_ms = simulator_step_started_at.elapsed();
 
         let runtime_resource_commit_hash =
