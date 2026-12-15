@@ -493,6 +493,13 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
             .cloned()
             .collect();
         assert!(!events.is_empty());
+        let rejection = events.iter().find_map(|event| match &event.body {
+            oasis7_runtime::WorldEventBody::Domain(
+                oasis7_runtime::DomainEvent::ActionRejected { action_id, reason },
+            ) if *action_id == runtime_id => Some(format!("{reason:?}")),
+            _ => None,
+        });
+        assert_eq!(stored.rejected, rejection);
         assert_eq!(
             stored.receipt["events"],
             serde_json::to_value(events).unwrap()
