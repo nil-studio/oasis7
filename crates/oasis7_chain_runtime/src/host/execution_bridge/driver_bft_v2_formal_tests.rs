@@ -1016,5 +1016,8 @@ fn formal_result_limit_preserves_order_and_late_decode_errors() {
     });
     assert!(collect_formal_results(overflow).is_err());
     let malformed = (0..1025).map(Ok).chain([Err("bad receipt".into())]);
-    assert_eq!(collect_formal_results(malformed).unwrap_err(), "bad receipt");
+    assert_eq!(
+        collect_formal_results(malformed).unwrap_err(),
+        "bad receipt"
+    );
 }
