@@ -837,7 +837,11 @@ mod tests {
 
         // Exercise the live V3 prefix counter and paid copier on the actual
         // retained iterator, without staging a second uncharged action list.
-        crate::node_bft_v3_runtime::assert_retained_window_selection(queue.originals(), &pool);
+        let selected =
+            crate::node_bft_v3_runtime::assert_retained_window_selection(queue.originals(), &pool);
+        let proposal_fee = selected.reserved_bytes();
+        assert_eq!(pool.used(), full + proposal_fee);
+        drop(selected);
         assert_eq!(
             queue.originals().next().unwrap().payload_cbor.as_ptr(),
             first
@@ -881,7 +885,35 @@ mod tests {
         let original_fee = original.reserved_bytes();
         drop(original);
         assert_eq!(pool.used(), full - original_fee);
+
+        // Feed the actual paid V3 prefix to the retirement predicate. This
+        // simulates completion only and does not confer consensus authority.
+        let selected =
+            crate::node_bft_v3_runtime::assert_retained_window_selection(queue.originals(), &pool);
+        let survivor = queue.originals().nth(2).unwrap().payload_cbor.as_ptr();
+        let before = pool.used();
+        let mut short = allowance();
+        short.bytes_remaining = 0;
+        assert!(matches!(
+            queue.retire_completed(selected.as_slice(), &mut short, &mut || false),
+            Err(WorkError::ResourceLimited(_))
+        ));
+        assert_eq!(pool.used(), before);
+        assert_eq!(queue.len(), count - 1);
+        queue
+            .retire_completed(selected.as_slice(), &mut allowance(), &mut || false)
+            .unwrap();
+        assert_eq!(queue.len(), count - 3);
+        assert_eq!(queue.payload_bytes(), logical_limit - 3 * payload_len);
+        assert_eq!(
+            queue.originals().next().unwrap().payload_cbor.as_ptr(),
+            survivor
+        );
+        assert_eq!(pool.used(), before - 2 * original_fee);
         drop(queue);
+        assert_eq!(pool.used(), selected.reserved_bytes());
+        assert_eq!((selected[0].action_id, selected[1].action_id), (2, 3));
+        drop(selected);
         assert_eq!(pool.used(), 0);
     }
 
