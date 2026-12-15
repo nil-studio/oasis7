@@ -62,6 +62,17 @@ impl PosNodeEngine {
             return Ok(true);
         };
 
+        // Reject before cloning borrowed payloads or taking an owned batch.
+        if guarded
+            && (decision.proposer_id != node_id
+                || expected_execution_block_hash.is_some()
+                || expected_execution_state_root.is_some())
+        {
+            return Err(NodeError::Execution {
+                reason: "guarded engineering execution requires an original local decision".into(),
+            });
+        }
+
         let context = NodeExecutionCommitContext {
             world_id: world_id.to_string(),
             node_id: node_id.to_string(),
@@ -77,15 +88,6 @@ impl PosNodeEngine {
             },
             committed_at_unix_ms: now_ms,
         };
-        if guarded
-            && (decision.proposer_id != node_id
-                || expected_execution_block_hash.is_some()
-                || expected_execution_state_root.is_some())
-        {
-            return Err(NodeError::Execution {
-                reason: "guarded engineering execution requires an original local decision".into(),
-            });
-        }
         let context = if guarded && decision.height > self.last_execution_height {
             let continuation = NodeLocalExecutionContinuation {
                 schema_version: 1,
