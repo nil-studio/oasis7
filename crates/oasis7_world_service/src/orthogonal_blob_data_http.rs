@@ -181,6 +181,13 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
     pub(crate) fn active_headers(&self) -> usize {
         self.get.active_headers()
     }
+    #[cfg(test)]
+    pub(crate) fn expire_records_for_test(&self) {
+        let past = Instant::now() - Duration::from_millis(1);
+        for record in self.records.lock().unwrap().iter_mut() {
+            record.until = past;
+        }
+    }
     fn cleanup(&self) -> Result<()> {
         self.records.lock().map_err(|_| 503_u16)?.retain(|record| {
             record.until > Instant::now()

@@ -171,12 +171,6 @@ fn native_stored_ack_uses_the_original_phase_through_the_socket_write() {
     }
 }
 
-fn expire_records_now<C>(http: &BlobDataHttp<'_, C>) {
-    let past = Instant::now() - Duration::from_millis(1);
-    for record in http.records.lock().unwrap().iter_mut() {
-        record.until = past;
-    }
-}
 #[test]
 fn data_http_nonce_history_expiry_does_not_extend_original_ticket_or_replay_collected_ack() {
     let f = Storage::with_extra(Fixture::new(), HTTP_DATA_ADMISSION_BYTES);
@@ -196,7 +190,7 @@ fn data_http_nonce_history_expiry_does_not_extend_original_ticket_or_replay_coll
     };
     let (_, other, _) = request(&f, &vec![9; 1024], 1);
     assert!(exchange(&http, &presign(&other, &cert)).starts_with(b"HTTP/1.1 409 "));
-    expire_records_now(&http);
+    http.expire_records_for_test();
     let StorageResult::Upload(new) = verify(
         &f,
         &signer,
@@ -954,7 +948,7 @@ fn shared_get_lazily_reclaims_expired_pending_capacity_and_rejects_old_ticket() 
         }
     }
     assert!(exchange(&http, &get_wire(&f, &data)).starts_with(b"HTTP/1.1 429 "));
-    expire_records_now(&http);
+    http.expire_records_for_test();
     let response = exchange(&http, &get_wire(&f, &data));
     assert!(response.starts_with(b"HTTP/1.1 200 ") && response.ends_with(b"0\r\n\r\n"));
     let (raw, cert, ticket, bytes) = first.unwrap();
