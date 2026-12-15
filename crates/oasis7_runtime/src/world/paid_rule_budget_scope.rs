@@ -68,6 +68,41 @@ impl<'a, 'io, C: FnMut() -> bool> PaidRuleBudgetScope<'a, 'io, C> {
         self.ledger.reserved_live_peak()
     }
 
+    // Keep the current limit, prior settlements and peak. Only arithmetic
+    // is provisional. The control page and physical work never fork.
+    pub(super) fn with_private_segment(
+        &mut self,
+        stop: &AtomicBool,
+        comparison_bytes: usize,
+        operation: impl FnOnce(&mut PaidRuleBudgetScope<'_, 'io, C>) -> Result<(), PaidRuleBudgetError>,
+    ) -> Result<(), PaidRuleBudgetError> {
+        let current = self.ledger;
+        let next = self.ctx.contribute(|ctx| {
+            if stop.load(Ordering::Acquire) {
+                return Err(PaidRuleBudgetError::Logical(PortError::Cancelled));
+            }
+            ctx.charge_work(COUNTER_WORK, COUNTER_BYTES as u64)?;
+            ctx.charge_work(comparison_bytes as u64, comparison_bytes as u64)?;
+            let scratch = ctx
+                .memory_budget()
+                .reserve(COUNTER_BYTES + size_of::<Self>(), MemoryClass::Ordinary)
+                .map_err(ControlPageError::from)?;
+            let mut provisional = PaidRuleBudgetScope {
+                ctx,
+                ledger: current,
+                _metadata: scratch,
+            };
+            operation(&mut provisional)?;
+            Ok(provisional.ledger)
+        })?;
+        // The final control callback itself may set the independent stop flag.
+        if stop.load(Ordering::Acquire) {
+            return self.ctx.contribute(|_| Err(PortError::Cancelled.into()));
+        }
+        self.ledger = next;
+        Ok(())
+    }
+
     /// Reserve and settle once in this scope, without exposing an arithmetic
     /// token. The operation must use the existing paid allocator/work context
     /// for actual work and allocations, release its temporary allocations
@@ -193,10 +228,9 @@ mod tests {
             let memory = MemoryBudget::new(1 << 20, 0).unwrap();
             let mut io = quota();
             let stopped = Cell::new(false);
-            let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || {
-                stopped.get()
-            })
-            .unwrap();
+            let mut ctx =
+                ControlPageContext::new(&memory, &mut io, work(), 100_000, || stopped.get())
+                    .unwrap();
             let mut budget = PaidRuleBudgetScope::new(&mut ctx, limit()).unwrap();
             let held = memory.used();
             let upper = LogicalUsage {

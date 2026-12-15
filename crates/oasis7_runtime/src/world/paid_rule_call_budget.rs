@@ -41,6 +41,83 @@ struct Attempt {
     failure_audit: Option<ReservedValue<MeteredWorkerFailureV1>>,
 }
 
+// These are comparison inputs only. The host must authenticate the full
+// ordered sequence, the call sites and authorization to reexecute separately.
+#[derive(Clone, Copy)]
+struct ExpectedCall {
+    delivery: VerifiedUsageFrameV1,
+    logical: LogicalUsage,
+}
+
+#[must_use]
+struct SegmentAttempt {
+    settlement: Result<(), PaidRuleBudgetError>,
+    // Diagnostics for the last attempted call, even when final admission
+    // fails. No successful prefix can be installed from this information.
+    last_index: Option<usize>,
+    delivery_audit: Option<VerifiedUsageFrameV1>,
+    failure_audit: Option<ReservedValue<MeteredWorkerFailureV1>>,
+}
+
+impl Source<'_> {
+    // Consume a concrete pre-admitted sequence. No lazy user callback can
+    // claim a shorter length or choose the next request from a worker result.
+    fn check_segment<C: FnMut() -> bool>(
+        self,
+        budget: &mut PaidRuleBudgetScope<'_, '_, C>,
+        calls: std::vec::IntoIter<PreparedSerialCall<'_>>,
+        expected: &[ExpectedCall],
+    ) -> SegmentAttempt {
+        let mut last_index = None;
+        let mut delivery_audit = None;
+        let mut failure_audit = None;
+        let settlement = budget.with_private_segment(
+            self.cancelled,
+            std::mem::size_of_val(expected),
+            |provisional| {
+                if expected.is_empty() || calls.len() != expected.len() {
+                    return Err(PortError::InvalidData.into());
+                }
+                for (index, (call, record)) in calls.zip(expected).enumerate() {
+                    let executable = match &self.executable {
+                        WorkerExecutableV1::SealedFd(file) => WorkerExecutableV1::SealedFd(file),
+                        WorkerExecutableV1::NativeBoundSealedFd { file, descriptor } => {
+                            WorkerExecutableV1::NativeBoundSealedFd { file, descriptor }
+                        }
+                        WorkerExecutableV1::FixturePath(_) => return Err(PortError::Refused.into()),
+                    };
+                    let worker = Source {
+                        executable,
+                        limits: WorkerLimitsV1 {
+                            address_space_bytes: self.limits.address_space_bytes,
+                            max_request_bytes: self.limits.max_request_bytes,
+                            max_output_bytes: self.limits.max_output_bytes,
+                            wall_time_ms: self.limits.wall_time_ms,
+                        },
+                        cancelled: self.cancelled,
+                        max_decode_owned: self.max_decode_owned,
+                    };
+                    last_index = Some(index);
+                    let attempt = worker.run(provisional, call);
+                    delivery_audit = attempt.delivery_audit;
+                    failure_audit = attempt.failure_audit;
+                    let actual = attempt.settlement?;
+                    if delivery_audit != Some(record.delivery) || actual != record.logical {
+                        return Err(PortError::InvalidData.into());
+                    }
+                }
+                Ok(())
+            },
+        );
+        SegmentAttempt {
+            settlement,
+            last_index,
+            delivery_audit,
+            failure_audit,
+        }
+    }
+}
+
 fn upper(call: &PreparedSerialCall<'_>) -> LogicalUsage {
     let request = call.request();
     LogicalUsage {
