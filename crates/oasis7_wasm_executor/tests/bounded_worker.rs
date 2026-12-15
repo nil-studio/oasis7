@@ -613,6 +613,7 @@ fn typed_work_rejection_does_not_construct_unadmitted_diagnostics() {
     feature = "wasmtime"
 ))]
 mod baseline {
+    mod transport;
     use super::*;
     use std::{
         fs::File,
@@ -792,6 +793,14 @@ mod baseline {
             summary.p99_ns,
             cfg!(debug_assertions),
         );
+        // Extra diagnostics must not enter either latency population.
+        if sealed {
+            let count = if cfg!(debug_assertions) { 1 } else { 16 };
+            for index in 0..count {
+                transport::observe(&mut worker, &request, request_bytes, index);
+                assert_eq!(pool.used.load(Ordering::Acquire), executable_fee);
+            }
+        }
     }
 
     #[test]
