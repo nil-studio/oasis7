@@ -353,3 +353,67 @@ pub(super) fn child_measured_call(
         }
     }
 }
+
+#[test]
+fn metered_native_rejection_precedes_success_and_trap_frames() {
+    // This is a rejection-only probe. Authorization belongs to the binary.
+    struct Reject {
+        deny_before: bool,
+        calls: Vec<&'static str>,
+    }
+    impl NativeEnvironmentVerifierV1 for Reject {
+        type Guard = u8;
+        fn before(&mut self, descriptor: &[u8]) -> Result<u8, &'static str> {
+            assert_eq!(descriptor, &[19]);
+            self.calls.push("before");
+            if self.deny_before {
+                return Err("preflight refused");
+            }
+            Ok(descriptor[0])
+        }
+        fn after(&mut self, descriptor: &[u8], guard: &u8) -> Result<(), &'static str> {
+            assert_eq!(descriptor, &[*guard]);
+            self.calls.push("after");
+            Err("postflight refused")
+        }
+    }
+
+    for body in ["i32.const 16 i32.const 1", "unreachable"] {
+        let wasm = wat::parse_str(format!(
+            r#"(module (memory (export "memory") 1) (data (i32.const 16) "\a0")
+            (func (export "alloc") (param i32) (result i32) i32.const 1024)
+            (func (export "call") (param i32 i32) (result i32 i32) {body}))"#
+        ))
+        .unwrap();
+        let request = ModuleCallRequest {
+            module_id: "native-check".into(),
+            wasm_hash: format!("{:x}", Sha256::digest(&wasm)),
+            trace_id: "native-check-1".into(),
+            entrypoint: "call".into(),
+            input: vec![0xa0],
+            wasm_bytes: wasm.into(),
+            limits: oasis7_wasm_abi::ModuleLimits {
+                max_mem_bytes: 1 << 20,
+                max_gas: 1024,
+                max_output_bytes: 4096,
+                ..Default::default()
+            },
+        };
+        let bytes = serde_cbor::to_vec(&native_bound::NativeBoundRequestV1 {
+            request: &request,
+            descriptor: &[19],
+        })
+        .unwrap();
+        let mut probe = Reject {
+            deny_before: true,
+            calls: Vec::new(),
+        };
+        let run = |probe: &mut Reject| native_bound::child_call(&bytes, 4096, probe, true);
+        assert_eq!(run(&mut probe), Err("preflight refused"));
+        assert_eq!(probe.calls, ["before"]);
+        probe.calls.clear();
+        probe.deny_before = false;
+        assert_eq!(run(&mut probe), Err("postflight refused"));
+        assert_eq!(probe.calls, ["before", "after"]);
+    }
+}

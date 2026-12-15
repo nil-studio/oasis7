@@ -421,6 +421,25 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
         assert_eq!(pool.used.load(Ordering::Acquire), reserved);
     }
 
+    // An implicit trap can leave buffered costs invisible to the Store.
+    // Audit the observed delta only. Never infer a precise instruction cost.
+    let implicit = request_with_body("i32.const 1 i32.const 0 i32.div_u i32.const 1");
+    let result =
+        worker.call_to_audited_usage_v1(&implicit, &mut refused, &mut || false, &mut |_, _| true);
+    let failure = expect_failure(result);
+    let WorkerExecutionErrorV1::Vm(error) = failure.cause else {
+        panic!("expected an integer division trap");
+    };
+    assert_eq!(error.code, ModuleCallErrorCode::Trap);
+    let observed = failure.trap_fuel.unwrap();
+    let hash: [u8; 32] = Sha256::digest(serde_cbor::to_vec(&implicit).unwrap()).into();
+    assert_eq!(observed.request_sha256, hash);
+    assert_eq!(observed.fuel_limit, implicit.limits.max_gas);
+    assert!(observed.fuel_used < observed.fuel_limit);
+    assert!(failure.undelivered.is_none());
+    assert_eq!(refused.calls, 0);
+    assert_eq!(pool.used.load(Ordering::Acquire), reserved);
+
     // Cancellation at the final trap verification callback must supersede
     // the VM classification and withhold the observation.
     let mut trap_passes = 0;
