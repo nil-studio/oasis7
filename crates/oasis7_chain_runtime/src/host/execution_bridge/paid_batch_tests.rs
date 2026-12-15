@@ -190,7 +190,6 @@ pub(super) fn verify_scheduler(
     work: &mut CanonicalCborWorkV1,
     maximum: usize,
 ) {
-    use oasis7_client_api::action_seed::ActionSeedDecode;
     use oasis7_client_api::legacy_world_service::{
         CanonicalIntentResultV1, WorldServicePayloadV1, derive_correlation_with_work_v1,
         validate_canonical_result_fields_with_work_v1,
@@ -198,31 +197,34 @@ pub(super) fn verify_scheduler(
     use oasis7_client_api::world_service::{
         ServiceAuthorityWorkErrorV1, request_digest_with_work_v1, verify_read_request_with_work_v1,
     };
-    use oasis7_proto::budgeted_cbor::decode_budgeted_cbor_root;
+    use oasis7_world_service::consensus_action_payload::{
+        decode_paid_canonical_result_v1, encode_paid_canonical_result_v1,
+    };
 
-    // Construct independent test input outside the candidate's budget.
-    // Only the paid CBOR owner below reaches field validation.
+    // Only the frozen JSON oracle is constructed outside the batch allowance.
     let expected_key = record["key"].as_str().unwrap();
     let oracle: CanonicalIntentResultV1 =
         serde_json::from_str(record["result"].as_str().unwrap()).unwrap();
-    let bytes = oasis7_wasm_abi::encode_canonical_cbor(&oracle).unwrap();
     let initial = memory.used();
+    let before_encode = work.bytes_remaining;
+    let bytes =
+        encode_paid_canonical_result_v1(&oracle, memory, work, &mut || false, maximum).unwrap();
+    assert!(work.bytes_remaining < before_encode);
+    assert!(bytes.uses_budget(memory));
+    assert_eq!(memory.used(), initial + bytes.reserved_bytes());
     let before_decode = work.bytes_remaining;
-    let result = decode_budgeted_cbor_root(
-        &bytes,
-        memory,
-        work,
-        &mut || false,
-        maximum,
-        |frame, span| CanonicalIntentResultV1::read_in_frame(frame, span, 0),
-    )
-    .unwrap();
+    let result =
+        decode_paid_canonical_result_v1(&bytes, memory, work, &mut || false, maximum).unwrap();
     assert!(work.bytes_remaining < before_decode);
     assert!(result.uses_budget(memory));
-    assert_eq!(memory.used(), initial + result.reserved_bytes());
+    assert_eq!(
+        memory.used(),
+        initial + bytes.reserved_bytes() + result.reserved_bytes()
+    );
     assert_eq!(result.value(), &oracle);
     drop(oracle);
     drop(bytes);
+    assert_eq!(memory.used(), initial + result.reserved_bytes());
     assert_eq!(&result.value().request, request);
     let WorldServicePayloadV1::Scheduler(signed) = &request.signed_payload else {
         panic!("expected scheduler request")
