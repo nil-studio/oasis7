@@ -59,9 +59,69 @@ fn owner(f: &mut DecodeFrame<'_, '_>, span: CborSpan, depth: usize) -> DecodeRes
     }
 }
 
+use oasis7_client_api::action_seed::ActionSeedDecode;
+use oasis7_simulator::{
+    MicroDepotPressureClass, PowerOrderSide, SocialAdjudicationDecision, SocialStake,
+};
+
+macro_rules! wire_enum {
+    ($fun:ident, $ty:ident, {$($key:literal => $variant:ident),+}) => {
+        fn $fun(f: &mut DecodeFrame<'_, '_>, span: CborSpan, depth: usize) -> DecodeResult<$ty> {
+            let tag = f.text(span, depth)?;
+            f.comparisons([$($key),+].len(), tag.len())?;
+            match tag {
+                $($key => Ok($ty::$variant),)+
+                _ => Err(DecodeError::Invalid),
+            }
+        }
+    }
+}
+wire_enum!(side, PowerOrderSide, {"buy" => Buy, "sell" => Sell});
+wire_enum!(pressure, MicroDepotPressureClass, {"none" => None, "low" => Low, "medium" => Medium, "high" => High, "critical" => Critical});
+wire_enum!(decision, SocialAdjudicationDecision, {"confirm" => Confirm, "retract" => Retract});
+
+fn stake(
+    f: &mut DecodeFrame<'_, '_>,
+    span: CborSpan,
+    depth: usize,
+) -> DecodeResult<Option<SocialStake>> {
+    if f.null(span, depth)? {
+        return Ok(None);
+    }
+    let [kind, amount] = f.fields(span, ["kind", "amount"], None, depth)?;
+    Ok(Some(SocialStake {
+        kind: ActionSeedDecode::read_in_frame(f, required(kind)?, depth + 1)?,
+        amount: f.integer(required(amount)?, depth + 1)?,
+    }))
+}
+
 // Field identifiers also supply their wire keys. Construct the original enum
 // directly so a changed Rust field or variant cannot silently disappear.
 macro_rules! read_field {
+    ($f:ident, $span:ident, $depth:ident, omitted_string) => {
+        $span.map(|span| $f.string(span, $depth)).transpose()?
+    };
+    ($f:ident, $span:ident, $depth:ident, nullable_owner) => {{
+        let span = required($span)?;
+        if $f.null(span, $depth)? {
+            None
+        } else {
+            Some(self::owner($f, span, $depth)?)
+        }
+    }};
+    ($f:ident, $span:ident, $depth:ident, stake) => {
+        self::stake($f, required($span)?, $depth)?
+    };
+    ($f:ident, $span:ident, $depth:ident, pressure) => {
+        self::pressure($f, required($span)?, $depth)?
+    };
+    ($f:ident, $span:ident, $depth:ident, side) => {
+        self::side($f, required($span)?, $depth)?
+    };
+    ($f:ident, $span:ident, $depth:ident, decision) => {
+        self::decision($f, required($span)?, $depth)?
+    };
+
     ($f:ident, $span:ident, $depth:ident, owner) => {
         self::owner($f, required($span)?, $depth)?
     };
@@ -76,6 +136,32 @@ macro_rules! read_field {
 
 #[cfg(test)]
 macro_rules! sample {
+    (omitted_string, $name:ident) => {
+        Some(stringify!($name).into())
+    };
+    (nullable_owner, $name:ident) => {
+        Some(ResourceOwner::Location {
+            location_id: "place".into(),
+        })
+    };
+    (stake, $name:ident) => {
+        Some(SocialStake {
+            kind: oasis7_simulator::ResourceKind::Electricity,
+            amount: 9,
+        })
+    };
+    (pressure, $name:ident) => {
+        MicroDepotPressureClass::High
+    };
+    (decision, $name:ident) => {
+        SocialAdjudicationDecision::Retract
+    };
+    (side, $name:ident) => {
+        PowerOrderSide::Sell
+    };
+    (bytes, $name:ident) => {
+        vec![0, 1, 255]
+    };
     (resource, $name:ident) => {
         oasis7_simulator::ResourceKind::Data
     };
@@ -137,6 +223,14 @@ macro_rules! catalog_actions {
 }
 
 catalog_actions! {
+    SpeakToNearby { agent_id: string, message: string, target_agent_id: omitted_string },
+    PlacePowerOrder { owner: owner, side: side, amount: integer, limit_price_per_pu: integer },
+    DeployModuleArtifact { publisher_agent_id: string, wasm_hash: string, wasm_bytes: bytes, module_id_hint: omitted_string },
+    ServiceMicroDepotRepair { agent_id: string, facility_id: string, target_id: string, base_cost_class: pressure, base_risk_class: pressure, blocker_type: omitted_string },
+    ServiceMicroDepotLogistics { agent_id: string, facility_id: string, target_id: string, base_cost_class: pressure, base_risk_class: pressure, blocker_type: omitted_string },
+    PublishSocialFact { actor: owner, schema_id: string, subject: owner, object: nullable_owner, claim: string, confidence_ppm: integer, evidence_event_ids: facts, ttl_ticks: ttl, stake: stake },
+    ChallengeSocialFact { challenger: owner, fact_id: integer, reason: string, stake: stake },
+    AdjudicateSocialFact { adjudicator: owner, fact_id: integer, decision: decision, notes: string },
     RegisterAgent { agent_id: string, location_id: string },
     RemoveModuleVisualEntity { entity_id: string },
     MoveAgent { agent_id: string, to: string },
@@ -300,7 +394,35 @@ fn catalog_roundtrips_actions_without_releasing_the_producer() {
         max_key_bytes: 4096,
     };
     let mut actions = samples();
-    assert_eq!(actions.len(), 42);
+    assert_eq!(actions.len(), 50);
+    let mut absent = samples();
+    absent.retain_mut(|action| {
+        match action {
+            SimulatorAction::SpeakToNearby {
+                target_agent_id, ..
+            } => *target_agent_id = None,
+            SimulatorAction::DeployModuleArtifact { module_id_hint, .. } => *module_id_hint = None,
+            SimulatorAction::ServiceMicroDepotRepair { blocker_type, .. }
+            | SimulatorAction::ServiceMicroDepotLogistics { blocker_type, .. } => {
+                *blocker_type = None
+            }
+            SimulatorAction::PublishSocialFact {
+                object,
+                ttl_ticks,
+                stake,
+                ..
+            } => {
+                *object = None;
+                *ttl_ticks = None;
+                *stake = None;
+            }
+            SimulatorAction::ChallengeSocialFact { stake, .. } => *stake = None,
+            _ => return false,
+        }
+        true
+    });
+    assert_eq!(absent.len(), 6);
+    actions.extend(absent);
     // These fields are required on the wire even for null or empty values.
     actions.push(SimulatorAction::GrantMetaProgress {
         operator_agent_id: "operator".into(),
@@ -352,7 +474,7 @@ fn catalog_roundtrips_actions_without_releasing_the_producer() {
 }
 
 #[test]
-fn catalog_rejects_unsupported_optional_fields_without_fallback() {
+fn catalog_rejects_explicit_null_for_omitted_string() {
     let memory = MemoryBudget::new(1 << 20, 0).unwrap();
     let mut work = CanonicalCborWorkV1 {
         visits_remaining: 1_000_000,
@@ -369,14 +491,16 @@ fn catalog_rejects_unsupported_optional_fields_without_fallback() {
         },
         ActionSubmitter::System,
     );
-    let raw = super::encode_paid_canonical_consensus_payload_v1(
-        &envelope,
-        &memory,
-        &mut work,
-        &mut || false,
-        1 << 20,
-    )
-    .unwrap();
+    let mut value = serde_json::to_value(envelope).unwrap();
+    value["body"]["data"]["action"]["data"]["target_agent_id"] = serde_json::Value::Null;
+    let bytes = oasis7_wasm_abi::encode_canonical_cbor(&value).unwrap();
+    let raw = memory
+        .reserve(
+            bytes.capacity(),
+            oasis7_proto::memory_budget::MemoryClass::Ordinary,
+        )
+        .unwrap()
+        .retain(bytes);
     assert!(matches!(
         decode_paid_simulator_catalog_v1(&raw, &memory, &mut work, &mut || false, 1 << 20),
         Err(DecodeError::Invalid)
