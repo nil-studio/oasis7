@@ -139,6 +139,12 @@ struct VerificationWork<'a> {
 impl CanonicalCborAllocator for VerificationWork<'_> {
     type Charge = MemoryReservation;
 
+    // Borrow fixed field names across signing and correlation. Dynamic maps
+    // still pay the general comparator cost under the same batch allowance.
+    fn use_static_struct_keys(&self) -> bool {
+        true
+    }
+
     fn reserve(&self, bytes: usize) -> Result<Self::Charge, WorkError> {
         self.memory
             .reserve(bytes, MemoryClass::Ordinary)
@@ -176,16 +182,20 @@ impl CapabilityCanonicalWorkV1 for VerificationWork<'_> {
 }
 
 pub(super) fn verify_scheduler(
-    payload: &oasis7_client_api::legacy_world_service::WorldServicePayloadV1,
+    request: &oasis7_client_api::world_service::SubmitIntentRequest<
+        oasis7_client_api::legacy_world_service::WorldServicePayloadV1,
+    >,
     memory: &MemoryBudget,
     work: &mut CanonicalCborWorkV1,
     maximum: usize,
 ) {
-    use oasis7_client_api::legacy_world_service::WorldServicePayloadV1;
+    use oasis7_client_api::legacy_world_service::{
+        WorldServicePayloadV1, derive_correlation_with_work_v1,
+    };
     use oasis7_client_api::world_service::{
         ServiceAuthorityWorkErrorV1, verify_read_request_with_work_v1,
     };
-    let WorldServicePayloadV1::Scheduler(signed) = payload else {
+    let WorldServicePayloadV1::Scheduler(signed) = &request.signed_payload else {
         panic!("expected scheduler request")
     };
     let baseline = memory.used();
@@ -193,7 +203,9 @@ pub(super) fn verify_scheduler(
     // Partition this fixture's remaining allowance so neither can overspend it.
     let codec = CanonicalCborWorkV1 {
         visits_remaining: work.visits_remaining / 2,
-        bytes_remaining: work.bytes_remaining / 2,
+        // Encoded bytes are also charged to callbacks, which additionally
+        // prepay sorting and hashing. Leave most byte work for those passes.
+        bytes_remaining: work.bytes_remaining / 8,
         ..*work
     };
     work.visits_remaining -= codec.visits_remaining;
@@ -217,11 +229,28 @@ pub(super) fn verify_scheduler(
     let before_codec = source.codec.borrow().bytes_remaining;
     let before_callbacks = source.callbacks.borrow().bytes_remaining;
     verify_read_request_with_work_v1("scheduler", signed, &source).unwrap();
+    assert_eq!(memory.used(), baseline);
+
+    assert!(source.codec.borrow().bytes_remaining < before_codec);
+    assert!(source.callbacks.borrow().bytes_remaining < before_callbacks);
+
+    // Supply the frozen fixture world independently of the received key.
+    // Derive the complete identity from the retained payload under the
+    // allowance left by verification, including the failed first attempt.
+    let world = oasis7_client_api::world_service::WorldIdentity {
+        world_id: "world".into(),
+        genesis_digest: "genesis".into(),
+    };
+    let remaining = source.callbacks.borrow().bytes_remaining;
+    let derived = derive_correlation_with_work_v1(world, &request.signed_payload, &source).unwrap();
+    assert!(source.callbacks.borrow().bytes_remaining < remaining);
+    assert!(memory.used() > baseline);
+    assert_eq!(derived.correlation(), &request.correlation);
+    drop(derived);
+    assert_eq!(memory.used(), baseline);
     let codec = source.codec.into_inner();
     let callbacks = source.callbacks.into_inner();
-    assert!(codec.bytes_remaining < before_codec);
-    assert!(callbacks.bytes_remaining < before_callbacks);
-    // Return only unused codec work after both the refusal and the retry.
+    // Return only unused codec work after verification and correlation.
     callbacks.bytes_remaining += codec.bytes_remaining;
     callbacks.visits_remaining += codec.visits_remaining;
     assert_eq!(memory.used(), baseline);
