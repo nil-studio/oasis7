@@ -2,7 +2,10 @@
 use super::*;
 use oasis7_client_api::{
     orthogonal_control::ResumeRequest,
-    orthogonal_response::{ControlKind, ControlResult, ExpectedResponse, verify_response},
+    orthogonal_response::{
+        AuthorityOperation, ControlKind, ControlResult, ExpectedResponse, VerifiedResume,
+        verify_response,
+    },
     world_service::{WorldIdentity, sign_read_request},
 };
 use oasis7_world_service::{
@@ -92,7 +95,7 @@ pub(super) fn serve_paged<'host, C: FnMut() -> bool>(
         Traffic {
             first,
             stop_at: 1,
-            requests: if first { 1 } else { 9 },
+            requests: if first { 1 } else { 17 },
             stable: 7,
         },
         work,
@@ -229,6 +232,10 @@ impl Client {
         stream
     }
     fn response(&self, request: &[u8]) -> Vec<u8> {
+        self.response_with_status(request, "HTTP/1.1 200 OK\r\n")
+    }
+
+    fn response_with_status(&self, request: &[u8], status: &str) -> Vec<u8> {
         let mut received = Vec::new();
         self.send(request)
             .take(65536 + 1024)
@@ -238,7 +245,7 @@ impl Client {
             .unwrap()
             .split_once("\r\n\r\n")
             .unwrap();
-        assert!(headers.starts_with("HTTP/1.1 200 OK\r\n"), "{headers}");
+        assert!(headers.starts_with(status), "{headers}");
         assert!(
             headers
                 .lines()
@@ -455,12 +462,135 @@ pub(super) fn exercise_paged(dir: &Path, spawn: impl Fn(&str) -> KillOnDrop) {
     let advanced = wal_bytes(&wal);
     assert_ne!(advanced, before, "sequence five appended a durable frame");
     assert_eq!(replacement.response(&request[0]), delivered);
-    finish(&mut restarted.0);
     assert_eq!(
         wal_bytes(&wal),
         advanced,
         "retrying the new tombstone appended a frame"
     );
+
+    // The signature is valid, but this master has no binding in the World.
+    let outsider = SigningKey::from_bytes(&[119; 32]);
+    let mut unbound = cert.clone();
+    unbound.actor_id = outsider.verifying_key().to_bytes();
+    unbound.sign(&outsider).unwrap();
+    replacement.response_with_status(
+        &authority_post(ControlKind::Register, &unbound.encode()),
+        "HTTP/1.1 403 ",
+    );
+    assert_eq!(wal_bytes(&wal), advanced);
+
+    let (successor, revocation) = successor_session(&cert);
+    let register = successor.encode();
+    let revoke = revocation.encode();
+    let mut prior = advanced;
+    let receipts = [
+        (ControlKind::Register, register.as_slice(), 4, 1),
+        (ControlKind::Revoke, revoke.as_slice(), 5, 2),
+    ]
+    .map(|(kind, original, tick, epoch)| {
+        let request = authority_post(kind, original);
+        let delivered = replacement.response(&request);
+        let expected = ExpectedResponse::new(
+            kind,
+            replacement.world.clone(),
+            hex::encode(SigningKey::from_bytes(&[68; 32]).verifying_key().to_bytes()),
+            original,
+        )
+        .unwrap();
+        let ack = verify_response(&expected, &delivered).unwrap();
+        assert_eq!(ack.payload().current_tick.get(), tick);
+        let receipt = match (&ack.payload().result, kind) {
+            (ControlResult::Register(receipt), ControlKind::Register)
+            | (ControlResult::Revoke(receipt), ControlKind::Revoke) => receipt,
+            _ => panic!("authority ACK"),
+        };
+        assert_eq!(receipt.actor_pubkey, cert.actor_id);
+        assert_eq!(receipt.session_epoch, epoch);
+        assert_eq!(receipt.commit_tick.get(), tick);
+        assert!(!receipt.repeated);
+        let current = wal_bytes(&wal);
+        assert_ne!(prior, current);
+        assert_eq!(replacement.response(&request), delivered);
+        assert_eq!(wal_bytes(&wal), current, "exact replay appended a frame");
+        if kind == ControlKind::Register {
+            let resume = verified_resume(&replacement, &successor, [91; 32]);
+            assert_eq!(resume.payload().current_tick.get(), tick);
+            let ControlResult::Resume(result) = &resume.payload().result else {
+                panic!("new session resume")
+            };
+            assert!(result.records.is_empty());
+            assert_eq!(
+                wal_bytes(&wal),
+                current,
+                "new session resume appended a frame"
+            );
+        }
+        prior = current;
+        receipt.clone()
+    });
+
+    let historical = replacement.response(&authority_post(ControlKind::Register, &register));
+    let expected = ExpectedResponse::new(
+        ControlKind::Register,
+        replacement.world.clone(),
+        hex::encode(SigningKey::from_bytes(&[68; 32]).verifying_key().to_bytes()),
+        &register,
+    )
+    .unwrap();
+    let ack = verify_response(&expected, &historical).unwrap();
+    assert_eq!(ack.payload().current_tick.get(), 5);
+    assert_eq!(
+        ack.payload().result,
+        ControlResult::Register(receipts[0].clone())
+    );
+    assert_eq!(
+        wal_bytes(&wal),
+        prior,
+        "historical registration changed the WAL"
+    );
+
+    next.session_epoch = successor.session_epoch;
+    next.client_seq = 1;
+    next.max_tick_expiry = successor.expires_at_tick;
+    next.sign(&SigningKey::from_bytes(&[91; 32])).unwrap();
+    let denied = posts(&[next.encode().unwrap()], &hex::encode(&register));
+    replacement.response_with_status(&denied[0], "HTTP/1.1 403 ");
+    finish(&mut restarted.0);
+    assert_eq!(wal_bytes(&wal), prior, "revoked session appended a frame");
+    let observed: [AuthorityOperation; 2] =
+        serde_cbor::from_slice(&fs::read(dir.join("authority-wal")).unwrap()).unwrap();
+    assert_eq!(observed, receipts);
+}
+
+pub(super) fn successor_session(
+    cert: &SessionDelegationCert,
+) -> (SessionDelegationCert, SessionRevocation) {
+    let master = SigningKey::from_bytes(&[72; 32]);
+    let mut successor = cert.clone();
+    successor.session_epoch = 1;
+    successor.session_pubkey = SigningKey::from_bytes(&[91; 32]).verifying_key().to_bytes();
+    successor.issued_at_tick = 4;
+    successor.sign(&master).unwrap();
+    let mut revoke = SessionRevocation {
+        world_id: successor.world_id,
+        actor_id: successor.actor_id,
+        revoked_epoch: successor.session_epoch,
+        revocation_nonce: 1,
+        signature: [0; 64],
+    };
+    revoke.sign(&master).unwrap();
+    (successor, revoke)
+}
+
+fn authority_post(kind: ControlKind, original: &[u8]) -> Vec<u8> {
+    let mut request = format!(
+        "POST {} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\n\r\n",
+        kind.path(),
+        original.len()
+    )
+    .into_bytes();
+    request.extend_from_slice(original);
+    request
 }
 
 fn finish(child: &mut Child) {
@@ -527,7 +657,6 @@ fn verify_recovery(
     withheld: Option<&[u8]>,
 ) {
     let last = originals.len() - 1;
-    let certificate = hex::encode(cert.encode());
     let expected = |kind, original: &[u8]| {
         ExpectedResponse::new(
             kind,
@@ -537,28 +666,7 @@ fn verify_recovery(
         )
         .unwrap()
     };
-    let query = ResumeRequest {
-        world_wire_id: cert.world_id,
-        actor_pubkey: cert.actor_id,
-        session_epoch: cert.session_epoch,
-        requested_session_epoch: cert.session_epoch,
-        nonce: 1u64.into(),
-    };
-    let raw = serde_json::to_vec(
-        &sign_read_request(ControlKind::Resume.path(), query, &hex::encode([90; 32])).unwrap(),
-    )
-    .unwrap();
-    let get = format!(
-        "GET /v1/sessions/resume HTTP/1.1\r\nHost: localhost\r\nX-Oasis7-Session-Certificate: {certificate}\r\nX-Oasis7-Signed-Request: {}\r\n\r\n",
-        hex::encode(&raw)
-    );
-    let proof = verify_response(
-        &expected(ControlKind::Resume, &raw),
-        &replacement.response(get.as_bytes()),
-    )
-    .unwrap()
-    .into_resume(cert.actor_id, cert.session_epoch)
-    .unwrap();
+    let proof = verified_resume(replacement, cert, [90; 32]);
     assert_eq!(proof.payload().current_tick.get(), height);
     let ControlResult::Resume(resume) = &proof.payload().result else {
         panic!("resume proof")
@@ -589,4 +697,38 @@ fn verify_recovery(
             }
         }
     }
+}
+
+fn verified_resume(
+    replacement: &Client,
+    cert: &SessionDelegationCert,
+    key: [u8; 32],
+) -> VerifiedResume {
+    let certificate = hex::encode(cert.encode());
+    let query = ResumeRequest {
+        world_wire_id: cert.world_id,
+        actor_pubkey: cert.actor_id,
+        session_epoch: cert.session_epoch,
+        requested_session_epoch: cert.session_epoch,
+        nonce: 1u64.into(),
+    };
+    let raw = serde_json::to_vec(
+        &sign_read_request(ControlKind::Resume.path(), query, &hex::encode(key)).unwrap(),
+    )
+    .unwrap();
+    let get = format!(
+        "GET /v1/sessions/resume HTTP/1.1\r\nHost: localhost\r\nX-Oasis7-Session-Certificate: {certificate}\r\nX-Oasis7-Signed-Request: {}\r\n\r\n",
+        hex::encode(&raw)
+    );
+    let expected = ExpectedResponse::new(
+        ControlKind::Resume,
+        replacement.world.clone(),
+        hex::encode(SigningKey::from_bytes(&[68; 32]).verifying_key().to_bytes()),
+        &raw,
+    )
+    .unwrap();
+    verify_response(&expected, &replacement.response(get.as_bytes()))
+        .unwrap()
+        .into_resume(cert.actor_id, cert.session_epoch)
+        .unwrap()
 }

@@ -13,7 +13,8 @@ use std::mem::size_of;
 /// that this owner came from semantic replay of the same durable originals.
 /// The root digest and WAL tip alone don't establish how the owner was restored.
 pub struct StageS1SessionAuthorityLoan<'a> {
-    _roots: &'a RootSetV1,
+    roots: &'a oasis7_proto::memory_budget::ReservedValue<RootSetV1>,
+    world: &'a crate::World,
     tip: &'a QualifiedIntentTip,
     parent_root_digest: [u8; 32],
     actor: [u8; 32],
@@ -21,6 +22,20 @@ pub struct StageS1SessionAuthorityLoan<'a> {
 }
 
 impl StageS1SessionAuthorityLoan<'_> {
+    /// Check the master of this exact writer loan only on fresh registrations.
+    /// Historical originals do not depend on continuing master eligibility.
+    // dark: #8601
+    pub fn registration_master_eligible<C: FnMut() -> bool>(
+        &self,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<bool, crate::stage_s1::host_contract::HostAdmissionError> {
+        if !self.roots.uses_budget(ctx.memory_budget()) {
+            return Err(crate::stage_s1::host_contract::HostAdmissionError::RecoveryRequired);
+        }
+        self.world
+            .stage_s1_registration_master_eligible(self.actor, ctx)
+    }
+
     pub fn tip(&self) -> &QualifiedIntentTip {
         self.tip
     }
@@ -86,7 +101,8 @@ impl<R> PagedActionWorld<R> {
                 None => None,
             };
             Ok(StageS1SessionAuthorityLoan {
-                _roots: roots,
+                roots,
+                world,
                 tip,
                 parent_root_digest,
                 actor,

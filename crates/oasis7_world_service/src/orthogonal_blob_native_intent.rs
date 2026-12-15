@@ -3,9 +3,12 @@ use super::*;
 use crate::orthogonal_auth::AuthorizedResume;
 use crate::orthogonal_blob::BlobError;
 use oasis7_cas::verified_retention::VerifiedAssetScope;
+use oasis7_client_api::orthogonal_control::MAX_CONTROL_BYTES;
 use oasis7_proto::{
     memory_budget::ReservedValue,
-    orthogonal_intent::{IntentEnvelope, MAX_INTENT_BYTES, SessionDelegationCert},
+    orthogonal_intent::{
+        IntentEnvelope, MAX_INTENT_BYTES, SessionDelegationCert, SessionRevocation,
+    },
 };
 use oasis7_runtime::stage_s1::host_contract::SessionAuthorityView;
 
@@ -13,6 +16,10 @@ use oasis7_runtime::stage_s1::host_contract::SessionAuthorityView;
 pub enum NativeControl<'a> {
     Resume(&'a AuthorizedResume<'a>),
     Intent(AuthorizedIntent<'a>),
+    /// Original master-signed delegation bytes and this World’s CAS scope.
+    Register(&'a [u8], &'a VerifiedAssetScope),
+    /// Original master-signed revocation bytes and this World’s CAS scope.
+    Revoke(&'a [u8], &'a VerifiedAssetScope),
 }
 
 /// Transport authentication only. No spend, durable receipt or execution right.
@@ -50,7 +57,68 @@ impl ControlHandler<'_> {
     }
 }
 
+// The fixed L0 binary codecs include the original signatures.
+const DELEGATION_BYTES: usize = 208;
+const REVOCATION_BYTES: usize = 128;
+
 impl<C: CurrentWorld> BlobDataHttp<'_, C> {
+    pub(super) fn prepare_session_write(
+        &self,
+        input: &mut impl read::H1Carrier,
+        head: Head,
+        cors: &CorsHeaders<'_>,
+        handler: ControlHandler<'_>,
+    ) -> Result<ReservedValue<Vec<u8>>> {
+        let ControlHandler::Both(handle) = handler else {
+            return Err(404);
+        };
+        if head.method != read::BlobMethod::Post {
+            return Err(405);
+        }
+        let length = head.fields.content_length()?;
+        let register = head.route == read::BlobRoute::Register;
+        if length > MAX_CONTROL_BYTES as u64 {
+            return Err(413);
+        }
+        let width = if register {
+            DELEGATION_BYTES
+        } else {
+            REVOCATION_BYTES
+        };
+        if length != width as u64
+            || cors.has_origin()
+            || head.fields.has_certificate
+            || head.fields.has_signed_request
+            || head.fields.has_upload_token()
+        {
+            return Err(400);
+        }
+        if !head
+            .fields
+            .matches_content_type(read::NativeContentType::OctetStream)
+        {
+            return Err(415);
+        }
+        let mut backing = [0; DELEGATION_BYTES];
+        let original = &mut backing[..width];
+        input.read_exact(original).map_err(|_| 408_u16)?;
+        input.check_end()?;
+        // Decode only the wire shape here. The Host checks the original
+        // master's signature and decides current authority.
+        let scope = self.get.provider.intent_scope();
+        let request = if register {
+            SessionDelegationCert::decode(original).map_err(|_| 400_u16)?;
+            NativeControl::Register(original, scope)
+        } else {
+            SessionRevocation::decode(original).map_err(|_| 400_u16)?;
+            NativeControl::Revoke(original, scope)
+        };
+        self.get.control_reply(|body| {
+            input.remaining().map_err(|_| 408_u16)?;
+            handle(request, body)
+        })
+    }
+
     pub(super) fn prepare_intent(
         &self,
         input: &mut impl read::H1Carrier,

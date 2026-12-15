@@ -205,7 +205,10 @@ fn run(dir: &Path, commit: bool, _tls: bool) {
     };
     let mut work = AnchorRecoveryWork {
         metadata_ops: 4096,
-        frames: 32,
+        // The TLS tail may scan 4 + 4 + 5 + 5 more committed frames for
+        // registration redelivery, resume, revocation redelivery, and the
+        // historical registration read after revocation.
+        frames: if _tls { 32 + 18 } else { 32 },
         bytes: 32 << 20,
     };
     let mut host = if commit {
@@ -214,7 +217,8 @@ fn run(dir: &Path, commit: bool, _tls: bool) {
         let host =
             FactoryHost::recover(&wal, &lock, world, pages, &mut work, profile, &mut ctx).unwrap();
         assert_eq!(
-            work.frames, 30,
+            work.frames,
+            if _tls { 48 } else { 30 },
             "one recovery pass over two physical frames"
         );
         host
@@ -313,7 +317,14 @@ fn run(dir: &Path, commit: bool, _tls: bool) {
     #[cfg(target_os = "linux")]
     if _tls {
         tls_crash::serve_paged(dir, &mut host, &profile, false, &mut work, limits, &mut ctx);
-        assert_eq!(host.runtime.roots().height, 3);
+        verify_tls_authority_wal(
+            dir,
+            &mut host,
+            &certificate,
+            initial.state.time,
+            limits,
+            &mut ctx,
+        );
         return;
     }
     for _ in 0..2 {
@@ -331,4 +342,106 @@ fn run(dir: &Path, commit: bool, _tls: bool) {
         host.redeliver(&request.encode().unwrap(), &mut work, limits, &mut ctx)
             .is_err()
     );
+}
+
+#[cfg(target_os = "linux")]
+fn verify_tls_authority_wal<C: FnMut() -> bool>(
+    dir: &Path,
+    host: &mut FactoryHost<'_>,
+    certificate: &SessionDelegationCert,
+    genesis_time: u64,
+    limits: StageS1OriginalLimits,
+    ctx: &mut ControlPageContext<'_, C>,
+) {
+    use oasis7_world_state::control_page_cbor::{
+        StageS1OriginalExpectation, StageS1OriginalReceipt,
+    };
+
+    let (successor, revocation) = tls_crash::successor_session(certificate);
+    let registration = successor.encode();
+    let revoked = revocation.encode();
+    let memory = ctx.memory_budget().clone();
+    let mut work = AnchorRecoveryWork {
+        metadata_ops: 256,
+        frames: 8,
+        bytes: 32 << 20,
+    };
+    let mut receipts = Vec::new();
+    let mut height = 0;
+    let expected_root = ctx.root_digest(host.runtime.roots()).unwrap();
+    host.owner
+        .writer
+        .scan_committed_linked(
+            &memory,
+            &mut work,
+            WalFence::Local(host.fence),
+            |frame, parent_ledger| {
+                height += 1;
+                assert_eq!(frame.tick, height);
+                let original = ctx
+                    .decode_stage_s1_original_record(
+                        &frame.payload,
+                        StageS1OriginalExpectation {
+                            tick: frame.tick,
+                            leader_epoch: frame.epoch,
+                            parent_ledger,
+                        },
+                        limits,
+                    )
+                    .unwrap();
+                let metadata = original.metadata();
+                if frame.tick >= 4 {
+                    let [operation] = metadata.operations else {
+                        panic!("one authority original")
+                    };
+                    let [event] = original.events() else {
+                        panic!("one authority event")
+                    };
+                    assert_eq!(event.time, genesis_time + 3);
+                    assert!(metadata.tail.is_empty());
+                    let receipt = match (&operation.receipt, frame.tick) {
+                        (StageS1OriginalReceipt::Register(receipt), 4) => {
+                            assert_eq!(operation.original, registration);
+                            receipt
+                        }
+                        (StageS1OriginalReceipt::Revoke(receipt), 5) => {
+                            assert_eq!(operation.original.as_slice(), revoked.as_slice());
+                            assert_eq!(
+                                *blake3::hash(metadata.next_roots).as_bytes(),
+                                expected_root
+                            );
+                            receipt
+                        }
+                        _ => panic!("authority WAL receipt"),
+                    };
+                    assert_eq!(
+                        ctx.canonical_sha256(event).unwrap().as_str(),
+                        hex::encode(receipt.receipt_hash)
+                    );
+                    receipts.push(receipt.clone());
+                }
+                Ok(metadata.ledger)
+            },
+        )
+        .unwrap();
+    assert_eq!(height, 5);
+    assert_eq!(host.owner.writer.last_tick(), 5);
+    assert_eq!(host.runtime.roots().height, 5);
+    let snapshot = host.runtime.snapshot(ctx, MAX).unwrap();
+    assert_eq!(snapshot.state.time, genesis_time + 3);
+    let row = snapshot
+        .capability_revocation_state
+        .session_delegations
+        .row(successor.actor_id)
+        .unwrap();
+    assert!(!row.active);
+    assert_eq!(row.active_epoch, 2);
+    assert_eq!(row.last_revocation_nonce, 1);
+    assert_eq!(row.certificate_bytes, registration);
+    assert_eq!(receipts.len(), 2);
+    fs::write(
+        dir.join("authority-wal"),
+        serde_cbor::to_vec(&receipts).unwrap(),
+    )
+    .unwrap();
 }

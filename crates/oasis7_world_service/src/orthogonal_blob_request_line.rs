@@ -1,7 +1,10 @@
 //! Native request line parser that retains only a bounded token and route.
 
 use super::is_lower_hex;
-use oasis7_client_api::{orthogonal_blob_upload::UPLOAD_PATH, orthogonal_control::PRESIGN_PATH};
+use oasis7_client_api::{
+    orthogonal_blob_upload::UPLOAD_PATH, orthogonal_control::PRESIGN_PATH,
+    orthogonal_response::ControlKind,
+};
 
 const READ_PREFIX: &[u8] = b"/v1/blobs/";
 const CID_HEX_BYTES: usize = 64;
@@ -33,6 +36,8 @@ pub(crate) enum BlobRoute {
     Upload,
     Resume,
     Intent,
+    Register,
+    Revoke,
     Other,
 }
 
@@ -49,6 +54,12 @@ impl BlobRoute {
         }
         if token == b"/v1/intents" {
             return Self::Intent;
+        }
+        if token == ControlKind::Register.path().as_bytes() {
+            return Self::Register;
+        }
+        if token == ControlKind::Revoke.path().as_bytes() {
+            return Self::Revoke;
         }
         match parse_cid(token) {
             Some(cid) => Self::Read(cid),

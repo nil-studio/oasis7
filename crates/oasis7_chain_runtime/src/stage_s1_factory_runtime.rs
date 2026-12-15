@@ -258,6 +258,124 @@ impl<'lock> FactoryHost<'lock> {
 
 #[cfg(target_os = "linux")]
 impl FactoryHost<'_> {
+    /// Submit one signed delegation original under the same writer that owns
+    /// the installed paged session state. Redelivery reads the physical receipt.
+    // dark: #8601
+    pub(super) fn submit_authority<C: FnMut() -> bool>(
+        &mut self,
+        original: oasis7_world_state::session_delegation::SessionAuthorityOriginal<'_>,
+        assets: &oasis7_cas::verified_retention::VerifiedAssetScope,
+        mut profile: FactoryProfile<'_>,
+        work: &mut AnchorRecoveryWork,
+        limits: StageS1OriginalLimits,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<oasis7_client_api::orthogonal_response::AuthorityOperation, HostAdmissionError>
+    {
+        use oasis7_runtime::PagedActionError;
+        use oasis7_runtime::stage_s1::anchored_writer::PreparedAppendError;
+        use oasis7_world_state::session_delegation::SessionAuthorityOriginal;
+
+        let parent = self
+            .owner
+            .qualify_intent_parent(WalFence::Local(self.fence), ctx)?;
+        let tip = *parent.append.tip();
+        if tip.tick() != self.runtime.roots().height {
+            return Err(HostAdmissionError::RecoveryRequired);
+        }
+        let (key, _) = super::history::authority_key(original, tip.world(), ctx)
+            .map_err(|error| super::PreflightError::Control(error).into_host())?
+            .ok_or(HostAdmissionError::Unauthorized(
+                "paged session authority wire",
+            ))?;
+        let current = self
+            .runtime
+            .lend_stage_s1_session_authority(&parent.append, key.actor, ctx)
+            .map_err(|error| match error {
+                PagedActionError::Page(error) => super::PreflightError::Control(error).into_host(),
+                _ => HostAdmissionError::RecoveryRequired,
+            })?;
+        let fresh = match original {
+            SessionAuthorityOriginal::Register(_) => {
+                current
+                    .view()
+                    .map_or(Some(0), |row| row.next_registration_epoch)
+                    == Some(key.epoch)
+            }
+            SessionAuthorityOriginal::Revoke(_) => current.view().is_some_and(|row| {
+                // Expiry alone must not prevent revocation of the installed epoch.
+                row.active_session_epoch == key.epoch
+                    && row.next_registration_epoch != Some(key.epoch)
+                    && key.epoch != u32::MAX
+                    && row
+                        .next_revocation_nonce
+                        .is_some_and(|minimum| key.sequence >= minimum)
+            }),
+        };
+        if !fresh {
+            return parent
+                .read_retained_authority_original(
+                    original,
+                    WalFence::Local(self.fence),
+                    work,
+                    limits,
+                    ctx,
+                )?
+                .map(|found| found.receipt().clone())
+                .ok_or(HostAdmissionError::Unauthorized(
+                    "no matching authority original",
+                ));
+        }
+
+        let tick = tip
+            .tick()
+            .checked_add(1)
+            .ok_or(HostAdmissionError::Invalid(
+                "paged session authority height",
+            ))?;
+        if let Some(window) = key.registration_window
+            && (!window.contains(&tick) || !current.registration_master_eligible(ctx)?)
+        {
+            return Err(HostAdmissionError::Unauthorized(
+                "paged session registration eligibility",
+            ));
+        }
+        profile.original = limits;
+        let receipts = self
+            .runtime
+            .prepare_stage_s1_authority_batch(
+                FactoryParent {
+                    append: parent.append,
+                    table: parent.watermarks,
+                    binding: parent.binding,
+                    fence: WalFence::Local(self.fence),
+                },
+                FactoryInput {
+                    authority: &[original],
+                    wires: &[],
+                    assets,
+                },
+                profile,
+                &mut self.pages,
+                ctx,
+            )
+            .map_err(|error| match error {
+                FactoryError::Runtime(PagedActionError::World(
+                    oasis7_runtime::WorldError::CapabilityAuthorizationDenied { .. },
+                )) => HostAdmissionError::Unauthorized("paged session authority refused"),
+                FactoryError::Runtime(PagedActionError::Page(error)) => {
+                    super::PreflightError::Control(error).into_host()
+                }
+                FactoryError::Append(PreparedAppendError::Rejected(error)) => {
+                    HostAdmissionError::Persistence(error)
+                }
+                _ => HostAdmissionError::RecoveryRequired,
+            })?;
+        match receipts.as_slice() {
+            [receipt] => Ok(receipt.clone()),
+            _ => Err(HostAdmissionError::RecoveryRequired),
+        }
+    }
+
     pub(super) fn submit_native<C: FnMut() -> bool>(
         &mut self,
         request: &oasis7_world_service::orthogonal_blob_data_http::AuthorizedIntent<'_>,
