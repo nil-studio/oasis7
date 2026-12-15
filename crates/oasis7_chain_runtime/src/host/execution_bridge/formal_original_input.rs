@@ -57,6 +57,33 @@ pub(crate) struct Match {
 pub(crate) struct ProposalClaim {
     pub id: u64,
     pub approved_hash: [u8; 64],
+    pub finality: Finality,
+}
+
+// An in-memory comparison key only. Lengths separate arbitrary signer IDs,
+// including IDs containing separators. Preserve order and duplicates.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Finality {
+    pub height: u64,
+    pub minimum: u16,
+    pub signers: [u8; 32],
+}
+
+pub(crate) fn signer_digest<'a, E>(
+    ids: impl Iterator<Item = &'a String>,
+    mut check: impl FnMut() -> Result<(), E>,
+) -> Result<[u8; 32], E> {
+    let mut hash = Sha256::new();
+    for id in ids {
+        check()?;
+        hash.update((id.len() as u64).to_be_bytes());
+        for chunk in id.as_bytes().chunks(8192) {
+            check()?;
+            hash.update(chunk);
+        }
+    }
+    check()?;
+    Ok(hash.finalize().into())
 }
 
 struct EncodedCertificate {
@@ -334,7 +361,11 @@ fn module_certificate(action: &Action) -> Option<&GovernanceFinalityCertificate>
     }
 }
 
-fn certificate_bytes(payload: &[u8], limit: usize) -> Read<Option<EncodedCertificate>> {
+fn certificate_bytes(
+    payload: &[u8],
+    limit: usize,
+    check: &impl Fn() -> Read<()>,
+) -> Read<Option<EncodedCertificate>> {
     let envelope = decode_consensus_action_payload_envelope(payload)
         .map_err(|_| invalid("action payload envelope"))?;
     oasis7_client_api::consensus_action_wire::validate_committed_payload_metadata_v1(&envelope)
@@ -367,6 +398,7 @@ fn certificate_bytes(payload: &[u8], limit: usize) -> Read<Option<EncodedCertifi
     if bytes.len() > limit {
         return Err(unavailable("certificate byte limit"));
     }
+    let signers = signer_digest(cert.signatures.keys(), check)?;
     let proposal = cert
         .manifest_hash
         .as_bytes()
@@ -375,6 +407,11 @@ fn certificate_bytes(payload: &[u8], limit: usize) -> Read<Option<EncodedCertifi
         .map(|approved_hash| ProposalClaim {
             id: cert.proposal_id,
             approved_hash,
+            finality: Finality {
+                height: cert.consensus_height,
+                minimum: cert.effective_min_unique_signers(),
+                signers,
+            },
         });
     Ok(Some(EncodedCertificate { bytes, proposal }))
 }
@@ -480,7 +517,7 @@ pub(crate) fn lookup(
         let _payload = query.preflight(Layer::Payload, &action.payload_cbor, &mut work, &check)?;
         check()?;
         let Some(EncodedCertificate { bytes, proposal }) =
-            certificate_bytes(&action.payload_cbor, query.certificate_bytes)?
+            certificate_bytes(&action.payload_cbor, query.certificate_bytes, &check)?
         else {
             continue;
         };

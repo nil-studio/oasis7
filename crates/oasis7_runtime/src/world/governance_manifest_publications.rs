@@ -127,7 +127,15 @@ pub fn collect(
     limits: Limits,
     check: impl FnMut() -> Result<(), String>,
 ) -> Result<Publications, Error> {
-    collect_interval::<false>(before, before_bytes, after, after_bytes, limits, check)
+    collect_interval::<false>(
+        before,
+        before_bytes,
+        after,
+        after_bytes,
+        limits,
+        check,
+        |_, _, _| Ok(()),
+    )
 }
 
 impl Publications {
@@ -145,7 +153,38 @@ impl Publications {
         limits: Limits,
         check: impl FnMut() -> Result<(), String>,
     ) -> Result<Self, Error> {
-        collect_interval::<true>(before, before_bytes, after, after_bytes, limits, check)
+        collect_interval::<true>(
+            before,
+            before_bytes,
+            after,
+            after_bytes,
+            limits,
+            check,
+            |_, _, _| Ok(()),
+        )
+    }
+
+    /// Observe bounded Applied fields in publication order during strict replay.
+    /// Observations are provisional until the entire interval succeeds. They
+    /// neither authenticate a certificate nor link an action to its effect.
+    pub fn collect_with_approval_details(
+        before: &VerifiedGovernanceHistorySnapshot,
+        before_bytes: &[u8],
+        after: &VerifiedGovernanceHistorySnapshot,
+        after_bytes: &[u8],
+        limits: Limits,
+        check: impl FnMut() -> Result<(), String>,
+        observe: impl FnMut(Option<u64>, Option<u16>, &[String]) -> Result<(), String>,
+    ) -> Result<Self, Error> {
+        collect_interval::<true>(
+            before,
+            before_bytes,
+            after,
+            after_bytes,
+            limits,
+            check,
+            observe,
+        )
     }
 }
 
@@ -156,6 +195,7 @@ fn collect_interval<const STRICT: bool>(
     after_bytes: &[u8],
     mut limits: Limits,
     mut check: impl FnMut() -> Result<(), String>,
+    mut observe: impl FnMut(Option<u64>, Option<u16>, &[String]) -> Result<(), String>,
 ) -> Result<Publications, Error> {
     check().map_err(Error::Budget)?;
     let from = parent(before)?;
@@ -287,7 +327,9 @@ fn collect_interval<const STRICT: bool>(
                 WorldEventBody::Governance(GovernanceEvent::Applied {
                     proposal_id,
                     manifest_hash,
-                    ..
+                    consensus_height,
+                    threshold,
+                    signer_node_ids,
                 }),
                 Some((manifest_event, hash)),
             ) => {
@@ -348,6 +390,7 @@ fn collect_interval<const STRICT: bool>(
                 if projected != hash {
                     return Err("proposal does not produce published manifest".into());
                 }
+                observe(*consensus_height, *threshold, signer_node_ids).map_err(Error::Budget)?;
                 changes.push(Publication {
                     proposal_id: *proposal_id,
                     manifest_event,
