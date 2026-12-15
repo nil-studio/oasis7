@@ -284,14 +284,21 @@ fn expired_queued_requests_skip_handlers_and_release_worker_capacity() {
         .expect("server address")
         .with(libp2p::multiaddr::Protocol::P2p(server.peer_id()));
     let (started_tx, started_rx) = mpsc::channel();
+    let (queued_admitted_tx, queued_admitted_rx) = mpsc::channel();
     let gate = Arc::new(ReleaseGate::default());
     let handler_gate = Arc::clone(&gate);
     let handler_count = Arc::clone(&started_slow_handlers);
     server
-        .register_handler(
+        .register_context_handler_with_admission(
             FETCH_COMMIT,
             Box::new(move |payload| {
-                if payload == b"slow" {
+                if payload == b"queued" {
+                    let _ = queued_admitted_tx.send(());
+                }
+                Ok(())
+            }),
+            Box::new(move |_, payload| {
+                if payload == b"slow" || payload == b"queued" {
                     handler_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     started_tx.send(()).expect("report slow handler start");
                     handler_gate.wait(Duration::from_secs(2));
@@ -339,7 +346,15 @@ fn expired_queued_requests_skip_handlers_and_release_worker_capacity() {
     let peer = server.peer_id();
     let queued_client = short_client.clone();
     let queued =
-        std::thread::spawn(move || queued_client.request_to_peer(FETCH_COMMIT, b"slow", peer));
+        std::thread::spawn(move || queued_client.request_to_peer(FETCH_COMMIT, b"queued", peer));
+
+    queued_admitted_rx
+        .recv_timeout(Duration::from_secs(2))
+        .expect("queued request admitted on server");
+    // Fence on the server's single-threaded runtime loop so ResponseWorkers::schedule has already
+    // stamped the queued job's 50ms monotonic deadline before we start our expiry bound.
+    let _ = server.listening_addrs();
+    let queued_scheduled_upper_bound = Instant::now();
 
     for request in slow_requests {
         request
@@ -351,8 +366,11 @@ fn expired_queued_requests_skip_handlers_and_release_worker_capacity() {
         .join()
         .expect("queued request thread")
         .expect_err("queued request must time out");
-    // Ensure server-side 50ms queue deadline has also elapsed past client-to-server TCP arrival skew.
-    std::thread::sleep(Duration::from_millis(30));
+    let remaining_server_deadline =
+        Duration::from_millis(55).saturating_sub(queued_scheduled_upper_bound.elapsed());
+    if !remaining_server_deadline.is_zero() {
+        std::thread::sleep(remaining_server_deadline);
+    }
     gate.release_all();
     assert_eq!(
         long_client
