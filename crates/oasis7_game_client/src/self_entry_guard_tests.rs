@@ -382,3 +382,160 @@ fn cli_self_entry_self_goal_and_self_dir_parsing_and_non_escalation() {
         "expected machine-seal fail-closed without stdin prompt, got: {missing_err}"
     );
 }
+
+#[test]
+fn self_entry_and_self_goal_bounded_poll_advance_pending_stages_and_respect_budget() {
+    use super::poll::{SelfPollBudget, poll_pending_self_goal, poll_pending_stages};
+    use crate::entry_owner_client::EntryOwnerProgress;
+
+    let budget = SelfPollBudget {
+        max_polls_per_stage: 3,
+        max_stage_wait: Duration::from_secs(2),
+        max_total_wait: Duration::from_secs(5),
+        initial_backoff: Duration::from_millis(1),
+        max_backoff: Duration::from_millis(2),
+    };
+
+    // Multi-stage progression resets per-stage budget and converges in one shot.
+    let mut seq = [
+        json!({"stage": "participant", "state": "pending"}),
+        json!({"stage": "participant", "state": "pending"}),
+        json!({"stage": "starter", "state": "pending"}),
+        json!({"stage": "complete", "state": "confirmed"}),
+    ]
+    .into_iter();
+    let result = poll_pending_stages(budget, || Ok(seq.next().unwrap())).unwrap();
+    assert_eq!(result["stage"].as_str(), Some("complete"));
+    assert_eq!(result["state"].as_str(), Some("confirmed"));
+
+    // A stage stuck in pending stops cleanly once max_polls_per_stage is reached.
+    let mut calls = 0usize;
+    let stuck = poll_pending_stages(budget, || {
+        calls += 1;
+        Ok(json!({"stage": "delegation", "state": "pending"}))
+    })
+    .unwrap();
+    assert_eq!(calls, 3);
+    assert_eq!(stuck["stage"].as_str(), Some("delegation"));
+    assert_eq!(stuck["state"].as_str(), Some("pending"));
+
+    // self-goal bounded polling retries pending -> confirmed.
+    let mut goal_calls = 0usize;
+    let progress = poll_pending_self_goal(budget, || {
+        goal_calls += 1;
+        Ok(EntryOwnerProgress {
+            stage: "game_goal_publish/v1".into(),
+            operation_id: "pub-op-1".into(),
+            state: if goal_calls < 2 {
+                "pending".into()
+            } else {
+                "confirmed".into()
+            },
+            next_action: if goal_calls < 2 {
+                "query_original".into()
+            } else {
+                "complete".into()
+            },
+            resource_scope: "scope".into(),
+            payload_digest: "blake3:00".into(),
+            canonical_commit: None,
+            receipt_ref: None,
+        })
+    })
+    .unwrap();
+    assert_eq!(goal_calls, 2);
+    assert_eq!(progress.state, "confirmed");
+}
+
+#[test]
+fn open_self_owned_client_skips_entry_discovery_when_session_is_valid() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let seeded = seed_self_owned_dir("no-discovery-hot", &endpoint, true);
+
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let (path, _) = read_http(&mut stream);
+        assert!(
+            !path.ends_with("/entry/discovery"),
+            "valid-session open_self_owned_client must not hit /entry/discovery"
+        );
+        assert!(path.ends_with("/session"), "unexpected path: {path}");
+        write_http(
+            &mut stream,
+            200,
+            &json!({"api_version":2,"ok":true,"account":{"account_id":"acc-self-1"}}),
+            None,
+        );
+    });
+
+    let client = open_self_owned_client_with_test_loopback(&seeded.root.0, true).unwrap();
+    server.join().unwrap();
+    assert_eq!(client.public_key, seeded.executor_pk);
+}
+
+#[test]
+fn pending_self_goal_persists_and_blocks_mismatched_goal_until_settled() {
+    use super::poll::{
+        PendingSelfGoalV1, clear_pending_self_goal, load_pending_self_goal, save_pending_self_goal,
+    };
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let seeded = seed_self_owned_dir("pending-self-goal", &endpoint, true);
+    let service_pk = seeded.state.pin.world_service_public_key.clone();
+
+    let root_dir = private_storage::open_root(&seeded.root.0).unwrap();
+    assert_eq!(load_pending_self_goal(&root_dir).unwrap(), None);
+
+    let pending = PendingSelfGoalV1::new(
+        "prep-op-orig".into(),
+        "pub-op-orig".into(),
+        GoalContentV1 {
+            goal_text: "original pending self-goal".into(),
+        },
+    );
+    save_pending_self_goal(&root_dir, &pending).unwrap();
+    assert_eq!(load_pending_self_goal(&root_dir).unwrap(), Some(pending));
+
+    let server = thread::spawn(move || {
+        for _ in 0..2 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let (path, _) = read_http(&mut stream);
+            if path.ends_with("/entry/discovery") {
+                write_http(
+                    &mut stream,
+                    200,
+                    &discovery_json("world", "genesis", &service_pk, "1"),
+                    None,
+                );
+            } else if path.ends_with("/session") {
+                write_http(
+                    &mut stream,
+                    200,
+                    &json!({"api_version":2,"ok":true,"account":{"account_id":"acc-self-1"}}),
+                    None,
+                );
+            } else {
+                panic!("unexpected path: {path}");
+            }
+        }
+    });
+
+    let err = self_goal_with_test_loopback(
+        &seeded.root.0,
+        GoalContentV1 {
+            goal_text: "different competing goal".into(),
+        },
+        true,
+    )
+    .unwrap_err();
+    server.join().unwrap();
+    assert!(
+        err.contains("pending self-goal exists with different content"),
+        "expected mismatched pending self-goal rejection, got: {err}"
+    );
+
+    clear_pending_self_goal(&root_dir).unwrap();
+    assert_eq!(load_pending_self_goal(&root_dir).unwrap(), None);
+}

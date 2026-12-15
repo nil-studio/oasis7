@@ -35,6 +35,8 @@ use zeroize::Zeroizing;
 #[cfg(test)]
 #[path = "self_entry_guard_tests.rs"]
 mod guard_tests;
+#[path = "self_entry_poll.rs"]
+mod poll;
 #[cfg(test)]
 #[path = "self_entry_tests.rs"]
 mod tests;
@@ -400,7 +402,9 @@ fn self_entry_inner(
     let _lock = store.lock_workflow()?;
     verify_plan_matches_pin(&immutable.plan, &pin)?;
 
-    let progress = cold_entry::execution::execute(&store, &immutable, seal.as_bytes())?;
+    let progress = poll::poll_pending_stages(poll::SelfPollBudget::self_entry_default(), || {
+        cold_entry::execution::execute(&store, &immutable, seal.as_bytes())
+    })?;
     let stage = progress["stage"].as_str().unwrap_or("unknown").to_owned();
     let state_str = progress["state"].as_str().unwrap_or("unknown").to_owned();
     let next_action = progress["next_action"]
@@ -500,29 +504,51 @@ fn self_goal_inner(
     goal.validate().map_err(str::to_owned)?;
     let seal = machine_seal::load_existing(state_dir)?;
     let (orchestration, _lock, mut state) =
-        open_locked_self_state(state_dir, &seal, test_loopback)?;
+        open_locked_self_state(state_dir, &seal, test_loopback, true)?;
     ensure_valid_self_session_locked(state_dir, &orchestration, &mut state, &seal, test_loopback)?;
 
     // 1. Fail closed if any unsettled OperationStore write original exists.
     verify_zero_unsettled_write_originals(&state, &seal, test_loopback)?;
 
-    // 2. Prepare + publish via the self-owned OwnerControlStore.
+    // 2. Persist or idempotently resume pending self-goal operation IDs before network send.
+    let root_dir = private_storage::open_root(state_dir)?;
+    let (prepare_op, publish_op) = match poll::load_pending_self_goal(&root_dir)? {
+        Some(pending) => {
+            if pending.goal != goal {
+                return Err(
+                    "action_required: pending self-goal exists with different content; resume or settle original self-goal first"
+                        .into(),
+                );
+            }
+            (pending.prepare_operation_id, pending.publish_operation_id)
+        }
+        None => {
+            let prepare_op = cold_entry::random_operation()?;
+            let publish_op = cold_entry::random_operation()?;
+            let pending =
+                poll::PendingSelfGoalV1::new(prepare_op.clone(), publish_op.clone(), goal.clone());
+            poll::save_pending_self_goal(&root_dir, &pending)?;
+            (prepare_op, publish_op)
+        }
+    };
+
+    // 3. Prepare + publish via the self-owned OwnerControlStore with bounded pending polling.
     let participant =
         ParticipantClient::new(state.participant_config(test_loopback), seal.as_bytes())?;
-    let prepare_op = cold_entry::random_operation()?;
-    let publish_op = cold_entry::random_operation()?;
     participant.prepare_goal(
         &state.participant_operation_id,
         &state.active_login_operation_id,
         &prepare_op,
         goal.clone(),
     )?;
-    let progress = participant.publish_prepared_goal(
-        &state.participant_operation_id,
-        &state.active_login_operation_id,
-        &publish_op,
-        &prepare_op,
-    )?;
+    let progress = poll::poll_pending_self_goal(poll::SelfPollBudget::self_goal_default(), || {
+        participant.publish_prepared_goal(
+            &state.participant_operation_id,
+            &state.active_login_operation_id,
+            &publish_op,
+            &prepare_op,
+        )
+    })?;
     if progress.state != "confirmed" {
         return Ok(SelfGoalOutcome {
             stage: progress.stage,
@@ -533,7 +559,7 @@ fn self_goal_inner(
         });
     }
 
-    // 3. Verify canonical GameTaskFenceV1 & active goal content, then atomically update state.
+    // 4. Verify canonical GameTaskFenceV1 & active goal content, atomically update state, then clear pending record.
     let current = participant.current_owner(
         &state.participant_operation_id,
         &state.active_login_operation_id,
@@ -569,8 +595,8 @@ fn self_goal_inner(
     let new_fence = GameTaskFenceV1::from_control(&task);
     new_fence.validate()?;
     state.active_fence = new_fence.clone();
-    let root_dir = private_storage::open_root(state_dir)?;
     atomic_replace_private_json(&root_dir, SELF_STATE_FILE, &state)?;
+    poll::clear_pending_self_goal(&root_dir)?;
 
     Ok(SelfGoalOutcome {
         stage: "goal_publish".into(),
@@ -599,8 +625,11 @@ pub(crate) fn open_self_owned_client_with_test_loopback(
 
 fn open_self_owned_client_inner(state_dir: &Path, test_loopback: bool) -> Result<Client, String> {
     let seal = machine_seal::load_existing(state_dir)?;
+    // Skip redundant /entry/discovery on routine gameplay calls; signed world
+    // responses are cryptographically verified against the immutable pin, and
+    // live discovery is re-verified whenever auto-relogin triggers.
     let (orchestration, _lock, mut state) =
-        open_locked_self_state(state_dir, &seal, test_loopback)?;
+        open_locked_self_state(state_dir, &seal, test_loopback, false)?;
     ensure_valid_self_session_locked(state_dir, &orchestration, &mut state, &seal, test_loopback)?;
     Client::from_authenticated_config(state.executor_device_config(test_loopback), seal.as_bytes())
 }
@@ -609,11 +638,12 @@ fn open_locked_self_state(
     state_dir: &Path,
     seal: &machine_seal::MachineSeal,
     test_loopback: bool,
+    verify_live_discovery: bool,
 ) -> Result<(OwnerControlStore, std::fs::File, SelfOwnedState), String> {
     let orchestration_dir = state_dir.join("orchestration");
     let orchestration = OwnerControlStore::open(&orchestration_dir, seal.as_bytes())?;
     let lock = orchestration.lock_workflow()?;
-    let state = load_and_verify_state(state_dir, test_loopback)?;
+    let state = load_and_verify_state(state_dir, test_loopback, verify_live_discovery)?;
     if state.orchestration_directory != orchestration_dir {
         return Err("action_required: self-owned orchestration directory drift".into());
     }
@@ -630,17 +660,28 @@ pub fn load_self_owned_state(state_dir: &Path) -> Result<SelfOwnedState, String>
     Ok(state)
 }
 
-fn load_and_verify_state(state_dir: &Path, test_loopback: bool) -> Result<SelfOwnedState, String> {
+fn load_and_verify_state(
+    state_dir: &Path,
+    test_loopback: bool,
+    verify_live_discovery: bool,
+) -> Result<SelfOwnedState, String> {
     let root_dir = private_storage::open_root(state_dir)?;
     let pin: TrustPinV1 = read_private_json(&root_dir, TRUST_PIN_FILE)?;
     pin.validate(test_loopback)?;
-    let live = discover_trust_pin(&pin.endpoint, Some(&pin.audience), test_loopback)?;
-    if live != pin {
-        return Err("action_required: entry discovery drifted from immutable trust pin".into());
+    if verify_live_discovery {
+        verify_live_discovery_matches_pin(&pin, test_loopback)?;
     }
     let state: SelfOwnedState = read_private_json(&root_dir, SELF_STATE_FILE)?;
     state.validate_against_pin(&pin, test_loopback)?;
     Ok(state)
+}
+
+fn verify_live_discovery_matches_pin(pin: &TrustPinV1, test_loopback: bool) -> Result<(), String> {
+    let live = discover_trust_pin(&pin.endpoint, Some(&pin.audience), test_loopback)?;
+    if live != *pin {
+        return Err("action_required: entry discovery drifted from immutable trust pin".into());
+    }
+    Ok(())
 }
 
 fn ensure_valid_self_session_locked(
@@ -670,6 +711,7 @@ fn ensure_valid_self_session_locked(
             Ok(())
         }
         Err(err) if is_relogin_eligible(&err) => {
+            verify_live_discovery_matches_pin(&state.pin, test_loopback)?;
             let new_login_op = cold_entry::random_operation()?;
             let progress = identity.login(&new_login_op)?;
             if progress.state != "confirmed" {
