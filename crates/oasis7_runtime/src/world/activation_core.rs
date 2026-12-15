@@ -184,6 +184,22 @@ pub(super) fn id(text: &str) -> bool {
     (1..=256).contains(&text.len())
 }
 
+// Keep evidence mismatches distinct from control failure or cancellation.
+pub(super) fn require_original<T: Serialize, C: FnMut() -> bool>(
+    value: &T,
+    original: &[u8],
+    mismatch: &'static str,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<()> {
+    ctx.require_canonical_cbor(value, original)
+        .map_err(|error| match error {
+            oasis7_world_state::control_page_cbor::ControlPageError::Invalid(_) => {
+                Invalid(mismatch)
+            }
+            other => StageError::Control(other),
+        })
+}
+
 pub(super) fn decode<C: FnMut() -> bool>(
     bytes: &[u8],
     limit: usize,
@@ -234,8 +250,6 @@ pub(super) fn decode<C: FnMut() -> bool>(
         previous = Some(key);
     }
     ctx.charge_work(1, bytes.len() as u64)?;
-    if encode_canonical_cbor(&core).map_err(|_| Invalid("activation core encoding"))? != bytes {
-        return Err(Invalid("noncanonical activation core"));
-    }
+    require_original(&core, bytes, "noncanonical activation core", ctx)?;
     Ok(core)
 }

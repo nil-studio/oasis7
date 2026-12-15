@@ -418,6 +418,17 @@ impl<'a, C: FnMut() -> bool> ControlPageContext<'a, C> {
             .ok_or(ValueTreeError::ResourceLimited("control operations"))?;
         Ok(())
     }
+    /// Require the complete canonical encoding under this context's remaining
+    /// work, scratch reservations and cancellation. A mismatch poisons the
+    /// context. The caller still owns and bounds the source and original.
+    pub fn require_canonical_cbor<T: Serialize>(
+        &mut self,
+        value: &T,
+        original: &[u8],
+    ) -> Result<()> {
+        self.run(|ctx| compare(ctx, value, original))
+    }
+
     /// One continuous operation boundary. Errors and panic latch this context;
     /// this does not mint an execution parent, reset work, or seal a transaction.
     pub fn contribute<T, E: From<ControlPageError>>(
