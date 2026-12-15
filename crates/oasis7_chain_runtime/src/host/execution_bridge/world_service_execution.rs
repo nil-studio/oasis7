@@ -73,34 +73,29 @@ pub(super) fn apply_intents(
         let mut candidate = world.clone();
         let mut runtime_action_id = None;
         let mut rejected_cognition = None;
-        let applied = match request.signed_payload.clone() {
+        let applied = match &request.signed_payload {
             WorldServicePayloadV1::GameStarterClaim(signed)=>{
                 let binding=candidate.current_cognition_runtime_binding().map_err(|e|format!("{e:?}"))?;
-                candidate.apply_game_starter_claim(&signed,&binding.branch_id,binding.reorg_epoch).map(|(receipt,id)|{runtime_action_id=id;receipt})
+                candidate.apply_game_starter_claim(signed,&binding.branch_id,binding.reorg_epoch).map(|(receipt,id)|{runtime_action_id=id;receipt})
             }
             WorldServicePayloadV1::GameParticipantRegister { owner, admission } => {
                 let binding = candidate.current_cognition_runtime_binding().map_err(|e| format!("{e:?}"))?;
-                candidate.apply_participant_registration(&owner, &admission, &binding.branch_id, binding.reorg_epoch)
+                candidate.apply_participant_registration(owner, admission, &binding.branch_id, binding.reorg_epoch)
                     .and_then(|receipt| serde_json::to_value(receipt).map_err(|e| e.to_string()))
             }
             WorldServicePayloadV1::GameNativeDelegation(signed) => {
                 candidate.apply_native_delegation_control(
-                    &signed,
+                    signed,
                     staged.iter().map(|entry: &StagedResult| &entry.result),
                 )
             }
-            WorldServicePayloadV1::GameExecutorControl(_) => {
+            WorldServicePayloadV1::GameExecutorControl(signed) => {
                 oasis7_world_service::game_task::prepare_executor_control(
                     &candidate,
                     &request,
                     staged.iter().map(|entry: &StagedResult| &entry.result),
                 )
                 .and_then(|receipt| {
-                    let WorldServicePayloadV1::GameExecutorControl(signed) =
-                        &request.signed_payload
-                    else {
-                        unreachable!()
-                    };
                     oasis7_world_service::game_task::retire_task_contexts(
                         &mut candidate,
                         &signed.request.fence.agent_id,
@@ -112,7 +107,7 @@ pub(super) fn apply_intents(
                     Ok(receipt)
                 })
             }
-            WorldServicePayloadV1::GameGoalPublish(_) => {
+            WorldServicePayloadV1::GameGoalPublish(signed) => {
                 oasis7_world_service::game_task::prepare_publish(
                     &candidate,
                     &request,
@@ -120,10 +115,6 @@ pub(super) fn apply_intents(
                     context.height,
                 )
                 .and_then(|receipt| {
-                    let WorldServicePayloadV1::GameGoalPublish(signed) = &request.signed_payload
-                    else {
-                        unreachable!()
-                    };
                     oasis7_world_service::game_task::retire_task_contexts(
                         &mut candidate,
                         &signed.request.agent_id,
@@ -143,7 +134,7 @@ pub(super) fn apply_intents(
                 )
             }
             WorldServicePayloadV1::GameplayJson(bytes) => {
-                gameplay::authenticated_action_with_origin(&candidate, &bytes).and_then(
+                gameplay::authenticated_action_with_origin(&candidate, bytes).and_then(
                     |(action, submission)| {
                         let id = if let Some(submission) = submission {
                             let committed = context
@@ -185,7 +176,7 @@ pub(super) fn apply_intents(
                 )
             }
             WorldServicePayloadV1::SafeAlternative(signed) => {
-                candidate.apply_authenticated_safe_alternative(&signed)
+                candidate.apply_authenticated_safe_alternative(signed)
             }
             WorldServicePayloadV1::AgentChat(request) => {
                 let proof = request
@@ -199,7 +190,7 @@ pub(super) fn apply_intents(
                 if staged_nonce_consumed {
                     Err("canonical chat nonce did not advance within block".into())
                 } else {
-                    candidate.apply_authenticated_agent_chat(&request)
+                    candidate.apply_authenticated_agent_chat(request)
                 }
             }
             WorldServicePayloadV1::Cognition(signed) => {
@@ -212,7 +203,7 @@ pub(super) fn apply_intents(
                     None,
                 );
                 match candidate.commit_authenticated_cognition_disposition_staged(
-                    signed,
+                    signed.clone(),
                     &staged
                         .iter()
                         .map(|entry: &StagedResult| entry.result.clone())
@@ -228,14 +219,14 @@ pub(super) fn apply_intents(
                 }
             }
             WorldServicePayloadV1::FeedbackAck(signed) => {
-                candidate.apply_authenticated_feedback_ack(signed)
+                candidate.apply_authenticated_feedback_ack(signed.clone())
             }
             WorldServicePayloadV1::Delegation(signed) => candidate
-                .apply_agent_signer_delegation(&signed)
+                .apply_agent_signer_delegation(signed)
                 .map(|()| serde_json::json!({"delegation": signed.request})),
             WorldServicePayloadV1::Scheduler(signed) => candidate
                 .apply_authenticated_scheduler_staged(
-                    signed,
+                    signed.clone(),
                     &staged
                         .iter()
                         .map(|entry: &StagedResult| entry.result.clone())
