@@ -445,6 +445,33 @@ impl Graph {
         let callback = format!("default_{field}");
         let getter = format!("lease_quote_{field}_default_v1");
         let exported = format!("oasis7_agent_api::legacy_economy::{getter}");
+        self.verify_borrowed_text_default(file, &callback, &getter, constant, &exported)
+    }
+
+    pub fn verify_provider_text_default(&self, file: &Path, field: &str) -> Result<String, String> {
+        if file != Path::new("crates/oasis7_agent_api/src/provider.rs") {
+            return Err("unexpected provider default owner".into());
+        }
+        let constant = match field {
+            "observation_schema_version" => "DEFAULT_PROVIDER_OBSERVATION_SCHEMA_VERSION",
+            "action_schema_version" => "DEFAULT_PROVIDER_ACTION_SCHEMA_VERSION",
+            _ => return Err("unknown provider default field".into()),
+        };
+        let callback = format!("default_{field}");
+        let getter = format!("provider_{field}_default_v1");
+        let exported = format!("oasis7_agent_api::{getter}");
+        self.verify_borrowed_text_default(file, &callback, &getter, constant, &exported)
+    }
+
+    fn verify_borrowed_text_default(
+        &self,
+        file: &Path,
+        callback: &str,
+        getter: &str,
+        constant: &str,
+        exported: &str,
+    ) -> Result<String, String> {
+        self.verify_function(file, callback)?;
         let module = self.file_module(file)?;
         let outlet = self.file_module(Path::new(
             "crates/oasis7_client_api/src/action_seed/legacy_correlation_seed.rs",
@@ -459,8 +486,8 @@ impl Graph {
                 })
                 .ok_or_else(|| format!("missing quote default {name}"))
         };
-        let original = get_fn(&callback)?;
-        let borrowed = get_fn(&getter)?;
+        let original = get_fn(callback)?;
+        let borrowed = get_fn(getter)?;
         let callback_ident = &original.sig.ident;
         let getter_ident = &borrowed.sig.ident;
         let constant_ident = syn::Ident::new(constant, proc_macro2::Span::call_site());
@@ -481,7 +508,7 @@ impl Graph {
                 || actual.block.to_token_stream().to_string()
                     != expected.block.to_token_stream().to_string()
             {
-                return Err(format!("quote default source changed: {field}"));
+                return Err(format!("borrowed text default source changed: {callback}"));
             }
         }
         let actual = self.resolve(
@@ -489,7 +516,7 @@ impl Graph {
             &exported.split("::").map(str::to_owned).collect::<Vec<_>>(),
             &mut BTreeSet::new(),
         )?;
-        let local = self.resolve(&module, std::slice::from_ref(&getter), &mut BTreeSet::new())?;
+        let local = self.resolve(&module, &[getter.to_owned()], &mut BTreeSet::new())?;
         if actual != local {
             return Err("quote default getter redirected".into());
         }
@@ -506,6 +533,6 @@ impl Graph {
         {
             return Err("quote default must be literal borrowed text".into());
         }
-        Ok(exported)
+        Ok(exported.to_owned())
     }
 }

@@ -309,3 +309,31 @@ pub fn verify_current_intent<C: FnMut() -> bool>(
     // outcome, so its sequence is durably consumed exactly once under the writer.
     Ok(refs)
 }
+
+/// Canonical transport precheck. No World reference or copy escapes this loan.
+/// A writer must still authenticate again at its own qualified parent.
+// dark: #8601
+pub struct SessionReader<'a> {
+    world: &'a crate::World,
+    tick: u64,
+}
+impl<'a> SessionReader<'a> {
+    pub fn at_host_tick(world: &'a crate::World, tick: u64) -> Self {
+        Self { world, tick }
+    }
+    pub fn identity(&self) -> (&str, Option<&str>) {
+        let manifest = self.world.chain_resource_manifest();
+        (&manifest.world_id, manifest.genesis_ref.as_deref())
+    }
+    pub fn tick(&self) -> u64 {
+        self.tick
+    }
+    pub fn view(
+        &self,
+        world: [u8; 16],
+        actor: [u8; 32],
+    ) -> Result<Option<SessionAuthorityView>, crate::WorldError> {
+        self.world
+            .stage_s1_session_authority(world, actor, self.tick)
+    }
+}

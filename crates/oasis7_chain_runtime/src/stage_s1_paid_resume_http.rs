@@ -18,7 +18,7 @@ use std::{cell::RefCell, time::Duration};
 
 // dark: #8601
 pub(in super::super) struct ResumeOwner<'host, 'lock>(
-    RefCell<&'host mut PaidGameplayHost<'lock>>,
+    RefCell<SessionHost<'host, 'lock>>,
     BlobProvider,
 );
 
@@ -30,22 +30,34 @@ impl<'host, 'lock> ResumeOwner<'host, 'lock> {
         proof: Recovery<impl IntoIterator<Item = BlobDescriptor>>,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Self, HostAdmissionError> {
-        if !host.roots.uses_budget(ctx.memory_budget()) {
+        Self::recover_for(SessionHost::Hot(host), store, proof, ctx)
+    }
+    // dark: #8601
+    pub(in super::super) fn recover_paged<C: FnMut() -> bool>(
+        host: &'host mut super::super::factory_runtime::FactoryHost<'lock>,
+        profile: &'host dyn Fn() -> oasis7_runtime::stage_s1_batch::FactoryProfile<'host>,
+        store: LocalCasStore,
+        proof: Recovery<impl IntoIterator<Item = BlobDescriptor>>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Self, HostAdmissionError> {
+        Self::recover_for(SessionHost::Paged(host, profile), store, proof, ctx)
+    }
+    fn recover_for<C: FnMut() -> bool>(
+        host: SessionHost<'host, 'lock>,
+        store: LocalCasStore,
+        proof: Recovery<impl IntoIterator<Item = BlobDescriptor>>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Self, HostAdmissionError> {
+        if !host.uses_budget(ctx.memory_budget()) {
             return Err(HostAdmissionError::RecoveryRequired);
         }
-        let tick = host.owner.writer.last_tick();
-        let world = host
-            .world
-            .as_deref()
-            .ok_or(HostAdmissionError::RecoveryRequired)?;
-        let identity = WorldAuthority::at_host_tick(world, tick)
-            .map_err(persistence)?
-            .identity()
-            .clone();
+        let current = host.authority()?;
+        let tick = current.tick();
+        let identity = current.identity().clone();
         // The recovery owner supplies the full durable asset closure.
         // Never relabel an older closure with the latest Host checkpoint.
         if proof.checkpoint.commit_tick != tick
-            || proof.checkpoint.root_digest != ctx.root_digest(&host.roots).map_err(persistence)?
+            || proof.checkpoint.root_digest != ctx.root_digest(host.roots()).map_err(persistence)?
         {
             return Err(HostAdmissionError::RecoveryRequired);
         }
@@ -70,9 +82,7 @@ impl CurrentWorld for ResumeOwner<'_, '_> {
             .0
             .try_borrow()
             .map_err(|_| BlobError::AdmissionExpired)?;
-        let world = host.world.as_deref().ok_or(BlobError::AdmissionExpired)?;
-        let current = WorldAuthority::at_host_tick(world, host.owner.writer.last_tick())
-            .map_err(BlobError::Stream)?;
+        let current = host.authority().map_err(|_| BlobError::AdmissionExpired)?;
         read(&current)
     }
 }
@@ -148,7 +158,7 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
             ControlKind, ControlResult, ExpectedResponse, MAX_RESPONSE_BYTES, sign_response,
         };
         let mut host = self.owner.0.try_borrow_mut().map_err(|_| 503_u16)?;
-        if !host.roots.uses_budget(ctx.memory_budget()) || body.len() != MAX_RESPONSE_BYTES {
+        if !host.uses_budget(ctx.memory_budget()) || body.len() != MAX_RESPONSE_BYTES {
             return Err(503);
         }
         // Prepay the fixed receipt, canonical signing and strict self-check
@@ -159,9 +169,7 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
             .map_err(|_| 429_u16)?;
         ctx.charge_work(65536, (4 * MAX_RESPONSE_BYTES) as u64)
             .map_err(|_| 503_u16)?;
-        let world = host.world.as_deref().ok_or(503_u16)?;
-        let authority = WorldAuthority::at_host_tick(world, host.owner.writer.last_tick())
-            .map_err(|_| 503_u16)?;
+        let authority = host.authority().map_err(|_| 503_u16)?;
         let expected = ExpectedResponse::new(
             ControlKind::Intent,
             authority.identity().clone(),
@@ -169,23 +177,21 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
             request.original(),
         )
         .map_err(|_| 503_u16)?;
-        let receipt = host
-            .submit_with_durability_probe(
+        let receipt = match &mut *host {
+            SessionHost::Hot(h) => h.submit_with_durability_probe(
                 PaidSubmission::Native(&request),
                 work,
                 limits,
                 ctx,
                 #[cfg(test)]
                 |_, _| {},
-            )
-            .map_err(intent_status)?;
-        let height = host.owner.writer.last_tick();
-        if height != host.owner.watermarks.binding.tick
-            || height != host.roots.height
-            || host.world.is_none()
-        {
-            return Err(503);
+            ),
+            SessionHost::Paged(h, profile) => {
+                h.submit_native(&request, profile(), work, limits, ctx)
+            }
         }
+        .map_err(intent_status)?;
+        let height = host.authority().map_err(|_| 503_u16)?.tick();
         let signed = sign_response(
             &expected,
             height,
@@ -212,7 +218,7 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<usize, u16> {
         let mut host = self.owner.0.try_borrow_mut().map_err(|_| 503_u16)?;
-        if !host.roots.uses_budget(ctx.memory_budget()) {
+        if !host.uses_budget(ctx.memory_budget()) {
             return Err(503);
         }
         host.write_signed_resume(

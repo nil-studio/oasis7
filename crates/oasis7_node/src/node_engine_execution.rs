@@ -1,5 +1,6 @@
 //! Typed local execution outcome and exact retained qualified replay.
 use super::*;
+use std::borrow::Cow;
 
 impl PosNodeEngine {
     pub(super) fn apply_committed_execution(
@@ -14,7 +15,7 @@ impl PosNodeEngine {
             node_id,
             world_id,
             now_ms,
-            decision,
+            Cow::Borrowed(decision),
             execution_hook,
             None,
             None,
@@ -30,7 +31,7 @@ impl PosNodeEngine {
         node_id: &str,
         world_id: &str,
         now_ms: i64,
-        decision: &PosDecision,
+        mut decision: Cow<'_, PosDecision>,
         execution_hook: Option<&mut dyn NodeExecutionHook>,
         expected_execution_block_hash: Option<&str>,
         expected_execution_state_root: Option<&str>,
@@ -70,7 +71,10 @@ impl PosNodeEngine {
             epoch: decision.epoch,
             node_block_hash: decision.block_hash.clone(),
             action_root: decision.action_root.clone(),
-            committed_actions: decision.committed_actions.clone(),
+            committed_actions: match &mut decision {
+                Cow::Borrowed(decision) => decision.committed_actions.clone(),
+                Cow::Owned(decision) => std::mem::take(&mut decision.committed_actions),
+            },
             committed_at_unix_ms: now_ms,
         };
         if guarded
@@ -82,10 +86,10 @@ impl PosNodeEngine {
                 reason: "guarded engineering execution requires an original local decision".into(),
             });
         }
-        if guarded && decision.height > self.last_execution_height {
+        let context = if guarded && decision.height > self.last_execution_height {
             let continuation = NodeLocalExecutionContinuation {
                 schema_version: 1,
-                context: context.clone(),
+                context,
                 predecessor_committed_height: self.committed_height,
                 predecessor_node_block_hash: self.last_committed_block_hash.clone(),
                 predecessor_execution_height: self.last_execution_height,
@@ -102,7 +106,10 @@ impl PosNodeEngine {
             execution_hook
                 .prepare_local_continuation(&continuation)
                 .map_err(|reason| NodeError::Execution { reason })?;
-        }
+            continuation.context
+        } else {
+            context
+        };
         let result = match execution_hook.on_commit_outcome_with_expected(
             context,
             expected_execution_block_hash,
