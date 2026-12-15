@@ -316,7 +316,7 @@ fn from_paths(
         .start()
         .map_err(|_| "header Node actual startup recovery rejected")?;
     let result = if serve {
-        serve_until_shutdown(&runtime, &actions, shutdown, status_listener.as_ref())
+        serve_until_shutdown(&runtime, actions, shutdown, status_listener.as_ref())
     } else {
         submit_and_wait(
             &runtime,
@@ -335,7 +335,7 @@ fn from_paths(
 
 fn serve_until_shutdown(
     runtime: &NodeRuntime,
-    actions: &[oasis7_node::NodeConsensusAction],
+    actions: Vec<oasis7_node::NodeConsensusAction>,
     shutdown: Option<Arc<AtomicBool>>,
     status_listener: Option<&status::Listener>,
 ) -> Result<Report, String> {
@@ -351,7 +351,7 @@ fn serve_until_shutdown(
     };
     for action in actions {
         runtime
-            .submit_consensus_action_payload(action.action_id, action.payload_cbor.clone())
+            .submit_consensus_action_payload(action.action_id, action.payload_cbor)
             .map_err(|_| "header Node private action admission rejected")?;
     }
     let signal = runtime.committed_action_batches_handle();
@@ -530,6 +530,28 @@ fn prepare(config: &Config) -> Result<Prepared, String> {
     })
 }
 
+// Keep all original identities available even after an earlier receipt.
+// Recovery batches can be unrelated, repeated, or partially overlapping.
+fn record_requested_batch(
+    requested: &[oasis7_node::NodeConsensusAction],
+    remaining: &mut Vec<&oasis7_node::NodeConsensusAction>,
+    committed: &[oasis7_node::NodeConsensusAction],
+) -> Result<bool, String> {
+    if committed.is_empty() {
+        return Ok(false);
+    }
+    if committed.iter().any(|actual| {
+        requested
+            .iter()
+            .any(|expected| expected.action_id == actual.action_id && expected != actual)
+    }) {
+        return Err("header Node committed identity conflicts with submitted private input".into());
+    }
+    let before = remaining.len();
+    remaining.retain(|action| !committed.contains(*action));
+    Ok(remaining.len() != before)
+}
+
 fn submit_and_wait(
     runtime: &NodeRuntime,
     actions: &[oasis7_node::NodeConsensusAction],
@@ -542,35 +564,14 @@ fn submit_and_wait(
             .submit_consensus_action_payload(action.action_id, action.payload_cbor.clone())
             .map_err(|_| "header Node private action admission rejected")?;
     }
-    let mut remaining = actions.to_vec();
+    let mut remaining: Vec<_> = actions.iter().collect();
     let mut receipts = Vec::new();
     let signal = runtime.committed_action_batches_handle();
     loop {
         for batch in runtime.drain_committed_action_batches() {
-            if batch.actions.is_empty() {
+            if !record_requested_batch(actions, &mut remaining, &batch.actions)? {
                 continue;
             }
-            if batch.actions.iter().any(|committed| {
-                actions.iter().any(|requested| {
-                    requested.action_id == committed.action_id && requested != committed
-                })
-            }) {
-                return Err(
-                    "header Node committed identity conflicts with submitted private input".into(),
-                );
-            }
-            // Recovery must finish an earlier original private reservation
-            // before this invocation can propose its newly submitted actions.
-            // Those unrelated batches are real results, but cannot complete
-            // any action in this invocation.
-            if !batch
-                .actions
-                .iter()
-                .any(|action| remaining.contains(action))
-            {
-                continue;
-            }
-            remaining.retain(|a| !batch.actions.contains(a));
             // The V3 worker emits this only after actual durable World install and
             // exact protected-provider applied confirmation. Never serialize actions.
             receipts.push(Receipt {
@@ -605,6 +606,26 @@ fn submit_and_wait(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn borrowed_receipts_ignore_replays_and_reject_conflicts_before_progress() {
+        let action = |id, byte| {
+            oasis7_node::NodeConsensusAction::from_payload(id, "player", vec![byte]).unwrap()
+        };
+        let requested = [action(1, 10), action(2, 20)];
+        let mut remaining: Vec<_> = requested.iter().collect();
+        assert!(!record_requested_batch(&requested, &mut remaining, &[action(3, 30)]).unwrap());
+        assert!(record_requested_batch(&requested, &mut remaining, &requested[..1]).unwrap());
+        assert!(!record_requested_batch(&requested, &mut remaining, &requested[..1]).unwrap());
+        assert!(
+            record_requested_batch(&requested, &mut remaining, &[action(2, 20), action(1, 99)])
+                .is_err()
+        );
+        assert_eq!(remaining.len(), 1);
+        assert!(std::ptr::eq(remaining[0], &requested[1]));
+        assert!(record_requested_batch(&requested, &mut remaining, &requested).unwrap());
+        assert!(remaining.is_empty());
+    }
+
     #[test]
     fn node_options_reject_ambiguous_or_relative_inputs_before_loading() {
         assert!(
