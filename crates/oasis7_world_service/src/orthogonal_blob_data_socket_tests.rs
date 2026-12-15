@@ -142,10 +142,11 @@ fn mixed_upload(case: UploadCase) {
         assert!(owner.accept().unwrap().is_none());
         assert_eq!(ninth.read(&mut [0; 1]).unwrap(), 0);
         assert_eq!(http.active_headers(), 8);
+        static TWO_CHUNK_DATA: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
         let data = if two_chunks {
-            (0..=262144)
-                .map(|index| (index % 251) as u8)
-                .collect::<Vec<_>>()
+            TWO_CHUNK_DATA
+                .get_or_init(|| (0..=262144).map(|index| (index % 251) as u8).collect())
+                .clone()
         } else {
             b"abc".to_vec()
         };

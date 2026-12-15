@@ -219,6 +219,7 @@ fn libp2p_replication_network_request_waits_for_delayed_bootstrap_connection() {
         ..Libp2pReplicationNetworkConfig::default()
     });
 
+    let (done_tx, done_rx) = std::sync::mpsc::sync_channel::<()>(1);
     let listener_thread = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(250));
         let listener = Libp2pReplicationNetwork::new(Libp2pReplicationNetworkConfig {
@@ -240,13 +241,16 @@ fn libp2p_replication_network_request_waits_for_delayed_bootstrap_connection() {
                 }),
             )
             .expect("register delayed listener handler");
-        std::thread::sleep(Duration::from_secs(3));
+        done_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("wait for delayed request completion");
     });
 
     let response = dialer
         .request("/aw/node/replication/ping", b"node")
         .expect("request should wait for delayed connection");
     assert_eq!(response, b"node-delayed".to_vec());
+    done_tx.send(()).expect("signal delayed listener shutdown");
 
     listener_thread
         .join()
@@ -1010,7 +1014,7 @@ fn libp2p_replication_network_caps_peer_request_by_remaining_budget() {
         .register_handler(
             "/aw/node/replication/slow",
             Box::new(|_payload| {
-                std::thread::sleep(Duration::from_millis(1_500));
+                std::thread::sleep(Duration::from_millis(600));
                 Ok(b"late".to_vec())
             }),
         )

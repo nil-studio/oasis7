@@ -175,7 +175,7 @@ fn native_stored_ack_uses_the_original_phase_through_the_socket_write() {
 fn data_http_nonce_history_expiry_does_not_extend_original_ticket_or_replay_collected_ack() {
     let f = Storage::with_extra(Fixture::new(), HTTP_DATA_ADMISSION_BYTES);
     let signer = SigningKey::from_bytes(&[31; 32]);
-    let http = service(&f, &signer, Duration::from_secs(3));
+    let http = service(&f, &signer, Duration::from_millis(120));
     let data = vec![8; 1024];
     let (req, raw, cert) = request(&f, &data, 1);
     let StorageResult::Upload(old) = verify(
@@ -190,7 +190,7 @@ fn data_http_nonce_history_expiry_does_not_extend_original_ticket_or_replay_coll
     };
     let (_, other, _) = request(&f, &vec![9; 1024], 1);
     assert!(exchange(&http, &presign(&other, &cert)).starts_with(b"HTTP/1.1 409 "));
-    std::thread::sleep(Duration::from_millis(3200));
+    std::thread::sleep(Duration::from_millis(200));
     let StorageResult::Upload(new) = verify(
         &f,
         &signer,
@@ -934,7 +934,7 @@ fn shared_get_lazily_reclaims_expired_pending_capacity_and_rejects_old_ticket() 
     let data = vec![83; 1024];
     f.upload(&data);
     let signer = SigningKey::from_bytes(&[31; 32]);
-    let http = service(&f, &signer, Duration::from_secs(3));
+    let http = service(&f, &signer, Duration::from_millis(120));
     let mut first = None;
     for nonce in 1..=16 {
         let bytes = vec![nonce as u8; 1024];
@@ -954,7 +954,7 @@ fn shared_get_lazily_reclaims_expired_pending_capacity_and_rejects_old_ticket() 
         }
     }
     assert!(exchange(&http, &get_wire(&f, &data)).starts_with(b"HTTP/1.1 429 "));
-    std::thread::sleep(Duration::from_millis(3200));
+    std::thread::sleep(Duration::from_millis(200));
     let response = exchange(&http, &get_wire(&f, &data));
     assert!(response.starts_with(b"HTTP/1.1 200 ") && response.ends_with(b"0\r\n\r\n"));
     let (raw, cert, ticket, bytes) = first.unwrap();
