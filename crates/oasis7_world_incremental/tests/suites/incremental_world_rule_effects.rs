@@ -132,12 +132,17 @@ impl Write for CancelOutput<'_> {
 
 #[test]
 fn rule_option_and_original_effects_have_separate_typed_cold_paths() {
+    exercise_rule_option_and_original_effects_cold_paths(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn rule_option_and_original_effects_have_separate_typed_cold_paths_zstd() {
+    exercise_rule_option_and_original_effects_cold_paths(&[PageCompression::Zstd]);
+}
+
+fn exercise_rule_option_and_original_effects_cold_paths(compressions: &[PageCompression]) {
     use WorldRuleEffectValueV1 as V;
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
     for &compression in compressions {
         let directory = Directory::new();
         let path = directory.0.join("pages");
