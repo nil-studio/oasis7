@@ -412,7 +412,10 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
     let (runtime, simulator, bootstrap, inputs) =
         super::super::driver_replicated_input::decode_committed_actions(&committed).unwrap();
     assert!(runtime.is_empty() && simulator.is_empty() && bootstrap.is_none());
+    assert_eq!(runtime.capacity(), 0);
+    assert_eq!(simulator.capacity(), 0);
     assert_eq!(inputs.len(), records.len());
+    assert_eq!(inputs.capacity(), records.len());
 
     // Use the historical decoder only as an oracle. The paid path consumes a
     // separate canonical encoding and never rewrites the committed payload.

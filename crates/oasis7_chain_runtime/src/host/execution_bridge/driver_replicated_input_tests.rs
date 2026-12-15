@@ -101,6 +101,10 @@ fn paid_simulator_catalog_matches_host_mixed_batch_and_retains_originals() {
         super::decode_committed_actions(&context).unwrap();
     assert_eq!(runtime.len(), 1);
     assert_eq!(simulator.len(), 3);
+    assert_eq!(runtime.capacity(), 1);
+    assert_eq!(intents.capacity(), 1);
+    // The third Simulator action is the last input. No fourth slot is needed.
+    assert_eq!(simulator.capacity(), 3);
     assert!(bootstrap.is_none());
     assert_eq!(intents.len(), 1);
     let mut expected = simulator.iter();
