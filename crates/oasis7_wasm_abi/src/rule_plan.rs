@@ -505,6 +505,54 @@ mod tests {
     }
 
     #[test]
+    fn canonical_plan_comparison_requires_the_exact_body() {
+        let plan = fixture_plan();
+        let mut bytes = encode_rule_plan_v1(&plan, BOUNDS).unwrap();
+        let exact = RuleWireBoundsV1 {
+            max_bytes: bytes.len(),
+            max_items: 62,
+        };
+        let matches = |body: &[u8]| rule_plan_encoding_matches_v1(&plan, body, exact);
+        assert_eq!(matches(&bytes), Ok(true));
+        for index in 0..bytes.len() {
+            assert_eq!(matches(&bytes[..index]), Ok(false));
+            bytes[index] ^= 1;
+            assert_eq!(matches(&bytes), Ok(false));
+            bytes[index] ^= 1;
+        }
+        bytes.push(0);
+        assert_eq!(matches(&bytes), Ok(false));
+    }
+
+    #[test]
+    fn canonical_plan_comparison_preserves_errors_after_mismatch() {
+        let mut plan = fixture_plan();
+        let body = encode_rule_plan_v1(&plan, BOUNDS).unwrap();
+        for short in [
+            RuleWireBoundsV1 {
+                max_bytes: body.len() - 1,
+                ..BOUNDS
+            },
+            RuleWireBoundsV1 {
+                max_items: 61,
+                ..BOUNDS
+            },
+        ] {
+            for expected in [&body[..], &[]] {
+                assert_eq!(
+                    rule_plan_encoding_matches_v1(&plan, expected, short),
+                    Err(RuleWireErrorV1::Bounds)
+                );
+            }
+        }
+        plan.groups[0].sinks[0].adapter.id.clear();
+        assert_eq!(
+            rule_plan_encoding_matches_v1(&plan, &[], BOUNDS),
+            Err(RuleWireErrorV1::Shape)
+        );
+    }
+
+    #[test]
     fn plan_roundtrip_and_hash_vectors() {
         let plan = fixture_plan();
         let bytes = encode_rule_plan_v1(&plan, BOUNDS).unwrap();

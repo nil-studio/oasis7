@@ -93,7 +93,9 @@ pub(super) fn check<C: FnMut() -> bool>(
 ) -> Result<(RulePlanV1, RuleHashV1)> {
     let plan = decode_rule_plan_v1(body, limits.plan)
         .map_err(|_| Invalid("unsupported rule plan body"))?;
-    if encode_rule_plan_v1(&plan, limits.plan).map_err(|_| Invalid("plan encoding"))? != body {
+    if !rule_plan_encoding_matches_v1(&plan, body, limits.plan)
+        .map_err(|_| Invalid("plan encoding"))?
+    {
         return Err(Invalid("noncanonical plan body"));
     }
     ctx.charge_work(1, 8)?;

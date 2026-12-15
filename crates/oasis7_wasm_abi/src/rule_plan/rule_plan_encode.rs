@@ -2,7 +2,7 @@
 use super::*;
 use sha2::{Digest, Sha256};
 
-// Both destinations use the same syntax and bounds. Only callers that
+// All destinations use the same syntax and bounds. Only callers that
 // return encoded bytes need to retain the complete CBOR value.
 trait Output {
     fn write_chunk(&mut self, bytes: &[u8]) -> Result<()>;
@@ -228,6 +228,27 @@ pub fn encode_rule_plan_v1(value: &RulePlanV1, bounds: RuleWireBoundsV1) -> Resu
     let mut w = Writer::new(Vec::new(), bounds);
     plan(&mut w, value)?;
     Ok(w.output)
+}
+
+/// Compare the entire canonical encoding with a borrowed body. A mismatch
+/// does not hide a subsequent encoding error or relax either writer bound.
+pub fn rule_plan_encoding_matches_v1(
+    value: &RulePlanV1,
+    body: &[u8],
+    bounds: RuleWireBoundsV1,
+) -> Result<bool> {
+    struct Comparison<'a>(Option<&'a [u8]>);
+
+    impl Output for Comparison<'_> {
+        fn write_chunk(&mut self, bytes: &[u8]) -> Result<()> {
+            self.0 = self.0.and_then(|rest| rest.strip_prefix(bytes));
+            Ok(())
+        }
+    }
+
+    let mut w = Writer::new(Comparison(Some(body)), bounds);
+    plan(&mut w, value)?;
+    Ok(matches!(w.output.0, Some([])))
 }
 
 pub fn encode_rule_batch_input_v1(
