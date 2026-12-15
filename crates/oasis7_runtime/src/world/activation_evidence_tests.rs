@@ -613,3 +613,84 @@ fn plan_reference_cannot_be_rebound_after_governance_approval() {
         Err(Invalid("governance approved or base manifest mismatch"))
     ));
 }
+
+#[test]
+fn registration_continuity_rejects_rewritten_provenance() {
+    let key = ModuleRegistry::record_key("economy", "1");
+    for field in 0..3 {
+        let mut f = fixture(true);
+        let record = f.after.module_registry.records.get_mut(&key).unwrap();
+        match field {
+            0 => record.registered_at += 1,
+            1 => record.registered_by.push('!'),
+            _ => record.audit_event_id = Some(23),
+        }
+        assert!(matches!(
+            f.check(),
+            Err(Invalid("registration changed without approval"))
+        ));
+    }
+    let mut f = fixture(false);
+    let mut policy = f.after.release_security_policy().clone();
+    policy.allow_local_finality_signing = !policy.allow_local_finality_signing;
+    f.after.set_release_security_policy(policy);
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("release policy changed during publication"))
+    ));
+}
+
+#[test]
+fn registration_continuity_compares_active_mapping_without_selecting_it() {
+    for (prior, current) in [
+        (None, Some("1")),
+        (Some("1"), None),
+        (Some("1"), Some("2")),
+        (Some("2"), Some("2")),
+    ] {
+        let mut f = fixture(false);
+        for (world, version) in [(&mut f.before, prior), (&mut f.after, current)] {
+            world.module_registry.active.remove("economy");
+            if let Some(value) = version {
+                world
+                    .module_registry
+                    .active
+                    .insert("economy".into(), value.into());
+            }
+        }
+        if prior == current {
+            f.check().unwrap();
+        } else {
+            assert!(matches!(
+                f.check(),
+                Err(Invalid("active version changed without approval"))
+            ));
+        }
+    }
+}
+
+#[test]
+fn registration_continuity_checks_the_last_chunk() {
+    let mut f = fixture(true);
+    let key = ModuleRegistry::record_key("economy", "1");
+    for world in [&mut f.before, &mut f.after] {
+        world
+            .module_registry
+            .records
+            .get_mut(&key)
+            .unwrap()
+            .registered_by = "x".repeat(8192) + "a";
+    }
+    f.check().unwrap();
+    f.after
+        .module_registry
+        .records
+        .get_mut(&key)
+        .unwrap()
+        .registered_by
+        .replace_range(8192.., "b");
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("registration changed without approval"))
+    ));
+}

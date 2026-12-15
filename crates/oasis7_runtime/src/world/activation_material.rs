@@ -1,6 +1,64 @@
 //! Bind every artifact and plan node to the same activation. Release
 //! authorization and live instance checks remain independent obligations.
 use super::*;
+use oasis7_wasm_abi::ModuleRecord;
+
+// Historical registry strings are borrowed and need not have the wire ID
+// bound. Compare in paid chunks without cloning or scanning unrelated records.
+fn same_text<C: FnMut() -> bool>(
+    before: Option<&str>,
+    after: Option<&str>,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<bool> {
+    ctx.charge_work(1, 0)?;
+    let (Some(a), Some(b)) = (before, after) else {
+        return Ok(before.is_none() && after.is_none());
+    };
+    if a.len() != b.len() {
+        return Ok(false);
+    }
+    for (left, right) in a.as_bytes().chunks(8192).zip(b.as_bytes().chunks(8192)) {
+        ctx.charge_work(1, 2 * left.len() as u64)?;
+        if left != right {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+// An unchanged active entry can be absent or refer to another version.
+// Continuity alone does not establish which instance may run the plan.
+fn registration<C: FnMut() -> bool>(
+    input: &Evidence<'_>,
+    module_id: &str,
+    prior: &ModuleRecord,
+    current: &ModuleRecord,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<()> {
+    ctx.charge_work(3, 64)?;
+    if prior.registered_at != current.registered_at
+        || prior.audit_event_id != current.audit_event_id
+        || !same_text(
+            Some(&prior.registered_by),
+            Some(&current.registered_by),
+            ctx,
+        )?
+    {
+        return Err(Invalid("registration changed without approval"));
+    }
+    let before = &input.before.module_registry.active;
+    let after = &input.after.module_registry.active;
+    lookup(ctx, before.len(), module_id.len())?;
+    lookup(ctx, after.len(), module_id.len())?;
+    if !same_text(
+        before.get(module_id).map(String::as_str),
+        after.get(module_id).map(String::as_str),
+        ctx,
+    )? {
+        return Err(Invalid("active version changed without approval"));
+    }
+    Ok(())
+}
 
 pub(super) fn identity_hash(identity: &ModuleArtifactIdentity) -> Result<Hash32> {
     if !id(&identity.signer_node_id)
@@ -38,12 +96,18 @@ pub(super) fn check<C: FnMut() -> bool>(
     if encode_rule_plan_v1(&plan, limits.plan).map_err(|_| Invalid("plan encoding"))? != body {
         return Err(Invalid("noncanonical plan body"));
     }
+    ctx.charge_work(1, 8)?;
+    if input.before.release_security_policy() != input.after.release_security_policy() {
+        return Err(Invalid("release policy changed during publication"));
+    }
     let mut modules = Vec::with_capacity(core.artifact_identities.len());
     for binding in &core.artifact_identities {
         let key = ModuleRegistry::record_key(&binding.module_id, &binding.module_version);
         let wasm_key = hex::encode(binding.wasm_hash.0);
         let (prior, prior_bytes) = historical(input.before, &key, &wasm_key, ctx)?;
-        let (manifest, wasm) = historical(input.after, &key, &wasm_key, ctx)?;
+        let (current, wasm) = historical(input.after, &key, &wasm_key, ctx)?;
+        registration(input, &binding.module_id, prior, current, ctx)?;
+        let manifest = &current.manifest;
         // No nonempty module change set is accepted by this reader. Check
         // both Worlds against the binding, without a registry-wide scan.
         if wasm.is_empty() || prior_bytes.len() != wasm.len() {
@@ -64,7 +128,7 @@ pub(super) fn check<C: FnMut() -> bool>(
         }
         let remaining = &mut limits.total_manifest_bytes;
         let hash = manifest_hash(manifest, remaining, ctx)?;
-        if manifest_hash(prior, remaining, ctx)? != hash {
+        if manifest_hash(&prior.manifest, remaining, ctx)? != hash {
             return Err(Invalid("module changed without approval"));
         }
         let identity = manifest
@@ -127,7 +191,7 @@ fn historical<'a, C: FnMut() -> bool>(
     key: &str,
     wasm_key: &str,
     ctx: &mut ControlPageContext<'_, C>,
-) -> Result<(&'a oasis7_wasm_abi::ModuleManifest, &'a [u8])> {
+) -> Result<(&'a ModuleRecord, &'a [u8])> {
     lookup(ctx, world.module_registry.records.len(), key.len())?;
     let record = world
         .module_registry
@@ -141,5 +205,33 @@ fn historical<'a, C: FnMut() -> bool>(
         .get(wasm_key)
         .filter(|_| world.module_artifacts.contains(wasm_key))
         .ok_or(Invalid("historical artifact unavailable"))?;
-    Ok((&record.manifest, bytes.as_ref()))
+    Ok((record, bytes.as_ref()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::paged_actions::tests::{quota, work};
+    use oasis7_proto::memory_budget::MemoryBudget;
+
+    #[test]
+    fn registration_continuity_charges_both_sides_of_the_last_chunk() {
+        let text = "x".repeat(8193);
+        let exact = 2 * text.len() as u64;
+        for bytes in [exact - 1, exact] {
+            let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+            let mut io = quota();
+            let mut budget = work();
+            budget.bytes_remaining = bytes;
+            let mut ctx =
+                ControlPageContext::new(&memory, &mut io, budget, 100_000, || false).unwrap();
+            let result = same_text(Some(&text), Some(&text), &mut ctx);
+            assert_eq!(ctx.is_poisoned(), bytes < exact);
+            if bytes < exact {
+                assert!(result.is_err());
+            } else {
+                assert!(result.unwrap());
+            }
+        }
+    }
 }
