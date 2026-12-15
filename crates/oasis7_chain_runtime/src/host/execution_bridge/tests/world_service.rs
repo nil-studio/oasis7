@@ -361,8 +361,7 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
         .unwrap()
         .subject_public_key;
     let mut gameplay = oasis7_legacy_viewer_host::viewer::GameplayActionRequest {
-        action_id: oasis7_runtime_host::gameplay_actions::ACTION_SCHEDULE_SMELTER_IRON_INGOT
-            .into(),
+        action_id: oasis7_runtime_host::gameplay_actions::ACTION_SCHEDULE_SMELTER_IRON_INGOT.into(),
         target_agent_id: "builder-a".into(),
         actor_agent_id: None,
         player_id: "browser-player".into(),
@@ -385,6 +384,23 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
     );
     let payload = oasis7_world_service::correlation::encode_consensus_intent(&original).unwrap();
     let committed = NodeConsensusAction::from_payload(17, "node-transport", payload).unwrap();
+    let mut followup = gameplay.clone();
+    followup.auth = None;
+    followup.auth = Some(
+        oasis7_legacy_viewer_host::viewer::sign_gameplay_action_auth_proof(
+            &followup, 8, &public, &private,
+        )
+        .unwrap(),
+    );
+    let second = request(
+        &identity,
+        WorldServicePayloadV1::GameplayJson(serde_json::to_vec(&followup).unwrap()),
+    );
+    let payload = oasis7_world_service::correlation::encode_consensus_intent(&second).unwrap();
+    let batch = vec![
+        committed.clone(),
+        NodeConsensusAction::from_payload(18, "node-transport", payload).unwrap(),
+    ];
     let context = NodeExecutionCommitContext {
         world_id: "w1".into(),
         node_id: "node-a".into(),
@@ -393,8 +409,8 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
         slot: 3,
         epoch: 0,
         node_block_hash: "node-h3".into(),
-        action_root: compute_consensus_action_root(std::slice::from_ref(&committed)).unwrap(),
-        committed_actions: vec![committed.clone()],
+        action_root: compute_consensus_action_root(&batch).unwrap(),
+        committed_actions: batch,
         committed_at_unix_ms: 3000,
     };
     let mut world = oasis7_runtime_host::world::new();
@@ -408,11 +424,15 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
         &mut world,
         &context,
         Some(&identity),
-        vec![(17, original.clone()), (17, original.clone())],
+        vec![
+            (17, original.clone()),
+            (17, original.clone()),
+            (18, second.clone()),
+        ],
     )
     .unwrap();
     let snapshot = world.snapshot();
-    assert_eq!(snapshot.pending_actions.len(), 5);
+    assert_eq!(snapshot.pending_actions.len(), 6);
     assert_eq!(snapshot.pending_actions[4].id, 5);
     let origin = snapshot.pending_actions[4]
         .committed_recipe_origin
@@ -452,12 +472,34 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
         result.receipt["consensus_action_payload_hash"],
         committed.payload_hash
     );
+    // The duplicate must not shift event attribution for the next submission.
+    for (intent, consensus_id, runtime_id) in [(&original, 17, 5), (&second, 18, 6)] {
+        let key = correlation::key_digest(&intent.correlation.key).unwrap();
+        let stored: CanonicalIntentResultV1 = serde_json::from_value(
+            world.capability_revocation_state().world_service_results[&key].clone(),
+        )
+        .unwrap();
+        assert_eq!(&stored.request, intent);
+        assert_eq!(stored.action_id, consensus_id);
+        assert_eq!(stored.receipt["runtime_action_id"], runtime_id);
+        let events: Vec<_> = world
+            .journal()
+            .events
+            .iter()
+            .filter(|event| event.caused_by == Some(oasis7_runtime::CausedBy::Action(runtime_id)))
+            .collect();
+        assert!(!events.is_empty());
+        assert_eq!(
+            stored.receipt["events"],
+            serde_json::to_value(events).unwrap()
+        );
+    }
     let before = serde_json::to_value(world.snapshot()).unwrap();
     let replay = super::super::world_service_execution::apply_intents(
         &mut world,
         &context,
         Some(&identity),
-        vec![(17, original)],
+        vec![(17, original), (18, second)],
     )
     .unwrap();
     super::super::world_service_execution::finalize_intents(&mut world, replay).unwrap();
