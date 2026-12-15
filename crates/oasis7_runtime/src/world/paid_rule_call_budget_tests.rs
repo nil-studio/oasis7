@@ -446,6 +446,9 @@ fn serial_budget_late_cancellation_discards_delivered_usage() {
     });
 }
 
+#[path = "paid_rule_column_tests.rs"]
+mod columns;
+
 #[path = "paid_rule_segment_tests.rs"]
 mod segment;
 

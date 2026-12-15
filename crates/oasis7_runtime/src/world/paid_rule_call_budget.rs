@@ -1,5 +1,5 @@
 //! Five counters for one already prepared call, inside a discardable candidate.
-//! No invocation rights, plan selection, schedule charges or retained columns.
+//! No invocation rights, plan selection, schedule charges or publication.
 //! Work callbacks and physical allocations use the continuing host context.
 use crate::world::paid_rule_budget_scope::{PaidRuleBudgetError, PaidRuleBudgetScope};
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, ReservedValue};
@@ -14,7 +14,9 @@ use oasis7_wasm_executor::{
     },
     worker_usage_frame::VerifiedUsageFrameV1,
 };
-use oasis7_wasm_orchestrator::{CancellationPort, LogicalUsage, PortError, PreparedSerialCall};
+use oasis7_wasm_orchestrator::{
+    CancellationPort, FrozenRows, LogicalUsage, PortError, PreparedSerialCall,
+};
 use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError};
 use std::{
     cell::RefCell,
@@ -209,10 +211,22 @@ impl<C: FnMut() -> bool> CanonicalCborAllocator for Admission<'_, '_, C> {
     }
 }
 
+// Keep the raw bytes ahead of their reservation in drop order. After strict
+// decoding we can hand the same reservation to the columns without a gap.
+struct RawOutput {
+    bytes: Vec<u8>,
+    fee: MemoryReservation,
+}
+
+enum OutputMode {
+    Audit { expected_request: Option<[u8; 32]> },
+    RetainColumns,
+}
+
 struct Sink<'a, 'b, 'io, C> {
     admission: &'a Admission<'b, 'io, C>,
     maximum: usize,
-    raw: Option<ReservedValue<Vec<u8>>>,
+    raw: Option<RawOutput>,
 }
 
 impl<C: FnMut() -> bool> Sink<'_, '_, '_, C> {
@@ -236,7 +250,10 @@ impl<C: FnMut() -> bool> Sink<'_, '_, '_, C> {
         raw.try_reserve_exact(bytes.len())
             .map_err(|_| ControlPageError::Invalid("rule output allocation"))?;
         raw.extend_from_slice(bytes);
-        self.raw = Some(reservation.retain(raw));
+        self.raw = Some(RawOutput {
+            bytes: raw,
+            fee: reservation,
+        });
         Ok(())
     }
 }
@@ -281,6 +298,19 @@ impl Source<'_> {
         call: PreparedSerialCall<'_>,
         expected_request: Option<[u8; 32]>,
     ) -> Attempt {
+        self.execute(budget, call, OutputMode::Audit { expected_request })
+            .0
+    }
+
+    // dark: #9169. Only the initial execution may request a private result.
+    // Replay continues to compare receipts and retire all decoded columns.
+    fn execute<C: FnMut() -> bool>(
+        self,
+        budget: &mut PaidRuleBudgetScope<'_, '_, C>,
+        call: PreparedSerialCall<'_>,
+        mode: OutputMode,
+    ) -> (Attempt, Option<ReservedValue<FrozenRows>>) {
+        let mut retained = None;
         let bound = upper(&call);
         let mut delivery_audit = None;
         let mut failure_audit = None;
@@ -313,15 +343,20 @@ impl Source<'_> {
                 };
                 let mut cancelled = || !admission.work(0, 0);
                 let mut work = |v, b| admission.work(v, b);
-                let outcome = match expected_request {
-                    Some(digest) => worker.call_to_replayed_usage_v1(
+                let outcome = match mode {
+                    OutputMode::Audit {
+                        expected_request: Some(digest),
+                    } => worker.call_to_replayed_usage_v1(
                         call.request(),
                         digest,
                         &mut sink,
                         &mut cancelled,
                         &mut work,
                     ),
-                    None => worker.call_to_audited_usage_v1(
+                    OutputMode::Audit {
+                        expected_request: None,
+                    }
+                    | OutputMode::RetainColumns => worker.call_to_audited_usage_v1(
                         call.request(),
                         &mut sink,
                         &mut cancelled,
@@ -344,16 +379,21 @@ impl Source<'_> {
                 let usage = frame.usage;
                 if usage.fuel_limit != bound.fuel
                     || usage.fuel_used >= usage.fuel_limit
-                    || usage.output_bytes != raw.len() as u64
+                    || usage.output_bytes != raw.bytes.len() as u64
                 {
                     return Err(PortError::InvalidData.into());
                 }
-                let columns = call.into_columns(&raw, &mut Check(&admission, stop));
+                let columns = call.into_columns(&raw.bytes, &mut Check(&admission, stop));
                 if let Some(first) = admission.first.take() {
                     return Err(first.into());
                 }
-                // Columns remain private and retire before the raw reservation.
-                drop(columns?);
+                let columns = columns?;
+                if matches!(mode, OutputMode::RetainColumns) {
+                    // Column capacities are opaque. Keep the full decode bound
+                    // until the value drops, without estimating from row counts.
+                    drop(raw.bytes);
+                    retained = Some(raw.fee.retain(columns));
+                }
                 Ok(LogicalUsage {
                     fuel: usage.fuel_used,
                     output_bytes: usage.output_bytes,
@@ -362,11 +402,18 @@ impl Source<'_> {
             },
             Some(stop),
         );
-        Attempt {
-            settlement,
-            delivery_audit,
-            failure_audit,
+        // Delivery and decoding can precede a final control or stop refusal.
+        if settlement.is_err() {
+            retained = None;
         }
+        (
+            Attempt {
+                settlement,
+                delivery_audit,
+                failure_audit,
+            },
+            retained,
+        )
     }
 }
 
