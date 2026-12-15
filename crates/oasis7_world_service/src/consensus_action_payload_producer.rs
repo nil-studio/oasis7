@@ -170,6 +170,38 @@ pub fn convert_paid_runtime_intent_v1(
     cancelled: &mut dyn FnMut() -> bool,
     maximum: usize,
 ) -> Result<PaidValue<SubmitIntentRequest<WorldServicePayloadV1>>, RuntimeIntentConversionError> {
+    convert_runtime_intent(source, memory, work, cancelled, maximum)
+}
+
+/// Dark #8337: convert a nested Runtime intent directly from the complete
+/// catalog. Direct service requests are already typed and must be borrowed.
+pub fn convert_paid_catalog_runtime_intent_v1(
+    source: &PaidValue<ConsensusActionPayloadEnvelope>,
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    maximum: usize,
+) -> Result<PaidValue<SubmitIntentRequest<WorldServicePayloadV1>>, RuntimeIntentConversionError> {
+    convert_runtime_intent(source, memory, work, cancelled, maximum)
+}
+
+// Only the two Simulator slots differ between the public catalog owners.
+type IntentSource<S, U> = oasis7_client_api::consensus_action_wire::ConsensusActionPayloadEnvelope<
+    ConsensusActionPayloadBody<
+        S,
+        U,
+        crate::task_cleanup_v2::TaskCleanupSubmitV2,
+        SubmitIntentRequest<WorldServicePayloadV1>,
+    >,
+>;
+
+fn convert_runtime_intent<S, U: Default>(
+    source: &PaidValue<IntentSource<S, U>>,
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    maximum: usize,
+) -> Result<PaidValue<SubmitIntentRequest<WorldServicePayloadV1>>, RuntimeIntentConversionError> {
     use RuntimeIntentConversionError::{Decode, Encode};
     if !source.uses_budget(memory) {
         return Err(Decode(DecodeError::Memory));
