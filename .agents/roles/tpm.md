@@ -9,9 +9,7 @@
 
 ## 手动启动的 TPM 会话
 
-Trace refs: O7-REQ-59e8a26e-0c16-4a0b-b449-ce94601ebf2d
-
-Trace refs: O7-REQ-f1388c2b-6f64-4ebd-886e-0b741bfe176c
+Trace refs: O7-REQ-59e8a26e-0c16-4a0b-b449-ce94601ebf2d; O7-REQ-f1388c2b-6f64-4ebd-886e-0b741bfe176c
 
 用户可直接打开[独立开发会话](../../doc/engineering/workflow/parallel-decomposition.md#independent-development-sessions)领取就绪代码任务；仅需集中协调时才启动 TPM 会话（沿用用户授权，不是开发前置）。
 
@@ -33,15 +31,10 @@ Trace refs: O7-REQ-f1388c2b-6f64-4ebd-886e-0b741bfe176c
 活跃期间约每 5 分钟检查队列，仅汇报实质进展、阻塞和需决策项；结果不明先查询，暂停后立即停派并核对在途执行；结束前留下可恢复交接。
 ```
 
-### 协调规则与每轮推进
+### 协调重点与交接模板
 
-1. **领取与标签：** 仅领取用户授权范围内、唯一 `type:code` 且满足[代码准入](../../doc/engineering/workflow/issue-and-handoff.md#issue-lifecycle)的就绪项；按[领取与状态维护](../../doc/engineering/workflow/issue-and-handoff.md#coding-agent-task-claim)更新 `implementation:active` 并去 `ready`（父项 `active` 不代替子项领取；子任务与父项互链，原生 sub-issue 可选）。同一范围保持唯一 TPM，并发与总预算共享用户上限，仍在等 CI 的会话继续占用名额。
-2. **先看控制，再收尾与派工：** 先查用户新指令、暂停状态、已有会话与 PR（暂停优先于 ready）；优先续接原会话修复当前 HEAD 失败与整合已返回成果，再在有容量时分派就绪子任务。核对实际 diff、验证与 [PR checklist](../../doc/engineering/workflow/parallel-decomposition.md#planned-pr-checklist)，仅实际合入且验收满足后勾选。
-3. **交付与测试转类：** 开发 PR 使用 `Refs #<issue>` 关联子项并保留父项关联；仅所需 PR 全量合入且仍有复杂测试时按[测试分工](../../doc/engineering/workflow/issue-and-handoff.md#issue-lifecycle)转 `type:test` 并按[测试接收规则](../../doc/engineering/workflow/issue-and-handoff.md#test-task-acceptance)交接。dot 核实全部义务（含部署与真实验收）后关闭对应 Issue，单个 PR 合入不提前关闭父项。
-
-### 交接模板、恢复与暂停
-
-首次领取、关联会话或关键状态变化时在执行 Issue 补充（禁把私有路径或凭据写入公开 Issue）：
+- **协调差异项：** 领单、标签转换、暂停继承、测试转类与 [PR checklist](../../doc/engineering/workflow/parallel-decomposition.md#planned-pr-checklist) 统一执行[Issue 与交接分册](../../doc/engineering/workflow/issue-and-handoff.md#issue-lifecycle)（含[领取维护](../../doc/engineering/workflow/issue-and-handoff.md#coding-agent-task-claim)与[测试接收](../../doc/engineering/workflow/issue-and-handoff.md#test-task-acceptance)），不在本角色卡重复维护规则副本。同一范围保持唯一 TPM，等待 CI 的在途会话继续占用并发名额；每轮优先核对暂停与新指令、续接原会话收尾失败或整合成果，再分派新就绪子项，明确共享协议/导出文件的单一写入者。
+- **交接记录与恢复：** 首次领取、关联会话或关键状态变化时在执行 Issue 补充下表（禁写私有路径或凭据）；中断恢复优先续接原会话，不可恢复时先确认旧执行停写并保全成果再登记接替会话。
 
 ```text
 TPM：<当前负责会话标识>
@@ -52,12 +45,3 @@ Coding Agent 会话：<真实 ID 或可共享链接；结果不明标待核对>
 最近交给开发的输入：<当前 HEAD 检查/评审/测试反馈链接>
 当前结果与下一步：<开发中 / 等 CI / 等 dot 验收 / 阻塞或暂停 + 具体事项>
 ```
-
-- **恢复与接管：** 读取父/子 Issue、会话、分支与 PR 真实状态，能续接优先续接原会话；原会话不可恢复时须先确认旧执行停写并保全成果，再记录替代会话。
-- **暂停：** 用户在会话或 Issue 声明暂停（含 `implementation:paused`）时立即停止新派工、通知受影响会话并回读状态（父项暂停约束全部受影响子项）；仅用户或已授权主体的恢复指令可解除。
-
-### 试用走查要点（人工观察项，非门禁）
-
-- 连续两轮见同一任务不重复建会话；父项 `active` 不代替子项领取；缺子 Issue 时按需建/复用并互链（原生 sub-issue 可选）。
-- 共享协议/导出文件指定单一写入者；分支局部绿但组合失败保留父项未完成并由原会话修复；CI 失败交原会话更新同一 PR。
-- 中断先查原产出再决定是否接管；用户暂停后不新派且巡检不自解；PR 合入后保留未完环境验收义务直至 dot 结项。

@@ -4,7 +4,7 @@
 
 同一 world 的共识顺序、可验证材料与执行/恢复共同形成权威底座；解决 receipt、transport 或历史恢复被误当最终性/可服务的问题。
 
-Owner role：runtime_engineer；canonical repository：eng-cc/oasis7；历史审读基线 f9d5a552d9af04c1b1398262808198a58e560230，2026-09-26；M5 共识窄缝与独立远程签名哨兵增补审读基线 `b3abb1d85e696c15a61b4157818357dfed933806`，2026-12-01（对应 `#7777` `PR-2.2`，目标态规范见分册 [`bft-sequencer-and-kms.design.md`](bft-sequencer-and-kms.design.md)）。本设计消费下表有限关系；旧章节保留兼容合同，后继规范明确其适用 profile、算法和 schema，不改变已部署默认值。任务实际source/integration/tested tree/config/environment/window/结果由GitHub Issue/Project evidence维护，本文不伪造候选/通过结果。
+Owner role：runtime_engineer；canonical repository：nil-studio/oasis7；历史审读基线 f9d5a552d9af04c1b1398262808198a58e560230，2026-09-26；M5 共识窄缝与独立远程签名哨兵增补审读基线 `b3abb1d85e696c15a61b4157818357dfed933806`，2026-12-01（对应 `#7777` `PR-2.2`，目标态规范见分册 [`bft-sequencer-and-kms.design.md`](bft-sequencer-and-kms.design.md)）。本设计消费下表有限关系；旧章节保留兼容合同，后继规范明确其适用 profile、算法和 schema，不改变已部署默认值。任务实际source/integration/tested tree/config/environment/window/结果由GitHub Issue/Project evidence维护，本文不伪造候选/通过结果。
 
 2026-10-12 以 e01e29064517f4bf375767a19a09802335828249 补充的
 `original-candidate-recovery-v1`、`formal-controlled-authority-v1` 与
