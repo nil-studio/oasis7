@@ -16,6 +16,7 @@ pub fn normalized_factory_durability_ppm(durability_ppm: i64) -> i64 {
 }
 
 pub struct FactoryDurabilityProjection<'a> {
+    terminal: Option<&'a FactoryProductionState>,
     factory: &'a FactoryState,
     durability_ppm: i64,
     paused: bool,
@@ -29,11 +30,16 @@ impl<'a> FactoryDurabilityProjection<'a> {
             factory,
             durability_ppm,
             paused: false,
+            terminal: None,
             followup: TickProductionFollowup::default(),
             recipe_start: None,
         }
     }
 
+    pub(super) fn with_terminal(mut self, terminal: Option<&'a FactoryProductionState>) -> Self {
+        self.terminal = terminal;
+        self
+    }
     pub(super) fn with_paused_production(mut self, paused: bool) -> Self {
         self.paused = paused;
         self
@@ -172,6 +178,38 @@ impl Serialize for FactoryDurabilityProjection<'_> {
         state.serialize_field("input_ledger", input_ledger)?;
         state.serialize_field("output_ledger", output_ledger)?;
         state.serialize_field("durability_ppm", &self.durability_ppm)?;
+        self.with_production(production, |row| state.serialize_field("production", row))?;
+        if let Some(value) = site_authority_revision {
+            state.serialize_field("site_authority_revision", value)?;
+        }
+        if let Some(value) = site_location_id {
+            state.serialize_field("site_location_id", value)?;
+        }
+        if let Some(value) = location_anchor_revision {
+            state.serialize_field("location_anchor_revision", value)?;
+        }
+        if let Some(value) = construction_power_profile_key {
+            state.serialize_field("construction_power_profile_key", value)?;
+        }
+        if let Some(value) = construction_power_profile_revision {
+            state.serialize_field("construction_power_profile_revision", value)?;
+        }
+        state.serialize_field("built_at", built_at)?;
+        state.end()
+    }
+}
+
+#[cfg(test)]
+#[path = "factory_durability_projection_tests.rs"]
+mod tests;
+
+impl FactoryDurabilityProjection<'_> {
+    fn with_production<T>(
+        &self,
+        production: &FactoryProductionState,
+        read: impl FnOnce(&ProjectedProduction<'_>) -> T,
+    ) -> T {
+        let production = self.terminal.unwrap_or(production);
         // Both pause and nonterminal block clear the same previous job and
         // stable-line history. Neither replaces current_blocker_action_id.
         let cleared;
@@ -207,27 +245,51 @@ impl Serialize for FactoryDurabilityProjection<'_> {
             row.current_blocker_kind = None;
             row.current_blocker_detail = None;
         }
-        state.serialize_field("production", &row)?;
-        if let Some(value) = site_authority_revision {
-            state.serialize_field("site_authority_revision", value)?;
-        }
-        if let Some(value) = site_location_id {
-            state.serialize_field("site_location_id", value)?;
-        }
-        if let Some(value) = location_anchor_revision {
-            state.serialize_field("location_anchor_revision", value)?;
-        }
-        if let Some(value) = construction_power_profile_key {
-            state.serialize_field("construction_power_profile_key", value)?;
-        }
-        if let Some(value) = construction_power_profile_revision {
-            state.serialize_field("construction_power_profile_revision", value)?;
-        }
-        state.serialize_field("built_at", built_at)?;
-        state.end()
+
+        read(&row)
     }
 }
-
-#[cfg(test)]
-#[path = "factory_durability_projection_tests.rs"]
-mod tests;
+impl super::TickFactoryFields<'_> {
+    /// Materialize only after the caller has funded the projected row.
+    pub fn materialize_factory(&self) -> FactoryState {
+        let f = self.factory;
+        let production = FactoryDurabilityProjection::new(f, self.durability_ppm)
+            .with_terminal(self.terminal)
+            .with_paused_production(self.paused)
+            .with_recipe_start(self.recipe_start)
+            .with_followup(self.followup)
+            .with_production(&f.production, |r| FactoryProductionState {
+                status: r.status,
+                active_jobs: r.active_jobs,
+                current_job_id: r.current_job_id,
+                current_recipe_id: r.current_recipe_id.map(str::to_owned),
+                last_started_at: r.last_started_at,
+                last_completed_at: r.last_completed_at,
+                last_blocked_at: r.last_blocked_at,
+                last_resumed_at: r.last_resumed_at,
+                current_blocker_kind: r.current_blocker_kind.map(str::to_owned),
+                current_blocker_detail: r.current_blocker_detail.map(str::to_owned),
+                current_blocker_action_id: r.current_blocker_action_id,
+                completed_jobs: r.completed_jobs,
+                last_completed_recipe_id: r.last_completed_recipe_id.map(str::to_owned),
+                same_recipe_repeat_count: r.same_recipe_repeat_count,
+                last_completed_canonical_snapshot: r.last_completed_canonical_snapshot.cloned(),
+            });
+        FactoryState {
+            factory_id: f.factory_id.clone(),
+            site_id: f.site_id.clone(),
+            builder_agent_id: f.builder_agent_id.clone(),
+            spec: f.spec.clone(),
+            input_ledger: f.input_ledger.clone(),
+            output_ledger: f.output_ledger.clone(),
+            durability_ppm: self.durability_ppm,
+            production,
+            site_authority_revision: f.site_authority_revision,
+            site_location_id: f.site_location_id.clone(),
+            location_anchor_revision: f.location_anchor_revision,
+            construction_power_profile_key: f.construction_power_profile_key.clone(),
+            construction_power_profile_revision: f.construction_power_profile_revision,
+            built_at: f.built_at,
+        }
+    }
+}

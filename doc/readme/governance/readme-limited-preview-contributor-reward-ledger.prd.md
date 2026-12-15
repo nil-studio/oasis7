@@ -77,8 +77,7 @@
   - `doc/readme/governance/readme-limited-preview-contributor-reward-pack.md`
   - `doc/readme/governance/readme-limited-preview-invite-pack-2026-03-22.md`
   - `doc/p2p/token/mainchain-token-genesis-and-contributor-reward.prd.md`
-  - `scripts/readme-reward-pr-intake-import.py`
-  - `scripts/readme-reward-pr-intake-round-scan.py`
+  - 原 `scripts/readme-reward-pr-intake-import.py` 与 `scripts/readme-reward-pr-intake-round-scan.py`（已退役）
 - Edge Cases & Error Handling:
   - 同一贡献被多人重复提交：先核真实归属与独立成果，再保留一个计分主项及其余不可变来源/duplicate关联；first-submit不能抢归属，不能删除原intake或已存在的决定/发放。具体见下文主记录合同。
   - 同一 contributor 有多条有效贡献：允许多行，但每行必须独立 `Ledger ID`。

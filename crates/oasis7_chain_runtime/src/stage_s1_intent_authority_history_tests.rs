@@ -215,7 +215,8 @@ impl Fixture {
                 |visits, bytes| ctx.charge_work(visits, bytes).map_err(io::Error::other),
             )
             .unwrap();
-        *parent.watermark_tick = tick;
+        parent.binding.tick = tick;
+        parent.binding.ledger = ledger;
         (receipt, tip.ledger(), ledger)
     }
 

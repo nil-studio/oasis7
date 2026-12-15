@@ -907,7 +907,7 @@ fn assert_aborted<C: FnMut() -> bool>(
 }
 
 #[test]
-fn unsupported_original_aborts_before_or_after_a_paid_build() {
+fn missing_delivery_is_a_business_refusal_before_or_after_a_paid_build() {
     for late in [false, true] {
         let (mut world, build) = funded_build();
         let order = Action::WorldRule {
@@ -921,10 +921,17 @@ fn unsupported_original_aborts_before_or_after_a_paid_build() {
         if !late {
             actions.reverse();
         }
-        for action in actions {
-            world.submit_action(action);
-        }
-        assert_unsupported(world, "native actor/factory FIFO front");
+        let [first, second] = actions;
+        let first = world.submit_action(first);
+        let last = world.submit_action(second);
+        let refused = if late { last } else { first };
+        industry_fifo::compare(world, last, |_, events| {
+            assert!(events.iter().any(|event| matches!(
+                &event.body,
+                WorldEventBody::Domain(DomainEvent::FactoryBuildStarted { .. })
+            )));
+            assert!(events.iter().any(|event|matches!(&event.body,WorldEventBody::Domain(DomainEvent::ActionRejected{action_id,..}) if *action_id==refused)));
+        });
     }
 }
 
@@ -982,15 +989,6 @@ fn matching_active_rule_without_its_artifact_aborts_before_factory_publication()
             phase.drain_native_fifo(worker, MAX),
             Err(NativeBuildFifoFailure::Rule(_))
         ));
-        assert_aborted(control);
-    });
-}
-
-fn assert_unsupported(world: World, expected: &'static str) {
-    with_phase(world, no_stop, |phase, worker| {
-        let control = phase.frame.control;
-        assert!(matches!(phase.drain_native_fifo(worker, MAX),
-            Err(NativeBuildFifoFailure::Control(PagedActionError::Unsupported(actual))) if actual == expected));
         assert_aborted(control);
     });
 }
@@ -1141,3 +1139,6 @@ mod restricted_fifo;
 mod review_fifo;
 #[path = "paged_tick_native_reward_fifo_tests.rs"]
 mod reward_fifo;
+
+#[path = "paged_tick_native_tail_tests.rs"]
+mod tails;

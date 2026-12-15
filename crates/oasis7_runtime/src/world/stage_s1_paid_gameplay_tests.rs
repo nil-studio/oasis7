@@ -22,6 +22,57 @@ pub(in crate::world) fn funded_smelter() -> (World, IntentEnvelope) {
     )
 }
 
+pub(in crate::world) fn funded_pair() -> (World, IntentEnvelope) {
+    funded_factory(
+        ACTION_BUILD_SMELTER_MK1,
+        FACTORY_SMELTER_MK1,
+        SMELTER_SITE,
+        true,
+    )
+}
+
+fn fund_site(world: &mut World, builder: &str, factory: &str, site: &str) {
+    world
+        .set_factory_site_authority(FactorySiteAuthorityV1 {
+            site_id: site.into(),
+            location_id: LOCATION.into(),
+            owner_agent_id: builder.to_owned(),
+            authorized_agent_ids: Vec::new(),
+            chunk_ready: true,
+            active: true,
+            authority_revision: 1,
+            registered_at: 0,
+        })
+        .unwrap();
+    let spec = crate::builtin_factory_spec(factory, factory).unwrap();
+    world
+        .upsert_factory_profile(FactoryProfileV1 {
+            factory_id: spec.factory_id.clone(),
+            tier: spec.tier,
+            recipe_slots: spec.recipe_slots,
+            tags: spec.tags.clone(),
+        })
+        .unwrap();
+    world
+        .set_factory_construction_power_profile(FactoryConstructionPowerProfileV1 {
+            factory_id: spec.factory_id,
+            factory_kind: factory.into(),
+            source_module_id: None,
+            electricity_amount: 10,
+            mode: FactoryConstructionPowerMode::StartOnlySink,
+            authority_revision: 1,
+            active: true,
+        })
+        .unwrap();
+    let ledger = MaterialLedgerId::agent(builder);
+    for stack in spec.build_cost {
+        let prior = world.ledger_material_balance(&ledger, &stack.kind);
+        world
+            .set_ledger_material_balance(ledger.clone(), &stack.kind, prior + stack.amount + 1)
+            .unwrap();
+    }
+}
+
 fn funded_factory(
     action: &str,
     factory: &str,
@@ -73,43 +124,9 @@ fn funded_factory(
             effective_at: 0,
         })
         .unwrap();
-    world
-        .set_factory_site_authority(FactorySiteAuthorityV1 {
-            site_id: site.into(),
-            location_id: LOCATION.into(),
-            owner_agent_id: builder.clone(),
-            authorized_agent_ids: Vec::new(),
-            chunk_ready: true,
-            active: true,
-            authority_revision: 1,
-            registered_at: 0,
-        })
-        .unwrap();
-    let spec = crate::builtin_factory_spec(factory, factory).unwrap();
-    world
-        .upsert_factory_profile(FactoryProfileV1 {
-            factory_id: spec.factory_id.clone(),
-            tier: spec.tier,
-            recipe_slots: spec.recipe_slots,
-            tags: spec.tags.clone(),
-        })
-        .unwrap();
-    world
-        .set_factory_construction_power_profile(FactoryConstructionPowerProfileV1 {
-            factory_id: spec.factory_id,
-            factory_kind: factory.into(),
-            source_module_id: None,
-            electricity_amount: 10,
-            mode: FactoryConstructionPowerMode::StartOnlySink,
-            authority_revision: 1,
-            active: true,
-        })
-        .unwrap();
-    let ledger = MaterialLedgerId::agent(builder.as_str());
-    for stack in spec.build_cost {
-        world
-            .set_ledger_material_balance(ledger.clone(), &stack.kind, stack.amount + 1)
-            .unwrap();
+    fund_site(&mut world, builder, factory, site);
+    if settled && factory == FACTORY_SMELTER_MK1 {
+        fund_site(&mut world, builder, FACTORY_ASSEMBLER_MK1, ASSEMBLER_SITE);
     }
     let master = SigningKey::from_bytes(&[72; 32]);
     let session = SigningKey::from_bytes(&[90; 32]);

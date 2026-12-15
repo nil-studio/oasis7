@@ -192,3 +192,47 @@ fn colliding_cold_lookup_debits_each_actual_probe_and_stops_on_original_work_err
     assert_eq!(memory.used(), baseline);
     assert_eq!(table.slots().len(), 8);
 }
+
+#[test]
+fn capacity_preflight_counts_new_streams_across_the_complete_batch() {
+    let pool = memory();
+    let mut table = DedupTable::new_paid(&pool).unwrap();
+    for epoch in 0..(MAX_SESSIONS - 1) as u32 {
+        table.publish(slot(epoch, 1)).unwrap();
+    }
+    let baseline = pool.used();
+    let last = MAX_SESSIONS as u32;
+    let key = |s: &DedupSlot64| (s.actor_key_digest, s.session_epoch, s.last_seq);
+    let a = slot(last, 1);
+    let b = slot(last + BUCKETS as u32, 1);
+    for one in [a, b] {
+        table
+            .preflight_sequences(&[one], key, &pool, &mut |_, _| Ok(()))
+            .unwrap();
+    }
+    let too_many = [a, slot(0, 2), b];
+    assert!(
+        table
+            .preflight_sequences(&too_many, key, &pool, &mut |_, _| Ok(()))
+            .is_err()
+    );
+    assert!(
+        table
+            .prepare_publish_batch(&too_many, &pool, &mut |_, _| Ok(()))
+            .is_err()
+    );
+    let fits = [a, slot(0, 2), slot(last, 2)];
+    assert!(
+        table
+            .preflight_sequences(&fits, key, &pool, &mut |_, _| Err(std::io::Error::other(
+                "cancel"
+            )))
+            .is_err()
+    );
+    table
+        .preflight_sequences(&fits, key, &pool, &mut |_, _| Ok(()))
+        .unwrap();
+    assert_eq!(table.slots().len(), MAX_SESSIONS - 1);
+    assert_eq!(table.classify(&[0; 16], last, 1), SequenceDecision::Execute);
+    assert_eq!(pool.used(), baseline);
+}

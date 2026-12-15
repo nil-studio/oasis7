@@ -35,6 +35,10 @@ const MAX_ORIGINALS: usize = 128;
 
 #[derive(Debug)]
 pub(super) enum StageS1AuthorityFailure {
+    Sequence {
+        business_index: usize,
+        decision: crate::stage_s1::dedup_table::SequenceDecision,
+    },
     Runtime(PagedActionError),
     /// Only the Host's retained original ledger can return a durable ACK.
     Repeated(AuthorityOutcome),
@@ -790,7 +794,7 @@ mod original_recovery;
 
 #[path = "paged_tick_stage_s1_batch.rs"]
 mod batch;
-pub(super) use batch::{Admitted, BusinessLedger};
+pub(super) use batch::{Admitted, BatchSource, BusinessLedger, ParentStreams};
 
 type CurrentView = crate::stage_s1::host_contract::SessionAuthorityView;
 

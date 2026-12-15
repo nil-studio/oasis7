@@ -1142,6 +1142,9 @@ mod incremental_module_instance_tests;
 
 mod paged_actions;
 #[cfg(not(target_arch = "wasm32"))]
+#[path = "paged_stage_s1_batch.rs"]
+pub mod stage_s1_batch;
+#[cfg(not(target_arch = "wasm32"))]
 pub use paged_actions::StageS1SessionAuthorityLoan;
 pub use paged_actions::{
     PagedActionError, PagedActionOutcome, PagedActionRequest, PagedActionSnapshot,

@@ -6,11 +6,18 @@ use super::*;
 /// A newly constructed cell and its same-pool fee. Shared access conveys no
 /// action authority and cannot detach the cell from its retained reservation.
 pub struct OwnedRegisteredAgent {
+    manufactured: bool,
     value: crate::agent_cell::AgentCell,
     _fee: MemoryReservation,
     mailbox_fee: MemoryReservation,
 }
 impl OwnedRegisteredAgent {
+    /// Manufactured cells originate from delivery, without AgentRegistered DATA.
+    /// Later mailbox events and balance changes cannot alter this provenance.
+    pub fn is_manufactured(&self) -> bool {
+        self.manufactured
+    }
+
     pub fn cell(&self) -> &crate::agent_cell::AgentCell {
         &self.value
     }
@@ -77,6 +84,19 @@ impl OwnedRegisteredAgent {
     }
 }
 impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
+    pub fn construct_manufactured_agent(
+        &mut self,
+        id: &str,
+        pos: oasis7_agent_api::world_action::GeoPos,
+        now: crate::types::WorldTime,
+        maximum: usize,
+    ) -> Result<OwnedRegisteredAgent> {
+        let mut cell = self.construct_registered_agent(id, pos, now, maximum)?;
+        self.charge_work(1, 0)?;
+        cell.value.state.resources = Default::default();
+        cell.manufactured = true;
+        Ok(cell)
+    }
     /// The caller supplies the already validated registration DATA and actual
     /// allocator clock. This factory does not check registration eligibility.
     pub fn construct_registered_agent(
@@ -98,6 +118,7 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
             );
             value.activity = Some(crate::agent_cell::AgentActivityV1::idle(now));
             Ok(OwnedRegisteredAgent {
+                manufactured: false,
                 value,
                 _fee: fee,
                 mailbox_fee,
