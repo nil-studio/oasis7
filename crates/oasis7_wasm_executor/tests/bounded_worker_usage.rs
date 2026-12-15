@@ -286,28 +286,26 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
         let mut recent = [0_u64; 4];
         let mut refused_work = false;
         let failure = worker
-            .call_to_audited_usage_v1(
-                &req,
-                &mut output,
-                &mut || false,
-                &mut |_, bytes| {
-                    recent.rotate_left(1);
-                    recent[3] = bytes;
-                    refused_work = if final_poll {
-                        recent == [89, 1, 1, 0]
-                    } else {
-                        recent[1..] == [89, 1, 1]
-                    };
-                    !refused_work
-                },
-            )
+            .call_to_audited_usage_v1(&req, &mut output, &mut || false, &mut |_, bytes| {
+                recent.rotate_left(1);
+                recent[3] = bytes;
+                refused_work = if final_poll {
+                    recent == [89, 1, 1, 0]
+                } else {
+                    recent[1..] == [89, 1, 1]
+                };
+                !refused_work
+            })
             .unwrap_err();
         assert!(refused_work);
         assert_eq!(failure.undelivered, final_poll.then_some(expected_audit));
         let WorkerExecutionErrorV1::Host(error) = failure.cause else {
             panic!("expected a work admission refusal");
         };
-        assert_eq!(error.legacy_failure().code, ModuleCallErrorCode::Interrupted);
+        assert_eq!(
+            error.legacy_failure().code,
+            ModuleCallErrorCode::Interrupted
+        );
         assert_eq!(output.calls, 0);
         assert!(output.bytes.is_empty());
         assert_eq!(pool.used.load(Ordering::Acquire), reserved);
