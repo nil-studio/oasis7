@@ -2,7 +2,7 @@
 //! This module does not authenticate a plan, an activation, or a system instance.
 
 use oasis7_wasm_abi::{
-    ModuleKind, ModuleManifest, ModuleRole,
+    ModuleArtifactIdentity, ModuleKind, ModuleManifest, ModuleRole,
     rule_plan::{RuleDescriptorRefV1, RuleHashV1, RuleNodeV1, RulePlanV1},
 };
 
@@ -14,7 +14,8 @@ use super::{
     },
     rule_plan_compile_candidate::PlanCandidateError,
 };
-use oasis7_world_state::control_page_cbor::ControlPageContext;
+use oasis7_proto::memory_budget::MemoryClass;
+use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError};
 use sha2::{Digest, Sha256};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,6 +29,7 @@ pub(super) enum NodeManifestError {
     MissingArtifact,
     ArtifactLimit,
     ArtifactHash,
+    ArtifactIdentity,
     DescriptorMismatch,
     MeteringMismatch,
     SystemMismatch,
@@ -177,6 +179,73 @@ fn check_artifact_bytes<C: FnMut() -> bool>(
 }
 
 impl World {
+    /// Verify the existing modsig payload against this immutable World's key
+    /// binding. The caller still owes proof of the historical World, the
+    /// activation's artifact identity digest and release authorization.
+    fn check_rule_artifact_identity<C: FnMut() -> bool>(
+        &self,
+        manifest: &ModuleManifest,
+        expected: &ModuleArtifactIdentity,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(), PlanCandidateError> {
+        let identity = manifest
+            .artifact_identity
+            .as_ref()
+            .ok_or(NodeManifestError::ArtifactIdentity)?;
+        // The verifier uses the registry key once. Preflight its width first
+        // so malformed stored keys cannot cause unbounded hex allocations.
+        // Charge both BTree probes, including common prefixes on both sides.
+        let count = self.state.node_identity_bindings.len().max(1);
+        let probes = 2 * 12 * u64::from(usize::BITS - count.leading_zeros());
+        let signer = &identity.signer_node_id;
+        let lookup = (signer.len() as u64)
+            .checked_mul(2 * probes)
+            .ok_or(NodeManifestError::PlanLimit)?;
+        ctx.charge_work(probes, lookup)?;
+        if self.node_identity_public_key(signer).map(str::len) != Some(64) {
+            return Err(NodeManifestError::ArtifactIdentity.into());
+        }
+
+        // Admit both sides of the exact identity comparison, the signing
+        // payload's growing Vec, hex decoding and temporary error strings.
+        // Source bytes stay borrowed. No verifier error escapes this phase.
+        let source = [
+            manifest.module_id.len(),
+            manifest.wasm_hash.len(),
+            identity.source_hash.len(),
+            identity.build_manifest_hash.len(),
+            signer.len(),
+            identity.signature_scheme.len(),
+            identity.artifact_signature.len(),
+        ]
+        .into_iter()
+        .try_fold(0usize, usize::checked_add)
+        .ok_or(NodeManifestError::PlanLimit)?;
+        let scratch = source
+            .checked_mul(4)
+            .and_then(|n| n.checked_add(4096))
+            .ok_or(NodeManifestError::PlanLimit)?;
+        let work = (scratch as u64)
+            .checked_mul(8)
+            .ok_or(NodeManifestError::PlanLimit)?;
+        ctx.qualify_owned_control_allocations()?;
+        let _phase = ctx
+            .memory_budget()
+            .reserve(scratch, MemoryClass::Ordinary)
+            .map_err(ControlPageError::from)?;
+        ctx.charge_work(4096, work)?;
+        // A locally permitted identity-only hash does not sign the WASM.
+        if identity != expected
+            || identity.signature_scheme != ModuleArtifactIdentity::SIGNATURE_SCHEME_ED25519
+            || self
+                .validate_module_artifact_identity_fields(manifest, identity)
+                .is_err()
+        {
+            return Err(NodeManifestError::ArtifactIdentity.into());
+        }
+        Ok(())
+    }
+
     /// Inspect an explicit instance without singleton fallback or promotion.
     /// The World owner retains the fee for the borrowed source graph.
     fn resolve_rule_node_candidate<C: FnMut() -> bool>(
@@ -225,6 +294,8 @@ pub(super) struct CandidateNodeBinding<'a> {
     pub(super) module_version: &'a str,
     pub(super) module_manifest_hash: &'a RuleHashV1,
     pub(super) wasm_hash: &'a RuleHashV1,
+    /// Exact release identity independently resolved for the selected activation.
+    pub(super) artifact_identity: &'a ModuleArtifactIdentity,
     pub(super) descriptor: &'a RuleDescriptorRefV1,
     pub(super) metering_schedule_hash: &'a RuleHashV1,
 }
@@ -308,6 +379,11 @@ impl World {
                 let resolved = self.resolve_rule_node_candidate(
                     node,
                     limits.artifact_bytes.min(remaining),
+                    ctx,
+                )?;
+                self.check_rule_artifact_identity(
+                    resolved.manifest,
+                    binding.artifact_identity,
                     ctx,
                 )?;
                 total += resolved.artifact_bytes.len();

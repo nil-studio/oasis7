@@ -10,7 +10,9 @@ use oasis7_wasm_abi::{
     ModuleLimits,
     rule_plan::{RuleBatchLimitsV1, rule_hash_hex_v1},
 };
-use oasis7_world_state::control_page_cbor::ControlPageError;
+#[path = "rule_plan_artifact_identity_tests.rs"]
+mod artifact_identity;
+use artifact_identity::signed_identity;
 
 fn inspect<T>(
     f: impl FnOnce(&mut ControlPageContext<'_, fn() -> bool>) -> Result<T, PlanCandidateError>,
@@ -81,8 +83,7 @@ fn fixture() -> (RuleNodeV1, ModuleManifest) {
 }
 
 fn bind_hash(node: &mut RuleNodeV1, manifest: &ModuleManifest) {
-    hex::decode_to_slice(hash_json(manifest).unwrap(), &mut node.module_manifest_hash)
-        .unwrap();
+    hex::decode_to_slice(hash_json(manifest).unwrap(), &mut node.module_manifest_hash).unwrap();
 }
 
 #[test]
@@ -180,8 +181,10 @@ fn explicit_instance_and_artifact_must_match_without_cache_promotion() {
     let bytes = b"rule artifact fixture";
     manifest.wasm_hash = sha256_hex(bytes);
     hex::decode_to_slice(&manifest.wasm_hash, &mut node.wasm_hash).unwrap();
-    bind_hash(&mut node, &manifest);
     let mut world = World::new();
+    let identity = signed_identity(&mut world, &manifest.wasm_hash);
+    manifest.artifact_identity = Some(identity.clone());
+    bind_hash(&mut node, &manifest);
     let key = ModuleRegistry::record_key(&manifest.module_id, &manifest.version);
     world.module_registry.records.insert(
         key,
@@ -214,11 +217,11 @@ fn explicit_instance_and_artifact_must_match_without_cache_promotion() {
     world
         .module_artifact_bytes
         .insert(manifest.wasm_hash.clone(), Arc::from(bytes.as_slice()));
-    let candidate = inspect(|ctx| world.resolve_rule_node_candidate(&node, bytes.len(), ctx))
-        .unwrap();
+    let candidate =
+        inspect(|ctx| world.resolve_rule_node_candidate(&node, bytes.len(), ctx)).unwrap();
     assert_eq!(candidate.manifest, &manifest);
     assert_eq!(candidate.artifact_bytes, bytes);
-    assert_compiler_adapter(&world, &node, bytes.len());
+    assert_compiler_adapter(&world, &node, &identity, bytes.len());
 
     use oasis7_wasm_abi::rule_plan::{RuleGroupV1, RulePlanLimitsV1};
     let plan = RulePlanV1 {
@@ -261,6 +264,7 @@ fn explicit_instance_and_artifact_must_match_without_cache_promotion() {
         module_version: &node.module_version,
         module_manifest_hash: &node.module_manifest_hash,
         wasm_hash: &node.wasm_hash,
+        artifact_identity: &identity,
         descriptor: &node.schema,
         metering_schedule_hash: &node.metering_schedule_hash,
     };
@@ -336,13 +340,18 @@ fn explicit_instance_and_artifact_must_match_without_cache_promotion() {
     assert_eq!(world.module_cache_len(), cache_len);
 }
 
-fn assert_compiler_adapter(world: &World, node: &RuleNodeV1, artifact_len: usize) {
-    use crate::world::paged_actions::PagedActionError;
-    use oasis7_formal_protocol::incremental_execution::ExecutionError;
+fn assert_compiler_adapter(
+    world: &World,
+    node: &RuleNodeV1,
+    identity: &ModuleArtifactIdentity,
+    artifact_len: usize,
+) {
     use super::super::rule_plan_activation_history::{Cut, History, Scope, Selection};
     use super::super::rule_plan_compile_candidate::{
         PlanCandidateError, PlanCompileInput, PlanIdentityInput, RuntimeCompiledRuleCandidate,
     };
+    use crate::world::paged_actions::PagedActionError;
+    use oasis7_formal_protocol::incremental_execution::ExecutionError;
     use oasis7_wasm_abi::rule_plan::{
         RuleGroupV1, RuleInputRefV1, RulePlanLimitsV1, RuleSinkV1, RuleWireBoundsV1,
         encode_rule_plan_v1, rule_plan_hash_v1,
@@ -360,8 +369,7 @@ fn assert_compiler_adapter(world: &World, node: &RuleNodeV1, artifact_len: usize
     ) -> Result<RuntimeCompiledRuleCandidate, PlanCandidateError> {
         let memory = MemoryBudget::new(1 << 20, 0).unwrap();
         let mut io = quota();
-        let mut ctx =
-            ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
         let baseline = memory.used();
         let result = world.compile_rule_plan_candidate(wire, input, &mut ctx);
         assert_eq!(ctx.is_poisoned(), result.is_err());
@@ -410,10 +418,12 @@ fn assert_compiler_adapter(world: &World, node: &RuleNodeV1, artifact_len: usize
     };
     let wire = encode_rule_plan_v1(&plan, bounds).unwrap();
     let mut world_manifest_hash = [0; 32];
-    hex::decode_to_slice(world.current_manifest_hash().unwrap(), &mut world_manifest_hash)
-        .unwrap();
-    let expected =
-        rule_plan_hash_v1("v1", world_manifest_hash, [8; 32], &plan, bounds).unwrap();
+    hex::decode_to_slice(
+        world.current_manifest_hash().unwrap(),
+        &mut world_manifest_hash,
+    )
+    .unwrap();
+    let expected = rule_plan_hash_v1("v1", world_manifest_hash, [8; 32], &plan, bounds).unwrap();
     let col = ColumnContract {
         semantic: "power",
         unit: "W",
@@ -489,6 +499,7 @@ fn assert_compiler_adapter(world: &World, node: &RuleNodeV1, artifact_len: usize
         module_version: &node.module_version,
         module_manifest_hash: &node.module_manifest_hash,
         wasm_hash: &node.wasm_hash,
+        artifact_identity: identity,
         descriptor: d,
         metering_schedule_hash: &node.metering_schedule_hash,
     }];
@@ -564,8 +575,7 @@ fn assert_compiler_adapter(world: &World, node: &RuleNodeV1, artifact_len: usize
     {
         let memory = MemoryBudget::new(1024, 0).unwrap();
         let mut io = quota();
-        let mut ctx =
-            ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
         assert!(matches!(
             world.compile_rule_plan_candidate(&wire, input(), &mut ctx),
             Err(PlanCandidateError::Read(PagedActionError::Execution(
@@ -636,6 +646,20 @@ fn assert_compiler_adapter(world: &World, node: &RuleNodeV1, artifact_len: usize
     ));
     // Keep the wire digest, explicit installation and local artifact
     // unchanged. An independently selected executable must agree as well.
+    let mut other_identity = identity.clone();
+    other_identity.build_manifest_hash = sha256_hex(b"other build");
+    let other = [CandidateNodeBinding {
+        artifact_identity: &other_identity,
+        ..bindings[0]
+    }];
+    let mut invalid = input();
+    invalid.bindings = &other;
+    assert!(matches!(
+        compile(world, &wire, invalid),
+        Err(PlanCandidateError::Nodes(
+            NodeManifestError::ArtifactIdentity
+        ))
+    ));
     let mut wrong_manifest = node.module_manifest_hash;
     wrong_manifest[0] ^= 1;
     let mut wrong_wasm = node.wasm_hash;
@@ -715,9 +739,8 @@ fn artifact_hash_charges_every_chunk_and_fails_before_comparing_on_short_work() 
         allowance.bytes_remaining = available;
         let mut ctx =
             ControlPageContext::new(&memory, &mut io, allowance, 100_000, || false).unwrap();
-        let result = ctx.contribute(|ctx| {
-            check_artifact_bytes(&expected, &bytes, bytes.len(), ctx)
-        });
+        let result =
+            ctx.contribute(|ctx| check_artifact_bytes(&expected, &bytes, bytes.len(), ctx));
         if available == 8193 + 64 {
             result.unwrap();
             assert!(!ctx.is_poisoned());
