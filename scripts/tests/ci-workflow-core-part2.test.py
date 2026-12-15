@@ -735,7 +735,7 @@ class WorkflowCorePart2(unittest.TestCase):
         self.assertNotIn('CARGO_BUILD_JOBS', workflow_step_script(
             reusable_jobs['oasis7-test-build-candidate'], 'Build ordinary test artifacts'))
         self.assertNotIn('CARGO_BUILD_JOBS', workflow_step_script(
-            reusable_jobs['oasis7-test-build-candidate-workspace'], 'Build and pack candidate workspace shard'))
+            reusable_jobs['oasis7-test-build-candidate-workspace'], 'Build candidate workspace shard'))
 
     def test_parallel_candidate_workspace_shard_isolation_and_condition_parity(self):
         reusable = (ROOT / '.github/workflows/_reusable-rust-ordinary-builds.yml').read_text()
@@ -748,10 +748,12 @@ class WorkflowCorePart2(unittest.TestCase):
         self.assertNotIn('actions/cache/save', ws_cand)
         self.assertNotIn('ci-workspace-cache.py stage', ws_cand)
         self.assertIn('ordinary-workspace-cache-workspace-report-${{ github.sha }}', ws_cand)
-        self.assertIn('ordinary-candidate-workspace-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}', ws_cand)
-        self.assertIn('--shard-artifact-prefix "ordinary-candidate-workspace-${GITHUB_SHA}-${GITHUB_RUN_ID}"', cand)
-        self.assertIn('name: ${{ steps.ordinary-wait.outputs.artifact_name }}', cand)
-        self.assertIn('EXPECTED_WORKSPACE_ATTEMPT: ${{ steps.ordinary-wait.outputs.producer_attempt }}', cand)
+        self.assertIn('ordinary-candidate-runtime-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}', cand)
+        self.assertIn('--shard-job-name oasis7-test-build-candidate', ws_cand)
+        self.assertIn('--shard-artifact-prefix "ordinary-candidate-runtime-${GITHUB_SHA}-${GITHUB_RUN_ID}"', ws_cand)
+        self.assertIn('name: ${{ steps.ordinary-wait.outputs.artifact_name }}', ws_cand)
+        self.assertIn('EXPECTED_PEER_ATTEMPT: ${{ steps.ordinary-wait.outputs.producer_attempt }}', ws_cand)
+        self.assertIn('name: native-tests-common-${{ github.sha }}', ws_cand)
         for diag_job in ('oasis7-test-build-candidate', 'oasis7-test-build-trusted', 'oasis7-test-build-candidate-workspace'):
             diag_step = next(
                 step for step in re.findall(r'^      - .*?(?=^      - |\Z)', reusable_jobs[diag_job], re.M | re.S)
@@ -766,9 +768,7 @@ class WorkflowCorePart2(unittest.TestCase):
         self.assertIsNotNone(job_if_match)
         canonical_cond = normalize_cond(job_if_match.group(1))
         for step_header in (
-            'Wait for parallel candidate workspace shard',
-            'Download parallel candidate workspace shard',
-            'Merge and pack sharded ordinary test artifacts',
+            'Upload parallel candidate runtime shard',
         ):
             step_match = re.search(
                 rf'      - name: {re.escape(step_header)}\n(?:        id: [^\n]+\n)?        if: >-\n((?:          .+\n)+)',
@@ -824,25 +824,30 @@ class WorkflowCorePart2(unittest.TestCase):
 
     def test_candidate_failure_diagnostics_preserve_exit_and_bound_capacity(self):
         reusable = (ROOT / '.github/workflows/_reusable-rust-ordinary-builds.yml').read_text()
+        reusable_jobs = workflow_jobs(reusable)
         job = reusable.split('\n  oasis7-wasm-fixtures-candidate:', 1)[0]
+        ws_job = reusable_jobs['oasis7-test-build-candidate-workspace']
         build = job.index('name: Build ordinary test artifacts')
         upload = job.index('name: Upload failed ordinary build diagnostics')
         capacity = job.index('name: Report candidate build capacity on failure')
         self.assertLess(build, upload)
         self.assertLess(upload, capacity)
         block = job[upload:job.index('      - uses:', upload)]
-        self.assertIn(
-            "if: failure() && (steps.ordinary-build.outcome == 'failure' || steps.ordinary-merge.outcome == 'failure')",
-            block,
-        )
+        self.assertIn("if: failure() && steps.ordinary-build.outcome == 'failure'", block)
         self.assertIn('timeout-minutes: 2', block)
         self.assertIn('ordinary-cache-build-status.json', block)
         self.assertIn('ordinary-cache-unit-profile/units.jsonl', block)
         self.assertNotIn('native-tests', block)
         self.assertIn('timeout-minutes: 2', job[capacity:])
         self.assertEqual(job[capacity:].count('timeout --kill-after=5s'), 3)
+        ws_diag_start = ws_job.index('name: Upload failed candidate workspace shard diagnostics')
+        ws_diag_block = ws_job[ws_diag_start:ws_job.index('      - uses:', ws_diag_start)]
+        self.assertIn(
+            "if: failure() && (steps.ordinary-workspace-build.outcome == 'failure' || steps.ordinary-merge.outcome == 'failure')",
+            ws_diag_block,
+        )
         script = workflow_step_script(job, 'Build ordinary test artifacts')
-        merge_script = workflow_step_script(job, 'Merge and pack sharded ordinary test artifacts')
+        merge_script = workflow_step_script(ws_job, 'Merge and pack sharded ordinary test artifacts')
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             fake_python = root / 'python3'
@@ -850,6 +855,7 @@ class WorkflowCorePart2(unittest.TestCase):
                 '#!/bin/bash\n'
                 'case "$2" in '
                 'build) exit "${BUILD_RC}";; '
+                'pack-ordinary-candidate-shard) exit "${PACK_SHARD_RC:-0}";; '
                 'merge-ordinary-candidate) exit "${MERGE_RC:-0}";; '
                 'pack) exit "${PACK_RC}";; '
                 '*) exit 99;; '
@@ -872,11 +878,26 @@ class WorkflowCorePart2(unittest.TestCase):
                     else:
                         self.assertEqual(json.loads(status.read_text()),
                                          {'schema_version': 1, 'phase': phase, 'exit_code': build_rc or pack_rc})
+            status.unlink(missing_ok=True)
+            gh_out = root / 'github_output.txt'
+            sharded_fail = subprocess.run(
+                ['bash', '-c', script],
+                env=dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'],
+                         RUNNER_TEMP=temporary, GITHUB_JOB='oasis7-test-build-candidate',
+                         GITHUB_EVENT_NAME='pull_request', GITHUB_RUN_ID='1',
+                         UNIT_PROFILE_POLICY_SHA='', DEFER_WASM_FIXTURES='false',
+                         CANDIDATE_WORKSPACE_SHARD='true', GITHUB_OUTPUT=str(gh_out),
+                         ORDINARY_DELIVERY_VERSION='2', BUILD_RC='0', PACK_SHARD_RC='13', PACK_RC='0'),
+                capture_output=True, text=True,
+            )
+            self.assertEqual(sharded_fail.returncode, 13)
+            self.assertEqual(json.loads(status.read_text()),
+                             {'schema_version': 1, 'phase': 'pack-shard', 'exit_code': 13})
             for merge_rc, pack_rc, phase in ((5, 0, 'merge'), (0, 11, 'pack'), (0, 0, None)):
                 with self.subTest(merge_rc=merge_rc, pack_rc=pack_rc):
                     status.unlink(missing_ok=True)
                     env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'],
-                               RUNNER_TEMP=temporary, GITHUB_JOB='oasis7-test-build-candidate',
+                               RUNNER_TEMP=temporary, GITHUB_JOB='oasis7-test-build-candidate-workspace',
                                DEFER_WASM_FIXTURES='true', MERGE_RC=str(merge_rc), PACK_RC=str(pack_rc))
                     result = subprocess.run(['bash', '-c', merge_script], env=env, capture_output=True, text=True)
                     self.assertEqual(result.returncode, merge_rc or pack_rc, result.stderr)

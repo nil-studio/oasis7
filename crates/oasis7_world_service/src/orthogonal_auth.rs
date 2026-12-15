@@ -353,3 +353,34 @@ impl WorldAuthority<'_> {
         .map(|_| ())
     }
 }
+
+impl WorldAuthority<'_> {
+    /// The request must be signed by the live session key. The audience is
+    /// the certificate master, never a caller-selected projection subject.
+    // dark: #8602
+    pub fn authorize_session_view(
+        &self,
+        raw: &[u8],
+        certificate: &[u8],
+    ) -> Result<(orthogonal_control::SessionViewRequest, SessionAuthorityView)> {
+        let signed = self.control::<orthogonal_control::SessionViewRequest>(
+            raw,
+            oasis7_client_api::world_service::VIEW_PATH,
+        )?;
+        let request = signed.request;
+        if request.nonce.get() == 0 || request.agent_id.is_empty() || request.agent_id.len() > 256 {
+            return Err("invalid view query".into());
+        }
+        let row = self.session(
+            certificate,
+            request.world_wire_id,
+            request.actor_pubkey,
+            request.session_epoch,
+            SCOPE_PROJECTION_READ,
+        )?;
+        if signed.subject_public_key != hex::encode(row.session_pubkey) {
+            return Err("view signer differs".into());
+        }
+        Ok((request, row))
+    }
+}

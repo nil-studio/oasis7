@@ -4,7 +4,7 @@
 
 本地文件索引/CAS、manifest及reward probe保持可诊断完整性；严格区分权威状态恢复与可丢弃scheduler cursor连续性。
 
-Owner role：runtime_engineer；canonical repository：eng-cc/oasis7；固定源码审读基线 f97f2253cdcb163bf984e3c90d59d792fe1c9b19，2026-10-15。本设计消费下表有限关系；旧章节保留作兼容详细条款，新增DES细化原义务而不改算法/schema/默认值/产品承诺。任务实际source/integration/tested tree/config/environment/window/结果由GitHub Issue/Project evidence维护，本文不伪造候选/通过结果。
+Owner role：runtime_engineer；canonical repository：nil-studio/oasis7；固定源码审读基线 f97f2253cdcb163bf984e3c90d59d792fe1c9b19，2026-10-15。本设计消费下表有限关系；旧章节保留作兼容详细条款，新增DES细化原义务而不改算法/schema/默认值/产品承诺。任务实际source/integration/tested tree/config/environment/window/结果由GitHub Issue/Project evidence维护，本文不伪造候选/通过结果。
 
 非目标：不以文档active/合并、local fixture、历史MIG或CLI可编译宣称运行、BFT、部署、SLA或release。剩余215-object required set及root SC1..10/full组合不变。
 

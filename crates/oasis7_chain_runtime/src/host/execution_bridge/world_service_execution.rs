@@ -3,9 +3,19 @@ use oasis7_world_service::*;
 use oasis7_node::NodeExecutionCommitContext;
 use oasis7_runtime::{CausedBy, DomainEvent, World, WorldEventBody};
 
-pub(super) struct StagedResult {
-    result: CanonicalIntentResultV1,
-    runtime_action_id: Option<u64>,
+// Keep canonical results contiguous for consumers that borrow the whole prefix.
+// Runtime IDs are positional because skipped requests produce no staged result.
+#[derive(Default)]
+pub(super) struct StagedResults {
+    results: Vec<CanonicalIntentResultV1>,
+    runtime_action_ids: Vec<Option<u64>>,
+}
+
+impl StagedResults {
+    fn push(&mut self, result: CanonicalIntentResultV1, runtime_action_id: Option<u64>) {
+        self.results.push(result);
+        self.runtime_action_ids.push(runtime_action_id);
+    }
 }
 
 pub(super) fn apply_intents(
@@ -13,8 +23,8 @@ pub(super) fn apply_intents(
     context: &NodeExecutionCommitContext,
     expected_world: Option<&WorldIdentity>,
     intents: Vec<(u64, SubmitIntentRequest<WorldServicePayloadV1>)>,
-) -> Result<Vec<StagedResult>, String> {
-    let mut staged = Vec::new();
+) -> Result<StagedResults, String> {
+    let mut staged = StagedResults::default();
     for (action_id, request) in intents {
         request.validate().map_err(|e| e.to_string())?;
         let correlation = derive_correlation(
@@ -53,11 +63,11 @@ pub(super) fn apply_intents(
             continue;
         }
         // Within-height duplicates also resolve to one canonical execution.
-        if let Some(existing) = staged
+        if let Some(existing) = staged.results
             .iter()
-            .find(|entry: &&StagedResult| entry.result.request.correlation.key == correlation.key)
+            .find(|entry| entry.request.correlation.key == correlation.key)
         {
-            if existing.result.request.correlation != correlation {
+            if existing.request.correlation != correlation {
                 return Err("within-block service idempotency conflict".into());
             }
             continue;
@@ -73,64 +83,49 @@ pub(super) fn apply_intents(
         let mut candidate = world.clone();
         let mut runtime_action_id = None;
         let mut rejected_cognition = None;
-        let applied = match request.signed_payload.clone() {
+        let applied = match &request.signed_payload {
             WorldServicePayloadV1::GameStarterClaim(signed)=>{
                 let binding=candidate.current_cognition_runtime_binding().map_err(|e|format!("{e:?}"))?;
-                candidate.apply_game_starter_claim(&signed,&binding.branch_id,binding.reorg_epoch).map(|(receipt,id)|{runtime_action_id=id;receipt})
+                candidate.apply_game_starter_claim(signed,&binding.branch_id,binding.reorg_epoch).map(|(receipt,id)|{runtime_action_id=id;receipt})
             }
             WorldServicePayloadV1::GameParticipantRegister { owner, admission } => {
                 let binding = candidate.current_cognition_runtime_binding().map_err(|e| format!("{e:?}"))?;
-                candidate.apply_participant_registration(&owner, &admission, &binding.branch_id, binding.reorg_epoch)
+                candidate.apply_participant_registration(owner, admission, &binding.branch_id, binding.reorg_epoch)
                     .and_then(|receipt| serde_json::to_value(receipt).map_err(|e| e.to_string()))
             }
             WorldServicePayloadV1::GameNativeDelegation(signed) => {
                 candidate.apply_native_delegation_control(
-                    &signed,
-                    staged.iter().map(|entry: &StagedResult| &entry.result),
+                    signed,
+                    staged.results.iter(),
                 )
             }
-            WorldServicePayloadV1::GameExecutorControl(_) => {
+            WorldServicePayloadV1::GameExecutorControl(signed) => {
                 oasis7_world_service::game_task::prepare_executor_control(
                     &candidate,
                     &request,
-                    staged.iter().map(|entry: &StagedResult| &entry.result),
+                    staged.results.iter(),
                 )
                 .and_then(|receipt| {
-                    let WorldServicePayloadV1::GameExecutorControl(signed) =
-                        &request.signed_payload
-                    else {
-                        unreachable!()
-                    };
                     oasis7_world_service::game_task::retire_task_contexts(
                         &mut candidate,
                         &signed.request.fence.agent_id,
-                        &staged
-                            .iter()
-                            .map(|entry: &StagedResult| entry.result.clone())
-                            .collect::<Vec<_>>(),
+                        &staged.results,
                     )?;
                     Ok(receipt)
                 })
             }
-            WorldServicePayloadV1::GameGoalPublish(_) => {
+            WorldServicePayloadV1::GameGoalPublish(signed) => {
                 oasis7_world_service::game_task::prepare_publish(
                     &candidate,
                     &request,
-                    staged.iter().map(|entry: &StagedResult| &entry.result),
+                    staged.results.iter(),
                     context.height,
                 )
                 .and_then(|receipt| {
-                    let WorldServicePayloadV1::GameGoalPublish(signed) = &request.signed_payload
-                    else {
-                        unreachable!()
-                    };
                     oasis7_world_service::game_task::retire_task_contexts(
                         &mut candidate,
                         &signed.request.agent_id,
-                        &staged
-                            .iter()
-                            .map(|entry: &StagedResult| entry.result.clone())
-                            .collect::<Vec<_>>(),
+                        &staged.results,
                     )?;
                     Ok(receipt)
                 })
@@ -139,11 +134,11 @@ pub(super) fn apply_intents(
                 oasis7_world_service::game_task::prepare_create(
                     &candidate,
                     &request,
-                    staged.iter().map(|entry: &StagedResult| &entry.result),
+                    staged.results.iter(),
                 )
             }
             WorldServicePayloadV1::GameplayJson(bytes) => {
-                gameplay::authenticated_action_with_origin(&candidate, &bytes).and_then(
+                gameplay::authenticated_action_with_origin(&candidate, bytes).and_then(
                     |(action, submission)| {
                         let id = if let Some(submission) = submission {
                             let committed = context
@@ -185,21 +180,21 @@ pub(super) fn apply_intents(
                 )
             }
             WorldServicePayloadV1::SafeAlternative(signed) => {
-                candidate.apply_authenticated_safe_alternative(&signed)
+                candidate.apply_authenticated_safe_alternative(signed)
             }
             WorldServicePayloadV1::AgentChat(request) => {
                 let proof = request
                     .auth
                     .as_ref()
                     .ok_or("canonical chat proof required")?;
-                let staged_nonce_consumed = staged.iter().any(|entry: &StagedResult| {
-                    matches!(&entry.result.request.signed_payload, WorldServicePayloadV1::AgentChat(previous)
+                let staged_nonce_consumed = staged.results.iter().any(|entry| {
+                    matches!(&entry.request.signed_payload, WorldServicePayloadV1::AgentChat(previous)
                         if previous.auth.as_ref().is_some_and(|old| old.public_key == proof.public_key && old.nonce >= proof.nonce))
                 });
                 if staged_nonce_consumed {
                     Err("canonical chat nonce did not advance within block".into())
                 } else {
-                    candidate.apply_authenticated_agent_chat(&request)
+                    candidate.apply_authenticated_agent_chat(request)
                 }
             }
             WorldServicePayloadV1::Cognition(signed) => {
@@ -212,11 +207,8 @@ pub(super) fn apply_intents(
                     None,
                 );
                 match candidate.commit_authenticated_cognition_disposition_staged(
-                    signed,
-                    &staged
-                        .iter()
-                        .map(|entry: &StagedResult| entry.result.clone())
-                        .collect::<Vec<_>>(),
+                    signed.clone(),
+                    &staged.results,
                 ) {
                     Ok(AuthenticatedCognitionDisposition::Committed(receipt)) => Ok(receipt),
                     Ok(AuthenticatedCognitionDisposition::RejectedStale(rejection)) => {
@@ -228,18 +220,15 @@ pub(super) fn apply_intents(
                 }
             }
             WorldServicePayloadV1::FeedbackAck(signed) => {
-                candidate.apply_authenticated_feedback_ack(signed)
+                candidate.apply_authenticated_feedback_ack(signed.clone())
             }
             WorldServicePayloadV1::Delegation(signed) => candidate
-                .apply_agent_signer_delegation(&signed)
+                .apply_agent_signer_delegation(signed)
                 .map(|()| serde_json::json!({"delegation": signed.request})),
             WorldServicePayloadV1::Scheduler(signed) => candidate
                 .apply_authenticated_scheduler_staged(
-                    signed,
-                    &staged
-                        .iter()
-                        .map(|entry: &StagedResult| entry.result.clone())
-                        .collect::<Vec<_>>(),
+                    signed.clone(),
+                    &staged.results,
                 ),
         };
         let (receipt, rejected) = match applied {
@@ -258,8 +247,8 @@ pub(super) fn apply_intents(
                 (serde_json::Value::Null, Some(reason))
             }
         };
-        staged.push(StagedResult {
-            result: CanonicalIntentResultV1 {
+        staged.push(
+            CanonicalIntentResultV1 {
                 request,
                 action_id,
                 committed_height: context.height,
@@ -267,20 +256,22 @@ pub(super) fn apply_intents(
                 rejected,
             },
             runtime_action_id,
-        });
+        );
     }
     Ok(staged)
 }
 
-pub(super) fn finalize_intents(world: &mut World, staged: Vec<StagedResult>) -> Result<(), String> {
-    for mut entry in staged {
-        if let Some(id) = entry.runtime_action_id {
+pub(super) fn finalize_intents(world: &mut World, staged: StagedResults) -> Result<(), String> {
+    if staged.results.len() != staged.runtime_action_ids.len() {
+        return Err("staged service action count mismatch".into());
+    }
+    for (mut result, runtime_action_id) in staged.results.into_iter().zip(staged.runtime_action_ids) {
+        if let Some(id) = runtime_action_id {
             let events: Vec<_> = world
                 .journal()
                 .events
                 .iter()
                 .filter(|event| event.caused_by == Some(CausedBy::Action(id)))
-                .cloned()
                 .collect();
             if let Some(reason) = events.iter().find_map(|event| match &event.body {
                 WorldEventBody::Domain(DomainEvent::ActionRejected { action_id, reason })
@@ -290,7 +281,7 @@ pub(super) fn finalize_intents(world: &mut World, staged: Vec<StagedResult>) -> 
                 }
                 _ => None,
             }) {
-                entry.result.rejected = Some(reason);
+                result.rejected = Some(reason);
             }
             // No terminal evidence cannot be represented as a successful receipt.
             if events.is_empty() {
@@ -298,10 +289,10 @@ pub(super) fn finalize_intents(world: &mut World, staged: Vec<StagedResult>) -> 
                     "service gameplay execution produced no correlated event evidence".into(),
                 );
             }
-            entry.result.receipt["events"] =
+            result.receipt["events"] =
                 serde_json::to_value(events).map_err(|e| e.to_string())?;
         }
-        world.record_world_service_result(entry.result)?;
+        world.record_world_service_result(result)?;
     }
     Ok(())
 }

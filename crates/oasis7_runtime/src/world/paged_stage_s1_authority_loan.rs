@@ -2,10 +2,12 @@
 use super::{ControlPageContext, PagedActionError, PagedActionWorld};
 use crate::stage_s1::{
     anchored_writer::{QualifiedIntentAppend, QualifiedIntentTip},
-    host_contract::SessionAuthorityView,
+    host_contract::{HostAdmissionError, SessionAuthorityView},
 };
 use crate::world::session_delegation::{authority_wire_id, session_authority_view};
+use oasis7_agent_api::world_resource::ResourceStock;
 use oasis7_formal_protocol::incremental_execution::RootSetV1;
+use oasis7_proto::orthogonal_intent::SCOPE_PROJECTION_READ;
 use std::mem::size_of;
 
 /// Canonical retained session evidence while the source root and original WAL
@@ -50,6 +52,52 @@ impl StageS1SessionAuthorityLoan<'_> {
 
     pub fn view(&self) -> Option<&SessionAuthorityView> {
         self.view.as_ref()
+    }
+
+    /// Read the exact Agent's retained balances after the Host authenticates
+    /// the request's original session and matches it to this loan's view.
+    // dark: #8602
+    pub fn owner_resources<C: FnMut() -> bool>(
+        &self,
+        agent: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(u64, &ResourceStock), HostAdmissionError> {
+        ctx.contribute(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            if !self.roots.uses_budget(ctx.memory_budget())
+                || self.roots.height != self.tip.tick()
+                || self.roots.simulation_tick != self.world.state.time
+            {
+                return Err(PagedActionError::Invalid("Stage S1 projection source"));
+            }
+            ctx.charge_work(3, size_of::<SessionAuthorityView>() as u64)?;
+            if agent.is_empty()
+                || !self.view().is_some_and(|view| {
+                    view.current_tick == self.tip.tick()
+                        && view.active
+                        && view.allowed_scope_mask & SCOPE_PROJECTION_READ != 0
+                        && view.cumulative_quota_spend <= view.max_quota_spend
+                })
+            {
+                return Ok(None);
+            }
+            let balances = super::commands::authorization::tick::retained_master_resources(
+                self.world, agent, self.actor, ctx,
+            )?;
+            Ok(balances.map(|stock| (self.world.state.time, stock)))
+        })
+        .map_err(|error| match error {
+            PagedActionError::Page(error) => {
+                HostAdmissionError::Persistence(std::io::Error::other(error))
+            }
+            PagedActionError::Execution(error) => {
+                HostAdmissionError::Persistence(std::io::Error::other(error))
+            }
+            _ => HostAdmissionError::RecoveryRequired,
+        })?
+        .ok_or(HostAdmissionError::Unauthorized(
+            "paged owner resource projection",
+        ))
     }
 }
 

@@ -50,12 +50,16 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 ## 6. 字段、动作与具体表面
 
+> **本节各条款共同边界（适用于下方全部 `R-QUOTE-*` 条款，免逐条重复）：**
+> - **字段/动作/状态来源：** 派生证据 `coverage-catalog.json` 中同 ID 保留精确源码控件、member 表达式、条件与 imperative 证据；这些是静态消费者，不是后端 DTO 全枚举。
+> - **提交/回执边界：** Quote cards create no receipt and expose no original-receipt recovery action; reuse parent Action Receipt design, never invent another.
+> - **未绘制组合与 TTL 边界：** 未绘制域组合与未知/迟到/权限细节仍为 `text_spec_only`；源没有通用 TTL / `quote_version` 时不得补造倒计时。
+
 <a id="r-quote-01"></a>
 ### R-QUOTE-01 精炼报价与 preflight
 
 - 固定来源：[refine_quote_preflight_card.jsx:1–220](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/refine_quote_preflight_card.jsx#L1-L220)。
 - 实现/条件：`conditional_current`；compoundMassG 输入；只读 quote/分类/缺口/关联与下一决策，非精炼提交。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
 - 具体稿：[q05-refine_quote_preflight.svg](assets/ui-ux/full-function/quotes/q05-refine_quote_preflight.svg)；`normal_frame`，仅代表性结果。
 
 | 当前输入 | 业务提示/当前差异 | 源行 | frame区域 |
@@ -63,15 +67,12 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 | 精炼量（克） | 必填 · 正安全整数 · g；视觉必填提示不宣称源码已有HTML required | 199 | `q05-refine_quote_preflight.svg#field-0` |
 
 - 状态片段：[empty](assets/ui-ux/full-function/quotes/q05-refine_quote_preflight-states.svg#state-empty), [pending](assets/ui-ux/full-function/quotes/q05-refine_quote_preflight-states.svg#state-pending), [error](assets/ui-ux/full-function/quotes/q05-refine_quote_preflight-states.svg#state-error), [blocked](assets/ui-ux/full-function/quotes/q05-refine_quote_preflight-states.svg#state-blocked), [stale](assets/ui-ux/full-function/quotes/q05-refine_quote_preflight-states.svg#state-stale), [unknown](assets/ui-ux/full-function/quotes/q05-refine_quote_preflight-states.svg#state-unknown)。
-- 提交/回执边界：Quote cards create no receipt and expose no original-receipt recovery action; reuse parent Action Receipt design, never invent another.
-- 未绘制域组合与未知/迟到/权限细节仍为text_spec_only；源没有通用TTL/quote_version时不得补造倒计时。
 
 <a id="r-quote-02"></a>
 ### R-QUOTE-02 售电预估与生存风险
 
 - 固定来源：[power_sale_quote_card.jsx:1–31](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/power_sale_quote_card.jsx#L1-L31)。
 - 实现/条件：`conditional_current`；售电数量/预计收益/剩余电量/下步负担及建议，不等于售电效果。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
 - 具体稿：[q03-power_sale_quote.svg](assets/ui-ux/full-function/quotes/q03-power_sale_quote.svg)；`normal_frame`，仅代表性结果。
 
 | 当前输入 | 业务提示/当前差异 | 源行 | frame区域 |
@@ -81,15 +82,12 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 | 每单位报价 | 必填 · 非负安全整数；视觉必填提示不宣称源码已有HTML required | 30 | `q03-power_sale_quote.svg#field-2` |
 
 - 状态片段：[empty](assets/ui-ux/full-function/quotes/q03-power_sale_quote-states.svg#state-empty), [pending](assets/ui-ux/full-function/quotes/q03-power_sale_quote-states.svg#state-pending), [error](assets/ui-ux/full-function/quotes/q03-power_sale_quote-states.svg#state-error), [blocked](assets/ui-ux/full-function/quotes/q03-power_sale_quote-states.svg#state-blocked), [stale](assets/ui-ux/full-function/quotes/q03-power_sale_quote-states.svg#state-stale), [unknown](assets/ui-ux/full-function/quotes/q03-power_sale_quote-states.svg#state-unknown)。
-- 提交/回执边界：Quote cards create no receipt and expose no original-receipt recovery action; reuse parent Action Receipt design, never invent another.
-- 未绘制域组合与未知/迟到/权限细节仍为text_spec_only；源没有通用TTL/quote_version时不得补造倒计时。
 
 <a id="r-quote-03"></a>
 ### R-QUOTE-03 电量生存与恢复预估
 
 - 固定来源：[power_survival_quote_card.jsx:1–55](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/power_survival_quote_card.jsx#L1-L55)。
 - 实现/条件：`conditional_current`；当前电量、恢复选项与成本的已公布报价；不足/停机不伪装正常。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
 - 具体稿：[q02-power_survival_quote.svg](assets/ui-ux/full-function/quotes/q02-power_survival_quote.svg)；`normal_frame`，仅代表性结果。
 
 | 当前输入 | 业务提示/当前差异 | 源行 | frame区域 |
@@ -99,15 +97,12 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 | 每单位报价 | 必填 · 非负安全整数；视觉必填提示不宣称源码已有HTML required | 47 | `q02-power_survival_quote.svg#field-2` |
 
 - 状态片段：[empty](assets/ui-ux/full-function/quotes/q02-power_survival_quote-states.svg#state-empty), [pending](assets/ui-ux/full-function/quotes/q02-power_survival_quote-states.svg#state-pending), [error](assets/ui-ux/full-function/quotes/q02-power_survival_quote-states.svg#state-error), [blocked](assets/ui-ux/full-function/quotes/q02-power_survival_quote-states.svg#state-blocked), [stale](assets/ui-ux/full-function/quotes/q02-power_survival_quote-states.svg#state-stale), [unknown](assets/ui-ux/full-function/quotes/q02-power_survival_quote-states.svg#state-unknown)。
-- 提交/回执边界：Quote cards create no receipt and expose no original-receipt recovery action; reuse parent Action Receipt design, never invent another.
-- 未绘制域组合与未知/迟到/权限细节仍为text_spec_only；源没有通用TTL/quote_version时不得补造倒计时。
 
 <a id="r-quote-04"></a>
 ### R-QUOTE-04 工厂配方排产预估
 
 - 固定来源：[schedule_recipe_quote_card.jsx:1–27](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/schedule_recipe_quote_card.jsx#L1-L27)。
 - 实现/条件：`conditional_current`；factory/recipe/batches；输入缺口/电量/前置步骤/风险只读。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
 - 具体稿：[q09-schedule_recipe_quote.svg](assets/ui-ux/full-function/quotes/q09-schedule_recipe_quote.svg)；`normal_frame`，仅代表性结果。
 
 | 当前输入 | 业务提示/当前差异 | 源行 | frame区域 |
@@ -117,15 +112,12 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 | 批次 | 必填 · 正安全整数；视觉必填提示不宣称源码已有HTML required | 26 | `q09-schedule_recipe_quote.svg#field-2` |
 
 - 状态片段：[empty](assets/ui-ux/full-function/quotes/q09-schedule_recipe_quote-states.svg#state-empty), [pending](assets/ui-ux/full-function/quotes/q09-schedule_recipe_quote-states.svg#state-pending), [error](assets/ui-ux/full-function/quotes/q09-schedule_recipe_quote-states.svg#state-error), [blocked](assets/ui-ux/full-function/quotes/q09-schedule_recipe_quote-states.svg#state-blocked), [stale](assets/ui-ux/full-function/quotes/q09-schedule_recipe_quote-states.svg#state-stale), [unknown](assets/ui-ux/full-function/quotes/q09-schedule_recipe_quote-states.svg#state-unknown)。
-- 提交/回执边界：Quote cards create no receipt and expose no original-receipt recovery action; reuse parent Action Receipt design, never invent another.
-- 未绘制域组合与未知/迟到/权限细节仍为text_spec_only；源没有通用TTL/quote_version时不得补造倒计时。
 
 <a id="r-quote-05"></a>
 ### R-QUOTE-05 物料转运预估与路线取舍
 
 - 固定来源：[transfer_material_quote_card.jsx:1–58](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/transfer_material_quote_card.jsx#L1-L58)。
 - 实现/条件：`conditional_current`；from/to ledger/material/amount/distance/priority/ordered route IDs/auto reroute；quote 不提交转运。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
 - 具体稿：[q10-transfer_material_quote.svg](assets/ui-ux/full-function/quotes/q10-transfer_material_quote.svg)；`normal_frame`，仅代表性结果。
 
 | 当前输入 | 业务提示/当前差异 | 源行 | frame区域 |
@@ -140,15 +132,12 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 | 自动改道 | checkbox · 默认 false；视觉必填提示不宣称源码已有HTML required | 57 | `q10-transfer_material_quote.svg#field-7` |
 
 - 状态片段：[empty](assets/ui-ux/full-function/quotes/q10-transfer_material_quote-states.svg#state-empty), [pending](assets/ui-ux/full-function/quotes/q10-transfer_material_quote-states.svg#state-pending), [error](assets/ui-ux/full-function/quotes/q10-transfer_material_quote-states.svg#state-error), [blocked](assets/ui-ux/full-function/quotes/q10-transfer_material_quote-states.svg#state-blocked), [stale](assets/ui-ux/full-function/quotes/q10-transfer_material_quote-states.svg#state-stale), [unknown](assets/ui-ux/full-function/quotes/q10-transfer_material_quote-states.svg#state-unknown)。
-- 提交/回执边界：Quote cards create no receipt and expose no original-receipt recovery action; reuse parent Action Receipt design, never invent another.
-- 未绘制域组合与未知/迟到/权限细节仍为text_spec_only；源没有通用TTL/quote_version时不得补造倒计时。
 
 <a id="r-quote-06"></a>
 ### R-QUOTE-06 材料区块补充预览
 
 - 固定来源：[fragment_refill_preview_card.jsx:1–71](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/fragment_refill_preview_card.jsx#L1-L71)。
 - 实现/条件：`conditional_current`；chunk x/y/z；replenishment_enabled/count/time uncertainty；不承诺未来必有资源。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
 - 具体稿：[q04-fragment_refill_preview.svg](assets/ui-ux/full-function/quotes/q04-fragment_refill_preview.svg)；`normal_frame`，仅代表性结果。
 
 | 当前输入 | 业务提示/当前差异 | 源行 | frame区域 |
@@ -158,15 +147,12 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 | 区块 Z | 必填 · 安全整数；视觉必填提示不宣称源码已有HTML required | 62 | `q04-fragment_refill_preview.svg#field-2` |
 
 - 状态片段：[empty](assets/ui-ux/full-function/quotes/q04-fragment_refill_preview-states.svg#state-empty), [pending](assets/ui-ux/full-function/quotes/q04-fragment_refill_preview-states.svg#state-pending), [error](assets/ui-ux/full-function/quotes/q04-fragment_refill_preview-states.svg#state-error), [blocked](assets/ui-ux/full-function/quotes/q04-fragment_refill_preview-states.svg#state-blocked), [stale](assets/ui-ux/full-function/quotes/q04-fragment_refill_preview-states.svg#state-stale), [unknown](assets/ui-ux/full-function/quotes/q04-fragment_refill_preview-states.svg#state-unknown)。
-- 提交/回执边界：Quote cards create no receipt and expose no original-receipt recovery action; reuse parent Action Receipt design, never invent another.
-- 未绘制域组合与未知/迟到/权限细节仍为text_spec_only；源没有通用TTL/quote_version时不得补造倒计时。
 
 <a id="r-quote-07"></a>
 ### R-QUOTE-07 战争声明预览
 
 - 固定来源：[war_declaration_quote_card.jsx:1–37](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/war_declaration_quote_card.jsx#L1-L37)。
 - 实现/条件：`conditional_current`；aggressor/defender/intensity；freshness 与成本预览，宣战按钮固定禁用。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
 - 具体稿：[q07-war_declaration_quote.svg](assets/ui-ux/full-function/quotes/q07-war_declaration_quote.svg)；`normal_frame`，仅代表性结果。
 
 | 当前输入 | 业务提示/当前差异 | 源行 | frame区域 |
@@ -176,15 +162,12 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 | 强度 | 必填 · 整数 1–10；视觉必填提示不宣称源码已有HTML required | 36 | `q07-war_declaration_quote.svg#field-2` |
 
 - 状态片段：[empty](assets/ui-ux/full-function/quotes/q07-war_declaration_quote-states.svg#state-empty), [pending](assets/ui-ux/full-function/quotes/q07-war_declaration_quote-states.svg#state-pending), [error](assets/ui-ux/full-function/quotes/q07-war_declaration_quote-states.svg#state-error), [blocked](assets/ui-ux/full-function/quotes/q07-war_declaration_quote-states.svg#state-blocked), [stale](assets/ui-ux/full-function/quotes/q07-war_declaration_quote-states.svg#state-stale), [unknown](assets/ui-ux/full-function/quotes/q07-war_declaration_quote-states.svg#state-unknown)。
-- 提交/回执边界：Quote cards create no receipt and expose no original-receipt recovery action; reuse parent Action Receipt design, never invent another.
-- 未绘制域组合与未知/迟到/权限细节仍为text_spec_only；源没有通用TTL/quote_version时不得补造倒计时。
 
 <a id="r-quote-08"></a>
 ### R-QUOTE-08 治理投票结果预览
 
 - 固定来源：[governance_vote_quote_card.jsx:1–22](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/governance_vote_quote_card.jsx#L1-L22)。
 - 实现/条件：`conditional_current`；proposal/option/weight；预览不是投票，提交未开放。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
 - 具体稿：[q08-governance_vote_quote.svg](assets/ui-ux/full-function/quotes/q08-governance_vote_quote.svg)；`normal_frame`，仅代表性结果。
 
 | 当前输入 | 业务提示/当前差异 | 源行 | frame区域 |
@@ -194,15 +177,12 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 | 票权 | 必填 · 正安全整数；视觉必填提示不宣称源码已有HTML required | 21 | `q08-governance_vote_quote.svg#field-2` |
 
 - 状态片段：[empty](assets/ui-ux/full-function/quotes/q08-governance_vote_quote-states.svg#state-empty), [pending](assets/ui-ux/full-function/quotes/q08-governance_vote_quote-states.svg#state-pending), [error](assets/ui-ux/full-function/quotes/q08-governance_vote_quote-states.svg#state-error), [blocked](assets/ui-ux/full-function/quotes/q08-governance_vote_quote-states.svg#state-blocked), [stale](assets/ui-ux/full-function/quotes/q08-governance_vote_quote-states.svg#state-stale), [unknown](assets/ui-ux/full-function/quotes/q08-governance_vote_quote-states.svg#state-unknown)。
-- 提交/回执边界：Quote cards create no receipt and expose no original-receipt recovery action; reuse parent Action Receipt design, never invent another.
-- 未绘制域组合与未知/迟到/权限细节仍为text_spec_only；源没有通用TTL/quote_version时不得补造倒计时。
 
 <a id="r-quote-09"></a>
 ### R-QUOTE-09 市场材料决策预估
 
 - 固定来源：[market_quote_decision_card.jsx:1–25](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/market_quote_decision_card.jsx#L1-L25)。
 - 实现/条件：`conditional_current`；material/amount；当前市场报价及建议只读，不表示成交或紧急保供授权。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
 - 具体稿：[q06-market_quote_decision.svg](assets/ui-ux/full-function/quotes/q06-market_quote_decision.svg)；`normal_frame`，仅代表性结果。
 
 | 当前输入 | 业务提示/当前差异 | 源行 | frame区域 |
@@ -211,15 +191,12 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 | 数量 | 必填 · 正安全整数；视觉必填提示不宣称源码已有HTML required | 24 | `q06-market_quote_decision.svg#field-1` |
 
 - 状态片段：[empty](assets/ui-ux/full-function/quotes/q06-market_quote_decision-states.svg#state-empty), [pending](assets/ui-ux/full-function/quotes/q06-market_quote_decision-states.svg#state-pending), [error](assets/ui-ux/full-function/quotes/q06-market_quote_decision-states.svg#state-error), [blocked](assets/ui-ux/full-function/quotes/q06-market_quote_decision-states.svg#state-blocked), [stale](assets/ui-ux/full-function/quotes/q06-market_quote_decision-states.svg#state-stale), [unknown](assets/ui-ux/full-function/quotes/q06-market_quote_decision-states.svg#state-unknown)。
-- 提交/回执边界：Quote cards create no receipt and expose no original-receipt recovery action; reuse parent Action Receipt design, never invent another.
-- 未绘制域组合与未知/迟到/权限细节仍为text_spec_only；源没有通用TTL/quote_version时不得补造倒计时。
 
 <a id="r-quote-10"></a>
 ### R-QUOTE-10 产品验证报价
 
 - 固定来源：[product_validation_quote_card.jsx:1–109](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/product_validation_quote_card.jsx#L1-L109)。
 - 实现/条件：`conditional_current`；产品/验证目标、输入条件与结果预估分离，不将请求成功当解锁。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
 - 具体稿：[q01-product_validation_quote.svg](assets/ui-ux/full-function/quotes/q01-product_validation_quote.svg)；`normal_frame`，仅代表性结果。
 
 | 当前输入 | 业务提示/当前差异 | 源行 | frame区域 |
@@ -228,8 +205,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 | 数量 | 必填 · 正安全整数；视觉必填提示不宣称源码已有HTML required | 101 | `q01-product_validation_quote.svg#field-1` |
 
 - 状态片段：[empty](assets/ui-ux/full-function/quotes/q01-product_validation_quote-states.svg#state-empty), [pending](assets/ui-ux/full-function/quotes/q01-product_validation_quote-states.svg#state-pending), [error](assets/ui-ux/full-function/quotes/q01-product_validation_quote-states.svg#state-error), [blocked](assets/ui-ux/full-function/quotes/q01-product_validation_quote-states.svg#state-blocked), [stale](assets/ui-ux/full-function/quotes/q01-product_validation_quote-states.svg#state-stale), [unknown](assets/ui-ux/full-function/quotes/q01-product_validation_quote-states.svg#state-unknown)。
-- 提交/回执边界：Quote cards create no receipt and expose no original-receipt recovery action; reuse parent Action Receipt design, never invent another.
-- 未绘制域组合与未知/迟到/权限细节仍为text_spec_only；源没有通用TTL/quote_version时不得补造倒计时。
 
 
 ## 7. 状态、事务与持久化

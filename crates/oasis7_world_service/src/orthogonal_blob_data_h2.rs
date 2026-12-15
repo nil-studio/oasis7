@@ -43,7 +43,9 @@ impl<C: CurrentWorld> BlobDataHttp<'_, C> {
                 | read::BlobRoute::Resume
                 | read::BlobRoute::Intent
                 | read::BlobRoute::Register
-                | read::BlobRoute::Revoke => {
+                | read::BlobRoute::Revoke
+                | read::BlobRoute::Authority
+                | read::BlobRoute::View => {
                     return Err(404);
                 }
             }

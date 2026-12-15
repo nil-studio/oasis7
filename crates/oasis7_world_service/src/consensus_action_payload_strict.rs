@@ -29,6 +29,102 @@ fn runtime_root(
     })
 }
 
+// Dark #8337. Classify inside the same preflight and typed comparison.
+// A selected branch owns its error. No other decoder gets a second attempt.
+fn catalog_root(
+    frame: &mut DecodeFrame<'_, '_>,
+    span: CborSpan,
+) -> DecodeResult<ConsensusActionPayloadEnvelope> {
+    use oasis7_client_api::action_seed::ActionSeedDecode;
+    let [version, origin, auth, body] = frame.fields(
+        span,
+        ["version", "gameplay_submission_origin", "auth", "body"],
+        None,
+        0,
+    )?;
+    let (tag, data, depth) = frame.tag(
+        body.ok_or(DecodeError::Invalid)?,
+        "adjacent",
+        "type",
+        "data",
+        1,
+        None,
+    )?;
+    frame.comparisons(4, tag.0.len())?;
+    let cleanup = match tag.0 {
+        "runtime_action" => return runtime_root(frame, span),
+        "simulator_action" => return super::simulator::root::<false>(frame, span),
+        "world_cleanup_v2" => true,
+        "world_service_intent" => false,
+        _ => return Err(DecodeError::Invalid),
+    };
+    let version = u8::read_in_frame(frame, version.ok_or(DecodeError::Invalid)?, 1)?;
+    if version != 1 || origin.is_some() || auth.is_some() {
+        return Err(DecodeError::Invalid);
+    }
+    let [request] = frame.fields(data.ok_or(DecodeError::Invalid)?, ["request"], None, depth)?;
+    let request = request.ok_or(DecodeError::Invalid)?;
+    let body = if cleanup {
+        let [revision, world, original] = frame.fields(
+            request,
+            ["api_revision", "expected_world", "original"],
+            None,
+            depth + 1,
+        )?;
+        ConsensusActionPayloadBody::WorldCleanupV2 {
+            request: crate::task_cleanup_v2::TaskCleanupSubmitV2 {
+                api_revision: ActionSeedDecode::read_in_frame(
+                    frame,
+                    revision.ok_or(DecodeError::Invalid)?,
+                    depth + 2,
+                )?,
+                expected_world: ActionSeedDecode::read_in_frame(
+                    frame,
+                    world.ok_or(DecodeError::Invalid)?,
+                    depth + 2,
+                )?,
+                original: ActionSeedDecode::read_in_frame(
+                    frame,
+                    original.ok_or(DecodeError::Invalid)?,
+                    depth + 2,
+                )?,
+            },
+        }
+    } else {
+        ConsensusActionPayloadBody::WorldServiceIntent {
+            request: ActionSeedDecode::read_in_frame(frame, request, depth + 1)?,
+        }
+    };
+    Ok(ConsensusActionPayloadEnvelope {
+        version,
+        gameplay_submission_origin: None,
+        auth: None,
+        body,
+    })
+}
+
+/// Structural qualification only. Keep the original and typed envelope charged
+/// to one pool. This does not authenticate the sender or activate ingress.
+pub fn decode_paid_consensus_catalog_v1(
+    raw: &ReservedValue<Vec<u8>>,
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    maximum: usize,
+) -> DecodeResult<PaidValue<ConsensusActionPayloadEnvelope>> {
+    if !raw.uses_budget(memory) || raw.reserved_bytes() < raw.capacity() {
+        return Err(DecodeError::Memory);
+    }
+    decode_budgeted_cbor_root(
+        raw.as_slice(),
+        memory,
+        work,
+        cancelled,
+        maximum,
+        catalog_root,
+    )
+}
+
 /// Decode a complete concrete RuntimeAction envelope, retaining the original
 /// allocation's same-pool owner throughout the full canonical comparison.
 /// Side DTOs are rejected until their complete typed roots are available.
@@ -81,6 +177,19 @@ mod tests {
             let raw = fee.retain(bytes);
             let mut allowance = work();
             let mut polls = 0;
+            assert!(matches!(
+                decode_paid_consensus_catalog_v1(
+                    &raw,
+                    &memory,
+                    &mut allowance,
+                    &mut || {
+                        polls += 1;
+                        false
+                    },
+                    1024,
+                ),
+                Err(DecodeError::Memory)
+            ));
             assert!(matches!(
                 decode_paid_runtime_consensus_payload_v1(
                     &raw,

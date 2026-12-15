@@ -220,6 +220,7 @@ class WorkflowCorePart11(unittest.TestCase):
                       else native_owners if baseline_controls == 1
                       else ['controls', *native_owners])
             partition_values = {
+                'steps.ordinary-build.outputs.sharded_runtime': '',
                 'fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version': version,
                 'fromJSON(needs.select.outputs.plan).ordinary_controls_in_rust_baseline_version': baseline_controls,
                 'fromJSON(needs.select.outputs.ordinary_partitions)[0]': owners[0] if len(owners) > 0 else None,
@@ -230,6 +231,12 @@ class WorkflowCorePart11(unittest.TestCase):
             }
             selected = [step for step in uploads if effective_job_condition(self.condition(step), partition_values, [])]
             self.assertEqual(len(selected), 1 if version is None else 1 + len(native_owners))
+            if version in (1, 2):
+                sharded_values = partition_values | {'steps.ordinary-build.outputs.sharded_runtime': 'true'}
+                self.assertEqual(
+                    [step for step in uploads if effective_job_condition(self.condition(step), sharded_values, [])],
+                    [],
+                )
             for step in selected:
                 for required in ('compression-level: 0', 'overwrite: true', 'if-no-files-found: error'):
                     self.assertIn(required, step)

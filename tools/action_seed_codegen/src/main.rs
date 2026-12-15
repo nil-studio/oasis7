@@ -640,7 +640,6 @@ fn run() -> Result<(), String> {
         }
         return bindings::Graph::inspect_legacy_concrete_serde(&root);
     }
-    // dark: #8599. The storage generators are opt-in until their outputs land.
     if let Some(mode) = args
         .iter()
         .find(|arg| matches!(arg.as_str(), "--owned-graph" | "--industrial-profile"))

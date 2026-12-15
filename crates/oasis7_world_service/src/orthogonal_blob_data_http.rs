@@ -181,6 +181,13 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
     pub(crate) fn active_headers(&self) -> usize {
         self.get.active_headers()
     }
+    #[cfg(test)]
+    pub(crate) fn expire_records_for_test(&self) {
+        let past = Instant::now() - Duration::from_millis(1);
+        for record in self.records.lock().unwrap().iter_mut() {
+            record.until = past;
+        }
+    }
     fn cleanup(&self) -> Result<()> {
         self.records.lock().map_err(|_| 503_u16)?.retain(|record| {
             record.until > Instant::now()
@@ -355,6 +362,8 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
                 | read::BlobRoute::Intent
                 | read::BlobRoute::Register
                 | read::BlobRoute::Revoke
+                | read::BlobRoute::Authority
+                | read::BlobRoute::View
         ) {
             let handler = _handler.ok_or(404_u16)?;
             let body = if head.route == read::BlobRoute::Intent {
@@ -364,6 +373,11 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
                 read::BlobRoute::Register | read::BlobRoute::Revoke
             ) {
                 self.prepare_session_write(output, head, cors, handler)?
+            } else if matches!(
+                head.route,
+                read::BlobRoute::Authority | read::BlobRoute::View
+            ) {
+                self.prepare_session_read(output, head, authorities, cors, handler)?
             } else {
                 if head.method != read::BlobMethod::Get {
                     return Err(405);

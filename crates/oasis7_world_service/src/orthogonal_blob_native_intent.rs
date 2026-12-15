@@ -15,6 +15,10 @@ use oasis7_runtime::stage_s1::host_contract::SessionAuthorityView;
 // dark: #8602
 pub enum NativeControl<'a> {
     Resume(&'a AuthorizedResume<'a>),
+    /// Original master-signed authority query.
+    Authority(&'a [u8]),
+    /// Original session-signed view query and its original delegation certificate.
+    View(&'a [u8], &'a [u8]),
     Intent(AuthorizedIntent<'a>),
     /// Original master-signed delegation bytes and this World’s CAS scope.
     Register(&'a [u8], &'a VerifiedAssetScope),
@@ -62,6 +66,46 @@ const DELEGATION_BYTES: usize = 208;
 const REVOCATION_BYTES: usize = 128;
 
 impl<C: CurrentWorld> BlobDataHttp<'_, C> {
+    pub(super) fn prepare_session_read(
+        &self,
+        input: &mut impl read::H1Carrier,
+        head: Head,
+        fields: read::AuthorityPayloads<'_>,
+        cors: &CorsHeaders<'_>,
+        handler: ControlHandler<'_>,
+    ) -> Result<ReservedValue<Vec<u8>>> {
+        let ControlHandler::Both(handle) = handler else {
+            return Err(404);
+        };
+        if head.method != read::BlobMethod::Get {
+            return Err(405);
+        }
+        if cors.has_origin()
+            || head.fields.has_upload_token()
+            || !head.fields.content_length_is_zero_or_missing()
+            || (head.route == read::BlobRoute::Authority && head.fields.has_certificate)
+        {
+            return Err(400);
+        }
+        input.check_end()?;
+        let original = fields.signed_request.ok_or(400_u16)??;
+        if original.is_empty() {
+            return Err(400);
+        }
+        let certificate = fields.certificate.transpose()?;
+        let request = if head.route == read::BlobRoute::Authority {
+            NativeControl::Authority(&original)
+        } else {
+            let certificate = certificate.as_deref().ok_or(400_u16)?;
+            SessionDelegationCert::decode(certificate).map_err(|_| 400_u16)?;
+            NativeControl::View(&original, certificate)
+        };
+        self.get.control_reply(|body| {
+            input.remaining().map_err(|_| 408_u16)?;
+            handle(request, body)
+        })
+    }
+
     pub(super) fn prepare_session_write(
         &self,
         input: &mut impl read::H1Carrier,

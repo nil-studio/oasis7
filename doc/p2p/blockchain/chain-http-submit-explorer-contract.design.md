@@ -1,6 +1,6 @@
 # 链 HTTP 提交与 Explorer P0 后端合同设计
 
-- 专题：`p2p/blockchain`；canonical repository：`eng-cc/oasis7`。
+- 专题：`p2p/blockchain`；canonical repository：`nil-studio/oasis7`。
 - Owner role：`runtime_engineer`；验证联审：`qa_engineer`；客户端合同联审：`viewer_engineer`。
 - 配对专业需求：[链 HTTP 提交与 Explorer P0 后端合同](chain-http-submit-explorer-contract.prd.md)。
 - 固定源码审读基线：`e01e29064517f4bf375767a19a09802335828249`，2026-10-12。

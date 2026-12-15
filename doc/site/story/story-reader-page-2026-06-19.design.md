@@ -23,20 +23,6 @@ The first screen must communicate:
 - this is not the final publication text;
 - the primary next action is `开始阅读第一卷`.
 
-## Image2 Generation Brief
-
-Desktop prompt used:
-
-```text
-Create a polished desktop web page design target for the oasis7 story reader page, 1440x1100. The page is in Simplified Chinese and is a public story workspace for a longform sci-fi novel named “绿洲 2076”. Use a restrained literary sci-fi interface, quiet dark-neutral background, subtle paper/terminal texture, high readability, and calm accent colors. First viewport: small top navigation with “oasis7 story”, hero title “绿洲 2076”, subtitle explaining Volume 01 is a reading version v1.0-rc and not final publication, primary button “开始阅读第一卷”, secondary links “第一卷发布清单”, “打开世界背景”, “查看总纲”, “看正文索引”, plus a proof strip with “第一卷：阅读版 v1.0-rc”, “范围：CH-001 到 CH-036”, “边界：稳定阅读版，不等同最终出版定稿”. Below the fold show a story reader area: left chapter navigation grouped by volumes, right reading panel with loaded markdown chapter text, status line, generous line height, and no marketing claims. Make the layout text-heavy, realistic, browser-like, accessible, and avoid suggesting the product is fully launched or playable.
-```
-
-Mobile prompt used:
-
-```text
-Create a mobile web page design target for the oasis7 story reader page, 390x1200. Simplified Chinese. A calm literary sci-fi reading interface for “绿洲 2076”, focused on readable longform text. Show compact top bar, hero title, short reading-version boundary copy, a primary “开始阅读第一卷” button, wrapped secondary links, proof chips, then a stacked reader: chapter group buttons above a reading panel. Include a visible loading/error/empty-state style sample inside the reader panel as small muted status rows. Preserve the message that Volume 01 is a reading version v1.0-rc, not a final publication. Avoid launch, beta, or fully playable claims.
-```
-
 <a id="information-architecture"></a>
 ## Information Architecture（信息结构）
 

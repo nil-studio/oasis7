@@ -115,7 +115,7 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
         expected_limits = {
             '.github/workflows/_reusable-rust-ordinary-builds.yml': {
                 'oasis7-test-build-candidate': 55,
-                'oasis7-test-build-candidate-workspace': 45,
+                'oasis7-test-build-candidate-workspace': 55,
                 'oasis7-wasm-fixtures-candidate': 10,
                 'ordinary-dependency-warmup': 30,
                 'oasis7-test-build-trusted': 90,

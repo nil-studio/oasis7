@@ -152,3 +152,7 @@ pub(super) fn decode_committed_actions(
         service_intents,
     ))
 }
+
+#[cfg(test)]
+#[path = "driver_replicated_input_tests.rs"]
+mod tests;

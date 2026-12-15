@@ -22,7 +22,34 @@ fn build_viewer_live_command_with_service_mode(
     repo_has_node_config_file: bool,
     service_mode: bool,
 ) -> Command {
+    configure_viewer(
+        Command::new(path),
+        options,
+        parent_has_llm_timeout_ms,
+        repo_has_node_config_file,
+        service_mode,
+    )
+}
+
+pub(super) fn managed_bridge_command(path: &Path, options: &CliOptions) -> Command {
     let mut command = Command::new(path);
+    command.arg("--profile=viewer-bridge");
+    configure_viewer(
+        command,
+        options,
+        env::var_os(LLM_TIMEOUT_MS_ENV).is_some(),
+        Path::new(NODE_CONFIG_FILE_NAME).is_file(),
+        true,
+    )
+}
+
+fn configure_viewer(
+    mut command: Command,
+    options: &CliOptions,
+    parent_has_llm_timeout_ms: bool,
+    repo_has_node_config_file: bool,
+    service_mode: bool,
+) -> Command {
     if !options.scenario.trim().is_empty() {
         command.arg(options.scenario.as_str());
     }

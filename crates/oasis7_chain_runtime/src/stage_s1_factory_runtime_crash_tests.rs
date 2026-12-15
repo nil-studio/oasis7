@@ -23,7 +23,12 @@ fn exercise_indexed(name: &str, tls: bool) {
     if let Some(mode) = std::env::var_os(MODE) {
         return run(
             &PathBuf::from(std::env::var_os(DIRECTORY).unwrap()),
-            mode == "commit",
+            match mode.to_str() {
+                Some("commit") => ChildMode::Commit,
+                Some("recover") => ChildMode::Recover,
+                Some("reopen-mixed") => ChildMode::ReopenMixed,
+                _ => panic!("unknown indexed factory child mode"),
+            },
             tls,
         );
     }
@@ -47,7 +52,30 @@ fn exercise_indexed(name: &str, tls: bool) {
     };
     #[cfg(target_os = "linux")]
     if tls {
-        return tls_crash::exercise_paged(&dir.0, spawn);
+        tls_crash::exercise_paged(&dir.0, spawn);
+        let wal = dir.0.join(WRITER_DIRECTORY).join("wal");
+        let before = wal_bytes(&wal);
+        let (recovered_pid, _) = mixed_checkpoint(&dir.0);
+        let first_pid =
+            u32::from_le_bytes(fs::read(dir.0.join("durable")).unwrap().try_into().unwrap());
+        let mut reopened = spawn("reopen-mixed");
+        assert_ne!(reopened.0.id(), first_pid);
+        assert_ne!(reopened.0.id(), recovered_pid);
+        let deadline = Instant::now() + Duration::from_secs(90);
+        let status = loop {
+            if let Some(status) = reopened.0.try_wait().unwrap() {
+                break status;
+            }
+            assert!(Instant::now() < deadline, "five-frame recovery timed out");
+            thread::sleep(Duration::from_millis(25));
+        };
+        assert!(status.success(), "five-frame recovery exited with {status}");
+        assert_eq!(
+            before,
+            wal_bytes(&wal),
+            "read-only recovery changed the WAL"
+        );
+        return;
     }
     {
         let mut writer = spawn("commit");
@@ -81,7 +109,15 @@ fn exercise_indexed(name: &str, tls: bool) {
     }
 }
 
-fn run(dir: &Path, commit: bool, _tls: bool) {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ChildMode {
+    Commit,
+    Recover,
+    ReopenMixed,
+}
+
+fn run(dir: &Path, mode: ChildMode, _tls: bool) {
+    let commit = mode == ChildMode::Commit;
     let snapshot = dir.join("genesis");
     let journal = dir.join("journal");
     let world = if commit {
@@ -203,12 +239,17 @@ fn run(dir: &Path, commit: bool, _tls: bool) {
         },
         cancelled: &cancelled,
     };
+    let frame_budget = match mode {
+        ChildMode::ReopenMixed => 8,
+        _ if _tls => 32 + 18,
+        _ => 32,
+    };
     let mut work = AnchorRecoveryWork {
         metadata_ops: 4096,
         // The TLS tail may scan 4 + 4 + 5 + 5 more committed frames for
         // registration redelivery, resume, revocation redelivery, and the
         // historical registration read after revocation.
-        frames: if _tls { 32 + 18 } else { 32 },
+        frames: frame_budget,
         bytes: 32 << 20,
     };
     let mut host = if commit {
@@ -217,12 +258,34 @@ fn run(dir: &Path, commit: bool, _tls: bool) {
         let host =
             FactoryHost::recover(&wal, &lock, world, pages, &mut work, profile, &mut ctx).unwrap();
         assert_eq!(
-            work.frames,
-            if _tls { 48 } else { 30 },
-            "one recovery pass over two physical frames"
+            frame_budget - work.frames,
+            if mode == ChildMode::ReopenMixed { 5 } else { 2 },
+            "one recovery pass over the physical frames"
         );
         host
     };
+    #[cfg(target_os = "linux")]
+    if mode == ChildMode::ReopenMixed {
+        assert!(_tls);
+        let actual = verify_tls_authority_wal(
+            &mut host,
+            &certificate,
+            initial.state.time + 2,
+            limits,
+            &mut ctx,
+        );
+        let (previous, expected) = mixed_checkpoint(dir);
+        assert_ne!(std::process::id(), previous);
+        assert_eq!(actual.root, expected.root);
+        assert_eq!(actual.ledger, expected.ledger);
+        assert_eq!(actual.view, expected.view);
+        assert_eq!(actual.receipts, expected.receipts);
+        assert!(
+            actual.snapshot == expected.snapshot,
+            "terminal snapshot changed after replay"
+        );
+        return;
+    }
     let inspect = |host: &FactoryHost<'_>, ctx: &mut ControlPageContext<'_, _>| {
         let view = host.runtime.snapshot(ctx, MAX).unwrap();
         let state = &view.state;
@@ -319,14 +382,25 @@ fn run(dir: &Path, commit: bool, _tls: bool) {
         // Both the all-expired third frame and subsequent session writes keep this clock.
         let recovered_time = host.runtime.roots().simulation_tick;
         tls_crash::serve_paged(dir, &mut host, &profile, false, &mut work, limits, &mut ctx);
-        verify_tls_authority_wal(
-            dir,
-            &mut host,
-            &certificate,
-            recovered_time,
-            limits,
-            &mut ctx,
-        );
+        let evidence =
+            verify_tls_authority_wal(&mut host, &certificate, recovered_time, limits, &mut ctx);
+        fs::write(
+            dir.join("view-wal"),
+            serde_cbor::to_vec(&evidence.view).unwrap(),
+        )
+        .unwrap();
+        fs::write(
+            dir.join("authority-wal"),
+            serde_cbor::to_vec(&evidence.receipts).unwrap(),
+        )
+        .unwrap();
+        // The new process rebuilds from genesis and the real WAL before
+        // opening this test oracle. Recovery itself never reads the file.
+        fs::write(
+            dir.join("mixed-expected"),
+            serde_cbor::to_vec(&(std::process::id(), evidence)).unwrap(),
+        )
+        .unwrap();
         return;
     }
     for _ in 0..2 {
@@ -347,16 +421,30 @@ fn run(dir: &Path, commit: bool, _tls: bool) {
 }
 
 #[cfg(target_os = "linux")]
+#[derive(serde::Serialize, serde::Deserialize)]
+struct MixedCheckpoint {
+    root: [u8; 32],
+    ledger: [u8; 32],
+    snapshot: Vec<u8>,
+    view: ([u8; 32], u64, i64, i64),
+    receipts: Vec<oasis7_client_api::orthogonal_response::AuthorityOperation>,
+}
+
+#[cfg(target_os = "linux")]
+fn mixed_checkpoint(dir: &Path) -> (u32, MixedCheckpoint) {
+    serde_cbor::from_slice(&fs::read(dir.join("mixed-expected")).unwrap()).unwrap()
+}
+
+#[cfg(target_os = "linux")]
 fn verify_tls_authority_wal<C: FnMut() -> bool>(
-    dir: &Path,
     host: &mut FactoryHost<'_>,
     certificate: &SessionDelegationCert,
     recovered_time: u64,
     limits: StageS1OriginalLimits,
     ctx: &mut ControlPageContext<'_, C>,
-) {
+) -> MixedCheckpoint {
     use oasis7_world_state::control_page_cbor::{
-        StageS1OriginalExpectation, StageS1OriginalReceipt,
+        StageS1OriginalExpectation, StageS1OriginalKind, StageS1OriginalReceipt,
     };
 
     let (successor, revocation) = tls_crash::successor_session(certificate);
@@ -369,6 +457,9 @@ fn verify_tls_authority_wal<C: FnMut() -> bool>(
         bytes: 32 << 20,
     };
     let mut receipts = Vec::new();
+    let mut view_root = None;
+    let mut previous_root = None;
+    let mut final_ledger = None;
     let mut height = 0;
     let expected_root = ctx.root_digest(host.runtime.roots()).unwrap();
     host.owner
@@ -392,6 +483,27 @@ fn verify_tls_authority_wal<C: FnMut() -> bool>(
                     )
                     .unwrap();
                 let metadata = original.metadata();
+                if let Some(previous) = previous_root {
+                    assert_eq!(*blake3::hash(metadata.parent_roots).as_bytes(), previous);
+                }
+                let next_root = *blake3::hash(metadata.next_roots).as_bytes();
+                previous_root = Some(next_root);
+                final_ledger = Some(metadata.ledger);
+                let next = oasis7_formal_protocol::incremental_execution::RootSetV1::from_canonical_bytes(metadata.next_roots).unwrap();
+                assert_eq!(next.height, frame.tick);
+                assert_eq!(next.simulation_tick, recovered_time - u64::from(frame.tick == 1));
+                let kinds = metadata.operations.iter().map(|op| (op.kind, op.sequence));
+                match frame.tick {
+                    1 => assert!(kinds.eq([(StageS1OriginalKind::Register, 0), (StageS1OriginalKind::Intent, 1)])),
+                    2 => assert!(kinds.eq([2, 3, 4].map(|seq| (StageS1OriginalKind::Intent, seq)))),
+                    3 => {
+                        assert!(kinds.eq([(StageS1OriginalKind::Intent, 5)]));
+                        let expired = &metadata.operations[0];
+                        assert_eq!(expired.spend, 0);
+                        assert!(matches!(&expired.receipt, StageS1OriginalReceipt::Intent(receipt) if receipt.outcome_code == 1));
+                    }
+                    _ => {}
+                }
                 if frame.tick >= 4 {
                     let [operation] = metadata.operations else {
                         panic!("one authority original")
@@ -404,14 +516,12 @@ fn verify_tls_authority_wal<C: FnMut() -> bool>(
                     let receipt = match (&operation.receipt, frame.tick) {
                         (StageS1OriginalReceipt::Register(receipt), 4) => {
                             assert_eq!(operation.original, registration);
+                            view_root = Some(next_root);
                             receipt
                         }
                         (StageS1OriginalReceipt::Revoke(receipt), 5) => {
                             assert_eq!(operation.original.as_slice(), revoked.as_slice());
-                            assert_eq!(
-                                *blake3::hash(metadata.next_roots).as_bytes(),
-                                expected_root
-                            );
+                            assert_eq!(next_root, expected_root);
                             receipt
                         }
                         _ => panic!("authority WAL receipt"),
@@ -429,6 +539,20 @@ fn verify_tls_authority_wal<C: FnMut() -> bool>(
     assert_eq!(height, 5);
     assert_eq!(host.owner.writer.last_tick(), 5);
     assert_eq!(host.runtime.roots().height, 5);
+    {
+        let parent = host
+            .owner
+            .qualify_intent_parent(WalFence::Local(host.fence), ctx)
+            .unwrap();
+        assert_eq!(Some(parent.binding.ledger), final_ledger);
+        let [slot] = parent.watermarks.slots() else {
+            panic!("one durable intent watermark")
+        };
+        assert_eq!(
+            (slot.session_epoch, slot.last_seq, slot.outcome_code),
+            (0, 5, 1)
+        );
+    }
     let snapshot = host.runtime.snapshot(ctx, MAX).unwrap();
     assert_eq!(snapshot.state.time, recovered_time);
     let row = snapshot
@@ -440,10 +564,18 @@ fn verify_tls_authority_wal<C: FnMut() -> bool>(
     assert_eq!(row.active_epoch, 2);
     assert_eq!(row.last_revocation_nonce, 1);
     assert_eq!(row.certificate_bytes, registration);
+    let resources = &snapshot.state.agents[BUILDER].state.resources;
     assert_eq!(receipts.len(), 2);
-    fs::write(
-        dir.join("authority-wal"),
-        serde_cbor::to_vec(&receipts).unwrap(),
-    )
-    .unwrap();
+    MixedCheckpoint {
+        root: expected_root,
+        ledger: final_ledger.unwrap(),
+        snapshot: serde_cbor::to_vec(&*snapshot).unwrap(),
+        view: (
+            view_root.unwrap(),
+            snapshot.state.time,
+            resources.get(ResourceKind::Electricity),
+            resources.get(ResourceKind::Data),
+        ),
+        receipts,
+    }
 }

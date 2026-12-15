@@ -157,6 +157,21 @@ fn signed_cleanup_v2_requires_synchronized_canonical_cutover() {
         16 << 20,
     )
     .unwrap();
+    let unified = crate::consensus_action_payload::decode_paid_consensus_catalog_v1(
+        &paid,
+        &memory,
+        &mut work,
+        &mut || false,
+        16 << 20,
+    )
+    .unwrap();
+    assert_eq!(unified.value(), &envelope);
+    assert_eq!(
+        memory.used(),
+        paid.reserved_bytes() + unified.reserved_bytes()
+    );
+    drop(unified);
+    assert_eq!(memory.used(), paid.reserved_bytes());
     let canonical = paid.as_slice();
     assert_eq!(
         canonical,

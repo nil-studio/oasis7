@@ -280,7 +280,13 @@ jobs:
               printf 'ordinary_unit_profile_file=%s bytes=%s\n' "$(basename "$profile")" "$(wc -c < "$profile")"
             fi
           done
-          if [[ "${CANDIDATE_WORKSPACE_SHARD:-false}" != true ]]; then
+          if [[ "${CANDIDATE_WORKSPACE_SHARD:-false}" == true ]]; then
+            phase=pack-shard
+            python3 scripts/ci-test-artifacts.py pack-ordinary-candidate-shard --plan "$RUNNER_TEMP/selection.json" --bundle "$RUNNER_TEMP/native-tests" --output "$RUNNER_TEMP/ordinary-candidate-runtime.tar.gz"
+            if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+              printf 'sharded_runtime=true\n' >> "$GITHUB_OUTPUT"
+            fi
+          else
             phase=pack
             if [[ "$ORDINARY_DELIVERY_VERSION" == 1 || "$ORDINARY_DELIVERY_VERSION" == 2 ]]; then
               python3 scripts/ci-test-artifacts.py pack --split-ordinary --plan "$RUNNER_TEMP/selection.json" --bundle "$RUNNER_TEMP/native-tests" --suite ordinary --output "$RUNNER_TEMP/ordinary-archives"
@@ -288,8 +294,7 @@ jobs:
               python3 scripts/ci-test-artifacts.py pack --plan "$RUNNER_TEMP/selection.json" --bundle "$RUNNER_TEMP/native-tests" --suite ordinary --output "$RUNNER_TEMP/native-tests.tar.gz"
             fi
           fi
-      - name: Wait for parallel candidate workspace shard
-        id: ordinary-wait
+      - name: Upload parallel candidate runtime shard
         if: >-
           inputs.role == 'candidate' &&
           (inputs.ordinary_build_image || inputs.ordinary_candidate_image) == 'true' &&
@@ -299,71 +304,16 @@ jobs:
           fromJSON(inputs.plan).ordinary_execution != 'inline' &&
           contains(fromJSON(inputs.plan).oasis7_required_packages, 'oasis7_runtime') &&
           fromJSON(inputs.plan).oasis7_required_packages[1]
-        timeout-minutes: 37
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          python3 scripts/ci-test-artifacts.py wait-ordinary-candidate-shard \
-            --shard-job-name oasis7-test-build-candidate-workspace \
-            --shard-artifact-prefix "ordinary-candidate-workspace-${GITHUB_SHA}-${GITHUB_RUN_ID}" \
-            --github-output "$GITHUB_OUTPUT" \
-            --wait-timeout-seconds 2100
-      - name: Download parallel candidate workspace shard
-        if: >-
-          inputs.role == 'candidate' &&
-          (inputs.ordinary_build_image || inputs.ordinary_candidate_image) == 'true' &&
-          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
-          (fromJSON(inputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(inputs.plan).ordinary_artifact_delivery_version == 2) &&
-          !fromJSON(inputs.plan).fast_execution_version &&
-          fromJSON(inputs.plan).ordinary_execution != 'inline' &&
-          contains(fromJSON(inputs.plan).oasis7_required_packages, 'oasis7_runtime') &&
-          fromJSON(inputs.plan).oasis7_required_packages[1]
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ steps.ordinary-wait.outputs.artifact_name }}
-          path: ${{ runner.temp }}/ordinary-candidate-workspace
-      - name: Merge and pack sharded ordinary test artifacts
-        id: ordinary-merge
-        if: >-
-          inputs.role == 'candidate' &&
-          (inputs.ordinary_build_image || inputs.ordinary_candidate_image) == 'true' &&
-          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
-          (fromJSON(inputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(inputs.plan).ordinary_artifact_delivery_version == 2) &&
-          !fromJSON(inputs.plan).fast_execution_version &&
-          fromJSON(inputs.plan).ordinary_execution != 'inline' &&
-          contains(fromJSON(inputs.plan).oasis7_required_packages, 'oasis7_runtime') &&
-          fromJSON(inputs.plan).oasis7_required_packages[1]
-        env:
-          SOURCE_SHA: ${{ inputs.source_sha }}
-          DEFER_WASM_FIXTURES: ${{ inputs.defer_host_docker_wasm_fixtures }}
-          EXPECTED_WORKSPACE_ATTEMPT: ${{ steps.ordinary-wait.outputs.producer_attempt }}
-        run: |
-          set -euo pipefail
-          phase=merge
-          record_failure() {
-            local rc=$?
-            if (( rc != 0 )); then
-              printf '{"schema_version":1,"phase":"%s","exit_code":%d}\n' "$phase" "$rc" > "$RUNNER_TEMP/ordinary-cache-build-status.json" || true
-            fi
-            exit "$rc"
-          }
-          trap record_failure EXIT
-          extra_merge_args=()
-          if [[ "${DEFER_WASM_FIXTURES:-false}" == true ]]; then
-            extra_merge_args+=(--defer-host-docker-wasm-fixtures)
-          fi
-          python3 scripts/ci-test-artifacts.py merge-ordinary-candidate \
-            --plan "$RUNNER_TEMP/selection.json" \
-            --bundle "$RUNNER_TEMP/native-tests" \
-            --input-archive "$RUNNER_TEMP/ordinary-candidate-workspace/ordinary-candidate-workspace.tar.gz" \
-            --expected-workspace-attempt "${EXPECTED_WORKSPACE_ATTEMPT:-}" \
-            "${extra_merge_args[@]}"
-          rm -rf "$RUNNER_TEMP/ordinary-candidate-workspace"
-          phase=pack
-          python3 scripts/ci-test-artifacts.py pack --split-ordinary --plan "$RUNNER_TEMP/selection.json" --bundle "$RUNNER_TEMP/native-tests" --suite ordinary --output "$RUNNER_TEMP/ordinary-archives"
+          name: ordinary-candidate-runtime-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ordinary-candidate-runtime.tar.gz
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 1
       - name: Upload failed ordinary build diagnostics
-        if: failure() && (steps.ordinary-build.outcome == 'failure' || steps.ordinary-merge.outcome == 'failure')
+        if: failure() && steps.ordinary-build.outcome == 'failure'
         timeout-minutes: 2
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -385,7 +335,7 @@ jobs:
           if-no-files-found: error
           retention-days: 2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: (fromJSON(inputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(inputs.plan).ordinary_artifact_delivery_version == 2)
+        if: steps.ordinary-build.outputs.sharded_runtime != 'true' && (fromJSON(inputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(inputs.plan).ordinary_artifact_delivery_version == 2)
         with:
           name: native-tests-common-${{ github.sha }}
           path: ${{ runner.temp }}/ordinary-archives/common.tar.gz
@@ -394,7 +344,7 @@ jobs:
           if-no-files-found: error
           retention-days: 2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: (fromJSON(inputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(inputs.plan).ordinary_artifact_delivery_version == 2)
+        if: steps.ordinary-build.outputs.sharded_runtime != 'true' && (fromJSON(inputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(inputs.plan).ordinary_artifact_delivery_version == 2)
         with:
           name: native-tests-${{ fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[0] || fromJSON(inputs.ordinary_partitions)[1] }}-${{ github.sha }}
           path: ${{ runner.temp }}/ordinary-archives/${{ fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[0] || fromJSON(inputs.ordinary_partitions)[1] }}.tar.gz
@@ -403,7 +353,7 @@ jobs:
           if-no-files-found: error
           retention-days: 2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: (fromJSON(inputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(inputs.plan).ordinary_artifact_delivery_version == 2)
+        if: steps.ordinary-build.outputs.sharded_runtime != 'true' && (fromJSON(inputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(inputs.plan).ordinary_artifact_delivery_version == 2)
         with:
           name: native-tests-${{ fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[1] || fromJSON(inputs.ordinary_partitions)[2] }}-${{ github.sha }}
           path: ${{ runner.temp }}/ordinary-archives/${{ fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[1] || fromJSON(inputs.ordinary_partitions)[2] }}.tar.gz
@@ -412,7 +362,7 @@ jobs:
           if-no-files-found: error
           retention-days: 2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: (fromJSON(inputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(inputs.plan).ordinary_artifact_delivery_version == 2) && ((fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[2]) || (fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version != 1 && fromJSON(inputs.ordinary_partitions)[3]))
+        if: steps.ordinary-build.outputs.sharded_runtime != 'true' && (fromJSON(inputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(inputs.plan).ordinary_artifact_delivery_version == 2) && ((fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[2]) || (fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version != 1 && fromJSON(inputs.ordinary_partitions)[3]))
         with:
           name: native-tests-${{ fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[2] || fromJSON(inputs.ordinary_partitions)[3] }}-${{ github.sha }}
           path: ${{ runner.temp }}/ordinary-archives/${{ fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[2] || fromJSON(inputs.ordinary_partitions)[3] }}.tar.gz
@@ -421,7 +371,7 @@ jobs:
           if-no-files-found: error
           retention-days: 2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: (fromJSON(inputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(inputs.plan).ordinary_artifact_delivery_version == 2) && ((fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[3]) || (fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version != 1 && fromJSON(inputs.ordinary_partitions)[4]))
+        if: steps.ordinary-build.outputs.sharded_runtime != 'true' && (fromJSON(inputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(inputs.plan).ordinary_artifact_delivery_version == 2) && ((fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[3]) || (fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version != 1 && fromJSON(inputs.ordinary_partitions)[4]))
         with:
           name: native-tests-${{ fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[3] || fromJSON(inputs.ordinary_partitions)[4] }}-${{ github.sha }}
           path: ${{ runner.temp }}/ordinary-archives/${{ fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[3] || fromJSON(inputs.ordinary_partitions)[4] }}.tar.gz
@@ -720,7 +670,13 @@ jobs:
               printf 'ordinary_unit_profile_file=%s bytes=%s\n' "$(basename "$profile")" "$(wc -c < "$profile")"
             fi
           done
-          if [[ "${CANDIDATE_WORKSPACE_SHARD:-false}" != true ]]; then
+          if [[ "${CANDIDATE_WORKSPACE_SHARD:-false}" == true ]]; then
+            phase=pack-shard
+            python3 scripts/ci-test-artifacts.py pack-ordinary-candidate-shard --plan "$RUNNER_TEMP/selection.json" --bundle "$RUNNER_TEMP/native-tests" --output "$RUNNER_TEMP/ordinary-candidate-runtime.tar.gz"
+            if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+              printf 'sharded_runtime=true\n' >> "$GITHUB_OUTPUT"
+            fi
+          else
             phase=pack
             if [[ "$ORDINARY_DELIVERY_VERSION" == 1 || "$ORDINARY_DELIVERY_VERSION" == 2 ]]; then
               python3 scripts/ci-test-artifacts.py pack --split-ordinary --plan "$RUNNER_TEMP/selection.json" --bundle "$RUNNER_TEMP/native-tests" --suite ordinary --output "$RUNNER_TEMP/ordinary-archives"
@@ -728,8 +684,7 @@ jobs:
               python3 scripts/ci-test-artifacts.py pack --plan "$RUNNER_TEMP/selection.json" --bundle "$RUNNER_TEMP/native-tests" --suite ordinary --output "$RUNNER_TEMP/native-tests.tar.gz"
             fi
           fi
-      - name: Wait for parallel candidate workspace shard
-        id: ordinary-wait
+      - name: Upload parallel candidate runtime shard
         if: >-
           inputs.role == 'candidate' &&
           (inputs.ordinary_build_image || inputs.ordinary_candidate_image) == 'true' &&
@@ -739,71 +694,16 @@ jobs:
           fromJSON(inputs.plan).ordinary_execution != 'inline' &&
           contains(fromJSON(inputs.plan).oasis7_required_packages, 'oasis7_runtime') &&
           fromJSON(inputs.plan).oasis7_required_packages[1]
-        timeout-minutes: 37
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          python3 scripts/ci-test-artifacts.py wait-ordinary-candidate-shard \
-            --shard-job-name oasis7-test-build-candidate-workspace \
-            --shard-artifact-prefix "ordinary-candidate-workspace-${GITHUB_SHA}-${GITHUB_RUN_ID}" \
-            --github-output "$GITHUB_OUTPUT" \
-            --wait-timeout-seconds 2100
-      - name: Download parallel candidate workspace shard
-        if: >-
-          inputs.role == 'candidate' &&
-          (inputs.ordinary_build_image || inputs.ordinary_candidate_image) == 'true' &&
-          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
-          (fromJSON(inputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(inputs.plan).ordinary_artifact_delivery_version == 2) &&
-          !fromJSON(inputs.plan).fast_execution_version &&
-          fromJSON(inputs.plan).ordinary_execution != 'inline' &&
-          contains(fromJSON(inputs.plan).oasis7_required_packages, 'oasis7_runtime') &&
-          fromJSON(inputs.plan).oasis7_required_packages[1]
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ steps.ordinary-wait.outputs.artifact_name }}
-          path: ${{ runner.temp }}/ordinary-candidate-workspace
-      - name: Merge and pack sharded ordinary test artifacts
-        id: ordinary-merge
-        if: >-
-          inputs.role == 'candidate' &&
-          (inputs.ordinary_build_image || inputs.ordinary_candidate_image) == 'true' &&
-          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
-          (fromJSON(inputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(inputs.plan).ordinary_artifact_delivery_version == 2) &&
-          !fromJSON(inputs.plan).fast_execution_version &&
-          fromJSON(inputs.plan).ordinary_execution != 'inline' &&
-          contains(fromJSON(inputs.plan).oasis7_required_packages, 'oasis7_runtime') &&
-          fromJSON(inputs.plan).oasis7_required_packages[1]
-        env:
-          SOURCE_SHA: ${{ inputs.source_sha }}
-          DEFER_WASM_FIXTURES: ${{ inputs.defer_host_docker_wasm_fixtures }}
-          EXPECTED_WORKSPACE_ATTEMPT: ${{ steps.ordinary-wait.outputs.producer_attempt }}
-        run: |
-          set -euo pipefail
-          phase=merge
-          record_failure() {
-            local rc=$?
-            if (( rc != 0 )); then
-              printf '{"schema_version":1,"phase":"%s","exit_code":%d}\n' "$phase" "$rc" > "$RUNNER_TEMP/ordinary-cache-build-status.json" || true
-            fi
-            exit "$rc"
-          }
-          trap record_failure EXIT
-          extra_merge_args=()
-          if [[ "${DEFER_WASM_FIXTURES:-false}" == true ]]; then
-            extra_merge_args+=(--defer-host-docker-wasm-fixtures)
-          fi
-          python3 scripts/ci-test-artifacts.py merge-ordinary-candidate \
-            --plan "$RUNNER_TEMP/selection.json" \
-            --bundle "$RUNNER_TEMP/native-tests" \
-            --input-archive "$RUNNER_TEMP/ordinary-candidate-workspace/ordinary-candidate-workspace.tar.gz" \
-            --expected-workspace-attempt "${EXPECTED_WORKSPACE_ATTEMPT:-}" \
-            "${extra_merge_args[@]}"
-          rm -rf "$RUNNER_TEMP/ordinary-candidate-workspace"
-          phase=pack
-          python3 scripts/ci-test-artifacts.py pack --split-ordinary --plan "$RUNNER_TEMP/selection.json" --bundle "$RUNNER_TEMP/native-tests" --suite ordinary --output "$RUNNER_TEMP/ordinary-archives"
+          name: ordinary-candidate-runtime-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ordinary-candidate-runtime.tar.gz
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 1
       - name: Upload failed ordinary build diagnostics
-        if: failure() && (steps.ordinary-build.outcome == 'failure' || steps.ordinary-merge.outcome == 'failure')
+        if: failure() && steps.ordinary-build.outcome == 'failure'
         timeout-minutes: 2
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -825,7 +725,7 @@ jobs:
           if-no-files-found: error
           retention-days: 2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: (fromJSON(inputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(inputs.plan).ordinary_artifact_delivery_version == 2)
+        if: steps.ordinary-build.outputs.sharded_runtime != 'true' && (fromJSON(inputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(inputs.plan).ordinary_artifact_delivery_version == 2)
         with:
           name: native-tests-common-${{ github.sha }}
           path: ${{ runner.temp }}/ordinary-archives/common.tar.gz
@@ -834,7 +734,7 @@ jobs:
           if-no-files-found: error
           retention-days: 2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: (fromJSON(inputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(inputs.plan).ordinary_artifact_delivery_version == 2)
+        if: steps.ordinary-build.outputs.sharded_runtime != 'true' && (fromJSON(inputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(inputs.plan).ordinary_artifact_delivery_version == 2)
         with:
           name: native-tests-${{ fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[0] || fromJSON(inputs.ordinary_partitions)[1] }}-${{ github.sha }}
           path: ${{ runner.temp }}/ordinary-archives/${{ fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[0] || fromJSON(inputs.ordinary_partitions)[1] }}.tar.gz
@@ -843,7 +743,7 @@ jobs:
           if-no-files-found: error
           retention-days: 2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: (fromJSON(inputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(inputs.plan).ordinary_artifact_delivery_version == 2)
+        if: steps.ordinary-build.outputs.sharded_runtime != 'true' && (fromJSON(inputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(inputs.plan).ordinary_artifact_delivery_version == 2)
         with:
           name: native-tests-${{ fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[1] || fromJSON(inputs.ordinary_partitions)[2] }}-${{ github.sha }}
           path: ${{ runner.temp }}/ordinary-archives/${{ fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[1] || fromJSON(inputs.ordinary_partitions)[2] }}.tar.gz
@@ -852,7 +752,7 @@ jobs:
           if-no-files-found: error
           retention-days: 2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: (fromJSON(inputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(inputs.plan).ordinary_artifact_delivery_version == 2) && ((fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[2]) || (fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version != 1 && fromJSON(inputs.ordinary_partitions)[3]))
+        if: steps.ordinary-build.outputs.sharded_runtime != 'true' && (fromJSON(inputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(inputs.plan).ordinary_artifact_delivery_version == 2) && ((fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[2]) || (fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version != 1 && fromJSON(inputs.ordinary_partitions)[3]))
         with:
           name: native-tests-${{ fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[2] || fromJSON(inputs.ordinary_partitions)[3] }}-${{ github.sha }}
           path: ${{ runner.temp }}/ordinary-archives/${{ fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[2] || fromJSON(inputs.ordinary_partitions)[3] }}.tar.gz
@@ -861,7 +761,7 @@ jobs:
           if-no-files-found: error
           retention-days: 2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: (fromJSON(inputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(inputs.plan).ordinary_artifact_delivery_version == 2) && ((fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[3]) || (fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version != 1 && fromJSON(inputs.ordinary_partitions)[4]))
+        if: steps.ordinary-build.outputs.sharded_runtime != 'true' && (fromJSON(inputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(inputs.plan).ordinary_artifact_delivery_version == 2) && ((fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[3]) || (fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version != 1 && fromJSON(inputs.ordinary_partitions)[4]))
         with:
           name: native-tests-${{ fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[3] || fromJSON(inputs.ordinary_partitions)[4] }}-${{ github.sha }}
           path: ${{ runner.temp }}/ordinary-archives/${{ fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[3] || fromJSON(inputs.ordinary_partitions)[4] }}.tar.gz
@@ -982,7 +882,7 @@ jobs:
       contents: read
       actions: read
       packages: read
-    timeout-minutes: 45
+    timeout-minutes: 55
     container:
       image: ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:676a45c38095a2c94d3cb359544974943b0ca4bf5249c7937e758cbccb7dc0d0
       options: --user 1001:1001 --init --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec
@@ -1090,7 +990,7 @@ jobs:
           python3 scripts/ci-workspace-cache.py restore --scope ordinary --cache "$RUNNER_TEMP/ordinary-workspace-cache" \
             --requested-key "$REQUESTED_KEY" --matched-key "$MATCHED_KEY" --cache-hit "$CACHE_HIT" \
             --report "$RUNNER_TEMP/ordinary-cache-restore.json"
-      - name: Build and pack candidate workspace shard
+      - name: Build candidate workspace shard
         id: ordinary-workspace-build
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
@@ -1117,10 +1017,55 @@ jobs:
               printf 'ordinary_unit_profile_file=%s bytes=%s\n' "$(basename "$profile")" "$(wc -c < "$profile")"
             fi
           done
-          phase=pack-shard
-          python3 scripts/ci-test-artifacts.py pack-ordinary-candidate-shard --plan "$RUNNER_TEMP/selection.json" --bundle "$RUNNER_TEMP/native-tests" --output "$RUNNER_TEMP/ordinary-candidate-workspace.tar.gz"
+      - name: Wait for parallel candidate runtime shard
+        id: ordinary-wait
+        timeout-minutes: 37
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci-test-artifacts.py wait-ordinary-candidate-shard \
+            --shard-job-name oasis7-test-build-candidate \
+            --shard-artifact-prefix "ordinary-candidate-runtime-${GITHUB_SHA}-${GITHUB_RUN_ID}" \
+            --github-output "$GITHUB_OUTPUT" \
+            --wait-timeout-seconds 2100
+      - name: Download parallel candidate runtime shard
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ steps.ordinary-wait.outputs.artifact_name }}
+          path: ${{ runner.temp }}/ordinary-candidate-runtime
+      - name: Merge and pack sharded ordinary test artifacts
+        id: ordinary-merge
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          DEFER_WASM_FIXTURES: ${{ inputs.defer_host_docker_wasm_fixtures }}
+          EXPECTED_PEER_ATTEMPT: ${{ steps.ordinary-wait.outputs.producer_attempt }}
+        run: |
+          set -euo pipefail
+          phase=merge
+          record_failure() {
+            local rc=$?
+            if (( rc != 0 )); then
+              printf '{"schema_version":1,"phase":"%s","exit_code":%d}\n' "$phase" "$rc" > "$RUNNER_TEMP/ordinary-cache-build-status.json" || true
+            fi
+            exit "$rc"
+          }
+          trap record_failure EXIT
+          extra_merge_args=()
+          if [[ "${DEFER_WASM_FIXTURES:-false}" == true ]]; then
+            extra_merge_args+=(--defer-host-docker-wasm-fixtures)
+          fi
+          python3 scripts/ci-test-artifacts.py merge-ordinary-candidate \
+            --plan "$RUNNER_TEMP/selection.json" \
+            --bundle "$RUNNER_TEMP/native-tests" \
+            --input-archive "$RUNNER_TEMP/ordinary-candidate-runtime/ordinary-candidate-runtime.tar.gz" \
+            --expected-peer-attempt "${EXPECTED_PEER_ATTEMPT:-}" \
+            "${extra_merge_args[@]}"
+          rm -rf "$RUNNER_TEMP/ordinary-candidate-runtime"
+          phase=pack
+          python3 scripts/ci-test-artifacts.py pack --split-ordinary --plan "$RUNNER_TEMP/selection.json" --bundle "$RUNNER_TEMP/native-tests" --suite ordinary --output "$RUNNER_TEMP/ordinary-archives"
       - name: Upload failed candidate workspace shard diagnostics
-        if: failure() && steps.ordinary-workspace-build.outcome == 'failure'
+        if: failure() && (steps.ordinary-workspace-build.outcome == 'failure' || steps.ordinary-merge.outcome == 'failure')
         timeout-minutes: 2
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -1134,12 +1079,46 @@ jobs:
           retention-days: 2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ordinary-candidate-workspace-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/ordinary-candidate-workspace.tar.gz
+          name: native-tests-common-${{ github.sha }}
+          path: ${{ runner.temp }}/ordinary-archives/common.tar.gz
           compression-level: 0
           overwrite: true
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-tests-${{ fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[0] || fromJSON(inputs.ordinary_partitions)[1] }}-${{ github.sha }}
+          path: ${{ runner.temp }}/ordinary-archives/${{ fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[0] || fromJSON(inputs.ordinary_partitions)[1] }}.tar.gz
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-tests-${{ fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[1] || fromJSON(inputs.ordinary_partitions)[2] }}-${{ github.sha }}
+          path: ${{ runner.temp }}/ordinary-archives/${{ fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[1] || fromJSON(inputs.ordinary_partitions)[2] }}.tar.gz
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: (fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[2]) || (fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version != 1 && fromJSON(inputs.ordinary_partitions)[3])
+        with:
+          name: native-tests-${{ fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[2] || fromJSON(inputs.ordinary_partitions)[3] }}-${{ github.sha }}
+          path: ${{ runner.temp }}/ordinary-archives/${{ fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[2] || fromJSON(inputs.ordinary_partitions)[3] }}.tar.gz
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: (fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[3]) || (fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version != 1 && fromJSON(inputs.ordinary_partitions)[4])
+        with:
+          name: native-tests-${{ fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[3] || fromJSON(inputs.ordinary_partitions)[4] }}-${{ github.sha }}
+          path: ${{ runner.temp }}/ordinary-archives/${{ fromJSON(inputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(inputs.ordinary_partitions)[3] || fromJSON(inputs.ordinary_partitions)[4] }}.tar.gz
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 2
       - name: Measure ordinary workspace cache footprint
         run: |
           python3 scripts/ci-workspace-cache.py measure --scope ordinary --cache "$RUNNER_TEMP/ordinary-workspace-cache" \

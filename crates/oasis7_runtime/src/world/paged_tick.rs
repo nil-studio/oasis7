@@ -149,6 +149,7 @@ mod starter_claims;
 // dark: #8600
 #[path = "paged_tick_safe_binding.rs"]
 mod safe_binding;
+pub(in crate::world) use safe_binding::retained_master_resources;
 #[path = "paged_tick_stage_s1_authority.rs"]
 mod stage_s1_authority;
 #[path = "paged_tick_state_root.rs"]

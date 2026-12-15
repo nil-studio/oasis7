@@ -1,7 +1,7 @@
 # 外部 Agent Game API 系统设计
 
 - 设计状态：target contract，待实现与独立评审；不是当前能力或发布报告。
-- Canonical repository：`eng-cc/oasis7`；审读基线：`03fb58784a65de9f02a43dfeafc3e882bb04e5f2`（已合入产品 PR #4493）。
+- Canonical repository：`nil-studio/oasis7`；审读基线：`03fb58784a65de9f02a43dfeafc3e882bb04e5f2`（已合入产品 PR #4493）。
 - Owner role：`agent_engineer`；最后审读：2026-10-10；新增合同 revision：`1`。
 - 产品入口：[外部 Runtime 游玩](../../product/agents-world-simulation/external-agent-runtime-play.prd.md)；[玩家与 Runtime 协作](../../product/agents-world-simulation/player-runtime-collaboration.prd.md)。
 - 系统总入口：[LLM / external runtime 系统入口](README.md)；写作规范：[系统设计规范](../../engineering/doc-governance/system-design-writing-standard.design.md)。
