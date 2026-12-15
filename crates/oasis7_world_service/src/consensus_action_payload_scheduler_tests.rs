@@ -214,11 +214,15 @@ fn frozen_legacy_scheduler_originals_survive_both_consensus_envelopes() {
                     assert_eq!(memory.used(), baseline);
                     // Retry against the same owners after pressure clears.
                     let start = work.bytes_remaining;
+                    let mut polls = 0usize;
                     let converted = convert_paid_runtime_intent_v1(
                         &typed,
                         &memory,
                         &mut work,
-                        &mut || false,
+                        &mut || {
+                            polls += 1;
+                            false
+                        },
                         maximum,
                     )
                     .unwrap();
@@ -233,6 +237,28 @@ fn frozen_legacy_scheduler_originals_survive_both_consensus_envelopes() {
                     verify_read_request("scheduler", signed).unwrap();
                     drop(converted);
                     assert_eq!(memory.used(), baseline);
+                    // Replay up to the final cancellation check without pinning
+                    // the verifier's poll count to a particular implementation.
+                    assert!(polls > 0);
+                    let mut replay = allowance();
+                    let mut seen = 0usize;
+                    assert!(matches!(
+                        convert_paid_runtime_intent_v1(
+                            &typed,
+                            &memory,
+                            &mut replay,
+                            &mut || {
+                                seen += 1;
+                                seen >= polls
+                            },
+                            maximum
+                        ),
+                        Err(RuntimeIntentConversionError::Decode(
+                            oasis7_proto::budgeted_cbor::DecodeError::Cancelled
+                        ))
+                    ));
+                    assert_eq!(memory.used(), baseline);
+                    assert_eq!(actual, expected);
                     let mut short = allowance();
                     short.bytes_remaining = start - work.bytes_remaining - 1;
                     assert!(matches!(
