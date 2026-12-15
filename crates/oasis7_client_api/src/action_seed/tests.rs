@@ -41,6 +41,23 @@ fn generic_world_service_wrappers_roundtrip_with_existing_cleanup_seed() {
 }
 
 #[test]
+fn complete_legacy_submit_roundtrips_all_payload_variants() {
+    use crate::{legacy_world_service::WorldServicePayloadV1, world_service::SubmitIntentRequest};
+    type Submit = SubmitIntentRequest<WorldServicePayloadV1>;
+    let mut cases = 0;
+    <WorldServicePayloadV1 as Fixture>::each(|payload| {
+        let mut request = <Submit as Fixture>::fixture();
+        request.signed_payload = payload;
+        request.deadline_unix_ms = None;
+        roundtrip(request.clone());
+        request.deadline_unix_ms = Some(u64::MAX);
+        roundtrip(request);
+        cases += 1;
+    });
+    assert_eq!(cases, 13);
+}
+
+#[test]
 fn actual_legacy_signed_feedback_and_delegation_subtrees_roundtrip() {
     use crate::{
         legacy_world_service::WorldServicePayloadV1,

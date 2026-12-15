@@ -372,6 +372,7 @@ impl Model {
                         "CognitionCausalProposalV1",
                         "SchedulerOperationV1",
                         "SchedulerIntentV1",
+                        "WorldServicePayloadV1",
                     ]
                     .contains(&n)
                 {
