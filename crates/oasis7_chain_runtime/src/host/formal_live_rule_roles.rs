@@ -5,7 +5,6 @@ use super::*;
 use oasis7_distfs::controlled_authority::replicated_protocol::ArtifactObject;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
-use std::io::{self, Write};
 
 fn object<'a>(material: &'a ClosedRecord, digest: &str) -> Read<&'a ArtifactObject> {
     // Every caller has already run the formal closure verifier, including
@@ -69,52 +68,18 @@ pub(super) fn original<'a>(
     ))
 }
 
-// Compare while serializing to avoid retaining two extra complete registries
-// or accepting another CBOR representation of the same typed values.
-struct Compare<'a, 'b> {
-    rest: &'a [u8],
-    budget: &'a Budget<'b>,
-    failed: Option<FormalReadError>,
-}
-
-impl Write for Compare<'_, '_> {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        for chunk in bytes.chunks(8192) {
-            if let Err(e) = self.budget.check() {
-                self.failed = Some(e);
-                return Err(io::Error::other("rule projection interrupted"));
-            }
-            self.rest = self
-                .rest
-                .strip_prefix(chunk)
-                .ok_or_else(|| io::Error::other("role bytes differ"))?;
-        }
-        Ok(bytes.len())
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
 fn matches_role<T: serde::Serialize>(
     role: &ArtifactObject,
     value: T,
     description: &'static str,
     budget: &Budget<'_>,
 ) -> Read<()> {
-    let mut compare = Compare {
-        rest: &role.bytes,
-        budget,
-        failed: None,
-    };
-    let encoded = serde_cbor::to_writer(&mut compare, &value);
-    if let Some(error) = compare.failed {
-        return Err(error);
-    }
-    if encoded.is_err() || !compare.rest.is_empty() {
-        return Err(invalid(description));
-    }
-    Ok(())
+    original_input::projection::exact(
+        &value,
+        &role.bytes,
+        || budget.check(),
+        || invalid(description),
+    )
 }
 
 fn check_artifacts<'a>(
