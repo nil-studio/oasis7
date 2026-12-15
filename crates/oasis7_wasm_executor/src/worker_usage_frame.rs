@@ -144,6 +144,32 @@ pub fn read_usage_body_v1(
     output: &mut [u8],
     mut admit: impl FnMut(u64) -> bool,
 ) -> Result<WasmExecutionUsageV1, UsageBodyErrorV1> {
+    let result = read_verified_usage_body_v1(
+        reader,
+        frame_len,
+        expected_request,
+        expected_fuel_limit,
+        max_output_bytes,
+        output,
+        &mut admit,
+    )?;
+    if !admit(0) {
+        return Err(UsageBodyErrorV1::Interrupted);
+    }
+    Ok(result)
+}
+
+/// Internal audit boundary. Callers must still perform final admission
+/// before publishing any bytes or returning successful usage.
+pub(crate) fn read_verified_usage_body_v1(
+    reader: &mut impl std::io::Read,
+    frame_len: u64,
+    expected_request: [u8; 32],
+    expected_fuel_limit: u64,
+    max_output_bytes: u64,
+    output: &mut [u8],
+    mut admit: impl FnMut(u64) -> bool,
+) -> Result<WasmExecutionUsageV1, UsageBodyErrorV1> {
     let output_len = u64::try_from(output.len()).map_err(|_| UsageFrameErrorV1::Length)?;
     if output_len > max_output_bytes || usage_body_len_v1(output_len)? != frame_len {
         return Err(UsageFrameErrorV1::Length.into());
@@ -163,17 +189,13 @@ pub fn read_usage_body_v1(
     if !admit(output_len) {
         return Err(UsageBodyErrorV1::Interrupted);
     }
-    let result = decode_usage_prefix_v1(
+    Ok(decode_usage_prefix_v1(
         &prefix,
         expected_request,
         expected_fuel_limit,
         max_output_bytes,
         output,
-    )?;
-    if !admit(0) {
-        return Err(UsageBodyErrorV1::Interrupted);
-    }
-    Ok(result)
+    )?)
 }
 
 #[cfg(test)]

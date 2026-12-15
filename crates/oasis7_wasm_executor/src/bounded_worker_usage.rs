@@ -4,7 +4,7 @@ use super::*;
 use crate::{
     WasmExecutionUsageV1,
     worker_usage_frame::{
-        USAGE_PREFIX_BYTES_V1, UsageBodyErrorV1, read_usage_body_v1, usage_body_len_v1,
+        USAGE_PREFIX_BYTES_V1, UsageBodyErrorV1, read_verified_usage_body_v1, usage_body_len_v1,
         write_usage_body_v1,
     },
 };
@@ -58,7 +58,7 @@ impl ReceiveUsage for UsageReceiver<'_> {
             )
         })?;
         output.resize(count, 0);
-        let usage = read_usage_body_v1(
+        let usage = read_verified_usage_body_v1(
             input,
             length,
             hash,
@@ -75,6 +75,16 @@ impl ReceiveUsage for UsageReceiver<'_> {
             };
             failure(request, code, "invalid or interrupted usage body")
         })?;
+        if usage.fuel_used < usage.fuel_limit {
+            self.verified = Some((hash, usage));
+        }
+        if cancelled() || !work(1, 0) {
+            return Err(failure(
+                request,
+                ModuleCallErrorCode::Interrupted,
+                "invalid or interrupted usage body",
+            ));
+        }
         // #9410: zero remaining Store fuel can describe a successful
         // but saturated measurement. It is not sufficient evidence of
         // exact logical usage for the new rule-plan settlement path.
@@ -86,7 +96,6 @@ impl ReceiveUsage for UsageReceiver<'_> {
                 "saturated fuel usage evidence",
             ));
         }
-        self.verified = Some((hash, usage));
         // The final admission callback may itself observe a stop request.
         // Check both cancellation sources again before exposing any bytes.
         if cancelled() {
