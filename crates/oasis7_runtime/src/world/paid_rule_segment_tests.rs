@@ -1,0 +1,193 @@
+//! Use actual independent worker measurements as comparison material.
+use super::*;
+
+fn record(memory: &MemoryBudget, file: &File, fixture: &Fixture) -> ExpectedCall {
+    let stop = AtomicBool::new(false);
+    let attempt = once(
+        memory,
+        source(file, &stop),
+        fixture,
+        upper(&fixture.prepare(memory)),
+        || false,
+    );
+    ExpectedCall {
+        delivery: attempt.delivery_audit.unwrap(),
+        logical: attempt.settlement.unwrap(),
+    }
+}
+
+fn limit(calls: u64) -> LogicalUsage {
+    LogicalUsage {
+        calls,
+        fuel: 8192,
+        input_bytes: 16384,
+        request_bytes: 65536,
+        output_bytes: 4096,
+        ..Default::default()
+    }
+}
+
+fn check(
+    memory: &MemoryBudget,
+    file: &File,
+    fixtures: &[&Fixture],
+    records: &[ExpectedCall],
+    calls: u64,
+) -> SegmentAttempt {
+    let stop = AtomicBool::new(false);
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(memory, &mut io, work(), 100_000, || false).unwrap();
+    let mut budget = PaidRuleBudgetScope::new(&mut ctx, limit(calls)).unwrap();
+    let prepared = fixtures
+        .iter()
+        .map(|f| f.prepare(memory))
+        .collect::<Vec<_>>();
+    let outcome = source(file, &stop).check_segment(&mut budget, prepared.into_iter(), records);
+    if outcome.settlement.is_ok() {
+        let used = budget.used();
+        assert_eq!(used.calls, records.len() as u64);
+        assert_eq!(
+            used.fuel,
+            records.iter().map(|r| r.logical.fuel).sum::<u64>()
+        );
+        assert_eq!(
+            used.output_bytes,
+            records.iter().map(|r| r.logical.output_bytes).sum::<u64>()
+        );
+    } else {
+        assert_eq!(budget.used(), LogicalUsage::default());
+    }
+    drop(budget);
+    assert_eq!(ctx.is_poisoned(), outcome.settlement.is_err());
+    outcome
+}
+
+#[test]
+fn serial_segment_checks_order_and_exact_count() {
+    fixture(|memory, file| {
+        let a = call(memory, Guest::Good, 1024);
+        let b = call(memory, Guest::Good, 2048);
+        let first = record(memory, file, &a);
+        let second = record(memory, file, &b);
+        assert_ne!(
+            first.delivery.request_sha256,
+            second.delivery.request_sha256
+        );
+        let records = [first, second];
+        let ok = check(memory, file, &[&a, &b], &records, 2);
+        ok.settlement.unwrap();
+        assert_eq!(ok.last_index, Some(1));
+        assert_eq!(ok.delivery_audit, Some(second.delivery));
+
+        let wrong = check(memory, file, &[&b, &a], &records, 2);
+        assert_eq!(wrong.last_index, Some(0));
+        assert_eq!(wrong.delivery_audit, Some(second.delivery));
+        assert!(matches!(
+            wrong.settlement,
+            Err(PaidRuleBudgetError::Logical(PortError::InvalidData))
+        ));
+        for result in [
+            check(memory, file, &[], &[], 2),
+            check(memory, file, &[&a], &records, 2),
+            check(memory, file, &[&a, &b], &records[..1], 2),
+        ] {
+            assert!(result.settlement.is_err());
+            assert_eq!(result.last_index, None);
+            assert!(result.delivery_audit.is_none() && result.failure_audit.is_none());
+        }
+    });
+}
+
+#[test]
+fn serial_segment_discards_prefix_on_substitution_or_worker_failure() {
+    fixture(|memory, file| {
+        let good = call(memory, Guest::Good, 1024);
+        let record = record(memory, file, &good);
+        let mutations: &[fn(&mut ExpectedCall)] = &[
+            |r| r.delivery.request_sha256[0] ^= 1,
+            |r| r.delivery.output_sha256[0] ^= 1,
+            |r| r.delivery.usage.fuel_used += 1,
+            |r| r.logical.request_bytes += 1,
+        ];
+        for mutate in mutations {
+            let mut other = record;
+            mutate(&mut other);
+            let result = check(memory, file, &[&good, &good], &[record, other], 2);
+            assert!(matches!(
+                result.settlement,
+                Err(PaidRuleBudgetError::Logical(PortError::InvalidData))
+            ));
+            assert_eq!(result.last_index, Some(1));
+            assert_eq!(result.delivery_audit, Some(record.delivery));
+            assert!(result.failure_audit.is_none());
+        }
+
+        let trap = call(memory, Guest::Trap, 1024);
+        let failed = check(memory, file, &[&good, &trap], &[record; 2], 2);
+        assert!(failed.settlement.is_err() && failed.delivery_audit.is_none());
+        assert_eq!(failed.last_index, Some(1));
+        assert!(failed.failure_audit.unwrap().trap_fuel.is_some());
+    });
+}
+
+#[test]
+fn serial_segment_preserves_prior_settlement_on_later_limit() {
+    fixture(|memory, file| {
+        let good = call(memory, Guest::Good, 1024);
+        let expected = record(memory, file, &good);
+        let stop = AtomicBool::new(false);
+        let mut io = quota();
+        let mut ctx = ControlPageContext::new(memory, &mut io, work(), 100_000, || false).unwrap();
+        let mut budget = PaidRuleBudgetScope::new(&mut ctx, limit(2)).unwrap();
+        let first = source(file, &stop).run(&mut budget, good.prepare(memory));
+        assert_eq!(first.settlement.unwrap(), expected.logical);
+        let calls = vec![good.prepare(memory), good.prepare(memory)];
+        let result =
+            source(file, &stop).check_segment(&mut budget, calls.into_iter(), &[expected; 2]);
+        assert!(matches!(
+            result.settlement,
+            Err(PaidRuleBudgetError::Logical(PortError::Limit))
+        ));
+        assert_eq!(result.last_index, Some(1));
+        assert!(result.delivery_audit.is_none() && result.failure_audit.is_none());
+        assert_eq!(budget.used(), expected.logical);
+        drop(budget);
+        assert!(ctx.is_poisoned());
+    });
+}
+
+#[test]
+fn serial_segment_checks_stop_after_last_delivery() {
+    fixture(|memory, file| {
+        let good = call(memory, Guest::Good, 1024);
+        let expected = record(memory, file, &good);
+        let stop = AtomicBool::new(false);
+        let baseline = memory.used();
+        let held = Cell::new(usize::MAX);
+        let started = Cell::new(false);
+        let mut io = quota();
+        let mut ctx = ControlPageContext::new(memory, &mut io, work(), 100_000, || {
+            if memory.used() >= baseline + (512 << 20) {
+                started.set(true);
+            } else if started.get() && memory.used() == held.get() {
+                // Only after the segment's provisional ledger has dropped.
+                stop.store(true, Ordering::Release);
+            }
+            false
+        })
+        .unwrap();
+        let mut budget = PaidRuleBudgetScope::new(&mut ctx, limit(1)).unwrap();
+        held.set(memory.used());
+        let calls = vec![good.prepare(memory)];
+        let result = source(file, &stop).check_segment(&mut budget, calls.into_iter(), &[expected]);
+        assert!(stop.load(Ordering::Acquire));
+        assert_eq!(result.delivery_audit, Some(expected.delivery));
+        assert!(matches!(
+            result.settlement,
+            Err(PaidRuleBudgetError::Logical(PortError::Cancelled))
+        ));
+        assert_eq!(budget.used(), LogicalUsage::default());
+        drop(budget);
+        assert!(ctx.is_poisoned());
+    });
+}
