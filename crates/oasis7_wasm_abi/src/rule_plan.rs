@@ -552,6 +552,89 @@ mod tests {
         );
     }
 
+    fn check_binding_hash(
+        domain: &[u8],
+        preimage: &[u8],
+        items: usize,
+        hash: impl Fn(RuleWireBoundsV1) -> Result<RuleHashV1>,
+    ) {
+        use sha2::{Digest, Sha256};
+        let mut digest = Sha256::new();
+        digest.update(domain);
+        digest.update(preimage);
+        let expected: RuleHashV1 = digest.finalize().into();
+        let exact = RuleWireBoundsV1 {
+            max_bytes: preimage.len(),
+            max_items: items,
+        };
+        assert_eq!(hash(exact), Ok(expected));
+        for short in [
+            RuleWireBoundsV1 {
+                max_bytes: exact.max_bytes - 1,
+                ..exact
+            },
+            RuleWireBoundsV1 {
+                max_items: items - 1,
+                ..exact
+            },
+        ] {
+            assert_eq!(hash(short), Err(RuleWireErrorV1::Bounds));
+        }
+    }
+
+    #[test]
+    fn execution_hash_preserves_position_and_bounded_identifiers() {
+        let mut binding = RuleExecutionBindingV1 {
+            world_id: "w",
+            branch_id: "br",
+            authority_profile: "profile",
+            position: [23, 256],
+            parent_root: [0x42; 32],
+            ordered_input_hash: [0x24; 32],
+        };
+        let mut body = b"\x86\x61w\x62br\x67profile\x82\x17\x19\x01\x00".to_vec();
+        body.extend_from_slice(&[0x58, 32]);
+        body.extend_from_slice(&binding.parent_root);
+        body.extend_from_slice(&[0x58, 32]);
+        body.extend_from_slice(&binding.ordered_input_hash);
+        // Six fields including a two-element position, plus the outer array.
+        check_binding_hash(b"oasis7/rule-execution/v1\0", &body, 9, |bounds| {
+            rule_execution_hash_v1(&binding, bounds)
+        });
+        for invalid in ["", &"p".repeat(257)] {
+            binding.authority_profile = invalid;
+            assert_eq!(
+                rule_execution_hash_v1(&binding, BOUNDS),
+                Err(RuleWireErrorV1::Shape)
+            );
+        }
+    }
+
+    #[test]
+    fn call_hash_preserves_action_byte_string_boundaries() {
+        for (len, header) in [
+            (0, &[0x40][..]),
+            (23, &[0x57]),
+            (24, &[0x58, 24]),
+            (255, &[0x58, 255]),
+            (256, &[0x59, 1, 0]),
+            (65536, &[0x5a, 0, 1, 0, 0]),
+        ] {
+            let action = vec![0xa5; len];
+            let mut body = vec![0x85, 0x58, 32];
+            body.extend_from_slice(&[1; 32]);
+            body.extend_from_slice(&[0x58, 32]);
+            body.extend_from_slice(&[2; 32]);
+            body.extend_from_slice(&[0x18, 24, 0x1b]);
+            body.extend_from_slice(&u64::MAX.to_be_bytes());
+            body.extend_from_slice(header);
+            body.extend_from_slice(&action);
+            check_binding_hash(b"oasis7/rule-call/v1\0", &body, 6, |bounds| {
+                rule_call_hash_v1([1; 32], [2; 32], 24, u64::MAX, &action, bounds)
+            });
+        }
+    }
+
     #[test]
     fn plan_hash_covers_the_complete_bounded_preimage() {
         use sha2::{Digest, Sha256};
