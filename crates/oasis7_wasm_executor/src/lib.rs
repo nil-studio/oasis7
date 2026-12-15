@@ -630,24 +630,6 @@ impl WasmExecutor {
             .map_err(|(code, reason)| self.failure(request, code, reason))
     }
 
-    #[cfg_attr(not(feature = "wasmtime"), allow(dead_code))]
-    fn requested_fuel(&self, request: &ModuleCallRequest) -> u64 {
-        if request.limits.max_gas == 0 {
-            self.config.max_fuel
-        } else {
-            request.limits.max_gas
-        }
-    }
-
-    #[cfg(feature = "wasmtime")]
-    fn build_store_limits(&self, request: &ModuleCallRequest) -> wasmtime::StoreLimits {
-        let memory_limit = usize::try_from(request.limits.max_mem_bytes).unwrap_or(usize::MAX);
-        wasmtime::StoreLimitsBuilder::new()
-            .memory_size(memory_limit)
-            .trap_on_grow_failure(true)
-            .build()
-    }
-
     #[cfg(feature = "wasmtime")]
     fn map_wasmtime_error(
         &self,
