@@ -10,7 +10,8 @@ use oasis7_wasm_abi::{
     ModuleCallRequest, ModuleLimits, module_raw_output::ModuleRawOutputSinkV1,
 };
 use oasis7_wasm_executor::bounded_worker::{
-    BoundedWorkerSandboxV1, WorkerExecutableV1, WorkerExecutionErrorV1, WorkerLimitsV1,
+    BoundedWorkerSandboxV1, MeteredWorkerFailureV1, MeteredWorkerOutcomeV1, WorkerExecutableV1,
+    WorkerExecutionErrorV1, WorkerLimitsV1,
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -22,6 +23,13 @@ use std::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
 };
+
+fn expect_failure(outcome: MeteredWorkerOutcomeV1) -> MeteredWorkerFailureV1 {
+    match outcome {
+        MeteredWorkerOutcomeV1::Failed(failure) => failure,
+        MeteredWorkerOutcomeV1::Delivered(_) => panic!("unexpected success receipt"),
+    }
+}
 
 struct Pool {
     used: AtomicUsize,
@@ -210,7 +218,7 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
         let result =
             worker
                 .call_to_audited_usage_v1(&boundary, &mut output, &mut || false, &mut |_, _| true);
-        let failure = result.unwrap_err();
+        let failure = expect_failure(result);
         assert!(failure.undelivered.is_none());
         match failure.cause {
             WorkerExecutionErrorV1::Host(error) => {
@@ -266,7 +274,7 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
         );
         assert_eq!(stop.swap(false, Ordering::AcqRel), atomic_stop);
         assert_eq!(local_stop.get(), !atomic_stop);
-        let failure = result.unwrap_err();
+        let failure = expect_failure(result);
         assert_eq!(failure.undelivered, Some(expected_audit));
         let WorkerExecutionErrorV1::Host(error) = failure.cause else {
             panic!("expected host cancellation before usage publication");
@@ -285,7 +293,7 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
         let mut output = Sink::default();
         let mut recent = [0_u64; 4];
         let mut refused_work = false;
-        let failure = worker
+        let result = worker
             .call_to_audited_usage_v1(&req, &mut output, &mut || false, &mut |_, bytes| {
                 recent.rotate_left(1);
                 recent[3] = bytes;
@@ -295,8 +303,8 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
                     recent[1..] == [89, 1, 1]
                 };
                 !refused_work
-            })
-            .unwrap_err();
+            });
+        let failure = expect_failure(result);
         assert!(refused_work);
         assert_eq!(failure.undelivered, final_poll.then_some(expected_audit));
         let WorkerExecutionErrorV1::Host(error) = failure.cause else {
@@ -364,9 +372,9 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
         Err(WorkerExecutionErrorV1::Host(_))
     ));
     assert_eq!(rejected.calls, 1);
-    let rejected_audit = worker
-        .call_to_audited_usage_v1(&req, &mut rejected, &mut || false, &mut |_, _| true)
-        .unwrap_err();
+    let result = worker
+        .call_to_audited_usage_v1(&req, &mut rejected, &mut || false, &mut |_, _| true);
+    let rejected_audit = expect_failure(result);
     assert_eq!(rejected_audit.undelivered, Some(expected_audit));
     assert!(matches!(
         rejected_audit.cause,
@@ -375,16 +383,16 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
     assert_eq!(rejected.calls, 2);
 
     // A different attempt cannot inherit the previous verified frame.
-    let failed_vm = worker
+    let result = worker
         .call_to_audited_usage_v1(&request(true), &mut refused, &mut || false, &mut |_, _| {
             true
-        })
-        .unwrap_err();
+        });
+    let failed_vm = expect_failure(result);
     assert!(matches!(failed_vm.cause, WorkerExecutionErrorV1::Vm(_)));
     assert!(failed_vm.undelivered.is_none());
-    let denied = worker
-        .call_to_audited_usage_v1(&req, &mut refused, &mut || false, &mut |_, _| false)
-        .unwrap_err();
+    let result = worker
+        .call_to_audited_usage_v1(&req, &mut refused, &mut || false, &mut |_, _| false);
+    let denied = expect_failure(result);
     assert!(matches!(denied.cause, WorkerExecutionErrorV1::Host(_)));
     assert!(denied.undelivered.is_none());
     assert_eq!(refused.calls, 0);

@@ -120,24 +120,25 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
         sink: &mut dyn ModuleRawOutputSinkV1,
         cancelled: &mut impl FnMut() -> bool,
         work: &mut impl FnMut(u64, u64) -> bool,
-    ) -> Result<WasmExecutionUsageV1, MeteredWorkerFailureV1> {
+    ) -> MeteredWorkerOutcomeV1 {
         let mut receiver = UsageReceiver {
             request,
             sink,
             verified: None,
         };
-        let result = self.run_usage_worker(request, &mut receiver, cancelled, work);
-        result.map_err(|cause| MeteredWorkerFailureV1 {
-            cause,
-            undelivered: receiver
-                .verified
-                .map(|(request_sha256, usage)| UndeliveredUsageV1 {
-                    request_sha256,
-                    fuel_limit: usage.fuel_limit,
-                    fuel_used: usage.fuel_used,
-                    output_bytes: usage.output_bytes,
-                }),
-        })
+        let cause = match self.run_usage_worker(request, &mut receiver, cancelled, work) {
+            Ok(usage) => return MeteredWorkerOutcomeV1::Delivered(usage),
+            Err(cause) => cause,
+        };
+        let undelivered = receiver
+            .verified
+            .map(|(request_sha256, usage)| UndeliveredUsageV1 {
+                request_sha256,
+                fuel_limit: usage.fuel_limit,
+                fuel_used: usage.fuel_used,
+                output_bytes: usage.output_bytes,
+            });
+        MeteredWorkerOutcomeV1::Failed(MeteredWorkerFailureV1 { cause, undelivered })
     }
 
     fn run_usage_worker(

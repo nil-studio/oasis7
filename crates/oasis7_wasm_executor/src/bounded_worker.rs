@@ -146,6 +146,16 @@ pub struct MeteredWorkerFailureV1 {
     pub undelivered: Option<UndeliveredUsageV1>,
 }
 
+/// Keep the audit record inline without a fallible allocation on the
+/// failure path. Only Delivered contains a usable execution receipt.
+#[cfg(feature = "wasmtime")]
+#[derive(Debug)]
+#[must_use]
+pub enum MeteredWorkerOutcomeV1 {
+    Delivered(crate::WasmExecutionUsageV1),
+    Failed(MeteredWorkerFailureV1),
+}
+
 pub(crate) fn host_failure(failure: ModuleCallFailure) -> WorkerExecutionErrorV1 {
     WorkerExecutionErrorV1::Host(WorkerHostFailureV1 { failure })
 }
@@ -242,8 +252,10 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
         cancelled: &mut impl FnMut() -> bool,
         work: &mut impl FnMut(u64, u64) -> bool,
     ) -> Result<crate::WasmExecutionUsageV1, WorkerExecutionErrorV1> {
-        self.call_to_audited_usage_v1(request, sink, cancelled, work)
-            .map_err(|failure| failure.cause)
+        match self.call_to_audited_usage_v1(request, sink, cancelled, work) {
+            MeteredWorkerOutcomeV1::Delivered(usage) => Ok(usage),
+            MeteredWorkerOutcomeV1::Failed(failure) => Err(failure.cause),
+        }
     }
 }
 #[cfg(all(
@@ -261,8 +273,8 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
         _sink: &mut dyn ModuleRawOutputSinkV1,
         _cancelled: &mut impl FnMut() -> bool,
         _work: &mut impl FnMut(u64, u64) -> bool,
-    ) -> Result<crate::WasmExecutionUsageV1, MeteredWorkerFailureV1> {
-        Err(MeteredWorkerFailureV1 {
+    ) -> MeteredWorkerOutcomeV1 {
+        MeteredWorkerOutcomeV1::Failed(MeteredWorkerFailureV1 {
             cause: host_failure(failure(
                 request,
                 ModuleCallErrorCode::SandboxUnavailable,
