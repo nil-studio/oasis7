@@ -8,8 +8,7 @@ use crate::{GovernanceEvent, GovernanceFinalityCertificate, ProposalStatus};
 use oasis7_wasm_abi::{
     ModuleArtifactIdentity,
     rule_plan::{
-        RuleHashV1, RulePlanV1, RuleWireBoundsV1, decode_rule_plan_v1,
-        rule_plan_encoding_matches_v1, rule_plan_hash_v1,
+        RuleHashV1, RulePlanV1, RuleWireBoundsV1, rule_plan_encoding_matches_v1, rule_plan_hash_v1,
     },
 };
 #[cfg(test)]
@@ -29,6 +28,8 @@ use self::core::{Core, Hash32, Reference, Scope, domain_hash, id};
 mod governance;
 #[path = "activation_material.rs"]
 mod material;
+#[path = "activation_plan_decode.rs"]
+mod plan_decode;
 #[cfg(test)]
 #[path = "activation_evidence_tests.rs"]
 mod tests;
@@ -123,7 +124,7 @@ pub(super) struct Candidate {
     pub core: Core,
     pub activation_id: RuleHashV1,
     pub approved_hash: RuleHashV1,
-    pub plan: RulePlanV1,
+    pub plan: oasis7_proto::memory_budget::ReservedValue<RulePlanV1>,
     pub plan_hash: RuleHashV1,
 }
 

@@ -151,9 +151,11 @@ pub(super) fn check<C: FnMut() -> bool>(
     body: &[u8],
     limits: &mut Limits,
     ctx: &mut ControlPageContext<'_, C>,
-) -> Result<(RulePlanV1, RuleHashV1)> {
-    let plan = decode_rule_plan_v1(body, limits.plan)
-        .map_err(|_| Invalid("unsupported rule plan body"))?;
+) -> Result<(
+    oasis7_proto::memory_budget::ReservedValue<RulePlanV1>,
+    RuleHashV1,
+)> {
+    let plan = super::plan_decode::decode(body, limits.plan, ctx)?;
     if !rule_plan_encoding_matches_v1(&plan, body, limits.plan)
         .map_err(|_| Invalid("plan encoding"))?
     {

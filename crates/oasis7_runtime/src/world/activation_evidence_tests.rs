@@ -2,6 +2,7 @@ use super::core::{Binding, Migration};
 use super::*;
 use crate::world::paged_actions::tests::{quota, work};
 use oasis7_proto::memory_budget::MemoryBudget;
+use oasis7_wasm_abi::rule_plan::decode_rule_plan_v1;
 #[path = "activation_evidence_fixture.rs"]
 mod fixture;
 use fixture::{Fixture, LIMITS, WASM, fixture, reference};
@@ -42,7 +43,10 @@ fn bounded(input: Evidence<'_>, limits: Limits, cancel: impl FnMut() -> bool) ->
     assert_eq!(ctx.is_poisoned(), result.is_err());
     drop(ctx);
     // A paid validation error can itself own an admitted diagnostic.
-    if !matches!(&result, Err(StageError::PaidWorld { .. })) {
+    if let Ok(candidate) = &result {
+        assert!(candidate.plan.uses_budget(&memory));
+        assert_eq!(memory.used(), candidate.plan.reserved_bytes());
+    } else if !matches!(&result, Err(StageError::PaidWorld { .. })) {
         assert_eq!(memory.used(), 0);
     }
     result
@@ -73,13 +77,74 @@ fn activation_preserves_distinct_approval_application_and_plan_digests() {
         );
         f.core.effective_canonical_height += 1;
         let later = f.check().unwrap();
-        assert_eq!(candidate.plan, later.plan);
+        assert_eq!(*candidate.plan, *later.plan);
         assert_ne!(candidate.activation_id, later.activation_id);
         assert_ne!(candidate.plan_hash, later.plan_hash);
         assert_eq!(
             f.before.current_manifest_hash().unwrap(),
             hex::encode(f.core.base_manifest_hash.0)
         );
+    }
+}
+
+#[test]
+fn activation_plan_holds_one_pool_charge_and_refuses_a_second_short_candidate() {
+    let f = fixture(false);
+    let mut required = size_of::<RulePlanV1>();
+    let expected =
+        oasis7_wasm_abi::rule_plan::decode_rule_plan_with_admission_v1(&f.body, LIMITS.plan, |n| {
+            required += n;
+            true
+        })
+        .unwrap();
+    const CAP: usize = 1 << 20;
+    let memory = MemoryBudget::new(CAP, 0).unwrap();
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
+    let rival = memory
+        .reserve_ordinary(CAP - memory.used() - 2 * required + 1)
+        .unwrap();
+    let base = memory.used();
+    let first = plan_decode::decode(&f.body, LIMITS.plan, &mut ctx).unwrap();
+    assert_eq!(*first, expected);
+    assert_eq!(first.reserved_bytes(), required);
+    assert!(first.uses_budget(&memory));
+    assert_eq!(memory.used(), base + required);
+    assert!(matches!(
+        plan_decode::decode(&f.body, LIMITS.plan, &mut ctx),
+        Err(StageError::Memory(_))
+    ));
+    assert!(ctx.is_poisoned());
+    assert_eq!(memory.used(), base + required);
+    drop(ctx);
+    drop(rival);
+    assert_eq!(memory.used(), required);
+    drop(first);
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn activation_plan_releases_partial_allocations_after_cancellation_or_bad_wire() {
+    let f = fixture(true);
+    for cancel in [true, false] {
+        let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+        let mut io = quota();
+        let base = std::cell::Cell::new(usize::MAX);
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || {
+            cancel && memory.used() > base.get()
+        })
+        .unwrap();
+        base.set(memory.used() + size_of::<RulePlanV1>() + "pre_fifo".len());
+        let end = f.body.len() - usize::from(!cancel);
+        let result = plan_decode::decode(&f.body[..end], LIMITS.plan, &mut ctx);
+        if cancel {
+            assert!(matches!(result, Err(StageError::Control(_))));
+        } else {
+            assert!(matches!(result, Err(Invalid("unsupported rule plan body"))));
+        }
+        assert!(ctx.is_poisoned());
+        drop(ctx);
+        assert_eq!(memory.used(), 0);
     }
 }
 
