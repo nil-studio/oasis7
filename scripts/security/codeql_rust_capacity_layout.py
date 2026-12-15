@@ -40,7 +40,7 @@ TOOL_FILES = (
     'codeql_rust_capacity_evidence.py',
     'codeql_rust_cargo_guard.py',
 )
-ACTION_SHA = '915412ff23e8b7659517e607487dbeae018f2934'
+ACTION_SHA = '819595899d1cfe1cc8699600736abce75d59edb3'
 FILE_LIMIT = 4 * 1024**2
 RECEIPT_LIMIT = 128 * 1024
 
