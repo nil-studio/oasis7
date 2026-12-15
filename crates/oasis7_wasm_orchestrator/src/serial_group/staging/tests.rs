@@ -47,7 +47,7 @@ const BINDING: ExecutionBinding = ExecutionBinding {
     candidate_read_point: [3; 32],
 };
 
-struct Source(bool);
+struct Source(bool, Vec<u64>);
 
 impl SourcePort for Source {
     fn freeze(
@@ -57,10 +57,11 @@ impl SourcePort for Source {
         _: usize,
         _: usize,
     ) -> Result<FrozenRows, PortError> {
-        assert_eq!(binding, &BINDING);
+        assert_eq!(binding.execution, BINDING.execution);
+        assert_eq!(binding.plan, BINDING.plan);
         assert!(!self.0);
         self.0 = true;
-        FrozenRows::try_new(2, vec![vec![5, 7]], 2, 1)
+        FrozenRows::try_new(2, vec![std::mem::take(&mut self.1)], 2, 1)
     }
 }
 
@@ -81,7 +82,8 @@ impl SerialNodeRunner<Ledger> for Projection {
         _: &mut dyn CancellationPort,
     ) -> Result<FrozenRows, PortError> {
         assert!(budget.held);
-        assert_eq!(binding, &BINDING);
+        assert_eq!(binding.execution, BINDING.execution);
+        assert_eq!(binding.plan, BINDING.plan);
         assert_eq!(batch.first as usize, self.visits);
         self.visits += 1;
         if self.fail_second && self.visits == 2 {
@@ -92,7 +94,7 @@ impl SerialNodeRunner<Ledger> for Projection {
 }
 
 #[derive(Default)]
-struct PrivateSink(Vec<String>);
+struct PrivateSink(Vec<String>, Vec<u64>);
 
 impl SinkPort for PrivateSink {
     fn stage(
@@ -101,15 +103,19 @@ impl SinkPort for PrivateSink {
         sink: &RuleDescriptorRefV1,
         rows: &FrozenRows,
     ) -> Result<(), PortError> {
-        assert_eq!(binding, &BINDING);
-        assert_eq!(rows.column(0), Some(&[5, 7][..]));
+        assert_eq!(binding.execution, BINDING.execution);
+        assert_eq!(binding.plan, BINDING.plan);
+        let first_group = self.0.len() < 2;
+        let expected = if first_group { [5, 7] } else { [6, 8] };
+        assert_eq!(binding.candidate_read_point, if first_group { [3; 32] } else { [4; 32] });
+        assert_eq!(rows.column(0), Some(&expected[..]));
+        self.1 = rows.column(0).unwrap().iter().map(|x| x + 1).collect();
         self.0.push(sink.id.clone());
         Ok(())
     }
 }
 
-#[test]
-fn only_complete_groups_reach_the_private_sink_in_plan_order() {
+fn fixture() -> (RuleGroupV1, ConsumerSchedule) {
     let descriptor = |id: &str| RuleDescriptorRefV1 {
         id: id.into(),
         version: "1".into(),
@@ -150,7 +156,11 @@ fn only_complete_groups_reach_the_private_sink_in_plan_order() {
         outputs: vec![vec![2]],
     };
     let schedule = build_schedule(&group, &counts, 3).unwrap();
-    let specs = [
+    (group, schedule)
+}
+
+fn specs() -> [ColumnSpec<'static>; 2] {
+    [
         ColumnSpec {
             min: 0,
             max: 10,
@@ -161,8 +171,11 @@ fn only_complete_groups_reach_the_private_sink_in_plan_order() {
             max: 10,
             consumers: &[1, 2],
         },
-    ];
-    let nodes = [WireNode {
+    ]
+}
+
+fn nodes(group: &RuleGroupV1) -> [WireNode<'_>; 1] {
+    [WireNode {
         node_id: "n",
         input_columns: &[ColumnWidth::Source(0)],
         output_values_bytes: 2,
@@ -172,10 +185,17 @@ fn only_complete_groups_reach_the_private_sink_in_plan_order() {
             output: 0,
         },
         limits: &group.nodes[0].batch_limits,
-    }];
+    }]
+}
+
+#[test]
+fn only_complete_groups_reach_the_private_sink_in_plan_order() {
+    let (group, schedule) = fixture();
+    let nodes = nodes(&group);
+    let specs = specs();
     for (wrong_order, fail_second) in [(true, false), (false, true), (false, false)] {
         let mut budget = Ledger::default();
-        let mut source = Source(false);
+        let mut source = Source(false, vec![5, 7]);
         let mut runner = Projection {
             fail_second,
             visits: 0,
@@ -192,7 +212,6 @@ fn only_complete_groups_reach_the_private_sink_in_plan_order() {
             binding: BINDING,
             source: &mut source,
             runner: &mut runner,
-            budget: &mut budget,
             terminals: &terminals,
             limits: TerminalGroupLimits {
                 max_rows: 2,
@@ -202,22 +221,8 @@ fn only_complete_groups_reach_the_private_sink_in_plan_order() {
             },
             sink: &mut sink,
         };
-        let inputs = SerialGroupInputs {
-            nodes: &nodes,
-            specs: &specs,
-            preparation: GroupPreparationLimits {
-                max_rows: 2,
-                columns: 1,
-                live_bytes: 256,
-                planning_work: 64,
-                max_batches: 2,
-            },
-            max_nodes: 1,
-            max_columns: 2,
-            max_positions: 3,
-            arena_bytes: 256,
-        };
-        let result = stage_group(&group, &schedule, inputs, host, &mut Running);
+        let inputs = inputs(&nodes, &specs);
+        let result = stage_group(&group, &schedule, inputs, host, &mut budget, &mut Running);
         assert!(!budget.held);
         if wrong_order {
             assert_eq!(result, Err(PortError::InvalidData));
@@ -235,6 +240,130 @@ fn only_complete_groups_reach_the_private_sink_in_plan_order() {
                 result.unwrap();
                 assert_eq!(sink.0, ["left", "right"]);
             }
+        }
+    }
+}
+
+fn inputs<'a>(
+    nodes: &'a [WireNode<'a>],
+    specs: &'a [ColumnSpec<'a>],
+) -> SerialGroupInputs<'a> {
+    SerialGroupInputs {
+        nodes,
+        specs,
+        preparation: GroupPreparationLimits {
+            max_rows: 2,
+            columns: 1,
+            live_bytes: 256,
+            planning_work: 64,
+            max_batches: 2,
+        },
+        max_nodes: 1,
+        max_columns: 2,
+        max_positions: 3,
+        arena_bytes: 256,
+    }
+}
+
+struct Host<'a> {
+    source: Source,
+    runner: Projection,
+    sink: PrivateSink,
+    nodes: [WireNode<'a>; 1],
+    specs: [ColumnSpec<'a>; 2],
+    terminals: [TerminalSpec<'a>; 2],
+    change_plan: bool,
+    entered: usize,
+}
+
+impl SerialPlanHost<Ledger> for Host<'_> {
+    fn enter<'a>(
+        &'a mut self,
+        index: usize,
+        group: &'a RuleGroupV1,
+        _: &mut dyn CancellationPort,
+    ) -> Result<(SerialGroupInputs<'a>, SerialStage<'a, Ledger>), PortError> {
+        assert_eq!(index, self.entered);
+        self.entered += 1;
+        let mut binding = BINDING;
+        if index == 1 {
+            assert_eq!(group.group_id, "second");
+            assert_eq!(self.sink.0, ["left", "right"]);
+            self.source = Source(false, self.sink.1.clone());
+            self.runner.visits = 0;
+            binding.candidate_read_point = [4; 32];
+            if self.change_plan {
+                binding.plan = [0; 32];
+            }
+        } else {
+            assert_eq!(group.group_id, "g");
+        }
+        let stage = SerialStage {
+            binding,
+            source: &mut self.source,
+            runner: &mut self.runner,
+            terminals: &self.terminals,
+            limits: TerminalGroupLimits {
+                max_rows: 2,
+                max_terminals: 2,
+                max_columns: 2,
+                live_bytes: 128,
+            },
+            sink: &mut self.sink,
+        };
+        Ok((inputs(&self.nodes, &self.specs), stage))
+    }
+}
+
+#[test]
+fn later_groups_read_private_results_and_cannot_switch_plans() {
+    let (first, a) = fixture();
+    let (mut second, b) = fixture();
+    second.group_id = "second".into();
+    let groups = [first, second];
+    let schedules = [a, b];
+    for (fail_second, change_plan) in [(true, false), (false, true), (false, false)] {
+        let mut host = Host {
+            source: Source(false, vec![5, 7]),
+            runner: Projection {
+                fail_second,
+                visits: 0,
+            },
+            sink: PrivateSink::default(),
+            nodes: nodes(&groups[0]),
+            specs: specs(),
+            terminals: [0, 1].map(|index| TerminalSpec {
+                descriptor: &groups[0].sinks[index].adapter,
+                columns: &[TerminalColumn { min: 0, max: 10 }],
+            }),
+            change_plan,
+            entered: 0,
+        };
+        let mut budget = Ledger::default();
+        let result = stage_plan(
+            &groups,
+            &schedules,
+            &BINDING,
+            &mut host,
+            &mut budget,
+            &mut Running,
+        );
+        assert!(!budget.held);
+        if fail_second {
+            assert_eq!(result, Err(PortError::Unavailable));
+            assert_eq!(host.entered, 1);
+            assert!(host.sink.0.is_empty());
+        } else if change_plan {
+            assert_eq!(result, Err(PortError::InvalidData));
+            assert_eq!(host.entered, 2);
+            assert!(!host.source.0);
+            assert_eq!(host.sink.0.len(), 2);
+            assert_eq!(budget.releases, 1);
+        } else {
+            result.unwrap();
+            assert_eq!(host.sink.0, ["left", "right", "left", "right"]);
+            assert_eq!(host.sink.1, [7, 9]);
+            assert_eq!(budget.releases, 2);
         }
     }
 }
