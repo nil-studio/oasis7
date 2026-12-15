@@ -448,3 +448,40 @@ fn serial_budget_late_cancellation_discards_delivered_usage() {
 
 #[path = "paid_rule_segment_tests.rs"]
 mod segment;
+
+#[test]
+fn serial_budget_worker_keeps_the_terminal_hold_until_release() {
+    use oasis7_wasm_orchestrator::LogicalBudgetPort;
+    fixture(|memory, file| {
+        let good = call(memory, Guest::Good, 1024);
+        let stop = AtomicBool::new(false);
+        let mut io = quota();
+        let mut ctx = ControlPageContext::new(memory, &mut io, work(), 100_000, || false).unwrap();
+        let mut limit = upper(&good.prepare(memory));
+        limit.live_bytes = 56;
+        let mut ledger = PaidRuleBudgetScope::new(&mut ctx, limit).unwrap();
+        let mut measured = None;
+        ledger
+            .with_terminal_budget(&stop, |port| {
+                let baseline = memory.used();
+                let ticket = port.reserve(LogicalUsage {
+                    live_bytes: 56,
+                    ..Default::default()
+                })?;
+                port.with_call(|scope| {
+                    let result = source(file, &stop).run(scope, good.prepare(memory));
+                    let actual = result.settlement?;
+                    assert_eq!(actual.fuel, result.delivery_audit.unwrap().usage.fuel_used);
+                    measured = Some(actual);
+                    Ok(())
+                })?;
+                assert_eq!(memory.used(), baseline + 112);
+                port.release(ticket);
+                assert_eq!(memory.used(), baseline);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(ledger.used(), measured.unwrap());
+        assert_eq!(ledger.reserved_live_peak(), 56);
+    });
+}
