@@ -48,6 +48,20 @@ pub(crate) struct Match {
     pub action_index: usize,
     pub node_action_id: u64,
     pub certificate: ReservedValue<Vec<u8>>,
+    // Projected from the same decoded payload that produced certificate.
+    // Preserve the legacy input-only query even for a non-digest string.
+    pub proposal: Option<ProposalClaim>,
+}
+
+#[derive(Debug)]
+pub(crate) struct ProposalClaim {
+    pub id: u64,
+    pub approved_hash: [u8; 64],
+}
+
+struct EncodedCertificate {
+    bytes: Vec<u8>,
+    proposal: Option<ProposalClaim>,
 }
 
 fn unavailable(reason: &str) -> FormalReadError {
@@ -320,7 +334,7 @@ fn module_certificate(action: &Action) -> Option<&GovernanceFinalityCertificate>
     }
 }
 
-fn certificate_bytes(payload: &[u8], limit: usize) -> Read<Option<Vec<u8>>> {
+fn certificate_bytes(payload: &[u8], limit: usize) -> Read<Option<EncodedCertificate>> {
     let envelope = decode_consensus_action_payload_envelope(payload)
         .map_err(|_| invalid("action payload envelope"))?;
     oasis7_client_api::consensus_action_wire::validate_committed_payload_metadata_v1(&envelope)
@@ -353,7 +367,16 @@ fn certificate_bytes(payload: &[u8], limit: usize) -> Read<Option<Vec<u8>>> {
     if bytes.len() > limit {
         return Err(unavailable("certificate byte limit"));
     }
-    Ok(Some(bytes))
+    let proposal = cert
+        .manifest_hash
+        .as_bytes()
+        .try_into()
+        .ok()
+        .map(|approved_hash| ProposalClaim {
+            id: cert.proposal_id,
+            approved_hash,
+        });
+    Ok(Some(EncodedCertificate { bytes, proposal }))
 }
 
 // The caller has already verified the Frozen and publication objects and
@@ -456,7 +479,9 @@ pub(crate) fn lookup(
         check()?;
         let _payload = query.preflight(Layer::Payload, &action.payload_cbor, &mut work, &check)?;
         check()?;
-        let Some(bytes) = certificate_bytes(&action.payload_cbor, query.certificate_bytes)? else {
+        let Some(EncodedCertificate { bytes, proposal }) =
+            certificate_bytes(&action.payload_cbor, query.certificate_bytes)?
+        else {
             continue;
         };
         present = true;
@@ -484,6 +509,7 @@ pub(crate) fn lookup(
             action_index: index,
             node_action_id: action.action_id,
             certificate: storage.retain(bytes),
+            proposal,
         });
     }
     check()?;

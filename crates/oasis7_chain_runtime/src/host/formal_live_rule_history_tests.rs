@@ -124,6 +124,16 @@ fn successor_with_inputs(
         policy.timelock_ticks += 1;
         world.set_governance_execution_policy(policy).unwrap();
     }
+    sign_successor(archive, parent, mode, actions, world)
+}
+
+fn sign_successor(
+    archive: &Archive,
+    parent: &Point,
+    mode: Change,
+    actions: Vec<oasis7_node::NodeConsensusAction>,
+    world: World,
+) -> Point {
     let has_inputs = !actions.is_empty();
     let (world, _, mut candidate, _) = governance::history_successor_with_actions(
         &parent.world,
@@ -568,6 +578,141 @@ mod original {
         archive
             .resolver
             .rule_original_input(&requested(point), LIMITS, query, deadline(), || false)
+    }
+
+    // The signed record contains both the input and a publication. The World
+    // fixture applies the proposal independently of the Node action. Matching
+    // the pair must never be interpreted as proving the action caused it.
+    fn published(
+        archive: &Archive,
+        parent: &Point,
+        edit: impl FnOnce(&mut GovernanceFinalityCertificate, &str),
+    ) -> (Point, GovernanceFinalityCertificate) {
+        let mut world = parent.world.clone();
+        governance::begin(&mut world);
+        governance::execute(&mut world).unwrap();
+        let mut manifest = world.manifest().clone();
+        // Keep the projected manifest bound to the existing Cognition
+        // header so the next real Frozen can use this committed parent.
+        manifest.content["module_changes"] = serde_json::json!({});
+        assert_eq!(
+            &manifest.without_module_changes().unwrap(),
+            world.manifest()
+        );
+        let id = world.propose_manifest_update(manifest, "author").unwrap();
+        world.shadow_proposal(id).unwrap();
+        world
+            .approve_proposal(id, "reviewer", ProposalDecision::Approve)
+            .unwrap();
+        let mut cert = world.build_local_finality_certificate(id).unwrap();
+        let applied = world.apply_proposal_with_finality(id, &cert).unwrap();
+        assert_ne!(applied, cert.manifest_hash);
+        edit(&mut cert, &applied);
+        let point = sign_successor(
+            archive,
+            parent,
+            Change::None,
+            vec![action(41, &cert)],
+            world,
+        );
+        (point, cert)
+    }
+
+    #[test]
+    fn published_input_matches_the_approved_hash_only_at_the_target() {
+        let (archive, first) = initial();
+        let (second, cert) = published(&archive, &first, |_, _| {});
+        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let q = query(&cert, &memory);
+        let target = requested(&second);
+        let matched = archive
+            .resolver
+            .rule_published_input(&target, LIMITS, q, deadline(), || false)
+            .unwrap();
+        assert_eq!(matched.history.input.node_action_id, 41);
+        let facts = matched
+            .history
+            .interval
+            .steps
+            .last()
+            .unwrap()
+            .publications
+            .as_ref()
+            .unwrap();
+        let change = &facts.changes[matched.change_index];
+        assert_eq!(facts.position, target.position);
+        assert_eq!(change.proposal_id, cert.proposal_id);
+        assert_eq!(change.proposal_hash, cert.manifest_hash);
+        assert_ne!(change.applied_hash, cert.manifest_hash);
+        assert_eq!(memory.used(), matched.history.input.certificate.capacity());
+        drop(matched);
+        let third = successor_with_inputs(&archive, &second, Change::None, vec![action(42, &cert)]);
+        assert!(matches!(
+            archive.resolver.rule_published_input(&requested(&third), LIMITS, q, deadline(), || false),
+            Err(FormalReadError::HistoryUnavailable(reason))
+                if reason.contains("no publication for certificate proposal")
+        ));
+        assert_eq!(memory.used(), 0);
+    }
+
+    #[test]
+    fn published_input_refuses_another_id_or_the_projected_manifest() {
+        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        for change_id in [false, true] {
+            let (archive, first) = initial();
+            let (second, cert) = published(&archive, &first, |cert, applied| {
+                if change_id {
+                    cert.proposal_id += 1;
+                } else {
+                    cert.manifest_hash = applied.to_owned();
+                }
+            });
+            let q = query(&cert, &memory);
+            let target = requested(&second);
+            // The existing joint reader still reports independent observations.
+            archive
+                .resolver
+                .rule_joint_history(&target, LIMITS, q, deadline(), || false)
+                .unwrap();
+            let reason = if change_id {
+                "no publication for certificate proposal"
+            } else {
+                "certificate differs from approved proposal"
+            };
+            assert!(matches!(
+                archive.resolver.rule_published_input(&target, LIMITS, q, deadline(), || false),
+                Err(FormalReadError::HistoryUnavailable(message)) if message.contains(reason)
+            ));
+            assert_eq!(memory.used(), 0);
+        }
+    }
+
+    #[test]
+    fn published_input_releases_original_on_final_cancellation() {
+        let (archive, first) = initial();
+        let (second, cert) = published(&archive, &first, |_, _| {});
+        let target = requested(&second);
+        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let q = query(&cert, &memory);
+        let checks = Cell::new(0usize);
+        let run = |stop| {
+            checks.set(0);
+            archive
+                .resolver
+                .rule_published_input(&target, LIMITS, q, deadline(), || {
+                    checks.set(checks.get() + 1);
+                    checks.get() == stop
+                })
+        };
+        drop(run(usize::MAX).unwrap());
+        let last = checks.get();
+        assert!(last > 1);
+        assert!(matches!(
+            run(last),
+            Err(FormalReadError::HistoryUnavailable(message)) if message.contains("cancelled")
+        ));
+        assert_eq!(checks.get(), last);
+        assert_eq!(memory.used(), 0);
     }
 
     #[test]
