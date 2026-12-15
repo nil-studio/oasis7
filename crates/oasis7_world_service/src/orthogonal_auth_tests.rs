@@ -287,3 +287,42 @@ fn master_query_returns_bound_signed_canonical_counters_without_mutation() {
 #[cfg(unix)]
 #[path = "orthogonal_blob_tests.rs"]
 mod blob;
+
+#[test]
+fn session_resource_query_requires_projection_scope_live_epoch_and_view_domain() {
+    use oasis7_client_api::world_service::VIEW_PATH;
+    for scope in [SCOPE_GAMEPLAY, SCOPE_PROJECTION_READ] {
+        let f = Fixture::with_scope(scope);
+        let current = WorldAuthority::at_host_tick(&f.world, 2).unwrap();
+        let mut request = SessionViewRequest {
+            world_wire_id: f.cert.world_id,
+            actor_pubkey: f.cert.actor_id,
+            session_epoch: f.cert.session_epoch,
+            nonce: 1.into(),
+            agent_id: "agent".into(),
+        };
+        let cert = f.cert.encode();
+        let query = raw(VIEW_PATH, &request, 8);
+        assert_eq!(
+            current.authorize_session_view(&query, &cert).is_ok(),
+            scope == SCOPE_PROJECTION_READ
+        );
+        assert!(
+            current
+                .authorize_session_view(&raw(ControlKind::Resume.path(), &request, 8), &cert)
+                .is_err()
+        );
+        assert!(
+            WorldAuthority::at_host_tick(&f.world, 101)
+                .unwrap()
+                .authorize_session_view(&query, &cert)
+                .is_err()
+        );
+        request.session_epoch += 1;
+        assert!(
+            current
+                .authorize_session_view(&raw(VIEW_PATH, &request, 8), &cert)
+                .is_err()
+        );
+    }
+}

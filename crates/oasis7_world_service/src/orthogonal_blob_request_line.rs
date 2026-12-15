@@ -3,7 +3,7 @@
 use super::is_lower_hex;
 use oasis7_client_api::{
     orthogonal_blob_upload::UPLOAD_PATH, orthogonal_control::PRESIGN_PATH,
-    orthogonal_response::ControlKind,
+    orthogonal_response::ControlKind, world_service::VIEW_PATH,
 };
 
 const READ_PREFIX: &[u8] = b"/v1/blobs/";
@@ -38,6 +38,8 @@ pub(crate) enum BlobRoute {
     Intent,
     Register,
     Revoke,
+    Authority,
+    View,
     Other,
 }
 
@@ -60,6 +62,12 @@ impl BlobRoute {
         }
         if token == ControlKind::Revoke.path().as_bytes() {
             return Self::Revoke;
+        }
+        if token == ControlKind::Authority.path().as_bytes() {
+            return Self::Authority;
+        }
+        if token == VIEW_PATH.as_bytes() {
+            return Self::View;
         }
         match parse_cid(token) {
             Some(cid) => Self::Read(cid),

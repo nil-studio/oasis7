@@ -158,6 +158,8 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
             ControlKind, ControlResult, ExpectedResponse, MAX_RESPONSE_BYTES, sign_response,
         };
         let (kind, original) = match &request {
+            NativeControl::Authority(raw) => return self.read_session(raw, None, body, ctx),
+            NativeControl::View(raw, cert) => return self.read_session(raw, Some(cert), body, ctx),
             NativeControl::Resume(original) => return self.sign(original, body, work, limits, ctx),
             NativeControl::Intent(intent) => (ControlKind::Intent, intent.original()),
             NativeControl::Register(bytes, _) => (ControlKind::Register, *bytes),
@@ -238,6 +240,104 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
             probe(&out.get_ref()[..used]);
         }
         Ok(used)
+    }
+
+    // One exclusive borrow covers transport authentication, the qualified
+    // WAL tip, the retained projection and the signature. No network I/O.
+    fn read_session<C: FnMut() -> bool>(
+        &self,
+        raw: &[u8],
+        certificate: Option<&[u8]>,
+        body: &mut [u8],
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<usize, u16> {
+        use oasis7_agent_api::world_action::ResourceKind;
+        use oasis7_client_api::{
+            orthogonal_control::SessionView,
+            orthogonal_response::MAX_RESPONSE_BYTES,
+            world_service::{VIEW_PATH, request_digest, sign_service_response},
+        };
+        let mut host = self.owner.0.try_borrow_mut().map_err(|_| 503_u16)?;
+        if !host.uses_budget(ctx.memory_budget()) || body.len() != MAX_RESPONSE_BYTES {
+            return Err(503);
+        }
+        if !matches!(&*host, SessionHost::Paged(..)) {
+            return Err(404);
+        }
+        // Closed 4 KiB queries, fixed-width session row, two counters,
+        // bounded identifiers and signature images share this reservation.
+        let _scratch = ctx
+            .memory_budget()
+            .reserve_ordinary(4 * MAX_RESPONSE_BYTES)
+            .map_err(|_| 429_u16)?;
+        ctx.charge_work(65536, (4 * MAX_RESPONSE_BYTES) as u64)
+            .map_err(|_| 503_u16)?;
+        let authority = host.authority().map_err(|_| 503_u16)?;
+        let mut output = io::Cursor::new(body);
+        if let Some(cert) = certificate {
+            let (request, session) = authority
+                .authorize_session_view(raw, cert)
+                .map_err(|_| 403_u16)?;
+            let world = authority.identity().clone();
+            let SessionHost::Paged(h, _) = &mut *host else {
+                return Err(404);
+            };
+            let parent = h
+                .owner
+                .qualify_intent_parent(WalFence::Local(h.fence), ctx)
+                .map_err(write_status)?;
+            let loan = h
+                .runtime
+                .lend_stage_s1_session_authority(&parent.append, request.actor_pubkey, ctx)
+                .map_err(|_| 503_u16)?;
+            if loan.view() != Some(&session) {
+                return Err(403);
+            }
+            let (clock, resources) = loan
+                .owner_resources(&request.agent_id, ctx)
+                .map_err(write_status)?;
+            let balance = |kind| u64::try_from(resources.get(kind)).map_err(|_| 503_u16);
+            let payload = SessionView {
+                request,
+                world,
+                commit_tick: loan.tip().tick().into(),
+                simulation_tick: clock.into(),
+                root_digest: loan.parent_root_digest(),
+                electricity: balance(ResourceKind::Electricity)?.into(),
+                data: balance(ResourceKind::Data)?.into(),
+            };
+            let digest = request_digest(VIEW_PATH, &raw).map_err(|_| 503_u16)?;
+            let signed = sign_service_response(
+                VIEW_PATH,
+                digest,
+                payload,
+                &hex::encode(self.service.to_bytes()),
+            )
+            .map_err(|_| 503_u16)?;
+            serde_json::to_writer(&mut output, &signed).map_err(|_| 503_u16)?;
+        } else {
+            let reply = authority
+                .authority_response(
+                    raw,
+                    &hex::encode(self.service.verifying_key().to_bytes()),
+                    &hex::encode(self.service.to_bytes()),
+                )
+                .map_err(|_| 403_u16)?;
+            let SessionHost::Paged(h, _) = &mut *host else {
+                return Err(404);
+            };
+            let parent = h
+                .owner
+                .qualify_intent_parent(WalFence::Local(h.fence), ctx)
+                .map_err(write_status)?;
+            if parent.append.tip().tick() != reply.payload.current_tick.get()
+                || parent.append.tip().world() != reply.payload.world_wire_id
+            {
+                return Err(503);
+            }
+            serde_json::to_writer(&mut output, &reply).map_err(|_| 503_u16)?;
+        }
+        Ok(output.position() as usize)
     }
 
     fn sign<C: FnMut() -> bool>(

@@ -1,7 +1,7 @@
 //! The client survives the writer. Only the test harness sees the withheld ACK.
 use super::*;
 use oasis7_client_api::{
-    orthogonal_control::ResumeRequest,
+    orthogonal_control::{AuthorityRequest, ResumeRequest},
     orthogonal_response::{
         AuthorityOperation, ControlKind, ControlResult, ExpectedResponse, VerifiedResume,
         verify_response,
@@ -95,7 +95,7 @@ pub(super) fn serve_paged<'host, C: FnMut() -> bool>(
         Traffic {
             first,
             stop_at: 1,
-            requests: if first { 1 } else { 17 },
+            requests: if first { 1 } else { 27 },
             stable: 7,
         },
         work,
@@ -479,10 +479,28 @@ pub(super) fn exercise_paged(dir: &Path, spawn: impl Fn(&str) -> KillOnDrop) {
     );
     assert_eq!(wal_bytes(&wal), advanced);
 
+    assert!(assert_paged_authority(&replacement, &cert, 3, false) > 0);
+    let invalid = signed_authority_query(&cert, 3, false);
+    replacement.response_with_status(&authority_get(&invalid, ""), "HTTP/1.1 403 ");
+    let forbidden_certificate = format!(
+        "X-Oasis7-Session-Certificate: {}\r\n",
+        hex::encode(cert.encode())
+    );
+    replacement.response_with_status(
+        &authority_get(
+            &signed_authority_query(&cert, 3, true),
+            &forbidden_certificate,
+        ),
+        "HTTP/1.1 400 ",
+    );
+    assert_eq!(wal_bytes(&wal), advanced, "Authority reads changed the WAL");
+
     let (successor, revocation) = successor_session(&cert);
     let register = successor.encode();
     let revoke = revocation.encode();
     let mut prior = advanced;
+    let (query, get_view) = resource_get(&successor, BUILDER, [91; 32]);
+    let mut observed_view = None;
     let receipts = [
         (ControlKind::Register, register.as_slice(), 4, 1),
         (ControlKind::Revoke, revoke.as_slice(), 5, 2),
@@ -513,12 +531,46 @@ pub(super) fn exercise_paged(dir: &Path, spawn: impl Fn(&str) -> KillOnDrop) {
         assert_eq!(replacement.response(&request), delivered);
         assert_eq!(wal_bytes(&wal), current, "exact replay appended a frame");
         if kind == ControlKind::Register {
+            let delivered = replacement.response(&get_view);
+            let key = hex::encode(SigningKey::from_bytes(&[68; 32]).verifying_key().to_bytes());
+            let view = oasis7_client_api::orthogonal_control::verify_session_view(
+                &query,
+                &delivered,
+                &replacement.world,
+                &key,
+            )
+            .unwrap();
+            assert_eq!(view.commit_tick.get(), 4);
+            assert_eq!(view.request.actor_pubkey, cert.actor_id);
+            assert_eq!(view.request.agent_id, BUILDER);
+            let (other, wrong_agent) = resource_get(&successor, "not-the-builder", [91; 32]);
+            assert!(
+                oasis7_client_api::orthogonal_control::verify_session_view(
+                    &other,
+                    &delivered,
+                    &replacement.world,
+                    &key
+                )
+                .is_err()
+            );
+            observed_view = Some(view);
+            for refused in [
+                wrong_agent,
+                resource_get(&successor, BUILDER, [90; 32]).1,
+                resource_get(&cert, BUILDER, [90; 32]).1,
+            ] {
+                replacement.response_with_status(&refused, "HTTP/1.1 403 ");
+            }
             let resume = verified_resume(&replacement, &successor, [91; 32]);
             assert_eq!(resume.payload().current_tick.get(), tick);
             let ControlResult::Resume(result) = &resume.payload().result else {
                 panic!("new session resume")
             };
             assert!(result.records.is_empty());
+            assert_eq!(
+                assert_paged_authority(&replacement, &successor, 4, false),
+                0
+            );
             assert_eq!(
                 wal_bytes(&wal),
                 current,
@@ -555,11 +607,95 @@ pub(super) fn exercise_paged(dir: &Path, spawn: impl Fn(&str) -> KillOnDrop) {
     next.sign(&SigningKey::from_bytes(&[91; 32])).unwrap();
     let denied = posts(&[next.encode().unwrap()], &hex::encode(&register));
     replacement.response_with_status(&denied[0], "HTTP/1.1 403 ");
+    assert_eq!(assert_paged_authority(&replacement, &successor, 5, true), 0);
+    replacement.response_with_status(&get_view, "HTTP/1.1 403 ");
     finish(&mut restarted.0);
     assert_eq!(wal_bytes(&wal), prior, "revoked session appended a frame");
+    let view = observed_view.unwrap();
+    let (root, clock, power, data): ([u8; 32], u64, i64, i64) =
+        serde_cbor::from_slice(&fs::read(dir.join("view-wal")).unwrap()).unwrap();
+    assert_eq!(view.root_digest, root);
+    assert_eq!(view.simulation_tick.get(), clock);
+    assert_eq!(view.electricity.get(), u64::try_from(power).unwrap());
+    assert_eq!(view.data.get(), u64::try_from(data).unwrap());
     let observed: [AuthorityOperation; 2] =
         serde_cbor::from_slice(&fs::read(dir.join("authority-wal")).unwrap()).unwrap();
     assert_eq!(observed, receipts);
+}
+
+fn signed_authority_query(cert: &SessionDelegationCert, nonce: u64, valid: bool) -> Vec<u8> {
+    let mut signed = sign_read_request(
+        ControlKind::Authority.path(),
+        AuthorityRequest {
+            world_wire_id: cert.world_id,
+            actor_pubkey: cert.actor_id,
+            nonce: nonce.into(),
+        },
+        &hex::encode([72; 32]),
+    )
+    .unwrap();
+    if !valid {
+        signed.signature_hex = "00".repeat(64);
+    }
+    serde_json::to_vec(&signed).unwrap()
+}
+
+fn authority_get(original: &[u8], extra_header: &str) -> Vec<u8> {
+    format!(
+        "GET {} HTTP/1.1\r\nHost: localhost\r\nX-Oasis7-Signed-Request: {}\r\n{extra_header}\r\n",
+        ControlKind::Authority.path(),
+        hex::encode(original),
+    )
+    .into_bytes()
+}
+
+fn assert_paged_authority(
+    client: &Client,
+    cert: &SessionDelegationCert,
+    tick: u64,
+    revoked: bool,
+) -> u64 {
+    let original = signed_authority_query(cert, tick, true);
+    let expected = ExpectedResponse::new(
+        ControlKind::Authority,
+        client.world.clone(),
+        hex::encode(SigningKey::from_bytes(&[68; 32]).verifying_key().to_bytes()),
+        &original,
+    )
+    .unwrap();
+    let delivered = client.response(&authority_get(&original, ""));
+    let verified = verify_response(&expected, &delivered)
+        .unwrap()
+        .into_authority(cert.actor_id)
+        .unwrap();
+    assert_eq!(verified.payload().current_tick.get(), tick);
+    let ControlResult::Authority {
+        next_registration_epoch,
+        next_revocation_nonce,
+        authority: Some(authority),
+        ..
+    } = &verified.payload().result
+    else {
+        panic!("retained Authority view")
+    };
+    assert_eq!(authority.active, !revoked);
+    assert_eq!(
+        authority.active_session_epoch,
+        cert.session_epoch + u32::from(revoked)
+    );
+    assert_eq!(*next_registration_epoch, Some(cert.session_epoch + 1));
+    assert_eq!(
+        next_revocation_nonce.unwrap().get(),
+        if revoked { 2 } else { 1 }
+    );
+    assert_eq!(authority.session_pubkey, cert.session_pubkey);
+    assert_eq!(
+        authority.certificate_digest,
+        *blake3::hash(&cert.encode()).as_bytes()
+    );
+    assert_eq!(authority.allowed_scope_mask.get(), cert.allowed_scope_mask);
+    assert_eq!(authority.max_quota_spend.get(), cert.max_quota_spend);
+    authority.cumulative_quota_spend.get()
 }
 
 pub(super) fn successor_session(
@@ -731,4 +867,23 @@ fn verified_resume(
         .unwrap()
         .into_resume(cert.actor_id, cert.session_epoch)
         .unwrap()
+}
+
+fn resource_get(cert: &SessionDelegationCert, agent: &str, key: [u8; 32]) -> (Vec<u8>, Vec<u8>) {
+    use oasis7_client_api::{orthogonal_control::SessionViewRequest, world_service::VIEW_PATH};
+    let signed = sign_read_request(
+        VIEW_PATH,
+        SessionViewRequest {
+            world_wire_id: cert.world_id,
+            actor_pubkey: cert.actor_id,
+            session_epoch: cert.session_epoch,
+            nonce: 17u64.into(),
+            agent_id: agent.into(),
+        },
+        &hex::encode(key),
+    )
+    .unwrap();
+    let raw = serde_json::to_vec(&signed).unwrap();
+    let request=format!("GET {VIEW_PATH} HTTP/1.1\r\nHost: localhost\r\nX-Oasis7-Session-Certificate: {}\r\nX-Oasis7-Signed-Request: {}\r\n\r\n",hex::encode(cert.encode()),hex::encode(&raw)).into_bytes();
+    (raw, request)
 }

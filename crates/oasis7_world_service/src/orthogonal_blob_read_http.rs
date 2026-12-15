@@ -168,7 +168,9 @@ impl<'slot> AuthorityPayloads<'slot> {
         };
         match (method, route) {
             (BlobMethod::Get | BlobMethod::Options, BlobRoute::Read(_)) => {}
-            (BlobMethod::Get, BlobRoute::Resume) if data => {}
+            (BlobMethod::Get, BlobRoute::Resume | BlobRoute::View) if data => {}
+            (BlobMethod::Get, BlobRoute::Authority)
+                if data && field == AuthorityField::SignedRequest => {}
             (BlobMethod::Post, BlobRoute::Upload) if data => {}
             (BlobMethod::Post, BlobRoute::Presign | BlobRoute::Intent)
                 if data && field == AuthorityField::Certificate => {}

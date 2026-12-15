@@ -369,6 +369,7 @@ fn verify_tls_authority_wal<C: FnMut() -> bool>(
         bytes: 32 << 20,
     };
     let mut receipts = Vec::new();
+    let mut view_root = None;
     let mut height = 0;
     let expected_root = ctx.root_digest(host.runtime.roots()).unwrap();
     host.owner
@@ -404,6 +405,7 @@ fn verify_tls_authority_wal<C: FnMut() -> bool>(
                     let receipt = match (&operation.receipt, frame.tick) {
                         (StageS1OriginalReceipt::Register(receipt), 4) => {
                             assert_eq!(operation.original, registration);
+                            view_root = Some(*blake3::hash(metadata.next_roots).as_bytes());
                             receipt
                         }
                         (StageS1OriginalReceipt::Revoke(receipt), 5) => {
@@ -440,6 +442,18 @@ fn verify_tls_authority_wal<C: FnMut() -> bool>(
     assert_eq!(row.active_epoch, 2);
     assert_eq!(row.last_revocation_nonce, 1);
     assert_eq!(row.certificate_bytes, registration);
+    let resources = &snapshot.state.agents[BUILDER].state.resources;
+    fs::write(
+        dir.join("view-wal"),
+        serde_cbor::to_vec(&(
+            view_root.unwrap(),
+            snapshot.state.time,
+            resources.get(ResourceKind::Electricity),
+            resources.get(ResourceKind::Data),
+        ))
+        .unwrap(),
+    )
+    .unwrap();
     assert_eq!(receipts.len(), 2);
     fs::write(
         dir.join("authority-wal"),
