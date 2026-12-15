@@ -630,24 +630,6 @@ impl WasmExecutor {
             .map_err(|(code, reason)| self.failure(request, code, reason))
     }
 
-    #[cfg_attr(not(feature = "wasmtime"), allow(dead_code))]
-    fn requested_fuel(&self, request: &ModuleCallRequest) -> u64 {
-        if request.limits.max_gas == 0 {
-            self.config.max_fuel
-        } else {
-            request.limits.max_gas
-        }
-    }
-
-    #[cfg(feature = "wasmtime")]
-    fn build_store_limits(&self, request: &ModuleCallRequest) -> wasmtime::StoreLimits {
-        let memory_limit = usize::try_from(request.limits.max_mem_bytes).unwrap_or(usize::MAX);
-        wasmtime::StoreLimitsBuilder::new()
-            .memory_size(memory_limit)
-            .trap_on_grow_failure(true)
-            .build()
-    }
-
     #[cfg(feature = "wasmtime")]
     fn map_wasmtime_error(
         &self,
@@ -696,6 +678,7 @@ impl WasmExecutor {
         consume: impl FnOnce(&[u8]) -> Result<T, ModuleCallFailure>,
         #[cfg(feature = "wasmtime")] context: Option<&Arc<WorkerExecutionContextV1>>,
         #[cfg(feature = "wasmtime")] usage: Option<&mut Option<WasmExecutionUsageV1>>,
+        #[cfg(feature = "wasmtime")] mut trap_fuel: Option<&mut Option<u64>>,
     ) -> Result<T, ModuleCallFailure> {
         #[cfg(not(feature = "wasmtime"))]
         let _ = &consume;
@@ -745,6 +728,21 @@ impl WasmExecutor {
                     .map_err(|err| {
                         self.failure(request, ModuleCallErrorCode::Trap, err.to_string())
                     })?;
+                let mut record_failure =
+                    |err: wasmtime::Error, store: &wasmtime::Store<WasmStoreState>| {
+                        let trap =
+                            trap_fuel.is_some() && err.downcast_ref::<wasmtime::Trap>().is_some();
+                        let failure = self.map_worker_execution_error(request, err, context);
+                        if let Some(slot) = trap_fuel.as_deref_mut()
+                            && trap
+                            && failure.code == ModuleCallErrorCode::Trap
+                            && let Ok(remaining) = store.get_fuel()
+                            && remaining > 0
+                        {
+                            *slot = self.requested_fuel(request).checked_sub(remaining);
+                        }
+                        failure
+                    };
                 let linker = wasmtime::Linker::new(&self.engine);
                 let instantiate_started = Instant::now();
                 let instance = linker.instantiate(&mut store, &compile_outcome.module);
@@ -752,8 +750,7 @@ impl WasmExecutor {
                     &self.metrics,
                     elapsed_ms(instantiate_started),
                 );
-                let instance = instance
-                    .map_err(|err| self.map_worker_execution_error(request, err, context))?;
+                let instance = instance.map_err(|err| record_failure(err, &store))?;
                 let memory = instance.get_memory(&mut store, "memory").ok_or_else(|| {
                     self.failure(
                         request,
@@ -843,7 +840,7 @@ impl WasmExecutor {
                 })?;
                 let input_ptr = alloc
                     .call(&mut store, input_len)
-                    .map_err(|err| self.map_worker_execution_error(request, err, context))?;
+                    .map_err(|err| record_failure(err, &store))?;
                 if input_ptr < 0 {
                     return Err(self.failure(
                         request,
@@ -881,11 +878,11 @@ impl WasmExecutor {
                 let output_pair = match call {
                     EntrypointAbi::Multi(func) => func
                         .call(&mut store, (input_ptr, input_len))
-                        .map_err(|err| self.map_worker_execution_error(request, err, context))?,
+                        .map_err(|err| record_failure(err, &store))?,
                     EntrypointAbi::PackedI64(func) => {
                         let packed = func
                             .call(&mut store, (input_ptr, input_len))
-                            .map_err(|err| self.map_worker_execution_error(request, err, context))?
+                            .map_err(|err| record_failure(err, &store))?
                             as u64;
                         (
                             (packed & 0xffff_ffff) as u32 as i32,
@@ -893,9 +890,9 @@ impl WasmExecutor {
                         )
                     }
                     EntrypointAbi::SRet(func) => {
-                        let out_pair_ptr = alloc.call(&mut store, 8).map_err(|err| {
-                            self.map_worker_execution_error(request, err, context)
-                        })?;
+                        let out_pair_ptr = alloc
+                            .call(&mut store, 8)
+                            .map_err(|err| record_failure(err, &store))?;
                         if out_pair_ptr < 0 {
                             return Err(self.failure(
                                 request,
@@ -904,9 +901,7 @@ impl WasmExecutor {
                             ));
                         }
                         func.call(&mut store, (out_pair_ptr, input_ptr, input_len))
-                            .map_err(|err| {
-                                self.map_worker_execution_error(request, err, context)
-                            })?;
+                            .map_err(|err| record_failure(err, &store))?;
                         let mut pair = [0_u8; 8];
                         memory
                             .read(&mut store, out_pair_ptr as usize, &mut pair)
