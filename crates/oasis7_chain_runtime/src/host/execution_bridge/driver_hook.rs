@@ -401,7 +401,8 @@ impl NodeExecutionHook for NodeRuntimeExecutionDriver {
                 .ok_or_else(|| "missing pre-step execution state root for intent".to_string())?;
             let intent_pre_step_external_effect = external_effect.clone();
             let intent_controlled_preparation_ref = controlled_preparation_ref.clone();
-            let intent_commit_context = context.clone();
+            // The synchronous checkpoint borrows the batch, including all committed payloads.
+            let intent_commit_context = &context;
             let mut publish_product_validation_intent = move |staged: &RuntimeWorld| {
                 // Publish the complete intent before the staged world. A
                 // crash after this write is recognizable as an exact
@@ -411,7 +412,7 @@ impl NodeExecutionHook for NodeRuntimeExecutionDriver {
                 persist_product_validation_intent_for_staged_world(
                     intent_records_dir.as_path(),
                     staged,
-                    &intent_commit_context,
+                    intent_commit_context,
                     intent_pre_step_execution_state_root.as_str(),
                     intent_pre_step_external_effect.clone(),
                     intent_controlled_preparation_ref.clone(),
