@@ -46,6 +46,10 @@ impl SerialColumnLayout {
         Some(*self.node_offsets.get(node)?..*self.node_offsets.get(end)?)
     }
 
+    pub(crate) fn reads(&self, start: usize, count: usize) -> Option<&[usize]> {
+        self.read_columns.get(start..start.checked_add(count)?)
+    }
+
     pub fn read_column(&self, position: u64) -> Option<usize> {
         let index = usize::try_from(position).ok()?;
         self.read_columns.get(index).copied()
@@ -57,9 +61,13 @@ impl ConsumerSchedule {
     /// column offsets. Reject oversized layouts before allocating.
     pub fn serial_layout(
         &self,
+        max_nodes: usize,
         max_columns: usize,
         max_positions: usize,
     ) -> Result<SerialColumnLayout, ColumnError> {
+        if self.outputs.len() > max_nodes {
+            return Err(ColumnError::Limit);
+        }
         let columns = self
             .outputs
             .iter()
@@ -355,7 +363,7 @@ mod tests {
         assert_eq!(schedule.output(0, 0), Some(&[4, 6, 8][..]));
         assert_eq!(schedule.output(2, 0), Some(&[7, 9][..]));
         assert_eq!(build_schedule(&group, &counts, 10), Err(ColumnError::Limit));
-        let layout = schedule.serial_layout(8, 11).unwrap();
+        let layout = schedule.serial_layout(4, 8, 11).unwrap();
         assert_eq!(layout.source_count(), 4);
         assert_eq!(layout.column_count(), 8);
         assert_eq!(layout.node_outputs(0), Some(4..5));
@@ -368,9 +376,9 @@ mod tests {
             [0, 1, 2, 3, 4, 5, 4, 6, 4, 6, 7]
         );
         assert_eq!(layout.read_column(11), None);
-        assert_eq!(schedule.serial_layout(7, 11), Err(ColumnError::Limit));
-        assert_eq!(schedule.serial_layout(8, 10), Err(ColumnError::Limit));
-
+        assert_eq!(schedule.serial_layout(4, 7, 11), Err(ColumnError::Limit));
+        assert_eq!(schedule.serial_layout(4, 8, 10), Err(ColumnError::Limit));
+        assert_eq!(schedule.serial_layout(3, 8, 11), Err(ColumnError::Limit));
 
         let specs: Vec<_> = (0..8)
             .map(|column| ColumnSpec {
@@ -383,6 +391,7 @@ mod tests {
                 max: 10,
             })
             .collect();
+        check_serial_supply(&group, &schedule, &specs);
         // 8 slots, 11 consumers and at most 4 live one-row columns.
         let metadata = 8 * 32 + 11 * 8;
         let limit = metadata + 4 * 8;
@@ -428,5 +437,177 @@ mod tests {
             assert_eq!(arena.peak_logical_bytes(), limit);
             arena.finish().unwrap();
         }
+    }
+
+    fn check_serial_supply(
+        group: &RuleGroupV1,
+        schedule: &ConsumerSchedule,
+        specs: &[crate::ColumnSpec<'_>],
+    ) {
+        use crate::{
+            BatchRange, CancellationPort, ColumnWidth, ExecutionBinding, FrozenRows,
+            GroupPreparationLimits, PortError, SerialDataflow, SerialGroupInputs, SourcePort,
+            WireEnvelopeFixed, WireNode, serial_group::run_group,
+        };
+
+        struct Source(Option<FrozenRows>);
+        impl SourcePort for Source {
+            fn freeze(
+                &mut self,
+                _: &ExecutionBinding,
+                descriptor: &RuleDescriptorRefV1,
+                _: usize,
+                _: usize,
+            ) -> Result<FrozenRows, PortError> {
+                assert_eq!(descriptor.id, "power");
+                self.0.take().ok_or(PortError::Refused)
+            }
+        }
+
+        struct Running;
+        impl CancellationPort for Running {
+            fn check(&mut self) -> Result<(), PortError> {
+                Ok(())
+            }
+        }
+
+        #[derive(Default)]
+        struct Projection {
+            calls: Vec<(u64, String)>,
+            staged: Vec<[u64; 2]>,
+            fail_at: Option<usize>,
+        }
+
+        // Host formulas test only the order and lifetime of columns.
+        impl SerialDataflow for Projection {
+            fn node(
+                &mut self,
+                node: &RuleNodeV1,
+                batch: BatchRange,
+                inputs: &[&[u64]],
+                _: &mut dyn CancellationPort,
+            ) -> Result<FrozenRows, PortError> {
+                self.calls.push((batch.first, node.node_id.clone()));
+                if self.fail_at == Some(self.calls.len()) {
+                    return Err(PortError::Unavailable);
+                }
+                assert_eq!(batch.rows, 1);
+                assert_eq!(inputs.len(), 2);
+                let (x, y) = (inputs[0][0], inputs[1][0]);
+                let value = match node.node_id.as_str() {
+                    "a" => x.saturating_sub(y),
+                    "b" | "c" => x.min(y),
+                    "d" => x - y,
+                    _ => return Err(PortError::InvalidData),
+                };
+                FrozenRows::try_new(1, vec![vec![value]], 1, 1)
+            }
+
+            fn terminal(
+                &mut self,
+                index: usize,
+                _: &RuleSinkV1,
+                batch: BatchRange,
+                inputs: &[&[u64]],
+                _: &mut dyn CancellationPort,
+            ) -> Result<(), PortError> {
+                assert_eq!(index, 0);
+                assert_eq!(batch.first as usize, self.staged.len());
+                assert_eq!(inputs.len(), 3);
+                assert_eq!(inputs[0][0], inputs[1][0] + inputs[2][0]);
+                self.staged.push([inputs[1][0], inputs[2][0]]);
+                Ok(())
+            }
+        }
+
+        let widths = [
+            [ColumnWidth::Source(0), ColumnWidth::Source(1)],
+            [ColumnWidth::Source(2), ColumnWidth::Source(3)],
+            [ColumnWidth::UpstreamMax(10); 2],
+            [ColumnWidth::UpstreamMax(10); 2],
+        ];
+        let nodes: Vec<_> = group
+            .nodes
+            .iter()
+            .zip(&widths)
+            .map(|(node, columns)| WireNode {
+                node_id: &node.node_id,
+                input_columns: columns,
+                output_values_bytes: 2,
+                fixed: WireEnvelopeFixed {
+                    input: 0,
+                    request: 0,
+                    output: 0,
+                },
+                limits: &node.batch_limits,
+            })
+            .collect();
+        let binding = ExecutionBinding {
+            execution: [1; 32],
+            plan: [2; 32],
+            candidate_read_point: [3; 32],
+        };
+        let inputs = || SerialGroupInputs {
+            nodes: &nodes,
+            specs,
+            preparation: GroupPreparationLimits {
+                max_rows: 2,
+                columns: 4,
+                live_bytes: 240,
+                planning_work: 36,
+                max_batches: 2,
+            },
+            max_nodes: 4,
+            max_columns: 8,
+            max_positions: 11,
+            arena_bytes: 376,
+        };
+        let source = || {
+            let columns = vec![vec![10, 2], vec![3, 4], vec![6, 7], vec![5, 9]];
+            Source(Some(FrozenRows::try_new(2, columns, 2, 4).unwrap()))
+        };
+        let run = |source: &mut Source, flow: &mut Projection| {
+            run_group(group, schedule, &binding, source, inputs(), flow, &mut Running)
+        };
+        let mut flow = Projection::default();
+        run(&mut source(), &mut flow).unwrap();
+        assert_eq!(flow.staged, [[5, 2], [0, 0]]);
+        assert_eq!(flow.calls.len(), 8);
+        for (index, (first, name)) in flow.calls.iter().enumerate() {
+            assert_eq!(*first as usize, index / 4);
+            assert_eq!(name, &group.nodes[index % 4].node_id);
+        }
+        let mut failed = Projection {
+            fail_at: Some(6),
+            ..Default::default()
+        };
+        assert_eq!(run(&mut source(), &mut failed), Err(PortError::Unavailable));
+        assert_eq!(failed.calls.len(), 6);
+        // First-batch staging stays private and must be discarded by the caller.
+        assert_eq!(failed.staged, [[5, 2]]);
+        let mut empty = Source(Some(FrozenRows::try_new(0, vec![vec![]; 4], 2, 4).unwrap()));
+        let mut flow = Projection::default();
+        run(&mut empty, &mut flow).unwrap();
+        assert!(empty.0.is_none() && flow.calls.is_empty() && flow.staged.is_empty());
+
+        let mut bad_specs = specs.to_vec();
+        bad_specs.swap(0, 1);
+        let mut untouched = source();
+        assert_eq!(
+            run_group(
+                group,
+                schedule,
+                &binding,
+                &mut untouched,
+                SerialGroupInputs {
+                    specs: &bad_specs,
+                    ..inputs()
+                },
+                &mut flow,
+                &mut Running,
+            ),
+            Err(PortError::InvalidData)
+        );
+        assert!(untouched.0.is_some() && flow.calls.is_empty());
     }
 }

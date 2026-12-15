@@ -187,6 +187,51 @@ impl<'a> ColumnArena<'a> {
         Ok(result)
     }
 
+    /// Borrow one complete node or terminal input list, including repeated
+    /// references. On failure the enclosing serial run drops the arena.
+    /// The caller bounds the scratch slice count by the compiled edge limit.
+    pub(crate) fn with_ordered_inputs<R>(
+        &mut self,
+        first: usize,
+        slots: &[usize],
+        read: impl FnOnce(&[&[u64]]) -> Result<R, PortError>,
+    ) -> Result<R, PortError> {
+        if self.failed {
+            return Err(PortError::Refused);
+        }
+        // A partially advanced input list cannot be retried, including on
+        // an allocation error or a failed callback.
+        self.failed = true;
+        let mut inputs = Vec::new();
+        inputs
+            .try_reserve_exact(slots.len())
+            .map_err(|_| PortError::Limit)?;
+        for (index, &id) in slots.iter().enumerate() {
+            let position = first.checked_add(index).ok_or(PortError::Limit)?;
+            let position = u64::try_from(position).map_err(|_| PortError::Limit)?;
+            let slot = self.slots.get_mut(id).ok_or(PortError::InvalidData)?;
+            if slot.spec.consumers.get(slot.next) != Some(&position) || slot.values.is_none() {
+                return Err(PortError::InvalidData);
+            }
+            slot.next += 1;
+        }
+        for &id in slots {
+            let values = self.slots[id].values.as_deref().ok_or(PortError::InvalidData)?;
+            inputs.push(values);
+        }
+        let result = read(&inputs)?;
+        drop(inputs);
+        for &id in slots {
+            let slot = &mut self.slots[id];
+            if slot.next == slot.spec.consumers.len() && slot.values.take().is_some() {
+                let bytes = mul(self.batch.rows, VALUE_BYTES)?;
+                self.live = self.live.checked_sub(bytes).ok_or(PortError::InvalidData)?;
+            }
+        }
+        self.failed = false;
+        Ok(result)
+    }
+
     /// All expected outputs must be published and all declared positions
     /// consumed. A dropped or incomplete arena confers no success evidence.
     pub fn finish(self) -> Result<(), PortError> {
@@ -206,6 +251,46 @@ mod tests {
     use super::*;
 
     const BATCH: BatchRange = BatchRange { first: 4, rows: 2 };
+
+    #[test]
+    fn ordered_inputs_borrow_repeated_columns_and_poison_on_failure() {
+        let specs = [ColumnSpec {
+            consumers: &[0, 1],
+            min: 0,
+            max: 10,
+        }];
+        let make = || {
+            let mut arena = ColumnArena::new(BATCH, &specs, 1, 2, 64).unwrap();
+            arena.publish(BATCH, 0, &[7, 8]).unwrap();
+            arena
+        };
+        let mut arena = make();
+        arena
+            .with_ordered_inputs(0, &[0, 0], |columns| {
+                assert_eq!(columns.len(), 2);
+                assert_eq!(columns[0], &[7, 8]);
+                assert!(std::ptr::eq(columns[0], columns[1]));
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(arena.live_logical_bytes(), 48);
+        arena.finish().unwrap();
+
+        let mut arena = make();
+        assert_eq!(
+            arena.with_ordered_inputs(0, &[0, 0], |_| Err::<(), _>(PortError::Cancelled)),
+            Err(PortError::Cancelled)
+        );
+        assert_eq!(
+            arena.with_ordered_inputs(0, &[0, 0], |_| Ok(())),
+            Err(PortError::Refused)
+        );
+        assert_eq!(arena.finish(), Err(PortError::InvalidData));
+        assert_eq!(
+            make().with_ordered_inputs(1, &[0], |_| Ok(())),
+            Err(PortError::InvalidData)
+        );
+    }
 
     #[test]
     fn shared_reads_release_only_after_last_declared_position() {
