@@ -30,8 +30,8 @@ pub(super) struct FactoryPages {
 }
 
 pub(super) struct FactoryHost<'lock> {
-    fence: &'lock LocalFlockSequencer,
-    owner: StageS1IntentOwner,
+    pub(super) fence: &'lock LocalFlockSequencer,
+    pub(super) owner: StageS1IntentOwner,
     pub(super) runtime: PagedActionWorld<RetainedPageSource>,
     pages: FactoryPages,
 }
@@ -253,5 +253,70 @@ impl<'lock> FactoryHost<'lock> {
             runtime: recovered.runtime,
             pages,
         })
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl FactoryHost<'_> {
+    pub(super) fn submit_native<C: FnMut() -> bool>(
+        &mut self,
+        request: &oasis7_world_service::orthogonal_blob_data_http::AuthorizedIntent<'_>,
+        mut profile: FactoryProfile<'_>,
+        work: &mut AnchorRecoveryWork,
+        limits: StageS1OriginalLimits,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<IntentReceipt, HostAdmissionError> {
+        let parent = self
+            .owner
+            .qualify_intent_parent(WalFence::Local(self.fence), ctx)?;
+        let wire = request.original();
+        let (intent, refs) =
+            self.runtime
+                .authenticate_stage_s1_redelivery(&parent.append, wire, ctx)?;
+        // Recheck the transport's exact session at the qualified writer before
+        // either returning a historical receipt or preparing a new frame.
+        let row = self
+            .runtime
+            .lend_stage_s1_session_authority(&parent.append, intent.actor_pubkey, ctx)
+            .map_err(|_| HostAdmissionError::RecoveryRequired)?;
+        if !request.session().active || row.view() != Some(request.session()) {
+            return Err(HostAdmissionError::Unauthorized(
+                "paged intent delegation changed",
+            ));
+        }
+        let classified = StageS1IntentOwner::classify_authenticated(parent, intent, refs, ctx)?;
+        if matches!(classified.path(), super::IntentPath::HistoryRequired) {
+            return classified
+                .read_retained_original(WalFence::Local(self.fence), work, limits, ctx)?
+                .ok_or(HostAdmissionError::RecoveryRequired);
+        }
+        let (p, _, _) = classified.into_inputs();
+        profile.original = limits;
+        let receipts = self
+            .runtime
+            .prepare_stage_s1_batch(
+                FactoryParent {
+                    append: p.append,
+                    table: p.watermarks,
+                    binding: p.binding,
+                    fence: WalFence::Local(self.fence),
+                },
+                FactoryInput {
+                    authority: &[],
+                    wires: &[wire],
+                    assets: request.scope(),
+                },
+                profile,
+                &mut self.pages,
+                ctx,
+            )
+            .map_err(|e| match e {
+                FactoryError::Sequence(_, decision) => HostAdmissionError::Sequence(decision),
+                _ => HostAdmissionError::RecoveryRequired,
+            })?;
+        match receipts.as_slice() {
+            [receipt] => Ok(receipt.clone()),
+            _ => Err(HostAdmissionError::RecoveryRequired),
+        }
     }
 }
