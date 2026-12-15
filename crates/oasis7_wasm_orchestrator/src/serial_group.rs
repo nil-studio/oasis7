@@ -5,7 +5,7 @@
 use crate::{
     BatchRange, CancellationPort, ColumnError, ColumnSpec, ColumnWidth, CompiledCandidate,
     ConsumerSchedule, ExecutionBinding, FrozenRows, GroupPreparationLimits, PortError,
-    PreparedGroup, SerialColumnLayout, SourcePort, WireNode, prepare_group,
+    PreparedGroup, SerialColumnLayout, SourcePort, WireNode, canonical_head_len, prepare_group,
     rule_plan::{RuleGroupV1, RuleInputRefV1, RuleNodeV1, RuleSinkV1},
 };
 
@@ -88,17 +88,32 @@ fn validate_projection(
     }
     for (index, (node, wire)) in group.nodes.iter().zip(inputs.nodes).enumerate() {
         cancellation.check()?;
+        // The host supplies the authenticated intersection of module and
+        // plan limits. A module may tighten any cap, never relax the plan.
+        let cap = &node.batch_limits;
+        let effective = wire.limits;
         if wire.node_id != node.node_id
-            || wire.limits != &node.batch_limits
+            || !(1..=cap.rows).contains(&effective.rows)
+            || !(1..=cap.input_bytes).contains(&effective.input_bytes)
+            || !(1..=cap.request_bytes).contains(&effective.request_bytes)
+            || !(1..=cap.output_bytes).contains(&effective.output_bytes)
+            || !(1..=cap.batches).contains(&effective.batches)
             || wire.input_columns.len() != node.inputs.len()
         {
             return Err(PortError::InvalidData);
         }
         let slots = layout.node_outputs(index).ok_or(PortError::InvalidData)?;
+        let mut output_bytes = canonical_head_len(slots.len() as u64);
         for (column, slot) in slots.enumerate() {
+            output_bytes = output_bytes
+                .checked_add(canonical_head_len(specs[slot].max))
+                .ok_or(PortError::Limit)?;
             if schedule.output(index, column) != Some(specs[slot].consumers) {
                 return Err(PortError::InvalidData);
             }
+        }
+        if wire.output_values_bytes != output_bytes {
+            return Err(PortError::InvalidData);
         }
         for (reference, width) in node.inputs.iter().zip(wire.input_columns) {
             let expected = match *reference {

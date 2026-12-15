@@ -526,6 +526,13 @@ mod tests {
             [ColumnWidth::UpstreamMax(10); 2],
             [ColumnWidth::UpstreamMax(10); 2],
         ];
+        // One output row occupies five bytes: outer header, record header,
+        // ordinal, values header and one small integer. The module tightens
+        // the plan's 100-byte cap to the exact size.
+        let effective = RuleBatchLimitsV1 {
+            output_bytes: 5,
+            ..group.nodes[0].batch_limits.clone()
+        };
         let nodes: Vec<_> = group
             .nodes
             .iter()
@@ -539,7 +546,7 @@ mod tests {
                     request: 0,
                     output: 0,
                 },
-                limits: &node.batch_limits,
+                limits: &effective,
             })
             .collect();
         let binding = ExecutionBinding {
@@ -590,6 +597,62 @@ mod tests {
         run(&mut empty, &mut flow).unwrap();
         assert!(empty.0.is_none() && flow.calls.is_empty() && flow.staged.is_empty());
 
+        // The final output has no downstream wire projection. A stale
+        // one-byte value estimate must still be rejected before freezing.
+        let mut wide = specs.to_vec();
+        wide[7].max = 256;
+        let mut untouched = source();
+        assert_eq!(
+            run_group(
+                group,
+                schedule,
+                &binding,
+                &mut untouched,
+                SerialGroupInputs {
+                    specs: &wide,
+                    ..inputs()
+                },
+                &mut flow,
+                &mut Running,
+            ),
+            Err(PortError::InvalidData)
+        );
+        assert!(untouched.0.is_some() && flow.calls.is_empty());
+
+        for (cap, error) in [(4, PortError::Limit), (101, PortError::InvalidData)] {
+            let changed = RuleBatchLimitsV1 {
+                output_bytes: cap,
+                ..effective.clone()
+            };
+            let changed_nodes: Vec<_> = nodes
+                .iter()
+                .map(|wire| WireNode {
+                    node_id: wire.node_id,
+                    input_columns: wire.input_columns,
+                    output_values_bytes: wire.output_values_bytes,
+                    fixed: wire.fixed,
+                    limits: &changed,
+                })
+                .collect();
+            let mut candidate = source();
+            assert_eq!(
+                run_group(
+                    group,
+                    schedule,
+                    &binding,
+                    &mut candidate,
+                    SerialGroupInputs {
+                        nodes: &changed_nodes,
+                        ..inputs()
+                    },
+                    &mut flow,
+                    &mut Running,
+                ),
+                Err(error)
+            );
+            assert_eq!(candidate.0.is_some(), cap == 101);
+            assert!(flow.calls.is_empty());
+        }
         let mut bad_specs = specs.to_vec();
         bad_specs.swap(0, 1);
         let mut untouched = source();
