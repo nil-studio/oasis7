@@ -60,9 +60,9 @@ mod driver_observability;
 #[cfg(feature = "test_tier_full")]
 mod driver_service_cold_recovery;
 #[cfg(feature = "test_tier_full")]
-mod node_retained_commit_restart;
-#[cfg(feature = "test_tier_full")]
 mod driver_storage_profile;
+#[cfg(feature = "test_tier_full")]
+mod node_retained_commit_restart;
 mod retained_commit_time;
 // The fixture helpers live behind `test_tier_required` in the external
 // `oasis7` library. Keep this binary-test module on the same feature boundary;
