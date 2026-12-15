@@ -375,7 +375,6 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
     use oasis7_wasm_abi::CanonicalCborWorkV1;
     use oasis7_world_service::consensus_action_payload::{
         ConsensusActionPayloadEnvelope, convert_paid_catalog_runtime_intent_v1,
-        decode_paid_consensus_catalog_v1, encode_paid_canonical_consensus_payload_v1,
     };
     let corpus: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../oasis7_client_api/tests/fixtures/legacy_scheduler_baseline.json"
@@ -432,43 +431,38 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
         super::super::paid_batch_tests::PaidBatch::new(&memory, records.len()).unwrap();
     let mut charged = retained.backing_bytes();
     assert_eq!(memory.used(), charged);
-    for (((action, (id, input)), record), envelope) in committed
+    let batch = super::super::paid_batch_tests::decode_batch::<19>(
+        envelopes.as_slice().try_into().unwrap(),
+        &memory,
+        &mut work,
+        maximum,
+    );
+    let source_charge = memory.used() - charged;
+    for (((action, (id, input)), record), typed) in committed
         .committed_actions
         .iter()
         .zip(&inputs)
         .zip(records)
-        .zip(envelopes)
+        .zip(batch.iter())
     {
         assert_eq!(*id, action.action_id);
         let RegisteredServiceIntent::LegacyV1(expected) = input else {
             panic!("unexpected cleanup routing");
         };
-        let raw = encode_paid_canonical_consensus_payload_v1(
-            &envelope,
-            &memory,
-            &mut work,
-            &mut || false,
-            maximum,
-        )
-        .unwrap();
-        let typed =
-            decode_paid_consensus_catalog_v1(&raw, &memory, &mut work, &mut || false, maximum)
-                .unwrap();
-        assert_eq!(typed.value(), &envelope);
         if retained.len() + 1 == records.len() {
             use oasis7_proto::memory_budget::MemoryClass;
             use oasis7_wasm_abi::CanonicalCborStreamError;
             use oasis7_world_service::consensus_action_payload::RuntimeIntentConversionError;
 
             // A refused final conversion must leave the complete prefix live.
-            let baseline = charged + raw.reserved_bytes() + typed.reserved_bytes();
+            let baseline = charged + source_charge;
             assert_eq!(memory.used(), baseline);
             let blocker = memory
                 .reserve(maximum - baseline, MemoryClass::Ordinary)
                 .unwrap();
             assert!(matches!(
                 convert_paid_catalog_runtime_intent_v1(
-                    &typed,
+                    typed,
                     &memory,
                     &mut work,
                     &mut || false,
@@ -483,7 +477,7 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
             assert_eq!(memory.used(), baseline);
         }
         let converted = convert_paid_catalog_runtime_intent_v1(
-            &typed,
+            typed,
             &memory,
             &mut work,
             &mut || false,
@@ -497,14 +491,13 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
         );
         assert_eq!(
             memory.used(),
-            charged + raw.reserved_bytes() + typed.reserved_bytes() + converted.reserved_bytes()
+            charged + source_charge + converted.reserved_bytes()
         );
-        drop(typed);
-        drop(raw);
         charged += converted.reserved_bytes();
-        assert_eq!(memory.used(), charged);
         retained.push(converted);
     }
+    drop(batch);
+    assert_eq!(memory.used(), charged);
     assert_eq!(retained.len(), records.len());
     for (converted, action) in retained.drain().zip(&committed.committed_actions) {
         assert_eq!(
