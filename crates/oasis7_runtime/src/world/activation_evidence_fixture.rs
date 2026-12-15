@@ -240,7 +240,7 @@ pub(super) fn signed_fixture(
     let mut body = encode_rule_plan_v1(&plan(&manifest), LIMITS.plan).unwrap();
     let mut plan_ref = Some(serde_json::json!({
         "digest": sha256_hex(&body),
-        "byte_length": body.len(),
+        "byte_length": body.len().to_string(),
     }));
     change(&mut body, &mut plan_ref);
     let certificate = approve(&mut before, &key, strip, plan_ref);

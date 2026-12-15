@@ -84,10 +84,14 @@ impl PlanReader {
             .get("digest")
             .and_then(|v| v.as_str())
             .ok_or(Invalid("plan reference digest"))?;
+        // The signed JSON commitment uses a decimal U64 string. Bound the
+        // scan before parsing and exclude signs, zero and leading zeroes.
+        // The CBOR reference in the activation core remains an integer.
         let byte_length = entry
             .get("byte_length")
-            .and_then(|v| v.as_u64())
-            .filter(|n| *n > 0)
+            .and_then(|v| v.as_str())
+            .filter(|s| s.len() <= 20 && matches!(s.as_bytes(), [b'1'..=b'9', ..]))
+            .and_then(|s| s.parse::<u64>().ok())
             .ok_or(Invalid("plan reference length"))?;
         Ok(Reference {
             digest: Hash32::hex(digest)?,
