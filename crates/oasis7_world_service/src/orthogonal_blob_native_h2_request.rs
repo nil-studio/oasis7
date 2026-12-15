@@ -233,7 +233,9 @@ impl<'origin> H2HeadFields<'origin> {
             | BlobRoute::Resume
             | BlobRoute::Intent
             | BlobRoute::Register
-            | BlobRoute::Revoke => return Err(404),
+            | BlobRoute::Revoke
+            | BlobRoute::Authority
+            | BlobRoute::View => return Err(404),
         };
         let head = Head {
             method: target.method,

@@ -65,7 +65,9 @@ fn preflight_headers(out: &mut [u8], origin: Option<&str>, route: BlobRoute) -> 
         | BlobRoute::Resume
         | BlobRoute::Intent
         | BlobRoute::Register
-        | BlobRoute::Revoke => {
+        | BlobRoute::Revoke
+        | BlobRoute::Authority
+        | BlobRoute::View => {
             return Err(io::ErrorKind::InvalidInput.into());
         }
     };
