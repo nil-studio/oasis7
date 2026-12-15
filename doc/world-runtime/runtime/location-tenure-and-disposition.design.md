@@ -2,7 +2,7 @@
 
 - Owner role：`runtime_engineer`；gameplay 拥有[原 tenure 政策](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#tenure-policy)，区域、资产、授权、QA 共同审读。
 - 状态：`target`；本文是完整目标技术合同，不声明现有登记/处分实现、实际迁移、补偿到账或玩家验收。
-- 固定审读输入：`eng-cc/oasis7@cca8cda97cf121ebc1e25e96d6b0204a421323ea`，2026-11-05。
+- 固定审读输入：`nil-studio/oasis7@cca8cda97cf121ebc1e25e96d6b0204a421323ea`，2026-11-05。
 - 产品：[GR-007](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-007)；冲突临时占有与条件转让只沿 [CC-004](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-004) 的有限交接。
 
 ## 1. 问题、目标与非目标

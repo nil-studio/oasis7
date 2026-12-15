@@ -2,7 +2,7 @@
 
 - 状态：target execution contract；本次交付系统设计、操作手册和可复用测试模板，不宣称自动 runner 或真实试玩已完成。
 - Owner role：qa_engineer；协作：agent_engineer、runtime_engineer、viewer_engineer；日期：2026-10-10。
-- 固定审读基线：`eng-cc/oasis7@e524debf4584e5e6f2ae5baf9d877e78c9d7bf7d`；产品 #4493、系统设计 #4521 已合入。
+- 固定审读基线：`nil-studio/oasis7@e524debf4584e5e6f2ae5baf9d877e78c9d7bf7d`；产品 #4493、系统设计 #4521 已合入。
 - 上游：[testing PRD](../prd.md#1-executive-summary)、[外部 Runtime 产品](../../product/agents-world-simulation/external-agent-runtime-play.prd.md)、[协作产品](../../product/agents-world-simulation/player-runtime-collaboration.prd.md)。
 - 入口：[testing/governance](README.md)；唯一操作入口：[自测手册](../manual/agent-runtime-self-playtest.manual.md)；配套格式：[试玩任务模板](../templates/agent-runtime-playtester-task.template.md)、[报告模板](../templates/agent-runtime-playtest-report.template.md)。
 

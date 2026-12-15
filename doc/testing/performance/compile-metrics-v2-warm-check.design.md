@@ -2,7 +2,7 @@
 
 - Testing module authority: [`doc/testing/prd.md`](../prd.md)
 - Current performance coverage authority: [`performance-coverage-gap-matrix-2026-06-09.md`](performance-coverage-gap-matrix-2026-06-09.md)
-- Approval and acceptance source: [GitHub Issue #3606](https://github.com/eng-cc/oasis7/issues/3606)
+- Approval and acceptance source: [GitHub Issue #3606](https://github.com/nil-studio/oasis7/issues/3606)
 - Implementation surfaces: [`scripts/ci-compile-metrics.sh`](../../../scripts/ci-compile-metrics.sh), [`scripts/ci-compile-metrics-gate.py`](../../../scripts/ci-compile-metrics-gate.py), and [`scripts/tests/ci-compile-metrics-contract.test.sh`](../../../scripts/tests/ci-compile-metrics-contract.test.sh) (the standalone `.github/workflows/compile-metrics.yml` manual workflow has been retired)
 
 This document records the technical contract and current behavior for the

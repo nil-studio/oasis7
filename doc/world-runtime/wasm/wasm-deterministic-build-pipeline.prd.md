@@ -16,7 +16,7 @@ SC-3/AC-5 的[共享模板与版本化输入规则](wasm-deterministic-build-pip
 
 ### BUILD-01 专业接受条件
 
-关系说明（不改变本条原文）：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)。本条仅提供 source/build/wasm 可验证绑定，不能由 recipe digest 推导执行镜像字节恒等（由 [builtin 工件身份与完整性接收器](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-artifact-version-binding) 消费）。
+关系说明：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc（[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)；提供 source/build/wasm 绑定，不以 recipe digest 推导执行镜像恒等；[builtin 工件身份接收器](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-artifact-version-binding)）。
 
 输入：pinned image/platform/source closure/tooling/wasm mismatch。断言：受控Docker拒绝wrong identity；发布只一个linux token。目标字段、算法和恢复条件由 [BUILD-01精确设计](wasm-deterministic-build-pipeline.design.md#sr2-build-contract) 承接；跨域 proof/publication obligation 由 [BUILD-01外部接收器](wasm-deterministic-build-pipeline.design.md#sr2-build-contract) 承接。
 
@@ -24,7 +24,7 @@ SC-3/AC-5 的[共享模板与版本化输入规则](wasm-deterministic-build-pip
 
 ### BUILD-02 专业接受条件
 
-关系说明：Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607（[REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001)，仅提供 canonical 工件一致性前提，由 [runtime 确定性接收器](../design.md#runtime-deterministic-design) 消费）。
+关系说明：Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607（[REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001)；canonical 工件一致性前提，由 [runtime 确定性接收器](../design.md#runtime-deterministic-design) 消费）。
 
 输入：Linux-only vs Darwin+Linux actual Docker summaries。断言：Linux仅partial；双宿主full必须同candidate且bytes一致。目标字段、算法和恢复条件由 [BUILD-02精确设计](wasm-deterministic-build-pipeline.design.md#sr2-build-contract) 承接；跨域 proof/publication obligation 由 [BUILD-02外部接收器](wasm-deterministic-build-pipeline.design.md#sr2-build-contract) 承接。
 
@@ -32,40 +32,40 @@ SC-3/AC-5 的[共享模板与版本化输入规则](wasm-deterministic-build-pip
 
 ### BUILD-03 专业接受条件
 
-关系说明（不改变本条原文）：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)。本条仅约束工件接收所依赖的生产 release policy；effective policy 仍需实际入口验证，不证明 activation/finality；由[生产 release policy 接收器](wasm-deterministic-build-pipeline.design.md#build-release-policy-contract)消费。
+关系说明：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc（[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)；约束生产 release policy，需实际入口验证且不证明 activation/finality；[生产 release policy 接收器](wasm-deterministic-build-pipeline.design.md#build-release-policy-contract)）。
 
 输入：node-side missing/forged proof、production host compile、materializer fallback。断言：独立policy/trust receiver拒绝；不以source compile-off代fallback proof。目标字段、算法和恢复条件由 [BUILD-03精确设计](wasm-deterministic-build-pipeline.design.md#sr2-build-contract) 承接；跨域 proof/publication obligation 由 [BUILD-03外部接收器](../module/online-module-release-legality-closure-2026-03-08.design.md#sr2-release-trust) 承接。
 
 
-既有所有成功标准、验收、limits、公式、historical identities和能力限制保留；下表逐项承接到 [精确target设计](wasm-deterministic-build-pipeline.design.md#sr2-build-contract)，而非以任务链接代替设计。本次文档变更只承担文档合同采纳；现行实现partial与未来所需runtime/proof验证保持独立。typed字段共用 [interface types](wasm-interface.md#sr2-types)；build/signature/SDK/metrics局部结果均不证明canonical世界效果。
+既有所有成功标准、验收、limits、公式、historical identities和能力限制保留；下表逐项承接到 [精确target设计](wasm-deterministic-build-pipeline.design.md#sr2-build-contract)，而非以任务链接代替设计。本次文档变更只承担文档合同采纳；现行实现partial与未来所需runtime/proof验证保持独立。typed字段共用 [interface types](wasm-interface.md#sr2-types)；build/signature/SDK/metrics局部结果均不证明canonical世界效果。表中各行“精确设计 receiver”同时关联下方原详细设计内的具体 limits/policy/tooling；“验证范围 / evidence”列均按对应分项合同与设计 §11.1 同条款行执行（分别记录具体 source/test/manual、candidate/environment 与未证明范围；本次仅文档/静态核读，未运行）。
 
 | 原 obligation identity（下方完整原文） | 具体承接结果 / 适用条件 | 精确设计 receiver | 验证范围 / evidence |
 | --- | --- | --- | --- |
-| [SC-1原文](#sr2-obligation-sc-1) | SC-1: 同一 commit 在 macOS 与 Linux 上通过同一 pinned Docker builder image 构建时，得到的 canonical packaged wasm hash 一致率为 100%。 | [SC-1本域合同](wasm-deterministic-build-pipeline.design.md#build-cross-host-contract)；下方原详细设计继续规定条款内的具体limits/policy/tooling | 验证按[对应分项合同](wasm-deterministic-build-pipeline.design.md#build-cross-host-contract)与设计 §11.1 的同条款行；具体 source/test/manual、candidate/environment 和未证明范围分别记录；本次仅文档/静态核读，未运行。 |
-| [SC-2原文](#sr2-obligation-sc-2) | SC-2: 发布级模块工件只产生一个 canonical publish hash，来源固定为 linux-x86_64 容器构建；宿主平台不再写入独立发布 hash。 | [SC-2本域合同](wasm-deterministic-build-pipeline.design.md#build-publish-hash-contract)；下方原详细设计继续规定条款内的具体limits/policy/tooling | 验证按[对应分项合同](wasm-deterministic-build-pipeline.design.md#build-publish-hash-contract)与设计 §11.1 的同条款行；具体 source/test/manual、candidate/environment 和未证明范围分别记录；本次仅文档/静态核读，未运行。 |
-| [SC-3原文](#sr2-obligation-sc-3) | SC-3: build receipt 必须能追溯 builder_image_ref + builder_image_digest + container_platform + source_hash(含模块本地 path 依赖闭包) + build_manifest_hash + wasm_hash + canonicalizer_version。 | [SC-3本域合同](wasm-deterministic-build-pipeline.design.md#build-receipt-contract)；下方原详细设计继续规定条款内的具体limits/policy/tooling | 验证按[对应分项合同](wasm-deterministic-build-pipeline.design.md#build-receipt-contract)与设计 §11.1 的同条款行；具体 source/test/manual、candidate/environment 和未证明范围分别记录；本次仅文档/静态核读，未运行。 |
-| [SC-4原文](#sr2-obligation-sc-4) | SC-4: runtime 与节点执行路径默认只接受 Docker canonical build 产生的 wasm binary 与其 identity/release evidence，不要求节点重新编译源码。 | [SC-4本域合同](wasm-deterministic-build-pipeline.design.md#build-materialization-contract)；下方原详细设计继续规定条款内的具体limits/policy/tooling | 验证按[对应分项合同](wasm-deterministic-build-pipeline.design.md#build-materialization-contract)与设计 §11.1 的同条款行；具体 source/test/manual、candidate/environment 和未证明范围分别记录；本次仅文档/静态核读，未运行。 |
-| [SC-5原文](#sr2-obligation-sc-5) | SC-5: ModuleSourcePackage 的生产发布路径不得继续依赖 runtime 进程在宿主机直接编译；必须迁移到同一 Docker builder 或显式 gated 为 dev/test only。 | [SC-5本域合同](wasm-deterministic-build-pipeline.design.md#build-source-policy-contract)；下方原详细设计继续规定条款内的具体limits/policy/tooling | 验证按[对应分项合同](wasm-deterministic-build-pipeline.design.md#build-source-policy-contract)与设计 §11.1 的同条款行；具体 source/test/manual、candidate/environment 和未证明范围分别记录；本次仅文档/静态核读，未运行。 |
-| [SC-6原文](#sr2-obligation-sc-6) | SC-6: 发布候选要宣称“跨宿主 determinism 已收口”时，必须归档至少一条 linux-x86_64 与一条 Docker-capable darwin-arm64 的 canonical summary / release evidence；Linux-only gate 只能代表稳定基线，不能代表跨宿主 closure。 | [SC-6本域合同](wasm-deterministic-build-pipeline.design.md#build-cross-host-contract)；下方原详细设计继续规定条款内的具体limits/policy/tooling | 验证按[对应分项合同](wasm-deterministic-build-pipeline.design.md#build-cross-host-contract)与设计 §11.1 的同条款行；具体 source/test/manual、candidate/environment 和未证明范围分别记录；本次仅文档/静态核读，未运行。 |
-| [SC-7原文](#sr2-obligation-sc-7) | SC-7: 生产 runtime / node 入口必须默认关闭 builtin manifest fallback、本地 identity hash 签名、本地 finality signing 与 runtime source compile，保证 binary-only policy 是生产默认行为而不是测试显式开关。 | [SC-7本域合同](wasm-deterministic-build-pipeline.design.md#build-release-policy-contract)；下方原详细设计继续规定条款内的具体limits/policy/tooling | 验证按[对应分项合同](wasm-deterministic-build-pipeline.design.md#build-release-policy-contract)与设计 §11.1 的同条款行；具体 source/test/manual、candidate/environment 和未证明范围分别记录；本次仅文档/静态核读，未运行。 |
-| [SC-8原文](#sr2-obligation-sc-8) | SC-8: 跨宿主 Docker release evidence 必须可被包装成 node-side attestation proof payload，并进入 ModuleReleaseSubmitAttestation.proof_cid；仅存在于 CI artifact 的 report 不能单独视为生产 closure。 | [SC-8本域合同](wasm-deterministic-build-pipeline.design.md#build-node-proof-contract)；下方原详细设计继续规定条款内的具体limits/policy/tooling | 验证按[对应分项合同](wasm-deterministic-build-pipeline.design.md#build-node-proof-contract)与设计 §11.1 的同条款行；具体 source/test/manual、candidate/environment 和未证明范围分别记录；本次仅文档/静态核读，未运行。 |
-| [SC-9原文](#sr2-obligation-sc-9) | SC-9: Docker-first canonical build 链路的 operator env key 必须统一到 OASIS7_WASM_* 当前入口；不得再保留任何旧品牌前缀作为有效运行入口，避免 host wrapper、builder image、sync/check 与 build receipt 采集口径分叉。 | [SC-9本域合同](wasm-deterministic-build-pipeline.design.md#build-env-contract)；下方原详细设计继续规定条款内的具体limits/policy/tooling | 验证按[对应分项合同](wasm-deterministic-build-pipeline.design.md#build-env-contract)与设计 §11.1 的同条款行；具体 source/test/manual、candidate/environment 和未证明范围分别记录；本次仅文档/静态核读，未运行。 |
-| [PRD-WORLD_RUNTIME-020原文](#sr2-obligation-prd-world_runtime-020) | PRD-WORLD_RUNTIME-020: As a wasm_platform_engineer, I want publishable WASM to be built only inside a pinned Docker builder image, so that host platform differences stop influencing release hashes. | [PRD-WORLD_RUNTIME-020本域合同](wasm-deterministic-build-pipeline.design.md#build-wrapper-contract)；下方原详细设计继续规定条款内的具体limits/policy/tooling | 验证按[对应分项合同](wasm-deterministic-build-pipeline.design.md#build-wrapper-contract)与设计 §11.1 的同条款行；具体 source/test/manual、candidate/environment 和未证明范围分别记录；本次仅文档/静态核读，未运行。 |
-| [PRD-WORLD_RUNTIME-021原文](#sr2-obligation-prd-world_runtime-021) | PRD-WORLD_RUNTIME-021: As a 发布节点运营者, I want each artifact to carry a build receipt that binds builder image digest, source hash, build manifest hash, and canonical wasm hash, so that social verification no longer depends on “which laptop built it”. | [PRD-WORLD_RUNTIME-021本域合同](wasm-deterministic-build-pipeline.design.md#build-receipt-contract)；下方原详细设计继续规定条款内的具体limits/policy/tooling | 验证按[对应分项合同](wasm-deterministic-build-pipeline.design.md#build-receipt-contract)与设计 §11.1 的同条款行；具体 source/test/manual、candidate/environment 和未证明范围分别记录；本次仅文档/静态核读，未运行。 |
-| [PRD-WORLD_RUNTIME-022原文](#sr2-obligation-prd-world_runtime-022) | PRD-WORLD_RUNTIME-022: As a runtime_engineer / qa_engineer, I want runtime to consume only Docker-canonical binaries and CI to compare Docker outputs across hosts, so that drift is blocked before execution. | [PRD-WORLD_RUNTIME-022本域合同](wasm-deterministic-build-pipeline.design.md#build-materialization-contract)；下方原详细设计继续规定条款内的具体limits/policy/tooling | 验证按[对应分项合同](wasm-deterministic-build-pipeline.design.md#build-materialization-contract)与设计 §11.1 的同条款行；具体 source/test/manual、candidate/environment 和未证明范围分别记录；本次仅文档/静态核读，未运行。 |
-| [AC-1原文](#sr2-obligation-ac-1) | AC-1 (PRD-WORLD_RUNTIME-020): 必须新增并固定一份 WASM builder Docker image，镜像引用必须以 digest pin；所有 publishable wasm 构建都通过 docker run 进入该镜像。 | [AC-1本域合同](wasm-deterministic-build-pipeline.design.md#build-wrapper-contract)；下方原详细设计继续规定条款内的具体limits/policy/tooling | 验证按[对应分项合同](wasm-deterministic-build-pipeline.design.md#build-wrapper-contract)与设计 §11.1 的同条款行；具体 source/test/manual、candidate/environment 和未证明范围分别记录；本次仅文档/静态核读，未运行。 |
-| [AC-2原文](#sr2-obligation-ac-2) | AC-2 (PRD-WORLD_RUNTIME-020): builder image 必须封装 Rust toolchain、rust-src、wasm32-unknown-unknown 目标、linker/canonicalizer 所需依赖，并把这些版本信息收敛到 build_manifest_hash。 | [AC-2本域合同](wasm-deterministic-build-pipeline.design.md#build-wrapper-contract)；下方原详细设计继续规定条款内的具体limits/policy/tooling | 验证按[对应分项合同](wasm-deterministic-build-pipeline.design.md#build-wrapper-contract)与设计 §11.1 的同条款行；具体 source/test/manual、candidate/environment 和未证明范围分别记录；本次仅文档/静态核读，未运行。 |
-| [AC-3原文](#sr2-obligation-ac-3) | AC-3 (PRD-WORLD_RUNTIME-020): scripts/build-wasm-module.sh 的 canonical path 必须改为 Docker wrapper；publishable 构建不再保留 host-native cargo fallback。 | [AC-3本域合同](wasm-deterministic-build-pipeline.design.md#build-wrapper-contract)；下方原详细设计继续规定条款内的具体limits/policy/tooling | 验证按[对应分项合同](wasm-deterministic-build-pipeline.design.md#build-wrapper-contract)与设计 §11.1 的同条款行；具体 source/test/manual、candidate/environment 和未证明范围分别记录；本次仅文档/静态核读，未运行。 |
-| [AC-4原文](#sr2-obligation-ac-4) | AC-4 (PRD-WORLD_RUNTIME-021): 发布级 hash manifest 目标态只允许写入单个 canonical token：linux-x86_64=<sha256>；darwin-arm64 不再作为发布 hash 来源。 | [AC-4本域合同](wasm-deterministic-build-pipeline.design.md#build-publish-hash-contract)；下方原详细设计继续规定条款内的具体limits/policy/tooling | 验证按[对应分项合同](wasm-deterministic-build-pipeline.design.md#build-publish-hash-contract)与设计 §11.1 的同条款行；具体 source/test/manual、candidate/environment 和未证明范围分别记录；本次仅文档/静态核读，未运行。 |
-| [AC-5原文](#sr2-obligation-ac-5) | AC-5 (PRD-WORLD_RUNTIME-021): build receipt 至少绑定 builder_image_digest + container_platform + source_hash(含本地 path 依赖闭包) + build_manifest_hash + wasm_hash + canonicalizer_version，并进入 identity/release evidence。 | [AC-5本域合同](wasm-deterministic-build-pipeline.design.md#build-receipt-contract)；下方原详细设计继续规定条款内的具体limits/policy/tooling | 验证按[对应分项合同](wasm-deterministic-build-pipeline.design.md#build-receipt-contract)与设计 §11.1 的同条款行；具体 source/test/manual、candidate/environment 和未证明范围分别记录；本次仅文档/静态核读，未运行。 |
-| [AC-6原文](#sr2-obligation-ac-6) | AC-6 (PRD-WORLD_RUNTIME-022): multi-runner CI 必须比较“相同 Docker builder 在不同宿主上产出的 canonical hash”，而不是继续比较 host-native cargo 输出。 | [AC-6本域合同](wasm-deterministic-build-pipeline.design.md#build-cross-host-contract)；下方原详细设计继续规定条款内的具体limits/policy/tooling | 验证按[对应分项合同](wasm-deterministic-build-pipeline.design.md#build-cross-host-contract)与设计 §11.1 的同条款行；具体 source/test/manual、candidate/environment 和未证明范围分别记录；本次仅文档/静态核读，未运行。 |
-| [AC-7原文](#sr2-obligation-ac-7) | AC-7 (PRD-WORLD_RUNTIME-022): runtime 与节点执行路径默认只接受 canonical Docker build 产物；节点不通过重新编译源码参与执行合法性判断。 | [AC-7本域合同](wasm-deterministic-build-pipeline.design.md#build-materialization-contract)；下方原详细设计继续规定条款内的具体limits/policy/tooling | 验证按[对应分项合同](wasm-deterministic-build-pipeline.design.md#build-materialization-contract)与设计 §11.1 的同条款行；具体 source/test/manual、candidate/environment 和未证明范围分别记录；本次仅文档/静态核读，未运行。 |
-| [AC-8原文](#sr2-obligation-ac-8) | AC-8 (PRD-WORLD_RUNTIME-022): compile_module_artifact_from_source 的生产路径必须迁移到外部 Docker builder 或直接禁用；runtime 进程内 host 直编只允许在 dev/test 模式下显式开启。 | [AC-8本域合同](wasm-deterministic-build-pipeline.design.md#build-source-policy-contract)；下方原详细设计继续规定条款内的具体limits/policy/tooling | 验证按[对应分项合同](wasm-deterministic-build-pipeline.design.md#build-source-policy-contract)与设计 §11.1 的同条款行；具体 source/test/manual、candidate/environment 和未证明范围分别记录；本次仅文档/静态核读，未运行。 |
-| [AC-9原文](#sr2-obligation-ac-9) | AC-9 (PRD-WORLD_RUNTIME-021/022): 若 GitHub-hosted CI 因 runner 能力不足只能保留 Linux-only stable gate，PRD / project / evidence 报告必须把跨宿主 evidence 标记为 pending，直到导入 Docker-capable macOS summary 为止。 | [AC-9本域合同](wasm-deterministic-build-pipeline.design.md#build-cross-host-contract)；下方原详细设计继续规定条款内的具体limits/policy/tooling | 验证按[对应分项合同](wasm-deterministic-build-pipeline.design.md#build-cross-host-contract)与设计 §11.1 的同条款行；具体 source/test/manual、candidate/environment 和未证明范围分别记录；本次仅文档/静态核读，未运行。 |
-| [AC-10原文](#sr2-obligation-ac-10) | AC-10 (PRD-WORLD_RUNTIME-022): production 运行入口必须提供 release security policy 绑定证据，证明 fallback / 本地签名 / runtime source compile 默认关闭；仅在测试里调用 enable_production_release_policy() 不足以视为完成。 | [AC-10本域合同](wasm-deterministic-build-pipeline.design.md#build-release-policy-contract)；下方原详细设计继续规定条款内的具体limits/policy/tooling | 验证按[对应分项合同](wasm-deterministic-build-pipeline.design.md#build-release-policy-contract)与设计 §11.1 的同条款行；具体 source/test/manual、candidate/environment 和未证明范围分别记录；本次仅文档/静态核读，未运行。 |
-| [AC-11原文](#sr2-obligation-ac-11) | AC-11 (PRD-WORLD_RUNTIME-021/022): release evidence 除了 CI/report 汇总外，还必须存在 node-side proof payload 打包与 attestation submit 入口，使 builder_image_digest/container_platform/canonicalizer_version 可作为发布节点提交的正式证明字段进入共识链路。 | [AC-11本域合同](wasm-deterministic-build-pipeline.design.md#build-node-proof-contract)；下方原详细设计继续规定条款内的具体limits/policy/tooling | 验证按[对应分项合同](wasm-deterministic-build-pipeline.design.md#build-node-proof-contract)与设计 §11.1 的同条款行；具体 source/test/manual、candidate/environment 和未证明范围分别记录；本次仅文档/静态核读，未运行。 |
-| [AC-12原文](#sr2-obligation-ac-12) | AC-12 (PRD-WORLD_RUNTIME-020/021): scripts/build-wasm-module.sh、scripts/sync-m1-builtin-wasm-artifacts.sh、scripts/ci-m1-wasm-summary.sh、tools/wasm_build_suite 与 docker/wasm-builder/Dockerfile 必须只写入或读取 OASIS7_WASM_*；wrapper usage、错误提示、容器注入 env 与 build receipt 元数据采集不得再接受任何旧品牌前缀作为有效运行入口。 | [AC-12本域合同](wasm-deterministic-build-pipeline.design.md#build-env-contract)；下方原详细设计继续规定条款内的具体limits/policy/tooling | 验证按[对应分项合同](wasm-deterministic-build-pipeline.design.md#build-env-contract)与设计 §11.1 的同条款行；具体 source/test/manual、candidate/environment 和未证明范围分别记录；本次仅文档/静态核读，未运行。 |
-| [AC-13原文](#sr2-obligation-ac-13) | AC-13 (PRD-WORLD_RUNTIME-021/022): builtin wasm materializer、release manifest fallback 与 DistFS root override 的 runtime env key 必须只读取 OASIS7_BUILTIN_WASM_*；Docker-first build 已完成品牌迁移后，runtime 取件/抓取/编译 fallback 不得继续接受任何旧品牌前缀作为有效运行入口。 | [AC-13本域合同](wasm-deterministic-build-pipeline.design.md#build-env-contract)；下方原详细设计继续规定条款内的具体limits/policy/tooling | 验证按[对应分项合同](wasm-deterministic-build-pipeline.design.md#build-env-contract)与设计 §11.1 的同条款行；具体 source/test/manual、candidate/environment 和未证明范围分别记录；本次仅文档/静态核读，未运行。 |
+| [SC-1原文](#sr2-obligation-sc-1) | SC-1: 同一 commit 在 macOS 与 Linux 上通过同一 pinned Docker builder image 构建时，得到的 canonical packaged wasm hash 一致率为 100%。 | [SC-1本域合同](wasm-deterministic-build-pipeline.design.md#build-cross-host-contract) | [对应分项合同](wasm-deterministic-build-pipeline.design.md#build-cross-host-contract) & 设计 §11.1 同条款行 |
+| [SC-2原文](#sr2-obligation-sc-2) | SC-2: 发布级模块工件只产生一个 canonical publish hash，来源固定为 linux-x86_64 容器构建；宿主平台不再写入独立发布 hash。 | [SC-2本域合同](wasm-deterministic-build-pipeline.design.md#build-publish-hash-contract) | [对应分项合同](wasm-deterministic-build-pipeline.design.md#build-publish-hash-contract) & 设计 §11.1 同条款行 |
+| [SC-3原文](#sr2-obligation-sc-3) | SC-3: build receipt 必须能追溯 builder_image_ref + builder_image_digest + container_platform + source_hash(含模块本地 path 依赖闭包) + build_manifest_hash + wasm_hash + canonicalizer_version。 | [SC-3本域合同](wasm-deterministic-build-pipeline.design.md#build-receipt-contract) | [对应分项合同](wasm-deterministic-build-pipeline.design.md#build-receipt-contract) & 设计 §11.1 同条款行 |
+| [SC-4原文](#sr2-obligation-sc-4) | SC-4: runtime 与节点执行路径默认只接受 Docker canonical build 产生的 wasm binary 与其 identity/release evidence，不要求节点重新编译源码。 | [SC-4本域合同](wasm-deterministic-build-pipeline.design.md#build-materialization-contract) | [对应分项合同](wasm-deterministic-build-pipeline.design.md#build-materialization-contract) & 设计 §11.1 同条款行 |
+| [SC-5原文](#sr2-obligation-sc-5) | SC-5: ModuleSourcePackage 的生产发布路径不得继续依赖 runtime 进程在宿主机直接编译；必须迁移到同一 Docker builder 或显式 gated 为 dev/test only。 | [SC-5本域合同](wasm-deterministic-build-pipeline.design.md#build-source-policy-contract) | [对应分项合同](wasm-deterministic-build-pipeline.design.md#build-source-policy-contract) & 设计 §11.1 同条款行 |
+| [SC-6原文](#sr2-obligation-sc-6) | SC-6: 发布候选要宣称“跨宿主 determinism 已收口”时，必须归档至少一条 linux-x86_64 与一条 Docker-capable darwin-arm64 的 canonical summary / release evidence；Linux-only gate 只能代表稳定基线，不能代表跨宿主 closure。 | [SC-6本域合同](wasm-deterministic-build-pipeline.design.md#build-cross-host-contract) | [对应分项合同](wasm-deterministic-build-pipeline.design.md#build-cross-host-contract) & 设计 §11.1 同条款行 |
+| [SC-7原文](#sr2-obligation-sc-7) | SC-7: 生产 runtime / node 入口必须默认关闭 builtin manifest fallback、本地 identity hash 签名、本地 finality signing 与 runtime source compile，保证 binary-only policy 是生产默认行为而不是测试显式开关。 | [SC-7本域合同](wasm-deterministic-build-pipeline.design.md#build-release-policy-contract) | [对应分项合同](wasm-deterministic-build-pipeline.design.md#build-release-policy-contract) & 设计 §11.1 同条款行 |
+| [SC-8原文](#sr2-obligation-sc-8) | SC-8: 跨宿主 Docker release evidence 必须可被包装成 node-side attestation proof payload，并进入 ModuleReleaseSubmitAttestation.proof_cid；仅存在于 CI artifact 的 report 不能单独视为生产 closure。 | [SC-8本域合同](wasm-deterministic-build-pipeline.design.md#build-node-proof-contract) | [对应分项合同](wasm-deterministic-build-pipeline.design.md#build-node-proof-contract) & 设计 §11.1 同条款行 |
+| [SC-9原文](#sr2-obligation-sc-9) | SC-9: Docker-first canonical build 链路的 operator env key 必须统一到 OASIS7_WASM_* 当前入口；不得再保留任何旧品牌前缀作为有效运行入口，避免 host wrapper、builder image、sync/check 与 build receipt 采集口径分叉。 | [SC-9本域合同](wasm-deterministic-build-pipeline.design.md#build-env-contract) | [对应分项合同](wasm-deterministic-build-pipeline.design.md#build-env-contract) & 设计 §11.1 同条款行 |
+| [PRD-WORLD_RUNTIME-020原文](#sr2-obligation-prd-world_runtime-020) | PRD-WORLD_RUNTIME-020: As a wasm_platform_engineer, I want publishable WASM to be built only inside a pinned Docker builder image, so that host platform differences stop influencing release hashes. | [PRD-WORLD_RUNTIME-020本域合同](wasm-deterministic-build-pipeline.design.md#build-wrapper-contract) | [对应分项合同](wasm-deterministic-build-pipeline.design.md#build-wrapper-contract) & 设计 §11.1 同条款行 |
+| [PRD-WORLD_RUNTIME-021原文](#sr2-obligation-prd-world_runtime-021) | PRD-WORLD_RUNTIME-021: As a 发布节点运营者, I want each artifact to carry a build receipt that binds builder image digest, source hash, build manifest hash, and canonical wasm hash, so that social verification no longer depends on “which laptop built it”. | [PRD-WORLD_RUNTIME-021本域合同](wasm-deterministic-build-pipeline.design.md#build-receipt-contract) | [对应分项合同](wasm-deterministic-build-pipeline.design.md#build-receipt-contract) & 设计 §11.1 同条款行 |
+| [PRD-WORLD_RUNTIME-022原文](#sr2-obligation-prd-world_runtime-022) | PRD-WORLD_RUNTIME-022: As a runtime_engineer / qa_engineer, I want runtime to consume only Docker-canonical binaries and CI to compare Docker outputs across hosts, so that drift is blocked before execution. | [PRD-WORLD_RUNTIME-022本域合同](wasm-deterministic-build-pipeline.design.md#build-materialization-contract) | [对应分项合同](wasm-deterministic-build-pipeline.design.md#build-materialization-contract) & 设计 §11.1 同条款行 |
+| [AC-1原文](#sr2-obligation-ac-1) | AC-1 (PRD-WORLD_RUNTIME-020): 必须新增并固定一份 WASM builder Docker image，镜像引用必须以 digest pin；所有 publishable wasm 构建都通过 docker run 进入该镜像。 | [AC-1本域合同](wasm-deterministic-build-pipeline.design.md#build-wrapper-contract) | [对应分项合同](wasm-deterministic-build-pipeline.design.md#build-wrapper-contract) & 设计 §11.1 同条款行 |
+| [AC-2原文](#sr2-obligation-ac-2) | AC-2 (PRD-WORLD_RUNTIME-020): builder image 必须封装 Rust toolchain、rust-src、wasm32-unknown-unknown 目标、linker/canonicalizer 所需依赖，并把这些版本信息收敛到 build_manifest_hash。 | [AC-2本域合同](wasm-deterministic-build-pipeline.design.md#build-wrapper-contract) | [对应分项合同](wasm-deterministic-build-pipeline.design.md#build-wrapper-contract) & 设计 §11.1 同条款行 |
+| [AC-3原文](#sr2-obligation-ac-3) | AC-3 (PRD-WORLD_RUNTIME-020): scripts/build-wasm-module.sh 的 canonical path 必须改为 Docker wrapper；publishable 构建不再保留 host-native cargo fallback。 | [AC-3本域合同](wasm-deterministic-build-pipeline.design.md#build-wrapper-contract) | [对应分项合同](wasm-deterministic-build-pipeline.design.md#build-wrapper-contract) & 设计 §11.1 同条款行 |
+| [AC-4原文](#sr2-obligation-ac-4) | AC-4 (PRD-WORLD_RUNTIME-021): 发布级 hash manifest 目标态只允许写入单个 canonical token：linux-x86_64=<sha256>；darwin-arm64 不再作为发布 hash 来源。 | [AC-4本域合同](wasm-deterministic-build-pipeline.design.md#build-publish-hash-contract) | [对应分项合同](wasm-deterministic-build-pipeline.design.md#build-publish-hash-contract) & 设计 §11.1 同条款行 |
+| [AC-5原文](#sr2-obligation-ac-5) | AC-5 (PRD-WORLD_RUNTIME-021): build receipt 至少绑定 builder_image_digest + container_platform + source_hash(含本地 path 依赖闭包) + build_manifest_hash + wasm_hash + canonicalizer_version，并进入 identity/release evidence。 | [AC-5本域合同](wasm-deterministic-build-pipeline.design.md#build-receipt-contract) | [对应分项合同](wasm-deterministic-build-pipeline.design.md#build-receipt-contract) & 设计 §11.1 同条款行 |
+| [AC-6原文](#sr2-obligation-ac-6) | AC-6 (PRD-WORLD_RUNTIME-022): multi-runner CI 必须比较“相同 Docker builder 在不同宿主上产出的 canonical hash”，而不是继续比较 host-native cargo 输出。 | [AC-6本域合同](wasm-deterministic-build-pipeline.design.md#build-cross-host-contract) | [对应分项合同](wasm-deterministic-build-pipeline.design.md#build-cross-host-contract) & 设计 §11.1 同条款行 |
+| [AC-7原文](#sr2-obligation-ac-7) | AC-7 (PRD-WORLD_RUNTIME-022): runtime 与节点执行路径默认只接受 canonical Docker build 产物；节点不通过重新编译源码参与执行合法性判断。 | [AC-7本域合同](wasm-deterministic-build-pipeline.design.md#build-materialization-contract) | [对应分项合同](wasm-deterministic-build-pipeline.design.md#build-materialization-contract) & 设计 §11.1 同条款行 |
+| [AC-8原文](#sr2-obligation-ac-8) | AC-8 (PRD-WORLD_RUNTIME-022): compile_module_artifact_from_source 的生产路径必须迁移到外部 Docker builder 或直接禁用；runtime 进程内 host 直编只允许在 dev/test 模式下显式开启。 | [AC-8本域合同](wasm-deterministic-build-pipeline.design.md#build-source-policy-contract) | [对应分项合同](wasm-deterministic-build-pipeline.design.md#build-source-policy-contract) & 设计 §11.1 同条款行 |
+| [AC-9原文](#sr2-obligation-ac-9) | AC-9 (PRD-WORLD_RUNTIME-021/022): 若 GitHub-hosted CI 因 runner 能力不足只能保留 Linux-only stable gate，PRD / project / evidence 报告必须把跨宿主 evidence 标记为 pending，直到导入 Docker-capable macOS summary 为止。 | [AC-9本域合同](wasm-deterministic-build-pipeline.design.md#build-cross-host-contract) | [对应分项合同](wasm-deterministic-build-pipeline.design.md#build-cross-host-contract) & 设计 §11.1 同条款行 |
+| [AC-10原文](#sr2-obligation-ac-10) | AC-10 (PRD-WORLD_RUNTIME-022): production 运行入口必须提供 release security policy 绑定证据，证明 fallback / 本地签名 / runtime source compile 默认关闭；仅在测试里调用 enable_production_release_policy() 不足以视为完成。 | [AC-10本域合同](wasm-deterministic-build-pipeline.design.md#build-release-policy-contract) | [对应分项合同](wasm-deterministic-build-pipeline.design.md#build-release-policy-contract) & 设计 §11.1 同条款行 |
+| [AC-11原文](#sr2-obligation-ac-11) | AC-11 (PRD-WORLD_RUNTIME-021/022): release evidence 除了 CI/report 汇总外，还必须存在 node-side proof payload 打包与 attestation submit 入口，使 builder_image_digest/container_platform/canonicalizer_version 可作为发布节点提交的正式证明字段进入共识链路。 | [AC-11本域合同](wasm-deterministic-build-pipeline.design.md#build-node-proof-contract) | [对应分项合同](wasm-deterministic-build-pipeline.design.md#build-node-proof-contract) & 设计 §11.1 同条款行 |
+| [AC-12原文](#sr2-obligation-ac-12) | AC-12 (PRD-WORLD_RUNTIME-020/021): scripts/build-wasm-module.sh、scripts/sync-m1-builtin-wasm-artifacts.sh、scripts/ci-m1-wasm-summary.sh、tools/wasm_build_suite 与 docker/wasm-builder/Dockerfile 必须只写入或读取 OASIS7_WASM_*；wrapper usage、错误提示、容器注入 env 与 build receipt 元数据采集不得再接受任何旧品牌前缀作为有效运行入口。 | [AC-12本域合同](wasm-deterministic-build-pipeline.design.md#build-env-contract) | [对应分项合同](wasm-deterministic-build-pipeline.design.md#build-env-contract) & 设计 §11.1 同条款行 |
+| [AC-13原文](#sr2-obligation-ac-13) | AC-13 (PRD-WORLD_RUNTIME-021/022): builtin wasm materializer、release manifest fallback 与 DistFS root override 的 runtime env key 必须只读取 OASIS7_BUILTIN_WASM_*；Docker-first build 已完成品牌迁移后，runtime 取件/抓取/编译 fallback 不得继续接受任何旧品牌前缀作为有效运行入口。 | [AC-13本域合同](wasm-deterministic-build-pipeline.design.md#build-env-contract) | [对应分项合同](wasm-deterministic-build-pipeline.design.md#build-env-contract) & 设计 §11.1 同条款行 |
 
 目标 acceptance 另外要求：有效 ModuleExecutionReceiptV1 仅 committed_success；canonical no-effect由runtime IntentDecisionV1区分；world branch、member_generation、decimal U64与UTF8byte bound全链一致；receipt core不包含递归blockproof。migration/state/schedule/replay精确字段由interface独占，运行发布点由lifecycle/executor独占。观测不可进入计费/世界hash；Docker构建proof与external release finality独立；SDK旧wasm-1 optional/default不变。完整DC5 attachment由GWSC/schema接收，SC9全部8cells与provider/headed proof不裁剪。
 
@@ -84,55 +84,55 @@ SC-3/AC-5 的[共享模板与版本化输入规则](wasm-deterministic-build-pip
 
   - SC-1: 同一 commit 在 macOS 与 Linux 上通过同一 pinned Docker builder image 构建时，得到的 canonical packaged wasm hash 一致率为 `100%`。
 
-关系说明：Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607（[REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001)，仅提供 canonical 工件一致性前提，由 [runtime 确定性接收器](../design.md#runtime-deterministic-design) 消费）。
+关系说明：Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607（[REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001)；canonical 工件一致性前提，由 [runtime 确定性接收器](../design.md#runtime-deterministic-design) 消费）。
 <a id="sr2-obligation-sc-2"></a>
 ### SC-2 原条款
 
   - SC-2: 发布级模块工件只产生一个 canonical publish hash，来源固定为 `linux-x86_64` 容器构建；宿主平台不再写入独立发布 hash。
 
-关系说明（不改变本条原文）：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)。本条仅提供 canonical 工件 hash 的可核对来源与发布清单边界，不选择世界执行版本（由 [builtin 工件身份与完整性接收器](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-artifact-version-binding) 消费）。
+关系说明：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc（[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)；提供 canonical 工件 hash 来源与发布清单边界，不选择执行版本；[builtin 工件身份接收器](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-artifact-version-binding)）。
 <a id="sr2-obligation-sc-3"></a>
 ### SC-3 原条款
 
   - SC-3: build receipt 必须能追溯 `builder_image_ref + builder_image_digest + container_platform + source_hash(含模块本地 path 依赖闭包) + build_manifest_hash + wasm_hash + canonicalizer_version`。
 
-关系说明（不改变本条原文）：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)。本条仅提供 source/build/wasm 可验证绑定，不能由 recipe digest 推导执行镜像字节恒等（由 [builtin 工件身份与完整性接收器](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-artifact-version-binding) 消费）。
+关系说明：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc（[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)；提供 source/build/wasm 绑定，不以 recipe digest 推导执行镜像恒等；[builtin 工件身份接收器](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-artifact-version-binding)）。
 <a id="sr2-obligation-sc-4"></a>
 ### SC-4 原条款
 
   - SC-4: runtime 与节点执行路径默认只接受 Docker canonical build 产生的 wasm binary 与其 identity/release evidence，不要求节点重新编译源码。
 
-关系说明（不改变本条原文）：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)。本条仅提供可验证 binary/identity 材料与获取边界，不以本地缓存或编译决定 governing version（由 [builtin 工件身份与完整性接收器](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-artifact-version-binding) 消费）。
+关系说明：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc（[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)；提供 binary/identity 材料与获取边界，不以本地缓存/编译决定版本；[builtin 工件身份接收器](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-artifact-version-binding)）。
 <a id="sr2-obligation-sc-5"></a>
 ### SC-5 原条款
 
   - SC-5: `ModuleSourcePackage` 的生产发布路径不得继续依赖 runtime 进程在宿主机直接编译；必须迁移到同一 Docker builder 或显式 gated 为 dev/test only。
 
-关系说明（不改变本条原文）：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)。本条仅约束生产工件来源和 runtime 不以源码重编替代合法工件，不证明所有 materializer fallback 已禁用（由 [builtin 工件身份与完整性接收器](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-artifact-version-binding) 消费）。
+关系说明：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc（[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)；约束生产工件来源且禁源码重编替代，不代签 fallback 禁用；[builtin 工件身份接收器](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-artifact-version-binding)）。
 <a id="sr2-obligation-sc-6"></a>
 ### SC-6 原条款
 
   - SC-6: 发布候选要宣称“跨宿主 determinism 已收口”时，必须归档至少一条 `linux-x86_64` 与一条 Docker-capable `darwin-arm64` 的 canonical summary / release evidence；Linux-only gate 只能代表稳定基线，不能代表跨宿主 closure。
 
-关系说明：Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607（[REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001)，仅提供 canonical 工件一致性前提，由 [runtime 确定性接收器](../design.md#runtime-deterministic-design) 消费）。
+关系说明：Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607（[REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001)；canonical 工件一致性前提，由 [runtime 确定性接收器](../design.md#runtime-deterministic-design) 消费）。
 <a id="sr2-obligation-sc-7"></a>
 ### SC-7 原条款
 
   - SC-7: 生产 runtime / node 入口必须默认关闭 builtin manifest fallback、本地 identity hash 签名、本地 finality signing 与 runtime source compile，保证 binary-only policy 是生产默认行为而不是测试显式开关。
 
-关系说明（不改变本条原文）：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)。本条仅约束工件接收所依赖的生产 release policy；effective policy 仍需实际入口验证，不证明 activation/finality；由[生产 release policy 接收器](wasm-deterministic-build-pipeline.design.md#build-release-policy-contract)消费。
+关系说明：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc（[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)；约束生产 release policy，需实际入口验证且不证明 activation/finality；[生产 release policy 接收器](wasm-deterministic-build-pipeline.design.md#build-release-policy-contract)）。
 <a id="sr2-obligation-sc-8"></a>
 ### SC-8 原条款
 
   - SC-8: 跨宿主 Docker release evidence 必须可被包装成 node-side attestation proof payload，并进入 `ModuleReleaseSubmitAttestation.proof_cid`；仅存在于 CI artifact 的 report 不能单独视为生产 closure。
 
-关系说明（不改变本条原文）：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)。本条仅提供发布节点可核对的构建证据材料，不把 CI/report 视为已激活或最终化工件；由[node-side proof assembly 接收器](wasm-deterministic-build-pipeline.design.md#build-node-proof-contract)与 [release proof / trust 接收器](../module/online-module-release-legality-closure-2026-03-08.design.md#sr2-release-trust)消费。
+关系说明：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc（[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)；提供节点构建证据材料，CI/report 不等于激活或最终化；[node-side proof 接收器](wasm-deterministic-build-pipeline.design.md#build-node-proof-contract)、[release proof 接收器](../module/online-module-release-legality-closure-2026-03-08.design.md#sr2-release-trust)）。
 <a id="sr2-obligation-sc-9"></a>
 ### SC-9 原条款
 
   - SC-9: Docker-first canonical build 链路的 operator env key 必须统一到 `OASIS7_WASM_*` 当前入口；不得再保留任何旧品牌前缀作为有效运行入口，避免 host wrapper、builder image、sync/check 与 build receipt 采集口径分叉。
 
-产品适用性：N/A；reason=命名检查不证明构建、可用性或发布权限。；scope=本条的Operator env 命名专业机制；不排除本 PRD 其他条款的真实工件/确定性关系。
+产品适用性：N/A；reason=命名检查不证明构建、可用性或发布权限；scope=本条的Operator env 命名专业机制；不排除本 PRD 其他条款的真实工件/确定性关系。
 
 ## 2. User Experience & Functionality
 - User Personas:
@@ -151,19 +151,19 @@ SC-3/AC-5 的[共享模板与版本化输入规则](wasm-deterministic-build-pip
 
   - PRD-WORLD_RUNTIME-020: As a `wasm_platform_engineer`, I want publishable WASM to be built only inside a pinned Docker builder image, so that host platform differences stop influencing release hashes.
 
-产品适用性：N/A；reason=wrapper 编排与固定平台本身不独立新增玩家要求；工件可验证性另由工件关系承接。；scope=本条的Docker wrapper 与固定构建环境专业机制；不排除本 PRD 其他条款的真实工件/确定性关系。
+产品适用性：N/A；reason=wrapper 编排与固定平台本身不独立新增玩家要求；工件可验证性另由工件关系承接；scope=本条的Docker wrapper 与固定构建环境专业机制；不排除本 PRD 其他条款的真实工件/确定性关系。
 <a id="sr2-obligation-prd-world_runtime-021"></a>
 ### PRD-WORLD_RUNTIME-021 原条款
 
   - PRD-WORLD_RUNTIME-021: As a 发布节点运营者, I want each artifact to carry a build receipt that binds builder image digest, source hash, build manifest hash, and canonical wasm hash, so that social verification no longer depends on “which laptop built it”.
 
-关系说明（不改变本条原文）：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)。本条仅提供 source/build/wasm 可验证绑定，不能由 recipe digest 推导执行镜像字节恒等（由 [builtin 工件身份与完整性接收器](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-artifact-version-binding) 消费）。
+关系说明：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc（[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)；提供 source/build/wasm 绑定，不以 recipe digest 推导执行镜像恒等；[builtin 工件身份接收器](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-artifact-version-binding)）。
 <a id="sr2-obligation-prd-world_runtime-022"></a>
 ### PRD-WORLD_RUNTIME-022 原条款
 
   - PRD-WORLD_RUNTIME-022: As a `runtime_engineer` / `qa_engineer`, I want runtime to consume only Docker-canonical binaries and CI to compare Docker outputs across hosts, so that drift is blocked before execution.
 
-关系说明（不改变本条原文）：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)。本条仅提供可验证 binary/identity 材料与获取边界，不以本地缓存或编译决定 governing version（由 [builtin 工件身份与完整性接收器](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-artifact-version-binding) 消费）。
+关系说明：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc（[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)；提供 binary/identity 材料与获取边界，不以本地缓存/编译决定版本；[builtin 工件身份接收器](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-artifact-version-binding)）。
 - Critical User Flows:
   1. Flow-WDBP-001（builtin Docker 构建）:
      `编辑模块源码 -> host 调用 build wrapper -> docker run pinned builder image (linux-x86_64) -> 容器内运行 build suite + canonical packaging -> 产出 canonical wasm + build receipt -> sync manifest / identity / DistFS`。
@@ -190,79 +190,79 @@ SC-3/AC-5 的[共享模板与版本化输入规则](wasm-deterministic-build-pip
 
   - AC-1 (PRD-WORLD_RUNTIME-020): 必须新增并固定一份 WASM builder Docker image，镜像引用必须以 digest pin；所有 publishable wasm 构建都通过 `docker run` 进入该镜像。
 
-产品适用性：N/A；reason=wrapper 编排与固定平台本身不独立新增玩家要求；工件可验证性另由工件关系承接。；scope=本条的Docker wrapper 与固定构建环境专业机制；不排除本 PRD 其他条款的真实工件/确定性关系。
+产品适用性：N/A；reason=wrapper 编排与固定平台本身不独立新增玩家要求；工件可验证性另由工件关系承接；scope=本条的Docker wrapper 与固定构建环境专业机制；不排除本 PRD 其他条款的真实工件/确定性关系。
 <a id="sr2-obligation-ac-2"></a>
 ### AC-2 原条款
 
   - AC-2 (PRD-WORLD_RUNTIME-020): builder image 必须封装 Rust toolchain、`rust-src`、`wasm32-unknown-unknown` 目标、linker/canonicalizer 所需依赖，并把这些版本信息收敛到 `build_manifest_hash`。
 
-产品适用性：N/A；reason=wrapper 编排与固定平台本身不独立新增玩家要求；工件可验证性另由工件关系承接。；scope=本条的Docker wrapper 与固定构建环境专业机制；不排除本 PRD 其他条款的真实工件/确定性关系。
+产品适用性：N/A；reason=wrapper 编排与固定平台本身不独立新增玩家要求；工件可验证性另由工件关系承接；scope=本条的Docker wrapper 与固定构建环境专业机制；不排除本 PRD 其他条款的真实工件/确定性关系。
 <a id="sr2-obligation-ac-3"></a>
 ### AC-3 原条款
 
   - AC-3 (PRD-WORLD_RUNTIME-020): `scripts/build-wasm-module.sh` 的 canonical path 必须改为 Docker wrapper；publishable 构建不再保留 host-native cargo fallback。
 
-产品适用性：N/A；reason=wrapper 编排与固定平台本身不独立新增玩家要求；工件可验证性另由工件关系承接。；scope=本条的Docker wrapper 与固定构建环境专业机制；不排除本 PRD 其他条款的真实工件/确定性关系。
+产品适用性：N/A；reason=wrapper 编排与固定平台本身不独立新增玩家要求；工件可验证性另由工件关系承接；scope=本条的Docker wrapper 与固定构建环境专业机制；不排除本 PRD 其他条款的真实工件/确定性关系。
 <a id="sr2-obligation-ac-4"></a>
 ### AC-4 原条款
 
   - AC-4 (PRD-WORLD_RUNTIME-021): 发布级 hash manifest 目标态只允许写入单个 canonical token：`linux-x86_64=<sha256>`；`darwin-arm64` 不再作为发布 hash 来源。
 
-关系说明（不改变本条原文）：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)。本条仅提供 canonical 工件 hash 的可核对来源与发布清单边界，不选择世界执行版本（由 [builtin 工件身份与完整性接收器](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-artifact-version-binding) 消费）。
+关系说明：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc（[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)；提供 canonical 工件 hash 来源与发布清单边界，不选择执行版本；[builtin 工件身份接收器](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-artifact-version-binding)）。
 <a id="sr2-obligation-ac-5"></a>
 ### AC-5 原条款
 
   - AC-5 (PRD-WORLD_RUNTIME-021): build receipt 至少绑定 `builder_image_digest + container_platform + source_hash(含本地 path 依赖闭包) + build_manifest_hash + wasm_hash + canonicalizer_version`，并进入 identity/release evidence。
 
-关系说明（不改变本条原文）：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)。本条仅提供 source/build/wasm 可验证绑定，不能由 recipe digest 推导执行镜像字节恒等（由 [builtin 工件身份与完整性接收器](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-artifact-version-binding) 消费）。
+关系说明：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc（[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)；提供 source/build/wasm 绑定，不以 recipe digest 推导执行镜像恒等；[builtin 工件身份接收器](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-artifact-version-binding)）。
 <a id="sr2-obligation-ac-6"></a>
 ### AC-6 原条款
 
   - AC-6 (PRD-WORLD_RUNTIME-022): multi-runner CI 必须比较“相同 Docker builder 在不同宿主上产出的 canonical hash”，而不是继续比较 host-native cargo 输出。
 
-关系说明：Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607（[REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001)，仅提供 canonical 工件一致性前提，由 [runtime 确定性接收器](../design.md#runtime-deterministic-design) 消费）。
+关系说明：Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607（[REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001)；canonical 工件一致性前提，由 [runtime 确定性接收器](../design.md#runtime-deterministic-design) 消费）。
 <a id="sr2-obligation-ac-7"></a>
 ### AC-7 原条款
 
   - AC-7 (PRD-WORLD_RUNTIME-022): runtime 与节点执行路径默认只接受 canonical Docker build 产物；节点不通过重新编译源码参与执行合法性判断。
 
-关系说明（不改变本条原文）：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)。本条仅提供可验证 binary/identity 材料与获取边界，不以本地缓存或编译决定 governing version（由 [builtin 工件身份与完整性接收器](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-artifact-version-binding) 消费）。
+关系说明：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc（[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)；提供 binary/identity 材料与获取边界，不以本地缓存/编译决定版本；[builtin 工件身份接收器](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-artifact-version-binding)）。
 <a id="sr2-obligation-ac-8"></a>
 ### AC-8 原条款
 
   - AC-8 (PRD-WORLD_RUNTIME-022): `compile_module_artifact_from_source` 的生产路径必须迁移到外部 Docker builder 或直接禁用；runtime 进程内 host 直编只允许在 dev/test 模式下显式开启。
 
-关系说明（不改变本条原文）：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)。本条仅约束生产工件来源和 runtime 不以源码重编替代合法工件，不证明所有 materializer fallback 已禁用（由 [builtin 工件身份与完整性接收器](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-artifact-version-binding) 消费）。
+关系说明：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc（[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)；约束生产工件来源且禁源码重编替代，不代签 fallback 禁用；[builtin 工件身份接收器](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-artifact-version-binding)）。
 <a id="sr2-obligation-ac-9"></a>
 ### AC-9 原条款
 
   - AC-9 (PRD-WORLD_RUNTIME-021/022): 若 GitHub-hosted CI 因 runner 能力不足只能保留 Linux-only stable gate，PRD / project / evidence 报告必须把跨宿主 evidence 标记为 pending，直到导入 Docker-capable macOS summary 为止。
 
-关系说明：Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607（[REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001)，仅提供 canonical 工件一致性前提，由 [runtime 确定性接收器](../design.md#runtime-deterministic-design) 消费）。
+关系说明：Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607（[REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001)；canonical 工件一致性前提，由 [runtime 确定性接收器](../design.md#runtime-deterministic-design) 消费）。
 <a id="sr2-obligation-ac-10"></a>
 ### AC-10 原条款
 
   - AC-10 (PRD-WORLD_RUNTIME-022): production 运行入口必须提供 release security policy 绑定证据，证明 fallback / 本地签名 / runtime source compile 默认关闭；仅在测试里调用 `enable_production_release_policy()` 不足以视为完成。
 
-关系说明（不改变本条原文）：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)。本条仅约束工件接收所依赖的生产 release policy；effective policy 仍需实际入口验证，不证明 activation/finality；由[生产 release policy 接收器](wasm-deterministic-build-pipeline.design.md#build-release-policy-contract)消费。
+关系说明：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc（[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)；约束生产 release policy，需实际入口验证且不证明 activation/finality；[生产 release policy 接收器](wasm-deterministic-build-pipeline.design.md#build-release-policy-contract)）。
 <a id="sr2-obligation-ac-11"></a>
 ### AC-11 原条款
 
   - AC-11 (PRD-WORLD_RUNTIME-021/022): release evidence 除了 CI/report 汇总外，还必须存在 node-side proof payload 打包与 attestation submit 入口，使 `builder_image_digest/container_platform/canonicalizer_version` 可作为发布节点提交的正式证明字段进入共识链路。
 
-关系说明（不改变本条原文）：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)。本条仅提供发布节点可核对的构建证据材料，不把 CI/report 视为已激活或最终化工件；由[node-side proof assembly 接收器](wasm-deterministic-build-pipeline.design.md#build-node-proof-contract)与 [release proof / trust 接收器](../module/online-module-release-legality-closure-2026-03-08.design.md#sr2-release-trust)消费。
+关系说明：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc（[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)；提供节点构建证据材料，CI/report 不等于激活或最终化；[node-side proof 接收器](wasm-deterministic-build-pipeline.design.md#build-node-proof-contract)、[release proof 接收器](../module/online-module-release-legality-closure-2026-03-08.design.md#sr2-release-trust)）。
 <a id="sr2-obligation-ac-12"></a>
 ### AC-12 原条款
 
   - AC-12 (PRD-WORLD_RUNTIME-020/021): `scripts/build-wasm-module.sh`、`scripts/sync-m1-builtin-wasm-artifacts.sh`、`scripts/ci-m1-wasm-summary.sh`、`tools/wasm_build_suite` 与 `docker/wasm-builder/Dockerfile` 必须只写入或读取 `OASIS7_WASM_*`；wrapper usage、错误提示、容器注入 env 与 build receipt 元数据采集不得再接受任何旧品牌前缀作为有效运行入口。
 
-产品适用性：N/A；reason=命名检查不证明构建、可用性或发布权限。；scope=本条的Operator env 命名专业机制；不排除本 PRD 其他条款的真实工件/确定性关系。
+产品适用性：N/A；reason=命名检查不证明构建、可用性或发布权限；scope=本条的Operator env 命名专业机制；不排除本 PRD 其他条款的真实工件/确定性关系。
 <a id="sr2-obligation-ac-13"></a>
 ### AC-13 原条款
 
   - AC-13 (PRD-WORLD_RUNTIME-021/022): builtin wasm materializer、release manifest fallback 与 DistFS root override 的 runtime env key 必须只读取 `OASIS7_BUILTIN_WASM_*`；Docker-first build 已完成品牌迁移后，runtime 取件/抓取/编译 fallback 不得继续接受任何旧品牌前缀作为有效运行入口。
 
-产品适用性：N/A；reason=命名检查不证明构建、可用性或发布权限。；scope=本条的Operator env 命名专业机制；不排除本 PRD 其他条款的真实工件/确定性关系。
+产品适用性：N/A；reason=命名检查不证明构建、可用性或发布权限；scope=本条的Operator env 命名专业机制；不排除本 PRD 其他条款的真实工件/确定性关系。
 - Non-Goals:
   - 本专题不要求所有节点运行 Docker 再执行模块；Docker 只解决发布级构建，不进入 runtime 执行热路径。
   - 本专题不实现语义等价 canonical hash；当前仍以容器内 canonical packaging 的 byte hash 为准。
@@ -311,43 +311,43 @@ SC-3/AC-5 的[共享模板与版本化输入规则](wasm-deterministic-build-pip
 
   - NFR-WDBP-1: 同一源码、同一 builder image digest、同一 `linux-x86_64` container platform 的 canonical wasm hash 可复现率必须为 `100%`。
 
-关系说明：Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607（[REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001)，仅提供 canonical 工件一致性前提，由 [runtime 确定性接收器](../design.md#runtime-deterministic-design) 消费）。
+关系说明：Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607（[REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001)；canonical 工件一致性前提，由 [runtime 确定性接收器](../design.md#runtime-deterministic-design) 消费）。
 <a id="sr2-obligation-nfr-wdbp-2"></a>
 ### NFR-WDBP-2 原条款
 
   - NFR-WDBP-2: Docker canonical build 失败日志必须在一次执行内定位到 `builder_image_digest`、`module_id`、`expected`、`actual` 或容器入口失败原因。
 
-产品适用性：N/A；reason=wrapper 编排与固定平台本身不独立新增玩家要求；工件可验证性另由工件关系承接。；scope=本条的Docker wrapper 与固定构建环境专业机制；不排除本 PRD 其他条款的真实工件/确定性关系。
+产品适用性：N/A；reason=wrapper 编排与固定平台本身不独立新增玩家要求；工件可验证性另由工件关系承接；scope=本条的Docker wrapper 与固定构建环境专业机制；不排除本 PRD 其他条款的真实工件/确定性关系。
 <a id="sr2-obligation-nfr-wdbp-3"></a>
 ### NFR-WDBP-3 原条款
 
   - NFR-WDBP-3: 发布级 hash manifest 不再依赖宿主平台集合扩容；宿主平台差异不应影响发布 hash 空间。
 
-关系说明（不改变本条原文）：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)。本条仅提供 canonical 工件 hash 的可核对来源与发布清单边界，不选择世界执行版本（由 [builtin 工件身份与完整性接收器](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-artifact-version-binding) 消费）。
+关系说明：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc（[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)；提供 canonical 工件 hash 来源与发布清单边界，不选择执行版本；[builtin 工件身份接收器](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-artifact-version-binding)）。
 <a id="sr2-obligation-nfr-wdbp-4"></a>
 ### NFR-WDBP-4 原条款
 
   - NFR-WDBP-4: 本地默认路径在无显式授权时不得修改 tracked manifest / identity；CI 也不得写入。
 
-关系说明（不改变本条原文）：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)。本条仅提供 canonical 工件 hash 的可核对来源与发布清单边界，不选择世界执行版本（由 [builtin 工件身份与完整性接收器](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-artifact-version-binding) 消费）。
+关系说明：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc（[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)；提供 canonical 工件 hash 来源与发布清单边界，不选择执行版本；[builtin 工件身份接收器](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-artifact-version-binding)）。
 <a id="sr2-obligation-nfr-wdbp-5"></a>
 ### NFR-WDBP-5 原条款
 
   - NFR-WDBP-5: 生产态 `ModuleSourcePackage` 不得要求 runtime 节点本地具备 Docker 才能执行共识路径。
 
-关系说明（不改变本条原文）：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)。本条仅约束生产工件来源和 runtime 不以源码重编替代合法工件，不证明所有 materializer fallback 已禁用（由 [builtin 工件身份与完整性接收器](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-artifact-version-binding) 消费）。
+关系说明：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc（[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)；约束生产工件来源且禁源码重编替代，不代签 fallback 禁用；[builtin 工件身份接收器](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-artifact-version-binding)）。
 <a id="sr2-obligation-nfr-wdbp-6"></a>
 ### NFR-WDBP-6 原条款
 
   - NFR-WDBP-6: 发布证据报告若缺少 `darwin-arm64` Docker canonical summary，必须在机器可读输出中明确标示 `cross_host_evidence_pending=true` 或同等阻断状态，避免把 Linux-only 结果误判为 full closure。
 
-关系说明：Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607（[REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001)，仅提供 canonical 工件一致性前提，由 [runtime 确定性接收器](../design.md#runtime-deterministic-design) 消费）。
+关系说明：Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607（[REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001)；canonical 工件一致性前提，由 [runtime 确定性接收器](../design.md#runtime-deterministic-design) 消费）。
 <a id="sr2-obligation-nfr-wdbp-7"></a>
 ### NFR-WDBP-7 原条款
 
   - NFR-WDBP-7: 生产入口 hardened release policy 的默认值必须可由自动化验证，不允许依赖人工约定或测试专用辅助调用。
 
-关系说明（不改变本条原文）：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)。本条仅约束工件接收所依赖的生产 release policy；effective policy 仍需实际入口验证，不证明 activation/finality；由[生产 release policy 接收器](wasm-deterministic-build-pipeline.design.md#build-release-policy-contract)消费。
+关系说明：Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc（[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)；约束生产 release policy，需实际入口验证且不证明 activation/finality；[生产 release policy 接收器](wasm-deterministic-build-pipeline.design.md#build-release-policy-contract)）。
 - Security & Privacy:
   - 工件信任锚点升级为 `builder_image_digest + wasm_hash + artifact identity`，而不是开发机环境。
   - Docker socket 权限只应出现在受控 builder 节点或本地开发机，不应进入普通 runtime 节点的默认生产权限面。

@@ -90,7 +90,7 @@ Runtime、consensus 与 node 的权威状态不得因整数越界、隐式窄化
 | PRD-ID | 对应任务 | 测试层级 | 验证方法 | 回归影响范围 |
 | --- | --- | --- | --- | --- |
 | [PRD-WORLD_RUNTIME-041](../prd.md#prd-world-runtime-041) | runtime numeric safety | `test_tier_required` + 定向边界测试 | 文档治理、陈旧引用扫描、受检算术与原子性测试；clock clamp 的准确测试与覆盖边界见 [设计验证映射](runtime-numeric-safety.design.md#111-验证映射表) | world、consensus、node、replication、membership、net clock |
-| [Action allocator 恢复](#numeric-action-allocator-replay) | [#4455](https://github.com/eng-cc/oasis7/issues/4455) J1 | 目标 `test_tier_required`；文档修订按 S0 | [设计验证映射](runtime-numeric-safety.design.md#numeric-action-allocator-validation) 的 J1-CONTINUE / ORDER / PENDING / ROLLOVER / ENTRYPOINTS 均为 planned，不能当作已存在或已运行测试 | World allocator、pending queue、event-suffix replay、普通恢复及 source-journal repair；不扩展外部 ID ABI |
+| [Action allocator 恢复](#numeric-action-allocator-replay) | [#4455](https://github.com/nil-studio/oasis7/issues/4455) J1 | 目标 `test_tier_required`；文档修订按 S0 | [设计验证映射](runtime-numeric-safety.design.md#numeric-action-allocator-validation) 的 J1-CONTINUE / ORDER / PENDING / ROLLOVER / ENTRYPOINTS 均为 planned，不能当作已存在或已运行测试 | World allocator、pending queue、event-suffix replay、普通恢复及 source-journal repair；不扩展外部 ID ABI |
 
 | 决策 ID | 选定方案 | 否决方案 | 依据 |
 | --- | --- | --- | --- |

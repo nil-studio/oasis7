@@ -32,7 +32,7 @@ Trace refs: O7-REQ-bacdddac-0615-4447-9242-0145c1cc4e07；承接[评分汇总与
 
 ### 当前风险与未决
 
-本次合同核对基线为 `27db6f894bd106e9a4fee9ee3062cd8fd86e1056`。旧 L4B runner 的 build/session、自动评分和失败结果写出尚未满足新合同；scaffold 的 JSON 输出实现也仍待修复。文档纠正不代表这些实现、真实登录或试玩已经通过，[#4438](https://github.com/eng-cc/oasis7/issues/4438) 保留为历史来源；按其[关闭决定](https://github.com/eng-cc/oasis7/issues/4438#issuecomment-6127544475)，后续依据 [PR #4641](https://github.com/eng-cc/oasis7/pull/4641) 承接的现行规范落实，停止独立 Issue 跟踪不表示实现验收完成。
+本次合同核对基线为 `27db6f894bd106e9a4fee9ee3062cd8fd86e1056`。旧 L4B runner 的 build/session、自动评分和失败结果写出尚未满足新合同；scaffold 的 JSON 输出实现也仍待修复。文档纠正不代表这些实现、真实登录或试玩已经通过，[#4438](https://github.com/nil-studio/oasis7/issues/4438) 保留为历史来源；按其[关闭决定](https://github.com/nil-studio/oasis7/issues/4438#issuecomment-6127544475)，后续依据 [PR #4641](https://github.com/nil-studio/oasis7/pull/4641) 承接的现行规范落实，停止独立 Issue 跟踪不表示实现验收完成。
 
 ### 真实试玩设计结构
 - 启动编排层：当前 worktree 内回归优先通过 `scripts/worktree-harness.sh up` 启动隔离栈；制作人 / 发布前人工验收优先通过 `scripts/run-producer-playtest.sh --open-headed` 启动真实产品链路；只有高级排障或专项回归需要直接复用 bundle / 底层 launcher bootstrap 时才使用 `scripts/run-launcher-stack.sh`。

@@ -4,7 +4,7 @@
 - Owner role：`runtime_engineer`
 - 相关专业职责：`gameplay_designer` 拥有经济与争议政策；`blockchain_ops_engineer` 拥有权威顺序与最终性；`viewer_engineer` 拥有消费投影；`qa_engineer` 拥有验证。
 - 审读日期：2026-10-09
-- 固定上游基线：canonical repository `eng-cc/oasis7`，source commit `d8be9bcbb3f4f2781f5bf674aaff48e55493e60c`。实现候选与测试版本另由 PR / CI 记录。
+- 固定上游基线：canonical repository `nil-studio/oasis7`，source commit `d8be9bcbb3f4f2781f5bf674aaff48e55493e60c`。实现候选与测试版本另由 PR / CI 记录。
 
 ## 1. 问题、目标与非目标
 

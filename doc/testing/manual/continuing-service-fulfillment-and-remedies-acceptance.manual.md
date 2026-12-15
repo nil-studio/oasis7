@@ -2,7 +2,7 @@
 
 - 生命周期：active（目标验收方法；未执行正式服务、WASM、Rust、模型、故障域或玩家验收）。
 - Owner role：qa_engineer；由非设计作者按固定候选独立生成预期，原玩法与Runtime owner提供真实权威和源。
-- 固定设计审读输入：eng-cc/oasis7，ebd9b8431f2dc084c4ef6be3bcea9ca054ab2a81，2026-11-05；运行时必须另固定实际source/build/manifest/authority/environment。
+- 固定设计审读输入：nil-studio/oasis7，ebd9b8431f2dc084c4ef6be3bcea9ca054ab2a81，2026-11-05；运行时必须另固定实际source/build/manifest/authority/environment。
 - 上游：[CR002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-002)，Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d。
 - 被验目标：[唯一政策](../../game/gameplay/gameplay-continuing-service-fulfillment-and-remedies-contract.prd.md#continuing-service-policy)及[执行设计](../../world-runtime/runtime/continuing-service-fulfillment-and-remedies.design.md#service-obligations)。本手册不产生服务政策、费用权限或真实panel。
 

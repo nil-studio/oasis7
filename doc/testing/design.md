@@ -208,7 +208,7 @@ This matrix is per frozen object, not a whole-file rewrite list. It preserves th
 
 ### 当前基线与交付边界
 
-固定基线 `27db6f894bd106e9a4fee9ee3062cd8fd86e1056` 的静态核查中，L4B runner 仍默认调用 producer 普通 bundle、依赖 `__AW_TEST__`、创建独立 automation session 并只等待 `connected/authReady`；这与 release 不安装测试 API、Hosted 干净会话需要登录的现有合同不兼容。[#4438](https://github.com/eng-cc/oasis7/issues/4438) 是本组问题的历史来源；其[关闭决定](https://github.com/eng-cc/oasis7/issues/4438#issuecomment-6127544475) 将后续落实交给 [PR #4641](https://github.com/eng-cc/oasis7/pull/4641) 承接的现行规范，未认定实现完成。本节补齐目标设计，未修改 runner 或执行真实试玩；下列验证矩阵不是通过记录，默认命令仍需实现修复后才能按目标合同验收。
+固定基线 `27db6f894bd106e9a4fee9ee3062cd8fd86e1056` 的静态核查中，L4B runner 仍默认调用 producer 普通 bundle、依赖 `__AW_TEST__`、创建独立 automation session 并只等待 `connected/authReady`；这与 release 不安装测试 API、Hosted 干净会话需要登录的现有合同不兼容。[#4438](https://github.com/nil-studio/oasis7/issues/4438) 是本组问题的历史来源；其[关闭决定](https://github.com/nil-studio/oasis7/issues/4438#issuecomment-6127544475) 将后续落实交给 [PR #4641](https://github.com/nil-studio/oasis7/pull/4641) 承接的现行规范，未认定实现完成。本节补齐目标设计，未修改 runner 或执行真实试玩；下列验证矩阵不是通过记录，默认命令仍需实现修复后才能按目标合同验收。
 
 <a id="l4-build-selection"></a>
 ### 6.1 构建与驱动选择

@@ -2,7 +2,7 @@
 
 - Owner：QA；由非作者建立预期账本与权利结果，gameplay/Runtime/资产/区域共同解释真实来源。
 - 当前状态：**方法已设计，业务场景、正式入口、跨节点、真人与性能均未运行**。本手册中的数量/时间是独立复算用例，不是现行默认、已构建fixture或运行结果。
-- 固定设计输入：`eng-cc/oasis7@cca8cda97cf121ebc1e25e96d6b0204a421323ea`，2026-11-05；实际执行另固定同一source/build、manifest/artifact/schema、world/branch、初态、规则参数、权限/资金与环境。不得把历史通过或另一候选结果拼入。
+- 固定设计输入：`nil-studio/oasis7@cca8cda97cf121ebc1e25e96d6b0204a421323ea`，2026-11-05；实际执行另固定同一source/build、manifest/artifact/schema、world/branch、初态、规则参数、权限/资金与环境。不得把历史通过或另一候选结果拼入。
 - 专业权威：[冲突技术设计](../../world-runtime/runtime/chartered-conflict-assets-and-soft-season-continuity.design.md#conflict-verification)、[tenure技术设计](../../world-runtime/runtime/location-tenure-and-disposition.design.md#tenure-verification)、[冲突政策](../../game/gameplay/gameplay-chartered-conflict-recovery-and-soft-season-contract.prd.md#conflict-enrollment-policy)、[原tenure政策](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#tenure-policy)。
 
 <a id="conflict-scope"></a>
