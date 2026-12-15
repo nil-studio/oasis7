@@ -19,7 +19,7 @@
 - 设计判定：`paired-design`。
 - 设计适用性理由：执行方选择、委托、独立运行、Stop、未知结果恢复涉及非平凡体验状态；[配对产品设计](provider-agent-experience-continuity.design.md)承接这些信息与选择，不复制协议实现。
 - 历史设计判定 Issue：#3680；原 `PRD-only-sufficient` 仅对应当时的窄 provider 连续性主题，不再作为扩展后主题的设计豁免。
-- 历史来源保留：[C4 设计判定](https://github.com/eng-cc/oasis7/issues/3680#issuecomment-5652452993)、[accepted repair](https://github.com/eng-cc/oasis7/issues/3680#issuecomment-5652870280)；不恢复历史任务义务。
+- 历史来源保留：[C4 设计判定](https://github.com/nil-studio/oasis7/issues/3680#issuecomment-5652452993)、[accepted repair](https://github.com/nil-studio/oasis7/issues/3680#issuecomment-5652870280)；不恢复历史任务义务。
 
 ## 1. 产品目标
 
@@ -95,7 +95,6 @@ Trace ID: O7-REQ-70188c23-ddbf-49ca-8a70-3fa05c152ba5
 - 系统设计状态：已覆盖
 - 系统设计依据：[身份与绑定](../../world-simulator/llm/provider-switch-intent-continuity.design.md#des-psw-001)、[切换生效点](../../world-simulator/llm/provider-switch-intent-continuity.design.md#des-psw-002)、[候选/在途及持久handoff](../../world-simulator/llm/provider-switch-intent-continuity.design.md#des-psw-003)、[PSW验证范围](../../world-simulator/llm/provider-switch-intent-continuity.design.md#des-psw-004)与[执行方围栏](../../world-simulator/llm/agent-game-client-boundary.design.md#des-agc-004)、[原操作port](../../world-simulator/llm/agent-game-client-boundary.design.md#original-operation-lifecycle-port)、[迁移/历史恢复](../../world-simulator/llm/agent-game-client-boundary.design.md#des-agc-006)保留candidate、真实pending/unknown和terminal区别；切换只准合法后续新意图，未知按原件查询，迟到结果不污染新操作或产生第二次世界效果。
 - 设计验证方法：[原操作幂等](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-idempotency)、[执行方围栏](../../testing/manual/external-agent-runtime-contract-validation.manual.md#collab-bind)与[真实切换](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-cutover)组合PSW01–09及原持久恢复方法，分别核身份、权限、丢包/重启、迟到结果和同候选真实provider；未执行。
-- 本次设计核对：2026-11-05；已合基线 `d53e6e745d68c88f59d9aca009cd94451fb6be44` 与本次专业设计/方法；设计接收不改变原实现状态、实际支持或历史证据范围。
 - 实现状态：部分实现
 - 实现与验证依据：[先扫描原操作且pending/unknown阻塞](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_agent_harness/src/native_task.rs#L231-L277)与[共享SDK恢复#4768](https://github.com/nil-studio/oasis7/pull/4768#issuecomment-6202399190)确认重连/不确定投递原件恢复切片；#4768 reviewed source bb2149f230d2e5a68b61376cc5ac44e708ef1d39、合入2f6ba83a246cf871d8cb06c378d406aaa5291b73的实际handler/Node及CI只沿记录范围。[PSW验证计划](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/doc/world-simulator/llm/provider-switch-intent-continuity.design.md#L171-L196)仍将PSW-01..09区分为计划；原件恢复不代签跨provider cutover、durable pending handoff或真实provider配对。
 - 核对日期与基线：2026-10-17；需求、设计与静态实现固定基线 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；历史执行候选、入口和环境分别按上列记录限定。本轮只读核查，未运行测试、模型、浏览器或部署。
@@ -125,7 +124,7 @@ Trace ID: O7-REQ-ad3ea59c-596c-4c50-8da8-fe47608c6f01
 - 系统设计状态：已覆盖
 - 系统设计依据：[职责与依赖](../../world-simulator/llm/agent-game-client-boundary.design.md#des-agc-001)、[共享客户端合同](../../world-simulator/llm/agent-game-client-boundary.design.md#des-agc-002)、[执行与恢复](../../world-simulator/llm/agent-game-client-boundary.design.md#des-agc-003)、[迁移覆盖](../../world-simulator/llm/agent-game-client-boundary.design.md#des-agc-006)；均为目标设计，不是实现证据。
 - 实现状态：部分实现
-- 实现与验证依据：[共享 Harness](../../../crates/oasis7_agent_harness/src/lib.rs)、[普通签名客户端](../../../crates/oasis7_game_client/src/device_client.rs)及[实际 Skill 范围](../../../skills/oasis7-play/SKILL.md)提供基础；内置仍有 [simulator 适配](../../../crates/oasis7_runtime_host/src/agent_execution/agent_harness_adapter.rs)。后续实现和实际验证由 [#4726](https://github.com/eng-cc/oasis7/issues/4726)承接，不以创建任务证明交付。
+- 实现与验证依据：[共享 Harness](../../../crates/oasis7_agent_harness/src/lib.rs)、[普通签名客户端](../../../crates/oasis7_game_client/src/device_client.rs)及[实际 Skill 范围](../../../skills/oasis7-play/SKILL.md)提供基础；内置仍有 [simulator 适配](../../../crates/oasis7_runtime_host/src/agent_execution/agent_harness_adapter.rs)。后续实现和实际验证由 [#4726](https://github.com/nil-studio/oasis7/issues/4726)承接，不以创建任务证明交付。
 - 核对日期与基线：2026-10-15；源码/原合同 `d6f6ff3d10f0f2990bf17a111d55c7b36ebf0a5d`；仅远程源码和文档审读，本次文档变更未执行行为验收。
 - 剩余范围：设计条款已承接；实现仍需共享 SDK 独立构建、内置路径迁移、能力映射及普通客户端同候选验证。
 

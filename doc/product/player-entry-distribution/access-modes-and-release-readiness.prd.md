@@ -18,7 +18,7 @@
 - 适用边界：仅豁免重复的产品体验配对 design；专业系统设计仍按各功能状态和准确承接独立判定，不因此变为“不适用”。
 - 历史设计判定 Issue：#3680。
 - 设计适用性理由：本 PRD 以入口能力、证据边界和失败恢复为单一产品合同；它不新增独立的信息架构或交互状态编排。
-- 历史设计判定记录：历史分类见 [Issue #3680 C4 设计判定](https://github.com/eng-cc/oasis7/issues/3680#issuecomment-5652452993)，历史闭合要求见 [Issue #3680 accepted repair](https://github.com/eng-cc/oasis7/issues/3680#issuecomment-5652870280)。
+- 历史设计判定记录：历史分类见 [Issue #3680 C4 设计判定](https://github.com/nil-studio/oasis7/issues/3680#issuecomment-5652452993)，历史闭合要求见 [Issue #3680 accepted repair](https://github.com/nil-studio/oasis7/issues/3680#issuecomment-5652870280)。
 ## 1. 产品目标
 
 玩家能够选择明确支持的入口，理解其当前是可玩、仅观察还是被阻塞，并在同一版本和模式下完成发现、进入、核验、失败恢复与继续游玩。团队只有在同一候选版本的入口、运行恢复、QA 和公开沟通证据共同成立后，才能评估扩大阶段或对外 claim。
@@ -134,7 +134,7 @@ Trace ID: O7-REQ-6b906d19-8858-4b62-9526-5952cfc9ad8b
 - 设计验证方法：[RC01–RC10](../../../testing-manual.md#release-candidate-reception-validation)以完整同候选正例及混身份/窗口、缺 Viewer 证据、API 低层证据替代、未知恢复、经济与材料缺证、层级替代和重试/公开交接反例核对；复用原发布模板、各领域 oracle 和 required/full 方法，不以静态样例代实际运行。
 - 本次设计核对：2026-11-06；输入基线 `b09c1ae38366fafa635fcd8a3752995c713e6518` 与本次接收条款；仅补齐目标及组合方法，原 REQ/AC/Trace、实现依据和历史设计复核保留，未运行候选或发布。
 - 实现状态：部分实现
-- 实现与验证依据：候选 bundle 已固定 git commit、runtime/world/governance/evidence refs 并校验文件/目录 hash；release gate 分步骤保留 skipped/dry-run 的 claim 边界。 [源码/回归定义](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/scripts/release-candidate-bundle.sh)、[源码/回归定义](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/scripts/release-candidate-bundle-smoke.sh)、[源码/回归定义](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/scripts/release-gate.sh)；[核验任务](https://github.com/eng-cc/oasis7/issues/4696)。本轮为固定源码审读，回归定义不等于实际通过。
+- 实现与验证依据：候选 bundle 已固定 git commit、runtime/world/governance/evidence refs 并校验文件/目录 hash；release gate 分步骤保留 skipped/dry-run 的 claim 边界。 [源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/scripts/release-candidate-bundle.sh)、[源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/scripts/release-candidate-bundle-smoke.sh)、[源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/scripts/release-gate.sh)；[核验任务](https://github.com/nil-studio/oasis7/issues/4696)。本轮为固定源码审读，回归定义不等于实际通过。
 - 核对日期与基线：2026-10-15；需求与实现源码 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`；GitHub 固定源码审读；入口与已核对范围见上，未执行运行、浏览器、部署或真人验收；本条原验收条件与层级不变。
 - 剩余范围：同候选逐输入接收、正常/缺证判定和公开交接已有完整目标设计及方法；实现与验证仍须将 `viewer` 主验收面与适用协议回归、恢复、长期经济、全部适用发行资产和公开 claim 的真实输入接到同候选/同窗口，并取得各原层级结果。现有 bundle/脚本的固定局部实现不升级，真实素材/权利资料、运行和发布事实未由本次设计产生。
 
@@ -168,8 +168,6 @@ Trace ID: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264
 - 核对日期与基线：2026-10-18；需求、设计映射与源码固定 main `bca169a97393da6cb9b8c0a28246a4efc6d813db`；逐 Git blob 与有效行号核验，仅静态文本审读。未运行安装、模型、Runtime、浏览器或业务/测试验收；测试定义、历史记录及其他候选 CI 不代签本候选。系统设计轴及原阶段、前置条件保持不变。
 - 剩余范围：入口的唯一mode、阶段、实际能力/证据和失败恢复已有完整组合设计及独立方法。实现仍须逐一接通正式viewer/pure_api的当前事实、消费者与同候选输出；旧CLI的协商、actor、原件保存及原结果查询等具体差距沿API映射保留，不能写成仅欠运行测试。已有direct observer/debug、Launcher无LLM拒绝、HelloV2/JSON和签名动作只证明原固定子范围，不代签正式可玩、parity或发行；首次注册/返回仍遵守原后继目标及未开放准入条件。
 
-- 本次实现复核：2026-10-17；需求与源码固定基线 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；GitHub固定文本/PR记录审读；覆盖本条原入口/阶段及验收范围，未执行浏览器、安装或业务验收；旧核对基线只保留历史语境。
-
 - 历史Launcher局部设计核对：2026-11-05；已合入源码 `4f6f20ece923c5705e26ef879c2b83e0e637b3f9` 与当时文档候选，仅核 Launcher 引导表面的具体交接。该次仅接收Launcher子范围并保留部分覆盖；本轮已按上述专业条款接收完整跨入口/权限/凭据/世界组合。原实现状态及历史证据保留，未新增运行或真人验收。
 
 - 本轮完整设计核对：2026-11-05；已合入源码 `c67298dcfc08ce0eaece293bd30c184980ac5327` 及本次API入口映射/方法候选。实际核对上述Viewer、Launcher、API和原操作消费者的完整适用关系；只接收设计与方法，原实现部分、历史证据和正式阶段前置保持，未新增运行或真人验收。
@@ -197,7 +195,7 @@ Trace ID: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270
 - 验证方法：[API逐入口同候选验证](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-primary-entry-validation)、[Viewer QA清单](../../world-simulator/viewer/viewer-manual.manual.md#target-qa-evidence-checklist)和[Launcher LG-01～06](../../testing/manual/launcher-guided-uiux-acceptance.manual.md)分别核能力/证据、原请求、故障分类及合法下一步；方法与静态审读不表示运行通过。
 - 历史局部系统设计依据：[Viewer 决策模式](../../p2p/viewer-live/oasis7-viewer-live-decision-mode.design.md#vl-des-launcher)仅承接launcher 无 LLM fail-fast、禁止 Script 成功 fallback 及 direct observer/debug 提示；该次仅核该子范围，故当时保留部分覆盖；原实现状态和历史核对基线不变。本轮完整设计接收另见本卡当前依据与方法。
 - 实现状态：部分实现
-- 实现与验证依据：Launcher 对配置无效、禁用和启动失败给出 ConfigError/Disabled/Unreachable；会话请求失败清空旧 authority 快照。 [源码/回归定义](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/control_plane.rs)、[源码/回归定义](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/control_plane/tests.rs)、[源码/回归定义](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7_client_launcher/src/main_chain_status.rs)；[核验任务](https://github.com/eng-cc/oasis7/issues/4696)。本轮为固定源码审读，回归定义不等于实际通过。
+- 实现与验证依据：Launcher 对配置无效、禁用和启动失败给出 ConfigError/Disabled/Unreachable；会话请求失败清空旧 authority 快照。 [源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/control_plane.rs)、[源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/control_plane/tests.rs)、[源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7_client_launcher/src/main_chain_status.rs)；[核验任务](https://github.com/nil-studio/oasis7/issues/4696)。本轮为固定源码审读，回归定义不等于实际通过。
 - 核对日期与基线：2026-10-15；需求与实现源码 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`；GitHub 固定源码审读；入口与已核对范围见上，未执行运行、浏览器、部署或真人验收；本条原验收条件与层级不变。
 - 剩余范围：前置、身份/会话、provider、模式与后端故障已有逐入口的分类、原结果关联和安全恢复设计；正式viewer/pure_api各消费者的完整接线、真实失败组合、读权限变化及同候选恢复仍须实施和验证。当前CLI缺少的原件/增强能力适配保持明确，局部错误分类、正确目标合同或另一模式运行不代签完整可玩路径。
 

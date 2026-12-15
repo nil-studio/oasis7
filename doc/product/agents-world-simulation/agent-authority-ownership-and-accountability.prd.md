@@ -19,7 +19,7 @@
 - 设计判定：`simple-topic-exemption`（`PRD-only-sufficient`）。
 - 历史设计判定 Issue：#3680。
 - 设计适用性理由：本 PRD 已直接承载授权、转让、责任与恢复的产品决策和验收；独立产品交互 design 不会增加另一套玩家信息层级或交互 authority。专业 runtime system design 承接技术关系，不改变此项产品 design 豁免。
-- 历史设计判定记录：本次分类见 [Issue #3680 C4 设计判定](https://github.com/eng-cc/oasis7/issues/3680#issuecomment-5652452993)，本次闭合要求见 [Issue #3680 accepted repair](https://github.com/eng-cc/oasis7/issues/3680#issuecomment-5652870280)。
+- 历史设计判定记录：本次分类见 [Issue #3680 C4 设计判定](https://github.com/nil-studio/oasis7/issues/3680#issuecomment-5652452993)，本次闭合要求见 [Issue #3680 accepted repair](https://github.com/nil-studio/oasis7/issues/3680#issuecomment-5652870280)。
 <a id="agent-delegation-boundary"></a>
 ## 1. 产品目标
 

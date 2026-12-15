@@ -30,7 +30,7 @@
 
 目标是形成“理解玩家位置 → 看懂一次选择 → 判断当前可参与范围 → 找到下一步”的公开发现路径。它承接上位 SC-1/2/3/4/6 的发现与说明部分，不替代后续真实下载安装、进入世界和发行验收。
 
-**已核对事实。** 以 `116c2e6d4f4891c316b305764a1f755a3005d3ae` 为只读基线，[首页源码](https://github.com/eng-cc/oasis7/blob/116c2e6d4f4891c316b305764a1f755a3005d3ae/site/index.html)已有危机场景切换、说明性事件、Viewer 截图、平台下载和文档入口；[小说页](https://github.com/eng-cc/oasis7/blob/116c2e6d4f4891c316b305764a1f755a3005d3ae/site/story/index.html)已有阅读器。源码阅读不是线上浏览器、素材真实性或完整试玩验收。
+**已核对事实。** 以 `116c2e6d4f4891c316b305764a1f755a3005d3ae` 为只读基线，[首页源码](https://github.com/nil-studio/oasis7/blob/116c2e6d4f4891c316b305764a1f755a3005d3ae/site/index.html)已有危机场景切换、说明性事件、Viewer 截图、平台下载和文档入口；[小说页](https://github.com/nil-studio/oasis7/blob/116c2e6d4f4891c316b305764a1f755a3005d3ae/site/story/index.html)已有阅读器。源码阅读不是线上浏览器、素材真实性或完整试玩验收。
 
 **设计假设。** 展示具体决策、集中说明参与条件、提供短篇进展，可能比继续增加宏观概念更帮助陌生访客理解。该假设由真实访客观察验证；若访客仍把自己理解为旁观者、认为公共世界已经开放，或找不到下一步，应修改对应展示而非仅美化页面。转化与留存基线未验证，不设虚构提升百分比。
 
@@ -117,7 +117,7 @@ Trace ID: O7-REQ-4544302c-40be-4aa3-a557-21fe6f475c19
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-SITE-ENTRY](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-entry)，含旧锚点与无脚本入口。
 - 实现状态：已实现待验证
-- 实现与验证依据：[固定实现](https://github.com/eng-cc/oasis7/tree/cde5a650e0aca7cb444b92699cbe5aff4e9ed17d/site)、[浏览器回归方法](../../../scripts/tests/site-discovery-browser.test.cjs)与[静态派生检查](../../../scripts/site-discovery-check.py)；完整验收和未覆盖项由[实施 PR #4697](https://github.com/eng-cc/oasis7/pull/4697)承接。
+- 实现与验证依据：[固定实现](https://github.com/nil-studio/oasis7/tree/cde5a650e0aca7cb444b92699cbe5aff4e9ed17d/site)、[浏览器回归方法](../../../scripts/tests/site-discovery-browser.test.cjs)与[静态派生检查](../../../scripts/site-discovery-check.py)；完整验收和未覆盖项由[实施 PR #4697](https://github.com/nil-studio/oasis7/pull/4697)承接。
 - 核对日期与基线：2026-10-15；本专题要求；实现 `cde5a650e0aca7cb444b92699cbe5aff4e9ed17d`；本地静态服务器与外部 Google Chrome；本功能 AC 的静态页面范围。
 - 剩余范围：陌生访客理解观察；当前页面变化不证明游戏可玩或线上更新。
 
@@ -131,7 +131,7 @@ Trace ID: O7-REQ-4b01d2d4-ec3a-4dbb-90f8-fca0c4b0a822
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-SITE-EVIDENCE](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-evidence)，含来源校验、失效与竞态隔离。
 - 实现状态：已实现待验证
-- 实现与验证依据：[固定实现](https://github.com/eng-cc/oasis7/tree/cde5a650e0aca7cb444b92699cbe5aff4e9ed17d/site)、[浏览器回归方法](../../../scripts/tests/site-discovery-browser.test.cjs)与[静态派生检查](../../../scripts/site-discovery-check.py)；完整验收和未覆盖项由[实施 PR #4697](https://github.com/eng-cc/oasis7/pull/4697)承接。
+- 实现与验证依据：[固定实现](https://github.com/nil-studio/oasis7/tree/cde5a650e0aca7cb444b92699cbe5aff4e9ed17d/site)、[浏览器回归方法](../../../scripts/tests/site-discovery-browser.test.cjs)与[静态派生检查](../../../scripts/site-discovery-check.py)；完整验收和未覆盖项由[实施 PR #4697](https://github.com/nil-studio/oasis7/pull/4697)承接。
 - 核对日期与基线：2026-10-15；本专题要求；实现 `cde5a650e0aca7cb444b92699cbe5aff4e9ed17d`；本地静态服务器与外部 Google Chrome；本功能 AC 的静态页面范围。
 - 剩余范围：可公开真实运行材料的选择与来源核对；真实过程按固定来源版本展示受控 CLI 结果，不将其升级为 GUI、发行安装包或公共世界验收。
 
@@ -145,7 +145,7 @@ Trace ID: O7-REQ-2c62937a-f257-4112-a04e-4044662d1b04
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-SITE-PUBLISHING](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-publishing)，含静态来源、排序、RSS 与撤回。
 - 实现状态：已实现待验证
-- 实现与验证依据：[固定实现](https://github.com/eng-cc/oasis7/tree/cde5a650e0aca7cb444b92699cbe5aff4e9ed17d/site)、[浏览器回归方法](../../../scripts/tests/site-discovery-browser.test.cjs)与[静态派生检查](../../../scripts/site-discovery-check.py)；完整验收和未覆盖项由[实施 PR #4697](https://github.com/eng-cc/oasis7/pull/4697)承接。
+- 实现与验证依据：[固定实现](https://github.com/nil-studio/oasis7/tree/cde5a650e0aca7cb444b92699cbe5aff4e9ed17d/site)、[浏览器回归方法](../../../scripts/tests/site-discovery-browser.test.cjs)与[静态派生检查](../../../scripts/site-discovery-check.py)；完整验收和未覆盖项由[实施 PR #4697](https://github.com/nil-studio/oasis7/pull/4697)承接。
 - 核对日期与基线：2026-10-15；本专题要求；实现 `cde5a650e0aca7cb444b92699cbe5aff4e9ed17d`；本地静态服务器与外部 Google Chrome；本功能 AC 的静态页面范围。
 - 剩余范围：可公开世界运行记录；本候选提供真实空列表及首篇双语站点开发说明，不承诺更新频率或留存。
 
@@ -159,7 +159,7 @@ Trace ID: O7-REQ-d23033f5-0d4d-40b6-8745-1374374af0c3
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-SITE-DOWNLOAD](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-download)，消费现行下载与升级 authority。
 - 实现状态：已实现待验证
-- 实现与验证依据：[固定实现](https://github.com/eng-cc/oasis7/tree/cde5a650e0aca7cb444b92699cbe5aff4e9ed17d/site)、[浏览器回归方法](../../../scripts/tests/site-discovery-browser.test.cjs)与[静态派生检查](../../../scripts/site-discovery-check.py)；完整验收和未覆盖项由[实施 PR #4697](https://github.com/eng-cc/oasis7/pull/4697)承接。
+- 实现与验证依据：[固定实现](https://github.com/nil-studio/oasis7/tree/cde5a650e0aca7cb444b92699cbe5aff4e9ed17d/site)、[浏览器回归方法](../../../scripts/tests/site-discovery-browser.test.cjs)与[静态派生检查](../../../scripts/site-discovery-check.py)；完整验收和未覆盖项由[实施 PR #4697](https://github.com/nil-studio/oasis7/pull/4697)承接。
 - 核对日期与基线：2026-10-15；本专题要求；实现 `cde5a650e0aca7cb444b92699cbe5aff4e9ed17d`；本地静态服务器与外部 Google Chrome；本功能 AC 的静态页面范围。
 - 剩余范围：真人复述参与成本/安装限制；当前浏览器验证不代签发布资产、安装器或平台兼容性。
 
@@ -173,7 +173,7 @@ Trace ID: O7-REQ-ee159d08-7998-44e2-bac5-930b7fa8a0ae
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-SITE-STORY](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-story)，复用阅读器恢复合同。
 - 实现状态：已实现待验证
-- 实现与验证依据：[固定实现](https://github.com/eng-cc/oasis7/tree/cde5a650e0aca7cb444b92699cbe5aff4e9ed17d/site)、[浏览器回归方法](../../../scripts/tests/site-discovery-browser.test.cjs)与[静态派生检查](../../../scripts/site-discovery-check.py)；完整验收和未覆盖项由[实施 PR #4697](https://github.com/eng-cc/oasis7/pull/4697)承接。
+- 实现与验证依据：[固定实现](https://github.com/nil-studio/oasis7/tree/cde5a650e0aca7cb444b92699cbe5aff4e9ed17d/site)、[浏览器回归方法](../../../scripts/tests/site-discovery-browser.test.cjs)与[静态派生检查](../../../scripts/site-discovery-check.py)；完整验收和未覆盖项由[实施 PR #4697](https://github.com/nil-studio/oasis7/pull/4697)承接。
 - 核对日期与基线：2026-10-15；本专题要求；实现 `cde5a650e0aca7cb444b92699cbe5aff4e9ed17d`；本地静态服务器与外部 Google Chrome；本功能 AC 的静态页面范围。
 - 剩余范围：更多正文内容与小说质量；中文 reader 不提供英文正文，不将具身叙事变成玩法承诺。
 
@@ -187,7 +187,7 @@ Trace ID: O7-REQ-de38c7a9-3a48-418d-be60-2c527bc1e8eb
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-SITE-ACCESSIBILITY](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-accessibility)，含响应式、语言与降级验证。
 - 实现状态：已实现待验证
-- 实现与验证依据：[固定实现](https://github.com/eng-cc/oasis7/tree/cde5a650e0aca7cb444b92699cbe5aff4e9ed17d/site)、[浏览器回归方法](../../../scripts/tests/site-discovery-browser.test.cjs)与[静态派生检查](../../../scripts/site-discovery-check.py)；完整验收和未覆盖项由[实施 PR #4697](https://github.com/eng-cc/oasis7/pull/4697)承接。
+- 实现与验证依据：[固定实现](https://github.com/nil-studio/oasis7/tree/cde5a650e0aca7cb444b92699cbe5aff4e9ed17d/site)、[浏览器回归方法](../../../scripts/tests/site-discovery-browser.test.cjs)与[静态派生检查](../../../scripts/site-discovery-check.py)；完整验收和未覆盖项由[实施 PR #4697](https://github.com/nil-studio/oasis7/pull/4697)承接。
 - 核对日期与基线：2026-10-15；本专题要求；实现 `cde5a650e0aca7cb444b92699cbe5aff4e9ed17d`；本地静态服务器与外部 Google Chrome；本功能 AC 的静态页面范围。
 - 剩余范围：完整无障碍与性能测量；既有桌面/窄屏/键盘/无脚本与故障场景的实际结果只覆盖已记录范围。
 
@@ -206,7 +206,6 @@ Trace ID: O7-REQ-a4f7d9b0-6c28-4e15-a90d-3b62c5e87401
 - 实现与验证依据：静态观测站构图已交付：双语Hero/工业近景/四步/结果/预览/小说顺序，概念身份、窄屏主体及减少动效样式存在；当前设计首期无持续动效或视频，因此不将未显示暂停按钮认作缺陷。 [静态与条件增强设计](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/doc/site/github-pages/public-site-discovery-and-showcase.design.md#des-site-immersion)；[中文首页构图、概念图与固定案例来源](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/site/index.html#L85-L117)；[英文首页对应结构](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/site/en/index.html#L85-L117)；[观测站局部布局、响应式与减少动效](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/site/assets/styles.css#L3940-L4085)；[双语五视口回归定义](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/scripts/tests/site-discovery-browser.test.cjs#L17-L60)；[导航滚动/焦点现行实现](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/site/assets/app.js#L1010-L1034)。[交付PR #4811](https://github.com/nil-studio/oasis7/pull/4811)。PR #4811（head 114ae1ed27b3f7a442aada9732e598004bf0a65f，merge b5476a616dd3d4dbc29f332ee42ed848903c1f60）报告external headed Chrome双语360/390/768/1024/1440及33组回归；本次读取报告与测试定义，未独立重跑或取得全部原始产物，不外推当前main、访客感知、Web Vitals、线上部署。
 - 核对日期与基线：2026-10-16；原文档基线 `62e1314368752726e85a050794c8f9b0dcebe123`；本次为设计条款核对，无页面视觉验收。
 - 剩余范围：系统设计范围与未覆盖边界沿本条原设计依据；实现与验证：逐条视觉结果、真实访客科技感/沉浸感/记忆点及性能证据仍缺；完整导航/恢复体验待核，不能把静态构图交付升级为全部实现或已验证。按条件增强是否适用逐项核对，不强制新增动效/视频。
-- 本次实现复核：2026-10-17；需求与源码固定基线 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；GitHub固定文本/PR记录审读；覆盖本条原入口/阶段及验收范围，未执行浏览器、安装或业务验收；旧核对基线只保留历史语境。
 - 适用边界说明：导航观察SITE-NAV-OBS-01已在现有核验范围：当前hashchange仍调用无条件scrollIntoView，键盘焦点可选择平台按钮。它关联连续探索/不阻塞导航的核对，但原精确导航义务主要由004/006承接；不是本次新建缺陷，不以此推断整条007运行失败。
 
 
