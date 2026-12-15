@@ -506,6 +506,16 @@ mod raw_command_tests;
 #[path = "paged_command_raw_worker_tests.rs"]
 mod raw_command_worker_tests;
 
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime"
+))]
+// dark: #9169. Only tests provide a sealed invocation source.
+#[allow(dead_code)]
+#[path = "paid_rule_call_budget.rs"]
+mod rule_call_budget;
+
 #[cfg(test)]
 #[path = "paged_mixed_frame_tests.rs"]
 mod mixed_frame_tests;

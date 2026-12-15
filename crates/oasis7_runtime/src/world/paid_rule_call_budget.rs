@@ -1,0 +1,240 @@
+//! Five counters for one already prepared call, inside a discardable candidate.
+//! No invocation rights, plan selection, schedule charges or retained columns.
+//! Work callbacks and physical allocations use the continuing host context.
+use crate::world::paid_rule_budget_scope::{PaidRuleBudgetError, PaidRuleBudgetScope};
+use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, ReservedValue};
+use oasis7_wasm_abi::{
+    CanonicalCborAllocator, CanonicalCborStreamError, ModuleCallErrorCode, ModuleCallFailure,
+    module_raw_output::ModuleRawOutputSinkV1,
+};
+use oasis7_wasm_executor::{
+    bounded_worker::{
+        BoundedWorkerSandboxV1, MeteredWorkerFailureV1, MeteredWorkerOutcomeV1, WorkerExecutableV1,
+        WorkerLimitsV1,
+    },
+    worker_usage_frame::VerifiedUsageFrameV1,
+};
+use oasis7_wasm_orchestrator::{CancellationPort, LogicalUsage, PortError, PreparedSerialCall};
+use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError};
+use std::{
+    cell::RefCell,
+    mem::size_of,
+    sync::atomic::{AtomicBool, Ordering},
+};
+
+// No constructor outside the nested tests. A descriptor or receipt supplied
+// by a caller cannot serve as authority for this operation.
+struct Source<'a> {
+    executable: WorkerExecutableV1<'a>,
+    limits: WorkerLimitsV1,
+    cancelled: &'a AtomicBool,
+    max_decode_owned: usize,
+}
+
+#[derive(Debug)]
+#[must_use]
+struct Attempt {
+    // The only settlement verdict. A later refusal may still retain evidence
+    // of a complete delivery to the private raw sink.
+    settlement: Result<LogicalUsage, PaidRuleBudgetError>,
+    delivery_audit: Option<VerifiedUsageFrameV1>,
+    failure_audit: Option<ReservedValue<MeteredWorkerFailureV1>>,
+}
+
+fn upper(call: &PreparedSerialCall<'_>) -> LogicalUsage {
+    let request = call.request();
+    LogicalUsage {
+        calls: 1,
+        fuel: request.limits.max_gas,
+        input_bytes: request.input.len() as u64,
+        request_bytes: call.request_bytes(),
+        output_bytes: request.limits.max_output_bytes,
+        ..LogicalUsage::default()
+    }
+}
+
+// The worker needs separate callbacks for polling, work and allocation.
+// Never keep a context borrow across a call into the worker.
+struct Admission<'a, 'io, C> {
+    ctx: RefCell<&'a mut ControlPageContext<'io, C>>,
+    first: RefCell<Option<ControlPageError>>,
+}
+
+impl<C: FnMut() -> bool> Admission<'_, '_, C> {
+    fn record<T>(&self, result: Result<T, ControlPageError>) -> Option<T> {
+        match result {
+            Ok(value) => Some(value),
+            Err(error) => {
+                self.first.borrow_mut().get_or_insert(error);
+                None
+            }
+        }
+    }
+
+    fn work(&self, visits: u64, bytes: u64) -> bool {
+        if self.first.borrow().is_some() {
+            return false;
+        }
+        self.record(self.ctx.borrow_mut().charge_work(visits, bytes))
+            .is_some()
+    }
+}
+
+impl<C: FnMut() -> bool> CanonicalCborAllocator for Admission<'_, '_, C> {
+    type Charge = MemoryReservation;
+    fn reserve(&self, bytes: usize) -> Result<Self::Charge, CanonicalCborStreamError> {
+        let reserved = self
+            .ctx
+            .borrow()
+            .memory_budget()
+            .reserve(bytes, MemoryClass::Ordinary);
+        self.record(reserved.map_err(ControlPageError::from)).ok_or(
+            CanonicalCborStreamError::ResourceLimited("rule worker allocation"),
+        )
+    }
+}
+
+struct Sink<'a, 'b, 'io, C> {
+    admission: &'a Admission<'b, 'io, C>,
+    maximum: usize,
+    raw: Option<ReservedValue<Vec<u8>>>,
+}
+
+impl<C: FnMut() -> bool> Sink<'_, '_, '_, C> {
+    fn accept(&mut self, bytes: &[u8]) -> Result<(), ControlPageError> {
+        if self.raw.is_some() {
+            return Err(ControlPageError::Invalid("repeated raw rule result"));
+        }
+        // The strict decoder bounds row counts and widths by remaining
+        // bytes before allocation. Cover raw, both row and column Vecs
+        // (24 bytes per header and 8 per value) plus scalar temporaries.
+        let owned = bytes
+            .len()
+            .checked_mul(128)
+            .and_then(|n| n.checked_add(4096))
+            .filter(|&n| n <= self.maximum)
+            .ok_or(ControlPageError::Invalid("rule output ownership limit"))?;
+        let mut ctx = self.admission.ctx.borrow_mut();
+        ctx.charge_work(owned as u64, owned as u64)?;
+        let reservation = ctx.memory_budget().reserve(owned, MemoryClass::Ordinary)?;
+        let mut raw = Vec::new();
+        raw.try_reserve_exact(bytes.len())
+            .map_err(|_| ControlPageError::Invalid("rule output allocation"))?;
+        raw.extend_from_slice(bytes);
+        self.raw = Some(reservation.retain(raw));
+        Ok(())
+    }
+}
+
+impl<C: FnMut() -> bool> ModuleRawOutputSinkV1 for Sink<'_, '_, '_, C> {
+    fn consume_output(&mut self, bytes: &[u8]) -> Result<(), ModuleCallFailure> {
+        let accepted = self.accept(bytes);
+        self.admission
+            .record(accepted)
+            .ok_or_else(|| ModuleCallFailure {
+                module_id: String::new(),
+                trace_id: String::new(),
+                code: ModuleCallErrorCode::SandboxUnavailable,
+                detail: String::new(),
+            })
+    }
+}
+
+struct Check<'a, 'b, 'io, C>(&'a Admission<'b, 'io, C>, &'a AtomicBool);
+
+impl<C: FnMut() -> bool> CancellationPort for Check<'_, '_, '_, C> {
+    fn check(&mut self) -> Result<(), PortError> {
+        if self.1.load(Ordering::Acquire) || !self.0.work(1, 0) {
+            return Err(PortError::Cancelled);
+        }
+        Ok(())
+    }
+}
+
+impl Source<'_> {
+    fn run<C: FnMut() -> bool>(
+        self,
+        budget: &mut PaidRuleBudgetScope<'_, '_, C>,
+        call: PreparedSerialCall<'_>,
+    ) -> Attempt {
+        let bound = upper(&call);
+        let mut delivery_audit = None;
+        let mut failure_audit = None;
+        let stop = self.cancelled;
+        let settlement = budget.with_reserved_until(
+            bound,
+            |ctx| {
+                // The typed worker error owns two capped IDs and up to 4096
+                // bytes of detail. Retain that charge until the audit drops.
+                let size = 4096 + 512 + size_of::<Attempt>();
+                ctx.charge_work(16, size as u64)?;
+                let fee = ctx
+                    .memory_budget()
+                    .reserve(size, MemoryClass::Ordinary)
+                    .map_err(ControlPageError::from)?;
+                let admission = Admission {
+                    ctx: RefCell::new(ctx),
+                    first: RefCell::new(None),
+                };
+                let mut sink = Sink {
+                    admission: &admission,
+                    maximum: self.max_decode_owned,
+                    raw: None,
+                };
+                let mut worker = BoundedWorkerSandboxV1 {
+                    executable: self.executable,
+                    limits: self.limits,
+                    allocator: &admission,
+                    cancelled: stop,
+                };
+                let outcome = worker.call_to_audited_usage_v1(
+                    call.request(),
+                    &mut sink,
+                    &mut || !admission.work(0, 0),
+                    &mut |v, b| admission.work(v, b),
+                );
+                match outcome {
+                    MeteredWorkerOutcomeV1::Failed(failure) => {
+                        failure_audit = Some(fee.retain(failure))
+                    }
+                    MeteredWorkerOutcomeV1::Delivered(frame) => delivery_audit = Some(frame),
+                }
+                // The worker can wrap the real first control error as an
+                // interruption or a host refusal. Keep both classifications.
+                if let Some(first) = admission.first.take() {
+                    return Err(first.into());
+                }
+                let frame = delivery_audit.ok_or(PortError::Refused)?;
+                let raw = sink.raw.ok_or(PortError::InvalidData)?;
+                let usage = frame.usage;
+                if usage.fuel_limit != bound.fuel
+                    || usage.fuel_used >= usage.fuel_limit
+                    || usage.output_bytes != raw.len() as u64
+                {
+                    return Err(PortError::InvalidData.into());
+                }
+                let columns = call.into_columns(&raw, &mut Check(&admission, stop));
+                if let Some(first) = admission.first.take() {
+                    return Err(first.into());
+                }
+                // Columns remain private and retire before the raw reservation.
+                drop(columns?);
+                Ok(LogicalUsage {
+                    fuel: usage.fuel_used,
+                    output_bytes: usage.output_bytes,
+                    ..bound
+                })
+            },
+            Some(stop),
+        );
+        Attempt {
+            settlement,
+            delivery_audit,
+            failure_audit,
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "paid_rule_call_budget_tests.rs"]
+mod tests;
