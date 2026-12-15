@@ -568,13 +568,34 @@ pub(super) fn action_root(actions: &[NodeConsensusAction]) -> Result<String, Str
     compute_consensus_action_root(actions).map_err(|error| format!("{error:?}"))
 }
 
+// Compare the same canonical serialization without retaining a second batch.
+// A mismatch is sticky, but keep serializing so codec errors still take precedence.
+fn matches_action_encoding(actions: &[NodeConsensusAction], bytes: &[u8]) -> Result<bool, String> {
+    struct Compare<'a>(Option<&'a [u8]>);
+
+    impl std::io::Write for Compare<'_> {
+        fn write(&mut self, chunk: &[u8]) -> std::io::Result<usize> {
+            self.0 = self.0.and_then(|rest| rest.strip_prefix(chunk));
+            Ok(chunk.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let mut compare = Compare(Some(bytes));
+    serde_cbor::to_writer(&mut compare, &actions).map_err(|error| error.to_string())?;
+    Ok(matches!(compare.0, Some([])))
+}
+
 pub(super) fn decode_actions(bytes: &[u8]) -> Result<Vec<NodeConsensusAction>, String> {
     if bytes.is_empty() || bytes.len() > BFT_MAX_ACTIONS_CBOR_BYTES_V1 {
         return Err("BFT action bytes are empty or exceed the protocol bound".into());
     }
     let actions: Vec<NodeConsensusAction> = serde_cbor::from_slice(bytes)
         .map_err(|error| format!("decode BFT action bytes: {error}"))?;
-    if serde_cbor::to_vec(&actions).map_err(|error| error.to_string())? != bytes {
+    if !matches_action_encoding(&actions, bytes)? {
         return Err("BFT action bytes are not canonical CBOR".into());
     }
     action_root(actions.as_slice())?;

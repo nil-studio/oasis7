@@ -727,7 +727,7 @@ fn decode_actions_v2(bytes: &[u8]) -> Result<Vec<NodeConsensusAction>, String> {
     }
     let actions: Vec<NodeConsensusAction> = serde_cbor::from_slice(bytes)
         .map_err(|error| format!("decode BFT V2 action bytes: {error}"))?;
-    if serde_cbor::to_vec(&actions).map_err(|error| error.to_string())? != bytes {
+    if !super::matches_action_encoding(&actions, bytes)? {
         return Err("BFT V2 action bytes are not canonical CBOR".into());
     }
     super::action_root(actions.as_slice())?;
@@ -951,3 +951,34 @@ fn validate_live_world_matches_record_v2(
 #[cfg(all(test, unix, not(target_arch = "wasm32")))]
 #[allow(unused_imports)] // The same execution module also has an independent test mount.
 pub(crate) use formal_read::wire3_shipping_node_process_output_failure;
+
+#[test]
+fn bft_action_decoders_require_exact_cbor_for_both_versions() {
+    let actions = vec![NodeConsensusAction::from_payload(1, "v0", vec![0, 24, 255]).unwrap()];
+    let bytes = serde_cbor::to_vec(&actions).unwrap();
+    assert_eq!(super::decode_actions(&bytes).unwrap(), actions);
+    assert_eq!(decode_actions_v2(&bytes).unwrap(), actions);
+    let shorter = &bytes[..bytes.len() - 1];
+    assert!(!super::matches_action_encoding(&actions, shorter).unwrap());
+    let mut longer = bytes.clone();
+    longer.push(0);
+    assert!(!super::matches_action_encoding(&actions, &longer).unwrap());
+
+    // An indefinite array carries identical actions but has different wire bytes.
+    let mut indefinite = bytes;
+    assert_eq!(indefinite[0], 0x81);
+    indefinite[0] = 0x9f;
+    indefinite.push(0xff);
+    assert_eq!(
+        serde_cbor::from_slice::<Vec<NodeConsensusAction>>(&indefinite).unwrap(),
+        actions
+    );
+    assert_eq!(
+        super::decode_actions(&indefinite).unwrap_err(),
+        "BFT action bytes are not canonical CBOR"
+    );
+    assert_eq!(
+        decode_actions_v2(&indefinite).unwrap_err(),
+        "BFT V2 action bytes are not canonical CBOR"
+    );
+}
