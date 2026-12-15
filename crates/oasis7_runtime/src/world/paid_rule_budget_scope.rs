@@ -84,6 +84,24 @@ impl<'a, 'io, C: FnMut() -> bool> PaidRuleBudgetScope<'a, 'io, C> {
         self.ledger.reserved_live_peak()
     }
 
+    // The segment fee already covers the post-delivery comparison. Debit
+    // the additional scan separately on the same physical control page.
+    pub(super) fn charge_replay_record(
+        &mut self,
+        stop: &AtomicBool,
+        bytes: usize,
+    ) -> Result<(), PaidRuleBudgetError> {
+        if stop.load(Ordering::Acquire) {
+            return Err(PortError::Cancelled.into());
+        }
+        self.ctx.charge_work(bytes as u64, bytes as u64)?;
+        // A successful control callback may still set the independent flag.
+        if stop.load(Ordering::Acquire) {
+            return Err(PortError::Cancelled.into());
+        }
+        Ok(())
+    }
+
     // Keep the current limit, prior settlements and peak. Only arithmetic
     // is provisional. The control page and physical work never fork.
     pub(super) fn with_private_segment(

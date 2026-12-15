@@ -49,6 +49,21 @@ struct ExpectedCall {
     logical: LogicalUsage,
 }
 
+impl ExpectedCall {
+    // Necessary properties of one settled call, independent of its request.
+    // This neither authenticates the receipt nor establishes replay rights.
+    fn is_consistent(&self) -> bool {
+        let usage = self.delivery.usage;
+        self.logical.calls == 1
+            && self.logical.work == 0
+            && self.logical.live_bytes == 0
+            && self.logical.original_events == 0
+            && self.logical.fuel == usage.fuel_used
+            && usage.fuel_used < usage.fuel_limit
+            && self.logical.output_bytes == usage.output_bytes
+    }
+}
+
 #[must_use]
 struct SegmentAttempt {
     settlement: Result<(), PaidRuleBudgetError>,
@@ -77,6 +92,20 @@ impl Source<'_> {
             |provisional| {
                 if expected.is_empty() || calls.len() != expected.len() {
                     return Err(PortError::InvalidData.into());
+                }
+                // Reject contradictory evidence anywhere in a native segment
+                // before attempting even the first private worker call.
+                if matches!(
+                    &self.executable,
+                    WorkerExecutableV1::NativeBoundSealedFd { .. }
+                ) {
+                    for record in expected {
+                        provisional
+                            .charge_replay_record(self.cancelled, size_of::<ExpectedCall>())?;
+                        if !record.is_consistent() {
+                            return Err(PortError::InvalidData.into());
+                        }
+                    }
                 }
                 for (index, (call, record)) in calls.zip(expected).enumerate() {
                     let executable = match &self.executable {
