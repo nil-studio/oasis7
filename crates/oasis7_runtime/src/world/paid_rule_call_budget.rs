@@ -10,7 +10,7 @@ use oasis7_wasm_abi::{
 use oasis7_wasm_executor::{
     bounded_worker::{
         BoundedWorkerSandboxV1, MeteredWorkerFailureV1, MeteredWorkerOutcomeV1, WorkerExecutableV1,
-        WorkerLimitsV1,
+        WorkerExecutionErrorV1, WorkerLimitsV1,
     },
     worker_usage_frame::VerifiedUsageFrameV1,
 };
@@ -373,6 +373,15 @@ impl Source<'_> {
                 // interruption or a host refusal. Keep both classifications.
                 if let Some(first) = admission.first.take() {
                     return Err(first.into());
+                }
+                // A concurrent stop must not mask a VM trap or another host
+                // refusal. Only classify an actual host interruption as cancellation.
+                if let Some(audit) = &failure_audit
+                    && let WorkerExecutionErrorV1::Host(host) = &audit.cause
+                    && host.legacy_failure().code == ModuleCallErrorCode::Interrupted
+                    && stop.load(Ordering::Acquire)
+                {
+                    return Err(PortError::Cancelled.into());
                 }
                 let frame = delivery_audit.ok_or(PortError::Refused)?;
                 let raw = sink.raw.ok_or(PortError::InvalidData)?;
