@@ -768,8 +768,8 @@ required after the corresponding implementation slice.
 
 #### 验收结果（VRI8P3）
 - 回归结果（历史记录：当时 `oasis7_viewer` 仍为 Rust crate；当前 Web viewer 已迁移至 `crates/oasis7_viewer/` 前端包，验证以 `npm --prefix crates/oasis7_viewer run test:ui` 与 `build:viewer:bundle` 为准）：
-  - `env -u RUSTC_WRAPPER cargo test -p oasis7_viewer` 通过（325 tests）。
-  - `env -u RUSTC_WRAPPER cargo check -p oasis7_viewer --target wasm32-unknown-unknown` 通过。
+  - 历史 Rust 阶段单测（原 `oasis7_viewer` crate，现已拆分至 `pixel_world_bridge` 与前端包）通过（325 tests）。
+  - 历史 Rust 阶段 `wasm32-unknown-unknown` 编译检查（原 `oasis7_viewer` crate）通过。
 - Web 闭环（agent-browser，按 `testing-manual.md` S6）：
   - 使用 `?test_api=1` 访问 viewer，`window.__AW_TEST__` 可用，状态采样为已连接且 tick 正常推进。
   - 完成隐藏态、聚焦态、面板展开态（紧凑任务 HUD）与再次收起态截图采样。
@@ -841,8 +841,8 @@ required after the corresponding implementation slice.
 
 #### 验收结果（VRI9P3）
 - 回归结果（历史记录：当时 `oasis7_viewer` 仍为 Rust crate；当前验证入口同上）：
-  - `env -u RUSTC_WRAPPER cargo test -p oasis7_viewer` 通过（328 tests）。
-  - `env -u RUSTC_WRAPPER cargo check -p oasis7_viewer --target wasm32-unknown-unknown` 通过。
+  - 历史 Rust 阶段单测（原 `oasis7_viewer` crate，现已拆分至 `pixel_world_bridge` 与前端包）通过（328 tests）。
+  - 历史 Rust 阶段 `wasm32-unknown-unknown` 编译检查（原 `oasis7_viewer` crate）通过。
 - Web 闭环（agent-browser，按 `testing-manual.md` S6）：
   - 使用 `?test_api=1` 访问 viewer，`window.__AW_TEST__` 可用。
   - 执行 `runSteps(...)` 与 `Tab` 展开/收起链路，采样 `getState()` 为已连接。
@@ -919,8 +919,8 @@ required after the corresponding implementation slice.
 
 #### 验收记录（VRI10P3）
 - 回归命令（历史记录：当时 `oasis7_viewer` 仍为 Rust crate；当前验证入口同上）：
-  - `env -u RUSTC_WRAPPER cargo test -p oasis7_viewer`
-  - `env -u RUSTC_WRAPPER cargo check -p oasis7_viewer --target wasm32-unknown-unknown`
+  - 历史 Rust 阶段单测命令（原 `oasis7_viewer` crate，现对应 `cargo test -p pixel_world_bridge` 与 `npm --prefix crates/oasis7_viewer run test:ui`）
+  - 历史 Rust 阶段 `wasm32-unknown-unknown` 检查（原 `oasis7_viewer` crate，现对应 `cargo check -p pixel_world_bridge --target wasm32-unknown-unknown`）
 - Web 闭环（agent-browser）：
   - 使用 `oasis7_viewer_live + run-viewer-web.sh + agent-browser` 复测新手流程（隐藏态 -> 展开面板 -> 选择目标 -> 隐藏态复查）。
   - 控制台记录：`output/playwright/viewer/console-2026-02-23T13-41-21-606Z.log`（`Errors: 0`）。

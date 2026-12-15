@@ -85,8 +85,8 @@
   - producer 若批准某条普通 merged PR 高于 `150 OC`，但没有留下 exceptional case note：该 row 必须退回 `under_review`，不得继续进入待发放列表。
   - 某条 row 在文档里先写了 planned grant，但 producer 复核后认为实际价值偏低：必须先改回更低档位或金额，并保留“为何下调”的审计说明；不得带着旧计划值直接执行。
   - 没有链上 reward account：允许先 `deferred`，不得跳过账户字段直接执行。
-  - PR 来源且已删除 reward intake block：视为未申请 reward review；若后续要进入台账，必须补齐 `Reward Account` 并保留 approved follow-up 记录，否则不进入 producer 审批。
-  - PR 来源且 intake block 保留但 `Request reward review` 不是显式 `yes`：导入脚本返回 `invalid_intake`，liveops 需先纠正 PR body，再决定是否入账。
+  - PR 来源且未附带 reward intake 申请块（默认 PR 模板已移除该可选块）：视为未申请 reward review；若后续要进入台账，必须补齐 `Reward Account` 并保留 approved follow-up 记录，否则不进入 producer 审批。
+  - PR 来源且附带 intake 申请块但 `Request reward review` 不是显式 `yes`：按 `invalid_intake` 处理（原自动导入脚本已于 `#7446` 退役，现由 liveops 人工核验并先纠正 PR body），再决定是否入账。
   - 若只拿到 raw `public key` 或账户派生材料，必须先收口为 `Reward Account`，不得把 raw `public key` 直接作为台账名称层字段。
   - 证据链接失效：未批准候选的当前处理退回 `draft` 或 `deferred`，不得进入正式批准；已批准或已发放的历史不覆盖，按下文合同追加当前失效/暂停/复核与原件恢复。
   - round scan 未限定 merged 时间窗：该结果只能算 ad hoc exploration，不得直接当作本轮正式 ledger import。

@@ -72,8 +72,8 @@
   - 多人重复提交同一 bug：只给首个高质量提交 full 分，后续重复只保留低分或不计分。
   - 只有情绪反馈、没有证据：记录但不进入 token 建议池。
   - PR 未合并但价值高：可给 `eligible-small` 或 `eligible-medium` 建议，但必须说明状态。
-  - PR 作者删除了 reward intake block：视为该 PR 未申请 reward review；若后续要进入奖励审核，必须补齐 `Reward Account` 或由 liveops 补录后标记来源。
-  - PR 作者保留 intake block 但 `Request reward review` 不是显式 `yes`：导入脚本应返回 `invalid_intake`，不得默认为已申请。
+  - PR 未附带 reward intake 申请块（默认 PR 模板已移除该可选块）：视为该 PR 未申请 reward review；若贡献者主动申请或后续进入奖励审核，须在 PR 描述显式补齐 `Reward Account` 或由 liveops 补录后标记来源。
+  - PR 附带 intake 申请块但 `Request reward review` 不是显式 `yes`：视为 `invalid_intake`（原自动导入脚本已于 `#7446` 退役，现由 liveops 人工核验 PR 描述），不得默认为已申请。
   - 若贡献者只提供 raw `public key` 派生材料，进入奖励模板前必须先收口为 `Reward Account`，不得把 raw `public key` 直接当作领取名称展示。
   - 普通 merged PR 即使证据完整、价值较高，也不得默认滑到 `1500 OC` 这一层；若 producer 认为必须高于 `150 OC`，必须把安全关键、release-blocking 或其他 exceptional 理由写进审批备注。
   - 对外问“玩多久能拿多少 token”：必须明确回答“没有固定时长换算，不按在线时长发放”。
