@@ -64,6 +64,17 @@ fn retained_local_commit_time_recovers_original_and_rejects_conflicts() {
         super::super::checkpoint::execution_bridge_record_path(&dir.join("records"), 1);
     let record: serde_json::Value =
         serde_json::from_slice(&fs::read(&record_path).unwrap()).unwrap();
+    let mut conflicting =
+        super::super::checkpoint::load_execution_bridge_record(&record_path).unwrap();
+    conflicting.timestamp_ms = original.committed_at_unix_ms + 1;
+    super::super::checkpoint::persist_execution_bridge_record(&dir.join("records"), &conflicting)
+        .unwrap();
+    let error = driver.retained_local_commit_time(&original).unwrap_err();
+    assert!(
+        error.contains("authoritative effect committed_at_unix_ms mismatch"),
+        "{error}"
+    );
+
     for legacy in [true, false] {
         let mut invalid = record.clone();
         if legacy {
