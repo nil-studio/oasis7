@@ -255,3 +255,20 @@ fn refuses_invalid_shapes_and_enforces_effective_limits_before_handoff() {
     site.bounds.max_items = 5;
     assert_eq!(prepare(&site, BATCH, INPUTS, 4).err(), Some(PortError::Limit));
 }
+
+#[test]
+fn budgets_the_complete_sdk_output_before_preparing_the_request() {
+    let node = node();
+    let mut site = site(&node);
+    for items in [14, 26] {
+        site.bounds.max_items = items;
+        assert_eq!(
+            prepare(&site, BATCH, INPUTS, 4).err(),
+            Some(PortError::Limit)
+        );
+    }
+    site.bounds.max_items = 27;
+    let call = prepare(&site, BATCH, INPUTS, 4).unwrap();
+    let raw = output(&call.request().trace_id, "[[7,[0,20]],[8,[100,10]]]");
+    assert!(call.into_columns(&raw, &mut Checks(6)).is_ok());
+}

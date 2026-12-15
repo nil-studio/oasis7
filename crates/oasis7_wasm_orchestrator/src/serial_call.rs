@@ -134,17 +134,32 @@ impl<'a> SerialCallSite<'a> {
         let count = usize::try_from(batch.rows).map_err(|_| PortError::Limit)?;
         // A row needs at least one item per value and the row array.
         // Output additionally needs the ordinal and the pair array.
-        let fits = |width: usize, headers: usize, fixed: usize, cap: u64| {
+        // The SDK emits the map, four keys, null state, empty effects,
+        // output_bytes, the emits array, the emit map and its two keys,
+        // kind, then four payload items including the rows array.
+        const SDK_ITEMS: usize = 17;
+        // Each text already contributes one item header. Add its content
+        // and the extra header byte needed for a 64-byte trace.
+        const SDK_TEXT: usize = "new_stateeffectsemitsoutput_byteskindpayload".len()
+            + "runtime.rule_result.v1".len()
+            + 65;
+        let fits = |width: usize, headers: usize, fixed: usize, extra: usize, cap: u64| {
             width
                 .checked_add(headers)
                 .and_then(|n| n.checked_mul(count))
                 .and_then(|n| n.checked_add(fixed))
-                .is_some_and(|n| {
-                    n <= self.bounds.max_items && n <= self.bounds.max_bytes && n as u64 <= cap
-                })
+                .filter(|&n| n <= self.bounds.max_items)
+                .and_then(|n| n.checked_add(extra))
+                .is_some_and(|n| n <= self.bounds.max_bytes && n as u64 <= cap)
         };
-        if !fits(inputs.len(), 1, 6, limits.input_bytes)
-            || !fits(self.outputs.len(), 3, 4, limits.output_bytes)
+        if !fits(inputs.len(), 1, 6, 0, limits.input_bytes)
+            || !fits(
+                self.outputs.len(),
+                3,
+                SDK_ITEMS,
+                SDK_TEXT,
+                limits.output_bytes,
+            )
         {
             return Err(PortError::Limit);
         }

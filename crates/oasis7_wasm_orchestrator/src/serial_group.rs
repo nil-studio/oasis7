@@ -9,6 +9,9 @@ use crate::{
     rule_plan::{RuleGroupV1, RuleInputRefV1, RuleNodeV1, RuleSinkV1},
 };
 
+mod staging;
+pub use staging::*;
+
 /// Caller-admitted limits for the layout, borrowed input list, and arena.
 /// The host separately accounts for the layout (nodes + 1 offsets and one
 /// slot per position), up to max_positions temporary slice references, live
@@ -151,6 +154,19 @@ pub(crate) fn run_group(
     flow: &mut dyn SerialDataflow,
     cancellation: &mut dyn CancellationPort,
 ) -> Result<(), PortError> {
+    let (layout, prepared) =
+        prepare_serial(group, schedule, binding, source, &inputs, cancellation)?;
+    run_batches(group, &prepared, &layout, &inputs, flow, cancellation)
+}
+
+fn prepare_serial(
+    group: &RuleGroupV1,
+    schedule: &ConsumerSchedule,
+    binding: &ExecutionBinding,
+    source: &mut dyn SourcePort,
+    inputs: &SerialGroupInputs<'_>,
+    cancellation: &mut dyn CancellationPort,
+) -> Result<(SerialColumnLayout, PreparedGroup), PortError> {
     cancellation.check()?;
     let layout = schedule
         .serial_layout(inputs.max_nodes, inputs.max_columns, inputs.max_positions)
@@ -158,7 +174,7 @@ pub(crate) fn run_group(
             ColumnError::Limit => PortError::Limit,
             _ => PortError::InvalidData,
         })?;
-    validate_projection(group, schedule, &layout, &inputs, cancellation)?;
+    validate_projection(group, schedule, &layout, inputs, cancellation)?;
     let prepared = prepare_group(
         source,
         binding,
@@ -168,16 +184,19 @@ pub(crate) fn run_group(
         inputs.preparation,
         cancellation,
     )?;
+    Ok((layout, prepared))
+}
+
+fn run_batches(
+    group: &RuleGroupV1,
+    prepared: &PreparedGroup,
+    layout: &SerialColumnLayout,
+    inputs: &SerialGroupInputs<'_>,
+    flow: &mut dyn SerialDataflow,
+    cancellation: &mut dyn CancellationPort,
+) -> Result<(), PortError> {
     for index in 0..prepared.ranges().len() {
-        run_batch(
-            group,
-            &prepared,
-            index,
-            &layout,
-            &inputs,
-            flow,
-            cancellation,
-        )?;
+        run_batch(group, prepared, index, layout, inputs, flow, cancellation)?;
     }
     cancellation.check()
 }
