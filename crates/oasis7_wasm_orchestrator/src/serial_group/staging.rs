@@ -8,10 +8,14 @@ use crate::{
     SerialDataflow, SerialGroupInputs, SinkPort, SourcePort, TerminalGroupLimits, TerminalSpec,
     rule_plan::{RuleGroupV1, RuleNodeV1, RuleSinkV1},
 };
+use std::borrow::Borrow;
 
 /// The host supplies verified node results and uses this same ledger while
 /// staging is live. Returning columns alone cannot authorize settlement.
-pub trait SerialNodeRunner<B: LogicalBudgetPort> {
+/// A host with a live memory reservation can return its owner as `R`. The
+/// traversal borrows the rows once, then drops that owner before the next
+/// node or terminal. The host is responsible for keeping the charge live.
+pub trait SerialNodeRunner<B: LogicalBudgetPort, R: Borrow<FrozenRows> = FrozenRows> {
     fn run_node(
         &mut self,
         budget: &mut B,
@@ -19,35 +23,35 @@ pub trait SerialNodeRunner<B: LogicalBudgetPort> {
         batch: BatchRange,
         inputs: &[&[u64]],
         cancellation: &mut dyn CancellationPort,
-    ) -> Result<FrozenRows, PortError>;
+    ) -> Result<R, PortError>;
 }
 
-pub struct SerialStage<'a, B: LogicalBudgetPort> {
+pub struct SerialStage<'a, B: LogicalBudgetPort, R: Borrow<FrozenRows> = FrozenRows> {
     pub binding: ExecutionBinding,
     /// One independently authenticated call site per declared node.
     pub sites: &'a [SerialCallSite<'a>],
     pub source: &'a mut dyn SourcePort,
-    pub runner: &'a mut dyn SerialNodeRunner<B>,
+    pub runner: &'a mut dyn SerialNodeRunner<B, R>,
     pub terminals: &'a [TerminalSpec<'a>],
     pub limits: TerminalGroupLimits,
     pub sink: &'a mut dyn SinkPort,
 }
 
-struct StagingFlow<'runner, 'pending, B: LogicalBudgetPort> {
+struct StagingFlow<'runner, 'pending, B: LogicalBudgetPort, R: Borrow<FrozenRows>> {
     sites: &'runner [SerialCallSite<'runner>],
     next: usize,
-    runner: &'runner mut dyn SerialNodeRunner<B>,
+    runner: &'runner mut dyn SerialNodeRunner<B, R>,
     pending: ReservedTerminalGroup<'pending, B>,
 }
 
-impl<B: LogicalBudgetPort> SerialDataflow for StagingFlow<'_, '_, B> {
+impl<B: LogicalBudgetPort, R: Borrow<FrozenRows>> SerialDataflow<R> for StagingFlow<'_, '_, B, R> {
     fn node(
         &mut self,
         node: &RuleNodeV1,
         batch: BatchRange,
         inputs: &[&[u64]],
         cancellation: &mut dyn CancellationPort,
-    ) -> Result<FrozenRows, PortError> {
+    ) -> Result<R, PortError> {
         let site = self.sites.get(self.next).ok_or(PortError::InvalidData)?;
         if site.node != node {
             return Err(PortError::InvalidData);
@@ -80,13 +84,13 @@ impl<B: LogicalBudgetPort> SerialDataflow for StagingFlow<'_, '_, B> {
 /// Lend one group's ports only after the preceding group's private staging
 /// succeeds. The host authenticates the current read point, descriptors and
 /// installations before returning, including for a group with no rows.
-pub trait SerialPlanHost<B: LogicalBudgetPort> {
+pub trait SerialPlanHost<B: LogicalBudgetPort, R: Borrow<FrozenRows> = FrozenRows> {
     fn enter<'a>(
         &'a mut self,
         index: usize,
         group: &'a RuleGroupV1,
         cancellation: &mut dyn CancellationPort,
-    ) -> Result<(SerialGroupInputs<'a>, SerialStage<'a, B>), PortError>;
+    ) -> Result<(SerialGroupInputs<'a>, SerialStage<'a, B, R>), PortError>;
 }
 
 impl CompiledCandidate {
@@ -96,7 +100,7 @@ impl CompiledCandidate {
     pub fn stage_serial_plan<B: LogicalBudgetPort>(
         &self,
         initial: &ExecutionBinding,
-        host: &mut dyn SerialPlanHost<B>,
+        host: &mut dyn SerialPlanHost<B, impl Borrow<FrozenRows>>,
         budget: &mut B,
         cancellation: &mut dyn CancellationPort,
     ) -> Result<(), PortError> {
@@ -117,7 +121,7 @@ impl CompiledCandidate {
         &self,
         index: usize,
         inputs: SerialGroupInputs<'_>,
-        host: SerialStage<'_, B>,
+        host: SerialStage<'_, B, impl Borrow<FrozenRows>>,
         budget: &mut B,
         cancellation: &mut dyn CancellationPort,
     ) -> Result<(), PortError> {
@@ -131,11 +135,11 @@ impl CompiledCandidate {
     }
 }
 
-fn stage_plan<B: LogicalBudgetPort>(
+fn stage_plan<B: LogicalBudgetPort, R: Borrow<FrozenRows>>(
     groups: &[RuleGroupV1],
     schedules: &[ConsumerSchedule],
     initial: &ExecutionBinding,
-    host: &mut dyn SerialPlanHost<B>,
+    host: &mut dyn SerialPlanHost<B, R>,
     budget: &mut B,
     cancellation: &mut dyn CancellationPort,
 ) -> Result<(), PortError> {
@@ -166,11 +170,11 @@ fn stage_plan<B: LogicalBudgetPort>(
 
 /// Authenticate in the host, then cross-check the exact projection before
 /// touching the source. A zero-row group never gets a later node callback.
-fn check_sites<B: LogicalBudgetPort>(
+fn check_sites<B: LogicalBudgetPort, R: Borrow<FrozenRows>>(
     group: &RuleGroupV1,
     schedule: &ConsumerSchedule,
     inputs: &SerialGroupInputs<'_>,
-    host: &SerialStage<'_, B>,
+    host: &SerialStage<'_, B, R>,
     cancellation: &mut dyn CancellationPort,
 ) -> Result<(), PortError> {
     let sites = host.sites;
@@ -210,11 +214,11 @@ fn check_sites<B: LogicalBudgetPort>(
     Ok(())
 }
 
-fn stage_group<B: LogicalBudgetPort>(
+fn stage_group<B: LogicalBudgetPort, R: Borrow<FrozenRows>>(
     group: &RuleGroupV1,
     schedule: &ConsumerSchedule,
     inputs: SerialGroupInputs<'_>,
-    host: SerialStage<'_, B>,
+    host: SerialStage<'_, B, R>,
     budget: &mut B,
     cancellation: &mut dyn CancellationPort,
 ) -> Result<(), PortError> {

@@ -593,3 +593,5 @@ fn empty_sources_still_require_the_complete_site_projection() {
         assert!(!budget.held);
     }
 }
+
+mod retained;
