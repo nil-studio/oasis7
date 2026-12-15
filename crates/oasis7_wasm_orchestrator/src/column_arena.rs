@@ -216,7 +216,10 @@ impl<'a> ColumnArena<'a> {
             slot.next += 1;
         }
         for &id in slots {
-            let values = self.slots[id].values.as_deref().ok_or(PortError::InvalidData)?;
+            let values = self.slots[id]
+                .values
+                .as_deref()
+                .ok_or(PortError::InvalidData)?;
             inputs.push(values);
         }
         let result = read(&inputs)?;

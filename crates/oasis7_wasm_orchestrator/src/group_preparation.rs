@@ -294,10 +294,7 @@ mod tests {
             result.prepare_batch_arena(0, &[], 1, 1, 56, &mut NeverCancel),
             Err(PortError::InvalidData)
         ));
-        let bad_specs = [ColumnSpec {
-            max: 8,
-            ..specs[0]
-        }];
+        let bad_specs = [ColumnSpec { max: 8, ..specs[0] }];
         assert!(matches!(
             result.prepare_batch_arena(0, &bad_specs, 1, 1, 56, &mut NeverCancel),
             Err(PortError::InvalidData)

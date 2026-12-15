@@ -57,7 +57,11 @@ impl CompiledCandidate {
         flow: &mut dyn SerialDataflow,
         cancellation: &mut dyn CancellationPort,
     ) -> Result<(), PortError> {
-        let group = self.plan().groups.get(index).ok_or(PortError::InvalidData)?;
+        let group = self
+            .plan()
+            .groups
+            .get(index)
+            .ok_or(PortError::InvalidData)?;
         let schedule = self.schedules().get(index).ok_or(PortError::InvalidData)?;
         run_group(group, schedule, binding, source, inputs, flow, cancellation)
     }
@@ -165,7 +169,15 @@ pub(crate) fn run_group(
         cancellation,
     )?;
     for index in 0..prepared.ranges().len() {
-        run_batch(group, &prepared, index, &layout, &inputs, flow, cancellation)?;
+        run_batch(
+            group,
+            &prepared,
+            index,
+            &layout,
+            &inputs,
+            flow,
+            cancellation,
+        )?;
     }
     cancellation.check()
 }

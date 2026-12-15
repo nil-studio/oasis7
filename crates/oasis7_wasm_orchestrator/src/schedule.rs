@@ -89,7 +89,12 @@ impl ConsumerSchedule {
         }
         let mut node_offsets = Vec::new();
         node_offsets
-            .try_reserve_exact(self.outputs.len().checked_add(1).ok_or(ColumnError::Limit)?)
+            .try_reserve_exact(
+                self.outputs
+                    .len()
+                    .checked_add(1)
+                    .ok_or(ColumnError::Limit)?,
+            )
             .map_err(|_| ColumnError::Limit)?;
         let mut offset = self.source.len();
         node_offsets.push(offset);
@@ -574,7 +579,15 @@ mod tests {
             Source(Some(FrozenRows::try_new(2, columns, 2, 4).unwrap()))
         };
         let run = |source: &mut Source, flow: &mut Projection| {
-            run_group(group, schedule, &binding, source, inputs(), flow, &mut Running)
+            run_group(
+                group,
+                schedule,
+                &binding,
+                source,
+                inputs(),
+                flow,
+                &mut Running,
+            )
         };
         let mut flow = Projection::default();
         run(&mut source(), &mut flow).unwrap();
