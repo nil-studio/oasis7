@@ -418,6 +418,8 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
         max_map_keys: 4096,
         max_key_bytes: 4096,
     };
+    let mut retained = Vec::with_capacity(records.len());
+    let mut charged = 0;
     for ((action, (id, input)), record) in
         committed.committed_actions.iter().zip(&inputs).zip(records)
     {
@@ -436,6 +438,27 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
         .unwrap();
         let typed = decode_paid_native_catalog_v1(&raw, &memory, &mut work, &mut || false, maximum)
             .unwrap();
+        if retained.len() + 1 == records.len() {
+            use oasis7_proto::memory_budget::MemoryClass;
+            use oasis7_wasm_abi::CanonicalCborStreamError;
+            use oasis7_world_service::consensus_action_payload::RuntimeIntentConversionError;
+
+            // A refused final conversion must leave the complete prefix live.
+            let baseline = charged + raw.reserved_bytes() + typed.reserved_bytes();
+            assert_eq!(memory.used(), baseline);
+            let blocker = memory
+                .reserve(maximum - baseline, MemoryClass::Ordinary)
+                .unwrap();
+            assert!(matches!(
+                convert_paid_runtime_intent_v1(&typed, &memory, &mut work, &mut || false, maximum),
+                Err(RuntimeIntentConversionError::Encode(
+                    CanonicalCborStreamError::ResourceLimited(_)
+                ))
+            ));
+            assert_eq!(memory.used(), maximum);
+            drop(blocker);
+            assert_eq!(memory.used(), baseline);
+        }
         let converted =
             convert_paid_runtime_intent_v1(&typed, &memory, &mut work, &mut || false, maximum)
                 .unwrap();
@@ -446,16 +469,23 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
         );
         assert_eq!(
             memory.used(),
-            raw.reserved_bytes() + typed.reserved_bytes() + converted.reserved_bytes()
+            charged + raw.reserved_bytes() + typed.reserved_bytes() + converted.reserved_bytes()
         );
         drop(typed);
         drop(raw);
-        assert_eq!(memory.used(), converted.reserved_bytes());
+        charged += converted.reserved_bytes();
+        assert_eq!(memory.used(), charged);
+        retained.push(converted);
+    }
+    assert_eq!(retained.len(), records.len());
+    for (converted, action) in retained.into_iter().zip(&committed.committed_actions) {
         assert_eq!(
             oasis7_world_service::correlation::encode_consensus_intent(converted.value()).unwrap(),
             action.payload_cbor
         );
+        charged -= converted.reserved_bytes();
         drop(converted);
-        assert_eq!(memory.used(), 0);
+        assert_eq!(memory.used(), charged);
     }
+    assert_eq!(memory.used(), 0);
 }
