@@ -1,0 +1,443 @@
+use super::core::{Binding, Migration};
+use super::*;
+use crate::world::paged_actions::tests::{quota, work};
+use oasis7_proto::memory_budget::MemoryBudget;
+#[path = "activation_evidence_fixture.rs"]
+mod fixture;
+use fixture::{Fixture, LIMITS, WASM, fixture, reference};
+
+impl Fixture {
+    fn with<T>(&self, f: impl FnOnce(Evidence<'_>) -> T) -> T {
+        let bytes = encode_canonical_cbor(&self.core).unwrap();
+        f(Evidence {
+            scope: &self.core.scope,
+            core_bytes: &bytes,
+            activation_id: domain_hash(b"oasis7/version-activation/v1", &bytes),
+            before: &self.before,
+            governance_receipt: &self.receipt,
+            applied: &self.applied,
+            after: &self.after,
+            plan: Some(PlanBody {
+                execution_version: "fixture-v1",
+                manifest_hash: self.core.new_manifest_hash.0,
+                commitment: reference(&self.body),
+                bytes: &self.body,
+            }),
+        })
+    }
+
+    fn check(&self) -> Result<Candidate> {
+        self.with(run)
+    }
+}
+
+fn bounded(input: Evidence<'_>, limits: Limits, cancel: impl FnMut() -> bool) -> Result<Candidate> {
+    let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, cancel).unwrap();
+    let result = inspect(input, limits, &mut ctx);
+    assert_eq!(ctx.is_poisoned(), result.is_err());
+    drop(ctx);
+    // A paid validation error can itself own an admitted diagnostic.
+    if !matches!(&result, Err(StageError::PaidWorld { .. })) {
+        assert_eq!(memory.used(), 0);
+    }
+    result
+}
+
+fn run(input: Evidence<'_>) -> Result<Candidate> {
+    bounded(input, LIMITS, || false)
+}
+
+#[test]
+fn activation_preserves_distinct_approval_application_and_plan_digests() {
+    for strip in [true, false] {
+        let mut f = fixture(strip);
+        let candidate = f.check().unwrap();
+        let applied = f.core.new_manifest_hash.0;
+        assert_eq!(candidate.approved_hash != applied, strip);
+        assert_ne!(candidate.activation_id, candidate.plan_hash);
+        assert_eq!(
+            candidate.plan_hash,
+            rule_plan_hash_v1(
+                "fixture-v1",
+                applied,
+                candidate.activation_id,
+                &candidate.plan,
+                LIMITS.plan
+            )
+            .unwrap()
+        );
+        f.core.effective_canonical_height += 1;
+        let later = f.check().unwrap();
+        assert_eq!(candidate.plan, later.plan);
+        assert_ne!(candidate.activation_id, later.activation_id);
+        assert_ne!(candidate.plan_hash, later.plan_hash);
+        assert_eq!(
+            f.before.current_manifest_hash().unwrap(),
+            hex::encode(f.core.base_manifest_hash.0)
+        );
+    }
+}
+
+#[test]
+fn published_artifact_identity_vectors_are_encoding_only() {
+    let mut identity = ModuleArtifactIdentity {
+        source_hash: "00".repeat(32),
+        build_manifest_hash: "01".repeat(32),
+        signer_node_id: "node-a".into(),
+        signature_scheme: "ed25519".into(),
+        artifact_signature: format!("modsig:ed25519:v1:{}", "0".repeat(128)),
+    };
+    for (signer, expected) in [
+        (
+            "node-a",
+            "d2ac879455edd85e838d75ac80f7ce1eac6bfe46115515bf1a6ee40ff74b2ea1",
+        ),
+        (
+            "node-b",
+            "0c5c1b9ace53ca878b74ea1c180d93ae54ac58c4623e64dc796541b86f87ed53",
+        ),
+    ] {
+        identity.signer_node_id = signer.into();
+        assert_eq!(
+            material::identity_hash(&identity).unwrap(),
+            Hash32::hex(expected).unwrap()
+        );
+    }
+    identity.source_hash = "AA".repeat(32);
+    assert!(material::identity_hash(&identity).is_err());
+    identity.source_hash = "00".repeat(32);
+    identity.signature_scheme = "identity_hash_v1".into();
+    assert!(material::identity_hash(&identity).is_err());
+}
+
+#[test]
+fn activation_rejects_wrong_domain_branch_extra_fields_and_noncanonical_input() {
+    let mut f = fixture(true);
+    f.with(|input| {
+        let other = Scope {
+            world_id: input.scope.world_id.clone(),
+            branch_id: "fork".into(),
+        };
+        let wrong = domain_hash(b"oasis7/rule-plan/v1", input.core_bytes);
+        assert!(
+            run(Evidence {
+                scope: &other,
+                ..input
+            })
+            .is_err()
+        );
+        assert!(
+            run(Evidence {
+                activation_id: wrong,
+                ..input
+            })
+            .is_err()
+        );
+        let mut value = serde_cbor::value::to_value(&f.core).unwrap();
+        let serde_cbor::Value::Map(map) = &mut value else {
+            unreachable!()
+        };
+        map.insert(
+            serde_cbor::Value::Text("activation_id".into()),
+            serde_cbor::Value::Bytes(vec![0; 32]),
+        );
+        let extra = encode_canonical_cbor(&value).unwrap();
+        for bytes in [extra, serde_cbor::to_vec(&f.core).unwrap()] {
+            assert_ne!(bytes, input.core_bytes);
+            let activation_id = domain_hash(b"oasis7/version-activation/v1", &bytes);
+            assert!(
+                run(Evidence {
+                    core_bytes: &bytes,
+                    activation_id,
+                    ..input
+                })
+                .is_err()
+            );
+        }
+    });
+    f.core.schema_version = "VersionActivationV0".into();
+    assert!(f.check().is_err());
+    f.core.schema_version = "VersionActivationV1".into();
+    f.core.metering_schedule_version = "界".repeat(86);
+    assert!(f.check().is_err());
+}
+
+#[test]
+fn activation_sets_have_strict_complete_keys() {
+    let mut f = fixture(true);
+    f.core.prior_activation_id = None;
+    let m = Migration {
+        object_kind: "component".into(),
+        namespace: "example".into(),
+        name: "state".into(),
+        from_schema_version: 1,
+        to_schema_version: 2,
+        from_schema_hash: Hash32([0; 32]),
+        to_schema_hash: Hash32([1; 32]),
+        migration_wasm_hash: Hash32([2; 32]),
+        migration_manifest_hash: Hash32([3; 32]),
+        instance_id: "inst".into(),
+        entity_id: "entity".into(),
+        output_limit_bytes: 1,
+    };
+    let mut other = m.clone();
+    other.entity_id.push('2');
+    f.core.migrations = vec![m.clone(), other];
+    f.check().unwrap();
+    f.core.migrations.reverse();
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("invalid activation migration set"))
+    ));
+    f.core.migrations = vec![m.clone(), m];
+    f.core.migrations[1].output_limit_bytes = 2;
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("invalid activation migration set"))
+    ));
+    f.core.migrations.truncate(1);
+    f.core.migrations[0].output_limit_bytes = 0;
+    assert!(f.check().is_err());
+    f.core.migrations.clear();
+    let mut duplicate = f.core.artifact_identities[0].clone();
+    duplicate.artifact_identity_hash = Hash32([9; 32]);
+    f.core.artifact_identities.push(duplicate);
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("invalid activation artifact set"))
+    ));
+    f.core.artifact_identities[1].module_id = "before".into();
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("invalid activation artifact set"))
+    ));
+    f.core
+        .artifact_identities
+        .resize(1025, f.core.artifact_identities[0].clone());
+    f.with(|input| {
+        assert!(matches!(
+            bounded(
+                input,
+                Limits {
+                    core_bytes: 1 << 20,
+                    ..LIMITS
+                },
+                || false
+            ),
+            Err(Invalid("activation core shape"))
+        ))
+    });
+}
+
+#[test]
+fn governance_requires_original_receipt_and_authorized_historical_key() {
+    let mut f = fixture(true);
+    let receipt = f.receipt.clone();
+    f.core.governance_receipt_ref.byte_length += 1;
+    assert!(f.check().is_err());
+    f.core.governance_receipt_ref = reference(&receipt);
+    let mut cert: GovernanceFinalityCertificate = serde_cbor::from_slice(&receipt).unwrap();
+    cert.consensus_height += 1;
+    f.receipt = encode_canonical_cbor(&cert).unwrap();
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("activation reference digest"))
+    ));
+    // Even a re-bound reference and matching Applied metadata cannot replace a signature.
+    f.core.governance_receipt_ref = reference(&f.receipt);
+    let GovernanceEvent::Applied {
+        consensus_height, ..
+    } = &mut f.applied
+    else {
+        unreachable!()
+    };
+    *consensus_height = Some(cert.consensus_height);
+    assert!(matches!(f.check(), Err(StageError::PaidWorld { .. })));
+    let mut f = fixture(false);
+    f.before.governance_finality_epoch_snapshots.clear();
+    assert!(f.check().is_err());
+    let mut f = fixture(false);
+    f.before.state.governance_finality_signer_registry = None;
+    assert!(f.check().is_err());
+}
+
+#[test]
+fn governance_rejects_approval_drift_and_substitution_of_applied_signers() {
+    let mut f = fixture(true);
+    let id = f.core.proposal_id.parse::<u64>().unwrap();
+    let proposal = f.before.proposals.get_mut(&id).unwrap();
+    proposal.manifest = proposal.manifest.without_module_changes().unwrap();
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("governance approved or base manifest mismatch"))
+    ));
+    let mut f = fixture(true);
+    let GovernanceEvent::Applied {
+        signer_node_ids, ..
+    } = &mut f.applied
+    else {
+        unreachable!()
+    };
+    signer_node_ids.clear();
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("governance application mismatch"))
+    ));
+    let mut f = fixture(true);
+    let approved = f.check().unwrap().approved_hash;
+    f.core.new_manifest_hash = Hash32(approved);
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("governance application mismatch"))
+    ));
+    let mut f = fixture(true);
+    f.core.proposal_id.insert(0, '0');
+    assert!(f.check().is_err());
+}
+
+#[test]
+fn artifact_evidence_requires_every_exact_binary_manifest_and_real_signature() {
+    let mut f = fixture(true);
+    f.after.module_artifact_bytes.clear();
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("historical artifact unavailable"))
+    ));
+    let mut f = fixture(true);
+    let wasm_key = hex::encode(f.core.artifact_identities[0].wasm_hash.0);
+    f.after
+        .module_artifact_bytes
+        .insert(wasm_key, std::sync::Arc::from(b"different".as_slice()));
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("incorrect module or artifact bytes"))
+    ));
+    let mut f = fixture(true);
+    let key = ModuleRegistry::record_key("economy", "1");
+    let identity = f
+        .after
+        .module_registry
+        .records
+        .get_mut(&key)
+        .unwrap()
+        .manifest
+        .artifact_identity
+        .as_mut()
+        .unwrap();
+    identity.source_hash = "ab".repeat(32);
+    f.core.artifact_identities[0].artifact_identity_hash =
+        material::identity_hash(identity).unwrap();
+    assert!(matches!(f.check(), Err(StageError::World(_))));
+    let mut f = fixture(true);
+    f.after
+        .module_registry
+        .records
+        .get_mut(&key)
+        .unwrap()
+        .manifest
+        .name
+        .push('!');
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("plan module or metering mismatch"))
+    ));
+    let mut f = fixture(true);
+    f.core.artifact_identities[0].artifact_identity_hash = Hash32([8; 32]);
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("activation identity mismatch"))
+    ));
+}
+
+#[test]
+fn no_implicit_legacy_plan_or_caller_digest_substitution() {
+    let mut f = fixture(false);
+    f.with(|input| {
+        let plan = input.plan.unwrap();
+        assert!(
+            run(Evidence {
+                plan: None,
+                ..input
+            })
+            .is_err()
+        );
+        let mut swapped = f.body.clone();
+        swapped[1] = 2;
+        let body = PlanBody {
+            bytes: &swapped,
+            ..plan
+        };
+        assert!(matches!(
+            run(Evidence {
+                plan: Some(body),
+                ..input
+            }),
+            Err(Invalid("activation reference digest"))
+        ));
+        let body = PlanBody {
+            commitment: reference(&swapped),
+            ..body
+        };
+        assert!(matches!(
+            run(Evidence {
+                plan: Some(body),
+                ..input
+            }),
+            Err(Invalid("unsupported rule plan body"))
+        ));
+    });
+    f.core.to_execution_version = "legacy".into();
+    assert!(f.check().is_err());
+    f.core.to_execution_version = "fixture-v1".into();
+    f.core.metering_schedule_hash = Hash32([0; 32]);
+    assert!(f.check().is_err());
+}
+
+#[test]
+fn evidence_checks_reject_budget_exhaustion_and_last_check_cancellation() {
+    let f = fixture(true);
+    f.with(|input| {
+        for limits in [
+            Limits {
+                core_bytes: input.core_bytes.len() - 1,
+                ..LIMITS
+            },
+            Limits {
+                receipt_bytes: f.receipt.len() - 1,
+                ..LIMITS
+            },
+            Limits {
+                total_manifest_bytes: 1,
+                ..LIMITS
+            },
+            Limits {
+                total_wasm_bytes: WASM.len() - 1,
+                ..LIMITS
+            },
+            Limits {
+                plan: RuleWireBoundsV1 {
+                    max_items: 1,
+                    ..LIMITS.plan
+                },
+                ..LIMITS
+            },
+        ] {
+            assert!(bounded(input, limits, || false).is_err());
+        }
+        let mut calls = 0;
+        bounded(input, LIMITS, || {
+            calls += 1;
+            false
+        })
+        .unwrap();
+        let mut remaining = calls;
+        let failure = bounded(input, LIMITS, || {
+            remaining -= 1;
+            remaining == 0
+        });
+        assert!(matches!(failure, Err(StageError::Control(_))));
+        assert_eq!(remaining, 0);
+    });
+}
