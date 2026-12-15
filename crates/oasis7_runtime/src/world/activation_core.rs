@@ -184,7 +184,30 @@ pub(super) fn id(text: &str) -> bool {
     (1..=256).contains(&text.len())
 }
 
-// Keep evidence mismatches distinct from control failure or cancellation.
+// Preserve the schema-specific error for malformed evidence, but never
+// relabel exhaustion, cancellation or a previously failed control context.
+fn evidence_error(
+    error: oasis7_world_state::control_page_cbor::ControlPageError,
+    mismatch: &'static str,
+) -> StageError {
+    match error {
+        oasis7_world_state::control_page_cbor::ControlPageError::Invalid(_) => Invalid(mismatch),
+        other => StageError::Control(other),
+    }
+}
+
+// The caller has already checked the byte bound. Scan the original before
+// serde allocates typed fields. Canonical comparison is still required.
+pub(super) fn decode_original<T: serde::de::DeserializeOwned, C: FnMut() -> bool>(
+    bytes: &[u8],
+    mismatch: &'static str,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<T> {
+    ctx.preflight_definite_cbor(bytes)
+        .map_err(|error| evidence_error(error, mismatch))?;
+    serde_cbor::from_slice(bytes).map_err(|_| Invalid(mismatch))
+}
+
 pub(super) fn require_original<T: Serialize, C: FnMut() -> bool>(
     value: &T,
     original: &[u8],
@@ -192,12 +215,7 @@ pub(super) fn require_original<T: Serialize, C: FnMut() -> bool>(
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<()> {
     ctx.require_canonical_cbor(value, original)
-        .map_err(|error| match error {
-            oasis7_world_state::control_page_cbor::ControlPageError::Invalid(_) => {
-                Invalid(mismatch)
-            }
-            other => StageError::Control(other),
-        })
+        .map_err(|error| evidence_error(error, mismatch))
 }
 
 pub(super) fn decode<C: FnMut() -> bool>(
@@ -209,7 +227,7 @@ pub(super) fn decode<C: FnMut() -> bool>(
         return Err(Invalid("activation core limit"));
     }
     ctx.charge_work(1, bytes.len() as u64)?;
-    let core: Core = serde_cbor::from_slice(bytes).map_err(|_| Invalid("activation core shape"))?;
+    let core: Core = decode_original(bytes, "activation core shape", ctx)?;
     if core.schema_version != "VersionActivationV1"
         || ![
             &core.scope.world_id,
