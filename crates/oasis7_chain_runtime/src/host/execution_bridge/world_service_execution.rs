@@ -22,7 +22,7 @@ pub(super) fn apply_intents(
     world: &mut World,
     context: &NodeExecutionCommitContext,
     expected_world: Option<&WorldIdentity>,
-    intents: Vec<(u64, SubmitIntentRequest<WorldServicePayloadV1>)>,
+    intents: impl IntoIterator<Item = (u64, SubmitIntentRequest<WorldServicePayloadV1>)>,
 ) -> Result<StagedResults, String> {
     let mut staged = StagedResults::default();
     for (action_id, request) in intents {

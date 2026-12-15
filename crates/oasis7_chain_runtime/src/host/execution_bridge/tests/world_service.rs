@@ -420,15 +420,17 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
             pos: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
         });
     }
-    let staged = super::super::world_service_execution::apply_intents(
+    let (runtime, simulator, bootstrap, mut intents) =
+        super::super::driver_replicated_input::decode_committed_actions(&context).unwrap();
+    assert!(runtime.is_empty() && simulator.is_empty() && bootstrap.is_none());
+    assert_eq!(intents.len(), 2);
+    // Duplicate the first request after decoding so committed IDs remain unique.
+    intents.insert(1, intents[0].clone());
+    let staged = super::super::world_service_cleanup_v2::apply_registered_intents(
         &mut world,
         &context,
         Some(&identity),
-        vec![
-            (17, original.clone()),
-            (17, original.clone()),
-            (18, second.clone()),
-        ],
+        intents,
     )
     .unwrap();
     let snapshot = world.snapshot();
