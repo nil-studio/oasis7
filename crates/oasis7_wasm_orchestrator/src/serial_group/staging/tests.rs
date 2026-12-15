@@ -18,6 +18,7 @@ impl CancellationPort for Running {
 struct Ledger {
     held: bool,
     releases: usize,
+    empty: bool,
 }
 
 impl LogicalBudgetPort for Ledger {
@@ -25,13 +26,14 @@ impl LogicalBudgetPort for Ledger {
 
     fn reserve(&mut self, upper: LogicalUsage) -> Result<u64, PortError> {
         assert!(!self.held);
+        assert_eq!(upper.live_bytes, if self.empty { 96 } else { 128 });
         self.held = true;
         Ok(upper.live_bytes)
     }
 
     fn release(&mut self, reservation: u64) {
         assert!(self.held);
-        assert!(matches!(reservation, 96 | 128));
+        assert_eq!(reservation, if self.empty { 96 } else { 128 });
         self.held = false;
         self.releases += 1;
     }
@@ -358,12 +360,10 @@ fn later_groups_read_private_results_and_cannot_switch_plans() {
     second.group_id = "second".into();
     let groups = [first, second];
     let schedules = [a, b];
-    for (fail_second, change_plan, fail_late) in [
-        (true, false, false),
-        (false, true, false),
-        (false, false, true),
-        (false, false, false),
-    ] {
+    for case in 0..6 {
+        let fail_second = case == 0;
+        let change_plan = case == 1;
+        let fail_late = case == 2;
         let mut host = Host {
             source: Source(false, vec![5, 7]),
             runner: Projection {
@@ -382,6 +382,11 @@ fn later_groups_read_private_results_and_cannot_switch_plans() {
             fail_late,
             entered: 0,
         };
+        if case == 3 {
+            host.sites[1].world_config_hash = [9; 32];
+        } else if case == 4 {
+            host.sites[1].time += 1;
+        }
         let mut budget = Ledger::default();
         let result = stage_plan(
             &groups,
@@ -396,7 +401,7 @@ fn later_groups_read_private_results_and_cannot_switch_plans() {
             assert_eq!(result, Err(PortError::Unavailable));
             assert_eq!(host.entered, 1);
             assert!(host.sink.0.is_empty());
-        } else if change_plan {
+        } else if change_plan || matches!(case, 3 | 4) {
             assert_eq!(result, Err(PortError::InvalidData));
             assert_eq!(host.entered, 2);
             assert!(!host.source.0);
@@ -419,19 +424,49 @@ fn later_groups_read_private_results_and_cannot_switch_plans() {
 
 #[test]
 fn empty_sources_still_require_the_complete_site_projection() {
-    let (group, schedule) = fixture();
+    let (mut group, _) = fixture();
+    let mut next = group.nodes[0].clone();
+    next.node_id = "next".into();
+    next.instance_id = "i2".into();
+    group.nodes.push(next);
+    group.sinks[1].inputs = vec![RuleInputRefV1::EarlierNode { node: 1, column: 0 }];
+    let counts = GroupReferenceCounts {
+        source: vec![2],
+        outputs: vec![vec![1], vec![1]],
+    };
+    let schedule = build_schedule(&group, &counts, 4).unwrap();
     let mut different = group.nodes[0].clone();
     different.instance_id = "another-instance".into();
     let mut tighter = group.nodes[0].batch_limits.clone();
     tighter.request_bytes -= 1;
-    let nodes = nodes(&group);
-    let specs = specs();
+    let [first] = nodes(&group);
+    let [next] = nodes(&group);
+    let mut wires = [first, next];
+    wires[1].node_id = "next";
+    let specs = [
+        ColumnSpec {
+            consumers: &[0, 1],
+            min: 0,
+            max: 10,
+        },
+        ColumnSpec {
+            consumers: &[2],
+            min: 0,
+            max: 10,
+        },
+        ColumnSpec {
+            consumers: &[3],
+            min: 0,
+            max: 10,
+        },
+    ];
     let terminals = [0, 1].map(|index| TerminalSpec {
         descriptor: &group.sinks[index].adapter,
         columns: &[TerminalColumn { min: 0, max: 10 }],
     });
-    for case in 0..=7 {
-        let mut sites = [site(&group)];
+    for case in 0..=8 {
+        let mut sites = [site(&group), site(&group)];
+        sites[1].node = &group.nodes[1];
         match case {
             0 => sites[0].wasm = Vec::new().into(),
             1 => sites[0].binding.candidate_read_point = [9; 32],
@@ -439,11 +474,15 @@ fn empty_sources_still_require_the_complete_site_projection() {
             3 => sites[0].node = &different,
             4 => sites[0].effective = &tighter,
             5 => sites[0].outputs = &[(0, 11)],
-            6 | 7 => {}
+            7 => sites[1].journal_height += 1,
+            6 | 8 => {}
             _ => unreachable!(),
         }
         let mut source = Source(false, Vec::new());
-        let mut budget = Ledger::default();
+        let mut budget = Ledger {
+            empty: true,
+            ..Default::default()
+        };
         let mut runner = Projection {
             fail_second: false,
             visits: 0,
@@ -466,12 +505,17 @@ fn empty_sources_still_require_the_complete_site_projection() {
         let result = stage_group(
             &group,
             &schedule,
-            inputs(&nodes, &specs),
+            SerialGroupInputs {
+                max_columns: 3,
+                max_nodes: 2,
+                max_positions: 4,
+                ..inputs(&wires, &specs)
+            },
             host,
             &mut budget,
             &mut Running,
         );
-        if case == 7 {
+        if case == 8 {
             result.unwrap();
             assert!(source.0);
             assert_eq!(budget.releases, 1);
