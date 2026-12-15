@@ -25,16 +25,23 @@ impl NodeConsensusAction {
             });
         }
         let submitter_player_id = submitter_player_id.into();
-        let submitter_player_id = submitter_player_id.trim();
-        if submitter_player_id.is_empty() {
+        let trimmed = submitter_player_id.trim();
+        if trimmed.is_empty() {
             return Err(NodeConsensusError {
                 reason: "consensus action submitter_player_id cannot be empty".to_string(),
             });
         }
+        // Keep exact-size Node allocations, but never retain excess capacity
+        // from a transport buffer or whitespace removed during normalization.
+        let submitter_player_id = if trimmed.len() == submitter_player_id.capacity() {
+            submitter_player_id
+        } else {
+            trimmed.to_owned()
+        };
         let payload_hash = blake3_hex(payload_cbor.as_slice());
         Ok(Self {
             action_id,
-            submitter_player_id: submitter_player_id.to_string(),
+            submitter_player_id,
             payload_cbor,
             payload_hash,
         })
@@ -282,6 +289,29 @@ mod tests {
     struct MaterializedRoot<T> {
         version: u8,
         actions: Vec<T>,
+    }
+
+    #[test]
+    fn action_reuses_exact_submitter_storage_and_compacts_other_inputs() {
+        let name = "player-世界";
+        let exact = name.to_owned();
+        assert_eq!(exact.capacity(), name.len());
+        let original = exact.as_ptr();
+        let action = NodeConsensusAction::from_payload(7, exact, vec![1, 2]).unwrap();
+        assert_eq!(action.submitter_player_id.as_ptr(), original);
+        assert_eq!(action.submitter_player_id, name);
+        let mut oversized = String::with_capacity(4096);
+        oversized.push_str(name);
+        for input in [oversized, format!("\u{3000}{name}\t")] {
+            let compact = NodeConsensusAction::from_payload(7, input, vec![1, 2]).unwrap();
+            assert_eq!(compact.submitter_player_id.capacity(), name.len());
+            assert_eq!(compact, action);
+        }
+        let error = NodeConsensusAction::from_payload(7, "\u{3000}\t", vec![1, 2]).unwrap_err();
+        assert_eq!(
+            error.reason,
+            "consensus action submitter_player_id cannot be empty"
+        );
     }
 
     #[test]
