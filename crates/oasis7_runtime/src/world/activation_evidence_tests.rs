@@ -833,3 +833,35 @@ fn activation_manifest_digest_reserves_and_releases_ordinary_memory() {
         assert_eq!(memory.used(), 0);
     }
 }
+
+#[test]
+fn activation_preflights_both_original_maps_before_canonical_comparison() {
+    fn indefinite(bytes: &mut Vec<u8>) {
+        assert!((0xa0..=0xb7).contains(&bytes[0]));
+        bytes[0] = 0xbf;
+        bytes.push(0xff);
+    }
+    let mut f = fixture(true);
+    f.with(|input| {
+        let mut bytes = input.core_bytes.to_vec();
+        indefinite(&mut bytes);
+        // The typed decoder accepts this equivalent map. Reject the wire
+        // shape even when the enclosing commitment is recomputed.
+        serde_cbor::from_slice::<Core>(&bytes).unwrap();
+        assert!(matches!(
+            run(Evidence {
+                core_bytes: &bytes,
+                activation_id: domain_hash(b"oasis7/version-activation/v1", &bytes),
+                ..input
+            }),
+            Err(Invalid("activation core shape"))
+        ));
+    });
+    indefinite(&mut f.receipt);
+    serde_cbor::from_slice::<GovernanceFinalityCertificate>(&f.receipt).unwrap();
+    f.core.governance_receipt_ref = reference(&f.receipt);
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("governance certificate shape"))
+    ));
+}

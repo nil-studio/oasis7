@@ -217,3 +217,75 @@ fn required_canonical_cbor_shares_work_and_releases_scratch_on_final_cancel() {
         assert_eq!(memory.used(), 0);
     }
 }
+
+#[test]
+fn definite_preflight_shares_work_across_originals_and_latches_exhaustion() {
+    // Two scans of [1, [2]] require exactly eight visits and eight bytes.
+    let bytes = [0x82, 1, 0x81, 2];
+    for (visits, size, depth) in [(8, 8, 2), (7, 8, 2), (8, 7, 2), (8, 8, 1)] {
+        let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+        let mut quota = ValueIoBudget {
+            nodes_remaining: 0,
+            read_bytes_remaining: 0,
+            write_bytes_remaining: 0,
+        };
+        let mut budget = work();
+        budget.visits_remaining = visits;
+        budget.bytes_remaining = size;
+        budget.max_depth = depth;
+        let mut ctx = ControlPageContext::new(&memory, &mut quota, budget, 0, || false).unwrap();
+        let first = ctx.preflight_definite_cbor(&bytes);
+        assert_eq!(first.is_ok(), depth == 2);
+        let result = first.and_then(|()| ctx.preflight_definite_cbor(&bytes));
+        if (visits, size, depth) == (8, 8, 2) {
+            result.unwrap();
+            let left = ctx.work.as_ref().unwrap();
+            assert_eq!((left.visits_remaining, left.bytes_remaining), (0, 0));
+        } else {
+            assert!(matches!(
+                result,
+                Err(ControlPageError::Value(ValueTreeError::ResourceLimited(_)))
+            ));
+            assert!(matches!(
+                ctx.preflight_definite_cbor(&[0]),
+                Err(ControlPageError::Poisoned)
+            ));
+        }
+        drop(ctx);
+        assert_eq!(memory.used(), 0);
+    }
+}
+
+#[test]
+fn definite_preflight_rejects_partial_extra_indefinite_and_interrupted_inputs() {
+    use std::cell::Cell;
+    for bytes in [&[0x62, b'a'][..], &[0, 1], &[0x9f, 1, 0xff], &[0x82, 1, 2]] {
+        let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+        let mut quota = ValueIoBudget {
+            nodes_remaining: 0,
+            read_bytes_remaining: 0,
+            write_bytes_remaining: 0,
+        };
+        let polls = Cell::new(0);
+        let cancel = bytes[0] == 0x82;
+        let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 0, || {
+            polls.set(polls.get() + 1);
+            cancel && polls.get() == 3
+        })
+        .unwrap();
+        let error = ctx.preflight_definite_cbor(bytes).unwrap_err();
+        if cancel {
+            assert!(matches!(
+                error,
+                ControlPageError::Value(ValueTreeError::Cancelled)
+            ));
+            assert_eq!(
+                ctx.work.as_ref().unwrap().bytes_remaining,
+                work().bytes_remaining - 1
+            );
+        } else {
+            assert!(matches!(error, ControlPageError::Invalid(_)));
+        }
+        assert!(ctx.is_poisoned());
+    }
+}
