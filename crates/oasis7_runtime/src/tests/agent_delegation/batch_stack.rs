@@ -167,18 +167,44 @@ fn known_product_stack_limit_native_submit_rejects_before_sinks() {
 #[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
 #[test]
 fn known_product_stack_limits_match_real_standard_validators() {
-    let mut world = recipe_fixture();
-    let mut wasm = crate::tests::power_bootstrap::shared_test_wasm_executor();
-    for (kind, module, limit) in [
+    assert_known_product_stack_limits(&[
         ("iron_ingot", M4_PRODUCT_IRON_INGOT_MODULE_ID, 500),
         ("alloy_plate", M4_PRODUCT_ALLOY_PLATE_MODULE_ID, 400),
+    ]);
+}
+
+#[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
+#[test]
+fn known_product_stack_limits_match_chip_and_motor_standard_validators() {
+    assert_known_product_stack_limits(&[
         ("control_chip", M4_PRODUCT_CONTROL_CHIP_MODULE_ID, 200),
         ("motor_mk1", M4_PRODUCT_MOTOR_MODULE_ID, 128),
+    ]);
+}
+
+#[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
+#[test]
+fn known_product_stack_limits_match_drone_and_sensor_standard_validators() {
+    assert_known_product_stack_limits(&[
         ("logistics_drone", M4_PRODUCT_LOGISTICS_DRONE_MODULE_ID, 32),
         ("sensor_pack", M4_PRODUCT_SENSOR_PACK_MODULE_ID, 96),
+    ]);
+}
+
+#[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
+#[test]
+fn known_product_stack_limits_match_rack_and_core_standard_validators() {
+    assert_known_product_stack_limits(&[
         ("module_rack", M4_PRODUCT_MODULE_RACK_MODULE_ID, 48),
         ("factory_core", M4_PRODUCT_FACTORY_CORE_MODULE_ID, 24),
-    ] {
+    ]);
+}
+
+#[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
+fn assert_known_product_stack_limits(specs: &[(&str, &str, i64)]) {
+    let mut world = recipe_fixture();
+    let mut wasm = crate::tests::power_bootstrap::shared_test_wasm_executor();
+    for &(kind, module, limit) in specs {
         let bytes =
             crate::m4_builtin_wasm_artifact::m4_builtin_wasm_module_artifact_bytes(module).unwrap();
         let hash = crate::util::sha256_hex(&bytes);
