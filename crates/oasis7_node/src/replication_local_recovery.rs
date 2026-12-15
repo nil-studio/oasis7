@@ -69,17 +69,16 @@ pub(super) fn reconcile_recovered_publication(
     };
     let context = NodeExecutionCommitContext {
         world_id: world_id.into(),
-        node_id: prior.node_id.clone(),
+        node_id: prior.node_id,
         proposer_id: prior
             .proposer_id
-            .clone()
             .ok_or_else(|| error("predecessor proposer missing"))?,
         height: previous,
         slot: prior.slot,
         epoch: prior.epoch,
-        node_block_hash: prior.block_hash.clone(),
-        action_root: prior.action_root.clone(),
-        committed_actions: prior.actions.clone(),
+        node_block_hash: prior.block_hash,
+        action_root: prior.action_root,
+        committed_actions: prior.actions,
         committed_at_unix_ms: prior.committed_at_ms,
     };
     let verified = hook
@@ -92,7 +91,7 @@ pub(super) fn reconcile_recovered_publication(
     }
     engine.rollback_to_replicated_commit_boundary(
         previous,
-        prior.block_hash,
+        context.node_block_hash,
         prior.committed_at_ms,
         prior.execution_block_hash,
         prior.execution_state_root,
