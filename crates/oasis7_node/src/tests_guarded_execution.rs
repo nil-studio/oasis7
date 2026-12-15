@@ -94,6 +94,22 @@ fn check_guarded_replay(actions: Vec<NodeConsensusAction>) {
         fail: false,
         prepared: None,
     };
+    for (block, root) in [(Some("peer-block"), None), (None, Some("peer-root"))] {
+        let result = engine.apply_committed_execution_with_expected(
+            "node-a",
+            "guarded-fixture",
+            123,
+            std::borrow::Cow::Borrowed(&decision),
+            Some(&mut hook),
+            block,
+            root,
+        );
+        assert!(matches!(result, Err(NodeError::Execution { reason })
+            if reason == "guarded engineering execution requires an original local decision"));
+        assert!(hook.prepared.is_none());
+        assert!(hook.contexts.is_empty());
+        assert_eq!(engine.last_execution_height, 0);
+    }
     assert!(
         engine
             .apply_committed_execution("node-a", "guarded-fixture", 123, &decision, Some(&mut hook))
