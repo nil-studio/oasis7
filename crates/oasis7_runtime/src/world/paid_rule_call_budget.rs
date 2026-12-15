@@ -98,7 +98,16 @@ impl Source<'_> {
                         max_decode_owned: self.max_decode_owned,
                     };
                     last_index = Some(index);
-                    let attempt = worker.run(provisional, call);
+                    // The native digest binds the borrowed descriptor as well as
+                    // the call. Keep unbound controls on the original audit path.
+                    let attempt = match &worker.executable {
+                        WorkerExecutableV1::NativeBoundSealedFd { .. } => worker.run_checked(
+                            provisional,
+                            call,
+                            Some(record.delivery.request_sha256),
+                        ),
+                        _ => worker.run(provisional, call),
+                    };
                     delivery_audit = attempt.delivery_audit;
                     failure_audit = attempt.failure_audit;
                     let actual = attempt.settlement?;
@@ -234,6 +243,15 @@ impl Source<'_> {
         budget: &mut PaidRuleBudgetScope<'_, '_, C>,
         call: PreparedSerialCall<'_>,
     ) -> Attempt {
+        self.run_checked(budget, call, None)
+    }
+
+    fn run_checked<C: FnMut() -> bool>(
+        self,
+        budget: &mut PaidRuleBudgetScope<'_, '_, C>,
+        call: PreparedSerialCall<'_>,
+        expected_request: Option<[u8; 32]>,
+    ) -> Attempt {
         let bound = upper(&call);
         let mut delivery_audit = None;
         let mut failure_audit = None;
@@ -264,12 +282,23 @@ impl Source<'_> {
                     allocator: &admission,
                     cancelled: stop,
                 };
-                let outcome = worker.call_to_audited_usage_v1(
-                    call.request(),
-                    &mut sink,
-                    &mut || !admission.work(0, 0),
-                    &mut |v, b| admission.work(v, b),
-                );
+                let mut cancelled = || !admission.work(0, 0);
+                let mut work = |v, b| admission.work(v, b);
+                let outcome = match expected_request {
+                    Some(digest) => worker.call_to_replayed_usage_v1(
+                        call.request(),
+                        digest,
+                        &mut sink,
+                        &mut cancelled,
+                        &mut work,
+                    ),
+                    None => worker.call_to_audited_usage_v1(
+                        call.request(),
+                        &mut sink,
+                        &mut cancelled,
+                        &mut work,
+                    ),
+                };
                 match outcome {
                     MeteredWorkerOutcomeV1::Failed(failure) => {
                         failure_audit = Some(fee.retain(failure))

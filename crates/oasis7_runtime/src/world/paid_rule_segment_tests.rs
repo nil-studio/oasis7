@@ -269,3 +269,45 @@ fn protected_tail_keeps_later_calls_out_of_the_real_worker_budget() {
         }
     });
 }
+
+#[test]
+fn serial_segment_native_replay_refuses_an_unbound_receipt_before_launch() {
+    fixture(|memory, file| {
+        let good = call(memory, Guest::Good, 1024);
+        let expected = record(memory, file, &good);
+        let stop = AtomicBool::new(false);
+        let mut io = quota();
+        let mut ctx = ControlPageContext::new(memory, &mut io, work(), 100_000, || false).unwrap();
+        let mut ledger = PaidRuleBudgetScope::new(&mut ctx, limit(2)).unwrap();
+        let first = source(file, &stop).run(&mut ledger, good.prepare(memory));
+        assert_eq!(first.settlement.unwrap(), expected.logical);
+        let mut native = source(file, &stop);
+        native.executable = WorkerExecutableV1::NativeBoundSealedFd {
+            file,
+            descriptor: b"test-descriptor",
+        };
+        let attempt = native.check_segment(
+            &mut ledger,
+            vec![good.prepare(memory)].into_iter(),
+            &[expected],
+        );
+        assert!(matches!(
+            attempt.settlement,
+            Err(PaidRuleBudgetError::Logical(PortError::Refused))
+        ));
+        assert_eq!(attempt.last_index, Some(0));
+        assert!(attempt.delivery_audit.is_none());
+        let audit = attempt.failure_audit.unwrap();
+        assert!(audit.trap_fuel.is_none() && audit.undelivered.is_none());
+        let WorkerExecutionErrorV1::Host(error) = &audit.cause else {
+            panic!("unexpected VM invocation")
+        };
+        assert_eq!(
+            error.legacy_failure().detail,
+            "worker replay request mismatch"
+        );
+        assert_eq!(ledger.used(), expected.logical);
+        drop(ledger);
+        assert!(ctx.is_poisoned());
+    });
+}

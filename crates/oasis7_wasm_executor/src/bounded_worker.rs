@@ -686,6 +686,18 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
     let request_hash: Option<[u8; 32]> =
         writer.digest.take().map(|digest| digest.finalize().into());
     drop(writer);
+    #[cfg(feature = "wasmtime")]
+    if let WorkerResponseTarget::Usage(receiver) = &target {
+        receiver.check_request(
+            request_hash,
+            &mut || {
+                host.cancelled.load(Ordering::Acquire)
+                    || cancelled()
+                    || host.cancelled.load(Ordering::Acquire)
+            },
+            work,
+        )?;
+    }
     let program = executable::path(&host.executable).map_err(|_| {
         failure(
             r,
