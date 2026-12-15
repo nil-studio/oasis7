@@ -64,6 +64,7 @@
 | --- | --- | --- | --- |
 | [静态手册需求](manual/site-manual-static-docs.prd.md) | 本专题不另建配对体验文件 | [Site 静态手册共享设计](design.md#static-manual-design) | Git、PR、实际 CI 与评审记录；Issue 按需 |
 | [官网发现产品需求](../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md) | [官网发现产品体验与视觉设计](../product/player-entry-distribution/public-site-discovery-and-showcase.design.md) | [官网发现系统实现设计](github-pages/public-site-discovery-and-showcase.design.md) | Git、PR、实际 CI 与评审记录；Issue 按需 |
+| [官网发现产品需求（故事阅读器页）](../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-005) | [故事阅读器页面目标设计](story/story-reader-page-2026-06-19.design.md) | [Site 故事入口与状态合同](prd.md#story-entry-and-state-contract) | Git、PR、实际 CI 与评审记录；Issue 按需 |
 
 ## 历史压缩专题清单
 当前无保留原址的历史压缩专题；已完成且有当前承接面的旧专题已转入下方退役删除清单。
