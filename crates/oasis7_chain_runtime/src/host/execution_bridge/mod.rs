@@ -861,6 +861,8 @@ mod durable_transaction;
 mod external_effect;
 mod local_bootstrap;
 mod service_bootstrap_boundary;
+#[cfg(test)]
+mod paid_batch_tests;
 mod simulator_mirror;
 #[cfg(test)]
 mod tests;

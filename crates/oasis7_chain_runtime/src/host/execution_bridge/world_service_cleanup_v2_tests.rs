@@ -425,8 +425,10 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
         max_map_keys: 4096,
         max_key_bytes: 4096,
     };
-    let mut retained = Vec::with_capacity(records.len());
-    let mut charged = 0;
+    let mut retained =
+        super::super::paid_batch_tests::PaidBatch::new(&memory, records.len()).unwrap();
+    let mut charged = retained.backing_bytes();
+    assert_eq!(memory.used(), charged);
     for (((action, (id, input)), record), envelope) in committed
         .committed_actions
         .iter()
@@ -501,7 +503,7 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
         retained.push(converted);
     }
     assert_eq!(retained.len(), records.len());
-    for (converted, action) in retained.into_iter().zip(&committed.committed_actions) {
+    for (converted, action) in retained.drain().zip(&committed.committed_actions) {
         assert_eq!(
             oasis7_world_service::correlation::encode_consensus_intent(converted.value()).unwrap(),
             action.payload_cbor
@@ -510,5 +512,7 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
         drop(converted);
         assert_eq!(memory.used(), charged);
     }
+    assert_eq!(memory.used(), retained.backing_bytes());
+    drop(retained);
     assert_eq!(memory.used(), 0);
 }
