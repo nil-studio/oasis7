@@ -47,6 +47,9 @@ pub(super) fn reconcile_recovered_publication(
         ));
     }
     replication.validate_local_recovery_commit(&node, &message)?;
+    // Replay reloads the durable commit. Keep only the bindings needed to check its result.
+    drop(message);
+    drop(payload.actions);
     let previous = height
         .checked_sub(1)
         .filter(|h| *h > 0)
@@ -54,6 +57,7 @@ pub(super) fn reconcile_recovered_publication(
     let predecessor = load_validated_persisted_commit(replication, world_id, previous)?;
     replication.validate_local_recovery_commit(&node, &predecessor)?;
     let prior = parse_validated_persisted_commit_payload(world_id, previous, &predecessor)?;
+    drop(predecessor);
     let expected = NodeExecutionCommitResult {
         execution_height: previous,
         execution_block_hash: prior
@@ -89,6 +93,7 @@ pub(super) fn reconcile_recovered_publication(
     if !verified {
         return Err(error("verified predecessor restoration unavailable"));
     }
+    drop(context.committed_actions);
     engine.rollback_to_replicated_commit_boundary(
         previous,
         context.node_block_hash,
