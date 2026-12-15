@@ -36,6 +36,30 @@ fn role<'a>(
     Ok(object)
 }
 
+/// Input and ExecutionManifest are unchanged from Frozen to publication.
+/// Object references are stored outside the BLAKE3 preimage of the bytes.
+pub(super) fn original<'a>(
+    candidate: &'a FormalCandidateMaterialV1,
+    budget: &mut Budget<'_>,
+) -> Read<(&'a ArtifactObject, &'a ArtifactObject)> {
+    let frozen = candidate
+        .frozen_material
+        .as_ref()
+        .ok_or_else(|| unavailable("missing Frozen"))?;
+    let mut pair = |key| {
+        let first = role(frozen, key, budget)?;
+        let last = role(&candidate.material, key, budget)?;
+        if first.content_hash != last.content_hash || first.references != last.references {
+            return Err(invalid("published original role differs from Frozen"));
+        }
+        Ok(first)
+    };
+    Ok((
+        pair(ArtifactRole::ExecutionManifest)?,
+        pair(ArtifactRole::Input)?,
+    ))
+}
+
 // Compare while serializing to avoid retaining two extra complete registries
 // or accepting another CBOR representation of the same typed values.
 struct Compare<'a, 'b> {

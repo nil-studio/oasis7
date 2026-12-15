@@ -90,12 +90,23 @@ enum Change {
     WrongRegistry,
     FrozenOnly,
     Governance,
+    WrongActionRoot,
+    WrongOriginalReferences,
 }
 
 // The existing governance fixture retains the one-sided Frozen roles even
 // in its output closure. Construct the published two-sided representation
 // before signing it anew with the original writer and both endpoints.
 fn successor(archive: &Archive, parent: &Point, mode: Change) -> Point {
+    successor_with_inputs(archive, parent, mode, vec![])
+}
+
+fn successor_with_inputs(
+    archive: &Archive,
+    parent: &Point,
+    mode: Change,
+    actions: Vec<oasis7_node::NodeConsensusAction>,
+) -> Point {
     let mut world = parent.world.clone();
     let action = governance::action("rules");
     let command =
@@ -105,12 +116,13 @@ fn successor(archive: &Archive, parent: &Point, mode: Change) -> Point {
         world.submit_governance_action(action, signature);
     }
     governance::execute(&mut world).unwrap();
-    let (world, _, mut candidate, _) = governance::history_successor(
+    let (world, _, mut candidate, _) = governance::history_successor_with_actions(
         &parent.world,
         &parent.anchor,
         world,
         &parent.candidate,
         &parent.proof,
+        actions,
     );
     let before = parent.world.snapshot();
     let after = world.snapshot();
@@ -154,6 +166,20 @@ fn successor(archive: &Archive, parent: &Point, mode: Change) -> Point {
         material.roots.insert(ArtifactRole::Wasm, wasm);
     }
     candidate.candidate.record.artifact_roots = material.roots.clone();
+    if matches!(mode, Change::WrongActionRoot) {
+        candidate.candidate.record.action_root = fixtures::h(73);
+    }
+    if matches!(mode, Change::WrongOriginalReferences) {
+        let input = &material.roots[&ArtifactRole::Input];
+        let entry = material
+            .objects
+            .iter_mut()
+            .find(|o| &o.content_hash == input)
+            .unwrap();
+        entry
+            .references
+            .push(material.roots[&ArtifactRole::Rules].clone());
+    }
     let record = &candidate.candidate.record;
     verify_record_material(record, material).unwrap();
     let proof = fixtures::qualified_proof(
@@ -462,5 +488,299 @@ fn rule_interval_checks_snapshot_world_chain_and_genesis_even_after_requalificat
                 .contains("snapshot world, chain or genesis mismatch"),
             "{error}"
         );
+    }
+}
+
+mod original {
+    use super::*;
+    use crate::execution_bridge::formal_package::original_input::{Commitment, Match, Query};
+    use oasis7_node::NodeConsensusAction;
+    use oasis7_proto::memory_budget::MemoryBudget;
+    use oasis7_runtime::{GovernanceFinalityCertificate, ProposalDecision};
+    use oasis7_world_service::consensus_action_payload::{
+        ConsensusActionPayloadEnvelope, encode_consensus_action_payload,
+    };
+    use sha2::{Digest, Sha256};
+
+    // Construct real local signatures independently of the queried archive.
+    // The archive only attests inclusion of the input, never its application.
+    fn certificate() -> GovernanceFinalityCertificate {
+        let mut world = World::new();
+        let id = world
+            .propose_manifest_update(world.manifest().clone(), "author")
+            .unwrap();
+        world.shadow_proposal(id).unwrap();
+        world
+            .approve_proposal(id, "reviewer", ProposalDecision::Approve)
+            .unwrap();
+        world.build_local_finality_certificate(id).unwrap()
+    }
+
+    fn action(id: u64, cert: &GovernanceFinalityCertificate) -> NodeConsensusAction {
+        let payload = ConsensusActionPayloadEnvelope::from_runtime_action(
+            Action::ModuleReleaseApplyWithFinality {
+                operator_agent_id: "operator".into(),
+                request_id: 22,
+                finality_certificate: cert.clone(),
+            },
+        );
+        NodeConsensusAction::from_payload(
+            id,
+            "submitter",
+            encode_consensus_action_payload(&payload).unwrap(),
+        )
+        .unwrap()
+    }
+
+    fn query<'a>(cert: &GovernanceFinalityCertificate, memory: &'a MemoryBudget) -> Query<'a> {
+        let bytes = oasis7_wasm_abi::encode_canonical_cbor(cert).unwrap();
+        Query {
+            expected: Some(Commitment {
+                byte_length: bytes.len(),
+                sha256: Sha256::digest(bytes).into(),
+            }),
+            actions: 4,
+            per_payload: 1 << 16,
+            total_payload: 1 << 17,
+            certificate_bytes: 1 << 15,
+            scan_bytes: 32 << 20,
+            memory,
+        }
+    }
+
+    fn lookup(
+        archive: &Archive,
+        point: &Point,
+        query: Query<'_>,
+    ) -> Result<Match, FormalReadError> {
+        archive
+            .resolver
+            .rule_original_input(&requested(point), LIMITS, query, deadline(), || false)
+    }
+
+    #[test]
+    fn original_input_returns_the_unique_matching_action_only_at_the_requested_cut() {
+        let (archive, first) = initial();
+        let cert = certificate();
+        let mut other = cert.clone();
+        other
+            .signatures
+            .values_mut()
+            .next()
+            .unwrap()
+            .replace_range(23..25, "ab");
+        other.proposal_id += 1;
+        let point = successor_with_inputs(
+            &archive,
+            &first,
+            Change::None,
+            vec![action(7, &other), action(41, &cert)],
+        );
+        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let q = query(&cert, &memory);
+        let found = lookup(&archive, &point, q).unwrap();
+        assert_eq!(
+            (found.position, found.action_index, found.node_action_id),
+            (2, 1, 41)
+        );
+        assert_eq!(
+            found.certificate.as_slice(),
+            oasis7_wasm_abi::encode_canonical_cbor(&cert).unwrap()
+        );
+        assert_eq!(memory.used(), found.certificate.capacity());
+        drop(found);
+        assert_eq!(memory.used(), 0);
+        let next = successor(&archive, &point, Change::None);
+        assert!(matches!(
+            lookup(&archive, &next, q),
+            Err(FormalReadError::HistoryUnavailable(_))
+        ));
+        assert!(matches!(
+            lookup(&archive, &first, q),
+            Err(FormalReadError::HistoryUnavailable(_))
+        ));
+        assert!(lookup(&archive, &point, q).is_ok());
+    }
+
+    #[test]
+    fn original_input_distinguishes_missing_and_inconsistent_evidence() {
+        let (archive, first) = initial();
+        let cert = certificate();
+        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let q = query(&cert, &memory);
+        let point = successor_with_inputs(&archive, &first, Change::None, vec![action(3, &cert)]);
+        assert!(
+            matches!(lookup(&archive, &point, Query { expected: None, ..q }),
+            Err(FormalReadError::HistoryUnavailable(message)) if message.contains("commitment"))
+        );
+        for change_length in [true, false] {
+            let mut wrong = q;
+            let reference = wrong.expected.as_mut().unwrap();
+            if change_length {
+                reference.byte_length += 1;
+            } else {
+                reference.sha256[0] ^= 1;
+            }
+            assert!(matches!(lookup(&archive, &point, wrong),
+                Err(FormalReadError::Integrity(message)) if message.contains("commitment mismatch")));
+        }
+        let duplicate = successor_with_inputs(
+            &archive,
+            &first,
+            Change::None,
+            vec![action(3, &cert), action(4, &cert)],
+        );
+        assert!(matches!(lookup(&archive, &duplicate, q),
+            Err(FormalReadError::Integrity(message)) if message.contains("ambiguous")));
+        let mut missing = cert.clone();
+        missing.signatures.clear();
+        let no_signatures =
+            successor_with_inputs(&archive, &first, Change::None, vec![action(5, &missing)]);
+        assert!(matches!(lookup(&archive, &no_signatures, q),
+            Err(FormalReadError::Integrity(message)) if message.contains("signature material")));
+        assert_eq!(memory.used(), 0);
+    }
+
+    #[test]
+    fn original_input_does_not_upgrade_a_legacy_payload_or_accept_a_substitution() {
+        let cert = certificate();
+        let (archive, first) = initial();
+        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let q = query(&cert, &memory);
+        let legacy = Action::ModuleReleaseApplyWithFinality {
+            operator_agent_id: "operator".into(),
+            request_id: 22,
+            finality_certificate: cert.clone(),
+        };
+        let raw = NodeConsensusAction::from_payload(
+            13,
+            "submitter",
+            serde_cbor::to_vec(&legacy).unwrap(),
+        )
+        .unwrap();
+        let point = successor_with_inputs(&archive, &first, Change::None, vec![raw]);
+        assert!(matches!(lookup(&archive, &point, q),
+            Err(FormalReadError::Integrity(message)) if message.contains("non-exact")));
+        let mut changed = cert;
+        changed.consensus_height += 1;
+        let point =
+            successor_with_inputs(&archive, &first, Change::None, vec![action(13, &changed)]);
+        assert!(matches!(lookup(&archive, &point, q),
+            Err(FormalReadError::Integrity(message)) if message.contains("commitment mismatch")));
+        assert_eq!(memory.used(), 0);
+    }
+
+    #[test]
+    fn original_input_rejects_resigned_inconsistent_action_roots_and_role_references() {
+        let cert = certificate();
+        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        for change in [Change::WrongActionRoot, Change::WrongOriginalReferences] {
+            let (archive, first) = initial();
+            let point = successor_with_inputs(&archive, &first, change, vec![action(10, &cert)]);
+            assert!(read(&archive, &point).is_ok());
+            assert!(matches!(
+                lookup(&archive, &point, query(&cert, &memory)),
+                Err(FormalReadError::Integrity(_))
+            ));
+            assert_eq!(memory.used(), 0);
+        }
+    }
+
+    #[test]
+    fn original_input_rejects_substituted_target_and_invalid_archive_signature() {
+        let (archive, first) = initial();
+        let cert = certificate();
+        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let q = query(&cert, &memory);
+        let mut point =
+            successor_with_inputs(&archive, &first, Change::None, vec![action(19, &cert)]);
+        let mut target = requested(&point);
+        target.record_id = fixtures::h(72);
+        assert!(
+            archive
+                .resolver
+                .rule_original_input(&target, LIMITS, q, deadline(), || false)
+                .is_err()
+        );
+        target = requested(&point);
+        target.active_authority_id = fixtures::h(73);
+        assert!(
+            archive
+                .resolver
+                .rule_original_input(&target, LIMITS, q, deadline(), || false)
+                .is_err()
+        );
+        point.proof.decision.primary.signature_hex = "00".repeat(64);
+        archive.save(&point.candidate, &point.proof);
+        assert!(lookup(&archive, &point, q).is_err());
+        assert_eq!(memory.used(), 0);
+    }
+
+    #[test]
+    fn original_input_checks_all_limits_and_drops_partial_matches_on_cancel() {
+        let (archive, first) = initial();
+        let cert = certificate();
+        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let q = query(&cert, &memory);
+        let mut other = cert.clone();
+        other.proposal_id += 1;
+        let point = successor_with_inputs(
+            &archive,
+            &first,
+            Change::None,
+            vec![action(12, &cert), action(15, &other)],
+        );
+        let empty = MemoryBudget::new(0, 0).unwrap();
+        for limited in [
+            Query { actions: 1, ..q },
+            Query {
+                per_payload: 1,
+                ..q
+            },
+            Query {
+                total_payload: 1,
+                ..q
+            },
+            Query {
+                certificate_bytes: 1,
+                ..q
+            },
+            Query {
+                memory: &empty,
+                ..q
+            },
+            Query { scan_bytes: 1, ..q },
+        ] {
+            assert!(matches!(
+                lookup(&archive, &point, limited),
+                Err(FormalReadError::HistoryUnavailable(_))
+            ));
+            assert_eq!(memory.used(), 0);
+        }
+        let target = requested(&point);
+        let baseline = Cell::new(0);
+        archive
+            .resolver
+            .rule_original_input(&target, LIMITS, q, deadline(), || {
+                baseline.set(baseline.get() + 1);
+                false
+            })
+            .unwrap();
+        assert_eq!(memory.used(), 0);
+        for stop in [1, baseline.get() / 2, baseline.get() - 1] {
+            let checks = Cell::new(0);
+            let result =
+                archive
+                    .resolver
+                    .rule_original_input(&target, LIMITS, q, deadline(), || {
+                        checks.set(checks.get() + 1);
+                        checks.get() >= stop
+                    });
+            assert!(matches!(
+                result,
+                Err(FormalReadError::HistoryUnavailable(_))
+            ));
+            assert_eq!(memory.used(), 0);
+        }
     }
 }

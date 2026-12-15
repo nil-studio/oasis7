@@ -18,6 +18,9 @@ mod frozen_snapshot;
 #[path = "formal_native_worker_handoff.rs"]
 #[allow(dead_code)] // Dark prerequisite for #9169, without a production caller.
 pub(super) mod native_worker_handoff;
+#[cfg(unix)]
+#[path = "formal_original_input.rs"]
+pub(crate) mod original_input;
 #[cfg(test)]
 #[path = "formal_package_tests.rs"]
 pub(crate) mod tests;
