@@ -74,15 +74,10 @@ pub(super) fn observe(
     };
     let started = Instant::now();
     worker
-        .call_to_typed_with_work_v1(
-            request,
-            &mut sink,
-            &mut || false,
-            &mut |visits, bytes| {
-                transfer.record(visits, bytes, started);
-                true
-            },
-        )
+        .call_to_typed_with_work_v1(request, &mut sink, &mut || false, &mut |visits, bytes| {
+            transfer.record(visits, bytes, started);
+            true
+        })
         .unwrap();
     let elapsed = started.elapsed().as_nanos();
     assert_eq!(sink.calls, 1);
