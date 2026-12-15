@@ -163,6 +163,34 @@ fn nonce() -> Result<DecimalU64> {
     getrandom::fill(&mut bytes).map_err(|_| "read nonce unavailable")?;
     Ok(u64::from_le_bytes(bytes).max(1).into())
 }
+fn check_origin(endpoint: &str) -> Result<()> {
+    let url = reqwest::Url::parse(endpoint).map_err(|_| "invalid endpoint")?;
+    let local = url.scheme() == "http"
+        && match url.host() {
+            Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+            Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+            _ => false,
+        };
+    if (!local && url.scheme() != "https")
+        || url.origin().ascii_serialization() != endpoint
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err("endpoint must be an exact HTTPS or numeric-loopback HTTP origin".into());
+    }
+    Ok(())
+}
+
+#[path = "orthogonal_native_view.rs"]
+mod view;
+pub use view::{NativeViewQuery, NativeViewRequest, read_native_session_view};
+
+#[cfg(test)]
+#[path = "orthogonal_native_view_tests.rs"]
+mod view_tests;
+
 /// Keys stay in the caller's wallet; this function owns no World/Runtime state.
 pub fn execute_native_intent(
     mut config: NativeIntentRequest,
@@ -177,22 +205,7 @@ pub fn execute_native_intent(
     {
         return Err("native metadata exceeds bounds".into());
     }
-    let url = reqwest::Url::parse(&config.endpoint).map_err(|_| "invalid endpoint")?;
-    let local = url.scheme() == "http"
-        && match url.host() {
-            Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
-            Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
-            _ => false,
-        };
-    if (!local && url.scheme() != "https")
-        || url.origin().ascii_serialization() != config.endpoint
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.query().is_some()
-        || url.fragment().is_some()
-    {
-        return Err("endpoint must be an exact HTTPS or numeric-loopback HTTP origin".into());
-    }
+    check_origin(&config.endpoint)?;
     let timeout = config.timeout_ms.unwrap_or(1500);
     if !(100..=30000).contains(&timeout)
         || config.action.is_some() != config.max_tick_expiry.is_some()
