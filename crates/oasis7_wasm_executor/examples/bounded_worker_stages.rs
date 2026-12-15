@@ -1,4 +1,4 @@
-//! Independent stage diagnostic for #9170. The test executable doubles as
+//! Independent stage diagnostic for #9170. The example executable doubles as
 //! its own sealed fixture. It runs the real single-use worker and inspects
 //! the process-local metrics *after* the worker has flushed its normal reply.
 //! This binary and diagnostic pipe are never used in the latency population.
@@ -9,7 +9,8 @@ fn main() {
         any(target_arch = "x86_64", target_arch = "aarch64"),
         feature = "wasmtime"
     )) {
-        eprintln!("bounded_worker_stages skipped: requires the Linux worker backend");
+        eprintln!("bounded_worker_stages requires the Linux Wasmtime worker backend");
+        std::process::exit(1);
     }
     #[cfg(all(
         target_os = "linux",
@@ -38,10 +39,10 @@ mod linux {
         time::Instant,
     };
 
-    include!("baseline/fixture.rs");
-    include!("baseline/fixture_files.rs");
+    include!("../tests/baseline/fixture.rs");
+    include!("../tests/baseline/fixture_files.rs");
 
-    // Only this single-threaded test process spawns a fixture with an
+    // Only this single-threaded example process spawns a fixture with an
     // inherited diagnostic writer. A fresh anonymous pipe per invocation
     // separates the observation from the ordinary stdout wire protocol.
     const REPORT_FD: i32 = 42;
@@ -64,18 +65,19 @@ mod linux {
     pub(super) fn run() {
         if std::env::args().nth(1).as_deref() == Some("--oasis7-wasm-worker-v1") {
             observe_child();
-        } else if !std::env::args().any(|arg| arg == "--ignored") {
-            if std::env::args().any(|arg| arg == "--list") {
-                println!("bounded_worker_stages: test");
-            } else {
-                measure();
-            }
+        } else {
+            assert_eq!(std::env::args().len(), 1);
+            measure();
         }
     }
 
     fn observe_child() {
         let start = Instant::now();
         worker_main_v1().unwrap();
+        publish_report(start);
+    }
+
+    fn publish_report(start: Instant) {
         let worker_ns = u64::try_from(start.elapsed().as_nanos()).unwrap();
         let metrics = snapshot_global_wasm_executor_metrics();
         assert!(metrics.metrics_available && metrics.failure_by_code.is_empty());
@@ -164,5 +166,36 @@ mod linux {
         drop(sealed);
         drop(charge);
         assert_eq!(pool.used.load(Ordering::Acquire), 0);
+    }
+
+    // Exercise the snapshot checks and report channel under Cargo's test
+    // harness. Only running this example as a binary launches the sealed
+    // diagnostic worker, so these in-process values are never reported.
+    #[test]
+    fn cold_store_reports_one_compile_and_a_complete_timing_record() {
+        use oasis7_wasm_executor::{WasmExecutor, WasmExecutorConfig};
+
+        let (reader, writer) = report_pipe();
+        let mut request = request(false);
+        request.limits.max_gas = 1024;
+        let start = Instant::now();
+        let executor = WasmExecutor::new_for_bounded_worker_v1(WasmExecutorConfig {
+            max_fuel: request.limits.max_gas,
+            max_mem_bytes: request.limits.max_mem_bytes,
+            max_output_bytes: request.limits.max_output_bytes,
+            ..WasmExecutorConfig::default()
+        })
+        .unwrap();
+        let ((), usage) = executor
+            .call_with_trusted_usage_v1(&request, |bytes| {
+                assert_eq!(bytes, [0xa0]);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(usage.output_bytes, 1);
+        publish_report(start);
+        drop(writer);
+        let [elapsed, compile, instantiate, entrypoint] = read_report(reader);
+        assert!(compile + instantiate + entrypoint <= elapsed / 1_000_000);
     }
 }

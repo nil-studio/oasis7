@@ -48,9 +48,3 @@ ring = "L0"
 capabilities = ["wasm-host-executor"]
 forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
 required_lanes = ["workspace-support", "clippy-strict", "unit-tests"]
-
-[[test]]
-name = "bounded_worker_stages"
-path = "tests/bounded_worker_stages.rs"
-required-features = ["wasmtime"]
-harness = false
