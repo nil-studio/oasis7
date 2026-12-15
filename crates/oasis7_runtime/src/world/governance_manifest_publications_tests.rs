@@ -266,7 +266,6 @@ fn manifest_history_charges_cumulative_limits_and_rejects_final_cancellation() {
 #[test]
 fn manifest_history_reads_pruned_publications_and_rejects_missing_archive() {
     let mut world = world();
-    let (id, _) = approve(&mut world, true);
     let before = checkpoint(&world, 1);
     // Retention may refresh only an unqualified successor. Keep the
     // preceding checkpoint attached while publishing in a fresh Tick.
@@ -277,7 +276,18 @@ fn manifest_history_reads_pruned_publications_and_rejects_missing_archive() {
         .attach_verified_formal_history(anchor, Arc::new(nodes.clone()))
         .unwrap();
     world.step().unwrap();
-    let start = world.next_event_id;
+    // Include the entire approval publication in this checkpoint interval.
+    let (id, _) = approve(&mut world, true);
+    let [.., decision, queue] = world.journal.events.as_slice() else {
+        panic!("missing approval publication");
+    };
+    assert!(matches!(decision.body, WorldEventBody::Governance(
+        GovernanceEvent::Approved { proposal_id, decision: ProposalDecision::Approve, .. }
+    ) if proposal_id == id));
+    assert!(matches!(queue.body, WorldEventBody::Governance(
+        GovernanceEvent::Queued { proposal_id, .. }
+    ) if proposal_id == id));
+    let archived = [decision.id, queue.id, world.next_event_id];
     let applied = world.apply_proposal(id).unwrap();
     assert!(
         world
@@ -302,7 +312,9 @@ fn manifest_history_reads_pruned_publications_and_rejects_missing_archive() {
             advance((world.next_event_id_era, event_id)).unwrap();
     }
     let plan = world.prepare_formal_retention_candidate().unwrap();
-    assert!(plan.journal_events_to_prune.contains(&(0, start)));
+    for event_id in archived {
+        assert!(plan.journal_events_to_prune.contains(&(0, event_id)));
+    }
     for write in &plan.delta.as_ref().unwrap().node_writes {
         nodes
             .0
@@ -311,7 +323,13 @@ fn manifest_history_reads_pruned_publications_and_rejects_missing_archive() {
             .insert(write.digest.clone(), write.bytes.clone());
     }
     world.apply_formal_retention_plan(&plan).unwrap();
-    assert!(world.journal.events.iter().all(|event| event.id != start));
+    assert!(
+        world
+            .journal
+            .events
+            .iter()
+            .all(|event| !archived.contains(&event.id))
+    );
     let after = project(&world, 2, scope(), nodes);
     let changes = read(&before, &after).unwrap().changes;
     assert_eq!(changes.len(), 1);
