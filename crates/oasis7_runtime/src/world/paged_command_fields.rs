@@ -32,7 +32,7 @@ pub(in crate::world) struct CommandFieldAllocations {
     visual_extent: usize,
     schedule: Option<MemoryReservation>,
     resources: Option<MemoryReservation>,
-    agent_values: BTreeMap<String, Option<MemoryReservation>>,
+    pub(in crate::world) agent_values: BTreeMap<String, Option<MemoryReservation>>,
     agent_slots: Option<MemoryReservation>,
 }
 pub(in crate::world) struct ReadyCommandFields {
@@ -42,7 +42,7 @@ pub(in crate::world) struct ReadyCommandFields {
     schedule: BTreeMap<String, crate::WorldTime>,
     resources: BTreeMap<ResourceKind, i64>,
     agents: BTreeMap<String, CommandAgentResourceUpdate>,
-    agent_values: BTreeMap<String, Option<MemoryReservation>>,
+    pub(in crate::world) agent_values: BTreeMap<String, Option<MemoryReservation>>,
     agent_fees: Vec<MemoryReservation>,
     cache_fee: MemoryReservation,
     visual_fee: MemoryReservation,

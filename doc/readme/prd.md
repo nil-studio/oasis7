@@ -218,8 +218,7 @@
   - `doc/readme/governance/readme-limited-preview-contributor-reward-ledger.prd.md`
   - `site/social/xiaohongshu/wechat-promoter-oasis-coin-incentive/wechat-promoter-oasis-coin-incentive-pack-2026-04-12.prd.md`
   - `doc/p2p/token/mainchain-token-genesis-and-contributor-reward.prd.md`
-  - `scripts/readme-reward-pr-intake-import.py`
-  - `scripts/readme-reward-pr-intake-round-scan.py`
+  - 原 `scripts/readme-reward-pr-intake-import.py` 与 `scripts/readme-reward-pr-intake-round-scan.py`（已退役）
 - Edge Cases & Error Handling:
   - 链接失效：断链必须在巡检报告中暴露并进入修复队列。
   - 口径冲突：冲突出现时禁止发布“已同步”状态。

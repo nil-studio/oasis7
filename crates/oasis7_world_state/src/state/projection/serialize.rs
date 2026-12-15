@@ -107,6 +107,12 @@ pub(super) fn serialize_world_state<S>(
 where
     S: serde::Serializer,
 {
+    let industrial = tick_rule_debits
+        .map(|d| &d.recovery)
+        .filter(|r| !r.orders.is_empty());
+    // Settlement rows share the paid index but do not create WorldRules.
+    // Keep the industrial loan even on a parent without a rules registry.
+    let tick_rule_debits = tick_rule_debits.filter(|edits| !edits.rules_empty());
     let tick_pending_recipe_jobs = tick_recipes.and_then(|rows| rows.pending);
     let validation = ValidationFields {
         state,
@@ -298,6 +304,7 @@ where
         - usize::from(validation.omit_attempts())
         - usize::from(
             state.recipe_completion_receipts.is_empty()
+                && industrial.is_none_or(|rows| rows.completed.is_empty())
                 && industry_overlay.is_none_or(|v| !v.has_completion_receipt()),
         )
         - usize::from(
@@ -535,6 +542,14 @@ where
     }
     if let Some(overlay) = industry_overlay {
         overlay.serialize_failure_dispositions(state, &mut output)?;
+    } else if let Some(r) = industrial {
+        output.serialize_field(
+            "factory_production_failure_dispositions",
+            &tick_material_replay::PatchedRows {
+                base: &state.factory_production_failure_dispositions,
+                changes: &r.failures,
+            },
+        )?;
     } else {
         output.serialize_field(
             "factory_production_failure_dispositions",
@@ -614,7 +629,7 @@ where
     }
     if let Some(overlay) = industry_history_overlay {
         overlay.serialize_authorities(state, &mut output)?;
-    } else if let Some(rows) = tick_rule_debits.filter(|d| !d.recovery.claims.is_empty()) {
+    } else if let Some(rows) = tick_rule_debits.filter(|d| !d.recovery.locations.is_empty()) {
         rows.recovery.serialize_starter_sites(state, &mut output)?;
     } else {
         output.serialize_field(
@@ -662,18 +677,7 @@ where
             )?;
             output.serialize_field("pending_factory_builds", &state.pending_factory_builds)?;
         }
-        if let Some(jobs) = tick_pending_recipe_jobs {
-            output.serialize_field(
-                "pending_recipe_jobs",
-                &tick_material_replay::PatchedRows {
-                    base: &state.pending_recipe_jobs,
-                    changes: jobs,
-                },
-            )?;
-        } else {
-            output.serialize_field("pending_recipe_jobs", &state.pending_recipe_jobs)?;
-        }
-        output.serialize_field("settled_recipe_job_ids", &state.settled_recipe_job_ids)?;
+        super::industrial_terminal::jobs(state, industrial, tick_pending_recipe_jobs, &mut output)?;
     }
     if let Some(overlay) = industry_overlay {
         overlay.serialize_construction_receipts(state, &mut output)?;
@@ -693,19 +697,20 @@ where
     if let Some(overlay) = industry_overlay {
         overlay.serialize_settlement_history(state, &mut output)?;
     } else {
-        output.serialize_field(
-            "next_industry_settlement_order",
-            &state.next_industry_settlement_order,
-        )?;
-        output.serialize_field(
-            "industry_settlement_orders",
-            &state.industry_settlement_orders,
-        )?;
+        super::industrial_terminal::orders(state, industrial, &mut output)?;
     }
     if let Some(overlay) = industry_overlay {
         overlay.serialize_terminal_receipts(state, &mut output)?;
     } else {
-        if !state.recipe_completion_receipts.is_empty() {
+        if let Some(rows) = industrial.filter(|rows| !rows.completed.is_empty()) {
+            output.serialize_field(
+                "recipe_completion_receipts",
+                &tick_material_replay::PatchedRows {
+                    base: &state.recipe_completion_receipts,
+                    changes: &rows.completed,
+                },
+            )?;
+        } else if !state.recipe_completion_receipts.is_empty() {
             output.serialize_field(
                 "recipe_completion_receipts",
                 &state.recipe_completion_receipts,
@@ -732,8 +737,13 @@ where
             .and_then(|builds| builds.stage)
             .or_else(|| tick_gameplay_policy.and_then(|fields| fields.stage));
         let completions = tick_material_replay.map_or(0, |r| r.industry.settlements.len() as u64);
-        if stage.is_some() || tick_recipe_fields.is_some() || completions != 0 {
+        if stage.is_some()
+            || tick_recipe_fields.is_some()
+            || completions != 0
+            || industrial.is_some()
+        {
             tick_factory_builds::serialize_progress(
+                industrial,
                 &state.industry_progress,
                 completions,
                 stage,

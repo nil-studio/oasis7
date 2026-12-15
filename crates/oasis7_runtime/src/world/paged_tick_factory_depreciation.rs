@@ -1085,3 +1085,23 @@ pub(super) mod native_build_fifo;
 #[cfg(test)]
 #[path = "paged_tick_factory_depreciation_tests.rs"]
 mod tests;
+
+pub(super) fn order_identity_conflict<C: FnMut() -> bool>(
+    factories: &FactoryRows<'_>,
+    owner: &str,
+    player: &str,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<bool, PagedActionError> {
+    let world = factories.base;
+    let mut meter = PaidIndustrialMeter {
+        world,
+        factories,
+        ctx,
+    };
+    world
+        .industrial_owner_identity_conflicts_with_meter(owner, player, &mut meter)
+        .map_err(|e| match e {
+            IndustrialMeterError::Fatal(e) => e,
+            IndustrialMeterError::Codec => invalid(),
+        })
+}

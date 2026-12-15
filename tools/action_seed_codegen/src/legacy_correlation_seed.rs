@@ -527,11 +527,13 @@ mod tests {
 
     #[test]
     fn actual_correlation_outlet_matches_source_emitter() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap();
-        produce(root, true).unwrap();
+        crate::run_on_cached_test_worker(|| {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .parent()
+                .unwrap()
+                .parent()
+                .unwrap();
+            produce(root, true).unwrap();
+        });
     }
 }

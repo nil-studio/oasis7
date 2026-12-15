@@ -26,6 +26,13 @@ impl PaidHeaderSyntax {
         Account::prepaid_control_bytes() + SLOTS * bounded_h2::unbuffered::HPACK_DYNAMIC_TABLE_BYTES
     }
 
+    #[cfg(test)]
+    pub(crate) fn table_balance(&self) -> (usize, usize) {
+        self.tables
+            .prepaid_remaining()
+            .expect("prepaid HPACK tables")
+    }
+
     pub(crate) fn retained_bytes() -> usize {
         mem::size_of::<Self>() + Self::table_bytes()
     }

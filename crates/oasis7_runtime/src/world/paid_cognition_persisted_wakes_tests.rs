@@ -122,16 +122,65 @@ fn native_persisted_authority_uses_latest_paid_sources_and_old_diagnostics() {
     // The ProofLedger binding is outside these Current graphs. Keep one
     // faithfully built and qualified graph per distinct pair of raw fields.
     run_graph(
+        &[Case::Valid, Case::ExplicitNull],
+        Some(Case::ExplicitNull),
+        false,
+    );
+}
+
+#[test]
+fn native_persisted_authority_rejects_stale_cancelled_foreign_and_wrong_parent_bindings() {
+    run_graph(
         &[
-            Case::Valid,
-            Case::ExplicitNull,
             Case::Stale,
             Case::Cancelled,
             Case::ForeignPool,
             Case::WrongSignedParent,
         ],
         Some(Case::ExplicitNull),
+        false,
     );
+}
+
+#[test]
+fn native_persisted_authority_validates_whole_proof_ledger_bindings() {
+    let graph = world(Case::Valid);
+    let memory = MemoryBudget::new(128 << 20, 0).unwrap();
+    let pages = pages(&memory);
+    let state = genesis(&graph.cognition, &pages).state;
+    let (parent, _) = signed_binding_for_state(
+        &memory,
+        state,
+        CognitionEnvelopeRefV1::new(&graph.cognition).unwrap(),
+    );
+    let roots = &parent.roots;
+    let family = qualify_cognition_current_state_v1(
+        roots,
+        &mut WorldFieldReadContextV1 {
+            root: &roots.state[0],
+            state: &pages,
+            values: ValueReadContext {
+                source: &pages,
+                memory: &memory,
+                class: MemoryClass::Ordinary,
+                io: &mut quota(),
+            },
+            key_work: &mut keys(),
+            semantic_bytes: 4096,
+            record_bytes: 128 << 10,
+            take_state_error: || None,
+            cancelled: || false,
+        },
+        &mut StateScanBudget {
+            nodes_remaining: 100_000,
+            read_bytes_remaining: 64 << 20,
+            leaves_remaining: 1000,
+        },
+        &mut read_work(),
+        &mut 1000,
+    )
+    .unwrap();
+    run_whole_proof_ledger_cases(&graph, &parent, &family, &pages, Case::Valid);
 }
 
 #[test]
@@ -139,20 +188,21 @@ fn native_persisted_authority_duplicate_and_malformed_binding_diagnostics() {
     run_graph(
         &[Case::Duplicate, Case::MalformedBinding],
         Some(Case::MalformedBinding),
+        false,
     );
 }
 
 #[test]
 fn native_persisted_authority_positional_scheduler_original() {
-    run_graph(&[Case::Positional], None);
+    run_graph(&[Case::Positional], None, false);
 }
 
 #[test]
 fn native_persisted_authority_in_flight_only_original() {
-    run_graph(&[Case::InFlightOnly], None);
+    run_graph(&[Case::InFlightOnly], None, true);
 }
 
-fn run_graph(cases: &[Case], alternate_binding: Option<Case>) {
+fn run_graph(cases: &[Case], alternate_binding: Option<Case>, include_whole_ledger: bool) {
     let graph = world(cases[0]);
     let memory = MemoryBudget::new(128 << 20, 0).unwrap();
     let pages = pages(&memory);
@@ -372,7 +422,7 @@ fn run_graph(cases: &[Case], alternate_binding: Option<Case>) {
             ));
         }
     }
-    if matches!(cases[0], Case::Valid | Case::InFlightOnly) {
+    if include_whole_ledger {
         run_whole_proof_ledger_cases(&graph, &parent, &family, &pages, cases[0]);
     }
 }

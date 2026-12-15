@@ -14,8 +14,16 @@ pub(super) struct Source<'a> {
 }
 impl<'a> Source<'a> {
     pub(super) fn new(t: &Transition<'a>, meter: &mut Meter<'_>) -> Result<Self> {
-        let n = t.prior.len();
-        meter.scan(n)?;
+        meter.scan(t.prior.len())?;
+        let mut n = 0;
+        for w in t.prior.iter().filter_map(|row| row.work.as_ref()) {
+            n = checked_sum(&[
+                n,
+                w.lots.len(),
+                w.roots.len(),
+                w.imported_lot_authorities.len(),
+            ])?;
+        }
         let fee = meter.reserve(product(tree::<&str, &IndustrialLotV1>(n)?, 3)?)?;
         let mut s = Self {
             base: t.read.rules.map(|r| &r.industrial_work),
@@ -99,24 +107,35 @@ impl<'a> Source<'a> {
                 if let Some(a) = self.authority(id, meter)? {
                     extra = checked_sum(&[extra, measure(a, meter.work)?])?;
                 }
-                // Fresh accepted roots have no parents until a binding is applied.
-                if let Some(work) = self.base {
-                    for root in work.roots.values() {
-                        meter.lookup(work.dispositions.len(), root.root_ref.id.len())?;
-                        if work
-                            .dispositions
-                            .get(&root.root_ref.id)
-                            .is_some_and(|d| d.disposition == IndustrialDispositionV1::Terminate)
-                        {
-                            continue;
-                        }
-                        meter.scan(root.slots.len())?;
-                        for slot in root.slots.values().filter(|s| !s.consumed) {
-                            for parent in &slot.parents {
-                                let bytes = measure(&parent.lot_ref, meter.work)?;
-                                meter.charge(1, bytes)?;
-                                prefix.bound |= parent.lot_ref == *lot_ref;
-                            }
+                let retained = self
+                    .base
+                    .into_iter()
+                    .flat_map(|w| w.roots.iter().map(|(k, v)| (k.as_str(), v, false)));
+                let staged = self.roots.iter().map(|(k, v)| (*k, *v, true));
+                for (k, root, updated) in retained.chain(staged) {
+                    meter.lookup(self.roots.len(), k.len())?;
+                    if !updated && self.roots.contains_key(k) {
+                        continue;
+                    }
+                    let key = &root.root_ref.id;
+                    meter.lookup(self.base.map_or(0, |w| w.dispositions.len()), key.len())?;
+                    let mut disposition = self.base.and_then(|w| w.dispositions.get(key));
+                    meter.scan(t.prior.len())?;
+                    for w in t.prior.iter().filter_map(|r| r.work.as_ref()) {
+                        meter.lookup(w.dispositions.len(), key.len())?;
+                        disposition = w.dispositions.get(key).or(disposition);
+                    }
+                    if disposition
+                        .is_some_and(|d| d.disposition == IndustrialDispositionV1::Terminate)
+                    {
+                        continue;
+                    }
+                    meter.scan(root.slots.len())?;
+                    for slot in root.slots.values().filter(|s| !s.consumed) {
+                        for parent in &slot.parents {
+                            let bytes = measure(&parent.lot_ref, meter.work)?;
+                            meter.charge(1, bytes)?;
+                            prefix.bound |= parent.lot_ref == *lot_ref;
                         }
                     }
                 }
@@ -149,7 +168,16 @@ impl<'a> Source<'a> {
                 if let Some(factory) = &t.factory {
                     extra = measure(factory, meter.work)?;
                 }
-                if let Some(p) = state.recipe_profiles.get(recipe_id) {
+                prefix.stage = Some(t.stage);
+                prefix.industry = Some(t.industry);
+                meter.lookup(t.industry.recipes.len(), recipe_id.len())?;
+                if let Some(p) = t
+                    .industry
+                    .recipes
+                    .get(recipe_id)
+                    .map(|r| &*r.0)
+                    .or_else(|| state.recipe_profiles.get(recipe_id))
+                {
                     extra = checked_sum(&[extra, measure(p, meter.work)?])?;
                 }
                 let _plan = meter.reserve(64 << 10)?;
@@ -158,7 +186,14 @@ impl<'a> Source<'a> {
                     extra = checked_sum(&[extra, measure(&plan, meter.work)?])?;
                     for output in &plan.produce {
                         meter.lookup(state.product_profiles.len(), output.kind.len())?;
-                        if let Some(profile) = state.product_profiles.get(&output.kind) {
+                        meter.lookup(t.industry.products.len(), output.kind.len())?;
+                        if let Some(profile) = t
+                            .industry
+                            .products
+                            .get(&output.kind)
+                            .map(|r| &*r.0)
+                            .or_else(|| state.product_profiles.get(&output.kind))
+                        {
                             extra = checked_sum(&[
                                 extra,
                                 measure(profile, meter.work)?,

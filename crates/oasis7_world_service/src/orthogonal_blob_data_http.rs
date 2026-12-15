@@ -173,6 +173,10 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         self.get.prepare_native_resume(input, sign)
     }
 
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn returned_header_peaks(&self) -> [usize; 8] {
+        self.get.returned_header_peaks()
+    }
     #[cfg(test)]
     pub(crate) fn active_headers(&self) -> usize {
         self.get.active_headers()

@@ -809,28 +809,25 @@ fn runtime_network_replication_gap_sync_fetch_commit_cache_still_enforces_lane_a
     let request = signed_fetch_commit_request_for_test(world_id, 7, 126);
     endpoint.remember_validated_fetch_commit_success(
         &request,
-        &super::replication::FetchCommitResponse {
-            found: true,
-            message: Some(super::replication::GossipReplicationMessage {
-                version: 1,
+        &super::replication::GossipReplicationMessage {
+            version: 1,
+            world_id: world_id.to_string(),
+            node_id: "node-a".to_string(),
+            record: oasis7_distfs::FileReplicationRecord {
                 world_id: world_id.to_string(),
-                node_id: "node-a".to_string(),
-                record: oasis7_distfs::FileReplicationRecord {
-                    world_id: world_id.to_string(),
-                    writer_id: "writer-a".to_string(),
-                    writer_epoch: 1,
-                    sequence: 1,
-                    path: "consensus/commits/00000000000000000007.json".to_string(),
-                    content_hash: "hash-7".to_string(),
-                    size_bytes: 7,
-                    updated_at_ms: 7,
-                },
-                payload: b"payload".to_vec(),
-                public_key_hex: None,
-                signature_hex: None,
-            }),
-            lineage_envelope: None,
+                writer_id: "writer-a".to_string(),
+                writer_epoch: 1,
+                sequence: 1,
+                path: "consensus/commits/00000000000000000007.json".to_string(),
+                content_hash: "hash-7".to_string(),
+                size_bytes: 7,
+                updated_at_ms: 7,
+            },
+            payload: b"payload".to_vec(),
+            public_key_hex: None,
+            signature_hex: None,
         },
+        None,
     );
 
     let result = endpoint.request_fetch_commit_for_gap_sync(&request);

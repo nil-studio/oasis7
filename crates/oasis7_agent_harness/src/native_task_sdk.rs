@@ -136,11 +136,81 @@ impl NativeTaskHost for SdkNativeTaskHost {
             )?
             .map(|observed| lifecycle_state(observed.disposition)))
     }
+    fn observe_goal_snapshot(
+        &self,
+        operation: &str,
+    ) -> Result<
+        Option<(
+            NativeTaskContext,
+            oasis7_game_client::task_lifecycle::ObservationBaseline,
+        )>,
+        String,
+    > {
+        let observed =
+            oasis7_game_client::task_lifecycle::read_lock_free_goal_snapshot(&self.client)?;
+        if observed.baseline.fence != self.initial_fence()? {
+            return Err("task fence differs from immutable native run binding".into());
+        }
+        let s = &observed.snapshot;
+        let ctx = NativeTaskContext {
+            operation: operation.into(),
+            fence: observed.baseline.fence.clone(),
+            valid_until_tick: u64::MAX,
+            model_context: json!({
+                "goal": {"revision": s.control.active_goal_revision, "content": s.active_goal.owner_proof.request.content},
+                "actor_observation_schema": s.actor_observation_schema,
+                "actor_observation": s.actor_observation,
+                "capability_catalog": s.provider_authority.as_ref().map(|a| &a.capability_catalog),
+                "native_authority": s.native_authority,
+                "authority_mode": s.authority_mode()?,
+                "read_commit": s.read_commit,
+                "task_fence": observed.baseline.fence,
+                "lock_free_observation": true,
+            }),
+        };
+        Ok(Some((ctx, observed.baseline)))
+    }
     fn prepare(&self, operation: &str) -> Result<NativeTaskContext, String> {
         match self.prepare_observed(operation)? {
             NativeTaskPreparation::Ready(context) => Ok(*context),
-            NativeTaskPreparation::Blocked(_) => {
+            NativeTaskPreparation::Blocked(_) | NativeTaskPreparation::ReplanRequired(_) => {
                 Err("context prefix has not committed; retain original operation and lookup".into())
+            }
+        }
+    }
+    fn acquire_write_context(
+        &self,
+        operation: &str,
+        baseline: Option<&oasis7_game_client::task_lifecycle::ObservationBaseline>,
+    ) -> Result<NativeTaskPreparation, String> {
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64);
+        use oasis7_game_client::task_lifecycle::WriteContextAcquisition;
+        match oasis7_game_client::task_lifecycle::acquire_write_context_checked(
+            &self.client,
+            operation,
+            baseline,
+            now_ms,
+        )? {
+            WriteContextAcquisition::Acquired { .. } => self.prepare_observed(operation),
+            WriteContextAcquisition::ReplanRequired {
+                reasons,
+                expected,
+                current,
+                ..
+            } => Ok(NativeTaskPreparation::ReplanRequired(json!({
+                "status": "replan_required", "reasons": reasons, "expected": expected, "current": current,
+            }))),
+            WriteContextAcquisition::RecoveryRequired { response, .. } => {
+                Ok(NativeTaskPreparation::Blocked(
+                    response
+                        .as_deref()
+                        .map_or(NativeTaskRecovery::Pending, state),
+                ))
+            }
+            WriteContextAcquisition::Rejected { .. } => {
+                Ok(NativeTaskPreparation::Blocked(NativeTaskRecovery::Rejected))
             }
         }
     }
@@ -257,7 +327,8 @@ impl NativeTaskHost for SdkNativeTaskHost {
                     &context.fence,
                     context.valid_until_tick,
                     &oasis7_game_client::bounded_wait::BoundedWaitConfig {
-                        valid_until_tick: Some(context.valid_until_tick),
+                        valid_until_tick: (context.valid_until_tick != u64::MAX)
+                            .then_some(context.valid_until_tick),
                         ..oasis7_game_client::bounded_wait::BoundedWaitConfig::default()
                     },
                     &mut oasis7_game_client::bounded_wait::StdWaitClock::new(),
