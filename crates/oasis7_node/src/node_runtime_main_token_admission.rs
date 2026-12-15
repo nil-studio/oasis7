@@ -420,6 +420,21 @@ mod tests {
         ));
         assert!(work.bytes_remaining < allowance().bytes_remaining);
         assert_eq!(pool.used(), original.reserved_bytes());
+
+        // Exhaust the same decode one byte before the body classification.
+        let mut short = allowance();
+        short.bytes_remaining -= work.bytes_remaining + 1;
+        assert!(matches!(
+            runtime.qualify_paid_main_token_v1(&original, &mut short, &mut || false),
+            Err(QualificationError::Decode(DecodeError::Work))
+        ));
+        assert_eq!(pool.used(), original.reserved_bytes());
+        assert!(matches!(
+            runtime.qualify_paid_main_token_v1(&original, &mut allowance(), &mut || true),
+            Err(QualificationError::Decode(DecodeError::Cancelled))
+        ));
+        assert_eq!(pool.used(), original.reserved_bytes());
+        assert_eq!(original.as_slice(), bytes.as_slice());
         drop(original);
         assert_eq!(pool.used(), 0);
     }
