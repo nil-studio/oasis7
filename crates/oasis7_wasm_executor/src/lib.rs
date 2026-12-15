@@ -590,7 +590,7 @@ impl WasmExecutor {
         }
     }
 
-    #[cfg_attr(not(feature = "wasmtime"), allow(dead_code))]
+    #[cfg(any(test, feature = "wasmtime"))]
     fn validate_request_limits(
         &self,
         request: &ModuleCallRequest,
@@ -620,7 +620,6 @@ impl WasmExecutor {
         Ok(())
     }
 
-    #[allow(dead_code)]
     fn validate_output_limits(
         &self,
         request: &ModuleCallRequest,

@@ -136,7 +136,6 @@ fn regex_v2_diagnostic_exact_credit_late_drop_and_no_body_read_on_short_credit()
             assert_eq!(diagnostic.probe(), 0);
             assert_eq!(diagnostic.detail(), detail);
             assert_eq!(pool.used.get(), required);
-            drop(input);
             drop(bytes);
             assert_eq!(diagnostic.detail(), detail);
             drop(diagnostic);

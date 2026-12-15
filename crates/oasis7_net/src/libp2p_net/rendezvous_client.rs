@@ -116,7 +116,7 @@ impl Behaviour {
         Ok(req_id)
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub(super) fn unregister(&mut self, namespace: Namespace, rendezvous_node: PeerId) {
         self.registered_namespaces
             .retain(|(rz_node, ns), _| !(rz_node == &rendezvous_node && ns == &namespace));
@@ -125,7 +125,7 @@ impl Behaviour {
             .send_request(&rendezvous_node, Message::Unregister(namespace));
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub(super) fn discover(
         &mut self,
         namespace: Option<Namespace>,

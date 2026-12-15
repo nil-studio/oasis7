@@ -18,7 +18,6 @@ use oasis7_runtime::{
     CommitPreparationRequest, ParentCommitView, PreparedRuntimeCommit, World, WorldEvent,
 };
 use std::sync::atomic::AtomicBool;
-#[allow(dead_code)]
 #[path = "support/incremental_agent_event.rs"]
 mod agent_fixture;
 use agent_fixture::{Directory, logical as logical_io, physical as physical_io};

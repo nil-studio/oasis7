@@ -12,7 +12,6 @@ use oasis7_runtime::{
     WorldState, incremental_field_member::*, incremental_field_read::*,
     incremental_main_token_policy_records::*,
 };
-#[allow(dead_code)]
 #[path = "support/incremental_inventory_fixture.rs"]
 mod fixture;
 use fixture::{Directory, logical};

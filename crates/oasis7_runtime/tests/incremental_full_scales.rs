@@ -1,10 +1,8 @@
 //! Original large-scale contracts, independent from the required behavior harnesses.
 #![cfg(all(unix, not(target_arch = "wasm32"), feature = "test_tier_full"))]
 
-#[allow(dead_code)]
 #[path = "support/incremental_inventory_fixture.rs"]
 mod fixture;
-#[allow(dead_code)]
 #[path = "support/incremental_cognition_fixture.rs"]
 mod incremental_cognition_fixture;
 #[path = "support/incremental_cognition_scaling.rs"]
@@ -23,21 +21,17 @@ mod incremental_module_state_step;
 mod incremental_runtime_effect_fixture;
 #[path = "support/incremental_runtime_effect_scaling.rs"]
 mod incremental_runtime_effect_scaling;
-#[allow(dead_code, unused_imports)]
 #[path = "support/incremental_runtime_scheduler_fixture.rs"]
 mod scheduler_fixture;
 #[path = "support/incremental_runtime_scheduler_scaling.rs"]
 mod scheduler_scaling;
-#[allow(dead_code)]
 #[path = "support/incremental_agent_event.rs"]
 mod support;
 
-#[allow(dead_code, unused_imports)]
 #[path = "support/incremental_agent_authority_scale_fixture.rs"]
 mod agent_authority_scale_fixture;
 #[path = "support/incremental_agent_authority_scaling.rs"]
 mod agent_authority_scaling;
-#[allow(dead_code, unused_imports)]
 #[path = "support/incremental_governance_scale_fixture.rs"]
 mod governance_scale_fixture;
 #[path = "support/incremental_governance_scaling.rs"]

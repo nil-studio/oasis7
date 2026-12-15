@@ -15,7 +15,6 @@ use oasis7_runtime::{
 #[cfg(feature = "test_tier_full")]
 #[path = "support/incremental_factory_authority_carriers.rs"]
 mod carriers;
-#[allow(dead_code)]
 #[path = "support/incremental_inventory_fixture.rs"]
 mod fixture;
 #[cfg(feature = "test_tier_full")]

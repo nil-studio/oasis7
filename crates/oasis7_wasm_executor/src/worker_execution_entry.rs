@@ -14,7 +14,7 @@ pub struct WasmExecutionUsageV1 {
     pub output_bytes: u64,
 }
 impl WasmExecutor {
-    #[cfg_attr(not(feature = "wasmtime"), allow(dead_code))]
+    #[cfg(any(test, feature = "wasmtime"))]
     pub(super) fn requested_fuel(&self, request: &ModuleCallRequest) -> u64 {
         if request.limits.max_gas == 0 {
             self.config.max_fuel

@@ -1,4 +1,5 @@
 #![cfg(all(unix, not(target_arch = "wasm32")))]
+#![allow(dead_code)]
 
 use oasis7_distfs::incremental_page_store::{IncrementalPageStore, PageIoBudget};
 use oasis7_formal_protocol::{

@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use oasis7_distfs::incremental_page_store::{PageIoBudget, PageStoreError};
 use oasis7_formal_protocol::incremental_value::ValueTreeError;
 
