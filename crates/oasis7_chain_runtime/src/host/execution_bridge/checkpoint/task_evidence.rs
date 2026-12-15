@@ -292,7 +292,7 @@ fn live_results(
         .world_service_results
         .values()
     {
-        let result: CanonicalIntentResultV1 = serde_json::from_value(value.clone())
+        let result: CanonicalIntentResultV1 = serde::Deserialize::deserialize(value)
             .map_err(|_| "invalid canonical task retention result")?;
         if current_task_receipt(world, &result) {
             let results = selected.entry(result.committed_height).or_default();
@@ -322,7 +322,7 @@ fn live_results(
             *height,
             correlation::validate_result,
         )? {
-            let result: CanonicalIntentResultV1 = serde_json::from_value(value.clone())
+            let result: CanonicalIntentResultV1 = serde::Deserialize::deserialize(value)
                 .map_err(|_| "invalid historical task retention result")?;
             if result.committed_height != *height || !current_task_receipt(world, &result) {
                 continue;
@@ -332,7 +332,7 @@ fn live_results(
                 .world_service_results
                 .get(key)
             {
-                serde_json::from_value(hot.clone()).map_err(|_| "invalid current task receipt")?
+                serde::Deserialize::deserialize(hot).map_err(|_| "invalid current task receipt")?
             } else {
                 world
                     .read_retained_world_service_result(key)
