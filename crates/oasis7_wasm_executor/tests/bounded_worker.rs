@@ -537,6 +537,8 @@ fn typed_work_rejection_does_not_construct_unadmitted_diagnostics() {
     feature = "wasmtime"
 ))]
 mod baseline {
+    mod child_probe;
+    use child_probe::ChildProbe;
     #[cfg(all(
         target_pointer_width = "64",
         any(target_env = "gnu", target_env = "musl")
@@ -738,20 +740,11 @@ mod baseline {
     }
 
     impl ProcessSamples {
-        fn observe(&mut self, started: Instant) {
+        fn observe(&mut self, started: Instant, probe: &ChildProbe) {
             self.polls += 1;
-            // Only observe children of this exact test thread. This polling
-            // probe is deliberately separate from the latency benchmark.
-            let Ok(children) = std::fs::read_to_string("/proc/thread-self/children") else {
+            let Some(pid) = probe.find(self.child_pid) else {
                 return;
             };
-            let mut pids = children.split_whitespace();
-            let Some(pid) = pids.next().and_then(|pid| pid.parse::<u32>().ok()) else {
-                return;
-            };
-            if pids.next().is_some() {
-                return;
-            }
             if self.child_pid.is_some_and(|previous| previous != pid) {
                 self.missing_status += 1;
                 return;
@@ -854,14 +847,16 @@ mod baseline {
         worker.verify_native_protocol_v1(&request).unwrap();
         let iterations = if cfg!(debug_assertions) { 2 } else { 16 };
         let executable_digest = fixture_sha256(&sealed);
+        let probe = ChildProbe::new(&sealed);
         eprintln!(
-            "bounded_worker_observation_environment_v1 os={} arch={} debug_assertions={} executable_sha256={} wasm_hash={} input_bytes={} fixture=true",
+            "bounded_worker_observation_environment_v1 os={} arch={} debug_assertions={} executable_sha256={} wasm_hash={} input_bytes={} fixture=true child_lookup={}",
             std::env::consts::OS,
             std::env::consts::ARCH,
             cfg!(debug_assertions),
             executable_digest,
             request.wasm_hash,
             request.input.len(),
+            probe.source(),
         );
         let input_sizes: &[usize] = if cfg!(debug_assertions) {
             &[4096]
@@ -883,6 +878,7 @@ mod baseline {
                     calls: 0,
                 };
                 let mut samples = ProcessSamples::default();
+                let mut request_started = false;
                 let mut diagnostic_work_visits = 0_u64;
                 let mut diagnostic_work_bytes = 0_u64;
                 let started = Instant::now();
@@ -890,11 +886,15 @@ mod baseline {
                     .call_to_typed_with_work_v1(
                         &request,
                         &mut sink,
-                        &mut || {
-                            samples.observe(started);
-                            false
-                        },
+                        &mut || false,
                         &mut |visits, bytes| {
+                            // Only sample worker polls, never the initial
+                            // admission or per-write cancellation checks.
+                            if visits == 1 && bytes > 0 {
+                                request_started = true;
+                            } else if visits == 1 && request_started {
+                                samples.observe(started, &probe);
+                            }
                             diagnostic_work_visits =
                                 diagnostic_work_visits.checked_add(visits).unwrap();
                             diagnostic_work_bytes =
