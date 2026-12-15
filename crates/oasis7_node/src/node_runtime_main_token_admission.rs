@@ -393,6 +393,38 @@ mod tests {
     }
 
     #[test]
+    fn direct_scheduler_decodes_but_cannot_qualify_as_main_token() {
+        use oasis7_client_api::{
+            action_seed::ActionSeedDecode, consensus_action_wire::NativeCatalogEnvelopeV1,
+            legacy_world_service::WorldServicePayloadV1, world_service::SubmitIntentRequest,
+        };
+        let mut request = SubmitIntentRequest::<WorldServicePayloadV1>::minimal_seed_fixture();
+        request.signed_payload =
+            WorldServicePayloadV1::Scheduler(ActionSeedDecode::minimal_seed_fixture());
+        let envelope = NativeCatalogEnvelopeV1 {
+            version: 1,
+            gameplay_submission_origin: None,
+            auth: None,
+            body: ConsensusActionPayloadBody::WorldServiceIntent { request },
+        };
+        let bytes = encode_canonical_cbor(&envelope).unwrap();
+        let pool = MemoryBudget::new(16 << 20, 0).unwrap();
+        let runtime = NodeRuntime::new_with_memory_budget(fixture().1, pool.clone());
+        let original = raw(&bytes, &pool);
+        let mut work = allowance();
+        assert!(matches!(
+            runtime.qualify_paid_main_token_v1(&original, &mut work, &mut || false),
+            Err(QualificationError::Work(WorkError::Invalid(
+                "Main Token runtime body required"
+            )))
+        ));
+        assert!(work.bytes_remaining < allowance().bytes_remaining);
+        assert_eq!(pool.used(), original.reserved_bytes());
+        drop(original);
+        assert_eq!(pool.used(), 0);
+    }
+
+    #[test]
     fn strict_proof_policy_qualification_uses_the_original_pool_and_refunds() {
         let (bytes, config) = fixture();
         let pool = MemoryBudget::new(16 << 20, 0).unwrap();
