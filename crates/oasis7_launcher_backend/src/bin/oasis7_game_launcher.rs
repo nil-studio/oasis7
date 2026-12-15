@@ -202,6 +202,7 @@ struct CliOptions {
     agent_provider_profile: String,
     agent_execution_lane: ProviderExecutionMode,
     open_browser: bool,
+    managed_local: bool,
     chain_enabled: bool,
     chain_status_bind: String,
     chain_execution_world_dir: Option<PathBuf>,
@@ -263,6 +264,7 @@ impl Default for CliOptions {
             agent_provider_profile: DEFAULT_AGENT_PROVIDER_PROFILE.to_string(),
             agent_execution_lane: ProviderExecutionMode::HeadlessAgent,
             open_browser: true,
+            managed_local: false,
             chain_enabled: true,
             chain_status_bind: DEFAULT_CHAIN_STATUS_BIND.to_string(),
             chain_execution_world_dir: None,
@@ -328,7 +330,7 @@ fn main() {
         return;
     }
 
-    let options = match parse_options(raw_args.iter().map(|arg| arg.as_str())) {
+    let options = match local_stack::launch_options(&raw_args) {
         Ok(options) => options,
         Err(err) => {
             error!(trace_session_id = %trace_session_id, error = %err, "failed to parse game launcher options");
