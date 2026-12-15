@@ -95,3 +95,33 @@ impl<R> PagedActionWorld<R> {
         })
     }
 }
+
+impl<R> PagedActionWorld<R> {
+    /// Authenticate a redelivery with the same retained state that advanced
+    /// the durable watermark. The Host must still compare the physical bytes.
+    // dark: #8601
+    pub fn authenticate_stage_s1_redelivery<'wire, C: FnMut() -> bool>(
+        &self,
+        writer: &QualifiedIntentAppend<'_>,
+        wire: &'wire [u8],
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<
+        (
+            crate::stage_s1::host_contract::VerifiedIntent<'wire>,
+            oasis7_proto::orthogonal_intent::BlobRefList,
+        ),
+        crate::stage_s1::host_contract::HostAdmissionError,
+    > {
+        if self.state().roots.height != writer.tip().tick()
+            || !self.state().memory.same_pool(ctx.memory_budget())
+        {
+            return Err(crate::stage_s1::host_contract::HostAdmissionError::RecoveryRequired);
+        }
+        crate::stage_s1::intent_wire::authenticate_gameplay_wire(
+            &self.state().world,
+            writer,
+            wire,
+            ctx,
+        )
+    }
+}

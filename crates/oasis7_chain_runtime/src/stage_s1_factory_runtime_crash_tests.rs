@@ -1,0 +1,299 @@
+//! Real paged Runtime, independent physical page sessions and a killed writer.
+use super::*;
+use crate::stage_s1_intent_classification::factory_runtime::{FactoryHost, FactoryPages};
+use oasis7_formal_protocol::incremental_execution::TransactionLimits;
+use oasis7_runtime::stage_s1_batch::FactoryProfile;
+use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
+
+const MODE: &str = "OASIS7_INDEXED_FACTORY_CHILD";
+const MAX: usize = 8 << 20;
+
+#[test]
+fn indexed_group_survives_sigkill_before_host_reply() {
+    if let Some(mode) = std::env::var_os(MODE) {
+        return run(
+            &PathBuf::from(std::env::var_os(DIRECTORY).unwrap()),
+            mode == "commit",
+        );
+    }
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let name = format!("o7-indexed-{}-{nonce}", std::process::id());
+    let dir = CaseDirectory(std::env::temp_dir().join(name));
+    fs::create_dir(&dir.0).unwrap();
+    let test = format!(
+        "{}::indexed_group_survives_sigkill_before_host_reply",
+        module_path!().split_once("::").unwrap().1
+    );
+    let spawn = |mode: &str| {
+        KillOnDrop(
+            Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", &test, "--nocapture"])
+                .env(MODE, mode)
+                .env(DIRECTORY, &dir.0)
+                .spawn()
+                .unwrap(),
+        )
+    };
+    let mut writer = spawn("commit");
+    let deadline = Instant::now() + Duration::from_secs(90);
+    while !dir.0.join("durable").exists() {
+        assert!(
+            writer.0.try_wait().unwrap().is_none(),
+            "writer exited before durable cut"
+        );
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(25));
+    }
+    assert_eq!(
+        fs::read(dir.0.join("durable")).unwrap(),
+        writer.0.id().to_le_bytes()
+    );
+    assert!(!dir.0.join("reply").exists());
+    writer.0.kill().unwrap();
+    assert_eq!(writer.0.wait().unwrap().signal(), Some(9));
+    let wal = dir.0.join(WRITER_DIRECTORY).join("wal");
+    let before = wal_bytes(&wal);
+    assert!(!before.is_empty());
+    let mut reader = spawn("recover");
+    assert_ne!(reader.0.id(), writer.0.id());
+    assert!(reader.0.wait().unwrap().success());
+    assert_eq!(
+        fs::read(dir.0.join("reply")).unwrap(),
+        fs::read(dir.0.join("expected")).unwrap()
+    );
+    assert_eq!(before, wal_bytes(&wal));
+}
+
+fn run(dir: &Path, commit: bool) {
+    let snapshot = dir.join("genesis");
+    let journal = dir.join("journal");
+    let world = if commit {
+        let world = initial_world(true);
+        serde_cbor::to_writer(fs::File::create(snapshot).unwrap(), &world.snapshot()).unwrap();
+        serde_cbor::to_writer(fs::File::create(journal).unwrap(), world.journal()).unwrap();
+        world
+    } else {
+        Box::new(
+            oasis7_runtime_host::world::from_snapshot(
+                serde_cbor::from_reader(fs::File::open(snapshot).unwrap()).unwrap(),
+                serde_cbor::from_reader(fs::File::open(journal).unwrap()).unwrap(),
+            )
+            .unwrap(),
+        )
+    };
+    let manifest = world.chain_resource_manifest();
+    let id = world_wire_id(&manifest.world_id, manifest.genesis_ref.as_deref().unwrap());
+    let (certificate, mut request) = group_tail::sign_original(id, true);
+    let session = SigningKey::from_bytes(&[90; 32]);
+    let mut prelude = request.clone();
+    prelude.max_tick_expiry = 0;
+    prelude.sign(&session).unwrap();
+    let prelude = prelude.encode().unwrap();
+    request.client_seq = 2;
+    request.sign(&session).unwrap();
+    let first = request.encode().unwrap();
+    // The missing blueprint expires before the paid group at tick two.
+    let mut expired = request.clone();
+    expired.client_seq = 3;
+    expired.max_tick_expiry = 1;
+    expired
+        .blob_refs
+        .push(oasis7_proto::orthogonal_intent::BlobRef {
+            cid: [7; 32],
+            byte_len: 20,
+            kind: oasis7_proto::orthogonal_intent::BlobKind::Blueprint,
+        })
+        .unwrap();
+    expired.sign(&SigningKey::from_bytes(&[90; 32])).unwrap();
+    request.client_seq = 4;
+    request.action.action_id = ACTION_BUILD_ASSEMBLER_MK1.into();
+    request.sign(&session).unwrap();
+    let group = [first, expired.encode().unwrap(), request.encode().unwrap()];
+    let wires = group.each_ref().map(Vec::as_slice);
+    let initial = world.snapshot();
+    let ledger = MaterialLedgerId::agent(BUILDER);
+    let electricity = world
+        .agent_resource_balance(BUILDER, ResourceKind::Electricity)
+        .unwrap();
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let mut values = ValueIoBudget {
+        nodes_remaining: 100_000,
+        read_bytes_remaining: 256 << 20,
+        write_bytes_remaining: 256 << 20,
+    };
+    let mut ctx = ControlPageContext::new(
+        &memory,
+        &mut values,
+        CanonicalCborWorkV1 {
+            visits_remaining: 100_000_000,
+            bytes_remaining: 1 << 30,
+            max_depth: 64,
+            max_map_keys: 256,
+            max_key_bytes: 4096,
+        },
+        1_000_000,
+        no_stop,
+    )
+    .unwrap();
+    let page_dir = dir.join("pages");
+    let store = if commit {
+        IncrementalPageStore::create(&page_dir, memory.clone(), PageCompression::Raw)
+    } else {
+        IncrementalPageStore::open(
+            &page_dir,
+            memory.clone(),
+            PageCompression::Raw,
+            MemoryClass::Ordinary,
+        )
+    }
+    .unwrap();
+    // Include both the immutable trie and the physical pack recipe checks.
+    let allowance = PageIoBudget {
+        reads_remaining: 500_000,
+        read_bytes_remaining: 1 << 30,
+        writes_remaining: 100_000,
+        write_bytes_remaining: 256 << 20,
+    };
+    let pages = FactoryPages {
+        store: Arc::new(store),
+        reads: allowance.clone(),
+        writes: allowance,
+    };
+    let root = dir.join(WRITER_DIRECTORY);
+    let lock = LocalFlockSequencer::acquire(&root).unwrap();
+    let wal = root.join("wal");
+    let cancelled = AtomicBool::new(false);
+    let limits = StageS1OriginalLimits {
+        payload_bytes: MAX,
+        metadata_bytes: MAX,
+        event_bytes: MAX,
+    };
+    let profile = || FactoryProfile {
+        transaction: TransactionLimits {
+            max_reads: 4096,
+            max_writes: 1024,
+            max_facts: 64,
+            max_pending_node_bytes: 16 << 20,
+        },
+        original: limits,
+        maximum_owned: MAX,
+        executable: WorkerExecutableV1::FixturePath(Path::new("no-build-rule-module")),
+        worker: WorkerLimitsV1 {
+            address_space_bytes: MAX as u64,
+            max_request_bytes: MAX as u64,
+            max_output_bytes: MAX as u64,
+            wall_time_ms: 1000,
+        },
+        cancelled: &cancelled,
+    };
+    let mut work = AnchorRecoveryWork {
+        metadata_ops: 4096,
+        frames: 32,
+        bytes: 32 << 20,
+    };
+    let mut host = if commit {
+        FactoryHost::create(&wal, &lock, world, pages, &mut ctx).unwrap()
+    } else {
+        let host =
+            FactoryHost::recover(&wal, &lock, world, pages, &mut work, profile, &mut ctx).unwrap();
+        assert_eq!(
+            work.frames, 30,
+            "one recovery pass over two physical frames"
+        );
+        host
+    };
+    let inspect = |host: &FactoryHost<'_>, ctx: &mut ControlPageContext<'_, _>| {
+        let view = host.runtime.snapshot(ctx, MAX).unwrap();
+        let state = &view.state;
+        assert_eq!(host.runtime.roots().height, 2);
+        assert_eq!(state.time, initial.state.time + 2);
+        assert_eq!(
+            state.agents[BUILDER]
+                .state
+                .resources
+                .get(ResourceKind::Electricity),
+            electricity - 20
+        );
+        let mut remaining = initial.state.material_ledgers[&ledger].clone();
+        let mut spend = 20;
+        let mut sites = Vec::new();
+        for job in state.pending_factory_builds.values() {
+            sites.push(job.site_id.as_str());
+            for stack in &job.spec.build_cost {
+                *remaining.get_mut(&stack.kind).unwrap() -= stack.amount;
+                spend += stack.amount;
+            }
+        }
+        assert_eq!(sites, ["site-smelter", "site-assembler"]);
+        for (kind, amount) in remaining {
+            assert_eq!(
+                state.material_ledgers[&ledger]
+                    .get(&kind)
+                    .copied()
+                    .unwrap_or_default(),
+                amount
+            );
+        }
+        let row = view
+            .capability_revocation_state
+            .session_delegations
+            .row(request.actor_id)
+            .unwrap();
+        assert_eq!(row.cumulative_quota_spend, spend as u64);
+        (
+            ctx.root_digest(host.runtime.roots()).unwrap(),
+            serde_cbor::to_vec(&*view).unwrap(),
+        )
+    };
+    if commit {
+        let scope =
+            VerifiedAssetScope::create_new(LocalCasStore::new(dir.join("cas")), &memory, id)
+                .unwrap();
+        let setup = host
+            .commit(
+                &[SessionAuthorityOriginal::Register(&certificate.encode())],
+                &[&prelude],
+                &scope,
+                profile(),
+                &mut ctx,
+            )
+            .unwrap();
+        assert_eq!(setup[0].outcome_code, 1);
+        let receipts = host
+            .commit(&[], &wires, &scope, profile(), &mut ctx)
+            .unwrap();
+        assert_eq!(receipts.len(), 3);
+        assert_eq!(receipts[1].outcome_code, 1);
+        for (i, r) in receipts.iter().enumerate() {
+            assert_eq!(r.client_seq.get(), i as u64 + 2);
+            assert_eq!(r.commit_tick.get(), 2);
+        }
+        // Test oracle only. Neither the recovery nor classification path
+        // reads this file. No client response has been published.
+        fs::write(
+            dir.join("expected"),
+            serde_cbor::to_vec(&(&*receipts, inspect(&host, &mut ctx))).unwrap(),
+        )
+        .unwrap();
+        wait_for_kill(dir);
+    }
+    let before = inspect(&host, &mut ctx);
+    for _ in 0..2 {
+        let replies = wires.map(|wire| host.redeliver(wire, &mut work, limits, &mut ctx).unwrap());
+        assert_eq!(before, inspect(&host, &mut ctx));
+        fs::write(
+            dir.join("reply"),
+            serde_cbor::to_vec(&(replies, &before)).unwrap(),
+        )
+        .unwrap();
+    }
+    request.max_tick_expiry += 1;
+    request.sign(&SigningKey::from_bytes(&[90; 32])).unwrap();
+    assert!(
+        host.redeliver(&request.encode().unwrap(), &mut work, limits, &mut ctx)
+            .is_err()
+    );
+}
