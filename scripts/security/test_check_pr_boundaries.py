@@ -2401,6 +2401,134 @@ class CiControlPlaneLockTests(unittest.TestCase):
         self.assertNotEqual(res_cjk.returncode, 0)
         self.assertIn("PR title must be written in English", res_cjk.stderr)
 
+    def test_7_surface4_dual_write_pin_and_new_crate_sync_exemptions_and_negative_guards(self) -> None:
+        import hashlib
+        import json as _json
+
+        base_proto = "pub fn proto_v1() {}\n"
+        base_proto_sha = hashlib.sha256(base_proto.encode("utf-8")).hexdigest()
+        seed_scope = {
+            "ordinary_fast_support_contracts": [
+                {
+                    "source": "crates/oasis7_proto/src/lib.rs",
+                    "callers": {"crates/oasis7_proto/src/lib.rs": base_proto_sha},
+                    "tests": ["proto_smoke"],
+                }
+            ],
+            "package_capabilities": {"oasis7_proto": {"ordinary_package": True}},
+            "workspace_members": {"oasis7_proto": ["workspace_support"]},
+            "ordinary_harness_costs": {"oasis7_proto": [{"elapsed_ms": 1000}]},
+        }
+        seed_arch = {
+            "feature_policy": {"revision": 1, "entries": []},
+            "layers": [{"name": "L0", "crates": [{"name": "oasis7_proto"}]}],
+        }
+        seed_ci_tests = (
+            "#!/usr/bin/env bash\n"
+            "run_oasis7_workspace_support_crate_tests() {\n"
+            "  cargo test \\\n"
+            "    -p oasis7_proto \\\n"
+            "    --lib\n"
+            "}\n"
+        )
+        self.git("checkout", "main")
+        self.git("checkout", "-b", "task/seed-surface4-structured")
+        self.write("scripts/ci-required-scope.json", _json.dumps(seed_scope, indent=2) + "\n")
+        self.write("scripts/cargo-dev-architecture.json", _json.dumps(seed_arch, indent=2) + "\n")
+        ci_sh = self.write("scripts/ci-tests.sh", seed_ci_tests)
+        ci_sh.chmod(0o755)
+        self.git("add", ".")
+        self.git("commit", "-m", "chore: seed structured surface-4 registries")
+        structured_base = self.git("rev-parse", "HEAD")
+
+        # 1. Positive: Cutover updates business file AND syncs its exact SHA-256 pin -> PASS in default blocking mode!
+        new_proto = "pub fn proto_v2_cutover() {}\n"
+        new_proto_sha = hashlib.sha256(new_proto.encode("utf-8")).hexdigest()
+        valid_pin_scope = _json.loads(_json.dumps(seed_scope))
+        valid_pin_scope["ordinary_fast_support_contracts"][0]["callers"]["crates/oasis7_proto/src/lib.rs"] = new_proto_sha
+        self.git("checkout", structured_base)
+        self.git("checkout", "-b", "task/valid-pin-sync")
+        self.write("crates/oasis7_proto/src/lib.rs", new_proto)
+        self.write("scripts/ci-required-scope.json", _json.dumps(valid_pin_scope, indent=2) + "\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "feat: cutover proto with exact sha256 pin sync")
+        ok_pin = self.run_gate("--base", structured_base, "--head", "HEAD", "--slice", "Cutover", "--allowed-crates", "oasis7_proto")
+        self.assertEqual(ok_pin.returncode, 0, ok_pin.stdout + ok_pin.stderr)
+
+        # 2. Negative: Forged SHA-256 or rule tampering alongside valid SHA-256 -> HARD-BLOCKED!
+        forged_scope = _json.loads(_json.dumps(valid_pin_scope))
+        forged_scope["ordinary_fast_support_contracts"][0]["callers"]["crates/oasis7_proto/src/lib.rs"] = "0" * 64
+        self.git("checkout", structured_base)
+        self.git("checkout", "-b", "task/forged-pin-sync")
+        self.write("crates/oasis7_proto/src/lib.rs", new_proto)
+        self.write("scripts/ci-required-scope.json", _json.dumps(forged_scope, indent=2) + "\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "feat: cutover proto with forged sha256 pin")
+        bad_pin = self.run_gate("--base", structured_base, "--head", "HEAD", "--slice", "Cutover", "--allowed-crates", "oasis7_proto")
+        self.assertNotEqual(bad_pin.returncode, 0)
+        self.assertIn("surface-4:frozen-ci-engine-entrypoints", bad_pin.stderr)
+
+        tampered_tests_scope = _json.loads(_json.dumps(valid_pin_scope))
+        tampered_tests_scope["ordinary_fast_support_contracts"][0]["tests"] = []
+        self.git("checkout", structured_base)
+        self.git("checkout", "-b", "task/tampered-rule-with-pin")
+        self.write("crates/oasis7_proto/src/lib.rs", new_proto)
+        self.write("scripts/ci-required-scope.json", _json.dumps(tampered_tests_scope, indent=2) + "\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "feat: attempt test list deletion with pin sync")
+        bad_rule = self.run_gate("--base", structured_base, "--head", "HEAD", "--slice", "Cutover", "--allowed-crates", "oasis7_proto")
+        self.assertNotEqual(bad_rule.returncode, 0)
+        self.assertIn("surface-4:frozen-ci-engine-entrypoints", bad_rule.stderr)
+
+        # 3. Positive: Chore LPT ordinary_harness_costs calibration passes; Dark ordinary_harness_costs tamper blocked!
+        cost_scope = _json.loads(_json.dumps(seed_scope))
+        cost_scope["ordinary_harness_costs"]["oasis7_proto"] = [{"elapsed_ms": 2500}]
+        self.git("checkout", structured_base)
+        self.git("checkout", "-b", "task/chore-lpt-cost-sync")
+        self.write("scripts/ci-required-scope.json", _json.dumps(cost_scope, indent=2) + "\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "chore: calibrate LPT harness cost")
+        ok_cost = self.run_gate("--base", structured_base, "--head", "HEAD", "--slice", "Chore", "--allowed-crates", "none")
+        self.assertEqual(ok_cost.returncode, 0, ok_cost.stdout + ok_cost.stderr)
+        bad_dark_cost = self.run_gate("--base", structured_base, "--head", "HEAD", "--slice", "Dark", "--allowed-crates", "none")
+        self.assertNotEqual(bad_dark_cost.returncode, 0)
+        self.assertIn("surface-4:frozen-ci-engine-entrypoints", bad_dark_cost.stderr)
+
+        # 4. Positive: Dark adds new workspace crate oasis7_wasm_rule_ext and additively syncs all 3 dual-write files -> PASS!
+        new_scope = _json.loads(_json.dumps(seed_scope))
+        new_scope["package_capabilities"]["oasis7_wasm_rule_ext"] = {"ordinary_package": False}
+        new_scope["workspace_members"]["oasis7_wasm_rule_ext"] = ["workspace_support"]
+        new_arch = _json.loads(_json.dumps(seed_arch))
+        new_arch["layers"][0]["crates"].append({"name": "oasis7_wasm_rule_ext"})
+        new_ci_tests = seed_ci_tests.replace("    -p oasis7_proto \\\n", "    -p oasis7_proto \\\n    -p oasis7_wasm_rule_ext \\\n")
+        self.git("checkout", structured_base)
+        self.git("checkout", "-b", "task/new-crate-dual-write")
+        self.write(
+            "Cargo.toml",
+            '[workspace]\nmembers = ["crates/oasis7_proto", "crates/oasis7_simulator", "crates/oasis7_wasm_rule_ext"]\nexclude = ["tools/oasis7-ci"]\n',
+        )
+        self.write("crates/oasis7_wasm_rule_ext/Cargo.toml", '[package]\nname = "oasis7_wasm_rule_ext"\n')
+        self.write("crates/oasis7_wasm_rule_ext/src/lib.rs", "pub fn rule_ext() {}\n")
+        self.write("scripts/ci-required-scope.json", _json.dumps(new_scope, indent=2) + "\n")
+        self.write("scripts/cargo-dev-architecture.json", _json.dumps(new_arch, indent=2) + "\n")
+        self.write("scripts/ci-tests.sh", new_ci_tests).chmod(0o755)
+        self.git("add", ".")
+        self.git("commit", "-m", "feat: add oasis7_wasm_rule_ext with additive dual-write registration")
+        ok_new_crate = self.run_gate("--base", structured_base, "--head", "HEAD", "--slice", "Dark", "--allowed-crates", "oasis7_wasm_rule_ext")
+        self.assertEqual(ok_new_crate.returncode, 0, ok_new_crate.stdout + ok_new_crate.stderr)
+
+        # 5. Negative: Shell command injection in scripts/ci-tests.sh alongside new crate -> HARD-BLOCKED!
+        injected_ci_tests = seed_ci_tests.replace(
+            "    -p oasis7_proto \\\n",
+            "    -p oasis7_proto \\\n    -p oasis7_wasm_rule_ext; echo pwned \\\n",
+        )
+        self.write("scripts/ci-tests.sh", injected_ci_tests).chmod(0o755)
+        self.git("add", "scripts/ci-tests.sh")
+        self.git("commit", "-m", "feat: attempt shell injection in ci-tests.sh")
+        bad_inject = self.run_gate("--base", structured_base, "--head", "HEAD", "--slice", "Dark", "--allowed-crates", "oasis7_wasm_rule_ext")
+        self.assertNotEqual(bad_inject.returncode, 0)
+        self.assertIn("surface-4:frozen-ci-engine-entrypoints", bad_inject.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
