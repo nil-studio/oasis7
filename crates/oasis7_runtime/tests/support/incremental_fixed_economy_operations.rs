@@ -2,11 +2,16 @@ use super::*;
 use oasis7_runtime::incremental_field_overlay::WorldFieldOverlayContextV1;
 #[test]
 fn all_fixed_economy_columns_update_and_query_the_same_transaction() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
+    exercise_all_fixed_economy_columns_update_and_query(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn all_fixed_economy_columns_update_and_query_the_same_transaction_zstd() {
+    exercise_all_fixed_economy_columns_update_and_query(&[PageCompression::Zstd]);
+}
+
+fn exercise_all_fixed_economy_columns_update_and_query(compressions: &[PageCompression]) {
     for &compression in compressions {
         let directory = Directory::new();
         let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();

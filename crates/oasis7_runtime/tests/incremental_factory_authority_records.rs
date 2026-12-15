@@ -111,14 +111,19 @@ fn owner(id: &str) -> [u8; 32] {
 }
 #[test]
 fn factory_authority_original_fields_cold_root_only_in_raw_and_zstd() {
+    exercise_factory_authority_original_fields_cold_root_only(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn factory_authority_original_fields_cold_root_only_in_raw_and_zstd_zstd() {
+    exercise_factory_authority_original_fields_cold_root_only(&[PageCompression::Zstd]);
+}
+
+fn exercise_factory_authority_original_fields_cold_root_only(compressions: &[PageCompression]) {
     use FactoryAuthorityCellV1 as C;
     use FactoryAuthorityRecordKindV1 as K;
     use FactoryAuthorityValueV1 as V;
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
     for &compression in compressions {
         let directory = Directory::new();
         let root = {
