@@ -12,9 +12,9 @@ use crate::{
     },
 };
 use oasis7_wasm_abi::{
-    CanonicalCborAllocator, CanonicalCborStreamContextV1, CanonicalCborStreamError, ModuleCallCaller,
-    ModuleCallInput, ModuleCallOrigin, ModuleCallRequest, ModuleContext, ModuleLimits,
-    stream_canonical_cbor_v1,
+    CanonicalCborAllocator, CanonicalCborStreamContextV1, CanonicalCborStreamError,
+    ModuleCallCaller, ModuleCallInput, ModuleCallOrigin, ModuleCallRequest, ModuleContext,
+    ModuleLimits, stream_canonical_cbor_v1,
 };
 use std::{io, sync::Arc};
 
@@ -207,9 +207,10 @@ impl<'a> SerialCallSite<'a> {
                 rows,
             },
             RuleWireBoundsV1 {
-                max_bytes: self.bounds.max_bytes.min(
-                    usize::try_from(self.effective.input_bytes).unwrap_or(usize::MAX),
-                ),
+                max_bytes: self
+                    .bounds
+                    .max_bytes
+                    .min(usize::try_from(self.effective.input_bytes).unwrap_or(usize::MAX)),
                 ..self.bounds
             },
         )
@@ -289,9 +290,9 @@ impl<'a> SerialCallSite<'a> {
         }
         cancellation.check()?;
         let mut bounds = self.bounds;
-        bounds.max_bytes = bounds.max_bytes.min(
-            usize::try_from(self.effective.output_bytes).unwrap_or(usize::MAX),
-        );
+        bounds.max_bytes = bounds
+            .max_bytes
+            .min(usize::try_from(self.effective.output_bytes).unwrap_or(usize::MAX));
         Ok(PreparedSerialCall {
             request,
             expected: RuleResultExpectationV1 {
