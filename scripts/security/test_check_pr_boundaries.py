@@ -2002,12 +2002,12 @@ class CiControlPlaneLockTests(unittest.TestCase):
             ["bash", str(gate_script or SCRIPT), *cli_args], cwd=self.repo, env=env, text=True, capture_output=True
         )
 
-    def test_1_default_mode_is_advisory_and_row4_assets_are_slice_differentiated(self) -> None:
+    def test_1_default_mode_is_blocking_and_row4_assets_are_slice_differentiated(self) -> None:
         limits_text = (ROOT / "scripts/governance/pr-boundary-limits.sh").read_text(encoding="utf-8")
         self.assertRegex(
             limits_text,
-            r'(?m)^CI_CONTROL_PLANE_LOCK_DEFAULT_MODE="advisory"$',
-            "Phase 4 Step 4.1 safety invariant: default lock mode MUST be locked to 'advisory'",
+            r'(?m)^CI_CONTROL_PLANE_LOCK_DEFAULT_MODE="blocking"$',
+            "Phase 4 Step 4.2 safety invariant: default lock mode MUST be locked to 'blocking'",
         )
 
         # 1. Ordinary Dark / Adapter / Bugfix business crate PRs & Chore Row-4 CI engineering PRs -> 0 advisories
@@ -2025,7 +2025,7 @@ class CiControlPlaneLockTests(unittest.TestCase):
         for idx, (slice_type, rel_path, content, allowed) in enumerate(clean_cases):
             with self.subTest(slice_type=slice_type, rel_path=rel_path):
                 self._commit_branch(f"task/clean-{idx}", {rel_path: content})
-                for env_ov, expected_mode in ((None, "advisory"), ({"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "blocking"}, "blocking")):
+                for env_ov, expected_mode in ((None, "blocking"), ({"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "advisory"}, "advisory")):
                     res = self.run_gate("--slice", slice_type, "--allowed-crates", allowed, env_overrides=env_ov)
                     self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
                     self.assertNotIn("[ADVISORY][CI-CONTROL-PLANE-LOCK]", res.stdout + res.stderr)
@@ -2042,7 +2042,10 @@ class CiControlPlaneLockTests(unittest.TestCase):
             self._commit_branch(f"task/row4-biz-{r_idx}", {rel_path: content})
             for biz_slice in ("Dark", "Adapter", "Cutover", "Bugfix"):
                 with self.subTest(row4_path=rel_path, biz_slice=biz_slice):
-                    adv = self.run_gate("--slice", biz_slice, "--allowed-crates", "none")
+                    adv = self.run_gate(
+                        "--slice", biz_slice, "--allowed-crates", "none",
+                        env_overrides={"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "advisory"},
+                    )
                     self.assertEqual(adv.returncode, 0, adv.stdout + adv.stderr)
                     self.assertIn(
                         f"[ADVISORY][CI-CONTROL-PLANE-LOCK] Non-CI-Release slice '{biz_slice}' modified 'surface-4:ci-engineering-assets' ('{rel_path}'); allowed during Phase 4 Step 4.1 advisory observation.",
@@ -2050,17 +2053,14 @@ class CiControlPlaneLockTests(unittest.TestCase):
                     )
                     self.assertIn("CI Lock Mode    : advisory (advisories: 1)", adv.stdout)
 
-                    blk = self.run_gate(
-                        "--slice", biz_slice, "--allowed-crates", "none",
-                        env_overrides={"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "blocking"},
-                    )
+                    blk = self.run_gate("--slice", biz_slice, "--allowed-crates", "none")
                     self.assertNotEqual(blk.returncode, 0)
                     self.assertIn(
                         f"[FAIL][CI-CONTROL-PLANE-LOCK] Non-CI-Release slice '{biz_slice}' cannot modify locked CI control-plane 'surface-4:ci-engineering-assets' ('{rel_path}'). Use '[Slice: Chore]' for CI engineering assets or revert.",
                         blk.stderr,
                     )
 
-    def test_2_default_advisory_mode_warns_without_blocking_all_non_third_party_surfaces(self) -> None:
+    def test_2_advisory_override_mode_warns_without_blocking_all_non_third_party_surfaces(self) -> None:
         surface_cases: list[tuple[str, str, str]] = [
             (".github/workflows/rust.yml", "# hand edit\n", "surface-1:generated-workflows"),
             (".github/workflows/rust-full.yml", "# hand edit\n", "surface-1:generated-workflows"),
@@ -2080,7 +2080,10 @@ class CiControlPlaneLockTests(unittest.TestCase):
             with self.subTest(rel_path=rel_path, expected_surface=expected_surface):
                 self._commit_branch(f"task/advisory-{idx}", {rel_path: new_content})
                 for slice_type in ("Chore", "Dark"):
-                    res = self.run_gate("--slice", slice_type, "--allowed-crates", "none")
+                    res = self.run_gate(
+                        "--slice", slice_type, "--allowed-crates", "none",
+                        env_overrides={"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "advisory"},
+                    )
                     self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
                     self.assertIn(
                         f"[ADVISORY][CI-CONTROL-PLANE-LOCK] Non-CI-Release slice '{slice_type}' modified '{expected_surface}' ('{rel_path}'); allowed during Phase 4 Step 4.1 advisory observation.",
@@ -2090,7 +2093,10 @@ class CiControlPlaneLockTests(unittest.TestCase):
 
         # Surface 2 (third_party/oasis7-ci/*) emits advisory AND preserves hard third_party/ read-only block!
         self._commit_branch("task/advisory-surface-2", {"third_party/oasis7-ci/RELEASE_MANIFEST.json": '{"ci_version":"9.9.9"}\n'})
-        s2_res = self.run_gate("--slice", "Chore", "--allowed-crates", "none")
+        s2_res = self.run_gate(
+            "--slice", "Chore", "--allowed-crates", "none",
+            env_overrides={"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "advisory"},
+        )
         self.assertNotEqual(s2_res.returncode, 0)
         self.assertIn("modified 'surface-2:frozen-ci-bundle' ('third_party/oasis7-ci/RELEASE_MANIFEST.json')", s2_res.stdout)
         self.assertIn("'third_party/' is read-only", s2_res.stderr)
@@ -2109,7 +2115,7 @@ class CiControlPlaneLockTests(unittest.TestCase):
             "[package_overrides.oasis7_simulator]\ncost_weight = 4\n",
         )
         self._commit_branch("task/policy-dynamic-only", {"ci/policy.toml": dynamic_updated})
-        for mode_env, expected_mode in ((None, "advisory"), ({"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "blocking"}, "blocking")):
+        for mode_env, expected_mode in ((None, "blocking"), ({"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "advisory"}, "advisory")):
             for slice_type in ("Dark", "Bugfix", "Chore"):
                 res = self.run_gate("--slice", slice_type, "--allowed-crates", "none", env_overrides=mode_env)
                 self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
@@ -2139,14 +2145,14 @@ class CiControlPlaneLockTests(unittest.TestCase):
         for idx, (label, mutated_toml) in enumerate(privileged_mutations):
             with self.subTest(policy_bypass=label):
                 self._commit_branch(f"task/policy-priv-{idx}", {"ci/policy.toml": mutated_toml})
-                adv = self.run_gate("--slice", "Chore", "--allowed-crates", "none")
+                adv = self.run_gate(
+                    "--slice", "Chore", "--allowed-crates", "none",
+                    env_overrides={"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "advisory"},
+                )
                 self.assertEqual(adv.returncode, 0, adv.stdout + adv.stderr)
                 self.assertIn("modified 'surface-3:policy-static-lock' ('ci/policy.toml')", adv.stdout)
 
-                blk = self.run_gate(
-                    "--slice", "Chore", "--allowed-crates", "none",
-                    env_overrides={"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "blocking"},
-                )
+                blk = self.run_gate("--slice", "Chore", "--allowed-crates", "none")
                 self.assertNotEqual(blk.returncode, 0, f"expected blocking failure for {label}")
                 self.assertIn(
                     "[FAIL][CI-CONTROL-PLANE-LOCK] Non-CI-Release slice 'Chore' cannot modify locked CI control-plane 'surface-3:policy-static-lock' ('ci/policy.toml'). Use '[Slice: CI-Release]' or revert.",
@@ -2159,7 +2165,7 @@ class CiControlPlaneLockTests(unittest.TestCase):
         (self.repo / "ci/policy.toml").chmod(0o755)
         self.git("add", "ci/policy.toml")
         self.git("commit", "-m", "chore: chmod +x ci/policy.toml")
-        chmod_blk = self.run_gate("--slice", "Chore", "--allowed-crates", "none", env_overrides={"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "blocking"})
+        chmod_blk = self.run_gate("--slice", "Chore", "--allowed-crates", "none")
         self.assertNotEqual(chmod_blk.returncode, 0)
         self.assertIn("surface-3:policy-static-lock", chmod_blk.stderr)
 
@@ -2169,7 +2175,7 @@ class CiControlPlaneLockTests(unittest.TestCase):
         (self.repo / "ci/policy.toml").symlink_to("../Cargo.toml")
         self.git("add", "ci/policy.toml")
         self.git("commit", "-m", "chore: symlink ci/policy.toml")
-        sym_blk = self.run_gate("--slice", "Chore", "--allowed-crates", "none", env_overrides={"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "blocking"})
+        sym_blk = self.run_gate("--slice", "Chore", "--allowed-crates", "none")
         self.assertNotEqual(sym_blk.returncode, 0)
         self.assertIn("surface-3:policy-static-lock", sym_blk.stderr)
 
@@ -2180,10 +2186,13 @@ class CiControlPlaneLockTests(unittest.TestCase):
         (self.repo / "ci").symlink_to("doc/fake_ci")
         self.git("add", "-A")
         self.git("commit", "-m", "chore: replace ci directory with root symlink")
-        bare_ci_adv = self.run_gate("--slice", "Chore", "--allowed-crates", "none")
+        bare_ci_adv = self.run_gate(
+            "--slice", "Chore", "--allowed-crates", "none",
+            env_overrides={"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "advisory"},
+        )
         self.assertEqual(bare_ci_adv.returncode, 0, bare_ci_adv.stdout + bare_ci_adv.stderr)
         self.assertIn("modified 'surface-3:policy-static-lock' ('ci')", bare_ci_adv.stdout)
-        bare_ci_blk = self.run_gate("--slice", "Chore", "--allowed-crates", "none", env_overrides={"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "blocking"})
+        bare_ci_blk = self.run_gate("--slice", "Chore", "--allowed-crates", "none")
         self.assertNotEqual(bare_ci_blk.returncode, 0)
         self.assertIn("'surface-3:policy-static-lock' ('ci')", bare_ci_blk.stderr)
 
@@ -2191,7 +2200,7 @@ class CiControlPlaneLockTests(unittest.TestCase):
         self.git("checkout", "-b", "task/policy-deleted")
         self.git("rm", "ci/policy.toml")
         self.git("commit", "-m", "chore: delete ci/policy.toml")
-        del_blk = self.run_gate("--slice", "Chore", "--allowed-crates", "none", env_overrides={"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "blocking"})
+        del_blk = self.run_gate("--slice", "Chore", "--allowed-crates", "none")
         self.assertNotEqual(del_blk.returncode, 0)
         self.assertIn("surface-3:policy-static-lock", del_blk.stderr)
 
@@ -2202,25 +2211,24 @@ class CiControlPlaneLockTests(unittest.TestCase):
         self.git("commit", "-m", "chore: create ci/policy.toml outside CI-Release")
         new_blk = self.run_gate(
             "--base", base_without_policy, "--head", "HEAD", "--slice", "Chore", "--allowed-crates", "none",
-            env_overrides={"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "blocking"},
         )
         self.assertNotEqual(new_blk.returncode, 0)
         self.assertIn("surface-3:policy-static-lock", new_blk.stderr)
 
-    def test_4_blocking_mode_step_4_2_single_line_cutover_remediation_hints_and_off_mode(self) -> None:
-        cutover_dir = Path(self.temp_dir.name) / "step42-gate"
-        (cutover_dir / "governance").mkdir(parents=True)
-        cutover_script = cutover_dir / "check-pr-boundaries.sh"
-        cutover_script.write_text(SCRIPT.read_text(encoding="utf-8"), encoding="utf-8")
-        cutover_script.chmod(0o755)
+    def test_4_blocking_mode_default_single_line_rollback_remediation_hints_and_off_mode(self) -> None:
+        rollback_dir = Path(self.temp_dir.name) / "rollback-advisory-gate"
+        (rollback_dir / "governance").mkdir(parents=True)
+        rollback_script = rollback_dir / "check-pr-boundaries.sh"
+        rollback_script.write_text(SCRIPT.read_text(encoding="utf-8"), encoding="utf-8")
+        rollback_script.chmod(0o755)
         limits_orig = (ROOT / "scripts/governance/pr-boundary-limits.sh").read_text(encoding="utf-8")
-        limits_step42, sub_count = re.subn(
-            r'(?m)^CI_CONTROL_PLANE_LOCK_DEFAULT_MODE="advisory"$',
-            'CI_CONTROL_PLANE_LOCK_DEFAULT_MODE="blocking"',
+        limits_rollback, sub_count = re.subn(
+            r'(?m)^CI_CONTROL_PLANE_LOCK_DEFAULT_MODE="blocking"$',
+            'CI_CONTROL_PLANE_LOCK_DEFAULT_MODE="advisory"',
             limits_orig,
         )
         self.assertEqual(sub_count, 1)
-        (cutover_dir / "governance/pr-boundary-limits.sh").write_text(limits_step42, encoding="utf-8")
+        (rollback_dir / "governance/pr-boundary-limits.sh").write_text(limits_rollback, encoding="utf-8")
 
         hint_release = "Use '[Slice: CI-Release]' or revert."
         hint_override = "Requires reviewed '[Slice: Chore]' with maintainer 'pr-boundary-override' or revert."
@@ -2238,14 +2246,11 @@ class CiControlPlaneLockTests(unittest.TestCase):
             with self.subTest(blocking_target=rel_path):
                 self._commit_branch(f"task/block-{idx}", {rel_path: "# blocked change\n"})
                 for slice_type in ("Chore", "Dark"):
-                    res_env = self.run_gate(
-                        "--slice", slice_type, "--allowed-crates", "none",
-                        env_overrides={"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "blocking"},
-                    )
-                    self.assertNotEqual(res_env.returncode, 0)
+                    res_default = self.run_gate("--slice", slice_type, "--allowed-crates", "none")
+                    self.assertNotEqual(res_default.returncode, 0)
                     self.assertIn(
                         f"[FAIL][CI-CONTROL-PLANE-LOCK] Non-CI-Release slice '{slice_type}' cannot modify locked CI control-plane '{expected_surface}' ('{rel_path}'). {expected_hint}",
-                        res_env.stderr,
+                        res_default.stderr,
                     )
 
                     res_cli = self.run_gate(
@@ -2256,10 +2261,12 @@ class CiControlPlaneLockTests(unittest.TestCase):
                     self.assertIn(expected_surface, res_cli.stderr)
                     self.assertIn(expected_hint, res_cli.stderr)
 
-                    res_step42 = self.run_gate("--slice", slice_type, "--allowed-crates", "none", gate_script=cutover_script)
-                    self.assertNotEqual(res_step42.returncode, 0)
-                    self.assertIn(expected_surface, res_step42.stderr)
-                    self.assertIn(expected_hint, res_step42.stderr)
+                    res_rb = self.run_gate("--slice", slice_type, "--allowed-crates", "none", gate_script=rollback_script)
+                    if rel_path.startswith("third_party/"):
+                        self.assertNotEqual(res_rb.returncode, 0)
+                    else:
+                        self.assertEqual(res_rb.returncode, 0, res_rb.stdout + res_rb.stderr)
+                        self.assertIn(expected_surface, res_rb.stdout)
 
                 res_off = self.run_gate("--slice", "Chore", "--allowed-crates", "none", "--ci-control-plane-lock-mode", "off")
                 self.assertNotIn("[ADVISORY][CI-CONTROL-PLANE-LOCK]", res_off.stdout + res_off.stderr)
@@ -2271,17 +2278,17 @@ class CiControlPlaneLockTests(unittest.TestCase):
                     self.assertEqual(res_off.returncode, 0, res_off.stdout + res_off.stderr)
                     self.assertIn("CI Lock Mode    : off (advisories: 0)", res_off.stdout)
 
-        # Rename bypass (`git mv` of frozen entrypoint) is caught in blocking mode
+        # Rename bypass (`git mv` of frozen entrypoint) is caught in default blocking mode
         self.git("checkout", "main")
         self.git("checkout", "-b", "task/rename-frozen-entrypoint")
         self.git("mv", "scripts/plan-rust-required-scope.py", "scripts/plan-renamed.py")
         self.git("commit", "-m", "chore: attempt git mv bypass on frozen entrypoint")
-        mv_blk = self.run_gate("--slice", "Chore", "--allowed-crates", "none", gate_script=cutover_script)
+        mv_blk = self.run_gate("--slice", "Chore", "--allowed-crates", "none")
         self.assertNotEqual(mv_blk.returncode, 0)
         self.assertIn("surface-4:frozen-ci-engine-entrypoints", mv_blk.stderr)
         self.assertIn(hint_override, mv_blk.stderr)
 
-        # Compliant [Slice: CI-Release] PR (incl. docker/ci-base/*) passes cleanly under Step 4.2 blocking cutover
+        # Compliant [Slice: CI-Release] PR (incl. docker/ci-base/*) passes cleanly under default blocking cutover
         self._commit_branch(
             "task/step42-valid-ci-release",
             {
@@ -2299,15 +2306,14 @@ class CiControlPlaneLockTests(unittest.TestCase):
                 "PR_TITLE": "[Slice: CI-Release] chore(ci): release v1.0.0",
                 "PR_BODY": "- Slice-Type: CI-Release\n- Allowed-Crates: none\n",
             },
-            gate_script=cutover_script,
         )
         self.assertEqual(rel_ok.returncode, 0, rel_ok.stdout + rel_ok.stderr)
 
-        # Maintainer pr-boundary-override still allows authorized surface-5 maintenance under Step 4.2 blocking cutover
+        # Maintainer pr-boundary-override still allows authorized surface-5 maintenance under default blocking cutover
         self._commit_branch("task/step42-gate-override", {"scripts/check-pr-boundaries.sh": "# maintainer gate update\n"})
         ov_ok = self.run_gate(
             "--slice", "Chore", "--allowed-crates", "none",
-            env_overrides={"PR_LABELS": "pr-boundary-override"}, gate_script=cutover_script,
+            env_overrides={"PR_LABELS": "pr-boundary-override"},
         )
         self.assertEqual(ov_ok.returncode, 0, ov_ok.stdout + ov_ok.stderr)
 
@@ -2336,7 +2342,7 @@ class CiControlPlaneLockTests(unittest.TestCase):
         bad_cfg_script.write_text(SCRIPT.read_text(encoding="utf-8"), encoding="utf-8")
         bad_cfg_script.chmod(0o755)
         bad_limits = (ROOT / "scripts/governance/pr-boundary-limits.sh").read_text(encoding="utf-8").replace(
-            'CI_CONTROL_PLANE_LOCK_DEFAULT_MODE="advisory"', 'CI_CONTROL_PLANE_LOCK_DEFAULT_MODE="typo_mode"'
+            'CI_CONTROL_PLANE_LOCK_DEFAULT_MODE="blocking"', 'CI_CONTROL_PLANE_LOCK_DEFAULT_MODE="typo_mode"'
         )
         (bad_cfg_dir / "governance/pr-boundary-limits.sh").write_text(bad_limits, encoding="utf-8")
         res_bad_cfg = self.run_gate("--slice", "Docs", "--allowed-crates", "none", gate_script=bad_cfg_script)
