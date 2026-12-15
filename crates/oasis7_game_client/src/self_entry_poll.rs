@@ -6,7 +6,7 @@ use oasis7_client_storage::private_storage;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::entry_owner_client::EntryOwnerProgress;
+use crate::identity_client::EntryOwnerProgress;
 
 use super::{atomic_replace_private_json, read_private_json, sync_directory};
 

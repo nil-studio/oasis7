@@ -386,7 +386,7 @@ fn cli_self_entry_self_goal_and_self_dir_parsing_and_non_escalation() {
 #[test]
 fn self_entry_and_self_goal_bounded_poll_advance_pending_stages_and_respect_budget() {
     use super::poll::{SelfPollBudget, poll_pending_self_goal, poll_pending_stages};
-    use crate::entry_owner_client::EntryOwnerProgress;
+    use crate::identity_client::EntryOwnerProgress;
 
     let budget = SelfPollBudget {
         max_polls_per_stage: 3,
