@@ -111,7 +111,7 @@ mod runtime_util;
 mod types;
 mod types_action_budgets;
 mod types_consensus;
-pub use consensus_support::compute_consensus_action_root;
+pub use consensus_support::{compute_consensus_action_root, matches_bft_action_encoding};
 #[cfg(test)]
 use consensus_support::reserve_action_payload_bytes;
 use consensus_support::{

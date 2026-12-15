@@ -3,6 +3,7 @@
 use super::NodeRuntimeExecutionDriver;
 use std::path::Path;
 
+use oasis7_node::matches_bft_action_encoding as matches_action_encoding;
 use oasis7_node::{
     BftBlockV1, BftCommitCertificateV1, BftValidatorSetV1, NodeBftBuildContextV1,
     NodeBftExecutionCommitResultV1, NodeBftExecutionConfigV1, NodeBftExecutionContextV1,
@@ -566,27 +567,6 @@ pub(super) fn action_root(actions: &[NodeConsensusAction]) -> Result<String, Str
         action.validate().map_err(|error| error.to_string())?;
     }
     compute_consensus_action_root(actions).map_err(|error| format!("{error:?}"))
-}
-
-// Compare the same canonical serialization without retaining a second batch.
-// A mismatch is sticky, but keep serializing so codec errors still take precedence.
-fn matches_action_encoding(actions: &[NodeConsensusAction], bytes: &[u8]) -> Result<bool, String> {
-    struct Compare<'a>(Option<&'a [u8]>);
-
-    impl std::io::Write for Compare<'_> {
-        fn write(&mut self, chunk: &[u8]) -> std::io::Result<usize> {
-            self.0 = self.0.and_then(|rest| rest.strip_prefix(chunk));
-            Ok(chunk.len())
-        }
-
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
-    let mut compare = Compare(Some(bytes));
-    serde_cbor::to_writer(&mut compare, &actions).map_err(|error| error.to_string())?;
-    Ok(matches!(compare.0, Some([])))
 }
 
 pub(super) fn decode_actions(bytes: &[u8]) -> Result<Vec<NodeConsensusAction>, String> {

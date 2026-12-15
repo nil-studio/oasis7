@@ -117,8 +117,7 @@ fn local_driver_lock_failure_never_contacts_or_fences_the_remote_provider() {
     );
 }
 
-#[test]
-fn remote_v2_candidate_cannot_bypass_main_token_action_authentication() {
+fn remote_v2_candidate_failure(indefinite: bool) -> String {
     let scope = BftScopeV2 {
         world_id: "asset-auth-world".into(),
         chain_id: "asset-auth-chain".into(),
@@ -157,7 +156,7 @@ fn remote_v2_candidate_cannot_bypass_main_token_action_authentication() {
     }))
     .unwrap();
     let actions = vec![crate::NodeConsensusAction::from_payload(1, "sender", payload).unwrap()];
-    let block = oasis7_bft_protocol::v2::BftBlockV2 {
+    let mut block = oasis7_bft_protocol::v2::BftBlockV2 {
         protocol_version: 2,
         scope,
         height: 1,
@@ -182,6 +181,29 @@ fn remote_v2_candidate_cannot_bypass_main_token_action_authentication() {
     let hook: Hook = Arc::new(Mutex::new(Box::new(LockedDriver(Arc::new(
         AtomicUsize::new(0),
     )))));
-    let failure = validate_candidate_with_hook(&config, &hook, &schedule, &block).unwrap_err();
-    assert!(failure.to_string().contains("missing_main_token_auth"));
+    if indefinite {
+        assert_eq!(block.actions_cbor[0], 0x81);
+        block.actions_cbor[0] = 0x9f;
+        block.actions_cbor.push(0xff);
+        assert_eq!(
+            serde_cbor::from_slice::<Vec<crate::NodeConsensusAction>>(&block.actions_cbor).unwrap(),
+            actions
+        );
+    }
+    validate_candidate_with_hook(&config, &hook, &schedule, &block)
+        .unwrap_err()
+        .to_string()
+}
+
+#[test]
+fn remote_v2_candidate_cannot_bypass_main_token_action_authentication() {
+    assert!(remote_v2_candidate_failure(false).contains("missing_main_token_auth"));
+}
+
+#[test]
+fn remote_v2_candidate_rejects_indefinite_actions_before_authentication() {
+    assert!(
+        remote_v2_candidate_failure(true)
+            .contains("BFT V2 candidate action bytes are not canonical")
+    );
 }

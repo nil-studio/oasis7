@@ -143,7 +143,7 @@ impl Worker {
         super::transport::validate_capacity(block, &self.setup.set)?;
         let actions: Vec<NodeConsensusAction> =
             serde_cbor::from_slice(&block.actions_cbor).map_err(|e| error(e.to_string()))?;
-        if serde_cbor::to_vec(&actions).map_err(|e| error(e.to_string()))? != block.actions_cbor {
+        if !crate::matches_bft_action_encoding(&actions, &block.actions_cbor).map_err(error)? {
             return Err(error("BFT candidate actions are not canonical"));
         }
         NodeRuntime::validate_bft_proposal_actions_with_execution_hook(
