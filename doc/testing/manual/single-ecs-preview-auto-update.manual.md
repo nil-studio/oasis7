@@ -86,9 +86,31 @@ timer 默认每次结束后 60 秒再运行独立 oneshot；它不随 player 重
 
 公共 API 与[代理接管合同](#公网-api-路由核对)一致，Web 与 Skill 须与 player 同版本；公开 Web 资源逐项验字节，包内构建清单、生成的 `.d.ts`、预压缩 `.gz` 旁文件和两个 first-agent-claim 自测 HTML 不作为独立公开 URL。它们仍由包内完整性校验覆盖，不能为验收扩大 Nginx 公开路由。HTTP 200、unit active 和 CI cold-entry 均不能单独代签部署。具体主机的签名世界读取、鉴权和私有参数通过一次性验证配置提供，不写入公共日志。
 
+## 选择部署包内容
+
+打开 GitHub Actions → **ECS Server Package** → **Run workflow**，在 `package_profile` 选择预设或自定义。四个核心程序为 `oasis7_chain_runtime`、`oasis7_game_launcher`、`oasis7_viewer_live`、`oasis7_game_client`。
+
+| 模式 | 归档内容 | Preview 自动发布 |
+| --- | --- | --- |
+| `ecs`（默认） | 四个核心程序、Web、Skills | 支持 |
+| `ecs-lite` | 四个核心程序 | 仅下载 |
+| `full` | 标准包加 `oasis7_local_server`，保留原完整清单 | 支持 |
+| `custom` | 按七个 `include_*` 复选框选择，至少一项 | 包含标准包全部内容时支持 |
+
+预设忽略复选框。自定义的初始勾选与标准包相同。比如只取 Web 时，选择 `custom`，只保留 `include_web`。仅含部分程序的归档用于单独分发文件，缺少核心程序时跳过服务冷启动验证。单独下载 Skills 可取得 Markdown 和版本清单，同时选择 Launcher 才会附带发布工具。构建摘要列出所选组件和体积，解压后可在包根目录运行 `sha256sum -c SHA256SUMS`，核对 `manifest.json` 中的 `package_profile`、`components` 和 `binaries`。
+
+以下示例只生成下载包。第二条命令按自定义模式保留默认四个程序和 Web，排除 Skills。
+
+```bash
+gh workflow run ecs-packages.yml --ref main -f package_profile=ecs-lite
+gh workflow run ecs-packages.yml --ref main -f package_profile=custom -f include_skills=false
+```
+
+轻量包手动启动时，在原 Launcher 参数中指定 `--viewer-static-dir /absolute/path/to/web-dist`，指向已核验、与程序兼容的现有 Web 目录。轻量包冷启动只验证服务与 API，不验证外部 Web 内容。Preview 的 player、Web 和 Skills 必须同源，选择不完整的包并打开 `publish_preview` 会在编译前报错。`canonical_only_web` 需要勾选 Web，且不能发布到 Preview。选择 `retained_release` 时直接复用已发布归档，不重新选择组件。
+
 ## 日常发包与观察
 
-在 GitHub `ECS Server Package` 入口选择可信 main，明确打开 `publish_preview`。保留原 `native_build_jobs` 入口；性能测量使用独立手动入口 `ECS Native Build Metrics`，不能推进频道。未显式启用发布时仍只输出 Actions artifact。发布不新增每次 main 合入重构建触发。
+在 GitHub `ECS Server Package` 入口选择可信 main，使用默认 `ecs` 并明确打开 `publish_preview`。可用 `native_build_jobs` 设置 Cargo 并行度。未启用发布时只输出 Actions artifact。
 
 ```bash
 gh workflow run ecs-packages.yml --ref main -f publish_preview=true
