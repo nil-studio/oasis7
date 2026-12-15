@@ -9,6 +9,10 @@ const SAFE_OWNER: &str = "crates/oasis7_client_api/src/safe_alternative.rs";
 
 fn owner_path(path: &str) -> String {
     path.replace(
+        "oasis7_client_api::world_service_wire::SchedulerOperationV1",
+        "crate::world_service_wire::SchedulerOperationV1",
+    )
+    .replace(
         "crate::service_admission::AgentSignerDelegationChangeV1",
         "crate::world_service_wire::AgentSignerDelegationChangeV1",
     )
@@ -25,6 +29,45 @@ fn owner_path(path: &str) -> String {
         "oasis7_client_api::safe_alternative::",
         "crate::safe_alternative::",
     )
+}
+
+// Specialize only this profile's copy of the original enum. Keep the
+// declaration order, wire names and fields under the shared emitter.
+fn specialize_scheduler(model: &mut Model) -> Result<(), String> {
+    let Some((_, Decl::Enum(en))) = model.types.get_mut("SchedulerOperationV1") else {
+        return Err("missing scheduler operation".into());
+    };
+    let Type::Path(path) = bindings::Graph::legacy_scheduler_operation() else {
+        return Err("invalid scheduler operation path".into());
+    };
+    let PathArguments::AngleBracketed(args) = &path.path.segments[0].arguments else {
+        return Err("missing scheduler arguments".into());
+    };
+    if en.generics.params.len() != args.args.len()
+        || en.generics.where_clause.is_some()
+        || en.variants.len() != 12
+    {
+        return Err("scheduler declaration changed".into());
+    }
+    let mut types = BTreeMap::new();
+    for (param, arg) in en.generics.params.iter().zip(&args.args) {
+        let (syn::GenericParam::Type(param), GenericArgument::Type(ty)) = (param, arg) else {
+            return Err("unexpected scheduler parameter".into());
+        };
+        if !param.bounds.is_empty() || !param.attrs.is_empty() {
+            return Err("unexpected scheduler parameter constraints".into());
+        }
+        types.insert(param.ident.to_string(), ty);
+    }
+    for variant in &mut en.variants {
+        for field in &mut variant.fields {
+            if let Some(ty) = types.get(&field.ty.to_token_stream().to_string()) {
+                field.ty = (*ty).clone();
+            }
+        }
+    }
+    en.generics = syn::Generics::default();
+    Ok(())
 }
 
 pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
@@ -106,6 +149,7 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         model.absorb_model_file(relative, extracted)?;
     }
     model.graph.verify_legacy_signed_leaf_instances()?;
+    specialize_scheduler(&mut model)?;
     let mut closure = model.closure_from(&[
         "SignedReadRequest",
         "SubmitIntentRequest",
@@ -193,10 +237,12 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             Path::new(OUTLET),
         )?;
     }
+    closure.insert("SchedulerOperationV1".into());
     let mut identities = BTreeSet::new();
     for name in &closure {
         let (file, decl) = &model.types[name];
         let signed_leaf = [
+            "SchedulerOperationV1",
             "AgentSignerDelegationChangeV1",
             "FeedbackAckIntentV1",
             "CognitionIntentV1",
@@ -319,6 +365,16 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             (
                 Site::Enum(name),
                 Attrs {
+                    rename_all: Some("snake_case".into()),
+                    ..Attrs::default()
+                },
+            )
+        } else if name == "SchedulerOperationV1" {
+            (
+                Site::Enum(name),
+                Attrs {
+                    tag: Some("operation".into()),
+                    content: Some("data".into()),
                     rename_all: Some("snake_case".into()),
                     ..Attrs::default()
                 },
@@ -559,6 +615,10 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
     }
     model.graph.audit_closed_effects(identities)?;
     let source = owner_path(&model.generate_types(closure)?);
+    let source = source.replace(
+        "decode_enum!(crate::world_service_wire::SchedulerOperationV1,",
+        "decode_enum!(crate::legacy_world_service::SchedulerOperationV1,",
+    );
     emitter::save_generated(&root.join(OUTLET), &source, check)
 }
 
