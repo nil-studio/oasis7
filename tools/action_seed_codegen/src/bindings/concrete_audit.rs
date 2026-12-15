@@ -46,6 +46,18 @@ impl ConcreteSerdeReport {
 }
 
 impl Graph {
+    pub(crate) fn legacy_scheduler_operation() -> Type {
+        syn::parse_quote!(SchedulerOperationV1<
+            oasis7_agent_api::ContinuousAgentRequestContextV1,
+            oasis7_agent_api::legacy_economy::CognitionLeaseRequestV1,
+            oasis7_agent_api::legacy_scheduler::CognitionContinuationProposalV1,
+            oasis7_agent_api::legacy_scheduler::ContinuationStatusV1,
+            oasis7_agent_api::legacy_scheduler::CognitionContinuationResumeRequestV1,
+            oasis7_agent_api::legacy_scheduler::CognitionWakeDispositionV1,
+            oasis7_agent_api::legacy_scheduler::CognitionContextDigestsV1,
+        >)
+    }
+
     // Bind signed branches independently of the aliases used by producers.
     // Identity checks alone do not enable a decoder or a production route.
     pub(crate) fn verify_legacy_signed_leaf_instances(&self) -> Result<(), String> {
@@ -57,6 +69,15 @@ impl Graph {
         let ConcreteFields::Enum(variants) = session.fields(&payload)? else {
             return Err("legacy payload is not an enum".into());
         };
+        let operation = Self::legacy_scheduler_operation();
+        let wire = session.resolve("oasis7_client_api::world_service_wire", &operation)?;
+        let alias = session.resolve(
+            "oasis7_client_api::legacy_world_service",
+            &syn::parse_quote!(SchedulerOperationV1),
+        )?;
+        if wire != alias {
+            return Err("legacy signed branch changed: Scheduler".into());
+        }
         for (variant, ty) in [
             (
                 "AgentChat",
@@ -64,15 +85,7 @@ impl Graph {
             ),
             (
                 "Scheduler",
-                syn::parse_quote!(SignedReadRequest<SchedulerIntentV1<SchedulerOperationV1<
-                    oasis7_agent_api::ContinuousAgentRequestContextV1,
-                    oasis7_agent_api::legacy_economy::CognitionLeaseRequestV1,
-                    oasis7_agent_api::legacy_scheduler::CognitionContinuationProposalV1,
-                    oasis7_agent_api::legacy_scheduler::ContinuationStatusV1,
-                    oasis7_agent_api::legacy_scheduler::CognitionContinuationResumeRequestV1,
-                    oasis7_agent_api::legacy_scheduler::CognitionWakeDispositionV1,
-                    oasis7_agent_api::legacy_scheduler::CognitionContextDigestsV1,
-                >>>),
+                syn::parse_quote!(SignedReadRequest<SchedulerIntentV1<#operation>>),
             ),
             ("GameplayJson", syn::parse_quote!(Vec<u8>)),
             (

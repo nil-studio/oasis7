@@ -950,6 +950,80 @@ decode_enum!(crate::safe_alternative::SafeAlternativeOperationV1, roundtrip_safe
     },
 });
 
+// Source: crates/oasis7_client_api/src/world_service_wire.rs :: SchedulerOperationV1
+decode_enum!(crate::legacy_world_service::SchedulerOperationV1, roundtrip_scheduler_operation_v1, adjacent, "operation", "data", {
+    "task_provider_prefix" => TaskProviderPrefix {
+        context: ("context", oasis7_agent_api::game::TaskContextIdentityV1, required),
+    },
+    "task_provider_failure" => TaskProviderFailure {
+        context: ("context", oasis7_agent_api::game::TaskContextIdentityV1, required),
+        reason: ("reason", String, required),
+    },
+    "provider_prefix" => ProviderPrefix {
+        request: ("request", oasis7_agent_api::ContinuousAgentRequestContextV1, required),
+        context_digest: ("context_digest", String, required),
+    },
+    "provider_failure" => ProviderFailure {
+        request: ("request", oasis7_agent_api::ContinuousAgentRequestContextV1, required),
+        reason: ("reason", String, required),
+    },
+    "reserve_lease" => ReserveLease (oasis7_agent_api::legacy_economy::CognitionLeaseRequestV1),
+    "settle_lease" => SettleLease {
+        lease_id: ("lease_id", String, required),
+        consumed_amount: ("consumed_amount", u64, required),
+    },
+    "release_lease" => ReleaseLease {
+        lease_id: ("lease_id", String, required),
+    },
+    "admit_continuation" => AdmitContinuation (oasis7_agent_api::legacy_scheduler::CognitionContinuationProposalV1),
+    "transition_continuation" => TransitionContinuation {
+        continuation_id: ("continuation_id", String, required),
+        to: ("to", oasis7_agent_api::legacy_scheduler::ContinuationStatusV1, required),
+        logical_tick: ("logical_tick", u64, required),
+    },
+    "consume_continuation_budget" => ConsumeContinuationBudget {
+        continuation_id: ("continuation_id", String, required),
+        budget_spent: ("budget_spent", u64, required),
+        current_context: (
+            "current_context",
+            oasis7_agent_api::legacy_scheduler::CognitionContextDigestsV1,
+            required
+        ),
+    },
+    "resume_wake" => ResumeWake {
+        wake_id: ("wake_id", String, required),
+        proposal: (
+            "proposal",
+            oasis7_agent_api::legacy_scheduler::CognitionContinuationProposalV1,
+            required
+        ),
+        budget_spent: ("budget_spent", u64, required),
+        resume: (
+            "resume",
+            oasis7_agent_api::legacy_scheduler::CognitionContinuationResumeRequestV1,
+            required
+        ),
+        current_context: (
+            "current_context",
+            oasis7_agent_api::legacy_scheduler::CognitionContextDigestsV1,
+            required
+        ),
+    },
+    "handoff_wake" => HandoffWake {
+        wake_id: ("wake_id", String, required),
+        disposition: (
+            "disposition",
+            oasis7_agent_api::legacy_scheduler::CognitionWakeDispositionV1,
+            required
+        ),
+        current_context: (
+            "current_context",
+            oasis7_agent_api::legacy_scheduler::CognitionContextDigestsV1,
+            required
+        ),
+    },
+});
+
 // Source: crates/oasis7_client_api/src/world_service.rs :: SignedReadRequest
 decode_generic_struct!(
     crate::world_service::SignedReadRequest,
