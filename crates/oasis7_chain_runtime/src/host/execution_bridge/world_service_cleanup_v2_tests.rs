@@ -499,9 +499,14 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
     drop(batch);
     assert_eq!(memory.used(), charged);
     assert_eq!(retained.len(), records.len());
-    for (converted, action) in retained.drain().zip(&committed.committed_actions) {
+    for ((converted, action), record) in retained
+        .drain()
+        .zip(&committed.committed_actions)
+        .zip(records)
+    {
         super::super::paid_batch_tests::verify_scheduler(
             converted.value(),
+            record["key"].as_str().unwrap(),
             &memory,
             &mut work,
             maximum,
