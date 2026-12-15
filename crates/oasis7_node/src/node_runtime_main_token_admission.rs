@@ -259,9 +259,9 @@ impl NodeRuntime {
                 std::mem::size_of::<ReservedValue<crate::NodeConsensusAction>>(),
                 add(add(raw.len(), player.len())?, 64)?,
             )?;
-            // The existing constructor consumes a String then builds its own
-            // trimmed String. Its fixed hash output is part of retained.
-            let _scratch = source.reserve(add(player.len(), 256)?)?;
+            // The prevalidated, exact-size submitter moves into the action.
+            // Its only allocation and the hash output are already in retained.
+            let _scratch = source.reserve(256)?;
             let fee = source.reserve(retained)?;
             let mut payload = Vec::new();
             payload
@@ -974,6 +974,39 @@ mod tests {
         assert_eq!(pool.used(), before);
         drop(larger);
         drop(queue);
+        assert_eq!(pool.used(), 0);
+    }
+
+    #[test]
+    fn prepared_original_reserves_one_submitter_and_refunds_fixed_scratch() {
+        let (bytes, mut config) = fixture();
+        // Make final ownership exceed the transient proof-validation peak.
+        config.player_id = "p".repeat(1 << 20);
+        let retained = std::mem::size_of::<ReservedValue<crate::NodeConsensusAction>>()
+            + bytes.len()
+            + config.player_id.len()
+            + 64;
+        let pool = MemoryBudget::new(bytes.len() + retained + 256, 0).unwrap();
+        let runtime = NodeRuntime::new_with_memory_budget(config, pool.clone());
+        let input = raw(&bytes, &pool);
+        let blocker = pool.reserve(1, MemoryClass::Ordinary).unwrap();
+        assert!(matches!(
+            runtime.prepare_paid_main_token_original_v1(7, &input, &mut allowance(), &mut || false),
+            Err(QualificationError::Work(WorkError::ResourceLimited(
+                "Node Main Token memory"
+            )))
+        ));
+        assert_eq!(pool.used(), input.reserved_bytes() + 1);
+        drop(blocker);
+        let action = runtime
+            .prepare_paid_main_token_original_v1(7, &input, &mut allowance(), &mut || false)
+            .unwrap();
+        assert_eq!(action.reserved_bytes(), retained);
+        assert_eq!(action.submitter_player_id, runtime.config.player_id);
+        assert_eq!(pool.used(), input.reserved_bytes() + retained);
+        drop(action);
+        assert_eq!(pool.used(), input.reserved_bytes());
+        drop(input);
         assert_eq!(pool.used(), 0);
     }
 
