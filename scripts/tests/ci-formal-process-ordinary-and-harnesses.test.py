@@ -1682,6 +1682,26 @@ class FullFastBatchTests(unittest.TestCase):
 
 
 class OrdinaryCandidateShardingAndSlowTailTests(unittest.TestCase):
+    def test_inline_runtime_fast_libtest_bounds_cargo_without_changing_other_builds(self):
+        env = {'GITHUB_JOB': 'oasis7-required', 'ORDINARY_PARTITION': 'all',
+               'ImageOS': 'ubuntu24', 'ORDINARY_BUILD_IMAGE': 'sha256:ordinary-image'}
+        args = ['test', '-p', 'oasis7_runtime', '--lib', '--no-default-features', '--no-run']
+
+        def limited(command=args, context=env, variant='required-fast-0'):
+            return artifacts.limit_ordinary_runtime_libtest_jobs(
+                'ordinary', command, [], context, variant=variant)
+
+        self.assertTrue(limited())
+        with ExitStack() as stack:
+            bounded, policy = artifacts.ordinary_runtime_compiler_environment(env, stack, args=args)
+        self.assertEqual(policy, 'serial_inline_runtime_libtest')
+        self.assertEqual(bounded, {**env, 'CARGO_BUILD_JOBS': '1'})
+        self.assertNotIn('CARGO_BUILD_JOBS', env)
+        self.assertFalse(limited(args + ['--jobs=2']))
+        self.assertFalse(limited(['test', '-p', 'oasis7_chain_runtime', '--lib']))
+        self.assertFalse(limited(context={**env, 'ORDINARY_PARTITION': 'native-0'}))
+        self.assertFalse(limited(variant='required'))
+
     def test_workspace_candidate_compiler_environment_bounds_non_runtime_to_two_jobs(self):
         rt_pkg = artifacts._DEFAULT_SCOPE_CONFIG['ordinary_runtime_observer_package']
         chain_pkg = artifacts._PRIMARY_RUNTIME_PACKAGE

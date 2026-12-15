@@ -2539,7 +2539,16 @@ def limit_ordinary_runtime_libtest_jobs(scope, args, features, env, *, variant=N
         and env.get('ORDINARY_ARTIFACT_CHECKOUT') == str(ORDINARY_HOST_CHECKOUT)
         and env.get('ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER') != 'false'
     )
-    if scope != 'ordinary' or not env.get('ORDINARY_BUILD_IMAGE') or not (standard_candidate or standard_trusted):
+    # Inline fast builds execute in the required job, outside the candidate builders.
+    inline_runtime = (
+        job == 'oasis7-required'
+        and env.get('ORDINARY_PARTITION') == 'all'
+        and env.get('ImageOS') == 'ubuntu24'
+        and (variant or '').startswith('required-fast-')
+        and _DEFAULT_SCOPE_CONFIG.get('ordinary_runtime_observer_package') in _variant_packages(args or [])
+    )
+    if scope != 'ordinary' or not env.get('ORDINARY_BUILD_IMAGE') or not (
+            standard_candidate or standard_trusted or inline_runtime):
         return False
     if any(arg == '--jobs' or arg.startswith(('-j', '--jobs=')) for arg in args):
         return False
@@ -3423,6 +3432,8 @@ def trusted_non_runtime_prewarm_args(args):
 def ordinary_runtime_compiler_environment(env, resources, *, args=None):
     """Bound one Cargo graph without changing its features or artifact selection."""
     serial = {**env, 'CARGO_BUILD_JOBS': '1'}
+    if env.get('GITHUB_JOB') == 'oasis7-required':
+        return serial, 'serial_inline_runtime_libtest'
     # Trusted cache writers must not inject a random temporary RUSTC_WRAPPER
     # path into build-script fingerprints (e.g. oasis7_chain_runtime/build.rs).
     if env.get('GITHUB_JOB') == 'oasis7-test-build-trusted':
