@@ -185,17 +185,23 @@ pub(super) fn verify_scheduler(
     request: &oasis7_client_api::world_service::SubmitIntentRequest<
         oasis7_client_api::legacy_world_service::WorldServicePayloadV1,
     >,
-    expected_key: &str,
+    record: &serde_json::Value,
     memory: &MemoryBudget,
     work: &mut CanonicalCborWorkV1,
     maximum: usize,
 ) {
     use oasis7_client_api::legacy_world_service::{
-        WorldServicePayloadV1, derive_correlation_with_work_v1,
+        CanonicalIntentResultV1, WorldServicePayloadV1, derive_correlation_with_work_v1,
+        validate_canonical_result_fields_with_work_v1,
     };
     use oasis7_client_api::world_service::{
         ServiceAuthorityWorkErrorV1, request_digest_with_work_v1, verify_read_request_with_work_v1,
     };
+    // Independent frozen result input. Only field validation is metered here.
+    let expected_key = record["key"].as_str().unwrap();
+    let result: CanonicalIntentResultV1 =
+        serde_json::from_str(record["result"].as_str().unwrap()).unwrap();
+    assert_eq!(&result.request, request);
     let WorldServicePayloadV1::Scheduler(signed) = &request.signed_payload else {
         panic!("expected scheduler request")
     };
@@ -256,6 +262,23 @@ pub(super) fn verify_scheduler(
     drop(derived);
     assert_eq!(memory.used(), baseline + key_fee);
     assert_eq!(key.as_str(), expected_key);
+    // Keep both the paid request and its lookup key live across refusal and retry.
+    let live = memory.used();
+    let blocker = memory
+        .reserve(maximum - live, MemoryClass::Ordinary)
+        .unwrap();
+    assert!(matches!(
+        validate_canonical_result_fields_with_work_v1(key.as_str(), &result, &source),
+        Err(ServiceAuthorityWorkErrorV1::Work(
+            WorkError::ResourceLimited("Host verification memory")
+        ))
+    ));
+    drop(blocker);
+    assert_eq!(memory.used(), live);
+    let before_result = source.callbacks.borrow().bytes_remaining;
+    validate_canonical_result_fields_with_work_v1(key.as_str(), &result, &source).unwrap();
+    assert!(source.callbacks.borrow().bytes_remaining < before_result);
+    assert_eq!(memory.used(), live);
     drop(key);
     assert_eq!(memory.used(), baseline);
     let codec = source.codec.into_inner();

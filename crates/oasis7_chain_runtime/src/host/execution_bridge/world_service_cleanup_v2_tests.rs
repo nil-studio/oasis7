@@ -506,7 +506,7 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
     {
         super::super::paid_batch_tests::verify_scheduler(
             converted.value(),
-            record["key"].as_str().unwrap(),
+            record,
             &memory,
             &mut work,
             maximum,
