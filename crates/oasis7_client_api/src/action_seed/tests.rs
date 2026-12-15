@@ -92,6 +92,60 @@ fn actual_legacy_signed_feedback_and_delegation_subtrees_roundtrip() {
 }
 
 #[test]
+fn signed_scheduler_roundtrips_all_operations_and_both_revision_encodings() {
+    use crate::{
+        legacy_world_service::{SchedulerIntentV1, SchedulerOperationV1, WorldServicePayloadV1},
+        world_service::SignedReadRequest,
+    };
+    type Signed = SignedReadRequest<SchedulerIntentV1>;
+    let mut cases = 0;
+    <SchedulerOperationV1 as Fixture>::each(|operation| {
+        let mut signed = <Signed as Fixture>::fixture();
+        signed.request.operation = operation;
+        signed.request.task_prefix_binding_revision = 0;
+        check_scheduler_payload(signed.clone());
+        cases += 1;
+        if matches!(
+            signed.request.operation,
+            SchedulerOperationV1::TaskProviderPrefix { .. }
+        ) {
+            signed.request.task_prefix_binding_revision = 1;
+            check_scheduler_payload(signed);
+            cases += 1;
+        }
+    });
+    assert_eq!(cases, 13);
+
+    fn check_scheduler_payload(signed: Signed) {
+        let value = WorldServicePayloadV1::Scheduler(signed);
+        let bytes = encode_canonical_cbor(&value).unwrap();
+        let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+        let paid = decode_budgeted_cbor_root(
+            &bytes,
+            &memory,
+            &mut allowance(),
+            &mut || false,
+            64 << 20,
+            |frame, span| {
+                let (tag, payload, depth) =
+                    frame.tag(span, "adjacent", "kind", "payload", 0, None)?;
+                frame.comparisons(1, tag.0.len())?;
+                if tag.0 != "scheduler" {
+                    return Err(DecodeError::Invalid);
+                }
+                Signed::read_in_frame(frame, payload.ok_or(DecodeError::Invalid)?, depth)
+                    .map(WorldServicePayloadV1::Scheduler)
+            },
+        )
+        .unwrap();
+        assert_eq!(paid.value(), &value);
+        assert_eq!(encode_canonical_cbor(paid.value()).unwrap(), bytes);
+        drop(paid);
+        assert_eq!(memory.used(), 0);
+    }
+}
+
+#[test]
 fn actual_safe_alternative_signed_branch_covers_all_operations() {
     use crate::{
         legacy_world_service::WorldServicePayloadV1,

@@ -950,6 +950,27 @@ decode_enum!(crate::safe_alternative::SafeAlternativeOperationV1, roundtrip_safe
     },
 });
 
+// Source: crates/oasis7_client_api/src/world_service_wire.rs :: SchedulerIntentV1
+decode_struct!(
+    crate::legacy_world_service::SchedulerIntentV1,
+    roundtrip_scheduler_intent_v1 {
+        agent_id: ("agent_id", String, required),
+        request_id: ("request_id", String, required),
+        delegation_generation: ("delegation_generation", u64, required),
+        task_prefix_binding_revision: ("task_prefix_binding_revision", u16, default),
+        captured_base_binding: (
+            "captured_base_binding",
+            oasis7_agent_api::world_cognition::RuntimeCognitionBaseBindingV1,
+            required
+        ),
+        operation: (
+            "operation",
+            crate::legacy_world_service::SchedulerOperationV1,
+            required
+        ),
+    }
+);
+
 // Source: crates/oasis7_client_api/src/world_service_wire.rs :: SchedulerOperationV1
 decode_enum!(crate::legacy_world_service::SchedulerOperationV1, roundtrip_scheduler_operation_v1, adjacent, "operation", "data", {
     "task_provider_prefix" => TaskProviderPrefix {

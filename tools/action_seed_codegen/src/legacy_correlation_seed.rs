@@ -9,6 +9,10 @@ const SAFE_OWNER: &str = "crates/oasis7_client_api/src/safe_alternative.rs";
 
 fn owner_path(path: &str) -> String {
     path.replace(
+        "oasis7_client_api::world_service_wire::SchedulerIntentV1",
+        "crate::world_service_wire::SchedulerIntentV1",
+    )
+    .replace(
         "oasis7_client_api::world_service_wire::SchedulerOperationV1",
         "crate::world_service_wire::SchedulerOperationV1",
     )
@@ -67,6 +71,49 @@ fn specialize_scheduler(model: &mut Model) -> Result<(), String> {
         }
     }
     en.generics = syn::Generics::default();
+    let Some((_, Decl::Struct(intent))) = model.types.get_mut("SchedulerIntentV1") else {
+        return Err("missing scheduler intent".into());
+    };
+    if intent.generics.to_token_stream().to_string() != "< O = TaskSchedulerOperationV1 >"
+        || intent.generics.where_clause.is_some()
+    {
+        return Err("scheduler intent generic changed".into());
+    }
+    let mut operation_found = false;
+    let mut revision_found = false;
+    for field in &mut intent.fields {
+        let Some(id) = &field.ident else {
+            return Err("unnamed scheduler field".into());
+        };
+        if id == "operation" {
+            if !matches!(&field.ty, Type::Path(p) if p.path.is_ident("O") && p.qself.is_none()) {
+                return Err("scheduler operation parameter changed".into());
+            }
+            field.ty = bindings::Graph::legacy_scheduler_operation();
+            operation_found = true;
+        } else if id == "task_prefix_binding_revision" {
+            let actual =
+                site_attrs_with_predicate(&field.attrs, Site::Field, |p| p == "is_zero_revision")?;
+            let expected = Attrs {
+                default: Some(None),
+                predicate: Some("is_zero_revision".into()),
+                skip: true,
+                ..Attrs::default()
+            };
+            if actual != expected {
+                return Err("scheduler revision attributes changed".into());
+            }
+            // The concrete owner audit already proved the skip predicate and
+            // primitive identity. Only the default affects decoding.
+            field.attrs.retain(|attr| !attr.path().is_ident("serde"));
+            field.attrs.push(syn::parse_quote!(#[serde(default)]));
+            revision_found = true;
+        }
+    }
+    if !operation_found || !revision_found {
+        return Err("incomplete scheduler intent".into());
+    }
+    intent.generics = syn::Generics::default();
     Ok(())
 }
 
@@ -238,10 +285,12 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         )?;
     }
     closure.insert("SchedulerOperationV1".into());
+    closure.insert("SchedulerIntentV1".into());
     let mut identities = BTreeSet::new();
     for name in &closure {
         let (file, decl) = &model.types[name];
         let signed_leaf = [
+            "SchedulerIntentV1",
             "SchedulerOperationV1",
             "AgentSignerDelegationChangeV1",
             "FeedbackAckIntentV1",
@@ -489,6 +538,7 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
                 _ => false,
             });
             let default_only = field_id.is_some_and(|id| match name.as_str() {
+                "SchedulerIntentV1" => id == "task_prefix_binding_revision",
                 "RuntimeCognitionBaseBindingV1" => id == "finality_block_hash",
                 "PlayerAuthProof" => id == "scheme",
                 "CapabilityCatalogSnapshot" => id == "entries",
@@ -618,6 +668,15 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
     let source = source.replace(
         "decode_enum!(crate::world_service_wire::SchedulerOperationV1,",
         "decode_enum!(crate::legacy_world_service::SchedulerOperationV1,",
+    );
+    let source = source.replace(
+        "decode_struct!(crate::world_service_wire::SchedulerIntentV1,",
+        "decode_struct!(crate::legacy_world_service::SchedulerIntentV1,",
+    );
+    let operation = owner_path(&model.ty(&bindings::Graph::legacy_scheduler_operation())?);
+    let source = source.replace(
+        &operation,
+        "crate::legacy_world_service::SchedulerOperationV1",
     );
     emitter::save_generated(&root.join(OUTLET), &source, check)
 }
