@@ -93,13 +93,15 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 ## 6. 字段、动作与具体表面
 
+> **本节各条款共同边界（适用于下方全部 `R-NAV-*` / `R-WORLD-*` 条款，免逐条重复）：**
+> - **字段/动作/状态来源：** 派生证据 `coverage-catalog.json` 中同 ID 保留精确源码控件、member 表达式、条件与 imperative 证据；这些是静态消费者，不是后端 DTO 全枚举。
+> - **未画状态边界：** 下方列出具体图稿映射；每个未画状态仍保留 `text_spec_only`，不推定全部组合已覆盖。
+
 <a id="r-nav-01"></a>
 ### R-NAV-01 World / Targets / Command 路由与返回焦点
 
 - 固定来源：[viewer_navigation.jsx:1–80](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_navigation.jsx#L1-L80)。
 - 实现/条件：`current`；锚点导航；打开目标面板并管理返回焦点，不赋予控制权。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -116,8 +118,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[viewer_navigation.jsx:81–108](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_navigation.jsx#L81-L108)。
 - 实现/条件：`current`；只打开已有 Diagnostics；不是第四个主玩法页。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -136,23 +136,19 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[viewer_app.jsx:854–904](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L854-L904)。
 - 实现/条件：`current`；现有入口和 en/zh；不新增世界选择器或设置中心。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/account-agent/10-entry-gate-focus.svg#entry-menu)；精确区域 `entry-menu`。
   - entry-menu：字段 locale zh/en；localeCode badge；softwareSafeUrl text；account security details；动作 native details toggle；setViewerLocale；状态规范 current locale button disabled；account details only hosted_public_join and auth.available。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
+  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified。
 
 <a id="r-target-01"></a>
 ### R-TARGET-01 授权 Targets 搜索与分类计数
 
 - 固定来源：[viewer_app.jsx:2160–2261](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L2160-L2261)。
 - 实现/条件：`current`；entity-search 过滤现有获准对象；空快照/同步中/无匹配分开。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -168,8 +164,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[viewer_app.jsx:2262–2339](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L2262-L2339)。
 - 实现/条件：`current`；applySelection 仅改变观察目标；对象身份不授予控制权。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -185,8 +179,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[target_list_window.jsx:1–52](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/target_list_window.jsx#L1-L52)。
 - 实现/条件：`current`；有限挂载条目，scope 变化重置页；分页不删除源对象或改世界事实。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -202,8 +194,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[viewer_app.jsx:55–140](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L55-L140)。
 - 实现/条件：`conditional_current`；连接、hello、snapshot、auth sync 与可见计数分别说明；不制造 Agent。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -220,8 +210,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[viewer_app.jsx:3678–3846](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L3678-L3846)。
 - 实现/条件：`current`；lazy disclosure；缺明细/授权收窄/lastError 分开，raw JSON 不成为完整字段承诺。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -237,8 +225,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[viewer_app.jsx:1951–2159](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L1951-L2159)。
 - 实现/条件：`current`；world/stage、尺度、连接、目标与反馈分别显示；未知位置不伪造。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -254,8 +240,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[pixel_world_host.jsx:303–444](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx#L303-L444)。
 - 实现/条件：`current`；推荐只提示；direct actions 仅已映射现有种类；控制与busy gate 必须成立。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -275,8 +259,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[pixel_world_host.jsx:218–273](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx#L218-L273)。
 - 实现/条件：`current`；保留原主体/阶段/原因/下一步；观察 B 不把 A 结果改给 B。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -294,8 +276,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[pixel_world_host.jsx:39–217](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx#L39-L217)。
 - 实现/条件：`current`；图形就绪/真实 hit target 受 renderer contract 限定；不把装饰位置当权威。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -311,8 +291,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[pixel_world_host.jsx:445–591](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx#L445-L591)。
 - 实现/条件：`current`；显式 focus mode；保留 Command/Diagnostics/退出与当前决策上下文。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -328,8 +306,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[pixel_world_host.jsx:592–831](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx#L592-L831)。
 - 实现/条件：`current`；按需打开；聊天仍服从当前主体与控制边界，不是第二权限模式。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -345,8 +321,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[pixel_world_hotspot.jsx:1–184](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/pixel_world_hotspot.jsx#L1-L184)。
 - 实现/条件：`current`；keyboard/hover/focus restoration；热点仅描述获准对象。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -362,8 +336,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[pixel_world_renderer_targets.jsx:1–125](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/pixel_world_renderer_targets.jsx#L1-L125)。
 - 实现/条件：`current`；authoritative projection 与同锚点偏移；选择不产生世界动作。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -379,8 +351,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[pixel_world_visual_clarity.jsx:1–219](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/pixel_world_visual_clarity.jsx#L1-L219)。
 - 实现/条件：`current`；关系必须有当前 runtime authority；fixture overlay 与正式世界绘制分开。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -398,8 +368,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[pixel_world_world_view_explorer.jsx:6–52](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/pixel_world_world_view_explorer.jsx#L6-L52)。
 - 实现/条件：`conditional_current`；world_view capability；complete/partial/unknown、budget_limited 和 source_frozen 显示。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -417,8 +385,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[pixel_world_world_view_explorer.jsx:53–68](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/pixel_world_world_view_explorer.jsx#L53-L68)。
 - 实现/条件：`conditional_current`；只有当前获准可信位置才能 locate/follow；失去位置自动停止跟随。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -437,8 +403,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[pixel_world_world_view_inspector.jsx:1–15](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/pixel_world_world_view_inspector.jsx#L1-L15)。
 - 实现/条件：`conditional_current`；geometry_source 与 freshness；无可信位置不提供地图定位。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -456,8 +420,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[pixel_world_world_view_inspector.jsx:16–40](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/pixel_world_world_view_inspector.jsx#L16-L40)。
 - 实现/条件：`conditional_current`；现有关系与有效端点；route inspection 不提交移动/转运。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -473,8 +435,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[pixel_world_world_view_evolution.jsx:1–19](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/pixel_world_world_view_evolution.jsx#L1-L19)。
 - 实现/条件：`conditional_current`；授权 aggregate/member_count；范围汇总不代表拥有或可操作。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -490,8 +450,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[pixel_world_world_view_evolution.jsx:20–36](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/pixel_world_world_view_evolution.jsx#L20-L36)。
 - 实现/条件：`conditional_current`；event source_cut/world/reorg 与可信位置匹配；非完整历史。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -507,8 +465,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[world_feed_panel.jsx:1–174](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/world_feed_panel.jsx#L1-L174)。
 - 实现/条件：`current`；world feed 是环境上下文，不是个人行动结果；状态区分 replay/reorg/gap/unavailable。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -529,8 +485,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[world_feed_panel.jsx:175–197](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/world_feed_panel.jsx#L175-L197)。
 - 实现/条件：`conditional_current`；gap 重载与 unavailable 重试分开；不改 Live/Playback profile、不补造成功。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -547,8 +501,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[world_feed_panel.jsx:198–272](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/world_feed_panel.jsx#L198-L272)。
 - 实现/条件：`conditional_current`；仅 explicit receipt_ref 链接回执；模块需当前授权实体解析成功。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -564,8 +516,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[pixel_world_host.jsx:1197–1324](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx#L1197-L1324)。
 - 实现/条件：`current`；descriptor/download/verify/compile/prepare/ready 分层；retry graphics 不重发玩法动作。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -583,8 +533,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[pixel_world_host.jsx:1347–1438](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx#L1347-L1438)。
 - 实现/条件：`current`；原始诊断次级；DTO 动态字段不声称枚举穷尽；scope 变化清理旧私有图形。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -600,8 +548,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[viewer_app.jsx:2941–3000](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L2941-L3000)。
 - 实现/条件：`current`；phase-1 期望 contract 与 provider actual check 分列。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -618,8 +564,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[viewer_app.jsx:3001–3119](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L3001-L3119)。
 - 实现/条件：`conditional_current`；account/session/admission/runtime/control 各自状态，不合并成已完成。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -638,8 +582,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[viewer_app.jsx:3120–3188](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L3120-L3188)。
 - 实现/条件：`current`；action capability/reason 与 prompt/chat feedback 分开；事件不代签本人动作。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -657,8 +599,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[director_surface.jsx:1–152](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/director_surface.jsx#L1-L152)。
 - 实现/条件：`conditional_current`；server-validated capability，pending/refused/expired/revoked 分开；失败关闭不变权威。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -682,8 +622,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[viewer_app.jsx:440–487](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L440-L487)。
 - 实现/条件：`current`；显式展开；外点或 Escape 关闭，说明不是可执行世界按钮。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -698,8 +636,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[pixel_world_focus_controller.js:1–101](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/pixel_world_focus_controller.js#L1-L101)。
 - 实现/条件：`current`；Escape 先关抽屉再退出；IME composing/229 不截断输入，焦点返回原 invoker。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -715,8 +651,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[pixel_world_runtime_module_wasm.js:404–499](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/pixel_world_runtime_module_wasm.js#L404-L499)。
 - 实现/条件：`conditional_current`；动态生成路径由 finalize-software-safe-build.mjs 将此源复制至 webgl2/pixel_world_bridge.js；pointer/click/drag/wheel 只委托 WASM 图形交互，不提交世界动作；生成产物和运行未验证。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
