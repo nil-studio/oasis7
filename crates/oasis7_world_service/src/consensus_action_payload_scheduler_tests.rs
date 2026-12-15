@@ -127,15 +127,12 @@ fn frozen_legacy_scheduler_originals_survive_both_consensus_envelopes() {
             assert_eq!(memory.used(), retained);
             // Continue with the producer's remaining work and original allocation.
             // Compare both representations before releasing the typed owner.
+            // The decode cap covers the typed root and children, not just wire bytes.
+            let maximum = 16 << 20;
             let before = work.bytes_remaining;
-            let typed = decode_paid_native_catalog_v1(
-                &paid,
-                &memory,
-                &mut work,
-                &mut || false,
-                expected.len(),
-            )
-            .unwrap();
+            let typed =
+                decode_paid_native_catalog_v1(&paid, &memory, &mut work, &mut || false, maximum)
+                    .unwrap();
             assert!(work.bytes_remaining < before);
             assert!(typed.uses_budget(&memory));
             assert_eq!(memory.used(), retained + typed.reserved_bytes());
@@ -166,6 +163,18 @@ fn frozen_legacy_scheduler_originals_survive_both_consensus_envelopes() {
                 _ => panic!("catalog changed the scheduler envelope kind"),
             }
             drop(typed);
+            let mut short_decode = allowance();
+            short_decode.bytes_remaining = before - work.bytes_remaining - 1;
+            assert!(matches!(
+                decode_paid_native_catalog_v1(
+                    &paid,
+                    &memory,
+                    &mut short_decode,
+                    &mut || false,
+                    maximum
+                ),
+                Err(oasis7_proto::budgeted_cbor::DecodeError::Work)
+            ));
             assert_eq!(memory.used(), retained);
             assert_eq!(paid.as_slice(), expected);
             let decoded = decode_consensus_action_payload_envelope(paid.as_slice()).unwrap();
