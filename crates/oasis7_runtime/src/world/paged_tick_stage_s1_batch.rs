@@ -169,7 +169,7 @@ where
             {
                 return Err(PagedActionError::Invalid("Stage S1 sequence parent"));
             }
-            if count == 0
+            if (count == 0 && authority.is_empty())
                 || count > MAX_ORIGINALS
                 || authority.len() > MAX_ORIGINALS - count
                 || roots.world_id != self.base.chain_resource_manifest.world_id
