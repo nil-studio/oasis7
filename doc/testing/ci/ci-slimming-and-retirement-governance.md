@@ -88,7 +88,7 @@
 | `ecs-packages.yml` | `workflow_dispatch` | ECS 预览包构建、冷启动 smoke 与 OSS 发布（经 `ecs-preview-release.py` 核验全量回执） | **止血加固（Fix & Circuit-Break）** | 维持受控手动触发，联动 `rust-full.yml` 恢复上游全量资格校验稳定闭环 |
 | `release-packages.yml` | `push[tags]`, `workflow_dispatch` | 正式版多门禁校验与跨平台安装包组装（调用 `ci-full-result.py verify`） | **止血加固 + 容器化（`#7554` 已完成）** | 已完成 `release_gate_runtime_sync` 容器化并移除裸机回退（`#7554`）；继续对齐 `rust-full.yml` 全量回执验证，保障发版标签一次跑通 |
 | `testnet-packages.yml` | `workflow_dispatch` | 测试网多平台打包管线（调用 `ci-full-result.py verify --allow-candidate-source`） | **止血加固（Fix & Circuit-Break）** | 收敛重型 Thin LTO 内存占用与跨平台组装稳定性，保持候选源全量资格校验 |
-| `rust-cache.yml` | `schedule`, `workflow_dispatch` | 可信 `main` 原生依赖、组件镜像与浏览器下载归档缓存预热 writer | **条件收窄 + 容器化（已完成 `#8044` PR 1/3–3/3 / `#6170`）** | 维持仅 `main` 可写与 20 GB 预算准入；已完成同 `SHA` 幂等收敛并退役 `worker-build-cache` 与裸机 `shared-native-cache`（`#8044` / `#6170`），剩余缓存作业已 100% 容器化 |
+| `rust-cache.yml` | `schedule`, `workflow_dispatch` | 可信 `main` 原生依赖、组件镜像与浏览器下载归档缓存预热 writer | **条件收窄 + 容器化（已完成 `#8044` PR 1/3–3/3 / `#6170`）** | 维持仅 `main` 可写与 30 GB 预算准入；已完成同 `SHA` 幂等收敛并退役 `worker-build-cache` 与裸机 `shared-native-cache`（`#8044` / `#6170`），剩余缓存作业已 100% 容器化 |
 | `hosted-login-linux-build.yml` | `workflow_dispatch` | Hosted Login Linux 包按需构建与发布依赖预热 | **保留守卫（Keep，按需手动）** | 维持纯手动零日常陪跑，随 Hosted 发行需求维护 |
 | `storage-acceptance.yml` | `workflow_dispatch` | 存储容量与全节点长场景专项验收 | **保留守卫（Keep，已退役 `#8066 PR 1/2`）** | 维持纯手动专项入口，不挂载日常 PR；已按 `#8066 PR 1/2` 退役 `attempt-release-reference` 对照节点 |
 | `daily-github-release.yml` | `workflow_dispatch` | 按需日期标签 GitHub Release 创建 | **保留守卫（Keep，按需手动）** | 维持纯手动发版辅助入口 |

@@ -7,7 +7,7 @@ const repository = 'nil-studio/oasis7';
 const mainRef = 'refs/heads/main';
 const commit = /^[0-9a-f]{40}$/;
 const positiveId = /^[1-9][0-9]*$/;
-const budget = 20_000_000_000;
+const budget = 30_000_000_000;
 
 const npmLock = 'crates/oasis7_viewer/package-lock.json';
 export const candidatePolicyFiles = [
@@ -196,9 +196,10 @@ export async function saveFullCache(sdk, role, metadata, state, admission) {
   const layout = fullRegressionCacheLayout(role, metadata);
   if (!shouldSaveFullCache(role, state)) return false;
   if (admission.allowed !== true || admission.key !== layout.key ||
-      admission.repositoryBudgetBytes !== budget ||
+      // rust-full.yml changes separately in the generated workflow release.
+      ![20_000_000_000, budget].includes(admission.repositoryBudgetBytes) ||
       !Number.isSafeInteger(admission.uploadBoundBytes) || admission.uploadBoundBytes <= 0 ||
-      admission.uploadBoundBytes > budget) {
+      admission.uploadBoundBytes > admission.repositoryBudgetBytes) {
     return false;
   }
   const id = await sdk.saveCache(layout.rawPaths, layout.key, {

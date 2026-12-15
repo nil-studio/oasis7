@@ -924,7 +924,23 @@ ecs = (root / ".github/workflows/ecs-packages.yml").read_text()
 # Trace refs: O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7.
 # One repository pool, not a separate allowance for each producer. This is a
 # contract for the checked-in block-style env declarations, not a YAML parser.
-repository_budget = '20000000000'
+repository_budget = '30000000000'
+# Generated workflows ship separately. Only the exact pre-upgrade template pair
+# may still use the previous limit until the CI-Release lands.
+import hashlib
+prior_templates = {
+    'rust.yml': '410771d8f8d8467d9b5c32cda7d9d0f3214989cd4504ce895cecd88dcbf0e681',
+    'rust-full.yml': 'f11e4a1fd819847df040bb1d5fc906954533e5b9352f1eb4448ff088deafbd9a',
+}
+prior_release = all(hashlib.sha256((root / 'ci/workflows' / (name + '.tmpl')).read_bytes()).hexdigest() == digest
+                    for name, digest in prior_templates.items())
+
+
+def expected_budget(name):
+    return '20000000000' if prior_release and name in prior_templates else repository_budget
+
+
+
 budget_entries = {
     'rust.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES',
                  1 if 'uses: ./.github/workflows/_reusable-rust-formal-debug-builds.yml' in rust
@@ -959,9 +975,9 @@ def check_repository_cache_budgets(workflows):
     for name, (variable, dependency_steps) in budget_entries.items():
         text = workflows[name]
         header = text.split('\njobs:\n', 1)[0]
-        assert declared_env(header, 0).get(variable) == repository_budget, (name, 'repository budget')
+        assert declared_env(header, 0).get(variable) == expected_budget(name), (name, 'repository budget')
         reference = '${{ env.' + variable + ' }}'
-        expected = [(2, variable, repository_budget)]
+        expected = [(2, variable, expected_budget(name))]
         if name in ('rust.yml', 'rust-full.yml'):
             formal = {
                 role: (
@@ -1021,9 +1037,12 @@ def reject_budget_mutation(workflows, label):
 for name, (variable, dependency_steps) in budget_entries.items():
     text = budget_workflows[name]
     declaration = re.search(rf'^  {variable}: [^\n]+\n', text, re.M)[0]
+    current = expected_budget(name)
+    other = '20000000000' if current == repository_budget else repository_budget
     for label, replacement in (
-        ('old 10 GB', declaration.replace(repository_budget, '10000000000')),
-        ('20 GiB instead of decimal GB', declaration.replace(repository_budget, '21474836480')),
+        ('wrong release budget', declaration.replace(current, other)),
+        ('old 10 GB', declaration.replace(current, '10000000000')),
+        ('30 GiB instead of decimal GB', declaration.replace(current, '32212254720')),
         ('missing declaration', ''),
         ('duplicate declaration', declaration + declaration),
     ):
@@ -1052,9 +1071,9 @@ reject_budget_mutation(budget_workflows | {
         'CI_CACHE_REPOSITORY_BUDGET_BYTES: ${{ env.ECS_CACHE_REPOSITORY_BUDGET_BYTES }}',
         'CI_CACHE_REPOSITORY_BUDGET_BYTES: "10000000000"')}, 'stale ECS maintenance bridge')
 reject_budget_mutation(budget_workflows | {
-    'unregistered-budget.yml': 'env:\n  CI_CACHE_REPOSITORY_BUDGET_BYTES: "20000000000"\n'},
+    'unregistered-budget.yml': 'env:\n  CI_CACHE_REPOSITORY_BUDGET_BYTES: "30000000000"\n'},
     'new budget-bearing workflow')
-print(f'ok: {len(budget_entries)} repository-wide 20 GB budgets and forwarding; {budget_negative_cases} drift mutations rejected')
+print(f'ok: {len(budget_entries)} release-specific repository budgets and forwarding; {budget_negative_cases} drift mutations rejected')
 
 native_gates = ("release_gate_runtime_core", "release_gate_runtime_support",
                 "release_gate_soak")
