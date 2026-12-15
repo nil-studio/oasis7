@@ -448,11 +448,7 @@ impl Graph {
         self.verify_borrowed_text_default(file, &callback, &getter, constant, &exported)
     }
 
-    pub fn verify_provider_text_default(
-        &self,
-        file: &Path,
-        field: &str,
-    ) -> Result<String, String> {
+    pub fn verify_provider_text_default(&self, file: &Path, field: &str) -> Result<String, String> {
         if file != Path::new("crates/oasis7_agent_api/src/provider.rs") {
             return Err("unexpected provider default owner".into());
         }
