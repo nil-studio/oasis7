@@ -351,11 +351,19 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         #[cfg(target_os = "linux")]
         if matches!(
             head.route,
-            read::BlobRoute::Resume | read::BlobRoute::Intent
+            read::BlobRoute::Resume
+                | read::BlobRoute::Intent
+                | read::BlobRoute::Register
+                | read::BlobRoute::Revoke
         ) {
             let handler = _handler.ok_or(404_u16)?;
             let body = if head.route == read::BlobRoute::Intent {
                 self.prepare_intent(output, head, authorities, cors, handler)?
+            } else if matches!(
+                head.route,
+                read::BlobRoute::Register | read::BlobRoute::Revoke
+            ) {
+                self.prepare_session_write(output, head, cors, handler)?
             } else {
                 if head.method != read::BlobMethod::Get {
                     return Err(405);

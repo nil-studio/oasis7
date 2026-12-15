@@ -661,3 +661,116 @@ fn tls_intent_preserves_expired_original_and_prefunds_before_dispatch() {
         assert_eq!(f.budget.used(), baseline);
     }
 }
+
+#[test]
+fn tls_session_writes_lend_only_exact_originals_without_extra_credentials() {
+    use crate::orthogonal_blob_data_http::NativeControl;
+    use oasis7_client_api::orthogonal_response::ControlKind;
+    use oasis7_proto::orthogonal_intent::SessionRevocation;
+
+    let f = Storage::with_extra(
+        Fixture::new(),
+        HTTP_ADMISSION_BYTES + PaidHeaderSyntax::startup_bytes(),
+    );
+    let signer = SigningKey::from_bytes(&[31; 32]);
+    let http = service(&f, &signer, Duration::from_secs(10));
+    let (profile, _) = verified_ring_pair_for(b"http/1.1");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let endpoint = NativeDataListener::new(listener, &http, &profile, "localhost").unwrap();
+    let cert = f.current.fixture.lock().unwrap().cert.clone();
+    let delegation = cert.encode();
+    let revoke = SessionRevocation {
+        world_id: cert.world_id,
+        actor_id: cert.actor_id,
+        revoked_epoch: cert.session_epoch,
+        revocation_nonce: 1,
+        // Shape belongs to this adapter. The Host verifies the signature.
+        signature: [0; 64],
+    }
+    .encode();
+    let baseline = f.budget.used();
+
+    for (kind, original) in [
+        (ControlKind::Register, delegation.as_slice()),
+        (ControlKind::Revoke, revoke.as_slice()),
+    ] {
+        let length = format!("Content-Length: {}\r\n", original.len());
+        let mut extra_byte = original.to_vec();
+        extra_byte.push(0);
+        let mut malformed = original.to_vec();
+        malformed[0] ^= 1;
+        for (declared, extras, bytes, status) in [
+            (length.as_str(), "", original, 200),
+            ("", "", original, 411),
+            ("Content-Length: 4097\r\n", "", &[][..], 413),
+            (length.as_str(), "Content-Length: 1\r\n", original, 400),
+            (
+                length.as_str(),
+                "Transfer-Encoding: chunked\r\n",
+                original,
+                400,
+            ),
+            (
+                length.as_str(),
+                "X-Oasis7-Session-Certificate: 00\r\n",
+                original,
+                400,
+            ),
+            (
+                length.as_str(),
+                "X-Oasis7-Signed-Request: 00\r\n",
+                original,
+                400,
+            ),
+            (
+                length.as_str(),
+                "X-Oasis7-Upload-Token: 00\r\n",
+                original,
+                400,
+            ),
+            (length.as_str(), "", extra_byte.as_slice(), 400),
+            (length.as_str(), "", malformed.as_slice(), 400),
+        ] {
+            let path = kind.path();
+            let mut request = format!("POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/octet-stream\r\n{declared}{extras}\r\n").into_bytes();
+            request.extend_from_slice(bytes);
+            let (mut client, mut socket) = handshake(addr, b"http/1.1");
+            let admitted = endpoint.accept().unwrap().unwrap();
+            let mut calls = 0;
+            let reply = std::thread::scope(|scope| {
+                let task = scope.spawn(move || {
+                    client.complete_io(&mut socket).unwrap();
+                    send(client, socket, &request)
+                });
+                admitted
+                    .serve_with_controls(|request, body| {
+                        calls += 1;
+                        let (actual_kind, raw, scope) = match request {
+                            NativeControl::Register(raw, scope) => {
+                                (ControlKind::Register, raw, scope)
+                            }
+                            NativeControl::Revoke(raw, scope) => (ControlKind::Revoke, raw, scope),
+                            _ => panic!("expected a session write"),
+                        };
+                        assert_eq!(status, 200);
+                        assert_eq!(actual_kind, kind);
+                        assert_eq!(raw, original);
+                        assert!(std::ptr::eq(scope, f.provider.intent_scope()));
+                        body[..2].copy_from_slice(b"{}");
+                        Ok(2)
+                    })
+                    .unwrap();
+                task.join().unwrap()
+            });
+            assert!(
+                reply.starts_with(format!("HTTP/1.1 {status} ").as_bytes()),
+                "{path}: {}",
+                String::from_utf8_lossy(&reply)
+            );
+            assert_eq!(calls, usize::from(status == 200));
+            assert_eq!(http.active_headers(), 0);
+            assert_eq!(f.budget.used(), baseline);
+        }
+    }
+}

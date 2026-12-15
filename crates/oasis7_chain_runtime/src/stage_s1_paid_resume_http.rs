@@ -1,4 +1,4 @@
-//! Opt-in shared TLS data listener. H1 adds intent and resume to authorized CAS reads and
+//! Opt-in shared TLS data listener. H1 adds session controls, intent and resume to authorized CAS reads and
 //! uploads. H2 serves CAS only. No default bind or background World copy.
 use super::*;
 use ed25519_dalek::SigningKey;
@@ -10,7 +10,7 @@ use oasis7_world_service::{
     orthogonal_auth::WorldAuthority,
     orthogonal_blob::{BlobError, BlobProvider, CurrentWorld, TransferPool},
     orthogonal_blob_data_http::{
-        AuthorizedIntent, BlobDataHttp, NativeControl, NativeDataListener, NativeTlsProfile,
+        BlobDataHttp, NativeControl, NativeDataListener, NativeTlsProfile,
     },
     orthogonal_blob_read_http::NativeResumeReply,
 };
@@ -132,7 +132,7 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
         })
     }
 
-    /// Enables authenticated CAS reads, presign and uploads alongside Native intent submission and resume.
+    /// Enables CAS, intent and resume. Only the paged writer accepts session writes.
     // dark: #8601
     pub(in super::super) fn listen_with_gameplay_and_cas<'s>(
         &'s self,
@@ -148,7 +148,7 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
 
     fn submit<C: FnMut() -> bool>(
         &self,
-        request: AuthorizedIntent<'_>,
+        request: NativeControl<'_>,
         body: &mut [u8],
         work: &mut AnchorRecoveryWork,
         limits: StageS1OriginalLimits,
@@ -156,6 +156,12 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
     ) -> Result<usize, u16> {
         use oasis7_client_api::orthogonal_response::{
             ControlKind, ControlResult, ExpectedResponse, MAX_RESPONSE_BYTES, sign_response,
+        };
+        let (kind, original) = match &request {
+            NativeControl::Resume(original) => return self.sign(original, body, work, limits, ctx),
+            NativeControl::Intent(intent) => (ControlKind::Intent, intent.original()),
+            NativeControl::Register(bytes, _) => (ControlKind::Register, *bytes),
+            NativeControl::Revoke(bytes, _) => (ControlKind::Revoke, *bytes),
         };
         let mut host = self.owner.0.try_borrow_mut().map_err(|_| 503_u16)?;
         if !host.uses_budget(ctx.memory_budget()) || body.len() != MAX_RESPONSE_BYTES {
@@ -171,31 +177,56 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
             .map_err(|_| 503_u16)?;
         let authority = host.authority().map_err(|_| 503_u16)?;
         let expected = ExpectedResponse::new(
-            ControlKind::Intent,
+            kind,
             authority.identity().clone(),
             hex::encode(self.service.verifying_key().to_bytes()),
-            request.original(),
+            original,
         )
         .map_err(|_| 503_u16)?;
-        let receipt = match &mut *host {
-            SessionHost::Hot(h) => h.submit_with_durability_probe(
-                PaidSubmission::Native(&request),
-                work,
-                limits,
-                ctx,
-                #[cfg(test)]
-                |_, _| {},
-            ),
-            SessionHost::Paged(h, profile) => {
-                h.submit_native(&request, profile(), work, limits, ctx)
-            }
+        // Session writes are enabled only for the opt-in indexed owner.
+        // No transport claim can replace the current writer's signature check.
+        let result = match (&mut *host, request) {
+            (SessionHost::Hot(h), NativeControl::Intent(intent)) => h
+                .submit_with_durability_probe(
+                    PaidSubmission::Native(&intent),
+                    work,
+                    limits,
+                    ctx,
+                    #[cfg(test)]
+                    |_, _| {},
+                )
+                .map(ControlResult::Intent),
+            (SessionHost::Paged(h, profile), NativeControl::Intent(intent)) => h
+                .submit_native(&intent, profile(), work, limits, ctx)
+                .map(ControlResult::Intent),
+            (SessionHost::Paged(h, profile), NativeControl::Register(bytes, scope)) => h
+                .submit_authority(
+                    SessionAuthorityOriginal::Register(bytes),
+                    scope,
+                    profile(),
+                    work,
+                    limits,
+                    ctx,
+                )
+                .map(ControlResult::Register),
+            (SessionHost::Paged(h, profile), NativeControl::Revoke(bytes, scope)) => h
+                .submit_authority(
+                    SessionAuthorityOriginal::Revoke(bytes),
+                    scope,
+                    profile(),
+                    work,
+                    limits,
+                    ctx,
+                )
+                .map(ControlResult::Revoke),
+            _ => return Err(404),
         }
-        .map_err(intent_status)?;
+        .map_err(write_status)?;
         let height = host.authority().map_err(|_| 503_u16)?.tick();
         let signed = sign_response(
             &expected,
             height,
-            ControlResult::Intent(receipt),
+            result,
             &hex::encode(self.service.to_bytes()),
         )
         .map_err(|_| 503_u16)?;
@@ -264,14 +295,12 @@ impl GameplayListener<'_, '_, '_, '_> {
                 _ => 503,
             })?
             .ok_or(429_u16)?;
-        socket.serve_with_controls(|control, body| match control {
-            NativeControl::Resume(original) => self.http.sign(original, body, work, limits, ctx),
-            NativeControl::Intent(intent) => self.http.submit(intent, body, work, limits, ctx),
-        })
+        socket
+            .serve_with_controls(|control, body| self.http.submit(control, body, work, limits, ctx))
     }
 }
 
-fn intent_status(error: HostAdmissionError) -> u16 {
+fn write_status(error: HostAdmissionError) -> u16 {
     use oasis7_cas::verified_retention::RetentionError;
     match error {
         HostAdmissionError::Unauthorized(_) => 403,

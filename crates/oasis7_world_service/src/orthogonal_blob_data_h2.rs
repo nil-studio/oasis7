@@ -39,7 +39,11 @@ impl<C: CurrentWorld> BlobDataHttp<'_, C> {
                     read::get_request(head, payloads)?;
                 }
                 read::BlobRoute::Presign | read::BlobRoute::Upload => preflight(&head)?,
-                read::BlobRoute::Other | read::BlobRoute::Resume | read::BlobRoute::Intent => {
+                read::BlobRoute::Other
+                | read::BlobRoute::Resume
+                | read::BlobRoute::Intent
+                | read::BlobRoute::Register
+                | read::BlobRoute::Revoke => {
                     return Err(404);
                 }
             }
