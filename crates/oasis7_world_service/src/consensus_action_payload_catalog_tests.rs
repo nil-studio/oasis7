@@ -128,6 +128,22 @@ fn paid_batch_refunds_partial_results_and_keeps_originals_for_retry() {
     assert!(first_bytes > 0);
     assert_eq!(memory.used(), raw[0].reserved_bytes());
     assert_eq!(foreign.used(), raw[1].reserved_bytes());
+    // A well-formed CBOR map with no body passes wire preflight but fails
+    // catalog decoding after the first typed root has been retained.
+    raw[1] = memory
+        .reserve(1, MemoryClass::Ordinary)
+        .unwrap()
+        .retain(vec![0xa0]);
+    let originals = raw[0].reserved_bytes() + raw[1].reserved_bytes();
+    let before_invalid = work.bytes_remaining;
+    assert!(matches!(
+        decode_paid_consensus_batch_v1(&raw, &memory, &mut work, &mut || false, LIMIT),
+        Err(DecodeError::Invalid)
+    ));
+    assert!(before_invalid - work.bytes_remaining > first_bytes);
+    assert_eq!(memory.used(), originals);
+    assert_eq!(raw[1].as_slice(), &[0xa0]);
+
     raw[1] = encode(&second, &memory);
     assert_eq!(foreign.used(), 0);
     let baseline = memory.used();
