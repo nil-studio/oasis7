@@ -208,11 +208,8 @@ impl PosNodeEngine {
         })?;
         endpoint.remember_validated_fetch_commit_success(
             &request,
-            &FetchCommitResponse {
-                found: true,
-                message: Some(message.clone()),
-                lineage_envelope: fetch_commit.response.lineage_envelope.clone(),
-            },
+            &message,
+            fetch_commit.response.lineage_envelope.as_ref(),
         );
         Ok(GapSyncHeightOutcome::Synced {
             message,
