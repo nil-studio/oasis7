@@ -16,12 +16,7 @@ impl Fixture {
             before: &self.before,
             governance_receipt: &self.receipt,
             after: &self.after,
-            plan: Some(PlanBody {
-                execution_version: "fixture-v1",
-                manifest_hash: self.core.new_manifest_hash.0,
-                commitment: reference(&self.body),
-                bytes: &self.body,
-            }),
+            plan: Some(&self.body),
         })
     }
 
@@ -43,7 +38,7 @@ fn bounded(input: Evidence<'_>, limits: Limits, cancel: impl FnMut() -> bool) ->
     let memory = MemoryBudget::new(64 << 20, 0).unwrap();
     let mut io = quota();
     let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, cancel).unwrap();
-    let result = inspect(input, limits, &mut ctx);
+    let result = inspect(&fixture::READER, input, limits, &mut ctx);
     assert_eq!(ctx.is_poisoned(), result.is_err());
     drop(ctx);
     // A paid validation error can itself own an admitted diagnostic.
@@ -394,7 +389,6 @@ fn artifact_evidence_requires_every_exact_binary_manifest_and_real_signature() {
 fn no_implicit_legacy_plan_or_caller_digest_substitution() {
     let mut f = fixture(false);
     f.with(|input| {
-        let plan = input.plan.unwrap();
         assert!(
             run(Evidence {
                 plan: None,
@@ -402,33 +396,31 @@ fn no_implicit_legacy_plan_or_caller_digest_substitution() {
             })
             .is_err()
         );
-        let mut swapped = f.body.clone();
-        swapped[1] = 2;
-        let body = PlanBody {
-            bytes: &swapped,
-            ..plan
-        };
+        // Another canonical body with exactly the same encoded length.
+        let mut other = decode_rule_plan_v1(&f.body, LIMITS.plan).unwrap();
+        other.groups[0].group_id = "two".into();
+        let bytes = encode_rule_plan_v1(&other, LIMITS.plan).unwrap();
+        assert_eq!(bytes.len(), f.body.len());
+        assert_ne!(bytes, f.body);
         assert!(matches!(
             run(Evidence {
-                plan: Some(body),
+                plan: Some(&bytes),
                 ..input
             }),
             Err(Invalid("activation reference digest"))
         ));
-        let body = PlanBody {
-            commitment: reference(&swapped),
-            ..body
-        };
-        assert!(matches!(
-            run(Evidence {
-                plan: Some(body),
-                ..input
-            }),
-            Err(Invalid("unsupported rule plan body"))
-        ));
     });
+    // A genuinely approved commitment still cannot bless malformed plan bytes.
+    let bad = fixture::signed_fixture(false, |body, entry| {
+        body[1] = 2;
+        entry.as_mut().unwrap()["digest"] = hex::encode(Sha256::digest(body.as_slice())).into();
+    });
+    assert!(matches!(
+        bad.check(),
+        Err(Invalid("unsupported rule plan body"))
+    ));
     f.core.to_execution_version = "legacy".into();
-    assert!(f.check().is_err());
+    assert!(matches!(f.check(), Err(Invalid("unsupported plan reader"))));
     f.core.to_execution_version = "fixture-v1".into();
     f.core.metering_schedule_hash = Hash32([0; 32]);
     assert!(f.check().is_err());
@@ -544,3 +536,80 @@ fn activation_requires_bounded_preexisting_module_evidence() {
 
 #[path = "activation_publication_tests.rs"]
 mod publication;
+
+#[test]
+fn plan_reference_requires_one_signed_commitment_without_alternate_body() {
+    use serde_json::json;
+    for strip in [false, true] {
+        let missing = fixture::signed_fixture(strip, |_, entry| *entry = None);
+        assert!(matches!(
+            missing.check(),
+            Err(Invalid("missing plan reference"))
+        ));
+        let ambiguous = fixture::signed_fixture(strip, |body, entry| {
+            entry.as_mut().unwrap()["body"] = json!(body);
+        });
+        assert!(matches!(
+            ambiguous.check(),
+            Err(Invalid("plan reference shape"))
+        ));
+        let multiple = fixture::signed_fixture(strip, |_, entry| {
+            let original = entry.take().unwrap();
+            *entry = Some(json!([original, original]));
+        });
+        assert!(matches!(
+            multiple.check(),
+            Err(Invalid("plan reference shape"))
+        ));
+    }
+}
+
+#[test]
+fn plan_reference_checks_signed_length_and_canonical_digest() {
+    use serde_json::json;
+    for invalid in [json!(0), json!(-1), json!("1"), json!(1.5)] {
+        let f = fixture::signed_fixture(true, |_, entry| {
+            entry.as_mut().unwrap()["byte_length"] = invalid;
+        });
+        assert!(matches!(f.check(), Err(Invalid("plan reference length"))));
+    }
+    let wrong_length = fixture::signed_fixture(true, |body, entry| {
+        entry.as_mut().unwrap()["byte_length"] = json!(body.len() + 1);
+    });
+    assert!(matches!(
+        wrong_length.check(),
+        Err(Invalid("activation reference length"))
+    ));
+    let uppercase = fixture::signed_fixture(false, |_, entry| {
+        entry.as_mut().unwrap()["digest"] = json!("AB".repeat(32));
+    });
+    assert!(matches!(
+        uppercase.check(),
+        Err(Invalid("noncanonical digest"))
+    ));
+    let wrong_digest = fixture::signed_fixture(false, |_, entry| {
+        entry.as_mut().unwrap()["digest"] = json!("00".repeat(32));
+    });
+    assert!(matches!(
+        wrong_digest.check(),
+        Err(Invalid("activation reference digest"))
+    ));
+}
+
+#[test]
+fn plan_reference_cannot_be_rebound_after_governance_approval() {
+    let mut f = fixture(true);
+    let id = f.core.proposal_id.parse::<u64>().unwrap();
+    let mut plan = decode_rule_plan_v1(&f.body, LIMITS.plan).unwrap();
+    plan.groups[0].group_id = "two".into();
+    f.body = encode_rule_plan_v1(&plan, LIMITS.plan).unwrap();
+    // Even a new digest matching the replacement bytes changes the approved
+    // proposal. The original certificate cannot authenticate that change.
+    let replacement = hex::encode(Sha256::digest(&f.body));
+    let proposal = f.before.proposals.get_mut(&id).unwrap();
+    proposal.manifest.content[fixture::READER.field]["digest"] = replacement.into();
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("governance approved or base manifest mismatch"))
+    ));
+}

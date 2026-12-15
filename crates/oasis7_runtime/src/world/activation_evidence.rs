@@ -44,14 +44,56 @@ pub(super) struct Limits {
     pub plan: RuleWireBoundsV1,
 }
 
-/// A *candidate* extraction by the execution version's manifest reader.
-/// No current generic Manifest has an implicit mapping to this form.
-#[derive(Clone, Copy)]
-pub(super) struct PlanBody<'a> {
-    pub execution_version: &'a str,
-    pub manifest_hash: RuleHashV1,
-    pub commitment: Reference,
-    pub bytes: &'a [u8],
+// The execution version defines one exact location independently of the
+// candidate bytes. Only the test fixture has a mapping today. No implicit
+// field name or fallback exists for generic or historical Manifests.
+pub(super) struct PlanReader {
+    execution_version: &'static str,
+    field: &'static str,
+}
+
+impl PlanReader {
+    // Both manifests have already passed metered hashing. Inspect a single
+    // top-level entry without cloning, serializing or walking nested values.
+    fn reference<C: FnMut() -> bool>(
+        &self,
+        manifest: &crate::Manifest,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Reference> {
+        let object = manifest
+            .content
+            .as_object()
+            .ok_or(Invalid("missing plan reference"))?;
+        let mut found = None;
+        for (name, value) in object {
+            ctx.charge_work(1, self.field.len() as u64)?;
+            if name == self.field {
+                found = Some(value);
+                break;
+            }
+        }
+        // The typed JSON object has unique keys. A reference contains only
+        // the commitment, never a locator, alternate body or activation ID.
+        ctx.charge_work(16, 512)?;
+        let entry = found
+            .ok_or(Invalid("missing plan reference"))?
+            .as_object()
+            .filter(|v| v.len() == 2)
+            .ok_or(Invalid("plan reference shape"))?;
+        let digest = entry
+            .get("digest")
+            .and_then(|v| v.as_str())
+            .ok_or(Invalid("plan reference digest"))?;
+        let byte_length = entry
+            .get("byte_length")
+            .and_then(|v| v.as_u64())
+            .filter(|n| *n > 0)
+            .ok_or(Invalid("plan reference length"))?;
+        Ok(Reference {
+            digest: Hash32::hex(digest)?,
+            byte_length,
+        })
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -64,7 +106,7 @@ pub(super) struct Evidence<'a> {
     pub governance_receipt: &'a [u8],
     /// Immediate post-application World retaining both publication events.
     pub after: &'a World,
-    pub plan: Option<PlanBody<'a>>,
+    pub plan: Option<&'a [u8]>,
 }
 
 /// A partial result for subsequent historical comparison. The host must
@@ -80,6 +122,7 @@ pub(super) struct Candidate {
 }
 
 pub(super) fn inspect<C: FnMut() -> bool>(
+    reader: &'static PlanReader,
     input: Evidence<'_>,
     mut limits: Limits,
     ctx: &mut ControlPageContext<'_, C>,
@@ -92,7 +135,15 @@ pub(super) fn inspect<C: FnMut() -> bool>(
         {
             return Err(Invalid("activation scope or digest mismatch"));
         }
-        let approved_hash = governance::check(&core, &input, &mut limits, ctx)?;
+        if !id(reader.field)
+            || reader.field == "module_changes"
+            || reader.execution_version != core.to_execution_version
+        {
+            return Err(Invalid("unsupported plan reader"));
+        }
+        let (approved_hash, commitment) =
+            governance::check(&core, &input, reader, &mut limits, ctx)?;
+        commitment.check(body, limits.plan.max_bytes, ctx)?;
         let (plan, plan_hash) = material::check(&core, &input, body, &mut limits, ctx)?;
         Ok(Candidate {
             core,

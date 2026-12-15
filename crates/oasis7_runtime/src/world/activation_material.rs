@@ -29,21 +29,13 @@ pub(super) fn identity_hash(identity: &ModuleArtifactIdentity) -> Result<Hash32>
 pub(super) fn check<C: FnMut() -> bool>(
     core: &Core,
     input: &Evidence<'_>,
-    body: PlanBody<'_>,
+    body: &[u8],
     limits: &mut Limits,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<(RulePlanV1, RuleHashV1)> {
-    if body.execution_version != core.to_execution_version
-        || body.manifest_hash != core.new_manifest_hash.0
-    {
-        return Err(Invalid("plan execution version or manifest mismatch"));
-    }
-    body.commitment
-        .check(body.bytes, limits.plan.max_bytes, ctx)?;
-    let plan = decode_rule_plan_v1(body.bytes, limits.plan)
+    let plan = decode_rule_plan_v1(body, limits.plan)
         .map_err(|_| Invalid("unsupported rule plan body"))?;
-    if encode_rule_plan_v1(&plan, limits.plan).map_err(|_| Invalid("plan encoding"))? != body.bytes
-    {
+    if encode_rule_plan_v1(&plan, limits.plan).map_err(|_| Invalid("plan encoding"))? != body {
         return Err(Invalid("noncanonical plan body"));
     }
     let mut modules = Vec::with_capacity(core.artifact_identities.len());
