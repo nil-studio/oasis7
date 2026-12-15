@@ -81,3 +81,118 @@ pub(crate) fn assert_refunds(
     assert_eq!(cancelled.bytes_remaining, measured.bytes_remaining);
     assert_eq!(memory.used(), baseline);
 }
+
+#[test]
+fn paid_batch_refunds_partial_results_and_keeps_originals_for_retry() {
+    use super::{
+        ActionSubmitter, ConsensusActionPayloadEnvelope as Envelope, SimulatorAction,
+        decode_paid_consensus_batch_v1, encode_paid_canonical_consensus_payload_v1, runtime,
+    };
+    let memory = pool();
+    let foreign = pool();
+    let allowance = || CanonicalCborWorkV1 {
+        visits_remaining: 1_000_000,
+        bytes_remaining: 16 << 20,
+        max_depth: 64,
+        max_map_keys: 256,
+        max_key_bytes: 4096,
+    };
+    let first = Envelope::from_runtime_action(runtime::Action::RegisterAgent {
+        agent_id: "agent".into(),
+        pos: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
+    });
+    let second = Envelope::from_simulator_action(
+        SimulatorAction::MoveAgent {
+            agent_id: "agent".into(),
+            to: "site".into(),
+        },
+        ActionSubmitter::System,
+    );
+    let encode = |value, pool| {
+        encode_paid_canonical_consensus_payload_v1(
+            value,
+            pool,
+            &mut allowance(),
+            &mut || false,
+            LIMIT,
+        )
+        .unwrap()
+    };
+    let mut raw = [encode(&first, &memory), encode(&second, &foreign)];
+    let mut work = allowance();
+    assert!(matches!(
+        decode_paid_consensus_batch_v1(&raw, &memory, &mut work, &mut || false, LIMIT),
+        Err(DecodeError::Memory)
+    ));
+    assert!(work.bytes_remaining < allowance().bytes_remaining);
+    assert_eq!(memory.used(), raw[0].reserved_bytes());
+    assert_eq!(foreign.used(), raw[1].reserved_bytes());
+    raw[1] = encode(&second, &memory);
+    assert_eq!(foreign.used(), 0);
+    let baseline = memory.used();
+    let mut short = allowance();
+    short.visits_remaining = 1;
+    assert!(matches!(
+        decode_paid_consensus_batch_v1(&raw, &memory, &mut short, &mut || false, LIMIT),
+        Err(DecodeError::Work)
+    ));
+    assert_eq!(short.bytes_remaining, allowance().bytes_remaining);
+    let backing =
+        raw.len() * std::mem::size_of::<oasis7_proto::memory_budget::PaidValue<Envelope>>();
+    let blocker = memory
+        .reserve(LIMIT - baseline - backing + 1, MemoryClass::Ordinary)
+        .unwrap();
+    let before = work.bytes_remaining;
+    assert!(matches!(
+        decode_paid_consensus_batch_v1(&raw, &memory, &mut work, &mut || false, LIMIT),
+        Err(DecodeError::Pool(_))
+    ));
+    assert_eq!(work.bytes_remaining, before);
+    drop(blocker);
+    assert_eq!(memory.used(), baseline);
+    let mut polls = 0usize;
+    let values = decode_paid_consensus_batch_v1(
+        &raw,
+        &memory,
+        &mut work,
+        &mut || {
+            polls += 1;
+            false
+        },
+        LIMIT,
+    )
+    .unwrap();
+    assert_eq!(values.len(), 2);
+    assert_eq!(
+        values.reserved_bytes(),
+        std::mem::size_of_val(values.as_slice())
+    );
+    let total = values.reserved_bytes() + values[0].reserved_bytes() + values[1].reserved_bytes();
+    assert_eq!(memory.used(), baseline + total);
+    drop(values);
+    assert_eq!(memory.used(), baseline);
+
+    let mut seen = 0usize;
+    assert!(matches!(
+        decode_paid_consensus_batch_v1(
+            &raw,
+            &memory,
+            &mut work,
+            &mut || {
+                seen += 1;
+                seen == polls
+            },
+            LIMIT
+        ),
+        Err(DecodeError::Cancelled)
+    ));
+    assert_eq!(memory.used(), baseline);
+    let values =
+        decode_paid_consensus_batch_v1(&raw, &memory, &mut work, &mut || false, LIMIT).unwrap();
+    drop(raw);
+    assert_eq!(memory.used(), total);
+    assert_eq!(values[0].value(), &first);
+    assert_eq!(values[1].value(), &second);
+    drop(values);
+    assert_eq!(memory.used(), 0);
+}
