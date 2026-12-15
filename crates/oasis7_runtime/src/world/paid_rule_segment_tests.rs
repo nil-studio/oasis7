@@ -371,6 +371,81 @@ fn serial_segment_native_rejects_contradictions_before_the_first_call() {
 }
 
 #[test]
+fn serial_segment_native_pairs_each_receipt_with_its_prepared_call() {
+    fixture(|memory, file| {
+        let a = call(memory, Guest::Good, 1024);
+        let b = call(memory, Guest::Good, 2048);
+        let first = record(memory, file, &a);
+        let second = record(memory, file, &b);
+        let maximum = upper(&b.prepare(memory)).output_bytes;
+        let baseline = memory.used();
+        // Even a receipt with internally consistent counters can describe
+        // another call. None of the mutations changes the request digest.
+        let mut wrong_input = second;
+        wrong_input.logical.input_bytes += 1;
+        let mut wrong_length = second;
+        wrong_length.logical.request_bytes += 1;
+        let mut wrong_limit = second;
+        wrong_limit.delivery.usage.fuel_limit += 1;
+        let mut excessive = second;
+        excessive.logical.output_bytes = maximum + 1;
+        excessive.delivery.usage.output_bytes = excessive.logical.output_bytes;
+
+        for tail in [
+            wrong_input,
+            wrong_length,
+            wrong_limit,
+            excessive,
+            first,
+            second,
+        ] {
+            let stop = AtomicBool::new(false);
+            let mut io = quota();
+            let mut ctx =
+                ControlPageContext::new(memory, &mut io, work(), 100_000, || false).unwrap();
+            let mut ledger = PaidRuleBudgetScope::new(&mut ctx, limit(3)).unwrap();
+            ledger
+                .with_reserved(first.logical, |_| Ok(first.logical))
+                .unwrap();
+            let mut native = source(file, &stop);
+            native.executable = WorkerExecutableV1::NativeBoundSealedFd {
+                file,
+                descriptor: b"test-descriptor",
+            };
+            let attempt = native.check_segment(
+                &mut ledger,
+                vec![a.prepare(memory), b.prepare(memory)].into_iter(),
+                &[first, tail],
+            );
+            // Only the matching pair reaches the separate native digest
+            // check. The unbound control receipt must still be refused.
+            if tail.delivery == second.delivery && tail.logical == second.logical {
+                assert_eq!(attempt.last_index, Some(0));
+                assert!(attempt.failure_audit.is_some());
+                assert!(matches!(
+                    attempt.settlement,
+                    Err(PaidRuleBudgetError::Logical(PortError::Refused))
+                ));
+            } else {
+                assert_eq!(attempt.last_index, None);
+                assert!(attempt.failure_audit.is_none());
+                assert!(matches!(
+                    attempt.settlement,
+                    Err(PaidRuleBudgetError::Logical(PortError::InvalidData))
+                ));
+            }
+            assert!(attempt.delivery_audit.is_none());
+            assert_eq!(ledger.used(), first.logical);
+            drop(attempt);
+            drop(ledger);
+            assert!(ctx.is_poisoned());
+            drop(ctx);
+            assert_eq!(memory.used(), baseline);
+        }
+    });
+}
+
+#[test]
 fn serial_segment_native_charges_and_polls_through_the_last_record() {
     fixture(|memory, file| {
         let good = call(memory, Guest::Good, 1024);
@@ -378,7 +453,10 @@ fn serial_segment_native_charges_and_polls_through_the_last_record() {
         let mut records = [first; 2];
         records[1].logical.calls = 0;
         // Ledger and segment setup, then both comparison and preflight.
-        let exact = 64 + 64 + 2 * std::mem::size_of_val(&records) as u64;
+        let exact = 64
+            + 64
+            + 2 * std::mem::size_of_val(&records) as u64
+            + records.len() as u64 * size_of::<LogicalUsage>() as u64;
         let mut final_poll = None;
         for (visits, cancel) in [(exact, false), (exact - 1, false), (exact, true)] {
             let stop = AtomicBool::new(false);

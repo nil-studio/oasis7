@@ -52,14 +52,20 @@ struct ExpectedCall {
 }
 
 impl ExpectedCall {
-    // Necessary properties of one settled call, independent of its request.
+    // These counters are known before dispatch. The prepared request length
+    // excludes the native descriptor, which the worker binds in its digest.
     // This neither authenticates the receipt nor establishes replay rights.
-    fn is_consistent(&self) -> bool {
+    fn is_consistent_with(&self, call: &PreparedSerialCall<'_>) -> bool {
+        let bound = upper(call);
         let usage = self.delivery.usage;
         self.logical.calls == 1
             && self.logical.work == 0
             && self.logical.live_bytes == 0
             && self.logical.original_events == 0
+            && self.logical.input_bytes == bound.input_bytes
+            && self.logical.request_bytes == bound.request_bytes
+            && usage.fuel_limit == bound.fuel
+            && usage.output_bytes <= bound.output_bytes
             && self.logical.fuel == usage.fuel_used
             && usage.fuel_used < usage.fuel_limit
             && self.logical.output_bytes == usage.output_bytes
@@ -101,10 +107,14 @@ impl Source<'_> {
                     &self.executable,
                     WorkerExecutableV1::NativeBoundSealedFd { .. }
                 ) {
-                    for record in expected {
-                        provisional
-                            .charge_replay_record(self.cancelled, size_of::<ExpectedCall>())?;
-                        if !record.is_consistent() {
+                    // Borrow the remaining calls in execution order. Leave
+                    // the iterator intact for the actual replay below.
+                    for (call, record) in calls.as_slice().iter().zip(expected) {
+                        provisional.charge_replay_record(
+                            self.cancelled,
+                            size_of::<ExpectedCall>() + size_of::<LogicalUsage>(),
+                        )?;
+                        if !record.is_consistent_with(call) {
                             return Err(PortError::InvalidData.into());
                         }
                     }
