@@ -56,11 +56,14 @@ where
                 .height
                 .checked_add(1)
                 .ok_or_else(invalid)?;
-            if wires.is_empty() || wires.len() > 128 || authority.len() > 128 - wires.len() {
+            if (wires.is_empty() && authority.is_empty())
+                || wires.len() > 128
+                || authority.len() > 128 - wires.len()
+            {
                 return Err(invalid());
             }
             if !authority.is_empty() {
-                return Ok(true);
+                return Ok(!wires.is_empty());
             }
             for bytes in wires {
                 if bytes.len() > MAX_INTENT_BYTES || 4 * MAX_INTENT_BYTES > maximum {

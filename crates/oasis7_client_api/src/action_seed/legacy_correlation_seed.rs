@@ -343,6 +343,77 @@ decode_enum!(oasis7_agent_api::legacy_scheduler::ContinuationStatusV1, roundtrip
     "rejected" => Rejected,
 });
 
+// Source: crates/oasis7_agent_api/src/cognition.rs :: ContinuousAgentRequestContextV1
+decode_struct!(
+    oasis7_agent_api::ContinuousAgentRequestContextV1,
+    roundtrip_continuous_agent_request_context_v1 {
+        base_decision_request: (
+            "base_decision_request",
+            oasis7_agent_api::DecisionRequest,
+            required
+        ),
+        context_discriminator: ("context_discriminator", String, required),
+        context_version: ("context_version", u16, required),
+        protocol_version: ("protocol_version", String, required),
+        agent_session_id: ("agent_session_id", String, required),
+        agent_turn_id: ("agent_turn_id", String, required),
+        decision_request_id: ("decision_request_id", String, required),
+        retry_seq: ("retry_seq", u64, required),
+        transport_attempt: ("transport_attempt", u64, required),
+        agent_subject: ("agent_subject", String, required),
+        runtime_binding: (
+            "runtime_binding",
+            oasis7_agent_api::RuntimeBindingV1,
+            required
+        ),
+        observation_digest: ("observation_digest", oasis7_agent_api::Digest32, required),
+        capability_catalog_digest: (
+            "capability_catalog_digest",
+            oasis7_agent_api::Digest32,
+            required
+        ),
+        capability_invocation_context_digest: (
+            "capability_invocation_context_digest",
+            oasis7_agent_api::Digest32,
+            required
+        ),
+        memory_snapshot_digest: (
+            "memory_snapshot_digest",
+            oasis7_agent_api::Digest32,
+            required
+        ),
+        goal_snapshot_digest: ("goal_snapshot_digest", oasis7_agent_api::Digest32, required),
+        continuation_digest: ("continuation_digest", oasis7_agent_api::Digest32, required),
+        adapter_protocol_version: ("adapter_protocol_version", String, required),
+        budget_contract: (
+            "budget_contract",
+            oasis7_agent_api::BudgetContractV1,
+            required
+        ),
+        request_digest: ("request_digest", oasis7_agent_api::Digest32, required),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/provider.rs :: DecisionRequest
+decode_struct!(oasis7_agent_api::DecisionRequest, roundtrip_decision_request {
+    observation: ("observation", oasis7_agent_api::ObservationEnvelope, required),
+    provider_config_ref: ("provider_config_ref", Option<String>, default),
+    agent_profile: ("agent_profile", Option<String>, default),
+    fixture_id: ("fixture_id", Option<String>, default),
+    replay_id: ("replay_id", Option<String>, default),
+    capability_catalog: (
+        "capability_catalog",
+        Option<oasis7_wasm_abi::CapabilityCatalogSnapshot>,
+        default
+    ),
+    capability_invocation_context: (
+        "capability_invocation_context",
+        Option<oasis7_agent_api::CapabilityInvocationContext>,
+        default
+    ),
+    timeout_budget_ms: ("timeout_budget_ms", u64, required),
+});
+
 // Source: crates/oasis7_agent_api/src/cognition.rs :: Digest32
 decode_transparent_string!(oasis7_agent_api::Digest32, roundtrip_digest32);
 
@@ -594,6 +665,39 @@ decode_struct!(
     }
 );
 
+// Source: crates/oasis7_agent_api/src/provider.rs :: ObservationEnvelope
+decode_struct!(oasis7_agent_api::ObservationEnvelope, roundtrip_observation_envelope {
+    agent_id: ("agent_id", String, required),
+    world_time: ("world_time", u64, required),
+    mode: (
+        "mode",
+        oasis7_agent_api::ProviderExecutionMode,
+        scalar(oasis7_agent_api::ProviderExecutionMode::HeadlessAgent)
+    ),
+    observation_schema_version: (
+        "observation_schema_version",
+        String,
+        text_default(oasis7_agent_api::provider_observation_schema_version_default_v1())
+    ),
+    action_schema_version: (
+        "action_schema_version",
+        String,
+        text_default(oasis7_agent_api::provider_action_schema_version_default_v1())
+    ),
+    environment_class: ("environment_class", Option<String>, default),
+    fallback_reason: ("fallback_reason", Option<String>, default),
+    observation: ("observation", oasis7_agent_api::ProviderObservation, required),
+    recent_event_summary: ("recent_event_summary", Vec<String>, default),
+    memory_summary: ("memory_summary", Option<String>, default),
+    action_catalog: ("action_catalog", Vec<oasis7_agent_api::ActionCatalogEntry>, default),
+    module_command_catalog: (
+        "module_command_catalog",
+        Vec<oasis7_wasm_abi::ModuleCommandCatalogEntry>,
+        default
+    ),
+    timeout_budget_ms: ("timeout_budget_ms", u64, required),
+});
+
 // Source: crates/oasis7_proto/src/viewer.rs :: PlayerAuthProof
 decode_struct!(
     oasis7_proto::viewer::PlayerAuthProof,
@@ -843,6 +947,80 @@ decode_enum!(crate::safe_alternative::SafeAlternativeOperationV1, roundtrip_safe
     },
     "read" => Read {
         request_id: ("request_id", String, required),
+    },
+});
+
+// Source: crates/oasis7_client_api/src/world_service_wire.rs :: SchedulerOperationV1
+decode_enum!(crate::legacy_world_service::SchedulerOperationV1, roundtrip_scheduler_operation_v1, adjacent, "operation", "data", {
+    "task_provider_prefix" => TaskProviderPrefix {
+        context: ("context", oasis7_agent_api::game::TaskContextIdentityV1, required),
+    },
+    "task_provider_failure" => TaskProviderFailure {
+        context: ("context", oasis7_agent_api::game::TaskContextIdentityV1, required),
+        reason: ("reason", String, required),
+    },
+    "provider_prefix" => ProviderPrefix {
+        request: ("request", oasis7_agent_api::ContinuousAgentRequestContextV1, required),
+        context_digest: ("context_digest", String, required),
+    },
+    "provider_failure" => ProviderFailure {
+        request: ("request", oasis7_agent_api::ContinuousAgentRequestContextV1, required),
+        reason: ("reason", String, required),
+    },
+    "reserve_lease" => ReserveLease (oasis7_agent_api::legacy_economy::CognitionLeaseRequestV1),
+    "settle_lease" => SettleLease {
+        lease_id: ("lease_id", String, required),
+        consumed_amount: ("consumed_amount", u64, required),
+    },
+    "release_lease" => ReleaseLease {
+        lease_id: ("lease_id", String, required),
+    },
+    "admit_continuation" => AdmitContinuation (oasis7_agent_api::legacy_scheduler::CognitionContinuationProposalV1),
+    "transition_continuation" => TransitionContinuation {
+        continuation_id: ("continuation_id", String, required),
+        to: ("to", oasis7_agent_api::legacy_scheduler::ContinuationStatusV1, required),
+        logical_tick: ("logical_tick", u64, required),
+    },
+    "consume_continuation_budget" => ConsumeContinuationBudget {
+        continuation_id: ("continuation_id", String, required),
+        budget_spent: ("budget_spent", u64, required),
+        current_context: (
+            "current_context",
+            oasis7_agent_api::legacy_scheduler::CognitionContextDigestsV1,
+            required
+        ),
+    },
+    "resume_wake" => ResumeWake {
+        wake_id: ("wake_id", String, required),
+        proposal: (
+            "proposal",
+            oasis7_agent_api::legacy_scheduler::CognitionContinuationProposalV1,
+            required
+        ),
+        budget_spent: ("budget_spent", u64, required),
+        resume: (
+            "resume",
+            oasis7_agent_api::legacy_scheduler::CognitionContinuationResumeRequestV1,
+            required
+        ),
+        current_context: (
+            "current_context",
+            oasis7_agent_api::legacy_scheduler::CognitionContextDigestsV1,
+            required
+        ),
+    },
+    "handoff_wake" => HandoffWake {
+        wake_id: ("wake_id", String, required),
+        disposition: (
+            "disposition",
+            oasis7_agent_api::legacy_scheduler::CognitionWakeDispositionV1,
+            required
+        ),
+        current_context: (
+            "current_context",
+            oasis7_agent_api::legacy_scheduler::CognitionContextDigestsV1,
+            required
+        ),
     },
 });
 
