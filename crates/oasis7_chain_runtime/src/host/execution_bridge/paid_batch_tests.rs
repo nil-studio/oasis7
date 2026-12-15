@@ -132,7 +132,8 @@ use std::cell::{RefCell, RefMut};
 // Borrow the caller's counters across every signature and temporary allocation.
 struct VerificationWork<'a> {
     memory: &'a MemoryBudget,
-    counters: RefCell<&'a mut CanonicalCborWorkV1>,
+    callbacks: RefCell<&'a mut CanonicalCborWorkV1>,
+    codec: RefCell<CanonicalCborWorkV1>,
 }
 
 impl CanonicalCborAllocator for VerificationWork<'_> {
@@ -145,7 +146,7 @@ impl CanonicalCborAllocator for VerificationWork<'_> {
     }
 
     fn charge_work(&self, visits: u64, bytes: u64) -> Result<(), WorkError> {
-        let mut work = self.counters.borrow_mut();
+        let mut work = self.callbacks.borrow_mut();
         let remaining = work
             .visits_remaining
             .checked_sub(visits)
@@ -170,7 +171,7 @@ impl CapabilityCanonicalWorkV1 for VerificationWork<'_> {
     }
 
     fn loan_canonical_work(&self) -> Self::Loan<'_> {
-        RefMut::map(self.counters.borrow_mut(), |work| &mut **work)
+        self.codec.borrow_mut()
     }
 }
 
@@ -188,9 +189,19 @@ pub(super) fn verify_scheduler(
         panic!("expected scheduler request")
     };
     let baseline = memory.used();
+    // The encoder holds its loan while the signing writer charges callbacks.
+    // Partition this fixture's remaining allowance so neither can overspend it.
+    let codec = CanonicalCborWorkV1 {
+        visits_remaining: work.visits_remaining / 2,
+        bytes_remaining: work.bytes_remaining / 2,
+        ..*work
+    };
+    work.visits_remaining -= codec.visits_remaining;
+    work.bytes_remaining -= codec.bytes_remaining;
     let source = VerificationWork {
         memory,
-        counters: RefCell::new(work),
+        callbacks: RefCell::new(work),
+        codec: RefCell::new(codec),
     };
     let blocker = memory
         .reserve(maximum - baseline, MemoryClass::Ordinary)
@@ -203,8 +214,15 @@ pub(super) fn verify_scheduler(
     ));
     drop(blocker);
     assert_eq!(memory.used(), baseline);
-    let before = source.counters.borrow().bytes_remaining;
+    let before_codec = source.codec.borrow().bytes_remaining;
+    let before_callbacks = source.callbacks.borrow().bytes_remaining;
     verify_read_request_with_work_v1("scheduler", signed, &source).unwrap();
-    assert!(source.counters.borrow().bytes_remaining < before);
+    let codec = source.codec.into_inner();
+    let callbacks = source.callbacks.into_inner();
+    assert!(codec.bytes_remaining < before_codec);
+    assert!(callbacks.bytes_remaining < before_callbacks);
+    // Return only unused codec work after both the refusal and the retry.
+    callbacks.bytes_remaining += codec.bytes_remaining;
+    callbacks.visits_remaining += codec.visits_remaining;
     assert_eq!(memory.used(), baseline);
 }
