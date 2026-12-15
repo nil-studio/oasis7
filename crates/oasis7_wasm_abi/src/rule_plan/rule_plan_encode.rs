@@ -261,12 +261,6 @@ fn start_hash(domain: &str) -> Sha256 {
     digest
 }
 
-fn hash(domain: &str, body: &[u8]) -> RuleHashV1 {
-    let mut digest = start_hash(domain);
-    digest.update(body);
-    digest.finalize().into()
-}
-
 /// The position is the original batch and ordinary-Tick ordinal, not wall clock.
 pub struct RuleExecutionBindingV1<'a> {
     pub world_id: &'a str,
@@ -281,7 +275,7 @@ pub fn rule_execution_hash_v1(
     value: &RuleExecutionBindingV1<'_>,
     bounds: RuleWireBoundsV1,
 ) -> Result<RuleHashV1> {
-    let mut w = Writer::new(Vec::new(), bounds);
+    let mut w = Writer::new(start_hash("oasis7/rule-execution/v1"), bounds);
     w.array(6)?;
     w.id(value.world_id)?;
     w.id(value.branch_id)?;
@@ -291,7 +285,7 @@ pub fn rule_execution_hash_v1(
     w.uint(value.position[1])?;
     w.bytes(&value.parent_root)?;
     w.bytes(&value.ordered_input_hash)?;
-    Ok(hash("oasis7/rule-execution/v1", &w.output))
+    Ok(w.output.finalize().into())
 }
 
 pub fn rule_plan_hash_v1(
@@ -319,14 +313,14 @@ pub fn rule_call_hash_v1(
     action_bytes: &[u8],
     bounds: RuleWireBoundsV1,
 ) -> Result<RuleHashV1> {
-    let mut w = Writer::new(Vec::new(), bounds);
+    let mut w = Writer::new(start_hash("oasis7/rule-call/v1"), bounds);
     w.array(5)?;
     w.bytes(&execution)?;
     w.bytes(&plan_hash)?;
     w.uint(time)?;
     w.uint(journal_height)?;
     w.bytes(action_bytes)?;
-    Ok(hash("oasis7/rule-call/v1", &w.output))
+    Ok(w.output.finalize().into())
 }
 
 pub fn rule_hash_hex_v1(value: &RuleHashV1) -> String {
