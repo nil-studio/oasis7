@@ -77,15 +77,21 @@ def consume(root, archive, target, source, run, current_attempt, producer_attemp
         raise ValueError('builtin materials came from a future attempt')
     expected = handoff.identity(root, source)
     modules = module_paths(source)
-    # A restored Cargo target can already contain the previous import.
-    # Never reuse or clean it. Only the synchronous hydrator needs the files.
     if any(path.is_symlink() for path in target.parents):
         raise ValueError('builtin import has a symlink ancestor')
-    if (target.name in ('', '..') or target.is_symlink()
-            or (target.exists() and not target.is_dir())):
+    if target.name in ('', '..'):
         raise ValueError('invalid builtin staging path')
-    with tempfile.TemporaryDirectory(dir=target.parent, prefix=target.name + '-') as staging:
-        hydrate(root, archive, Path(staging), sha, expected, run, producer_attempt, modules, source)
+    try:
+        target.mkdir(mode=0o700)
+    except FileExistsError:
+        if target.is_symlink() or not target.is_dir():
+            raise ValueError('invalid builtin staging path')
+        # A previous import may still be present. Never reuse or clean it.
+        with tempfile.TemporaryDirectory(dir=target.parent, prefix=target.name + '-') as staging:
+            hydrate(root, archive, Path(staging), sha, expected, run, producer_attempt, modules, source)
+    else:
+        # Keep the verified manifest at its original location on a cold import.
+        hydrate(root, archive, target, sha, expected, run, producer_attempt, modules, source)
 
 
 def hydrate(root, archive, target, sha, expected, run, producer_attempt, modules, source):

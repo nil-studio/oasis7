@@ -277,8 +277,19 @@ prepare_full_provider_artifact
             self.archive = original
 
             self.assertEqual(process.call_count, 1)
+            builtins.consume(**options)
+            self.assertEqual(process.call_count, 2)
+            self.assertIn('hydrate_builtin_wasm', process.call_args.args[0])
+            self.assertTrue((self.checkout / '.distfs/builtin_wasm').is_dir())
+            material_list = (options['target'] / 'verified.sha256').read_text().splitlines()
+            self.assertEqual(dict(line.split() for line in material_list), inventory)
+
+            distfs = self.checkout / '.distfs/builtin_wasm'
+            distfs.rmdir()  # Empty directory created by the mocked cold import.
             target = options['target']
             marker = target / 'verified.sha256'
+            marker.write_text('old manifest')
+            (target / first_wasm).write_bytes(b'old module')
             imports = []
 
             def check_hydration(args, *, cwd, check):
@@ -300,23 +311,19 @@ prepare_full_provider_artifact
                     raise subprocess.CalledProcessError(1, args)
 
             process.side_effect = check_hydration
-            distfs = self.checkout / '.distfs/builtin_wasm'
             # Even a failed hydrator retires only its own import. DistFS
             # remains separately protected against reuse on the next attempt.
             with self.assertRaises(subprocess.CalledProcessError):
                 builtins.consume(**options)
-            self.assertFalse(target.exists())
+            self.assertEqual(marker.read_text(), 'old manifest')
             self.assertFalse(imports[0].exists())
             self.assertTrue(distfs.is_dir())
             with self.assertRaises(FileExistsError):
                 builtins.consume(**options)
             distfs.rmdir()  # Empty directory created above in this test checkout.
 
-            target.mkdir()
-            marker.write_text('old manifest')
-            (target / first_wasm).write_bytes(b'old module')
             builtins.consume(**options)
-            self.assertEqual(process.call_count, 3)
+            self.assertEqual(process.call_count, 4)
             self.assertTrue(distfs.is_dir())
             self.assertFalse(imports[1].exists())
             self.assertEqual(marker.read_text(), 'old manifest')
@@ -328,7 +335,7 @@ prepare_full_provider_artifact
             for invalid in (link, link / 'child', marker):
                 with self.subTest(target=invalid), self.assertRaises(ValueError):
                     builtins.consume(**(options | dict(target=invalid)))
-            self.assertEqual(process.call_count, 3)
+            self.assertEqual(process.call_count, 4)
 
     def test_real_active_storage_manifest_keeps_historical_identity_separate(self):
         builtins = import_module('ci-trusted-full-builtins')
