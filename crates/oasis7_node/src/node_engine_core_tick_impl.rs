@@ -116,7 +116,7 @@ impl PosNodeEngine {
         let resuming_local = continuation.is_some();
         let observed_tick = self.observe_wall_clock_tick(now_ms)?;
         let current_slot = observed_tick.slot;
-        let mut decision = if let Some(saved) = continuation.as_ref() {
+        let mut decision = if let Some(saved) = continuation {
             self.restore_guarded_local_decision(saved, node_id, world_id)?
         } else {
             if let Some(endpoint) = gossip.as_ref() {
