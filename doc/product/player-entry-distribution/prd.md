@@ -203,9 +203,6 @@ SC-1～SC-7 复用叶子要求的 Trace refs，只作为组合验收，不重复
 - 剩余范围：仍未取得根 README 每项现行专业 claim 与相应 authority、同版本/模式/入口/窗口 QA 的完整语义对账及公开审核。受控首炉窗口不证明当前全链、长期自治、正式发布或持久世界开放；网站与 README 的已核实直接范围保留，不以全域闭环缺记录抹掉。
 - 核对日期与基线：2026-10-18；需求、完整设计及源码固定 main `bca169a97393da6cb9b8c0a28246a4efc6d813db`；Git blob 逐文件一致性校验、GitHub 固定源码/历史记录只读审读。未运行安装、浏览器、模型、业务测试或部署；测试定义和历史通过不代签本基线验收。
 
-
-- 本次实现复核：2026-10-17；需求与源码固定基线 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；GitHub固定文本/PR记录审读；覆盖本条原入口/阶段及验收范围，未执行浏览器、安装或业务验收；旧核对基线只保留历史语境。
-
 <a id="sc-entry-002"></a>
 #### SC-2：成功标准与状态
 
@@ -222,9 +219,6 @@ SC-1～SC-7 复用叶子要求的 Trace refs，只作为组合验收，不重复
 - 实现与验证依据：原 SC-2 的版本/平台指向是已交付直接子义务：[同快照版本与资产](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/site/assets/release-candidate.js#L3-L26)验证同一 release tag、唯一匹配资产和 checksum，再由[版本与checksum页面消费者](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/site/assets/app.js#L622-L654)展示版本/发行说明并刷新链接；[平台选择与安装说明消费者](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/site/assets/app.js#L758-L866)将目标平台、系统要求、安装/信任/支持说明绑定到实际下载消费者，未知平台不给当前设备推荐。[viewer URL与deployment独立参数](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher.rs#L967-L985)及[独立连接与HelloV2](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_client_cli/src/bin/oasis7_pure_api_client.rs#L550-L582)确认实际入口边界，但不能把 render 参数或协议版本当产品 primary mode/候选 verdict。 本轮为静态实现认定，不记同候选运行 PASS。
 - 剩余范围：已实现仅官网下载版本/平台/发行说明/checksum及安装提示指向。每个公开入口同候选 mode、实际运行版本、平台与可重复验证路径的组合仍待核；pure_api 公开进入及独立验证路径未核清，页面 metadata loaded 明确不等于安装/玩法验收。
 - 核对日期与基线：2026-10-18；需求、设计映射与源码固定 main `bca169a97393da6cb9b8c0a28246a4efc6d813db`；逐 Git blob 与有效行号核验，仅静态文本审读。未运行安装、模型、Runtime、浏览器或业务/测试验收；测试定义、历史记录及其他候选 CI 不代签本候选。系统设计轴及原阶段、前置条件保持不变。
-
-
-- 本次实现复核：2026-10-17；需求与源码固定基线 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；GitHub固定文本/PR记录审读；覆盖本条原入口/阶段及验收范围，未执行浏览器、安装或业务验收；旧核对基线只保留历史语境。
 
 <a id="sc-entry-003"></a>
 #### SC-3：成功标准与状态
@@ -243,9 +237,6 @@ SC-1～SC-7 复用叶子要求的 Trace refs，只作为组合验收，不重复
 - 剩余范围：其他平台发行资产、native/Web 全部后端和内部模式切换/回退表示尚未逐入口核清；该链不证明整体真实发布体验。
 - 核对日期与基线：2026-10-17；需求/源码 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`，main `bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5` 仅后继文档调整；未执行本项业务验收。
 
-
-- 本次实现复核：2026-10-17；需求与源码固定基线 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；GitHub固定文本/PR记录审读；覆盖本条原入口/阶段及验收范围，未执行浏览器、安装或业务验收；旧核对基线只保留历史语境。
-
 <a id="sc-entry-004"></a>
 #### SC-4：成功标准与状态
 
@@ -262,9 +253,6 @@ SC-1～SC-7 复用叶子要求的 Trace refs，只作为组合验收，不重复
 - 实现与验证依据：原 SC-4 的直接义务是公开 claim 变更可追踪到专业 PRD-ID、QA 结论与 LiveOps 同步 owner。已核实 Pages 消费真实网站 claim gate 后才 upload/deploy，网站纠正检查核对正文、双语状态、摘要/RSS；这些属于网站检查及交付子链。[.github/workflows/pages.yml:23–42](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/.github/workflows/pages.yml#L23-L42)；[scripts/site-homepage-claim-check.sh:392–460](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/scripts/site-homepage-claim-check.sh#L392-L460)；[scripts/site-discovery-check.py:145–168](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/scripts/site-discovery-check.py#L145-L168)。发布模板分开 reviewed/publish_ready 与实际 channel/time/URL/owner，但仍为 TBD 模板；历史 PR #4697 记录网站实现、局部验证并明确未部署，不是当前公开审核授权。[doc/readme/governance/readme-release-communication-template.md:37–43](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/doc/readme/governance/readme-release-communication-template.md#L37-L43)；[PR #4697](https://github.com/nil-studio/oasis7/pull/4697)。
 - 剩余范围：尚未取得具体当前 claim 变更→专业 PRD-ID→同窗 QA 结论→LiveOps 同步 owner 的实际追踪链，以及适用的 publish_ready/正式发布记录；因此本卡保留未核实，不判已知未实现。构建、上传、部署成功和模板字段均不代签审核或发布授权；亦不新增自动化 gate、DTO 或其他原需求未规定的实现要求。
 - 核对日期与基线：2026-10-18；需求、完整设计及源码固定 main `bca169a97393da6cb9b8c0a28246a4efc6d813db`；Git blob 逐文件一致性校验、GitHub 固定源码/历史记录只读审读。未运行安装、浏览器、模型、业务测试或部署；测试定义和历史通过不代签本基线验收。
-
-
-- 本次实现复核：2026-10-17；需求与源码固定基线 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；GitHub固定文本/PR记录审读；覆盖本条原入口/阶段及验收范围，未执行浏览器、安装或业务验收；旧核对基线只保留历史语境。
 
 <a id="sc-entry-005"></a>
 #### SC-5：成功标准与状态
@@ -285,9 +273,6 @@ SC-1～SC-7 复用叶子要求的 Trace refs，只作为组合验收，不重复
 - 剩余范围：已实现只覆盖 viewer/direct observer 与 launcher blocked 的窄受限能力/失败边界，不声称两种模式分类齐备。viewer 与 pure_api 的逐入口 primary mode、阶段、可玩性/parity、observer/blocked 独立证据和同候选复核仍未核清；session/deployment政策及协议能力协商不得升格为新模式或互相代签。
 - 核对日期与基线：2026-10-18；需求、设计映射与源码固定 main `bca169a97393da6cb9b8c0a28246a4efc6d813db`；逐 Git blob 与有效行号核验，仅静态文本审读。未运行安装、模型、Runtime、浏览器或业务/测试验收；测试定义、历史记录及其他候选 CI 不代签本候选。系统设计轴及原阶段、前置条件保持不变。
 
-
-- 本次实现复核：2026-10-17；需求与源码固定基线 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；GitHub固定文本/PR记录审读；覆盖本条原入口/阶段及验收范围，未执行浏览器、安装或业务验收；旧核对基线只保留历史语境。
-
 <a id="sc-entry-006"></a>
 #### SC-6：成功标准与状态
 
@@ -307,9 +292,6 @@ SC-1～SC-7 复用叶子要求的 Trace refs，只作为组合验收，不重复
 - 剩余范围：下载候选 tag/hash 到实际安装字节、玩家所见运行 build/backend/primary mode 的完整关联仍未核清；Windows 覆盖、macOS 替换、Linux 安装及 Web/pure_api 每个适用入口的同候选证据、升级失败恢复与完整 release gate 尚未验证。运行 URL 的 render_mode 不替代 primary mode 验收，构建 manifest/进程健康不代签运行身份。
 - 核对日期与基线：2026-10-18；需求/设计/源码固定 `bca169a97393da6cb9b8c0a28246a4efc6d813db`，逐文件 Git blob 核验与静态入口/写入方/消费者追踪；未执行仓库测试、安装、升级、浏览器、付费模型、Runtime 试玩或产品验收。
 
-
-- 本次实现复核：2026-10-17；需求与源码固定基线 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；GitHub固定文本/PR记录审读；覆盖本条原入口/阶段及验收范围，未执行浏览器、安装或业务验收；旧核对基线只保留历史语境。
-
 <a id="sc-entry-007"></a>
 #### SC-7：成功标准与状态
 
@@ -327,9 +309,6 @@ SC-1～SC-7 复用叶子要求的 Trace refs，只作为组合验收，不重复
 - 剩余范围：已实现限当前/目标公开分离及仓库 PR 参与不自动奖励的早期负边界。免费客户端/账户/基础进入与可选服务生命周期的权力隔离、历史保留、独立基线，以及首次持续能力之后成熟认可/机会、区域协作的世界内有代价/可审计/有界资格及入口组合仍待核；不外推其它参与入口，不将贡献金额批准当履约完成，不改变原阶段。
 - 核对日期与基线：2026-10-18；需求、设计映射与源码固定 main `bca169a97393da6cb9b8c0a28246a4efc6d813db`；逐 Git blob 与有效行号核验，仅静态文本审读。未运行安装、模型、Runtime、浏览器或业务/测试验收；测试定义、历史记录及其他候选 CI 不代签本候选。系统设计轴及原阶段、前置条件保持不变。
 
-
-- 本次实现复核：2026-10-17；需求与源码固定基线 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；GitHub固定文本/PR记录审读；覆盖本条原入口/阶段及验收范围，未执行浏览器、安装或业务验收；旧核对基线只保留历史语境。
-
 <a id="sc-entry-008"></a>
 #### SC-8：成功标准与状态
 
@@ -344,9 +323,6 @@ SC-1～SC-7 复用叶子要求的 Trace refs，只作为组合验收，不重复
 - 实现与验证依据：已重核 Windows 直接 File /r 覆盖边界与共享桌面 Launcher 的 UX 读取/保存：前者未消费兼容三分结论；后者读取/解析失败回默认，交互保存直接写原相对路径，不能保证先完成原状态清点和不可逆首写预检。[Windows 实际覆盖及版本登记](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/scripts/windows-release-installer.nsi#L34-L52)；[桌面 UX 读取失败回默认与直接写入](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_client_launcher/src/self_guided_storage.rs#L8-L44)；[启动时读取 UX](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_client_launcher/src/main.rs#L1067-L1074)；[交互保存生产调用](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_client_launcher/src/self_guided.rs#L226-L261)；[公开手动覆盖、备份和卸载限制](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/site/index.html#L271-L282)。Linux/macOS 的发行打包与启动分支已读：[Linux .deb 打包与启动链接](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/scripts/package-native-installer.sh#L185-L218)；[macOS .dmg 复制布局](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/scripts/package-native-installer.sh#L276-L290)；[Unix/Windows/macOS bundle 启动包装器](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/scripts/build-game-launcher-bundle.sh#L393-L531)。这些分支及备份文案不证明 compatible/blocked_unchanged/recovery_required 已在玩家入口接通；也不把 Windows 缺口外推为所有平台及 runtime 无兼容保护。
 - 剩余范围：三类旧状态 config/UX/execution-world 的版本化兼容判定、写入方静止与可信备份、首写标记、明确旧资产回退和未知写入禁止降级，仍需逐平台/实际状态路径核清并验证。已定位的 Windows/共享 UX 缺口保留；Linux/macOS 的 OS 安装/替换保护和 runtime 格式/代际首次写入闭包未全核，故不清零为全范围未实现。公共测试网节点升级及 local signer 安装具有独立对象/授权边界，不能代签本卡玩家三类状态。
 - 核对日期与基线：2026-10-18；需求/设计/源码固定 `bca169a97393da6cb9b8c0a28246a4efc6d813db`，逐文件 Git blob 核验与静态入口/写入方/消费者追踪；未执行仓库测试、安装、升级、浏览器、付费模型、Runtime 试玩或产品验收。
-
-
-- 本次实现复核：2026-10-17；需求与源码固定基线 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；GitHub固定文本/PR记录审读；覆盖本条原入口/阶段及验收范围，未执行浏览器、安装或业务验收；旧核对基线只保留历史语境。
 
 <a id="sc-entry-009"></a>
 #### SC-9：成功标准与状态
@@ -363,9 +339,6 @@ SC-1～SC-7 复用叶子要求的 Trace refs，只作为组合验收，不重复
 - 剩余范围：不能扩大为完整 SC-9：pure_api、已结算经济 receipt、跨重新认证原请求持久查询、Agent 委托到期/撤销与尚未决定/固定执行恢复的全部接线及 U1–U5 同候选案例仍未全核清。 当前 goal 要求 current_intent_id 匹配，不能证明任意历史请求/receipt 可查询。
 - 核对日期与基线：2026-10-17；需求/源码 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`，main `bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5` 仅后继文档调整；未执行本项业务验收。
 
-
-- 本次实现复核：2026-10-17；需求与源码固定基线 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；GitHub固定文本/PR记录审读；覆盖本条原入口/阶段及验收范围，未执行浏览器、安装或业务验收；旧核对基线只保留历史语境。
-
 <a id="sc-entry-010"></a>
 #### SC-10：成功标准与状态
 
@@ -380,9 +353,6 @@ SC-1～SC-7 复用叶子要求的 Trace refs，只作为组合验收，不重复
 - 实现与验证依据：官网生产 gate 只核候选资产与 checksum URL 是否存在且匹配可信来源；页面缺资产会停推荐，但不是读入安装字节后验证。[同候选可信下载元数据](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/site/assets/release-candidate.js#L3-L26)；[平台选择、unsupported 与缺资产说明的生产消费者](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/site/assets/app.js#L758-L866)；[发布时生成最终 checksum](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/.github/workflows/release-packages.yml#L632-L652)；[Windows 实际覆盖及版本登记](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/scripts/windows-release-installer.nsi#L34-L52)。Windows 覆盖 section 未消费该外部候选摘要；Linux/macOS 已定位包生成及启动边界：[Linux .deb 打包与启动链接](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/scripts/package-native-installer.sh#L185-L218)；[macOS .dmg 复制布局](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/scripts/package-native-installer.sh#L276-L290)；[Unix/Windows/macOS bundle 启动包装器](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/scripts/build-game-launcher-bundle.sh#L393-L531)。构建时摘要、包格式/OS 检查与安装前缺失/不可验/不匹配三类阻断不同，尚未取得本卡任一平台完整生产闭包。
 - 剩余范围：各实际受支持平台在覆盖既有状态前重算并绑定推荐资产字节、校验到使用的同一对象保护、对象替换后独立重验、预期/实际失败说明与安全下一步仍待逐入口核清/验证。Windows 已读安装链存在缺口；其他平台的系统级保护未验证，不能据此宣称全仓或所有平台无校验，也不能把页面缺 checksum 停推荐计作本卡安装前完整性失败样例。重新下载不得被当作 identity/session/Agent authority 或 receipt 恢复。
 - 核对日期与基线：2026-10-18；需求/设计/源码固定 `bca169a97393da6cb9b8c0a28246a4efc6d813db`，逐文件 Git blob 核验与静态入口/写入方/消费者追踪；未执行仓库测试、安装、升级、浏览器、付费模型、Runtime 试玩或产品验收。
-
-
-- 本次实现复核：2026-10-17；需求与源码固定基线 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；GitHub固定文本/PR记录审读；覆盖本条原入口/阶段及验收范围，未执行浏览器、安装或业务验收；旧核对基线只保留历史语境。
 
 <a id="sc-entry-011"></a>
 ### 5.4 SC-11：既有 HTML 路演 deck 的独立接收与状态
@@ -399,7 +369,6 @@ Trace ID: O7-REQ-6cbda46f-bba2-423f-8197-2a15a4b1d5a6
 - 实现与验证依据：PR #202交付双语静态Reveal页面和本地vendor；当前源码保留固定顺序、持续preview、回链、hash/touch与移动前后控制。PR #539提供历史页面修改与响应式检查记录，不能替代当前完整验收。 [有限设计接收](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/doc/site/design.md#site-roadshow-deck-receiver)；[双语/回链及持续preview](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/site/deck/index.html#L25-L48)；[Reveal hash/touch及移动导航](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/site/deck/index.html#L380-L420)；[英文对应导航](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/site/deck/en/index.html#L380-L420)；[静态Pages发布配置](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/.github/workflows/pages.yml#L1-L40)。[交付PR #202](https://github.com/nil-studio/oasis7/pull/202)；[交付PR #539](https://github.com/nil-studio/oasis7/pull/539)。本次未执行仓库测试、浏览器、安装、部署或实际业务操作；测试源码仅为定义。 PR #202/#539保留历史记录；未取得本固定候选完整行为证据。
 - 剩余范围：系统设计范围与未覆盖边界沿本条原设计依据；实现与验证：现行候选双语直接访问、hash/键盘触控/窄屏密集内容、入口回链、静态发布与实际线上部署分开验证；完整设计覆盖仍未核实。
 - 核对日期与基线：2026-10-15；原文基线 `a51afcd46c9e949fd4cfa8af84619ace70eeb5bd`，只读文档关系核对；没有执行浏览器、站点、部署、发布或体验验收。
-- 本次实现复核：2026-10-17；需求与源码固定基线 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；GitHub固定文本/PR记录审读；覆盖本条原入口/阶段及验收范围，未执行浏览器、安装或业务验收；旧核对基线只保留历史语境。
 
 
 ## 6. Non-Goals
