@@ -190,6 +190,7 @@ pub(super) fn verify_scheduler(
     work: &mut CanonicalCborWorkV1,
     maximum: usize,
 ) {
+    use oasis7_client_api::action_seed::ActionSeedDecode;
     use oasis7_client_api::legacy_world_service::{
         CanonicalIntentResultV1, WorldServicePayloadV1, derive_correlation_with_work_v1,
         validate_canonical_result_fields_with_work_v1,
@@ -197,11 +198,32 @@ pub(super) fn verify_scheduler(
     use oasis7_client_api::world_service::{
         ServiceAuthorityWorkErrorV1, request_digest_with_work_v1, verify_read_request_with_work_v1,
     };
-    // Independent frozen result input. Only field validation is metered here.
+    use oasis7_proto::budgeted_cbor::decode_budgeted_cbor_root;
+
+    // Construct independent test input outside the candidate's budget.
+    // Only the paid CBOR owner below reaches field validation.
     let expected_key = record["key"].as_str().unwrap();
-    let result: CanonicalIntentResultV1 =
+    let oracle: CanonicalIntentResultV1 =
         serde_json::from_str(record["result"].as_str().unwrap()).unwrap();
-    assert_eq!(&result.request, request);
+    let bytes = oasis7_wasm_abi::encode_canonical_cbor(&oracle).unwrap();
+    let initial = memory.used();
+    let before_decode = work.bytes_remaining;
+    let result = decode_budgeted_cbor_root(
+        &bytes,
+        memory,
+        work,
+        &mut || false,
+        maximum,
+        |frame, span| CanonicalIntentResultV1::read_in_frame(frame, span, 0),
+    )
+    .unwrap();
+    assert!(work.bytes_remaining < before_decode);
+    assert!(result.uses_budget(memory));
+    assert_eq!(memory.used(), initial + result.reserved_bytes());
+    assert_eq!(result.value(), &oracle);
+    drop(oracle);
+    drop(bytes);
+    assert_eq!(&result.value().request, request);
     let WorldServicePayloadV1::Scheduler(signed) = &request.signed_payload else {
         panic!("expected scheduler request")
     };
@@ -268,7 +290,7 @@ pub(super) fn verify_scheduler(
         .reserve(maximum - live, MemoryClass::Ordinary)
         .unwrap();
     assert!(matches!(
-        validate_canonical_result_fields_with_work_v1(key.as_str(), &result, &source),
+        validate_canonical_result_fields_with_work_v1(key.as_str(), result.value(), &source),
         Err(ServiceAuthorityWorkErrorV1::Work(
             WorkError::ResourceLimited("Host verification memory")
         ))
@@ -276,7 +298,7 @@ pub(super) fn verify_scheduler(
     drop(blocker);
     assert_eq!(memory.used(), live);
     let before_result = source.callbacks.borrow().bytes_remaining;
-    validate_canonical_result_fields_with_work_v1(key.as_str(), &result, &source).unwrap();
+    validate_canonical_result_fields_with_work_v1(key.as_str(), result.value(), &source).unwrap();
     assert!(source.callbacks.borrow().bytes_remaining < before_result);
     assert_eq!(memory.used(), live);
     drop(key);
@@ -287,4 +309,6 @@ pub(super) fn verify_scheduler(
     callbacks.bytes_remaining += codec.bytes_remaining;
     callbacks.visits_remaining += codec.visits_remaining;
     assert_eq!(memory.used(), baseline);
+    drop(result);
+    assert_eq!(memory.used(), initial);
 }
