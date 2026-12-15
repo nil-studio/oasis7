@@ -45,7 +45,7 @@ HTTP 客户端与机器接口消费同一份服务端状态和动作合同。`oa
 <a id="launcher-action-lifecycle"></a>
 ### 控制动作的终态、异常与启动输入
 
-本节细化 [#4406](https://github.com/eng-cc/oasis7/issues/4406) L1–L4、L6–L8，沿用既有
+本节细化 [#4406](https://github.com/nil-studio/oasis7/issues/4406) L1–L4、L6–L8，沿用既有
 operator 路由与同步控制结果；用户启动/停止的本地结果不得由传输时长或旧快照猜测。
 
 <a id="launcher-l1"></a>

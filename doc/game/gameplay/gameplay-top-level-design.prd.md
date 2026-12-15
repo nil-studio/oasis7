@@ -385,7 +385,7 @@
 <a id="27-当前两周收口重点2026-04-09"></a>
 ## 2.7 历史 early-retention 优先级来源
 
-2026-04-09 的两周 focus order、延期顺序与冲刺冻结记录见 [历史实施与验收记录](https://github.com/eng-cc/oasis7/issues/1192#issuecomment-6162409697)。它不是当前排期；长期 gate、恢复和 control-feeling 合同由下节及[间接控制合同](gameplay-indirect-control-agency-contract.prd.md)持有。`10-minute trust gate` 与 `first capability gate` 分别判定，debug/probe 不代签正式玩法验收；历史 hold/not_run/pass 不代表当前候选。
+2026-04-09 的两周 focus order、延期顺序与冲刺冻结记录见 [历史实施与验收记录](https://github.com/nil-studio/oasis7/issues/1192#issuecomment-6162409697)。它不是当前排期；长期 gate、恢复和 control-feeling 合同由下节及[间接控制合同](gameplay-indirect-control-agency-contract.prd.md)持有。`10-minute trust gate` 与 `first capability gate` 分别判定，debug/probe 不代签正式玩法验收；历史 hold/not_run/pass 不代表当前候选。
 
 ### 2.7.1 PRD-GAME-012 稳定 early-retention 合同
 

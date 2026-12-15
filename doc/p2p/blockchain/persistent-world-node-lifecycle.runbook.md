@@ -10,7 +10,7 @@ Trace refs：沿用 [AC-DCS-002](../../product/world-infrastructure/distributed-
 
 ## 恢复优化与后续验证边界
 
-当前 native restore 复用已认证 current/parent Result envelope 的既有有界节点材料，仍核对内容摘要、完整根和最终 head；冷恢复新 RPC 从 777 次降至 6 次，协议期限不变。Business Index 的 257 个空树哈希只依赖固定 codec 与深度，进程内只构建一次；不缓存业务根、对象权威或资格，全部根与证明校验仍逐次执行。完整版本、构建和 CI 结果由 [PR #4683](https://github.com/eng-cc/oasis7/pull/4683)承载。
+当前 native restore 复用已认证 current/parent Result envelope 的既有有界节点材料，仍核对内容摘要、完整根和最终 head；冷恢复新 RPC 从 777 次降至 6 次，协议期限不变。Business Index 的 257 个空树哈希只依赖固定 codec 与深度，进程内只构建一次；不缓存业务根、对象权威或资格，全部根与证明校验仍逐次执行。完整版本、构建和 CI 结果由 [PR #4683](https://github.com/nil-studio/oasis7/pull/4683)承载。
 
 原生历史读取适配器完整代理既有内容缓存读取与回填，维持共享 64 MiB/16384 项及局部 16 MiB/4096 项上限。读取持久 publication 的 proof 时，每次先按原私有路径和 no-follow/64 MiB 限额读取当前完整文件，再用域分离 BLAKE3 与长度绑定解析 memo；冷 miss 保留完整 CBOR 预算与字段解码，hit 仍核对所请求的位置。memo 仅保留未受信任的解析 proof，最多 256 项和 16 MiB 序列化权重（不是精确堆上限）；不保留 material、authority、Qualified 或失败结论。签名、权限、opaque cursor、历史与切面校验每次照常执行，文件篡改、删除或权限变化不能被旧缓存掩盖。
 
