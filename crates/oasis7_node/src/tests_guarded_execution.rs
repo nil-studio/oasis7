@@ -1,8 +1,19 @@
 use super::*;
 
+fn batch_addresses(context: &NodeExecutionCommitContext) -> (usize, usize) {
+    let actions = &context.committed_actions;
+    (
+        actions.as_ptr() as usize,
+        actions
+            .first()
+            .map_or(0, |action| action.payload_cbor.as_ptr() as usize),
+    )
+}
+
 struct RetainedHook {
     contexts: Vec<NodeExecutionCommitContext>,
     fail: bool,
+    prepared: Option<(usize, usize)>,
 }
 impl NodeExecutionHook for RetainedHook {
     fn guarded_local_execution(&self) -> bool {
@@ -10,8 +21,10 @@ impl NodeExecutionHook for RetainedHook {
     }
     fn prepare_local_continuation(
         &mut self,
-        _: &NodeLocalExecutionContinuation,
+        continuation: &NodeLocalExecutionContinuation,
     ) -> Result<(), String> {
+        assert!(self.contexts.is_empty());
+        self.prepared = Some(batch_addresses(&continuation.context));
         Ok(())
     }
     fn on_commit(
@@ -26,7 +39,11 @@ impl NodeExecutionHook for RetainedHook {
         _: Option<&str>,
         _: Option<&str>,
     ) -> Result<NodeExecutionCommitOutcome, String> {
-        self.contexts.push(context.clone());
+        let height = context.height;
+        if self.contexts.is_empty() {
+            assert_eq!(self.prepared.take(), Some(batch_addresses(&context)));
+        }
+        self.contexts.push(context);
         if self.fail {
             return Err(format!(
                 "{EXECUTION_MISSING_PREDECESSOR_RECORD_SIGNATURE}: retained proof missing"
@@ -34,7 +51,7 @@ impl NodeExecutionHook for RetainedHook {
         }
         Ok(NodeExecutionCommitOutcome::Applied(
             NodeExecutionCommitResult {
-                execution_height: context.height,
+                execution_height: height,
                 execution_block_hash: "retained-execution".into(),
                 execution_state_root: "retained-state".into(),
             },
@@ -44,6 +61,16 @@ impl NodeExecutionHook for RetainedHook {
 
 #[test]
 fn guarded_same_height_revalidates_original_hook_and_never_uses_gap_fallback() {
+    check_guarded_replay(vec![]);
+}
+
+#[test]
+fn guarded_preparation_transfers_original_batch_to_execution() {
+    let action = NodeConsensusAction::from_payload(1, "player-a", vec![1]).unwrap();
+    check_guarded_replay(vec![action]);
+}
+
+fn check_guarded_replay(actions: Vec<NodeConsensusAction>) {
     let config = NodeConfig::new("node-a", "guarded-fixture", NodeRole::Sequencer)
         .unwrap()
         .with_require_execution_on_commit(false);
@@ -55,8 +82,8 @@ fn guarded_same_height_revalidates_original_hook_and_never_uses_gap_fallback() {
         proposer_id: "node-a".into(),
         status: PosConsensusStatus::Committed,
         block_hash: "original-node-block".into(),
-        action_root: empty_action_root(),
-        committed_actions: vec![],
+        action_root: compute_consensus_action_root(&actions).unwrap(),
+        committed_actions: actions,
         approved_stake: 1,
         rejected_stake: 0,
         required_stake: 1,
@@ -65,6 +92,7 @@ fn guarded_same_height_revalidates_original_hook_and_never_uses_gap_fallback() {
     let mut hook = RetainedHook {
         contexts: vec![],
         fail: false,
+        prepared: None,
     };
     assert!(
         engine
@@ -72,6 +100,10 @@ fn guarded_same_height_revalidates_original_hook_and_never_uses_gap_fallback() {
             .unwrap()
     );
     assert_eq!(engine.last_execution_height, 1);
+    assert_eq!(
+        hook.contexts[0].committed_actions,
+        decision.committed_actions
+    );
     hook.fail = true;
     assert!(
         engine

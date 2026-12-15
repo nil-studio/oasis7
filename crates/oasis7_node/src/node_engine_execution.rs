@@ -86,10 +86,10 @@ impl PosNodeEngine {
                 reason: "guarded engineering execution requires an original local decision".into(),
             });
         }
-        if guarded && decision.height > self.last_execution_height {
+        let context = if guarded && decision.height > self.last_execution_height {
             let continuation = NodeLocalExecutionContinuation {
                 schema_version: 1,
-                context: context.clone(),
+                context,
                 predecessor_committed_height: self.committed_height,
                 predecessor_node_block_hash: self.last_committed_block_hash.clone(),
                 predecessor_execution_height: self.last_execution_height,
@@ -106,7 +106,10 @@ impl PosNodeEngine {
             execution_hook
                 .prepare_local_continuation(&continuation)
                 .map_err(|reason| NodeError::Execution { reason })?;
-        }
+            continuation.context
+        } else {
+            context
+        };
         let result = match execution_hook.on_commit_outcome_with_expected(
             context,
             expected_execution_block_hash,
