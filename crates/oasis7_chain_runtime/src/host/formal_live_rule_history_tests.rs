@@ -93,6 +93,7 @@ enum Change {
     WrongActionRoot,
     WrongOriginalReferences,
     WrongOriginalVersion,
+    ChangedApprovalPolicy,
 }
 
 // The existing governance fixture retains the one-sided Frozen roles even
@@ -117,6 +118,12 @@ fn successor_with_inputs(
         world.submit_governance_action(action, signature);
     }
     governance::execute(&mut world).unwrap();
+    if matches!(mode, Change::ChangedApprovalPolicy) {
+        // Valid and re-signed, but the strict trace requires one policy.
+        let mut policy = world.governance_execution_policy().clone();
+        policy.timelock_ticks += 1;
+        world.set_governance_execution_policy(policy).unwrap();
+    }
     let has_inputs = !actions.is_empty();
     let (world, _, mut candidate, _) = governance::history_successor_with_actions(
         &parent.world,
@@ -561,6 +568,136 @@ mod original {
         archive
             .resolver
             .rule_original_input(&requested(point), LIMITS, query, deadline(), || false)
+    }
+
+    #[test]
+    fn joint_history_reads_the_exact_target_without_inferring_application() {
+        let (archive, first) = initial();
+        let cert = certificate();
+        let second = successor_with_inputs(&archive, &first, Change::None, vec![action(7, &cert)]);
+        let third = successor_with_inputs(&archive, &second, Change::None, vec![action(31, &cert)]);
+        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let q = query(&cert, &memory);
+        let result = archive
+            .resolver
+            .rule_joint_history(&requested(&third), LIMITS, q, deadline(), || false)
+            .unwrap();
+        assert_eq!(result.interval.origin, first.anchor.checkpoint());
+        assert_eq!(result.interval.target, third.anchor.checkpoint());
+        assert_eq!(result.interval.steps.len(), 3);
+        assert_eq!(result.input.node_action_id, 31);
+        assert_eq!(result.input.position, result.interval.steps[2].position);
+        assert_eq!(
+            result.input.certificate.as_slice(),
+            oasis7_wasm_abi::encode_canonical_cbor(&cert).unwrap()
+        );
+        for step in &result.interval.steps[1..] {
+            assert!(step.publications.as_ref().unwrap().changes.is_empty());
+        }
+        assert_eq!(memory.used(), result.input.certificate.capacity());
+        drop(result);
+        let fourth = successor(&archive, &third, Change::None);
+        for point in [&first, &fourth] {
+            assert!(matches!(
+                archive.resolver.rule_joint_history(
+                    &requested(point),
+                    LIMITS,
+                    q,
+                    deadline(),
+                    || false,
+                ),
+                Err(FormalReadError::HistoryUnavailable(_))
+            ));
+        }
+        assert_eq!(memory.used(), 0);
+    }
+
+    #[test]
+    fn joint_history_rejects_an_earlier_policy_change_even_when_the_target_matches() {
+        let (archive, first) = initial();
+        let second = successor(&archive, &first, Change::ChangedApprovalPolicy);
+        let cert = certificate();
+        let third = successor_with_inputs(&archive, &second, Change::None, vec![action(42, &cert)]);
+        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let q = query(&cert, &memory);
+        // Both independent observations remain available. Checking only the
+        // final pair would miss the unsupported first transition.
+        assert_eq!(read(&archive, &third).unwrap().steps.len(), 3);
+        assert_eq!(lookup(&archive, &third, q).unwrap().node_action_id, 42);
+        let error = archive
+            .resolver
+            .rule_joint_history(&requested(&third), LIMITS, q, deadline(), || false)
+            .unwrap_err();
+        assert!(
+            matches!(error, FormalReadError::Integrity(ref message)
+            if message.contains("unsupported approval history boundary")),
+            "{error}"
+        );
+        assert_eq!(memory.used(), 0);
+    }
+
+    #[test]
+    fn joint_history_releases_the_input_on_failed_final_admission() {
+        let (archive, first) = initial();
+        let cert = certificate();
+        let second = successor_with_inputs(&archive, &first, Change::None, vec![action(8, &cert)]);
+        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let q = query(&cert, &memory);
+        let target = requested(&second);
+        let mut wrong = target.clone();
+        wrong.active_authority_id = "b".repeat(64);
+        assert!(
+            archive
+                .resolver
+                .rule_joint_history(&wrong, LIMITS, q, deadline(), || false)
+                .is_err()
+        );
+        assert_eq!(memory.used(), 0);
+        for (limits, query) in [
+            (
+                Limits {
+                    positions: 1,
+                    ..LIMITS
+                },
+                q,
+            ),
+            (LIMITS, Query { scan_bytes: 0, ..q }),
+        ] {
+            assert!(matches!(
+                archive
+                    .resolver
+                    .rule_joint_history(&target, limits, query, deadline(), || false,),
+                Err(FormalReadError::HistoryUnavailable(_))
+            ));
+            assert_eq!(memory.used(), 0);
+        }
+        let total = Cell::new(0);
+        archive
+            .resolver
+            .rule_joint_history(&target, LIMITS, q, deadline(), || {
+                total.set(total.get() + 1);
+                false
+            })
+            .unwrap();
+        assert_eq!(memory.used(), 0);
+        let checks = Cell::new(0);
+        let held = Cell::new(false);
+        let result = archive
+            .resolver
+            .rule_joint_history(&target, LIMITS, q, deadline(), || {
+                checks.set(checks.get() + 1);
+                if checks.get() == total.get() {
+                    held.set(memory.used() > 0);
+                    return true;
+                }
+                false
+            });
+        assert!(held.get());
+        assert!(matches!(
+            result,
+            Err(FormalReadError::HistoryUnavailable(_))
+        ));
+        assert_eq!(memory.used(), 0);
     }
 
     #[test]
