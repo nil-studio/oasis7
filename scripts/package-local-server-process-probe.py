@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Opt-in local-server lifecycle probe for an already built Linux/macOS bundle.
+"""Local-server lifecycle probe for an already built Linux/macOS bundle.
 
 Use digests from independently verified candidate evidence. Supplying a
-Launcher digest additionally exercises its opt-in managed local stack.
-This does not qualify the Launcher default, gateway, or Stage S1 acceptance.
+Launcher digest additionally exercises its default provisioned local stack.
+This does not qualify the indexed gateway, or Stage S1 acceptance.
 """
 import argparse
 import hashlib
@@ -129,7 +129,7 @@ def shutdown(process):
     require(process.wait(timeout=STOP_TIMEOUT) == 0, 'stdin EOF did not stop local server cleanly')
 
 
-def launcher_environment(world, keys, server, placeholder_port):
+def launcher_environment(world, keys, placeholder_port):
     with (world / 'private/viewer.env').open('rb') as private:
         raw = private.read(8193)
     require(len(raw) <= 8192, 'preview viewer environment too large')
@@ -153,7 +153,7 @@ def launcher_environment(world, keys, server, placeholder_port):
         'OASIS7_WORLD_SERVICE_ENDPOINT': f'http://127.0.0.1:{placeholder_port}',
         'OASIS7_LOCAL_WORLD_DIR': str(world),
         'OASIS7_LOCAL_NODE_CONFIG': str(keys / 'node-keypair.toml'),
-        'OASIS7_LOCAL_SERVER_BIN': str(server),
+        'OASIS7_LOCAL_NODE_ID': WORLD,
     })
     return env
 
@@ -253,13 +253,30 @@ def require_children_reaped(pids, adopted=False):
     require(not pending, 'Launcher left a managed child after exit')
 
 
-def probe_launcher(launcher, server, root, world, keys):
+def verify_first_projection(live):
+    with socket.create_connection(('127.0.0.1', live), timeout=10) as conn, conn.makefile('rb') as reader:
+        def send(request):
+            conn.sendall(json.dumps(request).encode() + b'\n')
+        send(dict(type='hello_v2', client='Launcher local probe', version=2, capabilities=[]))
+        hello = read_json(reader.readline(65537))
+        require(hello.get('type') == 'hello_ack' and hello.get('world_id') == WORLD, 'unexpected Viewer world')
+        send(dict(type='subscribe', streams=['snapshot', 'events'], event_kinds=[]))
+        send(dict(type='request_snapshot'))
+        for _ in range(32):
+            message = read_json(reader.readline(8 * 1024 * 1024 + 1))
+            if message.get('type') == 'snapshot' and message.get('snapshot'):
+                require(isinstance(message['snapshot'], dict) and 'runtime_snapshot' in message['snapshot'],
+                        'Viewer omitted the runtime snapshot')
+                return
+        raise ValueError('missing Viewer snapshot')
+
+
+def probe_launcher(launcher, root, world, keys):
     placeholder, live, bridge, viewer, other_live, other_bridge, other_viewer = (
         unused_loopback_ports(7)
     )
-    env = launcher_environment(world, keys, server, placeholder)
-    command = [launcher, '--no-open-browser', '--chain-node-id', WORLD,
-               '--allow-trusted-local-playtest', '--deployment-mode', 'trusted_local_only',
+    env = launcher_environment(world, keys, placeholder)
+    command = [launcher, '--no-open-browser',
                '--viewer-static-dir', launcher.parent.parent / 'web']
 
     def start(live_port, bridge_port, viewer_port):
@@ -272,6 +289,7 @@ def probe_launcher(launcher, server, root, world, keys):
 
     with start(live, bridge, viewer) as (first, log):
         port, pids = launcher_ready(first, log)
+        verify_first_projection(live)
         require(port != placeholder, 'Launcher used the provisioned placeholder port')
         with start(other_live, other_bridge, other_viewer) as (duplicate, _):
             require(duplicate.wait(timeout=START_TIMEOUT) == 75,
@@ -284,6 +302,7 @@ def probe_launcher(launcher, server, root, world, keys):
     with adopted_child_reaper() as adopted:
         with start(live, bridge, viewer) as (second, log):
             _, pids = launcher_ready(second, log)
+            verify_first_projection(live)
             second.kill()
             require(second.wait(timeout=STOP_TIMEOUT) == -signal.SIGKILL,
                     'could not verify abrupt Launcher death')
@@ -291,6 +310,7 @@ def probe_launcher(launcher, server, root, world, keys):
 
     with start(live, bridge, viewer) as (reopened, log):
         _, pids = launcher_ready(reopened, log)
+        verify_first_projection(live)
         reopened.terminate()
         require(reopened.wait(timeout=STOP_TIMEOUT) == 0, 'reopened Launcher did not stop cleanly')
         require_children_reaped(pids)
@@ -332,7 +352,7 @@ def probe(directory, server_digest, chain_digest, launcher_digest=None):
             require_ready(reopened, expected)
             shutdown(reopened)
         if launcher is not None:
-            probe_launcher(launcher, server, root, world, keys)
+            probe_launcher(launcher, root, world, keys)
     receipt = {
         'scope': 'bundle-local-server-lifecycle-only',
         'platform': sys.platform,
@@ -345,11 +365,12 @@ def probe(directory, server_digest, chain_digest, launcher_digest=None):
     }
     if launcher is not None:
         receipt.update({
-            'scope': 'bundle-local-server-and-opt-in-launcher-lifecycle',
+            'scope': 'bundle-local-server-and-default-launcher-lifecycle',
             'game_launcher_sha256': launcher_digest,
             'launcher_duplicate_writer_exit': 75,
             'launcher_children_reaped_after_signal_and_parent_death': True,
             'launcher_reopened_after_parent_death': True,
+            'launcher_verified_live_snapshots': 3,
         })
     return receipt
 
@@ -359,7 +380,7 @@ def main():
     parser.add_argument('--bundle-dir', type=Path, required=True)
     parser.add_argument('--local-server-sha256', required=True)
     parser.add_argument('--chain-runtime-sha256', required=True)
-    parser.add_argument('--launcher-sha256', help='also probe the opt-in managed Launcher path')
+    parser.add_argument('--launcher-sha256', help='also probe the default local Launcher path')
     args = parser.parse_args()
     try:
         receipt = probe(args.bundle_dir, args.local_server_sha256, args.chain_runtime_sha256,
