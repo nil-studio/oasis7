@@ -3,9 +3,9 @@
 
 use super::{prepare_serial, run_batches};
 use crate::{
-    BatchRange, CancellationPort, CompiledCandidate, ConsumerSchedule, ExecutionBinding, FrozenRows,
-    LogicalBudgetPort, PortError, ReservedTerminalGroup, SerialCallSite, SerialDataflow, SerialGroupInputs,
-    SinkPort, SourcePort, TerminalGroupLimits, TerminalSpec,
+    BatchRange, CancellationPort, CompiledCandidate, ConsumerSchedule, ExecutionBinding,
+    FrozenRows, LogicalBudgetPort, PortError, ReservedTerminalGroup, SerialCallSite,
+    SerialDataflow, SerialGroupInputs, SinkPort, SourcePort, TerminalGroupLimits, TerminalSpec,
     rule_plan::{RuleGroupV1, RuleNodeV1, RuleSinkV1},
 };
 

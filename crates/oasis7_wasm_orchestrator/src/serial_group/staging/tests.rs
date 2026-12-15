@@ -6,6 +6,24 @@ use crate::{
     schedule::build_schedule,
 };
 
+use oasis7_wasm_abi::{
+    CanonicalCborAllocator, CanonicalCborStreamContextV1, CanonicalCborStreamError,
+    CanonicalCborWorkV1,
+};
+
+struct Scratch;
+
+impl CanonicalCborAllocator for Scratch {
+    type Charge = ();
+
+    fn reserve(&self, bytes: usize) -> Result<(), CanonicalCborStreamError> {
+        if bytes > 65536 {
+            return Err(CanonicalCborStreamError::ResourceLimited("test scratch"));
+        }
+        Ok(())
+    }
+}
+
 struct Running;
 
 impl CancellationPort for Running {
@@ -70,6 +88,8 @@ impl SourcePort for Source {
 // Identity projection only. No Worker or fuel evidence is simulated.
 struct Projection {
     fail_second: bool,
+    replay_first: bool,
+    first_trace: String,
     visits: usize,
 }
 
@@ -80,13 +100,17 @@ impl SerialNodeRunner<Ledger> for Projection {
         site: &SerialCallSite<'_>,
         batch: BatchRange,
         inputs: &[&[u64]],
-        _: &mut dyn CancellationPort,
+        cancellation: &mut dyn CancellationPort,
     ) -> Result<FrozenRows, PortError> {
         assert!(budget.held);
         let binding = site.binding;
         assert_eq!(site.node.node_id, "n");
         assert_eq!(site.outputs, &[(0, 10)]);
-        let read_point = if site.group_id == "g" { [3; 32] } else { [4; 32] };
+        let read_point = if site.group_id == "g" {
+            [3; 32]
+        } else {
+            [4; 32]
+        };
         assert_eq!(binding.candidate_read_point, read_point);
         assert_eq!(binding.execution, BINDING.execution);
         assert_eq!(binding.plan, BINDING.plan);
@@ -95,7 +119,35 @@ impl SerialNodeRunner<Ledger> for Projection {
         if self.fail_second && self.visits == 2 {
             return Err(PortError::Unavailable);
         }
-        FrozenRows::try_new(1, vec![inputs[0].to_vec()], 1, 1)
+        let mut context = CanonicalCborStreamContextV1::new(
+            &Scratch,
+            CanonicalCborWorkV1 {
+                visits_remaining: 100_000,
+                bytes_remaining: 100_000,
+                max_depth: 64,
+                max_map_keys: 128,
+                max_key_bytes: 1024,
+            },
+            || false,
+        );
+        let call = site.prepare(batch, inputs, &mut context, cancellation)?;
+        let mut trace = &call.request().trace_id;
+        if self.first_trace.is_empty() {
+            self.first_trace.clone_from(trace);
+        } else if self.replay_first && site.group_id == "second" && batch.first == 0 {
+            // Same ordinal and legal values, but a trace from the prior group.
+            assert_ne!(*trace, self.first_trace);
+            trace = &self.first_trace;
+        }
+        // One-row SDK envelope. The oracle projects its single input unchanged.
+        assert_eq!(batch.rows, 1);
+        assert!(batch.first < 24 && inputs[0][0] < 24);
+        let mut raw = b"\xa5inew_state\xf6geffects\x80eemits\x81\xa2dkind".to_vec();
+        raw.extend_from_slice(b"vruntime.rule_result.v1gpayload\x83\x01\x78\x40");
+        raw.extend_from_slice(trace.as_bytes());
+        raw.extend_from_slice(&[0x81, 0x82, batch.first as u8, 0x81, inputs[0][0] as u8]);
+        raw.extend_from_slice(b"ntick_lifecycle\xf6loutput_bytes\x00");
+        call.into_columns(&raw, cancellation)
     }
 }
 
@@ -113,7 +165,10 @@ impl SinkPort for PrivateSink {
         assert_eq!(binding.plan, BINDING.plan);
         let first_group = self.0.len() < 2;
         let expected = if first_group { [5, 7] } else { [6, 8] };
-        assert_eq!(binding.candidate_read_point, if first_group { [3; 32] } else { [4; 32] });
+        assert_eq!(
+            binding.candidate_read_point,
+            if first_group { [3; 32] } else { [4; 32] }
+        );
         assert_eq!(rows.column(0), Some(&expected[..]));
         self.1 = rows.column(0).unwrap().iter().map(|x| x + 1).collect();
         self.0.push(sink.id.clone());
@@ -149,9 +204,9 @@ fn fixture() -> (RuleGroupV1, ConsumerSchedule) {
             inputs: vec![RuleInputRefV1::Source(0)],
             batch_limits: RuleBatchLimitsV1 {
                 rows: 1,
-                input_bytes: 100,
-                request_bytes: 100,
-                output_bytes: 100,
+                input_bytes: 2048,
+                request_bytes: 8192,
+                output_bytes: 176,
                 batches: 2,
             },
         }],
@@ -186,9 +241,9 @@ fn nodes(group: &RuleGroupV1) -> [WireNode<'_>; 1] {
         input_columns: &[ColumnWidth::Source(0)],
         output_values_bytes: 2,
         fixed: WireEnvelopeFixed {
-            input: 0,
-            request: 0,
-            output: 0,
+            input: 1024,
+            request: 1024,
+            output: 171,
         },
         limits: &group.nodes[0].batch_limits,
     }]
@@ -207,7 +262,7 @@ fn site(group: &RuleGroupV1) -> SerialCallSite<'_> {
             max_mem_bytes: 65536,
             max_gas: 10,
             max_call_rate: 4,
-            max_output_bytes: 100,
+            max_output_bytes: 176,
             max_effects: 0,
             max_emits: 1,
         },
@@ -230,6 +285,8 @@ fn only_complete_groups_reach_the_private_sink_in_plan_order() {
         let mut source = Source(false, vec![5, 7]);
         let mut runner = Projection {
             fail_second,
+            replay_first: false,
+            first_trace: String::new(),
             visits: 0,
         };
         let mut sink = PrivateSink::default();
@@ -277,10 +334,7 @@ fn only_complete_groups_reach_the_private_sink_in_plan_order() {
     }
 }
 
-fn inputs<'a>(
-    nodes: &'a [WireNode<'a>],
-    specs: &'a [ColumnSpec<'a>],
-) -> SerialGroupInputs<'a> {
+fn inputs<'a>(nodes: &'a [WireNode<'a>], specs: &'a [ColumnSpec<'a>]) -> SerialGroupInputs<'a> {
     SerialGroupInputs {
         nodes,
         specs,
@@ -360,7 +414,7 @@ fn later_groups_read_private_results_and_cannot_switch_plans() {
     second.group_id = "second".into();
     let groups = [first, second];
     let schedules = [a, b];
-    for case in 0..6 {
+    for case in 0..7 {
         let fail_second = case == 0;
         let change_plan = case == 1;
         let fail_late = case == 2;
@@ -368,6 +422,8 @@ fn later_groups_read_private_results_and_cannot_switch_plans() {
             source: Source(false, vec![5, 7]),
             runner: Projection {
                 fail_second,
+                replay_first: false,
+                first_trace: String::new(),
                 visits: 0,
             },
             sink: PrivateSink::default(),
@@ -387,6 +443,7 @@ fn later_groups_read_private_results_and_cannot_switch_plans() {
         } else if case == 4 {
             host.sites[1].time += 1;
         }
+        host.runner.replay_first = case == 6;
         let mut budget = Ledger::default();
         let result = stage_plan(
             &groups,
@@ -407,8 +464,13 @@ fn later_groups_read_private_results_and_cannot_switch_plans() {
             assert!(!host.source.0);
             assert_eq!(host.sink.0.len(), 2);
             assert_eq!(budget.releases, 1);
-        } else if fail_late {
-            assert_eq!(result, Err(PortError::Unavailable));
+        } else if fail_late || case == 6 {
+            if fail_late {
+                assert_eq!(result, Err(PortError::Unavailable));
+            } else {
+                assert_eq!(result, Err(PortError::InvalidData));
+                assert_eq!(host.runner.visits, 1);
+            }
             assert_eq!(host.entered, 2);
             assert_eq!(host.sink.0, ["left", "right"]);
             assert_eq!(host.sink.1, [6, 8]);
@@ -485,6 +547,8 @@ fn empty_sources_still_require_the_complete_site_projection() {
         };
         let mut runner = Projection {
             fail_second: false,
+            replay_first: false,
+            first_trace: String::new(),
             visits: 0,
         };
         let mut sink = PrivateSink::default();
