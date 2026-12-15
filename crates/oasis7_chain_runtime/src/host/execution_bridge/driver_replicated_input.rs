@@ -10,6 +10,18 @@ use oasis7_world_service::consensus_action_payload::{
     decode_consensus_action_payload_envelope,
 };
 
+// Grow only the selected route. The current action is included in remaining,
+// so even the last insertion has a slot without reserving for past inputs.
+fn reserve_route_slot<T>(route: &mut Vec<T>, remaining: usize) -> Result<(), String> {
+    if route.len() == route.capacity() {
+        let additional = route.len().max(1).min(remaining);
+        route
+            .try_reserve_exact(additional)
+            .map_err(|_| "execution driver committed action route allocation failed".to_string())?;
+    }
+    Ok(())
+}
+
 #[expect(
     clippy::type_complexity,
     reason = "Stable callback and channel topology remains explicit at this integration seam."
@@ -43,11 +55,12 @@ pub(super) fn decode_committed_actions(
         )
     })?;
 
-    let mut decoded_runtime_actions = Vec::with_capacity(context.committed_actions.len());
-    let mut decoded_simulator_actions = Vec::with_capacity(context.committed_actions.len());
+    let mut decoded_runtime_actions = Vec::new();
+    let mut decoded_simulator_actions = Vec::new();
     let mut replicated_provider_backed_bootstrap = None;
     let mut service_intents = Vec::new();
-    for action in &context.committed_actions {
+    for (index, action) in context.committed_actions.iter().enumerate() {
+        let remaining = context.committed_actions.len() - index;
         if let Some(input) = decode_replicated_execution_input_action(action).map_err(|err| {
             format!(
                 "execution driver decode replicated execution input failed action_id={} err={err}",
@@ -85,6 +98,7 @@ pub(super) fn decode_committed_actions(
                 match envelope.body {
                     ConsensusActionPayloadBody::WorldCleanupV2 { request } => {
                         request.validate()?;
+                        reserve_route_slot(&mut service_intents, remaining)?;
                         service_intents.push((
                             action.action_id,
                             super::world_service_cleanup_v2::RegisteredServiceIntent::CleanupV2(
@@ -93,6 +107,7 @@ pub(super) fn decode_committed_actions(
                         ));
                     }
                     ConsensusActionPayloadBody::WorldServiceIntent { request } => {
+                        reserve_route_slot(&mut service_intents, remaining)?;
                         service_intents.push((
                             action.action_id,
                             super::world_service_cleanup_v2::RegisteredServiceIntent::LegacyV1(
@@ -105,6 +120,7 @@ pub(super) fn decode_committed_actions(
                             let request = serde_json::from_value(request).map_err(|error| {
                                 format!("invalid registered world-service intent: {error}")
                             })?;
+                            reserve_route_slot(&mut service_intents, remaining)?;
                             service_intents.push((
                                 action.action_id,
                                 super::world_service_cleanup_v2::RegisteredServiceIntent::LegacyV1(
@@ -124,6 +140,7 @@ pub(super) fn decode_committed_actions(
                                     action_root: context.action_root.clone(),
                                 }
                             });
+                            reserve_route_slot(&mut decoded_runtime_actions, remaining)?;
                             decoded_runtime_actions.push((
                                 decoded,
                                 origin,
@@ -132,6 +149,7 @@ pub(super) fn decode_committed_actions(
                         }
                     }
                     ConsensusActionPayloadBody::SimulatorAction { action, submitter } => {
+                        reserve_route_slot(&mut decoded_simulator_actions, remaining)?;
                         decoded_simulator_actions.push((action, submitter));
                     }
                 }
