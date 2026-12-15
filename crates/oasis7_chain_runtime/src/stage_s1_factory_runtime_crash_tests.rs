@@ -10,24 +10,31 @@ const MAX: usize = 8 << 20;
 
 #[test]
 fn indexed_group_survives_sigkill_before_host_reply() {
+    exercise_indexed("indexed_group_survives_sigkill_before_host_reply", false);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn indexed_group_retries_over_tls_after_sigkill() {
+    exercise_indexed("indexed_group_retries_over_tls_after_sigkill", true);
+}
+
+fn exercise_indexed(name: &str, tls: bool) {
     if let Some(mode) = std::env::var_os(MODE) {
         return run(
             &PathBuf::from(std::env::var_os(DIRECTORY).unwrap()),
-            mode == "commit" || mode == "tls-commit",
-            mode == "tls-commit" || mode == "tls-recover",
+            mode == "commit",
+            tls,
         );
     }
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let name = format!("o7-indexed-{}-{nonce}", std::process::id());
-    let dir = CaseDirectory(std::env::temp_dir().join(name));
+    let directory = format!("o7-indexed-{}-{nonce}", std::process::id());
+    let dir = CaseDirectory(std::env::temp_dir().join(directory));
     fs::create_dir(&dir.0).unwrap();
-    let test = format!(
-        "{}::indexed_group_survives_sigkill_before_host_reply",
-        module_path!().split_once("::").unwrap().1
-    );
+    let test = format!("{}::{name}", module_path!().split_once("::").unwrap().1);
     let spawn = |mode: &str| {
         KillOnDrop(
             Command::new(std::env::current_exe().unwrap())
@@ -39,14 +46,9 @@ fn indexed_group_survives_sigkill_before_host_reply() {
         )
     };
     #[cfg(target_os = "linux")]
-    tls_crash::exercise_paged(&dir.0, |mode| {
-        spawn(if mode == "commit" {
-            "tls-commit"
-        } else {
-            "tls-recover"
-        })
-    });
-    #[cfg(not(target_os = "linux"))]
+    if tls {
+        return tls_crash::exercise_paged(&dir.0, spawn);
+    }
     {
         let mut writer = spawn("commit");
         let deadline = Instant::now() + Duration::from_secs(90);

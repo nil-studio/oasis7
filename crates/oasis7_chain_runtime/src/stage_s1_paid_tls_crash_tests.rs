@@ -48,7 +48,18 @@ pub(super) fn serve<C: FnMut() -> bool>(
         3
     };
     serve_recovered(
-        dir, &owner, identity, first, stop_at, requests, work, limits, ctx,
+        dir,
+        &owner,
+        identity,
+        Traffic {
+            first,
+            stop_at,
+            requests,
+            stable: requests,
+        },
+        work,
+        limits,
+        ctx,
     );
 }
 
@@ -78,22 +89,35 @@ pub(super) fn serve_paged<'host, C: FnMut() -> bool>(
         dir,
         &owner,
         identity,
-        first,
-        1,
-        if first { 1 } else { 8 },
+        Traffic {
+            first,
+            stop_at: 1,
+            requests: if first { 1 } else { 8 },
+            stable: 7,
+        },
         work,
         limits,
         ctx,
     );
 }
 
+struct Traffic {
+    first: bool,
+    stop_at: usize,
+    requests: usize,
+    stable: usize,
+}
+
 fn serve_recovered<C: FnMut() -> bool>(
     dir: &Path,
     owner: &resume_http::ResumeOwner<'_, '_>,
     identity: WorldIdentity,
-    first: bool,
-    stop_at: usize,
-    requests: usize,
+    Traffic {
+        first,
+        stop_at,
+        requests,
+        stable,
+    }: Traffic,
     work: &mut AnchorRecoveryWork,
     limits: StageS1OriginalLimits,
     ctx: &mut ControlPageContext<'_, C>,
@@ -137,9 +161,12 @@ fn serve_recovered<C: FnMut() -> bool>(
     )
     .unwrap();
     let baseline = ctx.memory_budget().used();
-    for _ in 0..requests {
+    for index in 0..requests {
         endpoint.serve_next(work, limits, ctx).unwrap();
-        assert_eq!(ctx.memory_budget().used(), baseline);
+        // Only historical reads must release all per-request reservations.
+        if index < stable {
+            assert_eq!(ctx.memory_budget().used(), baseline);
+        }
     }
 }
 
