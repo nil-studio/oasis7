@@ -44,7 +44,7 @@ pub(super) fn apply_intents(
             .get(&key)
         {
             let existing: CanonicalIntentResultV1 =
-                serde_json::from_value(existing.clone()).map_err(|e| e.to_string())?;
+                serde::Deserialize::deserialize(existing).map_err(|e| e.to_string())?;
             if existing.request.correlation != correlation {
                 return Err("canonical service idempotency conflict".into());
             }
