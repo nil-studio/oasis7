@@ -2,8 +2,9 @@
 //! Entity identity and actual candidate ownership remain with the host.
 
 use crate::{
-    BatchRange, CancellationPort, ExecutionBinding, FrozenRows, PortError, SourcePort,
-    WireBatchPlan, WireNode, WirePlanningLimits, plan_wire_batches, rule_plan::RuleDescriptorRefV1,
+    BatchRange, CancellationPort, ColumnArena, ColumnSpec, ExecutionBinding, FrozenRows, PortError,
+    SourcePort, WireBatchPlan, WireNode, WirePlanningLimits, plan_wire_batches,
+    rule_plan::RuleDescriptorRefV1,
 };
 
 /// Logical source admission, excluding host-owned world state and source
@@ -61,6 +62,45 @@ impl PreparedGroup {
     pub fn peak_logical_bytes(&self) -> u64 {
         // The sum was checked against the caller's bound during preparation.
         self.source_logical_bytes + self.plan.peak_logical_bytes
+    }
+
+    /// Build a fresh batch-local arena and publish frozen source columns in
+    /// declaration order. The caller supplies compiler-bound specs (source
+    /// columns first), and must admit this arena's live bound and preparation
+    /// work alongside the group and terminal reservations. No guest is called.
+    /// On any error the partially prepared arena is dropped, never returned.
+    pub fn prepare_batch_arena<'a>(
+        &self,
+        batch_index: usize,
+        specs: &'a [ColumnSpec<'a>],
+        max_columns: usize,
+        max_consumers: u64,
+        live_limit: u64,
+        cancellation: &mut dyn CancellationPort,
+    ) -> Result<ColumnArena<'a>, PortError> {
+        cancellation.check()?;
+        let range = *self
+            .ranges()
+            .get(batch_index)
+            .ok_or(PortError::InvalidData)?;
+        let first = usize::try_from(range.first).map_err(|_| PortError::Limit)?;
+        let rows = usize::try_from(range.rows).map_err(|_| PortError::Limit)?;
+        let end = first.checked_add(rows).ok_or(PortError::Limit)?;
+        if end > self.source.row_count() || specs.len() < self.source.column_count() {
+            return Err(PortError::InvalidData);
+        }
+        let mut arena = ColumnArena::new(range, specs, max_columns, max_consumers, live_limit)?;
+        for column in 0..self.source.column_count() {
+            cancellation.check()?;
+            let values = self
+                .source
+                .column(column)
+                .and_then(|values| values.get(first..end))
+                .ok_or(PortError::InvalidData)?;
+            arena.publish(range, column, values)?;
+        }
+        cancellation.check()?;
+        Ok(arena)
     }
 
     /// Retain the group-global row ordinal, never deduplicate equal rows.
@@ -222,6 +262,46 @@ mod tests {
         assert_eq!(result.global_row(1, 0), Some(2));
         assert_eq!(result.global_row(1, 1), None);
         assert_eq!(result.peak_logical_bytes(), 112);
+
+        let specs = [ColumnSpec {
+            consumers: &[0],
+            min: 0,
+            max: 10,
+        }];
+        for (batch_index, expected) in [(0, &[9, 9][..]), (1, &[8][..])] {
+            let mut arena = result
+                .prepare_batch_arena(batch_index, &specs, 1, 1, 56, &mut NeverCancel)
+                .unwrap();
+            let range = result.ranges()[batch_index];
+            arena
+                .consume(range, 0, 0, |values| {
+                    assert_eq!(values, expected);
+                    Ok(())
+                })
+                .unwrap();
+            arena.finish().unwrap();
+        }
+        assert_eq!(source.calls, 1);
+        assert!(matches!(
+            result.prepare_batch_arena(2, &specs, 1, 1, 56, &mut NeverCancel),
+            Err(PortError::InvalidData)
+        ));
+        assert!(matches!(
+            result.prepare_batch_arena(0, &specs, 1, 1, 55, &mut NeverCancel),
+            Err(PortError::Limit)
+        ));
+        assert!(matches!(
+            result.prepare_batch_arena(0, &[], 1, 1, 56, &mut NeverCancel),
+            Err(PortError::InvalidData)
+        ));
+        let bad_specs = [ColumnSpec {
+            max: 8,
+            ..specs[0]
+        }];
+        assert!(matches!(
+            result.prepare_batch_arena(0, &bad_specs, 1, 1, 56, &mut NeverCancel),
+            Err(PortError::InvalidData)
+        ));
     }
 
     #[test]
