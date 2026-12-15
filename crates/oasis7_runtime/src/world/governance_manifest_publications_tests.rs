@@ -268,8 +268,26 @@ fn manifest_history_reads_pruned_publications_and_rejects_missing_archive() {
     let mut world = world();
     let (id, _) = approve(&mut world, true);
     let before = checkpoint(&world, 1);
+    // Retention may refresh only an unqualified successor. Keep the
+    // preceding checkpoint attached while publishing in a fresh Tick.
+    let nodes = Nodes::default();
+    let anchor = parent(&before.snapshot).unwrap().clone();
+    let qualified_tick = anchor.logical_tick().unwrap();
+    world
+        .attach_verified_formal_history(anchor, Arc::new(nodes.clone()))
+        .unwrap();
+    world.step().unwrap();
     let start = world.next_event_id;
     let applied = world.apply_proposal(id).unwrap();
+    assert!(
+        world
+            .latest_tick_consensus_record()
+            .unwrap()
+            .block
+            .header
+            .tick
+            > qualified_tick
+    );
     for _ in 0..256 {
         let event_id = world.next_event_id;
         world.journal.events.push(WorldEvent {
@@ -283,12 +301,6 @@ fn manifest_history_reads_pruned_publications_and_rejects_missing_archive() {
         (world.next_event_id_era, world.next_event_id) =
             advance((world.next_event_id_era, event_id)).unwrap();
     }
-    let nodes = Nodes::default();
-    let bytes = snapshot_cbor(&world.snapshot()).unwrap();
-    let anchor = verified_parent_for_governance_snapshot(&bytes, scope(), 2);
-    world
-        .attach_verified_formal_history(anchor, Arc::new(nodes.clone()))
-        .unwrap();
     let plan = world.prepare_formal_retention_candidate().unwrap();
     assert!(plan.journal_events_to_prune.contains(&(0, start)));
     for write in &plan.delta.as_ref().unwrap().node_writes {
