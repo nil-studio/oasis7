@@ -293,8 +293,8 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
         let mut output = Sink::default();
         let mut recent = [0_u64; 4];
         let mut refused_work = false;
-        let result = worker
-            .call_to_audited_usage_v1(&req, &mut output, &mut || false, &mut |_, bytes| {
+        let result =
+            worker.call_to_audited_usage_v1(&req, &mut output, &mut || false, &mut |_, bytes| {
                 recent.rotate_left(1);
                 recent[3] = bytes;
                 refused_work = if final_poll {
@@ -372,8 +372,8 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
         Err(WorkerExecutionErrorV1::Host(_))
     ));
     assert_eq!(rejected.calls, 1);
-    let result = worker
-        .call_to_audited_usage_v1(&req, &mut rejected, &mut || false, &mut |_, _| true);
+    let result =
+        worker.call_to_audited_usage_v1(&req, &mut rejected, &mut || false, &mut |_, _| true);
     let rejected_audit = expect_failure(result);
     assert_eq!(rejected_audit.undelivered, Some(expected_audit));
     assert!(matches!(
@@ -383,15 +383,17 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
     assert_eq!(rejected.calls, 2);
 
     // A different attempt cannot inherit the previous verified frame.
-    let result = worker
-        .call_to_audited_usage_v1(&request(true), &mut refused, &mut || false, &mut |_, _| {
-            true
-        });
+    let result = worker.call_to_audited_usage_v1(
+        &request(true),
+        &mut refused,
+        &mut || false,
+        &mut |_, _| true,
+    );
     let failed_vm = expect_failure(result);
     assert!(matches!(failed_vm.cause, WorkerExecutionErrorV1::Vm(_)));
     assert!(failed_vm.undelivered.is_none());
-    let result = worker
-        .call_to_audited_usage_v1(&req, &mut refused, &mut || false, &mut |_, _| false);
+    let result =
+        worker.call_to_audited_usage_v1(&req, &mut refused, &mut || false, &mut |_, _| false);
     let denied = expect_failure(result);
     assert!(matches!(denied.cause, WorkerExecutionErrorV1::Host(_)));
     assert!(denied.undelivered.is_none());
