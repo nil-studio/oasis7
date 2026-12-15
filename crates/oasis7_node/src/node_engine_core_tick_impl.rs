@@ -1,4 +1,29 @@
 impl PosNodeEngine {
+    fn with_local_commit_context<T>(
+        decision: &mut PosDecision,
+        node_id: &str,
+        world_id: &str,
+        decision_time: i64,
+        inspect: impl FnOnce(&NodeExecutionCommitContext) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let context = NodeExecutionCommitContext {
+            world_id: world_id.into(),
+            node_id: node_id.into(),
+            proposer_id: decision.proposer_id.clone(),
+            height: decision.height,
+            slot: decision.slot,
+            epoch: decision.epoch,
+            node_block_hash: decision.block_hash.clone(),
+            action_root: decision.action_root.clone(),
+            committed_actions: std::mem::take(&mut decision.committed_actions),
+            committed_at_unix_ms: decision_time,
+        };
+        // Restore the original batch before propagating either callback outcome.
+        let result = inspect(&context);
+        decision.committed_actions = context.committed_actions;
+        result
+    }
+
     #[cfg(test)]
     #[expect(
         clippy::too_many_arguments,
@@ -91,7 +116,7 @@ impl PosNodeEngine {
         let resuming_local = continuation.is_some();
         let observed_tick = self.observe_wall_clock_tick(now_ms)?;
         let current_slot = observed_tick.slot;
-        let decision = if let Some(saved) = continuation.as_ref() {
+        let mut decision = if let Some(saved) = continuation.as_ref() {
             self.restore_guarded_local_decision(saved, node_id, world_id)?
         } else {
             if let Some(endpoint) = gossip.as_ref() {
@@ -317,21 +342,15 @@ impl PosNodeEngine {
             {
                 return Ok(decision_time);
             }
-            let context = NodeExecutionCommitContext {
-                world_id: world_id.into(),
-                node_id: node_id.into(),
-                proposer_id: decision.proposer_id.clone(),
-                height: decision.height,
-                slot: decision.slot,
-                epoch: decision.epoch,
-                node_block_hash: decision.block_hash.clone(),
-                action_root: decision.action_root.clone(),
-                committed_actions: decision.committed_actions.clone(),
-                committed_at_unix_ms: decision_time,
-            };
-            hook.retained_local_commit_time(&context)
-                .map(|retained| retained.unwrap_or(decision_time))
-                .map_err(|reason| NodeError::Execution { reason })
+            Self::with_local_commit_context(
+                &mut decision,
+                node_id,
+                world_id,
+                decision_time,
+                |context| hook.retained_local_commit_time(context),
+            )
+            .map(|retained| retained.unwrap_or(decision_time))
+            .map_err(|reason| NodeError::Execution { reason })
         })?;
         let previous_execution_height = self.last_execution_height;
         let previous_execution_block_hash = self.last_execution_block_hash.clone();
@@ -400,20 +419,14 @@ impl PosNodeEngine {
                 if let Some(hook) = hook
                     && hook.guarded_local_execution()
                 {
-                    let context = NodeExecutionCommitContext {
-                        world_id: world_id.into(),
-                        node_id: node_id.into(),
-                        proposer_id: decision.proposer_id.clone(),
-                        height: decision.height,
-                        slot: decision.slot,
-                        epoch: decision.epoch,
-                        node_block_hash: decision.block_hash.clone(),
-                        action_root: decision.action_root.clone(),
-                        committed_actions: decision.committed_actions.clone(),
-                        committed_at_unix_ms: decision_time,
-                    };
-                    hook.complete_local_continuation(&context)
-                        .map_err(|reason| NodeError::Execution { reason })?;
+                    Self::with_local_commit_context(
+                        &mut decision,
+                        node_id,
+                        world_id,
+                        decision_time,
+                        |context| hook.complete_local_continuation(context),
+                    )
+                    .map_err(|reason| NodeError::Execution { reason })?;
                 }
                 Ok(())
             })?;
