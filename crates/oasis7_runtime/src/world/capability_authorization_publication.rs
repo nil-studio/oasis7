@@ -467,11 +467,13 @@ impl World {
                 super::task_terminal_v2::project(self, capability_revocation_state, record)
             }
             CapabilityAuthorizationEvent::WorldServiceIntentRecorded { key, record } => {
-                crate::service_admission::correlation::validate_result(key, record)
-                    .map_err(|reason| super::capability_authorization::deny(&reason))?;
-                super::participant::validate_service_receipt(capability_revocation_state, record)?;
-                crate::service_admission::starter::validate_result(self, record)
-                    .map_err(|reason| super::capability_authorization::deny(&reason))?;
+                super::world_service::validate_receipt(
+                    self,
+                    capability_revocation_state,
+                    key,
+                    record,
+                    super::capability_authorization::deny,
+                )?;
                 if let Some(existing) = capability_revocation_state.world_service_results.get(key)
                     && existing != record
                 {

@@ -127,14 +127,23 @@ pub(super) fn project_event(world: &World, registry: &mut crate::capability_auth
     Ok(())
 }
 
-pub(super) fn validate_service_receipt(registry:&crate::capability_authorization::CapabilityRevocationState,record:&serde_json::Value)->Result<(),WorldError> {
-    let result:crate::service_admission::CanonicalIntentResultV1=serde_json::from_value(record.clone()).map_err(WorldError::from)?;
-    if let crate::service_admission::WorldServicePayloadV1::GameParticipantRegister {owner,..}=&result.request.signed_payload
-        && result.rejected.is_none() {
-        let key=account_key(&owner.request).map_err(|reason|WorldError::DistributedValidationFailed {reason})?;
-        let receipt:GameParticipantReceiptV1=serde_json::from_value(result.receipt).map_err(WorldError::from)?;
-        if registry.participants.bindings.get(&key)!=Some(&receipt) {
-            return Err(WorldError::DistributedValidationFailed {reason:"participant service receipt has no canonical binding".into()});
+pub(super) fn validate_service_receipt(
+    registry: &crate::capability_authorization::CapabilityRevocationState,
+    result: &crate::service_admission::CanonicalIntentResultV1,
+) -> Result<(), WorldError> {
+    if let crate::service_admission::WorldServicePayloadV1::GameParticipantRegister {
+        owner, ..
+    } = &result.request.signed_payload
+        && result.rejected.is_none()
+    {
+        let key = account_key(&owner.request)
+            .map_err(|reason| WorldError::DistributedValidationFailed { reason })?;
+        let receipt: GameParticipantReceiptV1 =
+            serde::Deserialize::deserialize(&result.receipt).map_err(WorldError::from)?;
+        if registry.participants.bindings.get(&key) != Some(&receipt) {
+            return Err(WorldError::DistributedValidationFailed {
+                reason: "participant service receipt has no canonical binding".into(),
+            });
         }
     }
     Ok(())
