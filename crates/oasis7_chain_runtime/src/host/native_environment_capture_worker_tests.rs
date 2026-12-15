@@ -72,6 +72,15 @@ fn sealed_child() {
     assert!(verifier.after(&descriptor, &guard).is_err());
     assert!(verifier.before(&descriptor).is_err());
 
+    // Equal descriptors cannot substitute a guard from a different invocation.
+    let mut crossed = ActualNativeVerifierV1::default();
+    let own = crossed.before(&descriptor).unwrap();
+    assert_eq!(
+        crossed.after(&descriptor, &guard),
+        Err("native-bound descriptor changed")
+    );
+    assert!(crossed.after(&descriptor, &own).is_err());
+
     let mut changed = ActualNativeVerifierV1::default();
     let pins = changed.before(&descriptor).unwrap();
     assert!(changed.after(&wrong, &pins).is_err());

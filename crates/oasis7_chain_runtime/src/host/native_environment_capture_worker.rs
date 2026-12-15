@@ -196,8 +196,11 @@ impl NativeEnvironmentVerifierV1 for ActualNativeVerifierV1 {
             .pins
             .validate_pins(CaptureModeV1::BoundWorker)
             .map_err(|_| "native-bound execution mapping/dependency changed")?;
-        capture_actual(&guard.pins.descriptor)?;
-        Ok(())
+        let _observed = capture_actual(&guard.pins.descriptor)?;
+        guard
+            .pins
+            .validate_pins(CaptureModeV1::BoundWorker)
+            .map_err(|_| "native-bound original pins changed during recapture")
     }
 }
 
