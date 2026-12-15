@@ -884,3 +884,42 @@ fn frozen_action_json_oracle_is_independent_of_the_new_seed() {
     }
     assert_eq!(tags.len(), 92);
 }
+
+#[test]
+fn legacy_scheduler_results_decode_in_one_paid_frame() {
+    use crate::legacy_world_service::CanonicalIntentResultV1;
+    let corpus: serde_json::Value = serde_json::from_str(include_str!(
+        "../../tests/fixtures/legacy_scheduler_baseline.json"
+    ))
+    .unwrap();
+    let records = corpus["records"].as_array().unwrap();
+    assert_eq!(records.len(), 19);
+    let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+    for record in records {
+        // JSON supplies the independent oracle. The seed consumes canonical CBOR.
+        let result: CanonicalIntentResultV1 =
+            serde_json::from_str(record["result"].as_str().unwrap()).unwrap();
+        let bytes = encode_canonical_cbor(&result).unwrap();
+        let decode = |work: &mut CanonicalCborWorkV1| {
+            decode_budgeted_cbor_root(
+                &bytes,
+                &memory,
+                work,
+                &mut || false,
+                64 << 20,
+                |frame, span| CanonicalIntentResultV1::read_in_frame(frame, span, 0),
+            )
+        };
+        let mut work = allowance();
+        let paid = decode(&mut work).unwrap();
+        assert_eq!(paid.value(), &result);
+        assert_eq!(encode_canonical_cbor(paid.value()).unwrap(), bytes);
+        assert_eq!(memory.used(), paid.reserved_bytes());
+        drop(paid);
+        assert_eq!(memory.used(), 0);
+        let mut short = allowance();
+        short.bytes_remaining -= work.bytes_remaining + 1;
+        assert!(matches!(decode(&mut short), Err(DecodeError::Work)));
+        assert_eq!(memory.used(), 0);
+    }
+}

@@ -67,6 +67,19 @@ decode_struct!(
     }
 );
 
+// Source: crates/oasis7_client_api/src/world_service_wire.rs :: CanonicalIntentResultV1
+decode_struct!(crate::legacy_world_service::CanonicalIntentResultV1, roundtrip_canonical_intent_result_v1 {
+    request: (
+        "request",
+        crate::world_service::SubmitIntentRequest<crate::legacy_world_service::WorldServicePayloadV1>,
+        required
+    ),
+    action_id: ("action_id", u64, required),
+    committed_height: ("committed_height", u64, required),
+    receipt: ("receipt", serde_json::Value, required),
+    rejected: ("rejected", Option<String>, default),
+});
+
 // Source: crates/oasis7_wasm_abi/src/capability_v2.rs :: CapabilityAudience
 decode_struct!(oasis7_wasm_abi::CapabilityAudience, roundtrip_capability_audience {
     world_id: ("world_id", String, required),
