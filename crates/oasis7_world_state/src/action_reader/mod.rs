@@ -452,6 +452,19 @@ pub(super) fn decode_world_manifest_owned<C: FnMut() -> bool>(
     decode_typed_owned(bytes, ctx, maximum)
 }
 
+impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
+    /// Read an original certificate as DATA only. The caller bounds the
+    /// borrowed bytes and verifies their origin, signatures and historical
+    /// scope. Decoded storage stays charged to this pool until drop.
+    pub fn decode_governance_certificate(
+        &mut self,
+        bytes: &[u8],
+    ) -> super::Result<ReservedValue<oasis7_agent_api::world_action::GovernanceFinalityCertificate>>
+    {
+        self.run(|ctx| decode_typed_owned(bytes, ctx, usize::MAX).map(PaidAction::retain))
+    }
+}
+
 fn decode_typed_owned<T: Decode + Serialize, C: FnMut() -> bool>(
     bytes: &[u8],
     ctx: &mut ControlPageContext<'_, C>,

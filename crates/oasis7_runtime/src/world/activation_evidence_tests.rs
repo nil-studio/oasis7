@@ -865,3 +865,96 @@ fn activation_preflights_both_original_maps_before_canonical_comparison() {
         Err(Invalid("governance certificate shape"))
     ));
 }
+
+#[test]
+fn activation_certificate_holds_the_typed_reservation_until_drop() {
+    use oasis7_proto::memory_budget::requested_btree_bytes;
+    let f = fixture(true);
+    let expected: GovernanceFinalityCertificate = serde_cbor::from_slice(&f.receipt).unwrap();
+    let bytes = size_of::<GovernanceFinalityCertificate>()
+        + expected.manifest_hash.len()
+        + expected.validator_set_hash.len()
+        + expected.stake_root.len()
+        + requested_btree_bytes::<String, String>(expected.signatures.len()).unwrap()
+        + expected
+            .signatures
+            .iter()
+            .map(|(k, v)| k.len() + v.len())
+            .sum::<usize>();
+    let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
+    let base = memory.used();
+    let cert = ctx.decode_governance_certificate(&f.receipt).unwrap();
+    assert_eq!(*cert, expected);
+    assert!(cert.uses_budget(&memory));
+    assert_eq!(cert.reserved_bytes(), bytes);
+    assert_eq!(memory.used(), base + bytes);
+    drop(cert);
+    assert_eq!(memory.used(), base);
+    drop(ctx);
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn activation_certificate_latches_exhaustion_and_mid_decode_cancellation() {
+    use oasis7_formal_protocol::incremental_value::ValueTreeError;
+    use oasis7_world_state::control_page_cbor::ControlPageError;
+    let f = fixture(false);
+    const CAP: usize = 1 << 20;
+    for cancel in [false, true] {
+        let memory = MemoryBudget::new(CAP, 0).unwrap();
+        let mut io = quota();
+        let baseline = std::cell::Cell::new(CAP);
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || {
+            cancel && memory.used() > baseline.get()
+        })
+        .unwrap();
+        let rival = (!cancel).then(|| {
+            memory
+                .reserve_ordinary(CAP - memory.used() - size_of::<GovernanceFinalityCertificate>())
+                .unwrap()
+        });
+        baseline.set(memory.used());
+        let result = ctx.decode_governance_certificate(&f.receipt);
+        if cancel {
+            assert!(matches!(
+                result,
+                Err(ControlPageError::Value(ValueTreeError::Cancelled))
+            ));
+        } else {
+            assert!(matches!(
+                result,
+                Err(ControlPageError::Value(ValueTreeError::Memory(_)))
+            ));
+        }
+        assert!(ctx.is_poisoned());
+        assert_eq!(memory.used(), baseline.get());
+        drop(rival);
+        drop(ctx);
+        assert_eq!(memory.used(), 0);
+    }
+}
+
+#[test]
+fn activation_rejects_duplicate_signer_with_rebound_reference() {
+    let mut f = fixture(true);
+    let expected: GovernanceFinalityCertificate = serde_cbor::from_slice(&f.receipt).unwrap();
+    let map = encode_canonical_cbor(&expected.signatures).unwrap();
+    assert_eq!(map[0], 0xa1);
+    let start = f.receipt.windows(map.len()).position(|s| s == map).unwrap();
+    f.receipt[start] = 0xa2;
+    f.receipt.splice(
+        start + map.len()..start + map.len(),
+        map[1..].iter().copied(),
+    );
+    assert_eq!(
+        serde_cbor::from_slice::<GovernanceFinalityCertificate>(&f.receipt).unwrap(),
+        expected
+    );
+    f.core.governance_receipt_ref = reference(&f.receipt);
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("governance certificate shape"))
+    ));
+}
