@@ -688,6 +688,66 @@ mod original {
     }
 
     #[test]
+    fn published_input_honors_legacy_signer_threshold() {
+        let (archive, first) = initial();
+        let (second, cert) = published(&archive, &first, |cert, _| {
+            cert.threshold = cert.effective_min_unique_signers();
+            cert.min_unique_signers = 0;
+        });
+        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        drop(
+            archive
+                .resolver
+                .rule_published_input(
+                    &requested(&second),
+                    LIMITS,
+                    query(&cert, &memory),
+                    deadline(),
+                    || false,
+                )
+                .unwrap(),
+        );
+        assert_eq!(memory.used(), 0);
+    }
+
+    #[test]
+    fn published_input_compares_applied_finality_to_original_certificate() {
+        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        for field in ["height", "minimum", "signer"] {
+            let (archive, first) = initial();
+            let (second, cert) = published(&archive, &first, |cert, _| match field {
+                "height" => cert.consensus_height ^= 1,
+                "minimum" => {
+                    let changed = cert.effective_min_unique_signers().checked_add(1).unwrap();
+                    cert.min_unique_signers = changed;
+                    cert.threshold = changed;
+                }
+                _ => {
+                    let (_, signature) = cert.signatures.pop_first().unwrap();
+                    cert.signatures
+                        .insert("substituted-signer".into(), signature);
+                }
+            });
+            let q = query(&cert, &memory);
+            let target = requested(&second);
+            drop(
+                archive
+                    .resolver
+                    .rule_joint_history(&target, LIMITS, q, deadline(), || false)
+                    .unwrap(),
+            );
+            assert!(
+                matches!(
+                    archive.resolver.rule_published_input(&target, LIMITS, q, deadline(), || false),
+                    Err(FormalReadError::HistoryUnavailable(msg)) if msg.contains("certificate differs from applied finality")
+                ),
+                "{field}"
+            );
+            assert_eq!(memory.used(), 0);
+        }
+    }
+
+    #[test]
     fn published_input_releases_original_on_final_cancellation() {
         let (archive, first) = initial();
         let (second, cert) = published(&archive, &first, |_, _| {});

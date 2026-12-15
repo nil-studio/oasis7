@@ -80,6 +80,7 @@ pub(crate) struct Step {
     pub wasm_root: String,
     pub manifest_hash: String,
     pub publications: Option<ManifestPublications>,
+    finality: Vec<Option<original_input::Finality>>,
 }
 
 struct Projection {
@@ -117,6 +118,7 @@ pub(crate) struct JointHistory {
 enum PublicationCheck {
     Publications,
     WithApprovals,
+    WithFinality(u64),
 }
 
 fn input_resolver(
@@ -255,7 +257,15 @@ impl NativeHistoryResolver {
         deadline: Instant,
         cancelled: impl Fn() -> bool,
     ) -> Read<PublishedInput> {
-        let history = self.rule_joint_history(target, limits, query, deadline, &cancelled)?;
+        let (interval, input) = self.rule_input_projection(
+            target,
+            limits,
+            query,
+            deadline,
+            &cancelled,
+            PublicationCheck::WithFinality(target.position),
+        )?;
+        let history = JointHistory { interval, input };
         check_read(deadline, &cancelled)?;
         let step = history
             .interval
@@ -284,6 +294,13 @@ impl NativeHistoryResolver {
                 .map(|p| (p.proposal_id, p.proposal_hash.as_str())),
             || check_read(deadline, &cancelled),
         )?;
+        check_finality(
+            &step.finality,
+            facts.changes.len(),
+            change_index,
+            &claim.finality,
+        )?;
+        check_read(deadline, &cancelled)?;
         Ok(PublishedInput {
             history,
             change_index,
@@ -573,14 +590,16 @@ impl NativeHistoryResolver {
             budget,
         )?;
         verify_governance_successor(&previous.governance, &next.governance, || budget.check())?;
-        let publications = collect(previous, &next, verification, budget)?;
+        let (publications, finality) =
+            collect(previous, &next, verification, record.position, budget)?;
         if publications.from_record != last.record_id
             || publications.to_record != anchor.head().head().record_id
             || publications.position != record.position
         {
             return Err(invalid("publication events refer to another proof step"));
         }
-        let checked = step(anchor, &next.snapshot, roots, Some(publications), budget)?;
+        let mut checked = step(anchor, &next.snapshot, roots, Some(publications), budget)?;
+        checked.finality = finality;
         *previous = next;
         Ok(checked)
     }
@@ -613,6 +632,7 @@ fn step(
         wasm_root,
         manifest_hash,
         publications,
+        finality: Vec::new(),
     })
 }
 
@@ -620,21 +640,55 @@ fn collect(
     before: &Projection,
     after: &Projection,
     verification: PublicationCheck,
+    position: u64,
     budget: &mut Budget<'_>,
-) -> Read<ManifestPublications> {
+) -> Read<(ManifestPublications, Vec<Option<original_input::Finality>>)> {
     let check = || budget.check().map_err(|e| e.to_string());
-    let collect = match verification {
-        PublicationCheck::Publications => oasis7_runtime::collect_manifest_publications,
-        PublicationCheck::WithApprovals => ManifestPublications::collect_with_approvals,
+    let mut details = Vec::new();
+    let facts = if matches!(verification,PublicationCheck::WithFinality(at) if at==position) {
+        ManifestPublications::collect_with_approval_details(
+            &before.governance.snapshot,
+            &before.snapshot_bytes,
+            &after.governance.snapshot,
+            &after.snapshot_bytes,
+            budget.limits.per_step,
+            check,
+            |height, minimum, ids| {
+                check()?;
+                if details.len() >= budget.limits.publications {
+                    return Err("publication count limit".into());
+                }
+                details
+                    .try_reserve(1)
+                    .map_err(|_| "publication metadata storage".to_string())?;
+                let value = match (height, minimum) {
+                    (Some(height), Some(minimum)) => Some(original_input::Finality {
+                        height,
+                        minimum,
+                        signers: original_input::signer_digest(ids.iter(), check)?,
+                    }),
+                    _ => None,
+                };
+                details.push(value);
+                Ok(())
+            },
+        )
+    } else {
+        let collect = match verification {
+            PublicationCheck::Publications => oasis7_runtime::collect_manifest_publications,
+            PublicationCheck::WithApprovals | PublicationCheck::WithFinality(_) => {
+                ManifestPublications::collect_with_approvals
+            }
+        };
+        collect(
+            &before.governance.snapshot,
+            &before.snapshot_bytes,
+            &after.governance.snapshot,
+            &after.snapshot_bytes,
+            budget.limits.per_step,
+            check,
+        )
     };
-    let facts = collect(
-        &before.governance.snapshot,
-        &before.snapshot_bytes,
-        &after.governance.snapshot,
-        &after.snapshot_bytes,
-        budget.limits.per_step,
-        check,
-    );
     let source_error = before
         .governance
         .reader
@@ -653,7 +707,22 @@ fn collect(
         "publication count limit",
     )?;
     budget.check()?;
-    Ok(facts)
+    Ok((facts, details))
+}
+
+fn check_finality(
+    details: &[Option<original_input::Finality>],
+    count: usize,
+    index: usize,
+    expected: &original_input::Finality,
+) -> Read<()> {
+    if details.len() != count {
+        return Err(invalid("incomplete publication metadata"));
+    }
+    if details.get(index).and_then(Option::as_ref) != Some(expected) {
+        return Err(unavailable("certificate differs from applied finality"));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -661,10 +730,51 @@ mod publication_tests {
     use super::*;
 
     #[test]
+    fn published_input_preserves_signer_boundaries_order_and_multiplicity() {
+        let digest = |ids: &[&str]| {
+            let ids: Vec<_> = ids.iter().map(|id| id.to_string()).collect();
+            original_input::signer_digest(ids.iter(), || Ok::<_, ()>(())).unwrap()
+        };
+        assert_ne!(digest(&["a|b", "c"]), digest(&["a", "b|c"]));
+        assert_ne!(digest(&["a", "b"]), digest(&["b", "a"]));
+        assert_ne!(digest(&["a", "a"]), digest(&["a"]));
+        let mut checks = 0;
+        let result = original_input::signer_digest(["a".repeat(8193)].iter(), || {
+            checks += 1;
+            if checks == 3 {
+                Err("cancelled")
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(result, Err("cancelled"));
+        assert_eq!(checks, 3);
+    }
+
+    #[test]
+    fn published_input_requires_complete_finality_at_exact_index() {
+        let expected = || original_input::Finality {
+            height: 1,
+            minimum: 1,
+            signers: [0; 32],
+        };
+        let values = [None, Some(expected())];
+        assert!(check_finality(&values, 2, 1, &expected()).is_ok());
+        assert!(check_finality(&values, 2, 0, &expected()).is_err());
+        assert!(check_finality(&values, 1, 1, &expected()).is_err());
+        assert!(check_finality(&values, 2, 2, &expected()).is_err());
+    }
+
+    #[test]
     fn published_input_rejects_ambiguous_and_nonadjacent_matches() {
         let claim = original_input::ProposalClaim {
             id: 7,
             approved_hash: [b'a'; 64],
+            finality: original_input::Finality {
+                height: 1,
+                minimum: 1,
+                signers: [0; 32],
+            },
         };
         let hash = "a".repeat(64);
         let hit = (7, hash.as_str());
