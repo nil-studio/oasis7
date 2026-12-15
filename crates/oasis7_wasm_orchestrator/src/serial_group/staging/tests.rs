@@ -31,7 +31,7 @@ impl LogicalBudgetPort for Ledger {
 
     fn release(&mut self, reservation: u64) {
         assert!(self.held);
-        assert_eq!(reservation, 128);
+        assert!(matches!(reservation, 96 | 128));
         self.held = false;
         self.releases += 1;
     }
@@ -61,7 +61,7 @@ impl SourcePort for Source {
         assert_eq!(binding.plan, BINDING.plan);
         assert!(!self.0);
         self.0 = true;
-        FrozenRows::try_new(2, vec![std::mem::take(&mut self.1)], 2, 1)
+        FrozenRows::try_new(self.1.len(), vec![std::mem::take(&mut self.1)], 2, 1)
     }
 }
 
@@ -75,13 +75,17 @@ impl SerialNodeRunner<Ledger> for Projection {
     fn run_node(
         &mut self,
         budget: &mut Ledger,
-        binding: &ExecutionBinding,
-        _: &RuleNodeV1,
+        site: &SerialCallSite<'_>,
         batch: BatchRange,
         inputs: &[&[u64]],
         _: &mut dyn CancellationPort,
     ) -> Result<FrozenRows, PortError> {
         assert!(budget.held);
+        let binding = site.binding;
+        assert_eq!(site.node.node_id, "n");
+        assert_eq!(site.outputs, &[(0, 10)]);
+        let read_point = if site.group_id == "g" { [3; 32] } else { [4; 32] };
+        assert_eq!(binding.candidate_read_point, read_point);
         assert_eq!(binding.execution, BINDING.execution);
         assert_eq!(binding.plan, BINDING.plan);
         assert_eq!(batch.first as usize, self.visits);
@@ -188,6 +192,32 @@ fn nodes(group: &RuleGroupV1) -> [WireNode<'_>; 1] {
     }]
 }
 
+fn site(group: &RuleGroupV1) -> SerialCallSite<'_> {
+    SerialCallSite {
+        binding: BINDING,
+        group_id: &group.group_id,
+        node: &group.nodes[0],
+        time: 12,
+        journal_height: 41,
+        world_config_hash: [5; 32],
+        wasm: vec![0, 1].into(),
+        module_limits: &oasis7_wasm_abi::ModuleLimits {
+            max_mem_bytes: 65536,
+            max_gas: 10,
+            max_call_rate: 4,
+            max_output_bytes: 100,
+            max_effects: 0,
+            max_emits: 1,
+        },
+        effective: &group.nodes[0].batch_limits,
+        outputs: &[(0, 10)],
+        bounds: crate::rule_plan::RuleWireBoundsV1 {
+            max_items: 1024,
+            max_bytes: 8192,
+        },
+    }
+}
+
 #[test]
 fn only_complete_groups_reach_the_private_sink_in_plan_order() {
     let (group, schedule) = fixture();
@@ -210,6 +240,7 @@ fn only_complete_groups_reach_the_private_sink_in_plan_order() {
         }
         let host = SerialStage {
             binding: BINDING,
+            sites: &[site(&group)],
             source: &mut source,
             runner: &mut runner,
             terminals: &terminals,
@@ -269,6 +300,7 @@ struct Host<'a> {
     source: Source,
     runner: Projection,
     sink: PrivateSink,
+    sites: [SerialCallSite<'a>; 2],
     nodes: [WireNode<'a>; 1],
     specs: [ColumnSpec<'a>; 2],
     terminals: [TerminalSpec<'a>; 2],
@@ -300,8 +332,10 @@ impl SerialPlanHost<Ledger> for Host<'_> {
         } else {
             assert_eq!(group.group_id, "g");
         }
+        self.sites[index].binding = binding;
         let stage = SerialStage {
             binding,
+            sites: &self.sites[index..=index],
             source: &mut self.source,
             runner: &mut self.runner,
             terminals: &self.terminals,
@@ -337,6 +371,7 @@ fn later_groups_read_private_results_and_cannot_switch_plans() {
                 visits: 0,
             },
             sink: PrivateSink::default(),
+            sites: [site(&groups[0]), site(&groups[1])],
             nodes: nodes(&groups[0]),
             specs: specs(),
             terminals: [0, 1].map(|index| TerminalSpec {
@@ -379,5 +414,74 @@ fn later_groups_read_private_results_and_cannot_switch_plans() {
             assert_eq!(host.sink.1, [7, 9]);
             assert_eq!(budget.releases, 2);
         }
+    }
+}
+
+#[test]
+fn empty_sources_still_require_the_complete_site_projection() {
+    let (group, schedule) = fixture();
+    let mut different = group.nodes[0].clone();
+    different.instance_id = "another-instance".into();
+    let mut tighter = group.nodes[0].batch_limits.clone();
+    tighter.request_bytes -= 1;
+    let nodes = nodes(&group);
+    let specs = specs();
+    let terminals = [0, 1].map(|index| TerminalSpec {
+        descriptor: &group.sinks[index].adapter,
+        columns: &[TerminalColumn { min: 0, max: 10 }],
+    });
+    for case in 0..=7 {
+        let mut sites = [site(&group)];
+        match case {
+            0 => sites[0].wasm = Vec::new().into(),
+            1 => sites[0].binding.candidate_read_point = [9; 32],
+            2 => sites[0].group_id = "different",
+            3 => sites[0].node = &different,
+            4 => sites[0].effective = &tighter,
+            5 => sites[0].outputs = &[(0, 11)],
+            6 | 7 => {}
+            _ => unreachable!(),
+        }
+        let mut source = Source(false, Vec::new());
+        let mut budget = Ledger::default();
+        let mut runner = Projection {
+            fail_second: false,
+            visits: 0,
+        };
+        let mut sink = PrivateSink::default();
+        let host = SerialStage {
+            binding: BINDING,
+            sites: if case == 6 { &[] } else { &sites },
+            source: &mut source,
+            runner: &mut runner,
+            terminals: &terminals,
+            limits: TerminalGroupLimits {
+                max_rows: 2,
+                max_terminals: 2,
+                max_columns: 2,
+                live_bytes: 128,
+            },
+            sink: &mut sink,
+        };
+        let result = stage_group(
+            &group,
+            &schedule,
+            inputs(&nodes, &specs),
+            host,
+            &mut budget,
+            &mut Running,
+        );
+        if case == 7 {
+            result.unwrap();
+            assert!(source.0);
+            assert_eq!(budget.releases, 1);
+        } else {
+            assert_eq!(result, Err(PortError::InvalidData));
+            assert!(!source.0);
+            assert_eq!(budget.releases, 0);
+        }
+        assert_eq!(runner.visits, 0);
+        assert!(sink.0.is_empty());
+        assert!(!budget.held);
     }
 }

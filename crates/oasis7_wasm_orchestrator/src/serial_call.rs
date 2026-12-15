@@ -93,14 +93,14 @@ impl io::Write for InputWriter {
 }
 
 impl<'a> SerialCallSite<'a> {
-    fn validate(&self, batch: BatchRange, inputs: &[&[u64]]) -> Result<usize, PortError> {
+    /// Structural checks shared with group entry, before source freezing.
+    /// The host separately verifies the installed bytes and their authority.
+    pub(crate) fn check_installation(&self) -> Result<(), PortError> {
         let node = self.node;
         let caps = &node.batch_limits;
         let limits = self.effective;
         let module = self.module_limits;
-        if batch.rows == 0
-            || node.inputs.len() != inputs.len()
-            || node.interface_version != "wasm-1"
+        if node.interface_version != "wasm-1"
             || self.wasm.is_empty()
             || module.max_gas == 0
             || module.max_emits == 0
@@ -109,6 +109,7 @@ impl<'a> SerialCallSite<'a> {
                 self.group_id,
                 &node.node_id,
                 &node.system_id,
+                &node.instance_id,
                 &node.module_id,
                 &node.module_version,
             ]
@@ -117,7 +118,7 @@ impl<'a> SerialCallSite<'a> {
         {
             return Err(PortError::InvalidData);
         }
-        if !(batch.rows..=caps.rows).contains(&limits.rows)
+        if !(1..=caps.rows).contains(&limits.rows)
             || !(1..=caps.batches).contains(&limits.batches)
             || !(1..=caps.input_bytes).contains(&limits.input_bytes)
             || !(1..=caps.request_bytes).contains(&limits.request_bytes)
@@ -125,6 +126,18 @@ impl<'a> SerialCallSite<'a> {
             || limits.output_bytes > module.max_output_bytes
             || self.wasm.len() as u64 > limits.request_bytes
         {
+            return Err(PortError::Limit);
+        }
+        Ok(())
+    }
+
+    fn validate(&self, batch: BatchRange, inputs: &[&[u64]]) -> Result<usize, PortError> {
+        self.check_installation()?;
+        if batch.rows == 0 || self.node.inputs.len() != inputs.len() {
+            return Err(PortError::InvalidData);
+        }
+        let limits = self.effective;
+        if batch.rows > limits.rows {
             return Err(PortError::Limit);
         }
         batch

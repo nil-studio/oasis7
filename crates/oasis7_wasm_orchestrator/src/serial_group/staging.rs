@@ -4,8 +4,8 @@
 use super::{prepare_serial, run_batches};
 use crate::{
     BatchRange, CancellationPort, CompiledCandidate, ConsumerSchedule, ExecutionBinding, FrozenRows,
-    LogicalBudgetPort, PortError, ReservedTerminalGroup, SerialDataflow, SerialGroupInputs, SinkPort,
-    SourcePort, TerminalGroupLimits, TerminalSpec,
+    LogicalBudgetPort, PortError, ReservedTerminalGroup, SerialCallSite, SerialDataflow, SerialGroupInputs,
+    SinkPort, SourcePort, TerminalGroupLimits, TerminalSpec,
     rule_plan::{RuleGroupV1, RuleNodeV1, RuleSinkV1},
 };
 
@@ -15,8 +15,7 @@ pub trait SerialNodeRunner<B: LogicalBudgetPort> {
     fn run_node(
         &mut self,
         budget: &mut B,
-        binding: &ExecutionBinding,
-        node: &RuleNodeV1,
+        site: &SerialCallSite<'_>,
         batch: BatchRange,
         inputs: &[&[u64]],
         cancellation: &mut dyn CancellationPort,
@@ -25,6 +24,8 @@ pub trait SerialNodeRunner<B: LogicalBudgetPort> {
 
 pub struct SerialStage<'a, B: LogicalBudgetPort> {
     pub binding: ExecutionBinding,
+    /// One independently authenticated call site per declared node.
+    pub sites: &'a [SerialCallSite<'a>],
     pub source: &'a mut dyn SourcePort,
     pub runner: &'a mut dyn SerialNodeRunner<B>,
     pub terminals: &'a [TerminalSpec<'a>],
@@ -33,7 +34,8 @@ pub struct SerialStage<'a, B: LogicalBudgetPort> {
 }
 
 struct StagingFlow<'runner, 'pending, B: LogicalBudgetPort> {
-    binding: ExecutionBinding,
+    sites: &'runner [SerialCallSite<'runner>],
+    next: usize,
     runner: &'runner mut dyn SerialNodeRunner<B>,
     pending: ReservedTerminalGroup<'pending, B>,
 }
@@ -46,9 +48,17 @@ impl<B: LogicalBudgetPort> SerialDataflow for StagingFlow<'_, '_, B> {
         inputs: &[&[u64]],
         cancellation: &mut dyn CancellationPort,
     ) -> Result<FrozenRows, PortError> {
+        let site = self.sites.get(self.next).ok_or(PortError::InvalidData)?;
+        if site.node != node {
+            return Err(PortError::InvalidData);
+        }
+        self.next += 1;
+        if self.next == self.sites.len() {
+            self.next = 0;
+        }
         self.pending.with_budget(|budget| {
             self.runner
-                .run_node(budget, &self.binding, node, batch, inputs, cancellation)
+                .run_node(budget, site, batch, inputs, cancellation)
         })
     }
 
@@ -60,6 +70,9 @@ impl<B: LogicalBudgetPort> SerialDataflow for StagingFlow<'_, '_, B> {
         inputs: &[&[u64]],
         cancellation: &mut dyn CancellationPort,
     ) -> Result<(), PortError> {
+        if self.next != 0 {
+            return Err(PortError::InvalidData);
+        }
         self.pending.append(index, batch, inputs, cancellation)
     }
 }
@@ -130,6 +143,7 @@ fn stage_plan<B: LogicalBudgetPort>(
     if groups.len() != schedules.len() {
         return Err(PortError::InvalidData);
     }
+    let mut fixed = None;
     for (index, (group, schedule)) in groups.iter().zip(schedules).enumerate() {
         cancellation.check()?;
         let (inputs, stage) = host.enter(index, group, cancellation)?;
@@ -139,9 +153,61 @@ fn stage_plan<B: LogicalBudgetPort>(
         {
             return Err(PortError::InvalidData);
         }
+        if let Some(site) = stage.sites.first() {
+            let current = (site.world_config_hash, site.time);
+            if *fixed.get_or_insert(current) != current {
+                return Err(PortError::InvalidData);
+            }
+        }
         stage_group(group, schedule, inputs, stage, budget, cancellation)?;
     }
     cancellation.check()
+}
+
+/// Authenticate in the host, then cross-check the exact projection before
+/// touching the source. A zero-row group never gets a later node callback.
+fn check_sites<B: LogicalBudgetPort>(
+    group: &RuleGroupV1,
+    schedule: &ConsumerSchedule,
+    inputs: &SerialGroupInputs<'_>,
+    host: &SerialStage<'_, B>,
+    cancellation: &mut dyn CancellationPort,
+) -> Result<(), PortError> {
+    let sites = host.sites;
+    if sites.len() != group.nodes.len() || sites.len() != inputs.nodes.len() {
+        return Err(PortError::InvalidData);
+    }
+    if sites.len() > inputs.max_nodes || inputs.specs.len() > inputs.max_columns {
+        return Err(PortError::Limit);
+    }
+    let mut slot = inputs.preparation.columns;
+    for (index, site) in sites.iter().enumerate() {
+        cancellation.check()?;
+        site.check_installation()?;
+        if site.binding != host.binding
+            || site.group_id != group.group_id
+            || site.node != &group.nodes[index]
+            || site.effective != inputs.nodes[index].limits
+            || site.world_config_hash != sites[0].world_config_hash
+            || site.time != sites[0].time
+            || site.journal_height != sites[0].journal_height
+            || schedule.output(index, site.outputs.len()).is_some()
+        {
+            return Err(PortError::InvalidData);
+        }
+        for (column, &(min, max)) in site.outputs.iter().enumerate() {
+            cancellation.check()?;
+            let spec = inputs.specs.get(slot).ok_or(PortError::InvalidData)?;
+            if schedule.output(index, column).is_none() || (spec.min, spec.max) != (min, max) {
+                return Err(PortError::InvalidData);
+            }
+            slot += 1;
+        }
+    }
+    if slot != inputs.specs.len() {
+        return Err(PortError::InvalidData);
+    }
+    Ok(())
 }
 
 fn stage_group<B: LogicalBudgetPort>(
@@ -165,6 +231,7 @@ fn stage_group<B: LogicalBudgetPort>(
             return Err(PortError::InvalidData);
         }
     }
+    check_sites(group, schedule, &inputs, &host, cancellation)?;
     let (layout, prepared) = prepare_serial(
         group,
         schedule,
@@ -182,7 +249,8 @@ fn stage_group<B: LogicalBudgetPort>(
         cancellation,
     )?;
     let mut flow = StagingFlow {
-        binding: host.binding,
+        sites: host.sites,
+        next: 0,
         runner: host.runner,
         pending,
     };
