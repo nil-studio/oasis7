@@ -124,7 +124,8 @@ fn paid_batch_refunds_partial_results_and_keeps_originals_for_retry() {
         decode_paid_consensus_batch_v1(&raw, &memory, &mut work, &mut || false, LIMIT),
         Err(DecodeError::Memory)
     ));
-    assert!(work.bytes_remaining < allowance().bytes_remaining);
+    let first_bytes = allowance().bytes_remaining - work.bytes_remaining;
+    assert!(first_bytes > 0);
     assert_eq!(memory.used(), raw[0].reserved_bytes());
     assert_eq!(foreign.used(), raw[1].reserved_bytes());
     raw[1] = encode(&second, &memory);
@@ -150,6 +151,7 @@ fn paid_batch_refunds_partial_results_and_keeps_originals_for_retry() {
     assert_eq!(work.bytes_remaining, before);
     drop(blocker);
     assert_eq!(memory.used(), baseline);
+    let start_bytes = work.bytes_remaining;
     let mut polls = 0usize;
     let values = decode_paid_consensus_batch_v1(
         &raw,
@@ -172,6 +174,19 @@ fn paid_batch_refunds_partial_results_and_keeps_originals_for_retry() {
     drop(values);
     assert_eq!(memory.used(), baseline);
 
+    // The foreign second owner above stopped before any second-root work.
+    // With both owners local, exhaust the shared allowance inside that root.
+    let batch_bytes = start_bytes - work.bytes_remaining;
+    assert!(batch_bytes > first_bytes);
+    let mut short = allowance();
+    short.bytes_remaining = batch_bytes - 1;
+    assert!(matches!(
+        decode_paid_consensus_batch_v1(&raw, &memory, &mut short, &mut || false, LIMIT),
+        Err(DecodeError::Work)
+    ));
+    assert!(short.bytes_remaining < batch_bytes - first_bytes);
+    assert_eq!(memory.used(), baseline);
+
     let mut seen = 0usize;
     assert!(matches!(
         decode_paid_consensus_batch_v1(
@@ -187,8 +202,11 @@ fn paid_batch_refunds_partial_results_and_keeps_originals_for_retry() {
         Err(DecodeError::Cancelled)
     ));
     assert_eq!(memory.used(), baseline);
+    let mut exact = allowance();
+    exact.bytes_remaining = batch_bytes;
     let values =
-        decode_paid_consensus_batch_v1(&raw, &memory, &mut work, &mut || false, LIMIT).unwrap();
+        decode_paid_consensus_batch_v1(&raw, &memory, &mut exact, &mut || false, LIMIT).unwrap();
+    assert_eq!(exact.bytes_remaining, 0);
     drop(raw);
     assert_eq!(memory.used(), total);
     assert_eq!(values[0].value(), &first);
