@@ -390,17 +390,14 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
     // Observe a real VM trap with headroom in fresh children. Replay once
     // and then change only the invocation identity.
     let mut trapped = request_with_body("unreachable");
-    let mut previous = None;
+    let mut previous: Option<oasis7_wasm_executor::bounded_worker::TrapFuelObservationV1> = None;
     for index in 0..3 {
         if index == 2 {
             trapped.trace_id = "new-attempt".into();
         }
-        let result = worker.call_to_audited_usage_v1(
-            &trapped,
-            &mut refused,
-            &mut || false,
-            &mut |_, _| true,
-        );
+        let result =
+            worker
+                .call_to_audited_usage_v1(&trapped, &mut refused, &mut || false, &mut |_, _| true);
         let failure = expect_failure(result);
         let WorkerExecutionErrorV1::Vm(error) = failure.cause else {
             panic!("expected an actual VM trap");
@@ -423,6 +420,35 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
         assert_eq!(refused.calls, 0);
         assert_eq!(pool.used.load(Ordering::Acquire), reserved);
     }
+
+    // Cancellation at the final trap verification callback must supersede
+    // the VM classification and withhold the observation.
+    let mut trap_passes = 0;
+    let mut on_trap = |visits, _| {
+        if visits == 2 {
+            trap_passes += 1;
+            if trap_passes == 2 {
+                stop.store(true, Ordering::Release);
+            }
+        }
+        true
+    };
+    let result =
+        worker.call_to_audited_usage_v1(&trapped, &mut refused, &mut || false, &mut on_trap);
+    assert!(stop.swap(false, Ordering::AcqRel));
+    assert_eq!(trap_passes, 2);
+    let cancelled = expect_failure(result);
+    let WorkerExecutionErrorV1::Host(error) = cancelled.cause else {
+        panic!("expected host interruption");
+    };
+    assert_eq!(
+        error.legacy_failure().code,
+        ModuleCallErrorCode::Interrupted
+    );
+    assert!(cancelled.trap_fuel.is_none());
+    assert!(cancelled.undelivered.is_none());
+    assert_eq!(refused.calls, 0);
+    assert_eq!(pool.used.load(Ordering::Acquire), reserved);
 
     // A different attempt cannot inherit the previous verified frame.
     let result = worker.call_to_audited_usage_v1(

@@ -40,7 +40,9 @@ pub(super) fn write(
 fn verify(body: &[u8], hash: [u8; 32], limit: u64) -> Option<(u64, &str)> {
     let (prefix, detail) = body.split_at_checked(PREFIX)?;
     let used = u64::from_be_bytes(prefix[..8].try_into().ok()?);
-    if used >= limit || detail.len() > MAX_DETAIL || prefix[8..] != digest(hash, limit, used, detail)
+    if used >= limit
+        || detail.len() > MAX_DETAIL
+        || prefix[8..] != digest(hash, limit, used, detail)
     {
         return None;
     }

@@ -746,19 +746,21 @@ impl WasmExecutor {
                     .map_err(|err| {
                         self.failure(request, ModuleCallErrorCode::Trap, err.to_string())
                     })?;
-                let mut record_failure = |err: wasmtime::Error, store: &wasmtime::Store<WasmStoreState>| {
-                    let trap = trap_fuel.is_some() && err.downcast_ref::<wasmtime::Trap>().is_some();
-                    let failure = self.map_worker_execution_error(request, err, context);
-                    if let Some(slot) = trap_fuel.as_deref_mut()
-                        && trap
-                        && failure.code == ModuleCallErrorCode::Trap
-                        && let Ok(remaining) = store.get_fuel()
-                        && remaining > 0
-                    {
-                        *slot = self.requested_fuel(request).checked_sub(remaining);
-                    }
-                    failure
-                };
+                let mut record_failure =
+                    |err: wasmtime::Error, store: &wasmtime::Store<WasmStoreState>| {
+                        let trap =
+                            trap_fuel.is_some() && err.downcast_ref::<wasmtime::Trap>().is_some();
+                        let failure = self.map_worker_execution_error(request, err, context);
+                        if let Some(slot) = trap_fuel.as_deref_mut()
+                            && trap
+                            && failure.code == ModuleCallErrorCode::Trap
+                            && let Ok(remaining) = store.get_fuel()
+                            && remaining > 0
+                        {
+                            *slot = self.requested_fuel(request).checked_sub(remaining);
+                        }
+                        failure
+                    };
                 let linker = wasmtime::Linker::new(&self.engine);
                 let instantiate_started = Instant::now();
                 let instance = linker.instantiate(&mut store, &compile_outcome.module);
@@ -766,8 +768,7 @@ impl WasmExecutor {
                     &self.metrics,
                     elapsed_ms(instantiate_started),
                 );
-                let instance = instance
-                    .map_err(|err| record_failure(err, &store))?;
+                let instance = instance.map_err(|err| record_failure(err, &store))?;
                 let memory = instance.get_memory(&mut store, "memory").ok_or_else(|| {
                     self.failure(
                         request,
@@ -907,9 +908,9 @@ impl WasmExecutor {
                         )
                     }
                     EntrypointAbi::SRet(func) => {
-                        let out_pair_ptr = alloc.call(&mut store, 8).map_err(|err| {
-                            record_failure(err, &store)
-                        })?;
+                        let out_pair_ptr = alloc
+                            .call(&mut store, 8)
+                            .map_err(|err| record_failure(err, &store))?;
                         if out_pair_ptr < 0 {
                             return Err(self.failure(
                                 request,
@@ -918,9 +919,7 @@ impl WasmExecutor {
                             ));
                         }
                         func.call(&mut store, (out_pair_ptr, input_ptr, input_len))
-                            .map_err(|err| {
-                                record_failure(err, &store)
-                            })?;
+                            .map_err(|err| record_failure(err, &store))?;
                         let mut pair = [0_u8; 8];
                         memory
                             .read(&mut store, out_pair_ptr as usize, &mut pair)
