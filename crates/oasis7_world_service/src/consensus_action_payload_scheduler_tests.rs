@@ -129,6 +129,21 @@ fn frozen_legacy_scheduler_originals_survive_both_consensus_envelopes() {
             // Compare both representations before releasing the typed owner.
             // The decode cap covers the typed root and children, not just wire bytes.
             let maximum = 16 << 20;
+            let unified = crate::consensus_action_payload::decode_paid_consensus_catalog_v1(
+                &paid,
+                &memory,
+                &mut work,
+                &mut || false,
+                maximum,
+            )
+            .unwrap();
+            assert_eq!(unified.value(), &envelope);
+            assert_eq!(
+                memory.used(),
+                paid.reserved_bytes() + unified.reserved_bytes()
+            );
+            drop(unified);
+            assert_eq!(memory.used(), paid.reserved_bytes());
             let before = work.bytes_remaining;
             let typed =
                 decode_paid_native_catalog_v1(&paid, &memory, &mut work, &mut || false, maximum)

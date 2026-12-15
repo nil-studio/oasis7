@@ -370,7 +370,7 @@ catalog_actions! {
     OpenEconomicContract { creator_agent_id: string, contract_id: string, counterparty_agent_id: string, settlement_kind: resource, settlement_amount: integer, reputation_stake: integer, expires_at: integer, description: string },
 }
 
-fn root<const PLANT_ONLY: bool>(
+pub(super) fn root<const PLANT_ONLY: bool>(
     f: &mut DecodeFrame<'_, '_>,
     span: CborSpan,
 ) -> DecodeResult<ConsensusActionPayloadEnvelope> {
@@ -579,6 +579,21 @@ fn catalog_roundtrips_actions_without_releasing_the_producer() {
             1 << 20,
         )
         .unwrap();
+        let unified = crate::consensus_action_payload::decode_paid_consensus_catalog_v1(
+            &raw,
+            &memory,
+            &mut work,
+            &mut || false,
+            1 << 20,
+        )
+        .unwrap();
+        assert_eq!(unified.value(), &envelope);
+        assert_eq!(
+            memory.used(),
+            raw.reserved_bytes() + unified.reserved_bytes()
+        );
+        drop(unified);
+        assert_eq!(memory.used(), raw.reserved_bytes());
         let before = work.bytes_remaining;
         let typed =
             decode_paid_simulator_catalog_v1(&raw, &memory, &mut work, &mut || false, 1 << 20)
@@ -627,6 +642,11 @@ fn catalog_rejects_explicit_null_for_omitted_string() {
         )
         .unwrap()
         .retain(bytes);
+    assert!(matches!(
+        super::decode_paid_consensus_catalog_v1(&raw, &memory, &mut work, &mut || false, 1 << 20),
+        Err(DecodeError::Invalid)
+    ));
+    assert_eq!(memory.used(), raw.reserved_bytes());
     assert!(matches!(
         decode_paid_simulator_catalog_v1(&raw, &memory, &mut work, &mut || false, 1 << 20),
         Err(DecodeError::Invalid)
