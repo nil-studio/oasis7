@@ -1,7 +1,47 @@
 use super::super::driver::NodeRuntimeExecutionDriver;
-use super::driver_authoritative_recovery::{replay_context, simulator_committed_action};
 use super::*;
-use oasis7_node::NodeExecutionHook;
+use oasis7_node::{
+    NodeConsensusAction, NodeExecutionCommitContext, NodeExecutionHook,
+    compute_consensus_action_root,
+};
+use oasis7_simulator::{Action as SimulatorAction, ActionSubmitter};
+use oasis7_world_service::consensus_action_payload::{
+    ConsensusActionPayloadEnvelope, encode_consensus_action_payload,
+};
+
+pub(super) fn simulator_committed_action(action_id: u64, max_amount: i64) -> NodeConsensusAction {
+    let payload =
+        encode_consensus_action_payload(&ConsensusActionPayloadEnvelope::from_simulator_action(
+            SimulatorAction::HarvestRadiation {
+                agent_id: "agent-0".to_string(),
+                max_amount,
+            },
+            ActionSubmitter::System,
+        ))
+        .expect("encode simulator action");
+    NodeConsensusAction::from_payload(action_id, "node-a", payload).expect("consensus action")
+}
+
+pub(super) fn replay_context(
+    proposer_id: &str,
+    node_block_hash: &str,
+    committed_actions: Vec<NodeConsensusAction>,
+) -> NodeExecutionCommitContext {
+    let action_root =
+        compute_consensus_action_root(committed_actions.as_slice()).expect("action root");
+    NodeExecutionCommitContext {
+        world_id: "w1".to_string(),
+        node_id: "node-a".to_string(),
+        proposer_id: proposer_id.to_string(),
+        height: 1,
+        slot: 0,
+        epoch: 0,
+        node_block_hash: node_block_hash.to_string(),
+        action_root,
+        committed_actions,
+        committed_at_unix_ms: 1_000,
+    }
+}
 
 #[test]
 fn retained_local_commit_time_recovers_original_and_rejects_conflicts() {
@@ -13,7 +53,14 @@ fn retained_local_commit_time_recovers_original_and_rejects_conflicts() {
         dir.join("store"),
     )
     .expect("driver");
-    let original = replay_context("node-a", "node-h1", vec![simulator_committed_action(1, 1)]);
+    let original = replay_context(
+        "node-a",
+        "node-h1",
+        vec![
+            simulator_committed_action(1, 1),
+            simulator_committed_action(2, 2),
+        ],
+    );
     assert_eq!(
         driver
             .retained_local_commit_time(&original)
@@ -43,12 +90,33 @@ fn retained_local_commit_time_recovers_original_and_rejects_conflicts() {
         driver.on_commit(retry.clone()).is_err(),
         "direct replay still checks timestamp"
     );
-    for field in ["block", "slot", "epoch", "actions"] {
+    let mut reordered = retry.clone();
+    reordered.committed_actions.reverse();
+    assert_eq!(
+        driver.retained_local_commit_time(&reordered).unwrap(),
+        Some(original.committed_at_unix_ms)
+    );
+    for field in [
+        "block",
+        "slot",
+        "epoch",
+        "actions",
+        "submitter",
+        "hash",
+        "id",
+    ] {
         let mut conflict = retry.clone();
         match field {
             "block" => conflict.node_block_hash.push_str("-changed"),
             "slot" => conflict.slot += 1,
             "epoch" => conflict.epoch += 1,
+            "submitter" => conflict.committed_actions[1]
+                .submitter_player_id
+                .push_str("-changed"),
+            "hash" => conflict.committed_actions[1]
+                .payload_hash
+                .push_str("-changed"),
+            "id" => conflict.committed_actions[1].action_id += 1,
             _ => conflict.committed_actions.clear(),
         }
         assert!(
