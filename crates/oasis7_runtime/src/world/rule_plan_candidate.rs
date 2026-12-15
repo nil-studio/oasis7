@@ -561,6 +561,7 @@ mod tests {
     }
 
     fn assert_compiler_adapter(world: &World, node: &RuleNodeV1, artifact_len: usize) {
+        use super::super::rule_plan_activation_history::{Cut, History, Scope, Selection};
         use super::super::rule_plan_compile_candidate::{
             PlanCandidateError, PlanCompileInput, PlanIdentityInput,
         };
@@ -707,7 +708,29 @@ mod tests {
             live_bytes: 100,
             original_events: 1,
         };
+        let target = Cut {
+            scope: Scope {
+                world: "fixture",
+                branch: "main",
+                profile: "fixture",
+            },
+            height: 10,
+            block: [9; 32],
+        };
         let input = || PlanCompileInput {
+            target,
+            max_transitions: 1,
+            history: History {
+                anchor: target,
+                initial: Selection {
+                    activation: [8; 32],
+                    manifest: world_manifest_hash,
+                    version: "v1",
+                    metering: node.metering_schedule_hash,
+                },
+                covered_through: target,
+                transitions: &[],
+            },
             wire_bounds: bounds,
             host_limits: &limits,
             host_usage: usage,
@@ -746,6 +769,28 @@ mod tests {
         assert_eq!(result.compiled.usage(), usage);
         assert_eq!(result.plan_hash, expected);
         assert_eq!(result.nodes.artifact_bytes, artifact_len);
+        // A matching digest cannot substitute for the selected historical
+        // version, its metering schedule or a complete cut at this block.
+        let mut stale = input();
+        stale.history.covered_through.height -= 1;
+        assert!(matches!(
+            world.compile_rule_plan_candidate(&wire, stale),
+            Err(PlanCandidateError::ActivationHistory)
+        ));
+        let mut changed = input();
+        changed.history.initial.metering[0] ^= 1;
+        assert!(matches!(
+            world.compile_rule_plan_candidate(&wire, changed),
+            Err(PlanCandidateError::ActivationHistory)
+        ));
+        let mut replay = input();
+        replay.identity.execution_version = "v2";
+        replay.identity.expected_plan_hash =
+            rule_plan_hash_v1("v2", world_manifest_hash, [8; 32], &plan, bounds).unwrap();
+        assert!(matches!(
+            world.compile_rule_plan_candidate(&wire, replay),
+            Err(PlanCandidateError::PlanIdentity)
+        ));
         // A self-consistent plan digest for a different manifest does not
         // describe this World. Reject even when the supplied digest matches.
         let mut foreign = input();

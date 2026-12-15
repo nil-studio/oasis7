@@ -3,6 +3,7 @@
 //! candidate is not a governance receipt and does not activate a plan.
 use super::{
     World,
+    rule_plan_activation_history::{Cut, History},
     rule_plan_candidate::{
         CandidateNodeBinding, CandidateNodeSummary, CandidatePlanLimits, NodeManifestError,
     },
@@ -30,6 +31,9 @@ pub(super) struct PlanCompileInput<'a> {
     pub(super) bindings: &'a [CandidateNodeBinding<'a>],
     pub(super) node_limits: CandidatePlanLimits,
     pub(super) identity: PlanIdentityInput<'a>,
+    pub(super) target: Cut<'a>,
+    pub(super) history: History<'a>,
+    pub(super) max_transitions: usize,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -39,6 +43,7 @@ pub(super) enum PlanCandidateError {
     PlanIdentity,
     WorldManifestMismatch,
     ModuleResourceLimit,
+    ActivationHistory,
 }
 
 #[derive(Debug)]
@@ -67,6 +72,16 @@ impl World {
         if world_manifest_hash != rule_hash_hex_v1(&input.identity.governing_manifest_hash) {
             return Err(PlanCandidateError::WorldManifestMismatch);
         }
+        let selected = input
+            .history
+            .select(input.target, input.max_transitions)
+            .ok_or(PlanCandidateError::ActivationHistory)?;
+        if selected.activation != input.identity.activation_id
+            || selected.manifest != input.identity.governing_manifest_hash
+            || selected.version != input.identity.execution_version
+        {
+            return Err(PlanCandidateError::PlanIdentity);
+        }
         let resources = input.contracts.resources;
         let compiled = compile_candidate(
             bytes,
@@ -86,6 +101,16 @@ impl World {
         .map_err(|_| PlanCandidateError::PlanIdentity)?;
         if plan_hash != input.identity.expected_plan_hash {
             return Err(PlanCandidateError::PlanIdentity);
+        }
+        if input.bindings.len() > input.node_limits.nodes {
+            return Err(PlanCandidateError::Nodes(NodeManifestError::PlanLimit));
+        }
+        if input
+            .bindings
+            .iter()
+            .any(|binding| *binding.metering_schedule_hash != selected.metering)
+        {
+            return Err(PlanCandidateError::ActivationHistory);
         }
         let nodes = self
             .check_rule_plan_node_candidates(compiled.plan(), input.bindings, input.node_limits)
