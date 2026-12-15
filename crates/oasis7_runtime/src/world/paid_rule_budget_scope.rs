@@ -3,7 +3,10 @@
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation};
 use oasis7_wasm_orchestrator::{LogicalBudgetArithmetic, LogicalUsage, PortError};
 use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError};
-use std::mem::size_of;
+use std::{
+    mem::size_of,
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 #[derive(Debug)]
 pub(super) enum PaidRuleBudgetError {
@@ -81,6 +84,19 @@ impl<'a, 'io, C: FnMut() -> bool> PaidRuleBudgetScope<'a, 'io, C> {
             &mut ControlPageContext<'io, C>,
         ) -> Result<LogicalUsage, PaidRuleBudgetError>,
     ) -> Result<LogicalUsage, PaidRuleBudgetError> {
+        self.with_reserved_until(upper, operation, None)
+    }
+
+    /// Some callers also own a worker cancellation flag. Check it after the
+    /// last context callback, while the ledger is still a private copy.
+    pub(super) fn with_reserved_until(
+        &mut self,
+        upper: LogicalUsage,
+        operation: impl FnOnce(
+            &mut ControlPageContext<'io, C>,
+        ) -> Result<LogicalUsage, PaidRuleBudgetError>,
+        stop: Option<&AtomicBool>,
+    ) -> Result<LogicalUsage, PaidRuleBudgetError> {
         let mut next = self.ledger;
         let actual = self.ctx.contribute(|ctx| {
             ctx.charge_work(COUNTER_WORK, COUNTER_BYTES as u64)?;
@@ -94,6 +110,9 @@ impl<'a, 'io, C: FnMut() -> bool> PaidRuleBudgetScope<'a, 'io, C> {
             next.settle(upper, actual)?;
             Ok::<_, PaidRuleBudgetError>(actual)
         })?;
+        if stop.is_some_and(|s| s.load(Ordering::Acquire)) {
+            return self.ctx.contribute(|_| Err(PortError::Cancelled.into()));
+        }
         self.ledger = next;
         Ok(actual)
     }
