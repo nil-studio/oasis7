@@ -26,6 +26,8 @@ impl WasmExecutor {
             None,
             #[cfg(feature = "wasmtime")]
             None,
+            #[cfg(feature = "wasmtime")]
+            None,
         )
     }
     /// The worker runs the same VM kernel as ordinary call(), but retains a
@@ -38,7 +40,7 @@ impl WasmExecutor {
         #[cfg(feature = "wasmtime")]
         {
             let context = Arc::new(WorkerExecutionContextV1::new());
-            self.call_with_raw_output_context(request, consume, Some(&context), None)
+            self.call_with_raw_output_context(request, consume, Some(&context), None, None)
                 .map_err(|failure| context.classify(failure))
         }
         #[cfg(not(feature = "wasmtime"))]
@@ -54,11 +56,36 @@ impl WasmExecutor {
         request: &ModuleCallRequest,
         consume: impl FnOnce(&[u8]) -> Result<T, ModuleCallFailure>,
     ) -> Result<(T, WasmExecutionUsageV1), bounded_worker::WorkerExecutionErrorV1> {
+        self.call_with_observed_usage_v1(request, &mut None, consume)
+    }
+
+    /// The optional observation is audit-only and only meaningful on a
+    /// classified VM trap. A missing or saturated reading stays absent.
+    #[cfg(feature = "wasmtime")]
+    pub(crate) fn call_with_observed_usage_v1<T>(
+        &self,
+        request: &ModuleCallRequest,
+        trap_fuel: &mut Option<u64>,
+        consume: impl FnOnce(&[u8]) -> Result<T, ModuleCallFailure>,
+    ) -> Result<(T, WasmExecutionUsageV1), bounded_worker::WorkerExecutionErrorV1> {
+        *trap_fuel = None;
         let context = Arc::new(WorkerExecutionContextV1::new());
         let mut usage = None;
         let result = self
-            .call_with_raw_output_context(request, consume, Some(&context), Some(&mut usage))
-            .map_err(|failure| context.classify(failure))?;
+            .call_with_raw_output_context(
+                request,
+                consume,
+                Some(&context),
+                Some(&mut usage),
+                Some(&mut *trap_fuel),
+            )
+            .map_err(|failure| {
+                let classified = context.classify(failure);
+                if matches!(classified, bounded_worker::WorkerExecutionErrorV1::Host(_)) {
+                    *trap_fuel = None;
+                }
+                classified
+            })?;
         let usage = usage.ok_or_else(|| {
             bounded_worker::host_failure(self.failure(
                 request,

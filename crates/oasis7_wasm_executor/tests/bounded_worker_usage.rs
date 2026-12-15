@@ -113,6 +113,10 @@ fn request(infinite: bool) -> ModuleCallRequest {
     } else {
         "i32.const 16 i32.const 1"
     };
+    request_with_body(body)
+}
+
+fn request_with_body(body: &str) -> ModuleCallRequest {
     let wasm = wat::parse_str(format!(
         r#"(module (memory (export "memory") 1) (data (i32.const 16) "\a0")
         (func (export "alloc") (param i32) (result i32) i32.const 1024)
@@ -220,6 +224,7 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
                 .call_to_audited_usage_v1(&boundary, &mut output, &mut || false, &mut |_, _| true);
         let failure = expect_failure(result);
         assert!(failure.undelivered.is_none());
+        assert!(failure.trap_fuel.is_none());
         match failure.cause {
             WorkerExecutionErrorV1::Host(error) => {
                 let error = error.legacy_failure();
@@ -382,6 +387,43 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
     ));
     assert_eq!(rejected.calls, 2);
 
+    // Observe a real VM trap with headroom in fresh children. Replay once
+    // and then change only the invocation identity.
+    let mut trapped = request_with_body("unreachable");
+    let mut previous = None;
+    for index in 0..3 {
+        if index == 2 {
+            trapped.trace_id = "new-attempt".into();
+        }
+        let result = worker.call_to_audited_usage_v1(
+            &trapped,
+            &mut refused,
+            &mut || false,
+            &mut |_, _| true,
+        );
+        let failure = expect_failure(result);
+        let WorkerExecutionErrorV1::Vm(error) = failure.cause else {
+            panic!("expected an actual VM trap");
+        };
+        assert_eq!(error.code, ModuleCallErrorCode::Trap);
+        assert_eq!(error.trace_id, trapped.trace_id);
+        assert!(failure.undelivered.is_none());
+        let observation = failure.trap_fuel.unwrap();
+        let hash: [u8; 32] = Sha256::digest(serde_cbor::to_vec(&trapped).unwrap()).into();
+        assert_eq!(observation.request_sha256, hash);
+        assert_eq!(observation.fuel_limit, trapped.limits.max_gas);
+        assert!((1..observation.fuel_limit).contains(&observation.fuel_used));
+        if index == 1 {
+            assert_eq!(previous, Some(observation));
+        } else if index == 2 {
+            assert_ne!(previous, Some(observation));
+            assert_eq!(previous.unwrap().fuel_used, observation.fuel_used);
+        }
+        previous = Some(observation);
+        assert_eq!(refused.calls, 0);
+        assert_eq!(pool.used.load(Ordering::Acquire), reserved);
+    }
+
     // A different attempt cannot inherit the previous verified frame.
     let result = worker.call_to_audited_usage_v1(
         &request(true),
@@ -392,11 +434,13 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
     let failed_vm = expect_failure(result);
     assert!(matches!(failed_vm.cause, WorkerExecutionErrorV1::Vm(_)));
     assert!(failed_vm.undelivered.is_none());
+    assert!(failed_vm.trap_fuel.is_none());
     let result =
         worker.call_to_audited_usage_v1(&req, &mut refused, &mut || false, &mut |_, _| false);
     let denied = expect_failure(result);
     assert!(matches!(denied.cause, WorkerExecutionErrorV1::Host(_)));
     assert!(denied.undelivered.is_none());
+    assert!(denied.trap_fuel.is_none());
     assert_eq!(refused.calls, 0);
     assert_eq!(pool.used.load(Ordering::Acquire), reserved);
 

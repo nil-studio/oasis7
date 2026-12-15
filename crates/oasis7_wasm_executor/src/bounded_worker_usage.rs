@@ -10,13 +10,27 @@ use crate::{
 };
 use sha2::{Digest, Sha256};
 
+#[path = "bounded_worker_trap.rs"]
+mod trap;
+pub(super) use trap::TRAP_TAG;
+
 pub(super) struct UsageReceiver<'a> {
     request: &'a ModuleCallRequest,
     sink: &'a mut dyn ModuleRawOutputSinkV1,
     verified: Option<([u8; 32], WasmExecutionUsageV1)>,
+    trap_fuel: Option<TrapFuelObservationV1>,
 }
 
 pub(super) trait ReceiveUsage {
+    fn receive_trap(
+        &mut self,
+        input: &mut std::fs::File,
+        length: u64,
+        hash: [u8; 32],
+        cancelled: &mut dyn FnMut() -> bool,
+        work: &mut dyn FnMut(u64, u64) -> bool,
+    ) -> Result<ModuleCallFailure, ModuleCallFailure>;
+
     fn receive(
         &mut self,
         input: &mut std::fs::File,
@@ -28,6 +42,17 @@ pub(super) trait ReceiveUsage {
 }
 
 impl ReceiveUsage for UsageReceiver<'_> {
+    fn receive_trap(
+        &mut self,
+        input: &mut std::fs::File,
+        length: u64,
+        hash: [u8; 32],
+        cancelled: &mut dyn FnMut() -> bool,
+        work: &mut dyn FnMut(u64, u64) -> bool,
+    ) -> Result<ModuleCallFailure, ModuleCallFailure> {
+        trap::receive(self, input, length, hash, cancelled, work)
+    }
+
     fn receive(
         &mut self,
         input: &mut std::fs::File,
@@ -125,6 +150,7 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
             request,
             sink,
             verified: None,
+            trap_fuel: None,
         };
         let cause = match self.run_usage_worker(request, &mut receiver, cancelled, work) {
             Ok(usage) => return MeteredWorkerOutcomeV1::Delivered(usage),
@@ -138,7 +164,11 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
                 fuel_used: usage.fuel_used,
                 output_bytes: usage.output_bytes,
             });
-        MeteredWorkerOutcomeV1::Failed(MeteredWorkerFailureV1 { cause, undelivered })
+        MeteredWorkerOutcomeV1::Failed(MeteredWorkerFailureV1 {
+            cause,
+            undelivered,
+            trap_fuel: receiver.trap_fuel,
+        })
     }
 
     fn run_usage_worker(
@@ -264,7 +294,8 @@ pub(super) fn child_measured_call(
     after: impl FnOnce() -> Result<(), &'static str>,
 ) -> Result<(), &'static str> {
     let mut output = Vec::new();
-    let result = executor.call_with_trusted_usage_v1(request, |bytes| {
+    let mut trap_fuel = None;
+    let result = executor.call_with_observed_usage_v1(request, &mut trap_fuel, |bytes| {
         if bytes.len() as u64 > output_max {
             return Err(failure(
                 request,
@@ -299,6 +330,17 @@ pub(super) fn child_measured_call(
         Err(WorkerExecutionErrorV1::Vm(error)) => {
             if !output.is_empty() {
                 return Err("usage worker partial output failure");
+            }
+            if let Some(used) = trap_fuel
+                && error.code == ModuleCallErrorCode::Trap
+                && error.detail.len() <= trap::MAX_DETAIL
+            {
+                return trap::write(
+                    Sha256::digest(request_bytes).into(),
+                    request.limits.max_gas,
+                    used,
+                    error.detail.as_bytes(),
+                );
             }
             let mut length = error.detail.len().min(4096);
             while !error.detail.is_char_boundary(length) {

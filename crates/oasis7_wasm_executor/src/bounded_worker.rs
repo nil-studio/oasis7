@@ -138,12 +138,23 @@ pub struct UndeliveredUsageV1 {
     pub output_bytes: u64,
 }
 
+/// The Store's observed fuel delta after a non-saturated VM trap.
+/// This does not imply a minimum executable budget or authorize settlement.
+#[cfg(feature = "wasmtime")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TrapFuelObservationV1 {
+    pub request_sha256: [u8; 32],
+    pub fuel_limit: u64,
+    pub fuel_used: u64,
+}
+
 #[cfg(feature = "wasmtime")]
 #[derive(Debug)]
 pub struct MeteredWorkerFailureV1 {
     pub cause: WorkerExecutionErrorV1,
     /// None means no verified measurement. Never substitute zero or the limit.
     pub undelivered: Option<UndeliveredUsageV1>,
+    pub trap_fuel: Option<TrapFuelObservationV1>,
 }
 
 /// Keep the audit record inline without a fallible allocation on the
@@ -281,6 +292,7 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
                 "usage worker unsupported on this platform",
             )),
             undelivered: None,
+            trap_fuel: None,
         })
     }
 }
@@ -876,6 +888,25 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
             ModuleCallErrorCode::Interrupted,
             "worker final cancellation",
         ));
+    }
+    #[cfg(feature = "wasmtime")]
+    if header[0] == usage_transport::TRAP_TAG {
+        let (WorkerResponseTarget::Usage(receiver), Some(hash)) = (target, request_hash) else {
+            return Err(failure(
+                r,
+                ModuleCallErrorCode::InvalidOutput,
+                "unexpected metered trap",
+            ));
+        };
+        return receiver
+            .receive_trap(
+                &mut result,
+                length,
+                hash,
+                &mut || host.cancelled.load(Ordering::Acquire) || cancelled(),
+                work,
+            )
+            .map(Some);
     }
     if header[0] != 0 {
         let code = decode_failure(header[0]).ok_or_else(|| {
