@@ -493,6 +493,7 @@ fn pending_self_goal_persists_and_blocks_mismatched_goal_until_settled() {
         "pub-op-orig".into(),
         GoalContentV1 {
             goal_text: "original pending self-goal".into(),
+            soft_constraints: Vec::new(),
         },
     );
     save_pending_self_goal(&root_dir, &pending).unwrap();
@@ -526,6 +527,7 @@ fn pending_self_goal_persists_and_blocks_mismatched_goal_until_settled() {
         &seeded.root.0,
         GoalContentV1 {
             goal_text: "different competing goal".into(),
+            soft_constraints: Vec::new(),
         },
         true,
     )
