@@ -89,6 +89,7 @@ fn scheduler_expiry_publishes_exact_native_mixed_bucket_and_legacy_images() {
     run_scheduler_expiry_cases(false, &[(44, 0), (45, 1)]);
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn scheduler_expiry_publishes_positional_legacy_root_replacement_image() {
     run_scheduler_expiry_cases(true, &[(46, 1)]);

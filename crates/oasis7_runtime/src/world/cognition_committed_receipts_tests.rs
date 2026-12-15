@@ -31,12 +31,17 @@ impl World {
         &self,
         actual: &WorldCommitRecordV1,
     ) {
-        for case in [
-            Case::ExactPair,
-            Case::WrongDigest,
-            Case::InvalidUnmatchedMarker,
-            Case::InvalidReceiptBeforeMarker,
-        ] {
+        let cases: &[Case] = if cfg!(feature = "test_tier_full") {
+            &[
+                Case::ExactPair,
+                Case::WrongDigest,
+                Case::InvalidUnmatchedMarker,
+                Case::InvalidReceiptBeforeMarker,
+            ]
+        } else {
+            &[Case::ExactPair, Case::WrongDigest]
+        };
+        for &case in cases {
             let mut world = self.clone();
             let wrong =
                 json!({"receipt_id": actual.receipt_id, "receipt_digest": "unrelated-digest"});
