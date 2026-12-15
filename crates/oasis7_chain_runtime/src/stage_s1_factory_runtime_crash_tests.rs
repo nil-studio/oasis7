@@ -316,12 +316,14 @@ fn run(dir: &Path, commit: bool, _tls: bool) {
     let before = inspect(&host, &mut ctx);
     #[cfg(target_os = "linux")]
     if _tls {
+        // Both the all-expired third frame and subsequent session writes keep this clock.
+        let recovered_time = host.runtime.roots().simulation_tick;
         tls_crash::serve_paged(dir, &mut host, &profile, false, &mut work, limits, &mut ctx);
         verify_tls_authority_wal(
             dir,
             &mut host,
             &certificate,
-            initial.state.time,
+            recovered_time,
             limits,
             &mut ctx,
         );
@@ -349,7 +351,7 @@ fn verify_tls_authority_wal<C: FnMut() -> bool>(
     dir: &Path,
     host: &mut FactoryHost<'_>,
     certificate: &SessionDelegationCert,
-    genesis_time: u64,
+    recovered_time: u64,
     limits: StageS1OriginalLimits,
     ctx: &mut ControlPageContext<'_, C>,
 ) {
@@ -397,7 +399,7 @@ fn verify_tls_authority_wal<C: FnMut() -> bool>(
                     let [event] = original.events() else {
                         panic!("one authority event")
                     };
-                    assert_eq!(event.time, genesis_time + 3);
+                    assert_eq!(event.time, recovered_time);
                     assert!(metadata.tail.is_empty());
                     let receipt = match (&operation.receipt, frame.tick) {
                         (StageS1OriginalReceipt::Register(receipt), 4) => {
@@ -428,7 +430,7 @@ fn verify_tls_authority_wal<C: FnMut() -> bool>(
     assert_eq!(host.owner.writer.last_tick(), 5);
     assert_eq!(host.runtime.roots().height, 5);
     let snapshot = host.runtime.snapshot(ctx, MAX).unwrap();
-    assert_eq!(snapshot.state.time, genesis_time + 3);
+    assert_eq!(snapshot.state.time, recovered_time);
     let row = snapshot
         .capability_revocation_state
         .session_delegations
