@@ -87,6 +87,15 @@ pub(crate) fn execute(
     immutable: &ImmutablePlan,
     password: &[u8],
 ) -> Result<Value, String> {
+    execute_with_starter_override(store, immutable, password, false)
+}
+
+pub(crate) fn execute_with_starter_override(
+    store: &OwnerControlStore,
+    immutable: &ImmutablePlan,
+    password: &[u8],
+    allow_skip_blocked_starter: bool,
+) -> Result<Value, String> {
     let p = &immutable.plan;
     let mut selected_operations = immutable.operations.clone();
     let selection = login::selection(store, immutable)?;
@@ -190,44 +199,48 @@ pub(crate) fn execute(
     if !confirmed(store, &ops[3])? {
         start(store, &ops[3])?;
         if matches!(p.starter, Starter::Claim) {
-            let eligibility = client.starter_eligibility(&ops[2], &ops[1])?;
-            match eligibility["eligibility"]["status"].as_str() {
-                Some("claimed") => {
-                    // If a previous attempt signed a claim, reconcile that exact
-                    // original even when the canonical eligibility now says claimed.
-                    if client.owner_operation_status(&ops[2], &ops[3])?.state != "not_started"
-                        && let Some(stop) = owner_result(
-                            client.claim_starter(&ops[2], &ops[1], &ops[3]),
-                            STAGES[3],
-                            &ops[3],
-                        )
-                    {
-                        return Ok(stop);
+            let skip_unstarted = allow_skip_blocked_starter
+                && client.owner_operation_status(&ops[2], &ops[3])?.state == "not_started";
+            if !skip_unstarted {
+                let eligibility = client.starter_eligibility(&ops[2], &ops[1])?;
+                match eligibility["eligibility"]["status"].as_str() {
+                    Some("claimed") => {
+                        // If a previous attempt signed a claim, reconcile that exact
+                        // original even when the canonical eligibility now says claimed.
+                        if client.owner_operation_status(&ops[2], &ops[3])?.state != "not_started"
+                            && let Some(stop) = owner_result(
+                                client.claim_starter(&ops[2], &ops[1], &ops[3]),
+                                STAGES[3],
+                                &ops[3],
+                            )
+                        {
+                            return Ok(stop);
+                        }
                     }
-                }
-                Some("eligible") => {
-                    let result = client.claim_starter(&ops[2], &ops[1], &ops[3]);
-                    if let Some(stop) = owner_result(result, STAGES[3], &ops[3]) {
-                        return Ok(stop);
+                    Some("eligible") => {
+                        let result = client.claim_starter(&ops[2], &ops[1], &ops[3]);
+                        if let Some(stop) = owner_result(result, STAGES[3], &ops[3]) {
+                            return Ok(stop);
+                        }
+                        if client.starter_eligibility(&ops[2], &ops[1])?["eligibility"]["status"]
+                            != "claimed"
+                        {
+                            return Ok(stopped(
+                                STAGES[3],
+                                &ops[3],
+                                "pending",
+                                "read_canonical_starter_eligibility",
+                            ));
+                        }
                     }
-                    if client.starter_eligibility(&ops[2], &ops[1])?["eligibility"]["status"]
-                        != "claimed"
-                    {
+                    _ => {
                         return Ok(stopped(
                             STAGES[3],
                             &ops[3],
-                            "pending",
-                            "read_canonical_starter_eligibility",
+                            "blocked",
+                            "inspect_canonical_starter_eligibility",
                         ));
                     }
-                }
-                _ => {
-                    return Ok(stopped(
-                        STAGES[3],
-                        &ops[3],
-                        "blocked",
-                        "inspect_canonical_starter_eligibility",
-                    ));
                 }
             }
         }

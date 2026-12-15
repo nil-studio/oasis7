@@ -159,11 +159,16 @@ macro_rules! ctx {
 }
 #[test]
 fn original_epochs_maps_and_ordered_duplicate_mints_cold_recover() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
+    exercise_original_epochs_maps_and_ordered_duplicate_mints(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn original_epochs_maps_and_ordered_duplicate_mints_cold_recover_zstd() {
+    exercise_original_epochs_maps_and_ordered_duplicate_mints(&[PageCompression::Zstd]);
+}
+
+fn exercise_original_epochs_maps_and_ordered_duplicate_mints(compressions: &[PageCompression]) {
     for &compression in compressions {
         let directory = Directory::new();
         let path = directory.0.join("cold");

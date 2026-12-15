@@ -633,3 +633,206 @@ fn pending_self_goal_persists_and_blocks_mismatched_goal_until_settled() {
     clear_pending_self_goal(&root_dir).unwrap();
     assert_eq!(load_pending_self_goal(&root_dir).unwrap(), None);
 }
+
+#[test]
+fn verify_zero_unsettled_originals_allows_committed_prefix_settled_by_rejected_cognition() {
+    use oasis7_agent_api::{
+        world_action::{Action, GeoPos},
+        world_cognition::{RuntimeCognitionCommitRequestV1, RuntimeCognitionResponseArtifactV1},
+    };
+    use oasis7_client_api::world_service::WorldServiceErrorKind;
+    use oasis7_client_api::world_service_wire::CognitionIntentV1;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let seeded = seed_self_owned_dir("goal-rejected-cognition", &endpoint, true);
+
+    let client = Client::from_authenticated_config(
+        seeded.state.executor_device_config(true),
+        seeded.seal.as_bytes(),
+    )
+    .unwrap();
+    let base_binding = RuntimeCognitionBaseBindingV1 {
+        world_id: "world".into(),
+        branch_id: "main".into(),
+        finality_epoch: 0,
+        finality_block_hash: None,
+        finality_status: "pending".into(),
+        base_tick: 1,
+        base_world_hash: format!("blake3:{}", "a".repeat(64)),
+        reorg_epoch: 0,
+        runtime_manifest_hash: format!("blake3:{}", "b".repeat(64)),
+    };
+    let prefix_req: TaskSchedulerIntentV1 = SchedulerIntentV1 {
+        task_prefix_binding_revision: 0,
+        agent_id: seeded.state.active_fence.agent_id.clone(),
+        request_id: "rejected-turn-prefix-1".into(),
+        delegation_generation: 1,
+        captured_base_binding: base_binding.clone(),
+        operation: SchedulerOperationV1::TaskProviderPrefix {
+            context: TaskContextIdentityV1 {
+                authority_mode: None,
+                native_authorization_root: None,
+                schema_revision: 1,
+                fence: seeded.state.active_fence.clone(),
+                agent_session_id: "session-rej".into(),
+                agent_turn_id: "turn-rej".into(),
+                decision_request_id: "decision-rej".into(),
+                retry_seq: 1,
+                transport_attempt: 1,
+                request_commitment: format!("blake3:{}", "1".repeat(64)),
+                context_commitment: format!("blake3:{}", "2".repeat(64)),
+                provider_invocation_commitment: format!("blake3:{}", "3".repeat(64)),
+                valid_until_tick: DecimalU64(17),
+            },
+        },
+    };
+    let signed_prefix = WorldServicePayloadV1::Scheduler(
+        ws::sign_read_request("scheduler", prefix_req, &hex::encode(seeded.executor_seed)).unwrap(),
+    );
+    let prefix_submit = ws::SubmitIntentRequest {
+        contract_version: 1,
+        correlation: derive_correlation(seeded.state.pin.world.clone(), &signed_prefix).unwrap(),
+        signed_payload: signed_prefix,
+        deadline_unix_ms: None,
+    };
+    client
+        .state
+        .put_client_state(
+            ClientStateKind::Prefix,
+            "rejected-turn-op",
+            &ClientStateV1::PublicIntent(Box::new(prefix_submit)),
+        )
+        .unwrap();
+
+    let cog_req = RuntimeCognitionCommitRequestV1 {
+        agent_id: seeded.state.active_fence.agent_id.clone(),
+        agent_session_id: "session-rej".into(),
+        agent_turn_id: "turn-rej".into(),
+        decision_request_id: "decision-rej".into(),
+        retry_seq: 1,
+        transport_attempt: 1,
+        request_digest: format!("blake3:{}", "1".repeat(64)),
+        observation_digest: format!("blake3:{}", "2".repeat(64)),
+        context_digest: format!("blake3:{}", "2".repeat(64)),
+        capability_snapshot_hash: format!("blake3:{}", "4".repeat(64)),
+        authority_context_hash: format!("blake3:{}", "5".repeat(64)),
+        captured_base_binding: base_binding,
+    };
+    let mut response_artifact = RuntimeCognitionResponseArtifactV1 {
+        schema_version: 1,
+        context_discriminator: RuntimeCognitionResponseArtifactV1::CONTEXT_DISCRIMINATOR.into(),
+        context_version: 1,
+        agent_session_id: cog_req.agent_session_id.clone(),
+        agent_turn_id: cog_req.agent_turn_id.clone(),
+        decision_request_id: cog_req.decision_request_id.clone(),
+        retry_seq: 1,
+        transport_attempt: 1,
+        request_digest: cog_req.request_digest.clone(),
+        response_digest: format!("blake3:{}", "8".repeat(64)),
+        artifact_digest: String::new(),
+    };
+    response_artifact.refresh_artifact_digest();
+    let signed_cognition = WorldServicePayloadV1::Cognition(
+        ws::sign_read_request(
+            "cognition",
+            CognitionIntentV1 {
+                request: cog_req,
+                action: Action::MoveAgent {
+                    agent_id: seeded.state.active_fence.agent_id.clone(),
+                    to: GeoPos::new(100, 0, 0),
+                },
+                response_artifact,
+                delegation_generation: 1,
+                causal_proposal: None,
+                task_fence: Some(seeded.state.active_fence.clone()),
+            },
+            &hex::encode(seeded.executor_seed),
+        )
+        .unwrap(),
+    );
+    let action_submit = ws::SubmitIntentRequest {
+        contract_version: 1,
+        correlation: derive_correlation(seeded.state.pin.world.clone(), &signed_cognition).unwrap(),
+        signed_payload: signed_cognition,
+        deadline_unix_ms: None,
+    };
+    client
+        .state
+        .put_client_state(
+            ClientStateKind::Action,
+            "rejected-turn-op",
+            &ClientStateV1::PublicIntent(Box::new(action_submit)),
+        )
+        .unwrap();
+    drop(client);
+
+    let service_priv = seeded.service_private_hex.clone();
+    let server = thread::spawn(move || {
+        let mut lookups = 0usize;
+        while lookups < 2 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let (path, body) = read_http(&mut stream);
+            if path.ends_with("/session") {
+                write_http(
+                    &mut stream,
+                    200,
+                    &json!({"api_version":2,"ok":true,"account":{"account_id":"acc-self-1"}}),
+                    None,
+                );
+            } else if path.ends_with("/capabilities") {
+                write_http(
+                    &mut stream,
+                    200,
+                    &json!({"api_version":2,"ok":true,"csrf_token":"c".repeat(64)}),
+                    None,
+                );
+            } else if path.ends_with("/entry-executor/control") {
+                lookups += 1;
+                let outer: EntryExecutorControlRequestV1 = serde_json::from_str(&body).unwrap();
+                let EntryExecutorOperationV1::Lookup(lookup) = outer.operation else {
+                    panic!("expected lookup");
+                };
+                let outcome = match &lookup.original {
+                    WorldServicePayloadV1::Scheduler(_) => IntentOutcome::Committed {
+                        commit: Box::new(commit_ref(12)),
+                        receipt: json!({"status": "context_ready"}),
+                    },
+                    WorldServicePayloadV1::Cognition(_) => IntentOutcome::Rejected {
+                        reason: WorldServiceErrorKind::Conflict,
+                    },
+                    other => panic!("unexpected payload: {other:?}"),
+                };
+                let intent_resp: IntentResponse<Value> = IntentResponse {
+                    terminal_recovery_authority: None,
+                    formal_profile: None,
+                    execution_evidence_scope: None,
+                    contract_version: 1,
+                    correlation: derive_correlation(
+                        WorldIdentity {
+                            world_id: "world".into(),
+                            genesis_digest: "genesis".into(),
+                        },
+                        &lookup.original,
+                    )
+                    .unwrap(),
+                    outcome,
+                };
+                let signed = ws::sign_service_response(
+                    LOOKUP_PATH,
+                    ws::request_digest(LOOKUP_PATH, &lookup).unwrap(),
+                    intent_resp,
+                    &service_priv,
+                )
+                .unwrap();
+                write_world_response(&mut stream, &signed);
+            } else {
+                panic!("unexpected path: {path}");
+            }
+        }
+    });
+
+    verify_zero_unsettled_write_originals(&seeded.state, &seeded.seal, true)
+        .expect("rejected Cognition action must settle its committed TaskProviderPrefix");
+    server.join().unwrap();
+}

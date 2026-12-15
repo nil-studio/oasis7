@@ -294,11 +294,16 @@ fn literal_key(field: FixedEconomyFieldV1, name: Option<&str>) -> (WorldFieldKey
 }
 #[test]
 fn fixed_economy_all_original_primitives_have_root_only_cold_literal_oracles() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
+    exercise_fixed_economy_cold_literal_oracles(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn fixed_economy_all_original_primitives_have_root_only_cold_literal_oracles_zstd() {
+    exercise_fixed_economy_cold_literal_oracles(&[PageCompression::Zstd]);
+}
+
+fn exercise_fixed_economy_cold_literal_oracles(compressions: &[PageCompression]) {
     for &compression in compressions {
         let directory = Directory::new();
         let path = directory.0.join("pages");

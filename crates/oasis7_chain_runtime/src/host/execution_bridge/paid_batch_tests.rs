@@ -123,3 +123,106 @@ pub(super) fn decode_batch<const N: usize>(
     assert_eq!(memory.used(), baseline + charged);
     batch
 }
+
+use oasis7_wasm_abi::{
+    CanonicalCborAllocator, CanonicalCborStreamError as WorkError, CapabilityCanonicalWorkV1,
+};
+use std::cell::{RefCell, RefMut};
+
+// Borrow the caller's counters across every signature and temporary allocation.
+struct VerificationWork<'a> {
+    memory: &'a MemoryBudget,
+    callbacks: RefCell<&'a mut CanonicalCborWorkV1>,
+    codec: RefCell<CanonicalCborWorkV1>,
+}
+
+impl CanonicalCborAllocator for VerificationWork<'_> {
+    type Charge = MemoryReservation;
+
+    fn reserve(&self, bytes: usize) -> Result<Self::Charge, WorkError> {
+        self.memory
+            .reserve(bytes, MemoryClass::Ordinary)
+            .map_err(|_| WorkError::ResourceLimited("Host verification memory"))
+    }
+
+    fn charge_work(&self, visits: u64, bytes: u64) -> Result<(), WorkError> {
+        let mut work = self.callbacks.borrow_mut();
+        let remaining = work
+            .visits_remaining
+            .checked_sub(visits)
+            .ok_or(WorkError::ResourceLimited("Host verification visits"))?;
+        work.bytes_remaining = work
+            .bytes_remaining
+            .checked_sub(bytes)
+            .ok_or(WorkError::ResourceLimited("Host verification bytes"))?;
+        work.visits_remaining = remaining;
+        Ok(())
+    }
+}
+
+impl CapabilityCanonicalWorkV1 for VerificationWork<'_> {
+    type Loan<'a>
+        = RefMut<'a, CanonicalCborWorkV1>
+    where
+        Self: 'a;
+
+    fn is_metered(&self) -> bool {
+        true
+    }
+
+    fn loan_canonical_work(&self) -> Self::Loan<'_> {
+        self.codec.borrow_mut()
+    }
+}
+
+pub(super) fn verify_scheduler(
+    payload: &oasis7_client_api::legacy_world_service::WorldServicePayloadV1,
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    maximum: usize,
+) {
+    use oasis7_client_api::legacy_world_service::WorldServicePayloadV1;
+    use oasis7_client_api::world_service::{
+        ServiceAuthorityWorkErrorV1, verify_read_request_with_work_v1,
+    };
+    let WorldServicePayloadV1::Scheduler(signed) = payload else {
+        panic!("expected scheduler request")
+    };
+    let baseline = memory.used();
+    // The encoder holds its loan while the signing writer charges callbacks.
+    // Partition this fixture's remaining allowance so neither can overspend it.
+    let codec = CanonicalCborWorkV1 {
+        visits_remaining: work.visits_remaining / 2,
+        bytes_remaining: work.bytes_remaining / 2,
+        ..*work
+    };
+    work.visits_remaining -= codec.visits_remaining;
+    work.bytes_remaining -= codec.bytes_remaining;
+    let source = VerificationWork {
+        memory,
+        callbacks: RefCell::new(work),
+        codec: RefCell::new(codec),
+    };
+    let blocker = memory
+        .reserve(maximum - baseline, MemoryClass::Ordinary)
+        .unwrap();
+    assert!(matches!(
+        verify_read_request_with_work_v1("scheduler", signed, &source),
+        Err(ServiceAuthorityWorkErrorV1::Work(
+            WorkError::ResourceLimited("Host verification memory")
+        ))
+    ));
+    drop(blocker);
+    assert_eq!(memory.used(), baseline);
+    let before_codec = source.codec.borrow().bytes_remaining;
+    let before_callbacks = source.callbacks.borrow().bytes_remaining;
+    verify_read_request_with_work_v1("scheduler", signed, &source).unwrap();
+    let codec = source.codec.into_inner();
+    let callbacks = source.callbacks.into_inner();
+    assert!(codec.bytes_remaining < before_codec);
+    assert!(callbacks.bytes_remaining < before_callbacks);
+    // Return only unused codec work after both the refusal and the retry.
+    callbacks.bytes_remaining += codec.bytes_remaining;
+    callbacks.visits_remaining += codec.visits_remaining;
+    assert_eq!(memory.used(), baseline);
+}

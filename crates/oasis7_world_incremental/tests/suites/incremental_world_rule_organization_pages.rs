@@ -172,11 +172,17 @@ fn produce_all(store: &IncrementalPageStore, memory: &MemoryBudget, source: &Wor
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn organization_typed_pages_transfer_and_cold_reopen_preserve_nested_records() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
+    exercise_organization_typed_pages_transfer_and_cold_reopen(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn organization_typed_pages_transfer_and_cold_reopen_preserve_nested_records_zstd() {
+    exercise_organization_typed_pages_transfer_and_cold_reopen(&[PageCompression::Zstd]);
+}
+
+#[cfg(feature = "test_tier_full")]
+fn exercise_organization_typed_pages_transfer_and_cold_reopen(compressions: &[PageCompression]) {
     for &compression in compressions {
         let original = Directory::new();
         let destination = Directory::new();

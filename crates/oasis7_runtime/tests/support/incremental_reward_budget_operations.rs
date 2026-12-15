@@ -34,11 +34,16 @@ fn open(
 }
 #[test]
 fn same_transaction_map_updates_multiple_appends_and_typed_receiver_preserve_order() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
+    exercise_same_transaction_map_updates_and_typed_receiver(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn same_transaction_map_updates_multiple_appends_and_typed_receiver_preserve_order_zstd() {
+    exercise_same_transaction_map_updates_and_typed_receiver(&[PageCompression::Zstd]);
+}
+
+fn exercise_same_transaction_map_updates_and_typed_receiver(compressions: &[PageCompression]) {
     for &compression in compressions {
         let directory = Directory::new();
         let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();

@@ -19,9 +19,18 @@ use fixture::{Directory, logical, physical};
 mod overlay;
 #[test]
 fn authorization_mapset_identity_and_empty_groups_survive_cold_roots() {
+    exercise_authorization_mapset_cold_roots(&[PageCompression::Raw]);
+}
+
+#[test]
+fn authorization_mapset_identity_and_empty_groups_survive_cold_roots_zstd() {
+    exercise_authorization_mapset_cold_roots(&[PageCompression::Zstd]);
+}
+
+fn exercise_authorization_mapset_cold_roots(compressions: &[PageCompression]) {
     use AuthorizationMapSetFieldV1 as Field;
     use AuthorizationMembershipV1 as Membership;
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    for &compression in compressions {
         let dir = Directory::new();
         let path = dir.0.join("pages");
         let producer = MemoryBudget::new(32 << 20, 1 << 20).unwrap();

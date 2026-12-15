@@ -515,7 +515,10 @@ pub use world::{
 
 pub use oasis7_agent_api::world_action::GovernanceAuthorizationV1;
 
-pub use world::{GovernanceHistoryVerificationError, VerifiedGovernanceHistorySnapshot};
+pub use world::{
+    GovernanceHistoryVerificationError, ManifestHistoryLimits, ManifestPublication,
+    ManifestPublications, VerifiedGovernanceHistorySnapshot, collect_manifest_publications,
+};
 
 pub use world::{
     DelegationControlDisposition, DelegationControlError, DelegationControlOperation,

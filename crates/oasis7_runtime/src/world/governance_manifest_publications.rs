@@ -4,23 +4,24 @@
 //! detached activation proof before a plan can be selected.
 
 use super::{GovernanceHistoryVerificationError as Error, VerifiedGovernanceHistorySnapshot};
-use crate::world::governance_history::{
-    ByteBudget, Cursor, MAX_BYTES, MAX_EVENTS, advance, ordinal,
-};
+use crate::world::governance_history::{ByteBudget, MAX_BYTES, MAX_EVENTS, advance, ordinal};
 use crate::{GovernanceEvent, Manifest, Proposal, ProposalId, ProposalStatus, WorldEventBody};
 use oasis7_world_state::util::{JsonHashWorkErrorV1, hash_json_with_work_v1};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
+
+#[path = "governance_manifest_approvals.rs"]
+mod approvals;
 
 #[cfg(test)]
 #[path = "governance_manifest_publications_tests.rs"]
 mod tests;
 
 #[derive(Debug, PartialEq, Eq)]
-pub(in crate::world) struct Publication {
+pub struct Publication {
     pub proposal_id: ProposalId,
-    pub manifest_event: Cursor,
-    pub applied_event: Cursor,
+    pub manifest_event: (u64, u64),
+    pub applied_event: (u64, u64),
     /// The manifest active just before application. Another proposal can
     /// have landed since this proposal was authored.
     pub base_hash: String,
@@ -32,7 +33,7 @@ pub(in crate::world) struct Publication {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(in crate::world) struct Publications {
+pub struct Publications {
     pub from_record: String,
     pub to_record: String,
     pub position: u64,
@@ -40,7 +41,7 @@ pub(in crate::world) struct Publications {
 }
 
 #[derive(Clone, Copy)]
-pub(in crate::world) struct Limits {
+pub struct Limits {
     pub snapshot_bytes: usize,
     pub event_count: usize,
     pub event_bytes: usize,
@@ -54,6 +55,7 @@ pub(in crate::world) struct Limits {
 struct Material {
     manifest: Manifest,
     proposals: BTreeMap<ProposalId, Proposal>,
+    next_proposal_id: ProposalId,
     proposal_id_era: u64,
     journal_commitment: String,
 }
@@ -117,7 +119,37 @@ fn digest(
 /// Selection and coverage stay with the caller. Both record IDs must be
 /// checked against the externally rooted proof step. Positions here are
 /// formal commit positions, never Tick time or proposal consensus heights.
-pub(in crate::world) fn collect(
+pub fn collect(
+    before: &VerifiedGovernanceHistorySnapshot,
+    before_bytes: &[u8],
+    after: &VerifiedGovernanceHistorySnapshot,
+    after_bytes: &[u8],
+    limits: Limits,
+    check: impl FnMut() -> Result<(), String>,
+) -> Result<Publications, Error> {
+    collect_interval::<false>(before, before_bytes, after, after_bytes, limits, check)
+}
+
+impl Publications {
+    /// Additionally require a complete ordinary proposal history across this
+    /// step, including when no manifest was applied. The caller must establish
+    /// the initial proposal state and verify every intervening step. Only
+    /// era zero, a stable execution policy and no guardian transitions are
+    /// supported. A changed policy since queuing can also block application.
+    /// This does not establish signature authority, inclusion or a rule plan.
+    pub fn collect_with_approvals(
+        before: &VerifiedGovernanceHistorySnapshot,
+        before_bytes: &[u8],
+        after: &VerifiedGovernanceHistorySnapshot,
+        after_bytes: &[u8],
+        limits: Limits,
+        check: impl FnMut() -> Result<(), String>,
+    ) -> Result<Self, Error> {
+        collect_interval::<true>(before, before_bytes, after, after_bytes, limits, check)
+    }
+}
+
+fn collect_interval<const STRICT: bool>(
     before: &VerifiedGovernanceHistorySnapshot,
     before_bytes: &[u8],
     after: &VerifiedGovernanceHistorySnapshot,
@@ -147,11 +179,14 @@ pub(in crate::world) fn collect(
         return Err(Error::Capacity("manifest history event count limit".into()));
     }
     let previous = material(before, before_bytes, limits.snapshot_bytes, &mut check)?;
-    let current = material(after, after_bytes, limits.snapshot_bytes, &mut check)?;
+    let mut current = material(after, after_bytes, limits.snapshot_bytes, &mut check)?;
     if previous.proposal_id_era != current.proposal_id_era {
         return Err("ambiguous manifest proposal era".into());
     }
     let mut applied = digest(&previous.manifest, &mut limits.hash_bytes, &mut check)?;
+    let mut approvals = STRICT
+        .then(|| approvals::History::new(base, next, &previous))
+        .transpose()?;
     let mut pending = None;
     let mut submitted = BTreeSet::new();
     let mut reported = BTreeMap::new();
@@ -184,6 +219,9 @@ pub(in crate::world) fn collect(
                 Error::Invalid(error.to_string())
             }
         })?;
+        if let Some(history) = &mut approvals {
+            history.observe(event, &mut current, &mut limits.hash_bytes, &mut check)?;
+        }
         match (&event.body, pending.take()) {
             (
                 WorldEventBody::Governance(GovernanceEvent::Proposed {
@@ -332,10 +370,16 @@ pub(in crate::world) fn collect(
     if pending.is_some() || cursor != end || time > next.state.time {
         return Err("incomplete manifest history interval".into());
     }
+    if let Some(history) = &approvals {
+        history.finish(&current, submitted.len())?;
+    }
     // A no-op or later restoration can leave the same manifest digest.
     // A newly applied proposal must still have its own publication pair.
     for (id, proposal) in &current.proposals {
         check().map_err(Error::Budget)?;
+        if let Some(history) = &approvals {
+            history.verify_row(*id, proposal, submitted.contains(id))?;
+        }
         if matches!(&proposal.status, ProposalStatus::Applied { .. })
             && !seen.contains(id)
             && previous.proposals.get(id) != Some(proposal)

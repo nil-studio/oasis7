@@ -165,11 +165,16 @@ fn source() -> WorldState {
 }
 #[test]
 fn four_owner_genesis_root_only_cold_and_ordered_points() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
+    exercise_four_owner_genesis_root_only_cold_and_ordered_points(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn four_owner_genesis_root_only_cold_and_ordered_points_zstd() {
+    exercise_four_owner_genesis_root_only_cold_and_ordered_points(&[PageCompression::Zstd]);
+}
+
+fn exercise_four_owner_genesis_root_only_cold_and_ordered_points(compressions: &[PageCompression]) {
     for &compression in compressions {
         let directory = Directory::new();
         let path = directory.0.join("diplomacy");
