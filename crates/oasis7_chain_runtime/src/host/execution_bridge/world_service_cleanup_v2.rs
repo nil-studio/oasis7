@@ -46,13 +46,11 @@ pub(super) fn apply_registered_intents(
         .iter()
         .all(|(_, r)| matches!(r, RegisteredServiceIntent::LegacyV1(_)))
     {
-        let legacy = inputs
-            .into_iter()
-            .map(|(id, r)| match r {
-                RegisteredServiceIntent::LegacyV1(r) => (id, *r),
-                RegisteredServiceIntent::CleanupV2(_) => unreachable!(),
-            })
-            .collect();
+        // Keep batch validation eager, then unbox one request at a time.
+        let legacy = inputs.into_iter().map(|(id, r)| match r {
+            RegisteredServiceIntent::LegacyV1(r) => (id, *r),
+            RegisteredServiceIntent::CleanupV2(_) => unreachable!(),
+        });
         return super::world_service_execution::apply_intents(
             world,
             context,
