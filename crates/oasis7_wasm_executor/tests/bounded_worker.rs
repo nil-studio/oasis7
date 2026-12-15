@@ -11,84 +11,8 @@ use std::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
 };
-struct Pool {
-    used: AtomicUsize,
-    limit: usize,
-}
-struct Charge<'a> {
-    pool: &'a Pool,
-    bytes: usize,
-}
-impl Drop for Charge<'_> {
-    fn drop(&mut self) {
-        self.pool.used.fetch_sub(self.bytes, Ordering::AcqRel);
-    }
-}
-// This fixture pool uses the same atomic admission for every simultaneous call;
-// production supplies the actual invocation's MemoryBudget adapter instead.
-struct Allocator<'a>(&'a Pool);
-impl<'a> CanonicalCborAllocator for Allocator<'a> {
-    type Charge = Charge<'a>;
-    fn reserve(&self, bytes: usize) -> Result<Self::Charge, CanonicalCborStreamError> {
-        self.0
-            .used
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-                n.checked_add(bytes).filter(|n| *n <= self.0.limit)
-            })
-            .map_err(|_| CanonicalCborStreamError::ResourceLimited("worker test pool"))?;
-        Ok(Charge {
-            pool: self.0,
-            bytes,
-        })
-    }
-}
-struct Sink {
-    bytes: Vec<u8>,
-    calls: usize,
-}
-impl ModuleRawOutputSinkV1 for Sink {
-    fn consume_output(&mut self, b: &[u8]) -> Result<(), ModuleCallFailure> {
-        self.calls += 1;
-        self.bytes.extend_from_slice(b);
-        Ok(())
-    }
-}
-fn request(loop_forever: bool) -> ModuleCallRequest {
-    use sha2::{Digest, Sha256};
-    let body = if loop_forever {
-        "(loop $forever br $forever) i32.const 16 i32.const 1"
-    } else {
-        "i32.const 16 i32.const 1"
-    };
-    let wasm=wat::parse_str(format!(r#"(module (memory (export "memory") 1) (data (i32.const 16) "\a0") (func (export "alloc") (param i32) (result i32) i32.const 1024) (func (export "call") (param i32 i32) (result i32 i32) {body}))"#)).unwrap();
-    ModuleCallRequest {
-        module_id: "worker-fixture".into(),
-        wasm_hash: Sha256::digest(&wasm)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect(),
-        trace_id: "actual-process".into(),
-        entrypoint: "call".into(),
-        input: vec![0xa0],
-        wasm_bytes: Arc::from(wasm),
-        limits: ModuleLimits {
-            max_mem_bytes: 1 << 20,
-            max_gas: u64::MAX,
-            max_output_bytes: 4096,
-            max_effects: 1,
-            max_emits: 1,
-            max_call_rate: 1,
-        },
-    }
-}
-fn limits(cap: u64) -> WorkerLimitsV1 {
-    WorkerLimitsV1 {
-        address_space_bytes: cap,
-        max_request_bytes: 1 << 20,
-        max_output_bytes: 4096,
-        wall_time_ms: 10_000,
-    }
-}
+include!("baseline/fixture.rs");
+
 fn executable() -> &'static Path {
     Path::new(env!("CARGO_BIN_EXE_oasis7-wasm-worker"))
 }
@@ -621,24 +545,7 @@ mod baseline {
         time::Instant,
     };
 
-    fn sealed_fixture(source: &File) -> File {
-        // Reuse the same sealed test executable contract as the existing
-        // real_vm_executes_exact_kernel_sealed_fixture_fd test.
-        unsafe extern "C" {
-            fn memfd_create(name: *const std::ffi::c_char, flags: u32) -> i32;
-            fn fcntl(fd: i32, command: i32, ...) -> i32;
-        }
-        // SAFETY: constant NUL-terminated name and Linux memfd flags.
-        let fd = unsafe { memfd_create(c"oasis7-worker-baseline".as_ptr(), 3) };
-        assert!(fd >= 0);
-        // SAFETY: successful memfd_create transfers ownership of this FD.
-        let mut file = unsafe { File::from_raw_fd(fd) };
-        let length = source.metadata().unwrap().len();
-        assert_eq!(std::io::copy(&mut &*source, &mut file).unwrap(), length);
-        // SAFETY: valid owned FD, F_ADD_SEALS with all four required seals.
-        assert_eq!(unsafe { fcntl(file.as_raw_fd(), 1033, 15) }, 0);
-        file
-    }
+    include!("baseline/fixture_files.rs");
 
     fn nearest_rank(sorted: &[u128], percentile: usize) -> u128 {
         assert!(!sorted.is_empty());
@@ -665,31 +572,6 @@ mod baseline {
             p95_ns: nearest_rank(&sorted, 95),
             p99_ns: nearest_rank(&sorted, 99),
         }
-    }
-
-    // Hash an already-open fixture without changing its cursor. For a sealed
-    // FD this is the exact executable supplied to the worker; for FixturePath
-    // it identifies the observed source file, not an immutable execution proof.
-    fn fixture_sha256(file: &File) -> String {
-        use sha2::{Digest, Sha256};
-        use std::os::unix::fs::FileExt;
-        let mut digest = Sha256::new();
-        let mut buffer = [0_u8; 64 << 10];
-        let mut offset = 0_u64;
-        let length = file.metadata().unwrap().len();
-        while offset < length {
-            let count = file.read_at(&mut buffer, offset).unwrap();
-            assert!(count > 0, "fixture executable truncated");
-            digest.update(&buffer[..count]);
-            offset = offset.checked_add(count as u64).unwrap();
-        }
-        assert_eq!(offset, length);
-        assert_eq!(file.metadata().unwrap().len(), length);
-        digest
-            .finalize()
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect()
     }
 
     fn measure(input_bytes: usize, repeat: usize, sealed: bool) {
