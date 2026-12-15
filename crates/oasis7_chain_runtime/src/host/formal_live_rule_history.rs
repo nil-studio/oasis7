@@ -42,13 +42,17 @@ fn invalid(reason: &str) -> FormalReadError {
     FormalReadError::Integrity(format!("rule history: {reason}"))
 }
 
+fn check_read(deadline: Instant, cancelled: &dyn Fn() -> bool) -> Read<()> {
+    remaining(deadline)?;
+    if cancelled() {
+        return Err(unavailable("cancelled"));
+    }
+    Ok(())
+}
+
 impl Budget<'_> {
     fn check(&self) -> Read<()> {
-        remaining(self.deadline)?;
-        if (self.cancelled)() {
-            return Err(unavailable("cancelled"));
-        }
-        Ok(())
+        check_read(self.deadline, self.cancelled)
     }
     fn spend(remaining: &mut usize, n: usize, reason: &'static str) -> Read<()> {
         *remaining = remaining
@@ -155,6 +159,53 @@ pub(crate) fn read_joint_history(
         .rule_joint_history(target, limits, query, deadline, cancelled)
 }
 
+/// One candidate association in the final step of the verified interval.
+/// The same proposal and digest can occur in a rejected or unrelated action.
+/// Neither the original Node action ID nor this index proves causality,
+/// signature validity, signer eligibility or activation inclusion.
+#[derive(Debug)]
+pub(crate) struct PublishedInput {
+    pub history: JointHistory,
+    pub change_index: usize,
+}
+
+pub(crate) fn read_published_input(
+    validated: &ValidatedFormalLiveConfigV1,
+    target: &FormalReadAnchorRefV1,
+    limits: Limits,
+    query: original_input::Query<'_>,
+    deadline: Instant,
+    cancelled: impl Fn() -> bool,
+) -> Read<PublishedInput> {
+    input_resolver(validated, &query, deadline, &cancelled)?
+        .rule_published_input(target, limits, query, deadline, cancelled)
+}
+
+fn publication_index<'a>(
+    claim: &original_input::ProposalClaim,
+    changes: impl Iterator<Item = (u64, &'a str)>,
+    check: impl Fn() -> Read<()>,
+) -> Read<usize> {
+    let mut found = None;
+    for (index, (id, approved)) in changes.enumerate() {
+        check()?;
+        if id != claim.id {
+            continue;
+        }
+        if found.is_some() {
+            return Err(invalid("ambiguous proposal publication"));
+        }
+        // The certificate covers the full proposal before module_changes
+        // is projected away. Never fall back to the applied manifest hash.
+        if approved.as_bytes() != claim.approved_hash {
+            return Err(unavailable("certificate differs from approved proposal"));
+        }
+        found = Some(index);
+    }
+    check()?;
+    found.ok_or_else(|| unavailable("no publication for certificate proposal"))
+}
+
 impl NativeHistoryResolver {
     /// Read only the exact original input. A match says nothing about action
     /// acceptance, signer eligibility or association with an Applied event.
@@ -194,6 +245,49 @@ impl NativeHistoryResolver {
             PublicationCheck::WithApprovals,
         )?;
         Ok(JointHistory { interval, input })
+    }
+
+    pub(super) fn rule_published_input(
+        &self,
+        target: &FormalReadAnchorRefV1,
+        limits: Limits,
+        query: original_input::Query<'_>,
+        deadline: Instant,
+        cancelled: impl Fn() -> bool,
+    ) -> Read<PublishedInput> {
+        let history = self.rule_joint_history(target, limits, query, deadline, &cancelled)?;
+        check_read(deadline, &cancelled)?;
+        let step = history
+            .interval
+            .steps
+            .last()
+            .ok_or_else(|| invalid("empty interval"))?;
+        // rule_step verified both record IDs and this step's publication
+        // position. Only scan its already bounded, approval-checked changes.
+        if step.position != target.position || step.position != history.input.position {
+            return Err(invalid("publication and input position mismatch"));
+        }
+        let facts = step
+            .publications
+            .as_ref()
+            .ok_or_else(|| unavailable("missing publications"))?;
+        let claim = history
+            .input
+            .proposal
+            .as_ref()
+            .ok_or_else(|| unavailable("missing proposal digest"))?;
+        let change_index = publication_index(
+            claim,
+            facts
+                .changes
+                .iter()
+                .map(|p| (p.proposal_id, p.proposal_hash.as_str())),
+            || check_read(deadline, &cancelled),
+        )?;
+        Ok(PublishedInput {
+            history,
+            change_index,
+        })
     }
 
     fn rule_input_projection(
@@ -560,4 +654,28 @@ fn collect(
     )?;
     budget.check()?;
     Ok(facts)
+}
+
+#[cfg(test)]
+mod publication_tests {
+    use super::*;
+
+    #[test]
+    fn published_input_rejects_ambiguous_and_nonadjacent_matches() {
+        let claim = original_input::ProposalClaim {
+            id: 7,
+            approved_hash: [b'a'; 64],
+        };
+        let hash = "a".repeat(64);
+        let hit = (7, hash.as_str());
+        let other = (8, hash.as_str());
+        assert_eq!(
+            publication_index(&claim, [other, hit, other].into_iter(), || Ok(())).unwrap(),
+            1
+        );
+        assert!(matches!(
+            publication_index(&claim, [hit, other, hit].into_iter(), || Ok(())),
+            Err(FormalReadError::Integrity(reason)) if reason.contains("ambiguous")
+        ));
+    }
 }
