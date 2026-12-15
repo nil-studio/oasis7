@@ -157,6 +157,26 @@ fn select_borrowed_paid_prefix<'a>(
     clone_paid_prefix(original.take(count), memory)
 }
 
+#[cfg(test)]
+pub(crate) fn assert_retained_window_selection<'a>(
+    originals: impl ExactSizeIterator<Item = &'a NodeConsensusAction> + Clone,
+    memory: &MemoryBudget,
+) {
+    let baseline = memory.used();
+    let selected = select_borrowed_paid_prefix(originals.clone(), 2, memory)
+        .unwrap()
+        .expect("two actions fit alongside the full retained window");
+    assert_eq!(selected.actions.len(), 2);
+    let expected = clone_layout(originals.clone().take(2)).unwrap();
+    assert_eq!(memory.used(), baseline + expected);
+    for (copy, original) in selected.actions.iter().zip(originals.clone()) {
+        assert_eq!(copy, original);
+        assert_ne!(copy.payload_cbor.as_ptr(), original.payload_cbor.as_ptr());
+    }
+    drop(selected);
+    assert_eq!(memory.used(), baseline);
+}
+
 /// Select from the live queue immediately before constructing a new proposal.
 pub(super) fn select_current_paid(
     pending: &mut Vec<NodeConsensusAction>,
