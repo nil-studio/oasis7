@@ -523,7 +523,7 @@ artifact_identity_hash = H("oasis7/module-artifact-identity/v1",
 <a id="activation-evidence-retention"></a>
 #### 受控历史中的激活原件与版本兼容（目标）
 
-本节限定 `controlled_single_authority` profile 2。沿用 [P2P 正式记录与持久证明](../../p2p/design-authority-profiles-and-controlled-takeover.md#des-p2p-formal-controlled-authority-v1)及上述激活字段。当前没有获准承载这组证据的持久版本。下列条件用于评审写入、读取和恢复能否一起支持某个版本，不授予执行权。
+本节限定 `controlled_single_authority` profile 2，沿用上述激活字段。仅复用 [P2P profile 1](../../p2p/design-authority-profiles-and-controlled-takeover.md#des-p2p-formal-controlled-authority-v1) 中相同的角色承诺和双端持久证明原则。profile 1 的版本授权不适用于 profile 2。后者以现有[正式包](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/formal_package.rs)和[提交证明验签路径](../../../crates/oasis7_formal_protocol/src/controlled_authority/formal/proof_completion.rs)为准。当前没有获准承载这组证据的持久版本。下列条件用于评审写入、读取和恢复能否一起支持某个版本，不授予执行权。
 
 **现有材料能证明什么**
 
