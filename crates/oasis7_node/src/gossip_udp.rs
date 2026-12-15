@@ -22,17 +22,39 @@ const MAX_GOSSIP_DATAGRAM_PAYLOAD_BYTES: usize = 65_507;
 const MAX_GOSSIP_RECV_BUFFER_BYTES: usize = 65_535;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub(crate) enum GossipMessage {
-    Hello(GossipHelloMessage),
-    Commit(GossipCommitMessage),
-    Proposal(GossipProposalMessage),
-    Attestation(GossipAttestationMessage),
-    CheckpointLineageVote(GossipCheckpointLineageVoteMessage),
-    Replication(GossipReplicationMessage),
-    Bft { message: BftMessageV1 },
-    BftV2 { message: BftMessageV2 },
+#[serde(rename = "GossipMessage", tag = "kind", rename_all = "snake_case")]
+pub(crate) enum GossipEnvelope<Hello, Commit, Proposal, Attestation, Vote, Replication, V1, V2> {
+    Hello(Hello),
+    Commit(Commit),
+    Proposal(Proposal),
+    Attestation(Attestation),
+    CheckpointLineageVote(Vote),
+    Replication(Replication),
+    Bft { message: V1 },
+    BftV2 { message: V2 },
 }
+
+// Receive owns the decoded payload. Sending borrows it through serialization.
+pub(crate) type GossipMessage = GossipEnvelope<
+    GossipHelloMessage,
+    GossipCommitMessage,
+    GossipProposalMessage,
+    GossipAttestationMessage,
+    GossipCheckpointLineageVoteMessage,
+    GossipReplicationMessage,
+    BftMessageV1,
+    BftMessageV2,
+>;
+type OutboundMessage<'a> = GossipEnvelope<
+    &'a GossipHelloMessage,
+    &'a GossipCommitMessage,
+    &'a GossipProposalMessage,
+    &'a GossipAttestationMessage,
+    &'a GossipCheckpointLineageVoteMessage,
+    &'a GossipReplicationMessage,
+    &'a BftMessageV1,
+    &'a BftMessageV2,
+>;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct GossipCheckpointLineageVoteMessage {
@@ -117,7 +139,7 @@ impl GossipEndpoint {
     }
 
     pub(crate) fn broadcast_hello(&self, message: &GossipHelloMessage) -> Result<(), NodeError> {
-        self.broadcast_message(GossipMessage::Hello(message.clone()))
+        self.broadcast_message(OutboundMessage::Hello(message))
     }
 
     pub(crate) fn bind(config: &NodeGossipConfig) -> Result<Self, NodeError> {
@@ -166,50 +188,46 @@ impl GossipEndpoint {
     }
 
     pub(crate) fn broadcast_commit(&self, message: &GossipCommitMessage) -> Result<(), NodeError> {
-        self.broadcast_message(GossipMessage::Commit(message.clone()))
+        self.broadcast_message(OutboundMessage::Commit(message))
     }
 
     pub(crate) fn broadcast_proposal(
         &self,
         message: &GossipProposalMessage,
     ) -> Result<(), NodeError> {
-        self.broadcast_message(GossipMessage::Proposal(message.clone()))
+        self.broadcast_message(OutboundMessage::Proposal(message))
     }
 
     pub(crate) fn broadcast_attestation(
         &self,
         message: &GossipAttestationMessage,
     ) -> Result<(), NodeError> {
-        self.broadcast_message(GossipMessage::Attestation(message.clone()))
+        self.broadcast_message(OutboundMessage::Attestation(message))
     }
 
     pub(crate) fn broadcast_checkpoint_lineage_vote(
         &self,
         message: &GossipCheckpointLineageVoteMessage,
     ) -> Result<(), NodeError> {
-        self.broadcast_message(GossipMessage::CheckpointLineageVote(message.clone()))
+        self.broadcast_message(OutboundMessage::CheckpointLineageVote(message))
     }
 
     pub(crate) fn broadcast_replication(
         &self,
         message: &GossipReplicationMessage,
     ) -> Result<(), NodeError> {
-        self.broadcast_message(GossipMessage::Replication(message.clone()))
+        self.broadcast_message(OutboundMessage::Replication(message))
     }
 
     pub(crate) fn broadcast_bft(&self, message: &BftMessageV1) -> Result<(), NodeError> {
-        self.broadcast_message(GossipMessage::Bft {
-            message: message.clone(),
-        })
+        self.broadcast_message(OutboundMessage::Bft { message })
     }
 
     pub(crate) fn broadcast_bft_v2(&self, message: &BftMessageV2) -> Result<(), NodeError> {
-        self.broadcast_message(GossipMessage::BftV2 {
-            message: message.clone(),
-        })
+        self.broadcast_message(OutboundMessage::BftV2 { message })
     }
 
-    fn broadcast_message(&self, envelope: GossipMessage) -> Result<(), NodeError> {
+    fn broadcast_message(&self, envelope: OutboundMessage<'_>) -> Result<(), NodeError> {
         let kind = gossip_message_kind_label(&envelope);
         let bytes = serde_json::to_vec(&envelope).map_err(|err| NodeError::Gossip {
             reason: format!("serialize gossip message failed: {}", err),
@@ -467,16 +485,18 @@ fn io_error_kind_label(kind: std::io::ErrorKind) -> &'static str {
     }
 }
 
-fn gossip_message_kind_label(message: &GossipMessage) -> &'static str {
+fn gossip_message_kind_label<H, C, P, A, V, R, B, T>(
+    message: &GossipEnvelope<H, C, P, A, V, R, B, T>,
+) -> &'static str {
     match message {
-        GossipMessage::Hello(_) => "hello",
-        GossipMessage::Commit(_) => "commit",
-        GossipMessage::Proposal(_) => "proposal",
-        GossipMessage::Attestation(_) => "attestation",
-        GossipMessage::CheckpointLineageVote(_) => "checkpoint_lineage_vote",
-        GossipMessage::Replication(_) => "replication",
-        GossipMessage::Bft { .. } => "bft",
-        GossipMessage::BftV2 { .. } => "bft_v2",
+        GossipEnvelope::Hello(_) => "hello",
+        GossipEnvelope::Commit(_) => "commit",
+        GossipEnvelope::Proposal(_) => "proposal",
+        GossipEnvelope::Attestation(_) => "attestation",
+        GossipEnvelope::CheckpointLineageVote(_) => "checkpoint_lineage_vote",
+        GossipEnvelope::Replication(_) => "replication",
+        GossipEnvelope::Bft { .. } => "bft",
+        GossipEnvelope::BftV2 { .. } => "bft_v2",
     }
 }
 
@@ -590,6 +610,80 @@ mod tests {
             max_dynamic_peers: 8,
             dynamic_peer_ttl_ms: 60_000,
         }
+    }
+
+    #[test]
+    fn borrowed_action_datagrams_match_owned_envelopes_byte_for_byte() {
+        let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
+        receiver
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let endpoint = GossipEndpoint::bind(&gossip_config(
+            "127.0.0.1:0".parse().unwrap(),
+            vec![receiver.local_addr().unwrap()],
+        ))
+        .unwrap();
+        // Pin the pre-change tagged representation independently of the generic envelope.
+        #[derive(Serialize)]
+        #[serde(tag = "kind", rename_all = "snake_case")]
+        enum Original {
+            Proposal(GossipProposalMessage),
+            Commit(GossipCommitMessage),
+        }
+        let check = |owned: Original| {
+            let mut bytes = [0; 4096];
+            let received = receiver.recv(&mut bytes).unwrap();
+            let wire = &bytes[..received];
+            assert_eq!(wire, serde_json::to_vec(&owned).unwrap());
+            let expected = match owned {
+                Original::Proposal(message) => GossipMessage::Proposal(message),
+                Original::Commit(message) => GossipMessage::Commit(message),
+            };
+            assert_eq!(
+                serde_json::from_slice::<GossipMessage>(wire).unwrap(),
+                expected
+            );
+        };
+        let actions =
+            vec![crate::NodeConsensusAction::from_payload(1, "player-a", vec![1, 2, 3]).unwrap()];
+        let action_root = crate::compute_consensus_action_root(&actions).unwrap();
+        let proposal = GossipProposalMessage {
+            version: 1,
+            world_id: "world".into(),
+            node_id: "node".into(),
+            player_id: "player-a".into(),
+            proposer_id: "node".into(),
+            height: 1,
+            slot: 1,
+            epoch: 0,
+            block_hash: "block".into(),
+            action_root: action_root.clone(),
+            actions: actions.clone(),
+            proposed_at_ms: 100,
+            public_key_hex: None,
+            signature_hex: None,
+        };
+        endpoint.broadcast_proposal(&proposal).unwrap();
+        check(Original::Proposal(proposal));
+        let commit = GossipCommitMessage {
+            version: 1,
+            world_id: "world".into(),
+            node_id: "node".into(),
+            player_id: "player-a".into(),
+            height: 1,
+            slot: 1,
+            epoch: 0,
+            block_hash: "block".into(),
+            action_root,
+            actions,
+            committed_at_ms: 101,
+            execution_block_hash: Some("execution".into()),
+            execution_state_root: Some("root".into()),
+            public_key_hex: None,
+            signature_hex: None,
+        };
+        endpoint.broadcast_commit(&commit).unwrap();
+        check(Original::Commit(commit));
     }
 
     #[test]
