@@ -78,46 +78,30 @@ Each recommendation should include:
 Missing any key evidence field means default `no-token-recommendation` until completed.
 If a contributor only provides raw account derivation material, normalize it to `Reward Account` before entering this sheet.
 
-## 3.1 GitHub PR Intake
-If the contribution source is a GitHub PR, the author can keep the reward intake block in `.github/pull_request_template.md`. Authors who are not requesting reward review should delete that entire section before opening the PR.
+## 3.1 GitHub PR Intake (Explicit Opt-In Block)
+`.github/pull_request_template.md` omits the reward block by default so routine engineering PRs stay lean. Contributors who want to request early-contributor reward review on a GitHub PR must append the following opt-in block to their PR description:
 
-Recommended PR fields:
-- `Request reward review`
-- `Reward Account`
-- `Evidence / context link`
-- `Notes`
+```markdown
+## Reward Review Intake
+
+- Request reward review: yes
+- Reward Account: <your_reward_account>
+- Evidence / context link: <evidence_or_pr_context_url>
+- Notes: <optional_notes>
+```
 
 If the PR does not include this block, treat it as "no reward review requested" unless `liveops_community` later backfills the fields from an approved follow-up channel.
 
-## 3.2 Scripted Import
-Use the repo script when `liveops_community` wants to import PR intake without manually copying fields:
+## 3.2 Intake Classification Statuses
+The legacy `readme-reward-pr-intake-import.py` helper was retired in `#7446`; `liveops_community` classifies PR descriptions directly against the four canonical intake states:
 
-```bash
-./scripts/readme-reward-pr-intake-import.py --pr 123
-./scripts/readme-reward-pr-intake-import.py \
-  --body-file /tmp/pr-body.md \
-  --source-link https://github.com/<owner>/<repo>/pull/123 \
-  --public-handle builder01 \
-  --contributor @builder01
-```
-
-Status meanings:
-- `ready`: reward review explicitly requested and `Reward Account` is present.
-- `deferred`: reward review requested, but the required payout field is incomplete.
-- `no_reward_review_requested`: PR body does not contain the intake block.
+- `ready`: opt-in intake block is present, `Request reward review` is explicit `yes`, and `Reward Account` is populated (never raw `public_key` as a claimant display name).
+- `deferred`: `Request reward review` is explicit `yes`, but `Reward Account` or required payout context is incomplete.
+- `no_reward_review_requested`: PR body does not contain the opt-in `## Reward Review Intake` block.
 - `invalid_intake`: intake block exists, but `Request reward review` is not explicit `yes`.
 
-## 3.3 Merged PR Round Scan
-When one reward review window wants to triage many merged PRs at once, use the round scan wrapper instead of opening each PR manually:
-
-```bash
-./scripts/readme-reward-pr-intake-round-scan.py \
-  --use-gh \
-  --repo <owner>/<repo> \
-  --merged-after 2026-04-01 \
-  --merged-before 2026-04-12 \
-  --format json
-```
+## 3.3 Merged PR Round Triage
+The legacy `readme-reward-pr-intake-round-scan.py` wrapper was retired in `#7446`. When triaging a merged-PR review window, query the bounded merge window via `gh pr list --state merged --search "merged:YYYY-MM-DD..YYYY-MM-DD"` and apply the single-PR status rules in §3.2 consistently across the window.
 
 Recommended handling:
 - scan one explicit merged window at a time; do not treat an unbounded merged PR search as a review round.
