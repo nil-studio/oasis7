@@ -243,6 +243,9 @@ impl<'a, 'io, C: FnMut() -> bool> PaidRuleBudgetScope<'a, 'io, C> {
     }
 }
 
+#[path = "paid_rule_terminal_budget.rs"]
+pub(super) mod terminal;
+
 #[cfg(test)]
 mod tests {
     use super::*;
