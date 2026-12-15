@@ -18,7 +18,7 @@
 - 适用边界：仅豁免重复的产品体验配对 design；专业系统设计仍按各功能状态和准确承接独立判定，不因此变为“不适用”。
 - 历史设计判定 Issue：#3680。
 - 设计适用性理由：本 PRD 直接表达贡献信号、审核、失效和补救边界；独立 design 会重复该资格与 claim 分离合同。
-- 历史设计判定记录：历史分类见 [Issue #3680 C4 设计判定](https://github.com/eng-cc/oasis7/issues/3680#issuecomment-5652452993)，历史闭合要求见 [Issue #3680 accepted repair](https://github.com/eng-cc/oasis7/issues/3680#issuecomment-5652870280)。
+- 历史设计判定记录：历史分类见 [Issue #3680 C4 设计判定](https://github.com/nil-studio/oasis7/issues/3680#issuecomment-5652452993)，历史闭合要求见 [Issue #3680 accepted repair](https://github.com/nil-studio/oasis7/issues/3680#issuecomment-5652870280)。
 ## 1. 产品目标
 
 有限预览中的参与者可以通过反馈、测试、建设、文档或其他可验证的协作行为，形成供团队审核的贡献信号。玩家应能理解：参与和贡献可以被认真对待，但产品不会把进入、游玩、互动或贡献本身说成自动取得任何权益。
@@ -76,8 +76,6 @@ Trace ID: O7-REQ-c980624f-bb15-4fab-bc95-d950f6d83de5
 - 核对日期与基线：2026-10-14；需求与专业文档基线 `7f8a77069c9f7d316500dce11c6ab65da5ac36b3`；只读文本快照审读；入口和验收范围见上述功能点；未执行运行环境或浏览器验收。
 - 剩余范围：专业设计与方法已承接；仍须由原producer按真实计划评审采用具体政策，并实现各已支持渠道的受理/主记录/决定与授权反馈消费者、批准分配到原执行的实际接线和有限读取。旧PR导入只生成draft/deferred的切片不代签全渠道；真实人工审核、批准、发放、并发/容量与玩家可读性须按同候选分别取得证据，本次未执行。
 
-- 本次实现复核：2026-10-17；需求与源码固定基线 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；GitHub固定文本/PR记录审读；覆盖本条原入口/阶段及验收范围，未执行浏览器、安装或业务验收；旧核对基线只保留历史语境。
-
 <a id="ac-entry-part-001"></a>
 ### AC-ENTRY-PART-001：审核路径不会代签权益
 
@@ -104,8 +102,6 @@ Trace ID: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a
 - 实现与验证依据：已核PR/body→build_result→逐entry ledger row→stdout，以及历史人工approved/pending round。程序保留来源和部分处置原因，但每entry append、PR号命名不具同贡献跨渠道唯一性；人工unique/exclusion只证明该轮决定。没有把普通auth nonce、合同去重或字段名冒充参与认可去重。 [import-entry](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/scripts/readme-reward-pr-intake-import.py#L67-L114)；[intake](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/scripts/readme_reward_pr_intake_lib.py#L150-L232)；[scan](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/scripts/readme-reward-pr-intake-round-scan.py#L104-L153)；[scan-output](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/scripts/readme-reward-pr-intake-round-scan.py#L204-L361)；[actual-round](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/doc/readme/governance/readme-limited-preview-contributor-reward-ledger-round-2026-04-13.md#L3-L24)；[actual-pending](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/doc/readme/governance/readme-limited-preview-contributor-reward-distribution-closure-round-2026-04-13.md#L3-L30)。本轮仅固定源码/文档静态审读，未执行业务测试；未取得本卡同候选完整验收证据。实际交付PR映射未逐条核清，不把旧测试定义或历史round当新运行证据。
 - 核对日期与基线：2026-10-17；需求PR #4842 `0901927131b3e7c919fc6b092e77ae8895579989`；源码main `e27f4d990bc4d481097c003ff75afc582fd8f65d`；缓存逐Git blob匹配此固定树。本轮无安装/部署/业务执行，无新产品验收。
 - 剩余范围：设计规则已给定；仍须实现跨渠道稳定主项/别名和不可变修订的共同存储、全部writer的当前版本比较与分配占用、对外签发登记、原执行unknown查询和当前权限反馈。旧importer/round输出候选不具该唯一性，不能由它重复输出推断已实际重复发奖；以RI02/04/05/06取得去重、撤回失效、窗口/权限变化、容量及恢复的同候选证据，真实历史决定和付款保持原记录。
-
-- 本次实现复核：2026-10-17；需求与源码固定基线 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；GitHub固定文本/PR记录审读；覆盖本条原入口/阶段及验收范围，未执行浏览器、安装或业务验收；旧核对基线只保留历史语境。
 
 <a id="ac-entry-part-002"></a>
 ### AC-ENTRY-PART-002：失效证据回到真实补救路径

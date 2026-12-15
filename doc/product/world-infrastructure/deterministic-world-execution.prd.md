@@ -28,7 +28,7 @@
 - 适用边界：仅豁免重复的产品体验配对 design；专业系统设计仍按各功能状态和准确承接独立判定，不因此变为“不适用”。
 - 历史设计判定 Issue：#3680。
 - 设计适用性理由：本 PRD 只定义确定性提交、待决恢复、幂等和版本边界；执行流程与状态呈现由 runtime/P2P 专业 authority 负责。
-- 历史设计判定记录：历史分类见 [Issue #3680 C4 设计判定](https://github.com/eng-cc/oasis7/issues/3680#issuecomment-5652452993)，历史闭合要求见 [Issue #3680 accepted repair](https://github.com/eng-cc/oasis7/issues/3680#issuecomment-5652870280)。
+- 历史设计判定记录：历史分类见 [Issue #3680 C4 设计判定](https://github.com/nil-studio/oasis7/issues/3680#issuecomment-5652452993)，历史闭合要求见 [Issue #3680 accepted repair](https://github.com/nil-studio/oasis7/issues/3680#issuecomment-5652870280)。
 提交边界沿用 [P2P 合法 authority profile](../../p2p/prd.md#p2p-authority-profiles) 与[根 PRD 阶段边界](prd.md)：Stage S1 受控单权威持久回执不等于 Stage S2 / M5 验证者重执行与 BFT 共识最终性；超时/断连且不能证明未提交时必须表达提交未知并按原请求身份核对，下文无效果 pending 只用于已知尚无效果的请求。实际开放路径的投入、产出、事件、结果、里程碑和去重事实共同持久提交，replay 不重发外部行为。固定身份与合法 manifest/profile 激活链保持连续，不把版本升级当新世界。
 
 ## 1. 执行与共识边界
@@ -76,7 +76,7 @@
 - 系统设计状态：部分覆盖
 - 系统设计依据：[world-runtime 承接条款](../../world-runtime/design.md#runtime-deterministic-design)；同输入执行与原子拒绝已有设计；全部验证者组合、实例隔离和消费者完整范围仍须逐项核对。
 - 实现状态：部分实现
-- 实现与验证依据：execution driver 以 committed context 执行并校验/保存 execution state root；determinism 回归比较不同node provenance的两driver根和执行hash。 [源码/回归定义](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/driver.rs)、[源码/回归定义](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/tests/determinism.rs)；[核验任务](https://github.com/eng-cc/oasis7/issues/4695)。本轮为固定源码审读，回归定义不等于实际通过。  本次存储子范围静态依据：[普通保存调用方](https://github.com/nil-studio/oasis7/blob/ed8d201059f84b8bebd04421e1fd0f56008bec11/crates/oasis7/src/runtime/world/cognition_economy_world.rs#L98-L119)及[提交后维护路径](https://github.com/nil-studio/oasis7/blob/ed8d201059f84b8bebd04421e1fd0f56008bec11/crates/oasis7/src/runtime/world/persistence_support.rs#L641-L666)；仅核对下列已知差距，源码/测试定义不等于本轮执行通过。
+- 实现与验证依据：execution driver 以 committed context 执行并校验/保存 execution state root；determinism 回归比较不同node provenance的两driver根和执行hash。 [源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/driver.rs)、[源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/tests/determinism.rs)；[核验任务](https://github.com/nil-studio/oasis7/issues/4695)。本轮为固定源码审读，回归定义不等于实际通过。  本次存储子范围静态依据：[普通保存调用方](https://github.com/nil-studio/oasis7/blob/ed8d201059f84b8bebd04421e1fd0f56008bec11/crates/oasis7/src/runtime/world/cognition_economy_world.rs#L98-L119)及[提交后维护路径](https://github.com/nil-studio/oasis7/blob/ed8d201059f84b8bebd04421e1fd0f56008bec11/crates/oasis7/src/runtime/world/persistence_support.rs#L641-L666)；仅核对下列已知差距，源码/测试定义不等于本轮执行通过。
 - 核对日期与基线：2026-10-15；需求与实现源码 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`；GitHub 固定源码审读；入口与已核对范围见上，未执行运行、浏览器、部署或真人验收；本条原验收条件与层级不变。 本次仅增补存储子范围核对：2026-10-17，固定源码 `ed8d201059f84b8bebd04421e1fd0f56008bec11`；静态审读，未运行恢复、故障或部署测试，不刷新上述其他子范围的证据基线。
 - 剩余范围：设计仍按上述准确承接及其未覆盖边界；实现与验证方面，该回归使用空action局部输入，不证明全活动验证者、完整实例隔离、越权/缺证原子拒绝及native/WASM/transport组合；本轮未执行回归。 本地普通保存仍有已披露的 [G1](../../world-runtime/runtime/runtime-storage-footprint-governance.design.md#storage-generation-g1-design) 实现缺口：持久提交结果、调用方内存安装与维护失败尚未完整分离。已有同代持久化和故障回归基础，不能代签提交后维护失败仍保住已承诺世界、未知结果隔离及同请求重试的完整合同；本轮没有新增线上损失证据。 后续设计兼容与验收输入见 [Issue #4838](https://github.com/nil-studio/oasis7/issues/4838)；本处不另定存储方案。
 
@@ -194,7 +194,7 @@ Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；唯一要求声明：[
 
 ## 未决问题与追踪解释
 
-准确专业设计及 QA 场景回链见下表；[历史文档接收任务 #4180](https://github.com/eng-cc/oasis7/issues/4180)记录当时三层接收与文档检查，不能代替实现、semantic verdict 或 full 执行证明。设计/接收可定位的问题可据此复核，仍缺的当前能力、同候选证据与真实环境保持未证明；专业 owner 与 QA 的判定权不变。
+准确专业设计及 QA 场景回链见下表；[历史文档接收任务 #4180](https://github.com/nil-studio/oasis7/issues/4180)记录当时三层接收与文档检查，不能代替实现、semantic verdict 或 full 执行证明。设计/接收可定位的问题可据此复核，仍缺的当前能力、同候选证据与真实环境保持未证明；专业 owner 与 QA 的判定权不变。
 
 本专题四组叶子并不代替根 SC-1～SC-10 的组合验收。追踪表中重复的工业状态锚点与模块导航不能单独证明通用确定性、待决、互斥 lineage、版本激活的系统设计承接；产品 owner 不代替 runtime/P2P 的技术 owner、Agent/Viewer 的消费者 owner 或 QA 的验证判断。正文目标、专业设计、当前实现与执行证据分别成立，不能由文档采纳推导能力或发行完成。
 
@@ -204,7 +204,7 @@ Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；唯一要求声明：[
 | DWE-004 的组合设计已有直接承接，实际激活、恢复和消费者证据何时完整？ | runtime、适用 WASM/模块 owner、P2P、消费者 owner 与 QA；按 [Runtime 组合](../../world-runtime/design.md#runtime-version-design)及 [GWSC 方法](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-activation-combination)完成真实接线与同候选 full 运行 | 当前为实现/验证剩余；缺证或冲突阻断受影响执行/恢复，未知先查原决定，不回溯选版、不静默翻译；设计可定位不替代实际原件 |
 | DWE-001 的 required 局部检查与 SC-4 的 full 组合证据如何区分？ | runtime/P2P 与 QA；需要全部活动验证者及 replay 的适用范围和证据身份 | 验证设计明确范围后确认；局部检查不能代签组合条件，DWE-004/DE-4 仍按 full 验收 |
 
-问题的历史接收来源为[已关闭的文档迁移协调任务 #3935](https://github.com/eng-cc/oasis7/issues/3935)，不恢复其当前义务。任务、依赖和解决进度由 Git、PR 与实际 CI 记录维护，本表不维护第二台账。下面的“验证证据”导航描述不表示测试已接入或已执行，准确专业设计及验证回链尚须复核。
+问题的历史接收来源为[已关闭的文档迁移协调任务 #3935](https://github.com/nil-studio/oasis7/issues/3935)，不恢复其当前义务。任务、依赖和解决进度由 Git、PR 与实际 CI 记录维护，本表不维护第二台账。下面的“验证证据”导航描述不表示测试已接入或已执行，准确专业设计及验证回链尚须复核。
 
 ## 全量语义追踪
 
