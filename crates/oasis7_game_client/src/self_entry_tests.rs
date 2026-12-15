@@ -1168,11 +1168,11 @@ fn open_self_owned_client_auto_relogins_same_account_and_rejects_cross_account_o
         assert_eq!(persisted.active_login_operation_id, old_login_op);
     }
 
-    // Case C: world identity drift on discovery MUST fail closed immediately.
+    // Case C: world identity drift on discovery during auto-relogin MUST fail closed immediately.
     {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let endpoint = format!("http://{}", listener.local_addr().unwrap());
-        let seeded = seed_self_owned_dir("world-drift", &endpoint, true);
+        let seeded = seed_self_owned_dir("world-drift", &endpoint, false);
         let service_pk = seeded.state.pin.world_service_public_key.clone();
 
         let server = thread::spawn(move || {
