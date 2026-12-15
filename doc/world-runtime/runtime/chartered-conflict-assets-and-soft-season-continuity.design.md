@@ -2,7 +2,7 @@
 
 - Owner role：`runtime_engineer`；gameplay、区域/tenure、物理资产、资源/运输、授权、QA 共同审读。
 - 状态：`target`。本文交付原 CC-001/002/004/005 的完整目标技术合同；CC-003 继续由[恢复项目设计](bounded-recovery-projects-and-contribution-settlement.design.md#recovery-model)拥有。本次未实现、未运行游戏或证明可玩性。
-- 固定审读基线：`eng-cc/oasis7@cca8cda97cf121ebc1e25e96d6b0204a421323ea`，2026-11-05。玩法权威为[冲突、恢复与软赛季政策](../../game/gameplay/gameplay-chartered-conflict-recovery-and-soft-season-contract.prd.md#conflict-enrollment-policy)，地点权利沿[原 tenure 政策](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#tenure-policy)。
+- 固定审读基线：`nil-studio/oasis7@cca8cda97cf121ebc1e25e96d6b0204a421323ea`，2026-11-05。玩法权威为[冲突、恢复与软赛季政策](../../game/gameplay/gameplay-chartered-conflict-recovery-and-soft-season-contract.prd.md#conflict-enrollment-policy)，地点权利沿[原 tenure 政策](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#tenure-policy)。
 
 ## 1. 问题、目标与非目标
 

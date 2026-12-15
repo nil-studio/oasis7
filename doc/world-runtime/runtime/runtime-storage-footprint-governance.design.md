@@ -359,8 +359,8 @@ C 正常提交后，只有 A 不再被完整历史或任何外部 pin 引用，�
 
 承接 [G1 普通事务结果](runtime-storage-footprint-governance.prd.md#storage-generation-g1)。
 owner 为 runtime_engineer；本节及 §§8.2、8.5、8.6 的审读基线为
-`eng-cc/oasis7@27db6f894bd106e9a4fee9ee3062cd8fd86e1056`，来源为
-[#4452](https://github.com/eng-cc/oasis7/issues/4452) 的独立 G1/G2/G3。以下为目标合同，
+`nil-studio/oasis7@27db6f894bd106e9a4fee9ee3062cd8fd86e1056`，来源为
+[#4452](https://github.com/nil-studio/oasis7/issues/4452) 的独立 G1/G2/G3。以下为目标合同，
 现有 ordinary save 与 authoritative recovery 的局部代码/测试不构成完整通过证据。
 
 普通事务在调用持久化前保留待安装 World、原 lease/receipt 返回值与精确候选身份。
@@ -654,7 +654,7 @@ GEN-G2 中允许回收 A 的本地 fixture 须明确 A 没有额外历史或外�
 - 正式世界先按无损物理合同共享/压缩；只有完整原字节、历史闭包与 J1/J2 等续跑证据成立后，才评估稀疏 checkpoint 加完整增量。该目标不把旧本地样本或当前局部实现升级为正式全历史能力。
 
 ## 存储适用设计承接视图
-owner runtime_engineer；原视图审读基线为 eng-cc/oasis7@f9d5a552d9af04c1b1398262808198a58e560230，本次 generation 增补及相关验收修订采用[G1](#storage-generation-g1-design)所列基线。旧 §§1–18 章节保留；尤其旧 §11.1 目标仍是 tick compaction anchor，不改名。新增“11.1 验证映射表”是 trace view，语义/heading 不覆盖旧 anchor。历史体积样本不是当前测量，定义结构/测试不是 proven capability。
+owner runtime_engineer；原视图审读基线为 nil-studio/oasis7@f9d5a552d9af04c1b1398262808198a58e560230，本次 generation 增补及相关验收修订采用[G1](#storage-generation-g1-design)所列基线。旧 §§1–18 章节保留；尤其旧 §11.1 目标仍是 tick compaction anchor，不改名。新增“11.1 验证映射表”是 trace view，语义/heading 不覆盖旧 anchor。历史体积样本不是当前测量，定义结构/测试不是 proven capability。
 
 <a id="storage-history-dependency"></a>
 ### 历史版本、引用与权威材料
@@ -803,7 +803,7 @@ restore root 相等仅本地历史材料条件，开放 voting/serving/new inten
 
 产品原部分覆盖/部分实现/未核实、各 AC 与 full QA 义务保持；本次仅静态关系核对，没有新实现或运行证据。其他独立行没有准确产品关系时继续由既有专业 owner 核对，不推定覆盖。
 
-原承接视图输入身份为 eng-cc/oasis7@f9d5a552d9af04c1b1398262808198a58e560230；本次 G1/G2/G3 及交叉边界增补按[G1](#storage-generation-g1-design)所列基线。local anchors 是本文技术接受关系，非机器 schema。每行范围独立，外部未决保留。
+原承接视图输入身份为 nil-studio/oasis7@f9d5a552d9af04c1b1398262808198a58e560230；本次 G1/G2/G3 及交叉边界增补按[G1](#storage-generation-g1-design)所列基线。local anchors 是本文技术接受关系，非机器 schema。每行范围独立，外部未决保留。
 
 | 上游 requirement / acceptance | 具体 obligation 与条件 | 本设计条款 | 外部 owner / dependency | 排除或未覆盖 |
 | --- | --- | --- | --- | --- |

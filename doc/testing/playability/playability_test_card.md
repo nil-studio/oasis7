@@ -35,7 +35,7 @@
 <a id="feedback-score-contract"></a>
 ## 评分口径
 
-本节是问卷答案映射、五维分数和总评的唯一权威，补齐 [#4516](https://github.com/eng-cc/oasis7/issues/4516) 的复算缺口（现由 [#3425 VIEW-4516](https://github.com/eng-cc/oasis7/issues/3425) 跟踪）。采用已有五维结构各占 `20%`，防止题数较多的“节奏与总体体验”隐式获得更大权重。
+本节是问卷答案映射、五维分数和总评的唯一权威，补齐 [#4516](https://github.com/nil-studio/oasis7/issues/4516) 的复算缺口（现由 [#3425 VIEW-4516](https://github.com/nil-studio/oasis7/issues/3425) 跟踪）。采用已有五维结构各占 `20%`，防止题数较多的“节奏与总体体验”隐式获得更大权重。
 
 该补齐在对应文档 PR 合并前为评审提案，合并后用于后续按本版填写的卡片；这是文档评分合同，不宣称已有自动聚合器实现，也不改写历史答卷、标签或发布结论。
 
