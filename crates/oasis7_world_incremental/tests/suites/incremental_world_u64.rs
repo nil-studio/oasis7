@@ -52,11 +52,16 @@ impl<W: oasis7_formal_protocol::incremental_value::ValueNodeWriter>
 }
 #[test]
 fn required_unsigned_fields_reopen_in_their_original_namespaces_and_read_classes() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
+    exercise_required_unsigned_fields_reopen(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn required_unsigned_fields_reopen_in_their_original_namespaces_and_read_classes_zstd() {
+    exercise_required_unsigned_fields_reopen(&[PageCompression::Zstd]);
+}
+
+fn exercise_required_unsigned_fields_reopen(compressions: &[PageCompression]) {
     for &compression in compressions {
         let directory = Directory::new();
         let path = directory.0.join("pages");
