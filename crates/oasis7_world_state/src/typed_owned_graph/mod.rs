@@ -1,5 +1,4 @@
 //! Borrowed graph measurement for pre-admission accounting.
-// dark: #8599. Runtime consumers are connected in later slices.
 use super::{ControlPageContext, ControlPageError, Result, action_reader};
 use std::{
     collections::{BTreeMap, BTreeSet},

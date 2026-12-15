@@ -99,7 +99,7 @@ mod paid_rule_worker;
 // dark: #9169, scoped candidate accounting before full host integration.
 #[allow(dead_code)]
 mod paid_rule_budget_scope;
-// dark: #8344 — the sole paged Effects owner consumes this private stage.
+// The sole paged Effects owner consumes this private stage.
 mod effect_event_stage;
 #[cfg(test)]
 mod effect_publication_transaction_regressions;

@@ -354,7 +354,6 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> SnapshotView<R> {
         })
     }
 
-    // dark: #8159 — Runtime owner integration remains a separate consumer.
     /// Decode one Action original as DATA under the same immutable snapshot.
     /// This does not grant FIFO position, execution authority or a commit.
     pub fn read_action_original<C: FnMut() -> bool>(
