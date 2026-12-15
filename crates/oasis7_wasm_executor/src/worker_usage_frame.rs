@@ -8,6 +8,16 @@ use sha2::{Digest, Sha256};
 /// (3 x 8), exact raw output digest (32).
 pub const USAGE_PREFIX_BYTES_V1: usize = 89;
 
+/// Single-call replay evidence from the verified wire bytes. The request
+/// includes the descriptor in native-bound mode. These hashes alone confer
+/// no authority to select a plan, run a module or commit a transaction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VerifiedUsageFrameV1 {
+    pub request_sha256: [u8; 32],
+    pub output_sha256: [u8; 32],
+    pub usage: WasmExecutionUsageV1,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UsageFrameErrorV1 {
     Shape,
@@ -53,6 +63,23 @@ pub fn decode_usage_prefix_v1(
     max_output_bytes: u64,
     output: &[u8],
 ) -> Result<WasmExecutionUsageV1, UsageFrameErrorV1> {
+    verify_usage_prefix(
+        prefix,
+        expected_request,
+        expected_fuel_limit,
+        max_output_bytes,
+        output,
+    )
+    .map(|frame| frame.usage)
+}
+
+fn verify_usage_prefix(
+    prefix: &[u8],
+    expected_request: [u8; 32],
+    expected_fuel_limit: u64,
+    max_output_bytes: u64,
+    output: &[u8],
+) -> Result<VerifiedUsageFrameV1, UsageFrameErrorV1> {
     if prefix.len() != USAGE_PREFIX_BYTES_V1 {
         return Err(UsageFrameErrorV1::Shape);
     }
@@ -82,10 +109,15 @@ pub fn decode_usage_prefix_v1(
     {
         return Err(UsageFrameErrorV1::Length);
     }
-    if prefix[57..89] != digest(output) {
+    let output_sha256 = digest(output);
+    if prefix[57..89] != output_sha256 {
         return Err(UsageFrameErrorV1::Output);
     }
-    Ok(usage)
+    Ok(VerifiedUsageFrameV1 {
+        request_sha256: expected_request,
+        output_sha256,
+        usage,
+    })
 }
 
 /// Framing helpers for the opt-in transport. The existing worker envelope
@@ -156,7 +188,7 @@ pub fn read_usage_body_v1(
     if !admit(0) {
         return Err(UsageBodyErrorV1::Interrupted);
     }
-    Ok(result)
+    Ok(result.usage)
 }
 
 /// Internal audit boundary. Callers must still perform final admission
@@ -169,7 +201,7 @@ pub(crate) fn read_verified_usage_body_v1(
     max_output_bytes: u64,
     output: &mut [u8],
     mut admit: impl FnMut(u64) -> bool,
-) -> Result<WasmExecutionUsageV1, UsageBodyErrorV1> {
+) -> Result<VerifiedUsageFrameV1, UsageBodyErrorV1> {
     let output_len = u64::try_from(output.len()).map_err(|_| UsageFrameErrorV1::Length)?;
     if output_len > max_output_bytes || usage_body_len_v1(output_len)? != frame_len {
         return Err(UsageFrameErrorV1::Length.into());
@@ -189,7 +221,7 @@ pub(crate) fn read_verified_usage_body_v1(
     if !admit(output_len) {
         return Err(UsageBodyErrorV1::Interrupted);
     }
-    Ok(decode_usage_prefix_v1(
+    Ok(verify_usage_prefix(
         &prefix,
         expected_request,
         expected_fuel_limit,
@@ -212,6 +244,14 @@ mod tests {
         let request = digest(b"exact request bytes");
         let output = b"abc";
         let frame = encode_usage_prefix_v1(request, output, usage).unwrap();
+        assert_eq!(
+            verify_usage_prefix(&frame, request, 100, 3, output),
+            Ok(VerifiedUsageFrameV1 {
+                request_sha256: request,
+                output_sha256: digest(output),
+                usage,
+            })
+        );
         assert_eq!(
             decode_usage_prefix_v1(&frame, request, 100, 3, output),
             Ok(usage)

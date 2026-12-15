@@ -180,14 +180,36 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
     assert!(actual.fuel_used > 0 && actual.fuel_used < actual.fuel_limit);
     assert_eq!(actual.output_bytes, 1);
     assert_eq!(pool.used.load(Ordering::Acquire), reserved);
-    let mut second = Sink::default();
-    assert_eq!(
-        worker
-            .call_to_typed_with_usage_v1(&req, &mut second, &mut || false, &mut |_, _| true)
-            .unwrap(),
-        actual
-    );
-    assert_eq!(second.bytes, first.bytes);
+    // Replay must compare the actual request and raw result, even when
+    // two invocations have identical fuel and byte counts.
+    let mut observe = |request: &ModuleCallRequest| {
+        let mut sink = Sink::default();
+        let outcome =
+            worker.call_to_audited_usage_v1(request, &mut sink, &mut || false, &mut |_, _| true);
+        let MeteredWorkerOutcomeV1::Delivered(frame) = outcome else {
+            panic!("expected verified usage");
+        };
+        let expected: [u8; 32] = Sha256::digest(serde_cbor::to_vec(request).unwrap()).into();
+        let digest: [u8; 32] = Sha256::digest(&sink.bytes).into();
+        assert_eq!(sink.calls, 1);
+        assert_eq!(frame.request_sha256, expected);
+        assert_eq!(frame.output_sha256, digest);
+        assert_eq!(frame.usage, actual);
+        assert_eq!(pool.used.load(Ordering::Acquire), reserved);
+        (frame, sink.bytes)
+    };
+    let (delivered, bytes) = observe(&req);
+    assert_eq!(bytes, first.bytes);
+    assert_eq!(observe(&req).0, delivered);
+    let mut retraced = req.clone();
+    retraced.trace_id = "usage-replay".into();
+    let (changed, _) = observe(&retraced);
+    assert_ne!(changed.request_sha256, delivered.request_sha256);
+    assert_eq!(changed.output_sha256, delivered.output_sha256);
+    let (other, bytes) = observe(&request_with_body("i32.const 17 i32.const 1"));
+    assert_eq!(bytes, [0]);
+    assert_ne!(other.request_sha256, delivered.request_sha256);
+    assert_ne!(other.output_sha256, delivered.output_sha256);
 
     // The measured Store usage must not be replaced with the fuel limit.
     // The fixture ignores its input; a larger explicit limit and a distinct
@@ -248,9 +270,9 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
     // Request cancellation inside the final admission callback, after the
     // usage prefix, single output byte and validation pass. Neither a typed
     // receipt nor raw bytes may escape, even when admission itself succeeds.
-    let expected_hash: [u8; 32] = Sha256::digest(serde_cbor::to_vec(&req).unwrap()).into();
     let expected_audit = oasis7_wasm_executor::bounded_worker::UndeliveredUsageV1 {
-        request_sha256: expected_hash,
+        request_sha256: delivered.request_sha256,
+        output_sha256: delivered.output_sha256,
         fuel_limit: actual.fuel_limit,
         fuel_used: actual.fuel_used,
         output_bytes: actual.output_bytes,

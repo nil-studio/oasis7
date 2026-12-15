@@ -1,12 +1,9 @@
 //! Opt-in metered transport. Reuses the existing process admission and
 //! response path; the legacy Worker protocol remains unchanged.
 use super::*;
-use crate::{
-    WasmExecutionUsageV1,
-    worker_usage_frame::{
-        USAGE_PREFIX_BYTES_V1, UsageBodyErrorV1, read_verified_usage_body_v1, usage_body_len_v1,
-        write_usage_body_v1,
-    },
+use crate::worker_usage_frame::{
+    USAGE_PREFIX_BYTES_V1, UsageBodyErrorV1, VerifiedUsageFrameV1, read_verified_usage_body_v1,
+    usage_body_len_v1, write_usage_body_v1,
 };
 use sha2::{Digest, Sha256};
 
@@ -17,7 +14,7 @@ pub(super) use trap::TRAP_TAG;
 pub(super) struct UsageReceiver<'a> {
     request: &'a ModuleCallRequest,
     sink: &'a mut dyn ModuleRawOutputSinkV1,
-    verified: Option<([u8; 32], WasmExecutionUsageV1)>,
+    verified: Option<VerifiedUsageFrameV1>,
     trap_fuel: Option<TrapFuelObservationV1>,
 }
 
@@ -83,7 +80,7 @@ impl ReceiveUsage for UsageReceiver<'_> {
             )
         })?;
         output.resize(count, 0);
-        let usage = read_verified_usage_body_v1(
+        let frame = read_verified_usage_body_v1(
             input,
             length,
             hash,
@@ -100,8 +97,9 @@ impl ReceiveUsage for UsageReceiver<'_> {
             };
             failure(request, code, "invalid or interrupted usage body")
         })?;
+        let usage = frame.usage;
         if usage.fuel_used < usage.fuel_limit {
-            self.verified = Some((hash, usage));
+            self.verified = Some(frame);
         }
         if cancelled() || !work(1, 0) {
             return Err(failure(
@@ -153,17 +151,16 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
             trap_fuel: None,
         };
         let cause = match self.run_usage_worker(request, &mut receiver, cancelled, work) {
-            Ok(usage) => return MeteredWorkerOutcomeV1::Delivered(usage),
+            Ok(frame) => return MeteredWorkerOutcomeV1::Delivered(frame),
             Err(cause) => cause,
         };
-        let undelivered = receiver
-            .verified
-            .map(|(request_sha256, usage)| UndeliveredUsageV1 {
-                request_sha256,
-                fuel_limit: usage.fuel_limit,
-                fuel_used: usage.fuel_used,
-                output_bytes: usage.output_bytes,
-            });
+        let undelivered = receiver.verified.map(|frame| UndeliveredUsageV1 {
+            request_sha256: frame.request_sha256,
+            output_sha256: frame.output_sha256,
+            fuel_limit: frame.usage.fuel_limit,
+            fuel_used: frame.usage.fuel_used,
+            output_bytes: frame.usage.output_bytes,
+        });
         MeteredWorkerOutcomeV1::Failed(MeteredWorkerFailureV1 {
             cause,
             undelivered,
@@ -177,7 +174,7 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
         receiver: &mut UsageReceiver<'_>,
         cancelled: &mut impl FnMut() -> bool,
         work: &mut impl FnMut(u64, u64) -> bool,
-    ) -> Result<WasmExecutionUsageV1, WorkerExecutionErrorV1> {
+    ) -> Result<VerifiedUsageFrameV1, WorkerExecutionErrorV1> {
         if !work(
             4,
             (4096 + request.module_id.len().min(256) + request.trace_id.len().min(256)) as u64,
@@ -247,7 +244,7 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
             WorkerExecutableV1::FixturePath(_) => unreachable!("sealed executable checked above"),
         };
         match outcome {
-            Ok(None) => receiver.verified.map(|(_, usage)| usage).ok_or_else(|| {
+            Ok(None) => receiver.verified.ok_or_else(|| {
                 host_failure(failure(
                     request,
                     ModuleCallErrorCode::InvalidOutput,

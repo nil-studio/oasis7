@@ -133,6 +133,7 @@ pub enum WorkerExecutionErrorV1 {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UndeliveredUsageV1 {
     pub request_sha256: [u8; 32],
+    pub output_sha256: [u8; 32],
     pub fuel_limit: u64,
     pub fuel_used: u64,
     pub output_bytes: u64,
@@ -163,7 +164,7 @@ pub struct MeteredWorkerFailureV1 {
 #[derive(Debug)]
 #[must_use]
 pub enum MeteredWorkerOutcomeV1 {
-    Delivered(crate::WasmExecutionUsageV1),
+    Delivered(crate::worker_usage_frame::VerifiedUsageFrameV1),
     Failed(MeteredWorkerFailureV1),
 }
 
@@ -264,7 +265,7 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
         work: &mut impl FnMut(u64, u64) -> bool,
     ) -> Result<crate::WasmExecutionUsageV1, WorkerExecutionErrorV1> {
         match self.call_to_audited_usage_v1(request, sink, cancelled, work) {
-            MeteredWorkerOutcomeV1::Delivered(usage) => Ok(usage),
+            MeteredWorkerOutcomeV1::Delivered(frame) => Ok(frame.usage),
             MeteredWorkerOutcomeV1::Failed(failure) => Err(failure.cause),
         }
     }
