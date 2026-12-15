@@ -707,3 +707,76 @@ fn replay_request_requires_the_original_trace_before_guest_delivery() {
     drop(charge);
     assert_eq!(pool.used.load(Ordering::Acquire), 0);
 }
+
+#[test]
+fn first_usage_rechecks_cancellation_after_the_last_request_charge() {
+    use std::cell::Cell;
+
+    let req = request(false);
+    // An unsealed file makes executable resolution observable without spawning.
+    let unsealed = File::open(executable()).unwrap();
+    let pool = Pool {
+        used: AtomicUsize::new(0),
+        limit: 600 << 20,
+    };
+    let allocator = Allocator(&pool);
+    let mut baseline = Vec::new();
+    for case in ["control", "stop", "callback", "callback_stop"] {
+        let stop = AtomicBool::new(false);
+        let mut worker = BoundedWorkerSandboxV1 {
+            executable: WorkerExecutableV1::NativeBoundSealedFd {
+                file: &unsealed,
+                descriptor: b"original",
+            },
+            allocator: &allocator,
+            limits: replay_limits(),
+            cancelled: &stop,
+        };
+        let mut sink = Sink::default();
+        let mut charges = Vec::new();
+        let armed = Cell::new(false);
+        let failure = expect_failure(worker.call_to_audited_usage_v1(
+            &req,
+            &mut sink,
+            &mut || {
+                if armed.get() && case == "callback_stop" {
+                    stop.store(true, Ordering::Release);
+                }
+                armed.get() && case == "callback"
+            },
+            &mut |v, b| {
+                charges.push((v, b));
+                if charges.len() == baseline.len() {
+                    armed.set(true);
+                    if case == "stop" {
+                        stop.store(true, Ordering::Release);
+                    }
+                }
+                true
+            },
+        ));
+        let WorkerExecutionErrorV1::Host(error) = failure.cause else {
+            panic!("expected host refusal")
+        };
+        assert!(failure.undelivered.is_none() && failure.trap_fuel.is_none());
+        assert_eq!(sink.calls, 0);
+        assert_eq!(pool.used.load(Ordering::Acquire), 0);
+        if case == "control" {
+            assert_eq!(
+                error.legacy_failure().detail,
+                "worker executable kernel seals"
+            );
+            assert!(!charges.is_empty());
+            baseline = charges;
+        } else {
+            assert_eq!(charges, baseline);
+            assert!(armed.get());
+            assert_eq!(
+                error.legacy_failure().code,
+                ModuleCallErrorCode::Interrupted,
+                "{case}"
+            );
+            assert_eq!(error.legacy_failure().detail, "worker request cancelled");
+        }
+    }
+}

@@ -54,6 +54,15 @@ impl ReceiveUsage for UsageReceiver<'_> {
         work: &mut dyn FnMut(u64, u64) -> bool,
     ) -> Result<(), ModuleCallFailure> {
         let Some(expected) = self.expected_request else {
+            // The last encoding or digest charge can request cancellation
+            // even when it admits the work. Check before resolving the image.
+            if cancelled() {
+                return Err(failure(
+                    self.request,
+                    ModuleCallErrorCode::Interrupted,
+                    "worker request cancelled",
+                ));
+            }
             return Ok(());
         };
         if cancelled() || !work(1, 32) || cancelled() {
