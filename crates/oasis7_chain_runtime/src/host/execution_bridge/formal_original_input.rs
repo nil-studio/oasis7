@@ -21,7 +21,7 @@ use oasis7_world_service::{
 };
 use serde::{
     Deserialize,
-    de::{IgnoredAny, SeqAccess, Visitor},
+    de::{SeqAccess, Visitor},
 };
 use sha2::{Digest, Sha256};
 
@@ -57,6 +57,11 @@ fn invalid(reason: &str) -> FormalReadError {
     FormalReadError::Integrity(format!("original input: {reason}"))
 }
 
+enum Layer {
+    ActionList,
+    Payload,
+}
+
 impl Query<'_> {
     pub(crate) fn required_commitment(&self) -> Read<Commitment> {
         let expected = self
@@ -76,6 +81,7 @@ impl Query<'_> {
     // allocation charge. Observer limits independently gate declared lengths.
     fn preflight(
         &self,
+        layer: Layer,
         bytes: &[u8],
         work: &mut CborPreflightWorkV1,
         check: &impl Fn() -> Read<()>,
@@ -102,11 +108,17 @@ impl Query<'_> {
             .reserve(size, MemoryClass::Ordinary)
             .map_err(|_| unavailable("decoder memory limit"))?;
         let defaults = ObserverReadLimits::default();
-        let limits = ObserverReadLimits {
-            max_file_bytes: bytes.len(),
-            max_single_allocation_bytes: size.min(defaults.max_single_allocation_bytes),
-            max_total_bytes: size.min(defaults.max_total_bytes),
-            ..defaults
+        // Observer prices generic sequence entries at WorldEvent width.
+        // Keep its original ceiling for both signed copies of the action list:
+        // we separately stream and count every u8 before owning either list.
+        // The enclosed action itself still gets the tighter container limit.
+        let limits = match layer {
+            Layer::ActionList => defaults,
+            Layer::Payload => ObserverReadLimits {
+                max_single_allocation_bytes: size.min(defaults.max_single_allocation_bytes),
+                max_total_bytes: size.min(defaults.max_total_bytes),
+                ..defaults
+            },
         };
         World::validate_offline_cbor_budget(bytes, limits).map_err(|error| match error {
             ObserverLoadError::ResourceLimited | ObserverLoadError::Cancelled => {
@@ -154,7 +166,7 @@ impl<'de> Deserialize<'de> for Length {
             }
             fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Length, A::Error> {
                 let mut n = 0;
-                while seq.next_element::<IgnoredAny>()?.is_some() {
+                while seq.next_element::<u8>()?.is_some() {
                     n += 1;
                 }
                 Ok(Length(n))
@@ -217,6 +229,28 @@ fn check_manifest(
         (2, 1, "oasis7.formal.execution_input.v1", None)
         | (3, 2, "oasis7.formal.execution_input.v2", Some(_)) => {}
         _ => return Err(invalid("unsupported Frozen and manifest version pair")),
+    }
+    let record = &candidate.candidate.record;
+    let transition = manifest
+        .durable_set_transition
+        .as_ref()
+        .map(|t| t.body.digest())
+        .transpose()
+        .map_err(|_| invalid("transition digest"))?;
+    let schema = match (native.is_some(), transition.is_some()) {
+        (false, false) => 3,
+        (false, true) => 4,
+        (true, false) => 5,
+        (true, true) => 6,
+    };
+    if record.schema_version != schema
+        || record.durable_set_transition_digest != transition
+        || record
+            .artifact_roots
+            .get(&ArtifactRole::NativeExecutionEnvironment)
+            != native
+    {
+        return Err(invalid("published version, native root or transition"));
     }
     let expected_refs = manifest
         .artifact_roots
@@ -328,6 +362,7 @@ pub(crate) fn lookup(
     candidate: &FormalCandidateMaterialV1,
     manifest: &ArtifactObject,
     input: &ArtifactObject,
+    native: Option<&ArtifactObject>,
     release: &ReleaseSecurityPolicy,
     query: &Query<'_>,
     check: impl Fn() -> Read<()>,
@@ -347,7 +382,7 @@ pub(crate) fn lookup(
         max_depth: 64,
     };
     let batch: Batch = {
-        let _input = query.preflight(&input.bytes, &mut work, &check)?;
+        let _input = query.preflight(Layer::ActionList, &input.bytes, &mut work, &check)?;
         serde_cbor::from_slice(&input.bytes).map_err(|_| invalid("input action layout"))?
     };
     if batch.count > query.actions
@@ -356,7 +391,7 @@ pub(crate) fn lookup(
     {
         return Err(unavailable("action count or payload limit"));
     }
-    let _scratch = query.preflight(&manifest.bytes, &mut work, &check)?;
+    let _scratch = query.preflight(Layer::ActionList, &manifest.bytes, &mut work, &check)?;
     let layout: Layout =
         serde_cbor::from_slice(&manifest.bytes).map_err(|_| invalid("manifest layout"))?;
     if layout.continuation.context.committed_actions != batch {
@@ -369,6 +404,25 @@ pub(crate) fn lookup(
         return Err(invalid("non-exact execution manifest"));
     }
     check_manifest(&decoded, candidate, manifest, release)?;
+    if native.map(|object| &object.content_hash) != decoded.native_environment_ref.as_ref() {
+        return Err(invalid("native descriptor role"));
+    }
+    if let Some(descriptor) = native {
+        use oasis7_formal_protocol::native_environment::{
+            NativeEnvironmentRole, NativeExecutionEnvironmentV1,
+        };
+        let _descriptor = query.preflight(Layer::Payload, &descriptor.bytes, &mut work, &check)?;
+        let environment = NativeExecutionEnvironmentV1::decode(&descriptor.bytes)
+            .map_err(|_| invalid("native descriptor"))?;
+        if !descriptor.references.is_empty()
+            || !environment.components.iter().any(|component| {
+                component.role == NativeEnvironmentRole::Executable
+                    && component.content_digest == decoded.executable_digest
+            })
+        {
+            return Err(invalid("original native executable"));
+        }
+    }
     check()?;
     let continuation = &decoded.continuation;
     let context = &continuation.context;
@@ -400,7 +454,7 @@ pub(crate) fn lookup(
     let mut present = false;
     for (index, action) in actions.iter().enumerate() {
         check()?;
-        let _payload = query.preflight(&action.payload_cbor, &mut work, &check)?;
+        let _payload = query.preflight(Layer::Payload, &action.payload_cbor, &mut work, &check)?;
         check()?;
         let Some(bytes) = certificate_bytes(&action.payload_cbor, query.certificate_bytes)? else {
             continue;
@@ -440,4 +494,14 @@ pub(crate) fn lookup(
             unavailable("no module WithFinality certificate")
         }
     })
+}
+
+#[test]
+fn original_input_preflights_byte_sequences_without_owning_payloads() {
+    let bytes = serde_cbor::to_vec(&vec![0u8; 900]).unwrap();
+    assert_eq!(serde_cbor::from_slice::<Length>(&bytes).unwrap().0, 900);
+    for invalid in [-1i32, 256] {
+        let bad = serde_cbor::to_vec(&[0, invalid]).unwrap();
+        assert!(serde_cbor::from_slice::<Length>(&bad).is_err());
+    }
 }

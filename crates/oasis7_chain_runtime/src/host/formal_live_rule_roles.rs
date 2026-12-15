@@ -41,7 +41,11 @@ fn role<'a>(
 pub(super) fn original<'a>(
     candidate: &'a FormalCandidateMaterialV1,
     budget: &mut Budget<'_>,
-) -> Read<(&'a ArtifactObject, &'a ArtifactObject)> {
+) -> Read<(
+    &'a ArtifactObject,
+    &'a ArtifactObject,
+    Option<&'a ArtifactObject>,
+)> {
     let frozen = candidate
         .frozen_material
         .as_ref()
@@ -57,6 +61,11 @@ pub(super) fn original<'a>(
     Ok((
         pair(ArtifactRole::ExecutionManifest)?,
         pair(ArtifactRole::Input)?,
+        frozen
+            .roots
+            .contains_key(&ArtifactRole::NativeExecutionEnvironment)
+            .then(|| pair(ArtifactRole::NativeExecutionEnvironment))
+            .transpose()?,
     ))
 }
 

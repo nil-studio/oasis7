@@ -92,6 +92,7 @@ enum Change {
     Governance,
     WrongActionRoot,
     WrongOriginalReferences,
+    WrongOriginalVersion,
 }
 
 // The existing governance fixture retains the one-sided Frozen roles even
@@ -116,6 +117,7 @@ fn successor_with_inputs(
         world.submit_governance_action(action, signature);
     }
     governance::execute(&mut world).unwrap();
+    let has_inputs = !actions.is_empty();
     let (world, _, mut candidate, _) = governance::history_successor_with_actions(
         &parent.world,
         &parent.anchor,
@@ -166,6 +168,9 @@ fn successor_with_inputs(
         material.roots.insert(ArtifactRole::Wasm, wasm);
     }
     candidate.candidate.record.artifact_roots = material.roots.clone();
+    if has_inputs && !matches!(mode, Change::WrongOriginalVersion) {
+        candidate.candidate.record.schema_version = 3;
+    }
     if matches!(mode, Change::WrongActionRoot) {
         candidate.candidate.record.action_root = fixtures::h(73);
     }
@@ -559,6 +564,49 @@ mod original {
     }
 
     #[test]
+    fn original_input_accepts_one_signed_action_at_its_exact_byte_limits() {
+        let (archive, first) = initial();
+        let cert = certificate();
+        let actions = vec![action(13, &cert)];
+        let n = actions[0].payload_cbor.len();
+        let input = serde_cbor::to_vec(&actions).unwrap();
+        let width = std::mem::size_of::<oasis7_runtime::WorldEvent>().max(256);
+        let limits = oasis7_runtime::ObserverReadLimits::default();
+        assert!(n <= limits.max_single_allocation_bytes / width);
+        World::validate_offline_cbor_budget(&input, limits).unwrap();
+        let point = successor_with_inputs(&archive, &first, Change::None, actions);
+        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let q = Query {
+            actions: 1,
+            per_payload: n,
+            total_payload: n,
+            ..query(&cert, &memory)
+        };
+        let found = lookup(&archive, &point, q).unwrap_or_else(|error| {
+            panic!(
+                "input={} payload={n} WorldEvent={width}: {error:?}",
+                input.len()
+            )
+        });
+        assert_eq!((found.action_index, found.node_action_id), (0, 13));
+        drop(found);
+        for limited in [
+            Query {
+                per_payload: n - 1,
+                ..q
+            },
+            Query {
+                total_payload: n - 1,
+                ..q
+            },
+        ] {
+            assert!(matches!(lookup(&archive, &point, limited),
+                Err(FormalReadError::HistoryUnavailable(message)) if message.contains("action count or payload limit")));
+        }
+        assert_eq!(memory.used(), 0);
+    }
+
+    #[test]
     fn original_input_returns_the_unique_matching_action_only_at_the_requested_cut() {
         let (archive, first) = initial();
         let cert = certificate();
@@ -674,7 +722,11 @@ mod original {
     fn original_input_rejects_resigned_inconsistent_action_roots_and_role_references() {
         let cert = certificate();
         let memory = MemoryBudget::new(256 << 20, 0).unwrap();
-        for change in [Change::WrongActionRoot, Change::WrongOriginalReferences] {
+        for change in [
+            Change::WrongActionRoot,
+            Change::WrongOriginalReferences,
+            Change::WrongOriginalVersion,
+        ] {
             let (archive, first) = initial();
             let point = successor_with_inputs(&archive, &first, change, vec![action(10, &cert)]);
             assert!(read(&archive, &point).is_ok());

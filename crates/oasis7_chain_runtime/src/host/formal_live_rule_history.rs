@@ -144,11 +144,12 @@ impl NativeHistoryResolver {
             deadline,
             cancelled,
             |candidate, budget| {
-                let (manifest, input) = roles::original(candidate, budget)?;
+                let (manifest, input, native) = roles::original(candidate, budget)?;
                 let result = original_input::lookup(
                     candidate,
                     manifest,
                     input,
+                    native,
                     &self.release,
                     &query,
                     || budget.check(),
