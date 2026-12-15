@@ -103,6 +103,35 @@ fn catalog_root(
     })
 }
 
+fn decode_original<T: serde::Serialize>(
+    raw: &ReservedValue<Vec<u8>>,
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    maximum: usize,
+    build: fn(&mut DecodeFrame<'_, '_>, CborSpan) -> DecodeResult<T>,
+) -> DecodeResult<PaidValue<T>> {
+    if !raw.uses_budget(memory) || raw.reserved_bytes() < raw.capacity() {
+        return Err(DecodeError::Memory);
+    }
+    decode_budgeted_cbor_root(raw.as_slice(), memory, work, cancelled, maximum, build)
+}
+
+/// Structural result decoding only. The consumer must still validate the
+/// lookup key, signed request and receipt against its authoritative source.
+pub fn decode_paid_canonical_result_v1(
+    raw: &ReservedValue<Vec<u8>>,
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    maximum: usize,
+) -> DecodeResult<PaidValue<oasis7_client_api::legacy_world_service::CanonicalIntentResultV1>> {
+    use oasis7_client_api::action_seed::ActionSeedDecode;
+    decode_original(raw, memory, work, cancelled, maximum, |frame, span| {
+        ActionSeedDecode::read_in_frame(frame, span, 0)
+    })
+}
+
 /// Structural qualification only. Keep the original and typed envelope charged
 /// to one pool. This does not authenticate the sender or activate ingress.
 pub fn decode_paid_consensus_catalog_v1(
@@ -112,17 +141,7 @@ pub fn decode_paid_consensus_catalog_v1(
     cancelled: &mut dyn FnMut() -> bool,
     maximum: usize,
 ) -> DecodeResult<PaidValue<ConsensusActionPayloadEnvelope>> {
-    if !raw.uses_budget(memory) || raw.reserved_bytes() < raw.capacity() {
-        return Err(DecodeError::Memory);
-    }
-    decode_budgeted_cbor_root(
-        raw.as_slice(),
-        memory,
-        work,
-        cancelled,
-        maximum,
-        catalog_root,
-    )
+    decode_original(raw, memory, work, cancelled, maximum, catalog_root)
 }
 
 /// Dark #8337: qualify an ordered batch without switching ingress. The caller
@@ -184,17 +203,7 @@ pub fn decode_paid_runtime_consensus_payload_v1(
     cancelled: &mut dyn FnMut() -> bool,
     maximum: usize,
 ) -> DecodeResult<PaidValue<ConsensusActionPayloadEnvelope>> {
-    if !raw.uses_budget(memory) || raw.reserved_bytes() < raw.capacity() {
-        return Err(DecodeError::Memory);
-    }
-    decode_budgeted_cbor_root(
-        raw.as_slice(),
-        memory,
-        work,
-        cancelled,
-        maximum,
-        runtime_root,
-    )
+    decode_original(raw, memory, work, cancelled, maximum, runtime_root)
 }
 
 #[cfg(test)]
