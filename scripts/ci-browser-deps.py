@@ -32,11 +32,11 @@ from ci_process_runner import run
 ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / 'scripts/ci-browser-tools'
 VIEWER_IMAGE = Path('/opt/oasis7-viewer-browser')
-AGENT_VERSION = '0.45.0'
+AGENT_VERSION = '0.43.0'
 AGENT_PLATFORM_PACKAGE = '@agent-browser/cli-linux-x64-gnu'
-PLAYWRIGHT_VERSION = '1.66.0'
+PLAYWRIGHT_VERSION = '1.62.1'
 CHROME_VERSION = '158.0.8127.36'
-SHELL_VERSION = '160.0.8195.19'
+SHELL_VERSION = '151.0.7922.34'
 DOWNLOAD_BUDGET = 180
 MAX_CACHE_BYTES = 256 * 1024 ** 2
 ARCHIVES = {
