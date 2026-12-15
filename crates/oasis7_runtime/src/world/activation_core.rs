@@ -69,7 +69,8 @@ pub(super) fn sha256<C: FnMut() -> bool>(
 ) -> Result<RuleHashV1> {
     let mut digest = Sha256::new();
     for chunk in bytes.chunks(8192) {
-        ctx.charge_work(1, chunk.len() as u64)?;
+        let bytes = chunk.len() as u64;
+        ctx.charge_work(1 + bytes.div_ceil(64), bytes)?;
         digest.update(chunk);
     }
     Ok(digest.finalize().into())
@@ -224,6 +225,7 @@ pub(super) fn decode<C: FnMut() -> bool>(
             || ![key.1, key.2, key.3, key.4].into_iter().all(id)
             || migration.from_schema_version == 0
             || migration.to_schema_version == 0
+            || migration.from_schema_version == migration.to_schema_version
             || migration.output_limit_bytes == 0
             || previous.is_some_and(|last| last >= key)
         {

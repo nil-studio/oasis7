@@ -198,6 +198,15 @@ fn activation_sets_have_strict_complete_keys() {
         Err(Invalid("invalid activation migration set"))
     ));
     f.core.migrations.truncate(1);
+    // Every call re-encodes the core and recomputes the activation ID.
+    let forward = f.check().unwrap().activation_id;
+    f.core.migrations[0].to_schema_version = 1;
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("invalid activation migration set"))
+    ));
+    f.core.migrations[0].from_schema_version = 2;
+    assert_ne!(forward, f.check().unwrap().activation_id);
     f.core.migrations[0].output_limit_bytes = 0;
     assert!(f.check().is_err());
     f.core.migrations.clear();
@@ -329,9 +338,31 @@ fn artifact_evidence_requires_every_exact_binary_manifest_and_real_signature() {
     identity.source_hash = "ab".repeat(32);
     f.core.artifact_identities[0].artifact_identity_hash =
         material::identity_hash(identity).unwrap();
-    assert!(matches!(f.check(), Err(StageError::World(_))));
+    f.before
+        .module_registry
+        .records
+        .get_mut(&key)
+        .unwrap()
+        .manifest
+        .artifact_identity = Some(identity.clone());
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("historical artifact signature mismatch"))
+    ));
     let mut f = fixture(true);
     f.after
+        .module_registry
+        .records
+        .get_mut(&key)
+        .unwrap()
+        .manifest
+        .name
+        .push('!');
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("module changed without approval"))
+    ));
+    f.before
         .module_registry
         .records
         .get_mut(&key)
@@ -439,5 +470,66 @@ fn evidence_checks_reject_budget_exhaustion_and_last_check_cancellation() {
         });
         assert!(matches!(failure, Err(StageError::Control(_))));
         assert_eq!(remaining, 0);
+    });
+}
+
+#[test]
+fn activation_disallows_module_changes_requiring_unbounded_world_scans() {
+    use serde_json::json;
+    let mut manifest = crate::Manifest::default();
+    for value in [
+        json!({"activate":[{"module_id":crate::M1_STORAGE_POWER_MODULE_ID,"version":crate::M1_STORAGE_POWER_MODULE_VERSION}]}),
+        json!({"upgrade":[{"to_version":"0.2.0"}]}),
+        json!({"register":[{}]}),
+        json!({"deactivate":[{}]}),
+        json!({"future":[]}),
+        json!({"activate":null}),
+    ] {
+        manifest.content = json!({"module_changes":value});
+        assert!(governance::strip_empty_changes(&manifest).is_err());
+    }
+    manifest.content = json!({"module_changes":null});
+    assert!(!governance::strip_empty_changes(&manifest).unwrap());
+    manifest.content =
+        json!({"module_changes":{"activate":[],"deactivate":[],"register":[],"upgrade":[]}});
+    assert!(governance::strip_empty_changes(&manifest).unwrap());
+}
+
+#[test]
+fn activation_requires_bounded_preexisting_module_evidence() {
+    let mut f = fixture(true);
+    f.before.module_registry.records.clear();
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("historical module unavailable"))
+    ));
+    let mut f = fixture(true);
+    let wasm_key = hex::encode(f.core.artifact_identities[0].wasm_hash.0);
+    f.before.module_artifact_bytes.clear();
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("historical artifact unavailable"))
+    ));
+    for n in [WASM.len(), 1 << 20] {
+        f.before
+            .module_artifact_bytes
+            .insert(wasm_key.clone(), std::sync::Arc::from(vec![0; n]));
+        assert!(matches!(
+            f.check(),
+            Err(Invalid("incorrect module or artifact bytes"))
+        ));
+    }
+    let f = fixture(true);
+    f.with(|input| {
+        let mut limits = Limits {
+            total_wasm_bytes: 2 * WASM.len() - 1,
+            ..LIMITS
+        };
+        assert!(matches!(
+            bounded(input, limits, || false),
+            Err(Invalid("cumulative module byte limit"))
+        ));
+        limits.total_wasm_bytes += 1;
+        bounded(input, limits, || false).unwrap();
     });
 }

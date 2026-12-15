@@ -39,6 +39,7 @@ pub(super) struct Limits {
     pub core_bytes: usize,
     pub receipt_bytes: usize,
     pub total_manifest_bytes: u64,
+    /// Sum of all reads in both historical Worlds.
     pub total_wasm_bytes: usize,
     pub plan: RuleWireBoundsV1,
 }
@@ -123,4 +124,16 @@ fn manifest_hash<T: Serialize, C: FnMut() -> bool>(
         JsonHashWorkErrorV1::Codec(_) => Invalid("manifest hash encoding"),
     })?;
     Ok(Hash32::hex(&digest)?.0)
+}
+
+// Reuse the same bounded BTree path and comparison accounting as historical
+// certificate verification. Admission failures retain their original cause.
+fn lookup<C: FnMut() -> bool>(
+    ctx: &mut ControlPageContext<'_, C>,
+    entries: usize,
+    key_bytes: usize,
+) -> Result<()> {
+    let mut work = FinalityAdmission::paid(ctx)?;
+    let result = work.lookup(entries, key_bytes);
+    work.finish(result)
 }
