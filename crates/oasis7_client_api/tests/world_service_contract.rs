@@ -812,3 +812,12 @@ fn terminal_authority_rejects_nested_unknown_fields_without_changing_legacy_read
 
 #[path = "support/world_service_terminal_contract.rs"]
 mod terminal_current_contract;
+
+#[path = "chain_pos_defaults_tests.rs"]
+mod chain_pos_defaults_tests;
+#[path = "provider_compatibility.rs"]
+mod provider_compatibility;
+#[path = "runtime_seed_seam_contract.rs"]
+mod runtime_seed_seam_contract;
+#[path = "signing_compatibility.rs"]
+mod signing_compatibility;
