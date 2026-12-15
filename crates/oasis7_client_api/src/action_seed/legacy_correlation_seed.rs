@@ -1114,3 +1114,31 @@ decode_struct!(
         genesis_digest: ("genesis_digest", String, required),
     }
 );
+
+// Source: crates/oasis7_client_api/src/world_service_wire.rs :: WorldServicePayloadV1
+decode_enum!(crate::legacy_world_service::WorldServicePayloadV1, roundtrip_world_service_payload_v1, adjacent, "kind", "payload", {
+    "game_starter_claim" => GameStarterClaim (crate::world_service::SignedReadRequest<oasis7_agent_api::game::GameStarterClaimV1>),
+    "game_participant_register" => GameParticipantRegister {
+        owner: (
+            "owner",
+            crate::world_service::SignedReadRequest<oasis7_agent_api::game::GameParticipantRegisterV1>,
+            required
+        ),
+        admission: (
+            "admission",
+            crate::world_service::SignedReadRequest<oasis7_agent_api::game::GameParticipantAdmissionV1>,
+            required
+        ),
+    },
+    "gameplay_json" => GameplayJson (Vec<u8>),
+    "agent_chat" => AgentChat (oasis7_proto::viewer::AgentChatRequest),
+    "safe_alternative" => SafeAlternative (crate::world_service::SignedReadRequest<crate::safe_alternative::SafeAlternativeCommandV1>),
+    "cognition" => Cognition (crate::world_service::SignedReadRequest<crate::world_service_wire::CognitionIntentV1>),
+    "feedback_ack" => FeedbackAck (crate::world_service::SignedReadRequest<crate::world_service_wire::FeedbackAckIntentV1>),
+    "delegation" => Delegation (crate::world_service::SignedReadRequest<crate::world_service_wire::AgentSignerDelegationChangeV1>),
+    "scheduler" => Scheduler (crate::world_service::SignedReadRequest<crate::legacy_world_service::SchedulerIntentV1>),
+    "game_task_create" => GameTaskCreate (crate::world_service::SignedReadRequest<oasis7_agent_api::game::GameTaskCreateV1>),
+    "game_goal_publish" => GameGoalPublish (crate::world_service::SignedReadRequest<oasis7_agent_api::game::GameGoalPublishV1>),
+    "game_executor_control" => GameExecutorControl (crate::world_service::SignedReadRequest<oasis7_agent_api::game::GameExecutorControlV1>),
+    "game_native_delegation" => GameNativeDelegation (crate::world_service::SignedReadRequest<oasis7_agent_api::game::GameNativeDelegationControlV1>),
+});

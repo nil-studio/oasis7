@@ -9,6 +9,10 @@ const SAFE_OWNER: &str = "crates/oasis7_client_api/src/safe_alternative.rs";
 
 fn owner_path(path: &str) -> String {
     path.replace(
+        "oasis7_client_api::world_service_wire::WorldServicePayloadV1",
+        "crate::world_service_wire::WorldServicePayloadV1",
+    )
+    .replace(
         "oasis7_client_api::world_service_wire::SchedulerIntentV1",
         "crate::world_service_wire::SchedulerIntentV1",
     )
@@ -117,6 +121,37 @@ fn specialize_scheduler(model: &mut Model) -> Result<(), String> {
     Ok(())
 }
 
+// Only specialize the legacy alias. The default task profile keeps its
+// unsupported variants and must not inherit a legacy decoder.
+fn specialize_legacy_payload(model: &mut Model) -> Result<(), String> {
+    let Some((_, Decl::Enum(payload))) = model.types.get_mut("WorldServicePayloadV1") else {
+        return Err("missing service payload declaration".into());
+    };
+    if payload.generics.to_token_stream().to_string()
+        != "< C = UnsupportedWireVariant , S = TaskSchedulerIntentV1 >"
+        || payload.generics.where_clause.is_some()
+        || payload.variants.len() != 13
+    {
+        return Err("service payload declaration changed".into());
+    }
+    let operation = bindings::Graph::legacy_scheduler_operation();
+    for variant in &mut payload.variants {
+        for field in &mut variant.fields {
+            // The signed branch audit verifies both concrete instances
+            // against the payload alias before these substitutions.
+            match field.ty.to_token_stream().to_string().as_str() {
+                "C" => field.ty = syn::parse_quote!(oasis7_proto::viewer::AgentChatRequest),
+                "SignedReadRequest < S >" => {
+                    field.ty = syn::parse_quote!(SignedReadRequest<SchedulerIntentV1<#operation>>);
+                }
+                _ => {}
+            }
+        }
+    }
+    payload.generics = syn::Generics::default();
+    Ok(())
+}
+
 pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
     let mut model = Model::load(root)?;
     // Restrict extra inventory to the exact Viewer declarations consumed by
@@ -197,6 +232,7 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
     }
     model.graph.verify_legacy_signed_leaf_instances()?;
     specialize_scheduler(&mut model)?;
+    specialize_legacy_payload(&mut model)?;
     let mut closure = model.closure_from(&[
         "SignedReadRequest",
         "SubmitIntentRequest",
@@ -286,10 +322,12 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
     }
     closure.insert("SchedulerOperationV1".into());
     closure.insert("SchedulerIntentV1".into());
+    closure.insert("WorldServicePayloadV1".into());
     let mut identities = BTreeSet::new();
     for name in &closure {
         let (file, decl) = &model.types[name];
         let signed_leaf = [
+            "WorldServicePayloadV1",
             "SchedulerIntentV1",
             "SchedulerOperationV1",
             "AgentSignerDelegationChangeV1",
@@ -414,6 +452,16 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             (
                 Site::Enum(name),
                 Attrs {
+                    rename_all: Some("snake_case".into()),
+                    ..Attrs::default()
+                },
+            )
+        } else if name == "WorldServicePayloadV1" {
+            (
+                Site::Enum(name),
+                Attrs {
+                    tag: Some("kind".into()),
+                    content: Some("payload".into()),
                     rename_all: Some("snake_case".into()),
                     ..Attrs::default()
                 },
@@ -677,6 +725,13 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
     let source = source.replace(
         &operation,
         "crate::legacy_world_service::SchedulerOperationV1",
+    );
+    let source = source.replace(
+        "decode_enum!(crate::world_service_wire::WorldServicePayloadV1,",
+        "decode_enum!(crate::legacy_world_service::WorldServicePayloadV1,",
+    ).replace(
+        "crate::world_service_wire::SchedulerIntentV1<crate::legacy_world_service::SchedulerOperationV1>",
+        "crate::legacy_world_service::SchedulerIntentV1",
     );
     emitter::save_generated(&root.join(OUTLET), &source, check)
 }
