@@ -1,5 +1,8 @@
 //! Independent frozen legacy Scheduler corpus across both concrete envelopes.
 use super::*;
+use oasis7_client_api::consensus_action_wire::{
+    ConsensusActionPayloadBody as CatalogBody, decode_paid_native_catalog_v1,
+};
 use oasis7_client_api::legacy_world_service::WorldServicePayloadV1;
 use oasis7_client_api::world_service::{
     RequestCorrelation, SubmitIntentRequest, request_digest, signing_bytes, verify_read_request,
@@ -122,6 +125,49 @@ fn frozen_legacy_scheduler_originals_survive_both_consensus_envelopes() {
             assert_eq!(memory.used(), retained + retry.reserved_bytes());
             drop(retry);
             assert_eq!(memory.used(), retained);
+            // Continue with the producer's remaining work and original allocation.
+            // Compare both representations before releasing the typed owner.
+            let before = work.bytes_remaining;
+            let typed = decode_paid_native_catalog_v1(
+                &paid,
+                &memory,
+                &mut work,
+                &mut || false,
+                expected.len(),
+            )
+            .unwrap();
+            assert!(work.bytes_remaining < before);
+            assert!(typed.uses_budget(&memory));
+            assert_eq!(memory.used(), retained + typed.reserved_bytes());
+            let catalog = typed.value();
+            assert_eq!(catalog.version, envelope.version);
+            assert_eq!(catalog.auth, envelope.auth);
+            assert_eq!(
+                catalog.gameplay_submission_origin,
+                envelope.gameplay_submission_origin
+            );
+            match (&catalog.body, &envelope.body) {
+                (
+                    CatalogBody::WorldServiceIntent { request: actual },
+                    ConsensusActionPayloadBody::WorldServiceIntent { request: expected },
+                ) => {
+                    assert_eq!(actual, expected);
+                    let WorldServicePayloadV1::Scheduler(signed) = &actual.signed_payload else {
+                        panic!("expected typed scheduler request");
+                    };
+                    verify_read_request("scheduler", signed).unwrap();
+                }
+                (
+                    CatalogBody::RuntimeAction { action: actual },
+                    ConsensusActionPayloadBody::RuntimeAction { action: expected },
+                ) => {
+                    assert_eq!(actual, expected);
+                }
+                _ => panic!("catalog changed the scheduler envelope kind"),
+            }
+            drop(typed);
+            assert_eq!(memory.used(), retained);
+            assert_eq!(paid.as_slice(), expected);
             let decoded = decode_consensus_action_payload_envelope(paid.as_slice()).unwrap();
             assert_eq!(decoded, envelope);
             let restored: SubmitIntentRequest<WorldServicePayloadV1> = match decoded.body {
