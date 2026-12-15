@@ -387,7 +387,10 @@ fn metered_native_rejection_precedes_success_and_trap_frames() {
         .unwrap();
         let request = ModuleCallRequest {
             module_id: "native-check".into(),
-            wasm_hash: format!("{:x}", Sha256::digest(&wasm)),
+            wasm_hash: Sha256::digest(&wasm)
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect(),
             trace_id: "native-check-1".into(),
             entrypoint: "call".into(),
             input: vec![0xa0],
