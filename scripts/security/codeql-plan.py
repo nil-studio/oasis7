@@ -96,7 +96,6 @@ VENDOR_RUST_METADATA_INPUTS = {
     'vendor/if-watch-3.2.2/Cargo.toml.orig',
     'vendor/libp2p-quic-0.15.0/.gitignore',
     'vendor/libp2p-quic-0.15.0/LICENSE',
-    'vendor/libp2p-swarm-0.49.0/LICENSE',
 }
 
 VENDOR_PROVENANCE_INPUTS = {
@@ -108,7 +107,6 @@ VENDOR_PROVENANCE_INPUTS = {
     'vendor/if-watch-3.2.2/upstream-source-sha256.json',
     'vendor/libp2p-quic-0.15.0/local-patch-sha256.json',
     'vendor/libp2p-quic-0.15.0/upstream-source-sha256.json',
-    'vendor/libp2p-swarm-0.49.0/upstream-source-sha256.json',
 }
 
 RUST_TEST_FIXTURE_PATH_RE = re.compile(
@@ -277,14 +275,12 @@ MANAGED_ROOT_OR_CONFIG_INPUTS = {
     'skills-lock.json': ('python-repo',),
     'crates/oasis7_game_client/tests/fixtures/dev_test_codex.config.toml': ('rust-repo',),
     'crates/oasis7_game_client/src/operation_lifecycle_vectors.json': ('rust-repo',),
-    'crates/oasis7_formal_protocol/tests/fixtures/runtime_history/gen.bin': ('rust-repo',),
     'crates/oasis7_formal_fixture_source/tests/fixtures/runtime_history/gen.bin': ('rust-repo',),
     'crates/oasis7_formal_protocol/tests/fixtures/runtime_history/some-zero.bin': ('rust-repo',),
     # Frozen historical guest and its provenance are exact validation inputs.
     'crates/oasis7_runtime/tests/fixtures/action_legacy_guest_v1/m1.rule.transfer.wasm': ('rust-repo',),
     'crates/oasis7_runtime/tests/fixtures/action_legacy_guest_v1/provenance.json': ('rust-repo', 'python-repo'),
     'crates/oasis7_runtime/tests/fixtures/action_legacy_guest_v1/wasm-fixtures-manifest.json': ('rust-repo', 'python-repo'),
-    'crates/oasis7_viewer_runtime/tests/fixtures/signed_read_bootstrap.json': ('rust-repo', 'javascript-repo'),
     'crates/oasis7_world_projection/fixtures/SOURCE': ('rust-repo',),
     'crates/oasis7_world_projection/fixtures/public.json': ('rust-repo',),
     'crates/oasis7_world_projection/fixtures/response.json': ('rust-repo',),
@@ -562,8 +558,6 @@ def _classify_path(
         # and capability smoke. Adjacent JSON stays unregistered.
         add('actions-repo', path)
         add('python-repo', path)
-    elif path == 'crates/oasis7/scripts/world-service-conformance-runtime.Dockerfile':
-        add('actions-repo', path)
     elif path == '.github/dependabot.yml':
         # GitHub dependency-update data, also parsed by the Python coverage
         # guard. It is not executable Actions YAML.
