@@ -72,17 +72,32 @@ fn buffer<T>(count: usize) -> Result<Vec<T>, PortError> {
 
 struct InputWriter {
     bytes: Vec<u8>,
-    limit: u64,
+    limit: usize,
 }
 
 impl io::Write for InputWriter {
     fn write(&mut self, input: &[u8]) -> io::Result<usize> {
-        if input.len() as u64 > self.limit - self.bytes.len() as u64 {
-            return Err(io::ErrorKind::WriteZero.into());
+        let len = self.bytes.len();
+        let needed = len
+            .checked_add(input.len())
+            .filter(|&n| n <= self.limit)
+            .ok_or(io::ErrorKind::WriteZero)?;
+        let capacity = self.bytes.capacity();
+        if needed > capacity {
+            // Grow on demand. Vec::try_reserve may retain more than the
+            // effective input bound even when the encoded bytes fit.
+            let target = capacity
+                .saturating_mul(2)
+                .max(8)
+                .max(needed)
+                .min(self.limit);
+            self.bytes
+                .try_reserve_exact(target - len)
+                .map_err(|_| io::ErrorKind::OutOfMemory)?;
+            if self.bytes.capacity() > self.limit {
+                return Err(io::ErrorKind::OutOfMemory.into());
+            }
         }
-        self.bytes
-            .try_reserve(input.len())
-            .map_err(|_| io::ErrorKind::OutOfMemory)?;
         self.bytes.extend_from_slice(input);
         Ok(input.len())
     }
@@ -254,6 +269,8 @@ impl<'a> SerialCallSite<'a> {
 
     /// Use the host's bounded streaming context for both outer encodings.
     /// Count the full canonical request without copying its WASM byte array.
+    /// Retained input capacity is bounded by effective.input_bytes. The host
+    /// must still admit overlapping allocations during growth and other scratch.
     pub fn prepare<A, C>(
         &self,
         batch: BatchRange,
@@ -270,7 +287,7 @@ impl<'a> SerialCallSite<'a> {
         let input = self.input(batch, inputs, rows, cancellation)?;
         let mut writer = InputWriter {
             bytes: Vec::new(),
-            limit: self.effective.input_bytes,
+            limit: usize::try_from(self.effective.input_bytes).unwrap_or(usize::MAX),
         };
         stream_canonical_cbor_v1(&input, context, &mut writer).map_err(stream_error)?;
         let request = ModuleCallRequest {

@@ -266,7 +266,10 @@ fn refuses_invalid_shapes_and_enforces_effective_limits_before_handoff() {
         ..LIMITS
     };
     site.effective = &exact;
-    assert!(prepare(&site, BATCH, INPUTS, 4).is_ok());
+    let bounded = prepare(&site, BATCH, INPUTS, 4).unwrap();
+    assert_eq!(bounded.request().input, call.request().input);
+    assert_eq!(bounded.request_bytes(), call.request_bytes());
+    assert_eq!(bounded.request().input.capacity() as u64, exact.input_bytes);
     for tight in [
         RuleBatchLimitsV1 {
             input_bytes: exact.input_bytes - 1,
@@ -324,4 +327,50 @@ fn budgets_the_complete_sdk_output_before_preparing_the_request() {
     let raw = sdk_output(&call.request().trace_id, 1);
     assert_eq!(raw.len(), 174);
     assert!(call.into_columns(&raw, &mut Checks(6)).is_ok());
+}
+
+#[test]
+fn serial_input_writer_caps_fragmented_growth_before_handoff() {
+    use std::io::Write;
+    for limit in [0, 1, 7, 8, 9, 23, 63, 65, 513, 1025] {
+        let mut writer = InputWriter {
+            bytes: Vec::new(),
+            limit,
+        };
+        assert_eq!(writer.write(&[]).unwrap(), 0);
+        assert_eq!(writer.bytes.capacity(), 0);
+        for i in 0..limit {
+            writer.write_all(&[i as u8]).unwrap();
+            assert!(writer.bytes.capacity() <= limit);
+        }
+        assert_eq!(writer.write(&[]).unwrap(), 0);
+        assert_eq!(
+            writer.write(&[1]).unwrap_err().kind(),
+            io::ErrorKind::WriteZero
+        );
+        assert_eq!(writer.bytes.len(), limit);
+        assert!(writer.bytes.iter().enumerate().all(|(i, b)| *b == i as u8));
+    }
+}
+
+#[test]
+fn serial_input_writer_checks_whole_chunks_and_allocates_on_demand() {
+    use std::io::Write;
+    let mut writer = InputWriter {
+        bytes: Vec::new(),
+        limit: usize::MAX,
+    };
+    writer.write_all(&[7; 13]).unwrap();
+    assert!(writer.bytes.capacity() < 31);
+    writer.limit = 31;
+    let before = writer.bytes.capacity();
+    assert_eq!(
+        writer.write(&[8; 19]).unwrap_err().kind(),
+        io::ErrorKind::WriteZero
+    );
+    assert_eq!(writer.bytes.capacity(), before);
+    assert_eq!(writer.bytes, [7; 13]);
+    writer.write_all(&[9; 18]).unwrap();
+    assert_eq!(&writer.bytes[13..], &[9; 18]);
+    assert_eq!(writer.bytes.capacity(), 31);
 }
