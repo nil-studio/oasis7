@@ -238,8 +238,7 @@ fn fixture(endpoint: String) -> (Directory, IdentityClientConfig, PathBuf, GameT
         state_directory: root.0.join("identity"),
         test_loopback: true,
     };
-    IdentityClient::initialize(&identity, PASSWORD).unwrap();
-    let store = IdentityStore::open(&identity.state_directory, PASSWORD).unwrap();
+    let store = IdentityStore::create(&identity.state_directory, PASSWORD).unwrap();
     let scope = blake3::hash(
         serde_json::to_string(&(
             &identity.endpoint,
@@ -260,12 +259,56 @@ fn fixture(endpoint: String) -> (Directory, IdentityClientConfig, PathBuf, GameT
             &json!({"account_id":"account","cookie":"__Host-oasis7_sid=synthetic"}),
         )
         .unwrap();
+    static EXECUTOR_TEMPLATE: std::sync::OnceLock<(Vec<u8>, Vec<u8>, String)> =
+        std::sync::OnceLock::new();
+    let (verifier, envelope, public) = EXECUTOR_TEMPLATE
+        .get_or_init(|| {
+            let mut seed_rnd = [0u8; 16];
+            getrandom::fill(&mut seed_rnd).unwrap();
+            let seed_dir = Directory(
+                std::env::temp_dir()
+                    .canonicalize()
+                    .unwrap()
+                    .join(format!("executor-gateway-seed-{}", hex::encode(seed_rnd))),
+            );
+            std::fs::create_dir(&seed_dir.0).unwrap();
+            let seed_vault = seed_dir.0.join("executor");
+            let executor = ExecutorControlStore::create(&seed_vault, PASSWORD).unwrap();
+            let public = hex::encode(
+                SigningKey::from_bytes(executor.executor_seed())
+                    .verifying_key()
+                    .to_bytes(),
+            );
+            let dir = oasis7_client_storage::private_storage::open_root(&seed_vault).unwrap();
+            let verifier =
+                oasis7_client_storage::private_storage::read_private(&dir, ".key-verifier-v1", 256)
+                    .unwrap();
+            let envelope = oasis7_client_storage::private_storage::read_private(
+                &dir,
+                "executor-control.encrypted-v1",
+                4096,
+            )
+            .unwrap();
+            (verifier, envelope, public)
+        })
+        .clone();
     let vault = root.0.join("executor");
-    let executor = ExecutorControlStore::create(&vault, PASSWORD).unwrap();
-    let public = hex::encode(
-        SigningKey::from_bytes(executor.executor_seed())
-            .verifying_key()
-            .to_bytes(),
+    let vault_dir = oasis7_client_storage::private_storage::open_root(&vault).unwrap();
+    assert!(
+        oasis7_client_storage::private_storage::publish_immutable(
+            &vault_dir,
+            ".key-verifier-v1",
+            &verifier,
+        )
+        .unwrap()
+    );
+    assert!(
+        oasis7_client_storage::private_storage::publish_immutable(
+            &vault_dir,
+            "executor-control.encrypted-v1",
+            &envelope,
+        )
+        .unwrap()
     );
     let fence = GameTaskFenceV1 {
         world_id: "world".into(),

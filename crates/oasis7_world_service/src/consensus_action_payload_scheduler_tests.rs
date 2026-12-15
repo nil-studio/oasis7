@@ -188,12 +188,41 @@ fn frozen_legacy_scheduler_originals_survive_both_consensus_envelopes() {
                         ))
                     ));
                     assert_eq!(memory.used(), baseline);
+                    // Occupy every unreserved byte. The conversion must not
+                    // borrow against either original or fall back to JSON.
+                    let blocker = memory
+                        .reserve(
+                            maximum - baseline,
+                            oasis7_proto::memory_budget::MemoryClass::Ordinary,
+                        )
+                        .unwrap();
+                    assert!(matches!(
+                        convert_paid_runtime_intent_v1(
+                            &typed,
+                            &memory,
+                            &mut allowance(),
+                            &mut || false,
+                            maximum
+                        ),
+                        Err(RuntimeIntentConversionError::Encode(
+                            CanonicalCborStreamError::ResourceLimited(_)
+                        ))
+                    ));
+                    assert_eq!(memory.used(), maximum);
+                    assert_eq!(actual, expected);
+                    drop(blocker);
+                    assert_eq!(memory.used(), baseline);
+                    // Retry against the same owners after pressure clears.
                     let start = work.bytes_remaining;
+                    let mut polls = 0usize;
                     let converted = convert_paid_runtime_intent_v1(
                         &typed,
                         &memory,
                         &mut work,
-                        &mut || false,
+                        &mut || {
+                            polls += 1;
+                            false
+                        },
                         maximum,
                     )
                     .unwrap();
@@ -208,6 +237,28 @@ fn frozen_legacy_scheduler_originals_survive_both_consensus_envelopes() {
                     verify_read_request("scheduler", signed).unwrap();
                     drop(converted);
                     assert_eq!(memory.used(), baseline);
+                    // Replay up to the final cancellation check without pinning
+                    // the verifier's poll count to a particular implementation.
+                    assert!(polls > 0);
+                    let mut replay = allowance();
+                    let mut seen = 0usize;
+                    assert!(matches!(
+                        convert_paid_runtime_intent_v1(
+                            &typed,
+                            &memory,
+                            &mut replay,
+                            &mut || {
+                                seen += 1;
+                                seen >= polls
+                            },
+                            maximum
+                        ),
+                        Err(RuntimeIntentConversionError::Decode(
+                            oasis7_proto::budgeted_cbor::DecodeError::Cancelled
+                        ))
+                    ));
+                    assert_eq!(memory.used(), baseline);
+                    assert_eq!(actual, expected);
                     let mut short = allowance();
                     short.bytes_remaining = start - work.bytes_remaining - 1;
                     assert!(matches!(
@@ -271,5 +322,73 @@ fn frozen_legacy_scheduler_originals_survive_both_consensus_envelopes() {
             drop(paid);
             assert_eq!(memory.used(), 0);
         }
+    }
+}
+
+#[test]
+fn typed_scheduler_refusal_releases_scratch_and_preserves_public_json() {
+    use oasis7_proto::budgeted_cbor::DecodeError;
+    let corpus: Value = serde_json::from_str(include_str!(
+        "../../oasis7_client_api/tests/fixtures/legacy_scheduler_baseline.json"
+    ))
+    .unwrap();
+    let record = &corpus["records"][0];
+    let valid = serde_json::to_value(SubmitIntentRequest {
+        contract_version: 1,
+        correlation: serde_json::from_value(record["correlation"].clone()).unwrap(),
+        deadline_unix_ms: None,
+        signed_payload: serde_json::from_str::<WorldServicePayloadV1>(
+            record["json"].as_str().unwrap(),
+        )
+        .unwrap(),
+    })
+    .unwrap();
+    let mut unknown = valid.clone();
+    unknown["signed_payload"]["payload"]["request"]["unexpected_field"] = Value::Bool(true);
+    let mut malformed = valid;
+    malformed["signed_payload"]["payload"]["request"]["agent_id"] = Value::Bool(false);
+
+    let maximum = 16 << 20;
+    let memory = MemoryBudget::new(maximum, 0).unwrap();
+    for request in [unknown, malformed] {
+        let envelope = ConsensusActionPayloadEnvelope::from_runtime_action(
+            runtime::Action::WorldServiceIntent { request },
+        );
+        let mut work = CanonicalCborWorkV1 {
+            visits_remaining: 100_000_000,
+            bytes_remaining: 1 << 30,
+            max_depth: 64,
+            max_map_keys: 4096,
+            max_key_bytes: 4096,
+        };
+        let raw = encode_paid_canonical_consensus_payload_v1(
+            &envelope,
+            &memory,
+            &mut work,
+            &mut || false,
+            maximum,
+        )
+        .unwrap();
+        let source =
+            decode_paid_native_catalog_v1(&raw, &memory, &mut work, &mut || false, maximum)
+                .unwrap();
+        let baseline = raw.reserved_bytes() + source.reserved_bytes();
+        for _ in 0..2 {
+            let before = work.bytes_remaining;
+            assert!(matches!(
+                convert_paid_runtime_intent_v1(&source, &memory, &mut work, &mut || false, maximum),
+                Err(RuntimeIntentConversionError::Decode(DecodeError::Invalid))
+            ));
+            assert!(work.bytes_remaining < before);
+            assert_eq!(memory.used(), baseline);
+            assert_eq!(
+                oasis7_wasm_abi::encode_canonical_cbor(source.value()).unwrap(),
+                raw.as_slice()
+            );
+        }
+        drop(source);
+        assert_eq!(memory.used(), raw.reserved_bytes());
+        drop(raw);
+        assert_eq!(memory.used(), 0);
     }
 }

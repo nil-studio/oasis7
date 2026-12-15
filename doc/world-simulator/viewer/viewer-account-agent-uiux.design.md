@@ -103,95 +103,81 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 ## 6. 字段、动作与具体表面
 
+> **本节各条款共同边界（适用于下方全部 `R-AUTH-*` / `R-AGENT-*` 条款，免逐条重复）：**
+> - **字段/动作/状态来源：** 派生证据 `coverage-catalog.json` 中同 ID 保留精确源码控件、member 表达式、条件与 imperative 证据；这些是静态消费者，不是后端 DTO 全枚举。
+> - **未画状态与未证明范围：** 每个未画状态仍保留 `text_spec_only`，仅展示所列窗体/状态示例，其余源码组合与运行时行为均未在本文验证，不推定全部组合已覆盖。
+
 <a id="r-auth-01"></a>
 ### R-AUTH-01 Passkey 免邮箱注册
 
 - 固定来源：[viewer_passkey_account_module.js:438–446](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_passkey_account_module.js#L438-L446)。
 - 实现/条件：`conditional_current`；registration_enabled 与 passkey.available；创建账号不等于世界准入。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/account-agent/01-account.svg#entry)；精确区域 `entry`。
   - account-entry：字段 无输入；动作 create passkey account；existing passkey login；状态规范 registration closed；passkey unavailable；signed out。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 <a id="r-auth-02"></a>
 ### R-AUTH-02 Passkey 登录
 
 - 固定来源：[viewer_passkey_account_module.js:447–454](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_passkey_account_module.js#L447-L454)。
 - 实现/条件：`conditional_current`；用户显式点击启动认证；已登记凭证与当前 session 分开。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/account-agent/01-account.svg#entry)；精确区域 `entry`。
   - account-entry：字段 无输入；动作 create passkey account；existing passkey login；状态规范 registration closed；passkey unavailable；signed out。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 <a id="r-auth-03"></a>
 ### R-AUTH-03 世界进入与显式接管
 
 - 固定来源：[viewer_passkey_account_module.js:460–469](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_passkey_account_module.js#L460-L469)。
 - 实现/条件：`conditional_current`；已登录账号；control_elsewhere 时保留原控制或按 expected epoch 明确接管。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/account-agent/01-account.svg#world)；精确区域 `world`。
   - account-world：字段 expected epoch；动作 enter world；explicit takeover；retain previous control；状态规范 signed in not admitted；control elsewhere；control pending。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 <a id="r-auth-04"></a>
 ### R-AUTH-04 凭证列表、移除与备用通行密钥
 
 - 固定来源：[viewer_passkey_account_module.js:470–487](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_passkey_account_module.js#L470-L487)。
 - 实现/条件：`conditional_current`；列表失败局部重试；凭证不等于设备会话；安全操作由当前 authority 验证。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/account-agent/01-account.svg#management)；精确区域 `management`。
   - account-management：字段 credential label；session current/device；动作 add passkey；remove credential；revoke other/current session；logout；retry independent lists；状态规范 signed in；list failure；last credential protected；reauth required。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 <a id="r-auth-05"></a>
 ### R-AUTH-05 会话列表、单会话撤销和退出
 
 - 固定来源：[viewer_passkey_account_module.js:488–501](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_passkey_account_module.js#L488-L501)。
 - 实现/条件：`conditional_current`；session.current 与其他会话区分；失效时清除私有上下文和导入 signer。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/account-agent/01-account.svg#management)；精确区域 `management`。
   - account-management：字段 credential label；session current/device；动作 add passkey；remove credential；revoke other/current session；logout；retry independent lists；状态规范 signed in；list failure；last credential protected；reauth required。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 <a id="r-auth-06"></a>
 ### R-AUTH-06 未知认证原操作只读核对
 
 - 固定来源：[viewer_passkey_account_module.js:405–437](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_passkey_account_module.js#L405-L437)。
 - 实现/条件：`conditional_current`；operation_pending 保留 operation ID；核对原操作而非新建账号/替换候选。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/account-agent/02-recovery.svg#original)；精确区域 `original`。
   - account-original：字段 operation ID；动作 refresh session；lookup original；状态规范 pending；committed requires fresh authentication；cancelled/expired/exhausted。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 <a id="r-auth-07"></a>
 ### R-AUTH-07 导入 Ed25519 账号密钥登录、绑定及确认
@@ -201,23 +187,18 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[viewer_imported_key.js:49–73](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_imported_key.js#L49-L73)。
 - 实现/条件：`conditional_current`；native_key capability；公钥和私钥种子在显式点击后导入，原输入清空，只在页内存签名，不是钱包密钥。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/account-agent/01-account.svg#import)；精确区域 `import`。
   - account-import：字段 public key 64 hex；private seed password 64 hex；动作 login existing key；bind key when signed in；load key for security confirmation；状态规范 invalid；mismatch；unsupported；conflict。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 <a id="r-auth-08"></a>
 ### R-AUTH-08 邮箱登录、绑定/替换与首个 Passkey 升级
 
 - 固定来源：[viewer_account_email_recovery.js:1–52](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_account_email_recovery.js#L1-L52)。
 - 实现/条件：`conditional_current`；email capability；OTP 按指定用途；账号/邮箱/通行密钥状态分开。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -226,15 +207,12 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
   - [具体frame](assets/ui-ux/full-function/account-agent/02-recovery.svg#code)；精确区域 `code`。
   - email-address：字段 email；动作 send operation OTP；状态规范 login_address；binding_address。规范并非全部已画状态。
   - email-code：字段 OTP max6 numeric；动作 confirm operation；状态规范 login_code；binding_code；upgrade_code。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 <a id="r-auth-09"></a>
 ### R-AUTH-09 固定候选恢复申请、查询、批准/取消及完成
 
 - 固定来源：[viewer_account_email_recovery.js:17–87](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_account_email_recovery.js#L17-L87)。
 - 实现/条件：`conditional_current`；email_recovery capability；原绑定邮箱资格、候选 digest、等待/到期时间；完成再验证邮箱与候选。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -249,30 +227,24 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
   - recovery-candidate：字段 无输入；动作 create fixed candidate；状态规范 recovery_candidate。规范并非全部已画状态。
   - recovery-status：字段 request ID；state；not_before；expires_at；candidate digest；动作 refresh；cancel fixed candidate；authenticated approve；signed-out completion OTP；状态规范 waiting；approved；cancelled；completed；unknown label。规范并非全部已画状态。
   - recovery-complete：字段 OTP；candidate passkey ceremony；动作 verify email and candidate；close flow；状态规范 completion_code。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 <a id="r-auth-10"></a>
 ### R-AUTH-10 能力探测与 legacy 404 回退
 
 - 固定来源：[viewer_passkey_account_surface.jsx:1–56](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_passkey_account_surface.jsx#L1-L56)。
 - 实现/条件：`conditional_current`；仅 HTTP 404 回退 legacyForm；其他错误保持能力检查失败。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/account-agent/01-account.svg#capability)；精确区域 `capability`。
   - account-capability：字段 无输入；动作 404 only: legacy form；状态规范 loading；404 legacy；other failure。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 <a id="r-auth-11"></a>
 ### R-AUTH-11 Legacy 托管邮箱登录表单
 
 - 固定来源：[viewer_app.jsx:613–705](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L613-L705)。
 - 实现/条件：`conditional_current`；仅既有兼容部署；不是普通入口唯一默认。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -281,7 +253,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
   - [具体frame](assets/ui-ux/full-function/account-agent/07-legacy-session.svg#legacy-code)；精确区域 `legacy-code`。
   - legacy-address：字段 email autocomplete=email；动作 request login code；状态规范 HTTP404 only；startInFlight；retry_after。规范并非全部已画状态。
   - legacy-code：字段 challenge；masked target；delivery；existing/new；code autocomplete off；动作 sign in and acquire player session；状态规范 completeInFlight；issueInFlight；error。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 <a id="r-auth-12"></a>
 ### R-AUTH-12 登录强制 gate 与焦点隔离
@@ -291,8 +262,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[viewer_app.jsx:706–808](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L706-L808)。
 - 实现/条件：`conditional_current`；hosted public join 需要登录时；背景不可交互，登录与世界进入分阶段。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -301,44 +270,35 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
   - [具体frame](assets/ui-ux/full-function/account-agent/10-entry-gate-focus.svg#gate-world-pending)；精确区域 `gate-world-pending`。
   - account-focus：字段 signed-in / not-signed-in gate copy；动作 Tab focus trap；restore prior focus on cleanup；状态规范 no auth + hosted_public_join；v2 surface ready autofocus。规范并非全部已画状态。
   - gate-stage：字段 signed-in flag gate title/badge/summary；动作 login or create；enter world after account login；状态规范 no auth and hosted_public_join gate；account signed in world pending；no close/escape bypass。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 <a id="r-auth-13"></a>
 ### R-AUTH-13 进入会话摘要、原资格恢复及释放
 
 - 固定来源：[viewer_app.jsx:2873–2914](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L2873-L2914)。
 - 实现/条件：`conditional_current`；showPlayerSessionSurface；session registration/control truth 分离。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/account-agent/07-legacy-session.svg#player-session)；精确区域 `player-session`。
   - player-session：字段 auth；tier；player；boundAgent；rebindNotice；动作 release player session；状态规范 missing；rebinding；recovery；nonlegacy available。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 <a id="r-auth-qa"></a>
 ### R-AUTH-QA 受限免邮箱 QA 测试登录
 
 - 固定来源：[viewer_hosted_test_login_view.jsx:1–38](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_hosted_test_login_view.jsx#L1-L38)。
 - 实现/条件：`qa_only`；显式测试 capability/适用环境；排除普通 Player 功能分母。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
 - 表示：`text_spec_only`。
   - test-login：字段 无输入；动作 explicit test login；状态规范 URL opt-in plus supported test deployment；disabled in-flight。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 <a id="r-byok-01"></a>
 ### R-BYOK-01 准备本机玩家、既有 Agent 与任务
 
 - 固定来源：[browser_byok_surface.jsx:9–157](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/browser_byok_surface.jsx#L9-L157)。
 - 实现/条件：`conditional_current`；browser game client 前置；owner mismatch 停止；unsent 保留原件；目标 UTF-8 字节上限 8192。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -347,30 +307,24 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
   - [具体frame](assets/ui-ux/full-function/account-agent/04-byok-entry.svg#original)；精确区域 `original`。
   - byok-entry：字段 goal UTF8 bytes <=8192；entry consent；canonical Agent/Task；动作 prepare missing entry；lookup original；stop preparation；reopen read-only；状态规范 needs_participant；needs_task；needs_goal；ready；pending；unsent；owner_mismatch；failed；stopped。规范并非全部已画状态。
   - byok-unsent：字段 retained original；frozen goal；动作 explicit continue same proven-unsent original；状态规范 durably unsent only；possibly sent lookup only。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 <a id="r-byok-02"></a>
 ### R-BYOK-02 核对任务与登记浏览器执行身份
 
 - 固定来源：[browser_byok_surface.jsx:158–164](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/browser_byok_surface.jsx#L158-L164)。
 - 实现/条件：`conditional_current`；先只读 inspect 再显式 takeover；核对 fence，不因保存 Key 获得游戏控制。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/account-agent/04-byok-entry.svg#executor)；精确区域 `executor`。
   - byok-executor：字段 world/owner/Agent/Task/goal/executor fence；takeover consent；动作 inspect current task；register browser executor；状态规范 fence absent；preparing；ready；other executor needs explicit switch。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 <a id="r-byok-03"></a>
 ### R-BYOK-03 浏览器 Key 保存与存储同意
 
 - 固定来源：[browser_model_connection_panel.jsx:5–88](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/browser_model_connection_panel.jsx#L5-L88)。
 - 实现/条件：`conditional_current`；当前 DeepSeek；localStorage 告知、账号隔离与 explicit consent；不自动开始。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -378,30 +332,24 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
   - [具体frame](assets/ui-ux/full-function/account-agent/05-byok-model.svg#save)；精确区域 `save`。
   - byok-key：字段 password API key；local save consent；动作 save Key；状态规范 deployment absent no collection；executor not ready；key saved not running。规范并非全部已画状态。
   - byok-storage：字段 account-scoped localStorage record；Web Lock management key；动作 save atomic record；stop retains key；forget key；状态规范 storage corrupt；storage unavailable；lock unavailable。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 <a id="r-byok-04"></a>
 ### R-BYOK-04 有限付费模型检查
 
 - 固定来源：[browser_model_connection_panel.jsx:89–95](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/browser_model_connection_panel.jsx#L89-L95)。
 - 实现/条件：`conditional_current`；hasKey 与独立 probe consent；有限两请求工具检查，不写世界。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/account-agent/05-byok-model.svg#probe)；精确区域 `probe`。
   - byok-probe：字段 billable check consent；4 calls/2048 token probe allowance；8 calls/131072 total；动作 test connection；状态规范 no key；checked；auth failure；CORS/network/protocol unknown；budget exhausted。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 <a id="r-byok-05"></a>
 ### R-BYOK-05 确认运行、停止新决策与原件查询
 
 - 固定来源：[browser_byok_surface.jsx:165–178](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/browser_byok_surface.jsx#L165-L178)。
 - 实现/条件：`conditional_current`；run consent + ready + model ready；实际 Agent/任务、预算和 phase 明确；停止不撤销已受理世界动作。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -409,60 +357,48 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
   - [具体frame](assets/ui-ux/full-function/account-agent/05-byok-model.svg#run)；精确区域 `run`。
   - byok-start：字段 actual task/goal；run consent；512 output/run call；120sec；动作 confirm start；stop new decisions；lookup originals；forget local Key；状态规范 ready + checked required；running；budget exhausted；authority changed stopped。规范并非全部已画状态。
   - byok-diagnostics：字段 safe category/stage/code/HTTP；original identity；动作 read-only reconcile；状态规范 network；timeout；storage；proof；permission；deployment；history unavailable；pending。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 <a id="r-byok-06"></a>
 ### R-BYOK-06 断开并忘记本机 Key
 
 - 固定来源：[browser_model_connection_panel.jsx:93–99](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/browser_model_connection_panel.jsx#L93-L99)。
 - 实现/条件：`conditional_current`；删除本站 Key 不撤销供应商 Key、不保证已发请求退款；删除失败不能报成功。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/account-agent/05-byok-model.svg#stop)；精确区域 `stop`。
   - byok-stop-forget：字段 无输入；动作 stop retains Key；forget site Key；状态规范 not provider revocation；not refund；not world job cancellation。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 <a id="r-byok-07"></a>
 ### R-BYOK-07 旧托管模型连接管理
 
 - 固定来源：[model_connection_panel.jsx:59–237](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/model_connection_panel.jsx#L59-L237)。
 - 实现/条件：`conditional_current`；legacy management/capability 分支；配置 preset、连接状态与执行授权分离，不宣传浏览器之外新托管能力。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/account-agent/05-byok-model.svg#legacy)；精确区域 `legacy`。
   - byok-legacy：字段 legacy connection selector；动作 select；refresh；stop；forget；状态规范 no create；no probe；no start；no renew。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 <a id="r-cmd-01"></a>
 ### R-CMD-01 当前目标、可控性与连续性摘要
 
 - 固定来源：[viewer_app.jsx:3189–3443](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L3189-L3443)。
 - 实现/条件：`current`；选中对象不等于拥有；无 Agent/地点/模块/只读视角分别呈现。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/account-agent/03-command.svg#chat)；精确区域 `chat`。
   - chat-authority：字段 selected Agent；capability；binding；in-flight；动作 send only when capability and control valid；状态规范 unselected；location selected；binding pending；other Agent；in-flight。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 <a id="r-cmd-02"></a>
 ### R-CMD-02 多行 Agent Chat 与反馈
 
 - 固定来源：[viewer_app.jsx:3444–3497](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L3444-L3497)。
 - 实现/条件：`conditional_current`；当前选中可控 Agent + 首聊门禁；draft/send/pending/result 分离。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -471,75 +407,60 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
   - [具体frame](assets/ui-ux/full-function/account-agent/03-command.svg#history)；精确区域 `history`。
   - chat-compose：字段 message multiline；动作 explicit Send Chat；状态规范 draft；no feedback；pending；blocked；rejected；accepted/applied as returned。规范并非全部已画状态。
   - chat-history：字段 Agent-filtered history max12；tick；feedback；动作 expand diagnostics；refresh authority and binding；状态规范 empty；history available。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 <a id="r-cmd-03"></a>
 ### R-CMD-03 已认证 canonical goal 回读
 
 - 固定来源：[canonical_agent_goal.jsx:1–13](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/canonical_agent_goal.jsx#L1-L13)。
 - 实现/条件：`conditional_current`；只显示 authenticatedCanonicalGoal；pending 提交不写成应用。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/account-agent/08-command-context.svg#goal)；精确区域 `goal`。
   - canonical-goal：字段 authenticated current goal message；动作 只读；状态规范 available；hidden if unauthenticated；canonical chat pending。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 <a id="r-cmd-04"></a>
 ### R-CMD-04 Agent 当前活动
 
 - 固定来源：[agent_activity_surface.jsx:1–42](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/agent_activity_surface.jsx#L1-L42)。
 - 实现/条件：`current`；活动 kind、target、operation、blocked reason 来自显示模型；unknown/idle 不捏造工作。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/account-agent/08-command-context.svg#activity)；精确区域 `activity`。
   - agent-activity：字段 state；blocked operation；target or unavailable；blocked reason；动作 只读；状态规范 idle；executing；blocked；waiting；unavailable。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 <a id="r-cmd-05"></a>
 ### R-CMD-05 Agent 意图、理由与回执状态
 
 - 固定来源：[agent_intent_surface.jsx:1–35](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/agent_intent_surface.jsx#L1-L35)。
 - 实现/条件：`current`；read_only/control_lost/unauthorized/unavailable 隐去私有详情，反馈仍属原主体。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/account-agent/08-command-context.svg#intent)；精确区域 `intent`。
   - agent-intent：字段 status label；safe message；receipt label；reason summary；lifecycle；next step；动作 只读；状态规范 proposed；submitted；accepted；blocked；completed；rejected；expired；cancelled；superseded；control_lost/read_only/unauthorized/unavailable hide details。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 <a id="r-cmd-06"></a>
 ### R-CMD-06 Agent Context Lite
 
 - 固定来源：[agent_context_lite.jsx:1–155](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/agent_context_lite.jsx#L1-L155)。
 - 实现/条件：`current`；只读当前 Agent 上下文，字段缺失保持 unavailable，不推导执行成功。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/account-agent/08-command-context.svg#context)；精确区域 `context`。
   - agent-context：字段 identity name/id/label；location；state/freshness；objective；nextMove；blocker；playerLeverage；feedback；动作 只读；状态规范 published；unavailable；non-Agent fallback；matched intent；receipt confirmation suppressed。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 <a id="r-cmd-07"></a>
 ### R-CMD-07 安全替代方案比较、确认、执行及恢复
 
 - 固定来源：[safe_alternative_panel.jsx:1–56](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/safe_alternative_panel.jsx#L1-L56)。
 - 实现/条件：`conditional_current`；当前 authenticated owner；waypoint/timed request 不支持；preview/confirmation/execution 分离；unknown 只恢复原签名命令。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
@@ -550,22 +471,18 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
   - safe-compare：字段 original goal；waypoint JSON 1-8；optional arrival_tick；动作 compare；recover original；retry exact signed original；状态规范 unknown prevents new compare；JSON invalid error。规范并非全部已画状态。
   - safe-candidate：字段 target；scope；cost upper bound；risk；consequences；retractability；recommendation；required authority；generation/digest/expiry；动作 confirm exact candidate；状态规范 awaiting_confirmation；no_safe_alternative；evaluation_unavailable；unknown disabled。规范并非全部已画状态。
   - safe-execute：字段 authorization ID；actual outcome/status/action/event；动作 execute confirmed；reevaluate；read；decline/cancel；状态规范 authorization available；confirmed；execution_bound；applied；rejected；declined；expired；superseded；unknown disabled。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 <a id="r-cmd-08"></a>
 ### R-CMD-08 强认证批准码
 
 - 固定来源：[viewer_app.jsx:3534–3548](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L3534-L3548)。
 - 实现/条件：`conditional_current`；operator/strong auth 条件由后端裁定，不把本地填写视为授权。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/account-agent/03-command.svg#prompt)；精确区域 `prompt`。
   - prompt-overrides：字段 system override；short term goal；long term goal；approval code when eligible；rollback version；动作 show/hide overrides；preview；apply；rollback；状态规范 hidden default；no authority；preview not apply；accepted not applied；stale/blocked。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 <a id="r-cmd-09"></a>
 ### R-CMD-09 Prompt override 草稿与预览
@@ -573,15 +490,12 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 固定来源：[viewer_app.jsx:3498–3600](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L3498-L3600)。
 - 实现/条件：`conditional_current`；system/short/long 与聊天草稿分开；preview 不是 applied。
 - 新增设计目标：[五源、清除与完整影响状态稿](#prompt-state-sheets)；该交付不改变本条固定源码的实现判断。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/account-agent/03-command.svg#prompt)；精确区域 `prompt`。
   - prompt-overrides：字段 system override；short term goal；long term goal；approval code when eligible；rollback version；动作 show/hide overrides；preview；apply；rollback；状态规范 hidden default；no authority；preview not apply；accepted not applied；stale/blocked。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 <a id="r-cmd-10"></a>
 ### R-CMD-10 Prompt apply 与反馈恢复
@@ -589,30 +503,24 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 固定来源：[viewer_app.jsx:3588–3651](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L3588-L3651)。
 - 实现/条件：`conditional_current`；control lost 安全停止，refresh binding 不自动重发原修改。
 - 新增设计目标：[执行器待读回、stale、读取再失败、unknown 与失权状态稿](#prompt-state-sheets)；仅表列场景已有具体画面。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/account-agent/03-command.svg#prompt)；精确区域 `prompt`。
   - prompt-overrides：字段 system override；short term goal；long term goal；approval code when eligible；rollback version；动作 show/hide overrides；preview；apply；rollback；状态规范 hidden default；no authority；preview not apply；accepted not applied；stale/blocked。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 <a id="r-cmd-11"></a>
 ### R-CMD-11 Prompt 版本回滚
 
 - 固定来源：[viewer_app.jsx:3601–3626](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L3601-L3626)。
 - 实现/条件：`conditional_current`；只回滚 Prompt 版本，不回滚世界、资产或回执。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/account-agent/03-command.svg#prompt)；精确区域 `prompt`。
   - prompt-overrides：字段 system override；short term goal；long term goal；approval code when eligible；rollback version；动作 show/hide overrides；preview；apply；rollback；状态规范 hidden default；no authority；preview not apply；accepted not applied；stale/blocked。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 <a id="prompt-source-clear-stale-consumer"></a>
 ### Prompt 五种来源、清除与过期草稿的具体接收
@@ -684,7 +592,6 @@ Trace refs: O7-REQ-6f348a2d-cb87-4838-8447-21c8eebf6d07；O7-REQ-3bbcade1-3f73-4
 
 - 固定来源：[viewer_app.jsx:3653–3674](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L3653-L3674)。
 - 实现/条件：`unimplemented_surface`；现有按钮禁用，仅可读边界；不计为资产转账/治理提交已实现。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
 - 表示：`contract_blocked`（禁用占位）
 
 #### 具体稿字段与状态映射
@@ -692,22 +599,18 @@ Trace refs: O7-REQ-6f348a2d-cb87-4838-8447-21c8eebf6d07；O7-REQ-3bbcade1-3f73-4
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/account-agent/08-command-context.svg#asset)；精确区域 `asset`。
   - asset-lane：字段 main_token_transfer；required_auth；availability；policy reason；动作 disabled transfer placeholder；状态规范 preview_only；blocked；not exposed。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 <a id="r-cmd-13"></a>
 ### R-CMD-13 控制丢失反馈恢复按钮
 
 - 固定来源：[viewer_app.jsx:488–528](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L488-L528)。
 - 实现/条件：`conditional_current`；仅 feedback.code=control_lost 且提供真实 recoveryAction；恢复不隐式重发。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿的具体关系如下；每个未画状态仍保留text_spec_only，不推定全部组合已覆盖。
 
 #### 具体稿字段与状态映射
 
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/account-agent/03-command.svg#history)；精确区域 `history`。
   - chat-history：字段 Agent-filtered history max12；tick；feedback；动作 expand diagnostics；refresh authority and binding；状态规范 empty；history available。规范并非全部已画状态。
-  - 未证明：Shown form/state examples only; all remaining source combinations and runtime behavior unverified.。
 
 
 ## 7. 状态、事务与持久化

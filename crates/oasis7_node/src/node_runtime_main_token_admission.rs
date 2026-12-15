@@ -835,17 +835,14 @@ mod tests {
         assert!(full > logical_limit);
         let first = queue.originals().next().unwrap().payload_cbor.as_ptr();
 
-        // Same-pool proposal copy can coexist with the full retained window.
-        let copy_bytes = crate::consensus_support::proposal_action_copy_layout_from_iter(
-            queue.originals().take(1),
-        )
-        .unwrap();
-        let copy_fee = pool.reserve(copy_bytes, MemoryClass::Ordinary).unwrap();
-        let copy = vec![queue.originals().next().unwrap().clone()];
-        assert_eq!(pool.used(), full + copy_bytes);
-        assert_ne!(copy[0].payload_cbor.as_ptr(), first);
-        drop(copy);
-        drop(copy_fee);
+        // Exercise the live V3 prefix counter and paid copier on the actual
+        // retained iterator, without staging a second uncharged action list.
+        crate::node_bft_v3_runtime::assert_retained_window_selection(queue.originals(), &pool);
+        assert_eq!(
+            queue.originals().next().unwrap().payload_cbor.as_ptr(),
+            first
+        );
+        assert_eq!(pool.used(), full);
 
         let mut duplicate = Some(make(1));
         assert!(

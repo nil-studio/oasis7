@@ -178,9 +178,20 @@ fn exchange(
     data: &[u8],
     callback: impl FnMut(&[u8]) -> io::Result<()>,
 ) -> Result<VerifiedDownload> {
+    exchange_with_timeout(mode, data, None, callback)
+}
+fn exchange_with_timeout(
+    mode: &str,
+    data: &[u8],
+    timeout: Option<Duration>,
+    callback: impl FnMut(&[u8]) -> io::Result<()>,
+) -> Result<VerifiedDownload> {
     thread::scope(|scope| {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let mut f = Fixture::new(format!("http://{}/", listener.local_addr().unwrap()));
+        if let Some(timeout) = timeout {
+            f.config.timeout = timeout;
+        }
         f.request.cid = *blake3::hash(data).as_bytes();
         f.request.byte_len = data.len() as u32;
         let server = scope.spawn(move || {
@@ -250,8 +261,8 @@ fn late_framing_hash_length_timeout_and_sink_failures_never_complete() {
     }
     assert!(exchange("ok", DATA, |_| Err(io::ErrorKind::BrokenPipe.into())).is_err());
     assert!(
-        exchange("length", DATA, |_| {
-            thread::sleep(Duration::from_millis(2020));
+        exchange_with_timeout("length", DATA, Some(Duration::from_millis(100)), |_| {
+            thread::sleep(Duration::from_millis(180));
             Ok(())
         })
         .is_err()
