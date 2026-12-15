@@ -345,8 +345,22 @@ fn seed_default(store: &IncrementalPageStore, memory: &MemoryBudget) -> RootSetV
 }
 #[test]
 fn industry_genesis_original_columns_continue_in_small_cold_pools() {
+    exercise_industry_genesis_original_columns(&[PageCompression::Raw]);
+}
+
+#[test]
+fn industry_genesis_original_columns_continue_in_small_cold_pools_zstd() {
+    if fixture::industry_compressions()
+        .iter()
+        .any(|c| matches!(c, PageCompression::Zstd))
+    {
+        exercise_industry_genesis_original_columns(&[PageCompression::Zstd]);
+    }
+}
+
+fn exercise_industry_genesis_original_columns(compressions: &[PageCompression]) {
     use IndustryColumnV1 as C;
-    for &compression in fixture::industry_compressions() {
+    for &compression in compressions {
         let dir = Directory::new();
         let path = dir.0.join("pages");
         let roots = {
@@ -890,7 +904,21 @@ fn industry_malformed_raw_and_changed_closures_are_rejected() {
 mod scaling;
 #[test]
 fn industry_fixed_scalar_receiver_cost_excludes_unchanged_text_and_vectors() {
-    scaling::fixed_scalar_receiver_cost_excludes_unchanged_text_and_vectors();
+    scaling::fixed_scalar_receiver_cost_excludes_unchanged_text_and_vectors(&[
+        PageCompression::Raw,
+    ]);
+}
+
+#[test]
+fn industry_fixed_scalar_receiver_cost_excludes_unchanged_text_and_vectors_zstd() {
+    if fixture::industry_compressions()
+        .iter()
+        .any(|c| matches!(c, PageCompression::Zstd))
+    {
+        scaling::fixed_scalar_receiver_cost_excludes_unchanged_text_and_vectors(&[
+            PageCompression::Zstd,
+        ]);
+    }
 }
 
 #[path = "support/incremental_industry_missing.rs"]
@@ -904,7 +932,21 @@ fn industry_generic_complete_top_roots_do_not_prove_missing_typed_child() {
 mod put_boundaries;
 #[test]
 fn industry_final_real_root_put_cancel_or_failure_never_seals_prefix() {
-    put_boundaries::final_real_root_put_cancel_or_failure_never_seals_the_successful_prefix();
+    put_boundaries::final_real_root_put_cancel_or_failure_never_seals_the_successful_prefix(&[
+        PageCompression::Raw,
+    ]);
+}
+
+#[test]
+fn industry_final_real_root_put_cancel_or_failure_never_seals_prefix_zstd() {
+    if fixture::industry_compressions()
+        .iter()
+        .any(|c| matches!(c, PageCompression::Zstd))
+    {
+        put_boundaries::final_real_root_put_cancel_or_failure_never_seals_the_successful_prefix(&[
+            PageCompression::Zstd,
+        ]);
+    }
 }
 
 #[path = "support/incremental_industry_flush.rs"]
