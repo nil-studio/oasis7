@@ -14,7 +14,9 @@ pub fn validate_result(key: &str, value: &serde_json::Value) -> Result<(), Strin
     validate_result_record(key, value).map(|_| ())
 }
 
-pub(crate) fn validate_result_record(
+/// Validate the stored result and its correlation key, returning the checked record.
+/// Callers must still enforce current World authority and visibility rules.
+pub fn validate_result_record(
     key: &str,
     value: &serde_json::Value,
 ) -> Result<CanonicalIntentResultV1, String> {
