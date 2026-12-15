@@ -13,7 +13,8 @@ fn indexed_group_survives_sigkill_before_host_reply() {
     if let Some(mode) = std::env::var_os(MODE) {
         return run(
             &PathBuf::from(std::env::var_os(DIRECTORY).unwrap()),
-            mode == "commit",
+            mode == "commit" || mode == "tls-commit",
+            mode == "tls-commit" || mode == "tls-recover",
         );
     }
     let nonce = SystemTime::now()
@@ -37,37 +38,48 @@ fn indexed_group_survives_sigkill_before_host_reply() {
                 .unwrap(),
         )
     };
-    let mut writer = spawn("commit");
-    let deadline = Instant::now() + Duration::from_secs(90);
-    while !dir.0.join("durable").exists() {
-        assert!(
-            writer.0.try_wait().unwrap().is_none(),
-            "writer exited before durable cut"
+    #[cfg(target_os = "linux")]
+    tls_crash::exercise_paged(&dir.0, |mode| {
+        spawn(if mode == "commit" {
+            "tls-commit"
+        } else {
+            "tls-recover"
+        })
+    });
+    #[cfg(not(target_os = "linux"))]
+    {
+        let mut writer = spawn("commit");
+        let deadline = Instant::now() + Duration::from_secs(90);
+        while !dir.0.join("durable").exists() {
+            assert!(
+                writer.0.try_wait().unwrap().is_none(),
+                "writer exited before durable cut"
+            );
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(25));
+        }
+        assert_eq!(
+            fs::read(dir.0.join("durable")).unwrap(),
+            writer.0.id().to_le_bytes()
         );
-        assert!(Instant::now() < deadline);
-        thread::sleep(Duration::from_millis(25));
+        assert!(!dir.0.join("reply").exists());
+        writer.0.kill().unwrap();
+        assert_eq!(writer.0.wait().unwrap().signal(), Some(9));
+        let wal = dir.0.join(WRITER_DIRECTORY).join("wal");
+        let before = wal_bytes(&wal);
+        assert!(!before.is_empty());
+        let mut reader = spawn("recover");
+        assert_ne!(reader.0.id(), writer.0.id());
+        assert!(reader.0.wait().unwrap().success());
+        assert_eq!(
+            fs::read(dir.0.join("reply")).unwrap(),
+            fs::read(dir.0.join("expected")).unwrap()
+        );
+        assert_eq!(before, wal_bytes(&wal));
     }
-    assert_eq!(
-        fs::read(dir.0.join("durable")).unwrap(),
-        writer.0.id().to_le_bytes()
-    );
-    assert!(!dir.0.join("reply").exists());
-    writer.0.kill().unwrap();
-    assert_eq!(writer.0.wait().unwrap().signal(), Some(9));
-    let wal = dir.0.join(WRITER_DIRECTORY).join("wal");
-    let before = wal_bytes(&wal);
-    assert!(!before.is_empty());
-    let mut reader = spawn("recover");
-    assert_ne!(reader.0.id(), writer.0.id());
-    assert!(reader.0.wait().unwrap().success());
-    assert_eq!(
-        fs::read(dir.0.join("reply")).unwrap(),
-        fs::read(dir.0.join("expected")).unwrap()
-    );
-    assert_eq!(before, wal_bytes(&wal));
 }
 
-fn run(dir: &Path, commit: bool) {
+fn run(dir: &Path, commit: bool, _tls: bool) {
     let snapshot = dir.join("genesis");
     let journal = dir.join("journal");
     let world = if commit {
@@ -271,6 +283,21 @@ fn run(dir: &Path, commit: bool) {
             assert_eq!(r.client_seq.get(), i as u64 + 2);
             assert_eq!(r.commit_tick.get(), 2);
         }
+        #[cfg(target_os = "linux")]
+        if _tls {
+            let originals: Vec<&[u8]> = std::iter::once(prelude.as_slice()).chain(wires).collect();
+            let receipts: Vec<_> = setup.iter().chain(receipts.iter()).cloned().collect();
+            fs::write(
+                dir.join("originals"),
+                serde_cbor::to_vec(&originals).unwrap(),
+            )
+            .unwrap();
+            fs::write(dir.join("receipts"), serde_cbor::to_vec(&receipts).unwrap()).unwrap();
+            let _ = inspect(&host, &mut ctx);
+            drop(scope);
+            tls_crash::serve_paged(dir, &mut host, &profile, true, &mut work, limits, &mut ctx);
+            panic!("the TLS response did not reach the pre-ACK crash cut");
+        }
         // Test oracle only. Neither the recovery nor classification path
         // reads this file. No client response has been published.
         fs::write(
@@ -281,6 +308,12 @@ fn run(dir: &Path, commit: bool) {
         wait_for_kill(dir);
     }
     let before = inspect(&host, &mut ctx);
+    #[cfg(target_os = "linux")]
+    if _tls {
+        tls_crash::serve_paged(dir, &mut host, &profile, false, &mut work, limits, &mut ctx);
+        assert_eq!(host.runtime.roots().height, 3);
+        return;
+    }
     for _ in 0..2 {
         let replies = wires.map(|wire| host.redeliver(wire, &mut work, limits, &mut ctx).unwrap());
         assert_eq!(before, inspect(&host, &mut ctx));

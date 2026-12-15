@@ -12,6 +12,7 @@ use oasis7_client_api::{
 use oasis7_proto::orthogonal_intent::{
     SCOPE_BLOB_UPLOAD, SCOPE_PROJECTION_READ, SessionDelegationCert, world_wire_id,
 };
+use oasis7_runtime::stage_s1::intent_wire::SessionReader;
 use oasis7_runtime::{World, stage_s1::host_contract::SessionAuthorityView};
 use serde::{Serialize, de::DeserializeOwned};
 type Result<T> = std::result::Result<T, String>;
@@ -39,7 +40,7 @@ pub(crate) fn decode_resume(raw: &[u8]) -> Result<SignedReadRequest<ResumeReques
 
 /// The owner must supply its durable Host commit tick, never WorldTime or request claims.
 pub struct WorldAuthority<'a> {
-    world: &'a World,
+    world: SessionReader<'a>,
     identity: WorldIdentity,
     tick: u64,
 }
@@ -77,13 +78,16 @@ impl AuthorizedBlob {
 }
 impl<'a> WorldAuthority<'a> {
     pub fn at_host_tick(world: &'a World, tick: u64) -> Result<Self> {
-        let manifest = world.chain_resource_manifest();
+        Self::from_session_reader(SessionReader::at_host_tick(world, tick))
+    }
+
+    // dark: #8601
+    pub fn from_session_reader(world: SessionReader<'a>) -> Result<Self> {
+        let tick = world.tick();
+        let (name, genesis) = world.identity();
         let identity = WorldIdentity {
-            world_id: manifest.world_id.clone(),
-            genesis_digest: manifest
-                .genesis_ref
-                .clone()
-                .ok_or("missing World genesis")?,
+            world_id: name.to_owned(),
+            genesis_digest: genesis.ok_or("missing World genesis")?.to_owned(),
         };
         identity.validate().map_err(|e| e.to_string())?;
         Ok(Self {
@@ -103,7 +107,7 @@ impl<'a> WorldAuthority<'a> {
     }
     fn view(&self, actor: [u8; 32]) -> Result<Option<SessionAuthorityView>> {
         self.world
-            .stage_s1_session_authority(self.wire_id(), actor, self.tick)
+            .view(self.wire_id(), actor)
             .map_err(|e| format!("{e:?}"))
     }
     fn session(

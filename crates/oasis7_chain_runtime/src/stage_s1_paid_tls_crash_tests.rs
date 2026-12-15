@@ -39,9 +39,67 @@ pub(super) fn serve<C: FnMut() -> bool>(
     let owner =
         resume_http::ResumeOwner::recover(host, LocalCasStore::new(dir.join("cas")), proof, ctx)
             .unwrap();
+    let stop_at = if window { 42 } else { 1 };
+    let requests = if first {
+        stop_at
+    } else if window {
+        7
+    } else {
+        3
+    };
+    serve_recovered(
+        dir, &owner, identity, first, stop_at, requests, work, limits, ctx,
+    );
+}
+
+pub(super) fn serve_paged<'host, C: FnMut() -> bool>(
+    dir: &Path,
+    host: &'host mut crate::stage_s1_intent_classification::factory_runtime::FactoryHost<'_>,
+    profile: &'host dyn Fn() -> oasis7_runtime::stage_s1_batch::FactoryProfile<'host>,
+    first: bool,
+    work: &mut AnchorRecoveryWork,
+    limits: StageS1OriginalLimits,
+    ctx: &mut ControlPageContext<'_, C>,
+) {
+    let identity = WorldAuthority::from_session_reader(host.runtime.stage_s1_session_reader())
+        .unwrap()
+        .identity()
+        .clone();
+    let proof = Recovery {
+        checkpoint: RetentionCheckpoint {
+            commit_tick: host.runtime.roots().height,
+            root_digest: ctx.root_digest(host.runtime.roots()).unwrap(),
+        },
+        references: std::iter::empty::<BlobDescriptor>(),
+    };
+    let store = LocalCasStore::new(dir.join("cas"));
+    let owner = resume_http::ResumeOwner::recover_paged(host, profile, store, proof, ctx).unwrap();
+    serve_recovered(
+        dir,
+        &owner,
+        identity,
+        first,
+        1,
+        if first { 1 } else { 8 },
+        work,
+        limits,
+        ctx,
+    );
+}
+
+fn serve_recovered<C: FnMut() -> bool>(
+    dir: &Path,
+    owner: &resume_http::ResumeOwner<'_, '_>,
+    identity: WorldIdentity,
+    first: bool,
+    stop_at: usize,
+    requests: usize,
+    work: &mut AnchorRecoveryWork,
+    limits: StageS1OriginalLimits,
+    ctx: &mut ControlPageContext<'_, C>,
+) {
     let service = SigningKey::from_bytes(&[68; 32]);
     let evidence = dir.to_owned();
-    let stop_at = if window { 42 } else { 1 };
     let signed = std::cell::Cell::new(0);
     let stop = move |ack: &[u8]| {
         signed.set(signed.get() + 1);
@@ -51,7 +109,7 @@ pub(super) fn serve<C: FnMut() -> bool>(
         fs::write(evidence.join("withheld"), ack).unwrap();
         wait_for_kill(&evidence);
     };
-    let mut http = resume_http::ResumeHttp::new(&owner, &service, Duration::from_secs(12)).unwrap();
+    let mut http = resume_http::ResumeHttp::new(owner, &service, Duration::from_secs(12)).unwrap();
     if first {
         http.before_ack = Some(&stop);
     }
@@ -79,14 +137,6 @@ pub(super) fn serve<C: FnMut() -> bool>(
     )
     .unwrap();
     let baseline = ctx.memory_budget().used();
-    // Restart handles one resume plus two passes over the last one or three originals.
-    let requests = if first {
-        stop_at
-    } else if window {
-        7
-    } else {
-        3
-    };
     for _ in 0..requests {
         endpoint.serve_next(work, limits, ctx).unwrap();
         assert_eq!(ctx.memory_budget().used(), baseline);
@@ -290,6 +340,95 @@ pub(super) fn exercise(dir: &Path, spawn: impl Fn(&str) -> KillOnDrop, window: b
     assert_eq!(wal_bytes(&wal), durable);
     eprintln!(
         "TLS pre-ACK SIGKILL at height {height}: empty response, full resume and two retry passes verified"
+    );
+}
+
+// The group entered the physical WAL as one paid Runtime batch. The active
+// TLS endpoint may recover and return one signed original at a time.
+pub(super) fn exercise_paged(dir: &Path, spawn: impl Fn(&str) -> KillOnDrop) {
+    let mut first = spawn("commit");
+    let client = Client::ready(&mut first.0, &dir.join("first"));
+    let (cert, _) = group_tail::sign_original(
+        world_wire_id(&client.world.world_id, &client.world.genesis_digest),
+        true,
+    );
+    let originals: Vec<Vec<u8>> =
+        serde_cbor::from_slice(&fs::read(dir.join("originals")).unwrap()).unwrap();
+    let receipts: Vec<IntentReceipt> =
+        serde_cbor::from_slice(&fs::read(dir.join("receipts")).unwrap()).unwrap();
+    let requests = posts(&originals, &hex::encode(cert.encode()));
+    let mut pending = client.send(requests.last().unwrap());
+    wait_for(&mut first.0, &dir.join("durable"));
+    assert_eq!(
+        fs::read(dir.join("durable")).unwrap(),
+        first.0.id().to_le_bytes()
+    );
+    let withheld = fs::read(dir.join("withheld")).unwrap();
+    let wal = dir.join(WRITER_DIRECTORY).join("wal");
+    let before = wal_bytes(&wal);
+    first.0.kill().unwrap();
+    assert_eq!(first.0.wait().unwrap().signal(), Some(9));
+    let mut bytes = Vec::new();
+    let error = pending.read_to_end(&mut bytes).unwrap_err();
+    assert!(
+        matches!(
+            error.kind(),
+            io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset
+        ),
+        "{error}"
+    );
+    assert!(bytes.is_empty());
+    drop(pending);
+
+    let mut restarted = spawn("recover");
+    assert_ne!(restarted.0.id(), first.0.id());
+    let replacement = Client::ready(&mut restarted.0, &dir.join("replacement"));
+    assert_eq!(client.world, replacement.world);
+    verify_recovery(
+        &replacement,
+        &cert,
+        &originals,
+        &requests,
+        &receipts,
+        2,
+        Some(&withheld),
+    );
+    assert_eq!(
+        wal_bytes(&wal),
+        before,
+        "historical TLS retries performed no durable write"
+    );
+
+    let mut next = IntentEnvelope::decode(originals.last().unwrap()).unwrap();
+    next.client_seq = 5;
+    next.max_tick_expiry = 2;
+    next.sign(&SigningKey::from_bytes(&[90; 32])).unwrap();
+    let original = next.encode().unwrap();
+    let request = posts(std::slice::from_ref(&original), &hex::encode(cert.encode()));
+    let expected = ExpectedResponse::new(
+        ControlKind::Intent,
+        replacement.world.clone(),
+        hex::encode(SigningKey::from_bytes(&[68; 32]).verifying_key().to_bytes()),
+        &original,
+    )
+    .unwrap();
+    let ack = verify_response(&expected, &replacement.response(&request[0])).unwrap();
+    assert_eq!(ack.payload().current_tick.get(), 3);
+    let ControlResult::Intent(receipt) = &ack.payload().result else {
+        panic!("intent ACK");
+    };
+    assert_eq!(receipt.client_seq.get(), 5);
+    assert_eq!(receipt.commit_tick.get(), 3);
+    assert_eq!(receipt.outcome_code, 1);
+    assert_eq!(
+        receipt.original_intent_digest,
+        *blake3::hash(&original).as_bytes()
+    );
+    finish(&mut restarted.0);
+    assert_ne!(
+        wal_bytes(&wal),
+        before,
+        "sequence five appended a durable frame"
     );
 }
 

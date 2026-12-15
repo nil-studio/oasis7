@@ -125,3 +125,17 @@ impl<R> PagedActionWorld<R> {
         )
     }
 }
+
+impl<R> PagedActionWorld<R> {
+    /// The installed paged height fixes the transport view's validity tick.
+    // dark: #8601
+    pub fn stage_s1_session_reader(&self) -> crate::stage_s1::intent_wire::SessionReader<'_> {
+        crate::stage_s1::intent_wire::SessionReader::at_host_tick(
+            &self.state().world,
+            self.state().roots.height,
+        )
+    }
+    pub fn stage_s1_uses_budget(&self, memory: &oasis7_proto::memory_budget::MemoryBudget) -> bool {
+        self.state().memory.same_pool(memory) && self.state().roots.uses_budget(memory)
+    }
+}
