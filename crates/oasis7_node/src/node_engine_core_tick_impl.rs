@@ -432,10 +432,16 @@ impl PosNodeEngine {
             })?;
         }
         if let Some(endpoint) = consensus_network.as_ref() {
-            self.broadcast_local_commit_network(endpoint, node_id, world_id, now_ms, &decision)?;
+            self.broadcast_local_commit_network(
+                endpoint,
+                node_id,
+                world_id,
+                now_ms,
+                &mut decision,
+            )?;
         }
         if let Some(endpoint) = gossip.as_ref() {
-            self.broadcast_local_commit(endpoint, node_id, world_id, now_ms, &decision)?;
+            self.broadcast_local_commit(endpoint, node_id, world_id, now_ms, &mut decision)?;
         }
         self.rebroadcast_replicated_commit_head(
             consensus_network.as_deref(),
