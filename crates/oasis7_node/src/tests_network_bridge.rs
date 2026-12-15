@@ -303,10 +303,18 @@ fn cacheable_fetch_commit_success_response_drops_payload_allocation() {
         lineage_envelope: None,
     };
 
-    let cached = cacheable_fetch_commit_success_response(&response).expect("cached response");
+    let original = response.message.as_ref().expect("original message");
+    let pointer = original.payload.as_ptr();
+    let cached =
+        cacheable_fetch_commit_success_response(original, response.lineage_envelope.as_ref());
+    let mut expected = response.clone();
+    expected.message.as_mut().unwrap().payload = Vec::new();
+    assert_eq!(cached, expected);
     let payload = &cached.message.expect("cached message").payload;
     assert!(payload.is_empty());
     assert_eq!(payload.capacity(), 0);
+    assert_eq!(original.payload.as_ptr(), pointer);
+    assert_eq!(original.payload, b"replicated-commit-payload");
 }
 
 #[test]

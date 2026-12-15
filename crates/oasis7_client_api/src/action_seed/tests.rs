@@ -542,6 +542,55 @@ fn provider_capability_catalog_original_wire_covers_populated_entries() {
     }
 }
 
+#[test]
+fn provider_envelope_defaults_are_prepaid_and_omitted_wire_is_not_canonical() {
+    use oasis7_agent_api::{DecisionRequest, ObservationEnvelope};
+    let missing = serde_json::json!({
+        "agent_id": "agent", "world_time": 42,
+        "observation": {
+            "self_state": {"location_ref": "", "pose_hint": "", "status_flags": []},
+            "mission_context": {"goal_summary": ""},
+            "nearby_entities": [], "recent_events": []
+        },
+        "recent_event_summary": [], "action_catalog": [], "timeout_budget_ms": 3000
+    });
+    let expected: ObservationEnvelope = serde_json::from_value(missing.clone()).unwrap();
+    let raw = encode_canonical_cbor(&missing).unwrap();
+    let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+    let owned = std::mem::size_of::<ObservationEnvelope>()
+        + expected.agent_id.len()
+        + expected.observation_schema_version.len()
+        + expected.action_schema_version.len();
+    for (limit, error) in [
+        (owned - 1, DecodeError::Memory),
+        (owned, DecodeError::Verify),
+    ] {
+        let result = decode_budgeted_cbor_root(
+            &raw,
+            &memory,
+            &mut allowance(),
+            &mut || false,
+            limit,
+            |frame, span| ObservationEnvelope::read_in_frame(frame, span, 0),
+        );
+        assert!(
+            matches!(result, Err(actual) if std::mem::discriminant(&actual) == std::mem::discriminant(&error))
+        );
+        assert_eq!(memory.used(), 0);
+    }
+    roundtrip(expected.clone());
+    let mut request = <DecisionRequest as Fixture>::fixture();
+    request.observation = expected;
+    request.capability_catalog =
+        Some(<oasis7_wasm_abi::CapabilityCatalogSnapshot as Fixture>::fixture());
+    request.capability_invocation_context =
+        Some(<oasis7_agent_api::CapabilityInvocationContext as Fixture>::fixture());
+    let mut context = <oasis7_agent_api::ContinuousAgentRequestContextV1 as Fixture>::fixture();
+    context.base_decision_request = request.clone();
+    roundtrip(context);
+    roundtrip(request);
+}
+
 fn allowance() -> CanonicalCborWorkV1 {
     CanonicalCborWorkV1 {
         visits_remaining: 100_000_000,

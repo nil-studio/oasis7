@@ -815,91 +815,98 @@ mod tests {
 
     #[test]
     fn generated_profile_is_bound_to_the_order_quote_and_factory_constructor_sources() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap();
-        let view = quote_view(root).unwrap();
-        let factory =
-            factory_constructor_profile(root, &bindings::Graph::load(root).unwrap()).unwrap();
-        assert!(view.contains("quote_digest: &'static str"));
-        assert!(view.contains("world_binding: Option<&'a str>"));
-        assert!(factory.contains("factory_id.len().checked_mul(2)"));
-        for kind in ["factory.assembler.mk1", "factory.smelter.mk1"] {
-            assert!(factory.contains(&format!("{kind:?} => ")));
-        }
-        assert!(factory.contains("size_of::<oasis7_wasm_abi::FactoryModuleSpec>()"));
+        crate::run_on_cached_test_worker(|| {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .parent()
+                .unwrap()
+                .parent()
+                .unwrap();
+            let view = quote_view(root).unwrap();
+            let factory =
+                factory_constructor_profile(root, &bindings::Graph::load(root).unwrap()).unwrap();
+            assert!(view.contains("quote_digest: &'static str"));
+            assert!(view.contains("world_binding: Option<&'a str>"));
+            assert!(factory.contains("factory_id.len().checked_mul(2)"));
+            for kind in ["factory.assembler.mk1", "factory.smelter.mk1"] {
+                assert!(factory.contains(&format!("{kind:?} => ")));
+            }
+            assert!(factory.contains("size_of::<oasis7_wasm_abi::FactoryModuleSpec>()"));
+        });
     }
 
     #[test]
     fn constructor_profile_rejects_changed_conversion_and_struct_updates() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .ancestors()
-            .nth(2)
-            .unwrap();
-        let relative = "crates/oasis7_agent_api/src/world_quote/factory_catalog.rs";
-        let source = std::fs::read_to_string(root.join(relative)).unwrap();
-        let graph = bindings::Graph::load(root).unwrap();
-        let temp = crate::test_temp_root().join(format!(
-            "o7-industrial-shape-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        std::fs::create_dir(&temp).unwrap();
-        let catalog = temp.join(relative);
-        let abi = "crates/oasis7_wasm_abi/src/economy.rs";
-        std::fs::create_dir_all(catalog.parent().unwrap()).unwrap();
-        std::fs::create_dir_all(temp.join(abi).parent().unwrap()).unwrap();
-        std::fs::copy(root.join(abi), temp.join(abi)).unwrap();
-        for (original, changed) in [
-            ("factory_id.to_string()", "factory_id.to_owned()"),
-            (
-                "display_name: \"Smelter MK1\".to_string(),",
-                "display_name: factory_id.to_string(),",
-            ),
-            (
-                "factory_id: \"factory.assembler.mk1\".to_string(),",
-                "factory_id: \"factory.assembler.mk1\".to_string(), ..factory_id.to_string(),",
-            ),
-        ] {
-            let modified = source.replace(original, changed);
-            assert_ne!(modified, source);
-            std::fs::write(&catalog, modified).unwrap();
-            assert!(factory_constructor_profile(&temp, &graph).is_err());
-        }
-        std::fs::remove_dir_all(temp).unwrap();
+        crate::run_on_cached_test_worker(|| {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .ancestors()
+                .nth(2)
+                .unwrap();
+            let relative = "crates/oasis7_agent_api/src/world_quote/factory_catalog.rs";
+            let source = std::fs::read_to_string(root.join(relative)).unwrap();
+            let graph = bindings::Graph::load(root).unwrap();
+            let temp = crate::test_temp_root().join(format!(
+                "o7-industrial-shape-{}-{:?}",
+                std::process::id(),
+                std::thread::current().id()
+            ));
+            std::fs::create_dir(&temp).unwrap();
+            let catalog = temp.join(relative);
+            let abi = "crates/oasis7_wasm_abi/src/economy.rs";
+            std::fs::create_dir_all(catalog.parent().unwrap()).unwrap();
+            std::fs::create_dir_all(temp.join(abi).parent().unwrap()).unwrap();
+            std::fs::copy(root.join(abi), temp.join(abi)).unwrap();
+            for (original, changed) in [
+                ("factory_id.to_string()", "factory_id.to_owned()"),
+                (
+                    "display_name: \"Smelter MK1\".to_string(),",
+                    "display_name: factory_id.to_string(),",
+                ),
+                (
+                    "factory_id: \"factory.assembler.mk1\".to_string(),",
+                    "factory_id: \"factory.assembler.mk1\".to_string(), ..factory_id.to_string(),",
+                ),
+            ] {
+                let modified = source.replace(original, changed);
+                assert_ne!(modified, source);
+                std::fs::write(&catalog, modified).unwrap();
+                assert!(factory_constructor_profile(&temp, &graph).is_err());
+            }
+            std::fs::remove_dir_all(temp).unwrap();
+        });
     }
 
     #[test]
     fn quote_hash_source_closes_nested_serializers_and_pins_manual_ledger_formatting() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap();
-        let model = Model::load_for_owned_graph(root).unwrap();
-        let closure = model.closure_from(&["AgentManufacturingQuoteV1"]).unwrap();
-        assert!(closure.contains("AgentClaimCostQuote"));
-        let fingerprint = quote_serialize_closure_fingerprint(root).unwrap();
-        assert_eq!(fingerprint.len(), 64);
-        let view = quote_view(root).unwrap();
-        let (_, declaration) = &model.types["AgentManufacturingQuoteV1"];
-        for field in declaration.fields() {
-            assert!(
-                view.contains(&format!("pub {}:", field.ident.as_ref().unwrap())),
-                "quote hash view omitted source field {}",
-                field.ident.as_ref().unwrap()
+        crate::run_on_cached_test_worker(|| {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .parent()
+                .unwrap()
+                .parent()
+                .unwrap();
+            let model = Model::load_for_owned_graph(root).unwrap();
+            let closure = model.closure_from(&["AgentManufacturingQuoteV1"]).unwrap();
+            assert!(closure.contains("AgentClaimCostQuote"));
+            let fingerprint = quote_serialize_closure_fingerprint(root).unwrap();
+            assert_eq!(fingerprint.len(), 64);
+            let view = quote_view(root).unwrap();
+            let (_, declaration) = &model.types["AgentManufacturingQuoteV1"];
+            for field in declaration.fields() {
+                assert!(
+                    view.contains(&format!("pub {}:", field.ident.as_ref().unwrap())),
+                    "quote hash view omitted source field {}",
+                    field.ident.as_ref().unwrap()
+                );
+            }
+            let source =
+                std::fs::read_to_string(root.join("crates/oasis7_domain_types/src/ledger.rs"))
+                    .unwrap();
+            let changed = source.replace(
+                "serializer.collect_str(self)",
+                "serializer.serialize_str(\"world\")",
             );
-        }
-        let source =
-            std::fs::read_to_string(root.join("crates/oasis7_domain_types/src/ledger.rs")).unwrap();
-        let changed = source.replace(
-            "serializer.collect_str(self)",
-            "serializer.serialize_str(\"world\")",
-        );
-        assert_ne!(changed, source);
-        assert!(validate_material_ledger_serialize_source_text(&changed).is_err());
+            assert_ne!(changed, source);
+            assert!(validate_material_ledger_serialize_source_text(&changed).is_err());
+        });
     }
 
     #[test]
@@ -918,23 +925,25 @@ mod tests {
 
     #[test]
     fn quote_hash_source_rejects_an_unreviewed_nested_skip_predicate() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap();
-        let mut model = Model::load_for_owned_graph(root).unwrap();
-        let (_, Decl::Struct(claim_cost)) = model.types.get_mut("AgentClaimCostQuote").unwrap()
-        else {
-            panic!("claim cost declaration");
-        };
-        let Fields::Named(fields) = &mut claim_cost.fields else {
-            panic!("claim cost fields");
-        };
-        fields.named[0].attrs.push(syn::parse_quote!(
-            #[serde(skip_serializing_if = "allocating_predicate")]
-        ));
-        assert!(quote_serialize_closure_fingerprint_with_model(root, &model).is_err());
+        crate::run_on_cached_test_worker(|| {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .parent()
+                .unwrap()
+                .parent()
+                .unwrap();
+            let mut model = Model::load_for_owned_graph(root).unwrap();
+            let (_, Decl::Struct(claim_cost)) = model.types.get_mut("AgentClaimCostQuote").unwrap()
+            else {
+                panic!("claim cost declaration");
+            };
+            let Fields::Named(fields) = &mut claim_cost.fields else {
+                panic!("claim cost fields");
+            };
+            fields.named[0].attrs.push(syn::parse_quote!(
+                #[serde(skip_serializing_if = "allocating_predicate")]
+            ));
+            assert!(quote_serialize_closure_fingerprint_with_model(root, &model).is_err());
+        });
     }
 
     #[test]

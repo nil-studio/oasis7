@@ -81,6 +81,12 @@ impl StageOwnedEvents {
         &self.events
     }
 }
+enum AdoptedEventClock {
+    Effects,
+    Ordinary(TickClockDelta),
+    Authority,
+}
+
 impl EffectEventStage {
     /// Re-fund each retained row before retiring its original aggregate. No
     /// event is cloned, numbered, signed or applied to World by this conversion.
@@ -90,7 +96,7 @@ impl EffectEventStage {
         original: StageOwnedEvents,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> StageResult<Self> {
-        Self::adopt(world, None, original, ctx)
+        Self::adopt(world, AdoptedEventClock::Effects, original, ctx)
     }
 
     // dark: #8600
@@ -101,12 +107,21 @@ impl EffectEventStage {
         original: StageOwnedEvents,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> StageResult<Self> {
-        Self::adopt(world, Some(clock), original, ctx)
+        Self::adopt(world, AdoptedEventClock::Ordinary(clock), original, ctx)
+    }
+
+    /// Re-fund exact-parent signed session events at unchanged WorldTime.
+    pub(in crate::world) fn from_owned_authority<C: FnMut() -> bool>(
+        world: &World,
+        original: StageOwnedEvents,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> StageResult<Self> {
+        Self::adopt(world, AdoptedEventClock::Authority, original, ctx)
     }
 
     fn adopt<C: FnMut() -> bool>(
         world: &World,
-        clock: Option<TickClockDelta>,
+        clock: AdoptedEventClock,
         mut original: StageOwnedEvents,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> StageResult<Self> {
@@ -115,21 +130,35 @@ impl EffectEventStage {
             if !original.fee.uses_budget(ctx.memory_budget()) {
                 return Err(StageError::Invalid("owned event pool"));
             }
-            let event_time = if let Some(clock) = clock {
-                if clock.time() != TickClockDelta::ordinary_after(world.state.time).time() {
-                    return Err(StageError::Invalid("owned event candidate clock"));
+            let typed = !matches!(clock, AdoptedEventClock::Effects);
+            let event_time = match clock {
+                AdoptedEventClock::Ordinary(clock) => {
+                    if clock.time() != TickClockDelta::ordinary_after(world.state.time).time() {
+                        return Err(StageError::Invalid("owned event candidate clock"));
+                    }
+                    clock.time()
                 }
-                if original.parent != Some(EffectEventParent::of(world)) {
-                    return Err(StageError::Invalid("owned event retained parent"));
-                }
-                clock.time()
-            } else {
-                world.state.time
+                AdoptedEventClock::Effects | AdoptedEventClock::Authority => world.state.time,
             };
+            if typed && original.parent != Some(EffectEventParent::of(world)) {
+                return Err(StageError::Invalid("owned event retained parent"));
+            }
             ctx.charge_work(original.events.len() as u64 + 1, 0)?;
             let (mut next, mut era) = (world.next_event_id, world.next_event_id_era);
             for event in &original.events {
                 ctx.charge_work(1, 0)?;
+                if matches!(clock, AdoptedEventClock::Authority)
+                    && (event.caused_by.is_some()
+                        || !matches!(
+                            event.body,
+                            WorldEventBody::CapabilityAuthorization(
+                                crate::CapabilityAuthorizationEvent::SessionDelegationRegistered { .. }
+                                    | crate::CapabilityAuthorizationEvent::SessionDelegationRevoked { .. }
+                            )
+                        ))
+                {
+                    return Err(StageError::Invalid("owned authority event kind"));
+                }
                 let (expected, successor, successor_era) = World::preview_next_event_id(next, era);
                 if event.id != expected || event.time != event_time {
                     return Err(StageError::Invalid("owned event prefix"));
@@ -146,7 +175,7 @@ impl EffectEventStage {
             // and only then does its aggregate fee retire. Adopted rows keep
             // their independent fees in the destination, with value first.
             for event in original.events.drain(..) {
-                let bytes = if clock.is_some() {
+                let bytes = if typed {
                     retained_tick_event_children(&event, ctx)?
                 } else {
                     memory::event_with_capacity::<true, _>(

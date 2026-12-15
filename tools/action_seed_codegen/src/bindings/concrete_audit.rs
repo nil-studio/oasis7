@@ -46,8 +46,20 @@ impl ConcreteSerdeReport {
 }
 
 impl Graph {
-    // Qualify only the concrete signed branches emitted by the owner-local
-    // seed profile. Alias/default resolution comes from the same Graph.
+    pub(crate) fn legacy_scheduler_operation() -> Type {
+        syn::parse_quote!(SchedulerOperationV1<
+            oasis7_agent_api::ContinuousAgentRequestContextV1,
+            oasis7_agent_api::legacy_economy::CognitionLeaseRequestV1,
+            oasis7_agent_api::legacy_scheduler::CognitionContinuationProposalV1,
+            oasis7_agent_api::legacy_scheduler::ContinuationStatusV1,
+            oasis7_agent_api::legacy_scheduler::CognitionContinuationResumeRequestV1,
+            oasis7_agent_api::legacy_scheduler::CognitionWakeDispositionV1,
+            oasis7_agent_api::legacy_scheduler::CognitionContextDigestsV1,
+        >)
+    }
+
+    // Bind signed branches independently of the aliases used by producers.
+    // Identity checks alone do not enable a decoder or a production route.
     pub(crate) fn verify_legacy_signed_leaf_instances(&self) -> Result<(), String> {
         let session = self.concrete_session();
         let payload = session.resolve(
@@ -57,10 +69,23 @@ impl Graph {
         let ConcreteFields::Enum(variants) = session.fields(&payload)? else {
             return Err("legacy payload is not an enum".into());
         };
+        let operation = Self::legacy_scheduler_operation();
+        let wire = session.resolve("oasis7_client_api::world_service_wire", &operation)?;
+        let alias = session.resolve(
+            "oasis7_client_api::legacy_world_service",
+            &syn::parse_quote!(SchedulerOperationV1),
+        )?;
+        if wire != alias {
+            return Err("legacy signed branch changed: Scheduler".into());
+        }
         for (variant, ty) in [
             (
                 "AgentChat",
                 syn::parse_quote!(oasis7_proto::viewer::AgentChatRequest),
+            ),
+            (
+                "Scheduler",
+                syn::parse_quote!(SignedReadRequest<SchedulerIntentV1<#operation>>),
             ),
             ("GameplayJson", syn::parse_quote!(Vec<u8>)),
             (
@@ -314,43 +339,84 @@ mod tests {
     use super::*;
 
     #[test]
-    fn actual_legacy_root_audit_qualifies_exact_owner_predicate() {
+    fn signed_scheduler_rejects_swapped_legacy_arguments() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .unwrap()
             .parent()
             .unwrap();
-        let graph = Graph::load(root).unwrap();
-        let session = graph.concrete_session();
-        let ty = session.legacy_submit_root().unwrap();
-        let report = session.audit_serde(&ty).unwrap();
-        let failures = &report.failures;
-        assert!(report.instances.iter().any(|instance| {
-            instance.contains("SubmitIntentRequest") && instance.contains("WorldServicePayloadV1")
-        }));
-        assert!(report.serde_sites.iter().any(|site| {
-            site.contains("SchedulerIntentV1")
-                && site.contains("task_prefix_binding_revision")
-                && site.contains("is_zero_revision")
-        }));
-        let rendered = report.render();
-        assert!(rendered.contains("Diagnostic only"));
-        assert!(rendered.contains("serde-site\t"));
-        assert_eq!(report, session.audit_serde(&ty).unwrap());
-        assert_eq!(rendered, session.audit_serde(&ty).unwrap().render());
-        assert!(
-            !failures.iter().any(|error| {
-                error.contains("SchedulerIntentV1")
-                    && error.contains("task_prefix_binding_revision")
-            }),
-            "{failures:#?}"
+        let mut graph = Graph::load(root).unwrap();
+        graph.verify_legacy_signed_leaf_instances().unwrap();
+        let module = graph
+            .modules
+            .get_mut("oasis7_client_api::legacy_world_service")
+            .unwrap();
+        let alias = module
+            .items
+            .iter_mut()
+            .find_map(|item| match item {
+                Item::Type(alias) if alias.ident == "SchedulerOperationV1" => Some(alias),
+                _ => None,
+            })
+            .unwrap();
+        let syn::Type::Path(path) = alias.ty.as_mut() else {
+            panic!("expected scheduler operation path");
+        };
+        let syn::PathArguments::AngleBracketed(args) =
+            &mut path.path.segments.last_mut().unwrap().arguments
+        else {
+            panic!("expected concrete scheduler arguments");
+        };
+        assert_eq!(args.args.len(), 7);
+        let mut arguments = args.args.iter_mut();
+        std::mem::swap(arguments.next().unwrap(), arguments.next().unwrap());
+        assert_eq!(
+            graph.verify_legacy_signed_leaf_instances().unwrap_err(),
+            "legacy signed branch changed: Scheduler"
         );
-        // The original parser still refuses this predicate in every other
-        // profile; only the reviewed field has the additional contract.
-        let attributes = [syn::parse_quote!(
-            #[serde(default, skip_serializing_if = "is_zero_revision")]
-        )];
-        assert!(site_attrs(&attributes, Site::Field).is_err());
+    }
+
+    #[test]
+    fn actual_legacy_root_audit_qualifies_exact_owner_predicate() {
+        crate::run_on_cached_test_worker(|| {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .parent()
+                .unwrap()
+                .parent()
+                .unwrap();
+            let graph = Graph::load(root).unwrap();
+            let session = graph.concrete_session();
+            let ty = session.legacy_submit_root().unwrap();
+            let report = session.audit_serde(&ty).unwrap();
+            let failures = &report.failures;
+            assert!(report.instances.iter().any(|instance| {
+                instance.contains("SubmitIntentRequest")
+                    && instance.contains("WorldServicePayloadV1")
+            }));
+            assert!(report.serde_sites.iter().any(|site| {
+                site.contains("SchedulerIntentV1")
+                    && site.contains("task_prefix_binding_revision")
+                    && site.contains("is_zero_revision")
+            }));
+            let rendered = report.render();
+            assert!(rendered.contains("Diagnostic only"));
+            assert!(rendered.contains("serde-site\t"));
+            assert_eq!(report, session.audit_serde(&ty).unwrap());
+            assert_eq!(rendered, session.audit_serde(&ty).unwrap().render());
+            assert!(
+                !failures.iter().any(|error| {
+                    error.contains("SchedulerIntentV1")
+                        && error.contains("task_prefix_binding_revision")
+                }),
+                "{failures:#?}"
+            );
+            // The original parser still refuses this predicate in every other
+            // profile; only the reviewed field has the additional contract.
+            let attributes = [syn::parse_quote!(
+                #[serde(default, skip_serializing_if = "is_zero_revision")]
+            )];
+            assert!(site_attrs(&attributes, Site::Field).is_err());
+        });
     }
 
     #[test]

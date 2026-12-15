@@ -6,7 +6,7 @@ use crate::world::stage_s1_batch::{
     FactoryStorage, RecoveredFactory,
 };
 use install::BatchFailure;
-use oasis7_client_api::orthogonal_response::IntentReceipt;
+use oasis7_client_api::orthogonal_response::{AuthorityOperation, IntentReceipt};
 use oasis7_formal_protocol::incremental_execution::{
     AuthorityBinding, ExecutionParent, ExecutionTransaction,
 };
@@ -62,6 +62,13 @@ struct Frame<'a, 'wire, 'lock> {
     source: Source<'a, 'wire, 'lock>,
 }
 
+fn intent_receipt(receipt: &StageS1OriginalReceipt) -> Option<IntentReceipt> {
+    match receipt {
+        StageS1OriginalReceipt::Intent(receipt) => Some(receipt.clone()),
+        _ => None,
+    }
+}
+
 impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
     /// The Host must lend the table reconstructed with this physical writer.
     /// Only return receipts after the Runtime owner and streams both advance.
@@ -74,6 +81,49 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
         storage: &mut S,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<ReservedValue<Vec<IntentReceipt>>, Error> {
+        if input.wires.is_empty() {
+            return Err(invalid().into());
+        }
+        self.prepare_live_batch(parent, input, profile, storage, ctx, intent_receipt)
+    }
+
+    /// Commit signed authority originals without advancing simulation time.
+    /// Return the native receipts only after the same WAL and Runtime install.
+    // dark: #8600
+    pub fn prepare_stage_s1_authority_batch<S: FactoryStorage, C: FnMut() -> bool>(
+        &mut self,
+        parent: FactoryParent<'_, '_>,
+        input: FactoryInput<'_, '_>,
+        profile: FactoryProfile<'_>,
+        storage: &mut S,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<ReservedValue<Vec<AuthorityOperation>>, Error> {
+        if input.authority.is_empty() || !input.wires.is_empty() {
+            return Err(invalid().into());
+        }
+        self.prepare_live_batch(
+            parent,
+            input,
+            profile,
+            storage,
+            ctx,
+            |receipt| match receipt {
+                StageS1OriginalReceipt::Register(receipt)
+                | StageS1OriginalReceipt::Revoke(receipt) => Some(receipt.clone()),
+                StageS1OriginalReceipt::Intent(_) => None,
+            },
+        )
+    }
+
+    fn prepare_live_batch<S: FactoryStorage, C: FnMut() -> bool, T>(
+        &mut self,
+        parent: FactoryParent<'_, '_>,
+        input: FactoryInput<'_, '_>,
+        profile: FactoryProfile<'_>,
+        storage: &mut S,
+        ctx: &mut ControlPageContext<'_, C>,
+        collect_receipt: impl Fn(&StageS1OriginalReceipt) -> Option<T>,
+    ) -> Result<ReservedValue<Vec<T>>, Error> {
         let FactoryParent {
             append,
             fence,
@@ -100,6 +150,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
             profile,
             storage,
             ctx,
+            collect_receipt,
         )
     }
 
@@ -177,6 +228,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                     limits,
                     storage,
                     ctx,
+                    intent_receipt,
                 )
                 .map_err(|_| io::Error::other("factory frame reexecution"))?;
                 if ctx.root_digest(self.roots()).map_err(io::Error::other)? != digest {
@@ -197,13 +249,14 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
         })
     }
 
-    fn apply_factory_frame<S: FactoryStorage, C: FnMut() -> bool>(
+    fn apply_factory_frame<S: FactoryStorage, C: FnMut() -> bool, T>(
         &mut self,
         frame: Frame<'_, '_, '_>,
         profile: FactoryProfile<'_>,
         storage: &mut S,
         ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<ReservedValue<Vec<IntentReceipt>>, Error> {
+        collect_receipt: impl Fn(&StageS1OriginalReceipt) -> Option<T>,
+    ) -> Result<ReservedValue<Vec<T>>, Error> {
         let Frame {
             world,
             identity,
@@ -342,7 +395,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
         let operations = cut.ledger.originals();
         let count = operations.len();
         let fee = memory
-            .reserve(count * size_of::<IntentReceipt>(), MemoryClass::Ordinary)
+            .reserve(count * size_of::<T>(), MemoryClass::Ordinary)
             .map_err(PagedActionError::from)?;
         let _slots = memory
             .reserve(count * size_of::<DedupSlot64>(), MemoryClass::Ordinary)
@@ -360,7 +413,9 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                     actor_key_digest: actor_key_digest(world, receipt.actor_pubkey),
                     receipt_hash: receipt.receipt_hash,
                 });
-                receipts.push(receipt.clone());
+            }
+            if let Some(receipt) = collect_receipt(&op.receipt) {
+                receipts.push(receipt);
             }
         }
         let receipts = fee.retain(receipts);
