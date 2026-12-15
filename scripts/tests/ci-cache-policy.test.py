@@ -253,6 +253,19 @@ class SchemaTests(unittest.TestCase):
 
 
 class AdmissionTests(unittest.TestCase):
+    def test_ecs_migration_preserves_ordinary_headroom_at_30_gb(self):
+        # Run 49518908760: observed inventory and upload bound, synthetic keys.
+        entries = [entry('ecs', 1, size_in_bytes=1_412_479_583),
+                   entry('ordinary', 2, key='other-caches', size_in_bytes=16_969_677_732)]
+        args = (entries, key('ecs', 3, 'b'), 1_552_177_200)
+        old = policy.writer_policy(*args, 20_000_000_000)
+        self.assertFalse(old['capacity_allowed'])
+        self.assertEqual(old['reason'], 'ordinary workspace headroom')
+        current = policy.writer_policy(*args, 30_000_000_000)
+        self.assertTrue(current['capacity_allowed'])
+        self.assertEqual(current['ordinary_workspace_reserved_bytes'], 1_342_177_280)
+        self.assertEqual(current['projected_available_repository_bytes'], 10_065_665_485)
+
     def test_rotation_headroom_is_additional_to_the_measured_upload_bound(self):
         reserve = 5 * 1024 ** 3 // 2
         self.assertEqual(policy.DEPENDENCY_ROTATION_HEADROOM_BYTES, reserve)

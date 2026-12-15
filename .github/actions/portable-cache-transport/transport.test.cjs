@@ -12,7 +12,7 @@ const inputs = {operation: 'restore', contract: 'worker-build', component: 'work
 const environment = {GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'nil-studio/oasis7', GITHUB_REF: 'refs/heads/main',
   GITHUB_SHA: sha, GITHUB_WORKFLOW_SHA: sha, GITHUB_WORKFLOW_REF: 'nil-studio/oasis7/.github/workflows/rust-cache.yml@refs/heads/main',
   GITHUB_JOB: 'worker-build-cache', GITHUB_EVENT_NAME: 'schedule', GITHUB_RUN_ID: '123', RUNNER_OS: 'Linux', RUNNER_ARCH: 'X64',
-  ACTIONS_CACHE_SERVICE_V2: 'True', ACTIONS_CACHE_MODE: 'write', CI_CACHE_REPOSITORY_BUDGET_BYTES: '20000000000'};
+  ACTIONS_CACHE_SERVICE_V2: 'True', ACTIONS_CACHE_MODE: 'write', CI_CACHE_REPOSITORY_BUDGET_BYTES: '30000000000'};
 const layout = {contract: 'worker-build', component: 'worker-build', cwd: '/home/runner/work/oasis7/oasis7', root: '/home/runner/.cache/oasis7/worker-build/0.7.5', key: 'fixed'};
 
 test('trusted identity, mode, role and source failures reject before any SDK call', () => {
@@ -29,8 +29,8 @@ test('trusted identity, mode, role and source failures reject before any SDK cal
 test('original admission and fixed repository quota remain required for writes', async () => {
   const save = {...inputs, operation:'save', admitted:'true', uploadBound:'100'};
   validateTrust(environment, save, sha);
-  for (const delta of [{admitted:''}, {uploadBound:'20000000001'}, {uploadBound:'0'}, {uploadBound:'1e3'}]) assert.throws(() => validateTrust(environment, {...save,...delta}, sha));
-  assert.throws(() => validateTrust({...environment, CI_CACHE_REPOSITORY_BUDGET_BYTES:'30000000000'}, save, sha));
+  for (const delta of [{admitted:''}, {uploadBound:'30000000001'}, {uploadBound:'0'}, {uploadBound:'1e3'}]) assert.throws(() => validateTrust(environment, {...save,...delta}, sha));
+  assert.throws(() => validateTrust({...environment, CI_CACHE_REPOSITORY_BUDGET_BYTES:'20000000000'}, save, sha));
   let calls=0;
   const sdk = {saveCache:async () => {calls++; return -1;}};
   assert.deepEqual(await transport({...save, admitted:'false'}, environment, sdk, null, layout), {saved:false, reason:'original save admission denied'});
