@@ -90,20 +90,43 @@ fn check_artifacts<'a>(
     refs: &mut BTreeMap<&'a str, String>,
     budget: &mut Budget<'_>,
 ) -> Read<()> {
-    for key in &snapshot.module_artifacts {
-        budget.check()?;
-        if !snapshot.module_artifact_bytes.contains_key(key) {
-            return Err(unavailable("declared artifact bytes missing"));
-        }
+    // The writer's validate_modules requires three equal sets. A package
+    // contains at most one distinct artifact per object. Bound scratch by
+    // that verified object count, independent of the number of versions.
+    let bytes = &snapshot.module_artifact_bytes;
+    if snapshot.module_artifacts.len() != bytes.len() || bytes.len() > material.objects.len() {
+        return Err(invalid("artifact declarations and bytes differ"));
     }
+    let mut declared = Vec::with_capacity(bytes.len());
+    for (key, hash) in snapshot.module_artifacts.iter().zip(bytes.keys()) {
+        budget.check()?;
+        if key.len() != 64 || key != hash {
+            return Err(invalid("artifact declarations and bytes differ"));
+        }
+        declared.push((key.as_str(), false));
+    }
+    Budget::spend(
+        &mut budget.limits.registry_records,
+        snapshot.module_registry.records.len(),
+        "registry work limit",
+    )?;
     for (key, record) in &snapshot.module_registry.records {
         budget.check()?;
         let module = &record.manifest;
-        if key != &oasis7_runtime::ModuleRegistry::record_key(&module.module_id, &module.version)
-            || !snapshot.module_artifacts.contains(&module.wasm_hash)
+        if key
+            .strip_prefix(module.module_id.as_str())
+            .and_then(|s| s.strip_prefix('@'))
+            != Some(module.version.as_str())
         {
-            return Err(invalid("registry key or artifact membership mismatch"));
+            return Err(invalid("registry record key mismatch"));
         }
+        let index = declared
+            .binary_search_by_key(&module.wasm_hash.as_str(), |(key, _)| *key)
+            .map_err(|_| invalid("module refers to undeclared artifact"))?;
+        declared[index].1 = true;
+    }
+    if declared.iter().any(|(_, seen)| !seen) {
+        return Err(invalid("declared artifact lacks a module record"));
     }
     for (hash, bytes) in &snapshot.module_artifact_bytes {
         budget.check()?;
@@ -233,6 +256,33 @@ mod tests {
         let mut snapshot = World::new().snapshot();
         let bytes = b"\0asm\x01\0\0\0".to_vec();
         let key = hex::encode(Sha256::digest(&bytes));
+        // Two real records can intentionally share one content hash.
+        for version in ["1", "2"] {
+            let manifest = oasis7_runtime::ModuleManifest {
+                module_id: "power".into(),
+                version: version.into(),
+                name: "Power".into(),
+                kind: oasis7_runtime::ModuleKind::Pure,
+                role: oasis7_runtime::ModuleRole::Domain,
+                wasm_hash: key.clone(),
+                interface_version: "wasm-1".into(),
+                exports: vec!["call".into()],
+                subscriptions: vec![],
+                required_caps: vec![],
+                abi_contract: Default::default(),
+                artifact_identity: None,
+                limits: Default::default(),
+            };
+            snapshot.module_registry.records.insert(
+                oasis7_runtime::ModuleRegistry::record_key(&manifest.module_id, version),
+                oasis7_runtime::ModuleRecord {
+                    manifest,
+                    registered_at: 0,
+                    registered_by: "fixture".into(),
+                    audit_event_id: None,
+                },
+            );
+        }
         snapshot.module_artifacts.insert(key.clone());
         snapshot
             .module_artifact_bytes
@@ -266,6 +316,7 @@ mod tests {
                 snapshot_bytes: 1 << 24,
                 role_bytes: 1 << 20,
                 artifact_bytes: bytes,
+                registry_records: 16,
                 publications: 0,
                 per_step: ManifestHistoryLimits {
                     snapshot_bytes: 1 << 24,
@@ -341,5 +392,29 @@ mod tests {
             .bytes
             .push(0);
         assert!(read_roles(&extra, &snapshot, 8).is_err());
+    }
+
+    #[test]
+    fn rule_roles_require_equal_module_declaration_and_binary_sets() {
+        let (material, mut snapshot, _) = example();
+        read_roles(&material, &snapshot, 8).unwrap();
+        snapshot.module_registry.records.clear();
+        let failure = read_roles(&material, &snapshot, 8).unwrap_err();
+        assert!(
+            failure.to_string().contains("lacks a module record"),
+            "{failure}"
+        );
+        let (material, mut snapshot, _) = example();
+        let extra = b"unclaimed".to_vec();
+        snapshot
+            .module_artifact_bytes
+            .insert(hex::encode(Sha256::digest(&extra)), extra);
+        let failure = read_roles(&material, &snapshot, 32).unwrap_err();
+        assert!(
+            failure
+                .to_string()
+                .contains("declarations and bytes differ"),
+            "{failure}"
+        );
     }
 }

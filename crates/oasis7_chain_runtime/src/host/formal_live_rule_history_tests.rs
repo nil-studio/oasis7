@@ -12,6 +12,7 @@ const LIMITS: Limits = Limits {
     snapshot_bytes: 128 << 20,
     role_bytes: 32 << 20,
     artifact_bytes: 32 << 20,
+    registry_records: 4096,
     publications: 8,
     per_step: ManifestHistoryLimits {
         snapshot_bytes: 32 << 20,
@@ -396,4 +397,70 @@ fn rule_interval_rejects_a_different_world_even_when_requested_position_matches(
             .rule_interval(&requested, LIMITS, deadline(), || false)
             .is_err()
     );
+}
+
+#[test]
+fn rule_interval_never_uses_a_local_initial_proof_as_its_own_verifier() {
+    let (archive, first) = initial();
+    let second = successor(&archive, &first, Change::None);
+    let mut proof = first.proof.clone();
+    proof.decision.primary.signature_hex = "00".repeat(64);
+    archive.save(&first.candidate, &proof);
+    assert!(read(&archive, &first).is_err());
+    assert!(read(&archive, &second).is_err());
+}
+
+#[test]
+fn rule_interval_checks_snapshot_world_chain_and_genesis_even_after_requalification() {
+    let (archive, first) = initial();
+    let second = successor(&archive, &first, Change::None);
+    for mismatch in 0..3 {
+        let mut snapshot = second.world.snapshot();
+        let scope = &mut snapshot.chain_resource_manifest;
+        match mismatch {
+            0 => scope.world_id.push_str(".other"),
+            1 => scope.chain_id.push_str(".other"),
+            _ => scope.genesis_ref = None,
+        }
+        let mut candidate = second.candidate.clone();
+        let material = &mut candidate.material;
+        let hash = object(material, serde_cbor::to_vec(&snapshot).unwrap(), vec![]);
+        material.roots.insert(ArtifactRole::Snapshot, hash.clone());
+        material.after_state_root = hash.clone();
+        let record = &mut candidate.candidate.record;
+        record.after_state_root = hash;
+        record.artifact_roots = material.roots.clone();
+        verify_record_material(record, material).unwrap();
+        let proof = fixtures::qualified_proof(
+            record.clone(),
+            candidate.frozen.clone(),
+            first.anchor.authority(),
+            Some(first.anchor.head()),
+            None,
+            4,
+            5,
+            6,
+        );
+        let commit = verify_formal_qualified(
+            &proof,
+            first.anchor.authority(),
+            Some(first.anchor.head()),
+            None,
+        )
+        .unwrap();
+        candidate.candidate.writer_signature_hex = proof.decision.writer_signature_hex.clone();
+        archive.save(&candidate, &proof);
+        let mut target = requested(&second);
+        target.record_id = commit.head().record_id;
+        let error = archive
+            .resolver
+            .rule_interval(&target, LIMITS, deadline(), || false)
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("snapshot world, chain or genesis mismatch"),
+            "{error}"
+        );
+    }
 }

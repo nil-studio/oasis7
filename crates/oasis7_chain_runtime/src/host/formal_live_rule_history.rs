@@ -21,6 +21,7 @@ pub(crate) struct Limits {
     pub snapshot_bytes: usize,
     pub role_bytes: usize,
     pub artifact_bytes: usize,
+    pub registry_records: usize,
     pub publications: usize,
     pub per_step: ManifestHistoryLimits,
 }
@@ -132,18 +133,33 @@ impl NativeHistoryResolver {
 
         // Even the zero-distance case must prove the actual external origin
         // and check its material. A user-supplied target is never an anchor.
-        let (material, expanded) =
-            self.governance_material_with_snapshot(origin, None, deadline)?;
-        let mut previous = self.rule_projection(origin, &material, expanded, &mut budget)?;
-        let initial = roles::check(
-            &material,
-            None,
-            &previous.snapshot,
-            &self.release,
-            &mut budget,
-        )?;
+        let (mut previous, initial) = {
+            // There is no earlier replay step to vouch for the local proof.
+            // Passing None invokes verify_formal_qualified on that proof.
+            let cut = self.governance_cut(origin, None)?;
+            let local =
+                formal_writer::read_published_candidate_at(&self.writer_directory, first.position)
+                    .map_err(FormalReadError::Internal)?;
+            let restored;
+            let (candidate, proof) = if let Some((candidate, proof)) = &local {
+                (candidate, proof)
+            } else {
+                restored = self.restore_exact_history_cut(&cut, deadline)?;
+                (restored.candidate(), restored.proof())
+            };
+            let expanded = self.validate_material_for_replayed_cut(&cut, candidate, proof)?;
+            let projection =
+                self.rule_projection(origin, &candidate.material, expanded, &mut budget)?;
+            let roots = roles::check(
+                &candidate.material,
+                None,
+                &projection.snapshot,
+                &self.release,
+                &mut budget,
+            )?;
+            (projection, roots)
+        };
         let mut steps = vec![step(origin, &previous.snapshot, initial, None, &budget)?];
-        drop(material);
 
         // Use the existing uncached exact replay, including recovery and
         // durable-set transitions. The semantic callback runs only after
@@ -226,11 +242,19 @@ impl NativeHistoryResolver {
             bytes.len(),
             "snapshot byte limit",
         )?;
-        let governance =
-            self.governance_projection_from_bytes(anchor, material, &bytes, budget.deadline)?;
-        budget.check()?;
         let snapshot = oasis7_world_state::codec::snapshot_from_cbor(&bytes)
             .map_err(|e| invalid(&e.to_string()))?;
+        let scope = &snapshot.chain_resource_manifest;
+        let expected = &anchor.head().record().world;
+        if scope.world_id != expected.world_id
+            || scope.chain_id != expected.chain_id
+            || scope.genesis_ref.as_deref() != Some(expected.genesis_digest.as_str())
+        {
+            return Err(invalid("snapshot world, chain or genesis mismatch"));
+        }
+        budget.check()?;
+        let governance =
+            self.governance_projection_from_bytes(anchor, material, &bytes, budget.deadline)?;
         if snapshot.journal_commitment.is_empty() {
             return Err(invalid("missing journal commitment"));
         }
