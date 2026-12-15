@@ -35,7 +35,7 @@ pub(crate) use business::VerifiedBusinessPrewarmReceipt;
 #[path = "formal_live_durable_set_activation.rs"]
 mod durable_set_activation;
 #[path = "formal_live_governance_history.rs"]
-mod governance_history;
+pub(crate) mod governance_history;
 #[path = "formal_live_history_material.rs"]
 mod material;
 #[path = "formal_live_history_replay.rs"]

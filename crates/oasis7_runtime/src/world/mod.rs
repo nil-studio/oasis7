@@ -138,6 +138,10 @@ mod governance_proposal_status_publication_transaction_regressions;
 mod governance_proposal_transition;
 pub(crate) mod governance_publication;
 pub(crate) mod governance_registry_publication;
+pub use governance_history_snapshot::publications::{
+    Limits as ManifestHistoryLimits, Publication as ManifestPublication,
+    Publications as ManifestPublications, collect as collect_manifest_publications,
+};
 pub use governance_history_snapshot::{
     GovernanceHistoryVerificationError, VerifiedGovernanceHistorySnapshot,
 };

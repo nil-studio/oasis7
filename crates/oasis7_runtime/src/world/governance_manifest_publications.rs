@@ -4,9 +4,7 @@
 //! detached activation proof before a plan can be selected.
 
 use super::{GovernanceHistoryVerificationError as Error, VerifiedGovernanceHistorySnapshot};
-use crate::world::governance_history::{
-    ByteBudget, Cursor, MAX_BYTES, MAX_EVENTS, advance, ordinal,
-};
+use crate::world::governance_history::{ByteBudget, MAX_BYTES, MAX_EVENTS, advance, ordinal};
 use crate::{GovernanceEvent, Manifest, Proposal, ProposalId, ProposalStatus, WorldEventBody};
 use oasis7_world_state::util::{JsonHashWorkErrorV1, hash_json_with_work_v1};
 use serde::Deserialize;
@@ -17,10 +15,10 @@ use std::collections::{BTreeMap, BTreeSet};
 mod tests;
 
 #[derive(Debug, PartialEq, Eq)]
-pub(in crate::world) struct Publication {
+pub struct Publication {
     pub proposal_id: ProposalId,
-    pub manifest_event: Cursor,
-    pub applied_event: Cursor,
+    pub manifest_event: (u64, u64),
+    pub applied_event: (u64, u64),
     /// The manifest active just before application. Another proposal can
     /// have landed since this proposal was authored.
     pub base_hash: String,
@@ -32,7 +30,7 @@ pub(in crate::world) struct Publication {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(in crate::world) struct Publications {
+pub struct Publications {
     pub from_record: String,
     pub to_record: String,
     pub position: u64,
@@ -40,7 +38,7 @@ pub(in crate::world) struct Publications {
 }
 
 #[derive(Clone, Copy)]
-pub(in crate::world) struct Limits {
+pub struct Limits {
     pub snapshot_bytes: usize,
     pub event_count: usize,
     pub event_bytes: usize,
@@ -117,7 +115,7 @@ fn digest(
 /// Selection and coverage stay with the caller. Both record IDs must be
 /// checked against the externally rooted proof step. Positions here are
 /// formal commit positions, never Tick time or proposal consensus heights.
-pub(in crate::world) fn collect(
+pub fn collect(
     before: &VerifiedGovernanceHistorySnapshot,
     before_bytes: &[u8],
     after: &VerifiedGovernanceHistorySnapshot,
