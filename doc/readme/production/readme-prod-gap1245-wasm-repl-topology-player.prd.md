@@ -29,7 +29,7 @@
 
 长 PRD、原任务、数值与历史失败不删除；旧 design 已归并退役。进一步删除须先核清全部引用、
 配对、动态/外部分发消费者。原版本见
-[固定 Git 来源](https://github.com/eng-cc/oasis7/blob/2adfc08706f1905c131adc0597a9ae5e99ceb2dd/doc/readme/production/readme-prod-gap1245-wasm-repl-topology-player.prd.md)。
+[固定 Git 来源](https://github.com/nil-studio/oasis7/blob/2adfc08706f1905c131adc0597a9ae5e99ceb2dd/doc/readme/production/readme-prod-gap1245-wasm-repl-topology-player.prd.md)。
 
 ## 目标
 - 收口缺口 1：默认构建启用真实 WASM 执行路径（`wasmtime`），避免默认环境下模块执行退化为 `SandboxUnavailable`。

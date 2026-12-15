@@ -6,7 +6,7 @@
 - 适用范围：world-simulator Continuous Agent Harness、provider adapter 与 provider/lane 选择之间的切换和恢复
 - 上游产品要求：[AC-AGENT-PARITY-002](../../product/agents-world-simulation/provider-agent-experience-continuity.prd.md#ac-agent-parity-002)
 - 专业依赖：[Continuous Agent Harness](continuous-agent-harness.design.md)、[Agent cognition lifecycle](../../world-runtime/runtime/agent-cognition-lifecycle.design.md)、[indirect-control runtime authority](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md)
-- 审读基线：结合上游文档的现行 target contract 阅读；实现状态、候选版本和任务证据由实际 Task/PR 与验证记录维护；本轮未核清具体实现记录，文档迁移任务见 [#4694](https://github.com/eng-cc/oasis7/issues/4694)
+- 审读基线：结合上游文档的现行 target contract 阅读；实现状态、候选版本和任务证据由实际 Task/PR 与验证记录维护；本轮未核清具体实现记录，文档迁移任务见 [#4694](https://github.com/nil-studio/oasis7/issues/4694)
 - Last reviewed：2026-09-25
 
 本文只冻结 provider/lane 切换时的 Agent 路由绑定和意图 lineage。它不声明任何 provider 当前受支持、可用、默认或已就绪。

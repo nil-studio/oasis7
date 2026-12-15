@@ -32,7 +32,7 @@ Launcher 后端负责配置和受控进程编排；`oasis7_chain_runtime` 负责
 - 重置 execution world 属于破坏性操作，必须由明确确认的实现路径执行；本专题不授权按目录、时间或猜测自动清理运行时数据。
 - latest head、checkpoint、replay、GC、storage profile、pin set 与恢复一致性由 [运行态存储体积治理](../../world-runtime/runtime/runtime-storage-footprint-governance.prd.md) 定义。Launcher 只消费其已发布状态，不能替代该运行时合同。
 
-上述日志归属补齐 [#4406 L9](https://github.com/eng-cc/oasis7/issues/4406) 的目标合同。验收须实际经过跨尝试日志接收、poll 与退出分类；只预置状态或检查序列化不证明诊断隔离。它不改变恢复机制，也不授权清理 execution-world。
+上述日志归属补齐 [#4406 L9](https://github.com/nil-studio/oasis7/issues/4406) 的目标合同。验收须实际经过跨尝试日志接收、poll 与退出分类；只预置状态或检查序列化不证明诊断隔离。它不改变恢复机制，也不授权清理 execution-world。
 
 ### Web/WASM 会话兼容
 

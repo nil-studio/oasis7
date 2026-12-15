@@ -48,7 +48,7 @@ Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270；产品上游为 [REQ-E
 - 在途查询的成功、错误和终态只影响其所属的当前 action。A 的迟到响应不能把 B 的追踪身份改回 A，也不能让 A 的 confirmed 停止 B 的轮询。
 - B 首次状态查询失败时仍追踪 B，显示本次查询失败或结果待查并保留后续查询能力；只有 B 的有效终态才能按既有规则结束 B 的自动查询。B 的 pending/confirmed/failed、正常提交拒绝和已有近期历史各自保持原语义。
 
-本节和 Reload 补充承接 [#4406 C3 与转账窗口子包](https://github.com/eng-cc/oasis7/issues/4406)。验收分别覆盖真实按钮 handler 的最终状态，以及 A confirmed → B accepted → B 首查失败、A 查询在途 → B 受理 → A 迟到两条完整时序。转账可使用 state/reducer 与受控 transport，并用非空 accounts/history 隔离其他空态调度；不需要真实资金转移。具体接点见[跨表面设计](game-client-launcher-cross-surface-action-parity.design.md#action-result-continuity)。
+本节和 Reload 补充承接 [#4406 C3 与转账窗口子包](https://github.com/nil-studio/oasis7/issues/4406)。验收分别覆盖真实按钮 handler 的最终状态，以及 A confirmed → B accepted → B 首查失败、A 查询在途 → B 受理 → A 迟到两条完整时序。转账可使用 state/reducer 与受控 transport，并用非空 accounts/history 隔离其他空态调度；不需要真实资金转移。具体接点见[跨表面设计](game-client-launcher-cross-surface-action-parity.design.md#action-result-continuity)。
 
 ## 接口 / 数据
 

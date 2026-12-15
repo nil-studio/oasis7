@@ -100,7 +100,7 @@
 
 Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef；局部承接[REQ-AGENT-SURFACE-001](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-001)：依产品 §5.3 的专业分配，以下兼容输出、范围圈及 selected/browser 视觉判定保持既有选中对象、空间含义与决策锚点可辨。枚举次数、实体复用和像素容差是已有工程细化，不新增产品性能承诺；不代签完整 viewport、语言、连接恢复组合 AC。
 
-以下要求来源于 [#2116](https://github.com/eng-cc/oasis7/issues/2116) 的局部效率与验证条目，审读基线为 `fd5fa7c8ff1851a32cb3e71d488783ca59e05a5e`（2026-10-12）。它们是局部优化与回归测试的验收要求；实现、测试通过及真实性能证据分别核实，不承诺已测量的帧率收益，不改宿主 API、世界真值或玩家命中语义。对应[局部设计与验证](viewer-pixel-world-bridge-rendering.design.md#render-reconcile-and-visual-regression-target)。
+以下要求来源于 [#2116](https://github.com/nil-studio/oasis7/issues/2116) 的局部效率与验证条目，审读基线为 `fd5fa7c8ff1851a32cb3e71d488783ca59e05a5e`（2026-10-12）。它们是局部优化与回归测试的验收要求；实现、测试通过及真实性能证据分别核实，不承诺已测量的帧率收益，不改宿主 API、世界真值或玩家命中语义。对应[局部设计与验证](viewer-pixel-world-bridge-rendering.design.md#render-reconcile-and-visual-regression-target)。
 
 | 来源 | 保留的专业要求 | 当前边界与完成条件 |
 | --- | --- | --- |
@@ -108,7 +108,7 @@ Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef；局部承接[REQ-AGENT
 | #3006 | depot 的服务范围圈按 depot/segment 复用实体，静态 reconcile 更新几何并回收失效段。 | 已有响应式调度，纯动画不触发该重建。相同输入、仅其他对象变化和 camera/viewport/location/radius 变化分别验证实体身份、几何与清理；不把旧重复工作直接判作当前性能瓶颈。 |
 | #2442、#3035 | 加强现有 selected-location/agent raster 与真实浏览器 location-frame crop 的判定，能检出目标提示缺失或偏移。 | 保留已有 Rust 几何、角框像素和 hit-region 断言。采用确定性局部基线或形状/颜色/位置比较，浏览器允许受控容差；非黑或亮度检查不能单独代替目标可见性。复用现有测试入口，不新增通用 CI gate。 |
 
-本组只承接这些明确的局部要求，不复活已交付任务的全部历史 AC。#3017 对真实连线世界的 desktop/narrow S6 义务仍由[独立入口](https://github.com/eng-cc/oasis7/issues/3017)承接，fixture 或软件 raster 不能代替它。
+本组只承接这些明确的局部要求，不复活已交付任务的全部历史 AC。#3017 对真实连线世界的 desktop/narrow S6 义务仍由[独立入口](https://github.com/nil-studio/oasis7/issues/3017)承接，fixture 或软件 raster 不能代替它。
 
 <a id="claim-evidence-classification"></a>
 ### 已覆盖的 evidence fixture 归属
