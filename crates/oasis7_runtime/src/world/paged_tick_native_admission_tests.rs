@@ -742,7 +742,9 @@ fn emergency_freeze_allocate_partial_delivery_and_overdraw_share_the_successor()
 #[test]
 fn certified_lot_escrow_and_release_share_one_material_cell_and_authority() {
     compare_lot(false);
-    compare_lot(true);
+    if cfg!(feature = "test_tier_full") {
+        compare_lot(true);
+    }
 }
 fn compare_lot(worn: bool) {
     use crate::world_rules::industrial_work_admission::tests::{certificate, facts, root_fixture};
@@ -1001,6 +1003,9 @@ fn substitution_publication_binds_one_signed_authority_without_spending_its_cost
     });
 }
 
+const _: fn(&mut World, &str) -> Action = crate::world_rules::tests::starter_minimum;
+
+#[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
 #[test]
 fn starter_claim_uses_live_participant_and_spends_the_published_package_once() {
     use crate::agent_cell::AgentCell;
@@ -1138,17 +1143,8 @@ fn starter_claim_uses_live_participant_and_spends_the_published_package_once() {
     let register = crate::world_rules::tests::starter_minimum(&mut world, &actor);
     let last = world.submit_action(register);
     industry_fifo::compare(world, last, |prefix, events| {
-        assert_eq!(
-            prefix
-                .state
-                .world_rules
-                .as_ref()
-                .unwrap()
-                .ordinary_starter
-                .claims
-                .len(),
-            1
-        );
+        let rules = prefix.state.world_rules.as_ref().unwrap();
+        assert_eq!(rules.ordinary_starter.claims.len(), 1);
         assert_eq!(
             prefix.state.factory_site_authorities[site].owner_agent_id,
             actor
@@ -1180,11 +1176,7 @@ fn starter_claim_uses_live_participant_and_spends_the_published_package_once() {
             );
         }
         assert!(
-            prefix
-                .state
-                .world_rules
-                .as_ref()
-                .unwrap()
+            rules
                 .emergency_supply
                 .minimum_services
                 .contains_key("starter-service")

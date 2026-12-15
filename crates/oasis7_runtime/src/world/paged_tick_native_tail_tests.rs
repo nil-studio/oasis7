@@ -58,7 +58,12 @@ pub(super) fn compare(source: World, check: impl FnOnce(&World, &[crate::WorldEv
 }
 #[test]
 fn paid_deadline_preserves_latest_counterparty_and_debits_reputation_once() {
-    for accepted in [false, true] {
+    let accepted_cases: &[bool] = if cfg!(feature = "test_tier_full") {
+        &[false, true]
+    } else {
+        &[true]
+    };
+    for &accepted in accepted_cases {
         let kind = ResourceKind::Electricity;
         let mut world = contracts::world(kind);
         world.submit_action(contracts::open(kind));
@@ -97,12 +102,14 @@ fn due_recipe_settles_once_and_keeps_history_across_ticks() {
     world.step_with_modules(&mut NoModule).unwrap();
     world.state.time = world.state.pending_recipe_jobs[&id].ready_at - 1;
     assert!(world.state.world_rules.is_none());
-    let mut with_rules = world.clone();
-    with_rules.state.world_rules = Some(Default::default());
-    compare(with_rules, |hot, _| {
-        assert!(hot.state.world_rules.is_some());
-        assert!(hot.state.settled_recipe_job_ids.contains(&id));
-    });
+    if cfg!(feature = "test_tier_full") {
+        let mut with_rules = world.clone();
+        with_rules.state.world_rules = Some(Default::default());
+        compare(with_rules, |hot, _| {
+            assert!(hot.state.world_rules.is_some());
+            assert!(hot.state.settled_recipe_job_ids.contains(&id));
+        });
+    }
     compare(world.clone(), |hot, _| {
         assert!(hot.state.world_rules.is_none());
         assert!(hot.state.settled_recipe_job_ids.contains(&id));

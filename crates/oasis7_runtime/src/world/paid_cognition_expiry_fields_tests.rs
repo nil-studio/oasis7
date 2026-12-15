@@ -59,11 +59,13 @@ fn paid_expiry_pair_matches_native_and_cannot_seal_a_partial_prefix() {
     run_paid_expiry_cases(&[(60, 2, 2, true), (61, 2, 1, true)]);
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn paid_expiry_pair_rejects_forged_clock_and_stale_journal_guards() {
     run_paid_expiry_cases(&[(64, 2, 2, true), (65, 2, 2, true), (66, 2, 2, true)]);
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn paid_expiry_pair_handles_pending_noop_and_saturated_tick_bounds() {
     run_paid_expiry_cases(&[(62, 1, 0, true), (67, u64::MAX, 2, true)]);
