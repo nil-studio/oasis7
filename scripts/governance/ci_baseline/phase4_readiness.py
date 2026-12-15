@@ -275,6 +275,15 @@ def _git_regular_blob_text(repo_root: Path, rev: str, path: str) -> str | None:
         return None
 
 
+def _no_dup_json_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj: dict[str, Any] = {}
+    for k, v in pairs:
+        if k in obj:
+            raise ValueError(f"duplicate JSON key forbidden: {k}")
+        obj[k] = v
+    return obj
+
+
 def _newly_added_workspace_pkgs_between(repo_root: Path, base_sha: str, head_sha: str) -> set[str]:
     base_raw = _git_blob_bytes(repo_root, base_sha, "Cargo.toml", max_bytes=_MAX_SURFACE4_BLOB_BYTES)
     head_raw = _git_blob_bytes(repo_root, head_sha, "Cargo.toml", max_bytes=_MAX_SURFACE4_BLOB_BYTES)
@@ -295,10 +304,25 @@ def _newly_added_workspace_pkgs_between(repo_root: Path, base_sha: str, head_sha
         return set()
     if not all(type(x) is str for x in base_members) or not all(type(x) is str for x in head_members):
         return set()
+    base_pkg_names: set[str] = set()
+    for bm in base_members:
+        base_pkg_names.add(bm.rsplit("/", 1)[-1])
+        bm_raw = _git_blob_bytes(repo_root, base_sha, f"{bm}/Cargo.toml", max_bytes=_MAX_SURFACE4_BLOB_BYTES)
+        if bm_raw is not None:
+            try:
+                bm_toml = tomllib.loads(bm_raw.decode("utf-8", errors="strict"))
+                bm_pkg = bm_toml.get("package")
+                if type(bm_pkg) is dict and type(bm_pkg.get("name")) is str:
+                    base_pkg_names.add(bm_pkg["name"])
+            except Exception:
+                pass
     added_dirs = set(head_members) - set(base_members)
     new_pkgs: set[str] = set()
     for member_dir in added_dirs:
         if not _CRATE_DIR_RE.fullmatch(member_dir):
+            continue
+        expected_pkg = member_dir.removeprefix("crates/")
+        if not expected_pkg.startswith("oasis7_") or expected_pkg in base_pkg_names:
             continue
         manifest_rel = f"{member_dir}/Cargo.toml"
         ls_base = _run_git(repo_root, "ls-tree", "-z", base_sha, "--", manifest_rel)
@@ -312,31 +336,43 @@ def _newly_added_workspace_pkgs_between(repo_root: Path, base_sha: str, head_sha
         except Exception:
             continue
         pkg_tbl = pkg_toml.get("package")
-        if type(pkg_tbl) is dict and type(pkg_tbl.get("name")) is str and _PKG_NAME_RE.fullmatch(pkg_tbl["name"]):
+        if (
+            type(pkg_tbl) is dict
+            and type(pkg_tbl.get("name")) is str
+            and pkg_tbl["name"] == expected_pkg
+            and _PKG_NAME_RE.fullmatch(pkg_tbl["name"])
+        ):
             new_pkgs.add(pkg_tbl["name"])
     return new_pkgs
 
 
-def _strip_new_pkgs_arch_node(node: Any, new_pkgs: set[str], in_feature_entries: bool = False) -> Any:
-    if type(node) is list:
-        out = []
-        for item in node:
-            if in_feature_entries and type(item) is dict:
-                fact = item.get("fact")
-                if type(fact) is list and len(fact) >= 2 and type(fact[1]) is str and fact[1] in new_pkgs:
-                    continue
-            if type(item) is dict and item.keys() == {"name"} and type(item.get("name")) is str and item["name"] in new_pkgs:
-                continue
-            out.append(_strip_new_pkgs_arch_node(item, new_pkgs, False))
-        return out
-    if type(node) is dict:
-        out_d = {}
-        for k, v in node.items():
-            if k in new_pkgs:
-                continue
-            out_d[k] = _strip_new_pkgs_arch_node(v, new_pkgs, k == "entries")
-        return out_d
-    return node
+def _is_unprivileged_new_pkg_capability(entry: Any) -> bool:
+    if type(entry) is not dict:
+        return False
+    if entry.get("full_tier_requires_host_docker") is True:
+        return False
+    if bool(entry.get("host_docker_wasm_fixtures")):
+        return False
+    sp = entry.get("support_profile")
+    if sp is not None:
+        if type(sp) is not dict or sp.get("requires_host_runner") is True:
+            return False
+    return True
+
+
+def _is_additive_subsequence(
+    base_items: list[Any], head_items: list[Any], is_allowed_added: Any
+) -> tuple[bool, bool]:
+    bi = 0
+    added = False
+    for h_item in head_items:
+        if bi < len(base_items) and _json_exact_equal(h_item, base_items[bi]):
+            bi += 1
+        else:
+            if not is_allowed_added(h_item):
+                return False, False
+            added = True
+    return bi == len(base_items), added
 
 
 def is_surface4_dual_write_sync_only_change(
@@ -364,8 +400,16 @@ def is_surface4_dual_write_sync_only_change(
         if b_raw is None or h_raw is None:
             return False
         try:
-            base_doc = json.loads(b_raw.decode("utf-8", errors="strict"), parse_constant=_reject_nonfinite_json)
-            head_doc = json.loads(h_raw.decode("utf-8", errors="strict"), parse_constant=_reject_nonfinite_json)
+            base_doc = json.loads(
+                b_raw.decode("utf-8", errors="strict"),
+                parse_constant=_reject_nonfinite_json,
+                object_pairs_hook=_no_dup_json_pairs,
+            )
+            head_doc = json.loads(
+                h_raw.decode("utf-8", errors="strict"),
+                parse_constant=_reject_nonfinite_json,
+                object_pairs_hook=_no_dup_json_pairs,
+            )
         except Exception:
             return False
         if type(base_doc) is not dict or type(head_doc) is not dict:
@@ -430,14 +474,30 @@ def is_surface4_dual_write_sync_only_change(
             return False
 
         if eff_new_pkgs:
-            for map_key in ("package_capabilities", "workspace_members"):
+            for map_key in ("package_capabilities", "package_groups"):
                 b_map = norm_base.get(map_key)
                 h_map = norm_head.get(map_key)
                 if type(b_map) is dict and type(h_map) is dict:
                     added_keys = set(h_map.keys()) - set(b_map.keys())
                     if added_keys and added_keys <= eff_new_pkgs and set(b_map.keys()) <= set(h_map.keys()):
+                        if map_key == "package_capabilities" and not all(
+                            _is_unprivileged_new_pkg_capability(h_map[k]) for k in added_keys
+                        ):
+                            return False
                         for k in added_keys:
                             del h_map[k]
+                        synced = True
+            for pkg_list_key in ("oasis7_required_packages", "native_default_test_packages"):
+                b_pkgs = norm_base.get(pkg_list_key)
+                h_pkgs = norm_head.get(pkg_list_key)
+                if type(b_pkgs) is list and type(h_pkgs) is list and not _json_exact_equal(b_pkgs, h_pkgs):
+                    ok_sub, did_add = _is_additive_subsequence(
+                        b_pkgs, h_pkgs, lambda item: type(item) is str and item in eff_new_pkgs
+                    )
+                    if not ok_sub:
+                        return False
+                    if did_add:
+                        norm_head[pkg_list_key] = list(b_pkgs)
                         synced = True
 
         if slice_type == "Chore":
@@ -456,16 +516,65 @@ def is_surface4_dual_write_sync_only_change(
         if b_raw is None or h_raw is None:
             return False
         try:
-            base_doc = json.loads(b_raw.decode("utf-8", errors="strict"), parse_constant=_reject_nonfinite_json)
-            head_doc = json.loads(h_raw.decode("utf-8", errors="strict"), parse_constant=_reject_nonfinite_json)
+            base_doc = json.loads(
+                b_raw.decode("utf-8", errors="strict"),
+                parse_constant=_reject_nonfinite_json,
+                object_pairs_hook=_no_dup_json_pairs,
+            )
+            head_doc = json.loads(
+                h_raw.decode("utf-8", errors="strict"),
+                parse_constant=_reject_nonfinite_json,
+                object_pairs_hook=_no_dup_json_pairs,
+            )
         except Exception:
             return False
         if type(base_doc) is not dict or type(head_doc) is not dict or _json_exact_equal(base_doc, head_doc):
             return False
-        return _json_exact_equal(
-            _strip_new_pkgs_arch_node(base_doc, eff_new_pkgs),
-            _strip_new_pkgs_arch_node(head_doc, eff_new_pkgs),
-        )
+        norm_base = copy.deepcopy(base_doc)
+        norm_head = copy.deepcopy(head_doc)
+        synced = False
+
+        b_fp = norm_base.get("feature_policy")
+        h_fp = norm_head.get("feature_policy")
+        if type(b_fp) is dict and type(h_fp) is dict:
+            b_ent = b_fp.get("entries")
+            h_ent = h_fp.get("entries")
+            if type(b_ent) is list and type(h_ent) is list and not _json_exact_equal(b_ent, h_ent):
+                def _is_new_pkg_fp(item: Any) -> bool:
+                    return (
+                        type(item) is dict
+                        and type(item.get("fact")) is list
+                        and len(item["fact"]) >= 2
+                        and type(item["fact"][1]) is str
+                        and item["fact"][1] in eff_new_pkgs
+                    )
+                b_filtered = [e for e in b_ent if not _is_new_pkg_fp(e)]
+                h_filtered = [e for e in h_ent if not _is_new_pkg_fp(e)]
+                if _json_exact_equal(b_filtered, h_filtered):
+                    b_fp["entries"] = b_filtered
+                    h_fp["entries"] = h_filtered
+                    synced = True
+
+        b_rules = norm_base.get("rules")
+        h_rules = norm_head.get("rules")
+        if type(b_rules) is list and type(h_rules) is list and len(b_rules) == len(h_rules):
+            for b_rule, h_rule in zip(b_rules, h_rules):
+                if type(b_rule) is dict and type(h_rule) is dict:
+                    b_forb = b_rule.get("forbidden")
+                    h_forb = h_rule.get("forbidden")
+                    if type(b_forb) is list and type(h_forb) is list and not _json_exact_equal(b_forb, h_forb):
+                        ok_sub, did_add = _is_additive_subsequence(
+                            b_forb,
+                            h_forb,
+                            lambda item: type(item) is dict and item.keys() == {"name"} and type(item.get("name")) is str and item["name"] in eff_new_pkgs,
+                        )
+                        if not ok_sub:
+                            return False
+                        if did_add:
+                            h_rule["forbidden"] = copy.deepcopy(b_forb)
+                            synced = True
+
+        return synced and _json_exact_equal(norm_base, norm_head)
 
     if norm == "scripts/ci-tests.sh":
         if not eff_new_pkgs:

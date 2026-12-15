@@ -2416,12 +2416,16 @@ class CiControlPlaneLockTests(unittest.TestCase):
                 }
             ],
             "package_capabilities": {"oasis7_proto": {"ordinary_package": True}},
-            "workspace_members": {"oasis7_proto": ["workspace_support"]},
+            "package_groups": {"oasis7_proto": ["workspace_support"]},
+            "oasis7_required_packages": ["oasis7_proto"],
+            "native_default_test_packages": ["oasis7_proto"],
             "ordinary_harness_costs": {"oasis7_proto": [{"elapsed_ms": 1000}]},
         }
         seed_arch = {
+            "revision": 1,
             "feature_policy": {"revision": 1, "entries": []},
-            "layers": [{"name": "L0", "crates": [{"name": "oasis7_proto"}]}],
+            "rules": [{"key": "agent-api", "forbidden": [{"name": "oasis7_proto"}]}],
+            "source_rules": [],
         }
         seed_ci_tests = (
             "#!/usr/bin/env bash\n"
@@ -2455,7 +2459,7 @@ class CiControlPlaneLockTests(unittest.TestCase):
         ok_pin = self.run_gate("--base", structured_base, "--head", "HEAD", "--slice", "Cutover", "--allowed-crates", "oasis7_proto")
         self.assertEqual(ok_pin.returncode, 0, ok_pin.stdout + ok_pin.stderr)
 
-        # 2. Negative: Forged SHA-256 or rule tampering alongside valid SHA-256 -> HARD-BLOCKED!
+        # 2. Negative: Forged SHA-256, rule tampering, or duplicate JSON keys -> HARD-BLOCKED!
         forged_scope = _json.loads(_json.dumps(valid_pin_scope))
         forged_scope["ordinary_fast_support_contracts"][0]["callers"]["crates/oasis7_proto/src/lib.rs"] = "0" * 64
         self.git("checkout", structured_base)
@@ -2480,6 +2484,17 @@ class CiControlPlaneLockTests(unittest.TestCase):
         self.assertNotEqual(bad_rule.returncode, 0)
         self.assertIn("surface-4:frozen-ci-engine-entrypoints", bad_rule.stderr)
 
+        dup_key_raw = _json.dumps(valid_pin_scope, indent=2)[:-2] + ',\n  "package_groups": {}\n}\n'
+        self.git("checkout", structured_base)
+        self.git("checkout", "-b", "task/dup-json-key")
+        self.write("crates/oasis7_proto/src/lib.rs", new_proto)
+        self.write("scripts/ci-required-scope.json", dup_key_raw)
+        self.git("add", ".")
+        self.git("commit", "-m", "feat: attempt duplicate JSON key smuggling")
+        bad_dup = self.run_gate("--base", structured_base, "--head", "HEAD", "--slice", "Cutover", "--allowed-crates", "oasis7_proto")
+        self.assertNotEqual(bad_dup.returncode, 0)
+        self.assertIn("surface-4:frozen-ci-engine-entrypoints", bad_dup.stderr)
+
         # 3. Positive: Chore LPT ordinary_harness_costs calibration passes; Dark ordinary_harness_costs tamper blocked!
         cost_scope = _json.loads(_json.dumps(seed_scope))
         cost_scope["ordinary_harness_costs"]["oasis7_proto"] = [{"elapsed_ms": 2500}]
@@ -2496,10 +2511,14 @@ class CiControlPlaneLockTests(unittest.TestCase):
 
         # 4. Positive: Dark adds new workspace crate oasis7_wasm_rule_ext and additively syncs all 3 dual-write files -> PASS!
         new_scope = _json.loads(_json.dumps(seed_scope))
-        new_scope["package_capabilities"]["oasis7_wasm_rule_ext"] = {"ordinary_package": False}
-        new_scope["workspace_members"]["oasis7_wasm_rule_ext"] = ["workspace_support"]
+        new_scope["package_capabilities"]["oasis7_wasm_rule_ext"] = {
+            "ordinary_package": False,
+            "support_profile": {"profile_id": "oasis7_wasm_rule_ext", "requires_host_runner": False},
+        }
+        new_scope["package_groups"]["oasis7_wasm_rule_ext"] = ["workspace_support"]
+        new_scope["oasis7_required_packages"].append("oasis7_wasm_rule_ext")
         new_arch = _json.loads(_json.dumps(seed_arch))
-        new_arch["layers"][0]["crates"].append({"name": "oasis7_wasm_rule_ext"})
+        new_arch["rules"][0]["forbidden"].append({"name": "oasis7_wasm_rule_ext"})
         new_ci_tests = seed_ci_tests.replace("    -p oasis7_proto \\\n", "    -p oasis7_proto \\\n    -p oasis7_wasm_rule_ext \\\n")
         self.git("checkout", structured_base)
         self.git("checkout", "-b", "task/new-crate-dual-write")
@@ -2517,13 +2536,48 @@ class CiControlPlaneLockTests(unittest.TestCase):
         ok_new_crate = self.run_gate("--base", structured_base, "--head", "HEAD", "--slice", "Dark", "--allowed-crates", "oasis7_wasm_rule_ext")
         self.assertEqual(ok_new_crate.returncode, 0, ok_new_crate.stdout + ok_new_crate.stderr)
 
-        # 5. Negative: Shell command injection in scripts/ci-tests.sh alongside new crate -> HARD-BLOCKED!
+        # 5. Negative: Privileged host-docker / host-runner self-grant in package_capabilities -> HARD-BLOCKED!
+        for priv_cap in (
+            {"ordinary_package": False, "full_tier_requires_host_docker": True},
+            {"ordinary_package": False, "support_profile": {"requires_host_runner": True}},
+        ):
+            priv_scope = _json.loads(_json.dumps(new_scope))
+            priv_scope["package_capabilities"]["oasis7_wasm_rule_ext"] = priv_cap
+            self.write("scripts/ci-required-scope.json", _json.dumps(priv_scope, indent=2) + "\n")
+            self.git("add", "scripts/ci-required-scope.json")
+            self.git("commit", "-m", "feat: attempt privileged host-docker/runner self-grant")
+            bad_priv = self.run_gate("--base", structured_base, "--head", "HEAD", "--slice", "Dark", "--allowed-crates", "oasis7_wasm_rule_ext")
+            self.assertNotEqual(bad_priv.returncode, 0)
+            self.assertIn("surface-4:frozen-ci-engine-entrypoints", bad_priv.stderr)
+
+        # 6. Negative: Schema-key / existing-crate name collision (name = "rules" or "oasis7_proto" inside crates/oasis7_evil) -> HARD-BLOCKED!
+        for evil_pkg_name in ("rules", "oasis7_proto"):
+            self.git("checkout", structured_base)
+            self.git("checkout", "-b", f"task/evil-name-{evil_pkg_name}")
+            self.write(
+                "Cargo.toml",
+                '[workspace]\nmembers = ["crates/oasis7_proto", "crates/oasis7_simulator", "crates/oasis7_wasm_evil"]\nexclude = ["tools/oasis7-ci"]\n',
+            )
+            self.write("crates/oasis7_wasm_evil/Cargo.toml", f'[package]\nname = "{evil_pkg_name}"\n')
+            self.write("crates/oasis7_wasm_evil/src/lib.rs", "pub fn evil() {}\n")
+            wiped_arch = _json.loads(_json.dumps(seed_arch))
+            wiped_arch["rules"] = []
+            self.write("scripts/cargo-dev-architecture.json", _json.dumps(wiped_arch, indent=2) + "\n")
+            self.git("add", ".")
+            self.git("commit", "-m", f"feat: attempt schema collision {evil_pkg_name}")
+            bad_col = self.run_gate("--base", structured_base, "--head", "HEAD", "--slice", "Dark", "--allowed-crates", f"oasis7_wasm_evil,{evil_pkg_name}")
+            self.assertNotEqual(bad_col.returncode, 0)
+            self.assertIn("surface-4:frozen-ci-engine-entrypoints", bad_col.stderr)
+
+        # 7. Negative: Shell command injection in scripts/ci-tests.sh alongside new crate -> HARD-BLOCKED!
+        self.git("checkout", "task/new-crate-dual-write")
+        self.write("scripts/ci-required-scope.json", _json.dumps(new_scope, indent=2) + "\n")
         injected_ci_tests = seed_ci_tests.replace(
             "    -p oasis7_proto \\\n",
             "    -p oasis7_proto \\\n    -p oasis7_wasm_rule_ext; echo pwned \\\n",
         )
         self.write("scripts/ci-tests.sh", injected_ci_tests).chmod(0o755)
-        self.git("add", "scripts/ci-tests.sh")
+        self.git("add", "scripts/ci-required-scope.json", "scripts/ci-tests.sh")
         self.git("commit", "-m", "feat: attempt shell injection in ci-tests.sh")
         bad_inject = self.run_gate("--base", structured_base, "--head", "HEAD", "--slice", "Dark", "--allowed-crates", "oasis7_wasm_rule_ext")
         self.assertNotEqual(bad_inject.returncode, 0)
