@@ -296,15 +296,19 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
             let (clock, resources) = loan
                 .owner_resources(&request.agent_id, ctx)
                 .map_err(write_status)?;
-            let balance = |kind| u64::try_from(resources.get(kind)).map_err(|_| 503_u16);
+            let balance = |kind| {
+                oasis7_client_api::world_service::resource_basis::ResourceDecimalI64V1(
+                    resources.get(kind),
+                )
+            };
             let payload = SessionView {
                 request,
                 world,
                 commit_tick: loan.tip().tick().into(),
                 simulation_tick: clock.into(),
                 root_digest: loan.parent_root_digest(),
-                electricity: balance(ResourceKind::Electricity)?.into(),
-                data: balance(ResourceKind::Data)?.into(),
+                electricity: balance(ResourceKind::Electricity),
+                data: balance(ResourceKind::Data),
             };
             let digest = request_digest(VIEW_PATH, &raw).map_err(|_| 503_u16)?;
             let signed = sign_service_response(

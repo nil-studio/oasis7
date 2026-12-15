@@ -104,8 +104,8 @@ pub struct SessionView {
     pub commit_tick: DecimalU64,
     pub simulation_tick: DecimalU64,
     pub root_digest: [u8; 32],
-    pub electricity: DecimalU64,
-    pub data: DecimalU64,
+    pub electricity: crate::world_service::resource_basis::ResourceDecimalI64V1,
+    pub data: crate::world_service::resource_basis::ResourceDecimalI64V1,
 }
 
 /// Verify the service and bind both the exact signed query and the audience.

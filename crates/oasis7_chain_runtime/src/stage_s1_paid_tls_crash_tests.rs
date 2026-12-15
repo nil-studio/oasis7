@@ -616,8 +616,8 @@ pub(super) fn exercise_paged(dir: &Path, spawn: impl Fn(&str) -> KillOnDrop) {
         serde_cbor::from_slice(&fs::read(dir.join("view-wal")).unwrap()).unwrap();
     assert_eq!(view.root_digest, root);
     assert_eq!(view.simulation_tick.get(), clock);
-    assert_eq!(view.electricity.get(), u64::try_from(power).unwrap());
-    assert_eq!(view.data.get(), u64::try_from(data).unwrap());
+    assert_eq!(view.electricity.0, power);
+    assert_eq!(view.data.0, data);
     let observed: [AuthorityOperation; 2] =
         serde_cbor::from_slice(&fs::read(dir.join("authority-wal")).unwrap()).unwrap();
     assert_eq!(observed, receipts);
