@@ -391,6 +391,23 @@ impl<'wire> BatchCut<'wire> {
                 (None, None) if self.time == state.world.state.time && self.sessions.is_none() => {
                     Ok(None)
                 }
+                (Some(events), None)
+                    if self.time == state.world.state.time
+                        && self.sessions.is_some()
+                        && self.batch.ordered.is_empty() =>
+                {
+                    let stage = EffectEventStage::from_owned(&state.world, events, ctx)?;
+                    ctx.charge_work(1, self.roots.state.len() as u64)?;
+                    let _root = ctx
+                        .memory_budget()
+                        .reserve(self.roots.state.len(), MemoryClass::Ordinary)?;
+                    Ok(Some(stage.finish(
+                        &state.world,
+                        &state.event_allocations,
+                        self.roots.state.to_string(),
+                        ctx,
+                    )?))
+                }
                 (Some(events), Some(expected)) => {
                     let clock = TickClockDelta::ordinary_after(state.world.state.time);
                     if !expected.uses_budget(ctx.memory_budget()) || self.time != clock.time() {

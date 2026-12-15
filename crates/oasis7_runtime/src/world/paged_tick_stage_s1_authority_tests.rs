@@ -1039,3 +1039,7 @@ mod intent_session_recheck {
 #[cfg(unix)]
 #[path = "paged_tick_stage_s1_queue_tests.rs"]
 mod queue_tests;
+
+#[cfg(unix)]
+#[path = "paged_tick_stage_s1_authority_batch_tests.rs"]
+mod authority_batch_tests;
