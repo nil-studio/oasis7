@@ -490,6 +490,36 @@ canonical 顺序仍由 P2P 适用 profile 的 ordered input 决定，包含同�
 
 Core 是上述对象删除 activation_id/finality_binding 后的精确字段集；`activation_id=H("oasis7/version-activation/v1",core)`，证书 detached 验证 exact core 和边界，不能递归 hash containing block。artifacts 按完整 module/version/hash tuple 排序去重；migrations 按 object_kind/namespace/name/instance_id/entity_id 排序去重。first finality-verified canonical inclusion 的 height 在 inclusive boundary 上选择新版本；submission time、candidate block、安装和 compatibility 声明不能选择版本。Missing/conflicting boundary、未知版本、不可达旧 artifact 或证书不符均 fail closed。
 
+<a id="activation-artifact-identity"></a>
+#### 激活所承诺的工件身份（目标）
+
+本版为 `artifact_identity_hash` 新增以下摘要定义，沿用[共用类型与 H](../wasm/wasm-interface.md#sr2-types)和已签名的 [ModuleArtifactIdentity](../../../crates/oasis7_wasm_abi/src/lib.rs)。对每个已授权的 `(module_id, module_version, wasm_hash)`，从同一历史切点取得唯一对应的完整身份，按下式计算。
+
+```text
+artifact_identity_hash = H("oasis7/module-artifact-identity/v1",
+    [source_hash, build_manifest_hash, signer_node_id, signature_scheme, artifact_signature])
+```
+
+定长数组的前两项为 Hash32，各编码为 32 字节 CBOR 字节串。后三项按 Id 原文编码为文本，保留 `modsig:ed25519:v1:` 前缀。这里的签名属于已发布的工件原件，激活自身的签名与最终性证明仍在 core 之外。读取者还须逐项匹配模块清单、工件实际字节及激活记录，核对历史签名者公钥与[发布授权](online-module-release-legality-closure-2026-03-08.design.md#sr2-release-trust)。验证 Ed25519 签名沿用[原签名前像](../../../crates/oasis7_wasm_abi/src/module_artifact_identity_payload.rs)，其中散列仍用原文本，禁止改签上述数组。
+
+[内置清单的 identity_hash](../../../crates/oasis7_distfs/src/bin/sync_builtin_wasm_identity/candidate_partial.rs) 仅对 `module_id:source_hash:build_manifest_hash` 的 UTF-8 字节计算 SHA-256。[读取器](../../../crates/oasis7_runtime/src/builtin_wasm_identity_manifest.rs)另按 wasm_hash 取签名。该三项摘要及 `identity_hash_v1` 兼容分支均不能满足新计划的签名身份要求，旧记录沿用其原版本策略。
+
+编码向量取 source_hash 为 32 个 `00` 字节、build_manifest_hash 为 32 个 `01` 字节、signature_scheme 为 `ed25519`、artifact_signature 为 `modsig:ed25519:v1:` 后接 128 个 ASCII `0`。此占位签名只检验编码，不授予信任。
+
+| signer_node_id | 数组 CBOR 字节数 | artifact_identity_hash 的十六进制表示 |
+| --- | ---: | --- |
+| `node-a` | 232 | `d2ac879455edd85e838d75ac80f7ce1eac6bfe46115515bf1a6ee40ff74b2ea1` |
+| `node-b` | 232 | `0c5c1b9ace53ca878b74ea1c180d93ae54ac58c4623e64dc796541b86f87ed53` |
+
+固定同一 module_id，仅把 node-a 换成 node-b 时，内置三项摘要不变。若激活仍承诺第一行，必须拒绝第二行。
+
+<a id="activation-governance-evidence"></a>
+#### 从治理提案到正式激活
+
+1. 对照[现行治理发布](../../../crates/oasis7_runtime/src/world/governance_publication.rs)，按同一 proposal_id 和历史治理上下文复验原始提案、获批完整清单摘要及其治理证书。原提案中的 `module_changes` 参与批准摘要。
+2. 按原版本校验并投影模块变更。若解析出变更，按 [without_module_changes](../../../crates/oasis7_world_state/src/manifest.rs) 取应用清单，否则沿用原清单。沿用原清单哈希算法，核对同一发表事务的模块事件、`ManifestUpdated` 及 `Governance::Applied`。只有证明该转换对应本次升级，才以切换前及实际应用后的清单摘要核对 `base_manifest_hash` 和 `new_manifest_hash`。获批摘要与应用摘要可不同，即使相同也要复验治理授权。
+3. 按 `governance_receipt_ref` 的长度和摘要复核治理原件，确认其绑定同一提案及批准决定，排除依赖本次 activation_id 或包含块哈希的循环引用，并以适用 profile 的独立正式证明核对激活 core、包含位置和[生效边界](../design.md#runtime-activation-first-inclusion)。应用事件摘要、签名者列表与治理证书均不能补出缺失的激活证书。缺原件或不能证明三者关联时阻断新版本选取。上述目标不增设现行事件字段。
+
 <a id="sr2-external-contract"></a>
 ### ExternalEffectReceiptV1 与 ExternalReceiptVerificationV1：目标单一字段 authority
 `ExternalEffectReceiptV1={schema_version:"ExternalEffectReceiptV1",scope:WorldScopeV1,receipt_id:Hash32,effect_intent_id:Id,request_hash:Hash32,parent_execution_receipt_id:Hash32,provider_id:Id,provider_key_epoch:U64,status:succeeded|failed,result_payload_hash:Hash32,request_payload_hash:Hash32,response_payload_hash:Hash32,provider_proof:ContentRefV1,canonical_inclusion?:{canonical_block_hash:Hash32,canonical_block_height:U64,journal_position:JournalPositionV1,receipts_root:Hash32,authority_snapshot_hash:Hash32,finality_proof:ContentRefV1}}`。

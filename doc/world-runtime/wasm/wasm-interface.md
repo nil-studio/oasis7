@@ -125,6 +125,13 @@ ModuleStateMigratedCoreV1 是上方事件排除 containing-block hash/height 的
 
 执行版本声明必需的结算项、读点及顺序。每个终端描述绑定稳定的结算项 ID。按 ID 逐项验证唯一覆盖，不允许改组名后重复结算、漏配或提前更改读点依赖的状态。按包含间接副作用的写入范围检查终端独占性，同组两个终端可能写同一字段时拒绝。同一终端的多行指向同一对象时，只有领域已规定稳定的应用顺序才允许。多源值先由一个显式节点合并。跨组重叠写必须由领域合同明确允许并校验先后条件。运行时重验实际目标及权限。
 
+<a id="rule-plan-activation-binding"></a>
+#### 从治理清单到计划摘要（目标）
+
+1. 执行版本须唯一指定如何从治理清单取得本阶段的 `RulePlanV1`。清单直接承诺完整规范正文，或承诺可按原长度和摘要取回该正文的受保护引用。先限长再取件和解码，按本节结构重新编码并逐字节比对。拒绝多义条目、未知编码、缺件或内容不符。现行通用 Manifest 没有定义这项读取规则，未约定载体的版本不得启用计划。
+2. 先固定[实际应用的清单及激活 core](../module/module-lifecycle.md#activation-governance-evidence)，再计算 activation_id。由选定记录的 `to_execution_version`、`new_manifest_hash`、`activation_id` 和上述正文按下文公式派生 plan。[编码器](../../../crates/oasis7_wasm_abi/src/rule_plan/rule_plan_encode.rs)把计划数组直接作为第四项，不能改成包裹正文的字节串或其内容摘要。
+3. 禁止把由这份清单派生的 activation_id、plan 或包含块的证明回填到清单或其承诺的原件中。调用者提供的摘要只用于比较。替换正文须在清单原件核对时失败，保持正文不变而替换 activation_id 须使原 plan 校验失败。已固定本轮计划后，同轮 FIFO 引发的清单变更不得重选本轮计划。
+
 #### 每个非空批次的节点调用
 
 复用 [M4 的 Pure / Domain 与 call 导出](../../../crates/oasis7_runtime/src/world/bootstrap_economy.rs)和 [wasm-1 外层](../../../crates/oasis7_wasm_abi/src/lib.rs)。每个节点必须是治理授权的活跃系统实例，`subscriptions=[]`、无外部能力、无私有状态。宿主注入 `caller=System { system_id }`、`origin={kind:"system", id:system_id}` 和 `ctx.stage="rule_plan_v1"`，核对配置及清单哈希。身份来自可信入口，来宾构造相同字符串无授权效果。
