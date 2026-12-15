@@ -375,6 +375,100 @@ def _is_additive_subsequence(
     return bi == len(base_items), added
 
 
+_FEATURE_FACT_LENS = {
+    "feature": 4,
+    "feature-token": 5,
+    "internal-optional": 8,
+    "internal-no-default": 8,
+    "internal-dependency-feature": 9,
+}
+_FP_ENTRY_KEYS = {"fact", "state", "reason", "owner_role", "issue", "exit_condition"}
+_FP_META_KEYS = ("reason", "owner_role", "issue", "exit_condition")
+
+
+def _parse_feature_policy_entries(fp_doc: Any) -> dict[tuple[str, ...], dict[str, Any]] | None:
+    if (
+        type(fp_doc) is not dict
+        or fp_doc.keys() != {"revision", "entries"}
+        or type(fp_doc["revision"]) is not int
+        or fp_doc["revision"] != 1
+        or type(fp_doc["entries"]) is not list
+    ):
+        return None
+    by_fact: dict[tuple[str, ...], dict[str, Any]] = {}
+    for entry in fp_doc["entries"]:
+        if (
+            type(entry) is not dict
+            or entry.keys() != _FP_ENTRY_KEYS
+            or entry["state"] not in ("active", "pending")
+            or type(entry["issue"]) is not int
+            or entry["issue"] <= 0
+            or any(type(entry[k]) is not str or not entry[k].strip() for k in ("reason", "owner_role", "exit_condition"))
+        ):
+            return None
+        fact_raw = entry["fact"]
+        if (
+            type(fact_raw) is not list
+            or not fact_raw
+            or any(type(v) is not str or not v or "*" in v for v in fact_raw)
+            or _FEATURE_FACT_LENS.get(fact_raw[0]) != len(fact_raw)
+        ):
+            return None
+        manifest_idxs = (2,) if fact_raw[0] in ("feature", "feature-token") else (2, 4)
+        for idx in manifest_idxs:
+            m_path = fact_raw[idx]
+            parts = m_path.split("/")
+            if (
+                m_path.startswith("/")
+                or "\\" in m_path
+                or parts[-1] != "Cargo.toml"
+                or any(not p or p in (".", "..") for p in parts)
+            ):
+                return None
+        fact = tuple(fact_raw)
+        if fact in by_fact:
+            return None
+        by_fact[fact] = entry
+    return by_fact
+
+
+def _fact_manifest_changed(fact: tuple[str, ...], changed_set: set[str]) -> bool:
+    if "Cargo.toml" in changed_set or fact[2] in changed_set:
+        return True
+    if len(fact) in (8, 9) and fact[4] in changed_set:
+        return True
+    return False
+
+
+def _verify_feature_policy_sync(b_fp: Any, h_fp: Any, changed_set: set[str]) -> bool:
+    base_by_fact = _parse_feature_policy_entries(b_fp)
+    head_by_fact = _parse_feature_policy_entries(h_fp)
+    if base_by_fact is None or head_by_fact is None:
+        return False
+    if head_by_fact.keys() - base_by_fact.keys():
+        return False
+    did_transition = False
+    for fact in base_by_fact.keys() - head_by_fact.keys():
+        if base_by_fact[fact]["state"] != "active" or not _fact_manifest_changed(fact, changed_set):
+            return False
+        did_transition = True
+    for fact in base_by_fact.keys() & head_by_fact.keys():
+        b_entry = base_by_fact[fact]
+        h_entry = head_by_fact[fact]
+        if _json_exact_equal(b_entry, h_entry):
+            continue
+        if (
+            b_entry["state"] == "pending"
+            and h_entry["state"] == "active"
+            and all(_json_exact_equal(b_entry[k], h_entry[k]) for k in _FP_META_KEYS)
+            and _fact_manifest_changed(fact, changed_set)
+        ):
+            did_transition = True
+            continue
+        return False
+    return did_transition
+
+
 def is_surface4_dual_write_sync_only_change(
     repo_root: Path,
     base_sha: str,
@@ -509,8 +603,6 @@ def is_surface4_dual_write_sync_only_change(
         return synced and _json_exact_equal(norm_base, norm_head)
 
     if norm == "scripts/cargo-dev-architecture.json":
-        if not eff_new_pkgs:
-            return False
         b_raw = _git_blob_bytes(repo_root, base_sha, norm, max_bytes=_MAX_SURFACE4_BLOB_BYTES)
         h_raw = _git_blob_bytes(repo_root, head_sha, norm, max_bytes=_MAX_SURFACE4_BLOB_BYTES)
         if b_raw is None or h_raw is None:
@@ -536,43 +628,31 @@ def is_surface4_dual_write_sync_only_change(
 
         b_fp = norm_base.get("feature_policy")
         h_fp = norm_head.get("feature_policy")
-        if type(b_fp) is dict and type(h_fp) is dict:
-            b_ent = b_fp.get("entries")
-            h_ent = h_fp.get("entries")
-            if type(b_ent) is list and type(h_ent) is list and not _json_exact_equal(b_ent, h_ent):
-                def _is_new_pkg_fp(item: Any) -> bool:
-                    return (
-                        type(item) is dict
-                        and type(item.get("fact")) is list
-                        and len(item["fact"]) >= 2
-                        and type(item["fact"][1]) is str
-                        and item["fact"][1] in eff_new_pkgs
-                    )
-                b_filtered = [e for e in b_ent if not _is_new_pkg_fp(e)]
-                h_filtered = [e for e in h_ent if not _is_new_pkg_fp(e)]
-                if _json_exact_equal(b_filtered, h_filtered):
-                    b_fp["entries"] = b_filtered
-                    h_fp["entries"] = h_filtered
-                    synced = True
+        if not _json_exact_equal(b_fp, h_fp):
+            if not _verify_feature_policy_sync(b_fp, h_fp, eff_changed):
+                return False
+            norm_head["feature_policy"] = copy.deepcopy(b_fp)
+            synced = True
 
-        b_rules = norm_base.get("rules")
-        h_rules = norm_head.get("rules")
-        if type(b_rules) is list and type(h_rules) is list and len(b_rules) == len(h_rules):
-            for b_rule, h_rule in zip(b_rules, h_rules):
-                if type(b_rule) is dict and type(h_rule) is dict:
-                    b_forb = b_rule.get("forbidden")
-                    h_forb = h_rule.get("forbidden")
-                    if type(b_forb) is list and type(h_forb) is list and not _json_exact_equal(b_forb, h_forb):
-                        ok_sub, did_add = _is_additive_subsequence(
-                            b_forb,
-                            h_forb,
-                            lambda item: type(item) is dict and item.keys() == {"name"} and type(item.get("name")) is str and item["name"] in eff_new_pkgs,
-                        )
-                        if not ok_sub:
-                            return False
-                        if did_add:
-                            h_rule["forbidden"] = copy.deepcopy(b_forb)
-                            synced = True
+        if eff_new_pkgs:
+            b_rules = norm_base.get("rules")
+            h_rules = norm_head.get("rules")
+            if type(b_rules) is list and type(h_rules) is list and len(b_rules) == len(h_rules):
+                for b_rule, h_rule in zip(b_rules, h_rules):
+                    if type(b_rule) is dict and type(h_rule) is dict:
+                        b_forb = b_rule.get("forbidden")
+                        h_forb = h_rule.get("forbidden")
+                        if type(b_forb) is list and type(h_forb) is list and not _json_exact_equal(b_forb, h_forb):
+                            ok_sub, did_add = _is_additive_subsequence(
+                                b_forb,
+                                h_forb,
+                                lambda item: type(item) is dict and item.keys() == {"name"} and type(item.get("name")) is str and item["name"] in eff_new_pkgs,
+                            )
+                            if not ok_sub:
+                                return False
+                            if did_add:
+                                h_rule["forbidden"] = copy.deepcopy(b_forb)
+                                synced = True
 
         return synced and _json_exact_equal(norm_base, norm_head)
 
