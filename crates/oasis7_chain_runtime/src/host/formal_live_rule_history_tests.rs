@@ -592,8 +592,13 @@ mod original {
         governance::begin(&mut world);
         governance::execute(&mut world).unwrap();
         let mut manifest = world.manifest().clone();
-        manifest.version += 1;
-        manifest.content = serde_json::json!({"setting": 7, "module_changes": {}});
+        // Keep the projected manifest bound to the existing Cognition
+        // header so the next real Frozen can use this committed parent.
+        manifest.content["module_changes"] = serde_json::json!({});
+        assert_eq!(
+            &manifest.without_module_changes().unwrap(),
+            world.manifest()
+        );
         let id = world.propose_manifest_update(manifest, "author").unwrap();
         world.shadow_proposal(id).unwrap();
         world
