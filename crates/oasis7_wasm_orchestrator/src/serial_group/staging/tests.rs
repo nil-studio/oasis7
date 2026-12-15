@@ -273,6 +273,7 @@ struct Host<'a> {
     specs: [ColumnSpec<'a>; 2],
     terminals: [TerminalSpec<'a>; 2],
     change_plan: bool,
+    fail_late: bool,
     entered: usize,
 }
 
@@ -291,6 +292,7 @@ impl SerialPlanHost<Ledger> for Host<'_> {
             assert_eq!(self.sink.0, ["left", "right"]);
             self.source = Source(false, self.sink.1.clone());
             self.runner.visits = 0;
+            self.runner.fail_second = self.fail_late;
             binding.candidate_read_point = [4; 32];
             if self.change_plan {
                 binding.plan = [0; 32];
@@ -322,7 +324,12 @@ fn later_groups_read_private_results_and_cannot_switch_plans() {
     second.group_id = "second".into();
     let groups = [first, second];
     let schedules = [a, b];
-    for (fail_second, change_plan) in [(true, false), (false, true), (false, false)] {
+    for (fail_second, change_plan, fail_late) in [
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+        (false, false, false),
+    ] {
         let mut host = Host {
             source: Source(false, vec![5, 7]),
             runner: Projection {
@@ -337,6 +344,7 @@ fn later_groups_read_private_results_and_cannot_switch_plans() {
                 columns: &[TerminalColumn { min: 0, max: 10 }],
             }),
             change_plan,
+            fail_late,
             entered: 0,
         };
         let mut budget = Ledger::default();
@@ -359,6 +367,12 @@ fn later_groups_read_private_results_and_cannot_switch_plans() {
             assert!(!host.source.0);
             assert_eq!(host.sink.0.len(), 2);
             assert_eq!(budget.releases, 1);
+        } else if fail_late {
+            assert_eq!(result, Err(PortError::Unavailable));
+            assert_eq!(host.entered, 2);
+            assert_eq!(host.sink.0, ["left", "right"]);
+            assert_eq!(host.sink.1, [6, 8]);
+            assert_eq!(budget.releases, 2);
         } else {
             result.unwrap();
             assert_eq!(host.sink.0, ["left", "right", "left", "right"]);

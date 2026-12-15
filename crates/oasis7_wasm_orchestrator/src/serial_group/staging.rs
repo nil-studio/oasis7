@@ -32,13 +32,13 @@ pub struct SerialStage<'a, B: LogicalBudgetPort> {
     pub sink: &'a mut dyn SinkPort,
 }
 
-struct StagingFlow<'a, B: LogicalBudgetPort> {
+struct StagingFlow<'runner, 'pending, B: LogicalBudgetPort> {
     binding: ExecutionBinding,
-    runner: &'a mut dyn SerialNodeRunner<B>,
-    pending: ReservedTerminalGroup<'a, B>,
+    runner: &'runner mut dyn SerialNodeRunner<B>,
+    pending: ReservedTerminalGroup<'pending, B>,
 }
 
-impl<B: LogicalBudgetPort> SerialDataflow for StagingFlow<'_, B> {
+impl<B: LogicalBudgetPort> SerialDataflow for StagingFlow<'_, '_, B> {
     fn node(
         &mut self,
         node: &RuleNodeV1,
