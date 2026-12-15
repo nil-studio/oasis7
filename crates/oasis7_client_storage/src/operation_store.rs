@@ -111,7 +111,6 @@ impl OperationStore {
     /// Lists all authenticated `Prefix`, `Action`, and `Outcome` write originals
     /// currently persisted in this store. Fails closed on any corrupt record or
     /// unexpected file.
-    // dark: #9439
     #[cfg(unix)]
     pub fn list_write_originals(
         &self,
