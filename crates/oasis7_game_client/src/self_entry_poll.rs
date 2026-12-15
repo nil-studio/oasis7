@@ -86,8 +86,7 @@ pub(super) struct SelfPollBudget {
 
 impl SelfPollBudget {
     pub(super) fn self_entry_default() -> Self {
-        #[cfg(test)]
-        {
+        if cfg!(test) {
             Self {
                 max_polls_per_stage: 8,
                 max_stage_wait: Duration::from_secs(2),
@@ -95,9 +94,7 @@ impl SelfPollBudget {
                 initial_backoff: Duration::from_millis(5),
                 max_backoff: Duration::from_millis(10),
             }
-        }
-        #[cfg(not(test))]
-        {
+        } else {
             Self {
                 max_polls_per_stage: 25,
                 max_stage_wait: Duration::from_secs(45),
@@ -109,8 +106,7 @@ impl SelfPollBudget {
     }
 
     pub(super) fn self_goal_default() -> Self {
-        #[cfg(test)]
-        {
+        if cfg!(test) {
             Self {
                 max_polls_per_stage: 6,
                 max_stage_wait: Duration::from_secs(2),
@@ -118,9 +114,7 @@ impl SelfPollBudget {
                 initial_backoff: Duration::from_millis(5),
                 max_backoff: Duration::from_millis(10),
             }
-        }
-        #[cfg(not(test))]
-        {
+        } else {
             Self {
                 max_polls_per_stage: 20,
                 max_stage_wait: Duration::from_secs(45),
