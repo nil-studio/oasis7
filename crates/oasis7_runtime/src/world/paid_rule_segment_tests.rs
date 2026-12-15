@@ -199,3 +199,73 @@ fn serial_segment_checks_stop_after_last_delivery() {
         assert!(ctx.is_poisoned());
     });
 }
+
+#[test]
+fn protected_tail_keeps_later_calls_out_of_the_real_worker_budget() {
+    use crate::world::paid_rule_budget_scope::{LaterBounds, LaterPhase};
+    fixture(|memory, file| {
+        let good = call(memory, Guest::Good, 1024);
+        let expected = record(memory, file, &good);
+        for available in [3, 4] {
+            let stop = AtomicBool::new(false);
+            let mut io = quota();
+            let mut ctx =
+                ControlPageContext::new(memory, &mut io, work(), 100_000, || false).unwrap();
+            let mut budget = PaidRuleBudgetScope::new(&mut ctx, limit(available)).unwrap();
+            let one = LogicalUsage {
+                calls: 1,
+                ..Default::default()
+            };
+            let mut delivered = None;
+            let mut order = Vec::new();
+            let result = budget.with_protected_tail(
+                &stop,
+                LaterBounds {
+                    fifo: one,
+                    due: one,
+                    commit_preparation: one,
+                },
+                |ledger| {
+                    let calls = vec![good.prepare(memory)];
+                    let attempt =
+                        source(file, &stop).check_segment(ledger, calls.into_iter(), &[expected]);
+                    delivered = attempt.delivery_audit;
+                    attempt.settlement
+                },
+                |phase, _| {
+                    order.push(phase);
+                    Ok(one)
+                },
+            );
+            if available == 3 {
+                assert!(matches!(
+                    result,
+                    Err(PaidRuleBudgetError::Logical(PortError::Limit))
+                ));
+                assert!(order.is_empty());
+                assert!(delivered.is_none());
+                assert_eq!(budget.used(), LogicalUsage::default());
+            } else {
+                result.unwrap();
+                assert_eq!(delivered, Some(expected.delivery));
+                assert_eq!(
+                    order,
+                    [
+                        LaterPhase::Fifo,
+                        LaterPhase::Due,
+                        LaterPhase::CommitPreparation
+                    ]
+                );
+                assert_eq!(
+                    budget.used(),
+                    LogicalUsage {
+                        calls: 4,
+                        ..expected.logical
+                    }
+                );
+            }
+            drop(budget);
+            assert_eq!(ctx.is_poisoned(), available == 3);
+        }
+    });
+}
