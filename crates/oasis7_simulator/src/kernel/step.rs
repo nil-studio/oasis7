@@ -26,9 +26,10 @@ pub struct IntentBatchReport {
     pub conflicts: Vec<IntentConflictResolution>,
 }
 
-#[derive(Debug, Clone)]
+// The batch hash already covers the original envelope. Only its ID and
+// rejection reason are consumed after conflict resolution.
 struct RejectedIntent {
-    envelope: ActionEnvelope,
+    action_id: ActionId,
     reason: RejectReason,
 }
 
@@ -117,19 +118,19 @@ impl WorldKernel {
         let tick = self.time.saturating_add(1);
         let (mut accepted, mut rejected, conflicts) = resolve_tick_intent_conflicts(intents);
         accepted.sort_by_key(|envelope| envelope.id);
-        rejected.sort_by_key(|entry| entry.envelope.id);
+        rejected.sort_by_key(|entry| entry.action_id);
         let accepted_action_ids: Vec<ActionId> =
             accepted.iter().map(|envelope| envelope.id).collect();
         let rejected_action_ids: Vec<ActionId> =
-            rejected.iter().map(|entry| entry.envelope.id).collect();
+            rejected.iter().map(|entry| entry.action_id).collect();
 
         let mut events = Vec::new();
         self.time = tick;
-        for rejected_intent in &rejected {
+        for rejected_intent in rejected {
             let event = self.append_event_at_time(
                 tick,
                 WorldEventKind::ActionRejected {
-                    reason: rejected_intent.reason.clone(),
+                    reason: rejected_intent.reason,
                 },
             );
             events.push(event);
@@ -309,7 +310,7 @@ fn resolve_tick_intent_conflicts(
         for loser in group {
             loser_action_ids.push(loser.id);
             rejected.push(RejectedIntent {
-                envelope: loser,
+                action_id: loser.id,
                 reason: RejectReason::RuleDenied {
                     notes: vec![format!(
                         "intent conflict on key={conflict_key}; winner_action_id={} winner_submitter={winner_submitter}",
@@ -686,4 +687,43 @@ fn reject_reason_for_agent_submitter(agent_id: &str, action: &Action) -> Option<
 
 fn resource_owner_is_agent(owner: &ResourceOwner, agent_id: &str) -> bool {
     matches!(owner, ResourceOwner::Agent { agent_id: value } if value == agent_id)
+}
+
+#[test]
+fn conflict_reports_keep_group_order_but_rejections_follow_action_ids() {
+    let mut kernel = WorldKernel::new();
+    let movement = |to: &str| Action::MoveAgent {
+        agent_id: "walker".into(),
+        to: to.into(),
+    };
+    // Submit losers in reverse key order. System wins both groups despite
+    // being submitted later, and only its actions reach the execution loop.
+    let z = kernel.submit_action_from_player("p", movement("z"));
+    let a = kernel.submit_action_from_player("p", movement("a"));
+    let winner_a = kernel.submit_action(movement("a"));
+    let winner_z = kernel.submit_action(movement("z"));
+    let start = kernel.journal().len();
+    let events = kernel.step_intents_batch();
+    let report = kernel.last_intent_batch_report().unwrap();
+    assert_eq!(report.intent_count, 4);
+    assert_eq!(report.accepted_action_ids, [winner_a, winner_z]);
+    assert_eq!(report.rejected_action_ids, [z, a]);
+    assert_eq!(report.conflicts.len(), 2);
+    assert_eq!(report.conflicts[0].loser_action_ids, [a]);
+    assert_eq!(report.conflicts[1].loser_action_ids, [z]);
+    assert_eq!(events.len(), 4);
+    for (index, target, winner) in [(0, "z", winner_z), (1, "a", winner_a)] {
+        let expected = format!(
+            "intent conflict on key=move_to:{target}; winner_action_id={winner} winner_submitter=system"
+        );
+        for event in [&events[index], &kernel.journal()[start + index]] {
+            let WorldEventKind::ActionRejected {
+                reason: RejectReason::RuleDenied { notes },
+            } = &event.kind
+            else {
+                panic!("expected conflict rejection");
+            };
+            assert_eq!(notes.as_slice(), std::slice::from_ref(&expected));
+        }
+    }
 }
