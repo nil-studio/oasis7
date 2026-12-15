@@ -458,7 +458,7 @@ Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；承接 [REQ-DWE-004 / 
 | 10 至 12 缺中间页、分页到一半取消、缓存只返回旧计划或以目标自身作无依据的空区间锚 | 阻断选版，释放临时预留，不推断缺页内无升级。命中缓存也需独立核对历史覆盖。原切点补全后重新验证 |
 | 同高不同块、同一生效高度有冲突记录、前驱或历史签名者不符 | 保留最后已验证边界，拒绝按返回顺序择一。普通治理变更缺少相应激活证明时不得升级 |
 | 11 固定的受控决定中断，或在 12 后读取 11 的旧历史 | 先在原位置恢复原决定。已提交的事件按原字节恢复，隔离重执行使用 M0 的原程序与计量表。历史版本未声明计划时保留其原语义，不补写计划或激活。声明必需计划却缺原件时阻断 |
-| 受控 profile 2 冷恢复时只取得已发表的 Rules、Wasm 和提交证明 | 依[原件与版本边界](module/module-lifecycle.md#activation-evidence-retention)核对原包。缺激活承诺时仅保留原版本语义。对已声明计划的版本，按[恢复矩阵](module/module-lifecycle.md#activation-evidence-recovery)核对初锚、冻结输入和原决定，缺证时阻断选版 |
+| 受控 profile 2 冷恢复时只取得已发表的 Rules、Wasm 和提交证明 | 依[原件与版本边界](module/module-lifecycle.md#activation-evidence-retention)核对原包，按[载体兼容检查](module/module-lifecycle.md#activation-carrier-compatibility)区分初始与执行组合。缺激活承诺时仅保留原版本语义。对已声明计划的版本，按[恢复矩阵](module/module-lifecycle.md#activation-evidence-recovery)核对初锚、冻结输入和原决定，缺证时阻断选版 |
 
 <a id="runtime-activation-lineage-history"></a>
 #### 跨版本替代、历史与消费者
