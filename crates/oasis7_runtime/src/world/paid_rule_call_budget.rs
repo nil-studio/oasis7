@@ -1,0 +1,431 @@
+//! Five counters for one already prepared call, inside a discardable candidate.
+//! No invocation rights, plan selection, schedule charges or publication.
+//! Work callbacks and physical allocations use the continuing host context.
+use crate::world::paid_rule_budget_scope::{PaidRuleBudgetError, PaidRuleBudgetScope};
+use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, ReservedValue};
+use oasis7_wasm_abi::{
+    CanonicalCborAllocator, CanonicalCborStreamError, ModuleCallErrorCode, ModuleCallFailure,
+    module_raw_output::ModuleRawOutputSinkV1,
+};
+use oasis7_wasm_executor::{
+    bounded_worker::{
+        BoundedWorkerSandboxV1, MeteredWorkerFailureV1, MeteredWorkerOutcomeV1, WorkerExecutableV1,
+        WorkerExecutionErrorV1, WorkerLimitsV1,
+    },
+    worker_usage_frame::VerifiedUsageFrameV1,
+};
+use oasis7_wasm_orchestrator::{
+    CancellationPort, FrozenRows, LogicalUsage, PortError, PreparedSerialCall,
+};
+use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError};
+use std::{
+    cell::RefCell,
+    mem::size_of,
+    sync::atomic::{AtomicBool, Ordering},
+};
+
+// No constructor outside the nested tests. A descriptor or receipt supplied
+// by a caller cannot serve as authority for this operation.
+struct Source<'a> {
+    executable: WorkerExecutableV1<'a>,
+    limits: WorkerLimitsV1,
+    cancelled: &'a AtomicBool,
+    max_decode_owned: usize,
+}
+
+#[derive(Debug)]
+#[must_use]
+struct Attempt {
+    // The only settlement verdict. A later refusal may still retain evidence
+    // of a complete delivery to the private raw sink.
+    settlement: Result<LogicalUsage, PaidRuleBudgetError>,
+    delivery_audit: Option<VerifiedUsageFrameV1>,
+    failure_audit: Option<ReservedValue<MeteredWorkerFailureV1>>,
+}
+
+// These are comparison inputs only. The host must authenticate the full
+// ordered sequence, the call sites and authorization to reexecute separately.
+#[derive(Clone, Copy)]
+struct ExpectedCall {
+    delivery: VerifiedUsageFrameV1,
+    logical: LogicalUsage,
+}
+
+impl ExpectedCall {
+    // Necessary properties of one settled call, independent of its request.
+    // This neither authenticates the receipt nor establishes replay rights.
+    fn is_consistent(&self) -> bool {
+        let usage = self.delivery.usage;
+        self.logical.calls == 1
+            && self.logical.work == 0
+            && self.logical.live_bytes == 0
+            && self.logical.original_events == 0
+            && self.logical.fuel == usage.fuel_used
+            && usage.fuel_used < usage.fuel_limit
+            && self.logical.output_bytes == usage.output_bytes
+    }
+}
+
+#[must_use]
+struct SegmentAttempt {
+    settlement: Result<(), PaidRuleBudgetError>,
+    // Diagnostics for the last attempted call, even when final admission
+    // fails. No successful prefix can be installed from this information.
+    last_index: Option<usize>,
+    delivery_audit: Option<VerifiedUsageFrameV1>,
+    failure_audit: Option<ReservedValue<MeteredWorkerFailureV1>>,
+}
+
+impl Source<'_> {
+    // Consume a concrete pre-admitted sequence. No lazy user callback can
+    // claim a shorter length or choose the next request from a worker result.
+    fn check_segment<C: FnMut() -> bool>(
+        self,
+        budget: &mut PaidRuleBudgetScope<'_, '_, C>,
+        calls: std::vec::IntoIter<PreparedSerialCall<'_>>,
+        expected: &[ExpectedCall],
+    ) -> SegmentAttempt {
+        let mut last_index = None;
+        let mut delivery_audit = None;
+        let mut failure_audit = None;
+        let settlement = budget.with_private_segment(
+            self.cancelled,
+            std::mem::size_of_val(expected),
+            |provisional| {
+                if expected.is_empty() || calls.len() != expected.len() {
+                    return Err(PortError::InvalidData.into());
+                }
+                // Reject contradictory evidence anywhere in a native segment
+                // before attempting even the first private worker call.
+                if matches!(
+                    &self.executable,
+                    WorkerExecutableV1::NativeBoundSealedFd { .. }
+                ) {
+                    for record in expected {
+                        provisional
+                            .charge_replay_record(self.cancelled, size_of::<ExpectedCall>())?;
+                        if !record.is_consistent() {
+                            return Err(PortError::InvalidData.into());
+                        }
+                    }
+                }
+                for (index, (call, record)) in calls.zip(expected).enumerate() {
+                    let executable = match &self.executable {
+                        WorkerExecutableV1::SealedFd(file) => WorkerExecutableV1::SealedFd(file),
+                        WorkerExecutableV1::NativeBoundSealedFd { file, descriptor } => {
+                            WorkerExecutableV1::NativeBoundSealedFd { file, descriptor }
+                        }
+                        WorkerExecutableV1::FixturePath(_) => return Err(PortError::Refused.into()),
+                    };
+                    let worker = Source {
+                        executable,
+                        limits: WorkerLimitsV1 {
+                            address_space_bytes: self.limits.address_space_bytes,
+                            max_request_bytes: self.limits.max_request_bytes,
+                            max_output_bytes: self.limits.max_output_bytes,
+                            wall_time_ms: self.limits.wall_time_ms,
+                        },
+                        cancelled: self.cancelled,
+                        max_decode_owned: self.max_decode_owned,
+                    };
+                    last_index = Some(index);
+                    // The native digest binds the borrowed descriptor as well as
+                    // the call. Keep unbound controls on the original audit path.
+                    let attempt = match &worker.executable {
+                        WorkerExecutableV1::NativeBoundSealedFd { .. } => worker.run_checked(
+                            provisional,
+                            call,
+                            Some(record.delivery.request_sha256),
+                        ),
+                        _ => worker.run(provisional, call),
+                    };
+                    delivery_audit = attempt.delivery_audit;
+                    failure_audit = attempt.failure_audit;
+                    let actual = attempt.settlement?;
+                    if delivery_audit != Some(record.delivery) || actual != record.logical {
+                        return Err(PortError::InvalidData.into());
+                    }
+                }
+                Ok(())
+            },
+        );
+        SegmentAttempt {
+            settlement,
+            last_index,
+            delivery_audit,
+            failure_audit,
+        }
+    }
+}
+
+fn upper(call: &PreparedSerialCall<'_>) -> LogicalUsage {
+    let request = call.request();
+    LogicalUsage {
+        calls: 1,
+        fuel: request.limits.max_gas,
+        input_bytes: request.input.len() as u64,
+        request_bytes: call.request_bytes(),
+        output_bytes: request.limits.max_output_bytes,
+        ..LogicalUsage::default()
+    }
+}
+
+// The worker needs separate callbacks for polling, work and allocation.
+// Never keep a context borrow across a call into the worker.
+struct Admission<'a, 'io, C> {
+    ctx: RefCell<&'a mut ControlPageContext<'io, C>>,
+    first: RefCell<Option<ControlPageError>>,
+}
+
+impl<C: FnMut() -> bool> Admission<'_, '_, C> {
+    fn record<T>(&self, result: Result<T, ControlPageError>) -> Option<T> {
+        match result {
+            Ok(value) => Some(value),
+            Err(error) => {
+                self.first.borrow_mut().get_or_insert(error);
+                None
+            }
+        }
+    }
+
+    fn work(&self, visits: u64, bytes: u64) -> bool {
+        if self.first.borrow().is_some() {
+            return false;
+        }
+        self.record(self.ctx.borrow_mut().charge_work(visits, bytes))
+            .is_some()
+    }
+}
+
+impl<C: FnMut() -> bool> CanonicalCborAllocator for Admission<'_, '_, C> {
+    type Charge = MemoryReservation;
+    fn reserve(&self, bytes: usize) -> Result<Self::Charge, CanonicalCborStreamError> {
+        let reserved = self
+            .ctx
+            .borrow()
+            .memory_budget()
+            .reserve(bytes, MemoryClass::Ordinary);
+        self.record(reserved.map_err(ControlPageError::from)).ok_or(
+            CanonicalCborStreamError::ResourceLimited("rule worker allocation"),
+        )
+    }
+}
+
+// Keep the raw bytes ahead of their reservation in drop order. After strict
+// decoding we can hand the same reservation to the columns without a gap.
+struct RawOutput {
+    bytes: Vec<u8>,
+    fee: MemoryReservation,
+}
+
+enum OutputMode {
+    Audit { expected_request: Option<[u8; 32]> },
+    RetainColumns,
+}
+
+struct Sink<'a, 'b, 'io, C> {
+    admission: &'a Admission<'b, 'io, C>,
+    maximum: usize,
+    raw: Option<RawOutput>,
+}
+
+impl<C: FnMut() -> bool> Sink<'_, '_, '_, C> {
+    fn accept(&mut self, bytes: &[u8]) -> Result<(), ControlPageError> {
+        if self.raw.is_some() {
+            return Err(ControlPageError::Invalid("repeated raw rule result"));
+        }
+        // The strict decoder bounds row counts and widths by remaining
+        // bytes before allocation. Cover raw, both row and column Vecs
+        // (24 bytes per header and 8 per value) plus scalar temporaries.
+        let owned = bytes
+            .len()
+            .checked_mul(128)
+            .and_then(|n| n.checked_add(4096))
+            .filter(|&n| n <= self.maximum)
+            .ok_or(ControlPageError::Invalid("rule output ownership limit"))?;
+        let mut ctx = self.admission.ctx.borrow_mut();
+        ctx.charge_work(owned as u64, owned as u64)?;
+        let reservation = ctx.memory_budget().reserve(owned, MemoryClass::Ordinary)?;
+        let mut raw = Vec::new();
+        raw.try_reserve_exact(bytes.len())
+            .map_err(|_| ControlPageError::Invalid("rule output allocation"))?;
+        raw.extend_from_slice(bytes);
+        self.raw = Some(RawOutput {
+            bytes: raw,
+            fee: reservation,
+        });
+        Ok(())
+    }
+}
+
+impl<C: FnMut() -> bool> ModuleRawOutputSinkV1 for Sink<'_, '_, '_, C> {
+    fn consume_output(&mut self, bytes: &[u8]) -> Result<(), ModuleCallFailure> {
+        let accepted = self.accept(bytes);
+        self.admission
+            .record(accepted)
+            .ok_or_else(|| ModuleCallFailure {
+                module_id: String::new(),
+                trace_id: String::new(),
+                code: ModuleCallErrorCode::SandboxUnavailable,
+                detail: String::new(),
+            })
+    }
+}
+
+struct Check<'a, 'b, 'io, C>(&'a Admission<'b, 'io, C>, &'a AtomicBool);
+
+impl<C: FnMut() -> bool> CancellationPort for Check<'_, '_, '_, C> {
+    fn check(&mut self) -> Result<(), PortError> {
+        if self.1.load(Ordering::Acquire) || !self.0.work(1, 0) {
+            return Err(PortError::Cancelled);
+        }
+        Ok(())
+    }
+}
+
+impl Source<'_> {
+    fn run<C: FnMut() -> bool>(
+        self,
+        budget: &mut PaidRuleBudgetScope<'_, '_, C>,
+        call: PreparedSerialCall<'_>,
+    ) -> Attempt {
+        self.run_checked(budget, call, None)
+    }
+
+    fn run_checked<C: FnMut() -> bool>(
+        self,
+        budget: &mut PaidRuleBudgetScope<'_, '_, C>,
+        call: PreparedSerialCall<'_>,
+        expected_request: Option<[u8; 32]>,
+    ) -> Attempt {
+        self.execute(budget, call, OutputMode::Audit { expected_request })
+            .0
+    }
+
+    // dark: #9169. Only the initial execution may request a private result.
+    // Replay continues to compare receipts and retire all decoded columns.
+    fn execute<C: FnMut() -> bool>(
+        self,
+        budget: &mut PaidRuleBudgetScope<'_, '_, C>,
+        call: PreparedSerialCall<'_>,
+        mode: OutputMode,
+    ) -> (Attempt, Option<ReservedValue<FrozenRows>>) {
+        let mut retained = None;
+        let bound = upper(&call);
+        let mut delivery_audit = None;
+        let mut failure_audit = None;
+        let stop = self.cancelled;
+        let settlement = budget.with_reserved_until(
+            bound,
+            |ctx| {
+                // The typed worker error owns two capped IDs and up to 4096
+                // bytes of detail. Retain that charge until the audit drops.
+                let size = 4096 + 512 + size_of::<Attempt>();
+                ctx.charge_work(16, size as u64)?;
+                let fee = ctx
+                    .memory_budget()
+                    .reserve(size, MemoryClass::Ordinary)
+                    .map_err(ControlPageError::from)?;
+                let admission = Admission {
+                    ctx: RefCell::new(ctx),
+                    first: RefCell::new(None),
+                };
+                let mut sink = Sink {
+                    admission: &admission,
+                    maximum: self.max_decode_owned,
+                    raw: None,
+                };
+                let mut worker = BoundedWorkerSandboxV1 {
+                    executable: self.executable,
+                    limits: self.limits,
+                    allocator: &admission,
+                    cancelled: stop,
+                };
+                let mut cancelled = || !admission.work(0, 0);
+                let mut work = |v, b| admission.work(v, b);
+                let outcome = match mode {
+                    OutputMode::Audit {
+                        expected_request: Some(digest),
+                    } => worker.call_to_replayed_usage_v1(
+                        call.request(),
+                        digest,
+                        &mut sink,
+                        &mut cancelled,
+                        &mut work,
+                    ),
+                    OutputMode::Audit {
+                        expected_request: None,
+                    }
+                    | OutputMode::RetainColumns => worker.call_to_audited_usage_v1(
+                        call.request(),
+                        &mut sink,
+                        &mut cancelled,
+                        &mut work,
+                    ),
+                };
+                match outcome {
+                    MeteredWorkerOutcomeV1::Failed(failure) => {
+                        failure_audit = Some(fee.retain(failure))
+                    }
+                    MeteredWorkerOutcomeV1::Delivered(frame) => delivery_audit = Some(frame),
+                }
+                // The worker can wrap the real first control error as an
+                // interruption or a host refusal. Keep both classifications.
+                if let Some(first) = admission.first.take() {
+                    return Err(first.into());
+                }
+                // A concurrent stop must not mask a VM trap or another host
+                // refusal. Only classify an actual host interruption as cancellation.
+                if let Some(audit) = &failure_audit
+                    && let WorkerExecutionErrorV1::Host(host) = &audit.cause
+                    && host.legacy_failure().code == ModuleCallErrorCode::Interrupted
+                    && stop.load(Ordering::Acquire)
+                {
+                    return Err(PortError::Cancelled.into());
+                }
+                let frame = delivery_audit.ok_or(PortError::Refused)?;
+                let raw = sink.raw.ok_or(PortError::InvalidData)?;
+                let usage = frame.usage;
+                if usage.fuel_limit != bound.fuel
+                    || usage.fuel_used >= usage.fuel_limit
+                    || usage.output_bytes != raw.bytes.len() as u64
+                {
+                    return Err(PortError::InvalidData.into());
+                }
+                let columns = call.into_columns(&raw.bytes, &mut Check(&admission, stop));
+                if let Some(first) = admission.first.take() {
+                    return Err(first.into());
+                }
+                let columns = columns?;
+                if matches!(mode, OutputMode::RetainColumns) {
+                    // Column capacities are opaque. Keep the full decode bound
+                    // until the value drops, without estimating from row counts.
+                    drop(raw.bytes);
+                    retained = Some(raw.fee.retain(columns));
+                }
+                Ok(LogicalUsage {
+                    fuel: usage.fuel_used,
+                    output_bytes: usage.output_bytes,
+                    ..bound
+                })
+            },
+            Some(stop),
+        );
+        // Delivery and decoding can precede a final control or stop refusal.
+        if settlement.is_err() {
+            retained = None;
+        }
+        (
+            Attempt {
+                settlement,
+                delivery_audit,
+                failure_audit,
+            },
+            retained,
+        )
+    }
+}
+
+#[cfg(test)]
+#[path = "paid_rule_call_budget_tests.rs"]
+mod tests;

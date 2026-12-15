@@ -12,7 +12,6 @@ use oasis7_runtime::{
     WorldState, incremental_field_member::*, incremental_field_read::*,
     incremental_main_token_policy_records::*,
 };
-#[allow(dead_code)]
 #[path = "support/incremental_inventory_fixture.rs"]
 mod fixture;
 use fixture::{Directory, logical};
@@ -136,15 +135,20 @@ fn config_expected(
 }
 #[test]
 fn all_original_policy_fields_cold_recover_without_source() {
+    exercise_all_original_policy_fields_cold_recover(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn all_original_policy_fields_cold_recover_without_source_zstd() {
+    exercise_all_original_policy_fields_cold_recover(&[PageCompression::Zstd]);
+}
+
+fn exercise_all_original_policy_fields_cold_recover(compressions: &[PageCompression]) {
     use MainTokenPolicyCellV1 as Cell;
     use MainTokenPolicyColumnV1 as C;
     use MainTokenPolicyKeyV1 as K;
     use MainTokenPolicyValueV1 as V;
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
     for &compression in compressions {
         let directory = Directory::new();
         let path = directory.0.join("cold");

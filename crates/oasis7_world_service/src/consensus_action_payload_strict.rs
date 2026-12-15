@@ -103,6 +103,35 @@ fn catalog_root(
     })
 }
 
+fn decode_original<T: serde::Serialize>(
+    raw: &ReservedValue<Vec<u8>>,
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    maximum: usize,
+    build: fn(&mut DecodeFrame<'_, '_>, CborSpan) -> DecodeResult<T>,
+) -> DecodeResult<PaidValue<T>> {
+    if !raw.uses_budget(memory) || raw.reserved_bytes() < raw.capacity() {
+        return Err(DecodeError::Memory);
+    }
+    decode_budgeted_cbor_root(raw.as_slice(), memory, work, cancelled, maximum, build)
+}
+
+/// Structural result decoding only. The consumer must still validate the
+/// lookup key, signed request and receipt against its authoritative source.
+pub fn decode_paid_canonical_result_v1(
+    raw: &ReservedValue<Vec<u8>>,
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    maximum: usize,
+) -> DecodeResult<PaidValue<oasis7_client_api::legacy_world_service::CanonicalIntentResultV1>> {
+    use oasis7_client_api::action_seed::ActionSeedDecode;
+    decode_original(raw, memory, work, cancelled, maximum, |frame, span| {
+        ActionSeedDecode::read_in_frame(frame, span, 0)
+    })
+}
+
 /// Structural qualification only. Keep the original and typed envelope charged
 /// to one pool. This does not authenticate the sender or activate ingress.
 pub fn decode_paid_consensus_catalog_v1(
@@ -112,17 +141,54 @@ pub fn decode_paid_consensus_catalog_v1(
     cancelled: &mut dyn FnMut() -> bool,
     maximum: usize,
 ) -> DecodeResult<PaidValue<ConsensusActionPayloadEnvelope>> {
-    if !raw.uses_budget(memory) || raw.reserved_bytes() < raw.capacity() {
+    decode_original(raw, memory, work, cancelled, maximum, catalog_root)
+}
+
+/// Dark #8337: qualify an ordered batch without switching ingress. The caller
+/// retains the input storage. The outer reservation covers the entire output
+/// vector backing, and each element keeps its own conservative root charge
+/// so nested intent conversion can borrow it directly. No execution authority.
+pub fn decode_paid_consensus_batch_v1(
+    inputs: &[ReservedValue<Vec<u8>>],
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    maximum_per_root: usize,
+) -> DecodeResult<ReservedValue<Vec<PaidValue<ConsensusActionPayloadEnvelope>>>> {
+    use oasis7_proto::memory_budget::MemoryClass;
+    if cancelled() {
+        return Err(DecodeError::Cancelled);
+    }
+    let count = u64::try_from(inputs.len()).map_err(|_| DecodeError::Work)?;
+    work.visits_remaining = work
+        .visits_remaining
+        .checked_sub(count)
+        .ok_or(DecodeError::Work)?;
+    let bytes = inputs
+        .len()
+        .checked_mul(std::mem::size_of::<PaidValue<ConsensusActionPayloadEnvelope>>())
+        .ok_or(DecodeError::Memory)?;
+    let backing = memory
+        .reserve(bytes, MemoryClass::Ordinary)
+        .map_err(DecodeError::Pool)?;
+    // Declared after backing so errors drop every completed root before refund.
+    let mut values = Vec::new();
+    values
+        .try_reserve_exact(inputs.len())
+        .map_err(|_| DecodeError::Memory)?;
+    if values.capacity() != inputs.len() {
         return Err(DecodeError::Memory);
     }
-    decode_budgeted_cbor_root(
-        raw.as_slice(),
-        memory,
-        work,
-        cancelled,
-        maximum,
-        catalog_root,
-    )
+    for raw in inputs {
+        values.push(decode_paid_consensus_catalog_v1(
+            raw,
+            memory,
+            work,
+            cancelled,
+            maximum_per_root,
+        )?);
+    }
+    Ok(backing.retain(values))
 }
 
 /// Decode a complete concrete RuntimeAction envelope, retaining the original
@@ -137,17 +203,7 @@ pub fn decode_paid_runtime_consensus_payload_v1(
     cancelled: &mut dyn FnMut() -> bool,
     maximum: usize,
 ) -> DecodeResult<PaidValue<ConsensusActionPayloadEnvelope>> {
-    if !raw.uses_budget(memory) || raw.reserved_bytes() < raw.capacity() {
-        return Err(DecodeError::Memory);
-    }
-    decode_budgeted_cbor_root(
-        raw.as_slice(),
-        memory,
-        work,
-        cancelled,
-        maximum,
-        runtime_root,
-    )
+    decode_original(raw, memory, work, cancelled, maximum, runtime_root)
 }
 
 #[cfg(test)]
@@ -211,5 +267,75 @@ mod tests {
         }
         assert_eq!(memory.used(), 0);
         assert_eq!(foreign.used(), 0);
+    }
+
+    #[test]
+    fn paid_roots_reject_legacy_wire_forms_without_losing_the_original() {
+        use super::super::{
+            decode_consensus_action_payload_envelope, encode_paid_canonical_consensus_payload_v1,
+            runtime,
+        };
+        const LIMIT: usize = 16 << 20;
+        let memory = MemoryBudget::new(LIMIT, 0).unwrap();
+        let action = runtime::Action::RegisterAgent {
+            agent_id: "agent".into(),
+            pos: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
+        };
+        let bare = serde_cbor::to_vec(&action).unwrap();
+        let envelope = ConsensusActionPayloadEnvelope::from_runtime_action(action);
+        let mut allowance = work();
+        let canonical = encode_paid_canonical_consensus_payload_v1(
+            &envelope,
+            &memory,
+            &mut allowance,
+            &mut || false,
+            LIMIT,
+        )
+        .unwrap();
+        assert_eq!(canonical[0], 0xa2);
+        let mut indefinite = canonical.as_slice().to_vec();
+        indefinite[0] = 0xbf;
+        indefinite.push(0xff);
+        let mut nonminimal = vec![0xb8, 2];
+        nonminimal.extend_from_slice(&canonical[1..]);
+
+        // Construct legacy fixtures outside ingress. Charge their full capacity
+        // before presenting the same original to both candidate readers.
+        for bytes in [bare, indefinite, nonminimal] {
+            let raw = memory
+                .reserve(bytes.capacity(), MemoryClass::Ordinary)
+                .unwrap()
+                .retain(bytes);
+            assert_eq!(
+                decode_consensus_action_payload_envelope(&raw).unwrap(),
+                envelope
+            );
+            let baseline = memory.used();
+            for decode in [
+                decode_paid_runtime_consensus_payload_v1,
+                decode_paid_consensus_catalog_v1,
+            ] {
+                let before = allowance.bytes_remaining;
+                assert!(matches!(
+                    decode(&raw, &memory, &mut allowance, &mut || false, LIMIT),
+                    Err(DecodeError::Invalid | DecodeError::Verify)
+                ));
+                assert!(allowance.bytes_remaining < before);
+                assert_eq!(memory.used(), baseline);
+            }
+        }
+        for decode in [
+            decode_paid_runtime_consensus_payload_v1,
+            decode_paid_consensus_catalog_v1,
+        ] {
+            let typed = decode(&canonical, &memory, &mut allowance, &mut || false, LIMIT).unwrap();
+            assert_eq!(typed.value(), &envelope);
+            assert_eq!(
+                memory.used(),
+                canonical.reserved_bytes() + typed.reserved_bytes()
+            );
+        }
+        drop(canonical);
+        assert_eq!(memory.used(), 0);
     }
 }

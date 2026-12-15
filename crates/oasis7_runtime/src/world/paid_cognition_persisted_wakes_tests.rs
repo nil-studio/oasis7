@@ -37,6 +37,7 @@ use oasis7_world_state::control_page_cbor::ControlPageError;
 use serde_json::json;
 use std::cell::Cell;
 
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 #[derive(Clone, Copy)]
 enum Case {
     Valid,
@@ -128,6 +129,7 @@ fn native_persisted_authority_uses_latest_paid_sources_and_old_diagnostics() {
     );
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn native_persisted_authority_rejects_stale_cancelled_foreign_and_wrong_parent_bindings() {
     run_graph(
@@ -142,6 +144,7 @@ fn native_persisted_authority_rejects_stale_cancelled_foreign_and_wrong_parent_b
     );
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn native_persisted_authority_validates_whole_proof_ledger_bindings() {
     let graph = world(Case::Valid);
@@ -183,6 +186,7 @@ fn native_persisted_authority_validates_whole_proof_ledger_bindings() {
     run_whole_proof_ledger_cases(&graph, &parent, &family, &pages, Case::Valid);
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn native_persisted_authority_duplicate_and_malformed_binding_diagnostics() {
     run_graph(
@@ -192,6 +196,7 @@ fn native_persisted_authority_duplicate_and_malformed_binding_diagnostics() {
     );
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn native_persisted_authority_positional_scheduler_original() {
     run_graph(&[Case::Positional], None, false);

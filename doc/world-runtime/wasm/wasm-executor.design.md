@@ -106,8 +106,8 @@ admission fence；无法控制完整执行集合时阻断部署。此说明不�
 历史 journal recovery 消费已记录的失败事件，不重跑 guest WASM；不得用 49 的新错误
 分类重写旧事件、confirmed receipt 或历史 hash。PR 合入只交付依赖与发布约束，不证明
 实际 fleet homogeneity，也不授权部署。实际维护仍需独立授权和新鲜运行证据。
-本次分析及证据边界见 [runtime disposition](https://github.com/eng-cc/oasis7/issues/4269#issuecomment-5972995460)
-与 [协调发布设计](https://github.com/eng-cc/oasis7/issues/4269#issuecomment-5973104108)。
+本次分析及证据边界见 [runtime disposition](https://github.com/nil-studio/oasis7/issues/4269#issuecomment-5972995460)
+与 [协调发布设计](https://github.com/nil-studio/oasis7/issues/4269#issuecomment-5973104108)。
 
 ## SR2 目标执行与验收合同
 
@@ -117,7 +117,7 @@ Owner runtime_engineer；source baseline `9c41d57b4436f71f0cf9b481043d882cfdc551
 当前 sandbox result、prepared publication 和 local receipt 不足以证明 finalized world effect。目标将 validation、bounded execution、deterministic usage、prepare 和 canonical publication 交给具体 receiver；不更改经济率、不引入新字节码、不从 compiled-cache 或可编译推断 release。
 
 ## 2. 上游约束与相关角色
-WASM owns wire/codec/schedule；runtime owns host publication；P2P owns finality/head；QA owns actual attachment 和合并 verdict；Agent/Viewer owns实际 consumer projection。所有 source refs 是 canonical `eng-cc/oasis7` path#fragment，不隐式引用另一个仓库的同名条款。
+WASM owns wire/codec/schedule；runtime owns host publication；P2P owns finality/head；QA owns actual attachment 和合并 verdict；Agent/Viewer owns实际 consumer projection。所有 source refs 是 canonical `nil-studio/oasis7` path#fragment，不隐式引用另一个仓库的同名条款。
 
 ### 2.1 需求承接与分配表
 

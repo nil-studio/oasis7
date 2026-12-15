@@ -48,7 +48,7 @@ Launcher 在接受一次没有活动 chain 的新启动尝试时建立本地诊�
 
 上下文只解决本地日志归属，可复用已有进程/请求状态，不增加 HTTP 字段或持久化的身份协议。历史日志保留不等于当前 authority；新尝试失败时仍按自身的参数、端口或进程错误显示。无须修改、扫描或删除旧 execution-world。
 
-基准 `5e930face77dd284bbba6186fd997e7e63fa9164` 的 `oasis7_web_launcher/control_plane.rs::classify_stale_execution_world` 从共用 `state.logs` 最近 64 行和当次收到的 chain 日志一起查找标记，尚不足以保证上述归属；只改为退出时的 recent logs 又会丢失同次尝试早先 poll 的有效标记。这是 [#4406 L9](https://github.com/eng-cc/oasis7/issues/4406) 的实现与验证接点，不把文档补充声明为修复。
+基准 `5e930face77dd284bbba6186fd997e7e63fa9164` 的 `oasis7_web_launcher/control_plane.rs::classify_stale_execution_world` 从共用 `state.logs` 最近 64 行和当次收到的 chain 日志一起查找标记，尚不足以保证上述归属；只改为退出时的 recent logs 又会丢失同次尝试早先 poll 的有效标记。这是 [#4406 L9](https://github.com/nil-studio/oasis7/issues/4406) 的实现与验证接点，不把文档补充声明为修复。
 
 对应 `control_plane/tests.rs` 的目标回归应独立覆盖：A stale 后 B 普通失败、A stale 后 B 成功再普通退出、同次 chain 的两个标记跨 poll、game 与不同旧尝试各有一个标记。核对当前分类和建议，并确认旧 execution-world 文件未变；状态序列化或直接构造最终分类不能替代完整日志消费时序。
 

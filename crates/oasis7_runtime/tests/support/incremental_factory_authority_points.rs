@@ -2,14 +2,19 @@ use super::*;
 use oasis7_runtime::incremental_field_overlay::WorldFieldOverlayContextV1;
 #[test]
 fn family_bound_lifecycle_and_original_columns_share_one_transaction() {
+    exercise_family_bound_lifecycle_and_original_columns(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn family_bound_lifecycle_and_original_columns_share_one_transaction_zstd() {
+    exercise_family_bound_lifecycle_and_original_columns(&[PageCompression::Zstd]);
+}
+
+fn exercise_family_bound_lifecycle_and_original_columns(compressions: &[PageCompression]) {
     use FactoryAuthorityCellV1 as C;
     use FactoryAuthorityCellValueRefV1 as V;
     use FactoryAuthorityRecordKindV1 as K;
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
     for &compression in compressions {
         let directory = Directory::new();
         let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();

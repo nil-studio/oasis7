@@ -3,7 +3,7 @@
 - 对应需求文档: `doc/world-simulator/viewer/viewer-pixel-world-bridge-rendering.prd.md`
 - 已完成的实施追溯见 GitHub task issue evidence comments 与 [固定版本归档](https://github.com/nil-studio/oasis7/blob/4d8c742a9f5eca75c02a4156678d71ccc7e87d53/.pm/github-project-sync/task-archive.jsonl)。
 - 专业 owner：`viewer_engineer`；视觉判定由 `game_visual_interaction_designer` 与 `qa_engineer` 协作。
-- 历史审读基线：`eng-cc/oasis7@fd5fa7c8ff1851a32cb3e71d488783ca59e05a5e`（2026-10-12）；以下规定局部复用与视觉断言的实现合同。各候选的 Vitest、Rust native、wasm 构建和真实浏览器结果分别记录于 PR；源码及合成输入回归不能代替真实视觉验收。性能收益须单独测量。
+- 历史审读基线：`nil-studio/oasis7@fd5fa7c8ff1851a32cb3e71d488783ca59e05a5e`（2026-10-12）；以下规定局部复用与视觉断言的实现合同。各候选的 Vitest、Rust native、wasm 构建和真实浏览器结果分别记录于 PR；源码及合成输入回归不能代替真实视觉验收。性能收益须单独测量。
 
 ## 1. 设计定位
 维护 `pixel_world_bridge` 的增量更新结构，保持当前 Web 宿主合同与 wasm-only 出货边界。grid/location/agent 已采用按类型 reconcile；以下承接剩余的局部重复工作与视觉回归判定缺口，不把早期整场景重建问题重新列为当前事实。
@@ -91,7 +91,7 @@ Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef；局部承接[REQ-AGENT
 
 现有 Vitest 入口自动发现的 `pixel_world_location_frame_pixels.test.js` 共 23 项，覆盖 RGB/行方向、格式拒绝、1/1.5/2 倍截图比例、次像素偏移，以及本体仍可见但无角框、缺单角/单臂、明显错位、错色、全白/全 mint、多余角框、不相连短条、孤立交点和实心角块的负例。这些通过只证明解析与判定算法能区分受控输入；真实 Bevy 合成、字体遮挡及具体候选的颜色容差仍待 S6 验证，不能用 DOM/DTO 状态或合成图冒充真实浏览器结果。
 
-[testing-manual S6](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) 继续拥有真实浏览器与模型视觉评审的适用规则。[#3017](https://github.com/eng-cc/oasis7/issues/3017) 承载的独立视觉义务仍须以其受测候选、场景和真实证据验收，不能由本设计承接、Rust 通过、crop 自动检查或 #2116 关闭代签。
+[testing-manual S6](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) 继续拥有真实浏览器与模型视觉评审的适用规则。[#3017](https://github.com/nil-studio/oasis7/issues/3017) 承载的独立视觉义务仍须以其受测候选、场景和真实证据验收，不能由本设计承接、Rust 通过、crop 自动检查或 #2116 关闭代签。
 
 <a id="render-reconcile-validation"></a>
 ## 11. 验证设计与交付边界

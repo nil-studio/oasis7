@@ -9,7 +9,6 @@ use oasis7_runtime::{
     incremental_material_records::*,
 };
 use serde_json::json;
-#[allow(dead_code)]
 #[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
 use fixture::{Directory, logical, physical};

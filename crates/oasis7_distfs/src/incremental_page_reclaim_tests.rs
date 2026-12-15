@@ -20,7 +20,16 @@ fn orphan(root: &Path, bytes: &[u8]) -> PathBuf {
 
 #[test]
 fn physical_reclaim_resumes_after_real_unlink_and_keeps_every_selected_page() {
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    exercise_physical_reclaim_resumes_after_real_unlink(&[PageCompression::Raw]);
+}
+
+#[test]
+fn physical_reclaim_resumes_after_real_unlink_and_keeps_every_selected_page_zstd() {
+    exercise_physical_reclaim_resumes_after_real_unlink(&[PageCompression::Zstd]);
+}
+
+fn exercise_physical_reclaim_resumes_after_real_unlink(compressions: &[PageCompression]) {
+    for &compression in compressions {
         let fixture = Fixture::new();
         let root = fixture.store();
         let memory = MemoryBudget::new(32 << 20, 4 << 20).unwrap();
@@ -167,8 +176,17 @@ fn physical_reclaim_resumes_only_recognized_retire_prefixes() {
 
 #[test]
 fn physical_reclaim_unlinks_orphan_pack_alias_without_retiring_shared_inode() {
+    exercise_physical_reclaim_unlinks_orphan_pack_alias(&[PageCompression::Raw]);
+}
+
+#[test]
+fn physical_reclaim_unlinks_orphan_pack_alias_without_retiring_shared_inode_zstd() {
+    exercise_physical_reclaim_unlinks_orphan_pack_alias(&[PageCompression::Zstd]);
+}
+
+fn exercise_physical_reclaim_unlinks_orphan_pack_alias(compressions: &[PageCompression]) {
     use std::os::unix::fs::MetadataExt;
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    for &compression in compressions {
         let fixture = Fixture::new();
         let root = fixture.store();
         let memory = MemoryBudget::new(32 << 20, 0).unwrap();
@@ -324,9 +342,18 @@ fn final_marker_removal_has_distinct_sync_and_cancellation_failures() {
 
 #[test]
 fn nonempty_object_capability_is_verified_and_retirement_fences_all_producers() {
+    exercise_nonempty_object_capability_and_retirement_fence(&[PageCompression::Raw]);
+}
+
+#[test]
+fn nonempty_object_capability_is_verified_and_retirement_fences_all_producers_zstd() {
+    exercise_nonempty_object_capability_and_retirement_fence(&[PageCompression::Zstd]);
+}
+
+fn exercise_nonempty_object_capability_and_retirement_fence(compressions: &[PageCompression]) {
     use super::super::objects::{IncrementalObjectStore, ObjectIo};
     use std::cell::Cell;
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    for &compression in compressions {
         let fixture = Fixture::new();
         let root = fixture.store();
         let memory = MemoryBudget::new(32 << 20, 0).unwrap();

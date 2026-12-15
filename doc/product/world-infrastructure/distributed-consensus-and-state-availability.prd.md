@@ -26,7 +26,7 @@
 - 适用边界：仅豁免重复的产品体验配对 design；专业系统设计仍按各功能状态和准确承接独立判定，不因此变为“不适用”。
 - 历史设计判定 Issue：#3680。
 - 设计适用性理由：本 PRD 只定义 canonical history、可用性、权限隔离和 fail-closed 产品结果；它不声明独立玩家信息架构。
-- 历史设计判定记录：历史分类见 [Issue #3680 C4 设计判定](https://github.com/eng-cc/oasis7/issues/3680#issuecomment-5652452993)，历史闭合要求见 [Issue #3680 accepted repair](https://github.com/eng-cc/oasis7/issues/3680#issuecomment-5652870280)。
+- 历史设计判定记录：历史分类见 [Issue #3680 C4 设计判定](https://github.com/nil-studio/oasis7/issues/3680#issuecomment-5652452993)，历史闭合要求见 [Issue #3680 accepted repair](https://github.com/nil-studio/oasis7/issues/3680#issuecomment-5652870280)。
 ## 1. 基础承诺
 
 基础层为一个 `world_id` 提供唯一的可验证提交序列：只有当时合法激活 authority profile 的正式提交证明与持久条件成立，输入才成为世界历史。基础层提供节点间复制、状态同步、可验证的数据可用性、故障恢复与证明服务，不定义游戏规则、Agent 行为、玩家交互或发行体验。
@@ -166,7 +166,7 @@ Trace refs: O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39；唯一要求声明：[
 - 系统设计状态：部分覆盖
 - 系统设计依据：[p2p 承接条款](../../p2p/design.md#des-p2p-target-recovery)；恢复链已有目标设计；日志后缀正向续跑、真实故障域与重新可服务组合仍须核对。 补充局部依据：[Node PoS 局部恢复](../../p2p/blockchain/p2p-blockchain-p2pfs-hardening.design.md#hardening-recovery-continuity)（仅 startup reconciliation，非完整恢复链）。 节点部署子范围由 [完整只读同步](../../p2p/design.md#des-p2p-full-sync-read-only-v1)、[容量与检查点接续](../../p2p/design.md#des-p2p-full-sync-checkpoint-capacity-v1) 承接。
 - 实现状态：部分实现
-- 实现与验证依据：driver_startup_recovery 与V3 record/CAS恢复实现已存在；回归定义覆盖metadata丢失、缓存删除、CAS缺失、冲突同高record、stale pointer及错误world。 [源码/回归定义](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/driver.rs)、[源码/回归定义](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/driver_startup_recovery.rs)、[源码/回归定义](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/tests/driver_authoritative_recovery.rs)；[核验任务](https://github.com/eng-cc/oasis7/issues/4695)。本轮为固定源码审读，回归定义不等于实际通过。  本次存储子范围静态依据：[旧代保护源码](https://github.com/nil-studio/oasis7/blob/ed8d201059f84b8bebd04421e1fd0f56008bec11/crates/oasis7/src/runtime/world/persistence_support.rs#L641-L666)、[完整候选装载源码](https://github.com/nil-studio/oasis7/blob/ed8d201059f84b8bebd04421e1fd0f56008bec11/crates/oasis7/src/runtime/world/authoritative_recovery_generation.rs#L35-L80)、[重放控制状态源码](https://github.com/nil-studio/oasis7/blob/ed8d201059f84b8bebd04421e1fd0f56008bec11/crates/oasis7/src/runtime/world/event_processing.rs#L176-L363)及[现有非空后缀回归定义](https://github.com/nil-studio/oasis7/blob/ed8d201059f84b8bebd04421e1fd0f56008bec11/crates/oasis7/src/runtime/tests/persistence_recovery_tests.rs#L249-L301)；仅核对下列已知差距，源码/测试定义不等于本轮执行通过。
+- 实现与验证依据：driver_startup_recovery 与V3 record/CAS恢复实现已存在；回归定义覆盖metadata丢失、缓存删除、CAS缺失、冲突同高record、stale pointer及错误world。 [源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/driver.rs)、[源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/driver_startup_recovery.rs)、[源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/tests/driver_authoritative_recovery.rs)；[核验任务](https://github.com/nil-studio/oasis7/issues/4695)。本轮为固定源码审读，回归定义不等于实际通过。  本次存储子范围静态依据：[旧代保护源码](https://github.com/nil-studio/oasis7/blob/ed8d201059f84b8bebd04421e1fd0f56008bec11/crates/oasis7/src/runtime/world/persistence_support.rs#L641-L666)、[完整候选装载源码](https://github.com/nil-studio/oasis7/blob/ed8d201059f84b8bebd04421e1fd0f56008bec11/crates/oasis7/src/runtime/world/authoritative_recovery_generation.rs#L35-L80)、[重放控制状态源码](https://github.com/nil-studio/oasis7/blob/ed8d201059f84b8bebd04421e1fd0f56008bec11/crates/oasis7/src/runtime/world/event_processing.rs#L176-L363)及[现有非空后缀回归定义](https://github.com/nil-studio/oasis7/blob/ed8d201059f84b8bebd04421e1fd0f56008bec11/crates/oasis7/src/runtime/tests/persistence_recovery_tests.rs#L249-L301)；仅核对下列已知差距，源码/测试定义不等于本轮执行通过。
 - 核对日期与基线：2026-10-15；需求与实现源码 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`；GitHub 固定源码审读；入口与已核对范围见上，未执行运行、浏览器、部署或真人验收；本条原验收条件与层级不变。 本次仅增补存储子范围核对：2026-10-17，固定源码 `ed8d201059f84b8bebd04421e1fd0f56008bec11`；静态审读，未运行恢复、故障或部署测试，不刷新上述其他子范围的证据基线。 2026-10-21 仅补核节点部署子范围，基线 `b42a9e3fb8c8cd60679936c5f46c2fde6f62cf1e` 与本次设计；不刷新其他历史运行证据。
 - 新增局部设计关系核对：2026-10-15；`4e94163a3dff9ba69f6959b406ca3fcedf8aa097` 与本次文档候选；仅核对上述新增局部设计关系，不新增行为验证，既有实现与运行证据基线不变。
 - 新增局部设计依据（Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4）：[Node authoritative-state 拒绝启动](../../p2p/node/node-identity-replication-contract.design.md#des-nir-recovery)，由[专业恢复条款](../../p2p/node/node-identity-replication-contract.prd.md#nir-recovery)承接；仅 corrupt/unreadable PoS state 不默认重置的负向边界，不证明完整恢复链、非空日志后缀或新请求/模块行动/业务结算续跑。
@@ -365,7 +365,7 @@ Trace refs: O7-REQ-cb84969d-dd7f-4782-ab30-167ffc59a0c8；唯一要求声明：[
 
 ## 未决问题与追踪解释
 
-准确专业设计及 QA 场景回链见下表；[历史文档接收任务 #4180](https://github.com/eng-cc/oasis7/issues/4180)记录当时三层接收与文档检查，不能代替实现、semantic verdict 或 full 执行证明。设计/接收可定位的问题可据此复核，仍缺的当前能力、同候选证据与真实环境保持未证明；专业 owner 与 QA 的判定权不变。
+准确专业设计及 QA 场景回链见下表；[历史文档接收任务 #4180](https://github.com/nil-studio/oasis7/issues/4180)记录当时三层接收与文档检查，不能代替实现、semantic verdict 或 full 执行证明。设计/接收可定位的问题可据此复核，仍缺的当前能力、同候选证据与真实环境保持未证明；专业 owner 与 QA 的判定权不变。
 
 当前追踪表提供产品条款到专业 authority 的导航；重复的模块入口、泛化的“可导航追踪证据”和产品 owner 不能证明准确的专业接受、系统设计与验证场景已经全部闭合。产品 owner 拥有产品结果，P2P 拥有最终性、权限与 freshness，runtime 拥有 manifest/head、服务闸门和 receipt，运维拥有同窗口事实，消费者 owner 拥有投影，QA 拥有组合 verdict。准确承接及当前能力事实仍须分别核对。
 
@@ -375,7 +375,7 @@ Trace refs: O7-REQ-cb84969d-dd7f-4782-ab30-167ffc59a0c8；唯一要求声明：[
 | DCS-005/DC-5 的转换、manifest/head 负例、receipt 0/1 和消费者反馈由哪个结构化附件合同判定？ | runtime/P2P、运维、消费者 owner 与 QA；需要同候选字段、证据窗口和明确 verdict | 验证设计与附件可定位后复核；此前 state-sync 模板、health 或重连成功均不构成通过证据 |
 | DCS-001/004 表中的 required 局部检查与根 SC-1/SC-2 等 full 组合证据如何分工？ | P2P/runtime 与 QA；需要独立义务覆盖和适用环境说明 | 验证设计明确两层范围后确认；局部结果不降低根组合条件，DCS-003/005 仍按正文 full 验收 |
 
-问题的历史接收来源为[已关闭的文档迁移协调任务 #3935](https://github.com/eng-cc/oasis7/issues/3935)，不恢复其当前义务。任务依赖和执行状态由 Git、PR 与实际 CI 记录维护，不在长期正文复制进度；解决前不新增未来路径或虚构任务。下面的“验证证据”栏尚包含导航描述，除非有同候选的实际执行证据，不能解释为测试已存在或已通过。
+问题的历史接收来源为[已关闭的文档迁移协调任务 #3935](https://github.com/nil-studio/oasis7/issues/3935)，不恢复其当前义务。任务依赖和执行状态由 Git、PR 与实际 CI 记录维护，不在长期正文复制进度；解决前不新增未来路径或虚构任务。下面的“验证证据”栏尚包含导航描述，除非有同候选的实际执行证据，不能解释为测试已存在或已通过。
 
 ## 全量语义追踪
 

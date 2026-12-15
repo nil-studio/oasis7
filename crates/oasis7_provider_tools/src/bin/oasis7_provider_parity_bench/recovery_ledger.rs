@@ -54,10 +54,8 @@ pub struct RecoveryMetricSummary {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code)]
 pub enum TraceValidity {
     Valid,
-    InvalidFixture,
     Blocked,
 }
 
@@ -65,7 +63,6 @@ impl TraceValidity {
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Valid => "valid",
-            Self::InvalidFixture => "invalid_fixture",
             Self::Blocked => "blocked",
         }
     }
@@ -89,6 +86,7 @@ pub struct RecoveryLineage {
     pub request_digest: String,
 }
 
+#[cfg(test)]
 impl RecoveryLineage {
     fn is_complete(&self) -> bool {
         !self.agent_id.trim().is_empty()
@@ -106,8 +104,8 @@ pub struct RecoveryErrorEvidence {
     pub lineage: RecoveryLineage,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 pub struct RecoveryActionEvidence {
     pub lineage: RecoveryLineage,
     pub origin: RecoveryLineage,
@@ -116,6 +114,7 @@ pub struct RecoveryActionEvidence {
     pub retry_seq: u64,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone)]
 struct PendingError {
     error_id: String,
@@ -134,6 +133,7 @@ pub struct RecoveryLedger {
     next_event_seq: u64,
     next_error_index: u64,
     events: Vec<RecoveryEvent>,
+    #[cfg(test)]
     pending: Vec<PendingError>,
 }
 
@@ -144,6 +144,7 @@ impl RecoveryLedger {
             next_event_seq: 1,
             next_error_index: 1,
             events: Vec::new(),
+            #[cfg(test)]
             pending: Vec::new(),
         }
     }
@@ -173,6 +174,7 @@ impl RecoveryLedger {
             runtime_outcome: None,
             authority_ref: None,
         });
+        #[cfg(test)]
         if lineage.is_complete() {
             self.pending.push(PendingError {
                 error_id: error_id.clone(),
@@ -185,7 +187,7 @@ impl RecoveryLedger {
             .expect("recoverable error event was appended")
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn record_action_committed(&mut self, evidence: RecoveryActionEvidence) -> Option<String> {
         if !evidence.lineage.is_complete() || !evidence.origin.is_complete() {
             return None;
@@ -251,7 +253,7 @@ impl RecoveryLedger {
     }
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 fn authority_ref_matches_action_id(authority_ref: &str, action_id: u64) -> bool {
     let action_id = action_id.to_string();
     [

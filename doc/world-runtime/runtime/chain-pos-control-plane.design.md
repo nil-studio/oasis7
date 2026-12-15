@@ -46,7 +46,7 @@ restart / checkpoint / replay
 任何涉及 slot 算法、准入窗口、validator 规则、参数 ABI 或跨节点配置源的修改都需要 TPM 触发相应 runtime/系统/链角色联审。此设计不授权改动协议经济或节点运维流程。
 
 ## PoS 适用设计视图
-owner runtime_engineer；审读基线 eng-cc/oasis7@f9d5a552d9af04c1b1398262808198a58e560230。本设计 current timing/control/status 合同不等于 BFT/activation/service-ready。上游专业 PRD §2.1–2.4、SC-1/2/3 是准确适用范围；validator/ABI/ops/economy 与玩家规则保持外部 authority。
+owner runtime_engineer；审读基线 nil-studio/oasis7@f9d5a552d9af04c1b1398262808198a58e560230。本设计 current timing/control/status 合同不等于 BFT/activation/service-ready。上游专业 PRD §2.1–2.4、SC-1/2/3 是准确适用范围；validator/ABI/ops/economy 与玩家规则保持外部 authority。
 
 <a id="pos-timing-state"></a>
 ### 时间输入、状态与拒绝顺序
@@ -109,7 +109,7 @@ restart 读取一致的 persisted snapshot 单调继续；不一致保留诊断 
 
 上述引用不改变产品的部分覆盖/部分实现/未核实状态，不新增执行证据；其余行保留准确专业关系，未建立准确产品关系的范围仍待相应 owner 核对。
 
-输入身份 eng-cc/oasis7@f9d5a552d9af04c1b1398262808198a58e560230；新增 local anchors 是本文技术接受关系，非机器 schema。每行范围独立，外部未决保留。
+输入身份 nil-studio/oasis7@f9d5a552d9af04c1b1398262808198a58e560230；新增 local anchors 是本文技术接受关系，非机器 schema。每行范围独立，外部未决保留。
 
 | 上游 requirement / acceptance | 具体 obligation 与条件 | 本设计条款 | 外部 owner / dependency | 排除或未覆盖 |
 | --- | --- | --- | --- | --- |

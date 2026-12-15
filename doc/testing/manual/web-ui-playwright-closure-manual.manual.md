@@ -101,7 +101,7 @@ provider-backed evidence 必须分别记录 provider kind、model、endpoint rou
 
 ### PWT-004 当前状态（2026-09-17）
 
-PWT-004 的 2026-09-17 local-contract / HTTP 403 / no hello/tool-call 观察和当时复测交接见 [历史实施与验收记录](https://github.com/eng-cc/oasis7/issues/3732#issuecomment-6162416929)。#3732 与汇总 #3670 已以 `not_planned` 关闭，不据此安排 Provider 复跑，也不声称今天仍为 403 或已经通过。
+PWT-004 的 2026-09-17 local-contract / HTTP 403 / no hello/tool-call 观察和当时复测交接见 [历史实施与验收记录](https://github.com/nil-studio/oasis7/issues/3732#issuecomment-6162416929)。#3732 与汇总 #3670 已以 `not_planned` 关闭，不据此安排 Provider 复跑，也不声称今天仍为 403 或已经通过。
 
 local contract 不能代签 `AC-PROMPT-009` 或 live headed gameplay。实际 preflight 与 browser acceptance 必须分别保留同候选、环境、原始结果及未覆盖范围；当前条目无新实际玩家证据时仍为 planned/unverified。
 

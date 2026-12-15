@@ -70,7 +70,16 @@ impl Write for HashOutput {
 
 #[test]
 fn metadata_and_large_outer_key_reopen_from_state_root_without_member_payloads() {
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    exercise_metadata_and_large_outer_key_reopen(&[PageCompression::Raw]);
+}
+
+#[test]
+fn metadata_and_large_outer_key_reopen_from_state_root_without_member_payloads_zstd() {
+    exercise_metadata_and_large_outer_key_reopen(&[PageCompression::Zstd]);
+}
+
+fn exercise_metadata_and_large_outer_key_reopen(compressions: &[PageCompression]) {
+    for &compression in compressions {
         let directory = Directory::new();
         let path = directory.0.join("pages");
         let memory = MemoryBudget::new(96 << 20, 4 << 20).unwrap();

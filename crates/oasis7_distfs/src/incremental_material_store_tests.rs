@@ -9,7 +9,16 @@ use oasis7_formal_protocol::{
 
 #[test]
 fn original_protocol_core_is_loaded_from_real_objects_and_pages_after_reopen() {
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    exercise_original_protocol_core_loaded_after_reopen(&[PageCompression::Raw]);
+}
+
+#[test]
+fn original_protocol_core_is_loaded_from_real_objects_and_pages_after_reopen_zstd() {
+    exercise_original_protocol_core_loaded_after_reopen(&[PageCompression::Zstd]);
+}
+
+fn exercise_original_protocol_core_loaded_after_reopen(compressions: &[PageCompression]) {
+    for &compression in compressions {
         let fixture_dir = Fixture::new();
         let s = setup();
         let (blobs, catalog) = core_objects(&s, &s.history);

@@ -1,5 +1,46 @@
 use super::*;
-use std::{io::Write, net::TcpListener, thread};
+use oasis7_client_storage::private_storage;
+use std::{io::Write, net::TcpListener, sync::OnceLock, thread};
+
+fn seed_empty_participant_vaults(c: &ParticipantClientConfig) {
+    type VaultFiles = (Vec<u8>, Vec<u8>);
+    static TEMPLATES: OnceLock<(VaultFiles, VaultFiles)> = OnceLock::new();
+    let (identity_files, owner_files) = TEMPLATES.get_or_init(|| {
+        let (_seed_root, seed_cfg) = config("https://identity.example".into());
+        IdentityClient::initialize(&seed_cfg.identity, PASSWORD).unwrap();
+        ParticipantClient::initialize_owner(&seed_cfg, PASSWORD).unwrap();
+        let read_pair = |dir_path: &std::path::Path, key_file: &str| {
+            let dir = private_storage::open_root(dir_path).unwrap();
+            let verifier = private_storage::read_private(&dir, ".key-verifier-v1", 256).unwrap();
+            let envelope = private_storage::read_private(&dir, key_file, 4096).unwrap();
+            (verifier, envelope)
+        };
+        (
+            read_pair(
+                &seed_cfg.identity.state_directory,
+                "login-identity.encrypted-v1",
+            ),
+            read_pair(
+                &seed_cfg.owner_state_directory,
+                "owner-control.encrypted-v1",
+            ),
+        )
+    });
+    for ((dir_path, key_file), (verifier, envelope)) in [
+        (
+            (&c.identity.state_directory, "login-identity.encrypted-v1"),
+            identity_files,
+        ),
+        (
+            (&c.owner_state_directory, "owner-control.encrypted-v1"),
+            owner_files,
+        ),
+    ] {
+        let dir = private_storage::open_root(dir_path).unwrap();
+        assert!(private_storage::publish_immutable(&dir, ".key-verifier-v1", verifier).unwrap());
+        assert!(private_storage::publish_immutable(&dir, key_file, envelope).unwrap());
+    }
+}
 const PASSWORD: &[u8] = b"synthetic private entry unlock";
 struct Directory(PathBuf);
 impl Drop for Directory {
@@ -68,8 +109,7 @@ fn owner_login_material_and_originals_are_separate_and_fail_closed() {
 fn lost_commit_reply_restarts_with_same_business_original_and_fresh_admission() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let (_root, c) = config(format!("http://{}", listener.local_addr().unwrap()));
-    IdentityClient::initialize(&c.identity, PASSWORD).unwrap();
-    ParticipantClient::initialize_owner(&c, PASSWORD).unwrap();
+    seed_empty_participant_vaults(&c);
     let client = ParticipantClient::new(c.clone(), PASSWORD).unwrap();
     client
         .identity
@@ -449,8 +489,7 @@ pub(super) fn history_client(
     endpoint: String,
 ) -> (impl Drop, ParticipantClientConfig, ParticipantClient) {
     let (root, c) = config(endpoint);
-    IdentityClient::initialize(&c.identity, PASSWORD).unwrap();
-    ParticipantClient::initialize_owner(&c, PASSWORD).unwrap();
+    seed_empty_participant_vaults(&c);
     let client = ParticipantClient::new(c.clone(), PASSWORD).unwrap();
     client
         .identity

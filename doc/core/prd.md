@@ -145,7 +145,7 @@
 
 当前多里程碑的需求与验收依据由[基础设施当前阶段](../product/world-infrastructure/prd.md#world-infrastructure-current-stage)、[首局合同](../product/world-rules-core-gameplay/first-session-and-continuation.prd.md)和[会话恢复组合验收](../product/player-entry-distribution/prd.md#player-session-unknown-outcome-acceptance)承接；正式激活、原请求恢复及写权接管分别进入[P2P 系统设计](../p2p/design.md#des-p2p-formal-controlled-authority-v1)与[Runtime 提交和恢复设计](../world-runtime/design.md#runtime-authority-commit-recovery-target)。专业 owner 与退出条件仍以上表及对应规范为准，不因停止某个 Issue 的跟踪而撤销。
 
-[Issue #4363 的文档承接后关闭决定](https://github.com/eng-cc/oasis7/issues/4363#issuecomment-6126245617)仅作历史来源，已替代“继续由该 Issue 独立跟踪”的旧组织安排；不自动重开或创建替代 Issue。文档合入、Issue 关闭不表示实现完成、运行验收通过或可以邀测，也不解除已有部署限制；正式世界开放、受控单权威恢复和真人观察仍须分别取得适用授权与实际证据。
+[Issue #4363 的文档承接后关闭决定](https://github.com/nil-studio/oasis7/issues/4363#issuecomment-6126245617)仅作历史来源，已替代“继续由该 Issue 独立跟踪”的旧组织安排；不自动重开或创建替代 Issue。文档合入、Issue 关闭不表示实现完成、运行验收通过或可以邀测，也不解除已有部署限制；正式世界开放、受控单权威恢复和真人观察仍须分别取得适用授权与实际证据。
 
 <a id="three-tier-runtime-trust-boundaries"></a>
 

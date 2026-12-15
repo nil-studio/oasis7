@@ -32,7 +32,7 @@
 
 长 PRD、原任务、数值与历史失败不删除；旧 design 已归并退役。进一步删除须先核清全部引用、
 配对、动态/外部分发消费者。原版本见
-[固定 Git 来源](https://github.com/eng-cc/oasis7/blob/2adfc08706f1905c131adc0597a9ae5e99ceb2dd/doc/readme/gap/readme-gap-distributed-prod-hardening-gap12345.prd.md)。
+[固定 Git 来源](https://github.com/nil-studio/oasis7/blob/2adfc08706f1905c131adc0597a9ae5e99ceb2dd/doc/readme/gap/readme-gap-distributed-prod-hardening-gap12345.prd.md)。
 
 ## 目标
 - 收口 Gap 1：将 `oasis7_node` 的 PoS 主循环关键算法与阈值判定下沉到 `oasis7_consensus`，避免双轨共识语义漂移。

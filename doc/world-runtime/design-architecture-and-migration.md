@@ -557,8 +557,8 @@ Actual candidate, commands, per-obligation outcomes and unexecuted cases belong 
 本条承接 [Runtime 持久化要求](prd.md#runtime-generation-persistence-contract)，
 细化已有 generation 提交点在普通 `World` 保存及 reserve/settle/release、余额更新等
 附着持久化目录的事务中的含义。owner 为 runtime_engineer；审读基线为
-`eng-cc/oasis7@27db6f894bd106e9a4fee9ee3062cd8fd86e1056`，缺陷入口为
-[#4452](https://github.com/eng-cc/oasis7/issues/4452)。现有 staged command、authoritative
+`nil-studio/oasis7@27db6f894bd106e9a4fee9ee3062cd8fd86e1056`，缺陷入口为
+[#4452](https://github.com/nil-studio/oasis7/issues/4452)。现有 staged command、authoritative
 recovery 和认知生命周期的局部合同不证明这些普通入口已经覆盖；总体仍按 §6.2.4 标为 partial。
 
 持久化调用必须把本次精确候选与原业务返回值一起保留，按
@@ -627,7 +627,7 @@ This design accepts the instance-isolation obligation in
 [REQ-DWE-001](../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001)
 and [AC-DWE-001](../product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-001),
 through the [runtime command-path contract](prd.md#command-path-module-instance-completeness).
-The following rules are targets for [#3555](https://github.com/eng-cc/oasis7/issues/3555),
+The following rules are targets for [#3555](https://github.com/nil-studio/oasis7/issues/3555),
 not a claim that the current command paths already enforce them.
 
 1. Both direct and trusted entrypoints resolve the target against the same active

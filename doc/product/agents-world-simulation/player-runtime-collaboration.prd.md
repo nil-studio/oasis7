@@ -130,7 +130,7 @@ Trace ID: O7-REQ-62007da5-b12a-4b8c-98bb-82ab53a35069
 - 系统设计状态：已覆盖
 - 系统设计依据：[唯一任务、当前执行方与权限](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-binding)及[双表面同任务的完整消费与恢复](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-shared-surfaces)按原 Trace 接收 Web/native 的同一 world/Agent/task、当前 executor、完整同切点基线与 after-S、当前受众及旧 fence 隔离。两端回访分别重新取得合法完整状态，身份或执行方变化不拼旧页、不续旧写权，也不新建任务或抹历史；设计覆盖不代表实现或发布。
 - 实现状态：部分实现
-- 实现与验证依据：[实现任务 PR #4628](https://github.com/eng-cc/oasis7/pull/4628)；[固定实现源码](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_game_client/client.rs#L295)：原生TaskControl/executor fence与私有context主体绑定；[历史prepared-world真实模型记录](../../testing/evidence/external-task-native-execution-2026-10-12/README.md)仅证明其固定候选的targeted切片，包含原cleanup失败。剩余Web/native协作显示、完整TaskSnapshot与跨客户端隐私，不推导端到端完成。
+- 实现与验证依据：[实现任务 PR #4628](https://github.com/nil-studio/oasis7/pull/4628)；[固定实现源码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_game_client/client.rs#L295)：原生TaskControl/executor fence与私有context主体绑定；[历史prepared-world真实模型记录](../../testing/evidence/external-task-native-execution-2026-10-12/README.md)仅证明其固定候选的targeted切片，包含原cleanup失败。剩余Web/native协作显示、完整TaskSnapshot与跨客户端隐私，不推导端到端完成。
 - 核对日期与基线：2026-10-15；需求/设计与静态实现基线 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`；入口为条目所述子集；本轮未执行真实Runtime、浏览器、部署或真人验收，历史运行候选依各记录独立限定。
 - 剩余范围：设计已准确组合接收原绑定、快照/恢复与双表面消费者；实现/验证仍为Web/native协作显示、完整TaskSnapshot与跨客户端隐私，须按实际声明组合取得同候选证据，不能以单端截图或两份无关联样例代签。
 
@@ -161,7 +161,7 @@ Trace ID: O7-REQ-edd52061-73c0-433c-9531-30d86b1db459
 - 系统设计状态：已覆盖
 - 系统设计依据：[专业承接条款](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-goal)覆盖目标版本、采纳自报与真实context/decision证据分离；同文件需求承接/验证表反链本条AC。此为目标设计覆盖，不代表实现或发布。
 - 实现状态：部分实现
-- 实现与验证依据：[实现任务 PR #4628](https://github.com/eng-cc/oasis7/pull/4628)；[固定实现源码](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_game_client/client.rs#L505)：完整激活目标进入context、固定goal revision的真实模型决策；[历史prepared-world真实模型记录](../../testing/evidence/external-task-native-execution-2026-10-12/README.md)仅证明其固定候选的targeted切片，包含原cleanup失败。剩余received/adoption报告和多窗口/迟到确认的完整UI，不推导端到端完成。
+- 实现与验证依据：[实现任务 PR #4628](https://github.com/nil-studio/oasis7/pull/4628)；[固定实现源码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_game_client/client.rs#L505)：完整激活目标进入context、固定goal revision的真实模型决策；[历史prepared-world真实模型记录](../../testing/evidence/external-task-native-execution-2026-10-12/README.md)仅证明其固定候选的targeted切片，包含原cleanup失败。剩余received/adoption报告和多窗口/迟到确认的完整UI，不推导端到端完成。
 - 核对日期与基线：2026-10-15；需求/设计与静态实现基线 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`；入口为条目所述子集；本轮未执行真实Runtime、浏览器、部署或真人验收，历史运行候选依各记录独立限定。
 - 剩余范围：设计：本条范围及主要失败边界已有专业承接；实现/验证：received/adoption报告和多窗口/迟到确认的完整UI。
 
@@ -276,7 +276,7 @@ Trace ID: O7-REQ-6044cb04-5fbb-4c68-81a6-fc57cfdd608a
 - 系统设计状态：已覆盖
 - 系统设计依据：[专业承接条款](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-recovery)覆盖原操作恢复、快照分页与增量切点、旧授权不复活；同文件需求承接/验证表反链本条AC。此为目标设计覆盖，不代表实现或发布。
 - 实现状态：部分实现
-- 实现与验证依据：[实现任务 PR #4628](https://github.com/eng-cc/oasis7/pull/4628)；[固定实现源码](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_game_client/client.rs#L322)：原prepare及原签名行动安全恢复；[历史prepared-world真实模型记录](../../testing/evidence/external-task-native-execution-2026-10-12/README.md)仅证明其固定候选的targeted切片，包含原cleanup失败。剩余未答问题/待决审批的快照分页、补送与重复批准，不推导端到端完成。
+- 实现与验证依据：[实现任务 PR #4628](https://github.com/nil-studio/oasis7/pull/4628)；[固定实现源码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_game_client/client.rs#L322)：原prepare及原签名行动安全恢复；[历史prepared-world真实模型记录](../../testing/evidence/external-task-native-execution-2026-10-12/README.md)仅证明其固定候选的targeted切片，包含原cleanup失败。剩余未答问题/待决审批的快照分页、补送与重复批准，不推导端到端完成。
 - 核对日期与基线：2026-10-15；需求/设计与静态实现基线 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`；入口为条目所述子集；本轮未执行真实Runtime、浏览器、部署或真人验收，历史运行候选依各记录独立限定。
 - 剩余范围：设计：本条范围及主要失败边界已有专业承接；实现/验证：未完问答（含已答待处理）/待决审批的快照分页、补送与重复批准。
 
@@ -304,7 +304,7 @@ Trace ID: O7-REQ-8dad5caa-d064-4ac8-8c98-40a702b13685
 - 系统设计状态：已覆盖
 - 系统设计依据：[实际 Runtime 的运行合同组合](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-runtime-operation)及[同任务异步协作经历](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-runtime-journey)按原 Trace 接收真实 driver/用户启动、控制与决策循环、等待/唤醒、有限预算、观战/执行方/任务/世界四层事实、Stop/offline 更新与当前资格恢复。运行合同沿已有 adapter/Game API 消费，验收另核各真实 Runtime；不将 journey 方法本身当作已启动执行方，设计覆盖不代表实现或发布。
 - 实现状态：部分实现
-- 实现与验证依据：[交付 PR #4628](https://github.com/eng-cc/oasis7/pull/4628)；[固定静态源码](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_game_client/client.rs#L295)核实原生当前executor fence读回/校验及消费。历史prepared-world固定候选 `b59d010556e39beaf1928eb1e95aa9aad099e180` 的两次真实目标决策、正式Skill使用及原结果回放只由[历史运行记录](../../testing/evidence/external-task-native-execution-2026-10-12/README.md)支持；其中原cleanup失败保持不变，不能外推当前main或完整首局。剩余每个Runtime持续运行、等待/唤醒、离线更新和组合恢复，不推导端到端完成。
+- 实现与验证依据：[交付 PR #4628](https://github.com/nil-studio/oasis7/pull/4628)；[固定静态源码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_game_client/client.rs#L295)核实原生当前executor fence读回/校验及消费。历史prepared-world固定候选 `b59d010556e39beaf1928eb1e95aa9aad099e180` 的两次真实目标决策、正式Skill使用及原结果回放只由[历史运行记录](../../testing/evidence/external-task-native-execution-2026-10-12/README.md)支持；其中原cleanup失败保持不变，不能外推当前main或完整首局。剩余每个Runtime持续运行、等待/唤醒、离线更新和组合恢复，不推导端到端完成。
 - 核对日期与基线：2026-10-15；需求/设计与静态实现基线 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`；入口为条目所述子集；本轮未执行真实Runtime、浏览器、部署或真人验收，历史运行候选依各记录独立限定。
 - 剩余范围：设计已准确接收原 driver、控制循环、等待/唤醒、恢复和协作 fence 的完整关系；实现/验证仍为每个Runtime持续运行、等待/唤醒、离线更新和组合恢复，真实版本/环境与声明表面分别取证，保留历史样本原范围和失败事实。
 

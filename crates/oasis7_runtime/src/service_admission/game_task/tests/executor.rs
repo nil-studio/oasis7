@@ -530,8 +530,13 @@ fn game_executor_cold_revision_chain_accepts_next_control() {
     );
 }
 
-#[test]
-fn native_task_authority_needs_real_executor_but_no_provider_context() {
+fn native_prefix_fixture() -> (
+    World,
+    String,
+    TaskContextIdentityV1,
+    CanonicalIntentResultV1,
+    crate::RuntimeCognitionCommitRequestV1,
+) {
     let (mut world, owner, delegate, initial) = boot();
     assert!(world.capability_invocation_contexts().is_empty());
     let before = world.snapshot();
@@ -579,17 +584,7 @@ fn native_task_authority_needs_real_executor_but_no_provider_context() {
         provider_invocation_commitment: format!("blake3:{}", "33".repeat(32)),
         valid_until_tick: DecimalU64(authority.valid_until_tick),
     };
-    let mut prefix_world = world.clone();
-    prefix_world
-        .record_world_service_result(task_provider_prefix_result(
-            &world,
-            &context,
-            &delegate,
-            "native-prefix",
-            4,
-            None,
-        ))
-        .unwrap();
+    let prefix = task_provider_prefix_result(&world, &context, &delegate, "native-prefix", 4, None);
     let mut intent =
         oasis7_client_api::world_service::task_context::task_cognition_intent_from_public_context(
             &context,
@@ -603,9 +598,47 @@ fn native_task_authority_needs_real_executor_but_no_provider_context() {
         )
         .unwrap();
     intent.request.capability_snapshot_hash = format!("blake3:{}", "99".repeat(32));
+    (world, owner, context, prefix, intent.request)
+}
+
+#[test]
+fn staged_native_prefix_checks_authority_and_skips_rejected_results() {
+    let (world, _, context, mut prefix, request) = native_prefix_fixture();
+    let authority = world
+        .canonical_native_task_authority(&context.fence)
+        .unwrap();
+    let validate = |result: &CanonicalIntentResultV1| {
+        validate_task_commit_context(
+            &world,
+            &request,
+            &context.fence,
+            &authority.signer_delegation.delegate_public_key,
+            std::slice::from_ref(result),
+        )
+        .unwrap_err()
+    };
+    assert_eq!(
+        validate(&prefix),
+        "native task action authority root changed"
+    );
+    prefix.rejected = Some("rejected".into());
+    assert_eq!(
+        validate(&prefix),
+        "task action has no matching canonical context"
+    );
+}
+
+#[test]
+fn native_task_authority_needs_real_executor_but_no_provider_context() {
+    let (mut world, owner, context, prefix, request) = native_prefix_fixture();
+    let current = current_control(&world, "agent").unwrap().unwrap();
+    let fence = context.fence.clone();
+    let authority = world.canonical_native_task_authority(&fence).unwrap();
+    let mut prefix_world = world.clone();
+    prefix_world.record_world_service_result(prefix).unwrap();
     let error = validate_task_commit_context(
         &prefix_world,
-        &intent.request,
+        &request,
         &fence,
         &authority.signer_delegation.delegate_public_key,
         &[],

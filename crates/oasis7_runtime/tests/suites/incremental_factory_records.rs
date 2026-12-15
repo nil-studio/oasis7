@@ -11,7 +11,6 @@ use oasis7_runtime::{
     incremental_field_member::*, incremental_field_overlay::*, incremental_field_read::*,
 };
 use std::{collections::BTreeMap, io};
-#[allow(dead_code)]
 #[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
 use fixture::{Directory, logical, pair_token, physical, text_token};

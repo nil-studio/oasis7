@@ -1,3 +1,4 @@
+#![allow(dead_code, unused_imports)]
 pub(crate) use crate::fixture::{Directory, physical};
 pub(crate) use oasis7_distfs::incremental_page_store::{
     IncrementalPageStore, PageCompression, PageIoBudget,

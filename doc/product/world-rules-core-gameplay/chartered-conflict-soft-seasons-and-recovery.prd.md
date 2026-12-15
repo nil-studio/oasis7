@@ -16,7 +16,7 @@
 - 设计判定：`simple-topic-exemption`（`PRD-only-sufficient`）。
 - 历史设计判定 Issue：#3680。
 - 设计适用性理由：本 PRD 已完整表达授权冲突、损失连续性和 repair/rebuild/pivot 恢复边界；具体冲突交互由 gameplay/runtime/Viewer authority 负责。
-- 历史设计判定记录：本次分类见 [Issue #3680 C4 设计判定](https://github.com/eng-cc/oasis7/issues/3680#issuecomment-5652452993)，本次闭合要求见 [Issue #3680 accepted repair](https://github.com/eng-cc/oasis7/issues/3680#issuecomment-5652870280)。
+- 历史设计判定记录：本次分类见 [Issue #3680 C4 设计判定](https://github.com/nil-studio/oasis7/issues/3680#issuecomment-5652452993)，本次闭合要求见 [Issue #3680 accepted repair](https://github.com/nil-studio/oasis7/issues/3680#issuecomment-5652870280)。
 本节的产品体验设计豁免不等于专业系统设计不适用；各要求的技术覆盖与实现证据分别按下列状态摘要核对。
 
 ## 1. 产品目标
@@ -83,7 +83,7 @@ Trace ID: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3
 - 玩法政策：[原主责政策](../../game/gameplay/gameplay-chartered-conflict-recovery-and-soft-season-contract.prd.md#conflict-enrollment-policy)。
 - 验证方法：[独立组合方法](../../testing/manual/chartered-conflict-recovery-and-soft-season-acceptance.manual.md#conflict-scope) 的 CF-01、CF-02；真实资产、授权、并发及恢复分别核对，本次未运行。
 - 历史相邻设计依据：[gameplay-war-politics-mvp-baseline.design / des-war-politics-001](../../game/gameplay/gameplay-war-politics-mvp-baseline.design.md#des-war-politics-001)。已承接：冲突授权内的战争成本与结果预览。 该局部设计与原实现证据继续保留其候选和范围。
-- 实现与验证依据：已交付 core 宣战只读报价：检查主体/联盟、资源和 active conflict；active M5 reducer 缺权威读回时 fail closed。 实现定位：[代码](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/world/war_declaration_quote.rs#L50-L141)；断言/历史样本：[证据](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/tests/war_declaration_quote.rs#L42-L72)、[证据](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/tests/war_declaration_quote.rs#L144-L157)。本轮只读源码和断言，未运行 Rust、正式入口或真人验收；历史样本仍以其原候选/环境为准。 其余实现交付 PR 与适用运行记录未逐条核定；[核对任务 #4698](https://github.com/eng-cc/oasis7/issues/4698)仅记录审查。
+- 实现与验证依据：已交付 core 宣战只读报价：检查主体/联盟、资源和 active conflict；active M5 reducer 缺权威读回时 fail closed。 实现定位：[代码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/world/war_declaration_quote.rs#L50-L141)；断言/历史样本：[证据](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/tests/war_declaration_quote.rs#L42-L72)、[证据](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/tests/war_declaration_quote.rs#L144-L157)。本轮只读源码和断言，未运行 Rust、正式入口或真人验收；历史样本仍以其原候选/环境为准。 其余实现交付 PR 与适用运行记录未逐条核定；[核对任务 #4698](https://github.com/nil-studio/oasis7/issues/4698)仅记录审查。
 - 核对日期与基线：2026-11-05（Asia/Shanghai）；本轮设计对照固定 main `cca8cda97cf121ebc1e25e96d6b0204a421323ea`；未运行世界、业务或玩家验收，既有实现记录保留原候选。
 - 历史实现核对日期与基线：2026-10-15；需求、专业设计与静态源码基线 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`；本轮无新运行环境或端到端验收结果。
 - 剩余范围：上述目标设计已补齐，正式实现、实际参数平衡和组合验收仍未交付；原实现缺口继续按其原候选理解：core 宣战报价已有只读、成员与资源检查；charter、暴露资产、离线防御及非参与者保护的完整执行链未核清，active M5 reducer 报价明确拒绝。

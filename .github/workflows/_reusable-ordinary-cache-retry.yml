@@ -21,7 +21,7 @@ permissions:
   packages: read
 
 env:
-  CI_CACHE_REPOSITORY_BUDGET_BYTES: "20000000000"
+  CI_CACHE_REPOSITORY_BUDGET_BYTES: "30000000000"
 
 jobs:
   ordinary-cache-retry:

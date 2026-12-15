@@ -142,6 +142,19 @@ def wait_identity_bootstrap(smoke, binding):
     raise RuntimeError("actual identity database bootstrap did not become ready")
 
 
+def static_dir(bundle, root):
+    # API-only smoke uses a separate empty static root. Never mask missing Web
+    # files in a bundle that promises a Viewer, or add bytes to the sealed tree.
+    manifest = json.loads((bundle / "manifest.json").read_text())
+    if "web" in manifest.get("components", ["web"]):
+        if not (bundle / "web-dist/index.html").is_file():
+            raise RuntimeError("packaged Viewer unavailable")
+        return bundle / "web-dist"
+    external = root / "external-web"
+    external.mkdir()
+    return external
+
+
 def fixture(smoke, bundle, probe_binary, *, public_origin=None, rp_id=None, bootstrap_tls_port=None):
     root = smoke.root
     bundle = Path(bundle).resolve()
@@ -220,7 +233,7 @@ def fixture(smoke, bundle, probe_binary, *, public_origin=None, rp_id=None, boot
     launcher_args = [launcher, "--deployment-mode", "hosted_public_join", "--chain-disable",
         "--chain-world-id", world["world_id"], "--chain-status-bind", "127.0.0.1:" + str(chain_port),
         "--chain-execution-world-dir", str(world_root / "world"), "--chain-link-policy", "enforcing",
-        "--viewer-static-dir", str(bundle / "web-dist"), "--no-auto-play", "--no-open-browser"]
+        "--viewer-static-dir", str(static_dir(bundle, root)), "--no-auto-play", "--no-open-browser"]
     launcher_args += launcher_transport_args(identity_http_port, runtime_tcp_port, runtime_websocket_port)
     smoke.stage = "fixture_identity_database_bootstrap"
     original_servers = [smoke.command(chain_args, start=True), smoke.command(launcher_args, start=True)]

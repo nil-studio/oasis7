@@ -19,7 +19,8 @@ fn frozen_legacy_scheduler_originals_survive_both_consensus_envelopes() {
     .unwrap();
     let records = baseline["records"].as_array().unwrap();
     assert_eq!(records.len(), 19);
-    let memory = MemoryBudget::new(16 << 20, 0).unwrap();
+    use crate::consensus_action_payload::catalog_tests;
+    let memory = catalog_tests::pool();
     for record in records {
         let original = record["json"].as_str().unwrap();
         let payload: WorldServicePayloadV1 = serde_json::from_str(original).unwrap();
@@ -129,6 +130,7 @@ fn frozen_legacy_scheduler_originals_survive_both_consensus_envelopes() {
             // Compare both representations before releasing the typed owner.
             // The decode cap covers the typed root and children, not just wire bytes.
             let maximum = 16 << 20;
+            catalog_tests::assert_refunds(&paid, &memory, &work, maximum);
             let unified = crate::consensus_action_payload::decode_paid_consensus_catalog_v1(
                 &paid,
                 &memory,
@@ -406,7 +408,7 @@ fn typed_scheduler_refusal_releases_scratch_and_preserves_public_json() {
     .unwrap();
     let mut unknown = valid.clone();
     unknown["signed_payload"]["payload"]["request"]["unexpected_field"] = Value::Bool(true);
-    let mut malformed = valid;
+    let mut malformed = valid.clone();
     malformed["signed_payload"]["payload"]["request"]["agent_id"] = Value::Bool(false);
 
     let maximum = 16 << 20;
@@ -449,7 +451,55 @@ fn typed_scheduler_refusal_releases_scratch_and_preserves_public_json() {
         }
         drop(source);
         assert_eq!(memory.used(), raw.reserved_bytes());
-        drop(raw);
+
+        // The Host admits public JSON before converting the nested request.
+        // Keep a valid prefix live while the second conversion fails.
+        let first = ConsensusActionPayloadEnvelope::from_runtime_action(
+            runtime::Action::WorldServiceIntent {
+                request: valid.clone(),
+            },
+        );
+        let prefix = encode_paid_canonical_consensus_payload_v1(
+            &first,
+            &memory,
+            &mut work,
+            &mut || false,
+            maximum,
+        )
+        .unwrap();
+        let inputs = [prefix, raw];
+        let batch =
+            decode_paid_consensus_batch_v1(&inputs, &memory, &mut work, &mut || false, maximum)
+                .unwrap();
+        let retained = convert_paid_catalog_runtime_intent_v1(
+            &batch[0],
+            &memory,
+            &mut work,
+            &mut || false,
+            maximum,
+        )
+        .unwrap();
+        let baseline = memory.used();
+        let before = work.bytes_remaining;
+        assert!(matches!(
+            convert_paid_catalog_runtime_intent_v1(
+                &batch[1],
+                &memory,
+                &mut work,
+                &mut || false,
+                maximum,
+            ),
+            Err(RuntimeIntentConversionError::Decode(DecodeError::Invalid))
+        ));
+        assert!(work.bytes_remaining < before);
+        assert_eq!(memory.used(), baseline);
+        assert_eq!(batch[1].value(), &envelope);
+        drop(batch);
+        drop(inputs);
+        assert_eq!(memory.used(), retained.reserved_bytes());
+        assert_eq!(serde_json::to_value(retained.value()).unwrap(), valid);
+        drop(retained);
+
         assert_eq!(memory.used(), 0);
     }
 }

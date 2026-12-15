@@ -375,7 +375,7 @@ quote facade 分流前清普通动作 timer。已有部分 ACK identity 校验�
 上述确定性回归不代签 #3670 的真实双会话产品体验。涉及可见交互时按 S6 选择实际表面；
 本次纯合同修改没有发起登录、撤销、provider 或真实世界操作。
 
-工业报价的显示更新与保留另外承接 [#3510](https://github.com/eng-cc/oasis7/issues/3510) 的
+工业报价的显示更新与保留另外承接 [#3510](https://github.com/nil-studio/oasis7/issues/3510) 的
 #2648/#2751：在 `viewer_quote_protocol_facade.js`、`power_survival_quote_state.js` 及相应
 测试验证报价到达立即可读、普通 snapshot 不无条件抹去、相关条件失效明确 stale，且旧报价
 不会绕过当前执行校验。此显示时序不由 R3/R4 的宣战报价通过结果代签。

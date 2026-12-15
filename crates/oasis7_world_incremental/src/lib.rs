@@ -1,4 +1,5 @@
 //! Incremental world state sparse field families, page trees, and owner-closure verification.
+extern crate self as oasis7_world_incremental;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_agent_authority_records;
 #[cfg(not(target_arch = "wasm32"))]
@@ -107,6 +108,9 @@ pub mod incremental_installed_module_targets;
 mod incremental_intent_fields;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_inventory_change;
+#[cfg(all(unix, not(target_arch = "wasm32"), any(test, feature = "test-support")))]
+#[doc(hidden)]
+pub mod incremental_inventory_fixture;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_inventory_genesis;
 #[cfg(not(target_arch = "wasm32"))]

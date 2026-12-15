@@ -4,7 +4,7 @@ Status: source implementation under verification; release installer not deployed
 Owner: `blockchain_ops_engineer`; interface/security: `runtime_engineer`; independent verification: `qa_engineer`.
 Professional domain: [P2P design](../design.md); operator companion: [runbook](local-file-signing-backend.runbook.md).
 Key management source extension: [manual](local-file-key-management.manual.md); the extension contract below is independent of historical host acceptance.
-Source baseline: `80efde80d0751e146233259e44c275d4120109a9`; source delivery evidence: [Issue 4200 dispatch](https://github.com/eng-cc/oasis7/issues/4200#issuecomment-5923478626).
+Source baseline: `80efde80d0751e146233259e44c275d4120109a9`; source delivery evidence: [Issue 4200 dispatch](https://github.com/nil-studio/oasis7/issues/4200#issuecomment-5923478626).
 
 ## 1. 问题、目标与非目标
 

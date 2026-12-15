@@ -14,6 +14,13 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 #[path = "formal_frozen_snapshot.rs"]
 mod frozen_snapshot;
+#[cfg(target_os = "linux")]
+#[path = "formal_native_worker_handoff.rs"]
+#[allow(dead_code)] // Dark prerequisite for #9169, without a production caller.
+pub(super) mod native_worker_handoff;
+#[cfg(unix)]
+#[path = "formal_original_input.rs"]
+pub(crate) mod original_input;
 #[cfg(test)]
 #[path = "formal_package_tests.rs"]
 pub(crate) mod tests;
@@ -828,11 +835,11 @@ pub(super) fn candidate_with_business_reader(
         handoff: body.handoff.clone(),
     };
     if let Some(previous) = &manifest.business_tree {
-        use oasis7_world_service::{
-            CanonicalIntentResultV1, formal_result::FormalBusinessResultTreeV1,
-        };
         use oasis7_distfs::controlled_authority::formal::business_material::{
             FORMAL_BUSINESS_ENVELOPE_DOMAIN_V1, FormalBusinessResultEnvelopeV1,
+        };
+        use oasis7_world_service::{
+            CanonicalIntentResultV1, formal_result::FormalBusinessResultTreeV1,
         };
         let new_results = if let Some(outputs) = retained_outputs {
             outputs.new_results.clone()

@@ -161,7 +161,7 @@ fn select_borrowed_paid_prefix<'a>(
 pub(crate) fn assert_retained_window_selection<'a>(
     originals: impl ExactSizeIterator<Item = &'a NodeConsensusAction> + Clone,
     memory: &MemoryBudget,
-) {
+) -> oasis7_proto::memory_budget::ReservedValue<Vec<NodeConsensusAction>> {
     let baseline = memory.used();
     let selected = select_borrowed_paid_prefix(originals.clone(), 2, memory)
         .unwrap()
@@ -173,8 +173,7 @@ pub(crate) fn assert_retained_window_selection<'a>(
         assert_eq!(copy, original);
         assert_ne!(copy.payload_cbor.as_ptr(), original.payload_cbor.as_ptr());
     }
-    drop(selected);
-    assert_eq!(memory.used(), baseline);
+    selected.fee.retain(selected.actions)
 }
 
 /// Select from the live queue immediately before constructing a new proposal.

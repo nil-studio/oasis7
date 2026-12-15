@@ -13,7 +13,6 @@ use oasis7_runtime::{
     incremental_field_read::WorldFieldReadContextV1,
 };
 use oasis7_world_state::AgentState;
-#[allow(dead_code)]
 #[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
 use fixture::Directory;

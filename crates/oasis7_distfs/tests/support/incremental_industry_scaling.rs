@@ -40,24 +40,30 @@ impl<R: ValueNodeReader> ValueNodeReader for Counted<'_, R> {
         Ok(page)
     }
 }
-pub(super) fn fixed_scalar_receiver_cost_excludes_unchanged_text_and_vectors() {
-    let prepared: Vec<_> = [(8_000, 4), (420_000, 64)]
-        .into_iter()
-        .map(|(text_bytes, tags)| {
-            let mut source = source();
-            source.pending_material_transits.clear();
-            source.recipe_completion_receipts.clear();
-            source.factory_production_failure_dispositions.clear();
-            source.logistics_settlement_receipts.clear();
-            let recipe = source.pending_recipe_jobs.get_mut(&u64::MAX).unwrap();
-            recipe.requester_agent_id = format!("原/{}", "x".repeat(text_bytes));
-            recipe.bottleneck_tags = vec!["same-original-tag".to_owned(); tags];
-            (text_bytes, tags, prepare_seed(&source))
-        })
-        .collect();
-    for &compression in fixture::industry_compressions() {
+pub(super) fn fixed_scalar_receiver_cost_excludes_unchanged_text_and_vectors(
+    compressions: &[PageCompression],
+) {
+    static PREPARED: std::sync::OnceLock<Vec<(usize, usize, SeedSnapshot)>> =
+        std::sync::OnceLock::new();
+    let prepared = PREPARED.get_or_init(|| {
+        [(8_000, 4), (420_000, 64)]
+            .into_iter()
+            .map(|(text_bytes, tags)| {
+                let mut source = source();
+                source.pending_material_transits.clear();
+                source.recipe_completion_receipts.clear();
+                source.factory_production_failure_dispositions.clear();
+                source.logistics_settlement_receipts.clear();
+                let recipe = source.pending_recipe_jobs.get_mut(&u64::MAX).unwrap();
+                recipe.requester_agent_id = format!("原/{}", "x".repeat(text_bytes));
+                recipe.bottleneck_tags = vec!["same-original-tag".to_owned(); tags];
+                (text_bytes, tags, prepare_seed(&source))
+            })
+            .collect()
+    });
+    for &compression in compressions {
         let mut observed = Vec::new();
-        for (text_bytes, tags, snapshot) in &prepared {
+        for (text_bytes, tags, snapshot) in prepared {
             let text_bytes = *text_bytes;
             let tags = *tags;
             let memory = MemoryBudget::new(128 << 20, 16 << 20).unwrap();

@@ -82,7 +82,19 @@ pub fn encode_paid_canonical_consensus_payload_v1(
     encode_stable(envelope, memory, work, cancelled, maximum)
 }
 
-// Only the concrete envelope and its immutable JSON request use this two-pass writer.
+/// Encode a stable, borrowed legacy result into a separately paid canonical
+/// original. The caller retains the source owner and receipt obligations.
+pub fn encode_paid_canonical_result_v1(
+    result: &oasis7_client_api::legacy_world_service::CanonicalIntentResultV1,
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    maximum: usize,
+) -> Result<ReservedValue<Vec<u8>>, CanonicalCborStreamError> {
+    encode_stable(result, memory, work, cancelled, maximum)
+}
+
+// Keep the two-pass writer private to the reviewed stable input types.
 fn encode_stable(
     envelope: &impl serde::Serialize,
     memory: &MemoryBudget,

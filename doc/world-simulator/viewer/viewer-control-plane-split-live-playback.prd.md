@@ -65,7 +65,7 @@ completion ACK 保留本次 `request_id`；无事件的 EOF/空 journal 按既�
 <a id="viewer-client-request-lifecycle"></a>
 ### 客户端请求、等待和迟到结果
 
-本节承接 [#3425](https://github.com/eng-cc/oasis7/issues/3425) R1–R6 的客户端边界；
+本节承接 [#3425](https://github.com/nil-studio/oasis7/issues/3425) R1–R6 的客户端边界；
 服务器的 PromptControl identity、去重、隐藏和应用 scope 仍由下文定义。
 
 - 每次用户意图绑定原目标、玩家/会话/连接上下文、请求身份与等待阶段。签名/注册中尚未发送
@@ -212,7 +212,7 @@ operation_digest = h_v1(
 <a id="player-action-feedback-targets"></a>
 ## 玩家动作反馈与预检目标
 
-本节承接 [#2116](https://github.com/eng-cc/oasis7/issues/2116) 中 #2277、#2481 的有效要求。源码审读基线为 `fd5fa7c8ff1851a32cb3e71d488783ca59e05a5e`（2026-10-12）：请求拒绝仍写入共享反馈，兼容提交接口仍折叠 builder 错误码；CollectData 预检与 world-service 提交使用不同的资格依据。以下是本次修复必须满足的合同；实现与实际验证分别记录，不由历史 PR 合入或旧测试存在推导验收完成。
+本节承接 [#2116](https://github.com/nil-studio/oasis7/issues/2116) 中 #2277、#2481 的有效要求。源码审读基线为 `fd5fa7c8ff1851a32cb3e71d488783ca59e05a5e`（2026-10-12）：请求拒绝仍写入共享反馈，兼容提交接口仍折叠 builder 错误码；CollectData 预检与 world-service 提交使用不同的资格依据。以下是本次修复必须满足的合同；实现与实际验证分别记录，不由历史 PR 合入或旧测试存在推导验收完成。
 
 产品结果由[玩家可读表面与反馈连续性](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003)拥有；技术设计与逐项验证见[动作反馈设计](viewer-control-plane-split-live-playback.design.md#gameplay-feedback-isolation)。优先处理反馈正确性与错误可诊断性；权限一致性的实际可达状态按当前 world-service 路径验证。
 

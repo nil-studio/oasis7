@@ -8,7 +8,6 @@ use oasis7_runtime::{
     World, incremental_field_member::*, incremental_field_read::WorldFieldReadContextV1,
     incremental_runtime_controls::*,
 };
-#[allow(dead_code)]
 #[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
 use fixture::{Directory, logical, physical};

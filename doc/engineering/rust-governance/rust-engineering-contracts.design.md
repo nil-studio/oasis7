@@ -49,7 +49,7 @@ engineering 维护者拥有共性配置与检查工具；crate owner 确认 feat
 
 | 对象 | 当前实现与依据 | 目标状态 | 差距 |
 | --- | --- | --- | --- |
-| Workspace | [根 manifest](../../../Cargo.toml) 集中共性依赖、`workspace.package` / `workspace.lints`，当前活跃 55 个 workspace 成员（`oasis7` 兼容伞包已于 `#7440` / `#6152` 从 `workspace.members` 退役）；[工具链](../../../rust-toolchain.toml) 固定为 `1.96.0` | 可继承的共性与显式成员差异 | 其余成员按需迁移；每批仍须等价检查，不修改 resolver/profiles/patch |
+| Workspace | [根 manifest](../../../Cargo.toml) 集中共性依赖、`workspace.package` / `workspace.lints`，当前活跃 62 个 workspace 成员（`oasis7` 兼容伞包已于 `#7440` / `#6152` 从 `workspace.members` 退役）；[工具链](../../../rust-toolchain.toml) 固定为 `1.96.0` | 可继承的共性与显式成员差异 | 其余成员按需迁移；每批仍须等价检查，不修改 resolver/profiles/patch |
 | Lint | [ci-tests.sh](../../../scripts/ci-tests.sh) 使用 `-D warnings`、`-D clippy::correctness`、`-D clippy::suspicious` | 相同规则定义可在本地消费，CI 强度继续明确 | 首批继承保持 correctness=deny、suspicious=warn 的本地级别；CI 继续升级，普通 clippy 不等于所有 CI 组合 |
 | 架构 | [Runtime](../../world-runtime/design.md#实现边界与共享值所有权) 与 [Agent/SDK](../../world-simulator/llm/agent-game-client-boundary.design.md#des-agc-001) 已有边界；[Cargo 检查器](../../../scripts/cargo-dev-architecture.py)按[当前配置](../../../scripts/cargo-dev-architecture.json)核对声明/闭包及编译（含 `oasis7` 伞包退役禁止边）；[Launcher 检查](../../../scripts/check-launcher-p2p-dependency-surface.sh)保留原范围 | 有作用域的规则、声明与解析闭包检查 | 规则/profile 集合以配置为准，包含后续 custody 边界与已锁定的 `oasis7` 禁止边；现有 Cargo 图不能表达同一 crate 内的错误决策依赖，不证明未登记组合 |
 | 错误事实 | [FormalReadError](../../../crates/oasis7_world_service/src/formal_read_error.rs)已有拒绝/未就绪/历史缺失/内部/完整性分类；[Node 分类](../../../crates/oasis7_node/src/network_error_classification.rs)已有 typed facts，[legacy adapter](../../../crates/oasis7_node/src/network_error_legacy.rs)保留旧文本解释；首条源级规则 `node-network-policy-facts` 已接入[架构检查器](../../../scripts/cargo-dev-architecture.py) | 保护已完成的类别传播，源级约束只补可定位的内部缺口 | 已有[typed failure 回归](../../../crates/oasis7_node/src/network_bridge_typed_failure_tests.rs)与 `node-network-policy-facts` 正反例回归；不将文本兼容字段列为待删除债务 |
@@ -227,7 +227,7 @@ flowchart TB
 
 配套的长期净室与模块演进约束（其中 `crates/oasis7` 伞包退役与 `L0`–`L4` 禁止边门禁已随 `#6025` / `#6152` / `#7440` 落地）：
 
-1. **根 `Cargo.toml` 净室与第三方补丁归口**：`workspace.members` 必须保持条目唯一；根目录原有的 `vendor-*` 第三方 patch 目录已全部退役，仅保留的受管补丁与纯 manifest 兼容夹具统一归口于 `vendor/`（`vendor/if-watch-3.2.2`、`vendor/libp2p-quic-0.15.0`；原 `vendor-libp2p-rendezvous-0.18.1`、`libp2p-swarm` 连接准入源码补丁及 `vendor/libp2p-swarm-0.49.0` 过渡垫片已内收或随 `#7374` 退役），不违背 `third_party/` 只读规则，并由 `scripts/tests/libp2p-security-source.test.py` 校验 provenance 与根目录零 `vendor-*` 残留；轻量 bridge crate（如 `oasis7_provider_local_bridge`）仅在可证明不向无关消费者传播重依赖的前提下评估按 Cargo `features` 收敛。
+1. **根 `Cargo.toml` 净室与第三方补丁归口**：`workspace.members` 必须保持条目唯一；根目录原有的 `vendor-*` 第三方 patch 目录已全部退役，仅保留的受管补丁、直接路径依赖与 CI 缓存扩展统一归口于 `vendor/`（`vendor/actions-cache-explicit-context`、`vendor/h2-0.4.15`、`vendor/if-watch-3.2.2`、`vendor/libp2p-quic-0.15.0`、`vendor/ring-0.17.14`、`vendor/rustls-0.23.46`、`vendor/snow-0.10.0`；原 `vendor-libp2p-rendezvous-0.18.1`、`libp2p-swarm` 连接准入源码补丁及 `vendor/libp2p-swarm-0.49.0` 过渡垫片已内收或随 `#7374` 退役），不违背 `third_party/` 只读规则，并由 `scripts/tests/libp2p-security-source.test.py` 校验 provenance 与根目录零 `vendor-*` 残留；轻量 bridge crate（如 `oasis7_provider_local_bridge`）仅在可证明不向无关消费者传播重依赖的前提下评估按 Cargo `features` 收敛。
 2. **语义化限界上下文拆分守卫**：配合 `scripts/check-rust-file-size.sh` 与 [1200 行专题](rust-1200-line-root-cause-governance-2026-03-29.prd.md)，禁止通过新建 `*_part2.rs`、`split_part` 或跨文件 `include!` 做机械行数切割；内核大文件按业务限界上下文拆分。
 3. **`crates/oasis7` 兼容伞包退役门禁（已完成，#7440）**：`crates/oasis7` 已从根 `Cargo.toml` `workspace.members`、`Cargo.lock` 与 `scripts/ci-required-scope.json` 正式退役移除，且 `L3` / `L4` 原消费者对 `oasis7` 的禁止边已在 `scripts/cargo-dev-architecture.json` 锁定；禁止向 `crates/oasis7` 新增业务实现、可执行目标或回归引用（历史迁移归位见 [world-runtime 退役矩阵](../../world-runtime/design-architecture-and-migration.md#crates-oasis7-retirement-matrix)）。
 
@@ -294,7 +294,7 @@ Trace refs: O7-REQ-de947843-4659-4468-8dab-919e6b3924e9；承接 [REQ-RUST-005](
   1. `oasis7_client_cli` 只使用 `viewer::*`，其 dev 依赖从 chain_runtime 改为新 crate，测试图不再包含整个 host。
   2. 三个 `oasis7_viewer_*` bin 仍留在 chain_runtime 包中，保持 `-p oasis7_chain_runtime --bin` 的约 30 个脚本与工作流入口，以及 `CARGO_BIN_EXE_oasis7_viewer_live` 不变；bin 是否迁移另行评估，不在本试点范围内。
   3. 第 2 片退役 chain_runtime 中重导出 `viewer`、`native_viewer_codec` 的兼容路径。需要改写的有 41 个 host 测试文件、`tests/viewer_{live,offline}_integration.rs`、`tests/local_server_process.rs` 与 3 个 bin 的导入，规模在子 Issue 中估算；同时更新 [world-runtime 设计](../../world-runtime/design.md)中 Legacy Viewer Host 归属和 node/libp2p 转发的现状描述。
-- **已接受的重复。** `host/formal_read_fixtures.rs` 与 viewer 下的同名测试夹具字节相同，迁移后分属两个 crate。这是接受的测试夹具重复，不为消除它新增跨 crate 依赖。
+- **测试夹具复用。** `oasis7_chain_runtime` 测试构建经既有 `[dev-dependencies]` 的 `oasis7_legacy_viewer_host/test_tier_required` 边直接复用 `oasis7_legacy_viewer_host::formal_read_fixtures`（生产构建不编译该模块，亦不新增跨 crate 依赖或 feature 令牌）。
 - **不变项。** Viewer HTTP/WebSocket 行为、`ExclusiveDirectoryProcessLock`、存档 codec 字节和授权证明全部不变。
 
 **第二个试点边界：`oasis7_bft_protocol`。**

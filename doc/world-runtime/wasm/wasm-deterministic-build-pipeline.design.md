@@ -1,7 +1,7 @@
 # oasis7 Runtime：WASM Docker 确定性构建与工件治理管线设计
 
 - 专业 owner：`wasm_platform_engineer`；生命周期：active professional authority，目标合同不等于已实现。
-- 文档与静态源码核对：`eng-cc/oasis7`，`f97f2253cdcb163bf984e3c90d59d792fe1c9b19`，2026-10-15；本次没有运行 Cargo、Docker、runtime、跨宿主或发布验证。
+- 文档与静态源码核对：`nil-studio/oasis7`，`f97f2253cdcb163bf984e3c90d59d792fe1c9b19`，2026-10-15；本次没有运行 Cargo、Docker、runtime、跨宿主或发布验证。
 
 ## 1. 问题、目标与非目标
 

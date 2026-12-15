@@ -70,7 +70,7 @@ class SelectionPart6(unittest.TestCase):
         package = 'oasis7_chain_runtime'
         directory = 'crates/' + package
         producer = directory + '/build.rs'
-        consumer = directory + '/src/host/native_environment_capture.rs'
+        consumer = directory + '/src/host/native_environment_capture_worker.rs'
         self.write(directory + '/Cargo.toml', f'[package]\nname="{package}"\nversion="0.1.0"\n')
         self.write(directory + '/src/lib.rs', '')
         for path in (producer, consumer):

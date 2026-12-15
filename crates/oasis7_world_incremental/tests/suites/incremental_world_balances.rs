@@ -19,7 +19,6 @@ use std::{
     cell::Cell,
     io::{self, Write},
 };
-#[allow(dead_code)]
 #[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
 use fixture::{Directory, logical, physical};
@@ -219,13 +218,18 @@ impl Write for CancelOutput<'_> {
 }
 #[test]
 fn original_account_and_node_balances_reopen_with_independent_inner_identities() {
+    exercise_account_and_node_balances_reopen(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn original_account_and_node_balances_reopen_with_independent_inner_identities_zstd() {
+    exercise_account_and_node_balances_reopen(&[PageCompression::Zstd]);
+}
+
+fn exercise_account_and_node_balances_reopen(compressions: &[PageCompression]) {
     use WorldBalanceFieldV1 as F;
     use WorldBalanceReadV1 as V;
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
     for &compression in compressions {
         let dir = Directory::new();
         let path = dir.0.join("pages");
@@ -706,6 +710,16 @@ impl Write for HashOutput {
 }
 #[test]
 fn large_inner_identity_streams_without_allocating_a_complete_read_buffer() {
+    exercise_large_inner_identity_streams(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn large_inner_identity_streams_without_allocating_a_complete_read_buffer_zstd() {
+    exercise_large_inner_identity_streams(&[PageCompression::Zstd]);
+}
+
+fn exercise_large_inner_identity_streams(compressions: &[PageCompression]) {
     let length = if cfg!(feature = "test_tier_full") {
         65usize << 20
     } else {
@@ -717,11 +731,6 @@ fn large_inner_identity_streams_without_allocating_a_complete_read_buffer() {
         expected.update(&block);
     }
     let expected = expected.finalize();
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
     for &compression in compressions {
         let dir = Directory::new();
         let path = dir.0.join("pages");

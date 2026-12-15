@@ -71,7 +71,7 @@ fn ordinary_envelope_codec_failure_keeps_original_legacy_acceptance() {
     assert!(
         matches!(decoded, DecodedConsensusPayloadV1::LegacyRuntime(actual) if actual == expected)
     );
-    assert_eq!(ops.calls, ["value", "envelope", "value", "runtime"]);
+    assert_eq!(ops.calls, ["value", "envelope", "runtime"]);
 }
 #[test]
 fn recognized_null_metadata_remains_the_first_error() {

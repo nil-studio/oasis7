@@ -4,6 +4,11 @@ use super::*;
 mod read_source;
 use read_source::{GovernanceProjection, GovernanceProjectionReader};
 
+// #9415: optional evidence reader, never used for ordinary restoration.
+#[allow(dead_code)]
+#[path = "formal_live_rule_history.rs"]
+pub(crate) mod rule_history;
+
 #[cfg(all(test, unix))]
 #[path = "formal_live_governance_history_tests.rs"]
 mod tests;
@@ -162,7 +167,17 @@ impl NativeHistoryResolver {
                 .snapshot_bytes()
                 .map_err(|e| FormalReadError::Integrity(e.to_string()))?,
         };
-        let parent = oasis7_runtime::VerifiedFormalRetainedHistoryParentV1::verify(anchor, &bytes)
+        self.governance_projection_from_bytes(anchor, material, &bytes, deadline)
+    }
+
+    fn governance_projection_from_bytes(
+        &self,
+        anchor: &VerifiedFormalReadAnchorV1,
+        material: &ClosedRecord,
+        bytes: &[u8],
+        deadline: Instant,
+    ) -> Result<GovernanceProjection, FormalReadError> {
+        let parent = oasis7_runtime::VerifiedFormalRetainedHistoryParentV1::verify(anchor, bytes)
             .map_err(FormalReadError::Integrity)?;
         let journal = replay::decode_journal_role(
             material,
@@ -171,7 +186,7 @@ impl NativeHistoryResolver {
         let reader = GovernanceProjectionReader::new(self.business_reader.clone());
         let projection =
             oasis7_runtime::VerifiedGovernanceHistorySnapshot::from_verified_snapshot_bytes(
-                &bytes,
+                bytes,
                 journal,
                 parent,
                 reader.clone(),

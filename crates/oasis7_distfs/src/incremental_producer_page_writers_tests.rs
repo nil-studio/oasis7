@@ -37,7 +37,16 @@ fn deltas(
 
 #[test]
 fn producer_state_and_schedule_pages_reopen_with_original_roots() {
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    exercise_producer_state_and_schedule_pages_reopen(&[PageCompression::Raw]);
+}
+
+#[test]
+fn producer_state_and_schedule_pages_reopen_with_original_roots_zstd() {
+    exercise_producer_state_and_schedule_pages_reopen(&[PageCompression::Zstd]);
+}
+
+fn exercise_producer_state_and_schedule_pages_reopen(compressions: &[PageCompression]) {
+    for &compression in compressions {
         let fixture = Fixture::new();
         let memory = MemoryBudget::new(32 << 20, 4 << 20).unwrap();
         let store =
@@ -163,7 +172,16 @@ fn producer_writers_propagate_cancellation_and_physical_write_limits() {
 
 #[test]
 fn external_state_batch_cancellation_has_no_success_and_retains_original_roots() {
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    exercise_external_state_batch_cancellation(&[PageCompression::Raw]);
+}
+
+#[test]
+fn external_state_batch_cancellation_has_no_success_and_retains_original_roots_zstd() {
+    exercise_external_state_batch_cancellation(&[PageCompression::Zstd]);
+}
+
+fn exercise_external_state_batch_cancellation(compressions: &[PageCompression]) {
+    for &compression in compressions {
         let fixture = Fixture::new();
         let memory = MemoryBudget::new(32 << 20, 4 << 20).unwrap();
         let store =
@@ -280,7 +298,16 @@ fn external_state_batch_cancellation_has_no_success_and_retains_original_roots()
 
 #[test]
 fn caller_owned_producer_batch_cancellation_keeps_original_roots_and_io_allowance() {
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    exercise_caller_owned_producer_batch_cancellation(&[PageCompression::Raw]);
+}
+
+#[test]
+fn caller_owned_producer_batch_cancellation_keeps_original_roots_and_io_allowance_zstd() {
+    exercise_caller_owned_producer_batch_cancellation(&[PageCompression::Zstd]);
+}
+
+fn exercise_caller_owned_producer_batch_cancellation(compressions: &[PageCompression]) {
+    for &compression in compressions {
         let fixture = Fixture::new();
         let memory = MemoryBudget::new(32 << 20, 4 << 20).unwrap();
         let store =
@@ -336,7 +363,16 @@ fn caller_owned_producer_batch_cancellation_keeps_original_roots_and_io_allowanc
 
 #[test]
 fn caller_cancel_at_real_recipe_sync_rejects_success_after_physical_batch_write() {
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    exercise_caller_cancel_at_real_recipe_sync(&[PageCompression::Raw]);
+}
+
+#[test]
+fn caller_cancel_at_real_recipe_sync_rejects_success_after_physical_batch_write_zstd() {
+    exercise_caller_cancel_at_real_recipe_sync(&[PageCompression::Zstd]);
+}
+
+fn exercise_caller_cancel_at_real_recipe_sync(compressions: &[PageCompression]) {
+    for &compression in compressions {
         let fixture = Fixture::new();
         let memory = MemoryBudget::new(32 << 20, 4 << 20).unwrap();
         let store =

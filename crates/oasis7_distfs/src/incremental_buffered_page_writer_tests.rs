@@ -10,7 +10,16 @@ fn charged(memory: &MemoryBudget, data: &[u8]) -> ReservedValue<Vec<u8>> {
 
 #[test]
 fn buffered_transfer_finishes_exact_pages_and_drop_never_flushes() {
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    exercise_buffered_transfer_finishes_exact_pages(&[PageCompression::Raw]);
+}
+
+#[test]
+fn buffered_transfer_finishes_exact_pages_and_drop_never_flushes_zstd() {
+    exercise_buffered_transfer_finishes_exact_pages(&[PageCompression::Zstd]);
+}
+
+fn exercise_buffered_transfer_finishes_exact_pages(compressions: &[PageCompression]) {
+    for &compression in compressions {
         let fixture = Fixture::new();
         let memory = MemoryBudget::new(64 << 20, 4 << 20).unwrap();
         let store =
@@ -57,7 +66,16 @@ fn buffered_transfer_finishes_exact_pages_and_drop_never_flushes() {
 
 #[test]
 fn buffered_transfer_observes_cancel_after_real_final_publication() {
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    exercise_buffered_transfer_observes_cancel(&[PageCompression::Raw]);
+}
+
+#[test]
+fn buffered_transfer_observes_cancel_after_real_final_publication_zstd() {
+    exercise_buffered_transfer_observes_cancel(&[PageCompression::Zstd]);
+}
+
+fn exercise_buffered_transfer_observes_cancel(compressions: &[PageCompression]) {
+    for &compression in compressions {
         let fixture = Fixture::new();
         let memory = MemoryBudget::new(64 << 20, 4 << 20).unwrap();
         let store =

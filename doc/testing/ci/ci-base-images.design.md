@@ -54,7 +54,7 @@ Actions 工具归档的兼容性还包含实际 archive path 和压缩方式；�
 已发布并投入仓库消费的基础镜像目标在受管清单 `scripts/ci-release-web-image.py::PUBLISHED_CI_BASE_IMAGES` 中集中登记唯一真值 `{target -> (repository, digest, image_source, publication_run_id)}`：
 1. 工作流（`.github/workflows/*.yml`）、控制脚本（`scripts/*.py`、`scripts/*.sh`）及派生叶 `docker/ci-base/*/Dockerfile` 中全部 `ci-<target>@sha256:<64hex>` 引用，以及 `scripts/ci-rust-cache-admission.py::FAMILIES` 中全部带镜像摘要的缓存命名空间，须在契约单测中与 `PUBLISHED_CI_BASE_IMAGES` 的 `digest` 精确一致；提前修改 `docker/ci-base/**` 构建下一代候选镜像但尚未切换已发布 `@sha256:` 摘要的 PR 不受影响。
 2. 所有校验冻结构建源的消费入口（含 `rust.yml` 与 `rust-full.yml` 的 `viewer-image-contract`、`rust-cache.yml::web-wasm-cache`、`release-packages.yml` 的 `plan`/`release_gate_web` 及 `scripts/package-release-runtime-container.py`）须与所消费镜像在 `PUBLISHED_CI_BASE_IMAGES` 中登记的同一 `image_source`（当前 Node.js 26 统一基线为 `c07add93dad91431870597ea9a476d8d8e2097dc`，发布运行 `47366618439`）成套切换，禁止出现新 `digest` 搭配旧 `image_source` 的半边提升（`legacy-support-image-contract` 仅作为旧版 `workspace_support` 的 `is-ancestor` 历史兼容下界保留原锚点）。
-3. 批量提升基础镜像摘要的切流 PR 须同步更新消费端 `digest`、`image_source`、缓存准入 `FAMILIES` 与维护 `RETIRED_NAMESPACES`，并在切流合入 `main` 时立即触发新镜像缓存预热（`ordinary-image` 通过 `MAIN_FAST_CACHE_ROTATION_FILES` 绕过 `main-fast` 冷却，`rust-cache.yml` 的 `rust-image-native` / `rust-image-component-cache` / `web-wasm-cache` 通过限定镜像与预热输入路径的 `main` `push` 触发并在 `ci-rust-cache-admission.py` 沿同一 `refs/heads/main`、`workflow_sha == sha` 与精确镜像边界准入，同时坚持按完整 digest 严格隔离、不做跨 digest restore 回退），配合 `--recover` 高水位退役镜像预驱逐避免 20 GB 缓存池死锁。
+3. 批量提升基础镜像摘要的切流 PR 须同步更新消费端 `digest`、`image_source`、缓存准入 `FAMILIES` 与维护 `RETIRED_NAMESPACES`，并在切流合入 `main` 时立即触发新镜像缓存预热（`ordinary-image` 通过 `MAIN_FAST_CACHE_ROTATION_FILES` 绕过 `main-fast` 冷却，`rust-cache.yml` 的 `rust-image-native` / `rust-image-component-cache` / `web-wasm-cache` 通过限定镜像与预热输入路径的 `main` `push` 触发并在 `ci-rust-cache-admission.py` 沿同一 `refs/heads/main`、`workflow_sha == sha` 与精确镜像边界准入，同时坚持按完整 digest 严格隔离、不做跨 digest restore 回退），配合 `--recover` 高水位退役镜像预驱逐避免 30 GB 缓存池死锁。
 
 ## 迁移与验收验证
 
@@ -366,7 +366,7 @@ ECS `publish-preview` 的 OSS SDK 运行时采用独立 `ecs-oss-publisher` leaf
 
 `docker/ci-base/ecs-oss/artifacts.json` 固定 Python3.12/Linux amd64 的 15 个 SDK 发行物（包括 `oss2==2.19.1`、`crcmod==1.7`）和三个构建工具的完整版本、官方 PyPI URL、字节数及 SHA256。下载阶段逐项校验；其后的 wheel 构建和安装以 `RUN --network=none`、`--no-index --no-deps --no-build-isolation` 执行，不允许 PEP517 另取未锁工具。最终层只复制 SDK 专用只读 venv，不包含编译器、构建工具或 pip。
 
-私有父镜像仅由新目标使用只读 packages token 登录拉取；其余目标的 token 为空且不进入该登录分支。临时 Docker 客户端配置不进入上下文或 Docker ARG，构建前清除 token 环境。实际受控 fork PR #7509（head `eng-cc/oasis7-ci-validation`、base `nil-studio/oasis7`）以原 fork 的 Contents/Packages read token 成功拉取固定 ba7 父并离线验证 Node24/Python3.12/GH2.105；本地匿名或个人 token 的拒绝不作为 fork 兼容性的依据。正式 leaf 发布后仍须复核该模型下的 leaf 读取。
+私有父镜像仅由新目标使用只读 packages token 登录拉取；其余目标的 token 为空且不进入该登录分支。临时 Docker 客户端配置不进入上下文或 Docker ARG，构建前清除 token 环境。实际受控 fork PR #7509（head `nil-studio/oasis7-ci-validation`、base `nil-studio/oasis7`）以原 fork 的 Contents/Packages read token 成功拉取固定 ba7 父并离线验证 Node24/Python3.12/GH2.105；本地匿名或个人 token 的拒绝不作为 fork 兼容性的依据。正式 leaf 发布后仍须复核该模型下的 leaf 读取。
 
 非 root、无网络 smoke 验证全部 SDK 版本、真实 crcmod C 扩展和 CRC 已知向量、显式虚假 STS 凭据的纯本地签名；禁止构造 live `OssStore`，不访问 OSS、IMDS，不申请 OIDC。后续消费者 PR 只有取得正式 digest 后才接线，保留原资格、10 分钟、环境审批、短期凭据动作与 immutable/channel-last CAS；真实合法发布仍由原授权运行验收，供应链 smoke 不代签发布。
 

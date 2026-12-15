@@ -5,7 +5,7 @@ const {execFileSync} = require('node:child_process');
 const CWD = '/home/runner/work/oasis7/oasis7';
 const REPOSITORY = 'nil-studio/oasis7';
 const WORKFLOW = '.github/workflows/rust-cache.yml';
-const BUDGET = '20000000000';
+const BUDGET = '30000000000';
 
 function noSymlinks(value) {
   if (!path.isAbsolute(value) || path.normalize(value) !== value || /[\x00-\x1f\x7f]/.test(value)) throw Error('unsafe canonical path');

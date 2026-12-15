@@ -674,14 +674,17 @@ class OrdinaryViewerBuildBatchTests(unittest.TestCase):
 
 class UniversalSplittableLibShardingTests(unittest.TestCase):
     def test_native_runtime_slow_cases_have_independent_deadlines(self):
-        slow = sorted(artifacts.SLOW_RUNTIME_CASES)
+        plan = dict(ordinary_artifact_partition_version=2, test_policy_changed=False,
+                    ordinary_execution_contract=dict(deferred_host_docker_wasm_fixtures=[]))
+        costs = artifacts._ordinary_bundle_cost_lookup(plan, {})
+        slow = sorted(
+            case for case in artifacts.SLOW_RUNTIME_CASES
+            if ('oasis7_runtime', 'lib', 'oasis7_runtime', 'required', 'exact', case) in costs
+        )
         similar = slow[0] + '_extra'
         binary = dict(package='oasis7_runtime', target='oasis7_runtime', target_kind=['lib'],
                       tests=slow + [similar], ignored_tests=[], path='runtime', cwd='.')
-        plan = dict(ordinary_artifact_partition_version=2, test_policy_changed=False,
-                    ordinary_execution_contract=dict(deferred_host_docker_wasm_fixtures=[]))
         entry = dict(binary='lib', batch=True, batch_label='lib[1/2]', skip_exact=[slow[0]])
-        costs = artifacts._ordinary_bundle_cost_lookup(plan, {})
         expected_slow_costs = [
             costs[('oasis7_runtime', 'lib', 'oasis7_runtime', 'required', 'exact', case)]
             for case in slow[1:]
@@ -690,7 +693,7 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
         split = artifacts.expand_ordinary_batches(
             [dict(entry, estimated_ms=total_budget)], {'lib': dict(binary, variant='required')},
             package='oasis7_runtime', exclusive_cases=artifacts.SLOW_RUNTIME_CASES, costs=costs)
-        self.assertEqual(len(slow), 13)
+        self.assertGreaterEqual(len(slow), 4)
         self.assertEqual(sorted(item['estimated_ms'] for item in split), sorted([90000, *expected_slow_costs]))
         with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
             def stub(name, value):
@@ -712,15 +715,22 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
             self.assertEqual(sum(j['count'] for j in jobs.values()), len(slow))
 
     def test_splits_multiple_splittable_lib_harnesses_with_complete_disjoint_cases(self):
+        raw_costs = json.loads((HERE / 'ci-required-scope.json').read_text())['ordinary_harness_costs']
+        required_slow = sorted(
+            r['selector'] for r in raw_costs['harnesses']
+            if r['package'] == 'oasis7_runtime' and r['target_kind'] == 'lib'
+            and r['variant'] == 'required' and r['mode'] == 'exact'
+            and r['selector'] in artifacts.SLOW_RUNTIME_CASES
+        )
         snapshot_cases = sorted(artifacts.load_ordinary_viewer_snapshot_minimum_cases())
         chain_cases = [f'chain_{i}' for i in range(12)] + ['ignored_chain', 'exclusive_chain'] + snapshot_cases
-        runtime_cases = [f'rt_{i}' for i in range(40)] + sorted(artifacts.SLOW_RUNTIME_CASES) + ['ignored_rt']
+        runtime_cases = [f'rt_{i}' for i in range(40)] + required_slow + ['ignored_rt']
         plan = {
             'fast_plan_version': 1, 'execution_profile': 'pr-fast', 'scope': 'targeted',
             'ordinary_artifact_partition_version': 2, 'ordinary_artifact_delivery_version': 2,
             'ordinary_controls_in_rust_baseline_version': 1, 'ordinary_universal_sharding_version': 1,
             'ordinary_clippy_group': 'rust_baseline', 'ordinary_wasm_group': 'rust_baseline',
-            'ordinary_harness_costs': json.loads((HERE / 'ci-required-scope.json').read_text())['ordinary_harness_costs'],
+            'ordinary_harness_costs': raw_costs,
             'ordinary_partitions': ['native-0', 'native-1', 'native-2', 'native-3'],
             'groups': ['baseline', 'rust_baseline', 'oasis7_required'],
             'oasis7_required_packages': ['oasis7_chain_runtime', 'oasis7_runtime'],
@@ -779,10 +789,12 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
                     owner_slow += len(selected & artifacts.SLOW_RUNTIME_CASES)
                     all_covered.extend((e['binary'], c) for c in selected)
                 slow_counts_by_owner[owner] = owner_slow
-            # All 4 shards share the 13 >60s paid-cognition cases (3-4 per shard, never 8+ dumped onto native-0!).
-            self.assertEqual(sum(slow_counts_by_owner.values()), 13)
+            # All 4 shards share the active required-tier paid-cognition cases without stacking on native-0.
+            self.assertEqual(sum(slow_counts_by_owner.values()), len(required_slow))
+            min_per_shard = len(required_slow) // 4
+            max_per_shard = (len(required_slow) + 3) // 4
             for owner, cnt in slow_counts_by_owner.items():
-                self.assertIn(cnt, (3, 4), f'{owner}: {slow_counts_by_owner}')
+                self.assertIn(cnt, range(min_per_shard, max_per_shard + 1), f'{owner}: {slow_counts_by_owner}')
             balance = artifacts.audit_ordinary_partition_balance(manifest, plan)
             self.assertLessEqual(balance['skew_ratio'], 1.15, balance)
             expected = (

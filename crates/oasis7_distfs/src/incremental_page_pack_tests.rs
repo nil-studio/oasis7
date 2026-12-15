@@ -249,12 +249,21 @@ fn repeated_frames_within_one_page_do_not_repeat_physical_pack_reads() {
 
 #[test]
 fn packed_raw_and_zstd_pages_reopen_with_shared_inodes_and_bounded_point_reads() {
+    exercise_packed_pages_reopen_with_shared_inodes(&[PageCompression::Raw]);
+}
+
+#[test]
+fn packed_raw_and_zstd_pages_reopen_with_shared_inodes_and_bounded_point_reads_zstd() {
+    exercise_packed_pages_reopen_with_shared_inodes(&[PageCompression::Zstd]);
+}
+
+fn exercise_packed_pages_reopen_with_shared_inodes(compressions: &[PageCompression]) {
     let fixture = Fixture::new();
     let memory = MemoryBudget::new(32 << 20, 4 << 20).unwrap();
     let _input = memory.reserve(1 << 20, MemoryClass::Ordinary).unwrap();
     let pages = pages(MAX_ENTRIES);
     let cancelled = AtomicBool::new(false);
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    for &compression in compressions {
         let root = fixture
             .0
             .join(if matches!(compression, PageCompression::Raw) {

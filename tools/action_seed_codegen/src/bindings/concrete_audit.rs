@@ -185,6 +185,20 @@ impl Graph {
                 return Err(format!("legacy participant field changed: {name}"));
             }
         }
+        let result = session.resolve(
+            "oasis7_client_api::legacy_world_service",
+            &syn::parse_quote!(CanonicalIntentResultV1),
+        )?;
+        let ConcreteFields::Struct(fields) = session.fields(&result)? else {
+            return Err("legacy result is not a struct".into());
+        };
+        let request = fields
+            .iter()
+            .find(|field| field.name.as_deref() == Some("request"))
+            .ok_or("missing legacy result request")?;
+        if request.ty != session.legacy_submit_root()? {
+            return Err("legacy result request binding changed".into());
+        }
         Ok(())
     }
 

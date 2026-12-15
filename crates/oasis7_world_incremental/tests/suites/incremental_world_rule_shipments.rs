@@ -18,7 +18,6 @@ use oasis7_world_state::{
     world_rules::{SupplyShipmentV1, WorldRulesStateV1},
 };
 use std::cell::Cell;
-#[allow(dead_code)]
 #[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
 use fixture::{Directory, logical, physical};
@@ -167,12 +166,17 @@ impl Reader<'_> {
 }
 #[test]
 fn original_shipment_fields_have_typed_u64_keys_and_cold_streaming_reads() {
+    exercise_original_shipment_fields_cold_streaming_reads(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn original_shipment_fields_have_typed_u64_keys_and_cold_streaming_reads_zstd() {
+    exercise_original_shipment_fields_cold_streaming_reads(&[PageCompression::Zstd]);
+}
+
+fn exercise_original_shipment_fields_cold_streaming_reads(compressions: &[PageCompression]) {
     use WorldRuleShipmentValueV1 as V;
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
     for &compression in compressions {
         let directory = Directory::new();
         let path = directory.0.join("pages");

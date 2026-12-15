@@ -1,10 +1,6 @@
 //! Shared test-only cryptographic fixtures over an actual restored World.
 //! Fixture signatures assume trusted test authorities; they do not qualify a
 //! production provider, deploy endpoints or prove physical fault independence.
-#![allow(
-    dead_code,
-    reason = "Shared test fixtures are included by several binaries with different helper needs"
-)]
 use ed25519_dalek::{Signer, SigningKey};
 use oasis7_distfs::controlled_authority::{
     fencing::EndpointInstanceBindingV1,
@@ -14,19 +10,19 @@ use oasis7_distfs::controlled_authority::{
 use oasis7_runtime::{World, blake3_hex};
 use oasis7_world_service::{authority, projection::WorldServiceProjection};
 use std::collections::BTreeMap;
-pub(crate) fn h(n: u8) -> String {
+pub fn h(n: u8) -> String {
     hex::encode([n; 32])
 }
-pub(crate) fn key(n: u8) -> SigningKey {
+pub fn key(n: u8) -> SigningKey {
     SigningKey::from_bytes(&[n; 32])
 }
-pub(crate) fn public(n: u8) -> String {
+pub fn public(n: u8) -> String {
     hex::encode(key(n).verifying_key().to_bytes())
 }
-pub(crate) fn sign(bytes: Vec<u8>, n: u8) -> String {
+pub fn sign(bytes: Vec<u8>, n: u8) -> String {
     hex::encode(key(n).sign(&bytes).to_bytes())
 }
-pub(crate) fn roots() -> BTreeMap<ArtifactRole, String> {
+pub fn roots() -> BTreeMap<ArtifactRole, String> {
     [
         ArtifactRole::Input,
         ArtifactRole::Result,
@@ -62,7 +58,7 @@ fn endpoint(role: EndpointRole, n: u8, world: &FormalWorldIdentityV1) -> Endpoin
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn qualified_proof(
+pub fn qualified_proof(
     record: CanonicalRecordV1,
     frozen: Option<FormalFrozenCertificateV1>,
     authority: &VerifiedAuthorityV1,
@@ -116,7 +112,7 @@ pub(crate) fn qualified_proof(
         decision,
     }
 }
-pub(crate) fn actual_world_initial_fixture() -> (
+pub fn actual_world_initial_fixture() -> (
     World,
     InitialActivationTrustV1,
     VerifiedFormalReadAnchorV1,
@@ -124,7 +120,7 @@ pub(crate) fn actual_world_initial_fixture() -> (
 ) {
     actual_world_initial_fixture_with_execution_policy(h(50))
 }
-pub(crate) fn actual_world_initial_fixture_with_execution_policy(
+pub fn actual_world_initial_fixture_with_execution_policy(
     execution_policy_digest: String,
 ) -> (
     World,
@@ -253,12 +249,12 @@ pub(crate) fn actual_world_initial_fixture_with_execution_policy(
     let anchor = VerifiedFormalReadAnchorV1::from_initial(&certificate, &trust, &proof).unwrap();
     (world, trust, anchor, proof)
 }
-pub(crate) fn projection(world: &World) -> WorldServiceProjection {
+pub fn projection(world: &World) -> WorldServiceProjection {
     oasis7_world_service::projection::from_formal_committed_world(world, None, "").unwrap()
 }
 /// Actual restored World cuts with test-authority light envelopes. This helper
 /// does not exercise the production executor or certify endpoint key custody.
-pub(crate) fn actual_world_successor_fixture(
+pub fn actual_world_successor_fixture(
     parent: &VerifiedFormalReadAnchorV1,
     world: World,
 ) -> (
@@ -269,7 +265,7 @@ pub(crate) fn actual_world_successor_fixture(
     actual_world_successor_fixture_with_handoff(parent, world, None)
 }
 
-pub(crate) fn actual_world_successor_fixture_with_handoff(
+pub fn actual_world_successor_fixture_with_handoff(
     parent: &VerifiedFormalReadAnchorV1,
     mut world: World,
     handoff: Option<ProfileHandoffV1>,
@@ -382,7 +378,7 @@ pub(crate) fn actual_world_successor_fixture_with_handoff(
         .unwrap();
     (world, anchor, proof)
 }
-pub(crate) fn commit_ref(
+pub fn commit_ref(
     anchor: &VerifiedFormalReadAnchorV1,
     projection: &WorldServiceProjection,
 ) -> oasis7_client_api::world_service::CommitRef {
