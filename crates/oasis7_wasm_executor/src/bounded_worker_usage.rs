@@ -108,6 +108,15 @@ impl ReceiveUsage for UsageReceiver<'_> {
                 "invalid or interrupted usage body",
             ));
         }
+        // The final admission callback may itself observe a stop request.
+        // Check both sources before classifying saturation or exposing bytes.
+        if cancelled() {
+            return Err(failure(
+                request,
+                ModuleCallErrorCode::Interrupted,
+                "usage final cancellation",
+            ));
+        }
         // #9410: zero remaining Store fuel can describe a successful
         // but saturated measurement. It is not sufficient evidence of
         // exact logical usage for the new rule-plan settlement path.
@@ -117,15 +126,6 @@ impl ReceiveUsage for UsageReceiver<'_> {
                 request,
                 ModuleCallErrorCode::SandboxUnavailable,
                 "saturated fuel usage evidence",
-            ));
-        }
-        // The final admission callback may itself observe a stop request.
-        // Check both cancellation sources again before exposing any bytes.
-        if cancelled() {
-            return Err(failure(
-                request,
-                ModuleCallErrorCode::Interrupted,
-                "usage final cancellation",
             ));
         }
         self.sink.consume_output(&output)?;

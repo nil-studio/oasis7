@@ -277,12 +277,22 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
         fuel_used: actual.fuel_used,
         output_bytes: actual.output_bytes,
     };
-    for atomic_stop in [false, true] {
+    // A saturated successful frame can also reach this final callback.
+    // Cancellation must still win, without an exact usage observation.
+    let mut saturated = req.clone();
+    saturated.limits.max_gas = actual.fuel_used;
+    for (request, atomic_stop, audit) in [
+        (&req, false, Some(expected_audit)),
+        (&req, true, Some(expected_audit)),
+        (&saturated, false, None),
+        (&saturated, true, None),
+    ] {
         let mut output = Sink::default();
         let local_stop = std::cell::Cell::new(false);
+        let mut final_polls = 0;
         let mut recent = [0_u64; 4];
         let result = worker.call_to_audited_usage_v1(
-            &req,
+            request,
             &mut output,
             &mut || local_stop.get(),
             &mut |visits, bytes| {
@@ -290,6 +300,7 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
                 recent[3] = bytes;
                 // V1 usage prefix, payload read, digest pass, final admission.
                 if visits == 1 && recent == [89, 1, 1, 0] {
+                    final_polls += 1;
                     if atomic_stop {
                         stop.store(true, Ordering::Release);
                     } else {
@@ -299,10 +310,12 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
                 true
             },
         );
+        assert_eq!(final_polls, 1);
         assert_eq!(stop.swap(false, Ordering::AcqRel), atomic_stop);
         assert_eq!(local_stop.get(), !atomic_stop);
         let failure = expect_failure(result);
-        assert_eq!(failure.undelivered, Some(expected_audit));
+        assert_eq!(failure.undelivered, audit);
+        assert!(failure.trap_fuel.is_none());
         let WorkerExecutionErrorV1::Host(error) = failure.cause else {
             panic!("expected host cancellation before usage publication");
         };
