@@ -101,7 +101,15 @@ The legacy `readme-reward-pr-intake-import.py` helper was retired in `#7446`; `l
 - `invalid_intake`: intake block exists, but `Request reward review` is not explicit `yes`.
 
 ## 3.3 Merged PR Round Triage
-The legacy `readme-reward-pr-intake-round-scan.py` wrapper was retired in `#7446`. When triaging a merged-PR review window, query the bounded merge window via `gh pr list --state merged --search "merged:YYYY-MM-DD..YYYY-MM-DD"` and apply the single-PR status rules in §3.2 consistently across the window.
+The legacy `readme-reward-pr-intake-round-scan.py` wrapper was retired in `#7446`. Do not rely on bare `gh pr list` (which defaults to `--limit 30` and silently truncates larger windows); enumerate the complete merged-PR window with explicit pagination and completeness verification (splitting into narrower date subwindows if `total_count >= 1000`):
+
+```bash
+gh api --paginate -X GET search/issues \
+  -f q='repo:nil-studio/oasis7 is:pr is:merged merged:2026-04-01..2026-04-12' \
+  -f per_page=100
+```
+
+Verify every page reports `incomplete_results == false` and the total fetched item count equals `total_count` before applying the single-PR status rules in §3.2 across the window.
 
 Recommended handling:
 - scan one explicit merged window at a time; do not treat an unbounded merged PR search as a review round.

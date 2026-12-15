@@ -68,7 +68,16 @@ Before copying PR-sourced rows into the ledger, classify each PR description usi
 - `invalid_intake`: ask the PR author to fix or remove the intake block before recording a row.
 
 ## 3.2 Merged PR Window Triage (Historical Round-Scan Script Retired in `#7446`)
-When reviewing merged PRs for a bounded round window (`gh pr list --state merged --search "merged:YYYY-MM-DD..YYYY-MM-DD"`):
+When reviewing merged PRs for a bounded round window, enumerate the full window with paginated search rather than bare `gh pr list` (which defaults to `--limit 30`):
+
+```bash
+gh api --paginate -X GET search/issues \
+  -f q='repo:nil-studio/oasis7 is:pr is:merged merged:2026-04-01..2026-04-12' \
+  -f per_page=100
+```
+
+Before recording window counts or rows:
+- verify `incomplete_results == false` on every page, split into narrower date subwindows whenever `total_count >= 1000`, and confirm fetched PR count matches `total_count`.
 - keep one explicit merged window per round.
 - only record `ready` and `deferred` entries into the ledger table (keeping Markdown and CSV row sets identical when spreadsheet export is used).
 - keep `no_reward_review_requested` and `invalid_intake` in triage notes only; do not create ledger rows from them.
