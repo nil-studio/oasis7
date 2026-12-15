@@ -62,7 +62,6 @@ const RUNTIME_AGENT_CHAT_ECHO_NOTICE: &str =
     "已收到消息；当前本地 mock provider 不生成真实 Agent 回复：";
 const HOSTED_STRONG_AUTH_GRANT_PUBLIC_KEY_ENV: &str = "OASIS7_HOSTED_STRONG_AUTH_PUBLIC_KEY";
 
-#[allow(dead_code)]
 pub(in crate::viewer::runtime_live) fn runtime_provider_settings_from_env()
 -> Result<Option<llm_sidecar::ProviderDecisionSettings>, String> {
     llm_sidecar::provider_settings_from_env()

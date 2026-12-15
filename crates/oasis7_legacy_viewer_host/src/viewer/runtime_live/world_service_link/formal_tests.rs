@@ -1,6 +1,5 @@
 use super::*;
-#[path = "formal_read_fixtures.rs"]
-mod fixtures;
+use crate::formal_read_fixtures as fixtures;
 use crate::world_service::{
     SignedReadRequest, authority, client::FormalReadTrustConfigV1,
     formal_projection::ProjectionAudienceV1, formal_read::*, projection::WorldServiceProjection,

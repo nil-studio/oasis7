@@ -1,6 +1,5 @@
 #[cfg(test)]
-#[path = "host/formal_read_fixtures.rs"]
-mod formal_read_fixtures;
+use oasis7_legacy_viewer_host::formal_read_fixtures;
 
 use std::collections::BTreeMap;
 use std::io::{Read, Write};

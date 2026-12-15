@@ -63,6 +63,11 @@ pub use oasis7_game_client::viewer_web_bridge::{
 #[cfg(not(target_arch = "wasm32"))]
 pub use server::{ViewerServer, ViewerServerConfig, ViewerServerError};
 
+#[cfg(all(not(target_arch = "wasm32"), any(test, feature = "test_tier_required")))]
+#[doc(hidden)]
+#[path = "viewer/runtime_live/world_service_link/formal_read_fixtures.rs"]
+pub mod formal_read_fixtures;
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod web_bridge_runtime_tests;
 

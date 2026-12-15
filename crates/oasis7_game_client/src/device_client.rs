@@ -492,8 +492,7 @@ impl Client {
     }
     /// First attempt for the trusted tool journal only. Existing originals are
     /// recovery-only and can never enter this single-send path.
-    #[cfg(unix)]
-    #[allow(dead_code)] // Used by hosted-custody targets and unit tests (#7609).
+    #[cfg(all(unix, any(feature = "hosted-custody", test)))]
     pub(crate) fn submit_new_action_until(
         &self,
         operation: &str,
