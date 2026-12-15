@@ -243,6 +243,17 @@ fn signed_handoff() {
     // convert a capture of today's process into the original descriptor.
     let mut other = native.clone();
     other.target.push('!');
+    // Keep the qualified parent unchanged and sign a new Frozen closure.
+    // Its token is valid, but the native root differs from the parent's.
+    let drift = freeze(&world, &anchor, Some(&other));
+    let drift_token =
+        VerifiedFrozenSnapshot::new(&drift, anchor.authority(), anchor.head()).unwrap();
+    assert!(matches!(
+        check(&drift_token, &drift, &anchor, limits, never, reject),
+        Err(ControlPageError::Invalid(
+            "native Frozen parent or manifest"
+        ))
+    ));
     let (other_world, other_anchor) = initial(&other);
     let other_frozen = freeze(&other_world, &other_anchor, Some(&other));
     let other_token =
