@@ -831,6 +831,9 @@ mod baseline {
         max_parent_rss_kib: Option<u64>,
         max_child_rss_kib: Option<u64>,
         max_child_hwm_kib: Option<u64>,
+        max_parent_hwm_kib: Option<u64>,
+        missing_parent_hwm: u64,
+        missing_child_hwm: u64,
         max_pair_rss_kib: Option<u64>,
     }
 
@@ -871,8 +874,12 @@ mod baseline {
                 self.missing_status += 1;
                 return;
             };
+            self.record_status(&parent, &child);
+        }
+
+        fn record_status(&mut self, parent: &str, child: &str) {
             let (Some(child_rss), Some(parent_rss)) =
-                (status_kib(&child, "VmRSS:"), status_kib(&parent, "VmRSS:"))
+                (status_kib(child, "VmRSS:"), status_kib(parent, "VmRSS:"))
             else {
                 self.missing_status += 1;
                 return;
@@ -880,8 +887,17 @@ mod baseline {
             self.samples += 1;
             retain_max(&mut self.max_child_rss_kib, child_rss);
             retain_max(&mut self.max_parent_rss_kib, parent_rss);
-            if let Some(hwm) = status_kib(&child, "VmHWM:") {
+            // VmHWM is a lifetime counter. In particular, the test parent
+            // spans many calls. Never add two independent high-water marks.
+            if let Some(hwm) = status_kib(parent, "VmHWM:") {
+                retain_max(&mut self.max_parent_hwm_kib, hwm);
+            } else {
+                self.missing_parent_hwm += 1;
+            }
+            if let Some(hwm) = status_kib(child, "VmHWM:") {
                 retain_max(&mut self.max_child_hwm_kib, hwm);
+            } else {
+                self.missing_child_hwm += 1;
             }
             if let Some(pair) = child_rss.checked_add(parent_rss) {
                 retain_max(&mut self.max_pair_rss_kib, pair);
@@ -897,6 +913,22 @@ mod baseline {
         );
         assert_eq!(status_kib("VmRSS: 123 bytes", "VmRSS:"), None);
         assert_eq!(status_kib("VmHWM: 456 kB", "VmRSS:"), None);
+    }
+
+    #[test]
+    fn sampled_pair_keeps_lifetime_peaks_and_missing_values_separate() {
+        let mut samples = ProcessSamples::default();
+        samples.record_status("VmRSS: 11 kB\nVmHWM: 90 kB", "VmRSS: 3 kB");
+        assert_eq!(samples.max_child_hwm_kib, None);
+        samples.record_status("VmRSS: 4 kB", "VmRSS: 8 kB\nVmHWM: 70 kB");
+        samples.record_status("VmRSS: 999 kB", "VmHWM: 999 kB");
+        assert_eq!(samples.samples, 2);
+        assert_eq!(samples.missing_status, 1);
+        assert_eq!(samples.missing_parent_hwm, 1);
+        assert_eq!(samples.missing_child_hwm, 1);
+        assert_eq!(samples.max_parent_hwm_kib, Some(90));
+        assert_eq!(samples.max_child_hwm_kib, Some(70));
+        assert_eq!(samples.max_pair_rss_kib, Some(14));
     }
 
     #[test]
@@ -946,6 +978,9 @@ mod baseline {
             let mut missing_calls = 0_u64;
             let mut incomplete_calls = 0_u64;
             let mut observed_pair_max_kib = None;
+            let mut paired_samples = 0_u64;
+            let mut missing_parent_hwm = 0_u64;
+            let mut missing_child_hwm = 0_u64;
             for index in 0..iterations {
                 let mut sink = Sink {
                     bytes: Vec::new(),
@@ -980,6 +1015,9 @@ mod baseline {
                 } else {
                     missing_calls += 1;
                 }
+                paired_samples += samples.samples;
+                missing_parent_hwm += samples.missing_parent_hwm;
+                missing_child_hwm += samples.missing_child_hwm;
                 if samples.missing_status > 0 {
                     incomplete_calls += 1;
                 }
@@ -998,7 +1036,7 @@ mod baseline {
             }
             assert_eq!(observed_calls + missing_calls, iterations as u64);
             eprintln!(
-                "bounded_worker_observation_summary_v1 input_bytes={} calls={} observed_calls={} missing_calls={} incomplete_calls={} sampled_pair_rss_max_kib={:?} exact_peak=false",
+                "bounded_worker_observation_summary_v1 input_bytes={} calls={} observed_calls={} missing_calls={} incomplete_calls={} sampled_pair_rss_max_kib={:?} exact_peak=false paired_samples={paired_samples} missing_parent_hwm={missing_parent_hwm} missing_child_hwm={missing_child_hwm} hwm_scope=process_lifetime",
                 input_bytes,
                 iterations,
                 observed_calls,
