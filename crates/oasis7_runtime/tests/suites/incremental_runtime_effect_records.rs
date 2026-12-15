@@ -13,7 +13,6 @@ use oasis7_runtime::{
     EffectIntent, EffectOrigin, incremental_field_member::*, incremental_runtime_effect_records::*,
 };
 use std::collections::{BTreeMap, VecDeque};
-#[allow(dead_code)]
 #[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
 use fixture::{Directory, logical};

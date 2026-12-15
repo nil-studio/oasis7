@@ -32,7 +32,6 @@ mod cognition_scaling;
 mod cognition_source_faults;
 #[path = "../support/incremental_cognition_family_faults.rs"]
 mod family_faults;
-#[allow(dead_code)]
 #[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
 #[path = "../support/incremental_cognition_tick_originals.rs"]

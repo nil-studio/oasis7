@@ -1,3 +1,4 @@
+#![allow(dead_code, unused_imports)]
 use crate::fixture;
 pub(crate) use crate::fixture::{Directory, logical};
 pub(crate) use oasis7_distfs::incremental_page_store::{

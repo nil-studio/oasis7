@@ -40,7 +40,6 @@ use oasis7_world_incremental::{
 use oasis7_world_state::{ModuleArtifactBidState, ModuleArtifactListingState, WorldState};
 use std::{cell::Cell, collections::BTreeMap, rc::Rc};
 
-#[allow(dead_code)]
 #[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
 

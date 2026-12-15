@@ -18,7 +18,6 @@ use oasis7_world_state::{
     world_rules::{SupplyShipmentV1, WorldRulesStateV1},
 };
 use std::cell::Cell;
-#[allow(dead_code)]
 #[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
 use fixture::{Directory, logical, physical};

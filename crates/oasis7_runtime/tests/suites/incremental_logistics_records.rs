@@ -8,7 +8,6 @@ use oasis7_runtime::{
     MaterialLedgerId, MaterialTransitPriority, WorldState, incremental_field_member::*,
     incremental_field_overlay::*, incremental_field_read::*, incremental_logistics_records::*,
 };
-#[allow(dead_code)]
 #[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
 use fixture::{Directory, physical};

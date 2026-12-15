@@ -19,7 +19,6 @@ use oasis7_runtime::{
     incremental_diplomacy::*, incremental_field_member::*,
     incremental_field_read::WorldFieldReadContextV1,
 };
-#[allow(dead_code)]
 #[path = "support/incremental_inventory_fixture.rs"]
 mod fixture;
 use fixture::{Directory, logical};
@@ -29,7 +28,6 @@ fn physical() -> PageIoBudget {
         ..fixture::physical()
     }
 }
-#[allow(dead_code)]
 #[path = "support/incremental_diplomacy_fixture.rs"]
 mod diplomacy_fixture;
 use diplomacy_fixture::*;
