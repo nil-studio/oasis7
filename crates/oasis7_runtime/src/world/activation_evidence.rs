@@ -162,6 +162,9 @@ fn manifest_hash<T: Serialize, C: FnMut() -> bool>(
     remaining: &mut u64,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<RuleHashV1> {
+    // The streaming hasher returns a 64-byte hex String. Hold its charge
+    // through conversion to the fixed-width digest, including error exits.
+    let _digest_fee = ctx.memory_budget().reserve_ordinary(64)?;
     let digest = hash_json_with_work_v1(manifest, &mut |visits, bytes| {
         ctx.charge_work(visits, bytes)?;
         *remaining = remaining

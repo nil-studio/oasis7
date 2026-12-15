@@ -486,13 +486,13 @@ fn activation_disallows_module_changes_requiring_unbounded_world_scans() {
         json!({"activate":null}),
     ] {
         manifest.content = json!({"module_changes":value});
-        assert!(governance::strip_empty_changes(&manifest).is_err());
+        assert!(governance::applied_projection(&manifest).is_err());
     }
     manifest.content = json!({"module_changes":null});
-    assert!(!governance::strip_empty_changes(&manifest).unwrap());
+    assert!(governance::applied_projection(&manifest).unwrap().is_none());
     manifest.content =
         json!({"module_changes":{"activate":[],"deactivate":[],"register":[],"upgrade":[]}});
-    assert!(governance::strip_empty_changes(&manifest).unwrap());
+    assert!(governance::applied_projection(&manifest).unwrap().is_some());
 }
 
 #[test]
@@ -693,4 +693,87 @@ fn registration_continuity_checks_the_last_chunk() {
         f.check(),
         Err(Invalid("registration changed without approval"))
     ));
+}
+
+#[test]
+fn applied_projection_preserves_manifest_bytes_and_hash_work() {
+    use serde_json::json;
+    fn trace(value: &impl Serialize) -> (String, Vec<(u64, u64)>) {
+        let mut work = Vec::new();
+        let hash = hash_json_with_work_v1(value, &mut |v, b| {
+            work.push((v, b));
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+        (hash, work)
+    }
+    for content in [
+        json!({"module_changes":{}}),
+        json!({"module_changes":{"activate":[]}, "z":null, "a":17, "x":1.25}),
+        json!({"first":{"module_changes":[1]}, "module_changes":{"upgrade":[]}, "n":"界\n".repeat(3000), "z":[true,null]}),
+    ] {
+        let original = crate::Manifest {
+            version: u64::MAX,
+            content,
+        };
+        let applied = governance::applied_projection(&original).unwrap().unwrap();
+        let expected = original.without_module_changes().unwrap();
+        assert_eq!(
+            serde_json::to_vec(&applied).unwrap(),
+            serde_json::to_vec(&expected).unwrap()
+        );
+        assert_eq!(trace(&applied), trace(&expected));
+        assert_ne!(trace(&applied).0, trace(&original).0);
+    }
+    for content in [json!({}), json!({"module_changes":null}), json!([42])] {
+        let manifest = crate::Manifest {
+            version: 1,
+            content,
+        };
+        assert!(governance::applied_projection(&manifest).unwrap().is_none());
+    }
+}
+
+#[test]
+fn activation_manifest_digest_reserves_and_releases_ordinary_memory() {
+    let manifest = crate::Manifest::default();
+    let required = serde_json::to_vec(&manifest).unwrap().len() as u64 + 64;
+    for (available, bytes, cancel) in [
+        (64, required, false),
+        (63, required, false),
+        (64, required - 1, false),
+        (64, required, true),
+    ] {
+        const CAP: usize = 1 << 20;
+        let memory = MemoryBudget::new(CAP, 0).unwrap();
+        let mut io = quota();
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || {
+            cancel && memory.used() == CAP
+        })
+        .unwrap();
+        let rival = memory
+            .reserve_ordinary(CAP - memory.used() - available)
+            .unwrap();
+        let mut left = bytes;
+        let result = ctx.contribute(|ctx| manifest_hash(&manifest, &mut left, ctx));
+        assert_eq!(ctx.is_poisoned(), result.is_err());
+        assert_eq!(memory.used(), CAP - available);
+        if available < 64 {
+            assert!(matches!(result, Err(StageError::Memory(_))));
+            assert_eq!(left, bytes);
+        } else if cancel {
+            assert!(matches!(result, Err(StageError::Control(_))));
+        } else if bytes < required {
+            assert!(matches!(result, Err(Invalid("manifest hash budget"))));
+        } else {
+            assert_eq!(left, 0);
+            assert_eq!(
+                hex::encode(result.unwrap()),
+                oasis7_world_state::util::hash_json(&manifest).unwrap()
+            );
+        }
+        drop(rival);
+        drop(ctx);
+        assert_eq!(memory.used(), 0);
+    }
 }

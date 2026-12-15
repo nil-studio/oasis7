@@ -81,8 +81,8 @@ pub(super) fn check<C: FnMut() -> bool>(
     }
     // The approved digest can include module_changes. Strip only a parsed
     // change set, exactly like prepare_proposal_with_finality.
-    let applied_hash = if strip_empty_changes(&proposal.manifest)? {
-        manifest_hash(&proposal.manifest.without_module_changes()?, remaining, ctx)?
+    let applied_hash = if let Some(applied) = applied_projection(&proposal.manifest)? {
+        manifest_hash(&applied, remaining, ctx)?
     } else {
         approved_hash
     };
@@ -188,10 +188,16 @@ fn publication<'a, C: FnMut() -> bool>(
 // storage components. No such scan is authorized by this evidence budget.
 // Inspect at most four known empty lists after charging the submitted
 // manifest. Even an unknown empty field cannot grant a no-change projection.
-pub(super) fn strip_empty_changes(manifest: &crate::Manifest) -> Result<bool> {
+pub(super) fn applied_projection(
+    manifest: &crate::Manifest,
+) -> Result<Option<impl Serialize + '_>> {
     use serde_json::Value;
-    match manifest.content.get("module_changes") {
-        None | Some(Value::Null) => Ok(false),
+    let crate::Manifest { version, content } = manifest;
+    let Some(map) = content.as_object() else {
+        return Ok(None);
+    };
+    match map.get("module_changes") {
+        None | Some(Value::Null) => Ok(None),
         Some(Value::Object(fields))
             if fields.len() <= 4
                 && fields.iter().all(|(key, value)| {
@@ -201,10 +207,41 @@ pub(super) fn strip_empty_changes(manifest: &crate::Manifest) -> Result<bool> {
                     ) && matches!(value, Value::Array(items) if items.is_empty())
                 }) =>
         {
-            Ok(true)
+            Ok(Some(AppliedManifest {
+                version: *version,
+                content: AppliedContent(map),
+            }))
         }
         _ => Err(Invalid(
             "module changes require a bounded publication projection",
         )),
+    }
+}
+
+// Borrow the original values, including any nested module_changes. The
+// locked serde_json Map is sorted, so skipping one top-level entry preserves
+// the order of Manifest::without_module_changes. Keep its exact wire shape.
+#[derive(Serialize)]
+struct AppliedManifest<'a> {
+    version: u64,
+    content: AppliedContent<'a>,
+}
+
+struct AppliedContent<'a>(&'a serde_json::Map<String, serde_json::Value>);
+
+impl Serialize for AppliedContent<'_> {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        // Only constructed after finding the entry and checking its shape.
+        let mut out = serializer.serialize_map(Some(self.0.len() - 1))?;
+        for (key, value) in self.0 {
+            if key != "module_changes" {
+                out.serialize_entry(key, value)?;
+            }
+        }
+        out.end()
     }
 }
