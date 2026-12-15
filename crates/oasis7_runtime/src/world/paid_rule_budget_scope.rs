@@ -26,6 +26,22 @@ impl From<PortError> for PaidRuleBudgetError {
     }
 }
 
+/// Individually admitted bounds from the host, never execution grants.
+/// They cover logical capacity only. The host still owns the work, memory
+/// and IO protection on the physical control page.
+pub(super) struct LaterBounds {
+    pub fifo: LogicalUsage,
+    pub due: LogicalUsage,
+    pub commit_preparation: LogicalUsage,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum LaterPhase {
+    Fifo,
+    Due,
+    CommitPreparation,
+}
+
 /// This owner borrows one context for its entire lifetime, so a caller
 /// cannot settle into a new context after a failure. The arithmetic is
 /// distinct from the actual allocator and work accounting of the host.
@@ -101,6 +117,62 @@ impl<'a, 'io, C: FnMut() -> bool> PaidRuleBudgetScope<'a, 'io, C> {
         }
         self.ledger = next;
         Ok(())
+    }
+
+    /// Keep all three later bounds outstanding during rule execution.
+    /// Only the private arithmetic can advance here. Both callbacks may
+    /// operate on discardable candidates only, never perform a durable
+    /// commit or dispatch external effects. The host must verify actuals.
+    /// Preparation can charge work at its real depth, but cannot substitute
+    /// a different control page or reset the continuing work counter.
+    pub(super) fn with_protected_tail(
+        &mut self,
+        stop: &AtomicBool,
+        bounds: LaterBounds,
+        rules: impl FnOnce(&mut PaidRuleBudgetScope<'_, 'io, C>) -> Result<(), PaidRuleBudgetError>,
+        mut prepare: impl FnMut(
+            LaterPhase,
+            &mut dyn FnMut(u64, u64, usize) -> Result<(), ControlPageError>,
+        ) -> Result<LogicalUsage, PaidRuleBudgetError>,
+    ) -> Result<(), PaidRuleBudgetError> {
+        self.with_private_segment(stop, 0, |candidate| {
+            let bytes = size_of::<LaterBounds>() + size_of::<[(LaterPhase, LogicalUsage); 3]>();
+            candidate.ctx.charge_work(COUNTER_WORK, bytes as u64)?;
+            let _scratch = candidate
+                .ctx
+                .memory_budget()
+                .reserve(bytes, MemoryClass::Ordinary)
+                .map_err(ControlPageError::from)?;
+            let phases = [
+                (LaterPhase::Fifo, bounds.fifo),
+                (LaterPhase::Due, bounds.due),
+                (LaterPhase::CommitPreparation, bounds.commit_preparation),
+            ];
+            for &(_, upper) in &phases {
+                candidate
+                    .ctx
+                    .charge_work(COUNTER_WORK, COUNTER_BYTES as u64)?;
+                candidate.ledger.reserve(upper)?;
+            }
+            if stop.load(Ordering::Acquire) {
+                return Err(PortError::Cancelled.into());
+            }
+            rules(candidate)?;
+            for &(phase, upper) in &phases {
+                candidate
+                    .ctx
+                    .charge_work(COUNTER_WORK, COUNTER_BYTES as u64)?;
+                if stop.load(Ordering::Acquire) {
+                    return Err(PortError::Cancelled.into());
+                }
+                let actual = prepare(phase, &mut |visits, bytes, depth| {
+                    candidate.ctx.charge_work_at_depth(visits, bytes, depth)
+                })?;
+                candidate.ctx.charge_work(COUNTER_WORK, 0)?;
+                candidate.ledger.settle(upper, actual)?;
+            }
+            Ok(())
+        })
     }
 
     /// Reserve and settle once in this scope, without exposing an arithmetic
@@ -262,3 +334,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "paid_rule_later_budget_tests.rs"]
+mod later_tests;
