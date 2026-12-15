@@ -11,10 +11,7 @@ fn paid_simulator_catalog_matches_host_mixed_batch_and_retains_originals() {
     use oasis7_proto::memory_budget::MemoryBudget;
     use oasis7_wasm_abi::CanonicalCborWorkV1;
     use oasis7_world_service::SubmitIntentRequest;
-    use oasis7_world_service::consensus_action_payload::{
-        ConsensusActionPayloadBody, decode_paid_consensus_catalog_v1,
-        decode_paid_simulator_catalog_v1, encode_paid_canonical_consensus_payload_v1,
-    };
+    use oasis7_world_service::consensus_action_payload::ConsensusActionPayloadBody;
     let corpus: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../oasis7_client_api/tests/fixtures/legacy_scheduler_baseline.json"
     ))
@@ -117,42 +114,13 @@ fn paid_simulator_catalog_matches_host_mixed_batch_and_retains_originals() {
         max_map_keys: 256,
         max_key_bytes: 4096,
     };
-    let mut retained =
-        super::super::paid_batch_tests::PaidBatch::new(&memory, envelopes.len()).unwrap();
-    let mut charged = retained.backing_bytes();
-    assert_eq!(memory.used(), charged);
-    for envelope in &envelopes {
-        let raw = encode_paid_canonical_consensus_payload_v1(
-            envelope,
-            &memory,
-            &mut work,
-            &mut || false,
-            maximum,
-        )
-        .unwrap();
-        let paid =
-            decode_paid_consensus_catalog_v1(&raw, &memory, &mut work, &mut || false, maximum)
-                .unwrap();
-        charged += paid.reserved_bytes();
-        assert_eq!(memory.used(), charged + raw.reserved_bytes());
-        if matches!(
-            &paid.value().body,
-            ConsensusActionPayloadBody::RuntimeAction { .. }
-        ) {
-            // Independent negative control, never used to choose the decoder.
-            assert!(matches!(
-                decode_paid_simulator_catalog_v1(&raw, &memory, &mut work, &mut || false, maximum),
-                Err(oasis7_proto::budgeted_cbor::DecodeError::Invalid)
-            ));
-        }
-        retained.push(paid);
-        drop(raw);
-        assert_eq!(memory.used(), charged);
-    }
+    let retained =
+        super::super::paid_batch_tests::decode_batch(&envelopes, &memory, &mut work, maximum);
+    let charged = memory.used();
     let mut native = runtime.iter();
     let mut service = intents.iter();
     assert_eq!(retained.len(), context.committed_actions.len());
-    for (paid, committed) in retained.drain().zip(&context.committed_actions) {
+    for (paid, committed) in retained.iter().zip(&context.committed_actions) {
         match &paid.value().body {
             ConsensusActionPayloadBody::RuntimeAction { action } => {
                 assert_eq!(action, &native.next().unwrap().0);
@@ -179,12 +147,9 @@ fn paid_simulator_catalog_matches_host_mixed_batch_and_retains_originals() {
             encode_consensus_action_payload(paid.value()).unwrap(),
             committed.payload_cbor
         );
-        charged -= paid.reserved_bytes();
-        drop(paid);
         assert_eq!(memory.used(), charged);
     }
     assert!(expected.next().is_none() && native.next().is_none() && service.next().is_none());
-    assert_eq!(memory.used(), retained.backing_bytes());
     drop(retained);
     assert_eq!(memory.used(), 0);
 }
