@@ -65,7 +65,16 @@ impl Write for HashOutput {
 
 #[test]
 fn original_large_key_and_ledger_payload_reopen_as_separate_authenticated_ranges() {
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    exercise_original_large_key_and_ledger_payload_reopen(&[PageCompression::Raw]);
+}
+
+#[test]
+fn original_large_key_and_ledger_payload_reopen_as_separate_authenticated_ranges_zstd() {
+    exercise_original_large_key_and_ledger_payload_reopen(&[PageCompression::Zstd]);
+}
+
+fn exercise_original_large_key_and_ledger_payload_reopen(compressions: &[PageCompression]) {
+    for &compression in compressions {
         let directory = Directory::new();
         let path = directory.0.join("pages");
         let memory = MemoryBudget::new(96 << 20, 4 << 20).unwrap();
