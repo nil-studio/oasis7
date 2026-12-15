@@ -7,6 +7,9 @@ use oasis7_world_service::consensus_action_payload::{
 
 #[test]
 fn paid_simulator_catalog_matches_host_mixed_batch_and_retains_originals() {
+    use oasis7_client_api::consensus_action_wire::{
+        ConsensusActionPayloadBody as CatalogBody, decode_paid_native_catalog_v1,
+    };
     use oasis7_proto::memory_budget::MemoryBudget;
     use oasis7_wasm_abi::CanonicalCborWorkV1;
     use oasis7_world_service::consensus_action_payload::{
@@ -92,6 +95,9 @@ fn paid_simulator_catalog_matches_host_mixed_batch_and_retains_originals() {
         max_map_keys: 256,
         max_key_bytes: 4096,
     };
+    let mut native = Vec::new();
+    let mut simulated = Vec::new();
+    let mut charged = 0;
     for (envelope, committed) in envelopes.iter().zip(&context.committed_actions) {
         let raw = encode_paid_canonical_consensus_payload_v1(
             envelope,
@@ -101,39 +107,61 @@ fn paid_simulator_catalog_matches_host_mixed_batch_and_retains_originals() {
             maximum,
         )
         .unwrap();
-        let result =
-            decode_paid_simulator_catalog_v1(&raw, &memory, &mut work, &mut || false, maximum);
         if matches!(
             &envelope.body,
             ConsensusActionPayloadBody::RuntimeAction { .. }
         ) {
+            let paid =
+                decode_paid_native_catalog_v1(&raw, &memory, &mut work, &mut || false, maximum)
+                    .unwrap();
+            charged += paid.reserved_bytes();
+            native.push(paid);
+            // Negative control only. Routing above uses the known fixture kind.
             assert!(matches!(
-                result,
+                decode_paid_simulator_catalog_v1(&raw, &memory, &mut work, &mut || false, maximum),
                 Err(oasis7_proto::budgeted_cbor::DecodeError::Invalid)
             ));
         } else {
-            let paid = result.unwrap();
-            assert_eq!(memory.used(), raw.reserved_bytes() + paid.reserved_bytes());
-            let ConsensusActionPayloadBody::SimulatorAction { action, submitter } =
-                &paid.value().body
-            else {
-                panic!("expected simulator")
-            };
-            let (host_action, host_submitter) = expected.next().unwrap();
-            assert_eq!(action, host_action);
-            assert_eq!(submitter, host_submitter);
-            if let SimulatorAction::RegisterPowerPlant { degradation, .. } = host_action {
-                assert_eq!(degradation.to_bits(), (-0.0_f64).to_bits());
-            }
-            // Byte equality also distinguishes negative from positive zero.
-            assert_eq!(
-                encode_consensus_action_payload(paid.value()).unwrap(),
-                committed.payload_cbor
-            );
+            let paid =
+                decode_paid_simulator_catalog_v1(&raw, &memory, &mut work, &mut || false, maximum)
+                    .unwrap();
+            charged += paid.reserved_bytes();
+            simulated.push((paid, committed));
         }
-        assert_eq!(memory.used(), raw.reserved_bytes());
+        assert_eq!(memory.used(), charged + raw.reserved_bytes());
         drop(raw);
-        assert_eq!(memory.used(), 0);
+        assert_eq!(memory.used(), charged);
+    }
+    assert_eq!(native.len(), runtime.len());
+    for (paid, (expected_action, _, _)) in native.into_iter().zip(&runtime) {
+        let CatalogBody::RuntimeAction { action } = &paid.value().body else {
+            panic!("expected runtime")
+        };
+        assert_eq!(action, expected_action);
+        charged -= paid.reserved_bytes();
+        drop(paid);
+        assert_eq!(memory.used(), charged);
+    }
+    for (paid, committed) in simulated {
+        let ConsensusActionPayloadBody::SimulatorAction { action, submitter } = &paid.value().body
+        else {
+            panic!("expected simulator")
+        };
+        let (host_action, host_submitter) = expected.next().unwrap();
+        assert_eq!(action, host_action);
+        assert_eq!(submitter, host_submitter);
+        if let SimulatorAction::RegisterPowerPlant { degradation, .. } = host_action {
+            assert_eq!(degradation.to_bits(), (-0.0_f64).to_bits());
+        }
+        // Byte equality also distinguishes negative from positive zero.
+        assert_eq!(
+            encode_consensus_action_payload(paid.value()).unwrap(),
+            committed.payload_cbor
+        );
+        charged -= paid.reserved_bytes();
+        drop(paid);
+        assert_eq!(memory.used(), charged);
     }
     assert!(expected.next().is_none());
+    assert_eq!(memory.used(), 0);
 }
