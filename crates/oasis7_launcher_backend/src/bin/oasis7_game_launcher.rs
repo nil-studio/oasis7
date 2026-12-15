@@ -533,6 +533,31 @@ fn spawn_oasis7_chain_runtime(
     })
 }
 
+#[cfg(test)]
+fn hosted_account_for_server(
+    _config: &static_http::StaticHttpRuntimeConfig,
+    root: &Path,
+) -> Result<HostedAccountIdentityBroker, String> {
+    HostedAccountIdentityBroker::with_store_path(root.join(".hosted-account-store-test.json"))
+}
+
+#[cfg(not(test))]
+fn hosted_account_for_server(
+    config: &static_http::StaticHttpRuntimeConfig,
+    _root: &Path,
+) -> Result<HostedAccountIdentityBroker, String> {
+    if config
+        .identity
+        .lock()
+        .map_err(|_| "identity lock poisoned")?
+        .is_some()
+    {
+        Ok(HostedAccountIdentityBroker::disabled())
+    } else {
+        HostedAccountIdentityBroker::from_env()
+    }
+}
+
 fn hosted_session_for_deployment(
     mode: DeploymentMode,
     path: PathBuf,
@@ -585,25 +610,7 @@ fn start_static_http_server(
     )?));
     let hosted_account_broker = Arc::new(Mutex::new(
         if deployment_mode == DeploymentMode::HostedPublicJoin {
-            #[cfg(test)]
-            {
-                HostedAccountIdentityBroker::with_store_path(
-                    root_dir.join(".hosted-account-store-test.json"),
-                )?
-            }
-            #[cfg(not(test))]
-            {
-                if runtime_config
-                    .identity
-                    .lock()
-                    .map_err(|_| "identity lock poisoned")?
-                    .is_some()
-                {
-                    HostedAccountIdentityBroker::disabled()
-                } else {
-                    HostedAccountIdentityBroker::from_env()?
-                }
-            }
+            hosted_account_for_server(&runtime_config, &root_dir)?
         } else {
             HostedAccountIdentityBroker::disabled()
         },
