@@ -563,7 +563,7 @@ mod tests {
     fn assert_compiler_adapter(world: &World, node: &RuleNodeV1, artifact_len: usize) {
         use super::super::rule_plan_activation_history::{Cut, History, Scope, Selection};
         use super::super::rule_plan_compile_candidate::{
-            PlanCandidateError, PlanCompileInput, PlanIdentityInput,
+            PlanCandidateError, PlanCompileInput, PlanIdentityInput, RuntimeCompiledRuleCandidate,
         };
         use oasis7_wasm_abi::rule_plan::{
             RuleGroupV1, RuleInputRefV1, RulePlanLimitsV1, RuleSinkV1, RuleWireBoundsV1,
@@ -574,6 +574,26 @@ mod tests {
             LogicalUsage, NodeColumns, NodeResourceBound, RequiredSettlement, ResolvedSettlement,
             SettlementGroup, SettlementLimits, SinkColumns,
         };
+
+        fn compile(
+            world: &World,
+            wire: &[u8],
+            input: PlanCompileInput<'_>,
+        ) -> Result<RuntimeCompiledRuleCandidate, PlanCandidateError> {
+            use crate::world::paged_actions::tests::{quota, work};
+            use oasis7_proto::memory_budget::MemoryBudget;
+            use oasis7_world_state::control_page_cbor::ControlPageContext;
+
+            let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+            let mut io = quota();
+            let mut ctx =
+                ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
+            let baseline = memory.used();
+            let result = world.compile_rule_plan_candidate(wire, input, &mut ctx);
+            assert_eq!(ctx.is_poisoned(), result.is_err());
+            assert_eq!(memory.used(), baseline);
+            result
+        }
 
         let d = &node.schema;
         let from_source = RuleInputRefV1::Source(0);
@@ -764,7 +784,7 @@ mod tests {
             },
         };
         let cache_len = world.module_cache_len();
-        let result = world.compile_rule_plan_candidate(&wire, input()).unwrap();
+        let result = compile(world, &wire, input()).unwrap();
         assert_eq!(result.compiled.plan(), &plan);
         assert_eq!(result.compiled.usage(), usage);
         assert_eq!(result.plan_hash, expected);
@@ -774,13 +794,13 @@ mod tests {
         let mut stale = input();
         stale.history.covered_through.height -= 1;
         assert!(matches!(
-            world.compile_rule_plan_candidate(&wire, stale),
+            compile(world, &wire, stale),
             Err(PlanCandidateError::ActivationHistory)
         ));
         let mut changed = input();
         changed.history.initial.metering[0] ^= 1;
         assert!(matches!(
-            world.compile_rule_plan_candidate(&wire, changed),
+            compile(world, &wire, changed),
             Err(PlanCandidateError::ActivationHistory)
         ));
         let mut replay = input();
@@ -788,7 +808,7 @@ mod tests {
         replay.identity.expected_plan_hash =
             rule_plan_hash_v1("v2", world_manifest_hash, [8; 32], &plan, bounds).unwrap();
         assert!(matches!(
-            world.compile_rule_plan_candidate(&wire, replay),
+            compile(world, &wire, replay),
             Err(PlanCandidateError::PlanIdentity)
         ));
         // A self-consistent plan digest for a different manifest does not
@@ -800,25 +820,25 @@ mod tests {
         foreign.identity.expected_plan_hash =
             rule_plan_hash_v1("v1", other_manifest_hash, [8; 32], &plan, bounds).unwrap();
         assert!(matches!(
-            world.compile_rule_plan_candidate(&wire, foreign),
+            compile(world, &wire, foreign),
             Err(PlanCandidateError::WorldManifestMismatch)
         ));
         let mut invalid = input();
         invalid.identity.activation_id = [9; 32];
         assert!(matches!(
-            world.compile_rule_plan_candidate(&wire, invalid),
+            compile(world, &wire, invalid),
             Err(PlanCandidateError::PlanIdentity)
         ));
         let mut invalid = input();
         invalid.identity.execution_version = "v2";
         assert!(matches!(
-            world.compile_rule_plan_candidate(&wire, invalid),
+            compile(world, &wire, invalid),
             Err(PlanCandidateError::PlanIdentity)
         ));
         let mut invalid = input();
         invalid.identity.expected_plan_hash[0] ^= 1;
         assert!(matches!(
-            world.compile_rule_plan_candidate(&wire, invalid),
+            compile(world, &wire, invalid),
             Err(PlanCandidateError::PlanIdentity)
         ));
         // Keep the wire digest, explicit installation and local artifact
@@ -838,14 +858,14 @@ mod tests {
             let mut invalid = input();
             invalid.bindings = &other;
             assert!(matches!(
-                world.compile_rule_plan_candidate(&wire, invalid),
+                compile(world, &wire, invalid),
                 Err(PlanCandidateError::Nodes(NodeManifestError::Identity))
             ));
         }
         let mut invalid = input();
         invalid.node_limits.total_artifact_bytes = artifact_len - 1;
         assert!(matches!(
-            world.compile_rule_plan_candidate(&wire, invalid),
+            compile(world, &wire, invalid),
             Err(PlanCandidateError::Nodes(NodeManifestError::ArtifactLimit))
         ));
         assert_eq!(world.module_cache_len(), cache_len);

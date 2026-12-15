@@ -3,7 +3,7 @@
 //! candidate is not a governance receipt and does not activate a plan.
 use super::{
     World,
-    rule_plan_activation_history::{Cut, History},
+    rule_plan_activation_history::{Cut, History, HistoryError},
     rule_plan_candidate::{
         CandidateNodeBinding, CandidateNodeSummary, CandidatePlanLimits, NodeManifestError,
     },
@@ -15,6 +15,7 @@ use oasis7_wasm_abi::rule_plan::{
 use oasis7_wasm_orchestrator::{
     CompileContracts, CompileError, CompiledCandidate, LogicalUsage, compile_candidate,
 };
+use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError};
 
 pub(super) struct PlanIdentityInput<'a> {
     pub(super) execution_version: &'a str,
@@ -36,7 +37,7 @@ pub(super) struct PlanCompileInput<'a> {
     pub(super) max_transitions: usize,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub(super) enum PlanCandidateError {
     Compile(CompileError),
     Nodes(NodeManifestError),
@@ -44,6 +45,13 @@ pub(super) enum PlanCandidateError {
     WorldManifestMismatch,
     ModuleResourceLimit,
     ActivationHistory,
+    Control(ControlPageError),
+}
+
+impl From<ControlPageError> for PlanCandidateError {
+    fn from(error: ControlPageError) -> Self {
+        Self::Control(error)
+    }
 }
 
 #[derive(Debug)]
@@ -57,12 +65,23 @@ impl World {
     /// Compile a bounded candidate against resolved contracts, compare the
     /// canonical identity and re-check every node against this immutable
     /// World view. No cache entry, invocation, event or activation is created.
-    /// This is not the paid Stage S1 path: its caller must separately establish
-    /// authoritative inputs and account for the preparation work.
-    pub(super) fn compile_rule_plan_candidate(
+    /// The continuing context pays for history selection and guards entry,
+    /// failure and final cancellation. World reads, compiler scratch and
+    /// artifact work still need separate admission before Stage S1 wiring.
+    pub(super) fn compile_rule_plan_candidate<C: FnMut() -> bool>(
         &self,
         bytes: &[u8],
         input: PlanCompileInput<'_>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<RuntimeCompiledRuleCandidate, PlanCandidateError> {
+        ctx.contribute(|ctx| self.compile_rule_plan_inner(bytes, input, ctx))
+    }
+
+    fn compile_rule_plan_inner<C: FnMut() -> bool>(
+        &self,
+        bytes: &[u8],
+        input: PlanCompileInput<'_>,
+        ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<RuntimeCompiledRuleCandidate, PlanCandidateError> {
         // The ordinary World view must be the view named by the candidate.
         // This is a consistency check only; it does not prove activation.
@@ -74,8 +93,11 @@ impl World {
         }
         let selected = input
             .history
-            .select(input.target, input.max_transitions)
-            .ok_or(PlanCandidateError::ActivationHistory)?;
+            .select_paid(input.target, input.max_transitions, ctx)
+            .map_err(|error| match error {
+                HistoryError::Invalid => PlanCandidateError::ActivationHistory,
+                HistoryError::Control(error) => PlanCandidateError::Control(error),
+            })?;
         if selected.activation != input.identity.activation_id
             || selected.manifest != input.identity.governing_manifest_hash
             || selected.version != input.identity.execution_version

@@ -3,7 +3,9 @@
 //! inclusion proofs, artifact closure and each activation core. These borrowed
 //! fields cannot prove that a reader returned every record or grant authority.
 
+use oasis7_proto::memory_budget::{MemoryClass, requested_btree_bytes};
 use oasis7_wasm_abi::rule_plan::RuleHashV1;
+use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,11 +54,48 @@ fn valid_id(value: &str) -> bool {
     (1..=256).contains(&value.len())
 }
 
+#[derive(Debug)]
+pub(super) enum HistoryError {
+    Invalid,
+    Control(ControlPageError),
+}
+
+impl From<ControlPageError> for HistoryError {
+    fn from(error: ControlPageError) -> Self {
+        Self::Control(error)
+    }
+}
+
+// The two index trees own fixed-size keys and values only. The history
+// records and their strings remain borrowed and paid by the source owner.
+fn index_bytes(count: usize) -> Option<usize> {
+    let blocks = requested_btree_bytes::<u64, RuleHashV1>(count)?;
+    let seen = requested_btree_bytes::<RuleHashV1, ()>(count.checked_add(1)?)?;
+    blocks.checked_add(seen)
+}
+
 impl<'a> History<'a> {
     /// The supplied anchor precedes every represented upgrade. If a checkpoint
     /// has pending upgrades, use an earlier anchor that covers their inclusion.
     /// Reject conflicting order, never sort or choose a local fallback.
-    pub(super) fn select(&self, target: Cut<'_>, max_records: usize) -> Option<Selection<'a>> {
+    pub(super) fn select_paid<C: FnMut() -> bool>(
+        &self,
+        target: Cut<'_>,
+        max_records: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Selection<'a>, HistoryError> {
+        ctx.contribute(|ctx| self.select_inner(target, max_records, ctx))
+    }
+
+    fn select_inner<C: FnMut() -> bool>(
+        &self,
+        target: Cut<'_>,
+        max_records: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Selection<'a>, HistoryError> {
+        // Every ID compared below is bounded by the target or the previous
+        // admitted version. Include the two cut comparisons and initial ID.
+        ctx.charge_work(32, 4096)?;
         if self.transitions.len() > max_records
             || !valid_id(target.scope.world)
             || !valid_id(target.scope.branch)
@@ -67,8 +106,24 @@ impl<'a> History<'a> {
             || self.anchor.height > target.height
             || (self.anchor.height == target.height && self.anchor.block != target.block)
         {
-            return None;
+            return Err(HistoryError::Invalid);
         }
+        if self.transitions.is_empty() {
+            return Ok(self.initial);
+        }
+        ctx.qualify_owned_control_allocations()?;
+        let count = self.transitions.len();
+        let bytes = index_bytes(count).ok_or(ControlPageError::Invalid("history index size"))?;
+        ctx.charge_work(1, bytes as u64)?;
+        let _indexes = ctx
+            .memory_budget()
+            .reserve(bytes, MemoryClass::Ordinary)
+            .map_err(ControlPageError::from)?;
+        // Both insertions can traverse and split a path. At most 11 key
+        // comparisons per level per tree, plus split/move bookkeeping.
+        let levels = u64::from(usize::BITS - count.leading_zeros()) + 1;
+        let visits = 64 * levels + 32;
+        let scan_bytes = 4096 * levels + 4096;
         let mut blocks = BTreeMap::new();
         let mut seen = BTreeSet::new();
         seen.insert(self.initial.activation);
@@ -76,6 +131,7 @@ impl<'a> History<'a> {
         let mut previous = self.initial;
         let mut boundary = self.anchor.height;
         for record in self.transitions {
+            ctx.charge_work(visits, scan_bytes)?;
             let inclusion = record.inclusion;
             if inclusion.scope != target.scope
                 || inclusion.height <= self.anchor.height
@@ -92,7 +148,7 @@ impl<'a> History<'a> {
                     .insert(inclusion.height, inclusion.block)
                     .is_some_and(|known| known != inclusion.block)
             {
-                return None;
+                return Err(HistoryError::Invalid);
             }
             previous = record.next;
             boundary = record.effective;
@@ -100,13 +156,91 @@ impl<'a> History<'a> {
                 selected = previous;
             }
         }
-        Some(selected)
+        Ok(selected)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::paged_actions::tests::{quota, work};
+    use oasis7_proto::memory_budget::MemoryBudget;
+
+    impl<'a> History<'a> {
+        fn select(&self, target: Cut<'_>, cap: usize) -> Option<Selection<'a>> {
+            let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+            let mut io = quota();
+            let mut ctx =
+                ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
+            let baseline = memory.used();
+            let result = self.select_paid(target, cap, &mut ctx);
+            assert_eq!(memory.used(), baseline);
+            assert_eq!(ctx.is_poisoned(), result.is_err());
+            match result {
+                Ok(value) => Some(value),
+                Err(HistoryError::Invalid) => None,
+                Err(error) => panic!("unexpected history failure: {error:?}"),
+            }
+        }
+    }
+
+    fn check_paid_failures(history: History<'_>) {
+        use std::cell::Cell;
+
+        let target = history.covered_through;
+        let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+        let mut io = quota();
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
+        let baseline = memory.used();
+        let bytes = index_bytes(history.transitions.len()).unwrap();
+        let hold = memory
+            .reserve((1 << 20) - baseline - bytes + 1, MemoryClass::Ordinary)
+            .unwrap();
+        assert!(matches!(
+            history.select_paid(target, 2, &mut ctx),
+            Err(HistoryError::Control(ControlPageError::Value(_)))
+        ));
+        drop(hold);
+        assert!(ctx.is_poisoned());
+        assert_eq!(memory.used(), baseline);
+        drop(ctx);
+
+        let mut limited = work();
+        limited.visits_remaining = 33;
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, limited, 100_000, || false).unwrap();
+        assert!(matches!(
+            history.select_paid(target, 2, &mut ctx),
+            Err(HistoryError::Control(ControlPageError::Value(_)))
+        ));
+        assert!(ctx.is_poisoned());
+        assert_eq!(memory.used(), baseline);
+        drop(ctx);
+
+        // Cancel once with both index reservations live, then only at the
+        // final check after scratch has dropped. Neither may return a cut.
+        for late in [false, true] {
+            let owner = Cell::new(usize::MAX);
+            let observed = Cell::new(false);
+            let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || {
+                let live = memory.used() > owner.get();
+                if live {
+                    observed.set(true);
+                }
+                observed.get() && (!late || !live)
+            })
+            .unwrap();
+            owner.set(memory.used());
+            assert!(matches!(
+                history.select_paid(target, 2, &mut ctx),
+                Err(HistoryError::Control(ControlPageError::Value(_)))
+            ));
+            assert!(observed.get() && ctx.is_poisoned());
+            assert_eq!(memory.used(), owner.get());
+            drop(ctx);
+            assert_eq!(memory.used(), 0);
+        }
+    }
 
     #[test]
     fn historical_cut_is_inclusive_and_rejects_broken_or_late_transitions() {
@@ -200,6 +334,7 @@ mod tests {
         let sequence = [change, later];
         at.transitions = &sequence;
         assert_eq!(at.select(cut(10), 2), Some(next));
+        check_paid_failures(at);
         let late = [Transition {
             inclusion: cut(10),
             effective: 9,
