@@ -402,8 +402,14 @@ fn self_entry_inner(
     let _lock = store.lock_workflow()?;
     verify_plan_matches_pin(&immutable.plan, &pin)?;
 
+    let allow_skip_blocked_starter = !request.claim_starter;
     let progress = poll::poll_pending_stages(poll::SelfPollBudget::self_entry_default(), || {
-        cold_entry::execution::execute(&store, &immutable, seal.as_bytes())
+        cold_entry::execution::execute_with_starter_override(
+            &store,
+            &immutable,
+            seal.as_bytes(),
+            allow_skip_blocked_starter,
+        )
     })?;
     let stage = progress["stage"].as_str().unwrap_or("unknown").to_owned();
     let state_str = progress["state"].as_str().unwrap_or("unknown").to_owned();
@@ -460,7 +466,7 @@ fn self_entry_inner(
     Ok(SelfEntryOutcome {
         stage,
         state: state_str,
-        next_action,
+        next_action: "ready_for_self_dir_gameplay".into(),
         self_state: Some(self_state),
         raw_progress: progress,
     })
@@ -789,13 +795,11 @@ fn verify_zero_unsettled_write_originals(
             | IntentOutcome::Rejected { .. }
             | IntentOutcome::Expired => (),
         }
-        if !matches!(response.outcome, IntentOutcome::Committed { .. }) {
-            continue;
-        }
+        let is_committed = matches!(response.outcome, IntentOutcome::Committed { .. });
         match &original.signed_payload {
             WorldServicePayloadV1::Scheduler(signed) => match &signed.request.operation {
                 SchedulerOperationV1::TaskProviderPrefix { context }
-                    if context.fence == state.active_fence =>
+                    if is_committed && context.fence == state.active_fence =>
                 {
                     open_active_prefixes.insert((
                         context.agent_session_id.clone(),
@@ -817,6 +821,9 @@ fn verify_zero_unsettled_write_originals(
             WorldServicePayloadV1::Cognition(signed)
                 if signed.request.task_fence.as_ref() == Some(&state.active_fence) =>
             {
+                // Any verified terminal Cognition outcome (Committed, Rejected, or
+                // Expired) closes this context; `outcome` itself refuses to close
+                // a context once an original action exists.
                 settled_active_turns.insert((
                     signed.request.request.agent_session_id.clone(),
                     signed.request.request.agent_turn_id.clone(),
