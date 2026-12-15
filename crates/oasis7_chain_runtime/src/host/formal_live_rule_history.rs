@@ -1,7 +1,10 @@
 //! Read-only cross-check of a profile 2 publication interval. The ordinary
 //! governance cache does not attest Rules, Wasm, or any intervening step.
 //! No activation, plan, release approval or execution token is produced.
-use super::super::super::{execution_bridge::formal_writer, formal_live_runtime};
+use super::super::super::{
+    execution_bridge::{formal_package::original_input, formal_writer},
+    formal_live_runtime,
+};
 use super::*;
 use oasis7_runtime::{
     GovernanceHistoryVerificationError, ManifestHistoryLimits, ManifestPublications,
@@ -98,13 +101,85 @@ pub(crate) fn read(
     resolver.rule_interval(target, limits, deadline, cancelled)
 }
 
+pub(crate) fn read_original_input(
+    validated: &ValidatedFormalLiveConfigV1,
+    target: &FormalReadAnchorRefV1,
+    limits: Limits,
+    query: original_input::Query<'_>,
+    deadline: Instant,
+    cancelled: impl Fn() -> bool,
+) -> Read<original_input::Match> {
+    remaining(deadline)?;
+    if cancelled() {
+        return Err(unavailable("cancelled"));
+    }
+    query.required_commitment()?;
+    let reader =
+        formal_live_runtime::business_reader_for(validated).map_err(FormalReadError::Internal)?;
+    let resolver = resolver_from_validated(validated, reader).map_err(FormalReadError::Internal)?;
+    resolver.rule_original_input(target, limits, query, deadline, cancelled)
+}
+
 impl NativeHistoryResolver {
+    /// Read only the exact original input. A match says nothing about action
+    /// acceptance, signer eligibility or association with an Applied event.
+    pub(super) fn rule_original_input(
+        &self,
+        target: &FormalReadAnchorRefV1,
+        limits: Limits,
+        query: original_input::Query<'_>,
+        deadline: Instant,
+        cancelled: impl Fn() -> bool,
+    ) -> Read<original_input::Match> {
+        remaining(deadline)?;
+        if cancelled() {
+            return Err(unavailable("cancelled"));
+        }
+        target.validate().map_err(|_| invalid("original target"))?;
+        query.required_commitment()?;
+        let mut found = None;
+        self.rule_interval_with_target(
+            target,
+            limits,
+            deadline,
+            cancelled,
+            |candidate, budget| {
+                let (manifest, input, native) = roles::original(candidate, budget)?;
+                let result = original_input::lookup(
+                    candidate,
+                    manifest,
+                    input,
+                    native,
+                    &self.release,
+                    &query,
+                    || budget.check(),
+                )?;
+                found = Some(result);
+                Ok(())
+            },
+        )?;
+        // No projected value escapes before the final authority and complete
+        // replay interval have been checked, even at a transition boundary.
+        found.ok_or_else(|| unavailable("initial record has no execution input"))
+    }
+
     pub(super) fn rule_interval(
         &self,
         target: &FormalReadAnchorRefV1,
         limits: Limits,
         deadline: Instant,
         cancelled: impl Fn() -> bool,
+    ) -> Read<Interval> {
+        self.rule_interval_with_target(target, limits, deadline, cancelled, |_, _| Ok(()))
+    }
+
+    fn rule_interval_with_target(
+        &self,
+        target: &FormalReadAnchorRefV1,
+        limits: Limits,
+        deadline: Instant,
+        cancelled: impl Fn() -> bool,
+        mut on_target: impl FnMut(&FormalCandidateMaterialV1, &mut Budget<'_>) -> Read<()>,
     ) -> Read<Interval> {
         let mut budget = Budget {
             limits,
@@ -197,6 +272,12 @@ impl NativeHistoryResolver {
                             &mut budget,
                         )
                         .map_err(ReplayFailure::Invalid)?;
+                    if checked.position == target.position {
+                        let material = candidate.ok_or_else(|| {
+                            ReplayFailure::Invalid(unavailable("missing target candidate"))
+                        })?;
+                        on_target(material, &mut budget).map_err(ReplayFailure::Invalid)?;
+                    }
                     steps.push(checked);
                     Ok(())
                 },

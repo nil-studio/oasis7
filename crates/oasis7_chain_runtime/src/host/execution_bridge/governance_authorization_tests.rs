@@ -577,7 +577,7 @@ fn governance_authorization_real_node_driver_ingress_rejects_before_queueing() {
 pub(crate) fn history_successor(
     before: &World,
     parent: &VerifiedFormalReadAnchorV1,
-    mut after: World,
+    after: World,
     parent_candidate: &oasis7_distfs::controlled_authority::formal::endpoint::FormalCandidateMaterialV1,
     parent_proof: &FormalQualifiedCommitProofV1,
 ) -> (
@@ -586,8 +586,32 @@ pub(crate) fn history_successor(
     oasis7_distfs::controlled_authority::formal::endpoint::FormalCandidateMaterialV1,
     FormalQualifiedCommitProofV1,
 ) {
+    history_successor_with_actions(
+        before,
+        parent,
+        after,
+        parent_candidate,
+        parent_proof,
+        vec![],
+    )
+}
+
+pub(crate) fn history_successor_with_actions(
+    before: &World,
+    parent: &VerifiedFormalReadAnchorV1,
+    mut after: World,
+    parent_candidate: &oasis7_distfs::controlled_authority::formal::endpoint::FormalCandidateMaterialV1,
+    parent_proof: &FormalQualifiedCommitProofV1,
+    actions: Vec<oasis7_node::NodeConsensusAction>,
+) -> (
+    World,
+    VerifiedFormalReadAnchorV1,
+    oasis7_distfs::controlled_authority::formal::endpoint::FormalCandidateMaterialV1,
+    FormalQualifiedCommitProofV1,
+) {
     use oasis7_distfs::controlled_authority::replicated_protocol::{ArtifactObject, ArtifactRole};
     let height = before.state().time + 1;
+    let reserved_action_bytes = actions.iter().map(|a| a.payload_cbor.len()).sum();
     let continuation = oasis7_node::NodeLocalExecutionContinuation {
         schema_version: 1,
         context: oasis7_node::NodeExecutionCommitContext {
@@ -598,8 +622,8 @@ pub(crate) fn history_successor(
             slot: 0,
             epoch: 0,
             node_block_hash: fixtures::h(90),
-            action_root: oasis7_node::compute_consensus_action_root(&[]).unwrap(),
-            committed_actions: vec![],
+            action_root: oasis7_node::compute_consensus_action_root(&actions).unwrap(),
+            committed_actions: actions,
             committed_at_unix_ms: 0,
         },
         predecessor_committed_height: height - 1,
@@ -609,7 +633,7 @@ pub(crate) fn history_successor(
         predecessor_execution_state_root: Some(blake3_hex(&to_cbor(before.snapshot()).unwrap())),
         next_height: height + 1,
         next_slot: 1,
-        reserved_action_bytes: 0,
+        reserved_action_bytes,
         approved_stake: 1,
         rejected_stake: 0,
         required_stake: 1,
@@ -702,17 +726,17 @@ pub(crate) fn history_successor(
     record.position = body.next_position;
     record.parent_record_id = body.parent.record_id.clone();
     record.request_digest = body.request_digest;
+    record.action_root = continuation.context.action_root;
     record.payload_digest = material.payload_digest.clone();
     record.frozen_reservation_id = Some(frozen.reservation.body.reservation_id().unwrap());
     record.runtime_manifest_digest = body.runtime_manifest_digest;
     record.before_state_root = material.before_state_root.clone();
     record.after_state_root = material.after_state_root.clone();
     record.artifact_roots = material.roots.clone();
-    record.projection_root =
-        oasis7_world_service::formal_projection::commitments_for_world(&after)
-            .unwrap()
-            .root()
-            .unwrap();
+    record.projection_root = oasis7_world_service::formal_projection::commitments_for_world(&after)
+        .unwrap()
+        .root()
+        .unwrap();
     use oasis7_distfs::controlled_authority::formal::business_material::{
         FORMAL_BUSINESS_ENVELOPE_DOMAIN_V1, FormalBusinessResultEnvelopeV1,
     };
