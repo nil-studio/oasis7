@@ -565,16 +565,56 @@ fn plan_reference_requires_one_signed_commitment_without_alternate_body() {
 }
 
 #[test]
-fn plan_reference_checks_signed_length_and_canonical_digest() {
+fn plan_reference_requires_canonical_decimal_length_in_signed_json() {
     use serde_json::json;
-    for invalid in [json!(0), json!(-1), json!("1"), json!(1.5)] {
+    for strip in [true, false] {
+        let numeric = fixture::signed_fixture(strip, |body, entry| {
+            entry.as_mut().unwrap()["byte_length"] = json!(body.len());
+        });
+        assert!(matches!(
+            numeric.check(),
+            Err(Invalid("plan reference length"))
+        ));
+        fixture(strip).check().unwrap();
+    }
+    for invalid in [
+        json!(0),
+        json!(-1),
+        json!(1.5),
+        json!(null),
+        json!(""),
+        json!("0"),
+        json!("01"),
+        json!("+1"),
+        json!("-1"),
+        json!("1 "),
+        json!("1e0"),
+        json!("１"),
+        json!("18446744073709551616"),
+        json!("1".repeat(21)),
+    ] {
         let f = fixture::signed_fixture(true, |_, entry| {
             entry.as_mut().unwrap()["byte_length"] = invalid;
         });
         assert!(matches!(f.check(), Err(Invalid("plan reference length"))));
     }
+    // Both ends of the nonzero range parse. Neither matches the actual plan.
+    for length in [1, u64::MAX] {
+        let wrong_length = fixture::signed_fixture(true, |_, entry| {
+            entry.as_mut().unwrap()["byte_length"] = json!(length.to_string());
+        });
+        assert!(matches!(
+            wrong_length.check(),
+            Err(Invalid("activation reference length"))
+        ));
+    }
+}
+
+#[test]
+fn plan_reference_checks_signed_length_and_canonical_digest() {
+    use serde_json::json;
     let wrong_length = fixture::signed_fixture(true, |body, entry| {
-        entry.as_mut().unwrap()["byte_length"] = json!(body.len() + 1);
+        entry.as_mut().unwrap()["byte_length"] = json!((body.len() + 1).to_string());
     });
     assert!(matches!(
         wrong_length.check(),
