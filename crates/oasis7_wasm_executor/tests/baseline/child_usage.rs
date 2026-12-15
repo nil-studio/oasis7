@@ -96,6 +96,8 @@ fn isolated_sealed_worker_reports_waited_child_usage() {
     let sizes = [0, 1, 256, 4096];
     let repeats = if cfg!(debug_assertions) { 1 } else { 16 };
     if let Some(sample) = std::env::var_os(SAMPLE) {
+        // An inherited sample selector must not shorten a normal matrix run.
+        assert!(std::env::args_os().any(|arg| arg == "--exact"));
         let ordinal = sample.to_str().unwrap().parse::<usize>().unwrap();
         measure_child(sizes[ordinal / repeats], ordinal % repeats);
         return;

@@ -537,7 +537,10 @@ fn typed_work_rejection_does_not_construct_unadmitted_diagnostics() {
     feature = "wasmtime"
 ))]
 mod baseline {
-    #[cfg(all(target_pointer_width = "64", any(target_env = "gnu", target_env = "musl")))]
+    #[cfg(all(
+        target_pointer_width = "64",
+        any(target_env = "gnu", target_env = "musl")
+    ))]
     mod child_usage;
     mod transport;
     use super::*;
