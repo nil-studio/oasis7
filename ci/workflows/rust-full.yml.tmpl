@@ -312,12 +312,18 @@ jobs:
           PY
           else
             run_authority_py "$authority/plan-rust-required-scope.py" "${args[@]}"
-            if git cat-file -e "${policy_sha}:ci/policy.toml" 2>/dev/null && git cat-file -e "${policy_sha}:scripts/governance/ci_replay/live_shadow_plan.py" 2>/dev/null && [[ -x /opt/oasis7-ci/0.1.1/bin/oasis7-ci ]]; then
-              python3 -I - "$policy_sha" "$range_base" "$tested_sha" "$profile" "$authority" "$GITHUB_WORKSPACE" "$RUNNER_TEMP" "$GITHUB_STEP_SUMMARY" <<'PY_RUST_PLAN'
+            oasis7_ci_prebuilt_bin=""
+            if [[ -x /opt/oasis7-ci/1.0.0/bin/oasis7-ci ]]; then
+              oasis7_ci_prebuilt_bin="/opt/oasis7-ci/1.0.0/bin/oasis7-ci"
+            elif [[ -x /opt/oasis7-ci/0.1.1/bin/oasis7-ci ]]; then
+              oasis7_ci_prebuilt_bin="/opt/oasis7-ci/0.1.1/bin/oasis7-ci"
+            fi
+            if git cat-file -e "${policy_sha}:ci/policy.toml" 2>/dev/null && git cat-file -e "${policy_sha}:scripts/governance/ci_replay/live_shadow_plan.py" 2>/dev/null && [[ -n "$oasis7_ci_prebuilt_bin" ]]; then
+              python3 -I - "$policy_sha" "$range_base" "$tested_sha" "$profile" "$authority" "$GITHUB_WORKSPACE" "$RUNNER_TEMP" "$GITHUB_STEP_SUMMARY" "$oasis7_ci_prebuilt_bin" <<'PY_RUST_PLAN'
           import io, json, subprocess, sys, tarfile, tomllib
           from pathlib import Path
 
-          policy_sha, range_base, tested_sha, profile, auth_str, ws_str, tmp_str, summary_str = sys.argv[1:9]
+          policy_sha, range_base, tested_sha, profile, auth_str, ws_str, tmp_str, summary_str, prebuilt_bin_str = sys.argv[1:10]
           rust_auth = Path(auth_str) / 'rust-plan'
           rust_auth.mkdir(parents=True, exist_ok=True)
           for tree_rel in ('ci/policy.toml', 'scripts/governance', 'scripts/ci-required-scope.json'):
@@ -412,7 +418,7 @@ jobs:
                   profile=profile,
                   sample_id=sample_id,
                   flags=eff_flags,
-                  binary_path=Path('/opt/oasis7-ci/0.1.1/bin/oasis7-ci'),
+                  binary_path=Path(prebuilt_bin_str),
               )
               raw_plan = res.get('raw_rust_plan') if isinstance(res.get('raw_rust_plan'), dict) else {}
               if (
@@ -468,7 +474,7 @@ jobs:
                           rust_auth,
                           enable_dual_pool_override=True,
                           execution_mode=t2_exec_mode,
-                          binary_path=Path('/opt/oasis7-ci/0.1.1/bin/oasis7-ci'),
+                          binary_path=Path(prebuilt_bin_str),
                       )
                   except Exception as exc:
                       fail_closed(f'tier2_live_bridge execution failed: {exc}')
@@ -1499,7 +1505,9 @@ jobs:
           PY_MODE
             )"
             trusted_bin=""
-            if [[ -f /opt/oasis7-ci/0.1.1/bin/oasis7-ci ]]; then
+            if [[ -f /opt/oasis7-ci/1.0.0/bin/oasis7-ci ]]; then
+              trusted_bin="/opt/oasis7-ci/1.0.0/bin/oasis7-ci"
+            elif [[ -f /opt/oasis7-ci/0.1.1/bin/oasis7-ci ]]; then
               trusted_bin="/opt/oasis7-ci/0.1.1/bin/oasis7-ci"
             fi
             if [[ -n "$trusted_bin" ]]; then

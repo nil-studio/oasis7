@@ -314,12 +314,18 @@ jobs:
           PY
           else
             run_authority_py "$authority/plan-rust-required-scope.py" "${args[@]}"
-            if git cat-file -e "${policy_sha}:ci/policy.toml" 2>/dev/null && git cat-file -e "${policy_sha}:scripts/governance/ci_replay/live_shadow_plan.py" 2>/dev/null && [[ -x /opt/oasis7-ci/0.1.1/bin/oasis7-ci ]]; then
-              python3 -I - "$policy_sha" "$range_base" "$tested_sha" "$profile" "$authority" "$GITHUB_WORKSPACE" "$RUNNER_TEMP" "$GITHUB_STEP_SUMMARY" <<'PY_RUST_PLAN'
+            oasis7_ci_prebuilt_bin=""
+            if [[ -x /opt/oasis7-ci/1.0.0/bin/oasis7-ci ]]; then
+              oasis7_ci_prebuilt_bin="/opt/oasis7-ci/1.0.0/bin/oasis7-ci"
+            elif [[ -x /opt/oasis7-ci/0.1.1/bin/oasis7-ci ]]; then
+              oasis7_ci_prebuilt_bin="/opt/oasis7-ci/0.1.1/bin/oasis7-ci"
+            fi
+            if git cat-file -e "${policy_sha}:ci/policy.toml" 2>/dev/null && git cat-file -e "${policy_sha}:scripts/governance/ci_replay/live_shadow_plan.py" 2>/dev/null && [[ -n "$oasis7_ci_prebuilt_bin" ]]; then
+              python3 -I - "$policy_sha" "$range_base" "$tested_sha" "$profile" "$authority" "$GITHUB_WORKSPACE" "$RUNNER_TEMP" "$GITHUB_STEP_SUMMARY" "$oasis7_ci_prebuilt_bin" <<'PY_RUST_PLAN'
           import io, json, subprocess, sys, tarfile, tomllib
           from pathlib import Path
 
-          policy_sha, range_base, tested_sha, profile, auth_str, ws_str, tmp_str, summary_str = sys.argv[1:9]
+          policy_sha, range_base, tested_sha, profile, auth_str, ws_str, tmp_str, summary_str, prebuilt_bin_str = sys.argv[1:10]
           sel_path = Path(tmp_str) / 'selection.json'
           if profile == 'pr-fast' and json.loads(sel_path.read_text(encoding='utf-8')).get('ci_hotfix_override') is True:
               with Path(summary_str).open('a', encoding='utf-8') as sf:
@@ -408,7 +414,7 @@ jobs:
                   profile=profile,
                   sample_id=sample_id,
                   flags=eff_flags,
-                  binary_path=Path('/opt/oasis7-ci/0.1.1/bin/oasis7-ci'),
+                  binary_path=Path(prebuilt_bin_str),
               )
               raw_plan = res.get('raw_rust_plan') if isinstance(res.get('raw_rust_plan'), dict) else {}
               if (
@@ -1658,7 +1664,9 @@ jobs:
           PY_MODE
             )"
             trusted_bin=""
-            if [[ -f /opt/oasis7-ci/0.1.1/bin/oasis7-ci ]]; then
+            if [[ -f /opt/oasis7-ci/1.0.0/bin/oasis7-ci ]]; then
+              trusted_bin="/opt/oasis7-ci/1.0.0/bin/oasis7-ci"
+            elif [[ -f /opt/oasis7-ci/0.1.1/bin/oasis7-ci ]]; then
               trusted_bin="/opt/oasis7-ci/0.1.1/bin/oasis7-ci"
             fi
             if [[ -n "$trusted_bin" ]]; then
