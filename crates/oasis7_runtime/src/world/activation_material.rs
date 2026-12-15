@@ -60,7 +60,20 @@ fn registration<C: FnMut() -> bool>(
     Ok(())
 }
 
+#[cfg(test)]
 pub(super) fn identity_hash(identity: &ModuleArtifactIdentity) -> Result<Hash32> {
+    use crate::world::paged_actions::tests::{quota, work};
+    let memory = oasis7_proto::memory_budget::MemoryBudget::new(1 << 20, 0).unwrap();
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || false)?;
+    paid_identity_hash(identity, &mut ctx)
+}
+
+fn paid_identity_hash<C: FnMut() -> bool>(
+    identity: &ModuleArtifactIdentity,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<Hash32> {
+    ctx.charge_work(1, 128)?;
     if !id(&identity.signer_node_id)
         || identity.signature_scheme != ModuleArtifactIdentity::SIGNATURE_SCHEME_ED25519
         || !id(&identity.artifact_signature)
@@ -70,18 +83,66 @@ pub(super) fn identity_hash(identity: &ModuleArtifactIdentity) -> Result<Hash32>
     {
         return Err(Invalid("expected a signed module artifact identity"));
     }
-    let bytes = encode_canonical_cbor(&(
-        Hash32::hex(&identity.source_hash)?,
-        Hash32::hex(&identity.build_manifest_hash)?,
-        &identity.signer_node_id,
-        &identity.signature_scheme,
-        &identity.artifact_signature,
-    ))
-    .map_err(|_| Invalid("artifact identity encoding"))?;
-    Ok(Hash32(domain_hash(
-        b"oasis7/module-artifact-identity/v1",
-        &bytes,
-    )))
+    // One tuple header, two 32-byte CBOR byte strings and three texts
+    // with at most three header bytes each. The source remains borrowed.
+    let bound = 1
+        + 2 * 34
+        + 3 * 3
+        + identity.signer_node_id.len()
+        + identity.signature_scheme.len()
+        + identity.artifact_signature.len();
+    let bytes = ctx.canonical_bytes(
+        &(
+            Hash32::hex(&identity.source_hash)?,
+            Hash32::hex(&identity.build_manifest_hash)?,
+            &identity.signer_node_id,
+            &identity.signature_scheme,
+            &identity.artifact_signature,
+        ),
+        bound,
+    )?;
+    const DOMAIN: &[u8] = b"oasis7/module-artifact-identity/v1";
+    let n = (DOMAIN.len() + 1 + bytes.len()) as u64;
+    ctx.charge_work(1 + n.div_ceil(64), n)?;
+    Ok(Hash32(domain_hash(DOMAIN, &bytes)))
+}
+
+// Only the index owns storage. Interface versions stay in the historical
+// registry, and the reservation outlives the vector on every exit.
+struct ModuleIndex<'a> {
+    rows: Vec<(RuleHashV1, &'a str)>,
+    _fee: oasis7_proto::memory_budget::OrdinaryReservation,
+}
+
+impl ModuleIndex<'_> {
+    fn new<C: FnMut() -> bool>(n: usize, ctx: &mut ControlPageContext<'_, C>) -> Result<Self> {
+        ctx.qualify_owned_control_allocations()?;
+        let bytes = n
+            .checked_mul(size_of::<(RuleHashV1, &str)>())
+            .ok_or(Invalid("activation module index size"))?;
+        let fee = ctx.memory_budget().reserve_ordinary(bytes)?;
+        let mut rows = Vec::new();
+        rows.try_reserve_exact(n)
+            .map_err(|_| Invalid("activation module index allocation"))?;
+        if rows.capacity() != n {
+            return Err(Invalid("activation module index capacity"));
+        }
+        Ok(Self { rows, _fee: fee })
+    }
+}
+
+// Same spelling as ModuleRegistry::record_key, with both components
+// bounded by the activation core identifier check.
+fn registry_key<'a>(module: &str, version: &str, buf: &'a mut [u8; 513]) -> Result<&'a str> {
+    if !id(module) || !id(version) {
+        return Err(Invalid("activation module identifier"));
+    }
+    let split = module.len();
+    let size = split + 1 + version.len();
+    buf[..split].copy_from_slice(module.as_bytes());
+    buf[split] = b'@';
+    buf[split + 1..size].copy_from_slice(version.as_bytes());
+    std::str::from_utf8(&buf[..size]).map_err(|_| Invalid("activation module key"))
 }
 
 pub(super) fn check<C: FnMut() -> bool>(
@@ -102,12 +163,20 @@ pub(super) fn check<C: FnMut() -> bool>(
     if input.before.release_security_policy() != input.after.release_security_policy() {
         return Err(Invalid("release policy changed during publication"));
     }
-    let mut modules = Vec::with_capacity(core.artifact_identities.len());
+    let mut modules = ModuleIndex::new(core.artifact_identities.len(), ctx)?;
     for binding in &core.artifact_identities {
-        let key = ModuleRegistry::record_key(&binding.module_id, &binding.module_version);
-        let wasm_key = hex::encode(binding.wasm_hash.0);
-        let (prior, prior_bytes) = historical(input.before, &key, &wasm_key, ctx)?;
-        let (current, wasm) = historical(input.after, &key, &wasm_key, ctx)?;
+        ctx.charge_work(
+            2,
+            (binding.module_id.len() + binding.module_version.len() + 65) as u64,
+        )?;
+        let mut registry = [0; 513];
+        let key = registry_key(&binding.module_id, &binding.module_version, &mut registry)?;
+        let mut hex = [0; 64];
+        hex::encode_to_slice(binding.wasm_hash.0, &mut hex)
+            .map_err(|_| Invalid("activation wasm key"))?;
+        let wasm_key = std::str::from_utf8(&hex).map_err(|_| Invalid("activation wasm key"))?;
+        let (prior, prior_bytes) = historical(input.before, key, wasm_key, ctx)?;
+        let (current, wasm) = historical(input.after, key, wasm_key, ctx)?;
         registration(input, &binding.module_id, prior, current, ctx)?;
         let manifest = &current.manifest;
         // No nonempty module change set is accepted by this reader. Check
@@ -137,7 +206,7 @@ pub(super) fn check<C: FnMut() -> bool>(
             .artifact_identity
             .as_ref()
             .ok_or(Invalid("missing signed identity"))?;
-        if identity_hash(identity)? != binding.artifact_identity_hash {
+        if paid_identity_hash(identity, ctx)? != binding.artifact_identity_hash {
             return Err(Invalid("activation identity mismatch"));
         }
         let signer = &identity.signer_node_id;
@@ -157,10 +226,20 @@ pub(super) fn check<C: FnMut() -> bool>(
                 .validate_module_artifact_identity(manifest)
                 .map_err(|_| Invalid("historical artifact signature mismatch"))?;
         }
-        modules.push((hash, manifest.interface_version.as_str()));
+        modules
+            .rows
+            .push((hash, manifest.interface_version.as_str()));
     }
     for node in plan.groups.iter().flat_map(|group| &group.nodes) {
-        ctx.charge_work(1, 0)?;
+        // Sorted slice search uses at most ceil(log2(n)) + 1 tuple
+        // comparisons. Charge both sides and the final manifest checks.
+        let probes =
+            1 + u64::from(usize::BITS - modules.rows.len().saturating_sub(1).leading_zeros());
+        let key_bytes = (node.module_id.len() + node.module_version.len() + 32) as u64;
+        ctx.charge_work(
+            1 + probes,
+            2 * (probes * key_bytes + 64 + node.interface_version.len() as u64),
+        )?;
         let key = (
             node.module_id.as_str(),
             node.module_version.as_str(),
@@ -170,9 +249,9 @@ pub(super) fn check<C: FnMut() -> bool>(
             .artifact_identities
             .binary_search_by(|b| b.key().cmp(&key))
             .map_err(|_| Invalid("plan references an uncommitted module"))?;
-        if node.module_manifest_hash != modules[index].0
+        if node.module_manifest_hash != modules.rows[index].0
             || node.metering_schedule_hash != core.metering_schedule_hash.0
-            || node.interface_version != modules[index].1
+            || node.interface_version != modules.rows[index].1
         {
             return Err(Invalid("plan module or metering mismatch"));
         }
@@ -235,5 +314,85 @@ mod tests {
                 assert!(result.unwrap());
             }
         }
+    }
+
+    #[test]
+    fn activation_registry_key_matches_registry_at_both_identifier_limits() {
+        let mut buf = [0; 513];
+        for name in ["a".to_owned(), "界".repeat(85) + "@"] {
+            for version in ["1".to_owned(), "v".repeat(256)] {
+                assert_eq!(
+                    registry_key(&name, &version, &mut buf).unwrap(),
+                    ModuleRegistry::record_key(&name, &version)
+                );
+            }
+        }
+        assert!(registry_key(&"x".repeat(257), "v", &mut buf).is_err());
+        assert!(registry_key("m", "", &mut buf).is_err());
+    }
+
+    #[test]
+    fn activation_module_index_holds_exact_capacity_and_releases_on_stop() {
+        const CAP: usize = 1 << 20;
+        let count = 1024;
+        let required = count * size_of::<(RuleHashV1, &str)>();
+        for (available, cancel) in [(required - 1, false), (required, false), (required, true)] {
+            let memory = MemoryBudget::new(CAP, 0).unwrap();
+            let mut io = quota();
+            let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || {
+                cancel && memory.used() == CAP
+            })
+            .unwrap();
+            let rival = memory
+                .reserve_ordinary(CAP - memory.used() - available)
+                .unwrap();
+            let result = ctx.contribute(|ctx| {
+                let mut index = ModuleIndex::new(count, ctx)?;
+                assert_eq!(memory.used(), CAP);
+                for _ in 0..count {
+                    index.rows.push(([0; 32], "test"));
+                }
+                assert_eq!(index.rows.capacity(), count);
+                ctx.charge_work(1, 0)?;
+                Ok::<_, StageError>(())
+            });
+            if cancel {
+                assert!(matches!(result, Err(StageError::Control(_))));
+            } else if available < required {
+                assert!(matches!(result, Err(StageError::Memory(_))));
+            } else {
+                result.unwrap();
+            }
+            assert_eq!(ctx.is_poisoned(), cancel || available < required);
+            assert_eq!(memory.used(), CAP - available);
+            drop(rival);
+            drop(ctx);
+            assert_eq!(memory.used(), 0);
+        }
+    }
+
+    #[test]
+    fn activation_identity_cancels_while_encoding_and_returns_the_charge() {
+        let identity = ModuleArtifactIdentity {
+            source_hash: "00".repeat(32),
+            build_manifest_hash: "01".repeat(32),
+            signer_node_id: "x".repeat(256),
+            signature_scheme: "ed25519".into(),
+            artifact_signature: format!("modsig:ed25519:v1:{}", "0".repeat(128)),
+        };
+        let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+        let mut io = quota();
+        let base = std::cell::Cell::new(usize::MAX);
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || {
+            memory.used() > base.get()
+        })
+        .unwrap();
+        base.set(memory.used());
+        let result = ctx.contribute(|ctx| paid_identity_hash(&identity, ctx));
+        assert!(matches!(result, Err(StageError::Control(_))));
+        assert!(ctx.is_poisoned());
+        assert_eq!(memory.used(), base.get());
+        drop(ctx);
+        assert_eq!(memory.used(), 0);
     }
 }
