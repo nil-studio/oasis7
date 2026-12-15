@@ -190,30 +190,34 @@ impl Case {
     }
 }
 
+fn check_fixed_pending_actions(fee: MainTokenFeeKind, cells: u64, swap_original: bool) {
+    check_rooted_pending_actions(
+        true,
+        Some(Case {
+            inputs: Inputs::Fixed(fee),
+            cells,
+            swap_original,
+        }),
+    );
+}
+
 #[test]
 fn real_rooted_pending_fixed_children_bind_all_seven_actions_and_enforce_work() {
-    let cases: &[(MainTokenFeeKind, u64, bool)] = if cfg!(feature = "test_tier_full") {
-        &[
-            (MainTokenFeeKind::GasBaseFee, 124, false),
-            (MainTokenFeeKind::SlashPenalty, 124, true),
-            (MainTokenFeeKind::ModuleFee, 124, false),
-            (MainTokenFeeKind::GasBaseFee, 123, false),
-        ]
-    } else {
-        &[
-            (MainTokenFeeKind::GasBaseFee, 124, false),
-            (MainTokenFeeKind::SlashPenalty, 124, true),
-            (MainTokenFeeKind::GasBaseFee, 123, false),
-        ]
-    };
-    for &(fee, cells, swap_original) in cases {
-        check_rooted_pending_actions(
-            true,
-            Some(Case {
-                inputs: Inputs::Fixed(fee),
-                cells,
-                swap_original,
-            }),
-        );
-    }
+    check_fixed_pending_actions(MainTokenFeeKind::GasBaseFee, 124, false);
+}
+
+#[test]
+fn real_rooted_pending_fixed_children_detect_swapped_first_original() {
+    check_fixed_pending_actions(MainTokenFeeKind::SlashPenalty, 124, true);
+}
+
+#[test]
+fn real_rooted_pending_fixed_children_enforce_short_scalar_cells_budget() {
+    check_fixed_pending_actions(MainTokenFeeKind::GasBaseFee, 123, false);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn real_rooted_pending_fixed_children_bind_module_fee_variant() {
+    check_fixed_pending_actions(MainTokenFeeKind::ModuleFee, 124, false);
 }
