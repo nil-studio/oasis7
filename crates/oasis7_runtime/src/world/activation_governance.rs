@@ -5,9 +5,10 @@ use super::*;
 pub(super) fn check<C: FnMut() -> bool>(
     core: &Core,
     input: &Evidence<'_>,
+    reader: &PlanReader,
     limits: &mut Limits,
     ctx: &mut ControlPageContext<'_, C>,
-) -> Result<RuleHashV1> {
+) -> Result<(RuleHashV1, Reference)> {
     let bytes = input.governance_receipt;
     core.governance_receipt_ref
         .check(bytes, limits.receipt_bytes, ctx)?;
@@ -117,7 +118,12 @@ pub(super) fn check<C: FnMut() -> bool>(
     {
         return Err(Invalid("historical publication and proposal mismatch"));
     }
-    Ok(approved_hash)
+    let submitted = reader.reference(&proposal.manifest, ctx)?;
+    let applied = reader.reference(input.after.manifest(), ctx)?;
+    if submitted.byte_length != applied.byte_length || submitted.digest != applied.digest {
+        return Err(Invalid("plan commitment changed during publication"));
+    }
+    Ok((approved_hash, submitted))
 }
 
 // For the no-change subset, prepare_proposal_with_finality emits exactly
