@@ -116,6 +116,7 @@ fn mixed_upload(case: UploadCase) {
     assert!(NativeDataSockets::prepare(&http, &profile, "bad:port").is_err());
     let address = listener.local_addr().unwrap();
     let sockets = NativeDataListener::new(listener, &http, &profile, "localhost").unwrap();
+    let idle = http.returned_header_peaks();
     let baseline = f.budget.used();
     std::thread::scope(|scope| {
         let mut held = Vec::new();
@@ -318,6 +319,17 @@ fn mixed_upload(case: UploadCase) {
         );
     });
     assert_eq!(http.active_headers(), 0);
+    {
+        let peaks = http.returned_header_peaks();
+        for (index, peak) in peaks.iter().copied().enumerate() {
+            assert!(peak > idle[index], "slot {index} never held TLS backing");
+            assert!(
+                peak <= 24 * 1024,
+                "header slot {index} reached {peak} bytes"
+            );
+        }
+        eprintln!("mixed TLS header peak admitted bytes {peaks:?}");
+    }
     assert_eq!(f.budget.used(), baseline);
 }
 
