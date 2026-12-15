@@ -14,7 +14,7 @@ Design comprehensive, production-grade Product Requirements Documents (PRDs) tha
 
 In oasis7, this skill is a specialist planning surface governed by [the development workflow](../../doc/engineering/workflow/source-of-truth.md). The responsible owner may perform the work directly and use TPM or professional roles as needed; a fixed role chain, task Issue, or worktree registration is not a planning prerequisite.
 
-- Write PRD outputs to repo-owned docs such as `doc/<module>/prd.md` or `doc/**/**.prd.md`.
+- Write PRD outputs to repo-owned docs such as `doc/<module>/prd.md` or `doc/**/**.prd.md`. Formal four-module product documents under `doc/product/**` MUST follow [the product documentation standard](../../doc/engineering/doc-governance/product-documentation-standard.design.md) and [its canonical templates](../../doc/engineering/doc-governance/product-documentation-standard.templates.md) (validated by `scripts/product-doc-content-check.py`); the 6-section `Strict PRD Schema` below applies only to non-`doc/product/` specialist PRDs when no domain-specific template overrides it.
 - Record execution scope, handoff and actual evidence in the existing Task/PR; an Issue is optional. A read-only analysis or draft does not require a remote evidence comment.
 - PRD-only output is not proof of implementation readiness or delivery. Check the actual acceptance gaps, applicable system-design obligations and verification entry.
 - Check existing requirements, design, PR/Issue evidence and handoff before asking the user for more information. Ask only about unresolved product decisions or acceptance gaps that would materially change the PRD.
@@ -56,7 +56,7 @@ Synthesize the user's input. Identify dependencies and hidden complexities.
 
 ### Phase 3: Technical Drafting
 
-Generate the document using the **Strict PRD Schema** below.
+Generate the document using the canonical `doc/product/**` template (for formal four-module product docs) or the **Strict PRD Schema** below (for non-`doc/product/` specialist PRDs).
 
 ---
 
@@ -74,7 +74,7 @@ Use concrete, measurable criteria. Avoid "fast", "easy", or "intuitive".
 # Concrete (GOOD)
 + The search must return results within 200ms for a 10k record dataset.
 + The search algorithm must achieve >= 85% Precision@10 in benchmark evals.
-+ The UI must follow the 'Vercel/Next.js' design system and achieve 100% Lighthouse Accessibility score.
++ The Viewer HUD must preserve >= 75% primary world-canvas viewport area at 1440x900 and pass keyboard navigation and WCAG AA contrast checks.
 ```
 
 ### Developer-Ready Completeness (Mandatory)
@@ -148,7 +148,7 @@ For applicable quality questions and risk assessment, use `check.md`; it does no
 
 ## Strict PRD Schema
 
-You **MUST** follow this exact structure for the output:
+For non-`doc/product/` specialist PRDs without a domain-specific template, follow this structure (formal `doc/product/**` product documents MUST use `doc/engineering/doc-governance/product-documentation-standard.templates.md` instead):
 
 ### 1. Executive Summary
 
@@ -204,7 +204,7 @@ You **MUST** follow this exact structure for the output:
 ### DON'T (Avoid)
 
 - **Skip Discovery**: Never write a PRD without checking repo truth first; ask concise clarifying questions only when material gaps remain.
-- **Hallucinate Constraints**: If the user didn't specify a tech stack, ask or label it as `TBD`.
+- **Hallucinate Constraints**: If material constraints remain unspecified after checking repo truth, ask or record a bounded open question (naming the affected REQ/AC, decision owner, and resolution trigger — never leave bare unowned `TODO`/`TBD` placeholders in active contracts).
 - **Ship Ambiguous Specs**: If implementation still needs oral clarification, PRD is incomplete.
 
 ---

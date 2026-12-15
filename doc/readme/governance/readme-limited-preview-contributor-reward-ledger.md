@@ -16,7 +16,7 @@
 - Only record contribution-based rows.
 - Use the contribution base scores, quality modifiers, and recommendation bands in [reward-pack PRD §7](readme-limited-preview-contributor-reward-pack.prd.md#7-执行模板执行版); the operation pack is a worksheet, not a separate scoring authority.
 - Use `Contributor` and `Public Handle / GitHub` for review identity; keep `Reward Account` as the execution field.
-- If `Source Type=PR`, first read the optional reward intake block from `.github/pull_request_template.md`.
+- If `Source Type=PR`, first read the optional opt-in `## Reward Review Intake` block defined in [reward-pack §3.1](readme-limited-preview-contributor-reward-pack.md#31-github-pr-intake-explicit-opt-in-block) from the PR description.
 - Do not include signup, login, casual play, online time, AFK, or vague praise as rewardable rows.
 - Missing key evidence means default `deferred` or `no-token-recommendation`.
 
@@ -59,59 +59,29 @@ Each non-rejected row should include:
 If a contributor only provides raw account derivation material, normalize it to `Reward Account` before filling the ledger.
 If a PR source has no reward intake block, treat it as "no reward review requested". Only create or advance a reward row after `Reward Account` is backfilled from an approved follow-up channel.
 
-## 3.1 Scripted Import
-Use the repo script before copying PR-sourced rows into the ledger:
+## 3.1 PR Intake Triage (Historical Import Script Retired in `#7446`)
+Before copying PR-sourced rows into the ledger, classify each PR description using the four intake states from [reward-pack §3.2](readme-limited-preview-contributor-reward-pack.md#32-intake-classification-statuses):
 
-```bash
-./scripts/readme-reward-pr-intake-import.py --pr 123
-./scripts/readme-reward-pr-intake-import.py \
-  --body-file /tmp/pr-body.md \
-  --source-link https://github.com/<owner>/<repo>/pull/123 \
-  --public-handle builder01 \
-  --contributor @builder01 \
-  --ledger-id LTRL-PR-001 \
-  --format ledger-md
-```
-
-Recommended handling:
-- `ready`: import the emitted row as `draft`.
-- `deferred`: keep the row deferred until claimant fields are completed.
+- `ready`: record the row as `draft`.
+- `deferred`: keep the row `deferred` until `Reward Account` and required payout fields are completed.
 - `no_reward_review_requested`: do not create a ledger row.
-- `invalid_intake`: ask the PR author to fix or delete the intake block before import.
+- `invalid_intake`: ask the PR author to fix or remove the intake block before recording a row.
 
-## 3.2 Merged PR Round Scan
-When one reward review round wants to review many merged PRs together, batch them through the round scan wrapper first:
+## 3.2 Merged PR Window Triage (Historical Round-Scan Script Retired in `#7446`)
+When reviewing merged PRs for a bounded round window, enumerate the full window with paginated search rather than bare `gh pr list` (which defaults to `--limit 30`):
 
 ```bash
-./scripts/readme-reward-pr-intake-round-scan.py \
-  --use-gh \
-  --repo <owner>/<repo> \
-  --merged-after 2026-04-01 \
-  --merged-before 2026-04-12 \
-  --format json
-
-./scripts/readme-reward-pr-intake-round-scan.py \
-  --use-gh \
-  --repo <owner>/<repo> \
-  --merged-after 2026-04-01 \
-  --merged-before 2026-04-12 \
-  --format ledger-draft-md
-
-./scripts/readme-reward-pr-intake-round-scan.py \
-  --use-gh \
-  --repo <owner>/<repo> \
-  --merged-after 2026-04-01 \
-  --merged-before 2026-04-12 \
-  --format ledger-csv
+gh api --paginate -X GET search/issues \
+  -f q='repo:nil-studio/oasis7 is:pr is:merged merged:2026-04-01..2026-04-12' \
+  -f per_page=100
 ```
 
-Round scan handling:
+Before recording window counts or rows:
+- verify `incomplete_results == false` on every page, split into narrower date subwindows whenever `total_count >= 1000`, and confirm fetched PR count matches `total_count`.
 - keep one explicit merged window per round.
-- only import `ready` and `deferred` results into the ledger table.
-- keep `no_reward_review_requested` and `invalid_intake` in the scan report, but do not auto-create ledger rows from them.
-- round scan is only a batching wrapper around the single PR import contract; do not let it drift into a second rule set.
-- `ledger-draft-md` is for a human-readable first ledger draft with round meta placeholders still blank.
-- `ledger-csv` is for spreadsheet-friendly row import; it only exports `ready` and `deferred` rows.
+- only record `ready` and `deferred` entries into the ledger table (keeping Markdown and CSV row sets identical when spreadsheet export is used).
+- keep `no_reward_review_requested` and `invalid_intake` in triage notes only; do not create ledger rows from them.
+- apply the exact same single-PR intake contract across batch triage without introducing a second rule set.
 
 Planned grant amounts remain provisional until producer finishes the final actual-value review before distribution.
 

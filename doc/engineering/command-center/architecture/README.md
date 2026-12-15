@@ -14,17 +14,17 @@
 - 历史环境表 Last Verified 为 **2026-07-06**，节点表为 **2026-06-23**。读取摘要的日期不能代替部署、健康或可用性的核验日期。
 - 项目进度与待处理事项见[当前状态](../README.md#cc-status-attention)；本页的更新方法见[架构索引维护流程](../command-center.manual.md#cc-maintenance-architecture)。
 
-独立 ECS 技术预览的环境准备、构建尝试和部署验收由 [交付任务 #4671](https://github.com/eng-cc/oasis7/issues/4671) 承接。本页保留架构入口；该任务的技术预览不代表正式世界开放或原测试网恢复。
+独立 ECS 技术预览的环境准备、构建尝试和部署验收由 [交付任务 #4671](https://github.com/nil-studio/oasis7/issues/4671) 承接。本页保留架构入口；该任务的技术预览不代表正式世界开放或原测试网恢复。
 
 ## 从问题进入
 
 Viewer 性能边界（2026-10-19 局部核对）：[性能合同](../../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#viewer-performance-contract) 已由 [#4907](https://github.com/nil-studio/oasis7/pull/4907) 合入；[实现 #4909](https://github.com/nil-studio/oasis7/pull/4909) 在 Host 到 WASM 前裁剪显示数据，并对公共 hash WASM 使用压缩与缓存，玩家状态及权限不进入公共缓存。后续补齐稳定显示裁剪、可见标签预算和独立加载实例，完整预算仍分阶段验证，线上配置未核验；改变显示容量/裁剪语义、缓存来源或初始化恢复边界时重新关注本项，不由本索引宣称部署完成。
 
-Cargo 边界局部增量（2026-10-12）：[#4626](https://github.com/eng-cc/oasis7/pull/4626) / `133d70e45b71bd062032a734d68be1e290692b2c` 将 native 生产 cognition 状态转换转接至 Harness，World readback 与 signed-service 校验仍由 Runtime 适配器承担，旧 DTO/checkpoint 兼容保留；不新增 Harness→Oasis 依赖。支持包 profile 隔离尚在分支验证，直接 Oasis wasm32 目标及部署不因本次局部摘要变为已验证。测试入口见[测试手册](../../../../testing-manual.md)。
+Cargo 边界局部增量（2026-10-12）：[#4626](https://github.com/nil-studio/oasis7/pull/4626) / `133d70e45b71bd062032a734d68be1e290692b2c` 将 native 生产 cognition 状态转换转接至 Harness，World readback 与 signed-service 校验仍由 Runtime 适配器承担，旧 DTO/checkpoint 兼容保留；不新增 Harness→Oasis 依赖。支持包 profile 隔离尚在分支验证，直接 Oasis wasm32 目标及部署不因本次局部摘要变为已验证。测试入口见[测试手册](../../../../testing-manual.md)。
 
 核心执行边界局部核对（2026-10-18，仅 [#4853](https://github.com/nil-studio/oasis7/issues/4853)）：目标所有权由 [Runtime 设计](../../../world-runtime/design.md#实现边界与共享值所有权)、[Simulator 设计](../../../world-simulator/design.md)和 [Game Client 边界](../../../world-simulator/llm/agent-game-client-boundary.design.md)承载。Simulator 与权威 Runtime 并列，Service 依赖 Runtime 与合同层；共享值和 wire 合同归 API / Proto，客户端证明消费与操作恢复归 Game Client，旧组合归档和进程组装留宿主。Simulator、Runtime / Service 及客户端迁移均已合入；[后续 #4879](https://github.com/nil-studio/oasis7/issues/4879) 已通过 [#4882](https://github.com/nil-studio/oasis7/pull/4882) 合入，完整 legacy Scheduler 具体合同与纯验证归 API / Game Client；宿主通过借用内核事件及稀疏 runtime-event 附属数据组合旧归档，只保留扩展及原切面证据归属，不保留旧模型。`journal()` 的 Rust 读取接口改为借用 view，历史编码保持；实际交付与验证范围见[项目状态](../README.md#cc-status-core-crate-extraction)。这不增加进程或 transport，也不将 Runtime 的 WASM 值模型视为完整执行支持。 当前本地候选继续落实 [Viewer 应用与宿主边界](../../../world-simulator/viewer/viewer-minimal-system.design.md#应用与宿主边界)、Runtime/Service 的 CAS/Formal Protocol 直接消费及客户端合同归位，尚未合入。
 
-L4 工具链局部文档更新（2026-10-12，核对基线 `27db6f894bd106e9a4fee9ee3062cd8fd86e1056`）：[testing 合同](../../../testing/prd.md#l4-build-driver)明确默认 release/正式 UI、同一实际 Hosted 执行会话、逐次 RunResult 与评审归属；[入口兼容设计](../../../world-simulator/viewer/viewer-web-entry-compatibility.design.md)保留 alias，并将测试 API 限于显式测试产物。[#4438](https://github.com/eng-cc/oasis7/issues/4438) 已以 `not_planned` 关闭，仅保留为历史文档承接来源，不再承担旧 runner/scaffold 的实施或运行验收；此处只更新设计导航，不表示新部署或试玩通过。
+L4 工具链局部文档更新（2026-10-12，核对基线 `27db6f894bd106e9a4fee9ee3062cd8fd86e1056`）：[testing 合同](../../../testing/prd.md#l4-build-driver)明确默认 release/正式 UI、同一实际 Hosted 执行会话、逐次 RunResult 与评审归属；[入口兼容设计](../../../world-simulator/viewer/viewer-web-entry-compatibility.design.md)保留 alias，并将测试 API 限于显式测试产物。[#4438](https://github.com/nil-studio/oasis7/issues/4438) 已以 `not_planned` 关闭，仅保留为历史文档承接来源，不再承担旧 runner/scaffold 的实施或运行验收；此处只更新设计导航，不表示新部署或试玩通过。
 
 - 要开新环境、搬服务或调整节点：[环境与部署](#cc-architecture-deployment)。
 - 要决定首次开放、扩成多节点权威或改变恢复承诺：[世界权威与状态](#cc-architecture-authority)。
@@ -119,13 +119,13 @@ L4 工具链局部文档更新（2026-10-12，核对基线 `27db6f894bd106e9a4fe
 
 ARCH-07 局部核对（2026-10-28，源码基线 `112a627e889cb0601ed368b2c0be204e39e7554a`）：[既有 formal 物理优化](../../../world-runtime/runtime/formal-world-storage-efficiency.design.md#current-storage-implementation)、[#5196](https://github.com/nil-studio/oasis7/issues/5196) 的旧复制路径与 [#5197](https://github.com/nil-studio/oasis7/issues/5197) 的历史驻留/复制分别核对。新的[产品范围](../../../product/world-infrastructure/lossless-world-history-storage.prd.md#lws-new-format-scope)和[增量状态存储设计](../../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-scope)以新格式、新建世界为目标，直接建立持久状态树、追加历史、贯通 driver/runtime 的单一事务、结构化 checkpoint 和全局字节预算；无需旧 snapshot/CAS、旧状态 hash 或旧程序兼容。新格式首次接受后的完整历史、原请求续跑与必要独立副本继续保留。工作集、临时分配与磁盘收益按[独立验收](../../../world-runtime/runtime/runtime-storage-footprint-governance.prd.md#storage-incremental-world-acceptance)分别测量。当前为目标设计，尚无新格式实现与部署验收；现存世界的导入或处置另行界定，其他架构及环境核验范围不变。
 
-节点生命周期实现（2026-10-17 核对）：[PR #4683](https://github.com/eng-cc/oasis7/pull/4683) 接通原请求持久恢复、健康集合转换与可续做节点生命周期；本机验证范围和平台/部署 TODO 见[实施边界](../../../p2p/blockchain/persistent-world-node-lifecycle.runbook.md)。代码已合入（`da890a9125a435969b82f5a14ab3c9143cc0690e`）；具体历史验证范围以实施 PR 与 runbook 为准，当前部署与独立故障域未核验。
+节点生命周期实现（2026-10-17 核对）：[PR #4683](https://github.com/nil-studio/oasis7/pull/4683) 接通原请求持久恢复、健康集合转换与可续做节点生命周期；本机验证范围和平台/部署 TODO 见[实施边界](../../../p2p/blockchain/persistent-world-node-lifecycle.runbook.md)。代码已合入（`da890a9125a435969b82f5a14ab3c9143cc0690e`）；具体历史验证范围以实施 PR 与 runbook 为准，当前部署与独立故障域未核验。
 
 **实际部署核验：** 未验证正式 profile 激活、实际存储同步、故障域隔离、旧写者 fencing、备份可用性或恢复后的写服务。这些结论需要各自候选与环境证据，不能由代码数量汇总为完成率。
 
 同步资源与恢复（2026-11-16，目标设计）：[整次操作合同](../../../p2p/design.md#des-p2p-full-sync-operation-budget-v1)把原请求／固定 cut 的持久累计账与单次有界 attempt 分开，HTTP 计量覆盖编码正文而非网卡流量；未知传输预留不得在重开时归零。已提交 minimum 的原安装仍可恢复，新写入与当前服务资格继续受原门禁约束。受控 v2 与 wire 3 逐项映射，既有材料预算不代表新增期限／传输实现；后续由 [#5541](https://github.com/nil-studio/oasis7/issues/5541) 承接。
 
-正式激活、独立故障域恢复和人工交接的能力边界由对应专业合同持有。[#4363 的旧规划](https://github.com/eng-cc/oasis7/issues/4363#issuecomment-6107216860)仅作历史来源；该 Issue 已停止独立跟踪，不据此恢复执行义务。
+正式激活、独立故障域恢复和人工交接的能力边界由对应专业合同持有。[#4363 的旧规划](https://github.com/nil-studio/oasis7/issues/4363#issuecomment-6107216860)仅作历史来源；该 Issue 已停止独立跟踪，不据此恢复执行义务。
 
 <a id="cc-architecture-world-policy-contracts"></a>
 
@@ -163,15 +163,15 @@ ARCH-07 局部核对（2026-10-28，源码基线 `112a627e889cb0601ed368b2c0be20
 **已有实现：**
 
 - ARCH-08：headless ingress 已定义签名 payload、ed25519、单调 nonce 与恢复防重放；它不自动证明任意新 API 的完整授权和恢复行为。
-- ARCH-08 的 [多凭证账号设计](../../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md) 使用固定 RP/origin、事务身份存储、HttpOnly 账号 Cookie 和短期签名世界授权；新注册默认关闭，不改变资产或 operator 授权。2026-10-19 核对的[导入协议](../../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#imported-key-web)沿用同一账号/会话/世界授权边界，服务端仅接收公钥和挑战签名，`import_only` 不代表客户端生成和加密备份已发布；目标部署状态仍以 capabilities 及环境验收为准。代码验证见 [#4669](https://github.com/eng-cc/oasis7/pull/4669)，部署与环境验收进度见 [#4671](https://github.com/eng-cc/oasis7/issues/4671)，验收方法见 [手册](../../../testing/manual/hosted-passkey-account.manual.md)。
+- ARCH-08 的 [多凭证账号设计](../../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md) 使用固定 RP/origin、事务身份存储、HttpOnly 账号 Cookie 和短期签名世界授权；新注册默认关闭，不改变资产或 operator 授权。2026-10-19 核对的[导入协议](../../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#imported-key-web)沿用同一账号/会话/世界授权边界，服务端仅接收公钥和挑战签名，`import_only` 不代表客户端生成和加密备份已发布；目标部署状态仍以 capabilities 及环境验收为准。代码验证见 [#4669](https://github.com/nil-studio/oasis7/pull/4669)，部署与环境验收进度见 [#4671](https://github.com/nil-studio/oasis7/issues/4671)，验收方法见 [手册](../../../testing/manual/hosted-passkey-account.manual.md)。
 - ARCH-08 的新预览世界初始化按 [合同](../../../p2p/design.md#des-p2p-fresh-preview-bootstrap) 固定真实初始材料、CAS/提交证明和节点派生服务 signer，再为 Viewer 配置独立 public-read 身份。操作见 [手册](../../../testing/manual/fresh-world-preview-bootstrap.manual.md)；这些材料不授予 Agent 写权限或正式 activation/finality。
 - 2026-10-21 准入职责拆分候选：官方与外部客户端共用身份到 executor 的协议；[DevLocal 本地运营者与正式网络治理](../../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#des-claim-entry-001)使用不同授权历史。可信 Host 在恢复及尾日志重放前固定安全策略和公钥 pin，缓存按完整上下文隔离，安装沿节点写锁和 canonical commit；[配置手册](../../../testing/manual/devlocal-participant-policy.manual.md)不授予客户端管理信任根的能力。当前为待验证实现候选，本轮未变更部署；切换 authority source、恢复上下文或正式网络配置时重新核对。
-- ARCH-09：[PR #4562](https://github.com/eng-cc/oasis7/pull/4562)交付 Game API 的发现合同和已实现签名读取；范围仍是显式开启的 loopback bootstrap。
-- [PR #4565](https://github.com/eng-cc/oasis7/pull/4565)增加持久、owner-signed task control；初态 suspended、没有 executor。配对、私有目标、完整 context 和 action admission 不在该切片内。
+- ARCH-09：[PR #4562](https://github.com/nil-studio/oasis7/pull/4562)交付 Game API 的发现合同和已实现签名读取；范围仍是显式开启的 loopback bootstrap。
+- [PR #4565](https://github.com/nil-studio/oasis7/pull/4565)增加持久、owner-signed task control；初态 suspended、没有 executor。配对、私有目标、完整 context 和 action admission 不在该切片内。
 - 2026-10-14 局部摘要（仅原生任务执行）：owner 私有目标控制、fenced executor/Context、物流、权威配方和 prepared claimed Agent 建厂到首产物的代码切片已交付。实际试玩源、失败与 targeted 范围从 [Game API 专业合同及证据入口](../../../world-simulator/llm/external-agent-game-api.design.md#当前实施候选原生任务执行链)读取，逐次 CI/清理流水归原交付 PR。本摘要不证明完整 TaskSnapshot、两 Runtime 首局、GUI、稳定生产或部署；部署暂停保持，其他主题基线不变。
 - 两个真实游戏 Runtime 的自主首局、多轮目标和恢复仍需分别证明；开发客户端的导航与阅读验证不能替代游戏结果。
 
-**客户端与原生 Harness 实现（2026-10-17 核对）：** [共享 SDK PR](https://github.com/eng-cc/oasis7/pull/4734)已合入 `25b4d211a612d783172e6266307c71c62b8c00c0`；[#4744](https://github.com/eng-cc/oasis7/pull/4744)已合入 `a7555be3f4e6c7814b3660ca04e42130b244de61`，取代[原固定工业任务执行器候选](https://github.com/eng-cc/oasis7/tree/50e128cbe369f8f6adca6556ff99784c7f7c93ad)。执行方复用普通签名 HTTP、原操作恢复与本地有限预算；模型连接和规划在执行方，目标、executor fence、资源、世界时间和收据仍在 Runtime。原生 Harness 由可信 Launcher 经会话级模型连接显式启动，见[模型连接与运行边界](../../../world-simulator/llm/byok-model-consumption.runbook.md)；Viewer 生命周期不构成托管承诺。旧生产能力仍有明确旧入口，不能由工业切片推出全部迁移；边界与剩余范围见 [Game API 专业合同](../../../world-simulator/llm/external-agent-game-api.design.md)及 [#4726](https://github.com/eng-cc/oasis7/issues/4726)。源码拆分、世界准入、运行位置或支持能力变化时重新核对本项。
+**客户端与原生 Harness 实现（2026-10-17 核对）：** [共享 SDK PR](https://github.com/nil-studio/oasis7/pull/4734)已合入 `25b4d211a612d783172e6266307c71c62b8c00c0`；[#4744](https://github.com/nil-studio/oasis7/pull/4744)已合入 `a7555be3f4e6c7814b3660ca04e42130b244de61`，取代[原固定工业任务执行器候选](https://github.com/nil-studio/oasis7/tree/50e128cbe369f8f6adca6556ff99784c7f7c93ad)。执行方复用普通签名 HTTP、原操作恢复与本地有限预算；模型连接和规划在执行方，目标、executor fence、资源、世界时间和收据仍在 Runtime。原生 Harness 由可信 Launcher 经会话级模型连接显式启动，见[模型连接与运行边界](../../../world-simulator/llm/byok-model-consumption.runbook.md)；Viewer 生命周期不构成托管承诺。旧生产能力仍有明确旧入口，不能由工业切片推出全部迁移；边界与剩余范围见 [Game API 专业合同](../../../world-simulator/llm/external-agent-game-api.design.md)及 [#4726](https://github.com/nil-studio/oasis7/issues/4726)。源码拆分、世界准入、运行位置或支持能力变化时重新核对本项。
 
 **实际部署核验：** 本轮未核对端点暴露、TLS/网关、账号存储、凭据 lane 或真实 Runtime 支持组合。原候选的私有测试节点脚本协议验证与只读浏览器验证只证明各自固定范围；后续真实供应商验证须按[BYOK 实现 PR #4812](https://github.com/nil-studio/oasis7/pull/4812)记录的 source 与窗口分别理解，不能据此推出完整自主试玩或生产部署已验收；其他条目的环境基线不变。
 
@@ -187,7 +187,7 @@ ARCH-07 局部核对（2026-10-28，源码基线 `112a627e889cb0601ed368b2c0be20
 
 **已有实现：** 已有部署更新、有界 proof/identity 及回滚入口。runbook 当前明记 [identity-v2 与 managed peer registry provisioning 缺口](../../../p2p/blockchain/public-testnet-governed-bootstrap.runbook.md#221-bounded-204-proof-and-identity-v2-contract)，只影响依赖它的具体部署/破坏性操作，不能扩成阅读、看板刷新或所有开发任务的前置条件。
 
-**实际部署核验：** 没有本次发布或恢复结果；当前主线的[实际部署暂缓约束](https://github.com/eng-cc/oasis7/issues/4363#issuecomment-6107216860)仍需遵守。重启、旧窗口通过和源码合入均不证明当日恢复完成。
+**实际部署核验：** 没有本次发布或恢复结果；当前主线的[实际部署暂缓约束](https://github.com/nil-studio/oasis7/issues/4363#issuecomment-6107216860)仍需遵守。重启、旧窗口通过和源码合入均不证明当日恢复完成。
 
 <a id="cc-architecture-command-center"></a>
 

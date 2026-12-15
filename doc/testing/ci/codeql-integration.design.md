@@ -2,13 +2,13 @@
 
 # oasis7 CodeQL 全面接入：系统设计与实施方案
 
-- 文档状态：保留 2026-09-30 设计依据与技术合同；后续实现见 [PR #4207](https://github.com/eng-cc/oasis7/pull/4207)，SARIF 修订见 [PR #4232](https://github.com/eng-cc/oasis7/pull/4232)。实现合入不证明 hosted baseline/observe 已验收；实际结果回到对应 PR/CI。规范 authority 来自 [canonical clause](../../engineering/workflow/source-of-truth.md)，本文件不自启用。
+- 文档状态：保留 2026-09-30 设计依据与技术合同；后续实现见 [PR #4207](https://github.com/nil-studio/oasis7/pull/4207)，SARIF 修订见 [PR #4232](https://github.com/nil-studio/oasis7/pull/4232)。实现合入不证明 hosted baseline/observe 已验收；实际结果回到对应 PR/CI。规范 authority 来自 [canonical clause](../../engineering/workflow/source-of-truth.md)，本文件不自启用。
 - 审查日期：2026-09-30。
 - 审查基线：`d868cbd76594f843c19d797253dc73eb67a684dc`。这是本次分析的快照，不是生产扫描、合入或复用时必须追赶的固定基线。
 - 仓库落点：`doc/testing/ci/codeql-integration.design.md`。
 - 系统 owner：`repository_health_engineer`。
 - 验收 owner：`qa_engineer`；Rust 覆盖与提取边界由 `runtime_engineer` 复核；涉及权限、发布凭据隔离时由 `blockchain_ops_engineer` 复核。
-- 历史交付安排：[原协调记录](https://github.com/eng-cc/oasis7/issues/4218#issuecomment-6162416255)；原协调 Issue 已停止独立跟踪，不恢复旧保持 OPEN、子任务或扫描义务。
+- 历史交付安排：[原协调记录](https://github.com/nil-studio/oasis7/issues/4218#issuecomment-6162416255)；原协调 Issue 已停止独立跟踪，不恢复旧保持 OPEN、子任务或扫描义务。
 - 默认运行策略：**全面扫描、观察性接入；不增加 required check，不开启 code-scanning 合并保护，不等待 CodeQL 完成才能合入。**
 
 > 核心原则：以 package 识别影响，以稳定分析单元保留上下文，以原生并发槽位约束资源；不以“每个 crate 一个 job”或“只扫描 diff 文件”换取表面提速。
@@ -451,7 +451,7 @@ build.rs/宏可能执行不可信代码，最小权限仍不等于无风险。�
 <a id="122-pr-c一次完整实现"></a>
 ## 12. 历史交付来源
 
-规范 [PR #4189](https://github.com/eng-cc/oasis7/pull/4189)、实现 [PR #4207](https://github.com/eng-cc/oasis7/pull/4207) 与 SARIF [PR #4232](https://github.com/eng-cc/oasis7/pull/4232) 是实际交付来源。原 PR-S/PR-C、C1–C5 分工与并行图见 [历史实施与验收记录](https://github.com/eng-cc/oasis7/issues/4218#issuecomment-6162416255)；#4188/#4218/#4141 已以 `not_planned` 关闭，只作历史来源，不重建实施或扫描排期。
+规范 [PR #4189](https://github.com/nil-studio/oasis7/pull/4189)、实现 [PR #4207](https://github.com/nil-studio/oasis7/pull/4207) 与 SARIF [PR #4232](https://github.com/nil-studio/oasis7/pull/4232) 是实际交付来源。原 PR-S/PR-C、C1–C5 分工与并行图见 [历史实施与验收记录](https://github.com/nil-studio/oasis7/issues/4218#issuecomment-6162416255)；#4188/#4218/#4141 已以 `not_planned` 关闭，只作历史来源，不重建实施或扫描排期。
 
 <a id="13-pr-c-内部分工和并行图"></a>
 <a id="131-一个-canonical-code-task多份有边界工作包"></a>
@@ -479,7 +479,7 @@ planner 的固定 matrix/config 输出是 workflow/health 消费者的共同输�
 使用本地已授权 gh 会话读取 repository metadata、default setup、现有分析、classic protection、完整有效 rulesets 和 Actions 配置。下面仅是操作接口示例，本次未执行写操作：
 
 ```bash
-REPO=eng-cc/oasis7
+REPO=nil-studio/oasis7
 
 gh api "repos/$REPO/code-scanning/default-setup"
 gh api --paginate "repos/$REPO/code-scanning/analyses?per_page=100"
@@ -593,8 +593,8 @@ PR 按独立交付目的组织，不强制按语言/阶段拆分或维持历史 
 
 ### 仓库快照
 
-- R1：main 分支与可见 required status。`https://api.github.com/repos/eng-cc/oasis7/branches/main`
-- R2：本次读取的仓库有效 ruleset 详情。具体实例定位保留在本次审查记录，长期规范通过 rulesets API 动态发现。`https://api.github.com/repos/eng-cc/oasis7/rulesets`
+- R1：main 分支与可见 required status。`https://api.github.com/repos/nil-studio/oasis7/branches/main`
+- R2：本次读取的仓库有效 ruleset 详情。具体实例定位保留在本次审查记录，长期规范通过 rulesets API 动态发现。`https://api.github.com/repos/nil-studio/oasis7/rulesets`
 - R4：`scripts/ci-required-scope.json`，审查基线。
 - R5：根 `Cargo.toml` 与原 `crates/oasis7/Cargo.toml`（已退役），审查基线。
 - R6：`.github/workflows/rust.yml` 与现有 capabilities，审查基线。
