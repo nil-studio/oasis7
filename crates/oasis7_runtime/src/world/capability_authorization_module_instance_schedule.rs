@@ -323,3 +323,18 @@ impl TrustedCommandStage<'_> {
 #[cfg(test)]
 #[path = "capability_authorization_module_instance_schedule_tests.rs"]
 mod tests;
+impl TrustedCommandStage<'_> {
+    pub(in crate::world) fn ensure_no_due_ticks(
+        &self,
+        now: u64,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+    ) -> Result<()> {
+        for wake in self.module_tick_schedule.values() {
+            ctx.charge_work(1, 8)?;
+            if *wake <= now {
+                return Err(PagedActionError::Invalid("due module Tick schedule"));
+            }
+        }
+        Ok(())
+    }
+}

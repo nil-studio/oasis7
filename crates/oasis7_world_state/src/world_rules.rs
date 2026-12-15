@@ -131,7 +131,10 @@ impl<T: Serialize + ?Sized> WorldRulesContinuityProjection<'_, T> {
         )?;
         output.serialize_field("organization_continuity", self.organization_continuity)?;
         output.serialize_field("emergency_supply", supply)?;
-        output.serialize_field("agent_orders", &self.base.agent_orders)?;
+        output.serialize_field(
+            "agent_orders",
+            &crate::state::RuleOverlay(&self.base.agent_orders, recovery.map(|r| &r.manufacturing)),
+        )?;
         if has_work {
             output.serialize_field("industrial_work", &WorkProjection(work, recovery))?;
         }
@@ -780,10 +783,16 @@ impl Serialize for WorkProjection<'_> {
             "imported_lot_authorities",
             &RuleOverlay(&self.0.imported_lot_authorities, Some(&changes.authorities)),
         )?;
-        output.serialize_field("receipts", &self.0.receipts)?;
-        output.serialize_field("sink_keys", &self.0.sink_keys)?;
-        output.serialize_field("bindings", &self.0.bindings)?;
-        output.serialize_field("dispositions", &self.0.dispositions)?;
+        output.serialize_field(
+            "receipts",
+            &RuleOverlay(&self.0.receipts, Some(&changes.receipts)),
+        )?;
+        output.serialize_field("sink_keys", &Joined(&self.0.sink_keys, &changes.sinks))?;
+        output.serialize_field("bindings", &Appended(&self.0.bindings, &changes.bindings))?;
+        output.serialize_field(
+            "dispositions",
+            &RuleOverlay(&self.0.dispositions, Some(&changes.dispositions)),
+        )?;
         output.end()
     }
 }
@@ -800,11 +809,54 @@ impl Serialize for SubstitutionProjection<'_> {
             "authorities",
             &RuleOverlay(&self.0.authorities, Some(&changes.substitutes)),
         )?;
-        output.serialize_field("decisions", &self.0.decisions)?;
-        output.serialize_field("settlements", &self.0.settlements)?;
-        output.serialize_field("conversion_domains", &self.0.conversion_domains)?;
-        output.serialize_field("terminal_used", &self.0.terminal_used)?;
-        output.serialize_field("retained_residuals", &self.0.retained_residuals)?;
+        output.serialize_field(
+            "decisions",
+            &RuleOverlay(&self.0.decisions, Some(&changes.decisions)),
+        )?;
+        output.serialize_field(
+            "settlements",
+            &RuleOverlay(&self.0.settlements, Some(&changes.settlements)),
+        )?;
+        output.serialize_field(
+            "conversion_domains",
+            &Joined(&self.0.conversion_domains, &changes.domains),
+        )?;
+        output.serialize_field(
+            "terminal_used",
+            &RuleOverlay(&self.0.terminal_used, Some(&changes.terminal_used)),
+        )?;
+        output.serialize_field(
+            "retained_residuals",
+            &RuleOverlay(&self.0.retained_residuals, Some(&changes.residuals)),
+        )?;
         output.end()
+    }
+}
+
+struct Appended<'a, T>(&'a [T], &'a [&'a T]);
+impl<T: Serialize> Serialize for Appended<'_, T> {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_seq(self.0.iter().chain(self.1.iter().copied()))
+    }
+}
+struct Joined<'a>(
+    &'a std::collections::BTreeSet<String>,
+    &'a std::collections::BTreeSet<&'a str>,
+);
+impl Serialize for Joined<'_> {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeSeq;
+        let mut seq = s.serialize_seq(Some(self.0.len() + self.1.len()))?;
+        let mut added = self.1.iter().copied().peekable();
+        for key in self.0 {
+            while added.peek().is_some_and(|k| *k < key.as_str()) {
+                seq.serialize_element(added.next().unwrap())?;
+            }
+            seq.serialize_element(key)?;
+        }
+        for key in added {
+            seq.serialize_element(key)?;
+        }
+        seq.end()
     }
 }

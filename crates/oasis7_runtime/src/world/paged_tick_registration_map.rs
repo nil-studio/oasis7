@@ -39,7 +39,7 @@ fn unread_agent_slot() -> AgentCell {
 
 pub(in super::super) struct PreparedActorRows<'a> {
     pub(super) registrations: Option<PreparedMap<AgentCell>>,
-    _fields: AgentRows<'a>,
+    pub(super) fields: AgentRows<'a>,
 }
 
 impl<'a> AgentRows<'a> {
@@ -55,7 +55,7 @@ impl<'a> AgentRows<'a> {
         // cells are moved to the skeleton. Retain all remaining funded rows.
         Ok(PreparedActorRows {
             registrations,
-            _fields: self,
+            fields: self,
         })
     }
 
@@ -71,12 +71,15 @@ impl<'a> AgentRows<'a> {
                 return Ok(None);
             }
             ctx.charge_work(count as u64 + 1, 0)?;
-            for id in self.registered.keys() {
+            for (id, row) in &self.registered {
                 pay_lookup(self.base.state.agents.len(), id, ctx)?;
                 if let Some(old) = self.base.state.agents.get(id) {
                     ctx.visit_tick_agent_cell_drop_source(old, 0)?;
                 }
                 let read = self.read(id, ctx)?.expect("registered source");
+                if row.value.is_manufactured() {
+                    continue;
+                }
                 let Some(crate::DomainEvent::AgentRegistered { agent_id, .. }) =
                     read.mailbox().get(0, ctx)?
                 else {

@@ -110,6 +110,9 @@ impl ServiceFields {
 }
 
 impl ServiceRows {
+    pub(super) fn clear_before_terminal(&mut self, id: &str) {
+        self.rows.remove(id);
+    }
     pub(super) fn len(&self) -> usize {
         self.rows.len()
     }
@@ -366,6 +369,7 @@ impl FactoryRows<'_> {
             {
                 continue;
             }
+            let row = self.recipes.terminal_factory(key, ctx)?.unwrap_or(row);
             completed = completed
                 .checked_add(row.production.completed_jobs)
                 .ok_or_else(invalid)?;
@@ -400,6 +404,7 @@ impl FactoryRows<'_> {
 struct ServiceView<'a, 'base, 'io, 'ctx, C> {
     actors: &'a AgentRows<'base>,
     factories: &'a FactoryRows<'base>,
+    organization: &'a super::organization::OrganizationRows<'base>,
     materials: &'a MaterialRows<'base>,
     governed: bool,
     ctx: &'io mut ControlPageContext<'ctx, C>,
@@ -437,19 +442,7 @@ impl<'a, C: FnMut() -> bool> ServiceRead<'a> for ServiceView<'a, '_, '_, '_, C> 
     }
 
     fn reserved(&mut self, id: &str) -> Result<bool> {
-        use crate::world_rules::AgentIndustrialPhaseV1::{Producing, ProductionBlocked, Reserved};
-        self.ctx.charge_work(1, 0)?;
-        if let Some(rules) = &self.factories.base.state.world_rules {
-            for order in rules.agent_orders.values() {
-                self.ctx.charge_work(1, id.len() as u64)?;
-                if order.factory_id == id
-                    && matches!(order.phase, Reserved | Producing | ProductionBlocked)
-                {
-                    return Ok(true);
-                }
-            }
-        }
-        Ok(false)
+        Ok(self.organization.reserved_slots(id, self.ctx)? > 0)
     }
     fn material(&mut self, ledger: &MaterialLedgerId, kind: &str) -> Result<i64> {
         self.materials.raw_balance(ledger, kind, self.ctx)
@@ -643,6 +636,7 @@ where
                     &mut ServiceView {
                         actors: &self.agents,
                         factories: &self.factories,
+                        organization: &self.organization,
                         materials: &self.materials,
                         governed,
                         ctx,
@@ -656,6 +650,7 @@ where
                 ServiceView {
                     actors: &self.agents,
                     factories: &self.factories,
+                    organization: &self.organization,
                     materials: &self.materials,
                     governed,
                     ctx,

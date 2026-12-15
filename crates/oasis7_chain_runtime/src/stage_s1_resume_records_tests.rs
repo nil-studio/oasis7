@@ -91,7 +91,7 @@ fn resume_rejects_a_bad_suffix_or_an_inconsistent_watermark() {
                 },
             );
         } else {
-            host.owner.watermark_tick = 2;
+            host.bind_fixture_tip(2);
         }
         let before = host.memory.used();
         assert!(

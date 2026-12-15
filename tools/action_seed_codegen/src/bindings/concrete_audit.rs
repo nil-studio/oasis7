@@ -315,42 +315,45 @@ mod tests {
 
     #[test]
     fn actual_legacy_root_audit_qualifies_exact_owner_predicate() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap();
-        let graph = Graph::load(root).unwrap();
-        let session = graph.concrete_session();
-        let ty = session.legacy_submit_root().unwrap();
-        let report = session.audit_serde(&ty).unwrap();
-        let failures = &report.failures;
-        assert!(report.instances.iter().any(|instance| {
-            instance.contains("SubmitIntentRequest") && instance.contains("WorldServicePayloadV1")
-        }));
-        assert!(report.serde_sites.iter().any(|site| {
-            site.contains("SchedulerIntentV1")
-                && site.contains("task_prefix_binding_revision")
-                && site.contains("is_zero_revision")
-        }));
-        let rendered = report.render();
-        assert!(rendered.contains("Diagnostic only"));
-        assert!(rendered.contains("serde-site\t"));
-        assert_eq!(report, session.audit_serde(&ty).unwrap());
-        assert_eq!(rendered, session.audit_serde(&ty).unwrap().render());
-        assert!(
-            !failures.iter().any(|error| {
-                error.contains("SchedulerIntentV1")
-                    && error.contains("task_prefix_binding_revision")
-            }),
-            "{failures:#?}"
-        );
-        // The original parser still refuses this predicate in every other
-        // profile; only the reviewed field has the additional contract.
-        let attributes = [syn::parse_quote!(
-            #[serde(default, skip_serializing_if = "is_zero_revision")]
-        )];
-        assert!(site_attrs(&attributes, Site::Field).is_err());
+        crate::run_on_cached_test_worker(|| {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .parent()
+                .unwrap()
+                .parent()
+                .unwrap();
+            let graph = Graph::load(root).unwrap();
+            let session = graph.concrete_session();
+            let ty = session.legacy_submit_root().unwrap();
+            let report = session.audit_serde(&ty).unwrap();
+            let failures = &report.failures;
+            assert!(report.instances.iter().any(|instance| {
+                instance.contains("SubmitIntentRequest")
+                    && instance.contains("WorldServicePayloadV1")
+            }));
+            assert!(report.serde_sites.iter().any(|site| {
+                site.contains("SchedulerIntentV1")
+                    && site.contains("task_prefix_binding_revision")
+                    && site.contains("is_zero_revision")
+            }));
+            let rendered = report.render();
+            assert!(rendered.contains("Diagnostic only"));
+            assert!(rendered.contains("serde-site\t"));
+            assert_eq!(report, session.audit_serde(&ty).unwrap());
+            assert_eq!(rendered, session.audit_serde(&ty).unwrap().render());
+            assert!(
+                !failures.iter().any(|error| {
+                    error.contains("SchedulerIntentV1")
+                        && error.contains("task_prefix_binding_revision")
+                }),
+                "{failures:#?}"
+            );
+            // The original parser still refuses this predicate in every other
+            // profile; only the reviewed field has the additional contract.
+            let attributes = [syn::parse_quote!(
+                #[serde(default, skip_serializing_if = "is_zero_revision")]
+            )];
+            assert!(site_attrs(&attributes, Site::Field).is_err());
+        });
     }
 
     #[test]

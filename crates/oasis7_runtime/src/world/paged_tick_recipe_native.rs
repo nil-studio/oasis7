@@ -346,16 +346,10 @@ pub(super) fn event<'a, C: FnMut() -> bool>(
     read: &mut Replay<'a, '_, '_, '_, C>,
 ) -> Result<OwnedTickDomainEvent> {
     let world = read.factories.base;
-    if let Some(rules) = &world.state.world_rules {
-        for order in rules.agent_orders.values() {
-            read.ctx.charge_work(
-                1,
-                request.factory.len().saturating_add(order.factory_id.len()) as u64,
-            )?;
-        }
-        let reserved =
-            crate::world_rules::manufacturing_reserved_slots(&world.state, request.factory)
-                as usize;
+    {
+        let reserved = read
+            .organization
+            .reserved_slots(request.factory, read.ctx)?;
         if reserved > 0 {
             let jobs = read.pending_factory_jobs(request.factory)?;
             if RecipeRead::factory(read, request.factory)?

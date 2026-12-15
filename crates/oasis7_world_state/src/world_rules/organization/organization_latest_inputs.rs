@@ -311,3 +311,39 @@ pub(in super::super) fn for_each_effective<'a, T, E: From<ControlPageError>>(
         }
     }
 }
+
+// Read only the files used by the native industrial owner check. The outer
+// keys are significant even when a malformed inner row names another actor.
+pub(in super::super) struct IndustrialFiles<'a> {
+    pub claim: Option<&'a AgentClaimState>,
+    pub sequence: Option<u64>,
+    pub starter: Option<(&'a str, &'a StarterOcClaimState)>,
+}
+impl<'a> OrganizationAvailabilityRead<'a> {
+    pub(in super::super) fn industrial_files(
+        self,
+        actor: &str,
+        meter: &mut Meter<'_>,
+    ) -> Control<IndustrialFiles<'a>> {
+        let mut rows = StagedAgentOwnerRead {
+            read: self,
+            rules: self.rules,
+            meter,
+        };
+        let claim = rows.claim(actor)?;
+        let sequence = rows.acquisition_sequence(actor)?;
+        let source = if rows.manufactured(actor, false)? {
+            claim
+                .and_then(|v| v.control_source.as_ref())
+                .map_or(actor, |s| s.root_agent_id.as_str())
+        } else {
+            actor
+        };
+        let starter = rows.starter(source)?;
+        Ok(IndustrialFiles {
+            claim,
+            sequence,
+            starter,
+        })
+    }
+}

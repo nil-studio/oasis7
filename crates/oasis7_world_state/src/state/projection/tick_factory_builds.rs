@@ -261,6 +261,7 @@ impl Serialize for ConstructionReceipts<'_> {
 }
 
 pub(super) fn serialize_progress<S: SerializeStruct>(
+    industrial: Option<&crate::world_rules::TickSupplyChanges<'_>>,
     retained: &IndustryProgressState,
     completions: u64,
     update: Option<(IndustryStage, WorldTime)>,
@@ -271,6 +272,7 @@ pub(super) fn serialize_progress<S: SerializeStruct>(
     output.serialize_field(
         "industry_progress",
         &Progress {
+            industrial,
             completions,
             retained,
             stage,
@@ -281,6 +283,7 @@ pub(super) fn serialize_progress<S: SerializeStruct>(
 }
 
 struct Progress<'a> {
+    industrial: Option<&'a crate::world_rules::TickSupplyChanges<'a>>,
     completions: u64,
     recipe: Option<&'a super::TickRecipeFields<'a>>,
     retained: &'a IndustryProgressState,
@@ -298,13 +301,21 @@ impl Serialize for Progress<'_> {
             starter_industrial_milestone,
             latest_market_quotes,
         } = self.retained;
+        let starter_industrial_milestone = self
+            .industrial
+            .and_then(|r| r.milestone)
+            .or(starter_industrial_milestone.as_ref());
         let mut output = serializer.serialize_struct(
             "IndustryProgressState",
             5 + usize::from(starter_industrial_milestone.is_some()),
         )?;
         output.serialize_field("stage", &self.stage)?;
         output.serialize_field("stage_updated_at", &self.time)?;
-        output.serialize_field("completed_recipe_jobs", completed_recipe_jobs)?;
+        output.serialize_field(
+            "completed_recipe_jobs",
+            &completed_recipe_jobs
+                .saturating_add(self.industrial.map_or(0, |r| r.completed.len() as u64)),
+        )?;
         output.serialize_field(
             "completed_material_transits",
             &completed_material_transits.saturating_add(self.completions),

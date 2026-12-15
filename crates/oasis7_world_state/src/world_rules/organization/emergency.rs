@@ -150,10 +150,21 @@ impl Transition<'_> {
         ])?;
         // Evidence freshness can revalidate every retained snapshot. Each need
         // may also copy a service and look up its location and controller.
-        let work = product(bytes, visits)?;
+        // A snapshot builds ten per-service interval keys plus the totals,
+        // balances and the evidence assembled from the latest observations.
+        let observation = if matches!(self.operation, Operation::Observe { .. }) {
+            let n = checked_sum(&[base.map_or(0, |s| s.minimum_services.len()), prior.len()])?;
+            checked_sum(&[tree::<String, i64>(product(n, 12)?)?, product(bytes, 16)?])?
+        } else {
+            0
+        };
+        let work = checked_sum(&[product(bytes, visits)?, observation])?;
         meter.charge(work, work)?;
-        let _scratch =
-            meter.reserve(checked_sum(&[product(bytes, 8)?, product(visits, 4096)?])?)?;
+        let _scratch = meter.reserve(checked_sum(&[
+            product(bytes, 8)?,
+            product(visits, 4096)?,
+            observation,
+        ])?)?;
         let mut supply = base.cloned().unwrap_or_default();
         supply.world_id = Some(binding.into());
         for m in minimum() {
@@ -172,7 +183,15 @@ impl Transition<'_> {
                 .ok_or(ControlPageError::Invalid("missing restricted power"))?
                 .remaining = *value;
         }
-        pay_source_checks(state, prior.len(), actor, self.operation, &supply, meter)?;
+        pay_source_checks(
+            state,
+            prior.len(),
+            read.blocked.len(),
+            actor,
+            self.operation,
+            &supply,
+            meter,
+        )?;
         let mut next = draft(
             self.event,
             WorldRulesStateV1 {
@@ -180,7 +199,10 @@ impl Transition<'_> {
                 ..Default::default()
             },
         );
-        let mut electricity = if matches!(self.operation, Operation::Authorize { .. }) {
+        let mut electricity = if matches!(
+            self.operation,
+            Operation::Authorize { .. } | Operation::Close { .. }
+        ) {
             Some(
                 self.latest
                     .electricity
@@ -206,18 +228,33 @@ impl Transition<'_> {
                 }
             }
         };
-        let result = next.apply_emergency_supply(
-            &mut SupplyFacts {
-                prior,
+        let mut facts = SupplyFacts {
+            prior,
+            state,
+            electricity: electricity.as_mut(),
+            owner: &mut owner,
+        };
+        let now = change.receipt.1.committed_at;
+        let result = if let Operation::Observe { region_id } = self.operation {
+            next.observe_supply_with(
                 state,
-                electricity: electricity.as_mut(),
-                owner: &mut owner,
-            },
-            actor,
-            &change.receipt.0,
-            self.operation,
-            change.receipt.1.committed_at,
-        );
+                region_id,
+                now,
+                prior,
+                read.blocked,
+                |s| facts.current(s),
+                self.latest.observation,
+                || {
+                    if let Some(root) = self.latest.state_digest {
+                        return Ok(root.into());
+                    }
+                    self.latest.request_digest.set(true);
+                    Err(invalid("need_source_unverifiable"))
+                },
+            )
+        } else {
+            next.apply_emergency_supply(&mut facts, actor, &change.receipt.0, self.operation, now)
+        };
         if let Some(error) = failure {
             return Err(error.into());
         }
@@ -243,6 +280,7 @@ impl Transition<'_> {
 fn pay_source_checks(
     state: &WorldState,
     prior: usize,
+    blocked: usize,
     actor: &str,
     op: &Operation,
     supply: &Emergency,
@@ -256,6 +294,17 @@ fn pay_source_checks(
         Ok(())
     };
     match op {
+        Operation::Observe { .. } => {
+            let n = supply.minimum_services.len();
+            meter.scan(n)?;
+            for service in supply.minimum_services.values() {
+                let r = &service.registration;
+                location(&r.beneficiary_id, &r.location_id, meter)?;
+                meter.charge(blocked, product(blocked, r.beneficiary_id.len())?)?;
+                meter.lookup(n, r.obligation_id.len())?;
+                meter.lookup(n, r.beneficiary_id.len())?;
+            }
+        }
         Operation::RegisterService {
             registration: r, ..
         } => location(&r.beneficiary_id, &r.location_id, meter)?,
@@ -264,7 +313,7 @@ fn pay_source_checks(
         | Operation::Freeze { .. }
         | Operation::Allocate { .. }
         | Operation::Deliver { .. } => {
-            let count = state.gameplay_policy.blocked_agents.len();
+            let count = blocked.max(state.gameplay_policy.blocked_agents.len());
             meter.scan(supply.services.len())?;
             for r in supply.services.values() {
                 location(&r.beneficiary_id, &r.location_id, meter)?;

@@ -386,7 +386,7 @@ pub(super) fn check_resume_before_retry<C: FnMut() -> bool>(
     };
     let slot = &host.owner.watermarks.slots()[0];
     assert_eq!(height, host.owner.writer.last_tick());
-    assert_eq!(height, host.owner.watermark_tick);
+    assert_eq!(height, host.owner.watermarks.binding.tick);
     assert_eq!(resume.actor_pubkey, cert.actor_id);
     assert_eq!(resume.session_epoch, cert.session_epoch);
     assert_eq!(resume.last_committed_seq.unwrap().get(), slot.last_seq);

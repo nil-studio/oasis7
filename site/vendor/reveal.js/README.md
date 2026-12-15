@@ -18,6 +18,6 @@
 
 `scripts/site-deck-media-url-cases.cjs` 通过真实 bundle 检查媒体协议拒绝、合法相对/网络地址、source 与背景路径、preload/fragment/离场/再次进入，以及重复激活不重写 `src`。受控资源响应只验证 URL 与生命周期，不声称解码或播放真实媒体服务。
 
-`scripts/site-deck-security-browser.test.cjs` 使用两个不同 loopback origin 实际发送消息，验证外部 `slide`、`configure`、`destroy`、错误 JSON 与 query/config 绕过不能控制页面或收到状态广播；同时检查中英文 hash 刷新、键盘翻页、片段以及移动端触摸按钮。该测试接入既有 `site-quality` 作业，截图和结果保存在 `output/site-deck-security-qa/`。本地运行方法见[站点验证手册](../../../doc/site/github-pages/public-site-discovery-validation.manual.md)。
+`scripts/tests/site-deck-security-browser.test.cjs` 使用两个不同 loopback origin 实际发送消息，验证外部 `slide`、`configure`、`destroy`、错误 JSON 与 query/config 绕过不能控制页面或收到状态广播；同时检查中英文 hash 刷新、键盘翻页、片段以及移动端触摸按钮。该测试接入既有 `site-quality` 作业，截图和结果保存在 `output/site-deck-security-qa/`。本地运行方法见[站点验证手册](../../../doc/site/github-pages/public-site-discovery-validation.manual.md)。
 
 同一入口执行 `scripts/site-deck-media-cases.cjs` 的真实浏览器媒体回归：实际加载本地 bundle，通过受控 iframe 响应核对合法服务和伪装地址的参数与 play/pause/slide 消息、query/hash 及自动播放/忽略控制。测试不连接真实第三方播放器，不代签视频服务可用性。
