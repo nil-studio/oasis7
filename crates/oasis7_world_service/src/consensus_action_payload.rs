@@ -46,7 +46,7 @@ pub use producer::{
 // Dark #8337: full paid RuntimeAction root, not yet connected to ingress.
 #[path = "consensus_action_payload_strict.rs"]
 mod strict;
-pub use strict::decode_paid_runtime_consensus_payload_v1;
+pub use strict::{decode_paid_consensus_catalog_v1, decode_paid_runtime_consensus_payload_v1};
 
 #[path = "consensus_action_payload_simulator.rs"]
 mod simulator;
