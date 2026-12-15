@@ -3,14 +3,20 @@
 //! candidate is not a governance receipt and does not activate a plan.
 use super::{
     World,
+    paged_actions::{
+        PagedActionError,
+        commands::authorization::tick::{
+            manifest_hash::ManifestHashSource, module_read_view::ModuleReadView,
+        },
+    },
     rule_plan_activation_history::{Cut, History, HistoryError},
     rule_plan_candidate::{
         CandidateNodeBinding, CandidateNodeSummary, CandidatePlanLimits, NodeManifestError,
+        matches_manifest, read_manifest,
     },
 };
-use crate::modules::ModuleRegistry;
 use oasis7_wasm_abi::rule_plan::{
-    RuleHashV1, RulePlanLimitsV1, RuleWireBoundsV1, rule_hash_hex_v1, rule_plan_hash_v1,
+    RuleHashV1, RulePlanLimitsV1, RuleWireBoundsV1, rule_plan_hash_v1,
 };
 use oasis7_wasm_orchestrator::{
     CompileContracts, CompileError, CompiledCandidate, LogicalUsage, compile_candidate,
@@ -46,6 +52,22 @@ pub(super) enum PlanCandidateError {
     ModuleResourceLimit,
     ActivationHistory,
     Control(ControlPageError),
+    Read(PagedActionError),
+}
+
+impl From<NodeManifestError> for PlanCandidateError {
+    fn from(error: NodeManifestError) -> Self {
+        Self::Nodes(error)
+    }
+}
+
+impl From<PagedActionError> for PlanCandidateError {
+    fn from(error: PagedActionError) -> Self {
+        match error {
+            PagedActionError::Page(cause) => Self::Control(cause),
+            other => Self::Read(other),
+        }
+    }
 }
 
 impl From<ControlPageError> for PlanCandidateError {
@@ -65,9 +87,9 @@ impl World {
     /// Compile a bounded candidate against resolved contracts, compare the
     /// canonical identity and re-check every node against this immutable
     /// World view. No cache entry, invocation, event or activation is created.
-    /// The continuing context pays for history selection and guards entry,
-    /// failure and final cancellation. World reads, compiler scratch and
-    /// artifact work still need separate admission before Stage S1 wiring.
+    /// The continuing context pays for history, module lookups, manifest
+    /// and artifact digests. Compiler internals, plan encoding and ownership
+    /// of the compiled graph still need admission before Stage S1 wiring.
     pub(super) fn compile_rule_plan_candidate<C: FnMut() -> bool>(
         &self,
         bytes: &[u8],
@@ -85,10 +107,11 @@ impl World {
     ) -> Result<RuntimeCompiledRuleCandidate, PlanCandidateError> {
         // The ordinary World view must be the view named by the candidate.
         // This is a consistency check only; it does not prove activation.
-        let world_manifest_hash = self
-            .current_manifest_hash()
-            .map_err(|_| PlanCandidateError::WorldManifestMismatch)?;
-        if world_manifest_hash != rule_hash_hex_v1(&input.identity.governing_manifest_hash) {
+        if !matches_manifest(
+            ManifestHashSource::World(&self.manifest),
+            &input.identity.governing_manifest_hash,
+            ctx,
+        )? {
             return Err(PlanCandidateError::WorldManifestMismatch);
         }
         let selected = input
@@ -127,28 +150,25 @@ impl World {
         if input.bindings.len() > input.node_limits.nodes {
             return Err(PlanCandidateError::Nodes(NodeManifestError::PlanLimit));
         }
-        if input
-            .bindings
-            .iter()
-            .any(|binding| *binding.metering_schedule_hash != selected.metering)
-        {
-            return Err(PlanCandidateError::ActivationHistory);
+        for binding in input.bindings {
+            ctx.charge_work(1, 64)?;
+            if *binding.metering_schedule_hash != selected.metering {
+                return Err(PlanCandidateError::ActivationHistory);
+            }
         }
-        let nodes = self
-            .check_rule_plan_node_candidates(compiled.plan(), input.bindings, input.node_limits)
-            .map_err(PlanCandidateError::Nodes)?;
+        let nodes = self.check_rule_plan_node_candidates(
+            compiled.plan(),
+            input.bindings,
+            input.node_limits,
+            ctx,
+        )?;
         // The compiler checked the resource table's exact plan shape and
         // cumulative call counts. Reconcile its declared per-module limits
         // with the same immutable registry checked by the node resolver.
         for (group, resource_group) in compiled.plan().groups.iter().zip(resources) {
             for (node, resource) in group.nodes.iter().zip(resource_group.nodes) {
-                let key = ModuleRegistry::record_key(&node.module_id, &node.module_version);
-                let manifest = &self
-                    .module_registry
-                    .records
-                    .get(&key)
-                    .ok_or(PlanCandidateError::Nodes(NodeManifestError::MissingManifest))?
-                    .manifest;
+                let manifest = read_manifest(ModuleReadView::base(self), node, ctx)?;
+                ctx.charge_work(3, 48)?;
                 if resource.fuel_per_call > manifest.limits.max_gas
                     || resource.output_per_call > manifest.limits.max_output_bytes
                     || resource.instance_call_limit > u64::from(manifest.limits.max_call_rate)
