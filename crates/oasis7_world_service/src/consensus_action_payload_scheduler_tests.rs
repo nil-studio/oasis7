@@ -136,6 +136,7 @@ fn frozen_legacy_scheduler_originals_survive_both_consensus_envelopes() {
             assert!(work.bytes_remaining < before);
             assert!(typed.uses_budget(&memory));
             assert_eq!(memory.used(), retained + typed.reserved_bytes());
+            let decode_cost = before - work.bytes_remaining;
             let catalog = typed.value();
             assert_eq!(catalog.version, envelope.version);
             assert_eq!(catalog.auth, envelope.auth);
@@ -159,12 +160,76 @@ fn frozen_legacy_scheduler_originals_survive_both_consensus_envelopes() {
                     ConsensusActionPayloadBody::RuntimeAction { action: expected },
                 ) => {
                     assert_eq!(actual, expected);
+                    let baseline = memory.used();
+                    let other = MemoryBudget::new(maximum, 0).unwrap();
+                    assert!(matches!(
+                        convert_paid_runtime_intent_v1(
+                            &typed,
+                            &other,
+                            &mut allowance(),
+                            &mut || false,
+                            maximum
+                        ),
+                        Err(RuntimeIntentConversionError::Decode(
+                            oasis7_proto::budgeted_cbor::DecodeError::Memory
+                        ))
+                    ));
+                    assert_eq!(other.used(), 0);
+                    assert!(matches!(
+                        convert_paid_runtime_intent_v1(
+                            &typed,
+                            &memory,
+                            &mut allowance(),
+                            &mut || true,
+                            maximum
+                        ),
+                        Err(RuntimeIntentConversionError::Encode(
+                            CanonicalCborStreamError::Cancelled
+                        ))
+                    ));
+                    assert_eq!(memory.used(), baseline);
+                    let start = work.bytes_remaining;
+                    let converted = convert_paid_runtime_intent_v1(
+                        &typed,
+                        &memory,
+                        &mut work,
+                        &mut || false,
+                        maximum,
+                    )
+                    .unwrap();
+                    assert_eq!(converted.value(), &request);
+                    assert!(converted.uses_budget(&memory));
+                    assert_eq!(memory.used(), baseline + converted.reserved_bytes());
+                    let WorldServicePayloadV1::Scheduler(signed) =
+                        &converted.value().signed_payload
+                    else {
+                        panic!("expected converted scheduler")
+                    };
+                    verify_read_request("scheduler", signed).unwrap();
+                    drop(converted);
+                    assert_eq!(memory.used(), baseline);
+                    let mut short = allowance();
+                    short.bytes_remaining = start - work.bytes_remaining - 1;
+                    assert!(matches!(
+                        convert_paid_runtime_intent_v1(
+                            &typed,
+                            &memory,
+                            &mut short,
+                            &mut || false,
+                            maximum
+                        ),
+                        Err(RuntimeIntentConversionError::Decode(
+                            oasis7_proto::budgeted_cbor::DecodeError::Work
+                        ))
+                    ));
+                    assert_eq!(memory.used(), baseline);
+                    assert_eq!(actual, expected);
                 }
                 _ => panic!("catalog changed the scheduler envelope kind"),
             }
             drop(typed);
             let mut short_decode = allowance();
-            short_decode.bytes_remaining = before - work.bytes_remaining - 1;
+            short_decode.bytes_remaining = decode_cost - 1;
             assert!(matches!(
                 decode_paid_native_catalog_v1(
                     &paid,
