@@ -95,20 +95,32 @@ pub fn decode_paid_cleanup_consensus_payload_v1(
     )
 }
 
-/// Dark #8337: the two fully represented native catalog bodies share one
+/// Complete native branches only. Simulator has a separate owner.
+pub type NativeCatalogEnvelopeV1 = ConsensusActionPayloadEnvelope<
+    ConsensusActionPayloadBody<
+        IgnoredSidePayloadV1,
+        IgnoredSidePayloadV1,
+        TaskCleanupSubmitV2,
+        crate::world_service::SubmitIntentRequest<
+            crate::legacy_world_service::WorldServicePayloadV1,
+        >,
+    >,
+>;
+
+/// Dark #8337: the three fully represented native catalog bodies share one
 /// charged root. The classification is structural and grants no authority.
 /// No second decoding attempt is made on a malformed or unsupported body.
 fn native_catalog_root(
     frame: &mut DecodeFrame<'_, '_>,
     span: CborSpan,
-) -> DecodeResult<CleanupPayloadEnvelopeV1> {
-    let [_, _, _, body] = frame.fields(
+) -> DecodeResult<NativeCatalogEnvelopeV1> {
+    let [version, origin, auth, body] = frame.fields(
         span,
         ["version", "gameplay_submission_origin", "auth", "body"],
         None,
         0,
     )?;
-    let (tag, _, _) = frame.tag(
+    let (tag, data, depth) = frame.tag(
         body.ok_or(DecodeError::Invalid)?,
         "adjacent",
         "type",
@@ -116,9 +128,35 @@ fn native_catalog_root(
         1,
         None,
     )?;
-    frame.comparisons(2, tag.0.len())?;
+    frame.comparisons(3, tag.0.len())?;
     match tag.0 {
-        "world_cleanup_v2" => cleanup_root(frame, span),
+        "world_cleanup_v2" => {
+            let cleanup = cleanup_root(frame, span)?;
+            let ConsensusActionPayloadBody::WorldCleanupV2 { request } = cleanup.body else {
+                return Err(DecodeError::Invalid);
+            };
+            Ok(ConsensusActionPayloadEnvelope {
+                version: cleanup.version,
+                gameplay_submission_origin: None,
+                auth: None,
+                body: ConsensusActionPayloadBody::WorldCleanupV2 { request },
+            })
+        }
+        "world_service_intent" => {
+            let version = required::<u8>(frame, version, 1)?;
+            if version != 1 || origin.is_some() || auth.is_some() {
+                return Err(DecodeError::Invalid);
+            }
+            let [request] =
+                frame.fields(data.ok_or(DecodeError::Invalid)?, ["request"], None, depth)?;
+            let request = required(frame, request, depth + 1)?;
+            Ok(ConsensusActionPayloadEnvelope {
+                version,
+                gameplay_submission_origin: None,
+                auth: None,
+                body: ConsensusActionPayloadBody::WorldServiceIntent { request },
+            })
+        }
         "runtime_action" => {
             let runtime = read_runtime_envelope_in_frame_v1(frame, span)?;
             let ConsensusActionPayloadBody::RuntimeAction { action } = runtime.body else {
@@ -136,15 +174,15 @@ fn native_catalog_root(
 }
 
 /// Dark #8337: fixed native catalog admission; integrate into actual Node/Host
-/// or retire. RuntimeAction and Cleanup V2 are fully represented; Simulator
-/// and direct legacy WorldServiceIntent remain outside this entry.
+/// or retire. RuntimeAction, Cleanup V2 and direct legacy WorldServiceIntent are
+/// represented. Simulator remains outside this entry.
 pub fn decode_paid_native_catalog_v1(
     raw: &ReservedValue<Vec<u8>>,
     memory: &MemoryBudget,
     work: &mut CanonicalCborWorkV1,
     cancelled: &mut dyn FnMut() -> bool,
     maximum: usize,
-) -> DecodeResult<PaidValue<CleanupPayloadEnvelopeV1>> {
+) -> DecodeResult<PaidValue<NativeCatalogEnvelopeV1>> {
     if !raw.uses_budget(memory) || raw.reserved_bytes() < raw.capacity() {
         return Err(DecodeError::Memory);
     }
