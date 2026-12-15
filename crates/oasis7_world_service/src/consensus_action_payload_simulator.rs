@@ -480,7 +480,8 @@ fn decode<const PLANT_ONLY: bool>(
 
 #[test]
 fn catalog_roundtrips_actions_without_releasing_the_producer() {
-    let memory = MemoryBudget::new(16 << 20, 0).unwrap();
+    use crate::consensus_action_payload::catalog_tests;
+    let memory = catalog_tests::pool();
     let allowance = || CanonicalCborWorkV1 {
         visits_remaining: 1_000_000,
         bytes_remaining: 16 << 20,
@@ -579,6 +580,7 @@ fn catalog_roundtrips_actions_without_releasing_the_producer() {
             1 << 20,
         )
         .unwrap();
+        catalog_tests::assert_refunds(&raw, &memory, &work, 1 << 20);
         let unified = crate::consensus_action_payload::decode_paid_consensus_catalog_v1(
             &raw,
             &memory,

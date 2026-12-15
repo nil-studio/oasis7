@@ -19,7 +19,8 @@ fn frozen_legacy_scheduler_originals_survive_both_consensus_envelopes() {
     .unwrap();
     let records = baseline["records"].as_array().unwrap();
     assert_eq!(records.len(), 19);
-    let memory = MemoryBudget::new(16 << 20, 0).unwrap();
+    use crate::consensus_action_payload::catalog_tests;
+    let memory = catalog_tests::pool();
     for record in records {
         let original = record["json"].as_str().unwrap();
         let payload: WorldServicePayloadV1 = serde_json::from_str(original).unwrap();
@@ -129,6 +130,7 @@ fn frozen_legacy_scheduler_originals_survive_both_consensus_envelopes() {
             // Compare both representations before releasing the typed owner.
             // The decode cap covers the typed root and children, not just wire bytes.
             let maximum = 16 << 20;
+            catalog_tests::assert_refunds(&paid, &memory, &work, maximum);
             let unified = crate::consensus_action_payload::decode_paid_consensus_catalog_v1(
                 &paid,
                 &memory,
