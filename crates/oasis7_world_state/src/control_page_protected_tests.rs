@@ -1,0 +1,225 @@
+use super::*;
+use crate::control_page_cbor::tests::{io, work};
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
+use std::{
+    cell::Cell,
+    panic::{AssertUnwindSafe, catch_unwind},
+};
+
+fn floor<C>(ctx: &ControlPageContext<'_, C>, ordinary_bytes: usize) -> ControlBudgetFloor {
+    let work = ctx.work.as_ref().unwrap();
+    ControlBudgetFloor {
+        visits: work.visits_remaining,
+        work_bytes: work.bytes_remaining,
+        ordinary_bytes,
+        nodes: ctx.io.nodes_remaining,
+        read_bytes: ctx.io.read_bytes_remaining,
+        write_bytes: ctx.io.write_bytes_remaining,
+        operations: ctx.operations,
+    }
+}
+
+#[test]
+fn protected_budget_checks_every_remaining_dimension_before_entry() {
+    let pool = MemoryBudget::new(65536, 4096).unwrap();
+    for short in 0..=7 {
+        let mut q = io();
+        let mut ctx = ControlPageContext::new(&pool, &mut q, work(), 8, || false).unwrap();
+        ctx.charge_work(2, 3).unwrap();
+        ctx.operation().unwrap();
+        let baseline = pool.used();
+        let ordinary = 65536 - 4096 - baseline;
+        let mut bound = floor(&ctx, ordinary);
+        match short {
+            0 => {}
+            1 => bound.visits += 1,
+            2 => bound.work_bytes += 1,
+            3 => bound.nodes += 1,
+            4 => bound.read_bytes += 1,
+            5 => bound.write_bytes += 1,
+            6 => bound.operations += 1,
+            _ => bound.ordinary_bytes += 1,
+        }
+        let other = pool.clone();
+        let mut entered = false;
+        let result = ctx.with_protected_budget(bound, |view| {
+            entered = true;
+            view.check()?;
+            assert!(other.reserve_ordinary(1).is_err());
+            let recovery = other.reserve(4096, MemoryClass::Recovery).unwrap();
+            assert_eq!(pool.used(), 65536);
+            drop(recovery);
+            view.charge_work(0, 0)
+        });
+        assert_eq!(entered, short == 0);
+        assert_eq!(ctx.is_poisoned(), short != 0);
+        if short == 0 {
+            let ((), mut held) = result.unwrap();
+            assert_eq!(held.bytes(), ordinary);
+            assert!(held.uses_budget(&pool));
+            assert!(!held.uses_budget(&MemoryBudget::new(65536, 0).unwrap()));
+            let portion = held.split(64).unwrap();
+            assert!(other.reserve_ordinary(1).is_err());
+            assert_eq!(held.bytes(), ordinary - 64);
+            drop(portion);
+            assert_eq!(other.reserve_ordinary(64).unwrap().bytes(), 64);
+        } else {
+            assert!(result.is_err());
+        }
+        assert_eq!(pool.used(), baseline);
+    }
+    assert_eq!(pool.used(), 0);
+}
+
+#[test]
+fn protected_budget_keeps_actual_debits_and_latches_swallowed_errors() {
+    let pool = MemoryBudget::new(65536, 0).unwrap();
+    for failure in 0..=5 {
+        let mut q = io();
+        let mut ctx = ControlPageContext::new(&pool, &mut q, work(), 8, || false).unwrap();
+        let baseline = pool.used();
+        let mut bound = floor(&ctx, 4096);
+        bound.visits -= 5;
+        bound.work_bytes -= 7;
+        let result = ctx.with_protected_budget(bound, |view| {
+            view.charge_work(2, 2)?;
+            let scratch = view.reserve_ordinary(16)?;
+            assert!(scratch.uses_budget(&pool));
+            assert_eq!(pool.used(), baseline + 4096 + 16);
+            view.charge_work(2, 5)?;
+            match failure {
+                0 => return view.charge_work(1, 0),
+                1 => assert!(view.charge_work(2, 0).is_err()),
+                2 => assert!(view.charge_work(1, 1).is_err()),
+                3 => assert!(view.charge_work(u64::MAX, 0).is_err()),
+                4 => assert!(view.charge_work(1, u64::MAX).is_err()),
+                _ => assert!(view.reserve_ordinary(usize::MAX).is_err()),
+            }
+            assert!(matches!(view.check(), Err(ControlPageError::Poisoned)));
+            assert!(view.reserve_ordinary(1).is_err());
+            Ok(())
+        });
+        if failure == 0 {
+            let (_, held) = result.unwrap();
+            assert_eq!(pool.used(), baseline + held.bytes());
+            drop(held);
+        } else {
+            assert!(matches!(result, Err(ControlPageError::Poisoned)));
+            assert!(ctx.charge_work(0, 0).is_err());
+        }
+        let left = floor(&ctx, 0);
+        assert_eq!(
+            left.visits,
+            work().visits_remaining - if failure == 0 { 5 } else { 4 }
+        );
+        assert_eq!(left.work_bytes, work().bytes_remaining - 7);
+        assert_eq!(left.nodes, io().nodes_remaining);
+        assert_eq!(left.read_bytes, io().read_bytes_remaining);
+        assert_eq!(left.write_bytes, io().write_bytes_remaining);
+        assert_eq!(left.operations, 8);
+        assert_eq!(pool.used(), baseline);
+    }
+    assert_eq!(pool.used(), 0);
+}
+
+#[test]
+fn protected_budget_releases_on_rejection_cancel_and_unwind() {
+    let pool = MemoryBudget::new(65536, 0).unwrap();
+    for mode in 0..4 {
+        let mut q = io();
+        let stop = Cell::new(false);
+        let mut ctx = ControlPageContext::new(&pool, &mut q, work(), 8, || stop.get()).unwrap();
+        let mut bound = floor(&ctx, 4096);
+        bound.visits -= 1;
+        let baseline = pool.used();
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            ctx.with_protected_budget(bound, |view| {
+                view.charge_work(1, 0)?;
+                let scratch = view.reserve_ordinary(64)?;
+                match mode {
+                    0 => return Err(ControlPageError::Invalid("host refusal")),
+                    1 => panic!("cancel candidate"),
+                    2 => {
+                        stop.set(true);
+                        view.check()?;
+                    }
+                    _ => stop.set(true),
+                }
+                Ok(scratch)
+            })
+        }));
+        match mode {
+            0 => assert!(matches!(
+                result,
+                Ok(Err(ControlPageError::Invalid("host refusal")))
+            )),
+            1 => assert!(result.is_err()),
+            _ => assert!(matches!(
+                result,
+                Ok(Err(ControlPageError::Value(ValueTreeError::Cancelled)))
+            )),
+        }
+        stop.set(false);
+        assert!(ctx.is_poisoned());
+        assert!(ctx.charge_work(0, 0).is_err());
+        assert_eq!(floor(&ctx, 0).visits, work().visits_remaining - 1);
+        assert_eq!(pool.used(), baseline);
+    }
+    assert_eq!(pool.used(), 0);
+}
+
+#[test]
+fn protected_budget_preserves_the_last_operation_for_a_real_queue_read() {
+    use crate::{
+        control_page_cbor::{
+            ControlFamilyV1, ControlQueueInput, bootstrap_control_queue,
+            tests::{Pages, effects},
+        },
+        snapshot_view::SnapshotView,
+    };
+    use oasis7_formal_protocol::incremental_execution::RootSetV1;
+    use std::sync::Arc;
+
+    let pool = MemoryBudget::new(128 << 20, 1 << 20).unwrap();
+    {
+        let pages = Pages::new(&pool);
+        let mut q = io();
+        let mut ctx = ControlPageContext::new(&pool, &mut q, work(), 3, || false).unwrap();
+        let roots = bootstrap_control_queue(
+            &RootSetV1::empty("queue".into(), [9; 32]).unwrap(),
+            ControlQueueInput::Effects(&effects(1, 2)),
+            &pages,
+            &mut pages.clone(),
+            &mut ctx,
+        )
+        .unwrap();
+        let view = SnapshotView::new(Arc::new(roots.clone()), Arc::new(pages)).unwrap();
+        let mut bound = floor(&ctx, 4096);
+        assert_eq!(bound.operations, 1);
+        bound.visits -= 3;
+        bound.work_bytes -= 4;
+        let before = floor(&ctx, 0);
+        let ((), held) = ctx
+            .with_protected_budget(bound, |v| v.charge_work(3, 4))
+            .unwrap();
+        let left = floor(&ctx, 0);
+        assert_eq!(left.visits, before.visits - 3);
+        assert_eq!(left.work_bytes, before.work_bytes - 4);
+        assert_eq!(left.nodes, before.nodes);
+        assert_eq!(left.read_bytes, before.read_bytes);
+        assert_eq!(left.write_bytes, before.write_bytes);
+        let family = ControlFamilyV1::PendingEffects;
+        assert_eq!(
+            view.control_queue_info(family, &mut ctx).unwrap().records,
+            1
+        );
+        assert_eq!(ctx.operations, 0);
+        assert!(ctx.io.nodes_remaining < left.nodes);
+        assert!(ctx.io.read_bytes_remaining < left.read_bytes);
+        assert!(view.control_queue_info(family, &mut ctx).is_err());
+        assert!(ctx.is_poisoned());
+        // This consumer uses its existing allocations. It has no lease input.
+        assert_eq!(held.bytes(), 4096);
+    }
+    assert_eq!(pool.used(), 0);
+}
