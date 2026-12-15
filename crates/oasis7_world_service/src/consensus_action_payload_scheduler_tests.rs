@@ -142,7 +142,53 @@ fn frozen_legacy_scheduler_originals_survive_both_consensus_envelopes() {
                 memory.used(),
                 paid.reserved_bytes() + unified.reserved_bytes()
             );
-            drop(unified);
+            let baseline = memory.used();
+            let before = work.bytes_remaining;
+            let foreign = MemoryBudget::new(maximum, 0).unwrap();
+            assert!(matches!(
+                convert_paid_catalog_runtime_intent_v1(
+                    &unified,
+                    &foreign,
+                    &mut work,
+                    &mut || false,
+                    maximum
+                ),
+                Err(RuntimeIntentConversionError::Decode(
+                    oasis7_proto::budgeted_cbor::DecodeError::Memory
+                ))
+            ));
+            assert_eq!(foreign.used(), 0);
+            assert_eq!(work.bytes_remaining, before);
+            let converted = convert_paid_catalog_runtime_intent_v1(
+                &unified,
+                &memory,
+                &mut work,
+                &mut || false,
+                maximum,
+            );
+            match &envelope.body {
+                ConsensusActionPayloadBody::RuntimeAction { .. } => {
+                    let converted = converted.unwrap();
+                    assert!(work.bytes_remaining < before);
+                    assert_eq!(memory.used(), baseline + converted.reserved_bytes());
+                    drop(unified);
+                    assert_eq!(memory.used(), retained + converted.reserved_bytes());
+                    assert!(converted.uses_budget(&memory));
+                    assert_eq!(converted.value(), &request);
+                }
+                ConsensusActionPayloadBody::WorldServiceIntent { .. } => {
+                    assert!(matches!(
+                        converted,
+                        Err(RuntimeIntentConversionError::Decode(
+                            oasis7_proto::budgeted_cbor::DecodeError::Invalid
+                        ))
+                    ));
+                    assert_eq!(work.bytes_remaining, before);
+                    assert_eq!(memory.used(), baseline);
+                    drop(unified);
+                }
+                _ => unreachable!(),
+            }
             assert_eq!(memory.used(), paid.reserved_bytes());
             let before = work.bytes_remaining;
             let typed =
