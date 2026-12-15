@@ -3,6 +3,8 @@ use super::*;
 use crate::world::paged_actions::tests::{quota, work};
 use oasis7_proto::memory_budget::MemoryBudget;
 use oasis7_wasm_abi::rule_plan::decode_rule_plan_v1;
+#[path = "activation_core_storage_tests.rs"]
+mod core_storage;
 #[path = "activation_evidence_fixture.rs"]
 mod fixture;
 use fixture::{Fixture, LIMITS, WASM, fixture, reference};
@@ -44,8 +46,12 @@ fn bounded(input: Evidence<'_>, limits: Limits, cancel: impl FnMut() -> bool) ->
     drop(ctx);
     // A paid validation error can itself own an admitted diagnostic.
     if let Ok(candidate) = &result {
+        assert!(candidate.core.uses_budget(&memory));
         assert!(candidate.plan.uses_budget(&memory));
-        assert_eq!(memory.used(), candidate.plan.reserved_bytes());
+        assert_eq!(
+            memory.used(),
+            candidate.plan.reserved_bytes() + candidate.core.reserved_bytes()
+        );
     } else if !matches!(&result, Err(StageError::PaidWorld { .. })) {
         assert_eq!(memory.used(), 0);
     }

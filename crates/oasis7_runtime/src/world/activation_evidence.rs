@@ -121,7 +121,7 @@ pub(super) struct Evidence<'a> {
 /// authorized artifact set, publication and finality at the same cut.
 #[derive(Debug)]
 pub(super) struct Candidate {
-    pub core: Core,
+    pub core: oasis7_proto::memory_budget::ReservedValue<Core>,
     pub activation_id: RuleHashV1,
     pub approved_hash: RuleHashV1,
     pub plan: oasis7_proto::memory_budget::ReservedValue<RulePlanV1>,
