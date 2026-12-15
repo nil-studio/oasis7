@@ -520,6 +520,48 @@ artifact_identity_hash = H("oasis7/module-artifact-identity/v1",
 2. 按原版本校验并投影模块变更。若解析出变更，按 [without_module_changes](../../../crates/oasis7_world_state/src/manifest.rs) 取应用清单，否则沿用原清单。沿用原清单哈希算法，核对同一发表事务的模块事件、`ManifestUpdated` 及 `Governance::Applied`。只有证明该转换对应本次升级，才以切换前及实际应用后的清单摘要核对 `base_manifest_hash` 和 `new_manifest_hash`。获批摘要与应用摘要可不同，即使相同也要复验治理授权。
 3. 按 `governance_receipt_ref` 的长度和摘要复核治理原件，确认其绑定同一提案及批准决定，排除依赖本次 activation_id 或包含块哈希的循环引用，并以适用 profile 的独立正式证明核对激活 core、包含位置和[生效边界](../design.md#runtime-activation-first-inclusion)。应用事件摘要、签名者列表与治理证书均不能补出缺失的激活证书。缺原件或不能证明三者关联时阻断新版本选取。上述目标不增设现行事件字段。
 
+<a id="activation-evidence-retention"></a>
+#### 受控历史中的激活原件与版本兼容（目标）
+
+本节限定 `controlled_single_authority` profile 2。沿用 [P2P 正式记录与持久证明](../../p2p/design-authority-profiles-and-controlled-takeover.md#des-p2p-formal-controlled-authority-v1)及上述激活字段。当前没有获准承载这组证据的持久版本。下列条件用于评审写入、读取和恢复能否一起支持某个版本，不授予执行权。
+
+**现有材料能证明什么**
+
+| 已有写入点 | 可按原版本核对的事实 | 仍需独立证明 |
+| --- | --- | --- |
+| [初始包](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/formal_initial.rs)和[冻结输入](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/formal_package.rs) | `Rules` 分别绑定初态或执行前的 Manifest、策略和发布安全策略。`Wasm` 绑定该侧注册表及工件引用 | 外部信任锚认可的初始执行版本、清单与激活依据。初始权威证书或 `activation_ref` 单独不能证明规则激活 |
+| 同一打包器生成的执行后继 | `Rules` 保留前后清单和策略及发布安全策略。`Wasm` 保留前后注册表和两侧工件引用并集。须按各侧快照分别复核注册、声明及实际字节 | 本位置包含的全部激活、原治理证书、计划及发布授权。工件出现在并集内不能证明某一侧已获准使用 |
+| [正式记录](../../../crates/oasis7_formal_protocol/src/controlled_authority/formal/record.rs)和[本地已发表文件](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/formal_writer_published.rs) | 记录承诺角色根。`governing_manifest_digest` 属于 Cognition。文件按位置提供候选与分离的提交证明 | 读者须验签并核对记录、前驱、权威和闭包。即使提交证明有效，仍须证明激活 core 属于该记录及该正式块 |
+
+**可支持的写入顺序**
+
+1. 提案时，治理方按获准的执行版本在完整 Manifest 中唯一承诺[计划正文或受保护引用](../wasm/wasm-interface.md#rule-plan-activation-binding)。保留原提案、提交基线、批准决定和原清单。检查投影后仍能独立取回相同承诺，不能从执行结果反推计划。
+2. 固定升级输入前，保留[治理证书](../../../crates/oasis7_agent_api/src/world_action/support.rs)原签名及其历史验签上下文。沿[现有候选校验](../../../crates/oasis7_runtime/src/world/activation_governance.rs)，`governance_receipt_ref` 对应完整证书的规范 CBOR，按长度和 SHA-256 验原件。原签名前像不变。仅有 Applied 中的高度、门槛和签名者不能重建证书。
+3. 准备包含升级的记录时，Runtime 依批准清单投影出预期应用摘要，连同前驱、适用高度、工件及治理引用固定 core。正式包必须能按原协议证明该位置包含哪些激活，或确实没有激活。无此约定的旧包不能以缺字段证明无升级。
+4. 执行前，受控写入者将该次执行依赖的原件或可验证引用随原决定冻结，按原协议满足双端持久条件。实际应用时对照紧邻切换的前态、批准上下文、事件和后态复验投影。多次切换须能逐次核对，不能用区间首尾代替中间前态。
+5. 提交后按适用协议取得独立包含证明，核对正式块、高度和同一 core 后才能接受 `finality_binding`。记录自身不承诺未来证明。相同位置的原证明与原材料须能共同恢复，不能事后改写记录根、补签治理证书或追加未受保护的旁证。
+
+正式协议须先明确认可的记录与角色版本组合、规范编码、每项原件的承诺路径，以及正式位置与块 ID、高度的可验证对应关系。不能靠尝试解码、文件名或 Tick 选择版本。读取前先限制对象数、长度及累计预算，分别核对正式包内容寻址和激活引用的摘要，不能混用两者。
+
+旧记录的角色布局和哈希不变。变更前须逐项确定生产者、读取者、恢复入口、受保护引用与兼容测试范围。本节不分配版本号、角色、字段或新的证明格式，也不推定 BFT 支持。
+
+<a id="activation-evidence-recovery"></a>
+#### 写入和恢复的配对验收（目标）
+
+按[原决定恢复](../design.md#runtime-controlled-candidate-recovery-receiver)和[历史向量](../design.md#runtime-activation-history-vectors)，以无故障提交作为对照。分别从本地已发表材料和受保护原件冷恢复，验证同一切点的记录 ID、角色根、激活链、计划摘要、nonce 和效果次数。以下是待实施的验收场景。
+
+| 变体或中断点 | 应验结果 |
+| --- | --- |
+| 以外部认可的初始记录为目标，区间无后继 | 仍验证初始证书、提交证明、世界、链、创世、角色根及初始规则依据。仅替换本地证明签名或缺初始规则依据时，不能取得计划 |
+| 新读者读旧包，或旧读者遇新版本 | 旧包沿原版本恢复原语义，不回填激活。跨版本接续必须另证授权边界和待生效历史。不能识别新版本的读者停止相关处理，禁止按旧布局降级解释 |
+| 将新旧角色混装、替换冻结包或只更新本地索引 | 即使单个对象的内容摘要正确，也须拒绝未获准的版本组合、与原决定不符的输入和缺失正式承诺的索引 |
+| 已声明需要计划，替换正文、删除治理签名、错配应用前态或移用其他块的证书 | 逐项拒绝。保留原身份与最后已验证切点，补齐原件后重新验证。不能改用当前工件或前版计划 |
+| 10 包含 A，12 生效，11 仅留旧清单 | 从独立初锚逐位置重放至目标，含无升级位置。保留 A 的包含依据，11 仍选旧版。12 须核对真实应用及连续前驱，不能将 11 的快照或缓存视为无待生效升级的证明 |
+| 12 同块包含并生效 | 冻结输入可用于暂存计算。共同证明须同时覆盖激活和执行，缺任一绑定不得发表结果。已提交事实不得回滚或重做 |
+| [写入者](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/formal_writer.rs)冻结后中断 | 先查询原决定。仅在缺完整候选、无已决定冲突且冻结闭包完备时按原身份隔离重建。已保存候选从 `candidate_saved` 续办，已有主端决定只补该决定的持久证明 |
+| `dual_qualified` 后未发表，或 `publication_saved` 后未确认 | 前者复验双端证明并安装原结果。后者回读原证明和结果。均不得再次执行、扣费或派发 |
+| 历史缺页、取消、累计预算耗尽或原件已被回收 | 停止依赖该区间的恢复，释放临时预留。原决定、待生效升级及保留历史所需材料按存储合同保护，不能因尚未生效而提前回收 |
+
 <a id="sr2-external-contract"></a>
 ### ExternalEffectReceiptV1 与 ExternalReceiptVerificationV1：目标单一字段 authority
 `ExternalEffectReceiptV1={schema_version:"ExternalEffectReceiptV1",scope:WorldScopeV1,receipt_id:Hash32,effect_intent_id:Id,request_hash:Hash32,parent_execution_receipt_id:Hash32,provider_id:Id,provider_key_epoch:U64,status:succeeded|failed,result_payload_hash:Hash32,request_payload_hash:Hash32,response_payload_hash:Hash32,provider_proof:ContentRefV1,canonical_inclusion?:{canonical_block_hash:Hash32,canonical_block_height:U64,journal_position:JournalPositionV1,receipts_root:Hash32,authority_snapshot_hash:Hash32,finality_proof:ContentRefV1}}`。
