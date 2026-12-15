@@ -267,20 +267,23 @@ pub(super) fn finalize_intents(world: &mut World, staged: StagedResults) -> Resu
     }
     for (mut result, runtime_action_id) in staged.results.into_iter().zip(staged.runtime_action_ids) {
         if let Some(id) = runtime_action_id {
-            let events: Vec<_> = world
-                .journal()
-                .events
-                .iter()
-                .filter(|event| event.caused_by == Some(CausedBy::Action(id)))
-                .collect();
-            if let Some(reason) = events.iter().find_map(|event| match &event.body {
-                WorldEventBody::Domain(DomainEvent::ActionRejected { action_id, reason })
-                    if *action_id == id =>
-                {
-                    Some(format!("{reason:?}"))
+            // Build the final receipt array directly in journal order.
+            let mut events = Vec::new();
+            let mut first_rejection = None;
+            for event in world.journal().events.iter() {
+                if event.caused_by != Some(CausedBy::Action(id)) {
+                    continue;
                 }
-                _ => None,
-            }) {
+                if first_rejection.is_none()
+                    && let WorldEventBody::Domain(DomainEvent::ActionRejected { action_id, reason }) =
+                        &event.body
+                    && *action_id == id
+                {
+                    first_rejection = Some(format!("{reason:?}"));
+                }
+                events.push(serde_json::to_value(event).map_err(|e| e.to_string())?);
+            }
+            if let Some(reason) = first_rejection {
                 result.rejected = Some(reason);
             }
             // No terminal evidence cannot be represented as a successful receipt.
@@ -289,8 +292,7 @@ pub(super) fn finalize_intents(world: &mut World, staged: StagedResults) -> Resu
                     "service gameplay execution produced no correlated event evidence".into(),
                 );
             }
-            result.receipt["events"] =
-                serde_json::to_value(events).map_err(|e| e.to_string())?;
+            result.receipt["events"] = serde_json::Value::Array(events);
         }
         world.record_world_service_result(result)?;
     }
