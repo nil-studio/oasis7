@@ -475,6 +475,48 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
             assert_eq!(memory.used(), maximum);
             drop(blocker);
             assert_eq!(memory.used(), baseline);
+
+            // Measure the last poll without hard-coding the decoder traversal.
+            // Cancel there with all 18 earlier requests and the source batch live.
+            let mut polls = 0usize;
+            let before = work.bytes_remaining;
+            let probe = convert_paid_catalog_runtime_intent_v1(
+                typed,
+                &memory,
+                &mut work,
+                &mut || {
+                    polls += 1;
+                    false
+                },
+                maximum,
+            )
+            .unwrap();
+            let spent = before - work.bytes_remaining;
+            assert!(polls > 0 && spent > 0);
+            assert_eq!(probe.value(), expected.as_ref());
+            drop(probe);
+            assert_eq!(memory.used(), baseline);
+
+            let mut seen = 0usize;
+            let before = work.bytes_remaining;
+            assert!(matches!(
+                convert_paid_catalog_runtime_intent_v1(
+                    typed,
+                    &memory,
+                    &mut work,
+                    &mut || {
+                        seen += 1;
+                        seen == polls
+                    },
+                    maximum
+                ),
+                Err(RuntimeIntentConversionError::Decode(
+                    oasis7_proto::budgeted_cbor::DecodeError::Cancelled
+                ))
+            ));
+            assert_eq!(seen, polls);
+            assert_eq!(before - work.bytes_remaining, spent);
+            assert_eq!(memory.used(), baseline);
         }
         let converted = convert_paid_catalog_runtime_intent_v1(
             typed,
