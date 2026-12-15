@@ -207,12 +207,9 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
         boundary.trace_id = format!("usage-process-boundary-{gas}");
         boundary.limits.max_gas = gas;
         let mut output = Sink::default();
-        let result = worker.call_to_audited_usage_v1(
-            &boundary,
-            &mut output,
-            &mut || false,
-            &mut |_, _| true,
-        );
+        let result =
+            worker
+                .call_to_audited_usage_v1(&boundary, &mut output, &mut || false, &mut |_, _| true);
         let failure = result.unwrap_err();
         assert!(failure.undelivered.is_none());
         match failure.cause {
@@ -347,7 +344,9 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
 
     // A different attempt cannot inherit the previous verified frame.
     let failed_vm = worker
-        .call_to_audited_usage_v1(&request(true), &mut refused, &mut || false, &mut |_, _| true)
+        .call_to_audited_usage_v1(&request(true), &mut refused, &mut || false, &mut |_, _| {
+            true
+        })
         .unwrap_err();
     assert!(matches!(failed_vm.cause, WorkerExecutionErrorV1::Vm(_)));
     assert!(failed_vm.undelivered.is_none());
