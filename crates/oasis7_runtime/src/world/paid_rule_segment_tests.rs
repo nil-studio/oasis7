@@ -51,6 +51,14 @@ fn check(
             records.iter().map(|r| r.logical.fuel).sum::<u64>()
         );
         assert_eq!(
+            used.input_bytes,
+            records.iter().map(|r| r.logical.input_bytes).sum::<u64>()
+        );
+        assert_eq!(
+            used.request_bytes,
+            records.iter().map(|r| r.logical.request_bytes).sum::<u64>()
+        );
+        assert_eq!(
             used.output_bytes,
             records.iter().map(|r| r.logical.output_bytes).sum::<u64>()
         );
