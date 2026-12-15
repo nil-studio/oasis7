@@ -9,7 +9,7 @@
 | 状态 | P0 账号接入合同已采用：网页推荐 Passkey、邮箱可选、多凭证与账号会话；P0 放量仍须满足 §6.2，P1 原生密钥保持未发布。合同采用不等于全部实现、部署或验收完成 |
 | 文档路径 | `doc/p2p/blockchain/hosted-public-join-key-based-onboarding.prd.md` |
 | 适用范围 | `hosted_public_join` 的玩家注册、登录、登录凭证、恢复与准入衔接 |
-| 历史问题基线 | `eng-cc/oasis7` 的 `main` 快照 `f69c8a666024fa564e52314965025b019fa42d4c`；核对日期 2026-10-13 |
+| 历史问题基线 | `nil-studio/oasis7` 的 `main` 快照 `f69c8a666024fa564e52314965025b019fa42d4c`；核对日期 2026-10-13 |
 | 需求标识 | 本专题使用 `PRD-KEYAUTH-001` 至 `PRD-KEYAUTH-012`，不占用未核验的 `PRD-P2P` 数字编号 |
 | 系统设计承接 | [配套系统设计](hosted-public-join-key-based-onboarding.design.md)；承接已采用的 P0 合同；实现候选和剩余验收边界见其 §18.4 |
 | 交付追溯 | Git、PR、实际 CI 与评审记录承载交付事实；Issue / Project 按需使用，本文不维护执行进度 |
@@ -570,12 +570,12 @@ P1 原生密钥仍属后续范围，不能由 P0 采用推断已发布；P0 源�
 | [W2] | FIDO Alliance：Passkeys | 同步与设备绑定凭证的差异、本地生物识别处理 |
 | [W3] | W3C WebAuthn Level 2 | 多凭证与恢复、签名计数及认证验证背景 |
 
-[R1]: https://github.com/eng-cc/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_account_identity.rs#L137-L215
-[R2]: https://github.com/eng-cc/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_account_store_backend.rs#L73-L108
-[R3]: https://github.com/eng-cc/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/doc/p2p/blockchain/hosted-public-join-managed-identity-custody.design.md
-[R4]: https://github.com/eng-cc/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7_viewer/software_safe_src/viewer_hosted_auth_state_module.js#L90-L178
-[R5]: https://github.com/eng-cc/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/doc/p2p/blockchain/hosted-public-join-managed-identity-custody.prd.md
-[R6]: https://github.com/eng-cc/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/skills/prd/SKILL.md
+[R1]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_account_identity.rs#L137-L215
+[R2]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_account_store_backend.rs#L73-L108
+[R3]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/doc/p2p/blockchain/hosted-public-join-managed-identity-custody.design.md
+[R4]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7_viewer/software_safe_src/viewer_hosted_auth_state_module.js#L90-L178
+[R5]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/doc/p2p/blockchain/hosted-public-join-managed-identity-custody.prd.md
+[R6]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/skills/prd/SKILL.md
 [W1]: https://www.w3.org/TR/webauthn-3/
 [W2]: https://fidoalliance.org/passkeys-2/
 [W3]: https://www.w3.org/TR/webauthn-2/

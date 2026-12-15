@@ -326,7 +326,7 @@ Replay 使用同一 reducer 和 typed buffer，但只能应用 canonical event�
 
 目标路径必须验证逻辑主键与当前 artifact/schema/activation binding，再把 target 与 binding digest 固定进 staged command、event、receipt、snapshot 和 replay input。升级必须产生按 execution height 可回放的 version-lineage record；restore/replay 使用历史 binding，不以当前 artifact 覆盖历史。任何不一致在 first effect 前拒绝，禁止 fallback 到另一个同 `module_id` 实例。
 
-具体入口解析、单实例兼容与双实例拒绝/隔离验证由 [实例命令设计](design.md#module-instance-command-design) 承接；实现与验收继续在 [#3555](https://github.com/eng-cc/oasis7/issues/3555) 独立跟进。文档补齐保留本能力的 `partial` 状态，不把原子发布、历史局部测试或汇总 Issue 关闭视为实例隔离已经完成。
+具体入口解析、单实例兼容与双实例拒绝/隔离验证由 [实例命令设计](design.md#module-instance-command-design) 承接；实现与验收继续在 [#3555](https://github.com/nil-studio/oasis7/issues/3555) 独立跟进。文档补齐保留本能力的 `partial` 状态，不把原子发布、历史局部测试或汇总 Issue 关闭视为实例隔离已经完成。
 
 ### 单一内部 execution pipeline
 
@@ -836,7 +836,7 @@ Site registration、location anchor、Agent location assignment、ownership/acce
 
 ### 合法退休、实例升级与共享内容的可恢复性
 
-以下补齐 [#4417](https://github.com/eng-cc/oasis7/issues/4417) 的独立验收边界，是应满足的合同；既有局部原子发布、普通 round-trip 或文档通过不等于这些实现已完成。存储、兼容与测试设计见[模块生命周期分册](module/module-lifecycle.md#module-retirement-and-shared-content)。
+以下补齐 [#4417](https://github.com/nil-studio/oasis7/issues/4417) 的独立验收边界，是应满足的合同；既有局部原子发布、普通 round-trip 或文档通过不等于这些实现已完成。存储、兼容与测试设计见[模块生命周期分册](module/module-lifecycle.md#module-retirement-and-shared-content)。
 
 - **合法退休仍可读**：通过真实安装形成 registry 的 inactive artifact，在没有任何 active instance 或 legacy active 引用时合法销毁，必须保留历史 registry、实例身份和原有审计，并使销毁后的 `snapshot/from_snapshot`、`save/load` 与 canonical CAS restart 得到一致可读结果。退休模块不能恢复执行；其他模块正常。不能删历史 registry、把所有缺 bytes 都视为退休，或等重启失败后才承认该已提交状态不完整。
 - **退休与损坏分开**：当前可执行集合、历史 registry 与可恢复的工件闭包是三种信息。只有受支持持久格式中可验证的退休事实，才允许对应历史记录缺少当前执行 bytes；active 引用或未退休记录缺 bytes 仍拒绝。保留中的历史 checkpoint/replay 所需 bytes 继续由既有保留合同管理，不能随当前 artifact 销毁一起误删。
@@ -854,13 +854,13 @@ Site registration、location anchor、Agent location assignment、ownership/acce
 <a id="gameplay-mode-identity-contract"></a>
 ### Gameplay mode 的统一判等
 
-补齐 [#4497](https://github.com/eng-cc/oasis7/issues/4497) 所承接的 mode 边界：manifest 原文及其 hash 保持不变，所有 mode 校验、active-slot 冲突检查、readiness 查询与恢复后投影使用同一派生 key `mode.trim()`；不额外做大小写或其他字符归一化。manifest 声明的空 key 拒绝，单 manifest 中派生 key 重复拒绝；查询保留现有空输入行为，不由此新增错误返回。同 kind 的 `sandbox` 与 ` sandbox ` 占用同一槽，不得双重激活，也不得出现激活成功却查询不到的覆盖。
+补齐 [#4497](https://github.com/nil-studio/oasis7/issues/4497) 所承接的 mode 边界：manifest 原文及其 hash 保持不变，所有 mode 校验、active-slot 冲突检查、readiness 查询与恢复后投影使用同一派生 key `mode.trim()`；不额外做大小写或其他字符归一化。manifest 声明的空 key 拒绝，单 manifest 中派生 key 重复拒绝；查询保留现有空输入行为，不由此新增错误返回。同 kind 的 `sandbox` 与 ` sandbox ` 占用同一槽，不得双重激活，也不得出现激活成功却查询不到的覆盖。
 
 这是现行合同的一致性目标，不声称当前所有消费者已经统一。register/activate/deactivate/upgrade 及 snapshot/replay 后以相同输入判定；旧合法原文字节可读，恢复不得静默改写 manifest、覆盖冲突或任选一个 active record。测试分别覆盖单条带空白的合法声明、单 manifest 重复、跨 manifest 同槽冲突、不同 kind 合法覆盖和恢复后的相同 readiness；设计接线见[派生 mode key](module/module-lifecycle.md#gameplay-mode-key-design)。
 
 ## 基础设施专业接受与事实边界
 
-本文保留所有既有 PRD-ID、SC、AC、专题/实现历史及 current/legacy/target 条款。本节承接产品基础设施结果，属于目标专业合同；文档采纳不改变 §工业执行矩阵的当前字段、不使 §ExecutionTransaction 的整体 partial 能力成为 proven，也不替代已执行证据。产品根 SC-8/9 与本文旧 SC-8/9 使用各自 path#fragment 身份，不能混用编号。批准阅读基线为 eng-cc/oasis7 的 f9d5a552d9af04c1b1398262808198a58e560230；后续相关输入须独立重审。
+本文保留所有既有 PRD-ID、SC、AC、专题/实现历史及 current/legacy/target 条款。本节承接产品基础设施结果，属于目标专业合同；文档采纳不改变 §工业执行矩阵的当前字段、不使 §ExecutionTransaction 的整体 partial 能力成为 proven，也不替代已执行证据。产品根 SC-8/9 与本文旧 SC-8/9 使用各自 path#fragment 身份，不能混用编号。批准阅读基线为 nil-studio/oasis7 的 f9d5a552d9af04c1b1398262808198a58e560230；后续相关输入须独立重审。
 
 <a id="runtime-deterministic-acceptance"></a>
 ### 确定性与原子拒绝的专业接受

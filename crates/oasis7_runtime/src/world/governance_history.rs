@@ -9,17 +9,17 @@ use std::io::{self, Write};
 #[path = "governance_history_tests.rs"]
 mod tests;
 
-const MAX_EVENTS: u128 = 65_536;
-const MAX_BYTES: usize = 64 * 1024 * 1024;
-type Cursor = (u64, u64);
+pub(super) const MAX_EVENTS: u128 = 65_536;
+pub(super) const MAX_BYTES: usize = 64 * 1024 * 1024;
+pub(super) type Cursor = (u64, u64);
 
-fn ordinal(cursor: Cursor) -> Result<u128, String> {
+pub(super) fn ordinal(cursor: Cursor) -> Result<u128, String> {
     if cursor.0 == u64::MAX || cursor.1 == 0 {
         return Err("governance history event cursor is invalid or saturated".into());
     }
     Ok(u128::from(cursor.0) * u128::from(u64::MAX) + u128::from(cursor.1 - 1))
 }
-fn advance(cursor: Cursor) -> Result<Cursor, String> {
+pub(super) fn advance(cursor: Cursor) -> Result<Cursor, String> {
     if cursor.1 == u64::MAX {
         Ok((
             cursor
@@ -47,7 +47,7 @@ fn previous(cursor: Cursor) -> Result<Cursor, String> {
 }
 
 // Counting serialization avoids allocating a second potentially large event.
-struct ByteBudget(usize, bool);
+pub(super) struct ByteBudget(pub(super) usize, pub(super) bool);
 impl Write for ByteBudget {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         self.0 = self.0.checked_sub(bytes.len()).ok_or_else(|| {

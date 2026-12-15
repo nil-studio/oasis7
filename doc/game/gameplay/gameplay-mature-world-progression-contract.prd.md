@@ -125,49 +125,49 @@ Viewer、pure API 与 Agent 的正式读入口必须表达同一 goal/source、�
 <a id="ac-prc-01"></a>
 ##### AC-PRC-01 同一目标、真实阻断与来源
 
-Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182；声明：[`REQ-WR-MW-002`](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002)；承接 [`AC-WR-MW-002`](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#ac-wr-mw-002)。
+Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182；声明：[`REQ-WR-MW-002`](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002)（承接 `AC-WR-MW-002`）。
 
 给定成熟世界一个有效生产目标及其真实 blocker，比较必须固定原目标的主体、材料/数量、适用范围与完成标准，消费原 goal authority 已接受且绑定 revision/digest 的准则与可复核当前来源，区分历史拒绝与现时条件。只有文本而无接受记录时为 goal_unresolved；模型、本次比较确认或省略原硬约束不能补成机器谓词。改变目标、消费账本或完成标准不能仍沿用旧结论；`goal_kind`、低耐久和文字标签不能替代因果。设计：[goal](../../world-runtime/runtime/production-recovery-comparison.design.md#production-recovery-goal)；方法：[01](../../testing/manual/production-recovery-comparison-acceptance.manual.md#production-recovery-01)。
 
 <a id="ac-prc-02"></a>
 ##### AC-PRC-02 实际候选与原动作能力
 
-Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182；声明：[`REQ-WR-MW-002`](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002)；承接 [`AC-WR-MW-002`](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#ac-wr-mw-002)。
+Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182；声明：[`REQ-WR-MW-002`](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002)（承接 `AC-WR-MW-002`）。
 
 正常缺料样例至少有两条来源完整、取舍不同且满足原目标的合法候选，各自映射到原 Action/专业 profile 与有序前置；可行、已知受阻、未知、未支持分开。世界有货不能跳过显式入厂，准备步骤可开始不表示后续排产已经准入；未支持的维护/迁移或同动作换标签不能凑数。设计：[candidates](../../world-runtime/runtime/production-recovery-comparison.design.md#production-recovery-candidates)；方法：[02](../../testing/manual/production-recovery-comparison-acceptance.manual.md#production-recovery-02)。
 
 <a id="ac-prc-03"></a>
 ##### AC-PRC-03 成本、阶段与保留价值守恒
 
-Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182；声明：[`REQ-WR-MW-002`](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002)；承接 [`AC-WR-MW-002`](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#ac-wr-mw-002)。
+Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182；声明：[`REQ-WR-MW-002`](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002)（承接 `AC-WR-MW-002`）。
 
 独立计算每条候选的阶段、逐资源/所有者/账本新增投入、沉没投入、旧工作占用与条件化可保留价值，并区分 planned/admissible/committed/actual。逐材料短缺、旧 WIP/在途/terminal 义务、byproduct 及未知成本不得互相抵销或补零；重建/改配方不自动退款、迁移、交付或复制稳定进度。设计：[costs](../../world-runtime/runtime/production-recovery-comparison.design.md#production-recovery-costs)；方法：[03](../../testing/manual/production-recovery-comparison-acceptance.manual.md#production-recovery-03)。
 
 <a id="ac-prc-04"></a>
 ##### AC-PRC-04 目标适配、独立路线与推荐取舍
 
-Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182；声明：[`REQ-WR-MW-002`](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002)；承接 [`AC-WR-MW-002`](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#ac-wr-mw-002)。
+Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182；声明：[`REQ-WR-MW-002`](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002)（承接 `AC-WR-MW-002`）。
 
 推荐必须解释服务原目标的理由、另一候选的真实取舍和改变推荐的条件；不以最低即时成本固定排序。替代产物/用途或新站点超出原接受准则时明确 needs_goal_change，须经原目标 authority 显式修改并绑定新 revision；未经变更不减少旧目标未满足量，本次比较不能代行修改。有独立路线或尚未穷尽相关来源时不得把外部依赖判为必需；受迫外部路线须给出真实约束、用途、原授权与重评条件。设计：[decision](../../world-runtime/runtime/production-recovery-comparison.design.md#production-recovery-decision)；方法：[04](../../testing/manual/production-recovery-comparison-acceptance.manual.md#production-recovery-04)。
 
 <a id="ac-prc-05"></a>
 ##### AC-PRC-05 只读、当前权限与原执行恢复
 
-Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182；声明：[`REQ-WR-MW-002`](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002)；承接 [`AC-WR-MW-002`](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#ac-wr-mw-002)。
+Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182；声明：[`REQ-WR-MW-002`](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002)（承接 `AC-WR-MW-002`）。
 
 预览、刷新、断线和重试不产生任何世界效果；失权或相关来源漂移撤回当前推荐，旧响应不覆盖新目标。真实动作只按原执行规则重验，过期比较不是新 World gate；原提交结果未知先恢复原请求，不能重发替代动作复制成本。保留原合法历史和未决义务，读权限不转化为执行权或他人私有来源访问权。设计：[execution](../../world-runtime/runtime/production-recovery-comparison.design.md#production-recovery-execution)；方法：[05](../../testing/manual/production-recovery-comparison-acceptance.manual.md#production-recovery-05)。
 
 <a id="ac-prc-06"></a>
 ##### AC-PRC-06 有限比较、缺失范围与停止条件
 
-Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182；声明：[`REQ-WR-MW-002`](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002)；承接 [`AC-WR-MW-002`](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#ac-wr-mw-002)。
+Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182；声明：[`REQ-WR-MW-002`](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002)（承接 `AC-WR-MW-002`）。
 
 一个正常两路线样例须在声明的有限预算内完整求值；超限、缺证、无读权或部分来源不得伪装为完整零成本、安全推荐或独立路径穷尽。等待必须给出原触发、复查和终止/重规划条件，不能无限刷新、隐式续期或自动继续旧计划。设计：[budget](../../world-runtime/runtime/production-recovery-comparison.design.md#production-recovery-budget)；方法：[06](../../testing/manual/production-recovery-comparison-acceptance.manual.md#production-recovery-06)。
 
 <a id="ac-prc-07"></a>
 ##### AC-PRC-07 正式入口一致与独立玩家判别
 
-Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182；声明：[`REQ-WR-MW-002`](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002)；承接 [`AC-WR-MW-002`](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#ac-wr-mw-002)。
+Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182；声明：[`REQ-WR-MW-002`](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002)（承接 `AC-WR-MW-002`）。
 
 Viewer、pure API 与 Agent 对同一允许披露范围给出同义比较，未接入与无权读取分别解释。独立评估者可不依赖推荐标签判断同目标可行路线、改目标方向、成本/保留价值与重查条件；实际执行另证明单次合法效果改变真实 blocker、按原目标完成标准判定结果，并保留下一项有意义选择。静态样例、源码证据与真实入口/玩家结果分别记录，不将比较本身算作生产、成长、机会授予或 readiness。设计：[consumers](../../world-runtime/runtime/production-recovery-comparison.design.md#production-recovery-consumers)；方法：[07](../../testing/manual/production-recovery-comparison-acceptance.manual.md#production-recovery-07)。
 
@@ -188,7 +188,7 @@ Viewer、pure API 与 Agent 对同一允许披露范围给出同义比较，未�
 - 如果继续玩只能得到更高产量、库存、吞吐或重复次数，而没有新的局部用途、恢复弹性、协调位置或选择空间，这条线应判定为 grind-only，而不是 mature-world lane 成立。
 - 如果专业化推荐缺少第一单交付预览，应标记 `specialization_delivery_preview_missing`，不得只用 `recovery_operator` / `conversion_specialist` / `regional_service_runner` 标签替代玩家侧收益说明。
 
-这条线与 `PRD-GAME-012` 的 early-retention gate 保持分离；历史短期 focus order 见 [历史实施与验收记录](https://github.com/eng-cc/oasis7/issues/1192#issuecomment-6162409697)：
+这条线与 `PRD-GAME-012` 的 early-retention gate 保持分离；历史短期 focus order 见 [历史实施与验收记录](https://github.com/nil-studio/oasis7/issues/1192#issuecomment-6162409697)：
 - `#165` 解决的是“首个持续能力之后如何继续有独立价值”，不是重新改写首个 10 分钟。
 - 只有当成熟世界下的小玩家样本能持续给出 `player leverage != world activity only` 的证据时，这条线才算正式成立。
 
@@ -276,7 +276,7 @@ Viewer、pure API 和 Agent 应使用同一需求、运输、用途与历史来�
 <a id="ac-mrc-01"></a>
 ##### AC-MRC-01 阶段、真实需求与身份
 
-Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce；声明：[REQ-WR-MW-001](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-001)；产品验收：[AC-WR-MW-001](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#ac-wr-mw-001)。
+Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce；声明：[REQ-WR-MW-001](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-001)（承接 `AC-WR-MW-001`）。
 
 给定同一明确地点的 A、B 与已接受用途，专题必须从原阶段证据、真实消费缺口、当前站点/身份和接受在前的 G 建立首单来源。库存数量、旧三批、目标文本、别名或 action 标签不能代替这些事实；要求新增生产的原目标不能用旧库存满足。缺专题来源不额外禁止原规则允许的普通动作。
 
@@ -285,7 +285,7 @@ Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce；声明：[REQ-WR-MW-00
 <a id="ac-mrc-02"></a>
 ##### AC-MRC-02 只读预览、有限承诺与成本
 
-Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce；声明：[REQ-WR-MW-001](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-001)；产品验收：[AC-WR-MW-001](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#ac-wr-mw-001)。
+Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce；声明：[REQ-WR-MW-001](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-001)（承接 `AC-WR-MW-001`）。
 
 预览应让玩家判断受益用途、供料来源、主要成本、无对价条件、原所有权变化及失败风险，并能选择供料、保留或退出。只有实际支持的直接执行入口可提交；预览和推荐不产生费用、占用或任何世界效果，未知验证/维护/运输条件不补为零。
 
@@ -294,7 +294,7 @@ Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce；声明：[REQ-WR-MW-00
 <a id="ac-mrc-03"></a>
 ##### AC-MRC-03 匹配交付与逐资源守恒
 
-Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce；声明：[REQ-WR-MW-001](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-001)；产品验收：[AC-WR-MW-001](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#ac-wr-mw-001)。
+Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce；声明：[REQ-WR-MW-001](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-001)（承接 `AC-WR-MW-001`）。
 
 原供料、在途、到达、价费与 G matching settlement 分层，实际匹配数量只减少 G 一次。A 剩余库存及旧投入保留，收料不自动产生下游终端结算、奖励或用途完成；G matched 后不再为 G 追加不可逆 sink，变化/到期时仍保留原运输结果与合法处置。
 
@@ -303,7 +303,7 @@ Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce；声明：[REQ-WR-MW-00
 <a id="ac-mrc-04"></a>
 ##### AC-MRC-04 独立用途、完整来源与原归因
 
-Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce；声明：[REQ-WR-MW-001](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-001)；产品验收：[AC-WR-MW-001](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#ac-wr-mw-001)。
+Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce；声明：[REQ-WR-MW-001](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-001)（承接 `AC-WR-MW-001`）。
 
 B 必须按当前有效的独立 U 显式启动原消费并完成原用途，不能由 G 满足自动续产。首版仅在起点零铁锭、唯一匹配收料与绑定输入消费、原 job 完成及完整相关 writer/待决覆盖均成立时证明这笔供料的用途。来源混入或缺证保持归因不确定；个人归属不随之后的 owner 或别名变化。
 
@@ -312,7 +312,7 @@ B 必须按当前有效的独立 U 显式启动原消费并完成原用途，不
 <a id="ac-mrc-05"></a>
 ##### AC-MRC-05 只读 checkpoint 与 anti-grind
 
-Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce；声明：[REQ-WR-MW-001](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-001)；产品验收：[AC-WR-MW-001](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#ac-wr-mw-001)。
+Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce；声明：[REQ-WR-MW-001](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-001)（承接 `AC-WR-MW-001`）。
 
 既有原事实支持的实际用途、首次/新增成长与重复工作分别判断。首次或新用途结论须有相应完整历史依据，缺记录不能补为零；换请求、目标或 Agent 标签与重复读取不能复制 checkpoint、重置反复循环或产生任何权益。已有三次 throughput_only/unclassified 的停止规则与认可 authority 保持有效。
 
@@ -321,7 +321,7 @@ Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce；声明：[REQ-WR-MW-00
 <a id="ac-mrc-06"></a>
 ##### AC-MRC-06 独立继续与真实回访方向
 
-Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce；声明：[REQ-WR-MW-001](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-001)；产品验收：[AC-WR-MW-001](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#ac-wr-mw-001)。
+Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce；声明：[REQ-WR-MW-001](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-001)（承接 `AC-WR-MW-001`）。
 
 回访只给至多三个有来源的实质方向，G 满足不续单，没有新需求不编造。正常例保留 A 原个人经营、持有或退出选择；完整生产可行性包括实际验证/维护/容量与费用，有限检索或缺证不能证明必须依附强组织。等待有触发、复查与终止边界。
 
@@ -330,7 +330,7 @@ Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce；声明：[REQ-WR-MW-00
 <a id="ac-mrc-07"></a>
 ##### AC-MRC-07 当前权限、未知结果与恢复
 
-Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce；声明：[REQ-WR-MW-001](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-001)；产品验收：[AC-WR-MW-001](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#ac-wr-mw-001)。
+Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce；声明：[REQ-WR-MW-001](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-001)（承接 `AC-WR-MW-001`）。
 
 供料和 U 各按原当前权限执行，私有目标按当前读权最小披露。失权、目标变化、用途失败与响应未知保留已经发生的交付、消耗和剩余义务；重连先查原请求，历史重放不重跑业务。迟到读取只能核实原窗口事实，不续期、补发效果或改写接受时归因。
 
@@ -339,7 +339,7 @@ Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce；声明：[REQ-WR-MW-00
 <a id="ac-mrc-08"></a>
 ##### AC-MRC-08 正式消费者与证据范围
 
-Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce；声明：[REQ-WR-MW-001](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-001)；产品验收：[AC-WR-MW-001](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#ac-wr-mw-001)。
+Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce；声明：[REQ-WR-MW-001](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-001)（承接 `AC-WR-MW-001`）。
 
 Viewer、pure API 与 Agent 对同一允许披露范围给出同义的需求、交付、用途、成长限制和下一步，旧静态文案不能补成权威事实。独立判别能区分正常用途、仅交付、来源混入和历史不足；静态检查、受控业务与真实玩家样例分层，未验证范围不升级成熟世界或发行结论。
 
@@ -450,7 +450,7 @@ Trace refs: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026；声明：[REQ-WR-MW-00
 <a id="ac-ro-02"></a>
 #### AC-RO-02 事实、权限与范围可读
 
-Trace refs: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026；声明：[REQ-WR-MW-004](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-004)；产品验收：[AC-WR-MW-004](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#ac-wr-mw-004)。
+Trace refs: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026；声明：[REQ-WR-MW-004](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-004)（承接 `AC-WR-MW-004`）。
 
 玩家能读到相称世界事实或可复核审核/治理决定，并能区分当前 `permission/authorization`、来源、地点/作用域、用途、开始时间、到期时间、复核/申诉边界；缺失、撤销或过期的权限/授权不得被推荐、预览或历史认可写成可结算认可。
 
@@ -459,7 +459,7 @@ Trace refs: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026；声明：[REQ-WR-MW-00
 <a id="ac-ro-03"></a>
 #### AC-RO-03 预览与待决不生效
 
-Trace refs: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026；声明：[REQ-WR-MW-004](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-004)；产品验收：[AC-WR-MW-004](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#ac-wr-mw-004)。
+Trace refs: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026；声明：[REQ-WR-MW-004](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-004)（承接 `AC-WR-MW-004`）。
 
 预览、邀请、推荐和资格不改变资格、容量、排队、优先级或其他世界状态；提交保持待决，有界 hold/排队明确不等于已分配，并给出阻塞原因与下一步。
 
@@ -468,7 +468,7 @@ Trace refs: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026；声明：[REQ-WR-MW-00
 <a id="ac-ro-04"></a>
 #### AC-RO-04 receipt 至多一次与竞争申领
 
-Trace refs: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026；声明：[REQ-WR-MW-004](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-004)；产品验收：[AC-WR-MW-004](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#ac-wr-mw-004)。
+Trace refs: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026；声明：[REQ-WR-MW-004](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-004)（承接 `AC-WR-MW-004`）。
 
 给定同一成熟世界作用域内一个只能分配一次的 scarce opportunity，以及两个 distinct 且当前 permission/authorization、资格与其他适用条件均有效的 eligible contenders；当两者提交、并发、重连或 retry 竞争该机会时，只有一个当前有效 receipt 可以产生一次可使用机会。获胜者之外的请求必须保持待决或原子拒绝/释放，说明冲突原因与独立下一步；不得产生第二次分配、隐藏优先级、隐藏 charge 或其他第二次世界效果。该规则也适用于 replay，但不改写 FI-002 专门 authority 下的 pioneer priority transfer 条件。
 
@@ -477,7 +477,7 @@ Trace refs: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026；声明：[REQ-WR-MW-00
 <a id="ac-ro-05"></a>
 #### AC-RO-05 结算前重验
 
-Trace refs: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026；声明：[REQ-WR-MW-004](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-004)；产品验收：[AC-WR-MW-004](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#ac-wr-mw-004)。
+Trace refs: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026；声明：[REQ-WR-MW-004](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-004)（承接 `AC-WR-MW-004`）。
 
 来源、作用域、当前 `permission/authorization`、资格、容量、期限或反滥用事实变化时，系统必须重新校验；若提交后权限/授权缺失、撤销或过期，旧 `pending` 必须失效并拒绝、释放或过期，不得产生 receipt 或世界效果，也不得继续保持可结算状态，且要给出原因与独立下一步。权限后来恢复时，必须再次重验当前权限与其他条件并显式新提交，不得自动重提；其他权限仍有效、仅因容量或资格变化的合法 `pending` 可按既有规则继续待决。不得自动续期、跨区域携带或使用历史认可补签。
 
@@ -486,7 +486,7 @@ Trace refs: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026；声明：[REQ-WR-MW-00
 <a id="ac-ro-06"></a>
 #### AC-RO-06 失效与恢复
 
-Trace refs: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026；声明：[REQ-WR-MW-004](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-004)；产品验收：[AC-WR-MW-004](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#ac-wr-mw-004)。
+Trace refs: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026；声明：[REQ-WR-MW-004](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-004)（承接 `AC-WR-MW-004`）。
 
 到期、拒绝、暂停、撤销或申诉结果保留历史，停止未来效果，并提供独立行动、补证、替代路线、repair/rebuild/pivot、恢复或复核下一步；失效认可不得封锁独立基线或静默重试。
 
@@ -495,7 +495,7 @@ Trace refs: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026；声明：[REQ-WR-MW-00
 <a id="ac-ro-07"></a>
 #### AC-RO-07 非转让与反滥用
 
-Trace refs: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026；声明：[REQ-WR-MW-004](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-004)；产品验收：[AC-WR-MW-004](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#ac-wr-mw-004)。
+Trace refs: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026；声明：[REQ-WR-MW-004](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-004)（承接 `AC-WR-MW-004`）。
 
 由本叶子 generic recognition 派生的认可/机会不能出售、出租、转让、拆分、叠加或代理/组织代持；[`FI-002 pioneer priority`](../../product/world-rules-core-gameplay/frontier-expansion-and-world-information-boundaries.prd.md#req-wr-fi-002) 在其专门 authority 下的可转让性及其原有资格、期限、范围和重验条件不被本 generic 规则改写。处置只使用预声明、可复核规则，未经审核的怀疑不直接惩罚，并反馈事实类别、当前效果、复核路径和再获资格条件。CR-003、FI-002、GR-001 的窄范围边界保持不变。
 
@@ -504,7 +504,7 @@ Trace refs: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026；声明：[REQ-WR-MW-00
 <a id="ac-ro-08"></a>
 #### AC-RO-08 证据闸门
 
-Trace refs: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026；声明：[REQ-WR-MW-004](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-004)；产品验收：[AC-WR-MW-004](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#ac-wr-mw-004)。
+Trace refs: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026；声明：[REQ-WR-MW-004](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-004)（承接 `AC-WR-MW-004`）。
 
 本叶子只定义可玩性和专业合同，不提供当前实现、fresh mature-world sample、跨角色对账或发行 readiness 证据。没有同一候选的 gameplay、runtime、Agent、Viewer、blockchain 与 QA 组合证据时，结论必须保持 `pending/unresolved`，不得公开声称认可/机会闭环已通过。
 
@@ -583,7 +583,7 @@ Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5；声明：[REQ-WR-MW-00
 <a id="ac-ea-01"></a>
 #### AC-EA-01 候选、窗口与覆盖完整
 
-Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5；声明：[REQ-WR-MW-005](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-005)；产品验收：[AC-WR-MW-005](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#ac-wr-mw-005)。
+Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5；声明：[REQ-WR-MW-005](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-005)（承接 `AC-WR-MW-005`）。
 
 给定固定候选、世界/分支、起止切点和资源/账本范围，审计必须证明初态、完整窗口写入、终态与所用规则来自同一组合。漏事件、未知 writer、混用 root/版本、仅有截断 journal 或缺覆盖水位时，不得报告范围完整；原发行索引不能替代这些身份。无关范围正常不能掩盖所审范围缺口。
 
@@ -592,7 +592,7 @@ Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5；声明：[REQ-WR-MW-00
 <a id="ac-ea-02"></a>
 #### AC-EA-02 非 levy 分账与资源变化可复算
 
-Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5；声明：[REQ-WR-MW-005](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-005)；产品验收：[AC-WR-MW-005](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#ac-wr-mw-005)。
+Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5；声明：[REQ-WR-MW-005](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-005)（承接 `AC-WR-MW-005`）。
 
 给定原生产、材料转移和独立 OC 账本，按原单位/所有者分别重算期初、形成、消耗、转移、损失及期末，并与实际状态相符。原真实非 levy 效果不可由 OC 报告代签；不同材料不能直接抵销，内部转移不能重复创造全域资源，待决或被占用量不能充当已结算自由余额。缺付款账户/配对写入不得补造完整扣费链。
 
@@ -601,7 +601,7 @@ Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5；声明：[REQ-WR-MW-00
 <a id="ac-ea-03"></a>
 #### AC-EA-03 关键变化和原指标具有准确含义
 
-Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5；声明：[REQ-WR-MW-005](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-005)；产品验收：[AC-WR-MW-005](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#ac-wr-mw-005)。
+Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5；声明：[REQ-WR-MW-005](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-005)（承接 `AC-WR-MW-005`）。
 
 正常样例须解释实际生产、材料转移、能力变化和政策前后经济结果；余额变化为零的原耐久/能力写入仍要说明。指标名称、公式、分母、适用窗口、取整/钳制与阈值来源可追溯，累计数、预测数、发行索引与窗口流量不混用。缺记录或零采样不能被读为“没有异常”，未执行的政策效果不能记作变化。
 
@@ -610,7 +610,7 @@ Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5；声明：[REQ-WR-MW-00
 <a id="ac-ea-04"></a>
 #### AC-EA-04 治理影响连接原授权与实际效果
 
-Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5；声明：[REQ-WR-MW-005](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-005)；产品验收：[AC-WR-MW-005](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#ac-wr-mw-005)。
+Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5；声明：[REQ-WR-MW-005](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-005)（承接 `AC-WR-MW-005`）。
 
 同一窗口中，原批准/授权、政策适用边界、实际发行/财库分发及受影响账本可相互核对；申请、原接受、已安排生效与真实效果分别报告。正常例和“获批未执行、执行被拒绝、治理来源缺失”的对照应得到不同解释，不按余额倒推授权、不把旧 helper 状态或局部执行推成更广的治理合法性，也不由审计触发再次执行。
 
@@ -619,7 +619,7 @@ Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5；声明：[REQ-WR-MW-00
 <a id="ac-ea-05"></a>
 #### AC-EA-05 缺证和异常不能由局部正常抵消
 
-Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5；声明：[REQ-WR-MW-005](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-005)；产品验收：[AC-WR-MW-005](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#ac-wr-mw-005)。
+Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5；声明：[REQ-WR-MW-005](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-005)（承接 `AC-WR-MW-005`）。
 
 来源缺失、冲突、过期、不适配及可定位的核算异常必须分别保留。OC 正常但材料异常、单节点/单专题/短时正常、应有的 epoch 记录缺失或只有生成文件等对照均不能得到完整通过；窄结论明确其资源、账本和窗口，不暗含未覆盖部分正常。阻断的是相应审计/claim 结论，不新增原游戏行为的限制或惩罚。
 
@@ -628,7 +628,7 @@ Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5；声明：[REQ-WR-MW-00
 <a id="ac-ea-06"></a>
 #### AC-EA-06 来源读取有界且服从当前读权
 
-Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5；声明：[REQ-WR-MW-005](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-005)；产品验收：[AC-WR-MW-005](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#ac-wr-mw-005)。
+Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5；声明：[REQ-WR-MW-005](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-005)（承接 `AC-WR-MW-005`）。
 
 给定正常预算、超限、来源分页及读权撤回的对照，所有读取和中间结果均受已声明预算与当前权限约束；超限或覆盖不完整时明确停止或按合法同窗口分段继续，不能截断成功、隐式全历史扫描或泄露隐藏主体。读取与解释不调用会产生新经济效果的业务动作。
 
@@ -637,7 +637,7 @@ Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5；声明：[REQ-WR-MW-00
 <a id="ac-ea-07"></a>
 #### AC-EA-07 补证与恢复保留原身份和缺口历史
 
-Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5；声明：[REQ-WR-MW-005](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-005)；产品验收：[AC-WR-MW-005](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#ac-wr-mw-005)。
+Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5；声明：[REQ-WR-MW-005](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-005)（承接 `AC-WR-MW-005`）。
 
 缺证、取消、重启或结果未知后，先恢复原核对及已知结果；补证只在原候选/窗口/范围下重核并关联旧缺口，撤回的读权仍有效。换候选或窗口必须区分为新的核对；原材料不可得则保留未核验，不能静默补零、覆写异常、重做原生产/转账/治理或产生新的 release verdict。
 
@@ -646,7 +646,7 @@ Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5；声明：[REQ-WR-MW-00
 <a id="ac-ea-08"></a>
 #### AC-EA-08 正式消费者保留证据层级与全域边界
 
-Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5；声明：[REQ-WR-MW-005](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-005)；产品验收：[AC-WR-MW-005](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#ac-wr-mw-005)。
+Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5；声明：[REQ-WR-MW-005](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-005)（承接 `AC-WR-MW-005`）。
 
 同一报告经正式读取/导出、QA 及适用解释入口消费时，身份、范围、事实、异常与下一步一致且可回到来源；receipt、UI 状态或文件生成不替代其真实采用证据。首版单窗口、受控输入、内部 API、单节点与局部指标结果分别说明，未取得适用的 S8/S9/S10、恢复、跨角色和公开 claim 组合证据时，不宣称 MW-005 完整审计、长期健康或发行通过。
 

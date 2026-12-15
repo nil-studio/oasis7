@@ -1,8 +1,8 @@
 # WASM SDK 兼容与 Wire 设计
 
 - 专业 owner：`wasm_platform_engineer`；状态：active professional authority（目标合同不等于已实现）。
-- 内容审读基线：`eng-cc/oasis7`，源提交 `9c41d57b4436f71f0cf9b481043d882cfdc551ed`；内容整理日期：2026-09-26。
-- SDK feature/codec 现状核查基线：`eng-cc/oasis7@e659ee8c6707547905e463a29e60ef910c62276a`，2026-10-12；仅静态核对源码与代表消费者，见[当前能力](#sdk-current-capabilities)。其他 SR2 目标与原证据范围保持不变。
+- 内容审读基线：`nil-studio/oasis7`，源提交 `9c41d57b4436f71f0cf9b481043d882cfdc551ed`；内容整理日期：2026-09-26。
+- SDK feature/codec 现状核查基线：`nil-studio/oasis7@e659ee8c6707547905e463a29e60ef910c62276a`，2026-10-12；仅静态核对源码与代表消费者，见[当前能力](#sdk-current-capabilities)。其他 SR2 目标与原证据范围保持不变。
 - 独立审读与实际实现/测试候选证据由该 task evidence 记录；此处不预报审读通过、runtime capability、发布或 full proof。下方既有条款仍有效；仅显式日期/历史基线条款按其证据范围解释。
 
 ## 1. 问题、目标与非目标
@@ -37,9 +37,9 @@ feature组织本身是专业机制，不独立新增玩家要求；历史manifes
 
 | 对象 | 当前状态 / 基线 | 目标 | 差距与证据边界 |
 | --- | --- | --- | --- |
-| SDK core | [Cargo default=[]](https://github.com/eng-cc/oasis7/blob/e659ee8c6707547905e463a29e60ef910c62276a/crates/oasis7_wasm_sdk/Cargo.toml#L7-L18)；[cfg_attr 与 alloc](https://github.com/eng-cc/oasis7/blob/e659ee8c6707547905e463a29e60ef910c62276a/crates/oasis7_wasm_sdk/src/lib.rs#L1-L6) 使非 test、未启用 std 的 core 使用 no_std+alloc | 保持默认 core 的可移植生命周期/导出 | 尚未在本轮执行 host 或 wasm32 check；core 支持不能代替 wire 支持 |
-| SDK wire feature | Cargo 的 wire 显式包含 std，serde 依赖也未关闭 default features；[m1_rule_move](https://github.com/eng-cc/oasis7/blob/e659ee8c6707547905e463a29e60ef910c62276a/crates/oasis7_builtin_wasm_modules/m1_rule_move/Cargo.toml#L13-L17) 按该组合消费 SDK | 实际 no_std 消费者需要时实现 no_std+alloc+wire，std 保留为显式宿主便利能力 | 当前是 std-backed wire；尚未识别被此差距阻断的实际消费者，不据此保证所有第三方需求 |
-| Codec helper | [encode_output](https://github.com/eng-cc/oasis7/blob/e659ee8c6707547905e463a29e60ef910c62276a/crates/oasis7_wasm_sdk/src/lib.rs#L206-L223) 返回 Vec 并 expect；decode_input/decode_action 返回 Result | 编码错误显式返回，调用点明确处理，保持 wire ABI | 固定 ModuleOutput 的序列化断言尚无已知失败输入；接口错误策略不一致不等于已证实 panic bug |
+| SDK core | [Cargo default=[]](https://github.com/nil-studio/oasis7/blob/e659ee8c6707547905e463a29e60ef910c62276a/crates/oasis7_wasm_sdk/Cargo.toml#L7-L18)；[cfg_attr 与 alloc](https://github.com/nil-studio/oasis7/blob/e659ee8c6707547905e463a29e60ef910c62276a/crates/oasis7_wasm_sdk/src/lib.rs#L1-L6) 使非 test、未启用 std 的 core 使用 no_std+alloc | 保持默认 core 的可移植生命周期/导出 | 尚未在本轮执行 host 或 wasm32 check；core 支持不能代替 wire 支持 |
+| SDK wire feature | Cargo 的 wire 显式包含 std，serde 依赖也未关闭 default features；[m1_rule_move](https://github.com/nil-studio/oasis7/blob/e659ee8c6707547905e463a29e60ef910c62276a/crates/oasis7_builtin_wasm_modules/m1_rule_move/Cargo.toml#L13-L17) 按该组合消费 SDK | 实际 no_std 消费者需要时实现 no_std+alloc+wire，std 保留为显式宿主便利能力 | 当前是 std-backed wire；尚未识别被此差距阻断的实际消费者，不据此保证所有第三方需求 |
+| Codec helper | [encode_output](https://github.com/nil-studio/oasis7/blob/e659ee8c6707547905e463a29e60ef910c62276a/crates/oasis7_wasm_sdk/src/lib.rs#L206-L223) 返回 Vec 并 expect；decode_input/decode_action 返回 Result | 编码错误显式返回，调用点明确处理，保持 wire ABI | 固定 ModuleOutput 的序列化断言尚无已知失败输入；接口错误策略不一致不等于已证实 panic bug |
 | wasm-1 foundation | 原有代码/契约保留，源commit见身份块 | 兼容consumer及精确target contracts | 原有tests为located，不是本次run |
 | receipt / migration / gate | interface仍声明target或partial | `sr2-sdk-contract` 与runtime authority相连 | 代码、full finality/provider/headed证明不在本任务 |
 | 文档与schema | 本文目标合同 | 语义/结构/anchors检查 | 文档通过不意味着runtime pass或SC9/DC5闭合 |

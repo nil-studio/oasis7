@@ -4,6 +4,7 @@ use super::tests::{
 };
 use super::*;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use ed25519_dalek::SigningKey;
 use oasis7_agent_api::{
     game::{GoalContentV1, TaskContextIdentityV1},
     world_cognition::RuntimeCognitionBaseBindingV1,
@@ -18,9 +19,100 @@ use oasis7_client_api::{
         SchedulerIntentV1, SchedulerOperationV1, TaskSchedulerIntentV1, WorldServicePayloadV1,
     },
 };
-use oasis7_client_storage::operation_store::{ClientStateKind, ClientStateV1};
+use oasis7_client_storage::{
+    identity_store::{ExecutorControlStore, IdentityStore, OwnerControlStore},
+    operation_store::{ClientStateKind, ClientStateV1},
+};
 use serde_json::json;
-use std::{net::TcpListener, sync::mpsc, thread};
+use std::{
+    net::TcpListener,
+    sync::{OnceLock, mpsc},
+    thread,
+};
+
+pub(super) struct CachedSelfVaultTemplate {
+    pub(super) seal_bytes: Vec<u8>,
+    pub(super) orchestration_files: Vec<(String, Vec<u8>)>,
+    pub(super) identity_files: Vec<(String, Vec<u8>)>,
+    pub(super) executor_files: Vec<(String, Vec<u8>)>,
+    pub(super) identity_pk: String,
+    pub(super) executor_seed: [u8; 32],
+    pub(super) executor_pk: String,
+}
+
+fn read_cached_vault_files(dir_path: &Path) -> Vec<(String, Vec<u8>)> {
+    let dir = private_storage::open_root(dir_path).unwrap();
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(dir_path).unwrap() {
+        let entry = entry.unwrap();
+        if entry.file_type().unwrap().is_file() {
+            let name = entry.file_name().into_string().unwrap();
+            let bytes = private_storage::read_private(&dir, &name, 65536).unwrap();
+            files.push((name, bytes));
+        }
+    }
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    files
+}
+
+pub(super) fn publish_cached_vault_files(dir_path: &Path, files: &[(String, Vec<u8>)]) {
+    let dir = private_storage::open_root(dir_path).unwrap();
+    for (name, bytes) in files {
+        assert!(private_storage::publish_immutable(&dir, name, bytes).unwrap());
+    }
+}
+
+pub(super) fn cached_self_vault_template() -> &'static CachedSelfVaultTemplate {
+    static TEMPLATE: OnceLock<CachedSelfVaultTemplate> = OnceLock::new();
+    TEMPLATE.get_or_init(|| {
+        let seed_root = super::tests::temp_state_dir("vault-template");
+        let seal = machine_seal::load_or_create(&seed_root.0).unwrap();
+        let root_dir = private_storage::open_root(&seed_root.0).unwrap();
+        let seal_bytes =
+            private_storage::read_private(&root_dir, machine_seal::SEAL_FILE_NAME, 128).unwrap();
+
+        let orch_path = seed_root.0.join("orchestration");
+        let id_path = seed_root.0.join("identity");
+        let exec_path = seed_root.0.join("executor");
+
+        let orch = OwnerControlStore::create(&orch_path, seal.as_bytes()).unwrap();
+        orch.put_original(
+            cold_entry::SCOPE,
+            cold_entry::PLAN,
+            "registered-account",
+            &"acc-self-1".to_owned(),
+        )
+        .unwrap();
+        drop(orch);
+
+        let id_store = IdentityStore::create(&id_path, seal.as_bytes()).unwrap();
+        let identity_pk = hex::encode(
+            SigningKey::from_bytes(id_store.login_seed())
+                .verifying_key()
+                .to_bytes(),
+        );
+        drop(id_store);
+
+        let exec_store = ExecutorControlStore::create(&exec_path, seal.as_bytes()).unwrap();
+        let executor_seed = *exec_store.executor_seed();
+        let executor_pk = hex::encode(
+            SigningKey::from_bytes(&executor_seed)
+                .verifying_key()
+                .to_bytes(),
+        );
+        drop(exec_store);
+
+        CachedSelfVaultTemplate {
+            seal_bytes,
+            orchestration_files: read_cached_vault_files(&orch_path),
+            identity_files: read_cached_vault_files(&id_path),
+            executor_files: read_cached_vault_files(&exec_path),
+            identity_pk,
+            executor_seed,
+            executor_pk,
+        }
+    })
+}
 
 #[test]
 fn self_goal_blocks_when_committed_prefix_context_ready_has_no_settled_action_or_outcome() {

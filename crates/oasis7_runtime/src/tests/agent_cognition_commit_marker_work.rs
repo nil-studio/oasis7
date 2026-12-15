@@ -140,16 +140,47 @@ fn paid_commit_marker_matches_native_preimages_and_first_refusal() {
     ));
 }
 
+fn cached_paid_committed_receipt_world() -> (World, crate::WorldCommitRecordV1) {
+    use std::sync::{Mutex, OnceLock};
+    static BASELINE: OnceLock<Mutex<(World, crate::WorldCommitRecordV1)>> = OnceLock::new();
+    BASELINE
+        .get_or_init(|| {
+            let mut world = World::new();
+            let decision = envelope(&world);
+            let response = response_artifact_for_envelope(&decision);
+            let prepared = world
+                .prepare_cognition_envelope(decision, Some(response))
+                .unwrap();
+            let committed = world
+                .finalize_cognition_commit(&prepared.commit_id)
+                .unwrap();
+            Mutex::new((world, committed))
+        })
+        .lock()
+        .expect("lock cached paid committed receipt baseline")
+        .clone()
+}
+
 #[test]
 fn paid_cold_receipt_membership_uses_native_markers_and_exact_signed_pairs() {
-    let mut world = World::new();
-    let decision = envelope(&world);
-    let response = response_artifact_for_envelope(&decision);
-    let prepared = world
-        .prepare_cognition_envelope(decision, Some(response))
-        .unwrap();
-    let committed = world
-        .finalize_cognition_commit(&prepared.commit_id)
-        .unwrap();
-    world.assert_paid_committed_receipt_cases_for_test(&committed);
+    let (world, committed) = cached_paid_committed_receipt_world();
+    world.assert_paid_committed_receipt_exact_pair_for_test(&committed);
+}
+
+#[test]
+fn paid_cold_receipt_membership_rejects_wrong_digest_registry_entry() {
+    let (world, committed) = cached_paid_committed_receipt_world();
+    world.assert_paid_committed_receipt_wrong_digest_for_test(&committed);
+}
+
+#[test]
+fn paid_cold_receipt_membership_rejects_invalid_unmatched_marker() {
+    let (world, committed) = cached_paid_committed_receipt_world();
+    world.assert_paid_committed_receipt_unmatched_marker_for_test(&committed);
+}
+
+#[test]
+fn paid_cold_receipt_membership_rejects_invalid_receipt_before_marker() {
+    let (world, committed) = cached_paid_committed_receipt_world();
+    world.assert_paid_committed_receipt_invalid_receipt_before_marker_for_test(&committed);
 }

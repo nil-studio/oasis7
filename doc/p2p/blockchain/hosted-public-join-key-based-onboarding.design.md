@@ -9,7 +9,7 @@
 | 产品输入版本 | 以同一 Git / PR 版本的配对 PRD 为准；不把旧附件摘要当作后续变更的放行凭据 |
 | 系统设计路径 | `doc/p2p/blockchain/hosted-public-join-key-based-onboarding.design.md` |
 | 产品归属 | 玩家接入与发行；系统合同归属 hosted identity / player-session 专业域 |
-| 历史代码核对基线 | `eng-cc/oasis7`，`main` 提交 `f69c8a666024fa564e52314965025b019fa42d4c`，2026-10-13 读取；同 PR 实现候选的实际路由见 §11.2 |
+| 历史代码核对基线 | `nil-studio/oasis7`，`main` 提交 `f69c8a666024fa564e52314965025b019fa42d4c`，2026-10-13 读取；同 PR 实现候选的实际路由见 §11.2 |
 | 承接需求 | `PRD-KEYAUTH-001`～`012`、`AC-01`～`16`、`NFR-01`～`12` |
 | 设计主责角色 | `producer_system_designer`；实现由 identity / runtime / viewer 工程职责共同承接，未虚构人员分派 |
 | 适用阶段 | P0：受控 hosted Web 邀请测试闭环；P1：受保护原生客户端登录密钥 |
@@ -887,13 +887,13 @@ P0 代码候选已有 SQLite 事务、标准 WebAuthn、可选邮箱与恢复、
 | W8 | OWASP CSRF Prevention Cheat Sheet | Origin、CSRF token 与跨站请求约束 |
 | W9 | RFC 9106 | Argon2id 密码派生背景；本文参数为设计建议 |
 | W10 | libsodium XChaCha20-Poly1305 文档 | 认证加密与附加数据机制 |
-[R1]: https://github.com/eng-cc/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_account_identity.rs
-[R2]: https://github.com/eng-cc/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_account_store_backend.rs
-[R3]: https://github.com/eng-cc/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_player_session.rs
-[R4]: https://github.com/eng-cc/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7/src/viewer/runtime_live/session_policy.rs
-[R5]: https://github.com/eng-cc/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7_viewer/software_safe_src/viewer_hosted_auth_state_module.js
-[R6]: https://github.com/eng-cc/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/doc/product/player-entry-distribution/prd.md
-[R7]: https://github.com/eng-cc/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/doc/p2p/blockchain/hosted-public-join-managed-identity-custody.design.md
+[R1]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_account_identity.rs
+[R2]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_account_store_backend.rs
+[R3]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_player_session.rs
+[R4]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7/src/viewer/runtime_live/session_policy.rs
+[R5]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7_viewer/software_safe_src/viewer_hosted_auth_state_module.js
+[R6]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/doc/product/player-entry-distribution/prd.md
+[R7]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/doc/p2p/blockchain/hosted-public-join-managed-identity-custody.design.md
 [W1]: https://www.w3.org/TR/webauthn-3/
 [W2]: https://docs.rs/webauthn-rs/0.5.5/webauthn_rs/struct.Webauthn.html
 [W3]: https://docs.rs/crate/webauthn-rs/0.5.5/features

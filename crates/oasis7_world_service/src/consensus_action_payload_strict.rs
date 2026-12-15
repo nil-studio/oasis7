@@ -125,6 +125,53 @@ pub fn decode_paid_consensus_catalog_v1(
     )
 }
 
+/// Dark #8337: qualify an ordered batch without switching ingress. The caller
+/// retains the input storage. The outer reservation covers the entire output
+/// vector backing, and each element keeps its own conservative root charge
+/// so nested intent conversion can borrow it directly. No execution authority.
+pub fn decode_paid_consensus_batch_v1(
+    inputs: &[ReservedValue<Vec<u8>>],
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    maximum_per_root: usize,
+) -> DecodeResult<ReservedValue<Vec<PaidValue<ConsensusActionPayloadEnvelope>>>> {
+    use oasis7_proto::memory_budget::MemoryClass;
+    if cancelled() {
+        return Err(DecodeError::Cancelled);
+    }
+    let count = u64::try_from(inputs.len()).map_err(|_| DecodeError::Work)?;
+    work.visits_remaining = work
+        .visits_remaining
+        .checked_sub(count)
+        .ok_or(DecodeError::Work)?;
+    let bytes = inputs
+        .len()
+        .checked_mul(std::mem::size_of::<PaidValue<ConsensusActionPayloadEnvelope>>())
+        .ok_or(DecodeError::Memory)?;
+    let backing = memory
+        .reserve(bytes, MemoryClass::Ordinary)
+        .map_err(DecodeError::Pool)?;
+    // Declared after backing so errors drop every completed root before refund.
+    let mut values = Vec::new();
+    values
+        .try_reserve_exact(inputs.len())
+        .map_err(|_| DecodeError::Memory)?;
+    if values.capacity() != inputs.len() {
+        return Err(DecodeError::Memory);
+    }
+    for raw in inputs {
+        values.push(decode_paid_consensus_catalog_v1(
+            raw,
+            memory,
+            work,
+            cancelled,
+            maximum_per_root,
+        )?);
+    }
+    Ok(backing.retain(values))
+}
+
 /// Decode a complete concrete RuntimeAction envelope, retaining the original
 /// allocation's same-pool owner throughout the full canonical comparison.
 /// Side DTOs are rejected until their complete typed roots are available.

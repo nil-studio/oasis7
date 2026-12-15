@@ -19,14 +19,19 @@ use fixture::{Directory, logical, physical};
 mod noop_cancel;
 #[test]
 fn numeric_maps_keep_original_key_value_types_and_absence_after_reopen() {
+    exercise_numeric_maps_reopen(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn numeric_maps_keep_original_key_value_types_and_absence_after_reopen_zstd() {
+    exercise_numeric_maps_reopen(&[PageCompression::Zstd]);
+}
+
+fn exercise_numeric_maps_reopen(compressions: &[PageCompression]) {
     use WorldNumberMapFieldV1 as Field;
     use WorldNumberMapKeyRefV1 as Key;
     use WorldNumberV1 as Number;
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
     for &compression in compressions {
         let dir = Directory::new();
         let path = dir.0.join("pages");

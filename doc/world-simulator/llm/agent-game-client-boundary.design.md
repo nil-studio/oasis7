@@ -2,9 +2,9 @@
 
 - 状态：目标合同；本设计不声明代码迁移、真实 Runtime 支持或部署验收已完成。
 - Owner role：`agent_engineer`；协作：`runtime_engineer`、`viewer_engineer`、`qa_engineer`、`producer_system_designer`。
-- 审读基线：`eng-cc/oasis7@d6f6ff3d10f0f2990bf17a111d55c7b36ebf0a5d`；2026-10-15。当前/目标/差距见 §3；后续候选另记录实际源码与环境。
+- 审读基线：`nil-studio/oasis7@d6f6ff3d10f0f2990bf17a111d55c7b36ebf0a5d`；2026-10-15。当前/目标/差距见 §3；后续候选另记录实际源码与环境。
 - 产品主责：[Agent/provider 体验连续性](../../product/agents-world-simulation/provider-agent-experience-continuity.prd.md#first-party-agent-client)；[配对体验设计](../../product/agents-world-simulation/provider-agent-experience-continuity.design.md)。
-- 系统入口：[LLM / external runtime](README.md)。实际实施与验证：[Issue #4726](https://github.com/eng-cc/oasis7/issues/4726)。
+- 系统入口：[LLM / external runtime](README.md)。实际实施与验证：[Issue #4726](https://github.com/nil-studio/oasis7/issues/4726)。
 
 ## 1. 问题、目标与非目标
 
@@ -46,7 +46,7 @@
 | --- | --- | --- |
 | Harness | [`oasis7_agent_harness`](../../../crates/oasis7_agent_harness/src/lib.rs) 已导出 actor、TurnEngine、记忆/continuation 与 ModelProvider；[`Cargo.toml`](../../../crates/oasis7_agent_harness/Cargo.toml) 不依赖主应用 | 保留算法，把仍在应用内的模型/prompt/策略接线移为客户端实现；crate 存在不等于路径统一 |
 | 内置接线 | [`agent_harness_adapter`](../../../crates/oasis7_runtime_host/src/agent_execution/agent_harness_adapter.rs)、[`llm_agent`](../../../crates/oasis7_runtime_host/src/agent_execution/llm_agent.rs)、[`llm_sidecar`](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/llm_sidecar.rs) 仍使用 simulator/runtime 类型 | 按权威拆分，客户端只消费合法投影；不能整体搬走 World 权威或以 shadow kernel 补观察 |
-| 普通客户端 | [`client.rs`](https://github.com/eng-cc/oasis7/blob/d6f6ff3d10f0f2990bf17a111d55c7b36ebf0a5d/crates/oasis7/src/bin/oasis7_game_client/client.rs)、[`client_build.rs`](https://github.com/eng-cc/oasis7/blob/d6f6ff3d10f0f2990bf17a111d55c7b36ebf0a5d/crates/oasis7/src/bin/oasis7_game_client/client_build.rs) 已实现签名、报价和原操作恢复，但 import 主 crate 的 runtime/world_service/private_goal_store | 抽轻量客户端与必要公共合同，CLI 变薄；仅换目录而保留反向依赖不算完成 |
+| 普通客户端 | [`client.rs`](https://github.com/nil-studio/oasis7/blob/d6f6ff3d10f0f2990bf17a111d55c7b36ebf0a5d/crates/oasis7/src/bin/oasis7_game_client/client.rs)、[`client_build.rs`](https://github.com/nil-studio/oasis7/blob/d6f6ff3d10f0f2990bf17a111d55c7b36ebf0a5d/crates/oasis7/src/bin/oasis7_game_client/client_build.rs) 已实现签名、报价和原操作恢复，但 import 主 crate 的 runtime/world_service/private_goal_store | 抽轻量客户端与必要公共合同，CLI 变薄；仅换目录而保留反向依赖不算完成 |
 | 外部能力 | [`oasis7-play`](../../../skills/oasis7-play/SKILL.md) 是 prepared-world 普通签名客户端 profile，覆盖移动、转运、内置建厂/配方和原结果查询 | 不等于完整 Game HTTP 写目录、冷进入、通用模块或两个真实 Runtime 全首局已交付 |
 | 权威接缝 | [`RuntimeAuthority`](../../../crates/oasis7_agent_harness/src/authority.rs) 要求宿主验证 lease/receipt/continuation；[`共享 API`](../../../crates/oasis7_agent_api/src/lib.rs) 只承载提案和投影 | 以受信客户端适配供给已验证读模型，不能让客户端自签世界最终性或创建执行许可 |
 
@@ -315,7 +315,7 @@ Trace refs: O7-REQ-aad7b341-83b1-4402-8ebc-8540db36ccfb；O7-REQ-a27895ed-2ca4-4
 
 ## 11. 验证设计与可追溯性
 
-AGC 是本设计的**计划场景 ID**，并非已有测试名称或通过报告。实现复用真实测试入口，补齐能检出反例的回归；具体候选、命令、非零执行数量、环境与原始结果放在 [#4726](https://github.com/eng-cc/oasis7/issues/4726)及实现 PR。规范检查不证明运行正确。
+AGC 是本设计的**计划场景 ID**，并非已有测试名称或通过报告。实现复用真实测试入口，补齐能检出反例的回归；具体候选、命令、非零执行数量、环境与原始结果放在 [#4726](https://github.com/nil-studio/oasis7/issues/4726)及实现 PR。规范检查不证明运行正确。
 
 验证资料按职责引用：[总测试手册](../../../testing-manual.md)约束固定候选、环境与分层执行；[外部合同手册](../../testing/manual/external-agent-runtime-contract-validation.manual.md)拥有下表具名的 API、任务、围栏与恢复场景；[独立实玩手册](../../testing/manual/agent-runtime-self-playtest.manual.md)拥有真实试玩、预算与隔离方法。每行只链接一个主验证入口；同手册中的补充场景和跨手册方法仍按正文明确组合执行，不减少验证义务。
 

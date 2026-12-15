@@ -30,7 +30,7 @@ use oasis7_client_api::{
     },
 };
 use oasis7_client_storage::{
-    identity_store::{ExecutorControlStore, IdentityStore, OwnerControlStore},
+    identity_store::{IdentityStore, OwnerControlStore},
     operation_store::{ClientStateKind, ClientStateV1},
 };
 use oasis7_proto::viewer::{CanonicalAgentChatAuthorityV1, CanonicalAgentOwnerFenceV1};
@@ -50,7 +50,7 @@ impl Drop for TempRoot {
     }
 }
 
-fn temp_state_dir(tag: &str) -> TempRoot {
+pub(super) fn temp_state_dir(tag: &str) -> TempRoot {
     let mut nonce = [0u8; 16];
     getrandom::fill(&mut nonce).unwrap();
     TempRoot(
@@ -185,7 +185,17 @@ pub(super) fn seed_self_owned_dir(
     with_login_cookie: bool,
 ) -> SeededSelfDir {
     let root = temp_state_dir(tag);
-    let seal = machine_seal::load_or_create(&root.0).unwrap();
+    let template = super::guard_tests::cached_self_vault_template();
+    let root_dir = private_storage::open_root(&root.0).unwrap();
+    assert!(
+        private_storage::publish_immutable(
+            &root_dir,
+            machine_seal::SEAL_FILE_NAME,
+            &template.seal_bytes,
+        )
+        .unwrap()
+    );
+    let seal = machine_seal::load_existing(&root.0).unwrap();
     let (service_private_hex, service_pk) = service_key_pair();
     let pin = TrustPinV1 {
         endpoint: endpoint.to_owned(),
@@ -199,7 +209,6 @@ pub(super) fn seed_self_owned_dir(
         },
         world_service_public_key: service_pk.clone(),
     };
-    let root_dir = private_storage::open_root(&root.0).unwrap();
     private_storage::publish_immutable(
         &root_dir,
         TRUST_PIN_FILE,
@@ -214,41 +223,28 @@ pub(super) fn seed_self_owned_dir(
     let operations_dir = root.0.join("operations");
     let exports_dir = root.0.join("exports");
 
-    let orch = OwnerControlStore::create(&orchestration_dir, seal.as_bytes()).unwrap();
-    let id_store = IdentityStore::create(&identity_dir, seal.as_bytes()).unwrap();
+    super::guard_tests::publish_cached_vault_files(
+        &orchestration_dir,
+        &template.orchestration_files,
+    );
+    super::guard_tests::publish_cached_vault_files(&identity_dir, &template.identity_files);
+    super::guard_tests::publish_cached_vault_files(&executor_dir, &template.executor_files);
     let owner_store = OwnerControlStore::create(&owner_dir, seal.as_bytes()).unwrap();
-    let exec_store = ExecutorControlStore::create(&executor_dir, seal.as_bytes()).unwrap();
     private_storage::open_root(&operations_dir).unwrap();
     private_storage::open_root(&exports_dir).unwrap();
 
-    let identity_pk = hex::encode(
-        SigningKey::from_bytes(id_store.login_seed())
-            .verifying_key()
-            .to_bytes(),
-    );
+    let identity_pk = template.identity_pk.clone();
     let owner_pk = hex::encode(
         SigningKey::from_bytes(owner_store.owner_seed())
             .verifying_key()
             .to_bytes(),
     );
-    let executor_seed = *exec_store.executor_seed();
-    let executor_pk = hex::encode(
-        SigningKey::from_bytes(&executor_seed)
-            .verifying_key()
-            .to_bytes(),
-    );
+    let executor_seed = template.executor_seed;
+    let executor_pk = template.executor_pk.clone();
 
     let account_id = "acc-self-1".to_owned();
     let participant_op = cold_entry::random_operation().unwrap();
     let login_op = cold_entry::random_operation().unwrap();
-
-    orch.put_original(
-        cold_entry::SCOPE,
-        cold_entry::PLAN,
-        "registered-account",
-        &account_id,
-    )
-    .unwrap();
 
     let id_scope = blake3::hash(
         serde_json::to_string(&(
@@ -263,7 +259,8 @@ pub(super) fn seed_self_owned_dir(
     .to_hex()
     .to_string();
     if with_login_cookie {
-        id_store
+        IdentityStore::open(&identity_dir, seal.as_bytes())
+            .unwrap()
             .put_original(
                 &id_scope,
                 &login_op,

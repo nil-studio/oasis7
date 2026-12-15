@@ -50,7 +50,7 @@ Game Task 创建复用既有签名 World Service submit/lookup 与 Runtime 共�
 <a id="当前实施候选原生任务执行链"></a>
 ### 已实施切片：原生任务执行链
 
-原生 executor 控制、完整私有 Context 捕获、task-fenced 行动及原结果恢复的交付过程见 [历史实施与验收记录](https://github.com/eng-cc/oasis7/pull/4628#issuecomment-6162407180)；实际模型候选、失败和清理边界见[原生执行证据](../../testing/evidence/external-task-native-execution-2026-10-12/README.md)。本节维护支持范围，不代表部署或完整产品验收。
+原生 executor 控制、完整私有 Context 捕获、task-fenced 行动及原结果恢复的交付过程见 [历史实施与验收记录](https://github.com/nil-studio/oasis7/pull/4628#issuecomment-6162407180)；实际模型候选、失败和清理边界见[原生执行证据](../../testing/evidence/external-task-native-execution-2026-10-12/README.md)。本节维护支持范围，不代表部署或完整产品验收。
 
 Owner 使用 `game_executor_control/v1` 签署 `GameExecutorControlV1`，经原 `/v1/world/submit` 提交 Bind/替换/Stop。Bind 必须指向真实当前 delegation，推进 task revision 与 executor epoch，使任务 Active；Stop 推进 fence、清空 binding 并 Suspended。目标发布推进目标/task revision，保留现有 executor binding。全部控制由既有 canonical receipt 链恢复；新变体启用前执行、验证及恢复节点必须同步升级，旧 binary 不能读取新历史。
 
@@ -86,7 +86,7 @@ Owner 使用 `game_executor_control/v1` 签署 `GameExecutorControlV1`，经原 
 
 内置模型消费使用受信任 launcher BYOK 会话入口：认证 owner、绑定合法 GameClient executor，再由 `oasis7_agent_harness` 通过同一 SDK 执行受权 task/context→模型→严格工具→原操作回读循环。模型连接本身不授予世界权限，缺少受信任绑定时拒绝启动；不再提供 node-process 环境 Key worker 入口。世界时钟、任务/目标权威、executor fence、活动 turn、资源和收据仍归 Runtime。独立控制轮询发现 Stop、目标/epoch 变化、过期或超时后丢弃迟到结果，未知原请求不换身份。预算在物理模型调用前加密持久化预留，重启不清零，同 run 改配置/提高上限拒绝；本地存储不提供硬件防回滚保证。真实模型试玩仍待独立授权与验证，脚本测试不代签。库边界见 [Harness](../../../crates/oasis7_agent_harness/README.md)。Trace refs: O7-REQ-ad3ea59c-596c-4c50-8da8-fe47608c6f01；O7-REQ-d452396d-291d-41a5-a912-6d615b58c29e。
 
-新 profile 支持观察、工业/能力查询、报价、移动、转运、内置建厂/排产、有界等待世界 tick 与明确放弃，不支持的工具硬拒绝。旧 Provider 的模块、聊天、私有记忆、continuation 和 portable/WASM 消费者仍保留明确旧 profile；不能同时为同一 Agent 执行。显式绑定任务后旧 unfenced prefix/行动由既有 Runtime 围栏拒绝。新 profile 不宣称全部内置能力已迁移；完整消费者迁移、真实模型/首局、性能和部署验收仍由 [#4726](https://github.com/eng-cc/oasis7/issues/4726) 承接。
+新 profile 支持观察、工业/能力查询、报价、移动、转运、内置建厂/排产、有界等待世界 tick 与明确放弃，不支持的工具硬拒绝。旧 Provider 的模块、聊天、私有记忆、continuation 和 portable/WASM 消费者仍保留明确旧 profile；不能同时为同一 Agent 执行。显式绑定任务后旧 unfenced prefix/行动由既有 Runtime 围栏拒绝。新 profile 不宣称全部内置能力已迁移；完整消费者迁移、真实模型/首局、性能和部署验收仍由 [#4726](https://github.com/nil-studio/oasis7/issues/4726) 承接。
 
 <a id="当前实施候选原生物流执行"></a>
 
@@ -96,7 +96,7 @@ Owner 使用 `game_executor_control/v1` 签署 `GameExecutorControlV1`，经原 
 
 `capabilities` 分开描述客户端支持的原生提案、实际模块命令 catalog 和当前 Agent 的 native action/object electricity grants。World Service 授权 Agent 投影返回该 Agent 的委托预算读模型；generic projection 和其他 Agent 的 grants 不进入该字段。revoked、expired、not_yet_valid、exhausted 与 current 是读取时状态，不代替 Runtime 的最终 admission。无 native grant 不表示已获权，signer delegation 也不替代业务预算授权。
 
-`industry` 复用已经授权的公共物料账本、线路、工厂和 transit 投影，每个集合最多显示 128 项，并报告总量与截断、真实读取版本和 tick。它不提供签名转运报价，不能把读取库存等同于预留容量或物料。canonical cognition 可能只创建在途转运；实际成功必须按原行动回执与后续目标账本到账核对。[历史实施与验收记录](https://github.com/eng-cc/oasis7/pull/4634#issuecomment-6162407791) 与[物流证据](../../testing/evidence/native-task-logistics-2026-10-12/README.md)分别承载交付过程和实际试玩候选。配对、完整 Game HTTP 写路由、完整首局及客户端自动 stale-context abort 刷新缺口继续保留；部署暂停。
+`industry` 复用已经授权的公共物料账本、线路、工厂和 transit 投影，每个集合最多显示 128 项，并报告总量与截断、真实读取版本和 tick。它不提供签名转运报价，不能把读取库存等同于预留容量或物料。canonical cognition 可能只创建在途转运；实际成功必须按原行动回执与后续目标账本到账核对。[历史实施与验收记录](https://github.com/nil-studio/oasis7/pull/4634#issuecomment-6162407791) 与[物流证据](../../testing/evidence/native-task-logistics-2026-10-12/README.md)分别承载交付过程和实际试玩候选。配对、完整 Game HTTP 写路由、完整首局及客户端自动 stale-context abort 刷新缺口继续保留；部署暂停。
 
 <a id="当前实施候选原生权威配方报价与排产"></a>
 ### 已实施切片：原生权威配方报价与排产
@@ -105,7 +105,7 @@ Owner 使用 `game_executor_control/v1` 签署 `GameExecutorControlV1`，经原 
 
 签名 POST `/v1/world/private-task/recipe-quote` 同时绑定原 Context 读取证明、当前 fence、主体与预期 base。服务在当前 canonical pin 的私有 clone 上复用实际授权和生产准入，返回规范 action、电费扣除预览、有效输入/输出账本、材料、耗时或拒绝原因；交付前再验当前 pin 与授权。报价不步进世界、不预留库存、不扣预算，电费账本预览不表示电池续航变化。
 
-首次 `schedule` 使用已验证报价的 action 和同 pin 公共 context 保存签名原行动，再提交 cognition。已有 Action cache 时先核对工厂/配方/批次并查询原请求，Unknown 不重新报价或替换请求。`industry` 增加有界 pending recipe jobs 观察；`RecipeStarted` 仅证明排产，真实首产物须核对关联的 `RecipeCompleted` 和输出账本变化。[历史实施与验收记录](https://github.com/eng-cc/oasis7/pull/4650#issuecomment-6162408442)；[首轮证据](../../testing/evidence/native-task-production-2026-10-13/README.md)与[有界复测](../../testing/evidence/native-task-production-2026-10-13/bounded-retry/README.md)保留各自候选、预算失败和原结果。这不证明完整 starter chain、稳定生产、交付、两 Runtime parity 或部署；部署暂停。
+首次 `schedule` 使用已验证报价的 action 和同 pin 公共 context 保存签名原行动，再提交 cognition。已有 Action cache 时先核对工厂/配方/批次并查询原请求，Unknown 不重新报价或替换请求。`industry` 增加有界 pending recipe jobs 观察；`RecipeStarted` 仅证明排产，真实首产物须核对关联的 `RecipeCompleted` 和输出账本变化。[历史实施与验收记录](https://github.com/nil-studio/oasis7/pull/4650#issuecomment-6162408442)；[首轮证据](../../testing/evidence/native-task-production-2026-10-13/README.md)与[有界复测](../../testing/evidence/native-task-production-2026-10-13/bounded-retry/README.md)保留各自候选、预算失败和原结果。这不证明完整 starter chain、稳定生产、交付、两 Runtime parity 或部署；部署暂停。
 
 <a id="当前实施候选建厂到首批生产"></a>
 ### 已实施切片：建厂到首批生产
@@ -114,7 +114,7 @@ Owner 使用 `game_executor_control/v1` 签署 `GameExecutorControlV1`，经原 
 
 签名 POST `/v1/world/private-task/factory-quote` 绑定主体、原 Context 证明、当前 fence 和预期 base，在 canonical pin 的私有 clone 上复用真实建设准入，返回规范 action、材料账本、耗时、site/location revision、电力义务及拒绝原因；交付前再核对 pin 与授权。报价不预留材料或扣预算。对已验证当前 executor/Context 的对象选择缺少匹配授权，可返回绑定原请求和当前切点的签名只读拒绝；它不授予 action、不终结 Context，也不能由通用403推断。分类、同 batch 工具截断与有界重新决策消费[共享客户端失败合同](agent-game-client-boundary.design.md#des-agc-004)，未知内部错误和真实撤权仍停止。首次提交先保存原签名；已有缓存先核对完整业务选择并恢复原结果，Unknown 不替换请求。
 
-`industry` 增加有界 pending build、建设场地、Agent 位置和建设电力授权观察。新增投影只交付该 Agent 的建设和位置范围，场地不泄露其他主体 owner/allowlist。既有公共 anchor 与工厂电力观察边界沿用原合同。建设开始须关联唯一完成事件，再核对投料到账和真实首产物；[历史实施与验收记录](https://github.com/eng-cc/oasis7/pull/4662#issuecomment-6162409087)；[首轮证据](../../testing/evidence/native-task-starter-chain-2026-10-13/README.md)与[最后有界复测](../../testing/evidence/native-task-starter-chain-2026-10-13/bounded-retry/README.md)分别保存 inconclusive 和 targeted 结果，不以合入源冒充实际试玩源。身份注册、配对/token、多工厂完整 starter chain、稳定生产与两 Runtime 完整首局仍未由该切片证明；部署暂停。
+`industry` 增加有界 pending build、建设场地、Agent 位置和建设电力授权观察。新增投影只交付该 Agent 的建设和位置范围，场地不泄露其他主体 owner/allowlist。既有公共 anchor 与工厂电力观察边界沿用原合同。建设开始须关联唯一完成事件，再核对投料到账和真实首产物；[历史实施与验收记录](https://github.com/nil-studio/oasis7/pull/4662#issuecomment-6162409087)；[首轮证据](../../testing/evidence/native-task-starter-chain-2026-10-13/README.md)与[最后有界复测](../../testing/evidence/native-task-starter-chain-2026-10-13/bounded-retry/README.md)分别保存 inconclusive 和 targeted 结果，不以合入源冒充实际试玩源。身份注册、配对/token、多工厂完整 starter chain、稳定生产与两 Runtime 完整首局仍未由该切片证明；部署暂停。
 
 ## 1. 问题、目标与非目标
 

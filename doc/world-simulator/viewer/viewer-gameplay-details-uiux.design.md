@@ -96,13 +96,13 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/first-oc-pending.svg)；区域：named visible cards: 新手启动资金 / 等待 committed 快照。
   - 已画状态：已发送 ≠ 已入账。
-  - 区域「新手启动资金」：入账后解锁第一次 Agent 聊天；和早期玩法操作。；无需外部付费入场或模型充值。
-  - 区域「等待 committed 快照」：Agent：示例 A；反馈：queued；余额尚未确认；不要重复领取。；可先阅读：指挥 Agent 恢复产线
+  - 区域「新手启动资金」：入账后解锁第一次 Agent 聊天；和早期玩法操作；无需外部付费入场或模型充值。
+  - 区域「等待 committed 快照」：Agent：示例 A；反馈：queued；余额尚未确认；不要重复领取；可先阅读：指挥 Agent 恢复产线
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/first-oc-ready.svg)；区域：named visible cards: 已入账 / 下一步。
   - 已画状态：启动资格已满足。
-  - 区域「已入账」：第一笔 OC 已在当前 Agent 快照可见。；可以进入第一次 Agent 聊天与早期操作。
-  - 区域「下一步」：告诉 Agent 当前目标；观察 blocker。；接受意图不等于世界效果完成。；按钮只有正式动作发布后出现。
+  - 区域「已入账」：第一笔 OC 已在当前 Agent 快照可见；可以进入第一次 Agent 聊天与早期操作。
+  - 区域「下一步」：告诉 Agent 当前目标；观察 blocker；接受意图不等于世界效果完成；按钮只有正式动作发布后出现。
 
 <a id="r-game-02"></a>
 ### R-GAME-02 首聊解锁预览
@@ -115,9 +115,9 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/first-chat-preview.svg)；区域：named visible cards: 目的 / 即时帮助 / 先试试 / 资源边界 / 如果等待 / 建议操作。
   - 已画状态：只读预览 · 绑定不等于经济认领。
-  - 区域「目的 / 即时帮助 / 先试试」：与当前有控制权的 Agent 开始第一次对话。；询问 Agent 为当前玩法目标下一步能做什么。；试着问：我们第一步该做什么？
-  - 区域「资源边界」：初始 OC 提供初始可用 OC 与一次性首聊解锁。；可用 OC > 0，或已有领取记录，即通过首聊 OC 门禁。；已有领取记录时，余额用尽也保持这道门禁通过。；它与经济 slot-1 认领及维护资金分开。
-  - 区域「如果等待 / 建议操作」：经济认领义务未知：刷新权威状态。；暂缓不会创建或清除义务，也不推断已有认领。；建议操作：领取初始 OC（此组件只显示文字）。
+  - 区域「目的 / 即时帮助 / 先试试」：与当前有控制权的 Agent 开始第一次对话；询问 Agent 为当前玩法目标下一步能做什么；试着问：我们第一步该做什么？
+  - 区域「资源边界」：初始 OC 提供初始可用 OC 与一次性首聊解锁；可用 OC > 0，或已有领取记录，即通过首聊 OC 门禁；已有领取记录时，余额用尽也保持这道门禁通过；它与经济 slot-1 认领及维护资金分开。
+  - 区域「如果等待 / 建议操作」：经济认领义务未知：刷新权威状态；暂缓不会创建或清除义务，也不推断已有认领；建议操作：领取初始 OC（此组件只显示文字）。
 
 <a id="r-game-03"></a>
 ### R-GAME-03 经济 Agent 候选理由与承诺比较
@@ -131,7 +131,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/claim-defer.svg)；区域：named visible cards: 当前条件 / 现在不推荐任何候选。
   - 已画状态：暂缓 · 无推荐理由。
   - 区域「当前条件」：Eligible = Upfront：12 OC；认领后 upkeep runway：0 epochs；候选路线理由尚未发布
-  - 区域「现在不推荐任何候选」：补足资金不等于被推荐。；等待 canonical 理由与额外 upkeep 余额。；目标 Agent：候选 A ▾
+  - 区域「现在不推荐任何候选」：补足资金不等于被推荐；等待 canonical 理由与额外 upkeep 余额；目标 Agent：候选 A ▾
 
 <a id="r-game-04"></a>
 ### R-GAME-04 经济认领明细、确认与释放边界
@@ -151,7 +151,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
   - 已画状态：只读生命周期。
   - 区域「费用构成 · OC」：Upfront 14 = Activation 4 + Bond 8 + First upkeep 2；Eligible 20 · Liquid 8 · Restricted 12；Auto starter 0；Bond locked：restricted 8 / liquid 0
   - 区域「时间与风险」：Upkeep 2 OC / epoch · Paid through 20；Release ready in 2 epochs；Grace 3 · Idle warning 5 epochs；Forced reclaim 10 epochs · Penalty 500 bps；Reclaim terms：以已发布条款为准
-  - 区域「释放动作未发布」：当前仅状态指导，不显示释放按钮。；已发布但阻塞时，应从正式动作列表查看原因。
+  - 区域「释放动作未发布」：当前仅状态指导，不显示释放按钮；已发布但阻塞时，应从正式动作列表查看原因。
 
 <a id="r-game-05"></a>
 ### R-GAME-05 认领目标选择与原会话边界
@@ -179,7 +179,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/expansion-incomplete.svg)；区域：named visible cards: 路线 A / 动作未发布。
   - 已画状态：只读 · 推荐信息不完整。
   - 区域「路线 A」：即时收益：已发布说明；后续变化 1：已发布说明；后续变化 2：未发布；风险或锁定：未发布；下次会话目标：未发布
-  - 区域「动作未发布」：不根据动作文案补造收益或未来变化。；完整推荐要求两项不同的后续变化。；此卡不提供执行按钮。
+  - 区域「动作未发布」：不根据动作文案补造收益或未来变化；完整推荐要求两项不同的后续变化；此卡不提供执行按钮。
 
 <a id="r-game-07"></a>
 ### R-GAME-07 吸引力证明与下一选择
@@ -293,12 +293,12 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/wait-resolution-safe.svg)；区域：named visible cards: 运行时等待判断 / 五项决定依据。
   - 已画状态：可以等待 · safe_to_wait = true。
-  - 区域「运行时等待判断」：运行时说明等待是安全的。；到复查点仍需核实预期变化，不保证结果完成。
+  - 区域「运行时等待判断」：运行时说明等待是安全的；到复查点仍需核实预期变化，不保证结果完成。
   - 区域「五项决定依据」：触发条件：等待指定输入抵达；复查点：已发布事件或 tick；预期变化：输入可供当前计划使用；未解决风险：仍需核对后续容量；替代解锁条件：以已发布条件为准
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/wait-resolution-unsafe.svg)；区域：named visible cards: 先比较恢复选项 / 五项决定依据。
   - 已画状态：不要等待 · 未明确 true 也走此分支。
-  - 区域「先比较恢复选项」：safe_to_wait / safeToWait 未明确 true。；当前组件采用保守“不要等待”显示。；不提供“等待”执行按钮。
+  - 区域「先比较恢复选项」：safe_to_wait / safeToWait 未明确 true；当前组件采用保守“不要等待”显示；不提供“等待”执行按钮。
   - 区域「五项决定依据」：触发条件：—；复查点：—；预期变化：—；未解决风险：资源条件未解决；替代解锁条件：—；缺少 quote 时整个组件不渲染。
 
 <a id="r-game-15"></a>
@@ -319,7 +319,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/fallback-no-safe.svg)；区域：named visible cards: 无安全方案交接 / 停在真实边界。
   - 已画状态：需要新的决定。
   - 区域「无安全方案交接」：Reason：已发布阻塞原因；Required next decision：已发布 action ID 的可读名称；若无 action ID，则读取 decision class；两者缺失时不合成决定。
-  - 区域「停在真实边界」：既无选项又无 handoff 时组件不显示。；已有不可用选项仍保留比较信息。；不自动等待、自动重试或伪造执行入口。
+  - 区域「停在真实边界」：既无选项又无 handoff 时组件不显示；已有不可用选项仍保留比较信息；不自动等待、自动重试或伪造执行入口。
 
 <a id="r-game-16"></a>
 ### R-GAME-16 产品验证解锁预览
@@ -338,7 +338,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/validation-preview-unknown.svg)；区域：named visible cards: 未发布值的当前回退 / 阶段。
   - 已画状态：unknown · 无新增能力声明。
   - 区域「未发布值的当前回退」：Product：未知产品；Role：未知；Tradable：不可交易（false / 缺失回退）；验证结果未声明新的能力。
-  - 区域「阶段」：Current stage：未知 / Required stage：未知；缺少下一步提示时不渲染提示段。；无 validationUnlockPreview 时整卡不显示。
+  - 区域「阶段」：Current stage：未知 / Required stage：未知；缺少下一步提示时不渲染提示段；无 validationUnlockPreview 时整卡不显示。
 
 <a id="r-game-17"></a>
 ### R-GAME-17 能力经济投入、产出、新用途
@@ -352,7 +352,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/capability-economics.svg)；区域：named visible cards: 投入与产出 / 恢复指引与价值。
   - 已画状态：能力经济 · 未发布保持未知。
   - 区域「投入与产出」：Input：待发布；Output：待发布；New use / unlockedValue：待发布
-  - 区域「恢复指引与价值」：Repair action：待发布；Blocker class：待发布；Next value：待发布；说明文字不是报价，不授权执行。；材料、电力与市场 quote 另行核对。
+  - 区域「恢复指引与价值」：Repair action：待发布；Blocker class：待发布；Next value：待发布；说明文字不是报价，不授权执行；材料、电力与市场 quote 另行核对。
 
 <a id="r-game-18"></a>
 ### R-GAME-18 工业起步结果与阶段承接
@@ -366,7 +366,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/industrial-settled.svg)；区域：named visible cards: 已结算产出 / 下一候选。
   - 已画状态：production_only。
   - 区域「已结算产出」：iron_ingot × 36；投入：iron_ore × 48；配方 powerRequired：24（源未指定单位）；Accepted batches 12 · Job 5 · Tick 27；产出归属：示例 Agent A
-  - 区域「下一候选」：Assembler MK1 候选资格已满足。；建造仍需当前材料、电力与授权。；稳定运行与交付必须分别验证。
+  - 区域「下一候选」：Assembler MK1 候选资格已满足；建造仍需当前材料、电力与授权；稳定运行与交付必须分别验证。
 
 #### 完整原生方案与首局交接补充
 
@@ -388,7 +388,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/depot-empty.svg)；区域：named visible cards: 区域设施 / 服务能力 / 技术证据。
   - 已画状态：库存为空 · upkeep 未付。
   - 区域「区域设施」：Depot 示例 D · Location 示例 L；Claim 示例 C · Service radius 800 cm；Inventory revision 3；库存：空，不显示虚构资源
-  - 区域「服务能力」：吞吐剩余 / 上限：0 / 20 units per epoch；Epoch 7 · Upkeep：未付；服务可用性可能受限。；当前快照未发布可用 depot 动作。
+  - 区域「服务能力」：吞吐剩余 / 上限：0 / 20 units per epoch；Epoch 7 · Upkeep：未付；服务可用性可能受限；当前快照未发布可用 depot 动作。
   - 区域「技术证据」：Module / version / wasm hash：未发布；Receipt / proposal：未发布
 
 <a id="r-game-20"></a>
@@ -403,7 +403,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/first-delivery-preview.svg)；区域：named visible cards: 需求与预计产出 / 价值与后续。
   - 已画状态：扩张卡内嵌只读预览。
   - 区域「需求与预计产出」：Local need：已发布本地需求；Expected output：已发布预计产出；Required inputs：逐条已发布输入；输入 A：示例材料 × 示例数量；输入 B：示例电力需求（单位依来源）
-  - 区域「价值与后续」：Value timing：已发布价值时机；Leverage unlocked：已发布杠杆类别；Return visit hook：已发布回访钩子；缺失可选字段不显示；空输入数组不显示输入段。；预计产出不是交付结算，也没有执行按钮。
+  - 区域「价值与后续」：Value timing：已发布价值时机；Leverage unlocked：已发布杠杆类别；Return visit hook：已发布回访钩子；缺失可选字段不显示；空输入数组不显示输入段；预计产出不是交付结算，也没有执行按钮。
 
 <a id="r-game-21"></a>
 ### R-GAME-21 配方替代方案
@@ -418,17 +418,17 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
   - 已画状态：只读 · 不扣料不加进度。
   - 区域「同料换来源 / 显式异料替代」：Slot input-1 · Legal candidates available；来源 source-A → target-B；投入 3 source units / 产出 2 target units；比例 3 / 2 · Round up；Loss 0 · Residual 0 / 1
   - 区域「成本与风险」：Conversion power：未发布；Terminal / logistics / buffer：未发布；Held / consumed / expected valuation：未发布；风险：以已发布条款为准；因果保持：决定本身不增加 work
-  - 区域「下一步」：明确确认所选候选：仅发布的说明文本。；此只读面没有确认或转换按钮。
+  - 区域「下一步」：明确确认所选候选：仅发布的说明文本；此只读面没有确认或转换按钮。
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/recipe-unknown.svg)；区域：named visible cards: 缺少权威证据 / 无转换回执。
   - 已画状态：unknown / blocked。
-  - 区域「缺少权威证据」：兼容性未知不能作为安全选项。；Recipe / work：未发布；Next recheck：未发布；补齐证据或资源后重新预览。
-  - 区域「无转换回执」：decision_only：仅记录选择。；没有 settlement，不能宣称已转换。；超出读取上限时按准确 work identity 继续查询。
+  - 区域「缺少权威证据」：兼容性未知不能作为安全选项；Recipe / work：未发布；Next recheck：未发布；补齐证据或资源后重新预览。
+  - 区域「无转换回执」：decision_only：仅记录选择；没有 settlement，不能宣称已转换；超出读取上限时按准确 work identity 继续查询。
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/recipe-settled.svg)；区域：named visible cards: 已确认决定 / 实际转换已结算。
   - 已画状态：只读回执对账。
   - 区域「已确认决定」：Decision 示例 D；Scope：conversion_authorized；只授权精确转换，不等于已经发生。
-  - 区域「实际转换已结算」：独立 settlement：示例 S；Consumed 3 · Loss 0；以独立回执核对实际效果。；因果改变的候选必须从零 work 开始。
+  - 区域「实际转换已结算」：独立 settlement：示例 S；Consumed 3 · Loss 0；以独立回执核对实际效果；因果改变的候选必须从零 work 开始。
 
 <a id="r-game-22"></a>
 ### R-GAME-22 生产失败处置
@@ -456,12 +456,12 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/proof-awaiting.svg)；区域：named visible cards: 玩家意图 / 实际世界结果：未提供。
   - 已画状态：等待权威回执。
   - 区域「玩家意图」：Intent 示例 I：恢复产线；Agent 预测（未经验证）：产出可能增加；利害说明与替代方案：未经验证
-  - 区域「实际世界结果：未提供」：等待 committed runtime receipt。；身份不匹配的 receipt 不归属本意图。；下一步：读取运行时发布的恢复提示。；不以 accepted、聊天文本或预测代签成功。
+  - 区域「实际世界结果：未提供」：等待 committed runtime receipt；身份不匹配的 receipt 不归属本意图；下一步：读取运行时发布的恢复提示；不以 accepted、聊天文本或预测代签成功。
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/proof-applied.svg)；区域：named visible cards: 实际回执 / 解释层分离。
   - 已画状态：只读 · applied。
   - 区域「实际回执」：Receipt 示例 R · Commit 示例 C；Action 19 · move agent；Domain event refs：42；Actual：agent moved；Effect intent ref：示例 I
-  - 区域「解释层分离」：预测（未经验证）：到达后可能生产；Actual 仅证明移动，不证明生产成功。；Evidence / correction / interruption refs；Owner-control refs：按原始来源读取；Dissent / override / hard boundary：未提供
+  - 区域「解释层分离」：预测（未经验证）：到达后可能生产；Actual 仅证明移动，不证明生产成功；Evidence / correction / interruption refs；Owner-control refs：按原始来源读取；Dissent / override / hard boundary：未提供
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/proof-grant-revoked.svg)；区域：named visible cards: 授权范围 / 电力额度 / 无撤销 UI。
   - 已画状态：只读 · 已撤销。
@@ -477,7 +477,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/proof-memory-stale.svg)；区域：named visible cards: 保持真实状态 / 不补造提交证据。
   - 已画状态：只读 · stale / ignored。
   - 区域「保持真实状态」：Memory revision 2 · Stale；Correction：stale；刷新后按当前版本处理纠正提示。
-  - 区域「不补造提交证据」：Ignored：未用于提交结果；Applied 才说明用于 committed decision。；此面没有编辑记忆或提交纠正按钮。
+  - 区域「不补造提交证据」：Ignored：未用于提交结果；Applied 才说明用于 committed decision；此面没有编辑记忆或提交纠正按钮。
 
 <a id="r-game-24"></a>
 ### R-GAME-24 repair / rebuild / pivot 恢复比较
@@ -491,7 +491,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/recovery-compare.svg)；区域：named visible cards: 修复 Repair / 重建 Rebuild / 转向 Pivot。
   - 已画状态：只读方案比较。
   - 区域「修复 Repair」：时间：短期；资源：集中本地投入；风险：低；保留收益：已发布收益；原因：运行时推荐理由
-  - 区域「重建 Rebuild / 转向 Pivot」：时间：中期 / 未发布；资源：更广泛本地再投入 / 转向本地投入；风险：中等 / 权衡；保留收益与推荐原因分别读取。；没有正式动作时不提供执行控件。
+  - 区域「重建 Rebuild / 转向 Pivot」：时间：中期 / 未发布；资源：更广泛本地再投入 / 转向本地投入；风险：中等 / 权衡；保留收益与推荐原因分别读取；没有正式动作时不提供执行控件。
 
 <a id="r-game-25"></a>
 ### R-GAME-25 短期目标重排表单
@@ -505,17 +505,17 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/reprioritize-keyboard.svg)；区域：named visible cards: 替代短期目标 * / 不会保证下一步必定执行。
   - 已画状态：输入中 · 键盘安全区。
   - 区域「替代短期目标 *」：先恢复本地供电，；再评估当前产线的材料缺口。
-  - 区域「不会保证下一步必定执行」：空输入时“应用新目标”禁用。；IME 组合输入未完成时不提交。
+  - 区域「不会保证下一步必定执行」：空输入时“应用新目标”禁用；IME 组合输入未完成时不提交。
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/reprioritize-error.svg)；区域：named visible cards: 替代短期目标 * / 提交失败。
   - 已画状态：错误 · 保留草稿。
   - 区域「替代短期目标 *」：先恢复供电，再评估产线。
-  - 区域「提交失败」：权限已过期。；按当前页面授权恢复流程处理后重试。；不自动重放；目标尚未替换。
+  - 区域「提交失败」：权限已过期；按当前页面授权恢复流程处理后重试；不自动重放；目标尚未替换。
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/reprioritize-pending.svg)；区域：named visible cards: 替代短期目标 * / 正在认证并提交。
   - 已画状态：signing / sent。
   - 区域「替代短期目标 *」：先恢复供电，再评估产线。
-  - 区域「正在认证并提交」：等待 apply_ack。；此时不代表 Agent 必定执行，；也不代表世界结果已提交。
+  - 区域「正在认证并提交」：等待 apply_ack；此时不代表 Agent 必定执行，；也不代表世界结果已提交。
 
 <a id="r-action-01"></a>
 ### R-ACTION-01 动态已公布 gameplay action 执行
@@ -529,17 +529,17 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/build-blocked.svg)；区域：named visible cards: 动作身份 / 阻塞与下一步。
   - 已画状态：受阻 · 正式动作示例。
   - 区域「动作身份」：build_factory_smelter_mk1；作用对象：示例 Agent A；executeKind：gameplay_action
-  - 区域「阻塞与下一步」：材料条件尚未满足。；按当前已发布 blocker 查看物料来源；；不得从未知库存推断可建造。；数量与用电若未发布则显示未发布。
+  - 区域「阻塞与下一步」：材料条件尚未满足；按当前已发布 blocker 查看物料来源；不得从未知库存推断可建造；数量与用电若未发布则显示未发布。
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/build-pending.svg)；区域：named visible cards: 原操作 / 等待权威结果。
   - 已画状态：pending · 非建造成功。
   - 区域「原操作」：build_factory_smelter_mk1；请求对象：Agent A；当前观察对象：Agent B；结果仍归原操作与 Agent A
-  - 区域「等待权威结果」：反馈：sent / accepted；工厂创建尚未得到 committed 证据。；保留操作身份，禁止重复点击。
+  - 区域「等待权威结果」：反馈：sent / accepted；工厂创建尚未得到 committed 证据；保留操作身份，禁止重复点击。
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/actions-unpublished.svg)；区域：named visible cards: 当前快照 / 可恢复路径。
   - 已画状态：未知，不是无事可做。
   - 区域「当前快照」：available_actions：未发布；下一步提示：未发布；不要合成建造、转账、释放或重试动作。
-  - 区域「可恢复路径」：保留 World / Targets / Command 导航。；快照刷新仅在现有能力允许时提供。；动态动作列表不是固定有限功能目录。
+  - 区域「可恢复路径」：保留 World / Targets / Command 导航；快照刷新仅在现有能力允许时提供；动态动作列表不是固定有限功能目录。
 
 <a id="r-action-02"></a>
 ### R-ACTION-02 可用动作列表及未暴露动作说明
@@ -553,17 +553,17 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/build-blocked.svg)；区域：named visible cards: 动作身份 / 阻塞与下一步。
   - 已画状态：受阻 · 正式动作示例。
   - 区域「动作身份」：build_factory_smelter_mk1；作用对象：示例 Agent A；executeKind：gameplay_action
-  - 区域「阻塞与下一步」：材料条件尚未满足。；按当前已发布 blocker 查看物料来源；；不得从未知库存推断可建造。；数量与用电若未发布则显示未发布。
+  - 区域「阻塞与下一步」：材料条件尚未满足；按当前已发布 blocker 查看物料来源；不得从未知库存推断可建造；数量与用电若未发布则显示未发布。
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/build-pending.svg)；区域：named visible cards: 原操作 / 等待权威结果。
   - 已画状态：pending · 非建造成功。
   - 区域「原操作」：build_factory_smelter_mk1；请求对象：Agent A；当前观察对象：Agent B；结果仍归原操作与 Agent A
-  - 区域「等待权威结果」：反馈：sent / accepted；工厂创建尚未得到 committed 证据。；保留操作身份，禁止重复点击。
+  - 区域「等待权威结果」：反馈：sent / accepted；工厂创建尚未得到 committed 证据；保留操作身份，禁止重复点击。
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/actions-unpublished.svg)；区域：named visible cards: 当前快照 / 可恢复路径。
   - 已画状态：未知，不是无事可做。
   - 区域「当前快照」：available_actions：未发布；下一步提示：未发布；不要合成建造、转账、释放或重试动作。
-  - 区域「可恢复路径」：保留 World / Targets / Command 导航。；快照刷新仅在现有能力允许时提供。；动态动作列表不是固定有限功能目录。
+  - 区域「可恢复路径」：保留 World / Targets / Command 导航；快照刷新仅在现有能力允许时提供；动态动作列表不是固定有限功能目录。
 
 <a id="r-game-26"></a>
 ### R-GAME-26 Gameplay Details 按需展开
@@ -576,12 +576,12 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/gameplay-disclosure-closed.svg)；区域：named visible cards: ▸ 玩法明细 / 摘要之外的世界上下文。
   - 已画状态：当前 native details · closed。
-  - 区域「▸ 玩法明细」：世界棋盘上方已保留目标、下一步和回执；；这里展开看完整状态机与经济明细。；当前收起：不展示内部状态机/经济卡。
-  - 区域「摘要之外的世界上下文」：World：保留世界舞台。；目标、下一步、原回执继续在舞台上方阅读。；此展开动作不提交玩法，也不更换 Agent。
+  - 区域「▸ 玩法明细」：世界棋盘上方已保留目标、下一步和回执；这里展开看完整状态机与经济明细；当前收起：不展示内部状态机/经济卡。
+  - 区域「摘要之外的世界上下文」：World：保留世界舞台；目标、下一步、原回执继续在舞台上方阅读；此展开动作不提交玩法，也不更换 Agent。
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/gameplay-disclosure-open.svg)；区域：named visible cards: ▾ 玩法明细 / Formal Gameplay Summary / 展开后仍可能等待。
   - 已画状态：当前 native details · open。
-  - 区域「▾ 玩法明细」：先读目标、阻塞与下一步，再决定是否进入 Command。；正式玩法摘要已展开。
+  - 区域「▾ 玩法明细」：先读目标、阻塞与下一步，再决定是否进入 Command；正式玩法摘要已展开。
   - 区域「Formal Gameplay Summary」：Stage status：已发布阶段；Progress：n/a；内容继续包含配方/失败/ControlProof 与后续经济面。
   - 区域「展开后仍可能等待」：尚无规范玩法摘要时：等待首条规范玩法快照…；本稿只证明展开结构，不代签全部内嵌内容状态。
 

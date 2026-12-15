@@ -27,48 +27,61 @@ enum Case {
 }
 
 impl World {
-    pub(crate) fn assert_paid_committed_receipt_cases_for_test(
+    pub(crate) fn assert_paid_committed_receipt_exact_pair_for_test(
         &self,
         actual: &WorldCommitRecordV1,
     ) {
-        let cases: &[Case] = if cfg!(feature = "test_tier_full") {
-            &[
-                Case::ExactPair,
-                Case::WrongDigest,
-                Case::InvalidUnmatchedMarker,
-                Case::InvalidReceiptBeforeMarker,
-            ]
-        } else {
-            &[Case::ExactPair, Case::WrongDigest]
-        };
-        for &case in cases {
-            let mut world = self.clone();
-            let wrong =
-                json!({"receipt_id": actual.receipt_id, "receipt_digest": "unrelated-digest"});
-            let unreferenced = json!({"receipt_id": "unreferenced-receipt", "receipt_digest": actual.receipt_digest});
-            let registry = world.cognition["receipt_registry"].as_array_mut().unwrap();
-            if matches!(case, Case::WrongDigest) {
-                registry.clear();
-            }
-            registry.insert(0, wrong);
-            registry.push(unreferenced);
-            if matches!(case, Case::InvalidReceiptBeforeMarker) {
-                registry.push(json!({"receipt_id": 3, "receipt_digest": "untyped-id"}));
-            }
-            if matches!(
-                case,
-                Case::InvalidUnmatchedMarker | Case::InvalidReceiptBeforeMarker
-            ) {
-                let mut bad = actual.clone();
-                bad.schema_version = "malformed-marker".into();
-                bad.receipt_id = "unregistered-marker".into();
-                world.cognition["commit_records"]
-                    .as_array_mut()
-                    .unwrap()
-                    .push(json!(bad));
-            }
-            run_signed_case(&world, &actual.receipt_id, case);
+        self.assert_paid_committed_receipt_case(actual, Case::ExactPair);
+    }
+
+    pub(crate) fn assert_paid_committed_receipt_wrong_digest_for_test(
+        &self,
+        actual: &WorldCommitRecordV1,
+    ) {
+        self.assert_paid_committed_receipt_case(actual, Case::WrongDigest);
+    }
+
+    pub(crate) fn assert_paid_committed_receipt_unmatched_marker_for_test(
+        &self,
+        actual: &WorldCommitRecordV1,
+    ) {
+        self.assert_paid_committed_receipt_case(actual, Case::InvalidUnmatchedMarker);
+    }
+
+    pub(crate) fn assert_paid_committed_receipt_invalid_receipt_before_marker_for_test(
+        &self,
+        actual: &WorldCommitRecordV1,
+    ) {
+        self.assert_paid_committed_receipt_case(actual, Case::InvalidReceiptBeforeMarker);
+    }
+
+    fn assert_paid_committed_receipt_case(&self, actual: &WorldCommitRecordV1, case: Case) {
+        let mut world = self.clone();
+        let wrong = json!({"receipt_id": actual.receipt_id, "receipt_digest": "unrelated-digest"});
+        let unreferenced =
+            json!({"receipt_id": "unreferenced-receipt", "receipt_digest": actual.receipt_digest});
+        let registry = world.cognition["receipt_registry"].as_array_mut().unwrap();
+        if matches!(case, Case::WrongDigest) {
+            registry.clear();
         }
+        registry.insert(0, wrong);
+        registry.push(unreferenced);
+        if matches!(case, Case::InvalidReceiptBeforeMarker) {
+            registry.push(json!({"receipt_id": 3, "receipt_digest": "untyped-id"}));
+        }
+        if matches!(
+            case,
+            Case::InvalidUnmatchedMarker | Case::InvalidReceiptBeforeMarker
+        ) {
+            let mut bad = actual.clone();
+            bad.schema_version = "malformed-marker".into();
+            bad.receipt_id = "unregistered-marker".into();
+            world.cognition["commit_records"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!(bad));
+        }
+        run_signed_case(&world, &actual.receipt_id, case);
     }
 }
 

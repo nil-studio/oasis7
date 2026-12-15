@@ -250,7 +250,6 @@ pub(crate) fn snapshot_execution_bridge_commit_timing() -> ExecutionBridgeCommit
 /// Returns the process-local module tick routing measurements from the active
 /// execution driver. These wall-clock measurements intentionally never enter
 /// the deterministic world snapshot.
-#[allow(dead_code)]
 pub(crate) fn snapshot_execution_bridge_module_tick_routing_metrics()
 -> Option<ModuleTickRoutingMetricsSnapshot> {
     #[cfg(test)]
