@@ -1143,17 +1143,8 @@ fn starter_claim_uses_live_participant_and_spends_the_published_package_once() {
     let register = crate::world_rules::tests::starter_minimum(&mut world, &actor);
     let last = world.submit_action(register);
     industry_fifo::compare(world, last, |prefix, events| {
-        assert_eq!(
-            prefix
-                .state
-                .world_rules
-                .as_ref()
-                .unwrap()
-                .ordinary_starter
-                .claims
-                .len(),
-            1
-        );
+        let rules = prefix.state.world_rules.as_ref().unwrap();
+        assert_eq!(rules.ordinary_starter.claims.len(), 1);
         assert_eq!(
             prefix.state.factory_site_authorities[site].owner_agent_id,
             actor
@@ -1185,11 +1176,7 @@ fn starter_claim_uses_live_participant_and_spends_the_published_package_once() {
             );
         }
         assert!(
-            prefix
-                .state
-                .world_rules
-                .as_ref()
-                .unwrap()
+            rules
                 .emergency_supply
                 .minimum_services
                 .contains_key("starter-service")
