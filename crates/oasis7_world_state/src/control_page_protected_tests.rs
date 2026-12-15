@@ -223,3 +223,53 @@ fn protected_budget_preserves_the_last_operation_for_a_real_queue_read() {
     }
     assert_eq!(pool.used(), 0);
 }
+
+#[test]
+fn protected_budget_enforces_the_parent_depth_without_partial_debits() {
+    let pool = MemoryBudget::new(65536, 0).unwrap();
+    for (visits, bytes, depth, error) in [
+        (2, 3, 2, None),
+        (1, 1, 3, Some("control consumer depth")),
+        (0, 0, usize::MAX, Some("control consumer depth")),
+        (3, 2, 2, Some("protected visits")),
+        (1, 4, 2, Some("protected work bytes")),
+    ] {
+        let mut q = io();
+        let mut limits = work();
+        limits.max_depth = 2;
+        let mut ctx = ControlPageContext::new(&pool, &mut q, limits, 8, || false).unwrap();
+        let baseline = pool.used();
+        let mut bound = floor(&ctx, 4096);
+        let initial = (bound.visits, bound.work_bytes);
+        bound.visits -= 3;
+        bound.work_bytes -= 5;
+        let result = ctx.with_protected_budget(bound, |view| {
+            view.charge_work(1, 2)?;
+            let debit = view.charge_work_at_depth(visits, bytes, depth);
+            if let Some(reason) = error {
+                assert!(matches!(
+                    debit,
+                    Err(ControlPageError::Value(ValueTreeError::ResourceLimited(actual))) if actual == reason
+                ));
+                // The callback cannot suppress a depth or floor error.
+            } else {
+                debit.unwrap();
+            }
+            Ok::<_, ControlPageError>(())
+        });
+        let charged = if error.is_some() {
+            assert!(matches!(result, Err(ControlPageError::Poisoned)));
+            (1, 2)
+        } else {
+            let ((), held) = result.unwrap();
+            assert_eq!(held.bytes(), 4096);
+            (3, 5)
+        };
+        assert_eq!(ctx.is_poisoned(), error.is_some());
+        let left = ctx.work.as_ref().unwrap();
+        assert_eq!(left.visits_remaining, initial.0 - charged.0);
+        assert_eq!(left.bytes_remaining, initial.1 - charged.1);
+        assert_eq!(pool.used(), baseline);
+    }
+    assert_eq!(pool.used(), 0);
+}

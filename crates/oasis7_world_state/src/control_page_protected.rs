@@ -102,10 +102,16 @@ impl<C: FnMut() -> bool> RestrictedControlWork<'_, '_, C> {
     /// Check both dimensions before touching either. All debits occur on
     /// the original work counter and remain spent on failure or unwind.
     pub fn charge_work(&self, visits: u64, bytes: u64) -> Result<()> {
+        self.charge_work_at_depth(visits, bytes, 0)
+    }
+
+    /// A nested consumer must report its actual depth, even for a zero-cost
+    /// visit. The original page owns the depth limit and both work counters.
+    pub fn charge_work_at_depth(&self, visits: u64, bytes: u64, depth: usize) -> Result<()> {
         self.context.borrow_mut().run(|ctx| {
             self.floor.check_work(ctx, visits, bytes)?;
             let work = ctx.work.as_mut().ok_or(ControlPageError::Poisoned)?;
-            ControlPageContext::<C>::debit_work(work, visits, bytes, 0)
+            ControlPageContext::<C>::debit_work(work, visits, bytes, depth)
         })
     }
 
