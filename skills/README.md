@@ -20,7 +20,6 @@ Current library entries:
 - `agent-browser`: browser automation reference for Web/viewer evidence.
 - `content-creation`: LiveOps, community, channel, release, and campaign copy.
 - `epic-story-orchestrator-zh`: Chinese long-form story and lore-bible workflow.
-- `game-architect`: game architecture planning and technical design.
 - `game-interaction-design`: player-facing flow, feedback, input, and UX review.
 - `game-visual-design`: player-visible screen hierarchy, readability, and
   screenshot review.

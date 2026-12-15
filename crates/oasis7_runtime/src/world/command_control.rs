@@ -41,6 +41,9 @@ pub(in crate::world) struct IndexedCommandControl<'a, 'tx, 'ctx, R: MerkleNodeRe
 impl<'a, 'tx, 'ctx, R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bool>
     IndexedCommandControl<'a, 'tx, 'ctx, R, W, C>
 {
+    pub(in crate::world) fn current_effect_metadata(&self) -> EffectOwnerMetadata {
+        *self.metadata.borrow()
+    }
     pub(in crate::world) fn new(
         tx: &'a mut ExecutionTransaction<'tx, R>,
         source: &'a R,

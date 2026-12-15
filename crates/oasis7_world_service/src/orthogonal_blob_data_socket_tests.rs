@@ -53,13 +53,32 @@ fn stalled_h2_upload_expires_without_capacity_denial_or_staging_leak() {
     mixed_upload(UploadCase::Stall);
 }
 
+#[test]
+fn h2_window_errors_after_verified_upload_prefix_return_only_the_control_frame() {
+    for stream in [0, 1] {
+        for (increment, reason) in [(0, 1), (0x7fff_ffff, 3)] {
+            mixed_upload(UploadCase::Window {
+                stream,
+                increment,
+                reason,
+            });
+        }
+    }
+}
+
 enum TailAction {
+    Window { stream: u8, increment: u32 },
     Disconnect,
     Invalid(u8),
     Stall,
 }
 
 enum UploadCase {
+    Window {
+        stream: u8,
+        increment: u32,
+        reason: u8,
+    },
     Stall,
     Small,
     TwoChunks,
@@ -97,6 +116,7 @@ fn mixed_upload(case: UploadCase) {
     assert!(NativeDataSockets::prepare(&http, &profile, "bad:port").is_err());
     let address = listener.local_addr().unwrap();
     let sockets = NativeDataListener::new(listener, &http, &profile, "localhost").unwrap();
+    let idle = http.returned_header_peaks();
     let baseline = f.budget.used();
     std::thread::scope(|scope| {
         let mut held = Vec::new();
@@ -192,7 +212,10 @@ fn mixed_upload(case: UploadCase) {
         let (client, socket, task) = held.remove(0);
         if matches!(
             case,
-            UploadCase::Disconnect | UploadCase::InvalidTail | UploadCase::Stall
+            UploadCase::Disconnect
+                | UploadCase::InvalidTail
+                | UploadCase::Stall
+                | UploadCase::Window { .. }
         ) {
             if stall {
                 // The other sockets have the same timeout. Release them now
@@ -205,7 +228,12 @@ fn mixed_upload(case: UploadCase) {
             assert!(staged_uploads(&f).is_empty());
             let (&last, prefix) = body.split_last().unwrap();
             let invalid = matches!(case, UploadCase::InvalidTail);
-            let tail = if stall {
+            let tail = if let UploadCase::Window {
+                stream, increment, ..
+            } = case
+            {
+                TailAction::Window { stream, increment }
+            } else if stall {
                 TailAction::Stall
             } else if invalid {
                 TailAction::Invalid(last ^ 1)
@@ -213,15 +241,29 @@ fn mixed_upload(case: UploadCase) {
                 TailAction::Disconnect
             };
             let reply = send_upload(client, socket, wire, prefix, Some((&f, tail)));
-            assert!(reply.is_empty());
             let outcome = task.join().unwrap();
-            if stall {
-                assert_eq!(outcome, Err(408));
-            } else if invalid {
-                // ChunkRejected maps to an internal transport error.
-                assert_eq!(outcome, Err(503));
+            if let UploadCase::Window { stream, reason, .. } = case {
+                assert_eq!(outcome, Err(400));
+                // A connection error ends admission with GOAWAY. A stream
+                // error resets stream 1. Neither permits a storage receipt.
+                if stream == 0 {
+                    assert_eq!(
+                        reply,
+                        [0, 0, 8, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, reason]
+                    );
+                } else {
+                    assert_eq!(reply, [0, 0, 4, 3, 0, 0, 0, 0, 1, 0, 0, 0, reason]);
+                }
             } else {
-                assert!(matches!(outcome, Err(400 | 503)));
+                assert!(reply.is_empty());
+                if stall {
+                    assert_eq!(outcome, Err(408));
+                } else if invalid {
+                    // ChunkRejected maps to an internal transport error.
+                    assert_eq!(outcome, Err(503));
+                } else {
+                    assert!(matches!(outcome, Err(400 | 503)));
+                }
             }
             assert!(staged_uploads(&f).is_empty());
             assert!(!f.store.has(&hex::encode(req.cid)).unwrap());
@@ -277,6 +319,17 @@ fn mixed_upload(case: UploadCase) {
         );
     });
     assert_eq!(http.active_headers(), 0);
+    {
+        let peaks = http.returned_header_peaks();
+        for (index, peak) in peaks.iter().copied().enumerate() {
+            assert!(peak > idle[index], "slot {index} never held TLS backing");
+            assert!(
+                peak <= 24 * 1024,
+                "header slot {index} reached {peak} bytes"
+            );
+        }
+        eprintln!("mixed TLS header peak admitted bytes {peaks:?}");
+    }
     assert_eq!(f.budget.used(), baseline);
 }
 
@@ -371,6 +424,11 @@ fn send_upload(
     let (storage, tail) = after_prefix.expect("missing upload body");
     assert_eq!(staged_uploads(storage), [262144]);
     match tail {
+        TailAction::Window { stream, increment } => {
+            let mut update = [0, 0, 4, 8, 0, 0, 0, 0, stream, 0, 0, 0, 0];
+            update[9..].copy_from_slice(&increment.to_be_bytes());
+            return send(client, socket, &update);
+        }
         TailAction::Invalid(byte) => {
             // Send a complete one-byte DATA frame with END_STREAM. Keep the
             // connection open so the server has to reject the body on its own.

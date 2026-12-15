@@ -1,26 +1,94 @@
-//! Ordered Runtime admission. Host checks the first sequence of each stream
-//! against durable watermarks and supplies only new business originals.
+//! Ordered Runtime admission against the Host's paid parent watermarks.
 use super::*;
 use crate::stage_s1::{anchored_writer::QualifiedIntentTip, host_contract::DelegationLimits};
+use crate::stage_s1::{
+    dedup_table::{DedupTable, SequenceDecision},
+    host_contract::actor_key_digest,
+};
 use oasis7_cas::verified_retention::{AssetLease, MeteredAssetLeaseError, VerifiedAssetScope};
 use oasis7_proto::orthogonal_intent::{
     BlobRefList, IntentEnvelope, MAX_BLOB_REFS_PER_INTENT, MAX_INTENT_BYTES,
 };
 
+/// Private loan. Live construction must come from the Host's single
+/// IntentParent. Recovery supplies the watermark owner reconstructed from
+/// the selected physical prefix. These checks do not attest an arbitrary table.
+pub(in super::super) struct ParentStreams<'a> {
+    pub(in super::super) world: [u8; 16],
+    pub(in super::super) tick: u64,
+    pub(in super::super) ledger: [u8; 32],
+    pub(in super::super) table: &'a DedupTable,
+}
+impl ParentStreams<'_> {
+    fn preflight(
+        &self,
+        ordered: &[Original<'_>],
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+    ) -> Result<(), PagedActionError> {
+        let memory = ctx.memory_budget().clone();
+        let mut stopped = None;
+        self.table
+            .preflight_sequences(
+                ordered,
+                |row| {
+                    (
+                        row.actor_key,
+                        row.intent.session_epoch,
+                        row.intent.client_seq,
+                    )
+                },
+                &memory,
+                &mut |visits, bytes| {
+                    ctx.charge_work(visits, bytes).map_err(|e| {
+                        stopped = Some(e);
+                        std::io::Error::other("sequence preflight work")
+                    })
+                },
+            )
+            .map_err(|_| {
+                stopped
+                    .map(PagedActionError::from)
+                    .unwrap_or(PagedActionError::Invalid("sequence prefix preflight"))
+            })?;
+
+        Ok(())
+    }
+}
 pub(in super::super) struct Original<'a> {
+    actor_key: [u8; 16],
     pub(in super::super) intent: VerifiedIntent<'a>,
     pub(in super::super) envelope: IntentEnvelope,
     pub(in super::super) starting_spend: u64,
     pub(in super::super) ordinal: u32,
 }
 
+#[derive(Clone, Copy)]
+pub(in super::super) enum BatchSource<'a> {
+    Live {
+        parent: QualifiedIntentTip,
+        assets: &'a VerifiedAssetScope,
+    },
+    Replay(&'a oasis7_world_state::control_page_cbor::StageS1OriginalRecord),
+}
 pub(in super::super) struct Admitted<'a> {
-    pub(in super::super) parent: &'a QualifiedIntentTip,
+    pub(in super::super) source: BatchSource<'a>,
+    pub(in super::super) tick: u64,
     pub(in super::super) ordered: ReservedValue<Vec<Original<'a>>>,
     pub(in super::super) lease: Option<AssetLease<'a>>,
     fee: std::sync::Arc<MemoryReservation>,
 }
 
+impl Admitted<'_> {
+    // Counts are bounded by MAX_ORIGINALS before computing either reservation.
+    pub(in super::super) fn admission_bytes(count: usize, prefix: usize) -> (usize, usize) {
+        (
+            count * (size_of::<Original<'_>>() + 4 * MAX_INTENT_BYTES),
+            size_of::<Admitted<'_>>()
+                + 3 * size_of::<BlobRefList>()
+                + BusinessLedger::bytes(count + prefix),
+        )
+    }
+}
 fn append_fresh<C: FnMut() -> bool>(
     union: &mut BlobRefList,
     refs: &BlobRefList,
@@ -52,6 +120,7 @@ where
     /// Holds the physical writer tip and the live CAS lease through private
     /// preparation. No gameplay, spend, ACK or install follows from admission.
     // dark: #8600
+    #[cfg(test)]
     pub(in super::super) fn admit_stage_s1_batch<'a>(
         &mut self,
         writer: &'a QualifiedIntentAppend<'_>,
@@ -60,7 +129,34 @@ where
         assets: &'a VerifiedAssetScope,
         maximum: usize,
     ) -> Result<Admitted<'a>, StageS1AuthorityFailure> {
-        let parent = writer.tip();
+        let empty = self.contribute(|ctx| {
+            DedupTable::new_paid(ctx.memory_budget())
+                .map_err(|_| PagedActionError::Invalid("test table"))
+        })?;
+        self.admit_originals(
+            ParentStreams {
+                world: writer.tip().world(),
+                tick: writer.tip().tick(),
+                ledger: writer.tip().ledger(),
+                table: &empty,
+            },
+            BatchSource::Live {
+                parent: *writer.tip(),
+                assets,
+            },
+            authority,
+            wires,
+            maximum,
+        )
+    }
+    pub(in super::super) fn admit_originals<'a>(
+        &mut self,
+        watermarks: ParentStreams<'_>,
+        source: BatchSource<'a>,
+        authority: &[SessionAuthorityOriginal<'_>],
+        wires: &[&'a [u8]],
+        maximum: usize,
+    ) -> Result<Admitted<'a>, StageS1AuthorityFailure> {
         let count = wires.len();
         let tick = self.contribute(|ctx| {
             let roots = self.stage_s1_parent_roots;
@@ -68,20 +164,55 @@ where
                 6,
                 (roots.world_id.len() + self.base.chain_resource_manifest.world_id.len()) as u64,
             )?;
+            if watermarks.tick != roots.height
+                || !watermarks.table.uses_paid_budget(ctx.memory_budget())
+            {
+                return Err(PagedActionError::Invalid("Stage S1 sequence parent"));
+            }
             if count == 0
                 || count > MAX_ORIGINALS
                 || authority.len() > MAX_ORIGINALS - count
-                || roots.height != parent.tick()
                 || roots.world_id != self.base.chain_resource_manifest.world_id
                 || !roots.uses_budget(ctx.memory_budget())
-                || paid_wire_id(self.base, ctx)? != parent.world()
             {
                 return Err(PagedActionError::Invalid("Stage S1 batch parent or count"));
             }
-            parent
-                .tick()
+            let tick = roots
+                .height
                 .checked_add(1)
-                .ok_or(PagedActionError::Invalid("Stage S1 batch tick exhausted"))
+                .ok_or(PagedActionError::Invalid("Stage S1 batch tick exhausted"))?;
+            let wire = paid_wire_id(self.base, ctx)?;
+            ctx.charge_work(4, 96)?;
+            let ledger = match source {
+                BatchSource::Live { parent, .. } => parent.ledger(),
+                BatchSource::Replay(original) => original.metadata().parent_ledger,
+            };
+            if watermarks.world != wire || watermarks.ledger != ledger {
+                return Err(PagedActionError::Invalid("sequence ledger parent"));
+            }
+            match source {
+                BatchSource::Live { parent, .. } => {
+                    if roots.height != parent.tick() || wire != parent.world() {
+                        return Err(PagedActionError::Invalid("Stage S1 writer parent"));
+                    }
+                }
+                BatchSource::Replay(original) => {
+                    let meta = original.metadata();
+                    let bytes = meta.parent_roots;
+                    ctx.charge_work(
+                        1 + (bytes.len().div_ceil(64) + bytes.len().div_ceil(1024)) as u64,
+                        bytes.len() as u64,
+                    )?;
+                    if meta.tick != tick
+                        || !original.uses_budget(ctx.memory_budget())
+                        || meta.consumed.iter().next().is_some()
+                        || *blake3::hash(bytes).as_bytes() != ctx.root_digest(roots)?
+                    {
+                        return Err(PagedActionError::Invalid("Stage S1 replay parent"));
+                    }
+                }
+            }
+            Ok(tick)
         })?;
         self.ensure_tick_journal_stage()?;
         if self
@@ -100,10 +231,7 @@ where
         self.contribute_stage_s1_authority_prefix(tick, authority, maximum)?;
 
         let (mut ordered, ordered_fee, guard) = self.contribute(|ctx| {
-            let bytes = count * (size_of::<Original<'_>>() + 4 * MAX_INTENT_BYTES);
-            let guard_bytes = size_of::<Admitted<'_>>()
-                + 3 * size_of::<BlobRefList>()
-                + BusinessLedger::bytes(count + authority.len());
+            let (bytes, guard_bytes) = Admitted::admission_bytes(count, authority.len());
             if bytes + guard_bytes > maximum {
                 return Err(PagedActionError::Invalid("Stage S1 admission byte limit"));
             }
@@ -124,7 +252,7 @@ where
         let mut union = BlobRefList::default();
         let mut fresh = false;
         for (index, &bytes) in wires.iter().enumerate() {
-            let envelope = self.contribute(|ctx| {
+            let (envelope, first) = self.contribute(|ctx| {
                 if bytes.len() > MAX_INTENT_BYTES {
                     return Err(PagedActionError::Invalid("Stage S1 intent size"));
                 }
@@ -134,16 +262,18 @@ where
                 )?;
                 let env = IntentEnvelope::decode(bytes)
                     .map_err(|_| PagedActionError::Invalid("Stage S1 canonical intent"))?;
-                if let Some(last) = ordered.iter().rev().find(|row| {
+                let prior = ordered.iter().rev().find(|row| {
                     row.intent.actor_pubkey == env.actor_id
                         && row.intent.session_epoch == env.session_epoch
-                }) && last.intent.client_seq.checked_add(1) != Some(env.client_seq)
-                {
+                });
+                if prior.is_some_and(|last| {
+                    last.intent.client_seq.checked_add(1) != Some(env.client_seq)
+                }) {
                     return Err(PagedActionError::Invalid("Stage S1 noncontiguous intent"));
                 }
-                Ok(env)
+                Ok((env, prior.is_none()))
             })?;
-            let (intent, starting_spend) =
+            let (intent, actor_key, starting_spend, decision) =
                 self.with_paid_session_for_tick(tick, envelope.actor_id, |wire, latest, ctx| {
                     let view = current_view(latest, wire, envelope.actor_id, tick, ctx)?;
                     let intent = VerifiedIntent {
@@ -161,16 +291,50 @@ where
                         },
                     };
                     let refs = authenticated_refs(wire, &intent, view, ctx)?;
-                    if intent.max_tick_expiry >= tick {
+                    // No history lookup before signature authentication and no
+                    // CAS admission before every stream has a durable successor.
+                    ctx.charge_work(6, 256)?;
+                    let key = actor_key_digest(wire, intent.actor_pubkey);
+                    let decision = if first {
+                        let mut stopped = None;
+                        watermarks
+                            .table
+                            .classify_metered(
+                                &key,
+                                intent.session_epoch,
+                                intent.client_seq,
+                                &mut |visits, bytes| {
+                                    ctx.charge_work(visits, bytes).map_err(|e| {
+                                        stopped = Some(e);
+                                        std::io::Error::other("Stage S1 sequence budget")
+                                    })
+                                },
+                            )
+                            .map_err(|_| {
+                                stopped.map(PagedActionError::from).unwrap_or(
+                                    PagedActionError::Invalid("Stage S1 watermark probe"),
+                                )
+                            })?
+                    } else {
+                        SequenceDecision::Execute
+                    };
+                    if decision == SequenceDecision::Execute && intent.max_tick_expiry >= tick {
                         fresh = true;
                         append_fresh(&mut union, &refs, ctx)?;
                     }
-                    Ok((intent, view.cumulative_quota_spend))
+                    Ok((intent, key, view.cumulative_quota_spend, decision))
                 })?;
+            if decision != SequenceDecision::Execute {
+                return Err(StageS1AuthorityFailure::Sequence {
+                    business_index: index,
+                    decision,
+                });
+            }
             if intent.max_tick_expiry >= tick {
                 self.check_batch_owner(&envelope, maximum)?;
             }
             ordered.push(Original {
+                actor_key,
                 intent,
                 envelope,
                 starting_spend,
@@ -178,6 +342,10 @@ where
             });
         }
         let lease = self.contribute(|ctx| {
+            watermarks.preflight(&ordered, ctx)?;
+            let BatchSource::Live { parent, assets } = source else {
+                return Ok(None);
+            };
             if !fresh {
                 return Ok(None);
             }
@@ -209,7 +377,8 @@ where
             )
         })?);
         Ok(Admitted {
-            parent,
+            source,
+            tick,
             ordered: ordered_fee.retain(ordered),
             lease,
             fee,

@@ -1,8 +1,6 @@
-//! Dark task lifecycle orchestration: lock-free goal snapshot reads, OS-file-locked
+//! Task lifecycle orchestration: lock-free goal snapshot reads, OS-file-locked
 //! single-unsettled-slot reconciliation & bounded `RetireExpired` retirement, and
 //! late write-context acquisition with observation-baseline drift detection.
-//! Unwired additive slice (#9423); does not alter existing CLI, Broker, or Harness paths.
-// dark: #9423
 
 use crate::device_client::{
     Client, ContextTermination, OperationDisposition, OperationObservation, OriginalKind,
@@ -35,7 +33,6 @@ fn error_tag(error: &WorldServiceClientError) -> String {
 
 /// Verified read-only observation baseline captured before multi-step reasoning.
 /// Used for late write-context acquisition drift detection (`ReplanRequired`).
-// dark: #9423
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ObservationBaseline {
@@ -62,7 +59,6 @@ impl ObservationBaseline {
 
 /// Verified lock-free goal snapshot plus its extracted observation baseline.
 /// Reading this never submits `TaskProviderPrefix` or opens a 16-tick write turn.
-// dark: #9423
 #[derive(Clone, Serialize)]
 pub struct LockFreeGoalObservation {
     pub snapshot: GoalExecutionSnapshotV1,
@@ -71,7 +67,6 @@ pub struct LockFreeGoalObservation {
 
 /// Read the verified active goal and actor observation without opening a 16-tick
 /// write context or mutating local slot state.
-// dark: #9423
 pub fn read_lock_free_goal_snapshot(client: &Client) -> Result<LockFreeGoalObservation, String> {
     let fence = client.task_fence()?;
     let request = TaskGoalSnapshotRequestV1 {
@@ -95,7 +90,6 @@ pub fn read_lock_free_goal_snapshot(client: &Client) -> Result<LockFreeGoalObser
 
 /// Reason an indexed slot was verified as turn-releasing terminal and cleared
 /// without emitting `RetireExpired`.
-// dark: #9423
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TerminalClearReason {
@@ -106,7 +100,6 @@ pub enum TerminalClearReason {
 }
 
 /// Result of reconciling the single active slot for a `(world, agent)` scope.
-// dark: #9423
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum SlotReconciliation {
@@ -189,7 +182,6 @@ fn prefix_context(
 ///   `action` original, same active fence, verified `logical_tick > valid_until_tick`)
 ///   calls `terminate_context(..., ContextTermination::RetireExpired)` and clears the index
 ///   only after `ContextTerminated` is confirmed.
-// dark: #9423
 pub fn reconcile_active_slot(
     client: &Client,
     guard: &mut TaskSlotGuard<'_>,
@@ -365,7 +357,6 @@ pub fn reconcile_active_slot(
 
 /// Convenience wrapper acquiring the `(world_id, genesis_digest, agent_id)` OS file lock
 /// and reconciling the active slot.
-// dark: #9423
 pub fn reconcile_agent_slot(client: &Client) -> Result<SlotReconciliation, String> {
     let scope = TaskSlotScope::new(
         &client.world.world_id,
@@ -377,7 +368,6 @@ pub fn reconcile_agent_slot(client: &Client) -> Result<SlotReconciliation, Strin
 }
 
 /// Specific reason an observation baseline drifted before write-context acquisition.
-// dark: #9423
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BaselineDriftReason {
@@ -388,7 +378,6 @@ pub enum BaselineDriftReason {
 }
 
 /// Compare a previously captured observation baseline against a fresh verified baseline.
-// dark: #9423
 pub fn compare_observation_baseline(
     expected: &ObservationBaseline,
     current: &ObservationBaseline,
@@ -414,7 +403,6 @@ pub fn compare_observation_baseline(
 /// - `ReplanRequired`: observation baseline drifted before any write was submitted.
 /// - `RecoveryRequired`: existing slot or newly submitted prefix is unsettled (fail-closed).
 /// - `Rejected`: authoritative service rejection of the new write-context prefix.
-// dark: #9423
 #[derive(Clone, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum WriteContextAcquisition {
@@ -453,7 +441,6 @@ pub enum WriteContextAcquisition {
 ///    `WriteContextAcquisition::ReplanRequired` without registering a slot or opening a turn.
 /// 3. Registers the new slot in the locked index BEFORE network write submission.
 /// 4. Prepares, submits, and captures the 16-tick write context.
-// dark: #9423
 pub fn acquire_write_context_checked(
     client: &Client,
     operation_id: &str,
@@ -483,6 +470,16 @@ pub fn acquire_write_context_checked(
             });
         }
         SlotReconciliation::ActiveContextReady { slot, .. } => {
+            if slot.operation_id == operation_id {
+                let captured = client.captured(operation_id)?;
+                let baseline = ObservationBaseline::from_snapshot(&captured.prepared.snapshot);
+                return Ok(WriteContextAcquisition::Acquired {
+                    slot: slot.clone(),
+                    captured: Box::new(captured),
+                    baseline: Box::new(baseline),
+                    prior_reconciliation: Box::new(prior),
+                });
+            }
             return Ok(WriteContextAcquisition::RecoveryRequired {
                 operation_id: slot.operation_id.clone(),
                 reason: "an unexpired write context is already active for this agent".into(),

@@ -111,6 +111,7 @@ impl Fixture {
     fn record_watermark(&mut self, tick: u64, sequence: u64, receipt: [u8; 32]) {
         self.owner
             .watermarks
+            .table
             .prepare_publish_batch(
                 &[DedupSlot64 {
                     last_seq: sequence,
@@ -125,9 +126,8 @@ impl Fixture {
             )
             .unwrap()
             .install();
-        self.owner.watermark_tick = tick;
+        self.bind_fixture_tip(tick);
     }
-
     fn authority(&self) -> SessionAuthorityView {
         SessionAuthorityView {
             active: true,
@@ -401,7 +401,7 @@ fn retained_history_refuses_duplicate_or_wrong_predecessor_after_a_match() {
         }
         // Inject a logically invalid committed suffix without allowing the
         // warm table to fabricate a new valid receipt.
-        host.owner.watermark_tick = 2;
+        host.bind_fixture_tip(2);
         assert!(matches!(
             read_history(&mut host, 1, &first, 2, 8 << 20),
             Err(HostAdmissionError::Persistence(ref error))
@@ -505,7 +505,7 @@ fn recovery_rebuilds_the_paid_original_watermark_and_native_endpoint() {
         expected_roots.simulation_tick = last_sequence;
         assert_eq!(recovered.observed_roots(), expected_roots.digest().unwrap());
         assert_eq!(owner.writer.last_tick(), last_sequence);
-        assert_eq!(owner.watermark_tick, last_sequence);
+        assert_eq!(owner.watermarks.binding.tick, last_sequence);
         assert!(owner.watermarks.uses_paid_budget(&memory));
         let identity = actor_key_digest(world, ACTOR);
         assert_eq!(
@@ -760,7 +760,7 @@ fn only_a_fresh_continuous_original_exposes_its_actual_blob_refs() {
     );
     let (parent, original, path) = fresh.into_inputs();
     assert_eq!(parent.append.tip().tick(), 41);
-    assert_eq!(*parent.watermark_tick, 41);
+    assert_eq!(parent.binding.tick, 41);
     assert_eq!(parent.watermarks.slots()[0].last_seq, 41);
     assert_eq!(original.signed_bytes, signed);
     assert!(matches!(path, IntentPath::Fresh { commit_tick: 42 }));
@@ -863,7 +863,7 @@ fn exclusive_native_writer_leases_only_the_authenticated_fresh_original() {
     assert_eq!(store.get(&cid).unwrap(), bytes);
     let (parent, original, path, lease) = admitted.into_inputs();
     assert_eq!(parent.append.tip().tick(), 1);
-    assert_eq!(*parent.watermark_tick, 1);
+    assert_eq!(parent.binding.tick, 1);
     assert_eq!(parent.watermarks.slots()[0].last_seq, 1);
     assert_eq!(original.signed_bytes, signed);
     assert!(matches!(path, IntentPath::Fresh { commit_tick: 2 }));

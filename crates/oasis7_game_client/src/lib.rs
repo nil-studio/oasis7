@@ -558,7 +558,6 @@ pub use verified_task_view::{
 
 pub mod commands;
 pub mod device_client;
-// dark: #9423
 pub mod task_lifecycle;
 
 #[cfg(test)]
@@ -715,3 +714,6 @@ pub mod native_blob_upload;
 pub mod native_tools;
 
 pub mod bounded_wait;
+
+#[cfg(all(test, any(unix, windows)))]
+mod skill_contract_tests;

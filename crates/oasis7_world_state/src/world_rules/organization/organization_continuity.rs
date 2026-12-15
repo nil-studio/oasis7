@@ -70,8 +70,8 @@ pub use deposit::{
 };
 pub(crate) use recovery::Replaced;
 pub use recovery::{
-    OwnedSupplyRecovery, StarterGrant, SupplyInputs, SupplyRecovery, TickSupplyChanges,
-    escrow_command,
+    Delivery, IndustrialStart, IndustrialStop, OrderChange, OrderFiles, OwnedSupplyRecovery,
+    StarterGrant, SupplyInputs, SupplyRecovery, TickSupplyChanges, escrow_command,
 };
 
 #[path = "organization_cases.rs"]

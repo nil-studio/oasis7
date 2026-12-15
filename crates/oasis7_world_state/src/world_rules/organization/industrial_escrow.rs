@@ -9,6 +9,8 @@ use oasis7_agent_api::world_action::IndustrialWorkCommandV1 as Op;
 #[path = "industrial_prefix.rs"]
 mod prefix;
 pub(super) struct Transition<'a> {
+    pub stage: crate::IndustryStage,
+    pub industry: &'a crate::state::TickIndustryEdits,
     pub factory: Option<crate::state::TickFactoryFields<'a>>,
     pub request_digest: &'a std::cell::Cell<bool>,
     pub state_digest: Option<&'a str>,
@@ -22,7 +24,7 @@ pub(super) struct Transition<'a> {
 fn list<T>(items: &[T]) -> std::result::Result<usize, ControlPageError> {
     product(items.len(), size_of::<T>())
 }
-fn footprint(work: &WorkState, meter: &mut Meter<'_>) -> Result<usize> {
+pub(super) fn footprint(work: &WorkState, meter: &mut Meter<'_>) -> Result<usize> {
     let wire = crate::util::measure_json_with_work_v1(work, meter.work)?;
     meter.charge(wire, wire)?;
     let mut bytes = checked_sum(&[
