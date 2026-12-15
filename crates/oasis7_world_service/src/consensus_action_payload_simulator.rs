@@ -489,7 +489,20 @@ fn catalog_roundtrips_actions_without_releasing_the_producer() {
         max_key_bytes: 4096,
     };
     let mut actions = samples();
-    assert_eq!(actions.len(), 52);
+    // Exercise the specialized floating-point branch through the same catalog.
+    actions.push(SimulatorAction::RegisterPowerPlant {
+        facility_id: "plant".into(),
+        location_id: "site".into(),
+        owner: ResourceOwner::Location {
+            location_id: "site".into(),
+        },
+        capacity_per_tick: 100,
+        fuel_cost_per_pu: 1,
+        maintenance_cost: 2,
+        efficiency: 0.1,
+        degradation: -0.0,
+    });
+    assert_eq!(actions.len(), 53);
     for anchor in [
         ModuleVisualAnchor::Agent {
             agent_id: "a".into(),
