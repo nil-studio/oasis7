@@ -13,9 +13,7 @@ pub(crate) fn hot_results(
         .world_service_results
         .iter()
         .map(|(key, value)| {
-            correlation::validate_result(key, value)?;
-            let result =
-                serde_json::from_value(value.clone()).map_err(|error| error.to_string())?;
+            let result = correlation::validate_result_record(key, value)?;
             Ok((key.clone(), result))
         })
         .collect()
