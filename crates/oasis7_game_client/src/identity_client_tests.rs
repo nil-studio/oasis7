@@ -1,10 +1,30 @@
 use super::*;
+use oasis7_client_storage::private_storage;
 use std::{
     io::Write,
     net::TcpListener,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
     thread,
 };
+
+fn seed_empty_identity_vault(c: &IdentityClientConfig) {
+    static TEMPLATE: OnceLock<(Vec<u8>, Vec<u8>)> = OnceLock::new();
+    let (verifier, envelope) = TEMPLATE.get_or_init(|| {
+        let seed_dir = directory();
+        let seed_cfg = config(&seed_dir);
+        IdentityClient::initialize(&seed_cfg, PASSWORD).unwrap();
+        let dir = private_storage::open_root(&seed_cfg.state_directory).unwrap();
+        let verifier = private_storage::read_private(&dir, ".key-verifier-v1", 256).unwrap();
+        let envelope =
+            private_storage::read_private(&dir, "login-identity.encrypted-v1", 4096).unwrap();
+        (verifier, envelope)
+    });
+    let dir = private_storage::open_root(&c.state_directory).unwrap();
+    assert!(private_storage::publish_immutable(&dir, ".key-verifier-v1", verifier).unwrap());
+    assert!(
+        private_storage::publish_immutable(&dir, "login-identity.encrypted-v1", envelope).unwrap()
+    );
+}
 struct Directory(PathBuf);
 impl Drop for Directory {
     fn drop(&mut self) {
@@ -101,7 +121,7 @@ fn password_vault_preserves_identity_and_fails_closed_on_replacement_or_wrong_un
 fn client_recomputes_every_trusted_challenge_binding_before_signing() {
     let d = directory();
     let c = config(&d);
-    IdentityClient::initialize(&c, PASSWORD).unwrap();
+    seed_empty_identity_vault(&c);
     let client = IdentityClient::new(c, PASSWORD).unwrap();
     let id = URL_SAFE_NO_PAD.encode([9; 32]);
     let good = challenge(&client, NativeIdentityPurposeV1::Register, &id);
@@ -173,7 +193,7 @@ fn trust_configuration_and_plaintext_credentials_are_rejected_before_unlock_or_n
 fn status_projects_known_login_without_exposing_cookie_or_claiming_current_authority() {
     let d = directory();
     let c = config(&d);
-    IdentityClient::initialize(&c, PASSWORD).unwrap();
+    seed_empty_identity_vault(&c);
     let client = IdentityClient::new(c, PASSWORD).unwrap();
     let session = IdentitySession {
         account_id: "stable-account".into(),
@@ -202,7 +222,7 @@ fn registration_lost_commit_reply_reuses_exact_original_after_client_restart() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     c.endpoint = format!("http://{}", listener.local_addr().unwrap());
     c.test_loopback = true;
-    IdentityClient::initialize(&c, PASSWORD).unwrap();
+    seed_empty_identity_vault(&c);
     let client = IdentityClient::new(c.clone(), PASSWORD).unwrap();
     let id = URL_SAFE_NO_PAD.encode([9; 32]);
     let reply = challenge(&client, NativeIdentityPurposeV1::Register, &id);
@@ -284,7 +304,7 @@ fn current_account_requires_authority_session_subject_match() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     c.endpoint = format!("http://{}", listener.local_addr().unwrap());
     c.test_loopback = true;
-    IdentityClient::initialize(&c, PASSWORD).unwrap();
+    seed_empty_identity_vault(&c);
     let client = IdentityClient::new(c, PASSWORD).unwrap();
     let _: IdentitySession = client
         .store
