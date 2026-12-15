@@ -5772,8 +5772,14 @@ def _validate_ordinary_candidate_shard_inventory(root_dir, shard_manifest, *, ex
     return files
 
 
+_CANDIDATE_SHARD_SCOPES = {
+    'ordinary-candidate-runtime': 'runtime',
+    'ordinary-candidate-workspace': 'workspace',
+}
+
+
 def pack_ordinary_candidate_shard(bundle, archive_path, plan=None):
-    """Package the verified partial workspace candidate shard for same-run merge."""
+    """Package a verified partial candidate shard (runtime or workspace) for same-run merge."""
     validate_plan_identity(plan)
     manifest_path = ProviderArtifact.checked(bundle, 'manifest.json')
     manifest = json.loads(manifest_path.read_text())
@@ -5781,11 +5787,14 @@ def pack_ordinary_candidate_shard(bundle, archive_path, plan=None):
         raise ValueError('ordinary candidate shard execution plan mismatch')
     if manifest.get('formal_authority_sha256') != formal_authority_digest():
         raise ValueError('ordinary candidate shard Formal authority mismatch')
+    scope = manifest.get('scope')
+    if scope not in _CANDIDATE_SHARD_SCOPES:
+        raise ValueError(f'invalid ordinary candidate shard manifest for {scope!r}')
     files = _validate_ordinary_candidate_shard_inventory(
-        bundle, manifest, expected_scope='ordinary-candidate-workspace')
+        bundle, manifest, expected_scope=scope)
     manifest_bytes = (json.dumps(manifest, indent=2) + '\n').encode()
     report = write_artifact_archive(bundle, archive_path, {'manifest.json': manifest_bytes}, files)
-    report.update(scope=manifest['scope'], binaries=len(manifest['binaries']))
+    report.update(scope=scope, binaries=len(manifest['binaries']))
     print('ordinary_candidate_shard_pack=' + json.dumps(report), flush=True)
     return report
 
@@ -5803,7 +5812,7 @@ def wait_ordinary_candidate_shard(job_name, artifact_name=None, *, artifact_pref
                                   github_output=None, timeout_seconds=2700,
                                   poll_interval_seconds=10.0, env=None, opener=None,
                                   sleep_fn=time.sleep, monotonic_fn=time.monotonic):
-    """Wait fail-closed for the parallel candidate workspace shard job and resolve its run-bound artifact."""
+    """Wait fail-closed for the parallel candidate shard job and resolve its run-bound artifact."""
     env = os.environ if env is None else env
     token = env.get('GITHUB_TOKEN') or env.get('GH_TOKEN') or ''
     if not token or any(ord(ch) < 33 or ord(ch) > 126 for ch in token):
@@ -5899,9 +5908,11 @@ def wait_ordinary_candidate_shard(job_name, artifact_name=None, *, artifact_pref
             if isinstance(row, dict) and isinstance(row.get('name'), str)
             and (row['name'] == job_name or row['name'].endswith(' / ' + job_name))
         ]
-        if len(found) > 1:
+        active = [row for row in found if row.get('conclusion') != 'skipped']
+        candidates = active if active else found
+        if len(candidates) > 1:
             raise ValueError(f'ambiguous candidate shard job match for {job_name!r} in attempt {attempt_label}')
-        return found
+        return candidates
 
     matched_job = None
     while True:
@@ -5990,20 +6001,26 @@ def wait_ordinary_candidate_shard(job_name, artifact_name=None, *, artifact_pref
     return report
 
 
-def merge_ordinary_candidate_shards(bundle, workspace_archive, plan=None,
+def merge_ordinary_candidate_shards(bundle, peer_archive, plan=None,
                                     *, defer_host_docker_wasm_fixtures=False,
+                                    expected_peer_attempt=None,
                                     expected_workspace_attempt=None):
-    """Validate and merge runtime + workspace candidate shards into a complete ordinary bundle."""
+    """Validate and merge complementary runtime + workspace candidate shards into a complete ordinary bundle."""
     validate_plan_identity(plan)
     tested = output(['git', 'rev-parse', 'HEAD'])
     current_attempt = os.environ.get('GITHUB_RUN_ATTEMPT', '1')
     if not re.fullmatch(r'[1-9][0-9]*', current_attempt):
         raise ValueError('invalid current producer attempt')
-    if expected_workspace_attempt is not None and (
-            not isinstance(expected_workspace_attempt, str)
-            or not re.fullmatch(r'[1-9][0-9]*', expected_workspace_attempt)
-            or int(expected_workspace_attempt) > int(current_attempt)):
-        raise ValueError('invalid expected workspace producer attempt')
+    if (expected_peer_attempt is not None and expected_workspace_attempt is not None
+            and expected_peer_attempt != expected_workspace_attempt):
+        raise ValueError('conflicting expected peer producer attempt')
+    peer_expected = (expected_peer_attempt if expected_peer_attempt is not None
+                     else expected_workspace_attempt)
+    if peer_expected is not None and (
+            not isinstance(peer_expected, str)
+            or not re.fullmatch(r'[1-9][0-9]*', peer_expected)
+            or int(peer_expected) > int(current_attempt)):
+        raise ValueError('invalid expected peer producer attempt')
     env = build_environment('ordinary')
     identity = dict(
         schema_version=2,
@@ -6029,105 +6046,121 @@ def merge_ordinary_candidate_shards(bundle, workspace_archive, plan=None,
         if shard_manifest.get('image') != expected_image:
             raise ValueError(f'ordinary candidate {label} shard identity mismatch: image')
 
-    rt_manifest_path = ProviderArtifact.checked(bundle, 'manifest.json')
-    rt_manifest_sha = digest(rt_manifest_path)
-    rt_manifest = json.loads(rt_manifest_path.read_text())
+    local_manifest_path = ProviderArtifact.checked(bundle, 'manifest.json')
+    local_manifest_sha = digest(local_manifest_path)
+    local_manifest = json.loads(local_manifest_path.read_text())
+    local_scope = local_manifest.get('scope')
+    if local_scope not in _CANDIDATE_SHARD_SCOPES:
+        raise ValueError(f'invalid ordinary candidate shard manifest for {local_scope!r}')
+    local_label = _CANDIDATE_SHARD_SCOPES[local_scope]
+    peer_scope = (
+        'ordinary-candidate-workspace' if local_scope == 'ordinary-candidate-runtime'
+        else 'ordinary-candidate-runtime'
+    )
+    peer_label = _CANDIDATE_SHARD_SCOPES[peer_scope]
     _validate_ordinary_candidate_shard_inventory(
-        bundle, rt_manifest, expected_scope='ordinary-candidate-runtime')
-    check_shard_identity('runtime', rt_manifest)
-    if rt_manifest.get('producer_attempt') != current_attempt:
-        raise ValueError('ordinary candidate runtime shard identity mismatch: producer_attempt')
+        bundle, local_manifest, expected_scope=local_scope)
+    check_shard_identity(local_label, local_manifest)
+    if local_manifest.get('producer_attempt') != current_attempt:
+        raise ValueError(f'ordinary candidate {local_label} shard identity mismatch: producer_attempt')
 
     bundle.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='ordinary-candidate-ws-', dir=bundle.parent) as ws_tmp:
-        ws_staging = Path(ws_tmp)
-        with tarfile.open(workspace_archive, mode='r|gz') as archive:
-            ws_raw = read_archive_metadata(archive, 'manifest.json')
-            ws_manifest = json.loads(ws_raw)
-            if (not isinstance(ws_manifest, dict)
-                    or ws_manifest.get('scope') != 'ordinary-candidate-workspace'
-                    or not isinstance(ws_manifest.get('binaries'), dict)
-                    or not isinstance(ws_manifest.get('libraries'), dict)):
-                raise ValueError('invalid workspace candidate shard archive manifest')
-            check_shard_identity('workspace', ws_manifest)
-            ws_attempt = ws_manifest.get('producer_attempt')
-            if (not isinstance(ws_attempt, str)
-                    or not re.fullmatch(r'[1-9][0-9]*', ws_attempt)
-                    or int(ws_attempt) > int(current_attempt)
-                    or (expected_workspace_attempt is not None and ws_attempt != expected_workspace_attempt)):
-                raise ValueError('ordinary candidate workspace shard identity mismatch: producer_attempt')
+    with tempfile.TemporaryDirectory(prefix=f'ordinary-candidate-{peer_label}-', dir=bundle.parent) as peer_tmp:
+        peer_staging = Path(peer_tmp)
+        with tarfile.open(peer_archive, mode='r|gz') as archive:
+            peer_raw = read_archive_metadata(archive, 'manifest.json')
+            peer_manifest = json.loads(peer_raw)
+            if (not isinstance(peer_manifest, dict)
+                    or peer_manifest.get('scope') != peer_scope
+                    or not isinstance(peer_manifest.get('binaries'), dict)
+                    or not isinstance(peer_manifest.get('libraries'), dict)):
+                raise ValueError(f'invalid {peer_label} candidate shard archive manifest')
+            check_shard_identity(peer_label, peer_manifest)
+            peer_attempt = peer_manifest.get('producer_attempt')
+            if (not isinstance(peer_attempt, str)
+                    or not re.fullmatch(r'[1-9][0-9]*', peer_attempt)
+                    or int(peer_attempt) > int(current_attempt)
+                    or (peer_expected is not None and peer_attempt != peer_expected)):
+                raise ValueError(f'ordinary candidate {peer_label} shard identity mismatch: producer_attempt')
             expected_files = {}
-            for logical, entry in ws_manifest['binaries'].items():
+            for logical, entry in peer_manifest['binaries'].items():
                 if (not isinstance(logical, str) or not logical
                         or '/' in logical or '\\' in logical or logical in ('.', '..')
                         or not isinstance(entry, dict)
                         or entry.get('path') != 'bin/' + logical
                         or not isinstance(entry.get('sha256'), str)
                         or re.fullmatch('[0-9a-f]{64}', entry['sha256']) is None):
-                    raise ValueError(f'invalid workspace shard archive binary entry: {logical!r}')
+                    raise ValueError(f'invalid {peer_label} shard archive binary entry: {logical!r}')
                 expected_files[entry['path']] = entry['sha256']
-            for lib_name, lib_sha in ws_manifest['libraries'].items():
+            for lib_name, lib_sha in peer_manifest['libraries'].items():
                 if (not isinstance(lib_name, str) or not lib_name.startswith('lib/')
                         or len(Path(lib_name).parts) != 2 or Path(lib_name).as_posix() != lib_name
                         or '..' in Path(lib_name).parts
                         or not isinstance(lib_sha, str)
                         or re.fullmatch('[0-9a-f]{64}', lib_sha) is None
                         or lib_name in expected_files):
-                    raise ValueError(f'invalid workspace shard archive library entry: {lib_name!r}')
+                    raise ValueError(f'invalid {peer_label} shard archive library entry: {lib_name!r}')
                 expected_files[lib_name] = lib_sha
-            extract_artifact_files(archive, ws_staging, expected_files)
+            extract_artifact_files(archive, peer_staging, expected_files)
         _validate_ordinary_candidate_shard_inventory(
-            ws_staging, ws_manifest, expected_scope='ordinary-candidate-workspace')
-        overlap = set(rt_manifest['binaries']) & set(ws_manifest['binaries'])
+            peer_staging, peer_manifest, expected_scope=peer_scope)
+        overlap = set(local_manifest['binaries']) & set(peer_manifest['binaries'])
         if overlap:
             raise ValueError('duplicate ordinary candidate shard executable: ' + ', '.join(sorted(overlap)))
-        for lib_name, lib_sha in ws_manifest['libraries'].items():
-            if lib_name in rt_manifest['libraries'] and rt_manifest['libraries'][lib_name] != lib_sha:
+        for lib_name, lib_sha in peer_manifest['libraries'].items():
+            if lib_name in local_manifest['libraries'] and local_manifest['libraries'][lib_name] != lib_sha:
                 raise ValueError('conflicting ordinary candidate shard library: ' + lib_name)
-        for entry in ws_manifest['binaries'].values():
+        for entry in peer_manifest['binaries'].values():
             dest_check = bundle / entry['path']
             if dest_check.exists() or dest_check.is_symlink():
-                raise ValueError('workspace shard executable collides with existing file: ' + entry['path'])
+                raise ValueError(f'{peer_label} shard executable collides with existing file: ' + entry['path'])
         list_env = dict(
             env,
             LD_LIBRARY_PATH=(
-                str(ws_staging / 'lib') + os.pathsep + str(bundle / 'lib')
+                str(peer_staging / 'lib') + os.pathsep + str(bundle / 'lib')
                 + os.pathsep + env.get('LD_LIBRARY_PATH', '')
             ),
         )
         listed = inventory_pairs(
-            [(logical, ws_staging / entry['path'])
-             for logical, entry in ws_manifest['binaries'].items() if entry['test']],
+            [(logical, peer_staging / entry['path'])
+             for logical, entry in peer_manifest['binaries'].items() if entry['test']],
             env=list_env,
         )
         for logical, (tests, ignored_tests) in listed.items():
-            entry = ws_manifest['binaries'][logical]
+            entry = peer_manifest['binaries'][logical]
             if tests != entry['tests'] or ignored_tests != entry['ignored_tests']:
-                raise ValueError(f'workspace candidate shard actual test inventory mismatch: {logical}')
+                raise ValueError(f'{peer_label} candidate shard actual test inventory mismatch: {logical}')
 
         # Invalidate partial manifest before mutating bundle so any failure stays non-consumable.
-        rt_manifest_path.unlink()
+        local_manifest_path.unlink()
         try:
             (bundle / 'bin').mkdir(exist_ok=True)
             (bundle / 'lib').mkdir(exist_ok=True)
-            for entry in ws_manifest['binaries'].values():
-                src = ws_staging / entry['path']
+            for entry in peer_manifest['binaries'].values():
+                src = peer_staging / entry['path']
                 dst = bundle / entry['path']
                 os.replace(src, dst)
                 if digest(dst) != entry['sha256']:
-                    raise ValueError('workspace shard executable changed during merge')
-            for lib_name, lib_sha in ws_manifest['libraries'].items():
+                    raise ValueError(f'{peer_label} shard executable changed during merge')
+            for lib_name, lib_sha in peer_manifest['libraries'].items():
                 dst = bundle / lib_name
-                if lib_name not in rt_manifest['libraries']:
-                    os.replace(ws_staging / lib_name, dst)
+                if lib_name not in local_manifest['libraries']:
+                    os.replace(peer_staging / lib_name, dst)
                 if digest(dst) != lib_sha:
-                    raise ValueError('workspace shard library changed during merge')
+                    raise ValueError(f'{peer_label} shard library changed during merge')
+            peer_manifest_sha = hashlib.sha256(peer_raw).hexdigest()
+            if local_label == 'runtime':
+                rt_manifest, rt_sha = local_manifest, local_manifest_sha
+                ws_manifest, ws_sha = peer_manifest, peer_manifest_sha
+            else:
+                rt_manifest, rt_sha = peer_manifest, peer_manifest_sha
+                ws_manifest, ws_sha = local_manifest, local_manifest_sha
             merged_binaries = {**rt_manifest['binaries'], **ws_manifest['binaries']}
             annotate_ordinary_companion_executables(merged_binaries)
             merged_libraries = {str(p.relative_to(bundle)): digest(p) for p in (bundle / 'lib').iterdir()}
             if merged_libraries != {**rt_manifest['libraries'], **ws_manifest['libraries']}:
                 raise ValueError('merged ordinary candidate library directory mismatch')
-            manifest = dict(rt_manifest)
+            manifest = dict(local_manifest)
             manifest.pop('ordinary_candidate_shard_version', None)
             manifest.pop('compiler_environment', None)
             manifest['scope'] = 'ordinary'
@@ -6144,12 +6177,12 @@ def merge_ordinary_candidate_shards(bundle, workspace_archive, plan=None,
             manifest['ordinary_candidate_shards'] = {
                 'runtime': {
                     'producer_attempt': rt_manifest['producer_attempt'],
-                    'manifest_sha256': rt_manifest_sha,
+                    'manifest_sha256': rt_sha,
                     'binaries': len(rt_manifest['binaries']),
                 },
                 'workspace': {
                     'producer_attempt': ws_manifest['producer_attempt'],
-                    'manifest_sha256': hashlib.sha256(ws_raw).hexdigest(),
+                    'manifest_sha256': ws_sha,
                     'binaries': len(ws_manifest['binaries']),
                 },
             }
@@ -6159,9 +6192,9 @@ def merge_ordinary_candidate_shards(bundle, workspace_archive, plan=None,
             validate_ordinary_selection(manifest)
             tmp_manifest = bundle / '.manifest.json.merging'
             tmp_manifest.write_text(json.dumps(manifest, indent=2) + '\n')
-            os.replace(tmp_manifest, rt_manifest_path)
+            os.replace(tmp_manifest, local_manifest_path)
         except BaseException:
-            for candidate in (bundle / '.manifest.json.merging', rt_manifest_path):
+            for candidate in (bundle / '.manifest.json.merging', local_manifest_path):
                 try:
                     candidate.unlink()
                 except FileNotFoundError:
@@ -7897,14 +7930,35 @@ def ordinary_v1_job_sort_key(job, binaries):
 # Isolate slow cases only after partition ownership and inventory validation.
 SLOW_RUNTIME_PACKAGE = _DEFAULT_SCOPE_CONFIG.get('ordinary_runtime_observer_package')
 SLOW_RUNTIME_CASES = frozenset((
-    'world::cognition_orchestration::persisted_wake_authority::paid::tests::'
-    'native_persisted_authority_uses_latest_paid_sources_and_old_diagnostics',
-    'world::cognition_expiry::fields::tests::paid_expiry_pair_matches_native_and_cannot_seal_a_partial_prefix',
+    'tests::agent_cognition_commit_marker_work::'
+    'paid_cold_receipt_membership_uses_native_markers_and_exact_signed_pairs',
+    'world::cognition_expiry::continuation_writes::tests::'
+    'continuation_writer_matches_hot_and_rejects_a_late_unfunded_write',
+    'world::cognition_expiry::fields::tests::'
+    'paid_expiry_pair_handles_pending_noop_and_saturated_tick_bounds',
+    'world::cognition_expiry::fields::tests::'
+    'paid_expiry_pair_matches_native_and_cannot_seal_a_partial_prefix',
+    'world::cognition_expiry::fields::tests::'
+    'paid_expiry_pair_rejects_forged_clock_and_stale_journal_guards',
     'world::cognition_expiry::scheduler_writes::tests::'
     'scheduler_expiry_publishes_exact_native_mixed_bucket_and_legacy_images',
+    'world::cognition_expiry::scheduler_writes::tests::'
+    'scheduler_expiry_publishes_positional_legacy_root_replacement_image',
+    'world::cognition_orchestration::persisted_wake_authority::paid::tests::'
+    'native_persisted_authority_duplicate_and_malformed_binding_diagnostics',
+    'world::cognition_orchestration::persisted_wake_authority::paid::tests::'
+    'native_persisted_authority_in_flight_only_original',
+    'world::cognition_orchestration::persisted_wake_authority::paid::tests::'
+    'native_persisted_authority_positional_scheduler_original',
+    'world::cognition_orchestration::persisted_wake_authority::paid::tests::'
+    'native_persisted_authority_rejects_stale_cancelled_foreign_and_wrong_parent_bindings',
+    'world::cognition_orchestration::persisted_wake_authority::paid::tests::'
+    'native_persisted_authority_uses_latest_paid_sources_and_old_diagnostics',
+    'world::cognition_orchestration::persisted_wake_authority::paid::tests::'
+    'native_persisted_authority_validates_whole_proof_ledger_bindings',
 ))
 SLOW_RUNTIME_TIMEOUT_SECONDS = 1200
-SLOW_RUNTIME_SCHEDULING_FLOOR_MS = 240_000
+SLOW_RUNTIME_SCHEDULING_FLOOR_MS = 85_000
 
 
 def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=None, *, parallel_ordinary=False):
@@ -8190,8 +8244,10 @@ def main():
     parser.add_argument('--shard-artifact-name', help='sibling candidate shard artifact name to verify')
     parser.add_argument('--shard-artifact-prefix',
                         help='sibling candidate shard artifact prefix (without -<attempt>) to resolve across selective reruns')
+    parser.add_argument('--expected-peer-attempt',
+                        help='verified peer shard producer attempt number resolved by wait-ordinary-candidate-shard')
     parser.add_argument('--expected-workspace-attempt',
-                        help='verified producer attempt number resolved by wait-ordinary-candidate-shard')
+                        help='backward-compatible alias for --expected-peer-attempt')
     parser.add_argument('--wait-timeout-seconds', type=int, default=2700,
                         help='bounded timeout when awaiting sibling candidate shard completion')
     parser.add_argument('--debug-bundle', type=Path)
@@ -8260,8 +8316,8 @@ def main():
     if (args.shard_job_name is not None or args.shard_artifact_name is not None
             or args.shard_artifact_prefix is not None) and args.action != 'wait-ordinary-candidate-shard':
         parser.error('--shard-job-name and --shard-artifact-* require wait-ordinary-candidate-shard')
-    if args.expected_workspace_attempt is not None and args.action != 'merge-ordinary-candidate':
-        parser.error('--expected-workspace-attempt requires merge-ordinary-candidate')
+    if (args.expected_peer_attempt is not None or args.expected_workspace_attempt is not None) and args.action != 'merge-ordinary-candidate':
+        parser.error('--expected-peer-attempt and --expected-workspace-attempt require merge-ordinary-candidate')
     if args.action == 'wait-ordinary-candidate-shard':
         if not args.shard_job_name or (bool(args.shard_artifact_name) == bool(args.shard_artifact_prefix)):
             parser.error(
@@ -8395,6 +8451,7 @@ def main():
         merge_ordinary_candidate_shards(
             args.bundle.resolve(), args.input_archive, plan,
             defer_host_docker_wasm_fixtures=args.defer_host_docker_wasm_fixtures,
+            expected_peer_attempt=args.expected_peer_attempt,
             expected_workspace_attempt=args.expected_workspace_attempt,
         )
     elif args.action == 'merge-formal':
