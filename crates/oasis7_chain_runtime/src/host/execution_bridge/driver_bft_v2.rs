@@ -238,7 +238,7 @@ impl NodeRuntimeExecutionDriver {
             epoch: 0,
             node_block_hash: "00".repeat(32),
             action_root: "00".repeat(32),
-            committed_actions: vec![action.clone()],
+            committed_actions: vec![action],
             committed_at_unix_ms: 0,
         };
         let decoded = super::decode_closed_runtime_actions(&context)?;
@@ -263,7 +263,8 @@ impl NodeRuntimeExecutionDriver {
         // path as a batch/proposal. A structurally valid proof is not enough:
         // its signatures, policy, nonce, position, and transition schedule
         // must authenticate against the driver's actual V2 cursor and World.
-        self.validate_bft_v2_action_batch(&schedule, std::slice::from_ref(&action))
+        drop(decoded);
+        self.validate_bft_v2_action_batch(&schedule, &context.committed_actions)
     }
 
     pub(crate) fn validate_bft_v2_action_batch(
