@@ -1119,15 +1119,7 @@ impl PreparedWorldRule {
                         *q = 0;
                     }
                 }
-                let agent = self
-                    .agents
-                    .entry(a.provider_id.clone())
-                    .or_insert_with(|| state.agents[&a.provider_id].clone());
-                agent
-                    .state
-                    .resources
-                    .add(ResourceKind::Electricity, a.remaining)
-                    .map_err(|_| invalid("numeric_overflow"))?;
+                self.refund_supply(facts, &a.provider_id, a.remaining)?;
                 let a = self
                     .rules
                     .emergency_supply

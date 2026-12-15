@@ -148,7 +148,9 @@ impl<'a> FactoryRows<'a> {
 
             // Match the native reducer's outer-key lookup first. Durability
             // overlays cannot create a Factory or repair a mismatched ID.
-            let factory = if let Some(row) = self.built.factory(factory_id, ctx)? {
+            let factory = if let Some(row) = self.recipes.terminal_factory(factory_id, ctx)? {
+                row
+            } else if let Some(row) = self.built.factory(factory_id, ctx)? {
                 row
             } else {
                 pay_lookup(self.base.state.factories.len(), factory_id, ctx)?;
@@ -181,6 +183,9 @@ impl<'a> FactoryRows<'a> {
         id: &'r str,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Option<TickFactoryFields<'r>>, PagedActionError> {
+        if self.service_retired(id, ctx)? {
+            return Ok(None);
+        }
         let Some(read) = self.read(id, ctx)? else {
             return Ok(None);
         };
@@ -189,6 +194,7 @@ impl<'a> FactoryRows<'a> {
             .map(|production| self.recipes.project_production(id, production, ctx))
             .transpose()?;
         Ok(Some(TickFactoryFields {
+            terminal: None,
             id,
             factory: read.factory,
             durability_ppm: read.durability_ppm,
@@ -367,9 +373,18 @@ impl FactoryRows<'_> {
                     .recipe_production()
                     .map(|production| self.recipes.project_production(id, production, ctx))
                     .transpose()?;
+                // Keep the retained identity witness. A terminal job changes production only.
+                let terminal = self.recipes.terminal_factory(id, ctx)?;
+                let factory = if terminal.is_some() && !newly_built {
+                    pay_lookup(self.base.state.factories.len(), id, ctx)?;
+                    self.base.state.factories.get(id).ok_or_else(invalid)?
+                } else {
+                    read.factory
+                };
                 rows.push(TickFactoryFields {
                     id,
-                    factory: read.factory,
+                    factory,
+                    terminal: terminal.map(|row| &row.production),
                     durability_ppm: read.durability_ppm,
                     paused: read.paused,
                     followup: read.followup,

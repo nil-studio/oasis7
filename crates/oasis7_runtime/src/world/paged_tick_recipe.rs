@@ -56,6 +56,7 @@ struct Replay<'rows, 'base, 'work, 'ctx, C> {
     policy: &'rows crate::GameplayPolicyState,
     factories: &'rows FactoryRows<'base>,
     agents: &'rows AgentRows<'base>,
+    organization: &'rows super::organization::OrganizationRows<'base>,
     materials: &'rows MaterialRows<'base>,
     transit: &'rows TransitRows<'base>,
     modules: super::module_read_view::ModuleReadView<'rows>,
@@ -93,6 +94,9 @@ impl<'rows, C: FnMut() -> bool> RecipePathSource<'rows> for Replay<'rows, '_, '_
 
 impl<'rows, C: FnMut() -> bool> RecipeStartSource<'rows> for Replay<'rows, '_, '_, '_, C> {
     fn pending_job(&mut self, id: ActionId) -> Result<bool> {
+        if self.factories.recipes.terminated(id, self.ctx)? {
+            return Ok(false);
+        }
         if self.factories.recipes.pending(id, self.ctx)?.is_some() {
             return Ok(true);
         }
@@ -102,6 +106,9 @@ impl<'rows, C: FnMut() -> bool> RecipeStartSource<'rows> for Replay<'rows, '_, '
     }
 
     fn settled_job(&mut self, id: ActionId) -> Result<bool> {
+        if self.factories.recipes.terminated(id, self.ctx)? {
+            return Ok(true);
+        }
         let rows = &self.factories.base.state.settled_recipe_job_ids;
         pay_id_lookup(rows.len(), self.ctx)?;
         Ok(rows.contains(&id))
@@ -312,6 +319,7 @@ where
                         policy: self.latest_gameplay_policy(ctx)?,
                         factories: &self.factories,
                         agents: &self.agents,
+                        organization: &self.organization,
                         materials: &self.materials,
                         transit: &self.transit,
                         modules: self.modules.view(),

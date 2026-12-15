@@ -170,3 +170,4 @@ fn drift(state: &mut WorldState, kind: usize, lot: &IndustrialLotV1) {
 mod cutover;
 #[path = "tests/lifecycle.rs"]
 mod lifecycle;
+pub(crate) use lifecycle::industrial_fifo;

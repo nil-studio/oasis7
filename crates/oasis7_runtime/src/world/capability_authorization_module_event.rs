@@ -104,6 +104,10 @@ enum Domain {
     FactoryBuild(u64),
     RecipeValidation,
     TransitCompletion,
+    EpochTail,
+    RecipeTail,
+    ContractTail,
+    RuleTail,
     FactoryBuilt,
     FactoryDepreciation,
     EconomicContract(u64),
@@ -166,7 +170,11 @@ impl Domain {
             | Self::Charge
             | Self::OrganizationActivityClose
             | Self::RecipeValidation
+            | Self::EpochTail
             | Self::TransitCompletion
+            | Self::RecipeTail
+            | Self::ContractTail
+            | Self::RuleTail
             | Self::FactoryBuilt
             | Self::FactoryDepreciation
             | Self::SafeTerminal
@@ -255,6 +263,32 @@ impl Domain {
                             | crate::DomainEvent::ProductValidated { .. }
                             | crate::DomainEvent::ActionRejected { .. }
                     )
+            ),
+            Self::RecipeTail => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::FactoryProductionBlocked { .. }
+                        | crate::DomainEvent::RecipeCompleted { .. }
+                )
+            ),
+            Self::ContractTail => matches!(
+                body,
+                WorldEventBody::Domain(crate::DomainEvent::EconomicContractExpired { .. })
+            ),
+            Self::RuleTail => matches!(
+                body,
+                WorldEventBody::Domain(crate::DomainEvent::WorldRuleCommitted { action_id: 0, .. })
+            ),
+            Self::EpochTail => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::RestrictedStarterClaimGrantExpired { .. }
+                        | crate::DomainEvent::AgentClaimUpkeepSettled { .. }
+                        | crate::DomainEvent::AgentClaimEnteredGrace { .. }
+                        | crate::DomainEvent::AgentClaimIdleWarning { .. }
+                        | crate::DomainEvent::AgentClaimReleased { .. }
+                        | crate::DomainEvent::AgentClaimReclaimed { .. }
+                )
             ),
             Self::TransitCompletion => matches!(
                 body,

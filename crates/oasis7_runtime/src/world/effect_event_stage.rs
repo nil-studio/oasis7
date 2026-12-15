@@ -696,6 +696,9 @@ impl EffectEventStage {
     }
 }
 impl ReadyEffectEventStage {
+    pub(in crate::world) fn consensus_record(&self) -> &crate::TickConsensusRecord {
+        self.candidate.record()
+    }
     pub(super) fn events(&self) -> impl Iterator<Item = &WorldEvent> + Clone {
         self.stage.events()
     }

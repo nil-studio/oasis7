@@ -313,6 +313,7 @@ fn retired_replay_only_prepares_world_normalization() {
                         ServiceView {
                             actors: &frame.agents,
                             factories: &frame.factories,
+                            organization: &frame.organization,
                             materials: &frame.materials,
                             governed: policy.electricity_tax_bps > 0 || policy.data_tax_bps > 0,
                             ctx,

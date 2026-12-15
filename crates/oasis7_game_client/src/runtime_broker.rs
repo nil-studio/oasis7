@@ -267,9 +267,9 @@ fn allowed(args: &[String]) -> Result<(), String> {
         return Err("broker permits native executor game commands only".into());
     }
     let opts: &[&str] = match command.as_str() {
-        "describe" | "task" | "capabilities" | "industry" => &[],
+        "describe" | "task" | "goal-snapshot" | "capabilities" | "industry" => &[],
         "wait" => &["--ticks"],
-        "context" => &["--operation"],
+        "context" => &["--operation", "--expected-goal-revision"],
         "move" => &["--context", "--to"],
         "lookup" => &["--context", "--kind"],
         "outcome" => &["--context", "--reason"],

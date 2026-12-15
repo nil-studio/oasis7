@@ -551,68 +551,132 @@ fn concurrent_uploads(ending: Ending) {
         assert!(f.budget.reserve_ordinary(1).is_err());
         let (_client, _socket, denied) = connect(&get);
         assert_eq!(denied.join().unwrap(), Err(429));
-        let guards: Vec<_> = (0..8).map(|_| http.admit_native().unwrap()).collect();
-        assert!(matches!(http.admit_native(), Err(429)));
-        if publish {
-            // No sender can release the final byte until all 16 clients are ready.
-            let start = std::sync::Barrier::new(held.len());
-            std::thread::scope(|senders| {
-                for (_, client, socket, _, (bytes, _, _)) in &mut held {
-                    let start = &start;
-                    senders.spawn(move || {
-                        start.wait();
-                        client
-                            .writer()
-                            .write_all(&[0, 0, 1, 0, 1, 0, 0, 0, 1, bytes[2]])
-                            .unwrap();
-                        while client.wants_write() {
-                            assert_ne!(client.write_tls(socket).unwrap(), 0);
-                        }
-                    });
-                }
-            });
-        }
-        while let Some((cid, mut client, mut socket, task, (bytes, ticket, expected))) = held.pop()
-        {
-            if publish {
-                loop {
-                    assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
-                    if client.process_new_packets().unwrap().peer_has_closed() {
-                        break;
-                    }
-                }
-                let mut reply = Vec::new();
-                client.reader().read_to_end(&mut reply).unwrap();
-                task.join().unwrap().unwrap();
-                assert_eq!(&reply[..13], &[0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
-                let signed = expected.verify(signed_response(&reply[13..])).unwrap();
-                assert_eq!(signed.payload().result, StorageResult::Stored(ticket));
-                assert_eq!(f.store.get(&cid).unwrap(), bytes);
-                assert_eq!(http.active_headers(), 8);
-                continue;
-            }
-            if ending == Ending::WrongLength {
-                // The signed body has exactly one byte remaining.
-                let mut frame = vec![0, 0, 0, 0, 1, 0, 0, 0, 1];
-                if held.len() % 2 == 0 {
-                    frame[2] = 2;
-                    frame.extend([bytes[2], 0]);
-                }
-                client.writer().write_all(&frame).unwrap();
-                while client.wants_write() {
-                    assert_ne!(client.write_tls(&mut socket).unwrap(), 0);
-                }
-                assert_eq!(task.join().unwrap(), Err(400));
-            } else {
-                drop((client, socket));
-                assert!(task.join().unwrap().is_err());
-            }
+        with_full_hpack(owner, || {
             assert_eq!(http.active_headers(), 8);
-            assert_eq!(f.budget.used(), baseline + held.len() * 512 * 1024);
-            assert!(!f.store.has(&cid).unwrap());
+            assert_eq!(f.budget.used(), baseline + 8 * 1024 * 1024);
+            assert!(f.budget.reserve_ordinary(1).is_err());
+            assert!(matches!(http.admit_native(), Err(429)));
+            if publish {
+                // No sender can release the final byte until all 16 clients are ready.
+                let start = std::sync::Barrier::new(held.len());
+                std::thread::scope(|senders| {
+                    for (_, client, socket, _, (bytes, _, _)) in &mut held {
+                        let start = &start;
+                        senders.spawn(move || {
+                            start.wait();
+                            client
+                                .writer()
+                                .write_all(&[0, 0, 1, 0, 1, 0, 0, 0, 1, bytes[2]])
+                                .unwrap();
+                            while client.wants_write() {
+                                assert_ne!(client.write_tls(socket).unwrap(), 0);
+                            }
+                        });
+                    }
+                });
+            }
+            while let Some((cid, mut client, mut socket, task, (bytes, ticket, expected))) =
+                held.pop()
+            {
+                if publish {
+                    loop {
+                        assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+                        if client.process_new_packets().unwrap().peer_has_closed() {
+                            break;
+                        }
+                    }
+                    let mut reply = Vec::new();
+                    client.reader().read_to_end(&mut reply).unwrap();
+                    task.join().unwrap().unwrap();
+                    assert_eq!(&reply[..13], &[0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+                    let signed = expected.verify(signed_response(&reply[13..])).unwrap();
+                    assert_eq!(signed.payload().result, StorageResult::Stored(ticket));
+                    assert_eq!(f.store.get(&cid).unwrap(), bytes);
+                    assert_eq!(http.active_headers(), 8);
+                    continue;
+                }
+                if ending == Ending::WrongLength {
+                    // The signed body has exactly one byte remaining.
+                    let mut frame = vec![0, 0, 0, 0, 1, 0, 0, 0, 1];
+                    if held.len() % 2 == 0 {
+                        frame[2] = 2;
+                        frame.extend([bytes[2], 0]);
+                    }
+                    client.writer().write_all(&frame).unwrap();
+                    while client.wants_write() {
+                        assert_ne!(client.write_tls(&mut socket).unwrap(), 0);
+                    }
+                    assert_eq!(task.join().unwrap(), Err(400));
+                } else {
+                    drop((client, socket));
+                    assert!(task.join().unwrap().is_err());
+                }
+                assert_eq!(http.active_headers(), 8);
+                assert_eq!(f.budget.used(), baseline + held.len() * 512 * 1024);
+                assert!(!f.store.has(&cid).unwrap());
+            }
+            assert_eq!(f.budget.used(), baseline);
+        });
+        for peak in http.returned_header_peaks() {
+            assert!(peak <= 24 * 1024);
         }
-        drop(guards);
     });
     assert_eq!(http.active_headers(), 0);
     assert_eq!(f.budget.used(), baseline);
+}
+
+// Occupy the real header and table owners alongside sixteen live I/O
+// phases. A PING reply is emitted from first_headers only after the
+// connection has acquired and initialized its dynamic table.
+fn with_full_hpack<C: crate::orthogonal_blob::CurrentWorld + Sync>(
+    owner: &crate::orthogonal_blob_data_http::data_socket::NativeDataSockets<'_, '_, C>,
+    finish_transfers: impl FnOnce(),
+) {
+    use std::io::Read;
+    const TABLE: usize = bounded_h2::unbuffered::HPACK_DYNAMIC_TABLE_BYTES;
+    assert_eq!(owner.table_balance().0, 8 * TABLE);
+    std::thread::scope(|scope| {
+        let mut held = Vec::new();
+        for index in 0..8usize {
+            let (_, mut client) = verified_ring_flight_pair();
+            let (mut socket, peer) = tcp_pair();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(6)))
+                .unwrap();
+            let task = scope.spawn(move || owner.serve(peer));
+            client.complete_io(&mut socket).unwrap();
+            assert_eq!(client.alpn_protocol(), Some(b"h2".as_slice()));
+            let mut wire = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".to_vec();
+            wire.extend_from_slice(&[0, 0, 0, 4, 0, 0, 0, 0, 0]);
+            let mut ping = [0, 0, 8, 6, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, index as u8];
+            wire.extend_from_slice(&ping);
+            client.writer().write_all(&wire).unwrap();
+            while client.wants_write() {
+                assert_ne!(client.write_tls(&mut socket).unwrap(), 0);
+            }
+            let mut reply = Vec::new();
+            while reply.len() < 24 + ping.len() {
+                assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+                let state = client.process_new_packets().unwrap();
+                let start = reply.len();
+                reply.resize(start + state.plaintext_bytes_to_read(), 0);
+                client.reader().read_exact(&mut reply[start..]).unwrap();
+            }
+            ping[4] = 1;
+            assert_eq!(&reply[24..], &ping);
+            assert_eq!(owner.table_balance().0, (7 - index) * TABLE);
+            held.push((client, socket, task));
+        }
+        assert_eq!(owner.table_balance(), (0, 0));
+        // Reject the ninth socket before TLS, without even a ClientHello.
+        let (_client, peer) = tcp_pair();
+        assert_eq!(owner.serve(peer), Err(429));
+        finish_transfers();
+        assert_eq!(owner.table_balance(), (0, 0));
+        while let Some((client, socket, task)) = held.pop() {
+            drop((client, socket));
+            assert!(task.join().unwrap().is_err());
+            assert_eq!(owner.table_balance(), ((8 - held.len()) * TABLE, 0));
+        }
+    });
 }

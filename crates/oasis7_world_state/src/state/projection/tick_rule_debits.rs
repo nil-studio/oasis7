@@ -30,13 +30,19 @@ impl TickRuleDebits<'_> {
             || (!self.receipts.is_empty()
                 && (!changes.roots.is_empty()
                     || !changes.lots.is_empty()
+                    || !changes.manufacturing.is_empty()
                     || !changes.substitutes.is_empty()
                     || !changes.minimum.is_empty()
                     || changes.emergency.is_some()))
     }
 
     pub fn is_empty(&self) -> bool {
-        self.members.is_empty()
+        self.recovery.orders.is_empty() && self.rules_empty()
+    }
+
+    pub(in super::super) fn rules_empty(&self) -> bool {
+        self.recovery.claims.is_empty()
+            && self.members.is_empty()
             && self.enabled.is_empty()
             && self.contracts.is_empty()
             && self.cases.is_empty()

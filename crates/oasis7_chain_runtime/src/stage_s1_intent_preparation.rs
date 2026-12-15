@@ -46,15 +46,16 @@ struct PreparedIntentWal<'owner, 'cas, 'staged> {
     ledger: [u8; 32],
     commit_tick: u64,
     watermarks: PreparedDedupBatch<'owner>,
-    watermark_tick: &'owner mut u64,
+    binding: &'owner mut super::DedupCheckpointBinding,
     consumed: Option<PreparedConsumedAssetLease<'cas, 'staged>>,
 }
 
 /// The exact FIFO frame is durable and its consumed assets are retained.
 pub(super) struct DurableIntentPrefix<'owner> {
+    ledger: [u8; 32],
     commit_tick: u64,
     watermarks: PreparedDedupBatch<'owner>,
-    watermark_tick: &'owner mut u64,
+    binding: &'owner mut super::DedupCheckpointBinding,
 }
 
 #[derive(Debug)]
@@ -77,7 +78,7 @@ impl<'owner> PreparedIntentWal<'owner, '_, '_> {
             ledger,
             commit_tick,
             watermarks,
-            watermark_tick,
+            binding,
             consumed,
         } = self;
         let consumed = consumed
@@ -104,9 +105,10 @@ impl<'owner> PreparedIntentWal<'owner, '_, '_> {
                         .map_err(PersistIntentPrefixError::RetentionRecoveryRequired)?;
                 }
                 return Ok(DurableIntentPrefix {
+                    ledger,
                     commit_tick,
                     watermarks,
-                    watermark_tick,
+                    binding,
                 });
             }
             Err(PreparedAppendError::Rejected(error)) => {
@@ -125,7 +127,8 @@ impl<'owner> PreparedIntentWal<'owner, '_, '_> {
 impl DurableIntentPrefix<'_> {
     pub(super) fn install_watermarks(self) {
         self.watermarks.install();
-        *self.watermark_tick = self.commit_tick;
+        self.binding.tick = self.commit_tick;
+        self.binding.ledger = self.ledger;
     }
 }
 
@@ -161,7 +164,7 @@ impl PreparedIntent<'_, '_, '_> {
         (
             self.wal.ledger,
             self.wal.append.tip().ledger(),
-            *self.wal.watermark_tick,
+            self.wal.binding.tick,
             self.receipt,
         )
     }
@@ -190,7 +193,7 @@ impl<'owner> IntentParent<'owner> {
         let Self {
             append,
             watermarks,
-            watermark_tick,
+            binding,
         } = self;
         let invalid = HostAdmissionError::Invalid("paid gameplay session original");
         let [operation] = staged.operations else {
@@ -228,7 +231,7 @@ impl<'owner> IntentParent<'owner> {
             ledger,
             commit_tick: tick,
             watermarks,
-            watermark_tick,
+            binding,
             consumed: None,
         }
         .persist(fence, ctx)
@@ -263,7 +266,7 @@ impl<'owner, 'wire, 'cas> AssetAdmittedIntent<'owner, 'wire, 'cas> {
             IntentParent {
                 append,
                 watermarks,
-                watermark_tick,
+                binding,
             },
             original,
             path,
@@ -331,7 +334,7 @@ impl<'owner, 'wire, 'cas> AssetAdmittedIntent<'owner, 'wire, 'cas> {
                 ledger,
                 commit_tick,
                 watermarks,
-                watermark_tick,
+                binding,
                 consumed,
             },
             receipt,
@@ -355,7 +358,7 @@ impl<'owner, 'cas, 'run, 'budget, C: FnMut() -> bool>
                 IntentParent {
                     append,
                     watermarks,
-                    watermark_tick,
+                    binding,
                 },
             commit_tick,
             ordered,
@@ -479,7 +482,7 @@ impl<'owner, 'cas, 'run, 'budget, C: FnMut() -> bool>
                 ledger,
                 commit_tick,
                 watermarks,
-                watermark_tick,
+                binding,
                 consumed,
             },
             ctx,

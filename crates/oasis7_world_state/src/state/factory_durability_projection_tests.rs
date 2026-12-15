@@ -139,6 +139,7 @@ fn sparse_block_pause_start_and_resume_match_canonical_production_bytes() {
             row.current_blocker_detail = None;
         }
         let projected = crate::state::TickFactoryFields {
+            terminal: None,
             id: &base.factory_id,
             factory: &base,
             durability_ppm: base.durability_ppm,

@@ -27,6 +27,11 @@ impl OrdinaryReservation {
     pub fn bytes(&self) -> usize {
         self.0.bytes()
     }
+    /// Compare two live Ordinary allocations without granting a budget handle.
+    // dark: #8602
+    pub fn same_pool(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0.pool, &other.0.pool)
+    }
     pub fn uses_budget(&self, budget: &MemoryBudget) -> bool {
         self.0.uses_budget(budget)
     }
