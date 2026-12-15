@@ -15,7 +15,6 @@ impl Fixture {
             activation_id: domain_hash(b"oasis7/version-activation/v1", &bytes),
             before: &self.before,
             governance_receipt: &self.receipt,
-            applied: &self.applied,
             after: &self.after,
             plan: Some(PlanBody {
                 execution_version: "fixture-v1",
@@ -24,6 +23,15 @@ impl Fixture {
                 bytes: &self.body,
             }),
         })
+    }
+
+    fn applied_mut(&mut self) -> &mut GovernanceEvent {
+        let crate::WorldEventBody::Governance(event) =
+            &mut self.after.journal.events.last_mut().unwrap().body
+        else {
+            panic!("missing application")
+        };
+        event
     }
 
     fn check(&self) -> Result<Candidate> {
@@ -258,7 +266,7 @@ fn governance_requires_original_receipt_and_authorized_historical_key() {
     f.core.governance_receipt_ref = reference(&f.receipt);
     let GovernanceEvent::Applied {
         consensus_height, ..
-    } = &mut f.applied
+    } = f.applied_mut()
     else {
         unreachable!()
     };
@@ -285,7 +293,7 @@ fn governance_rejects_approval_drift_and_substitution_of_applied_signers() {
     let mut f = fixture(true);
     let GovernanceEvent::Applied {
         signer_node_ids, ..
-    } = &mut f.applied
+    } = f.applied_mut()
     else {
         unreachable!()
     };
@@ -533,3 +541,6 @@ fn activation_requires_bounded_preexisting_module_evidence() {
         bounded(input, limits, || false).unwrap();
     });
 }
+
+#[path = "activation_publication_tests.rs"]
+mod publication;

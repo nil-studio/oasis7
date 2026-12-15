@@ -91,7 +91,7 @@ pub(super) fn check<C: FnMut() -> bool>(
         consensus_height: Some(height),
         threshold: Some(threshold),
         signer_node_ids,
-    } = input.applied
+    } = publication(world, input.after, applied_hash, remaining, ctx)?
     else {
         return Err(Invalid("missing original governance application"));
     };
@@ -118,6 +118,54 @@ pub(super) fn check<C: FnMut() -> bool>(
         return Err(Invalid("historical publication and proposal mismatch"));
     }
     Ok(approved_hash)
+}
+
+// For the no-change subset, prepare_proposal_with_finality emits exactly
+// these two events. Check only the retained tail. Authentication of both
+// Worlds and the complete intervening history remains the host's obligation.
+fn publication<'a, C: FnMut() -> bool>(
+    before: &World,
+    after: &'a World,
+    expected: RuleHashV1,
+    remaining: &mut u64,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<&'a GovernanceEvent> {
+    use crate::WorldEventBody;
+    ctx.charge_work(2, 0)?;
+    let [.., update, applied] = after.journal.events.as_slice() else {
+        return Err(Invalid("missing publication events"));
+    };
+    let (first, next, era) =
+        World::preview_next_event_id(before.next_event_id, before.next_event_id_era);
+    let (second, end, end_era) = World::preview_next_event_id(next, era);
+    // Rolling allocation normalizes zero and saturates at the last era.
+    // Neither is an unambiguous historical cursor.
+    if before.next_event_id == 0
+        || end_era == u64::MAX
+        || update.id != first
+        || applied.id != second
+        || (after.next_event_id_era, after.next_event_id) != (end_era, end)
+        || after.next_proposal_id_era != 0
+        || after.next_proposal_id != before.next_proposal_id
+        || before.state.time != after.state.time
+        || update.time != before.state.time
+        || applied.time != before.state.time
+        || update.caused_by.is_some()
+        || applied.caused_by.is_some()
+    {
+        return Err(Invalid("publication boundary mismatch"));
+    }
+    let (WorldEventBody::ManifestUpdated(change), WorldEventBody::Governance(event)) =
+        (&update.body, &applied.body)
+    else {
+        return Err(Invalid("unexpected publication events"));
+    };
+    if Hash32::hex(&change.manifest_hash)?.0 != expected
+        || manifest_hash(&change.manifest, remaining, ctx)? != expected
+    {
+        return Err(Invalid("publication manifest mismatch"));
+    }
+    Ok(event)
 }
 
 // The ordinary change validator can scan gameplay slots and decode historical

@@ -62,8 +62,7 @@ pub(super) struct Evidence<'a> {
     /// World immediately before application, after proposal approval.
     pub before: &'a World,
     pub governance_receipt: &'a [u8],
-    pub applied: &'a GovernanceEvent,
-    /// World at the same application's publication boundary.
+    /// Immediate post-application World retaining both publication events.
     pub after: &'a World,
     pub plan: Option<PlanBody<'a>>,
 }
