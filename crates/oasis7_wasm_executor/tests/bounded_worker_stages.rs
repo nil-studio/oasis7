@@ -3,31 +3,26 @@
 //! the process-local metrics *after* the worker has flushed its normal reply.
 //! This binary and diagnostic pipe are never used in the latency population.
 
-#[cfg(all(
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
-))]
 fn main() {
-    if std::env::args().nth(1).as_deref() == Some("--oasis7-wasm-worker-v1") {
-        linux::observe_child();
-    } else if std::env::args().any(|arg| arg == "--list") {
-        println!("bounded_worker_stages: test");
-    } else {
-        linux::measure();
+    if !cfg!(all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64"),
+        feature = "wasmtime"
+    )) {
+        eprintln!("bounded_worker_stages skipped: requires the Linux worker backend");
     }
-}
-
-#[cfg(not(all(
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
-)))]
-fn main() {
-    eprintln!("bounded_worker_stages skipped: requires the Linux worker backend");
+    #[cfg(all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64"),
+        feature = "wasmtime"
+    ))]
+    linux::run();
 }
 
 #[cfg(all(
     target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime"
 ))]
 mod linux {
     use oasis7_wasm_abi::{module_raw_output::ModuleRawOutputSinkV1, *};
@@ -66,7 +61,19 @@ mod linux {
         (reader, inherited)
     }
 
-    pub(super) fn observe_child() {
+    pub(super) fn run() {
+        if std::env::args().nth(1).as_deref() == Some("--oasis7-wasm-worker-v1") {
+            observe_child();
+        } else if !std::env::args().any(|arg| arg == "--ignored") {
+            if std::env::args().any(|arg| arg == "--list") {
+                println!("bounded_worker_stages: test");
+            } else {
+                measure();
+            }
+        }
+    }
+
+    fn observe_child() {
         let start = Instant::now();
         worker_main_v1().unwrap();
         let worker_ns = u64::try_from(start.elapsed().as_nanos()).unwrap();
@@ -100,7 +107,7 @@ mod linux {
         values
     }
 
-    pub(super) fn measure() {
+    fn measure() {
         let source = File::open(std::env::current_exe().unwrap()).unwrap();
         let fee = usize::try_from(source.metadata().unwrap().len())
             .unwrap()
