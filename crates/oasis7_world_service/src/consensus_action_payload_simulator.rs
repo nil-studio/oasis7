@@ -95,9 +95,87 @@ fn stake(
     }))
 }
 
+use oasis7_simulator::{LocationProfile, MaterialKind, ModuleVisualAnchor, ModuleVisualEntity};
+wire_enum!(material, MaterialKind, {"silicate" => Silicate, "metal" => Metal, "ice" => Ice, "carbon" => Carbon, "composite" => Composite});
+
+fn profile(
+    f: &mut DecodeFrame<'_, '_>,
+    span: CborSpan,
+    depth: usize,
+) -> DecodeResult<LocationProfile> {
+    let [kind, radius, emission] = f.fields(
+        span,
+        ["material", "radius_cm", "radiation_emission_per_tick"],
+        None,
+        depth,
+    )?;
+    Ok(LocationProfile {
+        material: material(f, required(kind)?, depth + 1)?,
+        radius_cm: f.integer(required(radius)?, depth + 1)?,
+        radiation_emission_per_tick: f.integer(required(emission)?, depth + 1)?,
+    })
+}
+
+fn entity(
+    f: &mut DecodeFrame<'_, '_>,
+    span: CborSpan,
+    depth: usize,
+) -> DecodeResult<ModuleVisualEntity> {
+    let [id, module, kind, label, anchor] = f.fields(
+        span,
+        ["entity_id", "module_id", "kind", "label", "anchor"],
+        None,
+        depth,
+    )?;
+    let (tag, data, d) = f.tag(
+        required(anchor)?,
+        "adjacent",
+        "type",
+        "data",
+        depth + 1,
+        None,
+    )?;
+    f.comparisons(3, tag.0.len())?;
+    let data = required(data)?;
+    let anchor = match tag.0 {
+        "agent" => {
+            let [id] = f.fields(data, ["agent_id"], None, d)?;
+            ModuleVisualAnchor::Agent {
+                agent_id: f.string(required(id)?, d + 1)?,
+            }
+        }
+        "location" => {
+            let [id] = f.fields(data, ["location_id"], None, d)?;
+            ModuleVisualAnchor::Location {
+                location_id: f.string(required(id)?, d + 1)?,
+            }
+        }
+        "absolute" => {
+            let [pos] = f.fields(data, ["pos"], None, d)?;
+            ModuleVisualAnchor::Absolute {
+                pos: ActionSeedDecode::read_in_frame(f, required(pos)?, d + 1)?,
+            }
+        }
+        _ => return Err(DecodeError::Invalid),
+    };
+    Ok(ModuleVisualEntity {
+        entity_id: f.string(required(id)?, depth + 1)?,
+        module_id: f.string(required(module)?, depth + 1)?,
+        kind: f.string(required(kind)?, depth + 1)?,
+        label: ActionSeedDecode::read_in_frame(f, required(label)?, depth + 1)?,
+        anchor,
+    })
+}
+
 // Field identifiers also supply their wire keys. Construct the original enum
 // directly so a changed Rust field or variant cannot silently disappear.
 macro_rules! read_field {
+    ($f:ident, $span:ident, $depth:ident, profile) => {
+        self::profile($f, required($span)?, $depth)?
+    };
+    ($f:ident, $span:ident, $depth:ident, entity) => {
+        self::entity($f, required($span)?, $depth)?
+    };
     ($f:ident, $span:ident, $depth:ident, omitted_string) => {
         $span.map(|span| $f.string(span, $depth)).transpose()?
     };
@@ -136,6 +214,15 @@ macro_rules! read_field {
 
 #[cfg(test)]
 macro_rules! sample {
+    (profile, $name:ident) => {
+        LocationProfile::default()
+    };
+    (position, $name:ident) => {
+        oasis7_simulator::GeoPos::new(-3, 4, 5)
+    };
+    (entity, $name:ident) => {
+        ModuleVisualEntity::default()
+    };
     (omitted_string, $name:ident) => {
         Some(stringify!($name).into())
     };
@@ -215,6 +302,12 @@ macro_rules! catalog_actions {
             }
         }
 
+        // An added Simulator action must be reviewed before this catalog builds.
+        const _: fn(&SimulatorAction) = |action| match action {
+            SimulatorAction::RegisterPowerPlant { .. } => (),
+            $(SimulatorAction::$variant { .. } => (),)+
+        };
+
         #[cfg(test)]
         fn samples() -> Vec<SimulatorAction> {
             vec![$(SimulatorAction::$variant { $($field: sample!($method, $field)),+ }),+]
@@ -223,6 +316,8 @@ macro_rules! catalog_actions {
 }
 
 catalog_actions! {
+    RegisterLocation { location_id: string, name: string, pos: position, profile: profile },
+    UpsertModuleVisualEntity { entity: entity },
     SpeakToNearby { agent_id: string, message: string, target_agent_id: omitted_string },
     PlacePowerOrder { owner: owner, side: side, amount: integer, limit_price_per_pu: integer },
     DeployModuleArtifact { publisher_agent_id: string, wasm_hash: string, wasm_bytes: bytes, module_id_hint: omitted_string },
@@ -394,7 +489,25 @@ fn catalog_roundtrips_actions_without_releasing_the_producer() {
         max_key_bytes: 4096,
     };
     let mut actions = samples();
-    assert_eq!(actions.len(), 50);
+    assert_eq!(actions.len(), 52);
+    for anchor in [
+        ModuleVisualAnchor::Agent {
+            agent_id: "a".into(),
+        },
+        ModuleVisualAnchor::Location {
+            location_id: "b".into(),
+        },
+    ] {
+        actions.push(SimulatorAction::UpsertModuleVisualEntity {
+            entity: ModuleVisualEntity {
+                entity_id: "entity".into(),
+                module_id: "module".into(),
+                kind: "custom".into(),
+                label: Some("  original  ".into()),
+                anchor,
+            },
+        });
+    }
     let mut absent = samples();
     absent.retain_mut(|action| {
         match action {
