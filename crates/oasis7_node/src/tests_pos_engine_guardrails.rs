@@ -37,15 +37,16 @@ impl NodeExecutionHook for RecordingExecutionHook {
         &mut self,
         context: NodeExecutionCommitContext,
     ) -> Result<NodeExecutionCommitResult, String> {
-        self.contexts
-            .lock()
-            .expect("recording execution contexts")
-            .push(context.clone());
-        Ok(NodeExecutionCommitResult {
+        let result = NodeExecutionCommitResult {
             execution_height: context.height,
             execution_block_hash: format!("exec-block-{}", context.height),
             execution_state_root: format!("exec-state-{}", context.height),
-        })
+        };
+        self.contexts
+            .lock()
+            .expect("recording execution contexts")
+            .push(context);
+        Ok(result)
     }
 }
 
@@ -693,6 +694,8 @@ fn synced_replication_commit_executes_with_payload_node_id() {
         contexts: Arc::clone(&contexts),
     };
 
+    let original_actions = payload.actions.as_ptr();
+    let original_child = payload.actions[0].payload_cbor.as_ptr();
     let (block_hash, committed_at_ms) = engine
         .execute_synced_replication_commit(&config.world_id, &mut payload, Some(&mut hook))
         .expect("execute synced replication commit");
@@ -710,6 +713,11 @@ fn synced_replication_commit_executes_with_payload_node_id() {
     assert_eq!(contexts[0].node_id, "node-a");
     assert_ne!(contexts[0].node_id, config.node_id);
     assert_eq!(contexts[0].committed_actions, actions);
+    assert_eq!(contexts[0].committed_actions.as_ptr(), original_actions);
+    assert_eq!(
+        contexts[0].committed_actions[0].payload_cbor.as_ptr(),
+        original_child
+    );
     assert_eq!(contexts[0].action_root, action_root);
 }
 
