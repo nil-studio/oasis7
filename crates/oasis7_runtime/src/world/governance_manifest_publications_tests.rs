@@ -112,7 +112,8 @@ fn manifest_history_distinguishes_submitted_and_applied_hashes_across_two_public
             proposal_id: id,
             manifest_event: (0, start),
             applied_event: (0, start + 1),
-            base_hash: base,
+            base_hash: base.clone(),
+            proposal_base_hash: base,
             proposal_hash: submitted,
             applied_hash: applied.clone(),
         }
@@ -329,4 +330,74 @@ fn manifest_history_rejects_unreported_application_even_if_final_digest_matches(
         read(&before, &checkpoint(&silent, 2)),
         Err(Error::Invalid(message)) if message.contains("unreported")
     ));
+}
+
+#[test]
+fn same_interval_submission_and_reports_must_match_the_original_payload() {
+    let mut world = world();
+    let before = checkpoint(&world, 1);
+    let (id, submitted) = approve(&mut world, true);
+    let applied = world.apply_proposal(id).unwrap();
+    let facts = read(&before, &checkpoint(&world, 2)).unwrap();
+    assert_eq!(facts.changes[0].proposal_hash, submitted);
+    assert_ne!(applied, submitted);
+    let mut wrong = world.clone();
+    wrong
+        .proposals
+        .get_mut(&id)
+        .unwrap()
+        .manifest
+        .content
+        .as_object_mut()
+        .unwrap()
+        .remove("module_changes");
+    assert!(read(&before, &checkpoint(&wrong, 2)).is_err());
+
+    for phase in 0..3 {
+        let mut wrong = world.clone();
+        let event = wrong
+            .journal
+            .events
+            .iter_mut()
+            .find(|event| {
+                matches!(
+                    (phase, &event.body),
+                    (
+                        0,
+                        WorldEventBody::Governance(GovernanceEvent::Proposed { .. })
+                    ) | (
+                        1,
+                        WorldEventBody::Governance(GovernanceEvent::ShadowReport { .. })
+                    ) | (
+                        2,
+                        WorldEventBody::Governance(GovernanceEvent::Queued { .. })
+                    )
+                )
+            })
+            .unwrap();
+        match &mut event.body {
+            WorldEventBody::Governance(
+                GovernanceEvent::ShadowReport { manifest_hash, .. }
+                | GovernanceEvent::Queued { manifest_hash, .. },
+            ) => *manifest_hash = applied.clone(),
+            _ => event.body = WorldEventBody::SnapshotCreated(SnapshotMeta { journal_len: 0 }),
+        }
+        assert!(read(&before, &checkpoint(&wrong, 2)).is_err());
+    }
+}
+
+#[test]
+fn previously_approved_proposals_share_a_submission_base_but_not_an_application_predecessor() {
+    let mut world = world();
+    let initial = world.current_manifest_hash().unwrap();
+    let (first, _) = approve(&mut world, true);
+    let (second, _) = approve(&mut world, false);
+    let before = checkpoint(&world, 1);
+    let intermediate = world.apply_proposal(first).unwrap();
+    let final_hash = world.apply_proposal(second).unwrap();
+    let facts = read(&before, &checkpoint(&world, 2)).unwrap();
+    assert_eq!(facts.changes[0].proposal_base_hash, initial);
+    assert_eq!(facts.changes[1].proposal_base_hash, initial);
+    assert_eq!(facts.changes[1].base_hash, intermediate);
+    assert_eq!(facts.changes[1].applied_hash, final_hash);
 }

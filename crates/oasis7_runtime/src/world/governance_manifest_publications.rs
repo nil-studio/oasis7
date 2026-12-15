@@ -21,7 +21,10 @@ pub(in crate::world) struct Publication {
     pub proposal_id: ProposalId,
     pub manifest_event: Cursor,
     pub applied_event: Cursor,
+    /// The manifest active just before application. Another proposal can
+    /// have landed since this proposal was authored.
     pub base_hash: String,
+    pub proposal_base_hash: String,
     /// The submitted manifest may include module_changes. This hash alone
     /// cannot establish that a governance certificate approved it.
     pub proposal_hash: String,
@@ -150,6 +153,8 @@ pub(in crate::world) fn collect(
     }
     let mut applied = digest(&previous.manifest, &mut limits.hash_bytes, &mut check)?;
     let mut pending = None;
+    let mut submitted = BTreeSet::new();
+    let mut reported = BTreeMap::new();
     let mut seen = BTreeSet::new();
     let mut changes = Vec::new();
     let mut budget = ByteBudget(limits.event_bytes.min(MAX_BYTES), false);
@@ -180,6 +185,59 @@ pub(in crate::world) fn collect(
             }
         })?;
         match (&event.body, pending.take()) {
+            (
+                WorldEventBody::Governance(GovernanceEvent::Proposed {
+                    proposal_id,
+                    manifest,
+                    base_manifest_hash,
+                    author,
+                    patch,
+                }),
+                None,
+            ) => {
+                // A proposal created within this interval must retain its
+                // original payload, including any stripped module changes.
+                let proposal = current
+                    .proposals
+                    .get(proposal_id)
+                    .ok_or("published proposal missing from snapshot")?;
+                if previous.proposals.contains_key(proposal_id)
+                    || !submitted.insert(*proposal_id)
+                    || proposal.id != *proposal_id
+                    || &proposal.manifest != manifest
+                    || &proposal.base_manifest_hash != base_manifest_hash
+                    || &proposal.author != author
+                    || &proposal.patch != patch
+                    || *base_manifest_hash != applied
+                {
+                    return Err("manifest submission binding mismatch".into());
+                }
+            }
+            (
+                WorldEventBody::Governance(
+                    GovernanceEvent::ShadowReport {
+                        proposal_id,
+                        manifest_hash,
+                    }
+                    | GovernanceEvent::Queued {
+                        proposal_id,
+                        manifest_hash,
+                        ..
+                    },
+                ),
+                None,
+            ) => {
+                if seen.contains(proposal_id)
+                    || !(submitted.contains(proposal_id)
+                        || previous.proposals.contains_key(proposal_id))
+                    || manifest_hash.len() != 64
+                    || reported
+                        .insert(*proposal_id, manifest_hash.clone())
+                        .is_some_and(|known| known != *manifest_hash)
+                {
+                    return Err("manifest submission report mismatch".into());
+                }
+            }
             (WorldEventBody::ManifestUpdated(update), None) => {
                 let hash = digest(&update.manifest, &mut limits.hash_bytes, &mut check)?;
                 if hash != update.manifest_hash {
@@ -206,15 +264,24 @@ pub(in crate::world) fn collect(
                     .get(proposal_id)
                     .ok_or("missing applied manifest proposal")?;
                 if proposal.id != *proposal_id
-                    || proposal.base_manifest_hash != applied
+                    || !(submitted.contains(proposal_id)
+                        || previous.proposals.contains_key(proposal_id))
                     || !matches!(&proposal.status, ProposalStatus::Applied { manifest_hash } if *manifest_hash == hash)
                 {
                     return Err("manifest proposal binding mismatch".into());
                 }
                 let proposal_hash = digest(&proposal.manifest, &mut limits.hash_bytes, &mut check)?;
+                if reported
+                    .get(proposal_id)
+                    .is_some_and(|known| known != &proposal_hash)
+                {
+                    return Err("reported proposal digest mismatch".into());
+                }
                 if let Some(old) = previous.proposals.get(proposal_id)
                     && (old.id != *proposal_id
                         || old.manifest != proposal.manifest
+                        || old.author != proposal.author
+                        || old.patch != proposal.patch
                         || old.base_manifest_hash != proposal.base_manifest_hash
                         || matches!(
                             &old.status,
@@ -248,6 +315,7 @@ pub(in crate::world) fn collect(
                     manifest_event,
                     applied_event: cursor,
                     base_hash: applied,
+                    proposal_base_hash: proposal.base_manifest_hash.clone(),
                     proposal_hash,
                     applied_hash: hash.clone(),
                 });
