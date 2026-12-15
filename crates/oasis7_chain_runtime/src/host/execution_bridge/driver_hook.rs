@@ -466,7 +466,7 @@ impl NodeExecutionHook for NodeRuntimeExecutionDriver {
         }
         let simulator_step_started_at = Instant::now();
         let (simulator_mirror, simulator_observation) = rollback_on_error!(
-            self.apply_simulator_actions(&context, decoded_simulator_actions.as_slice())
+            self.apply_simulator_actions(&context, decoded_simulator_actions)
         );
         let simulator_step_ms = simulator_step_started_at.elapsed();
 
