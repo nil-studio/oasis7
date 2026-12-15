@@ -959,14 +959,13 @@ impl World {
         // Result receipts are excluded from the authorization root; validate
         // their immutable signed identities before accepting a checkpoint.
         for (key, result) in &world.capability_revocation_state.world_service_results {
-            crate::service_admission::correlation::validate_result(key, result)
-                .map_err(|reason| super::capability_authorization::deny(&reason))?;
-            super::participant::validate_service_receipt(
+            super::world_service::validate_receipt(
+                &world,
                 &world.capability_revocation_state,
+                key,
                 result,
+                super::capability_authorization::deny,
             )?;
-            crate::service_admission::starter::validate_result(&world, result)
-                .map_err(|reason| super::capability_authorization::deny(&reason))?;
         }
         crate::service_admission::participant::validate_registry(&world)
             .map_err(|reason| super::capability_authorization::deny(&reason))?;
