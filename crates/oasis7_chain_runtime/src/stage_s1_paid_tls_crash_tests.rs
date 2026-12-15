@@ -92,7 +92,7 @@ pub(super) fn serve_paged<'host, C: FnMut() -> bool>(
         Traffic {
             first,
             stop_at: 1,
-            requests: if first { 1 } else { 8 },
+            requests: if first { 1 } else { 9 },
             stable: 7,
         },
         work,
@@ -439,7 +439,8 @@ pub(super) fn exercise_paged(dir: &Path, spawn: impl Fn(&str) -> KillOnDrop) {
         &original,
     )
     .unwrap();
-    let ack = verify_response(&expected, &replacement.response(&request[0])).unwrap();
+    let delivered = replacement.response(&request[0]);
+    let ack = verify_response(&expected, &delivered).unwrap();
     assert_eq!(ack.payload().current_tick.get(), 3);
     let ControlResult::Intent(receipt) = &ack.payload().result else {
         panic!("intent ACK");
@@ -451,11 +452,14 @@ pub(super) fn exercise_paged(dir: &Path, spawn: impl Fn(&str) -> KillOnDrop) {
         receipt.original_intent_digest,
         *blake3::hash(&original).as_bytes()
     );
+    let advanced = wal_bytes(&wal);
+    assert_ne!(advanced, before, "sequence five appended a durable frame");
+    assert_eq!(replacement.response(&request[0]), delivered);
     finish(&mut restarted.0);
-    assert_ne!(
+    assert_eq!(
         wal_bytes(&wal),
-        before,
-        "sequence five appended a durable frame"
+        advanced,
+        "retrying the new tombstone appended a frame"
     );
 }
 
