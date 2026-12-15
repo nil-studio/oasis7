@@ -1856,6 +1856,7 @@ class OrdinaryCandidateShardingAndSlowTailTests(unittest.TestCase):
                 unsplit_bundle = root / 'bundle-unsplit'
                 rt_bundle = root / 'bundle-rt'
                 ws_bundle = root / 'bundle-ws'
+                rt_archive = root / 'rt-shard.tar.gz'
                 ws_archive = root / 'ws-shard.tar.gz'
 
                 artifacts.build(unsplit_bundle, 'ordinary', plan=plan)
@@ -1874,18 +1875,32 @@ class OrdinaryCandidateShardingAndSlowTailTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, 'trusted cache writer cannot build a partial candidate shard'):
                         artifacts.build(root / 'illegal-trusted', 'ordinary', plan=plan, candidate_shard='runtime')
 
-                # Runtime shard cannot be packed as workspace shard archive.
+                # Complete ordinary bundle cannot be packed as a partial candidate shard archive.
                 with self.assertRaisesRegex(ValueError, 'invalid ordinary candidate shard manifest'):
-                    artifacts.pack_ordinary_candidate_shard(rt_bundle, ws_archive, plan=plan)
+                    artifacts.pack_ordinary_candidate_shard(unsplit_bundle, root / 'illegal-shard.tar.gz', plan=plan)
 
+                artifacts.pack_ordinary_candidate_shard(rt_bundle, rt_archive, plan=plan)
                 artifacts.pack_ordinary_candidate_shard(ws_bundle, ws_archive, plan=plan)
 
+                # Merging same-scope shard into itself (runtime -> runtime or workspace -> workspace) must fail closed.
+                same_scope_ws = root / 'bundle-ws-same-scope'
+                shutil.copytree(ws_bundle, same_scope_ws)
+                with self.assertRaisesRegex(ValueError, 'invalid runtime candidate shard archive manifest'):
+                    artifacts.merge_ordinary_candidate_shards(same_scope_ws, ws_archive, plan=plan)
+
+                # Empty expected_peer_attempt (e.g. unbound env var fallback) must fail closed.
+                empty_attempt_ws = root / 'bundle-ws-empty-attempt'
+                shutil.copytree(ws_bundle, empty_attempt_ws)
+                with self.assertRaisesRegex(ValueError, 'invalid expected peer producer attempt'):
+                    artifacts.merge_ordinary_candidate_shards(
+                        empty_attempt_ws, rt_archive, plan=plan, expected_peer_attempt='')
+
                 # Identity mismatch (e.g. different run_id or compiler_environment) must fail closed without corrupting input archive.
-                bad_rt_copy = root / 'bundle-rt-bad-id'
-                shutil.copytree(rt_bundle, bad_rt_copy)
+                bad_ws_copy = root / 'bundle-ws-bad-id'
+                shutil.copytree(ws_bundle, bad_ws_copy)
                 with patch.dict(os.environ, GITHUB_RUN_ID='9999'):
                     with self.assertRaisesRegex(ValueError, 'identity mismatch: producer_run_id'):
-                        artifacts.merge_ordinary_candidate_shards(bad_rt_copy, ws_archive, plan=plan)
+                        artifacts.merge_ordinary_candidate_shards(bad_ws_copy, rt_archive, plan=plan)
 
                 bad_rt_env = root / 'bundle-rt-bad-env'
                 shutil.copytree(rt_bundle, bad_rt_env)
@@ -1893,13 +1908,13 @@ class OrdinaryCandidateShardingAndSlowTailTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, 'identity mismatch: compiler_environment'):
                         artifacts.merge_ordinary_candidate_shards(bad_rt_env, ws_archive, plan=plan)
 
-                # Tampered binary bytes in workspace archive must fail closed and leave no consumable manifest.json.
-                tampered_ws = root / 'bundle-ws-tampered'
-                shutil.copytree(ws_bundle, tampered_ws)
-                first_ws_bin = next((tampered_ws / 'bin').iterdir())
-                first_ws_bin.write_bytes(first_ws_bin.read_bytes() + b'\x00')
+                # Tampered binary bytes in shard archive must fail closed and leave no consumable manifest.json.
+                tampered_rt = root / 'bundle-rt-tampered'
+                shutil.copytree(rt_bundle, tampered_rt)
+                first_rt_bin = next((tampered_rt / 'bin').iterdir())
+                first_rt_bin.write_bytes(first_rt_bin.read_bytes() + b'\x00')
                 with self.assertRaisesRegex(ValueError, 'executable bytes or mode|missing, invalid or corrupt'):
-                    artifacts.pack_ordinary_candidate_shard(tampered_ws, root / 'tampered.tar.gz', plan=plan)
+                    artifacts.pack_ordinary_candidate_shard(tampered_rt, root / 'tampered.tar.gz', plan=plan)
 
                 # Nested or path-traversal logical binary names must fail closed.
                 nested_ws = root / 'bundle-ws-nested'
@@ -1916,42 +1931,48 @@ class OrdinaryCandidateShardingAndSlowTailTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'invalid ordinary candidate shard executable metadata'):
                     artifacts.pack_ordinary_candidate_shard(nested_ws, root / 'nested.tar.gz', plan=plan)
 
-                # Selective rerun (`GITHUB_RUN_ATTEMPT=2` runtime shard + inherited Attempt 1 workspace shard archive):
-                rerun_rt = root / 'bundle-rt-attempt2'
+                # Selective rerun (`GITHUB_RUN_ATTEMPT=2` workspace shard + inherited Attempt 1 runtime shard archive):
+                rerun_ws = root / 'bundle-ws-attempt2'
                 with patch.dict(os.environ, GITHUB_RUN_ATTEMPT='2'):
-                    artifacts.build(rerun_rt, 'ordinary', plan=plan, candidate_shard='runtime')
-                    # Mismatched expected_workspace_attempt fails closed before mutating runtime shard.
-                    mismatch_rt = root / 'bundle-rt-attempt2-mismatch'
-                    shutil.copytree(rerun_rt, mismatch_rt)
-                    with self.assertRaisesRegex(ValueError, 'workspace shard identity mismatch: producer_attempt'):
+                    artifacts.build(rerun_ws, 'ordinary', plan=plan, candidate_shard='workspace')
+                    mismatch_ws = root / 'bundle-ws-attempt2-mismatch'
+                    shutil.copytree(rerun_ws, mismatch_ws)
+                    with self.assertRaisesRegex(ValueError, 'runtime shard identity mismatch: producer_attempt'):
                         artifacts.merge_ordinary_candidate_shards(
-                            mismatch_rt, ws_archive, plan=plan, expected_workspace_attempt='2')
-                    # Proven Attempt 1 workspace shard merges cleanly into Attempt 2 runtime shard.
+                            mismatch_ws, rt_archive, plan=plan, expected_peer_attempt='2')
                     artifacts.merge_ordinary_candidate_shards(
-                        rerun_rt, ws_archive, plan=plan, expected_workspace_attempt='1')
-                    rerun_merged = json.loads((rerun_rt / 'manifest.json').read_text())
+                        rerun_ws, rt_archive, plan=plan, expected_peer_attempt='1')
+                    rerun_merged = json.loads((rerun_ws / 'manifest.json').read_text())
                     self.assertEqual(rerun_merged['producer_attempt'], '2')
-                    self.assertEqual(rerun_merged['ordinary_candidate_shards']['runtime']['producer_attempt'], '2')
-                    self.assertEqual(rerun_merged['ordinary_candidate_shards']['workspace']['producer_attempt'], '1')
+                    self.assertEqual(rerun_merged['ordinary_candidate_shards']['runtime']['producer_attempt'], '1')
+                    self.assertEqual(rerun_merged['ordinary_candidate_shards']['workspace']['producer_attempt'], '2')
 
-                # Future workspace shard attempt (`producer_attempt=2` when `GITHUB_RUN_ATTEMPT=1`) must fail closed.
-                ws_attempt2 = root / 'bundle-ws-attempt2'
-                ws_archive2 = root / 'ws-shard-attempt2.tar.gz'
+                # Future peer shard attempt (`producer_attempt=2` when `GITHUB_RUN_ATTEMPT=1`) must fail closed.
+                rt_attempt2 = root / 'bundle-rt-attempt2'
+                rt_archive2 = root / 'rt-shard-attempt2.tar.gz'
                 with patch.dict(os.environ, GITHUB_RUN_ATTEMPT='2'):
-                    artifacts.build(ws_attempt2, 'ordinary', plan=plan, candidate_shard='workspace')
-                    artifacts.pack_ordinary_candidate_shard(ws_attempt2, ws_archive2, plan=plan)
-                future_rt = root / 'bundle-rt-future-check'
-                shutil.copytree(rt_bundle, future_rt)
-                with self.assertRaisesRegex(ValueError, 'workspace shard identity mismatch: producer_attempt'):
-                    artifacts.merge_ordinary_candidate_shards(future_rt, ws_archive2, plan=plan)
+                    artifacts.build(rt_attempt2, 'ordinary', plan=plan, candidate_shard='runtime')
+                    artifacts.pack_ordinary_candidate_shard(rt_attempt2, rt_archive2, plan=plan)
+                future_ws = root / 'bundle-ws-future-check'
+                shutil.copytree(ws_bundle, future_ws)
+                with self.assertRaisesRegex(ValueError, 'runtime shard identity mismatch: producer_attempt'):
+                    artifacts.merge_ordinary_candidate_shards(future_ws, rt_archive2, plan=plan)
 
-                # Valid merge produces exact binary, feature (including lifted dev-dep test_support!), and test inventory parity.
+                # Valid merge in BOTH directions (runtime -> workspace primary AND workspace -> runtime symmetric)
+                # produces exact binary, feature (including lifted dev-dep test_support!), and test inventory parity.
+                artifacts.merge_ordinary_candidate_shards(ws_bundle, rt_archive, plan=plan, expected_peer_attempt='1')
                 artifacts.merge_ordinary_candidate_shards(rt_bundle, ws_archive, plan=plan, expected_workspace_attempt='1')
                 unsplit_manifest = json.loads((unsplit_bundle / 'manifest.json').read_text())
-                merged_manifest = json.loads((rt_bundle / 'manifest.json').read_text())
-                self.assertEqual(merged_manifest['scope'], 'ordinary')
-                self.assertNotIn('ordinary_candidate_shard_version', merged_manifest)
-                self.assertIn('ordinary_candidate_shards', merged_manifest)
+                ws_merged_manifest = json.loads((ws_bundle / 'manifest.json').read_text())
+                rt_merged_manifest = json.loads((rt_bundle / 'manifest.json').read_text())
+                for merged_manifest in (ws_merged_manifest, rt_merged_manifest):
+                    self.assertEqual(merged_manifest['scope'], 'ordinary')
+                    self.assertNotIn('ordinary_candidate_shard_version', merged_manifest)
+                    self.assertIn('ordinary_candidate_shards', merged_manifest)
+                self.assertEqual(
+                    ws_merged_manifest['ordinary_candidate_shards'],
+                    rt_merged_manifest['ordinary_candidate_shards'],
+                )
                 fields = (
                     'package', 'target_kind', 'target', 'variant', 'features',
                     'requested_features', 'default_features', 'test', 'ordinary',
@@ -1959,11 +1980,12 @@ class OrdinaryCandidateShardingAndSlowTailTests(unittest.TestCase):
                 )
                 def snap(m):
                     return {k: {f: v.get(f) for f in fields} for k, v in m['binaries'].items()}
-                self.assertEqual(snap(merged_manifest), snap(unsplit_manifest))
+                self.assertEqual(snap(ws_merged_manifest), snap(unsplit_manifest))
+                self.assertEqual(snap(rt_merged_manifest), snap(unsplit_manifest))
 
-                # Merged bundle packs and executes across split ordinary partitions cleanly.
+                # Primary runtime -> workspace merged bundle packs and executes across split ordinary partitions cleanly.
                 delivery_dir = root / 'delivery'
-                artifacts.pack_ordinary_delivery(rt_bundle, delivery_dir, plan)
+                artifacts.pack_ordinary_delivery(ws_bundle, delivery_dir, plan)
                 for part in ('native-0', 'native-1'):
                     unpacked = root / f'unpacked-{part}'
                     artifacts.unpack_ordinary_delivery(
@@ -2145,7 +2167,7 @@ class OrdinaryCandidateShardingAndSlowTailTests(unittest.TestCase):
                 env=base_env, opener=fail_opener, sleep_fn=fake_sleep, monotonic_fn=fake_mono,
             )
 
-        # 3) Ambiguous job match fails closed.
+        # 3) Ambiguous active job match fails closed, whereas a skipped duplicate caller row is ignored.
         ambig_opener = SequenceOpener([
             {'jobs': [
                 {'id': 1, 'name': 'oasis7-test-build-candidate-workspace', 'status': 'completed', 'conclusion': 'success'},
@@ -2158,6 +2180,24 @@ class OrdinaryCandidateShardingAndSlowTailTests(unittest.TestCase):
                 timeout_seconds=120, poll_interval_seconds=1.0,
                 env=base_env, opener=ambig_opener, sleep_fn=fake_sleep, monotonic_fn=fake_mono,
             )
+        skipped_sibling_opener = SequenceOpener([
+            {'jobs': [
+                {'id': 31, 'name': 'oasis7-test-build-trusted / oasis7-test-build-candidate',
+                 'status': 'completed', 'conclusion': 'skipped'},
+                {'id': 32, 'name': 'oasis7-test-build-candidate / oasis7-test-build-candidate',
+                 'status': 'completed', 'conclusion': 'success'},
+            ]},
+            {'artifacts': [{'id': 91, 'name': 'ordinary-candidate-runtime-sha-49400-1',
+                            'expired': False, 'size_in_bytes': 4321}]},
+        ])
+        skipped_report = artifacts.wait_ordinary_candidate_shard(
+            'oasis7-test-build-candidate',
+            'ordinary-candidate-runtime-sha-49400-1',
+            timeout_seconds=120, poll_interval_seconds=1.0,
+            env=base_env, opener=skipped_sibling_opener, sleep_fn=fake_sleep, monotonic_fn=fake_mono,
+        )
+        self.assertEqual(skipped_report['job_id'], 32)
+        self.assertEqual(skipped_report['artifact_id'], 91)
 
         # 4) Expired artifact fails closed.
         exp_opener = SequenceOpener([
@@ -2322,7 +2362,7 @@ class OrdinaryCandidateShardingAndSlowTailTests(unittest.TestCase):
                 for line in out.getvalue().splitlines()
                 if line.startswith('ordinary_partition_telemetry=')
             )
-            # Raw estimated_slot_ms stays 15000 + 5000 + 0 = 20000 (not inflated by the 240000 scheduling floor).
+            # Raw estimated_slot_ms stays 15000 + 5000 + 0 = 20000 (not inflated by the 85000 scheduling floor).
             self.assertEqual(telemetry['estimated_slot_ms'], 20000)
 
 
