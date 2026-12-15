@@ -5,6 +5,11 @@ use crate::{Journal, VerifiedFormalRetainedHistoryParentV1};
 use oasis7_formal_protocol::controlled_authority::formal::business_index::BusinessIndexNodeReader;
 use std::sync::Arc;
 
+// dark: #9415, consumed by the controlled history adapter in slice 4.
+#[allow(dead_code)]
+#[path = "governance_manifest_publications.rs"]
+pub(super) mod publications;
+
 /// Failure provenance of bounded governance-history verification.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GovernanceHistoryVerificationError {
