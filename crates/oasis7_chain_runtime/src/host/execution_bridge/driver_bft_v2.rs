@@ -292,7 +292,7 @@ impl NodeRuntimeExecutionDriver {
         parent
             .attach_bft_governance_parent_v2(requested_schedule)
             .map_err(|error| format!("attach BFT V2 governance admission parent: {error:?}"))?;
-        validate_parent_governance_actions(&parent, &context)?;
+        validate_parent_governance_actions(&parent, &decoded)?;
         validate_set_change_actions_have_registry_v2(&parent, &decoded)?;
         Ok(())
     }
@@ -331,7 +331,7 @@ impl NodeRuntimeExecutionDriver {
         admission_parent
             .attach_bft_governance_parent_v2(&state.cursor_schedule)
             .map_err(|error| format!("attach BFT V2 candidate admission parent: {error:?}"))?;
-        validate_parent_governance_actions(&admission_parent, &admission_context)?;
+        validate_parent_governance_actions(&admission_parent, &decoded)?;
         validate_set_change_actions_have_registry_v2(&admission_parent, &decoded)?;
         let action_root = super::action_root(context.actions.as_slice())?;
         let (transition, transition_ref) = transition_metadata_for_schedule(
@@ -785,14 +785,13 @@ fn governance_action_digest(actions: &[NodeConsensusAction]) -> Result<String, S
 
 fn validate_parent_governance_actions(
     parent: &RuntimeWorld,
-    context: &NodeExecutionCommitContext,
+    decoded: &[ClosedRuntimeAction],
 ) -> Result<(), String> {
-    let decoded = super::decode_closed_runtime_actions(context)?;
-    let mut nonce_highwater = BTreeMap::<String, u64>::new();
+    let mut nonce_highwater = BTreeMap::<&str, u64>::new();
     for (action, _, authorization) in decoded {
         if let Some(authorization) = authorization {
             let previous = nonce_highwater
-                .entry(authorization.controller_account_id.clone())
+                .entry(authorization.controller_account_id.as_str())
                 .or_insert(0);
             if authorization.nonce <= *previous {
                 return Err(
@@ -801,7 +800,7 @@ fn validate_parent_governance_actions(
             }
             *previous = authorization.nonce;
             parent
-                .verify_governance_action_for_next_commit(&action, &authorization)
+                .verify_governance_action_for_next_commit(action, authorization)
                 .map_err(|error| {
                     format!("BFT V2 parent governance authorization failed: {error:?}")
                 })?;
