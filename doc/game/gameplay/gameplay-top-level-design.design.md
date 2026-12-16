@@ -618,7 +618,7 @@ GAME020 仍是 draft 首版设计输入，**不与 CC003 合成已开放循环**
 <a id="playability-flywheel-target-design"></a>
 ### 7.9 可玩性飞轮演进目标设计（P0–P2 分阶段闭合）
 
-本节针对 §7.7 数值审读与前期体验暴露的五类设计断路（首产与下游账本脱钩、终端产物缺乏世界规则功能、单步大批耗尽非再生初始电力、小行星空间与无坐标危机扁平化、早期异步协作门槛过高），定义保持 **World-first、确定性回放、`WASM/领域提议 → Runtime 校验提交`** 不变的可玩性演进目标设计。以下条款均为**目标设计（当前实现状态：`未实现`）**，按 `P0 首局因果与节奏 → P1 持续自治与能源自持 → P2 空间危机与异步生态` 分切片落地；在对应代码切片与同候选证据合入前，不改变现行 `starter-industrial-smelter-to-assembler-v1` / `production_only` 完成边界与根 `README.md` 公开口径。
+本节针对 §7.7 数值审读与前期体验暴露的五类设计断路（首产与下游账本脱钩、终端产物缺乏世界规则功能、单步大批耗尽非再生初始电力、小行星空间与无坐标危机扁平化、早期异步协作门槛过高），定义保持 **World-first、确定性回放、`WASM/领域提议 → Runtime 校验提交`** 不变的可玩性演进目标设计。以下条款均为**目标设计（当前实现状态：`未实现`）**，按 `P0 首局因果与节奏 → P1 持续自治与能源自持 → P2 空间危机与异步生态` 分切片落地；在对应代码切片与同候选证据合入前，不改变现行 `starter-industrial-smelter-to-assembler-v1` / `production_only` 完成边界与根 `README.md` 公开口径。跨组件状态机、数据模型与显示预算由下游系统设计承接：[M4 共址直交与发电环](../../world-simulator/m4/industrial-resource-flow-contract.design.md#m4-colocated-direct-handoff-and-power-loop)、[M4 产物挂载与输出背压](../../world-simulator/m4/industrial-resource-flow-contract.design.md#m4-item-capability-and-output-backpressure)、[M4 批次工期与耐久台阶](../../world-simulator/m4/industrial-resource-flow-contract.design.md#m4-batch-duration-and-durability-thresholds)、[M4 空间危机预警与托管信标](../../world-simulator/m4/industrial-resource-flow-contract.design.md#m4-spatial-hazard-and-escrow-beacon)及[Viewer 三档预览与认知折叠](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#viewer-flywheel-folding-and-dilemma-projection)。
 
 <a id="starter-causal-ledger-and-energy-loop"></a>
 #### 7.9.1 首局真因果账本咬合与采矿发电最小自持环

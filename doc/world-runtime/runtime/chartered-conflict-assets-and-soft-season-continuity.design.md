@@ -32,6 +32,7 @@ gameplay 拥有已接受的竞争、损失、时界和恢复政策；区域/tenu
 | [CC-004](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-004)；Trace refs: O7-REQ-a2b47612-d2c2-4331-811e-58a61366b64d | 未结entitlement/临时用途精确保全、有限处分与实际提取保护 | [未结权利争点](#conflict-review) | 原case、tenure/loot及当前receipt来源 | 不回滚已合法第三方交付，不扩大为全资产冻结 |
 | [CC-001](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-001)；Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3 | 全流程current guard、原请求/并发/两instance/G1三态不重效 | [原事务与恢复](#conflict-persistence) | 原ExecutionTransaction、G1/history/原domain writers | S0或旧war测试不证明新组合/跨节点通过 |
 | [CC-001](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-001)；Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3 | 全部source/证明/两invoke/控制tick、普通与撤销/复核/关闭资金计入 | [有界来源和关闭预算](#conflict-budget) | 原metering schedule、真实payer、受权source/index | 不免费控制区间/第三invoke，不全扫后截断 |
+| [CC-001](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-001)；Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3 | 受控重启前目标系统合同在受治理 L2 实例内按检查点窗口核算已物理送达的后勤补给池、平局守方维持现状及非参战供货方保护隔离 | [检查点后勤补给池](#conflict-logistics-checkpoint-pool) | 受治理 L2 conflict instance、原物理物流/电力 receipt writer、报价投影 | 目标系统设计（未实现，保持 `War=Defer`）；不超 §9 的 `128 KiB` 状态与 `<=2 invoke` 预算，不追溯改写旧战争事件 |
 
 ## 3. 当前状态、目标状态与差距
 
@@ -158,6 +159,21 @@ gameplay 拥有已接受的竞争、损失、时界和恢复政策；区域/tenu
 
 每window预留独立的**目标** `season-window.review`授权、当前名册/随机和程序预算；它能审查原结果遗漏/错误归类、资格时界或程序，不具有战争处分或历史重写权。C=season.end，沿相同2Q证据/3Q初审/4Q程序申诉/5Q复核/6Q尾部规则，另用独立case/key和权限。更正追加版本化结果/理由，影响未结资格须在原允许范围内，不延过期权利或重复已结奖励。原receipt客观纠错不再发一次收入；需要经济纠正必须有原奖励authority的有资金linked处分。没有有效结论时保留已核基线，缺证条目仍unknown，不能靠尾部改成零；原请求恢复和异议读面保留。
 
+<a id="conflict-logistics-checkpoint-pool"></a>
+### 5.9 检查点物理后勤补给池与反支配结算（目标，未实现）
+
+Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3; O7-REQ-19ea1035-2d0a-43fc-a3a8-b0309030273c；接收 gameplay [`DES-WAR-POLITICS-003`](../../game/gameplay/gameplay-war-politics-mvp-baseline.design.md#des-war-politics-003)。本节保持 `War=Defer` 不变，仅冻结未来受控重启版本化冲突 profile 的运行时系统合同：
+
+1. **`ConflictCheckpointSupplyPool` 有界状态布局**：
+   - 在受治理 L2 `(world, module_id, instance_id, conflict_id)` 的 `128 KiB` 状态预算内（复用 §9 的 `16` 地点用途与 `32` 并行 lot 上界，每检查点固定 `256 B` 聚合槽，总计 `<= 4 KiB`），记录 `ConflictCheckpointSupplyPool { checkpoint_id, window_index, attacker_delivered_units, defender_delivered_units, required_offensive_upkeep, last_consumed_delivery_root }`。
+   - **物理到货唯一计入原则**：只有在同一世界分支且目标落点精确等于该 `checkpoint_id` 托管账本的已结算物理交付回执（`MaterialTransferred` 到货或本地共址注入的 `alloy_plate`、`hardware_part`、挂载生效的 `LogisticsDrone` 运力配额及已结算检查点 `Electricity`），经 `last_consumed_delivery_root` 单次去重消费后，才按受治理权重表折算入当前窗口 `delivered_units`。联盟名义成员数、远端未启运库存与仍在途未抵达批次的计入值恒为 `0`。
+2. **窗口维持判定与平局守方保持（`DefenderHoldsStatusQuo`）**：
+   - 每个检查点结算拍（合并入既有 `RecordControlTick(conflict, t)` 的单次迁移预算内，不新增第三次跨实例 invoke）核对进攻方 `attacker_delivered_units >= required_offensive_upkeep(declared_intensity)` 且净态势严格高于防守方本地维持阈值；若补给断供导致任一必需维持项跌破阈值，当前连续控制段按 §5.4 立即中断清零。
+   - 到期结算时，平局、未满足连续持有窗口 `H` 或进攻方后勤断供均确定性裁决为 **`DefenderHoldsStatusQuo`（守方保持原区域权利现状，不触发 tenure 转移）**，从状态机层面消除快照冻结瞬间可算出的静态 `minimum_winning_intensity` 低成本必胜解。
+3. **非参战独立后勤承包商隔离与报价扩展**：
+   - 非参战主体通过公开站点 `EscrowBeaconSlot`、常规物流边 tariff 或普通商业交付向参战方出售工业品与维修件时，交易仅在原商业/托管账本产生标准货款交割 receipt，**严禁**将该供货主体写入 `Participation/Exposure` 名册或派生敌对 `LootEntitlement` 合法打击资格。
+   - 版本化冲突 profile 下的只读 `war_declaration_quote` 新增 `estimated_supply_runway_windows`、`route_loss_sensitivity_bps` 与 `defender_hold_threshold` 预览字段；旧 `core_fallback` / `m5_gameplay_war_core` 历史事件回放保持原路径隔离。
+
 ## 6. 接口与数据合同
 
 | 目标接口 | 当前必需输入 / 原结果 | 失败语义 |
@@ -236,6 +252,7 @@ season复核同样保护16主体两阶段/关闭份额；指标的真实来源�
 | [CC-004](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-004)；Trace refs: O7-REQ-a2b47612-d2c2-4331-811e-58a61366b64d | [未结权利争点](#conflict-review) | 未结entitlement/临时用途精确保全、有限处分与实际提取保护 | [CF-07](../../testing/manual/chartered-conflict-recovery-and-soft-season-acceptance.manual.md#review-season-cases)；required/full；固定同一实现候选/原世界、当前授权与真实来源 | 原片段/决定/已结与未结权利对照 | 不回滚已合法第三方交付，不扩大为全资产冻结 |
 | [CC-001](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-001)；Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3 | [原事务与恢复](#conflict-persistence) | 全流程current guard、原请求/并发/两instance/G1三态不重效 | [CF-09](../../testing/manual/chartered-conflict-recovery-and-soft-season-acceptance.manual.md#recovery-capacity-cases)；full；固定同一实现候选/原世界、当前授权与真实来源 | 同代root/receipt、完整写集/费用和未知提交恢复 | S0或旧war测试不证明新组合/跨节点通过 |
 | [CC-001](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-001)；Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3 | [有界来源和关闭预算](#conflict-budget) | 全部source/证明/两invoke/控制tick、普通与撤销/复核/关闭资金计入 | [CF-10](../../testing/manual/chartered-conflict-recovery-and-soft-season-acceptance.manual.md#recovery-capacity-cases)；required/full；固定同一实现候选/原世界、当前授权与真实来源 | 编码/对象/字节/时限/并发边界与1146+W复算 | 不免费控制区间/第三invoke，不全扫后截断 |
+| [CC-001](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-001)；Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3 | [检查点后勤补给池](#conflict-logistics-checkpoint-pool) | 仅物理抵达检查点的物资计入维持池、断供/平局守方保持现状、非参战供货方不自动暴露为合法打击目标，且总状态保持 `<=128 KiB` | 待实现后扩展 [`war_declaration_quote.rs`](../../../crates/oasis7_runtime/src/tests/war_declaration_quote.rs) 与 [`冲突验收手册 CF-01..06`](../../testing/manual/chartered-conflict-recovery-and-soft-season-acceptance.manual.md#conflict-scope)，覆盖人数占优但断供翻盘、平局守方保持、公开挂单供货隔离及重放幂等 | 受控重启切片 PR 的检查点补给账本差分、非参与者保护断言与字节预算实测 | 当前目标系统设计未实现（保持 `War=Defer`）；不代签现网战争开放 |
 
 ## 12. 决策、风险与实施结束条件
 

@@ -79,6 +79,8 @@
 | [`REQ-AGENT-AUTH-001`](../../product/agents-world-simulation/agent-authority-ownership-and-accountability.prd.md#req-agent-auth-001) Trace refs: O7-REQ-bd548350-7fce-4026-aeec-5b26a10b86ad | 已采纳 native 与合同 mandate 分别消费真实来源；原累计账、当前读面和控制变化保持同一语义 | [已采纳授权 profile](indirect-control-agency-execution-and-continuation.design.md#agent-authority-adopted-profiles) | 原 owner control、普通组织签约政策、各合同 family、Agent / Viewer / API | 不把合同签约附件扩大为未声明动作权限，不新增授权账 |
 | [`REQ-AGENT-AUTH-002`](../../product/agents-world-simulation/agent-authority-ownership-and-accountability.prd.md#req-agent-auth-002) Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a | 处置生效后当前控制与旧配置、记忆 provenance、责任历史及当前读取权限明确分开 | [处置控制与历史消费](indirect-control-agency-execution-and-continuation.design.md#agent-disposition-control-history-consumer) | Agent 经济处置 producer、task/Prompt/identity 与私有内容 authority、Web / native / API | 不把旧私有内容、凭据或账户自动交给新 owner，不删已生效结果 |
 | [`REQ-WR-AOS-005`](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-005) Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | 仅消费五门槛全部通过后的唯一处置结果；新控制、旧 pending、费用/责任与历史引用同根 | [处置控制与历史消费](indirect-control-agency-execution-and-continuation.design.md#agent-disposition-control-history-consumer) | 原经济转让/处置事务与 G1、当前 owner resolver | 不重新定义价格、五门槛或退休/报废经济规则 |
+| [`REQ-AGENT-AUTH-001`](../../product/agents-world-simulation/agent-authority-ownership-and-accountability.prd.md#req-agent-auth-001) Trace refs: O7-REQ-bd548350-7fce-4026-aeec-5b26a10b86ad | 目标系统合同在 Runtime 提交边界对 `StandingPolicyV1` 强制重验 `CapabilityGrantV2` 累计余量与电力/批量/损耗/耐久硬护栏，触界或前序 `unknown` 时原子转入 `Escalated` 且零越界扣费 | [DES-WR-IA-013](indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-013) | runtime 授权与提交门禁 / Agent runner / Viewer 与 pure API | 目标系统设计（未实现）；不授予超越关联 grant 的写权限，不依赖模型 prompt 自觉停机 |
+| [`REQ-WR-IA-002`](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-002) Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | 目标系统合同从已提交 receipt 与 `StandingPolicyEscalated` 事件同源构建 `DilemmaInboxView`，窗口断档显式降级且在 `unknown` 时唯一置顶原请求对账动作 | [DES-WR-IA-014](indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-014) | `oasis7_world_projection` / `oasis7_legacy_viewer_host` / pure API | 目标系统设计（未实现）；禁止按离线时长推算虚拟产出或隐藏不可逆风险 |
 
 角色边界：`producer_system_designer` 维护跨域取舍与产品授权/责任语义；`gameplay_designer` 维护 guarantee、资产经济和失败签名；`runtime_engineer` 维护 canonical 状态、校验、提交、receipt、回放和恢复；`agent_engineer` 维护解释、计划与记忆处理；`viewer_engineer` 维护玩家表面投影；`qa_engineer` 维护实际候选的验证与阻断判断。组织代表权和 Agent 授权的具体凭据/规则由其专业 owner 决定，不从 WASM module grant 推导。
 
@@ -427,6 +429,34 @@ Trace refs: O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185；O7-REQ-ebb0248c-1dca-4
 
 这是现有领域的目标组合合同。具体正式 consumer、当前 supported 集、真实 provider/跨版本/浏览器及玩家理解仍按实际候选分别验证；现有局部 producer 或字段不能代签未接通的组合，缺实现也不把本节已明确的目标规则倒写成尚未作出的玩法决定。
 
+<a id="des-wr-ia-013"></a>
+### 6.4 DES-WR-IA-013：`StandingPolicyV1` 运行时硬护栏、累计预算联动与确定性升级合同（目标，未实现）
+
+Trace refs: O7-REQ-bd548350-7fce-4026-aeec-5b26a10b86ad; O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185；接收 gameplay [`DES-ADOPT-007`](../../game/gameplay/gameplay-decision-delegation-return.design.md#des-adopt-007)。
+
+1. **权威状态结构与授权绑定**：
+   - `WorldState` 维护按 `(world_id, owner_id, agent_id, policy_id)` 唯一索引的 `StandingPolicyV1` 记录，包含：`bound_grant_id` 与创建时验证过的 `grant_source`、`target_scope`（精确工厂/站点与允许动作子集，必须是关联 `CapabilityGrantV2` 允许范围的子集）、`stop_condition`（目标产出上限或周期计数上限）、`guardrails: PolicyHardGuardrails { electricity_floor: u64, max_batch_per_job: u32, max_transit_loss_bps: u32, min_durability_ppm: u32 }`、`status: Active | PausedByOwner | Escalated(EscalationRecord) | Completed | Revoked` 以及 `last_submitted_request: Option<RequestIdentity>`。
+   - `StandingPolicyV1` 本身**不是独立授权源**：每次由 Agent runner 或调度器携带 `policy_id` 发起动作提交时，Runtime 提交网关必须在当前 cut 同时加载关联 `CapabilityGrantV2` 与 `StandingPolicyV1`，任一过期、撤销、owner 变更或 `grant_revision` 越界均立即阻断动作写入。
+2. **提交边界硬护栏与 `Unknown` 阻断状态机**：
+   - 在 `action_to_event` / effect commit 同一原子检查闭包内依次求值：
+     1. 若 `last_submitted_request` 尚未取得最终 `Applied` 或明确无效果 `Rejected` disposition（即处于 `Pending / OutcomeUnknown`），拒绝新业务动作提交，保持或转入 `Escalated(Reason::PriorOutcomeUnknown(last_request_id))`；
+     2. 以当前权威状态试算本次动作后的 `electricity_after`、实际 `batches`、路线 `transit_loss_bps`、目标工厂 `durability_ppm` 及关联 `CapabilityGrantV2` 剩余累计额度；
+     3. 若任一指标越过 `PolicyHardGuardrails` 或 `stop_condition` 已达成，**不执行领域扣料/扣电，不扣减 grant 业务额度**，而是原子写入 `StandingPolicyEscalated { policy_id, trigger_kind, observed_value, threshold_value, blocking_cut_seq }`（或 `StandingPolicyCompleted`）并将 `status` 置为 `Escalated` / `Completed`。
+   - 玩家提交 `ResumeStandingPolicy`（须显式更新护栏阈值、补充授权或确认已解除阻塞）或 `RevokeStandingPolicy` 经 owner 签名与单调 nonce 校验后生效；撤销仅终止未提交的后续步骤，已提交动作与既有领域 receipt 保持不可逆。
+
+<a id="des-wr-ia-014"></a>
+### 6.5 DES-WR-IA-014：`DilemmaInboxView` 回访聚合投影与原请求优先对账合同（目标，未实现）
+
+Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63; O7-REQ-757636b1-c9e9-4e7a-97d1-460de105daf3；接收 gameplay [`DES-ADOPT-008`](../../game/gameplay/gameplay-decision-delegation-return.design.md#des-adopt-008)。
+
+1. **共享只读投影 DTO（Viewer 与 pure API 同源）**：
+   - 在共享投影层（`oasis7_world_projection` / `PlayerGameplaySnapshot`）从同一 `(WorldSnapshot, journal_window, caller_audience)` 派生有界列表 `dilemma_inbox: Vec<DilemmaCardV1>`（默认上限 `<= 2` 张最高优先级待决卡，按 `PriorOutcomeUnknown > GrantOrControlRisk > GuardrailEscalated > OutputContainerOrDurabilityBlocked` 确定性排序）。
+   - 每张 `DilemmaCardV1` 固定包含三组可核查字段：
+     - `settled_progress_summary`：聚合自上次玩家确认游标（`last_acknowledged_seq`）以来绑定该 `policy_id` / `intent_id` 的已提交领域 receipt 净产出与净扣费引用；若 journal 窗口已裁剪导致前缀缺失，显式标记 `window_completeness: SnapshotFallbackWithGap` 并仅展示当前权威余额，严禁按离线时长合成产出；
+     - `escalation_cause`：精确引用 `StandingPolicyEscalated` 或主领域 blocker 的枚举原因、观测值、护栏阈值与关联对象 ID；
+     - `verified_options: Vec<DilemmaOptionV1>`（`1..=3` 项）：每项必须经过当前 snapshot 的无副作用 `allowed` / 报价预检（如 `AdjustGuardrailOnce`、`SwitchToPowerOrMaintenancePrep`、`HoldAndKeepSettledOutput`）。当 `escalation_cause == PriorOutcomeUnknown(req_id)` 时，`verified_options` **唯一置顶** `ReconcileOriginalRequest(req_id)`，物理隐去任何会生成新 `request_identity` 的重排产选项，从投影源头杜绝回访误点双扣。
+2. **重放与隐私边界**：`DilemmaInboxView` 为纯确定性派生读模型，不在 snapshot 中冗余存储可变副本；跨会话或切 owner 后按当前受权 `caller_audience` 过滤，新 owner 不可通过 `DilemmaCardV1` 读取前任私有备注或未公开记忆摘要。
+
 ## 7. 状态、事务与持久化
 
 - 状态身份：玩法分类保留对应 authoritative disposition、canonical intent/effect identity 与 producer/version；`accepted_intent_id`、feedback action ID、effect intent ID 和 domain receipt ID 之间需要显式、验证过的引用映射，禁止按字段名猜测等价。
@@ -517,6 +547,8 @@ Trace refs: O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185；O7-REQ-ebb0248c-1dca-4
 | [`REQ-AGENT-AUTH-001`](../../product/agents-world-simulation/agent-authority-ownership-and-accountability.prd.md#req-agent-auth-001) Trace refs: O7-REQ-bd548350-7fce-4026-aeec-5b26a10b86ad | [已采纳授权 profile](indirect-control-agency-execution-and-continuation.design.md#agent-authority-adopted-profiles) | native 与普通组织来源分别核验；原键 D/O/C、当前读面和控制变化不扩大范围或洗除责任 | [AD01](../../testing/manual/agent-economic-disposition-acceptance.manual.md#agent-disposition-authority)：原 §6.0 native 同向量方法与 CF09/11/13/15/16/17 的准确适用接收 | 原来源/签名、scope、usage/领域原件与当前受众的同根差分 | 未实施 adapter 不算正式可达，不跨独立 grants 聚合 |
 | [`REQ-AGENT-AUTH-002`](../../product/agents-world-simulation/agent-authority-ownership-and-accountability.prd.md#req-agent-auth-002) Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a | [处置控制与历史消费](indirect-control-agency-execution-and-continuation.design.md#agent-disposition-control-history-consumer) | 旧结果/配置 provenance 保留，新 owner 无旧私有上下文，当前三端读权与三态恢复保持一次效果 | [AD05](../../testing/manual/agent-economic-disposition-acceptance.manual.md#agent-disposition-history)：原 V/R、新 V2、当前受众与 sidecar 落后；同手册 AD07 核完整候选/旧 World fence 和原件恢复 | 实际配置来源、不可变引用、当前读权、原决定及 candidate/base generation | runtime-instance ACK 不证明 durable 历史，ordinary Committed 不代正式最终性 |
 | [`REQ-WR-AOS-005`](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-005) Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | [处置控制与历史消费](indirect-control-agency-execution-and-continuation.design.md#agent-disposition-control-history-consumer) | 唯一生效输出连接 owner/source/generation/task/executor，旧 pending 不重放或转扣新方 | [owner 生效与待决](../../testing/manual/agent-economic-disposition-acceptance.manual.md#agent-disposition-owner)：五门槛原结果、各 fence 与 accepted/committed 相邻顺序 | 原领域 receipt 和完整控制差分 | 五门槛/经济规则仍由处置 producer 拥有 |
+| [`REQ-AGENT-AUTH-001`](../../product/agents-world-simulation/agent-authority-ownership-and-accountability.prd.md#req-agent-auth-001) Trace refs: O7-REQ-bd548350-7fce-4026-aeec-5b26a10b86ad | [DES-WR-IA-013](indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-013) | `StandingPolicyV1` 在每次提交边界联合校验关联 `CapabilityGrantV2` 与四项硬护栏，越界或前序 `unknown` 时原子写入 `StandingPolicyEscalated` 且零业务扣费 | 待实现后扩展 [`agent_delegation.rs`](../../../crates/oasis7_runtime/src/tests/agent_delegation.rs) 与 [`agent_cognition_live_command.rs`](../../../crates/oasis7_runtime/src/tests/agent_cognition_live_command.rs)，覆盖护栏内连续提交、电力底线/耐久触界停机、grant 撤销即停与 `unknown` 阻断重发 | 实施切片 PR 的 `StandingPolicyEscalated` 事件、grant 累计扣账前后值与回放一致性断言 | 当前目标系统设计未实现；不跨独立 grants 聚合额度 |
+| [`REQ-WR-IA-002`](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-002) Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | [DES-WR-IA-014](indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-014) | Viewer 与 pure API 从同一权威来源投影 `DilemmaInboxView`，journal 裁剪显式标缺口，`PriorOutcomeUnknown` 唯一暴露原请求核对选项 | 待实现后扩展 [`snapshot_progress.rs`](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/snapshot_progress.rs) 与 [`auth_actions_provider_continuation_restart.rs`](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/auth_actions_provider_continuation_restart.rs)，核对双入口字段同义、窗口断档降级与切主隐私隔离 | 实施切片 PR 的 Viewer/pure API `DilemmaCardV1` 对账快照与恢复测试记录 | 当前目标系统设计未实现；投影回归不代签真人自发回访 |
 
 ### 11.1.1 已有实现的直接回归落点
 
@@ -541,6 +573,7 @@ Trace refs: O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185；O7-REQ-ebb0248c-1dca-4
 | ADR-GAME-IA-002 | 设计条款使用稳定 `DES-WR-IA-*` | 直接用 Task/TASK-GAME 标签充当设计身份 | 长期设计与一次交付生命周期分离；ID 规范变更时迁移并留映射 |
 | ADR-GAME-IA-003 | parity 定义为语义 invariant 等价 | 强制 UI/API payload 相同 | 保留入口实现自由；任一入口无法证明四类 invariant 时失效 |
 | ADR-GAME-IA-004 | gameplay 分类映射 runtime disposition | 在本文新增 runtime enum | 尊重 runtime authority；现有 disposition 无法表达义务时另开实现 task |
+| ADR-GAME-IA-005 | `StandingPolicyV1` 硬护栏沉入 Runtime 提交门禁并与 `CapabilityGrantV2` 原子联检 | 由前端定时器或 sidecar prompt 软约束自行停机 | 杜绝模型幻觉或客户端断连绕过保留电力/额度底线；grant 模型升级时同步复核 |
 
 长期风险与未决问题：
 

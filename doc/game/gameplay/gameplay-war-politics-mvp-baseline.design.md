@@ -212,7 +212,7 @@ Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3; O7-REQ-19ea1035-2d0a-43
    - **持续工业后勤注入**：参战方的有效维持分由冲突窗口内实际物理送达检查点账本的工业物资（如 `alloy_plate` 装甲备件、已挂载 `logistics_drone` 运力、`hardware_part` 抢修件与 `Electricity` 供能）决定；仅账面拥有成员数或未送达的远端库存不计入当前检查点态势，受阻或高损耗补给线会直接削弱高强度攻势的可持续性；
    - **攻防非对称反制与平局守方保持**：防守方可依托本地库存短距 `direct_handoff` / 短跳补给与预设离线防御授权 envelope 降低维持损耗，平局或进攻方未能维持连续检查点优势时**保持原区域权利现状（守方维持，而非平分进攻方胜）**，迫使进攻方承担真实的远征物流与断供风险；
    - **独立小玩家的非结盟杠杆（衔接 `PRD-GAME-015`）**：非参战独立玩家和小型专业化组织受 `REQ-WR-CC-001` 非参与者边界保护，不因出售物资自动卷入合法打击目录；但可通过站点挂单信标、公开物流边 tariff 或有界供货协议向参战方出售维修件、合金与电力，作为“关键后勤承包商”改变区域战局并获取高溢价收益。
-3. **兼容与切换边界**：新机制须作为独立版本化冲突 profile / WASM 模块准入，严禁追溯改写历史 `core_fallback` 或 `m5_gameplay_war_core` 已提交事件与回放结果；宣战前预览（`war_declaration_quote`）届时须同步扩展双方可持续补给 runway、路线损耗敏感度与守方维持阈值。
+3. **兼容与切换边界**：新机制须作为独立版本化冲突 profile / WASM 模块准入，严禁追溯改写历史 `core_fallback` 或 `m5_gameplay_war_core` 已提交事件与回放结果；宣战前预览（`war_declaration_quote`）届时须同步扩展双方可持续补给 runway、路线损耗敏感度与守方维持阈值；受治理 L2 状态布局与单次到货去重合同见 [`冲突系统设计 §5.9`](../../world-runtime/runtime/chartered-conflict-assets-and-soft-season-continuity.design.md#conflict-logistics-checkpoint-pool)。
 
 ---
 

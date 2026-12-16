@@ -187,7 +187,7 @@ first_delivery_preview 的兼容字段名不授予交付语义。当前先沿原
 <a id="des-adopt-007"></a>
 ### DES-ADOPT-007：有界常驻方针卡（Standing Policy Card）与确定性请示触发器（目标设计）
 
-Trace refs: O7-REQ-bd548350-7fce-4026-aeec-5b26a10b86ad; O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185；承接 [REQ-AGENT-AUTH-001](../../product/agents-world-simulation/agent-authority-ownership-and-accountability.prd.md#req-agent-auth-001) 与 [REQ-WR-IA-001](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-001)。本条款为**目标设计（当前实现状态：`未实现`）**，用于弥合“纯自然语言软偏好无硬约束力”与“19 次原子调用逐笔手动确认”之间的间接控制心流断层。
+Trace refs: O7-REQ-bd548350-7fce-4026-aeec-5b26a10b86ad; O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185；承接 [REQ-AGENT-AUTH-001](../../product/agents-world-simulation/agent-authority-ownership-and-accountability.prd.md#req-agent-auth-001) 与 [REQ-WR-IA-001](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-001)。本条款为**目标设计（当前实现状态：`未实现`）**，用于弥合“纯自然语言软偏好无硬约束力”与“19 次原子调用逐笔手动确认”之间的间接控制心流断层；底层 Runtime 状态机、投影与 UI 预算分别由 [`DES-WR-IA-013`](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-013)、[`DES-WR-IA-014`](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-014) 与 [`Viewer §8.5`](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#viewer-flywheel-folding-and-dilemma-projection) 承接。
 
 1. **三段式常驻方针结构**：玩家通过一张可读的 `StandingPolicy` 委托卡配置持续经营意图，而非重复点击单次调料与排产：
    - **有界目标（Objective）**：绑定明确主体、目标工厂/站点、配方与阶段停止上限（如“维持 `site-smelter` 生产铁锭直至输出库存达 `24` 单位或完成 `4` 个周期”）；
