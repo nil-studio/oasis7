@@ -49,7 +49,6 @@ use server::run_server;
 use transfer_query_proxy::query_chain_transfer_json;
 
 const DEFAULT_LISTEN_BIND: &str = "0.0.0.0:5410";
-const DEFAULT_SCENARIO: &str = "";
 const DEFAULT_LIVE_BIND: &str = "0.0.0.0:5023";
 const DEFAULT_WEB_BIND: &str = "0.0.0.0:5011";
 const DEFAULT_VIEWER_HOST: &str = "0.0.0.0";
@@ -99,7 +98,12 @@ static SIGNAL_HANDLER_INSTALL: OnceLock<Result<(), String>> = OnceLock::new();
 #[serde(default)]
 struct LauncherConfig {
     deployment_mode: String,
-    scenario: String,
+    #[serde(
+        rename = "scenario",
+        skip_serializing,
+        deserialize_with = "reject_retired_scenario"
+    )]
+    _retired_scenario: (),
     live_bind: String,
     web_bind: String,
     viewer_host: String,
@@ -150,6 +154,12 @@ struct LauncherConfig {
     chain_runtime_bin: String,
 }
 
+fn reject_retired_scenario<'de, D: serde::Deserializer<'de>>(_: D) -> Result<(), D::Error> {
+    Err(serde::de::Error::custom(
+        "scenario is no longer accepted by Web Launcher; use chain_world_id for an explicit node world",
+    ))
+}
+
 fn reject_retired_provider_mode<'de, D: serde::Deserializer<'de>>(_: D) -> Result<(), D::Error> {
     Err(serde::de::Error::custom(
         "agent_provider_mode is no longer accepted; use agent_decision_source",
@@ -181,7 +191,7 @@ impl Default for LauncherConfig {
         let pos_defaults = chain_pos_defaults::defaults();
         Self {
             deployment_mode: DEFAULT_DEPLOYMENT_MODE.to_string(),
-            scenario: DEFAULT_SCENARIO.to_string(),
+            _retired_scenario: (),
             live_bind: DEFAULT_LIVE_BIND.to_string(),
             web_bind: DEFAULT_WEB_BIND.to_string(),
             viewer_host: DEFAULT_VIEWER_HOST.to_string(),
@@ -653,7 +663,6 @@ fn main() {
         launcher_bin = %options.launcher_bin,
         chain_runtime_bin = %options.chain_runtime_bin,
         deployment_mode = %options.initial_config.deployment_mode,
-        scenario = %options.initial_config.scenario,
         "starting web launcher"
     );
 
@@ -671,7 +680,6 @@ Options:\n\
   --deployment-mode <mode>        hosted_public_join\n\
   --launcher-bin <path>           oasis7_game_launcher binary path\n\
   --chain-runtime-bin <path>      oasis7_chain_runtime binary path\n\
-  --scenario <name>               default scenario for web form\n\
   --live-bind <host:port>         default --live-bind for oasis7_game_launcher\n\
   --web-bind <host:port>          default --web-bind for oasis7_game_launcher\n\
   --viewer-host <host>            default viewer host bind\n\
@@ -746,8 +754,8 @@ where
             "--console-static-dir" => {
                 let _ = next_value(&mut iter, "--console-static-dir")?;
             }
-            "--scenario" => {
-                options.initial_config.scenario = next_value(&mut iter, "--scenario")?;
+            retired if retired == "--scenario" || retired.starts_with("--scenario=") => {
+                return Err("--scenario is no longer accepted by Web Launcher; use --chain-world-id for an explicit node world".into());
             }
             "--live-bind" => {
                 options.initial_config.live_bind = next_value(&mut iter, "--live-bind")?;
