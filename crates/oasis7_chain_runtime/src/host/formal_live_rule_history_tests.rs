@@ -93,6 +93,7 @@ enum Change {
     WrongActionRoot,
     WrongOriginalReferences,
     WrongOriginalVersion,
+    EmptyOriginal,
     ChangedApprovalPolicy,
 }
 
@@ -185,7 +186,9 @@ fn sign_successor(
         material.roots.insert(ArtifactRole::Wasm, wasm);
     }
     candidate.candidate.record.artifact_roots = material.roots.clone();
-    if has_inputs && !matches!(mode, Change::WrongOriginalVersion) {
+    if (has_inputs || matches!(mode, Change::EmptyOriginal))
+        && !matches!(mode, Change::WrongOriginalVersion)
+    {
         candidate.candidate.record.schema_version = 3;
     }
     if matches!(mode, Change::WrongActionRoot) {
