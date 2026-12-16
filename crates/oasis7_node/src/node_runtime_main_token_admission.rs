@@ -21,7 +21,7 @@ use oasis7_wasm_abi::{
     CanonicalCborAllocator, CanonicalCborStreamError as WorkError, CanonicalCborWorkV1,
     CapabilityCanonicalWorkV1,
 };
-use std::cell::{RefCell, RefMut};
+use std::cell::RefCell;
 
 #[derive(Debug)]
 enum QualificationError {
@@ -72,9 +72,39 @@ impl CanonicalCborAllocator for Work<'_> {
     }
 }
 
-impl CapabilityCanonicalWorkV1 for Work<'_> {
+// The stream mirrors each step and emitted byte through charge_work and
+// additionally bills the allocator for key comparisons and index copies.
+// Keep its local limits separate so callbacks can debit the continuing meter.
+struct StreamLoan<'a, 'w> {
+    source: &'a Work<'w>,
+    limits: CanonicalCborWorkV1,
+}
+
+impl std::ops::Deref for StreamLoan<'_, '_> {
+    type Target = CanonicalCborWorkV1;
+    fn deref(&self) -> &Self::Target {
+        &self.limits
+    }
+}
+
+impl std::ops::DerefMut for StreamLoan<'_, '_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.limits
+    }
+}
+
+impl Drop for StreamLoan<'_, '_> {
+    fn drop(&mut self) {
+        // Never refund allocator-only charges or double-bill mirrored work.
+        let mut remaining = self.source.counters.borrow_mut();
+        remaining.visits_remaining = remaining.visits_remaining.min(self.limits.visits_remaining);
+        remaining.bytes_remaining = remaining.bytes_remaining.min(self.limits.bytes_remaining);
+    }
+}
+
+impl<'w> CapabilityCanonicalWorkV1 for Work<'w> {
     type Loan<'a>
-        = RefMut<'a, CanonicalCborWorkV1>
+        = StreamLoan<'a, 'w>
     where
         Self: 'a;
 
@@ -83,7 +113,17 @@ impl CapabilityCanonicalWorkV1 for Work<'_> {
     }
 
     fn loan_canonical_work(&self) -> Self::Loan<'_> {
-        RefMut::map(self.counters.borrow_mut(), |counter| &mut **counter)
+        let current = self.counters.borrow();
+        StreamLoan {
+            source: self,
+            limits: CanonicalCborWorkV1 {
+                visits_remaining: current.visits_remaining,
+                bytes_remaining: current.bytes_remaining,
+                max_depth: current.max_depth,
+                max_map_keys: current.max_map_keys,
+                max_key_bytes: current.max_key_bytes,
+            },
+        }
     }
 }
 

@@ -132,6 +132,36 @@ mod tests {
         }
     }
     #[test]
+    fn stream_callbacks_keep_extra_charges_and_do_not_rebill_mirrored_work() {
+        use oasis7_wasm_abi::CapabilityCanonicalWorkV1;
+        let pool = MemoryBudget::new(4096, 0).unwrap();
+        let mut remaining = allowance();
+        remaining.visits_remaining = 3;
+        remaining.bytes_remaining = 12;
+        let mut never = || false;
+        let source = Work {
+            memory: &pool,
+            counters: RefCell::new(&mut remaining),
+            cancelled: RefCell::new(&mut never),
+        };
+        {
+            let mut loan = source.loan_canonical_work();
+            drop(source.reserve(16).unwrap());
+            source.charge_work(1, 5).unwrap();
+            loan.visits_remaining -= 1;
+            loan.bytes_remaining -= 5;
+            source.charge_work(0, 6).unwrap();
+            assert!(matches!(
+                source.charge_work(0, 2),
+                Err(WorkError::ResourceLimited(_))
+            ));
+        }
+        assert_eq!(pool.used(), 0);
+        let next = source.loan_canonical_work();
+        assert_eq!((next.visits_remaining, next.bytes_remaining), (2, 1));
+    }
+
+    #[test]
     fn busy_profile_releases_decoded_owner_and_allows_original_retry() {
         let calls = Arc::new(AtomicUsize::new(0));
         let runtime =
