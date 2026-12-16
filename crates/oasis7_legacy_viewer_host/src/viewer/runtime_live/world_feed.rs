@@ -619,49 +619,31 @@ mod tests {
     }
 
     #[test]
-    fn unrelated_module_emits_do_not_infer_visual_entity_identity() {
-        let journal = Journal {
-            events: vec![module_emit_event(
-                1,
-                "telemetry",
-                serde_json::json!({ "entity_id": "module-relay" }),
-            )],
-        };
-        let feed = build_world_feed(
-            "world-a",
-            4,
-            &journal,
-            &BTreeMap::new(),
-            None,
-            50,
-            MajorWorldEventVisibilityPermission::Public,
-        );
+    fn unrelated_or_malformed_module_emits_do_not_infer_visual_entity_identity() {
+        for emit_kind in ["telemetry", "ModuleVisualEntityUpserted"] {
+            let journal = Journal {
+                events: vec![module_emit_event(
+                    1,
+                    emit_kind,
+                    serde_json::json!({ "entity_id": "module-relay" }),
+                )],
+            };
+            let feed = build_world_feed(
+                "world-a",
+                4,
+                &journal,
+                &BTreeMap::new(),
+                None,
+                50,
+                MajorWorldEventVisibilityPermission::Public,
+            );
 
-        assert!(feed.events.is_empty());
-        assert_eq!(feed.status, protocol::WorldFeedStatus::Unavailable);
-    }
-
-    #[test]
-    fn malformed_visual_emit_does_not_infer_identity_from_detail() {
-        let journal = Journal {
-            events: vec![module_emit_event(
-                1,
-                "ModuleVisualEntityUpserted",
-                serde_json::json!({ "entity_id": "module-relay" }),
-            )],
-        };
-        let feed = build_world_feed(
-            "world-a",
-            4,
-            &journal,
-            &BTreeMap::new(),
-            None,
-            50,
-            MajorWorldEventVisibilityPermission::Public,
-        );
-
-        assert!(feed.events.is_empty());
-        assert_eq!(feed.status, protocol::WorldFeedStatus::Unavailable);
+            assert!(
+                feed.events.is_empty(),
+                "unexpected feed event for {emit_kind}"
+            );
+            assert_eq!(feed.status, protocol::WorldFeedStatus::Unavailable);
+        }
     }
 
     #[test]
