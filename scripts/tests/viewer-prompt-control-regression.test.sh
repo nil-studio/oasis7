@@ -1200,7 +1200,10 @@ assert provenance["source"]["base"] == "fixture-base-65e2cc9"
 assert provenance["source"]["baseRef"] == "fixture-base"
 assert provenance["source"]["treeClean"] is True
 assert provenance["build"]["profile"] == "debug"
-assert provenance["build"]["features"] == ["test_tier_required"]
+assert provenance["build"]["features"] == [
+    "oasis7_provider_tools/test_tier_required",
+    "oasis7_chain_runtime/test_tier_required",
+]
 assert provenance["build"]["command"][:4] == ["oasis7_cargo_dev", "build", "-p", "oasis7_provider_tools"]
 assert provenance["build"]["toolchain"]["rustcVersion"] == "fixture-rustc"
 assert provenance["build"]["toolchain"]["cargoVersion"] == "fixture-cargo"

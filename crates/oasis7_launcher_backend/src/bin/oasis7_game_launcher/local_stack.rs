@@ -25,13 +25,6 @@ impl Writer {
 }
 
 pub(super) fn launch_options(args: &[String]) -> Result<CliOptions, String> {
-    if !cfg!(feature = "test_tier_required")
-        && args
-            .iter()
-            .any(|arg| arg.starts_with("--local-test-provider-"))
-    {
-        return Err("Hosted local-mock funding requires a binary built with feature test_tier_required (standalone chain runtime only; Launcher no longer starts it)".into());
-    }
     let provisioned = match (env::var_os(ROOT), env::var_os(CONFIG)) {
         (None, None) => false,
         (Some(_), Some(_)) => true,

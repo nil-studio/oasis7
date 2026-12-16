@@ -790,14 +790,12 @@ class BuildAndBundles(unittest.TestCase):
         self.assertEqual(shared, expected)
         isolated_launcher = 'required-isolated-oasis7_launcher_backend'
         isolated_scenario = 'required-isolated-scenario_test_runner'
-        self.assertIn((isolated_launcher, ['test', '-p', launcher, '--tests', '--features',
-                                           'test_tier_required', '--no-run'], ['test_tier_required']), split)
+        self.assertIn((isolated_launcher, ['test', '-p', launcher, '--tests', '--no-run'], []), split)
         self.assertIn((isolated_scenario, ['test', '-p', scenario, '--tests', '--no-run'], []), split)
         self.assertEqual([v for v in split if v[0] not in ('required', isolated_launcher, isolated_scenario)],
                          [v for v in legacy if v[0] != 'required'])
         chain = 'oasis7_chain_runtime'
-        features = [chain + '/test_tier_required', launcher + '/test_tier_required',
-                    chain + '/test_tier_full', launcher + '/test_tier_full']
+        features = [chain + '/test_tier_required', chain + '/test_tier_full']
         mixed = [('required', ['test', '-p', chain, '-p', launcher,
                                '--tests', '--features', ','.join(features), '--no-run'], features)]
         for (name, args, flags), owner in zip(artifacts.isolate_ordinary_builds(mixed, configured),
@@ -805,8 +803,8 @@ class BuildAndBundles(unittest.TestCase):
             selected = [flag for flag in features if flag.startswith(owner + '/')]
             self.assertEqual(name, 'required' if owner == chain else isolated_launcher)
             self.assertEqual(flags, selected)
-            self.assertEqual(args, ['test', '-p', owner, '--tests', '--features',
-                                    ','.join(selected), '--no-run'])
+            feature_args = ['--features', ','.join(selected)] if selected else []
+            self.assertEqual(args, ['test', '-p', owner, '--tests', *feature_args, '--no-run'])
         narrow = [('required-fast-0', ['test', '-p', launcher, '--lib', '--no-run'], []),
                   ('required', ['test', '-p', launcher, '--tests', '--no-run'], [])]
         self.assertEqual(list(artifacts.isolate_ordinary_builds(narrow, configured)), narrow)

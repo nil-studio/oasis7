@@ -835,14 +835,12 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
     def test_dependency_job_reuses_required_graph_without_heavy_targets(self):
         args = ['test', '-p', 'oasis7_runtime', '-p', 'oasis7_node', '--tests',
                 '--features', 'oasis7_runtime/test_tier_required', '--no-run']
-        isolated_args = ['test', '-p', 'oasis7_launcher_backend', '--tests',
-                         '--features', 'oasis7_launcher_backend/test_tier_required', '--no-run']
+        isolated_args = ['test', '-p', 'oasis7_launcher_backend', '--tests', '--no-run']
         snap_args = ['test', '-p', 'oasis7_legacy_viewer_host', '--lib', '--no-run']
         with patch.object(artifacts, 'validate_plan_identity') as validate, \
              patch.object(artifacts, 'build_variants', return_value=[
                  ('required', args, ['oasis7_runtime/test_tier_required']),
-                 ('required-isolated-oasis7_launcher_backend', isolated_args,
-                  ['oasis7_launcher_backend/test_tier_required']),
+                 ('required-isolated-oasis7_launcher_backend', isolated_args, []),
                  ('viewer-snapshot-tests', snap_args, []),
                  ('required-full-fast-8', ['test', '--lib'], [])]) as variants, \
              patch.object(artifacts, 'load_ordinary_artifact_isolated_packages', return_value=[]), \
