@@ -76,6 +76,56 @@ pub(crate) struct FormalBftHeaderNodeDriverV3 {
     membership_enabled: bool,
 }
 impl FormalBftHeaderNodeDriverV3 {
+    fn build_from_actions(
+        &mut self,
+        expected: &NodeBftExecutionContextV3,
+        encode: impl FnOnce() -> Result<Vec<u8>, String>,
+    ) -> Result<NodeBftPrivateCandidateV3, String> {
+        self.exact_parent(expected)?;
+        if self.private.candidate(expected.height)?.is_some() {
+            return Err("Node height has an original private candidate to resume".into());
+        }
+        let actions_cbor = encode()?;
+        let candidate = self
+            .execution
+            .origin
+            .build_candidate(&actions_cbor)
+            .map_err(|_| "Node action execution rejected")?;
+        if !self.membership_enabled
+            && (candidate.commitment.transition.is_some()
+                || candidate.commitment.transition_ref.is_some())
+        {
+            return Err("Node membership transitions are not installed".into());
+        }
+        Ok(NodeBftPrivateCandidateV3 {
+            public_value: BftHeaderValueV3 {
+                header: candidate.header,
+                execution_commitment: candidate.commitment,
+            },
+            actions_cbor,
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn build_paid_local(
+        &mut self,
+        expected: &NodeBftExecutionContextV3,
+        actions: &[oasis7_node::NodeConsensusAction],
+        pool: &oasis7_proto::memory_budget::MemoryBudget,
+    ) -> Result<oasis7_proto::memory_budget::ReservedValue<NodeBftPrivateCandidateV3>, String> {
+        let size = private_action_size(actions, "Node action execution rejected")?;
+        let fee = pool
+            .reserve(size, oasis7_proto::memory_budget::MemoryClass::Ordinary)
+            .map_err(|_| "Node candidate output budget exhausted")?;
+        let candidate = self.build_from_actions(expected, || {
+            super::super::super::super::encode_measured_actions(actions, size)
+        })?;
+        if candidate.actions_cbor.capacity() != size {
+            return Err("Node candidate output capacity mismatch".into());
+        }
+        Ok(fee.retain(candidate))
+    }
+
     // The integration harness opts into the proposal pool. Startup and live
     // routing retain the existing admission policy until separately enabled.
     #[cfg(test)]
@@ -96,20 +146,38 @@ impl FormalBftHeaderNodeDriverV3 {
     ) -> Result<(), String> {
         let context = self.current_bft_v3_execution_context(schedule)?;
         with_validation_bytes(actions, pool, |bytes| {
-            let actual = self
-                .execution
-                .origin
-                .build_candidate(bytes)
-                .map_err(|_| "Node immutable parent-policy admission rejected")?;
-            if actual.commitment.height != context.height
-                || (!self.membership_enabled
-                    && (actual.commitment.transition.is_some()
-                        || actual.commitment.transition_ref.is_some()))
-            {
-                return Err("Node batch changes unsupported membership".into());
-            }
-            Ok(())
+            self.check_parent_batch(&context, bytes)
         })
+    }
+
+    fn check_parent_batch(
+        &mut self,
+        context: &NodeBftExecutionContextV3,
+        bytes: &[u8],
+    ) -> Result<(), String> {
+        let actual = self
+            .execution
+            .origin
+            .build_candidate(bytes)
+            .map_err(|_| "Node immutable parent-policy admission rejected")?;
+        if actual.commitment.height != context.height
+            || (!self.membership_enabled
+                && (actual.commitment.transition.is_some()
+                    || actual.commitment.transition_ref.is_some()))
+        {
+            return Err("Node batch changes unsupported membership".into());
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn validate_bound_local_batch(
+        &mut self,
+        schedule: &BftHeaderHeightScheduleV3,
+        candidate: &NodeBftPrivateCandidateV3,
+    ) -> Result<(), String> {
+        let context = self.current_bft_v3_execution_context(schedule)?;
+        self.check_parent_batch(&context, &candidate.actions_cbor)
     }
 
     pub(crate) fn open_from_handoff(
@@ -496,29 +564,8 @@ impl NodeExecutionHook for FormalBftHeaderNodeDriverV3 {
         &mut self,
         context: NodeBftBuildContextV3,
     ) -> Result<NodeBftPrivateCandidateV3, String> {
-        self.exact_parent(&context.execution)?;
-        if self.private.candidate(context.execution.height)?.is_some() {
-            return Err("Node height has an original private candidate to resume".into());
-        }
-        let actions_cbor =
-            encode_private_actions(&context.actions, "Node action execution rejected")?;
-        let candidate = self
-            .execution
-            .origin
-            .build_candidate(&actions_cbor)
-            .map_err(|_| "Node action execution rejected")?;
-        if !self.membership_enabled
-            && (candidate.commitment.transition.is_some()
-                || candidate.commitment.transition_ref.is_some())
-        {
-            return Err("Node membership transitions are not installed".into());
-        }
-        Ok(NodeBftPrivateCandidateV3 {
-            public_value: BftHeaderValueV3 {
-                header: candidate.header,
-                execution_commitment: candidate.commitment,
-            },
-            actions_cbor,
+        self.build_from_actions(&context.execution, || {
+            encode_private_actions(&context.actions, "Node action execution rejected")
         })
     }
     fn preview_bft_v3_candidate(

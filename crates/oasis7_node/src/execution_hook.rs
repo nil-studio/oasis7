@@ -494,6 +494,16 @@ pub trait NodeExecutionHook: Send {
         Err("wire-3 execution is unsupported by this hook".into())
     }
 
+    /// None selects owned construction. Once attempted, errors never fall back.
+    fn try_build_bft_v3_paid_candidate(
+        &mut self,
+        _expected: &NodeBftExecutionContextV3,
+        _proposal: &crate::NodeBftPaidProposalV3,
+    ) -> Option<Result<oasis7_proto::memory_budget::ReservedValue<NodeBftPrivateCandidateV3>, String>>
+    {
+        None
+    }
+
     fn build_bft_v3_candidate(
         &mut self,
         _context: NodeBftBuildContextV3,
@@ -592,6 +602,17 @@ pub trait NodeExecutionHook: Send {
         proposal: &crate::NodeBftPaidProposalV3,
     ) -> Result<(), String> {
         self.validate_bft_v3_action_batch(schedule, proposal.actions())
+    }
+
+    /// Node has verified the candidate bytes against these exact local actions.
+    /// Keep the independent parent-policy check even when reusing the encoding.
+    fn validate_bft_v3_bound_local_batch(
+        &mut self,
+        schedule: &oasis7_consensus::tendermint_v3::BftHeaderHeightScheduleV3,
+        actions: &[NodeConsensusAction],
+        _candidate: &NodeBftPrivateCandidateV3,
+    ) -> Result<(), String> {
+        self.validate_bft_v3_action_batch(schedule, actions)
     }
 
     fn validate_bft_v3_action_batch(

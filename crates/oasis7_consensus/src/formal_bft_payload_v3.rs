@@ -29,6 +29,27 @@ impl fmt::Debug for ValidatedBftPrivatePayloadV3 {
 }
 
 impl ValidatedBftPrivatePayloadV3 {
+    /// A local producer already owns the actions. Bind their exact canonical
+    /// encoding and root without materializing a second action vector.
+    pub fn verify_originals(
+        bound: BoundFormalBftHeaderV3,
+        bytes: &[u8],
+        actions: &[NodeConsensusAction],
+    ) -> Result<(), String> {
+        bound.header().verify_private_payload(bytes)?;
+        if actions.len() > BFT_PRIVATE_ACTIONS_MAX_COUNT_V3
+            || !matches_bft_action_encoding(actions, bytes)?
+        {
+            return Err("BFT private action originals mismatch".into());
+        }
+        let root = compute_consensus_action_root(actions)
+            .map_err(|_| "invalid BFT private action ordering or payload".to_string())?;
+        if root != bound.commitment().action_root() {
+            return Err("BFT private action root mismatch".into());
+        }
+        Ok(())
+    }
+
     pub fn decode(bound: BoundFormalBftHeaderV3, bytes: &[u8]) -> Result<Self, String> {
         bound.header().verify_private_payload(bytes)?;
         let actions = decode_private_actions_v3(bytes)?;
