@@ -826,14 +826,15 @@ fn make_commit_context(
     )
 }
 
-fn make_commit_context_for_binding(
+fn make_commit_context_for_binding<'a>(
     scope: &BftScopeV2,
     authority_epoch: u64,
     tick_authority: &str,
     height: u64,
     node_block_hash: String,
-    actions: &[NodeConsensusAction],
+    actions: impl Into<std::borrow::Cow<'a, [NodeConsensusAction]>>,
 ) -> Result<NodeExecutionCommitContext, String> {
+    let actions = actions.into();
     Ok(NodeExecutionCommitContext {
         world_id: scope.world_id.clone(),
         node_id: tick_authority.to_owned(),
@@ -842,8 +843,8 @@ fn make_commit_context_for_binding(
         slot: height.saturating_sub(1),
         epoch: authority_epoch,
         node_block_hash,
-        action_root: super::action_root(actions)?,
-        committed_actions: actions.to_vec(),
+        action_root: super::action_root(actions.as_ref())?,
+        committed_actions: actions.into_owned(),
         committed_at_unix_ms: 0,
     })
 }
@@ -1022,4 +1023,29 @@ fn bft_v2_preflight_budget_matches_encoded_action_batch_boundaries() {
             "BFT V2 action batch exceeds the protocol bound"
         );
     }
+}
+
+#[test]
+fn owned_execution_batch_moves_into_commit_context_without_copying_payloads() {
+    let scope = BftScopeV2 {
+        world_id: "driver-bft-v2-world".into(),
+        chain_id: "driver-bft-v2-chain".into(),
+        genesis_hash: "11".repeat(32),
+    };
+    let actions = vec![NodeConsensusAction::from_payload(1, "v0", vec![0, 24, 255]).unwrap()];
+    let batch = actions.as_ptr();
+    let payload = actions[0].payload_cbor.as_ptr();
+    let root = super::action_root(&actions).unwrap();
+    let context = make_commit_context_for_binding(
+        &scope,
+        1,
+        BFT_V2_EXECUTION_TICK_AUTHORITY,
+        1,
+        "00".repeat(32),
+        actions,
+    )
+    .unwrap();
+    assert_eq!(context.action_root, root);
+    assert_eq!(context.committed_actions.as_ptr(), batch);
+    assert_eq!(context.committed_actions[0].payload_cbor.as_ptr(), payload);
 }
