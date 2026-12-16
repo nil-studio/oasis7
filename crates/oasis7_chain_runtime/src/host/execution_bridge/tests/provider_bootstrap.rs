@@ -574,3 +574,49 @@ fn provider_bootstrap_commit_root_survives_world_restart() {
 
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn mixed_reserved_input_keeps_host_probe_and_collection_order() {
+    use super::super::driver_replicated_input::{
+        decode_committed_actions, has_simulator_or_bootstrap,
+    };
+
+    let dir = temp_dir("mixed-reserved-routing");
+    let authority = provider_bootstrap_fixture(&dir.join("world"));
+    let bootstrap = provider_bootstrap_action(2, authority.clone());
+    let envelope = ConsensusActionPayloadEnvelope::from_runtime_action(Action::RegisterAgent {
+        agent_id: "mixed".into(),
+        pos: GeoPos::new(1, 2, 3),
+    });
+    let ordinary = NodeConsensusAction::from_payload(
+        1,
+        "node-a",
+        encode_consensus_action_payload(&envelope).unwrap(),
+    )
+    .unwrap();
+    let mut context = commit_context_with_actions(2, vec![ordinary, bootstrap.clone()]);
+    assert!(has_simulator_or_bootstrap(&context).unwrap());
+    let (runtime, simulator, authorities, intents) = decode_committed_actions(&context).unwrap();
+    assert_eq!(runtime.len(), 1);
+    assert!(simulator.is_empty() && intents.is_empty());
+    assert_eq!(authorities.unwrap(), vec![authority]);
+
+    // Mutate after computing the root to isolate routing from Node root checks.
+    context.committed_actions[0].payload_cbor = vec![0xff];
+    let check = |context: &NodeExecutionCommitContext, reason: &str| {
+        let error = has_simulator_or_bootstrap(context).unwrap_err();
+        assert!(error.contains(reason), "{error}");
+        assert_eq!(decode_committed_actions(context).err().unwrap(), error);
+    };
+    check(&context, "decode committed action failed action_id=1");
+    context.height = 3;
+    check(&context, "replicated execution input height mismatch");
+    context.height = 2;
+    context.committed_actions.push(bootstrap);
+    check(&context, "multiple replicated execution inputs");
+    context.committed_actions.last_mut().unwrap().action_id = 3;
+    check(
+        &context,
+        "reserved replicated execution input identity is malformed",
+    );
+}

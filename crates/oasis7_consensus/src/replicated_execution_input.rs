@@ -147,7 +147,7 @@ pub fn bind_replicated_execution_input_action(
 mod replicated_input;
 pub use replicated_input::{
     ReplicatedExecutionInputValidationOpsV1, decode_replicated_execution_input_action_with,
-    validate_replicated_execution_input_actions_with,
+    validate_replicated_execution_input_actions_with, validated_replicated_execution_input,
 };
 
 #[cfg(test)]
