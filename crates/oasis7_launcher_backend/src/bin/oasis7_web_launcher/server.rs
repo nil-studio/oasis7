@@ -161,7 +161,17 @@ fn handle_connection(
             write_json_response(&mut stream, 200, &response)
         }
         ("POST", "/api/start") => {
-            let config = parse_config_request(request.body.as_slice(), "start")?;
+            let config = match parse_config_request(request.body.as_slice(), "start") {
+                Ok(config) => config,
+                Err(error) => {
+                    return invalid_start_response(
+                        &mut stream,
+                        error,
+                        request_host.as_deref(),
+                        &shared_state,
+                    );
+                }
+            };
             let mut state = lock_state(&shared_state);
             poll_service_state(&mut state);
             let outcome = start_process(&mut state, config);
@@ -191,7 +201,17 @@ fn handle_connection(
             write_json_response(&mut stream, 200, &response)
         }
         ("POST", "/api/chain/start") => {
-            let config = parse_config_request(request.body.as_slice(), "chain start")?;
+            let config = match parse_config_request(request.body.as_slice(), "chain start") {
+                Ok(config) => config,
+                Err(error) => {
+                    return invalid_start_response(
+                        &mut stream,
+                        error,
+                        request_host.as_deref(),
+                        &shared_state,
+                    );
+                }
+            };
             let mut state = lock_state(&shared_state);
             poll_service_state(&mut state);
             let outcome = start_chain_process(&mut state, config);
@@ -471,6 +491,26 @@ fn handle_connection(
     }
 }
 
+fn invalid_start_response(
+    stream: &mut TcpStream,
+    error: String,
+    request_host: Option<&str>,
+    shared_state: &Arc<Mutex<ServiceState>>,
+) -> Result<(), String> {
+    let state = snapshot_from_state(&lock_state(shared_state), request_host);
+    write_json_response(
+        stream,
+        400,
+        &ApiResponse {
+            ok: false,
+            error_code: Some("invalid_request".into()),
+            error: Some(error),
+            data: None,
+            state,
+        },
+    )
+}
+
 fn private_plane_rejection(
     deployment_mode: DeploymentMode,
     path: &str,
@@ -572,6 +612,79 @@ mod tests {
             unsafe {
                 std::env::remove_var(name);
             }
+        }
+    }
+
+    #[test]
+    fn retired_scenario_is_rejected_before_http_start_mutates_state() {
+        use std::io::{Read, Write};
+        use std::net::{TcpListener, TcpStream};
+
+        let config = LauncherConfig {
+            chain_world_id: "current-node-world".into(),
+            ..LauncherConfig::default()
+        };
+        let state = Arc::new(Mutex::new(ServiceState::new(
+            "unused-launcher".into(),
+            "unused-chain".into(),
+            config.clone(),
+        )));
+        let requests = [
+            ("/api/start", r#"{"scenario":"sandbox"}"#, 400),
+            (
+                "/api/chain/start",
+                r#"{"scenario":"","chain_world_id":"replacement"}"#,
+                400,
+            ),
+            (
+                "/api/gui-agent/action",
+                r#"{"action":"start_game","payload":{"scenario":"sandbox"}}"#,
+                200,
+            ),
+            (
+                "/api/gui-agent/action",
+                r#"{"action":"start_chain","payload":{"config":{"scenario":null,"chain_world_id":"replacement"}}}"#,
+                200,
+            ),
+        ];
+        for (path, body, status) in requests {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            client
+                .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                .unwrap();
+            let (server, peer) = listener.accept().unwrap();
+            write!(
+                client,
+                "POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len(),
+            ).unwrap();
+            super::handle_connection(server, Some(peer), Arc::clone(&state)).unwrap();
+            let mut response = String::new();
+            client.read_to_string(&mut response).unwrap();
+            assert!(
+                response.starts_with(&format!("HTTP/1.1 {status} ")),
+                "{response}"
+            );
+            let (_, payload) = response.split_once("\r\n\r\n").unwrap();
+            let payload: serde_json::Value = serde_json::from_str(payload).unwrap();
+            assert_eq!(payload["ok"], false);
+            assert_eq!(payload["error_code"], "invalid_request");
+            assert!(
+                payload["error"]
+                    .as_str()
+                    .unwrap()
+                    .contains("scenario is no longer accepted")
+            );
+            assert_eq!(
+                payload["state"]["config"]["chain_world_id"],
+                "current-node-world"
+            );
+            assert!(payload["state"]["config"].get("scenario").is_none());
+
+            let state = state.lock().unwrap();
+            assert_eq!(state.config, config);
+            assert!(state.running.is_none() && state.chain_running.is_none());
         }
     }
 

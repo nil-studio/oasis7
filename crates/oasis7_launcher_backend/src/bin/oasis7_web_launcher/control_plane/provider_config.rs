@@ -118,9 +118,6 @@ pub(in super::super) fn build_launcher_args_with_launcher_bin(
         args.push("--no-open-browser".to_string());
     }
     args.push("--chain-disable".to_string());
-    if !config.scenario.trim().is_empty() {
-        return Err("external World Service selects the world; use a separate offline diagnostic launcher for --scenario".into());
-    }
 
     Ok(args)
 }
