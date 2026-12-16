@@ -250,7 +250,16 @@ fn current_event_rejects_input_missing_observation_foreign_pool_and_cancellation
 
 #[test]
 fn current_observation_binding_streams_large_events_under_an_eight_mib_pool() {
-    for length in [(32 << 20) + 17, (64 << 20) + 17] {
+    exercise_current_observation_binding_streams(&[(32 << 20) + 17]);
+}
+
+#[test]
+fn current_observation_binding_streams_large_events_under_an_eight_mib_pool_64mib() {
+    exercise_current_observation_binding_streams(&[(64 << 20) + 17]);
+}
+
+fn exercise_current_observation_binding_streams(lengths: &[usize]) {
+    for &length in lengths {
         let memory = MemoryBudget::new(8 << 20, 4 << 20).unwrap();
         let s = fixture::incremental::setup_with_memory(memory);
         let charge = s
