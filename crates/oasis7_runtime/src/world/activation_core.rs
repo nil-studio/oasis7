@@ -1,7 +1,14 @@
 //! Exact VersionActivationV1 commitment. No locator, certificate, self
 //! digest or containing block can be part of this encoding.
 use super::*;
+use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
 use serde::de::{SeqAccess, Visitor};
+
+#[path = "activation_core_storage.rs"]
+mod storage;
+
+const SET_LIMIT: usize = 1024;
+const SHAPE: &str = "activation core shape";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Ord, PartialOrd)]
 pub(in crate::world) struct Hash32(pub RuleHashV1);
@@ -164,10 +171,16 @@ fn bounded_set<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
             f.write_str("a bounded definite set")
         }
         fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> std::result::Result<Vec<T>, A::Error> {
-            let Some(len @ 0..=1024) = seq.size_hint() else {
+            let Some(len @ 0..=SET_LIMIT) = seq.size_hint() else {
                 return Err(serde::de::Error::custom("activation set length"));
             };
             let mut values = Vec::new();
+            values
+                .try_reserve_exact(len)
+                .map_err(|_| serde::de::Error::custom("activation set capacity"))?;
+            if values.capacity() != len {
+                return Err(serde::de::Error::custom("activation set capacity"));
+            }
             for _ in 0..len {
                 values.push(
                     seq.next_element()?
@@ -222,12 +235,23 @@ pub(super) fn decode<C: FnMut() -> bool>(
     bytes: &[u8],
     limit: usize,
     ctx: &mut ControlPageContext<'_, C>,
-) -> Result<Core> {
+) -> Result<ReservedValue<Core>> {
     if bytes.len() > limit {
         return Err(Invalid("activation core limit"));
     }
     ctx.charge_work(1, bytes.len() as u64)?;
-    let core: Core = decode_original(bytes, "activation core shape", ctx)?;
+    ctx.preflight_definite_cbor(bytes)
+        .map_err(|error| evidence_error(error, SHAPE))?;
+    ctx.qualify_owned_control_allocations()?;
+    // The separate borrowed pass cannot use the declared counts as an
+    // allocation hint. Pay for the scan before inspecting either list.
+    ctx.charge_work(1 + bytes.len() as u64, bytes.len() as u64)?;
+    let required = storage::required(bytes).ok_or(Invalid(SHAPE))?;
+    ctx.charge_work(1, required as u64)?;
+    let reservation = ctx
+        .memory_budget()
+        .reserve(required, MemoryClass::Ordinary)?;
+    let core: Core = serde_cbor::from_slice(bytes).map_err(|_| Invalid(SHAPE))?;
     if core.schema_version != "VersionActivationV1"
         || ![
             &core.scope.world_id,
@@ -269,5 +293,5 @@ pub(super) fn decode<C: FnMut() -> bool>(
     }
     ctx.charge_work(1, bytes.len() as u64)?;
     require_original(&core, bytes, "noncanonical activation core", ctx)?;
-    Ok(core)
+    Ok(reservation.retain(core))
 }
