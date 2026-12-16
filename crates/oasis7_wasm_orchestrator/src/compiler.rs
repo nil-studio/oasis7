@@ -125,6 +125,15 @@ pub fn compile_borrowed_candidate<'a>(
     host_usage: LogicalUsage,
     contracts: CompileContracts<'_>,
 ) -> Result<BorrowedCandidate<'a>, CompileError> {
+    check_original(plan, bytes, wire_bounds)?;
+    validate_candidate(plan, host_limits, host_usage, contracts)
+}
+
+fn check_original(
+    plan: &RulePlanV1,
+    bytes: &[u8],
+    wire_bounds: RuleWireBoundsV1,
+) -> Result<(), CompileError> {
     // A large typed input cannot force a scan past the actual body length,
     // even when the caller supplied a much larger wire ceiling.
     let bounds = RuleWireBoundsV1 {
@@ -136,7 +145,134 @@ pub fn compile_borrowed_candidate<'a>(
     {
         return Err(CompileError::Wire);
     }
-    validate_candidate(plan, host_limits, host_usage, contracts)
+    Ok(())
+}
+
+/// Holds the host's storage lease until after the candidate is dropped.
+/// Only the host decides whether to grant a lease.
+pub struct ReservedBorrowedCandidate<'a, R> {
+    // Fields drop in declaration order.
+    candidate: BorrowedCandidate<'a>,
+    _lease: R,
+}
+
+impl<'a, R> ReservedBorrowedCandidate<'a, R> {
+    pub fn candidate(&self) -> &BorrowedCandidate<'a> {
+        &self.candidate
+    }
+}
+
+/// Check the canonical body and table lengths before requesting the vector
+/// payload bytes retained by a successful borrowed compilation. The host
+/// must supply an actual reservation released by dropping the returned lease.
+/// Full validation follows reservation and may still reject the candidate.
+///
+/// Account separately for the plan, contracts, temporary validation storage,
+/// allocator overhead, stack, and work. This does not authorize execution.
+pub fn compile_reserved_borrowed_candidate<'a, R>(
+    plan: &'a RulePlanV1,
+    bytes: &[u8],
+    wire_bounds: RuleWireBoundsV1,
+    host_limits: &RulePlanLimitsV1,
+    host_usage: LogicalUsage,
+    contracts: CompileContracts<'_>,
+    reserve: impl FnOnce(usize) -> Result<R, PortError>,
+) -> Result<ReservedBorrowedCandidate<'a, R>, CompileError> {
+    check_original(plan, bytes, wire_bounds)?;
+    let requested = retained_storage(plan, host_limits, &contracts)?;
+    let lease = reserve(requested).map_err(CompileError::Resources)?;
+    let candidate = validate_candidate(plan, host_limits, host_usage, contracts)?;
+    Ok(ReservedBorrowedCandidate {
+        candidate,
+        _lease: lease,
+    })
+}
+
+#[derive(Default)]
+struct StorageShape {
+    groups: usize,
+    nodes: usize,
+    columns: usize,
+    positions: usize,
+}
+
+impl StorageShape {
+    // Mirror compile_decoded, validate_columns_decoded and build_schedule.
+    // Each source/output owns a count and a position list, even if unused.
+    fn bytes(&self) -> Option<usize> {
+        use crate::{GroupReferenceCounts, StructuralGroup, StructuralNode};
+        const GROUP: usize = size_of::<StructuralGroup>()
+            + size_of::<GroupReferenceCounts>()
+            + size_of::<ConsumerSchedule>();
+        const NODE: usize =
+            size_of::<StructuralNode>() + size_of::<Vec<u64>>() + size_of::<Vec<Vec<u64>>>();
+        const COLUMN: usize = size_of::<u64>() + size_of::<Vec<u64>>();
+        self.groups
+            .checked_mul(GROUP)?
+            .checked_add(self.nodes.checked_mul(NODE)?)?
+            .checked_add(self.columns.checked_mul(COLUMN)?)?
+            .checked_add(self.positions.checked_mul(size_of::<u64>())?)
+    }
+
+    fn inputs(&mut self, actual: usize, resolved: usize) -> Result<(), CompileError> {
+        if actual != resolved {
+            return Err(CompileError::Columns(ColumnError::DescriptorMismatch));
+        }
+        self.positions = self
+            .positions
+            .checked_add(actual)
+            .ok_or(CompileError::Columns(ColumnError::Limit))?;
+        Ok(())
+    }
+}
+
+fn retained_storage(
+    plan: &RulePlanV1,
+    host: &RulePlanLimitsV1,
+    contracts: &CompileContracts<'_>,
+) -> Result<usize, CompileError> {
+    const MISMATCH: CompileError = CompileError::Columns(ColumnError::DescriptorMismatch);
+    const LIMIT: CompileError = CompileError::Columns(ColumnError::Limit);
+    let mut shape = StorageShape {
+        groups: plan.groups.len(),
+        ..Default::default()
+    };
+    if shape.groups != contracts.columns.len() {
+        return Err(MISMATCH);
+    }
+    if shape.groups as u64 > plan.limits.groups.min(host.groups) {
+        return Err(CompileError::Graph(GraphError::Limit));
+    }
+    for (group, resolved) in plan.groups.iter().zip(contracts.columns) {
+        if group.nodes.len() != resolved.nodes.len() || group.sinks.len() != resolved.sinks.len() {
+            return Err(MISMATCH);
+        }
+        shape.nodes = shape.nodes.checked_add(group.nodes.len()).ok_or(LIMIT)?;
+        if shape.nodes as u64 > plan.limits.nodes.min(host.nodes) {
+            return Err(CompileError::Graph(GraphError::Limit));
+        }
+        shape.columns = shape
+            .columns
+            .checked_add(resolved.source_columns.len())
+            .ok_or(LIMIT)?;
+        for (node, schema) in group.nodes.iter().zip(resolved.nodes) {
+            shape.inputs(node.inputs.len(), schema.inputs.len())?;
+            shape.columns = shape
+                .columns
+                .checked_add(schema.outputs.len())
+                .ok_or(LIMIT)?;
+        }
+        for (sink, schema) in group.sinks.iter().zip(resolved.sinks) {
+            shape.inputs(sink.inputs.len(), schema.inputs.len())?;
+        }
+        if shape.positions as u64 > plan.limits.edges.min(host.edges) {
+            return Err(CompileError::Graph(GraphError::Limit));
+        }
+        if shape.columns.checked_add(shape.positions).ok_or(LIMIT)? > contracts.max_columns {
+            return Err(LIMIT);
+        }
+    }
+    shape.bytes().ok_or(LIMIT)
 }
 
 fn validate_candidate<'a>(
@@ -369,6 +505,7 @@ mod tests {
         assert_eq!(borrowed.typed(), compiled.typed());
         assert_eq!(borrowed.schedules(), compiled.schedules());
         assert_eq!(borrowed.usage(), compiled.usage());
+        check_storage_lease(&plan, &wire, bounds, host, contracts, &compiled);
         for borrow in [false, true] {
             let reject = |invalid| {
                 if borrow {
@@ -391,6 +528,124 @@ mod tests {
             invalid.persistent_live_bytes = 21;
             assert_eq!(reject(invalid), CompileError::Resources(PortError::Limit));
         }
+    }
+
+    fn check_storage_lease<'a>(
+        plan: &RulePlanV1,
+        wire: &[u8],
+        bounds: RuleWireBoundsV1,
+        host: LogicalUsage,
+        contracts: impl Fn() -> CompileContracts<'a>,
+        compiled: &CompiledCandidate,
+    ) {
+        use std::rc::Rc;
+        // Measure the owned result independently of the preflight formula.
+        // This fixture has one source column, one node with one output, and one sink.
+        let groups = &compiled.typed().graph.groups;
+        let refs = &compiled.typed().references;
+        let schedules = compiled.schedules();
+        let expected = size_of_val(groups.as_slice())
+            + size_of_val(groups[0].nodes.as_slice())
+            + size_of_val(refs.as_slice())
+            + size_of_val(refs[0].source.as_slice())
+            + size_of_val(refs[0].outputs.as_slice())
+            + size_of_val(refs[0].outputs[0].as_slice())
+            + size_of_val(schedules)
+            + size_of::<Vec<Vec<u64>>>()
+            + 2 * size_of::<Vec<u64>>()
+            + size_of_val(schedules[0].source(0).unwrap())
+            + size_of_val(schedules[0].output(0, 0).unwrap());
+        let token = Rc::new(());
+        let compile = |bytes: &[u8], input, available| {
+            compile_reserved_borrowed_candidate(
+                plan,
+                bytes,
+                bounds,
+                &plan.limits,
+                host,
+                input,
+                |n| {
+                    assert_eq!(n, expected);
+                    if n > available {
+                        return Err(PortError::Refused);
+                    }
+                    Ok(Rc::clone(&token))
+                },
+            )
+        };
+        let held = compile(wire, contracts(), expected).unwrap();
+        assert_eq!(Rc::strong_count(&token), 2);
+        assert_eq!(held.candidate().typed(), compiled.typed());
+        assert_eq!(held.candidate().schedules(), compiled.schedules());
+        assert_eq!(held.candidate().usage(), host);
+        drop(held);
+        assert_eq!(Rc::strong_count(&token), 1);
+        assert!(matches!(
+            compile(wire, contracts(), expected - 1),
+            Err(CompileError::Resources(PortError::Refused))
+        ));
+        let mut invalid = contracts();
+        invalid.persistent_live_bytes += 1;
+        assert!(matches!(
+            compile(wire, invalid, expected),
+            Err(CompileError::Resources(PortError::Limit))
+        ));
+        assert_eq!(Rc::strong_count(&token), 1);
+        let reject = |bytes: &[u8], input| {
+            compile_reserved_borrowed_candidate(
+                plan,
+                bytes,
+                bounds,
+                &plan.limits,
+                host,
+                input,
+                |_| -> Result<(), PortError> { panic!("reserved before preflight") },
+            )
+            .err()
+            .unwrap()
+        };
+        assert_eq!(reject(&wire[1..], contracts()), CompileError::Wire);
+        let mut invalid = contracts();
+        invalid.columns = &[];
+        assert_eq!(
+            reject(wire, invalid),
+            CompileError::Columns(ColumnError::DescriptorMismatch)
+        );
+        let mut invalid = contracts();
+        invalid.max_columns -= 1;
+        assert_eq!(
+            reject(wire, invalid),
+            CompileError::Columns(ColumnError::Limit)
+        );
+    }
+
+    #[test]
+    fn reserved_candidate_counts_unused_columns_and_repeated_positions() {
+        let mut shape = StorageShape {
+            columns: 1,
+            ..Default::default()
+        };
+        let first = shape.bytes().unwrap();
+        shape.columns += 1;
+        assert_eq!(
+            shape.bytes().unwrap() - first,
+            size_of::<u64>() + size_of::<Vec<u64>>()
+        );
+        let before = shape.bytes().unwrap();
+        shape.inputs(3, 3).unwrap();
+        assert_eq!(shape.bytes().unwrap() - before, 3 * size_of::<u64>());
+        assert_eq!(
+            shape.inputs(2, 1),
+            Err(CompileError::Columns(ColumnError::DescriptorMismatch))
+        );
+        shape.positions = usize::MAX / size_of::<u64>();
+        assert_eq!(shape.bytes(), None);
+        shape.positions += 1;
+        assert_eq!(shape.bytes(), None);
+        assert_eq!(
+            shape.inputs(usize::MAX, usize::MAX),
+            Err(CompileError::Columns(ColumnError::Limit))
+        );
     }
 
     #[test]

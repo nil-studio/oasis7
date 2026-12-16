@@ -292,7 +292,7 @@ impl NodeRuntimeExecutionDriver {
         parent
             .attach_bft_governance_parent_v2(requested_schedule)
             .map_err(|error| format!("attach BFT V2 governance admission parent: {error:?}"))?;
-        validate_parent_governance_actions(&parent, &context)?;
+        validate_parent_governance_actions(&parent, &decoded)?;
         validate_set_change_actions_have_registry_v2(&parent, &decoded)?;
         Ok(())
     }
@@ -318,28 +318,30 @@ impl NodeRuntimeExecutionDriver {
         if actions_cbor.is_empty() || actions_cbor.len() > BFT_MAX_ACTIONS_CBOR_BYTES_V2 {
             return Err("BFT V2 actions exceed bounded execution input size".into());
         }
-        let admission_context = make_commit_context(
-            &state.config,
-            context.execution.height,
-            "00".repeat(32),
-            &context.actions,
-        )?;
-        let decoded = super::decode_closed_runtime_actions(&admission_context)?;
-        validate_validator_transition_action_schedule_v2(&state.cursor_schedule, &decoded)?;
-        let has_set_change_action = has_validator_set_change_action_v2(&decoded);
-        let mut admission_parent = self.execution_world.clone();
-        admission_parent
-            .attach_bft_governance_parent_v2(&state.cursor_schedule)
-            .map_err(|error| format!("attach BFT V2 candidate admission parent: {error:?}"))?;
-        validate_parent_governance_actions(&admission_parent, &admission_context)?;
-        validate_set_change_actions_have_registry_v2(&admission_parent, &decoded)?;
-        let action_root = super::action_root(context.actions.as_slice())?;
-        let (transition, transition_ref) = transition_metadata_for_schedule(
-            &state.cursor_schedule,
-            &context.actions,
-            has_set_change_action,
-            None,
-        )?;
+        let (action_root, transition, transition_ref) = {
+            let admission_context = make_commit_context(
+                &state.config,
+                context.execution.height,
+                "00".repeat(32),
+                context.actions,
+            )?;
+            let decoded = super::decode_closed_runtime_actions(&admission_context)?;
+            validate_validator_transition_action_schedule_v2(&state.cursor_schedule, &decoded)?;
+            let has_set_change_action = has_validator_set_change_action_v2(&decoded);
+            let mut admission_parent = self.execution_world.clone();
+            admission_parent
+                .attach_bft_governance_parent_v2(&state.cursor_schedule)
+                .map_err(|error| format!("attach BFT V2 candidate admission parent: {error:?}"))?;
+            validate_parent_governance_actions(&admission_parent, &decoded)?;
+            validate_set_change_actions_have_registry_v2(&admission_parent, &decoded)?;
+            let (transition, transition_ref) = transition_metadata_for_schedule(
+                &state.cursor_schedule,
+                &admission_context.committed_actions,
+                has_set_change_action,
+                None,
+            )?;
+            (admission_context.action_root, transition, transition_ref)
+        };
         let mut block = BftBlockV2 {
             protocol_version: oasis7_bft_protocol::v2::BFT_PROTOCOL_VERSION_V2,
             scope: context.execution.scope.clone(),
@@ -785,14 +787,13 @@ fn governance_action_digest(actions: &[NodeConsensusAction]) -> Result<String, S
 
 fn validate_parent_governance_actions(
     parent: &RuntimeWorld,
-    context: &NodeExecutionCommitContext,
+    decoded: &[ClosedRuntimeAction],
 ) -> Result<(), String> {
-    let decoded = super::decode_closed_runtime_actions(context)?;
-    let mut nonce_highwater = BTreeMap::<String, u64>::new();
+    let mut nonce_highwater = BTreeMap::<&str, u64>::new();
     for (action, _, authorization) in decoded {
         if let Some(authorization) = authorization {
             let previous = nonce_highwater
-                .entry(authorization.controller_account_id.clone())
+                .entry(authorization.controller_account_id.as_str())
                 .or_insert(0);
             if authorization.nonce <= *previous {
                 return Err(
@@ -801,7 +802,7 @@ fn validate_parent_governance_actions(
             }
             *previous = authorization.nonce;
             parent
-                .verify_governance_action_for_next_commit(&action, &authorization)
+                .verify_governance_action_for_next_commit(action, authorization)
                 .map_err(|error| {
                     format!("BFT V2 parent governance authorization failed: {error:?}")
                 })?;
@@ -810,11 +811,11 @@ fn validate_parent_governance_actions(
     Ok(())
 }
 
-fn make_commit_context(
+fn make_commit_context<'a>(
     config: &NodeBftExecutionConfigV2,
     height: u64,
     node_block_hash: String,
-    actions: &[NodeConsensusAction],
+    actions: impl Into<std::borrow::Cow<'a, [NodeConsensusAction]>>,
 ) -> Result<NodeExecutionCommitContext, String> {
     make_commit_context_for_binding(
         &config.scope,
@@ -826,14 +827,15 @@ fn make_commit_context(
     )
 }
 
-fn make_commit_context_for_binding(
+fn make_commit_context_for_binding<'a>(
     scope: &BftScopeV2,
     authority_epoch: u64,
     tick_authority: &str,
     height: u64,
     node_block_hash: String,
-    actions: &[NodeConsensusAction],
+    actions: impl Into<std::borrow::Cow<'a, [NodeConsensusAction]>>,
 ) -> Result<NodeExecutionCommitContext, String> {
+    let actions = actions.into();
     Ok(NodeExecutionCommitContext {
         world_id: scope.world_id.clone(),
         node_id: tick_authority.to_owned(),
@@ -842,8 +844,8 @@ fn make_commit_context_for_binding(
         slot: height.saturating_sub(1),
         epoch: authority_epoch,
         node_block_hash,
-        action_root: super::action_root(actions)?,
-        committed_actions: actions.to_vec(),
+        action_root: super::action_root(actions.as_ref())?,
+        committed_actions: actions.into_owned(),
         committed_at_unix_ms: 0,
     })
 }
@@ -1022,4 +1024,29 @@ fn bft_v2_preflight_budget_matches_encoded_action_batch_boundaries() {
             "BFT V2 action batch exceeds the protocol bound"
         );
     }
+}
+
+#[test]
+fn owned_execution_batch_moves_into_commit_context_without_copying_payloads() {
+    let scope = BftScopeV2 {
+        world_id: "driver-bft-v2-world".into(),
+        chain_id: "driver-bft-v2-chain".into(),
+        genesis_hash: "11".repeat(32),
+    };
+    let actions = vec![NodeConsensusAction::from_payload(1, "v0", vec![0, 24, 255]).unwrap()];
+    let batch = actions.as_ptr();
+    let payload = actions[0].payload_cbor.as_ptr();
+    let root = super::action_root(&actions).unwrap();
+    let context = make_commit_context_for_binding(
+        &scope,
+        1,
+        BFT_V2_EXECUTION_TICK_AUTHORITY,
+        1,
+        "00".repeat(32),
+        actions,
+    )
+    .unwrap();
+    assert_eq!(context.action_root, root);
+    assert_eq!(context.committed_actions.as_ptr(), batch);
+    assert_eq!(context.committed_actions[0].payload_cbor.as_ptr(), payload);
 }

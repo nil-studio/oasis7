@@ -40,7 +40,10 @@ fn action_case() {
         .unwrap(),
     )
     .unwrap();
+    let expected_root =
+        oasis7_node::compute_consensus_action_root(std::slice::from_ref(&action)).unwrap();
     let block = execution.build_candidate(vec![action]).unwrap();
+    assert_eq!(block.action_root, expected_root);
     let executed = execution.execute_candidate(&block).unwrap();
     assert!(
         executed
