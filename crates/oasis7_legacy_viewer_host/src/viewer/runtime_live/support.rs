@@ -36,8 +36,6 @@ impl ViewerRuntimeLiveServerConfig {
             chain_poll_interval: Duration::from_millis(200),
             auto_play_on_connect: false,
             hosted_public_join_mode: false,
-            chain_status_bind: None,
-            chain_execution_world_dir: None,
             world_service: None,
             world_service_agent_signer: None,
             chain_link_policy: ChainLinkPolicy::Enforcing,
@@ -67,8 +65,6 @@ impl ViewerRuntimeLiveServerConfig {
             chain_poll_interval: Duration::from_millis(200),
             auto_play_on_connect: false,
             hosted_public_join_mode: false,
-            chain_status_bind: None,
-            chain_execution_world_dir: None,
             world_service: None,
             world_service_agent_signer: None,
             chain_link_policy: ChainLinkPolicy::Enforcing,
@@ -154,16 +150,6 @@ impl ViewerRuntimeLiveServerConfig {
 
     pub fn with_hosted_public_join_mode(mut self, enabled: bool) -> Self {
         self.hosted_public_join_mode = enabled;
-        self
-    }
-
-    pub fn with_chain_execution_world_dir(mut self, path: impl Into<PathBuf>) -> Self {
-        self.chain_execution_world_dir = Some(path.into());
-        self
-    }
-
-    pub fn with_chain_status_bind(mut self, addr: impl Into<String>) -> Self {
-        self.chain_status_bind = Some(addr.into());
         self
     }
 
@@ -396,12 +382,6 @@ pub(super) fn bootstrap_runtime_live_world(
                 bootstrap_runtime_world_with_chunk_runtime(scenario)?;
             Ok((world, snapshot_config, None, chunk_runtime))
         }
-        None if config.world_service.is_some() || config.chain_status_bind.is_some() => Ok((
-            oasis7_runtime_host::world::new_production_hardened(),
-            WorldConfig::default(),
-            None,
-            ChunkRuntimeConfig::default(),
-        )),
         None => {
             let (world, snapshot_config) = bootstrap_formal_release_runtime_world()?;
             Ok((world, snapshot_config, None, ChunkRuntimeConfig::default()))

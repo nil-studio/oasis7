@@ -668,6 +668,26 @@ fn disabled_trace_keeps_real_snapshot_delivery_and_eof_without_diagnostic_record
     assert_eq!(fixture.sink.attempted(), 0);
 }
 
+#[cfg(feature = "test_tier_full")]
+pub(super) fn verified_service_view(
+    server: &ViewerRuntimeLiveServer,
+) -> crate::world_service::verified_view::VerifiedWorldView {
+    let config = server.config.world_service.as_ref().unwrap();
+    let mut projection = oasis7_world_service::projection::from_world(&server.world, None).unwrap();
+    projection.runtime_binding = None;
+    let response = fixture_view_response(
+        projection,
+        fixture_commit(&config.expected_world, 1),
+        server.world.state().time,
+    );
+    super::super::world_view_source::tests::authenticated_fixture_view(
+        response,
+        &fixture_view_request(config.expected_world.clone()),
+        config,
+        crate::world_service::verified_view::ReadEvidencePolicy::Ordinary,
+    )
+}
+
 fn verified_fixture_assertion(
     response: oasis7_client_api::world_service::ReadWorldViewResponse<
         oasis7_world_projection::WorldServiceProjection,

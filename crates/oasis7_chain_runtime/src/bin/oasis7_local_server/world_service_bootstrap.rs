@@ -80,7 +80,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(config.world_id, "canonical-world");
-        assert!(config.chain_status_bind.is_none());
         assert!(config.generated_world_dir.is_none());
         assert_ne!(
             config.world_service.as_ref().unwrap().read_private_key_hex,

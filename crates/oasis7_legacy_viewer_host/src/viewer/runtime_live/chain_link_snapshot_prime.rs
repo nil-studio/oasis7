@@ -20,30 +20,13 @@ impl ViewerRuntimeLiveServer {
                 .apply_chain_linked_runtime_update(prepared, &mut silent_session)?
                 .advanced);
         }
-        #[cfg(test)]
-        if self
-            .config
-            .chain_status_bind
-            .as_deref()
-            .is_some_and(|bind| !bind.trim().is_empty())
-        {
-            let Some(prepared) =
-                request_observer_update(&self.chain_observer_loader, &self.config)?
-            else {
-                return Ok(false);
-            };
-            self.clear_chain_sync_failure_feedback();
-            let mut silent_session = RuntimeLiveSession::new_with_playing(false);
-            let dispatch = self.apply_chain_linked_runtime_update(prepared, &mut silent_session)?;
-            return Ok(dispatch.advanced);
-        }
         Ok(false)
     }
 
     /// Prime the first chain-linked projection without holding the shared
-    /// Viewer mutex across the status/world read. HelloV2 and the initial
+    /// Viewer mutex across the authenticated World Service read. HelloV2 and the initial
     /// snapshot request are served by separate client threads; keeping the
-    /// network read outside the mutex prevents a slow chain-status response
+    /// network read outside the mutex prevents a slow World Service response
     /// from starving the launcher presence probe's HelloAck. The prepared
     /// world is still applied under the mutex and passes the same authority
     /// checks before it can become visible.
@@ -70,16 +53,12 @@ impl ViewerRuntimeLiveServer {
                 let view = view.clone();
                 let prepared = PreparedChainLinkedRuntimeUpdate {
                     committed_height: view.version().commit.position,
-                    #[cfg(test)]
-                    source: (None, None),
-                    #[cfg(test)]
-                    source_epoch: 0,
                     world: oasis7_runtime_host::world::new_with_state(
                         view.projection().state.clone(),
                     ),
-                    verified_view: Some(view),
+                    verified_view: view,
                     // No new cursor, event or intent disposition is observed.
-                    service_events: Some(Vec::new()),
+                    service_events: Vec::new(),
                     intent_results: Vec::new(),
                 };
                 let mut silent_session = RuntimeLiveSession::new_with_playing(false);
@@ -139,40 +118,6 @@ impl ViewerRuntimeLiveServer {
                 );
             }
             return Ok(advanced);
-        }
-        #[cfg(test)]
-        if lock_shared_server(shared)?
-            .config
-            .chain_status_bind
-            .is_some()
-        {
-            let (loader, config) = {
-                let server = lock_shared_server(shared)?;
-                (server.chain_observer_loader.clone(), server.config.clone())
-            };
-            let chain_status_bind = {
-                let server = lock_shared_server(shared)?;
-                server
-                    .config
-                    .chain_status_bind
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                    .map(str::to_string)
-            };
-            let Some(_chain_status_bind) = chain_status_bind else {
-                return Ok(false);
-            };
-
-            let Some(prepared) = request_observer_update(&loader, &config)? else {
-                return Ok(false);
-            };
-            let mut server = lock_shared_server(shared)?;
-            server.clear_chain_sync_failure_feedback();
-            let mut silent_session = RuntimeLiveSession::new_with_playing(false);
-            let dispatch =
-                server.apply_chain_linked_runtime_update(prepared, &mut silent_session)?;
-            return Ok(dispatch.advanced);
         }
         Ok(false)
     }

@@ -193,15 +193,11 @@ fn local_world_is_exclusive_readable_and_resumes_after_parent_exit() {
         .unwrap();
         // Same native archive fixture marker as runtime_host's canonical loader test.
         std::fs::write(world.join("world-generation-provenance.json"), "{}").unwrap();
-        let observer = oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServer::new(
-            oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServerConfig::new(
-                oasis7_simulator::WorldScenario::Minimal,
-            )
-            .with_world_id("local-process")
-            .with_chain_execution_world_dir(world.join("world")),
-        )
-        .expect("read-only execution observer does not acquire the writer guard");
-        drop(observer);
+        // A second reader must authenticate through the live service without
+        // opening the writer's directory, even when a local archive exists.
+        reader_for_ready(&ready)
+            .describe()
+            .expect("concurrent signed observer read");
         let (mut legacy, _) = start_diagnostic(&world);
         assert_eq!(
             wait_exit(&mut legacy.0, PROCESS_START_TIMEOUT).code(),

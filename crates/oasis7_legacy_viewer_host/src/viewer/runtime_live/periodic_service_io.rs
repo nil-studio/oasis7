@@ -189,7 +189,6 @@ enum TraceApplyResult {
     NotRun,
     StaleToken,
     ReadError,
-    MissingView,
     CursorRejected,
     BindingError,
     ApplyError,
@@ -204,7 +203,6 @@ impl TraceApplyResult {
             Self::NotRun => "not_run",
             Self::StaleToken => "stale_token",
             Self::ReadError => "read_error",
-            Self::MissingView => "missing_view",
             Self::CursorRejected => "cursor_rejected",
             Self::BindingError => "binding_error",
             Self::ApplyError => "apply_error",
@@ -316,8 +314,7 @@ impl PeriodicIoTrace {
         self.returned = outcome
             .as_ref()
             .ok()
-            .and_then(|prepared| prepared.verified_view.as_ref())
-            .map(TraceCursor::from_view);
+            .map(|prepared| TraceCursor::from_view(&prepared.verified_view));
         self.worker_completed_at = Some(Instant::now());
     }
 
@@ -704,15 +701,7 @@ impl SessionPoll {
                             ));
                         }
                     };
-                    let Some(next) = prepared.verified_view.as_ref() else {
-                        if let Some(trace) = trace.as_mut() {
-                            trace.apply_result = TraceApplyResult::MissingView;
-                        }
-                        self.trace = trace;
-                        return Err(ViewerRuntimeLiveServerError::Init(
-                            "periodic service read lacks verified view".into(),
-                        ));
-                    };
+                    let next = &prepared.verified_view;
                     let baseline = completion.token.baseline.continuation();
                     let cursor = next.continuation();
                     if cursor.stream_id != baseline.stream_id

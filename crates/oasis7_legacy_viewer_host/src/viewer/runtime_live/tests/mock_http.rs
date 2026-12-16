@@ -2,6 +2,25 @@ use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::sync::Arc;
 
+pub(super) fn test_world_service_config(
+    endpoint: impl Into<String>,
+    world_id: &str,
+) -> crate::world_service::client::WorldServiceClientConfig {
+    crate::world_service::client::WorldServiceClientConfig {
+        formal_read_trust: None,
+        endpoint: endpoint.into(),
+        trusted_service_public_key: super::test_signer(9).0,
+        expected_world: oasis7_client_api::world_service::WorldIdentity {
+            world_id: world_id.into(),
+            genesis_digest: "viewer-test-genesis".into(),
+        },
+        scope_id: "public".into(),
+        read_private_key_hex: super::test_signer(7).1,
+        timeout: std::time::Duration::from_secs(2),
+        max_response_bytes: 65536,
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(super) struct RecordedHttpRequest {
     pub(super) method: String,

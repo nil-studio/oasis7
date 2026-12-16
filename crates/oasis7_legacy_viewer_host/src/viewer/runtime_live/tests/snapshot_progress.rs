@@ -1059,25 +1059,31 @@ fn compat_snapshot_blocks_first_session_when_chain_sync_is_unavailable() {
             .with_decision_mode(ViewerLiveDecisionMode::Llm),
     )
     .expect("runtime server");
-    server.latest_player_gameplay_feedback = Some(crate::simulator::PlayerGameplayRecentFeedback {
-        request_auth_nonce: None,
-        action: "chain_sync".to_string(),
-        stage: "blocked".to_string(),
-        effect: "committed runtime sync failed before the viewer could observe new world state"
-            .to_string(),
-        intent_summary: None,
-        target_agent_id: None,
-        reason: Some(
-            "execution world is not ready; missing persistence file(s): snapshot.json, journal.json"
-                .to_string(),
-        ),
-        hint: Some(
-            "wait for the execution world persistence files to appear, or restart/repair the chain runtime bootstrap before refreshing gameplay"
-                .to_string(),
-        ),
-        delta_logical_time: 0,
-        delta_event_seq: 0,
+    let unavailable = super::mock_http::spawn_runtime_live_mock_http_server_until_drop(|request| {
+        assert_eq!(request.path, crate::world_service::VIEW_PATH);
+        super::mock_http::MockHttpResponse {
+            status_code: 503,
+            body: "{}".into(),
+        }
     });
+    server.config.world_service = Some(super::mock_http::test_world_service_config(
+        unavailable.base_url(),
+        &server.config.world_id,
+    ));
+    let mut session = RuntimeLiveSession::new();
+    let mut output = Vec::new();
+    let error = server
+        .handle_request(ViewerRequest::RequestSnapshot, &mut session, &mut output)
+        .expect_err("an unavailable authenticated view must block the first snapshot");
+    assert!(server.verified_world_view.is_none());
+    assert!(!session.initial_snapshot_sent);
+    assert!(!session.chain_runtime_authoritatively_primed);
+    assert!(
+        serde_json::Deserializer::from_slice(&output)
+            .into_iter::<ViewerResponse>()
+            .all(|response| !matches!(response.unwrap(), ViewerResponse::Snapshot { .. }))
+    );
+    server.record_chain_sync_failure(&error);
 
     let snapshot = server.compat_snapshot(None);
     let gameplay = snapshot
@@ -1095,13 +1101,13 @@ fn compat_snapshot_blocks_first_session_when_chain_sync_is_unavailable() {
     assert_eq!(gameplay.goal_id, "first_session_loop.recover_runtime_sync");
     assert_eq!(
         gameplay.blocker_kind.as_deref(),
-        Some("execution_world_not_ready")
+        Some("runtime_sync_unavailable")
     );
     assert!(
         gameplay
             .blocker_detail
             .as_deref()
-            .is_some_and(|detail| detail.contains("execution world is not ready"))
+            .is_some_and(|detail| !detail.is_empty())
     );
     let pause = gameplay
         .available_actions

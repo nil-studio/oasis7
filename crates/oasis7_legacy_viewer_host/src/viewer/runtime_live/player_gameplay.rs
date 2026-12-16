@@ -550,14 +550,6 @@ impl ViewerRuntimeLiveServer {
                 message: Some("received by world service; await committed outcome".into()),
             });
         }
-        if self.config.chain_status_bind.is_some() {
-            return Err(GameplayActionError {
-                code: "world_service_required".into(),
-                message: "chain-linked gameplay requires authenticated World Service".into(),
-                action_id: Some(request.action_id),
-                target_agent_id: Some(request.target_agent_id),
-            });
-        }
         self.session_policy
             .validate_known_session_key(verified.player_id.as_str(), verified.public_key.as_str())
             .map_err(|message| GameplayActionError {
