@@ -112,8 +112,24 @@ impl VerifiedBusinessOutcome {
             receipt: receipt.clone(),
         })
     }
+    pub(crate) fn into_lookup_reply(self) -> IntentOutcome<Value> {
+        lookup_reply(self.commit, self.proof.outcome.outcome)
+    }
+
     pub fn proof(&self) -> &FormalBusinessResultProofV1 {
         &self.proof
+    }
+}
+
+fn lookup_reply(commit: CommitRef, outcome: FormalBusinessOutcomeV1) -> IntentOutcome<Value> {
+    match outcome {
+        FormalBusinessOutcomeV1::Committed { receipt } => IntentOutcome::Committed {
+            commit: Box::new(commit),
+            receipt,
+        },
+        FormalBusinessOutcomeV1::Rejected { .. } => IntentOutcome::Rejected {
+            reason: WorldServiceErrorKind::Conflict,
+        },
     }
 }
 
@@ -495,6 +511,49 @@ mod audience_tests {
             },
             canonical_result_cbor_hex: None,
         }
+    }
+
+    #[test]
+    fn lookup_reply_moves_receipt_and_commit_and_preserves_conflict_mapping() {
+        let commit = CommitRef {
+            world: WorldIdentity {
+                world_id: "world".into(),
+                genesis_digest: "genesis".into(),
+            },
+            position: 7,
+            execution_block_hash: format!("blake3:{}", "2".repeat(64)),
+            state_root_ref: format!("blake3:{}", "3".repeat(64)),
+            binding: ExecutionBinding {
+                provider_world_id: "world".into(),
+                branch_id: "main".into(),
+                finality_ref: "fixture".into(),
+                reorg_generation: 0,
+                governing_manifest_ref: "manifest".into(),
+                authority_generation: 1,
+                permission_generation: 1,
+            },
+        };
+        assert!(matches!(
+            lookup_reply(
+                commit.clone(),
+                FormalBusinessOutcomeV1::Rejected {
+                    reason: "denied".into()
+                }
+            ),
+            IntentOutcome::Rejected {
+                reason: WorldServiceErrorKind::Conflict
+            }
+        ));
+        let hash = commit.execution_block_hash.as_ptr();
+        let receipt = serde_json::json!({"detail":"retained receipt"});
+        let detail = receipt["detail"].as_str().unwrap().as_ptr();
+        let IntentOutcome::Committed { commit, receipt } =
+            lookup_reply(commit, FormalBusinessOutcomeV1::Committed { receipt })
+        else {
+            panic!("expected committed lookup");
+        };
+        assert_eq!(commit.execution_block_hash.as_ptr(), hash);
+        assert_eq!(receipt["detail"].as_str().unwrap().as_ptr(), detail);
     }
 
     #[test]
