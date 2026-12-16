@@ -134,7 +134,7 @@ fn runtime_agent_chat_provider_mode_accepts_feedback_without_echo_receipt() {
     });
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
     unsafe {
-        set_env(VIEWER_AGENT_PROVIDER_MODE_ENV, "provider_loopback_http");
+        set_env(VIEWER_AGENT_DECISION_SOURCE_ENV, "provider_backed");
     }
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
     unsafe {
@@ -299,7 +299,7 @@ fn runtime_agent_chat_provider_mode_surfaces_async_reply_failure_after_ack() {
     });
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
     unsafe {
-        set_env(VIEWER_AGENT_PROVIDER_MODE_ENV, "provider_loopback_http");
+        set_env(VIEWER_AGENT_DECISION_SOURCE_ENV, "provider_backed");
     }
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
     unsafe {

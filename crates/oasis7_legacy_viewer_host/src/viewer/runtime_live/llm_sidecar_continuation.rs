@@ -7,7 +7,6 @@ pub(super) fn builtin_cognition_settings(
     let config = LlmAgentConfig::from_default_sources_for_agent(agent_id)
         .map_err(|error| format!("builtin cognition config failed for {agent_id}: {error}"))?;
     Ok(ProviderDecisionSettings {
-        requested_provider_mode: "builtin_llm".to_string(),
         provider_transport: "builtin_openai".to_string(),
         base_url: config.base_url,
         auth_token: None,
@@ -15,7 +14,6 @@ pub(super) fn builtin_cognition_settings(
         decision_timeout_ms: config.timeout_ms.max(1),
         agent_profile: config.prompt_profile.as_str().to_string(),
         execution_mode: ProviderExecutionMode::HeadlessAgent,
-        fallback_reason: None,
     })
 }
 

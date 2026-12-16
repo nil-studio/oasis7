@@ -498,17 +498,12 @@ fn hosted_local_mock_seeded_agent_builds_runtime_bound_capability_context() {
         VIEWER_AGENT_PROVIDER_URL_ENV,
         VIEWER_AGENT_PROVIDER_PROFILE_ENV,
         VIEWER_AGENT_EXECUTION_LANE_ENV,
-        VIEWER_AGENT_PROVIDER_MODE_ENV,
     ]);
     // SAFETY: This test/setup code mutates process environment while holding
     // the canonical provider environment lock.
     unsafe {
         oasis7_hosted_access::process_env::set_var(
             VIEWER_AGENT_DECISION_SOURCE_ENV,
-            "provider_backed",
-        );
-        oasis7_hosted_access::process_env::set_var(
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
             "provider_backed",
         );
         oasis7_hosted_access::process_env::set_var(
@@ -626,17 +621,12 @@ fn hosted_local_mock_lane_enabled_for_url(provider_url: &str) -> bool {
         VIEWER_AGENT_PROVIDER_URL_ENV,
         VIEWER_AGENT_PROVIDER_PROFILE_ENV,
         VIEWER_AGENT_EXECUTION_LANE_ENV,
-        VIEWER_AGENT_PROVIDER_MODE_ENV,
     ]);
     // SAFETY: This test/setup code mutates process environment while holding
     // the canonical provider environment lock.
     unsafe {
         oasis7_hosted_access::process_env::set_var(
             VIEWER_AGENT_DECISION_SOURCE_ENV,
-            "provider_backed",
-        );
-        oasis7_hosted_access::process_env::set_var(
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
             "provider_backed",
         );
         oasis7_hosted_access::process_env::set_var(
@@ -697,17 +687,12 @@ fn production_provider_backed_lane_keeps_prompt_control_disabled() {
         VIEWER_AGENT_DECISION_SOURCE_ENV,
         VIEWER_AGENT_PROVIDER_BACKEND_ENV,
         VIEWER_AGENT_PROVIDER_URL_ENV,
-        VIEWER_AGENT_PROVIDER_MODE_ENV,
     ]);
     // SAFETY: This test/setup code mutates process environment while holding
     // the canonical provider environment lock.
     unsafe {
         oasis7_hosted_access::process_env::set_var(
             VIEWER_AGENT_DECISION_SOURCE_ENV,
-            "provider_backed",
-        );
-        oasis7_hosted_access::process_env::set_var(
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
             "provider_backed",
         );
         oasis7_hosted_access::process_env::set_var(

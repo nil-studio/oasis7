@@ -72,8 +72,6 @@ const AGENT_PROVIDER_BACKEND_LOCAL_BRIDGE: &str = "provider_local_bridge";
 const AGENT_PROVIDER_CONTRACT_WORLDSIM_V1: &str = "worldsim_provider_v1";
 const AGENT_PROVIDER_TRANSPORT_LOOPBACK_HTTP: &str = "loopback_http";
 const AGENT_PROVIDER_TRANSPORT_REMOTE_HTTPS: &str = "remote_https";
-const AGENT_PROVIDER_MODE_PROVIDER_LOOPBACK_HTTP_ALIAS: &str = "provider_loopback_http";
-const AGENT_PROVIDER_MODE_DIRECT_CONNECT_ALIAS: &str = "agent_direct_connect";
 const DEFAULT_AGENT_PROVIDER_URL: &str = "http://127.0.0.1:5841";
 const DEFAULT_AGENT_PROVIDER_CONNECT_TIMEOUT_MS: &str = "15000";
 const DEFAULT_AGENT_PROVIDER_PROFILE: &str = "oasis7_p0_low_freq_npc";
@@ -108,10 +106,19 @@ struct LauncherConfig {
     viewer_port: String,
     viewer_static_dir: String,
     llm_enabled: bool,
-    #[serde(alias = "agent_provider_mode")]
+    #[serde(deserialize_with = "deserialize_provider_selection")]
     agent_decision_source: String,
+    #[serde(
+        rename = "agent_provider_mode",
+        skip_serializing,
+        deserialize_with = "reject_retired_provider_mode"
+    )]
+    _retired_provider_mode: (),
+    #[serde(deserialize_with = "deserialize_provider_selection")]
     agent_provider_backend: String,
+    #[serde(deserialize_with = "deserialize_provider_selection")]
     agent_provider_contract: String,
+    #[serde(deserialize_with = "deserialize_provider_selection")]
     agent_provider_transport: String,
     agent_provider_url: String,
     agent_provider_auth_token: String,
@@ -143,6 +150,32 @@ struct LauncherConfig {
     chain_runtime_bin: String,
 }
 
+fn reject_retired_provider_mode<'de, D: serde::Deserializer<'de>>(_: D) -> Result<(), D::Error> {
+    Err(serde::de::Error::custom(
+        "agent_provider_mode is no longer accepted; use agent_decision_source",
+    ))
+}
+
+fn is_retired_provider_value(value: &str) -> bool {
+    matches!(
+        value.trim(),
+        "agent_direct_connect" | "provider_loopback_http"
+    )
+}
+
+fn deserialize_provider_selection<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<String, D::Error> {
+    let value = String::deserialize(deserializer)?;
+    if is_retired_provider_value(&value) {
+        return Err(serde::de::Error::custom(format!(
+            "provider alias `{}` is no longer accepted",
+            value.trim(),
+        )));
+    }
+    Ok(value)
+}
+
 impl Default for LauncherConfig {
     fn default() -> Self {
         let pos_defaults = chain_pos_defaults::defaults();
@@ -158,6 +191,7 @@ impl Default for LauncherConfig {
                 .to_string(),
             llm_enabled: true,
             agent_decision_source: AGENT_DECISION_SOURCE_PROVIDER_BACKED.to_string(),
+            _retired_provider_mode: (),
             agent_provider_backend: AGENT_PROVIDER_BACKEND_LOCAL_BRIDGE.to_string(),
             agent_provider_contract: AGENT_PROVIDER_CONTRACT_WORLDSIM_V1.to_string(),
             agent_provider_transport: AGENT_PROVIDER_TRANSPORT_LOOPBACK_HTTP.to_string(),

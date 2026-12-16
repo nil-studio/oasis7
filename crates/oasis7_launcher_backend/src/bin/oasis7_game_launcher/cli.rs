@@ -76,19 +76,19 @@ pub(super) fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<C
             }
             "--agent-decision-source" => {
                 options.agent_decision_source =
-                    parse_required_value(&mut iter, "--agent-decision-source")?;
+                    parse_provider_selection(&mut iter, "--agent-decision-source")?;
             }
             "--agent-provider-backend" => {
                 options.agent_provider_backend =
-                    parse_required_value(&mut iter, "--agent-provider-backend")?;
+                    parse_provider_selection(&mut iter, "--agent-provider-backend")?;
             }
             "--agent-provider-contract" => {
                 options.agent_provider_contract =
-                    parse_required_value(&mut iter, "--agent-provider-contract")?;
+                    parse_provider_selection(&mut iter, "--agent-provider-contract")?;
             }
             "--agent-provider-transport" => {
                 options.agent_provider_transport =
-                    parse_required_value(&mut iter, "--agent-provider-transport")?;
+                    parse_provider_selection(&mut iter, "--agent-provider-transport")?;
             }
             "--agent-provider-url" => {
                 options.agent_provider_url =
@@ -122,10 +122,6 @@ pub(super) fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<C
                             "--agent-execution-lane must be one of player_parity or headless_agent, got `{raw}`"
                         )
                     })?;
-            }
-            "--agent-provider-mode" => {
-                options.agent_decision_source =
-                    parse_required_value(&mut iter, "--agent-provider-mode")?;
             }
             "--no-open-browser" => {
                 options.open_browser = false;
@@ -169,19 +165,10 @@ pub(super) fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<C
         DeploymentMode::parse_user_facing(options.deployment_mode.as_str(), "--deployment-mode")?;
     }
     validate_agent_decision_source(options.agent_decision_source.as_str())?;
-    options.agent_decision_source =
-        canonical_agent_decision_source(options.agent_decision_source.as_str()).to_string();
     if options.agent_decision_source == PROVIDER_BACKED_DECISION_SOURCE {
         validate_agent_provider_backend(options.agent_provider_backend.as_str())?;
         validate_agent_provider_contract(options.agent_provider_contract.as_str())?;
         validate_agent_provider_transport(options.agent_provider_transport.as_str())?;
-        options.agent_provider_backend =
-            canonical_agent_provider_backend(options.agent_provider_backend.as_str()).to_string();
-        options.agent_provider_contract =
-            canonical_agent_provider_contract(options.agent_provider_contract.as_str()).to_string();
-        options.agent_provider_transport =
-            canonical_agent_provider_transport(options.agent_provider_transport.as_str())
-                .to_string();
         if options.agent_provider_url.trim().is_empty() {
             return Err("--agent-provider-url requires a non-empty value".to_string());
         }
@@ -195,6 +182,22 @@ pub(super) fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<C
         "viewer host/port",
     )?;
     Ok(options)
+}
+
+fn parse_provider_selection<'a>(
+    iter: &mut std::iter::Peekable<impl Iterator<Item = &'a str>>,
+    option: &str,
+) -> Result<String, String> {
+    let value = parse_required_value(iter, option)?;
+    if matches!(
+        value.trim(),
+        "agent_direct_connect" | "provider_loopback_http"
+    ) {
+        return Err(format!(
+            "{option} no longer accepts the provider alias `{value}`"
+        ));
+    }
+    Ok(value)
 }
 
 fn validate_generated_world_options(options: &CliOptions) -> Result<(), String> {
@@ -381,7 +384,6 @@ Options:\n\
                                provider profile (default: {DEFAULT_AGENT_PROVIDER_PROFILE})\n\
   --agent-execution-lane <mode>\n\
                                execution lane: player_parity|headless_agent (default: headless_agent)\n\
-  --agent-provider-mode <mode> legacy alias for --agent-decision-source; accepts agent_direct_connect/provider_loopback_http\n\\
   --no-open-browser            do not auto open browser\n\
   -h, --help                   show help\n\n\
 Env:\n\
