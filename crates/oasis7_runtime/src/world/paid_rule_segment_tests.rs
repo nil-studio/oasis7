@@ -602,3 +602,147 @@ fn serial_segment_native_checks_capacity_before_dispatch_with_protected_tail() {
         }
     });
 }
+
+// Independent wire oracle for the precheck only. This fixture descriptor
+// does not authorize the sealed worker to execute a native request.
+fn bound_record(mut record: ExpectedCall, call: &PreparedSerialCall<'_>) -> (ExpectedCall, u64) {
+    #[derive(serde::Serialize)]
+    struct Envelope<'a> {
+        request: &'a oasis7_wasm_abi::ModuleCallRequest,
+        descriptor: &'a [u8],
+    }
+    let bytes = serde_cbor::to_vec(&Envelope {
+        request: call.request(),
+        descriptor: b"test-descriptor",
+    })
+    .unwrap();
+    record.delivery.request_sha256 = Sha256::digest(&bytes).into();
+    (record, bytes.len() as u64)
+}
+
+#[test]
+fn serial_segment_native_checks_late_digest_before_first_dispatch() {
+    fixture(|memory, file| {
+        let a = call(memory, Guest::Good, 1024);
+        let b = call(memory, Guest::Good, 2048);
+        let (first, _) = bound_record(record(memory, file, &a), &a.prepare(memory));
+        let (second, _) = bound_record(record(memory, file, &b), &b.prepare(memory));
+        for case in ["late", "descriptor", "unbound"] {
+            let stop = AtomicBool::new(false);
+            let mut io = quota();
+            let mut ctx =
+                ControlPageContext::new(memory, &mut io, work(), 100_000, || false).unwrap();
+            let mut ledger = PaidRuleBudgetScope::new(&mut ctx, limit(3)).unwrap();
+            ledger
+                .with_reserved(first.logical, |_| Ok(first.logical))
+                .unwrap();
+            let peak = ledger.reserved_live_peak();
+            let mut native = source(file, &stop);
+            let mut records = [first, second];
+            let calls = vec![a.prepare(memory), b.prepare(memory)];
+            if case != "unbound" {
+                native.executable = WorkerExecutableV1::NativeBoundSealedFd {
+                    file,
+                    descriptor: if case == "descriptor" {
+                        b"other-descriptor"
+                    } else {
+                        b"test-descriptor"
+                    },
+                };
+            }
+            if case == "late" {
+                native
+                    .precheck_native(&mut ledger, &calls, &records)
+                    .unwrap();
+                records[1].delivery.request_sha256[0] ^= 1;
+            }
+            let attempt = native.compare_segment(
+                &mut ledger,
+                calls.into_iter(),
+                &records,
+                ReplayChecks::NativeSegment,
+            );
+            assert_eq!(attempt.last_index, None);
+            assert!(attempt.delivery_audit.is_none() && attempt.failure_audit.is_none());
+            if case == "unbound" {
+                assert!(matches!(
+                    attempt.settlement,
+                    Err(PaidRuleBudgetError::Logical(PortError::Refused))
+                ));
+            } else {
+                assert!(matches!(
+                    attempt.settlement,
+                    Err(PaidRuleBudgetError::Logical(PortError::InvalidData))
+                ));
+            }
+            assert_eq!(ledger.used(), first.logical);
+            assert_eq!(ledger.reserved_live_peak(), peak);
+            drop(ledger);
+            assert!(ctx.is_poisoned());
+        }
+    });
+}
+
+#[test]
+fn serial_segment_native_debits_both_wire_passes_and_final_digest() {
+    fixture(|memory, file| {
+        let a = call(memory, Guest::Good, 1024);
+        let calls = [a.prepare(memory), a.prepare(memory)];
+        let (first, len) = bound_record(record(memory, file, &a), &calls[0]);
+        let exact =
+            size_of::<PaidRuleBudgetScope<'_, '_, fn() -> bool>>() as u64 + 2 * (2 * len + 32);
+        let mut final_poll = None;
+        for (bytes, cap, cancel) in [
+            (exact, len, false),
+            (exact - 1, len, false),
+            (exact, len - 1, false),
+            (exact, len, true),
+        ] {
+            let stop = AtomicBool::new(false);
+            let polls = Cell::new(0);
+            let mut io = quota();
+            let mut allowance = work();
+            allowance.bytes_remaining = bytes;
+            let mut ctx = ControlPageContext::new(memory, &mut io, allowance, 100_000, || {
+                polls.set(polls.get() + 1);
+                if cancel && final_poll == Some(polls.get()) {
+                    stop.store(true, Ordering::Release);
+                }
+                false
+            })
+            .unwrap();
+            let mut ledger = PaidRuleBudgetScope::new(&mut ctx, limit(2)).unwrap();
+            let mut native = source(file, &stop);
+            native.executable = WorkerExecutableV1::NativeBoundSealedFd {
+                file,
+                descriptor: b"test-descriptor",
+            };
+            native.limits.max_request_bytes = cap;
+            let checked = native.precheck_native(&mut ledger, &calls, &[first; 2]);
+            assert_eq!(ledger.used(), LogicalUsage::default());
+            drop(ledger);
+            drop(ctx);
+            if cancel {
+                assert!(matches!(
+                    checked,
+                    Err(PaidRuleBudgetError::Logical(PortError::Cancelled))
+                ));
+            } else if bytes < exact {
+                assert!(matches!(
+                    checked,
+                    Err(PaidRuleBudgetError::Control(ControlPageError::Value(
+                        ValueTreeError::ResourceLimited("control consumer bytes")
+                    )))
+                ));
+            } else if cap < len {
+                assert!(matches!(
+                    checked,
+                    Err(PaidRuleBudgetError::Logical(PortError::Refused))
+                ));
+            } else {
+                checked.unwrap();
+                final_poll = Some(polls.get());
+            }
+        }
+    });
+}
