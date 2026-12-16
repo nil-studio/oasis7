@@ -805,6 +805,13 @@ fn encode_bounded_actions(
     too_large: &str,
 ) -> Result<Vec<u8>, String> {
     let size = measure_action_batch(actions, limit, too_large)?;
+    encode_measured_actions(actions, size)
+}
+
+fn encode_measured_actions(
+    actions: &[NodeConsensusAction],
+    size: usize,
+) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     bytes
         .try_reserve_exact(size)

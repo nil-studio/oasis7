@@ -15,14 +15,42 @@ fn encode_private_actions(
     actions: &[oasis7_node::NodeConsensusAction],
     rejected: &str,
 ) -> Result<Vec<u8>, String> {
+    let size = private_action_size(actions, rejected)?;
+    super::super::super::super::encode_measured_actions(actions, size)
+}
+
+fn private_action_size(
+    actions: &[oasis7_node::NodeConsensusAction],
+    rejected: &str,
+) -> Result<usize, String> {
     if actions.len() > oasis7_consensus::formal_bft_payload_v3::BFT_PRIVATE_ACTIONS_MAX_COUNT_V3 {
         return Err(rejected.to_owned());
     }
-    super::super::super::super::encode_bounded_actions(
+    super::super::super::super::measure_action_batch(
         actions,
         oasis7_bft_protocol::BFT_MAX_ACTIONS_CBOR_BYTES_V1,
         rejected,
     )
+}
+
+// Keep the scratch fee outside the byte buffer so every return (including
+// a rejected candidate) releases the allocation before returning its charge.
+fn with_validation_bytes<T>(
+    actions: &[oasis7_node::NodeConsensusAction],
+    pool: Option<&oasis7_proto::memory_budget::MemoryBudget>,
+    validate: impl FnOnce(&[u8]) -> Result<T, String>,
+) -> Result<T, String> {
+    use oasis7_proto::memory_budget::MemoryClass;
+    let size = private_action_size(actions, "Node immutable parent-policy admission rejected")?;
+    let _fee = pool
+        .map(|memory| memory.reserve(size, MemoryClass::Ordinary))
+        .transpose()
+        .map_err(|_| "Node proposal validation scratch budget exhausted")?;
+    let bytes = super::super::super::super::encode_measured_actions(actions, size)?;
+    if pool.is_some() && bytes.capacity() != size {
+        return Err("Node proposal validation scratch capacity mismatch".into());
+    }
+    validate(&bytes)
 }
 
 #[path = "driver_bft_v3_covered_source.rs"]
@@ -48,6 +76,41 @@ pub(crate) struct FormalBftHeaderNodeDriverV3 {
     membership_enabled: bool,
 }
 impl FormalBftHeaderNodeDriverV3 {
+    // The integration harness opts into the proposal pool. Startup and live
+    // routing retain the existing admission policy until separately enabled.
+    #[cfg(test)]
+    pub(crate) fn validate_local_proposal(
+        &mut self,
+        schedule: &BftHeaderHeightScheduleV3,
+        proposal: &oasis7_node::NodeBftPaidProposalV3,
+    ) -> Result<(), String> {
+        self.validate_action_batch_with_pool(schedule, proposal.actions(), Some(proposal.memory()))
+    }
+
+    fn validate_action_batch_with_pool(
+        &mut self,
+        schedule: &BftHeaderHeightScheduleV3,
+        actions: &[oasis7_node::NodeConsensusAction],
+        pool: Option<&oasis7_proto::memory_budget::MemoryBudget>,
+    ) -> Result<(), String> {
+        let context = self.current_bft_v3_execution_context(schedule)?;
+        with_validation_bytes(actions, pool, |bytes| {
+            let actual = self
+                .execution
+                .origin
+                .build_candidate(bytes)
+                .map_err(|_| "Node immutable parent-policy admission rejected")?;
+            if actual.commitment.height != context.height
+                || (!self.membership_enabled
+                    && (actual.commitment.transition.is_some()
+                        || actual.commitment.transition_ref.is_some()))
+            {
+                return Err("Node batch changes unsupported membership".into());
+            }
+            Ok(())
+        })
+    }
+
     pub(crate) fn open_from_handoff(
         records: &Path,
         store: LocalCasStore,
@@ -572,22 +635,7 @@ impl NodeExecutionHook for FormalBftHeaderNodeDriverV3 {
         schedule: &BftHeaderHeightScheduleV3,
         actions: &[oasis7_node::NodeConsensusAction],
     ) -> Result<(), String> {
-        let context = self.current_bft_v3_execution_context(schedule)?;
-        let bytes =
-            encode_private_actions(actions, "Node immutable parent-policy admission rejected")?;
-        let actual = self
-            .execution
-            .origin
-            .build_candidate(&bytes)
-            .map_err(|_| "Node immutable parent-policy admission rejected")?;
-        if actual.commitment.height != context.height
-            || (!self.membership_enabled
-                && (actual.commitment.transition.is_some()
-                    || actual.commitment.transition_ref.is_some()))
-        {
-            return Err("Node batch changes unsupported membership".into());
-        }
-        Ok(())
+        self.validate_action_batch_with_pool(schedule, actions, None)
     }
     fn load_bft_v3_commit_history_page(
         &mut self,
@@ -783,6 +831,28 @@ fn private_action_output_checks_count_and_encoded_size_independently() {
         .collect();
     let original = serde_cbor::to_vec(&batch).unwrap();
     assert_eq!(encode_private_actions(&batch, "limit").unwrap(), original);
+    use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
+    let pool = MemoryBudget::new(original.len() + 8, 7).unwrap();
+    let held = pool.reserve(1, MemoryClass::Ordinary).unwrap();
+    let rejected = with_validation_bytes(&batch, Some(&pool), |bytes| {
+        assert_eq!(bytes, original.as_slice());
+        assert_eq!(pool.used(), original.len() + 1);
+        Err::<(), _>("driver rejection".to_owned())
+    });
+    assert_eq!(rejected.unwrap_err(), "driver rejection");
+    assert_eq!(pool.used(), 1);
+    drop(held);
+    let blocker = pool.reserve(2, MemoryClass::Ordinary).unwrap();
+    assert_eq!(
+        with_validation_bytes::<()>(&batch, Some(&pool), |_| panic!("unpaid validation"))
+            .unwrap_err(),
+        "Node proposal validation scratch budget exhausted"
+    );
+    assert_eq!(pool.used(), 2);
+    drop(blocker);
+    let length = with_validation_bytes(&batch, Some(&pool), |bytes| Ok(bytes.len())).unwrap();
+    assert_eq!(length, original.len());
+    assert_eq!(pool.used(), 0);
     batch.push(NodeConsensusAction::from_payload(MAX as u64 + 1, "v0", vec![1]).unwrap());
     assert_eq!(
         encode_private_actions(&batch, "count").unwrap_err(),
