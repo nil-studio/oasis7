@@ -14,6 +14,7 @@ enum Refusal {
     Owner(ServiceAuthorityWorkErrorV1<MemoryReservation>),
     Work(WorkError),
     MissingHook,
+    Busy,
     Poisoned,
     Profile,
 }
@@ -45,14 +46,18 @@ impl NodeRuntime {
             .verify_owner_signature_with_work_v1(&source)
             .map_err(Refusal::Owner)?;
         source.charge_work(1, 0).map_err(Refusal::Work)?;
+        // Never wait for a busy driver while retaining the decoded graph.
         // The legacy hook owns its internal costs. Drop its guard and any
         // dynamic diagnostic before calling back into the cancellation source.
         let accepted = self
             .execution_hook
             .as_ref()
             .ok_or(Refusal::MissingHook)?
-            .lock()
-            .map_err(|_| Refusal::Poisoned)?
+            .try_lock()
+            .map_err(|error| match error {
+                std::sync::TryLockError::WouldBlock => Refusal::Busy,
+                std::sync::TryLockError::Poisoned(_) => Refusal::Poisoned,
+            })?
             .validate_cleanup_v2_action_payload(request)
             .is_ok();
         source.charge_work(0, 0).map_err(Refusal::Work)?;
@@ -126,6 +131,44 @@ mod tests {
             max_key_bytes: 4096,
         }
     }
+    #[test]
+    fn busy_profile_releases_decoded_owner_and_allows_original_retry() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let runtime =
+            NodeRuntime::new(NodeConfig::new("node", "world", NodeRole::Observer).unwrap())
+                .with_execution_hook(Hook(calls.clone(), true));
+        let pool = &runtime.memory_budget;
+        let baseline = pool.used();
+        let raw = original(pool, false);
+        let mut work = allowance();
+        let hook = runtime.execution_hook.as_ref().unwrap().clone();
+        let (ready, locked) = std::sync::mpsc::channel();
+        let (release, wait) = std::sync::mpsc::channel();
+        let driver = std::thread::spawn(move || {
+            let _guard = hook.lock().unwrap();
+            ready.send(()).unwrap();
+            // Bound the test even if qualification regresses to a blocking lock.
+            let _ = wait.recv_timeout(std::time::Duration::from_secs(10));
+        });
+        locked.recv().unwrap();
+        let result = runtime.qualify_paid_cleanup_v2(&raw, &mut work, &mut || false);
+        let _ = release.send(());
+        driver.join().unwrap();
+        assert!(matches!(result, Err(Refusal::Busy)));
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert_eq!(pool.used(), baseline + raw.reserved_bytes());
+        let remaining = work.bytes_remaining;
+        assert!(remaining < allowance().bytes_remaining);
+        runtime
+            .qualify_paid_cleanup_v2(&raw, &mut work, &mut || false)
+            .unwrap();
+        assert!(work.bytes_remaining < remaining);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert!(runtime.pending_consensus_actions.lock().unwrap().is_empty());
+        drop(raw);
+        assert_eq!(pool.used(), baseline);
+    }
+
     #[test]
     fn cleanup_requires_owner_then_profile_and_never_enqueues() {
         let runtime =
