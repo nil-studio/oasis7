@@ -1054,6 +1054,24 @@ fn bft_action_decoders_require_exact_cbor_for_both_versions() {
 }
 
 #[test]
+fn streamed_execution_digest_matches_large_cbor_and_stops_before_overflow() {
+    let payload = (BFT_V2_EXECUTION_HASH_DOMAIN, vec![255u8; 32 * 1024]);
+    let original = serde_cbor::to_vec(&payload).unwrap();
+    let limit = original.len() - 1;
+    let mut prefix = Vec::new();
+    assert_eq!(
+        write_bounded_cbor(&payload, &mut prefix, limit, "limit", "test").unwrap_err(),
+        "limit"
+    );
+    assert!(prefix.len() <= limit);
+    assert!(original.starts_with(&prefix));
+    assert_eq!(
+        cbor_digest(&payload, "test", None).unwrap(),
+        blake3_hex(&original)
+    );
+}
+
+#[test]
 fn bft_v2_preflight_budget_matches_encoded_action_batch_boundaries() {
     let actions: Vec<_> = (1..=24)
         .map(|id| NodeConsensusAction::from_payload(id, "v0", vec![0, 23, 24, 255]).unwrap())
