@@ -539,24 +539,34 @@ impl PosNodeEngine {
         &mut self,
         now_ms: i64,
     ) -> Result<PosDecision, NodeError> {
-        if self
-            .pending
-            .as_ref()
-            .map(|proposal| proposal.height > self.committed_height.saturating_add(1))
-            .unwrap_or(false)
-        {
+        let proposal = self.pending.as_mut().ok_or_else(|| NodeError::Consensus {
+            reason: "missing pending proposal".into(),
+        })?;
+        if proposal.height > self.committed_height.saturating_add(1) {
             return self.idle_pending_decision();
         }
-        core_advance_pending_attestations(
-            &self.validators,
-            self.total_stake,
+        // Preserve the initial pass and the pending-only refresh. Each pass
+        // commits its votes independently, before any decision actions are copied.
+        for _ in 0..2 {
+            oasis7_consensus::node_pos::advance_proposal_votes(
+                &self.validators,
+                self.total_stake,
+                self.required_stake,
+                self.local_validator_id.as_str(),
+                self.auto_attest_all_validators,
+                proposal,
+                now_ms,
+            )
+            .map_err(node_pos_error)?;
+            if proposal.status != PosConsensusStatus::Pending {
+                break;
+            }
+        }
+        Ok(oasis7_consensus::node_pos::decision_after_tick_votes(
+            proposal,
             self.required_stake,
-            self.local_validator_id.as_str(),
-            self.auto_attest_all_validators,
-            &mut self.pending,
-            now_ms,
-        )
-        .map_err(node_pos_error)
+            self.total_stake,
+        ))
     }
 
     #[expect(

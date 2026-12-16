@@ -287,7 +287,7 @@ impl PosNodeEngine {
             let recovered_from_skipped_slots = self.align_next_slot_to_wall_clock(current_slot)?;
             let consensus_participation_safe = self.consensus_participation_safe();
 
-            let decision = if self.pending.is_some() {
+            if self.pending.is_some() {
                 self.advance_pending_attestations(now_ms)?
             } else if hold_for_replication_probe
                 || !consensus_participation_safe
@@ -301,12 +301,11 @@ impl PosNodeEngine {
                 with_execution_hook(&mut execution_hook, |hook| {
                     self.discard_invalid_governance_actions(hook.map(|hook| &*hook));
                 });
-                self.propose_next_head(node_id, world_id, now_ms)?
+                let decision = self.propose_next_head(node_id, world_id, now_ms)?;
+                self.refresh_pending_votes(decision, now_ms)?
             } else {
                 self.idle_pending_decision()?
-            };
-
-            self.refresh_pending_votes(decision, now_ms)?
+            }
         };
         let consensus_participation_safe = self.consensus_participation_safe();
         if resuming_local || !consensus_participation_safe {
