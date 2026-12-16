@@ -667,3 +667,41 @@ fn bounded_signed_read_applies_the_static_codec_to_both_paid_passes() {
     drop(credit);
     assert_eq!(opted.memory.used(), 0);
 }
+
+#[test]
+fn borrowed_scheduler_result_validation_matches_owned_decoding() {
+    fn owned(key: &str, value: &serde_json::Value) -> Result<(), String> {
+        let result: CanonicalIntentResultV1 =
+            serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+        validate_canonical_result_fields(key, &result)
+    }
+
+    let corpus: serde_json::Value = serde_json::from_str(include_str!(
+        "../tests/fixtures/legacy_scheduler_baseline.json"
+    ))
+    .unwrap();
+    let records = corpus["records"].as_array().unwrap();
+    assert_eq!(records.len(), 19);
+    for record in records {
+        let key = record["key"].as_str().unwrap();
+        let mut value: serde_json::Value =
+            serde_json::from_str(record["result"].as_str().unwrap()).unwrap();
+        owned(key, &value).unwrap();
+        validate_canonical_result(key, &value).unwrap();
+        let check_invalid = |lookup: &str, input: &serde_json::Value| {
+            let expected = owned(lookup, input).unwrap_err();
+            assert_eq!(
+                validate_canonical_result(lookup, input).unwrap_err(),
+                expected
+            );
+        };
+        check_invalid("wrong-key", &value);
+        let height = value["committed_height"].take();
+        check_invalid(key, &value);
+        value["committed_height"] = 0.into();
+        check_invalid(key, &value);
+        value["committed_height"] = height;
+        value["request"]["signed_payload"]["payload"]["signature_hex"] = "00".into();
+        check_invalid(key, &value);
+    }
+}

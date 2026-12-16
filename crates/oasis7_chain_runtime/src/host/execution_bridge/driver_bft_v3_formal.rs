@@ -229,7 +229,7 @@ impl FormalBftHeaderExecutionV3 {
             FORMAL_BFT_EXECUTION_TICK_AUTHORITY,
             schedule.height(),
             input_hash.clone(),
-            &actions,
+            actions,
         )?;
         let runtime_actions = super::super::super::decode_closed_runtime_actions(&commit_context)?;
         super::super::governance::validate_validator_transition_action_schedule_v2(
@@ -259,7 +259,6 @@ impl FormalBftHeaderExecutionV3 {
                 action_root: &action_root,
                 tick_authority: FORMAL_BFT_EXECUTION_TICK_AUTHORITY,
                 commit_context,
-                actions,
                 runtime_actions,
             },
         )?;

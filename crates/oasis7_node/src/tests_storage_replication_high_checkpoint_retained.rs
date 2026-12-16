@@ -316,13 +316,13 @@ fn storage_rehydrates_and_resigns_existing_checkpoint_descriptor_with_local_clos
         .expect("source message");
     let checkpoint = test_execution_checkpoint_bundle(height, "exec-block-64", "exec-state-64");
     let source_descriptor_message = source
-        .attach_execution_checkpoint_descriptor_to_message("node-source", &message, &checkpoint)
+        .attach_execution_checkpoint_descriptor_to_message("node-source", message, &checkpoint)
         .expect("source attaches checkpoint descriptor");
 
     let refreshed = storage
         .attach_execution_checkpoint_descriptor_to_message(
             "node-storage",
-            &source_descriptor_message,
+            source_descriptor_message,
             &checkpoint,
         )
         .expect("storage refreshes its local checkpoint closure");

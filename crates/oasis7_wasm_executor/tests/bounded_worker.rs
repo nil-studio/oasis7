@@ -273,19 +273,59 @@ fn real_vm_executes_exact_kernel_sealed_fixture_fd() {
     assert_eq!(polls, 1);
     assert_eq!(cancelled_sink.calls, 0);
     assert_eq!(pool.used.load(Ordering::Acquire), before);
-    // Linux reports children of this exact test thread. Stop only after a
-    // real worker has been spawned, without timing guesses or a second loop.
-    unsafe extern "C" {
-        fn gettid() -> i32;
+    // CONFIG_PROC_CHILDREN is optional. Probe only this test thread, leaving
+    // the actual wait/reap to the sandbox even on kernels without that file.
+    #[derive(Debug, PartialEq, Eq)]
+    enum ChildState {
+        Absent,
+        Running,
+        Exited,
     }
-    let tid = unsafe { gettid() };
-    let children = format!("/proc/self/task/{tid}/children");
-    assert!(
-        std::fs::read_to_string(&children)
-            .unwrap()
-            .trim()
-            .is_empty()
-    );
+    fn child_state() -> ChildState {
+        use std::io::{Error, ErrorKind};
+        unsafe extern "C" {
+            fn gettid() -> i32;
+            fn waitid(kind: i32, id: u32, info: *mut std::ffi::c_void, options: i32) -> i32;
+        }
+        const P_ALL: i32 = 0;
+        const WNOHANG: i32 = 1;
+        const WEXITED: i32 = 4;
+        const WNOWAIT: i32 = 0x0100_0000;
+        const WNOTHREAD: i32 = 0x2000_0000;
+        const ECHILD: i32 = 10;
+        #[repr(C, align(8))]
+        struct SigInfo([u32; 32]);
+        let options = WEXITED | WNOHANG | WNOWAIT | WNOTHREAD;
+        let state = loop {
+            // Linux x86_64/aarch64 siginfo_t is 128 bytes, aligned to 8.
+            // SAFETY: the writable buffer covers the entire result. Only
+            // si_signo (the leading int) is inspected, never the payload.
+            let mut info = SigInfo([0; 32]);
+            if unsafe { waitid(P_ALL, 0, info.0.as_mut_ptr().cast(), options) } == 0 {
+                // WNOHANG clears si_signo for a live child. A pending exit
+                // must never count as either live execution or cleanup.
+                break if info.0[0] == 0 {
+                    ChildState::Running
+                } else {
+                    ChildState::Exited
+                };
+            }
+            let error = Error::last_os_error();
+            if error.kind() == ErrorKind::Interrupted {
+                continue;
+            }
+            assert_eq!(error.raw_os_error(), Some(ECHILD), "waitid: {error}");
+            break ChildState::Absent;
+        };
+        let tid = unsafe { gettid() };
+        match std::fs::read_to_string(format!("/proc/self/task/{tid}/children")) {
+            Ok(ids) => assert_eq!(ids.trim().is_empty(), state == ChildState::Absent),
+            Err(e) if e.kind() == ErrorKind::NotFound => (),
+            Err(e) => panic!("reading task children: {e}"),
+        }
+        state
+    }
+    assert_eq!(child_state(), ChildState::Absent);
     let mut running_sink = Sink {
         bytes: vec![],
         calls: 0,
@@ -293,10 +333,7 @@ fn real_vm_executes_exact_kernel_sealed_fixture_fd() {
     let mut observed_child = false;
     assert!(matches!(
         sandbox.call_to_typed_with_cancel_v1(&request(true), &mut running_sink, &mut || {
-            observed_child |= !std::fs::read_to_string(&children)
-                .unwrap()
-                .trim()
-                .is_empty();
+            observed_child |= child_state() == ChildState::Running;
             observed_child
         }),
         Err(WorkerExecutionErrorV1::Host(_))
@@ -306,12 +343,7 @@ fn real_vm_executes_exact_kernel_sealed_fixture_fd() {
         "cancellation never observed a live worker process"
     );
     assert_eq!(running_sink.calls, 0);
-    assert!(
-        std::fs::read_to_string(&children)
-            .unwrap()
-            .trim()
-            .is_empty()
-    );
+    assert_eq!(child_state(), ChildState::Absent);
     assert_eq!(pool.used.load(Ordering::Acquire), before);
     let mut write_sink = Sink {
         bytes: vec![],
@@ -335,12 +367,7 @@ fn real_vm_executes_exact_kernel_sealed_fixture_fd() {
     ));
     assert!(denied_write);
     assert_eq!(write_sink.calls, 0);
-    assert!(
-        std::fs::read_to_string(&children)
-            .unwrap()
-            .trim()
-            .is_empty()
-    );
+    assert_eq!(child_state(), ChildState::Absent);
     assert_eq!(pool.used.load(Ordering::Acquire), before);
     let seen_child = std::cell::Cell::new(false);
     let mut denied_header = false;
@@ -353,13 +380,8 @@ fn real_vm_executes_exact_kernel_sealed_fixture_fd() {
             &request(false),
             &mut read_sink,
             &mut || {
-                seen_child.set(
-                    seen_child.get()
-                        || !std::fs::read_to_string(&children)
-                            .unwrap()
-                            .trim()
-                            .is_empty(),
-                );
+                // This short request may have finished before the first poll.
+                seen_child.set(seen_child.get() || child_state() != ChildState::Absent);
                 false
             },
             &mut |_, bytes| {
@@ -374,12 +396,7 @@ fn real_vm_executes_exact_kernel_sealed_fixture_fd() {
     ));
     assert!(seen_child.get() && denied_header);
     assert_eq!(read_sink.calls, 0);
-    assert!(
-        std::fs::read_to_string(&children)
-            .unwrap()
-            .trim()
-            .is_empty()
-    );
+    assert_eq!(child_state(), ChildState::Absent);
     assert_eq!(pool.used.load(Ordering::Acquire), before);
     drop(sealed);
     drop(charge);

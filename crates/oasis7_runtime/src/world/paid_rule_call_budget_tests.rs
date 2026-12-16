@@ -488,3 +488,57 @@ fn serial_budget_worker_keeps_the_terminal_hold_until_release() {
         assert_eq!(ledger.reserved_live_peak(), 56);
     });
 }
+
+#[test]
+fn serial_budget_keeps_interruption_and_control_failure_distinct() {
+    fixture(|memory, file| {
+        let good = call(memory, Guest::Good, 1024);
+        let limit = upper(&good.prepare(memory));
+        let baseline = memory.used();
+        let stop = AtomicBool::new(true);
+        let stopped = once(memory, source(file, &stop), &good, limit, || false);
+        assert!(stopped.delivery_audit.is_none());
+        let audit = stopped.failure_audit.unwrap();
+        assert!(matches!(&audit.cause,
+            WorkerExecutionErrorV1::Host(host) if host.legacy_failure().code == ModuleCallErrorCode::Interrupted));
+        assert!(audit.undelivered.is_none() && audit.trap_fuel.is_none());
+        assert!(matches!(
+            stopped.settlement,
+            Err(PaidRuleBudgetError::Logical(PortError::Cancelled))
+        ));
+        drop(audit);
+        assert_eq!(memory.used(), baseline);
+
+        // A stop flag alone cannot reclassify an unsupported executable.
+        let mut unsupported = source(file, &stop);
+        unsupported.executable = WorkerExecutableV1::FixturePath(std::path::Path::new("unused"));
+        let refused = once(memory, unsupported, &good, limit, || false);
+        assert!(matches!(
+            refused.settlement,
+            Err(PaidRuleBudgetError::Logical(PortError::Refused))
+        ));
+        assert!(matches!(&refused.failure_audit.unwrap().cause,
+            WorkerExecutionErrorV1::Host(host) if host.legacy_failure().code == ModuleCallErrorCode::SandboxUnavailable));
+        assert_eq!(memory.used(), baseline);
+
+        // The callback records a control error as it sets the independent flag.
+        stop.store(false, Ordering::Release);
+        let both = once(memory, source(file, &stop), &good, limit, || {
+            if memory.used() >= baseline + (512 << 20) {
+                stop.store(true, Ordering::Release);
+                return true;
+            }
+            false
+        });
+        assert!(stop.load(Ordering::Acquire));
+        assert!(matches!(
+            both.settlement,
+            Err(PaidRuleBudgetError::Control(ControlPageError::Value(
+                ValueTreeError::Cancelled
+            )))
+        ));
+        assert!(matches!(&both.failure_audit.unwrap().cause,
+            WorkerExecutionErrorV1::Host(host) if host.legacy_failure().code == ModuleCallErrorCode::Interrupted));
+        assert_eq!(memory.used(), baseline);
+    });
+}

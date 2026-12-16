@@ -1008,9 +1008,23 @@ fn kernel_post_action_hook_receives_emitted_event() {
     let submitted_action_id = kernel.submit_action(action.clone());
     let emitted_event = kernel.step().expect("step with post hook");
 
-    let captured = captured.lock().expect("lock captured");
-    let (hook_action_id, hook_action, hook_event) = captured.clone().expect("captured event");
+    let (hook_action_id, hook_action, hook_event) = captured
+        .lock()
+        .expect("lock captured")
+        .take()
+        .expect("captured event");
     assert_eq!(hook_action_id, submitted_action_id);
     assert_eq!(hook_action, action);
     assert_eq!(hook_event, emitted_event);
+
+    let duplicate_id = kernel.submit_action(action.clone());
+    assert_eq!(kernel.step_and_check_rejection(), Some(true));
+    let (id, original, rejected) = captured
+        .lock()
+        .expect("lock captured")
+        .take()
+        .expect("captured rejection");
+    assert_eq!(id, duplicate_id);
+    assert_eq!(original, action);
+    assert_eq!(kernel.journal().last(), Some(&rejected));
 }

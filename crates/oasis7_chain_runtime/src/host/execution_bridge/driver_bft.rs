@@ -3,6 +3,7 @@
 use super::NodeRuntimeExecutionDriver;
 use std::path::Path;
 
+use oasis7_node::matches_bft_action_encoding as matches_action_encoding;
 use oasis7_node::{
     BftBlockV1, BftCommitCertificateV1, BftValidatorSetV1, NodeBftBuildContextV1,
     NodeBftExecutionCommitResultV1, NodeBftExecutionConfigV1, NodeBftExecutionContextV1,
@@ -574,7 +575,7 @@ pub(super) fn decode_actions(bytes: &[u8]) -> Result<Vec<NodeConsensusAction>, S
     }
     let actions: Vec<NodeConsensusAction> = serde_cbor::from_slice(bytes)
         .map_err(|error| format!("decode BFT action bytes: {error}"))?;
-    if serde_cbor::to_vec(&actions).map_err(|error| error.to_string())? != bytes {
+    if !matches_action_encoding(&actions, bytes)? {
         return Err("BFT action bytes are not canonical CBOR".into());
     }
     action_root(actions.as_slice())?;

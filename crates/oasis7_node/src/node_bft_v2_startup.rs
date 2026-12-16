@@ -426,9 +426,8 @@ pub(super) fn validate_candidate_with_hook(
     crate::node_bft_v2_transport::validate_candidate_capacity(block, schedule.active_set())?;
     let actions: Vec<crate::NodeConsensusAction> = serde_cbor::from_slice(&block.actions_cbor)
         .map_err(|err| error(format!("decode BFT V2 candidate actions: {err}")))?;
-    if serde_cbor::to_vec(&actions)
+    if !crate::matches_bft_action_encoding(&actions, &block.actions_cbor)
         .map_err(|err| error(format!("encode BFT V2 candidate actions: {err}")))?
-        != block.actions_cbor
     {
         return Err(error("BFT V2 candidate action bytes are not canonical"));
     }

@@ -88,11 +88,30 @@ impl WorldKernel {
     }
 
     pub fn step(&mut self) -> Option<WorldEvent> {
+        self.step_with(Self::append_event_at_time)
+    }
+
+    /// Execute one queued action and retain its event only in the journal.
+    /// Returns None for an empty queue, otherwise whether the action was rejected.
+    pub fn step_and_check_rejection(&mut self) -> Option<bool> {
+        self.step_with(|world, time, kind| {
+            let rejected = matches!(kind, WorldEventKind::ActionRejected { .. });
+            let event = world.make_step_event(time, kind);
+            world.journal.push(event);
+            rejected
+        })
+    }
+
+    fn step_with<T>(
+        &mut self,
+        append: impl FnOnce(&mut Self, WorldTime, WorldEventKind) -> T,
+    ) -> Option<T> {
         let envelope = self.pending_actions.pop_front()?;
         let rule_context_time = self.time;
         let event_time = self.time.saturating_add(1);
         self.last_intent_batch_report = None;
-        let event = self.execute_action_envelope_at_time(envelope, rule_context_time, event_time);
+        let event =
+            self.execute_action_envelope_at_time(envelope, rule_context_time, event_time, append);
         self.maybe_replenish_fragments();
         self.maintain_social_lifecycle();
         Some(event)
@@ -136,7 +155,12 @@ impl WorldKernel {
             events.push(event);
         }
         for envelope in accepted {
-            let event = self.execute_action_envelope_at_time(envelope, rule_context_time, tick);
+            let event = self.execute_action_envelope_at_time(
+                envelope,
+                rule_context_time,
+                tick,
+                Self::append_event_at_time,
+            );
             events.push(event);
         }
         self.time = tick;
@@ -199,20 +223,20 @@ impl WorldKernel {
         events
     }
 
-    fn execute_action_envelope_at_time(
+    fn execute_action_envelope_at_time<T>(
         &mut self,
         envelope: ActionEnvelope,
         rule_context_time: WorldTime,
         event_time: WorldTime,
-    ) -> WorldEvent {
+        append: impl FnOnce(&mut Self, WorldTime, WorldEventKind) -> T,
+    ) -> T {
         let action_id = envelope.id;
         let mut action = envelope.action;
         self.time = rule_context_time;
 
         if let Some(reason) = reject_reason_for_submitter(&envelope.submitter, &action) {
             self.time = event_time;
-            return self
-                .append_event_at_time(event_time, WorldEventKind::ActionRejected { reason });
+            return append(self, event_time, WorldEventKind::ActionRejected { reason });
         }
 
         let mut decisions = Vec::with_capacity(
@@ -254,26 +278,35 @@ impl WorldKernel {
             },
             KernelRuleVerdict::Allow if self.rule_hooks.post_action.is_empty() => {
                 let kind = self.apply_action(action_id, action);
-                return self.append_event_at_time(event_time, kind);
+                return append(self, event_time, kind);
             }
             // Post hooks observe the original even when application consumes its fields.
             KernelRuleVerdict::Allow => self.apply_action(action_id, action.clone()),
         };
-        let event = self.append_event_at_time(event_time, kind);
+        let output = append(self, event_time, kind);
         for hook in &self.rule_hooks.post_action {
-            hook(action_id, &action, &event);
+            hook(
+                action_id,
+                &action,
+                self.journal.last().expect("step event just appended"),
+            );
         }
-        event
+        output
     }
 
     fn append_event_at_time(&mut self, event_time: WorldTime, kind: WorldEventKind) -> WorldEvent {
+        let event = self.make_step_event(event_time, kind);
+        self.journal.push(event.clone());
+        event
+    }
+
+    fn make_step_event(&mut self, event_time: WorldTime, kind: WorldEventKind) -> WorldEvent {
         let event = WorldEvent {
             id: self.next_event_id,
             time: event_time,
             kind,
         };
         self.next_event_id = self.next_event_id.saturating_add(1);
-        self.journal.push(event.clone());
         event
     }
 }
