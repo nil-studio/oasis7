@@ -20,22 +20,13 @@ impl ViewerRuntimeLiveServer {
                 .apply_chain_linked_runtime_update(prepared, &mut silent_session)?
                 .advanced);
         }
-        #[cfg(not(test))]
-        {
-            Ok(false)
-        }
         #[cfg(test)]
+        if self
+            .config
+            .chain_status_bind
+            .as_deref()
+            .is_some_and(|bind| !bind.trim().is_empty())
         {
-            let Some(_chain_status_bind) = self
-                .config
-                .chain_status_bind
-                .as_deref()
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-            else {
-                return Ok(false);
-            };
-
             let Some(prepared) =
                 request_observer_update(&self.chain_observer_loader, &self.config)?
             else {
@@ -44,8 +35,9 @@ impl ViewerRuntimeLiveServer {
             self.clear_chain_sync_failure_feedback();
             let mut silent_session = RuntimeLiveSession::new_with_playing(false);
             let dispatch = self.apply_chain_linked_runtime_update(prepared, &mut silent_session)?;
-            Ok(dispatch.advanced)
+            return Ok(dispatch.advanced);
         }
+        Ok(false)
     }
 
     /// Prime the first chain-linked projection without holding the shared
@@ -148,11 +140,11 @@ impl ViewerRuntimeLiveServer {
             }
             return Ok(advanced);
         }
-        #[cfg(not(test))]
-        {
-            Ok(false)
-        }
         #[cfg(test)]
+        if lock_shared_server(shared)?
+            .config
+            .chain_status_bind
+            .is_some()
         {
             let (loader, config) = {
                 let server = lock_shared_server(shared)?;
@@ -180,7 +172,8 @@ impl ViewerRuntimeLiveServer {
             let mut silent_session = RuntimeLiveSession::new_with_playing(false);
             let dispatch =
                 server.apply_chain_linked_runtime_update(prepared, &mut silent_session)?;
-            Ok(dispatch.advanced)
+            return Ok(dispatch.advanced);
         }
+        Ok(false)
     }
 }

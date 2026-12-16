@@ -272,22 +272,13 @@ impl ViewerRuntimeLiveServer {
             }
             return Ok(dispatch.advanced);
         }
-        #[cfg(not(test))]
-        {
-            Ok(false)
-        }
         #[cfg(test)]
+        if self
+            .config
+            .chain_status_bind
+            .as_deref()
+            .is_some_and(|bind| !bind.trim().is_empty())
         {
-            let Some(_chain_status_bind) = self
-                .config
-                .chain_status_bind
-                .as_deref()
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-            else {
-                return Ok(false);
-            };
-
             let prepared = match request_observer_update(&self.chain_observer_loader, &self.config)
             {
                 Ok(Some(prepared)) => prepared,
@@ -309,8 +300,9 @@ impl ViewerRuntimeLiveServer {
             for response in dispatch.responses {
                 send_response(writer, &response)?;
             }
-            Ok(dispatch.advanced)
+            return Ok(dispatch.advanced);
         }
+        Ok(false)
     }
 
     pub(super) fn sync_chain_linked_runtime_minimized_lock(
@@ -338,11 +330,11 @@ impl ViewerRuntimeLiveServer {
             }
             return Ok(dispatch.advanced);
         }
-        #[cfg(not(test))]
-        {
-            Ok(false)
-        }
         #[cfg(test)]
+        if lock_shared_server(shared)?
+            .config
+            .chain_status_bind
+            .is_some()
         {
             let (loader, config) = {
                 let server = lock_shared_server(shared)?;
@@ -391,8 +383,9 @@ impl ViewerRuntimeLiveServer {
                 send_response(writer, &response)?;
             }
 
-            Ok(dispatch.advanced)
+            return Ok(dispatch.advanced);
         }
+        Ok(false)
     }
 
     pub(super) fn apply_chain_linked_runtime_update(
@@ -400,8 +393,7 @@ impl ViewerRuntimeLiveServer {
         mut prepared: PreparedChainLinkedRuntimeUpdate,
         session: &mut RuntimeLiveSession,
     ) -> Result<ChainLinkedRuntimeDispatch, ViewerRuntimeLiveServerError> {
-        #[cfg(not(test))]
-        if prepared.verified_view.is_none() {
+        if !cfg!(test) && prepared.verified_view.is_none() {
             return Ok(ChainLinkedRuntimeDispatch {
                 advanced: false,
                 responses: Vec::new(),

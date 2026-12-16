@@ -227,7 +227,7 @@ cargo run -q -p oasis7_client_cli --bin oasis7_pure_api_client -- --addr 127.0.0
   --deployment-mode trusted_local_only --allow-trusted-local-playtest --agent-provider-lane local \
   --viewer-port 48420 --web-bind 127.0.0.1:48421 --live-bind 127.0.0.1:48422 --json-ready
 ```
-    从 `session.meta` 检查 `STACK_READY=1` 和 `WORLD_SERVICE_MODE=external`。核对 `GAME_URL`、真实 Provider 响应、操作对应的已提交回执和同一 World 的持久化推进。手动 Play 追加 `--no-auto-play`。真实试玩保留 Provider 预检并关闭 chat echo。需要 W3 预置资金、免邮箱注册和强授权回归时，按 [W3 Viewer 手册](web-ui-agent-browser-closure-manual.manual.md#w3devlocal-builtin-llm-免邮箱启动) 核验实际 325 OC 和未过期授权记录，再执行真实浏览器动作。
+    从 `session.meta` 检查 `STACK_READY=1` 和 `WORLD_SERVICE_MODE=external`。核对 `GAME_URL`、真实 Provider 响应、操作对应的已提交回执和同一 World 的持久化推进。手动 Play 追加 `--no-auto-play`。真实试玩保留 Provider 预检并关闭 chat echo。需要 W3 预置资金、免邮箱注册和强授权回归时，按 [W3 Viewer 手册](web-ui-agent-browser-closure-manual.manual.md#w3-devlocal-builtin-llm) 核验实际 325 OC 和未过期授权记录，再执行真实浏览器动作。
   - 使用预置 managed world 时，先准备好原有 World 和节点配置，载入 `OASIS7_LOCAL_WORLD_DIR`、`OASIS7_LOCAL_NODE_CONFIG`、`OASIS7_LOCAL_NODE_ID` 及该 World 的私有 Viewer 配置。Launcher 管理 `oasis7_local_server --profile=local`，此模式应报告 `WORLD_SERVICE_MODE=managed`。外部接入模式的 `--chain-disable` 只禁止 Launcher 启动本地 writer。
   - 制作人 / 发布前人工验收：
 ```bash

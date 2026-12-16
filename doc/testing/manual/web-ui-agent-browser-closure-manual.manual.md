@@ -35,6 +35,8 @@
 - 不要把单独的 `run-viewer-web.sh` 当作本地真实 provider-backed gameplay 启动方式；它不负责 provider bridge 或 launcher bootstrap。
 - 若目标是本地启动 test 环境并证明本机入口接入 formal `public_testnet` 大世界，先按对应网络接入 runbook 启动并复核，再用本手册做页面采样。
 
+<a id="w3-devlocal-builtin-llm"></a>
+
 ### W3：DevLocal Builtin LLM 免邮箱启动
 
 W3 使用独立运行的已授权 DevLocal World Service、Builtin LLM、HostedPublicJoin
@@ -42,7 +44,7 @@ loopback test-login，以及实际记录中的 W3 起始资金和授权。验收
 
 - 固定候选 source、World ID、genesis、branch、service public key 和测试 Agent。确认服务在隔离环境已运行，并从真实提交或初始化证据核对已准入的 WASM、build-suite metadata、模块版本及 Provider authority。通用 DevLocal 或 ordinary starter 的初始化结果不自动具备 W3 资金。
 - 从服务私有配置载入 `OASIS7_WORLD_SERVICE_ENDPOINT`、`OASIS7_WORLD_SERVICE_PUBLIC_KEY`、`OASIS7_WORLD_SERVICE_WORLD_ID`、`OASIS7_WORLD_SERVICE_GENESIS_DIGEST`、`OASIS7_WORLD_SERVICE_SCOPE` 和 `OASIS7_WORLD_SERVICE_READ_PRIVATE_KEY`。实际写操作另需当前玩家/Agent 的有效 owner 授权、签名与 scope。先用固定的公钥和世界身份验证真实签名读。公开读 scope 只用于读。
-- 从权威 journal 核对 `starter-agent-0` 的 canonical 325 OC genesis 和即时归属认领确实已提交。记录当前 tick、可用余额、Agent/owner binding/generation、未过期 grant、匹配的 invocation context、cognition allowance 和 world/branch/finality audience。已消费余额不会因重启补足，test-login 或 Prompt strong-auth 不会续期 grant。缺少 W3 预置记录、权限不足或 grant 已过期时报告阻断，由服务操作者按授权流程准备新的隔离验收环境。保留原 snapshot、journal 和签名。
+- 从权威 journal 核对 325 OC 的 `MainTokenGenesisInitialized`，以及 `starter-agent-0` 从 `dev_local_w3_starter_vesting` 即时认领 325 OC 的 `MainTokenVestingClaimed`。记录当前 tick、可用余额、Agent/owner binding/generation、未过期 grant、匹配的 invocation context、cognition allowance 和 world/branch/finality audience。已消费余额不会因重启补足，test-login 或 Prompt strong-auth 不会续期 grant。缺少 W3 预置记录、权限不足或 grant 已过期时报告阻断，由服务操作者按授权流程准备新的隔离验收环境。保留原 snapshot、journal 和签名。
 - 从同一候选构建 Launcher、`oasis7_local_server` 和 LLM probe。先配置可用的 Builtin LLM。强授权公钥、私钥和 approval code 仅从私有测试配置载入，不在命令参数或产物中记录。
 
 启动 Viewer 时分配新的输出目录和空闲 loopback 端口。下面命令在仓库根目录运行，
