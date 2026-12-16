@@ -379,18 +379,24 @@ fn reward_asset_invariant_report_detects_signature_and_balance_drift() {
     let tampered = World::from_snapshot(snapshot, world.journal().clone()).expect("restore");
     let invariant = tampered.reward_asset_invariant_report();
     assert!(!invariant.is_ok());
-    assert!(invariant
-        .violations
-        .iter()
-        .any(|violation| violation.code == "node_balance_mismatch"));
-    assert!(invariant
-        .violations
-        .iter()
-        .any(|violation| violation.code == "global_balance_mismatch"));
-    assert!(invariant
-        .violations
-        .iter()
-        .any(|violation| violation.code == "mint_signature_invalid"));
+    assert!(
+        invariant
+            .violations
+            .iter()
+            .any(|violation| violation.code == "node_balance_mismatch")
+    );
+    assert!(
+        invariant
+            .violations
+            .iter()
+            .any(|violation| violation.code == "global_balance_mismatch")
+    );
+    assert!(
+        invariant
+            .violations
+            .iter()
+            .any(|violation| violation.code == "mint_signature_invalid")
+    );
 }
 
 #[test]
@@ -422,37 +428,27 @@ fn reward_asset_settlement_rejects_empty_signer_node_id() {
 
 #[cfg(feature = "test_tier_full")]
 #[test]
-fn reward_asset_settlement_rejects_unbound_signer_node_id() {
-    let mut world = World::new();
-    bind_node_identity(&mut world, "node-a");
-    let report = settlement_report(1, vec![settlement("node-a", 10)]);
+fn reward_asset_settlement_rejects_unbound_signer_or_settlement_node_identity() {
+    for (epoch, bound_node, expected_reason) in [
+        (1_u64, "node-a", "node identity is not bound"),
+        (2_u64, "node-signer", "node identity is not bound: node-a"),
+    ] {
+        let mut world = World::new();
+        bind_node_identity(&mut world, bound_node);
+        let report = settlement_report(epoch, vec![settlement("node-a", 10)]);
 
-    let err = world
-        .apply_node_points_settlement_mint(&report, "node-signer")
-        .expect_err("unbound signer should fail");
-    match err {
-        WorldError::ResourceBalanceInvalid { reason } => {
-            assert!(reason.contains("node identity is not bound"));
+        let err = world
+            .apply_node_points_settlement_mint(&report, "node-signer")
+            .expect_err("unbound identity should fail");
+        match err {
+            WorldError::ResourceBalanceInvalid { reason } => {
+                assert!(
+                    reason.contains(expected_reason),
+                    "expected `{expected_reason}` in `{reason}`"
+                );
+            }
+            other => panic!("expected ResourceBalanceInvalid, got {other:?}"),
         }
-        other => panic!("expected ResourceBalanceInvalid, got {other:?}"),
-    }
-}
-
-#[cfg(feature = "test_tier_full")]
-#[test]
-fn reward_asset_settlement_rejects_unbound_settlement_node() {
-    let mut world = World::new();
-    bind_node_identity(&mut world, "node-signer");
-    let report = settlement_report(2, vec![settlement("node-a", 10)]);
-
-    let err = world
-        .apply_node_points_settlement_mint(&report, "node-signer")
-        .expect_err("unbound settlement node should fail");
-    match err {
-        WorldError::ResourceBalanceInvalid { reason } => {
-            assert!(reason.contains("node identity is not bound: node-a"));
-        }
-        other => panic!("expected ResourceBalanceInvalid, got {other:?}"),
     }
 }
 
@@ -876,7 +872,10 @@ fn reward_asset_redeem_power_action_updates_balances_and_reserve() {
     });
     world.step().expect("register target agent");
     let initial_electricity = world
-        .agent_resource_balance("agent-1", oasis7_agent_api::world_action::ResourceKind::Electricity)
+        .agent_resource_balance(
+            "agent-1",
+            oasis7_agent_api::world_action::ResourceKind::Electricity,
+        )
         .expect("query target electricity");
 
     world.set_reward_asset_config(RewardAssetConfig {
@@ -903,7 +902,10 @@ fn reward_asset_redeem_power_action_updates_balances_and_reserve() {
     assert_eq!(world.node_power_credit_balance("node-a"), 11);
     assert_eq!(
         world
-            .agent_resource_balance("agent-1", oasis7_agent_api::world_action::ResourceKind::Electricity)
+            .agent_resource_balance(
+                "agent-1",
+                oasis7_agent_api::world_action::ResourceKind::Electricity
+            )
             .expect("query target electricity after redeem"),
         initial_electricity + 2
     );
@@ -979,7 +981,10 @@ fn reward_asset_redeem_power_overflow_keeps_state_atomic() {
     assert_eq!(world.node_last_redeem_nonce("node-a"), None);
     assert_eq!(
         world
-            .agent_resource_balance("agent-1", oasis7_agent_api::world_action::ResourceKind::Electricity)
+            .agent_resource_balance(
+                "agent-1",
+                oasis7_agent_api::world_action::ResourceKind::Electricity
+            )
             .expect("query target electricity"),
         i64::MAX
     );
