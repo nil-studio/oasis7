@@ -161,12 +161,10 @@ Stage S1 退出条件聚焦于：单写者排他（本地 `flock` 或云端单�
 
 - SC-1：唯一世界按合法激活的 profile 验证提交证明。`controlled_single_authority` 按适用阶段区分：Stage S1 需证明本地持久存储完好时的重启恢复不丢已确认效果、唯一追加权与幂等；旧受保护 P/R 双端合同及任何对外宣称独立故障域保障的部署仍须提供真实独立故障域恢复、旧写者隔离与备份证据，不因 Stage S1 收口而撤销；后续 Stage S2 / M5 `bft` 必须形成受治理验证者集合的 deterministic BFT certificate 并通过 H/H+1 交接。错误签名、profile、epoch、parent 或适用阈值/集合/round 均不能推进历史。
 
-- Trace refs: O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39, O7-REQ-792f38f5-82d4-47bc-8b1f-e4d4568e1b46。
-- 引用定位与组合边界：O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39（[REQ-DCS-001](distributed-consensus-and-state-availability.prd.md#req-dcs-001)）；O7-REQ-792f38f5-82d4-47bc-8b1f-e4d4568e1b46（[REQ-DCS-004](distributed-consensus-and-state-availability.prd.md#req-dcs-004)）。组合范围仍以本 SC 原文为准，不能由一项叶子完成代表全部义务。
+- Trace refs: O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39, O7-REQ-792f38f5-82d4-47bc-8b1f-e4d4568e1b46；引用定位与组合边界：[REQ-DCS-001](distributed-consensus-and-state-availability.prd.md#req-dcs-001)；[REQ-DCS-004](distributed-consensus-and-state-availability.prd.md#req-dcs-004)。组合范围仍以本 SC 原文为准，不能由一项叶子完成代表全部义务。
 #### 功能状态卡：SC-1
 
 - Trace refs: O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39, O7-REQ-792f38f5-82d4-47bc-8b1f-e4d4568e1b46。
-- 引用定位与组合边界：O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39（[REQ-DCS-001](distributed-consensus-and-state-availability.prd.md#req-dcs-001)）；O7-REQ-792f38f5-82d4-47bc-8b1f-e4d4568e1b46（[REQ-DCS-004](distributed-consensus-and-state-availability.prd.md#req-dcs-004)）。组合范围仍以本 SC 原文为准，不能由一项叶子完成代表全部义务。
 - 系统设计状态：部分覆盖
 - 系统设计依据：合法 profile、持久提交和交接的 [P2P 编排](../../p2p/design.md#des-p2p-authority-profiles)、[目标 BFT 证书验证](../../p2p/design.md#des-p2p-target-bft)及 [runtime 证明绑定](../../world-runtime/design.md#runtime-deterministic-design)已有明确接收；错误 profile/epoch/证书拒绝与 H/H+1 不可撤回分别保留。
 - 实现状态：部分实现
@@ -181,12 +179,10 @@ Stage S1 退出条件聚焦于：单写者排他（本地 `flock` 或云端单�
 
 - SC-2：验证者、full/state-sync、archive、light companion 与公开服务在各自角色内复制、提供和验证状态；任何非权威服务不取得最终性或写入权。
 
-- Trace refs: O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39, O7-REQ-103d7ad7-33f2-41b8-a741-a9c4b383b4c3。
-- 引用定位与组合边界：O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39（[REQ-DCS-001](distributed-consensus-and-state-availability.prd.md#req-dcs-001)）；O7-REQ-103d7ad7-33f2-41b8-a741-a9c4b383b4c3（[REQ-DCS-003](distributed-consensus-and-state-availability.prd.md#req-dcs-003)）。组合范围仍以本 SC 原文为准，不能由一项叶子完成代表全部义务。
+- Trace refs: O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39, O7-REQ-103d7ad7-33f2-41b8-a741-a9c4b383b4c3；引用定位与组合边界：[REQ-DCS-001](distributed-consensus-and-state-availability.prd.md#req-dcs-001)；[REQ-DCS-003](distributed-consensus-and-state-availability.prd.md#req-dcs-003)。组合范围仍以本 SC 原文为准，不能由一项叶子完成代表全部义务。
 #### 功能状态卡：SC-2
 
 - Trace refs: O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39, O7-REQ-103d7ad7-33f2-41b8-a741-a9c4b383b4c3。
-- 引用定位与组合边界：O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39（[REQ-DCS-001](distributed-consensus-and-state-availability.prd.md#req-dcs-001)）；O7-REQ-103d7ad7-33f2-41b8-a741-a9c4b383b4c3（[REQ-DCS-003](distributed-consensus-and-state-availability.prd.md#req-dcs-003)）。组合范围仍以本 SC 原文为准，不能由一项叶子完成代表全部义务。
 - 系统设计状态：部分覆盖
 - 系统设计依据：[角色隔离](../../p2p/design.md#des-p2p-layer-authority)和[复制边界](../../p2p/design.md#des-p2p-replication-scope)明确非权威服务只供材料、不取得投票/写入权；[恢复设计](../../p2p/design.md#des-p2p-target-recovery)明确 pruning 前的可重建、hash/root 与冗余 archive 条件。
 - 实现状态：部分实现
@@ -203,7 +199,7 @@ Stage S1 退出条件聚焦于：单写者排他（本地 `flock` 或云端单�
 - Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4（[REQ-DCS-002](distributed-consensus-and-state-availability.prd.md#req-dcs-002)）。组合范围仍以本 SC 原文为准，不能由一项叶子完成代表全部义务。
 #### 功能状态卡：SC-3
 
-- Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4（[REQ-DCS-002](distributed-consensus-and-state-availability.prd.md#req-dcs-002)）。组合范围仍以本 SC 原文为准，不能由一项叶子完成代表全部义务。
+- Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4。
 - 系统设计状态：部分覆盖
 - 系统设计依据：[P2P 信任链](../../p2p/design.md#des-p2p-target-recovery)与 [runtime 恢复](../../world-runtime/design.md#runtime-recovery-design)已逐环接收身份、激活、checkpoint、snapshot、replay、root 及失败隔离；QA V-RECOVERY 保留不同恢复入口。
 - 实现状态：部分实现
@@ -217,12 +213,10 @@ Stage S1 退出条件聚焦于：单写者排他（本地 `flock` 或云端单�
 
 - SC-4：两种 profile 使用同一版本化确定性执行；BFT 下全部活动验证者在 attestation 前重执行相同输入；执行升级、混合版本和 replay 不会为同一输入产生两个权威结果。
 
-- Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607, O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc。
-- 引用定位与组合边界：O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607（[REQ-DWE-001](deterministic-world-execution.prd.md#req-dwe-001)）；O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc（[REQ-DWE-004](deterministic-world-execution.prd.md#req-dwe-004)）。组合范围仍以本 SC 原文为准，不能由一项叶子完成代表全部义务。
+- Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607, O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；引用定位与组合边界：[REQ-DWE-001](deterministic-world-execution.prd.md#req-dwe-001)；[REQ-DWE-004](deterministic-world-execution.prd.md#req-dwe-004)。组合范围仍以本 SC 原文为准，不能由一项叶子完成代表全部义务。
 #### 功能状态卡：SC-4
 
 - Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607, O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc。
-- 引用定位与组合边界：O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607（[REQ-DWE-001](deterministic-world-execution.prd.md#req-dwe-001)）；O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc（[REQ-DWE-004](deterministic-world-execution.prd.md#req-dwe-004)）。组合范围仍以本 SC 原文为准，不能由一项叶子完成代表全部义务。
 - 系统设计状态：部分覆盖
 - 系统设计依据：[确定性与证明绑定](../../world-runtime/design.md#runtime-deterministic-design)、[版本激活与历史重放](../../world-runtime/design.md#runtime-version-design)及 [P2P 重执行](../../p2p/design.md#des-p2p-receipt-finality)分别承接相同输入、全活动验证者和版本拒绝边界。
 - 实现状态：部分实现
@@ -236,12 +230,10 @@ Stage S1 退出条件聚焦于：单写者排他（本地 `flock` 或云端单�
 
 - SC-5：游戏、Agent 与玩家入口经同一版本化协议只处理 committed state；finality 不可用时，待决 intent 不产生下游资格或世界效果，消费者能区分仍待决与须重新规划的结果，并只在恢复后取得的 committed receipt 上更新结论。明确互斥的同 lineage 成员中，首个产生有效世界效果的 receipt 唯一获胜并原子终止其余成员；拒绝/过期只终止自身，独立 intent 保持并发；原请求与撤回/替代请求的关联及各自真实状态可读。
 
-- Trace refs: O7-REQ-4fcbad4f-f576-4bcf-b4fc-b027967b0405, O7-REQ-78948fd8-29dc-4e9b-8a38-321ed37b7ad6。
-- 引用定位与组合边界：O7-REQ-4fcbad4f-f576-4bcf-b4fc-b027967b0405（[REQ-DWE-002](deterministic-world-execution.prd.md#req-dwe-002)）；O7-REQ-78948fd8-29dc-4e9b-8a38-321ed37b7ad6（[REQ-DWE-003](deterministic-world-execution.prd.md#req-dwe-003)）。组合范围仍以本 SC 原文为准，不能由一项叶子完成代表全部义务。
+- Trace refs: O7-REQ-4fcbad4f-f576-4bcf-b4fc-b027967b0405, O7-REQ-78948fd8-29dc-4e9b-8a38-321ed37b7ad6；引用定位与组合边界：[REQ-DWE-002](deterministic-world-execution.prd.md#req-dwe-002)；[REQ-DWE-003](deterministic-world-execution.prd.md#req-dwe-003)。组合范围仍以本 SC 原文为准，不能由一项叶子完成代表全部义务。
 #### 功能状态卡：SC-5
 
 - Trace refs: O7-REQ-4fcbad4f-f576-4bcf-b4fc-b027967b0405, O7-REQ-78948fd8-29dc-4e9b-8a38-321ed37b7ad6。
-- 引用定位与组合边界：O7-REQ-4fcbad4f-f576-4bcf-b4fc-b027967b0405（[REQ-DWE-002](deterministic-world-execution.prd.md#req-dwe-002)）；O7-REQ-78948fd8-29dc-4e9b-8a38-321ed37b7ad6（[REQ-DWE-003](deterministic-world-execution.prd.md#req-dwe-003)）。组合范围仍以本 SC 原文为准，不能由一项叶子完成代表全部义务。
 - 系统设计状态：已覆盖
 - 系统设计依据：[Runtime 持久原件与当前重审](../../world-runtime/design.md#runtime-pending-design)、[Runtime 领域关系与原子胜者](../../world-runtime/design.md#runtime-lineage-design)、[API 逐项处置/关系](../../world-simulator/llm/external-agent-game-api.design.md#api-intent-results)和 [Viewer 原成员显示](../../world-simulator/viewer/external-agent-world-view.design.md#view-intent-results)共同承接本 SC 的游戏/Agent/入口结果链；[原决定接收](../../world-runtime/design.md#runtime-controlled-candidate-recovery-receiver)继续区分未知、固定 continuation 与已知无效果。无效果决定不造成功 receipt，原请求和替代分别可读，受限关系按当前权限处理。
 - 设计依赖：Runtime 分别使用既有 [SR2 持久准入](../../world-runtime/module/module-lifecycle.md#sr2-pending-admission-recovery)与 [SR2 关系/原子发表](../../world-runtime/module/module-lifecycle.md#sr2-lineage-publication)合同；产品接收不新建字段或改写原 authority。
@@ -261,7 +253,7 @@ Stage S1 退出条件聚焦于：单写者排他（本地 `flock` 或云端单�
 - Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4（[REQ-DCS-002](distributed-consensus-and-state-availability.prd.md#req-dcs-002)）。组合范围仍以本 SC 原文为准，不能由一项叶子完成代表全部义务。
 #### 功能状态卡：SC-6
 
-- Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4（[REQ-DCS-002](distributed-consensus-and-state-availability.prd.md#req-dcs-002)）。组合范围仍以本 SC 原文为准，不能由一项叶子完成代表全部义务。
+- Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4。
 - 系统设计状态：部分覆盖
 - 系统设计依据：[runtime 同世界恢复](../../world-runtime/design.md#runtime-recovery-design)和 [P2P 恢复信任链](../../p2p/design.md#des-p2p-target-recovery)明确错误/缺失/冲突世界隔离、保留历史、不以替代 endpoint 或本地世界冒充恢复。
 - 实现状态：部分实现
@@ -275,12 +267,10 @@ Stage S1 退出条件聚焦于：单写者排他（本地 `flock` 或云端单�
 
 - SC-7：同一候选的恢复演练至少各覆盖一例“恢复只读”“恢复可服务”和“恢复受阻/隔离”，并覆盖一次闸门在提交或恢复中回退；同一 `world_id` 的历史验证链是必要但不足以重新接受写入，追加/最终性/版本化执行或 head 连续性未重新成立时，所有新 intent 尝试均原子拒绝或保持无效果待决（每个受测新 intent 的 committed receipt 数为 `0`）。进入可服务后，既有 pending 按当前条件和 canonical 顺序重新裁决；停机排队与历史 receipt 不延长期限、不继承优先级；每个被接受的新 intent 最多产生一个 committed receipt，且不产生第二次效果。还须通过 [AC-DCS-002](distributed-consensus-and-state-availability.prd.md#ac-dcs-002) 的正向续跑对照，分别证明新请求不与历史任务混淆、模块行动时点与结算延续，并至少完成一条合法新配方；仅“至多一次”不能判恢复可服务通过。闸门再次失效时回到只读/隔离且不撤销、重放或改写已确认 receipt。玩家/Agent 能读到当前服务语义、主要 blocker 与下一步。测试层级：`test_tier_full`。
 
-- Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4, O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b。
-- 引用定位与组合边界：O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4（[REQ-DCS-002](distributed-consensus-and-state-availability.prd.md#req-dcs-002)）；O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b（[REQ-DCS-005](distributed-consensus-and-state-availability.prd.md#req-dcs-005)）。组合范围仍以本 SC 原文为准，不能由一项叶子完成代表全部义务。
+- Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4, O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b；引用定位与组合边界：[REQ-DCS-002](distributed-consensus-and-state-availability.prd.md#req-dcs-002)；[REQ-DCS-005](distributed-consensus-and-state-availability.prd.md#req-dcs-005)。组合范围仍以本 SC 原文为准，不能由一项叶子完成代表全部义务。
 #### 功能状态卡：SC-7
 
 - Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4, O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b。
-- 引用定位与组合边界：O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4（[REQ-DCS-002](distributed-consensus-and-state-availability.prd.md#req-dcs-002)）；O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b（[REQ-DCS-005](distributed-consensus-and-state-availability.prd.md#req-dcs-005)）。组合范围仍以本 SC 原文为准，不能由一项叶子完成代表全部义务。
 - 系统设计状态：部分覆盖
 - 系统设计依据：[P2P 服务闸门](../../p2p/design.md#des-p2p-target-service-gate)、[runtime 恢复](../../world-runtime/design.md#runtime-recovery-design)与[日志后缀独立续跑](../../world-runtime/design.md#runtime-journal-suffix-recovery-design)分别承接只读/可服务/隔离、闸门回退、receipt 0/1 和非空历史后正向对照。
 - 实现状态：部分实现
