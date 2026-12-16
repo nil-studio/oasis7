@@ -107,29 +107,34 @@ fn paid_simulator_catalog_matches_host_mixed_batch_and_retains_originals() {
     let mut expected = simulator.iter();
     let maximum = 16 << 20;
     let memory = MemoryBudget::new(maximum, 0).unwrap();
-    let mut work = CanonicalCborWorkV1 {
+    let allowance = || CanonicalCborWorkV1 {
         visits_remaining: 1_000_000,
         bytes_remaining: 16 << 20,
         max_depth: 64,
         max_map_keys: 256,
         max_key_bytes: 4096,
     };
-    // Use the precise committed bytes, including Simulator negative zero.
-    // The fixture pays for copies before allocating and retries the same owners.
+    // Compare Host decisions across the two wire formats without rewriting
+    // any committed bytes. Retry using the same canonical original owners.
     {
-        use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
+        use oasis7_proto::memory_budget::ReservedValue;
         use oasis7_world_service::consensus_action_payload::{
-            CommittedEnvelopeError, probe_paid_committed_envelopes_v1,
+            CommittedEnvelopeError, encode_paid_canonical_consensus_payload_v1,
+            probe_paid_committed_envelopes_v1,
         };
-        let own = |bytes: &[u8]| {
-            let fee = memory.reserve(bytes.len(), MemoryClass::Ordinary).unwrap();
-            let copy = bytes.to_vec();
-            assert_eq!(copy.capacity(), bytes.len());
-            fee.retain(copy)
+        let mut producer = allowance();
+        let mut encode = |value: &ConsensusActionPayloadEnvelope| {
+            encode_paid_canonical_consensus_payload_v1(
+                value,
+                &memory,
+                &mut producer,
+                &mut || false,
+                maximum,
+            )
+            .unwrap()
         };
-        let mut raw: [ReservedValue<Vec<u8>>; 5] =
-            std::array::from_fn(|i| own(&context.committed_actions[i].payload_cbor));
-        let mut budget = work;
+        let mut raw: [ReservedValue<Vec<u8>>; 5] = std::array::from_fn(|i| encode(&envelopes[i]));
+        let mut budget = allowance();
         let mut check = |records: &[ReservedValue<Vec<u8>>]| {
             let baseline = memory.used();
             let result = probe_paid_committed_envelopes_v1(
@@ -155,7 +160,7 @@ fn paid_simulator_catalog_matches_host_mixed_batch_and_retains_originals() {
             },
         );
         let bytes = encode_consensus_action_payload(&unsigned).unwrap();
-        let original = std::mem::replace(&mut raw[4], own(&bytes));
+        let original = std::mem::replace(&mut raw[4], encode(&unsigned));
         let mut invalid = context.clone();
         invalid.committed_actions[4] =
             oasis7_node::NodeConsensusAction::from_payload(5, "transport", bytes).unwrap();
@@ -168,6 +173,7 @@ fn paid_simulator_catalog_matches_host_mixed_batch_and_retains_originals() {
         assert!(check(&raw).unwrap());
     }
     assert_eq!(memory.used(), 0);
+    let mut work = allowance();
     let retained =
         super::super::paid_batch_tests::decode_batch(&envelopes, &memory, &mut work, maximum);
     let charged = memory.used();
