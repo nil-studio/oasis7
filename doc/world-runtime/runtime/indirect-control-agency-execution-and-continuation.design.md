@@ -440,8 +440,8 @@ Trace refs: O7-REQ-bd548350-7fce-4026-aeec-5b26a10b86ad; O7-REQ-e3193bfb-799b-4a
 2. **提交边界硬护栏与 `Unknown` 阻断状态机**：
    - 对已通过 `status == Active` 与关联 grant 准入的提交，在 `action_to_event` / effect commit 同一原子检查闭包内依次求值：
      1. 若 `last_submitted_request` 尚未取得最终 `Applied` 或明确无效果 `Rejected` disposition（即处于 `Pending / OutcomeUnknown`），拒绝新业务动作提交，保持或转入 `Escalated(Reason::PriorOutcomeUnknown(last_request_id))`；
-     2. 以当前权威状态试算本次动作后的 `electricity_after`、实际 `batches`、路线 `transit_loss_bps`、目标工厂 `durability_ppm` 及关联 `CapabilityGrantV2` 剩余累计额度；
-     3. 若任一指标越过 `PolicyHardGuardrails` 或 `stop_condition` 已达成，**不执行领域扣料/扣电，不扣减 grant 业务额度**，而是原子写入 `StandingPolicyEscalated { policy_id, trigger_kind, observed_value, threshold_value, blocking_cut_seq }`（或 `StandingPolicyCompleted`）并将 `status` 置为 `Escalated` / `Completed`。
+     2. 以当前权威状态联合核算目标累计进度 `committed_progress = settled_progress + in_flight_reserved_progress` 与本次计划增量 `planned_delta`，并试算本次动作后的 `electricity_after`、实际 `batches`、路线 `transit_loss_bps`、目标工厂 `durability_ppm` 及关联 `CapabilityGrantV2` 剩余累计额度；
+     3. 若 `committed_progress >= stop_condition` 上限，不执行新扣费并原子写入 `StandingPolicyCompleted`（`status = Completed`）；若 `committed_progress < stop_condition` 但 `committed_progress + planned_delta > stop_condition`（例如剩余目标量小于本次排产产出），同样零扣费拒绝本次超额批量：当最小合法 `1` 批仍会越过剩余上限时直接转入 `Escalated(Reason::RemainingCapBelowMinQuantum)`，当缩小批量可满足上限时返回结构化拒绝 `ExceedsRemainingStopCap { remaining_cap }` 供调度器缩批重提；若任一护栏指标越过 `PolicyHardGuardrails` 或关联 grant 剩余额度不足，则零扣费原子写入 `StandingPolicyEscalated { policy_id, trigger_kind, observed_value, threshold_value, blocking_cut_seq }` 并将 `status` 置为 `Escalated`。
    - 玩家提交 `ResumeStandingPolicy`（须显式更新护栏阈值、补充授权或确认已解除阻塞）或 `RevokeStandingPolicy` 经 owner 签名与单调 nonce 校验后生效；撤销仅终止未提交的后续步骤，已提交动作与既有领域 receipt 保持不可逆。
 
 <a id="des-wr-ia-014"></a>
