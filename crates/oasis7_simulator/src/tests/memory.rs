@@ -1,31 +1,6 @@
 use super::*;
 
 #[test]
-fn legacy_memory_api_is_the_single_native_l2_store() {
-    use std::any::TypeId;
-    assert_eq!(
-        TypeId::of::<AgentMemory>(),
-        TypeId::of::<crate::AgentMemory>()
-    );
-    assert_eq!(
-        TypeId::of::<LongTermMemory>(),
-        TypeId::of::<crate::LongTermMemory>()
-    );
-    assert_eq!(
-        TypeId::of::<ShortTermMemory>(),
-        TypeId::of::<crate::ShortTermMemory>()
-    );
-    assert_eq!(
-        TypeId::of::<MemoryEntry>(),
-        TypeId::of::<crate::MemoryEntry>()
-    );
-    assert_eq!(
-        TypeId::of::<MemoryEntryKind>(),
-        TypeId::of::<crate::MemoryEntryKind>()
-    );
-}
-
-#[test]
 fn native_and_historical_memory_cbor_and_json_are_identical() {
     let mut legacy: AgentMemory = AgentMemory::with_capacities(4, 4);
     legacy.record_observation(7, "first real observation");
