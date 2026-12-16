@@ -516,6 +516,9 @@ fn rule_interval_checks_snapshot_world_chain_and_genesis_even_after_requalificat
 #[path = "formal_live_rule_pin_tests.rs"]
 mod pinned;
 
+#[path = "formal_live_rule_series_tests.rs"]
+mod series;
+
 mod original {
     use super::*;
     use crate::execution_bridge::formal_package::original_input::{Commitment, Match, Query};
@@ -586,17 +589,7 @@ mod original {
             .rule_original_input(&requested(point), LIMITS, query, deadline(), || false)
     }
 
-    // The signed record contains both the input and a publication. The World
-    // fixture applies the proposal independently of the Node action. Matching
-    // the pair must never be interpreted as proving the action caused it.
-    pub(super) fn published(
-        archive: &Archive,
-        parent: &Point,
-        edit: impl FnOnce(&mut GovernanceFinalityCertificate, &str),
-    ) -> (Point, GovernanceFinalityCertificate) {
-        let mut world = parent.world.clone();
-        governance::begin(&mut world);
-        governance::execute(&mut world).unwrap();
+    pub(super) fn publish(world: &mut World) -> (GovernanceFinalityCertificate, String) {
         let mut manifest = world.manifest().clone();
         // Keep the projected manifest bound to the existing Cognition
         // header so the next real Frozen can use this committed parent.
@@ -610,9 +603,24 @@ mod original {
         world
             .approve_proposal(id, "reviewer", ProposalDecision::Approve)
             .unwrap();
-        let mut cert = world.build_local_finality_certificate(id).unwrap();
+        let cert = world.build_local_finality_certificate(id).unwrap();
         let applied = world.apply_proposal_with_finality(id, &cert).unwrap();
         assert_ne!(applied, cert.manifest_hash);
+        (cert, applied)
+    }
+
+    // The signed record contains both the input and a publication. The World
+    // fixture applies the proposal independently of the Node action. Matching
+    // the pair must never be interpreted as proving the action caused it.
+    pub(super) fn published(
+        archive: &Archive,
+        parent: &Point,
+        edit: impl FnOnce(&mut GovernanceFinalityCertificate, &str),
+    ) -> (Point, GovernanceFinalityCertificate) {
+        let mut world = parent.world.clone();
+        governance::begin(&mut world);
+        governance::execute(&mut world).unwrap();
+        let (mut cert, applied) = publish(&mut world);
         edit(&mut cert, &applied);
         let point = sign_successor(
             archive,

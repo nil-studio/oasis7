@@ -430,6 +430,39 @@ pub(crate) fn lookup(
     query: &Query<'_>,
     check: impl Fn() -> Read<()>,
 ) -> Read<Match> {
+    let mut work = query.scan_budget();
+    lookup_with_scan(
+        candidate,
+        manifest,
+        input,
+        native,
+        release,
+        (query, &mut work),
+        check,
+    )
+}
+
+impl Query<'_> {
+    pub(crate) fn scan_budget(&self) -> CborPreflightWorkV1 {
+        CborPreflightWorkV1 {
+            bytes_remaining: self.scan_bytes,
+            values_remaining: self.scan_bytes,
+            max_depth: 64,
+        }
+    }
+}
+
+/// A series shares one scan budget, including repeated reads of a single
+/// action list when the same step contains several publications.
+pub(crate) fn lookup_with_scan(
+    candidate: &FormalCandidateMaterialV1,
+    manifest: &ArtifactObject,
+    input: &ArtifactObject,
+    native: Option<&ArtifactObject>,
+    release: &ReleaseSecurityPolicy,
+    (query, work): (&Query<'_>, &mut CborPreflightWorkV1),
+    check: impl Fn() -> Read<()>,
+) -> Read<Match> {
     check()?;
     let commitment = query.required_commitment()?;
     let record = &candidate.candidate.record;
@@ -439,13 +472,8 @@ pub(crate) fn lookup(
     {
         return Err(invalid("formal role binding"));
     }
-    let mut work = CborPreflightWorkV1 {
-        bytes_remaining: query.scan_bytes,
-        values_remaining: query.scan_bytes,
-        max_depth: 64,
-    };
     let batch: Batch = {
-        let _input = query.preflight(Layer::ActionList, &input.bytes, &mut work, &check)?;
+        let _input = query.preflight(Layer::ActionList, &input.bytes, work, &check)?;
         serde_cbor::from_slice(&input.bytes).map_err(|_| invalid("input action layout"))?
     };
     if batch.count > query.actions
@@ -454,7 +482,7 @@ pub(crate) fn lookup(
     {
         return Err(unavailable("action count or payload limit"));
     }
-    let _scratch = query.preflight(Layer::ActionList, &manifest.bytes, &mut work, &check)?;
+    let _scratch = query.preflight(Layer::ActionList, &manifest.bytes, work, &check)?;
     let layout: Layout =
         serde_cbor::from_slice(&manifest.bytes).map_err(|_| invalid("manifest layout"))?;
     if layout.continuation.context.committed_actions != batch {
@@ -474,7 +502,7 @@ pub(crate) fn lookup(
         use oasis7_formal_protocol::native_environment::{
             NativeEnvironmentRole, NativeExecutionEnvironmentV1,
         };
-        let _descriptor = query.preflight(Layer::Payload, &descriptor.bytes, &mut work, &check)?;
+        let _descriptor = query.preflight(Layer::Payload, &descriptor.bytes, work, &check)?;
         let environment = NativeExecutionEnvironmentV1::decode(&descriptor.bytes)
             .map_err(|_| invalid("native descriptor"))?;
         if !descriptor.references.is_empty()
@@ -521,7 +549,7 @@ pub(crate) fn lookup(
     let mut present = false;
     for (index, action) in actions.iter().enumerate() {
         check()?;
-        let _payload = query.preflight(Layer::Payload, &action.payload_cbor, &mut work, &check)?;
+        let _payload = query.preflight(Layer::Payload, &action.payload_cbor, work, &check)?;
         check()?;
         let Some(EncodedCertificate { bytes, proposal }) =
             certificate_bytes(&action.payload_cbor, query.certificate_bytes, &check)?
