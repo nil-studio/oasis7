@@ -93,7 +93,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 > - **单位：** Exact profile/ledger unit; unknown remains unknown. No numeric assumptions.
 > - **写动作：** `contract_blocked_pending_published_capability_and_exact_transport`；目标图不证明 transport 已接通。
 > - **未绘制/非UI：** Full enumerated state permutations and interaction/runtime behavior remain text-only / unverified.；Authority validation, atomicity, conservation, fairness, persistence/replay and settlement are professional runtime/domain duties; drawing does not validate them.
-> - **专业字段语义与导航边界：** 涉及工业报价、提交绑定与请求/结果观察分离的条款统一遵循 [industrial-resource-flow-contract.design.md](../m4/industrial-resource-flow-contract.design.md#industrial-quote-calculation-design)（含 [#starter-quote-submit-binding](../m4/industrial-resource-flow-contract.design.md#starter-quote-submit-binding) 与 [#request-outcome-observation-separation](../m4/industrial-resource-flow-contract.design.md#request-outcome-observation-separation)），模块级导航见 [world-runtime PRD](../../world-runtime/prd.md)、[game PRD](../../game/prd.md) 与 [world-simulator PRD](../prd.md)；上述链接均不构成当前 Viewer DTO 已开放证明。
+> - **专业字段语义与导航边界：** 涉及工业报价、提交绑定与请求/结果观察分离的条款统一遵循 [industrial-resource-flow-contract.design.md](../m4/industrial-resource-flow-contract.design.md#industrial-quote-calculation-design)（含 [#starter-quote-submit-binding](../m4/industrial-resource-flow-contract.design.md#starter-quote-submit-binding) 与 [#request-outcome-observation-separation](../m4/industrial-resource-flow-contract.design.md#request-outcome-observation-separation)），模块级导航见 [world-runtime PRD](../../world-runtime/prd.md)、[game PRD](../../game/prd.md)、[world-simulator PRD](../prd.md)、[p2p PRD](../../p2p/prd.md) 与 [testing PRD](../../testing/prd.md)；本节各条款所列专业字段语义依赖与专业导航链接均不构成当前 Viewer DTO 已开放证明。
 
 <a id="t-eco-01-root-sc20-jobdispose"></a>
 ### 条款 T-ECO-01 / root-sc20-jobdispose
@@ -114,7 +114,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 动作：查看原请求（只读目标）；续接（合同能力待发布）。
 - 状态规范：pending：无 root/顺位/隐式 hold；查原 intent；partial kit：已消费 parent、未消费 hold、remaining 分列；capacity deferred：显示原接受身份、policy reason、next recheck；commit_unknown：查询原 root / receipt，不重建请求；terminal failure：保留 production 与有限占用，不自动退款。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/economic-targets/frames/E01-work-graph.svg)；`normal_frame`；区域 `R1/R3 identity`。
-  - 专业字段语义依赖：[industrial-work-graph-and-recipe-lifecycle.design.md](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#industrial-identity)；不是当前Viewer DTO开放证明。
+  - 专业字段语义依赖：[industrial-work-graph-and-recipe-lifecycle.design.md](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#industrial-identity)。
 
 <a id="t-eco-01-root-sc21-batch"></a>
 ### 条款 T-ECO-01 / root-sc21-batch
@@ -129,7 +129,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 状态：源设计 `已覆盖`；源实现 `未实现`。
 - 角色/条件、字段、动作与状态规范：同帧共用基线条款 [T-ECO-01 / root-sc20-jobcontinue](#t-eco-01-root-sc20-jobcontinue)。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/economic-targets/frames/E01-work-graph.svg)；`normal_frame`；区域 `rows 1–3 canonical join`。
-  - 专业字段语义依赖：[industrial-work-graph-and-recipe-lifecycle.design.md](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#industrial-join)；不是当前Viewer DTO开放证明。
+  - 专业字段语义依赖：[industrial-work-graph-and-recipe-lifecycle.design.md](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#industrial-join)。
 
 <a id="t-eco-01-root-sc21-capacity"></a>
 ### 条款 T-ECO-01 / root-sc21-capacity
@@ -140,7 +140,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 动作：查看 reservation chain；续期（权限和能力待核）。
 - 状态规范：pending：无 root/顺位/隐式 hold；查原 intent；partial kit：已消费 parent、未消费 hold、remaining 分列；capacity deferred：显示原接受身份、policy reason、next recheck；commit_unknown：查询原 root / receipt，不重建请求；terminal failure：保留 production 与有限占用，不自动退款。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/economic-targets/frames/E02-capacity-window.svg)；`normal_frame`；区域 `rows 1–2 allocation`。
-  - 专业字段语义依赖：[industrial-work-graph-and-recipe-lifecycle.design.md](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#industrial-allocation)；不是当前Viewer DTO开放证明。
+  - 专业字段语义依赖：[industrial-work-graph-and-recipe-lifecycle.design.md](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#industrial-allocation)。
 
 <a id="t-eco-01-root-sc21-service"></a>
 ### 条款 T-ECO-01 / root-sc21-service
@@ -148,7 +148,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 状态：源设计 `已覆盖`；源实现 `未实现`。
 - 角色/条件、字段、动作与状态规范：同帧共用基线条款 [T-ECO-01 / root-sc21-capacity](#t-eco-01-root-sc21-capacity)。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/economic-targets/frames/E02-capacity-window.svg)；`normal_frame`；区域 `row 5 service window`。
-  - 专业字段语义依赖：[industrial-work-graph-and-recipe-lifecycle.design.md](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#industrial-window)；不是当前Viewer DTO开放证明。
+  - 专业字段语义依赖：[industrial-work-graph-and-recipe-lifecycle.design.md](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#industrial-window)。
 
 <a id="t-eco-01-root-sc21-diagnostic"></a>
 ### 条款 T-ECO-01 / root-sc21-diagnostic
@@ -156,7 +156,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 状态：源设计 `已覆盖`；源实现 `未实现`。
 - 角色/条件、字段、动作与状态规范：同帧共用基线条款 [T-ECO-01 / root-sc21-capacity](#t-eco-01-root-sc21-capacity)。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/economic-targets/frames/E02-capacity-window.svg)；`normal_frame`；区域 `R1 attribution`。
-  - 专业字段语义依赖：[industrial-work-graph-and-recipe-lifecycle.design.md](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#industrial-diagnostic)；不是当前Viewer DTO开放证明。
+  - 专业字段语义依赖：[industrial-work-graph-and-recipe-lifecycle.design.md](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#industrial-diagnostic)。
 
 <a id="t-eco-01-root-sc21-quantum"></a>
 ### 条款 T-ECO-01 / root-sc21-quantum
@@ -178,7 +178,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 状态：源设计 `已覆盖`；源实现 `未实现`。
 - 角色/条件、字段、动作与状态规范：同帧共用基线条款 [T-ECO-01 / root-sc21-capacity](#t-eco-01-root-sc21-capacity)。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/economic-targets/frames/E02-capacity-window.svg)；`normal_frame`；区域 `row 3 buffer`。
-  - 专业字段语义依赖：[industrial-work-graph-and-recipe-lifecycle.design.md](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#industrial-backpressure-terminal)；不是当前Viewer DTO开放证明。
+  - 专业字段语义依赖：[industrial-work-graph-and-recipe-lifecycle.design.md](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#industrial-backpressure-terminal)。
 
 <a id="t-eco-01-root-sc21-cutover"></a>
 ### 条款 T-ECO-01 / root-sc21-cutover
@@ -186,7 +186,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 状态：源设计 `已覆盖`；源实现 `未实现`。
 - 角色/条件、字段、动作与状态规范：同帧共用基线条款 [T-ECO-01 / root-sc20-jobdispose](#t-eco-01-root-sc20-jobdispose)。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/economic-targets/frames/E03-cutover-terminal.svg)；`normal_frame`；区域 `rows 1–5`。
-  - 专业字段语义依赖：[industrial-work-graph-and-recipe-lifecycle.design.md](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#industrial-cutover)；不是当前Viewer DTO开放证明。
+  - 专业字段语义依赖：[industrial-work-graph-and-recipe-lifecycle.design.md](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#industrial-cutover)。
 
 <a id="t-eco-01-root-sc21-terminal"></a>
 ### 条款 T-ECO-01 / root-sc21-terminal
@@ -194,7 +194,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 状态：源设计 `已覆盖`；源实现 `未实现`。
 - 角色/条件、字段、动作与状态规范：同帧共用基线条款 [T-ECO-01 / root-sc20-jobdispose](#t-eco-01-root-sc20-jobdispose)。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/economic-targets/frames/E03-cutover-terminal.svg)；`normal_frame`；区域 `row 5 / R2`。
-  - 专业字段语义依赖：[industrial-work-graph-and-recipe-lifecycle.design.md](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#industrial-backpressure-terminal)；不是当前Viewer DTO开放证明。
+  - 专业字段语义依赖：[industrial-work-graph-and-recipe-lifecycle.design.md](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#industrial-backpressure-terminal)。
 
 <a id="t-eco-02-root-sc22-maintchoice"></a>
 ### 条款 T-ECO-02 / root-sc22-maintchoice
@@ -280,7 +280,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 动作：查看 version 与授权；生命周期转换（禁用：无发布能力）。
 - 状态规范：candidate_unknown：证据未齐，不同于无候选；recipe missing：解释能力与配方缺口；restricted：仅明确 scope 可排程；retiring：逐六 bucket 处置；retired：历史只读；successor 不自动迁移。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/economic-targets/frames/E08-recipe-lifecycle.svg)；`normal_frame`；区域 `rows 1–5`。
-  - 专业字段语义依赖：[industrial-work-graph-and-recipe-lifecycle.design.md](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#recipe-lifecycle)；不是当前Viewer DTO开放证明。
+  - 专业字段语义依赖：[industrial-work-graph-and-recipe-lifecycle.design.md](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#recipe-lifecycle)。
 
 <a id="t-eco-04-root-sc24-recipeversion"></a>
 ### 条款 T-ECO-04 / root-sc24-recipeversion
@@ -295,7 +295,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 状态：源设计 `已覆盖`；源实现 `未实现`。
 - 角色/条件、字段、动作与状态规范：同帧共用基线条款 [T-ECO-04 / root-sc24-recipestate](#t-eco-04-root-sc24-recipestate)。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/economic-targets/frames/E08-recipe-lifecycle.svg)；`normal_frame`；区域 `old work column / R1`。
-  - 专业字段语义依赖：[industrial-work-graph-and-recipe-lifecycle.design.md](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#recipe-work-disposition)；不是当前Viewer DTO开放证明。
+  - 专业字段语义依赖：[industrial-work-graph-and-recipe-lifecycle.design.md](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#recipe-work-disposition)。
 
 <a id="t-eco-04-root-sc27-discover"></a>
 ### 条款 T-ECO-04 / root-sc27-discover
@@ -332,8 +332,8 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 动作：查看当前替代方案（对应 R-GAME-21 读面）；确认替代（禁用：执行能力待核）。
 - 状态规范：no_legal_substitute：完整集合检查后才确定；unknown/blocked：尚不能判定合法集合；expired decision：重新读候选，不沿用旧许可；conversion WIP：已 sink / remaining；未完成；converted：仅实际 conversion receipt；不增加原 W/reward。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/economic-targets/frames/E09-substitution.svg)；`normal_frame`；区域 `rows 1–3 / R1`。
-  - 专业字段语义依赖：[recipe-substitution-decision-and-conversion.design.md](../../world-runtime/runtime/recipe-substitution-decision-and-conversion.design.md#substitution-candidates)；不是当前Viewer DTO开放证明。
-  - 专业字段语义依赖：[recipe-substitution-decision-and-conversion.design.md](../../world-runtime/runtime/recipe-substitution-decision-and-conversion.design.md#substitution-model)；不是当前Viewer DTO开放证明。
+  - 专业字段语义依赖：[recipe-substitution-decision-and-conversion.design.md](../../world-runtime/runtime/recipe-substitution-decision-and-conversion.design.md#substitution-candidates)。
+  - 专业字段语义依赖：[recipe-substitution-decision-and-conversion.design.md](../../world-runtime/runtime/recipe-substitution-decision-and-conversion.design.md#substitution-model)。
 
 <a id="t-eco-05-root-sc30-subsettle"></a>
 ### 条款 T-ECO-05 / root-sc30-subsettle
@@ -341,9 +341,9 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 状态：源设计 `已覆盖`；源实现 `未实现`。
 - 角色/条件、字段、动作与状态规范：同帧共用基线条款 [T-ECO-05 / root-sc30-subchoice](#t-eco-05-root-sc30-subchoice)。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/economic-targets/frames/E09-substitution.svg)；`normal_frame`；区域 `rows 4–5 / R2`。
-  - 专业字段语义依赖：[recipe-substitution-decision-and-conversion.design.md](../../world-runtime/runtime/recipe-substitution-decision-and-conversion.design.md#substitution-decision)；不是当前Viewer DTO开放证明。
-  - 专业字段语义依赖：[recipe-substitution-decision-and-conversion.design.md](../../world-runtime/runtime/recipe-substitution-decision-and-conversion.design.md#substitution-conversion)；不是当前Viewer DTO开放证明。
-  - 专业字段语义依赖：[recipe-substitution-decision-and-conversion.design.md](../../world-runtime/runtime/recipe-substitution-decision-and-conversion.design.md#substitution-persistence)；不是当前Viewer DTO开放证明。
+  - 专业字段语义依赖：[recipe-substitution-decision-and-conversion.design.md](../../world-runtime/runtime/recipe-substitution-decision-and-conversion.design.md#substitution-decision)。
+  - 专业字段语义依赖：[recipe-substitution-decision-and-conversion.design.md](../../world-runtime/runtime/recipe-substitution-decision-and-conversion.design.md#substitution-conversion)。
+  - 专业字段语义依赖：[recipe-substitution-decision-and-conversion.design.md](../../world-runtime/runtime/recipe-substitution-decision-and-conversion.design.md#substitution-persistence)。
 
 <a id="t-eco-05-root-sc30-subcause"></a>
 ### 条款 T-ECO-05 / root-sc30-subcause
@@ -351,9 +351,9 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 状态：源设计 `已覆盖`；源实现 `未实现`。
 - 角色/条件、字段、动作与状态规范：同帧共用基线条款 [T-ECO-05 / root-sc30-subchoice](#t-eco-05-root-sc30-subchoice)。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/economic-targets/frames/E09-substitution.svg)；`normal_frame`；区域 `row 3 / R3`。
-  - 专业字段语义依赖：[recipe-substitution-decision-and-conversion.design.md](../../world-runtime/runtime/recipe-substitution-decision-and-conversion.design.md#substitution-causality)；不是当前Viewer DTO开放证明。
-  - 专业字段语义依赖：[recipe-substitution-decision-and-conversion.design.md](../../world-runtime/runtime/recipe-substitution-decision-and-conversion.design.md#substitution-conversion)；不是当前Viewer DTO开放证明。
-  - 专业字段语义依赖：[recipe-substitution-decision-and-conversion.design.md](../../world-runtime/runtime/recipe-substitution-decision-and-conversion.design.md#substitution-persistence)；不是当前Viewer DTO开放证明。
+  - 专业字段语义依赖：[recipe-substitution-decision-and-conversion.design.md](../../world-runtime/runtime/recipe-substitution-decision-and-conversion.design.md#substitution-causality)。
+  - 专业字段语义依赖：[recipe-substitution-decision-and-conversion.design.md](../../world-runtime/runtime/recipe-substitution-decision-and-conversion.design.md#substitution-conversion)。
+  - 专业字段语义依赖：[recipe-substitution-decision-and-conversion.design.md](../../world-runtime/runtime/recipe-substitution-decision-and-conversion.design.md#substitution-persistence)。
 
 <a id="t-eco-06-req-sc31-001"></a>
 ### 条款 T-ECO-06 / req-sc31-001
@@ -371,7 +371,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 状态：源设计 `未核实`；源实现 `未实现`。
 - 角色/条件、字段、动作与状态规范：同帧共用基线条款 [T-ECO-06 / req-sc31-001](#t-eco-06-req-sc31-001)。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/economic-targets/frames/E10-demand-goal.svg)；`normal_frame`；区域 `rows 1–5 / R1–R3`。
-  - 专业字段语义依赖：[gameplay-top-level-design.prd.md](../../game/gameplay/gameplay-top-level-design.prd.md#25-前期工业引导成就闭环)；不是当前Viewer DTO开放证明。
+  - 专业字段语义依赖：[gameplay-top-level-design.prd.md](../../game/gameplay/gameplay-top-level-design.prd.md#25-前期工业引导成就闭环)。
 
 <a id="t-eco-06-req-sc31-003"></a>
 ### 条款 T-ECO-06 / req-sc31-003
@@ -407,7 +407,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 状态：源设计 `未核实`；源实现 `未实现`。
 - 角色/条件、字段、动作与状态规范：同帧共用基线条款 [T-ECO-06 / req-sc31-001](#t-eco-06-req-sc31-001)。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/economic-targets/frames/E10-demand-goal.svg)；`normal_frame`；区域 `rows 1–5 / R1–R3`。
-  - 专业导航/待精确核对：[prd.md](../../testing/prd.md)；不是当前Viewer DTO开放证明。
 
 <a id="t-eco-06-req-sc31-008"></a>
 ### 条款 T-ECO-06 / req-sc31-008
@@ -415,7 +414,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 状态：源设计 `未核实`；源实现 `未实现`。
 - 角色/条件、字段、动作与状态规范：同帧共用基线条款 [T-ECO-06 / req-sc31-001](#t-eco-06-req-sc31-001)。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/economic-targets/frames/E10-demand-goal.svg)；`normal_frame`；区域 `rows 1–5 / R1–R3`。
-  - 专业导航/待精确核对：[prd.md](../../testing/prd.md)；不是当前Viewer DTO开放证明。
 
 <a id="t-eco-06-req-sc31-009"></a>
 ### 条款 T-ECO-06 / req-sc31-009
@@ -426,12 +424,10 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 动作：展开收据链；请求结算（禁用：未核发布能力）。
 - 状态规范：demand_unknown / not_tracked：不是无限需求；accepted：有限承诺，不是 produced；produced/undelivered：目标 remaining 不减少；partial settled：匹配数量一次减少，保留 shortage；satisfied：停止旧计划；surplus 不自动出售；unknown：保留原目标和 receipt，重连不补产。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/economic-targets/frames/E11-cross-region.svg)；`normal_frame`；区域 `rows 1–5 / R1–R3`。
-  - 专业字段语义依赖：[cross-region-delivery-and-escrow-settlement.design.md](../../world-runtime/runtime/cross-region-delivery-and-escrow-settlement.design.md#des-wr-cr-001)；不是当前Viewer DTO开放证明。
-  - 专业字段语义依赖：[cross-region-delivery-and-escrow-settlement.design.md](../../world-runtime/runtime/cross-region-delivery-and-escrow-settlement.design.md#des-wr-cr-002)；不是当前Viewer DTO开放证明。
-  - 专业字段语义依赖：[gameplay-industrial-creation-and-cross-region-market-contract.prd.md](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-04)；不是当前Viewer DTO开放证明。
-  - 专业导航/待精确核对：[industrial-resource-flow-contract.prd.md](../m4/industrial-resource-flow-contract.prd.md)；不是当前Viewer DTO开放证明。
-  - 专业导航/待精确核对：[prd.md](../../p2p/prd.md)；不是当前Viewer DTO开放证明。
-  - 专业导航/待精确核对：[prd.md](../../testing/prd.md)；不是当前Viewer DTO开放证明。
+  - 专业字段语义依赖：[cross-region-delivery-and-escrow-settlement.design.md](../../world-runtime/runtime/cross-region-delivery-and-escrow-settlement.design.md#des-wr-cr-001)。
+  - 专业字段语义依赖：[cross-region-delivery-and-escrow-settlement.design.md](../../world-runtime/runtime/cross-region-delivery-and-escrow-settlement.design.md#des-wr-cr-002)。
+  - 专业字段语义依赖：[gameplay-industrial-creation-and-cross-region-market-contract.prd.md](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-04)。
+  - 专业导航/待精确核对：[industrial-resource-flow-contract.prd.md](../m4/industrial-resource-flow-contract.prd.md)。
 
 <a id="t-eco-07-req-wr-es-001"></a>
 ### 条款 T-ECO-07 / req-wr-es-001
@@ -442,7 +438,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 动作：查看正常市场 q06；申请 / 复核（禁用：权限未核）。
 - 状态规范：normal：进入既有市场 quote；无紧急权力；authorization expired：不新分配；旧在途有限履约；partial allocation + in-transit：两维并列；denied：保留原因与合法复核入口；appeal：不自动改变原结算；stale/unverified：不把缺失 receipt 写成已履行。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/economic-targets/frames/E12-emergency.svg)；`normal_frame`；区域 `authority and quantity table / R1`。
-  - 专业字段语义依赖：[emergency-supply-authorization-and-settlement.design.md](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-001)；不是当前Viewer DTO开放证明。
+  - 专业字段语义依赖：[emergency-supply-authorization-and-settlement.design.md](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-001)。
 
 <a id="t-eco-07-req-wr-es-002"></a>
 ### 条款 T-ECO-07 / req-wr-es-002
@@ -450,8 +446,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 状态：源设计 `已覆盖`；源实现 `未实现`。
 - 角色/条件、字段、动作与状态规范：同帧共用基线条款 [T-ECO-07 / req-wr-es-001](#t-eco-07-req-wr-es-001)。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/economic-targets/frames/E12-emergency.svg)；`normal_frame`；区域 `authority and quantity table / R2`。
-  - 专业字段语义依赖：[emergency-supply-authorization-and-settlement.design.md](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-002)；不是当前Viewer DTO开放证明。
-  - 专业导航/待精确核对：[prd.md](../../testing/prd.md)；不是当前Viewer DTO开放证明。
+  - 专业字段语义依赖：[emergency-supply-authorization-and-settlement.design.md](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-002)。
 
 <a id="t-eco-07-req-wr-es-003"></a>
 ### 条款 T-ECO-07 / req-wr-es-003
@@ -459,8 +454,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 状态：源设计 `已覆盖`；源实现 `未实现`。
 - 角色/条件、字段、动作与状态规范：同帧共用基线条款 [T-ECO-07 / req-wr-es-001](#t-eco-07-req-wr-es-001)。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/economic-targets/frames/E12-emergency.svg)；`normal_frame`；区域 `authority and quantity table / R3`。
-  - 专业字段语义依赖：[emergency-supply-authorization-and-settlement.design.md](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-003)；不是当前Viewer DTO开放证明。
-  - 专业导航/待精确核对：[prd.md](../../p2p/prd.md)；不是当前Viewer DTO开放证明。
+  - 专业字段语义依赖：[emergency-supply-authorization-and-settlement.design.md](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-003)。
 
 <a id="t-eco-07-req-wr-es-004"></a>
 ### 条款 T-ECO-07 / req-wr-es-004
@@ -468,10 +462,8 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 状态：源设计 `已覆盖`；源实现 `部分实现`。
 - 角色/条件、字段、动作与状态规范：同帧共用基线条款 [T-ECO-07 / req-wr-es-001](#t-eco-07-req-wr-es-001)。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/economic-targets/frames/E12-emergency.svg)；`normal_frame`；区域 `authority and quantity table / R3`。
-  - 专业字段语义依赖：[emergency-supply-authorization-and-settlement.design.md](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-004)；不是当前Viewer DTO开放证明。
-  - 专业字段语义依赖：[gameplay-industrial-creation-and-cross-region-market-contract.prd.md](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-05)；不是当前Viewer DTO开放证明。
-  - 专业导航/待精确核对：[prd.md](../../p2p/prd.md)；不是当前Viewer DTO开放证明。
-  - 专业导航/待精确核对：[prd.md](../../testing/prd.md)；不是当前Viewer DTO开放证明。
+  - 专业字段语义依赖：[emergency-supply-authorization-and-settlement.design.md](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-004)。
+  - 专业字段语义依赖：[gameplay-industrial-creation-and-cross-region-market-contract.prd.md](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-05)。
 
 <a id="t-eco-08-req-wr-aos-003"></a>
 ### 条款 T-ECO-08 / req-wr-aos-003
@@ -492,14 +484,14 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 动作：查看原订单（只读目标）；制造确认（禁用：发布能力待核）。
 - 状态规范：制造 pending：保留订单，不重复取得 slot；维护不足：upkeep 责任独立于制造完成；转让资格改变：五门槛 fresh 重评；原绑定 unknown：不确认 owner 变更；机会已使用/失效：历史保留，不再申领；audit hold：同候选补证，不升格 release verdict。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/economic-targets/frames/E13-agent-order.svg)；`normal_frame`；区域 `order ledger`。
-  - 专业字段语义依赖：[agent-industrial-manufacturing.design.md](../../world-runtime/runtime/agent-industrial-manufacturing.design.md#des-agent-mfg-001)；不是当前Viewer DTO开放证明。
-  - 专业字段语义依赖：[agent-industrial-manufacturing.design.md](../../world-runtime/runtime/agent-industrial-manufacturing.design.md#des-agent-mfg-002)；不是当前Viewer DTO开放证明。
-  - 专业字段语义依赖：[agent-industrial-manufacturing.design.md](../../world-runtime/runtime/agent-industrial-manufacturing.design.md#des-agent-mfg-003)；不是当前Viewer DTO开放证明。
-  - 专业字段语义依赖：[agent-industrial-manufacturing.design.md](../../world-runtime/runtime/agent-industrial-manufacturing.design.md#des-agent-mfg-004)；不是当前Viewer DTO开放证明。
-  - 专业字段语义依赖：[agent-industrial-manufacturing.design.md](../../world-runtime/runtime/agent-industrial-manufacturing.design.md#des-agent-mfg-005)；不是当前Viewer DTO开放证明。
-  - 专业字段语义依赖：[agent-industrial-manufacturing.design.md](../../world-runtime/runtime/agent-industrial-manufacturing.design.md#des-agent-mfg-006)；不是当前Viewer DTO开放证明。
-  - 专业字段语义依赖：[agent-industrial-manufacturing.design.md](../../world-runtime/runtime/agent-industrial-manufacturing.design.md#des-agent-mfg-007)；不是当前Viewer DTO开放证明。
-  - 专业字段语义依赖：[gameplay-agent-claim-economy-contract.prd.md](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md#agent-manufacturing-v1)；不是当前Viewer DTO开放证明。
+  - 专业字段语义依赖：[agent-industrial-manufacturing.design.md](../../world-runtime/runtime/agent-industrial-manufacturing.design.md#des-agent-mfg-001)。
+  - 专业字段语义依赖：[agent-industrial-manufacturing.design.md](../../world-runtime/runtime/agent-industrial-manufacturing.design.md#des-agent-mfg-002)。
+  - 专业字段语义依赖：[agent-industrial-manufacturing.design.md](../../world-runtime/runtime/agent-industrial-manufacturing.design.md#des-agent-mfg-003)。
+  - 专业字段语义依赖：[agent-industrial-manufacturing.design.md](../../world-runtime/runtime/agent-industrial-manufacturing.design.md#des-agent-mfg-004)。
+  - 专业字段语义依赖：[agent-industrial-manufacturing.design.md](../../world-runtime/runtime/agent-industrial-manufacturing.design.md#des-agent-mfg-005)。
+  - 专业字段语义依赖：[agent-industrial-manufacturing.design.md](../../world-runtime/runtime/agent-industrial-manufacturing.design.md#des-agent-mfg-006)。
+  - 专业字段语义依赖：[agent-industrial-manufacturing.design.md](../../world-runtime/runtime/agent-industrial-manufacturing.design.md#des-agent-mfg-007)。
+  - 专业字段语义依赖：[gameplay-agent-claim-economy-contract.prd.md](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md#agent-manufacturing-v1)。
 
 <a id="t-eco-08-req-wr-aos-005"></a>
 ### 条款 T-ECO-08 / req-wr-aos-005
@@ -507,8 +499,8 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 状态：源设计 `部分覆盖`；源实现 `未实现`。
 - 角色/条件、字段、动作与状态规范：同帧共用基线条款 [T-ECO-08 / req-wr-aos-003](#t-eco-08-req-wr-aos-003)。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/economic-targets/frames/E14-transfer-audit.svg)；`normal_frame`；区域 `row 1 / R1`。
-  - 专业字段语义依赖：[indirect-control-agency-execution-and-continuation.design.md](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-011)；不是当前Viewer DTO开放证明。
-  - 专业导航/待精确核对：[gameplay-agent-claim-economy-contract.prd.md](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md)；不是当前Viewer DTO开放证明。
+  - 专业字段语义依赖：[indirect-control-agency-execution-and-continuation.design.md](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-011)。
+  - 专业导航/待精确核对：[gameplay-agent-claim-economy-contract.prd.md](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md)。
 
 <a id="t-eco-08-req-wr-mw-003"></a>
 ### 条款 T-ECO-08 / req-wr-mw-003
@@ -516,9 +508,8 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 状态：源设计 `已覆盖`；源实现 `部分实现`。
 - 角色/条件、字段、动作与状态规范：同帧共用基线条款 [T-ECO-08 / req-wr-aos-003](#t-eco-08-req-wr-aos-003)。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/economic-targets/frames/E14-transfer-audit.svg)；`normal_frame`；区域 `row 2 / R2–R3`。
-  - 专业字段语义依赖：[public-levy-authorization-and-settlement.design.md](../../world-runtime/runtime/public-levy-authorization-and-settlement.design.md#levy-read-model)；不是当前Viewer DTO开放证明。
-  - 专业字段语义依赖：[public-levy-authorization-and-settlement.design.md](../../world-runtime/runtime/public-levy-authorization-and-settlement.design.md#levy-expiry-recovery)；不是当前Viewer DTO开放证明。
-  - 专业导航/待精确核对：[prd.md](../../p2p/prd.md)；不是当前Viewer DTO开放证明。
+  - 专业字段语义依赖：[public-levy-authorization-and-settlement.design.md](../../world-runtime/runtime/public-levy-authorization-and-settlement.design.md#levy-read-model)。
+  - 专业字段语义依赖：[public-levy-authorization-and-settlement.design.md](../../world-runtime/runtime/public-levy-authorization-and-settlement.design.md#levy-expiry-recovery)。
 
 <a id="t-eco-08-req-wr-mw-004"></a>
 ### 条款 T-ECO-08 / req-wr-mw-004
@@ -529,9 +520,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 动作：查看责任与历史；转让 / 申领（禁用：合同未闭合）。
 - 状态规范：制造 pending：保留订单，不重复取得 slot；维护不足：upkeep 责任独立于制造完成；转让资格改变：五门槛 fresh 重评；原绑定 unknown：不确认 owner 变更；机会已使用/失效：历史保留，不再申领；audit hold：同候选补证，不升格 release verdict；generic recognition authority revoked/expired: old pending rejected/released/expired; restored permission requires explicit new submission; FI-002 separate。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/economic-targets/frames/E14-transfer-audit.svg)；`normal_frame`；区域 `row 3 / R2–R3`。
-  - 专业导航/待精确核对：[prd.md](../../p2p/prd.md)；不是当前Viewer DTO开放证明。
-  - 专业导航/待精确核对：[prd.md](../../testing/prd.md)；不是当前Viewer DTO开放证明。
-  - 专业字段语义依赖：[gameplay-mature-world-progression-contract.prd.md](../../game/gameplay/gameplay-mature-world-progression-contract.prd.md#prd-game-015-recognition-opportunity)；不是当前Viewer DTO开放证明。
+  - 专业字段语义依赖：[gameplay-mature-world-progression-contract.prd.md](../../game/gameplay/gameplay-mature-world-progression-contract.prd.md#prd-game-015-recognition-opportunity)。
 
 <a id="t-eco-08-req-wr-mw-005"></a>
 ### 条款 T-ECO-08 / req-wr-mw-005
@@ -539,8 +528,6 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 状态：源设计 `未核实`；源实现 `未核实`。
 - 角色/条件、字段、动作与状态规范：同帧共用基线条款 [T-ECO-08 / req-wr-aos-003](#t-eco-08-req-wr-aos-003)。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/economic-targets/frames/E14-transfer-audit.svg)；`normal_frame`；区域 `row 4 / R2–R3`。
-  - 专业导航/待精确核对：[prd.md](../../p2p/prd.md)；不是当前Viewer DTO开放证明。
-  - 专业导航/待精确核对：[prd.md](../../testing/prd.md)；不是当前Viewer DTO开放证明。
 
 
 ### 6.1 规划组导航

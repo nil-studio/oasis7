@@ -38,35 +38,27 @@ runtime/P2P拥有机制；ops拥有同窗口部署事实；QA拥有组合证据�
 
 consensus node_pos拥有泛型attestation/pending/decision与状态adapter；node拥有runtime state、网络gossip/endpoint、复制/execution hook/snapshot接线及NodeError翻译；pos复用同core。依赖node→consensus，consensus内聚DHT/net abstraction，不能反依赖net。
 
+> **下方各 `des-ccg-*` 条款共同运行流程：** 统一遵循 [§5 关键运行流程](#5-关键运行流程) 的有序提案、共识推进与 committed-only 回放边界。
+
 ### des-ccg-core-adapter
 
 唯一types/functions/status adapter；node保留接线与Consensus error、顺序不回退。
-
-node准备精确有序actions→core构造proposal→插入/推进attestations→core产出decision→node按原推进顺序接线。错误统一Consensus reason。proposal→commit→replication携带同envelope/root；回放先校验version/hash/order/root/decode，再由runtime apply committed context；accepted/pending/空batch无效果。
 
 ### des-ccg-dependency
 
 node→consensus单向、DHT/net abstractions内聚且无反向net dependency。
 
-node准备精确有序actions→core构造proposal→插入/推进attestations→core产出decision→node按原推进顺序接线。错误统一Consensus reason。proposal→commit→replication携带同envelope/root；回放先校验version/hash/order/root/decode，再由runtime apply committed context；accepted/pending/空batch无效果。
-
 ### des-ccg-single-core
 
 残留action-root/signature/messages纯逻辑集中；pos复用node_pos，外部API/闭环不回退。
-
-node准备精确有序actions→core构造proposal→插入/推进attestations→core产出decision→node按原推进顺序接线。错误统一Consensus reason。proposal→commit→replication携带同envelope/root；回放先校验version/hash/order/root/decode，再由runtime apply committed context；accepted/pending/空batch无效果。
 
 ### des-ccg-ordered-envelope
 
 envelope hash/root/order/version提交前一致；不丢known runtime payload。
 
-node准备精确有序actions→core构造proposal→插入/推进attestations→core产出decision→node按原推进顺序接线。错误统一Consensus reason。proposal→commit→replication携带同envelope/root；回放先校验version/hash/order/root/decode，再由runtime apply committed context；accepted/pending/空batch无效果。
-
 ### des-ccg-commit-replay
 
 只committed按序回放；accepted/pending/empty batch非世界推进，失效显式拒绝/requeue。
-
-node准备精确有序actions→core构造proposal→插入/推进attestations→core产出decision→node按原推进顺序接线。错误统一Consensus reason。proposal→commit→replication携带同envelope/root；回放先校验version/hash/order/root/decode，再由runtime apply committed context；accepted/pending/空batch无效果。
 
 ## 5. 关键运行流程
 
