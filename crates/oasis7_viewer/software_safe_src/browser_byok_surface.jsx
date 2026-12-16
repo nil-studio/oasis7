@@ -178,6 +178,6 @@ export function BrowserByokSurface(props) {
       </Show>
     </Show>
     <Show when={error()}><p role="alert">{error()}</p></Show>
-    <ModelConnectionPanel locale={props.locale} agentId={props.agentId} canControl={false} managementOnly={true} />
+    <ModelConnectionPanel locale={props.locale} />
   </section>;
 }
