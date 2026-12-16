@@ -19,7 +19,7 @@ use super::{
     VIEWER_AGENT_PROVIDER_TRANSPORT_ENV, VIEWER_AGENT_PROVIDER_URL_ENV, WORLDSIM_PROVIDER_CONTRACT,
     apply_viewer_live_env_overrides, build_game_url, build_viewer_profile_command, parse_host_port,
     parse_options, query_runtime_bound_players, resolve_viewer_static_dir_with_override,
-    viewer_deployment_mode_from_options, viewer_dev_dist_candidates,
+    viewer_dev_dist_candidates,
 };
 use oasis7_agent_api::ProviderExecutionMode;
 use oasis7_client_api::viewer_protocol::{VIEWER_PROTOCOL_VERSION, ViewerRequest, ViewerResponse};

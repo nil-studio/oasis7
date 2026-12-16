@@ -660,7 +660,7 @@ fn wait_until_ready(
     .map_err(|err| {
         format!("web bridge did not become ready at {bridge_host}:{bridge_port}: {err}")
     })?;
-    poll_startup_health(world_child, local_server_child.as_deref_mut())?;
+    poll_startup_health(world_child, local_server_child)?;
 
     Ok(())
 }
