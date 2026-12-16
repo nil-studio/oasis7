@@ -6,8 +6,8 @@ use std::thread;
 
 use super::super::{content_type_for_path, resolve_static_asset_path};
 use super::super::{
-    missing_execution_world_persistence_files, sanitize_index_html_for_embedded_server,
-    sanitize_relative_request_path, start_static_http_server, stop_static_http_server,
+    sanitize_index_html_for_embedded_server, sanitize_relative_request_path,
+    start_static_http_server, stop_static_http_server,
 };
 use super::{DeploymentMode, make_temp_dir};
 use crate::static_http;
@@ -39,26 +39,6 @@ fn sanitize_index_html_for_embedded_server_keeps_non_index_files_unchanged() {
     let body = b"<script>.well-known/trunk/ws</script>";
     let sanitized = sanitize_index_html_for_embedded_server(Path::new("app.js"), body, None);
     assert_eq!(sanitized, body);
-}
-
-#[test]
-fn missing_execution_world_persistence_files_reports_snapshot_and_journal() {
-    let temp_dir = make_temp_dir("execution_world_missing");
-    let missing = missing_execution_world_persistence_files(temp_dir.as_path());
-    assert_eq!(missing.len(), 2);
-    assert!(missing.iter().any(|path| path.ends_with("snapshot.json")));
-    assert!(missing.iter().any(|path| path.ends_with("journal.json")));
-    let _ = fs::remove_dir_all(temp_dir);
-}
-
-#[test]
-fn missing_execution_world_persistence_files_ignores_ready_world_dir() {
-    let temp_dir = make_temp_dir("execution_world_ready");
-    fs::write(temp_dir.join("snapshot.json"), "{}").expect("write snapshot");
-    fs::write(temp_dir.join("journal.json"), "{}").expect("write journal");
-    let missing = missing_execution_world_persistence_files(temp_dir.as_path());
-    assert!(missing.is_empty());
-    let _ = fs::remove_dir_all(temp_dir);
 }
 
 #[test]

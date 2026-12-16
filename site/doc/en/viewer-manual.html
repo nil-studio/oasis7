@@ -58,7 +58,8 @@
       <section id="quickstart" class="section" data-reveal>
         <h2>Local Real LLM Game Test</h2>
         <p>The <a href="https://github.com/nil-studio/oasis7/blob/main/doc/world-simulator/viewer/viewer-manual.manual.md">repository Viewer manual</a> describes the real Provider bridge and Viewer/debug paths. Configure and start an authorized generic bridge separately first. A clean-checkout first run is not yet verified; real calls may incur charges.</p>
-        <pre><code>./scripts/run-launcher-stack.sh --agent-provider-lane local --chain-local-standalone-test</code></pre>
+        <p>First configure an authorized external World Service and its Viewer read credentials.</p>
+        <pre><code>./scripts/run-launcher-stack.sh --agent-provider-lane local --deployment-mode trusted_local_only --allow-trusted-local-playtest</code></pre>
         <p>Local standalone testing is not formal/public testnet access. Inspect <code>GAME_URL</code>, chain state, authority and real model results separately. Page readiness is not gameplay acceptance. Browser BYOK follows the <a href="https://github.com/nil-studio/oasis7/blob/main/doc/product/agents-world-simulation/self-supplied-model-connection.prd.md">BYOK contract</a>.</p>
         <p>Do not treat bare <code>run-viewer-web.sh</code> as the local real provider-backed gameplay startup path; it belongs to the Viewer/debug loop below.</p>
 

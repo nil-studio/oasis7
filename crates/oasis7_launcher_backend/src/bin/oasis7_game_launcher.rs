@@ -1,11 +1,8 @@
 use oasis7_agent_api::ProviderExecutionMode;
-use oasis7_client_api::chain_pos_defaults;
-use oasis7_client_api::default_chain_replication_bootstrap_peers_vec;
 use oasis7_client_api::viewer_protocol::MajorWorldEventVisibilityPermission;
 use oasis7_observability::{
     TRACE_SESSION_ID_ENV, emit_stderr_or_event, init_tracing, resolve_trace_session_id,
 };
-use oasis7_proto::storage_profile::StorageProfile;
 use std::collections::BTreeSet;
 use std::env;
 use std::io::{BufRead, BufReader, BufWriter, Read, Write};
@@ -18,8 +15,6 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tracing::{Level, error, info};
-#[path = "oasis7_game_launcher/chain_command.rs"]
-mod chain_command;
 #[path = "oasis7_game_launcher/cli.rs"]
 mod cli;
 #[path = "oasis7_game_launcher/director_capability.rs"]
@@ -57,11 +52,6 @@ mod url_encoding;
 mod viewer_live_command;
 #[path = "oasis7_game_launcher/viewer_runtime_config.rs"]
 mod viewer_runtime_config;
-#[cfg(test)]
-use chain_command::build_oasis7_chain_runtime_args;
-use chain_command::{
-    missing_execution_world_persistence_files, resolved_chain_execution_world_dir,
-};
 use cli::{
     major_world_event_visibility_as_str, parse_host_port, parse_options, print_help,
     uses_provider_http_transport, viewer_deployment_mode_from_options,
@@ -69,9 +59,8 @@ use cli::{
 use hosted_access::{DEFAULT_DEPLOYMENT_MODE, DeploymentMode};
 use hosted_account_identity::HostedAccountIdentityBroker;
 use hosted_player_session::HostedPlayerSessionIssuer;
-use oasis7_client_api::bootstrap::FORMAL_RELEASE_DEFAULT_WORLD_ID as VIEWER_FORMAL_RELEASE_DEFAULT_WORLD_ID;
 use oasis7_client_api::viewer_protocol::ChainLinkPolicy;
-use runtime_paths::{resolve_oasis7_chain_runtime_binary, resolve_viewer_static_dir};
+use runtime_paths::resolve_viewer_static_dir;
 #[cfg(test)]
 use runtime_paths::{resolve_viewer_static_dir_with_override, viewer_dev_dist_candidates};
 #[cfg(test)]
@@ -95,7 +84,6 @@ const DEFAULT_VIEWER_HOST: &str = "127.0.0.1";
 const DEFAULT_VIEWER_PORT: u16 = 4173;
 const DEFAULT_VIEWER_STATIC_DIR: &str = "web";
 const GAME_STATIC_DIR_ENV: &str = "OASIS7_GAME_STATIC_DIR";
-const OASIS7_CHAIN_RUNTIME_BIN_ENV: &str = "OASIS7_CHAIN_RUNTIME_BIN";
 const BUILTIN_LLM_DECISION_SOURCE: &str = "builtin_llm";
 const PROVIDER_BACKED_DECISION_SOURCE: &str = "provider_backed";
 const PROVIDER_LOOPBACK_HTTP_IMPLEMENTATION: &str = "provider_loopback_http";
@@ -128,13 +116,6 @@ const VIEWER_AGENT_PROVIDER_PROFILE_ENV: &str = "OASIS7_AGENT_PROVIDER_PROFILE";
 const VIEWER_AGENT_EXECUTION_LANE_ENV: &str = "OASIS7_AGENT_EXECUTION_LANE";
 const VIEWER_AGENT_PROVIDER_MODE_ENV: &str = "OASIS7_AGENT_PROVIDER_MODE";
 const DEFAULT_VIEWER_PLAYER_ID: &str = "viewer-player";
-const DEFAULT_CHAIN_STATUS_BIND: &str = "127.0.0.1:5121";
-const DEFAULT_CHAIN_LINK_POLICY: &str = "enforcing";
-const DEFAULT_CHAIN_NODE_ID: &str = "viewer-live-node";
-const DEFAULT_CHAIN_NODE_ROLE: &str = "sequencer";
-const DEFAULT_CHAIN_P2P_USER_MODE: &str = "auto_join";
-const DEFAULT_CHAIN_NETWORK_TIER_MANIFEST: &str = "";
-const DEFAULT_CHAIN_NODE_TICK_MS: u64 = 200;
 const VIEWER_PLAYER_ID_ENV: &str = "OASIS7_VIEWER_PLAYER_ID";
 const VIEWER_AUTH_PUBLIC_KEY_ENV: &str = "OASIS7_VIEWER_AUTH_PUBLIC_KEY";
 const VIEWER_AUTH_PRIVATE_KEY_ENV: &str = "OASIS7_VIEWER_AUTH_PRIVATE_KEY";
@@ -148,23 +129,6 @@ const NODE_PUBLIC_KEY_FIELD: &str = "public_key";
 const TRACE_SESSION_PROCESS_LABEL: &str = "oasis7_game_launcher";
 static TERMINATION_REQUESTED: AtomicBool = AtomicBool::new(false);
 static SIGNAL_HANDLER_INSTALL: OnceLock<Result<(), String>> = OnceLock::new();
-
-fn default_chain_node_id() -> String {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis();
-    format!("{DEFAULT_CHAIN_NODE_ID}-fresh-{}-{now}", process::id())
-}
-
-fn default_chain_world_id(scenario: &str) -> String {
-    let scenario = scenario.trim();
-    if scenario.is_empty() {
-        VIEWER_FORMAL_RELEASE_DEFAULT_WORLD_ID.to_string()
-    } else {
-        format!("live-{scenario}")
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ViewerAuthBootstrap {
@@ -199,43 +163,15 @@ struct CliOptions {
     agent_execution_lane: ProviderExecutionMode,
     open_browser: bool,
     managed_local: bool,
-    chain_enabled: bool,
-    chain_status_bind: String,
-    chain_execution_world_dir: Option<PathBuf>,
-    chain_status_bind_explicit: bool,
-    chain_link_policy: String,
+    disable_managed_local: bool,
+    chain_link_policy: ChainLinkPolicy,
     major_world_event_visibility: MajorWorldEventVisibilityPermission,
-    chain_node_id: String,
-    chain_network_tier_manifest: String,
-    chain_storage_profile: StorageProfile,
+    chain_node_id: Option<String>,
     chain_world_id: Option<String>,
-    chain_node_role: String,
-    chain_p2p_user_mode: String,
-    chain_p2p_accept_public_entry: bool,
-    chain_replication_bootstrap_peers: Vec<String>,
-    provider_bootstrap_authority_paths: Vec<String>,
-    local_test_provider_authority_path: Option<String>,
-    local_test_provider_wasm_path: Option<String>,
-    local_test_provider_metadata_path: Option<String>,
-    local_test_provider_agent_id: String,
-    local_test_provider_owner_binding: String,
-    local_test_provider_finality_block_hash: Option<String>,
-    local_test_provider_session_mode: String,
-    chain_local_standalone_test: bool,
-    chain_node_tick_ms: u64,
-    chain_pos_slot_duration_ms: u64,
-    chain_pos_ticks_per_slot: u64,
-    chain_pos_proposal_tick_phase: u64,
-    chain_pos_adaptive_tick_scheduler_enabled: bool,
-    chain_pos_slot_clock_genesis_unix_ms: Option<i64>,
-    chain_pos_max_past_slot_lag: u64,
-    chain_node_auto_attest_all_validators: bool,
-    chain_node_validators: Vec<String>,
 }
 
 impl Default for CliOptions {
     fn default() -> Self {
-        let pos_defaults = chain_pos_defaults::defaults();
         Self {
             deployment_mode: DEFAULT_DEPLOYMENT_MODE.to_string(),
             allow_trusted_local_playtest: false,
@@ -261,38 +197,11 @@ impl Default for CliOptions {
             agent_execution_lane: ProviderExecutionMode::HeadlessAgent,
             open_browser: true,
             managed_local: false,
-            chain_enabled: true,
-            chain_status_bind: DEFAULT_CHAIN_STATUS_BIND.to_string(),
-            chain_execution_world_dir: None,
-            chain_status_bind_explicit: false,
-            chain_link_policy: DEFAULT_CHAIN_LINK_POLICY.to_string(),
+            disable_managed_local: false,
+            chain_link_policy: ChainLinkPolicy::Enforcing,
             major_world_event_visibility: MajorWorldEventVisibilityPermission::Unknown,
-            chain_node_id: default_chain_node_id(),
-            chain_network_tier_manifest: DEFAULT_CHAIN_NETWORK_TIER_MANIFEST.to_string(),
-            chain_storage_profile: StorageProfile::DevLocal,
+            chain_node_id: None,
             chain_world_id: None,
-            chain_node_role: DEFAULT_CHAIN_NODE_ROLE.to_string(),
-            chain_p2p_user_mode: DEFAULT_CHAIN_P2P_USER_MODE.to_string(),
-            chain_p2p_accept_public_entry: false,
-            chain_replication_bootstrap_peers: default_chain_replication_bootstrap_peers_vec(),
-            provider_bootstrap_authority_paths: Vec::new(),
-            local_test_provider_authority_path: None,
-            local_test_provider_wasm_path: None,
-            local_test_provider_metadata_path: None,
-            local_test_provider_agent_id: "starter-agent-0".to_string(),
-            local_test_provider_owner_binding: "local-test-owner-0".to_string(),
-            local_test_provider_finality_block_hash: None,
-            local_test_provider_session_mode: "hosted_public_join".to_string(),
-            chain_local_standalone_test: false,
-            chain_node_tick_ms: DEFAULT_CHAIN_NODE_TICK_MS,
-            chain_pos_slot_duration_ms: pos_defaults.slot_duration_ms,
-            chain_pos_ticks_per_slot: pos_defaults.ticks_per_slot,
-            chain_pos_proposal_tick_phase: pos_defaults.proposal_tick_phase,
-            chain_pos_adaptive_tick_scheduler_enabled: false,
-            chain_pos_slot_clock_genesis_unix_ms: None,
-            chain_pos_max_past_slot_lag: pos_defaults.max_past_slot_lag,
-            chain_node_auto_attest_all_validators: false,
-            chain_node_validators: Vec::new(),
         }
     }
 }
@@ -350,7 +259,7 @@ fn run_launcher(options: &CliOptions, trace_session_id: &str) -> Result<(), Stri
         live_bind = %options.live_bind,
         web_bind = %options.web_bind,
         deployment_mode = %options.deployment_mode,
-        chain_enabled = options.chain_enabled,
+        managed_local = options.managed_local,
         "starting game launcher"
     );
     if !options.with_llm {
@@ -382,11 +291,6 @@ fn run_launcher(options: &CliOptions, trace_session_id: &str) -> Result<(), Stri
 
     let viewer_static_dir = resolve_viewer_static_dir(options.viewer_static_dir.as_str())?;
     let (mut writer, mut world_child) = local_stack::start(options, trace_session_id)?;
-    let mut effective = options.clone();
-    if matches!(writer, local_stack::Writer::Local(_)) {
-        effective.chain_enabled = false;
-    }
-    let options = &effective;
     let mut server = match start_static_http_server(
         viewer_deployment_mode_from_options(options),
         options.live_bind.as_str(),
@@ -394,11 +298,7 @@ fn run_launcher(options: &CliOptions, trace_session_id: &str) -> Result<(), Stri
         options.viewer_host.as_str(),
         options.viewer_port,
         viewer_static_dir.as_path(),
-        if options.chain_enabled {
-            Some(options.chain_node_id.as_str())
-        } else {
-            None
-        },
+        None,
     ) {
         Ok(server) => server,
         Err(err) => {
@@ -431,9 +331,7 @@ fn run_launcher(options: &CliOptions, trace_session_id: &str) -> Result<(), Stri
         trace_session_id = %trace_session_id,
         game_url = %game_url,
         viewer_live_pid = world_child.id(),
-        chain_runtime_pid = writer.child().map(|child|child.id()),
-        chain_status_bind = %options.chain_status_bind,
-        chain_link_policy = %options.chain_link_policy,
+        local_server_pid = writer.child().map(|child| child.id()),
         viewer_static_dir = %viewer_static_dir.display(),
         "launcher stack is ready"
     );
@@ -445,15 +343,6 @@ fn run_launcher(options: &CliOptions, trace_session_id: &str) -> Result<(), Stri
         println!("- viewer bridge pid: {}", world_child.id());
     } else {
         println!("- oasis7_local_server viewer pid: {}", world_child.id());
-        if let local_stack::Writer::Chain(chain_child) = &writer {
-            println!("- oasis7_chain_runtime pid: {}", chain_child.id());
-            println!(
-                "- chain status: http://{}/v1/chain/status",
-                options.chain_status_bind
-            );
-        } else {
-            println!("- oasis7_chain_runtime: disabled");
-        }
     }
     println!("- web static root: {}", viewer_static_dir.display());
     println!("Press Ctrl+C to stop.");
@@ -475,8 +364,7 @@ fn run_launcher(options: &CliOptions, trace_session_id: &str) -> Result<(), Stri
         );
     }
 
-    let monitor_result =
-        monitor_world_chain_and_server(&mut world_child, writer.child(), &mut server);
+    let monitor_result = monitor_launcher_stack(&mut world_child, writer.child(), &mut server);
     stop_static_http_server(&mut server);
     terminate_child(&mut world_child);
     monitor_result
@@ -510,22 +398,6 @@ fn spawn_viewer_profile(
     command.spawn().map_err(|err| {
         format!(
             "failed to start oasis7_local_server viewer from `{}`: {err}",
-            path.display()
-        )
-    })
-}
-
-fn spawn_oasis7_chain_runtime(
-    path: &Path,
-    options: &CliOptions,
-    trace_session_id: &str,
-) -> Result<Child, String> {
-    let mut command = Command::new(path);
-    command.args(chain_command::prepare_oasis7_chain_runtime_args(options)?);
-    command.env(TRACE_SESSION_ID_ENV, trace_session_id);
-    command.spawn().map_err(|err| {
-        format!(
-            "failed to start oasis7_chain_runtime from `{}`: {err}",
             path.display()
         )
     })
@@ -757,25 +629,25 @@ fn resolve_required_toml_string(
 fn wait_until_ready(
     options: &CliOptions,
     world_child: &mut Child,
-    mut chain_child: Option<&mut Child>,
+    mut local_server_child: Option<&mut Child>,
 ) -> Result<(), String> {
     let (viewer_host, viewer_port) = normalize_http_target(
         options.viewer_host.as_str(),
         options.viewer_port,
         "viewer host/port",
     )?;
-    poll_startup_health(world_child, chain_child.as_deref_mut())?;
+    poll_startup_health(world_child, local_server_child.as_deref_mut())?;
     wait_for_http_ready(
         viewer_host.as_str(),
         viewer_port,
         Duration::from_secs(30),
         world_child,
-        chain_child.as_deref_mut(),
+        local_server_child.as_deref_mut(),
     )
     .map_err(|err| {
         format!("viewer HTTP did not become ready at {viewer_host}:{viewer_port}: {err}")
     })?;
-    poll_startup_health(world_child, chain_child.as_deref_mut())?;
+    poll_startup_health(world_child, local_server_child.as_deref_mut())?;
 
     let (bridge_host, bridge_port) = parse_host_port(options.web_bind.as_str(), "--web-bind")?;
     wait_for_tcp_ready(
@@ -783,74 +655,19 @@ fn wait_until_ready(
         bridge_port,
         Duration::from_secs(60),
         world_child,
-        chain_child.as_deref_mut(),
+        local_server_child.as_deref_mut(),
     )
     .map_err(|err| {
         format!("web bridge did not become ready at {bridge_host}:{bridge_port}: {err}")
     })?;
-    poll_startup_health(world_child, chain_child.as_deref_mut())?;
+    poll_startup_health(world_child, local_server_child)?;
 
-    if options.chain_enabled {
-        let (chain_status_host, chain_status_port) =
-            parse_host_port(options.chain_status_bind.as_str(), "--chain-status-bind")?;
-        let chain_status_host = normalize_bind_host_for_local_access(chain_status_host.as_str());
-        wait_for_http_ready(
-            chain_status_host.as_str(),
-            chain_status_port,
-            Duration::from_secs(30),
-            world_child,
-            chain_child.as_deref_mut(),
-        )
-        .map_err(|err| {
-            format!(
-                "chain status HTTP did not become ready at {}:{}: {}",
-                chain_status_host, chain_status_port, err
-            )
-        })?;
-        poll_startup_health(world_child, chain_child.as_deref_mut())?;
-        let execution_world_dir = resolved_chain_execution_world_dir(options);
-        wait_for_chain_execution_world_ready(
-            Path::new(execution_world_dir.as_str()),
-            Duration::from_secs(30),
-            world_child,
-            chain_child,
-        )?;
-    }
     Ok(())
 }
 
-fn wait_for_chain_execution_world_ready(
-    execution_world_dir: &Path,
-    timeout: Duration,
+fn monitor_launcher_stack(
     world_child: &mut Child,
-    mut chain_child: Option<&mut Child>,
-) -> Result<(), String> {
-    let deadline = Instant::now() + timeout;
-    loop {
-        poll_startup_health(world_child, chain_child.as_deref_mut())?;
-        let missing = missing_execution_world_persistence_files(execution_world_dir);
-        if missing.is_empty() {
-            return Ok(());
-        }
-        if Instant::now() >= deadline {
-            let missing_list = missing
-                .iter()
-                .map(|path| path.display().to_string())
-                .collect::<Vec<_>>()
-                .join(", ");
-            return Err(format!(
-                "execution world persistence did not become ready under {} before timeout; missing: {}",
-                execution_world_dir.display(),
-                missing_list
-            ));
-        }
-        thread::sleep(Duration::from_millis(200));
-    }
-}
-
-fn monitor_world_chain_and_server(
-    world_child: &mut Child,
-    mut chain_child: Option<&mut Child>,
+    mut local_server_child: Option<&mut Child>,
     server: &mut StaticHttpServer,
 ) -> Result<(), String> {
     loop {
@@ -863,13 +680,13 @@ fn monitor_world_chain_and_server(
         {
             return Err(format!("viewer child exited unexpectedly: {status}"));
         }
-        if let Some(chain_child) = chain_child.as_deref_mut()
-            && let Some(status) = chain_child
+        if let Some(local_server_child) = local_server_child.as_deref_mut()
+            && let Some(status) = local_server_child
                 .try_wait()
-                .map_err(|err| format!("failed to query oasis7_chain_runtime status: {err}"))?
+                .map_err(|err| format!("failed to query managed local server status: {err}"))?
         {
             return Err(format!(
-                "oasis7_chain_runtime exited unexpectedly: {status}"
+                "managed local server exited unexpectedly: {status}"
             ));
         }
 
@@ -922,20 +739,20 @@ fn wait_for_tcp_ready(
     port: u16,
     timeout: Duration,
     world_child: &mut Child,
-    mut chain_child: Option<&mut Child>,
+    mut local_server_child: Option<&mut Child>,
 ) -> Result<(), String> {
     let deadline = Instant::now() + timeout;
     while Instant::now() < deadline {
-        poll_startup_health(world_child, chain_child.as_deref_mut())?;
+        poll_startup_health(world_child, local_server_child.as_deref_mut())?;
         match TcpStream::connect((host, port)) {
             Ok(_) => {
-                poll_startup_health(world_child, chain_child.as_deref_mut())?;
+                poll_startup_health(world_child, local_server_child.as_deref_mut())?;
                 return Ok(());
             }
             Err(_) => thread::sleep(Duration::from_millis(200)),
         }
     }
-    poll_startup_health(world_child, chain_child)?;
+    poll_startup_health(world_child, local_server_child)?;
     Err(format!("timeout after {}s", timeout.as_secs()))
 }
 
@@ -944,13 +761,13 @@ fn wait_for_http_ready(
     port: u16,
     timeout: Duration,
     world_child: &mut Child,
-    mut chain_child: Option<&mut Child>,
+    mut local_server_child: Option<&mut Child>,
 ) -> Result<(), String> {
     let deadline = Instant::now() + timeout;
     let request = format!("GET / HTTP/1.1\r\nHost: {host}:{port}\r\nConnection: close\r\n\r\n");
 
     while Instant::now() < deadline {
-        poll_startup_health(world_child, chain_child.as_deref_mut())?;
+        poll_startup_health(world_child, local_server_child.as_deref_mut())?;
         if let Ok(mut stream) = TcpStream::connect((host, port)) {
             let _ = stream.write_all(request.as_bytes());
             let mut buf = [0u8; 256];
@@ -959,7 +776,7 @@ fn wait_for_http_ready(
                 Ok(bytes) => {
                     let response = String::from_utf8_lossy(&buf[..bytes]);
                     if response.starts_with("HTTP/") {
-                        poll_startup_health(world_child, chain_child.as_deref_mut())?;
+                        poll_startup_health(world_child, local_server_child.as_deref_mut())?;
                         return Ok(());
                     }
                 }
@@ -969,13 +786,13 @@ fn wait_for_http_ready(
         thread::sleep(Duration::from_millis(200));
     }
 
-    poll_startup_health(world_child, chain_child)?;
+    poll_startup_health(world_child, local_server_child)?;
     Err(format!("timeout after {}s", timeout.as_secs()))
 }
 
 fn poll_startup_health(
     world_child: &mut Child,
-    chain_child: Option<&mut Child>,
+    local_server_child: Option<&mut Child>,
 ) -> Result<(), String> {
     if TERMINATION_REQUESTED.load(Ordering::SeqCst) {
         return Err("termination requested".to_string());
@@ -986,13 +803,13 @@ fn poll_startup_health(
     {
         return Err(format!("viewer child exited during startup: {status}"));
     }
-    if let Some(chain_child) = chain_child
-        && let Some(status) = chain_child.try_wait().map_err(|err| {
-            format!("failed to query oasis7_chain_runtime status during startup: {err}")
+    if let Some(local_server_child) = local_server_child
+        && let Some(status) = local_server_child.try_wait().map_err(|err| {
+            format!("failed to query managed local server status during startup: {err}")
         })?
     {
         return Err(format!(
-            "oasis7_chain_runtime exited during startup: {status}"
+            "managed local server exited during startup: {status}"
         ));
     }
     Ok(())

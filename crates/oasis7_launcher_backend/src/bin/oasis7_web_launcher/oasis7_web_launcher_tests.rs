@@ -269,6 +269,21 @@ fn parse_chain_replication_bootstrap_peers_rejects_non_multiaddr_text() {
 }
 
 #[test]
+fn external_launcher_rejects_a_local_scenario_override() {
+    let config = LauncherConfig {
+        deployment_mode: "hosted_public_join".to_string(),
+        viewer_static_dir: ".".to_string(),
+        scenario: "sandbox".to_string(),
+        ..LauncherConfig::default()
+    };
+    assert!(
+        build_launcher_args(&config)
+            .unwrap_err()
+            .contains("--scenario")
+    );
+}
+
+#[test]
 fn build_launcher_args_includes_chain_disable_when_off() {
     let config = LauncherConfig {
         deployment_mode: "hosted_public_join".to_string(),

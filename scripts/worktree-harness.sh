@@ -518,7 +518,6 @@ case "$action" in
     viewer_port=$(json_get "$ports_json" viewer_port)
     web_bind=$(json_get "$ports_json" web_bind)
     live_bind=$(json_get "$ports_json" live_bind)
-    chain_status_bind=$(json_get "$ports_json" chain_status_bind)
     PORT_RESERVATION_TOKEN=$(json_get "$ports_json" reservation_token)
     STARTUP_DEADLINE_MS=$(( $(wh_clock_ms) + STARTUP_TIMEOUT * 1000 ))
 
@@ -531,7 +530,6 @@ case "$action" in
       "$viewer_port" \
       "$web_bind" \
       "$live_bind" \
-      "$chain_status_bind" \
       "$BUNDLE_DIR" \
       "$RUNTIME_DIR" \
       "$ARTIFACT_DIR" \
@@ -554,25 +552,24 @@ payload = {
     "viewer_port": int(sys.argv[6]),
     "web_bind": sys.argv[7],
     "live_bind": sys.argv[8],
-    "chain_status_bind": sys.argv[9],
-    "bundle_dir": sys.argv[10],
-    "runtime_dir": sys.argv[11],
-    "artifact_dir": sys.argv[12],
-    "browser_dir": sys.argv[13],
-    "browser_session": sys.argv[14],
-    "startup_log": sys.argv[15],
-    "startup_timeout_secs": int(sys.argv[16]),
-    "startup_deadline_epoch_ms": int(sys.argv[17]),
+    "bundle_dir": sys.argv[9],
+    "runtime_dir": sys.argv[10],
+    "artifact_dir": sys.argv[11],
+    "browser_dir": sys.argv[12],
+    "browser_session": sys.argv[13],
+    "startup_log": sys.argv[14],
+    "startup_timeout_secs": int(sys.argv[15]),
+    "startup_deadline_epoch_ms": int(sys.argv[16]),
     "phase": "preparing",
-    "phase_started_epoch_ms": int(sys.argv[17]) - int(sys.argv[16]) * 1000,
-    "phase_deadline_epoch_ms": int(sys.argv[17]),
+    "phase_started_epoch_ms": int(sys.argv[16]) - int(sys.argv[15]) * 1000,
+    "phase_deadline_epoch_ms": int(sys.argv[16]),
     "progress": {
         "phase": "preparing",
         "message": "resolving worktree ports",
-        "updated_epoch_ms": int(sys.argv[17]) - int(sys.argv[16]) * 1000,
+        "updated_epoch_ms": int(sys.argv[16]) - int(sys.argv[15]) * 1000,
     },
-    "port_reservation_token": sys.argv[18],
-    "port_reservation_file": sys.argv[19],
+    "port_reservation_token": sys.argv[17],
+    "port_reservation_file": sys.argv[18],
 }
 print(json.dumps(payload, ensure_ascii=False))
 PY
@@ -604,8 +601,6 @@ PY
       --viewer-port "$viewer_port"
       --web-bind "$web_bind"
       --live-bind "$live_bind"
-      --chain-node-id "$WORKTREE_ID"
-      --chain-status-bind "$chain_status_bind"
       --output-dir "$RUNTIME_DIR"
       --run-id "$WORKTREE_ID"
       --meta-file "$META_FILE"

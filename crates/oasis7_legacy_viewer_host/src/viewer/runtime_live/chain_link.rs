@@ -1,3 +1,4 @@
+#[cfg(test)]
 #[path = "chain_link_observer.rs"]
 mod observer;
 #[path = "chain_link_snapshot_prime.rs"]
@@ -6,44 +7,34 @@ use super::authoritative::compute_runtime_snapshot_hash;
 pub(super) use super::world_service_link::PreparedWorldServiceSubmission;
 use super::world_service_link::prepare_world_service_update;
 use super::*;
+#[cfg(test)]
 pub(super) use observer::ObserverLoader;
+#[cfg(test)]
 use observer::request_observer_update;
 
-use super::super::protocol::{CollectDataCommand, GameplayActionError, GameplayActionRequest};
 use crate::runtime::{CognitionProvisioningRequestV1, WorldEvent as RuntimeWorldEvent};
 use crate::simulator::RuntimeBindingV1;
 use crate::world_service::verified_view::VerifiedWorldView;
 use std::collections::BTreeSet;
+#[cfg(test)]
 use std::net::ToSocketAddrs;
 
-const CHAIN_GAMEPLAY_SUBMIT_PATH: &str = "/v1/chain/gameplay/submit";
+#[cfg(test)]
 const CHAIN_LINK_TIMEOUT_MS: u64 = 1_500;
+#[cfg(test)]
 const MAX_CHAIN_LINK_HTTP_RESPONSE_BYTES: usize = 1_048_576;
 
+#[cfg(test)]
 #[derive(Debug, serde::Deserialize)]
 struct ChainStatusSyncSnapshot {
     consensus: ChainStatusConsensusSnapshot,
     release_security_policy: ReleaseSecurityPolicy,
 }
 
+#[cfg(test)]
 #[derive(Debug, serde::Deserialize)]
 struct ChainStatusConsensusSnapshot {
     committed_height: u64,
-}
-
-#[derive(Debug, Clone, serde::Deserialize)]
-pub(super) struct ChainGameplaySubmitResponse {
-    ok: bool,
-    #[serde(default)]
-    pub(super) action_id: Option<u64>,
-    #[serde(default)]
-    pub(super) consensus_action_payload_hash: Option<String>,
-    #[serde(default)]
-    submitted_at_unix_ms: Option<i64>,
-    #[serde(default)]
-    error_code: Option<String>,
-    #[serde(default)]
-    error: Option<String>,
 }
 
 pub(super) struct PreparedChainLinkedRuntimeUpdate {
@@ -53,7 +44,9 @@ pub(super) struct PreparedChainLinkedRuntimeUpdate {
     pub(super) service_events: Option<Vec<RuntimeWorldEvent>>,
     pub(super) intent_results:
         Vec<oasis7_client_api::world_service::IntentResponse<serde_json::Value>>,
+    #[cfg(test)]
     pub(super) source: (Option<String>, Option<PathBuf>),
+    #[cfg(test)]
     pub(super) source_epoch: u64,
 }
 
@@ -255,6 +248,7 @@ fn verify_provider_backed_bootstrap_authorities(
     Ok(())
 }
 
+#[cfg(test)]
 fn session_requests_runtime_feedback(session: &RuntimeLiveSession) -> bool {
     !session.uses_default_subscription()
 }
@@ -278,37 +272,37 @@ impl ViewerRuntimeLiveServer {
             }
             return Ok(dispatch.advanced);
         }
-        let Some(_chain_status_bind) = self
+        #[cfg(test)]
+        if self
             .config
             .chain_status_bind
             .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-        else {
-            return Ok(false);
-        };
-
-        let prepared = match request_observer_update(&self.chain_observer_loader, &self.config) {
-            Ok(Some(prepared)) => prepared,
-            Ok(None) => return Ok(false),
-            Err(err) => {
-                if self
-                    .config
-                    .chain_link_policy
-                    .records_player_facing_chain_failures()
-                    && session_requests_runtime_feedback(session)
-                {
-                    self.record_chain_sync_failure(&err);
+            .is_some_and(|bind| !bind.trim().is_empty())
+        {
+            let prepared = match request_observer_update(&self.chain_observer_loader, &self.config)
+            {
+                Ok(Some(prepared)) => prepared,
+                Ok(None) => return Ok(false),
+                Err(err) => {
+                    if self
+                        .config
+                        .chain_link_policy
+                        .records_player_facing_chain_failures()
+                        && session_requests_runtime_feedback(session)
+                    {
+                        self.record_chain_sync_failure(&err);
+                    }
+                    return Err(err);
                 }
-                return Err(err);
+            };
+            self.clear_chain_sync_failure_feedback();
+            let dispatch = self.apply_chain_linked_runtime_update(prepared, session)?;
+            for response in dispatch.responses {
+                send_response(writer, &response)?;
             }
-        };
-        self.clear_chain_sync_failure_feedback();
-        let dispatch = self.apply_chain_linked_runtime_update(prepared, session)?;
-        for response in dispatch.responses {
-            send_response(writer, &response)?;
+            return Ok(dispatch.advanced);
         }
-        Ok(dispatch.advanced)
+        Ok(false)
     }
 
     pub(super) fn sync_chain_linked_runtime_minimized_lock(
@@ -336,54 +330,62 @@ impl ViewerRuntimeLiveServer {
             }
             return Ok(dispatch.advanced);
         }
-        let (loader, config) = {
-            let server = lock_shared_server(shared)?;
-            (server.chain_observer_loader.clone(), server.config.clone())
-        };
-        let (chain_status_bind, records_player_facing_chain_failures) = {
-            let server = lock_shared_server(shared)?;
-            let chain_status_bind = server
-                .config
-                .chain_status_bind
-                .as_deref()
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(str::to_string);
-            (
-                chain_status_bind,
-                server
+        #[cfg(test)]
+        if lock_shared_server(shared)?
+            .config
+            .chain_status_bind
+            .is_some()
+        {
+            let (loader, config) = {
+                let server = lock_shared_server(shared)?;
+                (server.chain_observer_loader.clone(), server.config.clone())
+            };
+            let (chain_status_bind, records_player_facing_chain_failures) = {
+                let server = lock_shared_server(shared)?;
+                let chain_status_bind = server
                     .config
-                    .chain_link_policy
-                    .records_player_facing_chain_failures(),
-            )
-        };
-        let Some(_chain_status_bind) = chain_status_bind else {
-            return Ok(false);
-        };
+                    .chain_status_bind
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_string);
+                (
+                    chain_status_bind,
+                    server
+                        .config
+                        .chain_link_policy
+                        .records_player_facing_chain_failures(),
+                )
+            };
+            let Some(_chain_status_bind) = chain_status_bind else {
+                return Ok(false);
+            };
 
-        let prepared = match request_observer_update(&loader, &config) {
-            Ok(Some(prepared)) => prepared,
-            Ok(None) => return Ok(false),
-            Err(err) => {
-                if records_player_facing_chain_failures
-                    && session_requests_runtime_feedback(session)
-                {
-                    let mut server = lock_shared_server(shared)?;
-                    server.record_chain_sync_failure(&err);
+            let prepared = match request_observer_update(&loader, &config) {
+                Ok(Some(prepared)) => prepared,
+                Ok(None) => return Ok(false),
+                Err(err) => {
+                    if records_player_facing_chain_failures
+                        && session_requests_runtime_feedback(session)
+                    {
+                        let mut server = lock_shared_server(shared)?;
+                        server.record_chain_sync_failure(&err);
+                    }
+                    return Err(err);
                 }
-                return Err(err);
+            };
+            let dispatch = {
+                let mut server = lock_shared_server(shared)?;
+                server.clear_chain_sync_failure_feedback();
+                server.apply_chain_linked_runtime_update(prepared, session)?
+            };
+            for response in dispatch.responses {
+                send_response(writer, &response)?;
             }
-        };
-        let dispatch = {
-            let mut server = lock_shared_server(shared)?;
-            server.clear_chain_sync_failure_feedback();
-            server.apply_chain_linked_runtime_update(prepared, session)?
-        };
-        for response in dispatch.responses {
-            send_response(writer, &response)?;
-        }
 
-        Ok(dispatch.advanced)
+            return Ok(dispatch.advanced);
+        }
+        Ok(false)
     }
 
     pub(super) fn apply_chain_linked_runtime_update(
@@ -391,6 +393,13 @@ impl ViewerRuntimeLiveServer {
         mut prepared: PreparedChainLinkedRuntimeUpdate,
         session: &mut RuntimeLiveSession,
     ) -> Result<ChainLinkedRuntimeDispatch, ViewerRuntimeLiveServerError> {
+        if !cfg!(test) && prepared.verified_view.is_none() {
+            return Ok(ChainLinkedRuntimeDispatch {
+                advanced: false,
+                responses: Vec::new(),
+            });
+        }
+        #[cfg(test)]
         if prepared.verified_view.is_none() {
             let active_epoch = self
                 .chain_observer_loader
@@ -758,77 +767,6 @@ fn runtime_event_era_at(
     era
 }
 
-pub(super) fn submit_chain_linked_gameplay_action(
-    chain_submit_bind: &str,
-    request: &GameplayActionRequest,
-) -> Result<ChainGameplaySubmitResponse, GameplayActionError> {
-    let response =
-        post_chain_linked_gameplay_action(chain_submit_bind, request).map_err(|err| {
-            gameplay_chain_submit_error(
-                request,
-                "chain_submit_unavailable",
-                format!("chain gameplay submit transport failed: {err:?}"),
-            )
-        })?;
-
-    if !response.ok {
-        return Err(gameplay_chain_submit_error(
-            request,
-            response
-                .error_code
-                .clone()
-                .unwrap_or_else(|| "chain_submit_failed".to_string()),
-            response
-                .error
-                .clone()
-                .unwrap_or_else(|| "chain gameplay submit was rejected".to_string()),
-        ));
-    }
-
-    if response.action_id.is_none() {
-        return Err(gameplay_chain_submit_error(
-            request,
-            "chain_submit_failed",
-            "chain gameplay submit succeeded without consensus action id",
-        ));
-    }
-
-    let _ = response.submitted_at_unix_ms;
-    Ok(response)
-}
-
-pub(super) fn submit_chain_linked_collect_data(
-    chain_submit_bind: &str,
-    command: &CollectDataCommand,
-) -> Result<ChainGameplaySubmitResponse, GameplayActionError> {
-    let response = post_chain_linked_submit_payload(chain_submit_bind, command).map_err(|err| {
-        collect_data_chain_submit_error(
-            "chain_submit_unavailable",
-            format!("chain collect_data submit transport failed: {err:?}"),
-        )
-    })?;
-    if !response.ok {
-        return Err(collect_data_chain_submit_error(
-            response
-                .error_code
-                .clone()
-                .unwrap_or_else(|| "chain_submit_failed".to_string()),
-            response
-                .error
-                .clone()
-                .unwrap_or_else(|| "chain collect_data submit was rejected".to_string()),
-        ));
-    }
-    if response.action_id.is_none() {
-        return Err(collect_data_chain_submit_error(
-            "chain_submit_failed",
-            "chain collect_data submit succeeded without consensus action id",
-        ));
-    }
-    let _ = response.submitted_at_unix_ms;
-    Ok(response)
-}
-
 fn chain_runtime_authority_matches(
     current: &RuntimeBindingV1,
     prepared: &RuntimeBindingV1,
@@ -851,6 +789,7 @@ fn chain_linked_runtime_has_playable_state(world: &RuntimeWorld) -> bool {
     !state.agents.is_empty() || !state.resources.is_empty() || !state.factories.is_empty()
 }
 
+#[cfg(test)]
 fn fetch_chain_status_snapshot(
     chain_status_bind: &str,
 ) -> Result<ChainStatusSyncSnapshot, ViewerRuntimeLiveServerError> {
@@ -876,43 +815,7 @@ fn fetch_chain_status_snapshot(
     Ok(payload)
 }
 
-fn post_chain_linked_gameplay_action(
-    chain_submit_bind: &str,
-    request: &GameplayActionRequest,
-) -> Result<ChainGameplaySubmitResponse, ViewerRuntimeLiveServerError> {
-    post_chain_linked_submit_payload(chain_submit_bind, request)
-}
-
-fn post_chain_linked_submit_payload(
-    chain_submit_bind: &str,
-    payload: &impl serde::Serialize,
-) -> Result<ChainGameplaySubmitResponse, ViewerRuntimeLiveServerError> {
-    let mut stream = connect_chain_status_stream(
-        chain_submit_bind,
-        Duration::from_millis(CHAIN_LINK_TIMEOUT_MS),
-    )?;
-    let payload = serde_json::to_vec(payload)
-        .map_err(|err| ViewerRuntimeLiveServerError::Serde(err.to_string()))?;
-    let request_head = format!(
-        "POST {CHAIN_GAMEPLAY_SUBMIT_PATH} HTTP/1.1\r\nHost: {chain_submit_bind}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-        payload.len()
-    );
-    stream.write_all(request_head.as_bytes())?;
-    stream.write_all(payload.as_slice())?;
-    stream.flush()?;
-
-    let response = read_chain_link_http_response(&mut stream)?;
-    let (status_code, body) = parse_http_response(response.as_slice(), "chain gameplay submit")?;
-    let payload = serde_json::from_slice::<ChainGameplaySubmitResponse>(body)
-        .map_err(|err| ViewerRuntimeLiveServerError::Serde(err.to_string()))?;
-    if !(200..=299).contains(&status_code) && payload.ok {
-        return Err(ViewerRuntimeLiveServerError::Serde(format!(
-            "chain gameplay submit returned HTTP {status_code} with invalid success payload"
-        )));
-    }
-    Ok(payload)
-}
-
+#[cfg(test)]
 fn connect_chain_status_stream(
     chain_status_bind: &str,
     timeout: Duration,
@@ -947,6 +850,7 @@ fn connect_chain_status_stream(
     Ok(stream)
 }
 
+#[cfg(test)]
 fn parse_http_response<'a>(
     response: &'a [u8],
     label: &str,
@@ -971,6 +875,7 @@ fn parse_http_response<'a>(
     Ok((status_code, &response[(body_start + 4)..]))
 }
 
+#[cfg(test)]
 fn read_chain_link_http_response(
     stream: &mut TcpStream,
 ) -> Result<Vec<u8>, ViewerRuntimeLiveServerError> {
@@ -1008,6 +913,7 @@ fn read_chain_link_http_response(
     }
 }
 
+#[cfg(test)]
 pub(super) fn chain_link_http_response_is_complete(
     response: &[u8],
 ) -> Result<bool, ViewerRuntimeLiveServerError> {
@@ -1036,6 +942,7 @@ pub(super) fn chain_link_http_response_is_complete(
     Ok(response.len() >= expected)
 }
 
+#[cfg(test)]
 pub(super) fn chain_link_http_content_length(
     header: &str,
 ) -> Result<Option<usize>, ViewerRuntimeLiveServerError> {
@@ -1053,31 +960,6 @@ pub(super) fn chain_link_http_content_length(
         }
     }
     Ok(None)
-}
-
-fn gameplay_chain_submit_error(
-    request: &GameplayActionRequest,
-    code: impl Into<String>,
-    message: impl Into<String>,
-) -> GameplayActionError {
-    GameplayActionError {
-        code: code.into(),
-        message: message.into(),
-        action_id: Some(request.action_id.clone()),
-        target_agent_id: Some(request.target_agent_id.clone()),
-    }
-}
-
-fn collect_data_chain_submit_error(
-    code: impl Into<String>,
-    message: impl Into<String>,
-) -> GameplayActionError {
-    GameplayActionError {
-        code: code.into(),
-        message: message.into(),
-        action_id: Some("collect_data".to_string()),
-        target_agent_id: None,
-    }
 }
 
 #[cfg(test)]

@@ -111,6 +111,16 @@ impl ViewerRuntimeLiveServer {
                 message: Some("received by world service; await committed outcome".into()),
             }));
         }
+        if self.config.chain_status_bind.is_some()
+            && matches!(&command, CollectDataCommand::Submit { .. })
+        {
+            return Err(GameplayActionError {
+                code: "world_service_required".into(),
+                message: "chain-linked data collection requires authenticated World Service".into(),
+                action_id: Some("collect_data".into()),
+                target_agent_id: None,
+            });
+        }
         let (verified, collector_agent_id) = self.authorize_collect_data(&command)?;
         let request = match &command {
             CollectDataCommand::Preflight { request } | CollectDataCommand::Submit { request } => {
@@ -164,50 +174,6 @@ impl ViewerRuntimeLiveServer {
                         runtime_action_id,
                         accepted_at_tick: self.world.state().time,
                         message: Some("received by world service; await committed outcome".into()),
-                    }));
-                }
-                if let Some(chain_status_bind) = self
-                    .config
-                    .chain_status_bind
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                {
-                    let chain_submit_bind = self
-                        .config
-                        .chain_submit_bind
-                        .as_deref()
-                        .map(str::trim)
-                        .filter(|value| !value.is_empty())
-                        .unwrap_or(chain_status_bind)
-                        .to_string();
-                    let submitted = chain_link::submit_chain_linked_collect_data(
-                        chain_submit_bind.as_str(),
-                        &command,
-                    )?;
-                    let runtime_action_id = submitted.action_id.expect(
-                        "chain collect_data submit must include action_id after ok=true validation",
-                    );
-                    self.runtime_action_players
-                        .insert(runtime_action_id, verified.player_id.clone());
-                    self.set_collect_data_submission_feedback(
-                        &verified,
-                        &collector_agent_id,
-                        runtime_action_id,
-                        "submitted",
-                    );
-                    return Ok(CollectDataResult::Submit(GameplayActionAck {
-                        submission_status: None,
-                        consensus_action_payload_hash: submitted.consensus_action_payload_hash,
-                        action_id: "collect_data".to_string(),
-                        target_agent_id: collector_agent_id,
-                        player_id: verified.player_id,
-                        runtime_action_id,
-                        accepted_at_tick: self.world.state().time,
-                        message: Some(
-                            "submitted data collection to chain runtime; wait for committed world sync"
-                                .to_string(),
-                        ),
                     }));
                 }
                 let runtime_action_id = self.world.submit_action(RuntimeAction::CollectData {

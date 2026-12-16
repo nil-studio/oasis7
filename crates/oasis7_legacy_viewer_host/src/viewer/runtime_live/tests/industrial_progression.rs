@@ -1025,13 +1025,11 @@ fn legacy_operator_observer_rejects_gameplay_model_initialization() {
         .expect("persist initial execution world");
 
     let chain_status = TestChainStatusServer::start(execution_world_dir.clone());
-    let chain_submit = TestChainStatusServer::start(execution_world_dir.clone());
     let mut server = ViewerRuntimeLiveServer::new(
         ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
             .with_decision_mode(ViewerLiveDecisionMode::Llm)
             .with_chain_status_bind(chain_status.addr.clone())
             .with_chain_execution_world_dir(execution_world_dir.clone())
-            .with_chain_submit_bind(chain_submit.addr.clone())
             .with_chain_poll_interval(Duration::from_millis(50)),
     )
     .expect("runtime server");
@@ -1109,5 +1107,4 @@ fn legacy_operator_observer_rejects_gameplay_model_initialization() {
     assert_eq!(server.last_chain_committed_height, before_height);
     assert!(!server.world.has_factory("factory.smelter.mk1"));
     assert!(chain_status.submitted_gameplay_requests().is_empty());
-    assert!(chain_submit.submitted_gameplay_requests().is_empty());
 }

@@ -12,8 +12,7 @@ prepare_release_web_stack() {
   release_web_fixture_build "$out_dir/fixture-build.json" || return $?
   if [[ "$BOOTSTRAP_USES_BUNDLE" -ne 1 ]]; then
     log_note build_release_web_stack
-    # Match run-launcher-stack --chain-disable's complete source build before
-    # starting the bounded fixture, rather than compiling inside its deadline.
+    # Build the external-service Viewer before starting the bounded fixture.
     oasis7_cargo_dev build -p oasis7_provider_tools -p oasis7_launcher_backend -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host \
       --bin oasis7_llm_provider_probe --bin oasis7_game_launcher --bin oasis7_local_server >>"$ab_log" 2>&1 || return $?
   fi
@@ -46,8 +45,10 @@ Options:
   --headless                Open browser in headless mode (default)
   -h, --help                Show this help
 
-If --url is omitted, the script starts:
-  ./scripts/run-launcher-stack.sh [remaining args...]
+If --url is omitted, ./scripts/run-launcher-stack.sh uses a configured external
+World Service or a provisioned managed local world. Use the release Web fixture
+only for isolated signed Web QA. Offline diagnostics require explicit debug
+options and are not evidence of world progress.
 
 Artifacts:
   <out-dir>/<run-id>/launcher-stack.log
@@ -364,6 +365,10 @@ while [[ $# -gt 0 ]]; do
       usage
       exit 0
       ;;
+    --chain-enable*|--chain-execution-world-dir*|--chain-status-bind*|--chain-local-standalone-test*|--chain-node-*attest*|--chain-node-validator*|--local-test-provider-*|--provider-bootstrap-authority*)
+      echo "error: ${1%%=*} was retired; configure a World Service" >&2
+      exit 2
+      ;;
     --bundle-dir)
       BOOTSTRAP_USES_BUNDLE=1
       STACK_ARGS+=("$1" "${2:-}")
@@ -384,7 +389,7 @@ fi
 if [[ "$RELEASE_WEB_FIXTURE" -eq 1 ]]; then
     for stack_arg in "${STACK_ARGS[@]}"; do
       case "$stack_arg" in
-        --chain-enable|--chain-status-bind|--chain-execution-world-dir|--chain-local-standalone-test|--scenario|--allow-debug-scenario)
+        --chain-node-id*|--chain-world-id*|--deployment-mode*|--allow-trusted-local-playtest|--scenario*|--generated-world-dir*|--allow-debug-scenario)
           echo "error: $stack_arg is incompatible with the isolated signed Web QA fixture" >&2
           exit 2
           ;;
@@ -436,8 +441,10 @@ trap cleanup EXIT INT TERM
 
 if [[ -z "$GAME_URL" ]]; then
   if [[ "$RELEASE_WEB_FIXTURE" -eq 1 ]]; then
+    unset OASIS7_LOCAL_WORLD_DIR OASIS7_LOCAL_NODE_CONFIG OASIS7_LOCAL_NODE_ID
+    unset OASIS7_WORLD_SERVICE_FORMAL_TRUST_FILE
     prepare_release_web_stack
-    STACK_ARGS+=(--chain-disable)
+    STACK_ARGS+=(--chain-disable --deployment-mode hosted_public_join)
     if [[ "$AGENT_ID" == "starter-agent-0" ]]; then AGENT_ID="agent-a"; fi
   fi
   {

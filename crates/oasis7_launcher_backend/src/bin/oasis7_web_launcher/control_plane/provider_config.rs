@@ -118,10 +118,7 @@ pub(in super::super) fn build_launcher_args_with_launcher_bin(
     }
     args.push("--chain-disable".to_string());
     if !config.scenario.trim().is_empty() {
-        args.splice(
-            2..2,
-            ["--scenario".to_string(), config.scenario.trim().to_string()],
-        );
+        return Err("external World Service selects the world; use a separate offline diagnostic launcher for --scenario".into());
     }
 
     Ok(args)

@@ -474,13 +474,8 @@ run bash -lc "cat > '$OUT_DIR/run-game.sh' <<'LAUNCH'
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT_DIR=\"\$(cd \"\$(dirname \"\${BASH_SOURCE[0]}\")\" && pwd)\"
-CHAIN_STORAGE_PROFILE=\"\${OASIS7_CHAIN_STORAGE_PROFILE:-}\"
-CHAIN_STORAGE_PROFILE_ARGS=()
-if [[ -n \"\$CHAIN_STORAGE_PROFILE\" ]]; then
-  CHAIN_STORAGE_PROFILE_ARGS=(--chain-storage-profile \"\$CHAIN_STORAGE_PROFILE\")
-fi
-OASIS7_CHAIN_RUNTIME_BIN=\"\$ROOT_DIR/bin/$CHAIN_BIN_NAME\" \
-\"\$ROOT_DIR/bin/$LAUNCHER_BIN_NAME\" --viewer-static-dir \"\$ROOT_DIR/web\" \"\${CHAIN_STORAGE_PROFILE_ARGS[@]}\" \"\$@\"
+OASIS7_LOCAL_SERVER_BIN=\"\${OASIS7_LOCAL_SERVER_BIN:-\$ROOT_DIR/bin/$LOCAL_SERVER_BIN_NAME}\" \
+\"\$ROOT_DIR/bin/$LAUNCHER_BIN_NAME\" --viewer-static-dir \"\$ROOT_DIR/web\" \"\$@\"
 LAUNCH"
 run chmod +x "$OUT_DIR/run-game.sh"
 
@@ -519,13 +514,9 @@ LAUNCH"
 @echo off
 setlocal
 set \"ROOT_DIR=%~dp0\"
-set \"OASIS7_CHAIN_RUNTIME_BIN=%ROOT_DIR%bin\\$CHAIN_BIN_NAME\"
+if not defined OASIS7_LOCAL_SERVER_BIN set \"OASIS7_LOCAL_SERVER_BIN=%ROOT_DIR%bin\\$LOCAL_SERVER_BIN_NAME\"
 set \"OASIS7_GAME_STATIC_DIR=%ROOT_DIR%web\"
-if defined OASIS7_CHAIN_STORAGE_PROFILE (
-  \"%ROOT_DIR%bin\\$LAUNCHER_BIN_NAME\" --chain-storage-profile \"%OASIS7_CHAIN_STORAGE_PROFILE%\" %*
-) else (
-  \"%ROOT_DIR%bin\\$LAUNCHER_BIN_NAME\" %*
-)
+\"%ROOT_DIR%bin\\$LAUNCHER_BIN_NAME\" %*
 LAUNCH"
 fi
 
@@ -533,6 +524,9 @@ run bash -lc "cat > '$OUT_DIR/README.txt' <<'README'
 oasis7 Launcher Bundle
 
 Quick start:
+For an external world, load its authenticated World Service configuration.
+For a managed local world, load its private/viewer.env and set
+OASIS7_LOCAL_WORLD_DIR, OASIS7_LOCAL_NODE_CONFIG and OASIS7_LOCAL_NODE_ID.
 1) CLI launcher: ./run-game.sh
 2) Web launcher (headless JSON control plane): ./run-web-launcher.sh --listen-bind 0.0.0.0:5410
 3) Direct chain runtime: ./run-chain-runtime.sh
@@ -544,7 +538,7 @@ Optional:
 - Enable LLM mode: ./run-game.sh --with-llm
 - Disable auto-open browser: ./run-game.sh --no-open-browser
 - Override chain storage profile without hardcoding wrapper defaults:
-  OASIS7_CHAIN_STORAGE_PROFILE=release_default ./run-game.sh
+  OASIS7_CHAIN_STORAGE_PROFILE=release_default ./run-chain-runtime.sh
   OASIS7_CHAIN_STORAGE_PROFILE=soak_forensics ./run-web-launcher.sh --listen-bind 0.0.0.0:5410
 
 Upgrade policy (current truth):

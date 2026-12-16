@@ -47,7 +47,9 @@ pub(super) fn prepare_formal_refresh(
     }
     Ok(PreparedChainLinkedRuntimeUpdate {
         committed_height: view.version().commit.position,
+        #[cfg(test)]
         source: (None, None),
+        #[cfg(test)]
         source_epoch: 0,
         world: oasis7_runtime_host::world::new_with_state(view.projection().state.clone()),
         verified_view: Some(view),

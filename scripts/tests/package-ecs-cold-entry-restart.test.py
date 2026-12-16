@@ -154,6 +154,10 @@ class FixtureAuthorityTests(unittest.TestCase):
                 with patch.object(f,'wait_identity_bootstrap') as wait,patch.object(f.os,'killpg'):
                     result=f.fixture(smoke,bundle,str(bundle/'bin/oasis7_game_client'),**options)
                 launcher=next(c for c in calls if '--viewer-static-dir' in c)
+                for retired in ('--chain-world-id','--chain-status-bind','--chain-execution-world-dir'):
+                    self.assertNotIn(retired,launcher)
+                self.assertIn('--chain-disable',launcher)
+                self.assertIn('--chain-link-policy',launcher)
                 static=Path(launcher[launcher.index('--viewer-static-dir')+1])
                 self.assertEqual(static,bundle/'web-dist' if public else root/'external-web')
                 self.assertTrue(static.is_dir())
@@ -171,6 +175,8 @@ class FixtureAuthorityTests(unittest.TestCase):
                 if public:self.assertNotIn('SSL_CERT_FILE',smoke.env)
                 else:self.assertEqual(smoke.env['SSL_CERT_FILE'],str(root/'root.crt'))
                 self.assertIn('--devlocal-participant-policy-file',result['server_commands'][0])
+                self.assertIn('--execution-world-dir',result['server_commands'][0])
+                self.assertIn('--status-bind',result['server_commands'][0])
                 self.assertNotIn('--replication-network-listen',result['server_commands'][0])
                 claim=json.loads((root/'fixture-authority.json').read_text());self.assertEqual(claim['origin'],origin)
                 # Reusing this root must reject before even the first binary is called.

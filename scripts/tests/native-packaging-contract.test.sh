@@ -80,7 +80,8 @@ for binary in oasis7_game_launcher oasis7_web_launcher oasis7_chain_runtime; do
   cat > "$native_stage/bin/$binary" <<'BUNDLE_BINARY'
 #!/bin/sh
 printf '<%s>\n' "${0##*/}" "${OASIS7_CHAIN_STORAGE_PROFILE:?}" \
-  "${OASIS7_CHAIN_RUNTIME_BIN:-}" "${OASIS7_GAME_LAUNCHER_BIN:-}" "${OASIS7_GAME_STATIC_DIR:-}" "$@"
+  "${OASIS7_CHAIN_RUNTIME_BIN:-}" "${OASIS7_LOCAL_SERVER_BIN:-}" \
+  "${OASIS7_GAME_LAUNCHER_BIN:-}" "${OASIS7_GAME_STATIC_DIR:-}" "$@"
 BUNDLE_BINARY
 done
 target=x86_64-unknown-linux-gnu
@@ -127,6 +128,7 @@ fi
 ln -s usr/bin "$extracted/bin"
 install_root="$(cd "$extracted/opt/oasis7" && pwd -P)"
 chain="$install_root/bin/oasis7_chain_runtime"
+local_server="$install_root/bin/oasis7_local_server"
 game="$install_root/bin/oasis7_game_launcher"
 web="$install_root/web"
 profile='profile fixture'
@@ -134,19 +136,19 @@ for cli_dir in "$extracted/usr/bin" "$extracted/bin"; do
   for entrypoint in client game web-launcher chain-runtime; do
     case "$entrypoint" in
       game|client)
-        expected=(oasis7_game_launcher "$profile" "$chain" '' '' --viewer-static-dir "$web" --chain-storage-profile "$profile")
+        expected=(oasis7_game_launcher "$profile" '' "$local_server" '' '' --viewer-static-dir "$web")
         ;;
       web-launcher)
-        expected=(oasis7_web_launcher "$profile" "$chain" "$game" "$web" --chain-storage-profile "$profile")
+        expected=(oasis7_web_launcher "$profile" "$chain" '' "$game" "$web" --chain-storage-profile "$profile")
         ;;
       chain-runtime)
-        expected=(oasis7_chain_runtime "$profile" '' '' '' --storage-profile "$profile")
+        expected=(oasis7_chain_runtime "$profile" '' '' '' '' --storage-profile "$profile")
         ;;
     esac
     printf '<%s>\n' "${expected[@]}" 'two words' '' '*' > "$TMP_DIR/entrypoint-expected"
     (
       cd "$TMP_DIR"
-      unset OASIS7_CHAIN_RUNTIME_BIN OASIS7_GAME_LAUNCHER_BIN OASIS7_GAME_STATIC_DIR
+      unset OASIS7_CHAIN_RUNTIME_BIN OASIS7_LOCAL_SERVER_BIN OASIS7_GAME_LAUNCHER_BIN OASIS7_GAME_STATIC_DIR
       export PATH="$cli_dir:$PATH" OASIS7_CHAIN_STORAGE_PROFILE="$profile"
       test "$(command -v "oasis7-$entrypoint")" = "$cli_dir/oasis7-$entrypoint"
       "oasis7-$entrypoint" 'two words' '' '*'
