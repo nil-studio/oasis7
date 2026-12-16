@@ -513,6 +513,9 @@ fn rule_interval_checks_snapshot_world_chain_and_genesis_even_after_requalificat
     }
 }
 
+#[path = "formal_live_rule_pin_tests.rs"]
+mod pinned;
+
 mod original {
     use super::*;
     use crate::execution_bridge::formal_package::original_input::{Commitment, Match, Query};
@@ -538,7 +541,7 @@ mod original {
         world.build_local_finality_certificate(id).unwrap()
     }
 
-    fn action(id: u64, cert: &GovernanceFinalityCertificate) -> NodeConsensusAction {
+    pub(super) fn action(id: u64, cert: &GovernanceFinalityCertificate) -> NodeConsensusAction {
         let payload = ConsensusActionPayloadEnvelope::from_runtime_action(
             Action::ModuleReleaseApplyWithFinality {
                 operator_agent_id: "operator".into(),
@@ -554,7 +557,10 @@ mod original {
         .unwrap()
     }
 
-    fn query<'a>(cert: &GovernanceFinalityCertificate, memory: &'a MemoryBudget) -> Query<'a> {
+    pub(super) fn query<'a>(
+        cert: &GovernanceFinalityCertificate,
+        memory: &'a MemoryBudget,
+    ) -> Query<'a> {
         let bytes = oasis7_wasm_abi::encode_canonical_cbor(cert).unwrap();
         Query {
             expected: Some(Commitment {
@@ -583,7 +589,7 @@ mod original {
     // The signed record contains both the input and a publication. The World
     // fixture applies the proposal independently of the Node action. Matching
     // the pair must never be interpreted as proving the action caused it.
-    fn published(
+    pub(super) fn published(
         archive: &Archive,
         parent: &Point,
         edit: impl FnOnce(&mut GovernanceFinalityCertificate, &str),
