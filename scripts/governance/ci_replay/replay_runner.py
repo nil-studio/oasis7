@@ -314,7 +314,7 @@ def _invoke_v0_planner(
         cwd=str(work_repo),
         capture_output=True,
         text=True,
-        timeout=120,
+        timeout=240,
     )
     if proc.returncode != 0:
         err_msg = (proc.stderr or proc.stdout or "").strip()
