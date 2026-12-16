@@ -680,9 +680,11 @@ pub(super) fn verified_service_view(
         fixture_commit(&config.expected_world, 1),
         server.world.state().time,
     );
-    verified_fixture_assertion(
+    super::super::world_view_source::tests::authenticated_fixture_view(
         response,
         &fixture_view_request(config.expected_world.clone()),
+        config,
+        crate::world_service::verified_view::ReadEvidencePolicy::Ordinary,
     )
 }
 

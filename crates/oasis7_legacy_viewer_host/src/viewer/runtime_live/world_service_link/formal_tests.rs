@@ -180,7 +180,7 @@ fn configured_formal_viewer_refresh_consumes_qualified_projection_without_change
     };
     let first =
         prepare_world_service_update(config.clone(), None, vec![], Default::default()).unwrap();
-    let first_view = first.verified_view.unwrap();
+    let first_view = first.verified_view;
     assert!(first_view.formal_commit().is_some());
     assert_eq!(
         first_view.projection().state.time,
@@ -188,7 +188,7 @@ fn configured_formal_viewer_refresh_consumes_qualified_projection_without_change
     );
     let second =
         prepare_world_service_update(config, Some(first_view), vec![], Default::default()).unwrap();
-    assert!(second.verified_view.unwrap().formal_commit().is_some());
-    assert!(second.service_events.unwrap().is_empty());
+    assert!(second.verified_view.formal_commit().is_some());
+    assert!(second.service_events.is_empty());
     server.join().unwrap();
 }

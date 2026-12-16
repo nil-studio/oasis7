@@ -43,34 +43,6 @@ impl ViewerRuntimeLiveServer {
         Ok(false)
     }
 
-    pub(super) fn sync_chain_linked_runtime_minimized_lock(
-        shared: &Arc<Mutex<Self>>,
-        session: &mut RuntimeLiveSession,
-        writer: &mut dyn Write,
-    ) -> Result<bool, ViewerRuntimeLiveServerError> {
-        let remote = {
-            let server = lock_shared_server(shared)?;
-            server.config.world_service.clone().map(|config| {
-                (
-                    config,
-                    server.verified_world_view.clone(),
-                    server.pending_world_service_gameplay.clone(),
-                    server.world_service_query_state.clone(),
-                )
-            })
-        };
-        if let Some((config, previous, pending, query_state)) = remote {
-            let prepared = prepare_world_service_update(config, previous, pending, query_state)?;
-            let dispatch =
-                lock_shared_server(shared)?.apply_chain_linked_runtime_update(prepared, session)?;
-            for response in dispatch.responses {
-                send_response(writer, &response)?;
-            }
-            return Ok(dispatch.advanced);
-        }
-        Ok(false)
-    }
-
     pub(super) fn apply_chain_linked_runtime_update(
         &mut self,
         prepared: PreparedChainLinkedRuntimeUpdate,
@@ -92,6 +64,12 @@ impl ViewerRuntimeLiveServer {
                     responses: Vec::new(),
                 });
             }
+        }
+        if self.hosted_local_mock_test_lane_active && prepared.world.state().agents.is_empty() {
+            return Err(ViewerRuntimeLiveServerError::Init(
+                "Hosted local-mock authoritative chain world requires a Runtime-seeded Agent"
+                    .to_string(),
+            ));
         }
         for result in &prepared.intent_results {
             use oasis7_client_api::world_service::IntentOutcome;

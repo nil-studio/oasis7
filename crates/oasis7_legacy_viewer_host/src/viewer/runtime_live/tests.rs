@@ -49,6 +49,9 @@ mod auth_actions_provider_stale;
 mod authoritative;
 #[cfg(feature = "test_tier_full")]
 mod background_play;
+#[cfg(feature = "test_tier_full")]
+#[path = "tests/canonical_goal_snapshot_privacy.rs"]
+mod canonical_goal_snapshot_privacy;
 mod chain_sync;
 #[cfg(feature = "test_tier_full")]
 mod claim_choice;
@@ -63,6 +66,12 @@ mod governance_vote_quote;
 #[cfg(feature = "test_tier_full")]
 mod governance_vote_quote_debug;
 mod industrial_progression;
+#[cfg(feature = "test_tier_full")]
+mod industrial_progression_grind;
+#[cfg(feature = "test_tier_full")]
+mod industrial_progression_preview;
+#[cfg(feature = "test_tier_full")]
+mod industrial_progression_readiness;
 #[path = "tests/mock_http.rs"]
 mod mock_http;
 mod module_visual_runtime;
@@ -70,19 +79,6 @@ mod module_visual_runtime;
 mod paused_start;
 #[path = "tests/periodic_connection_lifecycle.rs"]
 mod periodic_connection_lifecycle;
-#[cfg(feature = "test_tier_full")]
-#[path = "tests/provider_continuation_drains.rs"]
-mod provider_continuation_drains;
-pub(super) use industrial_progression::setup_industrial_gameplay_with_completed_jobs;
-#[cfg(feature = "test_tier_full")]
-#[path = "tests/canonical_goal_snapshot_privacy.rs"]
-mod canonical_goal_snapshot_privacy;
-#[cfg(feature = "test_tier_full")]
-mod industrial_progression_grind;
-#[cfg(feature = "test_tier_full")]
-mod industrial_progression_preview;
-#[cfg(feature = "test_tier_full")]
-mod industrial_progression_readiness;
 #[cfg(feature = "test_tier_full")]
 #[path = "tests/power_projection.rs"]
 mod power_projection;
@@ -96,6 +92,9 @@ mod prompt_control_enhanced;
 #[cfg(feature = "test_tier_full")]
 #[path = "tests/prompt_control_terminal.rs"]
 mod prompt_control_terminal;
+#[cfg(feature = "test_tier_full")]
+#[path = "tests/provider_continuation_drains.rs"]
+mod provider_continuation_drains;
 #[cfg(feature = "test_tier_full")]
 mod provider_settings;
 #[path = "tests/runtime_live_core.rs"]

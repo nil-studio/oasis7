@@ -75,7 +75,7 @@ impl ViewerRuntimeLiveServer {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::world_service::{
         client::WorldServiceClientConfig, projection::WorldServiceProjection,
@@ -328,7 +328,7 @@ mod tests {
         );
     }
 
-    fn authenticated_fixture_view(
+    pub(in crate::viewer::runtime_live) fn authenticated_fixture_view(
         response: ReadWorldViewResponse<WorldServiceProjection>,
         request: &ReadWorldViewRequest,
         config: &WorldServiceClientConfig,
@@ -640,7 +640,8 @@ mod tests {
         let mut server = fixture();
         server.verified_world_view = None;
         assert!(!server.world_view_source_authority("alice").current());
-        server.config.world_service = None;
+        let mut server = fixture();
+        server.config.world_id.push_str("-mismatch");
         assert!(!server.world_view_source_authority("alice").current());
     }
 }

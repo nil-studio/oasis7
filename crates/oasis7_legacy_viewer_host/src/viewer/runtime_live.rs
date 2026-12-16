@@ -17,8 +17,6 @@ use super::protocol::{
     viewer_protocol_supports_revoke_social_fact_quote,
 };
 use crate::geometry::GeoPos;
-#[cfg(test)]
-use crate::runtime::ReleaseSecurityPolicy;
 use crate::runtime::{
     Action as RuntimeAction, DomainEvent as RuntimeDomainEvent, Journal as RuntimeJournal,
     Snapshot as RuntimeSnapshot, World as RuntimeWorld, WorldError as RuntimeWorldError,
@@ -384,7 +382,7 @@ impl ViewerRuntimeLiveServer {
             }
             None => RuntimeLlmSidecar::new(config.decision_mode),
         });
-        llm_sidecar.provider_service_required = config.world_service.is_some() || chain_linked;
+        llm_sidecar.provider_service_required = chain_linked;
         llm_sidecar.provider_service_config = config.world_service.clone();
         llm_sidecar.provider_service_lineage_store_explicit =
             config.world_service.is_some() && config.ensure_service_agent_lineage_store().is_ok();
@@ -837,15 +835,7 @@ impl ViewerRuntimeLiveServer {
 
             drop(loop_phase);
             let _periodic_phase = stream_budget_diagnostics::phase(7);
-            let (write_fenced, chain_link_enabled, chain_poll_interval, service_mode) = {
-                let server = lock_shared_server(&shared)?;
-                (
-                    server.authoritative_recovery_write_fence.is_some(),
-                    server.chain_link_enabled(),
-                    server.config.chain_poll_interval,
-                    server.config.world_service.is_some(),
-                )
-            };
+            let service_mode = lock_shared_server(&shared)?.config.uses_world_service();
             let mut output = response_outbox::ResponseOutbox::new(limits);
             if service_mode
                 && periodic_io
@@ -856,23 +846,6 @@ impl ViewerRuntimeLiveServer {
                     Level::WARN,
                     "viewer periodic service read deferred",
                     "viewer periodic service read deferred",
-                );
-            }
-            if !write_fenced
-                && !service_mode
-                && chain_link_enabled
-                && session.initial_snapshot_sent
-                && session.should_poll_chain(chain_poll_interval)
-                && let Err(err) = Self::sync_chain_linked_runtime_minimized_lock(
-                    &shared,
-                    &mut session,
-                    &mut output,
-                )
-            {
-                emit_stderr_or_event(
-                    Level::WARN,
-                    format!("viewer runtime live: chain sync skipped: {err:?}").as_str(),
-                    "viewer runtime live chain sync skipped",
                 );
             }
 

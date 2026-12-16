@@ -228,8 +228,6 @@ impl ViewerRuntimeLiveServer {
             assert!(
                 prepared
                     .verified_view
-                    .as_ref()
-                    .unwrap()
                     .version()
                     .commit
                     .satisfies_minimum(&current_commit)
