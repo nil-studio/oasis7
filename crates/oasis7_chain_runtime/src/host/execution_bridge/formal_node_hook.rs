@@ -16,6 +16,7 @@ use oasis7_node::{
     NodeExecutionCommitResult, NodeExecutionGenesisBootstrap, NodeExecutionHook,
     NodeLocalExecutionContinuation,
 };
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation};
 use oasis7_runtime::{World, blake3_hex};
 use std::sync::{Arc, Mutex};
 
@@ -226,17 +227,56 @@ pub(crate) struct FormalNodeHook<W: FormalNodeWriter> {
     _identity_lease: Option<Arc<crate::node_keypair_config::RuntimeIdentityLease>>,
     writer: W,
     consumed_terminal: Option<ConsumedTerminal>,
+    terminal_action_budget: Option<MemoryBudget>,
     publication_sink: Option<Arc<dyn FormalPublicationSink>>,
     durable_set_arm: Option<Arc<super::formal_durable_set_arm::FormalDurableSetArmControlV1>>,
     admission_gate: Option<Arc<Mutex<()>>>,
     // Same opt-in original pending owner as FormalLiveService, never a second
     // queue or authority. Installed by the explicit Host adapter.
-    original_pending: Option<Arc<Mutex<crate::formal_live_original_pending_producer::OriginalPendingProducerV1>>>,
+    original_pending:
+        Option<Arc<Mutex<crate::formal_live_original_pending_producer::OriginalPendingProducerV1>>>,
 }
 
 struct ConsumedTerminal {
     continuation: NodeLocalExecutionContinuation,
     formal_record_id: String,
+    // Fields drop in declaration order. Refund only after the copied batch drops.
+    _action_fee: Option<MemoryReservation>,
+}
+
+// Admit the minimum owned copy before asking the writer for its receipt.
+// The writer owns transient decoding. Before retaining the receipt, extend
+// the charge to cover spare capacity in the returned original as well.
+fn terminal_action_bytes(
+    actions: &Vec<oasis7_node::NodeConsensusAction>,
+    include_spare: bool,
+) -> Option<usize> {
+    let count = if include_spare {
+        actions.capacity()
+    } else {
+        actions.len()
+    };
+    let backing = count.checked_mul(std::mem::size_of::<oasis7_node::NodeConsensusAction>())?;
+    actions.iter().try_fold(backing, |sum, action| {
+        if include_spare {
+            sum.checked_add(action.submitter_player_id.capacity())?
+                .checked_add(action.payload_hash.capacity())?
+                .checked_add(action.payload_cbor.capacity())
+        } else {
+            sum.checked_add(action.submitter_player_id.len())?
+                .checked_add(action.payload_hash.len())?
+                .checked_add(action.payload_cbor.len())
+        }
+    })
+}
+
+fn reserve_terminal_actions(
+    budget: &MemoryBudget,
+    bytes: usize,
+) -> Result<MemoryReservation, String> {
+    budget
+        .reserve(bytes, MemoryClass::Ordinary)
+        .map_err(|_| "formal terminal Action retention budget exhausted".into())
 }
 
 impl<W: FormalNodeWriter> FormalNodeHook<W> {
@@ -249,7 +289,15 @@ impl<W: FormalNodeWriter> FormalNodeHook<W> {
     }
 
     pub(crate) fn new(writer: W) -> Result<Self, String> {
+        Self::new_with_terminal_budget(writer, None)
+    }
+
+    pub(crate) fn new_with_terminal_budget(
+        writer: W,
+        terminal_action_budget: Option<MemoryBudget>,
+    ) -> Result<Self, String> {
         let hook = Self {
+            terminal_action_budget,
             _identity_lease: None,
             writer,
             consumed_terminal: None,
@@ -306,7 +354,9 @@ impl<W: FormalNodeWriter> FormalNodeHook<W> {
 
     pub(crate) fn with_original_pending_producer(
         mut self,
-        producer: Arc<Mutex<crate::formal_live_original_pending_producer::OriginalPendingProducerV1>>,
+        producer: Arc<
+            Mutex<crate::formal_live_original_pending_producer::OriginalPendingProducerV1>,
+        >,
     ) -> Self {
         self.original_pending = Some(producer);
         self
@@ -917,6 +967,15 @@ impl<W: FormalNodeWriter> NodeExecutionHook for FormalNodeHook<W> {
         {
             return Ok(());
         }
+        let mut action_fee = self
+            .terminal_action_budget
+            .as_ref()
+            .map(|budget| {
+                let bytes = terminal_action_bytes(&context.committed_actions, false)
+                    .ok_or("formal terminal Action capacity overflow")?;
+                reserve_terminal_actions(budget, bytes)
+            })
+            .transpose()?;
         let continuation = self
             .writer
             .pending_continuation()?
@@ -933,11 +992,20 @@ impl<W: FormalNodeWriter> NodeExecutionHook for FormalNodeHook<W> {
         // reservation counters. Retain the durable terminal receipt; only the
         // in-memory runtime view marks it consumed. Restart replays the same
         // original until an atomic successor prepare replaces this receipt.
+        if let (Some(budget), Some(fee)) = (&self.terminal_action_budget, &mut action_fee) {
+            let actual = terminal_action_bytes(&continuation.context.committed_actions, true)
+                .ok_or("formal terminal Action capacity overflow")?;
+            if actual > fee.bytes() {
+                let mut extra = reserve_terminal_actions(budget, actual - fee.bytes())?;
+                fee.merge(&mut extra)?;
+            }
+        }
+        self.mark_pending_open(false)?;
         self.consumed_terminal = Some(ConsumedTerminal {
+            _action_fee: action_fee,
             continuation,
             formal_record_id: evidence.formal_record_id,
         });
-        self.mark_pending_open(false)?;
         Ok(())
     }
 
