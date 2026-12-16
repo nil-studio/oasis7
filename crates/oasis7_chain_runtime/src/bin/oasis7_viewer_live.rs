@@ -298,6 +298,10 @@ fn initialize_viewer_server(options: &CliOptions) -> Result<ViewerRuntimeLiveSer
         }
         other => format!("failed to create runtime viewer server: {other:?}"),
     })?;
+    // A service connection already excluded seeded scenarios above.
+    if ViewerRuntimeLiveServerConfig::HOSTED_ONLY {
+        return Ok(server);
+    }
     match options.debug_scenario {
         Some(DebugScenario::SmelterAffordability) => server
             .seed_smelter_affordability_debug_scenario()
@@ -618,6 +622,11 @@ fn parse_world_scenario(raw: &str) -> Result<WorldScenario, String> {
 }
 
 fn print_help() {
+    let offline_help = if ViewerRuntimeLiveServerConfig::HOSTED_ONLY {
+        "ECS hosted Viewer requires authenticated World Service. Offline diagnostics and local worlds are unavailable."
+    } else {
+        "Isolated offline diagnostics require --allow-debug-scenario without --chain-status-bind."
+    };
     println!(
         "Usage: oasis7_viewer_live [scenario] [options]\n\n\
 Starts pure viewer live server (no embedded chain/node runtime).\n\n\
@@ -649,7 +658,7 @@ World service environment (required for formal/chain-linked mode):\n\
   OASIS7_WORLD_SERVICE_SCOPE, OASIS7_WORLD_SERVICE_READ_PRIVATE_KEY\n\
 Agent writes additionally require both OASIS7_WORLD_SERVICE_AGENT_PRIVATE_KEY\n\
   and OASIS7_WORLD_SERVICE_AGENT_DELEGATION_GENERATION; read identity never grants Agent write authority.\n\
-Isolated offline diagnostics require --allow-debug-scenario without --chain-status-bind.\n\n\
+{offline_help}\n\n\
 Removed:\n\
   --release-config, --runtime-world, all --node-*, --topology, --triad-*, --reward-runtime-*, --no-node, --viewer-no-consensus-gate\n\
   -> use oasis7_chain_runtime (usually managed by oasis7_game_launcher)"

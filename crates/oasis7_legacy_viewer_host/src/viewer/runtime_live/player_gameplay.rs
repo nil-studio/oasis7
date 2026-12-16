@@ -308,7 +308,7 @@ impl ViewerRuntimeLiveServer {
                 action_id: Some("quote_validate_product".to_string()),
                 target_agent_id: None,
             })?;
-        if self.config.world_service.is_some() {
+        if self.config.uses_world_service() {
             // The remote view does not supply the execution quote port. A
             // canonical binding alone cannot authorize a local simulation.
             return Err(GameplayActionError {
@@ -510,7 +510,7 @@ impl ViewerRuntimeLiveServer {
         &mut self,
         request: GameplayActionRequest,
     ) -> Result<GameplayActionAck, GameplayActionError> {
-        if self.config.world_service.is_none() {
+        if !self.config.uses_world_service() {
             self.ensure_gameplay_ready_for_action(
                 "gameplay_action",
                 Some(request.action_id.as_str()),
@@ -524,7 +524,7 @@ impl ViewerRuntimeLiveServer {
             })?;
         }
         let verified = self.verify_gameplay_action_auth(&request)?;
-        if self.config.world_service.is_some() {
+        if self.config.uses_world_service() {
             self.session_policy
                 .validate_known_session_key(&verified.player_id, &verified.public_key)
                 .map_err(|message| GameplayActionError {

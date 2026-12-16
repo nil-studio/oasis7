@@ -148,7 +148,7 @@ impl ViewerRuntimeLiveServer {
                         target_agent_id: Some(collector_agent_id),
                     });
                 }
-                if self.config.world_service.is_some() {
+                if self.config.uses_world_service() {
                     let (runtime_action_id, consensus_action_payload_hash, submission_status) =
                         self.submit_world_service_gameplay(&command)?;
                     if runtime_action_id != 0 {

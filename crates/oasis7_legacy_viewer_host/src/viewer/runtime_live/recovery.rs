@@ -14,6 +14,27 @@ use oasis7_simulator::WorldEventKind;
 mod session_mutations;
 
 impl ViewerRuntimeLiveServer {
+    fn service_rollback_forbidden(command: &AuthoritativeRecoveryCommand) -> bool {
+        matches!(
+            command,
+            AuthoritativeRecoveryCommand::Rollback { .. }
+                | AuthoritativeRecoveryCommand::RollbackV2 { .. }
+                | AuthoritativeRecoveryCommand::ReevaluateRollbackReadiness { .. }
+                | AuthoritativeRecoveryCommand::TransitionRollbackCompensation { .. }
+                | AuthoritativeRecoveryCommand::ResolveRollbackAttribution { .. }
+        )
+    }
+
+    fn service_rollback_error() -> AuthoritativeRecoveryError {
+        recovery_error(
+            "world_service_control_unsupported",
+            "canonical rollback must be authorized by the world service",
+            None,
+            None,
+            None,
+        )
+    }
+
     /// WorldService bindings come from the installed verified canonical owner,
     /// not the optional local LLM sidecar cache. A missing/mismatched source
     /// remains unbound, including key rotation and canonical revocation.
@@ -74,23 +95,8 @@ impl ViewerRuntimeLiveServer {
         command: AuthoritativeRecoveryCommand,
         negotiated: &crate::viewer::protocol::NegotiatedViewerProtocol,
     ) -> Result<(AuthoritativeRecoveryAck<u64>, bool), AuthoritativeRecoveryError> {
-        if self.config.world_service.is_some()
-            && matches!(
-                &command,
-                AuthoritativeRecoveryCommand::Rollback { .. }
-                    | AuthoritativeRecoveryCommand::RollbackV2 { .. }
-                    | AuthoritativeRecoveryCommand::ReevaluateRollbackReadiness { .. }
-                    | AuthoritativeRecoveryCommand::TransitionRollbackCompensation { .. }
-                    | AuthoritativeRecoveryCommand::ResolveRollbackAttribution { .. }
-            )
-        {
-            return Err(recovery_error(
-                "world_service_control_unsupported",
-                "canonical rollback must be authorized by the world service",
-                None,
-                None,
-                None,
-            ));
+        if self.config.uses_world_service() && Self::service_rollback_forbidden(&command) {
+            return Err(Self::service_rollback_error());
         }
         if matches!(
             command,
@@ -130,6 +136,12 @@ impl ViewerRuntimeLiveServer {
         &mut self,
         command: AuthoritativeRecoveryCommand,
     ) -> Result<(AuthoritativeRecoveryAck<u64>, bool), AuthoritativeRecoveryError> {
+        // Keep the protocol rejection above. This second check at the actual
+        // dispatch site removes local rollback handlers from the hosted binary.
+        if ViewerRuntimeLiveServerConfig::HOSTED_ONLY && Self::service_rollback_forbidden(&command)
+        {
+            return Err(Self::service_rollback_error());
+        }
         match command {
             AuthoritativeRecoveryCommand::ReleaseHostedSession { request } => {
                 self.release_hosted_session(request).map(|ack| (ack, false))

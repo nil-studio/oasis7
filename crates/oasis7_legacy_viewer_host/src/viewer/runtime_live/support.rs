@@ -383,7 +383,7 @@ pub(super) fn bootstrap_runtime_live_world(
     ),
     String,
 > {
-    if config.world_service.is_some() {
+    if config.uses_world_service() {
         return Ok((
             oasis7_runtime_host::world::new_production_hardened(),
             WorldConfig::default(),
