@@ -1,7 +1,5 @@
-use oasis7_node::{
-    NodeExecutionCommitContext, decode_replicated_execution_input_action,
-    validate_replicated_execution_input_actions,
-};
+use oasis7_consensus::replicated_execution_input::validated_replicated_execution_input;
+use oasis7_node::NodeExecutionCommitContext;
 use oasis7_runtime::Action as RuntimeAction;
 use oasis7_runtime::ProviderBackedBootstrapAuthorityV1;
 use oasis7_simulator::{Action as SimulatorAction, ActionSubmitter};
@@ -53,7 +51,7 @@ pub(super) fn has_simulator_or_bootstrap(
 fn route_committed_actions<const COLLECT: bool>(
     context: &NodeExecutionCommitContext,
 ) -> Result<(CommittedRoutes, bool), String> {
-    validate_replicated_execution_input_actions(
+    let mut reserved = validated_replicated_execution_input(
         context.committed_actions.as_slice(),
         context.height,
     )
@@ -72,22 +70,11 @@ fn route_committed_actions<const COLLECT: bool>(
     let mut service_intents = Vec::new();
     for (index, action) in context.committed_actions.iter().enumerate() {
         let remaining = context.committed_actions.len() - index;
-        if let Some(input) = decode_replicated_execution_input_action(action).map_err(|err| {
-            format!(
-                "execution driver decode replicated execution input failed action_id={} err={err}",
-                action.action_id
-            )
-        })? {
+        if let Some((_, input)) = reserved.take_if(|(position, _)| *position == index) {
             if input.target_height != context.height {
                 return Err(format!(
                     "execution driver replicated execution input height mismatch: action_height={} context_height={}",
                     input.target_height, context.height
-                ));
-            }
-            if saw_bootstrap {
-                return Err(format!(
-                    "execution driver received duplicate replicated ProviderBacked bootstrap inputs at height {}",
-                    context.height
                 ));
             }
             let bootstrap =

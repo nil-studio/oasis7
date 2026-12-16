@@ -65,14 +65,38 @@ pub fn validate_replicated_execution_input_actions_with<
     expected_height: u64,
     ops: &mut O,
 ) -> Result<Result<(), String>, O::Fatal> {
+    scan_inputs::<O, false>(actions, expected_height, ops).map(|result| result.map(|_| ()))
+}
+
+/// Return the original index and decoded input only after the entire reserved
+/// identity scan succeeds. The caller still owns kind-specific validation.
+pub fn validated_replicated_execution_input(
+    actions: &[NodeConsensusAction],
+    expected_height: u64,
+) -> Result<Option<(usize, NodeReplicatedExecutionInputV1)>, String> {
+    match scan_inputs::<Legacy, true>(actions, expected_height, &mut Legacy) {
+        Ok(result) => result,
+        Err(never) => match never {},
+    }
+}
+
+fn scan_inputs<O: ReplicatedExecutionInputValidationOpsV1, const KEEP: bool>(
+    actions: &[NodeConsensusAction],
+    expected_height: u64,
+    ops: &mut O,
+) -> Result<Result<Option<(usize, O::Owner)>, String>, O::Fatal> {
     let mut found_input = false;
-    for action in actions {
+    let mut retained = None;
+    for (index, action) in actions.iter().enumerate() {
         ops.before_action(action)?;
         let reserved_identity = action.action_id == REPLICATED_EXECUTION_INPUT_ACTION_ID
             || action.submitter_player_id == REPLICATED_EXECUTION_INPUT_SUBMITTER;
         if !reserved_identity {
             continue;
         }
+        // A second reserved identity always rejects. Release the first owner
+        // before decoding the second, preserving malformed-before-duplicate.
+        drop(retained.take());
         let owner = match ops.decode_action(action)? {
             Err(error) => return Ok(Err(error)),
             Ok(None) => {
@@ -102,8 +126,11 @@ pub fn validate_replicated_execution_input_actions_with<
                 expected_height, input.target_height
             )));
         }
+        if KEEP {
+            retained = Some((index, owner));
+        }
     }
-    Ok(Ok(()))
+    Ok(Ok(retained))
 }
 pub(super) struct Legacy;
 impl ReplicatedExecutionInputValidationOpsV1 for Legacy {
@@ -118,4 +145,67 @@ impl ReplicatedExecutionInputValidationOpsV1 for Legacy {
     ) -> Result<Result<Option<Self::Owner>, String>, Infallible> {
         Ok(decode_replicated_execution_input_action(action))
     }
+}
+
+#[cfg(test)]
+#[test]
+fn retained_scan_transfers_the_only_decode_and_validation_only_releases_it() {
+    use std::rc::Rc;
+    struct Meter {
+        calls: usize,
+        last: std::rc::Weak<NodeReplicatedExecutionInputV1>,
+    }
+    impl ReplicatedExecutionInputValidationOpsV1 for Meter {
+        type Owner = Rc<NodeReplicatedExecutionInputV1>;
+        type Fatal = Infallible;
+        fn before_action(&mut self, _: &NodeConsensusAction) -> Result<(), Infallible> {
+            Ok(())
+        }
+        fn decode_action(
+            &mut self,
+            action: &NodeConsensusAction,
+        ) -> Result<Result<Option<Self::Owner>, String>, Infallible> {
+            assert!(self.last.upgrade().is_none());
+            self.calls += 1;
+            let owner = Rc::new(
+                decode_replicated_execution_input_action(action)
+                    .unwrap()
+                    .unwrap(),
+            );
+            self.last = Rc::downgrade(&owner);
+            Ok(Ok(Some(owner)))
+        }
+    }
+    let reserved = NodeConsensusAction::from_payload(
+        REPLICATED_EXECUTION_INPUT_ACTION_ID,
+        REPLICATED_EXECUTION_INPUT_SUBMITTER,
+        NodeReplicatedExecutionInputV1::new("test", 2, vec![1])
+            .encode()
+            .unwrap(),
+    )
+    .unwrap();
+    let ordinary = NodeConsensusAction::from_payload(1, "node-a", vec![1]).unwrap();
+    let batch = [ordinary, reserved.clone()];
+    let mut meter = Meter {
+        calls: 0,
+        last: Default::default(),
+    };
+    let (index, owner) = scan_inputs::<_, true>(&batch, 2, &mut meter)
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!((index, meter.calls), (1, 1));
+    assert!(Rc::ptr_eq(&owner, &meter.last.upgrade().unwrap()));
+    drop(owner);
+    validate_replicated_execution_input_actions_with(&batch, 2, &mut meter)
+        .unwrap()
+        .unwrap();
+    assert!(meter.last.upgrade().is_none());
+    assert!(
+        scan_inputs::<_, true>(&[reserved.clone(), reserved], 2, &mut meter)
+            .unwrap()
+            .is_err()
+    );
+    assert!(meter.last.upgrade().is_none());
+    assert_eq!(meter.calls, 4);
 }
