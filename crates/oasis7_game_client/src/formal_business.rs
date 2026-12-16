@@ -336,11 +336,10 @@ fn validate_metadata_projection<P: crate::formal_read::FormalReadProjection>(
 }
 
 fn metadata_from_projection<P: crate::formal_read::FormalReadProjection>(
-    projection: &P,
+    original_projection: &P,
     record: &CanonicalRecordV1,
 ) -> Result<FormalBusinessCommitMetadataV1, String> {
-    let original_projection = projection.clone();
-    let projection = projection.read_metadata()?;
+    let projection = original_projection.read_metadata()?;
 
     let runtime = projection
         .runtime_binding
@@ -376,7 +375,7 @@ fn metadata_from_projection<P: crate::formal_read::FormalReadProjection>(
         journal_high_watermark: header.journal_high_watermark,
     };
     metadata.validate().map_err(|error| error.to_string())?;
-    validate_metadata_projection::<P>(&metadata, &original_projection, record)?;
+    validate_metadata_projection::<P>(&metadata, original_projection, record)?;
     Ok(metadata)
 }
 
