@@ -941,12 +941,16 @@ fn dynamic_set_transition_is_derived_from_candidate_world_and_activates_at_exact
                 .validate_bft_v2_action_batch(&schedule, &actions)
                 .expect("empty action batch is a valid idle BFT tick");
         }
+        let expected_root = oasis7_node::compute_consensus_action_root(&actions).unwrap();
+        let expected_bytes = serde_cbor::to_vec(&actions).unwrap();
         let candidate = driver
             .build_bft_v2_candidate(NodeBftBuildContextV2 {
                 execution: execution.clone(),
                 actions,
             })
             .expect("build candidate from current World");
+        assert_eq!(candidate.action_root, expected_root);
+        assert_eq!(candidate.actions_cbor, expected_bytes);
         match height {
             1 => {
                 let transition = candidate
