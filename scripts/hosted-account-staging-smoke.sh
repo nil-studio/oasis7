@@ -42,7 +42,7 @@ Options:
   --store-backend <mode>         Override hosted account store backend.
                                  Defaults: local=file, staging=inherit
   --launcher-bin <path>          Reuse an existing launcher binary
-  --viewer-live-bin <path>       Reuse an existing oasis7_viewer_live binary
+  --local-server-bin <path>       Reuse an existing oasis7_local_server binary
   --skip-build                   Do not build launcher before smoke
   -h, --help                     Show this help
 
@@ -125,7 +125,7 @@ live_bind="127.0.0.1:6413"
 viewer_static_dir="crates/oasis7_viewer"
 store_backend=""
 launcher_bin=""
-viewer_live_bin=""
+local_server_bin=""
 skip_build=0
 
 while [[ $# -gt 0 ]]; do
@@ -182,8 +182,8 @@ while [[ $# -gt 0 ]]; do
       launcher_bin="${2:-}"
       shift 2
       ;;
-    --viewer-live-bin)
-      viewer_live_bin="${2:-}"
+    --local-server-bin)
+      local_server_bin="${2:-}"
       shift 2
       ;;
     --skip-build)
@@ -253,20 +253,20 @@ local_store_path="$run_dir/hosted-account-store.json"
 if [[ -z "$launcher_bin" ]]; then
   launcher_bin="$(oasis7_cargo_dev_debug_bin_dir "$repo_root")/oasis7_game_launcher"
 fi
-if [[ -z "$viewer_live_bin" ]]; then
-  viewer_live_bin="$(oasis7_cargo_dev_debug_bin_dir "$repo_root")/oasis7_viewer_live"
+if [[ -z "$local_server_bin" ]]; then
+  local_server_bin="$(oasis7_cargo_dev_debug_bin_dir "$repo_root")/oasis7_local_server"
 fi
 
 if [[ "$skip_build" != "1" ]]; then
-  OASIS7_CARGO_DEV_REPO_ROOT="$repo_root" oasis7_cargo_dev build -q -p oasis7_launcher_backend -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host --bin oasis7_game_launcher --bin oasis7_viewer_live
+  OASIS7_CARGO_DEV_REPO_ROOT="$repo_root" oasis7_cargo_dev build -q -p oasis7_launcher_backend -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host --bin oasis7_game_launcher --bin oasis7_local_server
 fi
 
 [[ -x "$launcher_bin" ]] || {
   echo "error: expected launcher binary at $launcher_bin" >&2
   exit 1
 }
-[[ -x "$viewer_live_bin" ]] || {
-  echo "error: expected viewer_live binary at $viewer_live_bin" >&2
+[[ -x "$local_server_bin" ]] || {
+  echo "error: expected local_server binary at $local_server_bin" >&2
   exit 1
 }
 [[ -d "$viewer_static_dir" ]] || {
@@ -294,7 +294,7 @@ start_launcher() {
   }
 
   local -a env_cmd=(env)
-  env_cmd+=("OASIS7_VIEWER_LIVE_BIN=$viewer_live_bin")
+  env_cmd+=("OASIS7_LOCAL_SERVER_BIN=$local_server_bin")
   if [[ "$store_backend" != "inherit" ]]; then
     env_cmd+=("OASIS7_HOSTED_ACCOUNT_STORE_BACKEND=$store_backend")
   fi
