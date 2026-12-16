@@ -1,4 +1,33 @@
 impl PosNodeEngine {
+    fn refresh_pending_votes(
+        &mut self,
+        mut decision: PosDecision,
+        now_ms: i64,
+    ) -> Result<PosDecision, NodeError> {
+        if matches!(decision.status, PosConsensusStatus::Pending)
+            && let Some(proposal) = self.pending.as_mut()
+        {
+            if proposal.height > self.committed_height.saturating_add(1) {
+                return self.idle_pending_decision();
+            }
+            // The caller just snapshotted this proposal. Only votes can change.
+            oasis7_consensus::node_pos::advance_proposal_votes(
+                &self.validators,
+                self.total_stake,
+                self.required_stake,
+                self.local_validator_id.as_str(),
+                self.auto_attest_all_validators,
+                proposal,
+                now_ms,
+            )
+            .map_err(node_pos_error)?;
+            decision.status = proposal.status;
+            decision.approved_stake = proposal.approved_stake;
+            decision.rejected_stake = proposal.rejected_stake;
+        }
+        Ok(decision)
+    }
+
     fn with_local_commit_context<T>(
         decision: &mut PosDecision,
         node_id: &str,
@@ -258,7 +287,7 @@ impl PosNodeEngine {
             let recovered_from_skipped_slots = self.align_next_slot_to_wall_clock(current_slot)?;
             let consensus_participation_safe = self.consensus_participation_safe();
 
-            let mut decision = if self.pending.is_some() {
+            let decision = if self.pending.is_some() {
                 self.advance_pending_attestations(now_ms)?
             } else if hold_for_replication_probe
                 || !consensus_participation_safe
@@ -277,11 +306,7 @@ impl PosNodeEngine {
                 self.idle_pending_decision()?
             };
 
-            if matches!(decision.status, PosConsensusStatus::Pending) && self.pending.is_some() {
-                decision = self.advance_pending_attestations(now_ms)?;
-            }
-
-            decision
+            self.refresh_pending_votes(decision, now_ms)?
         };
         let consensus_participation_safe = self.consensus_participation_safe();
         if resuming_local || !consensus_participation_safe {
