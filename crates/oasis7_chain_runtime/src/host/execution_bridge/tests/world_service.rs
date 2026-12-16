@@ -430,7 +430,7 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
         &mut world,
         &context,
         Some(&identity),
-        intents,
+        super::super::world_service_cleanup_v2::ServiceBatch::classify(intents, false).unwrap(),
     )
     .unwrap();
     let snapshot = world.snapshot();

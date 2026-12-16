@@ -145,37 +145,57 @@ fn cleanup_v2_mixed_inputs_are_typed_rejections_before_any_world_mutation() {
             inputs.reverse();
         }
         assert_eq!(
-            validate_batch(&inputs),
-            Err(CleanupBatchErrorV2::UnsupportedMixedV2)
+            ServiceBatch::classify(inputs, false).err(),
+            Some(CleanupBatchErrorV2::UnsupportedMixedV2)
         );
-        let mut world = World::new();
-        let before = world.snapshot();
-        let error = apply_registered_intents(
-            &mut world,
-            &context(Vec::new()),
-            Some(&close.expected_world),
-            inputs,
-        )
-        .err()
-        .unwrap();
-        assert_eq!(error, "UnsupportedMixedV2");
-        assert_eq!(world.snapshot(), before);
     }
+    let single = || {
+        (
+            1,
+            RegisteredServiceIntent::CleanupV2(Box::new(close.clone())),
+        )
+    };
+    assert_eq!(
+        ServiceBatch::classify(vec![single()], true).err(),
+        Some(CleanupBatchErrorV2::UnsupportedMixedV2)
+    );
+    for other in [false, true] {
+        assert_eq!(
+            ServiceBatch::classify(vec![single(), single()], other).err(),
+            Some(CleanupBatchErrorV2::MultipleCleanupV2)
+        );
+    }
+    let empty = ServiceBatch::classify(Vec::new(), true).unwrap();
+    assert!(empty.is_empty() && !empty.has_gameplay());
 }
+
 #[test]
 fn cleanup_v2_requires_runtime_begun_context_without_caller_clock_escape() {
     let (close, _) = fixture();
     let mut world = World::new();
     let before = world.snapshot();
-    let expected_world = close.expected_world.clone();
-    let result = apply_registered_intents(
-        &mut world,
-        &context(Vec::new()),
-        Some(&expected_world),
-        vec![(1, RegisteredServiceIntent::CleanupV2(Box::new(close)))],
-    );
-    assert!(result.is_err());
-    assert_eq!(world.snapshot(), before);
+    let mut corrupt = close.clone();
+    corrupt.original.signature_hex = "00".repeat(64);
+    let signature_error = corrupt.verify_owner_signature().unwrap_err();
+    for (request, expected, reason) in [
+        (corrupt, None, signature_error.as_str()),
+        (close.clone(), None, "cleanup v2 committed World mismatch"),
+        (
+            close.clone(),
+            Some(&close.expected_world),
+            "terminal requires begun formal committed context",
+        ),
+    ] {
+        let batch = ServiceBatch::classify(
+            vec![(1, RegisteredServiceIntent::CleanupV2(Box::new(request)))],
+            false,
+        )
+        .unwrap();
+        assert!(!batch.is_empty() && !batch.has_gameplay());
+        let result = apply_registered_intents(&mut world, &context(Vec::new()), expected, batch);
+        assert_eq!(result.err().as_deref(), Some(reason));
+        assert_eq!(world.snapshot(), before);
+    }
 }
 
 #[test]
