@@ -214,7 +214,26 @@ fn paid_batch_refunds_partial_results_and_keeps_originals_for_retry() {
     assert_eq!(probe.bytes_remaining, work.bytes_remaining);
     assert_eq!(probe.visits_remaining, work.visits_remaining);
     assert_eq!(memory.used(), baseline);
-    assert!(peak > baseline);
+    // Compare at the same decoder polling points. Retaining the first
+    // envelope during the second decode would inflate its observed charge.
+    let mut single_peak = baseline;
+    for input in &raw {
+        let value = super::decode_paid_consensus_catalog_v1(
+            input,
+            &memory,
+            &mut allowance(),
+            &mut || {
+                single_peak = single_peak.max(memory.used());
+                false
+            },
+            LIMIT,
+        )
+        .unwrap();
+        drop(value);
+        assert_eq!(memory.used(), baseline);
+    }
+    assert!(single_peak > baseline);
+    assert_eq!(peak, single_peak);
     let mut probe_polls = 0;
     assert!(matches!(
         super::probe_paid_consensus_batch_for_simulator_v1(
