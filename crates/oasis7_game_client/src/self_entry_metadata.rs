@@ -8,7 +8,10 @@ use serde::Serialize;
 use std::io::Write;
 use zeroize::Zeroizing;
 
-pub(super) fn read_private_json<T: serde::de::DeserializeOwned>(dir: &Dir, name: &str) -> Result<T, String> {
+pub(super) fn read_private_json<T: serde::de::DeserializeOwned>(
+    dir: &Dir,
+    name: &str,
+) -> Result<T, String> {
     let bytes = Zeroizing::new(private_storage::read_private(
         dir,
         name,
