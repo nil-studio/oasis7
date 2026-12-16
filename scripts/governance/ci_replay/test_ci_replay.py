@@ -484,9 +484,9 @@ class RollingAndCompareRunnerTests(unittest.TestCase):
             write(nested, manifest + features)
             base = commit("base")
 
-            write(member, manifest + '# Docs only.\n' + features)
+            write(member, manifest + '[dependencies]\nserde = "1"\n' + features)
             write(nested, manifest)
-            unrelated = commit("member comment and nested fixture feature changes")
+            unrelated = commit("member dependency and nested fixture feature changes")
             write(member, manifest + '[features]\nextra = ["new"]\nnew = []\n')
             rewired = commit("member feature edge change")
             write(member, manifest)
