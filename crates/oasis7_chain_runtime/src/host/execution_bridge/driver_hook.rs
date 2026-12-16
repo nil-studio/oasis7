@@ -395,29 +395,29 @@ impl NodeExecutionHook for NodeRuntimeExecutionDriver {
                     })
             );
         } else if !service_admin_only {
-            let intent_world_dir = self.world_dir.clone();
-            let intent_records_dir = self.records_dir.clone();
+            let intent_world_dir = self.world_dir.as_path();
+            let intent_records_dir = self.records_dir.as_path();
             let intent_height = context.height;
-            let intent_pre_step_execution_state_root = pre_step_execution_state_root
-                .clone()
-                .ok_or_else(|| "missing pre-step execution state root for intent".to_string())?;
-            let intent_pre_step_external_effect = external_effect.clone();
-            let intent_controlled_preparation_ref = controlled_preparation_ref.clone();
-            // The synchronous checkpoint borrows the batch, including all committed payloads.
-            let intent_commit_context = &context;
-            let mut publish_product_validation_intent = move |staged: &RuntimeWorld| {
+            let intent_pre_step_execution_state_root = rollback_on_error!(
+                pre_step_execution_state_root
+                    .as_deref()
+                    .ok_or_else(|| "missing pre-step execution state root for intent".to_string())
+            );
+            // This callback is synchronous. Only a published marker needs
+            // owned evidence, and the checkpoint may be called more than once.
+            let mut publish_product_validation_intent = |staged: &RuntimeWorld| {
                 // Publish the complete intent before the staged world. A
                 // crash after this write is recognizable as an exact
                 // predecessor marker; a crash after the world write leaves
                 // both artifacts available for continuation.
                 staged.validate_devlocal_participant_authority_context()?;
                 persist_product_validation_intent_for_staged_world(
-                    intent_records_dir.as_path(),
+                    intent_records_dir,
                     staged,
-                    intent_commit_context,
-                    intent_pre_step_execution_state_root.as_str(),
-                    intent_pre_step_external_effect.clone(),
-                    intent_controlled_preparation_ref.clone(),
+                    &context,
+                    intent_pre_step_execution_state_root,
+                    external_effect.clone(),
+                    controlled_preparation_ref.clone(),
                 )
                 .map_err(|err| WorldError::DistributedValidationFailed {
                     reason: format!(
@@ -425,7 +425,7 @@ impl NodeExecutionHook for NodeRuntimeExecutionDriver {
                         intent_height, err
                     ),
                 })?;
-                persist_execution_world(intent_world_dir.as_path(), staged).map_err(|err| {
+                persist_execution_world(intent_world_dir, staged).map_err(|err| {
                     WorldError::DistributedValidationFailed {
                         reason: format!(
                             "publish product validation intent world failed at height {}: {}",
