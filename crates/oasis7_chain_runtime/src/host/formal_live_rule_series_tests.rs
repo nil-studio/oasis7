@@ -52,6 +52,9 @@ fn publication_series_requires_all_receipts_in_applied_order() {
     let target = requested(&third);
     let memory = MemoryBudget::new(256 << 20, 0).unwrap();
     let q = Query {
+        // Both independent commitments require scanning all actions, even
+        // after a match, to rule out duplicate submissions.
+        scan_bytes: 2 * scan_bytes(&second, &certs),
         expected: None,
         ..query(&certs[0], &memory)
     };
@@ -78,6 +81,16 @@ fn publication_series_requires_all_receipts_in_applied_order() {
                 .sum::<usize>()
     );
     drop(result);
+    let short = Query {
+        scan_bytes: q.scan_bytes - 1,
+        ..q
+    };
+    let err = archive
+        .resolver
+        .rule_publication_series(&target, LIMITS, &[a, b], short, deadline(), || false)
+        .unwrap_err();
+    assert!(err.to_string().contains("scan limit"), "{err}");
+    assert_eq!(memory.used(), 0);
     let wrong_record = ReceiptRef {
         publication: PublicationRef {
             record_id: &target.record_id,
@@ -140,14 +153,17 @@ fn publication_series_requires_unique_original_and_matching_finality() {
     assert_eq!(memory.used(), 0);
 }
 
-fn scan_bytes(point: &Point, cert: &GovernanceFinalityCertificate) -> u64 {
+fn scan_bytes(point: &Point, certs: &[GovernanceFinalityCertificate]) -> u64 {
     let frozen = point.candidate.frozen_material.as_ref().unwrap();
     let roles = [
         ArtifactRole::Input,
         ArtifactRole::ExecutionManifest,
         ArtifactRole::NativeExecutionEnvironment,
     ];
-    let payload = action(41, cert).payload_cbor.len();
+    let payload = certs
+        .iter()
+        .map(|cert| action(41, cert).payload_cbor.len())
+        .sum::<usize>();
     (payload
         + roles
             .iter()
@@ -174,7 +190,7 @@ fn publication_series_charges_one_scan_across_separated_steps() {
     let target = requested(&fourth);
     let memory = MemoryBudget::new(256 << 20, 0).unwrap();
     let pins = [receipt(&start, &a, &memory), receipt(&target, &b, &memory)];
-    let exact = scan_bytes(&second, &a) + scan_bytes(&fourth, &b);
+    let exact = scan_bytes(&second, std::slice::from_ref(&a)) + scan_bytes(&fourth, &[b]);
     let run = |scan_bytes, pins: &[ReceiptRef<'_>]| {
         let q = Query {
             expected: None,
