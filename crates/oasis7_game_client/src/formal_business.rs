@@ -521,6 +521,12 @@ mod audience_tests {
         };
         let decode = decode_canonical_result_leaf::<LegacyClientProfile>;
         assert_eq!(decode(&leaf).unwrap(), result);
+        let mut historical_leaf = leaf.clone();
+        historical::require_same_retained_outcome(&leaf, &historical_leaf).unwrap();
+        historical_leaf.canonical_result_cbor_hex = Some("00".into());
+        assert!(historical::require_same_retained_outcome(&leaf, &historical_leaf).is_err());
+        historical_leaf.canonical_result_cbor_hex = None;
+        assert!(historical::require_same_retained_outcome(&leaf, &historical_leaf).is_err());
         leaf.outcome = FormalBusinessOutcomeV1::Committed {
             receipt: Value::Null,
         };
