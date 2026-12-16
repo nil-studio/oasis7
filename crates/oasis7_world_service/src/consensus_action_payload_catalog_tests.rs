@@ -193,6 +193,42 @@ fn paid_batch_refunds_partial_results_and_keeps_originals_for_retry() {
     // The foreign second owner above stopped before any second-root work.
     // With both owners local, exhaust the shared allowance inside that root.
     let batch_bytes = start_bytes - work.bytes_remaining;
+    let mut probe = allowance();
+    let mut peak = baseline;
+    assert!(
+        super::probe_paid_consensus_batch_for_simulator_v1(
+            &raw,
+            &memory,
+            &mut probe,
+            &mut || {
+                peak = peak.max(memory.used());
+                false
+            },
+            LIMIT,
+        )
+        .unwrap()
+    );
+    assert_eq!(probe.bytes_remaining, work.bytes_remaining);
+    assert_eq!(probe.visits_remaining, work.visits_remaining);
+    assert_eq!(memory.used(), baseline);
+    assert!(peak > baseline);
+    raw.reverse();
+    let mut limited = allowance();
+    limited.bytes_remaining = batch_bytes - 1;
+    assert!(matches!(
+        super::probe_paid_consensus_batch_for_simulator_v1(
+            &raw,
+            &memory,
+            &mut limited,
+            &mut || false,
+            LIMIT,
+        ),
+        Err(super::RuntimeIntentConversionError::Decode(
+            DecodeError::Work
+        ))
+    ));
+    assert_eq!(memory.used(), baseline);
+    raw.reverse();
     assert!(batch_bytes > first_bytes);
     let mut short = allowance();
     short.bytes_remaining = batch_bytes - 1;
