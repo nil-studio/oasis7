@@ -148,202 +148,209 @@ fn signed_runtime_agency_controls_fail_closed_in_service_mode_and_preserve_offli
         .lock()
         .unwrap_or_else(|p| p.into_inner());
     let _provider = OfflineProviderFixture::start();
-    for operation_index in 0..4 {
-        let (mut server, agent_id, public_key, private_key) = owner_server_with_config(
-            117,
-            ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-                .with_decision_mode(ViewerLiveDecisionMode::Llm),
-        );
-        let command = runtime_commands(&server, &agent_id).remove(operation_index);
-        server.config.world_service = Some(
-            super::super::mock_http::test_world_service_config(
+    // A service view remains a projection after it has been authenticated.
+    for has_verified_view in [false, true] {
+        for operation_index in 0..4 {
+            let (mut server, agent_id, public_key, private_key) = owner_server_with_config(
+                117,
+                ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
+                    .with_decision_mode(ViewerLiveDecisionMode::Llm),
+            );
+            let command = runtime_commands(&server, &agent_id).remove(operation_index);
+            server.config.world_service = Some(super::super::mock_http::test_world_service_config(
                 "http://127.0.0.1:1",
                 &server.config.world_id,
-            ),
-        );
-        let request = signed_agency_request(
-            &server,
-            &agent_id,
-            "service-owner-control",
-            command,
-            1_002,
-            PLAYER_ID,
-            &public_key,
-            &private_key,
-        );
-        crate::viewer::auth::verify_agency_control_auth_proof(
-            &request.request_id,
-            &request.player_id,
-            &request.public_key,
-            &request.agent_id,
-            &request.world_id,
-            request.reorg_epoch,
-            &serde_json::to_value(&request.command).unwrap(),
-            request.auth.as_ref().unwrap(),
-        )
-        .expect("actual owner signature verifies before testing the service boundary");
-        let before_snapshot = serde_json::to_value(server.world.snapshot()).unwrap();
-        let before_journal = serde_json::to_value(server.world.journal()).unwrap();
-        let before_cognition = server.world.cognition().clone();
-        let before_root = server
-            .world
-            .execution_state_identity()
-            .unwrap()
-            .state_root_hash;
-        let denied = server.handle_agency_control_request(request.clone());
-        assert_eq!(denied.status, "error", "{denied:?}");
-        assert_eq!(
-            denied.error.as_ref().unwrap().code,
-            "canonical_agency_control_unavailable"
-        );
-        assert!(
-            denied.data.is_none(),
-            "no local authorization can masquerade as a canonical receipt"
-        );
-        assert_eq!(
-            serde_json::to_value(server.world.snapshot()).unwrap(),
-            before_snapshot
-        );
-        assert_eq!(
-            serde_json::to_value(server.world.journal()).unwrap(),
-            before_journal
-        );
-        assert_eq!(
-            server
+            ));
+            if has_verified_view {
+                server.verified_world_view = Some(
+                    super::super::periodic_connection_lifecycle::verified_service_view(&server),
+                );
+            }
+            let request = signed_agency_request(
+                &server,
+                &agent_id,
+                "service-owner-control",
+                command,
+                1_002,
+                PLAYER_ID,
+                &public_key,
+                &private_key,
+            );
+            crate::viewer::auth::verify_agency_control_auth_proof(
+                &request.request_id,
+                &request.player_id,
+                &request.public_key,
+                &request.agent_id,
+                &request.world_id,
+                request.reorg_epoch,
+                &serde_json::to_value(&request.command).unwrap(),
+                request.auth.as_ref().unwrap(),
+            )
+            .expect("actual owner signature verifies before testing the service boundary");
+            let before_snapshot = serde_json::to_value(server.world.snapshot()).unwrap();
+            let before_journal = serde_json::to_value(server.world.journal()).unwrap();
+            let before_cognition = server.world.cognition().clone();
+            let before_root = server
                 .world
                 .execution_state_identity()
                 .unwrap()
-                .state_root_hash,
-            before_root
-        );
-        assert_eq!(server.world.cognition(), &before_cognition);
-        assert!(
-            server
-                .llm_sidecar
-                .validate_player_auth_nonce(PLAYER_ID, 1_002)
-                .is_ok()
-        );
+                .state_root_hash;
+            let denied = server.handle_agency_control_request(request.clone());
+            assert_eq!(denied.status, "error", "{denied:?}");
+            assert_eq!(
+                denied.error.as_ref().unwrap().code,
+                "canonical_agency_control_unavailable"
+            );
+            assert!(
+                denied.data.is_none(),
+                "no local authorization can masquerade as a canonical receipt"
+            );
+            assert_eq!(
+                serde_json::to_value(server.world.snapshot()).unwrap(),
+                before_snapshot
+            );
+            assert_eq!(
+                serde_json::to_value(server.world.journal()).unwrap(),
+                before_journal
+            );
+            assert_eq!(
+                server
+                    .world
+                    .execution_state_identity()
+                    .unwrap()
+                    .state_root_hash,
+                before_root
+            );
+            assert_eq!(server.world.cognition(), &before_cognition);
+            assert!(
+                server
+                    .llm_sidecar
+                    .validate_player_auth_nonce(PLAYER_ID, 1_002)
+                    .is_ok()
+            );
 
-        // Reuse the exact signed request, including its nonce. Offline
-        // success proves denial neither consumed authentication nor
-        // changed the pending intent/delegation preconditions.
-        server.config.world_service = None;
-        let offline_command = request.command.clone();
-        let offline = server.handle_agency_control_request(request.clone());
-        assert_eq!(
-            offline.status, "ok",
-            "operation={operation_index}: {offline:?}"
-        );
-        assert!(
-            server
-                .llm_sidecar
-                .validate_player_auth_nonce(PLAYER_ID, 1_002)
-                .is_err()
-        );
-        assert_ne!(
-            server.world.cognition(),
-            &before_cognition,
-            "offline authorization must alter the actual delegation/control ledger"
-        );
-        match offline_command {
-            AgencyControlOperation::InstallDelegation {
-                grant_id,
-                action_kinds,
-                limit_units,
-                ..
-            } => {
-                let rows = server
-                    .world
-                    .agent_delegation_authorizations(&agent_id)
-                    .unwrap();
-                let grant = &rows
-                    .iter()
-                    .find(|row| row.grant.grant_id == grant_id)
-                    .unwrap()
-                    .grant;
-                assert_eq!(grant.agent_id, agent_id);
-                assert_eq!(grant.owner_id, PLAYER_ID);
-                assert_eq!(grant.action_kinds, action_kinds);
-                assert_eq!(grant.limit_units, limit_units);
-                assert_eq!(grant.revision, 1);
-                assert!(!grant.revoked);
-            }
-            AgencyControlOperation::RevokeDelegation {
-                grant_id,
-                expected_revision,
-            } => {
-                let rows = server
-                    .world
-                    .agent_delegation_authorizations(&agent_id)
-                    .unwrap();
-                let grant = &rows
-                    .iter()
-                    .find(|row| row.grant.grant_id == grant_id)
-                    .unwrap()
-                    .grant;
-                assert!(grant.revoked);
-                assert_eq!(grant.revision, expected_revision + 1);
-            }
-            AgencyControlOperation::OverridePendingIntent {
-                control_id,
-                intent_id,
-                request_digest,
-                grant_id,
-                expected_grant_revision,
-            } => {
-                let (actual, _) = server
-                    .world
-                    .signed_owner_control_replay(&request, &server.current_owner_authority())
-                    .unwrap()
-                    .unwrap();
-                assert_eq!(
-                    actual,
-                    crate::runtime::AgentOwnerControlV1 {
-                        control_id,
-                        agent_id: agent_id.clone(),
-                        intent_id,
-                        request_digest,
-                        grant_id: Some(grant_id),
-                        expected_grant_revision: Some(expected_grant_revision),
-                        kind: crate::runtime::AgentOwnerControlKindV1::Override,
-                    }
-                );
-            }
-            AgencyControlOperation::InterruptPendingIntent {
-                control_id,
-                intent_id,
-                request_digest,
-                grant_id,
-                expected_grant_revision,
-            } => {
-                let (actual, disposition) = server
-                    .world
-                    .signed_owner_control_replay(&request, &server.current_owner_authority())
-                    .unwrap()
-                    .unwrap();
-                assert_eq!(
-                    actual,
-                    crate::runtime::AgentOwnerControlV1 {
-                        control_id,
-                        agent_id: agent_id.clone(),
-                        intent_id,
-                        request_digest,
-                        grant_id,
-                        expected_grant_revision,
-                        kind: crate::runtime::AgentOwnerControlKindV1::Interrupt,
-                    }
-                );
-                assert_eq!(disposition.status, "cancelled");
-                assert_eq!(
-                    server.world.state().agents[&agent_id]
-                        .intent
-                        .as_ref()
+            // Reuse the exact signed request, including its nonce. Offline
+            // success proves denial neither consumed authentication nor
+            // changed the pending intent/delegation preconditions.
+            server.config.world_service = None;
+            server.verified_world_view = None;
+            let offline_command = request.command.clone();
+            let offline = server.handle_agency_control_request(request.clone());
+            assert_eq!(
+                offline.status, "ok",
+                "operation={operation_index}: {offline:?}"
+            );
+            assert!(
+                server
+                    .llm_sidecar
+                    .validate_player_auth_nonce(PLAYER_ID, 1_002)
+                    .is_err()
+            );
+            assert_ne!(
+                server.world.cognition(),
+                &before_cognition,
+                "offline authorization must alter the actual delegation/control ledger"
+            );
+            match offline_command {
+                AgencyControlOperation::InstallDelegation {
+                    grant_id,
+                    action_kinds,
+                    limit_units,
+                    ..
+                } => {
+                    let rows = server
+                        .world
+                        .agent_delegation_authorizations(&agent_id)
+                        .unwrap();
+                    let grant = &rows
+                        .iter()
+                        .find(|row| row.grant.grant_id == grant_id)
                         .unwrap()
-                        .status,
-                    "cancelled"
-                );
+                        .grant;
+                    assert_eq!(grant.agent_id, agent_id);
+                    assert_eq!(grant.owner_id, PLAYER_ID);
+                    assert_eq!(grant.action_kinds, action_kinds);
+                    assert_eq!(grant.limit_units, limit_units);
+                    assert_eq!(grant.revision, 1);
+                    assert!(!grant.revoked);
+                }
+                AgencyControlOperation::RevokeDelegation {
+                    grant_id,
+                    expected_revision,
+                } => {
+                    let rows = server
+                        .world
+                        .agent_delegation_authorizations(&agent_id)
+                        .unwrap();
+                    let grant = &rows
+                        .iter()
+                        .find(|row| row.grant.grant_id == grant_id)
+                        .unwrap()
+                        .grant;
+                    assert!(grant.revoked);
+                    assert_eq!(grant.revision, expected_revision + 1);
+                }
+                AgencyControlOperation::OverridePendingIntent {
+                    control_id,
+                    intent_id,
+                    request_digest,
+                    grant_id,
+                    expected_grant_revision,
+                } => {
+                    let (actual, _) = server
+                        .world
+                        .signed_owner_control_replay(&request, &server.current_owner_authority())
+                        .unwrap()
+                        .unwrap();
+                    assert_eq!(
+                        actual,
+                        crate::runtime::AgentOwnerControlV1 {
+                            control_id,
+                            agent_id: agent_id.clone(),
+                            intent_id,
+                            request_digest,
+                            grant_id: Some(grant_id),
+                            expected_grant_revision: Some(expected_grant_revision),
+                            kind: crate::runtime::AgentOwnerControlKindV1::Override,
+                        }
+                    );
+                }
+                AgencyControlOperation::InterruptPendingIntent {
+                    control_id,
+                    intent_id,
+                    request_digest,
+                    grant_id,
+                    expected_grant_revision,
+                } => {
+                    let (actual, disposition) = server
+                        .world
+                        .signed_owner_control_replay(&request, &server.current_owner_authority())
+                        .unwrap()
+                        .unwrap();
+                    assert_eq!(
+                        actual,
+                        crate::runtime::AgentOwnerControlV1 {
+                            control_id,
+                            agent_id: agent_id.clone(),
+                            intent_id,
+                            request_digest,
+                            grant_id,
+                            expected_grant_revision,
+                            kind: crate::runtime::AgentOwnerControlKindV1::Interrupt,
+                        }
+                    );
+                    assert_eq!(disposition.status, "cancelled");
+                    assert_eq!(
+                        server.world.state().agents[&agent_id]
+                            .intent
+                            .as_ref()
+                            .unwrap()
+                            .status,
+                        "cancelled"
+                    );
+                }
+                _ => unreachable!(),
             }
-            _ => unreachable!(),
         }
     }
 }

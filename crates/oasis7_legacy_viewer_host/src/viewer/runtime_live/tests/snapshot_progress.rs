@@ -1078,9 +1078,11 @@ fn compat_snapshot_blocks_first_session_when_chain_sync_is_unavailable() {
     assert!(server.verified_world_view.is_none());
     assert!(!session.initial_snapshot_sent);
     assert!(!session.chain_runtime_authoritatively_primed);
-    assert!(serde_json::Deserializer::from_slice(&output)
-        .into_iter::<ViewerResponse>()
-        .all(|response| !matches!(response.unwrap(), ViewerResponse::Snapshot { .. })));
+    assert!(
+        serde_json::Deserializer::from_slice(&output)
+            .into_iter::<ViewerResponse>()
+            .all(|response| !matches!(response.unwrap(), ViewerResponse::Snapshot { .. }))
+    );
     server.record_chain_sync_failure(&error);
 
     let snapshot = server.compat_snapshot(None);
