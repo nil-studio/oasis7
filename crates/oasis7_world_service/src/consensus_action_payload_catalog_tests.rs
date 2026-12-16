@@ -168,6 +168,7 @@ fn paid_batch_refunds_partial_results_and_keeps_originals_for_retry() {
     drop(blocker);
     assert_eq!(memory.used(), baseline);
     let start_bytes = work.bytes_remaining;
+    let start_visits = work.visits_remaining;
     let mut polls = 0usize;
     let values = decode_paid_consensus_batch_v1(
         &raw,
@@ -194,6 +195,8 @@ fn paid_batch_refunds_partial_results_and_keeps_originals_for_retry() {
     // With both owners local, exhaust the shared allowance inside that root.
     let batch_bytes = start_bytes - work.bytes_remaining;
     let mut probe = allowance();
+    probe.bytes_remaining = start_bytes;
+    probe.visits_remaining = start_visits;
     let mut peak = baseline;
     assert!(
         super::probe_paid_consensus_batch_for_simulator_v1(
@@ -212,6 +215,23 @@ fn paid_batch_refunds_partial_results_and_keeps_originals_for_retry() {
     assert_eq!(probe.visits_remaining, work.visits_remaining);
     assert_eq!(memory.used(), baseline);
     assert!(peak > baseline);
+    let mut probe_polls = 0;
+    assert!(matches!(
+        super::probe_paid_consensus_batch_for_simulator_v1(
+            &raw,
+            &memory,
+            &mut allowance(),
+            &mut || {
+                probe_polls += 1;
+                probe_polls == polls
+            },
+            LIMIT,
+        ),
+        Err(super::RuntimeIntentConversionError::Decode(
+            DecodeError::Cancelled
+        ))
+    ));
+    assert_eq!(memory.used(), baseline);
     raw.reverse();
     let mut limited = allowance();
     limited.bytes_remaining = batch_bytes - 1;
