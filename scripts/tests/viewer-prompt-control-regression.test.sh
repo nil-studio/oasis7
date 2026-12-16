@@ -156,7 +156,7 @@ run_strong_auth_contract_checks() {
   require_strong_auth_text 'WebGL2 readiness' 'WebGL2 readiness phase label'
   require_strong_auth_text 'AGENT_ID="starter-agent-0"' 'starter agent default'
   require_strong_auth_text '--chain-disable' 'hosted bootstrap chain-disabled default'
-  require_strong_auth_text 'WORLD_SERVICE_MODE' 'external World Service readiness'
+  require_strong_auth_text 'WORLD_SERVICE_MODE' 'Viewer startup with external World Service configuration'
   require_strong_auth_text 'Claim First Agent' 'visible first-agent claim label'
   require_strong_auth_text '认领第一个 Agent' 'visible first-agent claim zh label'
   require_strong_auth_text 'a[href="#viewer-targets-panel"]' 'visible targets-panel navigation action'
@@ -1304,7 +1304,7 @@ grep -Fqx -- 'full-value' "$full_args_file"
     echo "full gameplay accepted readiness from the wrong world route" >&2
     exit 1
   fi
-  grep -Fq -- 'did not report external World Service readiness' "$tmp_root/wrong-world-service.log"
+  grep -Fq -- 'did not report Viewer startup with external World Service configuration' "$tmp_root/wrong-world-service.log"
   test ! -e "$failed_route_dir/artifact-manifest.json"
 )
 

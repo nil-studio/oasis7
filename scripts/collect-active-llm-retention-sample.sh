@@ -229,7 +229,7 @@ if [[ -z "$game_url" ]]; then
     stack_logs_dir="$(sed -n 's/^- Logs: \(.*\)$/\1/p' "$run_log" | tail -n 1)"
     if [[ -f "$stack_meta" ]] && grep -qx 'STACK_READY=1' "$stack_meta"; then
       if ! grep -qx 'WORLD_SERVICE_MODE=external' "$stack_meta"; then
-        echo "error: launcher did not report external World Service readiness" >&2
+        echo "error: launcher did not report Viewer startup with external World Service configuration" >&2
         exit 1
       fi
       [[ -n "$game_url" ]] && break
@@ -240,7 +240,7 @@ if [[ -z "$game_url" ]]; then
   [[ -n "$game_url" && -f "$stack_meta" ]] \
     && grep -qx 'STACK_READY=1' "$stack_meta" \
     && grep -qx 'WORLD_SERVICE_MODE=external' "$stack_meta" || {
-    echo "error: timeout waiting for Viewer URL and external World Service readiness" >&2
+    echo "error: timeout waiting for Viewer URL and Viewer startup with external World Service configuration" >&2
     tail -n 120 "$run_log" >&2 || true
     exit 1
   }

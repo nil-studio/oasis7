@@ -546,7 +546,6 @@ test "$release_web_fixture_bin" = /fixture/chain-runtime-test
             })
             shell = (
                 "set -euo pipefail\n"
-                "PROVIDER_BOOTSTRAP_AUTHORITY_PATHS=()\n"
                 "wh_atomic_write() { printf '%s' \"$2\" > \"$1\"; }\n"
                 + metadata_writer
                 + "\nwrite_session_meta 0\ncp \"$META_FILE\" \"$META_FILE.before\"\n"

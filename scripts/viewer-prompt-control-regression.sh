@@ -539,25 +539,25 @@ meta_value() {
   sed -n "s/^${key}=//p" "$path" | tail -n 1
 }
 
-wait_for_external_world_service_readiness() {
+wait_for_external_viewer_startup() {
   local stack_meta="$OUT_DIR/runtime/session.meta"
   local deadline=$((SECONDS + STARTUP_TIMEOUT))
   while (( SECONDS < deadline )); do
     if [[ -n "$LAUNCH_PID" ]] && ! kill -0 "$LAUNCH_PID" 2>/dev/null; then
-      echo "error: launcher exited before external World Service readiness" >&2
+      echo "error: launcher exited before Viewer startup with external World Service configuration" >&2
       return 1
     fi
     if [[ -f "$stack_meta" && "$(meta_value STACK_READY "$stack_meta")" == "1" ]]; then
       if [[ "$(meta_value WORLD_SERVICE_MODE "$stack_meta")" != "external" \
         || "$(meta_value DEPLOYMENT_MODE "$stack_meta")" != "$DEPLOYMENT_MODE" ]]; then
-        echo "error: launcher did not report external World Service readiness for $DEPLOYMENT_MODE" >&2
+        echo "error: launcher did not report Viewer startup with external World Service configuration for $DEPLOYMENT_MODE" >&2
         return 1
       fi
       return 0
     fi
     sleep 1
   done
-  echo "error: external World Service readiness timed out" >&2
+  echo "error: Viewer startup with external World Service configuration timed out" >&2
   return 1
 }
 
@@ -1357,7 +1357,7 @@ if [[ -z "$GAME_URL" ]]; then
     "$ROOT_DIR/scripts/run-launcher-stack.sh" "${launch_args[@]}" >"$LAUNCH_LOG" 2>&1 &
   fi
   LAUNCH_PID=$!
-  wait_for_external_world_service_readiness || exit 1
+  wait_for_external_viewer_startup || exit 1
   deadline=$((SECONDS + STARTUP_TIMEOUT))
   while (( SECONDS < deadline )); do
     GAME_URL="$(python3 - "$LAUNCH_LOG" <<'PY'

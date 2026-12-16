@@ -32,7 +32,9 @@ SCENARIO=""
 ALLOW_DEBUG_SCENARIO="0"
 VIEWER_STATIC_DIR="web"
 DISABLE_MANAGED_LOCAL=0
-DEPLOYMENT_MODE="${OASIS7_DEPLOYMENT_MODE:-hosted_public_join}"
+DEPLOYMENT_MODE="${OASIS7_DEPLOYMENT_MODE:-}"
+DEPLOYMENT_EXPLICIT=0
+[[ -z "$DEPLOYMENT_MODE" ]] || DEPLOYMENT_EXPLICIT=1
 ALLOW_TRUSTED_LOCAL_PLAYTEST="${OASIS7_ALLOW_TRUSTED_LOCAL_PLAYTEST:-0}"
 CHAIN_LINK_POLICY="${OASIS7_CHAIN_LINK_POLICY:-}"
 CHAIN_NODE_ID=""
@@ -57,7 +59,6 @@ AGENT_PROVIDER_AUTH_TOKEN="${OASIS7_AGENT_PROVIDER_AUTH_TOKEN:-}"
 AGENT_PROVIDER_CONNECT_TIMEOUT_MS="${OASIS7_AGENT_PROVIDER_CONNECT_TIMEOUT_MS:-15000}"
 AGENT_PROVIDER_PROFILE="${OASIS7_AGENT_PROVIDER_PROFILE:-oasis7_p0_low_freq_npc}"
 AGENT_EXECUTION_LANE="${OASIS7_AGENT_EXECUTION_LANE:-headless_agent}"
-PROVIDER_BOOTSTRAP_AUTHORITY_PATHS=()
 AGENT_PROVIDER_PROD_URL="${OASIS7_AGENT_PROVIDER_PROD_URL:-https://t2t.oasis7.tech}"
 AGENT_PROVIDER_TEST_URL="${OASIS7_AGENT_PROVIDER_TEST_URL:-}"
 PRINT_AGENT_PROVIDER_CONFIG="0"
@@ -126,8 +127,6 @@ Options:
                            loopback_http (default) or remote_https
   --agent-execution-lane <lane>
                            headless_agent (default) or player_parity
-  --provider-bootstrap-authority <path>
-                           Explicit JSON Runtime authority bundle; repeat per ProviderBacked agent
   --with-llm               Enable LLM mode (default: enabled; required for gameplay)
   --no-llm                 Negative-path only; this launcher stack now fails fast without LLM
   --auto-play              Start gameplay/world progression on viewer connection (default)
@@ -183,6 +182,7 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     --deployment-mode)
+      DEPLOYMENT_EXPLICIT=1
       DEPLOYMENT_MODE="${2:-}"
       shift 2
       ;;
@@ -247,16 +247,7 @@ while [[ $# -gt 0 ]]; do
       AGENT_EXECUTION_LANE="${2:-}"
       shift 2
       ;;
-    --provider-bootstrap-authority)
-      if [[ $# -lt 2 || -z "${2:-}" ]]; then
-        echo "error: --provider-bootstrap-authority requires a path" >&2
-        usage >&2
-        exit 1
-      fi
-      PROVIDER_BOOTSTRAP_AUTHORITY_PATHS+=("$2")
-      shift 2
-      ;;
-    --chain-enable|--chain-status-bind|--chain-execution-world-dir|--chain-node-validator|--chain-node-auto-attest-all|--chain-node-no-auto-attest-all|--chain-local-standalone-test|--local-test-provider-*)
+    --provider-bootstrap-authority|--chain-enable|--chain-status-bind|--chain-execution-world-dir|--chain-node-validator|--chain-node-auto-attest-all|--chain-node-no-auto-attest-all|--chain-local-standalone-test|--local-test-provider-*)
       echo "error: retired launcher option $1. Configure World Service separately." >&2
       exit 1
       ;;
@@ -303,6 +294,14 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+if [[ "$DEPLOYMENT_EXPLICIT" == 0 ]]; then
+  DEPLOYMENT_MODE=hosted_public_join
+  if [[ -n "${OASIS7_LOCAL_WORLD_DIR:-}" && -n "${OASIS7_LOCAL_NODE_CONFIG:-}" ]]; then
+    DEPLOYMENT_MODE=trusted_local_only
+    ALLOW_TRUSTED_LOCAL_PLAYTEST=1
+  fi
+fi
 
 if [[ -z "$VIEWER_HOST" || -z "$VIEWER_PORT" || -z "$LIVE_BIND_ADDR" || -z "$WEB_BRIDGE_ADDR" || -z "$VIEWER_STATIC_DIR" || -z "$DEPLOYMENT_MODE" ]]; then
   echo "error: empty argument is not allowed" >&2
@@ -476,7 +475,6 @@ payload = {
     "agent_provider_connect_timeout_ms": "$AGENT_PROVIDER_CONNECT_TIMEOUT_MS",
     "agent_provider_profile": "$AGENT_PROVIDER_PROFILE",
     "agent_execution_lane": "$AGENT_EXECUTION_LANE",
-    "provider_bootstrap_authority_count": "${#PROVIDER_BOOTSTRAP_AUTHORITY_PATHS[@]}",
     "world_service_mode": "$WORLD_SERVICE_MODE",
     "major_world_event_visibility": "$MAJOR_WORLD_EVENT_VISIBILITY",
     "chain_link_policy": "$CHAIN_LINK_POLICY",
@@ -776,7 +774,6 @@ write_session_meta() {
     printf 'LLM_PROVIDER_PROBE_JSON=%s\n' "$LLM_PROVIDER_PROBE_JSON"
     printf 'LLM_PROVIDER_PROBE_LOG=%s\n' "$LLM_PROVIDER_PROBE_LOG"
     printf 'PROVIDER_LINEAGE_STORE_PATH=%s\n' "$OUTPUT_DIR/viewer-provider-lineage.json"
-    printf 'PROVIDER_BOOTSTRAP_AUTHORITY_COUNT=%s\n' "${#PROVIDER_BOOTSTRAP_AUTHORITY_PATHS[@]}"
     printf 'HOSTED_ACCOUNT_STORE_PATH=%s\n' "$HOSTED_ACCOUNT_STORE_PATH"
     printf 'STACK_READY=%s\n' "$stack_ready"
     if [[ "$stack_ready" == "1" ]]; then
@@ -838,11 +835,6 @@ if [[ "$WORLD_SERVICE_MODE" != managed ]]; then
   WORLD_ARGS+=(--provider-lineage-store "$OUTPUT_DIR/viewer-provider-lineage.json")
 fi
 WORLD_ARGS+=(--with-llm)
-if ((${#PROVIDER_BOOTSTRAP_AUTHORITY_PATHS[@]} > 0)); then
-  for authority_path in "${PROVIDER_BOOTSTRAP_AUTHORITY_PATHS[@]}"; do
-    WORLD_ARGS+=(--provider-bootstrap-authority "$authority_path")
-  done
-fi
 if [[ "$AUTO_PLAY" == "1" ]]; then
   WORLD_ARGS+=(--auto-play)
 else

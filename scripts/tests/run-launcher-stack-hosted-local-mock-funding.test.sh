@@ -45,7 +45,7 @@ PY
 
 # Neither provider lane can provision funds or start a second writer.
 for deployment in hosted_public_join trusted_local_only; do
-  for flag in --chain-enable --chain-local-standalone-test --chain-node-validator \
+  for flag in --provider-bootstrap-authority --chain-enable --chain-local-standalone-test --chain-node-validator \
       --chain-status-bind --chain-execution-world-dir --local-test-provider-authority \
       --local-test-provider-wasm --local-test-provider-metadata --local-test-provider-agent-id \
       --local-test-provider-owner-binding --local-test-provider-finality-block-hash \
