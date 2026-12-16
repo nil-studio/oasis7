@@ -627,6 +627,7 @@ fn paid_bootstrap_keeps_only_authorities_after_both_roots_validate() {
         paid_bootstrap::decode,
         provider_bootstrap::decode_provider_backed_bootstrap_execution_input as legacy,
     };
+    use oasis7_consensus::replicated_execution_input::prepare_bound_replicated_execution_input_action as bind_input;
     use oasis7_proto::{
         budgeted_cbor::DecodeError,
         memory_budget::{MemoryBudget, MemoryClass},
@@ -650,14 +651,48 @@ fn paid_bootstrap_keeps_only_authorities_after_both_roots_validate() {
             payload,
         )
     };
-    let reserve = |input: &NodeReplicatedExecutionInputV1| {
-        let bytes = encode_canonical_cbor(input).unwrap();
+    let retain = |bytes: Vec<u8>| {
         pool.reserve(bytes.capacity(), MemoryClass::Ordinary)
             .unwrap()
             .retain(bytes)
     };
+    let reserve =
+        |input: &NodeReplicatedExecutionInputV1| retain(encode_canonical_cbor(input).unwrap());
+    let queued = provider_bootstrap_action(0, fixture.clone());
+    let bound = bind_input(&queued, 2).unwrap().unwrap();
+    let historical = NodeReplicatedExecutionInputV1::decode(&bound.payload_cbor)
+        .unwrap()
+        .unwrap();
+    assert_eq!(historical.target_height, 2);
     let input = envelope(encode_canonical_cbor(&[fixture]).unwrap());
     let expected = legacy(&input).unwrap();
+    assert_eq!(legacy(&historical).unwrap(), expected);
+    // Isolate each wire difference. Binding still writes the legacy outer
+    // map even when the proposer supplies a canonical authority list.
+    let mut unbound = input.clone();
+    unbound.target_height = 0;
+    let action = NodeConsensusAction::from_payload(
+        REPLICATED_EXECUTION_INPUT_ACTION_ID,
+        REPLICATED_EXECUTION_INPUT_SUBMITTER,
+        unbound.encode().unwrap(),
+    )
+    .unwrap();
+    let rebound = bind_input(&action, 2).unwrap().unwrap();
+    assert_eq!(
+        NodeReplicatedExecutionInputV1::decode(&rebound.payload_cbor)
+            .unwrap()
+            .unwrap(),
+        input
+    );
+    for mixed in [retain(rebound.payload_cbor), reserve(&historical)] {
+        let held = pool.used();
+        assert!(matches!(
+            decode(&mixed, 2, &pool, &mut work, &mut || false, maximum),
+            Err(DecodeError::Verify)
+        ));
+        assert_eq!(pool.used(), held);
+    }
+    assert_eq!(pool.used(), 0);
     let raw = reserve(&input);
     let before = pool.used();
     let foreign = MemoryBudget::new(maximum, 0).unwrap();
