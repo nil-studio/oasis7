@@ -468,6 +468,29 @@ fn typed_scheduler_refusal_releases_scratch_and_preserves_public_json() {
         )
         .unwrap();
         let inputs = [prefix, raw];
+        let original_bytes = memory.used();
+        assert!(
+            !probe_paid_consensus_batch_for_simulator_v1(
+                &inputs[..1],
+                &memory,
+                &mut work,
+                &mut || false,
+                maximum,
+            )
+            .unwrap()
+        );
+        assert_eq!(memory.used(), original_bytes);
+        assert!(matches!(
+            probe_paid_consensus_batch_for_simulator_v1(
+                &inputs,
+                &memory,
+                &mut work,
+                &mut || false,
+                maximum,
+            ),
+            Err(RuntimeIntentConversionError::Decode(DecodeError::Invalid))
+        ));
+        assert_eq!(memory.used(), original_bytes);
         let batch =
             decode_paid_consensus_batch_v1(&inputs, &memory, &mut work, &mut || false, maximum)
                 .unwrap();

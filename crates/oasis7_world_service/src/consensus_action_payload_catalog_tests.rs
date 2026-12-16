@@ -168,6 +168,7 @@ fn paid_batch_refunds_partial_results_and_keeps_originals_for_retry() {
     drop(blocker);
     assert_eq!(memory.used(), baseline);
     let start_bytes = work.bytes_remaining;
+    let start_visits = work.visits_remaining;
     let mut polls = 0usize;
     let values = decode_paid_consensus_batch_v1(
         &raw,
@@ -193,6 +194,80 @@ fn paid_batch_refunds_partial_results_and_keeps_originals_for_retry() {
     // The foreign second owner above stopped before any second-root work.
     // With both owners local, exhaust the shared allowance inside that root.
     let batch_bytes = start_bytes - work.bytes_remaining;
+    let mut probe = allowance();
+    probe.bytes_remaining = start_bytes;
+    probe.visits_remaining = start_visits;
+    let mut peak = baseline;
+    assert!(
+        super::probe_paid_consensus_batch_for_simulator_v1(
+            &raw,
+            &memory,
+            &mut probe,
+            &mut || {
+                peak = peak.max(memory.used());
+                false
+            },
+            LIMIT,
+        )
+        .unwrap()
+    );
+    assert_eq!(probe.bytes_remaining, work.bytes_remaining);
+    assert_eq!(probe.visits_remaining, work.visits_remaining);
+    assert_eq!(memory.used(), baseline);
+    // Compare at the same decoder polling points. Retaining the first
+    // envelope during the second decode would inflate its observed charge.
+    let mut single_peak = baseline;
+    for input in &raw {
+        let value = super::decode_paid_consensus_catalog_v1(
+            input,
+            &memory,
+            &mut allowance(),
+            &mut || {
+                single_peak = single_peak.max(memory.used());
+                false
+            },
+            LIMIT,
+        )
+        .unwrap();
+        drop(value);
+        assert_eq!(memory.used(), baseline);
+    }
+    assert!(single_peak > baseline);
+    assert_eq!(peak, single_peak);
+    let mut probe_polls = 0;
+    assert!(matches!(
+        super::probe_paid_consensus_batch_for_simulator_v1(
+            &raw,
+            &memory,
+            &mut allowance(),
+            &mut || {
+                probe_polls += 1;
+                probe_polls == polls
+            },
+            LIMIT,
+        ),
+        Err(super::RuntimeIntentConversionError::Decode(
+            DecodeError::Cancelled
+        ))
+    ));
+    assert_eq!(memory.used(), baseline);
+    raw.reverse();
+    let mut limited = allowance();
+    limited.bytes_remaining = batch_bytes - 1;
+    assert!(matches!(
+        super::probe_paid_consensus_batch_for_simulator_v1(
+            &raw,
+            &memory,
+            &mut limited,
+            &mut || false,
+            LIMIT,
+        ),
+        Err(super::RuntimeIntentConversionError::Decode(
+            DecodeError::Work
+        ))
+    ));
+    assert_eq!(memory.used(), baseline);
+    raw.reverse();
     assert!(batch_bytes > first_bytes);
     let mut short = allowance();
     short.bytes_remaining = batch_bytes - 1;
