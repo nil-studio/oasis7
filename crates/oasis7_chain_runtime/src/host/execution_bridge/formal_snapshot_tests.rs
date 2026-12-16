@@ -1,9 +1,9 @@
 use super::*;
-use oasis7_runtime::{World, WorldState, blake3_hex};
+use oasis7_runtime::{Snapshot, World, blake3_hex};
 use std::sync::OnceLock;
 
-fn baseline_snapshot() -> WorldState {
-    static SNAPSHOT: OnceLock<WorldState> = OnceLock::new();
+fn baseline_snapshot() -> Snapshot {
+    static SNAPSHOT: OnceLock<Snapshot> = OnceLock::new();
     SNAPSHOT.get_or_init(|| World::new().snapshot()).clone()
 }
 
