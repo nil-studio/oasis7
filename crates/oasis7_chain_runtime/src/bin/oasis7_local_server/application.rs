@@ -229,7 +229,7 @@ fn initialize_viewer_server(options: &CliOptions) -> Result<ViewerRuntimeLiveSer
             service.as_ref().map(|config| config.endpoint.as_str()),
         )?;
     }
-    let mut config = world_service_bootstrap::configure(
+    let config = world_service_bootstrap::configure(
         config,
         options.allow_debug_scenario,
         service,
@@ -238,22 +238,10 @@ fn initialize_viewer_server(options: &CliOptions) -> Result<ViewerRuntimeLiveSer
     if config.world_service.is_some() && options.debug_scenario.is_some() {
         return Err("seeded debug scenarios require isolated offline mode".into());
     }
-    for path in &options.provider_backed_bootstrap_authority_paths {
-        let bytes = std::fs::read(path).map_err(|error| {
-            format!(
-                "failed to read ProviderBacked authority bundle {}: {error}",
-                path.display()
-            )
-        })?;
-        let authority = serde_json::from_slice::<ProviderBackedBootstrapAuthorityV1>(&bytes)
-            .map_err(|error| {
-                format!(
-                    "failed to decode ProviderBacked authority bundle {}: {error}",
-                    path.display()
-                )
-            })?;
-        config = config.with_provider_backed_bootstrap_authority(authority);
-    }
+    let config = load_provider_bootstrap_authorities(
+        config,
+        &options.provider_backed_bootstrap_authority_paths,
+    )?;
     let mut server = ViewerRuntimeLiveServer::new(config).map_err(|err| match err {
         ViewerRuntimeLiveServerError::Init(message)
             if message.starts_with("legacy world writer lock unavailable:") =>
@@ -280,6 +268,32 @@ fn initialize_viewer_server(options: &CliOptions) -> Result<ViewerRuntimeLiveSer
         None => {}
     }
     Ok(server)
+}
+
+fn load_provider_bootstrap_authorities(
+    mut config: ViewerRuntimeLiveServerConfig,
+    paths: &[PathBuf],
+) -> Result<ViewerRuntimeLiveServerConfig, String> {
+    if config.world_service.is_some() && !paths.is_empty() {
+        return Err("--provider-bootstrap-authority requires isolated offline Viewer mode".into());
+    }
+    for path in paths {
+        let bytes = std::fs::read(path).map_err(|error| {
+            format!(
+                "failed to read ProviderBacked authority bundle {}: {error}",
+                path.display()
+            )
+        })?;
+        let authority = serde_json::from_slice::<ProviderBackedBootstrapAuthorityV1>(&bytes)
+            .map_err(|error| {
+                format!(
+                    "failed to decode ProviderBacked authority bundle {}: {error}",
+                    path.display()
+                )
+            })?;
+        config = config.with_provider_backed_bootstrap_authority(authority);
+    }
+    Ok(config)
 }
 
 #[path = "launcher_client.rs"]
@@ -558,7 +572,7 @@ Removed:\n\
 mod tests {
     use super::*;
 
-    fn unique_test_dir(label: &str) -> PathBuf {
+    pub(super) fn unique_test_dir(label: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
             "oasis7-{label}-{}-{:?}",
             std::process::id(),
