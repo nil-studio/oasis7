@@ -118,6 +118,14 @@ impl Source<'_> {
                             return Err(PortError::InvalidData.into());
                         }
                     }
+                    provisional.check_replay_capacity(
+                        self.cancelled,
+                        calls
+                            .as_slice()
+                            .iter()
+                            .zip(expected)
+                            .map(|(call, record)| (upper(call), record.logical)),
+                    )?;
                 }
                 for (index, (call, record)) in calls.zip(expected).enumerate() {
                     let executable = match &self.executable {

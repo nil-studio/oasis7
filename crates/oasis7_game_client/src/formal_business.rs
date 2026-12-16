@@ -336,11 +336,10 @@ fn validate_metadata_projection<P: crate::formal_read::FormalReadProjection>(
 }
 
 fn metadata_from_projection<P: crate::formal_read::FormalReadProjection>(
-    projection: &P,
+    original_projection: &P,
     record: &CanonicalRecordV1,
 ) -> Result<FormalBusinessCommitMetadataV1, String> {
-    let original_projection = projection.clone();
-    let projection = projection.read_metadata()?;
+    let projection = original_projection.read_metadata()?;
 
     let runtime = projection
         .runtime_binding
@@ -376,7 +375,7 @@ fn metadata_from_projection<P: crate::formal_read::FormalReadProjection>(
         journal_high_watermark: header.journal_high_watermark,
     };
     metadata.validate().map_err(|error| error.to_string())?;
-    validate_metadata_projection::<P>(&metadata, &original_projection, record)?;
+    validate_metadata_projection::<P>(&metadata, original_projection, record)?;
     Ok(metadata)
 }
 
@@ -447,19 +446,18 @@ pub fn decode_canonical_result_leaf<H: ClientWorldProfile>(
         &key,
         &serde_json::to_value(&result).map_err(|e| e.to_string())?,
     )?;
-    let outcome = match &result.rejected {
-        Some(reason) if result.receipt.is_null() => FormalBusinessOutcomeV1::Rejected {
-            reason: reason.clone(),
-        },
-        Some(_) => return Err("formal retained rejection has a success receipt".into()),
-        None => FormalBusinessOutcomeV1::Committed {
-            receipt: result.receipt.clone(),
-        },
+    let outcome_matches = match (&result.rejected, &leaf.outcome) {
+        (Some(_), _) if !result.receipt.is_null() => {
+            return Err("formal retained rejection has a success receipt".into());
+        }
+        (Some(actual), FormalBusinessOutcomeV1::Rejected { reason }) => actual == reason,
+        (None, FormalBusinessOutcomeV1::Committed { receipt }) => &result.receipt == receipt,
+        _ => false,
     };
     if result.request.correlation != leaf.correlation
         || result.action_id != leaf.action_id
         || result.committed_height != leaf.committed_height
-        || outcome != leaf.outcome
+        || !outcome_matches
         || tree_hash("formal-business-original-request-v1", &result.request)?
             != leaf.original_request_digest
     {
@@ -500,6 +498,52 @@ mod audience_tests {
             },
             canonical_result_cbor_hex: None,
         }
+    }
+
+    #[test]
+    fn retained_scheduler_results_require_the_exact_committed_or_rejected_outcome() {
+        use crate::legacy_profile::LegacyClientProfile;
+        let corpus: Value = serde_json::from_str(include_str!(
+            "../../oasis7_client_api/tests/fixtures/legacy_scheduler_baseline.json"
+        ))
+        .unwrap();
+        let mut result: CanonicalIntentResultV1<LegacyClientProfile> =
+            serde_json::from_str(corpus["records"][0]["result"].as_str().unwrap()).unwrap();
+        let mut leaf = outcome();
+        leaf.correlation = result.request.correlation.clone();
+        leaf.original_request_digest =
+            tree_hash("formal-business-original-request-v1", &result.request).unwrap();
+        leaf.action_id = result.action_id;
+        leaf.committed_height = result.committed_height;
+        leaf.canonical_result_cbor_hex = Some(hex::encode(serde_cbor::to_vec(&result).unwrap()));
+        leaf.outcome = FormalBusinessOutcomeV1::Committed {
+            receipt: result.receipt.clone(),
+        };
+        let decode = decode_canonical_result_leaf::<LegacyClientProfile>;
+        assert_eq!(decode(&leaf).unwrap(), result);
+        let mut historical_leaf = leaf.clone();
+        historical::require_same_retained_outcome(&leaf, &historical_leaf).unwrap();
+        historical_leaf.canonical_result_cbor_hex = Some("00".into());
+        assert!(historical::require_same_retained_outcome(&leaf, &historical_leaf).is_err());
+        historical_leaf.canonical_result_cbor_hex = None;
+        assert!(historical::require_same_retained_outcome(&leaf, &historical_leaf).is_err());
+        leaf.outcome = FormalBusinessOutcomeV1::Committed {
+            receipt: Value::Null,
+        };
+        assert!(decode(&leaf).is_err());
+
+        result.receipt = Value::Null;
+        result.rejected = Some("expired".into());
+        leaf.canonical_result_cbor_hex = Some(hex::encode(serde_cbor::to_vec(&result).unwrap()));
+        assert!(decode(&leaf).is_err());
+        leaf.outcome = FormalBusinessOutcomeV1::Rejected {
+            reason: "expired".into(),
+        };
+        assert_eq!(decode(&leaf).unwrap(), result);
+        leaf.outcome = FormalBusinessOutcomeV1::Rejected {
+            reason: "different".into(),
+        };
+        assert!(decode(&leaf).is_err());
     }
 
     #[test]

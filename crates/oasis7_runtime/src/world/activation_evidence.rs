@@ -5,15 +5,14 @@
 //! No candidate can grant authority or select an execution path.
 use super::{World, effect_event_stage::StageError, governance::FinalityAdmission};
 use crate::{GovernanceEvent, GovernanceFinalityCertificate, ProposalStatus};
-#[cfg(test)]
-use oasis7_wasm_abi::rule_plan::encode_rule_plan_v1;
 use oasis7_wasm_abi::{
-    ModuleArtifactIdentity, ModuleRegistry, encode_canonical_cbor,
+    ModuleArtifactIdentity,
     rule_plan::{
-        RuleHashV1, RulePlanV1, RuleWireBoundsV1, decode_rule_plan_v1,
-        rule_plan_encoding_matches_v1, rule_plan_hash_v1,
+        RuleHashV1, RulePlanV1, RuleWireBoundsV1, rule_plan_encoding_matches_v1, rule_plan_hash_v1,
     },
 };
+#[cfg(test)]
+use oasis7_wasm_abi::{ModuleRegistry, encode_canonical_cbor, rule_plan::encode_rule_plan_v1};
 use oasis7_world_state::{
     control_page_cbor::ControlPageContext,
     util::{JsonHashWorkErrorV1, hash_json_with_work_v1},
@@ -29,6 +28,8 @@ use self::core::{Core, Hash32, Reference, Scope, domain_hash, id};
 mod governance;
 #[path = "activation_material.rs"]
 mod material;
+#[path = "activation_plan_decode.rs"]
+mod plan_decode;
 #[cfg(test)]
 #[path = "activation_evidence_tests.rs"]
 mod tests;
@@ -120,10 +121,10 @@ pub(super) struct Evidence<'a> {
 /// authorized artifact set, publication and finality at the same cut.
 #[derive(Debug)]
 pub(super) struct Candidate {
-    pub core: Core,
+    pub core: oasis7_proto::memory_budget::ReservedValue<Core>,
     pub activation_id: RuleHashV1,
     pub approved_hash: RuleHashV1,
-    pub plan: RulePlanV1,
+    pub plan: oasis7_proto::memory_budget::ReservedValue<RulePlanV1>,
     pub plan_hash: RuleHashV1,
 }
 

@@ -403,6 +403,12 @@ impl crate::NodeExecutionHook for ReplayHook {
         c: &crate::NodeExecutionCommitContext,
         e: &crate::NodeExecutionCommitResult,
     ) -> Result<bool, String> {
+        assert_eq!(c.committed_actions.len(), 1);
+        assert_eq!(c.committed_actions[0].payload_cbor.as_slice(), &[1, 2, 3]);
+        assert_eq!(
+            c.action_root,
+            crate::compute_consensus_action_root(&c.committed_actions).unwrap()
+        );
         assert_eq!(c.node_block_hash, format!("block-{}", c.height));
         assert_eq!(e.execution_state_root, format!("exec-state-{}", c.height));
         self.restored.push(c.height);
@@ -438,12 +444,20 @@ fn same_height_fixture_for_signer(
         let block = format!("exec-block-{h}");
         let root = format!("exec-state-{h}");
         let binding = h == 1 || original_binding;
+        let mut committed = decision(h);
+        if h == 1 {
+            committed
+                .committed_actions
+                .push(crate::NodeConsensusAction::from_payload(1, "test", vec![1, 2, 3]).unwrap());
+            committed.action_root =
+                crate::compute_consensus_action_root(&committed.committed_actions).unwrap();
+        }
         replication
             .build_local_commit_message(
                 "node-a",
                 "world-a",
                 1000 * h as i64,
-                &decision(h),
+                &committed,
                 binding.then_some(block.as_str()),
                 binding.then_some(root.as_str()),
             )
