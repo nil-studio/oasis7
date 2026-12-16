@@ -3,11 +3,16 @@ use oasis7_formal_protocol::incremental_material::FactLocationV1;
 
 #[test]
 fn detached_history_index_reopens_dense_original_locators_and_rejects_wrong_profile() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
+    exercise_detached_history_index_reopens(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn detached_history_index_reopens_dense_original_locators_and_rejects_wrong_profile_zstd() {
+    exercise_detached_history_index_reopens(&[PageCompression::Zstd]);
+}
+
+fn exercise_detached_history_index_reopens(compressions: &[PageCompression]) {
     for &compression in compressions {
         let directory = Directory::new();
         let path = directory.0.join("index");
