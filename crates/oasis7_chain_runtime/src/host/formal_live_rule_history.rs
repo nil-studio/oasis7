@@ -13,6 +13,9 @@ use oasis7_runtime::{
 #[path = "formal_live_rule_roles.rs"]
 mod roles;
 
+#[path = "formal_live_rule_series.rs"]
+pub(crate) mod series;
+
 type Read<T> = Result<T, FormalReadError>;
 
 #[derive(Clone, Copy)]
@@ -127,6 +130,7 @@ enum PublicationCheck<'a> {
     Publications,
     WithApprovals,
     WithFinality(PublicationRef<'a>),
+    Series,
 }
 
 fn input_resolver(
@@ -391,7 +395,7 @@ impl NativeHistoryResolver {
             deadline,
             cancelled,
             verification,
-            |candidate, budget| {
+            |_, candidate, budget| {
                 let (manifest, input, native) = roles::original(candidate, budget)?;
                 let result = original_input::lookup(
                     candidate,
@@ -425,7 +429,7 @@ impl NativeHistoryResolver {
             deadline,
             cancelled,
             PublicationCheck::Publications,
-            |_, _| Ok(()),
+            |_, _, _| Ok(()),
         )
     }
 
@@ -436,7 +440,7 @@ impl NativeHistoryResolver {
         deadline: Instant,
         cancelled: impl Fn() -> bool,
         verification: PublicationCheck<'_>,
-        mut on_input: impl FnMut(&FormalCandidateMaterialV1, &mut Budget<'_>) -> Read<()>,
+        mut on_input: impl FnMut(&Step, &FormalCandidateMaterialV1, &mut Budget<'_>) -> Read<()>,
     ) -> Read<Interval> {
         let mut budget = Budget {
             limits,
@@ -542,7 +546,9 @@ impl NativeHistoryResolver {
                             &mut budget,
                         )
                         .map_err(ReplayFailure::Invalid)?;
-                    if checked.position == input_at {
+                    if matches!(verification, PublicationCheck::Series)
+                        || checked.position == input_at
+                    {
                         if let PublicationCheck::WithFinality(pin) = verification
                             && input_at != target.position
                             && checked.record_id != pin.record_id
@@ -554,7 +560,8 @@ impl NativeHistoryResolver {
                         let material = candidate.ok_or_else(|| {
                             ReplayFailure::Invalid(unavailable("missing input candidate"))
                         })?;
-                        on_input(material, &mut budget).map_err(ReplayFailure::Invalid)?;
+                        on_input(&checked, material, &mut budget)
+                            .map_err(ReplayFailure::Invalid)?;
                     }
                     steps.push(checked);
                     Ok(())
@@ -727,7 +734,8 @@ fn collect(
 ) -> Read<(ManifestPublications, Vec<Option<original_input::Finality>>)> {
     let check = || budget.check().map_err(|e| e.to_string());
     let mut details = Vec::new();
-    let facts = if matches!(verification, PublicationCheck::WithFinality(pin) if pin.position == position)
+    let facts = if matches!(verification, PublicationCheck::Series)
+        || matches!(verification, PublicationCheck::WithFinality(pin) if pin.position == position)
     {
         ManifestPublications::collect_with_approval_details(
             &before.governance.snapshot,
@@ -759,9 +767,9 @@ fn collect(
     } else {
         let collect = match verification {
             PublicationCheck::Publications => oasis7_runtime::collect_manifest_publications,
-            PublicationCheck::WithApprovals | PublicationCheck::WithFinality(_) => {
-                ManifestPublications::collect_with_approvals
-            }
+            PublicationCheck::WithApprovals
+            | PublicationCheck::WithFinality(_)
+            | PublicationCheck::Series => ManifestPublications::collect_with_approvals,
         };
         collect(
             &before.governance.snapshot,
