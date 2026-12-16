@@ -15,6 +15,7 @@ pub(in super::super) fn build_launcher_args_with_launcher_bin(
     config: &LauncherConfig,
     launcher_bin: &str,
 ) -> Result<Vec<String>, String> {
+    reject_retired_provider_values(config)?;
     parse_host_port(config.live_bind.as_str(), "live bind")?;
     parse_host_port(config.web_bind.as_str(), "web bind")?;
     let viewer_port = parse_port(config.viewer_port.as_str(), "viewer port")?;
@@ -128,6 +129,10 @@ pub(super) fn collect_agent_provider_config_issues(
     config: &LauncherConfig,
     issues: &mut Vec<String>,
 ) {
+    if let Err(error) = reject_retired_provider_values(config) {
+        issues.push(error);
+        return;
+    }
     if validate_agent_decision_source(config.agent_decision_source.as_str()).is_err() {
         issues.push("agent decision source must be builtin_llm or provider_backed".to_string());
     }
@@ -173,6 +178,23 @@ pub(super) fn collect_agent_provider_config_issues(
     if config.agent_provider_profile.trim().is_empty() {
         issues.push("agent provider profile is required".to_string());
     }
+}
+
+fn reject_retired_provider_values(config: &LauncherConfig) -> Result<(), String> {
+    for (field, value) in [
+        ("agent_decision_source", &config.agent_decision_source),
+        ("agent_provider_backend", &config.agent_provider_backend),
+        ("agent_provider_contract", &config.agent_provider_contract),
+        ("agent_provider_transport", &config.agent_provider_transport),
+    ] {
+        if is_retired_provider_value(value) {
+            return Err(format!(
+                "{field} no longer accepts the provider alias `{}`",
+                value.trim()
+            ));
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn provider_backed_is_requested(config: &LauncherConfig) -> bool {
@@ -283,36 +305,28 @@ fn is_valid_dns_hostname(host: &str) -> bool {
 pub(super) fn canonical_agent_decision_source(raw: &str) -> Option<&'static str> {
     match raw.trim() {
         AGENT_DECISION_SOURCE_BUILTIN_LLM => Some(AGENT_DECISION_SOURCE_BUILTIN_LLM),
-        AGENT_DECISION_SOURCE_PROVIDER_BACKED
-        | AGENT_PROVIDER_MODE_PROVIDER_LOOPBACK_HTTP_ALIAS
-        | AGENT_PROVIDER_MODE_DIRECT_CONNECT_ALIAS => Some(AGENT_DECISION_SOURCE_PROVIDER_BACKED),
+        AGENT_DECISION_SOURCE_PROVIDER_BACKED => Some(AGENT_DECISION_SOURCE_PROVIDER_BACKED),
         _ => None,
     }
 }
 
 pub(super) fn canonical_agent_provider_backend(raw: &str) -> Option<&'static str> {
     match raw.trim() {
-        AGENT_PROVIDER_BACKEND_LOCAL_BRIDGE
-        | AGENT_PROVIDER_MODE_PROVIDER_LOOPBACK_HTTP_ALIAS
-        | AGENT_PROVIDER_MODE_DIRECT_CONNECT_ALIAS => Some(AGENT_PROVIDER_BACKEND_LOCAL_BRIDGE),
+        AGENT_PROVIDER_BACKEND_LOCAL_BRIDGE => Some(AGENT_PROVIDER_BACKEND_LOCAL_BRIDGE),
         _ => None,
     }
 }
 
 pub(super) fn canonical_agent_provider_contract(raw: &str) -> Option<&'static str> {
     match raw.trim() {
-        AGENT_PROVIDER_CONTRACT_WORLDSIM_V1
-        | AGENT_PROVIDER_MODE_PROVIDER_LOOPBACK_HTTP_ALIAS
-        | AGENT_PROVIDER_MODE_DIRECT_CONNECT_ALIAS => Some(AGENT_PROVIDER_CONTRACT_WORLDSIM_V1),
+        AGENT_PROVIDER_CONTRACT_WORLDSIM_V1 => Some(AGENT_PROVIDER_CONTRACT_WORLDSIM_V1),
         _ => None,
     }
 }
 
 pub(super) fn canonical_agent_provider_transport(raw: &str) -> Option<&'static str> {
     match raw.trim() {
-        AGENT_PROVIDER_TRANSPORT_LOOPBACK_HTTP
-        | AGENT_PROVIDER_MODE_PROVIDER_LOOPBACK_HTTP_ALIAS
-        | AGENT_PROVIDER_MODE_DIRECT_CONNECT_ALIAS => Some(AGENT_PROVIDER_TRANSPORT_LOOPBACK_HTTP),
+        AGENT_PROVIDER_TRANSPORT_LOOPBACK_HTTP => Some(AGENT_PROVIDER_TRANSPORT_LOOPBACK_HTTP),
         AGENT_PROVIDER_TRANSPORT_REMOTE_HTTPS => Some(AGENT_PROVIDER_TRANSPORT_REMOTE_HTTPS),
         _ => None,
     }

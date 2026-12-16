@@ -47,13 +47,11 @@ mod provider_materials;
 pub(in crate::viewer::runtime_live) use provider_materials::RuntimeProviderActionContext;
 const BUILTIN_LLM_DECISION_SOURCE: &str = "builtin_llm";
 const PROVIDER_BACKED_DECISION_SOURCE: &str = "provider_backed";
-const PROVIDER_LOOPBACK_HTTP_IMPLEMENTATION: &str = "provider_loopback_http";
 const LOCAL_BRIDGE_PROVIDER_BACKEND: &str = "provider_local_bridge";
 const LOCAL_MOCK_PROVIDER_BACKEND: &str = "provider_local_mock";
 const WORLDSIM_PROVIDER_CONTRACT: &str = "worldsim_provider_v1";
 const LOOPBACK_HTTP_PROVIDER_TRANSPORT: &str = "loopback_http";
 const REMOTE_HTTPS_PROVIDER_TRANSPORT: &str = "remote_https";
-const AGENT_DIRECT_CONNECT_PROVIDER_MODE_ALIAS: &str = "agent_direct_connect";
 const DEFAULT_PROVIDER_CONNECT_TIMEOUT_MS: u64 = 3_000;
 const DEFAULT_PROVIDER_AGENT_PROFILE: &str = "oasis7_p0_low_freq_npc";
 const VIEWER_AGENT_DECISION_SOURCE_ENV: &str = "OASIS7_AGENT_DECISION_SOURCE";
@@ -68,7 +66,6 @@ const VIEWER_AGENT_PROVIDER_DECISION_TIMEOUT_MS_ENV: &str =
     "OASIS7_AGENT_PROVIDER_DECISION_TIMEOUT_MS";
 const VIEWER_AGENT_PROVIDER_PROFILE_ENV: &str = "OASIS7_AGENT_PROVIDER_PROFILE";
 const VIEWER_AGENT_EXECUTION_LANE_ENV: &str = "OASIS7_AGENT_EXECUTION_LANE";
-const VIEWER_AGENT_PROVIDER_MODE_ENV: &str = "OASIS7_AGENT_PROVIDER_MODE";
 const RUNTIME_PROVIDER_CHECK_CACHE_MS: u64 = 2_000;
 const MAX_PROVIDER_TRANSPORT_ATTEMPTS: u64 = 2;
 const PROVIDER_AGENT_CHAT_CAPABILITY: &str = "agent_chat";
@@ -151,7 +148,6 @@ use self::world_events::RuntimePendingProviderWorldEvent;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::viewer::runtime_live) struct ProviderDecisionSettings {
-    pub(in crate::viewer::runtime_live) requested_provider_mode: String,
     pub(in crate::viewer::runtime_live) provider_transport: String,
     pub(in crate::viewer::runtime_live) base_url: String,
     pub(in crate::viewer::runtime_live) auth_token: Option<String>,
@@ -159,7 +155,6 @@ pub(in crate::viewer::runtime_live) struct ProviderDecisionSettings {
     pub(in crate::viewer::runtime_live) decision_timeout_ms: u64,
     pub(in crate::viewer::runtime_live) agent_profile: String,
     pub(in crate::viewer::runtime_live) execution_mode: ProviderExecutionMode,
-    pub(in crate::viewer::runtime_live) fallback_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

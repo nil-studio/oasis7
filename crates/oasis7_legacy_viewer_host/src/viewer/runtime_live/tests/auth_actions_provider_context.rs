@@ -162,8 +162,8 @@ fn runtime_step_control_requests_llm_decision_and_advances_with_provider_backed_
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
     unsafe {
         oasis7_hosted_access::process_env::set_var(
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
-            "provider_loopback_http",
+            VIEWER_AGENT_DECISION_SOURCE_ENV,
+            "provider_backed",
         );
     }
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
@@ -632,8 +632,8 @@ fn runtime_provider_action_receipt_recovers_after_sidecar_finalization_checkpoin
     // SAFETY: This test holds the canonical provider environment lock.
     unsafe {
         oasis7_hosted_access::process_env::set_var(
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
-            "provider_loopback_http",
+            VIEWER_AGENT_DECISION_SOURCE_ENV,
+            "provider_backed",
         );
         oasis7_hosted_access::process_env::set_var(VIEWER_AGENT_PROVIDER_URL_ENV, base_url);
         oasis7_hosted_access::process_env::set_var(

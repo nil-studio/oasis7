@@ -30,7 +30,6 @@ fn fragmented_pause_survives_an_observed_read_timeout_and_preserves_next_frame()
     unsafe {
         for (key, value) in [
             (VIEWER_AGENT_DECISION_SOURCE_ENV, "provider_backed"),
-            (VIEWER_AGENT_PROVIDER_MODE_ENV, "provider_backed"),
             (VIEWER_AGENT_PROVIDER_BACKEND_ENV, "provider_local_mock"),
             (VIEWER_AGENT_PROVIDER_CONTRACT_ENV, "worldsim_provider_v1"),
             (VIEWER_AGENT_PROVIDER_TRANSPORT_ENV, "loopback_http"),

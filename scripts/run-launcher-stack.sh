@@ -399,7 +399,46 @@ resolve_agent_provider_lane_defaults() {
   esac
 }
 
+case "$AGENT_DECISION_SOURCE" in
+  builtin_llm|provider_backed)
+    ;;
+  *)
+    echo "error: --agent-decision-source must be builtin_llm or provider_backed, got $AGENT_DECISION_SOURCE" >&2
+    exit 1
+    ;;
+esac
+
+for provider_input in "$AGENT_PROVIDER_BACKEND" "$AGENT_PROVIDER_CONTRACT" "$AGENT_PROVIDER_TRANSPORT"; do
+  case "$provider_input" in
+    agent_direct_connect|provider_loopback_http)
+      echo "error: retired Provider selection $provider_input; configure backend, contract and transport separately" >&2
+      exit 1
+      ;;
+  esac
+done
+
 resolve_agent_provider_lane_defaults
+
+if [[ "$AGENT_DECISION_SOURCE" == "provider_backed" ]]; then
+  case "$AGENT_PROVIDER_BACKEND" in
+    provider_local_bridge|provider_local_mock) ;;
+    *)
+      echo "error: Provider backend must be provider_local_bridge or provider_local_mock" >&2
+      exit 1
+      ;;
+  esac
+  if [[ "$AGENT_PROVIDER_CONTRACT" != "worldsim_provider_v1" ]]; then
+    echo "error: Provider contract must be worldsim_provider_v1" >&2
+    exit 1
+  fi
+  case "$AGENT_PROVIDER_TRANSPORT" in
+    loopback_http|remote_https) ;;
+    *)
+      echo "error: --agent-provider-transport must be loopback_http or remote_https" >&2
+      exit 1
+      ;;
+  esac
+fi
 
 AGENT_CHAT_ECHO="${OASIS7_RUNTIME_AGENT_CHAT_ECHO:-}"
 if [[ -z "$AGENT_CHAT_ECHO" ]]; then
@@ -656,7 +695,7 @@ run_builtin_llm_preflight() {
 run_active_llm_preflight() {
   local probe_bin="${1:-}"
   case "$AGENT_DECISION_SOURCE" in
-    provider_backed|provider_loopback_http|agent_direct_connect)
+    provider_backed)
       run_provider_bridge_preflight
       ;;
     builtin_llm)

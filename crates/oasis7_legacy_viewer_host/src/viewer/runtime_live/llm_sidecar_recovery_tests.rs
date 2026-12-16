@@ -988,7 +988,6 @@ fn provider_wake_handoff_failure_retains_terminal_identity_for_recovery() {
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let _provider_env_snapshot = ProviderEnvSnapshot::capture(&[
         VIEWER_AGENT_DECISION_SOURCE_ENV,
-        VIEWER_AGENT_PROVIDER_MODE_ENV,
         VIEWER_AGENT_PROVIDER_URL_ENV,
     ]);
 

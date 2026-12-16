@@ -21,7 +21,6 @@ impl OfflineProviderFixture {
             VIEWER_AGENT_PROVIDER_DECISION_TIMEOUT_MS_ENV,
             VIEWER_AGENT_PROVIDER_PROFILE_ENV,
             VIEWER_AGENT_EXECUTION_LANE_ENV,
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
         ];
         let previous = keys.iter().map(|k| (*k, std::env::var_os(k))).collect();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -75,7 +74,6 @@ impl OfflineProviderFixture {
                 (VIEWER_AGENT_PROVIDER_URL_ENV, endpoint.as_str()),
                 (VIEWER_AGENT_PROVIDER_PROFILE_ENV, "oasis7_p0_low_freq_npc"),
                 (VIEWER_AGENT_EXECUTION_LANE_ENV, "player_parity"),
-                (VIEWER_AGENT_PROVIDER_MODE_ENV, "provider_loopback_http"),
             ] {
                 oasis7_hosted_access::process_env::set_var(key, value);
             }

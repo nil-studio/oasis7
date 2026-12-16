@@ -66,8 +66,8 @@ fn runtime_provider_compat_snapshot_exposes_agent_execution_debug_contexts() {
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
     unsafe {
         oasis7_hosted_access::process_env::set_var(
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
-            "provider_loopback_http",
+            VIEWER_AGENT_DECISION_SOURCE_ENV,
+            "provider_backed",
         );
     }
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
@@ -160,18 +160,13 @@ fn runtime_provider_compat_snapshot_exposes_agent_execution_debug_contexts() {
 }
 
 #[test]
-fn runtime_provider_compat_snapshot_tracks_alias_fallback_reason() {
-    assert_runtime_provider_alias_snapshot(Duration::ZERO);
-}
-
-#[test]
-fn runtime_provider_alias_snapshot_survives_delayed_initialization() {
+fn runtime_canonical_provider_snapshot_survives_delayed_initialization() {
     // Model CI scheduling/runtime setup taking longer than the fixture's
     // former two-second lifetime without relaxing provider readiness.
-    assert_runtime_provider_alias_snapshot(Duration::from_millis(2100));
+    assert_runtime_canonical_provider_snapshot(Duration::from_millis(2100));
 }
 
-fn assert_runtime_provider_alias_snapshot(initialization_delay: Duration) {
+fn assert_runtime_canonical_provider_snapshot(initialization_delay: Duration) {
     let _guard = runtime_provider_env_lock()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -181,8 +176,8 @@ fn assert_runtime_provider_alias_snapshot(initialization_delay: Duration) {
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
     unsafe {
         oasis7_hosted_access::process_env::set_var(
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
-            "agent_direct_connect",
+            VIEWER_AGENT_DECISION_SOURCE_ENV,
+            "provider_backed",
         );
     }
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
@@ -216,11 +211,8 @@ fn assert_runtime_provider_alias_snapshot(initialization_delay: Duration) {
         .agent_execution_debug_contexts
         .get(agent_id.as_str())
         .expect("debug context in snapshot");
-    assert_eq!(context.compatibility_status.as_deref(), Some("degraded"));
-    assert_eq!(
-        context.fallback_reason.as_deref(),
-        Some("provider_mode_alias:agent_direct_connect")
-    );
+    assert_eq!(context.compatibility_status.as_deref(), Some("ready"));
+    assert_eq!(context.fallback_reason, None);
     assert_eq!(
         context.provider_check_status.as_deref(),
         Some("ready"),
@@ -426,8 +418,8 @@ fn compat_snapshot_surfaces_agent_override_causality_from_runtime_events() {
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
     unsafe {
         oasis7_hosted_access::process_env::set_var(
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
-            "provider_loopback_http",
+            VIEWER_AGENT_DECISION_SOURCE_ENV,
+            "provider_backed",
         );
     }
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
