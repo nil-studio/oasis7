@@ -1,23 +1,21 @@
 use super::*;
 
 #[cfg(not(target_arch = "wasm32"))]
-fn hosted_local_mock_chain_empty_runtime_server() -> (ViewerRuntimeLiveServer, TestChainStatusServer)
-{
-    let execution_world_dir = runtime_live_temp_dir("prompt_control_hosted_auth_boundary");
-    let chain_status = TestChainStatusServer::start(execution_world_dir.clone());
-    let server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::formal_release_default()
-            .with_hosted_public_join_mode(true)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm)
-            .with_chain_status_bind(chain_status.addr.clone())
-            .with_chain_execution_world_dir(execution_world_dir.clone()),
-    )
-    .expect("empty chain-linked Hosted local-mock runtime server");
+fn hosted_local_mock_service_empty_runtime_server() -> ViewerRuntimeLiveServer {
+    let mut config = ViewerRuntimeLiveServerConfig::formal_release_default()
+        .with_hosted_public_join_mode(true)
+        .with_decision_mode(ViewerLiveDecisionMode::Llm);
+    config.world_service = Some(super::super::mock_http::test_world_service_config(
+        "http://127.0.0.1:1",
+        &config.world_id,
+    ));
+    let server = ViewerRuntimeLiveServer::new(config)
+        .expect("empty service-backed Hosted local-mock runtime server");
     assert!(server.world.state().agents.is_empty());
     assert!(server.world.capability_invocation_contexts().is_empty());
     assert!(server.hosted_local_mock_test_lane_active);
     assert!(server.llm_sidecar.supports_prompt_control_result());
-    (server, chain_status)
+    server
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -77,14 +75,14 @@ fn tamper_prompt_control_signature(auth: &mut crate::viewer::protocol::PlayerAut
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
-fn runtime_prompt_control_hosted_local_mock_chain_linked_bad_signature_apply_and_rollback_do_not_prepare_runtime_state()
+fn runtime_prompt_control_hosted_local_mock_service_backed_bad_signature_apply_and_rollback_do_not_prepare_runtime_state()
  {
     let _llm_guard = lock_test_llm_env();
     let _strong_auth_guard = lock_test_hosted_strong_auth_env();
     configure_hosted_local_mock_provider_env("worldsim_provider_v1");
 
-    let (mut server, _chain_status) = hosted_local_mock_chain_empty_runtime_server();
-    let agent_id = "deferred-chain-agent";
+    let mut server = hosted_local_mock_service_empty_runtime_server();
+    let agent_id = "deferred-service-agent";
     let authority_epoch = server.prompt_control_authority.authority_epoch.clone();
     let (public_key, private_key) = test_signer(101);
     let mut apply_request = signed_prompt_control_apply_request(
@@ -163,14 +161,14 @@ fn runtime_prompt_control_hosted_local_mock_chain_linked_bad_signature_apply_and
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
-fn runtime_prompt_control_hosted_local_mock_chain_linked_revoked_apply_and_rollback_do_not_prepare_runtime_state()
+fn runtime_prompt_control_hosted_local_mock_service_backed_revoked_apply_and_rollback_do_not_prepare_runtime_state()
  {
     let _llm_guard = lock_test_llm_env();
     let _strong_auth_guard = lock_test_hosted_strong_auth_env();
     configure_hosted_local_mock_provider_env("worldsim_provider_v1");
 
-    let (mut server, _chain_status) = hosted_local_mock_chain_empty_runtime_server();
-    let agent_id = "deferred-chain-agent";
+    let mut server = hosted_local_mock_service_empty_runtime_server();
+    let agent_id = "deferred-service-agent";
     let (public_key, private_key) = test_signer(102);
     let registration = register_runtime_session(
         &mut server,
@@ -363,7 +361,7 @@ fn runtime_prompt_control_hosted_local_mock_invalid_auth_does_not_prepare_runtim
     configure_hosted_local_mock_provider_env("worldsim_provider_v1");
 
     let mut server = hosted_local_mock_runtime_server();
-    // Model the chain-linked Hosted local-mock lane after authoritative world
+    // Model the service-backed Hosted local-mock lane after authoritative world
     // sync. This is the state in which PromptControl's lazy preparation path
     // is active for a headed client.
     server.hosted_local_mock_test_lane_active = true;
@@ -446,7 +444,7 @@ fn runtime_prompt_control_hosted_local_mock_auth_lost_does_not_prepare_runtime_s
     configure_hosted_local_mock_provider_env("worldsim_provider_v1");
 
     let mut server = hosted_local_mock_runtime_server();
-    // Model the chain-linked Hosted local-mock lane after authoritative world
+    // Model the service-backed Hosted local-mock lane after authoritative world
     // sync. This is the state in which PromptControl's lazy preparation path
     // is active for a headed client.
     server.hosted_local_mock_test_lane_active = true;

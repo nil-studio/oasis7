@@ -111,16 +111,6 @@ impl ViewerRuntimeLiveServer {
                 message: Some("received by world service; await committed outcome".into()),
             }));
         }
-        if self.config.chain_status_bind.is_some()
-            && matches!(&command, CollectDataCommand::Submit { .. })
-        {
-            return Err(GameplayActionError {
-                code: "world_service_required".into(),
-                message: "chain-linked data collection requires authenticated World Service".into(),
-                action_id: Some("collect_data".into()),
-                target_agent_id: None,
-            });
-        }
         let (verified, collector_agent_id) = self.authorize_collect_data(&command)?;
         let request = match &command {
             CollectDataCommand::Preflight { request } | CollectDataCommand::Submit { request } => {

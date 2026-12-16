@@ -25,8 +25,6 @@ pub struct ViewerRuntimeLiveServerConfig {
     pub chain_poll_interval: Duration,
     pub auto_play_on_connect: bool,
     pub hosted_public_join_mode: bool,
-    pub chain_status_bind: Option<String>,
-    pub chain_execution_world_dir: Option<PathBuf>,
     /// Logical world endpoint and pinned service trust. Node paths are never
     /// part of this application connection.
     pub world_service: Option<crate::world_service::client::WorldServiceClientConfig>,
@@ -72,7 +70,7 @@ impl ViewerRuntimeLiveServerConfig {
         if self.world_service.is_none() {
             return Err("hosted Viewer requires authenticated world service".into());
         }
-        if self.generated_world_dir.is_some() || self.chain_execution_world_dir.is_some() {
+        if self.generated_world_dir.is_some() {
             return Err("hosted Viewer cannot use a local world directory".into());
         }
         Ok(())
@@ -84,25 +82,16 @@ impl ViewerRuntimeLiveServerConfig {
         Self::HOSTED_ONLY || self.world_service.is_some()
     }
 
-    fn validate_production_connection_mode(&self) -> Result<(), String> {
+    pub(super) fn validate_connection_mode(&self) -> Result<(), String> {
         if Self::HOSTED_ONLY {
             return self.validate_hosted_mode();
         }
-        if self.chain_status_bind.is_some() && self.world_service.is_none() {
-            return Err(
-                "node-directory chain sync is closed; configure the authenticated world service"
-                    .into(),
-            );
+        if self.world_service.is_some() && self.generated_world_dir.is_some() {
+            return Err("World Service mode cannot use a generated world directory".into());
         }
         Ok(())
     }
-    pub(super) fn validate_connection_mode(&self) -> Result<(), String> {
-        if cfg!(test) {
-            Ok(())
-        } else {
-            self.validate_production_connection_mode()
-        }
-    }
+
     pub(super) fn validate_response_limits(&self) -> Result<(), String> {
         if self.response_frame_max_bytes == 0
             || self.response_turn_max_bytes < self.response_frame_max_bytes
@@ -168,22 +157,10 @@ mod response_limit_tests {
     use super::*;
 
     #[test]
-    fn connection_mode_preserves_production_refusal_and_existing_unit_exemption() {
+    fn hosted_connection_requires_a_service_and_rejects_local_worlds() {
         let mut config = ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal);
         config.world_service = None;
         assert!(config.validate_hosted_mode().is_err());
-        config.chain_status_bind = Some("127.0.0.1:9".into());
-        assert_eq!(
-            config.validate_production_connection_mode().unwrap_err(),
-            "node-directory chain sync is closed; configure the authenticated world service"
-        );
-        assert!(
-            config.validate_connection_mode().is_ok(),
-            "the existing unit-only chain fixture exemption remains"
-        );
-        config.chain_status_bind = None;
-        assert!(config.validate_production_connection_mode().is_ok());
-        config.chain_status_bind = Some("127.0.0.1:9".into());
         config.world_service = Some(crate::world_service::client::WorldServiceClientConfig {
             formal_read_trust: None,
             endpoint: "http://127.0.0.1:1".into(),
@@ -197,13 +174,14 @@ mod response_limit_tests {
             timeout: Duration::from_millis(500),
             max_response_bytes: 4096,
         });
-        assert!(config.validate_production_connection_mode().is_ok());
         assert!(config.validate_hosted_mode().is_ok());
         config.generated_world_dir = Some("generated".into());
         assert!(config.validate_hosted_mode().is_err());
-        config.generated_world_dir = None;
-        config.chain_execution_world_dir = Some("checkpoint".into());
-        assert!(config.validate_hosted_mode().is_err());
+        assert!(matches!(
+            super::super::ViewerRuntimeLiveServer::new(config),
+            Err(ViewerRuntimeLiveServerError::Init(message))
+                if message == "World Service mode cannot use a generated world directory"
+        ));
     }
 
     #[test]

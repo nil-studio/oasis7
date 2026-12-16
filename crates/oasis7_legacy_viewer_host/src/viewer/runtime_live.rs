@@ -219,9 +219,6 @@ pub struct ViewerRuntimeLiveServer {
         oasis7_client_api::world_service::RequestCorrelation,
         crate::world_service::wire::WorldServicePayloadV1,
     )>,
-    #[cfg(test)]
-    chain_observer_loader: Arc<Mutex<chain_link::ObserverLoader>>,
-    last_chain_observer_identity: Option<(u64, u64, u64, String)>,
     confirmed_player_gameplay_progress_time: Option<u64>,
     snapshot_config: WorldConfig,
     seed_model: Option<WorldModel>,
@@ -356,12 +353,7 @@ impl ViewerRuntimeLiveServer {
             }
         }
         wake_dispatch::ensure_viewer_runtime_binding(&mut world, &config)?;
-        let chain_linked = config.uses_world_service()
-            || config
-                .chain_status_bind
-                .as_deref()
-                .map(str::trim)
-                .is_some_and(|value| !value.is_empty());
+        let chain_linked = config.uses_world_service();
         if !chain_linked {
             apply_provider_backed_bootstrap_authorities(
                 &mut world,
@@ -437,9 +429,6 @@ impl ViewerRuntimeLiveServer {
             prepared_gameplay_lookup: None,
             prepared_world_service_submission: None,
             pending_world_service_gameplay: Vec::new(),
-            #[cfg(test)]
-            chain_observer_loader: Arc::new(Mutex::new(chain_link::ObserverLoader::default())),
-            last_chain_observer_identity: None,
             confirmed_player_gameplay_progress_time: None,
             snapshot_config,
             seed_model,
@@ -597,12 +586,6 @@ impl ViewerRuntimeLiveServer {
 
     fn chain_link_enabled(&self) -> bool {
         self.config.uses_world_service()
-            || self
-                .config
-                .chain_status_bind
-                .as_deref()
-                .map(str::trim)
-                .is_some_and(|value| !value.is_empty())
     }
 
     pub(super) fn world_service_client(

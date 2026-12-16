@@ -50,18 +50,6 @@ mod authoritative;
 #[cfg(feature = "test_tier_full")]
 mod background_play;
 mod chain_sync;
-#[path = "tests/mock_http.rs"]
-mod mock_http;
-#[cfg(feature = "test_tier_full")]
-mod paused_start;
-#[path = "tests/periodic_connection_lifecycle.rs"]
-mod periodic_connection_lifecycle;
-#[cfg(feature = "test_tier_full")]
-#[path = "tests/provider_continuation_drains.rs"]
-mod provider_continuation_drains;
-pub(super) use chain_sync::TestChainStatusServer;
-#[cfg(feature = "test_tier_full")]
-mod chain_sync_feedback;
 #[cfg(feature = "test_tier_full")]
 mod claim_choice;
 #[cfg(feature = "test_tier_full")]
@@ -75,7 +63,16 @@ mod governance_vote_quote;
 #[cfg(feature = "test_tier_full")]
 mod governance_vote_quote_debug;
 mod industrial_progression;
+#[path = "tests/mock_http.rs"]
+mod mock_http;
 mod module_visual_runtime;
+#[cfg(feature = "test_tier_full")]
+mod paused_start;
+#[path = "tests/periodic_connection_lifecycle.rs"]
+mod periodic_connection_lifecycle;
+#[cfg(feature = "test_tier_full")]
+#[path = "tests/provider_continuation_drains.rs"]
+mod provider_continuation_drains;
 pub(super) use industrial_progression::setup_industrial_gameplay_with_completed_jobs;
 #[cfg(feature = "test_tier_full")]
 #[path = "tests/canonical_goal_snapshot_privacy.rs"]
@@ -274,67 +271,6 @@ fn read_control_completion_ack(
     None
 }
 
-fn read_test_http_request(stream: &mut TcpStream) -> Vec<u8> {
-    let mut request = Vec::new();
-    let mut buffer = [0_u8; 4096];
-    let mut expected_len = None;
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        let bytes = match stream.read(&mut buffer) {
-            Ok(bytes) => bytes,
-            Err(err)
-                if matches!(
-                    err.kind(),
-                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                ) =>
-            {
-                if Instant::now() >= deadline {
-                    panic!("timed out reading test http request chunk: {err}");
-                }
-                thread::sleep(Duration::from_millis(5));
-                continue;
-            }
-            Err(err) => panic!("read test http request chunk: {err}"),
-        };
-        if bytes == 0 {
-            break;
-        }
-        request.extend_from_slice(&buffer[..bytes]);
-        if expected_len.is_none()
-            && let Some(boundary) = request.windows(4).position(|window| window == b"\r\n\r\n")
-        {
-            let content_length = parse_test_http_content_length(&request[..boundary]);
-            expected_len = Some(boundary + 4 + content_length);
-        }
-        if let Some(expected_len) = expected_len
-            && request.len() >= expected_len
-        {
-            break;
-        }
-    }
-    request
-}
-
-fn parse_test_http_content_length(header_bytes: &[u8]) -> usize {
-    let header = std::str::from_utf8(header_bytes).expect("test request header utf-8");
-    header
-        .lines()
-        .find_map(|line| {
-            let (name, value) = line.split_once(':')?;
-            if name.trim().eq_ignore_ascii_case("content-length") {
-                Some(
-                    value
-                        .trim()
-                        .parse::<usize>()
-                        .expect("test request content-length"),
-                )
-            } else {
-                None
-            }
-        })
-        .unwrap_or(0)
-}
-
 fn wait_for_runtime_live_server(addr: &str) {
     for _ in 0..50 {
         if TcpStream::connect(addr).is_ok() {
@@ -347,7 +283,7 @@ fn wait_for_runtime_live_server(addr: &str) {
 
 fn runtime_live_temp_dir(label: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!(
-        "oasis7_runtime_live_chain_status_{label}_{}_{}",
+        "oasis7_runtime_live_{label}_{}_{}",
         std::process::id(),
         test_now_unix_ms()
     ));
@@ -497,7 +433,6 @@ mod live_control_state;
 const _: () = {
     let _ = (
         std::mem::size_of::<(super::WorldInitConfig, &super::Path)>(),
-        chain_link::load_chain_execution_world,
         periodic_service_io::Executor::outstanding_for_test,
         ViewerRuntimeLiveServer::bind_player_session_agent,
         ViewerRuntimeLiveServer::test_serve_shared_stream_with_connection,

@@ -636,12 +636,11 @@ mod tests {
         assert_ne!(digest, spatial_state_digest(&state));
     }
     #[test]
-    fn observer_and_unbound_assertion_are_unknown() {
+    fn absent_or_unbound_world_service_view_is_unknown() {
         let mut server = fixture();
         server.verified_world_view = None;
         assert!(!server.world_view_source_authority("alice").current());
         server.config.world_service = None;
-        server.config.chain_status_bind = Some("127.0.0.1:1".into());
         assert!(!server.world_view_source_authority("alice").current());
     }
 }

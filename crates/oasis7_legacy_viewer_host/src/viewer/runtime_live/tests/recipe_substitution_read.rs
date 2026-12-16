@@ -165,14 +165,17 @@ fn authenticated_local_owner_gets_canonical_status_and_replaced_source_loses_old
 }
 
 #[test]
-fn chain_backed_snapshot_never_falls_back_to_local_private_graph() {
+fn service_backed_snapshot_never_falls_back_to_local_private_graph() {
     let (mut server, agent, _provider) = owner_fixture();
     assert!(
         server.world.world_rule_status(Some(&agent)).unwrap()["recipe_substitution"]["roots"]
             .get("private-root")
             .is_some()
     );
-    server.config.chain_status_bind = Some("127.0.0.1:1".into());
+    server.config.world_service = Some(super::mock_http::test_world_service_config(
+        "http://127.0.0.1:1",
+        &server.config.world_id,
+    ));
     server.verified_world_view = None;
     let snapshot = server.compat_snapshot(Some("agency-owner"));
     assert!(
