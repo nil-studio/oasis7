@@ -152,11 +152,10 @@ pub(super) fn build_transfer_submit_action_payload(
     request: &ChainTransferSubmitRequest,
 ) -> Result<Vec<u8>, String> {
     let action = build_transfer_submit_action(request);
-    let envelope = ConsensusActionPayloadEnvelope::from_runtime_action_with_auth(
+    super::super::runtime_submission::encode_token(
         action,
-        ConsensusActionAuthEnvelope::MainTokenAction(build_transfer_submit_auth_proof(request)),
-    );
-    encode_consensus_action_payload(&envelope)
+        build_transfer_submit_auth_proof(request),
+    )
 }
 
 pub(super) fn build_transfer_submit_action(request: &ChainTransferSubmitRequest) -> Action {

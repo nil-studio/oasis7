@@ -25,6 +25,8 @@ use serde::Serialize;
 use tracing::{Level, error, info};
 #[path = "host/agent_claim_api.rs"]
 mod agent_claim_api;
+#[path = "host/runtime_submission.rs"]
+mod runtime_submission;
 #[path = "host/balances_api.rs"]
 mod balances_api;
 #[path = "host/signer_derivation.rs"]

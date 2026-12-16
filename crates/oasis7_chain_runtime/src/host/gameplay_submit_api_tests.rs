@@ -922,6 +922,10 @@ fn committed_recipe_origin_ack_hash_matches_actual_nonce_bound_payload() {
                         &action.payload_cbor,
                     )
                     .unwrap();
+                super::super::runtime_submission::check_canonical_submission(
+                    &action.payload_cbor,
+                    false,
+                );
                 let origin = envelope
                     .gameplay_submission_origin
                     .expect("verified origin");
