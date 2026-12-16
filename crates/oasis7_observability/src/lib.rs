@@ -74,13 +74,25 @@ mod tests {
     use tracing::Level;
 
     #[test]
-    fn init_tracing_is_idempotent_and_enables_structured_dispatch() {
+    fn init_tracing_is_idempotent() {
         init_tracing("oasis7_test");
         assert!(tracing::dispatcher::has_been_set());
+        init_tracing("oasis7_test");
+        assert!(tracing::dispatcher::has_been_set());
+    }
+
+    #[test]
+    fn emit_stderr_or_event_allows_tracing_path_after_init() {
         init_tracing("oasis7_test");
         assert!(tracing::dispatcher::has_been_set());
         emit_stderr_or_event(Level::WARN, "stderr warning", "structured warning");
-        assert!(resolve_trace_session_id("oasis7_test").starts_with("oasis7_test-"));
+        let session_id = resolve_trace_session_id("oasis7_test");
+        match std::env::var("OASIS7_TRACE_SESSION_ID") {
+            Ok(override_id) if !override_id.trim().is_empty() => {
+                assert_eq!(session_id, override_id.trim());
+            }
+            _ => assert!(session_id.starts_with("oasis7_test-")),
+        }
     }
 
     #[test]
