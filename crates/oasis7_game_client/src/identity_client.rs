@@ -31,6 +31,8 @@ pub struct IdentityClientConfig {
     pub environment_id: String,
     pub audience: String,
     pub state_directory: PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connect_proxy: Option<String>,
     #[cfg(test)]
     #[serde(skip)]
     pub(crate) test_loopback: bool,
@@ -62,6 +64,44 @@ pub struct IdentityClient {
     scope: String,
     signing_key: SigningKey,
 }
+pub(crate) fn hosted_http_client(
+    endpoint: &str,
+    connect_proxy: Option<&str>,
+) -> Result<reqwest::blocking::Client, String> {
+    let mut builder = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(10))
+        .connect_timeout(Duration::from_secs(3));
+    if let Some(proxy) = connect_proxy {
+        validate_connect_proxy(endpoint, proxy)?;
+        let proxy = reqwest::Proxy::https(proxy).map_err(|_| "invalid HTTP CONNECT proxy")?;
+        builder = builder.https_only(true).proxy(proxy);
+    }
+    builder
+        .build()
+        .map_err(|_| "hosted HTTP client unavailable".into())
+}
+
+pub(crate) fn validate_connect_proxy(endpoint: &str, proxy: &str) -> Result<(), String> {
+    let authority = proxy
+        .strip_prefix("http://")
+        .ok_or("expected an HTTP CONNECT proxy URL")?;
+    // Only an explicit host (and optional port), no credentials, path or metadata.
+    if authority.len() > 300
+        || authority
+            .bytes()
+            .any(|b| !b.is_ascii_graphic() || b"/\\@?#%".contains(&b))
+        || !reqwest::Url::parse(proxy).is_ok_and(|url| url.host().is_some())
+    {
+        return Err("invalid HTTP CONNECT proxy authority".into());
+    }
+    if !reqwest::Url::parse(endpoint).is_ok_and(|url| url.scheme() == "https") {
+        return Err("HTTP CONNECT proxy requires an HTTPS hosted endpoint".into());
+    }
+    Ok(())
+}
+
 impl IdentityClient {
     /// Revalidate the existing native session; historical status is insufficient.
     pub fn current_account(&self, login_operation: &str) -> Result<String, String> {
@@ -145,13 +185,7 @@ impl IdentityClient {
         )
         .to_hex()
         .to_string();
-        let http = reqwest::blocking::Client::builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(10))
-            .connect_timeout(Duration::from_secs(3))
-            .build()
-            .map_err(|_| "identity HTTP client unavailable")?;
+        let http = hosted_http_client(&config.endpoint, config.connect_proxy.as_deref())?;
         Ok(Self {
             config,
             store,

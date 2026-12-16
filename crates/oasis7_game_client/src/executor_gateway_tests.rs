@@ -236,6 +236,7 @@ fn fixture(endpoint: String) -> (Directory, IdentityClientConfig, PathBuf, GameT
         environment_id: "private".into(),
         audience: "https://identity.invalid".into(),
         state_directory: root.0.join("identity"),
+        connect_proxy: None,
         test_loopback: true,
     };
     let store = IdentityStore::create(&identity.state_directory, PASSWORD).unwrap();
