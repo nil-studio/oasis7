@@ -5,11 +5,46 @@ use oasis7_node::{BftValidatorTransitionV2, BftValidatorV2, NodeConsensusAction}
 use oasis7_bft_protocol::v2::BftValidatorTransitionRefV2;
 use oasis7_runtime::World as RuntimeWorld;
 
+// Both V2 and V3 construct the closed batch from this exact context in
+// commit order. Classify before dispatch consumes the typed actions. Retain
+// original Node records in place so the digest never re-encodes a payload.
+pub(super) struct GovernanceOriginals(Vec<NodeConsensusAction>);
+
+impl GovernanceOriginals {
+    pub(super) fn select(
+        mut originals: Vec<NodeConsensusAction>,
+        decoded: &[ClosedRuntimeAction],
+    ) -> Result<Self, String> {
+        if originals.len() != decoded.len() {
+            return Err("BFT governance original and decoded batch lengths differ".into());
+        }
+        let mut typed = decoded.iter();
+        originals.retain(|_| {
+            let (action, _, _) = typed.next().expect("checked closed batch length");
+            matches!(
+                action,
+                oasis7_runtime::Action::SubmitGovernanceValidatorAdmission { .. }
+                    | oasis7_runtime::Action::ApproveGovernanceValidatorAdmission { .. }
+                    | oasis7_runtime::Action::ActivateGovernanceValidatorAdmission { .. }
+                    | oasis7_runtime::Action::RevokeGovernanceValidatorAdmission { .. }
+                    | oasis7_runtime::Action::RotateGovernanceValidatorFinalityKeyV1 { .. }
+                    | oasis7_runtime::Action::RotateGovernanceBootstrapFinalityKeyV1 { .. }
+            )
+        });
+        Ok(Self(originals))
+    }
+
+    fn digest(&self) -> Result<String, String> {
+        let bytes = serde_cbor::to_vec(&("oasis7.bft.v2.governance-actions", &self.0))
+            .map_err(|error| format!("encode BFT V2 governance action digest: {error}"))?;
+        Ok(oasis7_runtime::blake3_hex(bytes.as_slice()))
+    }
+}
+
 pub(super) fn transition_metadata_for_schedule(
     schedule: &(impl ExecutionSchedule + ?Sized),
-    actions: &[NodeConsensusAction],
     has_set_change_action: bool,
-    candidate_world: Option<&RuntimeWorld>,
+    candidate: Option<(&RuntimeWorld, &GovernanceOriginals)>,
 ) -> Result<
     (
         Option<BftValidatorTransitionV2>,
@@ -18,7 +53,7 @@ pub(super) fn transition_metadata_for_schedule(
     String,
 > {
     if let Some(reference) = schedule.pending_transition() {
-        if let Some(world) = candidate_world {
+        if let Some((world, _)) = candidate {
             validate_pending_transition_projection_v2(schedule, reference, world)?;
         }
         return Ok((None, Some(reference.clone())));
@@ -35,7 +70,7 @@ pub(super) fn transition_metadata_for_schedule(
     if target_epoch <= schedule.parent_tick() / epoch_length {
         return Ok((None, None));
     }
-    let Some(world) = candidate_world else {
+    let Some((world, originals)) = candidate else {
         return Ok((None, None));
     };
     let projection = world
@@ -67,7 +102,7 @@ pub(super) fn transition_metadata_for_schedule(
         old_validator_set_hash: schedule.active_set().set_hash().to_string(),
         new_validators: validators,
         new_validator_set_hash: next_set.set_hash().to_string(),
-        governance_action_digest: super::governance_action_digest(actions)?,
+        governance_action_digest: originals.digest()?,
         projected_registry_digest: runtime_digest_to_wire_hex(
             &projection.effective_registry_digest,
         )?,
@@ -281,4 +316,66 @@ fn validators_from_registry(
             Ok(validator)
         })
         .collect()
+}
+
+#[test]
+fn governance_digest_keeps_only_ordered_originals_without_copying_payloads() {
+    use oasis7_runtime::Action;
+    use oasis7_world_service::consensus_action_payload::{
+        ConsensusActionPayloadEnvelope, decode_consensus_action_payload_envelope,
+        encode_consensus_action_payload,
+    };
+
+    let mut originals = Vec::new();
+    let mut decoded = Vec::new();
+    for (index, action) in [
+        Action::QueryObservation {
+            agent_id: "first".into(),
+        },
+        Action::ApproveGovernanceValidatorAdmission {
+            controller_account_id: "controller".into(),
+            candidate_id: "z".into(),
+        },
+        Action::QueryObservation {
+            agent_id: "second".into(),
+        },
+        Action::ApproveGovernanceValidatorAdmission {
+            controller_account_id: "controller".into(),
+            candidate_id: "a".into(),
+        },
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let envelope = ConsensusActionPayloadEnvelope::from_runtime_action(action.clone());
+        let bytes = encode_consensus_action_payload(&envelope).unwrap();
+        assert_eq!(
+            decode_consensus_action_payload_envelope(&bytes).unwrap(),
+            envelope
+        );
+        originals
+            .push(NodeConsensusAction::from_payload(index as u64 + 1, "sender", bytes).unwrap());
+        decoded.push((action, None, None));
+    }
+    let expected = serde_cbor::to_vec(&(
+        "oasis7.bft.v2.governance-actions",
+        vec![&originals[1], &originals[3]],
+    ))
+    .unwrap();
+    let storage = originals.as_ptr();
+    let payloads = [
+        originals[1].payload_cbor.as_ptr(),
+        originals[3].payload_cbor.as_ptr(),
+    ];
+    assert!(GovernanceOriginals::select(Vec::new(), &decoded).is_err());
+    let selected = GovernanceOriginals::select(originals, &decoded).unwrap();
+    assert_eq!(selected.0.as_ptr(), storage);
+    assert_eq!(selected.0.len(), 2);
+    for (record, pointer) in selected.0.iter().zip(payloads) {
+        assert_eq!(record.payload_cbor.as_ptr(), pointer);
+    }
+    assert_eq!(
+        selected.digest().unwrap(),
+        oasis7_runtime::blake3_hex(&expected)
+    );
 }

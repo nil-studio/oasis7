@@ -293,7 +293,6 @@ impl FormalBftReadExecutionV1 {
             let decoded = super::super::decode_closed_runtime_actions(&context)?;
             let (transition, transition_ref) = super::transition_metadata_for_schedule(
                 &self.schedule,
-                &context.committed_actions,
                 super::has_validator_set_change_action_v2(&decoded),
                 None,
             )?;
