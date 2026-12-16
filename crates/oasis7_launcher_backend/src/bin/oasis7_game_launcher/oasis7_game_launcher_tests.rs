@@ -19,7 +19,7 @@ use super::{
     VIEWER_AGENT_PROVIDER_MODE_ENV, VIEWER_AGENT_PROVIDER_PROFILE_ENV,
     VIEWER_AGENT_PROVIDER_TRANSPORT_ENV, VIEWER_AGENT_PROVIDER_URL_ENV, WORLDSIM_PROVIDER_CONTRACT,
     apply_viewer_live_env_overrides, build_game_url, build_oasis7_chain_runtime_args,
-    build_oasis7_viewer_live_command, parse_host_port, parse_options, query_runtime_bound_players,
+    build_viewer_profile_command, parse_host_port, parse_options, query_runtime_bound_players,
     resolve_viewer_static_dir_with_override, viewer_deployment_mode_from_options,
     viewer_dev_dist_candidates,
 };
@@ -535,7 +535,7 @@ fn parse_options_accepts_local_test_authority_for_builtin_llm() {
         DeploymentMode::HostedPublicJoin
     );
     let viewer_command =
-        build_oasis7_viewer_live_command(Path::new("/bin/echo"), &options, false, false);
+        build_viewer_profile_command(Path::new("/bin/echo"), &options, false, false);
     let viewer_args = viewer_command
         .get_args()
         .map(|value| value.to_string_lossy().into_owned())
@@ -913,12 +913,8 @@ fn build_viewer_live_command_wires_agent_chat_echo_flag_from_env() {
     )]) {
         return;
     }
-    let command = build_oasis7_viewer_live_command(
-        Path::new("/bin/echo"),
-        &CliOptions::default(),
-        false,
-        false,
-    );
+    let command =
+        build_viewer_profile_command(Path::new("/bin/echo"), &CliOptions::default(), false, false);
     let args: Vec<String> = command
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())
@@ -936,12 +932,12 @@ fn build_viewer_live_command_wires_auto_play_flags() {
         return;
     }
     let options = CliOptions::default();
-    let command = build_oasis7_viewer_live_command(Path::new("/bin/echo"), &options, false, false);
+    let command = build_viewer_profile_command(Path::new("/bin/echo"), &options, false, false);
     assert!(command.get_args().any(|arg| arg == "--auto-play"));
 
     let mut options = CliOptions::default();
     options.auto_play = false;
-    let command = build_oasis7_viewer_live_command(Path::new("/bin/echo"), &options, false, false);
+    let command = build_viewer_profile_command(Path::new("/bin/echo"), &options, false, false);
     assert!(command.get_args().any(|arg| arg == "--no-auto-play"));
     assert!(!command.get_args().any(|arg| arg == "--auto-play"));
 }
@@ -958,7 +954,7 @@ fn build_viewer_live_command_wires_debug_scenario_opt_in() {
     let mut options = CliOptions::default();
     options.scenario = "llm_bootstrap".to_string();
     options.allow_debug_scenario = true;
-    let command = build_oasis7_viewer_live_command(Path::new("/bin/echo"), &options, false, false);
+    let command = build_viewer_profile_command(Path::new("/bin/echo"), &options, false, false);
     let args: Vec<String> = command
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())
@@ -978,7 +974,7 @@ fn build_viewer_live_command_wires_generated_world_dir() {
     }
     let mut options = CliOptions::default();
     options.generated_world_dir = "output/public-testnet/generated-world".to_string();
-    let command = build_oasis7_viewer_live_command(Path::new("/bin/echo"), &options, false, false);
+    let command = build_viewer_profile_command(Path::new("/bin/echo"), &options, false, false);
     let args: Vec<String> = command
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())
@@ -997,7 +993,7 @@ fn build_viewer_live_command_skips_default_llm_timeout_when_repo_config_exists()
         return;
     }
     let options = CliOptions::default();
-    let command = build_oasis7_viewer_live_command(Path::new("/bin/echo"), &options, false, true);
+    let command = build_viewer_profile_command(Path::new("/bin/echo"), &options, false, true);
     let args: Vec<String> = command
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())

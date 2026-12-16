@@ -8,7 +8,7 @@
 - 任务与历史执行状态以 PR、实际 CI 与评审记录（Issue 按需） 为准。
 
 ## 适用范围
-- 适用于 `oasis7_viewer_live` + canonical `viewer` Web 页面闭环。
+- 适用于 `oasis7_local_server --profile=viewer` + canonical `viewer` Web 页面闭环。
 - 不适用于 `oasis7_web_launcher` / launcher Web 控制面产品动作；后者默认先走 GUI Agent，再用页面校验状态与字段。
 - 本手册只覆盖当前仍存在的 Web 链路，不再覆盖历史第二 Viewer 或退役视觉专项工具。
 - 若目标是纯本地真实 provider-backed 游戏试玩或复现 `agent_chat`，先启动通用本地 `oasis7_provider_local_bridge` 与 launcher/runtime/game/local-standalone-chain 栈；下方 live server + `run-viewer-web.sh` 步骤只作为 Viewer/debug 闭环。该入口不连接 formal/public testnet；纯本地测试不等同于“本地启动 test 环境”。
@@ -50,7 +50,7 @@ test -f "$LOCAL_PROVIDER_DIR/module.runtime.local-test-provider.metadata.json"
 env -u RUSTC_WRAPPER cargo build --features oasis7_chain_runtime/legacy-viewer-host -p oasis7_launcher_backend -p oasis7_provider_tools -p oasis7_chain_runtime \
   --bin oasis7_llm_provider_probe \
   --bin oasis7_game_launcher \
-  --bin oasis7_viewer_live \
+  --bin oasis7_local_server \
   --bin oasis7_chain_runtime
 ```
 
@@ -140,12 +140,12 @@ signatures, or expiry values.
 
 ### 1. 启动 live server
 ```bash
-env -u RUSTC_WRAPPER cargo run -p oasis7_chain_runtime --features legacy-viewer-host --bin oasis7_viewer_live -- llm_bootstrap --allow-debug-scenario --llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011
+env -u RUSTC_WRAPPER cargo run -p oasis7_chain_runtime --features legacy-viewer-host --bin oasis7_local_server -- --profile=viewer llm_bootstrap --allow-debug-scenario --llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011
 ```
 
 无 LLM 场景：
 ```bash
-env -u RUSTC_WRAPPER cargo run -p oasis7_chain_runtime --features legacy-viewer-host --bin oasis7_viewer_live -- llm_bootstrap --allow-debug-scenario --no-llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011
+env -u RUSTC_WRAPPER cargo run -p oasis7_chain_runtime --features legacy-viewer-host --bin oasis7_local_server -- --profile=viewer llm_bootstrap --allow-debug-scenario --no-llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011
 ```
 
 ### 2. 启动 Web Viewer

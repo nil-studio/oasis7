@@ -13,7 +13,7 @@
 - 明确当前仓库不再提供退役的第二 Viewer 工具链。
 
 ## 适用范围
-- live server：`crates/oasis7_chain_runtime --features legacy-viewer-host --bin oasis7_viewer_live`
+- live server：`crates/oasis7_chain_runtime --features legacy-viewer-host --bin oasis7_local_server`
 - Web 静态入口：源码只保留 canonical `crates/oasis7_viewer/viewer.html`；默认兼容构建仍生成 compat `software_safe.html`、`software_safe.js` 与 claim evidence route；显式 `npm --prefix crates/oasis7_viewer run build:viewer:canonical-only` 不生成这些旧路由。
 - Web 启动脚本：`scripts/run-viewer-web.sh`
 - Web 回归脚本：
@@ -30,7 +30,7 @@
 
 ### 1）启动 live server
 ```bash
-env -u RUSTC_WRAPPER cargo run -p oasis7_chain_runtime --features legacy-viewer-host --bin oasis7_viewer_live -- llm_bootstrap --allow-debug-scenario --llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011
+env -u RUSTC_WRAPPER cargo run -p oasis7_chain_runtime --features legacy-viewer-host --bin oasis7_local_server -- --profile=viewer llm_bootstrap --allow-debug-scenario --llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011
 ```
 
 Major World Event audience policy is a separate explicit runtime option. The default is
@@ -44,8 +44,8 @@ For the isolated synthetic loopback DevLocal W3 recipe, pass
 synthetic lane only; the launcher default remains `unknown`, and hosted/public runs must not
 inherit this value without their own authority decision.
 
-- `oasis7_viewer_live` 当前默认走 runtime/world 链路。
-- `oasis7_viewer_live` 负责 Viewer live server 与可选 Web bridge，不内嵌 node、consensus、reward runtime、topology 或 execution-world persistence，也不提供 `--tick-ms` 作为外部推进时钟。它仍可通过 `--chain-status-bind` 观察 committed world，并在配置 status bind 时通过 `--chain-submit-bind` 提交 chain-linked action；这些是 client endpoints，不授予 node ownership。Viewer event delivery 不能等同于 node/consensus tick。
+- `oasis7_local_server --profile=viewer` 当前默认走 runtime/world 链路。
+- `oasis7_local_server --profile=viewer` 负责 Viewer live server 与可选 Web bridge，不内嵌 node、consensus、reward runtime、topology 或 execution-world persistence，也不提供 `--tick-ms` 作为外部推进时钟。它仍可通过 `--chain-status-bind` 观察 committed world，并在配置 status bind 时通过 `--chain-submit-bind` 提交 chain-linked action；这些是 client endpoints，不授予 node ownership。Viewer event delivery 不能等同于 node/consensus tick。
 - 正式 gameplay 要求已配置且可连通的 LLM provider。
 - 若显式改用 `--no-llm`，则该链路只可用于 observer/debug，不计入正式 gameplay 证据。
 
@@ -425,8 +425,8 @@ Trace refs: O7-REQ-14ddd9ba-2d94-48e8-b2e4-0dbae26ddc36；O7-REQ-a82f1ee8-9d70-4
 
 ### 进程与 Launcher 边界
 
-- `oasis7_viewer_live` 不启动或拥有 chain node、consensus gate、reward runtime、topology 或 execution-world directory。
-- 独立 `oasis7_viewer_live --chain-status-bind <addr>` 必须同时传 `--chain-execution-world-dir <local-path>`；目录由受信 writer 管理。
+- `oasis7_local_server --profile=viewer` 不启动或拥有 chain node、consensus gate、reward runtime、topology 或 execution-world directory。
+- 独立 `oasis7_local_server --profile=viewer --chain-status-bind <addr>` 必须同时传 `--chain-execution-world-dir <local-path>`；目录由受信 writer 管理。
 - chain-linked formal/local evidence 使用 Launcher 管理的 `oasis7_chain_runtime`；Viewer 的 `--chain-status-bind` / `--chain-submit-bind` 只承担 client linkage。
 - 退役的 embedded-node flags 必须失败并引导到 `oasis7_chain_runtime` / `oasis7_game_launcher`；编排、stale-world 与恢复合同见 `../launcher/game-client-launcher-runtime-session-continuity.prd.md`。
 - `--no-llm` 仍只可作为 observer/debug，不是 formal gameplay evidence。
@@ -434,7 +434,7 @@ Trace refs: O7-REQ-14ddd9ba-2d94-48e8-b2e4-0dbae26ddc36；O7-REQ-a82f1ee8-9d70-4
 ### 底层 Viewer Debug 人工闭环
 终端 A：
 ```bash
-env -u RUSTC_WRAPPER cargo run -p oasis7_chain_runtime --features legacy-viewer-host --bin oasis7_viewer_live -- llm_bootstrap --allow-debug-scenario --llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011
+env -u RUSTC_WRAPPER cargo run -p oasis7_chain_runtime --features legacy-viewer-host --bin oasis7_local_server -- --profile=viewer llm_bootstrap --allow-debug-scenario --llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011
 ```
 
 终端 B：
@@ -545,7 +545,7 @@ agent-browser --session "$AB_SESSION" screenshot "$VIEWER_EVIDENCE_DIR/viewer-we
 
 ## 常见问题排查
 - 页面空白：确认 `run-viewer-web.sh` 已完成构建并监听目标端口。
-- 连接失败：确认 `oasis7_viewer_live` 已启动，且 `ws=` 参数与 `--web-bind` 一致。
+- 连接失败：确认 `oasis7_local_server --profile=viewer` 已启动，且 `ws=` 参数与 `--web-bind` 一致。
 - 无法进入正式玩法：检查 LLM provider 配置；若显式 `--no-llm`，只允许 observer/debug。
 - `agent-browser` 失败：先运行 `agent-browser --version`、`agent-browser doctor --offline --quick --json` 与 `agent-browser --session <owned-session> session info --json`；若是 daemon/IPC 读取失败，只重建本轮 session，不重放非幂等动作，也不影响其他任务 session。
 - 有状态但不推进：优先跑 `viewer-software-safe-step-regression.sh`，确认是正常推进还是显式 blocker。

@@ -87,7 +87,7 @@ use static_http::{
 use url_encoding::encoded_query_pair;
 #[cfg(test)]
 use viewer_live_command::apply_viewer_live_env_overrides;
-use viewer_live_command::build_oasis7_viewer_live_command;
+use viewer_live_command::build_viewer_profile_command;
 const DEFAULT_SCENARIO: &str = "";
 const DEFAULT_LIVE_BIND: &str = "127.0.0.1:5023";
 const DEFAULT_WEB_BIND: &str = "127.0.0.1:5011";
@@ -493,14 +493,14 @@ fn install_signal_handler() -> Result<(), String> {
         .clone()
 }
 
-fn spawn_oasis7_viewer_live(
+fn spawn_viewer_profile(
     path: &Path,
     options: &CliOptions,
     trace_session_id: &str,
 ) -> Result<Child, String> {
     let parent_has_llm_timeout_ms = env::var_os(LLM_TIMEOUT_MS_ENV).is_some();
     let repo_has_node_config_file = Path::new(NODE_CONFIG_FILE_NAME).is_file();
-    let mut command = build_oasis7_viewer_live_command(
+    let mut command = build_viewer_profile_command(
         path,
         options,
         parent_has_llm_timeout_ms,
