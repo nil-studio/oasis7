@@ -2,7 +2,7 @@
 //! Scope atoms must be canonical, exhaustive and include indirect effects.
 //! Runtime authenticates the contracts and rechecks actual targets.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 use crate::rule_plan::{RuleDescriptorRefV1, RulePlanV1, RuleWireBoundsV1, decode_rule_plan_v1};
 
@@ -143,6 +143,39 @@ impl<'a> Seen<'a> {
     }
 }
 
+// Keep the common single-writer history inline. On a second write,
+// preserve publication order for permission checks and comparison limits.
+enum Writers<'a> {
+    One(&'a str),
+    Many(Vec<&'a str>),
+}
+
+impl<'a> Writers<'a> {
+    fn as_slice(&self) -> &[&'a str] {
+        match self {
+            Self::One(first) => std::slice::from_ref(first),
+            Self::Many(ids) => ids,
+        }
+    }
+
+    fn append(&mut self, id: &'a str) -> Result<(), SettlementError> {
+        match self {
+            Self::One(first) => {
+                let mut ids = Vec::new();
+                ids.try_reserve(2).map_err(|_| SettlementError::Limit)?;
+                ids.push(*first);
+                ids.push(id);
+                *self = Self::Many(ids);
+            }
+            Self::Many(ids) => {
+                ids.try_reserve(1).map_err(|_| SettlementError::Limit)?;
+                ids.push(id);
+            }
+        }
+        Ok(())
+    }
+}
+
 fn valid_id(value: &str) -> bool {
     !value.is_empty() && value.len() <= 256
 }
@@ -188,7 +221,7 @@ pub(crate) fn validate_decoded(
     let mut atoms = 0;
     let mut comparisons = 0_u64;
     let mut ids = Seen::default();
-    let mut previous: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    let mut previous: BTreeMap<&str, Writers<'_>> = BTreeMap::new();
     for (index, (group, contract)) in plan.groups.iter().zip(resolved).enumerate() {
         if group.group_id != contract.group_id || group.sinks.len() != contract.terminals.len() {
             return Err(SettlementError::DescriptorMismatch);
@@ -226,7 +259,7 @@ pub(crate) fn validate_decoded(
                     return Err(SettlementError::WriteConflict);
                 }
                 if let Some(writers) = previous.get(atom) {
-                    for &earlier in writers {
+                    for &earlier in writers.as_slice() {
                         comparisons = comparisons.checked_add(1).ok_or(SettlementError::Limit)?;
                         if comparisons > limits.comparisons {
                             return Err(SettlementError::Limit);
@@ -247,9 +280,12 @@ pub(crate) fn validate_decoded(
         // Publish only the logical write history after checking the group.
         for terminal in contract.terminals {
             for &atom in terminal.writes {
-                let writers = previous.entry(atom).or_default();
-                writers.try_reserve(1).map_err(|_| SettlementError::Limit)?;
-                writers.push(terminal.id);
+                match previous.entry(atom) {
+                    Entry::Vacant(slot) => {
+                        slot.insert(Writers::One(terminal.id));
+                    }
+                    Entry::Occupied(mut slot) => slot.get_mut().append(terminal.id)?,
+                }
             }
         }
     }
@@ -387,6 +423,69 @@ mod tests {
             ordered_permissions: 2,
             comparisons: 1,
         }
+    }
+
+    #[test]
+    fn writer_history_preserves_publication_order_across_growth() {
+        let mut writers = Writers::One("z");
+        let ids = ["z", "a", "f", "b", "h", "d"];
+        for (i, &id) in ids.iter().enumerate().skip(1) {
+            assert_eq!(writers.as_slice(), &ids[..i]);
+            writers.append(id).unwrap();
+        }
+        assert_eq!(writers.as_slice(), ids);
+    }
+
+    #[test]
+    fn third_writer_checks_the_oldest_permission_before_the_limit() {
+        let d = descriptor();
+        let mut plan = plan(&d);
+        let mut third = plan.groups[0].clone();
+        third.group_id = "c".into();
+        plan.groups.push(third);
+        plan.limits.groups = 3;
+        let ids = ["a", "b", "c"];
+        let required = ids.map(|id| RequiredSettlement {
+            id,
+            group_id: id,
+            read_point: "r",
+        });
+        let terminals = ids.map(|id| {
+            [ResolvedSettlement {
+                adapter: &d,
+                id,
+                read_point: "r",
+                writes: &["x"],
+                must_be_unmodified: &[],
+            }]
+        });
+        let groups = [0, 1, 2].map(|i| SettlementGroup {
+            group_id: ids[i],
+            terminals: &terminals[i],
+        });
+        let permissions =
+            [("a", "b"), ("b", "c"), ("a", "c")].map(|(earlier, later)| OrderedWrite {
+                earlier,
+                later,
+                atom: "x",
+            });
+        let check = |count, comparisons| {
+            validate_decoded(
+                &plan,
+                &required,
+                &groups,
+                &permissions[..count],
+                SettlementLimits {
+                    terminals: 3,
+                    scope_atoms: 3,
+                    ordered_permissions: 3,
+                    comparisons,
+                },
+            )
+        };
+        assert_eq!(check(2, 2), Err(SettlementError::WriteConflict));
+        assert_eq!(check(3, 2), Err(SettlementError::Limit));
+        assert_eq!(check(3, 3), Ok(()));
     }
 
     #[test]
