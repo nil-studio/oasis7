@@ -760,7 +760,7 @@ impl ViewerRuntimeLiveServer {
         }
         let recovery_metadata = serde_json::to_vec(
             &super::recovery_receipt::RuntimeAuthoritativeRecoveryGeneration {
-                schema_version: 1,
+                schema_version: super::recovery_receipt::RECOVERY_SCHEMA,
                 ack: ack.clone(),
                 authoritative_batches: candidate_batches.clone(),
                 next_authoritative_batch_id: self.next_authoritative_batch_id,

@@ -93,6 +93,7 @@ impl RuntimeLlmSidecar {
             provider_lineage_restored: false,
             provider_lineage_hydrated: false,
             provider_lineage_recovery_pending: None,
+            provider_lineage_checkpoint_rejected: false,
             pending_runtime_wakes: BTreeMap::new(),
         }
     }

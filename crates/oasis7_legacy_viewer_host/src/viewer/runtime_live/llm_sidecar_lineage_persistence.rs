@@ -6,11 +6,10 @@ use crate::runtime::{World as RuntimeWorld, WorldCommitRecordV1};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::simulator::AsyncAgentTurnOutcome;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::fs;
 use std::path::Path;
 
-const LEGACY_PROVIDER_LINEAGE_SCHEMA_VERSION: u16 = 1;
 const PROVIDER_LINEAGE_SCHEMA_VERSION: u16 = 2;
 const RAW_PROVIDER_LINEAGE_SCHEMA_VERSION: u16 = 3;
 
@@ -249,7 +248,7 @@ use service_checkpoint::decode_provider_lineage_checkpoint;
 pub(in crate::viewer::runtime_live) fn validate_test_provider_lineage_checkpoint(
     bytes: &[u8],
 ) -> Result<(), String> {
-    let (checkpoint, _) = decode_provider_lineage_checkpoint(bytes)?;
+    let checkpoint = decode_provider_lineage_checkpoint(bytes)?;
     if checkpoint.provider_raw_outcomes.is_empty() {
         let rewritten = serde_json::to_value(&checkpoint).map_err(|error| error.to_string())?;
         if rewritten["schema_version"] != PROVIDER_LINEAGE_SCHEMA_VERSION
@@ -308,11 +307,6 @@ fn decision_matches_commit_record(
         && marker.request_digest == request.request_digest.to_string()
 }
 
-/// V1 checkpoints predate the explicit provider/tool budget limits.  A
-/// missing limit is an explicit zero deny after migration; treating it as an
-/// unlimited/default budget could spend credits that the checkpoint cannot
-/// account for. Only nested budget objects are changed, preserving all saved
-/// session, turn, request, and recovery identities.
 impl RuntimeLlmSidecar {
     pub(in crate::viewer::runtime_live) fn fence_provider_cognition_lease(
         &mut self,
@@ -476,10 +470,11 @@ impl RuntimeLlmSidecar {
                 ));
             }
         };
-        let (checkpoint, checkpoint_migrated) = match decode_provider_lineage_checkpoint(&bytes) {
+        let checkpoint = match decode_provider_lineage_checkpoint(&bytes) {
             Ok(checkpoint) => checkpoint,
             Err(error) => {
                 self.provider_lineage_recovery_pending = Some(error.clone());
+                self.provider_lineage_checkpoint_rejected = true;
                 return Err(error);
             }
         };
@@ -1083,14 +1078,11 @@ impl RuntimeLlmSidecar {
         if committed_recovery
             || recovered_orphan
             || recovered_retry
-            || checkpoint_migrated
             || pending_runtime_wakes_migrated
         {
             // Persist the active-marker removal and retry/exhaustion decision
             // before the next Runtime tick, so a restart cannot strand the
-            // same identity again. Persist an explicit schema upgrade too,
-            // so a legacy zero-deny migration is durable before the next
-            // process restart.
+            // same identity again.
             self.persist_provider_lineage_best_effort();
         }
         Ok(())
