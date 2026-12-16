@@ -413,6 +413,15 @@ fn wire3_actual_driver_refunds_validation_scratch_before_same_parent_retry() {
                 "Node proposal validation scratch budget exhausted"
             );
             assert_eq!(pool.used(), 1);
+            let expected = driver.current_bft_v3_execution_context(schedule).unwrap();
+            assert_eq!(
+                driver
+                    .build_paid_local(&expected, &actions, &pool)
+                    .err()
+                    .unwrap(),
+                "Node candidate output budget exhausted"
+            );
+            assert_eq!(pool.used(), 1);
             drop(blocker);
 
             // Keep the encoded length fixed so rejection happens after reservation.
@@ -430,6 +439,32 @@ fn wire3_actual_driver_refunds_validation_scratch_before_same_parent_retry() {
             driver
                 .validate_local_proposal(schedule, &actions, &pool)
                 .unwrap();
+            assert_eq!(pool.used(), 0);
+            assert!(driver.build_paid_local(&expected, &invalid, &pool).is_err());
+            assert_eq!(pool.used(), 0);
+            let output = driver.build_paid_local(&expected, &actions, &pool).unwrap();
+            assert_eq!(pool.used(), size);
+            assert!(output.uses_budget(&pool));
+            assert_eq!(output.reserved_bytes(), output.actions_cbor.capacity());
+            use oasis7_consensus::formal_bft_payload_v3::ValidatedBftPrivatePayloadV3;
+            let bound = || output.public_value.validate_binding().unwrap();
+            ValidatedBftPrivatePayloadV3::verify_originals(bound(), &output.actions_cbor, &actions)
+                .unwrap();
+            assert!(
+                ValidatedBftPrivatePayloadV3::verify_originals(
+                    bound(),
+                    &output.actions_cbor,
+                    &invalid
+                )
+                .is_err()
+            );
+            assert_eq!(pool.used(), size);
+            assert!(pool.reserve(1, MemoryClass::Ordinary).is_err());
+            driver
+                .validate_bound_local_batch(schedule, &output)
+                .unwrap();
+            assert_eq!(pool.used(), size);
+            drop(output);
             assert_eq!(pool.used(), 0);
             assert_eq!(
                 driver

@@ -219,11 +219,12 @@ impl Worker {
             {
                 return Err(error("wire-3 build parent mismatch"));
             }
-            let private = match hook
+            use super::actions::LocalCandidate;
+            let local = match hook
                 .pending_bft_v3_private_candidate(&expected)
                 .map_err(|_| error("wire-3 original private reservation recovery failed"))?
             {
-                Some(original) => original,
+                Some(original) => LocalCandidate::Owned(original),
                 None => {
                     let Some(actions) = super::actions::select_current_paid(
                         &mut *self
@@ -241,20 +242,28 @@ impl Worker {
                     actions.build_candidate(&mut **hook, &self.schedule, &expected)?
                 }
             };
-            startup::validate_private(
+            let (private, originals) = match &local {
+                LocalCandidate::Owned(value) => (value, None),
+                LocalCandidate::Paid(value, proposal) => (&**value, Some(proposal.actions())),
+            };
+            startup::validate_private_with_originals(
                 &self.config,
                 &mut **hook,
                 &self.schedule,
-                &private,
+                private,
                 &self.selected,
+                originals,
             )?;
             let digest = hook
-                .retain_bft_v3_private_candidate(&expected, &private)
+                .retain_bft_v3_private_candidate(&expected, private)
                 .map_err(|_| error("wire-3 original private candidate retention failed"))?;
             if !canonical_digest(&digest) {
                 return Err(error("wire-3 private retention receipt malformed"));
             }
-            private.public_value
+            match local {
+                LocalCandidate::Owned(value) => value.public_value,
+                LocalCandidate::Paid(value, _) => value.public_value.clone(),
+            }
         };
         let intent = self
             .machine

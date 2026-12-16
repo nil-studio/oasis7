@@ -53,6 +53,23 @@ impl NodeExecutionHook for ActualHook {
         hook_trace::Call::returned(&call, result.is_ok());
         result
     }
+    fn try_build_bft_v3_paid_candidate(
+        &mut self,
+        expected: &NodeBftExecutionContextV3,
+        proposal: &oasis7_node::NodeBftPaidProposalV3,
+    ) -> Option<Result<oasis7_proto::memory_budget::ReservedValue<NodeBftPrivateCandidateV3>, String>>
+    {
+        let call =
+            hook_trace::Call::enter(&self.1, hook_trace::Method::Build, Some(expected.height));
+        let result = {
+            let mut driver = self.0.lock().unwrap();
+            hook_trace::Call::acquired(&call);
+            let _context = hook_trace::CallContext::bind(&call);
+            driver.build_paid_local(expected, proposal.actions(), proposal.memory())
+        };
+        hook_trace::Call::returned(&call, result.is_ok());
+        Some(result)
+    }
     fn build_bft_v3_candidate(
         &mut self,
         c: NodeBftBuildContextV3,
@@ -216,6 +233,23 @@ impl NodeExecutionHook for ActualHook {
             hook_trace::Call::acquired(&call);
             let _context = hook_trace::CallContext::bind(&call);
             driver.validate_local_proposal(s, a.actions(), a.memory())
+        };
+        hook_trace::Call::returned(&call, result.is_ok());
+        result
+    }
+    fn validate_bft_v3_bound_local_batch(
+        &mut self,
+        s: &BftHeaderHeightScheduleV3,
+        _actions: &[oasis7_node::NodeConsensusAction],
+        candidate: &NodeBftPrivateCandidateV3,
+    ) -> Result<(), String> {
+        let call =
+            hook_trace::Call::enter(&self.1, hook_trace::Method::ValidateBatch, Some(s.height()));
+        let result = {
+            let mut driver = self.0.lock().unwrap();
+            hook_trace::Call::acquired(&call);
+            let _context = hook_trace::CallContext::bind(&call);
+            driver.validate_bound_local_batch(s, candidate)
         };
         hook_trace::Call::returned(&call, result.is_ok());
         result

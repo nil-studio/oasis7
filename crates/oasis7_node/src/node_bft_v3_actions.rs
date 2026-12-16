@@ -94,6 +94,14 @@ pub struct NodeBftPaidProposalV3 {
     memory: MemoryBudget,
 }
 
+pub(super) enum LocalCandidate {
+    Owned(crate::NodeBftPrivateCandidateV3),
+    Paid(
+        oasis7_proto::memory_budget::ReservedValue<crate::NodeBftPrivateCandidateV3>,
+        NodeBftPaidProposalV3,
+    ),
+}
+
 impl NodeBftPaidProposalV3 {
     pub fn actions(&self) -> &[NodeConsensusAction] {
         &self.actions
@@ -112,9 +120,19 @@ impl NodeBftPaidProposalV3 {
         hook: &mut dyn crate::NodeExecutionHook,
         schedule: &oasis7_consensus::tendermint_v3::BftHeaderHeightScheduleV3,
         expected: &crate::NodeBftExecutionContextV3,
-    ) -> Result<crate::NodeBftPrivateCandidateV3, NodeError> {
+    ) -> Result<LocalCandidate, NodeError> {
         hook.validate_bft_v3_paid_proposal(schedule, &self)
             .map_err(|_| error("wire-3 queued parent-policy admission rejected"))?;
+        if let Some(result) = hook.try_build_bft_v3_paid_candidate(expected, &self) {
+            let candidate =
+                result.map_err(|_| error("wire-3 paid candidate construction failed"))?;
+            if !candidate.uses_budget(&self.memory)
+                || candidate.reserved_bytes() < candidate.actions_cbor.capacity()
+            {
+                return Err(error("wire-3 candidate output charge mismatch"));
+            }
+            return Ok(LocalCandidate::Paid(candidate, self));
+        }
         let _fee = self.fee;
         let actions = self.actions;
         // This is a synchronous local copy. If a hook retains anything beyond
@@ -123,6 +141,7 @@ impl NodeBftPaidProposalV3 {
             execution: expected.clone(),
             actions,
         })
+        .map(LocalCandidate::Owned)
         .map_err(|_| error("wire-3 candidate construction failed"))
     }
 }

@@ -7,6 +7,9 @@ mod graph_reconcile_cli;
 pub mod graph_reconcile_model;
 mod graph_reconcile_paths;
 mod graph_reconcile_workspace;
+pub mod plan_projection;
+pub mod plan_projection_model;
+mod plan_projection_render;
 pub mod plan_schema;
 pub mod planner_cache_dedup;
 pub mod policy;
@@ -365,5 +368,5 @@ Usage:
   oasis7-ci partition-tier2 --input <tier2_suites.toml> [--candidate-preview] [--enforce-budget] [--json]
   oasis7-ci health --input <runs_telemetry.toml> [--json]
   oasis7-ci cache-identity --policy <path> --family <name> --role <writer|reader> --job <job_name> [--abi-env KEY=VAL ...] [--json]
-  oasis7-ci plan --input <plan_request.toml> [--json]"
+  oasis7-ci plan --input <plan_request.toml> [--output-selection <path>] [--github-output <path>] [--projection-json] [--json]"
 }

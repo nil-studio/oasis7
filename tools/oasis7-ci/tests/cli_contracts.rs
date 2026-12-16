@@ -2,6 +2,8 @@
 mod graph_reconcile_contracts;
 #[path = "graph_reconcile_security.rs"]
 mod graph_reconcile_security;
+#[path = "plan_projection_contracts.rs"]
+mod plan_projection_contracts;
 #[path = "planner_cache_dedup_contracts.rs"]
 mod planner_cache_dedup_contracts;
 #[path = "planner_r4_replay_contracts.rs"]
