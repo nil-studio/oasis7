@@ -69,12 +69,9 @@ impl<W: StatePageWriter> StatePageWriter for FinalPut<'_, W> {
             .put_state_pages_cancelled(delta, memory, cancelled)
     }
 }
-pub(super) fn final_real_root_put_cancel_or_failure_never_seals_the_successful_prefix() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
+pub(super) fn final_real_root_put_cancel_or_failure_never_seals_the_successful_prefix(
+    compressions: &[PageCompression],
+) {
     for &compression in compressions {
         let memory = MemoryBudget::new(128 << 20, 16 << 20).unwrap();
         let _caller = memory.reserve(2 << 20, MemoryClass::Ordinary).unwrap();
