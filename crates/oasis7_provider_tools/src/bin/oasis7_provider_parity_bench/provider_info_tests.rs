@@ -2,7 +2,7 @@ use super::*;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 
-fn probe_provider_info_with_body(info_body: &'static str) -> PreparedProviderInfo {
+fn probe_provider_info_with_body(info_body: &'static str) -> ProviderRunInfo {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind test listener");
     let bind = listener.local_addr().expect("listener addr");
     let serve = std::thread::spawn(move || {
