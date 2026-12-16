@@ -8,10 +8,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use super::runtime_paths::repo_root_dir;
 use super::{
     ChainP2pStatusSnapshot, ChainRecoverySnapshot, ChainRuntimeStatus, CliOptions,
-    DEFAULT_CHAIN_NODE_ID, DEFAULT_CHAIN_STATUS_BIND, DEFAULT_LISTEN_BIND, DEFAULT_SCENARIO,
-    LauncherConfig, ProcessState, ServiceState, build_chain_runtime_args, build_game_url,
-    build_launcher_args, build_launcher_args_with_launcher_bin, chain_error_code_for_state,
-    execute_gui_agent_action, finalize_chain_start_outcome, gui_agent_capabilities_response,
+    DEFAULT_CHAIN_NODE_ID, DEFAULT_CHAIN_STATUS_BIND, DEFAULT_LISTEN_BIND, LauncherConfig,
+    ProcessState, ServiceState, build_chain_runtime_args, build_game_url, build_launcher_args,
+    build_launcher_args_with_launcher_bin, chain_error_code_for_state, execute_gui_agent_action,
+    finalize_chain_start_outcome, gui_agent_capabilities_response,
     parse_chain_replication_bootstrap_peers, parse_chain_validators, parse_host_port,
     parse_options, parse_port, query_chain_status_endpoint, remap_transfer_runtime_target,
     snapshot_from_state, stop_chain_process, stop_process, validate_chain_config,
@@ -29,7 +29,7 @@ fn parse_options_defaults() {
     let options = parse_options(std::iter::empty()).expect("parse options");
     assert_eq!(options.listen_bind, DEFAULT_LISTEN_BIND);
     assert_eq!(options.initial_config.deployment_mode, "hosted_public_join");
-    assert_eq!(options.initial_config.scenario, DEFAULT_SCENARIO);
+    assert!(options.initial_config.chain_world_id.is_empty());
     assert_eq!(
         options.initial_config.chain_status_bind,
         DEFAULT_CHAIN_STATUS_BIND
@@ -83,8 +83,8 @@ fn parse_options_accepts_overrides() {
         "/tmp/oasis7_chain_runtime",
         "--console-static-dir",
         "/tmp/web-launcher-dist",
-        "--scenario",
-        "sandbox",
+        "--chain-world-id",
+        "world-explicit",
         "--live-bind",
         "127.0.0.1:6200",
         "--web-bind",
@@ -125,7 +125,7 @@ fn parse_options_accepts_overrides() {
     assert_eq!(options.initial_config.deployment_mode, "hosted_public_join");
     assert_eq!(options.launcher_bin, "/tmp/oasis7_game_launcher");
     assert_eq!(options.chain_runtime_bin, "/tmp/oasis7_chain_runtime");
-    assert_eq!(options.initial_config.scenario, "sandbox");
+    assert_eq!(options.initial_config.chain_world_id, "world-explicit");
     assert_eq!(options.initial_config.live_bind, "127.0.0.1:6200");
     assert_eq!(options.initial_config.web_bind, "127.0.0.1:6201");
     assert_eq!(options.initial_config.viewer_host, "127.0.0.1");
@@ -269,18 +269,21 @@ fn parse_chain_replication_bootstrap_peers_rejects_non_multiaddr_text() {
 }
 
 #[test]
-fn external_launcher_rejects_a_local_scenario_override() {
-    let config = LauncherConfig {
-        deployment_mode: "hosted_public_join".to_string(),
-        viewer_static_dir: ".".to_string(),
-        scenario: "sandbox".to_string(),
-        ..LauncherConfig::default()
-    };
-    assert!(
-        build_launcher_args(&config)
-            .unwrap_err()
-            .contains("--scenario")
-    );
+fn web_launcher_rejects_old_scenario_cli_even_with_a_valid_world_id() {
+    for args in [
+        vec!["--scenario", "sandbox"],
+        vec!["--scenario=sandbox"],
+        vec!["--chain-world-id", "--scenario"],
+        vec!["--chain-world-id", "--scenario=sandbox"],
+        vec!["--chain-world-id", "world-explicit", "--scenario", ""],
+    ] {
+        let error = parse_options(args).unwrap_err();
+        assert!(
+            error.contains("--scenario is no longer accepted"),
+            "{error}"
+        );
+        assert!(error.contains("--chain-world-id"), "{error}");
+    }
 }
 
 #[test]
@@ -337,6 +340,37 @@ fn internal_local_playtest_chain_config() -> LauncherConfig {
         chain_status_bind: "127.0.0.1:6121".to_string(),
         chain_node_id: "chain-a".to_string(),
         ..LauncherConfig::default()
+    }
+}
+
+#[test]
+fn web_launcher_chain_args_use_only_formal_default_or_explicit_world_id() {
+    use super::control_plane::parse_config_request;
+    use oasis7_client_api::bootstrap::FORMAL_RELEASE_DEFAULT_WORLD_ID;
+
+    for (request, expected) in [
+        (br#"{}"#.as_slice(), FORMAL_RELEASE_DEFAULT_WORLD_ID),
+        (
+            br#"{"chain_world_id":"  "}"#.as_slice(),
+            FORMAL_RELEASE_DEFAULT_WORLD_ID,
+        ),
+        (
+            br#"{"chain_world_id":"  actual-world  "}"#.as_slice(),
+            "actual-world",
+        ),
+    ] {
+        let config = parse_config_request(request, "chain start").unwrap();
+        let args = build_chain_runtime_args(&LauncherConfig {
+            chain_world_id: config.chain_world_id,
+            ..internal_local_playtest_chain_config()
+        })
+        .unwrap();
+        assert_eq!(
+            args.windows(2)
+                .find(|pair| pair[0] == "--world-id")
+                .map(|pair| pair[1].as_str()),
+            Some(expected),
+        );
     }
 }
 
@@ -519,7 +553,6 @@ fn build_game_url_uses_request_host_for_wildcard_bindings() {
 #[test]
 fn validate_game_config_reports_missing_required_fields() {
     let config = LauncherConfig {
-        scenario: "".to_string(),
         live_bind: "127.0.0.1".to_string(),
         web_bind: "127.0.0.1".to_string(),
         viewer_host: "".to_string(),

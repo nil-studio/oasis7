@@ -101,6 +101,8 @@ accept loop 区分正常停止、可恢复错误与不可恢复错误。不可�
 
 ### 解析与启动前验证
 
+Web Launcher 的节点启动使用显式 `--chain-world-id` 或 JSON `chain_world_id`。未提供非空世界 ID 时使用正式 Viewer 默认世界。CLI 的 `--scenario` 与启动配置的 `scenario` 字段已退役，收到时在启动子进程前拒绝。离线诊断仍使用 Game Launcher 的显式场景入口。
+
 1. 路由在既有访问检查之后，把 parse/validation 失败映射成当前 `ApiResponse`；错误分支同样
    读取准确快照和写完整 HTTP 响应。不得把 parse error 只写服务端日志后断开连接，也不把
    非 2xx 统一变成无内容的客户端 QueryFailed。无效输入不提交新配置、不 spawn。

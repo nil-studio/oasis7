@@ -80,6 +80,9 @@ impl ViewerRuntimeLiveServerConfig {
     }
 
     pub(super) fn validate_connection_mode(&self) -> Result<(), String> {
+        if self.world_service.is_some() && !self.provider_backed_bootstrap_authorities.is_empty() {
+            return Err("World Service mode cannot use local Provider bootstrap authority".into());
+        }
         if Self::HOSTED_ONLY {
             return self.validate_hosted_mode();
         }
@@ -153,12 +156,8 @@ impl From<RuntimeWorldError> for ViewerRuntimeLiveServerError {
 mod response_limit_tests {
     use super::*;
 
-    #[test]
-    fn hosted_connection_requires_a_service_and_rejects_local_worlds() {
-        let mut config = ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal);
-        config.world_service = None;
-        assert!(config.validate_hosted_mode().is_err());
-        config.world_service = Some(crate::world_service::client::WorldServiceClientConfig {
+    fn fixture_world_service() -> crate::world_service::client::WorldServiceClientConfig {
+        crate::world_service::client::WorldServiceClientConfig {
             formal_read_trust: None,
             endpoint: "http://127.0.0.1:1".into(),
             trusted_service_public_key: hex::encode([9; 32]),
@@ -170,7 +169,15 @@ mod response_limit_tests {
             read_private_key_hex: hex::encode([7; 32]),
             timeout: Duration::from_millis(500),
             max_response_bytes: 4096,
-        });
+        }
+    }
+
+    #[test]
+    fn hosted_connection_requires_a_service_and_rejects_local_worlds() {
+        let mut config = ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal);
+        config.world_service = None;
+        assert!(config.validate_hosted_mode().is_err());
+        config.world_service = Some(fixture_world_service());
         assert!(config.validate_hosted_mode().is_ok());
         config.generated_world_dir = Some("generated".into());
         assert!(config.validate_hosted_mode().is_err());
@@ -178,6 +185,42 @@ mod response_limit_tests {
             super::super::ViewerRuntimeLiveServer::new(config),
             Err(ViewerRuntimeLiveServerError::Init(message))
                 if message == "World Service mode cannot use a generated world directory"
+        ));
+    }
+
+    #[test]
+    fn runtime_viewer_constructor_rejects_service_with_local_bootstrap_authority() {
+        let mut world = crate::runtime::World::new();
+        world
+            .bind_cognition_runtime("world", "main", 0, None, "pending", 0)
+            .unwrap();
+        world.submit_action(crate::runtime::Action::RegisterAgent {
+            agent_id: "agent-a".into(),
+            pos: crate::GeoPos::new(0, 0, 0),
+        });
+        world.step().unwrap();
+        world
+            .install_test_provider_capability_fixture_without_cognition_balance("agent-a")
+            .unwrap();
+        let authority = world
+            .test_provider_backed_bootstrap_authority("agent-a", "offline-provision", "fixture", 1)
+            .unwrap();
+
+        let mut config = ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
+            .with_provider_backed_bootstrap_authority(authority);
+        assert!(config.validate_connection_mode().is_ok());
+        config.world_service = Some(fixture_world_service());
+        config.world_service_agent_signer = Some(
+            crate::world_service::client::WorldServiceAgentSignerConfig {
+                private_key_hex: hex::encode([8; 32]),
+                delegation_generation: 1,
+            },
+        );
+
+        assert!(matches!(
+            super::super::ViewerRuntimeLiveServer::new(config),
+            Err(ViewerRuntimeLiveServerError::Init(message))
+                if message == "World Service mode cannot use local Provider bootstrap authority"
         ));
     }
 

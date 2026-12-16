@@ -1,3 +1,16 @@
+import { isHostedPublicJoinDeploymentMode } from "./software_safe_constants.js";
+
+export function hostedPromptWriteProtocolError(state) {
+  if (!isHostedPublicJoinDeploymentMode(state.hostedAccess?.deployment_mode)) return null;
+  const protocol = state.viewerProtocol;
+  if (protocol?.negotiated !== true || !Number.isSafeInteger(protocol.version) || protocol.version < 2
+    || !Array.isArray(protocol.capabilities) || !protocol.capabilities.includes("prompt_control_result_v1")
+    || !String(protocol.authorityEpoch || "").trim()) {
+    return "Hosted Prompt Apply and Rollback require the current Viewer connection to negotiate prompt results.";
+  }
+  return null;
+}
+
 const PROMPT_RESULT_STATUSES = new Set(["accepted", "applied", "stale", "rejected", "blocked"]);
 const TERMINAL_PROMPT_STAGES = new Set(["applied", "stale", "rejected", "blocked"]);
 
@@ -39,7 +52,7 @@ export function createViewerPromptControlModule({
 
   function handleHelloAck(message) {
     state.viewerProtocol.negotiated = true;
-    state.viewerProtocol.version = Number(message.version || message.max_version || 1);
+    state.viewerProtocol.version = Number.isSafeInteger(message.version) ? message.version : 1;
     state.viewerProtocol.capabilities = Array.isArray(message.capabilities)
       ? message.capabilities.map((capability) => String(capability || "").trim()).filter(Boolean)
       : [];

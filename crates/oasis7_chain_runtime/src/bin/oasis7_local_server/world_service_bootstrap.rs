@@ -99,6 +99,66 @@ mod tests {
     }
 
     #[test]
+    fn service_rejects_bootstrap_authority_before_reading_the_path() {
+        let config = configure(
+            ViewerRuntimeLiveServerConfig::formal_release_default(),
+            false,
+            Some(service()),
+            None,
+        )
+        .expect("configured service Viewer");
+        let config = super::super::load_provider_bootstrap_authorities(config, &[])
+            .expect("a service Viewer without local authority may start");
+        let path = super::super::tests::unique_test_dir("service-bootstrap-rejected")
+            .join("missing-provider-authority.json");
+        assert!(!path.exists());
+
+        let error =
+            super::super::load_provider_bootstrap_authorities(config, std::slice::from_ref(&path))
+                .expect_err("service configuration must refuse local bootstrap");
+        assert_eq!(
+            error,
+            "--provider-bootstrap-authority requires isolated offline Viewer mode"
+        );
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn isolated_offline_viewer_still_loads_provider_bootstrap_authority() {
+        let mut world = oasis7_runtime::World::new();
+        world
+            .bind_cognition_runtime("offline-world", "main", 0, None, "pending", 0)
+            .unwrap();
+        world.submit_action(oasis7_runtime::Action::RegisterAgent {
+            agent_id: "agent-a".into(),
+            pos: oasis7_simulator::GeoPos::new(0, 0, 0),
+        });
+        world.step().unwrap();
+        world
+            .install_test_provider_capability_fixture_without_cognition_balance("agent-a")
+            .unwrap();
+        let authority = world
+            .test_provider_backed_bootstrap_authority("agent-a", "offline-provision", "fixture", 1)
+            .unwrap();
+        let dir = super::super::tests::unique_test_dir("offline-bootstrap-authority");
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("provider-authority.json");
+        std::fs::write(&path, serde_json::to_vec(&authority).unwrap()).unwrap();
+
+        let config = configure(
+            ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal),
+            true,
+            None,
+            None,
+        )
+        .expect("configured offline Viewer");
+        let config = super::super::load_provider_bootstrap_authorities(config, &[path])
+            .expect("offline bootstrap authority must still be read and decoded");
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(config.provider_backed_bootstrap_authorities, [authority]);
+    }
+
+    #[test]
     fn formal_missing_invalid_or_local_world_configuration_fails_closed() {
         assert!(
             configure(
