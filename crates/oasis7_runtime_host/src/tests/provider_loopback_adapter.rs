@@ -365,160 +365,86 @@ fn provider_backed_behavior_executes_provider_loopback_adapter_move_and_records_
 }
 
 #[test]
-fn provider_backed_behavior_executes_provider_loopback_adapter_speak_action() {
-    let mut kernel = setup_kernel_with_provider_agent("agent-1");
-    let response = DecisionResponse {
-        decision: ProviderDecision::Act {
-            action_ref: "speak_to_nearby".to_string(),
-            action: Action::SpeakToNearby {
+#[allow(clippy::type_complexity)]
+fn provider_backed_behavior_executes_provider_loopback_adapter_phase1_actions() {
+    let cases: [(&str, Action, fn(&WorldEventKind) -> bool); 3] = [
+        (
+            "speak_to_nearby",
+            Action::SpeakToNearby {
                 agent_id: "agent-1".to_string(),
                 message: "hello nearby".to_string(),
                 target_agent_id: None,
             },
-        },
-        module_command: None,
-        provider_error: None,
-        diagnostics: ProviderDiagnostics::default(),
-        trace_payload: ProviderTraceEnvelope::default(),
-        memory_write_intents: vec![],
-    };
-    let base_url = spawn_mock_http_server(2, move |incoming| {
-        match (incoming.method.as_str(), incoming.path.as_str()) {
-            ("POST", "/v1/world-simulator/decision") => MockHttpResponse {
-                status_code: 200,
-                body: serde_json::to_string(&response).expect("encode response"),
-            },
-            ("POST", "/v1/world-simulator/feedback") => MockHttpResponse {
-                status_code: 200,
-                body: serde_json::json!({"ok": true}).to_string(),
-            },
-            _ => MockHttpResponse {
-                status_code: 404,
-                body: serde_json::json!({"ok": false, "error": "not_found"}).to_string(),
-            },
-        }
-    });
-
-    let adapter = ProviderLoopbackAdapter::new(base_url.as_str(), None, 200).expect("adapter");
-    let behavior =
-        ProviderBackedAgentBehavior::new("agent-1", adapter, provider_phase1_action_catalog())
-            .legacy_compatibility();
-    let mut runner: AgentRunner<ProviderBackedAgentBehavior<ProviderLoopbackAdapter>> =
-        AgentRunner::new();
-    runner.register(behavior);
-
-    let tick = runner.tick(&mut kernel).expect("runner tick");
-    assert!(tick.is_success());
-    let action_result = tick.action_result.expect("action result");
-    assert!(matches!(
-        action_result.event.kind,
-        WorldEventKind::AgentSpoke { .. }
-    ));
-}
-
-#[test]
-fn provider_backed_behavior_executes_provider_loopback_adapter_inspect_action() {
-    let mut kernel = setup_kernel_with_provider_agent("agent-1");
-    let response = DecisionResponse {
-        decision: ProviderDecision::Act {
-            action_ref: "inspect_target".to_string(),
-            action: Action::InspectTarget {
+            |kind| matches!(kind, WorldEventKind::AgentSpoke { .. }),
+        ),
+        (
+            "inspect_target",
+            Action::InspectTarget {
                 agent_id: "agent-1".to_string(),
                 target_kind: "location".to_string(),
                 target_id: "loc-1".to_string(),
             },
-        },
-        module_command: None,
-        provider_error: None,
-        diagnostics: ProviderDiagnostics::default(),
-        trace_payload: ProviderTraceEnvelope::default(),
-        memory_write_intents: vec![],
-    };
-    let base_url = spawn_mock_http_server(2, move |incoming| {
-        match (incoming.method.as_str(), incoming.path.as_str()) {
-            ("POST", "/v1/world-simulator/decision") => MockHttpResponse {
-                status_code: 200,
-                body: serde_json::to_string(&response).expect("encode response"),
-            },
-            ("POST", "/v1/world-simulator/feedback") => MockHttpResponse {
-                status_code: 200,
-                body: serde_json::json!({"ok": true}).to_string(),
-            },
-            _ => MockHttpResponse {
-                status_code: 404,
-                body: serde_json::json!({"ok": false, "error": "not_found"}).to_string(),
-            },
-        }
-    });
-
-    let adapter = ProviderLoopbackAdapter::new(base_url.as_str(), None, 200).expect("adapter");
-    let behavior =
-        ProviderBackedAgentBehavior::new("agent-1", adapter, provider_phase1_action_catalog())
-            .legacy_compatibility();
-    let mut runner: AgentRunner<ProviderBackedAgentBehavior<ProviderLoopbackAdapter>> =
-        AgentRunner::new();
-    runner.register(behavior);
-
-    let tick = runner.tick(&mut kernel).expect("runner tick");
-    assert!(tick.is_success());
-    let action_result = tick.action_result.expect("action result");
-    assert!(matches!(
-        action_result.event.kind,
-        WorldEventKind::TargetInspected { .. }
-    ));
-}
-
-#[test]
-fn provider_backed_behavior_executes_provider_loopback_adapter_simple_interact_action() {
-    let mut kernel = setup_kernel_with_provider_agent("agent-1");
-    let response = DecisionResponse {
-        decision: ProviderDecision::Act {
-            action_ref: "simple_interact".to_string(),
-            action: Action::SimpleInteract {
+            |kind| matches!(kind, WorldEventKind::TargetInspected { .. }),
+        ),
+        (
+            "simple_interact",
+            Action::SimpleInteract {
                 agent_id: "agent-1".to_string(),
                 target_kind: "location".to_string(),
                 target_id: "loc-1".to_string(),
                 interaction: "press_console".to_string(),
             },
-        },
-        module_command: None,
-        provider_error: None,
-        diagnostics: ProviderDiagnostics::default(),
-        trace_payload: ProviderTraceEnvelope::default(),
-        memory_write_intents: vec![],
-    };
-    let base_url = spawn_mock_http_server(2, move |incoming| {
-        match (incoming.method.as_str(), incoming.path.as_str()) {
-            ("POST", "/v1/world-simulator/decision") => MockHttpResponse {
-                status_code: 200,
-                body: serde_json::to_string(&response).expect("encode response"),
-            },
-            ("POST", "/v1/world-simulator/feedback") => MockHttpResponse {
-                status_code: 200,
-                body: serde_json::json!({"ok": true}).to_string(),
-            },
-            _ => MockHttpResponse {
-                status_code: 404,
-                body: serde_json::json!({"ok": false, "error": "not_found"}).to_string(),
-            },
-        }
-    });
+            |kind| matches!(kind, WorldEventKind::SimpleInteractionPerformed { .. }),
+        ),
+    ];
 
-    let adapter = ProviderLoopbackAdapter::new(base_url.as_str(), None, 200).expect("adapter");
-    let behavior =
-        ProviderBackedAgentBehavior::new("agent-1", adapter, provider_phase1_action_catalog())
-            .legacy_compatibility();
-    let mut runner: AgentRunner<ProviderBackedAgentBehavior<ProviderLoopbackAdapter>> =
-        AgentRunner::new();
-    runner.register(behavior);
+    for (action_ref, action, check_event) in cases {
+        let mut kernel = setup_kernel_with_provider_agent("agent-1");
+        let response = DecisionResponse {
+            decision: ProviderDecision::Act {
+                action_ref: action_ref.to_string(),
+                action,
+            },
+            module_command: None,
+            provider_error: None,
+            diagnostics: ProviderDiagnostics::default(),
+            trace_payload: ProviderTraceEnvelope::default(),
+            memory_write_intents: vec![],
+        };
+        let base_url = spawn_mock_http_server(2, move |incoming| {
+            match (incoming.method.as_str(), incoming.path.as_str()) {
+                ("POST", "/v1/world-simulator/decision") => MockHttpResponse {
+                    status_code: 200,
+                    body: serde_json::to_string(&response).expect("encode response"),
+                },
+                ("POST", "/v1/world-simulator/feedback") => MockHttpResponse {
+                    status_code: 200,
+                    body: serde_json::json!({"ok": true}).to_string(),
+                },
+                _ => MockHttpResponse {
+                    status_code: 404,
+                    body: serde_json::json!({"ok": false, "error": "not_found"}).to_string(),
+                },
+            }
+        });
 
-    let tick = runner.tick(&mut kernel).expect("runner tick");
-    assert!(tick.is_success());
-    let action_result = tick.action_result.expect("action result");
-    assert!(matches!(
-        action_result.event.kind,
-        WorldEventKind::SimpleInteractionPerformed { .. }
-    ));
+        let adapter = ProviderLoopbackAdapter::new(base_url.as_str(), None, 200).expect("adapter");
+        let behavior =
+            ProviderBackedAgentBehavior::new("agent-1", adapter, provider_phase1_action_catalog())
+                .legacy_compatibility();
+        let mut runner: AgentRunner<ProviderBackedAgentBehavior<ProviderLoopbackAdapter>> =
+            AgentRunner::new();
+        runner.register(behavior);
+
+        let tick = runner.tick(&mut kernel).expect("runner tick");
+        assert!(tick.is_success(), "action_ref={action_ref}");
+        let action_result = tick.action_result.expect("action result");
+        assert!(
+            check_event(&action_result.event.kind),
+            "unexpected event for {action_ref}: {:?}",
+            action_result.event.kind
+        );
+    }
 }
 
 #[test]

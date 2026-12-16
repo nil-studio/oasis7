@@ -438,216 +438,131 @@ fn changing_completed_route_resets_stable_line_identity_but_retries_same_route()
 }
 
 #[test]
-fn schedule_recipe_rejects_when_profile_stage_gate_exceeds_current_stage() {
-    let mut world = World::new();
-    world.submit_action(Action::RegisterAgent {
-        agent_id: "builder-a".to_string(),
-        pos: pos(0, 0),
-    });
-    world.step().expect("register builder");
+#[allow(clippy::type_complexity)]
+fn schedule_recipe_rejects_profile_stage_unlock_stage_and_factory_tag_gates() {
+    let cases: [(&str, &str, &str, fn(&mut World), &str); 3] = [
+        (
+            "factory.stage_gate",
+            "recipe.profile.governance",
+            "module_rack",
+            |world| {
+                world
+                    .upsert_recipe_profile(RecipeProfileV1 {
+                        substitution_rules: Vec::new(),
+                        recipe_id: "recipe.profile.governance".to_string(),
+                        bottleneck_tags: vec!["gear".to_string()],
+                        stage_gate: "governance".to_string(),
+                        preferred_factory_tags: vec!["assembly".to_string()],
+                    })
+                    .expect("insert recipe profile");
+            },
+            "stage gate denied",
+        ),
+        (
+            "factory.unlock_stage",
+            "recipe.profile.unlock_stage",
+            "gear",
+            |world| {
+                world
+                    .upsert_recipe_profile(RecipeProfileV1 {
+                        substitution_rules: Vec::new(),
+                        recipe_id: "recipe.profile.unlock_stage".to_string(),
+                        bottleneck_tags: Vec::new(),
+                        stage_gate: "bootstrap".to_string(),
+                        preferred_factory_tags: vec!["assembly".to_string()],
+                    })
+                    .expect("insert recipe profile");
+                world
+                    .upsert_product_profile(ProductProfileV1 {
+                        product_id: "gear".to_string(),
+                        role_tag: "scale".to_string(),
+                        maintenance_sink: Vec::new(),
+                        tradable: true,
+                        unlock_stage: "governance".to_string(),
+                    })
+                    .expect("insert product profile");
+                world
+                    .set_ledger_material_balance(MaterialLedgerId::site("site-1"), "iron_ingot", 2)
+                    .expect("seed local material");
+                world
+                    .set_material_balance("iron_ingot", 2)
+                    .expect("seed world material");
+                seed_builder_electricity(world, 10);
+                world.set_resource_balance(ResourceKind::Electricity, 10);
+            },
+            "product unlock_stage denied",
+        ),
+        (
+            "factory.preferred_tag",
+            "recipe.profile.tagged",
+            "gear",
+            |world| {
+                world
+                    .upsert_recipe_profile(RecipeProfileV1 {
+                        substitution_rules: Vec::new(),
+                        recipe_id: "recipe.profile.tagged".to_string(),
+                        bottleneck_tags: Vec::new(),
+                        stage_gate: "bootstrap".to_string(),
+                        preferred_factory_tags: vec!["smelter".to_string()],
+                    })
+                    .expect("insert recipe profile");
+            },
+            "preferred_factory_tags mismatch",
+        ),
+    ];
 
-    world
-        .set_material_balance("steel_plate", 20)
-        .expect("seed build steel");
-    world
-        .set_material_balance("circuit_board", 4)
-        .expect("seed build circuits");
-    prepare_factory_build_id(&mut world, "builder-a", "site-1", "factory.stage_gate");
-    world.submit_action(Action::BuildFactory {
-        builder_agent_id: "builder-a".to_string(),
-        site_id: "site-1".to_string(),
-        spec: factory_spec("factory.stage_gate", 1, 1),
-    });
-    world.step().expect("start build");
-    world.step().expect("factory ready");
+    for (factory_id, recipe_id, output_product, setup_profiles, expected_reason) in cases {
+        let mut world = World::new();
+        world.submit_action(Action::RegisterAgent {
+            agent_id: "builder-a".to_string(),
+            pos: pos(0, 0),
+        });
+        world.step().expect("register builder");
 
-    world
-        .upsert_recipe_profile(RecipeProfileV1 {
-            substitution_rules: Vec::new(),
-            recipe_id: "recipe.profile.governance".to_string(),
-            bottleneck_tags: vec!["gear".to_string()],
-            stage_gate: "governance".to_string(),
-            preferred_factory_tags: vec!["assembly".to_string()],
-        })
-        .expect("insert recipe profile");
+        world
+            .set_material_balance("steel_plate", 20)
+            .expect("seed build steel");
+        world
+            .set_material_balance("circuit_board", 4)
+            .expect("seed build circuits");
+        prepare_factory_build_id(&mut world, "builder-a", "site-1", factory_id);
+        world.submit_action(Action::BuildFactory {
+            builder_agent_id: "builder-a".to_string(),
+            site_id: "site-1".to_string(),
+            spec: factory_spec(factory_id, 1, 1),
+        });
+        world.step().expect("start build");
+        world.step().expect("factory ready");
 
-    let plan = RecipeExecutionPlan::accepted(
-        1,
-        vec![MaterialStack::new("iron_ingot", 1)],
-        vec![MaterialStack::new("module_rack", 1)],
-        Vec::new(),
-        1,
-        1,
-    );
-    world.submit_action(Action::ScheduleRecipe {
-        requester_agent_id: "builder-a".to_string(),
-        factory_id: "factory.stage_gate".to_string(),
-        recipe_id: "recipe.profile.governance".to_string(),
-        plan,
-        logistics_route_ids: Vec::new(),
-        logistics_path_ids: Vec::new(),
-    });
-    world.step().expect("schedule blocked by stage gate");
+        setup_profiles(&mut world);
 
-    let message = latest_action_rejected_message(&world);
-    assert!(
-        message.contains("stage gate denied"),
-        "expected stage gate reject, got {message}"
-    );
+        let plan = RecipeExecutionPlan::accepted(
+            1,
+            vec![MaterialStack::new("iron_ingot", 1)],
+            vec![MaterialStack::new(output_product, 1)],
+            Vec::new(),
+            1,
+            1,
+        );
+        world.submit_action(Action::ScheduleRecipe {
+            requester_agent_id: "builder-a".to_string(),
+            factory_id: factory_id.to_string(),
+            recipe_id: recipe_id.to_string(),
+            plan,
+            logistics_route_ids: Vec::new(),
+            logistics_path_ids: Vec::new(),
+        });
+        world.step().expect("schedule blocked by governance gate");
 
-    let (blocker_kind, blocker_detail) = latest_factory_production_block(&world);
-    assert_eq!(blocker_kind, "governance_gate");
-    assert!(blocker_detail.contains("stage gate denied"));
-}
-
-#[test]
-fn schedule_recipe_rejects_when_product_unlock_stage_exceeds_current_stage() {
-    let mut world = World::new();
-    world.submit_action(Action::RegisterAgent {
-        agent_id: "builder-a".to_string(),
-        pos: pos(0, 0),
-    });
-    world.step().expect("register builder");
-
-    world
-        .set_material_balance("steel_plate", 20)
-        .expect("seed build steel");
-    world
-        .set_material_balance("circuit_board", 4)
-        .expect("seed build circuits");
-    prepare_factory_build_id(&mut world, "builder-a", "site-1", "factory.unlock_stage");
-    world.submit_action(Action::BuildFactory {
-        builder_agent_id: "builder-a".to_string(),
-        site_id: "site-1".to_string(),
-        spec: factory_spec("factory.unlock_stage", 1, 1),
-    });
-    world.step().expect("start build");
-    world.step().expect("factory ready");
-
-    world
-        .upsert_recipe_profile(RecipeProfileV1 {
-            substitution_rules: Vec::new(),
-            recipe_id: "recipe.profile.unlock_stage".to_string(),
-            bottleneck_tags: Vec::new(),
-            stage_gate: "bootstrap".to_string(),
-            preferred_factory_tags: vec!["assembly".to_string()],
-        })
-        .expect("insert recipe profile");
-    world
-        .upsert_product_profile(ProductProfileV1 {
-            product_id: "gear".to_string(),
-            role_tag: "scale".to_string(),
-            maintenance_sink: Vec::new(),
-            tradable: true,
-            unlock_stage: "governance".to_string(),
-        })
-        .expect("insert product profile");
-    world
-        .set_ledger_material_balance(MaterialLedgerId::site("site-1"), "iron_ingot", 2)
-        .expect("seed local material");
-    world
-        .set_material_balance("iron_ingot", 2)
-        .expect("seed world material");
-    seed_builder_electricity(&mut world, 10);
-    world.set_resource_balance(ResourceKind::Electricity, 10);
-
-    let plan = RecipeExecutionPlan::accepted(
-        1,
-        vec![MaterialStack::new("iron_ingot", 1)],
-        vec![MaterialStack::new("gear", 1)],
-        Vec::new(),
-        1,
-        1,
-    );
-    world.submit_action(Action::ScheduleRecipe {
-        requester_agent_id: "builder-a".to_string(),
-        factory_id: "factory.unlock_stage".to_string(),
-        recipe_id: "recipe.profile.unlock_stage".to_string(),
-        plan,
-        logistics_route_ids: Vec::new(),
-        logistics_path_ids: Vec::new(),
-    });
-    world
-        .step()
-        .expect("schedule blocked by product unlock stage");
-
-    let message = latest_action_rejected_message(&world);
-    assert!(
-        message.contains("product unlock_stage denied"),
-        "expected product unlock_stage reject, got {message}"
-    );
-
-    let (blocker_kind, blocker_detail) = latest_factory_production_block(&world);
-    assert_eq!(blocker_kind, "governance_gate");
-    assert!(blocker_detail.contains("product unlock_stage denied"));
-}
-
-#[test]
-fn schedule_recipe_rejects_when_factory_tags_conflict_with_recipe_profile() {
-    let mut world = World::new();
-    world.submit_action(Action::RegisterAgent {
-        agent_id: "builder-a".to_string(),
-        pos: pos(0, 0),
-    });
-    world.step().expect("register builder");
-
-    world
-        .set_material_balance("steel_plate", 20)
-        .expect("seed build steel");
-    world
-        .set_material_balance("circuit_board", 4)
-        .expect("seed build circuits");
-    prepare_factory_build_id(
-        &mut world,
-        "builder-a",
-        "site-1",
-        "factory.preferred_tag",
-    );
-    world.submit_action(Action::BuildFactory {
-        builder_agent_id: "builder-a".to_string(),
-        site_id: "site-1".to_string(),
-        spec: factory_spec("factory.preferred_tag", 1, 1),
-    });
-    world.step().expect("start build");
-    world.step().expect("factory ready");
-
-    world
-        .upsert_recipe_profile(RecipeProfileV1 {
-            substitution_rules: Vec::new(),
-            recipe_id: "recipe.profile.tagged".to_string(),
-            bottleneck_tags: Vec::new(),
-            stage_gate: "bootstrap".to_string(),
-            preferred_factory_tags: vec!["smelter".to_string()],
-        })
-        .expect("insert recipe profile");
-
-    let plan = RecipeExecutionPlan::accepted(
-        1,
-        vec![MaterialStack::new("iron_ingot", 1)],
-        vec![MaterialStack::new("gear", 1)],
-        Vec::new(),
-        1,
-        1,
-    );
-    world.submit_action(Action::ScheduleRecipe {
-        requester_agent_id: "builder-a".to_string(),
-        factory_id: "factory.preferred_tag".to_string(),
-        recipe_id: "recipe.profile.tagged".to_string(),
-        plan,
-        logistics_route_ids: Vec::new(),
-        logistics_path_ids: Vec::new(),
-    });
-    world.step().expect("schedule blocked by preferred tag");
-
-    let message = latest_action_rejected_message(&world);
-    assert!(
-        message.contains("preferred_factory_tags mismatch"),
-        "expected preferred tag reject, got {message}"
-    );
-
-    let (blocker_kind, blocker_detail) = latest_factory_production_block(&world);
-    assert_eq!(blocker_kind, "governance_gate");
-    assert!(blocker_detail.contains("preferred_factory_tags mismatch"));
+        let message = latest_action_rejected_message(&world);
+        assert!(
+            message.contains(expected_reason),
+            "expected {expected_reason}, got {message}"
+        );
+        let (blocker_kind, blocker_detail) = latest_factory_production_block(&world);
+        assert_eq!(blocker_kind, "governance_gate");
+        assert!(blocker_detail.contains(expected_reason));
+    }
 }
 
 #[test]
@@ -665,7 +580,12 @@ fn schedule_recipe_uses_profile_bottleneck_tags_before_inference() {
     world
         .set_material_balance("circuit_board", 4)
         .expect("seed build circuits");
-    prepare_factory_build_id(&mut world, "builder-a", "site-1", "factory.bottleneck.profile");
+    prepare_factory_build_id(
+        &mut world,
+        "builder-a",
+        "site-1",
+        "factory.bottleneck.profile",
+    );
     world.submit_action(Action::BuildFactory {
         builder_agent_id: "builder-a".to_string(),
         site_id: "site-1".to_string(),
@@ -740,12 +660,7 @@ fn due_recipe_jobs_prioritize_by_product_role_tag_before_keyword_fallback() {
     world
         .set_material_balance("circuit_board", 4)
         .expect("seed build circuits");
-    prepare_factory_build_id(
-        &mut world,
-        "builder-a",
-        "site-1",
-        "factory.role_tag",
-    );
+    prepare_factory_build_id(&mut world, "builder-a", "site-1", "factory.role_tag");
     world
         .upsert_factory_profile(FactoryProfileV1 {
             factory_id: "factory.role_tag".to_string(),
@@ -862,7 +777,12 @@ fn schedule_recipe_applies_product_maintenance_sink_to_consume() {
     world
         .set_material_balance("circuit_board", 4)
         .expect("seed build circuits");
-    prepare_factory_build_id(&mut world, "builder-a", "site-1", "factory.maintenance_sink");
+    prepare_factory_build_id(
+        &mut world,
+        "builder-a",
+        "site-1",
+        "factory.maintenance_sink",
+    );
     world.submit_action(Action::BuildFactory {
         builder_agent_id: "builder-a".to_string(),
         site_id: "site-1".to_string(),
@@ -956,12 +876,7 @@ fn recipe_started_market_quote_reflects_governance_tax_change() {
     world
         .set_material_balance("circuit_board", 4)
         .expect("seed build circuits");
-    prepare_factory_build_id(
-        &mut world,
-        "builder-a",
-        "site-1",
-        "factory.quote",
-    );
+    prepare_factory_build_id(&mut world, "builder-a", "site-1", "factory.quote");
     world.submit_action(Action::BuildFactory {
         builder_agent_id: "builder-a".to_string(),
         site_id: "site-1".to_string(),

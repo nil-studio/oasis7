@@ -984,12 +984,24 @@ fn wasm_executor_disk_cache_hits_when_memory_cache_disabled() {
     let wasm = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
     let wasm_hash = sha256_hex_for_test(&wasm);
 
-    executor
-        .compile_module_cached(wasm_hash.as_str(), &wasm)
-        .unwrap();
-    executor
-        .compile_module_cached(wasm_hash.as_str(), &wasm)
+    let first = executor
+        .compile_module_cached_with_metrics(wasm_hash.as_str(), &wasm)
+        .expect("initial compile miss");
+    assert_eq!(first.cache_path, CompileCachePathKind::CompileMiss);
+    assert_eq!(executor.compiled_cache_len(), 0);
+    let cache_file = executor
+        .compiled_disk_cache_path_for_test(wasm_hash.as_str())
+        .expect("disk cache path");
+    assert!(
+        cache_file.is_file(),
+        "compiled artifact must be persisted on disk"
+    );
+
+    let second = executor
+        .compile_module_cached_with_metrics(wasm_hash.as_str(), &wasm)
         .expect("load compiled module from disk cache");
+    assert_eq!(second.cache_path, CompileCachePathKind::DiskHit);
+    assert_eq!(executor.compiled_cache_len(), 0);
 
     let _ = fs::remove_dir_all(cache_dir);
 }
