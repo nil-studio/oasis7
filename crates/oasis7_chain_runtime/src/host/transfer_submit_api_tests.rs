@@ -316,6 +316,7 @@ fn build_transfer_submit_action_payload_encodes_runtime_action() {
     let body = serialize_transfer_request(&request);
     let request = parse_transfer_submit_request(body.as_slice()).expect("request should parse");
     let payload = build_transfer_submit_action_payload(&request).expect("payload");
+    super::super::runtime_submission::check_canonical_submission(&payload, true);
     let decoded = decode_consensus_action_payload(payload.as_slice()).expect("decode payload");
     match decoded {
         ConsensusActionPayloadBody::RuntimeAction { action } => match action {

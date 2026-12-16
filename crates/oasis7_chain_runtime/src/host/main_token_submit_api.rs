@@ -5,9 +5,8 @@ use std::sync::{Arc, Mutex};
 use oasis7_node::NodeRuntime;
 use oasis7_runtime::{Action, MainTokenGenesisAllocationPlan};
 use oasis7_world_service::consensus_action_payload::{
-    ConsensusActionAuthEnvelope, ConsensusActionPayloadEnvelope, MainTokenActionAuthError,
-    MainTokenActionAuthProof, MainTokenActionAuthScheme, MainTokenActionParticipantSignature,
-    encode_consensus_action_payload, verify_main_token_runtime_action_auth,
+    MainTokenActionAuthError, MainTokenActionAuthProof, MainTokenActionAuthScheme,
+    MainTokenActionParticipantSignature, verify_main_token_runtime_action_auth,
 };
 use serde::{Deserialize, Serialize};
 
@@ -307,11 +306,7 @@ fn build_main_token_submit_action_payload(
     action: Action,
     proof: MainTokenActionAuthProof,
 ) -> Result<Vec<u8>, String> {
-    let envelope = ConsensusActionPayloadEnvelope::from_runtime_action_with_auth(
-        action,
-        ConsensusActionAuthEnvelope::MainTokenAction(proof),
-    );
-    encode_consensus_action_payload(&envelope)
+    super::runtime_submission::encode_token(action, proof)
 }
 
 fn next_main_token_action_id() -> Result<u64, String> {

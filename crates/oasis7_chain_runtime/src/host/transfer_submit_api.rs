@@ -7,9 +7,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use oasis7_node::NodeRuntime;
 use oasis7_runtime::Action;
 use oasis7_world_service::consensus_action_payload::{
-    ConsensusActionAuthEnvelope, ConsensusActionPayloadBody, ConsensusActionPayloadEnvelope,
-    MainTokenActionAuthError, MainTokenActionAuthProof, MainTokenActionAuthScheme,
-    decode_consensus_action_payload, encode_consensus_action_payload,
+    ConsensusActionPayloadBody, MainTokenActionAuthError, MainTokenActionAuthProof,
+    MainTokenActionAuthScheme, decode_consensus_action_payload,
     verify_main_token_runtime_action_auth,
 };
 use serde::{Deserialize, Serialize};
