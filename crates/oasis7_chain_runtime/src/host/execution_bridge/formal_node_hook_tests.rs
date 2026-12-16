@@ -741,6 +741,7 @@ fn terminal_action_retention_retries_and_refunds_only_on_replacement_or_drop() {
             0,
             "resume receipt must not overlap completion"
         );
+        hook.writer.resume_charge = None;
         let other = budget.reserve(1, MemoryClass::Ordinary).unwrap();
         let err = hook
             .complete_local_continuation(&original.context)
