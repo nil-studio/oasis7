@@ -1,12 +1,24 @@
 use super::*;
-use std::time::Instant;
+use std::{sync::OnceLock, time::Instant};
 
 fn key(n: u8) -> SigningKey {
-    SigningKey::from_bytes(&[n; 32])
+    static KEYS: OnceLock<Vec<SigningKey>> = OnceLock::new();
+    KEYS.get_or_init(|| {
+        (0..=u8::MAX)
+            .map(|i| SigningKey::from_bytes(&[i; 32]))
+            .collect()
+    })[n as usize]
+        .clone()
 }
 
 fn public(n: u8) -> String {
-    hex::encode(key(n).verifying_key().as_bytes())
+    static PUBLICS: OnceLock<Vec<String>> = OnceLock::new();
+    PUBLICS.get_or_init(|| {
+        (0..=u8::MAX)
+            .map(|i| hex::encode(key(i).verifying_key().as_bytes()))
+            .collect()
+    })[n as usize]
+        .clone()
 }
 
 fn hash(n: u8) -> String {
@@ -666,45 +678,50 @@ fn narrowed_policy_can_revoke_known_old_role_but_cannot_issue_or_revoke_absent_o
     assert!(revoked.state().prepare(old_generation_command).is_err());
 }
 
+fn full_1024_issuer_fixture() -> &'static (
+    VerifiedFullSyncIssuerPolicyV2,
+    VerifiedFullSyncIssuerStateV2,
+    u128,
+) {
+    static FIXTURE: OnceLock<(
+        VerifiedFullSyncIssuerPolicyV2,
+        VerifiedFullSyncIssuerStateV2,
+        u128,
+    )> = OnceLock::new();
+    FIXTURE.get_or_init(|| {
+        let policy = verified_policy(1, 3, 2, 4);
+        let build_started = Instant::now();
+        let mut state =
+            VerifiedFullSyncIssuerStateV2::from_committed_records(policy.clone(), vec![]).unwrap();
+        for sequence in 1..=MAX_LEDGER_RECORDS as u64 {
+            let command = sequence_command(
+                &state,
+                &policy,
+                sequence,
+                sequence_target(sequence, FullSyncReadRoleV2::FullReadOnly),
+                FullSyncIssuerOperationV2::Issue {
+                    not_before_unix_ms: 100,
+                    expires_unix_ms: 10_000,
+                },
+                0,
+            );
+            let decision = commit_sequence(&state, command, &policy, sequence);
+            state = decision.state;
+        }
+        let build_ms = build_started.elapsed().as_millis();
+        (policy, state, build_ms)
+    })
+}
+
 #[test]
 fn issuer_ledger_1024_valid_history_boundary() {
-    let policy = verified_policy(1, 3, 2, 4);
-    let build_started = Instant::now();
-    let mut state =
-        VerifiedFullSyncIssuerStateV2::from_committed_records(policy.clone(), vec![]).unwrap();
-    for sequence in 1..=MAX_LEDGER_RECORDS as u64 {
-        let command = sequence_command(
-            &state,
-            &policy,
-            sequence,
-            sequence_target(sequence, FullSyncReadRoleV2::FullReadOnly),
-            FullSyncIssuerOperationV2::Issue {
-                not_before_unix_ms: 100,
-                expires_unix_ms: 10_000,
-            },
-            0,
-        );
-        let decision = commit_sequence(&state, command, &policy, sequence);
-        state = decision.state;
-    }
-    let build_ms = build_started.elapsed().as_millis();
+    let (policy, state, _) = full_1024_issuer_fixture();
     assert_eq!(state.records().len(), MAX_LEDGER_RECORDS);
     assert_eq!(state.records().len(), MAX_TARGETS);
 
-    let committed_records = state.records().to_vec();
-    let replay_started = Instant::now();
-    let replayed =
-        VerifiedFullSyncIssuerStateV2::from_committed_records(policy.clone(), committed_records)
-            .unwrap();
-    let full_replay_ms = replay_started.elapsed().as_millis();
-    assert_eq!(replayed.anchor(), state.anchor());
-    eprintln!(
-        "issuer_ledger_1024_valid_history_boundary measured_build_ms={build_ms} full_replay_ms={full_replay_ms}"
-    );
-
     let extra_target_command = sequence_command(
-        &state,
-        &policy,
+        state,
+        policy,
         MAX_LEDGER_RECORDS as u64 + 1,
         sequence_target(MAX_TARGETS as u64 + 1, FullSyncReadRoleV2::FullReadOnly),
         FullSyncIssuerOperationV2::Issue {
@@ -721,8 +738,8 @@ fn issuer_ledger_1024_valid_history_boundary() {
     assert_eq!(state.anchor(), &full_anchor);
 
     let extra_record_command = sequence_command(
-        &state,
-        &policy,
+        state,
+        policy,
         MAX_LEDGER_RECORDS as u64 + 2,
         sequence_target(1, FullSyncReadRoleV2::FullReadOnly),
         FullSyncIssuerOperationV2::Replace {
@@ -740,9 +757,24 @@ fn issuer_ledger_1024_valid_history_boundary() {
     let mut over_limit_records = state.records().to_vec();
     over_limit_records.push(over_limit_records[0].clone());
     assert!(matches!(
-        VerifiedFullSyncIssuerStateV2::from_committed_records(policy, over_limit_records),
+        VerifiedFullSyncIssuerStateV2::from_committed_records(policy.clone(), over_limit_records),
         Err(FormalError::Invalid(reason)) if reason == "full-sync issuer record count bound"
     ));
+}
+
+#[test]
+fn issuer_ledger_1024_valid_history_full_replay() {
+    let (policy, state, build_ms) = full_1024_issuer_fixture();
+    let committed_records = state.records().to_vec();
+    let replay_started = Instant::now();
+    let replayed =
+        VerifiedFullSyncIssuerStateV2::from_committed_records(policy.clone(), committed_records)
+            .unwrap();
+    let full_replay_ms = replay_started.elapsed().as_millis();
+    assert_eq!(replayed.anchor(), state.anchor());
+    eprintln!(
+        "issuer_ledger_1024_valid_history_boundary measured_build_ms={build_ms} full_replay_ms={full_replay_ms}"
+    );
 }
 
 #[test]
