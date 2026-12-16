@@ -361,8 +361,6 @@ pub(crate) fn execute_with_starter_override(
         json!({"stage":"complete","state":"confirmed","executor_config":p.executor_config_directory.join(export_name),"next_action":"explicit_validated_runtime_profile_required","runtime_started":false}),
     )
 }
-// A completed legacy handoff keeps its exact immutable provider bytes. This
-// compatibility read never rewrites a broker artifact or upgrades its mode.
 pub(super) fn publish_executor_config(
     path: &std::path::Path,
     name: &str,
@@ -375,18 +373,6 @@ pub(super) fn publish_executor_config(
     }
     let original = private_storage::read_private(&directory, name, 65536)?;
     if original == bytes {
-        return Ok(());
-    }
-    let mut legacy = config.clone();
-    let object = legacy
-        .as_object_mut()
-        .ok_or("invalid executor configuration")?;
-    if object.remove("authority_mode") != Some(json!("native_executor_v1")) {
-        return Err("invalid executor authority mode".into());
-    }
-    if original
-        == serde_json::to_vec_pretty(&legacy).map_err(|_| "executor config encoding failed")?
-    {
         return Ok(());
     }
     Err("action_required: original exported executor fence or authority mode changed; no automatic replacement".into())
