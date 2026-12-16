@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use crate::identity_client::EntryOwnerProgress;
 
-use super::{atomic_replace_private_json, read_private_json, sync_directory};
+use super::metadata::{atomic_replace_private_json, read_private_json, sync_directory};
 
 pub(super) const SELF_PENDING_GOAL_FILE: &str = "pending-self-goal.json";
 const PENDING_SELF_GOAL_SCHEMA_REVISION: u32 = 1;

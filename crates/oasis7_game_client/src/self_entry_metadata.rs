@@ -59,7 +59,7 @@ pub(super) fn atomic_replace_private_json<T: Serialize>(
     result
 }
 
-fn sync_directory(dir: &Dir) -> Result<(), String> {
+pub(super) fn sync_directory(dir: &Dir) -> Result<(), String> {
     let mut options = OpenOptions::new();
     options
         .read(true)
