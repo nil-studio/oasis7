@@ -82,12 +82,8 @@ impl EmailAdapter {
             return Err("invalid email key id".into());
         }
         let enabled = env::var("OASIS7_HOSTED_EMAIL_ENABLED").ok().as_deref() == Some("1");
-        if (enabled || env::var("OASIS7_HOSTED_IDENTITY_LEGACY_SNAPSHOT").is_ok())
-            && !key_configured
-        {
-            return Err(
-                "OASIS7_HOSTED_IDENTITY_EMAIL_KEY is required for email or legacy migration".into(),
-            );
+        if enabled && !key_configured {
+            return Err("OASIS7_HOSTED_IDENTITY_EMAIL_KEY is required for email".into());
         }
         let configured = (|| {
             if !enabled {

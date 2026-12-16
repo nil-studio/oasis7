@@ -99,55 +99,36 @@ fn independent_connections_serialize_single_challenge_consumption() {
     );
 }
 #[test]
-fn legacy_import_preserves_ids_is_idempotent_and_source_is_read_only() {
-    let p = path();
-    let source = p.with_extension("json");
-    let raw = r#"{"next_account_sequence":7,"next_player_sequence":9,"accounts_by_id":{"oasis-account-00000007":{"hosted_account_id":"oasis-account-00000007","player_id":"hosted-player-account-00000009","login_channel":"email","normalized_login_hint":"a+tag@example.test","status":"active","created_at_unix_ms":10,"last_verified_at_unix_ms":20}},"account_id_by_factor":{"email:a+tag@example.test":"oasis-account-00000007"}}"#;
-    std::fs::write(&source, raw).unwrap();
-    let mut s = open(&p);
-    let protector = |_: &str| {
-        Ok(super::super::model::CredentialMaterial::Email {
-            encrypted_address: "ciphertext".into(),
-            lookup_hmac: "secret-hmac".into(),
-            normalization_version: 1,
-            verified_at: 20,
-            bound_at: 10,
-            recovery_enabled: true,
-            recovery_eligible_since: 10,
-        })
-    };
-    assert!(
-        s.migrate_legacy_json(&source, "world:a", 100, false, protector)
-            .is_err()
-    );
-    assert_eq!(
-        s.migrate_legacy_json(&source, "world:a", 100, true, protector)
-            .unwrap(),
-        1
-    );
-    assert_eq!(
-        s.migrate_legacy_json(&source, "world:a", 200, true, protector)
-            .unwrap(),
-        1
-    );
-    assert_eq!(std::fs::read_to_string(source).unwrap(), raw);
-    let a = s
-        .transaction(|tx| {
-            tx.get::<super::super::model::AccountRecord>("account:oasis-account-00000007")
-        })
-        .unwrap()
-        .unwrap()
-        .value;
-    assert!(!a.has_ever_public_key);
-    assert_eq!(a.user_handle.len(), 16);
-    let binding = s
-        .transaction(|tx| {
-            tx.get::<super::super::model::PlayerBinding>("binding:oasis-account-00000007:world:a")
-        })
-        .unwrap()
-        .unwrap()
-        .value;
-    assert_eq!(binding.player_id, "hosted-player-account-00000009");
+fn legacy_account_file_is_rejected_without_touching_it() {
+    let raw = br#"{"next_account_sequence":7,"next_player_sequence":9,"accounts_by_id":{"oasis-account-00000007":{"hosted_account_id":"oasis-account-00000007","player_id":"hosted-player-account-00000009","login_channel":"email","normalized_login_hint":"a+tag@example.test","status":"active","created_at_unix_ms":10,"last_verified_at_unix_ms":20}},"account_id_by_factor":{"email:a+tag@example.test":"oasis-account-00000007"}}"#;
+    let paths = [path().with_extension("json"), path()];
+    for path in paths {
+        std::fs::write(&path, raw).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
+        }
+
+        let (namespace, rp) = config();
+        let result = IdentityStore::open(&path, namespace, rp);
+        let expected = if path.extension().unwrap() == "json" {
+            "sqlite_path_must_not_replace_legacy_json"
+        } else {
+            "unrecognized_identity_database"
+        };
+        assert!(matches!(result, Err(StoreError::Rejected(message)) if message == expected));
+        assert_eq!(std::fs::read(&path).unwrap().as_slice(), raw);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o640);
+        }
+        for suffix in ["-wal", "-shm", "-journal"] {
+            assert!(!Path::new(&format!("{}{suffix}", path.display())).exists());
+        }
+        std::fs::remove_file(path).unwrap();
+    }
 }
 #[test]
 fn consistent_backup_includes_wal_and_epoch_advance_requires_verified_maintenance() {
