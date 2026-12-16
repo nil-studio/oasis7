@@ -1,3 +1,5 @@
+import { authConnectionGeneration } from "./viewer_auth_session_module.js";
+import { hostedPromptWriteProtocolError } from "./viewer_prompt_control_module.js";
 import { isHostedPublicJoinDeploymentMode } from "./software_safe_constants.js";
 
 export function createViewerPromptRequestModule({
@@ -98,6 +100,22 @@ export function createViewerPromptRequestModule({
     if (!["preview", "apply", "rollback"].includes(normalizedMode)) {
       return { ok: false, reason: "prompt control mode must be preview, apply, or rollback" };
     }
+    const needsWriteProtocol = normalizedMode !== "preview";
+    const protocolBlocker = needsWriteProtocol ? hostedPromptWriteProtocolError(state) : null;
+    if (protocolBlocker) return { ok: false, reason: protocolBlocker };
+    const hostedAtSubmission = isHostedPublicJoinDeploymentMode(state.hostedAccess?.deployment_mode);
+    const submissionGeneration = authConnectionGeneration();
+    const submissionAuthority = state.viewerProtocol?.authorityEpoch;
+    function assertHostedWriteProtocol() {
+      const hosted = isHostedPublicJoinDeploymentMode(state.hostedAccess?.deployment_mode);
+      if (!needsWriteProtocol || (!hostedAtSubmission && !hosted)) return;
+      const blocker = hostedPromptWriteProtocolError(state);
+      if (blocker) throw new Error(blocker);
+      if (hostedAtSubmission !== hosted || submissionGeneration !== authConnectionGeneration()
+        || submissionAuthority !== state.viewerProtocol?.authorityEpoch) {
+        throw new Error("Hosted Prompt authority changed before the write was sent.");
+      }
+    }
     const selectedId = selectedAgentId();
     const agentId = String(payload?.agentId || payload?.agent_id || selectedId || "");
     if (!agentId) return { ok: false, reason: "prompt control requires a selected agent or explicit agentId" };
@@ -135,12 +153,15 @@ export function createViewerPromptRequestModule({
       feedback,
       timeoutMs: semanticActionOverallTimeoutMs,
       execute: async () => {
+        assertHostedWriteProtocol();
         await ensureHostedPlayerAuthAvailable();
         assertPromptFeedbackActive(feedback);
+        assertHostedWriteProtocol();
         assertSemanticCapability("prompt_control");
         feedback.stage = "registering"; feedback.effect = "registering player session"; render();
         await ensureRegisteredPlayerSession(agentId);
         assertPromptFeedbackActive(feedback);
+        assertHostedWriteProtocol();
         attachPromptControlIdentity(request);
         let strongAuthGrant = null;
         if (isHostedPublicJoinDeploymentMode(state.hostedAccess?.deployment_mode)) {
@@ -150,6 +171,7 @@ export function createViewerPromptRequestModule({
             agentId,
           );
           assertPromptFeedbackActive(feedback);
+          assertHostedWriteProtocol();
         }
         feedback.stage = "signing"; feedback.effect = "building auth proof"; render();
         let commandRequest;
@@ -162,6 +184,7 @@ export function createViewerPromptRequestModule({
           if (strongAuthGrant) commandRequest.strong_auth_grant = strongAuthGrant;
         }
         assertPromptFeedbackActive(feedback);
+        assertHostedWriteProtocol();
         feedback.stage = "sent";
         feedback.effect = `prompt ${normalizedMode} request sent; waiting for ack`;
         state.lastPromptFeedback = feedback;
