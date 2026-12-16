@@ -95,6 +95,22 @@ impl<'io, C: FnMut() -> bool> ControlPageContext<'io, C> {
 }
 
 impl<C: FnMut() -> bool> RestrictedControlWork<'_, '_, C> {
+    /// Tighten a nested encoder's structural limits without granting it
+    /// any of the parent's visits or bytes. The caller must still charge
+    /// actual work on this view, including the real nesting depth.
+    pub fn restrict_cbor_structure(
+        &self,
+        mut local: super::CanonicalCborWorkV1,
+    ) -> Result<super::CanonicalCborWorkV1> {
+        self.context.borrow_mut().run(|ctx| {
+            let parent = ctx.work.as_ref().ok_or(ControlPageError::Poisoned)?;
+            local.max_depth = local.max_depth.min(parent.max_depth);
+            local.max_map_keys = local.max_map_keys.min(parent.max_map_keys);
+            local.max_key_bytes = local.max_key_bytes.min(parent.max_key_bytes);
+            Ok(local)
+        })
+    }
+
     pub fn check(&self) -> Result<()> {
         self.context.borrow_mut().run(|_| Ok(()))
     }

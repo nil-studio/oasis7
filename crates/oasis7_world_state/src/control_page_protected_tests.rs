@@ -273,3 +273,73 @@ fn protected_budget_enforces_the_parent_depth_without_partial_debits() {
     }
     assert_eq!(pool.used(), 0);
 }
+
+#[test]
+fn protected_budget_intersects_cbor_structure_without_copying_credit() {
+    let pool = MemoryBudget::new(65536, 0).unwrap();
+    let mut q = io();
+    let mut parent = work();
+    parent.max_depth = 4;
+    parent.max_map_keys = 14;
+    parent.max_key_bytes = 18;
+    let mut ctx = ControlPageContext::new(&pool, &mut q, parent, 8, || false).unwrap();
+    let baseline = pool.used();
+    let mut bound = floor(&ctx, 4096);
+    bound.visits -= 1;
+    bound.work_bytes -= 3;
+    let expected = (bound.visits, bound.work_bytes);
+    let ((), held) = ctx
+        .with_protected_budget(bound, |view| -> Result<()> {
+            for ((depth, keys, bytes), limits) in [
+                ((5, 10, 19), (4, 10, 18)),
+                ((2, 15, 16), (2, 14, 16)),
+                ((0, 0, 0), (0, 0, 0)),
+            ] {
+                let mut local = work();
+                local.visits_remaining = 7;
+                local.bytes_remaining = 9;
+                local.max_depth = depth;
+                local.max_map_keys = keys;
+                local.max_key_bytes = bytes;
+                let actual = view.restrict_cbor_structure(local)?;
+                assert_eq!(
+                    (actual.max_depth, actual.max_map_keys, actual.max_key_bytes),
+                    limits
+                );
+                assert_eq!((actual.visits_remaining, actual.bytes_remaining), (7, 9));
+            }
+            view.charge_work_at_depth(1, 3, 4)
+        })
+        .unwrap();
+    let left = ctx.work.as_ref().unwrap();
+    assert_eq!((left.visits_remaining, left.bytes_remaining), expected);
+    assert_eq!(
+        (left.max_depth, left.max_map_keys, left.max_key_bytes),
+        (4, 14, 18)
+    );
+    assert_eq!(pool.used(), baseline + 4096);
+    drop(held);
+    assert_eq!(pool.used(), baseline);
+}
+
+#[test]
+fn protected_budget_latches_cancelled_cbor_structure_lookup() {
+    let pool = MemoryBudget::new(65536, 0).unwrap();
+    let mut q = io();
+    let cancel = Cell::new(false);
+    let mut ctx = ControlPageContext::new(&pool, &mut q, work(), 8, || cancel.get()).unwrap();
+    let baseline = pool.used();
+    let bound = floor(&ctx, 4096);
+    let result = ctx.with_protected_budget(bound, |view| -> Result<()> {
+        cancel.set(true);
+        assert!(matches!(
+            view.restrict_cbor_structure(work()),
+            Err(ControlPageError::Value(ValueTreeError::Cancelled))
+        ));
+        cancel.set(false);
+        Ok(())
+    });
+    assert!(matches!(result, Err(ControlPageError::Poisoned)));
+    assert!(ctx.is_poisoned());
+    assert_eq!(pool.used(), baseline);
+}
