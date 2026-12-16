@@ -273,6 +273,8 @@ fn web_launcher_rejects_old_scenario_cli_even_with_a_valid_world_id() {
     for args in [
         vec!["--scenario", "sandbox"],
         vec!["--scenario=sandbox"],
+        vec!["--chain-world-id", "--scenario"],
+        vec!["--chain-world-id", "--scenario=sandbox"],
         vec!["--chain-world-id", "world-explicit", "--scenario", ""],
     ] {
         let error = parse_options(args).unwrap_err();

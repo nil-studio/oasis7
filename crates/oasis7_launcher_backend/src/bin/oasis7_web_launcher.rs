@@ -727,6 +727,12 @@ fn lock_state(shared: &Arc<Mutex<ServiceState>>) -> std::sync::MutexGuard<'_, Se
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+const RETIRED_SCENARIO_OPTION: &str = "--scenario is no longer accepted by Web Launcher; use --chain-world-id for an explicit node world";
+
+fn is_retired_scenario_option(arg: &str) -> bool {
+    arg == "--scenario" || arg.starts_with("--scenario=")
+}
+
 fn parse_options<'a, I>(args: I) -> Result<CliOptions, String>
 where
     I: IntoIterator<Item = &'a str>,
@@ -754,8 +760,8 @@ where
             "--console-static-dir" => {
                 let _ = next_value(&mut iter, "--console-static-dir")?;
             }
-            retired if retired == "--scenario" || retired.starts_with("--scenario=") => {
-                return Err("--scenario is no longer accepted by Web Launcher; use --chain-world-id for an explicit node world".into());
+            retired if is_retired_scenario_option(retired) => {
+                return Err(RETIRED_SCENARIO_OPTION.into());
             }
             "--live-bind" => {
                 options.initial_config.live_bind = next_value(&mut iter, "--live-bind")?;
