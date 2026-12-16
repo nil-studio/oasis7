@@ -54,6 +54,26 @@ pub struct SettlementLimits {
     pub comparisons: u64,
 }
 
+// A single terminal or write atom needs no tree allocation. Keep its
+// borrowed key visible to every later insertion, including after a spill.
+#[derive(Default)]
+struct Seen<'a> {
+    first: Option<&'a str>,
+    rest: BTreeSet<&'a str>,
+}
+
+impl<'a> Seen<'a> {
+    fn insert(&mut self, key: &'a str) -> bool {
+        match self.first {
+            None => {
+                self.first = Some(key);
+                true
+            }
+            Some(first) => key != first && self.rest.insert(key),
+        }
+    }
+}
+
 fn valid_id(value: &str) -> bool {
     !value.is_empty() && value.len() <= 256
 }
@@ -108,13 +128,13 @@ pub(crate) fn validate_decoded(
     let mut position = 0;
     let mut atoms = 0;
     let mut comparisons = 0_u64;
-    let mut ids = BTreeSet::new();
+    let mut ids = Seen::default();
     let mut previous: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    for (group, contract) in plan.groups.iter().zip(resolved) {
+    for (index, (group, contract)) in plan.groups.iter().zip(resolved).enumerate() {
         if group.group_id != contract.group_id || group.sinks.len() != contract.terminals.len() {
             return Err(SettlementError::DescriptorMismatch);
         }
-        let mut current = BTreeSet::new();
+        let mut current = Seen::default();
         for (sink, terminal) in group.sinks.iter().zip(contract.terminals) {
             let requirement = required.get(position).ok_or(SettlementError::Coverage)?;
             charge(&mut position, 1, limits.terminals)?;
@@ -158,6 +178,11 @@ pub(crate) fn validate_decoded(
                     }
                 }
             }
+        }
+        // Local uniqueness is settled. Only later groups need this history.
+        drop(current);
+        if index + 1 == resolved.len() {
+            break;
         }
         // All terminals in this group observe its frozen entry read point.
         // Publish only the logical write history after checking the group.
@@ -227,6 +252,83 @@ mod tests {
             ordered_permissions: 2,
             comparisons: 1,
         }
+    }
+
+    #[test]
+    fn inline_settlement_key_stays_unique_after_spill() {
+        let mut seen = Seen::default();
+        assert!(seen.insert("b"));
+        assert!(!seen.insert("b"));
+        assert!(seen.rest.is_empty());
+        assert!(seen.insert("a"));
+        assert!(seen.insert("c"));
+        assert!(!seen.insert("b"));
+        assert!(!seen.insert("c"));
+        assert!(!seen.insert("a"));
+    }
+
+    #[test]
+    fn last_group_checks_prior_writes_and_all_local_duplicates() {
+        let d = descriptor();
+        let plan = plan(&d);
+        let check = |id, writes, unchanged| {
+            let required = [
+                RequiredSettlement {
+                    id: "one",
+                    group_id: "a",
+                    read_point: "r",
+                },
+                RequiredSettlement {
+                    id,
+                    group_id: "b",
+                    read_point: "r",
+                },
+            ];
+            let a = [ResolvedSettlement {
+                adapter: &d,
+                id: "one",
+                read_point: "r",
+                writes: &["x"],
+                must_be_unmodified: &[],
+            }];
+            let b = [ResolvedSettlement {
+                adapter: &d,
+                id,
+                read_point: "r",
+                writes,
+                must_be_unmodified: unchanged,
+            }];
+            let groups = [
+                SettlementGroup {
+                    group_id: "a",
+                    terminals: &a,
+                },
+                SettlementGroup {
+                    group_id: "b",
+                    terminals: &b,
+                },
+            ];
+            validate_decoded(&plan, &required, &groups, &[], limits())
+        };
+        assert_eq!(check("two", &["y", "z"], &["y"]), Ok(()));
+        assert_eq!(check("one", &[], &[]), Err(SettlementError::Coverage));
+        assert_eq!(check("two", &[], &["x"]), Err(SettlementError::ReadPoint));
+        assert_eq!(
+            check("two", &["x"], &[]),
+            Err(SettlementError::WriteConflict)
+        );
+        assert_eq!(
+            check("two", &["y", "z", "y"], &[]),
+            Err(SettlementError::WriteConflict)
+        );
+        assert_eq!(
+            check("two", &["y", "z", "z"], &[]),
+            Err(SettlementError::WriteConflict)
+        );
+        assert_eq!(
+            check("two", &["y", "z", "w", "v"], &[]),
+            Err(SettlementError::Limit)
+        );
     }
 
     #[test]
