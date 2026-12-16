@@ -459,6 +459,11 @@ fn wire3_actual_driver_refunds_validation_scratch_before_same_parent_retry() {
                 .is_err()
             );
             assert_eq!(pool.used(), size);
+            assert!(pool.reserve(1, MemoryClass::Ordinary).is_err());
+            driver
+                .validate_bound_local_batch(schedule, &output)
+                .unwrap();
+            assert_eq!(pool.used(), size);
             drop(output);
             assert_eq!(pool.used(), 0);
             assert_eq!(

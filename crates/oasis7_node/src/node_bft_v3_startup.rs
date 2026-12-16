@@ -202,8 +202,12 @@ pub(super) fn validate_private_with_originals(
             &action.payload_cbor,
         )?;
     }
-    hook.validate_bft_v3_action_batch(schedule, actions)
-        .map_err(|_| error("wire-3 parent-policy admission rejected"))?;
+    if originals.is_some() {
+        hook.validate_bft_v3_bound_local_batch(schedule, actions, candidate)
+    } else {
+        hook.validate_bft_v3_action_batch(schedule, actions)
+    }
+    .map_err(|_| error("wire-3 parent-policy admission rejected"))?;
     let expected = NodeBftExecutionContextV3::from_schedule(schedule);
     if hook
         .current_bft_v3_execution_context(schedule)

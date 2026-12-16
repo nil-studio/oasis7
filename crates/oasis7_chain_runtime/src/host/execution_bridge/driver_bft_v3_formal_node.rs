@@ -146,20 +146,38 @@ impl FormalBftHeaderNodeDriverV3 {
     ) -> Result<(), String> {
         let context = self.current_bft_v3_execution_context(schedule)?;
         with_validation_bytes(actions, pool, |bytes| {
-            let actual = self
-                .execution
-                .origin
-                .build_candidate(bytes)
-                .map_err(|_| "Node immutable parent-policy admission rejected")?;
-            if actual.commitment.height != context.height
-                || (!self.membership_enabled
-                    && (actual.commitment.transition.is_some()
-                        || actual.commitment.transition_ref.is_some()))
-            {
-                return Err("Node batch changes unsupported membership".into());
-            }
-            Ok(())
+            self.check_parent_batch(&context, bytes)
         })
+    }
+
+    fn check_parent_batch(
+        &mut self,
+        context: &NodeBftExecutionContextV3,
+        bytes: &[u8],
+    ) -> Result<(), String> {
+        let actual = self
+            .execution
+            .origin
+            .build_candidate(bytes)
+            .map_err(|_| "Node immutable parent-policy admission rejected")?;
+        if actual.commitment.height != context.height
+            || (!self.membership_enabled
+                && (actual.commitment.transition.is_some()
+                    || actual.commitment.transition_ref.is_some()))
+        {
+            return Err("Node batch changes unsupported membership".into());
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn validate_bound_local_batch(
+        &mut self,
+        schedule: &BftHeaderHeightScheduleV3,
+        candidate: &NodeBftPrivateCandidateV3,
+    ) -> Result<(), String> {
+        let context = self.current_bft_v3_execution_context(schedule)?;
+        self.check_parent_batch(&context, &candidate.actions_cbor)
     }
 
     pub(crate) fn open_from_handoff(
