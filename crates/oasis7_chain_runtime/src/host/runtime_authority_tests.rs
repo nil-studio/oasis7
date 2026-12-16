@@ -278,7 +278,12 @@ fn persisted_tree_bytes(root: &Path) -> BTreeMap<String, Vec<u8>> {
     files
 }
 
-const _: () = { let _ = (load_runtime_authority_binding, load_runtime_authority_binding_for_node); };
+const _: () = {
+    let _ = (
+        load_runtime_authority_binding,
+        load_runtime_authority_binding_for_node,
+    );
+};
 
 #[cfg(feature = "test_tier_full")]
 #[test]
@@ -864,7 +869,7 @@ fn accepts_managed_nodes_with_governed_runtime_roles() {
         ("triad-testnet-storage", NodeRole::Storage),
         ("triad-testnet-validator-47", NodeRole::Storage),
     ] {
-        load_runtime_authority_binding_for_node(
+        let binding = load_runtime_authority_binding_for_node(
             manifest_path
                 .parent()
                 .expect("fixture root")
@@ -878,5 +883,8 @@ fn accepts_managed_nodes_with_governed_runtime_roles() {
         )
         .expect("governed managed role should pass")
         .expect("managed authority binding");
+        assert!(!binding.registry_sha256.is_empty());
+        assert!(!binding.inventory_sha256.is_empty());
+        assert!(!binding.validator_signer_public_keys.is_empty());
     }
 }

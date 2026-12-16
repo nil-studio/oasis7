@@ -449,11 +449,47 @@ impl Query<'_> {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Submission {
+/// The certificate alone does not identify the enclosing request. Borrow
+/// the exact Node fields only during the existing, preflighted traversal.
+#[derive(Clone, Copy)]
+pub(crate) struct Submission<'a> {
     pub action_index: usize,
     pub node_action_id: u64,
     pub certificate: Commitment,
+    pub submitter: &'a str,
+    pub payload_cbor: &'a [u8],
+}
+
+impl Submission<'_> {
+    pub(crate) fn matches(
+        &self,
+        other: Submission<'_>,
+        check: impl Fn() -> Read<()>,
+    ) -> Read<bool> {
+        check()?;
+        if self.action_index != other.action_index
+            || self.node_action_id != other.node_action_id
+            || self.certificate != other.certificate
+        {
+            return Ok(false);
+        }
+        for (a, b) in [
+            (self.submitter.as_bytes(), other.submitter.as_bytes()),
+            (self.payload_cbor, other.payload_cbor),
+        ] {
+            if a.len() != b.len() {
+                return Ok(false);
+            }
+            for (left, right) in a.chunks(8192).zip(b.chunks(8192)) {
+                check()?;
+                if left != right {
+                    return Ok(false);
+                }
+            }
+        }
+        check()?;
+        Ok(true)
+    }
 }
 
 /// A series shares one scan budget, including repeated reads of a single
@@ -478,6 +514,8 @@ pub(crate) fn lookup_with_scan(
     .ok_or_else(|| unavailable("missing certificate"))
 }
 
+pub(crate) type SubmissionVisitor<'a> = dyn FnMut(Submission<'_>) -> Read<()> + 'a;
+
 // A visitor can inspect the complete stream in Node order during the
 // first lookup, or alone on steps without a publication. No callback
 // receives a certificate allocation or a grant to dispatch an action.
@@ -487,7 +525,7 @@ pub(crate) fn scan_submissions(
     release: &ReleaseSecurityPolicy,
     (query, work): (&Query<'_>, &mut CborPreflightWorkV1),
     check: impl Fn() -> Read<()>,
-    mut visit: Option<&mut dyn FnMut(Submission) -> Read<()>>,
+    mut visit: Option<&mut SubmissionVisitor<'_>>,
 ) -> Read<Option<Match>> {
     check()?;
     let commitment = if visit.is_some() && query.expected.is_none() {
@@ -605,6 +643,8 @@ pub(crate) fn scan_submissions(
                 action_index: index,
                 node_action_id: action.action_id,
                 certificate,
+                submitter: &action.submitter_player_id,
+                payload_cbor: &action.payload_cbor,
             })?;
         }
         if Some(certificate) != commitment {

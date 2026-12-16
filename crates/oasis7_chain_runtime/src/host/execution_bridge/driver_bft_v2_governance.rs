@@ -35,9 +35,11 @@ impl GovernanceOriginals {
     }
 
     fn digest(&self) -> Result<String, String> {
-        let bytes = serde_cbor::to_vec(&("oasis7.bft.v2.governance-actions", &self.0))
-            .map_err(|error| format!("encode BFT V2 governance action digest: {error}"))?;
-        Ok(oasis7_runtime::blake3_hex(bytes.as_slice()))
+        super::cbor_digest(
+            &("oasis7.bft.v2.governance-actions", &self.0),
+            "encode BFT V2 governance action digest",
+            None,
+        )
     }
 }
 
