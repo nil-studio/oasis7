@@ -436,9 +436,9 @@ Trace refs: O7-REQ-bd548350-7fce-4026-aeec-5b26a10b86ad; O7-REQ-e3193bfb-799b-4a
 
 1. **权威状态结构与授权绑定**：
    - `WorldState` 维护按 `(world_id, owner_id, agent_id, policy_id)` 唯一索引的 `StandingPolicyV1` 记录，包含：`bound_grant_id` 与创建时验证过的 `grant_source`、`target_scope`（精确工厂/站点与允许动作子集，必须是关联 `CapabilityGrantV2` 允许范围的子集）、`stop_condition`（目标产出上限或周期计数上限）、`guardrails: PolicyHardGuardrails { electricity_floor: u64, max_batch_per_job: u32, max_transit_loss_bps: u32, min_durability_ppm: u32 }`、`status: Active | PausedByOwner | Escalated(EscalationRecord) | Completed | Revoked` 以及 `last_submitted_request: Option<RequestIdentity>`。
-   - `StandingPolicyV1` 本身**不是独立授权源**：每次由 Agent runner 或调度器携带 `policy_id` 发起动作提交时，Runtime 提交网关必须在当前 cut 同时加载关联 `CapabilityGrantV2` 与 `StandingPolicyV1`，任一过期、撤销、owner 变更或 `grant_revision` 越界均立即阻断动作写入。
+   - `StandingPolicyV1` 本身**不是独立授权源**：每次由 Agent runner 或调度器携带 `policy_id` 发起业务动作提交时，Runtime 提交网关必须在当前 cut 同时加载关联 `CapabilityGrantV2` 与 `StandingPolicyV1`，强制要求 `StandingPolicyV1.status == Active`（处于 `PausedByOwner`、`Escalated`、`Completed` 或 `Revoked` 的策略对一切新业务提交一律原子拒绝，仅放行只读的原请求结果核对 `ReconcileOriginalRequest` 与 owner 签名的 `Pause / Resume / RevokeStandingPolicy` 控制命令），且关联 grant 任一过期、撤销、owner 变更、动作超出 `target_scope` 或 `grant_revision` 越界均立即阻断动作写入。
 2. **提交边界硬护栏与 `Unknown` 阻断状态机**：
-   - 在 `action_to_event` / effect commit 同一原子检查闭包内依次求值：
+   - 对已通过 `status == Active` 与关联 grant 准入的提交，在 `action_to_event` / effect commit 同一原子检查闭包内依次求值：
      1. 若 `last_submitted_request` 尚未取得最终 `Applied` 或明确无效果 `Rejected` disposition（即处于 `Pending / OutcomeUnknown`），拒绝新业务动作提交，保持或转入 `Escalated(Reason::PriorOutcomeUnknown(last_request_id))`；
      2. 以当前权威状态试算本次动作后的 `electricity_after`、实际 `batches`、路线 `transit_loss_bps`、目标工厂 `durability_ppm` 及关联 `CapabilityGrantV2` 剩余累计额度；
      3. 若任一指标越过 `PolicyHardGuardrails` 或 `stop_condition` 已达成，**不执行领域扣料/扣电，不扣减 grant 业务额度**，而是原子写入 `StandingPolicyEscalated { policy_id, trigger_kind, observed_value, threshold_value, blocking_cut_seq }`（或 `StandingPolicyCompleted`）并将 `status` 置为 `Escalated` / `Completed`。
