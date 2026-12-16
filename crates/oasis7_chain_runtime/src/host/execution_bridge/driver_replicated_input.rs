@@ -7,7 +7,7 @@ use oasis7_runtime::ProviderBackedBootstrapAuthorityV1;
 use oasis7_simulator::{Action as SimulatorAction, ActionSubmitter};
 use oasis7_world_service::consensus_action_payload::{
     ConsensusActionAuthEnvelope, ConsensusActionPayloadBody,
-    decode_consensus_action_payload_envelope,
+    decode_consensus_action_payload_envelope, validate_committed_envelope_v1,
 };
 
 // Grow only the selected route. The current action is included in remaining,
@@ -102,16 +102,13 @@ fn route_committed_actions<const COLLECT: bool>(
         }
         match decode_consensus_action_payload_envelope(action.payload_cbor.as_slice()) {
             Ok(envelope) => {
-                oasis7_client_api::consensus_action_wire::validate_committed_payload_metadata_v1(
-                    &envelope,
-                )?;
+                validate_committed_envelope_v1(&envelope)?;
                 let governance_authorization = match envelope.auth {
                     Some(ConsensusActionAuthEnvelope::GovernanceAction(proof)) => Some(proof),
                     _ => None,
                 };
                 match envelope.body {
                     ConsensusActionPayloadBody::WorldCleanupV2 { request } => {
-                        request.validate()?;
                         if !COLLECT {
                             continue;
                         }

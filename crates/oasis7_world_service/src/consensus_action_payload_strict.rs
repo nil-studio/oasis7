@@ -171,13 +171,71 @@ pub fn probe_paid_consensus_batch_for_simulator_v1(
     cancelled: &mut dyn FnMut() -> bool,
     maximum_per_root: usize,
 ) -> Result<bool, super::RuntimeIntentConversionError> {
+    probe_envelopes(
+        inputs,
+        memory,
+        work,
+        cancelled,
+        maximum_per_root,
+        |_| Ok(()),
+    )
+}
+
+#[derive(Debug)]
+pub enum CommittedEnvelopeError {
+    Payload(super::RuntimeIntentConversionError),
+    Metadata(String),
+}
+
+impl From<super::RuntimeIntentConversionError> for CommittedEnvelopeError {
+    fn from(error: super::RuntimeIntentConversionError) -> Self {
+        Self::Payload(error)
+    }
+}
+
+/// Candidate for Host package validation after separating replicated bootstrap.
+/// Returns Simulator presence only after all committed envelopes pass. Metadata
+/// errors remain distinct from cancellation, budget and codec failures.
+/// No signature, bootstrap or execution authority is established here.
+pub fn probe_paid_committed_envelopes_v1(
+    inputs: &[ReservedValue<Vec<u8>>],
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    maximum_per_root: usize,
+) -> Result<bool, CommittedEnvelopeError> {
+    probe_envelopes(
+        inputs,
+        memory,
+        work,
+        cancelled,
+        maximum_per_root,
+        |envelope| {
+            super::validate_committed_envelope_v1(envelope)
+                .map_err(CommittedEnvelopeError::Metadata)
+        },
+    )
+}
+
+fn probe_envelopes<E: From<super::RuntimeIntentConversionError>>(
+    inputs: &[ReservedValue<Vec<u8>>],
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    maximum_per_root: usize,
+    check: impl Fn(&ConsensusActionPayloadEnvelope) -> Result<(), E>,
+) -> Result<bool, E> {
     use super::RuntimeIntentConversionError::Decode;
-    charge_batch(inputs.len(), work, cancelled).map_err(Decode)?;
+    charge_batch(inputs.len(), work, cancelled)
+        .map_err(Decode)
+        .map_err(E::from)?;
     let mut simulator = false;
     for raw in inputs {
         let envelope =
             decode_paid_consensus_catalog_v1(raw, memory, work, cancelled, maximum_per_root)
-                .map_err(Decode)?;
+                .map_err(Decode)
+                .map_err(E::from)?;
+        check(envelope.value())?;
         match &envelope.value().body {
             ConsensusActionPayloadBody::SimulatorAction { .. } => simulator = true,
             ConsensusActionPayloadBody::RuntimeAction {

@@ -114,6 +114,60 @@ fn paid_simulator_catalog_matches_host_mixed_batch_and_retains_originals() {
         max_map_keys: 256,
         max_key_bytes: 4096,
     };
+    // Use the precise committed bytes, including Simulator negative zero.
+    // The fixture pays for copies before allocating and retries the same owners.
+    {
+        use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
+        use oasis7_world_service::consensus_action_payload::{
+            CommittedEnvelopeError, probe_paid_committed_envelopes_v1,
+        };
+        let own = |bytes: &[u8]| {
+            let fee = memory.reserve(bytes.len(), MemoryClass::Ordinary).unwrap();
+            let copy = bytes.to_vec();
+            assert_eq!(copy.capacity(), bytes.len());
+            fee.retain(copy)
+        };
+        let mut raw: [ReservedValue<Vec<u8>>; 5] =
+            std::array::from_fn(|i| own(&context.committed_actions[i].payload_cbor));
+        let mut budget = work;
+        let mut check = |records: &[ReservedValue<Vec<u8>>]| {
+            let baseline = memory.used();
+            let result = probe_paid_committed_envelopes_v1(
+                records,
+                &memory,
+                &mut budget,
+                &mut || false,
+                maximum,
+            );
+            assert_eq!(memory.used(), baseline);
+            result
+        };
+        assert_eq!(
+            check(&raw).unwrap(),
+            super::has_simulator_or_bootstrap(&context).unwrap()
+        );
+        assert!(!check(&raw[1..3]).unwrap());
+
+        let unsigned = ConsensusActionPayloadEnvelope::from_runtime_action(
+            RuntimeAction::ApproveGovernanceValidatorAdmission {
+                controller_account_id: "controller".into(),
+                candidate_id: "candidate".into(),
+            },
+        );
+        let bytes = encode_consensus_action_payload(&unsigned).unwrap();
+        let original = std::mem::replace(&mut raw[4], own(&bytes));
+        let mut invalid = context.clone();
+        invalid.committed_actions[4] =
+            oasis7_node::NodeConsensusAction::from_payload(5, "transport", bytes).unwrap();
+        invalid.action_root = compute_consensus_action_root(&invalid.committed_actions).unwrap();
+        let expected = super::has_simulator_or_bootstrap(&invalid).unwrap_err();
+        assert!(
+            matches!(check(&raw), Err(CommittedEnvelopeError::Metadata(error)) if error == expected)
+        );
+        raw[4] = original;
+        assert!(check(&raw).unwrap());
+    }
+    assert_eq!(memory.used(), 0);
     let retained =
         super::super::paid_batch_tests::decode_batch(&envelopes, &memory, &mut work, maximum);
     let charged = memory.used();
