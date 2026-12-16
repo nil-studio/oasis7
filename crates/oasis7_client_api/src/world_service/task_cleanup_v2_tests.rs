@@ -453,6 +453,29 @@ fn native_catalog_dispatch_uses_one_complete_paid_root_without_fallback() {
         drop(paid);
         assert_eq!(pool.used(), charged.reserved_bytes());
 
+        if matches!(
+            &envelope.body,
+            ConsensusActionPayloadBody::WorldCleanupV2 { .. }
+        ) {
+            let mut specialized = work();
+            let decoded = crate::consensus_action_wire::decode_paid_cleanup_consensus_payload_v1(
+                &charged,
+                &pool,
+                &mut specialized,
+                &mut || false,
+                16 << 20,
+            )
+            .unwrap();
+            assert_eq!(encode_canonical_cbor(decoded.value()).unwrap(), bytes);
+            // Two additional comparisons per root key and two additional tags.
+            assert_eq!(
+                specialized.visits_remaining,
+                allowance.visits_remaining + 2 * 2 + 2
+            );
+            drop(decoded);
+            assert_eq!(pool.used(), charged.reserved_bytes());
+        }
+
         // The classifier and selected typed construction debit the same
         // work counter; a one-byte-short allowance cannot retry another root.
         let mut short = work();
@@ -482,8 +505,17 @@ fn native_catalog_dispatch_uses_one_complete_paid_root_without_fallback() {
     let mut origin = extra.clone();
     extra["auth"] = serde_json::Value::Null;
     origin["gameplay_submission_origin"] = serde_json::Value::Null;
+    let mut bad_version = serde_json::to_value(&cleanup).unwrap();
+    let mut cleanup_auth = bad_version.clone();
+    let mut cleanup_origin = bad_version.clone();
+    bad_version["version"] = serde_json::json!(2);
+    cleanup_auth["auth"] = serde_json::Value::Null;
+    cleanup_origin["gameplay_submission_origin"] = serde_json::Value::Null;
     legacy.version = 2;
     for bytes in [
+        encode_canonical_cbor(&bad_version).unwrap(),
+        encode_canonical_cbor(&cleanup_auth).unwrap(),
+        encode_canonical_cbor(&cleanup_origin).unwrap(),
         encode_canonical_cbor(&legacy).unwrap(),
         encode_canonical_cbor(&extra).unwrap(),
         encode_canonical_cbor(&origin).unwrap(),
