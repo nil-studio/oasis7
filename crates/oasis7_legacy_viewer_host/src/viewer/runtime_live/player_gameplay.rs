@@ -550,6 +550,14 @@ impl ViewerRuntimeLiveServer {
                 message: Some("received by world service; await committed outcome".into()),
             });
         }
+        if self.config.chain_status_bind.is_some() {
+            return Err(GameplayActionError {
+                code: "world_service_required".into(),
+                message: "chain-linked gameplay requires authenticated World Service".into(),
+                action_id: Some(request.action_id),
+                target_agent_id: Some(request.target_agent_id),
+            });
+        }
         self.session_policy
             .validate_known_session_key(verified.player_id.as_str(), verified.public_key.as_str())
             .map_err(|message| GameplayActionError {
@@ -761,76 +769,6 @@ impl ViewerRuntimeLiveServer {
                 accepted_at_tick,
                 message: Some(
                     "bound existing unclaimed first Agent; refresh the snapshot to continue"
-                        .to_string(),
-                ),
-            });
-        }
-
-        let chain_status_bind = self
-            .config
-            .chain_status_bind
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty());
-        if let Some(chain_status_bind) = chain_status_bind {
-            let chain_submit_bind = self
-                .config
-                .chain_submit_bind
-                .as_deref()
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .unwrap_or(chain_status_bind)
-                .to_string();
-            let _ = build_runtime_action_from_gameplay_request(&request)?;
-            let submitted = chain_link::submit_chain_linked_gameplay_action(
-                chain_submit_bind.as_str(),
-                &request,
-            )?;
-            let submitted_action_id = submitted
-                .action_id
-                .expect("chain gameplay submit must include action_id after ok=true validation");
-            self.runtime_action_players
-                .insert(submitted_action_id, verified.player_id.clone());
-            if is_first_agent_claim {
-                self.bind_first_agent_claim_player(
-                    request.target_agent_id.as_str(),
-                    verified.player_id.as_str(),
-                    public_key.as_deref(),
-                    &request,
-                )?;
-            }
-            self.set_verified_player_gameplay_feedback_for_action(&verified, Some(submitted_action_id), PlayerGameplayRecentFeedback {
-                request_auth_nonce: None,
-                action: format!("gameplay_action:{}", request.action_id),
-                stage: "submitted".to_string(),
-                effect: format!(
-                    "submitted gameplay action {} for {} to chain submit endpoint {} as consensus action {}",
-                    request.action_id, request.target_agent_id, chain_submit_bind, submitted_action_id
-                ),
-                intent_summary: Some(format!(
-                    "submit gameplay action {} for {}",
-                    request.action_id, request.target_agent_id
-                )),
-                target_agent_id: Some(request.target_agent_id.clone()),
-                reason: None,
-                hint: Some(
-                    "wait for committed world sync to observe the gameplay action outcome"
-                        .to_string(),
-                ),
-                delta_logical_time: 0,
-                delta_event_seq: 0,
-            });
-
-            return Ok(GameplayActionAck {
-                submission_status: None,
-                action_id: request.action_id,
-                target_agent_id: request.target_agent_id,
-                player_id: verified.player_id,
-                runtime_action_id: submitted_action_id,
-                consensus_action_payload_hash: submitted.consensus_action_payload_hash,
-                accepted_at_tick,
-                message: Some(
-                    "submitted to chain runtime; wait for committed world sync to observe the gameplay action"
                         .to_string(),
                 ),
             });

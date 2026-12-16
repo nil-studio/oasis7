@@ -41,42 +41,18 @@ run_full_gameplay_contract_checks() {
 --deployment-mode
 trusted_local_only
 --allow-trusted-local-playtest
---chain-enable
---chain-local-standalone-test
---chain-node-auto-attest-all
+--chain-disable
 --chain-link-policy
-shadow
+enforcing
 --major-world-event-visibility
 restricted
---local-test-provider-authority
-local-test-provider-authority.json
---local-test-provider-wasm
-.tmp/wasm-build-suite/local-test-provider/module.runtime.local-test-provider.wasm
---local-test-provider-metadata
-.tmp/wasm-build-suite/local-test-provider/module.runtime.local-test-provider.metadata.json
---local-test-provider-agent-id
-starter-agent-0
---local-test-provider-owner-binding
-local-test-owner-0
---local-test-provider-finality-block-hash
-blake3:0000000000000000000000000000000000000000000000000000000000000000
---local-test-provider-session-mode
-hosted_public_join
-LOCAL_TEST_PROVIDER_SETUP_ENABLED
+WORLD_SERVICE_MODE
 STACK_READY
-authority_grant
-capability_invocation_context
-local test provider artifact
+external World Service configuration requires
 EOF
 
-  if grep -Fq -- 'PROVIDER_BOOTSTRAP_AUTHORITY_COUNT' "$runner"; then
-    failures="${failures}\n- full-gameplay readiness must not use PROVIDER_BOOTSTRAP_AUTHORITY_COUNT"
-  fi
-  if ! grep -Eq -- '\[\[.*-f.*LOCAL_PROVIDER.*WASM|test -f.*LOCAL_PROVIDER.*WASM' "$runner"; then
-    failures="${failures}\n- missing fail-closed local provider WASM artifact check"
-  fi
-  if ! grep -Eq -- '\[\[.*-f.*LOCAL_PROVIDER.*METADATA|test -f.*LOCAL_PROVIDER.*METADATA' "$runner"; then
-    failures="${failures}\n- missing fail-closed local provider metadata artifact check"
+  if grep -Eq '^[[:space:]]+--chain-enable$|^LOCAL_PROVIDER_|LOCAL_TEST_PROVIDER_SETUP_ENABLED' "$runner"; then
+    failures="${failures}\n- runner still relies on retired local writer authority"
   fi
 
   if [[ -n "$failures" ]]; then
@@ -98,7 +74,7 @@ run_hosted_local_mock_contract_checks() {
 --hosted-local-mock
 --test-tier-required
 test_tier_required
-hosted_local_mock_seeded_agent
+external_world_service_hosted_mock
 --source-base
 binary-provenance.json
 oasis7.viewer.binary-provenance/v1
@@ -119,21 +95,8 @@ activeToolchain
 profile
 source_head
 source_base
---chain-enable
---chain-local-standalone-test
---local-test-provider-authority
-local-test-provider-authority.json
---local-test-provider-wasm
-.tmp/wasm-build-suite/local-test-provider/module.runtime.local-test-provider.wasm
---local-test-provider-metadata
-.tmp/wasm-build-suite/local-test-provider/module.runtime.local-test-provider.metadata.json
---local-test-provider-agent-id
-AGENT_ID
---local-test-provider-owner-binding
-local-test-owner-0
---local-test-provider-finality-block-hash
-blake3:0000000000000000000000000000000000000000000000000000000000000000
---local-test-provider-session-mode
+--chain-disable
+WORLD_SERVICE_MODE
 hosted_public_join
 provider_backed
 provider_local_mock
@@ -148,9 +111,6 @@ EOF
 
   if grep -Fq -- '--hosted-local-mock)' "$runner" && ! grep -Fq -- 'requires explicit --test-tier-required' "$runner"; then
     failures="${failures}\n- Hosted local-mock route must require explicit test_tier_required"
-  fi
-  if ! grep -Fq -- '--chain-enable' "$runner" || ! grep -Fq -- '--chain-local-standalone-test' "$runner"; then
-    failures="${failures}\n- Hosted local-mock route must use the explicit DevLocal standalone chain"
   fi
   if [[ -n "$failures" ]]; then
     echo "viewer-prompt-control Hosted local-mock contract: RED" >&2
@@ -196,7 +156,7 @@ run_strong_auth_contract_checks() {
   require_strong_auth_text 'WebGL2 readiness' 'WebGL2 readiness phase label'
   require_strong_auth_text 'AGENT_ID="starter-agent-0"' 'starter agent default'
   require_strong_auth_text '--chain-disable' 'hosted bootstrap chain-disabled default'
-  require_strong_auth_text 'chain argument' 'explicit chain argument override'
+  require_strong_auth_text 'WORLD_SERVICE_MODE' 'external World Service readiness'
   require_strong_auth_text 'Claim First Agent' 'visible first-agent claim label'
   require_strong_auth_text '认领第一个 Agent' 'visible first-agent claim zh label'
   require_strong_auth_text 'a[href="#viewer-targets-panel"]' 'visible targets-panel navigation action'
@@ -368,8 +328,8 @@ import pathlib
 import sys
 
 config = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-assert config["deploymentMode"] == "caller_or_default"
-assert config["launchRoute"] == "legacy_prompt_control"
+assert config["deploymentMode"] == "hosted_public_join"
+assert config["launchRoute"] == "prompt_control"
 assert config["testSigner"] == {"privateKeyRecorded": False, "seed": None}
 PY
 
@@ -395,22 +355,10 @@ import sys
 config = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
 manifest = json.loads(pathlib.Path(sys.argv[2]).read_text(encoding="utf-8"))
 assert config["browserMode"] == "headed"
-assert config["launchRoute"] == "hosted_local_mock_seeded_agent"
+assert config["launchRoute"] == "external_world_service_hosted_mock"
 assert config["deploymentMode"] == "hosted_public_join"
-assert config["chain"] == {
-    "autoPlay": False,
-    "enabled": True,
-    "standaloneTest": True,
-    "storageProfile": "dev_local",
-}
-assert config["localAuthority"] == {
-    "authorityArtifact": "runtime/local-test-provider-authority.json",
-    "finalityBlockHash": "blake3:" + "0" * 64,
-    "ownerBinding": "local-test-owner-0",
-    "sessionMode": "hosted_public_join",
-    "wasmArtifact": ".tmp/wasm-build-suite/local-test-provider/module.runtime.local-test-provider.wasm",
-    "metadataArtifact": ".tmp/wasm-build-suite/local-test-provider/module.runtime.local-test-provider.metadata.json",
-}
+assert "chain" not in config
+assert "localAuthority" not in config
 assert config["provider"] == {
     "backend": "provider_local_mock",
     "contract": "worldsim_provider_v1",
@@ -418,7 +366,6 @@ assert config["provider"] == {
     "transport": "loopback_http",
     "url": "http://127.0.0.1:5841",
 }
-assert config["seededAgent"] is True
 assert config["testSigner"] == {"privateKeyRecorded": False, "seed": 42}
 assert config["testTierRequired"] is True
 assert config["evidenceBoundary"] == {
@@ -431,7 +378,7 @@ assert manifest["testSignerSeed"] == 42
 assert manifest["testTierRequired"] is True
 assert manifest["providerCallsDuringVerification"] is False
 assert manifest["externalProviderCallsDuringVerification"] is False
-assert manifest["localMockCallsDuringVerification"] is True
+assert manifest["localMockCallsDuringVerification"] is False
 assert "runner-config.json" in {item["path"] for item in manifest["artifacts"]}
 PY
 viewport_contract_dir="$tmp_root/viewport-contract"
@@ -1030,12 +977,15 @@ grep -Fq 'button[data-prompt-action="preview"]' "$runner"
 grep -Fq 'button[data-prompt-action="apply"]' "$runner"
 grep -Fq 'button[data-prompt-action="rollback"]' "$runner"
 
-# macOS ships Bash 3.2, where set -u expands an empty array as unbound.
-# Exercise the real launch branch in a sandbox so no browser or provider is
-# contacted while checking that zero passthrough arguments remain valid.
-if /bin/bash -c 'set -u; empty=(); : "${empty[@]}"' >/dev/null 2>&1; then
-  echo "Bash 3 empty-array compatibility probe unavailable; using source guard"
-else
+# Exercise actual launcher selection with a supervised shell fixture on every
+# platform, including macOS Bash 3.2 with nounset and zero passthrough arguments.
+(
+  export OASIS7_WORLD_SERVICE_ENDPOINT=http://127.0.0.1:9
+  export OASIS7_WORLD_SERVICE_PUBLIC_KEY=fixture-public-key
+  export OASIS7_WORLD_SERVICE_WORLD_ID=fixture-world
+  export OASIS7_WORLD_SERVICE_GENESIS_DIGEST=fixture-genesis
+  export OASIS7_WORLD_SERVICE_SCOPE=fixture-scope
+  export OASIS7_WORLD_SERVICE_READ_PRIVATE_KEY=fixture-read-key
   sandbox="$tmp_root/bash3-sandbox"
   mkdir -p "$sandbox/scripts" "$sandbox/bin"
   cp "$runner" "$sandbox/scripts/viewer-prompt-control-regression.sh"
@@ -1050,7 +1000,9 @@ set -euo pipefail
 [[ "${OASIS7_HOSTED_TEST_LOGIN_ENABLED:-}" == "1" ]]
 output_dir=""
 chain_disable_seen=0
-chain_enable_seen=0
+deployment_mode=""
+policy=""
+agent_provider_lane=""
 args_file="${VIEWER_PROMPT_FIXTURE_ARGS_FILE:-}"
 if [[ -n "$args_file" ]]; then
   : >"$args_file"
@@ -1065,40 +1017,44 @@ while (($# > 0)); do
   elif [[ "${1:-}" == "--chain-disable" ]]; then
     chain_disable_seen=1
     shift
-  elif [[ "${1:-}" == "--chain-enable" ]]; then
-    chain_enable_seen=1
-    shift
+  elif [[ "${1:-}" == "--deployment-mode" ]]; then
+    deployment_mode="${2:?missing deployment mode}"
+    shift 2
+  elif [[ "${1:-}" == "--chain-link-policy" ]]; then
+    policy="${2:?missing policy}"
+    shift 2
+  elif [[ "${1:-}" == "--agent-provider-lane" ]]; then
+    agent_provider_lane="${2:?missing provider lane}"
+    shift 2
+  elif [[ "${1:-}" == --chain-enable* || "${1:-}" == --local-test-provider-* ]]; then
+    exit 97
   else
     shift
   fi
 done
+[[ "$chain_disable_seen" == "1" ]]
 case "${VIEWER_PROMPT_FIXTURE_EXPECT_ROUTE:-default}" in
-  default) [[ "$chain_disable_seen" == "1" ]] ;;
-  hosted) [[ "$chain_enable_seen" == "1" ]] ;;
-  full) [[ "$chain_enable_seen" == "1" ]] ;;
+  default) [[ "$deployment_mode" == "hosted_public_join" ]] ;;
+  hosted)
+    [[ "$deployment_mode" == "hosted_public_join" && "$agent_provider_lane" == local-mock ]]
+    [[ "${OASIS7_AGENT_PROVIDER_BACKEND:-}" == provider_local_mock ]]
+    ;;
+  full) [[ "$deployment_mode" == "trusted_local_only" && "$policy" == "enforcing" ]] ;;
   *) exit 1 ;;
 esac
 mkdir -p "$output_dir"
 printf '%s\n' '{"state":"before-close"}' >"$output_dir/hosted-player-sessions.json"
-if [[ "${VIEWER_PROMPT_FIXTURE_EXPECT_ROUTE:-default}" == "full" ]]; then
-  cat >"$output_dir/session.meta" <<'META'
+cat >"$output_dir/session.meta" <<META
 STACK_READY=1
-LOCAL_TEST_PROVIDER_SETUP_ENABLED=1
-CHAIN_ENABLED=1
-DEPLOYMENT_MODE=trusted_local_only
+WORLD_SERVICE_MODE=${VIEWER_PROMPT_FIXTURE_WORLD_MODE:-external}
+DEPLOYMENT_MODE=$deployment_mode
 META
-  cat >"$output_dir/local-test-provider-authority.json" <<'JSON'
-{"agent_id":"starter-agent-0","grant":{"grant_id":"fixture-grant"},"invocation_context":{"grant_id":"fixture-grant","subject":{"agent_id":"starter-agent-0"}}}
-JSON
-fi
 printf '%s\n' '- URL: http://127.0.0.1:9'
 printf '%s\n' '- URL: http://127.0.0.1:9/?render_mode=viewer&ws=ws%3A%2F%2F127.0.0.1%3A11&hosted_access=fixture-authority' \
   >"$output_dir/oasis7_local_server.log"
 sleep 5
 EOF
-  mkdir -p "$sandbox/.tmp/wasm-build-suite/local-test-provider" "$sandbox/fake-target"
-  : >"$sandbox/.tmp/wasm-build-suite/local-test-provider/module.runtime.local-test-provider.wasm"
-  : >"$sandbox/.tmp/wasm-build-suite/local-test-provider/module.runtime.local-test-provider.metadata.json"
+  mkdir -p "$sandbox/fake-target"
   cat >"$sandbox/bin/git" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -1232,7 +1188,7 @@ EOF
     --headed --hosted-local-mock --test-tier-required --test-login \
     --out-dir "$tmp_root/hosted-stack-args-run" \
     --source-base fixture-base \
-    --caller-sentinel hosted-value
+    --caller-sentinel hosted-value --agent-provider-lane prod
 grep -Fqx -- '--caller-sentinel' "$hosted_args_file"
 grep -Fqx -- 'hosted-value' "$hosted_args_file"
 python3 - "$tmp_root/hosted-stack-args-run/binary-provenance.json" "$tmp_root/hosted-stack-args-run/runner-config.json" "$tmp_root/hosted-stack-args-run/artifact-manifest.json" <<'PY'
@@ -1251,12 +1207,11 @@ assert provenance["source"]["baseRef"] == "fixture-base"
 assert provenance["source"]["treeClean"] is True
 assert provenance["build"]["profile"] == "debug"
 assert provenance["build"]["features"] == ["test_tier_required"]
-assert provenance["build"]["command"][:4] == ["oasis7_cargo_dev", "build", "-p", "oasis7"]
+assert provenance["build"]["command"][:4] == ["oasis7_cargo_dev", "build", "-p", "oasis7_provider_tools"]
 assert provenance["build"]["toolchain"]["rustcVersion"] == "fixture-rustc"
 assert provenance["build"]["toolchain"]["cargoVersion"] == "fixture-cargo"
 assert provenance["status"] == "verified"
 assert set(provenance["binaries"]) == {
-    "oasis7_chain_runtime",
     "oasis7_game_launcher",
     "oasis7_llm_provider_probe",
     "oasis7_local_server",
@@ -1337,8 +1292,37 @@ grep -Fq -- "source tree is dirty; refusing exact-head binary provenance" "$tmp_
     --caller-sentinel full-value
 grep -Fqx -- '--caller-sentinel' "$full_args_file"
 grep -Fqx -- 'full-value' "$full_args_file"
-fi
+  failed_route_dir="$tmp_root/wrong-world-service-route"
+  if env \
+    VIEWER_PROMPT_FIXTURE_EXPECT_ROUTE=full \
+    VIEWER_PROMPT_FIXTURE_WORLD_MODE=managed \
+    OASIS7_HOSTED_STRONG_AUTH_PUBLIC_KEY=fixture \
+    OASIS7_HOSTED_STRONG_AUTH_PRIVATE_KEY=fixture \
+    OASIS7_HOSTED_STRONG_AUTH_APPROVAL_CODE=fixture \
+    PATH="$sandbox/bin:$PATH" /bin/bash "$sandbox/scripts/viewer-prompt-control-regression.sh" \
+    --headed --full-gameplay --test-login --out-dir "$failed_route_dir" >"$tmp_root/wrong-world-service.log" 2>&1; then
+    echo "full gameplay accepted readiness from the wrong world route" >&2
+    exit 1
+  fi
+  grep -Fq -- 'did not report external World Service readiness' "$tmp_root/wrong-world-service.log"
+  test ! -e "$failed_route_dir/artifact-manifest.json"
+)
 
-grep -Fq 'if ((${#STACK_ARGS[@]} > 0)); then' "$runner"
+for retired in --chain-enable --chain-status-bind=outside --chain-local-standalone-test --chain-node-auto-attest-all --local-test-provider-authority; do
+  if "$runner" --contract-only --headed "$retired" >"$tmp_root/retired-option.log" 2>&1; then
+    echo "retired option accepted: $retired" >&2
+    exit 1
+  fi
+  grep -Fq -- "${retired%%=*} was retired" "$tmp_root/retired-option.log"
+done
+
+for mode in --full-gameplay --hosted-local-mock; do
+  if OASIS7_WORLD_SERVICE_ENDPOINT= "$runner" --headed "$mode" --test-tier-required --test-login \
+    --out-dir "$tmp_root/unconfigured" >"$tmp_root/unconfigured.log" 2>&1; then
+    echo "$mode accepted missing external World Service configuration" >&2
+    exit 1
+  fi
+  grep -Fq -- 'external World Service configuration requires OASIS7_WORLD_SERVICE_ENDPOINT' "$tmp_root/unconfigured.log"
+done
 
 echo "viewer-prompt-control runner contract: passed"

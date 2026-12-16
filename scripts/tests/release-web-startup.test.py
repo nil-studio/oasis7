@@ -412,7 +412,7 @@ test "$release_web_fixture_bin" = /fixture/chain-runtime-test
     def test_fixture_rejects_external_chain_before_runtime(self):
         result = subprocess.run(['bash', str(ROOT / 'scripts/viewer-software-safe-step-regression.sh'), '--release-web-fixture', '--chain-status-bind', '127.0.0.1:1'], capture_output=True, text=True)
         self.assertEqual(result.returncode, 2)
-        self.assertIn('incompatible with the isolated signed Web QA fixture', result.stderr)
+        self.assertIn('--chain-status-bind was retired', result.stderr)
 
     def test_primary_rejects_scenario_before_runtime(self):
         result = subprocess.run(['bash', str(ROOT / 'scripts/viewer-primary-web-entry-regression.sh'), '--scenario', 'llm_bootstrap'], capture_output=True, text=True)
@@ -537,16 +537,11 @@ test "$release_web_fixture_bin" = /fixture/chain-runtime-test
                 "WEB_BRIDGE_ADDR": "127.0.0.1:5011",
                 "VIEWER_HOST": "127.0.0.1", "VIEWER_PORT": "4173",
                 "URL_VIEWER_HOST": "127.0.0.1", "URL_WS_HOST": "127.0.0.1",
-                "WEB_BRIDGE_PORT": "5011", "CHAIN_ENABLED": "0",
+                "WEB_BRIDGE_PORT": "5011", "WORLD_SERVICE_MODE": "external",
                 "DEPLOYMENT_MODE": "hosted_public_join",
-                "CHAIN_NODE_ID": "", "CHAIN_STATUS_BIND_ADDR": "",
                 "LAUNCH_MODE": "bundle", "LAUNCH_CMD": "fixture-launcher",
                 "BUNDLE_DIR": tmp, "SKIP_LLM_PROVIDER_PREFLIGHT": "1",
                 "LLM_PROVIDER_PROBE_JSON": "{}", "LLM_PROVIDER_PROBE_LOG": "",
-                "LOCAL_TEST_PROVIDER_SETUP_ENABLED": "0",
-                "LOCAL_TEST_PROVIDER_ADMISSION": "none",
-                "LOCAL_TEST_PROVIDER_AUTHORITY_PATH": "",
-                "LOCAL_TEST_PROVIDER_SESSION_MODE": "hosted_public_join",
                 "HOSTED_ACCOUNT_STORE_PATH": "", "JSON_READY": "1",
             })
             shell = (
@@ -582,7 +577,7 @@ test "$release_web_fixture_bin" = /fixture/chain-runtime-test
             self.assertEqual(payload["meta_file"], str(meta_path))
             self.assertEqual(payload["viewer_port"], 4173)
             self.assertEqual(payload["launcher_pid"], 123)
-            self.assertIs(payload["chain_enabled"], False)
+            self.assertEqual(payload["world_service_mode"], "external")
             self.assertIn("render_mode=viewer", payload["viewer_url_zh"])
             self.assertIn("render_mode=viewer", payload["viewer_url_en"])
             self.assertIn("locale=zh", payload["viewer_url_zh"])

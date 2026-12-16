@@ -58,7 +58,8 @@
       <section id="quickstart" class="section" data-reveal>
         <h2>本地真实 LLM 游戏测试</h2>
         <p><a href="https://github.com/nil-studio/oasis7/blob/main/doc/world-simulator/viewer/viewer-manual.manual.md">仓库 Viewer 手册</a>提供真实 Provider 桥及 Viewer/debug 指引。先独立配置并启动获准的通用 Provider 桥；干净 checkout 的完整首次启动尚未验证，真实模型调用可能产生费用。</p>
-        <pre><code>./scripts/run-launcher-stack.sh --agent-provider-lane local --chain-local-standalone-test</code></pre>
+        <p>请先配置已授权的外部 World Service 及对应的 Viewer 读配置。</p>
+        <pre><code>./scripts/run-launcher-stack.sh --agent-provider-lane local --deployment-mode trusted_local_only --allow-trusted-local-playtest</code></pre>
         <p>本地独立链试玩不等于 formal/public testnet。分别核对 <code>GAME_URL</code>、链状态、授权及真实模型结果；页面就绪不代替玩法验收。浏览器自带模型另见 <a href="https://github.com/nil-studio/oasis7/blob/main/doc/product/agents-world-simulation/self-supplied-model-connection.prd.md">BYOK 合同</a>。</p>
         <p>不要把裸 <code>run-viewer-web.sh</code> 当作本地真实 provider-backed gameplay 启动方式；它只属于下方 Viewer/debug 闭环。</p>
 

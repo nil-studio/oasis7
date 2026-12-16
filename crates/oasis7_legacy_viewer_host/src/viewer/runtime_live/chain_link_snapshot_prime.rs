@@ -20,24 +20,32 @@ impl ViewerRuntimeLiveServer {
                 .apply_chain_linked_runtime_update(prepared, &mut silent_session)?
                 .advanced);
         }
-        let Some(_chain_status_bind) = self
-            .config
-            .chain_status_bind
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-        else {
-            return Ok(false);
-        };
+        #[cfg(not(test))]
+        {
+            Ok(false)
+        }
+        #[cfg(test)]
+        {
+            let Some(_chain_status_bind) = self
+                .config
+                .chain_status_bind
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+            else {
+                return Ok(false);
+            };
 
-        let Some(prepared) = request_observer_update(&self.chain_observer_loader, &self.config)?
-        else {
-            return Ok(false);
-        };
-        self.clear_chain_sync_failure_feedback();
-        let mut silent_session = RuntimeLiveSession::new_with_playing(false);
-        let dispatch = self.apply_chain_linked_runtime_update(prepared, &mut silent_session)?;
-        Ok(dispatch.advanced)
+            let Some(prepared) =
+                request_observer_update(&self.chain_observer_loader, &self.config)?
+            else {
+                return Ok(false);
+            };
+            self.clear_chain_sync_failure_feedback();
+            let mut silent_session = RuntimeLiveSession::new_with_playing(false);
+            let dispatch = self.apply_chain_linked_runtime_update(prepared, &mut silent_session)?;
+            Ok(dispatch.advanced)
+        }
     }
 
     /// Prime the first chain-linked projection without holding the shared
@@ -70,7 +78,9 @@ impl ViewerRuntimeLiveServer {
                 let view = view.clone();
                 let prepared = PreparedChainLinkedRuntimeUpdate {
                     committed_height: view.version().commit.position,
+                    #[cfg(test)]
                     source: (None, None),
+                    #[cfg(test)]
                     source_epoch: 0,
                     world: oasis7_runtime_host::world::new_with_state(
                         view.projection().state.clone(),
@@ -138,31 +148,39 @@ impl ViewerRuntimeLiveServer {
             }
             return Ok(advanced);
         }
-        let (loader, config) = {
-            let server = lock_shared_server(shared)?;
-            (server.chain_observer_loader.clone(), server.config.clone())
-        };
-        let chain_status_bind = {
-            let server = lock_shared_server(shared)?;
-            server
-                .config
-                .chain_status_bind
-                .as_deref()
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(str::to_string)
-        };
-        let Some(_chain_status_bind) = chain_status_bind else {
-            return Ok(false);
-        };
+        #[cfg(not(test))]
+        {
+            Ok(false)
+        }
+        #[cfg(test)]
+        {
+            let (loader, config) = {
+                let server = lock_shared_server(shared)?;
+                (server.chain_observer_loader.clone(), server.config.clone())
+            };
+            let chain_status_bind = {
+                let server = lock_shared_server(shared)?;
+                server
+                    .config
+                    .chain_status_bind
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_string)
+            };
+            let Some(_chain_status_bind) = chain_status_bind else {
+                return Ok(false);
+            };
 
-        let Some(prepared) = request_observer_update(&loader, &config)? else {
-            return Ok(false);
-        };
-        let mut server = lock_shared_server(shared)?;
-        server.clear_chain_sync_failure_feedback();
-        let mut silent_session = RuntimeLiveSession::new_with_playing(false);
-        let dispatch = server.apply_chain_linked_runtime_update(prepared, &mut silent_session)?;
-        Ok(dispatch.advanced)
+            let Some(prepared) = request_observer_update(&loader, &config)? else {
+                return Ok(false);
+            };
+            let mut server = lock_shared_server(shared)?;
+            server.clear_chain_sync_failure_feedback();
+            let mut silent_session = RuntimeLiveSession::new_with_playing(false);
+            let dispatch =
+                server.apply_chain_linked_runtime_update(prepared, &mut silent_session)?;
+            Ok(dispatch.advanced)
+        }
     }
 }

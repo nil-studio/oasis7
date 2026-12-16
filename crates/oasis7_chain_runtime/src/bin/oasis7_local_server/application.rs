@@ -1,4 +1,3 @@
-use std::net::ToSocketAddrs;
 use std::path::PathBuf;
 use std::process;
 use std::thread;
@@ -19,7 +18,7 @@ const DEFAULT_SCENARIO_LABEL: &str = "formal_release_default";
 const DEFAULT_BIND: &str = "127.0.0.1:5023";
 const DEFAULT_WEB_BIND: &str = "127.0.0.1:5011";
 const DEFAULT_DEPLOYMENT_MODE: &str = "trusted_local_only";
-const REMOVAL_HINT: &str = "embedded node flags were removed from oasis7_local_server; use oasis7_chain_runtime (normally launched by oasis7_game_launcher)";
+const REMOVAL_HINT: &str = "embedded node flags were removed from oasis7_local_server; use oasis7_chain_runtime separately for node operations";
 const RUNTIME_ALIAS_REMOVAL_HINT: &str = "`--runtime-world` was removed; oasis7_local_server is runtime/world only, start without this flag";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,9 +30,6 @@ struct CliOptions {
     game_api_read: bool,
     llm_mode: bool,
     deployment_mode: String,
-    chain_status_bind: Option<String>,
-    chain_execution_world_dir: Option<PathBuf>,
-    chain_submit_bind: Option<String>,
     chain_link_policy: ChainLinkPolicy,
     auto_play: bool,
     allow_debug_scenario: bool,
@@ -70,9 +66,6 @@ impl Default for CliOptions {
             game_api_read: false,
             llm_mode: true,
             deployment_mode: DEFAULT_DEPLOYMENT_MODE.to_string(),
-            chain_status_bind: None,
-            chain_execution_world_dir: None,
-            chain_submit_bind: None,
             chain_link_policy: ChainLinkPolicy::Enforcing,
             auto_play: true,
             allow_debug_scenario: false,
@@ -128,8 +121,6 @@ fn run_viewer(options: CliOptions) -> Result<(), String> {
         web_bind_addr = ?options.web_bind_addr,
         llm_mode = options.llm_mode,
         deployment_mode = %options.deployment_mode,
-        chain_status_bind = ?options.chain_status_bind,
-        chain_submit_bind = ?options.chain_submit_bind,
         chain_link_policy = %options.chain_link_policy.as_str(),
         auto_play = options.auto_play,
         allow_debug_scenario = options.allow_debug_scenario,
@@ -236,21 +227,6 @@ fn initialize_viewer_server(options: &CliOptions) -> Result<ViewerRuntimeLiveSer
     } else {
         config
     };
-    let config = if let Some(path) = options.chain_execution_world_dir.as_ref() {
-        config.with_chain_execution_world_dir(path.clone())
-    } else {
-        config
-    };
-    let config = if let Some(chain_status_bind) = options.chain_status_bind.as_ref() {
-        config.with_chain_status_bind(chain_status_bind.clone())
-    } else {
-        config
-    };
-    let config = if let Some(chain_submit_bind) = options.chain_submit_bind.as_ref() {
-        config.with_chain_submit_bind(chain_submit_bind.clone())
-    } else {
-        config
-    };
     let service = oasis7_world_service::client::WorldServiceClientConfig::from_env()?;
     if options.launcher_bridge {
         launcher_client::validate_endpoint(
@@ -259,11 +235,10 @@ fn initialize_viewer_server(options: &CliOptions) -> Result<ViewerRuntimeLiveSer
     }
     let mut config = world_service_bootstrap::configure(
         config,
-        options.allow_debug_scenario && options.chain_status_bind.is_none(),
+        options.allow_debug_scenario,
         service,
         oasis7_world_service::client::WorldServiceAgentSignerConfig::from_env()?,
     )?;
-    validate_execution_world_boundary(options, config.world_service.is_some())?;
     if config.world_service.is_some() && options.debug_scenario.is_some() {
         return Err("seeded debug scenarios require isolated offline mode".into());
     }
@@ -314,28 +289,6 @@ fn initialize_viewer_server(options: &CliOptions) -> Result<ViewerRuntimeLiveSer
 #[path = "launcher_client.rs"]
 mod launcher_client;
 
-// Service connections never acquire authority from an operator's node directory.
-// The explicit checkpoint requirement belongs only to the legacy local observer lane.
-fn validate_execution_world_boundary(
-    options: &CliOptions,
-    service_connected: bool,
-) -> Result<(), String> {
-    if service_connected && options.chain_execution_world_dir.is_some() {
-        return Err(
-            "world service cannot be combined with a local execution world directory".into(),
-        );
-    }
-    if !service_connected
-        && options.chain_status_bind.is_some()
-        && options.chain_execution_world_dir.is_none()
-    {
-        return Err(
-            "--chain-status-bind requires operator-configured --chain-execution-world-dir".into(),
-        );
-    }
-    Ok(())
-}
-
 fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<CliOptions, String> {
     let mut options = CliOptions::default();
     let mut iter = args.peekable();
@@ -381,20 +334,6 @@ fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<CliOptions, 
             "--deployment-mode" => {
                 let raw = parse_required_value(&mut iter, "--deployment-mode")?;
                 options.deployment_mode = parse_deployment_mode(raw.as_str())?.to_string();
-            }
-            "--chain-execution-world-dir" => {
-                options.chain_execution_world_dir = Some(PathBuf::from(parse_required_value(
-                    &mut iter,
-                    "--chain-execution-world-dir",
-                )?));
-            }
-            "--chain-status-bind" => {
-                options.chain_status_bind =
-                    Some(parse_required_value(&mut iter, "--chain-status-bind")?);
-            }
-            "--chain-submit-bind" => {
-                options.chain_submit_bind =
-                    Some(parse_required_value(&mut iter, "--chain-submit-bind")?);
             }
             "--chain-link-policy" => {
                 let raw = parse_required_value(&mut iter, "--chain-link-policy")?;
@@ -470,15 +409,6 @@ fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<CliOptions, 
     }
     if let Some(web_bind_addr) = options.web_bind_addr.as_deref() {
         parse_socket_addr(web_bind_addr, "--web-bind")?;
-    }
-    if let Some(chain_status_bind) = options.chain_status_bind.as_deref() {
-        parse_resolvable_socket_addr(chain_status_bind, "--chain-status-bind")?;
-    }
-    if let Some(chain_submit_bind) = options.chain_submit_bind.as_deref() {
-        parse_resolvable_socket_addr(chain_submit_bind, "--chain-submit-bind")?;
-        if options.chain_status_bind.is_none() {
-            return Err("--chain-submit-bind requires --chain-status-bind; submit-only mode would not enable chain-linked gameplay".to_string());
-        }
     }
     let _ = parse_deployment_mode(options.deployment_mode.as_str())?;
     validate_generated_world_options(&options)?;
@@ -588,19 +518,6 @@ fn parse_socket_addr(raw: &str, label: &str) -> Result<std::net::SocketAddr, Str
         .map_err(|_| format!("{label} must be in <host:port> format"))
 }
 
-fn parse_resolvable_socket_addr(raw: &str, label: &str) -> Result<(), String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return Err(format!("{label} must be in <host:port> format"));
-    }
-    trimmed
-        .to_socket_addrs()
-        .map_err(|_| format!("{label} must be in resolvable <host:port> format"))?
-        .next()
-        .ok_or_else(|| format!("{label} resolved to no addresses"))?;
-    Ok(())
-}
-
 fn parse_world_scenario(raw: &str) -> Result<WorldScenario, String> {
     let normalized = raw.trim();
     if normalized.is_empty() {
@@ -618,7 +535,7 @@ fn print_help(command: &str) {
     let offline_help = if ViewerRuntimeLiveServerConfig::HOSTED_ONLY {
         "ECS hosted Viewer requires authenticated World Service. Offline diagnostics and local worlds are unavailable."
     } else {
-        "Isolated offline diagnostics require --allow-debug-scenario without --chain-status-bind."
+        "Isolated offline diagnostics require --allow-debug-scenario."
     };
     println!(
         "Usage: {command} [scenario] [options]\n\n\
@@ -631,9 +548,6 @@ Options:\n\
   --game-api-read           enable loopback signed Game API reads (requires World Service)\n\
   --llm                     enable llm mode (default; required for gameplay)\n\
   --no-llm                  disable llm mode (observer/debug only; gameplay blocked)\n\
-  --chain-execution-world-dir <path> operator-owned local observer checkpoint root; unavailable with world service\n\
-  --chain-status-bind <addr> legacy operator association; authenticated world service is required (no node-directory fallback)\n\
-  --chain-submit-bind <addr> legacy endpoint setting; formal mutations use the authenticated world service\n\
   --chain-link-policy <mode> chain sync policy: enforcing|shadow (default: enforcing)\n\
   --deployment-mode <mode>  trusted_local_only|hosted_public_join (default: {DEFAULT_DEPLOYMENT_MODE})\n\
   --auto-play               display synchronized service progress automatically (offline debug may advance locally)\n\
@@ -654,7 +568,7 @@ Agent writes additionally require both OASIS7_WORLD_SERVICE_AGENT_PRIVATE_KEY\n\
 {offline_help}\n\n\
 Removed:\n\
   --release-config, --runtime-world, all --node-*, --topology, --triad-*, --reward-runtime-*, --no-node, --viewer-no-consensus-gate\n\
-  -> use oasis7_chain_runtime (usually managed by oasis7_game_launcher)"
+  -> use oasis7_chain_runtime separately for node operations"
     );
 }
 
@@ -680,8 +594,6 @@ mod tests {
         assert_eq!(options.web_bind_addr.as_deref(), Some(DEFAULT_WEB_BIND));
         assert!(options.llm_mode);
         assert_eq!(options.deployment_mode, DEFAULT_DEPLOYMENT_MODE);
-        assert_eq!(options.chain_status_bind, None);
-        assert_eq!(options.chain_submit_bind, None);
         assert_eq!(options.chain_link_policy, ChainLinkPolicy::Enforcing);
         assert_eq!(
             options.major_world_event_visibility,
@@ -704,12 +616,6 @@ mod tests {
                 "--web-bind",
                 "127.0.0.1:6300",
                 "--llm",
-                "--chain-execution-world-dir",
-                "output/test-observer-root",
-                "--chain-status-bind",
-                "127.0.0.1:7123",
-                "--chain-submit-bind",
-                "127.0.0.1:7124",
                 "--chain-link-policy",
                 "shadow",
                 "--auto-play",
@@ -733,8 +639,6 @@ mod tests {
         assert_eq!(options.web_bind_addr.as_deref(), Some("127.0.0.1:6300"));
         assert!(options.llm_mode);
         assert_eq!(options.deployment_mode, "hosted_public_join");
-        assert_eq!(options.chain_status_bind.as_deref(), Some("127.0.0.1:7123"));
-        assert_eq!(options.chain_submit_bind.as_deref(), Some("127.0.0.1:7124"));
         assert_eq!(options.chain_link_policy, ChainLinkPolicy::Shadow);
         assert!(options.auto_play);
         assert!(options.allow_debug_scenario);
@@ -886,60 +790,16 @@ mod tests {
     }
 
     #[test]
-    fn parse_options_rejects_invalid_chain_submit_bind() {
-        let err = parse_options(["--chain-submit-bind", "bad-bind"].into_iter())
-            .expect_err("invalid submit bind");
-        assert!(err.contains("--chain-submit-bind"));
-    }
-
-    #[test]
-    fn parse_options_rejects_submit_bind_without_status_bind() {
-        let err = parse_options(["--chain-submit-bind", "127.0.0.1:7124"].into_iter())
-            .expect_err("submit bind requires status bind");
-        assert!(err.contains("--chain-status-bind"));
-    }
-
-    #[test]
-    fn parse_options_accepts_resolvable_submit_hostname() {
-        let options = parse_options(
-            [
-                "--chain-execution-world-dir",
-                "output/test-observer-root",
-                "--chain-status-bind",
-                "127.0.0.1:7123",
-                "--chain-submit-bind",
-                "localhost:7124",
-            ]
-            .into_iter(),
-        )
-        .expect("resolvable hostname submit bind");
-        assert_eq!(options.chain_submit_bind.as_deref(), Some("localhost:7124"));
-    }
-
-    #[test]
-    fn service_connection_requires_no_local_execution_directory() {
-        let mut options =
-            parse_options(["--chain-status-bind", "localhost:7123"].into_iter()).unwrap();
-        assert!(validate_execution_world_boundary(&options, true).is_ok());
-        assert!(validate_execution_world_boundary(&options, false).is_err());
-        options.chain_execution_world_dir = Some("output/test-observer-root".into());
-        assert!(validate_execution_world_boundary(&options, false).is_ok());
-        assert!(validate_execution_world_boundary(&options, true).is_err());
-    }
-
-    #[test]
-    fn parse_options_accepts_resolvable_status_hostname() {
-        let options = parse_options(
-            [
-                "--chain-execution-world-dir",
-                "output/test-observer-root",
-                "--chain-status-bind",
-                "localhost:7123",
-            ]
-            .into_iter(),
-        )
-        .expect("resolvable hostname status bind");
-        assert_eq!(options.chain_status_bind.as_deref(), Some("localhost:7123"));
+    fn parse_options_rejects_retired_node_sources_even_offline() {
+        for flag in [
+            "--chain-submit-bind",
+            "--chain-status-bind",
+            "--chain-execution-world-dir",
+        ] {
+            let err = parse_options(["--allow-debug-scenario", flag, "127.0.0.1:7123"].into_iter())
+                .expect_err("node source must not be accepted");
+            assert!(err.contains(flag));
+        }
     }
 
     #[test]

@@ -45,7 +45,7 @@ synthetic lane only; the launcher default remains `unknown`, and hosted/public r
 inherit this value without their own authority decision.
 
 - `oasis7_local_server --profile=viewer` 当前默认走 runtime/world 链路。
-- `oasis7_local_server --profile=viewer` 负责 Viewer live server 与可选 Web bridge，不内嵌 node、consensus、reward runtime、topology 或 execution-world persistence，也不提供 `--tick-ms` 作为外部推进时钟。它仍可通过 `--chain-status-bind` 观察 committed world，并在配置 status bind 时通过 `--chain-submit-bind` 提交 chain-linked action；这些是 client endpoints，不授予 node ownership。Viewer event delivery 不能等同于 node/consensus tick。
+- `oasis7_local_server --profile=viewer` 负责 Viewer live server 与可选 Web bridge，不内嵌 node、consensus、reward runtime、topology 或 execution-world persistence，也不提供 `--tick-ms` 作为外部推进时钟。在线读写经认证 World Service，不能用 Viewer 事件推送次数推断共识进度。
 - 正式 gameplay 要求已配置且可连通的 LLM provider。
 - 若显式改用 `--no-llm`，则该链路只可用于 observer/debug，不计入正式 gameplay 证据。
 
@@ -426,8 +426,8 @@ Trace refs: O7-REQ-14ddd9ba-2d94-48e8-b2e4-0dbae26ddc36；O7-REQ-a82f1ee8-9d70-4
 ### 进程与 Launcher 边界
 
 - `oasis7_local_server --profile=viewer` 不启动或拥有 chain node、consensus gate、reward runtime、topology 或 execution-world directory。
-- 独立 `oasis7_local_server --profile=viewer --chain-status-bind <addr>` 必须同时传 `--chain-execution-world-dir <local-path>`；目录由受信 writer 管理。
-- chain-linked formal/local evidence 使用 Launcher 管理的 `oasis7_chain_runtime`；Viewer 的 `--chain-status-bind` / `--chain-submit-bind` 只承担 client linkage。
+- 在线 Viewer 需要认证 World Service 的端点、世界身份和读配置。节点目录、状态和提交地址不再是 Viewer 的输入。
+- Game Launcher 对已预置世界管理独立本地服务；连接外部服务时只启动 Viewer。离线诊断须显式指定 `--allow-debug-scenario`，不作为线上验收证据。
 - 退役的 embedded-node flags 必须失败并引导到 `oasis7_chain_runtime` / `oasis7_game_launcher`；编排、stale-world 与恢复合同见 `../launcher/game-client-launcher-runtime-session-continuity.prd.md`。
 - `--no-llm` 仍只可作为 observer/debug，不是 formal gameplay evidence。
 

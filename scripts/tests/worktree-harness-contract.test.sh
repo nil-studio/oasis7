@@ -8,6 +8,7 @@ TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
 STATE_FILE="$TMP_DIR/state.json"
+printf '%s\n' '{"chain_status_bind":"127.0.0.1:43003"}' >"$STATE_FILE"
 wh_state_write "$STATE_FILE" '{"status":"booting"}'
 wh_state_phase "$STATE_FILE" waiting_metadata "waiting for metadata" "$(wh_clock_ms)"
 wh_state_progress "$STATE_FILE" "poll 1" 1
@@ -653,6 +654,10 @@ payload = json.loads(pathlib.Path(sys.argv[1]).read_text())
 local_reservation = json.loads(pathlib.Path(sys.argv[2]).read_text())
 registry = json.loads(pathlib.Path(sys.argv[3]).read_text())
 token = payload["reservation_token"]
+expected_ports = {"viewer_port", "web_bind", "live_bind"}
+assert set(local_reservation["ports"]) == expected_ports, local_reservation
+assert registry["reservations"][token]["ports"] == local_reservation["ports"], registry
+assert "chain_status_bind" not in payload, payload
 assert local_reservation["owner_identity"], local_reservation
 assert registry["reservations"][token]["owner_identity"] == local_reservation["owner_identity"], registry
 if pathlib.Path("/proc/self/stat").exists():
@@ -668,6 +673,35 @@ print(json.loads(pathlib.Path(sys.argv[1]).read_text())["reservation_token"])
 PY
 )"
 wh_release_ports_reservation "$IDENTITY_FRESH_ROOT" "$identity_fresh_token" "$IDENTITY_FRESH_COMMON_DIR"
+
+
+# An occupied former fourth port must not move the real three-port allocation.
+python3 - "$ROOT_DIR" "$IDENTITY_FRESH_ROOT" "$IDENTITY_FRESH_COMMON_DIR" "$identity_fresh_ports_json" <<'PY'
+import errno
+import json
+import os
+import pathlib
+import socket
+import subprocess
+import sys
+
+root, harness_root, git_common_dir, first_json = sys.argv[1:]
+first = json.loads(pathlib.Path(first_json).read_text())
+with socket.socket() as retired_port:
+    retired_port.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        retired_port.bind(("127.0.0.1", first["viewer_port"] + 3))
+        retired_port.listen()
+    except OSError as error:
+        if error.errno != errno.EADDRINUSE:
+            raise
+    result = subprocess.check_output([
+        "bash", "-c", 'source "$1/scripts/worktree-harness-lib.sh"; shift; wh_resolve_ports_json "$@"',
+        "harness-port-test", root, harness_root, str(os.getpid()),
+        "/tmp/oasis7-port-identity-fresh", git_common_dir,
+    ])
+    assert json.loads(result)["viewer_port"] == first["viewer_port"], result
+PY
 
 IDENTITY_RECLAIM_ROOT="$TMP_DIR/identity-reclaim"
 IDENTITY_RECLAIM_COMMON_DIR="$TMP_DIR/identity-reclaim-registry"
@@ -849,7 +883,6 @@ registry = {
                 "viewer_port": base,
                 "web_bind": f"127.0.0.1:{base + 1}",
                 "live_bind": f"127.0.0.1:{base + 2}",
-                "chain_status_bind": f"127.0.0.1:{base + 3}",
             },
         }
     },
@@ -970,6 +1003,7 @@ import json
 import sys
 
 state = json.load(open(sys.argv[1], encoding="utf-8"))
+assert "chain_status_bind" not in state, state
 assert state["phase"] == "waiting_metadata", state
 assert state["progress"]["phase"] == "waiting_metadata", state
 assert state["progress"]["message"] == "poll 1", state

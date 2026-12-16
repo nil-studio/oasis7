@@ -38,7 +38,6 @@ impl ViewerRuntimeLiveServerConfig {
             hosted_public_join_mode: false,
             chain_status_bind: None,
             chain_execution_world_dir: None,
-            chain_submit_bind: None,
             world_service: None,
             world_service_agent_signer: None,
             chain_link_policy: ChainLinkPolicy::Enforcing,
@@ -70,7 +69,6 @@ impl ViewerRuntimeLiveServerConfig {
             hosted_public_join_mode: false,
             chain_status_bind: None,
             chain_execution_world_dir: None,
-            chain_submit_bind: None,
             world_service: None,
             world_service_agent_signer: None,
             chain_link_policy: ChainLinkPolicy::Enforcing,
@@ -166,11 +164,6 @@ impl ViewerRuntimeLiveServerConfig {
 
     pub fn with_chain_status_bind(mut self, addr: impl Into<String>) -> Self {
         self.chain_status_bind = Some(addr.into());
-        self
-    }
-
-    pub fn with_chain_submit_bind(mut self, addr: impl Into<String>) -> Self {
-        self.chain_submit_bind = Some(addr.into());
         self
     }
 

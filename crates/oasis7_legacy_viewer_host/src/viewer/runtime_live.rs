@@ -17,10 +17,12 @@ use super::protocol::{
     viewer_protocol_supports_revoke_social_fact_quote,
 };
 use crate::geometry::GeoPos;
+#[cfg(test)]
+use crate::runtime::ReleaseSecurityPolicy;
 use crate::runtime::{
     Action as RuntimeAction, DomainEvent as RuntimeDomainEvent, Journal as RuntimeJournal,
-    ReleaseSecurityPolicy, Snapshot as RuntimeSnapshot, World as RuntimeWorld,
-    WorldError as RuntimeWorldError, WorldEventBody as RuntimeWorldEventBody, blake3_hex,
+    Snapshot as RuntimeSnapshot, World as RuntimeWorld, WorldError as RuntimeWorldError,
+    WorldEventBody as RuntimeWorldEventBody, blake3_hex,
 };
 use crate::simulator::{PlayerGameplayRecentFeedback, RunnerMetrics, WorldEvent, WorldSnapshot};
 use oasis7_agent_api::world_action::ResourceKind;
@@ -32,10 +34,13 @@ use oasis7_simulator::{
     SNAPSHOT_VERSION, WorldConfig, WorldModel, WorldScenario,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::io::{BufReader, Read, Write};
+#[cfg(test)]
+use std::io::Read;
+use std::io::{BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 #[cfg(test)]
 use std::path::Path;
+#[cfg(test)]
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
@@ -214,6 +219,7 @@ pub struct ViewerRuntimeLiveServer {
         oasis7_client_api::world_service::RequestCorrelation,
         crate::world_service::wire::WorldServicePayloadV1,
     )>,
+    #[cfg(test)]
     chain_observer_loader: Arc<Mutex<chain_link::ObserverLoader>>,
     last_chain_observer_identity: Option<(u64, u64, u64, String)>,
     confirmed_player_gameplay_progress_time: Option<u64>,
@@ -454,6 +460,7 @@ impl ViewerRuntimeLiveServer {
             prepared_gameplay_lookup: None,
             prepared_world_service_submission: None,
             pending_world_service_gameplay: Vec::new(),
+            #[cfg(test)]
             chain_observer_loader: Arc::new(Mutex::new(chain_link::ObserverLoader::default())),
             last_chain_observer_identity: None,
             confirmed_player_gameplay_progress_time: None,
