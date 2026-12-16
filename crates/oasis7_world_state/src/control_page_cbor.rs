@@ -732,6 +732,7 @@ pub use queue::*;
 // Bounded original DATA reader, no execution authority.
 #[path = "action_reader/mod.rs"]
 mod action_reader;
+pub use action_reader::BootstrapFieldV1;
 
 #[cfg(test)]
 #[path = "action_reader/cross_crate_pilot.rs"]

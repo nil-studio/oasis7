@@ -620,3 +620,73 @@ fn mixed_reserved_input_keeps_host_probe_and_collection_order() {
         "reserved replicated execution input identity is malformed",
     );
 }
+
+#[test]
+fn paid_bootstrap_keeps_only_authorities_after_both_roots_validate() {
+    use super::super::{
+        paid_bootstrap::decode,
+        provider_bootstrap::decode_provider_backed_bootstrap_execution_input as legacy,
+    };
+    use oasis7_proto::{
+        budgeted_cbor::DecodeError,
+        memory_budget::{MemoryBudget, MemoryClass},
+    };
+    use oasis7_wasm_abi::{CanonicalCborWorkV1, encode_canonical_cbor};
+    let dir = temp_dir("paid-bootstrap-roots");
+    let fixture = provider_bootstrap_fixture(&dir.join("world"));
+    let maximum = 32 << 20;
+    let pool = MemoryBudget::new(maximum, 0).unwrap();
+    let mut work = CanonicalCborWorkV1 {
+        visits_remaining: 100_000_000,
+        bytes_remaining: 1 << 30,
+        max_depth: 64,
+        max_map_keys: 4096,
+        max_key_bytes: 4096,
+    };
+    let envelope = |payload| {
+        NodeReplicatedExecutionInputV1::new(
+            PROVIDER_BACKED_BOOTSTRAP_EXECUTION_INPUT_KIND,
+            2,
+            payload,
+        )
+    };
+    let reserve = |input: &NodeReplicatedExecutionInputV1| {
+        let bytes = encode_canonical_cbor(input).unwrap();
+        pool.reserve(bytes.capacity(), MemoryClass::Ordinary)
+            .unwrap()
+            .retain(bytes)
+    };
+    let input = envelope(encode_canonical_cbor(&[fixture]).unwrap());
+    let expected = legacy(&input).unwrap();
+    let raw = reserve(&input);
+    let before = pool.used();
+    let foreign = MemoryBudget::new(maximum, 0).unwrap();
+    assert!(matches!(
+        decode(&raw, 2, &foreign, &mut work, &mut || false, maximum),
+        Err(DecodeError::Memory)
+    ));
+    assert_eq!(foreign.used(), 0);
+    assert!(matches!(
+        decode(&raw, 3, &pool, &mut work, &mut || false, maximum),
+        Err(DecodeError::Invalid)
+    ));
+    assert_eq!(pool.used(), before);
+    for payload in [vec![0x80], vec![0x81, 0xa0]] {
+        let bad = reserve(&envelope(payload));
+        let visits = work.visits_remaining;
+        assert!(matches!(
+            decode(&bad, 2, &pool, &mut work, &mut || false, maximum),
+            Err(DecodeError::Invalid)
+        ));
+        assert!(work.visits_remaining < visits);
+        drop(bad);
+        assert_eq!(pool.used(), before);
+    }
+    let paid = decode(&raw, 2, &pool, &mut work, &mut || false, maximum).unwrap();
+    assert_eq!(paid.value(), &expected);
+    assert_eq!(pool.used(), before + paid.reserved_bytes());
+    drop(raw);
+    assert_eq!(pool.used(), paid.reserved_bytes());
+    drop(paid);
+    assert_eq!(pool.used(), 0);
+}
