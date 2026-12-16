@@ -38,7 +38,7 @@ else:
 ROLLING_CORPUS_SCHEMA_VERSION = 1
 REPLAY_INPUT_SCHEMA_VERSION = 1
 FROZEN_BASELINE_SCHEMA_VERSION = 1
-FROZEN_SEMANTIC_BASELINE_PATH = Path(__file__).resolve().with_name("frozen_semantic_baseline.json")
+FROZEN_SEMANTIC_BASELINE_PATH = Path(__file__).resolve().with_name("curated_corpus.json")
 _GIT_SHA_FIELDS = ("base_sha", "head_sha")
 
 
@@ -254,11 +254,16 @@ def _commit_exists(repo_root: Path, ref: str) -> bool:
 
 
 def load_frozen_semantic_baseline(path: Path | None = None) -> dict[str, Any]:
-    """Load the frozen semantic baseline obligation snapshot JSON."""
+    """Load the frozen semantic baseline obligation snapshot JSON (standalone or embedded in curated_corpus.json)."""
     eff_path = Path(path) if path is not None else FROZEN_SEMANTIC_BASELINE_PATH
     if eff_path.is_symlink() or not eff_path.is_file():
         raise FileNotFoundError(f"missing frozen semantic baseline snapshot: {eff_path}")
-    doc = json.loads(eff_path.read_text(encoding="utf-8"))
+    raw_doc = json.loads(eff_path.read_text(encoding="utf-8"))
+    doc = (
+        raw_doc["frozen_semantic_baseline"]
+        if isinstance(raw_doc, dict) and isinstance(raw_doc.get("frozen_semantic_baseline"), dict)
+        else raw_doc
+    )
     if (
         not isinstance(doc, dict)
         or doc.get("schema_version") != FROZEN_BASELINE_SCHEMA_VERSION
