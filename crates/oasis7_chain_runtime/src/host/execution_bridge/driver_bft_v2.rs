@@ -25,9 +25,6 @@ use oasis7_runtime::{
     World as RuntimeWorld, blake3_hex,
 };
 use oasis7_wasm_executor::{WasmExecutor, WasmExecutorConfig};
-use oasis7_world_service::consensus_action_payload::{
-    ConsensusActionPayloadBody, decode_consensus_action_payload_envelope,
-};
 use serde::Serialize;
 
 #[path = "driver_bft_v2_execution.rs"]
@@ -336,7 +333,6 @@ impl NodeRuntimeExecutionDriver {
             validate_set_change_actions_have_registry_v2(&admission_parent, &decoded)?;
             let (transition, transition_ref) = transition_metadata_for_schedule(
                 &state.cursor_schedule,
-                &admission_context.committed_actions,
                 has_set_change_action,
                 None,
             )?;
@@ -758,31 +754,6 @@ fn decode_actions_v2(bytes: &[u8]) -> Result<Vec<NodeConsensusAction>, String> {
     }
     super::action_root(actions.as_slice())?;
     Ok(actions)
-}
-
-fn governance_action_digest(actions: &[NodeConsensusAction]) -> Result<String, String> {
-    let mut governance_actions = Vec::new();
-    for action in actions {
-        let envelope = decode_consensus_action_payload_envelope(action.payload_cbor.as_slice())
-            .map_err(|error| format!("decode governance action digest input: {error}"))?;
-        let is_validator_admission = matches!(
-            envelope.body,
-            ConsensusActionPayloadBody::RuntimeAction {
-                action: oasis7_runtime::Action::SubmitGovernanceValidatorAdmission { .. }
-                    | oasis7_runtime::Action::ApproveGovernanceValidatorAdmission { .. }
-                    | oasis7_runtime::Action::ActivateGovernanceValidatorAdmission { .. }
-                    | oasis7_runtime::Action::RevokeGovernanceValidatorAdmission { .. }
-                    | oasis7_runtime::Action::RotateGovernanceValidatorFinalityKeyV1 { .. }
-                    | oasis7_runtime::Action::RotateGovernanceBootstrapFinalityKeyV1 { .. }
-            }
-        );
-        if is_validator_admission {
-            governance_actions.push(action);
-        }
-    }
-    let bytes = serde_cbor::to_vec(&("oasis7.bft.v2.governance-actions", governance_actions))
-        .map_err(|error| format!("encode BFT V2 governance action digest: {error}"))?;
-    Ok(blake3_hex(bytes.as_slice()))
 }
 
 fn validate_parent_governance_actions(
