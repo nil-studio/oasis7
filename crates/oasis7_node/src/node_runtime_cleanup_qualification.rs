@@ -1,0 +1,188 @@
+//! Dark #8337. Qualify a borrowed original without issuing a queue permit.
+use super::{
+    CanonicalCborAllocator, CanonicalCborWorkV1, DecodeError, MemoryReservation, NodeRuntime,
+    RefCell, ReservedValue, Work, WorkError,
+};
+use oasis7_client_api::{
+    consensus_action_wire::{ConsensusActionPayloadBody, decode_paid_cleanup_consensus_payload_v1},
+    world_service::ServiceAuthorityWorkErrorV1,
+};
+
+#[derive(Debug)]
+enum Refusal {
+    Decode(DecodeError),
+    Owner(ServiceAuthorityWorkErrorV1<MemoryReservation>),
+    Work(WorkError),
+    MissingHook,
+    Poisoned,
+    Profile,
+}
+
+impl NodeRuntime {
+    fn qualify_paid_cleanup_v2(
+        &self,
+        raw: &ReservedValue<Vec<u8>>,
+        work: &mut CanonicalCborWorkV1,
+        cancelled: &mut dyn FnMut() -> bool,
+    ) -> Result<(), Refusal> {
+        let typed = decode_paid_cleanup_consensus_payload_v1(
+            raw,
+            &self.memory_budget,
+            work,
+            cancelled,
+            self.config.max_consensus_action_payload_bytes,
+        )
+        .map_err(Refusal::Decode)?;
+        let ConsensusActionPayloadBody::WorldCleanupV2 { request } = &typed.value().body else {
+            return Err(Refusal::Decode(DecodeError::Invalid));
+        };
+        let source = Work {
+            memory: &self.memory_budget,
+            counters: RefCell::new(work),
+            cancelled: RefCell::new(cancelled),
+        };
+        request
+            .verify_owner_signature_with_work_v1(&source)
+            .map_err(Refusal::Owner)?;
+        source.charge_work(1, 0).map_err(Refusal::Work)?;
+        // The legacy hook owns its internal costs. Drop its guard and any
+        // dynamic diagnostic before calling back into the cancellation source.
+        let accepted = self
+            .execution_hook
+            .as_ref()
+            .ok_or(Refusal::MissingHook)?
+            .lock()
+            .map_err(|_| Refusal::Poisoned)?
+            .validate_cleanup_v2_action_payload(request)
+            .is_ok();
+        source.charge_work(0, 0).map_err(Refusal::Work)?;
+        if !accepted {
+            return Err(Refusal::Profile);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        NodeConfig, NodeExecutionCommitContext, NodeExecutionCommitResult, NodeExecutionHook,
+        NodeRole,
+    };
+    use oasis7_client_api::{
+        consensus_action_wire::CleanupPayloadEnvelopeV1,
+        world_service::task_cleanup_v2::TaskCleanupSubmitV2,
+    };
+    use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    struct Hook(Arc<AtomicUsize>, bool);
+    impl NodeExecutionHook for Hook {
+        fn validate_cleanup_v2_action_payload(
+            &self,
+            request: &TaskCleanupSubmitV2,
+        ) -> Result<(), String> {
+            assert_eq!(request.api_revision, 2);
+            self.0.fetch_add(1, Ordering::SeqCst);
+            if self.1 {
+                Ok(())
+            } else {
+                Err("profile refused".into())
+            }
+        }
+        fn on_commit(
+            &mut self,
+            _: NodeExecutionCommitContext,
+        ) -> Result<NodeExecutionCommitResult, String> {
+            panic!("qualification must not commit")
+        }
+    }
+    fn original(pool: &MemoryBudget, corrupt: bool) -> ReservedValue<Vec<u8>> {
+        let mut request = crate::node_runtime_core::cleanup_v2_tests::request();
+        if corrupt {
+            request.original.signature_hex = "00".repeat(64);
+        }
+        let envelope = CleanupPayloadEnvelopeV1 {
+            version: 1,
+            gameplay_submission_origin: None,
+            auth: None,
+            body: ConsensusActionPayloadBody::WorldCleanupV2 { request },
+        };
+        let bytes = oasis7_wasm_abi::encode_canonical_cbor(&envelope).unwrap();
+        pool.reserve(bytes.capacity(), MemoryClass::Ordinary)
+            .unwrap()
+            .retain(bytes)
+    }
+    fn allowance() -> CanonicalCborWorkV1 {
+        CanonicalCborWorkV1 {
+            visits_remaining: 1_000_000,
+            bytes_remaining: 16 << 20,
+            max_depth: 64,
+            max_map_keys: 256,
+            max_key_bytes: 4096,
+        }
+    }
+    #[test]
+    fn cleanup_requires_owner_then_profile_and_never_enqueues() {
+        let runtime =
+            NodeRuntime::new(NodeConfig::new("node", "world", NodeRole::Observer).unwrap());
+        let pool = runtime.memory_budget.clone();
+        let baseline = pool.used();
+        let raw = original(&pool, false);
+        let retained = pool.used();
+        assert!(matches!(
+            runtime.qualify_paid_cleanup_v2(&raw, &mut allowance(), &mut || false),
+            Err(Refusal::MissingHook)
+        ));
+        assert_eq!(pool.used(), retained);
+        let calls = Arc::new(AtomicUsize::new(0));
+        let runtime = runtime.with_execution_hook(Hook(calls.clone(), false));
+        let foreign = original(&MemoryBudget::new(16 << 20, 0).unwrap(), false);
+        assert!(matches!(
+            runtime.qualify_paid_cleanup_v2(&foreign, &mut allowance(), &mut || false),
+            Err(Refusal::Decode(DecodeError::Memory))
+        ));
+        let bad = original(&pool, true);
+        assert!(matches!(
+            runtime.qualify_paid_cleanup_v2(&bad, &mut allowance(), &mut || false),
+            Err(Refusal::Owner(ServiceAuthorityWorkErrorV1::Protocol(_)))
+        ));
+        drop(bad);
+        assert_eq!(pool.used(), retained);
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert!(matches!(
+            runtime.qualify_paid_cleanup_v2(&raw, &mut allowance(), &mut || false),
+            Err(Refusal::Profile)
+        ));
+        assert_eq!(pool.used(), retained);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        let runtime = runtime.with_execution_hook(Hook(calls.clone(), true));
+        assert!(matches!(
+            runtime.qualify_paid_cleanup_v2(&raw, &mut allowance(), &mut || calls
+                .load(Ordering::SeqCst)
+                > 1),
+            Err(Refusal::Work(WorkError::Cancelled))
+        ));
+        assert_eq!(pool.used(), retained);
+        let mut work = allowance();
+        runtime
+            .qualify_paid_cleanup_v2(&raw, &mut work, &mut || false)
+            .unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst), 3);
+        assert_eq!(pool.used(), retained);
+        let mut short = allowance();
+        short.visits_remaining -= work.visits_remaining + 1;
+        assert!(matches!(
+            runtime.qualify_paid_cleanup_v2(&raw, &mut short, &mut || false),
+            Err(Refusal::Work(WorkError::ResourceLimited(_)))
+        ));
+        assert_eq!(calls.load(Ordering::SeqCst), 3);
+        assert!(runtime.pending_consensus_actions.lock().unwrap().is_empty());
+        drop(raw);
+        assert_eq!(pool.used(), baseline);
+    }
+}

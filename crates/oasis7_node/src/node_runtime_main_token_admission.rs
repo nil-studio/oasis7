@@ -189,6 +189,8 @@ fn admit_policy(
 // Dark #8337: keep the existing candidate separate from proof qualification.
 #[path = "node_runtime_paid_pending_owner.rs"]
 mod paid_pending_owner;
+#[path = "node_runtime_cleanup_qualification.rs"]
+mod cleanup_qualification;
 #[cfg(test)]
 use paid_pending_owner::PaidPendingOwnerV1;
 
