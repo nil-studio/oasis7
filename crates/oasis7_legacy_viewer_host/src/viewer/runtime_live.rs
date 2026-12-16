@@ -325,29 +325,6 @@ impl ViewerRuntimeLiveServer {
                 let generation = serde_json::from_slice::<
                     recovery_receipt::RuntimeAuthoritativeRecoveryGeneration,
                 >(&metadata)
-                .or_else(|generation_error| {
-                    serde_json::from_slice::<AuthoritativeRecoveryAck<u64>>(&metadata)
-                        .map(
-                            |ack| recovery_receipt::RuntimeAuthoritativeRecoveryGeneration {
-                                schema_version: 0,
-                                reorg_epoch: ack.reorg_epoch,
-                                ack,
-                                authoritative_batches: VecDeque::new(),
-                                next_authoritative_batch_id: 1,
-                                authoritative_challenges: VecDeque::new(),
-                                next_authoritative_challenge_id: 1,
-                                stable_checkpoints: VecDeque::new(),
-                                session_policy: RuntimeSessionPolicy::default(),
-                                session_revoke_metadata: Vec::new(),
-                                rollback_readiness: BTreeMap::new(),
-                                consumed_strict_audit_nonces: BTreeSet::new(),
-                                runtime_action_players: BTreeMap::new(),
-                                consumed_rollback_operator_nonces: BTreeSet::new(),
-                                session_side_effects: Default::default(),
-                            },
-                        )
-                        .map_err(|_| generation_error)
-                })
                 .map_err(|err| ViewerRuntimeLiveServerError::Serde(err.to_string()))?;
                 world = committed.world;
                 if generation.ack.reorg_epoch != generation.reorg_epoch

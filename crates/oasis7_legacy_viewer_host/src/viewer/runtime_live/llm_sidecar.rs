@@ -383,6 +383,8 @@ pub(in crate::viewer::runtime_live) struct RuntimeLlmSidecar {
     /// sidecar must not rebuild fresh contexts while its durable identity
     /// evidence is unavailable.
     provider_lineage_recovery_pending: Option<String>,
+    /// Preserve the original file after a rejected checkpoint decode.
+    provider_lineage_checkpoint_rejected: bool,
     pending_runtime_wakes: BTreeMap<String, SchedulerWakeV1>,
 }
 pub(in crate::viewer::runtime_live) struct RuntimePlayerBindingPlan {

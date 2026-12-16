@@ -635,10 +635,14 @@ fn assert_raw_schema_compatibility(raw: &serde_json::Value) {
             .unwrap()
             .remove("provider_raw_outcomes");
         assert!(old_accepts(&legacy));
-        assert!(
-            decode(&legacy).is_ok(),
-            "legacy empty escrow remains readable"
-        );
+        if version == 2 {
+            decode(&legacy).expect("schema V2 without raw escrow remains readable");
+        } else {
+            assert_eq!(
+                decode(&legacy).unwrap_err(),
+                "unsupported provider lineage checkpoint schema 1"
+            );
+        }
     }
     for malformed in [
         serde_json::Value::Null,

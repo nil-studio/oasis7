@@ -290,18 +290,29 @@ fn recovery_generation_round_trip_preserves_revoked_session_policy_and_metadata(
             && entry.metadata.revoked_by.as_deref() == Some("security-ops")
     }));
 
-    let legacy_value = serde_json::json!({
-        "schema_version": generation.schema_version,
-        "ack": generation.ack,
-        "authoritative_batches": generation.authoritative_batches,
-        "next_authoritative_batch_id": generation.next_authoritative_batch_id,
-        "authoritative_challenges": generation.authoritative_challenges,
-        "next_authoritative_challenge_id": generation.next_authoritative_challenge_id,
-        "stable_checkpoints": generation.stable_checkpoints,
-        "reorg_epoch": generation.reorg_epoch
-    });
-    let migrated: RuntimeAuthoritativeRecoveryGeneration =
-        serde_json::from_value(legacy_value).expect("older generation uses migration defaults");
-    assert!(migrated.session_revoke_metadata.is_empty());
+    assert_eq!(generation.schema_version, 2);
+    let current: serde_json::Value = serde_json::from_slice(&metadata).unwrap();
+    let reject = |value| {
+        assert!(serde_json::from_value::<RuntimeAuthoritativeRecoveryGeneration>(value).is_err());
+    };
+    reject(current["ack"].clone());
+    for version in [0, 1, 3] {
+        let mut obsolete = current.clone();
+        obsolete["schema_version"] = serde_json::json!(version);
+        reject(obsolete);
+    }
+    for field in [
+        "session_policy",
+        "session_revoke_metadata",
+        "session_side_effects",
+        "consumed_strict_audit_nonces",
+        "consumed_rollback_operator_nonces",
+        "rollback_readiness",
+        "runtime_action_players",
+    ] {
+        let mut partial = current.clone();
+        partial.as_object_mut().unwrap().remove(field).unwrap();
+        reject(partial);
+    }
     let _ = std::fs::remove_dir_all(recovery_dir);
 }
