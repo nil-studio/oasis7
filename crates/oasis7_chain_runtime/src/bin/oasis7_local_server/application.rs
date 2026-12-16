@@ -836,38 +836,31 @@ mod tests {
     }
 
     #[test]
-    fn parse_options_rejects_llm_bootstrap_without_debug_opt_in() {
-        let err = parse_options(["llm_bootstrap"].into_iter()).expect_err("debug scenario");
-        assert!(err.contains("seeded debug scenario"));
-        assert!(err.contains("--allow-debug-scenario"));
-    }
+    fn parse_options_enforces_explicit_opt_in_for_debug_scenarios() {
+        for (raw_scenario, expected_err) in [
+            ("llm_bootstrap", "seeded debug scenario"),
+            ("smelter_affordability", "smelter_affordability"),
+            ("governance_vote_quote", "governance_vote_quote"),
+        ] {
+            let err = parse_options([raw_scenario].into_iter())
+                .expect_err("debug scenario requires an explicit opt-in");
+            assert!(err.contains(expected_err), "{err}");
+            assert!(err.contains("--allow-debug-scenario"), "{err}");
+        }
 
-    #[test]
-    fn parse_options_rejects_smelter_affordability_without_debug_opt_in() {
-        let err = parse_options(["smelter_affordability"].into_iter())
-            .expect_err("debug scenario requires an explicit opt-in");
-        assert!(err.contains("smelter_affordability"));
-        assert!(err.contains("--allow-debug-scenario"));
-    }
-
-    #[test]
-    fn parse_options_accepts_smelter_affordability_with_debug_opt_in() {
-        let options =
+        let smelter =
             parse_options(["smelter_affordability", "--allow-debug-scenario"].into_iter())
-                .expect("debug scenario opt-in");
+                .expect("smelter debug scenario opt-in");
         assert_eq!(
-            options.debug_scenario,
+            smelter.debug_scenario,
             Some(DebugScenario::SmelterAffordability)
         );
-        assert!(options.allow_debug_scenario);
-    }
+        assert!(smelter.allow_debug_scenario);
 
-    #[test]
-    fn governance_vote_quote_debug_scenario_requires_explicit_opt_in() {
-        let err = parse_options(["governance_vote_quote"].into_iter())
-            .expect_err("debug scenario requires an explicit opt-in");
-        assert!(err.contains("governance_vote_quote"));
-        assert!(err.contains("--allow-debug-scenario"));
+        let llm = parse_options(["llm_bootstrap", "--allow-debug-scenario"].into_iter())
+            .expect("llm_bootstrap debug scenario opt-in");
+        assert_eq!(llm.scenario, Some(WorldScenario::LlmBootstrap));
+        assert!(llm.allow_debug_scenario);
     }
 
     #[test]
@@ -888,14 +881,6 @@ mod tests {
         );
 
         initialize_viewer_server(&options).expect("initialize debug viewer");
-    }
-
-    #[test]
-    fn parse_options_accepts_llm_bootstrap_with_debug_opt_in() {
-        let options = parse_options(["llm_bootstrap", "--allow-debug-scenario"].into_iter())
-            .expect("debug scenario opt-in");
-        assert_eq!(options.scenario, Some(WorldScenario::LlmBootstrap));
-        assert!(options.allow_debug_scenario);
     }
 
     #[test]

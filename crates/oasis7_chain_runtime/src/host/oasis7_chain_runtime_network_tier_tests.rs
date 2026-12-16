@@ -3,7 +3,9 @@
 
 use super::build_chain_status_payload;
 use super::cli::parse_options;
-use oasis7_client_api::network_tier_manifest::{LoadedNetworkTierManifest, NETWORK_TIER_MANIFEST_SCHEMA_V1};
+use oasis7_client_api::network_tier_manifest::{
+    LoadedNetworkTierManifest, NETWORK_TIER_MANIFEST_SCHEMA_V1,
+};
 use oasis7_node::{
     Libp2pReachabilitySnapshot, NodeConsensusSnapshot, NodeNetworkPolicy, NodePeerCommittedHead,
     NodeReachabilityAutoDetection, NodeRole, NodeSnapshot, NodeUserMode,
@@ -737,186 +739,70 @@ fn public_testnet_validator_network_head_prefers_highest_quorum_bucket() {
 }
 
 #[test]
-fn public_testnet_validator_accepts_old_peer_heads_that_match_current_local_head() {
+fn public_testnet_validator_evaluates_old_peer_heads_against_local_head_and_execution_binding() {
     let runtime_sha256 = current_test_binary_sha256();
     let (dir, manifest_path) = write_test_network_tier_manifest(runtime_sha256.as_str());
     let loaded = LoadedNetworkTierManifest::load(manifest_path.as_path()).expect("load manifest");
-    let mut consensus = NodeConsensusSnapshot::default();
-    consensus.committed_height = 10;
-    consensus.network_committed_height = 10;
-    consensus.replication_persisted_height = 10;
-    consensus.last_block_hash = Some("block-10".to_string());
-    consensus.last_execution_block_hash = Some("execution-10".to_string());
-    consensus.last_execution_state_root = Some("state-10".to_string());
-    consensus.known_peer_heads = 2;
-    consensus.peer_heads = vec![
-        peer_head("node-b", None, 10, 1_000),
-        peer_head("node-c", None, 10, 1_000),
-    ];
-    let snapshot = NodeSnapshot {
-        node_id: "node-a".to_string(),
-        player_id: "player-a".to_string(),
-        world_id: "live-a".to_string(),
-        role: NodeRole::Sequencer,
-        replication_enabled: true,
-        running: true,
-        tick_count: 1,
-        last_tick_unix_ms: Some(1_700_000_000_000),
-        consensus,
-        consensus_progress_observer_error: None,
-        last_error: None,
-    };
 
-    let network_head = super::status_payload::build_network_head_status(
-        &snapshot,
-        1_700_000_000_000,
-        Some(&loaded),
-    );
+    let build_status =
+        |committed_height: u64, block_hash: &str, exec_block_hash: &str, exec_state_root: &str| {
+            let mut consensus = NodeConsensusSnapshot::default();
+            consensus.committed_height = committed_height;
+            consensus.network_committed_height = 10;
+            consensus.replication_persisted_height = committed_height;
+            consensus.last_block_hash = Some(block_hash.to_string());
+            consensus.last_execution_block_hash = Some(exec_block_hash.to_string());
+            consensus.last_execution_state_root = Some(exec_state_root.to_string());
+            consensus.known_peer_heads = 2;
+            consensus.peer_heads = vec![
+                peer_head("node-b", None, 10, 1_000),
+                peer_head("node-c", None, 10, 1_000),
+            ];
+            let snapshot = NodeSnapshot {
+                node_id: "node-a".to_string(),
+                player_id: "player-a".to_string(),
+                world_id: "live-a".to_string(),
+                role: NodeRole::Sequencer,
+                replication_enabled: true,
+                running: true,
+                tick_count: 1,
+                last_tick_unix_ms: Some(1_700_000_000_000),
+                consensus,
+                consensus_progress_observer_error: None,
+                last_error: None,
+            };
+            super::status_payload::build_network_head_status(
+                &snapshot,
+                1_700_000_000_000,
+                Some(&loaded),
+            )
+        };
 
-    assert_eq!(network_head.required_peer_count, 2);
-    assert_eq!(network_head.fresh_peer_count, 2);
-    assert_eq!(network_head.stale_peer_count, 0);
-    assert_eq!(network_head.source, "peer_quorum");
-    assert_eq!(network_head.decision, "ready");
-    assert_eq!(network_head.height, Some(10));
+    let matching = build_status(10, "block-10", "execution-10", "state-10");
+    assert_eq!(matching.required_peer_count, 2);
+    assert_eq!(matching.fresh_peer_count, 2);
+    assert_eq!(matching.stale_peer_count, 0);
+    assert_eq!(matching.source, "peer_quorum");
+    assert_eq!(matching.decision, "ready");
+    assert_eq!(matching.height, Some(10));
 
-    let _ = fs::remove_dir_all(dir);
-}
-
-#[test]
-fn public_testnet_validator_keeps_old_peer_heads_stale_when_local_head_differs() {
-    let runtime_sha256 = current_test_binary_sha256();
-    let (dir, manifest_path) = write_test_network_tier_manifest(runtime_sha256.as_str());
-    let loaded = LoadedNetworkTierManifest::load(manifest_path.as_path()).expect("load manifest");
-    let mut consensus = NodeConsensusSnapshot::default();
-    consensus.committed_height = 10;
-    consensus.network_committed_height = 10;
-    consensus.replication_persisted_height = 10;
-    consensus.last_block_hash = Some("different-block-10".to_string());
-    consensus.last_execution_block_hash = Some("execution-10".to_string());
-    consensus.last_execution_state_root = Some("state-10".to_string());
-    consensus.known_peer_heads = 2;
-    consensus.peer_heads = vec![
-        peer_head("node-b", None, 10, 1_000),
-        peer_head("node-c", None, 10, 1_000),
-    ];
-    let snapshot = NodeSnapshot {
-        node_id: "node-a".to_string(),
-        player_id: "player-a".to_string(),
-        world_id: "live-a".to_string(),
-        role: NodeRole::Sequencer,
-        replication_enabled: true,
-        running: true,
-        tick_count: 1,
-        last_tick_unix_ms: Some(1_700_000_000_000),
-        consensus,
-        consensus_progress_observer_error: None,
-        last_error: None,
-    };
-
-    let network_head = super::status_payload::build_network_head_status(
-        &snapshot,
-        1_700_000_000_000,
-        Some(&loaded),
-    );
-
-    assert_eq!(network_head.required_peer_count, 2);
-    assert_eq!(network_head.fresh_peer_count, 0);
-    assert_eq!(network_head.stale_peer_count, 2);
-    assert_eq!(network_head.source, "unknown");
-    assert_eq!(network_head.decision, "degraded");
-
-    let _ = fs::remove_dir_all(dir);
-}
-
-#[test]
-fn public_testnet_validator_keeps_old_peer_heads_stale_when_execution_binding_differs() {
-    let runtime_sha256 = current_test_binary_sha256();
-    let (dir, manifest_path) = write_test_network_tier_manifest(runtime_sha256.as_str());
-    let loaded = LoadedNetworkTierManifest::load(manifest_path.as_path()).expect("load manifest");
-    let mut consensus = NodeConsensusSnapshot::default();
-    consensus.committed_height = 10;
-    consensus.network_committed_height = 10;
-    consensus.replication_persisted_height = 10;
-    consensus.last_block_hash = Some("block-10".to_string());
-    consensus.last_execution_block_hash = Some("different-execution-10".to_string());
-    consensus.last_execution_state_root = Some("different-state-10".to_string());
-    consensus.known_peer_heads = 2;
-    consensus.peer_heads = vec![
-        peer_head("node-b", None, 10, 1_000),
-        peer_head("node-c", None, 10, 1_000),
-    ];
-    let snapshot = NodeSnapshot {
-        node_id: "node-a".to_string(),
-        player_id: "player-a".to_string(),
-        world_id: "live-a".to_string(),
-        role: NodeRole::Sequencer,
-        replication_enabled: true,
-        running: true,
-        tick_count: 1,
-        last_tick_unix_ms: Some(1_700_000_000_000),
-        consensus,
-        consensus_progress_observer_error: None,
-        last_error: None,
-    };
-
-    let network_head = super::status_payload::build_network_head_status(
-        &snapshot,
-        1_700_000_000_000,
-        Some(&loaded),
-    );
-
-    assert_eq!(network_head.required_peer_count, 2);
-    assert_eq!(network_head.fresh_peer_count, 0);
-    assert_eq!(network_head.stale_peer_count, 2);
-    assert_eq!(network_head.source, "unknown");
-    assert_eq!(network_head.decision, "degraded");
-
-    let _ = fs::remove_dir_all(dir);
-}
-
-#[test]
-fn public_testnet_validator_keeps_old_peer_heads_stale_while_local_node_is_catching_up() {
-    let runtime_sha256 = current_test_binary_sha256();
-    let (dir, manifest_path) = write_test_network_tier_manifest(runtime_sha256.as_str());
-    let loaded = LoadedNetworkTierManifest::load(manifest_path.as_path()).expect("load manifest");
-    let mut consensus = NodeConsensusSnapshot::default();
-    consensus.committed_height = 9;
-    consensus.network_committed_height = 10;
-    consensus.replication_persisted_height = 9;
-    consensus.last_block_hash = Some("block-9".to_string());
-    consensus.last_execution_block_hash = Some("execution-9".to_string());
-    consensus.last_execution_state_root = Some("state-9".to_string());
-    consensus.known_peer_heads = 2;
-    consensus.peer_heads = vec![
-        peer_head("node-b", None, 10, 1_000),
-        peer_head("node-c", None, 10, 1_000),
-    ];
-    let snapshot = NodeSnapshot {
-        node_id: "node-a".to_string(),
-        player_id: "player-a".to_string(),
-        world_id: "live-a".to_string(),
-        role: NodeRole::Sequencer,
-        replication_enabled: true,
-        running: true,
-        tick_count: 1,
-        last_tick_unix_ms: Some(1_700_000_000_000),
-        consensus,
-        consensus_progress_observer_error: None,
-        last_error: None,
-    };
-
-    let network_head = super::status_payload::build_network_head_status(
-        &snapshot,
-        1_700_000_000_000,
-        Some(&loaded),
-    );
-
-    assert_eq!(network_head.required_peer_count, 2);
-    assert_eq!(network_head.fresh_peer_count, 0);
-    assert_eq!(network_head.stale_peer_count, 2);
-    assert_eq!(network_head.source, "unknown");
-    assert_eq!(network_head.decision, "degraded");
+    for (height, block_hash, exec_hash, state_root) in [
+        (10, "different-block-10", "execution-10", "state-10"),
+        (
+            10,
+            "block-10",
+            "different-execution-10",
+            "different-state-10",
+        ),
+        (9, "block-9", "execution-9", "state-9"),
+    ] {
+        let degraded = build_status(height, block_hash, exec_hash, state_root);
+        assert_eq!(degraded.required_peer_count, 2);
+        assert_eq!(degraded.fresh_peer_count, 0);
+        assert_eq!(degraded.stale_peer_count, 2);
+        assert_eq!(degraded.source, "unknown");
+        assert_eq!(degraded.decision, "degraded");
+    }
 
     let _ = fs::remove_dir_all(dir);
 }

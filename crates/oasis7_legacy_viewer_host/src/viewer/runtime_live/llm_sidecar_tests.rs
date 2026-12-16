@@ -672,28 +672,17 @@ fn hosted_local_mock_lane_enabled_for_url(provider_url: &str) -> bool {
 #[cfg(not(target_arch = "wasm32"))]
 #[cfg(feature = "test_tier_full")]
 #[test]
-fn hosted_local_mock_lane_rejects_provider_url_userinfo_host_spoof() {
-    assert!(!hosted_local_mock_lane_enabled_for_url(
-        "http://127.0.0.1:5841@evil.example/"
-    ));
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-#[cfg(feature = "test_tier_full")]
-#[test]
-fn hosted_local_mock_lane_rejects_provider_url_malformed_port() {
-    assert!(!hosted_local_mock_lane_enabled_for_url(
-        "http://127.0.0.1:not-a-port/"
-    ));
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-#[cfg(feature = "test_tier_full")]
-#[test]
-fn hosted_local_mock_lane_rejects_provider_url_malformed_authority_path() {
-    assert!(!hosted_local_mock_lane_enabled_for_url(
-        "http://127.0.0.1:5841:9999/provider"
-    ));
+fn hosted_local_mock_lane_rejects_spoofed_or_malformed_provider_urls() {
+    for invalid_url in [
+        "http://127.0.0.1:5841@evil.example/",
+        "http://127.0.0.1:not-a-port/",
+        "http://127.0.0.1:5841:9999/provider",
+    ] {
+        assert!(
+            !hosted_local_mock_lane_enabled_for_url(invalid_url),
+            "expected invalid loopback URL to be rejected: {invalid_url}"
+        );
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]

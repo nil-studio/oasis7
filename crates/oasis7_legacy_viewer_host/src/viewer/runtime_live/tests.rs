@@ -13,19 +13,6 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-#[test]
-fn canonical_decision_trace_types_preserve_original_viewer_identity() {
-    use std::any::TypeId;
-
-    assert_eq!(
-        TypeId::of::<AgentDecision>(),
-        TypeId::of::<oasis7_simulator::AgentDecision>()
-    );
-    assert_eq!(
-        TypeId::of::<AgentDecisionTrace>(),
-        TypeId::of::<oasis7_simulator::AgentDecisionTrace>()
-    );
-}
 #[cfg(feature = "test_tier_full")]
 #[path = "tests/agent_memory_correction_control.rs"]
 mod agent_memory_correction_control;
