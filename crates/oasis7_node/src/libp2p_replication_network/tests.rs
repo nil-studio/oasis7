@@ -141,57 +141,6 @@ fn libp2p_replication_network_request_response_between_peers() {
 }
 
 #[test]
-fn libp2p_replication_network_redials_bootstrap_peer_until_listener_is_ready() {
-    let reserved_listener =
-        TcpListener::bind("127.0.0.1:0").expect("reserve bootstrap listener port");
-    let bootstrap_port = reserved_listener
-        .local_addr()
-        .expect("reserved bootstrap addr")
-        .port();
-    drop(reserved_listener);
-    let bootstrap_addr = format!("/ip4/127.0.0.1/tcp/{bootstrap_port}")
-        .parse()
-        .expect("bootstrap addr");
-    let dialer = Libp2pReplicationNetwork::new(Libp2pReplicationNetworkConfig {
-        listen_addrs: vec!["/ip4/127.0.0.1/tcp/0".parse().expect("dialer addr")],
-        bootstrap_peers: vec![bootstrap_addr],
-        ..Libp2pReplicationNetworkConfig::default()
-    });
-    std::thread::sleep(Duration::from_millis(200));
-    let listener = Libp2pReplicationNetwork::new(Libp2pReplicationNetworkConfig {
-        listen_addrs: vec![
-            format!("/ip4/127.0.0.1/tcp/{bootstrap_port}")
-                .parse()
-                .expect("listener addr"),
-        ],
-        peer_record: Some(test_peer_record("late-listener")),
-        ..Libp2pReplicationNetworkConfig::default()
-    });
-    listener
-        .register_handler(
-            "/aw/node/replication/ping",
-            Box::new(|payload| {
-                let mut out = payload.to_vec();
-                out.extend_from_slice(b"-late");
-                Ok(out)
-            }),
-        )
-        .expect("register listener handler");
-    let connect_deadline = Instant::now() + Duration::from_secs(10);
-    wait_until(
-        "dialer reconnects to late listener",
-        connect_deadline,
-        || !dialer.connected_peers().is_empty(),
-    );
-    let listener_deadline = Instant::now() + Duration::from_secs(10);
-    wait_until(
-        "late listener sees connected peer",
-        listener_deadline,
-        || !listener.connected_peers().is_empty(),
-    );
-}
-
-#[test]
 fn libp2p_replication_network_request_waits_for_delayed_bootstrap_connection() {
     let reserved_listener =
         TcpListener::bind("127.0.0.1:0").expect("reserve bootstrap listener port");
@@ -230,14 +179,22 @@ fn libp2p_replication_network_request_waits_for_delayed_bootstrap_connection() {
                 }),
             )
             .expect("register delayed listener handler");
+        let listener_deadline = Instant::now() + Duration::from_secs(10);
+        wait_until(
+            "delayed listener sees connected dialer",
+            listener_deadline,
+            || !listener.connected_peers().is_empty(),
+        );
+        assert_eq!(listener.connected_peers().len(), 1);
         done_rx
             .recv_timeout(Duration::from_secs(10))
             .expect("wait for delayed request completion");
     });
     let response = dialer
         .request("/aw/node/replication/ping", b"node")
-        .expect("request should wait for delayed connection");
+        .expect("request should redial and wait for delayed bootstrap connection");
     assert_eq!(response, b"node-delayed".to_vec());
+    assert_eq!(dialer.connected_peers().len(), 1);
     done_tx.send(()).expect("signal delayed listener shutdown");
     listener_thread
         .join()
