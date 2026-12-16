@@ -7,7 +7,9 @@ use serde::{
     de::{self, SeqAccess, Visitor},
 };
 
-use crate::node_consensus_action::{NodeConsensusAction, compute_consensus_action_root};
+use crate::node_consensus_action::{
+    NodeConsensusAction, compute_consensus_action_root, matches_bft_action_encoding,
+};
 
 pub const BFT_PRIVATE_ACTIONS_MAX_COUNT_V3: usize = 1024;
 
@@ -54,9 +56,9 @@ pub fn decode_private_actions_v3(bytes: &[u8]) -> Result<Vec<NodeConsensusAction
     let actions: BoundedActions = serde_cbor::from_slice(bytes)
         .map_err(|_| "invalid bounded BFT private actions".to_string())?;
     let actions = actions.0;
-    let encoded =
-        serde_cbor::to_vec(&actions).map_err(|_| "encode BFT private actions".to_string())?;
-    if encoded != bytes {
+    if !matches_bft_action_encoding(&actions, bytes)
+        .map_err(|_| "encode BFT private actions".to_string())?
+    {
         return Err("noncanonical BFT private actions".into());
     }
     compute_consensus_action_root(&actions)
@@ -114,6 +116,27 @@ mod tests {
                 .unwrap()
                 .0
                 .is_empty()
+        );
+    }
+
+    #[test]
+    fn private_batch_requires_exact_bytes_before_validating_payload_hashes() {
+        let action = NodeConsensusAction::from_payload(1, "sender", vec![0, 23, 24, 255]).unwrap();
+        let mut actions = vec![action];
+        let original = serde_cbor::to_vec(&actions).unwrap();
+        assert_eq!(decode_private_actions_v3(&original).unwrap(), actions);
+        assert_eq!(original[0], 0x81);
+        let mut longer = vec![0x98, 1];
+        longer.extend_from_slice(&original[1..]);
+        assert_eq!(
+            decode_private_actions_v3(&longer).unwrap_err(),
+            "noncanonical BFT private actions"
+        );
+        actions[0].payload_cbor[0] ^= 1;
+        let changed = serde_cbor::to_vec(&actions).unwrap();
+        assert_eq!(
+            decode_private_actions_v3(&changed).unwrap_err(),
+            "invalid BFT private action ordering or payload"
         );
     }
 }

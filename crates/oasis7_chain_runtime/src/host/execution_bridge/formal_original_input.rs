@@ -15,7 +15,6 @@ use oasis7_runtime::{
 use oasis7_world_service::{
     consensus_action_payload::{
         ConsensusActionPayloadBody, decode_consensus_action_payload_envelope,
-        encode_consensus_action_payload,
     },
     formal_read_error::{FormalReadError, FormalReadResult as Read},
 };
@@ -375,11 +374,9 @@ fn certificate_bytes(
         .map_err(|_| invalid("committed action metadata"))?;
     // The production decoder also accepts bare legacy actions. Require the
     // original complete envelope, with no defaults or ignored fields added.
-    if encode_consensus_action_payload(&envelope).map_err(|_| invalid("envelope encoding"))?
-        != payload
-    {
-        return Err(invalid("non-exact action envelope"));
-    }
+    projection::exact(&envelope, payload, check, || {
+        invalid("non-exact action envelope")
+    })?;
     let ConsensusActionPayloadBody::RuntimeAction { action } = &envelope.body else {
         return Err(unavailable("unsupported non-runtime action"));
     };
@@ -649,4 +646,38 @@ fn original_input_preflights_byte_sequences_without_owning_payloads() {
         let bad = serde_cbor::to_vec(&[0, invalid]).unwrap();
         assert!(serde_cbor::from_slice::<Length>(&bad).is_err());
     }
+}
+
+#[test]
+fn original_envelope_comparison_rejects_bare_actions_and_propagates_cancellation() {
+    use oasis7_world_service::consensus_action_payload::{
+        ConsensusActionPayloadEnvelope, encode_consensus_action_payload,
+    };
+    let action = Action::QueryObservation {
+        agent_id: "observer".into(),
+    };
+    let bare = serde_cbor::to_vec(&action).unwrap();
+    let envelope = ConsensusActionPayloadEnvelope::from_runtime_action(action);
+    let original = encode_consensus_action_payload(&envelope).unwrap();
+    assert!(matches!(
+        certificate_bytes(&original, 0, &|| Ok(())),
+        Ok(None)
+    ));
+    assert!(matches!(
+        certificate_bytes(&bare, 0, &|| Ok(())),
+        Err(error) if error == invalid("non-exact action envelope")
+    ));
+    let calls = std::cell::Cell::new(0);
+    let check = || {
+        calls.set(calls.get() + 1);
+        if calls.get() == 2 {
+            return Err(unavailable("cancelled"));
+        }
+        Ok(())
+    };
+    assert!(matches!(
+        certificate_bytes(&original, 0, &check),
+        Err(error) if error == unavailable("cancelled")
+    ));
+    assert_eq!(calls.get(), 2);
 }
