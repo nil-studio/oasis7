@@ -2,7 +2,6 @@
 mod snapshot_prime;
 use super::authoritative::compute_runtime_snapshot_hash;
 pub(super) use super::world_service_link::PreparedWorldServiceSubmission;
-use super::world_service_link::prepare_world_service_update;
 use super::*;
 use crate::runtime::WorldEvent as RuntimeWorldEvent;
 use crate::world_service::verified_view::VerifiedWorldView;
@@ -22,27 +21,6 @@ pub(super) struct ChainLinkedRuntimeDispatch {
 }
 
 impl ViewerRuntimeLiveServer {
-    pub(super) fn sync_chain_linked_runtime(
-        &mut self,
-        session: &mut RuntimeLiveSession,
-        writer: &mut dyn Write,
-    ) -> Result<bool, ViewerRuntimeLiveServerError> {
-        if let Some(config) = &self.config.world_service {
-            let prepared = prepare_world_service_update(
-                config.clone(),
-                self.verified_world_view.clone(),
-                self.pending_world_service_gameplay.clone(),
-                self.world_service_query_state.clone(),
-            )?;
-            let dispatch = self.apply_chain_linked_runtime_update(prepared, session)?;
-            for response in dispatch.responses {
-                send_response(writer, &response)?;
-            }
-            return Ok(dispatch.advanced);
-        }
-        Ok(false)
-    }
-
     pub(super) fn apply_chain_linked_runtime_update(
         &mut self,
         prepared: PreparedChainLinkedRuntimeUpdate,

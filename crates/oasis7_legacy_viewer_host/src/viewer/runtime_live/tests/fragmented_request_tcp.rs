@@ -117,10 +117,10 @@ fn fragmented_pause_survives_an_observed_read_timeout_and_preserves_next_frame()
 }
 
 #[test]
-fn exclusive_stream_requires_lf_before_dispatch_even_at_eof() {
+fn shared_stream_requires_lf_before_dispatch_even_at_eof() {
     use std::io::Read;
     for terminated in [false, true] {
-        let mut server = ViewerRuntimeLiveServer::new(
+        let server = ViewerRuntimeLiveServer::new(
             ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
                 .with_auto_play_on_connect(false),
         )
@@ -129,15 +129,17 @@ fn exclusive_stream_requires_lf_before_dispatch_even_at_eof() {
         let address = listener.local_addr().unwrap();
         let worker = std::thread::spawn(move || {
             let (stream, _) = listener.accept().unwrap();
-            server.serve_stream(stream)
+            ViewerRuntimeLiveServer::test_serve_shared_stream(Arc::new(Mutex::new(server)), stream)
         });
         let mut client = std::net::TcpStream::connect(address).unwrap();
         client
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
-        client.write_all(
-            br#"{"type":"hello_v2","client":"exclusive-framing","version":2,"capabilities":[]}"#,
-        ).unwrap();
+        client
+            .write_all(
+                br#"{"type":"hello_v2","client":"shared-framing","version":2,"capabilities":[]}"#,
+            )
+            .unwrap();
         if terminated {
             client.write_all(b"\n").unwrap();
         }
@@ -151,7 +153,7 @@ fn exclusive_stream_requires_lf_before_dispatch_even_at_eof() {
                     serde_json::from_str::<Value>(line)
                         .is_ok_and(|value| value["type"] == "hello_ack")
                 }),
-                "complete exclusive Hello must be dispatched"
+                "complete Hello must be dispatched by the shared stream"
             );
         } else {
             assert!(
