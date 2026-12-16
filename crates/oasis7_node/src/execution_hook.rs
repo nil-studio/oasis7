@@ -584,6 +584,16 @@ pub trait NodeExecutionHook: Send {
         Err("wire-3 execution is unsupported by this hook".into())
     }
 
+    /// Local paid proposal only. Startup and replay keep their existing
+    /// validation entry. Implementations must charge any retained copies.
+    fn validate_bft_v3_paid_proposal(
+        &mut self,
+        schedule: &oasis7_consensus::tendermint_v3::BftHeaderHeightScheduleV3,
+        proposal: &crate::NodeBftPaidProposalV3,
+    ) -> Result<(), String> {
+        self.validate_bft_v3_action_batch(schedule, proposal.actions())
+    }
+
     fn validate_bft_v3_action_batch(
         &mut self,
         _schedule: &oasis7_consensus::tendermint_v3::BftHeaderHeightScheduleV3,

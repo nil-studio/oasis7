@@ -5,6 +5,7 @@ use oasis7_protected_bft::protected_bft_v3::{BftSignerBindingV3, RemoteBftSigner
 use std::sync::{Arc, atomic::Ordering};
 #[path = "node_bft_v3_actions.rs"]
 mod actions;
+pub use actions::NodeBftPaidProposalV3;
 #[cfg(test)]
 pub(crate) use actions::assert_retained_window_selection;
 #[path = "node_bft_v3_completions.rs"]

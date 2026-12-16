@@ -46,7 +46,7 @@ pub use crate::execution_hook::{
     NodeBftExecutionHeadV3, NodeBftPrivateCandidateV3,
 };
 pub use crate::node_bft_v3_runtime::{
-    NodeBftObservationV1, NodeBftStatusV3,
+    NodeBftObservationV1, NodeBftPaidProposalV3, NodeBftStatusV3,
     successor_rotation::{
         BFT_V3_WINDOW_MAX_COMMITS, BFT_V3_WINDOW_PREPARE_OFFSET,
         BftAuthenticatedSuccessorInstallV1, BftPendingTransitionWindowPinV1,
