@@ -9,7 +9,7 @@ use oasis7_client_api::{
 };
 
 #[derive(Debug)]
-enum Refusal {
+pub(super) enum Refusal {
     Decode(DecodeError),
     Owner(ServiceAuthorityWorkErrorV1<MemoryReservation>),
     Work(WorkError),
@@ -20,7 +20,7 @@ enum Refusal {
 }
 
 impl NodeRuntime {
-    fn qualify_paid_cleanup_v2(
+    pub(super) fn qualify_paid_cleanup_v2(
         &self,
         raw: &ReservedValue<Vec<u8>>,
         work: &mut CanonicalCborWorkV1,
@@ -197,6 +197,100 @@ mod tests {
         assert!(runtime.pending_consensus_actions.lock().unwrap().is_empty());
         drop(raw);
         assert_eq!(pool.used(), baseline);
+    }
+
+    #[test]
+    fn cleanup_retention_requires_identity_owner_and_profile_before_copy() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let runtime =
+            NodeRuntime::new(NodeConfig::new("node", "world", NodeRole::Observer).unwrap())
+                .with_execution_hook(Hook(calls.clone(), false));
+        let pool = runtime.memory_budget.clone();
+        let baseline = pool.used();
+        let raw = original(&pool, false);
+        let held = pool.used();
+        for id in [0, crate::REPLICATED_EXECUTION_INPUT_ACTION_ID] {
+            assert!(matches!(
+                runtime.prepare_paid_cleanup_original_v1(id, &raw, &mut allowance(), &mut || false),
+                Err(Refusal::Work(WorkError::Invalid(_)))
+            ));
+        }
+        let invalid = original(&pool, true);
+        assert!(matches!(
+            runtime.prepare_paid_cleanup_original_v1(7, &invalid, &mut allowance(), &mut || false),
+            Err(Refusal::Owner(_))
+        ));
+        drop(invalid);
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert!(matches!(
+            runtime.prepare_paid_cleanup_original_v1(7, &raw, &mut allowance(), &mut || false),
+            Err(Refusal::Profile)
+        ));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(pool.used(), held);
+        drop(raw);
+        assert_eq!(pool.used(), baseline);
+    }
+
+    #[test]
+    fn cleanup_original_retries_after_copy_work_exhaustion_and_pending_cancellation() {
+        use super::super::PaidPendingOwnerV1;
+        let calls = Arc::new(AtomicUsize::new(0));
+        let runtime =
+            NodeRuntime::new(NodeConfig::new("node", "world", NodeRole::Observer).unwrap())
+                .with_execution_hook(Hook(calls.clone(), true));
+        let pool = runtime.memory_budget.clone();
+        let baseline = pool.used();
+        let raw = original(&pool, false);
+        let held = pool.used();
+        let mut measured = allowance();
+        runtime
+            .qualify_paid_cleanup_v2(&raw, &mut measured, &mut || false)
+            .unwrap();
+        let mut short = allowance();
+        short.visits_remaining -= measured.visits_remaining;
+        assert!(matches!(
+            runtime.prepare_paid_cleanup_original_v1(7, &raw, &mut short, &mut || false),
+            Err(Refusal::Work(WorkError::ResourceLimited(_)))
+        ));
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        assert_eq!(pool.used(), held);
+
+        let entry = runtime
+            .prepare_paid_cleanup_original_v1(7, &raw, &mut allowance(), &mut || false)
+            .unwrap();
+        assert_eq!(entry.payload_cbor.as_slice(), raw.as_slice());
+        assert_eq!(entry.submitter_player_id, "node");
+        entry.validate().unwrap();
+        let pointer = entry.payload_cbor.as_ptr();
+        let fee = entry.reserved_bytes();
+        assert_eq!(pool.used(), held + fee);
+        drop(raw);
+        assert_eq!(pool.used(), baseline + fee);
+        let mut pending = PaidPendingOwnerV1::new(&pool, 1, entry.payload_cbor.len()).unwrap();
+        let charged = pool.used();
+        let mut candidate = Some(entry);
+        assert!(matches!(
+            pending.admit_bft(&mut candidate, &mut allowance(), &mut || true),
+            Err(WorkError::Cancelled)
+        ));
+        assert_eq!(pending.len(), 0);
+        assert_eq!(candidate.as_ref().unwrap().payload_cbor.as_ptr(), pointer);
+        assert_eq!(pool.used(), charged);
+        assert!(
+            pending
+                .admit_bft(&mut candidate, &mut allowance(), &mut || false)
+                .unwrap()
+        );
+        assert!(candidate.is_none());
+        let moved = pending.pop().unwrap();
+        assert_eq!(moved.payload_cbor.as_ptr(), pointer);
+        assert_eq!(pending.payload_bytes(), 0);
+        drop(pending);
+        assert_eq!(pool.used(), baseline + fee);
+        drop(moved);
+        assert_eq!(pool.used(), baseline);
+        assert!(runtime.pending_consensus_actions.lock().unwrap().is_empty());
     }
 
     #[test]
