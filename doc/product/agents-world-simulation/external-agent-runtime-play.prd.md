@@ -243,7 +243,7 @@ OpenClaw 和 Codex 分别作为首批目标验收。每个支持结论都绑定 
 
 **游戏网络 API 的产品边界**：必须具备可供普通 HTTP(S) 客户端独立调用的版本/能力发现、有效身份/Agent 授权下的只读观察与查询、状态感知合法动作、异步提交、原请求/receipt 查询、增量结果读取及结构化错误。至少支持可恢复的增量轮询；流式推送、WebSocket、MCP 和 CLI 不作为基础接口可玩的必要条件。网络重试、撤销、状态漂移、过载和预算耗尽均须安全且可诊断。业务认证不能从任意客户端填写的公开身份标签或模型服务 token 路由推出。具体 URL、方法、schema、限流数值、加密/签名与安全技术选型由专业系统设计负责。
 
-**旧路径的命运**：已存在的 `provider_loopback_http` / `oasis7_provider_local_bridge` 是游戏向 Provider 发起决策调用的适配/实验路线，不是首期外部 Runtime 主动游戏 API；`crates/oasis7_agent_api` 的共享 DTO 也不等于可玩的网络服务。它们可以被复用、替换、停用或删除，不因为旧接口已存在就强制保留兼容层。若新路径端到端满足本文要求和世界运行时边界，则停止把旧 Provider Bridge 当作默认外部 Runtime 产品路径，移除旧公开引导和不再必要的桥接/脚本；删除前按实际依赖核对仍在使用的内置 Agent、历史世界成果、授权、其他专业合同与公开声明，不能顺手破坏这些独立能力。技术迁移方式与删除单元由后续系统设计裁定，不在本产品 PR 中执行代码废弃。
+**旧路径的命运**：已存在的 Local Provider 回调桥 `oasis7_provider_local_bridge` 是游戏向 Provider 发起决策调用的适配/实验路线，不是首期外部 Runtime 主动游戏 API；`crates/oasis7_agent_api` 的共享 DTO 也不等于可玩的网络服务。它们可以被复用、替换、停用或删除，不因为旧接口已存在就强制保留兼容层。若新路径端到端满足本文要求和世界运行时边界，则停止把旧 Provider Bridge 当作默认外部 Runtime 产品路径，移除旧公开引导和不再必要的桥接/脚本；删除前按实际依赖核对仍在使用的内置 Agent、历史世界成果、授权、其他专业合同与公开声明，不能顺手破坏这些独立能力。技术迁移方式与删除单元由后续系统设计裁定，不在本产品 PR 中执行代码废弃。
 
 直接 API 接通、官方 Skill 存在、某个 MCP 工具能调用或 P0 mock green 均不代表外部 Runtime 完整首局通过；必须按 [AC-EXT-010](#ac-ext-010)、[AC-EXT-011](#ac-ext-011) 至 [AC-EXT-014](#ac-ext-014) 独立验证。
 
@@ -755,7 +755,7 @@ Trace refs: O7-REQ-7d6cef7f-9419-49ed-b445-663382383458；承接[REQ-EXT-013](#r
 Trace refs: O7-REQ-68ffc843-8679-4ad9-8cef-10a239a29c73；承接[REQ-EXT-014](#req-ext-014)。
 
 - 覆盖要求：[REQ-EXT-014](#req-ext-014)。
-- 给定：已声明的两个外部 Runtime 组合和新的 Skill + Game API，另将旧 `provider_loopback_http` / `oasis7_provider_local_bridge` 视为不可用。
+- 给定：已声明的两个外部 Runtime 组合和新的 Skill + Game API，另将旧 Local Provider 回调桥 `oasis7_provider_local_bridge` 视为不可用。
 - 当：用户按新推荐路径完成 [AC-EXT-010](#ac-ext-010) 的代表性首局与恢复样例，并评估旧通道剩余真实使用者。
 - 则：新首局、合法世界提交、权限、回执与恢复不依赖旧桥；可以在完成独立依赖与公开口径核查后退役不必要的兼容脚本/协议，不丢失世界历史或破坏内置 Agent。若新路径未通过，不因宣称弃用就视作已交付。本 AC 是目标性淘汰判据，本 PR 不执行部署/代码删除。
 

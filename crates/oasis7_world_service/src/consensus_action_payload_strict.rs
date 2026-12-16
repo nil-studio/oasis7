@@ -71,30 +71,8 @@ fn catalog_root(
     let [request] = frame.fields(data.ok_or(DecodeError::Invalid)?, ["request"], None, depth)?;
     let request = request.ok_or(DecodeError::Invalid)?;
     let body = if cleanup {
-        let [revision, world, original] = frame.fields(
-            request,
-            ["api_revision", "expected_world", "original"],
-            None,
-            depth + 1,
-        )?;
         ConsensusActionPayloadBody::WorldCleanupV2 {
-            request: crate::task_cleanup_v2::TaskCleanupSubmitV2 {
-                api_revision: ActionSeedDecode::read_in_frame(
-                    frame,
-                    revision.ok_or(DecodeError::Invalid)?,
-                    depth + 2,
-                )?,
-                expected_world: ActionSeedDecode::read_in_frame(
-                    frame,
-                    world.ok_or(DecodeError::Invalid)?,
-                    depth + 2,
-                )?,
-                original: ActionSeedDecode::read_in_frame(
-                    frame,
-                    original.ok_or(DecodeError::Invalid)?,
-                    depth + 2,
-                )?,
-            },
+            request: ActionSeedDecode::read_in_frame(frame, request, depth + 1)?,
         }
     } else {
         ConsensusActionPayloadBody::WorldServiceIntent {

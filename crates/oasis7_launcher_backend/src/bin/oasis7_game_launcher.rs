@@ -85,13 +85,11 @@ const DEFAULT_VIEWER_STATIC_DIR: &str = "web";
 const GAME_STATIC_DIR_ENV: &str = "OASIS7_GAME_STATIC_DIR";
 const BUILTIN_LLM_DECISION_SOURCE: &str = "builtin_llm";
 const PROVIDER_BACKED_DECISION_SOURCE: &str = "provider_backed";
-const PROVIDER_LOOPBACK_HTTP_IMPLEMENTATION: &str = "provider_loopback_http";
 const LOCAL_BRIDGE_PROVIDER_BACKEND: &str = "provider_local_bridge";
 const LOCAL_MOCK_PROVIDER_BACKEND: &str = "provider_local_mock";
 const WORLDSIM_PROVIDER_CONTRACT: &str = "worldsim_provider_v1";
 const LOOPBACK_HTTP_PROVIDER_TRANSPORT: &str = "loopback_http";
 const REMOTE_HTTPS_PROVIDER_TRANSPORT: &str = "remote_https";
-const AGENT_DIRECT_CONNECT_PROVIDER_MODE_ALIAS: &str = "agent_direct_connect";
 const DEFAULT_AGENT_PROVIDER_URL: &str = "http://127.0.0.1:5841";
 const DEFAULT_AGENT_PROVIDER_CONNECT_TIMEOUT_MS: u64 = 15_000;
 const DEFAULT_AGENT_PROVIDER_PROFILE: &str = "oasis7_p0_low_freq_npc";
@@ -860,30 +858,14 @@ fn host_for_url(host: &str) -> String {
 
 fn validate_agent_decision_source(raw: &str) -> Result<(), String> {
     match raw.trim() {
-        BUILTIN_LLM_DECISION_SOURCE
-        | PROVIDER_BACKED_DECISION_SOURCE
-        | PROVIDER_LOOPBACK_HTTP_IMPLEMENTATION
-        | AGENT_DIRECT_CONNECT_PROVIDER_MODE_ALIAS => Ok(()),
+        BUILTIN_LLM_DECISION_SOURCE | PROVIDER_BACKED_DECISION_SOURCE => Ok(()),
         _ => Err("--agent-decision-source must be builtin_llm or provider_backed".to_string()),
-    }
-}
-
-fn canonical_agent_decision_source(raw: &str) -> &'static str {
-    match raw.trim() {
-        BUILTIN_LLM_DECISION_SOURCE => BUILTIN_LLM_DECISION_SOURCE,
-        PROVIDER_BACKED_DECISION_SOURCE
-        | PROVIDER_LOOPBACK_HTTP_IMPLEMENTATION
-        | AGENT_DIRECT_CONNECT_PROVIDER_MODE_ALIAS => PROVIDER_BACKED_DECISION_SOURCE,
-        _ => BUILTIN_LLM_DECISION_SOURCE,
     }
 }
 
 fn validate_agent_provider_backend(raw: &str) -> Result<(), String> {
     match raw.trim() {
-        LOCAL_BRIDGE_PROVIDER_BACKEND
-        | LOCAL_MOCK_PROVIDER_BACKEND
-        | PROVIDER_LOOPBACK_HTTP_IMPLEMENTATION
-        | AGENT_DIRECT_CONNECT_PROVIDER_MODE_ALIAS => Ok(()),
+        LOCAL_BRIDGE_PROVIDER_BACKEND | LOCAL_MOCK_PROVIDER_BACKEND => Ok(()),
         _ => Err(
             "--agent-provider-backend must be provider_local_bridge or provider_local_mock"
                 .to_string(),
@@ -891,51 +873,17 @@ fn validate_agent_provider_backend(raw: &str) -> Result<(), String> {
     }
 }
 
-fn canonical_agent_provider_backend(raw: &str) -> &'static str {
-    match raw.trim() {
-        LOCAL_MOCK_PROVIDER_BACKEND => LOCAL_MOCK_PROVIDER_BACKEND,
-        LOCAL_BRIDGE_PROVIDER_BACKEND
-        | PROVIDER_LOOPBACK_HTTP_IMPLEMENTATION
-        | AGENT_DIRECT_CONNECT_PROVIDER_MODE_ALIAS => LOCAL_BRIDGE_PROVIDER_BACKEND,
-        _ => LOCAL_BRIDGE_PROVIDER_BACKEND,
-    }
-}
-
 fn validate_agent_provider_contract(raw: &str) -> Result<(), String> {
     match raw.trim() {
-        WORLDSIM_PROVIDER_CONTRACT
-        | PROVIDER_LOOPBACK_HTTP_IMPLEMENTATION
-        | AGENT_DIRECT_CONNECT_PROVIDER_MODE_ALIAS => Ok(()),
+        WORLDSIM_PROVIDER_CONTRACT => Ok(()),
         _ => Err("--agent-provider-contract must be worldsim_provider_v1".to_string()),
-    }
-}
-
-fn canonical_agent_provider_contract(raw: &str) -> &'static str {
-    match raw.trim() {
-        WORLDSIM_PROVIDER_CONTRACT
-        | PROVIDER_LOOPBACK_HTTP_IMPLEMENTATION
-        | AGENT_DIRECT_CONNECT_PROVIDER_MODE_ALIAS => WORLDSIM_PROVIDER_CONTRACT,
-        _ => WORLDSIM_PROVIDER_CONTRACT,
     }
 }
 
 fn validate_agent_provider_transport(raw: &str) -> Result<(), String> {
     match raw.trim() {
-        LOOPBACK_HTTP_PROVIDER_TRANSPORT
-        | PROVIDER_LOOPBACK_HTTP_IMPLEMENTATION
-        | AGENT_DIRECT_CONNECT_PROVIDER_MODE_ALIAS
-        | REMOTE_HTTPS_PROVIDER_TRANSPORT => Ok(()),
+        LOOPBACK_HTTP_PROVIDER_TRANSPORT | REMOTE_HTTPS_PROVIDER_TRANSPORT => Ok(()),
         _ => Err("--agent-provider-transport must be loopback_http or remote_https".to_string()),
-    }
-}
-
-fn canonical_agent_provider_transport(raw: &str) -> &'static str {
-    match raw.trim() {
-        LOOPBACK_HTTP_PROVIDER_TRANSPORT
-        | PROVIDER_LOOPBACK_HTTP_IMPLEMENTATION
-        | AGENT_DIRECT_CONNECT_PROVIDER_MODE_ALIAS => LOOPBACK_HTTP_PROVIDER_TRANSPORT,
-        REMOTE_HTTPS_PROVIDER_TRANSPORT => REMOTE_HTTPS_PROVIDER_TRANSPORT,
-        _ => LOOPBACK_HTTP_PROVIDER_TRANSPORT,
     }
 }
 

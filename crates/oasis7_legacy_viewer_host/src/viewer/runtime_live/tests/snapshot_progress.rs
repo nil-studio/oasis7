@@ -66,8 +66,8 @@ fn runtime_provider_compat_snapshot_exposes_agent_execution_debug_contexts() {
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
     unsafe {
         oasis7_hosted_access::process_env::set_var(
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
-            "provider_loopback_http",
+            VIEWER_AGENT_DECISION_SOURCE_ENV,
+            "provider_backed",
         );
     }
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
@@ -161,28 +161,40 @@ fn runtime_provider_compat_snapshot_exposes_agent_execution_debug_contexts() {
 
 #[test]
 fn runtime_provider_compat_snapshot_tracks_alias_fallback_reason() {
-    assert_runtime_provider_alias_snapshot(Duration::ZERO);
+    assert_runtime_canonical_provider_snapshot("agent_direct_connect", Duration::ZERO);
 }
 
 #[test]
 fn runtime_provider_alias_snapshot_survives_delayed_initialization() {
     // Model CI scheduling/runtime setup taking longer than the fixture's
     // former two-second lifetime without relaxing provider readiness.
-    assert_runtime_provider_alias_snapshot(Duration::from_millis(2100));
+    assert_runtime_canonical_provider_snapshot(
+        "provider_loopback_http",
+        Duration::from_millis(2100),
+    );
 }
 
-fn assert_runtime_provider_alias_snapshot(initialization_delay: Duration) {
+fn assert_runtime_canonical_provider_snapshot(retired: &str, initialization_delay: Duration) {
     let _guard = runtime_provider_env_lock()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     clear_runtime_provider_env();
+    // Keep both required snapshot cases. A retired alias must fail before a
+    // probe, and correcting it must leave no alias fallback in the snapshot.
+    // SAFETY: the provider environment lock is held through cleanup.
+    unsafe {
+        oasis7_hosted_access::process_env::set_var(VIEWER_AGENT_DECISION_SOURCE_ENV, retired);
+    }
+    let invalid = super::control_plane::runtime_provider_settings_from_env();
+    clear_runtime_provider_env();
+    assert!(invalid.unwrap_err().contains(retired));
     let (base_url, serve) = spawn_runtime_provider_probe_server();
     thread::sleep(initialization_delay);
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
     unsafe {
         oasis7_hosted_access::process_env::set_var(
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
-            "agent_direct_connect",
+            VIEWER_AGENT_DECISION_SOURCE_ENV,
+            "provider_backed",
         );
     }
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
@@ -216,11 +228,8 @@ fn assert_runtime_provider_alias_snapshot(initialization_delay: Duration) {
         .agent_execution_debug_contexts
         .get(agent_id.as_str())
         .expect("debug context in snapshot");
-    assert_eq!(context.compatibility_status.as_deref(), Some("degraded"));
-    assert_eq!(
-        context.fallback_reason.as_deref(),
-        Some("provider_mode_alias:agent_direct_connect")
-    );
+    assert_eq!(context.compatibility_status.as_deref(), Some("ready"));
+    assert_eq!(context.fallback_reason, None);
     assert_eq!(
         context.provider_check_status.as_deref(),
         Some("ready"),
@@ -426,8 +435,8 @@ fn compat_snapshot_surfaces_agent_override_causality_from_runtime_events() {
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
     unsafe {
         oasis7_hosted_access::process_env::set_var(
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
-            "provider_loopback_http",
+            VIEWER_AGENT_DECISION_SOURCE_ENV,
+            "provider_backed",
         );
     }
     // SAFETY: This test/setup code mutates process environment in a controlled scope.

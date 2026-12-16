@@ -316,12 +316,6 @@ impl RuntimeLlmSidecar {
                     .with_timeout_budget_ms(settings.decision_timeout_ms)
                     .with_environment_class("runtime_live")
                     .with_memory_summary(provider_phase1_memory_summary());
-                    let behavior =
-                        if let Some(fallback_reason) = settings.fallback_reason.as_deref() {
-                            behavior.with_fallback_reason(fallback_reason)
-                        } else {
-                            behavior
-                        };
                     runner
                         .register(behavior)
                         .map_err(|error| format!("provider agent init failed: {error}"))?;

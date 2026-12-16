@@ -95,8 +95,8 @@ fn runtime_paused_start_play_polls_provider_and_pause_survives_reconnect() {
     // SAFETY: The canonical provider environment lock is held for this test.
     unsafe {
         oasis7_hosted_access::process_env::set_var(
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
-            "provider_loopback_http",
+            VIEWER_AGENT_DECISION_SOURCE_ENV,
+            "provider_backed",
         );
         oasis7_hosted_access::process_env::set_var(VIEWER_AGENT_PROVIDER_URL_ENV, url);
         oasis7_hosted_access::process_env::set_var(

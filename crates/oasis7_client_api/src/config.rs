@@ -1,15 +1,11 @@
 use serde::{Deserialize, Serialize};
 
-use crate::bootstrap::BootstrapConfig;
-
 pub const AGENT_DECISION_SOURCE_BUILTIN_LLM: &str = "builtin_llm";
 pub const AGENT_DECISION_SOURCE_PROVIDER_BACKED: &str = "provider_backed";
 pub const AGENT_PROVIDER_BACKEND_LOCAL_BRIDGE: &str = "provider_local_bridge";
 pub const AGENT_PROVIDER_CONTRACT_WORLDSIM_V1: &str = "worldsim_provider_v1";
 pub const AGENT_PROVIDER_TRANSPORT_LOOPBACK_HTTP: &str = "loopback_http";
 pub const AGENT_PROVIDER_TRANSPORT_REMOTE_HTTPS: &str = "remote_https";
-pub const AGENT_PROVIDER_MODE_PROVIDER_LOOPBACK_HTTP_ALIAS: &str = "provider_loopback_http";
-pub const AGENT_PROVIDER_MODE_DIRECT_CONNECT_ALIAS: &str = "agent_direct_connect";
 pub const DEFAULT_AGENT_PROVIDER_URL: &str = "http://127.0.0.1:5841";
 pub const DEFAULT_AGENT_PROVIDER_CONNECT_TIMEOUT_MS: &str = "15000";
 pub const DEFAULT_AGENT_PROVIDER_PROFILE: &str = "oasis7_p0_low_freq_npc";
@@ -100,151 +96,31 @@ impl ProviderConfig {
     }
 }
 
-/// Flat client configuration matching the launcher-facing field names. The
-/// launcher keeps its own compatibility wrapper until the A2/A3 slices.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ClientConfig {
-    #[serde(default = "default_decision_source")]
-    pub agent_decision_source: String,
-    #[serde(default = "default_provider_backend")]
-    pub agent_provider_backend: String,
-    #[serde(default = "default_provider_contract")]
-    pub agent_provider_contract: String,
-    #[serde(default = "default_provider_transport")]
-    pub agent_provider_transport: String,
-    #[serde(default = "default_provider_url")]
-    pub agent_provider_url: String,
-    #[serde(default)]
-    pub agent_provider_auth_token: String,
-    #[serde(default = "default_provider_timeout")]
-    pub agent_provider_connect_timeout_ms: String,
-    #[serde(default = "default_execution_lane")]
-    pub agent_execution_lane: String,
-    #[serde(default = "default_provider_profile")]
-    pub agent_provider_profile: String,
-    #[serde(default = "default_provider_auto_discover")]
-    pub provider_auto_discover: bool,
-    #[serde(default = "default_chain_enabled")]
-    pub chain_enabled: bool,
-    #[serde(default = "default_network_tier")]
-    pub chain_network_tier: String,
-    #[serde(default)]
-    pub chain_network_tier_manifest: String,
-    #[serde(default)]
-    pub chain_world_id: String,
-    #[serde(default = "default_bootstrap_peers_csv")]
-    pub chain_replication_bootstrap_peers: String,
-}
-
-impl Default for ClientConfig {
-    fn default() -> Self {
-        Self {
-            agent_decision_source: default_decision_source(),
-            agent_provider_backend: default_provider_backend(),
-            agent_provider_contract: default_provider_contract(),
-            agent_provider_transport: default_provider_transport(),
-            agent_provider_url: default_provider_url(),
-            agent_provider_auth_token: String::new(),
-            agent_provider_connect_timeout_ms: default_provider_timeout(),
-            agent_execution_lane: default_execution_lane(),
-            agent_provider_profile: default_provider_profile(),
-            provider_auto_discover: default_provider_auto_discover(),
-            chain_enabled: false,
-            chain_network_tier: default_network_tier(),
-            chain_network_tier_manifest: String::new(),
-            chain_world_id: String::new(),
-            chain_replication_bootstrap_peers: default_bootstrap_peers_csv(),
-        }
-    }
-}
-
-impl ClientConfig {
-    pub fn provider_config(&self) -> ProviderConfig {
-        ProviderConfig {
-            decision_source: self.agent_decision_source.clone(),
-            backend: self.agent_provider_backend.clone(),
-            contract: self.agent_provider_contract.clone(),
-            transport: self.agent_provider_transport.clone(),
-            url: self.agent_provider_url.clone(),
-            auth_token: self.agent_provider_auth_token.clone(),
-            connect_timeout_ms: self.agent_provider_connect_timeout_ms.clone(),
-            execution_lane: self.agent_execution_lane.clone(),
-            profile: self.agent_provider_profile.clone(),
-            auto_discover: self.provider_auto_discover,
-        }
-    }
-
-    pub fn bootstrap_config(&self) -> BootstrapConfig {
-        BootstrapConfig {
-            network_tier: self.chain_network_tier.clone(),
-            network_tier_manifest: self.chain_network_tier_manifest.clone(),
-            world_id: self.chain_world_id.clone(),
-            replication_bootstrap_peers: self
-                .chain_replication_bootstrap_peers
-                .split([',', ';', ' ', '\n', '\r', '\t'])
-                .filter(|peer| !peer.trim().is_empty())
-                .map(|peer| peer.trim().to_string())
-                .collect(),
-        }
-    }
-
-    pub fn normalized(&self) -> Self {
-        let mut normalized = self.clone();
-        normalized.agent_decision_source = normalized.agent_decision_source.trim().into();
-        normalized.agent_provider_backend = normalized.agent_provider_backend.trim().into();
-        normalized.agent_provider_contract = normalized.agent_provider_contract.trim().into();
-        normalized.agent_provider_transport = normalized.agent_provider_transport.trim().into();
-        normalized.agent_provider_url = normalized.agent_provider_url.trim().into();
-        normalized.agent_provider_auth_token = normalized.agent_provider_auth_token.trim().into();
-        normalized.agent_provider_connect_timeout_ms =
-            normalized.agent_provider_connect_timeout_ms.trim().into();
-        normalized.agent_execution_lane = normalized.agent_execution_lane.trim().into();
-        normalized.agent_provider_profile = normalized.agent_provider_profile.trim().into();
-        normalized.chain_network_tier = normalized.chain_network_tier.trim().into();
-        normalized.chain_network_tier_manifest =
-            normalized.chain_network_tier_manifest.trim().into();
-        normalized.chain_world_id = normalized.chain_world_id.trim().into();
-        normalized.chain_replication_bootstrap_peers = normalized
-            .bootstrap_config()
-            .replication_bootstrap_peers
-            .join(",");
-        normalized
-    }
-}
-
 pub fn canonical_decision_source(raw: &str) -> Option<&'static str> {
     match raw.trim() {
         AGENT_DECISION_SOURCE_BUILTIN_LLM => Some(AGENT_DECISION_SOURCE_BUILTIN_LLM),
-        AGENT_DECISION_SOURCE_PROVIDER_BACKED
-        | AGENT_PROVIDER_MODE_PROVIDER_LOOPBACK_HTTP_ALIAS
-        | AGENT_PROVIDER_MODE_DIRECT_CONNECT_ALIAS => Some(AGENT_DECISION_SOURCE_PROVIDER_BACKED),
+        AGENT_DECISION_SOURCE_PROVIDER_BACKED => Some(AGENT_DECISION_SOURCE_PROVIDER_BACKED),
         _ => None,
     }
 }
 
 pub fn canonical_provider_backend(raw: &str) -> Option<&'static str> {
     match raw.trim() {
-        AGENT_PROVIDER_BACKEND_LOCAL_BRIDGE
-        | AGENT_PROVIDER_MODE_PROVIDER_LOOPBACK_HTTP_ALIAS
-        | AGENT_PROVIDER_MODE_DIRECT_CONNECT_ALIAS => Some(AGENT_PROVIDER_BACKEND_LOCAL_BRIDGE),
+        AGENT_PROVIDER_BACKEND_LOCAL_BRIDGE => Some(AGENT_PROVIDER_BACKEND_LOCAL_BRIDGE),
         _ => None,
     }
 }
 
 pub fn canonical_provider_contract(raw: &str) -> Option<&'static str> {
     match raw.trim() {
-        AGENT_PROVIDER_CONTRACT_WORLDSIM_V1
-        | AGENT_PROVIDER_MODE_PROVIDER_LOOPBACK_HTTP_ALIAS
-        | AGENT_PROVIDER_MODE_DIRECT_CONNECT_ALIAS => Some(AGENT_PROVIDER_CONTRACT_WORLDSIM_V1),
+        AGENT_PROVIDER_CONTRACT_WORLDSIM_V1 => Some(AGENT_PROVIDER_CONTRACT_WORLDSIM_V1),
         _ => None,
     }
 }
 
 pub fn canonical_provider_transport(raw: &str) -> Option<&'static str> {
     match raw.trim() {
-        AGENT_PROVIDER_TRANSPORT_LOOPBACK_HTTP
-        | AGENT_PROVIDER_MODE_PROVIDER_LOOPBACK_HTTP_ALIAS
-        | AGENT_PROVIDER_MODE_DIRECT_CONNECT_ALIAS => Some(AGENT_PROVIDER_TRANSPORT_LOOPBACK_HTTP),
+        AGENT_PROVIDER_TRANSPORT_LOOPBACK_HTTP => Some(AGENT_PROVIDER_TRANSPORT_LOOPBACK_HTTP),
         AGENT_PROVIDER_TRANSPORT_REMOTE_HTTPS => Some(AGENT_PROVIDER_TRANSPORT_REMOTE_HTTPS),
         _ => None,
     }
@@ -289,12 +165,33 @@ fn default_provider_profile() -> String {
 fn default_provider_auto_discover() -> bool {
     true
 }
-fn default_chain_enabled() -> bool {
-    false
-}
-fn default_network_tier() -> String {
-    crate::bootstrap::DEFAULT_CHAIN_NETWORK_TIER.into()
-}
-fn default_bootstrap_peers_csv() -> String {
-    crate::bootstrap::default_chain_replication_bootstrap_peers_csv()
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn provider_inputs_are_specific_to_each_field() {
+        for retired in ["agent_direct_connect", "provider_loopback_http"] {
+            assert_eq!(canonical_decision_source(retired), None);
+            assert_eq!(canonical_provider_backend(retired), None);
+            assert_eq!(canonical_provider_contract(retired), None);
+            assert_eq!(canonical_provider_transport(retired), None);
+        }
+        assert_eq!(
+            canonical_decision_source("provider_backed"),
+            Some("provider_backed")
+        );
+        assert_eq!(
+            canonical_provider_backend("provider_local_bridge"),
+            Some("provider_local_bridge")
+        );
+        assert_eq!(
+            canonical_provider_contract("worldsim_provider_v1"),
+            Some("worldsim_provider_v1")
+        );
+        for transport in ["loopback_http", "remote_https"] {
+            assert_eq!(canonical_provider_transport(transport), Some(transport));
+        }
+    }
 }

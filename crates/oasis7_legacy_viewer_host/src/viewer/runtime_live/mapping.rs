@@ -204,17 +204,12 @@ fn collect_agent_execution_debug_contexts(
         .agents
         .keys()
         .map(|agent_id| {
-            let fallback_reason = settings.fallback_reason.clone();
             let provider_check_snapshot = sidecar.provider_check_snapshot().cloned();
             (
                 agent_id.clone(),
                 AgentExecutionDebugContext {
                     provider_mode: Some("provider_loopback_http".to_string()),
-                    compatibility_status: Some(if fallback_reason.is_some() {
-                        "degraded".to_string()
-                    } else {
-                        "ready".to_string()
-                    }),
+                    compatibility_status: Some("ready".to_string()),
                     provider_check_source: provider_check_snapshot
                         .as_ref()
                         .map(|snapshot| snapshot.source.clone()),
@@ -243,7 +238,7 @@ fn collect_agent_execution_debug_contexts(
                         .as_ref()
                         .map(|snapshot| snapshot.supported_action_sets.clone())
                         .unwrap_or_default(),
-                    fallback_reason,
+                    fallback_reason: None,
                     provider_check_fallback_reason: provider_check_snapshot
                         .as_ref()
                         .and_then(|snapshot| snapshot.fallback_reason.clone()),

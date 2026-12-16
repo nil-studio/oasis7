@@ -89,6 +89,40 @@ if ./scripts/run-launcher-stack.sh \
 fi
 grep -Fq -- "unknown option: --chain-link-policy" "$invalid_error"
 
+for retired_source in agent_direct_connect provider_loopback_http; do
+  if ./scripts/run-launcher-stack.sh \
+    --agent-decision-source "$retired_source" --print-agent-provider-config \
+    >"$config_json" 2>"$invalid_error"; then
+    echo "retired agent decision source unexpectedly accepted: $retired_source" >&2
+    exit 1
+  fi
+  grep -Fq -- "--agent-decision-source must be builtin_llm or provider_backed" "$invalid_error"
+  if OASIS7_AGENT_DECISION_SOURCE="$retired_source" ./scripts/run-launcher-stack.sh \
+    --print-agent-provider-config >"$config_json" 2>"$invalid_error"; then
+    echo "retired agent decision source from the environment unexpectedly accepted: $retired_source" >&2
+    exit 1
+  fi
+  grep -Fq -- "--agent-decision-source must be builtin_llm or provider_backed" "$invalid_error"
+  for provider_config in OASIS7_AGENT_PROVIDER_BACKEND OASIS7_AGENT_PROVIDER_CONTRACT OASIS7_AGENT_PROVIDER_TRANSPORT; do
+    for decision_source in builtin_llm provider_backed; do
+      if env "$provider_config=$retired_source" ./scripts/run-launcher-stack.sh \
+        --agent-decision-source "$decision_source" --print-agent-provider-config \
+        >"$config_json" 2>"$invalid_error"; then
+        echo "retired Provider input accepted: $provider_config=$retired_source with $decision_source" >&2
+        exit 1
+      fi
+      grep -Fq -- "retired Provider selection $retired_source" "$invalid_error"
+    done
+  done
+done
+if ./scripts/run-launcher-stack.sh \
+  --agent-provider-mode provider_backed --print-agent-provider-config \
+  >"$config_json" 2>"$invalid_error"; then
+  echo "retired agent provider mode option unexpectedly accepted" >&2
+  exit 1
+fi
+grep -Fq -- "unknown option: --agent-provider-mode" "$invalid_error"
+
 # The ready-message heredoc runs under set -u.  Keep the copied agent-browser
 # example's command substitution and runtime variables literal until the user
 # pastes the example into their own shell.

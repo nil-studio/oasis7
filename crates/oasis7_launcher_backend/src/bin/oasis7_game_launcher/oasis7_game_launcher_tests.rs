@@ -252,34 +252,29 @@ fn parse_options_accepts_chain_disable() {
 }
 
 #[test]
-fn parse_options_accepts_agent_direct_connect_alias() {
-    let options = parse_options(
-        [
-            "--with-llm",
-            "--agent-provider-mode",
-            "agent_direct_connect",
-            "--agent-provider-url",
-            "http://127.0.0.1:5841",
-            "--agent-provider-profile",
-            "oasis7_p0_low_freq_npc",
-        ]
-        .into_iter(),
-    )
-    .expect("parse should succeed");
-
-    assert_eq!(
-        options.agent_decision_source,
-        PROVIDER_BACKED_DECISION_SOURCE
-    );
-    assert_eq!(
-        options.agent_provider_backend,
-        LOCAL_BRIDGE_PROVIDER_BACKEND
-    );
-    assert_eq!(options.agent_provider_contract, WORLDSIM_PROVIDER_CONTRACT);
-    assert_eq!(
-        options.agent_provider_transport,
-        LOOPBACK_HTTP_PROVIDER_TRANSPORT
-    );
+fn parse_options_rejects_retired_provider_alias_values() {
+    for alias in ["agent_direct_connect", "provider_loopback_http"] {
+        for flag in [
+            "--agent-decision-source",
+            "--agent-provider-backend",
+            "--agent-provider-contract",
+            "--agent-provider-transport",
+        ] {
+            let error = parse_options([flag, alias].into_iter()).unwrap_err();
+            assert!(error.contains(flag) && error.contains(alias), "{error}");
+        }
+        let error = parse_options(
+            [
+                "--agent-decision-source",
+                "builtin_llm",
+                "--agent-provider-transport",
+                alias,
+            ]
+            .into_iter(),
+        )
+        .unwrap_err();
+        assert!(error.contains(alias), "{error}");
+    }
 }
 
 #[test]
@@ -620,11 +615,11 @@ fn parse_options_rejects_unknown_option() {
 }
 
 #[test]
-fn parse_options_rejects_unknown_agent_provider_mode() {
-    let err = parse_options(["--agent-provider-mode", "wat-provider"].into_iter())
-        .expect_err("should fail");
-    assert!(err.contains("builtin_llm"));
-    assert!(err.contains("provider_backed"));
+fn parse_options_rejects_retired_agent_provider_mode_flag() {
+    for value in ["agent_direct_connect", "provider_backed"] {
+        let error = parse_options(["--agent-provider-mode", value].into_iter()).unwrap_err();
+        assert_eq!(error, "unknown option: --agent-provider-mode");
+    }
 }
 
 #[test]

@@ -453,6 +453,29 @@ fn native_catalog_dispatch_uses_one_complete_paid_root_without_fallback() {
         drop(paid);
         assert_eq!(pool.used(), charged.reserved_bytes());
 
+        if matches!(
+            &envelope.body,
+            ConsensusActionPayloadBody::WorldCleanupV2 { .. }
+        ) {
+            let mut specialized = work();
+            let decoded = crate::consensus_action_wire::decode_paid_cleanup_consensus_payload_v1(
+                &charged,
+                &pool,
+                &mut specialized,
+                &mut || false,
+                16 << 20,
+            )
+            .unwrap();
+            assert_eq!(encode_canonical_cbor(decoded.value()).unwrap(), bytes);
+            // Two additional comparisons per root key and two additional tags.
+            assert_eq!(
+                specialized.visits_remaining,
+                allowance.visits_remaining + 2 * 2 + 2
+            );
+            drop(decoded);
+            assert_eq!(pool.used(), charged.reserved_bytes());
+        }
+
         // The classifier and selected typed construction debit the same
         // work counter; a one-byte-short allowance cannot retry another root.
         let mut short = work();
@@ -471,6 +494,53 @@ fn native_catalog_dispatch_uses_one_complete_paid_root_without_fallback() {
         assert_eq!(pool.used(), 0);
     }
 
+    // Structural admission cannot substitute for authority. Keep both owners
+    // live and lend the verifier only the work remaining after decoding.
+    for corrupt in [false, true] {
+        let mut candidate = cleanup.clone();
+        let ConsensusActionPayloadBody::WorldCleanupV2 { request } = &mut candidate.body else {
+            unreachable!()
+        };
+        if corrupt {
+            request.original.signature_hex = "00".repeat(64);
+        }
+        let bytes = encode_canonical_cbor(&candidate).unwrap();
+        let charged = raw(&pool, &bytes);
+        let mut meter = CleanupMeter::new(pool.clone(), usize::MAX);
+        let typed = decode_paid_native_catalog_v1(
+            &charged,
+            &pool,
+            meter.canonical.get_mut(),
+            &mut || false,
+            16 << 20,
+        )
+        .unwrap();
+        let ConsensusActionPayloadBody::WorldCleanupV2 { request } = &typed.value().body else {
+            panic!("expected signed cleanup request");
+        };
+        let retained = charged.reserved_bytes() + typed.reserved_bytes();
+        assert_eq!(pool.used(), retained);
+        let before = meter.canonical.borrow().bytes_remaining;
+        let result = request.verify_owner_signature_with_work_v1(&meter);
+        if corrupt {
+            let error = result.unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                request.verify_owner_signature().unwrap_err()
+            );
+            assert!(pool.used() > retained);
+        } else {
+            result.unwrap();
+        }
+        assert!(meter.canonical.borrow().bytes_remaining < before);
+        assert_eq!(pool.used(), retained);
+        assert_eq!(charged.as_slice(), bytes.as_slice());
+        drop(typed);
+        assert_eq!(pool.used(), charged.reserved_bytes());
+        drop(charged);
+        assert_eq!(pool.used(), 0);
+    }
+
     let simulator =
         NativeCatalogEnvelopeV1::from_simulator_action(IgnoredSidePayloadV1, IgnoredSidePayloadV1);
     let mut malformed_cleanup = serde_json::to_value(&cleanup).unwrap();
@@ -482,8 +552,17 @@ fn native_catalog_dispatch_uses_one_complete_paid_root_without_fallback() {
     let mut origin = extra.clone();
     extra["auth"] = serde_json::Value::Null;
     origin["gameplay_submission_origin"] = serde_json::Value::Null;
+    let mut bad_version = serde_json::to_value(&cleanup).unwrap();
+    let mut cleanup_auth = bad_version.clone();
+    let mut cleanup_origin = bad_version.clone();
+    bad_version["version"] = serde_json::json!(2);
+    cleanup_auth["auth"] = serde_json::Value::Null;
+    cleanup_origin["gameplay_submission_origin"] = serde_json::Value::Null;
     legacy.version = 2;
     for bytes in [
+        encode_canonical_cbor(&bad_version).unwrap(),
+        encode_canonical_cbor(&cleanup_auth).unwrap(),
+        encode_canonical_cbor(&cleanup_origin).unwrap(),
         encode_canonical_cbor(&legacy).unwrap(),
         encode_canonical_cbor(&extra).unwrap(),
         encode_canonical_cbor(&origin).unwrap(),

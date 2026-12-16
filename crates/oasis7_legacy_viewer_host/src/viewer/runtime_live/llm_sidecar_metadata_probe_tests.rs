@@ -20,7 +20,6 @@ const KEYS: &[&str] = &[
     VIEWER_AGENT_PROVIDER_URL_ENV,
     VIEWER_AGENT_PROVIDER_PROFILE_ENV,
     VIEWER_AGENT_EXECUTION_LANE_ENV,
-    VIEWER_AGENT_PROVIDER_MODE_ENV,
 ];
 struct EnvRestore(Vec<(&'static str, Option<std::ffi::OsString>)>);
 impl EnvRestore {
@@ -56,7 +55,6 @@ fn configure(endpoint: &str) {
     unsafe {
         for (key, value) in [
             (VIEWER_AGENT_DECISION_SOURCE_ENV, "provider_backed"),
-            (VIEWER_AGENT_PROVIDER_MODE_ENV, "provider_backed"),
             (VIEWER_AGENT_PROVIDER_BACKEND_ENV, "provider_local_mock"),
             (VIEWER_AGENT_PROVIDER_CONTRACT_ENV, "worldsim_provider_v1"),
             (VIEWER_AGENT_PROVIDER_TRANSPORT_ENV, "loopback_http"),

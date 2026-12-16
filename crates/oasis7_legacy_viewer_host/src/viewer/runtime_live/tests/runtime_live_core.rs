@@ -128,10 +128,6 @@ fn hosted_local_mock_seeded_agent_negotiates_prompt_control_result_capability() 
             "provider_backed",
         );
         oasis7_hosted_access::process_env::set_var(
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
-            "provider_backed",
-        );
-        oasis7_hosted_access::process_env::set_var(
             VIEWER_AGENT_PROVIDER_BACKEND_ENV,
             "provider_local_mock",
         );

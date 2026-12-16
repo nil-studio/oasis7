@@ -71,6 +71,11 @@ fn production_chain_manifest_has_no_umbrella_edge_and_retains_original_qa() {
         !qa.contains_key("oasis7_viewer_runtime"),
         "native hosted QA must not reintroduce the thin Viewer dependency"
     );
+    assert!(
+        std::any::type_name::<oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServer>()
+            .starts_with("oasis7_legacy_viewer_host::"),
+        "the original hosted live-server QA type must belong to its native owner"
+    );
     for feature in ["wasmtime", "test_tier_required", "test_tier_full"] {
         for dependency in manifest["features"][feature]
             .as_array()
