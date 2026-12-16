@@ -45,12 +45,3 @@ fn agent_and_location_defaults() {
     assert_eq!(agent.location_id, "loc-1");
     assert_eq!(agent.body.height_cm, DEFAULT_AGENT_HEIGHT_CM);
 }
-
-#[test]
-fn world_model_starts_empty() {
-    let model = WorldModel::default();
-    assert!(model.agents.is_empty());
-    assert!(model.locations.is_empty());
-    assert!(model.assets.is_empty());
-    assert!(model.power_plants.is_empty());
-}

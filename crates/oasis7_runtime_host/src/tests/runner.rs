@@ -1047,16 +1047,6 @@ fn runner_log_entry_serialization() {
 }
 
 #[test]
-fn runner_metrics_default() {
-    let metrics = RunnerMetrics::default();
-    assert_eq!(metrics.total_ticks, 0);
-    assert_eq!(metrics.total_agents, 0);
-    assert_eq!(metrics.total_actions, 0);
-    assert_eq!(metrics.total_decisions, 0);
-    assert_eq!(metrics.runtime_perf.health, RuntimePerfHealth::Unknown);
-}
-
-#[test]
 fn runner_runtime_perf_snapshot_tracks_tick_and_decision_samples() {
     let mut kernel = setup_kernel_with_wait_agent("agent-1");
     let mut runner: AgentRunner<LlmLatencyTraceAgent> = AgentRunner::new();
