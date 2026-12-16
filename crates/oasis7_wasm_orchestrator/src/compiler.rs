@@ -539,14 +539,22 @@ mod tests {
         compiled: &CompiledCandidate,
     ) {
         use std::rc::Rc;
-        let expected = StorageShape {
-            groups: 1,
-            nodes: 1,
-            columns: 2,
-            positions: 2,
-        }
-        .bytes()
-        .unwrap();
+        // Measure the owned result independently of the preflight formula.
+        // This fixture has one source column, one node with one output, and one sink.
+        let groups = &compiled.typed().graph.groups;
+        let refs = &compiled.typed().references;
+        let schedules = compiled.schedules();
+        let expected = size_of_val(groups.as_slice())
+            + size_of_val(groups[0].nodes.as_slice())
+            + size_of_val(refs.as_slice())
+            + size_of_val(refs[0].source.as_slice())
+            + size_of_val(refs[0].outputs.as_slice())
+            + size_of_val(refs[0].outputs[0].as_slice())
+            + size_of_val(schedules)
+            + size_of::<Vec<Vec<u64>>>()
+            + 2 * size_of::<Vec<u64>>()
+            + size_of_val(schedules[0].source(0).unwrap())
+            + size_of_val(schedules[0].output(0, 0).unwrap());
         let token = Rc::new(());
         let compile = |bytes: &[u8], input, available| {
             compile_reserved_borrowed_candidate(
