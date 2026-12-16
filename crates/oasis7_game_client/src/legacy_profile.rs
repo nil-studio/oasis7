@@ -20,6 +20,12 @@ impl<P: crate::formal_read::FormalReadProjection + Clone + std::fmt::Debug> Clie
     fn validate_canonical_result(key: &str, value: &serde_json::Value) -> Result<(), String> {
         contract::validate_canonical_result(key, value)
     }
+    fn validate_retained_result(
+        key: &str,
+        result: &contract::CanonicalIntentResultV1,
+    ) -> Result<(), String> {
+        contract::validate_canonical_result_fields(key, result)
+    }
     fn validate_captured_task_context(
         context: &oasis7_client_api::world_service::task_context::CapturedTaskContextV1<
             Self::Chat,
