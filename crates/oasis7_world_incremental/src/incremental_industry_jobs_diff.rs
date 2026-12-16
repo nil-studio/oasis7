@@ -20,7 +20,7 @@ struct Frame {
     path: [u8; 32],
 }
 fn read<R: ValueNodeReader, C: FnMut() -> bool>(
-    source: &tree::Source<'_, R, C>,
+    source: &crate::incremental_record_tree::OwnedSource<'_, R, C>,
     id: Option<&String>,
     depth: u16,
 ) -> Result<Option<StatePageLinksV1>, ValueTreeError> {
@@ -89,13 +89,14 @@ pub(super) fn visit<R: ValueNodeReader, C: FnMut() -> bool>(
         }
         work.cell()?;
         let (old, new) = {
-            let source = tree::Source {
+            let source = crate::incremental_record_tree::OwnedSource {
                 source: records.values.source,
                 memory: records.values.memory,
                 class: records.values.class,
                 io: RefCell::new(&mut *records.values.io),
                 cancelled: RefCell::new(&mut *records.cancelled),
                 error: RefCell::new(None),
+                labels: genesis::LABELS,
             };
             (
                 read(&source, frame.old.as_ref(), frame.depth)?,
