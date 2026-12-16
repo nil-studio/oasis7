@@ -53,7 +53,13 @@ fn catalog_root(
     frame.comparisons(4, tag.0.len())?;
     let cleanup = match tag.0 {
         "runtime_action" => return runtime_root(frame, span),
-        "simulator_action" => return super::simulator::root::<false>(frame, span),
+        "simulator_action" => {
+            if origin.is_some() || auth.is_some() {
+                return Err(DecodeError::Invalid);
+            }
+            super::simulator::check_version(frame, version)?;
+            return super::simulator::read_body::<false>(frame, data, depth);
+        }
         "world_cleanup_v2" => true,
         "world_service_intent" => false,
         _ => return Err(DecodeError::Invalid),
