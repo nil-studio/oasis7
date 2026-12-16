@@ -1,5 +1,6 @@
 //! Standalone `oasis7-ci` foundation package library and CLI command dispatcher.
 
+pub mod arch_feature_policy;
 pub mod cache_identity;
 pub mod compile_dedup;
 pub mod graph_reconcile;
@@ -7,6 +8,7 @@ mod graph_reconcile_cli;
 pub mod graph_reconcile_model;
 mod graph_reconcile_paths;
 mod graph_reconcile_workspace;
+pub mod json_lite;
 pub mod plan_projection;
 pub mod plan_projection_model;
 mod plan_projection_render;
@@ -15,6 +17,7 @@ pub mod planner_cache_dedup;
 pub mod policy;
 pub mod policy_pins;
 pub mod r1_audit;
+pub mod rust_lexer;
 pub mod sha256;
 pub mod tier2_health;
 pub mod tier2_health_validate;
@@ -362,7 +365,7 @@ Usage:
   oasis7-ci validate-config [--policy <path>] [--json]
   oasis7-ci render-workflows [--policy <path>] --out-dir <dir>
   oasis7-ci verify-workflows [--check] [--policy <path>] [--workflows-dir <dir>]
-  oasis7-ci check-graph --workspace-manifest <path> [--legacy-capabilities <path>] [--json]
+  oasis7-ci check-graph (--workspace-manifest <path> [--legacy-capabilities <path>] | --feature-inventory | --compare-feature-inventory <baseline.json> | --check-feature-policy --architecture-rules <path> --plan-file <selection.json>) [--repo-root <dir>] [--json]
   oasis7-ci reconcile --baseline-graph <policy_sha_toml> --candidate-workspace <manifest_path> [--candidate-legacy-capabilities <path>] [--json]
   oasis7-ci r1-audit [--repo-root <dir>] [--json]
   oasis7-ci partition-tier2 --input <tier2_suites.toml> [--candidate-preview] [--enforce-budget] [--json]
