@@ -14,7 +14,11 @@ def require(condition, message):
 
 def manifest(directory, repository, profile, target, platform, ops):
     suffix = '.exe' if platform == 'windows-x64' else ''
-    names = ['oasis7_game_launcher', 'oasis7_web_launcher', 'oasis7_viewer_live',
+    for name in ('oasis7_viewer_live', 'oasis7_viewer_live.exe'):
+        retired = directory / 'bin' / name
+        require(not retired.exists() and not retired.is_symlink(),
+                f'retired native stage entrypoint: {name}')
+    names = ['oasis7_game_launcher', 'oasis7_web_launcher',
              'oasis7_local_server', 'oasis7_chain_runtime']
     paths = ['bin/' + name + suffix for name in names]
     if ops:
