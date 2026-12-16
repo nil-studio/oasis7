@@ -310,11 +310,11 @@ impl NodeRuntimeExecutionDriver {
             &context.execution,
             expected_parent.as_str(),
         )?;
-        let actions_cbor = serde_cbor::to_vec(&context.actions)
-            .map_err(|error| format!("encode BFT V2 actions: {error}"))?;
-        if actions_cbor.is_empty() || actions_cbor.len() > BFT_MAX_ACTIONS_CBOR_BYTES_V2 {
-            return Err("BFT V2 actions exceed bounded execution input size".into());
-        }
+        let actions_cbor = encode_bounded_actions(
+            &context.actions,
+            BFT_MAX_ACTIONS_CBOR_BYTES_V2,
+            "BFT V2 actions exceed bounded execution input size",
+        )?;
         let (action_root, transition, transition_ref) = {
             let admission_context = make_commit_context(
                 &state.config,
@@ -718,13 +718,26 @@ fn execute_candidate_v2(
 // Preflight needs only the encoded length. Count the actual CBOR bytes, including
 // array headers and variable-width payload integers, without retaining the batch.
 fn check_action_batch_size(actions: &[NodeConsensusAction], limit: usize) -> Result<(), String> {
-    const TOO_LARGE: &str = "BFT V2 action batch exceeds the protocol bound";
+    measure_action_batch(
+        actions,
+        limit,
+        "BFT V2 action batch exceeds the protocol bound",
+    )
+    .map(|_| ())
+}
+
+fn measure_action_batch(
+    actions: &[NodeConsensusAction],
+    limit: usize,
+    too_large: &str,
+) -> Result<usize, String> {
     struct Budget(Option<usize>);
 
     impl std::io::Write for Budget {
         fn write(&mut self, chunk: &[u8]) -> std::io::Result<usize> {
             self.0 = self.0.and_then(|left| left.checked_sub(chunk.len()));
-            self.0.ok_or_else(|| std::io::Error::other(TOO_LARGE))?;
+            self.0
+                .ok_or_else(|| std::io::Error::other("action batch exceeds byte limit"))?;
             Ok(chunk.len())
         }
 
@@ -736,11 +749,37 @@ fn check_action_batch_size(actions: &[NodeConsensusAction], limit: usize) -> Res
     let mut budget = Budget(Some(limit));
     serde_cbor::to_writer(&mut budget, &actions).map_err(|error| {
         if budget.0.is_none() {
-            TOO_LARGE.to_owned()
+            too_large.to_owned()
         } else {
             format!("encode BFT V2 action batch: {error}")
         }
-    })
+    })?;
+    budget
+        .0
+        .map(|left| limit - left)
+        .ok_or_else(|| too_large.to_owned())
+}
+
+// Both passes borrow the same immutable Node records. The second pass writes
+// into a fixed slice and cannot grow the output beyond the measured size.
+fn encode_bounded_actions(
+    actions: &[NodeConsensusAction],
+    limit: usize,
+    too_large: &str,
+) -> Result<Vec<u8>, String> {
+    let size = measure_action_batch(actions, limit, too_large)?;
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(size)
+        .map_err(|_| "reserve BFT action batch")?;
+    bytes.resize(size, 0u8);
+    let mut remaining = bytes.as_mut_slice();
+    serde_cbor::to_writer(&mut remaining, &actions)
+        .map_err(|error| format!("encode bounded BFT action batch: {error}"))?;
+    if !remaining.is_empty() {
+        return Err("BFT action batch encoding length changed".into());
+    }
+    Ok(bytes)
 }
 
 fn decode_actions_v2(bytes: &[u8]) -> Result<Vec<NodeConsensusAction>, String> {
@@ -987,7 +1026,18 @@ fn bft_v2_preflight_budget_matches_encoded_action_batch_boundaries() {
         .collect();
     for count in [0, 1, 23, 24] {
         let batch = &actions[..count];
-        let exact = serde_cbor::to_vec(&batch).unwrap().len();
+        let original = serde_cbor::to_vec(&batch).unwrap();
+        let exact = original.len();
+        for limit in [exact, exact + 1] {
+            assert_eq!(
+                encode_bounded_actions(batch, limit, "limit").unwrap(),
+                original
+            );
+        }
+        assert_eq!(
+            encode_bounded_actions(batch, exact - 1, "limit").unwrap_err(),
+            "limit"
+        );
         check_action_batch_size(batch, exact).unwrap();
         check_action_batch_size(batch, exact + 1).unwrap();
         assert_eq!(

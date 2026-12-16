@@ -11,6 +11,20 @@ use oasis7_node::{
     NodeExecutionHook,
 };
 
+fn encode_private_actions(
+    actions: &[oasis7_node::NodeConsensusAction],
+    rejected: &str,
+) -> Result<Vec<u8>, String> {
+    if actions.len() > oasis7_consensus::formal_bft_payload_v3::BFT_PRIVATE_ACTIONS_MAX_COUNT_V3 {
+        return Err(rejected.to_owned());
+    }
+    super::super::super::super::encode_bounded_actions(
+        actions,
+        oasis7_bft_protocol::BFT_MAX_ACTIONS_CBOR_BYTES_V1,
+        rejected,
+    )
+}
+
 #[path = "driver_bft_v3_covered_source.rs"]
 mod covered_source;
 #[path = "driver_bft_v3_node_private_store.rs"]
@@ -331,7 +345,7 @@ impl FormalBftHeaderNodeDriverV3 {
             return Err("test World membership preview requires explicit opt-in".into());
         }
         let actions_cbor =
-            serde_cbor::to_vec(&context.actions).map_err(|_| "encode private Node actions")?;
+            encode_private_actions(&context.actions, "Node action execution rejected")?;
         self.execution
             .origin
             .preview_candidate_world_for_test(&actions_cbor)
@@ -424,7 +438,7 @@ impl NodeExecutionHook for FormalBftHeaderNodeDriverV3 {
             return Err("Node height has an original private candidate to resume".into());
         }
         let actions_cbor =
-            serde_cbor::to_vec(&context.actions).map_err(|_| "encode private Node actions")?;
+            encode_private_actions(&context.actions, "Node action execution rejected")?;
         let candidate = self
             .execution
             .origin
@@ -559,7 +573,8 @@ impl NodeExecutionHook for FormalBftHeaderNodeDriverV3 {
         actions: &[oasis7_node::NodeConsensusAction],
     ) -> Result<(), String> {
         let context = self.current_bft_v3_execution_context(schedule)?;
-        let bytes = serde_cbor::to_vec(&actions).map_err(|_| "encode Node batch admission")?;
+        let bytes =
+            encode_private_actions(actions, "Node immutable parent-policy admission rejected")?;
         let actual = self
             .execution
             .origin
@@ -756,4 +771,29 @@ pub(super) fn capture_h_index(origin: &FormalBftHeaderExecutionV3) -> Result<(),
         }
     }
     Ok(())
+}
+
+#[test]
+fn private_action_output_checks_count_and_encoded_size_independently() {
+    use oasis7_consensus::formal_bft_payload_v3::BFT_PRIVATE_ACTIONS_MAX_COUNT_V3 as MAX;
+    use oasis7_node::NodeConsensusAction;
+
+    let mut batch: Vec<_> = (1..=MAX)
+        .map(|id| NodeConsensusAction::from_payload(id as u64, "v0", vec![24, 255]).unwrap())
+        .collect();
+    let original = serde_cbor::to_vec(&batch).unwrap();
+    assert_eq!(encode_private_actions(&batch, "limit").unwrap(), original);
+    batch.push(NodeConsensusAction::from_payload(MAX as u64 + 1, "v0", vec![1]).unwrap());
+    assert_eq!(
+        encode_private_actions(&batch, "count").unwrap_err(),
+        "count"
+    );
+
+    // Every 255 costs two CBOR bytes in the historical integer sequence.
+    let payload = vec![255; oasis7_bft_protocol::BFT_MAX_ACTIONS_CBOR_BYTES_V1 / 2];
+    let large = NodeConsensusAction::from_payload(1, "v0", payload).unwrap();
+    assert_eq!(
+        encode_private_actions(&[large], "bytes").unwrap_err(),
+        "bytes"
+    );
 }
