@@ -20,32 +20,60 @@ pub(super) enum CleanupBatchErrorV2 {
     UnsupportedMixedV2,
     MultipleCleanupV2,
 }
-pub(super) fn validate_batch(
-    inputs: &[(u64, RegisteredServiceIntent)],
-) -> Result<(), CleanupBatchErrorV2> {
-    let cleanup = inputs
-        .iter()
-        .filter(|(_, r)| matches!(r, RegisteredServiceIntent::CleanupV2(_)))
-        .count();
-    if cleanup > 0 && cleanup != inputs.len() {
-        return Err(CleanupBatchErrorV2::UnsupportedMixedV2);
-    }
-    if cleanup > 1 {
-        return Err(CleanupBatchErrorV2::MultipleCleanupV2);
-    }
-    Ok(())
+// Only classification can construct this owner. No mutable access to the
+// inputs between the driver's pre-effect checks and the execution boundary.
+pub(super) struct ServiceBatch {
+    inputs: Vec<(u64, RegisteredServiceIntent)>,
+    cleanup: bool,
+    gameplay: bool,
 }
+impl ServiceBatch {
+    pub(super) fn classify(
+        inputs: Vec<(u64, RegisteredServiceIntent)>,
+        has_other_routes: bool,
+    ) -> Result<Self, CleanupBatchErrorV2> {
+        let mut cleanup = 0;
+        let mut gameplay = false;
+        for (_, request) in &inputs {
+            cleanup += usize::from(matches!(request, RegisteredServiceIntent::CleanupV2(_)));
+            gameplay |= request.is_gameplay();
+        }
+        // Preserve error precedence for mixed service batches, duplicates,
+        // then conflicts with Runtime, Simulator or bootstrap actions.
+        if cleanup > 0 && cleanup != inputs.len() {
+            return Err(CleanupBatchErrorV2::UnsupportedMixedV2);
+        }
+        if cleanup > 1 {
+            return Err(CleanupBatchErrorV2::MultipleCleanupV2);
+        }
+        if cleanup > 0 && has_other_routes {
+            return Err(CleanupBatchErrorV2::UnsupportedMixedV2);
+        }
+        Ok(Self {
+            inputs,
+            cleanup: cleanup == 1,
+            gameplay,
+        })
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.inputs.is_empty()
+    }
+    pub(super) fn has_gameplay(&self) -> bool {
+        self.gameplay
+    }
+}
+
 pub(super) fn apply_registered_intents(
     world: &mut World,
     context: &NodeExecutionCommitContext,
     expected_world: Option<&WorldIdentity>,
-    inputs: Vec<(u64, RegisteredServiceIntent)>,
+    batch: ServiceBatch,
 ) -> Result<super::world_service_execution::StagedResults, String> {
-    validate_batch(&inputs).map_err(|e| format!("{e:?}"))?;
-    if inputs
-        .iter()
-        .all(|(_, r)| matches!(r, RegisteredServiceIntent::LegacyV1(_)))
-    {
+    let ServiceBatch {
+        inputs, cleanup, ..
+    } = batch;
+    if !cleanup {
         // Keep batch validation eager, then unbox one request at a time.
         let legacy = inputs.into_iter().map(|(id, r)| match r {
             RegisteredServiceIntent::LegacyV1(r) => (id, *r),
@@ -58,22 +86,18 @@ pub(super) fn apply_registered_intents(
             legacy,
         );
     }
-    let mut staged = world.clone();
-    for (_, input) in inputs {
-        let RegisteredServiceIntent::CleanupV2(request) = input else {
-            unreachable!()
-        };
-        request.verify_owner_signature()?;
-        if expected_world != Some(&request.expected_world)
-            || request.expected_world.world_id != context.world_id
-        {
-            return Err("cleanup v2 committed World mismatch".into());
-        }
-        // Runtime obtains clock/height only from the already begun private
-        // verified formal context. The HTTP envelope cannot supply now_ms.
-        staged.apply_task_revoke_and_close_v2(&request.original)?;
+    let [(_, RegisteredServiceIntent::CleanupV2(request))] = inputs.as_slice() else {
+        unreachable!("classified Cleanup batch must be a singleton")
+    };
+    request.verify_owner_signature()?;
+    if expected_world != Some(&request.expected_world)
+        || request.expected_world.world_id != context.world_id
+    {
+        return Err("cleanup v2 committed World mismatch".into());
     }
-    *world = staged;
+    // The singleton is the final fallible operation. Runtime reads the begun
+    // formal clock and publishes its private transaction only after success.
+    world.apply_task_revoke_and_close_v2(&request.original)?;
     Ok(Default::default())
 }
 

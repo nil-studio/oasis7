@@ -230,19 +230,13 @@ impl NodeExecutionHook for NodeRuntimeExecutionDriver {
             replicated_provider_backed_bootstrap,
             service_intents,
         ) = super::super::driver_replicated_input::decode_committed_actions(&context)?;
-        super::super::world_service_cleanup_v2::validate_batch(&service_intents)
-            .map_err(|e| format!("{e:?}"))?;
-        if service_intents.iter().any(|(_, request)| {
-            matches!(
-                request,
-                super::super::world_service_cleanup_v2::RegisteredServiceIntent::CleanupV2(_)
-            )
-        }) && (!decoded_runtime_actions.is_empty()
-            || !decoded_simulator_actions.is_empty()
-            || replicated_provider_backed_bootstrap.is_some())
-        {
-            return Err("UnsupportedMixedV2".into());
-        }
+        let service_intents = super::super::world_service_cleanup_v2::ServiceBatch::classify(
+            service_intents,
+            !decoded_runtime_actions.is_empty()
+                || !decoded_simulator_actions.is_empty()
+                || replicated_provider_backed_bootstrap.is_some(),
+        )
+        .map_err(|e| format!("{e:?}"))?;
         let decode_ms = decode_started_at.elapsed();
         let runtime_action_count = decoded_runtime_actions.len();
 
@@ -344,9 +338,7 @@ impl NodeExecutionHook for NodeRuntimeExecutionDriver {
         let service_admin_only = !service_intents.is_empty()
             && decoded_runtime_actions.is_empty()
             && decoded_simulator_actions.is_empty()
-            && service_intents
-                .iter()
-                .all(|(_, request)| !request.is_gameplay());
+            && !service_intents.has_gameplay();
         let service_identity = if service_intents.is_empty() {
             None
         } else {
