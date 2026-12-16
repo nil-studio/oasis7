@@ -334,7 +334,7 @@ jobs:
         run: |
           config=()
           if [[ "$ECS_OPTIMIZATION" == size ]]; then
-            config+=(--config scripts/ecs-size.toml)
+            config+=(--config 'profile.ecs.opt-level="s"' --config 'profile.ecs.package."*".opt-level=3')
           fi
           env -u RUSTC_WRAPPER cargo build --locked --profile ecs -p oasis7_game_client --example cold_entry_probe "${config[@]}"
           mkdir -p "$RUNNER_TEMP/ecs-cold-entry-probe"

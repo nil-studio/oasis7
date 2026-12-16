@@ -88,7 +88,8 @@ def cargo_command(selected, optimization="speed"):
         raise ValueError("native stage requires at least one executable")
     command = ["cargo", "build", "--locked", "--timings", "--profile", "ecs"]
     if optimization == "size":
-        command.extend(["--config", str(ROOT / "scripts/ecs-size.toml")])
+        # Apply size optimization only to workspace members in this invocation.
+        command.extend(["--config", 'profile.ecs.opt-level="s"', "--config", 'profile.ecs.package."*".opt-level=3'])
     for package in dict.fromkeys(PACKAGES[name] for name in programs):
         command.extend(["-p", package])
     if "viewer_live" in programs or "local_server" in programs:

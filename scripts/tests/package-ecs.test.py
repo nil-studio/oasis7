@@ -996,17 +996,19 @@ class PackageTests(unittest.TestCase):
             ecs.dispatch_plan(dict(custom, native_optimization="invalid"))
 
     def test_native_size_config_and_workflow(self):
+        import shlex
         import tomllib
         workflow = (ROOT / ".github/workflows/ecs-packages.yml").read_text()
         self.assertIn("options: [speed, size]", workflow)
         self.assertIn("default: speed", workflow)
         self.assertEqual(workflow.count('--native-optimization "$ECS_OPTIMIZATION"'), 2)
-        self.assertIn("config+=(--config scripts/ecs-size.toml)", workflow)
         self.assertNotIn("--config", ecs.cargo_command(ecs.CORE))
         compact = ecs.cargo_command(ecs.CORE, "size")
-        config = Path(compact[compact.index("--config") + 1])
-        self.assertEqual(config, ROOT / "scripts/ecs-size.toml")
-        self.assertEqual(tomllib.loads(config.read_text()), {
+        config = compact[compact.index("--config"):compact.index("-p")]
+        self.assertEqual(config[::2], ["--config", "--config"])
+        probe_args = re.findall(r"config\+=\((--config .*)\)", workflow)
+        self.assertEqual([shlex.split(args) for args in probe_args], [config])
+        self.assertEqual(tomllib.loads("\n".join(config[1::2])), {
             "profile": {"ecs": {"opt-level": "s", "package": {"*": {"opt-level": 3}}}}
         })
 
