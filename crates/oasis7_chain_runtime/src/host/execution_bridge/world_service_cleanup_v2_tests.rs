@@ -438,6 +438,32 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
         maximum,
     );
     let source_charge = memory.used() - charged;
+
+    // Stop after the first delivery. The unconsumed intent must release its
+    // fee while the delivered owner, source batch and reusable slots stay live.
+    let baseline = memory.used();
+    for typed in batch.iter().take(2) {
+        let intent = convert_paid_catalog_runtime_intent_v1(
+            typed,
+            &memory,
+            &mut work,
+            &mut || false,
+            maximum,
+        )
+        .unwrap();
+        retained.push(intent);
+    }
+    let mut deliveries = retained.drain();
+    let delivered = deliveries.next().unwrap();
+    assert_eq!(deliveries.len(), 1);
+    assert!(memory.used() > baseline + delivered.reserved_bytes());
+    drop(deliveries);
+    assert_eq!(retained.len(), 0);
+    assert_eq!(memory.used(), baseline + delivered.reserved_bytes());
+    drop(delivered);
+    assert_eq!(memory.used(), baseline);
+
+    // Retry the complete batch in the same slots.
     for (((action, (id, input)), record), typed) in committed
         .committed_actions
         .iter()
