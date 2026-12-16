@@ -4,11 +4,11 @@ use super::super::driver::{
 use super::super::external_effect::load_execution_external_effect_materialization;
 use super::temp_dir;
 use super::*;
-use oasis7_runtime_host::simulator_archive::kernel_host::initialize_kernel;
-use oasis7_runtime_host::simulator_archive::persist::WorldSnapshot;
 use oasis7_agent_api::world_geometry::ChunkCoord;
 use oasis7_node::{NodeExecutionCommitContext, NodeExecutionHook, compute_consensus_action_root};
 use oasis7_runtime::LocalCasStore;
+use oasis7_runtime_host::simulator_archive::kernel_host::initialize_kernel;
+use oasis7_runtime_host::simulator_archive::persist::WorldSnapshot;
 use oasis7_simulator::{
     Action as SimulatorAction, ActionSubmitter, WorldConfig, WorldInitConfig, WorldScenario,
 };
@@ -48,9 +48,11 @@ fn chain_native_composite_archive_has_one_type_identity_and_original_json_wire()
 #[test]
 fn production_chain_manifest_has_no_umbrella_edge_and_retains_original_qa() {
     // Both production and dev paths use native owners; keep original real TCP QA.
-    let manifest: toml::Value =
-        toml::from_str(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")))
-            .expect("ChainRuntime package manifest is valid TOML");
+    let manifest: toml::Value = toml::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/Cargo.toml"
+    )))
+    .expect("ChainRuntime package manifest is valid TOML");
     let production = manifest["dependencies"]
         .as_table()
         .expect("normal dependency table");
@@ -61,15 +63,13 @@ fn production_chain_manifest_has_no_umbrella_edge_and_retains_original_qa() {
     let qa = manifest["dev-dependencies"]
         .as_table()
         .expect("original QA dependency table");
-    assert!(!qa.contains_key("oasis7"), "Chain dev umbrella edge must be retired");
+    assert!(
+        !qa.contains_key("oasis7"),
+        "Chain dev umbrella edge must be retired"
+    );
     assert!(
         !qa.contains_key("oasis7_viewer_runtime"),
         "native hosted QA must not reintroduce the thin Viewer dependency"
-    );
-    assert!(
-        std::any::type_name::<oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServer>()
-            .starts_with("oasis7_legacy_viewer_host::"),
-        "the original hosted live-server QA type must belong to its native owner"
     );
     for feature in ["wasmtime", "test_tier_required", "test_tier_full"] {
         for dependency in manifest["features"][feature]

@@ -216,24 +216,22 @@ fn parse_options_reads_custom_values() {
 }
 
 #[test]
-fn parse_options_rejects_invalid_ipv4_subnet_active_peer_limit() {
-    let err = parse_options(["--p2p-max-ipv4-subnet-active-peers", "0"].into_iter())
-        .expect_err("should reject zero peer limit");
-    assert!(err.contains("--p2p-max-ipv4-subnet-active-peers requires a positive integer"));
-}
-
-#[test]
-fn parse_options_rejects_invalid_status_bind() {
-    let err = parse_options(["--status-bind", "127.0.0.1"].into_iter())
-        .expect_err("should reject invalid bind");
-    assert!(err.contains("<host:port>"));
-}
-
-#[test]
-fn parse_options_rejects_peer_without_bind() {
-    let err = parse_options(["--node-gossip-peer", "127.0.0.1:9001"].into_iter())
-        .expect_err("should reject peer without bind");
-    assert!(err.contains("requires --node-gossip-bind"));
+fn parse_options_rejects_invalid_peer_limit_status_bind_and_unbound_gossip_peer() {
+    let cases = [
+        (
+            ["--p2p-max-ipv4-subnet-active-peers", "0"],
+            "positive integer",
+        ),
+        (["--status-bind", "127.0.0.1"], "<host:port>"),
+        (
+            ["--node-gossip-peer", "127.0.0.1:9001"],
+            "requires --node-gossip-bind",
+        ),
+    ];
+    for (args, expected) in cases {
+        let err = parse_options(args.into_iter()).expect_err("invalid CLI option");
+        assert!(err.contains(expected), "{err}");
+    }
 }
 
 #[test]
@@ -441,19 +439,11 @@ fn parse_options_rejects_proposal_tick_phase_out_of_range() {
 
 #[cfg(feature = "test_tier_full")]
 #[test]
-fn parse_options_rejects_unknown_storage_profile() {
-    let err = parse_options(["--storage-profile", "unknown"].into_iter())
-        .expect_err("invalid storage profile should fail");
-    assert!(err.contains("dev_local"));
-    assert!(err.contains("soak_forensics"));
-}
-
-#[cfg(feature = "test_tier_full")]
-#[test]
-fn parse_options_rejects_unknown_traffic_profile() {
-    let err = parse_options(["--traffic-profile", "burst_mode"].into_iter())
-        .expect_err("invalid traffic profile should fail");
-    assert!(err.contains("triad_low_traffic"));
+fn parse_options_rejects_unknown_storage_and_traffic_profiles() {
+    let s_err = parse_options(["--storage-profile", "unknown"].into_iter()).unwrap_err();
+    assert!(s_err.contains("dev_local") && s_err.contains("soak_forensics"));
+    let t_err = parse_options(["--traffic-profile", "burst_mode"].into_iter()).unwrap_err();
+    assert!(t_err.contains("triad_low_traffic"));
 }
 
 #[cfg(feature = "test_tier_full")]
@@ -1193,4 +1183,6 @@ fn engineering_parser_rejects_deployment_authority_and_malformed_signer_keys() {
 
 #[path = "resource_budget_tests.rs"]
 mod resource_budget_tests;
-const _: () = { let _ = super::feedback_p2p_config_for_role; };
+const _: () = {
+    let _ = super::feedback_p2p_config_for_role;
+};
