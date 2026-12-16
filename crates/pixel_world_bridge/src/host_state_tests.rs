@@ -779,18 +779,32 @@ fn rust_host_state_keeps_no_receipt_ambient_events_out_of_player_progress() {
 }
 
 #[test]
-fn rust_host_state_suppresses_chain_sync_receipt_for_empty_world_onboarding() {
-    let mut input = sample_input();
-    input["lists"]["agents"] = json!([]);
-    input["lists"]["locations"] = json!([]);
-    input["gameplay"] = json!({
+fn rust_host_state_formats_empty_world_onboarding_receipts_for_sync_failure_and_pending_claim() {
+    let build_empty_onboarding_state = |gameplay: Value| {
+        let mut input = sample_input();
+        input["lists"]["agents"] = json!([]);
+        input["lists"]["locations"] = json!([]);
+        input["gameplay"] = gameplay;
+        build_render_state(&input)
+    };
+
+    let claim_action = json!({
+        "actionId": "claim_first_agent",
+        "label": "Claim first Agent",
+        "protocolAction": "gameplay_action.submit",
+        "targetAgentId": "starter-agent-0",
+        "disabledReason": Value::Null
+    });
+    let empty_blocker_detail = "runtime exposed an empty new-user world with no agents/locations; claim the first Agent to start the onboarding flow";
+
+    let suppressed = build_empty_onboarding_state(json!({
         "goalTitle": "Recover committed runtime sync",
         "objective": "Repair the committed runtime feed before retrying the first world-feedback loop.",
         "progressDetail": "The first-session loop is blocked because the viewer cannot read a committed runtime world yet.",
         "progressPercent": 0,
         "blockerKind": "runtime_snapshot_empty_entities",
         "blockerLabel": "空快照",
-        "blockerDetail": "runtime exposed an empty new-user world with no agents/locations; claim the first Agent to start the onboarding flow",
+        "blockerDetail": empty_blocker_detail,
         "executionState": "blocked",
         "executionStateLabel": "Blocked",
         "availableActions": [
@@ -801,13 +815,7 @@ fn rust_host_state_suppresses_chain_sync_receipt_for_empty_world_onboarding() {
                 "targetAgentId": Value::Null,
                 "disabledReason": Value::Null
             },
-            {
-                "actionId": "claim_first_agent",
-                "label": "Claim first Agent",
-                "protocolAction": "gameplay_action.submit",
-                "targetAgentId": "starter-agent-0",
-                "disabledReason": Value::Null
-            }
+            claim_action.clone()
         ],
         "recentFeedback": {
             "action": "chain_sync",
@@ -818,72 +826,50 @@ fn rust_host_state_suppresses_chain_sync_receipt_for_empty_world_onboarding() {
             "deltaLogicalTime": 0,
             "deltaEventSeq": 0
         }
-    });
-
-    let state = build_render_state(&input);
-    let receipt = &state["commercial_surface"]["action_receipt"];
-    let blocker_highlight = &state["blocker_highlight"];
-    let blocker = &state["commercial_surface"]["blocker"];
-
-    assert_eq!(receipt["present"], false);
-    assert_eq!(receipt["state"], "waiting_for_intent");
-    assert_eq!(receipt["confidence"], "none");
-    assert_eq!(receipt["title"], "No action receipt yet");
+    }));
+    let suppressed_receipt = &suppressed["commercial_surface"]["action_receipt"];
+    assert_eq!(suppressed_receipt["present"], false);
+    assert_eq!(suppressed_receipt["state"], "waiting_for_intent");
+    assert_eq!(suppressed_receipt["confidence"], "none");
+    assert_eq!(suppressed_receipt["title"], "No action receipt yet");
     assert_eq!(
-        receipt["summary"],
+        suppressed_receipt["summary"],
         "This is a new-user empty world; claim the first Agent first."
     );
     assert!(
-        !receipt["summary"]
-            .as_str()
-            .unwrap()
-            .contains("committed runtime sync failed")
-    );
-    assert!(
-        !receipt["detail"]
+        !suppressed_receipt["detail"]
             .as_str()
             .unwrap()
             .contains("DistributedValidationFailed")
     );
-    assert_eq!(blocker_highlight["kind"], "runtime_snapshot_empty_entities");
-    assert_eq!(blocker_highlight["label"], "Claim the first Agent");
-    assert_eq!(blocker["label"], "Claim the first Agent");
-    assert!(
-        !blocker_highlight["label"]
-            .as_str()
-            .unwrap()
-            .contains("runtime_snapshot_empty_entities")
+    assert_eq!(
+        suppressed["blocker_highlight"]["kind"],
+        "runtime_snapshot_empty_entities"
     );
-}
+    assert_eq!(
+        suppressed["blocker_highlight"]["label"],
+        "Claim the first Agent"
+    );
+    assert_eq!(
+        suppressed["commercial_surface"]["blocker"]["label"],
+        "Claim the first Agent"
+    );
 
-#[test]
-fn rust_host_state_shows_pending_claim_receipt_for_empty_world_onboarding() {
-    let mut input = sample_input();
-    input["lists"]["agents"] = json!([]);
-    input["lists"]["locations"] = json!([]);
-    input["gameplay"] = json!({
+    let pending = build_empty_onboarding_state(json!({
         "goalTitle": "Claim the first Agent",
         "objective": "Start the new-user onboarding flow.",
         "progressDetail": "Waiting for committed world sync after submitting the first-Agent claim.",
         "progressPercent": 0,
         "blockerKind": "runtime_snapshot_empty_entities",
         "blockerLabel": "Claim the first Agent",
-        "blockerDetail": "runtime exposed an empty new-user world with no agents/locations; claim the first Agent to start the onboarding flow",
+        "blockerDetail": empty_blocker_detail,
         "executionState": "accepted",
         "executionStateLabel": "Accepted",
         "executionCauseKind": "queued_for_execution",
         "executionCauseDetail": "Waiting for committed world sync; the Agent will appear after the synced snapshot lands.",
         "receiptTargetAgentId": "starter-agent-0",
         "acceptedIntentSummary": "submitted gameplay action claim_first_agent for starter-agent-0 to chain runtime as consensus action 1",
-        "availableActions": [
-            {
-                "actionId": "claim_first_agent",
-                "label": "Claim first Agent",
-                "protocolAction": "gameplay_action.submit",
-                "targetAgentId": "starter-agent-0",
-                "disabledReason": Value::Null
-            }
-        ],
+        "availableActions": [claim_action],
         "recentFeedback": {
             "action": "gameplay_action:claim_first_agent",
             "stage": "submitted",
@@ -893,31 +879,33 @@ fn rust_host_state_shows_pending_claim_receipt_for_empty_world_onboarding() {
             "deltaLogicalTime": 0,
             "deltaEventSeq": 0
         }
-    });
-
-    let state = build_render_state(&input);
-    let receipt = &state["commercial_surface"]["action_receipt"];
-    let blocker_highlight = &state["blocker_highlight"];
-
-    assert_eq!(receipt["present"], true);
-    assert_eq!(receipt["state"], "accepted");
-    assert_eq!(receipt["confidence"], "accepted_intent");
-    assert_eq!(receipt["title"], "Action accepted");
+    }));
+    let pending_receipt = &pending["commercial_surface"]["action_receipt"];
+    assert_eq!(pending_receipt["present"], true);
+    assert_eq!(pending_receipt["state"], "accepted");
+    assert_eq!(pending_receipt["confidence"], "accepted_intent");
+    assert_eq!(pending_receipt["title"], "Action accepted");
     assert!(
-        receipt["summary"]
+        pending_receipt["summary"]
             .as_str()
             .unwrap()
             .contains("submitted gameplay action claim_first_agent")
     );
     assert!(
-        receipt["detail"]
+        pending_receipt["detail"]
             .as_str()
             .unwrap()
             .contains("Waiting for committed world sync")
     );
-    assert_eq!(receipt["target_agent_id"], "starter-agent-0");
-    assert_eq!(blocker_highlight["kind"], "runtime_snapshot_empty_entities");
-    assert_eq!(blocker_highlight["label"], "Claim the first Agent");
+    assert_eq!(pending_receipt["target_agent_id"], "starter-agent-0");
+    assert_eq!(
+        pending["blocker_highlight"]["kind"],
+        "runtime_snapshot_empty_entities"
+    );
+    assert_eq!(
+        pending["blocker_highlight"]["label"],
+        "Claim the first Agent"
+    );
 }
 
 #[test]
