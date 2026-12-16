@@ -25,7 +25,7 @@ impl FactoryWorkBudgetV1 {
     }
 }
 use crate::incremental_record_tree as shared;
-const LABELS: shared::RecordTreeLabelsV1 = shared::RecordTreeLabelsV1 {
+pub(super) const LABELS: shared::RecordTreeLabelsV1 = shared::RecordTreeLabelsV1 {
     read: "factory child state read",
     pending: "factory pending node allowance",
     tree: "factory child state tree",
