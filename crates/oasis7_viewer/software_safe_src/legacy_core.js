@@ -154,7 +154,6 @@ const {
   windowRef: window,
 });
 export { setViewerLocale, toggleViewerLocale, setPromptOverridesVisible, togglePromptOverridesVisible };
-export const setSoftwareSafeLocale = setViewerLocale;
 export function getSelectedSearch() {
   return state.selectedSearch;
 }

@@ -430,7 +430,7 @@ function buildBoundTaskGame076ScenarioSnapshot(options) {
 }
 
 {
-  assert.equal(core.setSoftwareSafeLocale("zh"), "zh");
+  assert.equal(core.setViewerLocale("zh"), "zh");
   assert.equal(core.state.uiLocale, "zh");
   assert.equal(globalThis.document.documentElement.lang, "zh-CN");
 }
