@@ -3,6 +3,7 @@ mod governance_auth;
 use super::*;
 use crate::node_engine_slashing::{build_validator_stake_proof_chain, evidence_hash};
 use crate::node_engine_transfer_filter::should_drop_transfer_action_before_proposal;
+use oasis7_consensus::replicated_execution_input::validated_replicated_input_height;
 
 #[cfg(test)]
 #[path = "tests_action_payload_byte_budget.rs"]
@@ -12,47 +13,6 @@ pub(super) type PendingProposal = NodePosPendingProposal<NodeConsensusAction, Po
 pub(super) type PosDecision = NodePosDecision<NodeConsensusAction, PosConsensusStatus>;
 
 const GOSSIP_REVERSE_PATH_SEED_INTERVAL_MS: i64 = 5_000;
-
-// Capture the scalar from the existing validated decode. Do not re-decode
-// the opaque input bytes during proposal classification.
-#[derive(Default)]
-struct QueuedInputHeight {
-    height: Option<u64>,
-}
-
-impl oasis7_consensus::replicated_execution_input::ReplicatedExecutionInputValidationOpsV1
-    for QueuedInputHeight
-{
-    type Owner = oasis7_consensus::replicated_execution_input::NodeReplicatedExecutionInputV1;
-    type Fatal = std::convert::Infallible;
-
-    fn before_action(&mut self, _: &NodeConsensusAction) -> Result<(), Self::Fatal> {
-        Ok(())
-    }
-
-    fn decode_action(
-        &mut self,
-        action: &NodeConsensusAction,
-    ) -> Result<Result<Option<Self::Owner>, String>, Self::Fatal> {
-        let result = decode_replicated_execution_input_action(action);
-        if let Ok(Some(input)) = &result {
-            self.height = Some(input.target_height);
-        }
-        Ok(result)
-    }
-}
-
-fn validated_queued_input_height(actions: &[NodeConsensusAction]) -> Result<Option<u64>, String> {
-    let mut probe = QueuedInputHeight::default();
-    match oasis7_consensus::replicated_execution_input::validate_replicated_execution_input_actions_with(
-        actions,
-        0,
-        &mut probe,
-    ) {
-        Ok(result) => result.map(|()| probe.height),
-        Err(never) => match never {},
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum InboundSlotWindow {
@@ -509,7 +469,7 @@ impl PosNodeEngine {
         let queued_payload_bytes = queued.iter().fold(0usize, |total, action| {
             total.saturating_add(action.payload_cbor.len())
         });
-        let input_height = match validated_queued_input_height(&queued) {
+        let input_height = match validated_replicated_input_height(&queued, 0) {
             Ok(height) => height,
             Err(reason) => {
                 release_action_payload_bytes(

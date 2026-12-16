@@ -142,14 +142,7 @@ pub fn validate_replicated_execution_input_actions(
     actions: &[NodeConsensusAction],
     expected_height: u64,
 ) -> Result<(), String> {
-    match validate_replicated_execution_input_actions_with(
-        actions,
-        expected_height,
-        &mut replicated_input::Legacy,
-    ) {
-        Ok(result) => result,
-        Err(never) => match never {},
-    }
+    validated_replicated_input_height(actions, expected_height).map(|_| ())
 }
 
 /// Stage the existing binding result from the original borrowed action.
@@ -198,7 +191,8 @@ pub fn bind_replicated_execution_input_action(
 mod replicated_input;
 pub use replicated_input::{
     ReplicatedExecutionInputValidationOpsV1, decode_replicated_execution_input_action_with,
-    validate_replicated_execution_input_actions_with, validated_replicated_execution_input,
+    replicated_input_height, validate_replicated_execution_input_actions_with,
+    validated_replicated_execution_input, validated_replicated_input_height,
 };
 
 #[cfg(test)]
@@ -257,6 +251,48 @@ mod contract_regression_tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn height_scan_matches_owned_wire_and_duplicate_error_order() {
+        fn compare(bytes: Vec<u8>) {
+            let mut action = input(2);
+            action.payload_cbor = bytes;
+            assert_eq!(
+                replicated_input_height(&action),
+                decode_replicated_execution_input_action(&action)
+                    .map(|v| v.map(|v| v.target_height))
+            );
+            for batch in [vec![action.clone()], vec![input(2), action]] {
+                assert_eq!(
+                    validated_replicated_input_height(&batch, 2),
+                    validated_replicated_execution_input(&batch, 2)
+                        .map(|entry| entry.map(|(_, value)| value.target_height))
+                );
+            }
+        }
+        let sample = input(2).payload_cbor;
+        for end in 0..=sample.len() {
+            compare(sample[..end].to_vec());
+        }
+        for (version, kind, height, payload) in [
+            (1, "test", 2, vec![0u8; 65536]),
+            (1, "test", 2, vec![]),
+            (2, "", 0, vec![]),
+            (1, "  ", 2, vec![1]),
+            (1, "test", 0, vec![1]),
+            (1, "test", 3, vec![1]),
+        ] {
+            let mut value = NodeReplicatedExecutionInputV1::new(kind, height, payload);
+            value.version = version;
+            compare(serde_cbor::to_vec(&value).unwrap());
+        }
+        // Sequence-form structs and indefinite arrays are legacy inputs too.
+        let mut seq = vec![0x84, 1, 0x61, b'x', 2, 0x9f, 1, 0xff];
+        compare(seq.clone());
+        seq.pop();
+        seq.extend([0x19, 1, 0, 0xff]); // 256 must not pass as a byte
+        compare(seq);
     }
 
     #[test]
