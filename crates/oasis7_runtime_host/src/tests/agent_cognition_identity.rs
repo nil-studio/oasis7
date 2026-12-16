@@ -785,7 +785,7 @@ fn feedback_sequence_gap_and_same_sequence_collision_fail_closed() {
     let held_collision = store
         .accept_feedback(feedback("feedback-seq-3b", 3, "different-held"))
         .expect_err("a held sequence reused with a different envelope must collide");
-    assert_eq!(held_collision.code(), "feedback_id_conflict");
+    assert_eq!(held_collision.code(), "feedback_identity_collision");
 
     store
         .accept_feedback(feedback("feedback-seq-1", 1, "first"))
@@ -793,7 +793,7 @@ fn feedback_sequence_gap_and_same_sequence_collision_fail_closed() {
     let collision = store
         .accept_feedback(feedback("feedback-seq-1b", 1, "different"))
         .expect_err("same sequence with a different digest must collide");
-    assert_eq!(collision.code(), "feedback_id_conflict");
+    assert_eq!(collision.code(), "feedback_identity_collision");
 }
 
 #[test]
@@ -836,7 +836,7 @@ fn held_feedback_id_collision_across_future_sequences_does_not_corrupt_replay_st
     let duplicate_id = store
         .accept_feedback(feedback("feedback-held-id", 5, "same ID, new sequence"))
         .expect_err("a held feedback_id reused at another sequence must collide");
-    assert_eq!(duplicate_id.code(), "feedback_id_conflict");
+    assert_eq!(duplicate_id.code(), "feedback_identity_collision");
 
     for sequence in 1..=3 {
         store
