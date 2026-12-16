@@ -32,6 +32,7 @@ mod governance_authorization;
 #[cfg(all(test, unix))]
 pub(crate) mod governance_authorization_tests;
 pub(crate) mod historical_material;
+mod paid_bootstrap;
 mod product_validation_intent;
 mod provider_bootstrap;
 mod world_service_cleanup_v2;
@@ -860,9 +861,9 @@ mod driver_replicated_input;
 mod durable_transaction;
 mod external_effect;
 mod local_bootstrap;
-mod service_bootstrap_boundary;
 #[cfg(test)]
 mod paid_batch_tests;
+mod service_bootstrap_boundary;
 mod simulator_mirror;
 #[cfg(test)]
 mod tests;
