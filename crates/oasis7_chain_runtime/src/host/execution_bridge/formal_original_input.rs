@@ -514,6 +514,8 @@ pub(crate) fn lookup_with_scan(
     .ok_or_else(|| unavailable("missing certificate"))
 }
 
+pub(crate) type SubmissionVisitor<'a> = dyn FnMut(Submission<'_>) -> Read<()> + 'a;
+
 // A visitor can inspect the complete stream in Node order during the
 // first lookup, or alone on steps without a publication. No callback
 // receives a certificate allocation or a grant to dispatch an action.
@@ -523,7 +525,7 @@ pub(crate) fn scan_submissions(
     release: &ReleaseSecurityPolicy,
     (query, work): (&Query<'_>, &mut CborPreflightWorkV1),
     check: impl Fn() -> Read<()>,
-    mut visit: Option<&mut dyn FnMut(Submission<'_>) -> Read<()>>,
+    mut visit: Option<&mut SubmissionVisitor<'_>>,
 ) -> Read<Option<Match>> {
     check()?;
     let commitment = if visit.is_some() && query.expected.is_none() {

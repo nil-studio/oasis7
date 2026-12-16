@@ -157,9 +157,8 @@ impl NativeHistoryResolver {
                     *pending = rest;
                     Ok(())
                 };
-                let mut visitor: Option<
-                    &mut dyn FnMut(original_input::Submission<'_>) -> Read<()>,
-                > = if strict { Some(&mut consume) } else { None };
+                let mut visitor: Option<&mut original_input::SubmissionVisitor<'_>> =
+                    if strict { Some(&mut consume) } else { None };
                 if facts.changes.is_empty() {
                     original_input::scan_submissions(
                         candidate,
