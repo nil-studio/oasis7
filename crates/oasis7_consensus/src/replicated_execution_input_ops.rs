@@ -92,7 +92,11 @@ pub fn replicated_input_height(action: &NodeConsensusAction) -> Result<Option<u6
     {
         return Ok(None);
     }
-    let Ok(meta) = serde_cbor::from_slice::<Metadata>(&action.payload_cbor) else {
+    metadata_height(serde_cbor::from_slice(&action.payload_cbor))
+}
+
+fn metadata_height(decoded: serde_cbor::Result<Metadata>) -> Result<Option<u64>, String> {
+    let Ok(meta) = decoded else {
         return Ok(None);
     };
     validate_fields(meta.version, meta.blank_kind, meta.empty)?;
@@ -104,7 +108,7 @@ pub fn validated_replicated_input_height(
     expected_height: u64,
 ) -> Result<Option<u64>, String> {
     match scan_by::<true, _, _, Infallible>(
-        actions,
+        actions.iter(),
         expected_height,
         &mut (),
         |_, _| Ok(()),
@@ -114,6 +118,37 @@ pub fn validated_replicated_input_height(
         Ok(result) => result.map(|entry| entry.map(|(_, height)| height)),
         Err(never) => match never {},
     }
+}
+
+/// Scan borrowed queue entries without a growing Serde string buffer.
+/// Outer Err is a sufficient scratch size for the blocked entry, never
+/// a malformed-input decision. Do not retry through the unbounded codec.
+pub fn validated_replicated_input_height_with_scratch<'a>(
+    actions: impl Iterator<Item = &'a NodeConsensusAction>,
+    expected_height: u64,
+    mut scratch: &mut [u8],
+) -> Result<Result<Option<u64>, String>, usize> {
+    scan_by::<true, _, _, _>(
+        actions,
+        expected_height,
+        &mut scratch,
+        |_, _| Ok(()),
+        |scratch, action| {
+            if action.action_id != REPLICATED_EXECUTION_INPUT_ACTION_ID
+                || action.submitter_player_id != REPLICATED_EXECUTION_INPUT_SUBMITTER
+            {
+                return Ok(Ok(None));
+            }
+            let raw = &action.payload_cbor;
+            let decoded = serde_cbor::de::from_slice_with_scratch(raw, scratch);
+            if matches!(&decoded, Err(e) if e.is_scratch_too_small()) {
+                return Err(raw.len());
+            }
+            Ok(metadata_height(decoded))
+        },
+        |height| *height,
+    )
+    .map(|result| result.map(|entry| entry.map(|(_, height)| height)))
 }
 
 pub fn decode_replicated_execution_input_action_with<
@@ -173,7 +208,7 @@ fn scan_inputs<O: ReplicatedExecutionInputValidationOpsV1, const KEEP: bool>(
     ops: &mut O,
 ) -> Result<ValidatedInput<O::Owner>, O::Fatal> {
     scan_by::<KEEP, _, _, _>(
-        actions,
+        actions.iter(),
         expected_height,
         ops,
         O::before_action,
@@ -182,8 +217,8 @@ fn scan_inputs<O: ReplicatedExecutionInputValidationOpsV1, const KEEP: bool>(
     )
 }
 
-fn scan_by<const KEEP: bool, O, Owner, Fatal>(
-    actions: &[NodeConsensusAction],
+fn scan_by<'a, const KEEP: bool, O, Owner, Fatal>(
+    actions: impl Iterator<Item = &'a NodeConsensusAction>,
     expected_height: u64,
     ops: &mut O,
     before: impl Fn(&mut O, &NodeConsensusAction) -> Result<(), Fatal>,
@@ -192,7 +227,7 @@ fn scan_by<const KEEP: bool, O, Owner, Fatal>(
 ) -> Result<ValidatedInput<Owner>, Fatal> {
     let mut found_input = false;
     let mut retained = None;
-    for (index, action) in actions.iter().enumerate() {
+    for (index, action) in actions.enumerate() {
         before(ops, action)?;
         let reserved_identity = action.action_id == REPLICATED_EXECUTION_INPUT_ACTION_ID
             || action.submitter_player_id == REPLICATED_EXECUTION_INPUT_SUBMITTER;

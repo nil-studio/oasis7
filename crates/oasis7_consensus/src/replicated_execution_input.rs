@@ -193,6 +193,7 @@ pub use replicated_input::{
     ReplicatedExecutionInputValidationOpsV1, decode_replicated_execution_input_action_with,
     replicated_input_height, validate_replicated_execution_input_actions_with,
     validated_replicated_execution_input, validated_replicated_input_height,
+    validated_replicated_input_height_with_scratch,
 };
 
 #[cfg(test)]
@@ -264,6 +265,12 @@ mod contract_regression_tests {
                     .map(|v| v.map(|v| v.target_height))
             );
             for batch in [vec![action.clone()], vec![input(2), action]] {
+                let mut scratch = vec![0; batch.last().unwrap().payload_cbor.len().max(64)];
+                assert_eq!(
+                    validated_replicated_input_height_with_scratch(batch.iter(), 2, &mut scratch)
+                        .unwrap(),
+                    validated_replicated_input_height(&batch, 2)
+                );
                 assert_eq!(
                     validated_replicated_input_height(&batch, 2),
                     validated_replicated_execution_input(&batch, 2)
