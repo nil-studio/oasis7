@@ -279,15 +279,26 @@ impl FormalBftReadExecutionV1 {
         if actions_cbor.is_empty() || actions_cbor.len() > BFT_MAX_ACTIONS_CBOR_BYTES_V2 {
             return Err("formal BFT actions exceed the protocol byte bound".into());
         }
-        let action_root = super::super::action_root(actions.as_slice())?;
         let height = self.height();
         let parent_ref = self.handoff.handoff_head().record_id.as_str();
-        let (input_transition, input_transition_ref) = super::transition_metadata_for_schedule(
-            &self.schedule,
-            actions.as_slice(),
-            has_set_change_action_from_actions(&self.schedule, &actions)?,
-            None,
-        )?;
+        let (action_root, input_transition, input_transition_ref) = {
+            let context = super::make_commit_context_for_binding(
+                self.schedule.scope(),
+                self.schedule.authority_epoch(),
+                FORMAL_BFT_EXECUTION_TICK_AUTHORITY,
+                self.schedule.height(),
+                "00".repeat(32),
+                actions,
+            )?;
+            let decoded = super::super::decode_closed_runtime_actions(&context)?;
+            let (transition, transition_ref) = super::transition_metadata_for_schedule(
+                &self.schedule,
+                &context.committed_actions,
+                super::has_validator_set_change_action_v2(&decoded),
+                None,
+            )?;
+            (context.action_root, transition, transition_ref)
+        };
         let mut block = BftBlockV2 {
             protocol_version: BFT_PROTOCOL_VERSION_V2,
             scope: self.target.scope().clone(),
@@ -840,22 +851,6 @@ fn collect_formal_results<T>(
         return Err("formal BFT candidate has too many new World results".into());
     }
     Ok(results)
-}
-
-fn has_set_change_action_from_actions(
-    schedule: &BftHeightProposerScheduleV2,
-    actions: &[NodeConsensusAction],
-) -> Result<bool, String> {
-    let context = super::make_commit_context_for_binding(
-        schedule.scope(),
-        schedule.authority_epoch(),
-        FORMAL_BFT_EXECUTION_TICK_AUTHORITY,
-        schedule.height(),
-        "00".repeat(32),
-        actions,
-    )?;
-    let decoded = super::super::decode_closed_runtime_actions(&context)?;
-    Ok(super::has_validator_set_change_action_v2(&decoded))
 }
 
 fn closed_material_digest(
