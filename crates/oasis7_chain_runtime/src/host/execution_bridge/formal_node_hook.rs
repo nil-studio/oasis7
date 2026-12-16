@@ -238,8 +238,12 @@ pub(crate) struct FormalNodeHook<W: FormalNodeWriter> {
 }
 
 struct ConsumedTerminal {
-    continuation: NodeLocalExecutionContinuation,
+    receipt: AdmittedReceipt,
     formal_record_id: String,
+}
+
+struct AdmittedReceipt {
+    continuation: NodeLocalExecutionContinuation,
     // Fields drop in declaration order. Refund only after the copied batch drops.
     _action_fee: Option<MemoryReservation>,
 }
@@ -280,6 +284,41 @@ fn reserve_terminal_actions(
 }
 
 impl<W: FormalNodeWriter> FormalNodeHook<W> {
+    // Both reads validate against the caller's exact original. The returned
+    // owner either dies before publication or moves into the terminal slot.
+    fn read_original_receipt(
+        &self,
+        context: &NodeExecutionCommitContext,
+        missing: &'static str,
+        mismatch: &'static str,
+    ) -> Result<AdmittedReceipt, String> {
+        let mut action_fee = self
+            .terminal_action_budget
+            .as_ref()
+            .map(|budget| {
+                let bytes = terminal_action_bytes(&context.committed_actions, false)
+                    .ok_or("formal terminal Action capacity overflow")?;
+                reserve_terminal_actions(budget, bytes)
+            })
+            .transpose()?;
+        let continuation = self.writer.pending_continuation()?.ok_or(missing)?;
+        if continuation.context != *context {
+            return Err(mismatch.into());
+        }
+        if let (Some(budget), Some(fee)) = (&self.terminal_action_budget, &mut action_fee) {
+            let actual = terminal_action_bytes(&continuation.context.committed_actions, true)
+                .ok_or("formal terminal Action capacity overflow")?;
+            if actual > fee.bytes() {
+                let mut extra = reserve_terminal_actions(budget, actual - fee.bytes())?;
+                fee.merge(&mut extra)?;
+            }
+        }
+        Ok(AdmittedReceipt {
+            continuation,
+            _action_fee: action_fee,
+        })
+    }
+
     pub(crate) fn with_identity_lease(
         mut self,
         lease: Arc<crate::node_keypair_config::RuntimeIdentityLease>,
@@ -781,7 +820,7 @@ impl<W: FormalNodeWriter> NodeExecutionHook for FormalNodeHook<W> {
             let original = pending
                 .as_ref()
                 .ok_or("formal consumed terminal disappeared before successor preparation")?;
-            if original != &consumed.continuation || original == continuation {
+            if original != &consumed.receipt.continuation || original == continuation {
                 return Err(
                     "formal successor cannot replace a different or already-consumed request"
                         .into(),
@@ -863,7 +902,7 @@ impl<W: FormalNodeWriter> NodeExecutionHook for FormalNodeHook<W> {
         let pending = self.writer.pending_continuation()?;
         if let Some(consumed) = &self.consumed_terminal {
             return match pending {
-                Some(pending) if pending == consumed.continuation => Ok(None),
+                Some(pending) if pending == consumed.receipt.continuation => Ok(None),
                 Some(_) => Err(
                     "formal pending changed before consumed terminal successor preparation".into(),
                 ),
@@ -912,13 +951,12 @@ impl<W: FormalNodeWriter> NodeExecutionHook for FormalNodeHook<W> {
                 "formal terminal continuation was already consumed by this Node runtime".into(),
             );
         }
-        let continuation = self
-            .writer
-            .pending_continuation()?
-            .ok_or("formal Node execution has no durably prepared original continuation")?;
-        if continuation.context != context {
-            return Err("formal pending Node continuation differs from requested commit".into());
-        }
+        let receipt = self.read_original_receipt(
+            &context,
+            "formal Node execution has no durably prepared original continuation",
+            "formal pending Node continuation differs from requested commit",
+        )?;
+        drop(context);
         #[cfg(test)]
         let _test_resume = self
             .publication_sink
@@ -926,7 +964,7 @@ impl<W: FormalNodeWriter> NodeExecutionHook for FormalNodeHook<W> {
             .map(|sink| sink.test_boundary_control())
             .transpose()?
             .flatten()
-            .map(|control| control.resume_scope(&continuation.context))
+            .map(|control| control.resume_scope(&receipt.continuation.context))
             .transpose()?;
         let proof_record_id = self.writer.resume_original()?;
         timing.mark("original_resumed");
@@ -935,7 +973,8 @@ impl<W: FormalNodeWriter> NodeExecutionHook for FormalNodeHook<W> {
         if evidence.formal_record_id != proof_record_id {
             return Err("formal writer proof and qualified publication head differ".into());
         }
-        let result = result_for_continuation(&continuation, &evidence)?;
+        let result = result_for_continuation(&receipt.continuation, &evidence)?;
+        drop(receipt);
         self.publish_committed_read_cut(&proof_record_id)?;
         timing.mark("read_cut_published");
         #[cfg(all(test, unix))]
@@ -963,47 +1002,25 @@ impl<W: FormalNodeWriter> NodeExecutionHook for FormalNodeHook<W> {
         if self
             .consumed_terminal
             .as_ref()
-            .is_some_and(|consumed| consumed.continuation.context == *context)
+            .is_some_and(|consumed| consumed.receipt.continuation.context == *context)
         {
             return Ok(());
         }
-        let mut action_fee = self
-            .terminal_action_budget
-            .as_ref()
-            .map(|budget| {
-                let bytes = terminal_action_bytes(&context.committed_actions, false)
-                    .ok_or("formal terminal Action capacity overflow")?;
-                reserve_terminal_actions(budget, bytes)
-            })
-            .transpose()?;
-        let continuation = self
-            .writer
-            .pending_continuation()?
-            .ok_or("formal completed Node continuation missing")?;
-        if continuation.context != *context {
-            return Err(
-                "formal completion context differs from original pending Node decision".into(),
-            );
-        }
+        let receipt = self.read_original_receipt(
+            context,
+            "formal completed Node continuation missing",
+            "formal completion context differs from original pending Node decision",
+        )?;
         let evidence = self.writer.committed_execution()?;
         timing.mark("committed_evidence_read");
-        result_for_continuation(&continuation, &evidence)?;
+        result_for_continuation(&receipt.continuation, &evidence)?;
         // Node invokes completion before persisting its next-slot and action
         // reservation counters. Retain the durable terminal receipt; only the
         // in-memory runtime view marks it consumed. Restart replays the same
         // original until an atomic successor prepare replaces this receipt.
-        if let (Some(budget), Some(fee)) = (&self.terminal_action_budget, &mut action_fee) {
-            let actual = terminal_action_bytes(&continuation.context.committed_actions, true)
-                .ok_or("formal terminal Action capacity overflow")?;
-            if actual > fee.bytes() {
-                let mut extra = reserve_terminal_actions(budget, actual - fee.bytes())?;
-                fee.merge(&mut extra)?;
-            }
-        }
         self.mark_pending_open(false)?;
         self.consumed_terminal = Some(ConsumedTerminal {
-            _action_fee: action_fee,
-            continuation,
+            receipt,
             formal_record_id: evidence.formal_record_id,
         });
         Ok(())

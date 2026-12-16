@@ -14,6 +14,8 @@ struct FakeWriter {
     pending: Option<NodeLocalExecutionContinuation>,
     prepared: usize,
     resumed: usize,
+    read_spare: usize,
+    resume_charge: Option<(MemoryBudget, usize)>,
     successor_predecessors: Vec<String>,
     proof_record_id: Option<String>,
 }
@@ -40,7 +42,14 @@ impl FormalNodeWriter for FakeWriter {
     }
 
     fn pending_continuation(&self) -> Result<Option<NodeLocalExecutionContinuation>, String> {
-        Ok(self.pending.clone())
+        let mut pending = self.pending.clone();
+        if let Some(original) = &mut pending {
+            original
+                .context
+                .committed_actions
+                .reserve_exact(self.read_spare);
+        }
+        Ok(pending)
     }
 
     fn prepare(&mut self, continuation: &NodeLocalExecutionContinuation) -> Result<(), String> {
@@ -89,6 +98,9 @@ impl FormalNodeWriter for FakeWriter {
             .pending
             .as_ref()
             .ok_or("fake writer has no original continuation")?;
+        if let Some((budget, expected)) = &self.resume_charge {
+            assert_eq!(budget.used(), *expected);
+        }
         self.resumed += 1;
         let default_record_id = match &self.next_head {
             Some(CurrentHeadEvidence::Execution(evidence)) => evidence.formal_record_id.clone(),
@@ -239,6 +251,8 @@ fn writer(
         pending,
         prepared: 0,
         resumed: 0,
+        read_spare: 0,
+        resume_charge: None,
         successor_predecessors: Vec::new(),
         proof_record_id: None,
     }
@@ -668,8 +682,39 @@ fn terminal_action_retention_retries_and_refunds_only_on_replacement_or_drop() {
         let mut hook =
             FormalNodeHook::new_with_terminal_budget(fake.clone(), Some(budget.clone())).unwrap();
         hook.prepare_local_continuation(&original).unwrap();
+        let other = budget.reserve(1, MemoryClass::Ordinary).unwrap();
+        let err = hook
+            .on_commit_outcome_with_expected(original.context.clone(), None, None)
+            .unwrap_err();
+        assert!(err.contains("retention budget exhausted"));
+        assert_eq!(budget.used(), 1);
+        drop(other);
+
+        let mut changed = original.context.clone();
+        changed.committed_actions[0].payload_cbor[0] ^= 1;
+        let err = hook
+            .on_commit_outcome_with_expected(changed, None, None)
+            .unwrap_err();
+        assert!(err.contains("differs from requested commit"));
+        assert_eq!(budget.used(), 0);
+
+        hook.writer.read_spare = 2;
+        let err = hook
+            .on_commit_outcome_with_expected(original.context.clone(), None, None)
+            .unwrap_err();
+        assert!(err.contains("retention budget exhausted"));
+        assert_eq!(budget.used(), 0);
+        assert_eq!(hook.writer.resumed, 0);
+        assert_eq!(hook.writer.pending.as_ref(), Some(&original));
+        hook.writer.read_spare = 0;
+        hook.writer.resume_charge = Some((budget.clone(), bytes));
         hook.on_commit_outcome_with_expected(original.context.clone(), None, None)
             .unwrap();
+        assert_eq!(
+            budget.used(),
+            0,
+            "resume receipt must not overlap completion"
+        );
         let other = budget.reserve(1, MemoryClass::Ordinary).unwrap();
         let err = hook
             .complete_local_continuation(&original.context)
