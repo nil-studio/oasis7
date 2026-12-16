@@ -43,6 +43,108 @@ fn runtime_prompt_control_script_mode_requires_llm_mode() {
 }
 
 #[test]
+fn runtime_prompt_control_preview_requires_signed_bound_player_and_rejects_replay() {
+    use crate::viewer::{PromptControlApplyRequest, PromptControlAuthIntent, PromptControlCommand};
+
+    let _guard = lock_test_llm_env();
+    let mut server = ViewerRuntimeLiveServer::new(
+        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
+            .with_decision_mode(ViewerLiveDecisionMode::Llm),
+    )
+    .expect("runtime server");
+    let agent_id = server.world.state().agents.keys().next().unwrap().clone();
+    let (public_key, private_key) = test_signer(81);
+    let registration = register_runtime_session(
+        &mut server,
+        "player-a",
+        Some(&agent_id),
+        1,
+        &public_key,
+        &private_key,
+    );
+    assert_eq!(
+        registration.status,
+        AuthoritativeRecoveryStatus::SessionRegistered
+    );
+
+    let request = PromptControlApplyRequest {
+        agent_id: agent_id.clone(),
+        player_id: "player-a".into(),
+        expected_version: Some(0),
+        system_prompt_override: Some(Some("preview system prompt".into())),
+        ..Default::default()
+    };
+    let signed = signed_prompt_control_apply_request(
+        request.clone(),
+        PromptControlAuthIntent::Preview,
+        2,
+        &public_key,
+        &private_key,
+    );
+    let mut blank_player = request.clone();
+    blank_player.player_id = " \t".into();
+    let mut tampered = signed.clone();
+    tampered.system_prompt_override = Some(Some("unsigned change".into()));
+    let (other_public_key, other_private_key) = test_signer(82);
+    let wrong_key = signed_prompt_control_apply_request(
+        request.clone(),
+        PromptControlAuthIntent::Preview,
+        2,
+        &other_public_key,
+        &other_private_key,
+    );
+    let other_registration = register_runtime_session(
+        &mut server,
+        "player-b",
+        None,
+        1,
+        &other_public_key,
+        &other_private_key,
+    );
+    assert_eq!(
+        other_registration.status,
+        AuthoritativeRecoveryStatus::SessionRegistered
+    );
+    let unbound_player = signed_prompt_control_apply_request(
+        PromptControlApplyRequest {
+            player_id: "player-b".into(),
+            ..request.clone()
+        },
+        PromptControlAuthIntent::Preview,
+        2,
+        &other_public_key,
+        &other_private_key,
+    );
+    for (request, expected_code) in [
+        (blank_player, "player_id_required"),
+        (request, "auth_proof_required"),
+        (tampered, "auth_signature_invalid"),
+        (wrong_key, "session_key_mismatch"),
+        (unbound_player, "agent_control_forbidden"),
+    ] {
+        let error = server
+            .handle_prompt_control(PromptControlCommand::Preview { request })
+            .expect_err("invalid preview must be rejected");
+        assert_eq!(error.code, expected_code);
+    }
+
+    let preview = server
+        .handle_prompt_control(PromptControlCommand::Preview {
+            request: signed.clone(),
+        })
+        .expect("bound player's original signature and nonce should still work");
+    assert!(preview.preview);
+    assert_eq!(preview.version, 1);
+    assert_eq!(preview.applied_fields, ["system_prompt_override"]);
+    assert!(!preview.digest.is_empty());
+    assert!(server.llm_sidecar.prompt_profiles.is_empty());
+    let replay = server
+        .handle_prompt_control(PromptControlCommand::Preview { request: signed })
+        .expect_err("a used preview nonce cannot authorize another preview");
+    assert_eq!(replay.code, "auth_nonce_replay");
+}
+
+#[test]
 fn runtime_prompt_control_hosted_public_join_requires_strong_auth() {
     let _guard = lock_test_llm_env();
     let mut server = ViewerRuntimeLiveServer::new(

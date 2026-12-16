@@ -606,7 +606,10 @@ fn parse_options_rejects_removed_chain_link_policy() {
     for mode in ["enforcing", "shadow"] {
         let err = parse_options(["--chain-link-policy", mode].into_iter())
             .expect_err("retired chain-link policy option must be rejected");
-        assert_eq!(err, "unknown option: --chain-link-policy");
+        assert_eq!(
+            err,
+            "--chain-link-policy is no longer accepted by Launcher; configure the World Service separately"
+        );
     }
 }
 

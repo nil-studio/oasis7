@@ -49,6 +49,37 @@ fn runtime_agent_chat_script_mode_requires_llm_mode() {
 }
 
 #[test]
+fn runtime_agent_chat_requires_non_empty_player_id() {
+    let _guard = lock_test_llm_env();
+    let mut server = ViewerRuntimeLiveServer::new(
+        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
+            .with_decision_mode(ViewerLiveDecisionMode::Llm),
+    )
+    .expect("runtime server");
+    let agent_id = server.world.state().agents.keys().next().unwrap().clone();
+    for player_id in [None, Some(String::new()), Some(" \t".into())] {
+        let error = server
+            .handle_agent_chat(crate::viewer::AgentChatRequest {
+                agent_id: agent_id.clone(),
+                player_id,
+                public_key: None,
+                auth: None,
+                message: "hello".into(),
+                intent_tick: None,
+                intent_seq: None,
+                world_id: None,
+                reorg_epoch: None,
+                authority_scope: None,
+                replaces_intent_id: None,
+                canonical_authority: None,
+            })
+            .expect_err("chat requires a player identity before authentication");
+        assert_eq!(error.code, "player_id_required");
+        assert_eq!(error.agent_id.as_deref(), Some(agent_id.as_str()));
+    }
+}
+
+#[test]
 fn runtime_gameplay_action_requires_auth() {
     let _guard = lock_test_llm_env();
     let mut server = ViewerRuntimeLiveServer::new(
