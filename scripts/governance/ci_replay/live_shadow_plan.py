@@ -388,7 +388,21 @@ def _append_projection_toml_sections(
         if type(val) is int and val > 0:
             lines.append(f"{dst_k} = {val}")
 
-    if scope_cfg.get("architecture_artifact_build_policy_version") == 1 and pure_rust_source_diff:
+    pkg_caps_check = scope_cfg.get("package_capabilities") if isinstance(scope_cfg.get("package_capabilities"), Mapping) else {}
+    touches_non_ord_or_wasm = any(
+        (not bool(cap_e.get("ordinary_package", True)) or bool(cap_e.get("required_wasm_build", False)))
+        for pkg_n, m_dir in member_path_by_pkg.items()
+        if m_dir and any(cp == m_dir or cp.startswith(m_dir + "/") for cp in clean_changed)
+        for cap_e in [pkg_caps_check.get(pkg_n) if isinstance(pkg_caps_check.get(pkg_n), Mapping) else {}]
+    )
+    if (
+        scope_cfg.get("architecture_artifact_build_policy_version") == 1
+        and pure_rust_source_diff
+        and not test_policy_paths
+        and not touches_non_ord_or_wasm
+    ):
+        # Candidate capability hint only; oasis7-ci plan enforces full post-selection eligibility
+        # (targeted scope, empty required_wasm & formal_suites, and bounded ordinary group set).
         lines.append('architecture_build_policy = "ordinary-targets"')
         lines.append("architecture_build_policy_version = 2")
 

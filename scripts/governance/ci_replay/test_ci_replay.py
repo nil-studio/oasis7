@@ -723,6 +723,7 @@ elif mode == "bad_drop_host_docker":
     def test_live_selection_projection_and_rust_v1_baseline_reconciliation(self) -> None:
         import importlib.util
         from ci_replay import (
+            build_live_plan_request_toml,
             compare_selection_projection_shadow,
             run_live_plan_for_diff,
             run_rolling_shadow_plan_audit,
@@ -777,9 +778,37 @@ elif mode == "bad_drop_host_docker":
             self.assertEqual(full_res["returncode"], 0)
             full_sel = full_res["selection_projection"]["selection"]
             self.assertEqual(full_sel["scope"], "explicit-full")
+            self.assertEqual(
+                full_sel["ordinary_partitions"],
+                ["runtime", "component-libs", "integrations-0", "integrations-1"],
+            )
             self.assertTrue(full_sel["formal_shards"])
             self.assertTrue(full_sel["command_center_package"])
             art_mod.resolve_ordinary_execution_contract(full_sel)
+            self.assertIsNotNone(art_mod.fast_plan(full_sel))
+
+            wasm_req_toml = build_live_plan_request_toml(
+                REPO_ROOT,
+                policy_ref="HEAD",
+                changed_files=["crates/oasis7_viewer_codec/src/lib.rs"],
+                profile="pr-fast",
+                include_projection=True,
+            )
+            with tempfile.TemporaryDirectory(prefix="oasis7-ci-wasm-arch-") as wasm_tmp:
+                w_req = Path(wasm_tmp) / "req.toml"
+                w_sel = Path(wasm_tmp) / "selection.json"
+                w_req.write_text(wasm_req_toml, encoding="utf-8")
+                from ci_replay.live_shadow_plan import _resolve_frozen_binary
+                cand_bin = _resolve_frozen_binary(REPO_ROOT, cache_root=c_root, prefer_candidate_source=True)
+                w_proc = subprocess.run(
+                    [str(cand_bin), "plan", "--input", str(w_req), "--output-selection", str(w_sel), "--json"],
+                    capture_output=True, text=True, check=False,
+                )
+                self.assertEqual(w_proc.returncode, 0, w_proc.stderr)
+                w_plan = json.loads(w_sel.read_text(encoding="utf-8"))
+                self.assertTrue(w_plan["oasis7_required_wasm_packages"])
+                self.assertNotIn("build_policy", w_plan["architecture"])
+                self.assertNotIn("build_policy_version", w_plan["architecture"])
 
             roll_rust = run_rolling_shadow_plan_audit(
                 REPO_ROOT,

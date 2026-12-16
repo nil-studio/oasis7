@@ -248,7 +248,21 @@ fn targeted_fast_plan_emits_compact_partitions_and_defers_formal_suites() {
             .contains("\"logical_harness_aliases\":{\"beta_engine\":\"engine-lib-tests\"}")
     );
     assert!(
-        proj.selection_json
+        !proj
+            .selection_json
+            .contains("\"build_policy\":\"ordinary-targets\""),
+        "extra group distfs selected via beta_engine must withhold ordinary-targets v2"
+    );
+    let pure_ord_toml = SYNTHETIC_PROJECTION_TOML.replace(
+        "changed_files = [\"modules/alpha_core/src/lib.rs\"]",
+        "changed_files = [\"modules/delta_heavy/src/lib.rs\"]",
+    );
+    let req_ord = parse_plan_request(&pure_ord_toml).expect("parse pure ordinary");
+    let res_ord = execute_plan(&req_ord, None).expect("exec pure ordinary");
+    let proj_ord = build_selection_projection(&req_ord, &res_ord).expect("proj pure ordinary");
+    assert!(
+        proj_ord
+            .selection_json
             .contains("\"build_policy\":\"ordinary-targets\"")
     );
     assert!(
@@ -290,7 +304,12 @@ fn periodic_full_projection_expands_all_groups_formal_shards_and_support_contrac
     assert_eq!(proj.scope, "explicit-full");
     assert_eq!(
         proj.ordinary_partitions,
-        vec!["native-0", "native-1", "native-2", "native-3"]
+        vec![
+            "runtime",
+            "component-libs",
+            "integrations-0",
+            "integrations-1"
+        ]
     );
     assert_eq!(proj.formal_suites.len(), 5);
     assert_eq!(proj.formal_shards.len(), 5);

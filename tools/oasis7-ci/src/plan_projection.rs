@@ -10,20 +10,25 @@ use std::fs::{self, OpenOptions};
 use std::io::Write as _;
 use std::path::Path;
 
-use crate::compile_dedup::{glob_matches, path_under_prefix};
-use crate::plan_projection_model::{
-    FleetHealthProjectionSpec, FormalProjectionSpec, HarnessCostItemSpec, PackageProjectionMeta,
-    PythonControlContractSpec,
-};
+use crate::plan_projection_model::{HarnessCostItemSpec, PackageProjectionMeta};
 use crate::plan_projection_render::{
-    compact_json_str_slice, render_architecture_json, render_compact_str_vec_map,
+    build_reasons, compact_json_str_slice, compute_command_center_package,
+    compute_fleet_health_subcontracts, compute_formal_suites_and_shards,
+    compute_python_control_plan, render_architecture_json, render_compact_str_vec_map,
     render_harness_costs_json, render_ordinary_execution_contract_json,
     render_postgres_contract_json, render_support_execution_contract_json,
 };
-use crate::plan_schema::{PackagePlanSpec, PlanRequest, RouteRuleSpec};
+use crate::plan_schema::{PackagePlanSpec, PlanRequest};
 use crate::planner_cache_dedup::PlanResult;
 use crate::sha256::json_escape;
 
+pub const LEGACY_V1_ARTIFACT_PARTITIONS: &[&str] = &[
+    "controls",
+    "runtime",
+    "component-libs",
+    "integrations-0",
+    "integrations-1",
+];
 pub const FULL_TARGETED_ARTIFACT_PARTITIONS: &[&str] =
     &["controls", "native-0", "native-1", "native-2", "native-3"];
 pub const COMPACT_TARGETED_ARTIFACT_PARTITIONS: &[&str] = &["controls", "native-0", "native-1"];
@@ -454,7 +459,7 @@ pub fn build_selection_projection(
             if proj.ordinary_artifact_delivery_version.is_some() {
                 eff_art_deliv_ver = Some(1);
             }
-            ordinary_partitions = FULL_TARGETED_ARTIFACT_PARTITIONS
+            ordinary_partitions = LEGACY_V1_ARTIFACT_PARTITIONS
                 .iter()
                 .filter(|&&p| !has_controls_in_rb || p != "controls")
                 .map(|s| (*s).to_string())
@@ -628,6 +633,27 @@ pub fn build_selection_projection(
             compact_json_str_slice(&res.affected_packages),
         ));
     }
+    let arch_v2_eligible = arch_targeted
+        && matches!(req.profile.as_str(), "pr-fast" | "main-fast")
+        && !eff_test_policy_changed
+        && formal_suites.is_empty()
+        && required_wasm.is_empty()
+        && !arch_pkgs.is_empty()
+        && arch_pkgs.iter().all(|p| selected_ord_set.contains(p))
+        && has_controls_in_rb
+        && matches!(eff_art_part_ver, Some(1 | 2))
+        && groups.len() == 3
+        && chosen_groups.contains("baseline")
+        && chosen_groups.contains("rust_baseline")
+        && chosen_groups.contains("oasis7_required");
+    let (eff_arch_bp, eff_arch_bpv) = if arch_v2_eligible {
+        (
+            proj.architecture_build_policy.as_deref(),
+            proj.architecture_build_policy_version,
+        )
+    } else {
+        (None, None)
+    };
     kv.push((
         "architecture",
         render_architecture_json(
@@ -636,8 +662,8 @@ pub fn build_selection_projection(
             &proj.base_sha,
             &proj.source_sha,
             &proj.tested_sha,
-            proj.architecture_build_policy.as_deref(),
-            proj.architecture_build_policy_version,
+            eff_arch_bp,
+            eff_arch_bpv,
         ),
     ));
     kv.push((
@@ -925,264 +951,4 @@ pub fn build_selection_projection(
         selection_json,
         github_outputs_txt: gh_out,
     })
-}
-
-#[allow(clippy::too_many_arguments)]
-fn compute_formal_suites_and_shards(
-    formal: Option<&FormalProjectionSpec>,
-    chosen_groups: &mut BTreeSet<String>,
-    packages: &[PackagePlanSpec],
-    route_rules: &[RouteRuleSpec],
-    changed_files: &[String],
-    is_full_profile: bool,
-    is_conservative: bool,
-    defer_formal_in_fast: bool,
-) -> (Vec<String>, Vec<String>) {
-    if defer_formal_in_fast {
-        return (Vec::new(), Vec::new());
-    }
-    let Some(spec) = formal else {
-        return (Vec::new(), Vec::new());
-    };
-    if !chosen_groups.contains(&spec.group_name) {
-        return (Vec::new(), Vec::new());
-    }
-    let mut suites = BTreeSet::new();
-    if is_full_profile || is_conservative || changed_files.is_empty() {
-        suites.extend(spec.all_suites.iter().cloned());
-    } else {
-        for path in changed_files {
-            let touches_formal = route_rules.iter().any(|r| {
-                r.groups.contains(&spec.group_name) && r.globs.iter().any(|g| glob_matches(g, path))
-            }) || packages.iter().any(|p| {
-                p.groups.contains(&spec.group_name) && path_under_prefix(path, &p.path_prefix)
-            });
-            if !touches_formal {
-                continue;
-            }
-            let matched: Vec<_> = spec
-                .risk_rules
-                .iter()
-                .filter(|rr| rr.globs.iter().any(|g| glob_matches(g, path)))
-                .collect();
-            if matched.is_empty() {
-                suites.extend(spec.all_suites.iter().cloned());
-            } else {
-                for rr in matched {
-                    suites.extend(rr.suites.iter().cloned());
-                }
-            }
-        }
-    }
-    if suites.is_empty() {
-        chosen_groups.remove(&spec.group_name);
-        return (Vec::new(), Vec::new());
-    }
-    let mut shards = suites.clone();
-    for s in &suites {
-        if let Some(dests) = spec.suite_shards.get(s) {
-            shards.extend(dests.iter().cloned());
-        }
-    }
-    (suites.into_iter().collect(), shards.into_iter().collect())
-}
-
-#[allow(clippy::too_many_arguments)]
-fn compute_fleet_health_subcontracts(
-    spec_opt: Option<&FleetHealthProjectionSpec>,
-    chosen_groups: &BTreeSet<String>,
-    affected_packages: &[String],
-    packages: &[PackagePlanSpec],
-    route_rules: &[RouteRuleSpec],
-    changed_files: &[String],
-    is_full: bool,
-    consolidated_enabled: bool,
-) -> (Vec<String>, Vec<String>) {
-    let Some(spec) = spec_opt else {
-        return (Vec::new(), Vec::new());
-    };
-    let affected_set: BTreeSet<&str> = affected_packages.iter().map(String::as_str).collect();
-    let mut checks = BTreeSet::new();
-    let mut unmapped = false;
-
-    if chosen_groups.contains(&spec.group_name) {
-        let mut mapped_pkgs = BTreeSet::new();
-        for (chk, pkgs) in &spec.package_checks {
-            for p in pkgs {
-                if chk == "hosted_access" {
-                    mapped_pkgs.insert(p.as_str());
-                }
-                if affected_set.contains(p.as_str()) {
-                    checks.insert(chk.clone());
-                }
-            }
-        }
-        for pkg in packages {
-            if affected_set.contains(pkg.name.as_str())
-                && pkg.groups.contains(&spec.group_name)
-                && !mapped_pkgs.contains(pkg.name.as_str())
-            {
-                unmapped = true;
-            }
-        }
-        for path in changed_files {
-            let path_routes_fh = route_rules.iter().any(|r| {
-                r.groups.contains(&spec.group_name) && r.globs.iter().any(|g| glob_matches(g, path))
-            });
-            if !path_routes_fh {
-                continue;
-            }
-            let mut matched_any = false;
-            for pr in &spec.path_rules {
-                if pr.globs.iter().any(|g| glob_matches(g, path)) {
-                    checks.insert(pr.check.clone());
-                    matched_any = true;
-                }
-            }
-            if !matched_any {
-                unmapped = true;
-            }
-        }
-        if is_full || unmapped || checks.is_empty() {
-            checks.extend(spec.all_checks.iter().cloned());
-        }
-    }
-
-    let mut os_set = BTreeSet::new();
-    for chk in &checks {
-        if let Some(oses) = spec.check_oses.get(chk) {
-            os_set.extend(oses.iter().cloned());
-        }
-    }
-    if consolidated_enabled
-        && let (Some(wg), Some(wos)) = (&spec.windows_rollout_group, &spec.windows_rollout_os)
-        && chosen_groups.contains(wg)
-    {
-        os_set.insert(wos.clone());
-    }
-
-    let ordered_checks: Vec<String> = spec
-        .all_checks
-        .iter()
-        .filter(|c| checks.contains(*c))
-        .cloned()
-        .collect();
-    let ordered_oses: Vec<String> = spec
-        .all_oses
-        .iter()
-        .filter(|o| os_set.contains(*o))
-        .cloned()
-        .collect();
-    (ordered_checks, ordered_oses)
-}
-
-fn compute_python_control_plan(
-    contracts: &[PythonControlContractSpec],
-    changed_files: &[String],
-    is_full: bool,
-) -> (Vec<String>, BTreeMap<String, Vec<String>>) {
-    if contracts.is_empty() {
-        return (Vec::new(), BTreeMap::new());
-    }
-    let mut input_map: BTreeMap<&str, BTreeMap<&str, BTreeSet<&str>>> = BTreeMap::new();
-    for c in contracts {
-        for entry in std::iter::once(&c.path).chain(c.tests.iter()) {
-            let grp_set = input_map
-                .entry(entry.as_str())
-                .or_default()
-                .entry(c.group.as_str())
-                .or_default();
-            for t in &c.tests {
-                grp_set.insert(t.as_str());
-            }
-        }
-    }
-
-    let selected: Vec<String> = if is_full {
-        contracts
-            .iter()
-            .map(|c| c.path.clone())
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect()
-    } else {
-        changed_files
-            .iter()
-            .filter(|p| input_map.contains_key(p.as_str()))
-            .cloned()
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect()
-    };
-
-    let mut tests_by_group: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for path in &selected {
-        if let Some(groups) = input_map.get(path.as_str()) {
-            for (grp, t_set) in groups {
-                let dest = tests_by_group.entry((*grp).to_string()).or_default();
-                for t in t_set {
-                    dest.insert((*t).to_string());
-                }
-            }
-        }
-    }
-    let tests_out = tests_by_group
-        .into_iter()
-        .map(|(g, set)| (g, set.into_iter().collect()))
-        .collect();
-    (selected, tests_out)
-}
-
-fn compute_command_center_package(
-    chosen_groups: &BTreeSet<String>,
-    cc_group: &str,
-    fast_globs: &[String],
-    packages: &[PackagePlanSpec],
-    route_rules: &[RouteRuleSpec],
-    changed_files: &[String],
-    force_true_when_selected: bool,
-) -> bool {
-    if !chosen_groups.contains(cc_group) {
-        return false;
-    }
-    if force_true_when_selected || fast_globs.is_empty() {
-        return true;
-    }
-    let cc_paths: Vec<&String> = changed_files
-        .iter()
-        .filter(|path| {
-            route_rules.iter().any(|r| {
-                r.groups.iter().any(|g| g == cc_group)
-                    && r.globs.iter().any(|gl| glob_matches(gl, path))
-            }) || packages.iter().any(|p| {
-                p.groups.iter().any(|g| g == cc_group) && path_under_prefix(path, &p.path_prefix)
-            })
-        })
-        .collect();
-    if cc_paths.is_empty() {
-        return true;
-    }
-    cc_paths
-        .iter()
-        .any(|path| !fast_globs.iter().any(|gl| glob_matches(gl, path)))
-}
-
-fn build_reasons(scope: &str, affected: &[String], defer_formal: bool) -> Vec<String> {
-    if scope == "explicit-full" {
-        return vec!["complete trusted inventory; no changed-files filter".to_string()];
-    }
-    let mut reasons = vec!["baseline always runs".to_string()];
-    if !affected.is_empty() {
-        reasons.push(format!(
-            "changed packages and reverse consumers: {}",
-            affected.join(", ")
-        ));
-    }
-    if defer_formal {
-        reasons.push(
-            "heavy Formal process tests run only in complete profiles: periodic-full and candidate-full"
-                .to_string(),
-        );
-    }
-    reasons
 }
