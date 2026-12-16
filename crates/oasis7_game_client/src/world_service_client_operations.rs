@@ -87,6 +87,7 @@ impl<H: ClientWorldProfile> RemoteWorldServiceClient<H> {
         }
         // Each call examines at most eight bounded history pages. A subsequent
         // call continues from the exact verified cache, never a service pin.
+        let mut lookup = AuthenticatedLookup::<H> { request, original };
         for _ in 0..8 {
             let view = self.reader.prepare_formal_request(ReadWorldViewRequest {
                 observation_nonce: None,
@@ -106,10 +107,7 @@ impl<H: ClientWorldProfile> RemoteWorldServiceClient<H> {
             .map_err(WorldServiceClientError::Assurance)?;
             let message = FormalAuthenticatedLookupV1 {
                 schema_version: 1,
-                lookup: AuthenticatedLookup::<H> {
-                    request: request.clone(),
-                    original: original.clone(),
-                },
+                lookup,
                 read,
             };
             let page: FormalBusinessOutcomePageV1<H::Projection> =
@@ -123,7 +121,7 @@ impl<H: ClientWorldProfile> RemoteWorldServiceClient<H> {
                 let stored =
                     crate::formal_business::decode_canonical_result_leaf::<H>(&proof.outcome)
                         .map_err(WorldServiceClientError::Assurance)?;
-                if stored.request.signed_payload != original
+                if stored.request.signed_payload != message.lookup.original
                     || stored.request.correlation != correlation
                     || expected_envelope.is_some_and(|expected| &stored.request != expected)
                 {
@@ -137,7 +135,7 @@ impl<H: ClientWorldProfile> RemoteWorldServiceClient<H> {
                     contract_version: WORLD_SERVICE_CONTRACT_VERSION,
                     correlation: correlation.clone(),
                     deadline_unix_ms: None,
-                    signed_payload: original.clone(),
+                    signed_payload: message.lookup.original,
                 }
             };
             let cache =
@@ -174,6 +172,12 @@ impl<H: ClientWorldProfile> RemoteWorldServiceClient<H> {
                     outcome,
                 });
             }
+            // A verified progress page has no result. Return the original payload to
+            // the next lookup only after the verifier has accepted the continuation.
+            lookup = AuthenticatedLookup::<H> {
+                request: message.lookup.request,
+                original: original_request.signed_payload,
+            };
         }
         // Unknown means eight valid, verified progress pages did not reach a
         // result. Transport, cooldown, and service rejections remain errors so
