@@ -4,7 +4,7 @@ use oasis7_agent_api::game::*;
 use oasis7_client_api::world_service::{
     WorldIdentity, sign_read_request, task_cleanup_v2::TaskCleanupSubmitV2,
 };
-fn request() -> TaskCleanupSubmitV2 {
+pub(super) fn request() -> TaskCleanupSubmitV2 {
     let private = "11".repeat(32);
     let owner = sign_read_request("key", (), &private)
         .unwrap()
