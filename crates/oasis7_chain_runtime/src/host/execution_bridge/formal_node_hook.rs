@@ -59,6 +59,10 @@ pub(crate) trait FormalNodeWriter: Send {
     }
     fn current_head_evidence(&self) -> Result<CurrentHeadEvidence, String>;
     fn pending_continuation(&self) -> Result<Option<NodeLocalExecutionContinuation>, String>;
+    fn read_receipt(
+        &self,
+        budget: Option<&MemoryBudget>,
+    ) -> Result<Option<NodeLocalExecutionContinuation>, String>;
     fn prepare(&mut self, continuation: &NodeLocalExecutionContinuation) -> Result<(), String>;
     fn prepare_successor(
         &mut self,
@@ -152,6 +156,13 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalNodeWriter
 
     fn pending_continuation(&self) -> Result<Option<NodeLocalExecutionContinuation>, String> {
         FormalWriter::pending_continuation(self)
+    }
+
+    fn read_receipt(
+        &self,
+        budget: Option<&MemoryBudget>,
+    ) -> Result<Option<NodeLocalExecutionContinuation>, String> {
+        self.pending_continuation_with_scratch(budget)
     }
 
     fn prepare(&mut self, continuation: &NodeLocalExecutionContinuation) -> Result<(), String> {
@@ -301,7 +312,10 @@ impl<W: FormalNodeWriter> FormalNodeHook<W> {
                 reserve_terminal_actions(budget, bytes)
             })
             .transpose()?;
-        let continuation = self.writer.pending_continuation()?.ok_or(missing)?;
+        let continuation = self
+            .writer
+            .read_receipt(self.terminal_action_budget.as_ref())?
+            .ok_or(missing)?;
         if continuation.context != *context {
             return Err(mismatch.into());
         }

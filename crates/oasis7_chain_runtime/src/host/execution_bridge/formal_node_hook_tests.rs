@@ -52,6 +52,18 @@ impl FormalNodeWriter for FakeWriter {
         Ok(pending)
     }
 
+    fn read_receipt(
+        &self,
+        budget: Option<&MemoryBudget>,
+    ) -> Result<Option<NodeLocalExecutionContinuation>, String> {
+        if let Some((pool, bytes)) = &self.resume_charge {
+            let admitted = budget.expect("shared receipt pool");
+            assert!(pool.same_pool(admitted));
+            assert_eq!(admitted.used(), *bytes);
+        }
+        self.pending_continuation()
+    }
+
     fn prepare(&mut self, continuation: &NodeLocalExecutionContinuation) -> Result<(), String> {
         if self
             .pending

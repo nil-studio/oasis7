@@ -402,6 +402,7 @@ fn saved_candidate_reconciles_lost_decision_without_reexecuting_world() {
         writer.pending_continuation().unwrap(),
         Some(original.clone())
     );
+    check_receipt_scratch(&writer, &original);
     assert!(
         !root.join("attempts").exists(),
         "Frozen preparation must not execute World"
@@ -636,3 +637,66 @@ mod saved_candidate_tests;
 
 #[path = "formal_writer_attempt_tests.rs"]
 mod attempt_tests;
+
+// The writer holds the real prepared package. Only a detached decoder fixture
+// changes string framing. Never submit a modified object to the coordinator.
+fn check_receipt_scratch(
+    writer: &FormalWriter<Endpoint, Endpoint>,
+    original: &NodeLocalExecutionContinuation,
+) {
+    use super::super::formal_node_hook::FormalNodeWriter;
+    use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
+    let empty = MemoryBudget::new(1, 0).unwrap();
+    let held = empty.reserve(1, MemoryClass::Ordinary).unwrap();
+    assert_eq!(
+        writer.read_receipt(Some(&empty)).unwrap().as_ref(),
+        Some(original)
+    );
+    assert_eq!(empty.used(), 1);
+    drop(held);
+
+    let mut package = writer.pending.as_ref().unwrap().material.clone();
+    let role = ArtifactRole::ExecutionManifest;
+    let expected = formal_package::decode_receipt_manifest(&package, None).unwrap();
+    let reference = package.roots[&role].clone();
+    let index = package
+        .objects
+        .iter()
+        .position(|o| o.content_hash == reference)
+        .unwrap();
+    let raw = &mut package.objects[index].bytes;
+    let key = serde_cbor::to_vec(&"schema_version").unwrap();
+    let start = raw.windows(key.len()).position(|w| w == key).unwrap();
+    raw.insert(start, 0x7f);
+    raw.insert(start + key.len() + 1, 0xff);
+    let bytes = raw.len();
+    assert_eq!(
+        formal_package::decode_receipt_manifest(&package, None).unwrap(),
+        expected
+    );
+    let pool = MemoryBudget::new(bytes + 7, 0).unwrap();
+    let actions = pool.reserve(7, MemoryClass::Ordinary).unwrap();
+    let pressure = pool.reserve(1, MemoryClass::Ordinary).unwrap();
+    let read =
+        |package: &ClosedRecord| formal_package::decode_receipt_manifest(package, Some(&pool));
+    assert!(
+        read(&package)
+            .unwrap_err()
+            .contains("scratch budget exhausted")
+    );
+    assert_eq!(pool.used(), 8);
+    drop(pressure);
+    assert_eq!(read(&package).unwrap(), expected);
+    assert_eq!(pool.used(), 7);
+    package.objects[index].bytes.push(0);
+    drop(actions);
+    assert_eq!(
+        read(&package).unwrap_err(),
+        formal_package::decode_receipt_manifest(&package, None).unwrap_err()
+    );
+    assert_eq!(pool.used(), 0);
+    assert_eq!(
+        writer.pending_continuation().unwrap().as_ref(),
+        Some(original)
+    );
+}
