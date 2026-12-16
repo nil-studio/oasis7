@@ -107,27 +107,8 @@ impl ViewerRuntimeLiveServerConfig {
         self
     }
 
-    pub fn with_optional_scenario(mut self, scenario: Option<WorldScenario>) -> Self {
-        self.scenario = scenario;
-        if self.world_id.trim().is_empty() {
-            self.world_id = scenario
-                .map(|value| format!("live-runtime-{}", value.as_str()))
-                .unwrap_or_else(|| FORMAL_RELEASE_DEFAULT_WORLD_ID.to_string());
-        }
-        self
-    }
-
     pub fn with_decision_mode(mut self, mode: ViewerLiveDecisionMode) -> Self {
         self.decision_mode = mode;
-        self
-    }
-
-    pub fn with_llm_mode(mut self, enabled: bool) -> Self {
-        self.decision_mode = if enabled {
-            ViewerLiveDecisionMode::Llm
-        } else {
-            ViewerLiveDecisionMode::Script
-        };
         self
     }
 

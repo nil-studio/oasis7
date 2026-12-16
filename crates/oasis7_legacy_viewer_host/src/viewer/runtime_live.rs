@@ -145,7 +145,6 @@ mod snapshot_privacy;
 #[path = "runtime_live/social_quote.rs"]
 mod social_quote;
 mod starter_industrial_outcome;
-mod stream_session;
 mod support;
 #[cfg(test)]
 mod tests;
@@ -553,12 +552,6 @@ impl ViewerRuntimeLiveServer {
             });
         }
         Ok(())
-    }
-
-    pub fn run_once(&mut self) -> Result<(), ViewerRuntimeLiveServerError> {
-        let listener = TcpListener::bind(&self.config.bind_addr)?;
-        let (stream, _) = listener.accept()?;
-        self.serve_stream(stream)
     }
 
     fn hosted_public_join_mode(&self) -> bool {

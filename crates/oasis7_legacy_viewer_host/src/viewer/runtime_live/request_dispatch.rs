@@ -2,6 +2,7 @@
 use super::*;
 
 impl ViewerRuntimeLiveServer {
+    #[cfg(test)]
     pub(super) fn handle_request(
         &mut self,
         request: ViewerRequest,

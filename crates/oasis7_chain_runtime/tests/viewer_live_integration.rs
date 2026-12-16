@@ -2,6 +2,7 @@
 
 use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -16,22 +17,26 @@ use oasis7_world_service::client::WorldServiceClientConfig;
 
 #[test]
 fn live_server_accepts_client_and_emits_snapshot_and_event() {
-    let port = find_free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let listener = TcpListener::bind("127.0.0.1:0").expect("Viewer listener");
+    let addr = listener.local_addr().expect("Viewer listener address");
 
     let mut config = ViewerRuntimeLiveServerConfig::new(WorldScenario::TwinRegionBootstrap)
-        .with_bind_addr(addr.clone())
+        .with_bind_addr(addr.to_string())
         .with_chain_poll_interval(Duration::from_millis(250));
     let (service, service_handle) = world_service_fixture(&config.world_id);
     config.world_service = Some(service);
-    let mut server = ViewerRuntimeLiveServer::new(config).expect("server");
+    let server = ViewerRuntimeLiveServer::new(config).expect("server");
 
     let handle = thread::Builder::new()
         .stack_size(16 * 1024 * 1024)
-        .spawn(move || server.run_once().expect("run once"))
+        .spawn(move || {
+            let (socket, _) = listener.accept().expect("accept Viewer connection");
+            ViewerRuntimeLiveServer::test_serve_shared_stream(Arc::new(Mutex::new(server)), socket)
+                .expect("serve Viewer connection");
+        })
         .unwrap();
 
-    let stream = connect_with_retry(&addr, Duration::from_secs(1));
+    let stream = TcpStream::connect(addr).expect("connect to Viewer");
     stream
         .set_read_timeout(Some(Duration::from_secs(2)))
         .expect("timeout");
@@ -272,26 +277,6 @@ where
     )
     .unwrap();
     stream.write_all(&body).unwrap();
-}
-
-fn find_free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .and_then(|listener| listener.local_addr())
-        .map(|addr| addr.port())
-        .expect("free port")
-}
-
-fn connect_with_retry(addr: &str, timeout: Duration) -> TcpStream {
-    let start = Instant::now();
-    loop {
-        if let Ok(stream) = TcpStream::connect(addr) {
-            return stream;
-        }
-        if start.elapsed() > timeout {
-            panic!("connect timeout");
-        }
-        thread::sleep(Duration::from_millis(20));
-    }
 }
 
 fn send_request(writer: &mut BufWriter<TcpStream>, request: &ViewerRequest) {

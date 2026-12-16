@@ -1,6 +1,7 @@
 use super::*;
 use crate::viewer::runtime_live::periodic_connection_diagnostic::{ConnectionTrace, TraceSink};
 use crate::viewer::runtime_live::periodic_service_io::SessionPoll;
+use crate::viewer::runtime_live::world_service_link::prepare_world_service_update;
 use crate::world_service::{
     authority, client::WorldServiceClientConfig, projection::WorldServiceProjection,
 };
@@ -844,6 +845,30 @@ fn periodic_snapshot_reaches_every_primed_session_after_another_connection_advan
     }
 }
 
+fn install_feed_fixture_view(
+    server: &mut ViewerRuntimeLiveServer,
+    session: &mut RuntimeLiveSession,
+    output: &mut Vec<u8>,
+) {
+    let prepared = prepare_world_service_update(
+        server
+            .config
+            .world_service
+            .clone()
+            .expect("fixture World Service"),
+        server.verified_world_view.clone(),
+        server.pending_world_service_gameplay.clone(),
+        server.world_service_query_state.clone(),
+    )
+    .expect("prepare verified fixture view");
+    let dispatch = server
+        .apply_chain_linked_runtime_update(prepared, session)
+        .expect("install verified fixture view");
+    for response in dispatch.responses {
+        send_response(output, &response).expect("encode fixture response");
+    }
+}
+
 #[test]
 fn world_service_prepare_install_request_feed_uses_verified_public_history() {
     let event = crate::runtime::WorldEvent {
@@ -863,9 +888,7 @@ fn world_service_prepare_install_request_feed_uses_verified_public_history() {
     server.config.world_id = PRIVATE_WORLD_SENTINEL.into();
     let mut session = RuntimeLiveSession::new();
     let mut output = Vec::new();
-    server
-        .sync_chain_linked_runtime(&mut session, &mut output)
-        .unwrap();
+    install_feed_fixture_view(&mut server, &mut session, &mut output);
     assert!(
         server.world.journal().events.is_empty(),
         "mapping journal stays disposable"
@@ -916,9 +939,7 @@ fn installed_public_feed_and_live_events_hide_canary_for_anonymous_and_cross_own
         session.current_player_id = player.map(str::to_owned);
         session.subscribed.insert(ViewerStream::Events);
         let mut output = Vec::new();
-        server
-            .sync_chain_linked_runtime(&mut session, &mut output)
-            .unwrap();
+        install_feed_fixture_view(&mut server, &mut session, &mut output);
         assert!(
             !String::from_utf8(output.clone())
                 .unwrap()

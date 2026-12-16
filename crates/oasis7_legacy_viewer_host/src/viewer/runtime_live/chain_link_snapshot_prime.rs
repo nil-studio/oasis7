@@ -1,6 +1,7 @@
 //! Snapshot priming keeps authenticated reads outside the shared Viewer lock.
 use super::super::world_service_link::{
-    WorldServiceCoherenceTraceContext, prepare_world_service_update_for_shared_request,
+    WorldServiceCoherenceTraceContext, prepare_world_service_update,
+    prepare_world_service_update_for_shared_request,
 };
 use super::*;
 
