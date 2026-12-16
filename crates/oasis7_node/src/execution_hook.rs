@@ -494,6 +494,16 @@ pub trait NodeExecutionHook: Send {
         Err("wire-3 execution is unsupported by this hook".into())
     }
 
+    /// None selects owned construction. Once attempted, errors never fall back.
+    fn try_build_bft_v3_paid_candidate(
+        &mut self,
+        _expected: &NodeBftExecutionContextV3,
+        _proposal: &crate::NodeBftPaidProposalV3,
+    ) -> Option<Result<oasis7_proto::memory_budget::ReservedValue<NodeBftPrivateCandidateV3>, String>>
+    {
+        None
+    }
+
     fn build_bft_v3_candidate(
         &mut self,
         _context: NodeBftBuildContextV3,
