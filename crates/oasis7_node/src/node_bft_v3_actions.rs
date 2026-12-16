@@ -86,22 +86,37 @@ fn select_prefix(
     Ok(actions)
 }
 // The batch's data drops before its fee, including on the rejection path.
-pub(super) struct PaidProposalActions {
+/// Node-owned proposal copy. Hooks borrow the exact originals and their
+/// accounting pool for synchronous validation. No wire representation.
+pub struct NodeBftPaidProposalV3 {
     actions: Vec<NodeConsensusAction>,
     fee: MemoryReservation,
+    memory: MemoryBudget,
 }
 
-impl PaidProposalActions {
+impl NodeBftPaidProposalV3 {
+    pub fn actions(&self) -> &[NodeConsensusAction] {
+        &self.actions
+    }
+
+    pub fn memory(&self) -> &MemoryBudget {
+        &self.memory
+    }
+
+    pub fn reserved_bytes(&self) -> usize {
+        self.fee.bytes()
+    }
+
     pub(super) fn build_candidate(
         self,
         hook: &mut dyn crate::NodeExecutionHook,
         schedule: &oasis7_consensus::tendermint_v3::BftHeaderHeightScheduleV3,
         expected: &crate::NodeBftExecutionContextV3,
     ) -> Result<crate::NodeBftPrivateCandidateV3, NodeError> {
+        hook.validate_bft_v3_paid_proposal(schedule, &self)
+            .map_err(|_| error("wire-3 queued parent-policy admission rejected"))?;
         let _fee = self.fee;
         let actions = self.actions;
-        hook.validate_bft_v3_action_batch(schedule, &actions)
-            .map_err(|_| error("wire-3 queued parent-policy admission rejected"))?;
         // This is a synchronous local copy. If a hook retains anything beyond
         // this call, its own owner must admit that separate allocation.
         hook.build_bft_v3_candidate(crate::NodeBftBuildContextV3 {
@@ -122,7 +137,7 @@ fn clone_layout<'a>(
 fn clone_paid_prefix<'a>(
     original: impl ExactSizeIterator<Item = &'a NodeConsensusAction> + Clone,
     memory: &MemoryBudget,
-) -> Result<Option<PaidProposalActions>, NodeError> {
+) -> Result<Option<NodeBftPaidProposalV3>, NodeError> {
     let Ok(fee) = memory.reserve(clone_layout(original.clone())?, MemoryClass::Ordinary) else {
         return Ok(None);
     };
@@ -144,7 +159,11 @@ fn clone_paid_prefix<'a>(
         }
         actions.push(copied);
     }
-    Ok(Some(PaidProposalActions { actions, fee }))
+    Ok(Some(NodeBftPaidProposalV3 {
+        actions,
+        fee,
+        memory: memory.clone(),
+    }))
 }
 
 // Count and copy the same borrowed prefix, with no intermediate bare vector.
@@ -152,7 +171,7 @@ fn select_borrowed_paid_prefix<'a>(
     original: impl ExactSizeIterator<Item = &'a NodeConsensusAction> + Clone,
     engine_limit: usize,
     memory: &MemoryBudget,
-) -> Result<Option<PaidProposalActions>, NodeError> {
+) -> Result<Option<NodeBftPaidProposalV3>, NodeError> {
     let count = prefix_count(original.clone(), engine_limit)?;
     clone_paid_prefix(original.take(count), memory)
 }
@@ -183,7 +202,7 @@ pub(super) fn select_current_paid(
     context: &crate::NodeBftExecutionContextV3,
     engine_limit: usize,
     memory: &MemoryBudget,
-) -> Result<Option<PaidProposalActions>, NodeError> {
+) -> Result<Option<NodeBftPaidProposalV3>, NodeError> {
     {
         let bytes = pending
             .len()
@@ -253,7 +272,11 @@ mod tests {
             .unwrap();
         assert_eq!(pool.used(), n + 7);
         assert_eq!(paid.actions, original);
-        assert_eq!(paid.fee.bytes(), n);
+        assert_eq!(paid.reserved_bytes(), n);
+        assert!(paid.memory().same_pool(&pool));
+        assert_eq!(paid.actions().as_ptr(), paid.actions.as_ptr());
+        assert!(paid.memory().reserve(1, MemoryClass::Ordinary).is_err());
+        assert_eq!(pool.used(), n + 7);
         assert_ne!(
             paid.actions[0].payload_cbor.as_ptr(),
             original[0].payload_cbor.as_ptr()
