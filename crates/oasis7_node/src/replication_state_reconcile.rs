@@ -87,6 +87,8 @@ pub(super) fn reconcile_engine_with_persisted_replication(
             load_validated_persisted_commit(replication, world_id, latest_persisted_height)?;
         let payload =
             parse_validated_persisted_commit_payload(world_id, latest_persisted_height, &message)?;
+        drop(message);
+        drop(payload.actions);
         engine.rollback_to_replicated_commit_boundary(
             latest_persisted_height,
             payload.block_hash,
@@ -171,6 +173,8 @@ fn replay_persisted_replication_commits(
     while height <= latest_persisted_height {
         let message = load_validated_persisted_commit(replication, world_id, height)?;
         let payload = parse_validated_persisted_commit_payload(world_id, height, &message)?;
+        // The decoded payload owns its actions throughout checkpoint installation and replay.
+        drop(message);
         if let (Some(hook), Some(descriptor)) = (
             execution_hook.as_deref_mut(),
             payload.execution_checkpoint.as_ref(),
