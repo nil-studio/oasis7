@@ -82,9 +82,10 @@ impl FormalBftHeaderNodeDriverV3 {
     pub(crate) fn validate_local_proposal(
         &mut self,
         schedule: &BftHeaderHeightScheduleV3,
-        proposal: &oasis7_node::NodeBftPaidProposalV3,
+        actions: &[oasis7_node::NodeConsensusAction],
+        memory: &oasis7_proto::memory_budget::MemoryBudget,
     ) -> Result<(), String> {
-        self.validate_action_batch_with_pool(schedule, proposal.actions(), Some(proposal.memory()))
+        self.validate_action_batch_with_pool(schedule, actions, Some(memory))
     }
 
     fn validate_action_batch_with_pool(

@@ -215,7 +215,7 @@ impl NodeExecutionHook for ActualHook {
             let mut driver = self.0.lock().unwrap();
             hook_trace::Call::acquired(&call);
             let _context = hook_trace::CallContext::bind(&call);
-            driver.validate_local_proposal(s, a)
+            driver.validate_local_proposal(s, a.actions(), a.memory())
         };
         hook_trace::Call::returned(&call, result.is_ok());
         result
