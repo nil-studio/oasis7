@@ -21,6 +21,27 @@ level `WorldServiceTransport` verifies request-bound service envelopes; callers 
 its generic methods must also validate world, scope, evidence and business correlation.
 A service signature is not an independent consensus or durable receipt proof.
 
+## Explicit hosted Agent proxy
+
+Self-owned entry is direct by default and ignores system proxy variables.
+On first entry you can explicitly select a non-intercepting, unauthenticated HTTP CONNECT proxy:
+
+```sh
+oasis7_game_client self-entry --endpoint https://b1.zicui.net \
+  --state-dir <private-state-dir> --starter skip --goal "<goal>" \
+  --connect-proxy http://proxy.example:8080
+```
+
+The private entry plan retains this route once initialized. Continue with the
+same state directory using `--self-dir` or `self-goal`. Re-running `self-entry`
+uses the stored route; it rejects an explicit route that differs from the plan.
+Discovery, identity, and hosted executor requests still validate the origin
+TLS certificate and retain their existing identity/world/receipt checks.
+A failed proxy never falls back to direct or creates a new operation ID. Use
+the same original operation to reconcile an unknown result. Formal verified
+reads retain their direct-only policy. Proxy authentication, PAC and SOCKS are
+not supported.
+
 ## Native machine identity
 
 Unix callers can use `identity_client::IdentityClient` and the same executable's

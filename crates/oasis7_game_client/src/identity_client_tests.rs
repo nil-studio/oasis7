@@ -49,6 +49,7 @@ fn config(root: &Directory) -> IdentityClientConfig {
         environment_id: "test".into(),
         audience: "https://identity.example".into(),
         state_directory: root.0.clone(),
+        connect_proxy: None,
         test_loopback: false,
     }
 }
@@ -339,4 +340,87 @@ fn current_account_requires_authority_session_subject_match() {
         "identity session subject changed"
     );
     server.join().unwrap();
+}
+
+#[test]
+fn explicit_connect_uses_https_tunnel_for_hosted_discovery() {
+    use std::io::{BufRead, BufReader};
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let address = listener.local_addr().unwrap();
+    let proxy = thread::spawn(move || {
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let mut stream = loop {
+            match listener.accept() {
+                Ok((stream, _)) => break stream,
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::WouldBlock
+                        && std::time::Instant::now() < deadline =>
+                {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                Err(error) => panic!("CONNECT not received: {error}"),
+            }
+        };
+        stream
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let mut reader = BufReader::new(&mut stream);
+        let mut request = String::new();
+        reader.read_line(&mut request).unwrap();
+        assert_eq!(request.trim_end(), "CONNECT identity.example:443 HTTP/1.1");
+        loop {
+            let mut line = String::new();
+            assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+            assert!(
+                !line
+                    .to_ascii_lowercase()
+                    .starts_with("proxy-authorization:")
+            );
+            if line == "\r\n" {
+                break;
+            }
+        }
+        stream
+            .write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
+            .unwrap();
+    });
+
+    let root = directory();
+    let mut config = config(&root);
+    config.connect_proxy = Some(format!("http://{address}"));
+    let encoded = serde_json::to_vec(&config).unwrap();
+    let reopened: IdentityClientConfig = serde_json::from_slice(&encoded).unwrap();
+    assert!(IdentityClient::discover_entry(&reopened).is_err());
+    proxy.join().unwrap();
+}
+
+#[test]
+fn connect_proxy_rejects_credentials_paths_and_insecure_targets() {
+    for malformed in [
+        "https://proxy.example:8080",
+        "socks5://proxy.example:1080",
+        "http://user:password@proxy.example:8080",
+        "http://proxy.example:8080/",
+        "http://proxy.example:8080?x=1",
+        "http://proxy.example:8080#fragment",
+        "http://proxy.example:8080 with space",
+        "http://",
+    ] {
+        assert!(validate_connect_proxy("https://identity.example", malformed).is_err());
+    }
+    assert!(
+        validate_connect_proxy("http://identity.example", "http://proxy.example:8080").is_err()
+    );
+    assert!(
+        validate_connect_proxy("https://identity.example", "http://proxy.example:8080").is_ok()
+    );
+    assert!(validate_connect_proxy("https://identity.example", "http://[::1]:8080").is_ok());
+    let root = directory();
+    assert!(
+        serde_json::to_value(config(&root))
+            .unwrap()
+            .get("connect_proxy")
+            .is_none()
+    );
 }

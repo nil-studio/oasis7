@@ -368,6 +368,7 @@ pub(super) fn seed_self_owned_dir(
     };
     let active_fence = GameTaskFenceV1::from_control(&control_v1);
     let state = SelfOwnedState {
+        connect_proxy: None,
         schema_revision: SELF_STATE_SCHEMA_REVISION,
         endpoint: pin.endpoint.clone(),
         account_id,
@@ -382,6 +383,34 @@ pub(super) fn seed_self_owned_dir(
         executor_state_directory: operations_dir,
         executor_config_directory: exports_dir,
     };
+    let orchestration =
+        OwnerControlStore::open(&state.orchestration_directory, seal.as_bytes()).unwrap();
+    let plan = ColdEntryPlan {
+        owner_approved: true,
+        entry: state.participant_config(true),
+        orchestration_directory: state.orchestration_directory.clone(),
+        executor_vault_directory: state.executor_vault_directory.clone(),
+        executor_state_directory: state.executor_state_directory.clone(),
+        executor_config_directory: state.executor_config_directory.clone(),
+        display_name: "test agent".into(),
+        starter: Starter::Skip,
+        executor_id: DEFAULT_SELF_EXECUTOR_ID.into(),
+        delegation_generation: DecimalU64(1),
+        delegation_nonce: DecimalU64(1),
+        goal: GoalContentV1 {
+            goal_text: "test goal".into(),
+            soft_constraints: vec![],
+        },
+    };
+    let immutable = cold_entry::ImmutablePlan {
+        plan,
+        operations: (0..10)
+            .map(|_| cold_entry::random_operation().unwrap())
+            .collect(),
+    };
+    orchestration
+        .put_original(cold_entry::SCOPE, cold_entry::PLAN, "plan", &immutable)
+        .unwrap();
     atomic_replace_private_json(&root_dir, SELF_STATE_FILE, &state).unwrap();
 
     SeededSelfDir {
