@@ -3,8 +3,8 @@ use super::*;
 use crate::hosted_identity::model::{AccountRecord, PlayerBinding};
 pub use oasis7_client_api::world_service::participant_identity_snapshot::*;
 impl IdentityStore {
-    /// Does not initialize or migrate a database. Remote stores must implement an
-    /// equivalent consistent snapshot before they can be used for migration.
+    /// Does not initialize a database. Remote stores need their own consistent
+    /// backup mechanism.
     pub fn export_sqlite_snapshot(
         path: &Path,
         namespace: IdentityNamespace,

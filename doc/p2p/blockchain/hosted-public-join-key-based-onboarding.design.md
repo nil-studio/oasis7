@@ -21,12 +21,12 @@
 | --- | --- | --- |
 | 网页公钥认证 | 可发现通行密钥，要求用户验证，服务端保留认证仪式状态 | 不填邮箱或账号 ID；仍需真实设备兼容验证 |
 | 账号标识 | 保留 `hosted_account_id`、既有 `player_id`；公钥只是凭证 | 换凭证不换号；需要独立凭证和索引记录 |
-| 本地持久化 | `file` 配置语义保留，v2 实现改为本地 SQLite；旧 JSON 经显式迁移保留备份 | 避免自研多文件事务；增加一个嵌入式数据库依赖，不增加服务 |
+| 本地持久化 | `file` 配置语义保留，v2 实现改为本地 SQLite；v2 启动拒绝旧 JSON，保留原文件 | 避免自研多文件事务；增加一个嵌入式数据库依赖，不增加服务 |
 | 云端持久化 | Tablestore 新 v2 表，P0 同一身份命名空间置于同一分区键，使用本地事务 | 使唯一性、挑战消费和恢复替换可原子提交；不能宣称无限横向扩展 |
 | 多设备 | 多个账号登录会话；同一玩家在同一世界保留一个控制会话，切换须明确确认 | 不让第二台设备仅登录就踢掉第一台；不扩展多端同时控制玩法 |
 | 撤销 | 持久状态和版本为准；推送加速，30 秒授权新鲜度上限兜底 | 在网络分区中也不无限放行旧凭证；身份服务故障会阻断后续玩家新动作 |
 | 邮箱恢复 | 预登记新凭证、固定恢复目标、等待/审批、再次邮箱验证、新凭证持有证明、原子替换 | 防止审批后偷换新密钥；比普通登录多必要步骤 |
-| 发布兼容 | 先建立 v2 读写和迁移屏障，再开放新注册；关闭注册不关闭登录 | 新账号一旦产生，邮箱唯一旧版本不再是无损回退目标 |
+| 发布兼容 | 先验证 v2 读写和旧存储拒绝边界，再开放新注册；关闭注册不关闭登录 | 新账号一旦产生，邮箱唯一旧版本不再是无损回退目标 |
 核心机制见 [存储与事务](#storage)、[认证协议](#webauthn)、[恢复](#recovery)、[世界接入与撤销](#world-sessions)；实施定位见 [代码改动与交付](#delivery)，验收见 [测试矩阵](hosted-public-join-key-based-onboarding-ops-and-native.md#validation)。
 
 <a id="scope"></a>
@@ -56,7 +56,7 @@ P1 增加原生 Ed25519 **登录**密钥及项目定义的加密备份格式；�
 | 已核对代码 | 当前行为 | 本次必须处理的衔接 |
 | --- | --- | --- |
 | `hosted_account_identity.rs` | 初始化依赖 SMTP；只支持 email；`complete_login_with_key` 同时完成账户写入与玩家 session 签发，issue 失败会把 OTP challenge 放回待处理集合 [R1] | 邮件成为可选 adapter；身份认证提交与世界接入分开；已消费认证证明不得因满员重新变成可用。 |
-| `hosted_account_store_backend.rs` | 账户带单个 `login_channel`；file 有 `accounts_by_id` / `account_id_by_factor`，Tablestore 以 factor 行保存账户 [R2] | 迁移为独立账号、凭证、索引和会话记录；保持旧 ID，不做按公钥重建。 |
+| `hosted_account_store_backend.rs` | 账户带单个 `login_channel`；file 有 `accounts_by_id` / `account_id_by_factor`，Tablestore 以 factor 行保存账户 [R2] | v2 使用独立账号、凭证、索引和会话记录。已经存在于 v2 的账号和关联 ID 保持不变。 |
 | 同一 store 文件 | file 登录会先改内存再保存；已有账号 touch 会写 `status=active`，Tablestore touch 也会更新状态 [R2] | 提交成功前不发布内存新状态；冻结判断和最后验证时间更新分离。这里是新增冻结能力必须修正的路径，不推断现有线上已有冻结事故。 |
 | `hosted_player_session.rs` | 一个 player 映射一个 active release token；issue 时先 release 旧 slot；有 30 秒 pending-registration、120 秒 slot lease [R3] | 将账号登录会话与 world control lease 分开；普通登录不调用重发；切换先验证、后原子生效，不能提前释放旧有效会话。 |
 | `runtime_live/session_policy.rs` | 每个 player 一个 active public key，轮换更新 session epoch，旧 key 加入撤销集合 [R4] | 保留单控制会话模型；新增身份授权有效性检查和明确接管，不把多凭证直接映射成多控制 key。 |
@@ -199,7 +199,7 @@ IdentityCore 只依赖类型化的 `IdentityStoreV2`。事务接口至少支持�
 | `RevokeAccountSession` | 目标 session 标记撤销、授权证明消费（适用时）、receipt/outbox |
 这些事务不包含 SMTP 网络发送、WebAuthn 密码学计算、runtime RPC、节点调用或世界提交。先做有界的协议验证，再在短事务内重新读取所有安全条件并提交；不能用事务外读取的“active”状态覆盖刚完成的撤销。
 ### 5.2 file v2：SQLite，而不是手写多文件事务
-保留 `OASIS7_HOSTED_ACCOUNT_STORE_BACKEND=file` 作为“本地身份存储”的部署选择，新增显式 v2 数据库路径。旧 JSON 路径只作为迁移输入，不把同名 `.json` 静默改写成 SQLite 字节。
+保留 `OASIS7_HOSTED_ACCOUNT_STORE_BACKEND=file` 作为“本地身份存储”的部署选择，新增显式 v2 数据库路径。v2 启动拒绝旧 JSON 数据源，SQLite 路径也拒绝 `.json` 扩展名和非 SQLite 文件。
 
 采用 `rusqlite` 或仓库最终统一的 SQLite adapter，由独立有界 blocking worker 执行；不在 async executor 上直接做同步磁盘 IO。推荐 `WAL + synchronous=FULL`，提交以数据库 COMMIT 成功为准，不先更新进程缓存。SQLite WAL 的多连接共享要求同主机，不能把文件放到 NFS 并据此宣称多机共享身份。[W5][W6]
 
@@ -689,23 +689,15 @@ Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898；接 [同身份正常�
 恢复顺序为当前认证与读权、可用原件及其原 scope、原请求查询、匹配的权威结果，之后才按当前条件继续新的合法意图。浏览器 gameplay 使用原协商 lookup，native 使用原 payload/correlation；仅原领域允许的精确重放可重送原字节，不能统一重试所有动作。由远程托管 executor 独占原件、或没有上述用户侧存储及原合法消费者的组合，不在本次 profile 接收范围；其已接受的历史服务/执行义务仍归原责任方，不因该排除缩减。任何另行采用的交接须由原 authority 设计并验证，本文不以未来“须有”代替交付、不虚构通用导出包。具体判定见 [HI04/HI05](../../testing/manual/hosted-passkey-account.manual.md#hosted-independent-continuation-validation) 与 [AI03–AI05](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-independent-entry-validation)。
 
 <a id="migration"></a>
-## 13. 数据迁移、旧会话与兼容回退
-### 13.1 升级不是两套账号长期双写
-采用 **expand → 停写迁移 → 校验 → 切读写 → 开放能力**。P0 接受有维护提示的短暂身份写入窗口，不为本次功能构建复杂 CDC 双写。世界运行是否受影响由独立 authority 判断，不能声称身份维护自动无感。
+## 13. 旧账号存储、旧会话与兼容回退
+### 13.1 账号权威与数据保留
 
-迁移目标是一个 v2 权威；旧 JSON/Tablestore 因子表只读保留，不能一部分新用户写 v2、旧用户继续写 v1，制造可恢复/不可恢复的两套真值。
-### 13.2 迁移步骤及完成条件
-| 步骤 | 必须执行 | 失败边界 |
-| --- | --- | --- |
-| 1. 预检 | 读取 schema、身份 namespace、所有旧账号/因子、player 映射和历史序列；统计重复与冲突 | 任何一份旧因子指向互相矛盾身份时停止，不能按最后读取覆盖 |
-| 2. 建立写入屏障 | 停止所有旧版本身份 writer；在部署和存储权限层阻止旧实例回写 | 仅在新库写 migrated=true 不能约束不认识该字段的旧程序 |
-| 3. 一致性备份 | 记录来源摘要、快照时间、schema、namespace，保留可验证备份 | 不使用仍变化的散乱行读当一致性证明 |
-| 4. 导入 v2 | 保留 account/player ID；分配稳定 userHandle；生成 email credential、lookup、binding；标记 provenance | 批量部分成功可以重跑，但每行基于源 ID/摘要幂等，不对外开放半成品 |
-| 5. 历史字段处理 | `has_ever_public_key=false` 仅用于确实从旧邮箱专属 schema 导入的账号；未知 bound_at 以迁移时刻起计恢复资格 | 不从“现在 active 公钥为 0”推断从未有公钥 |
-| 6. 对账 | 数量、每条 ID 映射、唯一因子、无孤立凭证、无错误合并；所有来源有结果或明确拒绝 | 不能只比较总数相等就通过 |
-| 7. 切换 | v2 schema marker/配置和路由切换；实际注册开关仍关闭；旧程序无写权限 | 配置错误不能自动回到空 file 或旧因子表 |
-| 8. 验证并开放 | 原邮箱登录、首公钥绑定、无 SMTP 公钥注册、账号与 world 恢复、两后端回归 | 发生越权/映射错误则停止放量，保护已写 v2 数据 |
-旧 email-only ID 格式保持兼容；新字段缺失不能让序列化把 `has_ever_public_key`、status、security_epoch 误默认为一个更宽松状态。任何权限敏感字段缺失应显式归入旧 schema 的受限迁移分支，不能通用 `serde(default)` 自动放行。
+已经存在于 v2 的账号、凭证、玩家映射和存储备份继续沿用既有保护。保留旧账号文件及其备份。存储故障应在原身份权威的恢复边界处理。
+
+### 13.2 启动拒绝条件
+
+身份服务拒绝已退役的 `OASIS7_HOSTED_IDENTITY_LEGACY_SNAPSHOT` 和 `OASIS7_HOSTED_IDENTITY_LEGACY_WRITERS_FENCED` 配置。v2 若发现 `OASIS7_HOSTED_ACCOUNT_STORE_PATH` 指向的旧文件，或未配置该路径时发现工作目录中的 `.oasis7-hosted-account-store.json`，会在打开 v2 存储前停止。旧文件保持原样。
+
 ### 13.3 旧浏览器会话
 现有浏览器恢复材料缺少本设计完整的 credential/session 派生关系。[R5] 不能拿一份旧 release_token 直接换成具有凭证管理能力的账号 session。
 
@@ -715,7 +707,7 @@ trusted-local bootstrap 与本地 QA test-login 保持原部署边界，不通�
 ### 13.4 回退矩阵
 | 发布状态 | 安全回退 | 禁止操作 |
 | --- | --- | --- |
-| v2 尚未开放写入 | 退出迁移、恢复原只读备份，确认无新事务后重启旧 writer | 在不知道是否已写新账号时直接覆盖 |
+| v2 尚未开放写入 | 核对已配置的 v2 存储和旧数据来源，保留旧文件及备份 | 启动失败后直接覆盖原数据或将其替换为空库 |
 | 已有 v2 凭证和新账号 | 保留 v2 IdentityService；可回退 Viewer 非关键界面或关闭新注册 | 回到 email-only 身份服务，要求纯公钥用户补邮箱 |
 | 邮件服务故障 | 关闭 email capabilities，维持 Passkey 登录和备用凭证恢复 | 公钥认证也初始化失败，或放松 OTP 校验 |
 | 某类认证器存在安全缺陷 | 有意暂停受影响 credential class，说明恢复方案，按策略撤销派生会话 | 把有损安全阻断称为无损降级 |
@@ -750,7 +742,7 @@ RP ID 变更是另一个账号可访问性迁移，不由数据库备份恢复�
 | PRD-KEYAUTH-007 | [§10.3](#world-sessions)、[§16.1](#operations) | AC-10 | 资格/slot/额度独立，邀请原子消费与重复请求安全 |
 | PRD-KEYAUTH-008 | [§1](#scope)、[§3](#architecture)、[§10.5](#world-sessions) | AC-11 | 所有新认证/恢复方式均不能开放资产和 operator 权限 |
 | PRD-KEYAUTH-009 | [§7](#auth-flows)、[§11](#api)、[§12](#viewer) | AC-12 | 取消、超时、未知结果、重试、跨标签页正确反馈 |
-| PRD-KEYAUTH-010 | [§5](#storage)、[§13](#migration)、[§14](#deployment) | AC-13、AC-16 | 两后端迁移，关闭注册不关闭登录，回退不遗弃新账号 |
+| PRD-KEYAUTH-010 | [§5](#storage)、[§13](#migration)、[§14](#deployment) | AC-13、AC-16 | 验证两后端及旧存储拒绝，关闭注册不关闭登录，回退不遗弃新账号 |
 | PRD-KEYAUTH-011 | [§15](#native) | AC-14 | 原生 key 受保护生成、签名、备份/导入、篡改拒绝；仅 P1 |
 | PRD-KEYAUTH-012 | [§6](#webauthn)、[§11](#api)、[§16](#operations) | AC-11、AC-15 | 跨域/跨用途拒绝、隐私最小化、日志不能重放认证 |
 ### 17.2 NFR 承接
@@ -786,7 +778,7 @@ RP ID 变更是另一个账号可访问性迁移，不由数据库备份恢复�
 | `join_idempotency` | 账号成功但 world_full；邀请兑换后 RPC 丢失；控制接管失败不预先踢掉旧控制者 |
 | `authority_separation` | email / Passkey / recovered session 不能覆盖资产、高风险 prompt、node/governance 门禁 |
 | `web_request_security` | 登录 CSRF、action CSRF、伪造转发 IP、越权 ID、过大/畸形响应、跨环境 grant |
-| `migration_contract` | 原 ID 对账、冲突停止、无 bound_at 的保守导入、旧 writer 屏障、schema 解析失败拒绝 |
+| 旧账号存储拒绝 | 旧导入配置拒绝，旧文件字节保持，现有 v2 存储仍阻止旧 writer 回退 |
 | `feature_isolation` | 关闭新注册仍能登录；无 SMTP 仍能 Passkey；test-login 不可经公网访问 |
 现有 Tablestore 实现的部分代码被 `#[cfg(not(test))]` 包围。[R2] 新测试结构必须让真实 adapter 可由集成 harness 编译和调用，不能以所有测试都走 file/fake 证明云端事务正确。外部存储调用放在隔离集成环境，并只使用测试凭据。
 ### 17.4 Full：真实环境与用户体验证据
@@ -796,7 +788,7 @@ RP ID 变更是另一个账号可访问性迁移，不由数据库备份恢复�
 
 两存储后端分别进行 5 次/秒的性能验收、提交响应丢失故障注入、关闭 SMTP、暂停注册、重启、恢复旧快照的安全演练。多实例 Tablestore 验证全局计数与一次消费；SQLite 不以多机副本测试冒充共享存储。
 ### 17.5 证明范围与完成定义
-P0 放量必须同时满足全部 P0 AC、NFR 安全不变量、真实支持矩阵、旧账号迁移、关闭注册仍可登录及恢复演练。P1 的 AC-14 尚未实现不阻断 P0，受保护客户端生成及加密备份必须保持关闭；`import_only` 仅按 §15.2.1 开放会话内导入。
+P0 放量必须同时满足全部 P0 AC、NFR 安全不变量、真实支持矩阵、旧账号存储拒绝、关闭注册仍可登录及恢复演练。P1 的 AC-14 尚未实现不阻断 P0，受保护客户端生成及加密备份必须保持关闭；`import_only` 仅按 §15.2.1 开放会话内导入。
 
 测试报告须绑定候选提交、构建、模式 `viewer`、hosted deployment、存储后端、RP/环境、浏览器/认证器版本和证据窗口。文档链接、单元测试通过、虚拟认证器成功都不能证明生产 custody、多节点最终性或真人持续回访成立。
 
@@ -824,20 +816,20 @@ P0 放量必须同时满足全部 P0 AC、NFR 安全不变量、真实支持矩�
 | `crates/oasis7_viewer/software_safe_src/viewer_hosted_auth_state_module.js` | 现有 | 新 cookie 登录态、旧私钥/敏感恢复材料清理、正交状态投影 |
 | `.../viewer_hosted_login_state_module.js`、`.../viewer_hosted_login_registration_bridge.js` | 输入中已核对的既有模块 | 注册/登录/准入分别反馈，不让旧 promise 或重试换号 |
 | `hosted_identity/{model,service,webauthn,email,policy,recovery,store,session,audit}.rs` | 建议新增模块组 | 模块化封装；是否提取为库模块由编译边界决定，不新建独立部署服务 |
-| `hosted_identity/store/{sqlite,tablestore,migrate}.rs` | 建议新增 | 统一事务合同、两 adapter、显式 migration |
+| `hosted_identity/store.rs`、`hosted_identity/store/tablestore.rs` | 已有 | 统一事务合同、SQLite 和 Tablestore |
 | Viewer Passkey adapter / 安全中心模块 | 建议新增 | 标准编码转换、capabilities、凭证/会话/恢复 UI；不复制服务端权限判断 |
 | identity schema migration / 契约测试 / 真实环境 smoke | 建议新增验证入口 | 明确候选与后端；不能伪装为已经存在的测试脚本 |
 `hosted_access` 公共路由白名单、registration grant 结构/验签入口以及恢复令牌处理也须按调用链同步更新。路径级具体函数与 feature 编译组合在实施时确定，不能只修改文档列出的几个文件而漏掉绕行入口。
 ### 18.2 交付顺序
 推荐以一个 P0 功能 PR 包含垂直闭环，native P1 独立交付；顺序在 PR 内以可审查提交组织，不把每个数据字段拆成前置 PR。
 
-**第一段：身份基础与事务。** 建立模型、统一 store contract、两后端事务与迁移；修正冻结状态，加入 challenge 一次消费和 receipt。功能开关关闭，旧账户读取保持受控。
+**第一段：身份基础与事务。** 建立模型、统一 store contract、两后端事务及旧存储拒绝；修正冻结状态，加入 challenge 一次消费和 receipt。功能开关关闭，旧账户读取保持受控。
 
 **第二段：注册与会话。** 接入 WebAuthn、邮箱兼容、HttpOnly 账号 session、正交 UI；增加无 SMTP 路径。身份与 world 准入拆开，完成多设备账号登录但单世界控制的适配。
 
 **第三段：安全闭环。** 凭证管理、邮箱绑定、预登记恢复、最后凭证保护、完整 runtime 撤销链和限流；旧会话升级与安全回退同步实现，不能作为“未来优化”。
 
-**第四段：证据与开放。** 两后端集成、真实设备、用户观察、迁移与回退演练通过后，才开启公开注册。保持文档目标、实现状态和公开 claims 分开。
+**第四段：证据与开放。** 两后端集成、真实设备、用户观察、存储拒绝与回退演练通过后，才开启公开注册。保持文档目标、实现状态和公开 claims 分开。
 
 这是减少无意义 PR 分裂的组织建议，不意味着大型改造可跳过评审或在安全链未闭合时部分上线。若 Tablestore 事务 SDK 适配必须独立上游提交，可作为依赖交付，但不能用不原子的临时后端替代 P0 安全结果。
 ### 18.3 P0 采用后的产品与系统边界

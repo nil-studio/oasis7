@@ -179,6 +179,8 @@ impl IdentityService {
     pub(crate) fn enable_managed_login_test_adapter(&mut self) {}
 
     pub fn new(mut config: IdentityConfig) -> Result<Self, String> {
+        super::config::reject_legacy_import_settings()?;
+        super::config::reject_legacy_account_file()?;
         let webauthn = WebAuthnAdapter::new(&config.rp.rp_id, &config.rp.allowed_origins)
             .map_err(|_| "invalid WebAuthn configuration".to_string())?;
         let mut store = if let Some(table) = config.tablestore.take() {
@@ -195,27 +197,6 @@ impl IdentityService {
         email
             .verify_key_binding(&mut store)
             .map_err(|e| e.to_string())?;
-        if let Some(path) = std::env::var_os("OASIS7_HOSTED_IDENTITY_LEGACY_SNAPSHOT") {
-            let fenced = std::env::var("OASIS7_HOSTED_IDENTITY_LEGACY_WRITERS_FENCED")
-                .ok()
-                .as_deref()
-                == Some("1");
-            store
-                .migrate_legacy_json(
-                    std::path::Path::new(&path),
-                    &config.world_scope,
-                    now_ms(),
-                    fenced,
-                    |address| email.material(address, now_ms()),
-                )
-                .map_err(|e| e.to_string())?;
-        } else if std::env::var_os("OASIS7_HOSTED_ACCOUNT_STORE_PATH")
-            .is_some_and(|p| std::path::Path::new(&p).exists())
-        {
-            return Err(
-                "existing account store requires an explicit fenced migration snapshot".into(),
-            );
-        }
         #[cfg(feature = "hosted-custody")]
         let custody = super::custody::CustodyConfig::from_env(&config.session_key)?;
         #[cfg(not(feature = "hosted-custody"))]
