@@ -13,7 +13,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/ci-hosted-login-package.py"
 SOURCE = "a" * 40
-NAMES = ("bin/oasis7_game_launcher_v3", "bin/oasis7_local_server")
+NAMES = ("bin/oasis7_game_launcher_v3", "bin/oasis7_viewer_live", "bin/oasis7_local_server")
 BRIDGE = "pixel-world-bridge/webgl2/pixel_world_bridge_bindgen_bg.wasm"
 
 
@@ -44,7 +44,7 @@ class PackageTest(unittest.TestCase):
             path.chmod(0o755)
         (self.native / "BUILDINFO").write_text(
             f"git_sha={SOURCE}\nprofile=release\ntarget=x86_64-unknown-linux-gnu\n"
-            f"binary={NAMES[0]}\nlocal_server={NAMES[1]}\nweb=web/\n")
+            f"binary={NAMES[0]}\nviewer_live={NAMES[1]}\nlocal_server={NAMES[2]}\nweb=web/\n")
         (self.native / "SHA256SUMS").write_text("".join(
             f"{hashlib.sha256((self.native / name).read_bytes()).hexdigest()}  {name}\n" for name in NAMES))
         self.make_stages()
@@ -114,11 +114,6 @@ class PackageTest(unittest.TestCase):
         result = self.assemble(source)
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertIn(expected, result.stderr)
-
-    def test_reject_retired_viewer_even_with_resealed_archive(self):
-        (self.native / "bin/oasis7_viewer_live").write_bytes(b"retired")
-        self.make_stages()
-        self.assert_rejected("native stage contains an unexpected entry: bin/oasis7_viewer_live")
 
     def test_valid_same_source_package(self):
         result = self.assemble()
