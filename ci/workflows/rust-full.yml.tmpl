@@ -4480,14 +4480,6 @@ jobs:
           [[ "$NEED_ATTEMPT" =~ ^[1-9][0-9]{0,8}$ ]]
           test "$NEED_ATTEMPT" -le "$GITHUB_RUN_ATTEMPT"
           test "$NEED_SOURCE" = "$GITHUB_SHA"
-      - name: Download only the canonical Provider from the successful job
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          artifact-ids: ${{ needs.full-regression-provider.outputs.artifact-id }}
-          github-token: ${{ github.token }}
-          repository: nil-studio/oasis7
-          run-id: ${{ github.run_id }}
-          path: target/full-provider-transport
       - name: Resolve product-document gate range
         shell: bash
         run: |
@@ -4664,6 +4656,14 @@ jobs:
             --target "$PWD/target/full-builtins-import" --source "$NEED_SOURCE" \
             --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" \
             --producer-attempt "$NEED_ATTEMPT" --artifact-id "$NEED_ARTIFACT_ID" --sha256 "$NEED_DIGEST"
+      - name: Download only the canonical Provider from the successful job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.full-regression-provider.outputs.artifact-id }}
+          github-token: ${{ github.token }}
+          repository: nil-studio/oasis7
+          run-id: ${{ github.run_id }}
+          path: target/full-provider-transport
       - name: Run full test tier
         env:
           FULL_CACHE_HIT: ${{ steps.full-dependencies.outputs.cache-hit }}
