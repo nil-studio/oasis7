@@ -316,6 +316,34 @@ def _rust_test_policy_paths(
     return matched
 
 
+def _workspace_member_feature_paths(
+    root: Path,
+    changed_paths: Sequence[str],
+    member_paths: Sequence[str],
+    comparisons: Sequence[tuple[str, str]],
+) -> set[str]:
+    manifests = {f"{path}/Cargo.toml" for path in member_paths}
+    affected = set()
+    for path in manifests.intersection(changed_paths):
+        for before_ref, after_ref in comparisons:
+            before = _git_blob_text(root, before_ref, path)
+            after = _git_blob_text(root, after_ref, path)
+            if before == after:
+                continue
+            try:
+                same_features = (
+                    before is not None
+                    and after is not None
+                    and tomllib.loads(before).get("features", {}) == tomllib.loads(after).get("features", {})
+                )
+            except tomllib.TOMLDecodeError:
+                same_features = False
+            if not same_features:
+                affected.add(path)
+                break
+    return affected
+
+
 def _append_projection_toml_sections(
     lines: list[str],
     *,
@@ -833,6 +861,12 @@ def build_live_plan_request_toml(
         if snapshot_comparisons is not None
         else ([(base_ref, head_ref)] if (base_ref and head_ref) else [])
     )
+    # A known member manifest with a changed [features] table needs the
+    # same full fallback that the trusted Python planner requires.
+    full_triggers = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]
+    full_triggers.extend(sorted(_workspace_member_feature_paths(
+        root, clean_changed, list(member_path_by_pkg.values()), comparisons
+    )))
     rs_policy_set: set[str] = set()
     for cmp_before, cmp_after in comparisons:
         rs_policy_set.update(
@@ -867,7 +901,7 @@ def build_live_plan_request_toml(
         'rust_selected_groups = ["rust_baseline"]',
         'docs_globs = ["doc/**/*.md", "*.md"]',
         'docs_groups = ["baseline"]',
-        'global_full_trigger_globs = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]',
+        f"global_full_trigger_globs = {_toml_str_list(full_triggers)}",
         f"all_full_groups = {_toml_str_list(all_groups)}",
         "enforce_ring_hierarchy = false",
         "",
