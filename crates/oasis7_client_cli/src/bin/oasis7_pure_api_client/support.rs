@@ -213,6 +213,7 @@ pub(super) fn build_signed_prompt_apply_request(
     short_term_goal_override: Option<Option<String>>,
     long_term_goal_override: Option<Option<String>>,
     preview: bool,
+    identity: Option<&super::prompt_write::PromptWriteIdentity>,
 ) -> Result<PromptControlApplyRequest, String> {
     let public_key = resolve_public_key_hex(private_key_hex, public_key_hex)?;
     let nonce = next_u64_id();
@@ -221,16 +222,16 @@ pub(super) fn build_signed_prompt_apply_request(
         player_id: player_id.to_string(),
         public_key: Some(public_key.clone()),
         auth: None,
-        strong_auth_grant: None,
+        strong_auth_grant: identity.and_then(|i| i.strong_auth_grant.clone()),
         expected_version,
         updated_by,
         system_prompt_override,
         short_term_goal_override,
         long_term_goal_override,
-        request_id: None,
-        session_epoch: None,
-        binding_epoch: None,
-        expected_authority_epoch: None,
+        request_id: identity.map(|i| i.request_id.clone()),
+        session_epoch: identity.map(|i| i.session_epoch),
+        binding_epoch: identity.map(|i| i.binding_epoch),
+        expected_authority_epoch: identity.map(|i| i.authority_epoch.clone()),
     };
     let intent = if preview {
         PromptControlAuthIntent::Preview
@@ -256,8 +257,8 @@ pub(super) fn build_signed_prompt_rollback_request(
     private_key_hex: &str,
     public_key_hex: Option<&str>,
     to_version: u64,
-    expected_version: Option<u64>,
     updated_by: Option<String>,
+    identity: &super::prompt_write::PromptWriteIdentity,
 ) -> Result<PromptControlRollbackRequest, String> {
     let public_key = resolve_public_key_hex(private_key_hex, public_key_hex)?;
     let nonce = next_u64_id();
@@ -266,14 +267,14 @@ pub(super) fn build_signed_prompt_rollback_request(
         player_id: player_id.to_string(),
         public_key: Some(public_key.clone()),
         auth: None,
-        strong_auth_grant: None,
+        strong_auth_grant: identity.strong_auth_grant.clone(),
         to_version,
-        expected_version,
+        expected_version: Some(identity.expected_version),
         updated_by,
-        request_id: None,
-        session_epoch: None,
-        binding_epoch: None,
-        expected_authority_epoch: None,
+        request_id: Some(identity.request_id.clone()),
+        session_epoch: Some(identity.session_epoch),
+        binding_epoch: Some(identity.binding_epoch),
+        expected_authority_epoch: Some(identity.authority_epoch.clone()),
     };
     let proof = sign_prompt_control_rollback_auth_proof(
         &request,
