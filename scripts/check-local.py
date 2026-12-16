@@ -306,6 +306,30 @@ from ci_replay.live_shadow_plan import build_live_plan_request_toml
 from ci_replay.replay_runner import _changed_paths_from_git
 
 bundle_dir = rust_auth / "third_party" / "oasis7-ci"
+manifest_doc = json.loads((bundle_dir / "RELEASE_MANIFEST.json").read_text(encoding="utf-8"))
+def _semver_triple(raw):
+    if not isinstance(raw, str):
+        return None
+    core = raw.strip().split("-", 1)[0].split("+", 1)[0]
+    parts = core.split(".")
+    if len(parts) != 3 or any(not p.isdigit() for p in parts):
+        return None
+    return (int(parts[0]), int(parts[1]), int(parts[2]))
+manifest_ver = _semver_triple(manifest_doc.get("ci_version")) if isinstance(manifest_doc, dict) else None
+if manifest_ver is not None and manifest_ver < (1, 1, 0):
+    meta_out.write_text(
+        json.dumps(
+            {
+                "status": "unsupported_pre_v1_1",
+                "ci_version": manifest_doc.get("ci_version"),
+                "binary_sha256": manifest_doc.get("linux_x86_64_bin_sha256"),
+            },
+            sort_keys=True,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    raise SystemExit(0)
 prebuilt_dir = Path("/opt/oasis7-ci")
 res = resolve_or_bootstrap_binary(
     bundle_dir,
@@ -536,6 +560,9 @@ def plan_from_baseline(root, base, snapshot, args, directory, result):
         if rust_authority is None:
             if planner_mode == 'rust':
                 raise Blocked('trusted baseline has no active oasis7-ci rust-cli-v1 planner authority')
+        elif rust_authority[0] is None:
+            if planner_mode == 'rust':
+                raise Blocked('trusted baseline oasis7-ci binary predates v1.1.0 --output-selection projection')
         else:
             rust_auth_dir, rust_blobs, pol_doc = rust_authority
             rust_driver = policy / 'run-oasis7-ci-local-plan.py'

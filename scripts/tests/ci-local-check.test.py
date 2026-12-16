@@ -1800,7 +1800,7 @@ class Oasis7CiNativeLocalPlannerTests(GitFixture):
         else:
             self.write(
                 'scripts/plan-rust-required-scope.py',
-                'import json, pathlib, sys\n'
+                'import json, pathlib, sys\nLOCAL_INPUTS_VERSION = 1\n'
                 'plan = {"groups": ["baseline"], "reasons": ["legacy-python-v0-fallback"], "scope": "targeted"}\n'
                 'pathlib.Path(sys.argv[sys.argv.index("--output") + 1]).write_text(json.dumps(plan))\n',
             )
@@ -1914,6 +1914,36 @@ class Oasis7CiNativeLocalPlannerTests(GitFixture):
         self.assertEqual(fallback_res.returncode, 0, fallback_res.stderr)
         fallback_report = json.loads(fallback_res.stdout)
         self.assertEqual(fallback_report['selection_reasons'], ['legacy-python-v0-fallback'])
+
+        # 5. Pre-v1.1.0 (v1.0.0) baseline falls back to python-v0 under auto even with PATH=/usr/bin:/bin (no rustc/cargo)
+        repo_root = HERE.parent
+        self.write('ci/policy.toml', (repo_root / 'ci/policy.toml').read_text(encoding='utf-8'))
+        for bf in sorted((repo_root / 'third_party/oasis7-ci').rglob('*')):
+            if bf.is_file():
+                rel = bf.relative_to(repo_root / 'third_party/oasis7-ci').as_posix()
+                self.write('third_party/oasis7-ci/' + rel, bf.read_text(encoding='utf-8'))
+        self.base = self.commit()
+        self.git('update-ref', 'refs/remotes/origin/main', self.base)
+        self.write('doc/no-rust-host.md', '# docs only on stripped host\n')
+        stripped_env = {'PATH': '/usr/bin:/bin', 'HOME': str(self.reports)}
+        v100_auto = subprocess.run(
+            [sys.executable, str(HERE / 'check-local.py'), '--profile', 'affected',
+             '--dry-run', '--format', 'json', '--output-dir', str(self.reports)],
+            cwd=self.root, env=stripped_env, capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(v100_auto.returncode, 0, v100_auto.stdout + v100_auto.stderr)
+        v100_report = json.loads(v100_auto.stdout)
+        self.assertEqual(v100_report['status'], 'planned')
+        self.assertEqual(v100_report['selection_reasons'], ['legacy-python-v0-fallback'])
+
+        v100_rust = subprocess.run(
+            [sys.executable, str(HERE / 'check-local.py'), '--profile', 'affected',
+             '--dry-run', '--format', 'json', '--output-dir', str(self.reports)],
+            cwd=self.root, env=dict(stripped_env, OASIS7_CHECK_LOCAL_PLANNER='rust'),
+            capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(v100_rust.returncode, 2, v100_rust.stderr)
+        self.assertIn('predates v1.1.0', json.loads(v100_rust.stdout)['reason'])
 
 
 if __name__ == '__main__':

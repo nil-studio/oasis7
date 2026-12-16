@@ -400,11 +400,23 @@ def extract_authority_engine(root, ref, dest):
     return extracted
 
 
+def _parse_semver_triple(raw):
+    if not isinstance(raw, str):
+        return None
+    core = raw.strip().split('-', 1)[0].split('+', 1)[0]
+    parts = core.split('.')
+    if len(parts) != 3 or any(not part.isdigit() for part in parts):
+        return None
+    return (int(parts[0]), int(parts[1]), int(parts[2]))
+
+
 def extract_rust_planner_authority(root, ref, dest):
     """Safely extract ci/policy.toml, third_party/oasis7-ci, and scripts/governance from trusted ref.
 
     Returns (rust_auth_dir, extracted_blobs, policy_doc) when the baseline enables
-    rust-cli-v1 planner authority, or None when the baseline has no active Rust bundle.
+    rust-cli-v1 planner authority (with rust_auth_dir=None if the trusted release
+    manifest predates v1.1.0 --output-selection, before any Rust toolchain lookup),
+    or None when the baseline has no active Rust bundle.
     """
     required_specs = (
         'ci/policy.toml',
@@ -415,6 +427,25 @@ def extract_rust_planner_authority(root, ref, dest):
     )
     if not all(_git_object_exists(root, f'{ref}:{rel}') for rel in required_specs):
         return None
+    try:
+        policy_doc = tomllib.loads(git(root, 'show', f'{ref}:ci/policy.toml').decode('utf-8'))
+    except (UnicodeDecodeError, ValueError) as error:
+        raise Blocked(f'unreadable trusted ci/policy.toml at {ref}: {error}') from error
+    ff = policy_doc.get('feature_flags') if isinstance(policy_doc.get('feature_flags'), dict) else {}
+    if policy_doc.get('carrier_kind') != 'rust-cli-v1' or ff.get('enable_rust_planner') is not True:
+        return None
+    try:
+        manifest_doc = json.loads(git(root, 'show', f'{ref}:third_party/oasis7-ci/RELEASE_MANIFEST.json').decode('utf-8'))
+    except (UnicodeDecodeError, ValueError) as error:
+        raise Blocked(f'unreadable trusted oasis7-ci RELEASE_MANIFEST.json at {ref}: {error}') from error
+    if not isinstance(manifest_doc, dict):
+        raise Blocked(f'invalid trusted oasis7-ci RELEASE_MANIFEST.json at {ref}')
+    manifest_ver = _parse_semver_triple(manifest_doc.get('ci_version'))
+    policy_ver = _parse_semver_triple(policy_doc.get('ci_version'))
+    if manifest_ver is None or policy_ver is None or manifest_doc.get('ci_version') != policy_doc.get('ci_version'):
+        raise Blocked(f'inconsistent ci_version in trusted oasis7-ci metadata at {ref}')
+    if manifest_ver < (1, 1, 0):
+        return None, {}, policy_doc
     tree_roots = ('ci/policy.toml', 'third_party/oasis7-ci', 'scripts/governance')
     for tree_rel in tree_roots:
         listing = git(root, 'ls-tree', '-r', ref, '--', tree_rel).decode('utf-8')
@@ -436,13 +467,6 @@ def extract_rust_planner_authority(root, ref, dest):
                 raise Blocked(f'untrusted oasis7-ci authority archive member: {member.name}')
         tar.extractall(rust_auth, **(dict(filter='data') if hasattr(tarfile, 'data_filter') else {}))
     _assert_no_symlinks(rust_auth)
-    try:
-        policy_doc = tomllib.loads((rust_auth / 'ci/policy.toml').read_text(encoding='utf-8'))
-    except (OSError, ValueError) as error:
-        raise Blocked(f'unreadable trusted ci/policy.toml at {ref}: {error}') from error
-    ff = policy_doc.get('feature_flags') if isinstance(policy_doc.get('feature_flags'), dict) else {}
-    if policy_doc.get('carrier_kind') != 'rust-cli-v1' or ff.get('enable_rust_planner') is not True:
-        return None
     extracted = {}
     for file_path in sorted(p for p in rust_auth.rglob('*') if p.is_file()):
         extracted[file_path.relative_to(rust_auth).as_posix()] = file_path.read_bytes()
