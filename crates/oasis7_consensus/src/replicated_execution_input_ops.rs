@@ -80,11 +80,13 @@ pub fn validated_replicated_execution_input(
     }
 }
 
+type ValidatedInput<Owner> = Result<Option<(usize, Owner)>, String>;
+
 fn scan_inputs<O: ReplicatedExecutionInputValidationOpsV1, const KEEP: bool>(
     actions: &[NodeConsensusAction],
     expected_height: u64,
     ops: &mut O,
-) -> Result<Result<Option<(usize, O::Owner)>, String>, O::Fatal> {
+) -> Result<ValidatedInput<O::Owner>, O::Fatal> {
     let mut found_input = false;
     let mut retained = None;
     for (index, action) in actions.iter().enumerate() {
