@@ -1,10 +1,11 @@
 //! Authoritative co-located zero-distance material handoff classification,
-//! stack-limit enforcement, atomic execution, and receipt projection.
+//! stack-limit enforcement, atomic execution, and committed receipt projection.
 
 use std::convert::Infallible;
 
 use oasis7_agent_api::world_action::{
-    ColocatedHandoffScopeV1, ColocatedTransferReceiptViewV1, HandoffMode,
+    ColocatedHandoffProvenanceDisplay, ColocatedHandoffScopeV1, ColocatedTransferReceiptViewV1,
+    HandoffMode, decode_colocated_handoff_provenance_tag, encode_colocated_handoff_provenance_tag,
 };
 use oasis7_wasm_abi::MaterialDefaultPriority;
 
@@ -25,6 +26,15 @@ impl<'a> BorrowedColocatedHandoffScope<'a> {
         match self.target_site_id {
             Some(site_id) => Some(site_id),
             None => self.source_site_id,
+        }
+    }
+
+    pub const fn provenance_display(self) -> ColocatedHandoffProvenanceDisplay<'a> {
+        ColocatedHandoffProvenanceDisplay {
+            location_id: self.location_id,
+            source_site_id: self.source_site_id,
+            target_site_id: self.target_site_id,
+            effective_owner_agent_id: self.effective_owner_agent_id,
         }
     }
 
@@ -541,6 +551,26 @@ fn default_priority_for_material(state: &WorldState, kind: &str) -> MaterialTran
     MaterialTransitPriority::Standard
 }
 
+fn receipt_view_from_committed_scope(
+    receipt: &MaterialTransferReceiptV1,
+    scope: ColocatedHandoffScopeV1,
+) -> ColocatedTransferReceiptViewV1 {
+    let site_id = scope.primary_site_id().map(str::to_owned);
+    ColocatedTransferReceiptViewV1 {
+        transfer_id: receipt.transfer_id,
+        requester_agent_id: receipt.requester_agent_id.clone(),
+        from_ledger: receipt.from_ledger.clone(),
+        to_ledger: receipt.to_ledger.clone(),
+        kind: receipt.kind.clone(),
+        amount: receipt.amount,
+        handoff_mode: HandoffMode::DirectColocated,
+        location_id: scope.location_id,
+        site_id,
+        source_site_id: scope.source_site_id,
+        target_site_id: scope.target_site_id,
+    }
+}
+
 /// Evaluate material transfer handoff classification directly against [`WorldState`].
 #[expect(
     clippy::too_many_arguments,
@@ -580,51 +610,22 @@ pub fn evaluate_material_transfer_handoff(
 
 impl WorldState {
     /// Project a recorded [`MaterialTransferReceiptV1`] into a
-    /// [`ColocatedTransferReceiptViewV1`] when its endpoints satisfy
-    /// `HandoffMode::DirectColocated`.
+    /// [`ColocatedTransferReceiptViewV1`] using its immutable committed
+    /// co-located handoff provenance rather than current mutable authority rows.
     pub fn project_colocated_transfer_receipt(
         &self,
         receipt: &MaterialTransferReceiptV1,
     ) -> Option<ColocatedTransferReceiptViewV1> {
-        if receipt.distance_km != 0 || receipt.route_id.is_some() {
+        if receipt.distance_km != 0 {
             return None;
         }
-        let decision = classify_material_transfer_handoff_with_work(
-            self,
-            receipt.requester_agent_id.as_str(),
-            &receipt.from_ledger,
-            &receipt.to_ledger,
-            0,
-            0,
-            0,
-            false,
-            None,
-            &mut |_, _| Ok::<_, Infallible>(()),
-        )
-        .unwrap_or_else(|never| match never {})
-        .ok()?;
-        let BorrowedColocatedHandoffDecision::DirectColocated(scope) = decision else {
-            return None;
-        };
-        let site_id = scope.primary_site_id().map(str::to_owned);
-        let owned_scope = scope.to_owned_scope();
-        Some(ColocatedTransferReceiptViewV1 {
-            transfer_id: receipt.transfer_id,
-            requester_agent_id: receipt.requester_agent_id.clone(),
-            from_ledger: receipt.from_ledger.clone(),
-            to_ledger: receipt.to_ledger.clone(),
-            kind: receipt.kind.clone(),
-            amount: receipt.amount,
-            handoff_mode: HandoffMode::DirectColocated,
-            location_id: owned_scope.location_id,
-            site_id,
-            source_site_id: owned_scope.source_site_id,
-            target_site_id: owned_scope.target_site_id,
-        })
+        let provenance_tag = receipt.route_id.as_deref()?;
+        let scope = decode_colocated_handoff_provenance_tag(provenance_tag)?;
+        Some(receipt_view_from_committed_scope(receipt, scope))
     }
 
     /// Look up a settled direct transfer receipt by `transfer_id` and project
-    /// its `HandoffMode::DirectColocated` provenance when co-located.
+    /// its committed `HandoffMode::DirectColocated` provenance when present.
     pub fn colocated_transfer_receipt(
         &self,
         transfer_id: ActionId,
@@ -638,8 +639,9 @@ impl WorldState {
     /// Bypasses `pending_material_transits` slot saturation and distance loss
     /// while enforcing active spatial co-location, owner/operator authorization,
     /// positive amount, source available balance, target `stack_limit`, and
-    /// replay idempotency by `transfer_id`. Any check failure leaves all
-    /// ledgers, receipts, and pending transit rows untouched.
+    /// replay idempotency by `transfer_id`. Committed provenance is preserved
+    /// in the transfer receipt so subsequent endpoint relocations or permission
+    /// changes never erase or alter historical receipt views or exact replays.
     #[expect(
         clippy::too_many_arguments,
         reason = "Atomic transition preserves the complete identified transfer tuple."
@@ -654,6 +656,49 @@ impl WorldState {
         amount: i64,
         now: WorldTime,
     ) -> Result<ColocatedTransferReceiptViewV1, WorldError> {
+        if let Some(existing) = self
+            .direct_material_transfer_receipts
+            .get(&transfer_id)
+            .cloned()
+        {
+            let tuple_matches = existing.transfer_id == transfer_id
+                && existing.requester_agent_id == requester_agent_id
+                && existing.from_ledger == *from_ledger
+                && existing.to_ledger == *to_ledger
+                && existing.kind == kind
+                && existing.amount == amount
+                && existing.distance_km == 0;
+            let Some(committed_scope) = existing
+                .route_id
+                .as_deref()
+                .filter(|_| tuple_matches)
+                .and_then(decode_colocated_handoff_provenance_tag)
+            else {
+                return Err(WorldError::ResourceBalanceInvalid {
+                    reason: format!(
+                        "direct material transfer receipt mismatch: transfer_id={transfer_id}"
+                    ),
+                });
+            };
+            let replay_event = DomainEvent::MaterialTransferred {
+                transfer_id: Some(transfer_id),
+                requester_agent_id: existing.requester_agent_id.clone(),
+                from_ledger: existing.from_ledger.clone(),
+                to_ledger: existing.to_ledger.clone(),
+                kind: existing.kind.clone(),
+                amount: existing.amount,
+                distance_km: 0,
+                priority: existing.priority,
+                route_id: existing.route_id.clone(),
+            };
+            let prepared = PreparedMaterialTransfer::prepare(self, &replay_event, now)?;
+            prepared.install(self);
+            return Ok(receipt_view_from_committed_scope(
+                &existing,
+                committed_scope,
+            ));
+        }
+
         if !self.agents.contains_key(requester_agent_id) {
             return Err(WorldError::AgentNotFound {
                 agent_id: requester_agent_id.to_owned(),
@@ -675,33 +720,14 @@ impl WorldState {
             });
         }
 
-        let priority = self
-            .direct_material_transfer_receipts
-            .get(&transfer_id)
-            .map(|existing| existing.priority)
-            .unwrap_or_else(|| default_priority_for_material(self, kind));
-        let is_exact_replay = self
-            .direct_material_transfer_receipts
-            .get(&transfer_id)
-            .is_some_and(|existing| {
-                existing.transfer_id == transfer_id
-                    && existing.requester_agent_id == requester_agent_id
-                    && existing.from_ledger == *from_ledger
-                    && existing.to_ledger == *to_ledger
-                    && existing.kind == kind
-                    && existing.amount == amount
-                    && existing.distance_km == 0
-                    && existing.route_id.is_none()
-            });
-
-        let check_amount = if is_exact_replay { 0 } else { amount };
+        let priority = default_priority_for_material(self, kind);
         let decision = evaluate_material_transfer_handoff(
             self,
             requester_agent_id,
             from_ledger,
             to_ledger,
             kind,
-            check_amount,
+            amount,
             0,
             false,
         )
@@ -716,6 +742,7 @@ impl WorldState {
             });
         };
 
+        let provenance_tag = encode_colocated_handoff_provenance_tag(&scope);
         let event = DomainEvent::MaterialTransferred {
             transfer_id: Some(transfer_id),
             requester_agent_id: requester_agent_id.to_owned(),
@@ -725,7 +752,7 @@ impl WorldState {
             amount,
             distance_km: 0,
             priority,
-            route_id: None,
+            route_id: Some(provenance_tag),
         };
         let prepared = PreparedMaterialTransfer::prepare(self, &event, now)?;
         prepared.install(self);

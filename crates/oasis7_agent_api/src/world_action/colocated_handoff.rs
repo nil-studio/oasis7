@@ -1,5 +1,7 @@
 //! Co-located zero-distance material handoff and starter causal delta contracts.
 
+use std::fmt;
+
 use oasis7_domain_types::ledger::MaterialLedgerId;
 use serde::{Deserialize, Serialize};
 
@@ -25,6 +27,11 @@ pub const STARTER_LEGACY_BUILDER_IRON_INGOT_SEED: i64 = 10;
 /// Legacy pre-seeded `iron_ingot` balance on `site-assembler`
 /// (`recipe.assembler.gear` 4-batch starter run requires `8` units).
 pub const STARTER_LEGACY_ASSEMBLER_SITE_IRON_INGOT_SEED: i64 = 8;
+
+/// Prefix used to persist immutable co-located handoff provenance in
+/// `MaterialTransferred` / `MaterialTransferReceiptV1` without mutating frozen
+/// wire struct layouts or polluting `completed_logistics_route_ids`.
+pub const COLOCATED_DIRECT_HANDOFF_PROVENANCE_PREFIX: &str = "handoff:direct_colocated:v1:";
 
 /// Canonical classification of a material transfer execution path.
 #[derive(
@@ -77,6 +84,87 @@ impl ColocatedHandoffScopeV1 {
             .as_deref()
             .or(self.source_site_id.as_deref())
     }
+}
+
+/// Zero-allocation formatter for committed co-located handoff provenance tags.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ColocatedHandoffProvenanceDisplay<'a> {
+    pub location_id: &'a str,
+    pub source_site_id: Option<&'a str>,
+    pub target_site_id: Option<&'a str>,
+    pub effective_owner_agent_id: &'a str,
+}
+
+impl<'a> ColocatedHandoffProvenanceDisplay<'a> {
+    pub fn from_scope(scope: &'a ColocatedHandoffScopeV1) -> Self {
+        Self {
+            location_id: scope.location_id.as_str(),
+            source_site_id: scope.source_site_id.as_deref(),
+            target_site_id: scope.target_site_id.as_deref(),
+            effective_owner_agent_id: scope.effective_owner_agent_id.as_str(),
+        }
+    }
+}
+
+impl fmt::Display for ColocatedHandoffProvenanceDisplay<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let src = self.source_site_id.unwrap_or("");
+        let dst = self.target_site_id.unwrap_or("");
+        write!(
+            f,
+            "{}{}#{}{}#{}{}#{}{}#{}",
+            COLOCATED_DIRECT_HANDOFF_PROVENANCE_PREFIX,
+            self.location_id.len(),
+            self.location_id,
+            src.len(),
+            src,
+            dst.len(),
+            dst,
+            self.effective_owner_agent_id.len(),
+            self.effective_owner_agent_id,
+        )
+    }
+}
+
+/// Whether `route_id` carries a committed co-located handoff provenance tag
+/// rather than a logistics topology route identifier.
+pub fn is_colocated_handoff_provenance_tag(route_id: &str) -> bool {
+    route_id.starts_with(COLOCATED_DIRECT_HANDOFF_PROVENANCE_PREFIX)
+}
+
+/// Encode immutable committed co-located handoff provenance into a tag string.
+pub fn encode_colocated_handoff_provenance_tag(scope: &ColocatedHandoffScopeV1) -> String {
+    ColocatedHandoffProvenanceDisplay::from_scope(scope).to_string()
+}
+
+fn take_len_prefixed_segment(rest: &str) -> Option<(&str, &str)> {
+    let (len_raw, after_hash) = rest.split_once('#')?;
+    if len_raw.is_empty() || !len_raw.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let len: usize = len_raw.parse().ok()?;
+    if after_hash.len() < len || !after_hash.is_char_boundary(len) {
+        return None;
+    }
+    Some((&after_hash[..len], &after_hash[len..]))
+}
+
+/// Decode immutable committed co-located handoff provenance from a tag string.
+pub fn decode_colocated_handoff_provenance_tag(route_id: &str) -> Option<ColocatedHandoffScopeV1> {
+    let rest = route_id.strip_prefix(COLOCATED_DIRECT_HANDOFF_PROVENANCE_PREFIX)?;
+    let (location_id, rest) = take_len_prefixed_segment(rest)?;
+    let (source_site, rest) = take_len_prefixed_segment(rest)?;
+    let (target_site, rest) = take_len_prefixed_segment(rest)?;
+    let (owner_id, rest) = take_len_prefixed_segment(rest)?;
+    if !rest.is_empty() || location_id.trim().is_empty() || owner_id.trim().is_empty() {
+        return None;
+    }
+    Some(ColocatedHandoffScopeV1 {
+        location_id: location_id.to_owned(),
+        source_site_id: (!source_site.is_empty()).then(|| source_site.to_owned()),
+        target_site_id: (!target_site.is_empty()).then(|| target_site.to_owned()),
+        effective_owner_agent_id: owner_id.to_owned(),
+    })
 }
 
 /// Read/audit receipt view projecting `HandoffMode::DirectColocated` provenance
@@ -186,6 +274,26 @@ mod tests {
         assert_eq!(encoded, "\"direct_colocated\"");
         let decoded: HandoffMode = serde_json::from_str(&encoded).unwrap();
         assert_eq!(decoded, HandoffMode::DirectColocated);
+    }
+
+    #[test]
+    fn colocated_provenance_tag_roundtrips_special_characters_and_rejects_malformed() {
+        let scope = ColocatedHandoffScopeV1 {
+            location_id: "loc:0#0:界".to_string(),
+            source_site_id: Some("site#smelter:1".to_string()),
+            target_site_id: None,
+            effective_owner_agent_id: "owner#7".to_string(),
+        };
+        let tag = encode_colocated_handoff_provenance_tag(&scope);
+        assert!(is_colocated_handoff_provenance_tag(&tag));
+        assert_eq!(decode_colocated_handoff_provenance_tag(&tag), Some(scope));
+
+        assert!(!is_colocated_handoff_provenance_tag("route-1"));
+        assert_eq!(decode_colocated_handoff_provenance_tag("route-1"), None);
+        assert_eq!(
+            decode_colocated_handoff_provenance_tag("handoff:direct_colocated:v1:99#short"),
+            None
+        );
     }
 
     #[test]

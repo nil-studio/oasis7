@@ -164,6 +164,7 @@ fn colocated_direct_handoff_succeeds_atomically_when_pending_transits_are_full()
         Some(SITE_SMELTER)
     );
     assert_eq!(receipt_builder.target_site_id, None);
+    assert!(state.completed_logistics_route_ids.is_empty());
 
     // Authorized delegate also bridges the 4-unit site-assembler deficit with 0 loss.
     let receipt_assembler = state
@@ -183,6 +184,7 @@ fn colocated_direct_handoff_succeeds_atomically_when_pending_transits_are_full()
         state.colocated_transfer_receipt(102).as_ref(),
         Some(&receipt_assembler)
     );
+    assert!(state.completed_logistics_route_ids.is_empty());
 
     // Exact material conservation: 12 + 6 + 4 = 22 before; 4 + 10 + 8 = 22 after (zero loss).
     assert_eq!(state.material_ledgers[&from][IRON_INGOT], 4);
@@ -209,10 +211,10 @@ fn cross_location_zero_distance_is_rejected_without_state_mutation() {
     let err = state
         .execute_colocated_direct_handoff(201, OWNER, &from, &remote, IRON_INGOT, 4, 11)
         .unwrap_err();
+    let detail = format!("{err:?}");
     assert!(
-        err.to_string()
-            .contains("cross-location material transfer cannot use zero-distance direct handoff"),
-        "unexpected error: {err}"
+        detail.contains("cross-location material transfer cannot use zero-distance direct handoff"),
+        "unexpected error: {detail}"
     );
     assert_eq!(state, before);
 
@@ -252,9 +254,10 @@ fn unauthorized_owner_scope_is_rejected_without_state_mutation() {
     let err = state
         .execute_colocated_direct_handoff(202, INTRUDER, &from, &intruder_ledger, IRON_INGOT, 3, 11)
         .unwrap_err();
+    let detail = format!("{err:?}");
     assert!(
-        err.to_string().contains("outside requester owner scope"),
-        "unexpected error: {err}"
+        detail.contains("outside requester owner scope"),
+        "unexpected error: {detail}"
     );
     assert_eq!(state, before);
 }
@@ -270,9 +273,10 @@ fn insufficient_balance_and_target_stack_limit_overflow_leave_state_untouched() 
     let err = state
         .execute_colocated_direct_handoff(301, OWNER, &from, &to, IRON_INGOT, 20, 11)
         .unwrap_err();
+    let detail = format!("{err:?}");
     assert!(
-        err.to_string().contains("insufficient material"),
-        "unexpected error: {err}"
+        detail.contains("insufficient material"),
+        "unexpected error: {detail}"
     );
     assert_eq!(state, before_insufficient);
 
@@ -286,9 +290,10 @@ fn insufficient_balance_and_target_stack_limit_overflow_leave_state_untouched() 
     let err = state
         .execute_colocated_direct_handoff(302, OWNER, &from, &to, IRON_INGOT, 4, 11)
         .unwrap_err();
+    let detail = format!("{err:?}");
     assert!(
-        err.to_string().contains("stack_limit exceeded"),
-        "unexpected error: {err}"
+        detail.contains("stack_limit exceeded"),
+        "unexpected error: {detail}"
     );
     assert_eq!(state, before_overflow);
 }
@@ -318,11 +323,66 @@ fn colocated_direct_handoff_replay_is_idempotent_and_rejects_conflicting_payload
     let conflict = state
         .execute_colocated_direct_handoff(401, OWNER, &from, &to, IRON_INGOT, 3, 13)
         .unwrap_err();
+    let detail = format!("{conflict:?}");
     assert!(
-        conflict.to_string().contains("receipt mismatch"),
-        "unexpected error: {conflict}"
+        detail.contains("receipt mismatch"),
+        "unexpected error: {detail}"
     );
     assert_eq!(state, snapshot_after_first);
+}
+
+#[test]
+fn committed_colocated_receipt_and_replay_survive_subsequent_endpoint_relocation_and_revocation() {
+    let mut state = starter_colocated_state();
+    let from = MaterialLedgerId::site(SITE_SMELTER);
+    let to_owner_target = MaterialLedgerId::agent(OWNER);
+
+    let committed = state
+        .execute_colocated_direct_handoff(450, OWNER, &from, &to_owner_target, IRON_INGOT, 4, 11)
+        .unwrap();
+    assert_eq!(committed.location_id, STARTER_LOC);
+    assert_eq!(committed.site_id.as_deref(), Some(SITE_SMELTER));
+
+    // Move agent-owner to loc-remote and relocate site-smelter to loc-remote afterwards.
+    state
+        .agent_location_authorities
+        .get_mut(OWNER)
+        .unwrap()
+        .location_id = REMOTE_LOC.into();
+    let site_auth = state
+        .factory_site_authorities
+        .get_mut(SITE_SMELTER)
+        .unwrap();
+    site_auth.location_id = REMOTE_LOC.into();
+    site_auth.authorized_agent_ids.clear();
+
+    // Historical receipt projection must retain the committed STARTER_LOC provenance.
+    let projected = state.colocated_transfer_receipt(450).unwrap();
+    assert_eq!(projected, committed);
+    assert_eq!(projected.location_id, STARTER_LOC);
+
+    // Exact replay of transfer_id 450 must still succeed idempotently even if site is deactivated.
+    state
+        .factory_site_authorities
+        .get_mut(SITE_SMELTER)
+        .unwrap()
+        .active = false;
+    let balances_before_replay = state.material_ledgers.clone();
+    let replayed = state
+        .execute_colocated_direct_handoff(450, OWNER, &from, &to_owner_target, IRON_INGOT, 4, 15)
+        .unwrap();
+    assert_eq!(replayed, committed);
+    assert_eq!(state.material_ledgers, balances_before_replay);
+
+    // A brand-new transfer_id against the deactivated site must still fail closed.
+    let err = state
+        .execute_colocated_direct_handoff(451, OWNER, &from, &to_owner_target, IRON_INGOT, 1, 16)
+        .unwrap_err();
+    let detail = format!("{err:?}");
+    assert!(
+        detail.contains("spatial authority inactive"),
+        "unexpected error: {detail}"
+    );
 }
 
 #[test]
