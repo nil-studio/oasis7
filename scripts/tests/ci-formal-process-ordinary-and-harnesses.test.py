@@ -1702,6 +1702,24 @@ class OrdinaryCandidateShardingAndSlowTailTests(unittest.TestCase):
         self.assertFalse(limited(context={**env, 'ORDINARY_PARTITION': 'native-0'}))
         self.assertFalse(limited(variant='required'))
 
+        # Check the actual build dispatch up to the Cargo process boundary.
+        with tempfile.TemporaryDirectory() as work, \
+             patch.dict(os.environ, env | {'CARGO_BUILD_JOBS': '4'}), \
+             patch.object(artifacts, 'build_variants', return_value=[('required-fast-0', args, [])]), \
+             patch.object(artifacts.subprocess, 'run') as prewarm, \
+             patch.object(artifacts.subprocess, 'Popen') as popen, redirect_stdout(io.StringIO()):
+            child = popen.return_value.__enter__.return_value
+            child.stdout = ()
+            child.wait.return_value = child.returncode = 73
+            with self.assertRaisesRegex(RuntimeError, 'build failed: required-fast-0'):
+                artifacts.build(Path(work) / 'bundle', 'ordinary')
+            prewarm.assert_not_called()
+            popen.assert_called_once()
+            self.assertEqual(popen.call_args.kwargs['env']['CARGO_BUILD_JOBS'], '1')
+            self.assertEqual(os.environ['CARGO_BUILD_JOBS'], '4')
+            self.assertIn('--no-default-features', popen.call_args.args[0])
+            self.assertIn('oasis7_runtime', popen.call_args.args[0])
+
     def test_workspace_candidate_compiler_environment_bounds_non_runtime_to_two_jobs(self):
         rt_pkg = artifacts._DEFAULT_SCOPE_CONFIG['ordinary_runtime_observer_package']
         chain_pkg = artifacts._PRIMARY_RUNTIME_PACKAGE
