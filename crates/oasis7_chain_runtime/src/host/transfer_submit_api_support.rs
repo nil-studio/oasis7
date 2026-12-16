@@ -230,3 +230,32 @@ pub(super) fn with_transfer_tracker<T>(f: impl FnOnce(&mut TransferTracker) -> T
     let mut tracker = lock_transfer_tracker();
     f(&mut tracker)
 }
+
+#[test]
+fn transfer_submission_keeps_signed_memo_in_paid_catalog() {
+    use oasis7_runtime::main_token_account_id_from_node_public_key;
+    use oasis7_world_service::consensus_action_payload::sign_main_token_runtime_action_auth;
+
+    let key = ed25519_dalek::SigningKey::from_bytes(&[7; 32]);
+    let public = hex::encode(key.verifying_key().to_bytes());
+    let recipient = ed25519_dalek::SigningKey::from_bytes(&[8; 32]);
+    let mut request: ChainTransferSubmitRequest = serde_json::from_value(serde_json::json!({
+        "from_account_id": main_token_account_id_from_node_public_key(&public),
+        "to_account_id": main_token_account_id_from_node_public_key(&hex::encode(recipient.verifying_key().to_bytes())),
+        "amount": 7, "nonce": 2, "memo": "transfer fixture",
+        "public_key": public, "signature": ""
+    })).unwrap();
+    request.signature = sign_main_token_runtime_action_auth(
+        &build_transfer_submit_action(&request),
+        &request.from_account_id,
+        &request.public_key,
+        &hex::encode(key.to_bytes()),
+    )
+    .unwrap()
+    .signature
+    .unwrap();
+    let bytes = build_transfer_submit_action_payload(&request).unwrap();
+    request.memo = Some("changed".into());
+    assert!(verify_transfer_submit_request_auth(&request).is_err());
+    super::super::runtime_submission::check_canonical_submission(&bytes, true);
+}
