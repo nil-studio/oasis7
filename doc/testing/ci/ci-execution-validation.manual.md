@@ -12,7 +12,7 @@
   - 运行时：`crates/oasis7_runtime/src/tests/*.rs`；状态/快照纯值与稀疏投影归 `crates/oasis7_world_state`，服务 DTO/具体 codec/证明适配归 `crates/oasis7_world_projection`。required Rust 测试必须实际执行两个新包的 lib harness，Runtime 的恢复、rollback、retention 与 Service 的 public/owner/delegate/撤权回归继续保留。
   - 模拟器：`crates/oasis7_simulator`（原 `crates/oasis7/src/simulator/tests/*.rs` 历史基线已拆出）
   - LLM 行为：`crates/oasis7_runtime_host/src/agent_execution/llm_agent/tests_followups_actions.rs`（原 `crates/oasis7/src/simulator/llm_agent/tests_followups_actions.rs` 历史路径已迁出）
-  - Viewer live 服务：`crates/oasis7_chain_runtime/src/bin/oasis7_viewer_live.rs`（内置 `#[cfg(test)]`）
+  - Viewer live 服务：`crates/oasis7_chain_runtime/src/bin/oasis7_local_server/application.rs`（内置 `#[cfg(test)]`）
   - 端到端集成：按实际拆包（`oasis7_runtime`、`oasis7_runtime_host`、`oasis7_chain_runtime`、`oasis7_simulator` 等）由 `scripts/ci-tests.sh` / `plan-rust-required-scope.py` 选择执行（原 `crates/oasis7/tests/*.rs` 仅为历史基线说明）。
 
 <a id="ci-manual-section-3"></a>
