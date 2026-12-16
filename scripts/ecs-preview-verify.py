@@ -144,6 +144,20 @@ def descendants(pid):
         result |= extra
 
 
+def verify_viewer_child(player, pid, proc=Path("/proc")):
+    viewer_hash = digest(player / "bin/oasis7_local_server")
+    for child in descendants(pid) - {pid}:
+        process = proc / str(child)
+        try:
+            with (process / "cmdline").open("rb") as command:
+                argv = command.read(8192).split(b"\0", 2)
+            if len(argv) == 3 and argv[1] == b"--profile=viewer" and digest(process / "exe") == viewer_hash:
+                return
+        except FileNotFoundError:
+            continue
+    raise ValueError("running Viewer profile child bytes do not match the player release")
+
+
 def verify(request, config, device, *, canonical_only=False):
     trusted_path(device)
     original = json.loads(device.read_text())
@@ -160,9 +174,7 @@ def verify(request, config, device, *, canonical_only=False):
         raise ValueError("actual component bytes differ from the deployment request")
     player = Path(components["player"]["release"])
     pid = int(subprocess.check_output(["systemctl", "show", config["components"]["player"]["service"], "-p", "MainPID", "--value"], text=True, timeout=3))
-    viewer_hash = digest(player / "bin/oasis7_viewer_live")
-    if not any(digest(Path(f"/proc/{p}/exe")) == viewer_hash for p in descendants(pid) if Path(f"/proc/{p}/exe").exists()):
-        raise ValueError("running Viewer child bytes do not match the player release")
+    verify_viewer_child(player, pid)
     skills = module("package-ecs-skills")
     origin = skills.public_origin(config["skill"]["origin"])
     opener = urllib.request.build_opener(skills.NoRedirect())

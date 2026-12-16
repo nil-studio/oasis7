@@ -18,7 +18,7 @@ for launcher in run-client.sh run-web-launcher.sh run-game.sh run-chain-runtime.
   printf '#!/usr/bin/env bash\nexit 0\n' >"$bundle/$launcher"
   chmod +x "$bundle/$launcher"
 done
-for binary in oasis7_game_launcher oasis7_web_launcher oasis7_viewer_live oasis7_local_server oasis7_chain_runtime; do
+for binary in oasis7_game_launcher oasis7_web_launcher oasis7_local_server oasis7_chain_runtime; do
   printf '#!/usr/bin/env bash\nexit 0\n' >"$bundle/bin/$binary"
   chmod +x "$bundle/bin/$binary"
 done
@@ -27,6 +27,15 @@ done
   --platform linux-x64 \
   --bundle-dir "$bundle" >"$TMP_DIR/validate.stdout"
 grep -Fq "Release bundle entrypoints validated" "$TMP_DIR/validate.stdout"
+for retired in oasis7_viewer_live oasis7_viewer_live.exe; do
+  ln -s missing "$bundle/bin/$retired"
+  if "$ROOT_DIR/scripts/validate-release-platform-entrypoints.sh" \
+    --platform linux-x64 --bundle-dir "$bundle" >"$TMP_DIR/retired.log" 2>&1; then
+    echo "release validator accepted retired entrypoint $retired" >&2; exit 1
+  fi
+  grep -Fq "retired native entrypoint: $retired" "$TMP_DIR/retired.log"
+  rm "$bundle/bin/$retired"
+done
 
 # Validate the opt-in canonical-only package independently of legacy aliases.
 canonical_bundle="$TMP_DIR/canonical-bundle"

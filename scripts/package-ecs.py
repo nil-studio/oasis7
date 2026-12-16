@@ -17,7 +17,6 @@ sys.dont_write_bytecode = True
 PACKAGES = {
     "chain_runtime": "oasis7_chain_runtime",
     "game_launcher": "oasis7_launcher_backend",
-    "viewer_live": "oasis7_chain_runtime",
     "local_server": "oasis7_chain_runtime",
     "game_client": "oasis7_game_client",
 }
@@ -92,7 +91,7 @@ def cargo_command(selected, optimization="speed"):
         command.extend(["--config", 'profile.ecs.opt-level="s"', "--config", 'profile.ecs.package."*".opt-level=3'])
     for package in dict.fromkeys(PACKAGES[name] for name in programs):
         command.extend(["-p", package])
-    if "viewer_live" in programs or "local_server" in programs:
+    if "local_server" in programs:
         command.extend(["--features", "oasis7_chain_runtime/legacy-viewer-host"])
     for name in programs:
         command.extend(["--bin", "oasis7_" + name])
@@ -102,13 +101,12 @@ def cargo_command(selected, optimization="speed"):
 def check_viewer_mode(binary, hosted):
     # Inspect the built entrypoint. A Cargo [env] override must never relabel
     # a general Viewer as hosted, or a hosted bridge as a general Local Server.
-    command = [str(binary.resolve())]
-    if binary.name == "oasis7_local_server":
-        command.append("--profile=viewer-bridge")
-    help_text = subprocess.check_output([*command, "--help"], text=True, timeout=10,
-                                        env={"PATH": os.defpath})
-    if ("ECS hosted Viewer requires authenticated World Service" in help_text) != hosted:
-        raise ValueError(f"compiled Viewer mode does not match package for {binary.name}")
+    for profile in ("viewer", "viewer-bridge"):
+        command = [str(binary.resolve()), f"--profile={profile}", "--help"]
+        help_text = subprocess.check_output(command, text=True, timeout=10, env={"PATH": os.defpath})
+        if (f"Usage: oasis7_local_server --profile={profile} " not in help_text
+                or ("ECS hosted Viewer requires authenticated World Service" in help_text) != hosted):
+            raise ValueError(f"compiled Viewer mode does not match package for {binary.name} ({profile})")
 
 
 def main():
@@ -178,7 +176,7 @@ def main():
         for name in bins:
             source = target / name
             regular(source)
-            if name in ("oasis7_viewer_live", "oasis7_local_server"):
+            if name == "oasis7_local_server":
                 check_viewer_mode(source, hosted)
             shutil.copy2(source, args.out / name)
             files[name] = {"sha256": digest(source), "mode": source.stat().st_mode & 0o777}

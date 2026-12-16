@@ -8,7 +8,7 @@ helper = root / 'scripts/package-native-stage.py'
 with tempfile.TemporaryDirectory() as temporary:
     stage = Path(temporary) / 'stage'
     for sub, names in [('bin', ['oasis7_game_launcher', 'oasis7_web_launcher',
-        'oasis7_viewer_live', 'oasis7_local_server', 'oasis7_chain_runtime']),
+        'oasis7_local_server', 'oasis7_chain_runtime']),
         ('ops/bin', ['oasis7_world_repair_rebuild', 'oasis7_governance_registry_import',
         'oasis7_governance_registry_audit', 'service-readback'])]:
         (stage / sub).mkdir(parents=True)
@@ -21,6 +21,12 @@ with tempfile.TemporaryDirectory() as temporary:
         assert (result.returncode == 0) == succeeds, result.stderr.decode()
     invoke('write')
     invoke('verify')
+    for name in ['oasis7_viewer_live', 'oasis7_viewer_live.exe']:
+        retired = stage / 'bin' / name
+        retired.symlink_to('missing')
+        invoke('write', succeeds=False)
+        invoke('verify', succeeds=False)
+        retired.unlink()
     for index, replacement in [(2, 'dev'), (3, 'other-target'), (4, 'windows-x64'), (5, '0')]:
         changed = args.copy()
         changed[index] = replacement
@@ -30,7 +36,7 @@ with tempfile.TemporaryDirectory() as temporary:
     receipt.write_text(original.replace(subprocess.check_output(['git', '-C', str(root), 'rev-parse', 'HEAD'], text=True).strip(), '0' * 40))
     invoke('verify', succeeds=False)
     receipt.write_text(original)
-    binary = stage / 'bin/oasis7_viewer_live'
+    binary = stage / 'bin/oasis7_local_server'
     binary.write_bytes(b'tampered')
     invoke('verify', succeeds=False)
     binary.write_bytes(b'fixture binary')
@@ -43,4 +49,4 @@ with tempfile.TemporaryDirectory() as temporary:
     other.write_bytes(b'fixture binary')
     binary.symlink_to(other)
     invoke('verify', succeeds=False)
-print('ok: native stage rejects wrong source/profile/target/platform/ops, tamper, mode, missing and symlink')
+print('ok: native stage rejects retired entrypoints, wrong build identity, tamper, mode, missing and symlink')

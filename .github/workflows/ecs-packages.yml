@@ -18,14 +18,10 @@ on:
         description: Custom only — game_launcher
         type: boolean
         default: true
-      include_viewer_live:
-        description: Custom only — viewer_live
-        type: boolean
-        default: true
       include_local_server:
         description: Custom only — local_server
         type: boolean
-        default: false
+        default: true
       include_game_client:
         description: Custom only — game_client
         type: boolean
@@ -318,14 +314,26 @@ jobs:
         if: inputs.package_profile == 'ecs-hosted'
         shell: bash
         run: |
-          viewer="$RUNNER_TEMP/ecs-native/oasis7_viewer_live"
-          "$viewer" --help | grep -F 'ECS hosted Viewer requires authenticated World Service'
+          server="$RUNNER_TEMP/ecs-native/oasis7_local_server"
+          "$server" --profile=viewer --help | grep -F 'ECS hosted Viewer requires authenticated World Service'
           status=0
-          env -i PATH="$PATH" HOME="$RUNNER_TEMP" RUST_LOG=error timeout 10 "$viewer" \
+          env -i PATH="$PATH" HOME="$RUNNER_TEMP" RUST_LOG=error timeout 10 "$server" --profile=viewer \
             minimal --allow-debug-scenario --no-web-bind --bind 127.0.0.1:0 \
             2>"$RUNNER_TEMP/viewer-error" || status=$?
           test "$status" -eq 1
           grep -qF 'hosted Viewer requires authenticated world service' "$RUNNER_TEMP/viewer-error"
+          for profile in implicit explicit; do
+            args=()
+            if [[ "$profile" == explicit ]]; then args+=(--profile=local); fi
+            status=0
+            env -i PATH="$PATH" HOME="$RUNNER_TEMP" RUST_LOG=error timeout 10 "$server" "${args[@]}" \
+              --world-dir "$RUNNER_TEMP/forbidden-local-world" --world-id ecs-hosted-refusal \
+              --node-id ecs-hosted-refusal --node-config "$RUNNER_TEMP/forbidden-local.toml" \
+              2>"$RUNNER_TEMP/local-startup-error" || status=$?
+            test "$status" -eq 64
+            grep -qF 'ECS hosted Viewer cannot start a local world' "$RUNNER_TEMP/local-startup-error"
+            test ! -e "$RUNNER_TEMP/forbidden-local-world"
+          done
       - name: Compile actual cold entry integration probe
         if: needs.plan.outputs.smoke == 'true'
         id: cold-entry-probe
