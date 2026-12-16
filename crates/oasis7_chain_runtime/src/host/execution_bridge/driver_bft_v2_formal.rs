@@ -811,9 +811,7 @@ fn formal_execution_input_hash(
         manifest_hash: block.manifest_hash.as_str(),
         action_root: block.action_root.as_str(),
     };
-    let bytes = serde_cbor::to_vec(&payload)
-        .map_err(|error| format!("encode formal BFT execution input: {error}"))?;
-    Ok(blake3_hex(&bytes))
+    super::cbor_digest(&payload, "encode formal BFT execution input", None)
 }
 
 fn newly_recorded_results(
@@ -856,15 +854,16 @@ fn closed_material_digest(
     record: &CanonicalRecordV1,
     material: &ClosedRecord,
 ) -> Result<String, String> {
-    let bytes = serde_cbor::to_vec(&(record, material))
-        .map_err(|error| format!("encode qualified H closure digest: {error}"))?;
-    if bytes.len()
-        > oasis7_distfs::controlled_authority::replicated_protocol::package::MAX_RECORD_BYTES
-            + 1024 * 1024
-    {
-        return Err("qualified H closure exceeds formal BFT input byte bound".into());
-    }
-    Ok(blake3_hex(&bytes))
+    let limit = oasis7_distfs::controlled_authority::replicated_protocol::package::MAX_RECORD_BYTES
+        + 1024 * 1024;
+    super::cbor_digest(
+        &(record, material),
+        "encode qualified H closure digest",
+        Some((
+            limit,
+            "qualified H closure exceeds formal BFT input byte bound",
+        )),
+    )
 }
 
 // Test-only bridge for the trusted shipping CLI process owner; no production export.

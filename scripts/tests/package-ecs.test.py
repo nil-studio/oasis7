@@ -902,9 +902,9 @@ class PackageTests(unittest.TestCase):
     def test_selection_matrix_and_preview_requirements(self):
         defaults = {"package_profile": "ecs", "publish_preview": False, "canonical_only_web": False}
         for profile, names in (
-            ("ecs", "chain_runtime,game_launcher,viewer_live,local_server,game_client,web,skills"),
-            ("ecs-lite", "chain_runtime,game_launcher,viewer_live,local_server,game_client"),
-            ("full", "chain_runtime,game_launcher,viewer_live,local_server,game_client,web,skills"),
+            ("ecs", "chain_runtime,game_launcher,local_server,game_client,web,skills"),
+            ("ecs-lite", "chain_runtime,game_launcher,local_server,game_client"),
+            ("full", "chain_runtime,game_launcher,local_server,game_client,web,skills"),
         ):
             plan = ecs.dispatch_plan(dict(defaults, package_profile=profile, include_web=False))
             self.assertEqual(plan["components"], names)
@@ -930,7 +930,7 @@ class PackageTests(unittest.TestCase):
                                  ["oasis7_" + n for n in names if n in ecs.PACKAGES])
                 self.assertEqual([command[i + 1] for i, v in enumerate(command) if v == "-p"],
                                  list(dict.fromkeys(ecs.PACKAGES[n] for n in names if n in ecs.PACKAGES)))
-                self.assertEqual("--features" in command, "viewer_live" in names or "local_server" in names)
+                self.assertEqual("--features" in command, "local_server" in names)
             if set(ecs.PRESETS["ecs"]) <= set(names):
                 self.assertTrue(ecs.dispatch_plan(dict(inputs, publish_preview=True))["preview"])
             else:
@@ -940,7 +940,7 @@ class PackageTests(unittest.TestCase):
             ecs.dispatch_plan(dict(defaults, package_profile="ecs-lite", canonical_only_web=True))
         with self.assertRaises(ValueError):
             ecs.dispatch_plan(dict(defaults, publish_preview=True, canonical_only_web=True))
-        for profile, parts in [("invalid", []), ("custom", ["oops"]), ("custom", ["web", "web"]),
+        for profile, parts in [("invalid", []), ("custom", ["oops"]), ("custom", ["viewer_live"]), ("custom", ["web", "web"]),
                                ("ecs", ["web"]), ("full", ecs.CORE)]:
             with self.assertRaises(ValueError):
                 ecs.selection(profile, parts)
@@ -949,7 +949,7 @@ class PackageTests(unittest.TestCase):
         inputs = dict(package_profile="ecs-hosted", include_local_server=True,
                       include_web=True, publish_preview=False, canonical_only_web=False)
         plan = ecs.dispatch_plan(inputs)
-        self.assertEqual(plan, dict(components="chain_runtime,game_launcher,viewer_live,local_server,game_client",
+        self.assertEqual(plan, dict(components="chain_runtime,game_launcher,local_server,game_client",
                                     native=True, web=False, smoke=True, preview=False, standard_programs=False))
         with self.assertRaisesRegex(ValueError, "Preview requires"):
             ecs.dispatch_plan(dict(inputs, publish_preview=True))
@@ -961,22 +961,36 @@ class PackageTests(unittest.TestCase):
             self.assertTrue(ecs.dispatch_plan(dict(inputs, package_profile=profile))["standard_programs"])
 
     def test_reject_mislabeled_compiled_viewer(self):
-        for name in ("oasis7_viewer_live", "oasis7_local_server"):
-            for hosted in (True, False):
-                wrong = "Usage: oasis7_viewer_live" if hosted else "ECS hosted Viewer requires authenticated World Service"
-                with self.subTest(name=name, hosted=hosted), patch.object(
-                        subprocess, "check_output", return_value=wrong) as invocation:
-                    with self.assertRaisesRegex(ValueError, "compiled Viewer mode"):
-                        ecs.check_viewer_mode(Path("/build") / name, hosted)
-                    command = invocation.call_args.args[0]
-                    self.assertEqual(command[-1], "--help")
-                    self.assertEqual("--profile=viewer-bridge" in command, name == "oasis7_local_server")
+        binary = Path("/build/oasis7_local_server")
+        banner = "ECS hosted Viewer requires authenticated World Service"
+        for hosted in (True, False):
+            def help_text(command, **_):
+                profile = command[1]
+                return f"Usage: oasis7_local_server {profile} [options]\n" + (banner if hosted else "")
+
+            with patch.object(subprocess, "check_output", side_effect=help_text) as invocation:
+                ecs.check_viewer_mode(binary, hosted)
+                self.assertEqual([call.args[0] for call in invocation.call_args_list], [
+                    [str(binary), "--profile=viewer", "--help"],
+                    [str(binary), "--profile=viewer-bridge", "--help"],
+                ])
+                with self.assertRaisesRegex(ValueError, "compiled Viewer mode"):
+                    ecs.check_viewer_mode(binary, not hosted)
+            with patch.object(subprocess, "check_output", return_value=banner):
+                with self.assertRaisesRegex(ValueError, "compiled Viewer mode"):
+                    ecs.check_viewer_mode(binary, hosted)
 
     def test_workflow_hosted_profile_and_refusal(self):
         workflow = (ROOT / ".github/workflows/ecs-packages.yml").read_text()
         self.assertIn("options: [ecs, ecs-lite, ecs-hosted, full, custom]", workflow)
         self.assertIn("if: inputs.package_profile == 'ecs-hosted'", workflow)
         self.assertIn("minimal --allow-debug-scenario --no-web-bind", workflow)
+        self.assertIn('timeout 10 "$server" --profile=viewer', workflow)
+        self.assertIn("for profile in implicit explicit", workflow)
+        self.assertIn("args+=(--profile=local)", workflow)
+        self.assertIn("ECS hosted Viewer cannot start a local world", workflow)
+        self.assertNotIn("include_viewer_live", workflow)
+        self.assertNotIn("oasis7_viewer_live", workflow)
 
     def test_size_is_explicit_and_keeps_the_smoke_matrix(self):
         inputs = dict(native_optimization="size", publish_preview=False, canonical_only_web=False)
@@ -1038,7 +1052,8 @@ class PackageTests(unittest.TestCase):
                     if command[0] == "git":
                         return "a" * 40
                     self.assertEqual(mode, "native")
-                    return "ECS hosted Viewer requires authenticated World Service" if profile == "ecs-hosted" else "Usage"
+                    banner = "ECS hosted Viewer requires authenticated World Service" if profile == "ecs-hosted" else ""
+                    return f"Usage: oasis7_local_server {command[1]} [options]\n{banner}"
 
                 with patch.object(sys, "argv", args), patch.dict(os.environ, OASIS7_ECS_VIEWER_MODE=inherited,
                                                                  CARGO_TARGET_DIR=str(target.parent)), \
@@ -1056,7 +1071,7 @@ class PackageTests(unittest.TestCase):
             for i, (profile, components) in enumerate([
                 ("full", None), ("ecs-lite", None), ("custom", "web"), ("custom", "skills"),
                 ("custom", "local_server"), ("custom", "game_client,web"), ("custom", "web,skills"),
-                ("ecs-hosted", None), ("custom", "viewer_live"),
+                ("ecs-hosted", None),
             ]):
                 names = ecs.selection(profile, components.split(",") if components else None)
                 bins = ["oasis7_" + name for name in names if name in ecs.PACKAGES]
@@ -1125,7 +1140,12 @@ class PackageTests(unittest.TestCase):
             (web / "index.html").write_text("<html>Viewer</html>")
             (web / "viewer-optional-payload").mkdir()
             (web / "viewer-optional-payload/payload.wasm").write_bytes(b"wasm")
-            with patch.object(subprocess, "check_output", return_value="a" * 40), patch.dict(os.environ, {"CARGO_TARGET_DIR": str(target.parent), "RUSTC_WRAPPER": "wrong"}), patch.object(subprocess, "run") as cargo:
+            def command_output(command, **_):
+                if command[0] == "git":
+                    return "a" * 40
+                return f"Usage: oasis7_local_server {command[1]} [options]"
+
+            with patch.object(subprocess, "check_output", side_effect=command_output), patch.dict(os.environ, {"CARGO_TARGET_DIR": str(target.parent), "RUSTC_WRAPPER": "wrong"}), patch.object(subprocess, "run") as cargo:
                 with patch.object(sys, "argv", ["ecs", "native", "--out", str(stage)]):
                     ecs.main()
                 command = cargo.call_args.args[0]

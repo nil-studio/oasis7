@@ -344,9 +344,7 @@ fn execution_input_hash(
         action_root,
         actions_digest,
     );
-    Ok(blake3_hex(&serde_cbor::to_vec(&payload).map_err(
-        |error| format!("encode wire 3 execution input: {error}"),
-    )?))
+    super::super::cbor_digest(&payload, "encode wire 3 execution input", None)
 }
 
 #[path = "driver_bft_v3_formal_private.rs"]

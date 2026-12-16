@@ -260,13 +260,15 @@ fn publication_series_checks_empty_steps_suffix_and_final_cancellation() {
 fn submission<'a>(
     receipt: ReceiptRef<'a>,
     action_index: usize,
-    node_action_id: u64,
+    original: &'a oasis7_node::NodeConsensusAction,
 ) -> SubmissionRef<'a> {
     SubmissionRef {
         source: receipt.publication,
         submission: crate::execution_bridge::formal_package::original_input::Submission {
             action_index,
-            node_action_id,
+            node_action_id: original.action_id,
+            submitter: &original.submitter_player_id,
+            payload_cbor: &original.payload_cbor,
             certificate: receipt.certificate,
         },
     }
@@ -279,8 +281,9 @@ fn submission_inventory_keeps_node_order_separate_from_applied_order() {
     let target = requested(&second);
     let memory = MemoryBudget::new(256 << 20, 0).unwrap();
     let receipts = certs.each_ref().map(|c| receipt(&target, c, &memory));
-    let a = submission(receipts[0], 1, 42);
-    let b = submission(receipts[1], 0, 41);
+    let originals = [action(41, &certs[1]), action(42, &certs[0])];
+    let a = submission(receipts[0], 1, &originals[1]);
+    let b = submission(receipts[1], 0, &originals[0]);
     let q = Query {
         expected: None,
         // The first lookup visits both submissions. Neither charge a
@@ -347,7 +350,7 @@ fn submission_inventory_charges_empty_steps_and_checks_their_originals() {
         archive.resolver.rule_series(
             &target,
             LIMITS,
-            (&[pin], Some(&[submission(pin, 0, 41)])),
+            (&[pin], Some(&[submission(pin, 0, &action(41, &cert))])),
             Query {
                 expected: None,
                 scan_bytes: bytes,
@@ -380,7 +383,7 @@ fn submission_inventory_charges_empty_steps_and_checks_their_originals() {
         .rule_series(
             &end,
             LIMITS,
-            (&[pin], Some(&[submission(pin, 0, 41)])),
+            (&[pin], Some(&[submission(pin, 0, &action(41, &cert))])),
             q,
             deadline(),
             || false,
@@ -405,10 +408,11 @@ fn submission_inventory_counts_repeated_unapplied_inputs_and_releases_on_stop() 
     let memory = MemoryBudget::new(256 << 20, 0).unwrap();
     let pin = receipt(&source, &cert, &memory);
     let repeated = receipt(&target, &cert, &memory);
+    let originals = [action(41, &cert), action(50, &cert), action(54, &cert)];
     let all = [
-        submission(pin, 0, 41),
-        submission(repeated, 0, 50),
-        submission(repeated, 1, 54),
+        submission(pin, 0, &originals[0]),
+        submission(repeated, 0, &originals[1]),
+        submission(repeated, 1, &originals[2]),
     ];
     let calls = Cell::new(0usize);
     let run = |list: &[SubmissionRef<'_>], stop| {
@@ -433,10 +437,115 @@ fn submission_inventory_counts_repeated_unapplied_inputs_and_releases_on_stop() 
     assert_eq!(result.inputs[0].position, source.position);
     let last = calls.get();
     drop(result);
+    let mut replaced = all;
+    replaced[2].submission.submitter = "Submitter";
+    let err = run(&replaced, usize::MAX).unwrap_err();
+    assert!(err.to_string().contains("wrong submission"), "{err}");
+    assert_eq!(memory.used(), 0);
     let err = run(&all[..2], usize::MAX).unwrap_err();
     assert!(err.to_string().contains("missing submission"), "{err}");
     assert_eq!(memory.used(), 0);
     let err = run(&all, last).unwrap_err();
     assert!(err.to_string().contains("cancelled"), "{err}");
     assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn submission_inventory_distinguishes_requests_with_the_same_certificate() {
+    use oasis7_world_service::consensus_action_payload::{
+        ConsensusActionPayloadEnvelope, encode_consensus_action_payload,
+    };
+    let (archive, first) = initial();
+    let (second, cert) = published(&archive, &first, |_, _| {});
+    let target = requested(&second);
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let receipt = receipt(&target, &cert, &memory);
+    let original = action(41, &cert);
+    let expected = submission(receipt, 0, &original);
+    let run = |pin: SubmissionRef<'_>| {
+        archive.resolver.rule_series(
+            &target,
+            LIMITS,
+            (&[receipt], Some(&[pin])),
+            Query {
+                expected: None,
+                ..query(&cert, &memory)
+            },
+            deadline(),
+            || false,
+        )
+    };
+    drop(run(expected).unwrap());
+    assert_eq!(memory.used(), 0);
+
+    let other = ConsensusActionPayloadEnvelope::from_runtime_action(
+        oasis7_runtime::Action::ModuleReleaseApplyWithFinality {
+            operator_agent_id: "operator".into(),
+            request_id: 23,
+            finality_certificate: cert.clone(),
+        },
+    );
+    let bytes = encode_consensus_action_payload(&other).unwrap();
+    assert_eq!(bytes.len(), original.payload_cbor.len());
+    let mut substituted = expected;
+    substituted.submission.payload_cbor = &bytes;
+    let mut truncated = expected;
+    truncated.submission.payload_cbor = &original.payload_cbor[..bytes.len() - 1];
+    let mut submitter = expected;
+    submitter.submission.submitter = "submitter ";
+    for pin in [substituted, truncated, submitter] {
+        let err = run(pin).unwrap_err();
+        assert!(err.to_string().contains("wrong submission"), "{err}");
+        assert_eq!(memory.used(), 0);
+    }
+}
+
+#[test]
+fn submission_inventory_checks_the_tail_and_cancellation_before_return() {
+    use crate::execution_bridge::formal_package::original_input::{Commitment, Submission};
+    let bytes = [1; 8193];
+    let input = Submission {
+        action_index: 0,
+        node_action_id: 41,
+        certificate: Commitment {
+            byte_length: 5,
+            sha256: [3; 32],
+        },
+        submitter: "submitter",
+        payload_cbor: &bytes,
+    };
+    let mut changed = bytes;
+    changed[8192] ^= 1;
+    assert!(
+        !input
+            .matches(
+                Submission {
+                    payload_cbor: &changed,
+                    ..input
+                },
+                || Ok(())
+            )
+            .unwrap()
+    );
+    let calls = Cell::new(0);
+    let run = |stop| {
+        calls.set(0);
+        input.matches(input, || {
+            calls.set(calls.get() + 1);
+            if calls.get() == stop {
+                return Err(
+                    oasis7_world_service::formal_read_error::FormalReadError::HistoryUnavailable(
+                        "cancelled".into(),
+                    ),
+                );
+            }
+            Ok(())
+        })
+    };
+    assert!(run(usize::MAX).unwrap());
+    let last = calls.get();
+    assert!(last >= 5);
+    for stop in [1, last - 1, last] {
+        assert!(run(stop).unwrap_err().to_string().contains("cancelled"));
+    }
 }

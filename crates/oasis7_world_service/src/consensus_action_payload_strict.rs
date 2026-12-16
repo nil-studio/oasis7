@@ -144,6 +144,59 @@ pub fn decode_paid_consensus_catalog_v1(
     decode_original(raw, memory, work, cancelled, maximum, catalog_root)
 }
 
+fn charge_batch(
+    length: usize,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+) -> DecodeResult<()> {
+    if cancelled() {
+        return Err(DecodeError::Cancelled);
+    }
+    let count = u64::try_from(length).map_err(|_| DecodeError::Work)?;
+    work.visits_remaining = work
+        .visits_remaining
+        .checked_sub(count)
+        .ok_or(DecodeError::Work)?;
+    Ok(())
+}
+
+/// Structural probe for validation-only consumers. The caller keeps the
+/// originals. Only one envelope and its nested Runtime intent are live at
+/// once. A Simulator record does not short-circuit later validation.
+/// This does not validate authority, replicated bootstrap or Host policy.
+pub fn probe_paid_consensus_batch_for_simulator_v1(
+    inputs: &[ReservedValue<Vec<u8>>],
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    maximum_per_root: usize,
+) -> Result<bool, super::RuntimeIntentConversionError> {
+    use super::RuntimeIntentConversionError::Decode;
+    charge_batch(inputs.len(), work, cancelled).map_err(Decode)?;
+    let mut simulator = false;
+    for raw in inputs {
+        let envelope =
+            decode_paid_consensus_catalog_v1(raw, memory, work, cancelled, maximum_per_root)
+                .map_err(Decode)?;
+        match &envelope.value().body {
+            ConsensusActionPayloadBody::SimulatorAction { .. } => simulator = true,
+            ConsensusActionPayloadBody::RuntimeAction {
+                action: super::runtime::Action::WorldServiceIntent { .. },
+            } => {
+                drop(super::convert_paid_catalog_runtime_intent_v1(
+                    &envelope,
+                    memory,
+                    work,
+                    cancelled,
+                    maximum_per_root,
+                )?);
+            }
+            _ => {}
+        }
+    }
+    Ok(simulator)
+}
+
 /// Dark #8337: qualify an ordered batch without switching ingress. The caller
 /// retains the input storage. The outer reservation covers the entire output
 /// vector backing, and each element keeps its own conservative root charge
@@ -156,14 +209,7 @@ pub fn decode_paid_consensus_batch_v1(
     maximum_per_root: usize,
 ) -> DecodeResult<ReservedValue<Vec<PaidValue<ConsensusActionPayloadEnvelope>>>> {
     use oasis7_proto::memory_budget::MemoryClass;
-    if cancelled() {
-        return Err(DecodeError::Cancelled);
-    }
-    let count = u64::try_from(inputs.len()).map_err(|_| DecodeError::Work)?;
-    work.visits_remaining = work
-        .visits_remaining
-        .checked_sub(count)
-        .ok_or(DecodeError::Work)?;
+    charge_batch(inputs.len(), work, cancelled)?;
     let bytes = inputs
         .len()
         .checked_mul(std::mem::size_of::<PaidValue<ConsensusActionPayloadEnvelope>>())

@@ -32,22 +32,6 @@ fn wait_until(what: &str, deadline: Instant, mut condition: impl FnMut() -> bool
     panic!("timed out waiting for {what}");
 }
 
-#[test]
-fn net_exports_are_available() {
-    let _ = std::any::type_name::<NetworkMessage>();
-    let _ = std::any::type_name::<DistributedClient>();
-    let _ = std::any::type_name::<CachedDht>();
-    let _ = std::any::type_name::<DhtCacheConfig>();
-    let _ = std::any::type_name::<dyn DistributedIndexStore>();
-    let _ = std::any::type_name::<HeadIndexRecord>();
-    let _ = std::any::type_name::<InMemoryIndexStore>();
-    let _ = std::any::type_name::<ProviderCache>();
-    let _ = std::any::type_name::<ProviderCacheConfig>();
-    let _ = std::any::type_name::<ProviderSelectionPolicy>();
-    let _ = std::any::type_name::<IndexPublishResult>();
-    let _ = std::any::type_name::<SubmitActionReceipt>();
-}
-
 fn sample_action() -> proto_distributed::ActionEnvelope {
     proto_distributed::ActionEnvelope {
         world_id: "w1".to_string(),
