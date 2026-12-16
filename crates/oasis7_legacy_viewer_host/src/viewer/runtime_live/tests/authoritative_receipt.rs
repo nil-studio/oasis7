@@ -296,6 +296,29 @@ fn recovery_generation_round_trip_preserves_revoked_session_policy_and_metadata(
         assert!(serde_json::from_value::<RuntimeAuthoritativeRecoveryGeneration>(value).is_err());
     };
     reject(current["ack"].clone());
+    let mut partial = current.clone();
+    partial["session_side_effects"]
+        .as_object_mut()
+        .unwrap()
+        .remove("primary_intents")
+        .unwrap();
+    reject(partial);
+    let mut ready = current.clone();
+    ready["rollback_readiness"]["fixture"] = serde_json::json!({
+        "canonical_intent_digest": "", "affected_census_digest": "", "rollback_ticket": "",
+        "receipt_id": "", "recovery_snapshot_hash": "", "reorg_epoch": 0,
+        "candidate_state_root": "", "strict_audit_evidence_digest": "",
+        "strict_audit_observed_at_ms": 0, "strict_audit_evidence": null,
+        "ready": false, "blockers": [], "evaluated_at_tick": 0
+    });
+    serde_json::from_value::<RuntimeAuthoritativeRecoveryGeneration>(ready.clone())
+        .expect("explicit null denotes absent evidence");
+    ready["rollback_readiness"]["fixture"]
+        .as_object_mut()
+        .unwrap()
+        .remove("strict_audit_evidence")
+        .unwrap();
+    reject(ready);
     for version in [0, 1, 3] {
         let mut obsolete = current.clone();
         obsolete["schema_version"] = serde_json::json!(version);

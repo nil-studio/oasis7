@@ -72,6 +72,7 @@ pub(super) struct RuntimeRollbackReadinessRecord {
     pub(super) candidate_state_root: String,
     pub(super) strict_audit_evidence_digest: String,
     pub(super) strict_audit_observed_at_ms: u64,
+    #[serde(deserialize_with = "serde::Deserialize::deserialize")]
     pub(super) strict_audit_evidence: Option<crate::viewer::protocol::RollbackStrictAuditEvidence>,
     pub(super) ready: bool,
     pub(super) blockers: Vec<String>,
