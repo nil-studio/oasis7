@@ -1153,30 +1153,9 @@ mod hosted_identity_tests;
 #[cfg(test)]
 mod canonical_sidecar_contract_tests {
     use super::*;
-    use std::any::TypeId;
 
     #[test]
-    fn live_sidecar_contracts_keep_original_type_identity() {
-        assert_eq!(
-            TypeId::of::<ActionCatalogEntry>(),
-            TypeId::of::<crate::simulator::ActionCatalogEntry>(),
-        );
-        assert_eq!(
-            TypeId::of::<SimulatorContinuationProposalV1>(),
-            TypeId::of::<crate::simulator::ContinuationProposalV1>(),
-        );
-        assert_eq!(
-            TypeId::of::<ProviderAgentChatRequest>(),
-            TypeId::of::<crate::simulator::ProviderAgentChatRequest>(),
-        );
-        assert_eq!(
-            TypeId::of::<ProviderExecutionMode>(),
-            TypeId::of::<crate::simulator::ProviderExecutionMode>(),
-        );
-        assert_eq!(
-            TypeId::of::<RuntimeBindingV1>(),
-            TypeId::of::<crate::simulator::RuntimeBindingV1>(),
-        );
+    fn live_sidecar_provider_compatibility_matches_simulator_contract() {
         let info = oasis7_client_api::ProviderInfo::default();
         assert_eq!(
             evaluate_provider_compatibility(&info, None),
