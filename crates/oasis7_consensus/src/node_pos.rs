@@ -70,6 +70,34 @@ pub fn decision_from_proposal<TAction: Clone, TStatus: Copy>(
     required_stake: u64,
     total_stake: u64,
 ) -> NodePosDecision<TAction, TStatus> {
+    project_decision(
+        proposal,
+        required_stake,
+        total_stake,
+        proposal.committed_actions.clone(),
+    )
+}
+
+/// For an existing proposal after all tick votes. Pending actions remain
+/// exclusively in the proposal. Both terminal outcomes need the full batch.
+pub fn decision_after_tick_votes<TAction: Clone, TStatus: NodePosStatusAdapter>(
+    proposal: &NodePosPendingProposal<TAction, TStatus>,
+    required_stake: u64,
+    total_stake: u64,
+) -> NodePosDecision<TAction, TStatus> {
+    if proposal.status == TStatus::pending() {
+        project_decision(proposal, required_stake, total_stake, Vec::new())
+    } else {
+        decision_from_proposal(proposal, required_stake, total_stake)
+    }
+}
+
+fn project_decision<TAction, TStatus: Copy>(
+    proposal: &NodePosPendingProposal<TAction, TStatus>,
+    required_stake: u64,
+    total_stake: u64,
+    committed_actions: Vec<TAction>,
+) -> NodePosDecision<TAction, TStatus> {
     NodePosDecision {
         height: proposal.height,
         slot: proposal.slot,
@@ -78,7 +106,7 @@ pub fn decision_from_proposal<TAction: Clone, TStatus: Copy>(
         status: proposal.status,
         block_hash: proposal.block_hash.clone(),
         action_root: proposal.action_root.clone(),
-        committed_actions: proposal.committed_actions.clone(),
+        committed_actions,
         approved_stake: proposal.approved_stake,
         rejected_stake: proposal.rejected_stake,
         required_stake,
@@ -379,6 +407,26 @@ mod tests {
             approved_stake: 0,
             rejected_stake: 0,
             status: TestStatus::Pending,
+        }
+    }
+
+    #[test]
+    fn tick_projection_only_omits_actions_while_pending() {
+        let mut proposal = sample_proposal();
+        proposal.committed_actions.push(());
+        for status in [
+            TestStatus::Pending,
+            TestStatus::Rejected,
+            TestStatus::Committed,
+        ] {
+            proposal.status = status;
+            let mut expected = decision_from_proposal(&proposal, 7, 10);
+            assert_eq!(expected.committed_actions.len(), 1);
+            if status == TestStatus::Pending {
+                expected.committed_actions.clear();
+            }
+            assert_eq!(decision_after_tick_votes(&proposal, 7, 10), expected);
+            assert_eq!(proposal.committed_actions.len(), 1);
         }
     }
 

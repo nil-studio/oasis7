@@ -22,7 +22,6 @@ use oasis7_consensus::node_consensus_signature::{
 };
 use oasis7_consensus::node_pos::{
     NodePosDecision, NodePosError, NodePosPendingProposal, NodePosStatusAdapter,
-    advance_pending_attestations as core_advance_pending_attestations,
     insert_attestation as core_insert_attestation, propose_next_head as core_propose_next_head,
 };
 use oasis7_distfs::{
