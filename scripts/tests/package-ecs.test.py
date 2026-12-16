@@ -972,6 +972,46 @@ class PackageTests(unittest.TestCase):
                     self.assertEqual(command[-1], "--help")
                     self.assertEqual("--profile=viewer-bridge" in command, name == "oasis7_local_server")
 
+    def test_workflow_hosted_profile_and_refusal(self):
+        workflow = (ROOT / ".github/workflows/ecs-packages.yml").read_text()
+        self.assertIn("options: [ecs, ecs-lite, ecs-hosted, full, custom]", workflow)
+        self.assertIn("if: inputs.package_profile == 'ecs-hosted'", workflow)
+        self.assertIn("minimal --allow-debug-scenario --no-web-bind", workflow)
+
+    def test_size_is_explicit_and_keeps_the_smoke_matrix(self):
+        inputs = dict(native_optimization="size", publish_preview=False, canonical_only_web=False)
+        for profile in ecs.PRESETS:
+            plan = ecs.dispatch_plan(dict(inputs, package_profile=profile))
+            self.assertTrue(plan["smoke"])
+            self.assertFalse(plan["standard_programs"])
+            self.assertFalse(plan["preview"])
+            with self.assertRaisesRegex(ValueError, "Preview requires"):
+                ecs.dispatch_plan(dict(inputs, package_profile=profile, publish_preview=True))
+        flags = {"include_" + name: name == "web" for name in ecs.ALL}
+        custom = dict(inputs, package_profile="custom", **flags)
+        with self.assertRaisesRegex(ValueError, "native program"):
+            ecs.dispatch_plan(custom)
+        self.assertFalse(ecs.dispatch_plan(dict(custom, include_game_client=True))["smoke"])
+        with self.assertRaisesRegex(ValueError, "unknown native optimization"):
+            ecs.dispatch_plan(dict(custom, native_optimization="invalid"))
+
+    def test_native_size_config_and_workflow(self):
+        import shlex
+        import tomllib
+        workflow = (ROOT / ".github/workflows/ecs-packages.yml").read_text()
+        self.assertIn("options: [speed, size]", workflow)
+        self.assertIn("default: speed", workflow)
+        self.assertEqual(workflow.count('--native-optimization "$ECS_OPTIMIZATION"'), 2)
+        self.assertNotIn("--config", ecs.cargo_command(ecs.CORE))
+        compact = ecs.cargo_command(ecs.CORE, "size")
+        config = compact[compact.index("--config"):compact.index("-p")]
+        self.assertEqual(config[::2], ["--config", "--config"])
+        probe_args = re.findall(r"config\+=\((--config .*)\)", workflow)
+        self.assertEqual([shlex.split(args) for args in probe_args], [config])
+        self.assertEqual(tomllib.loads("\n".join(config[1::2])), {
+            "profile": {"ecs": {"opt-level": "s", "package": {"*": {"opt-level": 3}}}}
+        })
+
     def test_selected_native_and_assembly_payloads(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -989,7 +1029,7 @@ class PackageTests(unittest.TestCase):
                 args = ["ecs", mode, "--out", str(out), "--package-profile", profile, *stages]
                 if components:
                     args.extend(["--components", components])
-                if mode == "native" and profile == "ecs-hosted":
+                if mode == "native" and (profile == "ecs-hosted" or "--native-optimization" in stages):
                     args.extend(["--cache-state", str(root / "unused-cache.json")])
                 # Existing packages must ignore an inherited hosted selector.
                 inherited = "" if profile == "ecs-hosted" else "hosted"
@@ -1009,6 +1049,7 @@ class PackageTests(unittest.TestCase):
                     ecs.main()
                     self.assertEqual(cargo.call_count, int(mode == "native"))
                     if mode == "native":
+                        self.assertEqual("--config" in cargo.call_args.args[0], "--native-optimization" in stages)
                         selector = cargo.call_args.kwargs["env"].get("OASIS7_ECS_VIEWER_MODE")
                         self.assertEqual(selector, "hosted" if profile == "ecs-hosted" else None)
 
@@ -1050,6 +1091,21 @@ class PackageTests(unittest.TestCase):
                 self.assertEqual((out / "deployment").exists(), {"skills", "game_launcher"} <= set(names))
                 self.assertEqual((out / "compatibility-inputs.json").exists(), set(ecs.PRESETS["ecs"]) <= set(names))
                 self.assertEqual((out / "web-dist").exists(), bool({"web", "skills"} & set(names)))
+            for profile in ("ecs-lite", "ecs-hosted"):
+                option = ["--native-optimization", "size"]
+                compact_stage = root / f"{profile}-size-stage"
+                compact_out = root / f"{profile}-size"
+                invoke("native", compact_stage, profile, None, *option)
+                native = ["--native", str(compact_stage)]
+                invoke("assemble", compact_out, profile, None, *native, *option)
+                manifest = json.loads((compact_out / "manifest.json").read_text())
+                self.assertEqual(manifest["native_optimization"], "size")
+                self.assertEqual(manifest["package_profile"], profile)
+                self.assertIn("native_optimization=size\n", (compact_out / "BUILDINFO").read_text())
+                with self.assertRaisesRegex(ValueError, "optimization mismatch"):
+                    invoke("assemble", root / f"{profile}-wrong", profile, None, *native)
+            with self.assertRaisesRegex(ValueError, "optimization mismatch"):
+                invoke("assemble", root / "wrong-size", "ecs-lite", None, "--native", str(root / "stage1"), *option)
             with self.assertRaisesRegex(ValueError, "identity mismatch"):
                 invoke("assemble", root / "mixed", "ecs", None, "--native", str(root / "stage1"), "--web", str(web))
             (web / "skills").mkdir()

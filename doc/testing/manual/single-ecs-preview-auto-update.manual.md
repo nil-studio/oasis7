@@ -90,23 +90,27 @@ timer 默认每次结束后 60 秒再运行独立 oneshot；它不随 player 重
 
 打开 GitHub Actions → **ECS Server Package** → **Run workflow**，在 `package_profile` 选择预设或自定义。四个核心程序为 `oasis7_chain_runtime`、`oasis7_game_launcher`、`oasis7_viewer_live`、`oasis7_game_client`。
 
-| 模式 | 归档内容 | Preview 自动发布 |
+| 模式 | 归档内容 | 默认速度优化下的 Preview 自动发布 |
 | --- | --- | --- |
 | `ecs`（默认） | 四个核心程序、Web、Skills | 支持 |
 | `ecs-lite` | 四个核心程序，含通用 Viewer | 仅下载 |
+| `ecs-hosted` | 四个核心程序，Viewer 仅连接已鉴权 World Service | 仅下载 |
 | `full` | 标准包加 `oasis7_local_server`，保留原完整清单 | 支持 |
 | `custom` | 按七个 `include_*` 复选框选择，至少一项 | 包含标准包全部内容时支持 |
 
 预设忽略复选框。自定义的初始勾选与标准包相同。比如只取 Web 时，选择 `custom`，只保留 `include_web`。仅含部分程序的归档用于单独分发文件，缺少核心程序时跳过服务冷启动验证。单独下载 Skills 可取得 Markdown 和版本清单，同时选择 Launcher 才会附带发布工具。构建摘要列出所选组件和体积，解压后可在包根目录运行 `sha256sum -c SHA256SUMS`，核对 `manifest.json` 中的 `package_profile`、`components` 和 `binaries`。
 
-以下示例只生成下载包。第二条命令按自定义模式保留默认四个程序和 Web，排除 Skills。
+通过 `native_optimization` 独立选择原生代码的优化目标。默认 `speed` 保持原有编译设置。选择 `size` 时，工作区代码优先减小体积，第三方依赖仍以速度为先。此选项要求至少一个原生程序，仅供下载，不使用标准工作区缓存。它可能降低吞吐量，部署前请按实际负载验证。带 `-size-` 的归档会在 `BUILDINFO` 和 `manifest.json` 记录该选择，CLI 构建和组装时都要传 `--native-optimization size`。选择已留存的发布版本时不会重新编译。
+
+以下示例只生成下载包。第二条命令按自定义模式保留默认四个程序和 Web，排除 Skills。第三条命令组合托管专用 Viewer 和体积优化。
 
 ```bash
 gh workflow run ecs-packages.yml --ref main -f package_profile=ecs-lite
 gh workflow run ecs-packages.yml --ref main -f package_profile=custom -f include_skills=false
+gh workflow run ecs-packages.yml --ref main -f package_profile=ecs-hosted -f native_optimization=size
 ```
 
-在 Linux x64 构建机上，已有 Web 和已鉴权 World Service 的托管环境还可使用 CLI 预设 `ecs-hosted`。此预设保留四个核心程序，仅将 Viewer 限定为服务模式，供手动部署。构建和组装分别使用全新目录，两个阶段需选择相同预设。
+已有 Web 和已鉴权 World Service 的托管环境可选择 `gh workflow run ecs-packages.yml --ref main -f package_profile=ecs-hosted`，也可在 Linux x64 构建机上使用 CLI 预设 `ecs-hosted`。此预设保留四个核心程序，仅将 Viewer 限定为服务模式，供手动部署。构建和组装分别使用全新目录，两个阶段需选择相同预设。
 
 ```bash
 python3 scripts/package-ecs.py native --package-profile ecs-hosted --out output/hosted-native
