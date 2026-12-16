@@ -90,7 +90,7 @@
 
 ### 1.3 当前平衡边界
 
-当前基线仍存在“当预览快照已冻结时，选择最低胜利强度”的局部支配策略；但胜利阈值同时受成员、声望及模块疲劳影响，不能化约为固定成员差表。未来若受控重启战争主线，必须通过独立平衡任务验证动员成本、结算幅度、疲劳和平分优势是否形成有意义的风险收益选择。本轮仅纠正文档口径，不完成数值重平衡。
+当前基线仍存在“当预览快照已冻结时，选择最低胜利强度”的局部支配策略；但胜利阈值同时受成员、声望及模块疲劳影响，不能化约为固定成员差表。未来若受控重启战争主线，必须通过独立平衡任务验证动员成本、结算幅度、疲劳和平分优势是否形成有意义的风险收益选择。本轮仅纠正文档口径，不完成数值重平衡。 受控重启前消除静态人头/最低强度支配解的后勤补给池与检查点博弈目标设计见 [`DES-WAR-POLITICS-003`](#des-war-politics-003)。
 
 ### 1.4 宣战后果预览
 
@@ -188,6 +188,7 @@ Non-goal: 本预览不重平衡治理阈值、投票窗口、票权公式或冷�
 | --- | --- | --- | --- | --- |
 | [`REQ-WR-CC-001`](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-001) Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3 | 战争推荐与后果预览必须保持在已声明冲突授权、成本和恢复边界内。 | [`DES-WAR-POLITICS-001`](#des-war-politics-001) | `gameplay_designer` / `runtime_engineer` | 不重平衡战争参数或改变 runtime ABI。 |
 | [`REQ-WR-GCB-001`](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-001) Trace refs: O7-REQ-f282f0ef-655c-4e41-a1b6-fa37482d663b | 治理提案、票权、法定人数和通过阈值必须遵守普通治理白名单边界。 | [`DES-WAR-POLITICS-002`](#des-war-politics-002) | `gameplay_designer` / `runtime_engineer` | 不新增复杂议会、外交或全局政治模拟。 |
+| [`REQ-WR-CC-001`](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-001) Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3 | 受控重启冲突主线前，目标设计将胜负判定从静态成员算术演进为有界窗口内的物理后勤补给池与检查点维持，消除 `minimum_winning_intensity` 支配解并保留小玩家军工/维修供给杠杆。 | [`DES-WAR-POLITICS-003`](#des-war-politics-003) | `gameplay_designer` / `runtime_engineer` / `qa_engineer` | 目标设计（未实现，保持 `War=Defer`）；不改写现行 native/`m5` 历史回放公式或越过非参与者保护边界。 |
 
 <a id="des-war-politics-001"></a>
 ### DES-WAR-POLITICS-001：战争成本与结果预览承接
@@ -200,6 +201,18 @@ Non-goal: 本预览不重平衡治理阈值、投票窗口、票权公式或冷�
 政治数值基线、投票窗口、法定人数和通过阈值承接 `REQ-WR-GCB-001` 的普通治理白名单边界；本设计不扩大治理权限或修改 runtime ABI。
 
 新情境采用对普通治理明确不从旧经济/战争累计 score 或 `agent_acquisition` 派生 reputation bonus，独立的 active/warmup/stake、事项授权与既有 cap 继续校验；不能用来源未知或 profile 缺失推导资格。该来源选择由[普通治理的当前来源](gameplay-ordinary-governance-subject-and-oc-rights-contract.prd.md#governance-context-source)与[情境用途政策](gameplay-contextual-reputation-contract.prd.md#contextual-reputation-consumer-policy)共同限定，旧提案 snapshot 的数值、原历史票权和结果不改变。未来代码切换须证明新旧版本、既有票局和全部真实消费者隔离；本文没有执行该迁移。
+
+<a id="des-war-politics-003"></a>
+### DES-WAR-POLITICS-003：受控重启前的冲突反支配演进——后勤补给池与检查点博弈（目标设计）
+
+Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3; O7-REQ-19ea1035-2d0a-43fc-a3a8-b0309030273c；承接 [`REQ-WR-CC-001`](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-001) 与 [`REQ-WR-CC-002`](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-002)。本条为解除 `War=Defer` 前必须落地的**可玩性反支配目标设计（当前实现状态：`未实现`，现行代码与回放仍严格执行 §1.1–§1.4 静态基线）**。
+
+1. **问题根因**：现行 `10 * members + reputation / 10 (+ intensity)` 静态线性评分与“平分判进攻方胜”规则，使人数占优联盟在快照冻结瞬间即可算出无悬念的 `minimum_winning_intensity` 低成本必胜解；既缺乏冲突窗口期内的动态博弈与反制，也使独立工业小玩家难以在不并入大联盟的前提下发挥杠杆。
+2. **后勤补给池与检查点维持（目标机制）**：未来受控重启的区域 charter 冲突不再仅在宣战与到期两点按静态人头结算，而是围绕已登记冲突范围内的**区域冲突检查点（Chartered Conflict Checkpoint）**按窗口分阶段核算有效态势：
+   - **持续工业后勤注入**：参战方的有效维持分由冲突窗口内实际物理送达检查点账本的工业物资（如 `alloy_plate` 装甲备件、已挂载 `logistics_drone` 运力、`hardware_part` 抢修件与 `Electricity` 供能）决定；仅账面拥有成员数或未送达的远端库存不计入当前检查点态势，受阻或高损耗补给线会直接削弱高强度攻势的可持续性；
+   - **攻防非对称反制与平局守方保持**：防守方可依托本地库存短距 `direct_handoff` / 短跳补给与预设离线防御授权 envelope 降低维持损耗，平局或进攻方未能维持连续检查点优势时**保持原区域权利现状（守方维持，而非平分进攻方胜）**，迫使进攻方承担真实的远征物流与断供风险；
+   - **独立小玩家的非结盟杠杆（衔接 `PRD-GAME-015`）**：非参战独立玩家和小型专业化组织受 `REQ-WR-CC-001` 非参与者边界保护，不因出售物资自动卷入合法打击目录；但可通过站点挂单信标、公开物流边 tariff 或有界供货协议向参战方出售维修件、合金与电力，作为“关键后勤承包商”改变区域战局并获取高溢价收益。
+3. **兼容与切换边界**：新机制须作为独立版本化冲突 profile / WASM 模块准入，严禁追溯改写历史 `core_fallback` 或 `m5_gameplay_war_core` 已提交事件与回放结果；宣战前预览（`war_declaration_quote`）届时须同步扩展双方可持续补给 runway、路线损耗敏感度与守方维持阈值。
 
 ---
 
@@ -220,3 +233,4 @@ Non-goal: 本预览不重平衡治理阈值、投票窗口、票权公式或冷�
 | --- | --- | --- | --- | --- | --- |
 | [`REQ-WR-CC-001`](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-001) Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3 | [`DES-WAR-POLITICS-001`](#des-war-politics-001) | 验证战争预览保留授权边界、成本、胜负与恢复风险的可读关系。 | [`war declaration quote tests`](../../../crates/oasis7_runtime/src/tests/war_declaration_quote.rs) | PR 与实际验证记录 / QA result | 不证明跨服平衡或生产发布。 |
 | [`REQ-WR-GCB-001`](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-001) Trace refs: O7-REQ-f282f0ef-655c-4e41-a1b6-fa37482d663b | [`DES-WAR-POLITICS-002`](#des-war-politics-002) | 验证治理预览保留法定人数、通过阈值、票权影响与失败/过期代价。 | [`governance vote quote tests`](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/governance_vote_quote.rs) | PR 与实际验证记录 / QA result | 不证明完整政治模拟或最终平衡。 |
+| [`REQ-WR-CC-001`](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-001) Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3 | [`DES-WAR-POLITICS-003`](#des-war-politics-003) | 受控重启前核对后勤补给池结算消除静态 `minimum_winning_intensity` 支配解、平局守方维持现状，以及非参战独立供货方不因公开交易自动变为合法攻击目标。 | 待实现后执行：[`冲突范围与恢复验收手册`](../../testing/manual/chartered-conflict-recovery-and-soft-season-acceptance.manual.md#conflict-scope) CF-01..06 联合同候选多联盟补给断供对抗夹具。 | 重启切片 PR 的后勤断供翻盘回归、非参与者隔离证明与平衡偏差报告 | 当前目标设计未实现（`War=Defer` 保持不变）；不代签现网战争开放。 |
