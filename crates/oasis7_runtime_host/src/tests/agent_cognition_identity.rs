@@ -836,7 +836,7 @@ fn held_feedback_id_collision_across_future_sequences_does_not_corrupt_replay_st
     let duplicate_id = store
         .accept_feedback(feedback("feedback-held-id", 5, "same ID, new sequence"))
         .expect_err("a held feedback_id reused at another sequence must collide");
-    assert_eq!(duplicate_id.code(), "feedback_identity_collision");
+    assert_eq!(duplicate_id.code(), "feedback_id_conflict");
 
     for sequence in 1..=3 {
         store
