@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Language-neutral dual-corpus CI replay runner (extract-rolling, replay-v0-selfcheck, compare).
+"""Language-neutral dual-corpus CI replay runner (extract-rolling, frozen-baseline, compare).
 
 Strictly uses Python 3.12 stdlib only and remains free of hardcoded repository business
-crate names or business filenames.
+crate names or business filenames. Supports standalone frozen semantic obligation snapshot
+reconciliation without requiring `scripts/plan-rust-required-scope.py` on disk.
 """
 
 from __future__ import annotations
@@ -36,6 +37,8 @@ else:
 
 ROLLING_CORPUS_SCHEMA_VERSION = 1
 REPLAY_INPUT_SCHEMA_VERSION = 1
+FROZEN_BASELINE_SCHEMA_VERSION = 1
+FROZEN_SEMANTIC_BASELINE_PATH = Path(__file__).resolve().with_name("curated_corpus.json")
 _GIT_SHA_FIELDS = ("base_sha", "head_sha")
 
 
@@ -250,6 +253,45 @@ def _commit_exists(repo_root: Path, ref: str) -> bool:
     return _run_git(repo_root, "cat-file", "-e", f"{ref}^{{commit}}").returncode == 0
 
 
+def load_frozen_semantic_baseline(path: Path | None = None) -> dict[str, Any]:
+    """Load the frozen semantic baseline obligation snapshot JSON (standalone or embedded in curated_corpus.json)."""
+    eff_path = Path(path) if path is not None else FROZEN_SEMANTIC_BASELINE_PATH
+    if eff_path.is_symlink() or not eff_path.is_file():
+        raise FileNotFoundError(f"missing frozen semantic baseline snapshot: {eff_path}")
+    raw_doc = json.loads(eff_path.read_text(encoding="utf-8"))
+    doc = (
+        raw_doc["frozen_semantic_baseline"]
+        if isinstance(raw_doc, dict) and isinstance(raw_doc.get("frozen_semantic_baseline"), dict)
+        else raw_doc
+    )
+    if (
+        not isinstance(doc, dict)
+        or doc.get("schema_version") != FROZEN_BASELINE_SCHEMA_VERSION
+        or not isinstance(doc.get("samples"), dict)
+    ):
+        raise ValueError(f"invalid frozen semantic baseline schema in {eff_path}")
+    return doc
+
+
+def _resolve_frozen_sample_baseline(
+    sample_id: str,
+    preserved: Mapping[str, Any],
+    frozen_samples: Mapping[str, Any] | None,
+) -> dict[str, Any] | None:
+    if isinstance(frozen_samples, Mapping) and isinstance(frozen_samples.get(sample_id), Mapping):
+        entry = frozen_samples[sample_id]
+        if entry.get("status") != "incomplete_coverage":
+            return normalize_replay_output(
+                sample_id,
+                entry,
+                default_carrier_kind="frozen-semantic-v1",
+            )
+    raw_baseline = preserved.get("preserved_v0_output")
+    if raw_baseline is not None:
+        return normalize_v0_planner_output(sample_id, raw_baseline)
+    return None
+
+
 def _enrich_host_docker_targets(
     raw_plan: dict[str, Any],
     scope_config_path: Path,
@@ -421,17 +463,104 @@ def _run_synthetic_planner(planner_script: Path, fixture: Mapping[str, Any], pro
         )
 
 
+def run_frozen_baseline_selfcheck(
+    corpus: Mapping[str, Any],
+    *,
+    frozen_baseline: Mapping[str, Any] | None = None,
+    frozen_baseline_path: Path | None = None,
+    candidate_cmd: str | Sequence[str] | None = None,
+    repo_root: Path | None = None,
+) -> dict[str, Any]:
+    """Audit corpus samples against frozen semantic obligation snapshots with zero live Python v0 dependency."""
+    samples = corpus.get("samples")
+    if not isinstance(samples, list):
+        raise ValueError("corpus must contain a 'samples' list")
+    eff_frozen_doc = (
+        dict(frozen_baseline)
+        if isinstance(frozen_baseline, Mapping)
+        else load_frozen_semantic_baseline(frozen_baseline_path)
+    )
+    frozen_samples = eff_frozen_doc.get("samples") if isinstance(eff_frozen_doc.get("samples"), Mapping) else {}
+    cand_argv = (
+        (shlex.split(candidate_cmd) if isinstance(candidate_cmd, str) else list(candidate_cmd))
+        if candidate_cmd is not None
+        else None
+    )
+    if cand_argv is not None and not cand_argv:
+        raise ValueError("candidate_cmd must be non-empty when provided")
+
+    t0 = time.monotonic()
+    root_str = str(Path(repo_root).resolve()) if repo_root is not None else ""
+    sample_results: list[dict[str, Any]] = []
+
+    for sample in samples:
+        if not _has_required_sample_inputs(sample):
+            sample_results.append(audit_sample(sample if isinstance(sample, dict) else {}, None, None))
+            continue
+
+        sample_id = str(sample.get("sample_id") or "<unknown>")
+        preserved = sample.get("preserved_materials") or {}
+        if not isinstance(preserved, Mapping):
+            sample_results.append(audit_sample(sample, None, None))
+            continue
+
+        baseline_output = _resolve_frozen_sample_baseline(sample_id, preserved, frozen_samples)
+        if cand_argv is not None:
+            payload = {
+                "schema_version": REPLAY_INPUT_SCHEMA_VERSION,
+                "sample_id": sample_id,
+                "repo_root": root_str,
+                "base_sha": sample["base_sha"],
+                "head_sha": sample["head_sha"],
+                "policy_sha": sample.get("policy_sha") or sample["base_sha"],
+                "tested_sha": sample.get("tested_sha") or sample["head_sha"],
+                "profile": sample["profile"],
+                "changed_paths": sample["changed_paths"],
+                "preserved_materials": preserved,
+            }
+            candidate_output = _invoke_planner_cmd(
+                cand_argv,
+                payload,
+                sample_id=sample_id,
+                default_carrier_kind="rust-cli-v1",
+            )
+        else:
+            candidate_output = baseline_output
+
+        sample_results.append(audit_sample(sample, baseline_output, candidate_output))
+
+    elapsed = time.monotonic() - t0
+    return audit_corpus(
+        sample_results,
+        offline_replay_seconds=elapsed,
+        real_execution_seconds=0.0,
+        real_execution_samples=0,
+    )
+
+
 def run_v0_selfcheck(
     repo_root: Path,
     corpus: Mapping[str, Any],
     *,
     real_planner: bool = False,
+    frozen_baseline_path: Path | None = None,
 ) -> dict[str, Any]:
-    """Run Python v0.x self-reconciliation against curated or rolling corpus samples."""
+    """Run offline frozen/preserved self-reconciliation or optional live v0 planner reconciliation."""
     root = Path(repo_root).resolve()
     planner_script = root / "scripts" / "plan-rust-required-scope.py"
-    if not planner_script.is_file():
-        raise FileNotFoundError(f"missing planner script: {planner_script}")
+    has_v0_script = planner_script.is_file()
+    if real_planner and not has_v0_script:
+        raise FileNotFoundError(f"missing planner script for --real-planner: {planner_script}")
+
+    frozen_samples: Mapping[str, Any] = {}
+    eff_frozen_path = frozen_baseline_path or FROZEN_SEMANTIC_BASELINE_PATH
+    if eff_frozen_path.is_file() and not eff_frozen_path.is_symlink():
+        try:
+            frozen_doc = load_frozen_semantic_baseline(eff_frozen_path)
+            if isinstance(frozen_doc.get("samples"), Mapping):
+                frozen_samples = frozen_doc["samples"]
+        except (OSError, ValueError):
+            frozen_samples = {}
 
     samples = corpus.get("samples")
     if not isinstance(samples, list):
@@ -462,9 +591,11 @@ def run_v0_selfcheck(
 
         if raw_baseline is not None:
             baseline_output = normalize_v0_planner_output(sample_id, raw_baseline)
-        elif isinstance(synth_fixture, Mapping):
+        elif isinstance(synth_fixture, Mapping) and has_v0_script:
             synth_raw = _run_synthetic_planner(planner_script, synth_fixture, profile)
             baseline_output = normalize_v0_planner_output(sample_id, synth_raw)
+        elif not real_planner:
+            baseline_output = _resolve_frozen_sample_baseline(sample_id, preserved, frozen_samples)
         elif real_planner and _commit_exists(root, base_sha) and _commit_exists(root, head_sha):
             rt0 = time.monotonic()
             real_raw = _invoke_v0_planner(
@@ -494,13 +625,13 @@ def run_v0_selfcheck(
             real_exec_seconds += time.monotonic() - rt0
             real_exec_samples += 1
             candidate_output = normalize_v0_planner_output(sample_id, cand_raw)
-        elif isinstance(synth_fixture, Mapping):
+        elif isinstance(synth_fixture, Mapping) and has_v0_script:
             cand_raw = _run_synthetic_planner(planner_script, synth_fixture, profile)
             candidate_output = normalize_v0_planner_output(sample_id, cand_raw)
         elif raw_baseline is not None:
             candidate_output = normalize_v0_planner_output(sample_id, raw_baseline)
         else:
-            candidate_output = None
+            candidate_output = baseline_output
 
         sample_results.append(audit_sample(sample, baseline_output, candidate_output))
 
@@ -698,12 +829,24 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_extract.add_argument("--output", type=Path, default=None)
 
-    p_self = subparsers.add_parser("replay-v0-selfcheck", help="Run Python v0.x self-reconciliation on corpus.")
+    p_self = subparsers.add_parser("replay-v0-selfcheck", help="Run offline frozen/preserved or live v0 self-reconciliation.")
     p_self.add_argument("--repo-root", required=True, type=Path)
     p_self.add_argument("--corpus", required=True, type=Path)
     p_self.add_argument("--real-planner", action="store_true")
     p_self.add_argument("--strict-gate", action="store_true")
+    p_self.add_argument("--frozen-baseline", type=Path, default=None)
     p_self.add_argument("--output", type=Path, default=None)
+
+    p_frozen = subparsers.add_parser(
+        "replay-frozen-baseline",
+        help="Audit corpus against frozen semantic obligation snapshots with zero Python v0 dependency.",
+    )
+    p_frozen.add_argument("--corpus", required=True, type=Path)
+    p_frozen.add_argument("--frozen-baseline", type=Path, default=None)
+    p_frozen.add_argument("--candidate-cmd", default=None)
+    p_frozen.add_argument("--repo-root", type=Path, default=None)
+    p_frozen.add_argument("--strict-gate", action="store_true")
+    p_frozen.add_argument("--output", type=Path, default=None)
 
     p_cmp = subparsers.add_parser("compare", help="Compare baseline and candidate planners via JSON stdin/stdout.")
     p_cmp.add_argument("--baseline-cmd", required=True)
@@ -727,7 +870,23 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.subcommand == "replay-v0-selfcheck":
         corpus = json.loads(args.corpus.read_text(encoding="utf-8"))
-        report = run_v0_selfcheck(args.repo_root, corpus, real_planner=args.real_planner)
+        report = run_v0_selfcheck(
+            args.repo_root,
+            corpus,
+            real_planner=args.real_planner,
+            frozen_baseline_path=args.frozen_baseline,
+        )
+        _write_or_print(report, args.output)
+        return _selfcheck_exit_code(corpus, report, strict_gate=args.strict_gate)
+
+    if args.subcommand == "replay-frozen-baseline":
+        corpus = json.loads(args.corpus.read_text(encoding="utf-8"))
+        report = run_frozen_baseline_selfcheck(
+            corpus,
+            frozen_baseline_path=args.frozen_baseline,
+            candidate_cmd=args.candidate_cmd,
+            repo_root=args.repo_root,
+        )
         _write_or_print(report, args.output)
         return _selfcheck_exit_code(corpus, report, strict_gate=args.strict_gate)
 

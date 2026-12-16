@@ -449,6 +449,17 @@ class ObligationAuditorTests(unittest.TestCase):
 
 
 class RollingAndCompareRunnerTests(unittest.TestCase):
+    _SHARED_CACHE_TMP: tempfile.TemporaryDirectory[str] | None = None
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._SHARED_CACHE_TMP = tempfile.TemporaryDirectory(prefix="oasis7-ci-shared-replay-cache-")
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        if cls._SHARED_CACHE_TMP is not None:
+            cls._SHARED_CACHE_TMP.cleanup()
+            cls._SHARED_CACHE_TMP = None
     def test_extract_rolling_smoke_on_real_repo(self) -> None:
         rolling = extract_rolling_corpus(REPO_ROOT, count=5)
         self.assertEqual(rolling["corpus_schema_version"], 1)
@@ -646,8 +657,9 @@ elif mode == "bad_drop_host_docker":
                     "enable_rust_planner": False,
                 },
             )
-        with tempfile.TemporaryDirectory(prefix="oasis7-ci-sub3b-test-cache-") as cache_tmp:
-            c_root = Path(cache_tmp)
+        assert self._SHARED_CACHE_TMP is not None
+        if True:
+            c_root = Path(self._SHARED_CACHE_TMP.name)
             diff_res = run_live_plan_for_diff(
                 REPO_ROOT,
                 base_ref="HEAD~1",
@@ -664,6 +676,149 @@ elif mode == "bad_drop_host_docker":
             )
             self.assertTrue(roll_audit["all_samples_planned"])
             self.assertEqual(roll_audit["evaluated_count"], 3)
+
+
+
+    def test_frozen_semantic_baseline_selfcheck_decouples_from_v0_script(self) -> None:
+        from ci_replay import (
+            FROZEN_SEMANTIC_BASELINE_PATH,
+            load_frozen_semantic_baseline,
+            run_frozen_baseline_selfcheck,
+        )
+
+        corpus = _load_curated_corpus()
+        frozen_doc = load_frozen_semantic_baseline(FROZEN_SEMANTIC_BASELINE_PATH)
+        self.assertEqual(frozen_doc["schema_version"], 1)
+        self.assertEqual(frozen_doc["sealed_against_ci_version"], "1.0.0")
+
+        report = run_frozen_baseline_selfcheck(corpus)
+        self.assertEqual(report["total_samples"], 8)
+        self.assertEqual(report["passed_samples"], 7)
+        self.assertEqual(report["failed_samples"], 0)
+        self.assertEqual(report["incomplete_coverage_samples"], 1)
+        self.assertEqual(report["coverage_regressions"], 0)
+
+        # Simulate Wave 1d retirement where scripts/plan-rust-required-scope.py is physically absent.
+        with tempfile.TemporaryDirectory(prefix="oasis7-ci-no-v0-root-") as no_v0_tmp:
+            empty_root = Path(no_v0_tmp)
+            offline_report = run_v0_selfcheck(empty_root, corpus, real_planner=False)
+            self.assertEqual(offline_report["passed_samples"], 7)
+            self.assertEqual(offline_report["failed_samples"], 0)
+
+        cli_proc = subprocess.run(
+            [
+                sys.executable,
+                str(CI_REPLAY_DIR / "replay_runner.py"),
+                "replay-frozen-baseline",
+                "--corpus",
+                str(CURATED_CORPUS_PATH),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(cli_proc.returncode, 0, msg=cli_proc.stderr)
+        self.assertEqual(json.loads(cli_proc.stdout)["passed_samples"], 7)
+
+    def test_live_selection_projection_and_rust_v1_baseline_reconciliation(self) -> None:
+        import importlib.util
+        from ci_replay import (
+            build_live_plan_request_toml,
+            compare_selection_projection_shadow,
+            run_live_plan_for_diff,
+            run_rolling_shadow_plan_audit,
+        )
+
+        art_spec = importlib.util.spec_from_file_location(
+            "_ci_test_artifacts_proj_check",
+            REPO_ROOT / "scripts" / "ci-test-artifacts.py",
+        )
+        assert art_spec is not None and art_spec.loader is not None
+        art_mod = importlib.util.module_from_spec(art_spec)
+        art_spec.loader.exec_module(art_mod)
+
+        assert self._SHARED_CACHE_TMP is not None
+        if True:
+            c_root = Path(self._SHARED_CACHE_TMP.name)
+            fast_res = run_live_plan_for_diff(
+                REPO_ROOT,
+                base_ref="HEAD~1",
+                head_ref="HEAD",
+                policy_ref="HEAD~1",
+                profile="pr-fast",
+                include_selection_projection=True,
+                cache_root=c_root,
+            )
+            self.assertEqual(fast_res["returncode"], 0)
+            self.assertIn("selection_projection", fast_res)
+            rust_sel = fast_res["selection_projection"]["selection"]
+            gh_outs = fast_res["selection_projection"]["github_outputs"]
+            self.assertIn("ordinary_execution_contract", rust_sel)
+            self.assertIn("workspace_support_execution_contract", rust_sel)
+            self.assertIn("run_rust_architecture", gh_outs)
+            self.assertIn("ordinary_partitions", gh_outs)
+            self.assertIn("workspace_support_partitions", gh_outs)
+            art_mod.resolve_ordinary_execution_contract(rust_sel)
+
+            v0_equiv = dict(rust_sel)
+            shadow_cmp = compare_selection_projection_shadow(v0_equiv, rust_sel)
+            self.assertTrue(shadow_cmp["parity_passed"], msg=json.dumps(shadow_cmp))
+            degraded = dict(rust_sel, groups=[g for g in rust_sel["groups"] if g != "baseline"])
+            bad_cmp = compare_selection_projection_shadow(v0_equiv, degraded)
+            self.assertFalse(bad_cmp["parity_passed"])
+
+            full_res = run_live_plan_for_diff(
+                REPO_ROOT,
+                head_ref="HEAD",
+                policy_ref="HEAD",
+                profile="periodic-full",
+                include_selection_projection=True,
+                cache_root=c_root,
+            )
+            self.assertEqual(full_res["returncode"], 0)
+            full_sel = full_res["selection_projection"]["selection"]
+            self.assertEqual(full_sel["scope"], "explicit-full")
+            self.assertEqual(
+                full_sel["ordinary_partitions"],
+                ["runtime", "component-libs", "integrations-0", "integrations-1"],
+            )
+            self.assertTrue(full_sel["formal_shards"])
+            self.assertTrue(full_sel["command_center_package"])
+            art_mod.resolve_ordinary_execution_contract(full_sel)
+            self.assertIsNotNone(art_mod.fast_plan(full_sel))
+
+            wasm_req_toml = build_live_plan_request_toml(
+                REPO_ROOT,
+                policy_ref="HEAD",
+                changed_files=["crates/oasis7_viewer_codec/src/lib.rs"],
+                profile="pr-fast",
+                include_projection=True,
+            )
+            with tempfile.TemporaryDirectory(prefix="oasis7-ci-wasm-arch-") as wasm_tmp:
+                w_req = Path(wasm_tmp) / "req.toml"
+                w_sel = Path(wasm_tmp) / "selection.json"
+                w_req.write_text(wasm_req_toml, encoding="utf-8")
+                from ci_replay.live_shadow_plan import _resolve_frozen_binary
+                cand_bin = _resolve_frozen_binary(REPO_ROOT, cache_root=c_root, prefer_candidate_source=True)
+                w_proc = subprocess.run(
+                    [str(cand_bin), "plan", "--input", str(w_req), "--output-selection", str(w_sel), "--json"],
+                    capture_output=True, text=True, check=False,
+                )
+                self.assertEqual(w_proc.returncode, 0, w_proc.stderr)
+                w_plan = json.loads(w_sel.read_text(encoding="utf-8"))
+                self.assertTrue(w_plan["oasis7_required_wasm_packages"])
+                self.assertNotIn("build_policy", w_plan["architecture"])
+                self.assertNotIn("build_policy_version", w_plan["architecture"])
+
+            roll_rust = run_rolling_shadow_plan_audit(
+                REPO_ROOT,
+                count=3,
+                baseline_carrier="rust-cli-v1",
+                cache_root=c_root,
+            )
+            self.assertEqual(roll_rust["baseline_carrier"], "rust-cli-v1")
+            self.assertTrue(roll_rust["all_samples_planned"])
+            self.assertTrue(roll_rust["obligation_gate_passed"], msg=json.dumps(roll_rust["obligation_audit"]))
 
 
 if __name__ == "__main__":
