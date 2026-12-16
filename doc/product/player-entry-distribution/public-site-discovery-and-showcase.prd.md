@@ -107,6 +107,7 @@
 | [005](#req-site-discovery-005) | 世界观有吸引人的短导读及可返回路径，页面和分享摘要都保持小说身份与实际语言 | [回访与分享](public-site-discovery-and-showcase.design.md#editorial-return-path) | [编辑与分享](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-return-sharing) |
 | [006](#req-site-discovery-006) | 科技感来自可读的工业世界与信息层级，不依赖假遥测、动效或重资源；中宽、手机和降级入口同样成立 | [视觉语言](public-site-discovery-and-showcase.design.md#visual-language) | [视觉交付](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-visual-delivery) |
 
+<a id="site-cde5a650-baseline"></a>
 > **原六项（`REQ-SITE-DISCOVERY-001` 至 `006`）2026-10-15 共同实现与核对基线：** 统一依据 [固定实现 `cde5a650`](https://github.com/nil-studio/oasis7/tree/cde5a650e0aca7cb444b92699cbe5aff4e9ed17d/site)、[浏览器回归方法](../../../scripts/tests/site-discovery-browser.test.cjs)与[静态派生检查](../../../scripts/site-discovery-check.py)，完整验收与未覆盖项由[实施 PR #4697](https://github.com/nil-studio/oasis7/pull/4697)承接；核对环境为本地静态服务器与外部 Google Chrome，仅覆盖各功能 AC 的静态页面范围。
 
 <a id="req-site-discovery-001"></a>
@@ -119,8 +120,8 @@ Trace ID: O7-REQ-4544302c-40be-4aa3-a557-21fe6f475c19
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-SITE-ENTRY](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-entry)，含旧锚点与无脚本入口。
 - 实现状态：已实现待验证
-- 实现与验证依据：[固定实现](https://github.com/nil-studio/oasis7/tree/cde5a650e0aca7cb444b92699cbe5aff4e9ed17d/site)（同本节 `cde5a650` 共同回归、静态检查与 PR #4697 承接范围）。
-- 核对日期与基线：2026-10-15（同本节 `cde5a650` 静态实现基线、本地 Chrome 环境与本功能 AC 静态页面验收范围）。
+- 实现与验证依据：同[本节 `cde5a650` 共同实现基线](#site-cde5a650-baseline)。
+- 核对日期与基线：2026-10-15（同上基线、环境与本条 AC 静态验收范围）。
 - 剩余范围：陌生访客理解观察；当前页面变化不证明游戏可玩或线上更新。
 
 <a id="req-site-discovery-002"></a>
@@ -133,8 +134,8 @@ Trace ID: O7-REQ-4b01d2d4-ec3a-4dbb-90f8-fca0c4b0a822
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-SITE-EVIDENCE](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-evidence)，含来源校验、失效与竞态隔离。
 - 实现状态：已实现待验证
-- 实现与验证依据：[固定实现](https://github.com/nil-studio/oasis7/tree/cde5a650e0aca7cb444b92699cbe5aff4e9ed17d/site)（同本节 `cde5a650` 共同回归、静态检查与 PR #4697 承接范围）。
-- 核对日期与基线：2026-10-15（同本节 `cde5a650` 静态实现基线、本地 Chrome 环境与本功能 AC 静态页面验收范围）。
+- 实现与验证依据：同[本节 `cde5a650` 共同实现基线](#site-cde5a650-baseline)。
+- 核对日期与基线：2026-10-15（同上基线、环境与本条 AC 静态验收范围）。
 - 剩余范围：可公开真实运行材料的选择与来源核对；真实过程按固定来源版本展示受控 CLI 结果，不将其升级为 GUI、发行安装包或公共世界验收。
 
 <a id="req-site-discovery-003"></a>
@@ -147,8 +148,8 @@ Trace ID: O7-REQ-2c62937a-f257-4112-a04e-4044662d1b04
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-SITE-PUBLISHING](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-publishing)，含静态来源、排序、RSS 与撤回。
 - 实现状态：已实现待验证
-- 实现与验证依据：[固定实现](https://github.com/nil-studio/oasis7/tree/cde5a650e0aca7cb444b92699cbe5aff4e9ed17d/site)（同本节 `cde5a650` 共同回归、静态检查与 PR #4697 承接范围）。
-- 核对日期与基线：2026-10-15（同本节 `cde5a650` 静态实现基线、本地 Chrome 环境与本功能 AC 静态页面验收范围）。
+- 实现与验证依据：同[本节 `cde5a650` 共同实现基线](#site-cde5a650-baseline)。
+- 核对日期与基线：2026-10-15（同上基线、环境与本条 AC 静态验收范围）。
 - 剩余范围：可公开世界运行记录；本候选提供真实空列表及首篇双语站点开发说明，不承诺更新频率或留存。
 
 <a id="req-site-discovery-004"></a>
@@ -161,8 +162,8 @@ Trace ID: O7-REQ-d23033f5-0d4d-40b6-8745-1374374af0c3
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-SITE-DOWNLOAD](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-download)，消费现行下载与升级 authority。
 - 实现状态：已实现待验证
-- 实现与验证依据：[固定实现](https://github.com/nil-studio/oasis7/tree/cde5a650e0aca7cb444b92699cbe5aff4e9ed17d/site)（同本节 `cde5a650` 共同回归、静态检查与 PR #4697 承接范围）。
-- 核对日期与基线：2026-10-15（同本节 `cde5a650` 静态实现基线、本地 Chrome 环境与本功能 AC 静态页面验收范围）。
+- 实现与验证依据：同[本节 `cde5a650` 共同实现基线](#site-cde5a650-baseline)。
+- 核对日期与基线：2026-10-15（同上基线、环境与本条 AC 静态验收范围）。
 - 剩余范围：真人复述参与成本/安装限制；当前浏览器验证不代签发布资产、安装器或平台兼容性。
 
 <a id="req-site-discovery-005"></a>
@@ -175,8 +176,8 @@ Trace ID: O7-REQ-ee159d08-7998-44e2-bac5-930b7fa8a0ae
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-SITE-STORY](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-story)，复用阅读器恢复合同。
 - 实现状态：已实现待验证
-- 实现与验证依据：[固定实现](https://github.com/nil-studio/oasis7/tree/cde5a650e0aca7cb444b92699cbe5aff4e9ed17d/site)（同本节 `cde5a650` 共同回归、静态检查与 PR #4697 承接范围）。
-- 核对日期与基线：2026-10-15（同本节 `cde5a650` 静态实现基线、本地 Chrome 环境与本功能 AC 静态页面验收范围）。
+- 实现与验证依据：同[本节 `cde5a650` 共同实现基线](#site-cde5a650-baseline)。
+- 核对日期与基线：2026-10-15（同上基线、环境与本条 AC 静态验收范围）。
 - 剩余范围：更多正文内容与小说质量；中文 reader 不提供英文正文，不将具身叙事变成玩法承诺。
 
 <a id="req-site-discovery-006"></a>
@@ -189,8 +190,8 @@ Trace ID: O7-REQ-de38c7a9-3a48-418d-be60-2c527bc1e8eb
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-SITE-ACCESSIBILITY](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-accessibility)，含响应式、语言与降级验证。
 - 实现状态：已实现待验证
-- 实现与验证依据：[固定实现](https://github.com/nil-studio/oasis7/tree/cde5a650e0aca7cb444b92699cbe5aff4e9ed17d/site)（同本节 `cde5a650` 共同回归、静态检查与 PR #4697 承接范围）。
-- 核对日期与基线：2026-10-15（同本节 `cde5a650` 静态实现基线、本地 Chrome 环境与本功能 AC 静态页面验收范围）。
+- 实现与验证依据：同[本节 `cde5a650` 共同实现基线](#site-cde5a650-baseline)。
+- 核对日期与基线：2026-10-15（同上基线、环境与本条 AC 静态验收范围）。
 - 剩余范围：完整无障碍与性能测量；既有桌面/窄屏/键盘/无脚本与故障场景的实际结果只覆盖已记录范围。
 
 <a id="req-site-discovery-007"></a>
