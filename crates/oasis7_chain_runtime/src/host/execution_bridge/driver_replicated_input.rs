@@ -22,28 +22,37 @@ fn reserve_route_slot<T>(route: &mut Vec<T>, remaining: usize) -> Result<(), Str
     Ok(())
 }
 
-#[expect(
-    clippy::type_complexity,
-    reason = "Stable callback and channel topology remains explicit at this integration seam."
-)]
+type CommittedRoutes = (
+    Vec<(
+        RuntimeAction,
+        Option<oasis7_runtime::CommittedRecipeOrigin>,
+        Option<oasis7_runtime::GovernanceAuthorizationV1>,
+    )>,
+    Vec<(SimulatorAction, ActionSubmitter)>,
+    Option<Vec<ProviderBackedBootstrapAuthorityV1>>,
+    Vec<(
+        u64,
+        super::world_service_cleanup_v2::RegisteredServiceIntent,
+    )>,
+);
+
 pub(super) fn decode_committed_actions(
     context: &NodeExecutionCommitContext,
-) -> Result<
-    (
-        Vec<(
-            RuntimeAction,
-            Option<oasis7_runtime::CommittedRecipeOrigin>,
-            Option<oasis7_runtime::GovernanceAuthorizationV1>,
-        )>,
-        Vec<(SimulatorAction, ActionSubmitter)>,
-        Option<Vec<ProviderBackedBootstrapAuthorityV1>>,
-        Vec<(
-            u64,
-            super::world_service_cleanup_v2::RegisteredServiceIntent,
-        )>,
-    ),
-    String,
-> {
+) -> Result<CommittedRoutes, String> {
+    route_committed_actions::<true>(context).map(|(routes, _)| routes)
+}
+
+// Package validation must still decode later records after a forbidden mutation:
+// their decode errors take precedence over the caller's policy rejection.
+pub(super) fn has_simulator_or_bootstrap(
+    context: &NodeExecutionCommitContext,
+) -> Result<bool, String> {
+    route_committed_actions::<false>(context).map(|(_, mutation)| mutation)
+}
+
+fn route_committed_actions<const COLLECT: bool>(
+    context: &NodeExecutionCommitContext,
+) -> Result<(CommittedRoutes, bool), String> {
     validate_replicated_execution_input_actions(
         context.committed_actions.as_slice(),
         context.height,
@@ -57,6 +66,8 @@ pub(super) fn decode_committed_actions(
 
     let mut decoded_runtime_actions = Vec::new();
     let mut decoded_simulator_actions = Vec::new();
+    let mut saw_bootstrap = false;
+    let mut saw_simulator = false;
     let mut replicated_provider_backed_bootstrap = None;
     let mut service_intents = Vec::new();
     for (index, action) in context.committed_actions.iter().enumerate() {
@@ -73,17 +84,20 @@ pub(super) fn decode_committed_actions(
                     input.target_height, context.height
                 ));
             }
-            if replicated_provider_backed_bootstrap.is_some() {
+            if saw_bootstrap {
                 return Err(format!(
                     "execution driver received duplicate replicated ProviderBacked bootstrap inputs at height {}",
                     context.height
                 ));
             }
-            replicated_provider_backed_bootstrap = Some(
+            let bootstrap =
                 super::provider_bootstrap::decode_provider_backed_bootstrap_execution_input(
                     &input,
-                )?,
-            );
+                )?;
+            saw_bootstrap = true;
+            if COLLECT {
+                replicated_provider_backed_bootstrap = Some(bootstrap);
+            }
             continue;
         }
         match decode_consensus_action_payload_envelope(action.payload_cbor.as_slice()) {
@@ -98,6 +112,9 @@ pub(super) fn decode_committed_actions(
                 match envelope.body {
                     ConsensusActionPayloadBody::WorldCleanupV2 { request } => {
                         request.validate()?;
+                        if !COLLECT {
+                            continue;
+                        }
                         reserve_route_slot(&mut service_intents, remaining)?;
                         service_intents.push((
                             action.action_id,
@@ -107,6 +124,9 @@ pub(super) fn decode_committed_actions(
                         ));
                     }
                     ConsensusActionPayloadBody::WorldServiceIntent { request } => {
+                        if !COLLECT {
+                            continue;
+                        }
                         reserve_route_slot(&mut service_intents, remaining)?;
                         service_intents.push((
                             action.action_id,
@@ -120,6 +140,9 @@ pub(super) fn decode_committed_actions(
                             let request = serde_json::from_value(request).map_err(|error| {
                                 format!("invalid registered world-service intent: {error}")
                             })?;
+                            if !COLLECT {
+                                continue;
+                            }
                             reserve_route_slot(&mut service_intents, remaining)?;
                             service_intents.push((
                                 action.action_id,
@@ -128,6 +151,9 @@ pub(super) fn decode_committed_actions(
                                 ),
                             ));
                         } else {
+                            if !COLLECT {
+                                continue;
+                            }
                             let origin = envelope.gameplay_submission_origin.map(|submission| {
                                 oasis7_runtime::CommittedRecipeOrigin {
                                     submission,
@@ -149,6 +175,10 @@ pub(super) fn decode_committed_actions(
                         }
                     }
                     ConsensusActionPayloadBody::SimulatorAction { action, submitter } => {
+                        saw_simulator = true;
+                        if !COLLECT {
+                            continue;
+                        }
                         reserve_route_slot(&mut decoded_simulator_actions, remaining)?;
                         decoded_simulator_actions.push((action, submitter));
                     }
@@ -164,10 +194,13 @@ pub(super) fn decode_committed_actions(
     }
 
     Ok((
-        decoded_runtime_actions,
-        decoded_simulator_actions,
-        replicated_provider_backed_bootstrap,
-        service_intents,
+        (
+            decoded_runtime_actions,
+            decoded_simulator_actions,
+            replicated_provider_backed_bootstrap,
+            service_intents,
+        ),
+        saw_simulator || saw_bootstrap,
     ))
 }
 

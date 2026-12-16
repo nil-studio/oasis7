@@ -155,4 +155,29 @@ fn paid_simulator_catalog_matches_host_mixed_batch_and_retains_originals() {
     assert!(expected.next().is_none() && native.next().is_none() && service.next().is_none());
     drop(retained);
     assert_eq!(memory.used(), 0);
+
+    let ((runtime, simulator, bootstrap, intents), mutation) =
+        super::route_committed_actions::<false>(&context).unwrap();
+    assert!(mutation);
+    assert_eq!(
+        runtime.capacity() + simulator.capacity() + intents.capacity(),
+        0
+    );
+    assert!(bootstrap.is_none());
+
+    let mut probe = context;
+    probe
+        .committed_actions
+        .push(oasis7_node::NodeConsensusAction::from_payload(6, "transport", vec![0xff]).unwrap());
+    probe.action_root = compute_consensus_action_root(&probe.committed_actions).unwrap();
+    let error = super::decode_committed_actions(&probe).err().unwrap();
+    assert!(error.contains("action_id=6"), "{error}");
+    assert_eq!(
+        super::has_simulator_or_bootstrap(&probe).unwrap_err(),
+        error
+    );
+
+    probe.committed_actions = probe.committed_actions.drain(1..3).collect();
+    probe.action_root = compute_consensus_action_root(&probe.committed_actions).unwrap();
+    assert!(!super::has_simulator_or_bootstrap(&probe).unwrap());
 }
