@@ -4,9 +4,29 @@ use super::{ArtifactRole, FormalExecutionManifestV1};
 use serde::de::{Deserialize, Deserializer, Error, MapAccess, SeqAccess, Unexpected, Visitor};
 use std::fmt;
 
-pub(super) type ReceiptManifest = FormalExecutionManifestV1<Text, Policy, Roots>;
+// The release security policy has only booleans. Keep its original defaults.
+// For nested owners, finish the original typed decode and drop that field
+// before asking for the next one. Individual DTOs still allocate during decode.
+pub(super) type ReceiptManifest = FormalExecutionManifestV1<
+    Text,
+    Policy,
+    Roots,
+    Checked<super::FormalWorldIdentityV1>,
+    Checked<super::FormalHeadRefV1>,
+    Checked<oasis7_world_service::formal_result::FormalBusinessResultTreeV1>,
+    Checked<super::FormalQualifiedCommitProofV1>,
+    Checked<super::SignedNormalDurableSetTransitionV1>,
+>;
 
-#[derive(Default)]
+pub(super) struct Checked<T>(std::marker::PhantomData<fn() -> T>);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Checked<T> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        drop(T::deserialize(d)?);
+        Ok(Self(std::marker::PhantomData))
+    }
+}
+
 pub(super) struct Text;
 pub(super) struct Policy;
 pub(super) struct Roots;
@@ -69,6 +89,37 @@ mod tests {
     use super::*;
     use serde::de::DeserializeOwned;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn nested_owners_drop_before_the_next_field_even_on_late_error() {
+        use std::cell::Cell;
+        thread_local! { static LIVE: Cell<usize> = const { Cell::new(0) }; }
+        struct Owner(String);
+        impl<'de> Deserialize<'de> for Owner {
+            fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+                LIVE.with(|count| assert_eq!(count.get(), 0));
+                let text = String::deserialize(d)?;
+                LIVE.with(|count| count.set(1));
+                Ok(Self(text))
+            }
+        }
+        impl Drop for Owner {
+            fn drop(&mut self) {
+                assert_eq!(self.0, "ok");
+                LIVE.with(|count| assert_eq!(count.replace(0), 1));
+            }
+        }
+        type Pair = (Checked<Owner>, Option<Checked<Owner>>);
+        for second in [Some("ok"), None] {
+            let raw = serde_cbor::to_vec(&("ok", second)).unwrap();
+            let pair = serde_cbor::from_slice::<Pair>(&raw).unwrap();
+            assert_eq!(pair.1.is_some(), second.is_some());
+            LIVE.with(|count| assert_eq!(count.get(), 0));
+        }
+        let invalid = serde_cbor::to_vec(&("ok", false)).unwrap();
+        assert!(serde_cbor::from_slice::<Pair>(&invalid).is_err());
+        LIVE.with(|count| assert_eq!(count.get(), 0));
+    }
 
     fn compare<Owned: DeserializeOwned, Stream: DeserializeOwned>(raw: &[u8]) {
         let owned = serde_cbor::from_slice::<Owned>(raw).is_ok();

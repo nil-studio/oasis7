@@ -665,6 +665,7 @@ fn check_receipt_scratch(
         .position(|o| o.content_hash == reference)
         .unwrap();
     let raw = &mut package.objects[index].bytes;
+    formal_package::check_nested_receipt_fields(raw, original);
     let key = serde_cbor::to_vec(&"schema_version").unwrap();
     let start = raw.windows(key.len()).position(|w| w == key).unwrap();
     raw.insert(start, 0x7f);
