@@ -287,6 +287,22 @@ mod contract_regression_tests {
             value.version = version;
             compare(serde_cbor::to_vec(&value).unwrap());
         }
+        // The owned String visitor accepts UTF-8 bytes and chunked strings.
+        // Invalid UTF-8 remains a codec refusal even with a bad version.
+        for kind in [
+            &[0x41, b'x'][..],
+            &[0x43, 0xe3, 0x80, 0x80], // ideographic space
+            &[0x41, 0xff],
+            &[0x7f, 0x61, b' ', 0x61, b'x', 0xff],
+            &[0x5f, 0x41, b' ', 0x41, b'x', 0xff],
+        ] {
+            for version in [1, 2] {
+                let mut bytes = vec![0x84, version];
+                bytes.extend_from_slice(kind);
+                bytes.extend([2, 0x81, 1]);
+                compare(bytes);
+            }
+        }
         // Sequence-form structs and indefinite arrays are legacy inputs too.
         let mut seq = vec![0x84, 1, 0x61, b'x', 2, 0x9f, 1, 0xff];
         compare(seq.clone());

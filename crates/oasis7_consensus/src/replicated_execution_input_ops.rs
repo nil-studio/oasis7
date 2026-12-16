@@ -11,20 +11,22 @@ impl NodeReplicatedExecutionInputV1 {
             return Ok(Ok(None));
         };
         let input = owner.borrow();
-        Ok(
-            validate_fields(input.version, &input.kind, input.payload_cbor.is_empty())
-                .map(|()| Some(owner)),
+        Ok(validate_fields(
+            input.version,
+            input.kind.trim().is_empty(),
+            input.payload_cbor.is_empty(),
         )
+        .map(|()| Some(owner)))
     }
 }
 
-fn validate_fields(version: u8, kind: &str, empty: bool) -> Result<(), String> {
+fn validate_fields(version: u8, blank_kind: bool, empty: bool) -> Result<(), String> {
     if version != REPLICATED_EXECUTION_INPUT_VERSION {
         return Err(format!(
             "unsupported replicated execution input version {version}"
         ));
     }
-    if kind.trim().is_empty() {
+    if blank_kind {
         return Err("replicated execution input kind cannot be empty".into());
     }
     if empty {
@@ -38,10 +40,30 @@ fn validate_fields(version: u8, kind: &str, empty: bool) -> Result<(), String> {
 #[derive(Deserialize)]
 struct Metadata {
     version: u8,
-    kind: String,
+    #[serde(rename = "kind", deserialize_with = "kind_is_blank")]
+    blank_kind: bool,
     target_height: u64,
     #[serde(rename = "payload_cbor", deserialize_with = "payload_empty")]
     empty: bool,
+}
+
+// Match String's acceptance of UTF-8 text and byte strings. Defer blank
+// rejection until the whole envelope has decoded and version is checked.
+fn kind_is_blank<'de, D: serde::Deserializer<'de>>(decoder: D) -> Result<bool, D::Error> {
+    struct Kind;
+    impl<'de> serde::de::Visitor<'de> for Kind {
+        type Value = bool;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a UTF-8 string")
+        }
+        fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<bool, E> {
+            Ok(value.trim().is_empty())
+        }
+        fn visit_bytes<E: serde::de::Error>(self, value: &[u8]) -> Result<bool, E> {
+            self.visit_str(std::str::from_utf8(value).map_err(E::custom)?)
+        }
+    }
+    decoder.deserialize_string(Kind)
 }
 
 fn payload_empty<'de, D: serde::Deserializer<'de>>(decoder: D) -> Result<bool, D::Error> {
@@ -73,7 +95,7 @@ pub fn replicated_input_height(action: &NodeConsensusAction) -> Result<Option<u6
     let Ok(meta) = serde_cbor::from_slice::<Metadata>(&action.payload_cbor) else {
         return Ok(None);
     };
-    validate_fields(meta.version, &meta.kind, meta.empty)?;
+    validate_fields(meta.version, meta.blank_kind, meta.empty)?;
     Ok(Some(meta.target_height))
 }
 
