@@ -627,7 +627,7 @@ fn serial_segment_native_checks_late_digest_before_first_dispatch() {
         let b = call(memory, Guest::Good, 2048);
         let (first, _) = bound_record(record(memory, file, &a), &a.prepare(memory));
         let (second, _) = bound_record(record(memory, file, &b), &b.prepare(memory));
-        for case in ["late", "descriptor", "unbound"] {
+        for case in ["late", "descriptor", "unbound", "matching"] {
             let stop = AtomicBool::new(false);
             let mut io = quota();
             let mut ctx =
@@ -656,24 +656,33 @@ fn serial_segment_native_checks_late_digest_before_first_dispatch() {
                     .unwrap();
                 records[1].delivery.request_sha256[0] ^= 1;
             }
+            // A valid pair must reach dispatch. Fail the independent worker
+            // limit check there before it can execute the fixture.
+            native.limits.max_output_bytes = 0;
             let attempt = native.compare_segment(
                 &mut ledger,
                 calls.into_iter(),
                 &records,
                 ReplayChecks::NativeSegment,
             );
-            assert_eq!(attempt.last_index, None);
-            assert!(attempt.delivery_audit.is_none() && attempt.failure_audit.is_none());
-            if case == "unbound" {
-                assert!(matches!(
-                    attempt.settlement,
-                    Err(PaidRuleBudgetError::Logical(PortError::Refused))
-                ));
+            if case == "matching" {
+                assert_eq!(attempt.last_index, Some(0));
+                assert!(attempt.delivery_audit.is_none() && attempt.failure_audit.is_some());
+                assert!(attempt.settlement.is_err());
             } else {
-                assert!(matches!(
-                    attempt.settlement,
-                    Err(PaidRuleBudgetError::Logical(PortError::InvalidData))
-                ));
+                assert_eq!(attempt.last_index, None);
+                assert!(attempt.delivery_audit.is_none() && attempt.failure_audit.is_none());
+                if case == "unbound" {
+                    assert!(matches!(
+                        attempt.settlement,
+                        Err(PaidRuleBudgetError::Logical(PortError::Refused))
+                    ));
+                } else {
+                    assert!(matches!(
+                        attempt.settlement,
+                        Err(PaidRuleBudgetError::Logical(PortError::InvalidData))
+                    ));
+                }
             }
             assert_eq!(ledger.used(), first.logical);
             assert_eq!(ledger.reserved_live_peak(), peak);
