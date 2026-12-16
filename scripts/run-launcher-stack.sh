@@ -461,7 +461,7 @@ fi
 
 if [[ "$ENABLE_LLM" != "1" ]]; then
   echo "error: ./scripts/run-launcher-stack.sh now wraps oasis7_game_launcher, which requires active LLM access" >&2
-  echo "hint: use env -u RUSTC_WRAPPER cargo run -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host --bin oasis7_viewer_live -- llm_bootstrap --allow-debug-scenario --no-llm ... only for direct observer/debug diagnostics" >&2
+  echo "hint: use env -u RUSTC_WRAPPER cargo run -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host --bin oasis7_local_server -- --profile=viewer llm_bootstrap --allow-debug-scenario --no-llm ... only for direct observer/debug diagnostics" >&2
   exit 1
 fi
 
@@ -785,7 +785,7 @@ wait_for_tcp_listener_ready() {
 }
 
 tail_logs_on_error() {
-  echo "--- oasis7_viewer_live.log (tail) ---" >&2
+  echo "--- oasis7_local_server.log (tail) ---" >&2
   tail -n 80 "$WORLD_LOG" >&2 || true
   if [[ -s "$WEB_LOG" ]]; then
     echo "--- web_viewer.log (tail) ---" >&2
@@ -939,7 +939,7 @@ else
   RESOLVED_VIEWER_STATIC_DIR=$(resolve_viewer_static_dir_for_web_closure "$ROOT_DIR" "$VIEWER_STATIC_DIR" "$OUTPUT_DIR")
 fi
 
-WORLD_LOG="$OUTPUT_DIR/oasis7_viewer_live.log"
+WORLD_LOG="$OUTPUT_DIR/oasis7_local_server.log"
 WEB_LOG="$OUTPUT_DIR/web_viewer.log"
 LLM_PROVIDER_PROBE_JSON="$OUTPUT_DIR/oasis7_llm_provider_probe.json"
 LLM_PROVIDER_PROBE_LOG="$OUTPUT_DIR/oasis7_llm_provider_probe.log"
@@ -1137,7 +1137,7 @@ else
   SOURCE_MODE_TARGET_DIR="$(resolve_source_mode_target_dir)"
   SOURCE_MODE_PROBE_BIN="$SOURCE_MODE_TARGET_DIR/oasis7_llm_provider_probe"
   SOURCE_MODE_LAUNCHER_BIN="$SOURCE_MODE_TARGET_DIR/oasis7_game_launcher"
-  SOURCE_MODE_VIEWER_LIVE_BIN="$SOURCE_MODE_TARGET_DIR/oasis7_viewer_live"
+  SOURCE_MODE_LOCAL_SERVER_BIN="$SOURCE_MODE_TARGET_DIR/oasis7_local_server"
   SOURCE_MODE_CHAIN_RUNTIME_BIN="$SOURCE_MODE_TARGET_DIR/oasis7_chain_runtime"
   SOURCE_BUILD_ARGS=(
     build
@@ -1149,7 +1149,7 @@ else
     --bin
     oasis7_game_launcher
     --bin
-    oasis7_viewer_live
+    oasis7_local_server
   )
   if [[ "$CHAIN_ENABLED" == "1" ]]; then
     SOURCE_BUILD_ARGS+=(-p oasis7_chain_runtime --bin oasis7_chain_runtime)
@@ -1164,7 +1164,7 @@ else
   fi
   [[ -x "$SOURCE_MODE_PROBE_BIN" ]] || { echo "error: built probe binary missing: $SOURCE_MODE_PROBE_BIN" >&2; exit 1; }
   [[ -x "$SOURCE_MODE_LAUNCHER_BIN" ]] || { echo "error: built launcher binary missing: $SOURCE_MODE_LAUNCHER_BIN" >&2; exit 1; }
-  [[ -x "$SOURCE_MODE_VIEWER_LIVE_BIN" ]] || { echo "error: built viewer live binary missing: $SOURCE_MODE_VIEWER_LIVE_BIN" >&2; exit 1; }
+  [[ -x "$SOURCE_MODE_LOCAL_SERVER_BIN" ]] || { echo "error: built viewer live binary missing: $SOURCE_MODE_LOCAL_SERVER_BIN" >&2; exit 1; }
   if [[ "$CHAIN_ENABLED" == "1" ]]; then
     [[ -x "$SOURCE_MODE_CHAIN_RUNTIME_BIN" ]] || { echo "error: built chain runtime binary missing: $SOURCE_MODE_CHAIN_RUNTIME_BIN" >&2; exit 1; }
   fi
@@ -1180,7 +1180,7 @@ else
   launch_source() {
     cd "$ROOT_DIR"
     env "${LAUNCHER_ENV_DEFAULTS[@]}" \
-    OASIS7_VIEWER_LIVE_BIN="$SOURCE_MODE_VIEWER_LIVE_BIN" \
+    OASIS7_LOCAL_SERVER_BIN="$SOURCE_MODE_LOCAL_SERVER_BIN" \
     OASIS7_CHAIN_RUNTIME_BIN="$SOURCE_MODE_CHAIN_RUNTIME_BIN" \
     "$SOURCE_MODE_LAUNCHER_BIN" "${WORLD_ARGS[@]}" >"$WORLD_LOG" 2>&1
   }

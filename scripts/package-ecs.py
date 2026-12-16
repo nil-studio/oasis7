@@ -21,7 +21,7 @@ PACKAGES = {
     "local_server": "oasis7_chain_runtime",
     "game_client": "oasis7_game_client",
 }
-CORE = tuple(name for name in PACKAGES if name != "local_server")
+CORE = tuple(PACKAGES)
 ALL = (*PACKAGES, "web", "skills")
 PRESETS = {"ecs": (*CORE, "web", "skills"), "ecs-lite": CORE, "ecs-hosted": CORE, "full": ALL}
 BINS = tuple("oasis7_" + name for name in CORE)

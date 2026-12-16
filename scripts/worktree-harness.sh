@@ -491,7 +491,7 @@ case "$action" in
     [[ "$SMOKE_TIMEOUT" =~ ^[0-9]+$ ]] || { echo "error: --smoke-timeout must be a non-negative integer" >&2; exit 2; }
     if [[ "$ENABLE_LLM" != "1" ]]; then
       echo "error: worktree harness now boots through ./scripts/run-launcher-stack.sh and oasis7_game_launcher, both of which require active LLM access" >&2
-      echo "hint: use direct oasis7_viewer_live --no-llm only for observer/debug diagnostics outside the launcher stack" >&2
+      echo "hint: use direct oasis7_local_server --profile=viewer --no-llm only for observer/debug diagnostics outside the launcher stack" >&2
       exit 2
     fi
 

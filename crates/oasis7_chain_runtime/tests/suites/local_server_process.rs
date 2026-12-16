@@ -202,7 +202,7 @@ fn local_world_is_exclusive_readable_and_resumes_after_parent_exit() {
         )
         .expect("read-only execution observer does not acquire the writer guard");
         drop(observer);
-        let (mut legacy, _) = start_legacy(&world);
+        let (mut legacy, _) = start_diagnostic(&world);
         assert_eq!(
             wait_exit(&mut legacy.0, PROCESS_START_TIMEOUT).code(),
             Some(75)
@@ -214,8 +214,8 @@ fn local_world_is_exclusive_readable_and_resumes_after_parent_exit() {
     orderly_stop(process);
     #[cfg(any(feature = "legacy-viewer-host", feature = "test_tier_required"))]
     {
-        let (legacy, address) = start_legacy(&world);
-        let original = legacy_hello(&address, &legacy);
+        let (legacy, address) = start_diagnostic(&world);
+        let original = diagnostic_hello(&address, &legacy);
         let mut rejected = Running(
             local_command(&world, &key)
                 .stdin(Stdio::null())
@@ -228,10 +228,10 @@ fn local_world_is_exclusive_readable_and_resumes_after_parent_exit() {
             wait_exit(&mut rejected.0, PROCESS_START_TIMEOUT).code(),
             Some(75)
         );
-        assert_eq!(legacy_hello(&address, &legacy), original);
+        assert_eq!(diagnostic_hello(&address, &legacy), original);
         drop(legacy); // Kill/wait exercises recovery of the real process-owned guard.
-        let (again, address) = start_legacy(&world);
-        assert_eq!(legacy_hello(&address, &again), original);
+        let (again, address) = start_diagnostic(&world);
+        assert_eq!(diagnostic_hello(&address, &again), original);
         drop(again);
     }
     let (resumed, after) = spawn(&world, &key);
@@ -243,13 +243,13 @@ fn local_world_is_exclusive_readable_and_resumes_after_parent_exit() {
 }
 
 #[cfg(any(feature = "legacy-viewer-host", feature = "test_tier_required"))]
-fn start_legacy(root: &Path) -> (Running, String) {
+fn start_diagnostic(root: &Path) -> (Running, String) {
     let reservation = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = reservation.local_addr().unwrap().to_string();
     drop(reservation);
     let process = Running(
-        Command::new(env!("CARGO_BIN_EXE_oasis7_viewer_live"))
-            .args(["--generated-world-dir"])
+        Command::new(env!("CARGO_BIN_EXE_oasis7_local_server"))
+            .args(["--profile=viewer", "--generated-world-dir"])
             .arg(root)
             .args([
                 "--bind",
@@ -268,7 +268,7 @@ fn start_legacy(root: &Path) -> (Running, String) {
     (process, address)
 }
 #[cfg(any(feature = "legacy-viewer-host", feature = "test_tier_required"))]
-fn legacy_hello(address: &str, _holder: &Running) -> Value {
+fn diagnostic_hello(address: &str, _holder: &Running) -> Value {
     use std::io::Write;
     let deadline = std::time::Instant::now() + PROCESS_START_TIMEOUT;
     let mut stream = loop {

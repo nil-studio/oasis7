@@ -185,7 +185,7 @@ run_strong_auth_contract_checks() {
   require_strong_auth_text 'snapshot' 'failure DOM snapshot diagnostics'
   require_strong_auth_text 'session info --json' 'failure browser session diagnostics'
   require_strong_auth_text 'tab list --json' 'failure browser tab diagnostics'
-  require_strong_auth_text 'runtime/oasis7_viewer_live.log' 'runtime authoritative hosted URL source'
+  require_strong_auth_text 'runtime/oasis7_local_server.log' 'runtime authoritative hosted URL source'
   require_strong_auth_text 'hosted_access' 'hosted access URL requirement'
   require_strong_auth_text 'authoritative hosted URL' 'fail-closed hosted URL diagnostic'
   require_strong_auth_text 'no-proxy-server' 'loopback headed browser no-proxy default'
@@ -1093,7 +1093,7 @@ JSON
 fi
 printf '%s\n' '- URL: http://127.0.0.1:9'
 printf '%s\n' '- URL: http://127.0.0.1:9/?render_mode=viewer&ws=ws%3A%2F%2F127.0.0.1%3A11&hosted_access=fixture-authority' \
-  >"$output_dir/oasis7_viewer_live.log"
+  >"$output_dir/oasis7_local_server.log"
 sleep 5
 EOF
   mkdir -p "$sandbox/.tmp/wasm-build-suite/local-test-provider" "$sandbox/fake-target"
@@ -1259,7 +1259,7 @@ assert set(provenance["binaries"]) == {
     "oasis7_chain_runtime",
     "oasis7_game_launcher",
     "oasis7_llm_provider_probe",
-    "oasis7_viewer_live",
+    "oasis7_local_server",
 }
 for entry in provenance["binaries"].values():
     assert len(entry["sha256"]) == 64

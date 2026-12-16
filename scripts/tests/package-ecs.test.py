@@ -902,8 +902,8 @@ class PackageTests(unittest.TestCase):
     def test_selection_matrix_and_preview_requirements(self):
         defaults = {"package_profile": "ecs", "publish_preview": False, "canonical_only_web": False}
         for profile, names in (
-            ("ecs", "chain_runtime,game_launcher,viewer_live,game_client,web,skills"),
-            ("ecs-lite", "chain_runtime,game_launcher,viewer_live,game_client"),
+            ("ecs", "chain_runtime,game_launcher,viewer_live,local_server,game_client,web,skills"),
+            ("ecs-lite", "chain_runtime,game_launcher,viewer_live,local_server,game_client"),
             ("full", "chain_runtime,game_launcher,viewer_live,local_server,game_client,web,skills"),
         ):
             plan = ecs.dispatch_plan(dict(defaults, package_profile=profile, include_web=False))
@@ -949,7 +949,7 @@ class PackageTests(unittest.TestCase):
         inputs = dict(package_profile="ecs-hosted", include_local_server=True,
                       include_web=True, publish_preview=False, canonical_only_web=False)
         plan = ecs.dispatch_plan(inputs)
-        self.assertEqual(plan, dict(components="chain_runtime,game_launcher,viewer_live,game_client",
+        self.assertEqual(plan, dict(components="chain_runtime,game_launcher,viewer_live,local_server,game_client",
                                     native=True, web=False, smoke=True, preview=False, standard_programs=False))
         with self.assertRaisesRegex(ValueError, "Preview requires"):
             ecs.dispatch_plan(dict(inputs, publish_preview=True))

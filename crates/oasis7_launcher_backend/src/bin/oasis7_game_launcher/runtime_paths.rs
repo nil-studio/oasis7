@@ -2,14 +2,6 @@ use super::*;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-pub(super) fn resolve_oasis7_viewer_live_binary() -> Result<PathBuf, String> {
-    resolve_binary_from_env_or_path(
-        OASIS7_VIEWER_LIVE_BIN_ENV,
-        "oasis7_viewer_live",
-        "failed to locate `oasis7_viewer_live` binary; build it first or set",
-    )
-}
-
 pub(super) fn resolve_oasis7_chain_runtime_binary() -> Result<PathBuf, String> {
     resolve_binary_from_env_or_path(
         OASIS7_CHAIN_RUNTIME_BIN_ENV,

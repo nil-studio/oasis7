@@ -817,7 +817,7 @@ pub(super) fn print_help() {
         "Usage: oasis7_game_launcher [options]\n\n\
 Start player stack with one command:\n\
 - provisioned local world: start oasis7_local_server and its authenticated browser bridge\n\
-- hosted, external and diagnostic deployments retain their configured transport\n\
+- hosted, external and diagnostic deployments use the oasis7_local_server Viewer profile\n\
 - start built-in static web server\n\
 - print URL and optionally open browser\n\n\
 Options:\n\
@@ -835,7 +835,7 @@ Options:\n\
   --viewer-host <host>         web viewer host (default: {DEFAULT_VIEWER_HOST})\n\
   --viewer-port <port>         web viewer port (default: {DEFAULT_VIEWER_PORT})\n\
   --viewer-static-dir <path>   prebuilt web asset dir (default: {DEFAULT_VIEWER_STATIC_DIR})\n\
-  --chain-enable               enable a launcher-managed writer for local worlds\n\
+  --chain-enable               enable the chain writer for an explicit operator profile\n\
   --chain-disable              disable oasis7_chain_runtime\n\
   --chain-execution-world-dir <path> shared local writer/observer checkpoint root\n\
   --chain-status-bind <addr>   oasis7_chain_runtime status bind (default: {DEFAULT_CHAIN_STATUS_BIND})\n\
@@ -919,7 +919,6 @@ Options:\n\
   --no-open-browser            do not auto open browser\n\
   -h, --help                   show help\n\n\
 Env:\n\
-  OASIS7_VIEWER_LIVE_BIN              explicit hosted or diagnostic Viewer binary\n\
   OASIS7_CHAIN_RUNTIME_BIN            explicit path of oasis7_chain_runtime binary\n\
   OASIS7_GAME_STATIC_DIR              override default viewer static dir when --viewer-static-dir is omitted",
         slot_duration_ms = pos_defaults.slot_duration_ms,

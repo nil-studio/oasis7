@@ -404,7 +404,7 @@ build_test_tier_binaries() {
     --locked
     --bin oasis7_llm_provider_probe
     --bin oasis7_game_launcher
-    --bin oasis7_viewer_live
+    --bin oasis7_local_server
   )
   if (( FULL_GAMEPLAY == 1 || HOSTED_LOCAL_MOCK == 1 )); then
     build_args+=(-p oasis7_chain_runtime --bin oasis7_chain_runtime)
@@ -425,7 +425,7 @@ build_test_tier_binaries() {
   local -a required_binaries=(
     oasis7_llm_provider_probe
     oasis7_game_launcher
-    oasis7_viewer_live
+    oasis7_local_server
   )
   if (( FULL_GAMEPLAY == 1 || HOSTED_LOCAL_MOCK == 1 )); then
     required_binaries+=(oasis7_chain_runtime)
@@ -520,7 +520,7 @@ PY
 }
 
 read_authoritative_hosted_url() {
-  local runtime_log="$OUT_DIR/runtime/oasis7_viewer_live.log"
+  local runtime_log="$OUT_DIR/runtime/oasis7_local_server.log"
   python3 - "$runtime_log" <<'PY'
 import pathlib
 import re
@@ -558,7 +558,7 @@ wait_for_authoritative_hosted_url() {
     fi
     sleep 1
   done
-  echo "error: authoritative hosted URL with hosted_access was not published under $OUT_DIR/runtime/oasis7_viewer_live.log" >&2
+  echo "error: authoritative hosted URL with hosted_access was not published under $OUT_DIR/runtime/oasis7_local_server.log" >&2
   return 1
 }
 
