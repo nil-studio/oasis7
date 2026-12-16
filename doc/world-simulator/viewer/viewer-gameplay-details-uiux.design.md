@@ -161,11 +161,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 #### 具体稿字段与状态映射
 
-- 表示：`normal_frame`。
-  - [具体frame](assets/ui-ux/full-function/gameplay/frames/claim-ready.svg)；区域：named visible cards: 目标 Agent / 认领前核对。
-  - 已画状态：可提交 · 示例数据。
-  - 区域「目标 Agent」：候选 A ▾；位置 120, 0, 40 cm；Body / frame：已发布类型；专长：以 canonical 路线理由为准
-  - 区域「认领前核对」：Slot 1 · Owned / cap 0 / 1；Eligible 20 OC · Upfront 14 OC；Activation fee 4 OC · Bond 8 OC；Upkeep 2 OC / epoch · 首期已计入 Upfront；数字为设计示例，不是运行时事实
+- 表示：`normal_frame`；共用 [R-GAME-04](#r-game-04) 的 [claim-ready.svg](assets/ui-ux/full-function/gameplay/frames/claim-ready.svg) 画面上下文，本条聚焦区域「目标 Agent」选择器与原会话边界（切换候选不替换未知原绑定/会话 Agent）。
 
 <a id="r-game-06"></a>
 ### R-GAME-06 扩张分支取舍
@@ -190,10 +186,9 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 #### 具体稿字段与状态映射
 
 - 表示：`normal_frame`。
-  - [具体frame](assets/ui-ux/full-function/gameplay/frames/attraction-agency-unknown.svg)；区域：named visible cards: 吸引力证明 · unverified / 玩家能动性。
+  - [具体frame](assets/ui-ux/full-function/gameplay/frames/attraction-agency-unknown.svg)；区域：named visible cards: 吸引力证明 · unverified / 玩家能动性（本条映射首卡，次卡见 [R-GAME-08](#r-game-08)）。
   - 已画状态：证据未验证，不编造玩家影响。
   - 区域「吸引力证明 · unverified」：What I caused：等待玩家导致的世界变化；New option：等待新选择；Why continue：等待下一分支；Waiting cost：等待 / 未验证；Recovery：等待恢复路径
-  - 区域「玩家能动性」：Interrupt：未验证；Reprioritize：未验证；Correction：等待替代意图；Handoff：等待新旧意图交接；此读面不新增打断或纠偏按钮。
 
 <a id="r-game-08"></a>
 ### R-GAME-08 间接能动性动词
@@ -203,10 +198,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 #### 具体稿字段与状态映射
 
-- 表示：`normal_frame`。
-  - [具体frame](assets/ui-ux/full-function/gameplay/frames/attraction-agency-unknown.svg)；区域：named visible cards: 吸引力证明 · unverified / 玩家能动性。
-  - 已画状态：证据未验证，不编造玩家影响。
-  - 区域「吸引力证明 · unverified」：What I caused：等待玩家导致的世界变化；New option：等待新选择；Why continue：等待下一分支；Waiting cost：等待 / 未验证；Recovery：等待恢复路径
+- 表示：`normal_frame`；共用 [R-GAME-07](#r-game-07) 的 [attraction-agency-unknown.svg](assets/ui-ux/full-function/gameplay/frames/attraction-agency-unknown.svg) 画面上下文。
   - 区域「玩家能动性」：Interrupt：未验证；Reprioritize：未验证；Correction：等待替代意图；Handoff：等待新旧意图交接；此读面不新增打断或纠偏按钮。
 
 <a id="r-game-09"></a>
@@ -218,10 +210,9 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 #### 具体稿字段与状态映射
 
 - 表示：`normal_frame`。
-  - [具体frame](assets/ui-ux/full-function/gameplay/frames/firstwin-continuation.svg)；区域：named visible cards: 首胜与反刷 / 成熟世界承接。
+  - [具体frame](assets/ui-ux/full-function/gameplay/frames/firstwin-continuation.svg)；区域：named visible cards: 首胜与反刷 / 成熟世界承接（本条映射首卡，次卡见 [R-GAME-10](#r-game-10)）。
   - 已画状态：证据等待 / 成熟世界承接。
   - 区域「首胜与反刷」：First win goal：待发布；Player action：待提交；World change：待回执；Anti-grind leverage：待验证；Leverage verdict：未发布
-  - 区域「成熟世界承接」：Dependency status：未验证；Recovery path：等待运行时指引；Share replay snippet：等待可复盘片段；Summary：等待成熟世界承接证据；修复 / 重建 / 转向比较仍需独立读取。
 
 <a id="r-game-10"></a>
 ### R-GAME-10 成熟世界承接
@@ -231,10 +222,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 #### 具体稿字段与状态映射
 
-- 表示：`normal_frame`。
-  - [具体frame](assets/ui-ux/full-function/gameplay/frames/firstwin-continuation.svg)；区域：named visible cards: 首胜与反刷 / 成熟世界承接。
-  - 已画状态：证据等待 / 成熟世界承接。
-  - 区域「首胜与反刷」：First win goal：待发布；Player action：待提交；World change：待回执；Anti-grind leverage：待验证；Leverage verdict：未发布
+- 表示：`normal_frame`；共用 [R-GAME-09](#r-game-09) 的 [firstwin-continuation.svg](assets/ui-ux/full-function/gameplay/frames/firstwin-continuation.svg) 画面上下文。
   - 区域「成熟世界承接」：Dependency status：未验证；Recovery path：等待运行时指引；Share replay snippet：等待可复盘片段；Summary：等待成熟世界承接证据；修复 / 重建 / 转向比较仍需独立读取。
 
 <a id="r-game-11"></a>
@@ -246,11 +234,9 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 #### 具体稿字段与状态映射
 
 - 表示：`normal_frame`。
-  - [具体frame](assets/ui-ux/full-function/gameplay/frames/goal-execution-blocked.svg)；区域：named visible cards: 已接受意图 / 目标执行状态 / 当前目标与下一步。
+  - [具体frame](assets/ui-ux/full-function/gameplay/frames/goal-execution-blocked.svg)；区域：named visible cards: 已接受意图 / 目标执行状态 / 当前目标与下一步（本条映射第 1 卡，其余两卡分属 [R-GAME-12](#r-game-12)、[R-GAME-13](#r-game-13)）。
   - 已画状态：Accepted → Executing → Blocked。
   - 区域「已接受意图」：Scope：已发布范围；Target：示例 Agent A；Summary / detail：以原意图为准；Resume anchor：未发布
-  - 区域「目标执行状态」：当前：Blocked；其他分支：Completed / Rejected；Cause label：已发布原因；Cause detail：等待资源条件，不重写目标
-  - 区域「当前目标与下一步」：Objective：恢复当前产线；Progress：n/a（未知不是 0%）；Blocker / supplemental detail：已发布说明；Next step：等待下一次运行时指引；Branch hint / agent-location counts：未发布
 
 <a id="r-game-12"></a>
 ### R-GAME-12 执行状态机与原因
@@ -260,12 +246,8 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 #### 具体稿字段与状态映射
 
-- 表示：`normal_frame`。
-  - [具体frame](assets/ui-ux/full-function/gameplay/frames/goal-execution-blocked.svg)；区域：named visible cards: 已接受意图 / 目标执行状态 / 当前目标与下一步。
-  - 已画状态：Accepted → Executing → Blocked。
-  - 区域「已接受意图」：Scope：已发布范围；Target：示例 Agent A；Summary / detail：以原意图为准；Resume anchor：未发布
+- 表示：`normal_frame`；共用 [R-GAME-11](#r-game-11) 的 [goal-execution-blocked.svg](assets/ui-ux/full-function/gameplay/frames/goal-execution-blocked.svg) 画面上下文。
   - 区域「目标执行状态」：当前：Blocked；其他分支：Completed / Rejected；Cause label：已发布原因；Cause detail：等待资源条件，不重写目标
-  - 区域「当前目标与下一步」：Objective：恢复当前产线；Progress：n/a（未知不是 0%）；Blocker / supplemental detail：已发布说明；Next step：等待下一次运行时指引；Branch hint / agent-location counts：未发布
 
 <a id="r-game-13"></a>
 ### R-GAME-13 当前目标、进度、阻塞与下一步
@@ -275,11 +257,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 #### 具体稿字段与状态映射
 
-- 表示：`normal_frame`。
-  - [具体frame](assets/ui-ux/full-function/gameplay/frames/goal-execution-blocked.svg)；区域：named visible cards: 已接受意图 / 目标执行状态 / 当前目标与下一步。
-  - 已画状态：Accepted → Executing → Blocked。
-  - 区域「已接受意图」：Scope：已发布范围；Target：示例 Agent A；Summary / detail：以原意图为准；Resume anchor：未发布
-  - 区域「目标执行状态」：当前：Blocked；其他分支：Completed / Rejected；Cause label：已发布原因；Cause detail：等待资源条件，不重写目标
+- 表示：`normal_frame`；共用 [R-GAME-11](#r-game-11) 的 [goal-execution-blocked.svg](assets/ui-ux/full-function/gameplay/frames/goal-execution-blocked.svg) 画面上下文。
   - 区域「当前目标与下一步」：Objective：恢复当前产线；Progress：n/a（未知不是 0%）；Blocker / supplemental detail：已发布说明；Next step：等待下一次运行时指引；Branch hint / agent-location counts：未发布
 
 <a id="r-game-14"></a>
@@ -549,21 +527,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 #### 具体稿字段与状态映射
 
-- 表示：`normal_frame`。
-  - [具体frame](assets/ui-ux/full-function/gameplay/frames/build-blocked.svg)；区域：named visible cards: 动作身份 / 阻塞与下一步。
-  - 已画状态：受阻 · 正式动作示例。
-  - 区域「动作身份」：build_factory_smelter_mk1；作用对象：示例 Agent A；executeKind：gameplay_action
-  - 区域「阻塞与下一步」：材料条件尚未满足；按当前已发布 blocker 查看物料来源；不得从未知库存推断可建造；数量与用电若未发布则显示未发布。
-- 表示：`normal_frame`。
-  - [具体frame](assets/ui-ux/full-function/gameplay/frames/build-pending.svg)；区域：named visible cards: 原操作 / 等待权威结果。
-  - 已画状态：pending · 非建造成功。
-  - 区域「原操作」：build_factory_smelter_mk1；请求对象：Agent A；当前观察对象：Agent B；结果仍归原操作与 Agent A
-  - 区域「等待权威结果」：反馈：sent / accepted；工厂创建尚未得到 committed 证据；保留操作身份，禁止重复点击。
-- 表示：`normal_frame`。
-  - [具体frame](assets/ui-ux/full-function/gameplay/frames/actions-unpublished.svg)；区域：named visible cards: 当前快照 / 可恢复路径。
-  - 已画状态：未知，不是无事可做。
-  - 区域「当前快照」：available_actions：未发布；下一步提示：未发布；不要合成建造、转账、释放或重试动作。
-  - 区域「可恢复路径」：保留 World / Targets / Command 导航；快照刷新仅在现有能力允许时提供；动态动作列表不是固定有限功能目录。
+- 表示：`normal_frame`；与 [R-ACTION-01](#r-action-01) 共用 [build-blocked.svg](assets/ui-ux/full-function/gameplay/frames/build-blocked.svg)、[build-pending.svg](assets/ui-ux/full-function/gameplay/frames/build-pending.svg) 与 [actions-unpublished.svg](assets/ui-ux/full-function/gameplay/frames/actions-unpublished.svg) 三帧上下文，本条聚焦列表曝光与控件可见性门禁（仅已发布可执行动作渲染真实控件，`available_actions` 未发布时不合成动作目录）。
 
 <a id="r-game-26"></a>
 ### R-GAME-26 Gameplay Details 按需展开
