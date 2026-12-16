@@ -164,12 +164,24 @@ fn serve_recovered<C: FnMut() -> bool>(
     )
     .unwrap();
     let baseline = ctx.memory_budget().used();
+    let mut live = Vec::new();
     for index in 0..requests {
         endpoint.serve_next(work, limits, ctx).unwrap();
         // Only historical reads must release all per-request reservations.
         if index < stable {
             assert_eq!(ctx.memory_budget().used(), baseline);
         }
+        if !first && let Some(cut) = owner.paged_writer_cut(ctx) {
+            live.push(cut);
+        }
+    }
+    if !live.is_empty() {
+        assert_eq!(live.len(), requests);
+        fs::write(
+            dir.join("live-requests"),
+            serde_cbor::to_vec(&live).unwrap(),
+        )
+        .unwrap();
     }
 }
 
@@ -438,6 +450,7 @@ pub(super) fn exercise_paged(dir: &Path, spawn: impl Fn(&str) -> KillOnDrop) {
     next.max_tick_expiry = 2;
     next.sign(&SigningKey::from_bytes(&[90; 32])).unwrap();
     let original = next.encode().unwrap();
+    fs::write(dir.join("expired-original"), &original).unwrap();
     let request = posts(std::slice::from_ref(&original), &hex::encode(cert.encode()));
     let expected = ExpectedResponse::new(
         ControlKind::Intent,
