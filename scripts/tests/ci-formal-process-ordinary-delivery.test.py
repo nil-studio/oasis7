@@ -620,6 +620,20 @@ class RestoreCargoExecutablesTests(unittest.TestCase):
 
 
 class OrdinaryViewerBuildBatchTests(unittest.TestCase):
+    def test_full_viewer_integration_feature_stays_on_chain_runtime(self):
+        chain_runtime = 'oasis7_chain_runtime'
+        client_cli = 'oasis7_client_cli'
+        feature = 'viewer_live_integration'
+        features = artifacts.package_features((chain_runtime, client_cli), include_full=True)
+        owners = {qualified for qualified in features if qualified.endswith('/' + feature)}
+        self.assertEqual(owners, {chain_runtime + '/' + feature})
+        self.assertIn(client_cli + '/test_tier_full', features)
+        manifests = artifacts.workspace_package_manifests()
+        target, = (entry for entry in manifests[chain_runtime]['test'] if entry['name'] == feature)
+        self.assertEqual(set(target['required-features']), {feature, 'test_tier_full'})
+        self.assertTrue(all(chain_runtime + '/' + required in features
+                            for required in target['required-features']))
+
     def test_batches_equivalent_viewer_build_while_keeping_snapshot_and_launcher_isolated(self):
         base_variants = artifacts.build_variants('ordinary')
         isolated = list(artifacts.isolate_ordinary_builds(
