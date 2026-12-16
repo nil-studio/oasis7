@@ -333,6 +333,79 @@ fn periodic_full_projection_expands_all_groups_formal_shards_and_support_contrac
         proj.selection_json
             .contains("\"fleet_health_oses\":[\"ubuntu-24.04\",\"windows-2022\",\"macos-15\"]")
     );
+    assert!(
+        !proj.selection_json.contains("\"windows_qualification\""),
+        "periodic-full omits fast-only windows_qualification"
+    );
+}
+
+#[test]
+fn risk_targets_preserve_scale_obligations_and_exempt_only_clean_targeted_plans() {
+    let scale_block = r#"
+[[projection.risk_targets]]
+package = "beta_engine"
+target_kind = "test"
+target_name = "incremental_full_scales"
+default_features = true
+features = ["test_tier_full"]
+cases = ["scale_case_alpha", "scale_case_beta"]
+"#;
+    let with_risk_toml = format!(
+        "{}{}",
+        SYNTHETIC_PROJECTION_TOML.replace(
+            "ordinary_case_prefix_contract_version = 1",
+            "ordinary_case_prefix_contract_version = 1
+risk_test_inventory_version = 1",
+        ),
+        scale_block
+    );
+    let req = parse_plan_request(&with_risk_toml).expect("parse risk toml");
+    let res = execute_plan(&req, None).expect("exec risk toml");
+    let proj = build_selection_projection(&req, &res).expect("proj risk toml");
+    assert!(
+        proj.selection_json
+            .contains("\"risk_test_inventory_version\":1")
+    );
+    assert!(
+        proj.selection_json
+            .contains("\"target_name\":\"incremental_full_scales\"")
+    );
+
+    // Clean targeted plan with risk_targets_exempt = true omits ordinary_risk_targets.
+    let exempt_toml = with_risk_toml.replace(
+        "risk_test_inventory_version = 1",
+        "risk_test_inventory_version = 1
+risk_targets_exempt = true",
+    );
+    let req_ex = parse_plan_request(&exempt_toml).expect("parse exempt toml");
+    let res_ex = execute_plan(&req_ex, None).expect("exec exempt toml");
+    let proj_ex = build_selection_projection(&req_ex, &res_ex).expect("proj exempt toml");
+    assert!(!proj_ex.selection_json.contains("\"ordinary_risk_targets\""));
+    assert!(
+        !proj_ex
+            .selection_json
+            .contains("\"risk_test_inventory_version\"")
+    );
+
+    // Scope=full NEVER exempts risk_targets even if risk_targets_exempt = true!
+    let full_scope_toml = exempt_toml.replace(
+        "changed_files = [\"modules/alpha_core/src/lib.rs\"]",
+        "changed_files = [\"Cargo.toml\"]",
+    );
+    let req_fs = parse_plan_request(&full_scope_toml).expect("parse scope=full risk");
+    let res_fs = execute_plan(&req_fs, None).expect("exec scope=full risk");
+    let proj_fs = build_selection_projection(&req_fs, &res_fs).expect("proj scope=full risk");
+    assert_eq!(proj_fs.scope, "full");
+    assert!(
+        proj_fs
+            .selection_json
+            .contains("\"risk_test_inventory_version\":1")
+    );
+    assert!(
+        proj_fs
+            .selection_json
+            .contains("\"target_name\":\"incremental_full_scales\"")
+    );
 }
 
 #[test]

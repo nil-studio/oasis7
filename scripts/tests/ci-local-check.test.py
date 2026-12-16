@@ -1755,7 +1755,11 @@ class Oasis7CiNativeLocalPlannerTests(GitFixture):
             )
         finally:
             sys.path.pop(0)
+        import re, tomllib
         repo_root = HERE.parent
+        tool_ver = str(
+            tomllib.loads((repo_root / 'tools' / 'oasis7-ci' / 'Cargo.toml').read_text(encoding='utf-8'))['package']['version']
+        )
         staged_src = Path(bundle_tmp.name) / 'clean-src'
         staged_src.mkdir()
         for fn in ('Cargo.toml', 'Cargo.lock'):
@@ -1764,7 +1768,7 @@ class Oasis7CiNativeLocalPlannerTests(GitFixture):
         package_frozen_rust_bundle(
             staged_src,
             bundle_dir,
-            ci_version='1.1.0',
+            ci_version=tool_ver,
             measure_host_binary=True,
             overwrite=True,
         )
@@ -1782,7 +1786,12 @@ class Oasis7CiNativeLocalPlannerTests(GitFixture):
         repo_root = HERE.parent
         for name in ('ci-required-scope.json', 'ci-formal-process-suites.json', 'cargo-dev-architecture.json'):
             self.write('scripts/' + name, (HERE / name).read_text(encoding='utf-8'))
-        self.write('ci/policy.toml', (repo_root / 'ci/policy.toml').read_text(encoding='utf-8').replace('ci_version = "1.0.0"', 'ci_version = "1.1.0"', 1))
+        import re, tomllib
+        tool_ver = str(
+            tomllib.loads((repo_root / 'tools' / 'oasis7-ci' / 'Cargo.toml').read_text(encoding='utf-8'))['package']['version']
+        )
+        raw_pol = (repo_root / 'ci/policy.toml').read_text(encoding='utf-8')
+        self.write('ci/policy.toml', re.sub(r'^ci_version\s*=\s*"[^"]+"', f'ci_version = "{tool_ver}"', raw_pol, count=1, flags=re.M))
         for bf in sorted(bundle_dir.rglob('*')):
             if bf.is_file():
                 rel = bf.relative_to(bundle_dir).as_posix()
@@ -1842,7 +1851,11 @@ class Oasis7CiNativeLocalPlannerTests(GitFixture):
         self.assertEqual(dirty_report['status'], 'planned')
         self.assertEqual(dirty_report['policy']['carrier_kind'], 'rust-cli-v1')
         self.assertEqual(dirty_report['planner']['engine'], 'oasis7-ci')
-        self.assertEqual(dirty_report['planner']['ci_version'], '1.1.0')
+        import re, tomllib
+        expected_tool_ver = str(
+            tomllib.loads((HERE.parent / 'tools' / 'oasis7-ci' / 'Cargo.toml').read_text(encoding='utf-8'))['package']['version']
+        )
+        self.assertEqual(dirty_report['planner']['ci_version'], expected_tool_ver)
         self.assertEqual(dirty_report['plan']['groups'], ['baseline', 'site_quality'])
         self.assertIn('local_inputs', dirty_report['plan'])
         self.assertNotEqual(
@@ -1917,11 +1930,27 @@ class Oasis7CiNativeLocalPlannerTests(GitFixture):
 
         # 5. Pre-v1.1.0 (v1.0.0) baseline falls back to python-v0 under auto even with PATH=/usr/bin:/bin (no rustc/cargo)
         repo_root = HERE.parent
-        self.write('ci/policy.toml', (repo_root / 'ci/policy.toml').read_text(encoding='utf-8'))
-        for bf in sorted((repo_root / 'third_party/oasis7-ci').rglob('*')):
-            if bf.is_file():
-                rel = bf.relative_to(repo_root / 'third_party/oasis7-ci').as_posix()
-                self.write('third_party/oasis7-ci/' + rel, bf.read_text(encoding='utf-8'))
+        v100_pol = re.sub(
+            r'^ci_version\s*=\s*"[^"]+"',
+            'ci_version = "1.0.0"',
+            (repo_root / 'ci/policy.toml').read_text(encoding='utf-8'),
+            count=1,
+            flags=re.M,
+        )
+        self.write('ci/policy.toml', v100_pol)
+        self.write(
+            'third_party/oasis7-ci/RELEASE_MANIFEST.json',
+            json.dumps(
+                {
+                    'schema_version': 1,
+                    'ci_version': '1.0.0',
+                    'source_tree_sha256': '1' * 64,
+                    'linux_x86_64_bin_sha256': '2' * 64,
+                },
+                indent=2,
+            )
+            + '\n',
+        )
         self.base = self.commit()
         self.git('update-ref', 'refs/remotes/origin/main', self.base)
         self.write('doc/no-rust-host.md', '# docs only on stripped host\n')

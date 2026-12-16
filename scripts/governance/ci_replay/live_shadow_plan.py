@@ -344,6 +344,693 @@ def _workspace_member_feature_paths(
     return affected
 
 
+import unicodedata
+
+_RS_WS_RE = re.compile(r"\s+")
+_RS_BSTEP_RE = re.compile(r"/\*|\*/")
+_RS_RAW_RE = re.compile(r"(?:br|cr|r)(#*)\"")
+_RS_SBODY_RE = re.compile(r"(?:[^\"\\]|\\.)*\"", re.DOTALL)
+_RS_FIDENT_RE = re.compile(r"(?:r#)?(?:[^\W\d]|_)\w*")
+_RS_SUF_RE = re.compile(r"(?:[^\W\d]|_)\w*")
+_RS_NUM_RE = re.compile(r"[0-9][0-9_]*(?:\.[0-9_]+)?(?:[eE][+-]?[0-9_]+)?")
+_RS_CHR_RE = re.compile(
+    r"(?:b)?" + chr(39) + r"(?:[^" + chr(39) + r"\\\r\n]|\\(?:[nrt0\\" + chr(39) + r"\"]|x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}))" + chr(39)
+)
+_RS_PSTR_RE = re.compile(r"(?:b|c)?\"([^\"\\\r\n]*)\"")
+_RS_PARG_RE = re.compile(r"\"([^\"\\\r\n]*)\"")
+_RS_CENV_RE = re.compile(r"concat!\(env!\(\"(CARGO_MANIFEST_DIR|OUT_DIR)\",?\),\"([^\"\\\r\n]+)\",?\)")
+
+
+def _rust_literal_path_strict(value: str) -> str | None:
+    dq = chr(34)
+    plain = re.fullmatch(r"\"([^\"\\]+)\"", value)
+    raw = re.fullmatch(r"r(#+)\"(.*)\"\1", value)
+    res: str | None = None
+    if value.startswith("r" + dq) and value.endswith(dq):
+        res = value[2:-1]
+    elif plain:
+        res = plain.group(1)
+    elif raw:
+        res = raw.group(2)
+    if res is not None and not res.endswith(".rs"):
+        return None
+    return res
+
+
+def _unescape_rust_cooked_string_token(token_val: str) -> str | None:
+    dq = chr(34)
+    sq = chr(39)
+    bs = chr(92)
+    q_start = token_val.find(dq)
+    q_end = token_val.rfind(dq)
+    if q_start == -1 or q_end <= q_start:
+        return None
+    body = token_val[q_start + 1 : q_end]
+    out: list[str] = []
+    i = 0
+    n = len(body)
+    while i < n:
+        ch = body[i]
+        if ch != bs:
+            out.append(ch)
+            i += 1
+            continue
+        i += 1
+        if i >= n:
+            return None
+        esc = body[i]
+        if esc in (dq, sq, bs, "0", "n", "r", "t", "\n", "\r"):
+            if esc == "0":
+                out.append("\0")
+            elif esc == "n":
+                out.append("\n")
+            elif esc == "r":
+                out.append("\r")
+            elif esc == "t":
+                out.append("\t")
+            elif esc not in ("\n", "\r"):
+                out.append(esc)
+            i += 1
+        elif esc == "x" and i + 2 < n:
+            try:
+                out.append(chr(int(body[i + 1 : i + 3], 16)))
+            except ValueError:
+                return None
+            i += 3
+        elif esc == "u" and i + 1 < n and body[i + 1] == "{":
+            cb = body.find("}", i + 2)
+            if cb == -1:
+                return None
+            try:
+                out.append(chr(int(body[i + 2 : cb].replace("_", ""), 16)))
+            except ValueError:
+                return None
+            i = cb + 1
+        else:
+            return None
+    return "".join(out)
+
+
+def _scan_rust_source_for_scale(source: str) -> tuple[list[str], set[str], bool, bool]:
+    """Return (string_literals, declared_mod_names, has_opaque_or_uncertain, has_unresolved_include)."""
+    dq = chr(34)
+    sq = chr(39)
+    tokens: list[tuple[str, str, int]] = []
+    pos, slen = 0, len(source)
+
+    def _add_lit(kind: str, s: int, e: int) -> int:
+        if e < slen and (source[e] == "_" or source[e].isalpha() or not source[e].isascii()) and (m := _RS_SUF_RE.match(source, e)):
+            e = m.end()
+            if e < slen and not source[e].isascii():
+                while e < slen and ("_" + source[e]).isidentifier():
+                    e += 1
+            kind = "suffixed_literal"
+        tokens.append((kind, source[s:e], s))
+        return e
+
+    while pos < slen:
+        if ws := _RS_WS_RE.match(source, pos):
+            pos = ws.end()
+            if pos >= slen:
+                break
+        start, ch = pos, source[pos]
+        if ch == "/" and source.startswith("//", pos):
+            nl = source.find("\n", pos + 2)
+            pos = slen if nl < 0 else nl + 1
+        elif ch == "/" and source.startswith("/*", pos):
+            depth, pos = 1, pos + 2
+            while depth:
+                step = _RS_BSTEP_RE.search(source, pos)
+                if step is None:
+                    return [], set(), True, True
+                depth = depth + (1 if step.group(0) == "/*" else -1)
+                pos = step.end()
+        elif ch in ("r", "b", "c") and (raw := _RS_RAW_RE.match(source, pos)):
+            cd = dq + raw.group(1)
+            end = source.find(cd, raw.end())
+            if end < 0:
+                return [], set(), True, True
+            pos = _add_lit("string", start, end + len(cd))
+        elif ch == dq or (ch in ("b", "c") and pos + 1 < slen and source[pos + 1] == dq):
+            body = _RS_SBODY_RE.match(source, (pos if ch == dq else pos + 1) + 1)
+            if body is None:
+                return [], set(), True, True
+            pos = _add_lit("string", start, body.end())
+        elif (ch == sq or (ch == "b" and pos + 1 < slen and source[pos + 1] == sq)) and (cm := _RS_CHR_RE.match(source, pos)):
+            pos = _add_lit("character", start, cm.end())
+        elif "0" <= ch <= "9":
+            nm = _RS_NUM_RE.match(source, pos)
+            if nm is None:
+                return [], set(), True, True
+            pos = _add_lit("number", start, nm.end())
+        elif (ch == "_" or ("a" <= ch <= "z") or ("A" <= ch <= "Z") or not ch.isascii()) and (im := _RS_FIDENT_RE.match(source, pos)):
+            pos = im.end()
+            if pos < slen and not source[pos].isascii():
+                while pos < slen and ("_" + source[pos]).isidentifier():
+                    pos += 1
+            tokens.append(("identifier", source[start:pos], start))
+        else:
+            tokens.append(("punctuation", ch, pos))
+            pos += 1
+
+    closing: dict[int, int] = {}
+    stack: list[int] = []
+    pairs = {")": "(", "]": "[", "}": "{"}
+    for idx, (kind, val, _) in enumerate(tokens):
+        if kind == "punctuation" and val in ("(", "[", "{"):
+            stack.append(idx)
+        elif kind == "punctuation" and val in pairs:
+            if not stack or tokens[stack[-1]][1] != pairs[val]:
+                return [], set(), True, True
+            closing[stack.pop()] = idx
+    if stack:
+        return [], set(), True, True
+
+    literals: list[str] = []
+    unresolved_inc = False
+    inc_set = {"include", "include_str", "include_bytes"}
+    for idx, (kind, val, _) in enumerate(tokens):
+        if kind in ("string", "suffixed_literal") and dq in val:
+            if kind == "suffixed_literal":
+                return [], set(), True, True
+            if lm := _RS_PSTR_RE.fullmatch(val):
+                literals.append(lm.group(1))
+            elif rm := _RS_RAW_RE.match(val):
+                literals.append(val[rm.end() : -(len(rm.group(1)) + 1)])
+            else:
+                unesc = _unescape_rust_cooked_string_token(val)
+                if unesc is None:
+                    return [], set(), True, True
+                literals.append(unesc)
+        name = val.removeprefix("r#")
+        if kind != "identifier" or name not in inc_set or idx + 1 >= len(tokens) or tokens[idx + 1][1] != "!":
+            continue
+        end = closing.get(idx + 2)
+        cur = idx - 1
+        ns: list[str] = []
+        while cur > 0 and tokens[cur - 1][1] == tokens[cur][1] == ":" and cur - 2 >= 0 and tokens[cur - 2][0] == "identifier":
+            ns.append(tokens[cur - 2][1].removeprefix("r#"))
+            cur -= 3
+        if cur > 0 and tokens[cur - 1][1] == tokens[cur][1] == ":":
+            cur -= 2
+        qual = (
+            (idx > 1 and tokens[idx - 2][1] == tokens[idx - 1][1] == ":" and ns not in (["std"], ["core"]))
+            or (cur >= 0 and tokens[cur][1] == "$")
+        )
+        call_kind = "unknown"
+        if end is not None and not qual:
+            args = tokens[idx + 3 : end]
+            args = args[:-1] if (args and args[-1][1] == ",") else args
+            expr = "".join(t[1] for t in args)
+            call_path: str | None = None
+            if len(args) == 1 and (pm := _RS_PARG_RE.fullmatch(expr)):
+                call_kind = "literal"
+                call_path = pm.group(1)
+            elif cm := _RS_CENV_RE.fullmatch(expr):
+                call_kind = "manifest" if cm.group(1) == "CARGO_MANIFEST_DIR" else "generated"
+                call_path = cm.group(2)
+        if (
+            call_kind == "unknown"
+            or (name == "include" and (call_kind not in ("literal", "manifest") or not (call_path or "").endswith(".rs")))
+        ):
+            unresolved_inc = True
+
+    uncertain = False
+    for idx, (_, tok, _) in enumerate(tokens[:-1]):
+        if tok == "#":
+            b_idx = -1
+            is_inner = False
+            if idx + 1 in closing and tokens[idx + 1][1] == "[":
+                b_idx = idx + 1
+            elif idx + 2 < len(tokens) and tokens[idx + 1][1] == "!" and (idx + 2) in closing and tokens[idx + 2][1] == "[":
+                b_idx = idx + 2
+                is_inner = True
+            if b_idx != -1:
+                vals = tuple(v.removeprefix("r#") if k == "identifier" else v for k, v, _ in tokens[b_idx + 1 : closing[b_idx]])
+                if is_inner and ("path" in vals):
+                    uncertain = True
+                cur = closing[b_idx] + 1
+                while cur < len(tokens) and tokens[cur][1] not in ("mod", "{", "}", ";"):
+                    cur = closing[cur + 1] + 1 if (tokens[cur][1] == "#" and cur + 1 in closing) else cur + 1
+                inl = bool(vals) and vals[0] == "path" and cur + 2 < len(tokens) and tokens[cur][1] == "mod" and tokens[cur + 2][1] == "{"
+                if vals and (
+                    (vals[0] == "path" and (len(vals) != 3 or vals[1] != "=" or _rust_literal_path_strict(vals[2]) is None))
+                    or (vals[0] == "cfg_attr" and "path" in vals)
+                    or inl
+                ):
+                    uncertain = True
+
+    m_ranges = [
+        (s, e)
+        for s, e in closing.items()
+        if (s and tokens[s - 1][1] == "!") or (s > 1 and tokens[s - 2][1] == "!" and tokens[s - 1][0] == "identifier")
+    ]
+    declared_mods: set[str] = set()
+    opaque = False
+    for idx, (kind, tok, _) in enumerate(tokens):
+        norm = tok.removeprefix("r#") if kind == "identifier" else tok
+        if kind == "identifier" and norm == "mod":
+            if (
+                idx + 2 >= len(tokens)
+                or tokens[idx + 1][0] != "identifier"
+                or tokens[idx + 2][1] not in (";", "{")
+                or (tokens[idx + 2][1] == ";" and any(s < idx < e for s, e in m_ranges))
+            ):
+                opaque = True
+            elif tokens[idx + 2][1] == ";":
+                declared_mods.add(tokens[idx + 1][1].removeprefix("r#"))
+        if kind == "identifier" and norm == "use":
+            eu = next((j for j in range(idx + 1, len(tokens)) if tokens[j][1] == ";"), len(tokens))
+            if any(v.removeprefix("r#") in inc_set for k, v, _ in tokens[idx + 1 : eu] if k == "identifier"):
+                opaque = True
+        if (
+            (kind == "identifier" and norm in inc_set and (idx + 1 >= len(tokens) or tokens[idx + 1][1] != "!") and any(s < idx < e for s, e in m_ranges))
+            or (tok == "$" and idx + 2 < len(tokens) and tokens[idx + 1][0] == "identifier" and tokens[idx + 2][1] == "!")
+            or (kind == "identifier" and (norm == "macro" or (not tok.isascii() and unicodedata.normalize("NFC", tok) != tok)))
+        ):
+            opaque = True
+
+    return literals, declared_mods, (uncertain or opaque or unresolved_inc), unresolved_inc
+
+
+def _scanned_rust_mentions_target(
+    scanned: tuple[list[str], set[str], bool, bool],
+    filename: str,
+    stem: str,
+) -> tuple[bool, bool]:
+    lits, declared_mods, is_opaque, _ = scanned
+    if is_opaque:
+        return True, True
+    lit_hit = any(filename in lit.replace(chr(92), "/") for lit in lits)
+    mod_hit = stem in declared_mods
+    return (lit_hit or mod_hit), False
+
+
+def _sibling_mentions_test_file(source_text: str, filename: str, stem: str) -> bool:
+    mentions, is_opaque = _scanned_rust_mentions_target(
+        _scan_rust_source_for_scale(source_text),
+        filename,
+        stem,
+    )
+    return mentions or is_opaque
+
+_SCALE_BLOB_SCAN_CACHE: dict[str, tuple[list[str], set[str], bool, bool] | None] = {}
+_SCALE_OUTSIDE_BLOB_CACHE: dict[str, tuple[list[str], bool]] = {}
+
+
+def _batch_read_git_blobs_utf8(root: Path, blob_oids: Sequence[str]) -> dict[str, str] | None:
+    unique_oids = sorted({oid for oid in blob_oids if oid})
+    if not unique_oids:
+        return {}
+    stdin_payload = ("\n".join(unique_oids) + "\n").encode("ascii")
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(root), "cat-file", "--batch"],
+            input=stdin_payload,
+            capture_output=True,
+            check=False,
+            timeout=30.0,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0:
+        return None
+    raw = proc.stdout
+    pos = 0
+    n = len(raw)
+    out: dict[str, str] = {}
+    for _ in unique_oids:
+        nl = raw.find(b"\n", pos)
+        if nl == -1:
+            return None
+        hdr = raw[pos:nl].decode("ascii", errors="replace").split()
+        if len(hdr) != 3 or hdr[1] != "blob" or not hdr[2].isdigit():
+            return None
+        oid = hdr[0]
+        size = int(hdr[2])
+        body_start = nl + 1
+        body_end = body_start + size
+        if body_end > n or (body_end < n and raw[body_end : body_end + 1] != b"\n"):
+            return None
+        try:
+            out[oid] = raw[body_start:body_end].decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+        pos = body_end + 1
+    return out
+
+
+def _needs_outside_full_rust_scan(src: str) -> bool:
+    return (
+        ".rs" in src
+        or "\\x" in src
+        or "\\u" in src
+        or "\\\n" in src
+        or "\\\r" in src
+        or "include" in src
+        or "macro" in src
+        or "$" in src
+        or not src.isascii()
+        or ("#" in src and ("path" in src or "cfg_attr" in src))
+    )
+
+
+def _is_scale_contract_exempt(
+    root: Path,
+    comparisons: Sequence[tuple[str | None, str | None]],
+    clean_changed: Sequence[str],
+    scale_contract: Mapping[str, Any],
+    member_path_by_pkg: Mapping[str, str],
+    deps_by_pkg: Mapping[str, set[str]],
+) -> bool:
+    import posixpath
+
+    targets = [t for t in (scale_contract.get("targets") or ()) if isinstance(t, Mapping)]
+    if not targets or not clean_changed:
+        return False
+    owners = {str(t.get("package")) for t in targets if isinstance(t.get("package"), str) and t.get("package")}
+    if not owners:
+        return False
+    reaches_owner: set[str] = set(owners)
+    changed = True
+    while changed:
+        changed = False
+        for pkg, direct_deps in deps_by_pkg.items():
+            if pkg in reaches_owner:
+                for dep in direct_deps:
+                    if dep not in reaches_owner:
+                        reaches_owner.add(dep)
+                        changed = True
+
+    sorted_members = sorted(
+        ((pkg, mdir.rstrip("/")) for pkg, mdir in member_path_by_pkg.items() if mdir),
+        key=lambda item: len(item[1]),
+        reverse=True,
+    )
+    relevant: list[tuple[str, str, str]] = []
+    for cp in clean_changed:
+        owner_match = next(
+            ((pkg, mdir) for pkg, mdir in sorted_members if cp == mdir or cp.startswith(mdir + "/")),
+            None,
+        )
+        if owner_match is None:
+            return False
+        pkg, mdir = owner_match
+        if pkg in reaches_owner:
+            relevant.append((cp, pkg, mdir))
+
+    if not relevant:
+        return True
+
+    target_names_by_owner: dict[str, set[str]] = {}
+    for t in targets:
+        pkg = str(t.get("package") or "")
+        tk = str(t.get("target_kind") or "")
+        tn = str(t.get("target_name") or "")
+        if tk == "test" and tn:
+            target_names_by_owner.setdefault(pkg, set()).add(tn)
+        elif tk != "lib":
+            return False
+
+    refs = sorted(
+        {
+            r
+            for pair in comparisons
+            for r in pair
+            if isinstance(r, str) and r.strip()
+        }
+    )
+    if not refs:
+        return False
+
+    def _norm_pkg_path(mdir: str, rel_p: str) -> str:
+        cleaned = rel_p.replace(chr(92), "/")
+        return posixpath.normpath(posixpath.join(mdir, cleaned) if mdir else cleaned)
+
+    def _load_repo_tree_at_ref(ref_oid: str) -> dict[str, tuple[str, str]] | None:
+        ls_proc = _run_git(root, "ls-tree", "-r", "-z", ref_oid)
+        if ls_proc.returncode != 0:
+            return None
+        try:
+            decoded_out = ls_proc.stdout.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+        entries_by_path: dict[str, tuple[str, str]] = {}
+        for rec in decoded_out.split("\0"):
+            if not rec:
+                continue
+            if "\t" not in rec:
+                return None
+            meta, entry_path = rec.split("\t", 1)
+            meta_parts = meta.split(" ")
+            if len(meta_parts) < 3 or not entry_path:
+                return None
+            mode, _obj_type, blob_oid = meta_parts[0], meta_parts[1], meta_parts[2]
+            if mode == "120000":
+                return None
+            entries_by_path[entry_path] = (mode, blob_oid)
+        return entries_by_path
+
+    def _resolve_owner_scale_roots_at_ref(
+        pkg: str,
+        mdir: str,
+        pkg_tree_entries: set[str],
+        manifest_text: str | None,
+    ) -> set[str] | None:
+        if not manifest_text:
+            return None
+        try:
+            manifest = tomllib.loads(manifest_text)
+        except tomllib.TOMLDecodeError:
+            return None
+        pkg_tbl = manifest.get("package") if isinstance(manifest.get("package"), Mapping) else {}
+        autotests = pkg_tbl.get("autotests", True) is not False
+        integ_by_name: dict[str, str] = {}
+        if autotests:
+            tests_prefix = f"{mdir}/tests/" if mdir else "tests/"
+            for entry in pkg_tree_entries:
+                if not (entry.startswith(tests_prefix) and entry.endswith(".rs")):
+                    continue
+                sub = entry[len(tests_prefix) :]
+                sub_parts = sub.split("/")
+                if len(sub_parts) == 1 and sub_parts[0][:-3]:
+                    integ_by_name[sub_parts[0][:-3]] = entry
+                elif len(sub_parts) == 2 and sub_parts[1] == "main.rs" and sub_parts[0]:
+                    integ_by_name[sub_parts[0]] = entry
+        raw_tests = manifest.get("test")
+        if isinstance(raw_tests, Sequence) and not isinstance(raw_tests, (str, bytes)):
+            for decl in raw_tests:
+                if not isinstance(decl, Mapping):
+                    return None
+                t_name = decl.get("name")
+                if not isinstance(t_name, str) or not t_name:
+                    return None
+                t_path = decl.get("path")
+                if isinstance(t_path, str) and t_path:
+                    integ_by_name[t_name] = _norm_pkg_path(mdir, t_path)
+                elif t_name not in integ_by_name:
+                    integ_by_name[t_name] = _norm_pkg_path(mdir, f"tests/{t_name}.rs")
+
+        roots: set[str] = set()
+        if "lib" in manifest or pkg_tbl.get("autolib", True) is not False:
+            lib_tbl = manifest.get("lib") if isinstance(manifest.get("lib"), Mapping) else {}
+            lib_rel = lib_tbl.get("path") if isinstance(lib_tbl.get("path"), str) and lib_tbl.get("path") else "src/lib.rs"
+            roots.add(_norm_pkg_path(mdir, lib_rel))
+        build_decl = pkg_tbl.get("build")
+        if isinstance(build_decl, str) and build_decl:
+            roots.add(_norm_pkg_path(mdir, build_decl))
+        elif build_decl is not False:
+            roots.add(_norm_pkg_path(mdir, "build.rs"))
+        if pkg_tbl.get("autobins", True) is not False:
+            roots.add(_norm_pkg_path(mdir, "src/main.rs"))
+            bins_prefix = f"{mdir}/src/bin/" if mdir else "src/bin/"
+            for entry in pkg_tree_entries:
+                if entry.startswith(bins_prefix) and entry.endswith(".rs"):
+                    roots.add(entry)
+        for section_key in ("bin", "bench", "example"):
+            sec_arr = manifest.get(section_key)
+            if isinstance(sec_arr, Sequence) and not isinstance(sec_arr, (str, bytes)):
+                for sdecl in sec_arr:
+                    if isinstance(sdecl, Mapping) and isinstance(sdecl.get("path"), str) and sdecl["path"]:
+                        roots.add(_norm_pkg_path(mdir, sdecl["path"]))
+        for req_tname in target_names_by_owner.get(pkg, set()):
+            resolved_tpath = integ_by_name.get(req_tname)
+            if not resolved_tpath:
+                return None
+            roots.add(resolved_tpath)
+        if any(not r_path.endswith(".rs") for r_path in roots):
+            return None
+        return roots
+
+    tree_cache: dict[str, dict[str, tuple[str, str]] | None] = {}
+    outside_opaque_cache: dict[tuple[str, str], tuple[bool, set[str]]] = {}
+    member_prefixes = tuple(f"{d}/" for _, d in sorted_members if d)
+
+    def _ensure_blobs_scanned(
+        oids_to_scan: set[str],
+        preloaded_texts: Mapping[str, str] | None = None,
+    ) -> bool:
+        missing = [oid for oid in oids_to_scan if oid not in _SCALE_BLOB_SCAN_CACHE]
+        if not missing:
+            return True
+        texts = dict(preloaded_texts) if preloaded_texts else {}
+        to_fetch = [oid for oid in missing if oid not in texts]
+        if to_fetch:
+            fetched = _batch_read_git_blobs_utf8(root, to_fetch)
+            if fetched is None or any(oid not in fetched for oid in to_fetch):
+                return False
+            texts.update(fetched)
+        for oid in missing:
+            _SCALE_BLOB_SCAN_CACHE[oid] = _scan_rust_source_for_scale(texts[oid])
+        return True
+
+    def _inspect_outside_pkg_at_ref(
+        ref_oid: str,
+        mdir: str,
+        entries_by_path: Mapping[str, tuple[str, str]],
+    ) -> tuple[bool, set[str]]:
+        cache_key = (ref_oid, mdir)
+        if cache_key in outside_opaque_cache:
+            return outside_opaque_cache[cache_key]
+        if not mdir or not member_prefixes:
+            res = (False, set())
+            outside_opaque_cache[cache_key] = res
+            return res
+        own_prefix = f"{mdir}/"
+        other_oids: set[str] = set()
+        for entry_path, (mode, blob_oid) in entries_by_path.items():
+            if not entry_path.endswith(".rs") or entry_path.startswith(own_prefix):
+                continue
+            if not entry_path.startswith(member_prefixes):
+                continue
+            if mode not in ("100644", "100755"):
+                outside_opaque_cache[cache_key] = (True, set())
+                return (True, set())
+            other_oids.add(blob_oid)
+
+        uncached_oids = [
+            oid
+            for oid in other_oids
+            if oid not in _SCALE_BLOB_SCAN_CACHE and oid not in _SCALE_OUTSIDE_BLOB_CACHE
+        ]
+        if uncached_oids:
+            texts = _batch_read_git_blobs_utf8(root, uncached_oids)
+            if texts is None or len(texts) != len(uncached_oids):
+                outside_opaque_cache[cache_key] = (True, set())
+                return (True, set())
+            for oid, src in texts.items():
+                if _needs_outside_full_rust_scan(src):
+                    full_sc = _scan_rust_source_for_scale(src)
+                    _SCALE_BLOB_SCAN_CACHE[oid] = full_sc
+                else:
+                    _SCALE_OUTSIDE_BLOB_CACHE[oid] = ([], False)
+
+        all_outside_lits: set[str] = set()
+        for oid in other_oids:
+            if oid in _SCALE_BLOB_SCAN_CACHE:
+                sc = _SCALE_BLOB_SCAN_CACHE[oid]
+                if sc is None or sc[2]:
+                    outside_opaque_cache[cache_key] = (True, set())
+                    return (True, set())
+                lits_iter = sc[0]
+            else:
+                out_sc = _SCALE_OUTSIDE_BLOB_CACHE.get(oid)
+                if out_sc is None or out_sc[1]:
+                    outside_opaque_cache[cache_key] = (True, set())
+                    return (True, set())
+                lits_iter = out_sc[0]
+            for lit in lits_iter:
+                if ".rs" in lit:
+                    all_outside_lits.add(lit.replace(chr(92), "/"))
+        res = (False, all_outside_lits)
+        outside_opaque_cache[cache_key] = res
+        return res
+
+    for cp, pkg, mdir in relevant:
+        if pkg not in owners or not cp.endswith(".rs"):
+            return False
+        rel_in_pkg = cp[len(mdir) + 1 :] if mdir else cp
+        parts = rel_in_pkg.split("/")
+        if len(parts) != 2 or parts[0] != "tests":
+            return False
+        stem = parts[1][:-3]
+        if not stem or stem in target_names_by_owner.get(pkg, set()):
+            return False
+        seen_in_any_ref = False
+        for ref_oid in refs:
+            if ref_oid not in tree_cache:
+                tree_cache[ref_oid] = _load_repo_tree_at_ref(ref_oid)
+            entries_by_path = tree_cache[ref_oid]
+            if entries_by_path is None:
+                return False
+            pkg_prefix = f"{mdir}/" if mdir else ""
+            pkg_tree_entries: set[str] = set()
+            for entry_path, (mode, _oid) in entries_by_path.items():
+                if not pkg_prefix or entry_path.startswith(pkg_prefix):
+                    if mode not in ("100644", "100755"):
+                        return False
+                    pkg_tree_entries.add(entry_path)
+            if cp in pkg_tree_entries:
+                seen_in_any_ref = True
+            manifest_rel = f"{mdir}/Cargo.toml" if mdir else "Cargo.toml"
+            manifest_entry = entries_by_path.get(manifest_rel)
+            if manifest_entry is None:
+                return False
+            manifest_blobs = _batch_read_git_blobs_utf8(root, [manifest_entry[1]])
+            if not manifest_blobs:
+                return False
+            scale_roots = _resolve_owner_scale_roots_at_ref(
+                pkg,
+                mdir,
+                pkg_tree_entries,
+                manifest_blobs.get(manifest_entry[1]),
+            )
+            if scale_roots is None or cp in scale_roots:
+                return False
+            pkg_rs_entries = sorted(
+                entry for entry in pkg_tree_entries if entry.endswith(".rs") or entry in scale_roots
+            )
+            pkg_rs_oids = {entries_by_path[e][1] for e in pkg_rs_entries}
+            if not _ensure_blobs_scanned(pkg_rs_oids):
+                return False
+            outside_opaque, outside_rs_lits = _inspect_outside_pkg_at_ref(ref_oid, mdir, entries_by_path)
+            if outside_opaque:
+                return False
+
+            queue = [cp]
+            visited = {cp}
+            while queue:
+                cur = queue.pop()
+                if cur in scale_roots:
+                    return False
+                cur_base = posixpath.basename(cur)
+                cur_stem = (
+                    posixpath.basename(posixpath.dirname(cur))
+                    if cur_base == "mod.rs"
+                    else cur_base[:-3]
+                )
+                if not cur_stem:
+                    return False
+                if any(cur_base in lit for lit in outside_rs_lits):
+                    return False
+                for parent in pkg_rs_entries:
+                    if parent == cur or parent in visited:
+                        continue
+                    scanned = _SCALE_BLOB_SCAN_CACHE.get(entries_by_path[parent][1])
+                    if scanned is None:
+                        return False
+                    mentions, is_opaque = _scanned_rust_mentions_target(scanned, cur_base, cur_stem)
+                    if is_opaque:
+                        return False
+                    if mentions:
+                        if parent in scale_roots:
+                            return False
+                        visited.add(parent)
+                        queue.append(parent)
+        if not seen_in_any_ref:
+            return False
+    return True
+
 def _append_projection_toml_sections(
     lines: list[str],
     *,
@@ -355,6 +1042,8 @@ def _append_projection_toml_sections(
     clean_changed: Sequence[str],
     test_policy_paths: Sequence[str],
     member_path_by_pkg: Mapping[str, str],
+    deps_by_pkg: Mapping[str, set[str]],
+    comparisons: Sequence[tuple[str | None, str | None]],
     scope_cfg: Mapping[str, Any],
 ) -> None:
     policy_sha = _resolve_commit_hex(root, policy_ref)
@@ -387,6 +1076,7 @@ def _append_projection_toml_sections(
             f"tested_sha = {_toml_quote(tested_sha)}",
             f"policy_sha = {_toml_quote(policy_sha)}",
             f"configured_groups = {_toml_str_list(configured_groups)}",
+            f"test_policy_changed = {'true' if bool(test_policy_paths) else 'false'}",
             f"test_policy_paths = {_toml_str_list(sorted(set(test_policy_paths)))}",
             f"policy_stays_in_required_tier = {'true' if policy_stays_req else 'false'}",
         ]
@@ -415,6 +1105,24 @@ def _append_projection_toml_sections(
         val = scope_cfg.get(src_k)
         if type(val) is int and val > 0:
             lines.append(f"{dst_k} = {val}")
+
+    scale_c = scope_cfg.get("ordinary_scale_contract")
+    scale_targets: list[Mapping[str, Any]] = []
+    if isinstance(scale_c, Mapping) and type(scale_c.get("version")) is int and scale_c["version"] > 0:
+        raw_scale_targets = scale_c.get("targets")
+        if isinstance(raw_scale_targets, Sequence) and not isinstance(raw_scale_targets, (str, bytes)):
+            scale_targets = [t for t in raw_scale_targets if isinstance(t, Mapping)]
+        if scale_targets:
+            scale_exempt = _is_scale_contract_exempt(
+                root,
+                comparisons,
+                clean_changed,
+                scale_c,
+                member_path_by_pkg,
+                deps_by_pkg,
+            )
+            lines.append(f"risk_test_inventory_version = {int(scale_c['version'])}")
+            lines.append(f"risk_targets_exempt = {'true' if scale_exempt else 'false'}")
 
     pkg_caps_check = scope_cfg.get("package_capabilities") if isinstance(scope_cfg.get("package_capabilities"), Mapping) else {}
     touches_non_ord_or_wasm = any(
@@ -685,6 +1393,27 @@ def _append_projection_toml_sections(
                     f"target_name = {_toml_quote(str(pg_target.get('target_name', '')))}",
                     f"required = {'true' if present_any else 'false'}",
                     f"proof_refs = {_toml_str_list(proof_refs)}",
+                ]
+            )
+
+    for st in scale_targets:
+        st_pkg = str(st.get("package") or "")
+        st_kind = str(st.get("target_kind") or "")
+        st_name = str(st.get("target_name") or "")
+        st_df = bool(st.get("default_features", True))
+        st_feats = [str(f) for f in (st.get("features") or ()) if isinstance(f, str)]
+        st_cases = [str(c) for c in (st.get("cases") or ()) if isinstance(c, str)]
+        if st_pkg and st_kind in {"test", "lib"} and st_name and st_cases:
+            lines.extend(
+                [
+                    "",
+                    "[[projection.risk_targets]]",
+                    f"package = {_toml_quote(st_pkg)}",
+                    f"target_kind = {_toml_quote(st_kind)}",
+                    f"target_name = {_toml_quote(st_name)}",
+                    f"default_features = {'true' if st_df else 'false'}",
+                    f"features = {_toml_str_list(st_feats)}",
+                    f"cases = {_toml_str_list(st_cases)}",
                 ]
             )
 
@@ -1068,8 +1797,10 @@ def build_live_plan_request_toml(
             head_ref=head_ref,
             tested_ref=tested_ref,
             clean_changed=clean_changed,
-            test_policy_paths=test_policy_paths,
+            test_policy_paths=rs_policy_hits,
             member_path_by_pkg=member_path_by_pkg,
+            deps_by_pkg=deps_by_pkg,
+            comparisons=comparisons,
             scope_cfg=scope_cfg,
         )
 
@@ -1309,6 +2040,36 @@ def compare_selection_projection_shadow(
                     "field": exact_key,
                     "rust": rust_selection.get(exact_key),
                     "v0": v0_selection.get(exact_key),
+                }
+            )
+
+    v0_risk_ver = v0_selection.get("risk_test_inventory_version")
+    rust_risk_ver = rust_selection.get("risk_test_inventory_version")
+    if v0_risk_ver is not None and rust_risk_ver != v0_risk_ver:
+        mismatches.append(
+            {
+                "field": "risk_test_inventory_version",
+                "rust": rust_risk_ver,
+                "v0": v0_risk_ver,
+            }
+        )
+
+    v0_risk_targets = v0_selection.get("ordinary_risk_targets")
+    rust_risk_targets = rust_selection.get("ordinary_risk_targets")
+    if isinstance(v0_risk_targets, Sequence) and not isinstance(v0_risk_targets, (str, bytes)) and len(v0_risk_targets) > 0:
+        rust_list = (
+            list(rust_risk_targets)
+            if isinstance(rust_risk_targets, Sequence) and not isinstance(rust_risk_targets, (str, bytes))
+            else []
+        )
+        missing_risk = [t for t in v0_risk_targets if t not in rust_list]
+        if missing_risk:
+            mismatches.append(
+                {
+                    "field": "ordinary_risk_targets",
+                    "missing": missing_risk,
+                    "rust": rust_risk_targets,
+                    "v0": list(v0_risk_targets),
                 }
             )
 

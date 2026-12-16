@@ -87,6 +87,16 @@ pub struct PythonControlContractSpec {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RiskTargetProjectionSpec {
+    pub package: String,
+    pub target_kind: String,
+    pub target_name: String,
+    pub default_features: bool,
+    pub features: Vec<String>,
+    pub cases: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PostgresProjectionSpec {
     pub version: i64,
     pub group: String,
@@ -111,6 +121,7 @@ pub struct PlanProjectionSpec {
     pub policy_sha: String,
     pub configured_groups: Vec<String>,
     pub group_resources: BTreeMap<String, Vec<String>>,
+    pub test_policy_changed: Option<bool>,
     pub test_policy_paths: Vec<String>,
     pub policy_stays_in_required_tier: bool,
     pub fast_plan_version: i64,
@@ -133,6 +144,8 @@ pub struct PlanProjectionSpec {
     pub formal_full_profiles_only_version: Option<i64>,
     pub full_fast_test_inventory_version: Option<i64>,
     pub ordinary_case_prefix_contract_version: Option<i64>,
+    pub risk_test_inventory_version: Option<i64>,
+    pub risk_targets_exempt: bool,
     pub architecture_build_policy: Option<String>,
     pub architecture_build_policy_version: Option<i64>,
     pub command_center_group: String,
@@ -146,6 +159,7 @@ pub struct PlanProjectionSpec {
     pub formal: Option<FormalProjectionSpec>,
     pub python_control_contracts: Vec<PythonControlContractSpec>,
     pub postgres_contract: Option<PostgresProjectionSpec>,
+    pub risk_targets: Vec<RiskTargetProjectionSpec>,
 }
 
 impl Default for PlanProjectionSpec {
@@ -159,6 +173,7 @@ impl Default for PlanProjectionSpec {
             policy_sha: zero_sha,
             configured_groups: Vec::new(),
             group_resources: BTreeMap::new(),
+            test_policy_changed: None,
             test_policy_paths: Vec::new(),
             policy_stays_in_required_tier: true,
             fast_plan_version: 1,
@@ -181,6 +196,8 @@ impl Default for PlanProjectionSpec {
             formal_full_profiles_only_version: None,
             full_fast_test_inventory_version: None,
             ordinary_case_prefix_contract_version: None,
+            risk_test_inventory_version: None,
+            risk_targets_exempt: false,
             architecture_build_policy: None,
             architecture_build_policy_version: None,
             command_center_group: "command_center".to_string(),
@@ -194,6 +211,7 @@ impl Default for PlanProjectionSpec {
             formal: None,
             python_control_contracts: Vec::new(),
             postgres_contract: None,
+            risk_targets: Vec::new(),
         }
     }
 }
@@ -212,6 +230,7 @@ pub fn parse_projection_spec(raw: Option<&TomlValue>) -> Result<PlanProjectionSp
             "policy_sha",
             "configured_groups",
             "group_resources",
+            "test_policy_changed",
             "test_policy_paths",
             "policy_stays_in_required_tier",
             "fast_plan_version",
@@ -234,6 +253,8 @@ pub fn parse_projection_spec(raw: Option<&TomlValue>) -> Result<PlanProjectionSp
             "formal_full_profiles_only_version",
             "full_fast_test_inventory_version",
             "ordinary_case_prefix_contract_version",
+            "risk_test_inventory_version",
+            "risk_targets_exempt",
             "architecture_build_policy",
             "architecture_build_policy_version",
             "command_center_group",
@@ -247,6 +268,7 @@ pub fn parse_projection_spec(raw: Option<&TomlValue>) -> Result<PlanProjectionSp
             "formal",
             "python_control_contracts",
             "postgres_contract",
+            "risk_targets",
         ],
         "[projection]",
     )?;
@@ -273,6 +295,13 @@ pub fn parse_projection_spec(raw: Option<&TomlValue>) -> Result<PlanProjectionSp
             tbl.get("group_resources"),
             "[projection.group_resources]",
         )?,
+        test_policy_changed: match tbl.get("test_policy_changed") {
+            None => None,
+            Some(v) => Some(
+                v.as_bool()
+                    .ok_or("[projection].test_policy_changed must be a boolean")?,
+            ),
+        },
         test_policy_paths,
         policy_stays_in_required_tier: opt_bool_field(
             tbl,
@@ -378,6 +407,12 @@ pub fn parse_projection_spec(raw: Option<&TomlValue>) -> Result<PlanProjectionSp
             "ordinary_case_prefix_contract_version",
             "[projection]",
         )?,
+        risk_test_inventory_version: opt_pos_int(
+            tbl,
+            "risk_test_inventory_version",
+            "[projection]",
+        )?,
+        risk_targets_exempt: opt_bool_field(tbl, "risk_targets_exempt", false, "[projection]")?,
         architecture_build_policy: opt_ascii_str(tbl, "architecture_build_policy", "[projection]")?,
         architecture_build_policy_version: opt_pos_int(
             tbl,
@@ -403,6 +438,7 @@ pub fn parse_projection_spec(raw: Option<&TomlValue>) -> Result<PlanProjectionSp
             tbl.get("python_control_contracts"),
         )?,
         postgres_contract: parse_postgres_contract(tbl.get("postgres_contract"))?,
+        risk_targets: parse_risk_targets(tbl.get("risk_targets"))?,
     })
 }
 
@@ -831,4 +867,77 @@ fn parse_postgres_contract(
         required: opt_bool_field(tbl, "required", true, scope)?,
         proof_refs: opt_str_vec(tbl, "proof_refs", scope)?,
     }))
+}
+
+fn parse_risk_targets(raw: Option<&TomlValue>) -> Result<Vec<RiskTargetProjectionSpec>, String> {
+    let Some(val) = raw else {
+        return Ok(Vec::new());
+    };
+    let arr = val
+        .as_array()
+        .ok_or("[[projection.risk_targets]] must be an array of tables")?;
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::with_capacity(arr.len());
+    for (idx, item) in arr.iter().enumerate() {
+        let scope = format!("[[projection.risk_targets]][{idx}]");
+        let tbl = item
+            .as_table()
+            .ok_or_else(|| format!("{scope} must be a table"))?;
+        check_keys(
+            tbl,
+            &[
+                "package",
+                "target_kind",
+                "target_name",
+                "default_features",
+                "features",
+                "cases",
+            ],
+            &scope,
+        )?;
+        let package = req_ident(tbl, "package", &scope)?;
+        let target_kind = req_ident(tbl, "target_kind", &scope)?;
+        if !matches!(target_kind.as_str(), "test" | "lib") {
+            return Err(format!("{scope}.target_kind must be 'test' or 'lib'"));
+        }
+        let target_name = req_ident(tbl, "target_name", &scope)?;
+        if !seen.insert((package.clone(), target_kind.clone(), target_name.clone())) {
+            return Err(format!(
+                "duplicate risk target ({package}, {target_kind}, {target_name}) in {scope}"
+            ));
+        }
+        let default_features = opt_bool_field(tbl, "default_features", true, &scope)?;
+        let features = opt_str_vec(tbl, "features", &scope)?;
+        for feat in &features {
+            if !is_safe_identifier(feat) {
+                return Err(format!(
+                    "{scope}.features entry '{feat}' must be a safe identifier"
+                ));
+            }
+        }
+        if !default_features && features.iter().any(|f| f == "default") {
+            return Err(format!(
+                "{scope} explicitly enables 'default' while default_features = false"
+            ));
+        }
+        let cases = opt_str_vec(tbl, "cases", &scope)?;
+        if cases.is_empty() {
+            return Err(format!("{scope}.cases must not be empty"));
+        }
+        let mut unique_cases = BTreeSet::new();
+        for case in &cases {
+            if !unique_cases.insert(case.as_str()) {
+                return Err(format!("duplicate case '{case}' in {scope}.cases"));
+            }
+        }
+        out.push(RiskTargetProjectionSpec {
+            package,
+            target_kind,
+            target_name,
+            default_features,
+            features,
+            cases,
+        });
+    }
+    Ok(out)
 }

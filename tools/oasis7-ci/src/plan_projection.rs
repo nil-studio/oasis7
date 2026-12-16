@@ -10,13 +10,16 @@ use std::fs::{self, OpenOptions};
 use std::io::Write as _;
 use std::path::Path;
 
-use crate::plan_projection_model::{HarnessCostItemSpec, PackageProjectionMeta};
+use crate::plan_projection_model::{
+    HarnessCostItemSpec, PackageProjectionMeta, RiskTargetProjectionSpec,
+};
 use crate::plan_projection_render::{
     build_reasons, compact_json_str_slice, compute_command_center_package,
     compute_fleet_health_subcontracts, compute_formal_suites_and_shards,
     compute_python_control_plan, render_architecture_json, render_compact_str_vec_map,
     render_harness_costs_json, render_ordinary_execution_contract_json,
-    render_postgres_contract_json, render_support_execution_contract_json,
+    render_postgres_contract_json, render_risk_targets_json,
+    render_support_execution_contract_json,
 };
 use crate::plan_schema::{PackagePlanSpec, PlanRequest};
 use crate::planner_cache_dedup::PlanResult;
@@ -378,13 +381,21 @@ pub fn build_selection_projection(
         Vec::new()
     } else if !proj.test_policy_paths.is_empty() {
         proj.test_policy_paths.clone()
-    } else if res.test_policy_changed {
-        req.changed_files.clone()
+    } else if proj.test_policy_changed == Some(false) {
+        Vec::new()
+    } else if proj.test_policy_changed == Some(true) || res.test_policy_changed {
+        req.changed_files
+            .iter()
+            .filter(|p| p.ends_with(".rs"))
+            .cloned()
+            .collect()
     } else {
         Vec::new()
     };
     let eff_test_policy_changed = if is_full_profile {
         false
+    } else if let Some(explicit_pol) = proj.test_policy_changed {
+        explicit_pol || !test_policy_paths.is_empty()
     } else {
         res.test_policy_changed || !test_policy_paths.is_empty()
     };
@@ -467,8 +478,27 @@ pub fn build_selection_projection(
         }
     }
 
+    let is_risk_exempt = effective_scope == "targeted"
+        && (!eff_test_policy_changed || policy_stays_req)
+        && proj.risk_targets_exempt;
+    let active_risk_targets: Vec<&RiskTargetProjectionSpec> =
+        if !is_full_profile && ord_selected_in_groups && !is_risk_exempt {
+            proj.risk_targets
+                .iter()
+                .filter(|t| selected_ord_set.contains(&t.package))
+                .collect()
+        } else {
+            Vec::new()
+        };
+
     let builtin_fx = &proj.builtin_wasm_fixture_name;
     let preview_fx = &proj.preview_wasm_fixture_name;
+    let preview_owners: BTreeSet<&str> = req
+        .packages
+        .iter()
+        .filter(|p| p.host_docker_wasm_fixtures.iter().any(|f| f == preview_fx))
+        .map(|p| p.name.as_str())
+        .collect();
     let policy_needs_builtin = eff_test_policy_changed
         && !policy_stays_req
         && req.packages.iter().any(|p| {
@@ -482,12 +512,18 @@ pub fn build_selection_projection(
                 && p.host_docker_wasm_fixtures.iter().any(|f| f == preview_fx)
         });
     let policy_needs_docker_fx = policy_needs_builtin || policy_needs_preview;
+    let risk_needs_builtin = active_risk_targets.iter().any(|t| t.target_kind != "test");
+    let risk_needs_preview = active_risk_targets
+        .iter()
+        .any(|t| t.target_kind != "test" || preview_owners.contains(t.package.as_str()));
+    let risk_needs_docker_fx = risk_needs_builtin || risk_needs_preview;
 
     let base_fast_eligible = !is_full_profile
         && proj.fast_plan_version == 1
         && matches!(req.profile.as_str(), "pr-fast" | "main-fast")
         && effective_scope != "explicit-full";
-    let inline_build_eligible = base_fast_eligible && !policy_needs_docker_fx;
+    let inline_build_eligible =
+        base_fast_eligible && !policy_needs_docker_fx && !risk_needs_docker_fx;
     let can_defer_docker_fx = base_fast_eligible && matches!(eff_art_deliv_ver, Some(1 | 2));
     let build_container_eligible = inline_build_eligible || can_defer_docker_fx;
     let has_hd_target = !res.host_docker_targets.is_empty();
@@ -498,6 +534,7 @@ pub fn build_selection_projection(
         && effective_scope == "full"
         && !eff_test_policy_changed
         && !policy_needs_docker_fx
+        && !risk_needs_docker_fx
         && ord_selected_in_groups
         && matches!(eff_art_part_ver, Some(1 | 2))
     {
@@ -540,10 +577,10 @@ pub fn build_selection_projection(
 
     let deferred_hd_fixtures: Vec<String> = if build_container_eligible && !inline_build_eligible {
         let mut def_set = BTreeSet::new();
-        if policy_needs_builtin && req_hd_fixtures.contains(builtin_fx) {
+        if (policy_needs_builtin || risk_needs_builtin) && req_hd_fixtures.contains(builtin_fx) {
             def_set.insert(builtin_fx.clone());
         }
-        if policy_needs_preview && req_hd_fixtures.contains(preview_fx) {
+        if (policy_needs_preview || risk_needs_preview) && req_hd_fixtures.contains(preview_fx) {
             def_set.insert(preview_fx.clone());
         }
         def_set.into_iter().collect()
@@ -683,7 +720,32 @@ pub fn build_selection_projection(
         "execution_profile",
         format!("\"{}\"", json_escape(&req.profile)),
     ));
-    kv.push(("fast_plan_exceptions", "[]".to_string()));
+    let mut fast_exceptions: Vec<String> = Vec::new();
+    if !is_full_profile {
+        if effective_scope == "full" {
+            fast_exceptions.push(
+                "shared control or uncertain impact; original necessary groups retained"
+                    .to_string(),
+            );
+        }
+        if eff_test_policy_changed {
+            if proj.ordinary_required_tier_lock_version.is_some() {
+                fast_exceptions.push(
+                    "test execution policy changed; required tier locked and architecture profile compile retained"
+                        .to_string(),
+                );
+            } else {
+                fast_exceptions.push(
+                    "test execution policy changed; full features and independent retirement review required"
+                        .to_string(),
+                );
+            }
+        }
+    }
+    kv.push((
+        "fast_plan_exceptions",
+        compact_json_str_slice(&fast_exceptions),
+    ));
     kv.push(("fast_plan_version", proj.fast_plan_version.to_string()));
 
     if let Some(fh_ver) = proj.fleet_health_subcontracts_version {
@@ -808,6 +870,15 @@ pub fn build_selection_projection(
     if !is_full_profile && let Some(v) = proj.ordinary_required_tier_lock_version {
         kv.push(("ordinary_required_tier_lock_version", v.to_string()));
     }
+    if !active_risk_targets.is_empty()
+        && let Some(r_ver) = proj.risk_test_inventory_version
+    {
+        kv.push((
+            "ordinary_risk_targets",
+            render_risk_targets_json(&active_risk_targets),
+        ));
+        kv.push(("risk_test_inventory_version", r_ver.to_string()));
+    }
     if let Some(v) = eff_univ_v2_ver {
         kv.push(("ordinary_universal_sharding_version", v.to_string()));
     }
@@ -850,14 +921,16 @@ pub fn build_selection_projection(
         "tested_sha",
         format!("\"{}\"", json_escape(&proj.tested_sha)),
     ));
-    kv.push((
-        "windows_qualification",
-        format!(
-            "{{\"mode\":\"{}\",\"packages\":{},\"version\":1}}",
-            if arch_targeted { "targeted" } else { "full" },
-            compact_json_str_slice(&arch_pkgs)
-        ),
-    ));
+    if !is_full_profile {
+        kv.push((
+            "windows_qualification",
+            format!(
+                "{{\"mode\":\"{}\",\"packages\":{},\"version\":1}}",
+                if arch_targeted { "targeted" } else { "full" },
+                compact_json_str_slice(&arch_pkgs)
+            ),
+        ));
+    }
     if let Some(v) = eff_ws_direct_ver {
         kv.push(("workspace_support_direct_gate_version", v.to_string()));
     }
