@@ -240,14 +240,28 @@ mod tests {
     #[test]
     fn fetch_blob_budget_does_not_apply_to_other_protocols() {
         let mut budget = FetchBlobResponseBudget::default();
-        budget
-            .admit(
-                PeerId::random(),
-                "/aw/node/replication/fetch-commit/1.0.0",
-                FETCH_BLOB_RESPONSE_BYTES_PER_WINDOW.saturating_add(1),
-                Instant::now(),
-            )
-            .expect("other protocols are unaffected");
+        let peer = PeerId::random();
+        let now = Instant::now();
+        assert!(
+            budget
+                .admit(
+                    peer,
+                    "/aw/node/replication/fetch-commit/1.0.0",
+                    FETCH_BLOB_RESPONSE_BYTES_PER_WINDOW.saturating_add(1),
+                    now,
+                )
+                .is_ok()
+        );
+        assert!(
+            budget
+                .admit(
+                    peer,
+                    FETCH_BLOB_PROTOCOL,
+                    FETCH_BLOB_RESPONSE_BYTES_PER_WINDOW,
+                    now,
+                )
+                .is_ok()
+        );
     }
 
     #[test]
