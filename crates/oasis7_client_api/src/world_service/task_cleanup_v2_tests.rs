@@ -494,6 +494,53 @@ fn native_catalog_dispatch_uses_one_complete_paid_root_without_fallback() {
         assert_eq!(pool.used(), 0);
     }
 
+    // Structural admission cannot substitute for authority. Keep both owners
+    // live and lend the verifier only the work remaining after decoding.
+    for corrupt in [false, true] {
+        let mut candidate = cleanup.clone();
+        let ConsensusActionPayloadBody::WorldCleanupV2 { request } = &mut candidate.body else {
+            unreachable!()
+        };
+        if corrupt {
+            request.original.signature_hex = "00".repeat(64);
+        }
+        let bytes = encode_canonical_cbor(&candidate).unwrap();
+        let charged = raw(&pool, &bytes);
+        let mut meter = CleanupMeter::new(pool.clone(), usize::MAX);
+        let typed = decode_paid_native_catalog_v1(
+            &charged,
+            &pool,
+            meter.canonical.get_mut(),
+            &mut || false,
+            16 << 20,
+        )
+        .unwrap();
+        let ConsensusActionPayloadBody::WorldCleanupV2 { request } = &typed.value().body else {
+            panic!("expected signed cleanup request");
+        };
+        let retained = charged.reserved_bytes() + typed.reserved_bytes();
+        assert_eq!(pool.used(), retained);
+        let before = meter.canonical.borrow().bytes_remaining;
+        let result = request.verify_owner_signature_with_work_v1(&meter);
+        if corrupt {
+            let error = result.unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                request.verify_owner_signature().unwrap_err()
+            );
+            assert!(pool.used() > retained);
+        } else {
+            result.unwrap();
+        }
+        assert!(meter.canonical.borrow().bytes_remaining < before);
+        assert_eq!(pool.used(), retained);
+        assert_eq!(charged.as_slice(), bytes.as_slice());
+        drop(typed);
+        assert_eq!(pool.used(), charged.reserved_bytes());
+        drop(charged);
+        assert_eq!(pool.used(), 0);
+    }
+
     let simulator =
         NativeCatalogEnvelopeV1::from_simulator_action(IgnoredSidePayloadV1, IgnoredSidePayloadV1);
     let mut malformed_cleanup = serde_json::to_value(&cleanup).unwrap();
