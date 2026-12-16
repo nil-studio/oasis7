@@ -1,7 +1,7 @@
 //! Registered typed V2 lane. V1-only input preserves the old execution path.
-use oasis7_world_service::{self as wire, WorldIdentity, WorldServicePayloadV1};
 use oasis7_node::NodeExecutionCommitContext;
 use oasis7_runtime::World;
+use oasis7_world_service::{self as wire, WorldIdentity, WorldServicePayloadV1};
 use wire::task_cleanup_v2::TaskCleanupSubmitV2;
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(untagged)]
@@ -20,6 +20,39 @@ pub(super) enum CleanupBatchErrorV2 {
     UnsupportedMixedV2,
     MultipleCleanupV2,
 }
+fn check_routes(
+    cleanup: usize,
+    has_legacy: bool,
+    has_other_routes: bool,
+) -> Result<(), CleanupBatchErrorV2> {
+    // Preserve error precedence for mixed service batches, duplicates,
+    // then conflicts with Runtime, Simulator or bootstrap actions.
+    if cleanup > 0 && has_legacy {
+        return Err(CleanupBatchErrorV2::UnsupportedMixedV2);
+    }
+    if cleanup > 1 {
+        return Err(CleanupBatchErrorV2::MultipleCleanupV2);
+    }
+    if cleanup > 0 && has_other_routes {
+        return Err(CleanupBatchErrorV2::UnsupportedMixedV2);
+    }
+    Ok(())
+}
+
+// The structural Simulator probe must not enforce execution policy.
+// Dark #8337: for the committed Host path after bootstrap separation.
+#[allow(dead_code)]
+pub(super) fn check_paid_routes(
+    routes: &wire::consensus_action_payload::CommittedRoutesV1,
+    bootstrap: bool,
+) -> Result<(), CleanupBatchErrorV2> {
+    check_routes(
+        routes.cleanup,
+        routes.legacy != 0,
+        routes.runtime || routes.simulator || bootstrap,
+    )
+}
+
 // Only classification can construct this owner. No mutable access to the
 // inputs between the driver's pre-effect checks and the execution boundary.
 pub(super) struct ServiceBatch {
@@ -38,17 +71,7 @@ impl ServiceBatch {
             cleanup += usize::from(matches!(request, RegisteredServiceIntent::CleanupV2(_)));
             gameplay |= request.is_gameplay();
         }
-        // Preserve error precedence for mixed service batches, duplicates,
-        // then conflicts with Runtime, Simulator or bootstrap actions.
-        if cleanup > 0 && cleanup != inputs.len() {
-            return Err(CleanupBatchErrorV2::UnsupportedMixedV2);
-        }
-        if cleanup > 1 {
-            return Err(CleanupBatchErrorV2::MultipleCleanupV2);
-        }
-        if cleanup > 0 && has_other_routes {
-            return Err(CleanupBatchErrorV2::UnsupportedMixedV2);
-        }
+        check_routes(cleanup, cleanup != inputs.len(), has_other_routes)?;
         Ok(Self {
             inputs,
             cleanup: cleanup == 1,

@@ -163,6 +163,7 @@ pub fn probe_paid_consensus_batch_for_simulator_v1(
         maximum_per_root,
         |_, _, _, _| Ok(()),
     )
+    .map(|routes| routes.simulator)
 }
 
 #[derive(Debug)]
@@ -188,6 +189,29 @@ pub fn probe_paid_committed_envelopes_v1(
     cancelled: &mut dyn FnMut() -> bool,
     maximum_per_root: usize,
 ) -> Result<bool, CommittedEnvelopeError> {
+    inspect_paid_committed_routes_v1(inputs, memory, work, cancelled, maximum_per_root)
+        .map(|routes| routes.simulator)
+}
+
+/// Structural facts only. Neither an execution permit nor a signature check.
+/// Bootstrap records must be separated by the caller before decoding.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct CommittedRoutesV1 {
+    pub cleanup: usize,
+    pub legacy: usize,
+    pub runtime: bool,
+    pub simulator: bool,
+}
+
+/// Classify in the metadata pass. Publish nothing until all nested intents
+/// and trailing envelopes have passed the same continuing work budget.
+pub fn inspect_paid_committed_routes_v1(
+    inputs: &[ReservedValue<Vec<u8>>],
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    maximum_per_root: usize,
+) -> Result<CommittedRoutesV1, CommittedEnvelopeError> {
     probe_envelopes(
         inputs,
         memory,
@@ -240,12 +264,12 @@ fn probe_envelopes<E: From<super::RuntimeIntentConversionError>>(
         &mut CanonicalCborWorkV1,
         &mut dyn FnMut() -> bool,
     ) -> Result<(), E>,
-) -> Result<bool, E> {
+) -> Result<CommittedRoutesV1, E> {
     use super::RuntimeIntentConversionError::Decode;
     charge_batch(inputs.len(), work, cancelled)
         .map_err(Decode)
         .map_err(E::from)?;
-    let mut simulator = false;
+    let mut routes = CommittedRoutesV1::default();
     for raw in inputs {
         let envelope =
             decode_paid_consensus_catalog_v1(raw, memory, work, cancelled, maximum_per_root)
@@ -253,7 +277,7 @@ fn probe_envelopes<E: From<super::RuntimeIntentConversionError>>(
                 .map_err(E::from)?;
         check(envelope.value(), raw.len(), work, cancelled)?;
         match &envelope.value().body {
-            ConsensusActionPayloadBody::SimulatorAction { .. } => simulator = true,
+            ConsensusActionPayloadBody::SimulatorAction { .. } => routes.simulator = true,
             ConsensusActionPayloadBody::RuntimeAction {
                 action: super::runtime::Action::WorldServiceIntent { .. },
             } => {
@@ -264,11 +288,14 @@ fn probe_envelopes<E: From<super::RuntimeIntentConversionError>>(
                     cancelled,
                     maximum_per_root,
                 )?);
+                routes.legacy += 1;
             }
-            _ => {}
+            ConsensusActionPayloadBody::WorldServiceIntent { .. } => routes.legacy += 1,
+            ConsensusActionPayloadBody::WorldCleanupV2 { .. } => routes.cleanup += 1,
+            ConsensusActionPayloadBody::RuntimeAction { .. } => routes.runtime = true,
         }
     }
-    Ok(simulator)
+    Ok(routes)
 }
 
 /// Dark #8337: qualify an ordered batch without switching ingress. The caller
