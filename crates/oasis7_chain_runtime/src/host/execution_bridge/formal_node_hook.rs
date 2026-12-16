@@ -255,8 +255,8 @@ struct ConsumedTerminal {
 
 struct AdmittedReceipt {
     continuation: NodeLocalExecutionContinuation,
-    // Fields drop in declaration order. Refund only after the copied batch drops.
-    _action_fee: Option<MemoryReservation>,
+    // Fields drop in declaration order. Refund only after the entire continuation drops.
+    _receipt_fee: Option<MemoryReservation>,
 }
 
 // Admit the minimum owned copy before asking the writer for its receipt.
@@ -285,6 +285,35 @@ fn terminal_action_bytes(
     })
 }
 
+// The caller supplies the expected context, but only the writer knows the
+// predecessor strings. Reconcile those and all spare capacity before use.
+fn receipt_context_bytes(context: &NodeExecutionCommitContext, spare: bool) -> Option<usize> {
+    let actions = terminal_action_bytes(&context.committed_actions, spare)?;
+    [
+        &context.world_id,
+        &context.node_id,
+        &context.proposer_id,
+        &context.node_block_hash,
+        &context.action_root,
+    ]
+    .into_iter()
+    .try_fold(actions, |total, field| {
+        total.checked_add(if spare { field.capacity() } else { field.len() })
+    })
+}
+
+fn receipt_owned_bytes(receipt: &NodeLocalExecutionContinuation) -> Option<usize> {
+    let context = receipt_context_bytes(&receipt.context, true)?;
+    [
+        receipt.predecessor_node_block_hash.as_ref(),
+        receipt.predecessor_execution_block_hash.as_ref(),
+        receipt.predecessor_execution_state_root.as_ref(),
+    ]
+    .into_iter()
+    .flatten()
+    .try_fold(context, |total, field| total.checked_add(field.capacity()))
+}
+
 fn reserve_terminal_actions(
     budget: &MemoryBudget,
     bytes: usize,
@@ -303,11 +332,11 @@ impl<W: FormalNodeWriter> FormalNodeHook<W> {
         missing: &'static str,
         mismatch: &'static str,
     ) -> Result<AdmittedReceipt, String> {
-        let mut action_fee = self
+        let mut receipt_fee = self
             .terminal_action_budget
             .as_ref()
             .map(|budget| {
-                let bytes = terminal_action_bytes(&context.committed_actions, false)
+                let bytes = receipt_context_bytes(context, false)
                     .ok_or("formal terminal Action capacity overflow")?;
                 reserve_terminal_actions(budget, bytes)
             })
@@ -319,8 +348,8 @@ impl<W: FormalNodeWriter> FormalNodeHook<W> {
         if continuation.context != *context {
             return Err(mismatch.into());
         }
-        if let (Some(budget), Some(fee)) = (&self.terminal_action_budget, &mut action_fee) {
-            let actual = terminal_action_bytes(&continuation.context.committed_actions, true)
+        if let (Some(budget), Some(fee)) = (&self.terminal_action_budget, &mut receipt_fee) {
+            let actual = receipt_owned_bytes(&continuation)
                 .ok_or("formal terminal Action capacity overflow")?;
             if actual > fee.bytes() {
                 let mut extra = reserve_terminal_actions(budget, actual - fee.bytes())?;
@@ -329,7 +358,7 @@ impl<W: FormalNodeWriter> FormalNodeHook<W> {
         }
         Ok(AdmittedReceipt {
             continuation,
-            _action_fee: action_fee,
+            _receipt_fee: receipt_fee,
         })
     }
 
