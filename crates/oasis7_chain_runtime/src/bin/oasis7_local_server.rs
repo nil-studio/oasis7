@@ -5,8 +5,8 @@ use oasis7_observability::resolve_trace_session_id;
 use oasis7_runtime::MajorWorldEventVisibilityPermission;
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "legacy-viewer-host"))]
-#[path = "oasis7_viewer_live/application.rs"]
-mod viewer_live;
+#[path = "oasis7_local_server/application.rs"]
+mod viewer;
 
 fn main() {
     let mut args: Vec<_> = std::env::args().skip(1).collect();
@@ -36,7 +36,7 @@ fn main() {
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "legacy-viewer-host"))]
 fn run_viewer(args: &[String], launcher_bridge: bool, command: &str) {
-    viewer_live::run_cli(args, launcher_bridge, command);
+    viewer::run_cli(args, launcher_bridge, command);
 }
 
 #[cfg(not(all(not(target_arch = "wasm32"), feature = "legacy-viewer-host")))]

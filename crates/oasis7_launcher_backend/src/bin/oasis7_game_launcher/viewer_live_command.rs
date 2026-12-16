@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn build_oasis7_viewer_live_command(
+pub(super) fn build_viewer_profile_command(
     path: &Path,
     options: &CliOptions,
     parent_has_llm_timeout_ms: bool,

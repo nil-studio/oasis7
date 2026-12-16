@@ -28,7 +28,7 @@ fn build_viewer_live_command_wires_provider_lineage_store() {
     }
     let mut options = CliOptions::default();
     options.provider_lineage_store = "/var/lib/oasis7/provider-lineage.json".to_string();
-    let command = build_oasis7_viewer_live_command(Path::new("/bin/echo"), &options, false, false);
+    let command = build_viewer_profile_command(Path::new("/bin/echo"), &options, false, false);
     let args: Vec<String> = command
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())
@@ -124,7 +124,7 @@ fn build_viewer_live_command_forwards_provider_authority_paths_for_hosted_join()
         ..CliOptions::default()
     };
 
-    let command = build_oasis7_viewer_live_command(Path::new("/bin/echo"), &options, false, false);
+    let command = build_viewer_profile_command(Path::new("/bin/echo"), &options, false, false);
     let args: Vec<String> = command
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())

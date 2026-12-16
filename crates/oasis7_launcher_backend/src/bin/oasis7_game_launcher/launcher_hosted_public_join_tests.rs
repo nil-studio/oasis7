@@ -2,7 +2,7 @@ use std::path::Path;
 
 use super::{
     BUILTIN_LLM_DECISION_SOURCE, CliOptions, DEFAULT_INTERACTIVE_LLM_TIMEOUT_MS, DEFAULT_SCENARIO,
-    LLM_TIMEOUT_MS_ENV, build_oasis7_viewer_live_command, parse_options,
+    LLM_TIMEOUT_MS_ENV, build_viewer_profile_command, parse_options,
 };
 
 #[test]
@@ -27,7 +27,7 @@ fn build_viewer_live_command_keeps_explicit_chain_status_bind_for_hosted_public_
     assert!(!options.chain_enabled);
     assert!(options.chain_status_bind_explicit);
 
-    let command = build_oasis7_viewer_live_command(Path::new("/bin/echo"), &options, false, false);
+    let command = build_viewer_profile_command(Path::new("/bin/echo"), &options, false, false);
     let args: Vec<String> = command
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())
@@ -51,7 +51,7 @@ fn build_viewer_live_command_omits_chain_status_bind_when_hosted_chain_is_disabl
     assert!(!options.chain_enabled);
     assert!(!options.chain_status_bind_explicit);
 
-    let command = build_oasis7_viewer_live_command(Path::new("/bin/echo"), &options, false, false);
+    let command = build_viewer_profile_command(Path::new("/bin/echo"), &options, false, false);
     let args: Vec<String> = command
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())
@@ -69,7 +69,7 @@ fn build_viewer_live_command_derives_trusted_registration_issuer_key() {
     let options = parse_options(["--deployment-mode", "hosted_public_join"].into_iter())
         .expect("hosted public join should parse");
 
-    let command = build_oasis7_viewer_live_command(Path::new("/bin/echo"), &options, false, false);
+    let command = build_viewer_profile_command(Path::new("/bin/echo"), &options, false, false);
     let private_key_env = command
         .get_envs()
         .find(|(name, _)| {
@@ -111,7 +111,7 @@ fn build_viewer_live_command_wires_llm_timeout_default_into_spawn_path() {
     }
     let mut options = CliOptions::default();
     options.agent_decision_source = BUILTIN_LLM_DECISION_SOURCE.to_string();
-    let command = build_oasis7_viewer_live_command(Path::new("/bin/echo"), &options, false, false);
+    let command = build_viewer_profile_command(Path::new("/bin/echo"), &options, false, false);
     let args: Vec<String> = command
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())

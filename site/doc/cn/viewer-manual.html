@@ -64,7 +64,7 @@
 
         <h2>底层 Viewer Debug 快速开始</h2>
         <h3>1) 启动 live server</h3>
-        <pre><code>env -u RUSTC_WRAPPER cargo run -p oasis7_chain_runtime --features legacy-viewer-host --bin oasis7_viewer_live -- llm_bootstrap --allow-debug-scenario --llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011</code></pre>
+        <pre><code>env -u RUSTC_WRAPPER cargo run -p oasis7_chain_runtime --features legacy-viewer-host --bin oasis7_local_server -- --profile=viewer llm_bootstrap --allow-debug-scenario --llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011</code></pre>
         <p>该路径仅用于 Viewer/debug；若显式改用 <code>--no-llm</code>，只允许 observer/debug。</p>
 
         <h3>2) 启动 Web Viewer</h3>
@@ -155,7 +155,7 @@ agent-browser --session "$AB_SESSION" screenshot "$VIEWER_EVIDENCE_DIR/viewer-we
         <h2>常见问题排查</h2>
         <ul>
         <li>页面空白：若走真实本地测试，先确认 <code>run-launcher-stack.sh</code> 输出了 <code>GAME_URL</code>；若走 Viewer/debug，确认 <code>run-viewer-web.sh</code> 已完成构建并监听端口。</li>
-          <li>连接失败：检查 <code>oasis7_viewer_live</code> 是否运行，以及 <code>ws</code> 参数是否匹配 <code>--web-bind</code>。</li>
+          <li>连接失败：检查 <code>oasis7_local_server --profile=viewer</code> 是否运行，以及 <code>ws</code> 参数是否匹配 <code>--web-bind</code>。</li>
           <li>无法进入正式玩法：检查 LLM provider 配置；显式 <code>--no-llm</code> 只允许 observer/debug。</li>
           <li><code>agent-browser</code> 异常：先检查本地 CLI 与浏览器依赖。</li>
         </ul>

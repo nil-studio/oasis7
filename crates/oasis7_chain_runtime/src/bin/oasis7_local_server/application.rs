@@ -19,8 +19,8 @@ const DEFAULT_SCENARIO_LABEL: &str = "formal_release_default";
 const DEFAULT_BIND: &str = "127.0.0.1:5023";
 const DEFAULT_WEB_BIND: &str = "127.0.0.1:5011";
 const DEFAULT_DEPLOYMENT_MODE: &str = "trusted_local_only";
-const REMOVAL_HINT: &str = "embedded node flags were removed from oasis7_viewer_live; use oasis7_chain_runtime (normally launched by oasis7_game_launcher)";
-const RUNTIME_ALIAS_REMOVAL_HINT: &str = "`--runtime-world` was removed; oasis7_viewer_live is runtime/world only, start without this flag";
+const REMOVAL_HINT: &str = "embedded node flags were removed from oasis7_local_server; use oasis7_chain_runtime (normally launched by oasis7_game_launcher)";
+const RUNTIME_ALIAS_REMOVAL_HINT: &str = "`--runtime-world` was removed; oasis7_local_server is runtime/world only, start without this flag";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct CliOptions {
@@ -88,7 +88,7 @@ impl Default for CliOptions {
 }
 
 pub(crate) fn run_cli(raw_args: &[String], launcher_bridge: bool, command: &str) {
-    init_tracing("oasis7_viewer_live");
+    init_tracing("oasis7_local_server");
     if raw_args.iter().any(|arg| arg == "--help" || arg == "-h") {
         print_help(command);
         return;
@@ -109,7 +109,7 @@ pub(crate) fn run_cli(raw_args: &[String], launcher_bridge: bool, command: &str)
     };
 
     if let Err(err) = run_viewer(options) {
-        error!(error = %err, "oasis7_viewer_live failed");
+        error!(error = %err, "local server Viewer failed");
         process::exit(
             if err.starts_with("legacy world writer lock unavailable:") {
                 75
@@ -121,7 +121,7 @@ pub(crate) fn run_cli(raw_args: &[String], launcher_bridge: bool, command: &str)
 }
 
 fn run_viewer(options: CliOptions) -> Result<(), String> {
-    let trace_session_id = resolve_trace_session_id("oasis7_viewer_live");
+    let trace_session_id = resolve_trace_session_id("oasis7_local_server");
     info!(
         trace_session_id = %trace_session_id,
         bind_addr = %options.bind_addr,
@@ -442,7 +442,7 @@ fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<CliOptions, 
             }
             "--no-runtime-world" => {
                 return Err(
-                    "`--no-runtime-world` is no longer supported: oasis7_viewer_live is runtime-only"
+                    "`--no-runtime-world` is no longer supported: oasis7_local_server is runtime-only"
                         .to_string(),
                 );
             }

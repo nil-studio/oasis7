@@ -44,7 +44,7 @@
   - `crates/oasis7_node/src/libp2p_replication_network.rs`
     - gossipsub + request_response 双通道行为。
     - `request` 与 `register_handler` 的真实实现与错误映射。
-  - `crates/oasis7_chain_runtime/src/bin/oasis7_viewer_live.rs`
+  - [退役前的 Viewer 源码快照](https://github.com/nil-studio/oasis7/blob/8de6475fed1191477bca915498318fad945b1ce6/crates/oasis7_chain_runtime/src/bin/oasis7_viewer_live.rs)
     - 新增跨主机 triad 拓扑模式（单进程单节点角色，三角色静态组网）。
     - 保持现有 `triad`（本机嵌入式）与 `single`（手工）兼容。
   - `crates/oasis7_node/src/types.rs`

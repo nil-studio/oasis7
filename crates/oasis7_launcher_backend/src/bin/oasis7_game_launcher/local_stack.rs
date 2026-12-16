@@ -132,7 +132,7 @@ pub(super) fn start(options: &CliOptions, trace: &str) -> Result<(Writer, Child)
     } else {
         Writer::External
     };
-    Ok((writer, spawn_oasis7_viewer_live(&viewer, options, trace)?))
+    Ok((writer, spawn_viewer_profile(&viewer, options, trace)?))
 }
 
 fn check_options(options: &CliOptions) -> Result<(), String> {
@@ -330,7 +330,7 @@ mod tests {
             let explicit = route_options(&args, false, None, false).unwrap();
             assert!(!explicit.managed_local && explicit.chain_enabled);
             let binary = Path::new("oasis7_local_server");
-            let command = build_oasis7_viewer_live_command(binary, &explicit, false, false);
+            let command = build_viewer_profile_command(binary, &explicit, false, false);
             assert_eq!(command.get_program(), binary.as_os_str());
             assert_eq!(command.get_args().next().unwrap(), "--profile=viewer");
         }

@@ -815,6 +815,7 @@ class Ownership(unittest.TestCase):
             self.assertFalse(core.get('bin', []))
             self.assertFalse(list((ROOT / 'crates/oasis7/src/bin').glob('**/*.rs')))
         actual, _ = workspace_ownership(ROOT)
+        self.assertNotIn('oasis7_viewer_live', actual, 'use oasis7_local_server --profile=viewer')
         self.assertTrue(ORIGINAL_EXECUTABLE_NAMES.issubset(actual),
                         ORIGINAL_EXECUTABLE_NAMES - actual.keys())
 
