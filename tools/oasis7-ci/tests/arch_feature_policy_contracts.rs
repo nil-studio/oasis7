@@ -28,6 +28,12 @@ fn strict_json_parser_rejects_duplicate_keys_surrogates_and_roundtrips() {
     assert!(parse_json_strict(r#"{"lead": 01}"#).is_err());
     assert!(parse_json_strict(r#"{"trail": 1,}"#).is_err());
     assert!(parse_json_strict(r#"{"bad_surrogate": "\uD800"}"#).is_err());
+    assert!(parse_json_strict(r#"{"signed_hex": "\u+041"}"#).is_err());
+    let big = format!("\"{}\"", "a".repeat(400_000));
+    assert_eq!(
+        parse_json_strict(&big).unwrap().as_str().map(str::len),
+        Some(400_000)
+    );
     assert!(parse_json_strict(r#"{"extra": 1} 2"#).is_err());
 }
 

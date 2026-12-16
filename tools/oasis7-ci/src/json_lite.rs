@@ -163,6 +163,7 @@ impl JsonValue {
 
 pub fn parse_json_strict(input: &str) -> Result<JsonValue, String> {
     let mut parser = Parser {
+        input,
         bytes: input.as_bytes(),
         pos: 0,
     };
@@ -175,6 +176,7 @@ pub fn parse_json_strict(input: &str) -> Result<JsonValue, String> {
 }
 
 struct Parser<'a> {
+    input: &'a str,
     bytes: &'a [u8],
     pos: usize,
 }
@@ -292,7 +294,20 @@ impl Parser<'_> {
         self.pos += 1;
         let mut out = String::new();
         while self.pos < self.bytes.len() {
-            let b = self.bytes[self.pos];
+            let seg_start = self.pos;
+            while self.pos < self.bytes.len() {
+                let b = self.bytes[self.pos];
+                if b == b'"' || b == b'\\' || b < 0x20 {
+                    break;
+                }
+                self.pos += 1;
+            }
+            if self.pos > seg_start {
+                out.push_str(&self.input[seg_start..self.pos]);
+            }
+            let Some(b) = self.peek() else {
+                break;
+            };
             if b == b'"' {
                 self.pos += 1;
                 return Ok(out);
@@ -352,11 +367,6 @@ impl Parser<'_> {
                 }
                 continue;
             }
-            let tail = std::str::from_utf8(&self.bytes[self.pos..])
-                .map_err(|_| format!("invalid UTF-8 in JSON string at offset {}", self.pos))?;
-            let ch = tail.chars().next().unwrap();
-            out.push(ch);
-            self.pos += ch.len_utf8();
         }
         Err("unterminated JSON string".to_string())
     }
@@ -365,6 +375,9 @@ impl Parser<'_> {
         let Some(slice) = self.bytes.get(self.pos..self.pos + 4) else {
             return Err("truncated \\uXXXX escape in JSON".to_string());
         };
+        if !slice.iter().all(u8::is_ascii_hexdigit) {
+            return Err("invalid hex digit in \\uXXXX JSON escape".to_string());
+        }
         let hex_str = std::str::from_utf8(slice)
             .map_err(|_| "non-ASCII \\uXXXX escape in JSON".to_string())?;
         let val = u16::from_str_radix(hex_str, 16)
