@@ -10,6 +10,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -26,6 +27,7 @@ from ci_engine.dependency_impact import dependency_impact_candidates  # noqa: E4
 from ci_replay import (  # noqa: E402
     audit_corpus,
     audit_sample,
+    build_live_plan_request_toml,
     extract_rolling_corpus,
     normalize_replay_output,
     normalize_v0_planner_output,
@@ -450,6 +452,65 @@ class ObligationAuditorTests(unittest.TestCase):
 
 class RollingAndCompareRunnerTests(unittest.TestCase):
     _SHARED_CACHE_TMP: tempfile.TemporaryDirectory[str] | None = None
+
+    def test_member_feature_table_delta_requests_full_coverage(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="oasis7-ci-feature-routing-") as tmp:
+            root = Path(tmp)
+
+            def git(*args: str) -> str:
+                return subprocess.run(
+                    ["git", "-C", str(root), *args], check=True, capture_output=True, text=True,
+                ).stdout.strip()
+
+            def write(path: str, contents: str) -> None:
+                dest = root / path
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_text(contents, encoding="utf-8")
+
+            def commit(label: str) -> str:
+                git("add", ".")
+                git("commit", "-qm", label)
+                return git("rev-parse", "HEAD")
+
+            git("init", "-q")
+            git("config", "user.email", "ci-replay@example.invalid")
+            git("config", "user.name", "CI Replay")
+            write("Cargo.toml", '[workspace]\nmembers = ["crates/client"]\n')
+            member = "crates/client/Cargo.toml"
+            nested = "crates/client/fixture/Cargo.toml"
+            manifest = '[package]\nname = "client"\nversion = "0.1.0"\n'
+            features = "[features]\nextra = []\n"
+            write(member, manifest + features)
+            write(nested, manifest + features)
+            base = commit("base")
+
+            write(member, manifest + '# Docs only.\n' + features)
+            write(nested, manifest)
+            unrelated = commit("member comment and nested fixture feature changes")
+            write(member, manifest + '[features]\nextra = ["new"]\nnew = []\n')
+            rewired = commit("member feature edge change")
+            write(member, manifest)
+            removed = commit("member feature removal")
+            write(member, manifest + features)
+            restored = commit("member feature reintroduced")
+
+            for profile in ("pr-fast", "main-fast"):
+                for before, head, expected in (
+                    (base, unrelated, False),
+                    (base, rewired, True),
+                    (base, removed, True),
+                    (removed, restored, True),
+                ):
+                    with self.subTest(profile=profile, head=head):
+                        request = tomllib.loads(build_live_plan_request_toml(
+                            root, policy_ref=base, changed_files=[member, nested],
+                            base_ref=before, head_ref=head, profile=profile,
+                        ))
+                        triggers = request["routing"]["global_full_trigger_globs"]
+                        self.assertEqual(member in triggers, expected)
+                        self.assertNotIn(nested, triggers)
+                        self.assertIn("Cargo.toml", triggers)
+                        self.assertTrue(request["test_policy_changed"])
 
     @classmethod
     def setUpClass(cls) -> None:
