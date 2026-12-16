@@ -5,7 +5,7 @@ use std::net::{TcpListener, TcpStream};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use oasis7_client_api::world_service::{authority, *};
+use oasis7_client_api::world_service::*;
 use oasis7_legacy_viewer_host::viewer::{
     PromptControlApplyRequest, PromptControlCommand, VIEWER_PROTOCOL_VERSION, ViewerRequest,
     ViewerResponse, ViewerRuntimeLiveServer, ViewerRuntimeLiveServerConfig, ViewerStream,
@@ -26,7 +26,10 @@ fn live_server_accepts_client_and_emits_snapshot_and_event() {
     config.world_service = Some(service);
     let mut server = ViewerRuntimeLiveServer::new(config).expect("server");
 
-    let handle = thread::spawn(move || server.run_once().expect("run once"));
+    let handle = thread::Builder::new()
+        .stack_size(16 * 1024 * 1024)
+        .spawn(move || server.run_once().expect("run once"))
+        .unwrap();
 
     let stream = connect_with_retry(&addr, Duration::from_secs(1));
     stream
@@ -148,80 +151,84 @@ fn world_service_fixture(world_id: &str) -> (WorldServiceClientConfig, thread::J
         timeout: Duration::from_secs(1),
         max_response_bytes: 1024 * 1024,
     };
-    let handle = thread::spawn(move || {
-        let mut world = World::new();
-        let view = |world: &World, position, sequence| {
-            let commit = CommitRef {
-                world: identity.clone(),
-                binding: ExecutionBinding {
-                    provider_world_id: identity.world_id.clone(),
-                    branch_id: "main".into(),
-                    finality_ref: "tcp-fixture-finality".into(),
-                    reorg_generation: 0,
-                    governing_manifest_ref: "tcp-fixture-manifest".into(),
-                    authority_generation: 1,
-                    permission_generation: 1,
-                },
-                position,
-                execution_block_hash: format!("block-{position}"),
-                state_root_ref: format!("state-{position}"),
+    let handle = thread::Builder::new()
+        .stack_size(16 * 1024 * 1024)
+        .spawn(move || {
+            let mut world = World::new();
+            let view = |world: &World, position, sequence| {
+                let commit = CommitRef {
+                    world: identity.clone(),
+                    binding: ExecutionBinding {
+                        provider_world_id: identity.world_id.clone(),
+                        branch_id: "main".into(),
+                        finality_ref: "tcp-fixture-finality".into(),
+                        reorg_generation: 0,
+                        governing_manifest_ref: "tcp-fixture-manifest".into(),
+                        authority_generation: 1,
+                        permission_generation: 1,
+                    },
+                    position,
+                    execution_block_hash: format!("block-{position}"),
+                    state_root_ref: format!("state-{position}"),
+                };
+                let mut projection =
+                    oasis7_world_service::projection::from_world(world, None).unwrap();
+                projection.runtime_binding = None;
+                ReadWorldViewResponse {
+                    formal_profile: None,
+                    formal_proof: None,
+                    execution_evidence_scope: None,
+                    contract_version: WORLD_SERVICE_CONTRACT_VERSION,
+                    version: ProjectionVersion {
+                        commit: commit.clone(),
+                        projection_revision: "tcp-fixture".into(),
+                        visibility_scope: "public".into(),
+                    },
+                    logical_tick: world.state().time,
+                    continuation: EventCursor {
+                        stream_id: "tcp-fixture".into(),
+                        scope_id: "public".into(),
+                        era: 0,
+                        sequence,
+                        commit,
+                    },
+                    view: projection,
+                }
             };
-            let mut projection = oasis7_world_service::projection::from_world(world, None).unwrap();
-            projection.runtime_binding = None;
-            ReadWorldViewResponse {
-                formal_profile: None,
-                formal_proof: None,
-                execution_evidence_scope: None,
-                contract_version: WORLD_SERVICE_CONTRACT_VERSION,
-                version: ProjectionVersion {
-                    commit: commit.clone(),
-                    projection_revision: "tcp-fixture".into(),
-                    visibility_scope: "public".into(),
-                },
-                logical_tick: world.state().time,
-                continuation: EventCursor {
-                    stream_id: "tcp-fixture".into(),
-                    scope_id: "public".into(),
-                    era: 0,
-                    sequence,
-                    commit,
-                },
-                view: projection,
-            }
-        };
 
-        let before = view(&world, 1, 0);
-        world.submit_action(Action::RegisterAgent {
-            agent_id: "service-agent".into(),
-            pos: GeoPos::new(0, 0, 0),
-        });
-        world.step().expect("register service agent");
-        let event = world
-            .journal()
-            .events
-            .iter()
-            .find(|event| {
-                matches!(&event.body, WorldEventBody::Domain(DomainEvent::AgentRegistered {
+            let before = view(&world, 1, 0);
+            world.submit_action(Action::RegisterAgent {
+                agent_id: "service-agent".into(),
+                pos: GeoPos::new(0, 0, 0),
+            });
+            world.step().expect("register service agent");
+            let event = world
+                .journal()
+                .events
+                .iter()
+                .find(|event| {
+                    matches!(&event.body, WorldEventBody::Domain(DomainEvent::AgentRegistered {
                 agent_id, ..
             }) if agent_id == "service-agent")
-            })
-            .expect("native registration event");
-        let after = view(&world, 2, event.id);
-        let changes = ReadWorldChangesResponse {
-            formal_profile: None,
-            execution_evidence_scope: None,
-            contract_version: WORLD_SERVICE_CONTRACT_VERSION,
-            changes: vec![WorldChange {
-                cursor: after.continuation.clone(),
-                change: event.clone(),
-            }],
-            next_cursor: after.continuation.clone(),
-        };
-        let key = hex::encode(service.to_bytes());
-        serve_signed_read::<ReadWorldViewRequest, _>(&listener, VIEW_PATH, before, &key);
-        serve_signed_read::<ReadWorldViewRequest, _>(&listener, VIEW_PATH, after, &key);
-        serve_signed_read::<ReadWorldChangesRequest, _>(&listener, CHANGES_PATH, changes, &key);
-    });
+                })
+                .expect("native registration event");
+            let after = view(&world, 2, event.id);
+            let changes = ReadWorldChangesResponse {
+                formal_profile: None,
+                execution_evidence_scope: None,
+                contract_version: WORLD_SERVICE_CONTRACT_VERSION,
+                changes: vec![WorldChange {
+                    cursor: after.continuation.clone(),
+                    change: event.clone(),
+                }],
+                next_cursor: after.continuation.clone(),
+            };
+            let key = hex::encode(service.to_bytes());
+            serve_signed_read::<ReadWorldViewRequest, _>(&listener, VIEW_PATH, before, &key);
+            serve_signed_read::<ReadWorldViewRequest, _>(&listener, VIEW_PATH, after, &key);
+            serve_signed_read::<ReadWorldChangesRequest, _>(&listener, CHANGES_PATH, changes, &key);
+        })
+        .unwrap();
     (config, handle)
 }
 
@@ -254,9 +261,9 @@ where
     let mut body = vec![0; content_length.expect("service Content-Length")];
     reader.read_exact(&mut body).unwrap();
     let request: SignedReadRequest<Q> = serde_json::from_slice(&body).unwrap();
-    authority::verify_read_request(path, &request).unwrap();
-    let digest = authority::request_digest(path, &request).unwrap();
-    let response = authority::sign_service_response(path, digest, payload, service_key).unwrap();
+    verify_read_request(path, &request).unwrap();
+    let digest = request_digest(path, &request).unwrap();
+    let response = sign_service_response(path, digest, payload, service_key).unwrap();
     let body = serde_json::to_vec(&response).unwrap();
     write!(
         stream,

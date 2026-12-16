@@ -51,8 +51,8 @@
   - `crates/oasis7_consensus/src/node_consensus_action.rs`
   - `crates/oasis7_node/src/gossip_udp.rs`
   - `crates/oasis7_node/src/lib.rs`
-  - `crates/oasis7_legacy_viewer_host/src/viewer/live/consensus_bridge.rs`
-    - 新增玩家身份字段与校验链路。
+  - Viewer 的旧内嵌共识桥已退役。现行 `crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/chain_link.rs` 只消费已验证的服务视图。
+    - 玩家身份字段与校验链路由上游节点和服务负责。
   - 覆盖以上变更的 required-tier 测试。
 - Out of scope
   - Web 节点去中心化（wasm32 节点网络实现不在本轮范围）。
