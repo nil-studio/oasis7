@@ -155,14 +155,7 @@ impl<H: ClientWorldProfile> RemoteWorldServiceClient<H> {
             if let crate::formal_business::FormalBusinessPageVerification::Complete(outcome) =
                 verified
             {
-                let outcome = match &outcome.result().outcome {
-                    FormalBusinessOutcomeV1::Committed { .. } => outcome
-                        .reply_committed()
-                        .map_err(WorldServiceClientError::Assurance)?,
-                    FormalBusinessOutcomeV1::Rejected { .. } => IntentOutcome::Rejected {
-                        reason: WorldServiceErrorKind::Conflict,
-                    },
-                };
+                let outcome = outcome.into_lookup_reply();
                 return Ok(IntentResponse {
                     formal_profile: Some(FormalReadProfileV1::controlled()),
                     terminal_recovery_authority: None,
