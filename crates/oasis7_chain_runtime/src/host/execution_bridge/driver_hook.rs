@@ -300,7 +300,7 @@ impl NodeExecutionHook for NodeRuntimeExecutionDriver {
             .transpose()?;
 
         let previous_execution_world = self.execution_world.clone();
-        let previous_simulator_mirror = self.simulator_mirror.clone();
+        let mut previous_simulator_mirror = None;
         let previous_state = self.state.clone();
         macro_rules! rollback_on_error {
             ($result:expr) => {
@@ -308,7 +308,9 @@ impl NodeExecutionHook for NodeRuntimeExecutionDriver {
                     Ok(value) => value,
                     Err(err) => {
                         self.execution_world = previous_execution_world;
-                        self.simulator_mirror = previous_simulator_mirror;
+                        if let Some(mirror) = previous_simulator_mirror {
+                            self.simulator_mirror = mirror;
+                        }
                         self.state = previous_state;
                         return Err(err);
                     }
@@ -465,6 +467,11 @@ impl NodeExecutionHook for NodeRuntimeExecutionDriver {
         if self.formal_retention_enabled {
             rollback_on_error!(self.capture_formal_retention(&previous_execution_world));
         }
+        // Only this step mutates the mirror. Earlier failures and Runtime-only
+        // commits need no copy of the Simulator state or its journal.
+        if !decoded_simulator_actions.is_empty() {
+            previous_simulator_mirror = Some(self.simulator_mirror.clone());
+        }
         let simulator_step_started_at = Instant::now();
         let (simulator_mirror, simulator_observation) =
             rollback_on_error!(self.apply_simulator_actions(&context, decoded_simulator_actions));
@@ -493,10 +500,12 @@ impl NodeExecutionHook for NodeRuntimeExecutionDriver {
             runtime_resource_context_hash.clone(),
             runtime_resource_context_hash.clone(),
         );
-        let journal_value = self.execution_world.journal().clone();
         let serialize_started_at = Instant::now();
         let snapshot_bytes = rollback_on_error!(super::super::snapshot_to_cbor(&snapshot_value));
-        let journal_bytes = rollback_on_error!(super::super::journal_to_cbor(&journal_value));
+        drop(snapshot_value);
+        let journal_bytes = rollback_on_error!(super::super::journal_to_cbor(
+            self.execution_world.journal()
+        ));
         let serialize_ms = serialize_started_at.elapsed();
         let snapshot_bytes_len = snapshot_bytes.len();
         let journal_bytes_len = journal_bytes.len();
@@ -535,7 +544,9 @@ impl NodeExecutionHook for NodeRuntimeExecutionDriver {
                 || execution_state_root != expected_state_root)
         {
             self.execution_world = previous_execution_world;
-            self.simulator_mirror = previous_simulator_mirror;
+            if let Some(mirror) = previous_simulator_mirror {
+                self.simulator_mirror = mirror;
+            }
             self.state = previous_state;
             return Err(format!(
                 "execution driver peer mismatch at height {}: local_block={} peer_block={} local_state={} peer_state={}",
@@ -638,6 +649,8 @@ impl NodeExecutionHook for NodeRuntimeExecutionDriver {
                 )
             ));
         }
+        // Controlled capture is the last consumer of the encoded buffers.
+        drop((snapshot_bytes, journal_bytes));
         let checkpoint_started_at = Instant::now();
         record.checkpoint_ref = rollback_on_error!(self.persist_local_checkpoint(&record));
         let checkpoint_ms = checkpoint_started_at.elapsed();
