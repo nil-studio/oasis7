@@ -678,6 +678,8 @@ pub mod dev_test_operations;
 pub mod dev_test_accounts_remote;
 #[cfg(all(unix, feature = "hosted-custody"))]
 pub mod dev_test_remote_business;
+#[cfg(unix)]
+pub mod dev_test_remote_deadline;
 mod request_deadline;
 
 #[cfg(all(unix, feature = "hosted-custody"))]
