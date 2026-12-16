@@ -28,22 +28,26 @@ pub(super) use frozen_snapshot::VerifiedFrozenSnapshot;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct FormalExecutionManifestV1 {
+pub(super) struct FormalExecutionManifestV1<
+    Text = String,
+    Policy = Vec<u8>,
+    Roots = BTreeMap<ArtifactRole, String>,
+> {
     pub schema_version: u32,
-    pub domain: String,
+    pub domain: Text,
     pub world: FormalWorldIdentityV1,
-    pub authority_id: String,
-    pub activation_ref: String,
+    pub authority_id: Text,
+    pub activation_ref: Text,
     pub parent: FormalHeadRefV1,
     pub continuation: NodeLocalExecutionContinuation,
     pub release_security_policy: ReleaseSecurityPolicy,
-    pub executable_digest: String,
+    pub executable_digest: Text,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub native_environment_ref: Option<String>,
-    pub execution_policy_cbor: Vec<u8>,
-    pub execution_policy_digest: String,
+    pub native_environment_ref: Option<Text>,
+    pub execution_policy_cbor: Policy,
+    pub execution_policy_digest: Text,
     /// Only current input dependencies; never recursive parent proof closures.
-    pub artifact_roots: BTreeMap<ArtifactRole, String>,
+    pub artifact_roots: Roots,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub business_tree: Option<oasis7_world_service::formal_result::FormalBusinessResultTreeV1>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -307,7 +311,7 @@ fn freeze_material_inner(
         (ArtifactRole::Rules, rules),
         (ArtifactRole::Wasm, wasm),
     ]);
-    let manifest = FormalExecutionManifestV1 {
+    let manifest: FormalExecutionManifestV1 = FormalExecutionManifestV1 {
         schema_version: 1,
         domain: "oasis7.formal.execution_input.v1".into(),
         world: formal_world.clone(),
@@ -454,17 +458,23 @@ pub(super) fn validate_modules(snapshot: &Snapshot) -> Result<(), String> {
     Ok(())
 }
 
-/// Only receipt reads opt into scratch admission. The same complete manifest
-/// type and trailing-data check apply on both paths. This grants no authority.
-pub(super) fn decode_receipt_manifest(
+#[path = "formal_receipt_fields.rs"]
+mod receipt_fields;
+
+/// Only the continuation escapes. The receipt specialization cannot be
+/// serialized, signed or supplied to the full manifest verification path.
+pub(super) fn decode_receipt_continuation(
     package: &ClosedRecord,
     budget: Option<&oasis7_proto::memory_budget::MemoryBudget>,
-) -> Result<FormalExecutionManifestV1, String> {
+) -> Result<NodeLocalExecutionContinuation, String> {
     let role = ArtifactRole::ExecutionManifest;
     let Some(pool) = budget else {
-        return capture::decode_role(package, role);
+        return capture::decode_role::<FormalExecutionManifestV1>(package, role)
+            .map(|manifest| manifest.continuation);
     };
-    decode_with_receipt_scratch(&capture::role_bytes(package, role)?, pool)
+    let manifest: receipt_fields::ReceiptManifest =
+        decode_with_receipt_scratch(&capture::role_bytes(package, role)?, pool)?;
+    Ok(manifest.continuation)
 }
 
 fn decode_with_receipt_scratch<T: serde::de::DeserializeOwned>(

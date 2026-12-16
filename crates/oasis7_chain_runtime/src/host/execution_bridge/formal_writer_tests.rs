@@ -657,7 +657,7 @@ fn check_receipt_scratch(
 
     let mut package = writer.pending.as_ref().unwrap().material.clone();
     let role = ArtifactRole::ExecutionManifest;
-    let expected = formal_package::decode_receipt_manifest(&package, None).unwrap();
+    let expected = formal_package::decode_receipt_continuation(&package, None).unwrap();
     let reference = package.roots[&role].clone();
     let index = package
         .objects
@@ -671,14 +671,14 @@ fn check_receipt_scratch(
     raw.insert(start + key.len() + 1, 0xff);
     let bytes = raw.len();
     assert_eq!(
-        formal_package::decode_receipt_manifest(&package, None).unwrap(),
+        formal_package::decode_receipt_continuation(&package, None).unwrap(),
         expected
     );
     let pool = MemoryBudget::new(bytes + 7, 0).unwrap();
     let actions = pool.reserve(7, MemoryClass::Ordinary).unwrap();
     let pressure = pool.reserve(1, MemoryClass::Ordinary).unwrap();
     let read =
-        |package: &ClosedRecord| formal_package::decode_receipt_manifest(package, Some(&pool));
+        |package: &ClosedRecord| formal_package::decode_receipt_continuation(package, Some(&pool));
     assert!(
         read(&package)
             .unwrap_err()
@@ -692,7 +692,7 @@ fn check_receipt_scratch(
     drop(actions);
     assert_eq!(
         read(&package).unwrap_err(),
-        formal_package::decode_receipt_manifest(&package, None).unwrap_err()
+        formal_package::decode_receipt_continuation(&package, None).unwrap_err()
     );
     assert_eq!(pool.used(), 0);
     assert_eq!(

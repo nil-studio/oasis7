@@ -1009,10 +1009,7 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
     ) -> Result<Option<NodeLocalExecutionContinuation>, String> {
         self.pending
             .as_ref()
-            .map(|pending| {
-                formal_package::decode_receipt_manifest(&pending.material, budget)
-                    .map(|manifest| manifest.continuation)
-            })
+            .map(|pending| formal_package::decode_receipt_continuation(&pending.material, budget))
             .transpose()
     }
     pub(crate) fn resume_original(&mut self) -> Result<FormalQualifiedCommitProofV1, String> {
