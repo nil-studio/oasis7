@@ -39,7 +39,7 @@ Options:
   --contract-only
   --full-gameplay         launch the trusted-local Viewer against an authorized external World Service
   --hosted-local-mock     use an external QA World Service with a preconfigured mock Agent
-  --test-tier-required    build/launch oasis7 binaries with test_tier_required
+  --test-tier-required    enable the Provider tools and Chain Runtime test tier
   --test-signer-seed N    deterministic Hosted test signer fixture (currently 42)
   --source-base REF       immutable source comparison/base ref for binary provenance
   --case-id ID
@@ -231,6 +231,12 @@ build_log_bytes = build_log.read_bytes()
 build_command = command_record.get("argv")
 if not isinstance(build_command, list) or not build_command:
     raise SystemExit("binary provenance build command is invalid")
+build_features = [
+    feature
+    for index, arg in enumerate(build_command[:-1])
+    if arg == "--features"
+    for feature in build_command[index + 1].split(",")
+]
 
 binaries = {}
 for name in binary_names:
@@ -260,7 +266,7 @@ output.write_text(
             "build": {
                 "command": build_command,
                 "commandRecord": str(build_command_path),
-                "features": ["test_tier_required"],
+                "features": build_features,
                 "profile": "debug",
                 "targetDir": str(target_dir),
                 "startedAt": build_started,
@@ -372,12 +378,13 @@ build_test_tier_binaries() {
   local cargo_version
   local rustup_toolchain
   local host_triple
+  local test_features=oasis7_provider_tools/test_tier_required,oasis7_chain_runtime/test_tier_required
   local -a build_args=(
     build
     -p oasis7_provider_tools
     -p oasis7_launcher_backend
-    -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host
-    --features test_tier_required
+    -p oasis7_chain_runtime
+    --features "$test_features"
     --locked
     --bin oasis7_llm_provider_probe
     --bin oasis7_game_launcher
@@ -416,8 +423,8 @@ build_test_tier_binaries() {
     echo "error: cannot resolve Rust toolchain identity for binary provenance" >&2
     return 1
   fi
-  printf 'target_dir=%s\nfeatures=test_tier_required\nprofile=debug\nsource_head=%s\nsource_base=%s\nsource_base_ref=%s\nrustc_release=%s\ncargo_version=%s\nactive_toolchain=%s\nhost_triple=%s\n' \
-    "$target_dir" "$SOURCE_HEAD" "$SOURCE_BASE" "$SOURCE_BASE_REF" "$rustc_release" "$cargo_version" "$rustup_toolchain" "$host_triple" \
+  printf 'target_dir=%s\nfeatures=%s\nprofile=debug\nsource_head=%s\nsource_base=%s\nsource_base_ref=%s\nrustc_release=%s\ncargo_version=%s\nactive_toolchain=%s\nhost_triple=%s\n' \
+    "$target_dir" "$test_features" "$SOURCE_HEAD" "$SOURCE_BASE" "$SOURCE_BASE_REF" "$rustc_release" "$cargo_version" "$rustup_toolchain" "$host_triple" \
     >"$OUT_DIR/test-tier-required-binaries.meta"
   write_binary_provenance \
     "$target_dir" \

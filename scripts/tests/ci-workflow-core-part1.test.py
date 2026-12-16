@@ -515,18 +515,28 @@ run_cargo() {
                 'oasis7_game_launcher': ('oasis7_launcher_backend', ['default']),
             }
 
-            def write_executable(name, output, code):
+            def write_executable(name, output, code, *, start_child=False):
                 executables[name].write_text(
-                    f'#!{sys.executable}\nfrom pathlib import Path\n'
-                    f'with Path({str(calls)!r}).open("a") as log: log.write({name!r} + "\\n")\n'
-                    f'print({output!r})\nraise SystemExit({code})\n'
+                    f'#!{sys.executable}\n'
+                    'import json, os, subprocess, sys\n'
+                    'from pathlib import Path\n'
+                    f'with Path({str(calls)!r}).open("a") as log: '
+                    f'log.write(json.dumps([{name!r}, *sys.argv[1:]]) + "\\n")\n'
+                    f'if {start_child!r}: subprocess.run([os.environ["OASIS7_LOCAL_SERVER_BIN"]], check=True)\n'
+                    f'output = {output!r}\n'
+                    'if output is None: output = f"{sys.argv[2]} is no longer accepted by Launcher; '
+                    'configure the World Service separately"\n'
+                    f'print(output)\nraise SystemExit({code})\n'
                 )
                 executables[name].chmod(0o755)
+
+            def expected_output(name):
+                return guard['CHAIN_REJECTION'] if name == 'oasis7_chain_runtime' else None
 
             for name, (package, features) in packages.items():
                 executable = directory / name
                 executables[name] = executable
-                write_executable(name, guard['REJECTION'], 1)
+                write_executable(name, expected_output(name), 1)
                 artifacts[name] = {
                     'reason': 'compiler-artifact', 'target': {'name': name, 'kind': ['bin']},
                     'manifest_path': str(ROOT / 'crates' / package / 'Cargo.toml'),
@@ -542,7 +552,22 @@ run_cargo() {
             # Match the split packages: only Chain declares wasmtime.
             write_manifest(artifacts.values())
             guard['verify'](manifest)
-            self.assertEqual(calls.read_text().splitlines(), list(packages))
+            chain_call, *launcher_calls = map(json.loads, calls.read_text().splitlines())
+            self.assertEqual(chain_call[0], 'oasis7_chain_runtime')
+            self.assertIn('--chain-local-standalone-test', chain_call[1:])
+            self.assertIn('provider_local_mock', chain_call[1:])
+            self.assertEqual([entry[2:] for entry in launcher_calls], [
+                ['--chain-enable'],
+                ['--chain-local-standalone-test'],
+                ['--local-test-provider-authority', 'authority.json'],
+                ['--local-test-provider-wasm', 'provider.wasm'],
+                ['--local-test-provider-metadata', 'provider.metadata.json'],
+                ['--local-test-provider-finality-block-hash', 'blake3:' + '0' * 64],
+                ['--local-test-provider-session-mode', 'hosted_public_join'],
+                ['--provider-bootstrap-authority', 'authority.json'],
+            ])
+            self.assertTrue(all(entry[:2] == ['oasis7_game_launcher', '--no-open-browser']
+                                for entry in launcher_calls))
 
             for name, artifact in artifacts.items():
                 invalid = [
@@ -573,13 +598,24 @@ run_cargo() {
                         self.assertFalse(calls.exists())
 
             for name in executables:
-                for output, code in ((guard['REJECTION'], 0), ('unrelated failure', 1)):
+                for output, code in ((expected_output(name), 0), ('unrelated failure', 1)):
                     with self.subTest(target=name, output=output, code=code):
                         write_manifest(artifacts.values())
                         write_executable(name, output, code)
                         with self.assertRaises(AssertionError):
                             guard['verify'](manifest)
-                write_executable(name, guard['REJECTION'], 1)
+                write_executable(name, expected_output(name), 1)
+
+            launcher = 'oasis7_game_launcher'
+            write_manifest(artifacts.values())
+            write_executable(launcher, guard['CHAIN_REJECTION'], 1)
+            with self.assertRaises(AssertionError):
+                guard['verify'](manifest)
+
+            write_manifest(artifacts.values())
+            write_executable(launcher, expected_output(launcher), 1, start_child=True)
+            with self.assertRaisesRegex(AssertionError, 'Launcher started a local server'):
+                guard['verify'](manifest)
 
 
 if __name__ == '__main__':

@@ -563,6 +563,10 @@ fn parse_options_rejects_retired_writer_and_bootstrap_arguments() {
         "--chain-node-role",
         "--chain-local-standalone-test",
         "--local-test-provider-authority",
+        "--local-test-provider-wasm",
+        "--local-test-provider-metadata",
+        "--local-test-provider-finality-block-hash",
+        "--local-test-provider-session-mode",
         "--provider-bootstrap-authority",
     ] {
         let error = parse_options([flag].into_iter()).unwrap_err();

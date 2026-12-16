@@ -58,7 +58,6 @@ hosted-custody = [
     "dep:oasis7_hosted_access",
     "oasis7_game_client/hosted-custody",
 ]
-test_tier_required = []
 
 [dev-dependencies]
 openssl = "0.10"
