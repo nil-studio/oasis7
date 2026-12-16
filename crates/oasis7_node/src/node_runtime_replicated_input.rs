@@ -287,12 +287,16 @@ mod tests {
         };
         // Two additional bytes are needed to bind height 256. Leave one.
         runtime.memory_budget =
-            oasis7_proto::memory_budget::MemoryBudget::new(base + 1, 0).unwrap();
+            oasis7_proto::memory_budget::MemoryBudget::new(base + 2, 0).unwrap();
+        let held = runtime
+            .memory_budget
+            .reserve(1, oasis7_proto::memory_budget::MemoryClass::Ordinary)
+            .unwrap();
         assert!(
-            matches!(bind_pending_replicated_execution_inputs(&runtime,256,0),
+            matches!(bind_pending_replicated_execution_inputs(&runtime, 256, 0),
             Err(NodeError::Consensus { reason }) if reason.contains("growth budget exhausted"))
         );
-        assert_eq!(runtime.memory_budget.used(), 0);
+        assert_eq!(runtime.memory_budget.used(), 1);
         assert_eq!(
             runtime.pending_consensus_actions.lock().unwrap()[0].payload_cbor,
             original
@@ -303,9 +307,23 @@ mod tests {
                 .load(Ordering::Acquire),
             original.len()
         );
-        bind_pending_replicated_execution_inputs(&runtime, 24, 0).unwrap();
+        drop(held);
+        bind_pending_replicated_execution_inputs(&runtime, 256, 0).unwrap();
         let pending = runtime.pending_consensus_actions.lock().unwrap();
-        assert_eq!(pending[0].payload_cbor.capacity(), original.len() + 1);
+        assert_eq!(pending[0].payload_cbor.capacity(), original.len() + 2);
+        assert_eq!(
+            crate::decode_replicated_execution_input_action(&pending[0])
+                .unwrap()
+                .unwrap()
+                .target_height,
+            256
+        );
+        assert_eq!(
+            runtime
+                .pending_consensus_action_queue_bytes
+                .load(Ordering::Acquire),
+            pending[0].payload_cbor.len()
+        );
         assert_eq!(runtime.memory_budget.used(), 0);
     }
 
