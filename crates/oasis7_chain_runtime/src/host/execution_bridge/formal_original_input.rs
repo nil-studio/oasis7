@@ -25,7 +25,7 @@ use serde::{
 };
 use sha2::{Digest, Sha256};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Commitment {
     pub byte_length: usize,
     pub sha256: [u8; 32],
@@ -452,6 +452,13 @@ impl Query<'_> {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Submission {
+    pub action_index: usize,
+    pub node_action_id: u64,
+    pub certificate: Commitment,
+}
+
 /// A series shares one scan budget, including repeated reads of a single
 /// action list when the same step contains several publications.
 pub(crate) fn lookup_with_scan(
@@ -463,8 +470,34 @@ pub(crate) fn lookup_with_scan(
     (query, work): (&Query<'_>, &mut CborPreflightWorkV1),
     check: impl Fn() -> Read<()>,
 ) -> Read<Match> {
+    scan_submissions(
+        candidate,
+        (manifest, input, native),
+        release,
+        (query, work),
+        check,
+        None,
+    )?
+    .ok_or_else(|| unavailable("missing certificate"))
+}
+
+// A visitor can inspect the complete stream in Node order during the
+// first lookup, or alone on steps without a publication. No callback
+// receives a certificate allocation or a grant to dispatch an action.
+pub(crate) fn scan_submissions(
+    candidate: &FormalCandidateMaterialV1,
+    (manifest, input, native): (&ArtifactObject, &ArtifactObject, Option<&ArtifactObject>),
+    release: &ReleaseSecurityPolicy,
+    (query, work): (&Query<'_>, &mut CborPreflightWorkV1),
+    check: impl Fn() -> Read<()>,
+    mut visit: Option<&mut dyn FnMut(Submission) -> Read<()>>,
+) -> Read<Option<Match>> {
     check()?;
-    let commitment = query.required_commitment()?;
+    let commitment = if visit.is_some() && query.expected.is_none() {
+        None
+    } else {
+        Some(query.required_commitment()?)
+    };
     let record = &candidate.candidate.record;
     if manifest.content_hash != record.runtime_manifest_digest
         || input.content_hash != record.payload_digest
@@ -557,7 +590,7 @@ pub(crate) fn lookup_with_scan(
             continue;
         };
         present = true;
-        if bytes.len() != commitment.byte_length {
+        if visit.is_none() && commitment.is_some_and(|c| bytes.len() != c.byte_length) {
             continue;
         }
         let mut digest = Sha256::new();
@@ -566,7 +599,18 @@ pub(crate) fn lookup_with_scan(
             digest.update(chunk);
         }
         let sha256: [u8; 32] = digest.finalize().into();
-        if sha256 != commitment.sha256 {
+        let certificate = Commitment {
+            byte_length: bytes.len(),
+            sha256,
+        };
+        if let Some(visitor) = &mut visit {
+            visitor(Submission {
+                action_index: index,
+                node_action_id: action.action_id,
+                certificate,
+            })?;
+        }
+        if Some(certificate) != commitment {
             continue;
         }
         if matched.is_some() {
@@ -585,7 +629,10 @@ pub(crate) fn lookup_with_scan(
         });
     }
     check()?;
-    matched.ok_or_else(|| {
+    if commitment.is_none() {
+        return Ok(None);
+    }
+    matched.map(Some).ok_or_else(|| {
         if present {
             invalid("certificate commitment mismatch")
         } else {

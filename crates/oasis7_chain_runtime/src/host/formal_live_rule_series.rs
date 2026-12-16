@@ -11,6 +11,19 @@ pub(crate) struct ReceiptRef<'a> {
     pub certificate: original_input::Commitment,
 }
 
+/// Independent references for *all* supported module WithFinality
+/// submissions, including those with no corresponding Applied event.
+#[derive(Clone, Copy)]
+pub(crate) struct SubmissionRef<'a> {
+    pub source: PublicationRef<'a>,
+    pub submission: original_input::Submission,
+}
+
+pub(crate) struct Inventory<'a> {
+    pub receipts: &'a [ReceiptRef<'a>],
+    pub submissions: &'a [SubmissionRef<'a>],
+}
+
 #[derive(Debug)]
 pub(crate) struct Series {
     pub interval: Interval,
@@ -36,12 +49,50 @@ pub(crate) fn read(
     resolver.rule_publication_series(target, limits, receipts, query, deadline, cancelled)
 }
 
+/// Strict projection for #9415. An empty submitted list still requires a
+/// supported, exact original input at each execution after the initial cut.
+/// This says nothing about non-module actions or pending activations.
+pub(crate) fn read_with_submissions(
+    validated: &ValidatedFormalLiveConfigV1,
+    target: &FormalReadAnchorRefV1,
+    limits: Limits,
+    inventory: Inventory<'_>,
+    query: original_input::Query<'_>,
+    deadline: Instant,
+    cancelled: impl Fn() -> bool,
+) -> Read<Series> {
+    check_read(deadline, &cancelled)?;
+    let reader =
+        formal_live_runtime::business_reader_for(validated).map_err(FormalReadError::Internal)?;
+    let resolver = resolver_from_validated(validated, reader).map_err(FormalReadError::Internal)?;
+    resolver.rule_series(
+        target,
+        limits,
+        (inventory.receipts, Some(inventory.submissions)),
+        query,
+        deadline,
+        cancelled,
+    )
+}
+
 impl NativeHistoryResolver {
     pub(in super::super) fn rule_publication_series(
         &self,
         target: &FormalReadAnchorRefV1,
         limits: Limits,
         receipts: &[ReceiptRef<'_>],
+        query: original_input::Query<'_>,
+        deadline: Instant,
+        cancelled: impl Fn() -> bool,
+    ) -> Read<Series> {
+        self.rule_series(target, limits, (receipts, None), query, deadline, cancelled)
+    }
+
+    pub(in super::super) fn rule_series(
+        &self,
+        target: &FormalReadAnchorRefV1,
+        limits: Limits,
+        (receipts, mut submissions): (&[ReceiptRef<'_>], Option<&[SubmissionRef<'_>]>),
         query: original_input::Query<'_>,
         deadline: Instant,
         cancelled: impl Fn() -> bool,
@@ -72,6 +123,7 @@ impl NativeHistoryResolver {
             return Err(unavailable("series capacity"));
         }
         let mut scan = query.scan_budget();
+        let strict = submissions.is_some();
         let interval = self.rule_interval_with_input(
             target,
             limits,
@@ -83,10 +135,39 @@ impl NativeHistoryResolver {
                     .publications
                     .as_ref()
                     .ok_or_else(|| invalid("missing series step"))?;
-                if facts.changes.is_empty() {
+                if facts.changes.is_empty() && submissions.is_none() {
                     return Ok(());
                 }
-                let (manifest, input, native) = roles::original(candidate, budget)?;
+                let roles = roles::original(candidate, budget)?;
+                let mut consume = |actual: original_input::Submission| {
+                    let pending = submissions
+                        .as_mut()
+                        .ok_or_else(|| invalid("missing inventory"))?;
+                    let (pin, rest) = pending
+                        .split_first()
+                        .ok_or_else(|| unavailable("missing submission"))?;
+                    if pin.source.position != step.position
+                        || pin.source.record_id != step.record_id
+                        || pin.submission != actual
+                    {
+                        return Err(unavailable("wrong submission"));
+                    }
+                    *pending = rest;
+                    Ok(())
+                };
+                let mut visitor: Option<&mut dyn FnMut(original_input::Submission) -> Read<()>> =
+                    if strict { Some(&mut consume) } else { None };
+                if facts.changes.is_empty() {
+                    original_input::scan_submissions(
+                        candidate,
+                        roles,
+                        &self.release,
+                        (&query, &mut scan),
+                        || budget.check(),
+                        visitor,
+                    )?;
+                    return Ok(());
+                }
                 for (index, change) in facts.changes.iter().enumerate() {
                     budget.check()?;
                     let receipt = receipts
@@ -101,15 +182,17 @@ impl NativeHistoryResolver {
                         expected: Some(receipt.certificate),
                         ..query
                     };
-                    let found = original_input::lookup_with_scan(
+                    // Further lookups at this step must still check uniqueness,
+                    // but cannot consume the same submissions a second time.
+                    let found = original_input::scan_submissions(
                         candidate,
-                        manifest,
-                        input,
-                        native,
+                        roles,
                         &self.release,
                         (&current, &mut scan),
                         || budget.check(),
-                    )?;
+                        visitor.take(),
+                    )?
+                    .ok_or_else(|| unavailable("missing publication certificate"))?;
                     let claim = found
                         .proposal
                         .as_ref()
@@ -126,6 +209,9 @@ impl NativeHistoryResolver {
                 Ok(())
             },
         )?;
+        if submissions.is_some_and(|pending| !pending.is_empty()) {
+            return Err(unavailable("extra submission"));
+        }
         if inputs.len() != receipts.len() {
             return Err(unavailable("extra publication receipt"));
         }
