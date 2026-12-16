@@ -1,0 +1,7 @@
+# Loaded only via cargo --config for size-optimized native downloads.
+# Keep third-party dependencies at the regular ECS optimization level.
+[profile.ecs]
+opt-level = "s"
+
+[profile.ecs.package."*"]
+opt-level = 3

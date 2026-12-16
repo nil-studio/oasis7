@@ -1,15 +1,15 @@
 name: ECS Server Package
-run-name: ECS Server Package (${{ inputs.package_profile }}, jobs=${{ inputs.native_build_jobs || '2' }}, ${{ github.ref_name }})
+run-name: ECS Server Package (${{ inputs.package_profile }}, ${{ inputs.native_optimization || 'speed' }}, jobs=${{ inputs.native_build_jobs || '2' }}, ${{ github.ref_name }})
 
 on:
   workflow_dispatch:
     inputs:
       package_profile:
-        description: ECS content (ecs-lite uses external Web, full adds the local server)
+        description: ECS content (ecs-hosted is ecs-lite with a World Service only Viewer)
         type: choice
         required: true
         default: ecs
-        options: [ecs, ecs-lite, full, custom]
+        options: [ecs, ecs-lite, ecs-hosted, full, custom]
       include_chain_runtime:
         description: Custom only — chain_runtime
         type: boolean
@@ -60,6 +60,11 @@ on:
         required: true
         default: '2'
         options: ['1', '2']
+      native_optimization:
+        description: Native builds (size reduces download size, may lower throughput, download only)
+        type: choice
+        default: speed
+        options: [speed, size]
 
 permissions:
   contents: read
@@ -67,6 +72,7 @@ permissions:
 cache-mode: read
 
 env:
+  ECS_OPTIMIZATION: ${{ inputs.native_optimization || 'speed' }}
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
   CARGO_NET_RETRY: 10
@@ -306,14 +312,31 @@ jobs:
           }
           trap finish_resources EXIT
           /usr/bin/time -v -o "$resource_dir/ecs-time.txt" \
-            python3 scripts/package-ecs.py native --package-profile "$ECS_PROFILE" --components "$ECS_COMPONENTS" --out "$RUNNER_TEMP/ecs-native" --cache-state "$RUNNER_TEMP/ecs-cache-state.json"
+            python3 scripts/package-ecs.py native --package-profile "$ECS_PROFILE" --native-optimization "$ECS_OPTIMIZATION" \
+              --components "$ECS_COMPONENTS" --out "$RUNNER_TEMP/ecs-native" --cache-state "$RUNNER_TEMP/ecs-cache-state.json"
+      - name: Verify the hosted Viewer rejects offline startup
+        if: inputs.package_profile == 'ecs-hosted'
+        shell: bash
+        run: |
+          viewer="$RUNNER_TEMP/ecs-native/oasis7_viewer_live"
+          "$viewer" --help | grep -F 'ECS hosted Viewer requires authenticated World Service'
+          status=0
+          env -i PATH="$PATH" HOME="$RUNNER_TEMP" RUST_LOG=error timeout 10 "$viewer" \
+            minimal --allow-debug-scenario --no-web-bind --bind 127.0.0.1:0 \
+            2>"$RUNNER_TEMP/viewer-error" || status=$?
+          test "$status" -eq 1
+          grep -qF 'hosted Viewer requires authenticated world service' "$RUNNER_TEMP/viewer-error"
       - name: Compile actual cold entry integration probe
         if: needs.plan.outputs.smoke == 'true'
         id: cold-entry-probe
         env:
           CARGO_BUILD_JOBS: ${{ inputs.native_build_jobs || '2' }}
         run: |
-          env -u RUSTC_WRAPPER cargo build --locked --profile ecs -p oasis7_game_client --example cold_entry_probe
+          config=()
+          if [[ "$ECS_OPTIMIZATION" == size ]]; then
+            config+=(--config scripts/ecs-size.toml)
+          fi
+          env -u RUSTC_WRAPPER cargo build --locked --profile ecs -p oasis7_game_client --example cold_entry_probe "${config[@]}"
           mkdir -p "$RUNNER_TEMP/ecs-cold-entry-probe"
           cp target/ecs/examples/cold_entry_probe "$RUNNER_TEMP/ecs-cold-entry-probe/cold_entry_probe"
           printf 'binary=%s/ecs-cold-entry-probe/cold_entry_probe\n' "$(realpath -- "$RUNNER_TEMP")" >> "$GITHUB_OUTPUT"
@@ -524,12 +547,18 @@ jobs:
           if [[ "${{ inputs.canonical_only_web }}" == true ]]; then
             canonical_args+=(--canonical-only)
           fi
-          python3 scripts/package-ecs.py assemble --package-profile "$ECS_PROFILE" --components "$ECS_COMPONENTS" "${stages[@]}" --out output/ecs "${canonical_args[@]}"
-          asset="oasis7-ecs-linux-x64-${ECS_PROFILE}-${RUN_NUMBER}-${SOURCE_SHA:0:12}.tar.gz"
+          python3 scripts/package-ecs.py assemble --package-profile "$ECS_PROFILE" --native-optimization "$ECS_OPTIMIZATION" \
+            --components "$ECS_COMPONENTS" "${stages[@]}" --out output/ecs "${canonical_args[@]}"
+          suffix=""
+          if [[ "$ECS_OPTIMIZATION" == size ]]; then
+            suffix="-size"
+          fi
+          asset="oasis7-ecs-linux-x64-${ECS_PROFILE}${suffix}-${RUN_NUMBER}-${SOURCE_SHA:0:12}.tar.gz"
           tar -C output/ecs -czf "output/$asset" .
           (cd output && sha256sum "$asset" > "$asset.sha256")
           {
             echo "### ECS · $ECS_PROFILE"
+            echo "Native optimization · $ECS_OPTIMIZATION"
             echo "$ECS_COMPONENTS"
             echo '~~~'
             du -h --apparent-size "output/$asset"
