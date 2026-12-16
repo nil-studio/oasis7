@@ -43,6 +43,8 @@
 | [REQ-FIRST-INDUSTRIAL-007](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-007) Trace refs: O7-REQ-df0617cf-2ab6-40ca-934b-f050d6a66812 | 回访中的成果、当前目标、阻塞和下一步在两入口同义且各自可用 | [DES-ADOPT-004](#des-adopt-004) | Runtime 恢复 / Viewer / pure API | 不要求两个入口采用同一布局或共享私有信息 |
 | [REQ-FIRST-INDUSTRIAL-008](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-008) Trace refs: O7-REQ-757636b1-c9e9-4e7a-97d1-460de105daf3 | 成果、后继用途、自然离场和回来后的下一决定连续 | [DES-ADOPT-004](#des-adopt-004) | 领域 receipt / gameplay / Runtime / Viewer | 不将合作交付或真人留存当作生产完成的附属结果 |
 | [REQ-FIRST-INDUSTRIAL-004](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-004) Trace refs: O7-REQ-81c0bc21-36ef-400d-9398-31859b9a08b2 | 用途、需求、生产、合作承诺和交付后果分层，production_only 不代签需求满足 | [DES-ADOPT-005](#des-adopt-005) | 现行需求与生产/交付 authority | 当前不实施完整市场或 terminal-admission 正向链 |
+| [REQ-AGENT-AUTH-001](../../product/agents-world-simulation/agent-authority-ownership-and-accountability.prd.md#req-agent-auth-001) Trace refs: O7-REQ-bd548350-7fce-4026-aeec-5b26a10b86ad | 目标设计将高频机械步骤收敛为绑定 `CapabilityGrantV2` 硬护栏与确定性请示触发器的常驻方针卡，消除逐笔手动审批与无约束软偏好的断层 | [DES-ADOPT-007](#des-adopt-007) | Runtime 授权与预算护栏 / Agent 执行器 / Viewer 与 pure API | 目标设计（未实现）；不授予超越 grant 的隐式权限，原请求 `unknown` 时禁止自动重发 |
+| [REQ-WR-IA-002](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-002) Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | 回访首屏聚焦基于权威 receipt/阻塞根因的 1–2 张关键两难抉择卡，并在首局窗口对五类底层资产与七类内部桶做不隐藏风险的渐进认知折叠 | [DES-ADOPT-008](#des-adopt-008) | gameplay / Runtime 因果与阻塞投影 / Viewer 与 pure API | 目标设计（未实现）；渐进折叠不得隐藏当前损失、锁定、权限变化或不可逆后果 |
 
 ### 2.2 相邻 authority 与覆盖范围
 
@@ -182,6 +184,31 @@ first_delivery_preview 的兼容字段名不授予交付语义。当前先沿原
 
 不冻结模板 schema、存储、商城、分享权限或发布渠道。producer/gameplay 与 Agent/runtime/WASM 在可重复玩法、采用入口和兼容范围明确后细化；此前不显示已可用的保存/导入/执行功能，也不把授权负例通过当成模板已实现。
 
+<a id="des-adopt-007"></a>
+### DES-ADOPT-007：有界常驻方针卡（Standing Policy Card）与确定性请示触发器（目标设计）
+
+Trace refs: O7-REQ-bd548350-7fce-4026-aeec-5b26a10b86ad; O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185；承接 [REQ-AGENT-AUTH-001](../../product/agents-world-simulation/agent-authority-ownership-and-accountability.prd.md#req-agent-auth-001) 与 [REQ-WR-IA-001](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-001)。本条款为**目标设计（当前实现状态：`未实现`）**，用于弥合“纯自然语言软偏好无硬约束力”与“19 次原子调用逐笔手动确认”之间的间接控制心流断层。
+
+1. **三段式常驻方针结构**：玩家通过一张可读的 `StandingPolicy` 委托卡配置持续经营意图，而非重复点击单次调料与排产：
+   - **有界目标（Objective）**：绑定明确主体、目标工厂/站点、配方与阶段停止上限（如“维持 `site-smelter` 生产铁锭直至输出库存达 `24` 单位或完成 `4` 个周期”）；
+   - **运行时强制硬护栏（Runtime-Enforced Hard Guardrails）**：直接映射并受限于底层有效 `CapabilityGrantV2` 的动作白名单与累计执行预算，同时声明账户最低保留电力底线（如 `electricity_floor >= 24`）、单次排产最大批量 `max_batch_per_job` 及允许自动补料的最大路线损耗率 `max_transit_loss_bps`。硬护栏在每次实际提交边界由 Runtime/执行网关确定性重验，绝不依赖 LLM 提示词自觉遵守；
+   - **确定性请示触发器（Deterministic Escalation Triggers）**：当任一前置触及护栏边界——包括输入不足 `1` 批、路线损耗或费率漂移越过上限、工厂耐久跌破[渐进性能阈值](gameplay-top-level-design.design.md#batch-pacing-and-progressive-durability)、关联 `CapabilityGrantV2` 剩余额度不足、控制权变更，或前序已提交请求处于结果 `unknown`——自动执行立即停机，不提交越界新动作，并生成一条绑定原因果链的待决请示（`policy_escalated`）。
+2. **保留公平性的 Agent 策略差异化空间**：在完全相同的世界规则与硬护栏内，内置 provider、玩家 BYOK 模型或外部 `OpenClaw` / `Codex` Runtime 可通过更优的批次拆分（如利用 `101 km` 损耗取整断点）、基于 `input_reserve_preview` 的提前备料以及 `25_000 ppm` 整数倍精准维修获得更高净吞吐与更少停机。模型智力差异只体现在“合法动作组合效率与请示建议质量”，不获得任何规则豁免、隐藏补贴或额外写权限。
+3. **撤销、幂等与故障边界**：玩家随时可暂停、收窄或撤销 `StandingPolicy`；撤销立即阻止后续未提交动作，但不追溯抹除已结算效果或正在处理中的原请求义务。前序步骤结果 `unknown` 时，唯一合法自动动作是按原 `request_identity` 查询对账，严禁换用新 identity 自动重试导致双倍扣料。
+
+<a id="des-adopt-008"></a>
+### DES-ADOPT-008：回访关键两难收件箱（Dilemma Inbox）与首局资源状态渐进折叠（目标设计）
+
+Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63; O7-REQ-757636b1-c9e9-4e7a-97d1-460de105daf3；承接 [REQ-WR-IA-002](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-002)、[REQ-FIRST-INDUSTRIAL-008](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-008) 与 `PRD-GAME-012` 早期信息仲裁合同。本条款为**目标设计（当前实现状态：`未实现`）**。
+
+1. **回访关键两难收件箱（Dilemma Inbox）**：当玩家重连或跨会话返回时，若 `StandingPolicy` 或在途主目标因触发器暂停，首屏优先于普通环境流水账呈现 **1–2 张结构化两难抉择卡（Dilemma Card）**，每张卡仅聚合已被权威事实支持的三项内容：
+   - **离开期间的已确证净成果**：关联原 `StandingPolicy` / 意图与单一 `Action Receipt` 汇总已结算产出、已消耗预算及当前保留资产（事件窗口断档时如实降级为当前快照余额并标明缺口，不按离线时长推算虚拟收益）；
+   - **暂停根因与最早阻塞边**：指出触发停机的精确护栏或主 blocker（如“剩余电力 `20` 触及保留底线 `24`，距下一批排产差 `4` 或需放宽底线”）；
+   - **2–3 个可比较的真实下一步**：并列展示当前 authority 确实支持的选项（如 `放宽一次底线继续 1 批`、`先转入发电/补料准备`、`保持停机并保留现有成果`），逐项列明追加成本、风险与推荐理由。若暂停源于原请求结果 `unknown`，首动作固定为“核对原请求结果”，不并列生成会造成重复消费的新排产按钮。
+2. **首局资源与状态渐进认知折叠（Starter Cognitive Folding）**：在不删减任何权威校验的前提下，对正式玩家入口（Viewer 默认首屏与 pure API `player_summary` 读面）执行按阶段的信息降噪：
+   - **资源渐进显露**：首局至首产物阶段首读仅前景化直接参与物理生产决策的 **`材料（矿石/铁锭/建材）` 与 `Electricity`**；`restricted slot-1 claim support`、`liquid starter OC`、`CapabilityGrantV2 execution budget` 与 `Data` 默认折叠在次级账户/授权详情中，仅当玩家主动查看，或当前候选动作实际消耗该项（如安装 `micro_depot` 消耗 `Data`）、即将触发额度不足/控制权回收风险时，才按 `PRD-GAME-012` 仲裁规则立即提升至首读主阻塞区；
+   - **流水线状态四态聚合**：将 M4 七个内部生命周期桶在首读层严格聚合为玩家直觉可读的四类行动标签（`排队待开工`、`生产/运输执行中`、`已产出待调拨或结算`、`受阻需决策`），完整 bucket 身份、lineage 与 receipt 引用保留在一键可展开的证据层，严禁以折叠为名隐藏不可逆扣费、锁定窗口或权限丢失。
+
 ## 6. 接口与数据合同
 
 以下为原读模型需保留的逻辑关系，不是新增 DTO 或已存在字段声明。缺少事实时由原生产者明确缺口，消费端不猜测。
@@ -251,6 +278,8 @@ first_delivery_preview 的兼容字段名不授予交付语义。当前先沿原
 | [REQ-FIRST-INDUSTRIAL-008](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-008) Trace refs: O7-REQ-757636b1-c9e9-4e7a-97d1-460de105daf3 | [DES-ADOPT-004](#des-adopt-004) | 成果、后继用途、自然离场和回来后的下一决定连续 | VAL-ADOPT-006：依[自测手册](../../testing/manual/agent-runtime-self-playtest.manual.md)在首笔匹配结算后自然离场，覆盖无新事件、服务未运行、事件窗口缺口与下一候选不可达；按 AC-FIRST-INDUSTRIAL-004 分别记录链路、理解、继续意愿、预约与真实自发回访 | PR 中的原成果、后继条件及实际玩家观察 | 合成摘要、Agent 活动、预约回访不证明自然留存 |
 | [REQ-FIRST-INDUSTRIAL-004](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-004) Trace refs: O7-REQ-81c0bc21-36ef-400d-9398-31859b9a08b2 | [DES-ADOPT-005](#des-adopt-005) | 用途、需求、生产、合作承诺和交付后果分层，production_only 不代签需求满足 | VAL-ADOPT-007：依[测试手册](../../../testing-manual.md)覆盖静态 local_need、真实需求未知/取消、仅 production receipt、部分或未确认交付；按 AC-FIRST-INDUSTRIAL-005 核对生产可完成但没有 delivery-only 需求减少或奖励 | PR 中的来源分类、可见说明及领域结果 | 需求存在不证明盈利；交付样例不增加首产物门槛 |
 | [REQ-FIRST-INDUSTRIAL-008](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-008) Trace refs: O7-REQ-757636b1-c9e9-4e7a-97d1-460de105daf3 | [可选持续目标](#first-capability-continuation) | 分账后继、真实限制、合法减量、技术stable/持续能力/回访分开 | [IC-CONTINUATION CN01–09](industrial-native-content-delivery.manual.md#ic-first-capability-continuation)；同合法初态按实际入口选择，静态/运行/真人分层 | 原job/receipt与三账、电力轨迹、授权/入口差异及参与者观察 | 不代签Viewer未开放的小批、自然留存或通用市场/物流；不将quote拒绝伪造为运行停机。 |
+| [REQ-AGENT-AUTH-001](../../product/agents-world-simulation/agent-authority-ownership-and-accountability.prd.md#req-agent-auth-001) Trace refs: O7-REQ-bd548350-7fce-4026-aeec-5b26a10b86ad | [DES-ADOPT-007](#des-adopt-007) | 常驻方针卡在有效 grant 与电力/批量/损耗硬护栏内自动推进，触及任一触发器或原请求 `unknown` 时准确停机请示且零越界扣费 | 待实现后执行：依[自测手册 ST-04](../../testing/manual/agent-runtime-self-playtest.manual.md#st-04) 与 [领域组合方法](../../testing/manual/agent-runtime-self-playtest.manual.md#agency-domain-composition-validation) 覆盖护栏内连续执行、触底停机、撤权即停与 `unknown` 不重发对照 | 实施切片 PR 的 `StandingPolicy` 配置、grant 累计扣减、触发器停机回执与两入口对账记录 | 当前目标设计未实现；软提示词对照不能代签运行时硬护栏执行 |
+| [REQ-WR-IA-002](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-002) Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | [DES-ADOPT-008](#des-adopt-008) | 回访两难收件箱准确关联离开期间已结算成果与暂停根因，首局资源/状态渐进折叠降低术语噪音且在高后果风险出现时自动提升至首读 | 待实现后执行：依[真人接续观察](../../testing/manual/first-session-human-playtest.manual.md#human-study-session-two) 与 [测试手册](../../../testing-manual.md) S6 双入口回归核对正常暂停、窗口断档、`unknown` 查询优先及高风险提升显示 | 实施切片 PR 的 Viewer/pure API 两难卡输出、首屏信息仲裁截图与真人理解记录 | 当前目标设计未实现；界面折叠通过不代签自发回访率提升 |
 
 [吸引力自动化入口](../../../scripts/verify-gameplay-attraction-automation.sh)继续区分结构、真实运行与真人证据。跨入口两行分别归 REQ-FIRST-INDUSTRIAL-007，成果动机归 REQ-FIRST-INDUSTRIAL-008；同一 AC-FIRST-INDUSTRIAL-004 的局部通过不能掩盖另一项。单目标对照不补签完整因果，运行正确不补签理解或留存。
 
@@ -283,3 +312,4 @@ first_delivery_preview 的兼容字段名不授予交付语义。当前先沿原
 | 真实合作与策略复用 | 保留后续范围；真实需求/交付和可重复方法明确后由原专题承接 | producer/gameplay/Agent/M4/WASM；采用范围与兼容方案确定 |
 | 解释可信度与隐私 | 事实优先、可见性过滤、因果不足不补全；模型润色不参与执行 | Viewer/Runtime/QA；来源或摘要逻辑改变 |
 | 方法可能不成立 | 以玩家目标、胜任、自主与后继期待提出假设；按独立反证修订，不以方法名或小样本证明乐趣/留存 | producer/gameplay/QA；受影响机制或试玩反证出现 |
+| 常驻方针卡与回访两难收件箱落地边界 | `DES-ADOPT-007/008` 为未实现目标设计；实施前须由 Runtime/Agent 冻结与 `CapabilityGrantV2` 的精确预算映射，防止前端本地定时器冒充权威自动执行 | gameplay/Agent/Runtime/Viewer；启动对应 P1 切片前复核 |
