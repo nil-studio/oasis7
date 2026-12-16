@@ -210,10 +210,49 @@ pub fn propose_next_head<TAction: Clone, TStatus: NodePosStatusAdapter>(
     accepted_by_node_id: &str,
     proposed_at_ms: i64,
 ) -> Result<NodePosDecision<TAction, TStatus>, NodePosError> {
+    let proposal = build_next_proposal(
+        validators,
+        total_stake,
+        required_stake,
+        epoch_length_slots,
+        *next_height,
+        next_slot,
+        proposer_id,
+        block_hash,
+        action_root,
+        committed_actions,
+        accepted_by_node_id,
+        proposed_at_ms,
+    )?;
+    let decision = decision_from_proposal(&proposal, required_stake, total_stake);
+    *pending = Some(proposal);
+    Ok(decision)
+}
+
+/// Construct the original proposal without allocating a decision batch.
+/// Callers install the proposal before attempting any further votes.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Node proposal state-machine adapter keeps explicit consensus transition seams"
+)]
+pub fn build_next_proposal<TAction, TStatus: NodePosStatusAdapter>(
+    validators: &BTreeMap<String, u64>,
+    total_stake: u64,
+    required_stake: u64,
+    epoch_length_slots: u64,
+    next_height: u64,
+    next_slot: &mut u64,
+    proposer_id: String,
+    block_hash: String,
+    action_root: String,
+    committed_actions: Vec<TAction>,
+    accepted_by_node_id: &str,
+    proposed_at_ms: i64,
+) -> Result<NodePosPendingProposal<TAction, TStatus>, NodePosError> {
     let slot = *next_slot;
     let epoch = shared_slot_epoch(epoch_length_slots, slot);
     let mut proposal = NodePosPendingProposal {
-        height: *next_height,
+        height: next_height,
         slot,
         epoch,
         opened_at_ms: proposed_at_ms,
@@ -244,9 +283,7 @@ pub fn propose_next_head<TAction: Clone, TStatus: NodePosStatusAdapter>(
         reason: format!("slot overflow at {}", *next_slot),
     })?;
     *next_slot = next_slot_value;
-    let decision = decision_from_proposal(&proposal, required_stake, total_stake);
-    *pending = Some(proposal);
-    Ok(decision)
+    Ok(proposal)
 }
 
 pub fn advance_pending_attestations<TAction: Clone, TStatus: NodePosStatusAdapter>(
@@ -553,6 +590,36 @@ mod tests {
         assert_eq!(proposal, &before);
         assert_eq!(proposal.committed_actions.as_ptr(), backing);
         assert_eq!(proposal.committed_actions[0].as_ptr(), payload);
+    }
+
+    #[test]
+    fn fresh_proposal_accepts_non_clone_actions_without_moving_their_backing() {
+        struct Action(u64);
+        let actions = vec![Action(42)];
+        let backing = actions.as_ptr();
+        let validators = BTreeMap::from([("val-a".to_string(), 6), ("val-b".to_string(), 4)]);
+        let mut slot = 31;
+        let proposal = build_next_proposal::<_, TestStatus>(
+            &validators,
+            10,
+            7,
+            32,
+            5,
+            &mut slot,
+            "val-a".into(),
+            "block".into(),
+            "root".into(),
+            actions,
+            "val-a",
+            100,
+        )
+        .unwrap();
+        assert_eq!(slot, 32);
+        assert_eq!(proposal.height, 5);
+        assert_eq!(proposal.status, TestStatus::Pending);
+        assert_eq!(proposal.approved_stake, 6);
+        assert_eq!(proposal.committed_actions.as_ptr(), backing);
+        assert_eq!(proposal.committed_actions[0].0, 42);
     }
 
     #[test]

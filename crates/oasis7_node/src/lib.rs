@@ -22,7 +22,7 @@ use oasis7_consensus::node_consensus_signature::{
 };
 use oasis7_consensus::node_pos::{
     NodePosDecision, NodePosError, NodePosPendingProposal, NodePosStatusAdapter,
-    insert_attestation as core_insert_attestation, propose_next_head as core_propose_next_head,
+    build_next_proposal as core_build_next_proposal, insert_attestation as core_insert_attestation,
 };
 use oasis7_distfs::{
     FeedbackAnnounce, FeedbackAnnounceBridge, FeedbackStore, LocalCasStore, blake3_hex,

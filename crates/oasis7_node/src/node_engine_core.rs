@@ -420,14 +420,13 @@ impl PosNodeEngine {
             }
         };
 
-        let result = core_propose_next_head(
+        let result = core_build_next_proposal(
             &self.validators,
             self.total_stake,
             self.required_stake,
             self.epoch_length_slots,
-            &mut self.next_height,
+            self.next_height,
             &mut self.next_slot,
-            &mut self.pending,
             proposer_id,
             block_hash,
             action_root,
@@ -436,16 +435,10 @@ impl PosNodeEngine {
             now_ms,
         );
         match result {
-            Ok(decision) => {
-                if self.pending.is_some() {
-                    self.set_pending_action_reservation(committed_action_bytes);
-                } else {
-                    release_action_payload_bytes(
-                        &self.pending_consensus_action_queue_bytes,
-                        committed_action_bytes,
-                    );
-                }
-                Ok(decision)
+            Ok(proposal) => {
+                self.pending = Some(proposal);
+                self.set_pending_action_reservation(committed_action_bytes);
+                self.refresh_pending_votes(now_ms)
             }
             Err(err) => {
                 if self.pending.is_none() {
@@ -545,28 +538,19 @@ impl PosNodeEngine {
         if proposal.height > self.committed_height.saturating_add(1) {
             return self.idle_pending_decision();
         }
-        // Preserve the initial pass and the pending-only refresh. Each pass
-        // commits its votes independently, before any decision actions are copied.
-        for _ in 0..2 {
-            oasis7_consensus::node_pos::advance_proposal_votes(
-                &self.validators,
-                self.total_stake,
-                self.required_stake,
-                self.local_validator_id.as_str(),
-                self.auto_attest_all_validators,
-                proposal,
-                now_ms,
-            )
-            .map_err(node_pos_error)?;
-            if proposal.status != PosConsensusStatus::Pending {
-                break;
-            }
-        }
-        Ok(oasis7_consensus::node_pos::decision_after_tick_votes(
-            proposal,
-            self.required_stake,
+        // Existing proposals take an initial pass before the same refresh
+        // used by a newly installed proposal. Each pass commits independently.
+        oasis7_consensus::node_pos::advance_proposal_votes(
+            &self.validators,
             self.total_stake,
-        ))
+            self.required_stake,
+            self.local_validator_id.as_str(),
+            self.auto_attest_all_validators,
+            proposal,
+            now_ms,
+        )
+        .map_err(node_pos_error)?;
+        self.refresh_pending_votes(now_ms)
     }
 
     #[expect(
