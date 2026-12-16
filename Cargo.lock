@@ -169,7 +169,7 @@ dependencies = [
  "hmac 0.12.1",
  "hmac-sha1",
  "log",
- "md5",
+ "md5 0.7.0",
  "proc-macro2",
  "prost 0.13.5",
  "prost-build",
@@ -5273,6 +5273,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "490cc448043f947bae3cbee9c203358d62dbee0db12107a74be5c30ccfd09771"
 
 [[package]]
+name = "md5"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7ebb8d8732c6a6df3d8f032a82911cfc747e00efb95cc46e8d0acd5b5b88570c"
+
+[[package]]
 name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6102,7 +6108,7 @@ dependencies = [
  "hmac 0.12.1",
  "lettre",
  "libc",
- "md5",
+ "md5 0.8.1",
  "multiaddr",
  "oasis7_agent_api",
  "oasis7_agent_harness",
