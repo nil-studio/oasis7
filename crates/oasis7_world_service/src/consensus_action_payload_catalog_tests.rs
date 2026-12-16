@@ -214,6 +214,59 @@ fn paid_batch_refunds_partial_results_and_keeps_originals_for_retry() {
     assert_eq!(probe.bytes_remaining, work.bytes_remaining);
     assert_eq!(probe.visits_remaining, work.visits_remaining);
     assert_eq!(memory.used(), baseline);
+    // Last record is a Simulator envelope. Both short allowances reach its
+    // metadata check after the structural decoder has consumed its full work.
+    let metadata_bytes = raw.iter().map(|input| input.len() as u64).sum::<u64>();
+    let bytes = batch_bytes + metadata_bytes;
+    let visits = start_visits - work.visits_remaining + raw.len() as u64;
+    for (byte_limit, visit_limit) in [(bytes - 1, visits), (bytes, visits - 1), (bytes, visits)] {
+        let mut bounded = allowance();
+        bounded.bytes_remaining = byte_limit;
+        bounded.visits_remaining = visit_limit;
+        let outcome = super::probe_paid_committed_envelopes_v1(
+            &raw,
+            &memory,
+            &mut bounded,
+            &mut || false,
+            LIMIT,
+        );
+        if byte_limit == bytes && visit_limit == visits {
+            assert!(outcome.unwrap());
+            assert_eq!((bounded.bytes_remaining, bounded.visits_remaining), (0, 0));
+        } else {
+            assert!(matches!(
+                outcome,
+                Err(super::CommittedEnvelopeError::Payload(
+                    super::RuntimeIntentConversionError::Decode(DecodeError::Work)
+                ))
+            ));
+            assert_eq!(
+                bounded.bytes_remaining,
+                raw[1].len() as u64 - (bytes - byte_limit)
+            );
+            assert_eq!(bounded.visits_remaining, 1 - (visits - visit_limit));
+        }
+        assert_eq!(memory.used(), baseline);
+    }
+    let mut seen = 0;
+    let cancelled = super::probe_paid_committed_envelopes_v1(
+        &raw,
+        &memory,
+        &mut allowance(),
+        &mut || {
+            seen += 1;
+            seen == polls + raw.len()
+        },
+        LIMIT,
+    );
+    assert!(matches!(
+        cancelled,
+        Err(super::CommittedEnvelopeError::Payload(
+            super::RuntimeIntentConversionError::Decode(DecodeError::Cancelled)
+        ))
+    ));
+    assert_eq!(memory.used(), baseline);
+
     // Compare at the same decoder polling points. Retaining the first
     // envelope during the second decode would inflate its observed charge.
     let mut single_peak = baseline;

@@ -177,7 +177,7 @@ pub fn probe_paid_consensus_batch_for_simulator_v1(
         work,
         cancelled,
         maximum_per_root,
-        |_| Ok(()),
+        |_, _, _, _| Ok(()),
     )
 }
 
@@ -210,11 +210,38 @@ pub fn probe_paid_committed_envelopes_v1(
         work,
         cancelled,
         maximum_per_root,
-        |envelope| {
+        |envelope, length, work, cancelled| {
+            // Prepay one metadata visit and a full original-sized scan before
+            // inspecting governance proofs or cleanup fields. Keep the charge
+            // on rejection. The structural-only path does not run this check.
+            charge_metadata(length, work, cancelled)
+                .map_err(super::RuntimeIntentConversionError::Decode)?;
             super::validate_committed_envelope_v1(envelope)
                 .map_err(CommittedEnvelopeError::Metadata)
         },
     )
+}
+
+fn charge_metadata(
+    length: usize,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+) -> DecodeResult<()> {
+    if cancelled() {
+        return Err(DecodeError::Cancelled);
+    }
+    let bytes = u64::try_from(length).map_err(|_| DecodeError::Work)?;
+    let remaining = work
+        .bytes_remaining
+        .checked_sub(bytes)
+        .ok_or(DecodeError::Work)?;
+    let visits = work
+        .visits_remaining
+        .checked_sub(1)
+        .ok_or(DecodeError::Work)?;
+    work.bytes_remaining = remaining;
+    work.visits_remaining = visits;
+    Ok(())
 }
 
 fn probe_envelopes<E: From<super::RuntimeIntentConversionError>>(
@@ -223,7 +250,12 @@ fn probe_envelopes<E: From<super::RuntimeIntentConversionError>>(
     work: &mut CanonicalCborWorkV1,
     cancelled: &mut dyn FnMut() -> bool,
     maximum_per_root: usize,
-    check: impl Fn(&ConsensusActionPayloadEnvelope) -> Result<(), E>,
+    check: impl Fn(
+        &ConsensusActionPayloadEnvelope,
+        usize,
+        &mut CanonicalCborWorkV1,
+        &mut dyn FnMut() -> bool,
+    ) -> Result<(), E>,
 ) -> Result<bool, E> {
     use super::RuntimeIntentConversionError::Decode;
     charge_batch(inputs.len(), work, cancelled)
@@ -235,7 +267,7 @@ fn probe_envelopes<E: From<super::RuntimeIntentConversionError>>(
             decode_paid_consensus_catalog_v1(raw, memory, work, cancelled, maximum_per_root)
                 .map_err(Decode)
                 .map_err(E::from)?;
-        check(envelope.value())?;
+        check(envelope.value(), raw.len(), work, cancelled)?;
         match &envelope.value().body {
             ConsensusActionPayloadBody::SimulatorAction { .. } => simulator = true,
             ConsensusActionPayloadBody::RuntimeAction {
