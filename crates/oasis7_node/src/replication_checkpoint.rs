@@ -128,7 +128,7 @@ impl ReplicationRuntime {
     pub(crate) fn attach_execution_checkpoint_descriptor_to_message(
         &mut self,
         local_node_id: &str,
-        message: &GossipReplicationMessage,
+        mut message: GossipReplicationMessage,
         checkpoint: &NodeExecutionCheckpointBundle,
     ) -> Result<GossipReplicationMessage, NodeError> {
         let mut payload = serde_json::from_slice::<ReplicatedCommitPayload>(
@@ -140,6 +140,8 @@ impl ReplicationRuntime {
                 err
             ),
         })?;
+        // The decoded payload owns its fields. Release the wire buffer before storing the bundle.
+        drop(std::mem::take(&mut message.payload));
         if payload.height != checkpoint.height {
             return Err(NodeError::Replication {
                 reason: format!(
@@ -180,21 +182,21 @@ impl ReplicationRuntime {
         let payload_bytes = serde_json::to_vec(&payload).map_err(|err| NodeError::Replication {
             reason: format!("serialize augmented replication payload failed: {}", err),
         })?;
-        let mut augmented = message.clone();
+        let mut augmented = message;
         augmented.payload = payload_bytes;
         if let Some(signer) = &self.signer {
-            if message.record.writer_id != signer.public_key_hex {
+            if augmented.record.writer_id != signer.public_key_hex {
                 let writer_id = signer.public_key_hex.clone();
                 let (writer_epoch, sequence) = self.next_local_record_position(&writer_id)?;
                 let path = format!("consensus/commits/{:020}.json", payload.height);
                 augmented.record = build_replication_record_with_epoch(
-                    message.world_id.as_str(),
+                    augmented.world_id.as_str(),
                     writer_id.as_str(),
                     writer_epoch,
                     sequence,
                     path.as_str(),
                     augmented.payload.as_slice(),
-                    message.record.updated_at_ms,
+                    augmented.record.updated_at_ms,
                 )
                 .map_err(distfs_error_to_node_error)?;
                 apply_replication_record(
