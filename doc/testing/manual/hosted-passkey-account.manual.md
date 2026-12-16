@@ -53,11 +53,11 @@ node scripts/hosted-passkey-virtual-authenticator-smoke.mjs --url https://localh
 
 ## 真实诊断 runtime 授权合同
 
-同候选构建 `oasis7_viewer_live` 与 launcher 测试 binary 后，可运行隔离协议验证：
+同候选构建 `oasis7_local_server` 与 launcher 测试 binary 后，可运行隔离协议验证：
 
 ```bash
 node scripts/hosted-passkey-world-runtime-smoke.mjs \
-  --runtime-bin <same-candidate-viewer-live> \
+  --runtime-bin <same-candidate-local-server> \
   --fixture-bin <same-candidate-launcher-test-binary> \
   --url https://localhost:8449/
 ```
