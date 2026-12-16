@@ -26,7 +26,7 @@ full_schedule_cron = "17,37,57 * * * *"
 rust_template_path = "ci/workflows/rust.yml.tmpl"
 rust_template_sha256 = "a2f1ca78c26f1a078f6a1a2b220a8c78aefb128a55dcafb7375e58cd46252a09"
 rust_full_template_path = "ci/workflows/rust-full.yml.tmpl"
-rust_full_template_sha256 = "030b2f63adf9bdf03d36b12d43ea0ca89ee940bfb5b4bdd7a58f98e3e6f93ce8"
+rust_full_template_sha256 = "f1056977bb426e64d576a42f6793bf607ce60d892b219d92f76d7065257e4265"
 
 [static_topology_projection.select]
 runner = "ubuntu-24.04"
