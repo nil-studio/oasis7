@@ -24,9 +24,9 @@ default_runner = "ubuntu-24.04"
 candidate_cache_mode = "read-only"
 full_schedule_cron = "17,37,57 * * * *"
 rust_template_path = "ci/workflows/rust.yml.tmpl"
-rust_template_sha256 = "1abeaa02400c9ed65d0173215f431e59314307c32bf35becbd2b5069973da8d5"
+rust_template_sha256 = "a2f1ca78c26f1a078f6a1a2b220a8c78aefb128a55dcafb7375e58cd46252a09"
 rust_full_template_path = "ci/workflows/rust-full.yml.tmpl"
-rust_full_template_sha256 = "5b7ce67eb8af61a1cfffeed2679d03f1506b07a5a16d707e445424ed91a94ea7"
+rust_full_template_sha256 = "030b2f63adf9bdf03d36b12d43ea0ca89ee940bfb5b4bdd7a58f98e3e6f93ce8"
 
 [static_topology_projection.select]
 runner = "ubuntu-24.04"
@@ -99,9 +99,7 @@ docs_only_fast_exit = true
 max_shard_slots = 4
 
 [feature_flags]
-shadow_reconcile = true
 active_reconcile = true
-compile_unit_dedup = false
 enable_inline_container_cache = true
 enable_rust_planner = true
 enable_evidence_compile_dedup = true
