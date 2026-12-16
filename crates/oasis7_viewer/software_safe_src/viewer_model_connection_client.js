@@ -16,10 +16,6 @@ export function modelConnectionSnapshot(value) {
   if (!value || !/^[a-zA-Z0-9_-]{1,128}$/.test(value.id || "") || !Number.isSafeInteger(value.version) || value.version < 1) throw new ModelConnectionError("request_failed");
   return { execution: executionSnapshot(value.execution), id: value.id, version: value.version, preset_id: text(value.preset_id), state: ["checking", "ready", "blocked", "revoked", "expired"].includes(value.state) ? value.state : "unknown", run_state: ["running", "stopped", "idle", "unavailable"].includes(value.run_state) ? value.run_state : "unknown", run_generation: number(value.run_generation), expires_at_ms: number(value.expires_at_ms), absolute_expires_at_ms: number(value.absolute_expires_at_ms), calls_spent: number(value.calls_spent), tokens_reserved: number(value.tokens_reserved), error_code: CODES.has(value.error_code) ? value.error_code : value.error_code ? "request_failed" : "" };
 }
-export function acceptsModelCredentials(capabilities, origin = globalThis.location?.origin) {
-  const executor = capabilities?.trusted_executor;
-  return capabilities?.ok === true && capabilities.enabled === true && capabilities.authenticated === true && capabilities.legacy_execution_policy !== "management_only" && executor?.trusted === true && executor.origin === origin && !!executor.display_name && !!executor.location && capabilities.presets?.length > 0 && ["max_calls", "max_input_tokens", "max_output_tokens", "max_concurrent", "lease_ms", "absolute_ms", "renew_interval_ms"].every((key) => Number.isSafeInteger(capabilities.limits?.[key]) && capabilities.limits[key] > 0);
-}
 export function createViewerModelConnectionClient({ fetch: fetchImpl = globalThis.fetch, operationId = () => globalThis.crypto.randomUUID() } = {}) {
   const pending = new Map();
   async function request(path, body, method = body === undefined ? "GET" : "POST", identity = false) {
@@ -42,14 +38,16 @@ export function createViewerModelConnectionClient({ fetch: fetchImpl = globalThi
     if (!/^[a-zA-Z0-9_-]{1,128}$/.test(connection?.id || "") || !Number.isSafeInteger(connection.version) || connection.version < 1) throw new ModelConnectionError("invalid_request");
     return `/model-connections/${encodeURIComponent(connection.id)}`;
   };
-  async function mutate(connection, action, extra = {}, method = "POST") {
-    const key = `${connection.id}:${action}`;
-    const needsId = action === "probe" || action === "stop";
-    if (needsId && !pending.has(key)) pending.set(key, { id: operationId(), version: connection.version });
-    const operation = pending.get(key);
+  async function mutate(connection, stop) {
+    const key = connection.id;
+    const base = path(connection);
+    if (stop && !pending.has(key)) pending.set(key, { id: operationId(), version: connection.version });
+    const operation = stop ? pending.get(key) : null;
     const complete = () => { if (pending.get(key) === operation) pending.delete(key); };
     try {
-      const value = await request(path(connection) + (action ? `/${action}` : ""), { expected_version: needsId ? operation.version : connection.version, ...extra, ...(needsId ? { operation_id: operation.id } : {}) }, method);
+      const value = stop
+        ? await request(`${base}/stop`, { expected_version: operation.version, operation_id: operation.id })
+        : await request(base, { expected_version: connection.version }, "DELETE");
       const result = modelConnectionSnapshot(value.connection);
       if (value.operation_state !== "pending") complete();
       return result;
@@ -62,9 +60,16 @@ export function createViewerModelConnectionClient({ fetch: fetchImpl = globalThi
   return {
     async capabilities() {
       const value = await request("/capabilities");
-      const executor = value.trusted_executor;
-      const limits = Object.fromEntries(["max_calls", "max_tokens", "max_input_tokens", "max_output_tokens", "max_concurrent", "lease_ms", "absolute_ms", "renew_interval_ms"].map((key) => [key, number(value.limits?.[key])]));
-      return { ok: value.ok === true, enabled: value.enabled === true, authenticated: value.authenticated === true, legacy_execution_policy: ["management_only", "session_execution"].includes(value.legacy_execution_policy) ? value.legacy_execution_policy : "unknown", executor_available: value.executor_available === true, reason: CODES.has(value.reason) ? value.reason : value.reason ? "request_failed" : "", trusted_executor: executor ? { trusted: executor.trusted === true, display_name: text(executor.display_name), location: text(executor.location), origin: text(executor.origin, 2048) } : null, limits, presets: Array.isArray(value.presets) ? value.presets.slice(0, 64).filter((preset) => preset && /^[a-zA-Z0-9_.:-]{1,128}$/.test(preset.id || "") && ["deepseek", "openrouter"].includes(preset.provider_id)).map((preset) => ({ id: preset.id, provider_id: preset.provider_id, model_id: text(preset.model_id), protocol: text(preset.protocol, 64) })) : [] };
+      return {
+        ok: value.ok === true,
+        enabled: value.enabled === true,
+        authenticated: value.authenticated === true,
+        legacy_execution_policy: ["management_only", "session_execution"].includes(value.legacy_execution_policy) ? value.legacy_execution_policy : "unknown",
+        reason: CODES.has(value.reason) ? value.reason : value.reason ? "request_failed" : "",
+        presets: Array.isArray(value.presets) ? value.presets.slice(0, 64)
+          .filter((preset) => preset && /^[a-zA-Z0-9_.:-]{1,128}$/.test(preset.id || "") && ["deepseek", "openrouter"].includes(preset.provider_id))
+          .map((preset) => ({ id: preset.id, model_id: text(preset.model_id) })) : [],
+      };
     },
     async read(connection) { const value = await request(path(connection)); return modelConnectionSnapshot(value.connection); },
     async list() {
@@ -85,11 +90,7 @@ export function createViewerModelConnectionClient({ fetch: fetchImpl = globalThi
       } while (cursor);
       return items;
     },
-    async create({ preset_id, raw_key, consent }) { try { const value = await request("/model-connections", { preset_id, raw_key, consent: consent === true }); return modelConnectionSnapshot(value.connection); } finally { raw_key = ""; } },
-    probe(connection) { return mutate(connection, "probe", { consent: true }); },
-    activate(connection, { target_ref, limits }) { return mutate(connection, "activate", { consent: true, target_ref, limits }); },
-    lease(connection) { return mutate(connection, "lease"); },
-    stop(connection) { return mutate(connection, "stop"); },
-    forget(connection) { return mutate(connection, "", {}, "DELETE"); },
+    stop(connection) { return mutate(connection, true); },
+    forget(connection) { return mutate(connection, false); },
   };
 }
