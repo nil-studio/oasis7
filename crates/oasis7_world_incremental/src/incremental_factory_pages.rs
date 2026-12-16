@@ -1,12 +1,23 @@
 //! Actual typed-family reachability and provisional physical transfer.
 use super::*;
+use crate::incremental_family_page_tracking::{NoSink, State, Tracking, TrackingLabels, Values};
 use oasis7_formal_protocol::{
     incremental_execution::RootSetV1,
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter, ValueReadContext},
 };
-use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
-use std::{cell::RefCell, collections::BTreeSet, sync::Arc};
+use oasis7_proto::memory_budget::MemoryClass;
+use std::{cell::RefCell, collections::BTreeSet};
+
+const PAGE_LABELS: TrackingLabels = TrackingLabels {
+    allowance: "factory mark allowance",
+    hash: "factory transfer content hash",
+    page_limit: "factory marked pages",
+    state_bound: "factory state source bound",
+    state_digest: "factory transfer state digest",
+    state_tracking: "factory state page tracking",
+    value_admission: "factory value source bound/pool",
+};
 
 /// A completed mark set for these two families, including all six top-level
 /// state proof trees and their typed Factory descendants. Other owners' value
@@ -35,100 +46,6 @@ impl FactoryFamilyPagesV1 {
         &self.qualification
     }
 }
-struct Tracking<'a, W> {
-    pages: ReservedValue<RefCell<BTreeSet<[u8; 32]>>>,
-    max: usize,
-    sink: Option<&'a mut W>,
-    error: Option<ValueTreeError>,
-}
-impl<W: ValueNodeWriter> Tracking<'_, W> {
-    fn note(
-        &mut self,
-        id: [u8; 32],
-        bytes: &[u8],
-        memory: &MemoryBudget,
-    ) -> Result<(), ValueTreeError> {
-        if *blake3::hash(bytes).as_bytes() != id {
-            return Err(ValueTreeError::Invalid("factory transfer content hash"));
-        }
-        if self.pages.borrow().contains(&id) {
-            return Ok(());
-        }
-        if self.pages.borrow().len() == self.max {
-            return Err(ValueTreeError::ResourceLimited("factory marked pages"));
-        }
-        if let Some(sink) = self.sink.as_mut() {
-            let charge = memory.reserve(bytes.len(), MemoryClass::Ordinary)?;
-            sink.put_node(id, charge.retain(bytes.to_vec()))?;
-        }
-        self.pages.borrow_mut().insert(id);
-        Ok(())
-    }
-}
-struct State<'a, 's, M, W> {
-    source: &'a M,
-    tracking: &'a RefCell<Tracking<'s, W>>,
-    memory: &'a MemoryBudget,
-}
-impl<M: MerkleNodeReader, W: ValueNodeWriter> MerkleNodeReader for State<'_, '_, M, W> {
-    type Node = M::Node;
-    fn allocation_class(&self) -> Option<MemoryClass> {
-        self.source.allocation_class()
-    }
-    fn allocation_budget(&self) -> Option<&MemoryBudget> {
-        self.source.allocation_budget()
-    }
-    fn read_node(&self, digest: &str, max: usize) -> Result<Option<Self::Node>, String> {
-        let page = self.source.read_node(digest, max)?;
-        if let Some(page) = page.as_ref() {
-            if page.as_ref().len() > max {
-                self.tracking.borrow_mut().error =
-                    Some(ValueTreeError::Invalid("factory state source bound"));
-                return Err("factory state source bound".into());
-            }
-            let hash = blake3::hash(page.as_ref());
-            let result = if hash.to_hex().as_str() != digest {
-                Err(ValueTreeError::Invalid("factory transfer state digest"))
-            } else {
-                self.tracking
-                    .borrow_mut()
-                    .note(*hash.as_bytes(), page.as_ref(), self.memory)
-            };
-            if let Err(error) = result {
-                self.tracking.borrow_mut().error = Some(error);
-                return Err("factory state page tracking".into());
-            }
-        }
-        Ok(page)
-    }
-}
-struct Values<'a, 's, R, W> {
-    source: &'a R,
-    tracking: &'a RefCell<Tracking<'s, W>>,
-}
-impl<R: ValueNodeReader, W: ValueNodeWriter> ValueNodeReader for Values<'_, '_, R, W> {
-    fn read_node(
-        &self,
-        id: &[u8; 32],
-        max: usize,
-        memory: &MemoryBudget,
-        class: MemoryClass,
-    ) -> Result<Arc<ReservedValue<Vec<u8>>>, ValueTreeError> {
-        let page = self.source.read_node(id, max, memory, class)?;
-        if page.len() > max || !page.uses_budget(memory) {
-            return Err(ValueTreeError::Invalid("factory value source bound/pool"));
-        }
-        self.tracking.borrow_mut().note(*id, &page, memory)?;
-        Ok(page)
-    }
-}
-struct NoSink;
-impl ValueNodeWriter for NoSink {
-    fn put_node(&mut self, _: [u8; 32], _: ReservedValue<Vec<u8>>) -> Result<(), ValueTreeError> {
-        unreachable!("mark does not write")
-    }
-}
-
 fn collect<
     M: MerkleNodeReader,
     R: ValueNodeReader,
@@ -148,17 +65,13 @@ fn collect<
     let memory = context.values.memory;
     // BTreeSet worst-case per-entry overhead is admitted up front. The caller's
     // explicit finite page cap limits both retention and deduplication work.
-    let bytes = max_pages
-        .checked_mul(128)
-        .and_then(|n| n.checked_add(4096))
-        .ok_or(ValueTreeError::ResourceLimited("factory mark allowance"))?;
-    let charge = memory.reserve(bytes, MemoryClass::Ordinary)?;
-    let tracking = RefCell::new(Tracking {
-        pages: charge.retain(RefCell::new(BTreeSet::new())),
-        max: max_pages,
+    let tracking = RefCell::new(Tracking::new(
+        memory,
+        MemoryClass::Ordinary,
+        max_pages,
         sink,
-        error: None,
-    });
+        PAGE_LABELS,
+    )?);
     let state = State {
         source: context.state,
         tracking: &tracking,

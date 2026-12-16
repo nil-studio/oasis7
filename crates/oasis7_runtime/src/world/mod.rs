@@ -63,6 +63,7 @@ mod claim_due_decision;
 mod claim_release_admission;
 mod cognition_command;
 mod cognition_economy;
+#[cfg(test)]
 mod cognition_economy_staged;
 #[path = "cognition_economy_world.rs"]
 mod cognition_economy_world;
