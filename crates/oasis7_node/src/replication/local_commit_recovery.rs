@@ -8,11 +8,11 @@ fn invalid(reason: &str) -> NodeError {
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct LocalOriginal {
+struct LocalOriginal<M = GossipReplicationMessage> {
     complete: bool,
     #[serde(default)]
     recovered: bool,
-    message: GossipReplicationMessage,
+    message: M,
 }
 impl ReplicationRuntime {
     pub(super) fn local_commit_original_path(&self, node_id: &str) -> PathBuf {
@@ -45,7 +45,7 @@ impl ReplicationRuntime {
             &LocalOriginal {
                 complete: false,
                 recovered: false,
-                message: message.clone(),
+                message,
             },
         )
     }
@@ -241,7 +241,7 @@ impl ReplicationRuntime {
             &LocalOriginal {
                 complete: true,
                 recovered,
-                message: m.clone(),
+                message: m,
             },
         )
     }

@@ -88,6 +88,15 @@ fn signed_original_recovers_both_sides_of_guard_publication() {
         runtime
             .stage_local_commit_original("node-a", &expected)
             .unwrap();
+        let outbox = runtime.local_commit_original_path("node-a");
+        let original_bytes = |complete: bool, recovered: bool| {
+            format!(
+                r#"{{"complete":{complete},"recovered":{recovered},"message":{}}}"#,
+                serde_json::to_string(&expected).unwrap()
+            )
+            .into_bytes()
+        };
+        assert_eq!(fs::read(&outbox).unwrap(), original_bytes(false, false));
         if !applied {
             // Inject the crash before CAS/guard publication, preserving original signed intent.
             runtime.guard.last_sequence = 1;
@@ -108,6 +117,7 @@ fn signed_original_recovers_both_sides_of_guard_publication() {
         let message = load_commit_message_from_root(&dir, "world-a", 2)
             .unwrap()
             .unwrap();
+        assert_eq!(fs::read(&outbox).unwrap(), original_bytes(true, true));
         assert_eq!(message, expected);
         assert_eq!(restored.guard.last_sequence, expected.record.sequence);
         assert_eq!(restored.writer_state.last_replicated_height, 2);
