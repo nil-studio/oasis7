@@ -74,12 +74,17 @@ use oasis7_runtime::incremental_field_overlay::{
 };
 #[test]
 fn final_real_root_put_cancel_or_failure_never_seals_successful_prefix() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
-    for &compression in compressions {
+    final_real_root_put_cancel_or_failure_never_seals_successful_prefix_case(PageCompression::Raw);
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn final_real_root_put_cancel_or_failure_never_seals_successful_prefix_zstd() {
+    final_real_root_put_cancel_or_failure_never_seals_successful_prefix_case(PageCompression::Zstd);
+}
+fn final_real_root_put_cancel_or_failure_never_seals_successful_prefix_case(
+    compression: PageCompression,
+) {
+    {
         let directory = Directory::new();
         let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();
         let store =
