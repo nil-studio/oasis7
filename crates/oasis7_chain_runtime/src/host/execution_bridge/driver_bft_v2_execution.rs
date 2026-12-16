@@ -189,7 +189,7 @@ pub(super) fn finish_prepared_world_transition(
     next_world
         .begin_bft_execution_tick(&tick_context)
         .map_err(|error| format!("begin BFT V2 governance execution tick: {error:?}"))?;
-    super::validate_parent_governance_actions(&next_world, &commit_context)?;
+    super::validate_parent_governance_actions(&next_world, &runtime_actions)?;
     super::governance::validate_set_change_actions_have_registry_v2(&next_world, &runtime_actions)?;
     let has_set_change_action =
         super::governance::has_validator_set_change_action_v2(&runtime_actions);
