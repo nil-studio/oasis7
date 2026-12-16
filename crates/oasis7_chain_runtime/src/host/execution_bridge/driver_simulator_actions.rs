@@ -1,5 +1,7 @@
 use super::*;
-use oasis7_simulator::{Action as SimulatorAction, ActionSubmitter, WorldEventKind};
+#[cfg(test)]
+use oasis7_simulator::WorldEventKind;
+use oasis7_simulator::{Action as SimulatorAction, ActionSubmitter};
 
 impl NodeRuntimeExecutionDriver {
     pub(super) fn apply_simulator_actions(
@@ -22,12 +24,12 @@ impl NodeRuntimeExecutionDriver {
         let mut rejected_action_count = 0_usize;
         for (action, submitter) in simulator_actions {
             submit_to_mirror(&mut self.simulator_mirror, action, submitter);
-            let event = self.simulator_mirror.step().ok_or_else(|| {
+            let rejected = self.simulator_mirror.step_and_check_rejection().ok_or_else(|| {
                 format!(
                     "execution driver simulator mirror step produced no event at height={height}"
                 )
             })?;
-            if matches!(event.kind, WorldEventKind::ActionRejected { .. }) {
+            if rejected {
                 rejected_action_count = rejected_action_count.saturating_add(1);
             }
         }
@@ -115,11 +117,32 @@ fn simulator_mirror_receives_original_registration_storage() {
         },
         ActionSubmitter::System,
     );
-    let event = mirror.step().expect("registration event");
+    let mut reference = mirror.clone();
+    let event = reference.step().expect("registration event");
+    assert_eq!(mirror.step_and_check_rejection(), Some(false));
+    assert_eq!(mirror.step_and_check_rejection(), None);
+    assert_eq!(mirror.time(), reference.time());
+    assert_eq!(mirror.journal(), reference.journal());
+    assert_eq!(&event, &mirror.journal()[0]);
+    let event = &mirror.journal()[0];
     let WorldEventKind::LocationRegistered { name, .. } = &event.kind else {
         panic!("location registration expected");
     };
     assert_eq!(name, "original location");
     assert_eq!(name.as_ptr(), original);
     assert_eq!(mirror.journal().len(), 1);
+    let duplicate = SimulatorAction::RegisterLocation {
+        location_id: "site".into(),
+        name: "duplicate".into(),
+        pos: oasis7_simulator::GeoPos::new(0, 0, 0),
+        profile: oasis7_simulator::LocationProfile::default(),
+    };
+    submit_to_mirror(&mut reference, duplicate.clone(), ActionSubmitter::System);
+    submit_to_mirror(&mut mirror, duplicate, ActionSubmitter::System);
+    assert!(matches!(
+        reference.step().unwrap().kind,
+        WorldEventKind::ActionRejected { .. }
+    ));
+    assert_eq!(mirror.step_and_check_rejection(), Some(true));
+    assert_eq!(mirror.state(), reference.state());
 }
