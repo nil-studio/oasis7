@@ -236,6 +236,23 @@ mod paid_pending_owner;
 use paid_pending_owner::PaidPendingOwnerV1;
 
 impl NodeRuntime {
+    /// Exercise the actual proof and policy checks without queue admission.
+    #[cfg(feature = "test-hooks")]
+    pub fn check_paid_main_token_for_test(
+        &self,
+        raw: &ReservedValue<Vec<u8>>,
+        work: &mut CanonicalCborWorkV1,
+        cancelled: &mut dyn FnMut() -> bool,
+    ) -> Result<(), &'static str> {
+        self.qualify_paid_main_token_v1(raw, work, cancelled)
+            .map_err(|error| match error {
+                QualificationError::Decode(_) => "decode",
+                QualificationError::Work(_) => "work",
+                QualificationError::Proof(_) => "proof",
+                QualificationError::Policy(_) => "policy",
+            })
+    }
+
     /// The actual raw owner remains live during strict decoding and both
     /// verification phases. This private seam is a prerequisite to cutover,
     /// not a replacement for stateful profile admission or queue ownership.

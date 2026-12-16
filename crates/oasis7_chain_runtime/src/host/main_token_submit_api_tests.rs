@@ -152,6 +152,9 @@ fn initialize_main_token_genesis_submit_handler_accepts_threshold_request() {
         ],
     )
     .expect("sign threshold genesis action");
+    let bytes = super::build_main_token_submit_action_payload(action, proof.clone()).unwrap();
+    let config = runtime.lock().unwrap().config().clone();
+    super::super::runtime_submission::check_with_controller(&bytes, config);
     let body = serde_json::json!({
         "action": "initialize_main_token_genesis",
         "allocations": [{

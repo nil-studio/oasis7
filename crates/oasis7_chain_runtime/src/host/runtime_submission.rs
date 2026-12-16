@@ -31,7 +31,22 @@ pub(super) fn encode_token(
 // back to the node or use structural decoding as authorization.
 #[cfg(test)]
 pub(super) fn check_canonical_submission(original: &[u8], signed_token: bool) {
-    use oasis7_proto::memory_budget::MemoryBudget;
+    check_submission(original, signed_token, None);
+}
+
+#[cfg(test)]
+pub(super) fn check_with_controller(original: &[u8], config: oasis7_node::NodeConfig) {
+    check_submission(original, true, Some(config));
+}
+
+#[cfg(test)]
+fn check_submission(
+    original: &[u8],
+    signed_token: bool,
+    controller: Option<oasis7_node::NodeConfig>,
+) {
+    use oasis7_node::{NodeConfig, NodeRole, NodeRuntime};
+    use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
     use oasis7_wasm_abi::CanonicalCborWorkV1;
     use oasis7_world_service::consensus_action_payload::{
         ConsensusActionPayloadBody, decode_paid_consensus_catalog_v1,
@@ -81,6 +96,68 @@ pub(super) fn check_canonical_submission(original: &[u8], signed_token: bool) {
     );
     drop(decoded);
     assert_eq!(memory.used(), raw.reserved_bytes());
+    if signed_token {
+        let default_config = || NodeConfig::new("host-proof", "world", NodeRole::Observer).unwrap();
+        let threshold = controller.is_some();
+        let mut config = controller.unwrap_or_else(default_config);
+        let node = NodeRuntime::new_with_memory_budget(config.clone(), memory.clone());
+        let held = raw.reserved_bytes();
+        let pressure = memory.reserve(LIMIT - held, MemoryClass::Ordinary).unwrap();
+        assert_eq!(
+            node.check_paid_main_token_for_test(&raw, &mut work, &mut || false),
+            Err("decode")
+        );
+        assert_eq!(memory.used(), LIMIT);
+        drop(pressure);
+        assert!(
+            node.check_paid_main_token_for_test(&raw, &mut work, &mut || true)
+                .is_err()
+        );
+        assert_eq!(memory.used(), held);
+        node.check_paid_main_token_for_test(&raw, &mut work, &mut || false)
+            .unwrap();
+        assert_eq!(memory.used(), held);
+
+        if threshold {
+            config
+                .main_token_controller_binding
+                .genesis_controller_account_id = "other".into();
+            let wrong = NodeRuntime::new_with_memory_budget(config, memory.clone());
+            assert_eq!(
+                wrong.check_paid_main_token_for_test(&raw, &mut work, &mut || false),
+                Err("policy")
+            );
+            assert_eq!(memory.used(), held);
+        }
+
+        // Keep the signed action and encoding valid while changing one hex digit.
+        let mut altered = envelope;
+        let Some(ConsensusActionAuthEnvelope::MainTokenAction(proof)) = &mut altered.auth else {
+            panic!("expected token proof");
+        };
+        let signature = match &mut proof.signature {
+            Some(single) => single,
+            None => &mut proof.participant_signatures[0].signature,
+        };
+        let last = signature.pop().unwrap();
+        signature.push(if last == '0' { '1' } else { '0' });
+        let invalid = encode_paid_canonical_consensus_payload_v1(
+            &altered,
+            &memory,
+            &mut work,
+            &mut || false,
+            LIMIT,
+        )
+        .unwrap();
+        assert_eq!(
+            node.check_paid_main_token_for_test(&invalid, &mut work, &mut || false),
+            Err("proof")
+        );
+        drop(invalid);
+        assert_eq!(memory.used(), held);
+        node.check_paid_main_token_for_test(&raw, &mut work, &mut || false)
+            .unwrap();
+    }
     drop(raw);
     assert_eq!(memory.used(), 0);
 }
