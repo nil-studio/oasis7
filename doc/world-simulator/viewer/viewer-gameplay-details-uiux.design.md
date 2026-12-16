@@ -504,7 +504,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/reprioritize-keyboard.svg)；区域：named visible cards: 替代短期目标 * / 不会保证下一步必定执行。
   - 已画状态：输入中 · 键盘安全区。
-  - 区域「替代短期目标 *」：先恢复本地供电，；再评估当前产线的材料缺口。
+  - 区域「替代短期目标 *」：先恢复本地供电；再评估当前产线的材料缺口。
   - 区域「不会保证下一步必定执行」：空输入时“应用新目标”禁用；IME 组合输入未完成时不提交。
 - 表示：`normal_frame`。
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/reprioritize-error.svg)；区域：named visible cards: 替代短期目标 * / 提交失败。
@@ -515,7 +515,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
   - [具体frame](assets/ui-ux/full-function/gameplay/frames/reprioritize-pending.svg)；区域：named visible cards: 替代短期目标 * / 正在认证并提交。
   - 已画状态：signing / sent。
   - 区域「替代短期目标 *」：先恢复供电，再评估产线。
-  - 区域「正在认证并提交」：等待 apply_ack；此时不代表 Agent 必定执行，；也不代表世界结果已提交。
+  - 区域「正在认证并提交」：等待 apply_ack；此时不代表 Agent 必定执行；也不代表世界结果已提交。
 
 <a id="r-action-01"></a>
 ### R-ACTION-01 动态已公布 gameplay action 执行
