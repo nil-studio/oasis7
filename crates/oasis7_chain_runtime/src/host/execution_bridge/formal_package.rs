@@ -454,6 +454,46 @@ pub(super) fn validate_modules(snapshot: &Snapshot) -> Result<(), String> {
     Ok(())
 }
 
+/// Only receipt reads opt into scratch admission. The same complete manifest
+/// type and trailing-data check apply on both paths. This grants no authority.
+pub(super) fn decode_receipt_manifest(
+    package: &ClosedRecord,
+    budget: Option<&oasis7_proto::memory_budget::MemoryBudget>,
+) -> Result<FormalExecutionManifestV1, String> {
+    let role = ArtifactRole::ExecutionManifest;
+    let Some(pool) = budget else {
+        return capture::decode_role(package, role);
+    };
+    decode_with_receipt_scratch(&capture::role_bytes(package, role)?, pool)
+}
+
+fn decode_with_receipt_scratch<T: serde::de::DeserializeOwned>(
+    raw: &[u8],
+    pool: &oasis7_proto::memory_budget::MemoryBudget,
+) -> Result<T, String> {
+    // Definite strings borrow the input. Drop any partial result before
+    // retrying only scratch exhaustion, never malformed or trailing input.
+    match serde_cbor::de::from_slice_with_scratch(raw, &mut []) {
+        Err(error) if error.is_scratch_too_small() => {}
+        result => return result.map_err(|error| error.to_string()),
+    }
+    // Concatenated string chunks cannot exceed the complete encoded role.
+    // This covers decoder scratch only, not owned fields of the manifest.
+    let bytes = raw.len();
+    let _fee = pool
+        .reserve(bytes, oasis7_proto::memory_budget::MemoryClass::Ordinary)
+        .map_err(|_| "formal receipt scratch budget exhausted")?;
+    let mut scratch = Vec::new();
+    scratch
+        .try_reserve_exact(bytes)
+        .map_err(|_| "formal receipt scratch allocation failed")?;
+    if scratch.capacity() != bytes {
+        return Err("formal receipt scratch capacity mismatch".into());
+    }
+    scratch.resize(bytes, 0);
+    serde_cbor::de::from_slice_with_scratch(raw, &mut scratch).map_err(|error| error.to_string())
+}
+
 /// Only the coordinator's dual durable Frozen token can authorize execution.
 /// Replay decodes the old captured decision, never asks a planner for new input.
 fn checked_execution_manifest(
