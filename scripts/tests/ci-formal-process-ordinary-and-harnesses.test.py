@@ -525,7 +525,7 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
     def test_heavy_libtest_limit_follows_targets_not_tier_features(self):
         required = ['oasis7_runtime/test_tier_required']
         runtime = ['-p', 'oasis7_runtime']
-        batch = ['build', '-p', 'oasis7_node', *runtime, '--package', 'oasis7_chain_runtime', '--tests', '--bin', 'oasis7_viewer_live']
+        batch = ['build', '-p', 'oasis7_node', *runtime, '--package', 'oasis7_chain_runtime', '--tests', '--bin', 'oasis7_local_server']
         select = artifacts.limit_ordinary_runtime_libtest_jobs
         for args, features in (
             (batch, required),
@@ -615,7 +615,7 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
 
     def test_trusted_prewarm_batched_viewer_with_real_cargo(self):
         owner, other = 'oasis7_chain_runtime', 'oasis7_node'
-        binary = 'oasis7_viewer_live'
+        binary = 'oasis7_local_server'
         features = [pkg + '/test_tier_required' for pkg in (owner, other)]
         variants = artifacts.batch_ordinary_viewer_build([
             ('viewer', ['build', '-p', owner, '--bin', binary], ['test_tier_required']),
