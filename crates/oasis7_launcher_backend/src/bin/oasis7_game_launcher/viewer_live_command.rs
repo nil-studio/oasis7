@@ -22,8 +22,10 @@ fn build_viewer_live_command_with_service_mode(
     repo_has_node_config_file: bool,
     service_mode: bool,
 ) -> Command {
+    let mut command = Command::new(path);
+    command.arg("--profile=viewer");
     configure_viewer(
-        Command::new(path),
+        command,
         options,
         parent_has_llm_timeout_ms,
         repo_has_node_config_file,

@@ -71,10 +71,7 @@ use hosted_account_identity::HostedAccountIdentityBroker;
 use hosted_player_session::HostedPlayerSessionIssuer;
 use oasis7_client_api::bootstrap::FORMAL_RELEASE_DEFAULT_WORLD_ID as VIEWER_FORMAL_RELEASE_DEFAULT_WORLD_ID;
 use oasis7_client_api::viewer_protocol::ChainLinkPolicy;
-use runtime_paths::{
-    resolve_oasis7_chain_runtime_binary, resolve_oasis7_viewer_live_binary,
-    resolve_viewer_static_dir,
-};
+use runtime_paths::{resolve_oasis7_chain_runtime_binary, resolve_viewer_static_dir};
 #[cfg(test)]
 use runtime_paths::{resolve_viewer_static_dir_with_override, viewer_dev_dist_candidates};
 #[cfg(test)]
@@ -98,7 +95,6 @@ const DEFAULT_VIEWER_HOST: &str = "127.0.0.1";
 const DEFAULT_VIEWER_PORT: u16 = 4173;
 const DEFAULT_VIEWER_STATIC_DIR: &str = "web";
 const GAME_STATIC_DIR_ENV: &str = "OASIS7_GAME_STATIC_DIR";
-const OASIS7_VIEWER_LIVE_BIN_ENV: &str = "OASIS7_VIEWER_LIVE_BIN";
 const OASIS7_CHAIN_RUNTIME_BIN_ENV: &str = "OASIS7_CHAIN_RUNTIME_BIN";
 const BUILTIN_LLM_DECISION_SOURCE: &str = "builtin_llm";
 const PROVIDER_BACKED_DECISION_SOURCE: &str = "provider_backed";
@@ -448,7 +444,7 @@ fn run_launcher(options: &CliOptions, trace_session_id: &str) -> Result<(), Stri
         println!("- oasis7_local_server pid: {}", server.child_mut().id());
         println!("- viewer bridge pid: {}", world_child.id());
     } else {
-        println!("- oasis7_viewer_live pid: {}", world_child.id());
+        println!("- oasis7_local_server viewer pid: {}", world_child.id());
         if let local_stack::Writer::Chain(chain_child) = &writer {
             println!("- oasis7_chain_runtime pid: {}", chain_child.id());
             println!(
@@ -513,7 +509,7 @@ fn spawn_oasis7_viewer_live(
     command.env(TRACE_SESSION_ID_ENV, trace_session_id);
     command.spawn().map_err(|err| {
         format!(
-            "failed to start oasis7_viewer_live from `{}`: {err}",
+            "failed to start oasis7_local_server viewer from `{}`: {err}",
             path.display()
         )
     })
@@ -863,9 +859,9 @@ fn monitor_world_chain_and_server(
         }
         if let Some(status) = world_child
             .try_wait()
-            .map_err(|err| format!("failed to query oasis7_viewer_live status: {err}"))?
+            .map_err(|err| format!("failed to query viewer child status: {err}"))?
         {
-            return Err(format!("oasis7_viewer_live exited unexpectedly: {status}"));
+            return Err(format!("viewer child exited unexpectedly: {status}"));
         }
         if let Some(chain_child) = chain_child.as_deref_mut()
             && let Some(status) = chain_child
@@ -986,11 +982,9 @@ fn poll_startup_health(
     }
     if let Some(status) = world_child
         .try_wait()
-        .map_err(|err| format!("failed to query oasis7_viewer_live status during startup: {err}"))?
+        .map_err(|err| format!("failed to query viewer child status during startup: {err}"))?
     {
-        return Err(format!(
-            "oasis7_viewer_live exited during startup: {status}"
-        ));
+        return Err(format!("viewer child exited during startup: {status}"));
     }
     if let Some(chain_child) = chain_child
         && let Some(status) = chain_child.try_wait().map_err(|err| {
