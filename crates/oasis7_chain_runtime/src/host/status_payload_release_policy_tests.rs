@@ -1,6 +1,7 @@
 //! Release-security and P2P effective-policy status payload coverage.
 
 use super::*;
+use crate::status_payload::ChainStatusResponse;
 
 fn build_effective_policy_status_payload_for_test(
     role: NodeRole,
@@ -9,7 +10,7 @@ fn build_effective_policy_status_payload_for_test(
     applied_effective_user_mode: Option<&str>,
     applied_network_policy: NodeNetworkPolicy,
     release_security_policy: ReleaseSecurityPolicy,
-) -> super::super::status_server_support::ChainStatusPayload {
+) -> ChainStatusResponse {
     let snapshot = NodeSnapshot {
         node_id: "node-a".to_string(),
         player_id: "player-a".to_string(),
