@@ -274,11 +274,11 @@ impl FormalBftReadExecutionV1 {
         &self,
         actions: Vec<NodeConsensusAction>,
     ) -> Result<BftBlockV2, String> {
-        let actions_cbor = serde_cbor::to_vec(&actions)
-            .map_err(|error| format!("encode formal BFT actions: {error}"))?;
-        if actions_cbor.is_empty() || actions_cbor.len() > BFT_MAX_ACTIONS_CBOR_BYTES_V2 {
-            return Err("formal BFT actions exceed the protocol byte bound".into());
-        }
+        let actions_cbor = super::encode_bounded_actions(
+            &actions,
+            BFT_MAX_ACTIONS_CBOR_BYTES_V2,
+            "formal BFT actions exceed the protocol byte bound",
+        )?;
         let height = self.height();
         let parent_ref = self.handoff.handoff_head().record_id.as_str();
         let (action_root, input_transition, input_transition_ref) = {
