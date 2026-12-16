@@ -39,8 +39,8 @@ fn check_routes(
     Ok(())
 }
 
+// The structural Simulator probe must not enforce execution policy.
 // Dark #8337: for the committed Host path after bootstrap separation.
-// The earlier structural Simulator probe must not enforce execution policy.
 #[allow(dead_code)]
 pub(super) fn check_paid_routes(
     routes: &wire::consensus_action_payload::CommittedRoutesV1,

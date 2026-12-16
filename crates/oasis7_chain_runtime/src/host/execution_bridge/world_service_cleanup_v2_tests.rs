@@ -199,7 +199,17 @@ fn paid_routes_defer_host_exclusions_until_all_envelopes_validate() {
             Err(CleanupBatchErrorV2::UnsupportedMixedV2)
         );
     }
-    assert!(inspect(0..7).is_err());
+    use oasis7_proto::budgeted_cbor::DecodeError;
+    use oasis7_world_service::consensus_action_payload::{
+        CommittedEnvelopeError, RuntimeIntentConversionError,
+    };
+    assert!(inspect(0..6).is_ok());
+    assert!(matches!(
+        inspect(0..7),
+        Err(CommittedEnvelopeError::Payload(
+            RuntimeIntentConversionError::Decode(DecodeError::Invalid)
+        ))
+    ));
     assert_eq!(inspect(0..1).unwrap().legacy, 1);
     drop(raw);
     assert_eq!(pool.used(), 0);
