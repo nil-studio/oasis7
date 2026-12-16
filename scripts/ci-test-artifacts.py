@@ -7045,6 +7045,22 @@ def validate_artifact_manifest(manifest, suite=None, shard=None, plan=None, ordi
     return included
 
 
+def restore_cargo_executables(bundle, selected):
+    # env!(CARGO_BIN_EXE_*) embeds Cargo's original absolute path. Separate
+    # Viewer builds can reuse that path with different features. PRE2 uses
+    # the sealed bundle directly, so the integration harness owns the path.
+    companions = {Path(entry['original_executable']) for name, entry in selected.items()
+                  if name.startswith('required-executable-') and not entry['test']}
+    for name, entry in selected.items():
+        original = Path(entry['original_executable'])
+        if name in ('viewer', 'default-production-viewer') and original in companions:
+            continue
+        if not entry['test'] and original.is_relative_to(ROOT / 'target'):
+            original.parent.mkdir(parents=True, exist_ok=True)
+            if not original.exists() or digest(original) != entry['sha256']:
+                shutil.copy2(bundle / entry['path'], original)
+
+
 def load(bundle, suite=None, shard=None, plan=None, ordinary_partition=None,
          ordinary_artifact_partition=None, *, diagnostic_delivery=False):
     require_worker_declaration()
@@ -7073,14 +7089,7 @@ def load(bundle, suite=None, shard=None, plan=None, ordinary_partition=None,
             # Original Formal bundles also used opt0; old opt2 must not be
             # accepted by stripping or changing the execution-version marker.
             validate_profile(name, entry, manifest.get('scope'))
-    # env!(CARGO_BIN_EXE_*) embeds Cargo's original absolute binary path.
-    # Restore only recorded executables under this checkout's target directory.
-    for entry in selected.values():
-        original = Path(entry['original_executable'])
-        if not entry['test'] and original.is_relative_to(ROOT / 'target'):
-            original.parent.mkdir(parents=True, exist_ok=True)
-            if not original.exists() or digest(original) != entry['sha256']:
-                shutil.copy2(bundle / entry['path'], original)
+    restore_cargo_executables(bundle, selected)
     for name, sha in manifest['libraries'].items():
         path = bundle / name
         if not path.resolve().is_relative_to(bundle.resolve()) or digest(path) != sha:

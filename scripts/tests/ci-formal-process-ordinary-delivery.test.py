@@ -582,6 +582,43 @@ class CasePartitionArtifactDelivery(unittest.TestCase):
             self.unpack(owner, payload=earlier)
 
 
+class RestoreCargoExecutablesTests(unittest.TestCase):
+    def test_local_server_restore_prefers_companion_and_accepts_batched_viewer(self):
+        required = 'required-executable-oasis7_chain_runtime-bin-oasis7_local_server'
+        default = 'default-production-viewer'
+        viewer = 'viewer'
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            bundle = root / 'bundle'
+            bundle.mkdir()
+            original = root / 'target' / 'debug' / 'oasis7_local_server'
+            entries = {}
+            for name in (required, default, viewer):
+                executable = bundle / name
+                executable.write_bytes(name.encode())
+                executable.chmod(0o755)
+                entries[name] = {
+                    'test': False,
+                    'original_executable': str(original),
+                    'path': name,
+                    'sha256': artifacts.digest(executable),
+                }
+            with patch.object(artifacts, 'ROOT', root):
+                for names, expected in (
+                    ((required, viewer), required),
+                    ((default, required), required),
+                    ((required, default, viewer), required),
+                    ((viewer, required, default), required),
+                    ((viewer,), viewer),
+                ):
+                    with self.subTest(names=names):
+                        original.unlink(missing_ok=True)
+                        artifacts.restore_cargo_executables(
+                            bundle, {name: entries[name] for name in names}
+                        )
+                        self.assertEqual(original.read_bytes(), expected.encode())
+
+
 class OrdinaryViewerBuildBatchTests(unittest.TestCase):
     def test_batches_equivalent_viewer_build_while_keeping_snapshot_and_launcher_isolated(self):
         base_variants = artifacts.build_variants('ordinary')
