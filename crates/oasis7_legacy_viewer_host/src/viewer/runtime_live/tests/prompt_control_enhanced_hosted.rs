@@ -1,6 +1,117 @@
 use super::*;
 
 #[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn runtime_prompt_control_hosted_unnegotiated_writes_do_not_change_state() {
+    use crate::viewer::{
+        PromptControlApplyRequest, PromptControlAuthIntent, PromptControlCommand,
+        PromptControlRollbackRequest,
+    };
+
+    let _llm_guard = lock_test_llm_env();
+    let _strong_auth_guard = lock_test_hosted_strong_auth_env();
+    configure_hosted_local_mock_provider_env("worldsim_provider_v1");
+    let mut server = hosted_local_mock_runtime_server();
+    let agent_id = server.world.state().agents.keys().next().unwrap().clone();
+    let player_id = "player-hosted-legacy-refusal";
+    let (player_public_key, player_private_key) = test_signer(104);
+    let (backend_public_key, backend_private_key) = test_signer(105);
+    // SAFETY: The test holds the hosted strong-auth environment guard.
+    unsafe {
+        oasis7_hosted_access::process_env::set_var(
+            HOSTED_STRONG_AUTH_GRANT_PUBLIC_KEY_ENV,
+            backend_public_key.as_str(),
+        );
+    }
+    let registration = register_runtime_session(
+        &mut server,
+        player_id,
+        Some(agent_id.as_str()),
+        1,
+        &player_public_key,
+        &player_private_key,
+    );
+    assert_eq!(
+        registration.status,
+        AuthoritativeRecoveryStatus::SessionRegistered
+    );
+    let now = test_now_unix_ms();
+    let grant = |action| {
+        crate::viewer::sign_hosted_prompt_control_strong_auth_grant(
+            action,
+            player_id,
+            &player_public_key,
+            &agent_id,
+            now.saturating_sub(1_000),
+            now.saturating_add(60_000),
+            &backend_public_key,
+            &backend_private_key,
+        )
+        .unwrap()
+    };
+    let mut apply = signed_prompt_control_apply_request(
+        PromptControlApplyRequest {
+            agent_id: agent_id.clone(),
+            player_id: player_id.into(),
+            expected_version: Some(0),
+            system_prompt_override: Some(Some("must not apply".into())),
+            ..Default::default()
+        },
+        PromptControlAuthIntent::Apply,
+        2,
+        &player_public_key,
+        &player_private_key,
+    );
+    apply.strong_auth_grant = Some(grant("prompt_control_apply"));
+    let mut rollback = signed_prompt_control_rollback_request(
+        PromptControlRollbackRequest {
+            agent_id: agent_id.clone(),
+            player_id: player_id.into(),
+            expected_version: Some(0),
+            to_version: 0,
+            ..Default::default()
+        },
+        3,
+        &player_public_key,
+        &player_private_key,
+    );
+    rollback.strong_auth_grant = Some(grant("prompt_control_rollback"));
+    let before = hosted_prompt_control_full_mutation_fingerprint(&server, &agent_id);
+    let mut session = RuntimeLiveSession::new();
+    let (mut writer, peer) = test_writer_pair();
+    for command in [
+        PromptControlCommand::Apply { request: apply },
+        PromptControlCommand::Rollback { request: rollback },
+    ] {
+        server
+            .handle_request(
+                ViewerRequest::PromptControl {
+                    command: Box::new(command),
+                },
+                &mut session,
+                &mut writer,
+            )
+            .unwrap();
+        let responses = read_available_runtime_live_responses(&peer, Duration::from_millis(25));
+        match responses.as_slice() {
+            [ViewerResponse::PromptControlError { error }] => {
+                assert_eq!(error.code, "prompt_control_capability_required");
+                assert!(
+                    error.agent_id.is_none(),
+                    "refusal must not expose profile data"
+                );
+            }
+            other => panic!("expected capability refusal, got {other:?}"),
+        }
+        assert_eq!(
+            hosted_prompt_control_full_mutation_fingerprint(&server, &agent_id),
+            before
+        );
+    }
+    clear_hosted_strong_auth_env();
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn hosted_local_mock_service_empty_runtime_server() -> ViewerRuntimeLiveServer {
     let mut config = ViewerRuntimeLiveServerConfig::formal_release_default()
         .with_hosted_public_join_mode(true)

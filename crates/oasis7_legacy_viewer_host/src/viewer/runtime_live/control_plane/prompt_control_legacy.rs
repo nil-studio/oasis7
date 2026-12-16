@@ -17,14 +17,13 @@ impl ViewerRuntimeLiveServer {
                         request,
                     )?;
                 }
-                PromptControlCommand::Apply { request } => {
-                    self.verify_hosted_prompt_control_apply_strong_auth(
-                        PromptControlAuthIntent::Apply,
-                        request,
-                    )?;
-                }
-                PromptControlCommand::Rollback { request } => {
-                    self.verify_hosted_prompt_control_rollback_strong_auth(request)?;
+                PromptControlCommand::Apply { .. } | PromptControlCommand::Rollback { .. } => {
+                    return Err(PromptControlError {
+                        code: "prompt_control_capability_required".to_string(),
+                        message: "Hosted prompt control writes require negotiated prompt_control_result_v1"
+                            .to_string(),
+                        ..PromptControlError::default_legacy()
+                    });
                 }
             }
         }

@@ -145,7 +145,7 @@ fn runtime_prompt_control_preview_requires_signed_bound_player_and_rejects_repla
 }
 
 #[test]
-fn runtime_prompt_control_hosted_public_join_requires_strong_auth() {
+fn runtime_prompt_control_hosted_legacy_preview_requires_strong_auth() {
     let _guard = lock_test_llm_env();
     let mut server = ViewerRuntimeLiveServer::new(
         ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
@@ -176,13 +176,13 @@ fn runtime_prompt_control_hosted_public_join_requires_strong_auth() {
             long_term_goal_override: None,
             ..Default::default()
         },
-        crate::viewer::PromptControlAuthIntent::Apply,
+        crate::viewer::PromptControlAuthIntent::Preview,
         27,
         public_key.as_str(),
         private_key.as_str(),
     );
     let err = server
-        .handle_prompt_control(crate::viewer::PromptControlCommand::Apply { request })
+        .handle_prompt_control(crate::viewer::PromptControlCommand::Preview { request })
         .expect_err("hosted public join should require strong auth");
     assert_eq!(err.code, "strong_auth_required");
     assert!(
@@ -193,7 +193,7 @@ fn runtime_prompt_control_hosted_public_join_requires_strong_auth() {
 }
 
 #[test]
-fn runtime_prompt_control_hosted_public_join_accepts_valid_backend_grant() {
+fn runtime_prompt_control_hosted_legacy_preview_accepts_valid_backend_grant() {
     let _llm_guard = lock_test_llm_env();
     let _strong_auth_guard = lock_test_hosted_strong_auth_env();
     let (backend_public_key, backend_private_key) = test_signer(28);
@@ -246,14 +246,14 @@ fn runtime_prompt_control_hosted_public_join_accepts_valid_backend_grant() {
             long_term_goal_override: None,
             ..Default::default()
         },
-        crate::viewer::PromptControlAuthIntent::Apply,
+        crate::viewer::PromptControlAuthIntent::Preview,
         2,
         player_public_key.as_str(),
         player_private_key.as_str(),
     );
     let issued_at_unix_ms = test_now_unix_ms().saturating_sub(1_000);
     let grant = crate::viewer::sign_hosted_prompt_control_strong_auth_grant(
-        "prompt_control_apply",
+        "prompt_control_preview",
         "player-a",
         player_public_key.as_str(),
         agent_id.as_str(),
@@ -266,14 +266,16 @@ fn runtime_prompt_control_hosted_public_join_accepts_valid_backend_grant() {
     request.strong_auth_grant = Some(grant);
 
     let ack = server
-        .handle_prompt_control(crate::viewer::PromptControlCommand::Apply { request })
-        .expect("hosted apply with backend grant");
+        .handle_prompt_control(crate::viewer::PromptControlCommand::Preview { request })
+        .expect("hosted Preview with backend grant");
     assert_eq!(ack.version, 1);
+    assert!(ack.preview);
+    assert!(server.llm_sidecar.prompt_profiles.is_empty());
     clear_hosted_strong_auth_env();
 }
 
 #[test]
-fn runtime_prompt_control_hosted_public_join_rejects_expired_backend_grant() {
+fn runtime_prompt_control_hosted_legacy_preview_rejects_expired_backend_grant() {
     let _llm_guard = lock_test_llm_env();
     let _strong_auth_guard = lock_test_hosted_strong_auth_env();
     let (backend_public_key, backend_private_key) = test_signer(30);
@@ -326,14 +328,14 @@ fn runtime_prompt_control_hosted_public_join_rejects_expired_backend_grant() {
             long_term_goal_override: None,
             ..Default::default()
         },
-        crate::viewer::PromptControlAuthIntent::Apply,
+        crate::viewer::PromptControlAuthIntent::Preview,
         2,
         player_public_key.as_str(),
         player_private_key.as_str(),
     );
     let issued_at_unix_ms = test_now_unix_ms().saturating_sub(10_000);
     let grant = crate::viewer::sign_hosted_prompt_control_strong_auth_grant(
-        "prompt_control_apply",
+        "prompt_control_preview",
         "player-a",
         player_public_key.as_str(),
         agent_id.as_str(),
@@ -346,7 +348,7 @@ fn runtime_prompt_control_hosted_public_join_rejects_expired_backend_grant() {
     request.strong_auth_grant = Some(grant);
 
     let err = server
-        .handle_prompt_control(crate::viewer::PromptControlCommand::Apply { request })
+        .handle_prompt_control(crate::viewer::PromptControlCommand::Preview { request })
         .expect_err("expired hosted strong-auth grant must fail");
     assert_eq!(err.code, "strong_auth_grant_invalid");
     assert!(err.message.contains("expired"));
@@ -354,7 +356,8 @@ fn runtime_prompt_control_hosted_public_join_rejects_expired_backend_grant() {
 }
 
 #[test]
-fn runtime_prompt_control_hosted_public_join_rejects_replayed_auth_nonce_even_with_valid_grant() {
+fn runtime_prompt_control_hosted_legacy_preview_rejects_replayed_auth_nonce_even_with_valid_grant()
+{
     let _llm_guard = lock_test_llm_env();
     let _strong_auth_guard = lock_test_hosted_strong_auth_env();
     let (backend_public_key, backend_private_key) = test_signer(32);
@@ -396,7 +399,7 @@ fn runtime_prompt_control_hosted_public_join_rejects_replayed_auth_nonce_even_wi
 
     let issued_at_unix_ms = test_now_unix_ms().saturating_sub(1_000);
     let grant = crate::viewer::sign_hosted_prompt_control_strong_auth_grant(
-        "prompt_control_apply",
+        "prompt_control_preview",
         "player-a",
         player_public_key.as_str(),
         agent_id.as_str(),
@@ -421,7 +424,7 @@ fn runtime_prompt_control_hosted_public_join_rejects_replayed_auth_nonce_even_wi
                 long_term_goal_override: None,
                 ..Default::default()
             },
-            crate::viewer::PromptControlAuthIntent::Apply,
+            crate::viewer::PromptControlAuthIntent::Preview,
             2,
             player_public_key.as_str(),
             player_private_key.as_str(),
@@ -429,14 +432,14 @@ fn runtime_prompt_control_hosted_public_join_rejects_replayed_auth_nonce_even_wi
     };
 
     let first_ack = server
-        .handle_prompt_control(crate::viewer::PromptControlCommand::Apply {
+        .handle_prompt_control(crate::viewer::PromptControlCommand::Preview {
             request: build_request(),
         })
-        .expect("first hosted apply should succeed");
+        .expect("first hosted Preview should succeed");
     assert_eq!(first_ack.version, 1);
 
     let replay_err = server
-        .handle_prompt_control(crate::viewer::PromptControlCommand::Apply {
+        .handle_prompt_control(crate::viewer::PromptControlCommand::Preview {
             request: build_request(),
         })
         .expect_err("replayed nonce should fail even with valid hosted grant");
@@ -445,7 +448,7 @@ fn runtime_prompt_control_hosted_public_join_rejects_replayed_auth_nonce_even_wi
 }
 
 #[test]
-fn runtime_prompt_control_hosted_public_join_rejects_revoked_session_even_with_valid_grant() {
+fn runtime_prompt_control_hosted_legacy_preview_rejects_revoked_session_even_with_valid_grant() {
     let _llm_guard = lock_test_llm_env();
     let _strong_auth_guard = lock_test_hosted_strong_auth_env();
     let (backend_public_key, backend_private_key) = test_signer(34);
@@ -487,7 +490,7 @@ fn runtime_prompt_control_hosted_public_join_rejects_revoked_session_even_with_v
 
     let issued_at_unix_ms = test_now_unix_ms().saturating_sub(1_000);
     let grant = crate::viewer::sign_hosted_prompt_control_strong_auth_grant(
-        "prompt_control_apply",
+        "prompt_control_preview",
         "player-a",
         player_public_key.as_str(),
         agent_id.as_str(),
@@ -523,14 +526,14 @@ fn runtime_prompt_control_hosted_public_join_rejects_revoked_session_even_with_v
             long_term_goal_override: None,
             ..Default::default()
         },
-        crate::viewer::PromptControlAuthIntent::Apply,
+        crate::viewer::PromptControlAuthIntent::Preview,
         2,
         player_public_key.as_str(),
         player_private_key.as_str(),
     );
 
     let err = server
-        .handle_prompt_control(crate::viewer::PromptControlCommand::Apply { request })
+        .handle_prompt_control(crate::viewer::PromptControlCommand::Preview { request })
         .expect_err("revoked session should fail even with valid hosted grant");
     assert_eq!(err.code, "session_revoked");
     clear_hosted_strong_auth_env();
