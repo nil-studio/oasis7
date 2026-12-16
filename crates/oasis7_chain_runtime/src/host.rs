@@ -284,6 +284,12 @@ use crate::execution_config::{
     EXECUTION_BRIDGE_RETENTION_DEGRADED_MARKER, release_security_policy_for_storage_profile,
 };
 
+// Both JSON parsers need one callback type independent of the request type.
+// serde_ignored carries it through every nested visitor and deserializer.
+fn mark_ignored_field(ignored: &mut bool) -> impl for<'a> FnMut(serde_ignored::Path<'a>) + '_ {
+    move |_| *ignored = true
+}
+
 #[derive(Debug, Clone)]
 pub struct RuntimePaths {
     pub runtime_root: PathBuf,
