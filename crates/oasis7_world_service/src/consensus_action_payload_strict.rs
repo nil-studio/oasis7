@@ -171,13 +171,103 @@ pub fn probe_paid_consensus_batch_for_simulator_v1(
     cancelled: &mut dyn FnMut() -> bool,
     maximum_per_root: usize,
 ) -> Result<bool, super::RuntimeIntentConversionError> {
+    probe_envelopes(
+        inputs,
+        memory,
+        work,
+        cancelled,
+        maximum_per_root,
+        |_, _, _, _| Ok(()),
+    )
+}
+
+#[derive(Debug)]
+pub enum CommittedEnvelopeError {
+    Payload(super::RuntimeIntentConversionError),
+    Metadata(String),
+}
+
+impl From<super::RuntimeIntentConversionError> for CommittedEnvelopeError {
+    fn from(error: super::RuntimeIntentConversionError) -> Self {
+        Self::Payload(error)
+    }
+}
+
+/// Candidate for Host package validation after separating replicated bootstrap.
+/// Returns Simulator presence only after all committed envelopes pass. Metadata
+/// errors remain distinct from cancellation, budget and codec failures.
+/// No signature, bootstrap or execution authority is established here.
+pub fn probe_paid_committed_envelopes_v1(
+    inputs: &[ReservedValue<Vec<u8>>],
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    maximum_per_root: usize,
+) -> Result<bool, CommittedEnvelopeError> {
+    probe_envelopes(
+        inputs,
+        memory,
+        work,
+        cancelled,
+        maximum_per_root,
+        |envelope, length, work, cancelled| {
+            // Prepay one metadata visit and a full original-sized scan before
+            // inspecting governance proofs or cleanup fields. Keep the charge
+            // on rejection. The structural-only path does not run this check.
+            charge_metadata(length, work, cancelled)
+                .map_err(super::RuntimeIntentConversionError::Decode)?;
+            super::validate_committed_envelope_v1(envelope)
+                .map_err(CommittedEnvelopeError::Metadata)
+        },
+    )
+}
+
+fn charge_metadata(
+    length: usize,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+) -> DecodeResult<()> {
+    if cancelled() {
+        return Err(DecodeError::Cancelled);
+    }
+    let bytes = u64::try_from(length).map_err(|_| DecodeError::Work)?;
+    let remaining = work
+        .bytes_remaining
+        .checked_sub(bytes)
+        .ok_or(DecodeError::Work)?;
+    let visits = work
+        .visits_remaining
+        .checked_sub(1)
+        .ok_or(DecodeError::Work)?;
+    work.bytes_remaining = remaining;
+    work.visits_remaining = visits;
+    Ok(())
+}
+
+fn probe_envelopes<E: From<super::RuntimeIntentConversionError>>(
+    inputs: &[ReservedValue<Vec<u8>>],
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    maximum_per_root: usize,
+    check: impl Fn(
+        &ConsensusActionPayloadEnvelope,
+        usize,
+        &mut CanonicalCborWorkV1,
+        &mut dyn FnMut() -> bool,
+    ) -> Result<(), E>,
+) -> Result<bool, E> {
     use super::RuntimeIntentConversionError::Decode;
-    charge_batch(inputs.len(), work, cancelled).map_err(Decode)?;
+    charge_batch(inputs.len(), work, cancelled)
+        .map_err(Decode)
+        .map_err(E::from)?;
     let mut simulator = false;
     for raw in inputs {
         let envelope =
             decode_paid_consensus_catalog_v1(raw, memory, work, cancelled, maximum_per_root)
-                .map_err(Decode)?;
+                .map_err(Decode)
+                .map_err(E::from)?;
+        check(envelope.value(), raw.len(), work, cancelled)?;
         match &envelope.value().body {
             ConsensusActionPayloadBody::SimulatorAction { .. } => simulator = true,
             ConsensusActionPayloadBody::RuntimeAction {

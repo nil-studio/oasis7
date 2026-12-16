@@ -107,13 +107,73 @@ fn paid_simulator_catalog_matches_host_mixed_batch_and_retains_originals() {
     let mut expected = simulator.iter();
     let maximum = 16 << 20;
     let memory = MemoryBudget::new(maximum, 0).unwrap();
-    let mut work = CanonicalCborWorkV1 {
+    let allowance = || CanonicalCborWorkV1 {
         visits_remaining: 1_000_000,
         bytes_remaining: 16 << 20,
         max_depth: 64,
         max_map_keys: 256,
         max_key_bytes: 4096,
     };
+    // Compare Host decisions across the two wire formats without rewriting
+    // any committed bytes. Retry using the same canonical original owners.
+    {
+        use oasis7_proto::memory_budget::ReservedValue;
+        use oasis7_world_service::consensus_action_payload::{
+            CommittedEnvelopeError, encode_paid_canonical_consensus_payload_v1,
+            probe_paid_committed_envelopes_v1,
+        };
+        let mut producer = allowance();
+        let mut encode = |value: &ConsensusActionPayloadEnvelope| {
+            encode_paid_canonical_consensus_payload_v1(
+                value,
+                &memory,
+                &mut producer,
+                &mut || false,
+                maximum,
+            )
+            .unwrap()
+        };
+        let mut raw: [ReservedValue<Vec<u8>>; 5] = std::array::from_fn(|i| encode(&envelopes[i]));
+        let mut budget = allowance();
+        let mut check = |records: &[ReservedValue<Vec<u8>>]| {
+            let baseline = memory.used();
+            let result = probe_paid_committed_envelopes_v1(
+                records,
+                &memory,
+                &mut budget,
+                &mut || false,
+                maximum,
+            );
+            assert_eq!(memory.used(), baseline);
+            result
+        };
+        assert_eq!(
+            check(&raw).unwrap(),
+            super::has_simulator_or_bootstrap(&context).unwrap()
+        );
+        assert!(!check(&raw[1..3]).unwrap());
+
+        let unsigned = ConsensusActionPayloadEnvelope::from_runtime_action(
+            RuntimeAction::ApproveGovernanceValidatorAdmission {
+                controller_account_id: "controller".into(),
+                candidate_id: "candidate".into(),
+            },
+        );
+        let bytes = encode_consensus_action_payload(&unsigned).unwrap();
+        let original = std::mem::replace(&mut raw[4], encode(&unsigned));
+        let mut invalid = context.clone();
+        invalid.committed_actions[4] =
+            oasis7_node::NodeConsensusAction::from_payload(5, "transport", bytes).unwrap();
+        invalid.action_root = compute_consensus_action_root(&invalid.committed_actions).unwrap();
+        let expected = super::has_simulator_or_bootstrap(&invalid).unwrap_err();
+        assert!(
+            matches!(check(&raw), Err(CommittedEnvelopeError::Metadata(error)) if error == expected)
+        );
+        raw[4] = original;
+        assert!(check(&raw).unwrap());
+    }
+    assert_eq!(memory.used(), 0);
+    let mut work = allowance();
     let retained =
         super::super::paid_batch_tests::decode_batch(&envelopes, &memory, &mut work, maximum);
     let charged = memory.used();
