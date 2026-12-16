@@ -51,6 +51,7 @@ pub mod apply_domain_event_industry_helpers;
 mod apply_domain_event_intent;
 pub mod apply_domain_event_main_token;
 mod body_projection;
+pub mod colocated_handoff;
 mod command_projection;
 pub mod core_policy_transition;
 mod factory_authority;
@@ -83,6 +84,12 @@ mod world_state_deserialize;
 #[path = "domain_event_mailbox_recipients_tests.rs"]
 mod domain_event_mailbox_recipients_tests;
 
+pub use self::colocated_handoff::{
+    BorrowedColocatedHandoffDecision, BorrowedColocatedHandoffScope, ColocatedHandoffDecision,
+    ColocatedHandoffDenial, LedgerSpatialEndpoint, classify_material_transfer_handoff_with_work,
+    evaluate_material_transfer_handoff, resolve_ledger_spatial_endpoint,
+    validate_target_material_stack_limit,
+};
 pub use self::starter_industrial::{
     IndustryProgressState, STARTER_ASSEMBLER_FACTORY_ID, STARTER_FEASIBILITY_SCRATCH_V1,
     STARTER_INDUSTRIAL_COMPLETION_BOUNDARY, STARTER_INDUSTRIAL_PROFILE_ID,
