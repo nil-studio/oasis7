@@ -285,7 +285,7 @@ Trace refs: O7-REQ-de947843-4659-4468-8dab-919e6b3924e9；承接 [REQ-RUST-005](
 - **测试层级 feature。** viewer 中约 337 处 `cfg(any(test, feature = "test_tier_*"))` 门控的钩子会被 host 测试调用。迁出后，chain_runtime 的测试构建中 `cfg(test)` 对新 crate 不再成立，因此须做以下调整：
   - 新 crate 声明自己的 `test_tier_required` / `test_tier_full`，按 chain_runtime 现有方式转发到 runtime_host、simulator 与 world_service。
   - 后续 #8457 / #8398 收敛：World Service 的 required 转发在 Runtime 能力迁移后退役；Legacy Viewer Host required 保留显式 `oasis7_runtime/test-support` 及 Host/Simulator 的 required 请求，World Service 仅保留实际 full/wasmtime 路径。原试点的覆盖和隔离合同不变。
-  - chain_runtime 的 `test_tier_*`、`viewer_live_integration`，以及 client_cli 当前转发给 chain_runtime 的 `viewer_live_integration` / `test_tier_full`，同步转发到新 crate。
+  - chain_runtime 的 `test_tier_*` 和 `viewer_live_integration` 继续启用相应的 Legacy Viewer Host 能力。client_cli 的 `test_tier_full` 单独转发到 Legacy Viewer Host；`viewer_live_integration` 归 chain_runtime 的同名集成测试目标。
   - 这一改动属于新增 feature token 事实，须与 #8398/#8242 负责人协调，在同一片登记到 feature 台账，不改变既有 tier 的语义。
 - **测试覆盖交接。** 约 63k 行 viewer 测试会离开 `-p oasis7_chain_runtime --lib`，须做以下交接：
   - 迁移前后按 tier 对比测试清单（名称与数量），确认没有测试丢失；
