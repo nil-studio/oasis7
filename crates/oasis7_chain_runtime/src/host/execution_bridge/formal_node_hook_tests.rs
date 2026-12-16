@@ -362,8 +362,7 @@ fn original_pending_is_retired_only_for_real_successful_frozen_actions() {
     let root = std::env::temp_dir().join(format!(
         "o7-frozen-hook-{}-{}",
         std::process::id(),
-        blake3::hash(format!("{:?}", std::thread::current().id()).as_bytes())
-            .to_hex()
+        blake3::hash(format!("{:?}", std::thread::current().id()).as_bytes()).to_hex()
     ));
     std::fs::create_dir(&root).unwrap();
     std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -409,12 +408,8 @@ fn original_pending_is_retired_only_for_real_successful_frozen_actions() {
         .unwrap()
         .with_original_pending_producer(Arc::clone(&tracker));
     let mut c = continuation(&world, 5, "node-h5", "execution-h5");
-    let admitted = oasis7_node::NodeConsensusAction::from_payload(
-        8,
-        "verified-owner",
-        vec![12, 13],
-    )
-    .unwrap();
+    let admitted =
+        oasis7_node::NodeConsensusAction::from_payload(8, "verified-owner", vec![12, 13]).unwrap();
     c.context.committed_actions.push(admitted);
     c.context.action_root =
         oasis7_node::compute_consensus_action_root(&c.context.committed_actions).unwrap();
@@ -616,4 +611,87 @@ fn execution_bootstrap_rejects_non_v3_or_world_root_mismatch() {
         evidence.result.execution_state_root = "another-world-root".into();
     }
     assert!(FormalNodeHook::new(writer(world, wrong_root, None)).is_err());
+}
+
+#[test]
+fn terminal_action_retention_charges_spare_capacity() {
+    let mut actions = Vec::with_capacity(5);
+    let mut action =
+        oasis7_node::NodeConsensusAction::from_payload(1, "owner", vec![3; 17]).unwrap();
+    action.payload_cbor.reserve(256);
+    action.payload_hash.reserve(128);
+    action.submitter_player_id.reserve(32);
+    let expected = actions.capacity() * std::mem::size_of::<oasis7_node::NodeConsensusAction>()
+        + action.payload_cbor.capacity()
+        + action.payload_hash.capacity()
+        + action.submitter_player_id.capacity();
+    actions.push(action);
+    assert_eq!(terminal_action_bytes(&actions, true), Some(expected));
+}
+
+#[test]
+fn terminal_action_retention_retries_and_refunds_only_on_replacement_or_drop() {
+    let world = oasis7_runtime_host::world::new();
+    let mut original = continuation(&world, 5, "node-h5", "execution-h5");
+    original
+        .context
+        .committed_actions
+        .push(oasis7_node::NodeConsensusAction::from_payload(8, "owner", vec![12, 13]).unwrap());
+    original.context.action_root =
+        oasis7_node::compute_consensus_action_root(&original.context.committed_actions).unwrap();
+    original.reserved_action_bytes = 2;
+    let predecessor = execution_evidence(
+        &world,
+        5,
+        "node-h5",
+        "execution-h5",
+        "formal-record-5",
+        Some("node-h4"),
+        &context(5, "node-h5").action_root,
+        EXECUTION_BRIDGE_RECORD_SCHEMA_V3,
+    );
+    let mut fake = writer(world.clone(), predecessor, None);
+    fake.next_head = Some(execution_evidence(
+        &world,
+        6,
+        "node-h6",
+        "execution-h6-actual",
+        "formal-record-6",
+        Some("node-h5"),
+        &original.context.action_root,
+        EXECUTION_BRIDGE_RECORD_SCHEMA_V3,
+    ));
+    // FakeWriter returns an owned clone on each read.
+    let bytes = terminal_action_bytes(&original.clone().context.committed_actions, true).unwrap();
+    let budget = MemoryBudget::new(bytes, 0).unwrap();
+    for replace in [false, true] {
+        let mut hook =
+            FormalNodeHook::new_with_terminal_budget(fake.clone(), Some(budget.clone())).unwrap();
+        hook.prepare_local_continuation(&original).unwrap();
+        hook.on_commit_outcome_with_expected(original.context.clone(), None, None)
+            .unwrap();
+        let other = budget.reserve(1, MemoryClass::Ordinary).unwrap();
+        let err = hook
+            .complete_local_continuation(&original.context)
+            .unwrap_err();
+        assert!(err.contains("retention budget exhausted"));
+        assert!(hook.consumed_terminal.is_none());
+        assert_eq!(hook.writer.pending.as_ref(), Some(&original));
+        assert_eq!(budget.used(), 1);
+        drop(other);
+        hook.complete_local_continuation(&original.context).unwrap();
+        hook.complete_local_continuation(&original.context).unwrap();
+        assert_eq!(budget.used(), bytes);
+        assert_eq!(hook.writer.resumed, 1);
+        assert!(hook.prepare_local_continuation(&original).is_err());
+        assert_eq!(budget.used(), bytes);
+        if replace {
+            let next = continuation(&world, 6, "node-h6", "execution-h6-actual");
+            hook.prepare_local_continuation(&next).unwrap();
+            assert_eq!(budget.used(), 0);
+            assert_eq!(hook.writer.pending.as_ref(), Some(&next));
+        }
+        drop(hook);
+        assert_eq!(budget.used(), 0);
+    }
 }
