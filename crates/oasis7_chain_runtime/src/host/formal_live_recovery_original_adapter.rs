@@ -16,6 +16,7 @@ use oasis7_formal_protocol::controlled_authority::formal::VerifiedRecoveryPlanLe
 /// Its shape, not this wrapper, establishes no present owner entitlement.
 pub(super) struct HostOriginalRecoveryPendingV1 {
     pending: VerifiedNativeRecoveryPendingV1,
+    #[cfg(test)]
     authority_id: String,
 }
 
@@ -23,6 +24,7 @@ impl HostOriginalRecoveryPendingV1 {
     pub(super) fn pending(&self) -> &VerifiedNativeRecoveryPendingV1 {
         &self.pending
     }
+    #[cfg(test)]
     pub(super) fn original_authority_id(&self) -> &str {
         &self.authority_id
     }
@@ -51,6 +53,7 @@ pub(super) fn cold_read_pinned_host_pending(
     }
     Ok(HostOriginalRecoveryPendingV1 {
         pending,
+        #[cfg(test)]
         authority_id: authority_id.to_owned(),
     })
 }
@@ -133,6 +136,7 @@ fn original_owner_pending_directory(
 /// Reuse the exact original complete Qualified verifier. A caller must also
 /// bind its separate protected owner, endpoint receipt and original floor;
 /// returning a checked cut cannot activate that owner.
+#[allow(dead_code)] // dark: #4975 — awaiting protected recovery plan cut caller.
 pub(super) fn verify_host_original_recovery_cut(
     proof: &FormalQualifiedCommitProofV1,
     original_recovery: &VerifiedRecovery,

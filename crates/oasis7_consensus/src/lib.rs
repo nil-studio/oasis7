@@ -27,6 +27,7 @@ pub mod tendermint_v1;
 pub mod tendermint_v2;
 pub mod tendermint_v3;
 mod tiered_file_log;
+mod vote_tally;
 
 pub mod distributed {
     pub use oasis7_proto::distributed::*;
