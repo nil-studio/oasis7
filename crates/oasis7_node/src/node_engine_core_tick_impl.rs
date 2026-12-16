@@ -1,16 +1,12 @@
 impl PosNodeEngine {
-    fn refresh_pending_votes(
-        &mut self,
-        mut decision: PosDecision,
-        now_ms: i64,
-    ) -> Result<PosDecision, NodeError> {
-        if matches!(decision.status, PosConsensusStatus::Pending)
-            && let Some(proposal) = self.pending.as_mut()
-        {
+    fn refresh_pending_votes(&mut self, now_ms: i64) -> Result<PosDecision, NodeError> {
+        let proposal = self.pending.as_mut().ok_or_else(|| NodeError::Consensus {
+            reason: "missing pending proposal".into(),
+        })?;
+        if proposal.status == PosConsensusStatus::Pending {
             if proposal.height > self.committed_height.saturating_add(1) {
                 return self.idle_pending_decision();
             }
-            // The caller just snapshotted this proposal. Only votes can change.
             oasis7_consensus::node_pos::advance_proposal_votes(
                 &self.validators,
                 self.total_stake,
@@ -21,11 +17,52 @@ impl PosNodeEngine {
                 now_ms,
             )
             .map_err(node_pos_error)?;
-            decision.status = proposal.status;
-            decision.approved_stake = proposal.approved_stake;
-            decision.rejected_stake = proposal.rejected_stake;
         }
-        Ok(decision)
+        Ok(oasis7_consensus::node_pos::decision_after_tick_votes(
+            proposal,
+            self.required_stake,
+            self.total_stake,
+        ))
+    }
+
+    /// Dark admission for synchronous, borrowed local commit inspection only.
+    /// The fee covers the copied Action batch, not metadata or a retaining hook.
+    #[allow(dead_code)]
+    fn inspect_paid_local_actions<T>(
+        &self,
+        node_id: &str,
+        world_id: &str,
+        decision_time: i64,
+        inspect: impl FnOnce(&NodeExecutionCommitContext) -> Result<T, String>,
+    ) -> Result<Option<T>, NodeError> {
+        let proposal = self
+            .pending
+            .as_ref()
+            .filter(|proposal| {
+                proposal.status == PosConsensusStatus::Committed && proposal.proposer_id == node_id
+            })
+            .ok_or_else(|| NodeError::Consensus {
+                reason: "local committed proposal required for action inspection".into(),
+            })?;
+        let bytes =
+            crate::consensus_support::proposal_action_copy_layout(&proposal.committed_actions)
+                .ok_or_else(|| NodeError::Consensus {
+                    reason: "PoS action copy layout overflow".into(),
+                })?;
+        let Ok(_fee) = self
+            .action_merge_memory
+            .reserve(bytes, oasis7_proto::memory_budget::MemoryClass::Ordinary)
+        else {
+            return Ok(None);
+        };
+        let mut decision = oasis7_consensus::node_pos::decision_after_tick_votes(
+            proposal,
+            self.required_stake,
+            self.total_stake,
+        );
+        Self::with_local_commit_context(&mut decision, node_id, world_id, decision_time, inspect)
+            .map(Some)
+            .map_err(|reason| NodeError::Execution { reason })
     }
 
     fn with_local_commit_context<T>(
@@ -301,8 +338,7 @@ impl PosNodeEngine {
                 with_execution_hook(&mut execution_hook, |hook| {
                     self.discard_invalid_governance_actions(hook.map(|hook| &*hook));
                 });
-                let decision = self.propose_next_head(node_id, world_id, now_ms)?;
-                self.refresh_pending_votes(decision, now_ms)?
+                self.propose_next_head(node_id, world_id, now_ms)?
             } else {
                 self.idle_pending_decision()?
             }

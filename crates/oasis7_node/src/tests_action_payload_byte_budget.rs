@@ -855,12 +855,10 @@ fn rejected_proposal_requeue_keeps_owned_reservation_on_conflict() {
     let bytes = &engine.pending_consensus_action_queue_bytes;
     assert_eq!(bytes.load(Ordering::Acquire), 32);
 
-    use oasis7_consensus::node_pos::decision_from_proposal;
     let h = engine.next_height;
     let proposal = pending_proposal(&config, "node-a", h, "next", vec![]);
-    let next = decision_from_proposal(&proposal, 67, 100);
     engine.pending = Some(proposal);
-    let idle = engine.refresh_pending_votes(next, 20).unwrap();
+    let idle = engine.refresh_pending_votes(20).unwrap();
     assert_eq!(idle.height, engine.committed_height);
     assert_eq!(engine.pending.as_ref().unwrap().height, 2);
 }
