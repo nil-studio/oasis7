@@ -41,8 +41,6 @@ fn configure_viewer(
         .arg(options.live_bind.as_str())
         .arg("--web-bind")
         .arg(options.web_bind.as_str())
-        .arg("--chain-link-policy")
-        .arg(options.chain_link_policy.as_str())
         .arg("--deployment-mode")
         .arg(viewer_deployment_mode_from_options(options).as_str())
         .arg("--major-world-event-visibility")

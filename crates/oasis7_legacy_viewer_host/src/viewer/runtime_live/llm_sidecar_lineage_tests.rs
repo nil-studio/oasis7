@@ -11,12 +11,10 @@ mod canonical_checkpoint_tests;
 #[path = "llm_sidecar_lineage_recovery_tests.rs"]
 mod lineage_recovery_tests;
 
-#[cfg(not(target_arch = "wasm32"))]
 #[cfg(feature = "test_tier_full")]
 #[path = "llm_sidecar_lineage_queued_tests.rs"]
 mod queued_tests;
 
-#[cfg(not(target_arch = "wasm32"))]
 #[cfg(feature = "test_tier_full")]
 pub(super) use queued_tests::queued_wait_cognition;
 
@@ -426,7 +424,6 @@ fn provider_lineage_persists_and_restores_pending_lifecycle_markers() {
     let _ = std::fs::remove_file(path);
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn provider_dispatch_persists_active_marker_before_actor_start() {
     let _env_guard = crate::viewer::runtime_live::canonical_runtime_provider_env_lock()
@@ -616,7 +613,6 @@ fn provider_dispatch_persists_active_marker_before_actor_start() {
     let _ = std::fs::remove_file(path);
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn provider_dispatch_persistence_failure_does_not_start_actor() {
     let _env_guard = crate::viewer::runtime_live::canonical_runtime_provider_env_lock()

@@ -84,12 +84,6 @@ pub struct FragmentRefillPreviewRequest {
     pub auth: Option<PlayerAuthProof>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ChainLinkPolicy {
-    Enforcing,
-    Shadow,
-}
-
 /// Visibility input for major-world-event projection; this value grants no read authority.
 /// Runtime's current projection context supplies `Unknown` and cannot emit a projection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -99,27 +93,6 @@ pub enum MajorWorldEventVisibilityPermission {
     Restricted,
     Denied,
     Unknown,
-}
-
-impl ChainLinkPolicy {
-    pub fn parse(raw: &str) -> Option<Self> {
-        match raw.trim() {
-            "enforcing" => Some(Self::Enforcing),
-            "shadow" => Some(Self::Shadow),
-            _ => None,
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Enforcing => "enforcing",
-            Self::Shadow => "shadow",
-        }
-    }
-
-    pub fn records_player_facing_chain_failures(self) -> bool {
-        matches!(self, Self::Enforcing)
-    }
 }
 
 /// A client wire reader may retain rich host payloads as JSON without linking a world.

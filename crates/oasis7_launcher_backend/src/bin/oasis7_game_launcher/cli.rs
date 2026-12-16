@@ -131,11 +131,6 @@ pub(super) fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<C
                 options.open_browser = false;
             }
             "--chain-disable" => options.disable_managed_local = true,
-            "--chain-link-policy" => {
-                let value = parse_required_value(&mut iter, "--chain-link-policy")?;
-                options.chain_link_policy = ChainLinkPolicy::parse(&value)
-                    .ok_or("--chain-link-policy must be one of enforcing|shadow")?;
-            }
             "--chain-node-id" => {
                 let id = iter
                     .next()
@@ -359,7 +354,6 @@ Options:\n\
   --viewer-host <host>         web viewer host (default: {DEFAULT_VIEWER_HOST})\n\
   --viewer-port <port>         web viewer port (default: {DEFAULT_VIEWER_PORT})\n\
   --viewer-static-dir <path>   prebuilt web asset dir (default: {DEFAULT_VIEWER_STATIC_DIR})\n\
-  --chain-link-policy <mode>   viewer link policy: enforcing|shadow\n\
   --chain-disable              refuse managed local startup\n\
   --chain-node-id <id>         provisioned managed local node ID\n\
   --chain-world-id <id>        optional managed local world identity pin\n\

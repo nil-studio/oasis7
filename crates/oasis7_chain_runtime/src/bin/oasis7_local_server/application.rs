@@ -4,8 +4,8 @@ use std::thread;
 
 use crate::{MajorWorldEventVisibilityPermission, resolve_trace_session_id};
 use oasis7_legacy_viewer_host::viewer::{
-    ChainLinkPolicy, ProviderBackedBootstrapAuthorityV1, ViewerLiveDecisionMode,
-    ViewerRuntimeLiveServer, ViewerRuntimeLiveServerConfig, ViewerRuntimeLiveServerError,
+    ProviderBackedBootstrapAuthorityV1, ViewerLiveDecisionMode, ViewerRuntimeLiveServer,
+    ViewerRuntimeLiveServerConfig, ViewerRuntimeLiveServerError,
 };
 use oasis7_legacy_viewer_host::{ViewerWebBridge, ViewerWebBridgeConfig};
 use oasis7_observability::init_tracing;
@@ -30,7 +30,6 @@ struct CliOptions {
     game_api_read: bool,
     llm_mode: bool,
     deployment_mode: String,
-    chain_link_policy: ChainLinkPolicy,
     auto_play: bool,
     allow_debug_scenario: bool,
     agent_chat_echo: bool,
@@ -66,7 +65,6 @@ impl Default for CliOptions {
             game_api_read: false,
             llm_mode: true,
             deployment_mode: DEFAULT_DEPLOYMENT_MODE.to_string(),
-            chain_link_policy: ChainLinkPolicy::Enforcing,
             auto_play: true,
             allow_debug_scenario: false,
             agent_chat_echo:
@@ -121,7 +119,6 @@ fn run_viewer(options: CliOptions) -> Result<(), String> {
         web_bind_addr = ?options.web_bind_addr,
         llm_mode = options.llm_mode,
         deployment_mode = %options.deployment_mode,
-        chain_link_policy = %options.chain_link_policy.as_str(),
         auto_play = options.auto_play,
         allow_debug_scenario = options.allow_debug_scenario,
         agent_chat_echo = options.agent_chat_echo,
@@ -211,7 +208,6 @@ fn initialize_viewer_server(options: &CliOptions) -> Result<ViewerRuntimeLiveSer
         .with_auto_play_on_connect(options.auto_play)
         .with_agent_chat_echo_enabled(options.agent_chat_echo)
         .with_major_world_event_visibility(options.major_world_event_visibility)
-        .with_chain_link_policy(options.chain_link_policy)
         .with_decision_mode(if options.llm_mode {
             ViewerLiveDecisionMode::Llm
         } else {
@@ -334,10 +330,6 @@ fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<CliOptions, 
             "--deployment-mode" => {
                 let raw = parse_required_value(&mut iter, "--deployment-mode")?;
                 options.deployment_mode = parse_deployment_mode(raw.as_str())?.to_string();
-            }
-            "--chain-link-policy" => {
-                let raw = parse_required_value(&mut iter, "--chain-link-policy")?;
-                options.chain_link_policy = parse_chain_link_policy(raw.as_str())?;
             }
             "--auto-play" => {
                 options.auto_play = true;
@@ -462,15 +454,6 @@ rerun with `--allow-debug-scenario` only for targeted diagnostics, or omit the s
     Ok(())
 }
 
-fn parse_chain_link_policy(raw: &str) -> Result<ChainLinkPolicy, String> {
-    ChainLinkPolicy::parse(raw).ok_or_else(|| {
-        format!(
-            "--chain-link-policy must be one of enforcing|shadow, got `{}`",
-            raw.trim()
-        )
-    })
-}
-
 fn parse_major_world_event_visibility(
     raw: &str,
 ) -> Result<MajorWorldEventVisibilityPermission, String> {
@@ -548,7 +531,6 @@ Options:\n\
   --game-api-read           enable loopback signed Game API reads (requires World Service)\n\
   --llm                     enable llm mode (default; required for gameplay)\n\
   --no-llm                  disable llm mode (observer/debug only; gameplay blocked)\n\
-  --chain-link-policy <mode> chain sync policy: enforcing|shadow (default: enforcing)\n\
   --deployment-mode <mode>  trusted_local_only|hosted_public_join (default: {DEFAULT_DEPLOYMENT_MODE})\n\
   --auto-play               display synchronized service progress automatically (offline debug may advance locally)\n\
   --no-auto-play            pause automatic playback (does not pause canonical service execution)\n\
@@ -594,7 +576,6 @@ mod tests {
         assert_eq!(options.web_bind_addr.as_deref(), Some(DEFAULT_WEB_BIND));
         assert!(options.llm_mode);
         assert_eq!(options.deployment_mode, DEFAULT_DEPLOYMENT_MODE);
-        assert_eq!(options.chain_link_policy, ChainLinkPolicy::Enforcing);
         assert_eq!(
             options.major_world_event_visibility,
             MajorWorldEventVisibilityPermission::Unknown
@@ -616,8 +597,6 @@ mod tests {
                 "--web-bind",
                 "127.0.0.1:6300",
                 "--llm",
-                "--chain-link-policy",
-                "shadow",
                 "--auto-play",
                 "--allow-debug-scenario",
                 "--agent-chat-echo",
@@ -639,7 +618,6 @@ mod tests {
         assert_eq!(options.web_bind_addr.as_deref(), Some("127.0.0.1:6300"));
         assert!(options.llm_mode);
         assert_eq!(options.deployment_mode, "hosted_public_join");
-        assert_eq!(options.chain_link_policy, ChainLinkPolicy::Shadow);
         assert!(options.auto_play);
         assert!(options.allow_debug_scenario);
         assert!(options.agent_chat_echo);
@@ -655,6 +633,15 @@ mod tests {
                 "/var/lib/oasis7/provider-authority-agent-a.json"
             )]
         );
+    }
+
+    #[test]
+    fn parse_options_rejects_removed_chain_link_policy() {
+        for mode in ["enforcing", "shadow"] {
+            let err = parse_options(["--chain-link-policy", mode].into_iter())
+                .expect_err("retired chain-link policy option must be rejected");
+            assert_eq!(err, "unknown option: --chain-link-policy");
+        }
     }
 
     #[test]

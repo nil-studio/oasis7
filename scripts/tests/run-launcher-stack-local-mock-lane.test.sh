@@ -33,7 +33,7 @@ assert payload["agent_provider_transport"] == "loopback_http"
 assert payload["agent_provider_url"] == "http://127.0.0.1:5841"
 assert payload["agent_provider_profile"] == "oasis7_p0_low_freq_npc"
 assert payload["major_world_event_visibility"] == "unknown"
-assert payload["chain_link_policy"] == "shadow"
+assert "chain_link_policy" not in payload
 assert payload["agent_chat_echo"] == "0"
 PY
 
@@ -80,6 +80,14 @@ from pathlib import Path
 payload = json.loads(Path(sys.argv[1]).read_text())
 assert payload["agent_chat_echo"] == "1"
 PY
+
+if ./scripts/run-launcher-stack.sh \
+  --chain-link-policy shadow --print-agent-provider-config \
+  >"$config_json" 2>"$invalid_error"; then
+  echo "retired link policy unexpectedly accepted" >&2
+  exit 1
+fi
+grep -Fq -- "unknown option: --chain-link-policy" "$invalid_error"
 
 # The ready-message heredoc runs under set -u.  Keep the copied agent-browser
 # example's command substitution and runtime variables literal until the user

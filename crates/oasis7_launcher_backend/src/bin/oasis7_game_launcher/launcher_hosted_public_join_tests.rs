@@ -20,7 +20,6 @@ fn build_viewer_live_command_omits_node_arguments_for_hosted_public_join() {
         .collect();
 
     assert!(!args.contains(&"--chain-status-bind".to_string()));
-    assert!(args.contains(&"--chain-link-policy".to_string()));
 }
 
 #[test]
@@ -81,11 +80,6 @@ fn build_viewer_live_command_wires_llm_timeout_default_into_spawn_path() {
 
     assert!(args.contains(&"--llm".to_string()));
     assert!(!args.iter().any(|arg| arg == "--chain-status-bind"));
-    assert!(args.contains(&"--chain-link-policy".to_string()));
-    assert!(
-        args.iter()
-            .any(|arg| arg == options.chain_link_policy.as_str())
-    );
     assert!(!args.iter().any(|arg| arg.is_empty()));
     assert!(!args.iter().any(|arg| arg == DEFAULT_SCENARIO));
     let timeout_env = command

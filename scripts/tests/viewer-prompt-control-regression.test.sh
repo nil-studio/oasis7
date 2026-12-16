@@ -42,8 +42,6 @@ run_full_gameplay_contract_checks() {
 trusted_local_only
 --allow-trusted-local-playtest
 --chain-disable
---chain-link-policy
-enforcing
 --major-world-event-visibility
 restricted
 WORLD_SERVICE_MODE
@@ -1001,7 +999,6 @@ set -euo pipefail
 output_dir=""
 chain_disable_seen=0
 deployment_mode=""
-policy=""
 agent_provider_lane=""
 args_file="${VIEWER_PROMPT_FIXTURE_ARGS_FILE:-}"
 if [[ -n "$args_file" ]]; then
@@ -1020,9 +1017,6 @@ while (($# > 0)); do
   elif [[ "${1:-}" == "--deployment-mode" ]]; then
     deployment_mode="${2:?missing deployment mode}"
     shift 2
-  elif [[ "${1:-}" == "--chain-link-policy" ]]; then
-    policy="${2:?missing policy}"
-    shift 2
   elif [[ "${1:-}" == "--agent-provider-lane" ]]; then
     agent_provider_lane="${2:?missing provider lane}"
     shift 2
@@ -1039,7 +1033,7 @@ case "${VIEWER_PROMPT_FIXTURE_EXPECT_ROUTE:-default}" in
     [[ "$deployment_mode" == "hosted_public_join" && "$agent_provider_lane" == local-mock ]]
     [[ "${OASIS7_AGENT_PROVIDER_BACKEND:-}" == provider_local_mock ]]
     ;;
-  full) [[ "$deployment_mode" == "trusted_local_only" && "$policy" == "enforcing" ]] ;;
+  full) [[ "$deployment_mode" == "trusted_local_only" ]] ;;
   *) exit 1 ;;
 esac
 mkdir -p "$output_dir"

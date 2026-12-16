@@ -1,25 +1,12 @@
 #[cfg(not(target_arch = "wasm32"))]
 mod auth;
-#[cfg(target_arch = "wasm32")]
-mod auth {
-    pub use oasis7_client_api::viewer_auth::verify_session_register_auth_proof_signature as verify_session_register_auth_proof;
-    pub use oasis7_client_api::viewer_auth::*;
-}
 #[cfg(not(target_arch = "wasm32"))]
 mod demo;
-#[cfg(target_arch = "wasm32")]
-pub(crate) use oasis7_client_api::gameplay_actions;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use oasis7_runtime_host::gameplay_actions;
-#[cfg(not(target_arch = "wasm32"))]
-mod live;
 mod protocol;
 #[cfg(not(target_arch = "wasm32"))]
 mod runtime_live;
-#[cfg(all(test, not(target_arch = "wasm32")))]
-pub(crate) fn canonical_runtime_provider_env_lock() -> &'static std::sync::Mutex<()> {
-    runtime_live::canonical_runtime_provider_env_lock()
-}
 #[cfg(not(target_arch = "wasm32"))]
 mod world_view;
 #[cfg(not(target_arch = "wasm32"))]
@@ -78,10 +65,11 @@ pub use gameplay_actions::{
     ACTION_SCHEDULE_SMELTER_POLYMER_RESIN, FACTORY_ASSEMBLER_MK1, FACTORY_SMELTER_MK1,
     FIRST_AGENT_CLAIM_TARGET_AGENT_ID, gameplay_action_requires_actor_agent,
 };
-#[cfg(not(target_arch = "wasm32"))]
-pub use live::{
-    ViewerLiveDecisionMode, ViewerLiveServer, ViewerLiveServerConfig, ViewerLiveServerError,
-};
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ViewerLiveDecisionMode {
+    Script,
+    Llm,
+}
 pub use oasis7_client_api::rollback_audit_evidence::{
     RollbackStrictAuditEvidenceInput, build_unsigned_strict_audit_evidence,
     strict_audit_artifact_digest, strict_audit_manifest_digest,
@@ -124,7 +112,7 @@ pub use protocol::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use runtime_live::{
-    ChainLinkPolicy, ProviderBackedBootstrapAuthorityV1, VIEWER_FORMAL_RELEASE_DEFAULT_WORLD_ID,
+    ProviderBackedBootstrapAuthorityV1, VIEWER_FORMAL_RELEASE_DEFAULT_WORLD_ID,
     ViewerRuntimeLiveServer, ViewerRuntimeLiveServerConfig, ViewerRuntimeLiveServerError,
     runtime_agent_chat_echo_enabled_from_env,
 };

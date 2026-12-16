@@ -8,8 +8,6 @@ use crate::runtime::{MajorWorldEventVisibilityPermission, ProviderBackedBootstra
 pub(crate) const DEFAULT_PROMPT_RESULT_CACHE_CAPACITY: usize = 256;
 pub(crate) const DEFAULT_PROMPT_RESULT_RECEIPT_MAX_BYTES: usize = 65_536;
 
-pub use oasis7_client_api::viewer_protocol::ChainLinkPolicy;
-
 #[derive(Debug, Clone)]
 pub struct ViewerRuntimeLiveServerConfig {
     /// Finite protocol output limits; oversized responses close that connection.
@@ -30,7 +28,6 @@ pub struct ViewerRuntimeLiveServerConfig {
     pub world_service: Option<crate::world_service::client::WorldServiceClientConfig>,
     pub world_service_agent_signer:
         Option<crate::world_service::client::WorldServiceAgentSignerConfig>,
-    pub chain_link_policy: ChainLinkPolicy,
     pub agent_chat_echo_enabled: bool,
     /// Explicit operator/session audience decision for Major World Events.
     /// Defaults to Unknown; authentication, control, and Director access do

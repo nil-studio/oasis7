@@ -38,7 +38,6 @@ impl ViewerRuntimeLiveServerConfig {
             hosted_public_join_mode: false,
             world_service: None,
             world_service_agent_signer: None,
-            chain_link_policy: ChainLinkPolicy::Enforcing,
             agent_chat_echo_enabled: control_plane::runtime_agent_chat_echo_enabled_from_env(),
             major_world_event_visibility: MajorWorldEventVisibilityPermission::Unknown,
             generated_world_dir: None,
@@ -67,7 +66,6 @@ impl ViewerRuntimeLiveServerConfig {
             hosted_public_join_mode: false,
             world_service: None,
             world_service_agent_signer: None,
-            chain_link_policy: ChainLinkPolicy::Enforcing,
             agent_chat_echo_enabled: control_plane::runtime_agent_chat_echo_enabled_from_env(),
             major_world_event_visibility: MajorWorldEventVisibilityPermission::Unknown,
             generated_world_dir: None,
@@ -150,11 +148,6 @@ impl ViewerRuntimeLiveServerConfig {
 
     pub fn with_hosted_public_join_mode(mut self, enabled: bool) -> Self {
         self.hosted_public_join_mode = enabled;
-        self
-    }
-
-    pub fn with_chain_link_policy(mut self, policy: ChainLinkPolicy) -> Self {
-        self.chain_link_policy = policy;
         self
     }
 

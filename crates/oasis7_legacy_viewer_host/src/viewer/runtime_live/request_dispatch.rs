@@ -244,26 +244,8 @@ impl ViewerRuntimeLiveServer {
                     let prime_result = chain_prime.take().unwrap_or_else(|| {
                         self.prime_chain_linked_runtime_for_snapshot().map(|_| ())
                     });
-                    match prime_result {
-                        Ok(()) => {
-                            session.chain_runtime_authoritatively_primed = true;
-                        }
-                        Err(err) => {
-                            if self.config.world_service.is_some()
-                                || self.config.chain_link_policy == ChainLinkPolicy::Enforcing
-                            {
-                                return Err(err);
-                            }
-                            emit_stderr_or_event(
-                                Level::WARN,
-                                format!(
-                                    "viewer runtime live: initial chain sync skipped before snapshot: {err:?}"
-                                )
-                                .as_str(),
-                                "viewer runtime live initial chain sync skipped",
-                            );
-                        }
-                    }
+                    prime_result?;
+                    session.chain_runtime_authoritatively_primed = true;
                 }
                 if session.wants_initial_snapshot() {
                     let snapshot = self.compat_snapshot_for_session(session);

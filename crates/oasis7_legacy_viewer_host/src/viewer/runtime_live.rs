@@ -1,6 +1,6 @@
 use self::periodic_connection_diagnostic::TraceSink;
+use super::ViewerLiveDecisionMode;
 use super::auth::verify_session_register_auth_proof_for_recovery;
-use super::live::ViewerLiveDecisionMode;
 use super::protocol::{
     AuthoritativeBatchFinality, AuthoritativeChallengeAck, AuthoritativeChallengeCommand,
     AuthoritativeChallengeError, AuthoritativeChallengeResolveRequest,
@@ -163,7 +163,7 @@ use authoritative::{
     RuntimeSettlementRankingGate, RuntimeStableCheckpoint,
 };
 use claim_snapshot::build_player_agent_claim_snapshot;
-pub use config::{ChainLinkPolicy, ViewerRuntimeLiveServerConfig, ViewerRuntimeLiveServerError};
+pub use config::{ViewerRuntimeLiveServerConfig, ViewerRuntimeLiveServerError};
 use constants::*;
 pub use control_plane::runtime_agent_chat_echo_enabled_from_env;
 use control_plane::{RuntimeLlmSidecar, RuntimePlayerBindingPlan};
