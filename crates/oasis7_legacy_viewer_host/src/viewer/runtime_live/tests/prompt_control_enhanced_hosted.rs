@@ -79,6 +79,7 @@ fn runtime_prompt_control_hosted_unnegotiated_writes_do_not_change_state() {
     let before = hosted_prompt_control_full_mutation_fingerprint(&server, &agent_id);
     let mut session = RuntimeLiveSession::new();
     let (mut writer, peer) = test_writer_pair();
+    let session_feedback_before = format!("{:?}", session.local_gameplay_feedback.lock().unwrap());
     for command in [
         PromptControlCommand::Apply { request: apply },
         PromptControlCommand::Rollback { request: rollback },
@@ -106,6 +107,11 @@ fn runtime_prompt_control_hosted_unnegotiated_writes_do_not_change_state() {
         assert_eq!(
             hosted_prompt_control_full_mutation_fingerprint(&server, &agent_id),
             before
+        );
+        assert_eq!(
+            format!("{:?}", session.local_gameplay_feedback.lock().unwrap()),
+            session_feedback_before,
+            "refused writes must not replace the connection's pending gameplay feedback"
         );
     }
     clear_hosted_strong_auth_env();
