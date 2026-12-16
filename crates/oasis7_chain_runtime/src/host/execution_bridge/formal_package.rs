@@ -32,30 +32,35 @@ pub(super) struct FormalExecutionManifestV1<
     Text = String,
     Policy = Vec<u8>,
     Roots = BTreeMap<ArtifactRole, String>,
+    WorldIdentity = FormalWorldIdentityV1,
+    Parent = FormalHeadRefV1,
+    Tree = oasis7_world_service::formal_result::FormalBusinessResultTreeV1,
+    Proof = FormalQualifiedCommitProofV1,
+    Transition = SignedNormalDurableSetTransitionV1,
 > {
     pub schema_version: u32,
     pub domain: Text,
-    pub world: FormalWorldIdentityV1,
+    pub world: WorldIdentity,
     pub authority_id: Text,
     pub activation_ref: Text,
-    pub parent: FormalHeadRefV1,
+    pub parent: Parent,
     pub continuation: NodeLocalExecutionContinuation,
     pub release_security_policy: ReleaseSecurityPolicy,
     pub executable_digest: Text,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default = "Option::default", skip_serializing_if = "Option::is_none")]
     pub native_environment_ref: Option<Text>,
     pub execution_policy_cbor: Policy,
     pub execution_policy_digest: Text,
     /// Only current input dependencies; never recursive parent proof closures.
     pub artifact_roots: Roots,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub business_tree: Option<oasis7_world_service::formal_result::FormalBusinessResultTreeV1>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub parent_qualified: Option<FormalQualifiedCommitProofV1>,
+    #[serde(default = "Option::default", skip_serializing_if = "Option::is_none")]
+    pub business_tree: Option<Tree>,
+    #[serde(default = "Option::default", skip_serializing_if = "Option::is_none")]
+    pub parent_qualified: Option<Proof>,
     /// A one-shot, old-writer-signed healthy durable-set transition. Omission
     /// preserves the historical Frozen input bytes exactly.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub durable_set_transition: Option<SignedNormalDurableSetTransitionV1>,
+    #[serde(default = "Option::default", skip_serializing_if = "Option::is_none")]
+    pub durable_set_transition: Option<Transition>,
 }
 
 pub(super) fn insert(
@@ -1005,4 +1010,39 @@ pub(crate) fn execution_policy_material(
         release_policy,
     ))?);
     Ok((policy_cbor, executable_digest, digest))
+}
+// Only mutate a detached fixture. Both readers must still validate every
+// nested DTO, including optional fields absent from the prepared package.
+#[cfg(test)]
+pub(super) fn check_nested_receipt_fields(raw: &[u8], original: &NodeLocalExecutionContinuation) {
+    use serde_cbor::Value;
+
+    let Value::Map(fields) = serde_cbor::from_slice(raw).unwrap() else {
+        panic!("expected a manifest map");
+    };
+    let encoded = serde_cbor::to_vec(&Value::Map(fields.clone())).unwrap();
+    let decoded: FormalExecutionManifestV1 = serde_cbor::from_slice(&encoded).unwrap();
+    assert_eq!(&decoded.continuation, original);
+    let streamed: receipt_fields::ReceiptManifest = serde_cbor::from_slice(&encoded).unwrap();
+    assert_eq!(&streamed.continuation, original);
+    for name in [
+        "world",
+        "parent",
+        "release_security_policy",
+        "business_tree",
+        "parent_qualified",
+        "durable_set_transition",
+    ] {
+        let mut invalid = fields.clone();
+        invalid.insert(Value::Text(name.into()), Value::Bool(false));
+        let bytes = serde_cbor::to_vec(&Value::Map(invalid)).unwrap();
+        assert!(
+            serde_cbor::from_slice::<FormalExecutionManifestV1>(&bytes).is_err(),
+            "{name}"
+        );
+        assert!(
+            serde_cbor::from_slice::<receipt_fields::ReceiptManifest>(&bytes).is_err(),
+            "{name}"
+        );
+    }
 }
