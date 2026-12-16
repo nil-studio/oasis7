@@ -123,9 +123,9 @@ fn simulator_mirror_receives_original_registration_storage() {
     assert_eq!(mirror.step_and_check_rejection(), None);
     assert_eq!(mirror.time(), reference.time());
     assert_eq!(mirror.journal(), reference.journal());
-    assert_eq!(&event, &mirror.journal()[0]);
-    let event = &mirror.journal()[0];
-    let WorldEventKind::LocationRegistered { name, .. } = &event.kind else {
+    let stored = mirror.journal().get(0).expect("journaled registration");
+    assert_eq!(event, stored.to_owned());
+    let WorldEventKind::LocationRegistered { name, .. } = stored.kind else {
         panic!("location registration expected");
     };
     assert_eq!(name, "original location");
