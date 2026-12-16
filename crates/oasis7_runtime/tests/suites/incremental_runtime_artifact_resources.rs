@@ -566,12 +566,17 @@ fn unsigned_cell(
 
 #[test]
 fn artifact_roots_and_typed_member_read_survive_raw_and_zstd_reopen() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
-    for &compression in compressions {
+    artifact_roots_and_typed_member_read_survive_raw_and_zstd_reopen_case(PageCompression::Raw);
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn artifact_roots_and_typed_member_read_survive_raw_and_zstd_reopen_zstd() {
+    artifact_roots_and_typed_member_read_survive_raw_and_zstd_reopen_case(PageCompression::Zstd);
+}
+fn artifact_roots_and_typed_member_read_survive_raw_and_zstd_reopen_case(
+    compression: PageCompression,
+) {
+    {
         let directory = Directory::new();
         let path = directory.0.join("pages");
         let (canonical, _producer_memory) = roots(&path, compression, None);
@@ -677,12 +682,17 @@ fn artifact_roots_and_typed_member_read_survive_raw_and_zstd_reopen() {
 
 #[test]
 fn material_ledger_identity_and_empty_group_survive_nested_cold_read() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
-    for &compression in compressions {
+    material_ledger_identity_and_empty_group_survive_nested_cold_read_case(PageCompression::Raw);
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn material_ledger_identity_and_empty_group_survive_nested_cold_read_zstd() {
+    material_ledger_identity_and_empty_group_survive_nested_cold_read_case(PageCompression::Zstd);
+}
+fn material_ledger_identity_and_empty_group_survive_nested_cold_read_case(
+    compression: PageCompression,
+) {
+    {
         let mut manifest = ChainResourceManifest::empty_at_height("world", 9, 0);
         let ledger_id = MaterialLedgerId::agent("agent-1");
         let material = String::from("ore\0λ");

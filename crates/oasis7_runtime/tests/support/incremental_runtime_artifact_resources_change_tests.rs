@@ -651,12 +651,15 @@ fn assert_builtin_hash_token(
 
 #[test]
 fn latest_delta_body_none_some_changes_replay_and_cold_qualify() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
-    for &compression in compressions {
+    latest_delta_body_none_some_changes_replay_and_cold_qualify_case(PageCompression::Raw);
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn latest_delta_body_none_some_changes_replay_and_cold_qualify_zstd() {
+    latest_delta_body_none_some_changes_replay_and_cold_qualify_case(PageCompression::Zstd);
+}
+fn latest_delta_body_none_some_changes_replay_and_cold_qualify_case(compression: PageCompression) {
+    {
         let (manifest, initial_delta, builtins) = transition_sources();
         let builtin_source = BuiltinSource(&builtins);
         let source = RuntimeArtifactResourcesRefV1 {
@@ -773,12 +776,17 @@ fn latest_delta_body_none_some_changes_replay_and_cold_qualify() {
 
 #[test]
 fn builtin_last_entry_remove_prunes_set_and_create_rebuilds_it_cold() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
-    for &compression in compressions {
+    builtin_last_entry_remove_prunes_set_and_create_rebuilds_it_cold_case(PageCompression::Raw);
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn builtin_last_entry_remove_prunes_set_and_create_rebuilds_it_cold_zstd() {
+    builtin_last_entry_remove_prunes_set_and_create_rebuilds_it_cold_case(PageCompression::Zstd);
+}
+fn builtin_last_entry_remove_prunes_set_and_create_rebuilds_it_cold_case(
+    compression: PageCompression,
+) {
+    {
         let (manifest, delta, builtins) = transition_sources();
         let builtin_source = BuiltinSource(&builtins);
         let source = RuntimeArtifactResourcesRefV1 {
@@ -892,14 +900,22 @@ fn builtin_last_entry_remove_prunes_set_and_create_rebuilds_it_cold() {
 
 #[test]
 fn body_and_builtin_failures_poison_after_expected_mismatch_and_real_value_put() {
+    body_and_builtin_failures_poison_after_expected_mismatch_and_real_value_put_case(
+        PageCompression::Raw,
+    );
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn body_and_builtin_failures_poison_after_expected_mismatch_and_real_value_put_zstd() {
+    body_and_builtin_failures_poison_after_expected_mismatch_and_real_value_put_case(
+        PageCompression::Zstd,
+    );
+}
+fn body_and_builtin_failures_poison_after_expected_mismatch_and_real_value_put_case(
+    compression: PageCompression,
+) {
     use oasis7_runtime::incremental_field_overlay::WorldFieldOverlayErrorV1 as Error;
-
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
-    for &compression in compressions {
+    {
         let (manifest, delta, builtins) = transition_sources();
         let builtin_source = BuiltinSource(&builtins);
         let source = RuntimeArtifactResourcesRefV1 {

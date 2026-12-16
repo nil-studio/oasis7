@@ -24,7 +24,20 @@ fn persist(prepared: &PreparedTransition, store: &IncrementalPageStore, memory: 
 
 #[test]
 fn sequential_point_changes_coalesce_original_before_and_continue_after_cold_reopen() {
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    sequential_point_changes_coalesce_original_before_and_continue_after_cold_reopen_case(
+        PageCompression::Raw,
+    );
+}
+#[test]
+fn sequential_point_changes_coalesce_original_before_and_continue_after_cold_reopen_zstd() {
+    sequential_point_changes_coalesce_original_before_and_continue_after_cold_reopen_case(
+        PageCompression::Zstd,
+    );
+}
+fn sequential_point_changes_coalesce_original_before_and_continue_after_cold_reopen_case(
+    compression: PageCompression,
+) {
+    {
         let directory = Directory::new();
         let path = directory.0.join("pages");
         let memory = MemoryBudget::new(32 << 20, 1 << 20).unwrap();
