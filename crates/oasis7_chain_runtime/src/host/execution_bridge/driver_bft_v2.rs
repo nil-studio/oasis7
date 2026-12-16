@@ -731,33 +731,70 @@ fn measure_action_batch(
     limit: usize,
     too_large: &str,
 ) -> Result<usize, String> {
-    struct Budget(Option<usize>);
+    write_bounded_cbor(
+        &actions,
+        std::io::sink(),
+        limit,
+        too_large,
+        "encode BFT V2 action batch",
+    )
+}
 
-    impl std::io::Write for Budget {
+fn write_bounded_cbor(
+    value: &impl serde::Serialize,
+    output: impl std::io::Write,
+    limit: usize,
+    too_large: &str,
+    context: &str,
+) -> Result<usize, String> {
+    struct Budget<W>(Option<usize>, W);
+
+    impl<W: std::io::Write> std::io::Write for Budget<W> {
         fn write(&mut self, chunk: &[u8]) -> std::io::Result<usize> {
             self.0 = self.0.and_then(|left| left.checked_sub(chunk.len()));
             self.0
-                .ok_or_else(|| std::io::Error::other("action batch exceeds byte limit"))?;
+                .ok_or_else(|| std::io::Error::other("CBOR byte limit exceeded"))?;
+            self.1.write_all(chunk)?;
             Ok(chunk.len())
         }
 
         fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
+            self.1.flush()
         }
     }
 
-    let mut budget = Budget(Some(limit));
-    serde_cbor::to_writer(&mut budget, &actions).map_err(|error| {
+    let mut budget = Budget(Some(limit), output);
+    serde_cbor::to_writer(&mut budget, value).map_err(|error| {
         if budget.0.is_none() {
             too_large.to_owned()
         } else {
-            format!("encode BFT V2 action batch: {error}")
+            format!("{context}: {error}")
         }
     })?;
     budget
         .0
         .map(|left| limit - left)
         .ok_or_else(|| too_large.to_owned())
+}
+
+// Keep the original serde representation, including the distinction between
+// byte strings and sequences. A failed write never publishes a partial hash.
+fn cbor_digest(
+    value: &impl serde::Serialize,
+    context: &str,
+    bound: Option<(usize, &str)>,
+) -> Result<String, String> {
+    use std::io::Write;
+    let (limit, message) = bound.unwrap_or((usize::MAX, "CBOR length overflow"));
+    let mut hash = blake3::Hasher::new();
+    {
+        let mut writer = std::io::BufWriter::new(&mut hash);
+        write_bounded_cbor(value, &mut writer, limit, message, context)?;
+        writer
+            .flush()
+            .map_err(|error| format!("{context}: {error}"))?;
+    }
+    Ok(hash.finalize().to_hex().to_string())
 }
 
 // Both passes borrow the same immutable Node records. The second pass writes
@@ -861,7 +898,7 @@ fn make_commit_context_for_binding<'a>(
 }
 
 fn execution_input_hash_v2(block: &BftBlockV2) -> Result<String, String> {
-    let bytes = serde_cbor::to_vec(&(
+    let payload = (
         BFT_V2_EXECUTION_HASH_DOMAIN,
         &block.scope,
         block.height,
@@ -872,9 +909,8 @@ fn execution_input_hash_v2(block: &BftBlockV2) -> Result<String, String> {
         &block.manifest_hash,
         &block.actions_cbor,
         &block.action_root,
-    ))
-    .map_err(|error| format!("encode BFT V2 execution input: {error}"))?;
-    Ok(blake3_hex(bytes.as_slice()))
+    );
+    cbor_digest(&payload, "encode BFT V2 execution input", None)
 }
 
 fn execution_block_hash_v2(
@@ -903,9 +939,7 @@ fn execution_block_hash_v2(
         transition,
         transition_ref,
     };
-    let bytes = serde_cbor::to_vec(&payload)
-        .map_err(|error| format!("encode BFT V2 execution hash: {error}"))?;
-    Ok(blake3_hex(bytes.as_slice()))
+    cbor_digest(&payload, "encode BFT V2 execution hash", None)
 }
 
 fn compare_executed_candidate_v2(
@@ -1028,6 +1062,16 @@ fn bft_v2_preflight_budget_matches_encoded_action_batch_boundaries() {
         let batch = &actions[..count];
         let original = serde_cbor::to_vec(&batch).unwrap();
         let exact = original.len();
+        let digest = blake3_hex(&original);
+        assert_eq!(cbor_digest(&batch, "test", None).unwrap(), digest);
+        assert_eq!(
+            cbor_digest(&batch, "test", Some((exact, "limit"))).unwrap(),
+            digest
+        );
+        assert_eq!(
+            cbor_digest(&batch, "test", Some((exact - 1, "limit"))).unwrap_err(),
+            "limit"
+        );
         for limit in [exact, exact + 1] {
             assert_eq!(
                 encode_bounded_actions(batch, limit, "limit").unwrap(),
