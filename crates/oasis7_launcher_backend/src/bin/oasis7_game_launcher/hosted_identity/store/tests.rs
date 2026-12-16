@@ -99,9 +99,22 @@ fn independent_connections_serialize_single_challenge_consumption() {
     );
 }
 #[test]
+fn existing_sqlite_with_uppercase_extension_stays_readable() {
+    let original = path();
+    drop(open(&original));
+    let renamed = original.with_extension("JSON");
+    std::fs::rename(original, &renamed).unwrap();
+    drop(open(&renamed));
+    std::fs::remove_file(renamed).unwrap();
+}
+#[test]
 fn legacy_account_file_is_rejected_without_touching_it() {
     let raw = br#"{"next_account_sequence":7,"next_player_sequence":9,"accounts_by_id":{"oasis-account-00000007":{"hosted_account_id":"oasis-account-00000007","player_id":"hosted-player-account-00000009","login_channel":"email","normalized_login_hint":"a+tag@example.test","status":"active","created_at_unix_ms":10,"last_verified_at_unix_ms":20}},"account_id_by_factor":{"email:a+tag@example.test":"oasis-account-00000007"}}"#;
-    let paths = [path().with_extension("json"), path()];
+    let paths = [
+        path().with_extension("json"),
+        path().with_extension("JSON"),
+        path(),
+    ];
     for path in paths {
         std::fs::write(&path, raw).unwrap();
         #[cfg(unix)]

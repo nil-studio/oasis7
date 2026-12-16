@@ -106,6 +106,8 @@ Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898；对应 [REQ-ENTRY-FREE
 
 已有 v2 数据后，暂停注册须保留 `OASIS7_HOSTED_IDENTITY_V2_ENABLED=1`，关闭 `OASIS7_HOSTED_ACCOUNT_REGISTRATION_ENABLED`。关闭或遗漏 v2 开关时，当前 launcher 对已存在的显式 SQLite 路径（含无法检查路径的错误）或已配置的 v2 表拒绝启动，不能降回旧邮箱 broker。清除存储配置或运行旧 binary 不受这项启动检查保护，部署仍须隔离旧 writer。
 
+启动 v2 前，将工作目录中的默认旧账号文件 `.oasis7-hosted-account-store.json` 或显式指定的旧账号文件另行归档，并取消旧导入配置。即使 v2 数据库已存在，检测到上述旧文件仍会阻止启动。保留原始字节及备份。
+
 用隔离的旧 JSON 文件及分别设置的两个退役导入环境变量验证启动报错。再核对旧文件字节一致、v2 目标库未创建。已有 v2 账号、凭证与玩家映射继续沿用。灾备恢复先隔离，对账撤销/恢复终态，再单调提升外部 epoch；旧 RP、旧 signer 或缺历史的 credential 不能因可读备份自动恢复。
 
 两种对外宣称支持的后端分别完成 10,000 账号、30,000 凭证、20 并发、5 次/秒持续十分钟的认证/登记负载，并记录硬件、P95、错误率及隔离限流 profile。不能用 store-only 或 loopback 协议耗时代替完整有效认证。首次用户观察至少 20 人，账号创建和世界等待分开计时。

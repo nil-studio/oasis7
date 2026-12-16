@@ -225,7 +225,7 @@ impl IdentityStore {
         if path
             .extension()
             .and_then(|extension| extension.to_str())
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("json"))
+            .is_some_and(|extension| extension == "json")
         {
             return Err(StoreError::Rejected(
                 "sqlite_path_must_not_replace_legacy_json".into(),
