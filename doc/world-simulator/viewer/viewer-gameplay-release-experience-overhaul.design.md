@@ -194,6 +194,7 @@ P1-A 的 canonical acceptance crosswalk 为：`P1A-CTX-01 → ENT-01/CTX-01/EMP-
 `P1A-CTX-04 → CAP-01/CON-01`、`P1A-CTX-05 → IA-01/HUD-01/TXT-01/FOC-01/FOC-02`。
 这些是分项实现与 QA 的证据映射；发行判断仍需适用的当前候选证据，不恢复已退休的历史回执流程。
 
+<a id="p1-b-world-semantic-presentation"></a>
 #### P1-B World semantic presentation（当前切片源码与 headed 验收已完成）
 
 P1-B 将既有权威 world projection 组织成稳定的 stage visual language。可呈现的内容包括
