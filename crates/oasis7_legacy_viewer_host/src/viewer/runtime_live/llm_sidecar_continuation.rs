@@ -1,7 +1,6 @@
 use super::*;
 use oasis7_runtime_host::runner::RuntimeRunnerHostExt;
 
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn builtin_cognition_settings(
     agent_id: &str,
 ) -> Result<ProviderDecisionSettings, String> {
@@ -22,11 +21,8 @@ pub(super) fn builtin_cognition_settings(
 
 pub(super) fn provider_actor_exists(sidecar: &RuntimeLlmSidecar, agent_id: &str) -> bool {
     match sidecar.runner.as_ref() {
-        #[cfg(not(target_arch = "wasm32"))]
         Some(RuntimeDecisionRunner::Builtin(runner))
         | Some(RuntimeDecisionRunner::ProviderBacked(runner)) => runner.has_agent(agent_id),
-        #[cfg(target_arch = "wasm32")]
-        Some(RuntimeDecisionRunner::ProviderBacked(runner)) => runner.get(agent_id).is_some(),
         _ => false,
     }
 }
@@ -36,7 +32,6 @@ impl RuntimeLlmSidecar {
     /// completed Runtime turn is provisionally released around a host write.
     /// Persistence failure restores the Harness turn before the runner is
     /// made visible again.
-    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn with_runtime_turn_release_for_continuation<F>(
         &mut self,
         agent_id: &str,
@@ -69,7 +64,6 @@ impl RuntimeLlmSidecar {
         result
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     fn fence_runtime_continuation(
         &mut self,
         agent_id: &str,
@@ -87,7 +81,6 @@ impl RuntimeLlmSidecar {
     /// A fresh process has no local Harness chain ledger; if the durable
     /// proposal is absent or does not correlate to Runtime, fence only this
     /// Agent and leave Runtime untouched.
-    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn ensure_runtime_harness_continuation(
         &mut self,
         agent_id: &str,
@@ -151,8 +144,6 @@ impl RuntimeLlmSidecar {
                 | RuntimeDecisionRunner::Builtin(runner) => {
                     runner.active_continuation_proposal_id(agent_id)
                 }
-                #[cfg(target_arch = "wasm32")]
-                _ => None,
             })
             .map(ToString::to_string);
         if let Some(active_proposal_id) = active_proposal_id {

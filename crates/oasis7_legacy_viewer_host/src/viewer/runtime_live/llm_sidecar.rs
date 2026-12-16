@@ -11,18 +11,14 @@ use crate::runtime::{
     SchedulerWakeV1, World as RuntimeWorld, WorldEvent as RuntimeWorldEvent,
     WorldEventBody as RuntimeWorldEventBody,
 };
-#[cfg(target_arch = "wasm32")]
-use crate::simulator::AgentRunner;
-#[cfg(not(target_arch = "wasm32"))]
 use crate::simulator::AsyncAgentRunner;
-#[cfg(not(target_arch = "wasm32"))]
 use crate::simulator::ProviderOriginalMaterialStore;
 use crate::simulator::{
     ContinuousAgentResponseContextV1, LlmAgentBehavior, LlmAgentConfig, MemoryWriteStore,
     OpenAiChatCompletionClient, ProviderBackedAgentBehavior, ProviderLoopbackAdapter,
     ProviderLoopbackHttpClient, WorldEvent, WorldKernel,
 };
-use crate::viewer::live::ViewerLiveDecisionMode;
+use crate::viewer::ViewerLiveDecisionMode;
 use crate::viewer::protocol::{AgentChatAck, AgentChatError};
 use oasis7_agent_api::{
     ActionCatalogEntry, ContinuationProposalV1 as SimulatorContinuationProposalV1,
@@ -179,17 +175,10 @@ pub(in crate::viewer::runtime_live) struct RuntimeProviderCheckSnapshot {
 }
 
 enum RuntimeDecisionRunner {
-    #[cfg(not(target_arch = "wasm32"))]
     Builtin(AsyncAgentRunner),
-    #[cfg(target_arch = "wasm32")]
-    Builtin(AgentRunner<LlmAgentBehavior<OpenAiChatCompletionClient>>),
-    #[cfg(not(target_arch = "wasm32"))]
     ProviderBacked(AsyncAgentRunner),
-    #[cfg(target_arch = "wasm32")]
-    ProviderBacked(AgentRunner<ProviderBackedAgentBehavior<ProviderLoopbackAdapter>>),
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 impl RuntimeDecisionRunner {
     fn async_runner(&self) -> Option<&AsyncAgentRunner> {
         match self {
@@ -374,7 +363,6 @@ pub(in crate::viewer::runtime_live) struct RuntimeLlmSidecar {
     publication: lineage_persistence::checkpoint_write::LineagePublicationOwner,
     /// Explicitly installed new-format pending owner. This is deliberately
     /// separate from the legacy JSON lineage checkpoint path.
-    #[cfg(not(target_arch = "wasm32"))]
     provider_original_material_store: Option<std::sync::Arc<dyn ProviderOriginalMaterialStore>>,
     provider_lineage_binding: Option<RuntimeBindingV1>,
     provider_lineage_restored: bool,
@@ -407,14 +395,11 @@ impl RuntimePlayerBindingPlan {
 impl RuntimeLlmSidecar {
     #[cfg(any(test, feature = "test_tier_required"))]
     pub(in crate::viewer::runtime_live) fn service_test_summary(&self) -> serde_json::Value {
-        #[cfg(not(target_arch = "wasm32"))]
         let native_runner_present = self
             .runner
             .as_ref()
             .and_then(RuntimeDecisionRunner::async_runner)
             .is_some();
-        #[cfg(target_arch = "wasm32")]
-        let native_runner_present = false;
         serde_json::json!({
             "pending_intent_count": self.provider_service_pending.len(),
             "native_runner_present": native_runner_present,

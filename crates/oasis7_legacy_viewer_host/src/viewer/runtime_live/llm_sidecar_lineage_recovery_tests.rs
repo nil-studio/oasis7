@@ -744,7 +744,6 @@ fn committed_marker_recovery_settles_provider_lease_before_clearing_mirror() {
             provider_original_material_refs: None,
             provider_response_context_lease: None,
         };
-    #[cfg(not(target_arch = "wasm32"))]
     first
         .provider_raw_outcomes
         .push(queued_tests::wait_raw_fixture(1, &cognition));
@@ -850,7 +849,6 @@ fn committed_marker_recovery_settles_provider_lease_before_clearing_mirror() {
             .is_some_and(serde_json::Map::is_empty),
         "settled recovery must durably clear the sidecar lease mirror"
     );
-    #[cfg(not(target_arch = "wasm32"))]
     queued_tests::assert_committed_raw_release(&mut restored, &mut world, &path);
     let _ = std::fs::remove_file(path);
 }

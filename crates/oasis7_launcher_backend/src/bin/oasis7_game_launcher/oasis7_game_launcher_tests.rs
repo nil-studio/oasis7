@@ -105,7 +105,6 @@ fn parse_options_defaults() {
     assert_eq!(options.viewer_static_dir, "web");
     assert!(!options.managed_local);
     assert!(!options.disable_managed_local);
-    assert_eq!(options.chain_link_policy.as_str(), "enforcing");
     assert_eq!(options.chain_node_id, None);
     assert_eq!(options.chain_world_id, None);
 }
@@ -603,10 +602,12 @@ fn parse_options_preserves_valid_managed_node_id_and_rejects_unsafe_components()
 }
 
 #[test]
-fn parse_options_rejects_invalid_chain_link_policy() {
-    let err = parse_options(["--chain-link-policy", "observe"].into_iter())
-        .expect_err("invalid chain link policy should fail");
-    assert!(err.contains("enforcing|shadow"));
+fn parse_options_rejects_removed_chain_link_policy() {
+    for mode in ["enforcing", "shadow"] {
+        let err = parse_options(["--chain-link-policy", mode].into_iter())
+            .expect_err("retired chain-link policy option must be rejected");
+        assert_eq!(err, "unknown option: --chain-link-policy");
+    }
 }
 
 #[test]

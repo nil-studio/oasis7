@@ -9,11 +9,10 @@ mod legacy_wake_tests;
 mod lineage_http_tests;
 #[path = "llm_sidecar_lineage_tests.rs"]
 mod lineage_tests;
-#[cfg(not(target_arch = "wasm32"))]
 #[cfg(feature = "test_tier_full")]
 #[path = "llm_sidecar_provider_material_capture_tests.rs"]
 mod provider_material_capture_tests;
-#[cfg(all(unix, not(target_arch = "wasm32")))]
+#[cfg(unix)]
 #[cfg(feature = "test_tier_full")]
 #[path = "llm_sidecar_provider_original_store_lifecycle_tests.rs"]
 mod provider_original_store_lifecycle_tests;
@@ -335,7 +334,6 @@ fn queued_recipe_completion_from_replaced_runtime_head_is_quarantined() {
     );
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn provider_world_event_for_missing_actor_is_quarantined_once() {
@@ -386,7 +384,6 @@ fn provider_feedback_compatibility_cursor_is_partitioned_by_session() {
     assert_eq!(sidecar.provider_feedback_seq_by_session.len(), 2);
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn provider_world_event_mailbox_full_remains_durable_for_retry() {
@@ -487,7 +484,6 @@ fn stale_provider_replans_stop_at_the_bounded_budget() {
     );
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn hosted_local_mock_seeded_agent_builds_runtime_bound_capability_context() {
@@ -618,7 +614,6 @@ fn hosted_local_mock_seeded_agent_builds_runtime_bound_capability_context() {
     );
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn hosted_local_mock_lane_enabled_for_url(provider_url: &str) -> bool {
     let _env_guard = crate::viewer::runtime_live::canonical_runtime_provider_env_lock()
         .lock()
@@ -669,7 +664,6 @@ fn hosted_local_mock_lane_enabled_for_url(provider_url: &str) -> bool {
     hosted_local_mock_test_lane_enabled(true)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn hosted_local_mock_lane_rejects_spoofed_or_malformed_provider_urls() {
@@ -685,7 +679,6 @@ fn hosted_local_mock_lane_rejects_spoofed_or_malformed_provider_urls() {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn hosted_local_mock_lane_accepts_valid_loopback_provider_url_path() {
@@ -751,7 +744,6 @@ const _: () = {
     );
 };
 
-#[cfg(not(target_arch = "wasm32"))]
 const _: () = {
     let _ = (
         RuntimeLlmSidecar::replace_builtin_runner_for_test,
@@ -765,7 +757,7 @@ const _: () = {
     );
 };
 
-#[cfg(all(unix, not(target_arch = "wasm32")))]
+#[cfg(unix)]
 const _: () = {
     let _ = super::super::provider_original_store::ProviderOriginalMaterialOwnerV1::diagnostic_head_state;
 };

@@ -328,7 +328,6 @@ mod tests {
             .collect();
         assert_eq!(args[0], "--profile=viewer-bridge");
         assert!(args.contains(&"--web-bind") && args.contains(&"--bind"));
-        assert!(args.contains(&"--chain-link-policy"));
         assert!(!args.iter().any(|arg| arg == &"--chain-status-bind"
             || arg.contains("world-dir")
             || arg.contains("node-config")));

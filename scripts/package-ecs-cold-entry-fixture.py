@@ -231,7 +231,6 @@ def fixture(smoke, bundle, probe_binary, *, public_origin=None, rp_id=None, boot
         "--chain-local-standalone-test", "--node-validator", "cold-entry-smoke:100",
         "--replication-network-listen", "/ip4/127.0.0.1/tcp/0"]
     launcher_args = [launcher, "--deployment-mode", "hosted_public_join", "--chain-disable",
-        "--chain-link-policy", "enforcing",
         "--viewer-static-dir", str(static_dir(bundle, root)), "--no-auto-play", "--no-open-browser"]
     launcher_args += launcher_transport_args(identity_http_port, runtime_tcp_port, runtime_websocket_port)
     smoke.stage = "fixture_identity_database_bootstrap"

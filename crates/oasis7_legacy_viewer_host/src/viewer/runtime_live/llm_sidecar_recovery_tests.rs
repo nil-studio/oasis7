@@ -519,7 +519,6 @@ fn restore_reconciles_committed_runtime_record_without_sidecar_terminal_marker()
     let _ = std::fs::remove_file(path);
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn assert_terminal_marker_suppresses_queued_provider_decision(decision: AgentDecision) {
     let decision_kind = match &decision {
         AgentDecision::Act(_) => "action",
@@ -602,7 +601,6 @@ fn assert_terminal_marker_suppresses_queued_provider_decision(decision: AgentDec
     let _ = std::fs::remove_file(path);
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn provider_lineage_restore_terminal_marker_suppresses_queued_action_replay() {
     assert_terminal_marker_suppresses_queued_provider_decision(AgentDecision::Act(
@@ -613,7 +611,6 @@ fn provider_lineage_restore_terminal_marker_suppresses_queued_action_replay() {
     ));
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn provider_lineage_restore_terminal_marker_suppresses_queued_wait_replay() {
     assert_terminal_marker_suppresses_queued_provider_decision(AgentDecision::Wait);

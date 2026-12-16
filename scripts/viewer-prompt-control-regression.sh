@@ -1328,7 +1328,7 @@ if [[ -z "$GAME_URL" ]]; then
     --run-id "$RUN_ID"
   )
   if (( FULL_GAMEPLAY == 1 )); then
-    launch_args+=(--allow-trusted-local-playtest --chain-link-policy enforcing)
+    launch_args+=(--allow-trusted-local-playtest)
   fi
   if (( FULL_GAMEPLAY == 1 || HOSTED_LOCAL_MOCK == 1 )); then
     launch_args+=(--major-world-event-visibility restricted)

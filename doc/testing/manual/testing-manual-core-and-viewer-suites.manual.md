@@ -223,7 +223,7 @@ cargo run -q -p oasis7_client_cli --bin oasis7_pure_api_client -- --addr 127.0.0
     对需要写入的操作，另核对有效 owner/Agent 签名、委托、generation 和 scope。公开读取授权不授予写权限。
     使用同一组固定身份验证真实服务读，再启动 Viewer：
 ```bash
-./scripts/run-launcher-stack.sh --chain-disable --chain-link-policy enforcing \
+./scripts/run-launcher-stack.sh --chain-disable \
   --deployment-mode trusted_local_only --allow-trusted-local-playtest --agent-provider-lane local \
   --viewer-port 48420 --web-bind 127.0.0.1:48421 --live-bind 127.0.0.1:48422 --json-ready
 ```

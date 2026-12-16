@@ -36,7 +36,6 @@ DEPLOYMENT_MODE="${OASIS7_DEPLOYMENT_MODE:-}"
 DEPLOYMENT_EXPLICIT=0
 [[ -z "$DEPLOYMENT_MODE" ]] || DEPLOYMENT_EXPLICIT=1
 ALLOW_TRUSTED_LOCAL_PLAYTEST="${OASIS7_ALLOW_TRUSTED_LOCAL_PLAYTEST:-0}"
-CHAIN_LINK_POLICY="${OASIS7_CHAIN_LINK_POLICY:-}"
 CHAIN_NODE_ID=""
 MAJOR_WORLD_EVENT_VISIBILITY="unknown"
 BUNDLE_DIR=""
@@ -107,7 +106,6 @@ Options:
   --allow-stale-bundle    Skip workspace freshness guard for --bundle-dir (advanced / explicit override)
   --chain-disable          Refuse to start a managed local writer
   --chain-node-id <id>     Pin the provisioned local node identity
-  --chain-link-policy <p>  enforcing or shadow (default: shadow for trusted local playtest, otherwise enforcing)
   --major-world-event-visibility <policy>
                            explicit audience policy: unknown|public|restricted|denied (default: unknown)
   --output-dir <path>      Override runtime log/artifact output directory
@@ -257,10 +255,6 @@ while [[ $# -gt 0 ]]; do
       ;;
     --chain-node-id)
       CHAIN_NODE_ID="${2:-}"
-      shift 2
-      ;;
-    --chain-link-policy)
-      CHAIN_LINK_POLICY="${2:-}"
       shift 2
       ;;
     --major-world-event-visibility)
@@ -425,22 +419,6 @@ case "$AGENT_CHAT_ECHO_NORMALIZED" in
     ;;
 esac
 
-if [[ -z "$CHAIN_LINK_POLICY" ]]; then
-  if [[ "$DEPLOYMENT_MODE" == "trusted_local_only" && "$ALLOW_TRUSTED_LOCAL_PLAYTEST" == "1" ]]; then
-    CHAIN_LINK_POLICY="shadow"
-  else
-    CHAIN_LINK_POLICY="enforcing"
-  fi
-fi
-case "$CHAIN_LINK_POLICY" in
-  enforcing|shadow)
-    ;;
-  *)
-    echo "error: --chain-link-policy must be one of enforcing, shadow; got $CHAIN_LINK_POLICY" >&2
-    exit 1
-    ;;
-esac
-
 case "$MAJOR_WORLD_EVENT_VISIBILITY" in
   unknown|public|restricted|denied)
     ;;
@@ -477,7 +455,6 @@ payload = {
     "agent_execution_lane": "$AGENT_EXECUTION_LANE",
     "world_service_mode": "$WORLD_SERVICE_MODE",
     "major_world_event_visibility": "$MAJOR_WORLD_EVENT_VISIBILITY",
-    "chain_link_policy": "$CHAIN_LINK_POLICY",
     "agent_chat_echo": "$AGENT_CHAT_ECHO",
 }
 print(json.dumps(payload, ensure_ascii=False, sort_keys=True))
@@ -824,7 +801,6 @@ fi
 if [[ -n "$RESOLVED_VIEWER_STATIC_DIR" ]]; then
   WORLD_ARGS+=(--viewer-static-dir "$RESOLVED_VIEWER_STATIC_DIR")
 fi
-WORLD_ARGS+=(--chain-link-policy "$CHAIN_LINK_POLICY")
 if [[ "$DISABLE_MANAGED_LOCAL" == 1 ]]; then
   WORLD_ARGS+=(--chain-disable)
 fi

@@ -59,7 +59,6 @@ use cli::{
 use hosted_access::{DEFAULT_DEPLOYMENT_MODE, DeploymentMode};
 use hosted_account_identity::HostedAccountIdentityBroker;
 use hosted_player_session::HostedPlayerSessionIssuer;
-use oasis7_client_api::viewer_protocol::ChainLinkPolicy;
 use runtime_paths::resolve_viewer_static_dir;
 #[cfg(test)]
 use runtime_paths::{resolve_viewer_static_dir_with_override, viewer_dev_dist_candidates};
@@ -164,7 +163,6 @@ struct CliOptions {
     open_browser: bool,
     managed_local: bool,
     disable_managed_local: bool,
-    chain_link_policy: ChainLinkPolicy,
     major_world_event_visibility: MajorWorldEventVisibilityPermission,
     chain_node_id: Option<String>,
     chain_world_id: Option<String>,
@@ -198,7 +196,6 @@ impl Default for CliOptions {
             open_browser: true,
             managed_local: false,
             disable_managed_local: false,
-            chain_link_policy: ChainLinkPolicy::Enforcing,
             major_world_event_visibility: MajorWorldEventVisibilityPermission::Unknown,
             chain_node_id: None,
             chain_world_id: None,

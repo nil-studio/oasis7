@@ -1,6 +1,5 @@
 use super::*;
 
-#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn provider_dispatch_http_restart_fence_issues_one_request() {
     use std::io::{BufRead, BufReader, Read, Write};

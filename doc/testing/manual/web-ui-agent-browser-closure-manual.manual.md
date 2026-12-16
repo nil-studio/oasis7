@@ -69,7 +69,6 @@ test -n "${OASIS7_HOSTED_STRONG_AUTH_APPROVAL_CODE:-}"
   --allow-trusted-local-playtest \
   --major-world-event-visibility restricted \
   --chain-disable \
-  --chain-link-policy enforcing \
   --agent-decision-source builtin_llm \
   --with-llm \
   --no-auto-play \

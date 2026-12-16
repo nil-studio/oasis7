@@ -1,16 +1,12 @@
 use super::*;
 
-#[cfg(not(target_arch = "wasm32"))]
 use std::sync::Arc;
-#[cfg(not(target_arch = "wasm32"))]
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-#[cfg(not(target_arch = "wasm32"))]
 struct NativeBudgetEnvSnapshot {
     previous: Vec<(&'static str, Option<std::ffi::OsString>)>,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 impl NativeBudgetEnvSnapshot {
     fn capture(keys: &[&'static str]) -> Self {
         let previous = keys
@@ -25,7 +21,6 @@ impl NativeBudgetEnvSnapshot {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 impl Drop for NativeBudgetEnvSnapshot {
     fn drop(&mut self) {
         for (key, value) in self.previous.drain(..) {
@@ -40,13 +35,11 @@ impl Drop for NativeBudgetEnvSnapshot {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[derive(Clone)]
 struct NativeBudgetDeniedClient {
     calls: Arc<AtomicUsize>,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 impl crate::simulator::LlmCompletionClient for NativeBudgetDeniedClient {
     fn complete(
         &self,
@@ -70,7 +63,6 @@ impl crate::simulator::LlmCompletionClient for NativeBudgetDeniedClient {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn native_budget_test_config() -> crate::simulator::LlmAgentConfig {
     crate::simulator::LlmAgentConfig {
         model: "gpt-runtime-budget-test".to_string(),
@@ -92,7 +84,6 @@ fn native_budget_test_config() -> crate::simulator::LlmAgentConfig {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn native_budget_denial_round_trips_through_live_sidecar_without_effects() {
     let _env_guard = super::super::canonical_runtime_provider_env_lock()
@@ -266,7 +257,6 @@ fn native_budget_denial_round_trips_through_live_sidecar_without_effects() {
     }));
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn budget_wait_without_response_context_enters_terminal_cleanup() {
     let _env_guard = super::super::canonical_runtime_provider_env_lock()

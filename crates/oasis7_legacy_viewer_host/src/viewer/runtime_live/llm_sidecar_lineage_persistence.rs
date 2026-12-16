@@ -3,7 +3,6 @@ pub(in crate::viewer::runtime_live) mod checkpoint_write;
 
 use super::*;
 use crate::runtime::{World as RuntimeWorld, WorldCommitRecordV1};
-#[cfg(not(target_arch = "wasm32"))]
 use crate::simulator::AsyncAgentTurnOutcome;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -1139,7 +1138,6 @@ impl RuntimeLlmSidecar {
         self.persist_provider_lineage_best_effort();
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn record_late_provider_response(&mut self, outcome: &AsyncAgentTurnOutcome) {
         let Some(request) = outcome.prepared_request_context.as_ref() else {
             return;

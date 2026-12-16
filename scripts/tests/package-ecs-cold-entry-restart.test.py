@@ -154,10 +154,9 @@ class FixtureAuthorityTests(unittest.TestCase):
                 with patch.object(f,'wait_identity_bootstrap') as wait,patch.object(f.os,'killpg'):
                     result=f.fixture(smoke,bundle,str(bundle/'bin/oasis7_game_client'),**options)
                 launcher=next(c for c in calls if '--viewer-static-dir' in c)
-                for retired in ('--chain-world-id','--chain-status-bind','--chain-execution-world-dir'):
+                for retired in ('--chain-world-id','--chain-status-bind','--chain-execution-world-dir','--chain-link-policy'):
                     self.assertNotIn(retired,launcher)
                 self.assertIn('--chain-disable',launcher)
-                self.assertIn('--chain-link-policy',launcher)
                 static=Path(launcher[launcher.index('--viewer-static-dir')+1])
                 self.assertEqual(static,bundle/'web-dist' if public else root/'external-web')
                 self.assertTrue(static.is_dir())
