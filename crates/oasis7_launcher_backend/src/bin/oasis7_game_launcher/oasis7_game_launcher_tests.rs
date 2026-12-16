@@ -856,8 +856,9 @@ fn parse_options_accepts_hosted_local_mock_url_with_valid_loopback_path() {
         .position(|arg| arg == "http://127.0.0.1:5841")
         .expect("provider URL argument");
     args[index] = "http://127.0.0.1:5841/provider".to_string();
-    parse_options(args.iter().map(String::as_str))
+    let options = parse_options(args.iter().map(String::as_str))
         .expect("a valid loopback host, port, and path should be admitted");
+    assert_eq!(options.agent_provider_url, "http://127.0.0.1:5841/provider");
 }
 
 #[cfg(feature = "test_tier_required")]

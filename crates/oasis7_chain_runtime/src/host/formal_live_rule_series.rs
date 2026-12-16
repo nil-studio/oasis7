@@ -13,10 +13,12 @@ pub(crate) struct ReceiptRef<'a> {
 
 /// Independent references for *all* supported module WithFinality
 /// submissions, including those with no corresponding Applied event.
+/// Supply the original submitter and envelope independently of replay.
+/// Node action IDs do not identify locally allocated World actions.
 #[derive(Clone, Copy)]
 pub(crate) struct SubmissionRef<'a> {
     pub source: PublicationRef<'a>,
-    pub submission: original_input::Submission,
+    pub submission: original_input::Submission<'a>,
 }
 
 pub(crate) struct Inventory<'a> {
@@ -139,7 +141,7 @@ impl NativeHistoryResolver {
                     return Ok(());
                 }
                 let roles = roles::original(candidate, budget)?;
-                let mut consume = |actual: original_input::Submission| {
+                let mut consume = |actual: original_input::Submission<'_>| {
                     let pending = submissions
                         .as_mut()
                         .ok_or_else(|| invalid("missing inventory"))?;
@@ -148,14 +150,14 @@ impl NativeHistoryResolver {
                         .ok_or_else(|| unavailable("missing submission"))?;
                     if pin.source.position != step.position
                         || pin.source.record_id != step.record_id
-                        || pin.submission != actual
+                        || !pin.submission.matches(actual, || budget.check())?
                     {
                         return Err(unavailable("wrong submission"));
                     }
                     *pending = rest;
                     Ok(())
                 };
-                let mut visitor: Option<&mut dyn FnMut(original_input::Submission) -> Read<()>> =
+                let mut visitor: Option<&mut original_input::SubmissionVisitor<'_>> =
                     if strict { Some(&mut consume) } else { None };
                 if facts.changes.is_empty() {
                     original_input::scan_submissions(
