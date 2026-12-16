@@ -666,9 +666,38 @@ fn paid_bootstrap_keeps_only_authorities_after_both_roots_validate() {
         Err(DecodeError::Memory)
     ));
     assert_eq!(foreign.used(), 0);
+    // A height mismatch stops immediately after the outer root. Replay its
+    // check count to cancel at the first poll inside the authority list.
+    let mut outer_checks = 0usize;
     assert!(matches!(
-        decode(&raw, 3, &pool, &mut work, &mut || false, maximum),
+        decode(
+            &raw,
+            3,
+            &pool,
+            &mut work,
+            &mut || {
+                outer_checks += 1;
+                false
+            },
+            maximum
+        ),
         Err(DecodeError::Invalid)
+    ));
+    assert_eq!(pool.used(), before);
+    let mut checks = 0usize;
+    assert!(matches!(
+        decode(
+            &raw,
+            2,
+            &pool,
+            &mut work,
+            &mut || {
+                checks += 1;
+                checks > outer_checks
+            },
+            maximum
+        ),
+        Err(DecodeError::Cancelled)
     ));
     assert_eq!(pool.used(), before);
     for payload in [vec![0x80], vec![0x81, 0xa0]] {
