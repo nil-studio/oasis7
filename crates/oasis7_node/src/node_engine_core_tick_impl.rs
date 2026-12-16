@@ -277,8 +277,25 @@ impl PosNodeEngine {
                 self.idle_pending_decision()?
             };
 
-            if matches!(decision.status, PosConsensusStatus::Pending) && self.pending.is_some() {
-                decision = self.advance_pending_attestations(now_ms)?;
+            if matches!(decision.status, PosConsensusStatus::Pending)
+                && let Some(proposal) = self.pending.as_mut()
+                && proposal.height <= self.committed_height.saturating_add(1)
+            {
+                // Both branches above snapshot this same proposal. Only votes can
+                // change on this pass. Future-height idle decisions stay idle.
+                oasis7_consensus::node_pos::advance_proposal_votes(
+                    &self.validators,
+                    self.total_stake,
+                    self.required_stake,
+                    self.local_validator_id.as_str(),
+                    self.auto_attest_all_validators,
+                    proposal,
+                    now_ms,
+                )
+                .map_err(node_pos_error)?;
+                decision.status = proposal.status;
+                decision.approved_stake = proposal.approved_stake;
+                decision.rejected_stake = proposal.rejected_stake;
             }
 
             decision
