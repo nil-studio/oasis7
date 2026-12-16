@@ -28,6 +28,11 @@ pub(super) fn request_observer_update(
     loader: &Arc<Mutex<ObserverLoader>>,
     config: &ViewerRuntimeLiveServerConfig,
 ) -> Result<Option<PreparedChainLinkedRuntimeUpdate>, ViewerRuntimeLiveServerError> {
+    if ViewerRuntimeLiveServerConfig::HOSTED_ONLY {
+        return Err(ViewerRuntimeLiveServerError::Init(
+            "hosted Viewer cannot observe a local world".into(),
+        ));
+    }
     let mut state = loader
         .lock()
         .map_err(|_| ViewerRuntimeLiveServerError::Init("observer loader poisoned".into()))?;

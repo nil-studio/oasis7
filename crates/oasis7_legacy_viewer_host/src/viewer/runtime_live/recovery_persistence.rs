@@ -174,6 +174,9 @@ impl ViewerRuntimeLiveServer {
         if let Some(dir) = self.authoritative_recovery_dir_override.as_ref() {
             return Some(dir.clone());
         }
+        if ViewerRuntimeLiveServerConfig::HOSTED_ONLY {
+            return None;
+        }
         self.config
             .generated_world_dir
             .as_deref()

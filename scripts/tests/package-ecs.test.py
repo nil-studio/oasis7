@@ -945,6 +945,33 @@ class PackageTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ecs.selection(profile, parts)
 
+    def test_hosted_is_explicit_and_keeps_cold_entry_without_preview_or_workspace_cache(self):
+        inputs = dict(package_profile="ecs-hosted", include_local_server=True,
+                      include_web=True, publish_preview=False, canonical_only_web=False)
+        plan = ecs.dispatch_plan(inputs)
+        self.assertEqual(plan, dict(components="chain_runtime,game_launcher,viewer_live,game_client",
+                                    native=True, web=False, smoke=True, preview=False, standard_programs=False))
+        with self.assertRaisesRegex(ValueError, "Preview requires"):
+            ecs.dispatch_plan(dict(inputs, publish_preview=True))
+        with self.assertRaisesRegex(ValueError, "requires Web"):
+            ecs.dispatch_plan(dict(inputs, canonical_only_web=True))
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            ecs.selection("ecs-hosted", [*ecs.CORE, "local_server"])
+        for profile in ("ecs", "ecs-lite"):
+            self.assertTrue(ecs.dispatch_plan(dict(inputs, package_profile=profile))["standard_programs"])
+
+    def test_reject_mislabeled_compiled_viewer(self):
+        for name in ("oasis7_viewer_live", "oasis7_local_server"):
+            for hosted in (True, False):
+                wrong = "Usage: oasis7_viewer_live" if hosted else "ECS hosted Viewer requires authenticated World Service"
+                with self.subTest(name=name, hosted=hosted), patch.object(
+                        subprocess, "check_output", return_value=wrong) as invocation:
+                    with self.assertRaisesRegex(ValueError, "compiled Viewer mode"):
+                        ecs.check_viewer_mode(Path("/build") / name, hosted)
+                    command = invocation.call_args.args[0]
+                    self.assertEqual(command[-1], "--help")
+                    self.assertEqual("--profile=viewer-bridge" in command, name == "oasis7_local_server")
+
     def test_selected_native_and_assembly_payloads(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -962,17 +989,33 @@ class PackageTests(unittest.TestCase):
                 args = ["ecs", mode, "--out", str(out), "--package-profile", profile, *stages]
                 if components:
                     args.extend(["--components", components])
-                with patch.object(sys, "argv", args), patch.dict(os.environ, CARGO_TARGET_DIR=str(target.parent)), \
-                        patch.object(subprocess, "check_output", return_value="a" * 40), \
+                if mode == "native" and profile == "ecs-hosted":
+                    args.extend(["--cache-state", str(root / "unused-cache.json")])
+                # Existing packages must ignore an inherited hosted selector.
+                inherited = "" if profile == "ecs-hosted" else "hosted"
+
+                def command_output(command, **_):
+                    if command[0] == "git":
+                        return "a" * 40
+                    self.assertEqual(mode, "native")
+                    return "ECS hosted Viewer requires authenticated World Service" if profile == "ecs-hosted" else "Usage"
+
+                with patch.object(sys, "argv", args), patch.dict(os.environ, OASIS7_ECS_VIEWER_MODE=inherited,
+                                                                 CARGO_TARGET_DIR=str(target.parent)), \
+                        patch.object(subprocess, "check_output", side_effect=command_output), \
                         patch.object(ecs.compatibility, "source_evidence", return_value={}), \
                         patch.object(ecs.skills, "source_files", return_value={"SKILL.md": b"sample"}), \
                         patch.object(subprocess, "run") as cargo:
                     ecs.main()
                     self.assertEqual(cargo.call_count, int(mode == "native"))
+                    if mode == "native":
+                        selector = cargo.call_args.kwargs["env"].get("OASIS7_ECS_VIEWER_MODE")
+                        self.assertEqual(selector, "hosted" if profile == "ecs-hosted" else None)
 
             for i, (profile, components) in enumerate([
                 ("full", None), ("ecs-lite", None), ("custom", "web"), ("custom", "skills"),
                 ("custom", "local_server"), ("custom", "game_client,web"), ("custom", "web,skills"),
+                ("ecs-hosted", None), ("custom", "viewer_live"),
             ]):
                 names = ecs.selection(profile, components.split(",") if components else None)
                 bins = ["oasis7_" + name for name in names if name in ecs.PACKAGES]
@@ -987,6 +1030,18 @@ class PackageTests(unittest.TestCase):
                 invoke("assemble", out, profile, components, *stages)
                 identity = json.loads((out / "manifest.json").read_text())
                 self.assertEqual(identity["package_profile"], profile)
+                self.assertEqual(identity.get("viewer_mode"), "hosted" if profile == "ecs-hosted" else None)
+                if profile == "ecs-hosted":
+                    self.assertIn("package_profile=ecs-hosted\n", (out / "BUILDINFO").read_text())
+                    with self.assertRaisesRegex(ValueError, "identity mismatch"):
+                        invoke("assemble", root / "wrong-lite", "ecs-lite", None, "--native", str(stage))
+                    with self.assertRaisesRegex(ValueError, "identity mismatch"):
+                        invoke("assemble", root / "wrong-hosted", "ecs-hosted", None, "--native", str(root / "stage1"))
+                    manifest = json.loads((stage / "native.json").read_text())
+                    del manifest["viewer_mode"]
+                    (stage / "native.json").write_text(json.dumps(manifest))
+                    with self.assertRaisesRegex(ValueError, "Viewer identity mismatch"):
+                        invoke("assemble", root / "missing-mode", "ecs-hosted", None, "--native", str(stage))
                 self.assertEqual(identity["components"], list(names))
                 self.assertEqual(identity["binaries"], bins)
                 self.assertEqual({p.name for p in (out / "bin").glob("*")}, set(bins))

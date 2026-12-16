@@ -10,7 +10,7 @@ impl ViewerRuntimeLiveServer {
         request_id: Option<u64>,
         emit_while_paused: bool,
     ) -> Result<(), ViewerRuntimeLiveServerError> {
-        if self.config.world_service.is_some() {
+        if self.config.uses_world_service() {
             // Play/Step changes playback orchestration only. Canonical time
             // advances exclusively at the service execution boundary.
             // Shared request preparation/periodic polling performs the I/O

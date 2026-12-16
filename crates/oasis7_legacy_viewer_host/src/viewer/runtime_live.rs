@@ -304,10 +304,11 @@ impl ViewerRuntimeLiveServer {
         let (mut world, snapshot_config, seed_model, chunk_runtime) =
             bootstrap_runtime_live_world(&config).map_err(ViewerRuntimeLiveServerError::Init)?;
         let mut recovered_generation = None;
-        if let Some(recovery_dir) = config
-            .generated_world_dir
-            .as_deref()
-            .map(|dir| dir.join("runtime-live-authoritative-recovery"))
+        if !ViewerRuntimeLiveServerConfig::HOSTED_ONLY
+            && let Some(recovery_dir) = config
+                .generated_world_dir
+                .as_deref()
+                .map(|dir| dir.join("runtime-live-authoritative-recovery"))
         {
             std::fs::create_dir_all(&recovery_dir)?;
             let preflight_path = recovery_dir.join(format!(
@@ -372,7 +373,7 @@ impl ViewerRuntimeLiveServer {
             }
         }
         wake_dispatch::ensure_viewer_runtime_binding(&mut world, &config)?;
-        let chain_linked = config.world_service.is_some()
+        let chain_linked = config.uses_world_service()
             || config
                 .chain_status_bind
                 .as_deref()
@@ -611,7 +612,7 @@ impl ViewerRuntimeLiveServer {
     }
 
     fn chain_link_enabled(&self) -> bool {
-        self.config.world_service.is_some()
+        self.config.uses_world_service()
             || self
                 .config
                 .chain_status_bind

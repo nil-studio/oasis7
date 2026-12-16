@@ -23,7 +23,7 @@ PACKAGES = {
 }
 CORE = tuple(name for name in PACKAGES if name != "local_server")
 ALL = (*PACKAGES, "web", "skills")
-PRESETS = {"ecs": (*CORE, "web", "skills"), "ecs-lite": CORE, "full": ALL}
+PRESETS = {"ecs": (*CORE, "web", "skills"), "ecs-lite": CORE, "ecs-hosted": CORE, "full": ALL}
 BINS = tuple("oasis7_" + name for name in CORE)
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("ecs_skill_release", ROOT / "scripts/package-ecs-skills.py")
@@ -71,7 +71,7 @@ def dispatch_plan(inputs):
     if inputs["publish_preview"] and not preview:
         raise ValueError("Preview requires all four ECS programs, Web, Skills and non-canonical-only delivery")
     programs = [name for name in PACKAGES if name in selected]
-    return dict(components=",".join(selected), standard_programs=tuple(programs) == CORE, native=bool(programs),
+    return dict(components=",".join(selected), standard_programs=tuple(programs) == CORE and profile != "ecs-hosted", native=bool(programs),
                 web="web" in selected, smoke=set(CORE).issubset(selected), preview=preview)
 
 
@@ -87,6 +87,18 @@ def cargo_command(selected):
     for name in programs:
         command.extend(["--bin", "oasis7_" + name])
     return command
+
+
+def check_viewer_mode(binary, hosted):
+    # Inspect the built entrypoint. A Cargo [env] override must never relabel
+    # a general Viewer as hosted, or a hosted bridge as a general Local Server.
+    command = [str(binary.resolve())]
+    if binary.name == "oasis7_local_server":
+        command.append("--profile=viewer-bridge")
+    help_text = subprocess.check_output([*command, "--help"], text=True, timeout=10,
+                                        env={"PATH": os.defpath})
+    if ("ECS hosted Viewer requires authenticated World Service" in help_text) != hosted:
+        raise ValueError(f"compiled Viewer mode does not match package for {binary.name}")
 
 
 def main():
@@ -124,13 +136,21 @@ def main():
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     identity = {"schema": 1, "source": sha, "profile": "ecs", "platform": "linux-x64", "binaries": bins,
                 "package_profile": args.package_profile, "components": list(selected)}
+    hosted = args.package_profile == "ecs-hosted"
+    if hosted:
+        identity["viewer_mode"] = "hosted"
     # Never merge a new package with stale output from another source.
     args.out.mkdir(parents=True, exist_ok=False)
     if args.mode == "native":
         env = dict(os.environ)
         env.pop("RUSTC_WRAPPER", None)
+        # Do not inherit a caller's compile-time specialization in a normal
+        # package (including Local Server, which embeds the Viewer entry).
+        env.pop("OASIS7_ECS_VIEWER_MODE", None)
+        if hosted:
+            env["OASIS7_ECS_VIEWER_MODE"] = "hosted"
         command = cargo_command(selected)
-        if args.cache_state:
+        if args.cache_state and not hosted:
             spec = importlib.util.spec_from_file_location("ecs_cache", ROOT / "scripts/ci-ecs-cache.py")
             cache = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(cache)
@@ -142,6 +162,8 @@ def main():
         for name in bins:
             source = target / name
             regular(source)
+            if name in ("oasis7_viewer_live", "oasis7_local_server"):
+                check_viewer_mode(source, hosted)
             shutil.copy2(source, args.out / name)
             files[name] = {"sha256": digest(source), "mode": source.stat().st_mode & 0o777}
         (args.out / "native.json").write_text(json.dumps({**identity, "files": files}, indent=2) + "\n")
@@ -149,6 +171,8 @@ def main():
     if bins:
         regular(args.native / "native.json")
         stage = json.loads((args.native / "native.json").read_text())
+        if stage.get("viewer_mode") != identity.get("viewer_mode"):
+            raise ValueError("native stage Viewer identity mismatch")
         if any(stage.get(key) != value for key, value in identity.items()) or set(stage.get("files", {})) != set(bins):
             raise ValueError("native stage source or build identity mismatch")
         (args.out / "bin").mkdir()
