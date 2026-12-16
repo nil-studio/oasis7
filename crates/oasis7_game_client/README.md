@@ -39,8 +39,9 @@ Discovery, identity, and hosted executor requests still validate the origin
 TLS certificate and retain their existing identity/world/receipt checks.
 A failed proxy never falls back to direct or creates a new operation ID. Use
 the same original operation to reconcile an unknown result. Formal verified
-reads retain their direct-only policy. Proxy authentication, PAC and SOCKS are
-not supported.
+reads retain their direct-only policy. Other hosted identity configurations can
+explicitly set the same optional `connect_proxy` field; omitting it keeps their
+existing transport. Proxy authentication, PAC and SOCKS are not supported.
 
 ## Native machine identity
 

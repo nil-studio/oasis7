@@ -184,6 +184,15 @@ pub(super) fn seed_self_owned_dir(
     endpoint: &str,
     with_login_cookie: bool,
 ) -> SeededSelfDir {
+    seed_self_owned_dir_with_proxy(tag, endpoint, with_login_cookie, None)
+}
+
+fn seed_self_owned_dir_with_proxy(
+    tag: &str,
+    endpoint: &str,
+    with_login_cookie: bool,
+    connect_proxy: Option<String>,
+) -> SeededSelfDir {
     let root = temp_state_dir(tag);
     let template = super::guard_tests::cached_self_vault_template();
     let root_dir = private_storage::open_root(&root.0).unwrap();
@@ -385,9 +394,11 @@ pub(super) fn seed_self_owned_dir(
     };
     let orchestration =
         OwnerControlStore::open(&state.orchestration_directory, seal.as_bytes()).unwrap();
+    let mut entry = state.participant_config(true);
+    entry.identity.connect_proxy = connect_proxy;
     let plan = ColdEntryPlan {
         owner_approved: true,
-        entry: state.participant_config(true),
+        entry,
         orchestration_directory: state.orchestration_directory.clone(),
         executor_vault_directory: state.executor_vault_directory.clone(),
         executor_state_directory: state.executor_state_directory.clone(),
@@ -1222,4 +1233,50 @@ fn open_self_owned_client_auto_relogins_same_account_and_rejects_cross_account_o
             "unexpected error: {err}"
         );
     }
+}
+
+#[test]
+fn self_directory_retains_the_encrypted_plan_proxy_and_rejects_changes() {
+    let proxy = "http://proxy.example:8080";
+    let endpoint = "https://identity.example";
+    let seeded =
+        seed_self_owned_dir_with_proxy("persisted-proxy", endpoint, true, Some(proxy.to_owned()));
+
+    let (_, lock, loaded) =
+        open_locked_self_state(&seeded.root.0, &seeded.seal, false, false).unwrap();
+    assert_eq!(
+        loaded
+            .executor_device_config(false)
+            .identity
+            .connect_proxy
+            .as_deref(),
+        Some(proxy)
+    );
+    assert!(
+        !serde_json::to_value(&loaded)
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .contains_key("connect_proxy")
+    );
+    drop(lock);
+
+    let result = self_entry(SelfEntryRequest {
+        endpoint: endpoint.into(),
+        state_dir: seeded.root.0.clone(),
+        display_name: "test agent".into(),
+        goal: GoalContentV1 {
+            goal_text: "keep the original route".into(),
+            soft_constraints: vec![],
+        },
+        claim_starter: false,
+        executor_id: None,
+        explicit_pin: None,
+        expected_service_public_key: None,
+        connect_proxy: Some("http://other.example:8080".into()),
+    });
+    assert_eq!(
+        result.unwrap_err(),
+        "action_required: proxy differs from original self-entry plan"
+    );
 }
