@@ -52,11 +52,6 @@ pub(super) struct EmailOtp {
 }
 impl EmailAdapter {
     pub fn from_env(secret: &[u8; 32]) -> Result<Self, String> {
-        #[cfg(test)]
-        let fallback_key =
-            Some(*blake3::keyed_hash(secret, b"oasis7.identity.email.key.v1").as_bytes());
-        #[cfg(not(test))]
-        let fallback_key: Option<[u8; 32]> = None;
         let _ = secret;
         let configured_key = env::var("OASIS7_HOSTED_IDENTITY_EMAIL_KEY")
             .ok()
@@ -69,8 +64,12 @@ impl EmailAdapter {
                     })
             })
             .transpose()?;
-        let key_configured = configured_key.is_some() || fallback_key.is_some();
-        let key = configured_key.or(fallback_key).unwrap_or([0; 32]);
+        #[cfg(test)]
+        let configured_key = configured_key.or_else(|| {
+            Some(*blake3::keyed_hash(secret, b"oasis7.identity.email.key.v1").as_bytes())
+        });
+        let key_configured = configured_key.is_some();
+        let key = configured_key.unwrap_or([0; 32]);
         let key_id =
             env::var("OASIS7_HOSTED_IDENTITY_EMAIL_KEY_ID").unwrap_or_else(|_| "email-v1".into());
         if key_id.is_empty()
