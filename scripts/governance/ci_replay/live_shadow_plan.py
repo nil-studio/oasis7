@@ -673,6 +673,7 @@ def build_live_plan_request_toml(
     head_ref: str | None = None,
     tested_ref: str | None = None,
     include_projection: bool = False,
+    snapshot_comparisons: Sequence[tuple[str, str]] | None = None,
 ) -> str:
     """Build a strongly-typed `oasis7-ci plan` request TOML from trusted `policy_ref` blobs."""
     root = Path(repo_root)
@@ -827,14 +828,24 @@ def build_live_plan_request_toml(
         or p.endswith("/Cargo.toml")
         or p.startswith(".github/workflows/")
     ]
-    rs_policy_hits = _rust_test_policy_paths(
-        root,
-        base_ref,
-        head_ref,
-        clean_changed,
-        member_path_by_pkg,
-        vendor_patches,
+    comparisons = (
+        list(snapshot_comparisons)
+        if snapshot_comparisons is not None
+        else ([(base_ref, head_ref)] if (base_ref and head_ref) else [])
     )
+    rs_policy_set: set[str] = set()
+    for cmp_before, cmp_after in comparisons:
+        rs_policy_set.update(
+            _rust_test_policy_paths(
+                root,
+                cmp_before,
+                cmp_after,
+                clean_changed,
+                member_path_by_pkg,
+                vendor_patches,
+            )
+        )
+    rs_policy_hits = sorted(rs_policy_set)
     test_policy_paths = sorted(set(direct_policy_hits) | set(rs_policy_hits))
     inferred_test_policy = bool(test_policy_paths)
 

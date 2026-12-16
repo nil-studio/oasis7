@@ -1850,8 +1850,28 @@ class Oasis7CiNativeLocalPlannerTests(GitFixture):
             dirty_report['plan']['local_inputs']['worktree_tree'],
         )
 
+        # 1b. Dirty unstaged Rust #[test] attribute edit sets test_policy_changed=True while keeping real source_sha
+        (self.root / 'doc/new-guide.md').unlink(missing_ok=True)
+        self.git('reset', '-q', 'HEAD', '--', 'README.md')
+        self.git('checkout', '--', 'README.md')
+        self.write(
+            'crates/sample/src/lib.rs',
+            'pub fn value() -> usize { 1 }\n#[cfg(test)]\nmod tests { #[test] fn added_dirty_test() {} }\n',
+        )
+        dirty_pol_res = subprocess.run(
+            [sys.executable, str(HERE / 'check-local.py'), '--profile', 'affected',
+             '--dry-run', '--format', 'json', '--output-dir', str(self.reports)],
+            cwd=self.root, env=dict(run_env, OASIS7_CHECK_LOCAL_PLANNER='rust'),
+            capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(dirty_pol_res.returncode, 0, dirty_pol_res.stderr)
+        dirty_pol_report = json.loads(dirty_pol_res.stdout)
+        self.assertTrue(dirty_pol_report['plan']['test_policy_changed'])
+        self.assertEqual(dirty_pol_report['plan']['source_sha'], self.base)
+        self.git('checkout', '--', 'crates/sample/src/lib.rs')
+
         # 2. Clean committed Rust crate edit + ignored referenced Rust module closure (zero python-v0 execution)
-        (self.root / 'doc/new-guide.md').unlink()
+        (self.root / 'doc/new-guide.md').unlink(missing_ok=True)
         self.git('reset', '-q', 'HEAD', '--', 'README.md')
         self.git('checkout', '--', 'README.md')
         self.write('crates/sample/src/lib.rs', 'mod hidden;\npub fn value() -> usize { 42 }\n')

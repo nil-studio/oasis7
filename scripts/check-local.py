@@ -281,7 +281,8 @@ def invoke(argv, root, env, directory, name, timeout):
     return dict(outcome, argv=argv, cwd=str(root), log=str(log), journal=str(journal))
 
 
-_RUST_LOCAL_PLANNER_DRIVER = r"""import json
+_RUST_LOCAL_PLANNER_DRIVER = r"""import inspect
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -300,6 +301,7 @@ local_inputs_arg = sys.argv[9]
 
 sys.path.insert(0, str(rust_auth / "scripts" / "governance"))
 from ci_launcher.oasis7_ci_launcher import resolve_or_bootstrap_binary
+from ci_replay import live_shadow_plan as _lsp
 from ci_replay.live_shadow_plan import build_live_plan_request_toml
 from ci_replay.replay_runner import _changed_paths_from_git
 
@@ -334,6 +336,7 @@ if help_proc.returncode != 0 or "--output-selection" not in (help_proc.stdout or
 
 is_full_profile = profile in ("periodic-full", "candidate-full")
 local_doc = None
+snapshot_comparisons = None
 if local_inputs_arg:
     if is_full_profile:
         raise SystemExit("full inventory does not accept local input snapshots")
@@ -348,12 +351,13 @@ if local_inputs_arg:
         )
         if t_chk.returncode != 0 or t_chk.stdout.strip() != "tree":
             raise SystemExit(f"local input snapshot is not a tree: {tree_key}")
-    changed_union = set()
-    for before_ref, after_ref in (
+    snapshot_comparisons = [
         (base_ref, source_sha),
         (source_sha, local_doc["index_tree"]),
         (local_doc["index_tree"], local_doc["worktree_tree"]),
-    ):
+    ]
+    changed_union = set()
+    for before_ref, after_ref in snapshot_comparisons:
         diff_proc = subprocess.run(
             [
                 "git",
@@ -390,8 +394,8 @@ eff_flags = {
     "enable_rust_planner": True,
     "enable_evidence_compile_dedup": bool(pol_ff.get("enable_evidence_compile_dedup") is True),
 }
-req_toml = build_live_plan_request_toml(
-    repo_root,
+
+req_kwargs = dict(
     policy_ref=base_ref,
     changed_files=changed_paths,
     sample_id=f"check-local-{profile}",
@@ -402,6 +406,32 @@ req_toml = build_live_plan_request_toml(
     tested_ref=source_sha,
     include_projection=True,
 )
+if snapshot_comparisons is not None and "snapshot_comparisons" in inspect.signature(build_live_plan_request_toml).parameters:
+    req_kwargs["snapshot_comparisons"] = snapshot_comparisons
+    req_toml = build_live_plan_request_toml(repo_root, **req_kwargs)
+elif snapshot_comparisons is not None:
+    # Backwards-compatible fallback when baseline live_shadow_plan.py predates snapshot_comparisons:
+    # aggregate test_policy_paths across all 3 snapshot transitions while retaining source_sha identity.
+    merged_policy_paths = set()
+    for cmp_before, cmp_after in snapshot_comparisons:
+        sub_toml = build_live_plan_request_toml(
+            repo_root,
+            **{**req_kwargs, "base_ref": cmp_before, "head_ref": cmp_after, "tested_ref": cmp_after},
+        )
+        sub_doc = tomllib.loads(sub_toml)
+        proj_sub = sub_doc.get("projection") if isinstance(sub_doc.get("projection"), dict) else {}
+        for tp in proj_sub.get("test_policy_paths") or ():
+            if isinstance(tp, str) and tp:
+                merged_policy_paths.add(tp)
+    req_toml = build_live_plan_request_toml(repo_root, **req_kwargs)
+    if merged_policy_paths:
+        tp_list_lit = "[" + ", ".join(_lsp._toml_quote(x) for x in sorted(merged_policy_paths)) + "]"
+        req_toml = req_toml.replace("test_policy_changed = false", "test_policy_changed = true", 1)
+        req_toml = req_toml.replace("test_policy_paths = []", f"test_policy_paths = {tp_list_lit}", 1)
+        req_toml = req_toml.replace('architecture_build_policy = "ordinary-targets"\narchitecture_build_policy_version = 2\n', "")
+else:
+    req_toml = build_live_plan_request_toml(repo_root, **req_kwargs)
+
 with tempfile.TemporaryDirectory(prefix="oasis7-local-plan-req-") as tmp_req_str:
     req_path = Path(tmp_req_str) / "plan_request.toml"
     req_path.write_text(req_toml, encoding="utf-8")
