@@ -128,6 +128,84 @@ fn cleanup_v2_actual_catalog_decodes_explicit_body_and_keeps_legacy_capture_byte
     );
 }
 #[test]
+fn paid_routes_defer_host_exclusions_until_all_envelopes_validate() {
+    use oasis7_world_service::consensus_action_payload::{
+        ConsensusActionPayloadBody as Body, ConsensusActionPayloadEnvelope as Envelope,
+        encode_paid_canonical_consensus_payload_v1, inspect_paid_committed_routes_v1,
+    };
+    let (close, legacy) = fixture();
+    let cleanup = Envelope {
+        version: 1,
+        gameplay_submission_origin: None,
+        auth: None,
+        body: Body::WorldCleanupV2 { request: close },
+    };
+    let direct = Envelope {
+        version: 1,
+        gameplay_submission_origin: None,
+        auth: None,
+        body: Body::WorldServiceIntent { request: legacy },
+    };
+    let simulator = Envelope::from_simulator_action(
+        oasis7_simulator::Action::MoveAgent {
+            agent_id: "agent".into(),
+            to: "site".into(),
+        },
+        oasis7_simulator::ActionSubmitter::System,
+    );
+    let runtime = Envelope::from_runtime_action(oasis7_runtime::Action::RegisterAgent {
+        agent_id: "agent".into(),
+        pos: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
+    });
+    let invalid = Envelope::from_runtime_action(oasis7_runtime::Action::WorldServiceIntent {
+        request: serde_json::json!({"unknown":true}),
+    });
+    let maximum = 16 << 20;
+    let pool = oasis7_proto::memory_budget::MemoryBudget::new(maximum, 0).unwrap();
+    let mut work = oasis7_wasm_abi::CanonicalCborWorkV1 {
+        visits_remaining: 100_000_000,
+        bytes_remaining: 1 << 30,
+        max_depth: 64,
+        max_map_keys: 4096,
+        max_key_bytes: 4096,
+    };
+    let raw = [
+        &direct, &cleanup, &cleanup, &simulator, &cleanup, &runtime, &invalid,
+    ]
+    .map(|e| {
+        encode_paid_canonical_consensus_payload_v1(e, &pool, &mut work, &mut || false, maximum)
+            .unwrap()
+    });
+    let before = pool.used();
+    let mut inspect = |range: std::ops::Range<usize>| {
+        let result =
+            inspect_paid_committed_routes_v1(&raw[range], &pool, &mut work, &mut || false, maximum);
+        assert_eq!(pool.used(), before);
+        result
+    };
+    let one = inspect(1..2).unwrap();
+    assert_eq!(check_paid_routes(&one, false), Ok(()));
+    assert_eq!(
+        check_paid_routes(&one, true),
+        Err(CleanupBatchErrorV2::UnsupportedMixedV2)
+    );
+    assert_eq!(
+        check_paid_routes(&inspect(1..4).unwrap(), false),
+        Err(CleanupBatchErrorV2::MultipleCleanupV2)
+    );
+    for range in [0..3, 2..4, 4..6] {
+        assert_eq!(
+            check_paid_routes(&inspect(range).unwrap(), false),
+            Err(CleanupBatchErrorV2::UnsupportedMixedV2)
+        );
+    }
+    assert!(inspect(0..7).is_err());
+    assert_eq!(inspect(0..1).unwrap().legacy, 1);
+    drop(raw);
+    assert_eq!(pool.used(), 0);
+}
+
+#[test]
 fn cleanup_v2_mixed_inputs_are_typed_rejections_before_any_world_mutation() {
     let (close, legacy) = fixture();
     for reverse in [false, true] {
@@ -447,6 +525,29 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
         max_map_keys: 4096,
         max_key_bytes: 4096,
     };
+    {
+        use oasis7_world_service::consensus_action_payload::{
+            encode_paid_canonical_consensus_payload_v1, inspect_paid_committed_routes_v1,
+        };
+        let raw: [_; 19] = std::array::from_fn(|i| {
+            encode_paid_canonical_consensus_payload_v1(
+                &envelopes[i],
+                &memory,
+                &mut work,
+                &mut || false,
+                maximum,
+            )
+            .unwrap()
+        });
+        let baseline = memory.used();
+        let routes =
+            inspect_paid_committed_routes_v1(&raw, &memory, &mut work, &mut || false, maximum)
+                .unwrap();
+        assert_eq!(routes.legacy, inputs.len());
+        assert!(!routes.runtime && !routes.simulator);
+        assert_eq!(check_paid_routes(&routes, false), Ok(()));
+        assert_eq!(memory.used(), baseline);
+    }
     let mut retained =
         super::super::paid_batch_tests::PaidBatch::new(&memory, records.len()).unwrap();
     let mut charged = retained.backing_bytes();
