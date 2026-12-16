@@ -449,7 +449,7 @@ fn run(dir: &Path, mode: ChildMode, _tls: bool) {
 // positions cannot select a formal Frozen, execution version or worker.
 #[cfg(target_os = "linux")]
 #[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-struct WriterCut {
+pub(in super::super) struct WriterCut {
     scope: [u8; 32],
     world: [u8; 16],
     tick: u64,
@@ -460,7 +460,7 @@ struct WriterCut {
 }
 
 #[cfg(target_os = "linux")]
-fn writer_cut<C: FnMut() -> bool>(
+pub(in super::super) fn writer_cut<C: FnMut() -> bool>(
     host: &mut FactoryHost<'_>,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> WriterCut {
@@ -528,6 +528,24 @@ fn verify_tls_authority_wal<C: FnMut() -> bool>(
     let mut view_root = None;
     let prefix = live_prefix(dir);
     let end = writer_cut(host, ctx);
+    let live: Vec<WriterCut> =
+        serde_cbor::from_slice(&fs::read(dir.join("live-requests")).unwrap()).unwrap();
+    // One observation after each completed request in exercise_paged.
+    // Seven historical requests, six at the expired intent, nine at
+    // registration and six at revocation. Only the first request of
+    // each new group appends, despite an unchanged simulation clock.
+    assert_eq!(live.len(), 28);
+    for (group, cut) in [
+        (&live[..7], &prefix[2]),
+        (&live[7..13], &live[7]),
+        (&live[13..22], &live[13]),
+        (&live[22..], &end),
+    ] {
+        for observed in group {
+            assert_eq!(observed, cut, "retry, refusal or read changed the writer");
+        }
+    }
+    let expired_original = fs::read(dir.join("expired-original")).unwrap();
     let originals: Vec<Vec<u8>> =
         serde_cbor::from_slice(&fs::read(dir.join("originals")).unwrap()).unwrap();
     assert_eq!(originals.len(), 4);
@@ -595,8 +613,13 @@ fn verify_tls_authority_wal<C: FnMut() -> bool>(
                         assert_eq!(observed, prefix[2]);
                         assert!(metadata.operations.iter().map(|op| &op.original).eq(&originals[1..]));
                     }
+                    3 => {
+                        assert_eq!(observed, live[7]);
+                        assert_eq!(metadata.operations[0].original, expired_original);
+                    }
+                    4 => assert_eq!(observed, live[13]),
                     5 => assert_eq!(observed, end),
-                    _ => {}
+                    _ => panic!("unexpected physical frame"),
                 }
                 let kinds = metadata.operations.iter().map(|op| (op.kind, op.sequence));
                 match frame.tick {

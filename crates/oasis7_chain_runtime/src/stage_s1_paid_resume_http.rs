@@ -23,6 +23,18 @@ pub(in super::super) struct ResumeOwner<'host, 'lock>(
 );
 
 impl<'host, 'lock> ResumeOwner<'host, 'lock> {
+    // Observe the live paged writer only between completed test requests.
+    #[cfg(test)]
+    pub(super) fn paged_writer_cut<C: FnMut() -> bool>(
+        &self,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Option<super::crash_tests::indexed::WriterCut> {
+        match &mut *self.0.borrow_mut() {
+            SessionHost::Paged(host, _) => Some(super::crash_tests::indexed::writer_cut(host, ctx)),
+            SessionHost::Hot(_) => None,
+        }
+    }
+
     // dark: #8601
     pub(in super::super) fn recover<C: FnMut() -> bool>(
         host: &'host mut PaidGameplayHost<'lock>,
