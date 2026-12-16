@@ -46,6 +46,75 @@ pub struct OrderedWrite<'a> {
     pub atom: &'a str,
 }
 
+impl<'a> OrderedWrite<'a> {
+    fn key(&self) -> (&'a str, &'a str, &'a str) {
+        (self.earlier, self.later, self.atom)
+    }
+}
+
+// A strictly sorted table can be searched directly. Otherwise keep only
+// indices, preserving the caller's declarations and exact directional keys.
+struct PermissionIndex<'a> {
+    entries: &'a [OrderedWrite<'a>],
+    order: Vec<usize>,
+}
+
+impl<'a> PermissionIndex<'a> {
+    fn build(entries: &'a [OrderedWrite<'a>]) -> Result<Self, SettlementError> {
+        let mut order = Vec::new();
+        for (i, permission) in entries.iter().enumerate() {
+            if !valid_id(permission.earlier)
+                || !valid_id(permission.later)
+                || !valid_id(permission.atom)
+                || permission.earlier == permission.later
+            {
+                return Err(SettlementError::WriteConflict);
+            }
+            if i == 0 {
+                continue;
+            }
+            let previous = entries[i - 1].key();
+            match permission.key().cmp(&previous) {
+                std::cmp::Ordering::Equal => return Err(SettlementError::WriteConflict),
+                std::cmp::Ordering::Greater if order.is_empty() => continue,
+                _ => {}
+            }
+            // Sort at the first inversion, then at most once per doubling.
+            // Always check the final partial batch before exposing the index.
+            let end = i + 1;
+            let old = order.len();
+            let added = end - old;
+            if end < entries.len() && added < old {
+                continue;
+            }
+            order
+                .try_reserve_exact(added)
+                .map_err(|_| SettlementError::Limit)?;
+            order.extend(old..end);
+            order.sort_unstable_by_key(|&index| entries[index].key());
+            if order
+                .windows(2)
+                .any(|w| entries[w[0]].key() == entries[w[1]].key())
+            {
+                return Err(SettlementError::WriteConflict);
+            }
+        }
+        Ok(Self { entries, order })
+    }
+
+    fn contains(&self, key: (&str, &str, &str)) -> bool {
+        if self.order.is_empty() {
+            self.entries
+                .binary_search_by_key(&key, OrderedWrite::key)
+                .is_ok()
+        } else {
+            self.order
+                .binary_search_by_key(&key, |&i| self.entries[i].key())
+                .is_ok()
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct SettlementLimits {
     pub terminals: usize,
@@ -94,17 +163,7 @@ pub(crate) fn validate_decoded(
     if plan.groups.len() != resolved.len() {
         return Err(SettlementError::DescriptorMismatch);
     }
-    let mut permissions = BTreeSet::new();
-    for permission in allowed {
-        if !valid_id(permission.earlier)
-            || !valid_id(permission.later)
-            || !valid_id(permission.atom)
-            || permission.earlier == permission.later
-            || !permissions.insert((permission.earlier, permission.later, permission.atom))
-        {
-            return Err(SettlementError::WriteConflict);
-        }
-    }
+    let permissions = PermissionIndex::build(allowed)?;
     let mut position = 0;
     let mut atoms = 0;
     let mut comparisons = 0_u64;
@@ -152,7 +211,7 @@ pub(crate) fn validate_decoded(
                         if comparisons > limits.comparisons {
                             return Err(SettlementError::Limit);
                         }
-                        if !permissions.contains(&(earlier, terminal.id, atom)) {
+                        if !permissions.contains((earlier, terminal.id, atom)) {
                             return Err(SettlementError::WriteConflict);
                         }
                     }
@@ -179,6 +238,82 @@ pub(crate) fn validate_decoded(
 mod tests {
     use super::*;
     use crate::rule_plan::{RuleGroupV1, RulePlanLimitsV1, RuleSinkV1};
+
+    fn permission(atom: &str) -> OrderedWrite<'_> {
+        OrderedWrite {
+            earlier: "before",
+            later: "after",
+            atom,
+        }
+    }
+
+    #[test]
+    fn permission_index_borrows_sorted_entries_and_checks_full_keys() {
+        let entries = [permission("a"), permission("b"), permission("c")];
+        let index = PermissionIndex::build(&entries).unwrap();
+        assert_eq!(index.order.capacity(), 0);
+        assert!(index.contains(("before", "after", "b")));
+        assert!(!index.contains(("after", "before", "b")));
+        assert!(!index.contains(("before", "after", "bb")));
+        assert!(!index.contains(("before", "other", "b")));
+        assert!(
+            !PermissionIndex::build(&[])
+                .unwrap()
+                .contains(entries[0].key())
+        );
+    }
+
+    #[test]
+    fn permission_index_checks_reordered_and_partial_batches() {
+        for atoms in [
+            ["b", "a", "c", "d", "e", "f", "g"],
+            ["g", "f", "e", "d", "c", "b", "a"],
+            ["a", "b", "c", "d", "e", "g", "f"],
+        ] {
+            let entries = atoms.map(permission);
+            let index = PermissionIndex::build(&entries).unwrap();
+            assert_eq!(index.order.len(), entries.len());
+            for atom in atoms {
+                assert!(index.contains(("before", "after", atom)));
+            }
+            assert!(!index.contains(("before", "after", "h")));
+            assert!(!index.contains(("after", "before", "c")));
+            for i in 1..entries.len() {
+                let mut duplicate = atoms.map(permission);
+                duplicate[i] = permission(atoms[0]);
+                assert!(matches!(
+                    PermissionIndex::build(&duplicate),
+                    Err(SettlementError::WriteConflict)
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn permission_index_rejects_invalid_entries_before_use() {
+        let long = "a".repeat(257);
+        for invalid in [
+            permission(""),
+            permission(&long),
+            OrderedWrite {
+                earlier: "",
+                ..permission("x")
+            },
+            OrderedWrite {
+                later: "",
+                ..permission("x")
+            },
+            OrderedWrite {
+                earlier: "after",
+                ..permission("x")
+            },
+        ] {
+            assert!(matches!(
+                PermissionIndex::build(&[permission("b"), permission("a"), invalid]),
+                Err(SettlementError::WriteConflict)
+            ));
+        }
+    }
 
     fn descriptor() -> RuleDescriptorRefV1 {
         RuleDescriptorRefV1 {
