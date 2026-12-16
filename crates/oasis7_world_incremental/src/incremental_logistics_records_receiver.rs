@@ -60,13 +60,14 @@ pub fn verify_logistics_transition_v1<R: ValueNodeReader, C: FnMut() -> bool>(
         .map_err(ValueTreeError::Memory)?;
     qualification.validate_binding(&record.before.digest()?)?;
     let prepared = {
-        let source = tree::Source {
+        let source = crate::incremental_record_tree::OwnedSource {
             source: context.values.source,
             memory,
             class: MemoryClass::Ordinary,
             io: RefCell::new(&mut *context.values.io),
             cancelled: RefCell::new(&mut context.cancelled),
             error: RefCell::new(None),
+            labels: genesis::LABELS,
         };
         let result = TransitionVerifier {
             parent,

@@ -96,8 +96,6 @@ mod closure;
 mod diff;
 #[path = "incremental_logistics_records_key_read.rs"]
 mod key_read;
-#[path = "incremental_logistics_records_tree.rs"]
-mod tree;
 
 #[path = "incremental_logistics_records_family.rs"]
 mod family;

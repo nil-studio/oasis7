@@ -493,8 +493,9 @@ pub use oasis7_world_state::agent_state;
 #[cfg(all(test, feature = "test_tier_full"))]
 mod env_mut;
 
-#[cfg(test)]
-mod formal_read_fixtures;
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub mod formal_read_fixtures;
 
 pub use world::{JournalEventPosition, RecipeExecutionReadiness};
 
