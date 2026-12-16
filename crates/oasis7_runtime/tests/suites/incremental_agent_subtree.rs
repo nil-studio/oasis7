@@ -173,139 +173,145 @@ fn seed_shape(
 }
 #[test]
 fn actual_borrowed_agent_genesis_cold_root_structure_preserves_original_cells() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
+    actual_borrowed_agent_genesis_cold_root_structure_preserves_original_cells_case(
+        PageCompression::Raw,
+    );
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn actual_borrowed_agent_genesis_cold_root_structure_preserves_original_cells_zstd() {
+    actual_borrowed_agent_genesis_cold_root_structure_preserves_original_cells_case(
+        PageCompression::Zstd,
+    );
+}
+fn actual_borrowed_agent_genesis_cold_root_structure_preserves_original_cells_case(
+    compression: PageCompression,
+) {
+    let directory = Directory::new();
+    let path = directory.0.join("agent-subtree-pages");
+    let roots = {
+        let memory = MemoryBudget::new(128 << 20, 16 << 20).unwrap();
+        let store = IncrementalPageStore::create(&path, memory.clone(), compression).unwrap();
+        seed(&store, &memory)
     };
-    for &compression in compressions {
-        let directory = Directory::new();
-        let path = directory.0.join("agent-subtree-pages");
-        let roots = {
-            let memory = MemoryBudget::new(128 << 20, 16 << 20).unwrap();
-            let store = IncrementalPageStore::create(&path, memory.clone(), compression).unwrap();
-            seed(&store, &memory)
+    // No source World, source store, producer pool, or original DTO survives.
+    for class in [MemoryClass::Ordinary, MemoryClass::Recovery] {
+        let memory = MemoryBudget::new(8 << 20, 4 << 20).unwrap();
+        let store = IncrementalPageStore::open(&path, memory.clone(), compression, class).unwrap();
+        let state = store.state_session(physical(), class).unwrap();
+        let values = store.value_session(physical());
+        let mut value_io = logical();
+        let mut keys = SemanticKeyBudget {
+            bytes_remaining: 1 << 20,
         };
-        // No source World, source store, producer pool, or original DTO survives.
-        for class in [MemoryClass::Ordinary, MemoryClass::Recovery] {
-            let memory = MemoryBudget::new(8 << 20, 4 << 20).unwrap();
-            let store =
-                IncrementalPageStore::open(&path, memory.clone(), compression, class).unwrap();
-            let state = store.state_session(physical(), class).unwrap();
-            let values = store.value_session(physical());
-            let mut value_io = logical();
-            let mut keys = SemanticKeyBudget {
-                bytes_remaining: 1 << 20,
-            };
-            let mut ctx = WorldFieldReadContextV1 {
-                root: &roots.state[0],
-                state: &state,
-                values: ValueReadContext {
-                    source: &values,
-                    memory: &memory,
-                    class,
-                    io: &mut value_io,
-                },
-                key_work: &mut keys,
-                semantic_bytes: 1024,
-                record_bytes: 128 << 10,
-                take_state_error: || state.take_read_error().map(state_error),
-                cancelled: || false,
-            };
-            let proof = qualify_agent_subtree_structure_v1(
-                &roots,
-                &mut ctx,
-                &mut StateScanBudget {
-                    nodes_remaining: 1_000_000,
-                    read_bytes_remaining: 256 << 20,
-                    leaves_remaining: 1000,
-                },
-                &mut AgentSubtreeScanWorkV1 {
-                    max_agents: 1,
-                    cells_remaining: 1000,
-                    max_scalar_bytes: 128 << 10,
-                },
-                &mut |_| panic!("structure-only fixture has no mailbox references"),
-            )
-            .unwrap();
-            proof.validate_binding(&roots).unwrap();
-            assert_eq!(proof.agent_count(), 1);
-            assert_eq!(proof.mailbox_reference_count(), 0);
-            use AgentFieldV1 as F;
-            use AgentSubtreeValueV1 as V;
-            for (field, ordinal, expected, text) in [
-                (F::Identity, 0, Some(V::Text { utf8_bytes: 9 }), "agent 界"),
-                (F::PositionX, 0, Some(V::I64(i64::MIN)), ""),
-                (F::PositionZ, 0, Some(V::I64(i64::MAX)), ""),
-                (
-                    F::BodyKind,
-                    0,
-                    Some(V::Text { utf8_bytes: 10 }),
-                    " raw body ",
-                ),
-                (F::BodyHeight, 0, Some(V::I64(i64::MIN)), ""),
-                (F::ResourceAmount, 0, Some(V::I64(0)), ""),
-                (F::ResourceAmount, 1, None, ""),
-                (F::SlotCapacity, 0, Some(V::U16(u16::MAX)), ""),
-                (F::ExpansionLevel, 0, Some(V::U16(u16::MAX)), ""),
-                (F::SlotCount, 0, Some(V::U64(2)), ""),
-                (F::SlotNext, 0, Some(V::U64(2)), ""),
-                (F::SlotId, 1, Some(V::Text { utf8_bytes: 8 }), " repeat "),
-                (F::SlotType, 1, Some(V::U8(5)), ""),
-                (F::SlotInstalled, 1, Some(V::OptionalText(Some(0))), ""),
-                (F::SlotLocked, 1, Some(V::Bool(true)), ""),
-                (F::CargoKind, 1, Some(V::U8(2)), ""),
-                (F::CargoQuantity, 1, Some(V::I64(i64::MIN)), ""),
-                (F::CargoUnitSize, 1, Some(V::I64(i64::MAX)), ""),
-                (F::ActivityPresent, 0, Some(V::Bool(true)), ""),
-                (F::ActivityOperationId, 0, Some(V::OptionalU64(Some(0))), ""),
-                (F::IntentSchema, 0, Some(V::U32(u32::MAX)), ""),
-                (
-                    F::IntentSource,
-                    0,
-                    Some(V::Text { utf8_bytes: 12 }),
-                    " raw source ",
-                ),
-            ] {
-                let _output = memory.reserve(1024, class).unwrap();
-                let mut output = Vec::with_capacity(1024);
-                assert_eq!(
-                    read_agent_subtree_scalar_raw_v1(
-                        &roots,
-                        AgentSubtreeScalarRequestV1 {
-                            agent: "agent 界",
-                            field,
-                            ordinal
-                        },
-                        &mut ctx,
-                        128 << 10,
-                        &mut output
-                    )
-                    .unwrap(),
-                    expected
-                );
-                assert_eq!(output, text.as_bytes());
-            }
-            let _output = memory.reserve(66_000, class).unwrap();
-            let mut output = Vec::with_capacity(66_000);
+        let mut ctx = WorldFieldReadContextV1 {
+            root: &roots.state[0],
+            state: &state,
+            values: ValueReadContext {
+                source: &values,
+                memory: &memory,
+                class,
+                io: &mut value_io,
+            },
+            key_work: &mut keys,
+            semantic_bytes: 1024,
+            record_bytes: 128 << 10,
+            take_state_error: || state.take_read_error().map(state_error),
+            cancelled: || false,
+        };
+        let proof = qualify_agent_subtree_structure_v1(
+            &roots,
+            &mut ctx,
+            &mut StateScanBudget {
+                nodes_remaining: 1_000_000,
+                read_bytes_remaining: 256 << 20,
+                leaves_remaining: 1000,
+            },
+            &mut AgentSubtreeScanWorkV1 {
+                max_agents: 1,
+                cells_remaining: 1000,
+                max_scalar_bytes: 128 << 10,
+            },
+            &mut |_| panic!("structure-only fixture has no mailbox references"),
+        )
+        .unwrap();
+        proof.validate_binding(&roots).unwrap();
+        assert_eq!(proof.agent_count(), 1);
+        assert_eq!(proof.mailbox_reference_count(), 0);
+        use AgentFieldV1 as F;
+        use AgentSubtreeValueV1 as V;
+        for (field, ordinal, expected, text) in [
+            (F::Identity, 0, Some(V::Text { utf8_bytes: 9 }), "agent 界"),
+            (F::PositionX, 0, Some(V::I64(i64::MIN)), ""),
+            (F::PositionZ, 0, Some(V::I64(i64::MAX)), ""),
+            (
+                F::BodyKind,
+                0,
+                Some(V::Text { utf8_bytes: 10 }),
+                " raw body ",
+            ),
+            (F::BodyHeight, 0, Some(V::I64(i64::MIN)), ""),
+            (F::ResourceAmount, 0, Some(V::I64(0)), ""),
+            (F::ResourceAmount, 1, None, ""),
+            (F::SlotCapacity, 0, Some(V::U16(u16::MAX)), ""),
+            (F::ExpansionLevel, 0, Some(V::U16(u16::MAX)), ""),
+            (F::SlotCount, 0, Some(V::U64(2)), ""),
+            (F::SlotNext, 0, Some(V::U64(2)), ""),
+            (F::SlotId, 1, Some(V::Text { utf8_bytes: 8 }), " repeat "),
+            (F::SlotType, 1, Some(V::U8(5)), ""),
+            (F::SlotInstalled, 1, Some(V::OptionalText(Some(0))), ""),
+            (F::SlotLocked, 1, Some(V::Bool(true)), ""),
+            (F::CargoKind, 1, Some(V::U8(2)), ""),
+            (F::CargoQuantity, 1, Some(V::I64(i64::MIN)), ""),
+            (F::CargoUnitSize, 1, Some(V::I64(i64::MAX)), ""),
+            (F::ActivityPresent, 0, Some(V::Bool(true)), ""),
+            (F::ActivityOperationId, 0, Some(V::OptionalU64(Some(0))), ""),
+            (F::IntentSchema, 0, Some(V::U32(u32::MAX)), ""),
+            (
+                F::IntentSource,
+                0,
+                Some(V::Text { utf8_bytes: 12 }),
+                " raw source ",
+            ),
+        ] {
+            let _output = memory.reserve(1024, class).unwrap();
+            let mut output = Vec::with_capacity(1024);
             assert_eq!(
                 read_agent_subtree_scalar_raw_v1(
                     &roots,
                     AgentSubtreeScalarRequestV1 {
                         agent: "agent 界",
-                        field: F::IntentSummary,
-                        ordinal: 0
+                        field,
+                        ordinal
                     },
                     &mut ctx,
                     128 << 10,
                     &mut output
                 )
                 .unwrap(),
-                Some(V::Text { utf8_bytes: 66_000 })
+                expected
             );
-            assert_eq!(output.len(), 66_000);
-            assert!(output.chunks_exact(3).all(|bytes| bytes == "界".as_bytes()));
+            assert_eq!(output, text.as_bytes());
         }
+        let _output = memory.reserve(66_000, class).unwrap();
+        let mut output = Vec::with_capacity(66_000);
+        assert_eq!(
+            read_agent_subtree_scalar_raw_v1(
+                &roots,
+                AgentSubtreeScalarRequestV1 {
+                    agent: "agent 界",
+                    field: F::IntentSummary,
+                    ordinal: 0
+                },
+                &mut ctx,
+                128 << 10,
+                &mut output
+            )
+            .unwrap(),
+            Some(V::Text { utf8_bytes: 66_000 })
+        );
+        assert_eq!(output.len(), 66_000);
+        assert!(output.chunks_exact(3).all(|bytes| bytes == "界".as_bytes()));
     }
 }
 

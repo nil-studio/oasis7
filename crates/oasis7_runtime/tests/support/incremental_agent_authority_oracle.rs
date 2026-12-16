@@ -312,25 +312,30 @@ pub(super) fn assert_complete_original_rows(
 
 #[test]
 fn literal_original_keys_profiles_and_payloads_cover_every_agent_column() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
+    literal_original_keys_profiles_and_payloads_cover_every_agent_column_case(PageCompression::Raw);
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn literal_original_keys_profiles_and_payloads_cover_every_agent_column_zstd() {
+    literal_original_keys_profiles_and_payloads_cover_every_agent_column_case(
+        PageCompression::Zstd,
+    );
+}
+fn literal_original_keys_profiles_and_payloads_cover_every_agent_column_case(
+    compression: PageCompression,
+) {
+    let directory = Directory::new();
+    let path = directory.0.join("oracle");
+    let roots = {
+        let memory = MemoryBudget::new(128 << 20, 16 << 20).unwrap();
+        let store = IncrementalPageStore::create(&path, memory.clone(), compression).unwrap();
+        seed(&store, &memory, &source())
     };
-    for &compression in compressions {
-        let directory = Directory::new();
-        let path = directory.0.join("oracle");
-        let roots = {
-            let memory = MemoryBudget::new(128 << 20, 16 << 20).unwrap();
-            let store = IncrementalPageStore::create(&path, memory.clone(), compression).unwrap();
-            seed(&store, &memory, &source())
-        };
-        let memory = MemoryBudget::new(8 << 20, 4 << 20).unwrap();
-        let store =
-            IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Recovery)
-                .unwrap();
-        assert_complete_original_rows(&store, &memory, &roots, MemoryClass::Recovery, &source());
-    }
+    let memory = MemoryBudget::new(8 << 20, 4 << 20).unwrap();
+    let store =
+        IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Recovery)
+            .unwrap();
+    assert_complete_original_rows(&store, &memory, &roots, MemoryClass::Recovery, &source());
 }
 
 #[test]

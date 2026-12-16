@@ -243,28 +243,35 @@ fn run(compression: PageCompression, summary_units: usize, slots: usize) -> [u64
 }
 #[test]
 fn scalar_sender_and_real_receiver_skip_unchanged_agent_summary_and_rows() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
-    for &compression in compressions {
-        let small = run(compression, 32, 3);
-        let large = run(compression, 350_000, 32);
-        eprintln!(
-            "agent fixed-delta {compression:?} small={small:?} large={large:?}; logical first4, physical state/value/writer last6"
+    scalar_sender_and_real_receiver_skip_unchanged_agent_summary_and_rows_case(
+        PageCompression::Raw,
+    );
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn scalar_sender_and_real_receiver_skip_unchanged_agent_summary_and_rows_zstd() {
+    scalar_sender_and_real_receiver_skip_unchanged_agent_summary_and_rows_case(
+        PageCompression::Zstd,
+    );
+}
+fn scalar_sender_and_real_receiver_skip_unchanged_agent_summary_and_rows_case(
+    compression: PageCompression,
+) {
+    let small = run(compression, 32, 3);
+    let large = run(compression, 350_000, 32);
+    eprintln!(
+        "agent fixed-delta {compression:?} small={small:?} large={large:?}; logical first4, physical state/value/writer last6"
+    );
+    for i in [1, 3, 5, 7, 9] {
+        assert!(
+            large[i] <= small[i] + (64 << 10),
+            "unchanged payload growth leaked in byte channel{i}"
         );
-        for i in [1, 3, 5, 7, 9] {
-            assert!(
-                large[i] <= small[i] + (64 << 10),
-                "unchanged payload growth leaked in byte channel{i}"
-            );
-        }
-        for i in [0, 2, 4, 6, 8] {
-            assert!(
-                large[i] <= small[i] + 1024,
-                "unchanged row growth leaked in operation channel{i}"
-            );
-        }
+    }
+    for i in [0, 2, 4, 6, 8] {
+        assert!(
+            large[i] <= small[i] + 1024,
+            "unchanged row growth leaked in operation channel{i}"
+        );
     }
 }

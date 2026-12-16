@@ -371,142 +371,141 @@ fn physical_bid_overlay_read() -> PageIoBudget {
 
 #[test]
 fn marketplace_bid_pair_membership_survives_identity_migration_and_delete_cold_reopen() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
-    for &compression in compressions {
-        let directory = Directory::new();
-        let path = directory.0.join("pages");
-        let genesis_bytes = prepare_state_roots(&path, compression);
-        let genesis = RootSetV1::from_canonical_bytes(&genesis_bytes).unwrap();
+    marketplace_bid_pair_membership_survives_identity_migration_and_delete_cold_reopen_case(
+        PageCompression::Raw,
+    );
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn marketplace_bid_pair_membership_survives_identity_migration_and_delete_cold_reopen_zstd() {
+    marketplace_bid_pair_membership_survives_identity_migration_and_delete_cold_reopen_case(
+        PageCompression::Zstd,
+    );
+}
+fn marketplace_bid_pair_membership_survives_identity_migration_and_delete_cold_reopen_case(
+    compression: PageCompression,
+) {
+    let directory = Directory::new();
+    let path = directory.0.join("pages");
+    let genesis_bytes = prepare_state_roots(&path, compression);
+    let genesis = RootSetV1::from_canonical_bytes(&genesis_bytes).unwrap();
 
-        // The initial pair memberships and original bid identities are read
-        // from reopened pages using independent literal field/key encodings.
-        {
-            let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();
-            let store = IncrementalPageStore::open(
-                &path,
-                memory.clone(),
-                compression,
-                MemoryClass::Ordinary,
-            )
-            .unwrap();
-            assert_eq!(
-                read_bid_identity(&store, &genesis.state, &memory, "bids/组件", 0),
-                (7, "buyer/一".to_owned())
-            );
-            assert_eq!(
-                read_bid_identity(&store, &genesis.state, &memory, "bids/组件", 1),
-                (8, "buyer/二".to_owned())
-            );
-            assert!(bid_pair_group_exists(
-                &store,
-                &genesis.state,
-                &memory,
-                "bids/组件",
-                7,
-                "buyer/一"
-            ));
-            assert!(bid_pair_group_exists(
-                &store,
-                &genesis.state,
-                &memory,
-                "bids/组件",
-                8,
-                "buyer/二"
-            ));
-        }
-
-        // Move the first stable bid into the second bid's pair. Its original
-        // price and Vec position remain intact, while the old pair group is
-        // removed and the destination pair contains both stable IDs.
-        let moved_bytes = persist_bid_change(
-            &path,
-            compression,
-            &genesis,
-            1,
-            ModuleArtifactBidChangeV1::UpdateIdentity {
-                ordinal: 0,
-                expected_order_id: 7,
-                expected_bidder_agent_id: "buyer/一",
-                after_order_id: 8,
-                after_bidder_agent_id: "buyer/二",
-            },
-        );
-        let moved = RootSetV1::from_canonical_bytes(&moved_bytes).unwrap();
-        {
-            let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();
-            let store = IncrementalPageStore::open(
-                &path,
-                memory.clone(),
-                compression,
-                MemoryClass::Ordinary,
-            )
-            .unwrap();
-            verify_world_state_closure(&store, &moved, &memory);
-            assert_eq!(
-                read_bid_identity(&store, &moved.state, &memory, "bids/组件", 0),
-                (8, "buyer/二".to_owned())
-            );
-            assert_eq!(
-                read_bid_identity(&store, &moved.state, &memory, "bids/组件", 1),
-                (8, "buyer/二".to_owned())
-            );
-            assert_eq!(
-                read_bid_price(&store, &moved.state, &memory, "bids/组件", 0),
-                -5
-            );
-            assert!(!bid_pair_group_exists(
-                &store,
-                &moved.state,
-                &memory,
-                "bids/组件",
-                7,
-                "buyer/一"
-            ));
-            assert!(bid_pair_group_exists(
-                &store,
-                &moved.state,
-                &memory,
-                "bids/组件",
-                8,
-                "buyer/二"
-            ));
-        }
-
-        // Delete every member of the now-duplicate pair in one typed change.
-        // The final RootSet is reopened and the full owner closure is checked
-        // before direct reads confirm the empty sequence and removed group.
-        let deleted_bytes = persist_bid_change(
-            &path,
-            compression,
-            &moved,
-            2,
-            ModuleArtifactBidChangeV1::DeleteMatching {
-                order_id: 8,
-                bidder_agent_id: "buyer/二",
-                expected_matches: 2,
-            },
-        );
-        let deleted = RootSetV1::from_canonical_bytes(&deleted_bytes).unwrap();
+    // The initial pair memberships and original bid identities are read
+    // from reopened pages using independent literal field/key encodings.
+    {
         let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();
         let store =
             IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Ordinary)
                 .unwrap();
-        verify_world_state_closure(&store, &deleted, &memory);
         assert_eq!(
-            read_bid_length(&store, &deleted.state, &memory, "bids/组件"),
-            0
+            read_bid_identity(&store, &genesis.state, &memory, "bids/组件", 0),
+            (7, "buyer/一".to_owned())
         );
-        assert!(!bid_pair_group_exists(
+        assert_eq!(
+            read_bid_identity(&store, &genesis.state, &memory, "bids/组件", 1),
+            (8, "buyer/二".to_owned())
+        );
+        assert!(bid_pair_group_exists(
             &store,
-            &deleted.state,
+            &genesis.state,
+            &memory,
+            "bids/组件",
+            7,
+            "buyer/一"
+        ));
+        assert!(bid_pair_group_exists(
+            &store,
+            &genesis.state,
             &memory,
             "bids/组件",
             8,
             "buyer/二"
         ));
     }
+
+    // Move the first stable bid into the second bid's pair. Its original
+    // price and Vec position remain intact, while the old pair group is
+    // removed and the destination pair contains both stable IDs.
+    let moved_bytes = persist_bid_change(
+        &path,
+        compression,
+        &genesis,
+        1,
+        ModuleArtifactBidChangeV1::UpdateIdentity {
+            ordinal: 0,
+            expected_order_id: 7,
+            expected_bidder_agent_id: "buyer/一",
+            after_order_id: 8,
+            after_bidder_agent_id: "buyer/二",
+        },
+    );
+    let moved = RootSetV1::from_canonical_bytes(&moved_bytes).unwrap();
+    {
+        let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();
+        let store =
+            IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Ordinary)
+                .unwrap();
+        verify_world_state_closure(&store, &moved, &memory);
+        assert_eq!(
+            read_bid_identity(&store, &moved.state, &memory, "bids/组件", 0),
+            (8, "buyer/二".to_owned())
+        );
+        assert_eq!(
+            read_bid_identity(&store, &moved.state, &memory, "bids/组件", 1),
+            (8, "buyer/二".to_owned())
+        );
+        assert_eq!(
+            read_bid_price(&store, &moved.state, &memory, "bids/组件", 0),
+            -5
+        );
+        assert!(!bid_pair_group_exists(
+            &store,
+            &moved.state,
+            &memory,
+            "bids/组件",
+            7,
+            "buyer/一"
+        ));
+        assert!(bid_pair_group_exists(
+            &store,
+            &moved.state,
+            &memory,
+            "bids/组件",
+            8,
+            "buyer/二"
+        ));
+    }
+
+    // Delete every member of the now-duplicate pair in one typed change.
+    // The final RootSet is reopened and the full owner closure is checked
+    // before direct reads confirm the empty sequence and removed group.
+    let deleted_bytes = persist_bid_change(
+        &path,
+        compression,
+        &moved,
+        2,
+        ModuleArtifactBidChangeV1::DeleteMatching {
+            order_id: 8,
+            bidder_agent_id: "buyer/二",
+            expected_matches: 2,
+        },
+    );
+    let deleted = RootSetV1::from_canonical_bytes(&deleted_bytes).unwrap();
+    let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();
+    let store =
+        IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Ordinary)
+            .unwrap();
+    verify_world_state_closure(&store, &deleted, &memory);
+    assert_eq!(
+        read_bid_length(&store, &deleted.state, &memory, "bids/组件"),
+        0
+    );
+    assert!(!bid_pair_group_exists(
+        &store,
+        &deleted.state,
+        &memory,
+        "bids/组件",
+        8,
+        "buyer/二"
+    ));
 }

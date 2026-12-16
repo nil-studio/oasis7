@@ -5,141 +5,147 @@ use oasis7_runtime::incremental_inventory_overlay_read::{
 
 #[test]
 fn typed_reads_see_prior_contributions_without_replacing_the_parent() {
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
-        let directory = Directory::new();
-        let memory = MemoryBudget::new(32 << 20, 1 << 20).unwrap();
-        let _fixture = memory.reserve(128 << 10, MemoryClass::Ordinary).unwrap();
-        let store =
-            IncrementalPageStore::create(&directory.0.join("pages"), memory.clone(), compression)
-                .unwrap();
-        let (_, bytes) = build(&source(), &store, &memory);
-        let root = StateRootV1::from_canonical_bytes(&bytes).unwrap();
-        let parent = parent(&root);
-        let live = parent.fence().unwrap();
-        let state = store
-            .state_session(physical(), MemoryClass::Ordinary)
+    typed_reads_see_prior_contributions_without_replacing_the_parent_case(PageCompression::Raw);
+}
+#[test]
+fn typed_reads_see_prior_contributions_without_replacing_the_parent_zstd() {
+    typed_reads_see_prior_contributions_without_replacing_the_parent_case(PageCompression::Zstd);
+}
+fn typed_reads_see_prior_contributions_without_replacing_the_parent_case(
+    compression: PageCompression,
+) {
+    let directory = Directory::new();
+    let memory = MemoryBudget::new(32 << 20, 1 << 20).unwrap();
+    let _fixture = memory.reserve(128 << 10, MemoryClass::Ordinary).unwrap();
+    let store =
+        IncrementalPageStore::create(&directory.0.join("pages"), memory.clone(), compression)
             .unwrap();
-        let mut transaction =
-            ExecutionTransaction::begin(parent.clone(), [6; 32], &state, &memory, limits())
-                .unwrap();
-        let no = Cell::new(false);
-        let agent = MaterialLedgerId::Agent("a".into());
-        let site = MaterialLedgerId::Site("new".into());
-        for change in [
-            InventoryChangeRefV1::Resource {
-                key: ResourceKind::Data,
-                expected: Some(9),
-                after: Some(10),
-            },
-            InventoryChangeRefV1::Material {
-                key: "",
-                expected: Some(0),
-                after: None,
-            },
-            InventoryChangeRefV1::LedgerMaterial {
-                ledger: &agent,
-                material: "x:y",
-                expected: LedgerQuantityV1::Value(-3),
-                after: None,
-                create_ledger: false,
-            },
-            InventoryChangeRefV1::LedgerMaterial {
-                ledger: &site,
-                material: "ore",
-                expected: LedgerQuantityV1::LedgerAbsent,
-                after: Some(7),
-                create_ledger: true,
-            },
-        ] {
-            let mut writes = Writes::new(&memory);
-            let (prepared, _) = prepare(change, &root, &store, &memory, &mut writes, &no, &no);
-            let guard = transaction.guard();
-            contribute_inventory_change_v1(
-                &prepared.unwrap(),
-                &writes.rows.borrow(),
-                &mut transaction,
-                &guard,
-                &live,
-                &memory,
-                || false,
-            )
-            .unwrap();
-        }
-        let values = store.value_session(physical());
-        let mut io = logical();
-        let mut work = SemanticKeyBudget {
-            bytes_remaining: 1 << 20,
-        };
-        {
-            let mut read = InventoryOverlayReadContext {
-                transaction: &mut transaction,
-                values: ValueReadContext {
-                    source: &values,
-                    memory: &memory,
-                    class: MemoryClass::Ordinary,
-                    io: &mut io,
-                },
-                key_work: &mut work,
-                semantic_bytes: 1024,
-                record_bytes: 4096,
-                take_state_error: || state.take_read_error().map(typed),
-                cancelled: || false,
-            };
-            assert_eq!(read.resource(ResourceKind::Data).unwrap(), Some(10));
-            assert_eq!(read.material("").unwrap(), None);
-            assert_eq!(read.material("x:y").unwrap(), Some(i64::MAX));
-            assert_eq!(
-                read.ledger(&agent, "x:y").unwrap(),
-                LedgerQuantityV1::MaterialAbsent
-            );
-            assert_eq!(
-                read.ledger(&site, "ore").unwrap(),
-                LedgerQuantityV1::Value(7)
-            );
-            assert_eq!(
-                read.ledger(&MaterialLedgerId::Factory("a".into()), "")
-                    .unwrap(),
-                LedgerQuantityV1::Value(42)
-            );
-            assert_eq!(
-                read.ledger(&MaterialLedgerId::World, "none").unwrap(),
-                LedgerQuantityV1::MaterialAbsent
-            );
-            assert_eq!(
-                read.ledger(&MaterialLedgerId::Site("missing".into()), "ore")
-                    .unwrap(),
-                LedgerQuantityV1::LedgerAbsent
-            );
-        }
-        assert_eq!(
-            quantity(&root, &store, &memory, 0),
-            LedgerQuantityV1::Value(9)
-        );
-        assert_eq!(
-            quantity(&root, &store, &memory, 2),
-            LedgerQuantityV1::Value(-3)
-        );
-        let guard = transaction.guard();
-        let sealed = transaction.seal(&guard, &live, 1).unwrap();
-        assert_eq!(sealed.record.reads.len(), 16);
-        assert_eq!(sealed.record.writes.len(), 5);
-        // Independent verification is a separate bounded operation, with the
-        // same allowance, rather than the transaction/seal reader's spent quota.
-        let verification_state = store
-            .state_session(physical(), MemoryClass::Ordinary)
-            .unwrap();
-        let verified = TransitionVerifier {
-            parent: &parent,
-            operation: [6; 32],
-            source: &verification_state,
-            memory: &memory,
-            class: MemoryClass::Ordinary,
-            max_pending_node_bytes: 4 << 20,
-        }
-        .verify(&sealed.record)
+    let (_, bytes) = build(&source(), &store, &memory);
+    let root = StateRootV1::from_canonical_bytes(&bytes).unwrap();
+    let parent = parent(&root);
+    let live = parent.fence().unwrap();
+    let state = store
+        .state_session(physical(), MemoryClass::Ordinary)
         .unwrap();
-        assert_eq!(verified.record.after, sealed.record.after);
+    let mut transaction =
+        ExecutionTransaction::begin(parent.clone(), [6; 32], &state, &memory, limits()).unwrap();
+    let no = Cell::new(false);
+    let agent = MaterialLedgerId::Agent("a".into());
+    let site = MaterialLedgerId::Site("new".into());
+    for change in [
+        InventoryChangeRefV1::Resource {
+            key: ResourceKind::Data,
+            expected: Some(9),
+            after: Some(10),
+        },
+        InventoryChangeRefV1::Material {
+            key: "",
+            expected: Some(0),
+            after: None,
+        },
+        InventoryChangeRefV1::LedgerMaterial {
+            ledger: &agent,
+            material: "x:y",
+            expected: LedgerQuantityV1::Value(-3),
+            after: None,
+            create_ledger: false,
+        },
+        InventoryChangeRefV1::LedgerMaterial {
+            ledger: &site,
+            material: "ore",
+            expected: LedgerQuantityV1::LedgerAbsent,
+            after: Some(7),
+            create_ledger: true,
+        },
+    ] {
+        let mut writes = Writes::new(&memory);
+        let (prepared, _) = prepare(change, &root, &store, &memory, &mut writes, &no, &no);
+        let guard = transaction.guard();
+        contribute_inventory_change_v1(
+            &prepared.unwrap(),
+            &writes.rows.borrow(),
+            &mut transaction,
+            &guard,
+            &live,
+            &memory,
+            || false,
+        )
+        .unwrap();
     }
+    let values = store.value_session(physical());
+    let mut io = logical();
+    let mut work = SemanticKeyBudget {
+        bytes_remaining: 1 << 20,
+    };
+    {
+        let mut read = InventoryOverlayReadContext {
+            transaction: &mut transaction,
+            values: ValueReadContext {
+                source: &values,
+                memory: &memory,
+                class: MemoryClass::Ordinary,
+                io: &mut io,
+            },
+            key_work: &mut work,
+            semantic_bytes: 1024,
+            record_bytes: 4096,
+            take_state_error: || state.take_read_error().map(typed),
+            cancelled: || false,
+        };
+        assert_eq!(read.resource(ResourceKind::Data).unwrap(), Some(10));
+        assert_eq!(read.material("").unwrap(), None);
+        assert_eq!(read.material("x:y").unwrap(), Some(i64::MAX));
+        assert_eq!(
+            read.ledger(&agent, "x:y").unwrap(),
+            LedgerQuantityV1::MaterialAbsent
+        );
+        assert_eq!(
+            read.ledger(&site, "ore").unwrap(),
+            LedgerQuantityV1::Value(7)
+        );
+        assert_eq!(
+            read.ledger(&MaterialLedgerId::Factory("a".into()), "")
+                .unwrap(),
+            LedgerQuantityV1::Value(42)
+        );
+        assert_eq!(
+            read.ledger(&MaterialLedgerId::World, "none").unwrap(),
+            LedgerQuantityV1::MaterialAbsent
+        );
+        assert_eq!(
+            read.ledger(&MaterialLedgerId::Site("missing".into()), "ore")
+                .unwrap(),
+            LedgerQuantityV1::LedgerAbsent
+        );
+    }
+    assert_eq!(
+        quantity(&root, &store, &memory, 0),
+        LedgerQuantityV1::Value(9)
+    );
+    assert_eq!(
+        quantity(&root, &store, &memory, 2),
+        LedgerQuantityV1::Value(-3)
+    );
+    let guard = transaction.guard();
+    let sealed = transaction.seal(&guard, &live, 1).unwrap();
+    assert_eq!(sealed.record.reads.len(), 16);
+    assert_eq!(sealed.record.writes.len(), 5);
+    // Independent verification is a separate bounded operation, with the
+    // same allowance, rather than the transaction/seal reader's spent quota.
+    let verification_state = store
+        .state_session(physical(), MemoryClass::Ordinary)
+        .unwrap();
+    let verified = TransitionVerifier {
+        parent: &parent,
+        operation: [6; 32],
+        source: &verification_state,
+        memory: &memory,
+        class: MemoryClass::Ordinary,
+        max_pending_node_bytes: 4 << 20,
+    }
+    .verify(&sealed.record)
+    .unwrap();
+    assert_eq!(verified.record.after, sealed.record.after);
 }
 
 #[test]

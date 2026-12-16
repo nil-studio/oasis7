@@ -169,124 +169,126 @@ fn quantity(
 }
 #[test]
 fn point_changes_preserve_old_root_and_touch_only_their_exact_leaves() {
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
-        let directory = Directory::new();
-        let path = directory.0.join("pages");
-        let memory = MemoryBudget::new(32 << 20, 1 << 20).unwrap();
-        let _fixture = memory.reserve(128 << 10, MemoryClass::Ordinary).unwrap();
-        let (original, updated) = {
-            let store = IncrementalPageStore::create(&path, memory.clone(), compression).unwrap();
-            let (_, bytes) = build(&source(), &store, &memory);
-            let original = StateRootV1::from_canonical_bytes(&bytes).unwrap();
-            let mut root = original.clone();
-            let no = Cell::new(false);
-            for case in 0..4 {
-                let ledger = MaterialLedgerId::Site("new".into());
-                let change = match case {
-                    0 => InventoryChangeRefV1::Resource {
-                        key: ResourceKind::Data,
-                        expected: Some(9),
-                        after: Some(10),
-                    },
-                    1 => InventoryChangeRefV1::Material {
-                        key: "",
-                        expected: Some(0),
-                        after: None,
-                    },
-                    2 => InventoryChangeRefV1::LedgerMaterial {
-                        ledger: &MaterialLedgerId::Agent("a".into()),
-                        material: "x:y",
-                        expected: LedgerQuantityV1::Value(-3),
-                        after: None,
-                        create_ledger: false,
-                    },
-                    _ => InventoryChangeRefV1::LedgerMaterial {
-                        ledger: &ledger,
-                        material: "ore",
-                        expected: LedgerQuantityV1::LedgerAbsent,
-                        after: Some(i64::MAX),
-                        create_ledger: true,
-                    },
-                };
-                let mut writes = Writes::new(&memory);
-                let prepared = prepare(change, &root, &store, &memory, &mut writes, &no, &no)
-                    .0
-                    .unwrap();
-                assert_eq!(prepared.records(), if case == 3 { 2 } else { 1 });
-                for row in writes.rows.borrow().iter() {
-                    assert!(row.uses_budget(&memory));
-                }
-                if case == 0 {
-                    let (expected, _) = key(
-                        "resources",
-                        FieldShape::Map,
-                        WorldFieldRecordKindV1::Entry,
-                        Some(&[3, 2]),
-                    );
-                    assert_eq!(writes.rows.borrow()[0].key, expected.as_bytes());
-                }
-                if case == 3 {
-                    let expected_pair =
-                        pair_token(&ledger_token(2, Some("new")), &text_token("ore"));
-                    let (expected, _) = key(
-                        "material_ledgers",
-                        FieldShape::NestedMap,
-                        WorldFieldRecordKindV1::Entry,
-                        Some(&expected_pair),
-                    );
-                    assert!(
-                        writes
-                            .rows
-                            .borrow()
-                            .iter()
-                            .any(|row| row.key == expected.as_bytes())
-                    );
-                }
-                let next = apply(&prepared, &root, &writes, &store, &memory);
-                root = StateRootV1::from_canonical_bytes(&next).unwrap();
+    point_changes_preserve_old_root_and_touch_only_their_exact_leaves_case(PageCompression::Raw);
+}
+#[test]
+fn point_changes_preserve_old_root_and_touch_only_their_exact_leaves_zstd() {
+    point_changes_preserve_old_root_and_touch_only_their_exact_leaves_case(PageCompression::Zstd);
+}
+fn point_changes_preserve_old_root_and_touch_only_their_exact_leaves_case(
+    compression: PageCompression,
+) {
+    let directory = Directory::new();
+    let path = directory.0.join("pages");
+    let memory = MemoryBudget::new(32 << 20, 1 << 20).unwrap();
+    let _fixture = memory.reserve(128 << 10, MemoryClass::Ordinary).unwrap();
+    let (original, updated) = {
+        let store = IncrementalPageStore::create(&path, memory.clone(), compression).unwrap();
+        let (_, bytes) = build(&source(), &store, &memory);
+        let original = StateRootV1::from_canonical_bytes(&bytes).unwrap();
+        let mut root = original.clone();
+        let no = Cell::new(false);
+        for case in 0..4 {
+            let ledger = MaterialLedgerId::Site("new".into());
+            let change = match case {
+                0 => InventoryChangeRefV1::Resource {
+                    key: ResourceKind::Data,
+                    expected: Some(9),
+                    after: Some(10),
+                },
+                1 => InventoryChangeRefV1::Material {
+                    key: "",
+                    expected: Some(0),
+                    after: None,
+                },
+                2 => InventoryChangeRefV1::LedgerMaterial {
+                    ledger: &MaterialLedgerId::Agent("a".into()),
+                    material: "x:y",
+                    expected: LedgerQuantityV1::Value(-3),
+                    after: None,
+                    create_ledger: false,
+                },
+                _ => InventoryChangeRefV1::LedgerMaterial {
+                    ledger: &ledger,
+                    material: "ore",
+                    expected: LedgerQuantityV1::LedgerAbsent,
+                    after: Some(i64::MAX),
+                    create_ledger: true,
+                },
+            };
+            let mut writes = Writes::new(&memory);
+            let prepared = prepare(change, &root, &store, &memory, &mut writes, &no, &no)
+                .0
+                .unwrap();
+            assert_eq!(prepared.records(), if case == 3 { 2 } else { 1 });
+            for row in writes.rows.borrow().iter() {
+                assert!(row.uses_budget(&memory));
             }
-            assert_eq!(root.leaf_count, original.leaf_count);
-            (bytes, root.canonical_bytes().unwrap())
-        };
-        for bytes in [&original[..], &updated[..]] {
-            let store = IncrementalPageStore::open(
-                &path,
-                memory.clone(),
-                compression,
-                MemoryClass::Ordinary,
-            )
-            .unwrap();
-            let root = StateRootV1::from_canonical_bytes(bytes).unwrap();
-            let old = bytes == original.as_slice();
-            assert_eq!(
-                quantity(&root, &store, &memory, 0),
-                LedgerQuantityV1::Value(if old { 9 } else { 10 })
-            );
-            assert_eq!(
-                quantity(&root, &store, &memory, 1),
-                if old {
-                    LedgerQuantityV1::Value(0)
-                } else {
-                    LedgerQuantityV1::MaterialAbsent
-                }
-            );
-            assert_eq!(
-                quantity(&root, &store, &memory, 2),
-                if old {
-                    LedgerQuantityV1::Value(-3)
-                } else {
-                    LedgerQuantityV1::MaterialAbsent
-                }
-            );
-            assert_eq!(
-                quantity(&root, &store, &memory, 3),
-                if old {
-                    LedgerQuantityV1::LedgerAbsent
-                } else {
-                    LedgerQuantityV1::Value(i64::MAX)
-                }
-            );
+            if case == 0 {
+                let (expected, _) = key(
+                    "resources",
+                    FieldShape::Map,
+                    WorldFieldRecordKindV1::Entry,
+                    Some(&[3, 2]),
+                );
+                assert_eq!(writes.rows.borrow()[0].key, expected.as_bytes());
+            }
+            if case == 3 {
+                let expected_pair = pair_token(&ledger_token(2, Some("new")), &text_token("ore"));
+                let (expected, _) = key(
+                    "material_ledgers",
+                    FieldShape::NestedMap,
+                    WorldFieldRecordKindV1::Entry,
+                    Some(&expected_pair),
+                );
+                assert!(
+                    writes
+                        .rows
+                        .borrow()
+                        .iter()
+                        .any(|row| row.key == expected.as_bytes())
+                );
+            }
+            let next = apply(&prepared, &root, &writes, &store, &memory);
+            root = StateRootV1::from_canonical_bytes(&next).unwrap();
         }
+        assert_eq!(root.leaf_count, original.leaf_count);
+        (bytes, root.canonical_bytes().unwrap())
+    };
+    for bytes in [&original[..], &updated[..]] {
+        let store =
+            IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Ordinary)
+                .unwrap();
+        let root = StateRootV1::from_canonical_bytes(bytes).unwrap();
+        let old = bytes == original.as_slice();
+        assert_eq!(
+            quantity(&root, &store, &memory, 0),
+            LedgerQuantityV1::Value(if old { 9 } else { 10 })
+        );
+        assert_eq!(
+            quantity(&root, &store, &memory, 1),
+            if old {
+                LedgerQuantityV1::Value(0)
+            } else {
+                LedgerQuantityV1::MaterialAbsent
+            }
+        );
+        assert_eq!(
+            quantity(&root, &store, &memory, 2),
+            if old {
+                LedgerQuantityV1::Value(-3)
+            } else {
+                LedgerQuantityV1::MaterialAbsent
+            }
+        );
+        assert_eq!(
+            quantity(&root, &store, &memory, 3),
+            if old {
+                LedgerQuantityV1::LedgerAbsent
+            } else {
+                LedgerQuantityV1::Value(i64::MAX)
+            }
+        );
     }
 }
 #[test]

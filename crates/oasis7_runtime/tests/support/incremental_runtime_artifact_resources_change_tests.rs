@@ -651,390 +651,393 @@ fn assert_builtin_hash_token(
 
 #[test]
 fn latest_delta_body_none_some_changes_replay_and_cold_qualify() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
+    latest_delta_body_none_some_changes_replay_and_cold_qualify_case(PageCompression::Raw);
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn latest_delta_body_none_some_changes_replay_and_cold_qualify_zstd() {
+    latest_delta_body_none_some_changes_replay_and_cold_qualify_case(PageCompression::Zstd);
+}
+fn latest_delta_body_none_some_changes_replay_and_cold_qualify_case(compression: PageCompression) {
+    let (manifest, initial_delta, builtins) = transition_sources();
+    let builtin_source = BuiltinSource(&builtins);
+    let source = RuntimeArtifactResourcesRefV1 {
+        chain_resource_manifest: &manifest,
+        latest_chain_resource_delta: Some(&initial_delta),
+        builtin_release_manifest: &builtin_source,
     };
-    for &compression in compressions {
-        let (manifest, initial_delta, builtins) = transition_sources();
-        let builtin_source = BuiltinSource(&builtins);
-        let source = RuntimeArtifactResourcesRefV1 {
-            chain_resource_manifest: &manifest,
-            latest_chain_resource_delta: Some(&initial_delta),
-            builtin_release_manifest: &builtin_source,
-        };
-        let directory = Directory::new();
-        let path = directory.0.join("pages");
-        let (canonical, _producer_memory) = persist_sources(&path, compression, &source);
-        let memory = MemoryBudget::new(64 << 20, 16 << 20).unwrap();
-        let store =
-            IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Ordinary)
-                .unwrap();
-        let roots = bounded_root_set(StateRootV1::from_canonical_bytes(&canonical).unwrap());
-        let qualified = qualify(&store, &memory, &roots).unwrap();
-        let initial_child = field_root(
+    let directory = Directory::new();
+    let path = directory.0.join("pages");
+    let (canonical, _producer_memory) = persist_sources(&path, compression, &source);
+    let memory = MemoryBudget::new(64 << 20, 16 << 20).unwrap();
+    let store =
+        IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Ordinary)
+            .unwrap();
+    let roots = bounded_root_set(StateRootV1::from_canonical_bytes(&canonical).unwrap());
+    let qualified = qualify(&store, &memory, &roots).unwrap();
+    let initial_child = field_root(
+        &store,
+        &memory,
+        roots.state_root(StateNamespaceV1::Artifacts),
+        RuntimeArtifactFieldV1::LatestChainResourceDelta,
+    )
+    .expect("initial Some delta");
+    let initial_child_digest = digest(initial_child.root());
+    let mut work = RuntimeArtifactResourcesWorkV1 {
+        cells_remaining: 100_000,
+        max_pending_node_bytes: 4 << 20,
+    };
+    let removed = execute_change(
+        &store,
+        &memory,
+        &roots,
+        &qualified,
+        [0x81; 32],
+        RuntimeArtifactResourcesChangeV1::Body(RuntimeArtifactBodyChangeV1::ReplaceLatestDelta {
+            expected_root: Some(initial_child_digest),
+            after: None,
+        }),
+        &mut work,
+        true,
+    );
+    assert_eq!(removed.qualification().record_counts(), [1, 0, 1]);
+    let removed_roots = removed.transition().record.after.clone();
+    assert!(
+        field_root(
             &store,
             &memory,
-            roots.state_root(StateNamespaceV1::Artifacts),
+            removed_roots.state_root(StateNamespaceV1::Artifacts),
             RuntimeArtifactFieldV1::LatestChainResourceDelta,
         )
-        .expect("initial Some delta");
-        let initial_child_digest = digest(initial_child.root());
-        let mut work = RuntimeArtifactResourcesWorkV1 {
-            cells_remaining: 100_000,
-            max_pending_node_bytes: 4 << 20,
-        };
-        let removed = execute_change(
-            &store,
-            &memory,
-            &roots,
-            &qualified,
-            [0x81; 32],
-            RuntimeArtifactResourcesChangeV1::Body(
-                RuntimeArtifactBodyChangeV1::ReplaceLatestDelta {
-                    expected_root: Some(initial_child_digest),
-                    after: None,
-                },
-            ),
-            &mut work,
-            true,
-        );
-        assert_eq!(removed.qualification().record_counts(), [1, 0, 1]);
-        let removed_roots = removed.transition().record.after.clone();
-        assert!(
-            field_root(
-                &store,
-                &memory,
-                removed_roots.state_root(StateNamespaceV1::Artifacts),
-                RuntimeArtifactFieldV1::LatestChainResourceDelta,
-            )
-            .is_none()
-        );
+        .is_none()
+    );
 
-        let mut replacement = initial_delta.clone();
-        replacement.tick = replacement.tick.checked_add(11).unwrap();
-        replacement.delta_id = "resource-delta-after-none".into();
-        let inserted = execute_change(
-            &store,
-            &memory,
-            &removed_roots,
-            removed.qualification(),
-            [0x82; 32],
-            RuntimeArtifactResourcesChangeV1::Body(
-                RuntimeArtifactBodyChangeV1::ReplaceLatestDelta {
-                    expected_root: None,
-                    after: Some(&replacement),
-                },
-            ),
-            &mut work,
-            true,
-        );
-        assert_eq!(inserted.qualification().record_counts(), [1, 1, 1]);
-        let after_roots = inserted.transition().record.after.clone();
-        let after_digest = after_roots.digest().unwrap();
-        drop(inserted);
-        drop(removed);
-        drop(qualified);
-        drop(store);
+    let mut replacement = initial_delta.clone();
+    replacement.tick = replacement.tick.checked_add(11).unwrap();
+    replacement.delta_id = "resource-delta-after-none".into();
+    let inserted = execute_change(
+        &store,
+        &memory,
+        &removed_roots,
+        removed.qualification(),
+        [0x82; 32],
+        RuntimeArtifactResourcesChangeV1::Body(RuntimeArtifactBodyChangeV1::ReplaceLatestDelta {
+            expected_root: None,
+            after: Some(&replacement),
+        }),
+        &mut work,
+        true,
+    );
+    assert_eq!(inserted.qualification().record_counts(), [1, 1, 1]);
+    let after_roots = inserted.transition().record.after.clone();
+    let after_digest = after_roots.digest().unwrap();
+    drop(inserted);
+    drop(removed);
+    drop(qualified);
+    drop(store);
 
-        let cold_memory = MemoryBudget::new(16 << 20, 4 << 20).unwrap();
-        let cold_store = IncrementalPageStore::open(
-            &path,
-            cold_memory.clone(),
-            compression,
-            MemoryClass::Ordinary,
-        )
+    let cold_memory = MemoryBudget::new(16 << 20, 4 << 20).unwrap();
+    let cold_store = IncrementalPageStore::open(
+        &path,
+        cold_memory.clone(),
+        compression,
+        MemoryClass::Ordinary,
+    )
+    .unwrap();
+    let cold_qualification = qualify(&cold_store, &cold_memory, &after_roots).unwrap();
+    cold_qualification
+        .validate_binding(&after_digest, MemoryClass::Ordinary)
         .unwrap();
-        let cold_qualification = qualify(&cold_store, &cold_memory, &after_roots).unwrap();
-        cold_qualification
-            .validate_binding(&after_digest, MemoryClass::Ordinary)
-            .unwrap();
-        assert_eq!(cold_qualification.record_counts(), [1, 1, 1]);
-        let delta_root = field_root(
+    assert_eq!(cold_qualification.record_counts(), [1, 1, 1]);
+    let delta_root = field_root(
+        &cold_store,
+        &cold_memory,
+        after_roots.state_root(StateNamespaceV1::Artifacts),
+        RuntimeArtifactFieldV1::LatestChainResourceDelta,
+    )
+    .expect("recreated Some delta");
+    assert_eq!(
+        unsigned_cell(
             &cold_store,
             &cold_memory,
-            after_roots.state_root(StateNamespaceV1::Artifacts),
-            RuntimeArtifactFieldV1::LatestChainResourceDelta,
-        )
-        .expect("recreated Some delta");
-        assert_eq!(
-            unsigned_cell(
-                &cold_store,
-                &cold_memory,
-                &delta_root,
-                RuntimeArtifactRecordV1::ChainResourceDelta,
-                "tick",
-            ),
-            RuntimeArtifactValueV1::Unsigned(replacement.tick)
-        );
-    }
+            &delta_root,
+            RuntimeArtifactRecordV1::ChainResourceDelta,
+            "tick",
+        ),
+        RuntimeArtifactValueV1::Unsigned(replacement.tick)
+    );
 }
 
 #[test]
 fn builtin_last_entry_remove_prunes_set_and_create_rebuilds_it_cold() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
+    builtin_last_entry_remove_prunes_set_and_create_rebuilds_it_cold_case(PageCompression::Raw);
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn builtin_last_entry_remove_prunes_set_and_create_rebuilds_it_cold_zstd() {
+    builtin_last_entry_remove_prunes_set_and_create_rebuilds_it_cold_case(PageCompression::Zstd);
+}
+fn builtin_last_entry_remove_prunes_set_and_create_rebuilds_it_cold_case(
+    compression: PageCompression,
+) {
+    let (manifest, delta, builtins) = transition_sources();
+    let builtin_source = BuiltinSource(&builtins);
+    let source = RuntimeArtifactResourcesRefV1 {
+        chain_resource_manifest: &manifest,
+        latest_chain_resource_delta: Some(&delta),
+        builtin_release_manifest: &builtin_source,
     };
-    for &compression in compressions {
-        let (manifest, delta, builtins) = transition_sources();
-        let builtin_source = BuiltinSource(&builtins);
-        let source = RuntimeArtifactResourcesRefV1 {
-            chain_resource_manifest: &manifest,
-            latest_chain_resource_delta: Some(&delta),
-            builtin_release_manifest: &builtin_source,
-        };
-        let directory = Directory::new();
-        let path = directory.0.join("pages");
-        let (canonical, _producer_memory) = persist_sources(&path, compression, &source);
-        let memory = MemoryBudget::new(64 << 20, 16 << 20).unwrap();
-        let store =
-            IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Ordinary)
-                .unwrap();
-        let roots = bounded_root_set(StateRootV1::from_canonical_bytes(&canonical).unwrap());
-        let qualified = qualify(&store, &memory, &roots).unwrap();
-        let entry_digest = builtin_entry_digest(
-            &store,
-            &memory,
-            roots.state_root(StateNamespaceV1::Artifacts),
-        );
-        let mut work = RuntimeArtifactResourcesWorkV1 {
-            cells_remaining: 100_000,
-            max_pending_node_bytes: 4 << 20,
-        };
-        let removed = execute_change(
-            &store,
-            &memory,
-            &roots,
-            &qualified,
-            [0x91; 32],
-            RuntimeArtifactResourcesChangeV1::BuiltinEntry(RuntimeBuiltinEntryChangeV1 {
-                module_set: "set\0key",
-                module_id: "module-1",
-                expected_entry_root: Some(entry_digest),
-                after: None,
-            }),
-            &mut work,
-            true,
-        );
-        assert_eq!(removed.qualification().record_counts(), [1, 1, 1]);
-        let removed_roots = removed.transition().record.after.clone();
-        assert!(
-            builtin_module_set_root(
-                &store,
-                &memory,
-                removed_roots.state_root(StateNamespaceV1::Artifacts),
-                "set\0key",
-            )
-            .is_none(),
-            "removing the last module must prune its empty module set"
-        );
-
-        let new_tokens = vec![String::from("fresh-token"), String::new()];
-        let new_identities = BTreeMap::from([(
-            String::from("artifact\0new"),
-            oasis7_runtime::ModuleArtifactIdentity {
-                source_hash: "source-new".into(),
-                build_manifest_hash: "build-new".into(),
-                signer_node_id: "signer-new".into(),
-                signature_scheme: "scheme-new".into(),
-                artifact_signature: "signature-new".into(),
-            },
-        )]);
-        let inserted = execute_change(
-            &store,
-            &memory,
-            &removed_roots,
-            removed.qualification(),
-            [0x92; 32],
-            RuntimeArtifactResourcesChangeV1::BuiltinEntry(RuntimeBuiltinEntryChangeV1 {
-                module_set: "set\0key",
-                module_id: "module-1",
-                expected_entry_root: None,
-                after: Some(BuiltinReleaseEntryRefV1 {
-                    hash_tokens: &new_tokens,
-                    artifact_identities: &new_identities,
-                }),
-            }),
-            &mut work,
-            true,
-        );
-        assert_eq!(inserted.qualification().record_counts(), [1, 1, 1]);
-        let after_roots = inserted.transition().record.after.clone();
-        let after_digest = after_roots.digest().unwrap();
-        drop(inserted);
-        drop(removed);
-        drop(qualified);
-        drop(store);
-
-        let cold_memory = MemoryBudget::new(16 << 20, 4 << 20).unwrap();
-        let cold_store = IncrementalPageStore::open(
-            &path,
-            cold_memory.clone(),
-            compression,
-            MemoryClass::Ordinary,
-        )
-        .unwrap();
-        let cold_qualification = qualify(&cold_store, &cold_memory, &after_roots).unwrap();
-        cold_qualification
-            .validate_binding(&after_digest, MemoryClass::Ordinary)
+    let directory = Directory::new();
+    let path = directory.0.join("pages");
+    let (canonical, _producer_memory) = persist_sources(&path, compression, &source);
+    let memory = MemoryBudget::new(64 << 20, 16 << 20).unwrap();
+    let store =
+        IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Ordinary)
             .unwrap();
-        assert_builtin_hash_token(
-            &cold_store,
-            &cold_memory,
-            after_roots.state_root(StateNamespaceV1::Artifacts),
-            "fresh-token",
-        );
-    }
+    let roots = bounded_root_set(StateRootV1::from_canonical_bytes(&canonical).unwrap());
+    let qualified = qualify(&store, &memory, &roots).unwrap();
+    let entry_digest = builtin_entry_digest(
+        &store,
+        &memory,
+        roots.state_root(StateNamespaceV1::Artifacts),
+    );
+    let mut work = RuntimeArtifactResourcesWorkV1 {
+        cells_remaining: 100_000,
+        max_pending_node_bytes: 4 << 20,
+    };
+    let removed = execute_change(
+        &store,
+        &memory,
+        &roots,
+        &qualified,
+        [0x91; 32],
+        RuntimeArtifactResourcesChangeV1::BuiltinEntry(RuntimeBuiltinEntryChangeV1 {
+            module_set: "set\0key",
+            module_id: "module-1",
+            expected_entry_root: Some(entry_digest),
+            after: None,
+        }),
+        &mut work,
+        true,
+    );
+    assert_eq!(removed.qualification().record_counts(), [1, 1, 1]);
+    let removed_roots = removed.transition().record.after.clone();
+    assert!(
+        builtin_module_set_root(
+            &store,
+            &memory,
+            removed_roots.state_root(StateNamespaceV1::Artifacts),
+            "set\0key",
+        )
+        .is_none(),
+        "removing the last module must prune its empty module set"
+    );
+
+    let new_tokens = vec![String::from("fresh-token"), String::new()];
+    let new_identities = BTreeMap::from([(
+        String::from("artifact\0new"),
+        oasis7_runtime::ModuleArtifactIdentity {
+            source_hash: "source-new".into(),
+            build_manifest_hash: "build-new".into(),
+            signer_node_id: "signer-new".into(),
+            signature_scheme: "scheme-new".into(),
+            artifact_signature: "signature-new".into(),
+        },
+    )]);
+    let inserted = execute_change(
+        &store,
+        &memory,
+        &removed_roots,
+        removed.qualification(),
+        [0x92; 32],
+        RuntimeArtifactResourcesChangeV1::BuiltinEntry(RuntimeBuiltinEntryChangeV1 {
+            module_set: "set\0key",
+            module_id: "module-1",
+            expected_entry_root: None,
+            after: Some(BuiltinReleaseEntryRefV1 {
+                hash_tokens: &new_tokens,
+                artifact_identities: &new_identities,
+            }),
+        }),
+        &mut work,
+        true,
+    );
+    assert_eq!(inserted.qualification().record_counts(), [1, 1, 1]);
+    let after_roots = inserted.transition().record.after.clone();
+    let after_digest = after_roots.digest().unwrap();
+    drop(inserted);
+    drop(removed);
+    drop(qualified);
+    drop(store);
+
+    let cold_memory = MemoryBudget::new(16 << 20, 4 << 20).unwrap();
+    let cold_store = IncrementalPageStore::open(
+        &path,
+        cold_memory.clone(),
+        compression,
+        MemoryClass::Ordinary,
+    )
+    .unwrap();
+    let cold_qualification = qualify(&cold_store, &cold_memory, &after_roots).unwrap();
+    cold_qualification
+        .validate_binding(&after_digest, MemoryClass::Ordinary)
+        .unwrap();
+    assert_builtin_hash_token(
+        &cold_store,
+        &cold_memory,
+        after_roots.state_root(StateNamespaceV1::Artifacts),
+        "fresh-token",
+    );
 }
 
 #[test]
 fn body_and_builtin_failures_poison_after_expected_mismatch_and_real_value_put() {
+    body_and_builtin_failures_poison_after_expected_mismatch_and_real_value_put_case(
+        PageCompression::Raw,
+    );
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn body_and_builtin_failures_poison_after_expected_mismatch_and_real_value_put_zstd() {
+    body_and_builtin_failures_poison_after_expected_mismatch_and_real_value_put_case(
+        PageCompression::Zstd,
+    );
+}
+fn body_and_builtin_failures_poison_after_expected_mismatch_and_real_value_put_case(
+    compression: PageCompression,
+) {
     use oasis7_runtime::incremental_field_overlay::WorldFieldOverlayErrorV1 as Error;
 
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
+    let (manifest, delta, builtins) = transition_sources();
+    let builtin_source = BuiltinSource(&builtins);
+    let source = RuntimeArtifactResourcesRefV1 {
+        chain_resource_manifest: &manifest,
+        latest_chain_resource_delta: Some(&delta),
+        builtin_release_manifest: &builtin_source,
     };
-    for &compression in compressions {
-        let (manifest, delta, builtins) = transition_sources();
-        let builtin_source = BuiltinSource(&builtins);
-        let source = RuntimeArtifactResourcesRefV1 {
-            chain_resource_manifest: &manifest,
-            latest_chain_resource_delta: Some(&delta),
-            builtin_release_manifest: &builtin_source,
+    let directory = Directory::new();
+    let path = directory.0.join("pages");
+    let (canonical, _producer_memory) = persist_sources(&path, compression, &source);
+    let memory = MemoryBudget::new(64 << 20, 16 << 20).unwrap();
+    let store =
+        IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Ordinary)
+            .unwrap();
+    let roots = bounded_root_set(StateRootV1::from_canonical_bytes(&canonical).unwrap());
+    let qualification = qualify(&store, &memory, &roots).unwrap();
+    let delta_root = field_root(
+        &store,
+        &memory,
+        roots.state_root(StateNamespaceV1::Artifacts),
+        RuntimeArtifactFieldV1::LatestChainResourceDelta,
+    )
+    .expect("required delta");
+    let delta_digest = digest(delta_root.root());
+    let mut replacement_delta = delta.clone();
+    replacement_delta.tick = replacement_delta.tick.checked_add(17).unwrap();
+    replacement_delta.delta_id = "failure-matrix-delta".into();
+
+    let mismatch_body = failed_change(
+        &store,
+        &memory,
+        &roots,
+        &qualification,
+        [0xa1; 32],
+        RuntimeArtifactResourcesChangeV1::Body(RuntimeArtifactBodyChangeV1::ReplaceLatestDelta {
+            expected_root: Some([0xee; 32]),
+            after: Some(&replacement_delta),
+        }),
+    );
+    assert!(matches!(
+        mismatch_body.error,
+        Error::Value(ValueTreeError::Invalid(_))
+    ));
+    assert_eq!(mismatch_body.value_puts, 0);
+    assert!(!mismatch_body.cancelled_after_put);
+    assert!(mismatch_body.aborted);
+
+    let cancelled_body = failed_change(
+        &store,
+        &memory,
+        &roots,
+        &qualification,
+        [0xa2; 32],
+        RuntimeArtifactResourcesChangeV1::Body(RuntimeArtifactBodyChangeV1::ReplaceLatestDelta {
+            expected_root: Some(delta_digest),
+            after: Some(&replacement_delta),
+        }),
+    );
+    assert!(matches!(
+        cancelled_body.error,
+        Error::Value(ValueTreeError::Cancelled)
+            | Error::Member(MemberRecordError::Value(ValueTreeError::Cancelled))
+    ));
+    assert!(cancelled_body.value_puts > 0);
+    assert!(cancelled_body.cancelled_after_put);
+    assert!(cancelled_body.aborted);
+
+    let replacement_tokens = [String::from("replacement-token")];
+    let replacement_identities = BTreeMap::from([(
+        String::from("replacement-artifact"),
+        oasis7_runtime::ModuleArtifactIdentity {
+            source_hash: "replacement-source".into(),
+            build_manifest_hash: "replacement-build".into(),
+            signer_node_id: "replacement-signer".into(),
+            signature_scheme: "replacement-scheme".into(),
+            artifact_signature: "replacement-signature".into(),
+        },
+    )]);
+    let replacement_entry =
+        oasis7_runtime::incremental_runtime_artifact_resources::BuiltinReleaseEntryRefV1 {
+            hash_tokens: &replacement_tokens,
+            artifact_identities: &replacement_identities,
         };
-        let directory = Directory::new();
-        let path = directory.0.join("pages");
-        let (canonical, _producer_memory) = persist_sources(&path, compression, &source);
-        let memory = MemoryBudget::new(64 << 20, 16 << 20).unwrap();
-        let store =
-            IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Ordinary)
-                .unwrap();
-        let roots = bounded_root_set(StateRootV1::from_canonical_bytes(&canonical).unwrap());
-        let qualification = qualify(&store, &memory, &roots).unwrap();
-        let delta_root = field_root(
-            &store,
-            &memory,
-            roots.state_root(StateNamespaceV1::Artifacts),
-            RuntimeArtifactFieldV1::LatestChainResourceDelta,
-        )
-        .expect("required delta");
-        let delta_digest = digest(delta_root.root());
-        let mut replacement_delta = delta.clone();
-        replacement_delta.tick = replacement_delta.tick.checked_add(17).unwrap();
-        replacement_delta.delta_id = "failure-matrix-delta".into();
+    let actual_entry_digest = builtin_entry_digest(
+        &store,
+        &memory,
+        roots.state_root(StateNamespaceV1::Artifacts),
+    );
+    let mismatch_builtin = failed_change(
+        &store,
+        &memory,
+        &roots,
+        &qualification,
+        [0xa3; 32],
+        RuntimeArtifactResourcesChangeV1::BuiltinEntry(RuntimeBuiltinEntryChangeV1 {
+            module_set: "set\0key",
+            module_id: "module-1",
+            expected_entry_root: Some([0xef; 32]),
+            after: Some(replacement_entry),
+        }),
+    );
+    assert!(matches!(
+        mismatch_builtin.error,
+        Error::Value(ValueTreeError::Invalid(_))
+    ));
+    assert_eq!(mismatch_builtin.value_puts, 0);
+    assert!(!mismatch_builtin.cancelled_after_put);
+    assert!(mismatch_builtin.aborted);
 
-        let mismatch_body = failed_change(
-            &store,
-            &memory,
-            &roots,
-            &qualification,
-            [0xa1; 32],
-            RuntimeArtifactResourcesChangeV1::Body(
-                RuntimeArtifactBodyChangeV1::ReplaceLatestDelta {
-                    expected_root: Some([0xee; 32]),
-                    after: Some(&replacement_delta),
-                },
-            ),
-        );
-        assert!(matches!(
-            mismatch_body.error,
-            Error::Value(ValueTreeError::Invalid(_))
-        ));
-        assert_eq!(mismatch_body.value_puts, 0);
-        assert!(!mismatch_body.cancelled_after_put);
-        assert!(mismatch_body.aborted);
-
-        let cancelled_body = failed_change(
-            &store,
-            &memory,
-            &roots,
-            &qualification,
-            [0xa2; 32],
-            RuntimeArtifactResourcesChangeV1::Body(
-                RuntimeArtifactBodyChangeV1::ReplaceLatestDelta {
-                    expected_root: Some(delta_digest),
-                    after: Some(&replacement_delta),
-                },
-            ),
-        );
-        assert!(matches!(
-            cancelled_body.error,
-            Error::Value(ValueTreeError::Cancelled)
-                | Error::Member(MemberRecordError::Value(ValueTreeError::Cancelled))
-        ));
-        assert!(cancelled_body.value_puts > 0);
-        assert!(cancelled_body.cancelled_after_put);
-        assert!(cancelled_body.aborted);
-
-        let replacement_tokens = [String::from("replacement-token")];
-        let replacement_identities = BTreeMap::from([(
-            String::from("replacement-artifact"),
-            oasis7_runtime::ModuleArtifactIdentity {
-                source_hash: "replacement-source".into(),
-                build_manifest_hash: "replacement-build".into(),
-                signer_node_id: "replacement-signer".into(),
-                signature_scheme: "replacement-scheme".into(),
-                artifact_signature: "replacement-signature".into(),
-            },
-        )]);
-        let replacement_entry =
-            oasis7_runtime::incremental_runtime_artifact_resources::BuiltinReleaseEntryRefV1 {
-                hash_tokens: &replacement_tokens,
-                artifact_identities: &replacement_identities,
-            };
-        let actual_entry_digest = builtin_entry_digest(
-            &store,
-            &memory,
-            roots.state_root(StateNamespaceV1::Artifacts),
-        );
-        let mismatch_builtin = failed_change(
-            &store,
-            &memory,
-            &roots,
-            &qualification,
-            [0xa3; 32],
-            RuntimeArtifactResourcesChangeV1::BuiltinEntry(RuntimeBuiltinEntryChangeV1 {
-                module_set: "set\0key",
-                module_id: "module-1",
-                expected_entry_root: Some([0xef; 32]),
-                after: Some(replacement_entry),
-            }),
-        );
-        assert!(matches!(
-            mismatch_builtin.error,
-            Error::Value(ValueTreeError::Invalid(_))
-        ));
-        assert_eq!(mismatch_builtin.value_puts, 0);
-        assert!(!mismatch_builtin.cancelled_after_put);
-        assert!(mismatch_builtin.aborted);
-
-        let cancelled_builtin = failed_change(
-            &store,
-            &memory,
-            &roots,
-            &qualification,
-            [0xa4; 32],
-            RuntimeArtifactResourcesChangeV1::BuiltinEntry(RuntimeBuiltinEntryChangeV1 {
-                module_set: "set\0key",
-                module_id: "module-1",
-                expected_entry_root: Some(actual_entry_digest),
-                after: Some(replacement_entry),
-            }),
-        );
-        assert!(matches!(
-            cancelled_builtin.error,
-            Error::Value(ValueTreeError::Cancelled)
-                | Error::Member(MemberRecordError::Value(ValueTreeError::Cancelled))
-        ));
-        assert!(cancelled_builtin.value_puts > 0);
-        assert!(cancelled_builtin.cancelled_after_put);
-        assert!(cancelled_builtin.aborted);
-    }
+    let cancelled_builtin = failed_change(
+        &store,
+        &memory,
+        &roots,
+        &qualification,
+        [0xa4; 32],
+        RuntimeArtifactResourcesChangeV1::BuiltinEntry(RuntimeBuiltinEntryChangeV1 {
+            module_set: "set\0key",
+            module_id: "module-1",
+            expected_entry_root: Some(actual_entry_digest),
+            after: Some(replacement_entry),
+        }),
+    );
+    assert!(matches!(
+        cancelled_builtin.error,
+        Error::Value(ValueTreeError::Cancelled)
+            | Error::Member(MemberRecordError::Value(ValueTreeError::Cancelled))
+    ));
+    assert!(cancelled_builtin.value_puts > 0);
+    assert!(cancelled_builtin.cancelled_after_put);
+    assert!(cancelled_builtin.aborted);
 }
 
 #[path = "incremental_runtime_artifact_resources_empty_set_tests.rs"]

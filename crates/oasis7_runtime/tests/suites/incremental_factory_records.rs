@@ -463,135 +463,132 @@ fn seed(
 }
 #[test]
 fn full_factory_and_build_source_oracle_survives_cold_roots() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
+    full_factory_and_build_source_oracle_survives_cold_roots_case(PageCompression::Raw);
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn full_factory_and_build_source_oracle_survives_cold_roots_zstd() {
+    full_factory_and_build_source_oracle_survives_cold_roots_case(PageCompression::Zstd);
+}
+fn full_factory_and_build_source_oracle_survives_cold_roots_case(compression: PageCompression) {
+    let dir = Directory::new();
+    let path = dir.0.join("pages");
+    let (source, factory, build) = source();
+    let roots = {
+        let memory = MemoryBudget::new(32 << 20, 1 << 20).unwrap();
+        let _fixture = memory.reserve(2 << 20, MemoryClass::Ordinary).unwrap();
+        let store = IncrementalPageStore::create(&path, memory.clone(), compression).unwrap();
+        seed(
+            &store,
+            &memory,
+            &source,
+            Some(&expected_oracle(&factory, &build)),
+        )
     };
-    for &compression in compressions {
-        let dir = Directory::new();
-        let path = dir.0.join("pages");
-        let (source, factory, build) = source();
-        let roots = {
-            let memory = MemoryBudget::new(32 << 20, 1 << 20).unwrap();
-            let _fixture = memory.reserve(2 << 20, MemoryClass::Ordinary).unwrap();
-            let store = IncrementalPageStore::create(&path, memory.clone(), compression).unwrap();
-            seed(
-                &store,
-                &memory,
-                &source,
-                Some(&expected_oracle(&factory, &build)),
-            )
-        };
-        for class in [MemoryClass::Ordinary, MemoryClass::Recovery] {
-            let memory = MemoryBudget::new(
-                4 << 20,
-                if class == MemoryClass::Recovery {
-                    3 << 20
-                } else {
-                    1 << 20
+    for class in [MemoryClass::Ordinary, MemoryClass::Recovery] {
+        let memory = MemoryBudget::new(
+            4 << 20,
+            if class == MemoryClass::Recovery {
+                3 << 20
+            } else {
+                1 << 20
+            },
+        )
+        .unwrap();
+        let _caller = memory.reserve(128 << 10, class).unwrap();
+        let store = IncrementalPageStore::open(&path, memory.clone(), compression, class).unwrap();
+        for (key, value, index) in [
+            (
+                FactoryRecordKeyV1::Factory("outer factory"),
+                FactoryRecordRefV1::Factory(&source.factories["outer factory"]),
+                0,
+            ),
+            (
+                FactoryRecordKeyV1::Build(u64::MAX),
+                FactoryRecordRefV1::Build(&source.pending_factory_builds[&u64::MAX]),
+                2,
+            ),
+        ] {
+            let mut visited = 0usize;
+            visit_factory_record_v1(
+                key,
+                value,
+                &mut |cell, payload| -> Result<(), MemberRecordError> {
+                    visited += 1;
+                    if class == MemoryClass::Recovery
+                        && !cfg!(feature = "test_tier_full")
+                        && visited > 3
+                    {
+                        return Ok(());
+                    }
+                    // Each explicit public point query owns a fresh finite
+                    // physical operation budget; the API never resets it.
+                    let state = store.state_session(physical(), class).unwrap();
+                    let values = store.value_session(physical());
+                    let mut output = Vec::new();
+                    let mut context = WorldFieldReadContextV1 {
+                        root: &roots.state[index],
+                        state: &state,
+                        values: ValueReadContext {
+                            source: &values,
+                            memory: &memory,
+                            class,
+                            io: &mut logical(),
+                        },
+                        key_work: &mut SemanticKeyBudget {
+                            bytes_remaining: 16 << 20,
+                        },
+                        semantic_bytes: 1 << 20,
+                        record_bytes: 2 << 20,
+                        take_state_error: || state.take_read_error().map(typed),
+                        cancelled: || false,
+                    };
+                    let read = read_factory_cell_v1(key, cell, &mut context, 1 << 20, &mut output)
+                        .unwrap_or_else(|error| {
+                            panic!(
+                                "{key:?}/{cell:?}: {error:?}; state={:?}, values={:?}",
+                                state.remaining_io().unwrap(),
+                                values.remaining_io().unwrap()
+                            )
+                        });
+                    let expected = match payload {
+                        MemberPayloadRefV1::Unit => FactoryValueV1::Unit,
+                        MemberPayloadRefV1::U64(v) => FactoryValueV1::Unsigned(v),
+                        MemberPayloadRefV1::I64(v) => FactoryValueV1::Signed(v),
+                        MemberPayloadRefV1::Bool(v) => FactoryValueV1::Bool(v),
+                        MemberPayloadRefV1::Text(v) => {
+                            assert_eq!(output, v.as_bytes());
+                            FactoryValueV1::Text {
+                                utf8_bytes: v.len() as u64,
+                            }
+                        }
+                        MemberPayloadRefV1::Ledger(v) => {
+                            let (kind, id) = match v {
+                                oasis7_runtime::types::MaterialLedgerId::World => (0, ""),
+                                oasis7_runtime::types::MaterialLedgerId::Agent(s) => {
+                                    (1, s.as_str())
+                                }
+                                oasis7_runtime::types::MaterialLedgerId::Site(s) => (2, s.as_str()),
+                                oasis7_runtime::types::MaterialLedgerId::Factory(s) => {
+                                    (3, s.as_str())
+                                }
+                            };
+                            assert_eq!(output, id.as_bytes());
+                            let FactoryCellReadV1::Value(FactoryValueV1::Ledger(info)) = read
+                            else {
+                                panic!("ledger summary")
+                            };
+                            assert_eq!(info.kind as u8, kind);
+                            assert_eq!(info.id_bytes, id.len() as u64);
+                            return Ok(());
+                        }
+                        _ => panic!("factory codec"),
+                    };
+                    assert_eq!(read, FactoryCellReadV1::Value(expected));
+                    Ok(())
                 },
             )
             .unwrap();
-            let _caller = memory.reserve(128 << 10, class).unwrap();
-            let store =
-                IncrementalPageStore::open(&path, memory.clone(), compression, class).unwrap();
-            for (key, value, index) in [
-                (
-                    FactoryRecordKeyV1::Factory("outer factory"),
-                    FactoryRecordRefV1::Factory(&source.factories["outer factory"]),
-                    0,
-                ),
-                (
-                    FactoryRecordKeyV1::Build(u64::MAX),
-                    FactoryRecordRefV1::Build(&source.pending_factory_builds[&u64::MAX]),
-                    2,
-                ),
-            ] {
-                let mut visited = 0usize;
-                visit_factory_record_v1(
-                    key,
-                    value,
-                    &mut |cell, payload| -> Result<(), MemberRecordError> {
-                        visited += 1;
-                        if class == MemoryClass::Recovery
-                            && !cfg!(feature = "test_tier_full")
-                            && visited > 3
-                        {
-                            return Ok(());
-                        }
-                        // Each explicit public point query owns a fresh finite
-                        // physical operation budget; the API never resets it.
-                        let state = store.state_session(physical(), class).unwrap();
-                        let values = store.value_session(physical());
-                        let mut output = Vec::new();
-                        let mut context = WorldFieldReadContextV1 {
-                            root: &roots.state[index],
-                            state: &state,
-                            values: ValueReadContext {
-                                source: &values,
-                                memory: &memory,
-                                class,
-                                io: &mut logical(),
-                            },
-                            key_work: &mut SemanticKeyBudget {
-                                bytes_remaining: 16 << 20,
-                            },
-                            semantic_bytes: 1 << 20,
-                            record_bytes: 2 << 20,
-                            take_state_error: || state.take_read_error().map(typed),
-                            cancelled: || false,
-                        };
-                        let read =
-                            read_factory_cell_v1(key, cell, &mut context, 1 << 20, &mut output)
-                                .unwrap_or_else(|error| {
-                                    panic!(
-                                        "{key:?}/{cell:?}: {error:?}; state={:?}, values={:?}",
-                                        state.remaining_io().unwrap(),
-                                        values.remaining_io().unwrap()
-                                    )
-                                });
-                        let expected = match payload {
-                            MemberPayloadRefV1::Unit => FactoryValueV1::Unit,
-                            MemberPayloadRefV1::U64(v) => FactoryValueV1::Unsigned(v),
-                            MemberPayloadRefV1::I64(v) => FactoryValueV1::Signed(v),
-                            MemberPayloadRefV1::Bool(v) => FactoryValueV1::Bool(v),
-                            MemberPayloadRefV1::Text(v) => {
-                                assert_eq!(output, v.as_bytes());
-                                FactoryValueV1::Text {
-                                    utf8_bytes: v.len() as u64,
-                                }
-                            }
-                            MemberPayloadRefV1::Ledger(v) => {
-                                let (kind, id) = match v {
-                                    oasis7_runtime::types::MaterialLedgerId::World => (0, ""),
-                                    oasis7_runtime::types::MaterialLedgerId::Agent(s) => {
-                                        (1, s.as_str())
-                                    }
-                                    oasis7_runtime::types::MaterialLedgerId::Site(s) => {
-                                        (2, s.as_str())
-                                    }
-                                    oasis7_runtime::types::MaterialLedgerId::Factory(s) => {
-                                        (3, s.as_str())
-                                    }
-                                };
-                                assert_eq!(output, id.as_bytes());
-                                let FactoryCellReadV1::Value(FactoryValueV1::Ledger(info)) = read
-                                else {
-                                    panic!("ledger summary")
-                                };
-                                assert_eq!(info.kind as u8, kind);
-                                assert_eq!(info.id_bytes, id.len() as u64);
-                                return Ok(());
-                            }
-                            _ => panic!("factory codec"),
-                        };
-                        assert_eq!(read, FactoryCellReadV1::Value(expected));
-                        Ok(())
-                    },
-                )
-                .unwrap();
-            }
         }
     }
 }

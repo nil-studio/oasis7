@@ -566,169 +566,175 @@ fn unsigned_cell(
 
 #[test]
 fn artifact_roots_and_typed_member_read_survive_raw_and_zstd_reopen() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
-    for &compression in compressions {
-        let directory = Directory::new();
-        let path = directory.0.join("pages");
-        let (canonical, _producer_memory) = roots(&path, compression, None);
-        let memory = MemoryBudget::new(16 << 20, 2 << 20).unwrap();
-        let store =
-            IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Ordinary)
-                .unwrap();
-        let root = StateRootV1::from_canonical_bytes(&canonical).unwrap();
-        let manifest = field_root(
-            &store,
-            &memory,
-            &root,
-            RuntimeArtifactFieldV1::ChainResourceManifest,
-        )
-        .expect("required manifest root");
-        let delta = field_root(
-            &store,
-            &memory,
-            &root,
-            RuntimeArtifactFieldV1::LatestChainResourceDelta,
-        );
-        assert!(delta.is_none(), "None remains a typed Unit member");
-        let builtin = field_root(
-            &store,
-            &memory,
-            &root,
-            RuntimeArtifactFieldV1::BuiltinReleaseManifest,
-        );
-        assert!(builtin.is_some(), "required builtin root");
-
-        assert_eq!(
-            manifest.binding(),
-            RuntimeArtifactRootBindingV1::Field(RuntimeArtifactFieldV1::ChainResourceManifest)
-        );
-        let state = store
-            .state_session(physical(), MemoryClass::Ordinary)
+    artifact_roots_and_typed_member_read_survive_raw_and_zstd_reopen_case(PageCompression::Raw);
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn artifact_roots_and_typed_member_read_survive_raw_and_zstd_reopen_zstd() {
+    artifact_roots_and_typed_member_read_survive_raw_and_zstd_reopen_case(PageCompression::Zstd);
+}
+fn artifact_roots_and_typed_member_read_survive_raw_and_zstd_reopen_case(
+    compression: PageCompression,
+) {
+    let directory = Directory::new();
+    let path = directory.0.join("pages");
+    let (canonical, _producer_memory) = roots(&path, compression, None);
+    let memory = MemoryBudget::new(16 << 20, 2 << 20).unwrap();
+    let store =
+        IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Ordinary)
             .unwrap();
-        let values = store.value_session(physical());
-        let mut key_work = SemanticKeyBudget {
-            bytes_remaining: 4096,
-        };
-        let mut output = [0; 64];
-        let result = read_runtime_artifact_member_v1(
-            RuntimeArtifactRecordV1::ChainResourceManifest,
-            &manifest,
-            &"schema_version",
-            RuntimeArtifactMemberProfileV1::Text,
-            &mut WorldFieldReadContextV1 {
-                root: manifest.root(),
-                state: &state,
-                values: ValueReadContext {
-                    source: &values,
-                    memory: &memory,
-                    class: MemoryClass::Ordinary,
-                    io: &mut logical(),
-                },
-                key_work: &mut key_work,
-                semantic_bytes: 1024,
-                record_bytes: 4096,
-                take_state_error: || state.take_read_error().map(typed),
-                cancelled: || false,
-            },
-            64,
-            &mut &mut output[..],
-        )
-        .unwrap();
-        assert!(result.is_some(), "schema_version is a typed text member");
-        assert_eq!(
-            &output[..CHAIN_RESOURCE_MANIFEST_SCHEMA_V1.len()],
-            CHAIN_RESOURCE_MANIFEST_SCHEMA_V1.as_bytes()
-        );
+    let root = StateRootV1::from_canonical_bytes(&canonical).unwrap();
+    let manifest = field_root(
+        &store,
+        &memory,
+        &root,
+        RuntimeArtifactFieldV1::ChainResourceManifest,
+    )
+    .expect("required manifest root");
+    let delta = field_root(
+        &store,
+        &memory,
+        &root,
+        RuntimeArtifactFieldV1::LatestChainResourceDelta,
+    );
+    assert!(delta.is_none(), "None remains a typed Unit member");
+    let builtin = field_root(
+        &store,
+        &memory,
+        &root,
+        RuntimeArtifactFieldV1::BuiltinReleaseManifest,
+    );
+    assert!(builtin.is_some(), "required builtin root");
 
-        let mut key_work = SemanticKeyBudget {
-            bytes_remaining: 4096,
-        };
-        let mut output = [0; 64];
-        let mismatched_record = read_runtime_artifact_member_v1(
-            RuntimeArtifactRecordV1::BuiltinReleaseManifest,
-            &manifest,
-            &"schema_version",
-            RuntimeArtifactMemberProfileV1::Text,
-            &mut WorldFieldReadContextV1 {
-                root: manifest.root(),
-                state: &state,
-                values: ValueReadContext {
-                    source: &values,
-                    memory: &memory,
-                    class: MemoryClass::Ordinary,
-                    io: &mut logical(),
-                },
-                key_work: &mut key_work,
-                semantic_bytes: 1024,
-                record_bytes: 4096,
-                take_state_error: || state.take_read_error().map(typed),
-                cancelled: || false,
+    assert_eq!(
+        manifest.binding(),
+        RuntimeArtifactRootBindingV1::Field(RuntimeArtifactFieldV1::ChainResourceManifest)
+    );
+    let state = store
+        .state_session(physical(), MemoryClass::Ordinary)
+        .unwrap();
+    let values = store.value_session(physical());
+    let mut key_work = SemanticKeyBudget {
+        bytes_remaining: 4096,
+    };
+    let mut output = [0; 64];
+    let result = read_runtime_artifact_member_v1(
+        RuntimeArtifactRecordV1::ChainResourceManifest,
+        &manifest,
+        &"schema_version",
+        RuntimeArtifactMemberProfileV1::Text,
+        &mut WorldFieldReadContextV1 {
+            root: manifest.root(),
+            state: &state,
+            values: ValueReadContext {
+                source: &values,
+                memory: &memory,
+                class: MemoryClass::Ordinary,
+                io: &mut logical(),
             },
-            64,
-            &mut &mut output[..],
-        );
-        assert!(mismatched_record.is_err(), "child binding cannot be reused");
-    }
+            key_work: &mut key_work,
+            semantic_bytes: 1024,
+            record_bytes: 4096,
+            take_state_error: || state.take_read_error().map(typed),
+            cancelled: || false,
+        },
+        64,
+        &mut &mut output[..],
+    )
+    .unwrap();
+    assert!(result.is_some(), "schema_version is a typed text member");
+    assert_eq!(
+        &output[..CHAIN_RESOURCE_MANIFEST_SCHEMA_V1.len()],
+        CHAIN_RESOURCE_MANIFEST_SCHEMA_V1.as_bytes()
+    );
+
+    let mut key_work = SemanticKeyBudget {
+        bytes_remaining: 4096,
+    };
+    let mut output = [0; 64];
+    let mismatched_record = read_runtime_artifact_member_v1(
+        RuntimeArtifactRecordV1::BuiltinReleaseManifest,
+        &manifest,
+        &"schema_version",
+        RuntimeArtifactMemberProfileV1::Text,
+        &mut WorldFieldReadContextV1 {
+            root: manifest.root(),
+            state: &state,
+            values: ValueReadContext {
+                source: &values,
+                memory: &memory,
+                class: MemoryClass::Ordinary,
+                io: &mut logical(),
+            },
+            key_work: &mut key_work,
+            semantic_bytes: 1024,
+            record_bytes: 4096,
+            take_state_error: || state.take_read_error().map(typed),
+            cancelled: || false,
+        },
+        64,
+        &mut &mut output[..],
+    );
+    assert!(mismatched_record.is_err(), "child binding cannot be reused");
 }
 
 #[test]
 fn material_ledger_identity_and_empty_group_survive_nested_cold_read() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
-    for &compression in compressions {
-        let mut manifest = ChainResourceManifest::empty_at_height("world", 9, 0);
-        let ledger_id = MaterialLedgerId::agent("agent-1");
-        let material = String::from("ore\0λ");
-        manifest.material_ledgers.insert(
-            ledger_id.clone(),
-            [(material.clone(), -17)].into_iter().collect(),
-        );
-        let empty_ledger = MaterialLedgerId::site("empty");
-        manifest
-            .material_ledgers
-            .insert(empty_ledger.clone(), Default::default());
-        manifest.refresh_hashes();
+    material_ledger_identity_and_empty_group_survive_nested_cold_read_case(PageCompression::Raw);
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn material_ledger_identity_and_empty_group_survive_nested_cold_read_zstd() {
+    material_ledger_identity_and_empty_group_survive_nested_cold_read_case(PageCompression::Zstd);
+}
+fn material_ledger_identity_and_empty_group_survive_nested_cold_read_case(
+    compression: PageCompression,
+) {
+    let mut manifest = ChainResourceManifest::empty_at_height("world", 9, 0);
+    let ledger_id = MaterialLedgerId::agent("agent-1");
+    let material = String::from("ore\0λ");
+    manifest.material_ledgers.insert(
+        ledger_id.clone(),
+        [(material.clone(), -17)].into_iter().collect(),
+    );
+    let empty_ledger = MaterialLedgerId::site("empty");
+    manifest
+        .material_ledgers
+        .insert(empty_ledger.clone(), Default::default());
+    manifest.refresh_hashes();
 
-        let directory = Directory::new();
-        let path = directory.0.join("pages");
-        let (canonical, _producer_memory) = roots(&path, compression, Some(&manifest));
-        let memory = MemoryBudget::new(16 << 20, 2 << 20).unwrap();
-        let store =
-            IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Ordinary)
-                .unwrap();
-        let root = StateRootV1::from_canonical_bytes(&canonical).unwrap();
-        let manifest_root = field_root(
-            &store,
-            &memory,
-            &root,
-            RuntimeArtifactFieldV1::ChainResourceManifest,
-        )
-        .expect("manifest root");
-        let ledger_root = record_root(&store, &memory, &manifest_root, &ledger_id);
-        assert_eq!(
-            ledger_root.binding(),
-            RuntimeArtifactRootBindingV1::Record(RuntimeArtifactRecordV1::MaterialLedger)
-        );
-        let amount = material_amount_bytes(&store, &memory, &ledger_root, &material);
-        assert_eq!(amount, RuntimeArtifactValueV1::Signed(-17));
+    let directory = Directory::new();
+    let path = directory.0.join("pages");
+    let (canonical, _producer_memory) = roots(&path, compression, Some(&manifest));
+    let memory = MemoryBudget::new(16 << 20, 2 << 20).unwrap();
+    let store =
+        IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Ordinary)
+            .unwrap();
+    let root = StateRootV1::from_canonical_bytes(&canonical).unwrap();
+    let manifest_root = field_root(
+        &store,
+        &memory,
+        &root,
+        RuntimeArtifactFieldV1::ChainResourceManifest,
+    )
+    .expect("manifest root");
+    let ledger_root = record_root(&store, &memory, &manifest_root, &ledger_id);
+    assert_eq!(
+        ledger_root.binding(),
+        RuntimeArtifactRootBindingV1::Record(RuntimeArtifactRecordV1::MaterialLedger)
+    );
+    let amount = material_amount_bytes(&store, &memory, &ledger_root, &material);
+    assert_eq!(amount, RuntimeArtifactValueV1::Signed(-17));
 
-        let empty_root = record_root(&store, &memory, &manifest_root, &empty_ledger);
-        let count = unsigned_cell(
-            &store,
-            &memory,
-            &empty_root,
-            RuntimeArtifactRecordV1::MaterialLedger,
-            "materials.count",
-        );
-        assert_eq!(count, RuntimeArtifactValueV1::Unsigned(0));
-    }
+    let empty_root = record_root(&store, &memory, &manifest_root, &empty_ledger);
+    let count = unsigned_cell(
+        &store,
+        &memory,
+        &empty_root,
+        RuntimeArtifactRecordV1::MaterialLedger,
+        "materials.count",
+    );
+    assert_eq!(count, RuntimeArtifactValueV1::Unsigned(0));
 }
 
 #[test]

@@ -33,135 +33,146 @@ fn parent(root: &StateRootV1) -> ExecutionParent {
 
 #[test]
 fn complete_point_dependencies_seal_to_an_independently_verified_cold_root() {
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
-        let directory = Directory::new();
-        let path = directory.0.join("pages");
-        let memory = MemoryBudget::new(32 << 20, 1 << 20).unwrap();
-        let _source_charge = memory.reserve(128 << 10, MemoryClass::Ordinary).unwrap();
-        let (old, next) = {
-            let store = IncrementalPageStore::create(&path, memory.clone(), compression).unwrap();
-            let (_, bytes) = build(&source(), &store, &memory);
-            let root = StateRootV1::from_canonical_bytes(&bytes).unwrap();
-            let ledger = MaterialLedgerId::Site("new".into());
-            let no = Cell::new(false);
-            let mut writes = Writes::new(&memory);
-            let (prepared, _) = prepare(
-                InventoryChangeRefV1::LedgerMaterial {
-                    ledger: &ledger,
-                    material: "ore",
-                    expected: LedgerQuantityV1::LedgerAbsent,
-                    after: Some(7),
-                    create_ledger: true,
-                },
-                &root,
-                &store,
-                &memory,
-                &mut writes,
-                &no,
-                &no,
-            );
-            let prepared = prepared.unwrap();
-            let parent = parent(&root);
-            let live = parent.fence().unwrap();
-            let state = store
-                .state_session(physical(), MemoryClass::Ordinary)
-                .unwrap();
-            let mut transaction =
-                ExecutionTransaction::begin(parent.clone(), [6; 32], &state, &memory, limits())
-                    .unwrap();
-            let old_guard = transaction.guard();
-            contribute_inventory_change_v1(
-                &prepared,
-                &writes.rows.borrow(),
-                &mut transaction,
-                &old_guard,
-                &live,
-                &memory,
-                || false,
-            )
-            .unwrap();
-            let retained = memory.used();
-            drop(prepared);
-            assert!(
-                retained - memory.used() >= std::mem::size_of::<PreparedInventoryChangeV1>(),
-                "retained inventory dependencies must retain their admission charge"
-            );
-            assert!(matches!(
-                transaction.validate_guard(&old_guard, &live),
-                Err(ExecutionError::StaleGuard)
-            ));
-            let guard = transaction.guard();
-            let sealed = transaction.seal(&guard, &live, 1).unwrap();
-            assert_eq!(sealed.record.reads.len(), 3);
-            assert_eq!(sealed.record.writes.len(), 2);
-            let mut kinds: Vec<_> = sealed
-                .record
-                .reads
-                .iter()
-                .map(|read| {
-                    assert_eq!(read.namespace, StateNamespaceV1::Business);
-                    WorldFieldKeyV1::from_bytes(&read.key).unwrap().kind as u8
-                })
-                .collect();
-            kinds.sort();
-            assert_eq!(
-                kinds,
-                vec![
-                    WorldFieldRecordKindV1::Metadata as u8,
-                    WorldFieldRecordKindV1::Group as u8,
-                    WorldFieldRecordKindV1::Entry as u8
-                ]
-            );
-            let verified = TransitionVerifier {
-                parent: &parent,
-                operation: [6; 32],
-                source: &state,
-                memory: &memory,
-                class: MemoryClass::Ordinary,
-                max_pending_node_bytes: 4 << 20,
-            }
-            .verify(&sealed.record)
-            .unwrap();
-            assert_eq!(verified.record.after, sealed.record.after);
-            let mut pages = store.value_session(physical());
-            for node in &verified.new_nodes {
-                let charge = memory
-                    .reserve(node.bytes.len(), MemoryClass::Ordinary)
-                    .unwrap();
-                pages
-                    .put_node(
-                        *blake3::hash(&node.bytes).as_bytes(),
-                        charge.retain(node.bytes.clone()),
-                    )
-                    .unwrap();
-            }
-            (
-                bytes,
-                verified.record.after.state[0].canonical_bytes().unwrap(),
-            )
-        };
-        let store =
-            IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Ordinary)
-                .unwrap();
-        assert_eq!(
-            quantity(
-                &StateRootV1::from_canonical_bytes(&old).unwrap(),
-                &store,
-                &memory,
-                3
-            ),
-            LedgerQuantityV1::LedgerAbsent
+    complete_point_dependencies_seal_to_an_independently_verified_cold_root_case(
+        PageCompression::Raw,
+    );
+}
+#[test]
+fn complete_point_dependencies_seal_to_an_independently_verified_cold_root_zstd() {
+    complete_point_dependencies_seal_to_an_independently_verified_cold_root_case(
+        PageCompression::Zstd,
+    );
+}
+fn complete_point_dependencies_seal_to_an_independently_verified_cold_root_case(
+    compression: PageCompression,
+) {
+    let directory = Directory::new();
+    let path = directory.0.join("pages");
+    let memory = MemoryBudget::new(32 << 20, 1 << 20).unwrap();
+    let _source_charge = memory.reserve(128 << 10, MemoryClass::Ordinary).unwrap();
+    let (old, next) = {
+        let store = IncrementalPageStore::create(&path, memory.clone(), compression).unwrap();
+        let (_, bytes) = build(&source(), &store, &memory);
+        let root = StateRootV1::from_canonical_bytes(&bytes).unwrap();
+        let ledger = MaterialLedgerId::Site("new".into());
+        let no = Cell::new(false);
+        let mut writes = Writes::new(&memory);
+        let (prepared, _) = prepare(
+            InventoryChangeRefV1::LedgerMaterial {
+                ledger: &ledger,
+                material: "ore",
+                expected: LedgerQuantityV1::LedgerAbsent,
+                after: Some(7),
+                create_ledger: true,
+            },
+            &root,
+            &store,
+            &memory,
+            &mut writes,
+            &no,
+            &no,
         );
-        assert_eq!(
-            quantity(
-                &StateRootV1::from_canonical_bytes(&next).unwrap(),
-                &store,
-                &memory,
-                3
-            ),
-            LedgerQuantityV1::Value(7)
+        let prepared = prepared.unwrap();
+        let parent = parent(&root);
+        let live = parent.fence().unwrap();
+        let state = store
+            .state_session(physical(), MemoryClass::Ordinary)
+            .unwrap();
+        let mut transaction =
+            ExecutionTransaction::begin(parent.clone(), [6; 32], &state, &memory, limits())
+                .unwrap();
+        let old_guard = transaction.guard();
+        contribute_inventory_change_v1(
+            &prepared,
+            &writes.rows.borrow(),
+            &mut transaction,
+            &old_guard,
+            &live,
+            &memory,
+            || false,
+        )
+        .unwrap();
+        let retained = memory.used();
+        drop(prepared);
+        assert!(
+            retained - memory.used() >= std::mem::size_of::<PreparedInventoryChangeV1>(),
+            "retained inventory dependencies must retain their admission charge"
         );
-    }
+        assert!(matches!(
+            transaction.validate_guard(&old_guard, &live),
+            Err(ExecutionError::StaleGuard)
+        ));
+        let guard = transaction.guard();
+        let sealed = transaction.seal(&guard, &live, 1).unwrap();
+        assert_eq!(sealed.record.reads.len(), 3);
+        assert_eq!(sealed.record.writes.len(), 2);
+        let mut kinds: Vec<_> = sealed
+            .record
+            .reads
+            .iter()
+            .map(|read| {
+                assert_eq!(read.namespace, StateNamespaceV1::Business);
+                WorldFieldKeyV1::from_bytes(&read.key).unwrap().kind as u8
+            })
+            .collect();
+        kinds.sort();
+        assert_eq!(
+            kinds,
+            vec![
+                WorldFieldRecordKindV1::Metadata as u8,
+                WorldFieldRecordKindV1::Group as u8,
+                WorldFieldRecordKindV1::Entry as u8
+            ]
+        );
+        let verified = TransitionVerifier {
+            parent: &parent,
+            operation: [6; 32],
+            source: &state,
+            memory: &memory,
+            class: MemoryClass::Ordinary,
+            max_pending_node_bytes: 4 << 20,
+        }
+        .verify(&sealed.record)
+        .unwrap();
+        assert_eq!(verified.record.after, sealed.record.after);
+        let mut pages = store.value_session(physical());
+        for node in &verified.new_nodes {
+            let charge = memory
+                .reserve(node.bytes.len(), MemoryClass::Ordinary)
+                .unwrap();
+            pages
+                .put_node(
+                    *blake3::hash(&node.bytes).as_bytes(),
+                    charge.retain(node.bytes.clone()),
+                )
+                .unwrap();
+        }
+        (
+            bytes,
+            verified.record.after.state[0].canonical_bytes().unwrap(),
+        )
+    };
+    let store =
+        IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Ordinary)
+            .unwrap();
+    assert_eq!(
+        quantity(
+            &StateRootV1::from_canonical_bytes(&old).unwrap(),
+            &store,
+            &memory,
+            3
+        ),
+        LedgerQuantityV1::LedgerAbsent
+    );
+    assert_eq!(
+        quantity(
+            &StateRootV1::from_canonical_bytes(&next).unwrap(),
+            &store,
+            &memory,
+            3
+        ),
+        LedgerQuantityV1::Value(7)
+    );
 }
 
 #[test]

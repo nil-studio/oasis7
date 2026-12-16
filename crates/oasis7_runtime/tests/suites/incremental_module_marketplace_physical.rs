@@ -618,243 +618,238 @@ fn physical_owner_coverage() -> PageIoBudget {
 
 #[test]
 fn marketplace_owner_closure_and_bid_update_survive_raw_zstd_cold_reopen() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
-    for &compression in compressions {
-        let directory = Directory::new();
-        let path = directory.0.join("pages");
-        let genesis_bytes = prepare_state_roots(&path, compression);
+    marketplace_owner_closure_and_bid_update_survive_raw_zstd_cold_reopen_case(
+        PageCompression::Raw,
+    );
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn marketplace_owner_closure_and_bid_update_survive_raw_zstd_cold_reopen_zstd() {
+    marketplace_owner_closure_and_bid_update_survive_raw_zstd_cold_reopen_case(
+        PageCompression::Zstd,
+    );
+}
+fn marketplace_owner_closure_and_bid_update_survive_raw_zstd_cold_reopen_case(
+    compression: PageCompression,
+) {
+    let directory = Directory::new();
+    let path = directory.0.join("pages");
+    let genesis_bytes = prepare_state_roots(&path, compression);
 
-        // Only the canonical RootSet bytes cross the close/reopen boundary.
-        let root_set = RootSetV1::from_canonical_bytes(&genesis_bytes).unwrap();
-        {
-            let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();
-            let store = IncrementalPageStore::open(
-                &path,
-                memory.clone(),
-                compression,
-                MemoryClass::Ordinary,
-            )
-            .unwrap();
-            verify_world_state_closure(&store, &root_set, &memory);
-            assert_eq!(
-                read_bid_price(&store, &root_set.state, &memory, "bids/组件", 1),
-                17
-            );
-        }
-
-        let committed_bytes = {
-            let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();
-            let store = IncrementalPageStore::open(
-                &path,
-                memory.clone(),
-                compression,
-                MemoryClass::Ordinary,
-            )
-            .unwrap();
-            let parent = ExecutionParent {
-                commit: [42; 32],
-                roots: root_set.clone(),
-                authority: AuthorityBinding {
-                    token: [43; 32],
-                    epoch: 2,
-                },
-            };
-            let live = parent.fence().unwrap();
-            let state = store
-                .state_session(physical(), MemoryClass::Ordinary)
-                .unwrap();
-            let values = store.value_session(physical());
-            let mut transaction =
-                ExecutionTransaction::begin(parent.clone(), [44; 32], &state, &memory, limits())
-                    .unwrap();
-            let guard = transaction.guard();
-            let mut value_writer = store.value_session(physical());
-            let mut value_io = logical();
-            let mut key_work = SemanticKeyBudget {
-                bytes_remaining: 64 << 10,
-            };
-            let mut read = WorldFieldOverlayContextV1 {
-                transaction: &mut transaction,
-                values: ValueReadContext {
-                    source: &values,
-                    memory: &memory,
-                    class: MemoryClass::Ordinary,
-                    io: &mut value_io,
-                },
-                key_work: &mut key_work,
-                semantic_bytes: 4096,
-                record_bytes: MAX_TEST_RECORD_BYTES,
-                take_state_error: || {
-                    state.take_read_error().map(|error| match error {
-                        PageStoreError::ResourceLimited(reason) => {
-                            ValueTreeError::ResourceLimited(reason)
-                        }
-                        PageStoreError::Cancelled => ValueTreeError::Cancelled,
-                        _ => ValueTreeError::Invalid("marketplace physical state read"),
-                    })
-                },
-                cancelled: || false,
-            };
-            let mut write = MemberRecordWriteContext {
-                sink: &mut value_writer,
-                memory: &memory,
-                io: &mut logical(),
-                key_work: &mut SemanticKeyBudget {
-                    bytes_remaining: 64 << 10,
-                },
-                limits: MemberRecordLimitsV1 {
-                    semantic_bytes: 4096,
-                    payload_bytes: 1 << 20,
-                    record_bytes: MAX_TEST_RECORD_BYTES,
-                },
-                cancelled: || false,
-            };
-            assert!(
-                change_module_bid_price_amount_overlay_v1(
-                    "bids/组件",
-                    1,
-                    17,
-                    27,
-                    &mut read,
-                    &mut write,
-                    &guard,
-                    &live,
-                )
-                .unwrap()
-            );
-            let guard = transaction.guard();
-            let prepared = transaction.seal(&guard, &live, 0).unwrap();
-            let verifier_state = store
-                .state_session(physical(), MemoryClass::Ordinary)
-                .unwrap();
-            let verified = TransitionVerifier {
-                parent: &parent,
-                operation: [44; 32],
-                source: &verifier_state,
-                memory: &memory,
-                class: MemoryClass::Ordinary,
-                max_pending_node_bytes: 16 << 20,
-            }
-            .verify(&prepared.record)
-            .unwrap();
-            assert_eq!(verified.record.writes.len(), 1);
-            let mut destination = store
-                .state_session(physical(), MemoryClass::Ordinary)
-                .unwrap();
-            destination.persist_transition_pages(&verified).unwrap();
-            verified.record.after.canonical_bytes().unwrap()
-        };
-
-        let committed = RootSetV1::from_canonical_bytes(&committed_bytes).unwrap();
-        {
-            let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();
-            let store = IncrementalPageStore::open(
-                &path,
-                memory.clone(),
-                compression,
-                MemoryClass::Ordinary,
-            )
-            .unwrap();
-            verify_world_state_closure(&store, &committed, &memory);
-            assert_eq!(
-                read_bid_price(&store, &committed.state, &memory, "bids/组件", 1),
-                27
-            );
-
-            // A cancellation after the real value writer accepted a node must
-            // poison the transaction; the previously committed root stays the
-            // only published value.
-            let parent = ExecutionParent {
-                commit: [45; 32],
-                roots: committed.clone(),
-                authority: AuthorityBinding {
-                    token: [43; 32],
-                    epoch: 2,
-                },
-            };
-            let live = parent.fence().unwrap();
-            let state = store
-                .state_session(physical(), MemoryClass::Ordinary)
-                .unwrap();
-            let values = store.value_session(physical());
-            let mut transaction =
-                ExecutionTransaction::begin(parent.clone(), [46; 32], &state, &memory, limits())
-                    .unwrap();
-            let guard = transaction.guard();
-            let cancelled = Rc::new(Cell::new(false));
-            let mut value_writer =
-                CancelAfterPut::new(store.value_session(physical()), cancelled.clone());
-            let mut read = WorldFieldOverlayContextV1 {
-                transaction: &mut transaction,
-                values: ValueReadContext {
-                    source: &values,
-                    memory: &memory,
-                    class: MemoryClass::Ordinary,
-                    io: &mut logical(),
-                },
-                key_work: &mut SemanticKeyBudget {
-                    bytes_remaining: 64 << 10,
-                },
-                semantic_bytes: 4096,
-                record_bytes: MAX_TEST_RECORD_BYTES,
-                take_state_error: || {
-                    state.take_read_error().map(|error| match error {
-                        PageStoreError::ResourceLimited(reason) => {
-                            ValueTreeError::ResourceLimited(reason)
-                        }
-                        PageStoreError::Cancelled => ValueTreeError::Cancelled,
-                        _ => ValueTreeError::Invalid("marketplace physical state read"),
-                    })
-                },
-                cancelled: || cancelled.get(),
-            };
-            let mut write = MemberRecordWriteContext {
-                sink: &mut value_writer,
-                memory: &memory,
-                io: &mut logical(),
-                key_work: &mut SemanticKeyBudget {
-                    bytes_remaining: 64 << 10,
-                },
-                limits: MemberRecordLimitsV1 {
-                    semantic_bytes: 4096,
-                    payload_bytes: 1 << 20,
-                    record_bytes: MAX_TEST_RECORD_BYTES,
-                },
-                cancelled: || cancelled.get(),
-            };
-            let result = change_module_bid_price_amount_overlay_v1(
-                "bids/组件",
-                1,
-                27,
-                29,
-                &mut read,
-                &mut write,
-                &guard,
-                &live,
-            );
-            assert!(result.is_err(), "cancelled value write must not complete");
-            assert!(cancelled.get());
-            assert!(value_writer.puts > 0, "cancellation must follow a real put");
-            let guard = transaction.guard();
-            assert!(transaction.seal(&guard, &live, 0).is_err());
-        }
-
-        // Drop the writer, transaction and memory pool; only the earlier
-        // committed RootSet remains. The aborted value prefix cannot replace
-        // its bid amount.
+    // Only the canonical RootSet bytes cross the close/reopen boundary.
+    let root_set = RootSetV1::from_canonical_bytes(&genesis_bytes).unwrap();
+    {
         let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();
         let store =
             IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Ordinary)
                 .unwrap();
+        verify_world_state_closure(&store, &root_set, &memory);
+        assert_eq!(
+            read_bid_price(&store, &root_set.state, &memory, "bids/组件", 1),
+            17
+        );
+    }
+
+    let committed_bytes = {
+        let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();
+        let store =
+            IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Ordinary)
+                .unwrap();
+        let parent = ExecutionParent {
+            commit: [42; 32],
+            roots: root_set.clone(),
+            authority: AuthorityBinding {
+                token: [43; 32],
+                epoch: 2,
+            },
+        };
+        let live = parent.fence().unwrap();
+        let state = store
+            .state_session(physical(), MemoryClass::Ordinary)
+            .unwrap();
+        let values = store.value_session(physical());
+        let mut transaction =
+            ExecutionTransaction::begin(parent.clone(), [44; 32], &state, &memory, limits())
+                .unwrap();
+        let guard = transaction.guard();
+        let mut value_writer = store.value_session(physical());
+        let mut value_io = logical();
+        let mut key_work = SemanticKeyBudget {
+            bytes_remaining: 64 << 10,
+        };
+        let mut read = WorldFieldOverlayContextV1 {
+            transaction: &mut transaction,
+            values: ValueReadContext {
+                source: &values,
+                memory: &memory,
+                class: MemoryClass::Ordinary,
+                io: &mut value_io,
+            },
+            key_work: &mut key_work,
+            semantic_bytes: 4096,
+            record_bytes: MAX_TEST_RECORD_BYTES,
+            take_state_error: || {
+                state.take_read_error().map(|error| match error {
+                    PageStoreError::ResourceLimited(reason) => {
+                        ValueTreeError::ResourceLimited(reason)
+                    }
+                    PageStoreError::Cancelled => ValueTreeError::Cancelled,
+                    _ => ValueTreeError::Invalid("marketplace physical state read"),
+                })
+            },
+            cancelled: || false,
+        };
+        let mut write = MemberRecordWriteContext {
+            sink: &mut value_writer,
+            memory: &memory,
+            io: &mut logical(),
+            key_work: &mut SemanticKeyBudget {
+                bytes_remaining: 64 << 10,
+            },
+            limits: MemberRecordLimitsV1 {
+                semantic_bytes: 4096,
+                payload_bytes: 1 << 20,
+                record_bytes: MAX_TEST_RECORD_BYTES,
+            },
+            cancelled: || false,
+        };
+        assert!(
+            change_module_bid_price_amount_overlay_v1(
+                "bids/组件",
+                1,
+                17,
+                27,
+                &mut read,
+                &mut write,
+                &guard,
+                &live,
+            )
+            .unwrap()
+        );
+        let guard = transaction.guard();
+        let prepared = transaction.seal(&guard, &live, 0).unwrap();
+        let verifier_state = store
+            .state_session(physical(), MemoryClass::Ordinary)
+            .unwrap();
+        let verified = TransitionVerifier {
+            parent: &parent,
+            operation: [44; 32],
+            source: &verifier_state,
+            memory: &memory,
+            class: MemoryClass::Ordinary,
+            max_pending_node_bytes: 16 << 20,
+        }
+        .verify(&prepared.record)
+        .unwrap();
+        assert_eq!(verified.record.writes.len(), 1);
+        let mut destination = store
+            .state_session(physical(), MemoryClass::Ordinary)
+            .unwrap();
+        destination.persist_transition_pages(&verified).unwrap();
+        verified.record.after.canonical_bytes().unwrap()
+    };
+
+    let committed = RootSetV1::from_canonical_bytes(&committed_bytes).unwrap();
+    {
+        let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();
+        let store =
+            IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Ordinary)
+                .unwrap();
+        verify_world_state_closure(&store, &committed, &memory);
         assert_eq!(
             read_bid_price(&store, &committed.state, &memory, "bids/组件", 1),
             27
         );
+
+        // A cancellation after the real value writer accepted a node must
+        // poison the transaction; the previously committed root stays the
+        // only published value.
+        let parent = ExecutionParent {
+            commit: [45; 32],
+            roots: committed.clone(),
+            authority: AuthorityBinding {
+                token: [43; 32],
+                epoch: 2,
+            },
+        };
+        let live = parent.fence().unwrap();
+        let state = store
+            .state_session(physical(), MemoryClass::Ordinary)
+            .unwrap();
+        let values = store.value_session(physical());
+        let mut transaction =
+            ExecutionTransaction::begin(parent.clone(), [46; 32], &state, &memory, limits())
+                .unwrap();
+        let guard = transaction.guard();
+        let cancelled = Rc::new(Cell::new(false));
+        let mut value_writer =
+            CancelAfterPut::new(store.value_session(physical()), cancelled.clone());
+        let mut read = WorldFieldOverlayContextV1 {
+            transaction: &mut transaction,
+            values: ValueReadContext {
+                source: &values,
+                memory: &memory,
+                class: MemoryClass::Ordinary,
+                io: &mut logical(),
+            },
+            key_work: &mut SemanticKeyBudget {
+                bytes_remaining: 64 << 10,
+            },
+            semantic_bytes: 4096,
+            record_bytes: MAX_TEST_RECORD_BYTES,
+            take_state_error: || {
+                state.take_read_error().map(|error| match error {
+                    PageStoreError::ResourceLimited(reason) => {
+                        ValueTreeError::ResourceLimited(reason)
+                    }
+                    PageStoreError::Cancelled => ValueTreeError::Cancelled,
+                    _ => ValueTreeError::Invalid("marketplace physical state read"),
+                })
+            },
+            cancelled: || cancelled.get(),
+        };
+        let mut write = MemberRecordWriteContext {
+            sink: &mut value_writer,
+            memory: &memory,
+            io: &mut logical(),
+            key_work: &mut SemanticKeyBudget {
+                bytes_remaining: 64 << 10,
+            },
+            limits: MemberRecordLimitsV1 {
+                semantic_bytes: 4096,
+                payload_bytes: 1 << 20,
+                record_bytes: MAX_TEST_RECORD_BYTES,
+            },
+            cancelled: || cancelled.get(),
+        };
+        let result = change_module_bid_price_amount_overlay_v1(
+            "bids/组件",
+            1,
+            27,
+            29,
+            &mut read,
+            &mut write,
+            &guard,
+            &live,
+        );
+        assert!(result.is_err(), "cancelled value write must not complete");
+        assert!(cancelled.get());
+        assert!(value_writer.puts > 0, "cancellation must follow a real put");
+        let guard = transaction.guard();
+        assert!(transaction.seal(&guard, &live, 0).is_err());
     }
+
+    // Drop the writer, transaction and memory pool; only the earlier
+    // committed RootSet remains. The aborted value prefix cannot replace
+    // its bid amount.
+    let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();
+    let store =
+        IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Ordinary)
+            .unwrap();
+    assert_eq!(
+        read_bid_price(&store, &committed.state, &memory, "bids/组件", 1),
+        27
+    );
 }
 
 #[path = "../support/incremental_module_marketplace_bid_membership_physical.rs"]

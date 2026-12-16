@@ -74,193 +74,195 @@ use oasis7_runtime::incremental_field_overlay::{
 };
 #[test]
 fn final_real_root_put_cancel_or_failure_never_seals_successful_prefix() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
+    final_real_root_put_cancel_or_failure_never_seals_successful_prefix_case(PageCompression::Raw);
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn final_real_root_put_cancel_or_failure_never_seals_successful_prefix_zstd() {
+    final_real_root_put_cancel_or_failure_never_seals_successful_prefix_case(PageCompression::Zstd);
+}
+fn final_real_root_put_cancel_or_failure_never_seals_successful_prefix_case(
+    compression: PageCompression,
+) {
+    let directory = Directory::new();
+    let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();
+    let store =
+        IncrementalPageStore::create(&directory.0.join("overlay"), memory.clone(), compression)
+            .unwrap();
+    let roots = seed(&store, &memory, &source());
+    let parent = ExecutionParent {
+        roots: roots.clone(),
+        commit: [4; 32],
+        authority: AuthorityBinding {
+            token: [5; 32],
+            epoch: 7,
+        },
     };
-    for &compression in compressions {
-        let directory = Directory::new();
-        let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();
-        let store =
-            IncrementalPageStore::create(&directory.0.join("overlay"), memory.clone(), compression)
-                .unwrap();
-        let roots = seed(&store, &memory, &source());
-        let parent = ExecutionParent {
-            roots: roots.clone(),
-            commit: [4; 32],
-            authority: AuthorityBinding {
-                token: [5; 32],
-                epoch: 7,
+    let live = parent.fence().unwrap();
+    let state = store
+        .state_session(physical_scope(), MemoryClass::Ordinary)
+        .unwrap();
+    let values = store.value_session(physical_scope());
+    let mut io = logical();
+    let mut keys = SemanticKeyBudget {
+        bytes_remaining: 1 << 20,
+    };
+    let top = roots
+        .state
+        .iter()
+        .find(|root| root.namespace == StateNamespaceV1::Authorization)
+        .unwrap();
+    let key = AgentAuthorityRecordKeyV1 {
+        kind: AgentAuthorityRecordKindV1::IntentLedger,
+        id: " outer intent ",
+    };
+    let mut context = WorldFieldReadContextV1 {
+        root: top,
+        state: &state,
+        values: ValueReadContext {
+            source: &values,
+            memory: &memory,
+            class: MemoryClass::Ordinary,
+            io: &mut io,
+        },
+        key_work: &mut keys,
+        semantic_bytes: 1024,
+        record_bytes: 4096,
+        take_state_error: || state.take_read_error().map(super::pages::state_error),
+        cancelled: || false,
+    };
+    let family = qualify_agent_authority_family_v1(
+        &roots,
+        &mut context,
+        &mut work().scan,
+        &mut work().scan,
+        &mut 8192,
+        165,
+    )
+    .unwrap();
+    let base = open_qualified_agent_authority_record_v1(key, &roots, &family, &mut context)
+        .unwrap()
+        .unwrap();
+
+    for fail in [false, true] {
+        let armed = Cell::new(false);
+        let cancelled = Cell::new(false);
+        let published = Cell::new(0);
+        let mut writer = FinalPut {
+            inner: store.value_session(physical_scope()),
+            store: &store,
+            memory: &memory,
+            armed: &armed,
+            cancel: &cancelled,
+            published: &published,
+            fail,
+        };
+        let mut tx = ExecutionTransaction::begin(
+            parent.clone(),
+            [6; 32],
+            &state,
+            &memory,
+            TransactionLimits {
+                max_reads: 32,
+                max_writes: 8,
+                max_facts: 4,
+                max_pending_node_bytes: 4 << 20,
             },
-        };
-        let live = parent.fence().unwrap();
-        let state = store
-            .state_session(physical_scope(), MemoryClass::Ordinary)
-            .unwrap();
-        let values = store.value_session(physical_scope());
-        let mut io = logical();
-        let mut keys = SemanticKeyBudget {
-            bytes_remaining: 1 << 20,
-        };
-        let top = roots
-            .state
-            .iter()
-            .find(|root| root.namespace == StateNamespaceV1::Authorization)
-            .unwrap();
-        let key = AgentAuthorityRecordKeyV1 {
-            kind: AgentAuthorityRecordKindV1::IntentLedger,
-            id: " outer intent ",
-        };
-        let mut context = WorldFieldReadContextV1 {
-            root: top,
-            state: &state,
+        )
+        .unwrap();
+        let mut read = WorldFieldOverlayContextV1 {
+            transaction: &mut tx,
             values: ValueReadContext {
                 source: &values,
                 memory: &memory,
                 class: MemoryClass::Ordinary,
-                io: &mut io,
+                io: &mut logical(),
             },
-            key_work: &mut keys,
+            key_work: &mut SemanticKeyBudget {
+                bytes_remaining: 1 << 20,
+            },
             semantic_bytes: 1024,
             record_bytes: 4096,
             take_state_error: || state.take_read_error().map(super::pages::state_error),
             cancelled: || false,
         };
-        let family = qualify_agent_authority_family_v1(
-            &roots,
-            &mut context,
-            &mut work().scan,
-            &mut work().scan,
-            &mut 8192,
-            165,
-        )
-        .unwrap();
-        let base = open_qualified_agent_authority_record_v1(key, &roots, &family, &mut context)
-            .unwrap()
-            .unwrap();
-
-        for fail in [false, true] {
-            let armed = Cell::new(false);
-            let cancelled = Cell::new(false);
-            let published = Cell::new(0);
-            let mut writer = FinalPut {
-                inner: store.value_session(physical_scope()),
-                store: &store,
-                memory: &memory,
-                armed: &armed,
-                cancel: &cancelled,
-                published: &published,
-                fail,
-            };
-            let mut tx = ExecutionTransaction::begin(
-                parent.clone(),
-                [6; 32],
-                &state,
-                &memory,
-                TransactionLimits {
-                    max_reads: 32,
-                    max_writes: 8,
-                    max_facts: 4,
-                    max_pending_node_bytes: 4 << 20,
-                },
-            )
-            .unwrap();
-            let mut read = WorldFieldOverlayContextV1 {
-                transaction: &mut tx,
-                values: ValueReadContext {
-                    source: &values,
-                    memory: &memory,
-                    class: MemoryClass::Ordinary,
-                    io: &mut logical(),
-                },
-                key_work: &mut SemanticKeyBudget {
-                    bytes_remaining: 1 << 20,
-                },
+        let mut write = MemberRecordWriteContext {
+            sink: &mut writer,
+            memory: &memory,
+            io: &mut logical(),
+            key_work: &mut SemanticKeyBudget {
+                bytes_remaining: 1 << 20,
+            },
+            limits: MemberRecordLimitsV1 {
                 semantic_bytes: 1024,
+                payload_bytes: 165,
                 record_bytes: 4096,
-                take_state_error: || state.take_read_error().map(super::pages::state_error),
-                cancelled: || false,
-            };
-            let mut write = MemberRecordWriteContext {
-                sink: &mut writer,
-                memory: &memory,
-                io: &mut logical(),
-                key_work: &mut SemanticKeyBudget {
-                    bytes_remaining: 1 << 20,
-                },
-                limits: MemberRecordLimitsV1 {
-                    semantic_bytes: 1024,
-                    payload_bytes: 165,
-                    record_bytes: 4096,
-                },
-                cancelled: || cancelled.get(),
-            };
-            let cell = AgentAuthorityCellV1::Column(AgentAuthorityColumnV1::Intent(
-                IntentFieldV1::EventSeq,
-            ));
-            let guard = read.transaction.guard();
-            let proof = change_qualified_agent_authority_cell_v1(
-                AgentAuthorityCellChangeV1 {
-                    key,
-                    cell,
-                    qualification: &base,
-                    expected: AgentAuthorityValueRefV1::U64(17),
-                    after: AgentAuthorityValueRefV1::U64(18),
-                    max_current_payload_bytes: 8,
-                    max_pending_node_bytes: 4 << 20,
-                },
-                &mut read,
-                &mut write,
-                &guard,
-                &live,
-            )
-            .unwrap()
-            .unwrap();
-            armed.set(true);
-            let guard = read.transaction.guard();
-            let result = change_qualified_agent_authority_cell_v1(
-                AgentAuthorityCellChangeV1 {
-                    key,
-                    cell,
-                    qualification: &proof,
-                    expected: AgentAuthorityValueRefV1::U64(18),
-                    after: AgentAuthorityValueRefV1::U64(if fail { 20 } else { 19 }),
-                    max_current_payload_bytes: 8,
-                    max_pending_node_bytes: 4 << 20,
-                },
-                &mut read,
-                &mut write,
-                &guard,
-                &live,
-            );
-            assert_eq!(published.get(), 1);
-            if fail {
-                match result {
-                    Err(WorldFieldOverlayErrorV1::Member(MemberRecordError::Value(
-                        ValueTreeError::Io(error),
-                    ))) => assert_eq!(
-                        error.to_string(),
-                        "injected failure after final root publication"
-                    ),
-                    other => panic!("wrong finalput failure: {other:?}"),
-                }
-            } else {
-                assert!(matches!(
-                    result,
-                    Err(WorldFieldOverlayErrorV1::Member(MemberRecordError::Value(
-                        ValueTreeError::Cancelled
-                    ))) | Err(WorldFieldOverlayErrorV1::Value(ValueTreeError::Cancelled))
-                ));
+            },
+            cancelled: || cancelled.get(),
+        };
+        let cell =
+            AgentAuthorityCellV1::Column(AgentAuthorityColumnV1::Intent(IntentFieldV1::EventSeq));
+        let guard = read.transaction.guard();
+        let proof = change_qualified_agent_authority_cell_v1(
+            AgentAuthorityCellChangeV1 {
+                key,
+                cell,
+                qualification: &base,
+                expected: AgentAuthorityValueRefV1::U64(17),
+                after: AgentAuthorityValueRefV1::U64(18),
+                max_current_payload_bytes: 8,
+                max_pending_node_bytes: 4 << 20,
+            },
+            &mut read,
+            &mut write,
+            &guard,
+            &live,
+        )
+        .unwrap()
+        .unwrap();
+        armed.set(true);
+        let guard = read.transaction.guard();
+        let result = change_qualified_agent_authority_cell_v1(
+            AgentAuthorityCellChangeV1 {
+                key,
+                cell,
+                qualification: &proof,
+                expected: AgentAuthorityValueRefV1::U64(18),
+                after: AgentAuthorityValueRefV1::U64(if fail { 20 } else { 19 }),
+                max_current_payload_bytes: 8,
+                max_pending_node_bytes: 4 << 20,
+            },
+            &mut read,
+            &mut write,
+            &guard,
+            &live,
+        );
+        assert_eq!(published.get(), 1);
+        if fail {
+            match result {
+                Err(WorldFieldOverlayErrorV1::Member(MemberRecordError::Value(
+                    ValueTreeError::Io(error),
+                ))) => assert_eq!(
+                    error.to_string(),
+                    "injected failure after final root publication"
+                ),
+                other => panic!("wrong finalput failure: {other:?}"),
             }
-            let guard = tx.guard();
+        } else {
             assert!(matches!(
-                tx.seal(&guard, &live, 1),
-                Err(ExecutionError::Aborted)
+                result,
+                Err(WorldFieldOverlayErrorV1::Member(MemberRecordError::Value(
+                    ValueTreeError::Cancelled
+                ))) | Err(WorldFieldOverlayErrorV1::Value(ValueTreeError::Cancelled))
             ));
-            eprintln!(
-                "agent finalput codec={compression:?} io={fail}: real fresh publication1, prefixAborted"
-            );
         }
+        let guard = tx.guard();
+        assert!(matches!(
+            tx.seal(&guard, &live, 1),
+            Err(ExecutionError::Aborted)
+        ));
+        eprintln!(
+            "agent finalput codec={compression:?} io={fail}: real fresh publication1, prefixAborted"
+        );
     }
 }

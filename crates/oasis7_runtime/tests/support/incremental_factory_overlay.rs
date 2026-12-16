@@ -96,163 +96,170 @@ fn cell_change<'a>(
 }
 #[test]
 fn precise_factory_points_coalesce_and_cold_continue_without_large_siblings() {
+    precise_factory_points_coalesce_and_cold_continue_without_large_siblings_case(
+        PageCompression::Raw,
+    );
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn precise_factory_points_coalesce_and_cold_continue_without_large_siblings_zstd() {
+    precise_factory_points_coalesce_and_cold_continue_without_large_siblings_case(
+        PageCompression::Zstd,
+    );
+}
+fn precise_factory_points_coalesce_and_cold_continue_without_large_siblings_case(
+    compression: PageCompression,
+) {
     let mut work = factory_work();
     use FactoryColumnV1 as C;
     use FactoryValueRefV1 as V;
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
-    for &compression in compressions {
-        let directory = Directory::new();
-        let path = directory.0.join("pages");
-        let (old, after) = {
-            let memory = MemoryBudget::new(32 << 20, 1 << 20).unwrap();
-            let _caller = memory.reserve(3 << 20, MemoryClass::Ordinary).unwrap();
-            let (mut source, _, _) = source();
-            let sibling_bytes = if cfg!(feature = "test_tier_full") {
-                1 << 20
-            } else {
-                (512 << 10) + (64 << 10)
-            };
-            source
-                .factories
-                .get_mut("outer factory")
-                .unwrap()
-                .spec
-                .display_name = "q".repeat(sibling_bytes);
-            source
-                .factories
-                .get_mut("outer factory")
-                .unwrap()
-                .production
-                .current_blocker_detail = Some("b".repeat(sibling_bytes));
-            let store = IncrementalPageStore::create(&path, memory.clone(), compression).unwrap();
-            let parent = parent(seed(&store, &memory, &source, None));
-            drop(source);
-            let live = parent.fence().unwrap();
-            let state = store.state_session(quota(), MemoryClass::Ordinary).unwrap();
-            let values = store.value_session(quota());
-            let mut writer = store.value_session(quota());
-            let mut tx = ExecutionTransaction::begin(
-                parent.clone(),
-                [6; 32],
-                &state,
-                &memory,
-                TransactionLimits {
-                    max_reads: 8,
-                    max_writes: 4,
-                    ..tx_limits()
-                },
-            )
-            .unwrap();
-            context!(
-                &mut tx,
-                state,
-                &values,
-                &mut writer,
-                &memory,
-                || false,
-                || false,
-                |read, write| {
-                    // The requested scalar cannot materialize either 1MiB sibling: its
-                    // entire record/read limits and IO quota are deliberately smaller.
-                    read.record_bytes = 1024;
-                    read.semantic_bytes = 1024;
-                    read.values.io.read_bytes_remaining = 512 << 10;
-                    read.values.io.nodes_remaining = 6_000;
-                    write.limits.payload_bytes =
-                        oasis7_formal_protocol::incremental_record_root::RECORD_ROOT_BYTES as u64;
-                    write.limits.record_bytes = 1024;
-                    for (key, cell, before, after) in [
-                        (
-                            FactoryRecordKeyV1::Factory("outer factory"),
-                            FactoryCellV1::Column(C::FactoryDurabilityPpm),
-                            V::Signed(i64::MIN),
-                            V::Signed(7),
-                        ),
-                        (
-                            FactoryRecordKeyV1::Factory("outer factory"),
-                            FactoryCellV1::Column(C::FactoryDurabilityPpm),
-                            V::Signed(7),
-                            V::Signed(13),
-                        ),
-                        (
-                            FactoryRecordKeyV1::Build(u64::MAX),
-                            FactoryCellV1::Column(C::BuildReadyAt),
-                            V::Unsigned(u64::MAX),
-                            V::Unsigned(42),
-                        ),
-                    ] {
-                        let guard = read.transaction.guard();
-                        let mut change = cell_change(key, cell, Some(before), Some(after));
-                        change.max_current_payload_bytes = 8;
-                        assert!(
-                            change_factory_cell_overlay_v1(
-                                change, &mut read, &mut write, &mut work, &guard, &live
-                            )
-                            .unwrap()
-                        );
-                    }
-                    eprintln!(
-                        "factory precise 3changes inner_nodes={} inner_read_bytes={}",
-                        6000 - read.values.io.nodes_remaining,
-                        (512 << 10) - read.values.io.read_bytes_remaining
-                    );
-                }
-            );
-            let guard = tx.guard();
-            let sealed = tx.seal(&guard, &live, 1).unwrap();
-            assert_eq!(sealed.record.reads.len(), 6);
-            assert_eq!(sealed.record.writes.len(), 2);
-            persist(&store, &memory, &parent, &sealed);
-            (parent.roots, sealed.record.after.clone())
+
+    let directory = Directory::new();
+    let path = directory.0.join("pages");
+    let (old, after) = {
+        let memory = MemoryBudget::new(32 << 20, 1 << 20).unwrap();
+        let _caller = memory.reserve(3 << 20, MemoryClass::Ordinary).unwrap();
+        let (mut source, _, _) = source();
+        let sibling_bytes = if cfg!(feature = "test_tier_full") {
+            1 << 20
+        } else {
+            (512 << 10) + (64 << 10)
         };
-        for class in [MemoryClass::Ordinary, MemoryClass::Recovery] {
-            let memory = MemoryBudget::new(
-                4 << 20,
-                if class == MemoryClass::Recovery {
-                    3 << 20
-                } else {
-                    1 << 20
-                },
-            )
-            .unwrap();
-            let store =
-                IncrementalPageStore::open(&path, memory.clone(), compression, class).unwrap();
-            let state = store.state_session(physical(), class).unwrap();
-            let values = store.value_session(physical());
-            for (roots, expected) in [(&old, i64::MIN), (&after, 13)] {
-                let mut context = WorldFieldReadContextV1 {
-                    root: &roots.state[0],
-                    state: &state,
-                    values: ValueReadContext {
-                        source: &values,
-                        memory: &memory,
-                        class,
-                        io: &mut logical(),
-                    },
-                    key_work: &mut SemanticKeyBudget {
-                        bytes_remaining: 4096,
-                    },
-                    semantic_bytes: 1024,
-                    record_bytes: 1024,
-                    take_state_error: || state.take_read_error().map(typed),
-                    cancelled: || false,
-                };
-                assert_eq!(
-                    read_factory_cell_v1(
+        source
+            .factories
+            .get_mut("outer factory")
+            .unwrap()
+            .spec
+            .display_name = "q".repeat(sibling_bytes);
+        source
+            .factories
+            .get_mut("outer factory")
+            .unwrap()
+            .production
+            .current_blocker_detail = Some("b".repeat(sibling_bytes));
+        let store = IncrementalPageStore::create(&path, memory.clone(), compression).unwrap();
+        let parent = parent(seed(&store, &memory, &source, None));
+        drop(source);
+        let live = parent.fence().unwrap();
+        let state = store.state_session(quota(), MemoryClass::Ordinary).unwrap();
+        let values = store.value_session(quota());
+        let mut writer = store.value_session(quota());
+        let mut tx = ExecutionTransaction::begin(
+            parent.clone(),
+            [6; 32],
+            &state,
+            &memory,
+            TransactionLimits {
+                max_reads: 8,
+                max_writes: 4,
+                ..tx_limits()
+            },
+        )
+        .unwrap();
+        context!(
+            &mut tx,
+            state,
+            &values,
+            &mut writer,
+            &memory,
+            || false,
+            || false,
+            |read, write| {
+                // The requested scalar cannot materialize either 1MiB sibling: its
+                // entire record/read limits and IO quota are deliberately smaller.
+                read.record_bytes = 1024;
+                read.semantic_bytes = 1024;
+                read.values.io.read_bytes_remaining = 512 << 10;
+                read.values.io.nodes_remaining = 6_000;
+                write.limits.payload_bytes =
+                    oasis7_formal_protocol::incremental_record_root::RECORD_ROOT_BYTES as u64;
+                write.limits.record_bytes = 1024;
+                for (key, cell, before, after) in [
+                    (
                         FactoryRecordKeyV1::Factory("outer factory"),
                         FactoryCellV1::Column(C::FactoryDurabilityPpm),
-                        &mut context,
-                        8,
-                        &mut io::sink()
-                    )
-                    .unwrap(),
-                    FactoryCellReadV1::Value(FactoryValueV1::Signed(expected))
+                        V::Signed(i64::MIN),
+                        V::Signed(7),
+                    ),
+                    (
+                        FactoryRecordKeyV1::Factory("outer factory"),
+                        FactoryCellV1::Column(C::FactoryDurabilityPpm),
+                        V::Signed(7),
+                        V::Signed(13),
+                    ),
+                    (
+                        FactoryRecordKeyV1::Build(u64::MAX),
+                        FactoryCellV1::Column(C::BuildReadyAt),
+                        V::Unsigned(u64::MAX),
+                        V::Unsigned(42),
+                    ),
+                ] {
+                    let guard = read.transaction.guard();
+                    let mut change = cell_change(key, cell, Some(before), Some(after));
+                    change.max_current_payload_bytes = 8;
+                    assert!(
+                        change_factory_cell_overlay_v1(
+                            change, &mut read, &mut write, &mut work, &guard, &live
+                        )
+                        .unwrap()
+                    );
+                }
+                eprintln!(
+                    "factory precise 3changes inner_nodes={} inner_read_bytes={}",
+                    6000 - read.values.io.nodes_remaining,
+                    (512 << 10) - read.values.io.read_bytes_remaining
                 );
             }
+        );
+        let guard = tx.guard();
+        let sealed = tx.seal(&guard, &live, 1).unwrap();
+        assert_eq!(sealed.record.reads.len(), 6);
+        assert_eq!(sealed.record.writes.len(), 2);
+        persist(&store, &memory, &parent, &sealed);
+        (parent.roots, sealed.record.after.clone())
+    };
+    for class in [MemoryClass::Ordinary, MemoryClass::Recovery] {
+        let memory = MemoryBudget::new(
+            4 << 20,
+            if class == MemoryClass::Recovery {
+                3 << 20
+            } else {
+                1 << 20
+            },
+        )
+        .unwrap();
+        let store = IncrementalPageStore::open(&path, memory.clone(), compression, class).unwrap();
+        let state = store.state_session(physical(), class).unwrap();
+        let values = store.value_session(physical());
+        for (roots, expected) in [(&old, i64::MIN), (&after, 13)] {
+            let mut context = WorldFieldReadContextV1 {
+                root: &roots.state[0],
+                state: &state,
+                values: ValueReadContext {
+                    source: &values,
+                    memory: &memory,
+                    class,
+                    io: &mut logical(),
+                },
+                key_work: &mut SemanticKeyBudget {
+                    bytes_remaining: 4096,
+                },
+                semantic_bytes: 1024,
+                record_bytes: 1024,
+                take_state_error: || state.take_read_error().map(typed),
+                cancelled: || false,
+            };
+            assert_eq!(
+                read_factory_cell_v1(
+                    FactoryRecordKeyV1::Factory("outer factory"),
+                    FactoryCellV1::Column(C::FactoryDurabilityPpm),
+                    &mut context,
+                    8,
+                    &mut io::sink()
+                )
+                .unwrap(),
+                FactoryCellReadV1::Value(FactoryValueV1::Signed(expected))
+            );
         }
     }
 }
