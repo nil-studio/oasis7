@@ -226,6 +226,13 @@ fn identity_v2_invalid_flag_probe() {
 
 #[test]
 fn legacy_import_configuration_and_data_fail_before_identity_startup() {
+    if let Ok(expected) = std::env::var("OASIS7_CONFIG_PROBE_EXPECT_KEY") {
+        let error = IdentityConfig::from_env()
+            .err()
+            .expect("legacy import settings or data must reject startup");
+        assert!(error.contains(&expected), "{error}");
+        return;
+    }
     let root = TestDirectory::new();
     let legacy = root.path().join("legacy.json");
     let default_legacy = root.path().join(".oasis7-hosted-account-store.json");
@@ -249,9 +256,8 @@ fn legacy_import_configuration_and_data_fail_before_identity_startup() {
             .env_clear()
             .current_dir(root.path())
             .args([
-                "--ignored",
                 "--exact",
-                "hosted_identity::config::config_tests::identity_v2_legacy_import_probe",
+                "hosted_identity::config::config_tests::legacy_import_configuration_and_data_fail_before_identity_startup",
                 "--nocapture",
             ])
             .env("OASIS7_HOSTED_IDENTITY_V2_ENABLED", enabled)
@@ -279,14 +285,4 @@ fn legacy_import_configuration_and_data_fail_before_identity_startup() {
         assert!(!db.exists());
     }
     assert_eq!(std::fs::read(default_legacy).unwrap(), original);
-}
-
-#[test]
-#[ignore = "only invoked by isolated config regression parent"]
-fn identity_v2_legacy_import_probe() {
-    let expected = std::env::var("OASIS7_CONFIG_PROBE_EXPECT_KEY").unwrap();
-    let error = IdentityConfig::from_env()
-        .err()
-        .expect("legacy import settings or data must reject startup");
-    assert!(error.contains(&expected), "{error}");
 }
