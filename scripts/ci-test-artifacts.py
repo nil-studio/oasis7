@@ -2497,7 +2497,7 @@ def artifact_logical_name(variant, package, target, test, plan=None, *, viewer_b
             return alias_map[package]
         return 'required-test-' + package + '-' + '-'.join(kinds) + '-' + name
     if (viewer_batched and variant == 'required'
-            and kinds == ('bin',) and name == 'oasis7_viewer_live'):
+            and kinds == ('bin',) and name == 'oasis7_local_server'):
         return 'viewer'
     return 'required-executable-' + package + '-' + '-'.join(kinds) + '-' + name
 
@@ -4989,7 +4989,11 @@ def annotate_ordinary_companion_executables(binaries):
         pkg = entry.get('package')
         if not isinstance(pkg, str) or not pkg:
             continue
-        if (logical.startswith('required-executable-')
+        # A batched local_server has a single logical name but also satisfies
+        # host_api's compile-time CARGO_BIN_EXE_oasis7_local_server dependency.
+        viewer_companion = (logical == 'viewer' and entry.get('target') == 'oasis7_local_server'
+                            and entry.get('target_kind') == ['bin'])
+        if ((logical.startswith('required-executable-') or viewer_companion)
                 and logical != _WASM_WORKER_LOGICAL
                 and not entry.get('test')):
             companions_by_pkg.setdefault(pkg, []).append((logical, entry))

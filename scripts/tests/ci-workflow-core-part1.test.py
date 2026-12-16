@@ -137,7 +137,7 @@ for (const mutate of [
         functions = [re.search(r'^' + name + r'\(\) \{\n.*?^\}', driver, re.M | re.S).group()
                      for name in names]
         with tempfile.TemporaryDirectory() as temporary:
-            viewer = Path(temporary) / 'oasis7_viewer_live'
+            viewer = Path(temporary) / 'oasis7_local_server'
             viewer.write_text('test viewer executable')
             viewer.chmod(0o755)
             log = Path(temporary) / 'commands.log'
@@ -147,7 +147,7 @@ run_cargo() {
   if [[ "$1" == build ]]; then
     printf 'BUILD|%s\\n' "$*" >> "$CI_LOG"
     [[ "${FAIL_PHASE:-}" != build ]] || return 47
-    printf '{"reason":"compiler-artifact","target":{"name":"oasis7_viewer_live"},"executable":"%s"}\\n' "$VIEWER_BIN"
+    printf '{"reason":"compiler-artifact","target":{"name":"oasis7_local_server"},"executable":"%s"}\\n' "$VIEWER_BIN"
   elif [[ "$1" == check ]]; then
     printf 'CHECK|%s\\n' "$*" >> "$CI_LOG"
     [[ "${FAIL_PHASE:-}" != check ]] || return 49
@@ -168,7 +168,8 @@ run_cargo() {
             builds = [call for call in calls if call.startswith('BUILD|')]
             self.assertEqual(len(builds), 2)
             for build in builds:
-                self.assertIn('--bin oasis7_viewer_live --bin oasis7_local_server ', build)
+                self.assertIn('--bin oasis7_local_server ', build)
+                self.assertNotIn('--bin oasis7_viewer_live ', build)
             self.assertEqual(sum(call.startswith('TEST|') for call in calls), 2)
             self.assertIn('CHECK|check -p oasis7_agent_api -p oasis7_simulator -p oasis7_viewer_codec -p oasis7_viewer_runtime --lib --target wasm32-unknown-unknown --locked', calls)
             self.assertTrue(all('-p oasis7_simulator' in call for call in calls if call.startswith('TEST|')))
@@ -257,7 +258,7 @@ run_cargo() {
         support = functions[0]
         dependencies = set(re.findall(r'^  (run_[a-z0-9_]+)', support, re.M)) - set(names)
         with tempfile.TemporaryDirectory() as temporary:
-            viewer = Path(temporary) / 'oasis7_viewer_live'
+            viewer = Path(temporary) / 'oasis7_local_server'
             viewer.write_text('controlled artifact for runner wiring only')
             viewer.chmod(0o755)
             script = "set -euo pipefail\nci_python=python3\n"
@@ -266,7 +267,7 @@ run_cargo() {
 run_cargo() {
   if [[ "$1" == build ]]; then
     [[ "${FAIL_BUILD:-}" != 1 ]] || return 47
-    printf '{"reason":"compiler-artifact","target":{"name":"oasis7_viewer_live"},"executable":"%s"}\n' "$VIEWER_BIN"
+    printf '{"reason":"compiler-artifact","target":{"name":"oasis7_local_server"},"executable":"%s"}\n' "$VIEWER_BIN"
   else
     [[ "${OASIS7_WASM_WORKER_TEST_BIN:-}" == fixture-worker ]] || return 71
     [[ -n "${PRE2_VIEWER_BINARY:-}" && "$PRE2_VIEWER_BINARY" == "$VIEWER_BIN" ]] || return 48
@@ -436,7 +437,7 @@ run_group() { require_prepared; }
                      for name in ('run_oasis7_package_tests', 'build_oasis7_viewer_binary', 'run_oasis7_test_tier_with_viewer', 'run_full_extended_tier_tests')]
         full = re.search(r'^    full\|full-standard\) (.*?) ;;$', driver, re.M).group(1)
         with tempfile.TemporaryDirectory() as temporary:
-            viewer = Path(temporary) / 'oasis7_viewer_live'
+            viewer = Path(temporary) / 'oasis7_local_server'
             viewer.write_text('test viewer executable')
             viewer.chmod(0o755)
             script = """set -euo pipefail
@@ -453,7 +454,7 @@ run_cargo() {
   if [[ "$1" == build ]]; then
     printf 'BUILD|%s\\n' "$*" >> "$CI_LOG"
     [[ "${FAIL_PHASE:-}" != build ]] || return 47
-    printf '{"reason":"compiler-artifact","target":{"name":"oasis7_viewer_live"},"executable":"%s"}\\n' "$VIEWER_BIN"
+    printf '{"reason":"compiler-artifact","target":{"name":"oasis7_local_server"},"executable":"%s"}\\n' "$VIEWER_BIN"
   else
     [[ "${OASIS7_WASM_WORKER_TEST_BIN:-}" == fixture-worker ]] || return 71
     printf 'TEST|%s|VIEWER=%s\\n' "$*" "${PRE2_VIEWER_BINARY:-}" >> "$CI_LOG"
