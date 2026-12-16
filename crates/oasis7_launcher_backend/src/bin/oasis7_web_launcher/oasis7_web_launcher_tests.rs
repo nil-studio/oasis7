@@ -346,15 +346,13 @@ fn internal_local_playtest_chain_config() -> LauncherConfig {
 #[test]
 fn web_launcher_chain_args_use_only_formal_default_or_explicit_world_id() {
     use super::control_plane::parse_config_request;
+    use oasis7_client_api::bootstrap::FORMAL_RELEASE_DEFAULT_WORLD_ID;
 
     for (request, expected) in [
-        (
-            br#"{}"#.as_slice(),
-            super::VIEWER_FORMAL_RELEASE_DEFAULT_WORLD_ID,
-        ),
+        (br#"{}"#.as_slice(), FORMAL_RELEASE_DEFAULT_WORLD_ID),
         (
             br#"{"chain_world_id":"  "}"#.as_slice(),
-            super::VIEWER_FORMAL_RELEASE_DEFAULT_WORLD_ID,
+            FORMAL_RELEASE_DEFAULT_WORLD_ID,
         ),
         (
             br#"{"chain_world_id":"  actual-world  "}"#.as_slice(),
