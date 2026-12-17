@@ -65,6 +65,7 @@ fn hosted_passkey_virtual_authenticator_fixture() {
     .to_string();
     let runtime = StaticHttpRuntimeConfig {
         live_bind,
+        legacy_smoke_token: None,
         viewer_runtime_config_json,
         identity: Arc::new(Mutex::new(Some(IdentityService::new(config).unwrap()))),
         model_client: None,

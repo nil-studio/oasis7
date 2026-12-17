@@ -100,6 +100,7 @@ struct HostedTestLoginRequest {
 
 pub(super) struct StaticHttpRuntimeConfig {
     pub(super) live_bind: String,
+    pub(super) legacy_smoke_token: Option<blake3::Hash>,
     viewer_runtime_config_json: String,
     pub(super) identity: Arc<Mutex<Option<super::hosted_identity::IdentityService>>>,
     pub(super) model_client: Option<super::hosted_model_client::HostedModelClient>,
@@ -125,6 +126,7 @@ impl StaticHttpRuntimeConfig {
         let model_client = super::hosted_model_client::HostedModelClient::from_env(&identity)?;
         Ok(Self {
             live_bind: live_bind.to_string(),
+            legacy_smoke_token: None,
             viewer_runtime_config_json: viewer_runtime_config_json(deployment_mode, web_bind)?,
             identity,
             model_client,
@@ -243,11 +245,19 @@ pub(super) fn handle_http_connection(
                 || path_only.starts_with("/api/public/hosted-account/v2/")
                 || (!qa_route_allowed
                     && path_only != HOSTED_ACCOUNT_TEST_LOGIN_ROUTE
-                    && !stream.peer_addr().is_ok_and(|peer| {
-                        hosted_account_broker.lock().is_ok_and(|broker| {
-                            broker.allows_legacy_route(path_only, peer.ip(), request)
-                        })
-                    })))
+                    && !(super::legacy_account_smoke::is_smoke_route(path_only)
+                        && runtime_config
+                            .legacy_smoke_token
+                            .as_ref()
+                            .is_some_and(|token| {
+                                stream.peer_addr().is_ok_and(|peer| {
+                                    super::legacy_account_smoke::authorize(
+                                        token,
+                                        peer.ip(),
+                                        request,
+                                    )
+                                })
+                            }))))
         {
             write_http_response(
                 &mut stream,
