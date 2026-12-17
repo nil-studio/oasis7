@@ -163,6 +163,11 @@ fn validation_funds_variable_text_even_with_a_short_key() {
     let memory = MemoryBudget::new(1 << 20, 0).unwrap();
     for size in [8, 8192] {
         let mut q = quota();
+        let q_before = (
+            q.nodes_remaining,
+            q.read_bytes_remaining,
+            q.write_bytes_remaining,
+        );
         let mut allowance = work();
         allowance.bytes_remaining = 4096;
         let mut ctx =
@@ -178,13 +183,36 @@ fn validation_funds_variable_text_even_with_a_short_key() {
                 unlock_stage: String::new(),
             },
         };
+        let outcome = ctx.charge_tick_profile_validation(&event);
+        if size == 8 {
+            outcome.expect("short variable text must fit within 4096-byte validation budget");
+            assert!(!ctx.is_poisoned());
+            ctx.charge_work(0, 3072)
+                .expect("short profile validation must leave >3 KiB of the 4 KiB work budget");
+            assert!(
+                ctx.charge_work(0, 1024).is_err(),
+                "profile validation must debit non-zero variable text bytes from the 4 KiB budget"
+            );
+            assert!(ctx.is_poisoned());
+        } else {
+            let err = outcome.expect_err("8192-byte role_tag must exceed 4096-byte work budget");
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.is_empty() && ctx.is_poisoned(),
+                "exhausted profile validation context must fail closed and poison context: {rendered}"
+            );
+        }
         assert_eq!(
-            ctx.charge_tick_profile_validation(&event).is_ok(),
-            size == 8
+            (
+                q.nodes_remaining,
+                q.read_bytes_remaining,
+                q.write_bytes_remaining,
+            ),
+            q_before,
+            "pure work validation must not consume page I/O quota"
         );
     }
 }
-
 pub(super) fn approve(source: &mut World) {
     source.proposals.insert(
         17,
