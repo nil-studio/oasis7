@@ -134,22 +134,7 @@ pub(super) fn resolve_host_target_scope_for_write(
                 state,
                 operator_agent_id,
                 &MaterialLedgerId::factory(factory_id),
-            )
-            .or_else(|_| {
-                if factory.builder_agent_id == operator_agent_id
-                    && let Some(loc) = factory.site_location_id.clone()
-                {
-                    return Ok(ResolvedSpatialScope {
-                        location_id: loc,
-                        site_id: Some(factory.site_id.clone()),
-                        owner_agent_id: factory.builder_agent_id.clone(),
-                        authorized_agent_ids: Vec::new(),
-                    });
-                }
-                Err(format!(
-                    "operator {operator_agent_id} lacks write authority on factory {factory_id}"
-                ))
-            })?;
+            )?;
             if scope.site_id.is_none() && !factory.site_id.trim().is_empty() {
                 scope.site_id = Some(factory.site_id.clone());
             }
@@ -651,11 +636,14 @@ impl WorldState {
             ));
         }
         let mut registry = self.capability_backpressure_registry()?;
+        let requested_service_units =
+            service_units_override.unwrap_or_else(|| kind.default_service_units());
         if let Some(existing) = registry.commissioned_receipts.get(request_id).cloned() {
             let matches = existing.operator_agent_id == operator_agent_id
                 && existing.consume_ledger == *consume_ledger
                 && existing.host_target == *host_target
-                && existing.kind == kind;
+                && existing.kind == kind
+                && existing.remaining_service_units == requested_service_units;
             if !matches {
                 return Err(invalid(format!(
                     "commission_capability request_id conflict: {request_id}"
@@ -814,11 +802,13 @@ impl WorldState {
             ));
         }
         let mut registry = self.capability_backpressure_registry()?;
+        let requested_data_cost = data_cost_override.unwrap_or(MICRO_DEPOT_DEFAULT_DATA_COST);
         if let Some(existing) = registry.micro_depot_receipts.get(request_id).cloned() {
             let matches = existing.facility_id == facility_id
                 && existing.operator_agent_id == operator_agent_id
                 && existing.site_id == site_id
-                && existing.consume_ledger == *consume_ledger;
+                && existing.consume_ledger == *consume_ledger
+                && existing.data_cost_paid == requested_data_cost;
             if !matches {
                 return Err(invalid(format!(
                     "micro_depot request_id conflict: {request_id}"

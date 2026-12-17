@@ -35,6 +35,21 @@ impl WorldState {
         planned_produce: &[MaterialStack],
         planned_byproducts: &[MaterialStack],
     ) -> Result<(), OutputContainerFull> {
+        self.check_factory_output_container_capacity_inner(
+            factory_id,
+            planned_produce,
+            planned_byproducts,
+            true,
+        )
+    }
+
+    fn check_factory_output_container_capacity_inner(
+        &self,
+        factory_id: &str,
+        planned_produce: &[MaterialStack],
+        planned_byproducts: &[MaterialStack],
+        include_buffer_held: bool,
+    ) -> Result<(), OutputContainerFull> {
         let Ok(registry) = self.capability_backpressure_registry() else {
             return Ok(());
         };
@@ -68,12 +83,14 @@ impl WorldState {
                 }
             }
         }
-        for held in registry.buffer_held_outputs.values() {
-            if held.factory_id == factory_id || &held.output_ledger == output_ledger {
-                for stack in &held.held_stacks {
-                    if stack.amount > 0 {
-                        let entry = in_flight_by_kind.entry(stack.kind.clone()).or_default();
-                        *entry = entry.saturating_add(stack.amount as u64);
+        if include_buffer_held {
+            for held in registry.buffer_held_outputs.values() {
+                if held.factory_id == factory_id || &held.output_ledger == output_ledger {
+                    for stack in &held.held_stacks {
+                        if stack.amount > 0 {
+                            let entry = in_flight_by_kind.entry(stack.kind.clone()).or_default();
+                            *entry = entry.saturating_add(stack.amount as u64);
+                        }
                     }
                 }
             }
@@ -547,6 +564,7 @@ impl WorldState {
                 "backfill_slag_subgrade request_id cannot be empty".into(),
             ));
         }
+        let request_target_digest = request.target.canonical_digest();
         let mut registry = self.capability_backpressure_registry()?;
         if let Some(existing) = registry
             .slag_backfill_receipts
@@ -554,10 +572,12 @@ impl WorldState {
             .cloned()
         {
             let matches = existing.operator_agent_id == operator_agent_id
+                && existing.build_job_id == build_job_id
                 && existing.site_id == request.target.site_id()
                 && existing.slag_ledger == request.slag_ledger
                 && existing.consume_ledger == request.consume_ledger
-                && existing.structural_frame_offset == request.requested_structural_frame_offset;
+                && existing.structural_frame_offset == request.requested_structural_frame_offset
+                && existing.target_digest == request_target_digest;
             if !matches {
                 return Err(invalid(format!(
                     "backfill_slag_subgrade request_id conflict: {}",
@@ -679,6 +699,7 @@ impl WorldState {
             structural_frame_offset: quote.structural_frame_offset,
             net_structural_frame_consumed: quote.net_structural_frame_cost,
             target_summary,
+            target_digest: request_target_digest,
             settled_at_tick: now,
         };
         registry
@@ -704,13 +725,25 @@ impl WorldState {
         let mut released = Vec::new();
         for job_id in held_job_ids {
             let candidate = registry.buffer_held_outputs[&job_id].clone();
-            // Temporarily remove from held map when checking remaining capacity so it does not self-count twice.
-            registry.buffer_held_outputs.remove(&job_id);
-            let _ = self.store_capability_backpressure_registry(&registry);
             if self
-                .check_factory_output_container_capacity(factory_id, &candidate.held_stacks, &[])
+                .check_factory_output_container_capacity_inner(
+                    factory_id,
+                    &candidate.held_stacks,
+                    &[],
+                    false,
+                )
                 .is_ok()
             {
+                if candidate.output_ledger == MaterialLedgerId::World
+                    && self
+                        .material_ledgers
+                        .get(&MaterialLedgerId::World)
+                        .is_none_or(|m| m.is_empty())
+                    && !self.materials.is_empty()
+                {
+                    self.material_ledgers
+                        .insert(MaterialLedgerId::World, self.materials.clone());
+                }
                 let ledger_entry = self
                     .material_ledgers
                     .entry(candidate.output_ledger.clone())
@@ -719,16 +752,13 @@ impl WorldState {
                     if stack.amount > 0 {
                         let cur = ledger_entry.entry(stack.kind.clone()).or_default();
                         *cur = cur.saturating_add(stack.amount);
-                        if candidate.output_ledger == MaterialLedgerId::World {
-                            let w = self.materials.entry(stack.kind.clone()).or_default();
-                            *w = *cur;
-                        }
                     }
                 }
+                if candidate.output_ledger == MaterialLedgerId::World {
+                    self.materials = ledger_entry.clone();
+                }
+                registry.buffer_held_outputs.remove(&job_id);
                 released.push(candidate);
-            } else {
-                registry.buffer_held_outputs.insert(job_id, candidate);
-                let _ = self.store_capability_backpressure_registry(&registry);
             }
         }
         let encoded = self.store_capability_backpressure_registry(&registry);
@@ -790,7 +820,15 @@ impl WorldState {
                 tracked_kinds.insert(kind.clone());
             }
         }
-        if let Some(balances) = self.material_ledgers.get(&factory.output_ledger) {
+        if let Some(balances) = (factory.output_ledger == MaterialLedgerId::World)
+            .then(|| {
+                self.material_ledgers
+                    .get(&MaterialLedgerId::World)
+                    .filter(|m| !m.is_empty())
+                    .unwrap_or(&self.materials)
+            })
+            .or_else(|| self.material_ledgers.get(&factory.output_ledger))
+        {
             for (kind, &amt) in balances {
                 if amt > 0
                     && (is_industrial_byproduct_kind(kind)

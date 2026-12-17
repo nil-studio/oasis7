@@ -160,19 +160,17 @@ pub enum CapabilityHostTarget {
 
 impl CapabilityHostTarget {
     pub fn accepts_item_kind(&self, kind: CapabilityItemKind) -> bool {
-        match (self, kind) {
+        matches!(
+            (self, kind),
             (
                 Self::Site { .. } | Self::LogisticsRoute { .. } | Self::Agent { .. },
                 CapabilityItemKind::LogisticsDrone,
-            ) => true,
-            (
+            ) | (
                 Self::Agent { .. } | Self::Site { .. } | Self::Factory { .. },
                 CapabilityItemKind::SensorPack,
-            ) => true,
-            (Self::Factory { .. }, CapabilityItemKind::ModuleRack) => true,
-            (Self::Site { .. }, CapabilityItemKind::FactoryCore) => true,
-            _ => false,
-        }
+            ) | (Self::Factory { .. }, CapabilityItemKind::ModuleRack)
+                | (Self::Site { .. }, CapabilityItemKind::FactoryCore)
+        )
     }
 
     pub fn canonical_target_key(&self) -> String {
@@ -487,6 +485,16 @@ impl BackfillTargetV1 {
             } => *base_structural_frame_cost,
         }
     }
+
+    /// Canonical BLAKE3 digest binding the complete target variant, site, and
+    /// `FactoryModuleSpec` / `RoutePrep` fields for idempotent retry verification.
+    pub fn canonical_digest(&self) -> String {
+        let payload = serde_json::to_vec(self).expect("serializable BackfillTargetV1");
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(b"oasis7.m4.backfill_target.v1:");
+        hasher.update(&payload);
+        hasher.finalize().to_hex().to_string()
+    }
 }
 
 /// Compute bounded `(structural_frame_offset, slag_required)` for a requested offset.
@@ -600,6 +608,8 @@ pub struct SlagSubgradeBackfillReceiptV1 {
     pub structural_frame_offset: i64,
     pub net_structural_frame_consumed: i64,
     pub target_summary: String,
+    #[serde(default)]
+    pub target_digest: String,
     pub settled_at_tick: u64,
 }
 

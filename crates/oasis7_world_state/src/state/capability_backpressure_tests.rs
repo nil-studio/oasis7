@@ -698,3 +698,158 @@ fn midflight_shrunk_container_holds_tail_batch_in_buffer_and_releases_after_clea
         .expect("factory backpressure view after release");
     assert!(view_after.buffer_held.is_empty());
 }
+
+#[test]
+fn revoked_factory_authority_denies_builder_and_backfill_retry_verifies_full_target_digest() {
+    // Codex Finding 1: revoked/reassigned factory_site_authorities must deny former builder.
+    let mut state = fixture_world_state();
+    state.material_ledgers.insert(
+        MaterialLedgerId::agent(OWNER),
+        BTreeMap::from([("module_rack".into(), 1)]),
+    );
+    state
+        .factory_site_authorities
+        .get_mut(SITE_ASSEMBLER)
+        .expect("site authority")
+        .active = false;
+    let err = state
+        .execute_commission_capability(
+            501,
+            "req-revoked-site-rack",
+            OWNER,
+            &MaterialLedgerId::agent(OWNER),
+            &CapabilityHostTarget::Factory {
+                factory_id: ASSEMBLER_ID.into(),
+            },
+            CapabilityItemKind::ModuleRack,
+            None,
+            30,
+        )
+        .expect_err("inactive factory site authority must reject builder write");
+    assert!(format!("{err:?}").contains("inactive") || format!("{err:?}").contains("authority"));
+
+    // Codex Finding 3: BackfillSlagSubgrade request_id retry rejects altered spec or build_job_id.
+    let mut state = fixture_world_state();
+    let smelter_ledger = MaterialLedgerId::site(SITE_SMELTER);
+    let builder_ledger = MaterialLedgerId::agent(OWNER);
+    state.material_ledgers.insert(
+        smelter_ledger.clone(),
+        BTreeMap::from([("slag".into(), 16)]),
+    );
+    state.material_ledgers.insert(
+        builder_ledger.clone(),
+        BTreeMap::from([("structural_frame".into(), 10)]),
+    );
+    let orig_req = BackfillSlagSubgradeRequestV1 {
+        request_id: "req-backfill-digest".into(),
+        slag_ledger: smelter_ledger.clone(),
+        consume_ledger: builder_ledger.clone(),
+        target: BackfillTargetV1::BuildFactory {
+            site_id: SITE_ASSEMBLER.into(),
+            spec: sample_factory_spec("factory.new_assembler", "assembler", 8),
+        },
+        requested_structural_frame_offset: 2,
+    };
+    state
+        .execute_backfill_slag_subgrade(502, Some(502), OWNER, &orig_req, 31)
+        .expect("initial backfill succeeds");
+
+    // Reusing request_id with altered FactoryModuleSpec must be rejected.
+    let mut mutated_spec_req = orig_req.clone();
+    mutated_spec_req.target = BackfillTargetV1::BuildFactory {
+        site_id: SITE_ASSEMBLER.into(),
+        spec: sample_factory_spec("factory.expensive_smelter", "smelter", 12),
+    };
+    assert!(
+        state
+            .execute_backfill_slag_subgrade(503, Some(502), OWNER, &mutated_spec_req, 32)
+            .is_err()
+    );
+    // Reusing request_id with altered build_job_id must also be rejected.
+    assert!(
+        state
+            .execute_backfill_slag_subgrade(504, Some(999), OWNER, &orig_req, 32)
+            .is_err()
+    );
+}
+
+#[test]
+fn multi_batch_held_outputs_drain_without_deadlock_and_preserve_legacy_world_ledger_balances() {
+    // Codex Finding 2 & 4: two held batches exceeding total capacity together must still drain
+    // individually as capacity frees, and legacy `WorldState::materials` balances must be preserved
+    // when `material_ledgers[World]` starts unpopulated.
+    let mut state = fixture_world_state();
+    state.materials.insert("slag".into(), 2);
+    state.materials.insert("iron_ingot".into(), 5);
+    assert!(
+        !state
+            .material_ledgers
+            .contains_key(&MaterialLedgerId::World)
+    );
+    state
+        .factories
+        .get_mut(SMELTER_ID)
+        .expect("smelter")
+        .output_ledger = MaterialLedgerId::World;
+
+    let mut spec = OutputContainerSpec::standard_smelter();
+    spec.per_kind_capacity.insert("slag".into(), 5);
+    state
+        .set_factory_output_container_spec(SMELTER_ID, spec)
+        .expect("set smelter spec");
+
+    // Hold two batches of 3 slag each (2 settled + 3 + 3 > 5 together, 2 settled + 3 <= 5 for batch 1).
+    for (job_id, ingots) in [(610, 4), (611, 6)] {
+        state
+            .hold_factory_output_in_buffer(
+                job_id,
+                SMELTER_ID,
+                "recipe.smelter.iron_ingot",
+                &MaterialLedgerId::World,
+                vec![
+                    MaterialStack::new("iron_ingot", ingots),
+                    MaterialStack::new("slag", 3),
+                ],
+                "container_shrunk_mid_flight",
+                35,
+            )
+            .expect("hold batch");
+    }
+
+    // Batch 610 (3 slag) fits into remaining capacity (5 - 2 = 3) even while batch 611 is also held!
+    let (released_first, _) = state
+        .release_held_factory_outputs_if_capacity_freed(SMELTER_ID)
+        .expect("release first fitting batch");
+    assert_eq!(released_first.len(), 1);
+    assert_eq!(released_first[0].job_id, 610);
+    // Legacy World balances (2 slag, 5 iron_ingot) were preserved and incremented to (5, 9)!
+    assert_eq!(state.materials["slag"], 5);
+    assert_eq!(state.materials["iron_ingot"], 9);
+    assert_eq!(state.material_ledgers[&MaterialLedgerId::World]["slag"], 5);
+    assert_eq!(
+        state.material_ledgers[&MaterialLedgerId::World]["iron_ingot"],
+        9
+    );
+
+    // Clear 3 slag via ClearByproductToSink, freeing capacity for the second held batch (611).
+    state
+        .execute_clear_byproduct_to_sink(
+            612,
+            OWNER,
+            &ClearByproductToSinkRequestV1 {
+                request_id: "req-clear-world-slag".into(),
+                factory_id: SMELTER_ID.into(),
+                kind: "slag".into(),
+                amount: 3,
+            },
+            36,
+        )
+        .expect("clear 3 slag from World output ledger");
+    let (released_second, _) = state
+        .release_held_factory_outputs_if_capacity_freed(SMELTER_ID)
+        .expect("release second held batch");
+    assert_eq!(released_second.len(), 1);
+    assert_eq!(released_second[0].job_id, 611);
+    assert_eq!(state.materials["slag"], 5);
+    assert_eq!(state.materials["iron_ingot"], 15);
+}
