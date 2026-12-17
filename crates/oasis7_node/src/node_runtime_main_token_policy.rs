@@ -13,12 +13,12 @@ use oasis7_agent_api::world_action::Action;
 // dark: #8337 — connect this fixed qualification to the actual paid ingress.
 #[allow(dead_code)]
 mod paid_admission;
-#[cfg(not(target_arch = "wasm32"))]
-pub use paid_admission::{SignedAgentRefusal, verify_signed_agent_fields_v1};
 use oasis7_client_api::{
     MainTokenActionAuthProof, MainTokenActionAuthScheme, VerifiedMainTokenActionAuth,
     runtime_action_auth::PaidVerifiedMainTokenActionAuthV1,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub use paid_admission::{SignedAgentRefusal, verify_signed_agent_fields_v1};
 
 pub(super) fn validate_local_main_token_action_account_binding(
     action: &JsonValue,
