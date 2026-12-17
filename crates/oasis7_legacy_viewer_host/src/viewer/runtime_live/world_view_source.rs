@@ -3,6 +3,17 @@ use super::*;
 use crate::viewer::world_view_authority::{SourceAuthority, spatial_state_digest};
 use crate::world_service::verified_view::ReadEvidencePolicy;
 
+pub(super) fn verified_projection_digest(
+    view: &crate::world_service::verified_view::VerifiedWorldView,
+    state: &crate::runtime::WorldState,
+) -> Option<String> {
+    if view.logical_tick() != state.time {
+        return None;
+    }
+    let digest = spatial_state_digest(state)?;
+    (spatial_state_digest(&view.projection().state).as_ref() == Some(&digest)).then_some(digest)
+}
+
 impl ViewerRuntimeLiveServer {
     pub(super) fn world_view_source_authority(&self, audience: &str) -> SourceAuthority {
         let Some(config) = &self.config.world_service else {
@@ -37,16 +48,12 @@ impl ViewerRuntimeLiveServer {
             || !view.belongs_to(&reader)
             || view.evidence_policy() != ReadEvidencePolicy::Ordinary
             || view.execution_evidence_scope().is_some()
-            || view.logical_tick() != self.world.state().time
         {
             return SourceAuthority::unknown();
         }
-        let Some(actual_digest) = spatial_state_digest(self.world.state()) else {
+        let Some(actual_digest) = verified_projection_digest(view, self.world.state()) else {
             return SourceAuthority::unknown();
         };
-        if spatial_state_digest(&view.projection().state).as_ref() != Some(&actual_digest) {
-            return SourceAuthority::unknown();
-        }
         let version = view.version();
         let execution = &version.commit.binding;
         let audience_hash = blake3::hash(audience.as_bytes()).to_hex().to_string();
@@ -461,6 +468,133 @@ pub(super) mod tests {
         server.config.world_service = Some(config);
         server
     }
+    fn initial_snapshot_responses(
+        server: &mut ViewerRuntimeLiveServer,
+        subscription: ViewerStream,
+    ) -> Vec<ViewerResponse> {
+        let mut session = RuntimeLiveSession::new();
+        session.subscribed.insert(subscription);
+        let mut wire = Vec::new();
+        server
+            .handle_request_with_chain_prime(
+                ViewerRequest::RequestSnapshot,
+                &mut session,
+                &mut wire,
+                Some(Ok(())),
+            )
+            .unwrap();
+        String::from_utf8(wire)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn initial_recovery_cursor_uses_verified_root_position_sequence_and_tick() {
+        let mut server = fixture_bound(41, 1, false);
+        server.last_chain_committed_height = 41;
+        let mut mirror = server.world.state().clone();
+        mirror.time = 90;
+        server.world = oasis7_runtime_host::world::new_with_state(mirror);
+        // An events-only connection requests a cursor without a snapshot body.
+        // A divergent local compatibility mirror cannot define that cursor.
+        let responses = initial_snapshot_responses(&mut server, ViewerStream::Events);
+        let ack = responses
+            .iter()
+            .find_map(|response| match response {
+                ViewerResponse::AuthoritativeRecoveryAck { ack } => Some(ack),
+                _ => None,
+            })
+            .expect("verified initial recovery ack");
+        assert_eq!(ack.status, AuthoritativeRecoveryStatus::CatchUpReady);
+        assert_eq!(ack.snapshot_hash, "root");
+        assert_eq!(ack.snapshot_height, 41);
+        assert_eq!(ack.log_cursor, 1);
+        assert_eq!(ack.acknowledged_at_tick, 0);
+        assert!(ack.stable_batch_id.is_none());
+    }
+
+    #[test]
+    fn initial_recovery_refuses_unverified_or_mismatched_snapshot_source() {
+        for mode in [
+            "no-view",
+            "reader",
+            "stale-height",
+            "diverged-snapshot",
+            "controlled",
+        ] {
+            let mut server = fixture_bound(41, 1, mode == "controlled");
+            server.last_chain_committed_height = 41;
+            match mode {
+                "no-view" => server.verified_world_view = None,
+                "reader" => {
+                    server
+                        .config
+                        .world_service
+                        .as_mut()
+                        .unwrap()
+                        .read_private_key_hex = hex::encode([8; 32]);
+                }
+                "stale-height" => server.last_chain_committed_height = 40,
+                "diverged-snapshot" => {
+                    let mut mirror = server.world.state().clone();
+                    mirror.agents.get_mut("a").unwrap().state.pos.x_cm += 1;
+                    server.world = oasis7_runtime_host::world::new_with_state(mirror);
+                }
+                _ => {}
+            }
+            let responses = initial_snapshot_responses(&mut server, ViewerStream::Snapshot);
+            assert!(
+                responses.iter().any(|response| matches!(
+                    response, ViewerResponse::AuthoritativeRecoveryError { error }
+                        if error.code == "source_unavailable"
+                )),
+                "{mode}"
+            );
+            assert!(
+                responses.iter().all(|response| !matches!(
+                    response,
+                    ViewerResponse::AuthoritativeRecoveryAck { .. }
+                )),
+                "{mode}"
+            );
+        }
+    }
+
+    #[test]
+    fn initial_recovery_keeps_matching_service_snapshot_and_offline_cursor() {
+        let mut remote = fixture_bound(41, 1, false);
+        remote.last_chain_committed_height = 41;
+        let mut offline = ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(
+            WorldScenario::Minimal,
+        ))
+        .unwrap();
+        let offline_cursor = offline.current_recovery_cursor().unwrap();
+        for (server, expected_root, expected_height, expected_cursor) in [
+            (&mut remote, "root", 41, 1),
+            (
+                &mut offline,
+                offline_cursor.snapshot_hash.as_str(),
+                offline_cursor.snapshot_height,
+                offline_cursor.log_cursor,
+            ),
+        ] {
+            let responses = initial_snapshot_responses(server, ViewerStream::Snapshot);
+            let [
+                ViewerResponse::Snapshot { snapshot },
+                ViewerResponse::AuthoritativeRecoveryAck { ack },
+            ] = responses.as_slice()
+            else {
+                panic!("expected snapshot followed by recovery ack")
+            };
+            assert_eq!(ack.acknowledged_at_tick, snapshot.time);
+            assert_eq!(ack.snapshot_hash, expected_root);
+            assert_eq!(ack.snapshot_height, expected_height);
+            assert_eq!(ack.log_cursor, expected_cursor);
+        }
+    }
+
     #[test]
     fn verified_source_binds_current_to_actual_snapshot_without_private_reader_identity() {
         let mut server = fixture();

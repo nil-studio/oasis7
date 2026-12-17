@@ -1,6 +1,7 @@
 use super::authoritative::compute_runtime_snapshot_hash;
 use super::session_policy::RuntimeRecoveryCursor;
 use super::*;
+use crate::world_service::verified_view::VerifiedWorldView;
 use oasis7_simulator::WorldEventKind;
 
 pub(super) struct RuntimeSessionMutationSnapshot {
@@ -15,6 +16,15 @@ pub(super) struct RuntimeSessionMutationSnapshot {
     primary_intents: BTreeMap<String, super::control_plane::RuntimePrimaryIntent>,
     binding_epoch_by_agent: BTreeMap<String, u64>,
     pending_virtual_events: VecDeque<WorldEvent>,
+}
+
+fn verified_view_recovery_cursor(view: &VerifiedWorldView) -> RuntimeRecoveryCursor {
+    RuntimeRecoveryCursor {
+        snapshot_hash: view.version().commit.state_root_ref.clone(),
+        snapshot_height: view.version().commit.position,
+        log_cursor: view.continuation().sequence,
+        stable_batch_id: None,
+    }
 }
 
 impl ViewerRuntimeLiveServer {
@@ -133,12 +143,7 @@ impl ViewerRuntimeLiveServer {
         &self,
     ) -> Result<RuntimeRecoveryCursor, ViewerRuntimeLiveServerError> {
         if let Some(view) = &self.verified_world_view {
-            return Ok(RuntimeRecoveryCursor {
-                snapshot_hash: view.version().commit.state_root_ref.clone(),
-                snapshot_height: view.version().commit.position,
-                log_cursor: view.continuation().sequence,
-                stable_batch_id: None,
-            });
+            return Ok(verified_view_recovery_cursor(view));
         }
         let snapshot_hash = compute_runtime_snapshot_hash(&self.world.snapshot())?;
         Ok(RuntimeRecoveryCursor {
@@ -150,6 +155,39 @@ impl ViewerRuntimeLiveServer {
                 .back()
                 .map(|entry| entry.batch_id.clone()),
         })
+    }
+
+    pub(super) fn initial_snapshot_recovery(
+        &self,
+        snapshot: Option<&WorldSnapshot>,
+    ) -> Result<Option<(RuntimeRecoveryCursor, u64)>, ViewerRuntimeLiveServerError> {
+        if !self.config.uses_world_service() {
+            return Ok(Some((
+                self.current_recovery_cursor()?,
+                self.world.state().time,
+            )));
+        }
+        let Some(view) = self.configured_verified_service_view() else {
+            return Ok(None);
+        };
+        if view.version().commit.position != self.last_chain_committed_height {
+            return Ok(None);
+        }
+        // Snapshot subscribers must receive the cursor of the projection
+        // actually presented. Events-only subscriptions have no snapshot body.
+        if let Some(snapshot) = snapshot
+            && (snapshot.time != view.logical_tick()
+                || snapshot.runtime_snapshot.as_ref().is_none_or(|snapshot| {
+                    super::world_view_source::verified_projection_digest(view, &snapshot.state)
+                        .is_none()
+                }))
+        {
+            return Ok(None);
+        }
+        Ok(Some((
+            verified_view_recovery_cursor(view),
+            view.logical_tick(),
+        )))
     }
 
     pub(super) fn clear_player_auth_runtime_state(&mut self, player_id: &str) {

@@ -248,15 +248,21 @@ impl ViewerRuntimeLiveServer {
                     prime_result?;
                     session.chain_runtime_authoritatively_primed = true;
                 }
-                if session.wants_initial_snapshot() {
-                    let snapshot = self.compat_snapshot_for_session(session);
+                let snapshot = session
+                    .wants_initial_snapshot()
+                    .then(|| self.compat_snapshot_for_session(session));
+                let wants_recovery = session.wants_initial_recovery_metadata();
+                let recovery = if wants_recovery {
+                    self.initial_snapshot_recovery(snapshot.as_ref())
+                } else {
+                    Ok(None)
+                };
+                if let Some(snapshot) = snapshot {
                     send_response(writer, &ViewerResponse::Snapshot { snapshot })?;
                 }
-                if session.wants_initial_recovery_metadata() {
-                    let cursor = self.current_recovery_cursor()?;
-                    send_response(
-                        writer,
-                        &ViewerResponse::AuthoritativeRecoveryAck {
+                if wants_recovery {
+                    let response = if let Some((cursor, acknowledged_at_tick)) = recovery? {
+                        ViewerResponse::AuthoritativeRecoveryAck {
                             ack: AuthoritativeRecoveryAck {
                                 status: AuthoritativeRecoveryStatus::CatchUpReady,
                                 reorg_epoch: self.reorg_epoch,
@@ -274,10 +280,21 @@ impl ViewerRuntimeLiveServer {
                                 revoke_reason: None,
                                 revoked_by: None,
                                 rollback_receipt: None,
-                                acknowledged_at_tick: self.world.state().time,
+                                acknowledged_at_tick,
                             },
-                        },
-                    )?;
+                        }
+                    } else {
+                        ViewerResponse::AuthoritativeRecoveryError {
+                            error: super::recovery_receipt::recovery_error(
+                                "source_unavailable",
+                                "initial snapshot recovery requires a current verified projection",
+                                None,
+                                None,
+                                None,
+                            ),
+                        }
+                    };
+                    send_response(writer, &response)?;
                 }
                 if session.explicitly_subscribed_to(ViewerStream::Metrics) {
                     session.metrics = runtime_metrics(&self.world);
