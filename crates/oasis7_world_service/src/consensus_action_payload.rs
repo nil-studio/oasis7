@@ -60,10 +60,11 @@ pub use producer::{
 #[path = "consensus_action_payload_strict.rs"]
 mod strict;
 pub use strict::{
-    CommittedEnvelopeError, CommittedRoutesV1, decode_paid_canonical_result_v1,
-    decode_paid_consensus_batch_v1, decode_paid_consensus_catalog_v1,
-    decode_paid_runtime_consensus_payload_v1, inspect_paid_committed_routes_v1,
-    probe_paid_committed_envelopes_v1, probe_paid_consensus_batch_for_simulator_v1,
+    CommittedEnvelopeError, CommittedRoutesV1, RetainedCatalogV1, RetainedRecordV1,
+    decode_paid_canonical_result_v1, decode_paid_consensus_batch_v1,
+    decode_paid_consensus_catalog_v1, decode_paid_runtime_consensus_payload_v1,
+    inspect_paid_committed_routes_v1, probe_paid_committed_envelopes_v1,
+    probe_paid_consensus_batch_for_simulator_v1, retain_paid_committed_catalog_v1,
 };
 
 #[path = "consensus_action_payload_simulator.rs"]
