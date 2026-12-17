@@ -8,7 +8,8 @@ export async function assertNoLegacyRun({ client = createViewerModelConnectionCl
   const cap = await client.capabilities();
   if (cap?.ok !== true) reject("legacy_state_unknown");
   // A missing/unreachable endpoint is not evidence of a disabled deployment.
-  if (cap.enabled === false && cap.reason === "deployment_unavailable") return;
+  if (cap.enabled === false && cap.authenticated === false
+    && cap.reason === "deployment_unavailable" && cap.legacy_execution_policy == null) return;
   if (cap.enabled !== true || cap.authenticated !== true) reject("legacy_state_unknown");
   if (cap.legacy_execution_policy !== "management_only") reject("legacy_migration_required");
   // This startup policy forbids legacy workers for every session. The list is
