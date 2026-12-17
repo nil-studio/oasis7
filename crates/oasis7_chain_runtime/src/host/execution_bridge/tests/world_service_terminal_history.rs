@@ -5,6 +5,8 @@ use super::super::super::{
 };
 use super::*;
 use oasis7_agent_api::game::*;
+use oasis7_formal_fixture_support::snapshot::advance_snapshot;
+use oasis7_formal_protocol::controlled_authority::formal::VerifiedFormalReadAnchorV1;
 use oasis7_formal_protocol::controlled_authority::formal::{
     FormalWorldIdentityV1, business_index::BusinessIndexNodeReader,
 };
@@ -12,6 +14,8 @@ use oasis7_runtime::{RuntimeCommittedTickContext, VerifiedFormalRetainedHistoryP
 use oasis7_world_service::{
     consensus_action_payload::encode_paid_direct_cleanup_v2, task_cleanup_v2::TaskCleanupSubmitV2,
 };
+use oasis7_world_state::codec;
+
 struct Empty;
 impl BusinessIndexNodeReader for Empty {
     fn read_node(&self, _: &str) -> Result<Option<Vec<u8>>, String> {
@@ -19,8 +23,8 @@ impl BusinessIndexNodeReader for Empty {
     }
 }
 
-fn qualify(world: &mut World, id: &WorldIdentity) {
-    let bytes = oasis7_world_state::codec::snapshot_cbor(&world.snapshot()).unwrap();
+fn qualify(world: &mut World, id: &WorldIdentity) -> VerifiedFormalReadAnchorV1 {
+    let bytes = codec::snapshot_cbor(&world.snapshot()).unwrap();
     let anchor = oasis7_formal_fixture_support::snapshot::build_anchor_for_snapshot(
         &bytes,
         FormalWorldIdentityV1 {
@@ -30,7 +34,11 @@ fn qualify(world: &mut World, id: &WorldIdentity) {
         },
         1,
     );
-    let parent = VerifiedFormalRetainedHistoryParentV1::verify(&anchor, &bytes).unwrap();
+    attach(world, &anchor, &bytes);
+    anchor
+}
+fn attach(world: &mut World, anchor: &VerifiedFormalReadAnchorV1, bytes: &[u8]) {
+    let parent = VerifiedFormalRetainedHistoryParentV1::verify(anchor, bytes).unwrap();
     world
         .attach_verified_formal_history(parent, std::sync::Arc::new(Empty))
         .unwrap();
@@ -92,7 +100,7 @@ fn retained_cleanup_closes_active_task_and_rejects_replay() {
     );
     let mut world = World::from_snapshot(snapshot, initial.journal().clone()).unwrap();
     world.initialize_empty_formal_history().unwrap();
-    qualify(&mut world, &id);
+    let initial_anchor = qualify(&mut world, &id);
     world.submit_action(Action::RegisterAgent {
         agent_id: "agent-a".into(),
         pos: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
@@ -164,7 +172,9 @@ fn retained_cleanup_closes_active_task_and_rejects_replay() {
     );
     let fence = GameTaskFenceV1::from_control(&current(&world));
     assert_eq!(fence.task_status, GameTaskStatusV1::Active);
-    qualify(&mut world, &id);
+    let active_bytes = codec::snapshot_cbor(&world.snapshot()).unwrap();
+    let active = advance_snapshot(&initial_anchor, &active_bytes, None);
+    attach(&mut world, &active, &active_bytes);
     let close = TaskCleanupSubmitV2 {
         api_revision: 2,
         expected_world: id.clone(),
@@ -230,5 +240,67 @@ fn retained_cleanup_closes_active_task_and_rejects_replay() {
     let after = world.snapshot();
     assert!(apply(&mut world).is_err());
     assert_eq!(world.snapshot(), after);
+    assert_eq!(pool.used(), 0);
+
+    world.finish_formal_administrative_tick(&tick).unwrap();
+    let bytes = codec::snapshot_cbor(&world.snapshot()).unwrap();
+    let terminal = advance_snapshot(&active, &bytes, Some(&commit.action_root));
+    assert_eq!(terminal.head().record().position, 3);
+    assert_eq!(terminal.head().record().action_root, commit.action_root);
+    assert_eq!(
+        terminal.head().record().before_state_root,
+        active.head().record().after_state_root
+    );
+    assert!(VerifiedFormalRetainedHistoryParentV1::verify(&active, &bytes).is_err());
+    assert!(VerifiedFormalRetainedHistoryParentV1::verify(&terminal, &active_bytes).is_err());
+
+    let dir = temp_dir("terminal-history");
+    fs::create_dir(&dir).unwrap();
+    let snapshot_path = dir.join("snapshot.cbor");
+    let journal_path = dir.join("journal.cbor");
+    fs::write(&snapshot_path, bytes).unwrap();
+    fs::write(&journal_path, codec::journal_cbor(world.journal()).unwrap()).unwrap();
+    drop(world);
+    let persisted = fs::read(snapshot_path).unwrap();
+    let journal = codec::journal_from_cbor(&fs::read(journal_path).unwrap()).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    let parent = VerifiedFormalRetainedHistoryParentV1::verify(&terminal, &persisted).unwrap();
+    let mut restored = World::from_verified_formal_snapshot(
+        codec::snapshot_from_cbor(&persisted).unwrap(),
+        journal,
+        parent,
+        std::sync::Arc::new(Empty),
+    )
+    .unwrap();
+    assert_eq!(
+        restored.closed_game_task_v2(&fence.task_id).unwrap(),
+        Some(closed)
+    );
+    assert!(
+        restored
+            .capability_revocation_state()
+            .agent_signer_delegations["agent-a"]
+            .revoked
+    );
+
+    // Same signed payload and deadline, fresh Node action and tick. A late
+    // clock must not mask loss of the permanent signer floor after restore.
+    let mut replay = context(8, commit.committed_actions[0].payload_cbor.clone());
+    replay.committed_at_unix_ms = commit.committed_at_unix_ms;
+    let next = RuntimeCommittedTickContext {
+        height: replay.height,
+        slot: replay.slot,
+        node_block_hash: replay.node_block_hash.clone(),
+        action_root: replay.action_root.clone(),
+        ..tick
+    };
+    restored.begin_formal_execution_tick(&next).unwrap();
+    let before = restored.snapshot();
+    let batch = retain(&replay, &pool, &mut work, &mut || false, max).unwrap();
+    assert_eq!(
+        batch.apply_cleanup(&mut restored, &id).err().as_deref(),
+        Some("terminal signer or checked high-water mismatch")
+    );
+    assert_eq!(restored.snapshot(), before);
     assert_eq!(pool.used(), 0);
 }

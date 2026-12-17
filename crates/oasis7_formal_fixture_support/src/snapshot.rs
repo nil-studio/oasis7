@@ -91,27 +91,52 @@ pub fn build_anchor_for_snapshot(
         VerifiedFormalReadAnchorV1::from_initial(&certificate, &trust, &initial_proof).unwrap();
 
     for _step_pos in 2..=target_position {
-        let frozen = fixtures::frozen(&authority, anchor.head(), None);
-        let mut step_record = fixtures::execution(&authority, &frozen);
-        step_record.after_state_root = snapshot_root.clone();
-        step_record
-            .artifact_roots
-            .insert(ArtifactRole::Snapshot, snapshot_root.clone());
-        let step_proof = fixtures::proof(
-            step_record,
-            &authority,
-            FormalCompletionBranchV1::Normal,
-            None,
-            Some(frozen),
-            4,
-            5,
-            6,
-        );
-        let commit =
-            verify_formal_qualified(&step_proof, &authority, Some(anchor.head()), None).unwrap();
-        anchor = anchor
-            .after_verified_commit(authority.clone(), commit)
-            .unwrap();
+        anchor = advance_root(&anchor, snapshot_root.clone(), None);
     }
     anchor
+}
+
+/// Sign a single successor of this exact verified head. Other fixture roots
+/// remain synthetic. Supply the committed action root when exercising Host.
+pub fn advance_snapshot(
+    anchor: &VerifiedFormalReadAnchorV1,
+    snapshot_cbor: &[u8],
+    action_root: Option<&str>,
+) -> VerifiedFormalReadAnchorV1 {
+    advance_root(
+        anchor,
+        blake3::hash(snapshot_cbor).to_hex().to_string(),
+        action_root,
+    )
+}
+fn advance_root(
+    anchor: &VerifiedFormalReadAnchorV1,
+    snapshot_root: String,
+    action_root: Option<&str>,
+) -> VerifiedFormalReadAnchorV1 {
+    let authority = anchor.authority();
+    let frozen = fixtures::frozen(authority, anchor.head(), None);
+    let mut step_record = fixtures::execution(authority, &frozen);
+    if let Some(root) = action_root {
+        step_record.action_root = root.to_owned();
+    }
+    step_record.after_state_root = snapshot_root.clone();
+    step_record
+        .artifact_roots
+        .insert(ArtifactRole::Snapshot, snapshot_root);
+    let step_proof = fixtures::proof(
+        step_record,
+        authority,
+        FormalCompletionBranchV1::Normal,
+        None,
+        Some(frozen),
+        4,
+        5,
+        6,
+    );
+    let commit =
+        verify_formal_qualified(&step_proof, authority, Some(anchor.head()), None).unwrap();
+    anchor
+        .after_verified_commit(authority.clone(), commit)
+        .unwrap()
 }
