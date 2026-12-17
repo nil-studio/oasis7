@@ -64,9 +64,30 @@ impl ViewerRuntimeLiveServer {
         Some(view)
     }
 
+    pub(super) fn published_verified_service_view(
+        &self,
+    ) -> Option<&crate::world_service::verified_view::VerifiedWorldView> {
+        self.configured_verified_service_view()
+            .filter(|view| view.version().commit.position == self.last_chain_committed_height)
+    }
+
     pub(super) fn canonical_session_agent(&self, player: &str, key: &str) -> Option<String> {
-        let config = self.config.world_service.as_ref()?;
-        let view = self.canonical_binding_source()?;
+        Self::canonical_session_agent_in_view(self.canonical_binding_source()?, player, key)
+    }
+
+    pub(super) fn published_canonical_session_agent(
+        &self,
+        player: &str,
+        key: &str,
+    ) -> Option<String> {
+        Self::canonical_session_agent_in_view(self.published_verified_service_view()?, player, key)
+    }
+
+    fn canonical_session_agent_in_view(
+        view: &crate::world_service::verified_view::VerifiedWorldView,
+        player: &str,
+        key: &str,
+    ) -> Option<String> {
         let state = &view.projection().state;
         let mut candidates = state.agents.keys().filter(|agent| {
             state.resolved_agent_owner(agent).is_some_and(|owner| {
@@ -83,7 +104,7 @@ impl ViewerRuntimeLiveServer {
             && (fence.agent_id != agent
                 || fence.player_id != player
                 || fence.public_key != key
-                || fence.world_id != config.expected_world.world_id
+                || fence.world_id != view.version().commit.world.world_id
                 || fence.reorg_epoch != view.version().commit.binding.reorg_generation
                 || fence.canonical_authority.branch_id != view.version().commit.binding.branch_id)
         {
@@ -869,7 +890,6 @@ impl ViewerRuntimeLiveServer {
                     request.public_key.clone(),
                 )
             })?;
-        let mutation_snapshot = self.session_mutation_snapshot();
         let session_registration_plan = match self.session_policy.validate_session_registration(
             verified.player_id.as_str(),
             verified.public_key.as_str(),
@@ -921,26 +941,11 @@ impl ViewerRuntimeLiveServer {
                 )
             })?;
 
-        let cursor = self.current_recovery_cursor().map_err(|err| {
-            recovery_error(
-                "cursor_compute_failed",
-                format!("{err:?}"),
-                None,
-                Some(verified.player_id.clone()),
-                Some(verified.public_key.clone()),
-            )
-        })?;
-        if self.config.world_service.is_some() && self.canonical_binding_source().is_none() {
-            return Err(recovery_error(
-                "canonical_owner_not_ready",
-                "verified canonical binding source unavailable",
-                None,
-                Some(verified.player_id.clone()),
-                Some(verified.public_key.clone()),
-            ));
-        }
-        let current_bound_agent_id = if self.config.world_service.is_some() {
-            self.canonical_session_agent(&verified.player_id, &verified.public_key)
+        let (cursor, acknowledged_at_tick) =
+            self.session_recovery_point(&verified.player_id, Some(&verified.public_key))?;
+        let mutation_snapshot = self.session_mutation_snapshot();
+        let current_bound_agent_id = if self.config.uses_world_service() {
+            self.published_canonical_session_agent(&verified.player_id, &verified.public_key)
         } else {
             self.llm_sidecar
                 .bound_agent_for_player(&verified.player_id)
@@ -963,7 +968,7 @@ impl ViewerRuntimeLiveServer {
                 )
                 .map(ToOwned::to_owned)
             });
-        let (bound_agent_id, binding_plan) = if self.config.world_service.is_some() {
+        let (bound_agent_id, binding_plan) = if self.config.uses_world_service() {
             if requested_agent_id
                 .as_ref()
                 .is_some_and(|agent| Some(agent) != current_bound_agent_id.as_ref())
@@ -1098,7 +1103,7 @@ impl ViewerRuntimeLiveServer {
             revoke_reason: None,
             revoked_by: None,
             rollback_receipt: None,
-            acknowledged_at_tick: self.world.state().time,
+            acknowledged_at_tick,
         };
         if let Err(error) = self.persist_current_recovery_generation(&ack) {
             self.restore_session_mutation_snapshot(mutation_snapshot);

@@ -107,6 +107,13 @@ fn fixture() -> (
         .accept_view_response(signed_response, signed_request)
         .unwrap(),
     );
+    server.last_chain_committed_height = server
+        .verified_world_view
+        .as_ref()
+        .unwrap()
+        .version()
+        .commit
+        .position;
     let mut session = RuntimeLiveSession::new_with_playing(false);
     session.negotiated_protocol.version = 2;
     session

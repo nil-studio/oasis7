@@ -184,6 +184,178 @@ pub(super) mod tests {
         assert!(server.llm_sidecar.bound_agent_for_player("owner").is_none());
     }
 
+    fn lifecycle_commands(old_key: &str, new_key: &str) -> [AuthoritativeRecoveryCommand; 4] {
+        let mut register = AuthoritativeSessionRegisterRequest {
+            player_id: "owner".into(),
+            public_key: Some(old_key.into()),
+            registration_grant: None,
+            auth: None,
+            requested_agent_id: None,
+            force_rebind: false,
+        };
+        register.auth = Some(
+            crate::viewer::sign_session_register_auth_proof(
+                &register,
+                7,
+                old_key,
+                &hex::encode([5; 32]),
+            )
+            .unwrap(),
+        );
+        [
+            AuthoritativeRecoveryCommand::RegisterSession { request: register },
+            AuthoritativeRecoveryCommand::ReconnectSync {
+                request: AuthoritativeReconnectSyncRequest {
+                    player_id: "owner".into(),
+                    session_pubkey: Some(old_key.into()),
+                    last_known_log_cursor: None,
+                    expected_reorg_epoch: None,
+                },
+            },
+            AuthoritativeRecoveryCommand::RotateSession {
+                request: crate::viewer::protocol::AuthoritativeSessionRotateRequest {
+                    player_id: "owner".into(),
+                    old_session_pubkey: old_key.into(),
+                    new_session_pubkey: new_key.into(),
+                    rotate_reason: "fixture rotation".into(),
+                    rotated_by: None,
+                },
+            },
+            AuthoritativeRecoveryCommand::RevokeSession {
+                request: crate::viewer::protocol::AuthoritativeSessionRevokeRequest {
+                    player_id: "owner".into(),
+                    session_pubkey: Some(new_key.into()),
+                    revoke_reason: "fixture revocation".into(),
+                    revoked_by: None,
+                },
+            },
+        ]
+    }
+
+    #[test]
+    fn session_recovery_lifecycle_uses_verified_cursor_tick_and_key_binding() {
+        let mut server = fixture_owned(41, 1, false, true);
+        let mut mirror = server.world.state().clone();
+        mirror.time = 90;
+        mirror.starter_oc_claims.clear();
+        server.world = oasis7_runtime_host::world::new_with_state(mirror);
+        let old_key = owner_test_key();
+        let new_key = hex::encode([6; 32]);
+        let expected = [
+            (AuthoritativeRecoveryStatus::SessionRegistered, Some("a")),
+            (AuthoritativeRecoveryStatus::CatchUpReady, Some("a")),
+            (AuthoritativeRecoveryStatus::SessionRotated, None),
+            (AuthoritativeRecoveryStatus::SessionRevoked, None),
+        ];
+        for (command, (status, agent)) in lifecycle_commands(&old_key, &new_key)
+            .into_iter()
+            .zip(expected)
+        {
+            let (ack, _) = server.handle_authoritative_recovery(command).unwrap();
+            assert_eq!(ack.status, status);
+            assert_eq!(ack.snapshot_height, 41);
+            assert_eq!(ack.snapshot_hash, "root");
+            assert_eq!(ack.log_cursor, 1);
+            assert_eq!(ack.acknowledged_at_tick, 0);
+            assert_eq!(ack.agent_id.as_deref(), agent);
+        }
+    }
+
+    #[test]
+    fn session_recovery_lifecycle_preserves_offline_cursor_and_tick() {
+        let mut server = ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(
+            WorldScenario::Minimal,
+        ))
+        .unwrap();
+        let mut local = server.world.state().clone();
+        local.time = 17;
+        server.world = oasis7_runtime_host::world::new_with_state(local);
+        let old_key = owner_test_key();
+        let new_key = hex::encode([6; 32]);
+        for command in lifecycle_commands(&old_key, &new_key) {
+            let (ack, _) = server.handle_authoritative_recovery(command).unwrap();
+            assert_eq!(ack.snapshot_height, 17);
+            assert_eq!(ack.log_cursor, 0);
+            assert_eq!(ack.acknowledged_at_tick, 17);
+        }
+    }
+
+    #[test]
+    fn session_recovery_source_mismatch_precedes_session_side_effects() {
+        let old_key = owner_test_key();
+        let new_key = hex::encode([6; 32]);
+        for fault in [
+            "missing",
+            "reader",
+            "world",
+            "genesis",
+            "scope",
+            "progress",
+            "controlled",
+        ] {
+            let mut server = fixture_owned(41, 1, fault == "controlled", true);
+            server
+                .session_policy
+                .register_session("owner", &old_key)
+                .unwrap();
+            let epoch = server.session_policy.session_epoch("owner");
+            let mut commands = lifecycle_commands(&old_key, &new_key);
+            // Revoke an active key so a skipped source check would mutate it.
+            if let AuthoritativeRecoveryCommand::RevokeSession { request } = &mut commands[3] {
+                request.session_pubkey = Some(old_key.clone());
+            }
+            match fault {
+                "missing" => server.verified_world_view = None,
+                "reader" => {
+                    server
+                        .config
+                        .world_service
+                        .as_mut()
+                        .unwrap()
+                        .read_private_key_hex = hex::encode([8; 32])
+                }
+                "world" => server.config.world_id = "other-world".into(),
+                "genesis" => {
+                    server
+                        .config
+                        .world_service
+                        .as_mut()
+                        .unwrap()
+                        .expected_world
+                        .genesis_digest = "other-genesis".into();
+                }
+                "scope" => {
+                    server.config.world_service.as_mut().unwrap().scope_id = "other-scope".into();
+                }
+                "progress" => server.last_chain_committed_height = 40,
+                "controlled" => {}
+                _ => unreachable!(),
+            }
+            for command in commands {
+                let error = server.handle_authoritative_recovery(command).unwrap_err();
+                assert_eq!(error.code, "canonical_owner_not_ready", "{fault}");
+                assert_eq!(
+                    server.session_policy.session_epoch("owner"),
+                    epoch,
+                    "{fault}"
+                );
+                assert_eq!(
+                    server.session_policy.active_session_public_key("owner"),
+                    Some(old_key.as_str()),
+                    "{fault}"
+                );
+                assert!(server.session_revoke_metadata.is_empty(), "{fault}");
+                assert!(
+                    !server
+                        .llm_sidecar
+                        .player_auth_last_nonce
+                        .contains_key("owner"),
+                    "{fault}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn verified_canonical_binding_snapshot_never_offers_repeat_claim_with_empty_sidecar() {
         let mut server = fixture_owned(1, 1, false, true);
@@ -459,6 +631,7 @@ pub(super) mod tests {
             },
         ));
         server.config.world_service = Some(config);
+        server.last_chain_committed_height = position;
         server
     }
     fn initial_snapshot_responses(
@@ -579,7 +752,7 @@ pub(super) mod tests {
             WorldScenario::Minimal,
         ))
         .unwrap();
-        let offline_cursor = offline.current_recovery_cursor().unwrap();
+        let offline_cursor = offline.offline_recovery_cursor().unwrap();
         for (server, expected_root, expected_height, expected_cursor) in [
             (&mut remote, "root", 41, 1),
             (
