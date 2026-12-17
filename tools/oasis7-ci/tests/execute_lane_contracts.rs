@@ -520,5 +520,109 @@ fn execute_lane_rejects_incomplete_inline_partitions_and_featured_support_handof
             .contains("support handoff requires the same complete default library")
     );
 
+    // 3. Artifact-v2 plan with empty artifact_partitions or invalid distfs_clippy_group must fail closed
+    let bad_art_plan = tmp.join("bad_art.json");
+    fs::write(
+        &bad_art_plan,
+        format!(
+            r#"{{
+  "fast_plan_version": 1,
+  "ordinary_artifact_partition_version": 2,
+  "ordinary_artifact_delivery_version": 2,
+  "ordinary_controls_in_rust_baseline_version": 1,
+  "ordinary_clippy_group": "base_lint",
+  "ordinary_wasm_group": "base_lint",
+  "execution_profile": "pr-fast",
+  "scope": "targeted",
+  "groups": ["base_lint", "core_required"],
+  "test_policy_changed": false,
+  "core_required_packages": ["alpha_lib"],
+  "core_required_wasm_packages": [],
+  "ordinary_partitions": ["native-0", "native-1", "native-2", "native-3"],
+  "ordinary_artifact_partitions": [],
+  "source_sha": "{sha}",
+  "tested_sha": "{sha}",
+  "architecture": {{"source": "{sha}", "tested": "{sha}"}},
+  "ordinary_execution_contract": {{
+    "version": 1,
+    "mode": "artifact-v2",
+    "candidate_container_eligible": true,
+    "supports_universal_v2": false,
+    "logical_harness_aliases": {{}},
+    "artifact_partitions": [],
+    "partitions": ["native-0", "native-1", "native-2", "native-3"],
+    "required_wasm_packages": [],
+    "required_host_docker_wasm_fixtures": [],
+    "delegated_clippy": [],
+    "deferred_cases": {{}}
+  }}
+}}"#
+        ),
+    )
+    .unwrap();
+    let out3 = Command::new(bin)
+        .args([
+            "execute-lane",
+            "required-args",
+            "--phase",
+            "partition",
+            "--ordinary-partition",
+            "native-0",
+            "--plan-file",
+            bad_art_plan.to_str().unwrap(),
+            "--config",
+            scope_p.to_str().unwrap(),
+            "--lane-policy",
+            pol_p.to_str().unwrap(),
+            "--head-sha",
+            sha,
+            "--source-sha",
+            sha,
+        ])
+        .output()
+        .unwrap();
+    assert!(!out3.status.success());
+    assert!(
+        String::from_utf8_lossy(&out3.stderr)
+            .contains("unsupported ordinary artifact partition layout")
+    );
+
+    let bad_distfs_plan = tmp.join("bad_distfs.json");
+    let valid_art = fs::read_to_string(&bad_art_plan)
+        .unwrap()
+        .replace(
+            r#""ordinary_artifact_partitions": []"#,
+            r#""ordinary_artifact_partitions": ["native-0", "native-1", "native-2", "native-3"]"#,
+        )
+        .replace(
+            r#""artifact_partitions": []"#,
+            r#""artifact_partitions": ["native-0", "native-1", "native-2", "native-3"]"#,
+        )
+        .replace(
+            r#""fast_plan_version": 1,"#,
+            r#""fast_plan_version": 1, "distfs_clippy_contract_version": 1, "distfs_clippy_group": "base_lint","#,
+        );
+    fs::write(&bad_distfs_plan, valid_art).unwrap();
+    let out4 = Command::new(bin)
+        .args([
+            "execute-lane",
+            "required-args",
+            "--phase",
+            "distfs-clippy-group",
+            "--plan-file",
+            bad_distfs_plan.to_str().unwrap(),
+            "--config",
+            scope_p.to_str().unwrap(),
+            "--lane-policy",
+            pol_p.to_str().unwrap(),
+            "--head-sha",
+            sha,
+            "--source-sha",
+            sha,
+        ])
+        .output()
+        .unwrap();
+    assert!(!out4.status.success());
+
     let _ = fs::remove_dir_all(&tmp);
 }
