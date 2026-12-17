@@ -2,10 +2,9 @@ use super::*;
 
 use super::super::auth::{
     AGENT_CHAT_AUTHORITY_SCOPE, PromptControlAuthIntent, VerifiedPlayerAuth,
-    has_enhanced_prompt_identity_apply, has_enhanced_prompt_identity_rollback,
-    normalize_prompt_control_operation_identity, prompt_control_operation_digest,
-    verify_agent_chat_auth_proof_with_authority, verify_prompt_control_apply_auth_proof,
-    verify_prompt_control_rollback_auth_proof,
+    has_enhanced_prompt_identity_apply, normalize_prompt_control_operation_identity,
+    prompt_control_operation_digest, verify_agent_chat_auth_proof_with_authority,
+    verify_prompt_control_apply_auth_proof, verify_prompt_control_rollback_auth_proof,
 };
 use super::super::protocol::{
     AgentChatAck, AgentChatError, AgentChatRequest, PromptControlAck,
