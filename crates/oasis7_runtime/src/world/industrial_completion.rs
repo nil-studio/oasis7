@@ -94,13 +94,19 @@ impl World {
         let completed_event = (self.next_event_id > prev)
             .then(|| self.journal.events.last().cloned())
             .flatten();
-        if should_hold_overflow
-            && matches!(
-                completed_event.as_ref().map(|e| &e.body),
-                Some(WorldEventBody::Domain(DomainEvent::RecipeCompleted { .. }))
-            )
-        {
-            self.park_completed_recipe_outputs_in_held_buffer(job)?;
+        if matches!(
+            completed_event.as_ref().map(|e| &e.body),
+            Some(WorldEventBody::Domain(DomainEvent::RecipeCompleted { .. }))
+        ) {
+            if should_hold_overflow {
+                self.park_completed_recipe_outputs_in_held_buffer(job)?;
+            }
+            if self
+                .state
+                .has_factory_output_container_spec(&job.factory_id)
+            {
+                let _ = self.release_held_factory_outputs_via_events(&job.factory_id, None)?;
+            }
         }
         Ok(completed_event)
     }

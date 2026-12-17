@@ -380,13 +380,13 @@ impl WorldState {
             .min(hard_cap)
     }
 
-    /// Zero-allocation variant accepting borrowed route ID slices/iterators.
-    pub fn effective_default_material_transit_cap_for_route_iter<'r>(
+    /// Zero-allocation variant accepting a route-ID predicate closure.
+    pub fn effective_default_material_transit_cap_with_route_matcher(
         &self,
         requester_agent_id: &str,
         from_ledger: &MaterialLedgerId,
         route_id: Option<&str>,
-        route_ids: impl IntoIterator<Item = &'r str> + Clone,
+        mut route_matches: impl FnMut(&str) -> bool,
     ) -> usize {
         let Ok(registry) = self.capability_backpressure_registry() else {
             return MATERIAL_TRANSFER_MAX_INFLIGHT;
@@ -402,11 +402,7 @@ impl WorldState {
                     CapabilityHostTarget::LogisticsRoute {
                         route_id: slot_route,
                     } => {
-                        route_id == Some(slot_route.as_str())
-                            || route_ids
-                                .clone()
-                                .into_iter()
-                                .any(|candidate| candidate == slot_route)
+                        route_id == Some(slot_route.as_str()) || route_matches(slot_route.as_str())
                     }
                     _ => drone_slot_matches_transit(
                         self,

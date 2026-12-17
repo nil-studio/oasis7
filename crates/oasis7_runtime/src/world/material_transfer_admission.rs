@@ -547,11 +547,11 @@ pub(super) fn decide<'a, 's, R: TransferRead<'s>>(
                 .map_or(0, |bytes| bytes.len() as u64),
         )?;
         read.base_state()
-            .effective_default_material_transit_cap_for_route_iter(
+            .effective_default_material_transit_cap_with_route_matcher(
                 request.actor,
                 input.from,
                 request.legacy_event_route(),
-                path.route_ids(),
+                |slot_route| path.route_ids().any(|candidate| candidate == slot_route),
             )
     } else {
         MATERIAL_TRANSFER_MAX_INFLIGHT

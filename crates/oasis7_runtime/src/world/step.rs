@@ -646,7 +646,7 @@ impl World {
                 let mut action_envelope = envelope.clone();
                 let mut from_module_resolution =
                     matches!(envelope.action, Action::ScheduleRecipeWithModule { .. });
-                let mut post_action_result_event: Option<WorldEvent> = None;
+                let post_action_result_event: Option<WorldEvent>;
                 let module_resolution =
                     match self.resolve_module_backed_economy_action(&envelope, sandbox) {
                         Ok(resolution) => resolution,

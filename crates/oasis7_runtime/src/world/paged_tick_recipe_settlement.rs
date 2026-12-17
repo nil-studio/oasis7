@@ -581,7 +581,8 @@ where
             let id = next.job_id;
             let mut source = self.contribute(|ctx| self.settlement_source(id, maximum, ctx))?;
             let job = &source.state.pending_recipe_jobs[&id];
-            if source
+            if self
+                .base
                 .state
                 .has_factory_output_container_spec(&job.factory_id)
             {

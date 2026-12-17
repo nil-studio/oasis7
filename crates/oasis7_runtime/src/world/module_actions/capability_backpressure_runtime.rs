@@ -7,14 +7,15 @@ use std::collections::BTreeMap;
 use oasis7_agent_api::world_action::{
     BackfillSlagSubgradeRequestV1, BackfillTargetV1, ByproductClearanceQuoteV1,
     CapabilityBackpressureCommandV1, ClearByproductToSinkRequestV1,
-    FactoryCapabilityBackpressureViewV1, M4_CAPABILITY_BACKPRESSURE_STATE_KEY, MaterialStack,
+    FactoryCapabilityBackpressureViewV1, M4_CAPABILITY_BACKPRESSURE_STATE_KEY,
     MaterialTransitPriority, MicroDepotDeploymentReadinessV1, ResourceKind,
     SlagSubgradeBackfillQuoteV1, SourceAssessmentFreshnessViewV1,
     decode_capability_backpressure_body_action,
 };
+use oasis7_wasm_abi::{MaterialStack, ModuleStateUpdate};
 
 use crate::world::World;
-use crate::world_event::{ModuleRuntimeChargeEvent, ModuleStateUpdate};
+use crate::world_event::ModuleRuntimeChargeEvent;
 use crate::{
     ActionEnvelope, ActionId, CausedBy, DomainEvent, MaterialLedgerId, RecipeJobState,
     RejectReason, WorldError, WorldEventBody,
@@ -276,7 +277,9 @@ impl World {
                 };
                 self.append_action_accepted_event(envelope)?;
                 if !already_deployed {
-                    self.append_event(WorldEventBody::Domain(transfer_event), caused_by.clone())?;
+                    if let Some(ev) = transfer_event {
+                        self.append_event(WorldEventBody::Domain(ev), caused_by.clone())?;
+                    }
                     if receipt.data_cost_paid > 0 {
                         self.append_event(
                             WorldEventBody::ModuleRuntimeCharged(ModuleRuntimeChargeEvent {
@@ -377,13 +380,19 @@ impl World {
     ) -> Result<bool, WorldError> {
         let action_id = envelope.id;
         let caused_by = Some(CausedBy::Action(action_id));
-        let already_settled = self
+        let existing_backfill = self
             .state
             .capability_backpressure_registry()?
             .slag_backfill_receipts
-            .contains_key(&request.request_id);
-        let build_job_id =
-            matches!(request.target, BackfillTargetV1::BuildFactory { .. }).then_some(action_id);
+            .get(&request.request_id)
+            .cloned();
+        let already_settled = existing_backfill.is_some();
+        let build_job_id = match &existing_backfill {
+            Some(existing) => existing.build_job_id,
+            None => {
+                matches!(request.target, BackfillTargetV1::BuildFactory { .. }).then_some(action_id)
+            }
+        };
 
         let mut preview_world = self.clone();
         let (_, adjusted_spec, transfer_events, encoded) = match preview_world

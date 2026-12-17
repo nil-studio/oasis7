@@ -9,11 +9,12 @@ use oasis7_agent_api::world_action::{
 use oasis7_wasm_abi::{FactoryModuleSpec, MaterialStack};
 
 use super::pos;
+use crate::gameplay_state::StarterOcClaimState;
 use crate::{
     Action, AgentDelegationGrantV1, AgentLocationAuthorityV1, DomainEvent,
     FactoryConstructionPowerMode, FactoryConstructionPowerProfileV1, FactoryProfileV1,
-    FactorySiteAuthorityV1, Journal, LocationAnchorV1, MaterialLedgerId, RejectReason,
-    StarterOcClaimState, World, WorldEventBody, builtin_recipe_plan,
+    FactorySiteAuthorityV1, Journal, LocationAnchorV1, MaterialLedgerId, RejectReason, World,
+    WorldEventBody, builtin_recipe_plan,
 };
 
 const OPERATOR: &str = "operator";
@@ -381,7 +382,6 @@ fn unmounted_inventory_grants_zero_bonus_until_commissioned_and_drone_wears_out_
     ] {
         world.submit_action(encode_capability_backpressure_body_action(OPERATOR, &cmd));
     }
-    // Also submit a 3rd concurrent transit and a 2nd concurrent assembler job in the next step!
     world.step().expect("commission capabilities");
 
     assert_eq!(
@@ -765,7 +765,7 @@ fn output_container_backpressure_zero_sink_rejection_shrunk_buffer_dual_clearanc
         total_elec_before
     );
 
-    // 5. Snapshot restore + tail journal replay produces bit-for-bit identical WorldState, and duplicate request_id retry is idempotent!
+    // 5. Snapshot restore + tail journal replay produces bit-for-bit identical WorldState, and duplicate request_id retry is idempotent with zero ActionRejected events!
     let tail_events = world.journal().events[mid_journal_len..].to_vec();
     let mut replayed = World::from_snapshot(
         mid_snapshot,
@@ -776,6 +776,7 @@ fn output_container_backpressure_zero_sink_rejection_shrunk_buffer_dual_clearanc
     .expect("replay tail");
     assert_eq!(replayed.state(), world.state());
 
+    let retry_event_start = replayed.journal().events.len();
     replayed.submit_action(encode_capability_backpressure_body_action(
         OPERATOR, &clear_cmd,
     ));
@@ -786,6 +787,15 @@ fn output_container_backpressure_zero_sink_rejection_shrunk_buffer_dual_clearanc
     replayed
         .step()
         .expect("idempotent duplicate request_id retries after snapshot restore");
+    assert!(
+        !replayed.journal().events[retry_event_start..]
+            .iter()
+            .any(|e| matches!(
+                e.body,
+                WorldEventBody::Domain(DomainEvent::ActionRejected { .. })
+            )),
+        "expected idempotent duplicate request_id retries to succeed without ActionRejected"
+    );
     assert_eq!(
         total_material_across_world(&replayed, "slag"),
         total_slag_before + 6
@@ -793,5 +803,80 @@ fn output_container_backpressure_zero_sink_rejection_shrunk_buffer_dual_clearanc
     assert_eq!(
         total_resource_across_world(&replayed, ResourceKind::Electricity),
         total_elec_before
+    );
+}
+
+#[test]
+fn concurrent_module_rack_completions_after_container_shrink_auto_drain_fitting_batch() {
+    let mut world = setup_runtime_industrial_world();
+    let smelter_site = MaterialLedgerId::site(SITE_SMELTER);
+
+    for (kind, amount) in [("iron_ore", 20), ("carbon_fuel", 10), ("module_rack", 1)] {
+        world
+            .set_ledger_material_balance(smelter_site.clone(), kind, amount)
+            .expect("seed smelter site");
+    }
+
+    let mut initial_spec = OutputContainerSpec::standard_smelter();
+    initial_spec.per_kind_capacity.insert("slag".into(), 2);
+    world.submit_action(encode_capability_backpressure_body_action(
+        OPERATOR,
+        &CapabilityBackpressureCommandV1::ConfigureFactoryOutputContainer {
+            factory_id: SMELTER_ID.into(),
+            spec: initial_spec,
+        },
+    ));
+    world.submit_action(encode_capability_backpressure_body_action(
+        OPERATOR,
+        &CapabilityBackpressureCommandV1::CommissionCapability {
+            request_id: "req-smelter-rack-concurrent".into(),
+            consume_ledger: smelter_site.clone(),
+            host_target: CapabilityHostTarget::Factory {
+                factory_id: SMELTER_ID.into(),
+            },
+            kind: CapabilityItemKind::ModuleRack,
+            service_units_override: None,
+        },
+    ));
+    world.step().expect("configure container + mount rack");
+
+    let mut concurrent_plan =
+        builtin_recipe_plan("recipe.smelter.iron_ingot", 1).expect("1-batch smelt");
+    concurrent_plan.duration_ticks = 2;
+    for _ in 0..2 {
+        world.submit_action(Action::ScheduleRecipe {
+            requester_agent_id: OPERATOR.into(),
+            factory_id: SMELTER_ID.into(),
+            recipe_id: "recipe.smelter.iron_ingot".into(),
+            plan: concurrent_plan.clone(),
+            logistics_route_ids: Vec::new(),
+            logistics_path_ids: Vec::new(),
+        });
+    }
+    world.step().expect("start 2 concurrent smelt jobs");
+    assert_eq!(world.state().pending_recipe_jobs.len(), 2);
+
+    // Shrink slag capacity 2 -> 1 mid-flight while both jobs are running.
+    let mut shrunk_spec = OutputContainerSpec::standard_smelter();
+    shrunk_spec.per_kind_capacity.insert("slag".into(), 1);
+    world.submit_action(encode_capability_backpressure_body_action(
+        OPERATOR,
+        &CapabilityBackpressureCommandV1::ConfigureFactoryOutputContainer {
+            factory_id: SMELTER_ID.into(),
+            spec: shrunk_spec,
+        },
+    ));
+    world.step().expect("shrink slag cap 2 -> 1");
+    world.step().expect("complete both concurrent jobs");
+
+    // One fitting batch must auto-drain into smelter_site (slag = 1, iron_ingot = 3), while the 2nd remains safely parked!
+    let view = world
+        .factory_capability_backpressure_view(OPERATOR, SMELTER_ID)
+        .expect("smelter view");
+    assert_eq!(view.buffer_held.len(), 1);
+    assert_eq!(world.ledger_material_balance(&smelter_site, "slag"), 1);
+    assert_eq!(
+        world.ledger_material_balance(&smelter_site, "iron_ingot"),
+        3
     );
 }

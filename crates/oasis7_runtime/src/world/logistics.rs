@@ -887,7 +887,7 @@ impl World {
             }
             if let Some(state_bytes) = latest_encoded {
                 self.append_event(
-                    WorldEventBody::ModuleStateUpdated(crate::world_event::ModuleStateUpdate {
+                    WorldEventBody::ModuleStateUpdated(oasis7_wasm_abi::ModuleStateUpdate {
                         module_id:
                             oasis7_agent_api::world_action::M4_CAPABILITY_BACKPRESSURE_STATE_KEY
                                 .to_string(),
