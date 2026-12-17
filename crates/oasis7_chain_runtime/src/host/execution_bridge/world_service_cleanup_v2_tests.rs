@@ -696,13 +696,14 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
     // separate canonical encoding and never rewrites the committed payload.
     let maximum = 16 << 20;
     let memory = MemoryBudget::new(maximum, 0).unwrap();
-    let mut work = CanonicalCborWorkV1 {
+    let allowance = || CanonicalCborWorkV1 {
         visits_remaining: 100_000_000,
         bytes_remaining: 1 << 30,
         max_depth: 64,
         max_map_keys: 4096,
         max_key_bytes: 4096,
     };
+    let mut work = allowance();
     {
         use oasis7_world_service::consensus_action_payload::{
             encode_paid_canonical_consensus_payload_v1, inspect_paid_committed_routes_v1,
@@ -801,7 +802,10 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
                     .collect(),
             );
             let mut native = context(originals);
+            // Each commit has a separate allowance. Retention and all
+            // verification within one commit share the same counters.
             for candidate in [&native, &wrapped] {
+                let mut work = allowance();
                 let batch = retain(candidate, &memory, &mut work, &mut || false, maximum).unwrap();
                 let held = memory.used();
                 let checked = batch
@@ -827,6 +831,7 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
             // Recompute both transport hashes so rejection must come from
             // the final original and cannot be masked by an invalid action.
             for signature in [false, true] {
+                let mut work = allowance();
                 let mut changed = direct.last().unwrap().clone();
                 if signature {
                     let WorldServicePayloadV1::Scheduler(signed) = &mut changed.signed_payload
@@ -856,23 +861,26 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
                 native.action_root =
                     oasis7_node::compute_consensus_action_root(&native.committed_actions).unwrap();
                 let batch = retain(&native, &memory, &mut work, &mut || false, maximum).unwrap();
-                let result = batch.check_agents(&identity, &memory, &mut work, &mut || false);
-                if signature {
-                    assert!(matches!(
-                        result,
-                        Err(Error::Agent(SignedAgentRefusal::Authority(
+                let error = batch
+                    .check_agents(&identity, &memory, &mut work, &mut || false)
+                    .err()
+                    .expect("tampered final entry accepted");
+                match (signature, &error) {
+                    (
+                        true,
+                        Error::Agent(SignedAgentRefusal::Authority(
                             oasis7_client_api::world_service::ServiceAuthorityWorkErrorV1::Protocol(
-                                _
-                            )
-                        )))
-                    ));
-                } else {
-                    assert!(matches!(
-                        result,
-                        Err(Error::Agent(SignedAgentRefusal::Correlation))
-                    ));
+                                _,
+                            ),
+                        )),
+                    )
+                    | (false, Error::Agent(SignedAgentRefusal::Correlation)) => {}
+                    _ => panic!(
+                        "signature mutation={signature}, unexpected refusal {error:?}, remaining visits={}, bytes={}",
+                        work.visits_remaining, work.bytes_remaining
+                    ),
                 }
-                drop(result);
+                drop(error);
                 assert_eq!(memory.used(), baseline);
             }
         }
