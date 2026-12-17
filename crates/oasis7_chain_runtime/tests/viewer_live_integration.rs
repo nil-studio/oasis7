@@ -112,7 +112,10 @@ fn live_server_accepts_client_and_emits_snapshot_and_event() {
                                 WorldEventKind::AgentRegistered { agent_id, .. }
                                     if agent_id == "service-agent");
                         }
-                        ViewerResponse::PromptControlError { .. } => saw_prompt_error = true,
+                        ViewerResponse::PromptControlError { error } => {
+                            assert_eq!(error.code, "prompt_control_capability_required");
+                            saw_prompt_error = true;
+                        }
                         _ => {}
                     }
                 }

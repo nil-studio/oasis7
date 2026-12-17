@@ -41,6 +41,13 @@ impl ViewerRuntimeLiveServer {
     pub(super) fn canonical_binding_source(
         &self,
     ) -> Option<&crate::world_service::verified_view::VerifiedWorldView> {
+        self.configured_verified_service_view()
+            .filter(|view| view.logical_tick() == self.world.state().time)
+    }
+
+    pub(super) fn configured_verified_service_view(
+        &self,
+    ) -> Option<&crate::world_service::verified_view::VerifiedWorldView> {
         let config = self.config.world_service.as_ref()?;
         let view = self.verified_world_view.as_ref()?;
         let reader = config.read_authority().ok()?;
@@ -51,7 +58,6 @@ impl ViewerRuntimeLiveServer {
             || view.evidence_policy()
                 != crate::world_service::verified_view::ReadEvidencePolicy::Ordinary
             || view.execution_evidence_scope().is_some()
-            || view.logical_tick() != self.world.state().time
         {
             return None;
         }

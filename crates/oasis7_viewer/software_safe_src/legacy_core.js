@@ -482,7 +482,7 @@ const viewerAgentChatAuthModule = createViewerAgentChatAuthModule({ buildAuthEnv
 
 function resetViewerProtocolForConnection() { canonicalOwnerRead.reset(); viewerPromptControlModule?.resetForConnection(); liveControlState.reset(); }
 function promptControlCapabilitySelected() { return viewerPromptControlModule?.capabilitySelected() === true; }
-function promptControlReadinessError(agentId) { return viewerPromptControlModule?.readinessError(agentId) || null; }
+function promptControlReadinessError(agentId, options) { return viewerPromptControlModule?.readinessError(agentId, options) || null; }
 function attachPromptControlIdentity(request) { return viewerPromptControlModule?.attachIdentity(request) || request; }
 
 function getState() {

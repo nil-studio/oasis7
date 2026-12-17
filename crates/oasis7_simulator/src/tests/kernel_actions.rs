@@ -107,7 +107,7 @@ fn kernel_registers_and_moves_agent() {
 }
 
 #[test]
-fn kernel_move_requires_energy() {
+fn kernel_move_rejects_same_location_or_insufficient_energy() {
     let mut kernel = WorldKernel::new();
     kernel.submit_action(Action::RegisterLocation {
         location_id: "loc-1".to_string(),
@@ -129,10 +129,23 @@ fn kernel_move_requires_energy() {
 
     kernel.submit_action(Action::MoveAgent {
         agent_id: "agent-1".to_string(),
+        to: "loc-1".to_string(),
+    });
+    match kernel.step().unwrap().kind {
+        WorldEventKind::ActionRejected { reason } => {
+            assert!(matches!(
+                reason,
+                RejectReason::AgentAlreadyAtLocation { .. }
+            ));
+        }
+        other => panic!("unexpected event: {other:?}"),
+    }
+
+    kernel.submit_action(Action::MoveAgent {
+        agent_id: "agent-1".to_string(),
         to: "loc-2".to_string(),
     });
-    let event = kernel.step().unwrap();
-    match event.kind {
+    match kernel.step().unwrap().kind {
         WorldEventKind::ActionRejected { reason } => {
             assert!(matches!(reason, RejectReason::InsufficientResource { .. }));
         }
@@ -344,75 +357,42 @@ fn harvest_radiation_includes_nearby_sources_and_distance_decay() {
 }
 
 #[test]
-fn harvest_radiation_uses_background_floor_when_no_source() {
-    let mut config = WorldConfig::default();
-    config.physics.radiation_floor = 3;
-    config.physics.max_harvest_per_tick = 10;
-    let mut kernel = WorldKernel::with_config(config);
-
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "site".to_string(),
-        name: "site".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "agent-1".to_string(),
-        location_id: "site".to_string(),
-    });
-    kernel.step_until_empty();
-
-    kernel.submit_action(Action::HarvestRadiation {
-        agent_id: "agent-1".to_string(),
-        max_amount: 10,
-    });
-
-    let event = kernel.step().unwrap();
-    match event.kind {
-        WorldEventKind::RadiationHarvested {
-            amount, available, ..
-        } => {
-            assert_eq!(available, 3);
-            assert_eq!(amount, 3);
+fn harvest_radiation_uses_and_caps_background_floor_when_no_source() {
+    for (floor, cap_opt, expected) in [(3_i64, None, 3_i64), (20, Some(4_i64), 4)] {
+        let mut config = WorldConfig::default();
+        config.physics.radiation_floor = floor;
+        if let Some(cap) = cap_opt {
+            config.physics.radiation_floor_cap_per_tick = cap;
         }
-        other => panic!("unexpected event: {other:?}"),
-    }
-}
+        config.physics.max_harvest_per_tick = 10;
+        let mut kernel = WorldKernel::with_config(config);
 
-#[test]
-fn harvest_radiation_caps_background_floor_when_no_source() {
-    let mut config = WorldConfig::default();
-    config.physics.radiation_floor = 20;
-    config.physics.radiation_floor_cap_per_tick = 4;
-    config.physics.max_harvest_per_tick = 10;
-    let mut kernel = WorldKernel::with_config(config);
+        kernel.submit_action(Action::RegisterLocation {
+            location_id: "site".to_string(),
+            name: "site".to_string(),
+            pos: pos(0, 0),
+            profile: LocationProfile::default(),
+        });
+        kernel.submit_action(Action::RegisterAgent {
+            agent_id: "agent-1".to_string(),
+            location_id: "site".to_string(),
+        });
+        kernel.step_until_empty();
 
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "site".to_string(),
-        name: "site".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "agent-1".to_string(),
-        location_id: "site".to_string(),
-    });
-    kernel.step_until_empty();
+        kernel.submit_action(Action::HarvestRadiation {
+            agent_id: "agent-1".to_string(),
+            max_amount: 10,
+        });
 
-    kernel.submit_action(Action::HarvestRadiation {
-        agent_id: "agent-1".to_string(),
-        max_amount: 10,
-    });
-
-    let event = kernel.step().unwrap();
-    match event.kind {
-        WorldEventKind::RadiationHarvested {
-            amount, available, ..
-        } => {
-            assert_eq!(available, 4);
-            assert_eq!(amount, 4);
+        match kernel.step().unwrap().kind {
+            WorldEventKind::RadiationHarvested {
+                amount, available, ..
+            } => {
+                assert_eq!(available, expected);
+                assert_eq!(amount, expected);
+            }
+            other => panic!("unexpected event: {other:?}"),
         }
-        other => panic!("unexpected event: {other:?}"),
     }
 }
 
@@ -498,37 +478,6 @@ fn kernel_rejects_move_beyond_max_speed() {
                     max_speed_cm_per_s: 100,
                     time_step_s: 1,
                 }
-            ));
-        }
-        other => panic!("unexpected event: {other:?}"),
-    }
-}
-
-#[test]
-fn kernel_rejects_move_to_same_location() {
-    let mut kernel = WorldKernel::new();
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "loc-1".to_string(),
-        name: "base".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "agent-1".to_string(),
-        location_id: "loc-1".to_string(),
-    });
-    kernel.step_until_empty();
-
-    kernel.submit_action(Action::MoveAgent {
-        agent_id: "agent-1".to_string(),
-        to: "loc-1".to_string(),
-    });
-    let event = kernel.step().unwrap();
-    match event.kind {
-        WorldEventKind::ActionRejected { reason } => {
-            assert!(matches!(
-                reason,
-                RejectReason::AgentAlreadyAtLocation { .. }
             ));
         }
         other => panic!("unexpected event: {other:?}"),

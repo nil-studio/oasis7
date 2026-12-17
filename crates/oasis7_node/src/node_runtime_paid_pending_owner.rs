@@ -39,7 +39,61 @@ pub(super) struct PaidPendingOwnerV1 {
     _backing: MemoryReservation,
 }
 
+/// The local producer selects one qualification path. Never retry a refused
+/// original with a different decoder or infer trusted context from its bytes.
+pub(super) enum LocalOriginal<'a> {
+    MainToken,
+    Cleanup,
+    SignedAgent { local_genesis: &'a str },
+}
+
+#[derive(Debug)]
+pub(super) enum LocalRefusal {
+    MainToken(super::QualificationError),
+    Cleanup(super::cleanup_qualification::Refusal),
+    SignedAgent(super::paid_original::signed_agent::SignedAgentRefusal),
+    Pending(WorkError),
+}
+
 impl PaidPendingOwnerV1 {
+    /// Dark candidate only. True inserts, false consumes an exact duplicate.
+    /// On refusal the temporary action drops and the caller still owns raw.
+    /// No stateful service permission or live queue receipt is issued here.
+    pub(super) fn admit_local_original(
+        &mut self,
+        node: &super::NodeRuntime,
+        route: LocalOriginal<'_>,
+        action_id: u64,
+        raw: &ReservedValue<Vec<u8>>,
+        work: &mut CanonicalCborWorkV1,
+        cancelled: &mut dyn FnMut() -> bool,
+    ) -> Result<bool, LocalRefusal> {
+        if !raw.uses_budget(&self.pool) {
+            return Err(LocalRefusal::Pending(WorkError::Invalid(
+                "foreign Node pending input",
+            )));
+        }
+        let entry = match route {
+            LocalOriginal::MainToken => node
+                .prepare_paid_main_token_original_v1(action_id, raw, work, cancelled)
+                .map_err(LocalRefusal::MainToken)?,
+            LocalOriginal::Cleanup => node
+                .prepare_paid_cleanup_original_v1(action_id, raw, work, cancelled)
+                .map_err(LocalRefusal::Cleanup)?,
+            LocalOriginal::SignedAgent { local_genesis } => node
+                .prepare_paid_signed_agent_original_v1(
+                    action_id,
+                    raw,
+                    local_genesis,
+                    work,
+                    cancelled,
+                )
+                .map_err(LocalRefusal::SignedAgent)?,
+        };
+        self.admit_bft(&mut Some(entry), work, cancelled)
+            .map_err(LocalRefusal::Pending)
+    }
+
     pub(super) fn new(
         pool: &MemoryBudget,
         capacity: usize,
@@ -249,5 +303,68 @@ impl PaidPendingOwnerV1 {
         let entry = self.entries.pop_front()?;
         self.payload_bytes -= entry.payload_cbor.len();
         Some(*entry)
+    }
+}
+
+// #8337 Host qualification only. Return the actual dequeued owner so the
+// producer can drop its buffer and independently check bytes and charges.
+#[cfg(feature = "test-hooks")]
+impl super::NodeRuntime {
+    pub fn pending_main_token_for_test(
+        &self,
+        raw: &ReservedValue<Vec<u8>>,
+        work: &mut CanonicalCborWorkV1,
+        cancelled: &mut dyn FnMut() -> bool,
+    ) -> Result<ReservedValue<crate::NodeConsensusAction>, &'static str> {
+        self.pending_original_for_test(LocalOriginal::MainToken, raw, work, cancelled)
+    }
+
+    pub fn pending_signed_agent_for_test(
+        &self,
+        local_genesis: &str,
+        raw: &ReservedValue<Vec<u8>>,
+        work: &mut CanonicalCborWorkV1,
+        cancelled: &mut dyn FnMut() -> bool,
+    ) -> Result<ReservedValue<crate::NodeConsensusAction>, &'static str> {
+        self.pending_original_for_test(
+            LocalOriginal::SignedAgent { local_genesis },
+            raw,
+            work,
+            cancelled,
+        )
+    }
+
+    fn pending_original_for_test(
+        &self,
+        route: LocalOriginal<'_>,
+        raw: &ReservedValue<Vec<u8>>,
+        work: &mut CanonicalCborWorkV1,
+        cancelled: &mut dyn FnMut() -> bool,
+    ) -> Result<ReservedValue<crate::NodeConsensusAction>, &'static str> {
+        use super::paid_original::signed_agent::SignedAgentRefusal;
+        let mut pending = PaidPendingOwnerV1::new(
+            &self.memory_budget,
+            1,
+            self.config.max_consensus_action_payload_bytes,
+        )
+        .map_err(|_| "backing")?;
+        let inserted = pending
+            .admit_local_original(self, route, 1, raw, work, cancelled)
+            .map_err(|error| match error {
+                LocalRefusal::SignedAgent(SignedAgentRefusal::Decode(
+                    super::DecodeError::Memory,
+                )) => "decode memory",
+                LocalRefusal::SignedAgent(SignedAgentRefusal::Decode(_)) => "decode",
+                LocalRefusal::SignedAgent(SignedAgentRefusal::Unsupported) => "unsupported",
+                LocalRefusal::SignedAgent(SignedAgentRefusal::Correlation) => "correlation",
+                LocalRefusal::SignedAgent(_) => "signed agent",
+                LocalRefusal::MainToken(_) => "main token",
+                LocalRefusal::Cleanup(_) => "cleanup",
+                LocalRefusal::Pending(_) => "pending",
+            })?;
+        if !inserted {
+            return Err("unexpected duplicate");
+        }
+        pending.pop().ok_or("missing paid original")
     }
 }

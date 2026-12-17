@@ -27,6 +27,10 @@ HTTP 客户端与机器接口消费同一份服务端状态和动作合同。`oa
 
 - `GET /api/state` 是 launcher 控制状态读取入口；native/Web 均以服务端快照而非客户端推断来展示状态。
 - 既有控制路由包含 `POST /api/start`、`POST /api/stop`、`POST /api/chain/start` 和 `POST /api/chain/stop`；它们的可执行性、参数和错误以运行中服务的当前合同为准。
+- 玩家实例默认不接受节点 Start、Stop、Recover 或网络 tier 变更，GUI-agent capabilities 也不公布这四个动作。游戏启停及恢复路径保留。
+- 节点生命周期由专用运维实例承接，例如 `oasis7_web_launcher --node-operator --listen-bind 127.0.0.1:5411 --deployment-mode trusted_local_only`，并沿用该部署本来的链配置、显式世界 ID（或正式默认值）及部署限制。使用不同控制监听端口，切换时先停止旧运维实例；新实例只停止自己启动并持有句柄的节点，不接管已有节点。该控制面供本机运维客户端使用，不经玩家代理转发，校验本地连接和 Host，不接受带 Origin 的变更请求。
+- Transfer 的提交与查询、Explorer 及反馈代理继续遵循既有权限与可用性合同。仓内没有玩家代码直接调用节点生命周期路由；Hosted Access 仍将它们标为私有。外部调用方、反馈实际使用和独立替代服务尚待部署核对，保留现有代理路径。
+
 <a id="launcher-static-api"></a>
 
 - launcher 静态资源和 API 可并存；静态目录缺失或资源不可用不得改变既有 API 路由语义。

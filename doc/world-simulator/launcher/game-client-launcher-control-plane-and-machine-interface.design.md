@@ -120,7 +120,7 @@ Web Launcher 的节点启动使用显式 `--chain-world-id` 或 JSON `chain_worl
 | --- | --- | --- |
 | <a id="launcher-l1-design"></a>L1 慢停止 | 真实 HTTP handler＋可控 child：快停、约 2 秒退出、约 4 秒 graceful 回退、真无响应；native transport 读取真实终态并保留有界未知状态 | Windows active-child 单独运行；普通 Unix/mock/no-op 不代签 |
 | <a id="launcher-l2-design"></a>L2 服务异常 | 已托管 child 后注入 accept failure，核 stop/wait、PID/端口退出；低 FD/短连接峰值、正常 SIGINT、无 child 与可恢复退避 | 连接数量限制不证明 teardown；不纳入 detached shell 转发 |
-| <a id="launcher-l3-design"></a>L3 拒绝 Start | 已有可存活 child 后从 GUI-agent 与 `/api/chain/start` 提交 disabled/hosted/invalid-mode，拒绝后同 PID/配置仍可 Stop；合法重复启动/空态另测 | 只测空 ServiceState 不证明保留原句柄 |
+| <a id="launcher-l3-design"></a>L3 拒绝 Start | 已有可存活 child 后从专用 `--node-operator` 实例的 GUI-agent 与 `/api/chain/start` 提交 disabled/hosted/invalid-mode，拒绝后同 PID/配置仍可 Stop；合法重复启动/空态另测 | 只测空 ServiceState 不证明保留原句柄 |
 | <a id="launcher-l4-design"></a>L4 非法 payload | 两个 Start 路由的坏 JSON/字段类型/未知 tier，断言完整可解码响应、invalid_request、原 state 和零 spawn，另测有效输入 | parser 单测不证明完整 HTTP；不改 chunked/429 |
 | <a id="launcher-l6-design"></a>L6 显式 static-dir | 两目录有效及坏环境目录下比较省略、显式 web、./web、绝对路径、空环境；Windows wrapper 参数透传 | 不声称所有目录解析或打包均已验证 |
 | <a id="launcher-l7-design"></a>L7 健康语义 | mock HTTP 200 healthy/ok=false/degraded/缺字段/错类型，加网络/JSON 失败；断言退出码、未启动和成功产物未生成 | 不需要真实模型；preflight pass 不等于玩法 pass |

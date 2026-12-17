@@ -520,6 +520,7 @@ impl ViewerRuntimeLiveServer {
                 ack.clone(),
             )
             .map_err(|error| prompt_control_ledger_error(error, &request_id))?;
+        self.record_local_prompt_write_feedback(&verified, &ack);
         ack.idempotent_replay = false;
         Ok(ack)
     }

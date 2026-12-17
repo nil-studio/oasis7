@@ -1,4 +1,5 @@
 use super::*;
+use crate::viewer::runtime_live::chain_link::PreparedChainLinkedRuntimeUpdate;
 use crate::viewer::runtime_live::periodic_connection_diagnostic::{ConnectionTrace, TraceSink};
 use crate::viewer::runtime_live::periodic_service_io::SessionPoll;
 use crate::viewer::runtime_live::world_service_link::prepare_world_service_update;
@@ -107,8 +108,6 @@ impl LiveFixture {
         let base_request = fixture_view_request(identity.clone());
         let base_response =
             fixture_view_response(projection.clone(), base_commit, server.world.state().time);
-        server.verified_world_view = Some(verified_fixture_assertion(base_response, &base_request));
-
         let service_private_key = hex::encode([9; 32]);
         let (entered_tx, entered_rx) = mpsc::channel();
         let gate = hold_first_view.then(|| {
@@ -188,7 +187,7 @@ impl LiveFixture {
 
         let (service_public_key, _) = test_signer(9);
         let (_, read_private_key_hex) = test_signer(7);
-        server.config.world_service = Some(WorldServiceClientConfig {
+        let service_config = WorldServiceClientConfig {
             formal_read_trust: None,
             endpoint: http.base_url().into(),
             trusted_service_public_key: service_public_key,
@@ -197,7 +196,32 @@ impl LiveFixture {
             read_private_key_hex: read_private_key_hex.clone(),
             timeout: TEST_SOCKET_TIMEOUT,
             max_response_bytes: 1024 * 1024,
-        });
+        };
+        let verified_view = super::super::world_view_source::tests::authenticated_fixture_view(
+            base_response,
+            &base_request,
+            &service_config,
+            crate::world_service::verified_view::ReadEvidencePolicy::Ordinary,
+        );
+        server.config.world_id = service_config.expected_world.world_id.clone();
+        server.config.world_service = Some(service_config);
+        // Seed the already-primed connection with the same published mirror
+        // and reader-bound projection a completed service read installs.
+        let prepared = PreparedChainLinkedRuntimeUpdate {
+            committed_height: verified_view.version().commit.position,
+            world: oasis7_runtime_host::world::new_with_state(
+                verified_view.projection().state.clone(),
+            ),
+            verified_view,
+            service_events: Vec::new(),
+            intent_results: Vec::new(),
+        };
+        assert!(
+            server
+                .apply_chain_linked_runtime_update(prepared, &mut RuntimeLiveSession::new())
+                .expect("publish verified fixture view")
+                .advanced
+        );
         Self {
             shared: Arc::new(Mutex::new(server)),
             sink: TraceSink::for_test(),
@@ -353,14 +377,18 @@ impl StreamClient {
             },
         );
         send_runtime_live_request(&mut self.writer, &ViewerRequest::RequestSnapshot);
-        assert!(matches!(
-            self.read_response(),
-            ViewerResponse::Snapshot { .. }
-        ));
-        assert!(matches!(
-            self.read_response(),
-            ViewerResponse::AuthoritativeRecoveryAck { .. }
-        ));
+        let ViewerResponse::Snapshot { snapshot } = self.read_response() else {
+            panic!("expected initial snapshot");
+        };
+        let response = self.read_response();
+        let ViewerResponse::AuthoritativeRecoveryAck { ack } = response else {
+            panic!("expected initial verified recovery ack, received {response:?}");
+        };
+        assert_eq!(ack.status, AuthoritativeRecoveryStatus::CatchUpReady);
+        assert_eq!(ack.snapshot_hash, "trace-fixture-state-1");
+        assert_eq!(ack.snapshot_height, 1);
+        assert_eq!(ack.log_cursor, 0);
+        assert_eq!(ack.acknowledged_at_tick, snapshot.time);
     }
 
     fn read_response(&mut self) -> ViewerResponse {

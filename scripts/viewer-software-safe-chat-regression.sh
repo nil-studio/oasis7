@@ -489,16 +489,16 @@ wait_for_js_true "(() => window.__AW_TEST__?.getState?.()?.promptOverridesVisibl
 }
 
 ab_eval "$session" "window.__AW_TEST__.sendPromptControl('apply', { agentId: ${AGENT_ID@Q}, shortTermGoal: ${PROMPT_GOAL@Q} })" >>"$ab_log" 2>&1
-wait_for_js_true "(() => window.__AW_TEST__?.getState?.()?.lastPromptFeedback?.stage === 'apply_ack')()" 8000 || {
-  echo "error: prompt apply did not reach apply_ack" >&2
+wait_for_js_true "(() => { const f = window.__AW_TEST__?.getState?.()?.lastPromptFeedback, r = f?.response; return f?.stage === 'applied' && f?.action === 'prompt_apply' && f?.agentId === ${AGENT_ID@Q} && !!f.requestId && r?.request_id === f.requestId && r.status === 'applied' && r.operation === 'apply' && r.preview === false && (document.getElementById('prompt-short')?.value ?? null) === ${PROMPT_GOAL@Q}; })()" 8000 || {
+  echo "error: prompt apply did not yield the enhanced receipt and matching snapshot" >&2
   exit 1
 }
 after_apply_state=$(ab_state)
 write_json_file "$after_apply_state" "$after_apply_state_json"
 
 ab_eval "$session" "window.__AW_TEST__.sendPromptControl('rollback', { agentId: ${AGENT_ID@Q}, toVersion: 0 })" >>"$ab_log" 2>&1
-wait_for_js_true "(() => window.__AW_TEST__?.getState?.()?.lastPromptFeedback?.stage === 'rollback_ack')()" 8000 || {
-  echo "error: prompt rollback did not reach rollback_ack" >&2
+wait_for_js_true "(() => { const f = window.__AW_TEST__?.getState?.()?.lastPromptFeedback, r = f?.response; return f?.stage === 'applied' && f?.action === 'prompt_rollback' && f?.agentId === ${AGENT_ID@Q} && !!f.requestId && r?.request_id === f.requestId && r.status === 'applied' && r.operation === 'rollback' && r.preview === false && r.rolled_back_to_version === 0; })()" 8000 || {
+  echo "error: prompt rollback did not yield the enhanced receipt" >&2
   exit 1
 }
 wait_for_js_true "(() => (document.getElementById('prompt-short')?.value ?? null) === '')()" 8000 || {

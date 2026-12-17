@@ -9,6 +9,53 @@ impl ViewerRuntimeLiveServer {
             .map(|profile| profile.version)
     }
 
+    pub(super) fn record_local_prompt_write_feedback(
+        &mut self,
+        verified: &VerifiedPlayerAuth,
+        ack: &PromptControlAck,
+    ) {
+        if self.hosted_public_join_mode() || ack.status != Some(PromptControlResultStatus::Applied)
+        {
+            return;
+        }
+        let agent = &ack.agent_id;
+        let (action, effect, intent_summary, hint) = match ack.rolled_back_to_version {
+            Some(target) => (
+                "prompt_control.rollback",
+                format!(
+                    "rolled back prompt guidance for {agent} to base version {target} via version {}",
+                    ack.version
+                ),
+                format!("roll back prompt guidance for {agent}"),
+                "continue the world and confirm the agent now follows the restored guidance",
+            ),
+            None => (
+                "prompt_control.apply",
+                format!(
+                    "updated prompt guidance for {agent} to version {}",
+                    ack.version
+                ),
+                format!("apply updated prompt guidance for {agent}"),
+                "continue the world and watch whether the new prompt guidance changes the agent's next decision",
+            ),
+        };
+        self.set_verified_player_gameplay_feedback(
+            verified,
+            PlayerGameplayRecentFeedback {
+                request_auth_nonce: None,
+                action: action.into(),
+                stage: "completed_advanced".into(),
+                effect,
+                intent_summary: Some(intent_summary),
+                target_agent_id: Some(agent.clone()),
+                reason: None,
+                hint: Some(hint.into()),
+                delta_logical_time: 0,
+                delta_event_seq: 0,
+            },
+        );
+    }
+
     pub(super) fn record_primary_intent_from_short_term_goal(
         &mut self,
         agent_id: &str,

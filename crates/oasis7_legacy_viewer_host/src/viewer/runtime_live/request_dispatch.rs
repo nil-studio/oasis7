@@ -248,15 +248,21 @@ impl ViewerRuntimeLiveServer {
                     prime_result?;
                     session.chain_runtime_authoritatively_primed = true;
                 }
-                if session.wants_initial_snapshot() {
-                    let snapshot = self.compat_snapshot_for_session(session);
+                let mut snapshot = session
+                    .wants_initial_snapshot()
+                    .then(|| self.compat_snapshot_for_session(session));
+                let wants_recovery = session.wants_initial_recovery_metadata();
+                let recovery = if wants_recovery {
+                    self.initial_snapshot_recovery(snapshot.as_mut())
+                } else {
+                    Ok(None)
+                };
+                if let Some(snapshot) = snapshot {
                     send_response(writer, &ViewerResponse::Snapshot { snapshot })?;
                 }
-                if session.wants_initial_recovery_metadata() {
-                    let cursor = self.current_recovery_cursor()?;
-                    send_response(
-                        writer,
-                        &ViewerResponse::AuthoritativeRecoveryAck {
+                if wants_recovery {
+                    let response = if let Some((cursor, acknowledged_at_tick)) = recovery? {
+                        ViewerResponse::AuthoritativeRecoveryAck {
                             ack: AuthoritativeRecoveryAck {
                                 status: AuthoritativeRecoveryStatus::CatchUpReady,
                                 reorg_epoch: self.reorg_epoch,
@@ -274,10 +280,32 @@ impl ViewerRuntimeLiveServer {
                                 revoke_reason: None,
                                 revoked_by: None,
                                 rollback_receipt: None,
-                                acknowledged_at_tick: self.world.state().time,
+                                acknowledged_at_tick,
                             },
-                        },
-                    )?;
+                        }
+                    } else {
+                        // Retry a missing view or mismatched snapshot for the same
+                        // reader. A present view for the wrong reader or commit
+                        // must never seed periodic reuse on this session.
+                        session.last_world_service_snapshot = None;
+                        if self.verified_world_view.is_some()
+                            && self.configured_verified_service_view().is_none_or(|view| {
+                                view.version().commit.position != self.last_chain_committed_height
+                            })
+                        {
+                            session.last_world_service_snapshot_source = None;
+                        }
+                        ViewerResponse::AuthoritativeRecoveryError {
+                            error: super::recovery_receipt::recovery_error(
+                                "source_unavailable",
+                                "initial snapshot recovery requires a current verified projection",
+                                None,
+                                None,
+                                None,
+                            ),
+                        }
+                    };
+                    send_response(writer, &response)?;
                 }
                 if session.explicitly_subscribed_to(ViewerStream::Metrics) {
                     session.metrics = runtime_metrics(&self.world);
@@ -385,15 +413,13 @@ impl ViewerRuntimeLiveServer {
                     }
                     _ => None,
                 };
-                let feedback_request = (!self.hosted_public_join_mode()
-                    || viewer_protocol_supports_prompt_control_result(
-                        &session.negotiated_protocol,
-                    ))
-                    && matches!(
-                        command.as_ref(),
-                        crate::viewer::PromptControlCommand::Apply { .. }
-                            | crate::viewer::PromptControlCommand::Rollback { .. }
-                    );
+                let feedback_request =
+                    viewer_protocol_supports_prompt_control_result(&session.negotiated_protocol)
+                        && matches!(
+                            command.as_ref(),
+                            crate::viewer::PromptControlCommand::Apply { .. }
+                                | crate::viewer::PromptControlCommand::Rollback { .. }
+                        );
                 if feedback_request {
                     let origin =
                         self.gameplay_request_feedback_origin(&ViewerRequest::PromptControl {

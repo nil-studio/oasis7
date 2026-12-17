@@ -248,6 +248,7 @@ impl LauncherConfig {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct CliOptions {
+    node_operator: bool,
     listen_bind: String,
     launcher_bin: String,
     chain_runtime_bin: String,
@@ -257,6 +258,7 @@ struct CliOptions {
 impl Default for CliOptions {
     fn default() -> Self {
         Self {
+            node_operator: false,
             listen_bind: DEFAULT_LISTEN_BIND.to_string(),
             launcher_bin: resolve_oasis7_game_launcher_binary()
                 .to_string_lossy()
@@ -442,6 +444,7 @@ impl ChainRuntimeStatus {
 
 #[derive(Debug)]
 struct ServiceState {
+    node_operator: bool,
     launcher_bin: String,
     chain_runtime_bin: String,
     config: LauncherConfig,
@@ -468,6 +471,7 @@ impl ServiceState {
             ChainRuntimeStatus::Disabled
         };
         Self {
+            node_operator: false,
             launcher_bin,
             chain_runtime_bin,
             config,
@@ -677,7 +681,8 @@ fn print_help() {
         "Usage: oasis7_web_launcher [options]\n\n\
 Options:\n\
   --listen-bind <host:port>       web console listen bind (default: {DEFAULT_LISTEN_BIND})\n\
-  --deployment-mode <mode>        hosted_public_join\n\
+  --node-operator                 enable node lifecycle on an explicit loopback bind\n\
+  --deployment-mode <mode>        hosted_public_join; trusted_local_only requires --node-operator\n\
   --launcher-bin <path>           oasis7_game_launcher binary path\n\
   --chain-runtime-bin <path>      oasis7_chain_runtime binary path\n\
   --live-bind <host:port>         default --live-bind for oasis7_game_launcher\n\
@@ -748,6 +753,7 @@ where
                 options.initial_config.deployment_mode =
                     next_value(&mut iter, "--deployment-mode")?;
             }
+            "--node-operator" => options.node_operator = true,
             "--listen-bind" => {
                 options.listen_bind = next_value(&mut iter, "--listen-bind")?;
             }
@@ -891,11 +897,25 @@ where
     options.initial_config.chain_runtime_bin = options.chain_runtime_bin.trim().to_string();
     normalize_chain_network_tier_config(&mut options.initial_config)?;
 
-    parse_host_port(options.listen_bind.as_str(), "--listen-bind")?;
-    let deployment_mode = DeploymentMode::parse_user_facing(
-        options.initial_config.deployment_mode.as_str(),
-        "--deployment-mode",
-    )?;
+    let (listen_host, _) = parse_host_port(options.listen_bind.as_str(), "--listen-bind")?;
+    if options.node_operator
+        && !listen_host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+    {
+        return Err("--node-operator requires an explicit loopback IP --listen-bind".into());
+    }
+    let deployment_mode = if options.node_operator {
+        DeploymentMode::parse(
+            options.initial_config.deployment_mode.as_str(),
+            "--deployment-mode",
+        )?
+    } else {
+        DeploymentMode::parse_user_facing(
+            options.initial_config.deployment_mode.as_str(),
+            "--deployment-mode",
+        )?
+    };
     if !deployment_mode.allows_local_chain_runtime() {
         options.initial_config.chain_enabled = false;
     }

@@ -1,7 +1,7 @@
 import { Show } from "solid-js";
 import * as core from "./legacy_core.js";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
-import { hostedPromptWriteProtocolError } from "./viewer_prompt_control_module.js";
+import { promptWriteProtocolError } from "./viewer_prompt_control_module.js";
 import { isHostedPublicJoinDeploymentMode } from "./software_safe_constants.js";
 
 function tr(locale, zh, en) {
@@ -29,7 +29,7 @@ export function InteractionAdvancedPanels(props) {
     mainTokenTransferPolicy,
     assetLaneDetail,
   } = props;
-  const promptWriteBlockedReason = () => promptControlsEnabled() && hostedPromptWriteProtocolError(core.state);
+  const promptWriteBlockedReason = () => promptControlsEnabled() && promptWriteProtocolError(core.state);
   const promptWriteEnabled = () => promptControlsEnabled() && !promptWriteBlockedReason();
   return (
     <>
@@ -70,8 +70,8 @@ export function InteractionAdvancedPanels(props) {
           <Show when={promptWriteBlockedReason()}>
             <div class="feedback-detail" role="status" aria-live="polite">
               {tr(locale(),
-                "托管模式的应用和回滚需在当前连接协商提示词结果能力。仍可预览。",
-                "Hosted Apply and Rollback require prompt results on this connection. Preview remains available.")}
+                "应用和回滚需在当前连接协商提示词结果能力。仍可预览。",
+                "Apply and Rollback require prompt results on this connection. Preview remains available.")}
             </div>
           </Show>
           <Show

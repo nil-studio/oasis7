@@ -876,7 +876,13 @@ fn assert_provider_gateway_timeout_recovery_hint() {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
-fn runtime_prompt_control_hosted_unnegotiated_writes_do_not_change_state() {
+fn runtime_prompt_control_unnegotiated_writes_do_not_change_local_or_hosted_state() {
+    assert_unnegotiated_prompt_writes_do_not_change_state(false);
+    assert_unnegotiated_prompt_writes_do_not_change_state(true);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn assert_unnegotiated_prompt_writes_do_not_change_state(hosted: bool) {
     use crate::viewer::{
         PromptControlApplyRequest, PromptControlAuthIntent, PromptControlCommand,
         PromptControlRollbackRequest,
@@ -887,7 +893,7 @@ fn runtime_prompt_control_hosted_unnegotiated_writes_do_not_change_state() {
     let mut server = ViewerRuntimeLiveServer::new(
         ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
             .with_decision_mode(ViewerLiveDecisionMode::Llm)
-            .with_hosted_public_join_mode(true),
+            .with_hosted_public_join_mode(hosted),
     )
     .unwrap();
     let agent_id = server.world.state().agents.keys().next().unwrap().clone();
