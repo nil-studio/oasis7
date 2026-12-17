@@ -1702,8 +1702,11 @@ class OrdinaryCandidateShardingAndSlowTailTests(unittest.TestCase):
         self.assertFalse(limited(context={**env, 'ORDINARY_PARTITION': 'native-0'}))
         self.assertFalse(limited(variant='required'))
 
-        for package, jobs in [('oasis7_runtime', '1'), ('oasis7_chain_runtime', '4')]:
-            with self.subTest(package=package):
+        for package, jobs, image in [
+            ('oasis7_runtime', '1', True), ('oasis7_runtime', '1', False),
+            ('oasis7_chain_runtime', '4', True), ('oasis7_chain_runtime', '4', False),
+        ]:
+            with self.subTest(package=package, image=image):
                 target = fast_target(package=package, target_kind='lib', target_name=package,
                                      features=[], cases=['world::tests::example'])
                 plan = fast_target_selection([target])
@@ -1715,11 +1718,14 @@ class OrdinaryCandidateShardingAndSlowTailTests(unittest.TestCase):
                      patch.object(artifacts, 'output', return_value='tested'), \
                      patch.object(artifacts.subprocess, 'run') as prewarm, \
                      patch.object(artifacts.subprocess, 'Popen') as popen, redirect_stdout(io.StringIO()):
+                    if not image:
+                        os.environ.pop('ORDINARY_BUILD_IMAGE', None)
+                    # ci-tests.sh omits --ordinary-partition for the all partition.
                     child = popen.return_value.__enter__.return_value
                     child.stdout = ()
                     child.wait.return_value = child.returncode = 73
                     with self.assertRaisesRegex(RuntimeError, 'build failed: required-fast-0'):
-                        artifacts.build(Path(work) / 'bundle', 'ordinary', plan=plan, ordinary_partition='all')
+                        artifacts.build(Path(work) / 'bundle', 'ordinary', plan=plan)
                     prewarm.assert_not_called()
                     popen.assert_called_once()
                     self.assertEqual(popen.call_args.kwargs['env']['CARGO_BUILD_JOBS'], jobs)

@@ -2547,8 +2547,10 @@ def limit_ordinary_runtime_libtest_jobs(scope, args, features, env, *, variant=N
         and (variant or '').startswith('required-fast-')
         and _DEFAULT_SCOPE_CONFIG.get('ordinary_runtime_observer_package') in _variant_packages(args or [])
     )
-    if scope != 'ordinary' or not env.get('ORDINARY_BUILD_IMAGE') or not (
-            standard_candidate or standard_trusted or inline_runtime):
+    # The required job can run directly on the host. Only the reusable
+    # candidate and trusted builders require the image marker.
+    image_builder = env.get('ORDINARY_BUILD_IMAGE') and (standard_candidate or standard_trusted)
+    if scope != 'ordinary' or not (image_builder or inline_runtime):
         return False
     if any(arg == '--jobs' or arg.startswith(('-j', '--jobs=')) for arg in args):
         return False
