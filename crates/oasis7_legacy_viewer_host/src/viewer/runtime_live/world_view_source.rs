@@ -603,7 +603,7 @@ pub(super) mod tests {
             assert_eq!(ack.log_cursor, expected_cursor);
             if let Some(view) = &server.verified_world_view {
                 assert!(
-                    &snapshot.runtime_snapshot.as_ref().unwrap().state == &view.projection().state
+                    snapshot.runtime_snapshot.as_ref().unwrap().state == view.projection().state
                 );
             }
         }
