@@ -433,13 +433,18 @@ jobs:
               ):
                   fail_closed(json.dumps({'returncode': res.get('returncode'), 'status': raw_plan.get('status'), 'rejected': raw_plan.get('rejected'), 'rejection_reason': raw_plan.get('rejection_reason'), 'authority_mode': raw_plan.get('authority_mode')}, sort_keys=True))
               v0_plan = json.loads(sel_path.read_text(encoding='utf-8'))
+              audit_paths = res.get('changed_paths') or []
+              if profile in ('candidate-full', 'periodic-full'):
+                  audit_paths, audit_err = _changed_paths_from_git(Path(ws_str), range_base, tested_sha)
+                  if audit_err is not None or not audit_paths:
+                      fail_closed(f'Full audit requires a verified nonempty diff: {audit_err or "empty diff"}')
               aud = audit_sample(
                   {
                       'sample_id': sample_id,
                       'profile': profile,
                       'base_sha': range_base,
                       'head_sha': tested_sha,
-                      'changed_paths': res.get('changed_paths') or [],
+                      'changed_paths': audit_paths,
                       'preserved_material_complete': True,
                       'expected_obligations': {'allow_scope_escalation': True},
                   },
