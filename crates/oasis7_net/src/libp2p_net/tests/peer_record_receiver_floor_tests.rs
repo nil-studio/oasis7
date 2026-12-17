@@ -158,6 +158,24 @@ impl DurableCandidateHarness {
             ingress,
         )
     }
+
+    fn forward_rr(&self, peer_id: PeerId) -> Result<Vec<u8>, WorldError> {
+        super::super::discovery::handle_request_response_request(
+            &oasis7_proto::distributed_net::NetworkRequest {
+                protocol: super::super::discovery::RR_GET_CACHED_PEER_RECORD.into(),
+                payload: peer_id.to_string().into_bytes(),
+            },
+            &HashMap::new(),
+            Some(&self.local_template),
+            &self.local_keypair,
+            &Arc::new(Mutex::new(Vec::new())),
+            &Arc::new(Mutex::new(
+                super::super::reachability::Libp2pReachabilitySnapshot::default(),
+            )),
+            false,
+            &self.cache,
+        )
+    }
 }
 
 #[cfg(unix)]
@@ -501,24 +519,9 @@ fn accepted_tombstone_revokes_candidate_but_rr_forwards_floor_until_higher_live(
         h.cache.get_for_forwarding(&peer_id),
         Some(tombstone.clone())
     );
-    let forward_rr = |cache: &PeerRecordCache| {
-        super::super::discovery::handle_request_response_request(
-            &oasis7_proto::distributed_net::NetworkRequest {
-                protocol: super::super::discovery::RR_GET_CACHED_PEER_RECORD.into(),
-                payload: peer_id.to_string().into_bytes(),
-            },
-            &HashMap::new(),
-            Some(&h.local_template),
-            &h.local_keypair,
-            &Arc::new(Mutex::new(Vec::new())),
-            &Arc::new(Mutex::new(
-                super::super::reachability::Libp2pReachabilitySnapshot::default(),
-            )),
-            false,
-            cache,
-        )
-    };
-    let cached_response = forward_rr(&h.cache).expect("RR forwards exact committed tombstone");
+    let cached_response = h
+        .forward_rr(peer_id)
+        .expect("RR forwards exact committed tombstone");
     assert_eq!(
         cached_response,
         crate::util::to_canonical_cbor(&tombstone).expect("encode signed tombstone")
@@ -562,7 +565,9 @@ fn accepted_tombstone_revokes_candidate_but_rr_forwards_floor_until_higher_live(
         h.cache.get_for_forwarding(&peer_id),
         Some(higher_live.clone())
     );
-    let restored_response = forward_rr(&h.cache).expect("RR returns the restored live candidate");
+    let restored_response = h
+        .forward_rr(peer_id)
+        .expect("RR returns the restored live candidate");
     assert_eq!(
         restored_response,
         crate::util::to_canonical_cbor(&higher_live).expect("encode restored live record")

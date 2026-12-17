@@ -136,7 +136,7 @@ fn consecutive_recovery_retains_original_prepared_record_and_rejects_fake_contex
         )
         .unwrap_err()
         .to_string()
-        .contains("recovery predecessor/world/epoch/cut/successor boundary")
+        .contains("v1 recovery refuses retained-context extensions")
     );
     let mut changed = body.clone();
     changed
