@@ -492,6 +492,7 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
     assert_eq!(records.len(), 19);
     let mut actions = Vec::new();
     let mut envelopes = Vec::with_capacity(records.len());
+    let mut direct = Vec::with_capacity(records.len());
     for (index, record) in records.iter().enumerate() {
         let request = SubmitIntentRequest {
             contract_version: 1,
@@ -510,6 +511,12 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
                 request: serde_json::to_value(&request).unwrap(),
             },
         ));
+        direct.push(ConsensusActionPayloadEnvelope {
+            version: 1,
+            gameplay_submission_origin: None,
+            auth: None,
+            body: oasis7_world_service::consensus_action_payload::ConsensusActionPayloadBody::WorldServiceIntent { request },
+        });
         actions.push(
             oasis7_node::NodeConsensusAction::from_payload(101 + index as u64, "transport", bytes)
                 .unwrap(),
@@ -550,6 +557,45 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
             .unwrap()
         });
         let baseline = memory.used();
+        // #8337 Node accepts direct signed originals only. The Host's
+        // Runtime JSON route remains separately qualified below.
+        use oasis7_node::{NodeConfig, NodeRole, NodeRuntime};
+        let node = NodeRuntime::new_with_memory_budget(
+            NodeConfig::new("host-proof", "world", NodeRole::Observer).unwrap(),
+            memory.clone(),
+        );
+        for (wrapped, envelope) in raw.iter().zip(&direct) {
+            assert!(matches!(
+                node.pending_signed_agent_for_test("genesis", wrapped, &mut work, &mut || false),
+                Err("unsupported")
+            ));
+            assert_eq!(memory.used(), baseline);
+            let produced = encode_paid_canonical_consensus_payload_v1(
+                envelope,
+                &memory,
+                &mut work,
+                &mut || false,
+                maximum,
+            )
+            .unwrap();
+            let held = memory.used();
+            assert!(matches!(
+                node.pending_signed_agent_for_test("other", &produced, &mut work, &mut || false),
+                Err("correlation")
+            ));
+            assert_eq!(memory.used(), held);
+            let entry = node
+                .pending_signed_agent_for_test("genesis", &produced, &mut work, &mut || false)
+                .unwrap();
+            assert!(entry.uses_budget(&memory));
+            assert_eq!(entry.payload_cbor.as_slice(), produced.as_slice());
+            assert_eq!(memory.used(), held + entry.reserved_bytes());
+            drop(produced);
+            assert_eq!(memory.used(), baseline + entry.reserved_bytes());
+            entry.validate().unwrap();
+            drop(entry);
+            assert_eq!(memory.used(), baseline);
+        }
         let routes =
             inspect_paid_committed_routes_v1(&raw, &memory, &mut work, &mut || false, maximum)
                 .unwrap();

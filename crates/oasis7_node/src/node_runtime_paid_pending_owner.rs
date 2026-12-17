@@ -305,3 +305,62 @@ impl PaidPendingOwnerV1 {
         Some(*entry)
     }
 }
+
+// #8337 Host qualification only. Return the actual dequeued owner so the
+// producer can drop its buffer and independently check bytes and charges.
+#[cfg(feature = "test-hooks")]
+impl super::NodeRuntime {
+    pub fn pending_main_token_for_test(
+        &self,
+        raw: &ReservedValue<Vec<u8>>,
+        work: &mut CanonicalCborWorkV1,
+        cancelled: &mut dyn FnMut() -> bool,
+    ) -> Result<ReservedValue<crate::NodeConsensusAction>, &'static str> {
+        self.pending_original_for_test(LocalOriginal::MainToken, raw, work, cancelled)
+    }
+
+    pub fn pending_signed_agent_for_test(
+        &self,
+        local_genesis: &str,
+        raw: &ReservedValue<Vec<u8>>,
+        work: &mut CanonicalCborWorkV1,
+        cancelled: &mut dyn FnMut() -> bool,
+    ) -> Result<ReservedValue<crate::NodeConsensusAction>, &'static str> {
+        self.pending_original_for_test(
+            LocalOriginal::SignedAgent { local_genesis },
+            raw,
+            work,
+            cancelled,
+        )
+    }
+
+    fn pending_original_for_test(
+        &self,
+        route: LocalOriginal<'_>,
+        raw: &ReservedValue<Vec<u8>>,
+        work: &mut CanonicalCborWorkV1,
+        cancelled: &mut dyn FnMut() -> bool,
+    ) -> Result<ReservedValue<crate::NodeConsensusAction>, &'static str> {
+        use super::paid_original::signed_agent::SignedAgentRefusal;
+        let mut pending = PaidPendingOwnerV1::new(
+            &self.memory_budget,
+            1,
+            self.config.max_consensus_action_payload_bytes,
+        )
+        .map_err(|_| "backing")?;
+        let inserted = pending
+            .admit_local_original(self, route, 1, raw, work, cancelled)
+            .map_err(|error| match error {
+                LocalRefusal::SignedAgent(SignedAgentRefusal::Unsupported) => "unsupported",
+                LocalRefusal::SignedAgent(SignedAgentRefusal::Correlation) => "correlation",
+                LocalRefusal::SignedAgent(_) => "signed agent",
+                LocalRefusal::MainToken(_) => "main token",
+                LocalRefusal::Cleanup(_) => "cleanup",
+                LocalRefusal::Pending(_) => "pending",
+            })?;
+        if !inserted {
+            return Err("unexpected duplicate");
+        }
+        pending.pop().ok_or("missing paid original")
+    }
+}
