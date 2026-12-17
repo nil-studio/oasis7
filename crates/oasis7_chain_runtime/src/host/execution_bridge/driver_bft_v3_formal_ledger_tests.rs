@@ -111,10 +111,10 @@ fn recovery() {
             .is_err(),
         "a valid short prefix cannot satisfy a pinned later cut"
     );
-    let cut = open(&h, root.path(), &store, true)
-        .unwrap()
-        .install_prefix(&input, height, &id)
-        .unwrap();
+    let mut ledger = open(&h, root.path(), &store, true).unwrap();
+    let cut = ledger.install_prefix(&input, height, &id).unwrap();
+    ledger.assert_retained_records(&input);
+    drop(ledger);
     assert!(
         cut.world()
             .state()
