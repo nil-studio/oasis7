@@ -53,8 +53,8 @@ pub(super) fn check_paid_routes(
     )
 }
 
-// Dark #8337. Bootstrap is separated by the caller. Keep the validated
-// records and their classification together until Host policy accepts them.
+// Bootstrap is separated by the caller. Keep the validated
+// records and classification together through Host policy (dark #8337).
 #[allow(dead_code)]
 #[derive(Debug)]
 pub(super) enum RetainedBatchError {
