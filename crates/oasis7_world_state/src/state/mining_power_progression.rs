@@ -1,0 +1,573 @@
+//! Post-first-product mining & power generation progression gating, single-boundary
+//! periodic `owner Electricity` settlement, and owner energy-loop read projections.
+// dark: #9837
+
+use super::factory_durability_projection::normalized_factory_durability_ppm;
+use super::*;
+use oasis7_agent_api::world_quote::{
+    EnergyDomainSeparationContractV1, FACTORY_KIND_MINER_MK1, FACTORY_KIND_RADIATION_POWER_MK1,
+    FACTORY_KIND_THERMAL_POWER_MK1, MATERIAL_FRAGMENT_CARBON_VEIN, MATERIAL_FRAGMENT_COPPER_VEIN,
+    MATERIAL_FRAGMENT_IRON_VEIN, OwnerEnergyLoopProjectionV1, PROGRESSION_FACTORY_KIND_IDS,
+    PowerPlantGenerationProfileV1, ProgressionFacilityCandidateV1,
+    RECIPE_MINER_EXTRACT_CARBON_FUEL, RECIPE_MINER_EXTRACT_COPPER_ORE,
+    RECIPE_MINER_EXTRACT_IRON_ORE, default_progression_site_id, is_miner_factory_spec,
+    is_progression_factory_kind_id, power_plant_generation_profile_for_spec,
+    progression_factory_construction_electricity_cost, progression_factory_spec,
+};
+use oasis7_agent_api::world_resource::checked_resource_add_v1;
+use oasis7_wasm_abi::{MaterialDefaultPriority, MaterialTransportLossClass};
+
+/// Canonical `FactoryDurabilityChanged.reason` identifying the single periodic
+/// M4 power generation settlement boundary.
+// dark: #9837
+pub const POWER_PLANT_DEPRECIATION_SETTLEMENT_REASON: &str = "depreciation_tick";
+
+/// Optional fuel debit committed atomically alongside a power plant's periodic
+/// `owner Electricity` credit.
+// dark: #9837
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PowerPlantFuelDebitV1 {
+    pub ledger: MaterialLedgerId,
+    pub material_kind: String,
+    pub amount: i64,
+    pub balance_before: i64,
+    pub balance_after: i64,
+}
+
+/// Verified periodic `owner Electricity` credit and optional fuel debit for one
+/// active power plant on one `depreciation_tick` transition.
+// dark: #9837
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PowerPlantTickCreditV1 {
+    pub factory_id: String,
+    pub owner_agent_id: String,
+    pub electricity_before: i64,
+    pub electricity_credited: i64,
+    pub electricity_after: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fuel_debit: Option<PowerPlantFuelDebitV1>,
+}
+
+/// Deterministic outcome of evaluating a power plant at the periodic
+/// `FactoryDurabilityChanged` settlement boundary.
+// dark: #9837
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum PowerPlantTickSettlementOutcome {
+    NotPowerPlant,
+    SkippedNonSettlementBoundary,
+    SkippedReplayOrNonDecrement,
+    StalledPaused,
+    StalledInsufficientFuel {
+        material_kind: String,
+        required: i64,
+        available: i64,
+    },
+    StalledOwnerMissing {
+        owner_agent_id: String,
+    },
+    StalledElectricityOverflow {
+        owner_agent_id: String,
+        electricity_before: i64,
+        attempted_credit: i64,
+    },
+    Credited(PowerPlantTickCreditV1),
+}
+
+/// Pure single-boundary periodic settlement kernel shared by Hot `WorldState`
+/// (`PreparedFactoryLifecycle`) and Paged `TickFrame` execution.
+///
+/// Guarantees:
+/// - Credits **only** `owner Electricity` (`factory.builder_agent_id`) via
+///   [`checked_resource_add_v1`], never mutating `Simulator Agent idle battery`,
+///   `M1` storage module state, or world/location `Electricity` pools.
+/// - Requires `reason == "depreciation_tick"` and a strict first-time durability
+///   decrement (`current_durability_ppm == event_previous_durability_ppm` and
+///   `event_next_durability_ppm < current_durability_ppm` with `current > 0`),
+///   preventing double-credit on `FactoryBuilt` activation, snapshot restore, or
+///   duplicate journal replay.
+/// - Stalls cleanly (`0` fuel consumed, `0` electricity credited) when paused,
+///   depleted (`durability_ppm == 0`), fuel-starved, or on `i64` addition overflow.
+// dark: #9837
+pub fn plan_power_plant_periodic_settlement_from_parts(
+    factory: &FactoryState,
+    current_factory_durability_ppm: i64,
+    event_previous_durability_ppm: i64,
+    event_next_durability_ppm: i64,
+    reason: &str,
+    current_owner_electricity: Option<i64>,
+    current_fuel_available: i64,
+) -> PowerPlantTickSettlementOutcome {
+    let Some(profile) = power_plant_generation_profile_for_spec(&factory.spec) else {
+        return PowerPlantTickSettlementOutcome::NotPowerPlant;
+    };
+    if reason != POWER_PLANT_DEPRECIATION_SETTLEMENT_REASON {
+        return PowerPlantTickSettlementOutcome::SkippedNonSettlementBoundary;
+    }
+    let current = normalized_factory_durability_ppm(current_factory_durability_ppm);
+    let previous = normalized_factory_durability_ppm(event_previous_durability_ppm);
+    let next = normalized_factory_durability_ppm(event_next_durability_ppm);
+    if current <= 0 || current != previous || next >= previous {
+        return PowerPlantTickSettlementOutcome::SkippedReplayOrNonDecrement;
+    }
+    if factory.production.status == FactoryProductionStatus::Paused {
+        return PowerPlantTickSettlementOutcome::StalledPaused;
+    }
+    if profile.gross_output_per_tick <= 0 {
+        return PowerPlantTickSettlementOutcome::SkippedNonSettlementBoundary;
+    }
+    let fuel_debit = if let Some(fuel) = &profile.fuel_input_per_tick {
+        if fuel.amount <= 0 || current_fuel_available < fuel.amount {
+            return PowerPlantTickSettlementOutcome::StalledInsufficientFuel {
+                material_kind: fuel.kind.clone(),
+                required: fuel.amount.max(0),
+                available: current_fuel_available,
+            };
+        }
+        let Some(balance_after) = current_fuel_available.checked_sub(fuel.amount) else {
+            return PowerPlantTickSettlementOutcome::StalledInsufficientFuel {
+                material_kind: fuel.kind.clone(),
+                required: fuel.amount,
+                available: current_fuel_available,
+            };
+        };
+        Some(PowerPlantFuelDebitV1 {
+            ledger: factory.input_ledger.clone(),
+            material_kind: fuel.kind.clone(),
+            amount: fuel.amount,
+            balance_before: current_fuel_available,
+            balance_after,
+        })
+    } else {
+        None
+    };
+
+    let Some(electricity_before) = current_owner_electricity else {
+        return PowerPlantTickSettlementOutcome::StalledOwnerMissing {
+            owner_agent_id: factory.builder_agent_id.clone(),
+        };
+    };
+    let Ok(electricity_after) = checked_resource_add_v1(
+        ResourceKind::Electricity,
+        electricity_before,
+        profile.gross_output_per_tick,
+    ) else {
+        return PowerPlantTickSettlementOutcome::StalledElectricityOverflow {
+            owner_agent_id: factory.builder_agent_id.clone(),
+            electricity_before,
+            attempted_credit: profile.gross_output_per_tick,
+        };
+    };
+
+    PowerPlantTickSettlementOutcome::Credited(PowerPlantTickCreditV1 {
+        factory_id: factory.factory_id.clone(),
+        owner_agent_id: factory.builder_agent_id.clone(),
+        electricity_before,
+        electricity_credited: profile.gross_output_per_tick,
+        electricity_after,
+        fuel_debit,
+    })
+}
+
+/// Canonical default [`FactoryProfileV1`] entries for post-first-product mining
+/// and power generation progression facilities.
+// dark: #9837
+pub fn default_progression_factory_profiles() -> Vec<FactoryProfileV1> {
+    PROGRESSION_FACTORY_KIND_IDS
+        .iter()
+        .filter_map(|kind| progression_factory_spec(kind, kind))
+        .map(|spec| FactoryProfileV1 {
+            factory_id: spec.factory_id,
+            tier: spec.tier,
+            recipe_slots: spec.recipe_slots,
+            tags: spec.tags,
+        })
+        .collect()
+}
+
+/// Canonical default [`FactoryConstructionPowerProfileV1`] entries for post-first-product
+/// mining and power generation progression facilities.
+// dark: #9837
+pub fn default_progression_construction_power_profiles() -> Vec<FactoryConstructionPowerProfileV1> {
+    PROGRESSION_FACTORY_KIND_IDS
+        .iter()
+        .filter_map(|kind| {
+            let electricity_amount = progression_factory_construction_electricity_cost(kind)?;
+            Some(FactoryConstructionPowerProfileV1 {
+                factory_id: (*kind).to_string(),
+                mode: FactoryConstructionPowerMode::StartOnlySink,
+                electricity_amount,
+                active: true,
+                authority_revision: 1,
+            })
+        })
+        .collect()
+}
+
+/// Canonical default [`MaterialProfileV1`] entries for finite site-fragment vein deposits.
+// dark: #9837
+pub fn default_progression_vein_material_profiles() -> Vec<MaterialProfileV1> {
+    [
+        MATERIAL_FRAGMENT_IRON_VEIN,
+        MATERIAL_FRAGMENT_COPPER_VEIN,
+        MATERIAL_FRAGMENT_CARBON_VEIN,
+    ]
+    .into_iter()
+    .map(|kind| MaterialProfileV1 {
+        kind: kind.to_string(),
+        tier: 1,
+        category: "deposit".to_string(),
+        stack_limit: 2_000,
+        transport_loss_class: MaterialTransportLossClass::High,
+        decay_bps_per_tick: 0,
+        default_priority: MaterialDefaultPriority::Standard,
+    })
+    .collect()
+}
+
+/// Canonical default [`RecipeProfileV1`] entries for `Miner MK1` extraction recipes.
+// dark: #9837
+pub fn default_progression_mining_recipe_profiles() -> Vec<RecipeProfileV1> {
+    vec![
+        RecipeProfileV1 {
+            substitution_rules: Vec::new(),
+            recipe_id: RECIPE_MINER_EXTRACT_IRON_ORE.to_string(),
+            bottleneck_tags: vec![MATERIAL_FRAGMENT_IRON_VEIN.to_string()],
+            stage_gate: "bootstrap".to_string(),
+            preferred_factory_tags: vec!["miner".to_string()],
+        },
+        RecipeProfileV1 {
+            substitution_rules: Vec::new(),
+            recipe_id: RECIPE_MINER_EXTRACT_COPPER_ORE.to_string(),
+            bottleneck_tags: vec![MATERIAL_FRAGMENT_COPPER_VEIN.to_string()],
+            stage_gate: "bootstrap".to_string(),
+            preferred_factory_tags: vec!["miner".to_string()],
+        },
+        RecipeProfileV1 {
+            substitution_rules: Vec::new(),
+            recipe_id: RECIPE_MINER_EXTRACT_CARBON_FUEL.to_string(),
+            bottleneck_tags: vec![MATERIAL_FRAGMENT_CARBON_VEIN.to_string()],
+            stage_gate: "bootstrap".to_string(),
+            preferred_factory_tags: vec!["miner".to_string()],
+        },
+    ]
+}
+
+fn ledger_balance_for_state(state: &WorldState, ledger: &MaterialLedgerId, kind: &str) -> i64 {
+    let row = if ledger == &MaterialLedgerId::World {
+        state
+            .material_ledgers
+            .get(&MaterialLedgerId::World)
+            .filter(|balances| !balances.is_empty())
+            .or(Some(&state.materials))
+    } else {
+        state.material_ledgers.get(ledger)
+    };
+    row.and_then(|balances| balances.get(kind))
+        .copied()
+        .unwrap_or(0)
+}
+
+impl WorldState {
+    /// Returns `true` when the world has the starter Smelter -> Assembler profile chain
+    /// configured, activating post-first-product progression gating for canonical
+    /// progression facilities (`factory.miner.mk1`, `factory.power.*`).
+    // dark: #9837
+    pub fn has_starter_industrial_chain_configured(&self) -> bool {
+        self.factory_profiles
+            .contains_key(STARTER_SMELTER_FACTORY_ID)
+            && self
+                .factory_profiles
+                .contains_key(STARTER_ASSEMBLER_FACTORY_ID)
+    }
+
+    /// Evaluates whether building `factory_id` is blocked by the post-first-product
+    /// starter milestone prerequisite.
+    ///
+    /// - Non-progression facilities (`factory.smelter.mk1`, `factory.assembler.mk1`, or
+    ///   custom non-progression IDs) are never blocked here ( preserving the 0–10 minute
+    ///   first-product path untouched).
+    /// - Isolated unit-test worlds that do not configure the starter Smelter -> Assembler
+    ///   profile chain return `Ok(None)` so standalone WASM/delegation tests remain valid.
+    // dark: #9837
+    pub fn progression_factory_build_blocker_with_work<E>(
+        &self,
+        factory_id: &str,
+        now: WorldTime,
+        work: &mut impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<Option<String>, E> {
+        work(1, factory_id.len() as u64)?;
+        if !is_progression_factory_kind_id(factory_id) {
+            return Ok(None);
+        }
+        work(2, 32)?;
+        if !self.has_starter_industrial_chain_configured() {
+            return Ok(None);
+        }
+        if let Some(starter_blocker) = self.starter_industrial_build_blocker_with_work(now, work)? {
+            work(1, STARTER_FEASIBILITY_SCRATCH_V1 as u64)?;
+            return Ok(Some(format!(
+                "post-first-product progression facility {factory_id} requires {STARTER_INDUSTRIAL_COMPLETION_BOUNDARY} before unlocking mining and power generation: {starter_blocker}"
+            )));
+        }
+        Ok(None)
+    }
+
+    /// Non-metered wrapper around [`Self::progression_factory_build_blocker_with_work`].
+    // dark: #9837
+    pub fn progression_factory_build_blocker(&self, factory_id: &str) -> Option<String> {
+        match self.progression_factory_build_blocker_with_work(
+            factory_id,
+            self.time,
+            &mut |_, _| Ok::<_, std::convert::Infallible>(()),
+        ) {
+            Ok(value) => value,
+            Err(never) => match never {},
+        }
+    }
+
+    /// Evaluates periodic `owner Electricity` settlement for `factory_id` against live
+    /// [`WorldState`] balances on a `FactoryDurabilityChanged` event.
+    // dark: #9837
+    pub fn plan_power_plant_periodic_settlement(
+        &self,
+        factory_id: &str,
+        previous_durability_ppm: i64,
+        durability_ppm: i64,
+        reason: &str,
+    ) -> PowerPlantTickSettlementOutcome {
+        let Some(factory) = self.factories.get(factory_id) else {
+            return PowerPlantTickSettlementOutcome::NotPowerPlant;
+        };
+        let current_owner_electricity = self
+            .agents
+            .get(factory.builder_agent_id.as_str())
+            .map(|cell| cell.state.resources.get(ResourceKind::Electricity));
+        let current_fuel_available = power_plant_generation_profile_for_spec(&factory.spec)
+            .and_then(|profile| profile.fuel_input_per_tick)
+            .map_or(0, |fuel| {
+                ledger_balance_for_state(self, &factory.input_ledger, fuel.kind.as_str())
+            });
+        plan_power_plant_periodic_settlement_from_parts(
+            factory,
+            factory.durability_ppm,
+            previous_durability_ppm,
+            durability_ppm,
+            reason,
+            current_owner_electricity,
+            current_fuel_available,
+        )
+    }
+
+    /// Applies a planned [`PowerPlantTickSettlementOutcome::Credited`] directly to a
+    /// mutable [`WorldState`] (used by standalone state tests and snapshot replay checks).
+    // dark: #9837
+    pub fn apply_power_plant_periodic_settlement_for_test(
+        &mut self,
+        factory_id: &str,
+        previous_durability_ppm: i64,
+        durability_ppm: i64,
+        reason: &str,
+    ) -> Result<PowerPlantTickSettlementOutcome, WorldError> {
+        let outcome = self.plan_power_plant_periodic_settlement(
+            factory_id,
+            previous_durability_ppm,
+            durability_ppm,
+            reason,
+        );
+        if let Some(factory) = self.factories.get_mut(factory_id) {
+            factory.durability_ppm = normalized_factory_durability_ppm(durability_ppm);
+        }
+        if let PowerPlantTickSettlementOutcome::Credited(credit) = &outcome {
+            if let Some(debit) = &credit.fuel_debit {
+                let balances = self
+                    .material_ledgers
+                    .entry(debit.ledger.clone())
+                    .or_default();
+                if debit.balance_after == 0 {
+                    balances.remove(debit.material_kind.as_str());
+                } else {
+                    balances.insert(debit.material_kind.clone(), debit.balance_after);
+                }
+                if debit.ledger == MaterialLedgerId::World {
+                    self.materials = balances.clone();
+                }
+            }
+            let agent = self
+                .agents
+                .get_mut(credit.owner_agent_id.as_str())
+                .ok_or_else(|| WorldError::AgentNotFound {
+                    agent_id: credit.owner_agent_id.clone(),
+                })?;
+            agent
+                .state
+                .resources
+                .set(ResourceKind::Electricity, credit.electricity_after)
+                .map_err(|err| WorldError::ResourceBalanceInvalid {
+                    reason: format!("power plant electricity credit invalid: {err:?}"),
+                })?;
+        }
+        Ok(outcome)
+    }
+
+    /// Projects the owner-scoped `Electricity` regeneration loop, progression candidates,
+    /// and 3-domain energy separation contract from world-owned authority facts.
+    // dark: #9837
+    pub fn owner_energy_loop_projection(
+        &self,
+        owner_agent_id: &str,
+    ) -> OwnerEnergyLoopProjectionV1 {
+        let first_product_settled = !self.has_starter_industrial_chain_configured()
+            || self.starter_industrial_feasibility().candidate_available();
+        let owner_electricity_balance = self.agents.get(owner_agent_id).map_or(0, |cell| {
+            cell.state.resources.get(ResourceKind::Electricity)
+        });
+
+        let mut active_power_plant_count = 0_u32;
+        let mut stalled_power_plant_count = 0_u32;
+        let mut active_miner_count = 0_u32;
+        let mut gross_generation_per_tick = 0_i64;
+
+        for factory in self.factories.values() {
+            if factory.builder_agent_id != owner_agent_id {
+                continue;
+            }
+            let operational = normalized_factory_durability_ppm(factory.durability_ppm) > 0
+                && factory.production.status != FactoryProductionStatus::Paused;
+            if is_miner_factory_spec(&factory.spec) && operational {
+                active_miner_count = active_miner_count.saturating_add(1);
+            }
+            if let Some(profile) = power_plant_generation_profile_for_spec(&factory.spec) {
+                let fueled = profile.fuel_input_per_tick.as_ref().is_none_or(|fuel| {
+                    ledger_balance_for_state(self, &factory.input_ledger, fuel.kind.as_str())
+                        >= fuel.amount
+                });
+                if operational && fueled {
+                    active_power_plant_count = active_power_plant_count.saturating_add(1);
+                    gross_generation_per_tick =
+                        gross_generation_per_tick.saturating_add(profile.gross_output_per_tick);
+                } else {
+                    stalled_power_plant_count = stalled_power_plant_count.saturating_add(1);
+                }
+            }
+        }
+
+        let mut active_recipe_power_demand_per_tick = 0_i64;
+        for job in self.pending_recipe_jobs.values() {
+            let payer = job
+                .power_owner_agent_id
+                .as_deref()
+                .unwrap_or(job.requester_agent_id.as_str());
+            if payer != owner_agent_id {
+                continue;
+            }
+            let duration = i64::from(job.duration_ticks.max(1));
+            let power = job.power_required.max(0);
+            let per_tick = power
+                .saturating_add(duration.saturating_sub(1))
+                .checked_div(duration)
+                .unwrap_or(0);
+            active_recipe_power_demand_per_tick =
+                active_recipe_power_demand_per_tick.saturating_add(per_tick);
+        }
+
+        let net_electricity_per_tick =
+            gross_generation_per_tick.saturating_sub(active_recipe_power_demand_per_tick);
+        let positive_net_self_sustaining =
+            active_power_plant_count > 0 && active_miner_count > 0 && net_electricity_per_tick > 0;
+
+        let owner_ledger = MaterialLedgerId::agent(owner_agent_id);
+        let candidates = PROGRESSION_FACTORY_KIND_IDS
+            .iter()
+            .filter_map(|&kind| {
+                let spec = progression_factory_spec(kind, kind)?;
+                let default_site_id = default_progression_site_id(kind)?.to_string();
+                let construction_electricity_cost = self
+                    .factory_construction_power_profiles
+                    .get(kind)
+                    .map(|profile| profile.electricity_amount)
+                    .or_else(|| progression_factory_construction_electricity_cost(kind))
+                    .unwrap_or(0);
+                let generation_profile: Option<PowerPlantGenerationProfileV1> =
+                    power_plant_generation_profile_for_spec(&spec);
+                let built = self.factories.contains_key(kind);
+                let in_flight = self
+                    .pending_factory_builds
+                    .values()
+                    .any(|job| job.spec.factory_id == kind);
+                let prerequisite_blocker = self.progression_factory_build_blocker(kind);
+                let unlocked = prerequisite_blocker.is_none();
+
+                let blocker = if built || in_flight {
+                    None
+                } else if let Some(reason) = prerequisite_blocker {
+                    Some(reason)
+                } else if !self.factory_profiles.contains_key(kind) {
+                    Some(format!("factory profile not registered: {kind}"))
+                } else if !self
+                    .factory_construction_power_profiles
+                    .get(kind)
+                    .is_some_and(|p| p.active && p.authority_revision > 0)
+                {
+                    Some(format!(
+                        "factory construction power profile not active: {kind}"
+                    ))
+                } else if !self
+                    .factory_site_authorities
+                    .get(default_site_id.as_str())
+                    .is_some_and(|s| s.active && s.chunk_ready && s.authority_revision > 0)
+                {
+                    Some(format!("site authority unavailable: {default_site_id}"))
+                } else if owner_electricity_balance < construction_electricity_cost {
+                    Some(format!(
+                        "insufficient owner Electricity: required={construction_electricity_cost} available={owner_electricity_balance}"
+                    ))
+                } else {
+                    spec.build_cost.iter().find_map(|stack| {
+                        let available =
+                            ledger_balance_for_state(self, &owner_ledger, stack.kind.as_str());
+                        (available < stack.amount).then(|| {
+                            format!(
+                                "insufficient {} on agent({owner_agent_id}): required={} available={available}",
+                                stack.kind, stack.amount
+                            )
+                        })
+                    })
+                };
+
+                Some(ProgressionFacilityCandidateV1 {
+                    factory_kind: kind.to_string(),
+                    default_factory_id: kind.to_string(),
+                    default_site_id,
+                    display_name: spec.display_name,
+                    unlocked,
+                    built,
+                    in_flight,
+                    construction_electricity_cost,
+                    build_cost: spec.build_cost,
+                    generation_profile,
+                    blocker,
+                })
+            })
+            .collect();
+
+        OwnerEnergyLoopProjectionV1 {
+            owner_agent_id: owner_agent_id.to_string(),
+            first_product_settled,
+            owner_electricity_balance,
+            active_power_plant_count,
+            stalled_power_plant_count,
+            active_miner_count,
+            gross_generation_per_tick,
+            active_recipe_power_demand_per_tick,
+            net_electricity_per_tick,
+            positive_net_self_sustaining,
+            domain_separation: EnergyDomainSeparationContractV1::default(),
+            candidates,
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "mining_power_progression_tests.rs"]
+mod tests;
