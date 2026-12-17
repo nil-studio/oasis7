@@ -1,24 +1,12 @@
 use super::*;
-#[derive(Debug, Clone, Copy)]
-struct ProjectionRangeMetadata {
-    event_id_era: u64,
-    journal_retention_floor: u64,
-    journal_high_watermark: u64,
-}
+use oasis7_client_api::formal_projection::ProjectionRangeMetadata;
 
 fn projection_metadata<P: crate::formal_read::FormalReadProjection>(
     projection: &P,
 ) -> Result<ProjectionRangeMetadata, String> {
     let projection = projection.read_metadata()?;
-    let header = projection
-        .formal_commit_header
-        .as_ref()
-        .ok_or("formal Changes projection lacks retention metadata")?;
-    Ok(ProjectionRangeMetadata {
-        event_id_era: header.event_id_era,
-        journal_retention_floor: header.journal_retention_floor,
-        journal_high_watermark: header.journal_high_watermark,
-    })
+    ProjectionRangeMetadata::from_optional_commit_header(projection.formal_commit_header.as_ref())
+        .map_err(str::to_owned)
 }
 
 /// The new cursor has a dedicated era field: it is the committed journal ID

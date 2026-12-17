@@ -6,8 +6,8 @@ pub(crate) use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter, ValueReadContext, ValueTreeError},
 };
-pub(crate) use oasis7_proto::memory_budget::ReservedValue;
-use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
+use oasis7_proto::memory_budget::MemoryBudget;
+pub(crate) use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
 use std::sync::Arc;
 pub(crate) use std::{cell::RefCell, collections::BTreeSet};
 
@@ -280,6 +280,154 @@ macro_rules! define_qualified_family_pages_v1 {
     };
 }
 pub(crate) use define_qualified_family_pages_v1;
+
+macro_rules! define_value_read_family_pages_v1 {
+    (
+        pages_ty: $PagesTy:ident,
+        qualification_ty: $QualTy:ty,
+        context_ty: $ContextTy:ident,
+        work_ty: $WorkTy:ty,
+        qualify_fn: $qualify_fn:path,
+        mark_fn: $mark_fn:ident,
+        transfer_fn: $transfer_fn:ident,
+        labels: $labels:expr $(,)?
+    ) => {
+        pub struct $PagesTy {
+            pages: $crate::incremental_family_page_tracking::ReservedValue<
+                $crate::incremental_family_page_tracking::RefCell<
+                    $crate::incremental_family_page_tracking::BTreeSet<[u8; 32]>,
+                >,
+            >,
+            qualification: $crate::incremental_family_page_tracking::ReservedValue<$QualTy>,
+        }
+        impl $PagesTy {
+            pub fn visit_pages<E>(
+                &self,
+                mut visitor: impl FnMut(&[u8; 32]) -> Result<(), E>,
+            ) -> Result<(), E> {
+                for page in self.pages.borrow().iter() {
+                    visitor(page)?;
+                }
+                Ok(())
+            }
+            pub fn page_count(&self) -> usize {
+                self.pages.borrow().len()
+            }
+            pub fn contains(&self, id: &[u8; 32]) -> bool {
+                self.pages.borrow().contains(id)
+            }
+            pub fn qualification(
+                &self,
+            ) -> &$crate::incremental_family_page_tracking::ReservedValue<$QualTy> {
+                &self.qualification
+            }
+        }
+        fn collect<M, R, E, C, W>(
+            roots: &$crate::incremental_family_page_tracking::RootSetV1,
+            context: &mut $ContextTy<'_, M, R, E, C>,
+            work: &mut $WorkTy,
+            max_pages: usize,
+            sink: Option<&mut W>,
+        ) -> Result<$PagesTy, $crate::incremental_family_page_tracking::ValueTreeError>
+        where
+            M: $crate::incremental_family_page_tracking::MerkleNodeReader,
+            R: $crate::incremental_family_page_tracking::ValueNodeReader,
+            E: FnMut() -> Option<$crate::incremental_family_page_tracking::ValueTreeError>,
+            C: FnMut() -> bool,
+            W: $crate::incremental_family_page_tracking::ValueNodeWriter,
+        {
+            use $crate::incremental_family_page_tracking::{
+                MemoryClass, RefCell, State, Tracking, ValueReadContext, ValueTreeError, Values,
+            };
+            if (context.cancelled)() {
+                return Err(ValueTreeError::Cancelled);
+            }
+            let memory = context.values.memory;
+            let tracking = RefCell::new(Tracking::new(
+                memory,
+                MemoryClass::Ordinary,
+                max_pages,
+                sink,
+                $labels,
+            )?);
+            let state = State {
+                source: context.state,
+                tracking: &tracking,
+                memory,
+            };
+            let values = Values {
+                source: context.values.source,
+                tracking: &tracking,
+            };
+            let qualification = $qualify_fn(
+                roots,
+                &mut $ContextTy {
+                    state: &state,
+                    values: ValueReadContext {
+                        source: &values,
+                        memory,
+                        class: context.values.class,
+                        io: &mut *context.values.io,
+                    },
+                    key_work: &mut *context.key_work,
+                    semantic_bytes: context.semantic_bytes,
+                    record_bytes: context.record_bytes,
+                    max_payload_bytes: context.max_payload_bytes,
+                    outer_scan: &mut *context.outer_scan,
+                    take_state_error: || {
+                        tracking
+                            .borrow_mut()
+                            .error
+                            .take()
+                            .or_else(&mut context.take_state_error)
+                    },
+                    cancelled: &mut context.cancelled,
+                },
+                work,
+            )?;
+            if (context.cancelled)() {
+                return Err(ValueTreeError::Cancelled);
+            }
+            Ok($PagesTy {
+                pages: tracking.into_inner().pages,
+                qualification,
+            })
+        }
+        pub fn $mark_fn<M, R, E, C>(
+            roots: &$crate::incremental_family_page_tracking::RootSetV1,
+            context: &mut $ContextTy<'_, M, R, E, C>,
+            work: &mut $WorkTy,
+            max_pages: usize,
+        ) -> Result<$PagesTy, $crate::incremental_family_page_tracking::ValueTreeError>
+        where
+            M: $crate::incremental_family_page_tracking::MerkleNodeReader,
+            R: $crate::incremental_family_page_tracking::ValueNodeReader,
+            E: FnMut() -> Option<$crate::incremental_family_page_tracking::ValueTreeError>,
+            C: FnMut() -> bool,
+        {
+            collect::<M, R, E, C, $crate::incremental_family_page_tracking::NoSink>(
+                roots, context, work, max_pages, None,
+            )
+        }
+        pub fn $transfer_fn<M, R, E, C, W>(
+            roots: &$crate::incremental_family_page_tracking::RootSetV1,
+            context: &mut $ContextTy<'_, M, R, E, C>,
+            work: &mut $WorkTy,
+            max_pages: usize,
+            sink: &mut W,
+        ) -> Result<$PagesTy, $crate::incremental_family_page_tracking::ValueTreeError>
+        where
+            M: $crate::incremental_family_page_tracking::MerkleNodeReader,
+            R: $crate::incremental_family_page_tracking::ValueNodeReader,
+            E: FnMut() -> Option<$crate::incremental_family_page_tracking::ValueTreeError>,
+            C: FnMut() -> bool,
+            W: $crate::incremental_family_page_tracking::ValueNodeWriter,
+        {
+            collect(roots, context, work, max_pages, Some(sink))
+        }
+    };
+}
+pub(crate) use define_value_read_family_pages_v1;
 
 #[cfg(test)]
 mod tests {
