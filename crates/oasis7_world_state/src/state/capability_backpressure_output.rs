@@ -10,10 +10,10 @@ use oasis7_agent_api::world_action::{
     ByproductClearanceQuoteV1, ByproductClearedToSinkReceiptV1, CapabilityHostTarget,
     ClearByproductToSinkRequestV1, FactoryCapabilityBackpressureViewV1, FactoryOutputBufferHeldV1,
     MAX_STRUCTURAL_FRAME_SLAG_OFFSET, MountedCapabilitySlot, OutputContainerFull,
-    OutputContainerOccupancyEntryV1, SlagSubgradeBackfillQuoteV1, SlagSubgradeBackfillReceiptV1,
-    apply_slag_offset_to_factory_spec, clearance_electricity_cost_for_units,
-    compute_bounded_slag_backfill, is_industrial_byproduct_kind, site_subgrade_sink_ledger,
-    site_waste_sink_ledger,
+    OutputContainerOccupancyEntryV1, OutputContainerSpec, SlagSubgradeBackfillQuoteV1,
+    SlagSubgradeBackfillReceiptV1, apply_slag_offset_to_factory_spec,
+    clearance_electricity_cost_for_units, compute_bounded_slag_backfill,
+    is_industrial_byproduct_kind, site_subgrade_sink_ledger, site_waste_sink_ledger,
 };
 
 use super::super::industry_transition::PreparedMaterialTransfer;
@@ -309,7 +309,8 @@ impl WorldState {
         };
         let sink_ledger = site_waste_sink_ledger(&factory.site_id);
         let available_amount = ledger_balance(self, &factory.output_ledger, kind);
-        let electricity_cost = clearance_electricity_cost_for_units(requested_amount).unwrap_or(0);
+        let electricity_cost_opt = clearance_electricity_cost_for_units(requested_amount);
+        let electricity_cost = electricity_cost_opt.unwrap_or(0);
         let mut blocking_reason = None;
 
         if !self.agents.contains_key(operator_agent_id) {
@@ -321,6 +322,10 @@ impl WorldState {
         } else if requested_amount <= 0 {
             blocking_reason = Some(format!(
                 "clearance amount must be > 0, got {requested_amount}"
+            ));
+        } else if electricity_cost_opt.is_none() {
+            blocking_reason = Some(format!(
+                "clearance electricity cost overflow for amount={requested_amount}"
             ));
         } else if let Err(err) = resolve_host_target_scope_for_write(
             self,

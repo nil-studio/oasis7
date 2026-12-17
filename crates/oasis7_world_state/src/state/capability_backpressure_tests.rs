@@ -935,4 +935,12 @@ fn distinct_slot_limit_tracks_unlisted_settled_products_and_held_release_preserv
             .len(),
         1
     );
+
+    // Near-i64::MAX byproduct clearance computes exact ceiling Electricity without overflow or zero-cost bypass.
+    state
+        .material_ledgers
+        .insert(smelter_ledger, BTreeMap::from([("slag".into(), i64::MAX)]));
+    let max_quote = state.quote_clear_byproduct_to_sink(OWNER, SMELTER_ID, "slag", i64::MAX);
+    assert!(max_quote.electricity_cost > 0);
+    assert!(!max_quote.can_execute);
 }

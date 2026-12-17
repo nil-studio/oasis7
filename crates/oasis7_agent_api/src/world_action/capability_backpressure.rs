@@ -105,9 +105,7 @@ pub fn clearance_electricity_cost_for_units(amount: i64) -> Option<i64> {
         return None;
     }
     let divisor = CLEAR_BYPRODUCT_UNITS_PER_ELECTRICITY;
-    amount
-        .checked_add(divisor - 1)
-        .map(|num| (num / divisor).max(1))
+    ((amount - 1) / divisor).checked_add(1)
 }
 
 /// First-wave mountable industrial item kinds (`§6.9.1`).
