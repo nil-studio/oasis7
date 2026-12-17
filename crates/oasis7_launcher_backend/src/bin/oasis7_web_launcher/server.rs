@@ -131,12 +131,13 @@ fn handle_connection(
     }
 
     let node_lifecycle_path = matches!(path, "/api/chain/start" | "/api/chain/stop");
-    let operator_post = node_operator && request.method == "POST";
+    let browser_mutation =
+        request.method == "POST" && request.headers.iter().any(|(name, _)| name == "origin");
     if (node_lifecycle_path && !node_operator)
-        || (operator_post
+        || (node_operator
             && (!is_loopback_peer(peer_addr)
                 || !request_host.as_deref().is_some_and(is_loopback_host)
-                || request.headers.iter().any(|(name, _)| name == "origin")))
+                || browser_mutation))
     {
         return write_json_response(
             &mut stream,
@@ -682,8 +683,9 @@ mod tests {
         }
     }
 
-    fn control_post(
+    fn control_request(
         state: &Arc<Mutex<ServiceState>>,
+        method: &str,
         path: &str,
         body: &str,
         host: &str,
@@ -700,7 +702,7 @@ mod tests {
         let (server, peer) = listener.accept().unwrap();
         write!(
             client,
-            "POST {path} HTTP/1.1\r\nHost: {host}\r\n{extra_headers}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            "{method} {path} HTTP/1.1\r\nHost: {host}\r\n{extra_headers}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
             body.len(),
         ).unwrap();
         super::handle_connection(server, Some(peer), Arc::clone(state)).unwrap();
@@ -720,7 +722,7 @@ mod tests {
             config.clone(),
         )));
         for path in ["/api/chain/start", "/api/chain/stop"] {
-            let (status, payload) = control_post(&state, path, "{", "localhost", "");
+            let (status, payload) = control_request(&state, "POST", path, "{", "localhost", "");
             assert_eq!(status, 403);
             assert_eq!(payload["error_code"], "node_operator_only");
         }
@@ -731,8 +733,9 @@ mod tests {
             "set_chain_network_tier",
         ] {
             let body = serde_json::json!({"action": action, "payload": {"tier": "mainnet"}});
-            let (status, payload) = control_post(
+            let (status, payload) = control_request(
                 &state,
+                "POST",
                 "/api/gui-agent/action",
                 &body.to_string(),
                 "localhost",
@@ -752,10 +755,11 @@ mod tests {
             ("untrusted.example", ""),
             ("localhost", "Origin: https://untrusted.example\r\n"),
         ] {
-            let (status, _) = control_post(&state, "/api/chain/stop", "", host, headers);
+            let (status, _) = control_request(&state, "POST", "/api/chain/stop", "", host, headers);
             assert_eq!(status, 403);
-            let (status, _) = control_post(
+            let (status, _) = control_request(
                 &state,
+                "POST",
                 "/api/gui-agent/action",
                 r#"{"action":"stop_chain"}"#,
                 host,
@@ -763,10 +767,16 @@ mod tests {
             );
             assert_eq!(status, 403);
         }
-        let (status, payload) = control_post(&state, "/api/chain/start", "{", "localhost", "");
+        let (status, _) = control_request(&state, "GET", "/api/state", "", "untrusted.example", "");
+        assert_eq!(status, 403);
+        let (status, _) = control_request(&state, "GET", "/api/state", "", "localhost", "");
+        assert_eq!(status, 200);
+        let (status, payload) =
+            control_request(&state, "POST", "/api/chain/start", "{", "localhost", "");
         assert_eq!(status, 400);
         assert_eq!(payload["error_code"], "invalid_request");
-        let (status, payload) = control_post(&state, "/api/chain/stop", "", "localhost", "");
+        let (status, payload) =
+            control_request(&state, "POST", "/api/chain/stop", "", "localhost", "");
         assert_eq!(status, 200);
         assert_eq!(payload["ok"], true);
     }
@@ -803,7 +813,8 @@ mod tests {
             ),
         ];
         for (path, body, status) in requests {
-            let (actual_status, payload) = control_post(&state, path, body, "localhost", "");
+            let (actual_status, payload) =
+                control_request(&state, "POST", path, body, "localhost", "");
             assert_eq!(actual_status, status);
             assert_eq!(payload["ok"], false);
             assert_eq!(payload["error_code"], "invalid_request");
