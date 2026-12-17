@@ -651,11 +651,19 @@ FEATURE_GATE_STEP = "      - name: Enforce trusted workspace Cargo Feature polic
 NATIVE_FEATURE_GATE_STEP = "      - name: Enforce trusted workspace Cargo Feature policy\n        env:\n          POLICY_SHA: ${{ needs.select.outputs.policy_sha }}\n          TESTED_SHA: ${{ needs.select.outputs.tested_sha }}\n        run: |\n          set -euo pipefail\n          [[ \"$POLICY_SHA\" =~ ^[0-9a-f]{40}$ ]]\n          [[ \"$TESTED_SHA\" =~ ^[0-9a-f]{40}$ ]]\n          git cat-file -e \"${POLICY_SHA}:scripts/cargo-dev-architecture.json\"\n          oasis7_ci_bin=\"${OASIS7_CI_BIN:-/opt/oasis7-ci/1.2.0/bin/oasis7-ci}\"\n          [[ -x \"$oasis7_ci_bin\" ]]\n          \"$oasis7_ci_bin\" check-graph --repo-root \"$GITHUB_WORKSPACE\" --check-feature-policy --architecture-rules scripts/cargo-dev-architecture.json --plan-file \"$RUNNER_TEMP/selection.json\"\n"
 
 
+NATIVE_FEATURE_GATE_STEP_RE = re.compile(
+    re.escape(NATIVE_FEATURE_GATE_STEP).replace(
+        re.escape('/opt/oasis7-ci/1.2.0/bin/oasis7-ci'),
+        r'/opt/oasis7-ci/[0-9]+\.[0-9]+\.[0-9]+/bin/oasis7-ci',
+    )
+)
+
+
 def _matched_feature_gate_step(architecture):
-    for candidate_step in (FEATURE_GATE_STEP, NATIVE_FEATURE_GATE_STEP):
-        if candidate_step in architecture:
-            return candidate_step
-    return None
+    if FEATURE_GATE_STEP in architecture:
+        return FEATURE_GATE_STEP
+    m = NATIVE_FEATURE_GATE_STEP_RE.search(architecture)
+    return m.group(0) if m else None
 
 
 def validate_trusted_feature_gate(workflow):
