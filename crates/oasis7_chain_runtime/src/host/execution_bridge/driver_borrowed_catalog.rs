@@ -122,6 +122,28 @@ impl Batch<'_> {
     }
 }
 
+/// Materialize an independently paid canonical result graph from a stable
+/// Host source. The caller retains the original through both passes. The
+/// transient wire allocation is released before ownership goes downstream.
+pub(in super::super) fn paid_result(
+    result: &oasis7_world_service::CanonicalIntentResultV1,
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    maximum: usize,
+) -> Result<
+    oasis7_proto::memory_budget::PaidValue<oasis7_world_service::CanonicalIntentResultV1>,
+    oasis7_world_service::consensus_action_payload::RuntimeIntentConversionError,
+> {
+    use oasis7_world_service::consensus_action_payload::{
+        RuntimeIntentConversionError::{Decode, Encode},
+        decode_paid_canonical_result_v1, encode_paid_canonical_result_v1,
+    };
+    let wire = encode_paid_canonical_result_v1(result, memory, work, cancelled, maximum)
+        .map_err(Encode)?;
+    decode_paid_canonical_result_v1(&wire, memory, work, cancelled, maximum).map_err(Decode)
+}
+
 fn charge(
     work: &mut CanonicalCborWorkV1,
     cancelled: &mut dyn FnMut() -> bool,
