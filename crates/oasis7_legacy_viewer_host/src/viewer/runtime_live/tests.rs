@@ -80,6 +80,7 @@ mod prompt_control_enhanced;
 #[cfg(feature = "test_tier_full")]
 #[path = "tests/prompt_control_terminal.rs"]
 mod prompt_control_terminal;
+mod prompt_control_write_intent;
 #[cfg(feature = "test_tier_full")]
 #[path = "tests/provider_continuation_drains.rs"]
 mod provider_continuation_drains;
