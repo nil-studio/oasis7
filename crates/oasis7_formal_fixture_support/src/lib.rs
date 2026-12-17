@@ -8,6 +8,7 @@ use oasis7_formal_protocol::{
     controlled_authority, incremental_execution, incremental_history, incremental_state,
     native_environment,
 };
+pub mod snapshot;
 pub mod fixtures {
     oasis7_formal_fixture_source::define_fixtures!(crate);
 }
