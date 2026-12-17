@@ -139,6 +139,14 @@ pub(super) fn apply_registered_intents(
     let [(_, RegisteredServiceIntent::CleanupV2(request))] = inputs.as_slice() else {
         unreachable!("classified Cleanup batch must be a singleton")
     };
+    apply_cleanup(world, context, expected_world, request)
+}
+fn apply_cleanup(
+    world: &mut World,
+    context: &NodeExecutionCommitContext,
+    expected_world: Option<&WorldIdentity>,
+    request: &TaskCleanupSubmitV2,
+) -> Result<super::world_service_execution::StagedResults, String> {
     request.verify_owner_signature()?;
     if expected_world != Some(&request.expected_world)
         || request.expected_world.world_id != context.world_id

@@ -1,3 +1,7 @@
+// Dark #8337. No production selection until joint admission review.
+#[allow(dead_code)]
+#[path = "driver_borrowed_catalog.rs"]
+pub(super) mod borrowed_catalog;
 use oasis7_consensus::replicated_execution_input::validated_replicated_execution_input;
 use oasis7_node::NodeExecutionCommitContext;
 use oasis7_runtime::Action as RuntimeAction;

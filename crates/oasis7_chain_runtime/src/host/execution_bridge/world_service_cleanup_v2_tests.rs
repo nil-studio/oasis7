@@ -978,3 +978,59 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
     drop(retained);
     assert_eq!(memory.used(), 0);
 }
+
+#[cfg(unix)]
+#[test]
+fn borrowed_catalog_cleanup_uses_begun_runtime_clock() {
+    use super::super::driver_replicated_input::borrowed_catalog::retain;
+    use wire::consensus_action_payload::{
+        ConsensusActionPayloadBody, encode_paid_direct_cleanup_v2,
+    };
+    let (close, _) = fixture();
+    let maximum = 16 << 20;
+    let memory = oasis7_proto::memory_budget::MemoryBudget::new(maximum, 0).unwrap();
+    let mut work = oasis7_wasm_abi::CanonicalCborWorkV1 {
+        visits_remaining: 10_000_000,
+        bytes_remaining: 1 << 28,
+        max_depth: 64,
+        max_map_keys: 4096,
+        max_key_bytes: 4096,
+    };
+    let raw =
+        encode_paid_direct_cleanup_v2(&close, &memory, &mut work, &mut || false, maximum).unwrap();
+    let commit = context(vec![
+        oasis7_node::NodeConsensusAction::from_payload(1, "transport", raw.as_slice().to_vec())
+            .unwrap(),
+    ]);
+    drop(raw);
+    let retained = retain(&commit, &memory, &mut work, &mut || false, maximum).unwrap();
+    let (_, record) = retained.records().next().unwrap();
+    let ConsensusActionPayloadBody::WorldCleanupV2 { request } = &record.envelope().body else {
+        panic!("expected cleanup")
+    };
+    let (mut world, _) = super::super::governance_authorization_tests::qualified_world_and_anchor();
+    let apply =
+        |w: &mut World| apply_cleanup(w, &commit, Some(&close.expected_world), request).err();
+    assert_eq!(
+        apply(&mut world).as_deref(),
+        Some("terminal requires begun formal committed context")
+    );
+    let tick = oasis7_runtime::RuntimeCommittedTickContext {
+        height: world.state().time + 1,
+        slot: 0,
+        epoch: 0,
+        node_block_hash: "b".repeat(64),
+        action_root: commit.action_root.clone(),
+        authority_node_id: world.tick_consensus_authority_source().into(),
+        committed_at_unix_ms: 5001,
+    };
+    world.begin_formal_execution_tick(&tick).unwrap();
+    let before = world.snapshot();
+    assert_eq!(
+        apply(&mut world).as_deref(),
+        Some("terminal owner or deadline unavailable")
+    );
+    assert_eq!(world.snapshot(), before);
+    drop(retained);
+    assert_eq!(memory.used(), 0);
+}

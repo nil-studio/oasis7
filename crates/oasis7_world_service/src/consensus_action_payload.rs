@@ -64,7 +64,8 @@ pub use strict::{
     decode_paid_canonical_result_v1, decode_paid_consensus_batch_v1,
     decode_paid_consensus_catalog_v1, decode_paid_runtime_consensus_payload_v1,
     inspect_paid_committed_routes_v1, probe_paid_committed_envelopes_v1,
-    probe_paid_consensus_batch_for_simulator_v1, retain_paid_committed_catalog_v1,
+    probe_paid_consensus_batch_for_simulator_v1, retain_borrowed_committed_catalog_v1,
+    retain_paid_committed_catalog_v1,
 };
 
 #[path = "consensus_action_payload_simulator.rs"]
