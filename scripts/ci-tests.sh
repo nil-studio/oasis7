@@ -318,8 +318,10 @@ PY_PACKAGES
         ( "${GITHUB_JOB:-}" == candidate-full-regression || "${GITHUB_JOB:-}" == full-regression ) &&
         "${tier:-}" == full-extended &&
         "$includes_runtime" == 1 &&
-        "$features" == test_tier_full,wasmtime,viewer_live_integration &&
-        "$#" == 1 && "$1" == --tests ]]; then
+        ( ( "$features" == test_tier_full,wasmtime,viewer_live_integration &&
+            "$#" == 1 && "$1" == --tests ) ||
+          ( "$features" == test_tier_required,wasmtime &&
+            "$#" == 2 && "$1" == --lib && "$2" == --bins ) ) ]]; then
     cargo_jobs=(--jobs 1)
   fi
   run_cargo test "${package_args[@]}" "${cargo_jobs[@]}" "$@" --features "$features"
