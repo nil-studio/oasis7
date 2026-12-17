@@ -1,6 +1,11 @@
 //! Explicit private import material. Neither type implements Serialize or Debug;
 //! callers must deliberately request private bytes or a public-only projection.
 use super::*;
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation};
+use oasis7_wasm_abi::{
+    CanonicalCborAllocator, CanonicalCborStreamContextV1, CanonicalCborStreamError,
+    CanonicalCborWorkV1, compare_canonical_cbor_v1, stream_canonical_cbor_v1,
+};
 use serde::{
     Deserialize, Deserializer, Serialize,
     de::{self, SeqAccess, Visitor},
@@ -64,7 +69,7 @@ struct PrefixView<'a> {
 impl PrivateHeaderPrefixV3 {
     pub(crate) fn from_entries(entries: Vec<PrivateHeaderEntryV3>) -> Result<Self, String> {
         let value = Self::validated(entries)?;
-        value.canonical_private_bytes()?;
+        value.view().encoded_size()?;
         Ok(value)
     }
 
@@ -90,7 +95,7 @@ impl PrivateHeaderPrefixV3 {
             return Err("unsupported private BFT header prefix schema".into());
         }
         let value = Self::validated(input.entries)?;
-        if value.canonical_private_bytes()? != bytes {
+        if !value.view().matches(bytes)? {
             return Err("noncanonical private BFT header prefix".into());
         }
         Ok(value)
@@ -99,12 +104,18 @@ impl PrivateHeaderPrefixV3 {
     /// Serialization entry points are deliberately labeled private.
     /// This preserves the existing offline-preview history schema byte-for-byte.
     pub(crate) fn canonical_private_bytes(&self) -> Result<Vec<u8>, String> {
-        encode_views(
-            self.entries
+        self.view().encode()
+    }
+
+    fn view(&self) -> PrefixView<'_> {
+        PrefixView {
+            schema_version: 1,
+            entries: self
+                .entries
                 .iter()
                 .map(PrivateHeaderEntryV3::view)
                 .collect(),
-        )
+        }
     }
 
     pub(super) fn canonical_private_records<'a>(
@@ -118,7 +129,11 @@ impl PrivateHeaderPrefixV3 {
             })
             .collect();
         validate_views(entries.len(), entries.iter().copied())?;
-        encode_views(entries)
+        PrefixView {
+            schema_version: 1,
+            entries,
+        }
+        .encode()
     }
 
     /// This projection has no route by which raw private actions can escape.
@@ -154,22 +169,92 @@ fn validate_views<'a>(
     Ok(())
 }
 
-fn encode_views(entries: Vec<EntryView<'_>>) -> Result<Vec<u8>, String> {
-    if entries.len() > MAX_HEIGHTS {
-        return Err("private BFT header prefix height capacity".into());
+// Per-pass scratch only. The returned archive bytes remain owned by the caller.
+struct PrefixScratch(MemoryBudget);
+
+impl CanonicalCborAllocator for PrefixScratch {
+    type Charge = MemoryReservation;
+
+    fn use_static_struct_keys(&self) -> bool {
+        true
     }
-    // Preserve the entry-only preflight. The canonical envelope has its own final check.
-    preflight_entries(&entries, PRIVATE_HEADER_PREFIX_MAX_BYTES_V3)?;
-    let view = PrefixView {
-        schema_version: 1,
-        entries,
-    };
-    let bytes = oasis7_wasm_abi::encode_canonical_cbor(&view)
-        .map_err(|_| "encode private BFT header prefix".to_string())?;
-    if bytes.len() > PRIVATE_HEADER_PREFIX_MAX_BYTES_V3 {
-        return Err("private BFT header prefix byte capacity".into());
+
+    fn reserve(&self, bytes: usize) -> Result<Self::Charge, CanonicalCborStreamError> {
+        self.0
+            .reserve(bytes, MemoryClass::Ordinary)
+            .map_err(|_| CanonicalCborStreamError::ResourceLimited("private prefix keys"))
     }
-    Ok(bytes)
+}
+
+impl PrefixScratch {
+    fn new() -> Result<Self, String> {
+        Ok(Self(MemoryBudget::new(
+            PRIVATE_HEADER_PREFIX_MAX_BYTES_V3,
+            0,
+        )?))
+    }
+
+    fn context(&self) -> CanonicalCborStreamContextV1<'_, Self, impl FnMut() -> bool> {
+        // Fixed schema with small static field names. Include ordinal replay,
+        // array counting and key discovery in addition to wire bytes.
+        let limit = PRIVATE_HEADER_PREFIX_MAX_BYTES_V3 as u64;
+        CanonicalCborStreamContextV1::new(
+            self,
+            CanonicalCborWorkV1 {
+                visits_remaining: limit * 128,
+                bytes_remaining: limit * 16,
+                max_depth: 64,
+                max_map_keys: 256,
+                max_key_bytes: 1024,
+            },
+            || false,
+        )
+    }
+}
+
+impl PrefixView<'_> {
+    fn preflight(&self) -> Result<(), String> {
+        if self.entries.len() > MAX_HEIGHTS {
+            return Err("private BFT header prefix height capacity".into());
+        }
+        preflight_entries(&self.entries, PRIVATE_HEADER_PREFIX_MAX_BYTES_V3)
+    }
+
+    fn encoded_size(&self) -> Result<usize, String> {
+        self.preflight()?;
+        let scratch = PrefixScratch::new()?;
+        let size = stream_canonical_cbor_v1(self, &mut scratch.context(), &mut std::io::sink())
+            .map_err(|error| error.to_string())?
+            .encoded_bytes;
+        if size > PRIVATE_HEADER_PREFIX_MAX_BYTES_V3 as u64 {
+            return Err("private BFT header prefix byte capacity".into());
+        }
+        Ok(size as usize)
+    }
+
+    fn matches(&self, bytes: &[u8]) -> Result<bool, String> {
+        self.preflight()?;
+        let scratch = PrefixScratch::new()?;
+        let result = compare_canonical_cbor_v1(self, bytes, &mut scratch.context());
+        result.map_err(|error| error.to_string())
+    }
+
+    fn encode(&self) -> Result<Vec<u8>, String> {
+        let size = self.encoded_size()?;
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(size)
+            .map_err(|_| "private BFT header prefix allocation")?;
+        bytes.resize(size, 0);
+        let scratch = PrefixScratch::new()?;
+        let mut output = bytes.as_mut_slice();
+        stream_canonical_cbor_v1(self, &mut scratch.context(), &mut output)
+            .map_err(|error| error.to_string())?;
+        if !output.is_empty() {
+            return Err("private BFT header prefix size changed".into());
+        }
+        Ok(bytes)
+    }
 }
 
 fn preflight_entries(entries: &[EntryView<'_>], mut remaining: usize) -> Result<(), String> {
@@ -193,6 +278,18 @@ impl PrivateHeaderPrefixV3 {
             .iter()
             .map(PrivateHeaderEntryV3::view)
             .collect();
+        let view = self.view();
+        let mut original = oasis7_wasm_abi::encode_canonical_cbor(&view).unwrap();
+        assert_eq!(view.encode().unwrap(), original);
+        assert!(view.matches(&original).unwrap());
+        original.push(0);
+        assert!(!view.matches(&original).unwrap());
+        let scratch = PrefixScratch(MemoryBudget::new(1, 0).unwrap());
+        assert!(matches!(
+            stream_canonical_cbor_v1(&view, &mut scratch.context(), &mut std::io::sink()),
+            Err(CanonicalCborStreamError::ResourceLimited(_))
+        ));
+        assert_eq!(scratch.0.used(), 0);
         let exact: usize = views
             .iter()
             .map(|entry| serde_cbor::to_vec(entry).unwrap().len())
