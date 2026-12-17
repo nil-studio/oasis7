@@ -287,6 +287,43 @@ pub fn resolve_ordinary_execution_contract(
     {
         return Err("invalid or unsupported ordinary_execution_contract".to_string());
     }
+    if let Some(hdp_val) = raw.get("host_docker_partitions") {
+        let arr = hdp_val
+            .as_array()
+            .ok_or("invalid or unsupported ordinary_execution_contract")?;
+        let mut seen = BTreeSet::new();
+        for item in arr {
+            let Some(s) = item.as_str() else {
+                return Err("invalid or unsupported ordinary_execution_contract".to_string());
+            };
+            if s.is_empty() || !seen.insert(s) {
+                return Err("invalid or unsupported ordinary_execution_contract".to_string());
+            }
+        }
+    }
+    if let Some(dfd_val) = raw.get("deferred_host_docker_wasm_fixtures") {
+        let arr = dfd_val
+            .as_array()
+            .ok_or("invalid or unsupported ordinary_execution_contract")?;
+        let req_fx: BTreeSet<&str> = raw["required_host_docker_wasm_fixtures"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(JsonValue::as_str)
+            .collect();
+        let mut seen = BTreeSet::new();
+        for item in arr {
+            let Some(fx) = item.as_str() else {
+                return Err("invalid or unsupported ordinary_execution_contract".to_string());
+            };
+            if !matches!(fx, "builtin_test_modules" | "provider_preview_wasm")
+                || !seen.insert(fx)
+                || !req_fx.contains(fx)
+            {
+                return Err("invalid or unsupported ordinary_execution_contract".to_string());
+            }
+        }
+    }
     let deferred = raw
         .get("deferred_cases")
         .and_then(JsonValue::as_object)
@@ -331,10 +368,10 @@ pub fn resolve_ordinary_execution_contract(
                 .to_string(),
         );
     }
-    if let Some(top_wasm) = plan
-        .get(&policy.required_wasm_packages_key)
-        .and_then(JsonValue::as_array)
-    {
+    if let Some(top_wasm_val) = plan.get(&policy.required_wasm_packages_key) {
+        let top_wasm = top_wasm_val.as_array().ok_or(
+            "ordinary_execution_contract.required_wasm_packages conflicts with top-level field",
+        )?;
         let mut a: Vec<&str> = top_wasm.iter().filter_map(JsonValue::as_str).collect();
         let mut b: Vec<&str> = raw["required_wasm_packages"]
             .as_array()

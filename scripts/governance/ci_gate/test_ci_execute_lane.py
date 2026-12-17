@@ -187,6 +187,23 @@ class ExecuteLaneParityTests(unittest.TestCase):
             )
             self.assertEqual(res.returncode, 1)
             self.assertIn("invalid deferred ordinary Formal inventory", res.stderr)
+            bad_deferred_fx = dict(complete_plan, execution_profile="pr-fast", scope="targeted",
+                                   groups=["oasis7_required"], formal_suites=[], formal_shards=[],
+                                   formal_deferred_ordinary_cases={},
+                                   ordinary_execution_contract=dict(complete_plan["ordinary_execution_contract"],
+                                       deferred_cases={}, deferred_host_docker_wasm_fixtures=["builtin_test_modules"]))
+            with self.assertRaisesRegex(ValueError, "invalid or unsupported ordinary_execution_contract"):
+                self.artifacts_mod.fast_plan(bad_deferred_fx)
+            fx_path = Path(td) / "bad-fx.json"
+            fx_path.write_text(json.dumps(bad_deferred_fx), encoding="utf-8")
+            fx_res = subprocess.run(
+                [str(self.bin), "execute-lane", "required-args", "--phase", "partition", "--ordinary-partition", "all",
+                 "--config", str(self.scope_path), "--lane-policy", str(pol_path), "--repo-root", str(REPO_ROOT),
+                 "--plan-file", str(fx_path), "--json"],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(fx_res.returncode, 1)
+            self.assertIn("invalid or unsupported ordinary_execution_contract", fx_res.stderr)
 
 
 if __name__ == "__main__":
