@@ -222,6 +222,28 @@ fn admit(world: &mut World, id: &WorldIdentity, height: u64, req: TaskIntent) {
         ));
         assert_eq!(seen, polls);
         assert_eq!(memory.used(), before);
+        let (resident, overlap) = super::super::super::world_service_resident::resident_copies(
+            world,
+            1,
+            &mut allowance(),
+            &mut || false,
+        )
+        .unwrap();
+        if !world
+            .capability_revocation_state()
+            .world_service_results
+            .is_empty()
+        {
+            assert!(resident > 0 && overlap > resident);
+            let retry = staged
+                .paid_terminal_copy(memory, &mut allowance(), &mut || false, maximum)
+                .unwrap();
+            let mut short = allowance();
+            short.bytes_remaining = 0;
+            let denied = retry.publish(world.clone(), memory, &mut short, &mut || false, maximum);
+            assert!(matches!(denied,Err(e) if e=="resident projection bytes"));
+            assert_eq!(memory.used(), before);
+        }
         let mut remaining = allowance();
         let paid = staged
             .paid_terminal_copy(memory, &mut remaining, &mut || false, maximum)
@@ -237,7 +259,7 @@ fn admit(world: &mut World, id: &WorldIdentity, height: u64, req: TaskIntent) {
             .unwrap();
         finalize_intents(world, staged).unwrap();
         assert!(publication.matches(world));
-        assert!(publication.reserved_bytes() > 0);
+        assert!(publication.reserved_bytes() > resident);
         assert_eq!(memory.used(), held + publication.reserved_bytes());
         drop(publication);
         assert_eq!(memory.used(), held);
