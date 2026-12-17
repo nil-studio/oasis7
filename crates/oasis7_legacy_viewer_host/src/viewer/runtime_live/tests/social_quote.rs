@@ -179,14 +179,15 @@ fn signed_revoke_social_fact_quote_request(
 }
 
 #[test]
-fn runtime_adjudicate_social_fact_quote_requires_auth_proof() {
+fn runtime_social_quote_handlers_require_auth_proof() {
     let _guard = lock_test_llm_env();
     let mut server = ViewerRuntimeLiveServer::new(
         ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
             .with_decision_mode(ViewerLiveDecisionMode::Llm),
     )
     .expect("runtime server");
-    let error = server
+
+    let adjudicate_err = server
         .handle_adjudicate_social_fact_quote(crate::viewer::AdjudicateSocialFactQuoteRequest {
             fact_id: 78,
             decision: crate::viewer::SocialAdjudicationDecision::Confirm,
@@ -196,10 +197,45 @@ fn runtime_adjudicate_social_fact_quote_requires_auth_proof() {
             auth: None,
         })
         .expect_err("unsigned adjudication quote must fail");
-    assert_eq!(error.code, "auth_proof_required");
+    assert_eq!(adjudicate_err.code, "auth_proof_required");
     assert_eq!(
-        error.action_id.as_deref(),
+        adjudicate_err.action_id.as_deref(),
         Some("quote_adjudicate_social_fact")
+    );
+
+    let declare_err = server
+        .handle_declare_social_edge_quote(crate::viewer::DeclareSocialEdgeQuoteRequest {
+            schema_id: "social.relation.v1".to_string(),
+            relation_kind: "trust".to_string(),
+            from_agent_id: "agent-a".to_string(),
+            to_agent_id: "agent-b".to_string(),
+            weight_bps: 2_000,
+            backing_fact_ids: vec![77],
+            ttl_ticks: Some(12),
+            player_id: "player-social-quote".to_string(),
+            public_key: None,
+            auth: None,
+        })
+        .expect_err("unsigned declare social edge quote must fail");
+    assert_eq!(declare_err.code, "auth_proof_required");
+    assert_eq!(
+        declare_err.action_id.as_deref(),
+        Some("quote_declare_social_edge")
+    );
+
+    let revoke_err = server
+        .handle_revoke_social_fact_quote(crate::viewer::RevokeSocialFactQuoteRequest {
+            fact_id: 88,
+            reason: "withdraw obsolete delivery evidence".to_string(),
+            player_id: "player-revoke-social-fact-quote".to_string(),
+            public_key: None,
+            auth: None,
+        })
+        .expect_err("unsigned revoke social fact quote must fail");
+    assert_eq!(revoke_err.code, "auth_proof_required");
+    assert_eq!(
+        revoke_err.action_id.as_deref(),
+        Some("quote_revoke_social_fact")
     );
 }
 
@@ -370,33 +406,6 @@ fn signed_publish_social_fact_quote_request(
         .expect("sign publish social fact quote auth"),
     );
     request
-}
-
-#[test]
-fn runtime_declare_social_edge_quote_requires_auth_proof() {
-    let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
-    let err = server
-        .handle_declare_social_edge_quote(crate::viewer::DeclareSocialEdgeQuoteRequest {
-            schema_id: "social.relation.v1".to_string(),
-            relation_kind: "trust".to_string(),
-            from_agent_id: "agent-a".to_string(),
-            to_agent_id: "agent-b".to_string(),
-            weight_bps: 2_000,
-            backing_fact_ids: vec![77],
-            ttl_ticks: Some(12),
-            player_id: "player-social-quote".to_string(),
-            public_key: None,
-            auth: None,
-        })
-        .expect_err("unsigned declare social edge quote must fail");
-
-    assert_eq!(err.code, "auth_proof_required");
-    assert_eq!(err.action_id.as_deref(), Some("quote_declare_social_edge"));
 }
 
 #[test]
@@ -585,28 +594,6 @@ fn runtime_publish_social_fact_quote_rejects_missing_runtime_evidence_without_mu
             .contains("social evidence event missing: 999999")
     );
     assert_eq!(server.world.state(), &state_before);
-}
-
-#[test]
-fn runtime_revoke_social_fact_quote_requires_auth_proof() {
-    let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
-    let err = server
-        .handle_revoke_social_fact_quote(crate::viewer::RevokeSocialFactQuoteRequest {
-            fact_id: 88,
-            reason: "withdraw obsolete delivery evidence".to_string(),
-            player_id: "player-revoke-social-fact-quote".to_string(),
-            public_key: None,
-            auth: None,
-        })
-        .expect_err("unsigned revoke social fact quote must fail");
-
-    assert_eq!(err.code, "auth_proof_required");
-    assert_eq!(err.action_id.as_deref(), Some("quote_revoke_social_fact"));
 }
 
 #[test]
