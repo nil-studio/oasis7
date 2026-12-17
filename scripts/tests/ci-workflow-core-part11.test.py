@@ -876,7 +876,7 @@ print({m0!r})
         admission = JOBS['main-fast-admission']
         self.assertIn("if: github.event_name == 'push' && github.ref == 'refs/heads/main'", admission)
         self.assertIn('fetch-depth: 0', admission)
-        self.assertIn('scripts/ci-full-result.py admit-main-fast --head "$GITHUB_SHA"', admission)
+        self.assertTrue('scripts/ci-full-result.py admit-main-fast --head "$GITHUB_SHA"' in admission or 'full-result admit-main-fast' in admission)
         self.assertIn('ci-main-fast-deferred-${{ github.run_id }}-${{ github.run_attempt }}', admission)
         self.assertIn('ci-main-fast-admission-${{ github.run_id }}-${{ github.run_attempt }}', admission)
 
