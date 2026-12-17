@@ -90,6 +90,8 @@ python3 "$CI_AUTHORITY/plan-rust-required-scope.py" \
 
 可信 `fast_test_inventory_version=1` 启用时，native 构建与 strict Clippy 共同消费 `ordinary_fast_targets`。最低 case 必须存在且非 ignored，但目标内所有非 ignored 用例都执行；便携 WASM 范围保持。`required-args --phase native-commands` 输出实际命令列表。完整 profile 保留原库存，并以 `ordinary_full_fast_targets` 追加快速目标的精确无默认 feature 组合；不同 feature 的同名 harness 独立打包和执行。
 
+受信 `ci-required-scope.json` 中的 `independent_bin_runtime_callers` 规则覆盖从 Cargo 包之外直接调用运行时的脚本。该规则在 Rust 规划请求中携带受信的 ordinary native 和 WASM 包清单，由既有包能力配置保留 Host Docker 测试与夹具。仅改脚本和同时改 Rust 的情况都保留这份覆盖，无关路径仍按原定向规则选择。
+
 本地入口（增量物理 fixture 适用于 native Unix，canonical PR runner 为 Linux）：
 
 ```bash
