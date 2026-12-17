@@ -272,10 +272,10 @@ pub fn evaluate_bounded_library_state(
         let unit = (unit_profile, hash16.to_string());
         if parent_leaf == "build" {
             builds.insert(name.clone());
-        } else if fingerprints.contains_key(&unit) {
-            return Err(format!("ambiguous bounded Cargo unit hash: {name}"));
+        } else if let std::collections::btree_map::Entry::Vacant(e) = fingerprints.entry(unit) {
+            e.insert(name.clone());
         } else {
-            fingerprints.insert(unit, name.clone());
+            return Err(format!("ambiguous bounded Cargo unit hash: {name}"));
         }
     }
 
