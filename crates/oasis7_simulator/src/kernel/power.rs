@@ -439,8 +439,9 @@ impl WorldKernel {
         batches: i64,
         finished_product_id: &str,
         finished_product_units: i64,
-    ) -> Result<Option<(&'static str, i64)>, super::super::types::RejectReason> {
-        use super::super::types::{RejectReason, ResourceOwner};
+    ) -> Result<Option<(&'static str, i64)>, crate::RejectReason> {
+        use super::super::types::ResourceOwner;
+        use crate::RejectReason;
         let deposit_debit = if let Some((deposit_kind, per_batch)) = deposit_input {
             let required = per_batch
                 .checked_mul(batches)
@@ -482,13 +483,15 @@ impl WorldKernel {
         batches: i64,
         finished_product_id: &str,
         finished_product_units: i64,
-    ) -> Result<(), super::super::persistence::PersistError> {
-        use super::super::persistence::PersistError;
+    ) -> Result<(), super::super::persist_error::PersistError> {
+        use super::super::persist_error::PersistError;
         use super::super::types::ResourceOwner;
-        if let Some((deposit_kind, deposit_per_batch)) = self
-            .recipe_plan(recipe_id)
-            .and_then(|plan| plan.deposit_material_input)
-        {
+        if let Some((deposit_kind, deposit_per_batch)) = match recipe_id {
+            "recipe.miner.extract_iron_ore" => Some(("fragment_iron_vein", 4_i64)),
+            "recipe.miner.extract_copper_ore" => Some(("fragment_copper_vein", 3_i64)),
+            "recipe.miner.extract_carbon_fuel" => Some(("fragment_carbon_vein", 3_i64)),
+            _ => None,
+        } {
             let Some(required_deposit) = deposit_per_batch.checked_mul(batches) else {
                 return Err(PersistError::ReplayConflict {
                     message: format!("deposit requirement overflow during replay: {recipe_id}"),
