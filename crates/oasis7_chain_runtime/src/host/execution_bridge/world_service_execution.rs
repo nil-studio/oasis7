@@ -80,6 +80,7 @@ impl StagedResults {
         for original in &self.results {
             target.append_paid(original, memory, work, cancelled, maximum)?;
         }
+        super::paid_batch_tests::validate_paid_results(&target.results, memory, work, cancelled)?;
         if cancelled() {
             return Err("cancelled terminal result batch");
         }
@@ -179,6 +180,7 @@ impl StagedResults {
             }
             target.append_paid(result, memory, work, cancelled, maximum)?;
         }
+        super::paid_batch_tests::validate_paid_results(&target.results, memory, work, cancelled)?;
         if cancelled() {
             return Err("cancelled journal batch".into());
         }
