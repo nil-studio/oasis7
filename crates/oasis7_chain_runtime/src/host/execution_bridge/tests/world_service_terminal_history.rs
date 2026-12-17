@@ -170,7 +170,61 @@ fn admit(world: &mut World, id: &WorldIdentity, height: u64, req: TaskIntent) {
         let staged = apply_checked_batch(world, id, checked, pair(), memory).unwrap();
         assert_eq!(staged.len(), 1);
         assert_eq!(memory.used(), held + slots);
-        finalize_intents(world, staged).unwrap();
+        // Only the destination graph crosses finalization. Refusal and late
+        // cancellation must leave the source and its checked catalog intact.
+        let before = memory.used();
+        let maximum = 16 << 20;
+        assert!(matches!(
+            staged.paid_terminal_copy(&other, &mut allowance(), &mut || false, maximum),
+            Err("foreign terminal result pool")
+        ));
+        let pressure = memory
+            .reserve(maximum - before - slots / 2, MemoryClass::Ordinary)
+            .unwrap();
+        assert!(matches!(
+            staged.paid_terminal_copy(memory, &mut allowance(), &mut || false, maximum),
+            Err("terminal result conversion")
+        ));
+        drop(pressure);
+        assert_eq!(memory.used(), before);
+        let mut polls = 0;
+        let mut work = allowance();
+        let probe = staged
+            .paid_terminal_copy(
+                memory,
+                &mut work,
+                &mut || {
+                    polls += 1;
+                    false
+                },
+                maximum,
+            )
+            .unwrap();
+        assert!(probe.reserved_bytes() > slots / 2);
+        assert_eq!(memory.used(), before + probe.reserved_bytes());
+        drop(probe);
+        let mut seen = 0;
+        assert!(matches!(
+            staged.paid_terminal_copy(
+                memory,
+                &mut allowance(),
+                &mut || {
+                    seen += 1;
+                    seen == polls
+                },
+                maximum
+            ),
+            Err("cancelled terminal result batch")
+        ));
+        assert_eq!(seen, polls);
+        assert_eq!(memory.used(), before);
+        let paid = staged
+            .paid_terminal_copy(memory, &mut allowance(), &mut || false, maximum)
+            .unwrap();
+        drop(staged);
+        assert_eq!(memory.used(), held + paid.reserved_bytes());
+        finalize_intents(world, paid).unwrap();
+        assert_eq!(memory.used(), held);
     });
 }
 

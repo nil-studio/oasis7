@@ -10,9 +10,9 @@ pub(super) struct StagedResults {
     results: Vec<CanonicalIntentResultV1>,
     runtime_action_ids: Vec<Option<u64>>,
     // Last field drops after both vectors, including early finalization errors.
-    // Covers the contiguous slots only, not child allocations or World state.
+    // Initially slots only. Paid terminal copies merge decoded graph fees here.
     #[cfg(test)]
-    _slots: Option<oasis7_proto::memory_budget::MemoryReservation>,
+    _reservation: Option<oasis7_proto::memory_budget::MemoryReservation>,
 }
 
 impl StagedResults {
@@ -41,13 +41,66 @@ impl StagedResults {
         Ok(Self {
             results: slots(count)?,
             runtime_action_ids: slots(count)?,
-            _slots: Some(fee),
+            _reservation: Some(fee),
         })
     }
 
     #[cfg(test)]
     pub(super) fn len(&self) -> usize {
         self.results.len()
+    }
+
+    // Qualification only. Preserve the source for retry until every result
+    // owns its decoded graph. Journal-backed receipts still need mutation
+    // during finalization and cannot enter this immutable handoff.
+    #[cfg(test)]
+    pub(super) fn paid_terminal_copy(
+        &self,
+        memory: &oasis7_proto::memory_budget::MemoryBudget,
+        work: &mut oasis7_wasm_abi::CanonicalCborWorkV1,
+        cancelled: &mut dyn FnMut() -> bool,
+        maximum: usize,
+    ) -> Result<Self, &'static str> {
+        if !self
+            ._reservation
+            .as_ref()
+            .is_some_and(|fee| fee.uses_budget(memory))
+        {
+            return Err("foreign terminal result pool");
+        }
+        if self.results.len() != self.runtime_action_ids.len()
+            || self.runtime_action_ids.iter().any(Option::is_some)
+        {
+            return Err("unfinished service results");
+        }
+        if cancelled() {
+            return Err("cancelled terminal result batch");
+        }
+        let mut target = Self::reserved(self.len(), memory).map_err(|_| "terminal result slots")?;
+        let fee = target._reservation.as_mut().expect("reserved staging");
+        for original in &self.results {
+            let decoded = super::driver_replicated_input::borrowed_catalog::paid_result(
+                original, memory, work, cancelled, maximum,
+            )
+            .map_err(|_| "terminal result conversion")?;
+            if decoded.value() != original {
+                return Err("terminal result changed");
+            }
+            decoded.append_into_preallocated_vec(&mut target.results, fee)?;
+            target.runtime_action_ids.push(None);
+        }
+        if cancelled() {
+            return Err("cancelled terminal result batch");
+        }
+        Ok(target)
+    }
+
+    #[cfg(test)]
+    pub(super) fn reserved_bytes(&self) -> usize {
+        self._reservation
+            .as_ref()
+            .expect("reserved staging")
+            .bytes()
     }
 
     fn push(&mut self, result: CanonicalIntentResultV1, runtime_action_id: Option<u64>) {
