@@ -453,7 +453,7 @@ fn output_container_backpressure_blocks_before_sink_and_dual_clearance_is_conser
 {
     let mut state = fixture_world_state();
     let smelter_ledger = MaterialLedgerId::site(SITE_SMELTER);
-    let assembler_ledger = MaterialLedgerId::site(SITE_ASSEMBLER);
+    let owner_ledger = MaterialLedgerId::agent(OWNER);
 
     // Seed raw ores (4 distinct feedstocks!) plus 10 settled slag on site-smelter,
     // and structural_frame = 7 on site-assembler.
@@ -469,7 +469,7 @@ fn output_container_backpressure_blocks_before_sink_and_dual_clearance_is_conser
         ]),
     );
     state.material_ledgers.insert(
-        assembler_ledger.clone(),
+        owner_ledger.clone(),
         BTreeMap::from([
             ("structural_frame".into(), 7),
             ("iron_ingot".into(), 10),
@@ -568,7 +568,7 @@ fn output_container_backpressure_blocks_before_sink_and_dual_clearance_is_conser
     let backfill_req = BackfillSlagSubgradeRequestV1 {
         request_id: "req-backfill-assembler-1".into(),
         slag_ledger: smelter_ledger.clone(),
-        consume_ledger: assembler_ledger.clone(),
+        consume_ledger: owner_ledger.clone(),
         target: BackfillTargetV1::BuildFactory {
             site_id: SITE_ASSEMBLER.into(),
             spec: sample_factory_spec("factory.assembler.mk1.second", "assembler", 8),

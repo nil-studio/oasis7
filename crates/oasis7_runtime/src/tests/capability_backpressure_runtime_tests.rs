@@ -24,8 +24,8 @@ const LOC_REMOTE: &str = "loc-remote";
 const SITE_SMELTER: &str = "site-smelter";
 const SITE_ASSEMBLER: &str = "site-assembler";
 const SITE_REMOTE: &str = "site-remote";
-const SMELTER_ID: &str = "factory.smelter.mk1";
-const ASSEMBLER_ID: &str = "factory.assembler.mk1";
+const SMELTER_ID: &str = "factory.smelter.cap1";
+const ASSEMBLER_ID: &str = "factory.assembler.cap1";
 
 fn factory_spec(factory_id: &str, tag: &str, structural_frame: i64) -> FactoryModuleSpec {
     FactoryModuleSpec {
@@ -283,7 +283,7 @@ fn unmounted_inventory_grants_zero_bonus_until_commissioned_and_drone_wears_out_
 
     // Schedule 2 concurrent gear jobs before mounting ModuleRack -> 2nd job rejected as FactoryBusy(slots=1).
     let mut slow_gear_plan = builtin_recipe_plan("recipe.assembler.gear", 1).expect("gear plan");
-    slow_gear_plan.duration_ticks = 4;
+    slow_gear_plan.duration_ticks = 5;
     for _ in 0..2 {
         world.submit_action(Action::ScheduleRecipe {
             requester_agent_id: OPERATOR.into(),
