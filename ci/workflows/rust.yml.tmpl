@@ -323,8 +323,8 @@ jobs:
           else
             run_authority_py "$authority/plan-rust-required-scope.py" "${args[@]}"
             oasis7_ci_prebuilt_bin=""
-            if [[ -x /opt/oasis7-ci/1.2.0/bin/oasis7-ci ]]; then
-              oasis7_ci_prebuilt_bin="/opt/oasis7-ci/1.2.0/bin/oasis7-ci"
+            if [[ -x /opt/oasis7-ci/1.3.0/bin/oasis7-ci ]]; then
+              oasis7_ci_prebuilt_bin="/opt/oasis7-ci/1.3.0/bin/oasis7-ci"
             elif [[ -x /opt/oasis7-ci/1.1.1/bin/oasis7-ci ]]; then
               oasis7_ci_prebuilt_bin="/opt/oasis7-ci/1.1.1/bin/oasis7-ci"
             elif [[ -x /opt/oasis7-ci/1.1.0/bin/oasis7-ci ]]; then
@@ -992,7 +992,7 @@ jobs:
           TESTED_SHA: ${{ steps.select.outputs.tested_sha }}
         run: |
           set -euo pipefail
-          image_source=f7929882d87c20e598fd808ef89472803cb6e3b0
+          image_source=38969bea559bafa8e247ff2014f6bf572b98b574
           compatible=false
           if [[ "$TESTED_SHA" =~ ^[0-9a-f]{40}$ ]] &&
              git cat-file -e "${image_source}^{commit}" 2>/dev/null &&
@@ -1796,7 +1796,7 @@ jobs:
           [[ "$POLICY_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ "$TESTED_SHA" =~ ^[0-9a-f]{40}$ ]]
           git cat-file -e "${POLICY_SHA}:scripts/cargo-dev-architecture.json"
-          oasis7_ci_bin="${OASIS7_CI_BIN:-/opt/oasis7-ci/1.2.0/bin/oasis7-ci}"
+          oasis7_ci_bin="${OASIS7_CI_BIN:-/opt/oasis7-ci/1.3.0/bin/oasis7-ci}"
           [[ -x "$oasis7_ci_bin" ]]
           "$oasis7_ci_bin" check-graph --repo-root "$GITHUB_WORKSPACE" --check-feature-policy --architecture-rules scripts/cargo-dev-architecture.json --plan-file "$RUNNER_TEMP/selection.json"
       - name: Enforce trusted oasis7-ci workspace graph and obligation reconcile
@@ -1874,8 +1874,8 @@ jobs:
             )"
             if [[ "$reconcile_active" == "true" ]]; then
               trusted_bin=""
-              if [[ -f /opt/oasis7-ci/1.2.0/bin/oasis7-ci ]]; then
-                trusted_bin="/opt/oasis7-ci/1.2.0/bin/oasis7-ci"
+              if [[ -f /opt/oasis7-ci/1.3.0/bin/oasis7-ci ]]; then
+                trusted_bin="/opt/oasis7-ci/1.3.0/bin/oasis7-ci"
               elif [[ -f /opt/oasis7-ci/1.1.1/bin/oasis7-ci ]]; then
                 trusted_bin="/opt/oasis7-ci/1.1.1/bin/oasis7-ci"
               elif [[ -f /opt/oasis7-ci/1.1.0/bin/oasis7-ci ]]; then
@@ -1914,7 +1914,7 @@ jobs:
           if [[ ! -s "$supplement" ]]; then
             echo '{"schema_version":1}' >"$supplement"
           fi
-          oasis7_ci_bin="${OASIS7_CI_BIN:-/opt/oasis7-ci/1.2.0/bin/oasis7-ci}"
+          oasis7_ci_bin="${OASIS7_CI_BIN:-/opt/oasis7-ci/1.3.0/bin/oasis7-ci}"
           [[ -x "$oasis7_ci_bin" ]]
           env -u RUSTC_WRAPPER cargo fetch --locked
           if "$oasis7_ci_bin" check-graph --architecture-rules scripts/cargo-dev-architecture.json --architecture-supplement "$supplement" --plan-file "$RUNNER_TEMP/selection.json" --json >"$report"; then
@@ -5317,7 +5317,7 @@ jobs:
           needs_file="$(mktemp "$RUNNER_TEMP/gate-needs.XXXXXX")"
           trap 'rm -f -- "$needs_file"' EXIT
           printf '%s' "$NEEDS" >"$needs_file"
-          oasis7_ci_bin="${OASIS7_CI_BIN:-/opt/oasis7-ci/1.2.0/bin/oasis7-ci}"
+          oasis7_ci_bin="${OASIS7_CI_BIN:-/opt/oasis7-ci/1.3.0/bin/oasis7-ci}"
           if [[ -x "$oasis7_ci_bin" && -f "$RUNNER_TEMP/ci-authority/gate_policy.json" ]]; then
             "$oasis7_ci_bin" verify-gate \
               --plan-file "$RUNNER_TEMP/selection.json" \
