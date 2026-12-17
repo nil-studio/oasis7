@@ -463,7 +463,9 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
         Some(origin)
     );
     let maximum = 16 << 20;
-    let pool = oasis7_proto::memory_budget::MemoryBudget::new(maximum, 0).unwrap();
+    // Separate fixture headroom for five concurrent JSON copies. Keep the codec limit unchanged.
+    let publication_limit = 64 << 20;
+    let pool = oasis7_proto::memory_budget::MemoryBudget::new(publication_limit, 0).unwrap();
     let allowance = || oasis7_wasm_abi::CanonicalCborWorkV1 {
         visits_remaining: 100_000_000,
         bytes_remaining: 1 << 30,
@@ -545,7 +547,7 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
         * (std::mem::size_of::<CanonicalIntentResultV1>() + std::mem::size_of::<Option<u64>>());
     let pressure = pool
         .reserve(
-            maximum - slots,
+            publication_limit - slots,
             oasis7_proto::memory_budget::MemoryClass::Ordinary,
         )
         .unwrap();
@@ -577,12 +579,12 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
     let live = pool.used();
     let pressure = pool
         .reserve(
-            maximum - live,
+            publication_limit - live,
             oasis7_proto::memory_budget::MemoryClass::Ordinary,
         )
         .unwrap();
     assert!(
-        matches!(probe.publish(world.clone(),&pool,&mut allowance(),&mut ||false,maximum),Err(e) if e=="projection memory")
+        matches!(probe.publish(world.clone(),&pool,&mut allowance(),&mut ||false,publication_limit),Err(e) if e=="projection memory")
     );
     drop(pressure);
     assert_eq!(pool.used(), 0);
@@ -590,20 +592,41 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
         .paid_journal_copy(&world, &pool, &mut allowance(), &mut || false, maximum)
         .unwrap();
     let source = pool.used();
-    let mut admitted = false;
+    let mut peak = 0;
+    let mut retained = 0;
     // Observe the destination fee, then cancel after the staging fee drops.
     let late = retry.publish(
         world.clone(),
         &pool,
         &mut allowance(),
         &mut || {
-            let stop = admitted;
-            admitted |= pool.used() > source;
-            stop
+            if peak != 0 {
+                retained = pool.used();
+                return true;
+            }
+            if pool.used() > source {
+                peak = pool.used() - source;
+            }
+            false
         },
-        maximum,
+        publication_limit,
     );
     assert!(matches!(late, Err(e) if e=="cancelled projection"));
+    assert_eq!(pool.used(), 0);
+    assert!(peak > retained && retained > 0);
+    let short = staged
+        .paid_journal_copy(&world, &pool, &mut allowance(), &mut || false, maximum)
+        .unwrap();
+    let pressure = pool
+        .reserve(
+            publication_limit - pool.used() - peak + 1,
+            oasis7_proto::memory_budget::MemoryClass::Ordinary,
+        )
+        .unwrap();
+    let refused = short.publish(world.clone(), &pool, &mut allowance(), &mut || false, peak);
+    assert!(matches!(refused,Err(e) if e=="projection memory"));
+    assert_eq!(pool.used(), pressure.bytes());
+    drop(pressure);
     assert_eq!(pool.used(), 0);
     // Interrupt the final codec checkpoint, then the completed batch.
     for stop in [polls - 1, polls] {
@@ -630,11 +653,11 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
         .paid_journal_copy(&world, &pool, &mut remaining, &mut || false, maximum)
         .unwrap();
     let publication = paid
-        .publish(world.clone(), &pool, &mut remaining, &mut || false, maximum)
+        .publish(world.clone(), &pool, &mut remaining, &mut || false, peak)
         .unwrap();
     super::super::world_service_execution::finalize_intents(&mut world, staged).unwrap();
     assert!(publication.matches(&world));
-    assert!(publication.reserved_bytes() > 0);
+    assert_eq!(publication.reserved_bytes(), retained);
     assert_eq!(pool.used(), publication.reserved_bytes());
     drop(publication);
     assert_eq!(pool.used(), 0);
