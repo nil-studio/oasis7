@@ -504,8 +504,8 @@ mod tests {
             let WorldServicePayloadV1::Cognition(signed) = &mut request.signed_payload else {
                 panic!("expected cognition")
             };
-            signed.request.response_artifact.agent_turn_id.push('x');
             if resign {
+                signed.request.response_artifact.agent_turn_id.push('x');
                 // Valid signature and artifact digest, but mismatched request binding.
                 signed.request.response_artifact.refresh_artifact_digest();
                 *signed = oasis7_client_api::world_service::sign_read_request(
@@ -514,6 +514,8 @@ mod tests {
                     &"07".repeat(32),
                 )
                 .unwrap();
+            } else {
+                signed.signature_hex = "00".repeat(64);
             }
             let raw = original(&pool, request);
             assert!(matches!(
