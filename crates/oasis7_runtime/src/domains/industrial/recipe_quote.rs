@@ -9,9 +9,10 @@ use oasis7_agent_api::world_quote::{
     BuiltinRecipePacingParams, builtin_paced_recipe_plan, canonical_recipe_preset_batches,
     evaluate_factory_durability_step, resolve_recipe_batch_preset_specs,
 };
-use oasis7_world_state::state::industry_transition::batch_durability::{
-    evaluate_world_downstream_affordability, resolve_world_liquidity_preset_pacing_params,
-    resolve_world_recipe_pacing_params,
+pub use oasis7_world_state::state::industry_transition::batch_durability::{
+    build_world_paced_builtin_recipe_plan, build_world_preset_builtin_recipe_plan,
+    evaluate_world_downstream_affordability, evaluate_world_factory_durability_for_recipe,
+    resolve_world_liquidity_preset_pacing_params, resolve_world_recipe_pacing_params,
 };
 
 pub use oasis7_agent_api::world_quote::{
@@ -143,7 +144,7 @@ impl World {
                         )?;
                         let rejection = domain_outcome.0.or_else(|| {
                             Some(RejectReason::RuleDenied {
-                                notes: vec![format!("delegation denied: {err}")],
+                                notes: vec![format!("delegation denied: {err:?}")],
                             })
                         });
                         let downstream_affordability =

@@ -37,7 +37,10 @@ pub use industrial::{
     BatchPreset, BuiltinFactoryStartPreview, BuiltinRecipeDownstreamAffordability,
     BuiltinRecipePresetOptionQuote, BuiltinRecipeStartPreview, FactoryDurabilityStepEvaluation,
     FactoryDurabilityTier, NativeBuiltinFactoryQuote, NativeBuiltinRecipeLiquidityQuote,
-    NativeBuiltinRecipeQuote,
+    NativeBuiltinRecipeQuote, build_world_paced_builtin_recipe_plan,
+    build_world_preset_builtin_recipe_plan, evaluate_world_downstream_affordability,
+    evaluate_world_factory_durability_for_recipe, resolve_world_liquidity_preset_pacing_params,
+    resolve_world_recipe_pacing_params,
 };
 mod native_resource_basis;
 mod ordinary_starter;
