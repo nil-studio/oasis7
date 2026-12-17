@@ -225,9 +225,15 @@ jobs:
           fi
           authority="$RUNNER_TEMP/ci-authority"
           mkdir -p "$authority"
-          for file in plan-rust-required-scope.py ci-required-scope.json ci-required-result.py ci-formal-plan.py ci-formal-process-suites.json; do
+          for file in plan-rust-required-scope.py ci-required-scope.json ci-formal-plan.py ci-formal-process-suites.json; do
             git show "${policy_sha}:scripts/${file}" >"${authority}/${file}"
           done
+          if git cat-file -e "${policy_sha}:scripts/ci-required-result.py" 2>/dev/null; then
+            git show "${policy_sha}:scripts/ci-required-result.py" >"${authority}/ci-required-result.py"
+          fi
+          if git cat-file -e "${policy_sha}:scripts/governance/ci_gate/gate_policy.py" 2>/dev/null; then
+            git show "${policy_sha}:scripts/governance/ci_gate/gate_policy.py" | python3 -I - >"${authority}/gate_policy.json"
+          fi
           if git cat-file -e "${policy_sha}:scripts/ci-python-control-contracts.py" 2>/dev/null; then
             git show "${policy_sha}:scripts/ci-python-control-contracts.py" >"${authority}/ci-python-control-contracts.py"
           fi
@@ -280,7 +286,9 @@ jobs:
             # A candidate may prove the new full wiring with the complete old
             # inventory. This read-only result never qualifies a release.
             bootstrap_full=true
-            cp scripts/ci-required-result.py scripts/ci-full-result.py "$authority/"
+            [[ ! -f scripts/ci-required-result.py ]] || cp scripts/ci-required-result.py "$authority/"
+            [[ ! -f scripts/governance/ci_gate/gate_policy.py ]] || python3 -I scripts/governance/ci_gate/gate_policy.py >"$authority/gate_policy.json"
+            cp scripts/ci-full-result.py "$authority/"
           fi
           if [[ "$has_profile" == true && "$EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main && -n "${MAIN_FAST_BASE_TOKEN:-}" && -n "${GITHUB_REPOSITORY:-}" ]]; then
             if git cat-file -e "${policy_sha}:scripts/ci-full-result.py" 2>/dev/null; then
@@ -1790,14 +1798,9 @@ jobs:
           authority="$(mktemp -d "$RUNNER_TEMP/feature-policy.XXXXXX")"
           trap 'rm -rf -- "$authority"' EXIT
           git show "${POLICY_SHA}:scripts/cargo-dev-architecture.json" >"$authority/rules.json"
-          if python3 -I -c 'import json,sys; sys.exit(0 if "feature_policy" in json.load(open(sys.argv[1])) else 1)' "$authority/rules.json"; then
-            git show "${POLICY_SHA}:scripts/cargo-dev-architecture.py" >"$authority/checker.py"
-          else
-            # One-time bootstrap; the checker rejects all Cargo input changes
-            # and requires the seeded active facts to exactly match Cargo.
-            cp scripts/cargo-dev-architecture.py "$authority/checker.py"
-          fi
-          python3 -I "$authority/checker.py" --repo-root "$GITHUB_WORKSPACE" --check-feature-policy --plan-file "$RUNNER_TEMP/selection.json"
+          oasis7_ci_bin="${OASIS7_CI_BIN:-/opt/oasis7-ci/1.2.0/bin/oasis7-ci}"
+          [[ -x "$oasis7_ci_bin" ]]
+          "$oasis7_ci_bin" check-graph --repo-root "$GITHUB_WORKSPACE" --check-feature-policy --architecture-rules "$authority/rules.json" --plan-file "$RUNNER_TEMP/selection.json"
       - name: Enforce trusted oasis7-ci workspace graph and obligation reconcile
         env:
           POLICY_SHA: ${{ needs.select.outputs.policy_sha }}
@@ -1907,9 +1910,16 @@ jobs:
         run: |
           set -euo pipefail
           report="$(mktemp "$RUNNER_TEMP/architecture.XXXXXX")"
-          trap 'rm -f -- "$report"' EXIT
+          supplement="$(mktemp "$RUNNER_TEMP/arch-supplement.XXXXXX")"
+          trap 'rm -f -- "$report" "$supplement"' EXIT
+          python3 -I scripts/governance/ci_architecture/supplement_policy.py >"$supplement"
+          if [[ ! -s "$supplement" ]]; then
+            echo '{"schema_version":1}' >"$supplement"
+          fi
+          oasis7_ci_bin="${OASIS7_CI_BIN:-/opt/oasis7-ci/1.2.0/bin/oasis7-ci}"
+          [[ -x "$oasis7_ci_bin" ]]
           env -u RUSTC_WRAPPER cargo fetch --locked
-          if python3 scripts/cargo-dev-architecture.py --plan-file "$RUNNER_TEMP/selection.json" >"$report"; then
+          if "$oasis7_ci_bin" check-graph --architecture-rules scripts/cargo-dev-architecture.json --architecture-supplement "$supplement" --plan-file "$RUNNER_TEMP/selection.json" --json >"$report"; then
             cat "$report"
           else
             cat "$report"
@@ -5305,14 +5315,26 @@ jobs:
         env:
           NEEDS: ${{ steps.rust-architecture-handoff.outputs.legacy-needs }}
         run: |
-          env -u PYTHONPATH python3 -P - <<'PY'
+          set -euo pipefail
+          needs_file="$(mktemp "$RUNNER_TEMP/gate-needs.XXXXXX")"
+          trap 'rm -f -- "$needs_file"' EXIT
+          printf '%s' "$NEEDS" >"$needs_file"
+          oasis7_ci_bin="${OASIS7_CI_BIN:-/opt/oasis7-ci/1.2.0/bin/oasis7-ci}"
+          if [[ -x "$oasis7_ci_bin" && -f "$RUNNER_TEMP/ci-authority/gate_policy.json" ]]; then
+            "$oasis7_ci_bin" verify-gate \
+              --plan-file "$RUNNER_TEMP/selection.json" \
+              --needs-file "$needs_file" \
+              --config "$RUNNER_TEMP/ci-authority/ci-required-scope.json" \
+              --gate-policy "$RUNNER_TEMP/ci-authority/gate_policy.json"
+          elif [[ -f "$RUNNER_TEMP/ci-authority/ci-required-result.py" ]]; then
+            env -u PYTHONPATH python3 -P - "$needs_file" <<'PY'
           import importlib.util, os, runpy, sys
           from pathlib import Path
           temp = Path(os.environ['RUNNER_TEMP'])
           authority = temp / 'ci-authority'
           launcher = authority / 'run-ci-authority-python.py'
           args = [str(authority / 'ci-required-result.py'), '--plan',
-                  (temp / 'selection.json').read_text(encoding='utf-8'), '--needs', os.environ['NEEDS']]
+                  (temp / 'selection.json').read_text(encoding='utf-8'), '--needs', Path(sys.argv[1]).read_text(encoding='utf-8')]
           if launcher.is_file():
               spec = importlib.util.spec_from_file_location('_ci_authority_launcher', launcher)
               mod = importlib.util.module_from_spec(spec)
@@ -5324,6 +5346,10 @@ jobs:
               sys.argv = [str(script), *args[1:]]
               runpy.run_path(str(script), run_name='__main__')
           PY
+          else
+            echo "::error::missing trusted oasis7-ci verify-gate binary or gate_policy.json" >&2
+            exit 1
+          fi
       - name: Check current PR merge job classification
         if: github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.select.result == 'success'
         env:
