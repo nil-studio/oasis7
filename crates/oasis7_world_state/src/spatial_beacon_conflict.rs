@@ -841,10 +841,10 @@ impl WorldState {
         cap_reg
             .mounted_slots
             .iter()
-            .filter_map(|(slot_id, slot)| {
+            .filter(|(_, slot)| {
                 slot.matches_checkpoint_logistics_drone(participant_agent_id, checkpoint_site_id)
-                    .then(|| slot_id.clone())
             })
+            .map(|(slot_id, _)| slot_id.clone())
             .collect()
     }
     pub fn count_active_mounted_logistics_drone_units(
