@@ -9,6 +9,8 @@
 //! proof of a durable world readback.
 
 mod cognition;
+// dark: #9840
+pub mod conflict_logistics;
 // dark: #9838
 pub mod dilemma_projection;
 pub mod game;
@@ -17,6 +19,8 @@ mod provider;
 mod runtime;
 #[cfg(feature = "schema")]
 pub mod schema;
+// dark: #9840
+pub mod spatial_beacon;
 // dark: #9838
 pub mod standing_policy;
 
