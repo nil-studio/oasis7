@@ -1,4 +1,8 @@
 use oasis7_client_api::chain_pos_defaults;
+use oasis7_client_api::chain_transfer_wire::{
+    ChainFeedbackSubmitRequest, ChainFeedbackSubmitResponse, ChainTransferSubmitRequest,
+    ChainTransferSubmitResponse,
+};
 use oasis7_client_api::default_chain_replication_bootstrap_peers_csv;
 use oasis7_observability::init_tracing;
 use oasis7_proto::storage_profile::StorageProfile;
@@ -551,96 +555,6 @@ struct ApiResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     data: Option<serde_json::Value>,
     state: StateSnapshot,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct ChainTransferSubmitRequest {
-    from_account_id: String,
-    to_account_id: String,
-    amount: u64,
-    nonce: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    asset_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    memo: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    chain_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    network_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    tx_version: Option<u8>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    tx_type: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    valid_until_unix_ms: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    max_fee: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    fee_asset_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    application_payload_hash: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    client_request_id: Option<String>,
-    public_key: String,
-    signature: String,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-struct ChainTransferSubmitResponse {
-    ok: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    action_id: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    submitted_at_unix_ms: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error_code: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error: Option<String>,
-}
-
-impl ChainTransferSubmitResponse {
-    fn error(error_code: impl Into<String>, error: impl Into<String>) -> Self {
-        Self {
-            ok: false,
-            action_id: None,
-            submitted_at_unix_ms: None,
-            error_code: Some(error_code.into()),
-            error: Some(error.into()),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct ChainFeedbackSubmitRequest {
-    category: String,
-    title: String,
-    description: String,
-    platform: String,
-    game_version: String,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-struct ChainFeedbackSubmitResponse {
-    ok: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    feedback_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    event_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error: Option<String>,
-}
-
-impl ChainFeedbackSubmitResponse {
-    fn error(error: impl Into<String>) -> Self {
-        Self {
-            ok: false,
-            feedback_id: None,
-            event_id: None,
-            error: Some(error.into()),
-        }
-    }
 }
 
 fn main() {

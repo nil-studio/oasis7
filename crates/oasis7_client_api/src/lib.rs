@@ -5,6 +5,7 @@
 //! crate. The first consumers can be migrated independently in later slices.
 
 pub mod bootstrap;
+pub mod chain_transfer_wire;
 pub mod config;
 pub mod formal_projection;
 pub mod governance_audit_report;
@@ -19,6 +20,11 @@ pub use bootstrap::{
     BootstrapConfig, ChainBootstrapConfig, ClientBootstrapConfig, DEFAULT_CHAIN_NETWORK_TIER,
     DEFAULT_CHAIN_REPLICATION_BOOTSTRAP_PEERS, DEFAULT_CHAIN_WORLD_ID,
     default_chain_replication_bootstrap_peers_csv, default_chain_replication_bootstrap_peers_vec,
+};
+pub use chain_transfer_wire::{
+    ChainFeedbackSubmitRequest, ChainFeedbackSubmitResponse, ChainTransferAccountEntry,
+    ChainTransferAccountsResponse, ChainTransferSubmitRequest, ChainTransferSubmitResponse,
+    TransferLifecycleStatus,
 };
 pub use config::{
     AGENT_DECISION_SOURCE_BUILTIN_LLM, AGENT_DECISION_SOURCE_PROVIDER_BACKED,

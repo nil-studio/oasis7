@@ -1,9 +1,9 @@
 use std::net::TcpStream;
 
-use oasis7_distfs::{
-    FeedbackCreateRequest, FeedbackMutationReceipt, blake3_hex, sign_feedback_create_request,
+pub(super) use oasis7_client_api::chain_transfer_wire::{
+    ChainFeedbackSubmitRequest, ChainFeedbackSubmitResponse,
 };
-use serde::{Deserialize, Serialize};
+use oasis7_distfs::{FeedbackCreateRequest, blake3_hex, sign_feedback_create_request};
 
 const DEFAULT_PLATFORM: &str = "client_launcher";
 const DEFAULT_GAME_VERSION: &str = "unknown";
@@ -16,56 +16,6 @@ const FEEDBACK_NODE_ID_COMPONENT_MAX_LEN: usize = 24;
 pub(super) struct FeedbackSubmitSigner {
     pub(super) private_key_hex: String,
     pub(super) public_key_hex: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub(super) struct ChainFeedbackSubmitRequest {
-    pub(super) category: String,
-    pub(super) title: String,
-    pub(super) description: String,
-    #[serde(default)]
-    pub(super) platform: String,
-    #[serde(default)]
-    pub(super) game_version: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct ChainFeedbackSubmitResponse {
-    pub(super) ok: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) feedback_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) event_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) audit_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) created_at_ms: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) error: Option<String>,
-}
-
-impl ChainFeedbackSubmitResponse {
-    pub(super) fn success(receipt: &FeedbackMutationReceipt) -> Self {
-        Self {
-            ok: true,
-            feedback_id: Some(receipt.feedback_id.clone()),
-            event_id: Some(receipt.event_id.clone()),
-            audit_id: Some(receipt.audit_id.clone()),
-            created_at_ms: Some(receipt.created_at_ms),
-            error: None,
-        }
-    }
-
-    pub(super) fn error(message: impl Into<String>) -> Self {
-        Self {
-            ok: false,
-            feedback_id: None,
-            event_id: None,
-            audit_id: None,
-            created_at_ms: None,
-            error: Some(message.into()),
-        }
-    }
 }
 
 pub(super) fn parse_feedback_submit_request(
@@ -360,7 +310,12 @@ mod tests {
             accepted: true,
             created_at_ms: 7,
         };
-        let response = ChainFeedbackSubmitResponse::success(&receipt);
+        let response = ChainFeedbackSubmitResponse::success(
+            &receipt.feedback_id,
+            &receipt.event_id,
+            &receipt.audit_id,
+            receipt.created_at_ms,
+        );
         assert!(response.ok);
         assert_eq!(response.feedback_id.as_deref(), Some("fb-1"));
         assert_eq!(response.event_id.as_deref(), Some("event-1"));
