@@ -1,5 +1,5 @@
 import { authConnectionGeneration } from "./viewer_auth_session_module.js";
-import { hostedPromptWriteProtocolError } from "./viewer_prompt_control_module.js";
+import { promptWriteProtocolError } from "./viewer_prompt_control_module.js";
 import { isHostedPublicJoinDeploymentMode } from "./software_safe_constants.js";
 
 export function createViewerPromptRequestModule({
@@ -101,19 +101,19 @@ export function createViewerPromptRequestModule({
       return { ok: false, reason: "prompt control mode must be preview, apply, or rollback" };
     }
     const needsWriteProtocol = normalizedMode !== "preview";
-    const protocolBlocker = needsWriteProtocol ? hostedPromptWriteProtocolError(state) : null;
+    const protocolBlocker = needsWriteProtocol ? promptWriteProtocolError(state) : null;
     if (protocolBlocker) return { ok: false, reason: protocolBlocker };
     const hostedAtSubmission = isHostedPublicJoinDeploymentMode(state.hostedAccess?.deployment_mode);
     const submissionGeneration = authConnectionGeneration();
     const submissionAuthority = state.viewerProtocol?.authorityEpoch;
-    function assertHostedWriteProtocol() {
+    function assertWriteProtocol() {
+      if (!needsWriteProtocol) return;
       const hosted = isHostedPublicJoinDeploymentMode(state.hostedAccess?.deployment_mode);
-      if (!needsWriteProtocol || (!hostedAtSubmission && !hosted)) return;
-      const blocker = hostedPromptWriteProtocolError(state);
+      const blocker = promptWriteProtocolError(state);
       if (blocker) throw new Error(blocker);
       if (hostedAtSubmission !== hosted || submissionGeneration !== authConnectionGeneration()
         || submissionAuthority !== state.viewerProtocol?.authorityEpoch) {
-        throw new Error("Hosted Prompt authority changed before the write was sent.");
+        throw new Error("Prompt authority changed before the write was sent.");
       }
     }
     const selectedId = selectedAgentId();
@@ -121,7 +121,7 @@ export function createViewerPromptRequestModule({
     if (!agentId) return { ok: false, reason: "prompt control requires a selected agent or explicit agentId" };
     const controlError = currentBoundAgentControlError(agentId, "prompt_control");
     if (controlError) return { ok: false, reason: controlError };
-    const protocolError = promptControlReadinessError(agentId);
+    const protocolError = promptControlReadinessError(agentId, { allowTrustedLocalRegistration: true });
     if (protocolError) return { ok: false, reason: protocolError };
     let request;
     try {
@@ -153,15 +153,17 @@ export function createViewerPromptRequestModule({
       feedback,
       timeoutMs: semanticActionOverallTimeoutMs,
       execute: async () => {
-        assertHostedWriteProtocol();
+        assertWriteProtocol();
         await ensureHostedPlayerAuthAvailable();
         assertPromptFeedbackActive(feedback);
-        assertHostedWriteProtocol();
+        assertWriteProtocol();
         assertSemanticCapability("prompt_control");
         feedback.stage = "registering"; feedback.effect = "registering player session"; render();
-        await ensureRegisteredPlayerSession(agentId);
+        await ensureRegisteredPlayerSession(agentId, { requireBindingEpoch: promptControlCapabilitySelected() });
         assertPromptFeedbackActive(feedback);
-        assertHostedWriteProtocol();
+        assertWriteProtocol();
+        const readinessError = promptControlReadinessError(agentId);
+        if (readinessError) throw new Error(readinessError);
         attachPromptControlIdentity(request);
         let strongAuthGrant = null;
         if (isHostedPublicJoinDeploymentMode(state.hostedAccess?.deployment_mode)) {
@@ -171,7 +173,7 @@ export function createViewerPromptRequestModule({
             agentId,
           );
           assertPromptFeedbackActive(feedback);
-          assertHostedWriteProtocol();
+          assertWriteProtocol();
         }
         feedback.stage = "signing"; feedback.effect = "building auth proof"; render();
         let commandRequest;
@@ -184,7 +186,11 @@ export function createViewerPromptRequestModule({
           if (strongAuthGrant) commandRequest.strong_auth_grant = strongAuthGrant;
         }
         assertPromptFeedbackActive(feedback);
-        assertHostedWriteProtocol();
+        assertWriteProtocol();
+        if (needsWriteProtocol && (request.session_epoch !== state.auth.sessionEpoch
+          || request.binding_epoch !== state.auth.bindingEpoch || request.agent_id !== state.auth.boundAgentId)) {
+          throw new Error("Prompt Agent binding changed before the write was sent.");
+        }
         feedback.stage = "sent";
         feedback.effect = `prompt ${normalizedMode} request sent; waiting for ack`;
         state.lastPromptFeedback = feedback;

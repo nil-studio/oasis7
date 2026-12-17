@@ -7,7 +7,7 @@ const PREVIEW_ONLY = { negotiated: true, version: 2, capabilities: [], authority
 
 function fixture(viewerProtocol = PREVIEW_ONLY, deploymentMode = "hosted_public_join") {
   const state = {
-    auth: { playerId: "player", publicKey: "key" },
+    auth: { playerId: "player", publicKey: "key", sessionEpoch: 12, bindingEpoch: 9, boundAgentId: "agent" },
     hostedAccess: { deployment_mode: deploymentMode },
     promptDraft: { currentVersion: 3, rollbackTargetVersion: 2 },
     viewerProtocol,
@@ -26,7 +26,11 @@ function fixture(viewerProtocol = PREVIEW_ONLY, deploymentMode = "hosted_public_
     currentBoundAgentControlError: () => null,
     promptControlCapabilitySelected: () => state.viewerProtocol.capabilities.includes("prompt_control_result_v1"),
     promptControlReadinessError: () => null,
-    attachPromptControlIdentity: (request) => { request.expected_authority_epoch = state.viewerProtocol.authorityEpoch; },
+    attachPromptControlIdentity: (request) => {
+      request.expected_authority_epoch = state.viewerProtocol.authorityEpoch;
+      request.session_epoch = state.auth.sessionEpoch;
+      request.binding_epoch = state.auth.bindingEpoch;
+    },
     promptDraftValuesForRequest: () => ({}),
     nextRequestId: () => 17,
     createSemanticFeedback: () => ({}),
@@ -71,7 +75,7 @@ describe("Hosted Prompt write protocol", () => {
     expect(f.sendJson).not.toHaveBeenCalled();
   });
 
-  it("preserves Hosted Preview and the trusted-local write path", async () => {
+  it("preserves Hosted Preview and upgrades trusted-local writes", async () => {
     const hosted = fixture();
     expect(hosted.prompt.sendPromptControl("preview").ok).toBe(true);
     await hosted.queued[0]();
@@ -79,11 +83,26 @@ describe("Hosted Prompt write protocol", () => {
       command: expect.objectContaining({ mode: "preview" }),
     }));
 
-    const local = fixture(PREVIEW_ONLY, "trusted_local_only");
+    const unsupportedLocal = fixture(PREVIEW_ONLY, "trusted_local_only");
+    expect(unsupportedLocal.prompt.sendPromptControl("apply").ok).toBe(false);
+    expect(unsupportedLocal.queued).toHaveLength(0);
+
+    const local = fixture(ENHANCED, "trusted_local_only");
+    local.state.auth.sessionEpoch = null;
+    local.state.auth.bindingEpoch = null;
+    local.ensureRegisteredPlayerSession.mockImplementation(async () => {
+      local.state.auth.sessionEpoch = 42;
+      local.state.auth.bindingEpoch = 11;
+    });
     expect(local.prompt.sendPromptControl("apply").ok).toBe(true);
     expect(local.prompt.sendPromptControl("rollback").ok).toBe(true);
     for (const execute of local.queued) await execute();
+    expect(local.ensureRegisteredPlayerSession).toHaveBeenCalledWith("agent", { requireBindingEpoch: true });
     expect(local.sendJson.mock.calls.map(([frame]) => frame.command.mode)).toEqual(["apply", "rollback"]);
+    for (const [frame] of local.sendJson.mock.calls) {
+      expect(frame.command.request).toMatchObject({ session_epoch: 42, binding_epoch: 11 });
+    }
+    expect(local.requestHostedStrongAuthGrant).not.toHaveBeenCalled();
   });
 
   it.each(["apply", "rollback"])("sends %s with current enhanced authority and existing grant", async (mode) => {
