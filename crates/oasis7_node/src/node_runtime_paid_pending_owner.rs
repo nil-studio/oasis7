@@ -221,6 +221,16 @@ impl PaidPendingOwnerV1 {
         work: &mut CanonicalCborWorkV1,
         cancelled: &mut dyn FnMut() -> bool,
     ) -> Result<ReservedValue<Vec<u8>>, WorkError> {
+        self.encode_window(limit, false, work, cancelled)
+    }
+
+    fn encode_window(
+        &self,
+        limit: usize,
+        require_all: bool,
+        work: &mut CanonicalCborWorkV1,
+        cancelled: &mut dyn FnMut() -> bool,
+    ) -> Result<ReservedValue<Vec<u8>>, WorkError> {
         use oasis7_consensus::formal_bft_payload_v3::BFT_PRIVATE_ACTIONS_MAX_COUNT_V3;
         let source = Work {
             memory: &self.pool,
@@ -267,6 +277,9 @@ impl PaidPendingOwnerV1 {
                 .map_err(|_| WorkError::Invalid("proposal wire size"))?;
         if count == 0 {
             return Err(WorkError::Invalid("no proposal action fits"));
+        }
+        if require_all && count != n {
+            return Err(WorkError::ResourceLimited("incomplete signed proposal"));
         }
         charge(&source, add(count, size)?, mul(2, size)?)?;
         let fee = source.reserve(size)?;
@@ -376,10 +389,82 @@ impl PaidPendingOwnerV1 {
     }
 }
 
+impl super::NodeRuntime {
+    // Dark structural qualification. The caller selects an eligible batch and
+    // supplies IDs. No parent policy, live queue mutation or execution authority.
+    fn qualify_signed_proposal(
+        &self,
+        local_genesis: &str,
+        first_id: u64,
+        inputs: &[ReservedValue<Vec<u8>>],
+        work: &mut CanonicalCborWorkV1,
+        cancelled: &mut dyn FnMut() -> bool,
+    ) -> Result<ReservedValue<Vec<u8>>, LocalRefusal> {
+        use oasis7_consensus::formal_bft_payload_v3::BFT_PRIVATE_ACTIONS_MAX_COUNT_V3;
+        let n = inputs.len();
+        if n == 0
+            || n > self
+                .config
+                .max_pending_consensus_actions
+                .min(BFT_PRIVATE_ACTIONS_MAX_COUNT_V3)
+        {
+            return Err(LocalRefusal::Pending(WorkError::Invalid(
+                "signed proposal count",
+            )));
+        }
+        first_id
+            .checked_add((n - 1) as u64)
+            .ok_or(LocalRefusal::Pending(WorkError::Invalid(
+                "signed proposal ID overflow",
+            )))?;
+        let mut pending = PaidPendingOwnerV1::new(
+            &self.memory_budget,
+            n,
+            self.config.max_pending_consensus_action_queue_bytes,
+        )
+        .map_err(LocalRefusal::Pending)?;
+        for (index, raw) in inputs.iter().enumerate() {
+            if !pending.admit_local_original(
+                self,
+                LocalOriginal::SignedAgent { local_genesis },
+                first_id + index as u64,
+                raw,
+                work,
+                cancelled,
+            )? {
+                return Err(LocalRefusal::Pending(WorkError::Invalid(
+                    "duplicate signed proposal entry",
+                )));
+            }
+        }
+        pending
+            .encode_window(n, true, work, cancelled)
+            .map_err(LocalRefusal::Pending)
+    }
+}
+
 // #8337 Host qualification only. Return the actual dequeued owner so the
 // producer can drop its buffer and independently check bytes and charges.
 #[cfg(feature = "test-hooks")]
 impl super::NodeRuntime {
+    /// Exercise the candidate owner without touching the live queue or issuing a receipt.
+    pub fn signed_proposal_for_test(
+        &self,
+        local_genesis: &str,
+        first_id: u64,
+        inputs: &[ReservedValue<Vec<u8>>],
+        work: &mut CanonicalCborWorkV1,
+        cancelled: &mut dyn FnMut() -> bool,
+    ) -> Result<ReservedValue<Vec<u8>>, &'static str> {
+        use super::paid_original::signed_agent::SignedAgentRefusal;
+        self.qualify_signed_proposal(local_genesis, first_id, inputs, work, cancelled)
+            .map_err(|error| match error {
+                LocalRefusal::SignedAgent(SignedAgentRefusal::Correlation) => "correlation",
+                LocalRefusal::SignedAgent(_) => "signed agent",
+                _ => "pending",
+            })
+    }
+
     pub fn pending_main_token_for_test(
         &self,
         raw: &ReservedValue<Vec<u8>>,
@@ -490,6 +575,11 @@ mod proposal_tests {
         ));
         assert_eq!(pool.used(), held);
         work.visits_remaining = 10_000_000;
+        assert!(matches!(
+            pending.encode_window(256, true, &mut work, &mut || false),
+            Err(WorkError::ResourceLimited("incomplete signed proposal"))
+        ));
+        assert_eq!(pool.used(), held);
         for count in [1, 23, 24, 255, 256] {
             let encoded = pending
                 .encode_proposal_window(count, &mut work, &mut || false)
