@@ -791,18 +791,105 @@ def _is_scale_contract_exempt(
             entries_by_path[entry_path] = (mode, blob_oid)
         return entries_by_path
 
-    def _resolve_owner_scale_roots_at_ref(
-        pkg: str,
-        mdir: str,
-        pkg_tree_entries: set[str],
+    known_member_dirs = {d for _, d in sorted_members if d}
+
+    def _collect_extra_dep_dirs(base_dir: str, tbl_root: Mapping[str, Any], out_dirs: set[str]) -> bool:
+        def _check_dep_map(dep_map: Any) -> bool:
+            if dep_map is None:
+                return True
+            if not isinstance(dep_map, Mapping):
+                return False
+            for dep_spec in dep_map.values():
+                if isinstance(dep_spec, Mapping) and "path" in dep_spec:
+                    raw_p = dep_spec.get("path")
+                    if not isinstance(raw_p, str) or not raw_p.strip():
+                        return False
+                    norm_dep = _norm_pkg_path(base_dir, raw_p)
+                    if norm_dep.startswith(".."):
+                        return False
+                    if norm_dep not in known_member_dirs and not norm_dep.startswith("vendor/"):
+                        out_dirs.add(norm_dep)
+            return True
+
+        for dep_sec in ("dependencies", "dev-dependencies", "build-dependencies"):
+            if not _check_dep_map(tbl_root.get(dep_sec)):
+                return False
+        tgt_tbl = tbl_root.get("target")
+        if tgt_tbl is not None:
+            if not isinstance(tgt_tbl, Mapping):
+                return False
+            for tgt_cfg in tgt_tbl.values():
+                if not isinstance(tgt_cfg, Mapping):
+                    return False
+                for dep_sec in ("dependencies", "dev-dependencies", "build-dependencies"):
+                    if not _check_dep_map(tgt_cfg.get(dep_sec)):
+                        return False
+        return True
+
+    def _parse_and_validate_member_manifest(
+        pkg_dir: str,
         manifest_text: str | None,
-    ) -> set[str] | None:
+        extra_dep_dirs: set[str] | None = None,
+    ) -> tuple[Mapping[str, Any], set[str]] | None:
         if not manifest_text:
             return None
         try:
             manifest = tomllib.loads(manifest_text)
         except tomllib.TOMLDecodeError:
             return None
+        sink = extra_dep_dirs if extra_dep_dirs is not None else set()
+        if not _collect_extra_dep_dirs(pkg_dir, manifest, sink):
+            return None
+        explicit_roots: set[str] = set()
+        pkg_tbl = manifest.get("package")
+        if pkg_tbl is not None and not isinstance(pkg_tbl, Mapping):
+            return None
+        pkg_map = pkg_tbl if isinstance(pkg_tbl, Mapping) else {}
+        if "build" in pkg_map:
+            b_decl = pkg_map.get("build")
+            if isinstance(b_decl, str):
+                if not b_decl.strip():
+                    return None
+                explicit_roots.add(_norm_pkg_path(pkg_dir, b_decl))
+            elif not isinstance(b_decl, bool):
+                return None
+        if "lib" in manifest:
+            lib_tbl = manifest.get("lib")
+            if not isinstance(lib_tbl, Mapping):
+                return None
+            if "path" in lib_tbl:
+                l_path = lib_tbl.get("path")
+                if not isinstance(l_path, str) or not l_path.strip():
+                    return None
+                explicit_roots.add(_norm_pkg_path(pkg_dir, l_path))
+        for section_key in ("bin", "test", "bench", "example"):
+            if section_key not in manifest:
+                continue
+            sec_arr = manifest.get(section_key)
+            if not isinstance(sec_arr, Sequence) or isinstance(sec_arr, (str, bytes)):
+                return None
+            for sdecl in sec_arr:
+                if not isinstance(sdecl, Mapping):
+                    return None
+                if "path" in sdecl:
+                    s_path = sdecl.get("path")
+                    if not isinstance(s_path, str) or not s_path.strip():
+                        return None
+                    explicit_roots.add(_norm_pkg_path(pkg_dir, s_path))
+        if any(not r_path.endswith(".rs") for r_path in explicit_roots):
+            return None
+        return manifest, explicit_roots
+
+    def _resolve_owner_scale_roots_at_ref(
+        pkg: str,
+        mdir: str,
+        pkg_tree_entries: set[str],
+        manifest_text: str | None,
+    ) -> set[str] | None:
+        parsed = _parse_and_validate_member_manifest(mdir, manifest_text)
+        if parsed is None:
+            return None
+        manifest, explicit_roots = parsed
         pkg_tbl = manifest.get("package") if isinstance(manifest.get("package"), Mapping) else {}
         autotests = pkg_tbl.get("autotests", True) is not False
         integ_by_name: dict[str, str] = {}
@@ -858,13 +945,96 @@ def _is_scale_contract_exempt(
             if not resolved_tpath:
                 return None
             roots.add(resolved_tpath)
-        if any(not r_path.endswith(".rs") for r_path in roots):
+        if any(not r_path.endswith(".rs") or (mdir and not r_path.startswith(f"{mdir}/")) for r_path in roots):
             return None
         return roots
 
     tree_cache: dict[str, dict[str, tuple[str, str]] | None] = {}
     outside_opaque_cache: dict[tuple[str, str], tuple[bool, set[str]]] = {}
+    ref_manifest_roots_cache: dict[str, dict[str, set[str]] | None] = {}
     member_prefixes = tuple(f"{d}/" for _, d in sorted_members if d)
+
+    def _load_validated_member_roots_at_ref(
+        ref_oid: str,
+        entries_by_path: Mapping[str, tuple[str, str]],
+    ) -> dict[str, set[str]] | None:
+        if ref_oid in ref_manifest_roots_cache:
+            return ref_manifest_roots_cache[ref_oid]
+        pending_dirs: list[str] = [m_dir for _m_pkg, m_dir in sorted_members if m_dir]
+        seen_dirs: set[str] = set(pending_dirs)
+        roots_by_dir: dict[str, set[str]] = {}
+        extra_dirs: set[str] = set()
+
+        root_entry = entries_by_path.get("Cargo.toml")
+        if root_entry is not None:
+            if root_entry[0] not in ("100644", "100755"):
+                ref_manifest_roots_cache[ref_oid] = None
+                return None
+            root_blobs = _batch_read_git_blobs_utf8(root, [root_entry[1]])
+            if not root_blobs or not root_blobs.get(root_entry[1]):
+                ref_manifest_roots_cache[ref_oid] = None
+                return None
+            try:
+                root_toml = tomllib.loads(root_blobs[root_entry[1]])
+            except tomllib.TOMLDecodeError:
+                ref_manifest_roots_cache[ref_oid] = None
+                return None
+            if "package" in root_toml and "" not in known_member_dirs:
+                ref_manifest_roots_cache[ref_oid] = None
+                return None
+            ws_tbl = root_toml.get("workspace")
+            if isinstance(ws_tbl, Mapping) and not _collect_extra_dep_dirs("", ws_tbl, extra_dirs):
+                ref_manifest_roots_cache[ref_oid] = None
+                return None
+            if not _collect_extra_dep_dirs("", root_toml, extra_dirs):
+                ref_manifest_roots_cache[ref_oid] = None
+                return None
+            for ed in sorted(extra_dirs):
+                if ed and ed not in seen_dirs:
+                    seen_dirs.add(ed)
+                    pending_dirs.append(ed)
+
+        idx_cursor = 0
+        while idx_cursor < len(pending_dirs):
+            batch_dirs = pending_dirs[idx_cursor:]
+            idx_cursor = len(pending_dirs)
+            manifest_paths: list[tuple[str, str]] = []
+            for m_dir in batch_dirs:
+                m_rel = f"{m_dir}/Cargo.toml"
+                m_entry = entries_by_path.get(m_rel)
+                if m_entry is None:
+                    if m_dir not in known_member_dirs or any(p.startswith(f"{m_dir}/") for p in entries_by_path):
+                        ref_manifest_roots_cache[ref_oid] = None
+                        return None
+                    continue
+                if m_entry[0] not in ("100644", "100755"):
+                    ref_manifest_roots_cache[ref_oid] = None
+                    return None
+                manifest_paths.append((m_dir, m_entry[1]))
+            blobs = _batch_read_git_blobs_utf8(root, [oid for _, oid in manifest_paths])
+            if blobs is None:
+                ref_manifest_roots_cache[ref_oid] = None
+                return None
+            discovered: set[str] = set()
+            for m_dir, m_oid in manifest_paths:
+                parsed = _parse_and_validate_member_manifest(m_dir, blobs.get(m_oid), discovered)
+                if parsed is None:
+                    ref_manifest_roots_cache[ref_oid] = None
+                    return None
+                _, exp_roots = parsed
+                for r_path in exp_roots:
+                    r_entry = entries_by_path.get(r_path)
+                    if r_entry is None or r_entry[0] not in ("100644", "100755"):
+                        ref_manifest_roots_cache[ref_oid] = None
+                        return None
+                roots_by_dir[m_dir] = exp_roots
+            for ed in sorted(discovered):
+                if ed and ed not in seen_dirs:
+                    seen_dirs.add(ed)
+                    pending_dirs.append(ed)
+
+        ref_manifest_roots_cache[ref_oid] = roots_by_dir
+        return roots_by_dir
 
     def _ensure_blobs_scanned(
         oids_to_scan: set[str],
@@ -892,16 +1062,29 @@ def _is_scale_contract_exempt(
         cache_key = (ref_oid, mdir)
         if cache_key in outside_opaque_cache:
             return outside_opaque_cache[cache_key]
+        validated_roots = _load_validated_member_roots_at_ref(ref_oid, entries_by_path)
+        if validated_roots is None:
+            outside_opaque_cache[cache_key] = (True, set())
+            return (True, set())
         if not mdir or not member_prefixes:
             res = (False, set())
             outside_opaque_cache[cache_key] = res
             return res
         own_prefix = f"{mdir}/"
         other_oids: set[str] = set()
+        for other_dir, exp_roots in validated_roots.items():
+            if other_dir == mdir:
+                continue
+            for r_path in exp_roots:
+                if r_path == mdir or r_path.startswith(own_prefix):
+                    outside_opaque_cache[cache_key] = (True, set())
+                    return (True, set())
+                other_oids.add(entries_by_path[r_path][1])
+        inspected_prefixes = tuple(f"{d}/" for d in validated_roots if d) or member_prefixes
         for entry_path, (mode, blob_oid) in entries_by_path.items():
             if not entry_path.endswith(".rs") or entry_path.startswith(own_prefix):
                 continue
-            if not entry_path.startswith(member_prefixes):
+            if not entry_path.startswith(inspected_prefixes):
                 continue
             if mode not in ("100644", "100755"):
                 outside_opaque_cache[cache_key] = (True, set())

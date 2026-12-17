@@ -1081,6 +1081,50 @@ elif mode == "bad_drop_host_docker":
                             {"demo": set(), "dep": set()},
                         )
                     )
+                    (c_repo / "crates/dep/Cargo.toml").write_text(
+                        "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n"
+                        "[lib]\npath = \"src/lib.txt\"\n",
+                        encoding="utf-8",
+                    )
+                    (c_repo / "crates/dep/src/lib.txt").write_text(
+                        f"include!({chr(34)}../../demo/tests/helper.rs{chr(34)});\n",
+                        encoding="utf-8",
+                    )
+                    (c_repo / "crates/demo/tests/contracts.rs").write_text("#[test] fn c() { assert_eq!(1, 1); }\n", encoding="utf-8")
+                    subprocess.run(["git", "add", "."], cwd=c_repo, check=True)
+                    subprocess.run(["git", "commit", "-q", "-m", "non-rs-dependency-lib-root"], cwd=c_repo, check=True)
+                    self.assertFalse(
+                        _is_scale_contract_exempt(
+                            c_repo,
+                            [("HEAD", "HEAD")],
+                            ["crates/demo/tests/helper.rs"],
+                            custom_scale_cfg,
+                            {"demo": "crates/demo", "dep": "crates/dep"},
+                            {"demo": {"dep"}, "dep": set()},
+                        )
+                    )
+                    (c_repo / "shared").mkdir(parents=True, exist_ok=True)
+                    (c_repo / "shared/bridge.rs").write_text(
+                        f"include!({chr(34)}../crates/demo/tests/helper.rs{chr(34)});\n",
+                        encoding="utf-8",
+                    )
+                    (c_repo / "crates/dep/Cargo.toml").write_text(
+                        "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n"
+                        "[lib]\npath = \"../../shared/bridge.rs\"\n",
+                        encoding="utf-8",
+                    )
+                    subprocess.run(["git", "add", "."], cwd=c_repo, check=True)
+                    subprocess.run(["git", "commit", "-q", "-m", "out-of-member-dependency-lib-root"], cwd=c_repo, check=True)
+                    self.assertFalse(
+                        _is_scale_contract_exempt(
+                            c_repo,
+                            [("HEAD", "HEAD")],
+                            ["crates/demo/tests/helper.rs"],
+                            custom_scale_cfg,
+                            {"demo": "crates/demo", "dep": "crates/dep"},
+                            {"demo": {"dep"}, "dep": set()},
+                        )
+                    )
                     (c_repo / "crates/demo/tests/contracts.rs").unlink()
                     (c_repo / "crates/demo/tests/contracts.rs").symlink_to("helper.rs")
                     subprocess.run(["git", "add", "."], cwd=c_repo, check=True)
