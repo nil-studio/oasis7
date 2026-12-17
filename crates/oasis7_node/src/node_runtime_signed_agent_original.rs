@@ -1,4 +1,4 @@
-//! Dark #8337. Direct Scheduler, Cognition and Delegation originals only. No Runtime JSON conversion,
+//! Dark #8337. Direct agent and signed task originals. No Runtime JSON conversion,
 //! queue permit, service authorization or execution decision.
 use super::super::{DecodeError, MemoryReservation};
 use super::{
@@ -60,6 +60,12 @@ pub fn verify_signed_agent_fields_v1(
         WorldServicePayloadV1::Scheduler(s) => &s.request.captured_base_binding.world_id,
         WorldServicePayloadV1::Cognition(s) => &s.request.request.captured_base_binding.world_id,
         WorldServicePayloadV1::Delegation(s) => &s.request.world_id,
+        // The shared correlation derivation also checks the signed genesis
+        // digest, owner (where present), and domain-specific request fields.
+        WorldServicePayloadV1::GameTaskCreate(s) => &s.request.world_id,
+        WorldServicePayloadV1::GameGoalPublish(s) => &s.request.world_id,
+        WorldServicePayloadV1::GameExecutorControl(s) => &s.request.fence.world_id,
+        WorldServicePayloadV1::GameNativeDelegation(s) => &s.request.fence.world_id,
         _ => return Err(Error::Unsupported),
     };
     charge(&source, 1, world_id.len()).map_err(Error::Work)?;
