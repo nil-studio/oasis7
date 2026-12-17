@@ -303,6 +303,7 @@ fn cache_archive_unpack_restores_mtime_on_restrictive_modes() {
     assert!(zst.wait().unwrap().success());
 
     let extracted = tmp.join("extracted");
+    fs::create_dir_all(&extracted).unwrap();
     let unp_out = Command::new(bin)
         .args([
             "cache-archive",
