@@ -875,18 +875,22 @@ fn registered_agent_is_ready() {
 }
 
 #[test]
-fn agent_quota_max_actions() {
-    let mut kernel = setup_kernel_with_patrol_agent("patrol-1");
-    let mut runner: AgentRunner<PatrolAgent> = AgentRunner::new();
-    runner.set_default_quota(Some(AgentQuota::max_actions(1)));
-    runner.register(PatrolAgent::new(
-        "patrol-1",
-        vec!["loc-1".to_string(), "loc-2".to_string()],
-    ));
-
-    let tick1 = runner.tick(&mut kernel).unwrap();
-    assert!(tick1.has_action());
-    assert!(runner.tick(&mut kernel).is_none());
+fn agent_quota_enforces_max_actions_and_combined_limits() {
+    for quota in [
+        AgentQuota::max_actions(1),
+        AgentQuota::new(Some(1), Some(1)),
+    ] {
+        let mut kernel = setup_kernel_with_patrol_agent("patrol-1");
+        let mut runner: AgentRunner<PatrolAgent> = AgentRunner::new();
+        runner.set_default_quota(Some(quota));
+        runner.register(PatrolAgent::new(
+            "patrol-1",
+            vec!["loc-1".to_string(), "loc-2".to_string()],
+        ));
+        let tick1 = runner.tick(&mut kernel).unwrap();
+        assert!(tick1.has_action());
+        assert!(runner.tick(&mut kernel).is_none());
+    }
 }
 
 #[test]
@@ -899,21 +903,6 @@ fn agent_quota_max_decisions() {
 
     let tick1 = runner.tick(&mut kernel).unwrap();
     assert!(matches!(tick1.decision, AgentDecision::Wait));
-    assert!(runner.tick(&mut kernel).is_none());
-}
-
-#[test]
-fn agent_quota_both_limits() {
-    let mut kernel = setup_kernel_with_patrol_agent("patrol-1");
-    let mut runner: AgentRunner<PatrolAgent> = AgentRunner::new();
-    runner.set_default_quota(Some(AgentQuota::new(Some(1), Some(1))));
-    runner.register(PatrolAgent::new(
-        "patrol-1",
-        vec!["loc-1".to_string(), "loc-2".to_string()],
-    ));
-
-    let tick1 = runner.tick(&mut kernel).unwrap();
-    assert!(tick1.has_action());
     assert!(runner.tick(&mut kernel).is_none());
 }
 
@@ -974,41 +963,25 @@ fn agent_runner_per_agent_quota() {
 }
 
 #[test]
-fn runner_metrics_basic() {
-    let mut kernel = setup_kernel_with_patrol_agent("patrol-1");
-    let mut runner: AgentRunner<PatrolAgent> = AgentRunner::new();
-    runner.register(PatrolAgent::new(
-        "patrol-1",
-        vec!["loc-1".to_string(), "loc-2".to_string()],
-    ));
-
-    runner.tick(&mut kernel);
-    runner.tick(&mut kernel);
-
-    let metrics = runner.metrics();
-    assert_eq!(metrics.total_ticks, 2);
-    assert_eq!(metrics.total_agents, 1);
-    assert_eq!(metrics.total_actions, 2);
-    assert_eq!(metrics.total_decisions, 2);
-}
-
-#[test]
-fn runner_metrics_with_quota() {
-    let mut kernel = setup_kernel_with_patrol_agent("patrol-1");
-    let mut runner: AgentRunner<PatrolAgent> = AgentRunner::new();
-    runner.set_default_quota(Some(AgentQuota::max_actions(1)));
-    runner.register(PatrolAgent::new(
-        "patrol-1",
-        vec!["loc-1".to_string(), "loc-2".to_string()],
-    ));
-
-    runner.tick(&mut kernel);
-    runner.tick(&mut kernel);
-
-    let metrics = runner.metrics();
-    assert_eq!(metrics.total_ticks, 2);
-    assert_eq!(metrics.total_actions, 1);
-    assert_eq!(metrics.agents_quota_exhausted, 1);
+fn runner_metrics_track_unbounded_and_quota_exhausted_ticks() {
+    for (quota, expected_actions, expected_exhausted) in
+        [(None, 2, 0), (Some(AgentQuota::max_actions(1)), 1, 1)]
+    {
+        let mut kernel = setup_kernel_with_patrol_agent("patrol-1");
+        let mut runner: AgentRunner<PatrolAgent> = AgentRunner::new();
+        runner.set_default_quota(quota);
+        runner.register(PatrolAgent::new(
+            "patrol-1",
+            vec!["loc-1".to_string(), "loc-2".to_string()],
+        ));
+        runner.tick(&mut kernel);
+        runner.tick(&mut kernel);
+        let metrics = runner.metrics();
+        assert_eq!(metrics.total_ticks, 2);
+        assert_eq!(metrics.total_agents, 1);
+        assert_eq!(metrics.total_actions, expected_actions);
+        assert_eq!(metrics.agents_quota_exhausted, expected_exhausted);
+    }
 }
 
 #[test]

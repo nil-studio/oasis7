@@ -990,7 +990,7 @@ fn retry_awaiting_turn_preserves_identity_and_increments_only_transport_attempt(
 }
 
 #[test]
-fn retry_awaiting_turn_rejects_mismatched_identity_and_digest() {
+fn retry_awaiting_turn_rejects_mismatched_identity_digest_and_terminal_feedback() {
     let request_context = request_from_value({
         let mut fixture = production_request_fixture(1, 60_000);
         fixture["retry_seq"] = json!(1);
@@ -1006,7 +1006,7 @@ fn retry_awaiting_turn_rejects_mismatched_identity_and_digest() {
             request_context.clone(),
         )
         .expect("open production provider turn");
-    let _ = loop {
+    let outcome = loop {
         if let Some(outcome) = runner
             .poll_completed()
             .expect("poll production turn")
@@ -1036,42 +1036,13 @@ fn retry_awaiting_turn_rejects_mismatched_identity_and_digest() {
         .retry_awaiting_turn_with_request_context_and_observation(
             "agent-1",
             production_observation("agent-1", 43),
-            turn_context,
+            turn_context.clone(),
             mismatched_request,
         )
         .expect_err("retry must reject a different request digest");
     assert!(digest_error.to_string().contains("request_digest"));
     assert!(!runner.provider_is_still_in_flight("agent-1"));
-}
 
-#[test]
-fn retry_awaiting_turn_rejects_after_terminal_feedback() {
-    let request_context = request_from_value({
-        let mut fixture = production_request_fixture(1, 60_000);
-        fixture["retry_seq"] = json!(1);
-        fixture
-    });
-    let turn_context = production_turn_context(&request_context);
-    let mut runner = provider_backed_runner_with_empty_runtime_history("agent-1");
-    let turn_id = runner
-        .start_turn_with_request_context_and_observation(
-            "agent-1",
-            production_observation("agent-1", 42),
-            turn_context.clone(),
-            request_context.clone(),
-        )
-        .expect("open production provider turn");
-    let outcome = loop {
-        if let Some(outcome) = runner
-            .poll_completed()
-            .expect("poll production turn")
-            .into_iter()
-            .find(|outcome| outcome.turn_id == turn_id)
-        {
-            break outcome;
-        }
-        std::thread::yield_now();
-    };
     let mut terminal = outcome
         .feedback_for_runtime_status("failed", None)
         .expect("build terminal feedback");

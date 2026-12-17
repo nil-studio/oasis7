@@ -496,7 +496,7 @@ fn wasm_executor_rejects_requested_output_limit_over_executor_max() {
 
 #[cfg(feature = "wasmtime")]
 #[test]
-fn wasm_executor_maps_interrupt_trap_to_interrupted() {
+fn wasm_executor_maps_interrupt_and_out_of_fuel_traps() {
     let executor = test_executor(WasmExecutorConfig::default());
     let request = make_request(ModuleLimits {
         max_mem_bytes: executor.config().max_mem_bytes,
@@ -506,122 +506,63 @@ fn wasm_executor_maps_interrupt_trap_to_interrupted() {
         max_effects: 0,
         max_emits: 0,
     });
-
-    let err = executor.map_wasmtime_error(&request, wasmtime::Trap::Interrupt.into());
-    assert_eq!(err.code, ModuleCallErrorCode::Interrupted);
+    for (trap, expected) in [
+        (wasmtime::Trap::Interrupt, ModuleCallErrorCode::Interrupted),
+        (wasmtime::Trap::OutOfFuel, ModuleCallErrorCode::OutOfFuel),
+    ] {
+        assert_eq!(
+            executor.map_wasmtime_error(&request, trap.into()).code,
+            expected
+        );
+    }
 }
 
 #[cfg(feature = "wasmtime")]
 #[test]
-fn wasm_executor_maps_out_of_fuel_trap_to_out_of_fuel() {
-    let executor = test_executor(WasmExecutorConfig::default());
-    let request = make_request(ModuleLimits {
-        max_mem_bytes: executor.config().max_mem_bytes,
-        max_gas: executor.config().max_fuel,
-        max_call_rate: 0,
-        max_output_bytes: executor.config().max_output_bytes,
-        max_effects: 0,
-        max_emits: 0,
-    });
-
-    let err = executor.map_wasmtime_error(&request, wasmtime::Trap::OutOfFuel.into());
-    assert_eq!(err.code, ModuleCallErrorCode::OutOfFuel);
-}
-
-#[cfg(feature = "wasmtime")]
-#[test]
-fn wasm_executor_charges_fuel_for_call_ref_callee() {
-    let mut executor = test_executor(WasmExecutorConfig {
-        max_fuel: 1_024,
-        max_call_ms: 2_000,
-        ..WasmExecutorConfig::default()
-    });
-    let wasm = call_ref_fuel_exhaustion_wasm();
-    let wasm_hash = sha256_hex_for_test(&wasm);
-    let request = ModuleCallRequest {
-        module_id: "m.call-ref-fuel".to_string(),
-        wasm_hash,
-        trace_id: "trace-call-ref-fuel".to_string(),
-        entrypoint: "call".to_string(),
-        input: Vec::new(),
-        limits: ModuleLimits {
-            max_mem_bytes: executor.config().max_mem_bytes,
-            max_gas: executor.config().max_fuel,
-            max_call_rate: 0,
-            max_output_bytes: executor.config().max_output_bytes,
-            max_effects: 0,
-            max_emits: 0,
-        },
-        wasm_bytes: Arc::<[u8]>::from(wasm),
-    };
-
-    let err = executor
-        .call(&request)
-        .expect_err("call_ref callee work must consume the guest fuel budget");
-    assert_eq!(err.code, ModuleCallErrorCode::OutOfFuel, "{err:?}");
-}
-
-#[cfg(feature = "wasmtime")]
-#[test]
-fn wasm_executor_charges_fuel_for_start_function() {
-    let mut executor = test_executor(WasmExecutorConfig {
-        max_fuel: 100,
-        ..WasmExecutorConfig::default()
-    });
-    let wasm = fuel_limited_start_wasm();
-    let request = ModuleCallRequest {
-        module_id: "m.start-fuel".to_string(),
-        wasm_hash: sha256_hex_for_test(&wasm),
-        trace_id: "trace-start-fuel".to_string(),
-        entrypoint: "call".to_string(),
-        input: Vec::new(),
-        limits: ModuleLimits {
-            max_mem_bytes: executor.config().max_mem_bytes,
-            max_gas: executor.config().max_fuel,
-            max_call_rate: 0,
-            max_output_bytes: executor.config().max_output_bytes,
-            max_effects: 0,
-            max_emits: 0,
-        },
-        wasm_bytes: Arc::<[u8]>::from(wasm),
-    };
-
-    let err = executor
-        .call(&request)
-        .expect_err("start function work must consume the guest fuel budget");
-    assert_eq!(err.code, ModuleCallErrorCode::OutOfFuel, "{err:?}");
-}
-
-#[cfg(feature = "wasmtime")]
-#[test]
-fn wasm_executor_charges_fuel_for_bulk_memory_fill() {
-    let mut executor = test_executor(WasmExecutorConfig {
-        max_fuel: 100,
-        max_mem_bytes: 4 * 1024 * 1024,
-        ..WasmExecutorConfig::default()
-    });
-    let wasm = fuel_limited_bulk_fill_wasm();
-    let request = ModuleCallRequest {
-        module_id: "m.bulk-fill-fuel".to_string(),
-        wasm_hash: sha256_hex_for_test(&wasm),
-        trace_id: "trace-bulk-fill-fuel".to_string(),
-        entrypoint: "call".to_string(),
-        input: Vec::new(),
-        limits: ModuleLimits {
-            max_mem_bytes: executor.config().max_mem_bytes,
-            max_gas: executor.config().max_fuel,
-            max_call_rate: 0,
-            max_output_bytes: executor.config().max_output_bytes,
-            max_effects: 0,
-            max_emits: 0,
-        },
-        wasm_bytes: Arc::<[u8]>::from(wasm),
-    };
-
-    let err = executor
-        .call(&request)
-        .expect_err("bulk memory work must consume the guest fuel budget");
-    assert_eq!(err.code, ModuleCallErrorCode::OutOfFuel, "{err:?}");
+fn wasm_executor_charges_fuel_for_call_ref_start_and_bulk_memory_fill() {
+    for (label, max_fuel, max_mem_bytes, wasm) in [
+        (
+            "call-ref-fuel",
+            1_024u64,
+            None,
+            call_ref_fuel_exhaustion_wasm(),
+        ),
+        ("start-fuel", 100u64, None, fuel_limited_start_wasm()),
+        (
+            "bulk-fill-fuel",
+            100u64,
+            Some(4 * 1024 * 1024),
+            fuel_limited_bulk_fill_wasm(),
+        ),
+    ] {
+        let default_cfg = WasmExecutorConfig::default();
+        let mut executor = test_executor(WasmExecutorConfig {
+            max_fuel,
+            max_call_ms: 2_000,
+            max_mem_bytes: max_mem_bytes.unwrap_or(default_cfg.max_mem_bytes),
+            ..default_cfg
+        });
+        let request = ModuleCallRequest {
+            module_id: format!("m.{label}"),
+            wasm_hash: sha256_hex_for_test(&wasm),
+            trace_id: format!("trace-{label}"),
+            entrypoint: "call".to_string(),
+            input: Vec::new(),
+            limits: ModuleLimits {
+                max_mem_bytes: executor.config().max_mem_bytes,
+                max_gas: executor.config().max_fuel,
+                max_call_rate: 0,
+                max_output_bytes: executor.config().max_output_bytes,
+                max_effects: 0,
+                max_emits: 0,
+            },
+            wasm_bytes: Arc::<[u8]>::from(wasm),
+        };
+        let err = executor
+            .call(&request)
+            .expect_err("guest work must consume fuel budget");
+        assert_eq!(err.code, ModuleCallErrorCode::OutOfFuel, "{label}: {err:?}");
+    }
 }
 
 #[cfg(feature = "wasmtime")]
