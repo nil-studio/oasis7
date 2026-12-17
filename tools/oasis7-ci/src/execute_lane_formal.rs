@@ -6,6 +6,7 @@ use std::fs::{self, OpenOptions};
 use std::io::Write as _;
 use std::path::Path;
 
+use crate::arch_feature_policy::is_hex40;
 use crate::json_lite::{JsonValue, parse_json_strict};
 
 #[derive(Debug, Clone)]
@@ -14,6 +15,7 @@ pub struct ExecuteLanePolicy {
     pub required_packages_key: String,
     pub required_wasm_packages_key: String,
     pub umbrella_root_package: String,
+    pub top_baseline_group: String,
     pub baseline_group: String,
     pub distfs_group: String,
     pub workspace_support_group: String,
@@ -72,6 +74,12 @@ impl ExecuteLanePolicy {
             required_packages_key: req_str(obj, "required_packages_key")?,
             required_wasm_packages_key: req_str(obj, "required_wasm_packages_key")?,
             umbrella_root_package: req_str(obj, "umbrella_root_package")?,
+            top_baseline_group: obj
+                .get("top_baseline_group")
+                .and_then(JsonValue::as_str)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("baseline")
+                .to_string(),
             baseline_group: req_str(obj, "baseline_group")?,
             distfs_group: req_str(obj, "distfs_group")?,
             workspace_support_group: req_str(obj, "workspace_support_group")?,
@@ -905,6 +913,177 @@ pub(crate) fn validate_distfs_clippy_handoff(
     }
     if actual_ids != distfs_targets {
         return Err("invalid complete native DistFS Clippy handoff".to_string());
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_private_unit_test_contract(
+    plan: &BTreeMap<String, JsonValue>,
+    g_seen: &BTreeSet<&str>,
+    policy: &ExecuteLanePolicy,
+) -> Result<(), String> {
+    let required_fields = [
+        "ordinary_unit_test_contract_version",
+        "ordinary_unit_test_sources",
+        "ordinary_unit_test_proof_refs",
+        "ordinary_unit_test_excluded_groups",
+        "ordinary_unit_test_excluded_targets",
+    ];
+    let prof = plan
+        .get("execution_profile")
+        .and_then(JsonValue::as_str)
+        .unwrap_or("");
+    let is_empty_arr = |k: &str| {
+        plan.get(k)
+            .and_then(JsonValue::as_array)
+            .is_some_and(<[JsonValue]>::is_empty)
+    };
+    let expected_groups: BTreeSet<&str> = [
+        policy.top_baseline_group.as_str(),
+        policy.baseline_group.as_str(),
+        policy.required_group.as_str(),
+    ]
+    .into_iter()
+    .collect();
+    let targets = plan
+        .get("ordinary_fast_targets")
+        .and_then(JsonValue::as_array);
+    let single_lib_target = targets.and_then(|a| {
+        if a.len() == 1 {
+            a[0].as_object()
+                .filter(|t| t.get("target_kind").and_then(JsonValue::as_str) == Some("lib"))
+        } else {
+            None
+        }
+    });
+
+    if required_fields.iter().any(|k| !plan.contains_key(*k))
+        || plan
+            .get("ordinary_unit_test_contract_version")
+            .and_then(JsonValue::as_int)
+            != Some(1)
+        || plan.get("scope").and_then(JsonValue::as_str) != Some("targeted")
+        || !matches!(prof, "pr-fast" | "main-fast")
+        || plan.get("test_policy_changed").and_then(JsonValue::as_bool) != Some(false)
+        || !is_empty_arr("fast_plan_exceptions")
+        || plan
+            .get("fast_execution_version")
+            .and_then(JsonValue::as_int)
+            != Some(1)
+        || plan.get("ordinary_execution").and_then(JsonValue::as_str) != Some("inline")
+        || plan
+            .get("ordinary_clippy_group")
+            .and_then(JsonValue::as_str)
+            != Some(policy.baseline_group.as_str())
+        || *g_seen != expected_groups
+        || !is_empty_arr("formal_suites")
+        || !is_empty_arr(&policy.required_wasm_packages_key)
+        || single_lib_target.is_none()
+    {
+        return Err("invalid private unit-test execution contract".to_string());
+    }
+
+    let t0 = single_lib_target.unwrap();
+    let owner = t0
+        .get("package")
+        .and_then(JsonValue::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or("incomplete private unit-test source evidence")?;
+    let t0_name = t0
+        .get("target_name")
+        .and_then(JsonValue::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or("incomplete private unit-test source evidence")?;
+
+    let req_pkgs_ok = plan
+        .get(&policy.required_packages_key)
+        .and_then(JsonValue::as_array)
+        .is_some_and(|a| a.len() == 1 && a[0].as_str() == Some(owner));
+    let inputs = plan
+        .get("ordinary_unit_test_sources")
+        .and_then(JsonValue::as_object)
+        .filter(|m| !m.is_empty())
+        .ok_or("incomplete private unit-test source evidence")?;
+    let inputs_ok = inputs.iter().all(|(path, pkg_val)| {
+        pkg_val.as_str() == Some(owner)
+            && path.ends_with(".rs")
+            && !path.starts_with('/')
+            && !path.contains('\\')
+            && !path.split('/').any(|p| matches!(p, "" | "." | ".."))
+            && path.chars().all(|c| (c as u32) >= 32)
+    });
+
+    let refs_arr = plan
+        .get("ordinary_unit_test_proof_refs")
+        .and_then(JsonValue::as_array)
+        .filter(|a| !a.is_empty())
+        .ok_or("incomplete private unit-test source evidence")?;
+    let mut ref_set = BTreeSet::new();
+    for r in refs_arr {
+        let Some(rs) = r.as_str() else {
+            return Err("incomplete private unit-test source evidence".to_string());
+        };
+        if !is_hex40(rs) || !ref_set.insert(rs) {
+            return Err("incomplete private unit-test source evidence".to_string());
+        }
+    }
+    let arch = plan
+        .get("architecture")
+        .and_then(JsonValue::as_object)
+        .ok_or("incomplete private unit-test source evidence")?;
+    let must_refs = [
+        plan.get("source_sha").and_then(JsonValue::as_str),
+        plan.get("tested_sha").and_then(JsonValue::as_str),
+        arch.get("base").and_then(JsonValue::as_str),
+    ];
+    let refs_cover = must_refs
+        .iter()
+        .all(|opt| opt.is_some_and(|s| ref_set.contains(s)));
+
+    let excluded_arr = plan
+        .get("ordinary_unit_test_excluded_groups")
+        .and_then(JsonValue::as_array)
+        .ok_or("incomplete private unit-test source evidence")?;
+    let mut excl_seen = BTreeSet::new();
+    for eg in excluded_arr {
+        let Some(gs) = eg.as_str() else {
+            return Err("incomplete private unit-test source evidence".to_string());
+        };
+        if gs == policy.baseline_group
+            || gs == policy.required_group
+            || !policy.formal_core_groups.contains(gs)
+            || !excl_seen.insert(gs)
+        {
+            return Err("incomplete private unit-test source evidence".to_string());
+        }
+    }
+
+    let omitted_arr = plan
+        .get("ordinary_unit_test_excluded_targets")
+        .and_then(JsonValue::as_array)
+        .ok_or("incomplete private unit-test source evidence")?;
+    let omitted_ok = omitted_arr.iter().all(|item| {
+        let Some(obj) = item.as_object() else {
+            return false;
+        };
+        if obj.len() != 3 {
+            return false;
+        }
+        let (Some(op), Some(okind), Some(oname)) = (
+            obj.get("package").and_then(JsonValue::as_str),
+            obj.get("target_kind").and_then(JsonValue::as_str),
+            obj.get("target_name").and_then(JsonValue::as_str),
+        ) else {
+            return false;
+        };
+        !op.is_empty()
+            && !oname.is_empty()
+            && matches!(okind, "lib" | "test")
+            && (op, okind, oname) != (owner, "lib", t0_name)
+    });
+
+    if !req_pkgs_ok || !inputs_ok || !refs_cover || !omitted_ok {
+        return Err("incomplete private unit-test source evidence".to_string());
     }
     Ok(())
 }

@@ -7,7 +7,8 @@ use std::process::Command;
 
 use crate::arch_feature_policy::is_hex40;
 use crate::execute_lane_formal::{
-    ExecuteLanePolicy, plan_str_list, validate_distfs_clippy_handoff, validate_support_handoff,
+    ExecuteLanePolicy, plan_str_list, validate_distfs_clippy_handoff,
+    validate_private_unit_test_contract, validate_support_handoff,
 };
 use crate::json_lite::JsonValue;
 
@@ -651,6 +652,9 @@ pub fn validate_fast_plan<'a>(
     }
     let has_distfs_clippy = plan.contains_key("distfs_clippy_contract_version")
         || plan.contains_key("distfs_clippy_group");
+    let has_private_unit = UNIT_TEST_CONTRACT_FIELDS
+        .iter()
+        .any(|k| plan.contains_key(*k));
     let has_support = [
         "ordinary_support_contract_version",
         "ordinary_support_handoffs",
@@ -680,6 +684,9 @@ pub fn validate_fast_plan<'a>(
         }
         if has_support {
             return Err("support handoff requires a compatible fast plan".to_string());
+        }
+        if has_private_unit {
+            return Err("private unit-test contract requires a compatible fast plan".to_string());
         }
         if plan
             .get("fast_execution_version")
@@ -793,14 +800,8 @@ pub fn validate_fast_plan<'a>(
             }
         }
     }
-    if UNIT_TEST_CONTRACT_FIELDS
-        .iter()
-        .any(|k| plan.contains_key(*k))
-        && !UNIT_TEST_CONTRACT_FIELDS
-            .iter()
-            .all(|k| plan.contains_key(*k))
-    {
-        return Err("incomplete private unit-test contract".to_string());
+    if has_private_unit {
+        validate_private_unit_test_contract(plan, &g_seen, policy)?;
     }
     if plan.contains_key("ordinary_controls_in_rust_baseline_version")
         || plan.contains_key("ordinary_wasm_group")

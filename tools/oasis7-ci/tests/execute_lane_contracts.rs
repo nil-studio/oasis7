@@ -624,5 +624,77 @@ fn execute_lane_rejects_incomplete_inline_partitions_and_featured_support_handof
         .unwrap();
     assert!(!out4.status.success());
 
+    // 4. Private unit-test contract with empty sources/proof_refs must fail closed
+    let bad_priv_plan = tmp.join("bad_priv.json");
+    fs::write(
+        &bad_priv_plan,
+        format!(
+            r#"{{
+  "fast_plan_version": 1,
+  "fast_execution_version": 1,
+  "fast_test_inventory_version": 1,
+  "ordinary_unit_test_contract_version": 1,
+  "ordinary_unit_test_sources": {{}},
+  "ordinary_unit_test_proof_refs": [],
+  "ordinary_unit_test_excluded_groups": [],
+  "ordinary_unit_test_excluded_targets": [],
+  "ordinary_execution": "inline",
+  "ordinary_clippy_group": "base_lint",
+  "execution_profile": "pr-fast",
+  "scope": "targeted",
+  "groups": ["baseline", "base_lint", "core_required"],
+  "test_policy_changed": false,
+  "fast_plan_exceptions": [],
+  "formal_suites": [],
+  "core_required_packages": ["alpha_lib"],
+  "core_required_wasm_packages": [],
+  "ordinary_fast_targets": [
+    {{"package": "alpha_lib", "target_kind": "lib", "target_name": "alpha_lib", "default_features": true, "features": [], "cases": ["c1"]}}
+  ],
+  "source_sha": "{sha}",
+  "tested_sha": "{sha}",
+  "architecture": {{"base": "{sha}", "source": "{sha}", "tested": "{sha}"}},
+  "ordinary_execution_contract": {{
+    "version": 1,
+    "mode": "inline",
+    "candidate_container_eligible": false,
+    "supports_universal_v2": false,
+    "logical_harness_aliases": {{}},
+    "artifact_partitions": [],
+    "partitions": ["all"],
+    "required_wasm_packages": [],
+    "required_host_docker_wasm_fixtures": [],
+    "delegated_clippy": [],
+    "deferred_cases": {{}}
+  }}
+}}"#
+        ),
+    )
+    .unwrap();
+    let out5 = Command::new(bin)
+        .args([
+            "execute-lane",
+            "required-args",
+            "--phase",
+            "native-commands",
+            "--plan-file",
+            bad_priv_plan.to_str().unwrap(),
+            "--config",
+            scope_p.to_str().unwrap(),
+            "--lane-policy",
+            pol_p.to_str().unwrap(),
+            "--head-sha",
+            sha,
+            "--source-sha",
+            sha,
+        ])
+        .output()
+        .unwrap();
+    assert!(!out5.status.success());
+    assert!(
+        String::from_utf8_lossy(&out5.stderr)
+            .contains("incomplete private unit-test source evidence")
+    );
+
     let _ = fs::remove_dir_all(&tmp);
 }
