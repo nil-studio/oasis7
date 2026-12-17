@@ -12,7 +12,7 @@ use oasis7_client_api::{
 };
 
 #[derive(Debug)]
-pub(in super::super) enum SignedAgentRefusal {
+pub enum SignedAgentRefusal {
     Decode(DecodeError),
     Work(WorkError),
     Authority(ServiceAuthorityWorkErrorV1<MemoryReservation>),
@@ -29,6 +29,73 @@ fn copy_identity(value: &str) -> Result<String, WorkError> {
     }
     out.push_str(value);
     Ok(out)
+}
+
+/// #8337 Verify borrowed, already decoded agent fields against trusted local
+/// identity. This checks neither the transport nor execution authorization.
+/// The caller retains and pays for the input throughout verification.
+pub fn verify_signed_agent_fields_v1(
+    request: &oasis7_client_api::world_service::SubmitIntentRequest<WorldServicePayloadV1>,
+    world_id: &str,
+    local_genesis: &str,
+    memory: &oasis7_proto::memory_budget::MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+) -> Result<(), SignedAgentRefusal> {
+    use SignedAgentRefusal as Error;
+    if request.contract_version != WORLD_SERVICE_CONTRACT_VERSION
+        || request.deadline_unix_ms.is_some()
+    {
+        return Err(Error::Unsupported);
+    }
+    let source = Work {
+        memory,
+        counters: RefCell::new(work),
+        cancelled: RefCell::new(cancelled),
+    };
+
+    // Correlation derives the world from local context. Independently
+    // bind the world inside the signed bytes before retaining them.
+    let signed_world = match &request.signed_payload {
+        WorldServicePayloadV1::Scheduler(s) => &s.request.captured_base_binding.world_id,
+        WorldServicePayloadV1::Cognition(s) => &s.request.request.captured_base_binding.world_id,
+        WorldServicePayloadV1::Delegation(s) => &s.request.world_id,
+        _ => return Err(Error::Unsupported),
+    };
+    charge(&source, 1, world_id.len()).map_err(Error::Work)?;
+    if signed_world.as_str() != world_id {
+        return Err(Error::Correlation);
+    }
+    let size = add(world_id.len(), local_genesis.len()).map_err(Error::Work)?;
+    charge(&source, 2, size).map_err(Error::Work)?;
+    // Bridge the initial allocation until derivation has its own fee.
+    let bridge = source.reserve(size).map_err(Error::Work)?;
+    let world = WorldIdentity {
+        world_id: copy_identity(world_id).map_err(Error::Work)?,
+        genesis_digest: copy_identity(local_genesis).map_err(Error::Work)?,
+    };
+    // This verifies the original signed request and Scheduler revision,
+    // then validates the entire derived key and payload digest.
+    let derived = derive_correlation_with_work_v1(world, &request.signed_payload, &source)
+        .map_err(Error::Authority)?;
+    drop(bridge);
+    let expected = derived.correlation();
+    let key = &expected.key;
+    for field in [
+        &key.world.world_id,
+        &key.world.genesis_digest,
+        &key.verified_subject,
+        &key.operation_domain,
+        &key.nonce_scope,
+        &key.request_id_or_nonce,
+        &expected.payload_digest,
+    ] {
+        charge(&source, 1, field.len()).map_err(Error::Work)?;
+    }
+    if expected != &request.correlation {
+        return Err(Error::Correlation);
+    }
+    Ok(())
 }
 
 impl NodeRuntime {
@@ -57,60 +124,14 @@ impl NodeRuntime {
             else {
                 return Err(Error::Unsupported);
             };
-            if request.contract_version != WORLD_SERVICE_CONTRACT_VERSION
-                || request.deadline_unix_ms.is_some()
-            {
-                return Err(Error::Unsupported);
-            }
-            let source = Work {
-                memory: &self.memory_budget,
-                counters: RefCell::new(work),
-                cancelled: RefCell::new(cancelled),
-            };
-            let world_id = self.config.world_id.as_str();
-            // Correlation derives the world from local context. Independently
-            // bind the world inside the signed bytes before retaining them.
-            let signed_world = match &request.signed_payload {
-                WorldServicePayloadV1::Scheduler(s) => &s.request.captured_base_binding.world_id,
-                WorldServicePayloadV1::Cognition(s) => {
-                    &s.request.request.captured_base_binding.world_id
-                }
-                WorldServicePayloadV1::Delegation(s) => &s.request.world_id,
-                _ => return Err(Error::Unsupported),
-            };
-            charge(&source, 1, world_id.len()).map_err(Error::Work)?;
-            if signed_world.as_str() != world_id {
-                return Err(Error::Correlation);
-            }
-            let size = add(world_id.len(), local_genesis.len()).map_err(Error::Work)?;
-            charge(&source, 2, size).map_err(Error::Work)?;
-            // Bridge the initial allocation until derivation has its own fee.
-            let bridge = source.reserve(size).map_err(Error::Work)?;
-            let world = WorldIdentity {
-                world_id: copy_identity(world_id).map_err(Error::Work)?,
-                genesis_digest: copy_identity(local_genesis).map_err(Error::Work)?,
-            };
-            // This verifies the original signed request and Scheduler revision,
-            // then validates the entire derived key and payload digest.
-            let derived = derive_correlation_with_work_v1(world, &request.signed_payload, &source)
-                .map_err(Error::Authority)?;
-            drop(bridge);
-            let expected = derived.correlation();
-            let key = &expected.key;
-            for field in [
-                &key.world.world_id,
-                &key.world.genesis_digest,
-                &key.verified_subject,
-                &key.operation_domain,
-                &key.nonce_scope,
-                &key.request_id_or_nonce,
-                &expected.payload_digest,
-            ] {
-                charge(&source, 1, field.len()).map_err(Error::Work)?;
-            }
-            if expected != &request.correlation {
-                return Err(Error::Correlation);
-            }
+            verify_signed_agent_fields_v1(
+                request,
+                &self.config.world_id,
+                local_genesis,
+                &self.memory_budget,
+                work,
+                cancelled,
+            )?;
         }
         self.retain_local_original(action_id, player, raw, work, cancelled)
             .map_err(Error::Work)

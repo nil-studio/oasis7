@@ -18,6 +18,7 @@ use oasis7_world_service::consensus_action_payload::{
 pub(in super::super) enum Error {
     Input(DecodeError),
     Bootstrap,
+    Agent(oasis7_node::SignedAgentRefusal),
     Batch(RetainedBatchError),
 }
 
@@ -26,6 +27,56 @@ pub(in super::super) struct Batch<'a> {
     commit: &'a NodeExecutionCommitContext,
     // Keep all action and view capacity charged until the last borrow ends.
     _views: ReservedValue<Vec<ReservedValue<&'a Vec<u8>>>>,
+}
+
+/// Only expose agent intents after every signature and correlation passed.
+/// The retained batch owns all decoded records until the last borrow ends.
+pub(in super::super) struct CheckedAgents<'a>(Batch<'a>);
+impl CheckedAgents<'_> {
+    pub(in super::super) fn intents(
+        &self,
+    ) -> impl ExactSizeIterator<
+        Item = (
+            &NodeConsensusAction,
+            &oasis7_world_service::SubmitIntentRequest<oasis7_world_service::WorldServicePayloadV1>,
+        ),
+    > {
+        self.0
+            .records()
+            .map(|(action, record)| (action, record.intent().expect("checked agent intent")))
+    }
+}
+
+impl<'a> Batch<'a> {
+    pub(in super::super) fn check_agents(
+        self,
+        expected: &oasis7_world_service::WorldIdentity,
+        memory: &MemoryBudget,
+        work: &mut CanonicalCborWorkV1,
+        cancelled: &mut dyn FnMut() -> bool,
+    ) -> Result<CheckedAgents<'a>, Error> {
+        if !self._views.uses_budget(memory) {
+            return Err(Error::Input(DecodeError::Memory));
+        }
+        charge(work, cancelled, 1, expected.world_id.len())?;
+        if self.commit.world_id != expected.world_id || self.catalog.records().is_empty() {
+            return Err(Error::Input(DecodeError::Invalid));
+        }
+        for (_, record) in self.records() {
+            let request = record.intent().ok_or(Error::Input(DecodeError::Invalid))?;
+            oasis7_node::verify_signed_agent_fields_v1(
+                request,
+                &expected.world_id,
+                &expected.genesis_digest,
+                memory,
+                work,
+                cancelled,
+            )
+            .map_err(Error::Agent)?;
+        }
+        charge(work, cancelled, 1, 0)?;
+        Ok(CheckedAgents(self))
+    }
 }
 
 impl Batch<'_> {

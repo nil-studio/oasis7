@@ -91,6 +91,8 @@ mod node_engine_transfer_filter;
 mod node_runtime_batch_retention;
 mod node_runtime_committed_batches;
 mod node_runtime_core;
+#[cfg(not(target_arch = "wasm32"))]
+pub use node_runtime_core::{SignedAgentRefusal, verify_signed_agent_fields_v1};
 mod node_runtime_lifecycle;
 mod node_runtime_local_bootstrap;
 mod node_runtime_replicated_input;

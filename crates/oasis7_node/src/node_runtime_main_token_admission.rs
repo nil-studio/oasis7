@@ -228,6 +228,8 @@ fn admit_policy(
 
 #[path = "node_runtime_paid_original.rs"]
 mod paid_original;
+#[cfg(not(target_arch = "wasm32"))]
+pub use paid_original::signed_agent::{SignedAgentRefusal, verify_signed_agent_fields_v1};
 
 #[path = "node_runtime_cleanup_qualification.rs"]
 mod cleanup_qualification;
