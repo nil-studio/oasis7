@@ -574,7 +574,37 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
         .unwrap();
     assert_eq!(probe.len(), 2);
     assert_eq!(pool.used(), probe.reserved_bytes());
-    drop(probe);
+    let live = pool.used();
+    let pressure = pool
+        .reserve(
+            maximum - live,
+            oasis7_proto::memory_budget::MemoryClass::Ordinary,
+        )
+        .unwrap();
+    assert!(
+        matches!(probe.publish(world.clone(),&pool,&mut allowance(),&mut ||false,maximum),Err(e) if e=="projection memory")
+    );
+    drop(pressure);
+    assert_eq!(pool.used(), 0);
+    let retry = staged
+        .paid_journal_copy(&world, &pool, &mut allowance(), &mut || false, maximum)
+        .unwrap();
+    let source = pool.used();
+    let mut admitted = false;
+    // Observe the destination fee, then cancel after the staging fee drops.
+    let late = retry.publish(
+        world.clone(),
+        &pool,
+        &mut allowance(),
+        &mut || {
+            let stop = admitted;
+            admitted |= pool.used() > source;
+            stop
+        },
+        maximum,
+    );
+    assert!(matches!(late, Err(e) if e=="cancelled projection"));
+    assert_eq!(pool.used(), 0);
     // Interrupt the final codec checkpoint, then the completed batch.
     for stop in [polls - 1, polls] {
         let mut seen = 0;
@@ -595,20 +625,24 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
         assert_eq!(seen, stop);
         assert_eq!(pool.used(), 0);
     }
+    let mut remaining = allowance();
     let paid = staged
-        .paid_journal_copy(&world, &pool, &mut allowance(), &mut || false, maximum)
+        .paid_journal_copy(&world, &pool, &mut remaining, &mut || false, maximum)
         .unwrap();
-    let mut reference = world.clone();
-    super::super::world_service_execution::finalize_intents(&mut reference, staged).unwrap();
-    super::super::world_service_execution::finalize_intents(&mut world, paid).unwrap();
+    let publication = paid
+        .publish(world.clone(), &pool, &mut remaining, &mut || false, maximum)
+        .unwrap();
+    super::super::world_service_execution::finalize_intents(&mut world, staged).unwrap();
+    assert!(publication.matches(&world));
+    assert!(publication.reserved_bytes() > 0);
+    assert_eq!(pool.used(), publication.reserved_bytes());
+    drop(publication);
     assert_eq!(pool.used(), 0);
-    assert_eq!(
-        world.capability_revocation_state().world_service_results,
-        reference
-            .capability_revocation_state()
-            .world_service_results
-    );
     let key = correlation::key_digest(&original.correlation.key).unwrap();
+    assert_eq!(
+        key.len(),
+        super::super::world_service_execution::RESULT_KEY_BYTES
+    );
     let result: CanonicalIntentResultV1 = serde_json::from_value(
         world.capability_revocation_state().world_service_results[&key].clone(),
     )

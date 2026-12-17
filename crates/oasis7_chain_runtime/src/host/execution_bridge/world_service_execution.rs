@@ -60,7 +60,7 @@ impl StagedResults {
         work: &mut oasis7_wasm_abi::CanonicalCborWorkV1,
         cancelled: &mut dyn FnMut() -> bool,
         maximum: usize,
-    ) -> Result<Self, &'static str> {
+    ) -> Result<VerifiedResults, &'static str> {
         if !self
             ._reservation
             .as_ref()
@@ -84,7 +84,7 @@ impl StagedResults {
         if cancelled() {
             return Err("cancelled terminal result batch");
         }
-        Ok(target)
+        Ok(VerifiedResults(target))
     }
 
     #[cfg(test)]
@@ -119,7 +119,7 @@ impl StagedResults {
         work: &mut oasis7_wasm_abi::CanonicalCborWorkV1,
         cancelled: &mut dyn FnMut() -> bool,
         maximum: usize,
-    ) -> Result<Self, String> {
+    ) -> Result<VerifiedResults, String> {
         if self._reservation.is_some()
             || self.results.len() != self.runtime_action_ids.len()
             || self.runtime_action_ids.iter().all(Option::is_none)
@@ -184,20 +184,105 @@ impl StagedResults {
         if cancelled() {
             return Err("cancelled journal batch".into());
         }
-        Ok(target)
-    }
-
-    #[cfg(test)]
-    pub(super) fn reserved_bytes(&self) -> usize {
-        self._reservation
-            .as_ref()
-            .expect("reserved staging")
-            .bytes()
+        Ok(VerifiedResults(target))
     }
 
     fn push(&mut self, result: CanonicalIntentResultV1, runtime_action_id: Option<u64>) {
         self.results.push(result);
         self.runtime_action_ids.push(runtime_action_id);
+    }
+}
+
+// A staging reservation alone only pays for vector slots. Prevent these
+// fully verified batches from accidentally entering the legacy finalizer.
+#[cfg(test)]
+pub(super) struct VerifiedResults(StagedResults);
+
+#[cfg(test)]
+pub(super) const RESULT_KEY_BYTES: usize = "blake3:".len() + 64;
+
+// Own the candidate until the last read. No extraction, mutation or clone.
+// Only incremental JSON payloads and lookup keys are covered here. The
+// pre-existing World, Runtime containers and validation cache remain external.
+#[cfg(test)]
+pub(super) struct PublishedResults {
+    world: World,
+    projection: oasis7_proto::memory_budget::MemoryReservation,
+}
+
+#[cfg(test)]
+impl PublishedResults {
+    pub(super) fn reserved_bytes(&self) -> usize {
+        self.projection.bytes()
+    }
+
+    pub(super) fn matches(&self, reference: &World) -> bool {
+        self.world
+            .capability_revocation_state()
+            .world_service_results
+            == reference
+                .capability_revocation_state()
+                .world_service_results
+            && self.world.journal().events == reference.journal().events
+    }
+}
+
+#[cfg(test)]
+impl VerifiedResults {
+    pub(super) fn len(&self) -> usize {
+        self.0.len()
+    }
+    pub(super) fn reserved_bytes(&self) -> usize {
+        self.0._reservation.as_ref().unwrap().bytes()
+    }
+
+    pub(super) fn publish(
+        self,
+        world: World,
+        memory: &oasis7_proto::memory_budget::MemoryBudget,
+        work: &mut oasis7_wasm_abi::CanonicalCborWorkV1,
+        cancelled: &mut dyn FnMut() -> bool,
+        maximum: usize,
+    ) -> Result<PublishedResults, String> {
+        use oasis7_proto::memory_budget::MemoryClass;
+        if !self
+            .0
+            ._reservation
+            .as_ref()
+            .is_some_and(|fee| fee.uses_budget(memory))
+        {
+            return Err("foreign projection pool".into());
+        }
+        // Preflight every record before the first write. Charge measurement,
+        // materialization and the ledger copy, retaining both JSON graphs.
+        let mut total = 0usize;
+        for result in &self.0.results {
+            let length = measure_projection(result, work, cancelled, 3)?;
+            total = json_storage(length)
+                .and_then(|n| {
+                    n.checked_add(
+                        RESULT_KEY_BYTES
+                            + std::mem::size_of::<String>()
+                            + std::mem::size_of::<serde_json::Value>(),
+                    )
+                })
+                .and_then(|n| n.checked_mul(2))
+                .and_then(|n| total.checked_add(n))
+                .filter(|n| *n <= maximum)
+                .ok_or("projection storage limit")?;
+        }
+        let projection = memory
+            .reserve(total, MemoryClass::Ordinary)
+            .map_err(|_| "projection memory")?;
+        let mut owner = PublishedResults { world, projection };
+        if cancelled() {
+            return Err("cancelled projection".into());
+        }
+        finalize_intents(&mut owner.world, self.0)?;
+        if cancelled() {
+            return Err("cancelled projection".into());
+        }
+        Ok(owner)
     }
 }
 
@@ -535,6 +620,52 @@ fn apply_sources<T: IntentSource>(
     Ok(staged)
 }
 
+#[cfg(test)]
+fn measure_projection(
+    value: &impl serde::Serialize,
+    work: &mut oasis7_wasm_abi::CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    passes: u64,
+) -> Result<usize, &'static str> {
+    use oasis7_world_state::util::{JsonHashWorkErrorV1, measure_json_with_work_v1};
+    measure_json_with_work_v1(value, &mut |visits, bytes| {
+        if cancelled() {
+            return Err("cancelled journal measurement");
+        }
+        // Include the subsequent materialization in the same allowance.
+        let visits = visits.checked_mul(passes).ok_or("journal visit budget")?;
+        let bytes = bytes.checked_mul(passes).ok_or("journal byte budget")?;
+        work.visits_remaining = work
+            .visits_remaining
+            .checked_sub(visits)
+            .ok_or("journal visit budget")?;
+        work.bytes_remaining = work
+            .bytes_remaining
+            .checked_sub(bytes)
+            .ok_or("journal byte budget")?;
+        Ok(())
+    })
+    .map_err(|e| match e {
+        JsonHashWorkErrorV1::Work(reason) => reason,
+        JsonHashWorkErrorV1::Codec(_) => "journal event measurement",
+    })
+}
+
+#[cfg(test)]
+fn json_storage(length: usize) -> Option<usize> {
+    use oasis7_proto::memory_budget::requested_btree_bytes;
+    // A JSON member requires at least two quotes, a colon and a value.
+    // Charge separate single-entry trees to cover many nested small maps.
+    // Each array element consumes at least one wire byte. Allow four Value
+    // slots per byte for minimum Vec growth, plus key/string contents.
+
+    let tree = requested_btree_bytes::<String, serde_json::Value>(1)?;
+    let slot = std::mem::size_of::<serde_json::Value>();
+    (length / 4)
+        .checked_mul(tree)?
+        .checked_add(length.checked_mul(4 * slot + 1)?)
+}
+
 // Qualify the concrete WorldEvent JSON profile before to_value. The source
 // journal is immutable across both passes. This reserves requested temporary
 // storage including the insertion into a separately paid receipt graph.
@@ -549,7 +680,7 @@ fn admit_journal_events(
     maximum: usize,
 ) -> Result<(usize, oasis7_proto::memory_budget::MemoryReservation), String> {
     use oasis7_proto::memory_budget::{MemoryClass, requested_btree_bytes};
-    use oasis7_world_state::util::{JsonHashWorkErrorV1, measure_json_with_work_v1};
+
     let mut count = 0usize;
     let mut length = 0usize;
     for event in world.journal().events.iter() {
@@ -564,27 +695,7 @@ fn admit_journal_events(
             continue;
         }
         count = count.checked_add(1).ok_or("journal count overflow")?;
-        let bytes = measure_json_with_work_v1(event, &mut |visits, bytes| {
-            if cancelled() {
-                return Err("cancelled journal measurement");
-            }
-            // Include the subsequent materialization in the same allowance.
-            let visits = visits.checked_mul(2).ok_or("journal visit budget")?;
-            let bytes = bytes.checked_mul(2).ok_or("journal byte budget")?;
-            work.visits_remaining = work
-                .visits_remaining
-                .checked_sub(visits)
-                .ok_or("journal visit budget")?;
-            work.bytes_remaining = work
-                .bytes_remaining
-                .checked_sub(bytes)
-                .ok_or("journal byte budget")?;
-            Ok(())
-        })
-        .map_err(|e| match e {
-            JsonHashWorkErrorV1::Work(reason) => reason,
-            JsonHashWorkErrorV1::Codec(_) => "journal event measurement",
-        })?;
+        let bytes = measure_projection(event, work, cancelled, 2)?;
         length = length
             .checked_add(bytes)
             .filter(|n| *n <= maximum)
@@ -593,22 +704,14 @@ fn admit_journal_events(
     if count == 0 {
         return Err("service gameplay execution produced no correlated event evidence".into());
     }
-    // A JSON member requires at least two quotes, a colon and a value.
-    // Charge separate single-entry trees to cover many nested small maps.
-    // Each array element consumes at least one wire byte. Allow four Value
-    // slots per byte for minimum Vec growth, plus key/string contents.
-    let tree =
-        requested_btree_bytes::<String, serde_json::Value>(1).ok_or("journal tree overflow")?;
     let slot = std::mem::size_of::<serde_json::Value>();
     let insertion = members
         .checked_add(1)
         .and_then(requested_btree_bytes::<String, serde_json::Value>)
         .and_then(|bytes| bytes.checked_add("events".len()))
         .ok_or("journal receipt overflow")?;
-    let total = (length / 4)
-        .checked_mul(tree)
+    let total = json_storage(length)
         .and_then(|n| n.checked_add(insertion))
-        .and_then(|n| n.checked_add(length.checked_mul(4 * slot + 1)?))
         .and_then(|n| n.checked_add(count.checked_mul(slot)?))
         .filter(|n| *n <= maximum)
         .ok_or("journal event storage limit")?;
