@@ -123,8 +123,16 @@ fn runtime_history_index_real_genesis_and_windows_preserve_immutable_original_ro
             row(ordinal)
         );
     }
-    assert!(select_runtime_history_window_v1(&evicted, 0, 1, &memory, || false).is_err());
-    assert!(select_runtime_history_window_v1(&parent, u64::MAX, 2, &memory, || false).is_err());
+    assert!(matches!(
+        select_runtime_history_window_v1(&evicted, 0, 1, &memory, || false),
+        Err(ValueTreeError::Invalid("Runtime History index"))
+    ));
+    assert!(matches!(
+        select_runtime_history_window_v1(&parent, u64::MAX, 2, &memory, || false),
+        Err(ValueTreeError::Invalid(
+            "Runtime History capsule framing/window"
+        ))
+    ));
 
     // Corrupt the actual physical root after a successful qualification.
     // The cached structural owner never substitutes for actual point IO.
@@ -133,16 +141,16 @@ fn runtime_history_index_real_genesis_and_windows_preserve_immutable_original_ro
             .unwrap()
             .as_bytes(),
     );
-    assert!(
+    assert!(matches!(
         read_runtime_history_index_point_v1(
             RuntimeHistoryLaneV1::Journal,
             &before,
             31,
             &mut read,
             &mut work()
-        )
-        .is_err()
-    );
+        ),
+        Err(ValueTreeError::MissingNode(_))
+    ));
 }
 #[test]
 fn runtime_history_index_finite_work_and_cross_lane_keys_fail_closed() {
@@ -154,36 +162,38 @@ fn runtime_history_index_finite_work_and_cross_lane_keys_fail_closed() {
         bytes_remaining: 1 << 20,
     };
     let mut read = context(&pages, &memory, &window, &mut quota, &mut keys);
-    assert!(
+    assert!(matches!(
         qualify_runtime_history_index_v1(
             RuntimeHistoryLaneV1::Tick,
             &window,
             &mut read,
             &mut work()
-        )
-        .is_err()
-    );
+        ),
+        Err(ValueTreeError::Invalid("Runtime History index"))
+    ));
     let mut limited = work();
     limited.cells_remaining = 1;
-    assert!(
+    assert!(matches!(
         qualify_runtime_history_index_v1(
             RuntimeHistoryLaneV1::Journal,
             &window,
             &mut read,
             &mut limited
-        )
-        .is_err()
-    );
-    assert!(
+        ),
+        Err(ValueTreeError::ResourceLimited(
+            "Runtime History index cells"
+        ))
+    ));
+    assert!(matches!(
         read_runtime_history_index_point_v1(
             RuntimeHistoryLaneV1::Journal,
             &window,
             2,
             &mut read,
             &mut work()
-        )
-        .is_err()
-    );
+        ),
+        Err(ValueTreeError::Invalid("Runtime History index"))
+    ));
     let q = qualify_runtime_history_index_v1(
         RuntimeHistoryLaneV1::Journal,
         &window,
@@ -191,8 +201,14 @@ fn runtime_history_index_finite_work_and_cross_lane_keys_fail_closed() {
         &mut work(),
     )
     .unwrap();
-    assert!(select_runtime_history_window_v1(&q, 0, 2, &memory, || true).is_err());
-    assert!(readmit_runtime_history_index_ordinary_v1(&q, &window, &memory, || false).is_err());
+    assert!(matches!(
+        select_runtime_history_window_v1(&q, 0, 2, &memory, || true),
+        Err(ValueTreeError::Cancelled)
+    ));
+    assert!(matches!(
+        readmit_runtime_history_index_ordinary_v1(&q, &window, &memory, || false),
+        Err(ValueTreeError::Invalid("Runtime History index"))
+    ));
 }
 #[test]
 fn runtime_history_capsule_optional_zero_and_window_bounds_preserve_exact_framing() {
@@ -231,12 +247,27 @@ fn runtime_history_capsule_optional_zero_and_window_bounds_preserve_exact_framin
     assert_ne!(absent.canonical_bytes().unwrap(), bytes);
     let mut forged = absent.canonical_bytes().unwrap();
     forged[RUNTIME_HISTORY_MAGIC_V1.len() + 32 + 1] = 1;
-    assert!(RuntimeHistoryManifestV1::from_canonical_bytes(&forged).is_err());
+    assert!(matches!(
+        RuntimeHistoryManifestV1::from_canonical_bytes(&forged),
+        Err(ValueTreeError::Invalid(
+            "Runtime History capsule framing/window"
+        ))
+    ));
     let mut invalid = manifest.clone();
     invalid.lanes[0].start = u64::MAX;
     invalid.lanes[0].count = 1;
-    assert!(invalid.canonical_bytes().is_err());
-    assert!(RuntimeHistoryManifestV1::from_canonical_bytes(&bytes[..bytes.len() - 1]).is_err());
+    assert!(matches!(
+        invalid.canonical_bytes(),
+        Err(ValueTreeError::Invalid(
+            "Runtime History capsule framing/window"
+        ))
+    ));
+    assert!(matches!(
+        RuntimeHistoryManifestV1::from_canonical_bytes(&bytes[..bytes.len() - 1]),
+        Err(ValueTreeError::Invalid(
+            "Runtime History capsule framing/window"
+        ))
+    ));
 }
 
 #[test]
@@ -292,9 +323,10 @@ fn runtime_history_append_updates_real_tail_without_mutating_old_root() {
                 .unwrap(),
             row(2)
         );
-        assert!(
-            qualify_runtime_history_index_v1(lane, &after, &mut after_read, &mut work()).is_ok()
-        );
+        let requalified =
+            qualify_runtime_history_index_v1(lane, &after, &mut after_read, &mut work())
+                .expect("appended runtime history index must re-qualify");
+        assert_eq!(requalified.window(), &after);
     }
 }
 
@@ -336,7 +368,12 @@ fn runtime_history_append_refuses_foreign_pool_non_tail_and_cancel() {
         },
         &mut work(),
     );
-    assert!(bad.is_err());
+    assert!(matches!(
+        bad,
+        Err(MemberRecordError::Value(ValueTreeError::Invalid(
+            "Runtime History index"
+        )))
+    ));
     let truncated = select_runtime_history_window_v1(&parent, 0, 1, &memory, || false).unwrap();
     let bad = prepare_runtime_history_index_append_v1(
         &truncated,
@@ -358,7 +395,12 @@ fn runtime_history_append_refuses_foreign_pool_non_tail_and_cancel() {
         },
         &mut work(),
     );
-    assert!(bad.is_err());
+    assert!(matches!(
+        bad,
+        Err(MemberRecordError::Value(ValueTreeError::Invalid(
+            "Runtime History index"
+        )))
+    ));
     let cancelled = prepare_runtime_history_index_append_v1(
         &parent,
         row(2),
@@ -379,7 +421,10 @@ fn runtime_history_append_refuses_foreign_pool_non_tail_and_cancel() {
         },
         &mut work(),
     );
-    assert!(cancelled.is_err());
+    assert!(matches!(
+        cancelled,
+        Err(MemberRecordError::Value(ValueTreeError::Cancelled))
+    ));
     assert_eq!(
         read_runtime_history_index_point_v1(
             RuntimeHistoryLaneV1::Journal,
@@ -422,22 +467,24 @@ fn runtime_history_qualified_point_consumes_real_four_lane_pages_and_selected_wi
         drop(point);
         assert_eq!(memory.used(), retained);
         for outside in [0, 3, 4] {
-            assert!(
+            assert!(matches!(
                 read_qualified_runtime_history_index_point_v1(
                     &selected,
                     outside,
                     &mut read,
                     &mut work(),
-                )
-                .is_err()
-            );
+                ),
+                Err(ValueTreeError::Invalid("Runtime History index"))
+            ));
         }
         let mut exhausted = work();
         exhausted.cells_remaining = 0;
-        assert!(
-            read_qualified_runtime_history_index_point_v1(&selected, 2, &mut read, &mut exhausted,)
-                .is_err()
-        );
+        assert!(matches!(
+            read_qualified_runtime_history_index_point_v1(&selected, 2, &mut read, &mut exhausted,),
+            Err(ValueTreeError::ResourceLimited(
+                "Runtime History index cells"
+            ))
+        ));
         assert_eq!(memory.used(), retained);
     }
 }
@@ -468,10 +515,10 @@ fn runtime_history_qualified_point_rejects_foreign_pool_wrong_root_and_missing_p
         bytes_remaining: 1 << 20,
     };
     let mut wrong_root = context(&pages, &memory, &other, &mut other_io, &mut other_keys);
-    assert!(
-        read_qualified_runtime_history_index_point_v1(&selected, 1, &mut wrong_root, &mut work(),)
-            .is_err()
-    );
+    assert!(matches!(
+        read_qualified_runtime_history_index_point_v1(&selected, 1, &mut wrong_root, &mut work(),),
+        Err(ValueTreeError::Invalid("Runtime History index"))
+    ));
 
     let mut foreign_io = io();
     let mut foreign_keys = SemanticKeyBudget {
@@ -484,9 +531,10 @@ fn runtime_history_qualified_point_rejects_foreign_pool_wrong_root_and_missing_p
         &mut foreign_io,
         &mut foreign_keys,
     );
-    assert!(read_qualified_runtime_history_index_point_v1(
-        &selected, 1, &mut foreign_read, &mut work(),
-    ).is_err());
+    assert!(matches!(
+        read_qualified_runtime_history_index_point_v1(&selected, 1, &mut foreign_read, &mut work(),),
+        Err(ValueTreeError::Invalid(_))
+    ));
     assert_eq!(memory.used(), retained);
 
     pages.remove(
@@ -497,10 +545,10 @@ fn runtime_history_qualified_point_rejects_foreign_pool_wrong_root_and_missing_p
     // Removing the physical page releases its own reservation.
     let after_remove = memory.used();
     assert!(after_remove < retained);
-    assert!(
-        read_qualified_runtime_history_index_point_v1(&selected, 1, &mut read, &mut work(),)
-            .is_err()
-    );
+    assert!(matches!(
+        read_qualified_runtime_history_index_point_v1(&selected, 1, &mut read, &mut work(),),
+        Err(ValueTreeError::MissingNode(_))
+    ));
     assert_eq!(memory.used(), after_remove);
 }
 
@@ -707,17 +755,19 @@ fn runtime_journal_domain_original_rejects_wrong_lane_bytes_pool_and_cancel() {
         location: accepted.location(),
         encoded_bytes: accepted.original_bytes(),
     };
-    assert!(
+    assert!(matches!(
         bind_runtime_journal_domain_original_v1(
             make_point(RuntimeHistoryLaneV1::Snapshot, valid),
             semantic(&event, &accepted, &memory),
             &memory,
             &mut work(),
             || false,
-        )
-        .is_err()
-    );
-    assert!(
+        ),
+        Err(ValueTreeError::Invalid(
+            "Runtime Journal Domain original binding"
+        ))
+    ));
+    assert!(matches!(
         bind_runtime_journal_domain_original_v1(
             make_point(
                 RuntimeHistoryLaneV1::Journal,
@@ -730,10 +780,12 @@ fn runtime_journal_domain_original_rejects_wrong_lane_bytes_pool_and_cancel() {
             &memory,
             &mut work(),
             || false,
-        )
-        .is_err()
-    );
-    assert!(
+        ),
+        Err(ValueTreeError::Invalid(
+            "Runtime Journal Domain original binding"
+        ))
+    ));
+    assert!(matches!(
         bind_runtime_journal_domain_original_v1(
             make_point(
                 RuntimeHistoryLaneV1::Journal,
@@ -749,39 +801,45 @@ fn runtime_journal_domain_original_rejects_wrong_lane_bytes_pool_and_cancel() {
             &memory,
             &mut work(),
             || false,
-        )
-        .is_err()
-    );
-    assert!(
+        ),
+        Err(ValueTreeError::Invalid(
+            "Runtime Journal Domain original binding"
+        ))
+    ));
+    assert!(matches!(
         bind_runtime_journal_domain_original_v1(
             make_point(RuntimeHistoryLaneV1::Journal, valid),
             semantic(&event, &accepted, &memory),
             &foreign,
             &mut work(),
             || false,
-        )
-        .is_err()
-    );
-    assert!(
+        ),
+        Err(ValueTreeError::Invalid(
+            "Runtime Journal Domain original binding"
+        ))
+    ));
+    assert!(matches!(
         bind_runtime_journal_domain_original_v1(
             make_point(RuntimeHistoryLaneV1::Journal, valid),
             semantic(&event, &accepted, &memory),
             &memory,
             &mut work(),
             || true,
-        )
-        .is_err()
-    );
+        ),
+        Err(ValueTreeError::Cancelled)
+    ));
     let mut exhausted = work();
     exhausted.cells_remaining = 0;
-    assert!(
+    assert!(matches!(
         bind_runtime_journal_domain_original_v1(
             make_point(RuntimeHistoryLaneV1::Journal, valid),
             semantic(&event, &accepted, &memory),
             &memory,
             &mut exhausted,
             || false,
-        )
-        .is_err()
-    );
+        ),
+        Err(ValueTreeError::ResourceLimited(
+            "Runtime History index cells"
+        ))
+    ));
 }

@@ -1,32 +1,53 @@
 use super::*;
+fn assert_distributed_validation_error<T>(result: Result<T, WorldError>, expected_reason: &str) {
+    match result {
+        Err(WorldError::DistributedValidationFailed { reason }) => {
+            assert_eq!(reason, expected_reason);
+        }
+        Err(other) => {
+            panic!("expected DistributedValidationFailed({expected_reason:?}), got {other:?}")
+        }
+        Ok(_) => panic!("expected DistributedValidationFailed({expected_reason:?}), got Ok"),
+    }
+}
+fn assert_recovery_status_unknown<T: std::fmt::Debug>(
+    result: Result<T, crate::AuthoritativeRecoveryCommitError>,
+    expected_substring: &str,
+) {
+    let crate::AuthoritativeRecoveryCommitError::StatusUnknown { reason } =
+        result.expect_err("expected authoritative recovery StatusUnknown error");
+    assert!(
+        reason.contains(expected_substring),
+        "expected {expected_substring:?} in {reason:?}"
+    );
+}
 #[test]
 fn devlocal_context_requires_explicit_safe_profile_and_strong_pin() {
     let public = crate::service_admission::sign_read_request("test", (), &hex::encode([77; 32]))
         .unwrap()
         .subject_public_key;
-    assert!(
-        DevLocalParticipantAuthority::new(
-            oasis7_proto::storage_profile::StorageProfile::DevLocal,
-            &ReleaseSecurityPolicy::default(),
-            public.clone()
-        )
-        .is_ok()
-    );
-    assert!(
+    let valid = DevLocalParticipantAuthority::new(
+        oasis7_proto::storage_profile::StorageProfile::DevLocal,
+        &ReleaseSecurityPolicy::default(),
+        public.clone(),
+    )
+    .expect("DevLocal non-hardened operator authority must succeed");
+    assert_eq!(valid.operator_public_key(), public.as_str());
+    assert_distributed_validation_error(
         DevLocalParticipantAuthority::new(
             oasis7_proto::storage_profile::StorageProfile::ReleaseDefault,
             &ReleaseSecurityPolicy::default(),
-            public.clone()
-        )
-        .is_err()
+            public.clone(),
+        ),
+        "DevLocal participant authority requires effective DevLocal non-hardened policy",
     );
-    assert!(
+    assert_distributed_validation_error(
         DevLocalParticipantAuthority::new(
             oasis7_proto::storage_profile::StorageProfile::DevLocal,
             &ReleaseSecurityPolicy::production_hardened(),
-            public
-        )
-        .is_err()
+            public,
+        ),
+        "DevLocal participant authority requires effective DevLocal non-hardened policy",
     );
 }
 use crate::service_admission::{SignedReadRequest, participant_policy::*, sign_read_request};
@@ -102,23 +123,29 @@ fn devlocal_no_governance_install_register_idempotence_and_explicit_restore() {
     world
         .apply_participant_registration(&owner, &admission, "main", 0)
         .unwrap();
-    assert!(World::from_snapshot(world.snapshot(), world.journal().clone()).is_err());
-    assert!(World::from_snapshot(checkpoint.clone(), world.journal().clone()).is_err());
-    assert!(
+    assert_distributed_validation_error(
+        World::from_snapshot(world.snapshot(), world.journal().clone()),
+        "explicit DevLocal participant authority required",
+    );
+    assert_distributed_validation_error(
+        World::from_snapshot(checkpoint.clone(), world.journal().clone()),
+        "explicit DevLocal participant authority required",
+    );
+    assert_distributed_validation_error(
         World::from_snapshot_with_release_security_policy(
             world.snapshot(),
             world.journal().clone(),
-            ReleaseSecurityPolicy::production_hardened()
-        )
-        .is_err()
+            ReleaseSecurityPolicy::production_hardened(),
+        ),
+        "explicit DevLocal participant authority required",
     );
-    assert!(
+    assert_distributed_validation_error(
         World::from_snapshot_with_devlocal_participant_authority(
             world.snapshot(),
             world.journal().clone(),
-            authority(78)
-        )
-        .is_err()
+            authority(78),
+        ),
+        "DevLocal participant operator or policy mismatch",
     );
     for snapshot in [world.snapshot(), checkpoint] {
         let restored = World::from_snapshot_with_devlocal_participant_authority(
@@ -145,10 +172,9 @@ fn devlocal_bad_pin_signature_manifest_predecessor_and_hardened_world_are_atomic
     let before = world.snapshot();
     let mut wrong = valid.clone();
     wrong.signature_hex = "00".repeat(64);
-    assert!(
-        world
-            .install_devlocal_participant_policy(policy.clone(), wrong)
-            .is_err()
+    assert_distributed_validation_error(
+        world.install_devlocal_participant_policy(policy.clone(), wrong),
+        "invalid private goal owner signature",
     );
     assert_eq!(before, world.snapshot());
     let mut wrong = valid.clone();
@@ -165,17 +191,15 @@ fn devlocal_bad_pin_signature_manifest_predecessor_and_hardened_world_are_atomic
         &hex::encode([77; 32]),
     )
     .unwrap();
-    assert!(
-        world
-            .install_devlocal_participant_policy(policy.clone(), wrong)
-            .is_err()
+    assert_distributed_validation_error(
+        world.install_devlocal_participant_policy(policy.clone(), wrong),
+        "participant policy migration predecessor/history mismatch",
     );
     assert_eq!(before, world.snapshot());
     world.set_release_security_policy(ReleaseSecurityPolicy::production_hardened());
-    assert!(
-        world
-            .install_devlocal_participant_policy(policy, valid)
-            .is_err()
+    assert_distributed_validation_error(
+        world.install_devlocal_participant_policy(policy, valid),
+        "DevLocal participant authority conflicts with effective world authority",
     );
 }
 #[test]
@@ -297,10 +321,9 @@ fn devlocal_issuer_owner_migration_preserves_assets_and_load_requires_pin() {
         &hex::encode([77; 32]),
     )
     .unwrap();
-    assert!(
-        world
-            .install_devlocal_participant_policy(policy.clone(), bad)
-            .is_err()
+    assert_distributed_validation_error(
+        world.install_devlocal_participant_policy(policy.clone(), bad),
+        "invalid private goal owner signature",
     );
     assert_eq!(world.state(), &before);
     world
@@ -327,13 +350,16 @@ fn devlocal_issuer_owner_migration_preserves_assets_and_load_requires_pin() {
             .as_nanos()
     ));
     world.save_to_dir(&path).unwrap();
-    assert!(World::load_from_dir(&path).is_err());
-    assert!(
+    assert_distributed_validation_error(
+        World::load_from_dir(&path),
+        "explicit DevLocal participant authority required",
+    );
+    assert_distributed_validation_error(
         World::load_from_dir_with_release_security_policy(
             &path,
-            ReleaseSecurityPolicy::production_hardened()
-        )
-        .is_err()
+            ReleaseSecurityPolicy::production_hardened(),
+        ),
+        "explicit DevLocal participant authority required",
     );
     let restored =
         World::load_from_dir_with_devlocal_participant_authority(&path, authority(77)).unwrap();
@@ -379,12 +405,15 @@ fn devlocal_trusted_authority_setters_reject_before_mutation() {
         .with_devlocal_participant_authority(authority(77))
         .unwrap();
     let before = local.snapshot();
-    assert!(
-        local
-            .set_governance_finality_signer_registry(registry)
-            .is_err()
+    assert!(matches!(
+        local.set_governance_finality_signer_registry(registry),
+        Err(WorldError::GovernancePolicyInvalid { reason })
+            if reason == "finality signer registry conflicts with explicit DevLocal participant authority"
+    ));
+    assert_distributed_validation_error(
+        local.set_rollback_authority_registry(rollback),
+        "rollback authority conflicts with explicit DevLocal participant authority",
     );
-    assert!(local.set_rollback_authority_registry(rollback).is_err());
     assert_eq!(local.snapshot(), before);
     local
         .validate_devlocal_participant_authority_context()
@@ -419,20 +448,23 @@ fn devlocal_authoritative_recovery_commit_preserves_explicit_context() {
         committed.world.devlocal_participant_authority(),
         world.devlocal_participant_authority()
     );
-    assert!(World::load_authoritative_recovery_generation(&path).is_err());
-    assert!(
+    assert_distributed_validation_error(
+        World::load_authoritative_recovery_generation(&path),
+        "explicit DevLocal participant authority required",
+    );
+    assert_distributed_validation_error(
         World::load_authoritative_recovery_generation_with_release_security_policy(
             &path,
-            ReleaseSecurityPolicy::production_hardened()
-        )
-        .is_err()
+            ReleaseSecurityPolicy::production_hardened(),
+        ),
+        "explicit DevLocal participant authority required",
     );
-    assert!(
+    assert_distributed_validation_error(
         World::load_authoritative_recovery_generation_with_devlocal_participant_authority(
             &path,
-            authority(78)
-        )
-        .is_err()
+            authority(78),
+        ),
+        "DevLocal participant operator or policy mismatch",
     );
     let loaded = World::load_authoritative_recovery_generation_with_devlocal_participant_authority(
         &path,
@@ -443,20 +475,23 @@ fn devlocal_authoritative_recovery_commit_preserves_explicit_context() {
     assert_eq!(loaded.generation_id, committed.generation_id);
     assert_eq!(loaded.recovery_metadata, b"local-metadata");
     assert_eq!(loaded.world.snapshot(), world.snapshot());
-    assert!(World::load_authoritative_recovery_metadata(&path).is_err());
-    assert!(
+    assert_distributed_validation_error(
+        World::load_authoritative_recovery_metadata(&path),
+        "explicit DevLocal participant authority required",
+    );
+    assert_distributed_validation_error(
         World::load_authoritative_recovery_metadata_with_release_security_policy(
             &path,
-            ReleaseSecurityPolicy::production_hardened()
-        )
-        .is_err()
+            ReleaseSecurityPolicy::production_hardened(),
+        ),
+        "explicit DevLocal participant authority required",
     );
-    assert!(
+    assert_distributed_validation_error(
         World::load_authoritative_recovery_metadata_with_devlocal_participant_authority(
             &path,
-            authority(78)
-        )
-        .is_err()
+            authority(78),
+        ),
+        "DevLocal participant operator or policy mismatch",
     );
     assert_eq!(
         World::load_authoritative_recovery_metadata_with_devlocal_participant_authority(
@@ -467,22 +502,25 @@ fn devlocal_authoritative_recovery_commit_preserves_explicit_context() {
         Some(b"local-metadata".to_vec())
     );
     let hash = crate::util::sha256_hex(b"local-metadata");
-    assert!(World::readback_authoritative_recovery_generation(&path, &hash).is_err());
-    assert!(
+    assert_recovery_status_unknown(
+        World::readback_authoritative_recovery_generation(&path, &hash),
+        "explicit DevLocal participant authority required",
+    );
+    assert_recovery_status_unknown(
         World::readback_authoritative_recovery_generation_with_release_security_policy(
             &path,
             &hash,
-            ReleaseSecurityPolicy::production_hardened()
-        )
-        .is_err()
+            ReleaseSecurityPolicy::production_hardened(),
+        ),
+        "explicit DevLocal participant authority required",
     );
-    assert!(
+    assert_recovery_status_unknown(
         World::readback_authoritative_recovery_generation_with_devlocal_participant_authority(
             &path,
             &hash,
-            authority(78)
-        )
-        .is_err()
+            authority(78),
+        ),
+        "DevLocal participant operator or policy mismatch",
     );
     assert!(matches!(
         World::readback_authoritative_recovery_generation_with_devlocal_participant_authority(
@@ -500,10 +538,9 @@ fn devlocal_authoritative_recovery_commit_preserves_explicit_context() {
     world.state.governance_finality_signer_registry =
         Some(crate::GovernanceFinalitySignerRegistry::default());
     let rejected = path.join("invalid-candidate");
-    assert!(
-        world
-            .commit_authoritative_recovery_generation(&rejected, b"invalid")
-            .is_err()
+    assert_recovery_status_unknown(
+        world.commit_authoritative_recovery_generation(&rejected, b"invalid"),
+        "DevLocal participant authority conflicts with effective world authority",
     );
     assert!(!rejected.exists());
     std::fs::remove_dir_all(path).unwrap();
