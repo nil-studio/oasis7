@@ -198,6 +198,9 @@ impl StagedResults {
 #[cfg(test)]
 pub(super) struct VerifiedResults(StagedResults);
 
+#[cfg(test)]
+pub(super) const RESULT_KEY_BYTES: usize = "blake3:".len() + 64;
+
 // Own the candidate until the last read. No extraction, mutation or clone.
 // Only incremental JSON payloads and lookup keys are covered here. The
 // pre-existing World, Runtime containers and validation cache remain external.
@@ -256,7 +259,13 @@ impl VerifiedResults {
         for result in &self.0.results {
             let length = measure_projection(result, work, cancelled, 3)?;
             total = json_storage(length)
-                .and_then(|n| n.checked_add(64 + std::mem::size_of::<serde_json::Value>()))
+                .and_then(|n| {
+                    n.checked_add(
+                        RESULT_KEY_BYTES
+                            + std::mem::size_of::<String>()
+                            + std::mem::size_of::<serde_json::Value>(),
+                    )
+                })
                 .and_then(|n| n.checked_mul(2))
                 .and_then(|n| total.checked_add(n))
                 .filter(|n| *n <= maximum)

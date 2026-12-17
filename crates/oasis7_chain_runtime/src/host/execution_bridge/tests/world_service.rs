@@ -639,6 +639,10 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
     drop(publication);
     assert_eq!(pool.used(), 0);
     let key = correlation::key_digest(&original.correlation.key).unwrap();
+    assert_eq!(
+        key.len(),
+        super::super::world_service_execution::RESULT_KEY_BYTES
+    );
     let result: CanonicalIntentResultV1 = serde_json::from_value(
         world.capability_revocation_state().world_service_results[&key].clone(),
     )
