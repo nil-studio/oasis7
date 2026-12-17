@@ -23,16 +23,41 @@ pub(in super::super) enum Error {
 
 pub(in super::super) struct Batch<'a> {
     catalog: RetainedCatalogV1,
-    actions: &'a [NodeConsensusAction],
+    commit: &'a NodeExecutionCommitContext,
     // Keep all action and view capacity charged until the last borrow ends.
     _views: ReservedValue<Vec<ReservedValue<&'a Vec<u8>>>>,
 }
 
 impl Batch<'_> {
+    /// Consume the entire retained batch. Neither the context nor the
+    /// signed request can be substituted between routing and application.
+    pub(in super::super) fn apply_cleanup(
+        self,
+        world: &mut oasis7_runtime::World,
+        expected_world: &oasis7_world_service::WorldIdentity,
+    ) -> Result<super::super::world_service_execution::StagedResults, String> {
+        use oasis7_world_service::consensus_action_payload::ConsensusActionPayloadBody;
+        let [record] = self.catalog.records() else {
+            return Err("cleanup requires exactly one committed action".into());
+        };
+        let ConsensusActionPayloadBody::WorldCleanupV2 { request } = &record.envelope().body else {
+            return Err("committed action is not cleanup v2".into());
+        };
+        super::super::world_service_cleanup_v2::apply_cleanup(
+            world,
+            self.commit,
+            Some(expected_world),
+            request,
+        )
+    }
+
     pub(in super::super) fn records(
         &self,
     ) -> impl ExactSizeIterator<Item = (&NodeConsensusAction, &RetainedRecordV1)> {
-        self.actions.iter().zip(self.catalog.records())
+        self.commit
+            .committed_actions
+            .iter()
+            .zip(self.catalog.records())
     }
 }
 
@@ -139,7 +164,7 @@ pub(in super::super) fn retain<'a>(
         .map_err(|e| Error::Batch(RetainedBatchError::Composition(e)))?;
     Ok(Batch {
         catalog,
-        actions,
+        commit: context,
         _views: views,
     })
 }

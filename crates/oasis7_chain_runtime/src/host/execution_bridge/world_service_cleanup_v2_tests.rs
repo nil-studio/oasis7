@@ -983,9 +983,7 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
 #[test]
 fn borrowed_catalog_cleanup_uses_begun_runtime_clock() {
     use super::super::driver_replicated_input::borrowed_catalog::retain;
-    use wire::consensus_action_payload::{
-        ConsensusActionPayloadBody, encode_paid_direct_cleanup_v2,
-    };
+    use wire::consensus_action_payload::encode_paid_direct_cleanup_v2;
     let (close, _) = fixture();
     let maximum = 16 << 20;
     let memory = oasis7_proto::memory_budget::MemoryBudget::new(maximum, 0).unwrap();
@@ -1003,18 +1001,25 @@ fn borrowed_catalog_cleanup_uses_begun_runtime_clock() {
             .unwrap(),
     ]);
     drop(raw);
-    let retained = retain(&commit, &memory, &mut work, &mut || false, maximum).unwrap();
-    let (_, record) = retained.records().next().unwrap();
-    let ConsensusActionPayloadBody::WorldCleanupV2 { request } = &record.envelope().body else {
-        panic!("expected cleanup")
-    };
     let (mut world, _) = super::super::governance_authorization_tests::qualified_world_and_anchor();
-    let apply =
-        |w: &mut World| apply_cleanup(w, &commit, Some(&close.expected_world), request).err();
+    let mut apply = |w: &mut World, expected: &WorldIdentity| {
+        let batch = retain(&commit, &memory, &mut work, &mut || false, maximum).unwrap();
+        let result = batch.apply_cleanup(w, expected);
+        assert_eq!(memory.used(), 0);
+        result.err()
+    };
+    let before = world.snapshot();
+    let mut foreign = close.expected_world.clone();
+    foreign.genesis_digest.push('x');
     assert_eq!(
-        apply(&mut world).as_deref(),
+        apply(&mut world, &foreign).as_deref(),
+        Some("cleanup v2 committed World mismatch")
+    );
+    assert_eq!(
+        apply(&mut world, &close.expected_world).as_deref(),
         Some("terminal requires begun formal committed context")
     );
+    assert_eq!(world.snapshot(), before);
     let tick = oasis7_runtime::RuntimeCommittedTickContext {
         height: world.state().time + 1,
         slot: 0,
@@ -1027,10 +1032,10 @@ fn borrowed_catalog_cleanup_uses_begun_runtime_clock() {
     world.begin_formal_execution_tick(&tick).unwrap();
     let before = world.snapshot();
     assert_eq!(
-        apply(&mut world).as_deref(),
+        apply(&mut world, &close.expected_world).as_deref(),
         Some("terminal owner or deadline unavailable")
     );
     assert_eq!(world.snapshot(), before);
-    drop(retained);
+
     assert_eq!(memory.used(), 0);
 }
