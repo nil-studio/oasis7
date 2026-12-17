@@ -34,6 +34,11 @@ pub(in super::super) struct Batch<'a> {
 pub(in super::super) struct CheckedAgents<'a>(Batch<'a>);
 impl CheckedAgents<'_> {
     #[cfg(test)]
+    pub(in super::super) fn uses_budget(&self, memory: &MemoryBudget) -> bool {
+        self.0._views.uses_budget(memory)
+    }
+
+    #[cfg(test)]
     pub(in super::super) fn commit(&self) -> &NodeExecutionCommitContext {
         self.0.commit
     }

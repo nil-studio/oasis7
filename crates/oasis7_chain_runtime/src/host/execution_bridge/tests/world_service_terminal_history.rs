@@ -1,7 +1,7 @@
 //! Signed active task history through the retained Node -> Host -> Runtime boundary.
 use super::super::super::{
     driver_replicated_input::borrowed_catalog::{CheckedAgents, retain},
-    world_service_execution::{apply_checked_single, finalize_intents},
+    world_service_execution::{apply_checked_batch, finalize_intents},
 };
 use super::*;
 use oasis7_agent_api::game::*;
@@ -82,7 +82,7 @@ fn with_checked_original(
     id: &WorldIdentity,
     height: u64,
     req: TaskIntent,
-    consume: impl FnOnce(&CheckedAgents<'_>, TaskIntent),
+    consume: impl FnOnce(&CheckedAgents<'_>, TaskIntent, &oasis7_proto::memory_budget::MemoryBudget),
 ) {
     use oasis7_node::{NodeConfig, NodeRole, NodeRuntime};
     use oasis7_world_service::consensus_action_payload::encode_paid_direct_intent_v1;
@@ -107,33 +107,69 @@ fn with_checked_original(
     assert_eq!(entry.payload_cbor.as_slice(), raw.as_slice());
     drop(raw);
     entry.validate().unwrap();
-    let commit = context(height, entry.payload_cbor.clone());
+    // Distinct consensus IDs exercise within-block idempotency.
+    let commit = batch_context(
+        height,
+        [height, height + 100]
+            .into_iter()
+            .map(|action_id| {
+                NodeConsensusAction::from_payload(action_id, "node-a", entry.payload_cbor.clone())
+                    .unwrap()
+            })
+            .collect(),
+    );
     drop(entry);
     assert_eq!(pool.used(), baseline);
     let batch = retain(&commit, &pool, &mut work, &mut || false, max).unwrap();
     let checked = batch
         .check_agents(id, &pool, &mut work, &mut || false)
         .unwrap();
-    assert_eq!(checked.intents().len(), 1);
+    assert_eq!(checked.intents().len(), 2);
     let (action, verified) = checked.intents().next().unwrap();
     assert_eq!(action.action_id, height);
     assert_eq!(verified, &req);
     let retained = pool.used();
-    consume(&checked, req);
+    consume(&checked, req, &pool);
     assert_eq!(pool.used(), retained);
     drop(checked);
     assert_eq!(pool.used(), baseline);
 }
 
 fn admit(world: &mut World, id: &WorldIdentity, height: u64, req: TaskIntent) {
-    with_checked_original(id, height, req, |checked, original| {
-        let mut different = original.clone();
-        different.deadline_unix_ms = Some(1);
-        assert!(matches!(
-            apply_checked_single(world, id, checked, different),
-            Err(reason) if reason == "service result original mismatch"
-        ));
-        let staged = apply_checked_single(world, id, checked, original).unwrap();
+    use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
+    with_checked_original(id, height, req, |checked, original, memory| {
+        let held = memory.used();
+        let pair = || vec![original.clone(), original.clone()];
+        let mut different = pair();
+        different[1].deadline_unix_ms = Some(1);
+        assert!(
+            matches!(apply_checked_batch(world,id,checked,different,memory),Err(reason) if reason=="service result original mismatch")
+        );
+        let other = MemoryBudget::new(16 << 20, 0).unwrap();
+        assert!(
+            matches!(apply_checked_batch(world,id,checked,pair(),&other),Err(reason) if reason=="foreign service staging pool")
+        );
+        let slots = 2
+            * (std::mem::size_of::<oasis7_world_service::CanonicalIntentResultV1>()
+                + std::mem::size_of::<Option<u64>>());
+        let pressure = memory
+            .reserve((16 << 20) - held - slots + 1, MemoryClass::Ordinary)
+            .unwrap();
+        assert!(
+            matches!(apply_checked_batch(world,id,checked,pair(),memory),Err(reason) if reason=="service staging budget")
+        );
+        drop(pressure);
+        assert_eq!(memory.used(), held);
+        // Post-allocation failure must release both vectors before retry.
+        let mut wrong = id.clone();
+        wrong.world_id.push_str("-foreign");
+        assert!(
+            matches!(apply_checked_batch(world,&wrong,checked,pair(),memory),Err(reason) if reason=="canonical service correlation/world mismatch")
+        );
+        assert_eq!(memory.used(), held);
+        let staged = apply_checked_batch(world, id, checked, pair(), memory).unwrap();
+        assert_eq!(staged.len(), 1);
+        assert_eq!(memory.used(), held + slots);
         finalize_intents(world, staged).unwrap();
     });
 }
@@ -151,7 +187,7 @@ fn check_native_revoke(id: &WorldIdentity, owner: &str, fence: &GameTaskFenceV1)
     let signed = sign_read_request(GAME_NATIVE_DELEGATION_DOMAIN, revoke, owner).unwrap();
     let mut original = request(id, WorldServicePayloadV1::GameNativeDelegation(signed));
     // No grant is installed. Only qualify the original, never execute it.
-    with_checked_original(id, 7, original.clone(), |_, _| {});
+    with_checked_original(id, 7, original.clone(), |_, _, _| {});
     let WorldServicePayloadV1::GameNativeDelegation(signed) = &mut original.signed_payload else {
         unreachable!()
     };
@@ -722,7 +758,7 @@ fn participant_grants_bind_both_signed_originals_and_allow_renewal() {
     renewed.valid_until_tick = DecimalU64(28);
     let fresh = pair(renewed);
     assert_eq!(original.correlation, fresh.correlation);
-    with_checked_original(&id, 1, original.clone(), |_, _| {});
+    with_checked_original(&id, 1, original.clone(), |_, _, _| {});
 
     let max = 16 << 20;
     let pool = oasis7_proto::memory_budget::MemoryBudget::new(max, 0).unwrap();
@@ -784,5 +820,5 @@ fn participant_grants_bind_both_signed_originals_and_allow_renewal() {
         }
         assert_eq!(pool.used(), baseline);
     }
-    with_checked_original(&id, 2, fresh, |_, _| {});
+    with_checked_original(&id, 2, fresh, |_, _, _| {});
 }

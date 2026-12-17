@@ -9,9 +9,47 @@ use oasis7_world_service::*;
 pub(super) struct StagedResults {
     results: Vec<CanonicalIntentResultV1>,
     runtime_action_ids: Vec<Option<u64>>,
+    // Last field drops after both vectors, including early finalization errors.
+    // Covers the contiguous slots only, not child allocations or World state.
+    #[cfg(test)]
+    _slots: Option<oasis7_proto::memory_budget::MemoryReservation>,
 }
 
 impl StagedResults {
+    #[cfg(test)]
+    fn reserved(
+        count: usize,
+        memory: &oasis7_proto::memory_budget::MemoryBudget,
+    ) -> Result<Self, String> {
+        let bytes = count
+            .checked_mul(
+                std::mem::size_of::<CanonicalIntentResultV1>() + std::mem::size_of::<Option<u64>>(),
+            )
+            .ok_or("service staging overflow")?;
+        let fee = memory
+            .reserve(bytes, oasis7_proto::memory_budget::MemoryClass::Ordinary)
+            .map_err(|_| "service staging budget")?;
+        fn slots<T>(count: usize) -> Result<Vec<T>, String> {
+            let mut v = Vec::new();
+            v.try_reserve_exact(count)
+                .map_err(|_| "service staging allocation")?;
+            if v.capacity() != count {
+                return Err("service staging capacity".into());
+            }
+            Ok(v)
+        }
+        Ok(Self {
+            results: slots(count)?,
+            runtime_action_ids: slots(count)?,
+            _slots: Some(fee),
+        })
+    }
+
+    #[cfg(test)]
+    pub(super) fn len(&self) -> usize {
+        self.results.len()
+    }
+
     fn push(&mut self, result: CanonicalIntentResultV1, runtime_action_id: Option<u64>) {
         self.results.push(result);
         self.runtime_action_ids.push(runtime_action_id);
@@ -41,11 +79,12 @@ impl IntentSource for IntentRequest {
 // owned producer original for the result ledger and keeps the paid catalog
 // alive throughout Runtime dispatch. Neither ID nor context can be substituted.
 #[cfg(test)]
-pub(super) fn apply_checked_single(
+pub(super) fn apply_checked_batch(
     world: &mut World,
     expected: &WorldIdentity,
     checked: &super::driver_replicated_input::borrowed_catalog::CheckedAgents<'_>,
-    original: IntentRequest,
+    originals: Vec<IntentRequest>,
+    memory: &oasis7_proto::memory_budget::MemoryBudget,
 ) -> Result<StagedResults, String> {
     struct Checked<'a> {
         decoded: &'a IntentRequest,
@@ -61,21 +100,24 @@ pub(super) fn apply_checked_single(
         }
     }
 
-    let mut intents = checked.intents();
-    if intents.len() != 1 {
-        return Err("expected one checked service intent".into());
+    if !checked.uses_budget(memory) {
+        return Err("foreign service staging pool".into());
     }
-    let (action, decoded) = intents.next().expect("checked singleton");
-    if decoded != &original {
+    // Validate the whole producer batch before mutating even the first intent.
+    if checked.intents().len() != originals.len()
+        || checked
+            .intents()
+            .zip(&originals)
+            .any(|((_, decoded), original)| decoded != original)
+    {
         return Err("service result original mismatch".into());
     }
-    let source = Checked { decoded, original };
-    apply_sources(
-        world,
-        checked.commit(),
-        Some(expected),
-        [(action.action_id, source)],
-    )
+    let staged = StagedResults::reserved(originals.len(), memory)?;
+    let sources = checked
+        .intents()
+        .zip(originals)
+        .map(|((action, decoded), original)| (action.action_id, Checked { decoded, original }));
+    apply_sources(world, checked.commit(), Some(expected), sources, staged)
 }
 
 pub(super) fn apply_intents(
@@ -84,7 +126,13 @@ pub(super) fn apply_intents(
     expected_world: Option<&WorldIdentity>,
     intents: impl IntoIterator<Item = (u64, SubmitIntentRequest<WorldServicePayloadV1>)>,
 ) -> Result<StagedResults, String> {
-    apply_sources(world, context, expected_world, intents)
+    apply_sources(
+        world,
+        context,
+        expected_world,
+        intents,
+        StagedResults::default(),
+    )
 }
 
 fn apply_sources<T: IntentSource>(
@@ -92,8 +140,8 @@ fn apply_sources<T: IntentSource>(
     context: &NodeExecutionCommitContext,
     expected_world: Option<&WorldIdentity>,
     intents: impl IntoIterator<Item = (u64, T)>,
+    mut staged: StagedResults,
 ) -> Result<StagedResults, String> {
-    let mut staged = StagedResults::default();
     for (action_id, source) in intents {
         let request = source.request();
         request.validate().map_err(|e| e.to_string())?;
