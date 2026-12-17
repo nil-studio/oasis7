@@ -141,7 +141,7 @@ pub(super) fn apply_registered_intents(
     };
     apply_cleanup(world, context, expected_world, request)
 }
-fn apply_cleanup(
+pub(super) fn apply_cleanup(
     world: &mut World,
     context: &NodeExecutionCommitContext,
     expected_world: Option<&WorldIdentity>,
