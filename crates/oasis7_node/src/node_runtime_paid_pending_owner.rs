@@ -241,8 +241,9 @@ impl PaidPendingOwnerV1 {
             mul(n, add(4, mul(4, n.ilog2() as usize)?)?)?,
             slots,
         )?;
-        let mut ordered = crate::consensus_support::selection_buffer(n)
-            .map_err(|_| WorkError::ResourceLimited("proposal references"))?;
+        let mut ordered: Vec<&crate::NodeConsensusAction> =
+            crate::consensus_support::selection_buffer(n)
+                .map_err(|_| WorkError::ResourceLimited("proposal references"))?;
         ordered.extend(self.originals());
         ordered.sort_unstable_by_key(|a| a.action_id);
         if ordered[0].action_id == 0
