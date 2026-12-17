@@ -86,9 +86,15 @@ fn runtime_replication_storage_challenge_gate_blocks_on_network_blob_mismatch() 
     let committed = wait_until(Instant::now() + Duration::from_secs(2), || {
         seed_runtime.snapshot().consensus.committed_height >= 1
     });
-    assert!(committed, "seed runtime did not produce first commit in time");
+    assert!(
+        committed,
+        "seed runtime did not produce first commit in time"
+    );
     seed_runtime.stop().expect("stop seed runtime");
-    let dht = Arc::new(TestReplicaMaintenanceDht::new("storage-provider-1", "node-a"));
+    let dht = Arc::new(TestReplicaMaintenanceDht::new(
+        "storage-provider-1",
+        "node-a",
+    ));
     let replication = super::replication::ReplicationRuntime::new(
         &signed_replication_config(dir.clone(), 84),
         "node-a",
@@ -102,18 +108,18 @@ fn runtime_replication_storage_challenge_gate_blocks_on_network_blob_mismatch() 
             dht.seed_provider(message.record.content_hash.as_str(), "storage-provider-1");
         }
     }
-    let network: Arc<dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync> =
-        Arc::new(TestInMemoryNetwork::default());
+    let network: Arc<
+        dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
+    > = Arc::new(TestInMemoryNetwork::default());
     network
         .register_handler(
             super::replication::REPLICATION_FETCH_BLOB_PROTOCOL,
             Box::new(|payload| {
-                let request = serde_json::from_slice::<super::replication::FetchBlobRequest>(
-                    payload,
-                )
-                .map_err(|err| WorldError::DistributedValidationFailed {
-                    reason: format!("decode fetch blob request failed: {err}"),
-                })?;
+                let request =
+                    serde_json::from_slice::<super::replication::FetchBlobRequest>(payload)
+                        .map_err(|err| WorldError::DistributedValidationFailed {
+                            reason: format!("decode fetch blob request failed: {err}"),
+                        })?;
                 let response = super::replication::FetchBlobResponse {
                     found: true,
                     range_offset_bytes: None,
@@ -250,7 +256,8 @@ fn runtime_replication_storage_challenge_gate_degrades_on_network_unavailable() 
         gate_result.is_ok(),
         "retryable storage challenge network unavailability should degrade instead of hard-blocking consensus: {gate_result:?}"
     );
-    let snapshot = engine.snapshot_from_decision(&engine.idle_pending_decision().expect("decision"));
+    let snapshot =
+        engine.snapshot_from_decision(&engine.idle_pending_decision().expect("decision"));
     assert_eq!(
         snapshot.storage_challenge_network_degraded_height,
         Some(STORAGE_GATE_NETWORK_WARMUP_HEIGHT + 8)
@@ -351,13 +358,13 @@ fn runtime_replication_storage_challenge_gate_hard_fails_on_wrong_generic_fallba
         "storage challenge should make one bounded generic request after retryable provider route failure"
     );
     assert!(
-        format!("{gate_result:?}")
-            .contains("storage challenge gate network threshold unmet")
+        format!("{gate_result:?}").contains("storage challenge gate network threshold unmet")
             || format!("{gate_result:?}")
                 .contains("storage challenge gate network blob hash mismatch"),
         "expected hard-failure reason to mention storage challenge blob mismatch, got {gate_result:?}"
     );
-    let snapshot = engine.snapshot_from_decision(&engine.idle_pending_decision().expect("decision"));
+    let snapshot =
+        engine.snapshot_from_decision(&engine.idle_pending_decision().expect("decision"));
     assert!(
         snapshot.storage_challenge_network_degraded_reason.is_none(),
         "hard fallback mismatch should block directly instead of being downgraded to network degradation: {:?}",
@@ -501,8 +508,8 @@ fn runtime_replication_storage_challenge_gate_allows_when_network_matches_reach_
                 let Some(local_blob) = maybe_local else {
                     let response = super::replication::FetchBlobResponse {
                         found: false,
-            range_offset_bytes: None,
-            range_complete: None,
+                        range_offset_bytes: None,
+                        range_complete: None,
                         blob: None,
                     };
                     return serde_json::to_vec(&response).map_err(|err| {
@@ -528,8 +535,8 @@ fn runtime_replication_storage_challenge_gate_allows_when_network_matches_reach_
                 drop(matched_hashes);
                 let response = super::replication::FetchBlobResponse {
                     found: true,
-            range_offset_bytes: None,
-            range_complete: None,
+                    range_offset_bytes: None,
+                    range_complete: None,
                     blob: Some(if should_match {
                         local_blob
                     } else {
@@ -568,16 +575,22 @@ fn runtime_replication_storage_challenge_gate_allows_when_network_matches_reach_
     let _ = fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn runtime_replication_storage_challenge_gate_falls_back_to_older_samples_during_catchup() {
-    let dir = temp_dir("challenge-gate-catchup-fallback");
-    let world_id = "world-challenge-catchup-fallback";
+fn assert_storage_challenge_gate_accepts_sparse_remote_samples(
+    label: &str,
+    world_id: &str,
+    signer_seed: u8,
+    max_remote_height: u64,
+    require_peer_execution_hashes: bool,
+    committed_height: u64,
+    peer_head_block_hash: Option<&str>,
+) {
+    let dir = temp_dir(label);
     let pos_config = signed_pos_config_with_signer_seeds(
         vec![PosValidator {
             validator_id: "node-a".to_string(),
             stake: 100,
         }],
-        &[("node-a", 113)],
+        &[("node-a", signer_seed)],
     );
 
     let seed_config = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
@@ -587,11 +600,11 @@ fn runtime_replication_storage_challenge_gate_falls_back_to_older_samples_during
         .with_pos_config(pos_config.clone())
         .expect("seed pos config")
         .with_auto_attest_all_validators(true)
-        .with_replication(signed_replication_config(dir.clone(), 113));
+        .with_replication(signed_replication_config(dir.clone(), signer_seed));
     seed_six_local_commits(&seed_config);
 
     let replication_runtime = super::replication::ReplicationRuntime::new(
-        &signed_replication_config(dir.clone(), 113),
+        &signed_replication_config(dir.clone(), signer_seed),
         "node-a",
     )
     .expect("open local replication runtime");
@@ -609,7 +622,7 @@ fn runtime_replication_storage_challenge_gate_falls_back_to_older_samples_during
             .expect("load commit")
             .expect("commit payload");
         dht.seed_provider(message.record.content_hash.as_str(), "storage-provider-1");
-        if height <= 3 {
+        if height <= max_remote_height {
             let blob = replication_runtime
                 .load_blob_by_hash(message.record.content_hash.as_str())
                 .expect("load local blob")
@@ -641,8 +654,8 @@ fn runtime_replication_storage_challenge_gate_falls_back_to_older_samples_during
                 let blob = remote_blobs.get(request.content_hash.as_str()).cloned();
                 let response = super::replication::FetchBlobResponse {
                     found: blob.is_some(),
-            range_offset_bytes: None,
-            range_complete: None,
+                    range_offset_bytes: None,
+                    range_complete: None,
                     blob,
                 };
                 serde_json::to_vec(&response).map_err(|err| {
@@ -652,13 +665,16 @@ fn runtime_replication_storage_challenge_gate_falls_back_to_older_samples_during
                 })
             }),
         )
-        .expect("register catchup blob handler");
+        .expect("register sparse challenge blob handler");
 
-    let config = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
+    let mut config = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
         .expect("config")
         .with_pos_config(pos_config)
         .expect("pos config")
-        .with_replication(signed_replication_config(dir.clone(), 113));
+        .with_replication(signed_replication_config(dir.clone(), signer_seed));
+    if require_peer_execution_hashes {
+        config = config.with_require_peer_execution_hashes(true);
+    }
     let handle = NodeReplicationNetworkHandle::new(Arc::clone(&network))
         .with_dht(dht)
         .with_local_provider_id("node-a");
@@ -666,24 +682,26 @@ fn runtime_replication_storage_challenge_gate_falls_back_to_older_samples_during
         ReplicationNetworkEndpoint::new(&handle, world_id, false, &config.network_policy)
             .expect("endpoint");
     let mut engine = PosNodeEngine::new(&config).expect("engine");
-    engine.committed_height = STORAGE_GATE_NETWORK_WARMUP_HEIGHT;
-    engine.network_committed_height = STORAGE_GATE_NETWORK_WARMUP_HEIGHT;
-    engine.peer_heads.insert(
-        "storage-provider-1".to_string(),
-        PeerCommittedHead {
-            height: STORAGE_GATE_NETWORK_WARMUP_HEIGHT,
-            block_hash: "catchup-peer-head".to_string(),
-            committed_at_ms: 1_234,
-            observed_at_ms: 1_234,
-            execution_block_hash: None,
-            execution_state_root: None,
-            action_root: empty_action_root(),
-            public_key_hex: None,
-            signature_hex: None,
-        },
-    );
+    engine.committed_height = committed_height;
+    engine.network_committed_height = committed_height;
+    if let Some(block_hash) = peer_head_block_hash {
+        engine.peer_heads.insert(
+            "storage-provider-1".to_string(),
+            PeerCommittedHead {
+                height: committed_height,
+                block_hash: block_hash.to_string(),
+                committed_at_ms: 1_234,
+                observed_at_ms: 1_234,
+                execution_block_hash: None,
+                execution_state_root: None,
+                action_root: empty_action_root(),
+                public_key_hex: None,
+                signature_hex: None,
+            },
+        );
+    }
     let replication = super::replication::ReplicationRuntime::new(
-        &signed_replication_config(dir.clone(), 113),
+        &signed_replication_config(dir.clone(), signer_seed),
         "node-a",
     )
     .expect("restart replication runtime");
@@ -701,171 +719,56 @@ fn runtime_replication_storage_challenge_gate_falls_back_to_older_samples_during
         .clone();
     assert!(
         gate_result.is_ok(),
-        "storage challenge gate should accept older reachable samples during catch-up: seeded_height={} fallback_height={} requested_hashes={requested_hashes_snapshot:?} err={gate_result:?}",
-        seeded_height,
+        "storage challenge gate failed for {label}: seeded_height={seeded_height} fallback_height={} requested_hashes={requested_hashes_snapshot:?} err={gate_result:?}",
         engine.storage_challenge_fallback_height,
     );
     assert!(
         engine.storage_challenge_fallback_height > 1,
-        "successful old-sample fallback should advance the fallback cursor"
+        "successful fallback for {label} should advance fallback cursor"
     );
-
     assert!(
         requested_hashes_snapshot
             .iter()
             .any(|hash| !remote_blobs_for_handler.contains_key(hash)),
-        "expected challenge gate to probe latest unavailable hashes first: {requested_hashes_snapshot:?}"
+        "expected gate for {label} to probe unavailable recent hashes first: {requested_hashes_snapshot:?}"
     );
     let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
-fn runtime_replication_storage_challenge_gate_allows_single_match_during_warmup() {
-    let dir = temp_dir("challenge-gate-warmup-single-match");
-    let world_id = "world-challenge-warmup-single-match";
-    let pos_config = signed_pos_config_with_signer_seeds(
-        vec![PosValidator {
-            validator_id: "node-a".to_string(),
-            stake: 100,
-        }],
-        &[("node-a", 114)],
+fn runtime_replication_storage_challenge_gate_falls_back_to_older_samples_during_catchup() {
+    assert_storage_challenge_gate_accepts_sparse_remote_samples(
+        "challenge-gate-catchup-fallback",
+        "world-challenge-catchup-fallback",
+        113,
+        3,
+        false,
+        STORAGE_GATE_NETWORK_WARMUP_HEIGHT,
+        Some("catchup-peer-head"),
     );
+}
 
-    let seed_config = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
-        .expect("seed config")
-        .with_tick_interval(Duration::from_millis(10))
-        .expect("seed tick")
-        .with_pos_config(pos_config.clone())
-        .expect("seed pos config")
-        .with_auto_attest_all_validators(true)
-        .with_replication(signed_replication_config(dir.clone(), 114));
-    seed_six_local_commits(&seed_config);
-
-    let replication_runtime = super::replication::ReplicationRuntime::new(
-        &signed_replication_config(dir.clone(), 114),
-        "node-a",
-    )
-    .expect("open local replication runtime");
-    let seeded_height = replication_runtime
-        .latest_persisted_commit_height(world_id)
-        .expect("read seeded history height");
-    let dht = Arc::new(TestReplicaMaintenanceDht::new(
-        "storage-provider-1",
-        "node-a",
-    ));
-    let mut remotely_available_blobs = HashMap::<String, Vec<u8>>::new();
-    for height in 1..=seeded_height {
-        let message = replication_runtime
-            .load_commit_message_by_height(world_id, height)
-            .expect("load commit")
-            .expect("commit payload");
-        dht.seed_provider(message.record.content_hash.as_str(), "storage-provider-1");
-        if height == 1 {
-            let blob = replication_runtime
-                .load_blob_by_hash(message.record.content_hash.as_str())
-                .expect("load local blob")
-                .expect("blob payload");
-            remotely_available_blobs.insert(message.record.content_hash.clone(), blob);
-        }
-    }
-
-    let requested_hashes = Arc::new(Mutex::new(Vec::<String>::new()));
-    let requested_hashes_for_handler = Arc::clone(&requested_hashes);
-    let remote_blobs_for_handler = Arc::new(remotely_available_blobs);
-    let remote_blobs = Arc::clone(&remote_blobs_for_handler);
-    let network: Arc<
-        dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
-    > = Arc::new(TestInMemoryNetwork::default());
-    network
-        .register_handler(
-            super::replication::REPLICATION_FETCH_BLOB_PROTOCOL,
-            Box::new(move |payload| {
-                let request =
-                    serde_json::from_slice::<super::replication::FetchBlobRequest>(payload)
-                        .map_err(|err| WorldError::DistributedValidationFailed {
-                            reason: format!("decode fetch blob request failed: {err}"),
-                        })?;
-                requested_hashes_for_handler
-                    .lock()
-                    .expect("lock requested hashes")
-                    .push(request.content_hash.clone());
-                let blob = remote_blobs.get(request.content_hash.as_str()).cloned();
-                let response = super::replication::FetchBlobResponse {
-                    found: blob.is_some(),
-            range_offset_bytes: None,
-            range_complete: None,
-                    blob,
-                };
-                serde_json::to_vec(&response).map_err(|err| {
-                    WorldError::DistributedValidationFailed {
-                        reason: format!("encode fetch blob response failed: {err}"),
-                    }
-                })
-            }),
-        )
-        .expect("register warmup blob handler");
-
-    let config = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
-        .expect("config")
-        .with_pos_config(pos_config)
-        .expect("pos config")
-        .with_replication(signed_replication_config(dir.clone(), 114));
-    let handle = NodeReplicationNetworkHandle::new(Arc::clone(&network))
-        .with_dht(dht)
-        .with_local_provider_id("node-a");
-    let endpoint =
-        ReplicationNetworkEndpoint::new(&handle, world_id, false, &config.network_policy)
-            .expect("endpoint");
-    let mut engine = PosNodeEngine::new(&config).expect("engine");
-    engine.committed_height = 11;
-    engine.network_committed_height = 11;
-    engine.peer_heads.insert(
-        "storage-provider-1".to_string(),
-        PeerCommittedHead {
-            height: 11,
-            block_hash: "warmup-peer-head".to_string(),
-            committed_at_ms: 1_234,
-            observed_at_ms: 1_234,
-            execution_block_hash: None,
-            execution_state_root: None,
-            action_root: empty_action_root(),
-            public_key_hex: None,
-            signature_hex: None,
-        },
+#[test]
+fn runtime_replication_storage_challenge_gate_allows_single_match_during_warmup_or_without_peer_heads()
+ {
+    assert_storage_challenge_gate_accepts_sparse_remote_samples(
+        "challenge-gate-warmup-single-match",
+        "world-challenge-warmup-single-match",
+        114,
+        1,
+        false,
+        11,
+        Some("warmup-peer-head"),
     );
-    let replication = super::replication::ReplicationRuntime::new(
-        &signed_replication_config(dir.clone(), 114),
-        "node-a",
-    )
-    .expect("restart replication runtime");
-
-    let gate_result = engine.enforce_storage_challenge_gate(
-        &replication,
-        Some(&endpoint),
-        "node-a",
-        world_id,
-        1_234,
+    assert_storage_challenge_gate_accepts_sparse_remote_samples(
+        "challenge-gate-no-peer-heads-single-match",
+        "world-challenge-no-peer-heads-single-match",
+        116,
+        1,
+        true,
+        STORAGE_GATE_NETWORK_WARMUP_HEIGHT + 8,
+        None,
     );
-    let requested_hashes_snapshot = requested_hashes
-        .lock()
-        .expect("lock requested hashes")
-        .clone();
-    assert!(
-        gate_result.is_ok(),
-        "storage challenge gate should allow a single remote match during warmup: seeded_height={} requested_hashes={requested_hashes_snapshot:?} err={gate_result:?}",
-        seeded_height,
-    );
-    assert!(
-        engine.storage_challenge_fallback_height > 1,
-        "successful warmup fallback should advance the fallback cursor"
-    );
-    assert!(
-        requested_hashes_snapshot
-            .iter()
-            .any(|hash| !remote_blobs_for_handler.contains_key(hash)),
-        "expected warmup gate to probe unavailable recent hashes first: {requested_hashes_snapshot:?}"
-    );
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -945,143 +848,6 @@ fn runtime_replication_storage_challenge_gate_skips_network_probe_during_warmup_
         "storage challenge gate should skip network probing during warmup when peer heads are still empty: {gate_result:?}"
     );
     assert_eq!(*request_count.lock().expect("lock request count"), 0);
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn runtime_replication_storage_challenge_gate_allows_single_match_without_peer_heads_after_warmup()
-{
-    let dir = temp_dir("challenge-gate-no-peer-heads-single-match");
-    let world_id = "world-challenge-no-peer-heads-single-match";
-    let pos_config = signed_pos_config_with_signer_seeds(
-        vec![PosValidator {
-            validator_id: "node-a".to_string(),
-            stake: 100,
-        }],
-        &[("node-a", 116)],
-    );
-
-    let seed_config = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
-        .expect("seed config")
-        .with_tick_interval(Duration::from_millis(10))
-        .expect("seed tick")
-        .with_pos_config(pos_config.clone())
-        .expect("seed pos config")
-        .with_auto_attest_all_validators(true)
-        .with_replication(signed_replication_config(dir.clone(), 116));
-    seed_six_local_commits(&seed_config);
-
-    let replication_runtime = super::replication::ReplicationRuntime::new(
-        &signed_replication_config(dir.clone(), 116),
-        "node-a",
-    )
-    .expect("open local replication runtime");
-    let seeded_height = replication_runtime
-        .latest_persisted_commit_height(world_id)
-        .expect("read seeded history height");
-    let dht = Arc::new(TestReplicaMaintenanceDht::new(
-        "storage-provider-1",
-        "node-a",
-    ));
-    let mut remotely_available_blobs = HashMap::<String, Vec<u8>>::new();
-    for height in 1..=seeded_height {
-        let message = replication_runtime
-            .load_commit_message_by_height(world_id, height)
-            .expect("load commit")
-            .expect("commit payload");
-        dht.seed_provider(message.record.content_hash.as_str(), "storage-provider-1");
-        if height == 1 {
-            let blob = replication_runtime
-                .load_blob_by_hash(message.record.content_hash.as_str())
-                .expect("load local blob")
-                .expect("blob payload");
-            remotely_available_blobs.insert(message.record.content_hash.clone(), blob);
-        }
-    }
-
-    let requested_hashes = Arc::new(Mutex::new(Vec::<String>::new()));
-    let requested_hashes_for_handler = Arc::clone(&requested_hashes);
-    let remote_blobs_for_handler = Arc::new(remotely_available_blobs);
-    let remote_blobs = Arc::clone(&remote_blobs_for_handler);
-    let network: Arc<
-        dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
-    > = Arc::new(TestInMemoryNetwork::default());
-    network
-        .register_handler(
-            super::replication::REPLICATION_FETCH_BLOB_PROTOCOL,
-            Box::new(move |payload| {
-                let request =
-                    serde_json::from_slice::<super::replication::FetchBlobRequest>(payload)
-                        .map_err(|err| WorldError::DistributedValidationFailed {
-                            reason: format!("decode fetch blob request failed: {err}"),
-                        })?;
-                requested_hashes_for_handler
-                    .lock()
-                    .expect("lock requested hashes")
-                    .push(request.content_hash.clone());
-                let blob = remote_blobs.get(request.content_hash.as_str()).cloned();
-                let response = super::replication::FetchBlobResponse {
-                    found: blob.is_some(),
-            range_offset_bytes: None,
-            range_complete: None,
-                    blob,
-                };
-                serde_json::to_vec(&response).map_err(|err| {
-                    WorldError::DistributedValidationFailed {
-                        reason: format!("encode fetch blob response failed: {err}"),
-                    }
-                })
-            }),
-        )
-        .expect("register no-peer-head blob handler");
-
-    let config = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
-        .expect("config")
-        .with_pos_config(pos_config)
-        .expect("pos config")
-        .with_require_peer_execution_hashes(true)
-        .with_replication(signed_replication_config(dir.clone(), 116));
-    let handle = NodeReplicationNetworkHandle::new(Arc::clone(&network))
-        .with_dht(dht)
-        .with_local_provider_id("node-a");
-    let endpoint =
-        ReplicationNetworkEndpoint::new(&handle, world_id, false, &config.network_policy)
-            .expect("endpoint");
-    let mut engine = PosNodeEngine::new(&config).expect("engine");
-    engine.committed_height = STORAGE_GATE_NETWORK_WARMUP_HEIGHT + 8;
-    engine.network_committed_height = STORAGE_GATE_NETWORK_WARMUP_HEIGHT + 8;
-    let replication = super::replication::ReplicationRuntime::new(
-        &signed_replication_config(dir.clone(), 116),
-        "node-a",
-    )
-    .expect("restart replication runtime");
-
-    let gate_result = engine.enforce_storage_challenge_gate(
-        &replication,
-        Some(&endpoint),
-        "node-a",
-        world_id,
-        1_234,
-    );
-    let requested_hashes_snapshot = requested_hashes
-        .lock()
-        .expect("lock requested hashes")
-        .clone();
-    assert!(
-        gate_result.is_ok(),
-        "storage challenge gate should allow a single remote match when peer heads remain empty after warmup: seeded_height={} requested_hashes={requested_hashes_snapshot:?} err={gate_result:?}",
-        seeded_height,
-    );
-    assert!(
-        engine.storage_challenge_fallback_height > 1,
-        "successful peer-headless fallback should advance the fallback cursor"
-    );
-    assert!(
-        requested_hashes_snapshot
-            .iter()
-            .any(|hash| !remote_blobs_for_handler.contains_key(hash)),
-        "expected gate to probe unavailable recent hashes first: {requested_hashes_snapshot:?}"
-    );
     let _ = fs::remove_dir_all(&dir);
 }
 
