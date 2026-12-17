@@ -14,6 +14,7 @@ export function IndustrialStarterOutcomeCard(props) {
           <p>{tr("已结算配方用电需求", "Settled recipe power requirement")}: {settled().powerRequired}</p>
           <p>{tr("接受批次", "Accepted batches")}: {settled().acceptedBatches} · job {settled().jobId} · tick {settled().settledAt}</p>
           <p>{tr("产出归属 Agent", "Output owner Agent")}: {settled().owner}</p>
+          <p>{tr("同址后继调拨：可将 site:site-smelter 首炉铁锭以零距离同址直交（0 损耗、0 步到达、免占在途槽）补齐建造账本与 site:site-assembler 首批齿轮排产差额。", "Co-located continuation: bridge settled site:site-smelter iron ingots via zero-distance direct handoff (0 loss, 0 ticks ETA, transit-slot exempt) into the builder ledger or site:site-assembler for Assembler MK1 and first gear runs.")}</p>
           <p>{tr("首产物里程碑已记录（production_only）。稳定运行与交付仍需分别验证。", "First output milestone recorded (production_only). Stability and delivery require separate verification.")}</p>
         </>}
       </Show>

@@ -1,6 +1,7 @@
 import { createSignal } from "solid-js";
 
 function display(value) { return value == null || value === "" ? "—" : String(value); }
+const DIRECT_COLOCATED_PREFIX = "direct_colocated:";
 const MATERIAL_LABELS = {
   iron_ingot: ["铁锭", "Iron ingot"],
 };
@@ -27,23 +28,52 @@ function materialKeyFromInput(value) {
   return input;
 }
 
+export function isDirectColocatedQuote(quote) {
+  const pathId = String(quote?.path_id || "").trim();
+  return pathId.startsWith(DIRECT_COLOCATED_PREFIX) || quote?.recommendation === "submit_direct_colocated_handoff";
+}
+
 function priorityCopy(value, locale, tr) { return ({ urgent: tr(locale, "紧急优先", "Urgent priority"), standard: tr(locale, "标准优先", "Standard priority") })[String(value || "")] || tr(locale, "优先级待确认", "Priority pending"); }
 function recommendationCopy(value, locale, tr) {
-  return ({ submit_transfer: tr(locale, "可以提交转运", "Submit the transfer"), submit_immediate_transfer: tr(locale, "可以立即转运", "Submit the immediate transfer"), wait_for_transit_capacity: tr(locale, "等待在途容量释放", "Wait for transit capacity"), reduce_amount_or_source_materials: tr(locale, "减少数量或补足来源库存", "Reduce amount or add source material"), restore_power_or_use_lower_tariff_route: tr(locale, "恢复电力或改走低资费路线", "Restore power or use a lower-tariff route"), route_unavailable: tr(locale, "当前路线不可用，请选择其他可用路线", "Requested route unavailable; choose another available route"), path_unavailable: tr(locale, "当前路径不可用，请选择其他可用路线", "Requested path unavailable; choose another available route"), choose_another_route: tr(locale, "选择其他可用路线", "Choose another available route") })[String(value || "")] || tr(locale, "重新请求预估后再决定", "Request a fresh quote before deciding");
+  return ({
+    submit_direct_colocated_handoff: tr(locale, "可立即执行同址零距离直交（0 损耗、0 步到达、免占在途槽）", "Submit co-located zero-distance direct handoff (0 loss, 0 ticks ETA, transit-slot exempt)"),
+    submit_transfer: tr(locale, "可以提交转运", "Submit the transfer"),
+    submit_immediate_transfer: tr(locale, "可以立即转运", "Submit the immediate transfer"),
+    wait_for_transit_capacity: tr(locale, "等待在途容量释放", "Wait for transit capacity"),
+    reduce_amount_or_source_materials: tr(locale, "减少数量或补足来源库存", "Reduce amount or add source material"),
+    reduce_amount_for_target_stack_limit: tr(locale, "减少数量以符合目的地账本堆叠上限", "Reduce amount to fit the destination ledger stack limit"),
+    restore_power_or_use_lower_tariff_route: tr(locale, "恢复电力或改走低资费路线", "Restore power or use a lower-tariff route"),
+    route_unavailable: tr(locale, "当前路线不可用，请选择其他可用路线", "Requested route unavailable; choose another available route"),
+    path_unavailable: tr(locale, "当前路径不可用，请选择其他可用路线", "Requested path unavailable; choose another available route"),
+    choose_another_route: tr(locale, "选择其他可用路线", "Choose another available route"),
+  })[String(value || "")] || tr(locale, "重新请求预估后再决定", "Request a fresh quote before deciding");
 }
-function pathIdentity(value, locale, tr) { return value == null || String(value).trim() === "" ? tr(locale, "路径不可用", "Path unavailable") : String(value); }
-function routeIdsCopy(value, locale, tr) { const routeIds = Array.isArray(value) ? value.map((routeId) => String(routeId || "").trim()).filter(Boolean) : []; return routeIds.length ? routeIds.join(" → ") : tr(locale, "未选择路线", "No route selected"); }
+function pathIdentity(value, locale, tr) {
+  const raw = value == null ? "" : String(value).trim();
+  if (!raw) return tr(locale, "路径不可用", "Path unavailable");
+  if (raw.startsWith(DIRECT_COLOCATED_PREFIX)) {
+    const target = raw.slice(DIRECT_COLOCATED_PREFIX.length) || "local";
+    return tr(locale, `同址零距离直交（${target}）`, `Co-located direct handoff (${target})`);
+  }
+  return raw;
+}
+function routeIdsCopy(value, colocated, locale, tr) {
+  const routeIds = Array.isArray(value) ? value.map((routeId) => String(routeId || "").trim()).filter(Boolean) : [];
+  if (routeIds.length) return routeIds.join(" → ");
+  return colocated ? tr(locale, "同址直交（无需物流路线）", "Co-located direct handoff (no transit route)") : tr(locale, "未选择路线", "No route selected");
+}
 function Metric(props) { return <div class="metric"><div class="metric__label">{props.label}</div><div class="metric__value">{props.value}</div></div>; }
 
 export function TransferMaterialQuoteCard(props) {
   const quote = () => props.quote || {}; const locale = () => props.locale; const tr = props.tr;
   const feasible = () => quote().submission_feasible === true;
-  return <section class="panel panel--nested transfer-material-quote" data-testid="transfer-material-quote" data-quote-kind="preflight">
+  const colocated = () => isDirectColocatedQuote(quote());
+  return <section class="panel panel--nested transfer-material-quote" data-testid="transfer-material-quote" data-quote-kind="preflight" data-handoff-mode={colocated() ? "direct_colocated" : "transit_logistics"}>
     <div class="panel__header"><div class="stack stack--compact"><div class="panel__eyebrow">{tr(locale(), "提交前估价", "Before You Commit")}</div><div class="panel__title">{tr(locale(), "物料转运预估", "Transfer Material Quote")}</div><div class="panel__meta-copy">{tr(locale(), "这是只读预估，不会扣除库存、占用在途容量、推进时间或生成回执。", "This is a read-only quote. It does not spend inventory, reserve transit capacity, advance time, or create a receipt.")}</div></div></div>
-    <div class="panel__body stack"><div class="badge-row"><span class="badge badge--accent">{tr(locale(), "预估", "quote")}</span><span class="badge">{`${tr(locale(), "物料", "Material")}: ${materialLabel(quote().kind, locale(), tr)}`}</span><span class="badge">{`${tr(locale(), "距离", "Distance")}: ${display(quote().distance_km)} km`}</span></div>
+    <div class="panel__body stack"><div class="badge-row"><span class="badge badge--accent">{tr(locale(), "预估", "quote")}</span>{colocated() ? <span class="badge badge--accent">{tr(locale(), "同址直交 · 免在途槽", "Co-located · slot-exempt")}</span> : null}<span class="badge">{`${tr(locale(), "物料", "Material")}: ${materialLabel(quote().kind, locale(), tr)}`}</span><span class="badge">{`${tr(locale(), "距离", "Distance")}: ${display(quote().distance_km)} km`}</span></div>
       <div class={feasible() ? "feedback-summary" : "feedback-summary feedback-summary--warn"} data-testid="transfer-material-quote-recommendation">{`${tr(locale(), "建议", "Recommended")}: ${recommendationCopy(quote().recommendation, locale(), tr)}`}</div>
-      <div class="summary-grid"><Metric label={tr(locale(), "路径标识", "Path identity")} value={pathIdentity(quote().path_id, locale(), tr)} /><Metric label={tr(locale(), "路线", "Routes")} value={routeIdsCopy(quote().route_ids, locale(), tr)} /><Metric label={tr(locale(), "资费电力", "Tariff electricity")} value={display(quote().tariff_electricity_total)} /><Metric label={tr(locale(), "改道次数", "Reroute count")} value={display(quote().reroute_count)} /><Metric label={tr(locale(), "预计收到", "Expected received")} value={display(quote().expected_received_amount)} /><Metric label={tr(locale(), "预计损失", "Expected loss")} value={display(quote().expected_loss_amount)} /><Metric label={tr(locale(), "到达时间", "Arrival") } value={`${display(quote().ticks_until_arrival)} ${tr(locale(), "步后", "ticks")}`} /><Metric label={tr(locale(), "预计就绪", "Ready at")} value={tr(locale(), `第 ${display(quote().ready_at)} 步`, `Tick ${display(quote().ready_at)}`)} /><Metric label={tr(locale(), "优先级", "Priority")} value={priorityCopy(quote().effective_priority, locale(), tr)} /><Metric label={tr(locale(), "在途容量", "Transit capacity")} value={`${display(quote().inflight_before)} / ${display(quote().inflight_capacity)}`} /><Metric label={tr(locale(), "来源库存", "Source after")} value={`${display(quote().source_amount_before)} → ${display(quote().source_amount_after)}`} /><Metric label={tr(locale(), "目的地库存", "Destination after")} value={`${display(quote().destination_amount_before)} → ${display(quote().destination_expected_amount_after)}`} /></div>
-      <div class="feedback-summary">{`${tr(locale(), "优先级原因", "Priority reason")}: ${quote().priority_reason === "explicit_priority" ? tr(locale(), "玩家指定", "Player selected") : tr(locale(), "物料默认优先级", "Material default")}`}</div>
+      <div class="summary-grid"><Metric label={tr(locale(), "路径标识", "Path identity")} value={pathIdentity(quote().path_id, locale(), tr)} /><Metric label={tr(locale(), "路线", "Routes")} value={routeIdsCopy(quote().route_ids, colocated(), locale(), tr)} /><Metric label={tr(locale(), "资费电力", "Tariff electricity")} value={display(quote().tariff_electricity_total)} /><Metric label={tr(locale(), "改道次数", "Reroute count")} value={display(quote().reroute_count)} /><Metric label={tr(locale(), "预计收到", "Expected received")} value={display(quote().expected_received_amount)} /><Metric label={tr(locale(), "预计损失", "Expected loss")} value={display(quote().expected_loss_amount)} /><Metric label={tr(locale(), "到达时间", "Arrival") } value={`${display(quote().ticks_until_arrival)} ${tr(locale(), "步后", "ticks")}`} /><Metric label={tr(locale(), "预计就绪", "Ready at")} value={tr(locale(), `第 ${display(quote().ready_at)} 步`, `Tick ${display(quote().ready_at)}`)} /><Metric label={tr(locale(), "优先级", "Priority")} value={priorityCopy(quote().effective_priority, locale(), tr)} /><Metric label={tr(locale(), "在途容量", "Transit capacity")} value={colocated() ? `${display(quote().inflight_before)} / ${display(quote().inflight_capacity)} (${tr(locale(), "豁免", "exempt")})` : `${display(quote().inflight_before)} / ${display(quote().inflight_capacity)}`} /><Metric label={tr(locale(), "来源库存", "Source after")} value={`${display(quote().source_amount_before)} → ${display(quote().source_amount_after)}`} /><Metric label={tr(locale(), "目的地库存", "Destination after")} value={`${display(quote().destination_amount_before)} → ${display(quote().destination_expected_amount_after)}`} /></div>
+      <div class="feedback-summary">{`${tr(locale(), "优先级原因", "Priority reason")}: ${quote().priority_reason === "explicit_priority" ? tr(locale(), "玩家指定", "Player selected") : quote().priority_reason === "route_priority" ? tr(locale(), "路线默认优先级", "Route default") : tr(locale(), "物料默认优先级", "Material default")}`}</div>
       <div class="feedback-summary">{quote().conditional === true ? tr(locale(), "条件性预估：提交时会再次校验库存与在途容量。", "Conditional quote: inventory and transit capacity are checked again on submit.") : tr(locale(), "请重新请求预估后再提交。", "Request a fresh quote before submitting.")}</div>
     </div>
   </section>;
