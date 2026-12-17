@@ -585,3 +585,133 @@ fn contract_observations_surround_the_intervening_registration() {
             .unwrap();
     });
 }
+
+#[test]
+fn colocated_direct_handoff_matches_hot_under_saturated_transits_and_stack_limit() {
+    let (mut world, _build) = funded_build();
+    let smelter = MaterialLedgerId::site("site-smelter");
+    let assembler = MaterialLedgerId::site("site-assembler");
+    let remote = MaterialLedgerId::site("site-remote");
+    world.state.location_anchors.insert(
+        "loc-remote".into(),
+        crate::LocationAnchorV1 {
+            location_id: "loc-remote".into(),
+            active: true,
+            authority_revision: 1,
+            effective_at: 0,
+        },
+    );
+    let starter_loc = world.state.agent_location_authorities[BUILDER]
+        .location_id
+        .clone();
+    for (site_id, loc_id) in [
+        ("site-smelter", starter_loc.as_str()),
+        ("site-assembler", starter_loc.as_str()),
+        ("site-remote", "loc-remote"),
+    ] {
+        world.state.factory_site_authorities.insert(
+            site_id.into(),
+            crate::FactorySiteAuthorityV1 {
+                site_id: site_id.into(),
+                location_id: loc_id.into(),
+                owner_agent_id: BUILDER.into(),
+                authorized_agent_ids: vec![],
+                chunk_ready: true,
+                active: true,
+                authority_revision: 1,
+                registered_at: 0,
+            },
+        );
+    }
+    world
+        .upsert_material_profile(MaterialProfileV1 {
+            kind: "iron_ingot".into(),
+            tier: 2,
+            category: "intermediate".into(),
+            stack_limit: 20,
+            transport_loss_class: Default::default(),
+            decay_bps_per_tick: 0,
+            default_priority: Default::default(),
+        })
+        .unwrap();
+    world
+        .set_ledger_material_balance(smelter.clone(), "iron_ingot", 30)
+        .unwrap();
+    world
+        .set_ledger_material_balance(assembler.clone(), "iron_ingot", 12)
+        .unwrap();
+
+    // Saturate 2/2 pending transits first, then run colocated handoff + stack overflow + blocked 3rd transit in one tick.
+    for _ in 0..2 {
+        world.submit_action(Action::TransferMaterial {
+            requester_agent_id: BUILDER.into(),
+            from_ledger: smelter.clone(),
+            to_ledger: remote.clone(),
+            kind: "iron_ingot".into(),
+            amount: 4,
+            distance_km: 1_000,
+            priority: None,
+            route_id: None,
+            route_ids: vec![],
+            auto_reroute: false,
+        });
+    }
+    let colocated = world.submit_action(Action::TransferMaterial {
+        requester_agent_id: BUILDER.into(),
+        from_ledger: smelter.clone(),
+        to_ledger: assembler.clone(),
+        kind: "iron_ingot".into(),
+        amount: 6,
+        distance_km: 0,
+        priority: None,
+        route_id: None,
+        route_ids: vec![],
+        auto_reroute: false,
+    });
+    let stack_overflow = world.submit_action(Action::TransferMaterial {
+        requester_agent_id: BUILDER.into(),
+        from_ledger: smelter.clone(),
+        to_ledger: assembler.clone(),
+        kind: "iron_ingot".into(),
+        amount: 3,
+        distance_km: 0,
+        priority: None,
+        route_id: None,
+        route_ids: vec![],
+        auto_reroute: false,
+    });
+    let third_transit = world.submit_action(Action::TransferMaterial {
+        requester_agent_id: BUILDER.into(),
+        from_ledger: smelter.clone(),
+        to_ledger: remote,
+        kind: "iron_ingot".into(),
+        amount: 2,
+        distance_km: 500,
+        priority: None,
+        route_id: None,
+        route_ids: vec![],
+        auto_reroute: false,
+    });
+
+    compare(world, third_transit, |w, events| {
+        assert_eq!(w.state.pending_material_transits.len(), 2);
+        assert_eq!(w.ledger_material_balance(&smelter, "iron_ingot"), 16);
+        assert_eq!(w.ledger_material_balance(&assembler, "iron_ingot"), 18);
+        assert!(w.state.completed_logistics_route_ids.is_empty());
+        let receipt = w
+            .state
+            .colocated_transfer_receipt(colocated)
+            .expect("colocated receipt");
+        assert_eq!(receipt.handoff_mode, crate::HandoffMode::DirectColocated);
+        assert_eq!(receipt.target_site_id.as_deref(), Some("site-assembler"));
+        for denied_id in [stack_overflow, third_transit] {
+            assert!(events.iter().any(|e| {
+                e.caused_by == Some(CausedBy::Action(denied_id))
+                    && matches!(
+                        e.body,
+                        WorldEventBody::Domain(DomainEvent::ActionRejected { .. })
+                    )
+            }));
+        }
+    });
+}

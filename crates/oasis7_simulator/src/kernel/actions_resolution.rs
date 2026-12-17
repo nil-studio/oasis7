@@ -918,6 +918,38 @@ impl WorldKernel {
         }
     }
 
+    /// Classifies whether two kernel resource owners qualify for a zero-distance
+    /// co-located direct handoff or require cross-location transit logistics.
+    pub fn classify_owner_handoff_mode(
+        &self,
+        from: &ResourceOwner,
+        to: &ResourceOwner,
+    ) -> Result<oasis7_agent_api::world_action::HandoffMode, RejectReason> {
+        use oasis7_agent_api::world_action::HandoffMode;
+        self.ensure_owner_exists(from)?;
+        self.ensure_owner_exists(to)?;
+        if let (
+            ResourceOwner::Location { location_id: left },
+            ResourceOwner::Location { location_id: right },
+        ) = (from, to)
+        {
+            if left == right {
+                return Err(RejectReason::LocationTransferNotAllowed {
+                    from: left.clone(),
+                    to: right.clone(),
+                });
+            }
+            return Ok(HandoffMode::TransitLogistics);
+        }
+        let from_location = self.owner_location_id(from)?;
+        let to_location = self.owner_location_id(to)?;
+        if from_location == to_location {
+            Ok(HandoffMode::DirectColocated)
+        } else {
+            Ok(HandoffMode::TransitLogistics)
+        }
+    }
+
     pub(super) fn ensure_colocated(
         &self,
         from: &ResourceOwner,
