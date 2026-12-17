@@ -105,91 +105,123 @@ fn public_membership_omits_operator_and_free_form_evidence() {
 #[test]
 fn engineering_scope_commit_digest_and_application_claims_fail_closed() {
     let (request, response) = fixture();
-    assert!(
-        authenticated_assertion(response.clone(), &request, ReadEvidencePolicy::Ordinary).is_err()
+    assert_eq!(
+        authenticated_assertion(
+            response.clone(),
+            &request,
+            ReadEvidencePolicy::AllowControlledPrerequisite,
+        )
+        .expect("baseline controlled-prerequisite fixture must authenticate")
+        .response()
+        .governance_epoch,
+        response.governance_epoch
+    );
+    assert_eq!(
+        authenticated_assertion(response.clone(), &request, ReadEvidencePolicy::Ordinary)
+            .unwrap_err(),
+        "membership execution scope is not explicitly allowed"
     );
     let mut unknown = response.clone();
     unknown.execution_evidence_scope = Some("formal".into());
-    assert!(
+    assert_eq!(
         authenticated_assertion(
             unknown,
             &request,
-            ReadEvidencePolicy::AllowControlledPrerequisite
+            ReadEvidencePolicy::AllowControlledPrerequisite,
         )
-        .is_err()
+        .unwrap_err(),
+        "membership execution scope is not explicitly allowed"
     );
     let mut hidden_scope = response.clone();
     hidden_scope.execution_evidence_scope = None;
-    assert!(
-        authenticated_assertion(hidden_scope, &request, ReadEvidencePolicy::Ordinary,).is_err()
+    assert_eq!(
+        authenticated_assertion(hidden_scope, &request, ReadEvidencePolicy::Ordinary).unwrap_err(),
+        "membership history scope/profile pair is unsupported"
     );
     let mut unscoped_authority = response.clone();
     unscoped_authority.execution_evidence_scope = None;
     unscoped_authority.history_profile = "controlled_single_authority".into();
-    assert!(
-        authenticated_assertion(unscoped_authority, &request, ReadEvidencePolicy::Ordinary,)
-            .is_err()
+    assert_eq!(
+        authenticated_assertion(unscoped_authority, &request, ReadEvidencePolicy::Ordinary)
+            .unwrap_err(),
+        "membership history scope/profile pair is unsupported"
     );
     let mut relabeled = response.clone();
     relabeled.history_profile = "controlled_single_authority".into();
-    assert!(
+    assert_eq!(
         authenticated_assertion(
             relabeled,
             &request,
             ReadEvidencePolicy::AllowControlledPrerequisite,
         )
-        .is_err()
+        .unwrap_err(),
+        "membership history scope/profile pair is unsupported"
     );
     let mut changed = response.clone();
     changed.commit.world.genesis_digest = "changed".into();
-    assert!(
+    assert_eq!(
         authenticated_assertion(
             changed,
             &request,
-            ReadEvidencePolicy::AllowControlledPrerequisite
+            ReadEvidencePolicy::AllowControlledPrerequisite,
         )
-        .is_err()
+        .unwrap_err(),
+        "membership response commit mismatch"
     );
     let mut digest = response.clone();
     digest.effective_registry_digest = "wrong".into();
-    assert!(
+    assert_eq!(
         authenticated_assertion(
             digest,
             &request,
-            ReadEvidencePolicy::AllowControlledPrerequisite
+            ReadEvidencePolicy::AllowControlledPrerequisite,
         )
-        .is_err()
+        .unwrap_err(),
+        "membership registry digest mismatch"
     );
     let mut applied = response;
     applied.applied_consensus_membership = Some(applied.commit.clone());
-    assert!(
+    assert_eq!(
         authenticated_assertion(
             applied,
             &request,
-            ReadEvidencePolicy::AllowControlledPrerequisite
+            ReadEvidencePolicy::AllowControlledPrerequisite,
         )
-        .is_err()
+        .unwrap_err(),
+        "membership runtime installation evidence is unsupported"
     );
 }
 
 #[test]
 fn membership_fixed_minimum_and_selected_node_bindings_are_validated() {
     let (mut request, response) = fixture();
+    response
+        .validate(&request)
+        .expect("baseline membership response must validate");
     let mut minimum = response.commit.clone();
     minimum.position += 1;
     request.min_commit = Some(minimum);
-    assert!(response.validate(&request).is_err());
+    assert_eq!(
+        response.validate(&request).unwrap_err().to_string(),
+        "membership response precedes minimum"
+    );
     request.min_commit = None;
     let mut fixed = response.commit.clone();
     fixed.execution_block_hash = "another-block".into();
     request.fixed_commit = Some(fixed);
-    assert!(response.validate(&request).is_err());
+    assert_eq!(
+        response.validate(&request).unwrap_err().to_string(),
+        "membership response commit mismatch"
+    );
     request.fixed_commit = None;
     let mut selected = response;
     selected
         .selected_candidates
         .insert("wrong-node".into(), "candidate".into());
-    assert!(selected.validate(&request).is_err());
+    assert_eq!(
+        selected.validate(&request).unwrap_err().to_string(),
+        "selected membership candidate mismatch"
+    );
 }
 
 #[test]
