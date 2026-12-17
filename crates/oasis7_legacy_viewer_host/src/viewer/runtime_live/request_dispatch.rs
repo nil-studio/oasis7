@@ -284,9 +284,17 @@ impl ViewerRuntimeLiveServer {
                             },
                         }
                     } else {
-                        // Keep the same reader selected for periodic catch-up,
-                        // without marking this view as successfully delivered.
+                        // Retry a missing view or mismatched snapshot for the same
+                        // reader. A present view for the wrong reader or commit
+                        // must never seed periodic reuse on this session.
                         session.last_world_service_snapshot = None;
+                        if self.verified_world_view.is_some()
+                            && self.configured_verified_service_view().is_none_or(|view| {
+                                view.version().commit.position != self.last_chain_committed_height
+                            })
+                        {
+                            session.last_world_service_snapshot_source = None;
+                        }
                         ViewerResponse::AuthoritativeRecoveryError {
                             error: super::recovery_receipt::recovery_error(
                                 "source_unavailable",
