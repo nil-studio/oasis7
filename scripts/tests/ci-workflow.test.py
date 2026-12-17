@@ -1195,8 +1195,8 @@ class Workflow(unittest.TestCase):
                  'ci-formal-plan.py', 'ci-formal-process-suites.json')
         for name in files:
             if (ROOT / 'scripts' / name).is_file(): (repo / 'scripts' / name).write_bytes((ROOT / 'scripts' / name).read_bytes())
-        gp = ROOT / 'scripts/governance/ci_gate/gate_policy.json'
-        if gp.is_file(): (repo / 'scripts/governance/ci_gate').mkdir(parents=True, exist_ok=True); (repo / 'scripts/governance/ci_gate/gate_policy.json').write_bytes(gp.read_bytes())
+        gp = ROOT / 'scripts/governance/ci_gate/gate_policy.py'
+        if gp.is_file(): (repo / 'scripts/governance/ci_gate').mkdir(parents=True, exist_ok=True); (repo / 'scripts/governance/ci_gate/gate_policy.py').write_bytes(gp.read_bytes())
         if (ROOT / 'scripts/run-ci-authority-python.py').is_file():
             (repo / 'scripts/run-ci-authority-python.py').write_bytes(
                 (ROOT / 'scripts/run-ci-authority-python.py').read_bytes())
@@ -1289,7 +1289,7 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
             root = Path(directory)
             authority = root / 'ci-authority'
             authority.mkdir()
-            (authority / 'ci-required-scope.json').write_text(json.dumps(CONFIG)); (authority / 'gate_policy.json').write_bytes((ROOT / 'scripts/governance/ci_gate/gate_policy.json').read_bytes())
+            (authority / 'ci-required-scope.json').write_text(json.dumps(CONFIG)); (authority / 'gate_policy.json').write_text(subprocess.check_output([sys.executable, '-I', str(ROOT / 'scripts/governance/ci_gate/gate_policy.py')], text=True))
             validator, source = authority / 'ci-required-result.py', ((ROOT / 'scripts/ci-required-result.py').read_text() if (ROOT / 'scripts/ci-required-result.py').is_file() else '')
             if source: (authority / 'adjacent_fixture.py').write_text('VALUE = "authority sibling"\n'); validator.write_text('from adjacent_fixture import VALUE\nassert VALUE == "authority sibling"\n' + source)
             plan = large_transport_plan()

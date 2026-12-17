@@ -225,10 +225,10 @@ class WorkflowCorePart13(unittest.TestCase):
                      'ci-formal-plan.py', 'ci-formal-process-suites.json', 'ci-python-control-contracts.py'):
             if (ROOT / 'scripts' / name).is_file():
                 (repo / 'scripts' / name).write_bytes((ROOT / 'scripts' / name).read_bytes())
-        if (ROOT / 'scripts/governance/ci_gate/gate_policy.json').is_file():
+        if (ROOT / 'scripts/governance/ci_gate/gate_policy.py').is_file():
             (repo / 'scripts/governance/ci_gate').mkdir(parents=True, exist_ok=True)
-            (repo / 'scripts/governance/ci_gate/gate_policy.json').write_bytes(
-                (ROOT / 'scripts/governance/ci_gate/gate_policy.json').read_bytes())
+            (repo / 'scripts/governance/ci_gate/gate_policy.py').write_bytes(
+                (ROOT / 'scripts/governance/ci_gate/gate_policy.py').read_bytes())
         if (ROOT / 'scripts/run-ci-authority-python.py').is_file():
             (repo / 'scripts/run-ci-authority-python.py').write_bytes(
                 (ROOT / 'scripts/run-ci-authority-python.py').read_bytes())
@@ -902,7 +902,7 @@ run_rust_baseline
             cargo.chmod(0o755)
             (root / 'scripts/governance/ci_architecture').mkdir(parents=True)
             (root / 'scripts/cargo-dev-architecture.json').write_text('{}', encoding='utf-8')
-            (root / 'scripts/governance/ci_architecture/supplement_policy.json').write_text('{}', encoding='utf-8')
+            (root / 'scripts/governance/ci_architecture/supplement_policy.py').write_text('{}', encoding='utf-8')
             (root / 'scripts' / 'cargo-dev-architecture.py').write_text(
                 'import os, sys\n'
                 'assert sys.argv[1:] == ["--plan-file", os.environ["RUNNER_TEMP"] + "/selection.json"]\n'

@@ -808,10 +808,10 @@ class WorkflowCorePart11(unittest.TestCase):
                          'ci-formal-process-suites.json'):
                 if (ROOT / 'scripts' / name).is_file():
                     (repo / 'scripts' / name).write_bytes((ROOT / 'scripts' / name).read_bytes())
-            if (ROOT / 'scripts/governance/ci_gate/gate_policy.json').is_file():
+            if (ROOT / 'scripts/governance/ci_gate/gate_policy.py').is_file():
                 (repo / 'scripts/governance/ci_gate').mkdir(parents=True, exist_ok=True)
-                (repo / 'scripts/governance/ci_gate/gate_policy.json').write_bytes(
-                    (ROOT / 'scripts/governance/ci_gate/gate_policy.json').read_bytes())
+                (repo / 'scripts/governance/ci_gate/gate_policy.py').write_bytes(
+                    (ROOT / 'scripts/governance/ci_gate/gate_policy.py').read_bytes())
             (repo / 'scripts/plan-rust-required-scope.py').write_text('''import argparse, json, pathlib, subprocess
 p = argparse.ArgumentParser()
 for key in ('profile', 'base-ref', 'head-ref', 'test-ref', 'policy-ref', 'formal-config', 'github-output', 'output'):
