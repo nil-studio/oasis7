@@ -5,6 +5,13 @@ use oasis7_world_state::world_rules::{
     OrganizationContinuityPhaseV1 as Phase, OrganizationRegistrationChange,
 };
 
+// Supply recovery admits runtime observations only for action zero. Like
+// PreparedWorldRule, keep those transitions in the event stream but out of
+// the request ledger. Other system commands still need their receipts.
+pub(super) fn retains_supply_receipt(row: &SupplyRecovery) -> bool {
+    !row.receipt.1.command.is_runtime_observation()
+}
+
 impl OrganizationEffect {
     pub(super) fn receipt(&self) -> Option<(&str, &WorldRuleReceiptV1)> {
         match self {

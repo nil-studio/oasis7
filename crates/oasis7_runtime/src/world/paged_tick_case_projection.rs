@@ -317,7 +317,7 @@ pub(super) fn recover<'a>(
     maximum: usize,
     ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
 ) -> Result<()> {
-    if retains_supply_receipt(delta) {
+    if install::retains_supply_receipt(delta) {
         let (key, receipt) = &delta.receipt;
         pay_lookup(rows.receipts.len(), key, ctx)?;
         if rows.receipts.insert(key, receipt).is_some() {
