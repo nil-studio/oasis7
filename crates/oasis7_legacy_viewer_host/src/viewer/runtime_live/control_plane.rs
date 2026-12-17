@@ -4,10 +4,8 @@ use super::super::auth::{
     AGENT_CHAT_AUTHORITY_SCOPE, PromptControlAuthIntent, VerifiedPlayerAuth,
     has_enhanced_prompt_identity_apply, has_enhanced_prompt_identity_rollback,
     normalize_prompt_control_operation_identity, prompt_control_operation_digest,
-    verify_agent_chat_auth_proof_with_authority,
-    verify_hosted_prompt_control_apply_strong_auth_grant,
-    verify_hosted_prompt_control_rollback_strong_auth_grant,
-    verify_prompt_control_apply_auth_proof, verify_prompt_control_rollback_auth_proof,
+    verify_agent_chat_auth_proof_with_authority, verify_prompt_control_apply_auth_proof,
+    verify_prompt_control_rollback_auth_proof,
 };
 use super::super::protocol::{
     AgentChatAck, AgentChatError, AgentChatRequest, PromptControlAck,
@@ -33,6 +31,8 @@ mod auth_helpers;
 mod canonical_agent_chat;
 #[path = "llm_sidecar.rs"]
 pub(in crate::viewer::runtime_live) mod llm_sidecar;
+#[path = "control_plane/prompt_control_auth.rs"]
+mod prompt_control_auth;
 #[path = "control_plane/prompt_control_enhanced.rs"]
 mod prompt_control_enhanced;
 #[path = "control_plane/prompt_control_legacy.rs"]

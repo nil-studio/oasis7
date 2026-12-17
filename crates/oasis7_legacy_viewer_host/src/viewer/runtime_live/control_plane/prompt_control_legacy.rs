@@ -439,46 +439,6 @@ impl ViewerRuntimeLiveServer {
         clippy::result_large_err,
         reason = "Prompt-control protocol errors preserve the stable typed error envelope"
     )]
-    pub(super) fn verify_hosted_prompt_control_apply_strong_auth(
-        &self,
-        intent: PromptControlAuthIntent,
-        request: &PromptControlApplyRequest,
-    ) -> Result<(), PromptControlError> {
-        let Some(grant) = request.strong_auth_grant.as_ref() else {
-            return Err(self.hosted_prompt_control_strong_auth_error(
-                "strong_auth_required",
-                request.agent_id.as_str(),
-                "prompt_control requires hosted strong auth grant on hosted_public_join",
-            ));
-        };
-        let signer_public_key =
-            hosted_strong_auth_grant_public_key_from_env().map_err(|message| {
-                self.hosted_prompt_control_strong_auth_error(
-                    "strong_auth_required",
-                    request.agent_id.as_str(),
-                    message.as_str(),
-                )
-            })?;
-        verify_hosted_prompt_control_apply_strong_auth_grant(
-            intent,
-            request,
-            grant,
-            signer_public_key.as_str(),
-            hosted_strong_auth_now_unix_ms(),
-        )
-        .map_err(|message| {
-            self.hosted_prompt_control_strong_auth_error(
-                "strong_auth_grant_invalid",
-                request.agent_id.as_str(),
-                message.as_str(),
-            )
-        })
-    }
-
-    #[expect(
-        clippy::result_large_err,
-        reason = "Prompt-control protocol errors preserve the stable typed error envelope"
-    )]
     fn verify_and_consume_prompt_control_rollback_auth(
         &mut self,
         request: &PromptControlRollbackRequest,
@@ -521,58 +481,5 @@ impl ViewerRuntimeLiveServer {
                 ..PromptControlError::default_legacy()
             })?;
         Ok(verified)
-    }
-
-    #[expect(
-        clippy::result_large_err,
-        reason = "Prompt-control protocol errors preserve the stable typed error envelope"
-    )]
-    pub(super) fn verify_hosted_prompt_control_rollback_strong_auth(
-        &self,
-        request: &PromptControlRollbackRequest,
-    ) -> Result<(), PromptControlError> {
-        let Some(grant) = request.strong_auth_grant.as_ref() else {
-            return Err(self.hosted_prompt_control_strong_auth_error(
-                "strong_auth_required",
-                request.agent_id.as_str(),
-                "prompt_control rollback requires hosted strong auth grant on hosted_public_join",
-            ));
-        };
-        let signer_public_key =
-            hosted_strong_auth_grant_public_key_from_env().map_err(|message| {
-                self.hosted_prompt_control_strong_auth_error(
-                    "strong_auth_required",
-                    request.agent_id.as_str(),
-                    message.as_str(),
-                )
-            })?;
-        verify_hosted_prompt_control_rollback_strong_auth_grant(
-            request,
-            grant,
-            signer_public_key.as_str(),
-            hosted_strong_auth_now_unix_ms(),
-        )
-        .map_err(|message| {
-            self.hosted_prompt_control_strong_auth_error(
-                "strong_auth_grant_invalid",
-                request.agent_id.as_str(),
-                message.as_str(),
-            )
-        })
-    }
-
-    fn hosted_prompt_control_strong_auth_error(
-        &self,
-        code: &str,
-        agent_id: &str,
-        message: &str,
-    ) -> PromptControlError {
-        PromptControlError {
-            code: code.to_string(),
-            message: message.to_string(),
-            agent_id: Some(agent_id.to_string()),
-            current_version: self.current_prompt_version(agent_id),
-            ..PromptControlError::default_legacy()
-        }
     }
 }
