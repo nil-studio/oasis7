@@ -427,7 +427,7 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
     assert_eq!(intents.len(), 2);
     // Duplicate the first request after decoding so committed IDs remain unique.
     intents.insert(1, intents[0].clone());
-    let mut staged = super::super::world_service_cleanup_v2::apply_registered_intents(
+    let staged = super::super::world_service_cleanup_v2::apply_registered_intents(
         &mut world,
         &context,
         Some(&identity),
@@ -491,6 +491,55 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
     assert!(
         matches!(staged.paid_journal_copy(&world,&pool,&mut allowance(),&mut ||false,1),Err(e) if e=="journal event byte limit")
     );
+    assert_eq!(pool.used(), 0);
+    {
+        use super::super::world_service_execution::paid_diagnostic;
+        use oasis7_proto::memory_budget::MemoryClass;
+        let reason = "拒绝\n\0";
+        let expected = format!("{reason:?}");
+        let mut fee = pool.reserve(1, MemoryClass::Ordinary).unwrap();
+        assert!(
+            paid_diagnostic(
+                &reason,
+                &pool,
+                &mut fee,
+                &mut allowance(),
+                &mut || false,
+                expected.len() - 1
+            )
+            .is_err()
+        );
+        assert_eq!(pool.used(), 1);
+        assert!(
+            paid_diagnostic(
+                &reason,
+                &pool,
+                &mut fee,
+                &mut allowance(),
+                &mut || pool.used() > 1,
+                maximum
+            )
+            .is_err()
+        );
+        assert_eq!(pool.used(), 1 + expected.len());
+        drop(fee);
+        assert_eq!(pool.used(), 0);
+        let mut fee = pool.reserve(1, MemoryClass::Ordinary).unwrap();
+        let mut budget = allowance();
+        budget.bytes_remaining = 2 * u64::try_from(expected.len()).unwrap();
+        let output = paid_diagnostic(
+            &reason,
+            &pool,
+            &mut fee,
+            &mut budget,
+            &mut || false,
+            expected.len(),
+        )
+        .unwrap();
+        assert_eq!(output, expected);
+        assert_eq!(budget.bytes_remaining, 0);
+        assert_eq!(pool.used(), 1 + output.capacity());
+    }
     assert_eq!(pool.used(), 0);
     let slots = staged.len()
         * (std::mem::size_of::<CanonicalIntentResultV1>() + std::mem::size_of::<Option<u64>>());
