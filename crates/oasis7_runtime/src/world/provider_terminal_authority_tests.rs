@@ -55,11 +55,20 @@ fn prepared() -> (World, crate::ProviderBackedBootstrapAuthorityV1) {
 }
 
 fn expired() -> (World, crate::ProviderBackedBootstrapAuthorityV1) {
-    let (mut world, authority) = prepared();
-    while world.state().time <= authority.grant.expires_at_tick.unwrap() {
-        world.step().unwrap();
-    }
-    (world, authority)
+    static SHARED: std::sync::OnceLock<
+        std::sync::Mutex<(World, crate::ProviderBackedBootstrapAuthorityV1)>,
+    > = std::sync::OnceLock::new();
+    SHARED
+        .get_or_init(|| {
+            let (mut world, authority) = prepared();
+            while world.state().time <= authority.grant.expires_at_tick.unwrap() {
+                world.step().unwrap();
+            }
+            std::sync::Mutex::new((world, authority))
+        })
+        .lock()
+        .expect("lock shared expired provider authority fixture")
+        .clone()
 }
 
 #[test]
@@ -82,28 +91,35 @@ fn expired_bootstrap_replay_retains_grant_allowance_and_exact_original_receipt()
             grant_ids: vec![original.grant.grant_id.clone()]
         }
     );
+    let service_err = world
+        .canonical_agent_service_context(&original.agent_id)
+        .unwrap_err();
     assert!(
-        world
-            .canonical_agent_service_context(&original.agent_id)
-            .is_err()
+        service_err.contains("no live command capability grant for agent"),
+        "unexpected service context rejection: {service_err}"
     );
+    let context_err = world
+        .capability_context_for_agent(
+            &original.agent_id,
+            original.invocation_context.presenter.clone(),
+            "fresh-after-expiry",
+        )
+        .unwrap_err();
     assert!(
-        world
-            .capability_context_for_agent(
-                &original.agent_id,
-                original.invocation_context.presenter.clone(),
-                "fresh-after-expiry"
-            )
-            .is_err()
+        format!("{context_err:?}").contains("no live command capability grant for agent"),
+        "unexpected capability context rejection: {context_err:?}"
     );
+    let terminal_err = world
+        .validate_provider_grant_for_terminal(
+            &original.agent_id,
+            &original.grant.grant_id,
+            original.grant.expires_at_tick.unwrap() + 1,
+        )
+        .unwrap_err();
     assert!(
-        world
-            .validate_provider_grant_for_terminal(
-                &original.agent_id,
-                &original.grant.grant_id,
-                original.grant.expires_at_tick.unwrap() + 1
-            )
-            .is_err()
+        format!("{terminal_err:?}")
+            .contains("terminal original grant lifetime or identity invalid"),
+        "unexpected terminal grant validation error: {terminal_err:?}"
     );
     world
         .validate_provider_grant_for_terminal(
@@ -122,18 +138,23 @@ fn expired_bootstrap_does_not_recreate_missing_or_changed_originals() {
         .as_object_mut()
         .unwrap()
         .remove(&original.provision_id);
+    let missing_err = missing
+        .bootstrap_provider_backed_authority(original.clone())
+        .unwrap_err();
     assert!(
-        missing
-            .bootstrap_provider_backed_authority(original.clone())
-            .is_err()
+        format!("{missing_err:?}").contains("expired bootstrap original provision missing"),
+        "unexpected missing provision error: {missing_err:?}"
     );
     let mut changed = original.clone();
     changed.allowance += 1;
+    let allowance_err = world
+        .clone()
+        .bootstrap_provider_backed_authority(changed)
+        .unwrap_err();
     assert!(
-        world
-            .clone()
-            .bootstrap_provider_backed_authority(changed)
-            .is_err()
+        format!("{allowance_err:?}")
+            .contains("expired bootstrap original provision identity changed"),
+        "unexpected changed allowance error: {allowance_err:?}"
     );
     let mut changed = world.clone();
     changed
@@ -141,18 +162,24 @@ fn expired_bootstrap_does_not_recreate_missing_or_changed_originals() {
         .get_mut(&original.grant.grant_id)
         .unwrap()["expires_at_tick"] = serde_json::json!(u64::MAX);
     changed.refresh_capability_authorization_root().unwrap();
+    let forged_expiry_err = changed
+        .local_provider_capability_availability(&original.agent_id)
+        .unwrap_err();
     assert!(
-        changed
-            .local_provider_capability_availability(&original.agent_id)
-            .is_err()
+        format!("{forged_expiry_err:?}")
+            .contains("terminal original grant lifetime or identity invalid"),
+        "unexpected forged expiry error: {forged_expiry_err:?}"
     );
     let mut changed = world.clone();
     changed.capability_invocation_contexts.clear();
     changed.refresh_capability_authorization_root().unwrap();
+    let missing_invocation_err = changed
+        .local_provider_capability_availability(&original.agent_id)
+        .unwrap_err();
     assert!(
-        changed
-            .local_provider_capability_availability(&original.agent_id)
-            .is_err()
+        format!("{missing_invocation_err:?}")
+            .contains("terminal historical provider invocation missing"),
+        "unexpected missing invocation error: {missing_invocation_err:?}"
     );
     let mut revoked = world.clone();
     revoked
@@ -160,10 +187,12 @@ fn expired_bootstrap_does_not_recreate_missing_or_changed_originals() {
         .revoked_grant_ids
         .insert(original.grant.grant_id.clone());
     revoked.refresh_capability_authorization_root().unwrap();
+    let revoked_err = revoked
+        .local_provider_capability_availability(&original.agent_id)
+        .unwrap_err();
     assert!(
-        revoked
-            .local_provider_capability_availability(&original.agent_id)
-            .is_err()
+        format!("{revoked_err:?}").contains("grant is revoked or superseded"),
+        "unexpected revoked grant error: {revoked_err:?}"
     );
     let mut moved_owner = world.clone();
     moved_owner
@@ -172,17 +201,21 @@ fn expired_bootstrap_does_not_recreate_missing_or_changed_originals() {
         .get_mut(&original.agent_id)
         .unwrap()
         .player_id = "different-owner".into();
+    let owner_err = moved_owner
+        .local_provider_capability_availability(&original.agent_id)
+        .unwrap_err();
     assert!(
-        moved_owner
-            .local_provider_capability_availability(&original.agent_id)
-            .is_err()
+        format!("{owner_err:?}").contains("terminal current canonical owner changed"),
+        "unexpected owner change error: {owner_err:?}"
     );
     let mut changed = world;
     changed.state.agents.remove(&original.agent_id);
+    let removed_agent_err = changed
+        .bootstrap_provider_backed_authority(original)
+        .unwrap_err();
     assert!(
-        changed
-            .bootstrap_provider_backed_authority(original)
-            .is_err()
+        format!("{removed_agent_err:?}").contains("provider bootstrap requires a live agent"),
+        "unexpected removed agent error: {removed_agent_err:?}"
     );
 }
 
@@ -353,10 +386,12 @@ fn historical_expired_grant_does_not_block_a_separately_admitted_live_renewal() 
         .revoked_grant_ids
         .insert(original.grant.grant_id.clone());
     revoked.refresh_capability_authorization_root().unwrap();
+    let revoked_err = revoked
+        .local_provider_capability_availability(&original.agent_id)
+        .unwrap_err();
     assert!(
-        revoked
-            .local_provider_capability_availability(&original.agent_id)
-            .is_err()
+        format!("{revoked_err:?}").contains("grant is revoked or superseded"),
+        "unexpected historical revoked grant error: {revoked_err:?}"
     );
     let mut wrong_context = world.clone();
     let context = wrong_context
@@ -368,18 +403,23 @@ fn historical_expired_grant_does_not_block_a_separately_admitted_live_renewal() 
     wrong_context
         .refresh_capability_authorization_root()
         .unwrap();
+    let wrong_ctx_err = wrong_context
+        .local_provider_capability_availability(&original.agent_id)
+        .unwrap_err();
     assert!(
-        wrong_context
-            .local_provider_capability_availability(&original.agent_id)
-            .is_err()
+        format!("{wrong_ctx_err:?}").contains("terminal persisted invocation identity is invalid"),
+        "unexpected tampered invocation context error: {wrong_ctx_err:?}"
     );
+    let missing_grant_err = world
+        .validate_provider_grant_for_terminal(
+            &original.agent_id,
+            "missing-original",
+            original.grant.issued_at_tick,
+        )
+        .unwrap_err();
     assert!(
-        world
-            .validate_provider_grant_for_terminal(
-                &original.agent_id,
-                "missing-original",
-                original.grant.issued_at_tick
-            )
-            .is_err()
+        format!("{missing_grant_err:?}")
+            .contains("terminal recovery requires the exact expired original grant"),
+        "unexpected missing original grant error: {missing_grant_err:?}"
     );
 }

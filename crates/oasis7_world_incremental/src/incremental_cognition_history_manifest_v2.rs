@@ -183,13 +183,22 @@ mod tests {
         refs.validate(&view).unwrap();
         let mut bad = refs.clone();
         bad.caches[0] = None;
-        assert!(bad.validate(&view).is_err());
+        assert!(matches!(
+            bad.validate(&view),
+            Err(ValueTreeError::Invalid("Cognition History v2 dependencies"))
+        ));
         bad = refs.clone();
         bad.caches[1] = Some([2; 32]);
-        assert!(bad.validate(&view).is_err());
+        assert!(matches!(
+            bad.validate(&view),
+            Err(ValueTreeError::Invalid("Cognition History v2 dependencies"))
+        ));
         bad = refs.clone();
         bad.lifecycle = None;
-        assert!(bad.validate(&view).is_err());
+        assert!(matches!(
+            bad.validate(&view),
+            Err(ValueTreeError::Invalid("Cognition History v2 dependencies"))
+        ));
         for field in [0, 1, 2] {
             let mut wrong = root.clone();
             match field {
@@ -206,10 +215,19 @@ mod tests {
             };
             bad = refs.clone();
             bad.lifecycle = Some(wrong);
-            assert!(bad.validate(&view).is_err());
+            assert!(
+                matches!(
+                    bad.validate(&view),
+                    Err(ValueTreeError::Invalid("Cognition History v2 dependencies"))
+                ),
+                "field={field}"
+            );
         }
         view.indexes[2] = index(true);
-        assert!(refs.validate(&view).is_err());
+        assert!(matches!(
+            refs.validate(&view),
+            Err(ValueTreeError::Invalid("Cognition History v2 dependencies"))
+        ));
         view.indexes[3] = index(true);
         let mut all = refs;
         all.caches[1] = Some([2; 32]);

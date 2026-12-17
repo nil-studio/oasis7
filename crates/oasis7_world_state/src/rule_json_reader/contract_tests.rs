@@ -787,12 +787,14 @@ fn rule_value_world_rule_adjacent_deny_unknown_outer_keys_and_error_order() {
     paired("deny-adjacent/valid-control", wrap(&valid)).unwrap();
     let exact_counterexample =
         format!(r#"{{"kind":"DepositOrganizationEstate","data":{valid_data},"zz_unknown":0}}"#);
+    let counterexample_err = paired(
+        "deny-adjacent/protocol-counterexample",
+        wrap(&exact_counterexample),
+    )
+    .expect_err("adjacent WorldRule wrapper must reject unknown outer key");
     assert!(
-        paired(
-            "deny-adjacent/protocol-counterexample",
-            wrap(&exact_counterexample)
-        )
-        .is_err()
+        counterexample_err.contains("unknown field `zz_unknown`"),
+        "unexpected counterexample diagnostic: {counterexample_err}"
     );
 
     let permutations = [
@@ -849,7 +851,8 @@ fn rule_value_world_rule_adjacent_deny_unknown_outer_keys_and_error_order() {
                 let label = format!(
                     "deny-adjacent/{case}/{unknown}/order={order:?}/actual={actual_keys:?}"
                 );
-                assert!(paired(&label, source).is_err());
+                let err = paired(&label, source).expect_err(&label);
+                assert!(!err.is_empty(), "empty error diagnostic for {label}");
             }
         }
     }
