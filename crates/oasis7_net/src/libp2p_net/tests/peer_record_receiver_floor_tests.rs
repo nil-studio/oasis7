@@ -81,6 +81,86 @@ fn durable_relay_receiver_fixture() -> (
 }
 
 #[cfg(unix)]
+struct DurableCandidateHarness {
+    local_keypair: Keypair,
+    local_template: oasis7_proto::distributed_dht::PeerRecord,
+    receiver: super::super::receiver_floor::SharedPeerRecordReceiver,
+    swarm: libp2p::swarm::Swarm<super::super::swarm_behaviour::Behaviour>,
+    cache: PeerRecordCache,
+    observations: DiscoveryObservations,
+    known_paths: HashMap<PeerId, Vec<super::super::transport_paths::TransportPath>>,
+    last_dialed_paths: HashMap<PeerId, super::super::transport_paths::DialedTransportPath>,
+    active_paths: HashMap<PeerId, super::super::transport_paths::TransportPath>,
+    failed_path_labels: HashSet<String>,
+    policy: PeerManagerPolicy,
+    static_peers: HashSet<PeerId>,
+}
+
+#[cfg(unix)]
+impl DurableCandidateHarness {
+    fn new() -> (tempfile::TempDir, Self) {
+        let (root, local_keypair, local_template, receiver) = durable_relay_receiver_fixture();
+        let swarm = build_swarm_with_receiver(
+            &local_keypair,
+            false,
+            false,
+            Duration::from_secs(3),
+            super::super::wire_bytes::init_shared_wire_byte_counters(),
+            receiver.clone(),
+            None,
+        );
+        let cache = PeerRecordCache::with_dial_policy_and_receiver(
+            DiscoveryClock::default(),
+            swarm.behaviour().discovery_dial_policy(),
+            receiver.clone(),
+        );
+        let policy = PeerManagerPolicy {
+            min_active_discovery_sources: 0,
+            min_peer_discovery_sources: 0,
+            ..PeerManagerPolicy::default()
+        };
+        (
+            root,
+            Self {
+                local_keypair,
+                local_template,
+                receiver,
+                swarm,
+                cache,
+                observations: DiscoveryObservations::default(),
+                known_paths: HashMap::new(),
+                last_dialed_paths: HashMap::new(),
+                active_paths: HashMap::new(),
+                failed_path_labels: HashSet::new(),
+                policy,
+                static_peers: HashSet::new(),
+            },
+        )
+    }
+
+    fn install(
+        &mut self,
+        signed: oasis7_proto::distributed_dht::SignedPeerRecord,
+        ingress: DiscoveryIngress,
+    ) -> Result<(), super::super::peer_record_candidate::PeerRecordInstallError> {
+        super::super::peer_record_candidate::process_signed_peer_record(
+            &mut self.swarm,
+            &mut self.cache,
+            &mut self.observations,
+            &mut self.known_paths,
+            &mut self.last_dialed_paths,
+            &self.active_paths,
+            &mut self.failed_path_labels,
+            Some(&self.local_template),
+            &self.policy,
+            &self.static_peers,
+            signed,
+            ingress,
+        )
+    }
+}
+
+#[cfg(unix)]
 fn signed_relay_record(
     with_owner_destination: bool,
 ) -> oasis7_proto::distributed_dht::SignedPeerRecord {
@@ -115,57 +195,24 @@ fn signed_relay_record(
 #[cfg(unix)]
 #[test]
 fn durable_candidate_accepts_relay_hop_with_owner_destination() {
-    let (_root, local_keypair, template, receiver) = durable_relay_receiver_fixture();
+    let (_root, mut h) = DurableCandidateHarness::new();
     let signed = signed_relay_record(true);
     let peer_id = signed
         .record
         .peer_id
         .parse::<PeerId>()
         .expect("record peer id");
-    let upstream = PeerId::random();
-    let mut swarm = build_swarm_with_receiver(
-        &local_keypair,
-        false,
-        false,
-        Duration::from_secs(3),
-        super::super::wire_bytes::init_shared_wire_byte_counters(),
-        receiver.clone(),
-        None,
-    );
-    let mut cache = PeerRecordCache::with_dial_policy_and_receiver(
-        DiscoveryClock::default(),
-        swarm.behaviour().discovery_dial_policy(),
-        receiver,
-    );
-    let mut observations = DiscoveryObservations::default();
-    let mut known_paths = HashMap::new();
-    let mut last_dialed_paths = HashMap::new();
-    let active_paths = HashMap::new();
-    let mut failed_path_labels = HashSet::new();
-    let policy = PeerManagerPolicy {
-        min_active_discovery_sources: 0,
-        min_peer_discovery_sources: 0,
-        ..PeerManagerPolicy::default()
-    };
-
-    super::super::peer_record_candidate::process_signed_peer_record(
-        &mut swarm,
-        &mut cache,
-        &mut observations,
-        &mut known_paths,
-        &mut last_dialed_paths,
-        &active_paths,
-        &mut failed_path_labels,
-        Some(&template),
-        &policy,
-        &HashSet::new(),
+    h.install(
         signed.clone(),
-        DiscoveryIngress::PeerExchange { upstream },
+        DiscoveryIngress::PeerExchange {
+            upstream: PeerId::random(),
+        },
     )
     .expect("a signed relay hop may precede its owner destination");
 
-    assert_eq!(cache.get(&peer_id), Some(&signed));
-    let path = known_paths
+    assert_eq!(h.cache.get(&peer_id), Some(&signed));
+    let path = h
+        .known_paths
         .get(&peer_id)
         .and_then(|paths| paths.first())
         .expect("accepted relay candidate path");
@@ -174,13 +221,11 @@ fn durable_candidate_accepts_relay_hop_with_owner_destination() {
         super::super::transport_paths::TransportPathKind::RelayReserved
     );
     assert_eq!(path.addr.to_string(), signed.record.relay_addrs[0]);
-    assert!(
-        path.record_lease
-            .as_ref()
-            .expect("durable lease")
-            .validate()
-            .is_ok()
-    );
+    path.record_lease
+        .as_ref()
+        .expect("durable lease")
+        .validate()
+        .expect("durable lease validates");
 
     let reservation = signed_relay_record(false);
     let reservation_peer_id = reservation
@@ -188,25 +233,16 @@ fn durable_candidate_accepts_relay_hop_with_owner_destination() {
         .peer_id
         .parse::<PeerId>()
         .expect("reservation record peer id");
-    super::super::peer_record_candidate::process_signed_peer_record(
-        &mut swarm,
-        &mut cache,
-        &mut observations,
-        &mut known_paths,
-        &mut last_dialed_paths,
-        &active_paths,
-        &mut failed_path_labels,
-        Some(&template),
-        &policy,
-        &HashSet::new(),
+    h.install(
         reservation.clone(),
         DiscoveryIngress::PeerExchange {
             upstream: PeerId::random(),
         },
     )
     .expect("a relay reservation may omit the owner destination component");
-    assert_eq!(cache.get(&reservation_peer_id), Some(&reservation));
-    let reservation_path = known_paths
+    assert_eq!(h.cache.get(&reservation_peer_id), Some(&reservation));
+    let reservation_path = h
+        .known_paths
         .get(&reservation_peer_id)
         .and_then(|paths| paths.first())
         .expect("accepted reservation path");
@@ -251,14 +287,17 @@ fn durable_dht_store_accepts_relay_hop_with_owner_destination() {
         })
         .expect("durable DHT admission accepts the signed relay path");
 
-    assert!(
-        store.get(&key).is_some(),
-        "accepted relay record is readable"
+    let stored = store.get(&key).expect("accepted relay record is readable");
+    assert_eq!(
+        serde_cbor::from_slice::<SignedPeerRecord>(&stored.value)
+            .expect("decode stored relay record"),
+        signed
     );
-    assert!(
-        receiver.lease_guard(&signed).is_ok(),
-        "the DHT store commits the V2 floor before exposing the record"
-    );
+    receiver
+        .lease_guard(&signed)
+        .expect("the DHT store commits the V2 floor before exposing the record")
+        .validate()
+        .expect("committed DHT V2 lease validates");
 }
 
 #[cfg(unix)]
@@ -289,33 +328,7 @@ fn lower_v2_sequence_cannot_replace_a_higher_sequence_candidate() {
     };
     let higher = sign_at_sequence(2);
     let lower = sign_at_sequence(1);
-    let local_keypair = Keypair::generate_ed25519();
-    let local_template = super::signed_discovery_peer_record(
-        &local_keypair,
-        vec![crate::dht::PeerDiscoverySource::Dht],
-        now_ms(),
-    )
-    .record;
-    let directory = tempfile::tempdir_in(
-        std::env::temp_dir()
-            .canonicalize()
-            .expect("canonical temp root"),
-    )
-    .expect("receiver temp directory");
-    let receiver_directory = directory.path().join("receiver");
-    std::fs::create_dir(&receiver_directory).expect("create receiver directory");
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&receiver_directory, std::fs::Permissions::from_mode(0o700))
-        .expect("make receiver directory private");
-    let receiver_config = PeerRecordReceiverConfig {
-        mode: PeerRecordReceiverMode::DurableCompatible,
-        directory: Some(receiver_directory),
-    };
-    PeerRecordReceiver::initialize(&receiver_config, &local_keypair, &local_template)
-        .expect("initialize receiver floor");
-    let receiver =
-        PeerRecordReceiver::open(&receiver_config, &local_keypair, Some(&local_template))
-            .expect("open receiver floor");
+    let (_directory, local_keypair, _local_template, receiver) = durable_relay_receiver_fixture();
     let mut swarm = build_swarm_with_receiver(
         &local_keypair,
         false,
@@ -400,13 +413,13 @@ fn lower_v2_sequence_cannot_replace_a_higher_sequence_candidate() {
 #[cfg(unix)]
 #[test]
 fn accepted_tombstone_revokes_candidate_but_rr_forwards_floor_until_higher_live() {
-    let (_root, local_keypair, local_template, receiver) = durable_relay_receiver_fixture();
+    let (_root, mut h) = DurableCandidateHarness::new();
     let remote_keypair = Keypair::generate_ed25519();
     let peer_id = PeerId::from(remote_keypair.public());
     let live = super::signed_discovery_peer_record(&remote_keypair, Vec::new(), now_ms());
     let mut live_record = live.record.clone();
-    live_record.world_id = local_template.world_id.clone();
-    live_record.network_id = local_template.network_id.clone();
+    live_record.world_id = h.local_template.world_id.clone();
+    live_record.network_id = h.local_template.network_id.clone();
     let live = super::super::peer_record::sign_peer_record_v2(
         &live_record,
         PeerRecordPublicationV2 {
@@ -418,62 +431,25 @@ fn accepted_tombstone_revokes_candidate_but_rr_forwards_floor_until_higher_live(
     )
     .expect("sign initial V2 live record");
     let tombstone = sign_tombstone(&remote_keypair, 2, "withdrawn");
-    // The signing helper uses this fixture's standard world/network scope.
-    assert_eq!(tombstone.record.world_id, local_template.world_id);
-    assert_eq!(tombstone.record.network_id, local_template.network_id);
+    assert_eq!(tombstone.record.world_id, h.local_template.world_id);
+    assert_eq!(tombstone.record.network_id, h.local_template.network_id);
 
-    let mut swarm = build_swarm_with_receiver(
-        &local_keypair,
-        false,
-        false,
-        Duration::from_secs(3),
-        super::super::wire_bytes::init_shared_wire_byte_counters(),
-        receiver.clone(),
-        None,
-    );
-    let dial_policy = swarm.behaviour().discovery_dial_policy();
-    let mut cache = PeerRecordCache::with_dial_policy_and_receiver(
-        DiscoveryClock::default(),
-        dial_policy,
-        receiver.clone(),
-    );
-    let mut observations = DiscoveryObservations::default();
-    let mut known_paths = HashMap::new();
-    let mut last_dialed = HashMap::new();
-    let active_paths = HashMap::new();
-    let mut failed_labels = HashSet::new();
-    let policy = PeerManagerPolicy {
-        min_active_discovery_sources: 0,
-        min_peer_discovery_sources: 0,
-        ..PeerManagerPolicy::default()
-    };
-    let static_peers = HashSet::new();
-
-    super::super::peer_record_candidate::process_signed_peer_record(
-        &mut swarm,
-        &mut cache,
-        &mut observations,
-        &mut known_paths,
-        &mut last_dialed,
-        &active_paths,
-        &mut failed_labels,
-        Some(&local_template),
-        &policy,
-        &static_peers,
+    h.install(
         live.clone(),
         DiscoveryIngress::PeerExchange {
             upstream: PeerId::random(),
         },
     )
     .expect("install live candidate");
-    assert_eq!(cache.get(&peer_id), Some(&live));
-    assert!(!observations.observed_sources(&live).is_empty());
-    let live_path = known_paths
+    assert_eq!(h.cache.get(&peer_id), Some(&live));
+    assert!(!h.observations.observed_sources(&live).is_empty());
+    let live_path = h
+        .known_paths
         .get(&peer_id)
         .and_then(|paths| paths.first())
         .expect("candidate transport path")
         .clone();
-    last_dialed.insert(
+    h.last_dialed_paths.insert(
         peer_id,
         super::super::transport_paths::DialedTransportPath {
             connection_id: libp2p::swarm::dial_opts::DialOpts::peer_id(peer_id)
@@ -491,22 +467,12 @@ fn accepted_tombstone_revokes_candidate_but_rr_forwards_floor_until_higher_live(
         peer_id,
         &static_address,
     );
-    known_paths
+    h.known_paths
         .get_mut(&peer_id)
         .expect("known dynamic path")
         .push(static_path.clone());
 
-    super::super::peer_record_candidate::process_signed_peer_record(
-        &mut swarm,
-        &mut cache,
-        &mut observations,
-        &mut known_paths,
-        &mut last_dialed,
-        &active_paths,
-        &mut failed_labels,
-        Some(&local_template),
-        &policy,
-        &static_peers,
+    h.install(
         tombstone.clone(),
         DiscoveryIngress::PeerExchange {
             upstream: PeerId::random(),
@@ -514,40 +480,45 @@ fn accepted_tombstone_revokes_candidate_but_rr_forwards_floor_until_higher_live(
     )
     .expect("accept the sequence-2 tombstone without candidate installation");
 
-    assert!(cache.get(&peer_id).is_none());
-    assert!(cache.values().next().is_none());
-    assert!(cache.keys().next().is_none());
-    assert!(cache.session_record(&peer_id).is_some());
-    assert!(observations.observed_sources(&live).is_empty());
-    assert!(!last_dialed.contains_key(&peer_id));
-    let remaining_paths = known_paths.get(&peer_id).expect("static path retained");
+    assert!(h.cache.get(&peer_id).is_none());
+    assert!(h.cache.values().next().is_none());
+    assert!(h.cache.keys().next().is_none());
+    assert!(h.cache.session_record(&peer_id).is_some());
+    assert!(h.observations.observed_sources(&live).is_empty());
+    assert!(!h.last_dialed_paths.contains_key(&peer_id));
+    let remaining_paths = h.known_paths.get(&peer_id).expect("static path retained");
     assert_eq!(remaining_paths.len(), 1);
     assert!(remaining_paths[0].record_lease.is_none());
     assert_eq!(remaining_paths[0].addr, static_path.addr);
     assert_eq!(
-        receiver
+        h.receiver
             .current_tombstone_for_forwarding(peer_id)
             .expect("read current floor")
             .expect("current tombstone floor"),
         tombstone
     );
-    assert_eq!(cache.get_for_forwarding(&peer_id), Some(tombstone.clone()));
-    let cached_response = super::super::discovery::handle_request_response_request(
-        &oasis7_proto::distributed_net::NetworkRequest {
-            protocol: super::super::discovery::RR_GET_CACHED_PEER_RECORD.into(),
-            payload: peer_id.to_string().into_bytes(),
-        },
-        &HashMap::new(),
-        Some(&local_template),
-        &local_keypair,
-        &Arc::new(Mutex::new(Vec::new())),
-        &Arc::new(Mutex::new(
-            super::super::reachability::Libp2pReachabilitySnapshot::default(),
-        )),
-        false,
-        &cache,
-    )
-    .expect("RR forwards exact committed tombstone");
+    assert_eq!(
+        h.cache.get_for_forwarding(&peer_id),
+        Some(tombstone.clone())
+    );
+    let forward_rr = |cache: &PeerRecordCache| {
+        super::super::discovery::handle_request_response_request(
+            &oasis7_proto::distributed_net::NetworkRequest {
+                protocol: super::super::discovery::RR_GET_CACHED_PEER_RECORD.into(),
+                payload: peer_id.to_string().into_bytes(),
+            },
+            &HashMap::new(),
+            Some(&h.local_template),
+            &h.local_keypair,
+            &Arc::new(Mutex::new(Vec::new())),
+            &Arc::new(Mutex::new(
+                super::super::reachability::Libp2pReachabilitySnapshot::default(),
+            )),
+            false,
+            cache,
+        )
+    };
+    let cached_response = forward_rr(&h.cache).expect("RR forwards exact committed tombstone");
     assert_eq!(
         cached_response,
         crate::util::to_canonical_cbor(&tombstone).expect("encode signed tombstone")
@@ -555,7 +526,7 @@ fn accepted_tombstone_revokes_candidate_but_rr_forwards_floor_until_higher_live(
     let expired_clock_cache = PeerRecordCache::with_dial_policy_and_receiver(
         DiscoveryClock::default(),
         Default::default(),
-        receiver.clone(),
+        h.receiver.clone(),
     );
     expired_clock_cache
         .clock()
@@ -579,44 +550,19 @@ fn accepted_tombstone_revokes_candidate_but_rr_forwards_floor_until_higher_live(
         &remote_keypair,
     )
     .expect("sign higher live record");
-    super::super::peer_record_candidate::process_signed_peer_record(
-        &mut swarm,
-        &mut cache,
-        &mut observations,
-        &mut known_paths,
-        &mut last_dialed,
-        &active_paths,
-        &mut failed_labels,
-        Some(&local_template),
-        &policy,
-        &static_peers,
+    h.install(
         higher_live.clone(),
         DiscoveryIngress::PeerExchange {
             upstream: PeerId::random(),
         },
     )
     .expect("a higher live sequence restores the candidate");
-    assert_eq!(cache.get(&peer_id), Some(&higher_live));
+    assert_eq!(h.cache.get(&peer_id), Some(&higher_live));
     assert_eq!(
-        cache.get_for_forwarding(&peer_id),
+        h.cache.get_for_forwarding(&peer_id),
         Some(higher_live.clone())
     );
-    let restored_response = super::super::discovery::handle_request_response_request(
-        &oasis7_proto::distributed_net::NetworkRequest {
-            protocol: super::super::discovery::RR_GET_CACHED_PEER_RECORD.into(),
-            payload: peer_id.to_string().into_bytes(),
-        },
-        &HashMap::new(),
-        Some(&local_template),
-        &local_keypair,
-        &Arc::new(Mutex::new(Vec::new())),
-        &Arc::new(Mutex::new(
-            super::super::reachability::Libp2pReachabilitySnapshot::default(),
-        )),
-        false,
-        &cache,
-    )
-    .expect("RR returns the restored live candidate");
+    let restored_response = forward_rr(&h.cache).expect("RR returns the restored live candidate");
     assert_eq!(
         restored_response,
         crate::util::to_canonical_cbor(&higher_live).expect("encode restored live record")
@@ -676,8 +622,20 @@ fn dht_store_put_persists_tombstone_and_allows_a_higher_live_recovery() {
             })
             .expect("DHT store accepts the next signed floor record");
     }
-    assert!(receiver.lease_guard(&live).is_err());
-    assert!(receiver.lease_guard(&tombstone).is_ok());
+    let superseded_err = receiver
+        .lease_guard(&live)
+        .err()
+        .expect("tombstone floor supersedes sequence-1 live lease");
+    assert!(
+        format!("{superseded_err:?}")
+            .contains("peer record does not match the current receiver floor"),
+        "unexpected superseded lease error: {superseded_err:?}"
+    );
+    receiver
+        .lease_guard(&tombstone)
+        .expect("tombstone lease matches current floor")
+        .validate()
+        .expect("tombstone lease validates");
     let stored_tombstone = store.get(&key).expect("stored tombstone is forwardable");
     assert_eq!(
         serde_cbor::from_slice::<SignedPeerRecord>(&stored_tombstone.value)
@@ -733,29 +691,7 @@ fn same_sequence_conflict_revokes_queued_dial_and_keeps_inflight_connection_unve
         .expect("build libp2p test runtime");
     let _runtime_guard = runtime.enter();
 
-    let local_keypair = Keypair::generate_ed25519();
-    let local_template =
-        super::signed_discovery_peer_record(&local_keypair, Vec::new(), now_ms()).record;
-    let directory = tempfile::tempdir_in(
-        std::env::temp_dir()
-            .canonicalize()
-            .expect("canonical temp root"),
-    )
-    .expect("receiver temp directory");
-    let receiver_directory = directory.path().join("receiver");
-    std::fs::create_dir(&receiver_directory).expect("create receiver directory");
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&receiver_directory, std::fs::Permissions::from_mode(0o700))
-        .expect("make receiver directory private");
-    let receiver_config = PeerRecordReceiverConfig {
-        mode: PeerRecordReceiverMode::DurableCompatible,
-        directory: Some(receiver_directory),
-    };
-    PeerRecordReceiver::initialize(&receiver_config, &local_keypair, &local_template)
-        .expect("initialize receiver floor");
-    let receiver =
-        PeerRecordReceiver::open(&receiver_config, &local_keypair, Some(&local_template))
-            .expect("open receiver floor");
+    let (_directory, local_keypair, local_template, receiver) = durable_relay_receiver_fixture();
 
     let remote_keypair = Keypair::generate_ed25519();
     let peer_id = PeerId::from(remote_keypair.public());

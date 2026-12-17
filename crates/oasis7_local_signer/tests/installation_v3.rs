@@ -4,6 +4,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use oasis7_local_signer::error::SignerError;
 use oasis7_local_signer::installation::load_installation_config;
 use oasis7_local_signer::job::{resolve_existing_work_dir, resolve_work_dir};
 use oasis7_local_signer::types::InstallationConfig;
@@ -70,11 +71,11 @@ fn legacy_v2_binding_requires_explicit_operator_migration() {
     value["schema_version"] = json!("oasis7.local_signer_installation.v2");
     let uid = value["callers"][0]["uid"].clone();
     value["callers"] = json!([{"uid": uid, "work_subdir": "caller-01"}]);
-    let accepted = serde_json::from_value::<InstallationConfig>(value)
-        .is_ok_and(|config| config.validate().is_ok());
+    let decode_err = serde_json::from_value::<InstallationConfig>(value)
+        .expect_err("v2 work_subdir must not deserialize into v3 InstallationConfig");
     assert!(
-        !accepted,
-        "v2 must not silently remain an installed binding"
+        decode_err.to_string().contains("work_subdir"),
+        "unexpected v2 deserialization rejection: {decode_err}"
     );
 }
 
@@ -87,13 +88,19 @@ fn replacing_external_caller_leaf_denies_old_installation_identity() {
     let config: InstallationConfig = serde_json::from_value(value).expect("v3 caller binding");
     fs::create_dir(jobs.join("job-01")).unwrap();
     fs::set_permissions(jobs.join("job-01"), fs::Permissions::from_mode(0o700)).unwrap();
-    assert!(resolve_existing_work_dir(&config, uid, "job-01").is_ok());
+    assert_eq!(
+        resolve_existing_work_dir(&config, uid, "job-01").unwrap(),
+        jobs.join("job-01")
+    );
     fs::rename(&jobs, jobs.with_extension("old")).unwrap();
     fs::create_dir(&jobs).unwrap();
     fs::set_permissions(&jobs, fs::Permissions::from_mode(0o700)).unwrap();
     fs::create_dir(jobs.join("job-01")).unwrap();
     fs::set_permissions(jobs.join("job-01"), fs::Permissions::from_mode(0o700)).unwrap();
-    assert!(resolve_existing_work_dir(&config, uid, "job-01").is_err());
+    assert!(matches!(
+        resolve_existing_work_dir(&config, uid, "job-01"),
+        Err(SignerError::InstallationDrift)
+    ));
 }
 
 #[test]
@@ -106,7 +113,10 @@ fn caller_job_symlink_cannot_redirect_into_private_custody() {
     let custody = fixture.0.join("private-custody");
     fs::create_dir(&custody).unwrap();
     std::os::unix::fs::symlink(&custody, jobs.join("job-01")).unwrap();
-    assert!(resolve_existing_work_dir(&config, uid, "job-01").is_err());
+    assert!(matches!(
+        resolve_existing_work_dir(&config, uid, "job-01"),
+        Err(SignerError::InstallationDrift)
+    ));
 }
 
 #[test]
@@ -122,7 +132,10 @@ fn protected_installation_binding_rejects_symlink_ancestor() {
     .unwrap();
     let alias = fixture.0.join("config-alias");
     std::os::unix::fs::symlink(&actual, &alias).unwrap();
-    assert!(load_installation_config(&alias.join("installation.json")).is_err());
+    assert!(matches!(
+        load_installation_config(&alias.join("installation.json")),
+        Err(SignerError::InstallationDrift)
+    ));
 }
 
 #[test]
@@ -130,9 +143,11 @@ fn v3_caller_root_cannot_overlap_private_custody() {
     let fixture = Fixture::new();
     let mut value = fixture.config_json();
     value["callers"][0]["work_dir"] = value["store_dir"].clone();
-    let accepted = serde_json::from_value::<InstallationConfig>(value)
-        .is_ok_and(|config| config.validate().is_ok());
-    assert!(!accepted);
+    let config: InstallationConfig = serde_json::from_value(value).unwrap();
+    assert_eq!(
+        config.validate().unwrap_err(),
+        "caller work root overlaps private store"
+    );
 }
 
 #[test]
@@ -140,19 +155,35 @@ fn v3_rejects_relative_traversal_duplicate_and_nested_caller_roots() {
     let fixture = Fixture::new();
     let original = fixture.config_json();
     let work = original["callers"][0]["work_dir"].as_str().unwrap();
-    for bad_path in [
-        "relative/jobs".to_owned(),
-        format!("{work}/../jobs"),
-        format!("{work}/./jobs"),
-        format!("{}/jobs", original["store_dir"].as_str().unwrap()),
-        fixture.0.display().to_string(),
+    for (bad_path, expected_reason) in [
+        (
+            "relative/jobs".to_owned(),
+            "path must be absolute without dot or parent components",
+        ),
+        (
+            format!("{work}/../jobs"),
+            "path must be absolute without dot or parent components",
+        ),
+        (
+            format!("{work}/./jobs"),
+            "path must be absolute without dot or parent components",
+        ),
+        (
+            format!("{}/jobs", original["store_dir"].as_str().unwrap()),
+            "caller work root overlaps private store",
+        ),
+        (
+            fixture.0.display().to_string(),
+            "caller work root overlaps private store",
+        ),
     ] {
         let mut value = original.clone();
         value["callers"][0]["work_dir"] = json!(bad_path);
-        assert!(
-            !serde_json::from_value::<InstallationConfig>(value)
-                .is_ok_and(|config| config.validate().is_ok()),
-            "accepted invalid caller root {bad_path}"
+        let config: InstallationConfig = serde_json::from_value(value).unwrap();
+        assert_eq!(
+            config.validate().unwrap_err(),
+            expected_reason,
+            "unexpected caller root rejection for {bad_path}"
         );
     }
     for nested in [false, true] {
@@ -163,10 +194,11 @@ fn v3_rejects_relative_traversal_duplicate_and_nested_caller_roots() {
             second["work_dir"] = json!(format!("{work}/nested"));
         }
         value["callers"].as_array_mut().unwrap().push(second);
-        assert!(
-            !serde_json::from_value::<InstallationConfig>(value)
-                .is_ok_and(|config| config.validate().is_ok()),
-            "accepted overlapping caller roots"
+        let config: InstallationConfig = serde_json::from_value(value).unwrap();
+        assert_eq!(
+            config.validate().unwrap_err(),
+            "caller work roots overlap",
+            "nested={nested}"
         );
     }
 }
