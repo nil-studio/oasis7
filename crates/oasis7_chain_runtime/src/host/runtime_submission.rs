@@ -118,6 +118,16 @@ fn check_submission(
             .unwrap();
         assert_eq!(memory.used(), held);
 
+        let entry = node
+            .pending_main_token_for_test(&raw, &mut work, &mut || false)
+            .unwrap();
+        assert!(entry.uses_budget(&memory));
+        assert_eq!(entry.payload_cbor.as_slice(), raw.as_slice());
+        entry.validate().unwrap();
+        assert_eq!(memory.used(), held + entry.reserved_bytes());
+        drop(entry);
+        assert_eq!(memory.used(), held);
+
         if threshold {
             config
                 .main_token_controller_binding

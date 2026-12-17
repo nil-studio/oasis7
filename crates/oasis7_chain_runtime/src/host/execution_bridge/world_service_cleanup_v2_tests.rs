@@ -482,7 +482,8 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
     use oasis7_proto::memory_budget::MemoryBudget;
     use oasis7_wasm_abi::CanonicalCborWorkV1;
     use oasis7_world_service::consensus_action_payload::{
-        ConsensusActionPayloadEnvelope, convert_paid_catalog_runtime_intent_v1,
+        ConsensusActionPayloadBody, ConsensusActionPayloadEnvelope,
+        convert_paid_catalog_runtime_intent_v1,
     };
     let corpus: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../oasis7_client_api/tests/fixtures/legacy_scheduler_baseline.json"
@@ -492,6 +493,7 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
     assert_eq!(records.len(), 19);
     let mut actions = Vec::new();
     let mut envelopes = Vec::with_capacity(records.len());
+    let mut direct = Vec::with_capacity(records.len());
     for (index, record) in records.iter().enumerate() {
         let request = SubmitIntentRequest {
             contract_version: 1,
@@ -510,6 +512,12 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
                 request: serde_json::to_value(&request).unwrap(),
             },
         ));
+        direct.push(ConsensusActionPayloadEnvelope {
+            version: 1,
+            gameplay_submission_origin: None,
+            auth: None,
+            body: ConsensusActionPayloadBody::WorldServiceIntent { request },
+        });
         actions.push(
             oasis7_node::NodeConsensusAction::from_payload(101 + index as u64, "transport", bytes)
                 .unwrap(),
@@ -550,6 +558,65 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
             .unwrap()
         });
         let baseline = memory.used();
+        // #8337 Node accepts direct signed originals only. The Host's
+        // Runtime JSON route remains separately qualified below.
+        use oasis7_node::{NodeConfig, NodeRole, NodeRuntime};
+        let config = NodeConfig::new("host-proof", "world", NodeRole::Observer).unwrap();
+        let node_limit = config.max_consensus_action_payload_bytes;
+        let node = NodeRuntime::new_with_memory_budget(config, memory.clone());
+        let mut over_limit = 0;
+        for (wrapped, envelope) in raw.iter().zip(&direct) {
+            // Independently measure the native root with the Host allowance.
+            // Nested JSON pays for both map trees. Some roots exceed the
+            // default Node ceiling before the route check can run.
+            let measured = oasis7_client_api::consensus_action_wire::decode_paid_native_catalog_v1(
+                wrapped,
+                &memory,
+                &mut work,
+                &mut || false,
+                maximum,
+            )
+            .unwrap();
+            let expected = if measured.reserved_bytes() > node_limit {
+                over_limit += 1;
+                "decode memory"
+            } else {
+                "unsupported"
+            };
+            drop(measured);
+            assert_eq!(
+                node.pending_signed_agent_for_test("genesis", wrapped, &mut work, &mut || false)
+                    .err(),
+                Some(expected)
+            );
+            assert_eq!(memory.used(), baseline);
+            let produced = encode_paid_canonical_consensus_payload_v1(
+                envelope,
+                &memory,
+                &mut work,
+                &mut || false,
+                maximum,
+            )
+            .unwrap();
+            let held = memory.used();
+            assert!(matches!(
+                node.pending_signed_agent_for_test("other", &produced, &mut work, &mut || false),
+                Err("correlation")
+            ));
+            assert_eq!(memory.used(), held);
+            let entry = node
+                .pending_signed_agent_for_test("genesis", &produced, &mut work, &mut || false)
+                .unwrap();
+            assert!(entry.uses_budget(&memory));
+            assert_eq!(entry.payload_cbor.as_slice(), produced.as_slice());
+            assert_eq!(memory.used(), held + entry.reserved_bytes());
+            drop(produced);
+            assert_eq!(memory.used(), baseline + entry.reserved_bytes());
+            entry.validate().unwrap();
+            drop(entry);
+            assert_eq!(memory.used(), baseline);
+        }
+        assert!(over_limit > 0 && over_limit < records.len());
         let routes =
             inspect_paid_committed_routes_v1(&raw, &memory, &mut work, &mut || false, maximum)
                 .unwrap();
