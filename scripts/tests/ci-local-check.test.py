@@ -1834,7 +1834,7 @@ class Oasis7CiNativeLocalPlannerTests(GitFixture):
 
     def test_oasis7_ci_v110_plans_clean_and_dirty_worktrees_and_honors_fallback_switch(self):
         cache_dir = self._install_rust_v110_policy(poison_legacy=True)
-        run_env = dict(os.environ, OASIS7_CI_CACHE_ROOT=str(cache_dir))
+        run_env = dict(os.environ, OASIS7_CI_CACHE_ROOT=str(cache_dir), OASIS7_CI_PREBUILT_DIR=str(cache_dir / 'no-prebuilt'))
 
         # 1. Dirty docs-only worktree (staged + unstaged + untracked) via oasis7-ci v1.1.0
         self.write('README.md', '# staged\n')

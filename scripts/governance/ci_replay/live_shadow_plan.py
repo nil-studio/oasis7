@@ -50,7 +50,7 @@ else:
 _RING_LABELS: tuple[str, str, str, str] = ("L0", "L1", "L2", "L3")
 _FALLBACK_RUST_BUILD_IMAGE = (
     "ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:"
-    "307e0ed9db69dc7376f18350b2c9d1d3ddc85bad4b30475e4845795fd7b028ad"
+    "7d468db93822b78a210ce23caada9d42e408175484506c1bef71f50bee7e9dde"
 )
 _FLEET_HEALTH_OSES: tuple[str, ...] = ("ubuntu-24.04", "windows-2022", "macos-15")
 _FLEET_HEALTH_CHECKS: tuple[str, ...] = ("fleet_script", "hosted_access", "macos_signer", "host_cleanup")

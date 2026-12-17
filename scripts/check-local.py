@@ -283,6 +283,7 @@ def invoke(argv, root, env, directory, name, timeout):
 
 _RUST_LOCAL_PLANNER_DRIVER = r"""import inspect
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -330,10 +331,19 @@ if manifest_ver is not None and manifest_ver < (1, 1, 0):
         encoding="utf-8",
     )
     raise SystemExit(0)
-prebuilt_dir = Path("/opt/oasis7-ci")
+prebuilt_dir = Path(os.environ.get("OASIS7_CI_PREBUILT_DIR", "/opt/oasis7-ci"))
+use_prebuilt = prebuilt_dir.is_dir()
+pb_manifest_path = prebuilt_dir / str(manifest_doc.get("ci_version", "")) / "RELEASE_MANIFEST.json"
+if use_prebuilt and pb_manifest_path.is_file() and not pb_manifest_path.is_symlink():
+    try:
+        pb_doc = json.loads(pb_manifest_path.read_text(encoding="utf-8"))
+        if isinstance(pb_doc, dict) and pb_doc.get("source_tree_sha256") != manifest_doc.get("source_tree_sha256"):
+            use_prebuilt = False
+    except Exception:
+        pass
 res = resolve_or_bootstrap_binary(
     bundle_dir,
-    prebuilt_bin_dir=prebuilt_dir if prebuilt_dir.is_dir() else None,
+    prebuilt_bin_dir=prebuilt_dir if use_prebuilt else None,
     max_bootstrap_seconds=max(30.0, planner_timeout),
 )
 help_proc = subprocess.run(
