@@ -110,6 +110,12 @@ where
                 {
                     return Err(unsupported("native actor/factory FIFO front"));
                 }
+                if let Action::BodyAction { kind, .. } = &front.original.action
+                    && kind
+                        == oasis7_agent_api::world_action::BODY_ACTION_KIND_CAPABILITY_BACKPRESSURE_V1
+                {
+                    return Err(unsupported("capability backpressure body action requires hot reducer"));
+                }
                 // Keep this exhaustive: the ordinary governance gate above must
                 // terminate its six controlled originals before reducer lookup.
                 match &front.original.action {

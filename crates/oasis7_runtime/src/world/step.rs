@@ -286,6 +286,11 @@ impl World {
             RejectReason::RuleDenied { notes } => {
                 let joined = notes.join(" | ");
                 let lowercase = joined.to_ascii_lowercase();
+                if joined
+                    .contains(oasis7_agent_api::world_action::OUTPUT_CONTAINER_FULL_NOTE_PREFIX)
+                {
+                    return Some(("output_container_full".to_string(), joined));
+                }
                 if lowercase.contains("economy module evaluation failed") {
                     return Some(("module_failure".to_string(), joined));
                 }
@@ -816,6 +821,8 @@ impl World {
                                     {
                                         self.route_event_to_modules(&event, sandbox)?;
                                     }
+                                } else {
+                                    post_action_result_event = self.journal.events.last().cloned();
                                 }
                             }
                             Err(err) => {

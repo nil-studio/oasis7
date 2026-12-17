@@ -12,6 +12,7 @@ use oasis7_agent_api::world_action::ResourceKind;
 use std::collections::BTreeSet;
 
 mod artifact_actions;
+mod capability_backpressure_runtime;
 mod release_actions;
 mod release_normalization;
 mod release_request_support;

@@ -88,7 +88,7 @@ pub fn evaluate_world_factory_durability_for_recipe(
     let pacing = resolve_world_recipe_pacing_params(state, factory_id, recipe_id);
     evaluate_factory_durability_step(
         pacing.durability_ppm,
-        factory.spec.recipe_slots,
+        state.effective_factory_concurrent_job_slots(factory_id),
         base_electricity_cost,
         pacing.degraded_power_surcharge_bps,
     )

@@ -19,7 +19,7 @@ use crate::{
     Action, ActionId, DomainEvent, IndustryStage, MaterialLedgerId, MaterialMarketQuote,
     MaterialStack, RecipeProfileV1, RejectReason, WorldError, WorldEventBody,
 };
-use oasis7_agent_api::world_action::ResourceKind;
+use oasis7_agent_api::world_action::{OutputContainerFull, ResourceKind};
 use oasis7_agent_api::world_quote::{
     BuiltinRecipePacingParams, FactoryDurabilityTier, apply_durability_power_surcharge,
     builtin_paced_recipe_plan, canonical_recipe_batch_preset_counts,
@@ -97,6 +97,12 @@ pub(super) trait RecipeRead<'a>: RecipePathSource<'a> {
     fn market_loss_bps(&mut self, kind: &str) -> Result<i64, Self::Error>;
     fn market_tax_bps(&mut self) -> Result<u16, Self::Error>;
     fn product_stage(&mut self, id: &str) -> Result<Option<(&'a str, &'a str)>, Self::Error>;
+    fn output_container_capacity(
+        &mut self,
+        factory_id: &str,
+        produce: &[MaterialStack],
+        byproducts: &[MaterialStack],
+    ) -> Result<Result<(), Box<OutputContainerFull>>, Self::Error>;
 }
 
 pub(super) enum GateRejection<'a> {
@@ -131,6 +137,7 @@ pub(super) enum GateRejection<'a> {
         required: &'a str,
         actual: IndustryStage,
     },
+    OutputContainer(Box<OutputContainerFull>),
 }
 
 impl<'reason> GateRejection<'reason> {
@@ -220,6 +227,7 @@ impl std::fmt::Display for GateNote<'_, '_, '_> {
                 "product unlock_stage denied: product={product} required_stage={required} current_stage={}",
                 industry_stage_label(*actual),
             ),
+            OutputContainer(full) => out.write_str(&full.encode_rule_note()),
             MissingActor | MissingFactory | Busy { .. } => Err(std::fmt::Error),
         }
     }
@@ -370,6 +378,11 @@ pub(super) fn gate<'a, R: RecipeRead<'a>>(
                 actual,
             }));
         }
+    }
+    if let Err(full) =
+        read.output_container_capacity(request.factory, &plan.produce, &plan.byproducts)?
+    {
+        return Ok(Err(OutputContainer(full)));
     }
     Ok(Ok(RecipeGate {
         factory,
@@ -598,7 +611,7 @@ impl<'a> RecipeRead<'a> for Hot<'a> {
     fn factory(&mut self, id: &str) -> Result<Option<RecipeFactory<'a>>, Self::Error> {
         Ok(self.0.state.factories.get(id).map(|factory| RecipeFactory {
             builder: &factory.builder_agent_id,
-            slots: factory.spec.recipe_slots,
+            slots: self.0.state.effective_factory_concurrent_job_slots(id),
             durability_ppm: factory.durability_ppm,
             tags: &factory.spec.tags,
             input: &factory.input_ledger,
@@ -665,6 +678,17 @@ impl<'a> RecipeRead<'a> for Hot<'a> {
             .0
             .product_profile(id)
             .map(|profile| (profile.product_id.as_str(), profile.unlock_stage.as_str())))
+    }
+    fn output_container_capacity(
+        &mut self,
+        factory_id: &str,
+        produce: &[MaterialStack],
+        byproducts: &[MaterialStack],
+    ) -> Result<Result<(), Box<OutputContainerFull>>, Self::Error> {
+        Ok(self
+            .0
+            .state
+            .check_factory_output_container_capacity(factory_id, produce, byproducts))
     }
 }
 

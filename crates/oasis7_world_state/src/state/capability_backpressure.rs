@@ -173,6 +173,7 @@ fn drone_slot_matches_transit(
     requester_agent_id: &str,
     from_ledger: &MaterialLedgerId,
     route_id: Option<&str>,
+    route_ids: &[String],
 ) -> bool {
     if slot.kind != CapabilityItemKind::LogisticsDrone || !slot.is_active() {
         return false;
@@ -180,7 +181,10 @@ fn drone_slot_matches_transit(
     match &slot.host_target {
         CapabilityHostTarget::LogisticsRoute {
             route_id: slot_route,
-        } => route_id == Some(slot_route.as_str()),
+        } => {
+            route_id == Some(slot_route.as_str())
+                || route_ids.iter().any(|candidate| candidate == slot_route)
+        }
         CapabilityHostTarget::Agent { agent_id } => agent_id == requester_agent_id,
         CapabilityHostTarget::Site { site_id } => match from_ledger {
             MaterialLedgerId::Site(from_site) => from_site == site_id,
@@ -309,7 +313,14 @@ impl WorldState {
             .mounted_slots
             .values()
             .filter(|slot| {
-                drone_slot_matches_transit(self, slot, requester_agent_id, from_ledger, route_id)
+                drone_slot_matches_transit(
+                    self,
+                    slot,
+                    requester_agent_id,
+                    from_ledger,
+                    route_id,
+                    &[],
+                )
             })
             .cloned()
             .collect()
@@ -334,19 +345,111 @@ impl WorldState {
             .min(hard_cap)
     }
 
-    ///Effective concurrent transit cap under [`DEFAULT_TRANSIT_PROFILE_HARD_CAP`].
+    /// Effective concurrent transit cap under [`DEFAULT_TRANSIT_PROFILE_HARD_CAP`].
     pub fn effective_default_material_transit_cap(
         &self,
         requester_agent_id: &str,
         from_ledger: &MaterialLedgerId,
         route_id: Option<&str>,
     ) -> usize {
-        self.effective_material_transit_cap(
+        self.effective_default_material_transit_cap_for_routes(
             requester_agent_id,
             from_ledger,
             route_id,
-            DEFAULT_TRANSIT_PROFILE_HARD_CAP,
+            &[],
         )
+    }
+
+    /// Effective concurrent transit cap matching either legacy `route_id` or multi-hop `route_ids`.
+    pub fn effective_default_material_transit_cap_for_routes(
+        &self,
+        requester_agent_id: &str,
+        from_ledger: &MaterialLedgerId,
+        route_id: Option<&str>,
+        route_ids: &[String],
+    ) -> usize {
+        let active_drones = self.count_active_mounted_drones_for_routes(
+            requester_agent_id,
+            from_ledger,
+            route_id,
+            route_ids,
+        );
+        let hard_cap = DEFAULT_TRANSIT_PROFILE_HARD_CAP.max(MATERIAL_TRANSFER_MAX_INFLIGHT);
+        MATERIAL_TRANSFER_MAX_INFLIGHT
+            .saturating_add(active_drones)
+            .min(hard_cap)
+    }
+
+    /// Zero-allocation variant accepting borrowed route ID slices/iterators.
+    pub fn effective_default_material_transit_cap_for_route_iter<'r>(
+        &self,
+        requester_agent_id: &str,
+        from_ledger: &MaterialLedgerId,
+        route_id: Option<&str>,
+        route_ids: impl IntoIterator<Item = &'r str> + Clone,
+    ) -> usize {
+        let Ok(registry) = self.capability_backpressure_registry() else {
+            return MATERIAL_TRANSFER_MAX_INFLIGHT;
+        };
+        let active_drones = registry
+            .mounted_slots
+            .values()
+            .filter(|slot| {
+                if slot.kind != CapabilityItemKind::LogisticsDrone || !slot.is_active() {
+                    return false;
+                }
+                match &slot.host_target {
+                    CapabilityHostTarget::LogisticsRoute {
+                        route_id: slot_route,
+                    } => {
+                        route_id == Some(slot_route.as_str())
+                            || route_ids
+                                .clone()
+                                .into_iter()
+                                .any(|candidate| candidate == slot_route)
+                    }
+                    _ => drone_slot_matches_transit(
+                        self,
+                        slot,
+                        requester_agent_id,
+                        from_ledger,
+                        route_id,
+                        &[],
+                    ),
+                }
+            })
+            .count();
+        let hard_cap = DEFAULT_TRANSIT_PROFILE_HARD_CAP.max(MATERIAL_TRANSFER_MAX_INFLIGHT);
+        MATERIAL_TRANSFER_MAX_INFLIGHT
+            .saturating_add(active_drones)
+            .min(hard_cap)
+    }
+
+    /// Count active mounted `LogisticsDrone` slots matching a transit's agent, source ledger, or routes.
+    pub fn count_active_mounted_drones_for_routes(
+        &self,
+        requester_agent_id: &str,
+        from_ledger: &MaterialLedgerId,
+        route_id: Option<&str>,
+        route_ids: &[String],
+    ) -> usize {
+        let Ok(registry) = self.capability_backpressure_registry() else {
+            return 0;
+        };
+        registry
+            .mounted_slots
+            .values()
+            .filter(|slot| {
+                drone_slot_matches_transit(
+                    self,
+                    slot,
+                    requester_agent_id,
+                    from_ledger,
+                    route_id,
+                    route_ids,
+                )
+            })
+            .count()
     }
 
     /// Consume `1` `remaining_service_units` on an applicable active mounted `LogisticsDrone`
@@ -377,6 +480,7 @@ impl WorldState {
                     &transit.requester_agent_id,
                     &transit.from_ledger,
                     transit.route_id.as_deref(),
+                    &transit.route_ids,
                 )
             })
             .map(|(slot_id, _)| slot_id.clone());
@@ -471,13 +575,61 @@ impl WorldState {
 
     /// Effective concurrent recipe job slots for `factory_id`, applying an active
     /// mounted `ModuleRack` (`1 -> 2`) while ignoring unmounted `module_rack` inventory.
+    /// Conservation-safe staging ledger for mid-flight shrunk output container buffers.
+    pub fn factory_output_buffer_ledger(factory_id: &str) -> MaterialLedgerId {
+        MaterialLedgerId::site(format!("output-buffer:{factory_id}"))
+    }
+
+    /// Check whether `factory_id` has an explicit [`OutputContainerSpec`] configured.
+    pub fn has_factory_output_container_spec(&self, factory_id: &str) -> bool {
+        if !self
+            .module_states
+            .contains_key(M4_CAPABILITY_BACKPRESSURE_STATE_KEY)
+        {
+            return false;
+        }
+        self.capability_backpressure_registry()
+            .is_ok_and(|reg| reg.output_container_specs.contains_key(factory_id))
+    }
+
+    /// Verify that `operator_agent_id` holds write authority to configure `factory_id`'s container.
+    pub fn authorize_factory_output_container_update(
+        &self,
+        operator_agent_id: &str,
+        factory_id: &str,
+    ) -> Result<(), WorldError> {
+        resolve_host_target_scope_for_write(
+            self,
+            operator_agent_id,
+            &CapabilityHostTarget::Factory {
+                factory_id: factory_id.to_string(),
+            },
+        )
+        .map(|_| ())
+        .map_err(|reason| WorldError::ResourceBalanceInvalid { reason })
+    }
+
     pub fn effective_factory_concurrent_job_slots(&self, factory_id: &str) -> u16 {
         let Some(factory) = self.factories.get(factory_id) else {
             return 0;
         };
-        let base_slots = factory.spec.recipe_slots;
+        self.effective_factory_concurrent_job_slots_for_base(factory_id, factory.spec.recipe_slots)
+    }
+
+    /// Effective concurrent recipe job slots given a preloaded `base_slots` count.
+    pub fn effective_factory_concurrent_job_slots_for_base(
+        &self,
+        factory_id: &str,
+        base_slots: u16,
+    ) -> u16 {
         if base_slots == 0 {
             return 0;
+        }
+        if !self
+            .module_states
+            .contains_key(M4_CAPABILITY_BACKPRESSURE_STATE_KEY)
+        {
+            return base_slots;
         }
         let has_mounted_rack = self
             .capability_backpressure_registry()
