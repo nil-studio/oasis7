@@ -43,7 +43,7 @@ pub(super) struct PaidPendingOwnerV1 {
 /// original with a different decoder or infer trusted context from its bytes.
 pub(super) enum LocalOriginal<'a> {
     MainToken,
-    Cleanup,
+    Cleanup { local_genesis: &'a str },
     SignedAgent { local_genesis: &'a str },
 }
 
@@ -77,8 +77,8 @@ impl PaidPendingOwnerV1 {
             LocalOriginal::MainToken => node
                 .prepare_paid_main_token_original_v1(action_id, raw, work, cancelled)
                 .map_err(LocalRefusal::MainToken)?,
-            LocalOriginal::Cleanup => node
-                .prepare_paid_cleanup_original_v1(action_id, raw, work, cancelled)
+            LocalOriginal::Cleanup { local_genesis } => node
+                .prepare_paid_cleanup_original_v1(action_id, raw, local_genesis, work, cancelled)
                 .map_err(LocalRefusal::Cleanup)?,
             LocalOriginal::SignedAgent { local_genesis } => node
                 .prepare_paid_signed_agent_original_v1(
@@ -319,6 +319,21 @@ impl super::NodeRuntime {
         self.pending_original_for_test(LocalOriginal::MainToken, raw, work, cancelled)
     }
 
+    pub fn pending_cleanup_for_test(
+        &self,
+        local_genesis: &str,
+        raw: &ReservedValue<Vec<u8>>,
+        work: &mut CanonicalCborWorkV1,
+        cancelled: &mut dyn FnMut() -> bool,
+    ) -> Result<ReservedValue<crate::NodeConsensusAction>, &'static str> {
+        self.pending_original_for_test(
+            LocalOriginal::Cleanup { local_genesis },
+            raw,
+            work,
+            cancelled,
+        )
+    }
+
     pub fn pending_signed_agent_for_test(
         &self,
         local_genesis: &str,
@@ -341,6 +356,7 @@ impl super::NodeRuntime {
         work: &mut CanonicalCborWorkV1,
         cancelled: &mut dyn FnMut() -> bool,
     ) -> Result<ReservedValue<crate::NodeConsensusAction>, &'static str> {
+        use super::cleanup_qualification::Refusal;
         use super::paid_original::signed_agent::SignedAgentRefusal;
         let mut pending = PaidPendingOwnerV1::new(
             &self.memory_budget,
@@ -359,6 +375,9 @@ impl super::NodeRuntime {
                 LocalRefusal::SignedAgent(SignedAgentRefusal::Correlation) => "correlation",
                 LocalRefusal::SignedAgent(_) => "signed agent",
                 LocalRefusal::MainToken(_) => "main token",
+                LocalRefusal::Cleanup(Refusal::LocalIdentity) => "local identity",
+                LocalRefusal::Cleanup(Refusal::Owner(_)) => "owner",
+                LocalRefusal::Cleanup(Refusal::MissingHook) => "missing hook",
                 LocalRefusal::Cleanup(_) => "cleanup",
                 LocalRefusal::Pending(_) => "pending",
             })?;
