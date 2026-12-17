@@ -6,6 +6,8 @@ pub mod arch_feature_policy;
 mod arch_ordinary_policy;
 pub mod cache_identity;
 pub mod compile_dedup;
+pub mod full_result;
+pub mod full_result_decision;
 pub mod graph_reconcile;
 mod graph_reconcile_cli;
 pub mod graph_reconcile_model;
@@ -75,6 +77,7 @@ where
         "cache-identity" => planner_cache_dedup::cmd_cache_identity(&argv[2..]),
         "plan" => planner_cache_dedup::cmd_plan(&argv[2..]),
         "verify-gate" => verify_gate::cmd_verify_gate(&argv[2..]),
+        "full-result" => full_result::cmd_full_result(&argv[2..]),
         other => {
             eprintln!("error: unknown subcommand '{other}'\n\n{}", usage_text());
             2
@@ -377,5 +380,6 @@ Usage:
   oasis7-ci health --input <runs_telemetry.toml> [--json]
   oasis7-ci cache-identity --policy <path> --family <name> --role <writer|reader> --job <job_name> [--abi-env KEY=VAL ...] [--json]
   oasis7-ci plan --input <plan_request.toml> [--output-selection <path>] [--github-output <path>] [--projection-json] [--json]
-  oasis7-ci verify-gate (--plan <json>|--plan-file <path>) (--needs <json>|--needs-file <path>) --config <scope.json> --gate-policy <gate_policy.json> [--full ...] [--json]"
+  oasis7-ci verify-gate (--plan <json>|--plan-file <path>) (--needs <json>|--needs-file <path>) --config <scope.json> --gate-policy <gate_policy.json> [--full ...] [--json]
+  oasis7-ci full-result <definition-digest|produce|verify-receipt|periodic-decision|periodic-health|main-fast-rotation> [options]"
 }
