@@ -147,11 +147,7 @@ fn replay_row_key(world_id: &str, owner_id: &str, request_id: &str) -> Result<St
     Ok(format!("sp:replay:{encoded}"))
 }
 
-pub(self) fn ledger_material_amount(
-    state: &crate::WorldState,
-    ledger: &MaterialLedgerId,
-    kind: &str,
-) -> i64 {
+fn ledger_material_amount(state: &crate::WorldState, ledger: &MaterialLedgerId, kind: &str) -> i64 {
     if let Some(balances) = state.material_ledgers.get(ledger)
         && let Some(amount) = balances.get(kind)
     {
@@ -163,7 +159,7 @@ pub(self) fn ledger_material_amount(
     0
 }
 
-pub(self) fn recipe_output_units(
+fn recipe_output_units(
     produce: &[oasis7_wasm_abi::MaterialStack],
     target_material_kind: Option<&str>,
 ) -> u64 {

@@ -1043,6 +1043,7 @@ impl World {
             response["journal_head"] = json!(journal_head);
         }
         self.finish_agent_causal_commit(
+            &staged_world,
             &mut next,
             &committed,
             &action,

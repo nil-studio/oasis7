@@ -39,20 +39,20 @@ pub(super) struct OwnerControlRecord {
 #[serde(untagged)]
 pub(super) enum ControlLedgerEntry {
     StandingPolicy(Box<super::standing_policy_runtime::StandingPolicyLedgerRecord>),
-    OwnerControl(OwnerControlRecord),
+    OwnerControl(Box<OwnerControlRecord>),
 }
 
 impl ControlLedgerEntry {
     pub(super) fn as_owner_control(&self) -> Option<&OwnerControlRecord> {
         match self {
-            Self::OwnerControl(record) => Some(record),
+            Self::OwnerControl(record) => Some(record.as_ref()),
             Self::StandingPolicy(_) => None,
         }
     }
 
     pub(super) fn as_owner_control_mut(&mut self) -> Option<&mut OwnerControlRecord> {
         match self {
-            Self::OwnerControl(record) => Some(record),
+            Self::OwnerControl(record) => Some(record.as_mut()),
             Self::StandingPolicy(_) => None,
         }
     }
@@ -473,12 +473,12 @@ impl World {
             };
         ledger.controls.insert(
             control.control_id.clone(),
-            ControlLedgerEntry::OwnerControl(OwnerControlRecord {
+            ControlLedgerEntry::OwnerControl(Box::new(OwnerControlRecord {
                 owner_id: player_id.into(),
                 control: control.clone(),
                 disposition: disposition.clone(),
                 consumed_receipt_id: None,
-            }),
+            })),
         );
         Ok((
             AgentOwnerControlDelta {

@@ -1014,6 +1014,7 @@ impl World {
 
     pub(super) fn finish_agent_causal_commit(
         &self,
+        post_step_world: &Self,
         next: &mut Value,
         marker: &WorldCommitRecordV1,
         action: &Action,
@@ -1124,9 +1125,10 @@ impl World {
                 control.consumed_receipt_id = Some(marker.receipt_id.clone());
             }
         }
-        self.settle_standing_policy_in_causal_commit(
+        post_step_world.settle_standing_policy_in_causal_commit(
             &mut ledger,
             decision.as_ref(),
+            action,
             &marker.receipt_id,
             applied,
             rejection.as_deref(),

@@ -65,9 +65,6 @@ impl World {
             })
     }
 
-    /// Auto-selects a matching non-Revoked `StandingPolicyV1` when the agent has
-    /// one covering `(action_kind, action_object_id)` and no one-shot owner override
-    /// was supplied, preventing policy/guardrail bypass via omitted `policy_id`.
     pub(in crate::world::agent_delegation) fn resolve_effective_policy_id_for_action(
         &self,
         ledger: &Ledger,
@@ -685,6 +682,35 @@ impl World {
         self.persist_blocked_probe_in_ledger(&mut ledger, &probe, action)
     }
 
+    fn try_insert_blocked_commit_escalation(
+        &self,
+        ledger: &mut Ledger,
+        decision: &AgentDelegationDecisionV1,
+        action: &Action,
+        reason: &str,
+    ) -> Result<bool, WorldError> {
+        if let Ok(Some((
+            _,
+            StandingPolicyAdmissionOutcomeV1::BlockedZeroDebit {
+                updated_policy: Some(mut updated),
+                lifecycle_event,
+                ..
+            },
+        ))) = self.evaluate_policy_for_decision_in_ledger(ledger, decision, action, true)
+        {
+            if let Some(req) = updated.last_submitted_request.as_mut()
+                && req.request_id == decision.decision_request_id
+            {
+                req.disposition = StandingPolicyRequestDispositionV1::RejectedNoEffect {
+                    reason: reason.to_string(),
+                };
+            }
+            Self::insert_policy_and_event_in_ledger(ledger, *updated, lifecycle_event)?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
     pub(in crate::world) fn persist_standing_policy_commit_denial(
         &mut self,
         request_id: &str,
@@ -708,23 +734,13 @@ impl World {
             .and_then(|val| serde_json::from_value::<Action>(val.clone()).ok());
 
         if let Some(action) = &action_opt
-            && let Ok(Some((
-                _,
-                StandingPolicyAdmissionOutcomeV1::BlockedZeroDebit {
-                    updated_policy: Some(mut updated),
-                    lifecycle_event,
-                    ..
-                },
-            ))) = self.evaluate_policy_for_decision_in_ledger(&ledger, &decision, action, true)
+            && self.try_insert_blocked_commit_escalation(
+                &mut ledger,
+                &decision,
+                action,
+                "commit_guardrail_denied",
+            )?
         {
-            if let Some(req) = updated.last_submitted_request.as_mut()
-                && req.request_id == request_id
-            {
-                req.disposition = StandingPolicyRequestDispositionV1::RejectedNoEffect {
-                    reason: "commit_guardrail_denied".to_string(),
-                };
-            }
-            Self::insert_policy_and_event_in_ledger(&mut ledger, *updated, lifecycle_event)?;
             self.save_and_persist_delegation_ledger(&ledger)?;
             return Ok(());
         }
@@ -740,10 +756,12 @@ impl World {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)] // dark: #9838
     pub(in crate::world::agent_delegation) fn settle_standing_policy_in_causal_commit(
         &self,
         ledger: &mut Ledger,
         decision: Option<&AgentDelegationDecisionV1>,
+        action: &Action,
         receipt_id: &str,
         applied: bool,
         rejection_reason: Option<&str>,
@@ -755,6 +773,16 @@ impl World {
         let Some(policy_id) = &decision.context.policy_id else {
             return Ok(());
         };
+        if !applied
+            && self.try_insert_blocked_commit_escalation(
+                ledger,
+                decision,
+                action,
+                rejection_reason.unwrap_or("domain_action_guardrail_denied"),
+            )?
+        {
+            return Ok(());
+        }
         let Some(current) =
             self.load_standing_policy_in_ledger(ledger, &decision.agent_id, policy_id)
         else {
@@ -785,28 +813,27 @@ impl World {
                                 actual_units = actual_units
                                     .saturating_add(recipe_output_units(produce, target_mat));
                             }
-                            DomainEvent::MaterialTransferred { kind, amount, .. } => {
-                                if target_mat.is_none_or(|expected| expected == kind) && *amount > 0
-                                {
-                                    actual_units = actual_units
-                                        .saturating_add(u64::try_from(*amount).unwrap_or(0));
-                                }
+                            DomainEvent::MaterialTransferred { kind, amount, .. }
+                                if target_mat.is_none_or(|expected| expected == kind)
+                                    && *amount > 0 =>
+                            {
+                                actual_units = actual_units
+                                    .saturating_add(u64::try_from(*amount).unwrap_or(0));
                             }
                             DomainEvent::MaterialTransitStarted {
                                 kind,
                                 amount,
                                 loss_bps,
                                 ..
-                            } => {
-                                if target_mat.is_none_or(|expected| expected == kind) && *amount > 0
-                                {
-                                    let loss = (i128::from(*amount)
-                                        * i128::from((*loss_bps).clamp(0, 10_000)))
-                                        / 10_000;
-                                    let net = u64::try_from((i128::from(*amount) - loss).max(0))
-                                        .unwrap_or(0);
-                                    actual_units = actual_units.saturating_add(net);
-                                }
+                            } if target_mat.is_none_or(|expected| expected == kind)
+                                && *amount > 0 =>
+                            {
+                                let loss = (i128::from(*amount)
+                                    * i128::from((*loss_bps).clamp(0, 10_000)))
+                                    / 10_000;
+                                let net =
+                                    u64::try_from((i128::from(*amount) - loss).max(0)).unwrap_or(0);
+                                actual_units = actual_units.saturating_add(net);
                             }
                             _ => {}
                         }

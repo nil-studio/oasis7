@@ -1,10 +1,10 @@
 use super::*;
 use crate::world::OwnerControlHostAuthority;
 use crate::{StandingPolicyControlDispositionV1, StandingPolicyPersistedOutcomeV1};
-use ed25519_dalek::{Signer, SigningKey};
+use ed25519_dalek::SigningKey;
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_proto::agency_control::AGENCY_CONTROL_REQUEST_TYPE;
-use oasis7_proto::viewer::PlayerAuthProof;
+use oasis7_proto::player_auth::sign_agency_control_auth_proof;
 use oasis7_world_state::standing_policy::{
     PolicyHardGuardrails, StandingPolicyAgencyControlRequestV1, StandingPolicyControlOperationV1,
     StandingPolicyEscalationTriggerKindV1, StandingPolicyLifecycleEventV1,
@@ -48,21 +48,22 @@ fn sign_standing_policy_request(
     command: StandingPolicyControlOperationV1,
 ) -> StandingPolicyAgencyControlRequestV1 {
     let public_key = hex::encode(signing_key.verifying_key().to_bytes());
+    let private_key = hex::encode(signing_key.to_bytes());
     let world_id = super::super::agent_cognition_runtime_hardening::WORLD_ID.to_string();
     let command_val = serde_json::to_value(&command).unwrap();
-    let payload = (
-        "oasis7.agency_control.v1",
+    let auth = sign_agency_control_auth_proof(
         request_id,
         "player",
         &public_key,
         AGENT_ID,
         &world_id,
-        0_u64,
+        0,
+        &command_val,
         nonce,
-        command_val,
-    );
-    let canonical = serde_json::to_vec(&payload).unwrap();
-    let sig = signing_key.sign(&canonical);
+        &public_key,
+        &private_key,
+    )
+    .unwrap();
     StandingPolicyAgencyControlRequestV1 {
         frame_type: AGENCY_CONTROL_REQUEST_TYPE.to_string(),
         request_id: request_id.to_string(),
@@ -72,11 +73,7 @@ fn sign_standing_policy_request(
         world_id,
         reorg_epoch: 0,
         command,
-        auth: Some(PlayerAuthProof {
-            scheme: "ed25519".to_string(),
-            nonce,
-            signature: format!("ed25519:v1:{}", hex::encode(sig.to_bytes())),
-        }),
+        auth: Some(auth),
     }
 }
 
@@ -128,7 +125,6 @@ fn apply_pause(
         StandingPolicyControlOperationV1::PauseStandingPolicy {
             policy_id: policy_id.into(),
             expected_policy_revision: rev,
-            reason: None,
         },
     );
     world
@@ -270,9 +266,7 @@ fn setup_standing_policy_world(
     world
         .set_agent_resource_balance(AGENT_ID, ResourceKind::Electricity, electricity)
         .unwrap();
-
     install_smelt_grant(&mut world, grant_limit);
-
     let signing_key = SigningKey::from_bytes(&[7_u8; 32]);
     let public_key = hex::encode(signing_key.verifying_key().to_bytes());
     let host = TestStandingPolicyHost {
@@ -311,13 +305,11 @@ fn standing_policy_continuous_runs_and_electricity_floor_escalates_zero_debit() 
     let floor = batch1_cost + 1;
     let (mut world, signing_key, host) =
         setup_standing_policy_world(initial_elec, 100, 10, guardrails(floor, 2, 200_000));
-
     let marker1 = prepare_recipe(&mut world, "sp-run-1", 1, batch1_cost);
     world.finalize_cognition_commit(&marker1.commit_id).unwrap();
     for _ in 0..6 {
         world.step().unwrap();
     }
-
     let policies = world.agent_standing_policies(AGENT_ID).unwrap();
     assert_eq!(policies.len(), 1);
     assert!(policies[0].status.is_active());
@@ -326,7 +318,6 @@ fn standing_policy_continuous_runs_and_electricity_floor_escalates_zero_debit() 
     let spent_after_1 = world.agent_delegation_authorizations(AGENT_ID).unwrap()[0].spent_units;
     assert_eq!(spent_after_1, batch1_cost);
     let elec_after_1 = agent_electricity(&world);
-
     let err = bind_default(&mut world, "request.sp-run-2", &recipe_batches(1)).unwrap_err();
     assert!(format!("{err:?}").contains("electricity_floor_breached"));
     assert_eq!(
@@ -338,7 +329,6 @@ fn standing_policy_continuous_runs_and_electricity_floor_escalates_zero_debit() 
         &world,
         StandingPolicyEscalationTriggerKindV1::ElectricityFloorBreached,
     );
-
     apply_resume(
         &mut world,
         &signing_key,
@@ -349,7 +339,6 @@ fn standing_policy_continuous_runs_and_electricity_floor_escalates_zero_debit() 
         Some(guardrails(0, 2, 200_000)),
         false,
     );
-
     let reloaded = World::from_snapshot(world.snapshot(), world.journal().clone()).unwrap();
     let restored_policy = &current_policy(&reloaded);
     assert!(restored_policy.status.is_active());
@@ -363,12 +352,10 @@ fn standing_policy_durability_grant_revocation_stop_cap_and_unknown_reconcile() 
     let batch1_out = u64::try_from(batch1_plan.produce[0].amount).unwrap();
     let (mut world, signing_key, host) =
         setup_standing_policy_world(200, 200, batch1_out, guardrails(5, 3, 500_000));
-
     let overshoot_err =
         bind_default(&mut world, "request.overshoot", &recipe_batches(2)).unwrap_err();
     assert!(format!("{overshoot_err:?}").contains("exceeds_remaining_stop_cap"));
     assert!(current_policy(&world).status.is_active());
-
     bind_default(&mut world, "request.unknown-1", &recipe_batches(1)).unwrap();
     world
         .mark_standing_policy_request_outcome_unknown(AGENT_ID, "policy-iron", "request.unknown-1")
@@ -376,7 +363,6 @@ fn standing_policy_durability_grant_revocation_stop_cap_and_unknown_reconcile() 
     let blocked_new =
         bind_default(&mut world, "request.new-while-unknown", &recipe_batches(1)).unwrap_err();
     assert!(format!("{blocked_new:?}").contains("policy_not_active:escalated"));
-
     let reconcile_req = sign_standing_policy_request(
         &signing_key,
         "sp-reconcile-1",
@@ -401,7 +387,6 @@ fn standing_policy_durability_grant_revocation_stop_cap_and_unknown_reconcile() 
         Some(StandingPolicyRequestDispositionV1::RejectedNoEffect { .. })
     ));
     assert_eq!(report.in_flight_reserved_progress, 0);
-
     apply_resume(
         &mut world,
         &signing_key,
@@ -412,7 +397,6 @@ fn standing_policy_durability_grant_revocation_stop_cap_and_unknown_reconcile() 
         None,
         true,
     );
-
     let marker = prepare_recipe(&mut world, "sp-complete-1", 1, batch1_cost);
     world.finalize_cognition_commit(&marker.commit_id).unwrap();
     let completed = &current_policy(&world);
@@ -434,9 +418,7 @@ fn standing_policy_halts_on_durability_breach_grant_revocation_and_commit_time_d
     let batch1_cost = batch1_power();
     let (mut world, signing_key, host) =
         setup_standing_policy_world(100, 100, 20, guardrails(20, 2, 600_000));
-
     set_factory_durability(&mut world, 450_000);
-
     let paced_degraded_action = Action::ScheduleRecipe {
         requester_agent_id: AGENT_ID.into(),
         factory_id: "factory".into(),
@@ -462,7 +444,6 @@ fn standing_policy_halts_on_durability_breach_grant_revocation_and_commit_time_d
         world.agent_delegation_authorizations(AGENT_ID).unwrap()[0].spent_units,
         0
     );
-
     set_factory_durability(&mut world, 1_000_000);
     apply_resume(
         &mut world,
@@ -474,7 +455,6 @@ fn standing_policy_halts_on_durability_breach_grant_revocation_and_commit_time_d
         None,
         true,
     );
-
     let marker = prepare_recipe(&mut world, "sp-commit-drift", 1, batch1_cost);
     world
         .set_agent_resource_balance(AGENT_ID, ResourceKind::Electricity, 10)
@@ -492,7 +472,6 @@ fn standing_policy_halts_on_durability_breach_grant_revocation_and_commit_time_d
         world.agent_delegation_authorizations(AGENT_ID).unwrap()[0].spent_units,
         0
     );
-
     world
         .set_agent_resource_balance(AGENT_ID, ResourceKind::Electricity, 100)
         .unwrap();
@@ -506,13 +485,11 @@ fn standing_policy_halts_on_durability_breach_grant_revocation_and_commit_time_d
         None,
         true,
     );
-
     let mut g_rev = world.agent_delegation_authorizations(AGENT_ID).unwrap()[0]
         .grant
         .clone();
     (g_rev.revision, g_rev.revoked) = (g_rev.revision + 1, true);
     world.install_agent_delegation_grant(g_rev).unwrap();
-
     let revoke_err = bind_default(
         &mut world,
         "request.after-grant-revoked",
@@ -531,7 +508,6 @@ fn standing_policy_escalates_on_grant_budget_exhaustion_and_releases_on_commit_a
     let batch1_cost = batch1_power();
     let (mut world, _signing_key, _host) =
         setup_standing_policy_world(200, batch1_cost + 1, 20, guardrails(0, 2, 200_000));
-
     let aborted_marker = prepare_recipe(&mut world, "sp-abort-1", 1, batch1_cost);
     assert!(current_policy(&world).in_flight_reserved_progress > 0);
     world
@@ -547,13 +523,11 @@ fn standing_policy_escalates_on_grant_budget_exhaustion_and_releases_on_commit_a
             .map(|r| &r.disposition),
         Some(StandingPolicyRequestDispositionV1::RejectedNoEffect { .. })
     ));
-
     let marker1 = prepare_recipe(&mut world, "sp-budget-1", 1, batch1_cost);
     world.finalize_cognition_commit(&marker1.commit_id).unwrap();
     for _ in 0..6 {
         world.step().unwrap();
     }
-
     let budget_err =
         bind_default(&mut world, "request.sp-budget-2", &recipe_batches(1)).unwrap_err();
     assert!(format!("{budget_err:?}").contains("budget_exhausted"));
@@ -568,7 +542,6 @@ fn standing_policy_quote_non_persistence_authority_root_and_commit_retry_invaria
     let batch1_cost = batch1_power();
     let (mut world, signing_key, host) =
         setup_standing_policy_world(200, 200, 20, guardrails(0, 1, 200_000));
-
     let dir = std::env::temp_dir().join(format!(
         "oasis7-sp-quote-preview-{}-{}",
         std::process::id(),
@@ -586,7 +559,6 @@ fn standing_policy_quote_non_persistence_authority_root_and_commit_retry_invaria
     assert!(current_policy(&reloaded).status.is_active());
     assert_eq!(current_policy(&reloaded).in_flight_reserved_progress, 0);
     let _ = std::fs::remove_dir_all(&dir);
-
     let root_before = world.native_task_authorization_root(AGENT_ID).unwrap();
     let stale_env = stale_act_envelope(&world, "stale-pre", recipe_batches(1));
     bind_default(
@@ -600,12 +572,10 @@ fn standing_policy_quote_non_persistence_authority_root_and_commit_retry_invaria
         world.native_task_authorization_root(AGENT_ID).unwrap(),
         root_before
     );
-
     assert!(world.prepare_cognition_envelope(stale_env, None).is_err());
     let after_stale = &current_policy(&world);
     assert_eq!(after_stale.in_flight_reserved_progress, 0);
     assert!(after_stale.status.is_active());
-
     let retry_marker = prepare_recipe(&mut world, "sp-retry-after-pause", 1, batch1_cost);
     apply_pause(
         &mut world,
@@ -641,7 +611,6 @@ fn standing_policy_quote_non_persistence_authority_root_and_commit_retry_invaria
     let settled_policy = &current_policy(&world);
     assert!(settled_policy.settled_progress >= 1);
     assert_eq!(settled_policy.in_flight_reserved_progress, 0);
-
     let mut late_world = recipe_fixture();
     late_world
         .set_agent_resource_balance(AGENT_ID, ResourceKind::Electricity, 100)
@@ -692,7 +661,7 @@ fn standing_policy_quote_non_persistence_authority_root_and_commit_retry_invaria
     late_world
         .finalize_cognition_commit(&late_marker.commit_id)
         .unwrap();
-    assert!(late_current_policy(&world).settled_progress >= 1);
+    assert!(current_policy(&late_world).settled_progress >= 1);
     assert_eq!(
         late_world.agent_causal_receipts(AGENT_ID).unwrap()[0]
             .policy_id
