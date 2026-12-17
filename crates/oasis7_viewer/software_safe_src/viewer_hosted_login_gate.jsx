@@ -251,7 +251,7 @@ function TrialAccountDialog({ observeViewerStateRevision }) {
           <Show when={flow.page() === "welcome"}>
             <div class="trial-mission">
               <p>{t("带机器人 R7 去小行星采矿，炼出第一批铁锭。", "Guide R7 on an asteroid and smelt your first iron ingots.")}</p>
-              <small>{t("免注册 · 官方提供 DeepSeek 免费额度，也可手动体验。", "Free DeepSeek trial or manual play. No sign-up required.")}</small>
+              <small>{t("免注册 · 优先用本机 AI，也可直接手动玩。", "Use on-device AI or play manually. No sign-up required.")}</small>
               <button type="button" class="trial-action" onClick={() => flow.start()}>
                 {flow.trial() ? t("继续试玩", "Resume trial") : t("开始试玩", "Start trial")}
               </button>

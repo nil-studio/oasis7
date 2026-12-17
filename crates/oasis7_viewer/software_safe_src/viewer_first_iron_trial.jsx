@@ -1,7 +1,7 @@
-import { createSignal, For, onCleanup, Show } from "solid-js";
+import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { advanceTrial, choices, clearTrial, freshTrial, inventory, readTrial, storeTrial } from "./viewer_first_iron_trial.js";
 
-import { nextTrialPlan } from "./viewer_trial_agent.js";
+import { deviceReady, nextTrialPlan, supportsTrialByok } from "./viewer_trial_agent.js";
 
 export function createTrialFlow() {
   const [page, setPage] = createSignal("welcome");
@@ -65,26 +65,57 @@ export function FirstIronTrial({ flow, t }) {
   const stock = () => inventory(state());
   const initialGoal = t("炼一炉铁，尽量多留些矿石。", "Smelt iron and keep as much spare ore as possible.");
   const [goal, setGoal] = createSignal(initialGoal);
-  const [device, setDevice] = createSignal(false);
+  const byokAvailable = supportsTrialByok();
+  const [byok, setByok] = createSignal(false);
+  const [ready, setReady] = createSignal(null);
+  const [hasKey, setHasKey] = createSignal(false);
   const [running, setRunning] = createSignal(false);
-  const [remaining, setRemaining] = createSignal(null);
   const [notice, setNotice] = createSignal("");
   const [plan, setPlan] = createSignal([]);
   const [history, setHistory] = createSignal([]);
-  let pending;
+  let pending, keyField;
+  function clearInput() {
+    if (keyField) keyField.value = "";
+    setHasKey(false);
+  }
   const focusButton = button => queueMicrotask(() => {
     if (button.isConnected && document.activeElement === document.body) button.focus();
   });
   function cancel(message = "") {
-    pending?.abort();
+    clearInput();
+    if (pending) {
+      pending.key = "";
+      pending.controller.abort();
+    }
     pending = null;
     setRunning(false);
     setPlan([]);
     setNotice(message);
   }
-  onCleanup(() => cancel());
+  const stop = () => cancel(byok()
+    ? t("已停止。已发出的请求仍可能计费。", "Stopped. Sent requests may still be billed.")
+    : t("已停止。", "Stopped."));
+  function pause() {
+    if (pending) stop();
+    else clearInput();
+  }
+  function visibility() {
+    if (document.hidden) pause();
+    else void deviceReady().then(setReady);
+  }
+  onMount(() => {
+    void deviceReady().then(setReady);
+    document.addEventListener("visibilitychange", visibility);
+    window.addEventListener("pagehide", pause);
+  });
+  onCleanup(() => {
+    document.removeEventListener("visibilitychange", visibility);
+    window.removeEventListener("pagehide", pause);
+    cancel();
+  });
 
   function act(action, source) {
+    clearInput();
     const before = state();
     const next = advanceTrial(before, action);
     if (before === next) return;
@@ -94,24 +125,27 @@ export function FirstIronTrial({ flow, t }) {
   }
   function guide() {
     if (pending || !state().tips || state().done) return;
+    clearInput();
     flow.update({ ...state(), tips: state().tips - 1 });
     setNotice(t("规则提示 · ", "Rule hint · ") + labels()[choices(state())[0]]);
   }
   async function run() {
     if (pending || state().done || !goal().trim()) return;
-    const job = new AbortController();
-    const local = device();
+    if (document.hidden || (byok() ? !byokAvailable || !keyField?.value.trim() : !ready())) return;
+    const job = { controller: new AbortController(), key: byok() ? keyField.value.trim() : "" };
+    const credential = byok() ? () => pending === job && !document.hidden ? job.key : "" : undefined;
+    clearInput();
     const objective = goal().trim();
-    const source = local ? t("设备 AI", "Device AI") : "DeepSeek";
+    const source = credential ? "DeepSeek · BYOK" : t("设备 AI", "Device AI");
     pending = job;
     setRunning(true);
     setNotice("");
     try {
       for (let step = 0; step < 4 && !state().done; step++) {
         const before = state();
-        const signal = AbortSignal.any([job.signal, AbortSignal.timeout(15000)]);
+        const signal = AbortSignal.any([job.controller.signal, AbortSignal.timeout(15000)]);
         const proposed = await Promise.race([
-          nextTrialPlan(before, objective, local, signal, setRemaining),
+          nextTrialPlan(before, objective, signal, credential),
           new Promise((_, reject) => signal.addEventListener("abort", () => reject(Error("timeout")), { once: true })),
         ]);
         if (pending !== job || state() !== before) return;
@@ -124,16 +158,16 @@ export function FirstIronTrial({ flow, t }) {
         if (pending !== job || state() !== before) return;
         act(proposed[0], source);
         setPlan([]);
-        if (!local && remaining() === 0 && !state().done) throw Error("quota");
       }
     } catch (error) {
       if (pending !== job) return;
-      const reason = error.message === "quota" ? t("今日免费额度已用完。", "Daily trial quota reached. ")
-        : error.message === "invalid_plan" ? t("计划不符合当前资源条件。", "Invalid plan for current resources. ")
-        : local ? t("设备 AI 暂不可用。", "Device AI unavailable. ")
-        : t("官方 DeepSeek 暂不可用。", "Sponsored DeepSeek unavailable. ");
-      setNotice(reason + t("进度已保留，可手动继续或更换模式。", "Progress kept. Continue manually or switch modes."));
+      const reason = error.message === "invalid_plan" ? t("计划不符合当前资源条件。", "Invalid plan for current resources. ")
+        : !credential ? t("设备 AI 暂不可用。", "Device AI unavailable. ")
+        : error.code === "authentication_failed" ? t("DeepSeek 未接受这个 Key。", "DeepSeek rejected this key. ")
+        : t("DeepSeek 请求未完成，请检查网络或账户。", "DeepSeek unavailable. Check your network or account. ");
+      setNotice(reason + t("进度已保留，可手动继续。", "Progress kept. Continue manually."));
     } finally {
+      job.key = "";
       if (pending === job) { pending = null; setRunning(false); setPlan([]); }
     }
   }
@@ -170,7 +204,6 @@ export function FirstIronTrial({ flow, t }) {
         <For each={history()}>{row => <li>{row.source} · {labels()[row.action]} → {row.power} {t("电", "power")} / {row.ore} {t("矿", "ore")}</li>}</For>
       </ol>
     </Show>
-    <Show when={remaining() !== null}><small>{t("今日官方剩余额度（上次查询）", "Last reported daily quota left")} · {remaining()}</small></Show>
     <Show when={!state().done} fallback={<>
       <p>{t("只在当前浏览器按账号保存教学记录。正式世界另行检查资格。", "Save this tutorial on this browser for your account. World access is checked separately.")}</p>
       <button type="button" class="trial-action" onClick={() => {
@@ -179,26 +212,45 @@ export function FirstIronTrial({ flow, t }) {
       }}>
         {flow.accountId() ? t("保存记录并返回账号", "Save and return to account") : t("保存并进入世界", "Save and enter world")}
       </button>
-      <button type="button" onClick={() => { cancel(); setHistory([]); setGoal(initialGoal); flow.start(true); }}>{t("再玩一次", "Play again")}</button>
+      <button type="button" onClick={() => { cancel(); setByok(false); setHistory([]); setGoal(initialGoal); flow.start(true); }}>{t("再玩一次", "Play again")}</button>
     </>}>
-      <label class="trial-field">{t("给 R7 的目标", "Goal for R7")}
-        <textarea rows="2" maxLength={160} disabled={running()} value={goal()}
-          onInput={e => { setGoal(e.currentTarget.value); setNotice(""); }} />
-      </label>
+      <Show when={ready() || byok() || running()}>
+        <label class="trial-field">{t("给 R7 的目标", "Goal for R7")}
+          <textarea rows="2" maxLength={160} disabled={running()} value={goal()}
+            onInput={e => { setGoal(e.currentTarget.value); setNotice(""); }} />
+        </label>
+      </Show>
       <Show when={!running()} fallback={<>
         <div aria-live="polite">{plan().length
           ? t("计划 · ", "Plan · ") + plan().map(a => labels()[a]).join(" → ")
           : t("R7 正在根据现状决策…", "R7 is deciding from current resources…")}</div>
-        <button type="button" ref={focusButton} onClick={() => cancel(t("已停止。已发出的请求可能消耗额度。", "Stopped. Sent requests may still count."))}>{t("停止执行", "Stop run")}</button>
+        <button type="button" ref={focusButton} onClick={stop}>{t("停止执行", "Stop run")}</button>
       </>}>
-        <select aria-label={t("决策方式", "Decision mode")} value={device() ? "device" : "official"}
-          onChange={e => { setDevice(e.currentTarget.value === "device"); setNotice(""); }}>
-          <option value="official">{t("官方 DeepSeek · 免费试玩", "Sponsored DeepSeek · free trial")}</option>
-          <option value="device">{t("设备 AI · 仅本机", "Device AI · local only")}</option>
-        </select>
-        <small>{device() ? t("仅使用已就绪的设备模型，每次最多 4 步。", "Only uses an already available local model. Up to 4 steps.")
-          : t("提交后，目标和教学状态发给 DeepSeek，请勿输入隐私信息。官方付费，每次最多 4 步。同一网络每天最多 12 次请求，按 UTC 日重置，受站点额度限制。停止前已发出的请求仍可能计入额度。", "Your goal and tutorial state go to DeepSeek. Omit private details. We pay for up to 4 steps per run, 12 requests per network per UTC day, subject to site limits. Sent requests may count even if stopped.")}</small>
-        <button type="button" class="trial-action" ref={focusButton} disabled={!goal().trim()} onClick={run}>{t("让 R7 执行", "Run with R7")}</button>
+        <Show when={byokAvailable}>
+          <select aria-label={t("决策方式", "Decision mode")} value={byok() ? "byok" : "device"}
+            onChange={e => { clearInput(); setByok(e.currentTarget.value === "byok"); setNotice(""); }}>
+            <option value="device">{t("端侧 AI · 仅本机", "On-device AI · local only")}</option>
+            <option value="byok">{t("自带 DeepSeek Key · 自费", "My DeepSeek key · paid")}</option>
+          </select>
+        </Show>
+        <Show when={byok()} fallback={<>
+          <small>{ready() === null ? t("正在检查本机 AI…", "Checking on-device AI…")
+            : ready() ? t("目标留在本机，每次最多 4 步。", "Your goal stays on this device. Up to 4 steps.")
+            : byokAvailable ? t("本机 AI 未就绪。可直接手动玩，或选择自带 DeepSeek Key。", "No local AI ready. Play manually or choose your own DeepSeek key.")
+            : t("本机 AI 未就绪，请直接选择下方动作。", "No local AI ready. Choose a manual action below.")}</small>
+          <Show when={ready()}>
+            <button type="button" class="trial-action" ref={focusButton} disabled={!goal().trim()} onClick={run}>{t("让 R7 执行", "Run with R7")}</button>
+          </Show>
+        </>}>
+          <label class="trial-field">{t("本次使用的 DeepSeek API Key", "DeepSeek API key for this run")}
+            <input type="password" autocomplete="off" spellcheck={false} maxLength={512} ref={keyField}
+              onInput={e => { setHasKey(!!e.currentTarget.value.trim()); setNotice(""); }} />
+          </label>
+          <small>{t("浏览器直连 DeepSeek Flash，发送目标和教学状态。Key 仅本次使用，不保存。费用由你的账户承担，停止前发出的请求仍可能计费。", "Your browser sends your goal and tutorial state directly to DeepSeek Flash. Your key is used only for this run and never saved. Your account pays, including requests sent before stopping.")}</small>
+          <button type="button" class="trial-action" disabled={!hasKey() || !goal().trim()} onClick={run}>
+            {t("用我的 Key 付费执行（最多 4 次请求）", "Run at my expense (up to 4 requests)")}
+          </button>
+        </Show>
         <Show when={notice()}><div role="status">{notice()}</div></Show>
         <div class="trial-manual">
           <For each={choices(state())}>{action =>

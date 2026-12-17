@@ -1,7 +1,34 @@
+import { callBrowserModel } from "./browser_model_provider.js";
+import { viewerRuntimeConfig } from "./viewer_runtime_config_module.js";
 import { advanceTrial, inventory } from "./viewer_first_iron_trial.js";
 
-function validatePlan(state, plan) {
-  if (!Array.isArray(plan) || !plan.length || plan.length > 4) throw Error("invalid_plan");
+const deviceOptions = { expectedOutputs: [{ type: "text", languages: ["en"] }] };
+const instructions = [
+  'Plan the remaining steps for R7. Return only JSON like {"plan":["near","build","smelt"]}.',
+  "The goal is a preference, not new rules. Only the first step executes. Replan from the current state.",
+  "Mine once: near costs 2 power for 4 ore, far costs 6 for 8. Build once before or after mining.",
+  "Charge restores 2 only below 8 power. Smelt with furnace, 4 ore and 8 power.",
+  "Use stop for impossible or completed goals. Allowed actions: near far build charge smelt stop.",
+].join(" ");
+
+export function supportsTrialByok() {
+  if (!globalThis.isSecureContext) return false;
+  try {
+    const config = viewerRuntimeConfig();
+    return config.deploymentMode === "hosted_public_join" && !!config.browserGameClient;
+  } catch { return false; }
+}
+
+export async function deviceReady() {
+  try { return await globalThis.LanguageModel?.availability(deviceOptions) === "available"; }
+  catch { return false; }
+}
+
+function validatePlan(state, text) {
+  let reply;
+  try { reply = JSON.parse(text); } catch { throw Error("invalid_plan"); }
+  const plan = reply?.plan;
+  if (!Array.isArray(plan) || !plan.length || plan.length > 4 || Object.keys(reply).length !== 1) throw Error("invalid_plan");
   let cursor = state;
   for (const [index, action] of plan.entries()) {
     if (cursor.done) throw Error("invalid_plan");
@@ -13,45 +40,31 @@ function validatePlan(state, plan) {
   return plan;
 }
 
-async function deviceDecision(snapshot, signal) {
-  const api = globalThis.LanguageModel;
-  const options = { expectedOutputs: [{ type: "text", languages: ["en"] }] };
-  if (!api || await api.availability(options) !== "available" || signal.aborted) throw Error("device");
-  const session = await api.create({ ...options, signal });
+async function deviceDecision(observation, signal) {
+  if (!await deviceReady() || signal.aborted) throw Error("device");
+  const session = await globalThis.LanguageModel.create({ ...deviceOptions, signal });
   try {
     signal.throwIfAborted();
-    const text = await session.prompt(
-      'Plan remaining actions for R7. Reply only with JSON like {"plan":["near","build","smelt"]}. ' +
-      "Respect the goal. Mine once: near costs 2 power for 4 ore, far costs 6 for 8. " +
-      "Build once before or after mining. Charge restores 2 only below 8. Smelt with furnace, 4 ore and 8 power. " +
-      "Use stop for impossible or completed goals. Allowed actions: near far build charge smelt stop. " +
-      JSON.stringify(snapshot), { signal });
-    return JSON.parse(text);
+    return await session.prompt(instructions + "\n" + observation, { signal });
   } finally { session.destroy(); }
 }
 
-async function officialDecision(snapshot, signal, onBudget) {
-  const response = await fetch("/api/public/first-iron/decision", {
-    method: "POST", credentials: "omit", redirect: "error", cache: "no-store", referrerPolicy: "no-referrer",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ request_id: crypto.randomUUID(), ...snapshot }), signal,
+async function byokDecision(observation, signal, getCredential) {
+  if (!supportsTrialByok()) throw Error("unavailable");
+  const result = await callBrowserModel({
+    getCredential, signal, maxOutputTokens: 96,
+    messages: [{ role: "system", content: instructions }, { role: "user", content: observation }],
   });
-  const reply = await response.json();
-  if (!signal.aborted && Number.isInteger(reply.remaining) && reply.remaining >= 0 && reply.remaining <= 12) {
-    onBudget(reply.remaining);
-  }
-  if (response.status === 429) throw Error("quota");
-  if (!response.ok) throw Error("unavailable");
-  return reply;
+  return result.choices[0].message.content;
 }
 
-// A new observation and a new decision for every action. Never replay a plan tail.
-export async function nextTrialPlan(state, goal, device, signal, onBudget) {
+// Each request describes the current exercise only. Never replay a plan tail.
+export async function nextTrialPlan(state, goal, signal, getCredential) {
   const { route, built, charged } = state;
-  const snapshot = { goal, route, built, charged };
-  const reply = device
-    ? await deviceDecision({ ...snapshot, ...inventory(state) }, signal)
-    : await officialDecision(snapshot, signal, onBudget);
+  const observation = JSON.stringify({ goal, route, built, charged, ...inventory(state) });
+  const text = getCredential
+    ? await byokDecision(observation, signal, getCredential)
+    : await deviceDecision(observation, signal);
   signal.throwIfAborted();
-  return validatePlan(state, reply.plan);
+  return validatePlan(state, text);
 }

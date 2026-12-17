@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { advanceTrial, choices, freshTrial, inventory, readTrial, storeTrial } from "./viewer_first_iron_trial.js";
-import { nextTrialPlan } from "./viewer_trial_agent.js";
+import { viewerRuntimeConfig } from "./viewer_runtime_config_module.js";
 import { createTrialFlow } from "./viewer_first_iron_trial.jsx";
 import { mountPasskeyAccount } from "./viewer_passkey_account_module.js";
 import { HostedLoginGate } from "./viewer_hosted_login_gate.jsx";
 import * as core from "./legacy_core.js";
 
+vi.mock("./viewer_runtime_config_module.js", () => ({ viewerRuntimeConfig: vi.fn() }));
 vi.mock("./legacy_core.js", () => ({
   state: { uiLocale: "zh-CN", hostedLogin: {}, hostedAccess: { deployment_mode: "hosted_public_join" },
     auth: { available: false, error: "viewer auth bootstrap is unavailable" } },
@@ -16,13 +17,14 @@ vi.mock("./legacy_core.js", () => ({
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  viewerRuntimeConfig.mockReset();
   vi.unstubAllGlobals();
   sessionStorage.clear();
   localStorage.clear();
 });
 function mountGate(status = 401, decide) {
   const fetch = vi.fn(async (url, init) => {
-    if (url.endsWith("/first-iron/decision")) return decide(JSON.parse(init.body), init);
+    if (url === "https://api.deepseek.com/chat/completions") return decide(init);
     const failure = status === 503 || url.endsWith("/session");
     return { ok: !failure, status: failure ? status : 200,
       json: async () => failure ? { error_code: status === 503 ? "identity_store_unavailable" : "session_expired" }
@@ -93,58 +95,137 @@ describe("first iron before signing in", () => {
     expect(advanceTrial(blocked, "near")).toBe(blocked);
   });
 
-  function response(plan, remaining = 11, status = 200) {
-    return { ok: status === 200, status, json: async () => ({ plan, remaining }) };
+  function allowByok() {
+    vi.stubGlobal("isSecureContext", true);
+    viewerRuntimeConfig.mockReturnValue({ deploymentMode: "hosted_public_join", browserGameClient: {} });
   }
-  it("delegates only on explicit run and reconsiders every action from fresh inventory", async () => {
-    const requests = [];
+  function mockDevice(prompt, availability = "available") {
+    const destroy = vi.fn();
+    const api = { availability: vi.fn(async () => availability), create: vi.fn(async () => ({ prompt, destroy })) };
+    vi.stubGlobal("LanguageModel", api);
+    return { api, destroy };
+  }
+  const choose = value => fireEvent.change(screen.getByRole("combobox"), { target: { value } });
+  const keyInput = () => screen.getByLabelText("本次使用的 DeepSeek API Key");
+  const enterKey = () => fireEvent.input(keyInput(), { target: { value: "trial-fixture" } });
+  const pay = /用我的 Key 付费执行/;
+  function reply(plan) {
+    return new Response(JSON.stringify({ model: "deepseek-flash", choices: [{
+      finish_reason: "stop", message: { role: "assistant", content: JSON.stringify({ plan }) },
+    }] }));
+  }
+
+  it("defaults to local decisions and replans from actual resources without any provider request", async () => {
+    allowByok();
     const answers = [["far", "build", "charge", "smelt"], ["charge", "build", "smelt"], ["build", "smelt"], ["smelt"]];
-    mountGate(401, (body, init) => {
-      requests.push({ body, init });
-      return response(answers.shift(), 12 - requests.length);
-    });
+    const prompt = vi.fn(async () => JSON.stringify({ plan: answers.shift() }));
+    const { destroy } = mockDevice(prompt);
+    const fetch = mountGate();
     click("开始试玩");
-    expect(screen.getByRole("combobox")).toHaveValue("official");
-    fireEvent.input(screen.getByRole("textbox"), { target: { value: "多留矿石" } });
-    expect(requests).toHaveLength(0);
-    click("让 R7 执行");
-    await waitFor(() => expect(readTrial()?.done).toBe(true), { timeout: 4300 });
-    expect(requests.map(({ body: { route, built, charged } }) => [route, built, charged])).toEqual([
-      [null, false, false], ["far", false, false], ["far", false, true], ["far", true, true],
+    expect(screen.getByRole("combobox")).toHaveValue("device");
+    fireEvent.input(await screen.findByRole("textbox"), { target: { value: "多留矿石" } });
+    const button = await screen.findByRole("button", { name: "让 R7 执行" });
+    expect(prompt).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    await waitFor(() => expect(readTrial()?.done).toBe(true), { timeout: 4500 });
+    const observations = prompt.mock.calls.map(([text]) => JSON.parse(text.split("\n").at(-1)));
+    expect(observations.map(s => [s.power, s.ore, s.built, s.charged])).toEqual([
+      [12, 0, false, false], [6, 8, false, false], [8, 8, false, true], [8, 8, true, true],
     ]);
-    expect(new Set(requests.map(({ body }) => body.request_id)).size).toBe(4);
-    for (const { body, init } of requests) {
-      expect(init).toMatchObject({ credentials: "omit", method: "POST", redirect: "error" });
-      expect(body).toEqual({ goal: "多留矿石", route: body.route, built: body.built, charged: body.charged, request_id: expect.any(String) });
-    }
+    expect(observations.every(s => s.goal === "多留矿石")).toBe(true);
+    expect(destroy).toHaveBeenCalledTimes(4);
+    expect(fetch.mock.calls.every(([, init]) => init.method === "GET")).toBe(true);
     expect(screen.getAllByRole("listitem")).toHaveLength(4);
     expect(inventory(readTrial())).toEqual({ power: 0, ore: 4 });
     expect(sessionStorage.getItem("oasis7.first-iron.v1")).not.toContain("多留矿石");
     expect(core.joinHostedAccountWorld).not.toHaveBeenCalled();
   });
-  it("discards a late response after manual stop", async () => {
-    let finish;
-    mountGate(401, () => new Promise(resolve => { finish = resolve; }));
+
+  it("never switches to a paid provider after a device failure", async () => {
+    allowByok();
+    const { destroy } = mockDevice(async () => { throw Error("unavailable"); });
+    const decide = vi.fn();
+    mountGate(401, decide);
     click("开始试玩");
-    click("让 R7 执行");
-    click("停止执行");
-    finish(response(["far"]));
+    fireEvent.click(await screen.findByRole("button", { name: "让 R7 执行" }));
+    expect(await screen.findByText(/设备 AI 暂不可用/)).toBeVisible();
+    expect(screen.getByRole("combobox")).toHaveValue("device");
+    expect(decide).not.toHaveBeenCalled();
+    expect(destroy).toHaveBeenCalledOnce();
+    expect(readTrial()).toEqual(freshTrial());
+  });
+
+  it("does not download or auto-fallback and sends only explicitly authorized one-run BYOK", async () => {
+    allowByok();
+    const { api } = mockDevice(vi.fn(), "downloadable");
+    const answers = [["near", "build", "smelt"], ["build", "smelt"], ["smelt"]];
+    const decide = vi.fn(async () => reply(answers.shift()));
+    mountGate(401, decide);
+    click("开始试玩");
+    expect(await screen.findByText(/本机 AI 未就绪/)).toBeVisible();
+    expect(api.create).not.toHaveBeenCalled();
+    choose("byok");
+    expect(screen.getByRole("button", { name: pay })).toBeDisabled();
+    const input = keyInput();
+    enterKey();
+    expect(decide).not.toHaveBeenCalled();
+    click(pay);
+    expect(input).toHaveValue("");
+    await waitFor(() => expect(readTrial()?.done).toBe(true), { timeout: 4000 });
+    expect(decide).toHaveBeenCalledTimes(3);
+    for (const [init] of decide.mock.calls) {
+      expect(init).toMatchObject({ credentials: "omit", method: "POST", redirect: "error", headers: { Authorization: "Bearer trial-fixture" } });
+      expect(init.body).not.toContain("trial-fixture");
+      expect(JSON.parse(init.body)).toMatchObject({ model: "deepseek-flash", max_tokens: 96 });
+    }
+    expect(JSON.stringify([localStorage, sessionStorage])).not.toContain("trial-fixture");
+    click("再玩一次");
+    expect(screen.getByRole("combobox")).toHaveValue("device");
+    choose("byok");
+    expect(keyInput()).toHaveValue("");
+  });
+
+  it.each(["manual", "pagehide"])("aborts a paid run and ignores late results on %s", async mode => {
+    allowByok();
+    let finish;
+    const decide = vi.fn(() => new Promise(resolve => { finish = resolve; }));
+    mountGate(401, decide);
+    click("开始试玩");
+    choose("byok");
+    enterKey();
+    choose("device");
+    choose("byok");
+    expect(keyInput()).toHaveValue("");
+    enterKey();
+    click(pay);
+    await waitFor(() => expect(decide).toHaveBeenCalledTimes(1));
+    if (mode === "manual") click("停止执行");
+    else window.dispatchEvent(new Event("pagehide"));
+    expect(decide.mock.calls[0][0].signal.aborted).toBe(true);
+    finish(reply(["far"]));
+    expect(keyInput()).toHaveValue("");
     click(/去近矿/);
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(readTrial().route).toBe("near");
-    expect(screen.queryByText(/今日官方剩余/)).toBeNull();
+    expect(decide).toHaveBeenCalledTimes(1);
   });
+
   it.each([
-    [response(["near", "smelt"]), /计划不符合/],
-    [response(["stop"]), /决定停下/],
-    [response([], 0, 429), /今日免费额度/],
-    [response([], null, 503), /官方 DeepSeek 暂不可用/],
-  ])("leaves control with the player on stop, invalid plan or service failure %#", async (reply, message) => {
-    const decide = vi.fn(() => reply);
+    [() => reply(["near", "smelt"]), /计划不符合/],
+    [() => reply(["stop"]), /决定停下/],
+    [() => new Response("private-error", { status: 401 }), /未接受这个 Key/],
+    [() => new Response("", { status: 503 }), /请求未完成/],
+  ])("keeps manual control on invalid plan, stop or provider failure %#", async (respond, message) => {
+    allowByok();
+    const decide = vi.fn(respond);
     mountGate(401, decide);
     click("开始试玩");
-    click("让 R7 执行");
+    choose("byok");
+    enterKey();
+    click(pay);
     expect(await screen.findByText(message)).toBeVisible();
+    expect(screen.queryByText(/private-error|trial-fixture/)).toBeNull();
+    expect(keyInput()).toHaveValue("");
     expect(readTrial()).toEqual(freshTrial());
     click(/用 1 套/);
     click(/去近矿/);
@@ -152,24 +233,15 @@ describe("first iron before signing in", () => {
     expect(readTrial().done).toBe(true);
     expect(decide).toHaveBeenCalledTimes(1);
   });
-  it("never downloads a device model or silently switches to the official service", async () => {
-    const session = { prompt: vi.fn(async () => '{"plan":["smelt"]}'), destroy: vi.fn() };
-    const api = { availability: vi.fn(async () => "downloadable"), create: vi.fn(async () => session) };
-    vi.stubGlobal("LanguageModel", api);
-    const decide = vi.fn();
-    mountGate(401, decide);
+  it.each([[true, null], [false, {}]])("hides BYOK without a trusted browser deployment %#", async (secure, browserGameClient) => {
+    vi.stubGlobal("isSecureContext", secure);
+    viewerRuntimeConfig.mockReturnValue({ deploymentMode: "hosted_public_join", browserGameClient });
+    mountGate();
     click("开始试玩");
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "device" } });
-    click("让 R7 执行");
-    expect(await screen.findByText(/设备 AI 暂不可用/)).toBeVisible();
-    expect(api.create).not.toHaveBeenCalled();
-    expect(decide).not.toHaveBeenCalled();
-    api.availability.mockResolvedValue("available");
-    const ask = () => nextTrialPlan(freshTrial(), "save power", true, new AbortController().signal);
-    await expect(ask()).rejects.toThrow("invalid_plan");
-    session.prompt.mockResolvedValueOnce('{"plan":["near","build","smelt"]}');
-    await expect(ask()).resolves.toEqual(["near", "build", "smelt"]);
-    expect(session.destroy).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText(/本机 AI 未就绪/)).toBeVisible();
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByLabelText(/DeepSeek API Key/)).toBeNull();
   });
 });
 

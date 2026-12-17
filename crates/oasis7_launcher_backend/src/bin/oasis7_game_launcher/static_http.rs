@@ -29,8 +29,6 @@ use std::time::Duration;
 mod browser_config;
 #[path = "static_http_public_payload.rs"]
 mod public_payload;
-#[path = "static_http_trial.rs"]
-mod trial;
 
 const MAX_HTTP_REQUEST_BYTES: usize = 64 * 1024;
 const HOSTED_TEST_LOGIN_ENABLED_ENV: &str = "OASIS7_HOSTED_TEST_LOGIN_ENABLED";
@@ -173,29 +171,6 @@ pub(super) fn handle_http_connection(
 
     let head_only = method.eq_ignore_ascii_case("HEAD");
     let path_only = target.split('?').next().unwrap_or(target);
-    if path_only == trial::ROUTE {
-        let peer = stream.peer_addr().ok().map(|addr| addr.ip());
-        let context = if deployment_mode == DeploymentMode::HostedPublicJoin {
-            runtime_config.identity.lock().ok().and_then(|guard| {
-                let config = &guard.as_ref()?.config;
-                let origin = super::hosted_identity::header(request, "origin")?;
-                if !config
-                    .rp
-                    .allowed_origins
-                    .iter()
-                    .any(|allowed| allowed == origin)
-                {
-                    return None;
-                }
-                identity_source(peer?, config.trusted_proxy_loopback, request).ok()
-            })
-        } else {
-            None
-        };
-        // The identity guard must be released before opening the ledger or contacting DeepSeek.
-        let reply = trial::handle(root_dir, context, method, target, request, request_body);
-        return write_identity_response(&mut stream, &reply);
-    }
     if path_only == super::hosted_model_client::PREFIX || path_only.starts_with("/v1/agent-client/")
     {
         let reply = super::hosted_model_client::handle_request(
@@ -1098,7 +1073,7 @@ fn write_identity_response(
         headers.push_str(cookie);
         headers.push_str("\r\n");
     }
-    if reply.status == 429 && reply.body["error"] != "quota_exhausted" {
+    if reply.status == 429 {
         headers.push_str("Retry-After: 60\r\n");
     }
     headers.push_str("\r\n");
