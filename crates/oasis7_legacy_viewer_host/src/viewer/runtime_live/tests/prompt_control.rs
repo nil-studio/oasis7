@@ -244,7 +244,7 @@ fn runtime_prompt_control_hosted_legacy_preview_accepts_valid_backend_grant() {
         )
         .expect("backend strong-auth grant")
     };
-    let make_request = |nonce: u64, grant: crate::viewer::HostedPromptControlStrongAuthGrant| {
+    let make_request = |nonce: u64, grant| {
         let mut req = signed_prompt_control_apply_request(
             crate::viewer::PromptControlApplyRequest {
                 agent_id: agent_id.clone(),
