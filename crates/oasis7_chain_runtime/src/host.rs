@@ -122,6 +122,9 @@ mod formal_live_original_pending_producer;
 #[cfg(test)]
 #[path = "host/formal_live_recovery_test_support.rs"]
 mod formal_live_recovery_test_support;
+#[cfg(all(test, any(unix, feature = "test_tier_full")))]
+#[path = "host/formal_live_survivor_participant_policy.rs"]
+mod formal_live_survivor_participant_policy;
 #[cfg(unix)]
 #[path = "host/formal_live_runtime.rs"]
 mod formal_live_runtime;

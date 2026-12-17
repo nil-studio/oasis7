@@ -3,8 +3,7 @@
 use super::*;
 use oasis7_agent_api::game::*;
 use oasis7_runtime::service_admission::participant::business_digest;
-#[path = "formal_live_survivor_participant_policy.rs"]
-mod policy;
+use crate::formal_live_survivor_participant_policy as policy;
 
 pub(crate) fn install_genesis_policy(
     world: &mut oasis7_runtime::World,
