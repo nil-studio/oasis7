@@ -376,6 +376,88 @@ impl oasis7_node::NodeExecutionHook for CleanupCatalogFixtureHook {
     }
 }
 #[test]
+fn borrowed_cleanup_checks_local_identity_before_profile_and_refunds_pending_owner() {
+    use oasis7_node::{NodeConfig, NodeRole, NodeRuntime};
+    use oasis7_proto::memory_budget::MemoryBudget;
+    use oasis7_world_service::consensus_action_payload::encode_paid_direct_cleanup_v2;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    let (mut close, _) = fixture();
+    let maximum = 16 << 20;
+    let memory = MemoryBudget::new(maximum, 0).unwrap();
+    let mut work = oasis7_wasm_abi::CanonicalCborWorkV1 {
+        visits_remaining: 10_000_000,
+        bytes_remaining: 1 << 28,
+        max_depth: 64,
+        max_map_keys: 4096,
+        max_key_bytes: 4096,
+    };
+    let calls = Arc::new(AtomicUsize::new(0));
+    let runtime = |world: &str| {
+        NodeRuntime::new_with_memory_budget(
+            NodeConfig::new("node", world, NodeRole::Observer).unwrap(),
+            memory.clone(),
+        )
+    };
+    let hook = || CleanupCatalogFixtureHook {
+        expected: close.clone(),
+        calls: calls.clone(),
+    };
+    let local = runtime("world").with_execution_hook(hook());
+    let foreign = runtime("other").with_execution_hook(hook());
+    let unsupported = runtime("world");
+    let baseline = memory.used();
+    let raw =
+        encode_paid_direct_cleanup_v2(&close, &memory, &mut work, &mut || false, maximum).unwrap();
+    let held = memory.used();
+    for (node, genesis, reason) in [
+        (&foreign, "genesis", "local identity"),
+        (&local, "other", "local identity"),
+        (&unsupported, "genesis", "missing hook"),
+    ] {
+        assert_eq!(
+            node.pending_cleanup_for_test(genesis, &raw, &mut work, &mut || false)
+                .err(),
+            Some(reason)
+        );
+        assert_eq!(memory.used(), held);
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+    }
+    let entry = local
+        .pending_cleanup_for_test("genesis", &raw, &mut work, &mut || false)
+        .unwrap();
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(entry.payload_cbor.as_slice(), raw.as_slice());
+    assert!(entry.uses_budget(&memory));
+    drop(raw);
+    assert_eq!(memory.used(), baseline + entry.reserved_bytes());
+    entry.validate().unwrap();
+    drop(entry);
+    assert_eq!(memory.used(), baseline);
+    close.original.request.cleanup_until_ms.0 += 1;
+    let invalid =
+        encode_paid_direct_cleanup_v2(&close, &memory, &mut work, &mut || false, maximum).unwrap();
+    assert_eq!(
+        local
+            .pending_cleanup_for_test("genesis", &invalid, &mut work, &mut || false)
+            .err(),
+        Some("owner")
+    );
+    drop(invalid);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(memory.used(), baseline);
+    assert_eq!(
+        local
+            .snapshot()
+            .consensus
+            .pending_consensus_actions
+            .submit_buffer_action_count,
+        0
+    );
+}
+#[test]
 fn cleanup_v2_public_encoder_crosses_node_and_execution_boundaries() {
     use std::sync::{
         Arc,

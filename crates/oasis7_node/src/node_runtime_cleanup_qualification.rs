@@ -13,6 +13,7 @@ pub(super) enum Refusal {
     Decode(DecodeError),
     Owner(ServiceAuthorityWorkErrorV1<MemoryReservation>),
     Work(WorkError),
+    LocalIdentity,
     MissingHook,
     Busy,
     Poisoned,
@@ -23,6 +24,7 @@ impl NodeRuntime {
     pub(super) fn qualify_paid_cleanup_v2(
         &self,
         raw: &ReservedValue<Vec<u8>>,
+        local_genesis: &str,
         work: &mut CanonicalCborWorkV1,
         cancelled: &mut dyn FnMut() -> bool,
     ) -> Result<(), Refusal> {
@@ -45,6 +47,20 @@ impl NodeRuntime {
         request
             .verify_owner_signature_with_work_v1(&source)
             .map_err(Refusal::Owner)?;
+        // Owner verification binds expected_world to the signed fence.
+        // Compare it with independent local context before calling the hook.
+        for (expected, local) in [
+            (
+                &request.expected_world.world_id,
+                self.config.world_id.as_str(),
+            ),
+            (&request.expected_world.genesis_digest, local_genesis),
+        ] {
+            super::charge(&source, 1, expected.len()).map_err(Refusal::Work)?;
+            if expected.as_str() != local {
+                return Err(Refusal::LocalIdentity);
+            }
+        }
         source.charge_work(1, 0).map_err(Refusal::Work)?;
         // Never wait for a busy driver while retaining the decoded graph.
         // The legacy hook owns its internal costs. Drop its guard and any
@@ -181,7 +197,7 @@ mod tests {
             let _ = wait.recv_timeout(std::time::Duration::from_secs(10));
         });
         locked.recv().unwrap();
-        let result = runtime.qualify_paid_cleanup_v2(&raw, &mut work, &mut || false);
+        let result = runtime.qualify_paid_cleanup_v2(&raw, "genesis", &mut work, &mut || false);
         let _ = release.send(());
         driver.join().unwrap();
         assert!(matches!(result, Err(Refusal::Busy)));
@@ -190,7 +206,7 @@ mod tests {
         let remaining = work.bytes_remaining;
         assert!(remaining < allowance().bytes_remaining);
         runtime
-            .qualify_paid_cleanup_v2(&raw, &mut work, &mut || false)
+            .qualify_paid_cleanup_v2(&raw, "genesis", &mut work, &mut || false)
             .unwrap();
         assert!(work.bytes_remaining < remaining);
         assert_eq!(calls.load(Ordering::SeqCst), 1);
@@ -211,19 +227,37 @@ mod tests {
         let held = pool.used();
         for id in [0, crate::REPLICATED_EXECUTION_INPUT_ACTION_ID] {
             assert!(matches!(
-                runtime.prepare_paid_cleanup_original_v1(id, &raw, &mut allowance(), &mut || false),
+                runtime.prepare_paid_cleanup_original_v1(
+                    id,
+                    &raw,
+                    "genesis",
+                    &mut allowance(),
+                    &mut || false
+                ),
                 Err(Refusal::Work(WorkError::Invalid(_)))
             ));
         }
         let invalid = original(&pool, true);
         assert!(matches!(
-            runtime.prepare_paid_cleanup_original_v1(7, &invalid, &mut allowance(), &mut || false),
+            runtime.prepare_paid_cleanup_original_v1(
+                7,
+                &invalid,
+                "genesis",
+                &mut allowance(),
+                &mut || false
+            ),
             Err(Refusal::Owner(_))
         ));
         drop(invalid);
         assert_eq!(calls.load(Ordering::SeqCst), 0);
         assert!(matches!(
-            runtime.prepare_paid_cleanup_original_v1(7, &raw, &mut allowance(), &mut || false),
+            runtime.prepare_paid_cleanup_original_v1(
+                7,
+                &raw,
+                "genesis",
+                &mut allowance(),
+                &mut || false
+            ),
             Err(Refusal::Profile)
         ));
         assert_eq!(calls.load(Ordering::SeqCst), 1);
@@ -245,19 +279,19 @@ mod tests {
         let held = pool.used();
         let mut measured = allowance();
         runtime
-            .qualify_paid_cleanup_v2(&raw, &mut measured, &mut || false)
+            .qualify_paid_cleanup_v2(&raw, "genesis", &mut measured, &mut || false)
             .unwrap();
         let mut short = allowance();
         short.visits_remaining -= measured.visits_remaining;
         assert!(matches!(
-            runtime.prepare_paid_cleanup_original_v1(7, &raw, &mut short, &mut || false),
+            runtime.prepare_paid_cleanup_original_v1(7, &raw, "genesis", &mut short, &mut || false),
             Err(Refusal::Work(WorkError::ResourceLimited(_)))
         ));
         assert_eq!(calls.load(Ordering::SeqCst), 2);
         assert_eq!(pool.used(), held);
 
         let entry = runtime
-            .prepare_paid_cleanup_original_v1(7, &raw, &mut allowance(), &mut || false)
+            .prepare_paid_cleanup_original_v1(7, &raw, "genesis", &mut allowance(), &mut || false)
             .unwrap();
         assert_eq!(entry.payload_cbor.as_slice(), raw.as_slice());
         assert_eq!(entry.submitter_player_id, "node");
@@ -302,7 +336,7 @@ mod tests {
         let raw = original(&pool, false);
         let retained = pool.used();
         assert!(matches!(
-            runtime.qualify_paid_cleanup_v2(&raw, &mut allowance(), &mut || false),
+            runtime.qualify_paid_cleanup_v2(&raw, "genesis", &mut allowance(), &mut || false),
             Err(Refusal::MissingHook)
         ));
         assert_eq!(pool.used(), retained);
@@ -310,26 +344,26 @@ mod tests {
         let runtime = runtime.with_execution_hook(Hook(calls.clone(), false));
         let foreign = original(&MemoryBudget::new(16 << 20, 0).unwrap(), false);
         assert!(matches!(
-            runtime.qualify_paid_cleanup_v2(&foreign, &mut allowance(), &mut || false),
+            runtime.qualify_paid_cleanup_v2(&foreign, "genesis", &mut allowance(), &mut || false),
             Err(Refusal::Decode(DecodeError::Memory))
         ));
         let bad = original(&pool, true);
         assert!(matches!(
-            runtime.qualify_paid_cleanup_v2(&bad, &mut allowance(), &mut || false),
+            runtime.qualify_paid_cleanup_v2(&bad, "genesis", &mut allowance(), &mut || false),
             Err(Refusal::Owner(ServiceAuthorityWorkErrorV1::Protocol(_)))
         ));
         drop(bad);
         assert_eq!(pool.used(), retained);
         assert_eq!(calls.load(Ordering::SeqCst), 0);
         assert!(matches!(
-            runtime.qualify_paid_cleanup_v2(&raw, &mut allowance(), &mut || false),
+            runtime.qualify_paid_cleanup_v2(&raw, "genesis", &mut allowance(), &mut || false),
             Err(Refusal::Profile)
         ));
         assert_eq!(pool.used(), retained);
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         let runtime = runtime.with_execution_hook(Hook(calls.clone(), true));
         assert!(matches!(
-            runtime.qualify_paid_cleanup_v2(&raw, &mut allowance(), &mut || calls
+            runtime.qualify_paid_cleanup_v2(&raw, "genesis", &mut allowance(), &mut || calls
                 .load(Ordering::SeqCst)
                 > 1),
             Err(Refusal::Work(WorkError::Cancelled))
@@ -337,14 +371,14 @@ mod tests {
         assert_eq!(pool.used(), retained);
         let mut work = allowance();
         runtime
-            .qualify_paid_cleanup_v2(&raw, &mut work, &mut || false)
+            .qualify_paid_cleanup_v2(&raw, "genesis", &mut work, &mut || false)
             .unwrap();
         assert_eq!(calls.load(Ordering::SeqCst), 3);
         assert_eq!(pool.used(), retained);
         let mut short = allowance();
         short.visits_remaining -= work.visits_remaining + 1;
         assert!(matches!(
-            runtime.qualify_paid_cleanup_v2(&raw, &mut short, &mut || false),
+            runtime.qualify_paid_cleanup_v2(&raw, "genesis", &mut short, &mut || false),
             Err(Refusal::Work(WorkError::ResourceLimited(_)))
         ));
         assert_eq!(calls.load(Ordering::SeqCst), 3);
@@ -368,7 +402,9 @@ mod tests {
         assert!(matches!(
             wrong.admit_local_original(
                 &runtime,
-                LocalOriginal::Cleanup,
+                LocalOriginal::Cleanup {
+                    local_genesis: "genesis"
+                },
                 7,
                 &input,
                 &mut work,
@@ -384,7 +420,9 @@ mod tests {
                 pending
                     .admit_local_original(
                         &runtime,
-                        LocalOriginal::Cleanup,
+                        LocalOriginal::Cleanup {
+                            local_genesis: "genesis"
+                        },
                         7,
                         &input,
                         &mut work,

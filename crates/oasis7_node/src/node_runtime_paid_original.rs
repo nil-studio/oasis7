@@ -29,13 +29,14 @@ impl NodeRuntime {
         &self,
         action_id: u64,
         raw: &ReservedValue<Vec<u8>>,
+        local_genesis: &str,
         work: &mut CanonicalCborWorkV1,
         cancelled: &mut dyn FnMut() -> bool,
     ) -> Result<ReservedValue<crate::NodeConsensusAction>, Refusal> {
         let player = self
             .checked_local_player(action_id)
             .map_err(Refusal::Work)?;
-        self.qualify_paid_cleanup_v2(raw, work, cancelled)?;
+        self.qualify_paid_cleanup_v2(raw, local_genesis, work, cancelled)?;
         self.retain_local_original(action_id, player, raw, work, cancelled)
             .map_err(Refusal::Work)
     }
