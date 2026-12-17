@@ -188,48 +188,48 @@ pub(super) fn handle_http_connection(
             .identity
             .lock()
             .map_err(|_| "identity lock poisoned")?;
-        if let Some(service) = identity.as_mut() {
-            if path_only.starts_with("/api/public/hosted-account/v2/") {
-                let payload = if method == "GET" {
-                    serde_json::json!({"cursor":parse_query_value(target,"cursor")})
-                } else {
-                    match identity_security::parse_identity_json(request_body.as_bytes()) {
-                        Ok(value) => value,
-                        Err(_) => {
-                            write_http_response(
-                                &mut stream,
-                                400,
-                                "application/json",
-                                b"{\"ok\":false,\"error_code\":\"invalid_request\"}",
-                                false,
-                            )
-                            .map_err(|_| "identity response failed")?;
-                            return Ok(());
-                        }
+        if let Some(service) = identity.as_mut()
+            && path_only.starts_with("/api/public/hosted-account/v2/")
+        {
+            let payload = if method == "GET" {
+                serde_json::json!({"cursor":parse_query_value(target,"cursor")})
+            } else {
+                match identity_security::parse_identity_json(request_body.as_bytes()) {
+                    Ok(value) => value,
+                    Err(_) => {
+                        write_http_response(
+                            &mut stream,
+                            400,
+                            "application/json",
+                            b"{\"ok\":false,\"error_code\":\"invalid_request\"}",
+                            false,
+                        )
+                        .map_err(|_| "identity response failed")?;
+                        return Ok(());
                     }
-                };
-                let peer = stream
-                    .peer_addr()
-                    .map(|a| a.ip())
-                    .map_err(|_| "identity peer unavailable")?;
-                let source = identity_source(peer, service.config.trusted_proxy_loopback, request)?;
-                let reply = service.handle(
-                    method,
-                    path_only,
-                    request,
-                    payload,
-                    &source,
-                    &mut *hosted_session_issuer
-                        .lock()
-                        .map_err(|_| "session issuer lock poisoned")?,
-                );
-                drop(identity);
-                if let Some(client) = &runtime_config.model_client {
-                    let _ = client.manager.revoke_invalid_sessions();
                 }
-                write_identity_response(&mut stream, &reply)?;
-                return Ok(());
+            };
+            let peer = stream
+                .peer_addr()
+                .map(|a| a.ip())
+                .map_err(|_| "identity peer unavailable")?;
+            let source = identity_source(peer, service.config.trusted_proxy_loopback, request)?;
+            let reply = service.handle(
+                method,
+                path_only,
+                request,
+                payload,
+                &source,
+                &mut *hosted_session_issuer
+                    .lock()
+                    .map_err(|_| "session issuer lock poisoned")?,
+            );
+            drop(identity);
+            if let Some(client) = &runtime_config.model_client {
+                let _ = client.manager.revoke_invalid_sessions();
             }
+            write_identity_response(&mut stream, &reply)?;
+            return Ok(());
         }
         if deployment_mode == DeploymentMode::HostedPublicJoin
             && super::legacy_account_smoke::is_account_route(path_only)
