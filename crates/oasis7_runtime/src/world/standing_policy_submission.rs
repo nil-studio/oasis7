@@ -33,17 +33,6 @@ struct DerivedActionMetrics {
 }
 
 impl World {
-    pub(in crate::world::agent_delegation) fn is_read_only_preview_decision_request(
-        request_id: &str,
-    ) -> bool {
-        matches!(
-            request_id,
-            "builtin-recipe-read-only-preview"
-                | "builtin-factory-read-only-preview"
-                | "native-resource-basis-transfer-preview-v1"
-        )
-    }
-
     pub(super) fn load_standing_policy_in_ledger(
         &self,
         ledger: &Ledger,
@@ -148,7 +137,6 @@ impl World {
             action_scope(action).ok_or_else(|| policy_denied("action_unsupported"))?;
         let target_mat = policy.stop_condition.target_material_kind.as_deref();
         let count_cycles = policy.stop_condition.kind == StandingPolicyStopKindV1::CompletedCycles;
-
         match action {
             Action::ScheduleRecipe {
                 factory_id,
@@ -262,15 +250,21 @@ impl World {
             .get(factory_id)
             .map(|f| u32::try_from(f.durability_ppm.clamp(0, 1_000_000)).unwrap_or(1_000_000))
             .unwrap_or(1_000_000);
+        let raw_planned = recipe_output_units(&plan.produce, target_mat);
+        let raw_min = recipe_output_units(&min_plan.produce, target_mat);
         let planned_delta = if count_cycles {
             1
+        } else if target_mat.is_some() {
+            raw_planned
         } else {
-            recipe_output_units(&plan.produce, target_mat).max(1)
+            raw_planned.max(1)
         };
         let min_quantum_delta = if count_cycles {
             1
+        } else if target_mat.is_some() {
+            raw_min
         } else {
-            recipe_output_units(&min_plan.produce, target_mat).max(1)
+            raw_min.max(1)
         };
         Ok(DerivedActionMetrics {
             action_kind,
@@ -310,7 +304,6 @@ impl World {
         else {
             return Err(policy_denied("standing_policy_not_found"));
         };
-
         if allow_same_pending_request
             && let Some(last_req) = &policy.last_submitted_request
             && last_req.request_id == decision.decision_request_id
@@ -324,7 +317,6 @@ impl World {
                 .saturating_sub(last_req.planned_delta);
             policy.last_submitted_request = None;
         }
-
         let grant = decision
             .grant_id
             .as_ref()
@@ -347,7 +339,6 @@ impl World {
             .unwrap_or(0);
         let electricity_before = u64::try_from(electricity_raw.max(0)).unwrap_or(0);
         let metrics = self.derive_action_metrics_for_policy(&policy, action)?;
-
         let input = StandingPolicyAdmissionInputV1 {
             current_world_id: &world_id,
             current_owner_id: &owner.player_id,
@@ -416,8 +407,8 @@ impl World {
         ledger: &mut Ledger,
         decision: &AgentDelegationDecisionV1,
         action: &Action,
+        is_preview: bool,
     ) -> Result<(), WorldError> {
-        let is_preview = Self::is_read_only_preview_decision_request(&decision.decision_request_id);
         let Some((_, outcome)) =
             self.evaluate_policy_for_decision_in_ledger(ledger, decision, action, false)?
         else {
@@ -474,9 +465,6 @@ impl World {
         action_digest: &str,
         context: &AgentDecisionCausalContextV1,
     ) -> Result<(), WorldError> {
-        if Self::is_read_only_preview_decision_request(request_id) {
-            return Ok(());
-        }
         let mut ledger = self.delegation_ledger()?;
         let Some(policy_id) =
             self.resolve_effective_policy_id_for_action(&ledger, agent_id, action, context)?
@@ -515,7 +503,7 @@ impl World {
         };
         match outcome {
             StandingPolicyAdmissionOutcomeV1::Admitted { updated_policy } => {
-                if !Self::is_read_only_preview_decision_request(request_id)
+                if !ledger.preview_decisions.contains(request_id)
                     && !self.standing_policy_decision_already_reserved_or_applied(
                         &ledger, &decision, action,
                     )?
@@ -657,9 +645,6 @@ impl World {
         decision: &AgentDelegationDecisionV1,
         action: &Action,
     ) -> Result<(), WorldError> {
-        if Self::is_read_only_preview_decision_request(&decision.decision_request_id) {
-            return Ok(());
-        }
         let mut ledger = self.delegation_ledger()?;
         let Some(policy_id) = self.resolve_effective_policy_id_for_action(
             &ledger,
@@ -732,7 +717,6 @@ impl World {
             .and_then(Value::as_str)
             .and_then(|cid| self.cognition.get("staged_actions")?.get(cid))
             .and_then(|val| serde_json::from_value::<Action>(val.clone()).ok());
-
         if let Some(action) = &action_opt
             && self.try_insert_blocked_commit_escalation(
                 &mut ledger,
@@ -744,7 +728,6 @@ impl World {
             self.save_and_persist_delegation_ledger(&ledger)?;
             return Ok(());
         }
-
         if self.release_policy_request_in_ledger(
             &mut ledger,
             request_id,
@@ -794,7 +777,6 @@ impl World {
         if last_req.request_id != decision.decision_request_id {
             return Ok(());
         }
-
         let event_seq = events
             .iter()
             .map(|e| e.id)
@@ -805,41 +787,46 @@ impl World {
                 1
             } else {
                 let mut actual_units = 0_u64;
+                let mut saw_tracked_event = false;
                 let target_mat = current.stop_condition.target_material_kind.as_deref();
                 for ev in events {
                     if let WorldEventBody::Domain(domain) = &ev.body {
                         match domain {
                             DomainEvent::RecipeStarted { produce, .. } => {
+                                saw_tracked_event = true;
                                 actual_units = actual_units
                                     .saturating_add(recipe_output_units(produce, target_mat));
                             }
-                            DomainEvent::MaterialTransferred { kind, amount, .. }
-                                if target_mat.is_none_or(|expected| expected == kind)
-                                    && *amount > 0 =>
-                            {
-                                actual_units = actual_units
-                                    .saturating_add(u64::try_from(*amount).unwrap_or(0));
+                            DomainEvent::MaterialTransferred { kind, amount, .. } => {
+                                saw_tracked_event = true;
+                                if target_mat.is_none_or(|expected| expected == kind) && *amount > 0
+                                {
+                                    actual_units = actual_units
+                                        .saturating_add(u64::try_from(*amount).unwrap_or(0));
+                                }
                             }
                             DomainEvent::MaterialTransitStarted {
                                 kind,
                                 amount,
                                 loss_bps,
                                 ..
-                            } if target_mat.is_none_or(|expected| expected == kind)
-                                && *amount > 0 =>
-                            {
-                                let loss = (i128::from(*amount)
-                                    * i128::from((*loss_bps).clamp(0, 10_000)))
-                                    / 10_000;
-                                let net =
-                                    u64::try_from((i128::from(*amount) - loss).max(0)).unwrap_or(0);
-                                actual_units = actual_units.saturating_add(net);
+                            } => {
+                                saw_tracked_event = true;
+                                if target_mat.is_none_or(|expected| expected == kind) && *amount > 0
+                                {
+                                    let loss = (i128::from(*amount)
+                                        * i128::from((*loss_bps).clamp(0, 10_000)))
+                                        / 10_000;
+                                    let net = u64::try_from((i128::from(*amount) - loss).max(0))
+                                        .unwrap_or(0);
+                                    actual_units = actual_units.saturating_add(net);
+                                }
                             }
                             _ => {}
                         }
                     }
                 }
-                if actual_units > 0 {
+                if saw_tracked_event {
                     actual_units
                 } else {
                     last_req.planned_delta
@@ -848,7 +835,6 @@ impl World {
         } else {
             0
         };
-
         let settlement = if applied {
             StandingPolicySettlementOutcomeV1::Applied {
                 receipt_id: receipt_id.to_string(),

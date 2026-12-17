@@ -61,7 +61,7 @@ impl World {
             row.durability_ppm = FACTORY_DURABILITY_MAX_PPM;
         }
         let request_id = "builtin-recipe-read-only-preview";
-        preview_world.bind_agent_causal_decision(
+        preview_world.bind_agent_causal_decision_preview(
             request_id,
             agent,
             &action,
@@ -369,7 +369,7 @@ impl World {
         };
         let mut preview_world = self.clone();
         let request_id = "builtin-recipe-read-only-preview";
-        preview_world.bind_agent_causal_decision(
+        preview_world.bind_agent_causal_decision_preview(
             request_id,
             agent,
             &action,

@@ -518,7 +518,6 @@ impl World {
                 "owner_source_changed",
             ));
         }
-
         let mut ledger = self
             .delegation_ledger()
             .map_err(|e| StandingPolicyControlErrorV1::at(Stage::Apply, e))?;
@@ -534,7 +533,6 @@ impl World {
             }
             StandingPolicyReplayMatchV1::NoMatch => {}
         }
-
         let policy_key =
             StandingPolicyKeyV1::new(world_id, owner_id, agent_id, command.policy_id());
         let canonical_key = policy_key
@@ -547,7 +545,6 @@ impl World {
                 StandingPolicyLedgerRecord::StandingPolicyV1 { policy } => Some((**policy).clone()),
                 _ => None,
             });
-
         if let StandingPolicyControlOperationV1::ReconcileOriginalRequest {
             policy_id,
             request_id: target_request_id,
@@ -567,7 +564,6 @@ impl World {
                 },
             });
         }
-
         let grant_id_lookup = match command {
             StandingPolicyControlOperationV1::CreateStandingPolicy { bound_grant_id, .. } => {
                 Some(bound_grant_id.as_str())
@@ -585,7 +581,6 @@ impl World {
                 .map(|policy| policy.bound_grant_id.as_str()),
         };
         let grant_lookup = grant_id_lookup.and_then(|gid| ledger.grants.get(gid));
-
         let ctx = StandingPolicyControlContextV1 {
             world_id,
             owner_id,
@@ -609,7 +604,6 @@ impl World {
                     };
                     StandingPolicyControlErrorV1::denied(stage, &reason)
                 })?;
-
         let persisted_outcome = match reducer_outcome {
             StandingPolicyControlOutcomeV1::Mutated { policy, event } => {
                 Self::insert_policy_and_event_in_ledger(
@@ -624,7 +618,6 @@ impl World {
                 StandingPolicyPersistedOutcomeV1::Reconciled { report }
             }
         };
-
         ledger.controls.insert(
             replay_key,
             super::controls::ControlLedgerEntry::StandingPolicy(Box::new(
@@ -640,7 +633,6 @@ impl World {
         );
         self.save_and_persist_delegation_ledger(&ledger)
             .map_err(|e| StandingPolicyControlErrorV1::at(Stage::Apply, e))?;
-
         Ok(StandingPolicyRuntimeControlResultV1 {
             disposition: StandingPolicyControlDispositionV1::Applied,
             outcome: persisted_outcome,
@@ -664,7 +656,6 @@ impl World {
                 "standing_policy_authority_mismatch",
             ));
         }
-
         let commit_record = self
             .cognition
             .get("commit_records")
@@ -686,7 +677,6 @@ impl World {
                 .and_then(Value::as_object)
                 .is_some_and(|staged| staged.contains_key(cid))
         }) || commit_status == Some("prepared");
-
         let receipt = commit_record
             .and_then(|r| r.get("receipt_id"))
             .and_then(Value::as_str)
@@ -695,7 +685,6 @@ impl World {
                 commit_id.and_then(|cid| ledger.receipts.values().find(|r| r.commit_id == cid))
             })
             .cloned();
-
         let is_aborted = commit_status == Some("aborted");
         let (authoritative_receipt_id, authoritative_disposition) = if let Some(rcpt) = &receipt {
             (
@@ -709,7 +698,6 @@ impl World {
         } else {
             (None, Some("not_committed_no_effect".to_string()))
         };
-
         let mut working = current.clone();
         let mut did_reconcile_unresolved = false;
         if let Some(last_req) = &current.last_submitted_request
@@ -777,13 +765,11 @@ impl World {
             self.save_and_persist_delegation_ledger(ledger)
                 .map_err(|e| StandingPolicyControlErrorV1::at(Stage::Apply, e))?;
         }
-
         let disposition = working
             .last_submitted_request
             .as_ref()
             .filter(|req| req.request_id == target_request_id)
             .map(|req| req.disposition.clone());
-
         Ok(StandingPolicyReconciliationReportV1 {
             policy_id: working.policy_id.clone(),
             request_id: target_request_id.to_string(),

@@ -94,6 +94,8 @@ struct Ledger {
     spent: BTreeMap<String, u64>,
     #[serde(default)]
     decisions: BTreeMap<String, AgentDelegationDecisionV1>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub(in crate::world::agent_delegation) preview_decisions: std::collections::BTreeSet<String>,
     #[serde(default)]
     receipts: BTreeMap<String, AgentCausalReceiptV1>,
     #[serde(default)]
@@ -394,6 +396,15 @@ impl World {
         &mut self,
         decision: AgentDelegationDecisionV1,
         action: &Action,
+    ) -> Result<(), WorldError> {
+        self.bind_agent_delegation_decision_with_mode(decision, action, false)
+    }
+
+    fn bind_agent_delegation_decision_with_mode(
+        &mut self,
+        decision: AgentDelegationDecisionV1,
+        action: &Action,
+        preview_only: bool,
     ) -> Result<(), WorldError> {
         if decision.decision_request_id.trim().is_empty()
             || action.actor_id() != Some(decision.agent_id.as_str())
@@ -754,14 +765,28 @@ impl World {
         action: &Action,
         context: AgentDecisionCausalContextV1,
     ) -> Result<(), WorldError> {
-        let result =
-            self.bind_agent_causal_decision_inner(request_id, agent_id, action, context.clone());
-        if let Err(error) = &result
-            && !Self::is_read_only_preview_decision_request(request_id)
-        {
+        let result = self.bind_agent_causal_decision_inner(
+            request_id,
+            agent_id,
+            action,
+            context.clone(),
+            false,
+        );
+        if let Err(error) = &result {
             self.persist_agent_delegation_denial(agent_id, &context, error)?;
         }
         result
+    }
+
+    pub(crate) fn bind_agent_causal_decision_preview(
+        &mut self,
+        request_id: &str,
+        agent_id: &str,
+        action: &Action,
+        context: AgentDecisionCausalContextV1,
+    ) -> Result<(), WorldError> {
+        *self.persistence_dir.borrow_mut() = None;
+        self.bind_agent_causal_decision_inner(request_id, agent_id, action, context, true)
     }
 
     fn bind_agent_causal_decision_inner(
@@ -770,6 +795,7 @@ impl World {
         agent_id: &str,
         action: &Action,
         mut context: AgentDecisionCausalContextV1,
+        preview_only: bool,
     ) -> Result<(), WorldError> {
         let ledger = self.delegation_ledger()?;
         let scoped = action_scope(action);
@@ -792,13 +818,15 @@ impl World {
         if had_scoped_grants && grants.is_empty() {
             let action_digest =
                 cognition_digest_v1("oasis7.cognition.action.v1", &serde_json::to_value(action)?);
-            self.escalate_standing_policy_on_revoked_grant_if_applicable(
-                request_id,
-                agent_id,
-                action,
-                &action_digest,
-                &context,
-            )?;
+            if !preview_only {
+                self.escalate_standing_policy_on_revoked_grant_if_applicable(
+                    request_id,
+                    agent_id,
+                    action,
+                    &action_digest,
+                    &context,
+                )?;
+            }
             return Err(denied("grant_revoked"));
         }
         if grants.len() > 1 {
@@ -828,7 +856,7 @@ impl World {
             quote_valid_until_tick: self.state.time.saturating_add(1),
             context,
         };
-        self.bind_agent_delegation_decision(decision, action)
+        self.bind_agent_delegation_decision_with_mode(decision, action, preview_only)
     }
 
     /// Quote consumers read the exact validated host binding rather than
@@ -1026,6 +1054,12 @@ impl World {
             }
             _ => self.delegation_ledger()?,
         };
+        if ledger
+            .preview_decisions
+            .contains(&marker.decision_request_id)
+        {
+            return Err(denied("preview_decision_not_committable"));
+        }
         let decision = ledger.decisions.get(&marker.decision_request_id).cloned();
         let context = decision
             .as_ref()
