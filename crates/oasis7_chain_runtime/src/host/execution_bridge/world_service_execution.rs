@@ -202,8 +202,8 @@ pub(super) struct VerifiedResults(StagedResults);
 pub(super) const RESULT_KEY_BYTES: usize = "blake3:".len() + 64;
 
 // Own the candidate until the last read. No extraction, mutation or clone.
-// Only incremental JSON payloads and lookup keys are covered here. The
-// pre-existing World, Runtime containers and validation cache remain external.
+// Cover new result payloads, keys and replacement container backing.
+// Pre-existing payloads, other projections and the process cache are external.
 #[cfg(test)]
 pub(super) struct PublishedResults {
     world: World,
@@ -225,6 +225,39 @@ impl PublishedResults {
                 .world_service_results
             && self.world.journal().events == reference.journal().events
     }
+}
+
+// Runtime publishes one result at a time. prepare_capability_authorization_event_batch
+// replaces the ledger and journal, then also collects the current tick. Bound
+// the whole tail even if eviction will shorten it. The old World is caller-owned.
+#[cfg(test)]
+fn projection_backing(world: &World, count: usize) -> Option<(usize, usize)> {
+    use oasis7_proto::memory_budget::requested_btree_bytes;
+    if count == 0 {
+        return Some((0, 0));
+    }
+    let entries = world
+        .capability_revocation_state()
+        .world_service_results
+        .len()
+        .checked_add(count)?;
+    let ledger = requested_btree_bytes::<String, serde_json::Value>(entries)?;
+    let events = world.journal().events.len().checked_add(count)?;
+    // A cloned Vec grows on extend. Allow doubling and the minimum four slots.
+    let journal = events
+        .checked_mul(2)?
+        .max(4)
+        .checked_mul(std::mem::size_of::<oasis7_runtime::WorldEvent>())?;
+    let retained = ledger.checked_add(journal)?;
+    // Prior and next projections overlap. Include the tick vector, prepared
+    // event and the one-element authorization input during publication.
+    let scratch = retained
+        .checked_add(journal)?
+        .checked_add(std::mem::size_of::<oasis7_runtime::WorldEvent>())?
+        .checked_add(std::mem::size_of::<
+            oasis7_runtime::CapabilityAuthorizationEvent,
+        >())?;
+    Some((retained, scratch))
 }
 
 #[cfg(test)]
@@ -253,32 +286,44 @@ impl VerifiedResults {
         {
             return Err("foreign projection pool".into());
         }
-        // Preflight every record before the first write. Charge measurement,
-        // materialization and the ledger copy, retaining both JSON graphs.
-        let mut total = 0usize;
-        for result in &self.0.results {
-            let length = measure_projection(result, work, cancelled, 3)?;
-            total = json_storage(length)
-                .and_then(|n| {
-                    n.checked_add(
-                        RESULT_KEY_BYTES
-                            + std::mem::size_of::<String>()
-                            + std::mem::size_of::<serde_json::Value>(),
-                    )
-                })
-                .and_then(|n| n.checked_mul(2))
-                .and_then(|n| total.checked_add(n))
-                .filter(|n| *n <= maximum)
-                .ok_or("projection storage limit")?;
+        let limit = "projection storage limit";
+        let (backing, temporary) = projection_backing(&world, self.len()).ok_or(limit)?;
+        let mut payload = 0usize;
+        for (index, result) in self.0.results.iter().enumerate() {
+            // Measurement, input, prepared event, ledger, journal and tick.
+            // Later writes copy each preceding result into three destinations.
+            let later = u64::try_from(self.len() - index - 1).map_err(|_| limit)?;
+            let passes = later
+                .checked_mul(3)
+                .and_then(|n| n.checked_add(6))
+                .ok_or(limit)?;
+            let length = measure_projection(result, work, cancelled, passes)?;
+            payload = json_storage(length)
+                .and_then(|n| n.checked_add(RESULT_KEY_BYTES))
+                .and_then(|n| payload.checked_add(n))
+                .ok_or(limit)?;
         }
-        let projection = memory
-            .reserve(total, MemoryClass::Ordinary)
+        // At most five concurrent copies per new result. Two survive.
+        let scratch_bytes = payload
+            .checked_mul(3)
+            .and_then(|n| temporary.checked_add(n))
+            .ok_or(limit)?;
+        let peak = payload
+            .checked_mul(2)
+            .and_then(|n| backing.checked_add(n))
+            .and_then(|n| scratch_bytes.checked_add(n))
+            .filter(|n| *n <= maximum)
+            .ok_or(limit)?;
+        let mut projection = memory
+            .reserve(peak, MemoryClass::Ordinary)
             .map_err(|_| "projection memory")?;
+        let scratch = projection.split(scratch_bytes)?;
         let mut owner = PublishedResults { world, projection };
         if cancelled() {
             return Err("cancelled projection".into());
         }
         finalize_intents(&mut owner.world, self.0)?;
+        drop(scratch);
         if cancelled() {
             return Err("cancelled projection".into());
         }
