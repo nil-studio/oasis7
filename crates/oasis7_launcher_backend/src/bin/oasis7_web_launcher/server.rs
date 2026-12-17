@@ -820,10 +820,11 @@ mod tests {
             let actions = capabilities["actions"].as_array().unwrap();
             for action in ["start_game", "stop_game"] {
                 assert_eq!(actions.iter().any(|item| item == action), !node_operator);
-                let request = serde_json::json!({
-                    "action": action,
-                    "payload": {"config": {"chain_world_id": "unrelated-world"}}
-                });
+                let request = if action == "start_game" {
+                    serde_json::json!({"action": action, "payload": {"scenario": "retired"}})
+                } else {
+                    serde_json::json!({"action": action})
+                };
                 let (status, result) = control_request(
                     &state,
                     "POST",
@@ -835,8 +836,10 @@ mod tests {
                 assert_eq!(status, 200);
                 if node_operator {
                     assert_eq!(result["error_code"], "player_instance_only");
+                } else if action == "start_game" {
+                    assert_eq!(result["error_code"], "invalid_request");
                 } else {
-                    assert_ne!(result["error_code"], "player_instance_only");
+                    assert_eq!(result["ok"], true);
                 }
             }
             for action in [
@@ -879,6 +882,21 @@ mod tests {
                 let (status, _) = control_request(&state, "GET", path, "", "localhost", "");
                 assert_eq!(status, 200);
             }
+            for path in ["/api/chain/transfer/status", "/api/chain/explorer/overview"] {
+                let (status, result) = control_request(&state, "GET", path, "", "localhost", "");
+                assert_eq!(status, 200);
+                assert_eq!(result["error_code"], "chain_disabled");
+            }
+            let (status, result) = control_request(
+                &state,
+                "POST",
+                "/api/chain/feedback",
+                r#"{"category":"bug","title":"Support fixture","description":"Detail","platform":"test","game_version":"test"}"#,
+                "localhost",
+                "",
+            );
+            assert_eq!(status, 200);
+            assert_eq!(result["error"], "chain runtime is disabled");
             let state = state.lock().unwrap();
             assert_eq!(state.config, config);
             assert!(state.running.is_none() && state.chain_running.is_none());
