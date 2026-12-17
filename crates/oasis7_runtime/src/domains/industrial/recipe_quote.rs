@@ -7,7 +7,8 @@ use crate::{
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_agent_api::world_quote::{
     BuiltinRecipePacingParams, FACTORY_DURABILITY_MAX_PPM, FACTORY_DURABILITY_NORMAL_FLOOR_PPM,
-    builtin_or_progression_paced_recipe_plan, canonical_recipe_preset_batches,
+    RecipeBatchPresetSpec, builtin_or_progression_paced_recipe_plan,
+    canonical_recipe_preset_batches, effective_batch_duration_ticks,
     evaluate_factory_durability_step, progression_mining_recipe_batch_preset_counts,
     resolve_recipe_batch_preset_specs,
 };
@@ -177,6 +178,38 @@ impl World {
             .throughput_quantum_k
             .ok_or_else(|| invalid("missing throughput quantum"))?;
         let specs = resolve_recipe_batch_preset_specs(recipe, Some(throughput_quantum_k))
+            .or_else(|| {
+                let counts = progression_mining_recipe_batch_preset_counts(recipe)?;
+                Some([
+                    RecipeBatchPresetSpec {
+                        preset: BatchPreset::Small,
+                        batches: counts[0],
+                        throughput_quantum_k,
+                        effective_duration_ticks: effective_batch_duration_ticks(
+                            counts[0],
+                            throughput_quantum_k,
+                        )?,
+                    },
+                    RecipeBatchPresetSpec {
+                        preset: BatchPreset::Balanced,
+                        batches: counts[1],
+                        throughput_quantum_k,
+                        effective_duration_ticks: effective_batch_duration_ticks(
+                            counts[1],
+                            throughput_quantum_k,
+                        )?,
+                    },
+                    RecipeBatchPresetSpec {
+                        preset: BatchPreset::FullLoad,
+                        batches: counts[2],
+                        throughput_quantum_k,
+                        effective_duration_ticks: effective_batch_duration_ticks(
+                            counts[2],
+                            throughput_quantum_k,
+                        )?,
+                    },
+                ])
+            })
             .ok_or_else(|| invalid("unsupported builtin recipe selection"))?;
         let unlocked_slots = self
             .state
@@ -374,7 +407,9 @@ impl World {
             preview,
         };
         output
-            .validate_paced_builtin_or_progression_selection(agent, factory, recipe, batches, pacing)
+            .validate_paced_builtin_or_progression_selection(
+                agent, factory, recipe, batches, pacing,
+            )
             .map_err(|_| invalid("native recipe quote inconsistent"))?;
         Ok(output)
     }

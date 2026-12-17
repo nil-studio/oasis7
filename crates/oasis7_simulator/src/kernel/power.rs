@@ -94,7 +94,7 @@ impl WorldKernel {
         let plant_ids: Vec<FacilityId> = self.model.power_plants.keys().cloned().collect();
 
         for plant_id in plant_ids {
-            let (base_output, location_id, owner) = {
+            let (base_output, previous_output, location_id, owner) = {
                 let plant = match self.model.power_plants.get_mut(&plant_id) {
                     Some(plant) => plant,
                     None => continue,
@@ -103,8 +103,14 @@ impl WorldKernel {
                     plant.current_output = 0;
                     continue;
                 }
+                let previous_output = plant.current_output;
                 let output = plant.effective_output();
-                (output, plant.location_id.clone(), plant.owner.clone())
+                (
+                    output,
+                    previous_output,
+                    plant.location_id.clone(),
+                    plant.owner.clone(),
+                )
             };
 
             if base_output <= 0 {
@@ -134,6 +140,16 @@ impl WorldKernel {
             {
                 if let Some(plant) = self.model.power_plants.get_mut(&plant_id) {
                     plant.current_output = 0;
+                }
+                if previous_output > 0 {
+                    let stalled_event = PowerEvent::PowerGenerated {
+                        plant_id: plant_id.clone(),
+                        location_id: location_id.clone(),
+                        amount: 0,
+                    };
+                    events.push(
+                        self.record_event(super::types::WorldEventKind::Power(stalled_event)),
+                    );
                 }
                 continue;
             }

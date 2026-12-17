@@ -337,7 +337,15 @@ impl WorldKernel {
                         ),
                     });
                 }
-                self.add_to_owner_for_replay(&owner, ResourceKind::Electricity, *amount)?;
+                if *amount > 0 {
+                    self.add_to_owner_for_replay(&owner, ResourceKind::Electricity, *amount)?;
+                } else {
+                    self.ensure_owner_exists(&owner).map_err(|reason| {
+                        PersistError::ReplayConflict {
+                            message: format!("invalid power plant owner: {reason:?}"),
+                        }
+                    })?;
+                }
             }
             PowerEvent::PowerConsumed {
                 agent_id, amount, ..

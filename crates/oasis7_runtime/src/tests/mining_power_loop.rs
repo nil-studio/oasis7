@@ -15,8 +15,10 @@ use oasis7_agent_api::world_quote::{
     DEFAULT_SITE_MINER_MK1, DEFAULT_SITE_RADIATION_POWER_MK1, DEFAULT_SITE_THERMAL_POWER_MK1,
     FACTORY_KIND_MINER_MK1, FACTORY_KIND_RADIATION_POWER_MK1, FACTORY_KIND_THERMAL_POWER_MK1,
     MATERIAL_FRAGMENT_CARBON_VEIN, MATERIAL_FRAGMENT_IRON_VEIN, RECIPE_MINER_EXTRACT_CARBON_FUEL,
-    RECIPE_MINER_EXTRACT_IRON_ORE, STARTER_INDUSTRIAL_ELECTRICITY,
+    RECIPE_MINER_EXTRACT_IRON_ORE,
 };
+
+const STARTER_INDUSTRIAL_ELECTRICITY: i64 = 10 + (12 * 8) + 10 + (4 * 4);
 
 const OPERATOR: &str = "operator";
 const LOC_STARTER: &str = "loc-starter";
@@ -316,8 +318,12 @@ fn run_recipe_to_completion(world: &mut World, factory_id: &str, recipe_id: &str
         None,
         "recipe {recipe_id} unexpectedly rejected"
     );
-    for _ in 0..duration {
+    let _ = duration;
+    let mut guard = 0;
+    while !world.state().pending_recipe_jobs.is_empty() {
         world.step().expect("complete recipe duration");
+        guard += 1;
+        assert!(guard <= 16, "recipe did not complete within 16 ticks");
     }
 }
 
@@ -749,7 +755,7 @@ fn starter_132_electricity_depletion_to_mining_power_self_sustaining_loop_and_sn
     assert_eq!(projection.stalled_power_plant_count, 1); // Thermal starved of carbon_fuel
     assert_eq!(projection.active_miner_count, 1);
     assert_eq!(projection.gross_generation_per_tick, 12);
-    assert!(projection.has_positive_net_regeneration());
+    assert!(projection.positive_net_self_sustaining);
 
     // 8. AC 3: Snapshot restore + journal replay from BOTH mid-loop and final snapshots must never double-credit!
     let full_journal = world.journal().clone();

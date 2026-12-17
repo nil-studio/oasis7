@@ -1050,8 +1050,10 @@ fn thermal_power_plant_and_miner_recipes_isolate_idle_battery_and_replay_determi
     let mut kernel = WorldKernel::with_config(config);
 
     // Shadow location with 0 radiation proves thermal power plant relies on carbon_fuel, not radiation.
-    let mut profile = LocationProfile::default();
-    profile.radiation_emission_per_tick = 0;
+    let profile = LocationProfile {
+        radiation_emission_per_tick: 0,
+        ..LocationProfile::default()
+    };
     kernel.submit_action(Action::RegisterLocation {
         location_id: "loc-shadow".to_string(),
         name: "shadow".to_string(),
@@ -1067,7 +1069,6 @@ fn thermal_power_plant_and_miner_recipes_isolate_idle_battery_and_replay_determi
     let owner = ResourceOwner::Agent {
         agent_id: "agent-1".to_string(),
     };
-    // 8 Electricity for building thermal + miner, 3 Electricity for initial carbon_fuel extraction batch.
     seed_owner_resource(&mut kernel, owner.clone(), ResourceKind::Electricity, 11);
     let mid_snapshot = kernel.kernel_snapshot();
 
@@ -1092,18 +1093,11 @@ fn thermal_power_plant_and_miner_recipes_isolate_idle_battery_and_replay_determi
         3
     );
 
-    // Fuel-starved thermal power plant must stall cleanly with 0 output and 0 Electricity credit.
-    let starved_events = kernel.process_power_generation_tick();
-    assert!(starved_events.is_empty());
+    // Initially fuel-starved thermal power plant stalls cleanly with 0 output and 0 events.
+    assert!(kernel.process_power_generation_tick().is_empty());
     assert_eq!(
         kernel.model().power_plants["factory.power.thermal.mk1"].current_output,
         0
-    );
-    assert_eq!(
-        kernel.model().agents["agent-1"]
-            .resources
-            .get(ResourceKind::Electricity),
-        3
     );
 
     // Extract carbon_fuel via Miner MK1 (1 batch -> 6 carbon_fuel, -3 Electricity -> 0 Electricity).
@@ -1119,23 +1113,33 @@ fn thermal_power_plant_and_miner_recipes_isolate_idle_battery_and_replay_determi
         WorldEventKind::RecipeScheduled { .. }
     ));
     assert_eq!(kernel.owner_material_balance(&owner, "carbon_fuel"), 6);
-    assert_eq!(
-        kernel.model().agents["agent-1"]
-            .resources
-            .get(ResourceKind::Electricity),
-        0
-    );
 
-    // Fueled thermal power plant atomically debits 1 carbon_fuel and credits +24 owner Electricity.
-    let events = kernel.process_power_generation_tick();
-    assert_eq!(events.len(), 1);
-    assert_eq!(kernel.owner_material_balance(&owner, "carbon_fuel"), 5);
+    // Run all 6 fueled ticks (6 * 24 = 144 Electricity, carbon_fuel 6 -> 0), taking a pre-exhaustion snapshot.
+    for _ in 0..5 {
+        assert_eq!(kernel.process_power_generation_tick().len(), 1);
+    }
+    let pre_exhaustion_snapshot = kernel.kernel_snapshot();
+    assert_eq!(kernel.process_power_generation_tick().len(), 1);
+    assert_eq!(kernel.owner_material_balance(&owner, "carbon_fuel"), 0);
     assert_eq!(
-        kernel.model().agents["agent-1"]
-            .resources
-            .get(ResourceKind::Electricity),
+        kernel.model().power_plants["factory.power.thermal.mk1"].current_output,
         24
     );
+    assert_eq!(
+        kernel.model().agents["agent-1"]
+            .resources
+            .get(ResourceKind::Electricity),
+        144
+    );
+
+    // Next tick exhausts fuel and journals the transition back to current_output == 0 once.
+    let transition_events = kernel.process_power_generation_tick();
+    assert_eq!(transition_events.len(), 1);
+    assert_eq!(
+        kernel.model().power_plants["factory.power.thermal.mk1"].current_output,
+        0
+    );
+    assert!(kernel.process_power_generation_tick().is_empty());
     assert_eq!(
         kernel.model().agents["agent-1"].power.level,
         idle_battery_before,
@@ -1164,11 +1168,47 @@ fn thermal_power_plant_and_miner_recipes_isolate_idle_battery_and_replay_determi
         kernel.model().agents["agent-1"]
             .resources
             .get(ResourceKind::Electricity),
-        18
+        138
     );
 
     let journal = kernel.kernel_journal_snapshot();
-    let replayed = WorldKernel::replay_from_kernel_snapshot(mid_snapshot, journal)
-        .expect("replay simulator journal");
-    assert_eq!(replayed.model(), kernel.model());
+    let replayed_mid = WorldKernel::replay_from_kernel_snapshot(mid_snapshot, journal.clone())
+        .expect("replay simulator journal from mid snapshot");
+    assert_eq!(replayed_mid.model(), kernel.model());
+
+    let replayed_exhaustion =
+        WorldKernel::replay_from_kernel_snapshot(pre_exhaustion_snapshot, journal)
+            .expect("replay simulator journal across fuel exhaustion zero-output transition");
+    assert_eq!(replayed_exhaustion.model(), kernel.model());
+
+    // Overflow precheck on carbon_fuel must reject BEFORE debiting owner Electricity.
+    let mut overflow_kernel = kernel.clone();
+    overflow_kernel
+        .model
+        .owner_materials
+        .entry("agent:agent-1".to_string())
+        .or_default()
+        .insert("carbon_fuel".to_string(), i64::MAX - 2);
+    let electricity_before_reject = overflow_kernel.model().agents["agent-1"]
+        .resources
+        .get(ResourceKind::Electricity);
+    overflow_kernel.submit_action(Action::ScheduleRecipe {
+        owner,
+        factory_id: "factory.miner.mk1".to_string(),
+        recipe_id: "recipe.miner.extract_carbon_fuel".to_string(),
+        batches: 1,
+    });
+    let rejected = overflow_kernel
+        .step()
+        .expect("reject overflowing carbon_fuel");
+    assert!(matches!(
+        rejected.kind,
+        WorldEventKind::ActionRejected { .. }
+    ));
+    assert_eq!(
+        overflow_kernel.model().agents["agent-1"]
+            .resources
+            .get(ResourceKind::Electricity),
+        electricity_before_reject
+    );
 }

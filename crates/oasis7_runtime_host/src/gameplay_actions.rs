@@ -1,6 +1,7 @@
 use oasis7_agent_api::world_quote::{
-    BatchPreset, BuiltinRecipePacingParams, builtin_paced_recipe_plan,
+    BatchPreset, BuiltinRecipePacingParams, builtin_or_progression_paced_recipe_plan,
     canonical_recipe_preset_batches, canonical_recipe_throughput_quantum_k,
+    progression_mining_recipe_batch_preset_counts, progression_mining_recipe_throughput_quantum_k,
 };
 use oasis7_proto::viewer::{GameplayActionError, GameplayActionRequest};
 use oasis7_runtime::{
@@ -71,6 +72,15 @@ fn base_schedule_recipe_batches_for_action_id(
         ACTION_SCHEDULE_ASSEMBLER_FACTORY_CORE => {
             Some((FACTORY_ASSEMBLER_MK1, RECIPE_ASSEMBLER_FACTORY_CORE, 1))
         }
+        ACTION_SCHEDULE_MINER_EXTRACT_IRON_ORE => {
+            Some((FACTORY_MINER_MK1, "recipe.miner.extract_iron_ore", 2))
+        }
+        ACTION_SCHEDULE_MINER_EXTRACT_COPPER_ORE => {
+            Some((FACTORY_MINER_MK1, "recipe.miner.extract_copper_ore", 2))
+        }
+        ACTION_SCHEDULE_MINER_EXTRACT_CARBON_FUEL => {
+            Some((FACTORY_MINER_MK1, "recipe.miner.extract_carbon_fuel", 2))
+        }
         _ => None,
     }
 }
@@ -130,92 +140,6 @@ pub fn build_runtime_action_from_gameplay_request(
             FACTORY_ASSEMBLER_MK1,
             FACTORY_ASSEMBLER_MK1,
         ),
-<<<<<<< HEAD
-        other => {
-            if let Some((factory_id, recipe_id, batches)) =
-                base_schedule_recipe_batches_for_action_id(other)
-            {
-                runtime_schedule_recipe_action(target_agent_id, factory_id, recipe_id, batches)
-            } else if let Some((factory_id, recipe_id, preset)) =
-                parse_schedule_recipe_preset_gameplay_action_id(other)
-            {
-                runtime_preset_schedule_recipe_action(
-                    target_agent_id,
-                    factory_id,
-                    recipe_id,
-                    preset,
-                )
-            } else {
-                None
-            }
-        }
-=======
-        ACTION_SCHEDULE_SMELTER_IRON_INGOT => runtime_schedule_recipe_action(
-            target_agent_id,
-            FACTORY_SMELTER_MK1,
-            RECIPE_SMELTER_IRON_INGOT,
-            12,
-        ),
-        ACTION_SCHEDULE_SMELTER_COPPER_WIRE => runtime_schedule_recipe_action(
-            target_agent_id,
-            FACTORY_SMELTER_MK1,
-            RECIPE_SMELTER_COPPER_WIRE,
-            12,
-        ),
-        ACTION_SCHEDULE_SMELTER_POLYMER_RESIN => runtime_schedule_recipe_action(
-            target_agent_id,
-            FACTORY_SMELTER_MK1,
-            RECIPE_SMELTER_POLYMER_RESIN,
-            4,
-        ),
-        ACTION_SCHEDULE_SMELTER_ALLOY_PLATE => runtime_schedule_recipe_action(
-            target_agent_id,
-            FACTORY_SMELTER_MK1,
-            RECIPE_SMELTER_ALLOY_PLATE,
-            4,
-        ),
-        ACTION_SCHEDULE_ASSEMBLER_GEAR => runtime_schedule_recipe_action(
-            target_agent_id,
-            FACTORY_ASSEMBLER_MK1,
-            RECIPE_ASSEMBLER_GEAR,
-            4,
-        ),
-        ACTION_SCHEDULE_ASSEMBLER_CONTROL_CHIP => runtime_schedule_recipe_action(
-            target_agent_id,
-            FACTORY_ASSEMBLER_MK1,
-            RECIPE_ASSEMBLER_CONTROL_CHIP,
-            4,
-        ),
-        ACTION_SCHEDULE_ASSEMBLER_MOTOR_MK1 => runtime_schedule_recipe_action(
-            target_agent_id,
-            FACTORY_ASSEMBLER_MK1,
-            RECIPE_ASSEMBLER_MOTOR_MK1,
-            2,
-        ),
-        ACTION_SCHEDULE_ASSEMBLER_LOGISTICS_DRONE => runtime_schedule_recipe_action(
-            target_agent_id,
-            FACTORY_ASSEMBLER_MK1,
-            RECIPE_ASSEMBLER_LOGISTICS_DRONE,
-            1,
-        ),
-        ACTION_SCHEDULE_ASSEMBLER_SENSOR_PACK => runtime_schedule_recipe_action(
-            target_agent_id,
-            FACTORY_ASSEMBLER_MK1,
-            RECIPE_ASSEMBLER_SENSOR_PACK,
-            2,
-        ),
-        ACTION_SCHEDULE_ASSEMBLER_MODULE_RACK => runtime_schedule_recipe_action(
-            target_agent_id,
-            FACTORY_ASSEMBLER_MK1,
-            RECIPE_ASSEMBLER_MODULE_RACK,
-            1,
-        ),
-        ACTION_SCHEDULE_ASSEMBLER_FACTORY_CORE => runtime_schedule_recipe_action(
-            target_agent_id,
-            FACTORY_ASSEMBLER_MK1,
-            RECIPE_ASSEMBLER_FACTORY_CORE,
-            1,
-        ),
         ACTION_BUILD_MINER_MK1 => runtime_factory_build_action(
             target_agent_id,
             SITE_MINER_MK1,
@@ -234,26 +158,24 @@ pub fn build_runtime_action_from_gameplay_request(
             FACTORY_THERMAL_POWER_MK1,
             FACTORY_THERMAL_POWER_MK1,
         ),
-        ACTION_SCHEDULE_MINER_EXTRACT_IRON_ORE => runtime_schedule_recipe_action(
-            target_agent_id,
-            FACTORY_MINER_MK1,
-            "recipe.miner.extract_iron_ore",
-            2,
-        ),
-        ACTION_SCHEDULE_MINER_EXTRACT_COPPER_ORE => runtime_schedule_recipe_action(
-            target_agent_id,
-            FACTORY_MINER_MK1,
-            "recipe.miner.extract_copper_ore",
-            2,
-        ),
-        ACTION_SCHEDULE_MINER_EXTRACT_CARBON_FUEL => runtime_schedule_recipe_action(
-            target_agent_id,
-            FACTORY_MINER_MK1,
-            "recipe.miner.extract_carbon_fuel",
-            2,
-        ),
-        _ => None,
->>>>>>> daef93a ([Slice: Adapter] Wire mining and power plant runtime settlement and closed-loop progression (#9837))
+        other => {
+            if let Some((factory_id, recipe_id, batches)) =
+                base_schedule_recipe_batches_for_action_id(other)
+            {
+                runtime_schedule_recipe_action(target_agent_id, factory_id, recipe_id, batches)
+            } else if let Some((factory_id, recipe_id, preset)) =
+                parse_schedule_recipe_preset_gameplay_action_id(other)
+            {
+                runtime_preset_schedule_recipe_action(
+                    target_agent_id,
+                    factory_id,
+                    recipe_id,
+                    preset,
+                )
+            } else {
+                None
+            }
+        }
     }
     .ok_or_else(|| GameplayActionError {
         code: "unknown_gameplay_action".to_string(),
@@ -363,8 +285,16 @@ pub fn runtime_preset_schedule_recipe_action(
     recipe_id: &str,
     preset: BatchPreset,
 ) -> Option<RuntimeAction> {
-    let batches = canonical_recipe_preset_batches(recipe_id, preset)?;
-    let quantum = canonical_recipe_throughput_quantum_k(recipe_id)?;
+    let batches = canonical_recipe_preset_batches(recipe_id, preset).or_else(|| {
+        let counts = progression_mining_recipe_batch_preset_counts(recipe_id)?;
+        Some(match preset {
+            BatchPreset::Small => counts[0],
+            BatchPreset::Balanced => counts[1],
+            BatchPreset::FullLoad => counts[2],
+        })
+    })?;
+    let quantum = canonical_recipe_throughput_quantum_k(recipe_id)
+        .or_else(|| progression_mining_recipe_throughput_quantum_k(recipe_id))?;
     let pacing = BuiltinRecipePacingParams {
         throughput_quantum_k: Some(quantum),
         ..BuiltinRecipePacingParams::default()
@@ -373,7 +303,7 @@ pub fn runtime_preset_schedule_recipe_action(
         requester_agent_id: requester_agent_id.to_string(),
         factory_id: factory_id.to_string(),
         recipe_id: recipe_id.to_string(),
-        plan: builtin_paced_recipe_plan(recipe_id, batches, pacing)?,
+        plan: builtin_or_progression_paced_recipe_plan(recipe_id, batches, pacing)?,
         logistics_route_ids: Vec::new(),
         logistics_path_ids: Vec::new(),
     })
@@ -629,7 +559,6 @@ mod native_owner_tests {
     }
 
     #[test]
-<<<<<<< HEAD
     fn preset_gameplay_actions_freeze_batch_duration_ladder_and_state_durability_surcharge() {
         for (action_id, expected_batches, expected_duration, expected_base_power) in [
             (ACTION_SCHEDULE_SMELTER_IRON_INGOT_SMALL, 2, 1, 16),
@@ -685,7 +614,9 @@ mod native_owner_tests {
         assert_eq!(plan.accepted_batches, 6);
         assert_eq!(plan.duration_ticks, 3);
         assert_eq!(plan.power_required, 60);
-=======
+    }
+
+    #[test]
     fn progression_mining_and_power_gameplay_actions_resolve_canonical_specs_and_plans() {
         for (action_id, expected_site, expected_factory) in [
             (ACTION_BUILD_MINER_MK1, SITE_MINER_MK1, FACTORY_MINER_MK1),
@@ -746,6 +677,5 @@ mod native_owner_tests {
             ));
             assert!(first_delivery_preview_inputs(action_id).is_some());
         }
->>>>>>> daef93a ([Slice: Adapter] Wire mining and power plant runtime settlement and closed-loop progression (#9837))
     }
 }
