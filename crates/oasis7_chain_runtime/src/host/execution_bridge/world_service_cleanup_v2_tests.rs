@@ -725,9 +725,10 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
         let config = NodeConfig::new("host-proof", "world", NodeRole::Observer).unwrap();
         let node_limit = config.max_consensus_action_payload_bytes;
         let node = NodeRuntime::new_with_memory_budget(config, memory.clone());
-        let mut originals = Vec::with_capacity(direct.len());
+        let mut produced_batch = Vec::with_capacity(direct.len());
         let mut over_limit = 0;
         for (wrapped, request) in raw.iter().zip(&direct) {
+            let before = memory.used();
             // Independently measure the native root with the Host allowance.
             // Nested JSON pays for both map trees. Some roots exceed the
             // default Node ceiling before the route check can run.
@@ -751,7 +752,7 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
                     .err(),
                 Some(expected)
             );
-            assert_eq!(memory.used(), baseline);
+            assert_eq!(memory.used(), before);
             let produced =
                 encode_paid_direct_intent_v1(request, &memory, &mut work, &mut || false, maximum)
                     .unwrap();
@@ -767,20 +768,43 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
             assert!(entry.uses_budget(&memory));
             assert_eq!(entry.payload_cbor.as_slice(), produced.as_slice());
             assert_eq!(memory.used(), held + entry.reserved_bytes());
-            drop(produced);
-            assert_eq!(memory.used(), baseline + entry.reserved_bytes());
-            originals.push(
-                oasis7_node::NodeConsensusAction::from_payload(
-                    101 + originals.len() as u64,
-                    "transport",
-                    entry.payload_cbor.clone(),
-                )
-                .unwrap(),
-            );
             entry.validate().unwrap();
             drop(entry);
-            assert_eq!(memory.used(), baseline);
+            assert_eq!(memory.used(), held);
+            produced_batch.push(produced);
         }
+        // Reject a late wrapped route after all earlier direct signatures passed.
+        // Retry with the same originals, then cross the independent wire decoder.
+        let mut raw = raw;
+        let retained = memory.used();
+        std::mem::swap(&mut produced_batch[18], &mut raw[18]);
+        assert!(matches!(
+            node.signed_proposal_for_test(
+                "genesis",
+                101,
+                &produced_batch,
+                &mut allowance(),
+                &mut || false
+            ),
+            Err("signed agent")
+        ));
+        assert_eq!(memory.used(), retained);
+        std::mem::swap(&mut produced_batch[18], &mut raw[18]);
+        let proposal = node
+            .signed_proposal_for_test("genesis", 101, &produced_batch, &mut work, &mut || false)
+            .unwrap();
+        assert!(proposal.uses_budget(&memory));
+        assert_eq!(memory.used(), retained + proposal.reserved_bytes());
+        let originals =
+            oasis7_consensus::formal_bft_payload_v3::decode_private_actions_v3(&proposal).unwrap();
+        assert_eq!(originals.len(), direct.len());
+        for (i, (action, original)) in originals.iter().zip(&produced_batch).enumerate() {
+            assert_eq!(action.action_id, 101 + i as u64);
+            assert_eq!(action.payload_cbor.as_slice(), original.as_slice());
+        }
+        drop(proposal);
+        drop(produced_batch);
+        assert_eq!(memory.used(), baseline);
         {
             use super::super::driver_replicated_input::borrowed_catalog::{Error, retain};
             use oasis7_node::{NodeConsensusAction, SignedAgentRefusal};
