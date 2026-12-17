@@ -70,7 +70,7 @@ impl PublishedSettledAction<'_> {
 }
 
 impl<'front> SettledRuleAction<'front> {
-    pub(super) fn from_module_resolution(&self) -> bool {
+    pub(super) fn is_from_module_resolution(&self) -> bool {
         self.from_module_resolution
     }
 

@@ -242,7 +242,7 @@ fn emergency_power_flag_keeps_base_power_while_ordinary_admission_applies_durabi
         crate::builtin_recipe_plan("recipe.smelter.iron_ingot", 1).unwrap();
     module_colliding_plan.power_required = 10;
     let module_colliding_action = Action::ScheduleRecipe {
-        requester_agent_id: AGENT.to_string(),
+        requester_agent_id: BUILDER.to_string(),
         factory_id: FACTORY.to_string(),
         recipe_id: "recipe.smelter.iron_ingot".to_string(),
         plan: module_colliding_plan.clone(),
@@ -275,7 +275,7 @@ fn emergency_power_flag_keeps_base_power_while_ordinary_admission_applies_durabi
     let mut custom_stack_plan = module_colliding_plan;
     custom_stack_plan.consume[0].amount += 1;
     let custom_stack_action = Action::ScheduleRecipe {
-        requester_agent_id: AGENT.to_string(),
+        requester_agent_id: BUILDER.to_string(),
         factory_id: FACTORY.to_string(),
         recipe_id: "recipe.smelter.iron_ingot".to_string(),
         plan: custom_stack_plan,
