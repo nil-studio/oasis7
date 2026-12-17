@@ -53,6 +53,33 @@ pub(super) fn check_paid_routes(
     )
 }
 
+// Dark #8337. Bootstrap is separated by the caller. Keep the validated
+// records and their classification together until Host policy accepts them.
+#[allow(dead_code)]
+#[derive(Debug)]
+pub(super) enum RetainedBatchError {
+    Catalog(wire::consensus_action_payload::CommittedEnvelopeError),
+    Composition(CleanupBatchErrorV2),
+}
+
+// Dark #8337. No profile grant, clock selection or World mutation.
+#[allow(dead_code)]
+pub(super) fn retain_host_catalog(
+    inputs: &[oasis7_proto::memory_budget::ReservedValue<Vec<u8>>],
+    bootstrap: bool,
+    memory: &oasis7_proto::memory_budget::MemoryBudget,
+    work: &mut oasis7_wasm_abi::CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    maximum: usize,
+) -> Result<wire::consensus_action_payload::RetainedCatalogV1, RetainedBatchError> {
+    let batch = wire::consensus_action_payload::retain_paid_committed_catalog_v1(
+        inputs, memory, work, cancelled, maximum,
+    )
+    .map_err(RetainedBatchError::Catalog)?;
+    check_paid_routes(batch.routes(), bootstrap).map_err(RetainedBatchError::Composition)?;
+    Ok(batch)
+}
+
 // Only classification can construct this owner. No mutable access to the
 // inputs between the driver's pre-effect checks and the execution boundary.
 pub(super) struct ServiceBatch {

@@ -251,6 +251,49 @@ fn paid_routes_defer_host_exclusions_until_all_envelopes_validate() {
         ))
     ));
     assert_eq!(inspect(0..1).unwrap().legacy, 1);
+    // Retaining consumers must see the same precedence as the streaming probe.
+    for (range, bootstrap, expected) in [
+        (1..2, true, CleanupBatchErrorV2::UnsupportedMixedV2),
+        (1..4, false, CleanupBatchErrorV2::MultipleCleanupV2),
+        (0..3, false, CleanupBatchErrorV2::UnsupportedMixedV2),
+        (2..4, false, CleanupBatchErrorV2::UnsupportedMixedV2),
+        (4..6, false, CleanupBatchErrorV2::UnsupportedMixedV2),
+    ] {
+        assert!(
+            matches!(retain_host_catalog(&raw[range],bootstrap,&pool,&mut work,&mut ||false,maximum),
+            Err(RetainedBatchError::Composition(reason)) if reason==expected)
+        );
+        assert_eq!(pool.used(), before);
+    }
+    assert!(matches!(
+        retain_host_catalog(&raw, false, &pool, &mut work, &mut || false, maximum),
+        Err(RetainedBatchError::Catalog(
+            CommittedEnvelopeError::Payload(RuntimeIntentConversionError::Decode(
+                DecodeError::Invalid
+            ))
+        ))
+    ));
+    assert_eq!(pool.used(), before);
+    for (index, expected) in [(0, &direct), (1, &cleanup), (3, &simulator), (5, &runtime)] {
+        let batch = retain_host_catalog(
+            &raw[index..=index],
+            false,
+            &pool,
+            &mut work,
+            &mut || false,
+            maximum,
+        )
+        .unwrap();
+        let record = &batch.records()[0];
+        assert_eq!(record.envelope(), expected);
+        if let Body::WorldServiceIntent { request } = &record.envelope().body {
+            assert!(std::ptr::eq(record.intent().unwrap(), request));
+        } else {
+            assert!(record.intent().is_none());
+        }
+        drop(batch);
+        assert_eq!(pool.used(), before);
+    }
     drop(raw);
     assert_eq!(pool.used(), 0);
 }
@@ -736,6 +779,40 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
         assert!(!routes.runtime && !routes.simulator);
         assert_eq!(check_paid_routes(&routes, false), Ok(()));
         assert_eq!(memory.used(), baseline);
+        // Count checkpoints independently so the refusal occurs after the
+        // last nested conversion, while every prefix owner is still live.
+        let mut checkpoints = 0usize;
+        let batch = retain_host_catalog(
+            &raw,
+            false,
+            &memory,
+            &mut work,
+            &mut || {
+                checkpoints += 1;
+                false
+            },
+            maximum,
+        )
+        .unwrap();
+        assert_eq!(batch.routes(), &routes);
+        assert_eq!(batch.records().len(), direct.len());
+        for ((record, expected), envelope) in batch.records().iter().zip(&direct).zip(&envelopes) {
+            assert_eq!(record.envelope(), envelope);
+            assert_eq!(record.intent(), Some(expected));
+        }
+        drop(batch);
+        assert_eq!(memory.used(), baseline);
+        let mut seen = 0usize;
+        assert!(matches!(retain_host_catalog(&raw,false,&memory,&mut work,&mut ||{seen+=1;seen==checkpoints},maximum),
+            Err(RetainedBatchError::Catalog(oasis7_world_service::consensus_action_payload::CommittedEnvelopeError::Payload(
+                oasis7_world_service::consensus_action_payload::RuntimeIntentConversionError::Decode(oasis7_proto::budgeted_cbor::DecodeError::Cancelled))))));
+        assert_eq!(memory.used(), baseline);
+        let retry =
+            retain_host_catalog(&raw, false, &memory, &mut work, &mut || false, maximum).unwrap();
+        drop(raw);
+        assert_eq!(retry.records().last().unwrap().intent(), direct.last());
+        drop(retry);
+        assert_eq!(memory.used(), 0);
     }
     let mut retained =
         super::super::paid_batch_tests::PaidBatch::new(&memory, records.len()).unwrap();

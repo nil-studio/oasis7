@@ -155,6 +155,8 @@ pub fn probe_paid_consensus_batch_for_simulator_v1(
     cancelled: &mut dyn FnMut() -> bool,
     maximum_per_root: usize,
 ) -> Result<bool, super::RuntimeIntentConversionError> {
+    charge_batch(inputs.len(), work, cancelled)
+        .map_err(super::RuntimeIntentConversionError::Decode)?;
     probe_envelopes(
         inputs,
         memory,
@@ -162,6 +164,7 @@ pub fn probe_paid_consensus_batch_for_simulator_v1(
         cancelled,
         maximum_per_root,
         |_, _, _, _| Ok(()),
+        |_, _| {},
     )
     .map(|routes| routes.simulator)
 }
@@ -212,22 +215,97 @@ pub fn inspect_paid_committed_routes_v1(
     cancelled: &mut dyn FnMut() -> bool,
     maximum_per_root: usize,
 ) -> Result<CommittedRoutesV1, CommittedEnvelopeError> {
+    charge_batch(inputs.len(), work, cancelled)
+        .map_err(super::RuntimeIntentConversionError::Decode)?;
     probe_envelopes(
         inputs,
         memory,
         work,
         cancelled,
         maximum_per_root,
-        |envelope, length, work, cancelled| {
-            // Prepay one metadata visit and a full original-sized scan before
-            // inspecting governance proofs or cleanup fields. Keep the charge
-            // on rejection. The structural-only path does not run this check.
-            charge_metadata(length, work, cancelled)
-                .map_err(super::RuntimeIntentConversionError::Decode)?;
-            super::validate_committed_envelope_v1(envelope)
-                .map_err(CommittedEnvelopeError::Metadata)
-        },
+        check_metadata,
+        |_, _| {},
     )
+}
+
+fn check_metadata(
+    envelope: &ConsensusActionPayloadEnvelope,
+    length: usize,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+) -> Result<(), CommittedEnvelopeError> {
+    // Prepay the metadata visit and full original-sized scan before validation.
+    charge_metadata(length, work, cancelled)
+        .map_err(super::RuntimeIntentConversionError::Decode)?;
+    super::validate_committed_envelope_v1(envelope).map_err(CommittedEnvelopeError::Metadata)
+}
+
+type Intent = crate::SubmitIntentRequest<crate::WorldServicePayloadV1>;
+
+/// Dark #8337. The converted child exists only for nested Runtime intents.
+/// Direct requests borrow the original catalog root without another owner.
+pub struct RetainedRecordV1 {
+    envelope: PaidValue<ConsensusActionPayloadEnvelope>,
+    nested: Option<PaidValue<Intent>>,
+}
+
+impl RetainedRecordV1 {
+    pub fn envelope(&self) -> &ConsensusActionPayloadEnvelope {
+        self.envelope.value()
+    }
+
+    pub fn intent(&self) -> Option<&Intent> {
+        match &self.envelope().body {
+            ConsensusActionPayloadBody::WorldServiceIntent { request } => Some(request),
+            _ => self.nested.as_ref().map(PaidValue::value),
+        }
+    }
+}
+
+/// Structural routing only. The caller retains the original bytes and must
+/// independently enforce block composition, signatures and execution policy.
+pub struct RetainedCatalogV1 {
+    routes: CommittedRoutesV1,
+    records: ReservedValue<Vec<RetainedRecordV1>>,
+}
+
+impl RetainedCatalogV1 {
+    pub fn routes(&self) -> &CommittedRoutesV1 {
+        &self.routes
+    }
+    pub fn records(&self) -> &[RetainedRecordV1] {
+        self.records.as_slice()
+    }
+}
+
+/// Dark #8337. Retain the same roots that passed the metadata probe. Publish
+/// the ordered batch only after every nested conversion and final checkpoint.
+pub fn retain_paid_committed_catalog_v1(
+    inputs: &[ReservedValue<Vec<u8>>],
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    maximum_per_root: usize,
+) -> Result<RetainedCatalogV1, CommittedEnvelopeError> {
+    use super::RuntimeIntentConversionError::Decode;
+    charge_batch(inputs.len(), work, cancelled).map_err(Decode)?;
+    let (backing, mut records) = batch_storage(inputs.len(), memory).map_err(Decode)?;
+    let routes = probe_envelopes(
+        inputs,
+        memory,
+        work,
+        cancelled,
+        maximum_per_root,
+        check_metadata,
+        |envelope, nested| records.push(RetainedRecordV1 { envelope, nested }),
+    )?;
+    if cancelled() {
+        return Err(Decode(DecodeError::Cancelled).into());
+    }
+    Ok(RetainedCatalogV1 {
+        routes,
+        records: backing.retain(records),
+    })
 }
 
 fn charge_metadata(
@@ -264,11 +342,10 @@ fn probe_envelopes<E: From<super::RuntimeIntentConversionError>>(
         &mut CanonicalCborWorkV1,
         &mut dyn FnMut() -> bool,
     ) -> Result<(), E>,
+    mut retain: impl FnMut(PaidValue<ConsensusActionPayloadEnvelope>, Option<PaidValue<Intent>>),
 ) -> Result<CommittedRoutesV1, E> {
     use super::RuntimeIntentConversionError::Decode;
-    charge_batch(inputs.len(), work, cancelled)
-        .map_err(Decode)
-        .map_err(E::from)?;
+
     let mut routes = CommittedRoutesV1::default();
     for raw in inputs {
         let envelope =
@@ -276,12 +353,13 @@ fn probe_envelopes<E: From<super::RuntimeIntentConversionError>>(
                 .map_err(Decode)
                 .map_err(E::from)?;
         check(envelope.value(), raw.len(), work, cancelled)?;
+        let mut nested = None;
         match &envelope.value().body {
             ConsensusActionPayloadBody::SimulatorAction { .. } => routes.simulator = true,
             ConsensusActionPayloadBody::RuntimeAction {
                 action: super::runtime::Action::WorldServiceIntent { .. },
             } => {
-                drop(super::convert_paid_catalog_runtime_intent_v1(
+                nested = Some(super::convert_paid_catalog_runtime_intent_v1(
                     &envelope,
                     memory,
                     work,
@@ -294,6 +372,7 @@ fn probe_envelopes<E: From<super::RuntimeIntentConversionError>>(
             ConsensusActionPayloadBody::WorldCleanupV2 { .. } => routes.cleanup += 1,
             ConsensusActionPayloadBody::RuntimeAction { .. } => routes.runtime = true,
         }
+        retain(envelope, nested);
     }
     Ok(routes)
 }
@@ -309,23 +388,8 @@ pub fn decode_paid_consensus_batch_v1(
     cancelled: &mut dyn FnMut() -> bool,
     maximum_per_root: usize,
 ) -> DecodeResult<ReservedValue<Vec<PaidValue<ConsensusActionPayloadEnvelope>>>> {
-    use oasis7_proto::memory_budget::MemoryClass;
     charge_batch(inputs.len(), work, cancelled)?;
-    let bytes = inputs
-        .len()
-        .checked_mul(std::mem::size_of::<PaidValue<ConsensusActionPayloadEnvelope>>())
-        .ok_or(DecodeError::Memory)?;
-    let backing = memory
-        .reserve(bytes, MemoryClass::Ordinary)
-        .map_err(DecodeError::Pool)?;
-    // Declared after backing so errors drop every completed root before refund.
-    let mut values = Vec::new();
-    values
-        .try_reserve_exact(inputs.len())
-        .map_err(|_| DecodeError::Memory)?;
-    if values.capacity() != inputs.len() {
-        return Err(DecodeError::Memory);
-    }
+    let (backing, mut values) = batch_storage(inputs.len(), memory)?;
     for raw in inputs {
         values.push(decode_paid_consensus_catalog_v1(
             raw,
@@ -336,6 +400,28 @@ pub fn decode_paid_consensus_batch_v1(
         )?);
     }
     Ok(backing.retain(values))
+}
+
+fn batch_storage<T>(
+    count: usize,
+    memory: &MemoryBudget,
+) -> DecodeResult<(oasis7_proto::memory_budget::MemoryReservation, Vec<T>)> {
+    use oasis7_proto::memory_budget::MemoryClass;
+    let bytes = count
+        .checked_mul(std::mem::size_of::<T>())
+        .ok_or(DecodeError::Memory)?;
+    let backing = memory
+        .reserve(bytes, MemoryClass::Ordinary)
+        .map_err(DecodeError::Pool)?;
+    // Declared after backing so errors drop every completed root before refund.
+    let mut values = Vec::new();
+    values
+        .try_reserve_exact(count)
+        .map_err(|_| DecodeError::Memory)?;
+    if values.capacity() != count {
+        return Err(DecodeError::Memory);
+    }
+    Ok((backing, values))
 }
 
 /// Decode a complete concrete RuntimeAction envelope, retaining the original
