@@ -1340,7 +1340,9 @@ printf '[%s]\\n' "$args_json" >> "$CARGO_CALLS"
             scripts = repo / 'scripts'
             scripts.mkdir(parents=True)
             binary.mkdir()
-            (scripts / 'cargo-dev-architecture.py').write_text('print("architecture fixture")\n')
+            oasis7_stub = binary / 'oasis7-ci'
+            oasis7_stub.write_text('#!/usr/bin/env bash\nexit 0\n')
+            oasis7_stub.chmod(0o755)
             (scripts / 'check-rust-hygiene.py').write_text('print("rust hygiene fixture")\n')
             for name in ('tests/check-rustsec-ignore-baseline.test.sh', 'check-rustsec-ignore-baseline.sh',
                          'ensure-cargo-deny.sh', 'tests/check-rust-file-size.test.sh', 'check-rust-file-size.sh',
@@ -1402,6 +1404,7 @@ fi
                                              '--plan', str(path), '--repo-root', str(repo)], text=True, capture_output=True,
                         env=dict(os.environ, PATH=str(binary) + os.pathsep + os.environ['PATH'],
                                  SOURCE_SHA=sha, CI_VERBOSE='', CARGO_LOG=str(log), FAIL_CLIPPY_PACKAGE=failed,
+                                 OASIS7_CI_BIN=str(oasis7_stub),
                                  OASIS7_CI_TEST_BUNDLE=str(root / 'missing-native-bundle'),
                                  OASIS7_CI_RUN_PROVIDER_LIVE_GATE='false', OASIS7_CI_RUN_HOSTED_ACCOUNT_SMOKE='false'))
                     commands = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
@@ -1524,7 +1527,7 @@ if os.environ['FAILED'] == action:
                 with self.subTest(checks=checks, failed=failed):
                     self.assertEqual(result.returncode, 19 if failed else 0, result.stderr)
                     self.assertIn('cargo:fetch --locked', result.stdout)
-                    self.assertIn('cargo-dev-architecture.py', result.stdout)
+                    self.assertIn('check-graph', result.stdout)
                     self.assertIn('advisories', result.stdout)
                     self.assertEqual('standalone_tool_lockfiles' in result.stdout.splitlines(),
                                      'standalone_tool_lockfiles' in expected)
@@ -1550,7 +1553,7 @@ if os.environ['FAILED'] == action:
                 self.assertEqual(lines, [fmt])
             else:
                 self.assertEqual(lines[1], 'fetch:fetch --locked')
-                self.assertIn('cargo-dev-architecture.py', lines[2])
+                self.assertIn('check-graph', lines[2])
                 self.assertIn('run_rustsec_advisory_check', lines)
                 self.assertIn('run_oasis7_required_clippy_for_group', lines)
                 self.assertIn('run_standalone_tool_lockfiles_checks', lines)

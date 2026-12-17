@@ -550,7 +550,7 @@ def main(argv=None):
         # session: the outer supervisor owns this command and its descendants.
         with os.fdopen(fd, 'wb') as stream:
             child_env = os.environ.copy()
-            if group in FIXTURE_GROUPS and any(arg.endswith(('.test.py', '.test.sh')) for arg in command):
+            if group in FIXTURE_GROUPS and any(arg.endswith(('.test.py', '.test.sh')) or '/test_' in arg for arg in command):
                 # Fixtures own their nested Git histories and deliberately run
                 # failing drivers. Their inner checks must not write into the
                 # actual group's receipts or inherit the real source range.
