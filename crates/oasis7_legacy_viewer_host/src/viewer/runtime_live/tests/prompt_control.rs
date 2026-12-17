@@ -697,6 +697,8 @@ fn runtime_prompt_control_apply_updates_snapshot_and_bindings() {
 #[test]
 fn runtime_prompt_control_keeps_the_canonical_primary_intent_truth() {
     let _guard = lock_test_llm_env();
+    // SAFETY: The runtime LLM environment lock is held for this local chat fixture.
+    unsafe { set_env(RUNTIME_AGENT_CHAT_ECHO_ENV, "1") };
     let mut server = ViewerRuntimeLiveServer::new(
         ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
             .with_decision_mode(ViewerLiveDecisionMode::Llm),
@@ -710,6 +712,7 @@ fn runtime_prompt_control_keeps_the_canonical_primary_intent_truth() {
         .next()
         .cloned()
         .expect("seed agent");
+    seed_agent_chat_oc(&mut server, &agent_id);
     let (public_key, private_key) = test_signer(94);
     let register_ack = register_runtime_session(
         &mut server,
@@ -771,18 +774,51 @@ fn runtime_prompt_control_keeps_the_canonical_primary_intent_truth() {
             &prompt_write_protocol(),
         )
         .expect("first goal accepted");
+    let chat_goal = "Stabilize power first.";
+    let chat = signed_agent_chat_request(
+        crate::viewer::AgentChatRequest {
+            agent_id: agent_id.clone(),
+            player_id: Some("player-a".into()),
+            public_key: None,
+            auth: None,
+            canonical_authority: None,
+            message: chat_goal.into(),
+            intent_tick: Some(3),
+            intent_seq: Some(3),
+            world_id: None,
+            reorg_epoch: None,
+            authority_scope: None,
+            replaces_intent_id: None,
+        },
+        3,
+        &public_key,
+        &private_key,
+    );
     server
+        .handle_agent_chat(chat)
+        .expect("current signed chat intent");
+    let chat_handoff = primary_intent(&mut server);
+    assert_eq!(
+        chat_handoff
+            .pointer("/primary_intent/message")
+            .and_then(serde_json::Value::as_str),
+        Some(chat_goal)
+    );
+
+    let no_change = server
         .handle_prompt_control_for_protocol(
             crate::viewer::PromptControlCommand::Apply {
                 request: apply_goal(
                     Some(1),
-                    3,
+                    4,
                     Some(Some("Keep the iron line stable.".to_string())),
                 ),
             },
             &prompt_write_protocol(),
         )
-        .expect("same goal is an accepted unchanged handoff");
+        .expect("same guidance is accepted without mutation");
+    assert_eq!(no_change.reason_code.as_deref(), Some("no_change"));
+    assert_eq!(no_change.mutation_count, Some(0));
     let unchanged = primary_intent(&mut server);
     assert_eq!(
         unchanged
@@ -794,13 +830,13 @@ fn runtime_prompt_control_keeps_the_canonical_primary_intent_truth() {
         unchanged
             .pointer("/primary_intent/message")
             .and_then(serde_json::Value::as_str),
-        Some("Keep the iron line stable.")
+        Some(chat_goal)
     );
 
     server
         .handle_prompt_control_for_protocol(
             crate::viewer::PromptControlCommand::Apply {
-                request: apply_goal(Some(1), 4, Some(None)),
+                request: apply_goal(Some(1), 5, Some(None)),
             },
             &prompt_write_protocol(),
         )
@@ -816,7 +852,7 @@ fn runtime_prompt_control_keeps_the_canonical_primary_intent_truth() {
         resume_required
             .pointer("/primary_intent/message")
             .and_then(serde_json::Value::as_str),
-        Some("Keep the iron line stable.")
+        Some(chat_goal)
     );
     assert_eq!(
         resume_required
@@ -830,7 +866,7 @@ fn runtime_prompt_control_keeps_the_canonical_primary_intent_truth() {
             crate::viewer::PromptControlCommand::Apply {
                 request: apply_goal(
                     Some(999),
-                    5,
+                    6,
                     Some(Some("Expand immediately despite the outage.".to_string())),
                 ),
             },
