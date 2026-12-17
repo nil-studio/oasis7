@@ -482,6 +482,34 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
         matches!(staged.paid_journal_copy(&world,&pool,&mut empty,&mut ||false,maximum),Err(e) if e=="journal visit budget")
     );
     assert_eq!(pool.used(), 0);
+    let mut short = allowance();
+    short.bytes_remaining = 0;
+    assert!(
+        matches!(staged.paid_journal_copy(&world,&pool,&mut short,&mut ||false,maximum),Err(e) if e=="journal byte budget")
+    );
+    assert_eq!(pool.used(), 0);
+    assert!(
+        matches!(staged.paid_journal_copy(&world,&pool,&mut allowance(),&mut ||false,1),Err(e) if e=="journal event byte limit")
+    );
+    assert_eq!(pool.used(), 0);
+    let slots = staged.len()
+        * (std::mem::size_of::<CanonicalIntentResultV1>() + std::mem::size_of::<Option<u64>>());
+    let pressure = pool
+        .reserve(
+            maximum - slots,
+            oasis7_proto::memory_budget::MemoryClass::Ordinary,
+        )
+        .unwrap();
+    assert!(
+        matches!(staged.paid_journal_copy(&world,&pool,&mut allowance(),&mut ||false,maximum),Err(e) if e=="journal event memory")
+    );
+    drop(pressure);
+    assert_eq!(pool.used(), 0);
+    // Cancel on the first journal visit after event storage is admitted.
+    assert!(
+        matches!(staged.paid_journal_copy(&world,&pool,&mut allowance(),&mut ||pool.used()>slots,maximum),Err(e) if e=="cancelled journal scan")
+    );
+    assert_eq!(pool.used(), 0);
     let mut polls = 0;
     let probe = staged
         .paid_journal_copy(

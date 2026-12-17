@@ -108,7 +108,7 @@ impl StagedResults {
         Ok(())
     }
 
-    // The legacy caller owns the staging source and temporary event JSON.
+    // The legacy caller owns the staging source and rejection diagnostics.
     // Only the fully decoded destination may leave this handoff. Restore the
     // source before propagating any codec refusal so the entire batch can retry.
     #[cfg(test)]
@@ -138,7 +138,16 @@ impl StagedResults {
             if !original.receipt.is_object() || original.receipt.get("events").is_some() {
                 return Err("expected unfinished journal receipt".into());
             }
-            let (events, rejection) = journal_evidence(world, id, || {
+            let (count, scratch) =
+                admit_journal_events(world, id, memory, work, cancelled, maximum)?;
+            let mut buffer = Vec::new();
+            buffer
+                .try_reserve_exact(count)
+                .map_err(|_| "journal event allocation")?;
+            if buffer.capacity() != count {
+                return Err("journal event capacity".into());
+            }
+            let (events, rejection) = journal_evidence(world, id, buffer, || {
                 if cancelled() {
                     return Err("cancelled journal scan".into());
                 }
@@ -159,6 +168,7 @@ impl StagedResults {
             if let Some(old) = previous {
                 original.rejected = old;
             }
+            drop(scratch);
             outcome?;
         }
         if cancelled() {
@@ -515,13 +525,92 @@ fn apply_sources<T: IntentSource>(
     Ok(staged)
 }
 
+// Qualify the concrete WorldEvent JSON profile before to_value. The source
+// journal is immutable across both passes. This reserves requested temporary
+// storage only, excluding the legacy receipt map and formatted diagnostics.
+#[cfg(test)]
+fn admit_journal_events(
+    world: &World,
+    id: u64,
+    memory: &oasis7_proto::memory_budget::MemoryBudget,
+    work: &mut oasis7_wasm_abi::CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    maximum: usize,
+) -> Result<(usize, oasis7_proto::memory_budget::MemoryReservation), String> {
+    use oasis7_proto::memory_budget::{MemoryClass, requested_btree_bytes};
+    use oasis7_world_state::util::{JsonHashWorkErrorV1, measure_json_with_work_v1};
+    let mut count = 0usize;
+    let mut length = 0usize;
+    for event in world.journal().events.iter() {
+        if cancelled() {
+            return Err("cancelled journal scan".into());
+        }
+        work.visits_remaining = work
+            .visits_remaining
+            .checked_sub(1)
+            .ok_or("journal visit budget")?;
+        if event.caused_by != Some(CausedBy::Action(id)) {
+            continue;
+        }
+        count = count.checked_add(1).ok_or("journal count overflow")?;
+        let bytes = measure_json_with_work_v1(event, &mut |visits, bytes| {
+            if cancelled() {
+                return Err("cancelled journal measurement");
+            }
+            // Include the subsequent materialization in the same allowance.
+            let visits = visits.checked_mul(2).ok_or("journal visit budget")?;
+            let bytes = bytes.checked_mul(2).ok_or("journal byte budget")?;
+            work.visits_remaining = work
+                .visits_remaining
+                .checked_sub(visits)
+                .ok_or("journal visit budget")?;
+            work.bytes_remaining = work
+                .bytes_remaining
+                .checked_sub(bytes)
+                .ok_or("journal byte budget")?;
+            Ok(())
+        })
+        .map_err(|e| match e {
+            JsonHashWorkErrorV1::Work(reason) => reason,
+            JsonHashWorkErrorV1::Codec(_) => "journal event measurement",
+        })?;
+        length = length
+            .checked_add(bytes)
+            .filter(|n| *n <= maximum)
+            .ok_or("journal event byte limit")?;
+    }
+    if count == 0 {
+        return Err("service gameplay execution produced no correlated event evidence".into());
+    }
+    // A JSON member requires at least two quotes, a colon and a value.
+    // Charge separate single-entry trees to cover many nested small maps.
+    // Each array element consumes at least one wire byte. Allow four Value
+    // slots per byte for minimum Vec growth, plus key/string contents.
+    let tree =
+        requested_btree_bytes::<String, serde_json::Value>(1).ok_or("journal tree overflow")?;
+    let slot = std::mem::size_of::<serde_json::Value>();
+    let total = (length / 4)
+        .checked_mul(tree)
+        .and_then(|n| n.checked_add(length.checked_mul(4 * slot + 1)?))
+        .and_then(|n| n.checked_add(count.checked_mul(slot)?))
+        .filter(|n| *n <= maximum)
+        .ok_or("journal event storage limit")?;
+    if cancelled() {
+        return Err("cancelled journal admission".into());
+    }
+    let fee = memory
+        .reserve(total, MemoryClass::Ordinary)
+        .map_err(|_| "journal event memory")?;
+    Ok((count, fee))
+}
+
 fn journal_evidence(
     world: &World,
     id: u64,
+    mut events: Vec<serde_json::Value>,
     mut visit: impl FnMut() -> Result<(), String>,
 ) -> Result<(serde_json::Value, Option<String>), String> {
     // Build the final receipt array directly in journal order.
-    let mut events = Vec::new();
     let mut first_rejection = None;
     for event in world.journal().events.iter() {
         visit()?;
@@ -551,7 +640,7 @@ pub(super) fn finalize_intents(world: &mut World, staged: StagedResults) -> Resu
     for (mut result, runtime_action_id) in staged.results.into_iter().zip(staged.runtime_action_ids)
     {
         if let Some(id) = runtime_action_id {
-            let (events, first_rejection) = journal_evidence(world, id, || Ok(()))?;
+            let (events, first_rejection) = journal_evidence(world, id, Vec::new(), || Ok(()))?;
             if let Some(reason) = first_rejection {
                 result.rejected = Some(reason);
             }
