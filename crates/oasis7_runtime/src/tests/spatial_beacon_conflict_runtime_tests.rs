@@ -891,3 +891,132 @@ fn runtime_conflict_checkpoint_pool_enforces_starvation_tie_defender_holds_and_s
         Some(ConflictResolutionOutcomeV1::DefenderHoldsStatusQuo)
     );
 }
+
+#[test]
+fn runtime_escrow_beacon_expiry_runs_under_module_driven_gameplay_ticks() {
+    use oasis7_wasm_abi::{
+        GameplayContract, GameplayModuleKind, ModuleAbiContract, ModuleCallFailure,
+        ModuleCallRequest, ModuleKind, ModuleLimits, ModuleManifest, ModuleOutput, ModuleRecord,
+        ModuleRegistry, ModuleRole, ModuleSandbox, ModuleSubscription, ModuleSubscriptionStage,
+    };
+
+    struct NoopGameplaySandbox;
+    impl ModuleSandbox for NoopGameplaySandbox {
+        fn call(&mut self, _: &ModuleCallRequest) -> Result<ModuleOutput, ModuleCallFailure> {
+            Ok(ModuleOutput {
+                new_state: None,
+                effects: Vec::new(),
+                emits: Vec::new(),
+                tick_lifecycle: None,
+                output_bytes: 0,
+            })
+        }
+    }
+
+    let mut world = World::new();
+    world.submit_action(Action::RegisterAgent {
+        agent_id: "maker-m5".to_string(),
+        pos: chunk_pos(0, 0),
+    });
+    world.step().expect("register maker-m5");
+    seed_site_and_agents(
+        &mut world,
+        "loc-m5",
+        "site-m5-depot",
+        ChunkCoord { x: 0, y: 0, z: 0 },
+        FragmentMaterialKind::Silicate,
+        "maker-m5",
+        &[],
+    );
+    let depot = MaterialLedgerId::site("site-m5-depot");
+    world
+        .set_ledger_material_balance(depot.clone(), "hardware_part", 6)
+        .expect("seed depot");
+
+    // Activate a Gameplay Tick module so has_active_gameplay_tick_modules() is true.
+    let bytes =
+        hex::decode("0061736d0100000001040160000003020100070a010672656475636500000a040102000b")
+            .expect("minimal reduce wasm");
+    let hash = crate::util::sha256_hex(&bytes);
+    world
+        .register_module_artifact(hash.clone(), &bytes)
+        .expect("register module artifact");
+    let manifest = ModuleManifest {
+        module_id: "m5.test.tick.noop".into(),
+        name: "Noop Gameplay Tick".into(),
+        version: "0.1.0".into(),
+        kind: ModuleKind::Reducer,
+        role: ModuleRole::Gameplay,
+        wasm_hash: hash,
+        interface_version: "wasm-1".into(),
+        artifact_identity: None,
+        abi_contract: ModuleAbiContract {
+            abi_version: Some(1),
+            input_schema: Some("gameplay.input@1".into()),
+            output_schema: Some("gameplay.output@1".into()),
+            gameplay: Some(GameplayContract {
+                kind: GameplayModuleKind::Crisis,
+                game_modes: vec!["sandbox".into()],
+                min_players: 1,
+                max_players: None,
+            }),
+            ..Default::default()
+        },
+        exports: vec!["reduce".into()],
+        subscriptions: vec![ModuleSubscription {
+            event_kinds: Vec::new(),
+            action_kinds: Vec::new(),
+            stage: Some(ModuleSubscriptionStage::Tick),
+            filters: None,
+        }],
+        required_caps: Vec::new(),
+        limits: ModuleLimits {
+            max_mem_bytes: 64 * 1024,
+            max_gas: 10_000,
+            max_call_rate: 8,
+            max_output_bytes: 1024,
+            max_effects: 0,
+            max_emits: 2,
+        },
+    };
+    world.module_registry.records.insert(
+        ModuleRegistry::record_key("m5.test.tick.noop", "0.1.0"),
+        ModuleRecord {
+            manifest,
+            registered_at: 0,
+            registered_by: "maker-m5".into(),
+            audit_event_id: None,
+        },
+    );
+    world
+        .module_registry
+        .active
+        .insert("m5.test.tick.noop".into(), "0.1.0".into());
+
+    let mut sandbox = NoopGameplaySandbox;
+    let expires_at = world.state().time + 2;
+    world.submit_action(encode_site_beacon_body_action(
+        "maker-m5",
+        &SiteBeaconCommandV1::PostSiteBeacon {
+            request_id: "req-m5-post".to_string(),
+            beacon_id: "beacon-m5-1".to_string(),
+            site_id: "site-m5-depot".to_string(),
+            maker_material_ledger: depot.clone(),
+            side: EscrowBeaconSide::SellMaterial,
+            material_kind: "hardware_part".to_string(),
+            qty: 4,
+            settlement_currency: EscrowSettlementCurrency::Electricity,
+            unit_price_electricity_or_oc: 5,
+            expires_at_tick: expires_at,
+        },
+    ));
+    world
+        .step_with_modules(&mut sandbox)
+        .expect("post beacon under gameplay tick module");
+    assert_eq!(world.ledger_material_balance(&depot, "hardware_part"), 2);
+
+    world
+        .step_with_modules(&mut sandbox)
+        .expect("expire beacon under gameplay tick module");
+    assert_eq!(world.ledger_material_balance(&depot, "hardware_part"), 6);
+}

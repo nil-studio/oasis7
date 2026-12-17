@@ -470,7 +470,7 @@ pub const fn material_kind_for_fragment_material(
 }
 
 // dark: #9840
-pub const fn fragment_industrial_profile_for_material(
+pub fn fragment_industrial_profile_for_material(
     material: MaterialKind,
 ) -> oasis7_agent_api::spatial_beacon::FragmentMaterialIndustrialProfileV1 {
     oasis7_agent_api::spatial_beacon::fragment_material_industrial_profile(

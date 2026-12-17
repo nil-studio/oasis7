@@ -432,6 +432,7 @@ impl<'a> ActiveJobs<'a> {
 }
 
 struct PaidDepreciationMeter<'jobs, 'keys, 'pool, 'ctx, C> {
+    state: &'jobs WorldState,
     jobs: &'jobs ActiveJobs<'keys>,
     ctx: &'ctx mut ControlPageContext<'pool, C>,
 }
@@ -445,6 +446,20 @@ impl<C: FnMut() -> bool> FactoryDepreciationMeter for PaidDepreciationMeter<'_, 
 
     fn active_jobs(&mut self, factory_id: &str) -> Result<i64, Self::Error> {
         self.jobs.get(factory_id, self.ctx)
+    }
+
+    fn site_wear_bps(&mut self, site_id: &str, now: u64) -> Result<u32, Self::Error> {
+        if !self.state.has_spatial_beacon_registry() {
+            return Ok(10_000);
+        }
+        let reg_bytes = self
+            .state
+            .module_states
+            .get(oasis7_agent_api::spatial_beacon::M4_SPATIAL_BEACON_STATE_KEY)
+            .map_or(0, Vec::len);
+        self.ctx
+            .charge_work(1, checked_u64(reg_bytes.saturating_add(site_id.len()))?)?;
+        Ok(self.state.site_ambient_wear_factor_bps(site_id, now))
     }
 }
 
@@ -816,7 +831,11 @@ fn prepare_batch<'a, C: FnMut() -> bool>(
     ctx.charge_work(checked_u64(projected.rows.len().saturating_add(1))?, 0)?;
     for row in &projected.rows {
         let change = {
-            let mut meter = PaidDepreciationMeter { jobs: &jobs, ctx };
+            let mut meter = PaidDepreciationMeter {
+                state: &world.state,
+                jobs: &jobs,
+                ctx,
+            };
             factory_depreciation::for_factory_with_metered_durability(
                 row.factory,
                 row.durability_ppm,

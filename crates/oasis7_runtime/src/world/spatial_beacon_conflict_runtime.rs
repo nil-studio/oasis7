@@ -29,7 +29,6 @@ const CONFLICT_CHECKPOINT_ELECTRICITY_CUSTODY_AGENT_ID: &str =
 fn world_error_to_reject_reason(err: WorldError) -> RejectReason {
     match err {
         WorldError::AgentNotFound { agent_id } => RejectReason::AgentNotFound { agent_id },
-        WorldError::FactoryNotFound { factory_id } => RejectReason::FactoryNotFound { factory_id },
         other => RejectReason::RuleDenied {
             notes: vec![format!("{other:?}")],
         },
@@ -42,29 +41,7 @@ pub(in crate::world) fn prepare_site_factory_depreciation<'a>(
     now: WorldTime,
     active_jobs: impl FnOnce() -> i64,
 ) -> Option<FactoryDepreciation<'a>> {
-    let mut base = factory_depreciation::for_factory(factory, now, active_jobs)?;
-    if !world.state.has_spatial_beacon_registry() {
-        return Some(base);
-    }
-    let wear_bps = world
-        .state
-        .site_ambient_wear_factor_bps(&factory.site_id, now);
-    if wear_bps == 10_000 {
-        return Some(base);
-    }
-    let delta = base
-        .previous_durability_ppm
-        .saturating_sub(base.durability_ppm);
-    let scaled_delta = ((delta as i128)
-        .saturating_mul(wear_bps as i128)
-        .saturating_add(9_999)
-        / 10_000)
-        .clamp(delta as i128, 1_000_000) as i64;
-    base.durability_ppm = base
-        .previous_durability_ppm
-        .saturating_sub(scaled_delta)
-        .clamp(0, 1_000_000);
-    Some(base)
+    factory_depreciation::for_factory_in_state(&world.state, factory, now, active_jobs)
 }
 
 impl World {
@@ -550,22 +527,79 @@ impl World {
         let mounted_drones = self
             .state
             .count_active_mounted_logistics_drone_units(delivering_agent_id, checkpoint_site_id);
-        let evidence = CheckpointSupplyDeliveryEvidenceV1 {
-            delivery_receipt_id: delivery_receipt_id.to_string(),
-            world_branch_id: instance.world_branch_id.clone(),
-            delivering_participant_id: delivering_agent_id.to_string(),
-            side,
-            payload: PhysicalCheckpointDeliveryKindV1::ArrivedAtCheckpoint {
-                checkpoint_id: checkpoint_site_id.to_string(),
-                alloy_plate: alloy_plate as u64,
-                hardware_part: hardware_part as u64,
-                active_mounted_logistics_drone_units: mounted_drones,
-                settled_checkpoint_electricity: settled_electricity as u64,
-            },
-            upstream_commercial_supplier_id,
-        };
+        let mut legs: Vec<(&str, CheckpointSupplyPayloadV1)> = Vec::new();
+        if alloy_plate > 0 {
+            legs.push((
+                "alloy",
+                CheckpointSupplyPayloadV1::SettledMaterialArrival {
+                    material_kind: "alloy_plate".to_string(),
+                    amount: alloy_plate as u64,
+                    destination_checkpoint_id: checkpoint_site_id.to_string(),
+                    in_transit_unarrived: false,
+                    remote_undelivered_stock: false,
+                },
+            ));
+        }
+        if hardware_part > 0 {
+            legs.push((
+                "parts",
+                CheckpointSupplyPayloadV1::SettledMaterialArrival {
+                    material_kind: "hardware_part".to_string(),
+                    amount: hardware_part as u64,
+                    destination_checkpoint_id: checkpoint_site_id.to_string(),
+                    in_transit_unarrived: false,
+                    remote_undelivered_stock: false,
+                },
+            ));
+        }
+        if mounted_drones > 0 {
+            legs.push((
+                "drone",
+                CheckpointSupplyPayloadV1::MountedLogisticsDroneCapacity {
+                    slot_id: format!("mounted:{delivering_agent_id}"),
+                    host_checkpoint_id: checkpoint_site_id.to_string(),
+                    active_mounted: true,
+                    service_units: mounted_drones,
+                },
+            ));
+        }
+        if settled_electricity > 0 {
+            legs.push((
+                "elec",
+                CheckpointSupplyPayloadV1::SettledCheckpointElectricity {
+                    destination_checkpoint_id: checkpoint_site_id.to_string(),
+                    electricity_units: settled_electricity as u64,
+                    settled: true,
+                },
+            ));
+        }
+        if legs.is_empty() {
+            legs.push((
+                "zero",
+                CheckpointSupplyPayloadV1::NominalMemberOrRemoteStock {
+                    nominal_member_count: 0,
+                    remote_stock_units: 0,
+                },
+            ));
+        }
+        let multi = legs.len() > 1;
+        let evidences: Vec<CheckpointSupplyDeliveryEvidenceV1> = legs
+            .into_iter()
+            .map(|(tag, payload)| CheckpointSupplyDeliveryEvidenceV1 {
+                delivery_receipt_id: if multi {
+                    format!("{delivery_receipt_id}:{tag}")
+                } else {
+                    delivery_receipt_id.to_string()
+                },
+                world_branch_id: instance.world_branch_id.clone(),
+                delivering_participant_id: delivering_agent_id.to_string(),
+                side,
+                payload,
+                upstream_commercial_supplier_id: upstream_commercial_supplier_id.clone(),
+            })
+            .collect();
 
-        let digest = evidence.canonical_delivery_digest(checkpoint_site_id);
+        let digest = evidences[0].canonical_delivery_digest(checkpoint_site_id);
         let already_consumed = instance
             .consumed_delivery_digests
             .contains(&pack_delivery_digest_words(&digest));
@@ -630,11 +664,19 @@ impl World {
             }
         }
 
-        let (outcome, encoded) = candidate.ingest_checkpoint_supply_delivery(
-            conflict_id,
-            checkpoint_site_id,
-            &evidence,
-        )?;
+        let mut last_outcome =
+            oasis7_world_state::CheckpointSupplyIngestOutcomeV1::ZeroEligiblePhysicalUnits;
+        let mut encoded = Vec::new();
+        for ev_item in &evidences {
+            let (out, bytes) = candidate.ingest_checkpoint_supply_delivery(
+                conflict_id,
+                checkpoint_site_id,
+                ev_item,
+            )?;
+            last_outcome = out;
+            encoded = bytes;
+        }
+        let outcome = last_outcome;
         for ev in debit_events {
             self.append_event(WorldEventBody::Domain(ev), None)?;
         }

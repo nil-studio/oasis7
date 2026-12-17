@@ -124,6 +124,8 @@ impl World {
                 self.apply_gameplay_directive(directive, &mut emitted)?;
             }
         }
+        self.process_spatial_beacon_tick_lifecycle(&mut emitted)?;
+        let _ = self.try_conclude_due_governed_conflict_wars(&mut emitted)?;
 
         Ok(emitted)
     }

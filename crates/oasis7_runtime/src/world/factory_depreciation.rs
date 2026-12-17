@@ -29,6 +29,22 @@ pub(in crate::world) fn for_factory(
     for_factory_with_durability(factory, factory.durability_ppm, now, active_jobs)
 }
 
+pub(in crate::world) fn for_factory_in_state<'a>(
+    state: &crate::WorldState,
+    factory: &'a FactoryState,
+    now: WorldTime,
+    active_jobs: impl FnOnce() -> i64,
+) -> Option<FactoryDepreciation<'a>> {
+    let mut meter = HotFactoryDepreciationMeter {
+        active_jobs: Some(active_jobs),
+        site_wear_bps: state.site_ambient_wear_factor_bps(&factory.site_id, now),
+    };
+    match for_factory_with_metered_durability(factory, factory.durability_ppm, now, &mut meter) {
+        Ok(value) => value,
+        Err(never) => match never {},
+    }
+}
+
 /// Evaluate the same reducer against the explicit latest durability scalar.
 /// The ordinary Hot wrapper above supplies the original Factory field; paid
 /// field-family consumers may supply their borrowed overlay value.
@@ -40,6 +56,7 @@ pub(in crate::world) fn for_factory_with_durability(
 ) -> Option<FactoryDepreciation<'_>> {
     let mut meter = HotFactoryDepreciationMeter {
         active_jobs: Some(active_jobs),
+        site_wear_bps: 10_000,
     };
     match for_factory_with_metered_durability(factory, current_durability_ppm, now, &mut meter) {
         Ok(value) => value,
@@ -55,10 +72,15 @@ pub(in crate::world) trait FactoryDepreciationMeter {
 
     fn work(&mut self, visits: u64, bytes: u64) -> Result<(), Self::Error>;
     fn active_jobs(&mut self, factory_id: &str) -> Result<i64, Self::Error>;
+    fn site_wear_bps(&mut self, site_id: &str, now: WorldTime) -> Result<u32, Self::Error> {
+        let _ = (site_id, now);
+        Ok(10_000)
+    }
 }
 
 struct HotFactoryDepreciationMeter<F> {
     active_jobs: Option<F>,
+    site_wear_bps: u32,
 }
 
 impl<F: FnOnce() -> i64> FactoryDepreciationMeter for HotFactoryDepreciationMeter<F> {
@@ -74,6 +96,10 @@ impl<F: FnOnce() -> i64> FactoryDepreciationMeter for HotFactoryDepreciationMete
             .take()
             .expect("eligible factory reads active jobs once");
         Ok(lookup())
+    }
+
+    fn site_wear_bps(&mut self, _site_id: &str, _now: WorldTime) -> Result<u32, Self::Error> {
+        Ok(self.site_wear_bps)
     }
 }
 
@@ -133,6 +159,17 @@ pub(in crate::world) fn for_factory_with_metered_durability<
     if decay <= 0 {
         return Ok(None);
     }
+    let wear_bps = meter.site_wear_bps(&factory.site_id, now)?;
+    let decay = if wear_bps == 10_000 {
+        decay
+    } else {
+        meter.work(1, 0)?;
+        (((decay as i128)
+            .saturating_mul(wear_bps as i128)
+            .saturating_add(9_999))
+            / 10_000)
+            .clamp(decay as i128, FACTORY_DURABILITY_PPM_BASE as i128) as i64
+    };
     meter.work(1, 0)?;
     let durability_ppm = current
         .saturating_sub(decay)
