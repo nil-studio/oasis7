@@ -278,15 +278,25 @@ fn runtime_prompt_control_keeps_the_canonical_primary_intent_truth() {
         &public_key,
         &private_key,
     );
-    server
+    let chat_receipt = server
         .handle_agent_chat(chat)
         .expect("current signed chat intent");
+    let chat_intent_id = chat_receipt
+        .intent_id
+        .as_deref()
+        .expect("native chat intent");
     let chat_handoff = primary_intent(&mut server);
+    assert_eq!(
+        chat_handoff
+            .pointer("/primary_intent/intent_id")
+            .and_then(serde_json::Value::as_str),
+        Some(chat_intent_id),
+    );
     assert_eq!(
         chat_handoff
             .pointer("/primary_intent/message")
             .and_then(serde_json::Value::as_str),
-        Some(chat_goal)
+        Some("Agent guidance accepted; the Agent will evaluate its next world action."),
     );
 
     let sidecar_intent = server.llm_sidecar.primary_intents[&agent_id].clone();
