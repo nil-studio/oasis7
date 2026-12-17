@@ -1946,6 +1946,16 @@ def build_live_plan_request_toml(
         if "packaging_contracts" in groups and "macos_package_contract" not in groups:
             groups.append("macos_package_contract")
         rule_pkgs = [str(p) for p in (rule.get("packages") or ()) if isinstance(p, str)]
+        if rule.get("reason") == "independent_bin_runtime_callers":
+            # These external callers can exercise the full ordinary runtime
+            # inventory even when the diff names no owning Cargo package.
+            # Keep the trusted inventories on the targeted route so mixed
+            # changes cannot narrow coverage to the changed Rust crate.
+            rule_pkgs = sorted({
+                *rule_pkgs,
+                *scope_cfg["oasis7_required_packages"],
+                *scope_cfg["oasis7_required_wasm_packages"],
+            })
         if globs and (groups or rule_pkgs):
             lines.extend(
                 [

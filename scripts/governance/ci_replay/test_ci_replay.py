@@ -512,6 +512,58 @@ class RollingAndCompareRunnerTests(unittest.TestCase):
                         self.assertIn("Cargo.toml", triggers)
                         self.assertTrue(request["test_policy_changed"])
 
+    def test_independent_runtime_callers_keep_trusted_ordinary_inventory(self) -> None:
+        from ci_replay.live_shadow_plan import _resolve_frozen_binary
+
+        policy_ref = "HEAD"
+        scope = json.loads(subprocess.check_output(
+            ["git", "show", f"{policy_ref}:scripts/ci-required-scope.json"],
+            cwd=REPO_ROOT,
+        ))
+        native = set(scope["oasis7_required_packages"])
+        wasm = set(scope["oasis7_required_wasm_packages"])
+        caller = "scripts/hosted-account-staging-smoke.sh"
+        launcher = "crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher.rs"
+        host_fixtures = {
+            fixture
+            for package in native
+            for fixture in scope["package_capabilities"].get(package, {}).get("host_docker_wasm_fixtures", ())
+        }
+        self.assertTrue(host_fixtures)
+        assert self._SHARED_CACHE_TMP is not None
+        binary = _resolve_frozen_binary(REPO_ROOT, cache_root=Path(self._SHARED_CACHE_TMP.name))
+        flags = {"enable_rust_planner": True, "enable_inline_container_cache": True}
+        for changed, caller_changed in (
+            ([caller], True),
+            ([launcher, caller], True),
+            ([launcher], False),
+        ):
+            with self.subTest(paths=changed), tempfile.TemporaryDirectory() as tmp:
+                request = Path(tmp) / "plan_request.toml"
+                request.write_text(build_live_plan_request_toml(
+                    REPO_ROOT, policy_ref=policy_ref, changed_files=changed, flags=flags,
+                ), encoding="utf-8")
+                run = subprocess.run(
+                    [str(binary), "plan", "--input", str(request), "--json"],
+                    check=True, capture_output=True, text=True, timeout=60,
+                )
+                plan = json.loads(run.stdout)
+                self.assertEqual(plan["status"], "ok")
+                self.assertEqual(plan["scope"], "targeted")
+                selected = set(plan["selected_packages"])
+                if caller_changed:
+                    self.assertTrue(native <= selected, native - selected)
+                    self.assertTrue(wasm <= set(plan["required_wasm_packages"]))
+                    self.assertTrue(host_fixtures <= set(plan["required_host_docker_wasm_fixtures"]))
+                    self.assertTrue(plan["host_docker_partitions"])
+                    self.assertTrue(plan["host_docker_targets"])
+                    self.assertIn("operational_contracts", plan["groups"])
+                else:
+                    self.assertIn("oasis7_launcher_backend", selected)
+                    self.assertFalse(native <= selected)
+                    self.assertFalse(plan["host_docker_targets"])
+                    self.assertFalse(plan["required_wasm_packages"])
+
     @classmethod
     def setUpClass(cls) -> None:
         cls._SHARED_CACHE_TMP = tempfile.TemporaryDirectory(prefix="oasis7-ci-shared-replay-cache-")
