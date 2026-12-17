@@ -1,4 +1,4 @@
-//! Dark #8337. Direct Scheduler and Delegation originals only. No Runtime JSON conversion,
+//! Dark #8337. Direct Scheduler, Cognition and Delegation originals only. No Runtime JSON conversion,
 //! queue permit, service authorization or execution decision.
 use super::super::{DecodeError, MemoryReservation};
 use super::{
@@ -72,6 +72,9 @@ impl NodeRuntime {
             // bind the world inside the signed bytes before retaining them.
             let signed_world = match &request.signed_payload {
                 WorldServicePayloadV1::Scheduler(s) => &s.request.captured_base_binding.world_id,
+                WorldServicePayloadV1::Cognition(s) => {
+                    &s.request.request.captured_base_binding.world_id
+                }
                 WorldServicePayloadV1::Delegation(s) => &s.request.world_id,
                 _ => return Err(Error::Unsupported),
             };
@@ -389,5 +392,200 @@ mod tests {
         ));
         drop(invalid);
         assert_eq!(pool.used(), baseline);
+    }
+
+    fn cognition() -> SubmitIntentRequest<WorldServicePayloadV1> {
+        use oasis7_agent_api::{
+            world_action::Action,
+            world_cognition::{
+                RuntimeCognitionBaseBindingV1, RuntimeCognitionCommitRequestV1,
+                RuntimeCognitionResponseArtifactV1,
+            },
+        };
+        use oasis7_client_api::{
+            legacy_world_service::derive_correlation, world_service::sign_read_request,
+            world_service_wire::CognitionIntentV1,
+        };
+        let key = "07".repeat(32);
+        let digest = |b: &str| format!("blake3:{}", b.repeat(64));
+        let base = RuntimeCognitionBaseBindingV1 {
+            world_id: "world".into(),
+            branch_id: "main".into(),
+            finality_epoch: 1,
+            finality_block_hash: None,
+            finality_status: "pending".into(),
+            base_tick: 1,
+            base_world_hash: digest("a"),
+            reorg_epoch: 0,
+            runtime_manifest_hash: digest("b"),
+        };
+        let request = RuntimeCognitionCommitRequestV1 {
+            agent_id: "agent-a".into(),
+            agent_session_id: "node-session".into(),
+            agent_turn_id: "node-turn".into(),
+            decision_request_id: "node-decision".into(),
+            retry_seq: 1,
+            transport_attempt: 1,
+            request_digest: digest("1"),
+            observation_digest: digest("2"),
+            context_digest: digest("3"),
+            capability_snapshot_hash: digest("4"),
+            authority_context_hash: digest("5"),
+            captured_base_binding: base,
+        };
+        let mut artifact = RuntimeCognitionResponseArtifactV1 {
+            schema_version: 1,
+            context_discriminator: RuntimeCognitionResponseArtifactV1::CONTEXT_DISCRIMINATOR.into(),
+            context_version: 1,
+            agent_session_id: request.agent_session_id.clone(),
+            agent_turn_id: request.agent_turn_id.clone(),
+            decision_request_id: request.decision_request_id.clone(),
+            retry_seq: 1,
+            transport_attempt: 1,
+            request_digest: request.request_digest.clone(),
+            response_digest: digest("6"),
+            artifact_digest: String::new(),
+        };
+        artifact.refresh_artifact_digest();
+        let signed = sign_read_request(
+            "cognition",
+            CognitionIntentV1 {
+                request,
+                action: Action::MoveAgent {
+                    agent_id: "agent-a".into(),
+                    to: oasis7_agent_api::world_action::GeoPos::new(10, 0, 0),
+                },
+                response_artifact: artifact,
+                delegation_generation: 0,
+                causal_proposal: None,
+                task_fence: None,
+            },
+            &key,
+        )
+        .unwrap();
+
+        let signed_payload = WorldServicePayloadV1::Cognition(signed);
+        let correlation = derive_correlation(
+            WorldIdentity {
+                world_id: "world".into(),
+                genesis_digest: "genesis".into(),
+            },
+            &signed_payload,
+        )
+        .unwrap();
+        SubmitIntentRequest {
+            contract_version: 1,
+            deadline_unix_ms: None,
+            correlation,
+            signed_payload,
+        }
+    }
+
+    #[test]
+    fn cognition_binds_world_signature_and_response_before_retention() {
+        let pool = MemoryBudget::new(32 << 20, 0).unwrap();
+        let node = runtime(&pool, "world");
+        let other = runtime(&pool, "other");
+        let baseline = pool.used();
+        let mut work = allowance();
+        let mut foreign = cognition();
+        foreign.correlation.key.world.world_id = "other".into();
+        let raw = original(&pool, foreign);
+        assert!(matches!(
+            other.prepare_paid_signed_agent_original_v1(7, &raw, "genesis", &mut work, &mut || {
+                false
+            }),
+            Err(SignedAgentRefusal::Correlation)
+        ));
+        drop(raw);
+        assert_eq!(pool.used(), baseline);
+        for resign in [false, true] {
+            let mut request = cognition();
+            let WorldServicePayloadV1::Cognition(signed) = &mut request.signed_payload else {
+                panic!("expected cognition")
+            };
+            signed.request.response_artifact.agent_turn_id.push('x');
+            if resign {
+                // Valid signature and artifact digest, but mismatched request binding.
+                signed.request.response_artifact.refresh_artifact_digest();
+                *signed = oasis7_client_api::world_service::sign_read_request(
+                    "cognition",
+                    signed.request.clone(),
+                    &"07".repeat(32),
+                )
+                .unwrap();
+            }
+            let raw = original(&pool, request);
+            assert!(matches!(
+                node.prepare_paid_signed_agent_original_v1(
+                    7,
+                    &raw,
+                    "genesis",
+                    &mut work,
+                    &mut || false
+                ),
+                Err(SignedAgentRefusal::Authority(
+                    ServiceAuthorityWorkErrorV1::Protocol(_)
+                ))
+            ));
+            drop(raw);
+            assert_eq!(pool.used(), baseline);
+        }
+    }
+
+    #[test]
+    fn cognition_pending_capacity_returns_original_for_retry_after_scheduler_drains() {
+        let pool = MemoryBudget::new(32 << 20, 0).unwrap();
+        let node = runtime(&pool, "world");
+        let baseline = pool.used();
+        let mut work = allowance();
+        let mut pending = PaidPendingOwnerV1::new(&pool, 1, 16 << 20).unwrap();
+        let scheduler = original(&pool, requests().remove(0));
+        let mut first = Some(
+            node.prepare_paid_signed_agent_original_v1(
+                1,
+                &scheduler,
+                "genesis",
+                &mut work,
+                &mut || false,
+            )
+            .unwrap(),
+        );
+        assert!(
+            pending
+                .admit_bft(&mut first, &mut work, &mut || false)
+                .unwrap()
+        );
+        drop(scheduler);
+        let raw = original(&pool, cognition());
+        let mut next = Some(
+            node.prepare_paid_signed_agent_original_v1(2, &raw, "genesis", &mut work, &mut || {
+                false
+            })
+            .unwrap(),
+        );
+        let held = pool.used();
+        assert!(matches!(
+            pending.admit_bft(&mut next, &mut work, &mut || false),
+            Err(WorkError::ResourceLimited(_))
+        ));
+        assert_eq!(pool.used(), held);
+        assert_eq!(
+            next.as_ref().unwrap().payload_cbor.as_slice(),
+            raw.as_slice()
+        );
+        assert_eq!(pending.pop().unwrap().action_id, 1);
+        assert!(
+            pending
+                .admit_bft(&mut next, &mut work, &mut || false)
+                .unwrap()
+        );
+        assert!(next.is_none());
+        let entry = pending.pop().unwrap();
+        assert_eq!(entry.payload_cbor.as_slice(), raw.as_slice());
+        entry.validate().unwrap();
+        drop((entry, pending, raw));
+        assert_eq!(pool.used(), baseline);
+        assert!(node.pending_consensus_actions.lock().unwrap().is_empty());
     }
 }
