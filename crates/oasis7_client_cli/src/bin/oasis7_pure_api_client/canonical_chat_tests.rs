@@ -51,13 +51,25 @@ fn owner_context_and_response_reject_foreign_stale_and_changed_authority() {
     let hello = json!({"world_id":"canonical-cli-fixture"});
     validate_context(&context, &input, &key, 0, &hello).unwrap();
     context.signing_domain = "foreign".into();
-    assert!(validate_context(&context, &input, &key, 0, &hello).is_err());
+    assert_eq!(
+        validate_context(&context, &input, &key, 0, &hello),
+        Err("owner signing context identity/domain mismatch".into())
+    );
     context.signing_domain = VIEW_PATH.into();
     context.signing_bytes_hex.push('0');
-    assert!(validate_context(&context, &input, &key, 0, &hello).is_err());
+    assert_eq!(
+        validate_context(&context, &input, &key, 0, &hello),
+        Err("owner signing context identity/domain mismatch".into())
+    );
     context.signing_bytes_hex.pop();
-    assert!(validate_context(&context, &input, &key, 1, &hello).is_err());
-    assert!(validate_context(&context, &input, "foreign", 0, &hello).is_err());
+    assert_eq!(
+        validate_context(&context, &input, &key, 1, &hello),
+        Err("owner signing context identity/domain mismatch".into())
+    );
+    assert_eq!(
+        validate_context(&context, &input, "foreign", 0, &hello),
+        Err("owner signing context identity/domain mismatch".into())
+    );
     let version = ProjectionVersion {
         commit,
         projection_revision: "fixture".into(),
@@ -66,19 +78,34 @@ fn owner_context_and_response_reject_foreign_stale_and_changed_authority() {
     validate_view(&context, &version, &view).unwrap();
     let mut stale = version.clone();
     stale.commit.position = 1;
-    assert!(validate_view(&context, &stale, &view).is_err());
+    assert_eq!(
+        validate_view(&context, &stale, &view),
+        Err("owner response commit/authority fence mismatch".into())
+    );
     let mut foreign = version.clone();
     foreign.commit.world.world_id = "foreign".into();
-    assert!(validate_view(&context, &foreign, &view).is_err());
+    assert_eq!(
+        validate_view(&context, &foreign, &view),
+        Err("owner response commit/authority fence mismatch".into())
+    );
     let mut wrong = view.clone();
     wrong.player_id = "foreign".into();
-    assert!(validate_view(&context, &version, &wrong).is_err());
+    assert_eq!(
+        validate_view(&context, &version, &wrong),
+        Err("owner response commit/authority fence mismatch".into())
+    );
     let mut wrong = view.clone();
     wrong.canonical_authority.agent_identity_generation += 1;
-    assert!(validate_view(&context, &version, &wrong).is_err());
+    assert_eq!(
+        validate_view(&context, &version, &wrong),
+        Err("owner response commit/authority fence mismatch".into())
+    );
     let mut wrong = view.clone();
     wrong.current_intent_id = Some("replacement".into());
-    assert!(validate_view(&context, &version, &wrong).is_err());
+    assert_eq!(
+        validate_view(&context, &version, &wrong),
+        Err("owner response commit/authority fence mismatch".into())
+    );
 }
 
 #[test]
@@ -188,22 +215,42 @@ fn pending_artifact_is_private_bounded_and_rejects_symlink_or_unknown_fields() {
     pending::load(&path).unwrap();
     let link = path.parent().unwrap().join("link");
     symlink(&path, &link).unwrap();
-    assert!(pending::load(&link).is_err());
+    let symlink_err = pending::load(&link).err().unwrap();
+    assert!(
+        symlink_err.to_ascii_lowercase().contains("symbolic link"),
+        "unexpected O_NOFOLLOW symlink error: {symlink_err}"
+    );
     std::fs::remove_file(link).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-    assert!(pending::load(&path).is_err());
+    assert_eq!(
+        pending::load(&path).err(),
+        Some("pending artifact must be an owned private bounded regular file".into())
+    );
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
     let mut raw: Value = serde_json::from_slice(&before).unwrap();
     raw["request"]["private_key_hex"] = json!("accidental secret");
     std::fs::write(&path, serde_json::to_vec(&raw).unwrap()).unwrap();
-    assert!(pending::load(&path).is_err());
+    assert_eq!(
+        pending::load(&path).err(),
+        Some("pending artifact contains unknown or noncanonical fields".into())
+    );
     std::fs::write(&path, b"\"ACCIDENTAL_PRIVATE_KEY_VALUE\"").unwrap();
     let error = pending::load(&path).err().unwrap();
+    assert_eq!(
+        error,
+        "invalid pending artifact schema; expected saved canonical request"
+    );
     assert!(!error.contains("ACCIDENTAL_PRIVATE_KEY_VALUE"));
     std::fs::write(&path, b"{} {}").unwrap();
-    assert!(pending::load(&path).is_err());
+    assert_eq!(
+        pending::load(&path).err(),
+        Some("invalid pending artifact JSON".into())
+    );
     std::fs::write(&path, vec![b' '; 1024 * 1024 + 1]).unwrap();
-    assert!(pending::load(&path).is_err());
+    assert_eq!(
+        pending::load(&path).err(),
+        Some("pending artifact must be an owned private bounded regular file".into())
+    );
     std::fs::write(&path, before).unwrap();
     pending::complete(&path).unwrap();
     std::fs::remove_dir_all(state).unwrap();
@@ -270,13 +317,20 @@ fn retry_rejects_changed_endpoint_or_foreign_world_before_transport() {
 #[test]
 fn canonical_owner_key_still_rejects_malformed_and_foreign_keys() {
     let private = hex::encode([73; 32]);
-    for key in [
-        "zz".to_string(),
-        "00".repeat(31),
-        "00".repeat(33),
-        hex::encode([74; 32]),
+    for (key, expected_reason) in [
+        ("zz".to_string(), "owner public key must be valid hex"),
+        ("00".repeat(31), "owner public key must be exactly 32 bytes"),
+        ("00".repeat(33), "owner public key must be exactly 32 bytes"),
+        (
+            hex::encode([74; 32]),
+            "owner public key does not match local private key",
+        ),
     ] {
-        assert!(owner_public_key(&private, Some(&key)).is_err());
+        assert_eq!(
+            owner_public_key(&private, Some(&key)),
+            Err(expected_reason.into()),
+            "key={key}"
+        );
     }
 }
 
@@ -314,15 +368,21 @@ fn durable_state_selection_and_private_root_fail_closed() {
         pending::state_base(None, Some(OsStr::new("/home/owner"))).unwrap(),
         std::path::PathBuf::from("/home/owner/.local/state")
     );
-    assert!(pending::state_base(None, None).is_err());
-    assert!(
+    assert_eq!(
+        pending::state_base(None, None),
+        Err("durable pending state requires absolute XDG_STATE_HOME or HOME".into())
+    );
+    assert_eq!(
         pending::state_base(
             Some(OsStr::new("relative")),
             Some(OsStr::new("/home/owner"))
-        )
-        .is_err()
+        ),
+        Err("XDG_STATE_HOME must be absolute for durable pending state".into())
     );
-    assert!(pending::state_base(None, Some(OsStr::new("relative"))).is_err());
+    assert_eq!(
+        pending::state_base(None, Some(OsStr::new("relative"))),
+        Err("HOME must be absolute for durable pending state".into())
+    );
     let state = private_state_dir();
     std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o755)).unwrap();
     let (_, private, world, _) = world_fixture();
@@ -350,20 +410,29 @@ fn durable_state_selection_and_private_root_fail_closed() {
             & 0o777,
         0o700
     );
+    let overwrite_err = pending::save_at(&chat, &world, "fixture", &state)
+        .expect_err("exclusive original path must not overwrite");
     assert!(
-        pending::save_at(&chat, &world, "fixture", &state).is_err(),
-        "exclusive original path must not overwrite"
+        overwrite_err.contains("create private pending directory:"),
+        "unexpected duplicate save_at error: {overwrite_err}"
     );
     pending::load(&path).unwrap();
     pending::complete(&path).unwrap();
     std::fs::set_permissions(state.join("oasis7"), std::fs::Permissions::from_mode(0o755)).unwrap();
-    assert!(
-        pending::save_at(&chat, &world, "fixture", &state).is_err(),
+    assert_eq!(
+        pending::save_at(&chat, &world, "fixture", &state),
+        Err(
+            "pending state requires owned safe directories; private application directories must be 0700"
+                .into()
+        ),
         "unsafe private app root must be rejected, not chmodded"
     );
     std::fs::remove_dir_all(state.join("oasis7")).unwrap();
     std::os::unix::fs::symlink("/tmp", state.join("oasis7")).unwrap();
-    assert!(pending::save_at(&chat, &world, "fixture", &state).is_err());
+    assert_eq!(
+        pending::save_at(&chat, &world, "fixture", &state),
+        Err("pending state ancestor must be a trusted non-symlink safe directory".into())
+    );
     std::fs::remove_dir_all(state).unwrap();
 }
 
@@ -409,12 +478,14 @@ fn durable_state_rejects_existing_ancestor_symlink_and_writable_parent() {
         pending::complete(path).unwrap();
     }
     std::fs::remove_dir_all(root).unwrap();
-    assert!(
-        linked.is_err(),
+    assert_eq!(
+        linked,
+        Err("pending state ancestor must be a trusted non-symlink safe directory".into()),
         "existing owned base must not bypass ancestor symlink rejection"
     );
-    assert!(
-        unsafe_parent.is_err(),
+    assert_eq!(
+        unsafe_parent,
+        Err("pending state ancestor must be a trusted non-symlink safe directory".into()),
         "existing owned base must not bypass writable ancestor rejection"
     );
 }
