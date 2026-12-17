@@ -334,89 +334,56 @@ fn pending_merge_conflict_rolls_back_map_and_reservation_atomically() {
 }
 
 #[test]
-fn incoming_reserved_validation_failure_releases_reserved_bytes() {
+fn incoming_reserved_validation_or_byte_budget_failure_releases_reserved_bytes() {
     const ACTION_BYTES: usize = 16;
-    let config = NodeConfig::new(
-        "node-validation-reservation-byte-budget",
-        "world-validation-reservation-byte-budget",
-        NodeRole::Observer,
-    )
-    .expect("config");
-    let mut malformed =
-        NodeConsensusAction::from_payload(1, config.player_id, vec![0x44; ACTION_BYTES])
-            .expect("action");
-    malformed.payload_hash = "tampered-payload-hash".to_string();
-    let mut pending = BTreeMap::new();
-    let queue_bytes = AtomicUsize::new(ACTION_BYTES);
-
-    let err = merge_pending_consensus_actions_with_budget(
-        &mut pending,
-        crate::consensus_support::QueuedMergeInput {
-            actions: vec![malformed],
-            index_fee: None,
-        },
-        8,
-        &queue_bytes,
-        ACTION_BYTES * 2,
-        true,
-        &oasis7_proto::memory_budget::MemoryBudget::new(1 << 20, 0).unwrap(),
-    )
-    .expect_err("malformed pre-reserved action must fail validation");
-    assert!(
-        err.to_string().contains("payload hash mismatch"),
-        "unexpected validation error: {err}"
-    );
-    assert_eq!(
-        queue_bytes.load(Ordering::Acquire),
-        0,
-        "validation failure must release incoming_already_reserved bytes"
-    );
-    assert!(
-        pending.is_empty(),
-        "invalid action must not enter pending map"
-    );
-}
-
-#[test]
-fn incoming_reserved_byte_budget_failure_releases_reserved_bytes() {
-    const ACTION_BYTES: usize = 16;
-    let config = NodeConfig::new(
-        "node-byte-budget-reservation-failure",
-        "world-byte-budget-reservation-failure",
-        NodeRole::Observer,
-    )
-    .expect("config");
-    let action = NodeConsensusAction::from_payload(1, config.player_id, vec![0x55; ACTION_BYTES])
-        .expect("action");
-    let mut pending = BTreeMap::new();
-    let queue_bytes = AtomicUsize::new(ACTION_BYTES);
-
-    let err = merge_pending_consensus_actions_with_budget(
-        &mut pending,
-        crate::consensus_support::QueuedMergeInput {
-            actions: vec![action],
-            index_fee: None,
-        },
-        8,
-        &queue_bytes,
-        ACTION_BYTES / 2,
-        true,
-        &oasis7_proto::memory_budget::MemoryBudget::new(1 << 20, 0).unwrap(),
-    )
-    .expect_err("invalid pre-reserved byte budget must fail closed");
-    assert!(
-        err.to_string().contains("reservation invalid"),
-        "unexpected reservation error: {err}"
-    );
-    assert_eq!(
-        queue_bytes.load(Ordering::Acquire),
-        0,
-        "byte-budget failure must release incoming_already_reserved bytes"
-    );
-    assert!(
-        pending.is_empty(),
-        "failed reservation must not mutate pending map"
-    );
+    for (label, tamper_hash, max_bytes, expected_err) in [
+        (
+            "validation-reservation-byte-budget",
+            true,
+            ACTION_BYTES * 2,
+            "payload hash mismatch",
+        ),
+        (
+            "byte-budget-reservation-failure",
+            false,
+            ACTION_BYTES / 2,
+            "reservation invalid",
+        ),
+    ] {
+        let config = NodeConfig::new(
+            format!("node-{label}"),
+            format!("world-{label}"),
+            NodeRole::Observer,
+        )
+        .expect("config");
+        let mut action =
+            NodeConsensusAction::from_payload(1, config.player_id, vec![0x44; ACTION_BYTES])
+                .expect("action");
+        if tamper_hash {
+            action.payload_hash = "tampered-payload-hash".to_string();
+        }
+        let mut pending = BTreeMap::new();
+        let queue_bytes = AtomicUsize::new(ACTION_BYTES);
+        let err = merge_pending_consensus_actions_with_budget(
+            &mut pending,
+            crate::consensus_support::QueuedMergeInput {
+                actions: vec![action],
+                index_fee: None,
+            },
+            8,
+            &queue_bytes,
+            max_bytes,
+            true,
+            &oasis7_proto::memory_budget::MemoryBudget::new(1 << 20, 0).unwrap(),
+        )
+        .expect_err("pre-reserved failure must fail closed");
+        assert!(
+            err.to_string().contains(expected_err),
+            "unexpected error for {label}: {err}"
+        );
+        assert_eq!(queue_bytes.load(Ordering::Acquire), 0);
+        assert!(pending.is_empty());
+    }
 }
 
 fn proposal_budget_config(world_id: &str, queue_bytes: usize) -> NodeConfig {

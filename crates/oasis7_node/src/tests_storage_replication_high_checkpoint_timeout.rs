@@ -649,83 +649,61 @@ fn high_checkpoint_rate_limited_provider_falls_through_to_next_advertised_provid
 }
 
 #[test]
-fn high_checkpoint_stale_dht_provider_falls_through_to_connected_complete_peer() {
+fn high_checkpoint_stale_or_rate_limited_dht_provider_falls_through_to_connected_complete_peer() {
     let _nonce_lock =
         super::storage_replication_first_ready_checkpoint_tests::lock_checkpoint_probe_nonce();
-    let world_id = "world-gap-sync-stale-dht-provider-failover";
-    let mut fixture = provider_rate_limit_checkpoint_fixture(world_id, 249, 250);
-    fixture.dht.set_providers(&["provider-a"]);
-    fixture.network.set_not_found_providers(&["provider-a"]);
-    fixture.network.set_connected_peers(&["provider-b"]);
-    let mut install_hook = CheckpointInstallingExecutionHook {
-        installed: Vec::new(),
-    };
+    for (world_id, seed_a, seed_b, rate_limited) in [
+        (
+            "world-gap-sync-stale-dht-provider-failover",
+            249,
+            250,
+            false,
+        ),
+        (
+            "world-gap-sync-rate-limited-sole-dht-provider-failover",
+            250,
+            251,
+            true,
+        ),
+    ] {
+        let mut fixture = provider_rate_limit_checkpoint_fixture(world_id, seed_a, seed_b);
+        fixture.dht.set_providers(&["provider-a"]);
+        if rate_limited {
+            fixture.network.set_rate_limited_providers(&["provider-a"]);
+        } else {
+            fixture.network.set_not_found_providers(&["provider-a"]);
+        }
+        fixture.network.set_connected_peers(&["provider-b"]);
+        let mut install_hook = CheckpointInstallingExecutionHook {
+            installed: Vec::new(),
+        };
 
-    fixture
-        .engine
-        .sync_missing_replication_commits(
-            &fixture.endpoint,
-            "node-b",
-            world_id,
-            Some(&mut fixture.replication),
-            Some(&mut install_hook),
-        )
-        .expect("connected provider-b must complete the verified checkpoint closure after stale provider-a returns not-found");
-
-    assert_eq!(install_hook.installed, vec![fixture.checkpoint_height]);
-    assert!(
         fixture
-            .network
-            .provider_attempts()
-            .contains(&"provider-b".to_string()),
-        "routing must attempt connected provider-b after stale DHT provider-a: {:?}",
-        fixture.network.provider_attempts(),
-    );
-    assert_eq!(
-        fixture.engine.last_replication_gap_sync_blocked_height,
-        None
-    );
-    fixture.cleanup();
-}
+            .engine
+            .sync_missing_replication_commits(
+                &fixture.endpoint,
+                "node-b",
+                world_id,
+                Some(&mut fixture.replication),
+                Some(&mut install_hook),
+            )
+            .expect("connected provider-b must complete checkpoint closure");
 
-#[test]
-fn high_checkpoint_rate_limited_sole_dht_provider_falls_through_to_connected_complete_peer() {
-    let _nonce_lock =
-        super::storage_replication_first_ready_checkpoint_tests::lock_checkpoint_probe_nonce();
-    let world_id = "world-gap-sync-rate-limited-sole-dht-provider-failover";
-    let mut fixture = provider_rate_limit_checkpoint_fixture(world_id, 250, 251);
-    fixture.dht.set_providers(&["provider-a"]);
-    fixture.network.set_rate_limited_providers(&["provider-a"]);
-    fixture.network.set_connected_peers(&["provider-b"]);
-    let mut install_hook = CheckpointInstallingExecutionHook {
-        installed: Vec::new(),
-    };
-
-    fixture
-        .engine
-        .sync_missing_replication_commits(
-            &fixture.endpoint,
-            "node-b",
-            world_id,
-            Some(&mut fixture.replication),
-            Some(&mut install_hook),
-        )
-        .expect("connected provider-b must complete checkpoint closure after sole DHT provider-a is rate-limited");
-
-    assert!(
-        fixture
-            .network
-            .provider_attempts()
-            .contains(&"provider-b".to_string()),
-        "structured fetch-blob rate limit from sole advertised provider-a must not prevent connected provider-b fallback: {:?}",
-        fixture.network.provider_attempts(),
-    );
-    assert_eq!(install_hook.installed, vec![fixture.checkpoint_height]);
-    assert_eq!(
-        fixture.engine.last_replication_gap_sync_blocked_height, None,
-        "a healthy connected peer must avoid entering checkpoint rate-limit cooldown",
-    );
-    fixture.cleanup();
+        assert_eq!(install_hook.installed, vec![fixture.checkpoint_height]);
+        assert!(
+            fixture
+                .network
+                .provider_attempts()
+                .contains(&"provider-b".to_string()),
+            "routing must attempt connected provider-b: {:?}",
+            fixture.network.provider_attempts(),
+        );
+        assert_eq!(
+            fixture.engine.last_replication_gap_sync_blocked_height,
+            None
+        );
+        fixture.cleanup();
+    }
 }
 
 #[test]
