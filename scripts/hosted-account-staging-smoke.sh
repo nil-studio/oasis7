@@ -9,7 +9,9 @@ usage() {
   cat <<'USAGE'
 Usage: ./scripts/hosted-account-staging-smoke.sh [options]
 
-Run a repo-owned hosted account-continuity smoke against `oasis7_game_launcher`.
+Run a local-only legacy SMTP account-continuity diagnostic against
+`oasis7_game_launcher`, with the selected local or staging SMTP/store settings.
+Use hosted-passkey-world-runtime-smoke.mjs to verify the v2 account/runtime flow.
 
 This script does not provide a browser session public key or perform runtime
 session registration. It is not hosted-join readiness evidence.
@@ -34,7 +36,7 @@ Options:
   --otp-timeout <secs>           Wait timeout for OTP fetch command (default: 90)
   --startup-timeout <secs>       Wait timeout for launcher HTTP listener (default: 120)
   --out-dir <path>               Artifact root (default: output/playwright/hosted-account)
-  --viewer-host <host>           Viewer host bind (default: 127.0.0.1)
+  --viewer-host 127.0.0.1         Loopback-only viewer HTTP bind
   --viewer-port <port>           Viewer HTTP port (default: 6411)
   --web-bind <host:port>         Viewer WS bind (default: 127.0.0.1:6412)
   --live-bind <host:port>        Runtime live bind (default: 127.0.0.1:6413)
@@ -206,6 +208,14 @@ done
   echo "error: --mode must be local or staging" >&2
   exit 2
 }
+[[ "$viewer_host" == "127.0.0.1" ]] || {
+  echo "error: legacy SMTP diagnostic requires --viewer-host 127.0.0.1" >&2
+  exit 2
+}
+[[ "${OASIS7_HOSTED_IDENTITY_V2_ENABLED:-}" != "1" ]] || {
+  echo "error: use the v2 passkey/world-runtime smoke for an identity v2 deployment" >&2
+  exit 2
+}
 [[ "$otp_timeout_secs" =~ ^[0-9]+$ ]] && [[ "$otp_timeout_secs" -gt 0 ]] || {
   echo "error: --otp-timeout must be a positive integer" >&2
   exit 2
@@ -275,6 +285,7 @@ fi
 }
 
 launcher_pid=""
+smoke_header_file=""
 cleanup() {
   local exit_code=$?
   trap - EXIT INT TERM
@@ -282,9 +293,14 @@ cleanup() {
     kill "$launcher_pid" >/dev/null 2>&1 || true
     wait "$launcher_pid" >/dev/null 2>&1 || true
   fi
+  [[ -z "$smoke_header_file" ]] || rm -f -- "$smoke_header_file"
   exit "$exit_code"
 }
 trap cleanup EXIT INT TERM
+
+smoke_header_file="$(mktemp)"
+smoke_token="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+printf 'X-Oasis7-Legacy-Account-Smoke: %s\n' "$smoke_token" > "$smoke_header_file"
 
 start_launcher() {
   local log_path=$1
@@ -301,7 +317,7 @@ start_launcher() {
   if [[ "$store_backend" == "file" ]]; then
     env_cmd+=("OASIS7_HOSTED_ACCOUNT_STORE_PATH=$local_store_path")
   fi
-  "${env_cmd[@]}" \
+  OASIS7_HOSTED_LEGACY_ACCOUNT_SMOKE_TOKEN="$smoke_token" "${env_cmd[@]}" \
     "$launcher_bin" \
     --deployment-mode hosted_public_join \
     --viewer-static-dir "$viewer_static_dir" \
@@ -344,7 +360,7 @@ post_json() {
   local route=$1
   local payload=$2
   local out_path=$3
-  curl -fsS \
+  curl -fsS --noproxy '*' -H "@$smoke_header_file" \
     -H 'content-type: application/json' \
     -X POST \
     -d "$payload" \
@@ -355,7 +371,7 @@ post_query() {
   local route=$1
   local query=$2
   local out_path=$3
-  curl -fsS \
+  curl -fsS --noproxy '*' -H "@$smoke_header_file" \
     -X POST \
     "$http_base$route?$query" >"$out_path"
 }

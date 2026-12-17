@@ -140,7 +140,7 @@ pub(super) fn handle_http_connection(
     mut stream: TcpStream,
     root_dir: &Path,
     runtime_config: &StaticHttpRuntimeConfig,
-    allow_hosted_test_login: bool,
+    legacy_access: impl Into<super::legacy_account_smoke::LegacyAccountAccess>,
     default_viewer_player_id: Option<&str>,
     deployment_mode: DeploymentMode,
     hosted_session_issuer: &Arc<Mutex<HostedPlayerSessionIssuer>>,
@@ -183,71 +183,83 @@ pub(super) fn handle_http_connection(
         write_identity_response(&mut stream, &reply)?;
         return Ok(());
     }
+    let legacy_access = legacy_access.into();
+    let qa_route_allowed = legacy_access.qa_enabled
+        && super::legacy_account_smoke::is_loopback_qa_route(path_only)
+        && std::env::var(HOSTED_TEST_LOGIN_ENABLED_ENV).ok().as_deref() == Some("1")
+        && stream
+            .peer_addr()
+            .is_ok_and(|peer| super::legacy_account_smoke::qa_request(peer.ip(), request));
     {
         let mut identity = runtime_config
             .identity
             .lock()
             .map_err(|_| "identity lock poisoned")?;
-        if let Some(service) = identity.as_mut() {
-            if path_only.starts_with("/api/public/hosted-account/v2/") {
-                let payload = if method == "GET" {
-                    serde_json::json!({"cursor":parse_query_value(target,"cursor")})
-                } else {
-                    match identity_security::parse_identity_json(request_body.as_bytes()) {
-                        Ok(value) => value,
-                        Err(_) => {
-                            write_http_response(
-                                &mut stream,
-                                400,
-                                "application/json",
-                                b"{\"ok\":false,\"error_code\":\"invalid_request\"}",
-                                false,
-                            )
-                            .map_err(|_| "identity response failed")?;
-                            return Ok(());
-                        }
+        if let Some(service) = identity.as_mut()
+            && path_only.starts_with("/api/public/hosted-account/v2/")
+        {
+            let payload = if method == "GET" {
+                serde_json::json!({"cursor":parse_query_value(target,"cursor")})
+            } else {
+                match identity_security::parse_identity_json(request_body.as_bytes()) {
+                    Ok(value) => value,
+                    Err(_) => {
+                        write_http_response(
+                            &mut stream,
+                            400,
+                            "application/json",
+                            b"{\"ok\":false,\"error_code\":\"invalid_request\"}",
+                            false,
+                        )
+                        .map_err(|_| "identity response failed")?;
+                        return Ok(());
                     }
-                };
-                let peer = stream
-                    .peer_addr()
-                    .map(|a| a.ip())
-                    .map_err(|_| "identity peer unavailable")?;
-                let source = identity_source(peer, service.config.trusted_proxy_loopback, request)?;
-                let reply = service.handle(
-                    method,
-                    path_only,
-                    request,
-                    payload,
-                    &source,
-                    &mut *hosted_session_issuer
-                        .lock()
-                        .map_err(|_| "session issuer lock poisoned")?,
-                );
-                drop(identity);
-                if let Some(client) = &runtime_config.model_client {
-                    let _ = client.manager.revoke_invalid_sessions();
                 }
-                write_identity_response(&mut stream, &reply)?;
-                return Ok(());
+            };
+            let peer = stream
+                .peer_addr()
+                .map(|a| a.ip())
+                .map_err(|_| "identity peer unavailable")?;
+            let source = identity_source(peer, service.config.trusted_proxy_loopback, request)?;
+            let reply = service.handle(
+                method,
+                path_only,
+                request,
+                payload,
+                &source,
+                &mut *hosted_session_issuer
+                    .lock()
+                    .map_err(|_| "session issuer lock poisoned")?,
+            );
+            drop(identity);
+            if let Some(client) = &runtime_config.model_client {
+                let _ = client.manager.revoke_invalid_sessions();
             }
-            if path_only.starts_with("/api/public/hosted-account/")
-                || matches!(
-                    path_only,
-                    HOSTED_PLAYER_SESSION_REFRESH_ROUTE
-                        | HOSTED_PLAYER_SESSION_ISSUE_ROUTE
-                        | HOSTED_PLAYER_SESSION_RELEASE_ROUTE
-                )
-            {
-                write_http_response(
-                    &mut stream,
-                    401,
-                    "application/json",
-                    b"{\"ok\":false,\"error_code\":\"identity_v2_required\"}",
-                    false,
-                )
-                .map_err(|_| "identity response failed")?;
-                return Ok(());
-            }
+            write_identity_response(&mut stream, &reply)?;
+            return Ok(());
+        }
+        if deployment_mode == DeploymentMode::HostedPublicJoin
+            && super::legacy_account_smoke::is_account_route(path_only)
+            && (identity.is_some()
+                || path_only.starts_with("/api/public/hosted-account/v2/")
+                || (!qa_route_allowed
+                    && path_only != HOSTED_ACCOUNT_TEST_LOGIN_ROUTE
+                    && !(super::legacy_account_smoke::is_smoke_route(path_only)
+                        && legacy_access.smoke_token.as_ref().is_some_and(|token| {
+                            stream.peer_addr().is_ok_and(|peer| {
+                                super::legacy_account_smoke::authorize(token, peer.ip(), request)
+                            })
+                        }))))
+        {
+            write_http_response(
+                &mut stream,
+                401,
+                "application/json",
+                b"{\"ok\":false,\"error_code\":\"identity_v2_required\"}",
+                head_only,
+            )
+            .map_err(|_| "identity response failed")?;
+            return Ok(());
         }
     }
     let is_admission_route = path_only == HOSTED_PLAYER_SESSION_ADMISSION_ROUTE;
@@ -395,9 +407,7 @@ pub(super) fn handle_http_connection(
         return Ok(());
     }
     if is_test_login_route {
-        let enabled = deployment_mode == DeploymentMode::HostedPublicJoin
-            && allow_hosted_test_login
-            && std::env::var(HOSTED_TEST_LOGIN_ENABLED_ENV).ok().as_deref() == Some("1");
+        let enabled = deployment_mode == DeploymentMode::HostedPublicJoin && qa_route_allowed;
         if !enabled {
             write_http_response(&mut stream, 404, "text/plain", b"Not Found", head_only).map_err(
                 |err| format!("failed to write hosted test login disabled response: {err}"),
@@ -1113,6 +1123,7 @@ fn write_http_response_with_headers(
         200 => "OK",
         400 => "Bad Request",
         404 => "Not Found",
+        401 => "Unauthorized",
         405 => "Method Not Allowed",
         _ => "Internal Server Error",
     };

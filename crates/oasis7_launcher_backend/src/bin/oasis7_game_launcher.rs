@@ -36,6 +36,8 @@ mod hosted_model_client;
 mod hosted_player_session;
 #[path = "oasis7_game_launcher/hosted_strong_auth.rs"]
 mod hosted_strong_auth;
+#[path = "oasis7_game_launcher/legacy_account_smoke.rs"]
+mod legacy_account_smoke;
 #[path = "oasis7_game_launcher/local_stack.rs"]
 mod local_stack;
 #[path = "oasis7_game_launcher/managed_local_server.rs"]
@@ -452,7 +454,24 @@ fn start_static_http_server(
     )?);
     let listener = TcpListener::bind((host, port))
         .map_err(|err| format!("failed to bind static HTTP server at {host}:{port}: {err}"))?;
-    let allow_hosted_test_login = static_http::hosted_test_login_allowed_on_host(host);
+    let smoke_token = if deployment_mode == DeploymentMode::HostedPublicJoin
+        && runtime_config
+            .identity
+            .lock()
+            .map_err(|_| "identity lock poisoned")?
+            .is_none()
+    {
+        legacy_account_smoke::token_for_listener(&listener)?
+    } else {
+        None
+    };
+    let legacy_access = legacy_account_smoke::LegacyAccountAccess {
+        qa_enabled: static_http::hosted_test_login_allowed_on_host(host)
+            && listener
+                .local_addr()
+                .is_ok_and(|addr| addr.ip().is_loopback()),
+        smoke_token,
+    };
     listener
         .set_nonblocking(true)
         .map_err(|err| format!("failed to set static HTTP listener nonblocking: {err}"))?;
@@ -473,13 +492,11 @@ fn start_static_http_server(
         deployment_mode,
         hosted_session_ledger_path,
     )?));
-    let hosted_account_broker = Arc::new(Mutex::new(
-        if deployment_mode == DeploymentMode::HostedPublicJoin {
-            hosted_account_for_server(&runtime_config, &root_dir)?
-        } else {
-            HostedAccountIdentityBroker::disabled()
-        },
-    ));
+    let hosted_account_broker = Arc::new(Mutex::new(if legacy_access.smoke_token.is_some() {
+        hosted_account_for_server(&runtime_config, &root_dir)?
+    } else {
+        HostedAccountIdentityBroker::disabled()
+    }));
     let runtime_presence_join_handle = if deployment_mode == DeploymentMode::HostedPublicJoin {
         let stop_requested = Arc::clone(&stop_requested);
         let live_bind = Arc::clone(&live_bind);
@@ -506,7 +523,7 @@ fn start_static_http_server(
             default_viewer_player_id,
             hosted_session_issuer,
             hosted_account_broker,
-            allow_hosted_test_login,
+            legacy_access,
             stop_rx,
         ) {
             let _ = error_tx.send(err);
@@ -535,7 +552,7 @@ fn run_static_http_loop(
     default_viewer_player_id: Arc<Option<String>>,
     hosted_session_issuer: Arc<Mutex<HostedPlayerSessionIssuer>>,
     hosted_account_broker: Arc<Mutex<HostedAccountIdentityBroker>>,
-    allow_hosted_test_login: bool,
+    legacy_access: legacy_account_smoke::LegacyAccountAccess,
     stop_rx: Receiver<()>,
 ) -> Result<(), String> {
     let connection_budget = static_http::ConnectionBudget::new();
@@ -565,7 +582,7 @@ fn run_static_http_loop(
                         stream,
                         root_dir.as_path(),
                         &runtime_config,
-                        allow_hosted_test_login,
+                        legacy_access,
                         default_viewer_player_id.as_deref(),
                         deployment_mode,
                         &hosted_session_issuer,
