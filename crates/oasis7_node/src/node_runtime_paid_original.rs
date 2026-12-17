@@ -53,7 +53,7 @@ impl NodeRuntime {
         Ok(player)
     }
 
-    // Keep this private. Both callers have verified this exact immutable buffer
+    // Keep this private. All callers have verified this exact immutable buffer
     // in the same pool and dropped the transient typed owner before copying.
     fn retain_local_original(
         &self,
@@ -117,4 +117,4 @@ impl NodeRuntime {
 }
 
 #[path = "node_runtime_signed_agent_original.rs"]
-mod signed_agent;
+pub(super) mod signed_agent;

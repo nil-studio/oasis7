@@ -352,4 +352,53 @@ mod tests {
         drop(raw);
         assert_eq!(pool.used(), baseline);
     }
+
+    #[test]
+    fn local_cleanup_pending_rejects_foreign_pool_before_hook_and_rechecks_duplicate() {
+        use super::super::paid_pending_owner::{LocalOriginal, LocalRefusal, PaidPendingOwnerV1};
+        let calls = Arc::new(AtomicUsize::new(0));
+        let runtime =
+            NodeRuntime::new(NodeConfig::new("node", "world", NodeRole::Observer).unwrap())
+                .with_execution_hook(Hook(calls.clone(), true));
+        let pool = runtime.memory_budget.clone();
+        let input = original(&pool, false);
+        let mut work = allowance();
+        let foreign = MemoryBudget::new(16 << 20, 0).unwrap();
+        let mut wrong = PaidPendingOwnerV1::new(&foreign, 1, 16 << 20).unwrap();
+        assert!(matches!(
+            wrong.admit_local_original(
+                &runtime,
+                LocalOriginal::Cleanup,
+                7,
+                &input,
+                &mut work,
+                &mut || false
+            ),
+            Err(LocalRefusal::Pending(WorkError::Invalid(_)))
+        ));
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        let mut pending = PaidPendingOwnerV1::new(&pool, 1, 16 << 20).unwrap();
+        let baseline = pool.used();
+        for inserted in [true, false] {
+            assert_eq!(
+                pending
+                    .admit_local_original(
+                        &runtime,
+                        LocalOriginal::Cleanup,
+                        7,
+                        &input,
+                        &mut work,
+                        &mut || false
+                    )
+                    .unwrap(),
+                inserted
+            );
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        assert_eq!(
+            pending.pop().unwrap().payload_cbor.as_slice(),
+            input.as_slice()
+        );
+        assert_eq!(pool.used(), baseline);
+    }
 }
