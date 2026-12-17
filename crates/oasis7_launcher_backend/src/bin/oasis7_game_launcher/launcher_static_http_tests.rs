@@ -177,7 +177,7 @@ fn hosted_public_unauthenticated_get_cannot_issue_player_session() {
     stop_static_http_server(&mut server);
 
     assert!(
-        String::from_utf8_lossy(&response).starts_with("HTTP/1.1 405 Method Not Allowed"),
+        String::from_utf8_lossy(&response).starts_with("HTTP/1.1 401 Unauthorized"),
         "public unauthenticated GET issue route must not allocate a session"
     );
     let _ = fs::remove_dir_all(temp_dir);

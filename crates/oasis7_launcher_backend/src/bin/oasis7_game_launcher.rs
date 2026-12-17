@@ -400,13 +400,34 @@ fn spawn_viewer_profile(
     })
 }
 
+fn legacy_account_token_for_server(
+    config: &static_http::StaticHttpRuntimeConfig,
+    listener: &TcpListener,
+) -> Result<Option<blake3::Hash>, String> {
+    if config
+        .identity
+        .lock()
+        .map_err(|_| "identity lock poisoned")?
+        .is_some()
+    {
+        return Ok(None);
+    }
+    legacy_account_smoke::token_for_listener(listener)
+}
+
 #[cfg(test)]
 fn hosted_account_for_server(
-    _config: &static_http::StaticHttpRuntimeConfig,
+    config: &static_http::StaticHttpRuntimeConfig,
     root: &Path,
-    _listener: &TcpListener,
+    listener: &TcpListener,
 ) -> Result<HostedAccountIdentityBroker, String> {
-    HostedAccountIdentityBroker::with_store_path(root.join(".hosted-account-store-test.json"))
+    let Some(token) = legacy_account_token_for_server(config, listener)? else {
+        return Ok(HostedAccountIdentityBroker::disabled());
+    };
+    let mut broker =
+        HostedAccountIdentityBroker::with_store_path(root.join(".hosted-account-store-test.json"))?;
+    broker.smoke_token = Some(token);
+    Ok(broker)
 }
 
 #[cfg(not(test))]
@@ -415,15 +436,7 @@ fn hosted_account_for_server(
     _root: &Path,
     listener: &TcpListener,
 ) -> Result<HostedAccountIdentityBroker, String> {
-    if config
-        .identity
-        .lock()
-        .map_err(|_| "identity lock poisoned")?
-        .is_some()
-    {
-        return Ok(HostedAccountIdentityBroker::disabled());
-    }
-    match legacy_account_smoke::token_for_listener(listener)? {
+    match legacy_account_token_for_server(config, listener)? {
         Some(token) => HostedAccountIdentityBroker::from_env(token),
         None => Ok(HostedAccountIdentityBroker::disabled()),
     }

@@ -89,9 +89,7 @@ pub(super) struct HostedAccountLoginChallengeSnapshot {
 #[derive(Debug)]
 pub(super) struct HostedAccountIdentityBroker {
     store_backend: HostedAccountStoreBackend,
-    smoke_token: Option<blake3::Hash>,
-    #[cfg(test)]
-    legacy_route_fixture: bool,
+    pub(super) smoke_token: Option<blake3::Hash>,
     smtp_config: Option<HostedLoginSmtpConfig>,
     #[cfg(test)]
     test_log_delivery: bool,
@@ -167,7 +165,6 @@ impl HostedAccountIdentityBroker {
         Ok(Self {
             store_backend: HostedAccountStoreBackend::with_file_store_path(store_path)?,
             smoke_token: None,
-            legacy_route_fixture: true,
             smtp_config: None,
             test_log_delivery: true,
             next_challenge_sequence: 0,
@@ -181,8 +178,6 @@ impl HostedAccountIdentityBroker {
         Self {
             store_backend: HostedAccountStoreBackend::disabled(),
             smoke_token: None,
-            #[cfg(test)]
-            legacy_route_fixture: false,
             smtp_config: None,
             #[cfg(test)]
             test_log_delivery: true,
@@ -199,10 +194,6 @@ impl HostedAccountIdentityBroker {
         peer: std::net::IpAddr,
         request: &str,
     ) -> bool {
-        #[cfg(test)]
-        if self.legacy_route_fixture {
-            return true;
-        }
         super::legacy_account_smoke::is_smoke_route(path)
             && self
                 .smoke_token

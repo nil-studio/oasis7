@@ -10,7 +10,6 @@ use std::net::IpAddr;
 
 const TOKEN_HEADER: &str = "x-oasis7-legacy-account-smoke";
 
-#[cfg(not(test))]
 pub(super) fn token_for_listener(
     listener: &std::net::TcpListener,
 ) -> Result<Option<blake3::Hash>, String> {
@@ -169,28 +168,27 @@ mod tests {
             &request(&header)
         ));
     }
-}
 
-#[cfg(test)]
-#[test]
-fn existing_qa_session_path_requires_direct_same_origin_loopback() {
-    let local = "127.0.0.1".parse().unwrap();
-    let send = |extra: &str| format!("POST / HTTP/1.1\r\nHost: 127.0.0.1:6363\r\n{extra}\r\n");
-    assert!(qa_request(
-        local,
-        &send("Origin: http://127.0.0.1:6363\r\nSec-Fetch-Site: same-origin\r\n")
-    ));
-    assert!(qa_request(local, &send("")));
-    for forbidden in [
-        "X-Real-IP: 127.0.0.1",
-        "Origin: https://player.example",
-        "Sec-Fetch-Site: cross-site",
-        "Forwarded: for=127.0.0.1",
-    ] {
-        assert!(!qa_request(local, &send(&format!("{forbidden}\r\n"))));
+    #[test]
+    fn existing_qa_session_path_requires_direct_same_origin_loopback() {
+        let local = "127.0.0.1".parse().unwrap();
+        let send = |extra: &str| format!("POST / HTTP/1.1\r\nHost: 127.0.0.1:6363\r\n{extra}\r\n");
+        assert!(qa_request(
+            local,
+            &send("Origin: http://127.0.0.1:6363\r\nSec-Fetch-Site: same-origin\r\n")
+        ));
+        assert!(qa_request(local, &send("")));
+        for forbidden in [
+            "X-Real-IP: 127.0.0.1",
+            "Origin: https://player.example",
+            "Sec-Fetch-Site: cross-site",
+            "Forwarded: for=127.0.0.1",
+        ] {
+            assert!(!qa_request(local, &send(&format!("{forbidden}\r\n"))));
+        }
+        assert!(!qa_request(
+            local,
+            "GET / HTTP/1.1\r\nHost: player.example\r\n\r\n"
+        ));
     }
-    assert!(!qa_request(
-        local,
-        "GET / HTTP/1.1\r\nHost: player.example\r\n\r\n"
-    ));
 }
