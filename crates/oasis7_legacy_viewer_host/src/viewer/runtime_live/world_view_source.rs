@@ -239,6 +239,7 @@ pub(super) mod tests {
         mirror.time = 90;
         mirror.starter_oc_claims.clear();
         server.world = oasis7_runtime_host::world::new_with_state(mirror);
+        replace_session_view_from_provider_read(&mut server, "same-published-cut");
         let old_key = owner_test_key();
         let new_key = hex::encode([6; 32]);
         let expected = [
@@ -286,6 +287,10 @@ pub(super) mod tests {
         let new_key = hex::encode([6; 32]);
         for fault in [
             "missing",
+            "unpublished",
+            "unpublished-branch",
+            "unpublished-root",
+            "unpublished-continuation",
             "reader",
             "world",
             "genesis",
@@ -306,6 +311,10 @@ pub(super) mod tests {
             }
             match fault {
                 "missing" => server.verified_world_view = None,
+                "unpublished" => server.published_recovery_projection = None,
+                "unpublished-branch" | "unpublished-root" | "unpublished-continuation" => {
+                    replace_session_view_from_provider_read(&mut server, fault);
+                }
                 "reader" => {
                     server
                         .config
@@ -354,6 +363,56 @@ pub(super) mod tests {
                 );
             }
         }
+    }
+
+    fn replace_session_view_from_provider_read(server: &mut ViewerRuntimeLiveServer, fault: &str) {
+        let old = server.verified_world_view.as_ref().unwrap();
+        let config = server.config.world_service.as_ref().unwrap();
+        let mut version = old.version().clone();
+        let mut continuation = old.continuation().clone();
+        match fault {
+            "unpublished-branch" => version.commit.binding.branch_id = "other-branch".into(),
+            "unpublished-root" => version.commit.state_root_ref = "other-root".into(),
+            "unpublished-continuation" => continuation.sequence += 1,
+            "same-published-cut" => {}
+            _ => unreachable!(),
+        }
+        continuation.commit = version.commit.clone();
+        let response = ReadWorldViewResponse {
+            contract_version: WORLD_SERVICE_CONTRACT_VERSION,
+            formal_profile: None,
+            formal_proof: None,
+            execution_evidence_scope: None,
+            version,
+            logical_tick: old.logical_tick(),
+            continuation,
+            view: old.projection().clone(),
+        };
+        let request = ReadWorldViewRequest {
+            observation_nonce: None,
+            formal_anchor: None,
+            contract_version: WORLD_SERVICE_CONTRACT_VERSION,
+            world: config.expected_world.clone(),
+            scope_id: config.scope_id.clone(),
+            min_commit: None,
+            fixed_commit: None,
+            deadline_unix_ms: None,
+        };
+        server.verified_world_view = Some(authenticated_fixture_view(
+            response,
+            &request,
+            config,
+            ReadEvidencePolicy::Ordinary,
+        ));
+        assert_eq!(
+            server
+                .configured_verified_service_view()
+                .unwrap()
+                .version()
+                .commit
+                .position,
+            server.last_chain_committed_height
+        );
     }
 
     #[test]
@@ -620,7 +679,7 @@ pub(super) mod tests {
             },
             view: projection,
         };
-        server.verified_world_view = Some(authenticated_fixture_view(
+        server.install_published_recovery_view(authenticated_fixture_view(
             response,
             &request,
             &config,
@@ -693,6 +752,9 @@ pub(super) mod tests {
             "no-view",
             "reader",
             "stale-height",
+            "unpublished-branch",
+            "unpublished-root",
+            "unpublished-continuation",
             "diverged-snapshot",
             "diverged-non-spatial",
             "controlled",
@@ -710,6 +772,9 @@ pub(super) mod tests {
                         .read_private_key_hex = hex::encode([8; 32]);
                 }
                 "stale-height" => server.last_chain_committed_height = 40,
+                "unpublished-branch" | "unpublished-root" | "unpublished-continuation" => {
+                    replace_session_view_from_provider_read(&mut server, mode);
+                }
                 "diverged-snapshot" => {
                     let mut mirror = server.world.state().clone();
                     mirror.agents.get_mut("a").unwrap().state.pos.x_cm += 1;

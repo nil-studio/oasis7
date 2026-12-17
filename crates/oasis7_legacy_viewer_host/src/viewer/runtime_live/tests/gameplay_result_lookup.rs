@@ -99,21 +99,14 @@ fn fixture() -> (
         &hex::encode([9; 32]),
     )
     .unwrap();
-    server.verified_world_view = Some(
-        crate::world_service::client::RemoteWorldServiceClient::new(
-            server.config.world_service.as_ref().unwrap().clone(),
-        )
-        .unwrap()
-        .accept_view_response(signed_response, signed_request)
-        .unwrap(),
-    );
-    server.last_chain_committed_height = server
-        .verified_world_view
-        .as_ref()
-        .unwrap()
-        .version()
-        .commit
-        .position;
+    let view = crate::world_service::client::RemoteWorldServiceClient::new(
+        server.config.world_service.as_ref().unwrap().clone(),
+    )
+    .unwrap()
+    .accept_view_response(signed_response, signed_request)
+    .unwrap();
+    server.last_chain_committed_height = view.version().commit.position;
+    server.install_published_recovery_view(view);
     let mut session = RuntimeLiveSession::new_with_playing(false);
     session.negotiated_protocol.version = 2;
     session

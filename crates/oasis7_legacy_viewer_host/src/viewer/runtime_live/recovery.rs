@@ -67,8 +67,11 @@ impl ViewerRuntimeLiveServer {
     pub(super) fn published_verified_service_view(
         &self,
     ) -> Option<&crate::world_service::verified_view::VerifiedWorldView> {
-        self.configured_verified_service_view()
-            .filter(|view| view.version().commit.position == self.last_chain_committed_height)
+        let published = self.published_recovery_projection.as_ref()?;
+        self.configured_verified_service_view().filter(|view| {
+            view.version().commit.position == self.last_chain_committed_height
+                && published.matches(view)
+        })
     }
 
     pub(super) fn canonical_session_agent(&self, player: &str, key: &str) -> Option<String> {
