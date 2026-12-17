@@ -144,22 +144,29 @@ pub(in super::super) fn retain<'a>(
     let actions = &context.committed_actions;
     charge(work, cancelled, actions.len(), 0)?;
     let overflow = || Error::Input(DecodeError::Memory);
-    let reserve = |bytes| {
-        memory
-            .reserve(bytes, MemoryClass::Ordinary)
-            .map_err(|e| Error::Input(DecodeError::Pool(e)))
-    };
     let slots = actions
         .len()
         .checked_mul(std::mem::size_of::<ReservedValue<&Vec<u8>>>())
         .ok_or_else(overflow)?;
-    let backing = reserve(
-        actions
-            .capacity()
-            .checked_mul(std::mem::size_of::<NodeConsensusAction>())
-            .and_then(|n| n.checked_add(slots))
-            .ok_or_else(overflow)?,
-    )?;
+    // Admission is atomic across all borrowed originals. Read capacity
+    // metadata only until we know the entire commit fits. The decoder's
+    // per-root owned-byte ceiling remains independent of wire capacity.
+    let mut total = actions
+        .capacity()
+        .checked_mul(std::mem::size_of::<NodeConsensusAction>())
+        .and_then(|n| n.checked_add(slots))
+        .ok_or_else(overflow)?;
+    for action in actions {
+        charge(work, cancelled, 1, 0)?;
+        total = total
+            .checked_add(action.payload_cbor.capacity())
+            .and_then(|n| n.checked_add(action.submitter_player_id.capacity()))
+            .and_then(|n| n.checked_add(action.payload_hash.capacity()))
+            .ok_or_else(overflow)?;
+    }
+    let mut backing = memory
+        .reserve(total, MemoryClass::Ordinary)
+        .map_err(|e| Error::Input(DecodeError::Pool(e)))?;
     let mut views = Vec::new();
     views
         .try_reserve_exact(actions.len())
@@ -169,13 +176,9 @@ pub(in super::super) fn retain<'a>(
     }
     for action in actions {
         let bytes = &action.payload_cbor;
-        let fee = reserve(
-            bytes
-                .capacity()
-                .checked_add(action.submitter_player_id.capacity())
-                .and_then(|n| n.checked_add(action.payload_hash.capacity()))
-                .ok_or_else(overflow)?,
-        )?;
+        // The batch keeps both vectors and all string capacities. Each
+        // borrowed root carries its own share without a second pool debit.
+        let fee = backing.split(bytes.capacity()).map_err(|_| overflow())?;
         charge(
             work,
             cancelled,
