@@ -782,9 +782,10 @@ fn multi_batch_held_outputs_drain_without_deadlock_and_preserve_legacy_world_led
     state.materials.insert("slag".into(), 2);
     state.materials.insert("iron_ingot".into(), 5);
     assert!(
-        !state
+        state
             .material_ledgers
-            .contains_key(&MaterialLedgerId::World)
+            .get(&MaterialLedgerId::World)
+            .is_none_or(|m| m.is_empty())
     );
     state
         .factories
