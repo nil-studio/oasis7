@@ -1,4 +1,4 @@
-ci_version = "1.0.0"
+ci_version = "1.2.0"
 carrier_kind = "rust-cli-v1"
 
 [images]
@@ -24,13 +24,13 @@ default_runner = "ubuntu-24.04"
 candidate_cache_mode = "read-only"
 full_schedule_cron = "17,37,57 * * * *"
 rust_template_path = "ci/workflows/rust.yml.tmpl"
-rust_template_sha256 = "0afd588b7bb37db438f3028cb5ab1dd459b8ee04dc3b488adabd8789accbf125"
+rust_template_sha256 = "2a250f9066b689db9051a0b663d14ac9d6fc5135d876b69ab44eb4ab4ffc088b"
 rust_full_template_path = "ci/workflows/rust-full.yml.tmpl"
-rust_full_template_sha256 = "c49896e374e871db857099f09fc6db6cd2c126c8a00d44f09a452b16edd8c347"
+rust_full_template_sha256 = "7891b04eb76b7e016a0ff89faf206a8593e328a6daeb2112d1ba3a33f8cb5b71"
 
 [static_topology_projection.select]
 runner = "ubuntu-24.04"
-image_role = "ci_runtime"
+image_role = "ci_rust_build"
 timeout_pr_minutes = 5
 timeout_full_minutes = 5
 
@@ -104,3 +104,4 @@ enable_inline_container_cache = true
 enable_rust_planner = true
 enable_evidence_compile_dedup = true
 enable_tier2_dual_pool = true
+enable_rust_selection_output = true
