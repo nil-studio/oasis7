@@ -1164,7 +1164,7 @@ class Ownership(unittest.TestCase):
         for symbol in (
             'pub fn bootstrap_formal_release_runtime_world(',
             'pub fn bootstrap_runtime_world_with_chunk_runtime(',
-            'fn install_starter_factory_authorities(',
+            'fn install_starter_factory_authorities_with_ledger_mode(',
             'native_formal_release_bootstrap_installs_original_agent_and_resources',
         ):
             self.assertIn(symbol, source)
@@ -1174,7 +1174,7 @@ class Ownership(unittest.TestCase):
             legacy_source = legacy.read_text()
             self.assertIn('pub use oasis7_runtime_host::bootstrap::*;', legacy_source)
             self.assertNotIn('fn bootstrap_formal_release_runtime_world(', legacy_source)
-            self.assertNotIn('fn install_starter_factory_authorities(', legacy_source)
+            self.assertNotIn('fn install_starter_factory_authorities', legacy_source)
             sidecar_owners = [text for text in (legacy_source, source) if sidecar_fn in text]
             self.assertEqual(len(sidecar_owners), 1, 'sidecar bootstrap must have exactly one owner')
             self.assertIn('WorldKernel::load_from_dir(', sidecar_owners[0])

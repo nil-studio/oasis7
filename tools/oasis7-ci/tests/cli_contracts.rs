@@ -1,3 +1,4 @@
+mod arch_check_contracts;
 #[path = "arch_feature_policy_contracts.rs"]
 mod arch_feature_policy_contracts;
 #[path = "graph_reconcile_contracts.rs"]
