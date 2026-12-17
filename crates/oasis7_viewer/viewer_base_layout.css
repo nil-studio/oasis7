@@ -545,3 +545,30 @@
   color: rgba(156, 168, 154, 0.86);
   font-size: 11px;
 }
+
+.auth-gate__dialog .trial-mission {
+  display: grid;
+  gap: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.trial-mission p { margin: 0; }
+.trial-mission small { color: var(--muted); }
+.trial-mission button { min-height: 44px; white-space: normal; }
+.auth-gate__dialog button.trial-action {
+  color: #10221e;
+  background: #9fe1c5;
+  border-color: #9fe1c5;
+  font-weight: 700;
+}
+.auth-gate__dialog button.trial-action:hover { background: #c1f4da; }
+.trial-stock {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px;
+  border-block: 1px solid #5c766c;
+  font-variant-numeric: tabular-nums;
+}
+.trial-stock b { color: #9fe1c5; }
