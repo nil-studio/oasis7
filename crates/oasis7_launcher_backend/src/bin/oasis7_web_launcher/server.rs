@@ -655,11 +655,19 @@ mod tests {
                 .unwrap()
                 .node_operator
         );
+        assert!(super::parse_options(["--deployment-mode", "trusted_local_only"]).is_err());
         for bind in ["127.0.0.1:5411", "[::1]:5411"] {
             assert!(
-                super::parse_options(["--node-operator", "--listen-bind", bind])
-                    .unwrap()
-                    .node_operator
+                super::parse_options([
+                    "--node-operator",
+                    "--listen-bind",
+                    bind,
+                    "--deployment-mode",
+                    "trusted_local_only",
+                    "--chain-disable",
+                ])
+                .unwrap()
+                .node_operator
             );
         }
         for bind in [

@@ -682,7 +682,7 @@ fn print_help() {
 Options:\n\
   --listen-bind <host:port>       web console listen bind (default: {DEFAULT_LISTEN_BIND})\n\
   --node-operator                 enable node lifecycle on an explicit loopback bind\n\
-  --deployment-mode <mode>        hosted_public_join\n\
+  --deployment-mode <mode>        hosted_public_join; trusted_local_only requires --node-operator\n\
   --launcher-bin <path>           oasis7_game_launcher binary path\n\
   --chain-runtime-bin <path>      oasis7_chain_runtime binary path\n\
   --live-bind <host:port>         default --live-bind for oasis7_game_launcher\n\
@@ -905,10 +905,17 @@ where
     {
         return Err("--node-operator requires an explicit loopback IP --listen-bind".into());
     }
-    let deployment_mode = DeploymentMode::parse_user_facing(
-        options.initial_config.deployment_mode.as_str(),
-        "--deployment-mode",
-    )?;
+    let deployment_mode = if options.node_operator {
+        DeploymentMode::parse(
+            options.initial_config.deployment_mode.as_str(),
+            "--deployment-mode",
+        )?
+    } else {
+        DeploymentMode::parse_user_facing(
+            options.initial_config.deployment_mode.as_str(),
+            "--deployment-mode",
+        )?
+    };
     if !deployment_mode.allows_local_chain_runtime() {
         options.initial_config.chain_enabled = false;
     }
