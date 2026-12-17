@@ -71,6 +71,7 @@ class NativeArchitectureParityTests(unittest.TestCase):
             empty_home.mkdir(parents=True)
             (root / "crates/core_pkg/src").mkdir(parents=True)
             (root / "crates/app_pkg/src").mkdir(parents=True)
+            (root / "docs").mkdir(parents=True)
             (root / "scripts").mkdir(parents=True)
 
             (root / "Cargo.toml").write_text(
@@ -78,58 +79,88 @@ class NativeArchitectureParityTests(unittest.TestCase):
                 encoding="utf-8",
             )
             (root / "crates/core_pkg/Cargo.toml").write_text(
-                '[package]\nname = "core_pkg"\nversion = "0.1.0"\nedition = "2024"\n',
+                '[package]\nname = "core_pkg"\nversion = "0.1.0"\nedition = "2021"\n\n[features]\ndefault = []\n',
                 encoding="utf-8",
             )
             (root / "crates/core_pkg/src/lib.rs").write_text(
-                "pub fn seed_ok() -> u32 { 7 }\n",
+                "pub const SEED_ANCHOR: u32 = 7;\npub fn compute_fact() -> u32 { 42 }\n",
                 encoding="utf-8",
             )
             (root / "crates/app_pkg/Cargo.toml").write_text(
-                '[package]\nname = "app_pkg"\nversion = "0.1.0"\nedition = "2024"\n'
+                '[package]\nname = "app_pkg"\nversion = "0.1.0"\nedition = "2021"\n'
                 '[dependencies]\ncore_pkg = { path = "../core_pkg" }\n',
                 encoding="utf-8",
             )
             (root / "crates/app_pkg/src/lib.rs").write_text(
-                "pub fn run() -> u32 { core_pkg::seed_ok() }\n",
+                "pub fn run() -> u32 { core_pkg::compute_fact() }\n",
                 encoding="utf-8",
             )
-            (root / "Cargo.lock").write_text(
-                'version = 4\n\n[[package]]\nname = "app_pkg"\nversion = "0.1.0"\n'
-                'dependencies = [\n "core_pkg",\n]\n\n[[package]]\nname = "core_pkg"\nversion = "0.1.0"\n',
+            (root / "docs/arch.md").write_text(
+                "# Architecture Rules\n\n## Core Boundary\nCore never depends on App.\n",
                 encoding="utf-8",
             )
+            env = dict(os.environ, CARGO_HOME=str(empty_home))
+            subprocess.run(["cargo", "generate-lockfile", "--offline"], cwd=root, env=env, check=True)
+
             rules = {
                 "revision": 1,
                 "rules": [
                     {
                         "key": "core-never-depends-on-app",
-                        "roots": ["core_pkg"],
-                        "forbidden": ["app_pkg"],
-                        "kinds": ["normal", "build", "dev"],
+                        "upstream": "docs/arch.md#core-boundary",
+                        "roots": [{"name": "core_pkg", "source": None}],
+                        "forbidden": [{"name": "app_pkg", "source": None}],
+                        "allows": ["pure core domain"],
+                        "exceptions": [],
                         "declaration_kinds": ["normal", "build", "dev"],
+                        "kinds": ["normal", "build"],
+                        "empty_default": True,
+                        "forbidden_feature_tokens": ["banned_feat"],
+                        "required_profiles": ["core-prod"],
                         "profiles": [
-                            {"id": "core-host", "package": "core_pkg", "kind": "production", "default_features": True, "features": []}
+                            {
+                                "id": "core-prod",
+                                "target": "host",
+                                "mode": "production",
+                                "default_features": True,
+                                "features": [],
+                            }
                         ],
                     }
                 ],
-                "source_rules": [],
+                "source_rules": [
+                    {
+                        "key": "core-pure-facts",
+                        "level": "error",
+                        "owner": "arch",
+                        "upstream": "docs/arch.md#core-boundary",
+                        "file": "crates/core_pkg/src/lib.rs",
+                        "functions": ["compute_fact"],
+                        "forbidden_paths": [["std", "process", "id"]],
+                    }
+                ],
             }
             sup = {
                 "schema_version": 1,
-                "anchor_rules": [
+                "anchor_reference_rules": [
                     {
-                        "key": "core-seed-anchor",
+                        "key": "seed-anchor-wired",
                         "level": "error",
-                        "anchors": [{"file": "crates/core_pkg/src/lib.rs", "substrings": ["pub fn seed_ok()"]}],
+                        "upstream": "docs/arch.md#core-boundary",
+                        "restricted_identifiers": ["SEED_ANCHOR"],
+                        "allowed_references": [
+                            {
+                                "file": "crates/core_pkg/src/lib.rs",
+                                "function": None,
+                                "fragment": "pub const SEED_ANCHOR: u32 = 7;",
+                            }
+                        ],
                     }
                 ],
-                "third_party_feature_floor_rules": [],
+                "feature_unification_rules": [],
             }
-            rules_file = root / str(rules_file)
-            sup_file = root / str(sup_file)
-            rules_file.write_text(json.dumps(rules), encoding="utf-8")
-            sup_file.write_text(json.dumps(sup), encoding="utf-8")
+            (root / "scripts/rules.json").write_text(json.dumps(rules), encoding="utf-8")
+            (root / "scripts/sup.json").write_text(json.dumps(sup), encoding="utf-8")
             subprocess.run(["git", "init", "-q", str(root)], check=True)
             subprocess.run(["git", "-C", str(root), "add", "."], check=True)
             subprocess.run(
@@ -137,7 +168,6 @@ class NativeArchitectureParityTests(unittest.TestCase):
                 check=True,
             )
 
-            env = dict(os.environ, CARGO_HOME=str(empty_home))
             ok_proc = subprocess.run(
                 [
                     str(self.bin_path),
@@ -145,9 +175,9 @@ class NativeArchitectureParityTests(unittest.TestCase):
                     "--repo-root",
                     str(root),
                     "--architecture-rules",
-                    str(rules_file),
+                    "scripts/rules.json",
                     "--architecture-supplement",
-                    str(sup_file),
+                    "scripts/sup.json",
                     "--json",
                 ],
                 cwd=root,
@@ -162,16 +192,11 @@ class NativeArchitectureParityTests(unittest.TestCase):
 
             # Introducing reverse edge core_pkg -> app_pkg must fail closed with violation even offline
             (root / "crates/core_pkg/Cargo.toml").write_text(
-                '[package]\nname = "core_pkg"\nversion = "0.1.0"\nedition = "2024"\n'
+                '[package]\nname = "core_pkg"\nversion = "0.1.0"\nedition = "2021"\n\n[features]\ndefault = []\n'
                 '[dev-dependencies]\napp_pkg = { path = "../app_pkg" }\n',
                 encoding="utf-8",
             )
-            (root / "Cargo.lock").write_text(
-                'version = 4\n\n[[package]]\nname = "app_pkg"\nversion = "0.1.0"\n'
-                'dependencies = [\n "core_pkg",\n]\n\n[[package]]\nname = "core_pkg"\nversion = "0.1.0"\n'
-                'dependencies = [\n "app_pkg",\n]\n',
-                encoding="utf-8",
-            )
+            subprocess.run(["cargo", "generate-lockfile", "--offline"], cwd=root, env=env, check=True)
             bad_proc = subprocess.run(
                 [
                     str(self.bin_path),
@@ -179,9 +204,9 @@ class NativeArchitectureParityTests(unittest.TestCase):
                     "--repo-root",
                     str(root),
                     "--architecture-rules",
-                    str(rules_file),
+                    "scripts/rules.json",
                     "--architecture-supplement",
-                    str(sup_file),
+                    "scripts/sup.json",
                     "--graphs-only",
                     "--json",
                 ],
