@@ -21,6 +21,12 @@ pub use oasis7_agent_api::world_quote::{
     NativeBuiltinRecipeLiquidityQuote, NativeBuiltinRecipeQuote,
 };
 
+type ExtractedRecipePreview = (
+    Option<RejectReason>,
+    Option<BuiltinRecipeStartPreview>,
+    Option<i64>,
+);
+
 impl World {
     pub fn builtin_recipe_quote(
         &self,
@@ -290,14 +296,7 @@ impl World {
         recipe: &str,
         plan: &oasis7_wasm_abi::RecipeExecutionPlan,
         electricity_before: i64,
-    ) -> Result<
-        (
-            Option<RejectReason>,
-            Option<BuiltinRecipeStartPreview>,
-            Option<i64>,
-        ),
-        WorldError,
-    > {
+    ) -> Result<ExtractedRecipePreview, WorldError> {
         let action = Action::ScheduleRecipe {
             requester_agent_id: agent.into(),
             factory_id: factory.into(),
@@ -318,14 +317,7 @@ impl World {
     fn extract_recipe_preview_from_event_body(
         body: WorldEventBody,
         electricity_before: i64,
-    ) -> Result<
-        (
-            Option<RejectReason>,
-            Option<BuiltinRecipeStartPreview>,
-            Option<i64>,
-        ),
-        WorldError,
-    > {
+    ) -> Result<ExtractedRecipePreview, WorldError> {
         match body {
             WorldEventBody::Domain(DomainEvent::RecipeStarted {
                 consume_ledger,
