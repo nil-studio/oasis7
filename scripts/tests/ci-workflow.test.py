@@ -890,11 +890,21 @@ def full_regression_cache_token_steps(job):
         if 'GH_TOKEN:' not in step:
             continue
         if 'id: full-dependencies' in step:
-            # Pin the complete adjacent installer and writer from #9407, including the core-only token and save guard.
+            # Pin the complete adjacent installer and writer from #9407, including the core-only token and save guard,
+            # while binding the shared-key digest dynamically to the job's pinned ci-rust-full-regression container digest.
             installer = '      - name: Install Full dependency admission\n'
             assert not dependency and steps.count(installer) == 1
+            img_match = re.search(r'^      image: ghcr\.io/nil-studio/oasis7/ci-rust-full-regression@sha256:([0-9a-f]{64})$', header, re.M)
+            assert img_match is not None
+            expected_key_line = f'          shared-key: ci-rust-full-regression-{img_match.group(1)}-native-v1\n'
             block = steps[steps.index(installer):steps.index(step) + len(step)]
-            assert hashlib.sha256(block.encode()).hexdigest() == '8df12c28a539f9c19a5a692dccb2c1c1e521b52b47fb428e0f2cffa35e3398d2'
+            assert expected_key_line in block and block.count('shared-key:') == 1
+            canonical_block = block.replace(
+                expected_key_line,
+                '          shared-key: ci-rust-full-regression-d673f5ff6fe58b0b5a6c838ba2d08925167457585bfe9299bf55228e6be738df-native-v1\n',
+                1,
+            )
+            assert hashlib.sha256(canonical_block.encode()).hexdigest() == '8df12c28a539f9c19a5a692dccb2c1c1e521b52b47fb428e0f2cffa35e3398d2'
             assert "        shard:\n          - core\n          - support\n          - wasmtime\n" in header and "      OASIS7_FULL_SHARD: ${{ matrix.shard }}\n" in header
             dependency.append(step)
             continue
