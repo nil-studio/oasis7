@@ -17,13 +17,13 @@ use crate::state::colocated_handoff::{
 };
 use crate::types::{ActionId, MaterialLedgerId, WorldTime};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub type SiteBeaconCommandResultV1 = (SiteBeaconExecutionOutcomeV1, Vec<DomainEvent>, Vec<u8>);
 pub type SiteBeaconPostedResultV1 = (SiteBeaconPostedReceiptV1, Vec<DomainEvent>, Vec<u8>);
 pub type SiteBeaconFulfilledResultV1 = (SiteBeaconFulfilledReceiptV1, Vec<DomainEvent>, Vec<u8>);
 pub type SiteBeaconReleasedResultV1 = (SiteBeaconReleasedReceiptV1, Vec<DomainEvent>, Vec<u8>);
 pub type ExpiredSiteBeaconsBatchV1 = (Vec<SiteBeaconReleasedReceiptV1>, Vec<DomainEvent>, Vec<u8>);
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SiteBeaconExecutionOutcomeV1 {
     Posted(SiteBeaconPostedReceiptV1),
     Fulfilled(SiteBeaconFulfilledReceiptV1),
