@@ -30,6 +30,7 @@ fn fixture() -> (HostedModelClient, Arc<AtomicBool>) {
             management_only: false,
             config: Config {
                 enabled: true,
+                legacy_execution_enabled: true,
                 public_origin: "https://localhost".into(),
                 display_name: "Test executor".into(),
                 location: "Local test".into(),
@@ -620,44 +621,83 @@ fn browser_mode_blocks_creation_for_two_current_sessions_and_retains_management(
 #[test]
 fn browser_startup_uses_management_only_without_loading_legacy_devices() {
     let (host, _) = fixture();
-    let config = json!({"enabled":true,"public_origin":"https://localhost",
+    let mut config = json!({"enabled":true,"public_origin":"https://localhost",
         "display_name":"Test executor","location":"Local test",
         "memory_only_controls_confirmed":true,"limits":host.config.limits,
         "presets":host.config.presets,"executors":[{"account_id":"a",
         "device_config_path":"/browser-mode-must-not-read-this-private-device"}]});
     let path =
         std::env::temp_dir().join(format!("browser-management-{}.toml", uuid::Uuid::new_v4()));
-    std::fs::write(&path, toml::to_string(&config).unwrap()).unwrap();
-    let output = std::process::Command::new(std::env::current_exe().unwrap())
-        .env("OASIS7_BROWSER_BYOK_ENABLED", "1")
-        .env("OASIS7_AGENT_CLIENT_CONFIG", &path)
-        .args([
-            "--ignored",
-            "--exact",
-            "hosted_model_client::tests::browser_management_startup_child",
-            "--nocapture",
-        ])
-        .output()
-        .unwrap();
-    std::fs::remove_file(path).unwrap();
-    assert!(
-        output.status.success(),
-        "startup policy child failed: {} {}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+    for (browser, legacy, expected) in [
+        (None, None, "management_only"),
+        (Some("0"), None, "management_only"),
+        (Some("0"), Some(false), "management_only"),
+        (Some("1"), Some(true), "management_only"),
+        (None, Some(true), "device_unavailable"),
+        (Some("0"), Some(true), "device_unavailable"),
+        (Some("invalid"), Some(true), "invalid_browser_flag"),
+        (Some("0"), Some(true), "session_execution"),
+    ] {
+        if let Some(legacy) = legacy {
+            config["legacy_execution_enabled"] = json!(legacy);
+        } else {
+            config
+                .as_object_mut()
+                .unwrap()
+                .remove("legacy_execution_enabled");
+        }
+        if expected == "session_execution" {
+            config["executors"] = json!([]);
+        }
+        std::fs::write(&path, toml::to_string(&config).unwrap()).unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child.env_remove("OASIS7_BROWSER_BYOK_ENABLED");
+        if let Some(browser) = browser {
+            child.env("OASIS7_BROWSER_BYOK_ENABLED", browser);
+        }
+        let output = child
+            .env("OASIS7_AGENT_CLIENT_CONFIG", &path)
+            .env("OASIS7_TEST_EXPECTED_HOSTED_POLICY", expected)
+            .args([
+                "--ignored",
+                "--exact",
+                "hosted_model_client::tests::browser_management_startup_child",
+                "--nocapture",
+            ])
+            .output()
+            .unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert!(
+            output.status.success(),
+            "startup policy {browser:?}/{legacy:?} expected {expected}: {} {}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+    }
 }
+
 #[test]
 #[ignore = "executed by browser_startup_uses_management_only_without_loading_legacy_devices"]
 fn browser_management_startup_child() {
     let fixture = IdentityService::model_executor_test_fixture();
     let identity = Arc::new(Mutex::new(Some(fixture.service)));
-    let host = HostedModelClient::from_env(&identity).unwrap().unwrap();
-    assert!(host.management_only);
-    assert_eq!(
-        host.capabilities()["legacy_execution_policy"],
-        "management_only"
-    );
-    assert!(!host.executors.available(&principal("a", "one")));
+    let expected = std::env::var("OASIS7_TEST_EXPECTED_HOSTED_POLICY").unwrap();
+    let startup = HostedModelClient::from_env(&identity);
+    match expected.as_str() {
+        "device_unavailable" => assert_eq!(
+            startup.err().as_deref(),
+            Some("configured executor device unavailable")
+        ),
+        "invalid_browser_flag" => assert_eq!(
+            startup.err().as_deref(),
+            Some("OASIS7_BROWSER_BYOK_ENABLED must be 0 or 1")
+        ),
+        _ => {
+            let host = startup.unwrap().unwrap();
+            assert_eq!(host.capabilities()["legacy_execution_policy"], expected);
+            assert_eq!(host.management_only, expected == "management_only");
+            assert!(!host.executors.available(&principal("a", "one")));
+        }
+    }
 }

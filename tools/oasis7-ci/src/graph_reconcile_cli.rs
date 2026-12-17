@@ -86,6 +86,14 @@ fn write_violations_json(out: &mut String, violations: &[GraphReconcileViolation
 }
 
 pub fn cmd_check_graph(args: &[String]) -> i32 {
+    if args.iter().any(|a| {
+        matches!(
+            a.as_str(),
+            "--feature-inventory" | "--compare-feature-inventory" | "--check-feature-policy"
+        )
+    }) {
+        return cmd_check_feature_policy_mode(args);
+    }
     let mut workspace_manifest: Option<PathBuf> = None;
     let mut legacy_capabilities: Option<PathBuf> = None;
     let mut json_out = false;
@@ -115,7 +123,7 @@ pub fn cmd_check_graph(args: &[String]) -> i32 {
             }
             "--help" | "-h" => {
                 println!(
-                    "Usage: oasis7-ci check-graph --workspace-manifest <path> [--legacy-capabilities <path>] [--json]"
+                    "Usage: oasis7-ci check-graph (--workspace-manifest <path> [--legacy-capabilities <path>] | --feature-inventory | --compare-feature-inventory <baseline.json> | --check-feature-policy --architecture-rules <path> --plan-file <selection.json>) [--repo-root <dir>] [--json]"
                 );
                 return 0;
             }
@@ -266,5 +274,154 @@ fn emit_cli_failure(err: &str, json_out: bool) {
         );
     } else {
         eprintln!("error: {err}");
+    }
+}
+
+fn cmd_check_feature_policy_mode(args: &[String]) -> i32 {
+    use crate::arch_feature_policy::{
+        check_feature_policy_gate, compare_feature_inventories, inspect_feature_inventory,
+    };
+    use crate::json_lite::{JsonValue, jput, jput_str, parse_json_strict};
+    use std::collections::BTreeMap;
+    use std::fs;
+
+    let mut repo_root = PathBuf::from(".");
+    let mut arch_rules: Option<PathBuf> = None;
+    let mut plan_file: Option<PathBuf> = None;
+    let mut feature_inv = false;
+    let mut compare_inv: Option<PathBuf> = None;
+    let mut check_fp = false;
+    let mut i = 0;
+
+    let emit_err = |reason: String| -> i32 {
+        let mut r = BTreeMap::new();
+        jput_str(&mut r, "status", "inspection_error");
+        jput_str(&mut r, "reason", reason);
+        let mut top = BTreeMap::new();
+        jput(
+            &mut top,
+            "results",
+            JsonValue::Array(vec![JsonValue::Object(r)]),
+        );
+        println!("{}", JsonValue::Object(top).to_pretty_json());
+        1
+    };
+
+    while i < args.len() {
+        match args[i].as_str() {
+            "--repo-root" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("error: --repo-root requires a path");
+                    return 2;
+                };
+                repo_root = PathBuf::from(v);
+                i += 2;
+            }
+            "--architecture-rules" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("error: --architecture-rules requires a path");
+                    return 2;
+                };
+                arch_rules = Some(PathBuf::from(v));
+                i += 2;
+            }
+            "--plan-file" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("error: --plan-file requires a path");
+                    return 2;
+                };
+                plan_file = Some(PathBuf::from(v));
+                i += 2;
+            }
+            "--feature-inventory" => {
+                feature_inv = true;
+                i += 1;
+            }
+            "--compare-feature-inventory" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("error: --compare-feature-inventory requires a path");
+                    return 2;
+                };
+                compare_inv = Some(PathBuf::from(v));
+                i += 2;
+            }
+            "--check-feature-policy" => {
+                check_fp = true;
+                i += 1;
+            }
+            "--json" => {
+                i += 1;
+            }
+            flag => {
+                return emit_err(format!("unsupported flag '{flag}' in feature-policy mode"));
+            }
+        }
+    }
+
+    let mode_count =
+        usize::from(feature_inv) + usize::from(compare_inv.is_some()) + usize::from(check_fp);
+    if mode_count != 1 {
+        return emit_err("exactly one of --feature-inventory, --compare-feature-inventory, or --check-feature-policy must be specified".to_string());
+    }
+
+    if check_fp {
+        let Some(pf) = &plan_file else {
+            return emit_err("feature policy gate requires the trusted selection file".to_string());
+        };
+        let Some(rules_p) = &arch_rules else {
+            return emit_err(
+                "--check-feature-policy requires --architecture-rules <rel_path>".to_string(),
+            );
+        };
+        let norm_rel = (|| -> Result<String, String> {
+            if rules_p.is_absolute() {
+                let canon_root = repo_root.canonicalize().map_err(|e| e.to_string())?;
+                let stripped = rules_p
+                    .strip_prefix(&repo_root)
+                    .or_else(|_| rules_p.strip_prefix(&canon_root))
+                    .map_err(|_| "feature policy is not a regular committed file".to_string())?;
+                Ok(stripped.to_string_lossy().replace('\\', "/"))
+            } else {
+                Ok(rules_p.to_string_lossy().replace('\\', "/"))
+            }
+        })();
+        let res = norm_rel.and_then(|rel| {
+            let raw_plan = fs::read_to_string(pf).map_err(|e| e.to_string())?;
+            let plan_val = parse_json_strict(&raw_plan)?;
+            let pol_sha = std::env::var("POLICY_SHA").unwrap_or_default();
+            let tst_sha = std::env::var("TESTED_SHA").unwrap_or_default();
+            check_feature_policy_gate(&repo_root, &rel, &plan_val, &pol_sha, &tst_sha)
+        });
+        return match res {
+            Ok((doc, accepted)) => {
+                println!("{}", doc.to_compact_json());
+                if accepted { 0 } else { 1 }
+            }
+            Err(err) => emit_err(err),
+        };
+    }
+
+    if plan_file.is_some() || arch_rules.is_some() {
+        return emit_err("feature inventory mode cannot inspect architecture profiles".to_string());
+    }
+    let cand = match inspect_feature_inventory(&repo_root) {
+        Ok(c) => c,
+        Err(err) => return emit_err(err),
+    };
+    if feature_inv {
+        println!("{}", cand.to_pretty_json());
+        return 0;
+    }
+    let cmp_path = compare_inv.unwrap();
+    let res = fs::read_to_string(&cmp_path)
+        .map_err(|e| e.to_string())
+        .and_then(|s| parse_json_strict(&s))
+        .and_then(|base| compare_feature_inventories(&base, &cand));
+    match res {
+        Ok((delta, has_added)) => {
+            println!("{}", delta.to_pretty_json());
+            if has_added { 1 } else { 0 }
+        }
+        Err(err) => emit_err(err),
     }
 }

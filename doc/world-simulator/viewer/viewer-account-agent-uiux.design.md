@@ -127,9 +127,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 #### 具体稿字段与状态映射
 
-- 表示：`normal_frame`。
-  - [具体frame](assets/ui-ux/full-function/account-agent/01-account.svg#entry)；精确区域 `entry`。
-  - account-entry：字段 无输入；动作 create passkey account；existing passkey login；状态规范 registration closed；passkey unavailable；signed out。规范并非全部已画状态。
+- 表示：`normal_frame`；共用 [R-AUTH-01](#r-auth-01) 的 [01-account.svg#entry](assets/ui-ux/full-function/account-agent/01-account.svg#entry) 区域映射，本条聚焦 `existing passkey login` 显式点击触发及凭证与当前 session 分离。
 
 <a id="r-auth-03"></a>
 ### R-AUTH-03 世界进入与显式接管
@@ -163,9 +161,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 #### 具体稿字段与状态映射
 
-- 表示：`normal_frame`。
-  - [具体frame](assets/ui-ux/full-function/account-agent/01-account.svg#management)；精确区域 `management`。
-  - account-management：字段 credential label；session current/device；动作 add passkey；remove credential；revoke other/current session；logout；retry independent lists；状态规范 signed in；list failure；last credential protected；reauth required。规范并非全部已画状态。
+- 表示：`normal_frame`；共用 [R-AUTH-04](#r-auth-04) 的 [01-account.svg#management](assets/ui-ux/full-function/account-agent/01-account.svg#management) 区域映射，本条聚焦 `session current/device` 展示、`revoke other/current session` 与 `logout` 及其失效清理。
 
 <a id="r-auth-06"></a>
 ### R-AUTH-06 未知认证原操作只读核对
@@ -493,9 +489,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 #### 具体稿字段与状态映射
 
-- 表示：`normal_frame`。
-  - [具体frame](assets/ui-ux/full-function/account-agent/03-command.svg#prompt)；精确区域 `prompt`。
-  - prompt-overrides：字段 system override；short term goal；long term goal；approval code when eligible；rollback version；动作 show/hide overrides；preview；apply；rollback；状态规范 hidden default；no authority；preview not apply；accepted not applied；stale/blocked。规范并非全部已画状态。
+- 表示：`normal_frame`；共用 [R-CMD-08](#r-cmd-08) 的 [03-command.svg#prompt](assets/ui-ux/full-function/account-agent/03-command.svg#prompt) 区域映射，本条聚焦 `system override / short term goal / long term goal` 草稿编辑、`show/hide overrides` 与 `preview`（`preview not apply`）。
 
 <a id="r-cmd-10"></a>
 ### R-CMD-10 Prompt apply 与反馈恢复
@@ -506,9 +500,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 #### 具体稿字段与状态映射
 
-- 表示：`normal_frame`。
-  - [具体frame](assets/ui-ux/full-function/account-agent/03-command.svg#prompt)；精确区域 `prompt`。
-  - prompt-overrides：字段 system override；short term goal；long term goal；approval code when eligible；rollback version；动作 show/hide overrides；preview；apply；rollback；状态规范 hidden default；no authority；preview not apply；accepted not applied；stale/blocked。规范并非全部已画状态。
+- 表示：`normal_frame`；共用 [R-CMD-08](#r-cmd-08) 的 [03-command.svg#prompt](assets/ui-ux/full-function/account-agent/03-command.svg#prompt) 区域映射，本条聚焦 `apply` 提交与 `accepted not applied`、`stale/blocked` 及失权恢复边界。
 
 <a id="r-cmd-11"></a>
 ### R-CMD-11 Prompt 版本回滚
@@ -518,9 +510,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 #### 具体稿字段与状态映射
 
-- 表示：`normal_frame`。
-  - [具体frame](assets/ui-ux/full-function/account-agent/03-command.svg#prompt)；精确区域 `prompt`。
-  - prompt-overrides：字段 system override；short term goal；long term goal；approval code when eligible；rollback version；动作 show/hide overrides；preview；apply；rollback；状态规范 hidden default；no authority；preview not apply；accepted not applied；stale/blocked。规范并非全部已画状态。
+- 表示：`normal_frame`；共用 [R-CMD-08](#r-cmd-08) 的 [03-command.svg#prompt](assets/ui-ux/full-function/account-agent/03-command.svg#prompt) 区域映射，本条聚焦 `rollback version` 选择与 `rollback` 版本回滚动作。
 
 <a id="prompt-source-clear-stale-consumer"></a>
 ### Prompt 五种来源、清除与过期草稿的具体接收
@@ -608,9 +598,7 @@ Trace refs: O7-REQ-6f348a2d-cb87-4838-8447-21c8eebf6d07；O7-REQ-3bbcade1-3f73-4
 
 #### 具体稿字段与状态映射
 
-- 表示：`normal_frame`。
-  - [具体frame](assets/ui-ux/full-function/account-agent/03-command.svg#history)；精确区域 `history`。
-  - chat-history：字段 Agent-filtered history max12；tick；feedback；动作 expand diagnostics；refresh authority and binding；状态规范 empty；history available。规范并非全部已画状态。
+- 表示：`normal_frame`；共用 [R-CMD-02](#r-cmd-02) 的 [03-command.svg#history](assets/ui-ux/full-function/account-agent/03-command.svg#history)（`chat-history`）区域映射，本条聚焦 `feedback` 命中 `control_lost` 且存在真实 `recoveryAction` 时的 `refresh authority and binding` 恢复动作。
 
 
 ## 7. 状态、事务与持久化

@@ -32,11 +32,12 @@ impl HostedModelClient {
         let Some(config) = Config::from_env()? else {
             return Ok(None);
         };
-        let management_only = match std::env::var("OASIS7_BROWSER_BYOK_ENABLED").as_deref() {
+        let browser_byok = match std::env::var("OASIS7_BROWSER_BYOK_ENABLED").as_deref() {
             Ok("1") => true,
             Ok("0") | Err(std::env::VarError::NotPresent) => false,
             _ => return Err("OASIS7_BROWSER_BYOK_ENABLED must be 0 or 1".into()),
         };
+        let management_only = browser_byok || !config.legacy_execution_enabled;
         Self::new(config, Arc::clone(identity), management_only).map(Some)
     }
     fn new(config: Config, identity: Identity, management_only: bool) -> Result<Self, String> {
