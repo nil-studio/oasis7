@@ -1412,7 +1412,7 @@ jobs:
           with Path(env['GITHUB_OUTPUT']).open('a', encoding='utf-8') as file:
               file.write('context=' + json.dumps(context, separators=(',', ':')) + '\n')
           PY
-      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
         with:
           tool: cargo-deny@0.19.9
       - name: Execute selected group
@@ -4505,7 +4505,7 @@ jobs:
           test "$(npm config get cache)" = /home/runner/.npm
           npm ci --prefix crates/oasis7_viewer
       - name: Install cargo-deny
-        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
         with:
           tool: cargo-deny@0.19.9
       - name: Install Full dependency admission
@@ -4918,7 +4918,7 @@ jobs:
           test "$(npm config get cache)" = /home/runner/.npm
           npm ci --prefix crates/oasis7_viewer
       - name: Install cargo-deny
-        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
         with:
           tool: cargo-deny@0.19.9
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
