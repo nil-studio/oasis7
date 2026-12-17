@@ -1102,3 +1102,72 @@ fn service_gameplay_rejection_does_not_initialize_local_model() {
     assert!(!server.world.has_factory("factory.smelter.mk1"));
     assert!(server.pending_world_service_gameplay.is_empty());
 }
+
+#[test]
+fn runtime_starter_causal_delta_surfaces_colocated_handoff_guidance_and_quote() {
+    let _guard = lock_test_llm_env();
+    let (mut server, agent_id, public_key, private_key) =
+        setup_runtime_industrial_gameplay_session(67);
+    let smelter = crate::runtime::MaterialLedgerId::site("site-smelter");
+    let builder = crate::runtime::MaterialLedgerId::agent(agent_id.as_str());
+    server
+        .world
+        .set_ledger_material_balance(builder.clone(), "iron_ingot", 6)
+        .expect("seed causal builder delta");
+    build_first_smelter_via_gameplay_action(
+        &mut server,
+        agent_id.as_str(),
+        public_key.as_str(),
+        private_key.as_str(),
+        67,
+    );
+    let smelter_run = crate::viewer::gameplay_actions::build_runtime_action_from_gameplay_request(
+        &crate::viewer::GameplayActionRequest {
+            action_id: crate::viewer::ACTION_SCHEDULE_SMELTER_IRON_INGOT.to_string(),
+            target_agent_id: agent_id.clone(),
+            actor_agent_id: None,
+            player_id: "player-industrial-67".to_string(),
+            public_key: None,
+            auth: None,
+        },
+    )
+    .expect("build smelter iron_ingot action");
+    server.world.submit_action(smelter_run);
+    let completed_before = server.world.state().industry_progress.completed_recipe_jobs;
+    for _ in 0..14 {
+        server.world.step().expect("advance smelter run");
+        if server.world.state().industry_progress.completed_recipe_jobs > completed_before {
+            break;
+        }
+    }
+    let gameplay = expect_player_gameplay(&mut server, "causal colocated handoff guidance");
+    let assembler_action = gameplay
+        .available_actions
+        .iter()
+        .find(|item| item.action_id == crate::viewer::ACTION_BUILD_ASSEMBLER_MK1)
+        .expect("assembler build action");
+    let reason = assembler_action
+        .disabled_reason
+        .as_deref()
+        .expect("causal builder delta disables assembler build until handoff");
+    assert!(
+        reason.contains("direct_colocated handoff"),
+        "reason={reason}"
+    );
+    assert!(reason.contains("need +4"), "reason={reason}");
+
+    let quote = server
+        .world
+        .logistics_transfer_quote(
+            agent_id.as_str(),
+            &smelter,
+            &builder,
+            "iron_ingot",
+            4,
+            0,
+            None,
+        )
+        .expect("colocated quote");
+    assert!(quote.submission_feasible);
+    assert_eq!(quote.recommendation, "submit_direct_colocated_handoff");
+}

@@ -231,6 +231,90 @@ pub(super) fn parse_cli(args: &mut ArgCursor) -> Result<CliConfig, String> {
                 with_snapshot,
             }
         }
+        "quote-transfer-material" => {
+            let (mut requester, mut from_l, mut to_l, mut kind) = (None, None, None, None);
+            let (mut amount, mut distance_km, mut priority) = (None, None, None);
+            let (mut route_ids, mut auto_reroute) = (Vec::new(), false);
+            let (mut player_id, mut priv_hex, mut pub_hex) = (None, None, None);
+            while let Some(flag) = args.peek() {
+                match flag {
+                    "--requester-agent-id"
+                    | "--from-ledger"
+                    | "--to-ledger"
+                    | "--kind"
+                    | "--player-id"
+                    | "--private-key-hex"
+                    | "--public-key-hex" => {
+                        let f = args.next().expect("peeked flag");
+                        let v = Some(args.value(&f)?);
+                        match f.as_str() {
+                            "--requester-agent-id" => requester = v,
+                            "--from-ledger" => from_l = v,
+                            "--to-ledger" => to_l = v,
+                            "--kind" => kind = v,
+                            "--player-id" => player_id = v,
+                            "--private-key-hex" => priv_hex = v,
+                            _ => pub_hex = v,
+                        }
+                    }
+                    "--amount" | "--distance-km" => {
+                        let f = args.next().expect("peeked flag");
+                        let n = args
+                            .value(&f)?
+                            .parse::<i64>()
+                            .map_err(|e| format!("parse {f} failed: {e}"))?;
+                        if f == "--amount" {
+                            amount = Some(n);
+                        } else {
+                            distance_km = Some(n);
+                        }
+                    }
+                    "--priority" => {
+                        args.next();
+                        let raw = args.value("--priority")?;
+                        priority = Some(match raw.trim().to_ascii_lowercase().as_str() {
+                            "urgent" => TransferMaterialPriority::Urgent,
+                            "standard" => TransferMaterialPriority::Standard,
+                            _ => return Err(format!("invalid --priority `{raw}`")),
+                        });
+                    }
+                    "--route-ids" => {
+                        args.next();
+                        route_ids = args
+                            .value("--route-ids")?
+                            .split(',')
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(ToOwned::to_owned)
+                            .collect();
+                    }
+                    "--auto-reroute" => {
+                        args.next();
+                        auto_reroute = true;
+                    }
+                    "-h" | "--help" => return Err(usage()),
+                    _ => return Err(format!("unknown quote-transfer-material flag `{flag}`")),
+                }
+            }
+            Command::QuoteTransferMaterial {
+                request: TransferMaterialQuoteRequest {
+                    requester_agent_id: required_flag(requester, "--requester-agent-id")?,
+                    from_ledger: required_flag(from_l, "--from-ledger")?,
+                    to_ledger: required_flag(to_l, "--to-ledger")?,
+                    kind: required_flag(kind, "--kind")?,
+                    amount: required_flag(amount, "--amount")?,
+                    distance_km: required_flag(distance_km, "--distance-km")?,
+                    requested_priority: priority,
+                    route_id: None,
+                    route_ids,
+                    auto_reroute,
+                    player_id: required_flag(player_id, "--player-id")?,
+                    public_key: pub_hex,
+                    auth: None,
+                },
+                private_key_hex: required_flag(priv_hex, "--private-key-hex")?,
+            }
+        }
         "prompt-apply" | "prompt-preview" => {
             let preview = subcommand == "prompt-preview";
             let mut agent_id = None;

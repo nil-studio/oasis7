@@ -430,3 +430,52 @@ pub(super) fn terminal_recovery(response: &ViewerResponse) -> bool {
 pub(super) fn is_terminal_error(response: &ViewerResponse) -> bool {
     matches!(response, ViewerResponse::Error { .. })
 }
+
+pub(super) fn build_signed_transfer_material_quote_request(
+    mut request: TransferMaterialQuoteRequest,
+    private_key_hex: &str,
+) -> Result<TransferMaterialQuoteRequest, String> {
+    let public_key = resolve_public_key_hex(private_key_hex, request.public_key.as_deref())?;
+    request.public_key = Some(public_key.clone());
+    request.auth = None;
+    let proof = sign_transfer_material_quote_auth_proof(
+        &request,
+        next_u64_id(),
+        public_key.as_str(),
+        private_key_hex,
+    )?;
+    request.auth = Some(proof);
+    Ok(request)
+}
+
+pub(super) fn enrich_transfer_material_quote_response(
+    hello_ack: &Value,
+    mut response: Value,
+) -> Result<Value, String> {
+    match response.get("type").and_then(Value::as_str) {
+        Some("transfer_material_quote_preflight") => {
+            if let Some(quote) = response.get_mut("quote").and_then(Value::as_object_mut) {
+                let colocated = quote
+                    .get("path_id")
+                    .and_then(Value::as_str)
+                    .is_some_and(|id| id.starts_with("direct_colocated:"))
+                    || quote.get("recommendation").and_then(Value::as_str)
+                        == Some("submit_direct_colocated_handoff");
+                let mode = if colocated {
+                    "direct_colocated"
+                } else {
+                    "transit_logistics"
+                };
+                quote.insert("handoff_mode".into(), Value::String(mode.into()));
+                quote.insert("colocated_slot_exempt".into(), Value::Bool(colocated));
+            }
+            Ok(json!({ "hello_ack": hello_ack, "response": response }))
+        }
+        Some("gameplay_action_error") | Some("error") => {
+            Ok(json!({ "hello_ack": hello_ack, "response": response }))
+        }
+        other => Err(format!(
+            "unexpected quote-transfer-material response type: {other:?}"
+        )),
+    }
+}

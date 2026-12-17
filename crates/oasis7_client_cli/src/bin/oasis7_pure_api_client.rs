@@ -36,7 +36,8 @@ use self::oasis7_pure_api_client_support::derive_public_key_hex;
 use self::oasis7_pure_api_client_support::{
     build_signed_agent_chat_request, build_signed_gameplay_action_request,
     build_signed_prompt_apply_request, build_signed_prompt_rollback_request,
-    build_signed_session_register_request, command_output, is_terminal_error, keygen_output,
+    build_signed_session_register_request, build_signed_transfer_material_quote_request,
+    command_output, enrich_transfer_material_quote_response, is_terminal_error, keygen_output,
     latest_snapshot, maybe_request_snapshot, next_u64_id, parse_bool_flag, parse_u64_flag,
     parse_usize_flag, print_json, required_flag, subscribe_for_control, terminal_agent_chat,
     terminal_control_ack, terminal_gameplay_action, terminal_hello, terminal_prompt_control,
@@ -244,6 +245,21 @@ fn execute(config: CliConfig) -> Result<(), String> {
             maybe_request_snapshot(&mut conn, with_snapshot, &mut responses, timeout)?;
             print_json(&command_output(&conn.hello_ack, &responses))?;
             Ok(())
+        }
+        Command::QuoteTransferMaterial {
+            request,
+            private_key_hex,
+        } => {
+            let request =
+                build_signed_transfer_material_quote_request(request, private_key_hex.as_str())?;
+            let mut conn = ViewerConnection::connect(addr.as_str(), client.as_str(), timeout)?;
+            let wire = json!({ "type": "quote_transfer_material", "request": request });
+            oasis7_pure_api_client_support::send_raw_json_line(&mut conn, &wire)?;
+            let raw = oasis7_pure_api_client_support::read_raw_json_line(&mut conn, timeout)?;
+            print_json(&enrich_transfer_material_quote_response(
+                &conn.hello_ack,
+                raw,
+            )?)
         }
         Command::PromptApply {
             agent_id,
@@ -537,6 +553,10 @@ enum Command {
         public_key_hex: Option<String>,
         with_snapshot: bool,
     },
+    QuoteTransferMaterial {
+        request: TransferMaterialQuoteRequest,
+        private_key_hex: String,
+    },
     PromptApply {
         agent_id: String,
         player_id: String,
@@ -787,6 +807,10 @@ Commands:\n\
   gameplay-action --action-id <id> --target-agent-id <id> --player-id <id>\n\
        --private-key-hex <hex> [--public-key-hex <hex>] [--with-snapshot]\n\
     Send one signed canonical gameplay_action request.\n\n\
+  quote-transfer-material --requester-agent-id <id> --from-ledger <ledger> --to-ledger <ledger>\n\
+       --kind <material> --amount <n> --distance-km <n> --player-id <id> --private-key-hex <hex>\n\
+       [--priority <standard|urgent>] [--route-ids <csv>] [--auto-reroute] [--public-key-hex <hex>]\n\
+    Request one signed read-only transfer-material quote (including direct_colocated handoff parity).\n\n\
   prompt-apply --agent-id <id> --player-id <id> --private-key-hex <hex>\n\
        --session-receipt-file <path> --request-id <id> --expected-version <n>\n\
        [--strong-auth-grant-file <path>] [--public-key-hex <hex>] [--with-snapshot]\n\
