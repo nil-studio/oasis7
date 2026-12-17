@@ -201,7 +201,18 @@ impl FormalBftHeaderLedgerExecutionV3 {
 
     #[cfg(test)]
     pub(crate) fn assert_retained_records(&self, input: &PrivateHeaderPrefixV3) {
+        input.assert_entry_budget();
         assert_eq!(self.ledger.records().count(), input.entries().len());
+        assert_eq!(
+            PrivateHeaderPrefixV3::canonical_private_records(self.ledger.records()).unwrap(),
+            input.canonical_private_bytes().unwrap()
+        );
+        assert!(
+            PrivateHeaderPrefixV3::canonical_private_records(std::iter::repeat(
+                self.ledger.records().next().unwrap()
+            ))
+            .is_err()
+        );
         for (record, entry) in self.ledger.records().zip(input.entries()) {
             assert!(record.matches_entry(entry));
             let mut changed = entry.clone();

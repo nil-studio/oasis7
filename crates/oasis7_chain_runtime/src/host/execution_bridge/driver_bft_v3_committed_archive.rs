@@ -142,12 +142,8 @@ impl FormalBftHeaderLedgerExecutionV3 {
         };
         drop(cut);
         let prior = self.ledger.origin()?;
-        let prefix = PrivateHeaderPrefixV3::from_entries(
-            self.ledger
-                .records_through(height)?
-                .map(storage::Record::input)
-                .collect(),
-        )?;
+        let prefix =
+            PrivateHeaderPrefixV3::canonical_private_records(self.ledger.records_through(height)?)?;
         let mut objects = vec![
             (
                 blake3_hex(H_MATERIAL),
@@ -161,7 +157,7 @@ impl FormalBftHeaderLedgerExecutionV3 {
             ),
             (
                 blake3_hex(PRIVATE_PREFIX),
-                prefix.canonical_private_bytes()?,
+                prefix,
                 PRIVATE_HEADER_PREFIX_MAX_BYTES_V3,
             ),
         ];

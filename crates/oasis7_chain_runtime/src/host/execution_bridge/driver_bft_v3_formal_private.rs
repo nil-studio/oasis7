@@ -20,8 +20,21 @@ pub(crate) struct PrivateHeaderEntryV3 {
 }
 impl PrivateHeaderEntryV3 {
     pub(crate) fn validate_binding(&self) -> Result<(), String> {
+        self.view().validate_binding()
+    }
+
+    fn view(&self) -> EntryView<'_> {
+        EntryView {
+            certificate: &self.certificate,
+            actions_cbor: &self.actions_cbor,
+        }
+    }
+}
+
+impl EntryView<'_> {
+    fn validate_binding(&self) -> Result<(), String> {
         let bound = self.certificate.validate_binding()?;
-        ValidatedBftPrivatePayloadV3::decode(bound, &self.actions_cbor)?;
+        ValidatedBftPrivatePayloadV3::decode(bound, self.actions_cbor)?;
         Ok(())
     }
 }
@@ -37,7 +50,7 @@ struct Input {
     #[serde(deserialize_with = "deserialize_entries")]
     entries: Vec<PrivateHeaderEntryV3>,
 }
-#[derive(Serialize)]
+#[derive(Clone, Copy, Serialize)]
 struct EntryView<'a> {
     certificate: &'a FormalBftCertifiedHeaderV3,
     actions_cbor: &'a [u8],
@@ -50,18 +63,17 @@ struct PrefixView<'a> {
 
 impl PrivateHeaderPrefixV3 {
     pub(crate) fn from_entries(entries: Vec<PrivateHeaderEntryV3>) -> Result<Self, String> {
-        if entries.len() > MAX_HEIGHTS {
-            return Err("private BFT header prefix height capacity".into());
-        }
-        for entry in &entries {
-            if entry.actions_cbor.len() > MAX_ACTION_BYTES {
-                return Err("private BFT header action byte capacity".into());
-            }
-            entry.validate_binding()?;
-        }
-        let value = Self { entries };
+        let value = Self::validated(entries)?;
         value.canonical_private_bytes()?;
         Ok(value)
+    }
+
+    fn validated(entries: Vec<PrivateHeaderEntryV3>) -> Result<Self, String> {
+        validate_views(
+            entries.len(),
+            entries.iter().map(PrivateHeaderEntryV3::view),
+        )?;
+        Ok(Self { entries })
     }
 
     pub(crate) fn entries(&self) -> &[PrivateHeaderEntryV3] {
@@ -77,46 +89,36 @@ impl PrivateHeaderPrefixV3 {
         if input.schema_version != 1 {
             return Err("unsupported private BFT header prefix schema".into());
         }
-        let value = Self::from_entries(input.entries)?;
+        let value = Self::validated(input.entries)?;
         if value.canonical_private_bytes()? != bytes {
             return Err("noncanonical private BFT header prefix".into());
         }
         Ok(value)
     }
 
-    /// The only serialization entry point is deliberately labeled private.
+    /// Serialization entry points are deliberately labeled private.
     /// This preserves the existing offline-preview history schema byte-for-byte.
     pub(crate) fn canonical_private_bytes(&self) -> Result<Vec<u8>, String> {
-        if self.entries.len() > MAX_HEIGHTS {
-            return Err("private BFT header prefix height capacity".into());
-        }
-        let view = PrefixView {
-            schema_version: 1,
-            entries: self
-                .entries
+        encode_views(
+            self.entries
                 .iter()
-                .map(|entry| EntryView {
-                    certificate: &entry.certificate,
-                    actions_cbor: &entry.actions_cbor,
-                })
+                .map(PrivateHeaderEntryV3::view)
                 .collect(),
-        };
-        let mut lower_bound = 0usize;
-        for entry in &view.entries {
-            let size = serde_cbor::to_vec(entry)
-                .map_err(|_| "measure private BFT header entry".to_string())?
-                .len();
-            lower_bound = lower_bound
-                .checked_add(size)
-                .filter(|n| *n <= PRIVATE_HEADER_PREFIX_MAX_BYTES_V3)
-                .ok_or("private BFT header prefix byte capacity")?;
-        }
-        let bytes = oasis7_wasm_abi::encode_canonical_cbor(&view)
-            .map_err(|_| "encode private BFT header prefix".to_string())?;
-        if bytes.len() > PRIVATE_HEADER_PREFIX_MAX_BYTES_V3 {
-            return Err("private BFT header prefix byte capacity".into());
-        }
-        Ok(bytes)
+        )
+    }
+
+    pub(super) fn canonical_private_records<'a>(
+        records: impl Iterator<Item = &'a super::storage::Record>,
+    ) -> Result<Vec<u8>, String> {
+        let entries: Vec<_> = records
+            .take(MAX_HEIGHTS + 1)
+            .map(|record| EntryView {
+                certificate: record.certificate(),
+                actions_cbor: record.actions(),
+            })
+            .collect();
+        validate_views(entries.len(), entries.iter().copied())?;
+        encode_views(entries)
     }
 
     /// This projection has no route by which raw private actions can escape.
@@ -133,6 +135,73 @@ impl PrivateHeaderPrefixV3 {
         };
         value.canonical_bytes()?;
         Ok(value)
+    }
+}
+
+fn validate_views<'a>(
+    count: usize,
+    entries: impl Iterator<Item = EntryView<'a>>,
+) -> Result<(), String> {
+    if count > MAX_HEIGHTS {
+        return Err("private BFT header prefix height capacity".into());
+    }
+    for entry in entries {
+        if entry.actions_cbor.len() > MAX_ACTION_BYTES {
+            return Err("private BFT header action byte capacity".into());
+        }
+        entry.validate_binding()?;
+    }
+    Ok(())
+}
+
+fn encode_views(entries: Vec<EntryView<'_>>) -> Result<Vec<u8>, String> {
+    if entries.len() > MAX_HEIGHTS {
+        return Err("private BFT header prefix height capacity".into());
+    }
+    // Preserve the entry-only preflight. The canonical envelope has its own final check.
+    preflight_entries(&entries, PRIVATE_HEADER_PREFIX_MAX_BYTES_V3)?;
+    let view = PrefixView {
+        schema_version: 1,
+        entries,
+    };
+    let bytes = oasis7_wasm_abi::encode_canonical_cbor(&view)
+        .map_err(|_| "encode private BFT header prefix".to_string())?;
+    if bytes.len() > PRIVATE_HEADER_PREFIX_MAX_BYTES_V3 {
+        return Err("private BFT header prefix byte capacity".into());
+    }
+    Ok(bytes)
+}
+
+fn preflight_entries(entries: &[EntryView<'_>], mut remaining: usize) -> Result<(), String> {
+    for entry in entries {
+        remaining -= super::super::super::write_bounded_cbor(
+            entry,
+            std::io::sink(),
+            remaining,
+            "private BFT header prefix byte capacity",
+            "measure private BFT header entry",
+        )?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+impl PrivateHeaderPrefixV3 {
+    pub(super) fn assert_entry_budget(&self) {
+        let views: Vec<_> = self
+            .entries
+            .iter()
+            .map(PrivateHeaderEntryV3::view)
+            .collect();
+        let exact: usize = views
+            .iter()
+            .map(|entry| serde_cbor::to_vec(entry).unwrap().len())
+            .sum();
+        preflight_entries(&views, exact).unwrap();
+        assert_eq!(
+            preflight_entries(&views, exact - 1).unwrap_err(),
+            "private BFT header prefix byte capacity"
+        );
     }
 }
 
