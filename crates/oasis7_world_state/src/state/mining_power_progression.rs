@@ -5,8 +5,7 @@
 use super::factory_durability_projection::normalized_factory_durability_ppm;
 use super::*;
 use oasis7_agent_api::world_quote::{
-    EnergyDomainSeparationContractV1, FACTORY_KIND_MINER_MK1, FACTORY_KIND_RADIATION_POWER_MK1,
-    FACTORY_KIND_THERMAL_POWER_MK1, MATERIAL_FRAGMENT_CARBON_VEIN, MATERIAL_FRAGMENT_COPPER_VEIN,
+    EnergyDomainSeparationContractV1, MATERIAL_FRAGMENT_CARBON_VEIN, MATERIAL_FRAGMENT_COPPER_VEIN,
     MATERIAL_FRAGMENT_IRON_VEIN, OwnerEnergyLoopProjectionV1, PROGRESSION_FACTORY_KIND_IDS,
     PowerPlantGenerationProfileV1, ProgressionFacilityCandidateV1,
     RECIPE_MINER_EXTRACT_CARBON_FUEL, RECIPE_MINER_EXTRACT_COPPER_ORE,

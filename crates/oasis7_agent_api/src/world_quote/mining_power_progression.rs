@@ -452,17 +452,26 @@ pub fn builtin_or_progression_paced_recipe_plan_with_work_v1<E>(
         return Ok(Some(plan));
     }
     work(2, 0, 0)?;
-    let base_duration = progression_mining_recipe_base_duration_ticks(recipe_id)?;
+    let Some(base_duration) = progression_mining_recipe_base_duration_ticks(recipe_id) else {
+        return Ok(None);
+    };
     let duration_ticks = match pacing.throughput_quantum_k {
-        Some(k) => effective_batch_duration_ticks(accepted_batches, k)?,
+        Some(k) => {
+            let Some(ticks) = effective_batch_duration_ticks(accepted_batches, k) else {
+                return Ok(None);
+            };
+            ticks
+        }
         None => base_duration,
     };
-    let step = evaluate_factory_durability_step(
+    let Some(step) = evaluate_factory_durability_step(
         pacing.durability_ppm,
         1,
         plan.power_required,
         pacing.degraded_power_surcharge_bps,
-    )?;
+    ) else {
+        return Ok(None);
+    };
     plan.duration_ticks = duration_ticks;
     plan.power_required = step.effective_electricity_cost;
     Ok(Some(plan))
