@@ -126,6 +126,7 @@ impl FormalBftHeaderLedgerExecutionV3 {
     pub(crate) fn export_committed_prefix(
         &mut self,
         archive: &LocalBftSuccessorArchiveStoreV1,
+        output_pool: &oasis7_proto::memory_budget::MemoryBudget,
         source: &BftSuccessorWindowSourceV1,
         height: u64,
         header_id: &str,
@@ -142,22 +143,26 @@ impl FormalBftHeaderLedgerExecutionV3 {
         };
         drop(cut);
         let prior = self.ledger.origin()?;
-        let prefix =
-            PrivateHeaderPrefixV3::canonical_private_records(self.ledger.records_through(height)?)?;
+        let prefix = PrivateHeaderPrefixV3::canonical_private_records(
+            self.ledger.records_through(height)?,
+            output_pool,
+        )?;
+        // The reservation stays attached through object readback and manifest publication.
+        use std::borrow::Cow;
         let mut objects = vec![
             (
                 blake3_hex(H_MATERIAL),
-                encoded_h_material(&self.inputs.material)?,
+                Cow::Owned(encoded_h_material(&self.inputs.material)?),
                 MAX_H_BYTES,
             ),
             (
                 blake3_hex(LEDGER_ORIGIN),
-                encode_origin(prior)?,
+                Cow::Owned(encode_origin(prior)?),
                 MAX_ORIGIN_BYTES,
             ),
             (
                 blake3_hex(PRIVATE_PREFIX),
-                prefix,
+                Cow::Borrowed(prefix.as_slice()),
                 PRIVATE_HEADER_PREFIX_MAX_BYTES_V3,
             ),
         ];
@@ -171,7 +176,7 @@ impl FormalBftHeaderLedgerExecutionV3 {
             if digest != blake3_hex(&bytes) {
                 return Err("committed archive dependency differs from original hash".into());
             }
-            objects.push((digest, bytes, BUSINESS_INDEX_MAX_NODE_BYTES));
+            objects.push((digest, Cow::Owned(bytes), BUSINESS_INDEX_MAX_NODE_BYTES));
         }
         objects.sort_by(|left, right| left.0.cmp(&right.0));
         let entries = objects
