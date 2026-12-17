@@ -8,6 +8,9 @@ pub mod cache_archive;
 pub mod cache_archive_tar;
 pub mod cache_identity;
 pub mod compile_dedup;
+pub mod execute_lane;
+pub mod execute_lane_formal;
+pub mod execute_lane_validate;
 pub mod full_result;
 pub mod full_result_decision;
 pub mod graph_reconcile;
@@ -85,6 +88,7 @@ where
         "full-result" => full_result::cmd_full_result(&argv[2..]),
         "workspace-cache" => workspace_cache::cmd_workspace_cache(&argv[2..]),
         "cache-archive" => cache_archive::cmd_cache_archive(&argv[2..]),
+        "execute-lane" => execute_lane::cmd_execute_lane(&argv[2..]),
         other => {
             eprintln!("error: unknown subcommand '{other}'\n\n{}", usage_text());
             2
@@ -390,5 +394,6 @@ Usage:
   oasis7-ci verify-gate (--plan <json>|--plan-file <path>) (--needs <json>|--needs-file <path>) --config <scope.json> --gate-policy <gate_policy.json> [--full ...] [--json]
   oasis7-ci full-result <definition-digest|produce|verify-receipt|periodic-decision|periodic-health|main-fast-rotation> [options]
   oasis7-ci workspace-cache <identity|writer-policy|trusted-writer|dependency-reserve|production-decision|observe-save|bounded-select> [options]
-  oasis7-ci cache-archive <validate-manifest|validate-zstd-frame|pack|unpack|upload-bound> [options]"
+  oasis7-ci cache-archive <validate-manifest|validate-zstd-frame|pack|unpack|upload-bound> [options]
+  oasis7-ci execute-lane <formal-plan|shards|required-args> [options]"
 }

@@ -506,8 +506,8 @@ fn evaluate_ordinary_identity(
             .collect::<Option<_>>()
             .ok_or("variant args elements must be strings")?;
         let mut p_indices = Vec::new();
-        for i in 0..args.len().saturating_sub(1) {
-            if args[i] == "-p" {
+        for (i, arg) in args.iter().enumerate().take(args.len().saturating_sub(1)) {
+            if arg == "-p" {
                 p_indices.push(i + 1);
             }
         }
