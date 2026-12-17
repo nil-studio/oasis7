@@ -27,7 +27,7 @@ where
 
     pub(super) fn contribute_factory_depreciation_fields_with_stage(
         &mut self,
-        mut stage: Option<&mut TrustedCommandStage<'_>>,
+        stage: Option<&mut TrustedCommandStage<'_>>,
         body: &crate::DomainEvent,
         maximum: usize,
     ) -> Result<bool, PagedActionError> {
@@ -119,7 +119,7 @@ where
                         let durability = factories.prepare_durability_event(body, ctx)?;
                         if durability.is_some()
                             && let (Some(stage_mut), Some((owner_id, amount))) =
-                                (stage.as_deref_mut(), stage_credit.as_ref())
+                                (stage, stage_credit.as_ref())
                         {
                             let stock = agents
                                 .resources(owner_id.as_str(), ctx)?
