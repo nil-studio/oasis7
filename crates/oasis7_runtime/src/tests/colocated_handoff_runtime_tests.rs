@@ -307,3 +307,33 @@ fn colocated_handoff_denies_cross_location_zero_distance_unauthorized_and_enforc
         }));
     }
 }
+
+#[test]
+fn transfer_quote_max_transferable_amount_handles_i64_max_source_balance_without_overflow() {
+    let mut world = seed_colocated_sites_fixture();
+    let smelter = MaterialLedgerId::site("site-smelter");
+    let assembler = MaterialLedgerId::site("site-assembler");
+    let remote = MaterialLedgerId::site("site-remote");
+
+    world
+        .set_ledger_material_balance(smelter.clone(), "iron_ingot", i64::MAX)
+        .expect("seed i64::MAX source balance");
+    world
+        .set_ledger_material_balance(assembler.clone(), "iron_ingot", 44)
+        .expect("seed colocated target balance");
+    world
+        .set_ledger_material_balance(remote.clone(), "iron_ingot", 42)
+        .expect("seed remote target balance");
+
+    let colocated_quote = world
+        .logistics_transfer_quote("operator", &smelter, &assembler, "iron_ingot", 1, 0, None)
+        .expect("colocated quote at i64::MAX source");
+    assert!(colocated_quote.submission_feasible);
+    assert_eq!(colocated_quote.max_transferable_amount, 6);
+
+    let transit_quote = world
+        .logistics_transfer_quote("operator", &smelter, &remote, "iron_ingot", 1, 100, None)
+        .expect("transit quote at i64::MAX source");
+    assert!(transit_quote.submission_feasible);
+    assert_eq!(transit_quote.max_transferable_amount, 10);
+}

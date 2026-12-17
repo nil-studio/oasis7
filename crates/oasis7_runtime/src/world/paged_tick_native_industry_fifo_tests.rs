@@ -601,9 +601,12 @@ fn colocated_direct_handoff_matches_hot_under_saturated_transits_and_stack_limit
             effective_at: 0,
         },
     );
+    let starter_loc = world.state.agent_location_authorities[BUILDER]
+        .location_id
+        .clone();
     for (site_id, loc_id) in [
-        ("site-smelter", LOCATION),
-        ("site-assembler", LOCATION),
+        ("site-smelter", starter_loc.as_str()),
+        ("site-assembler", starter_loc.as_str()),
         ("site-remote", "loc-remote"),
     ] {
         world.state.factory_site_authorities.insert(
