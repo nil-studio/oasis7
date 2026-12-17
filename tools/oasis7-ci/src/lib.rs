@@ -31,6 +31,7 @@ pub mod toml_lite;
 pub mod verify_gate;
 pub mod workflow_compiler;
 pub mod workspace_cache;
+mod workspace_cache_policy;
 pub mod workspace_cache_units;
 
 use std::fmt::Write as _;
