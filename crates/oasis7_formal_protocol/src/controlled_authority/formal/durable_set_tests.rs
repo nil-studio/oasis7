@@ -143,7 +143,7 @@ fn healthy_durable_set_activation_rejects_local_seal_and_unsigned_install_status
     .err()
     .expect("local test seal capability must be rejected");
     assert!(
-        local_err.to_string().contains("unproven") || local_err.to_string().contains("fencing"),
+        local_err.to_string().contains("FENCING_UNPROVEN"),
         "unexpected local seal rejection: {local_err}"
     );
 
@@ -171,7 +171,10 @@ fn healthy_durable_set_activation_rejects_local_seal_and_unsigned_install_status
     .err()
     .expect("zeroed endpoint install signature must fail");
     assert!(
-        endpoint_sig_err.to_string().contains("signature")
+        endpoint_sig_err
+            .to_string()
+            .to_ascii_lowercase()
+            .contains("signature")
             || endpoint_sig_err
                 .to_string()
                 .contains("oasis7.formal.durable_set_install.endpoint.v1"),
@@ -188,7 +191,10 @@ fn healthy_durable_set_activation_rejects_local_seal_and_unsigned_install_status
     .err()
     .expect("zeroed provider install signature must fail");
     assert!(
-        provider_sig_err.to_string().contains("signature")
+        provider_sig_err
+            .to_string()
+            .to_ascii_lowercase()
+            .contains("signature")
             || provider_sig_err
                 .to_string()
                 .contains("oasis7.formal.durable_set_install.provider.v1"),
