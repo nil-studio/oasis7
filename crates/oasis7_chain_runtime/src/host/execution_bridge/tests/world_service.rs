@@ -518,6 +518,10 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[path = "world_service_task_requests.rs"]
+mod task_requests;
+#[path = "world_service_terminal_history.rs"]
+mod terminal_history;
 #[path = "world_service_game_task.rs"]
 #[cfg(feature = "test_tier_full")]
 mod game_task_tests;
