@@ -23,6 +23,7 @@ pub mod tier2_health;
 pub mod tier2_health_validate;
 pub mod tier2_partition;
 pub mod toml_lite;
+pub mod verify_gate;
 pub mod workflow_compiler;
 
 use std::fmt::Write as _;
@@ -70,6 +71,7 @@ where
         "partition-tier2" => tier2_health::cmd_partition_tier2(&argv[2..]),
         "cache-identity" => planner_cache_dedup::cmd_cache_identity(&argv[2..]),
         "plan" => planner_cache_dedup::cmd_plan(&argv[2..]),
+        "verify-gate" => verify_gate::cmd_verify_gate(&argv[2..]),
         other => {
             eprintln!("error: unknown subcommand '{other}'\n\n{}", usage_text());
             2
@@ -371,5 +373,6 @@ Usage:
   oasis7-ci partition-tier2 --input <tier2_suites.toml> [--candidate-preview] [--enforce-budget] [--json]
   oasis7-ci health --input <runs_telemetry.toml> [--json]
   oasis7-ci cache-identity --policy <path> --family <name> --role <writer|reader> --job <job_name> [--abi-env KEY=VAL ...] [--json]
-  oasis7-ci plan --input <plan_request.toml> [--output-selection <path>] [--github-output <path>] [--projection-json] [--json]"
+  oasis7-ci plan --input <plan_request.toml> [--output-selection <path>] [--github-output <path>] [--projection-json] [--json]
+  oasis7-ci verify-gate (--plan <json>|--plan-file <path>) (--needs <json>|--needs-file <path>) --config <scope.json> --gate-policy <gate_policy.json> [--full ...] [--json]"
 }
