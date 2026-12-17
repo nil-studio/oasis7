@@ -1066,7 +1066,7 @@ jobs:
           TESTED_SHA: ${{ steps.select.outputs.tested_sha }}
         run: |
           set -euo pipefail
-          image_source=f7929882d87c20e598fd808ef89472803cb6e3b0
+          image_source=38969bea559bafa8e247ff2014f6bf572b98b574
           compatible=false
           if [[ "$TESTED_SHA" =~ ^[0-9a-f]{40}$ ]] &&
              git cat-file -e "${image_source}^{commit}" 2>/dev/null &&
