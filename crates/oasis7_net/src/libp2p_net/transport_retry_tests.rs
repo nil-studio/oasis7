@@ -229,7 +229,7 @@ fn request_with_providers_does_not_fallback_outside_provider_subset() {
 }
 
 #[test]
-fn refresh_peer_discovery_enforces_budgets_and_skips_known_connected_peer_backfill() {
+fn refresh_peer_discovery_respects_republish_and_query_budgets() {
     let keypair = Keypair::generate_ed25519();
     let template = signed_discovery_peer_record(
         &keypair,
