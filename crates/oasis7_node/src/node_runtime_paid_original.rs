@@ -1,5 +1,5 @@
-//! Dark #8337. Only the two typed entry points can retain a local original.
-//! Neither method writes to the live queue or grants execution authority.
+//! Dark #8337. Only the typed entry points can retain a local original.
+//! No method writes to the live queue or grants execution authority.
 use super::{
     CanonicalCborAllocator, CanonicalCborWorkV1, NodeRuntime, QualificationError, RefCell,
     ReservedValue, Work, WorkError, add, charge, cleanup_qualification::Refusal, mul,
@@ -115,3 +115,6 @@ impl NodeRuntime {
         admit()
     }
 }
+
+#[path = "node_runtime_scheduler_original.rs"]
+mod scheduler;
