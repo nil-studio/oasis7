@@ -636,8 +636,7 @@ impl SessionPoll {
             let _catchup_phase = super::stream_budget_diagnostics::phase(31);
             let mut server = lock_shared_server(shared)?;
             let current = server
-                .verified_world_view
-                .as_ref()
+                .published_verified_service_view()
                 .map(|view| (view.version().clone(), view.continuation().clone()));
             let source = server
                 .config

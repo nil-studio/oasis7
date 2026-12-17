@@ -189,6 +189,35 @@ impl ViewerRuntimeLiveServer {
             })
     }
 
+    /// The still-published source can attest an anonymous snapshot even when
+    /// a newer read is waiting to be published. It cannot authorize sessions.
+    pub(super) fn displaced_snapshot_recovery_view(
+        &self,
+    ) -> Option<&crate::world_service::verified_view::VerifiedWorldView> {
+        let working = self.configured_verified_service_view()?;
+        let published = self.published_recovery_projection.as_ref()?;
+        let view = published.displaced.as_ref()?;
+        if !published.matches(view)
+            || !self.service_view_matches_config(view)
+            || view.version().commit.position != self.last_chain_committed_height
+            || working.version().commit.position <= view.version().commit.position
+        {
+            return None;
+        }
+        let previous = view.continuation();
+        let next = working.continuation();
+        let continues = if view.formal_commit().is_some() || working.formal_commit().is_some() {
+            next.stream_id == previous.stream_id
+                && next.scope_id == previous.scope_id
+                && next.era == previous.era
+                && next.sequence >= previous.sequence
+                && working.certifies_successor_of(view)
+        } else {
+            next.validate_continuation(previous).is_ok()
+        };
+        continues.then_some(view)
+    }
+
     pub(super) fn initial_snapshot_recovery(
         &self,
         snapshot: Option<&mut WorldSnapshot>,
@@ -199,7 +228,14 @@ impl ViewerRuntimeLiveServer {
                 self.world.state().time,
             )));
         }
-        let Some(view) = self.published_verified_service_view() else {
+        let source = self.published_verified_service_view().or_else(|| {
+            if snapshot.is_some() {
+                self.displaced_snapshot_recovery_view()
+            } else {
+                None
+            }
+        });
+        let Some(view) = source else {
             return Ok(None);
         };
         // Bind the entire transmitted state, including non-spatial claims
