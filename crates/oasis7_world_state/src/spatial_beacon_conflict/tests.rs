@@ -203,8 +203,10 @@ fn fragment_material_yield_and_radiation_decay_table_is_deterministic_across_fiv
 
 #[test]
 fn crisis_instance_v2_enforces_lead_ticks_zero_forecast_loss_and_sensor_pack_visibility() {
-    let mut state = WorldState::default();
-    state.time = 10;
+    let mut state = WorldState {
+        time: 10,
+        ..Default::default()
+    };
     let (c_near, c_far) = (
         ChunkCoord { x: 2, y: 2, z: 0 },
         ChunkCoord { x: 18, y: 18, z: 0 },
@@ -323,8 +325,10 @@ fn crisis_instance_v2_enforces_lead_ticks_zero_forecast_loss_and_sensor_pack_vis
 
 #[test]
 fn escrow_beacon_prevents_double_spend_enforces_colocation_cas_single_fill_and_releases_cleanly() {
-    let mut state = WorldState::default();
-    state.time = 5;
+    let mut state = WorldState {
+        time: 5,
+        ..Default::default()
+    };
     let (chunk_a, chunk_b) = (
         ChunkCoord { x: 1, y: 1, z: 0 },
         ChunkCoord { x: 8, y: 8, z: 0 },
@@ -512,8 +516,10 @@ fn escrow_beacon_prevents_double_spend_enforces_colocation_cas_single_fill_and_r
 
 #[test]
 fn escrow_beacon_enforces_four_slot_cap_buy_side_oc_conservation_and_expiry_release() {
-    let mut state = WorldState::default();
-    state.time = 2;
+    let mut state = WorldState {
+        time: 2,
+        ..Default::default()
+    };
     let chunk = ChunkCoord { x: 0, y: 0, z: 0 };
     seed_location_and_site(
         &mut state,
@@ -688,8 +694,10 @@ fn escrow_beacon_enforces_four_slot_cap_buy_side_oc_conservation_and_expiry_rele
 #[test]
 fn conflict_checkpoint_pool_enforces_war_defer_default_physical_sustainment_contractor_isolation_and_128kib_budget()
  {
-    let mut state = WorldState::default();
-    state.time = 20;
+    let mut state = WorldState {
+        time: 20,
+        ..Default::default()
+    };
     assert_eq!(
         state.active_conflict_settlement_profile(),
         ConflictSettlementProfileV1::LegacyCoreDefer
