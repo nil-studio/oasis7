@@ -456,8 +456,10 @@ impl super::NodeRuntime {
         work: &mut CanonicalCborWorkV1,
         cancelled: &mut dyn FnMut() -> bool,
     ) -> Result<ReservedValue<Vec<u8>>, &'static str> {
+        use super::paid_original::signed_agent::SignedAgentRefusal;
         self.qualify_signed_proposal(local_genesis, first_id, inputs, work, cancelled)
             .map_err(|error| match error {
+                LocalRefusal::SignedAgent(SignedAgentRefusal::Correlation) => "correlation",
                 LocalRefusal::SignedAgent(_) => "signed agent",
                 _ => "pending",
             })
@@ -573,6 +575,11 @@ mod proposal_tests {
         ));
         assert_eq!(pool.used(), held);
         work.visits_remaining = 10_000_000;
+        assert!(matches!(
+            pending.encode_window(256, true, &mut work, &mut || false),
+            Err(WorkError::ResourceLimited("incomplete signed proposal"))
+        ));
+        assert_eq!(pool.used(), held);
         for count in [1, 23, 24, 255, 256] {
             let encoded = pending
                 .encode_proposal_window(count, &mut work, &mut || false)

@@ -773,11 +773,15 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
             assert_eq!(memory.used(), held);
             produced_batch.push(produced);
         }
-        // Reject a late wrapped route after all earlier direct signatures passed.
+        // Reject a late correlation mismatch after all earlier direct signatures passed.
         // Retry with the same originals, then cross the independent wire decoder.
-        let mut raw = raw;
+        let mut changed = direct.last().unwrap().clone();
+        changed.correlation.payload_digest.push('0');
+        let mut invalid =
+            encode_paid_direct_intent_v1(&changed, &memory, &mut work, &mut || false, maximum)
+                .unwrap();
         let retained = memory.used();
-        std::mem::swap(&mut produced_batch[18], &mut raw[18]);
+        std::mem::swap(produced_batch.last_mut().unwrap(), &mut invalid);
         assert!(matches!(
             node.signed_proposal_for_test(
                 "genesis",
@@ -786,10 +790,12 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
                 &mut allowance(),
                 &mut || false
             ),
-            Err("signed agent")
+            Err("correlation")
         ));
         assert_eq!(memory.used(), retained);
-        std::mem::swap(&mut produced_batch[18], &mut raw[18]);
+        std::mem::swap(produced_batch.last_mut().unwrap(), &mut invalid);
+        drop(invalid);
+        let retained = memory.used();
         let proposal = node
             .signed_proposal_for_test("genesis", 101, &produced_batch, &mut work, &mut || false)
             .unwrap();
