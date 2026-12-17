@@ -198,3 +198,139 @@ fn cache_archive_compact_round_trip_alias_dedup_zstd_guard_and_upload_bound_cont
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[cfg(unix)]
+#[test]
+fn cache_archive_unpack_restores_mtime_on_restrictive_modes() {
+    use std::io::Write as _;
+    use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+    use std::process::Stdio;
+
+    let tmp = temp_test_dir("restrictive");
+    let staged = tmp.join("staged");
+    let deps_dir = staged.join("target/debug/deps");
+    fs::create_dir_all(&deps_dir).unwrap();
+
+    let ro_file = deps_dir.join("libwo-0123456789abcdef.rlib");
+    let payload = b"restrictive mode payload".repeat(32);
+    fs::write(&ro_file, &payload).unwrap();
+
+    let ts_ns: i64 = 1_700_123_456_000_000_000;
+    let ts = UNIX_EPOCH + Duration::from_nanos(ts_ns as u64);
+    fs::File::open(&ro_file)
+        .unwrap()
+        .set_times(fs::FileTimes::new().set_accessed(ts).set_modified(ts))
+        .unwrap();
+    fs::set_permissions(&ro_file, fs::Permissions::from_mode(0o400)).unwrap();
+    fs::File::open(&deps_dir)
+        .unwrap()
+        .set_times(fs::FileTimes::new().set_accessed(ts).set_modified(ts))
+        .unwrap();
+    fs::set_permissions(&deps_dir, fs::Permissions::from_mode(0o111)).unwrap();
+
+    let sha = sha256_hex(&payload);
+    let manifest = format!(
+        r#"{{
+  "directories": {{
+    "debug/deps": {{ "mode": 73, "mtime_ns": {ts_ns} }}
+  }},
+  "files": {{
+    "debug/deps/libwo-0123456789abcdef.rlib": {{
+      "bytes": {},
+      "mode": 256,
+      "mtime_ns": {ts_ns},
+      "sha256": "{sha}"
+    }}
+  }},
+  "inputs": {{}},
+  "schema_version": 2
+}}"#,
+        payload.len()
+    );
+    fs::write(staged.join("manifest.json"), manifest).unwrap();
+
+    let bin = env!("CARGO_BIN_EXE_oasis7-ci");
+    let archive_p = tmp.join("restrictive.tar.zst");
+    let pack_out = Command::new(bin)
+        .args([
+            "cache-archive",
+            "pack",
+            "--staged",
+            staged.to_str().unwrap(),
+            "--archive",
+            archive_p.to_str().unwrap(),
+            "--compact",
+        ])
+        .output()
+        .unwrap();
+    let _ = fs::set_permissions(&deps_dir, fs::Permissions::from_mode(0o755));
+    let _ = fs::set_permissions(&ro_file, fs::Permissions::from_mode(0o644));
+    assert!(
+        pack_out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&pack_out.stderr)
+    );
+
+    // Mutate file mode 256 (0o400) -> 128 (0o200, write-only) inside manifest.json
+    // (same 3-byte ASCII width, tar USTAR header covers only the 512-byte header block)
+    let raw_tar = Command::new("zstd")
+        .args(["-q", "-d", "-c", archive_p.to_str().unwrap()])
+        .output()
+        .unwrap()
+        .stdout;
+    let needle = br#""mode":256"#;
+    let needle_spaced = br#""mode": 256"#;
+    let patched_tar = if let Some(pos) = raw_tar.windows(needle.len()).position(|w| w == needle) {
+        let mut v = raw_tar;
+        v[pos..pos + needle.len()].copy_from_slice(br#""mode":128"#);
+        v
+    } else if let Some(pos) = raw_tar
+        .windows(needle_spaced.len())
+        .position(|w| w == needle_spaced)
+    {
+        let mut v = raw_tar;
+        v[pos..pos + needle_spaced.len()].copy_from_slice(br#""mode": 128"#);
+        v
+    } else {
+        panic!("expected mode 256 in archive manifest.json");
+    };
+    let mut zst = Command::new("zstd")
+        .args(["-q", "-f", "-o", archive_p.to_str().unwrap()])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    zst.stdin.take().unwrap().write_all(&patched_tar).unwrap();
+    assert!(zst.wait().unwrap().success());
+
+    let extracted = tmp.join("extracted");
+    let unp_out = Command::new(bin)
+        .args([
+            "cache-archive",
+            "unpack",
+            "--archive",
+            archive_p.to_str().unwrap(),
+            "--destination",
+            extracted.to_str().unwrap(),
+            "--compact",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        unp_out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&unp_out.stderr)
+    );
+
+    let ext_dir = extracted.join("target/debug/deps");
+    let ext_file = ext_dir.join("libwo-0123456789abcdef.rlib");
+    let dir_meta = fs::symlink_metadata(&ext_dir).unwrap();
+    let file_meta = fs::symlink_metadata(&ext_file).unwrap();
+    assert_eq!(dir_meta.mode() & 0o777, 0o111);
+    assert_eq!(file_meta.mode() & 0o777, 0o200);
+    assert_eq!(dir_meta.mtime(), 1_700_123_456);
+    assert_eq!(file_meta.mtime(), 1_700_123_456);
+
+    let _ = fs::set_permissions(&ext_dir, fs::Permissions::from_mode(0o755));
+    let _ = fs::set_permissions(&ext_file, fs::Permissions::from_mode(0o644));
+    let _ = fs::remove_dir_all(&tmp);
+}

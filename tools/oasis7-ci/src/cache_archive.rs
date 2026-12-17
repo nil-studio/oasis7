@@ -295,7 +295,18 @@ fn stat_staged_source(path: &Path) -> Result<(u64, u32, i64, (u64, u64)), String
     Ok((meta.len(), 0o644, mtime_ns, (0, 0)))
 }
 
-fn apply_mode_and_mtime(path: &Path, mode: u32, mtime_ns: Option<i64>) -> Result<(), String> {
+fn set_handle_mtime(path: &Path, file: &File, mtime_ns: Option<i64>) -> Result<(), String> {
+    if let Some(ns) = mtime_ns
+        && ns >= 0
+    {
+        let ts = UNIX_EPOCH + Duration::from_nanos(u64::try_from(ns).unwrap_or(0));
+        file.set_times(FileTimes::new().set_accessed(ts).set_modified(ts))
+            .map_err(|e| format!("set_times failed on '{}': {e}", path.display()))?;
+    }
+    Ok(())
+}
+
+fn apply_mode(path: &Path, mode: u32) -> Result<(), String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
@@ -303,18 +314,17 @@ fn apply_mode_and_mtime(path: &Path, mode: u32, mtime_ns: Option<i64>) -> Result
             .map_err(|e| format!("chmod failed on '{}': {e}", path.display()))?;
     }
     #[cfg(not(unix))]
-    let _ = mode;
+    let _ = (path, mode);
+    Ok(())
+}
 
-    if let Some(ns) = mtime_ns
-        && ns > 0
-    {
-        let ts = UNIX_EPOCH + Duration::from_nanos(u64::try_from(ns).unwrap_or(0));
+fn apply_mtime_then_mode(path: &Path, mode: u32, mtime_ns: Option<i64>) -> Result<(), String> {
+    if mtime_ns.is_some_and(|ns| ns >= 0) {
         let f = File::open(path)
             .map_err(|e| format!("open for set_times failed on '{}': {e}", path.display()))?;
-        f.set_times(FileTimes::new().set_accessed(ts).set_modified(ts))
-            .map_err(|e| format!("set_times failed on '{}': {e}", path.display()))?;
+        set_handle_mtime(path, &f, mtime_ns)?;
     }
-    Ok(())
+    apply_mode(path, mode)
 }
 
 pub fn pack_workspace_archive(
@@ -662,17 +672,18 @@ pub fn unpack_workspace_archive(
                     }
                     remaining -= chunk as u64;
                 }
+                if let Some(h) = hasher
+                    && Some(digest_to_hex(&h.finalize()).as_str()) != expected.sha256.as_deref()
+                {
+                    return Err("compact archive payload checksum mismatch".to_string());
+                }
+                set_handle_mtime(
+                    &out_p,
+                    &out_f,
+                    if compact { expected.mtime_ns } else { None },
+                )?;
             }
-            if let Some(h) = hasher
-                && Some(digest_to_hex(&h.finalize()).as_str()) != expected.sha256.as_deref()
-            {
-                return Err("compact archive payload checksum mismatch".to_string());
-            }
-            apply_mode_and_mtime(
-                &out_p,
-                expected.mode,
-                if compact { expected.mtime_ns } else { None },
-            )?;
+            apply_mode(&out_p, expected.mode)?;
             let pad = read_checked_tar_padding(&mut stdout, hdr_size)?;
             consumed += (TAR_BLOCKSIZE as u64) + hdr_size + pad;
         }
@@ -687,7 +698,7 @@ pub fn unpack_workspace_archive(
         }
         for (dname, dmeta) in dir_names.into_iter().rev() {
             let dp = safe_target_child(&target_root, dname)?;
-            apply_mode_and_mtime(&dp, dmeta.mode, if compact { dmeta.mtime_ns } else { None })?;
+            apply_mtime_then_mode(&dp, dmeta.mode, if compact { dmeta.mtime_ns } else { None })?;
         }
         Ok(parsed)
     })();
