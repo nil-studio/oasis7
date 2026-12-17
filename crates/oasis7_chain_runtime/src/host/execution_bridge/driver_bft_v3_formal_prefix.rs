@@ -183,7 +183,11 @@ impl FormalBftHeaderLedgerExecutionV3 {
         let proof = public.verify(&self.origin.handoff)?;
         check_target(&proof, exact_height, exact_header_id)?;
         for (index, stored) in self.ledger.records().enumerate() {
-            if input.entries().get(index) != Some(&stored.input()) {
+            if !input
+                .entries()
+                .get(index)
+                .is_some_and(|entry| stored.matches_entry(entry))
+            {
                 return Err(
                     "wire 3 prefix conflicts with original private history or pending QC".into(),
                 );
@@ -193,6 +197,21 @@ impl FormalBftHeaderLedgerExecutionV3 {
         self.replay(input, true)?;
         // Throw away every candidate/cache and reread the exact durable bytes.
         self.verified_cut(exact_height, exact_header_id)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn assert_retained_records(&self, input: &PrivateHeaderPrefixV3) {
+        assert_eq!(self.ledger.records().count(), input.entries().len());
+        for (record, entry) in self.ledger.records().zip(input.entries()) {
+            assert!(record.matches_entry(entry));
+            let mut changed = entry.clone();
+            changed.actions_cbor.push(0);
+            assert!(!record.matches_entry(&changed));
+            assert_eq!(
+                record.digest().unwrap(),
+                blake3_hex(&serde_cbor::to_vec(record).unwrap())
+            );
+        }
     }
 
     pub(crate) fn verified_cut(

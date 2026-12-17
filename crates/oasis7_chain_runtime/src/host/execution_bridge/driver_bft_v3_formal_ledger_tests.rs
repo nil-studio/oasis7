@@ -139,6 +139,7 @@ fn recovery() {
             .is_err()
     );
     let cut = reopened.verified_cut(height, &id).unwrap();
+    reopened.assert_retained_records(&input);
     assert_eq!(cut.durable_record_digest(), digest);
     assert_eq!(cut.certified_prefix().entries.len(), 3);
     let first = &input.entries()[0].certificate;
