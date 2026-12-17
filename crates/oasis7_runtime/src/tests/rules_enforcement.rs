@@ -461,21 +461,26 @@ fn rule_decision_override_and_cost_apply() {
     );
 }
 
-#[test]
-fn rule_decision_rejects_on_insufficient_resources() {
+fn run_rule_decision_cost_rejection_case(
+    module_id: &str,
+    wasm_bytes: &[u8],
+    initial_balances: &[(ResourceKind, i64)],
+    cost_entries: &[(ResourceKind, i64)],
+) -> World {
     let mut world = World::new();
     world.set_policy(PolicySet::allow_all());
-    world.set_resource_balance(ResourceKind::Electricity, 1);
+    for &(kind, amount) in initial_balances {
+        world.set_resource_balance(kind, amount);
+    }
 
-    let wasm_bytes = b"rule-decision-cost";
     let wasm_hash = util::sha256_hex(wasm_bytes);
     world
         .register_module_artifact(wasm_hash.clone(), wasm_bytes)
         .unwrap();
 
     let module_manifest = ModuleManifest {
-        module_id: "m.rule.cost".to_string(),
-        name: "RuleCost".to_string(),
+        module_id: module_id.to_string(),
+        name: "RuleCostCase".to_string(),
         version: "0.1.0".to_string(),
         kind: ModuleKind::Pure,
         role: ModuleRole::Rule,
@@ -504,8 +509,8 @@ fn rule_decision_rejects_on_insufficient_resources() {
     let changes = ModuleChangeSet {
         register: vec![module_manifest.clone()],
         activate: vec![ModuleActivation {
-            module_id: module_manifest.module_id.clone(),
-            version: module_manifest.version.clone(),
+            module_id: module_manifest.module_id,
+            version: module_manifest.version,
         }],
         ..ModuleChangeSet::default()
     };
@@ -528,7 +533,9 @@ fn rule_decision_rejects_on_insufficient_resources() {
     world.apply_proposal(proposal_id).unwrap();
 
     let mut cost = ResourceDelta::default();
-    cost.entries.insert(ResourceKind::Electricity, -3);
+    for &(kind, delta) in cost_entries {
+        cost.entries.insert(kind, delta);
+    }
     let decision = RuleDecision {
         action_id: 1,
         verdict: RuleVerdict::Allow,
@@ -553,8 +560,18 @@ fn rule_decision_rejects_on_insufficient_resources() {
         pos: pos(0, 0),
     });
     world.step_with_modules(&mut sandbox).unwrap();
-
     assert!(!world.state().agents.contains_key("agent-1"));
+    world
+}
+
+#[test]
+fn rule_decision_rejects_on_insufficient_resources() {
+    let world = run_rule_decision_cost_rejection_case(
+        "m.rule.cost",
+        b"rule-decision-cost",
+        &[(ResourceKind::Electricity, 1)],
+        &[(ResourceKind::Electricity, -3)],
+    );
     assert_eq!(world.resource_balance(ResourceKind::Electricity), 1);
     let last = world.journal().events.last().unwrap();
     match &last.body {
@@ -567,102 +584,15 @@ fn rule_decision_rejects_on_insufficient_resources() {
 
 #[test]
 fn rule_decision_cost_overflow_rejected_without_partial_apply() {
-    let mut world = World::new();
-    world.set_policy(PolicySet::allow_all());
-    world.set_resource_balance(ResourceKind::Electricity, 5);
-    world.set_resource_balance(ResourceKind::Data, i64::MAX);
-
-    let wasm_bytes = b"rule-decision-cost-overflow";
-    let wasm_hash = util::sha256_hex(wasm_bytes);
-    world
-        .register_module_artifact(wasm_hash.clone(), wasm_bytes)
-        .unwrap();
-
-    let module_manifest = ModuleManifest {
-        module_id: "m.rule.cost.overflow".to_string(),
-        name: "RuleCostOverflow".to_string(),
-        version: "0.1.0".to_string(),
-        kind: ModuleKind::Pure,
-        role: ModuleRole::Rule,
-        wasm_hash: wasm_hash.clone(),
-        interface_version: "wasm-1".to_string(),
-        abi_contract: ModuleAbiContract::default(),
-        exports: vec!["call".to_string()],
-        subscriptions: vec![ModuleSubscription {
-            event_kinds: Vec::new(),
-            action_kinds: vec!["action.register_agent".to_string()],
-            stage: Some(ModuleSubscriptionStage::PreAction),
-            filters: None,
-        }],
-        required_caps: Vec::new(),
-        artifact_identity: Some(super::signed_test_artifact_identity(wasm_hash.as_str())),
-        limits: ModuleLimits {
-            max_mem_bytes: 1024,
-            max_gas: 10_000,
-            max_call_rate: 1,
-            max_output_bytes: 1024,
-            max_effects: 0,
-            max_emits: 1,
-        },
-    };
-
-    let changes = ModuleChangeSet {
-        register: vec![module_manifest.clone()],
-        activate: vec![ModuleActivation {
-            module_id: module_manifest.module_id.clone(),
-            version: module_manifest.version.clone(),
-        }],
-        ..ModuleChangeSet::default()
-    };
-
-    let mut content = serde_json::Map::new();
-    content.insert(
-        "module_changes".to_string(),
-        serde_json::to_value(&changes).unwrap(),
+    let world = run_rule_decision_cost_rejection_case(
+        "m.rule.cost.overflow",
+        b"rule-decision-cost-overflow",
+        &[
+            (ResourceKind::Electricity, 5),
+            (ResourceKind::Data, i64::MAX),
+        ],
+        &[(ResourceKind::Electricity, -1), (ResourceKind::Data, 1)],
     );
-    let manifest = Manifest {
-        version: 2,
-        content: serde_json::Value::Object(content),
-    };
-
-    let proposal_id = world.propose_manifest_update(manifest, "alice").unwrap();
-    world.shadow_proposal(proposal_id).unwrap();
-    world
-        .approve_proposal(proposal_id, "bob", ProposalDecision::Approve)
-        .unwrap();
-    world.apply_proposal(proposal_id).unwrap();
-
-    let mut cost = ResourceDelta::default();
-    cost.entries.insert(ResourceKind::Electricity, -1);
-    cost.entries.insert(ResourceKind::Data, 1);
-    let decision = RuleDecision {
-        action_id: 1,
-        verdict: RuleVerdict::Allow,
-        override_action: None,
-        cost,
-        notes: Vec::new(),
-    };
-    let output = ModuleOutput {
-        new_state: None,
-        effects: Vec::new(),
-        emits: vec![ModuleEmit {
-            kind: "rule.decision".to_string(),
-            payload: serde_json::to_value(&decision).unwrap(),
-        }],
-        tick_lifecycle: None,
-        output_bytes: 128,
-    };
-    let mut sandbox = FixedSandbox::succeed(output);
-
-    world.submit_action(Action::RegisterAgent {
-        agent_id: "agent-1".to_string(),
-        pos: pos(0, 0),
-    });
-    world
-        .step_with_modules(&mut sandbox)
-        .expect("overflow cost should be rejected, not fatal");
-
-    assert!(!world.state().agents.contains_key("agent-1"));
     assert_eq!(world.resource_balance(ResourceKind::Electricity), 5);
     assert_eq!(world.resource_balance(ResourceKind::Data), i64::MAX);
     let last = world.journal().events.last().unwrap();
@@ -726,62 +656,41 @@ fn bootstrapped_m1_transfer_rule_world() -> World {
 
 #[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
 #[test]
-fn m1_move_rule_rejects_when_insufficient_resources() {
-    let mut world = bootstrapped_m1_move_rule_world();
-    world.set_resource_balance(ResourceKind::Electricity, 0);
-
+fn m1_move_rule_rejects_insufficient_resources_or_same_position() {
     let mut sandbox = super::power_bootstrap::shared_test_wasm_executor();
+    for (electricity, target, expect_insufficient) in
+        [(0_i64, pos(100_000, 0), true), (10_i64, pos(0, 0), false)]
+    {
+        let mut world = bootstrapped_m1_move_rule_world();
+        world.set_resource_balance(ResourceKind::Electricity, electricity);
+        world.submit_action(Action::RegisterAgent {
+            agent_id: "agent-1".to_string(),
+            pos: pos(0, 0),
+        });
+        world.step_with_modules(&mut sandbox).unwrap();
 
-    world.submit_action(Action::RegisterAgent {
-        agent_id: "agent-1".to_string(),
-        pos: pos(0, 0),
-    });
-    world.step_with_modules(&mut sandbox).unwrap();
+        world.submit_action(Action::MoveAgent {
+            agent_id: "agent-1".to_string(),
+            to: target,
+        });
+        world.step_with_modules(&mut sandbox).unwrap();
 
-    world.submit_action(Action::MoveAgent {
-        agent_id: "agent-1".to_string(),
-        to: pos(100_000, 0),
-    });
-    world.step_with_modules(&mut sandbox).unwrap();
-
-    let last = world.journal().events.last().unwrap();
-    match &last.body {
-        WorldEventBody::Domain(DomainEvent::ActionRejected { reason, .. }) => {
-            assert!(matches!(reason, RejectReason::InsufficientResources { .. }));
+        let last = world.journal().events.last().unwrap();
+        match &last.body {
+            WorldEventBody::Domain(DomainEvent::ActionRejected { reason, .. }) => {
+                if expect_insufficient {
+                    assert!(matches!(reason, RejectReason::InsufficientResources { .. }));
+                } else {
+                    assert!(matches!(reason, RejectReason::RuleDenied { .. }));
+                }
+            }
+            other => panic!("unexpected event: {other:?}"),
         }
-        other => panic!("unexpected event: {other:?}"),
+        assert_eq!(
+            world.resource_balance(ResourceKind::Electricity),
+            electricity
+        );
     }
-    assert_eq!(world.resource_balance(ResourceKind::Electricity), 0);
-}
-
-#[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
-#[test]
-fn m1_move_rule_denies_same_position() {
-    let mut world = bootstrapped_m1_move_rule_world();
-    world.set_resource_balance(ResourceKind::Electricity, 10);
-
-    let mut sandbox = super::power_bootstrap::shared_test_wasm_executor();
-
-    world.submit_action(Action::RegisterAgent {
-        agent_id: "agent-1".to_string(),
-        pos: pos(0, 0),
-    });
-    world.step_with_modules(&mut sandbox).unwrap();
-
-    world.submit_action(Action::MoveAgent {
-        agent_id: "agent-1".to_string(),
-        to: pos(0, 0),
-    });
-    world.step_with_modules(&mut sandbox).unwrap();
-
-    let last = world.journal().events.last().unwrap();
-    match &last.body {
-        WorldEventBody::Domain(DomainEvent::ActionRejected { reason, .. }) => {
-            assert!(matches!(reason, RejectReason::RuleDenied { .. }));
-        }
-        other => panic!("unexpected event: {other:?}"),
-    }
-    assert_eq!(world.resource_balance(ResourceKind::Electricity), 10);
 }
 
 #[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]

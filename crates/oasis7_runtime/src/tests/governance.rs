@@ -293,66 +293,37 @@ fn governance_controller_registry_rejects_restricted_grant_admin_without_policy(
 }
 
 #[test]
-fn update_restricted_claim_admin_registry_rejects_controller_account_outside_ecosystem_slot() {
-    let mut world = World::new();
-    set_main_token_controller_registry_for_tests(&mut world, &["liveops"], &["liveops"]);
-    let journal_len_before = world.journal().events.len();
+fn update_restricted_claim_admin_registry_rejects_invalid_controller_or_missing_signer_policy() {
+    for (controller_account_id, expected_note) in [
+        (
+            "msig.wrong_controller.v1",
+            "ecosystem treasury controller slot",
+        ),
+        ("liveops", "missing restricted grant admin signer policy"),
+    ] {
+        let mut world = World::new();
+        set_main_token_controller_registry_for_tests(&mut world, &["liveops"], &["liveops"]);
+        let journal_len_before = world.journal().events.len();
 
-    world.submit_action(Action::UpdateRestrictedStarterClaimAdminRegistry {
-        controller_account_id: "msig.wrong_controller.v1".to_string(),
-        next_admin_account_ids: vec!["ops_backup".to_string()],
-    });
-    world
-        .step()
-        .expect("reject wrong controller slot registry update");
+        world.submit_action(Action::UpdateRestrictedStarterClaimAdminRegistry {
+            controller_account_id: controller_account_id.to_string(),
+            next_admin_account_ids: vec!["ops_backup".to_string()],
+        });
+        world.step().expect("reject invalid registry update");
 
-    let rejection = world.journal().events[journal_len_before..]
-        .iter()
-        .find_map(|event| match &event.body {
-            WorldEventBody::Domain(DomainEvent::ActionRejected { reason, .. }) => Some(reason),
-            _ => None,
-        })
-        .expect("registry update rejection");
-    match rejection {
-        RejectReason::RuleDenied { notes } => {
-            assert!(
-                notes
-                    .iter()
-                    .any(|note| note.contains("ecosystem treasury controller slot"))
-            );
+        let rejection = world.journal().events[journal_len_before..]
+            .iter()
+            .find_map(|event| match &event.body {
+                WorldEventBody::Domain(DomainEvent::ActionRejected { reason, .. }) => Some(reason),
+                _ => None,
+            })
+            .expect("registry update rejection");
+        match rejection {
+            RejectReason::RuleDenied { notes } => {
+                assert!(notes.iter().any(|note| note.contains(expected_note)));
+            }
+            other => panic!("expected rule denied, got {other:?}"),
         }
-        other => panic!("expected rule denied, got {other:?}"),
-    }
-}
-
-#[test]
-fn update_restricted_claim_admin_registry_rejects_account_without_signer_policy() {
-    let mut world = World::new();
-    set_main_token_controller_registry_for_tests(&mut world, &["liveops"], &["liveops"]);
-    let journal_len_before = world.journal().events.len();
-
-    world.submit_action(Action::UpdateRestrictedStarterClaimAdminRegistry {
-        controller_account_id: "liveops".to_string(),
-        next_admin_account_ids: vec!["ops_backup".to_string()],
-    });
-    world.step().expect("reject policy-missing registry update");
-
-    let rejection = world.journal().events[journal_len_before..]
-        .iter()
-        .find_map(|event| match &event.body {
-            WorldEventBody::Domain(DomainEvent::ActionRejected { reason, .. }) => Some(reason),
-            _ => None,
-        })
-        .expect("registry update rejection");
-    match rejection {
-        RejectReason::RuleDenied { notes } => {
-            assert!(
-                notes
-                    .iter()
-                    .any(|note| { note.contains("missing restricted grant admin signer policy") })
-            );
-        }
-        other => panic!("expected rule denied, got {other:?}"),
     }
 }
 
@@ -595,12 +566,15 @@ fn governance_apply_with_finality_rejects_threshold_mismatch() {
     assert!(matches!(err, WorldError::GovernanceFinalityInvalid { .. }));
 }
 
-#[test]
-fn governance_apply_with_finality_rejects_validator_set_hash_mismatch() {
+fn assert_governance_finality_certificate_mismatch(
+    name: &str,
+    tamper: impl FnOnce(&mut GovernanceFinalityCertificate),
+    expected_reason: &str,
+) {
     let mut world = World::new();
     let manifest = Manifest {
         version: 2,
-        content: json!({ "name": "validator-set-hash-mismatch" }),
+        content: json!({ "name": name }),
     };
     let proposal_id = world.propose_manifest_update(manifest, "alice").unwrap();
     world.shadow_proposal(proposal_id).unwrap();
@@ -609,38 +583,32 @@ fn governance_apply_with_finality_rejects_validator_set_hash_mismatch() {
         .unwrap();
 
     let mut certificate = world.build_local_finality_certificate(proposal_id).unwrap();
-    certificate.validator_set_hash = "deadbeef".to_string();
+    tamper(&mut certificate);
     let err = world
         .apply_proposal_with_finality(proposal_id, &certificate)
         .unwrap_err();
     let WorldError::GovernanceFinalityInvalid { reason } = err else {
         panic!("expected GovernanceFinalityInvalid");
     };
-    assert!(reason.contains("validator_set_hash mismatch"));
+    assert!(reason.contains(expected_reason));
+}
+
+#[test]
+fn governance_apply_with_finality_rejects_validator_set_hash_mismatch() {
+    assert_governance_finality_certificate_mismatch(
+        "validator-set-hash-mismatch",
+        |cert| cert.validator_set_hash = "deadbeef".to_string(),
+        "validator_set_hash mismatch",
+    );
 }
 
 #[test]
 fn governance_apply_with_finality_rejects_stake_root_mismatch() {
-    let mut world = World::new();
-    let manifest = Manifest {
-        version: 2,
-        content: json!({ "name": "stake-root-mismatch" }),
-    };
-    let proposal_id = world.propose_manifest_update(manifest, "alice").unwrap();
-    world.shadow_proposal(proposal_id).unwrap();
-    world
-        .approve_proposal(proposal_id, "bob", ProposalDecision::Approve)
-        .unwrap();
-
-    let mut certificate = world.build_local_finality_certificate(proposal_id).unwrap();
-    certificate.stake_root = "deadbeef".to_string();
-    let err = world
-        .apply_proposal_with_finality(proposal_id, &certificate)
-        .unwrap_err();
-    let WorldError::GovernanceFinalityInvalid { reason } = err else {
-        panic!("expected GovernanceFinalityInvalid");
-    };
-    assert!(reason.contains("stake_root mismatch"));
+    assert_governance_finality_certificate_mismatch(
+        "stake-root-mismatch",
+        |cert| cert.stake_root = "deadbeef".to_string(),
+        "stake_root mismatch",
+    );
 }
 
 #[test]
@@ -799,62 +767,46 @@ fn governance_apply_emits_manifest_updated_before_applied() {
 }
 
 #[test]
-fn governance_timelock_blocks_early_apply() {
-    let mut world = World::new();
-    world
-        .set_governance_execution_policy(GovernanceExecutionPolicy {
-            timelock_ticks: 3,
-            ..GovernanceExecutionPolicy::default()
-        })
-        .unwrap();
+fn governance_timelock_and_epoch_gates_block_early_apply() {
+    for (name, policy, required_ticks) in [
+        (
+            "timelock",
+            GovernanceExecutionPolicy {
+                timelock_ticks: 3,
+                ..GovernanceExecutionPolicy::default()
+            },
+            3_usize,
+        ),
+        (
+            "epoch",
+            GovernanceExecutionPolicy {
+                epoch_length_ticks: 5,
+                activation_delay_epochs: 1,
+                ..GovernanceExecutionPolicy::default()
+            },
+            5_usize,
+        ),
+    ] {
+        let mut world = World::new();
+        world.set_governance_execution_policy(policy).unwrap();
+        let manifest = Manifest {
+            version: 2,
+            content: json!({ "name": name }),
+        };
+        let proposal_id = world.propose_manifest_update(manifest, "alice").unwrap();
+        world.shadow_proposal(proposal_id).unwrap();
+        world
+            .approve_proposal(proposal_id, "bob", ProposalDecision::Approve)
+            .unwrap();
 
-    let manifest = Manifest {
-        version: 2,
-        content: json!({ "name": "timelock" }),
-    };
-    let proposal_id = world.propose_manifest_update(manifest, "alice").unwrap();
-    world.shadow_proposal(proposal_id).unwrap();
-    world
-        .approve_proposal(proposal_id, "bob", ProposalDecision::Approve)
-        .unwrap();
+        let err = world.apply_proposal(proposal_id).unwrap_err();
+        assert!(matches!(err, WorldError::GovernancePolicyInvalid { .. }));
 
-    let err = world.apply_proposal(proposal_id).unwrap_err();
-    assert!(matches!(err, WorldError::GovernancePolicyInvalid { .. }));
-
-    for _ in 0..3 {
-        world.step().unwrap();
+        for _ in 0..required_ticks {
+            world.step().unwrap();
+        }
+        world.apply_proposal(proposal_id).unwrap();
     }
-    world.apply_proposal(proposal_id).unwrap();
-}
-
-#[test]
-fn governance_epoch_gate_blocks_early_apply() {
-    let mut world = World::new();
-    world
-        .set_governance_execution_policy(GovernanceExecutionPolicy {
-            epoch_length_ticks: 5,
-            activation_delay_epochs: 1,
-            ..GovernanceExecutionPolicy::default()
-        })
-        .unwrap();
-
-    let manifest = Manifest {
-        version: 2,
-        content: json!({ "name": "epoch" }),
-    };
-    let proposal_id = world.propose_manifest_update(manifest, "alice").unwrap();
-    world.shadow_proposal(proposal_id).unwrap();
-    world
-        .approve_proposal(proposal_id, "bob", ProposalDecision::Approve)
-        .unwrap();
-
-    let err = world.apply_proposal(proposal_id).unwrap_err();
-    assert!(matches!(err, WorldError::GovernancePolicyInvalid { .. }));
-
-    for _ in 0..5 {
-        world.step().unwrap();
-    }
-    world.apply_proposal(proposal_id).unwrap();
 }
 
 #[test]

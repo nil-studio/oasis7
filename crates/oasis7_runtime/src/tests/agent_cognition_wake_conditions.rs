@@ -96,9 +96,10 @@ fn every_wake_condition_kind_accepts_only_its_one_of_registry() {
         condition(valid("receipt_linked")),
         condition(valid("state_predicate")),
     ];
-    for item in conditions {
-        WakeConditionValidator::validate(std::slice::from_ref(&item))
-            .expect("valid WakeConditionV1 item");
+    assert_eq!(conditions.len(), 4);
+    assert!(WakeConditionValidator::validate(&conditions).is_ok());
+    for item in &conditions {
+        assert!(WakeConditionValidator::validate(std::slice::from_ref(item)).is_ok());
     }
 }
 
