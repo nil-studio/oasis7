@@ -182,7 +182,7 @@ mod progression_quote_tests {
                     payer_agent_id: "agent-a".into(),
                     profile_key: "power.alpha".into(),
                     profile_revision: 1,
-                    mode: oasis7_agent_api_types_mode(),
+                    mode: FactoryConstructionPowerMode::StartOnlySink,
                     electricity_amount: 0,
                     electricity_before: Some(0),
                     electricity_after: Some(0),
@@ -211,9 +211,5 @@ mod progression_quote_tests {
                 )
                 .is_err()
         );
-    }
-
-    fn oasis7_agent_api_types_mode() -> crate::world_industry::FactoryConstructionPowerMode {
-        crate::world_industry::FactoryConstructionPowerMode::StartOnlySink
     }
 }

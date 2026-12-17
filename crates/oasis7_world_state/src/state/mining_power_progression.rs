@@ -194,10 +194,12 @@ pub fn default_progression_construction_power_profiles() -> Vec<FactoryConstruct
             let electricity_amount = progression_factory_construction_electricity_cost(kind)?;
             Some(FactoryConstructionPowerProfileV1 {
                 factory_id: (*kind).to_string(),
-                mode: FactoryConstructionPowerMode::StartOnlySink,
+                factory_kind: (*kind).to_string(),
+                source_module_id: None,
                 electricity_amount,
-                active: true,
+                mode: FactoryConstructionPowerMode::StartOnlySink,
                 authority_revision: 1,
+                active: true,
             })
         })
         .collect()

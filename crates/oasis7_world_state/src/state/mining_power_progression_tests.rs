@@ -85,10 +85,12 @@ fn configure_starter_and_progression_world() -> WorldState {
             kind.to_string(),
             FactoryConstructionPowerProfileV1 {
                 factory_id: kind.to_string(),
-                mode: FactoryConstructionPowerMode::StartOnlySink,
+                factory_kind: kind.to_string(),
+                source_module_id: None,
                 electricity_amount: 10,
-                active: true,
+                mode: FactoryConstructionPowerMode::StartOnlySink,
                 authority_revision: 1,
+                active: true,
             },
         );
     }
