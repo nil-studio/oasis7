@@ -1795,12 +1795,10 @@ jobs:
           set -euo pipefail
           [[ "$POLICY_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ "$TESTED_SHA" =~ ^[0-9a-f]{40}$ ]]
-          authority="$(mktemp -d "$RUNNER_TEMP/feature-policy.XXXXXX")"
-          trap 'rm -rf -- "$authority"' EXIT
-          git show "${POLICY_SHA}:scripts/cargo-dev-architecture.json" >"$authority/rules.json"
+          git cat-file -e "${POLICY_SHA}:scripts/cargo-dev-architecture.json"
           oasis7_ci_bin="${OASIS7_CI_BIN:-/opt/oasis7-ci/1.2.0/bin/oasis7-ci}"
           [[ -x "$oasis7_ci_bin" ]]
-          "$oasis7_ci_bin" check-graph --repo-root "$GITHUB_WORKSPACE" --check-feature-policy --architecture-rules "$authority/rules.json" --plan-file "$RUNNER_TEMP/selection.json"
+          "$oasis7_ci_bin" check-graph --repo-root "$GITHUB_WORKSPACE" --check-feature-policy --architecture-rules scripts/cargo-dev-architecture.json --plan-file "$RUNNER_TEMP/selection.json"
       - name: Enforce trusted oasis7-ci workspace graph and obligation reconcile
         env:
           POLICY_SHA: ${{ needs.select.outputs.policy_sha }}
