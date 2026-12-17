@@ -108,12 +108,11 @@ impl StagedResults {
         Ok(())
     }
 
-    // The legacy caller owns the staging source and rejection diagnostics.
-    // Only the fully decoded destination may leave this handoff. Restore the
-    // source before propagating any codec refusal so the entire batch can retry.
+    // Only mutate a paid copy. Removing an inserted key on retry would
+    // not restore the source tree's allocation topology.
     #[cfg(test)]
     pub(super) fn paid_journal_copy(
-        &mut self,
+        &self,
         world: &World,
         memory: &oasis7_proto::memory_budget::MemoryBudget,
         work: &mut oasis7_wasm_abi::CanonicalCborWorkV1,
@@ -130,7 +129,7 @@ impl StagedResults {
             return Err("cancelled journal batch".into());
         }
         let mut target = Self::reserved(self.len(), memory)?;
-        for (original, id) in self.results.iter_mut().zip(&self.runtime_action_ids) {
+        for (original, id) in self.results.iter().zip(&self.runtime_action_ids) {
             let Some(id) = *id else {
                 target.append_paid(original, memory, work, cancelled, maximum)?;
                 continue;
@@ -138,8 +137,15 @@ impl StagedResults {
             if !original.receipt.is_object() || original.receipt.get("events").is_some() {
                 return Err("expected unfinished journal receipt".into());
             }
-            let (count, scratch) =
-                admit_journal_events(world, id, memory, work, cancelled, maximum)?;
+            let (count, mut scratch) = admit_journal_events(
+                world,
+                id,
+                original.receipt.as_object().unwrap().len(),
+                memory,
+                work,
+                cancelled,
+                maximum,
+            )?;
             let mut buffer = Vec::new();
             buffer
                 .try_reserve_exact(count)
@@ -157,19 +163,21 @@ impl StagedResults {
                     .ok_or("journal visit budget")?;
                 Ok(())
             })?;
-            let previous = rejection.map(|reason| original.rejected.replace(reason));
-            original.receipt["events"] = events;
-            let outcome = target.append_paid(original, memory, work, cancelled, maximum);
-            original
-                .receipt
-                .as_object_mut()
-                .expect("receipt object")
-                .remove("events");
-            if let Some(old) = previous {
-                original.rejected = old;
+            let mut copy = Self::reserved(1, memory)?;
+            copy.append_paid(original, memory, work, cancelled, maximum)?;
+            let result = &mut copy.results[0];
+            result.receipt["events"] = events;
+            if let Some(reason) = rejection {
+                result.rejected = Some(paid_diagnostic(
+                    reason,
+                    memory,
+                    &mut scratch,
+                    work,
+                    cancelled,
+                    maximum,
+                )?);
             }
-            drop(scratch);
-            outcome?;
+            target.append_paid(result, memory, work, cancelled, maximum)?;
         }
         if cancelled() {
             return Err("cancelled journal batch".into());
@@ -527,11 +535,12 @@ fn apply_sources<T: IntentSource>(
 
 // Qualify the concrete WorldEvent JSON profile before to_value. The source
 // journal is immutable across both passes. This reserves requested temporary
-// storage only, excluding the legacy receipt map and formatted diagnostics.
+// storage including the insertion into a separately paid receipt graph.
 #[cfg(test)]
 fn admit_journal_events(
     world: &World,
     id: u64,
+    members: usize,
     memory: &oasis7_proto::memory_budget::MemoryBudget,
     work: &mut oasis7_wasm_abi::CanonicalCborWorkV1,
     cancelled: &mut dyn FnMut() -> bool,
@@ -589,8 +598,14 @@ fn admit_journal_events(
     let tree =
         requested_btree_bytes::<String, serde_json::Value>(1).ok_or("journal tree overflow")?;
     let slot = std::mem::size_of::<serde_json::Value>();
+    let insertion = members
+        .checked_add(1)
+        .and_then(requested_btree_bytes::<String, serde_json::Value>)
+        .and_then(|bytes| bytes.checked_add("events".len()))
+        .ok_or("journal receipt overflow")?;
     let total = (length / 4)
         .checked_mul(tree)
+        .and_then(|n| n.checked_add(insertion))
         .and_then(|n| n.checked_add(length.checked_mul(4 * slot + 1)?))
         .and_then(|n| n.checked_add(count.checked_mul(slot)?))
         .filter(|n| *n <= maximum)
@@ -604,14 +619,81 @@ fn admit_journal_events(
     Ok((count, fee))
 }
 
+#[cfg(test)]
+pub(super) fn paid_diagnostic(
+    reason: &dyn std::fmt::Debug,
+    memory: &oasis7_proto::memory_budget::MemoryBudget,
+    scratch: &mut oasis7_proto::memory_budget::MemoryReservation,
+    work: &mut oasis7_wasm_abi::CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    maximum: usize,
+) -> Result<String, String> {
+    use std::fmt::{self, Write};
+    // Debug escaping can expand a string differently from JSON. Measure
+    // and emit through the same bounded sink, charging both passes.
+    struct Sink<'a> {
+        work: &'a mut oasis7_wasm_abi::CanonicalCborWorkV1,
+        cancelled: &'a mut dyn FnMut() -> bool,
+        remaining: usize,
+        output: Option<String>,
+    }
+    impl Write for Sink<'_> {
+        fn write_str(&mut self, part: &str) -> fmt::Result {
+            if (self.cancelled)() {
+                return Err(fmt::Error);
+            }
+            self.work.visits_remaining = self
+                .work
+                .visits_remaining
+                .checked_sub(1)
+                .ok_or(fmt::Error)?;
+            self.work.bytes_remaining = self
+                .work
+                .bytes_remaining
+                .checked_sub(u64::try_from(part.len()).map_err(|_| fmt::Error)?)
+                .ok_or(fmt::Error)?;
+            self.remaining = self.remaining.checked_sub(part.len()).ok_or(fmt::Error)?;
+            if let Some(out) = &mut self.output {
+                out.push_str(part);
+            }
+            Ok(())
+        }
+    }
+    let mut sink = Sink {
+        work,
+        cancelled,
+        remaining: maximum,
+        output: None,
+    };
+    write!(sink, "{reason:?}").map_err(|_| "journal diagnostic measurement")?;
+    let len = maximum - sink.remaining;
+    let mut fee = memory
+        .reserve(len, oasis7_proto::memory_budget::MemoryClass::Ordinary)
+        .map_err(|_| "journal diagnostic memory")?;
+    scratch.merge(&mut fee)?;
+    let mut out = String::new();
+    out.try_reserve_exact(len)
+        .map_err(|_| "journal diagnostic allocation")?;
+    if out.capacity() != len {
+        return Err("journal diagnostic capacity".into());
+    }
+    sink.output = Some(out);
+    sink.remaining = len;
+    write!(sink, "{reason:?}").map_err(|_| "journal diagnostic emission")?;
+    if sink.remaining != 0 {
+        return Err("journal diagnostic changed".into());
+    }
+    Ok(sink.output.unwrap())
+}
+
 fn journal_evidence(
     world: &World,
     id: u64,
     mut events: Vec<serde_json::Value>,
     mut visit: impl FnMut() -> Result<(), String>,
-) -> Result<(serde_json::Value, Option<String>), String> {
+) -> Result<(serde_json::Value, Option<&dyn std::fmt::Debug>), String> {
     // Build the final receipt array directly in journal order.
-    let mut first_rejection = None;
+    let mut first_rejection: Option<&dyn std::fmt::Debug> = None;
     for event in world.journal().events.iter() {
         visit()?;
         if event.caused_by != Some(CausedBy::Action(id)) {
@@ -622,7 +704,7 @@ fn journal_evidence(
                 &event.body
             && *action_id == id
         {
-            first_rejection = Some(format!("{reason:?}"));
+            first_rejection = Some(reason);
         }
         events.push(serde_json::to_value(event).map_err(|e| e.to_string())?);
     }
@@ -642,7 +724,7 @@ pub(super) fn finalize_intents(world: &mut World, staged: StagedResults) -> Resu
         if let Some(id) = runtime_action_id {
             let (events, first_rejection) = journal_evidence(world, id, Vec::new(), || Ok(()))?;
             if let Some(reason) = first_rejection {
-                result.rejected = Some(reason);
+                result.rejected = Some(format!("{reason:?}"));
             }
             result.receipt["events"] = events;
         }
