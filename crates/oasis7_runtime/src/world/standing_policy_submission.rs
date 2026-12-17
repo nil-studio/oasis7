@@ -33,10 +33,42 @@ struct DerivedActionMetrics {
 }
 
 impl World {
+    pub(in crate::world::agent_delegation) fn is_read_only_preview_decision_request(
+        request_id: &str,
+    ) -> bool {
+        matches!(
+            request_id,
+            "builtin-recipe-read-only-preview"
+                | "builtin-factory-read-only-preview"
+                | "native-resource-basis-transfer-preview-v1"
+        )
+    }
+
+    pub(super) fn load_standing_policy_in_ledger(
+        &self,
+        ledger: &Ledger,
+        agent_id: &str,
+        policy_id: &str,
+    ) -> Option<StandingPolicyV1> {
+        let owner = self.current_agent_owner(agent_id)?;
+        let world_id = self.effective_standing_policy_world_id();
+        let canonical_key =
+            StandingPolicyKeyV1::new(&world_id, &owner.player_id, agent_id, policy_id)
+                .canonical_storage_key()
+                .ok()?;
+        ledger
+            .controls
+            .get(&state_row_key(&canonical_key))
+            .and_then(|entry| match entry.as_standing_policy()? {
+                StandingPolicyLedgerRecord::StandingPolicyV1 { policy } => Some((**policy).clone()),
+                _ => None,
+            })
+    }
+
     /// Auto-selects a matching non-Revoked `StandingPolicyV1` when the agent has
     /// one covering `(action_kind, action_object_id)` and no one-shot owner override
     /// was supplied, preventing policy/guardrail bypass via omitted `policy_id`.
-    pub(in crate::world) fn resolve_effective_policy_id_for_action(
+    pub(in crate::world::agent_delegation) fn resolve_effective_policy_id_for_action(
         &self,
         ledger: &Ledger,
         agent_id: &str,
@@ -49,10 +81,9 @@ impl World {
         if context.override_actor.is_some() {
             return Ok(None);
         }
-        let Some(owner) = self.current_agent_owner(agent_id) else {
-            return Ok(None);
-        };
-        let Some((action_kind, action_object_id)) = action_scope(action) else {
+        let (Some(owner), Some((action_kind, action_object_id))) =
+            (self.current_agent_owner(agent_id), action_scope(action))
+        else {
             return Ok(None);
         };
         let recipe_id = match action {
@@ -79,6 +110,38 @@ impl World {
         Ok(candidates.into_iter().next().map(|p| p.policy_id))
     }
 
+    pub(in crate::world::agent_delegation) fn standing_policy_decision_already_reserved_or_applied(
+        &self,
+        ledger: &Ledger,
+        decision: &AgentDelegationDecisionV1,
+        action: &Action,
+    ) -> Result<bool, WorldError> {
+        let Some(policy_id) = self.resolve_effective_policy_id_for_action(
+            ledger,
+            &decision.agent_id,
+            action,
+            &decision.context,
+        )?
+        else {
+            return Ok(true);
+        };
+        let Some(policy) =
+            self.load_standing_policy_in_ledger(ledger, &decision.agent_id, &policy_id)
+        else {
+            return Ok(false);
+        };
+        Ok(policy.status.is_active()
+            && decision.context.policy_id.as_deref() == Some(policy_id.as_str())
+            && policy.last_submitted_request.as_ref().is_some_and(|req| {
+                req.request_id == decision.decision_request_id
+                    && matches!(
+                        req.disposition,
+                        StandingPolicyRequestDispositionV1::Pending
+                            | StandingPolicyRequestDispositionV1::Applied { .. }
+                    )
+            }))
+    }
+
     fn derive_action_metrics_for_policy(
         &self,
         policy: &StandingPolicyV1,
@@ -95,46 +158,14 @@ impl World {
                 recipe_id,
                 plan,
                 ..
-            } => {
-                let min_plan = crate::builtin_recipe_plan(recipe_id, 1)
-                    .ok_or_else(|| policy_denied("recipe_plan_unavailable"))?;
-                let input_sufficient =
-                    self.state.factories.get(factory_id).is_some_and(|factory| {
-                        min_plan.consume.iter().all(|stack| {
-                            ledger_material_amount(&self.state, &factory.input_ledger, &stack.kind)
-                                >= stack.amount
-                        })
-                    });
-                let durability_ppm = self
-                    .state
-                    .factories
-                    .get(factory_id)
-                    .map(|f| {
-                        u32::try_from(f.durability_ppm.clamp(0, 1_000_000)).unwrap_or(1_000_000)
-                    })
-                    .unwrap_or(1_000_000);
-                let planned_delta = if count_cycles {
-                    1
-                } else {
-                    recipe_output_units(&plan.produce, target_mat).max(1)
-                };
-                let min_quantum_delta = if count_cycles {
-                    1
-                } else {
-                    recipe_output_units(&min_plan.produce, target_mat).max(1)
-                };
-                Ok(DerivedActionMetrics {
-                    action_kind,
-                    action_object_id,
-                    recipe_id: Some(recipe_id.clone()),
-                    batches: plan.accepted_batches,
-                    planned_delta,
-                    min_quantum_delta,
-                    input_sufficient_for_min_batch: input_sufficient,
-                    transit_loss_bps: 0,
-                    durability_ppm,
-                })
-            }
+            } => self.derive_recipe_metrics(
+                (action_kind, action_object_id),
+                factory_id,
+                recipe_id,
+                plan,
+                target_mat,
+                count_cycles,
+            ),
             Action::ScheduleEssentialRecipe {
                 factory_id,
                 recipe_id,
@@ -143,44 +174,14 @@ impl World {
             } => {
                 let plan = crate::builtin_recipe_plan(recipe_id, *batches)
                     .ok_or_else(|| policy_denied("recipe_plan_unavailable"))?;
-                let min_plan = crate::builtin_recipe_plan(recipe_id, 1)
-                    .ok_or_else(|| policy_denied("recipe_plan_unavailable"))?;
-                let input_sufficient =
-                    self.state.factories.get(factory_id).is_some_and(|factory| {
-                        min_plan.consume.iter().all(|stack| {
-                            ledger_material_amount(&self.state, &factory.input_ledger, &stack.kind)
-                                >= stack.amount
-                        })
-                    });
-                let durability_ppm = self
-                    .state
-                    .factories
-                    .get(factory_id)
-                    .map(|f| {
-                        u32::try_from(f.durability_ppm.clamp(0, 1_000_000)).unwrap_or(1_000_000)
-                    })
-                    .unwrap_or(1_000_000);
-                let planned_delta = if count_cycles {
-                    1
-                } else {
-                    recipe_output_units(&plan.produce, target_mat).max(1)
-                };
-                let min_quantum_delta = if count_cycles {
-                    1
-                } else {
-                    recipe_output_units(&min_plan.produce, target_mat).max(1)
-                };
-                Ok(DerivedActionMetrics {
-                    action_kind,
-                    action_object_id,
-                    recipe_id: Some(recipe_id.clone()),
-                    batches: *batches,
-                    planned_delta,
-                    min_quantum_delta,
-                    input_sufficient_for_min_batch: input_sufficient,
-                    transit_loss_bps: 0,
-                    durability_ppm,
-                })
+                self.derive_recipe_metrics(
+                    (action_kind, action_object_id),
+                    factory_id,
+                    recipe_id,
+                    &plan,
+                    target_mat,
+                    count_cycles,
+                )
             }
             Action::TransferMaterial {
                 requester_agent_id,
@@ -241,37 +242,78 @@ impl World {
         }
     }
 
+    fn derive_recipe_metrics(
+        &self,
+        (action_kind, action_object_id): (&'static str, String),
+        factory_id: &str,
+        recipe_id: &str,
+        plan: &oasis7_wasm_abi::RecipeExecutionPlan,
+        target_mat: Option<&str>,
+        count_cycles: bool,
+    ) -> Result<DerivedActionMetrics, WorldError> {
+        let min_plan = crate::builtin_recipe_plan(recipe_id, 1)
+            .ok_or_else(|| policy_denied("recipe_plan_unavailable"))?;
+        let input_sufficient = self.state.factories.get(factory_id).is_some_and(|factory| {
+            min_plan.consume.iter().all(|stack| {
+                ledger_material_amount(&self.state, &factory.input_ledger, &stack.kind)
+                    >= stack.amount
+            })
+        });
+        let durability_ppm = self
+            .state
+            .factories
+            .get(factory_id)
+            .map(|f| u32::try_from(f.durability_ppm.clamp(0, 1_000_000)).unwrap_or(1_000_000))
+            .unwrap_or(1_000_000);
+        let planned_delta = if count_cycles {
+            1
+        } else {
+            recipe_output_units(&plan.produce, target_mat).max(1)
+        };
+        let min_quantum_delta = if count_cycles {
+            1
+        } else {
+            recipe_output_units(&min_plan.produce, target_mat).max(1)
+        };
+        Ok(DerivedActionMetrics {
+            action_kind,
+            action_object_id,
+            recipe_id: Some(recipe_id.to_string()),
+            batches: plan.accepted_batches,
+            planned_delta,
+            min_quantum_delta,
+            input_sufficient_for_min_batch: input_sufficient,
+            transit_loss_bps: 0,
+            durability_ppm,
+        })
+    }
+
     fn evaluate_policy_for_decision_in_ledger(
         &self,
         ledger: &Ledger,
         decision: &AgentDelegationDecisionV1,
         action: &Action,
         allow_same_pending_request: bool,
-    ) -> Result<Option<StandingPolicyAdmissionOutcomeV1>, WorldError> {
-        let Some(policy_id) = &decision.context.policy_id else {
+    ) -> Result<Option<(String, StandingPolicyAdmissionOutcomeV1)>, WorldError> {
+        let Some(policy_id) = self.resolve_effective_policy_id_for_action(
+            ledger,
+            &decision.agent_id,
+            action,
+            &decision.context,
+        )?
+        else {
             return Ok(None);
         };
         let owner = self
             .current_agent_owner(&decision.agent_id)
             .ok_or_else(|| policy_denied("owner_source_unavailable"))?;
         let world_id = self.effective_standing_policy_world_id();
-        let key =
-            StandingPolicyKeyV1::new(&world_id, &owner.player_id, &decision.agent_id, policy_id);
-        let canonical_key = key.canonical_storage_key().map_err(policy_denied)?;
-        let Some(mut policy) = ledger
-            .controls
-            .get(&state_row_key(&canonical_key))
-            .and_then(|entry| match entry.as_standing_policy()? {
-                StandingPolicyLedgerRecord::StandingPolicyV1 { policy } => Some((**policy).clone()),
-                _ => None,
-            })
+        let Some(mut policy) =
+            self.load_standing_policy_in_ledger(ledger, &decision.agent_id, &policy_id)
         else {
             return Err(policy_denied("standing_policy_not_found"));
         };
 
-        // When re-checking an already-reserved Pending request at commit time,
-        // strip its own Pending reservation so it does not self-block or double-count,
-        // while keeping `OutcomeUnknown` or any different request_id strictly blocking.
         if allow_same_pending_request
             && let Some(last_req) = &policy.last_submitted_request
             && last_req.request_id == decision.decision_request_id
@@ -333,7 +375,10 @@ impl World {
             transit_loss_bps: metrics.transit_loss_bps,
             durability_ppm: metrics.durability_ppm,
         };
-        Ok(Some(evaluate_standing_policy_submission(&policy, &input)))
+        Ok(Some((
+            policy_id,
+            evaluate_standing_policy_submission(&policy, &input),
+        )))
     }
 
     fn format_standing_policy_rejection(rejection: &StandingPolicyRejectionV1) -> WorldError {
@@ -369,30 +414,32 @@ impl World {
         }
     }
 
-    /// Evaluates standing policy guardrails before binding a decision.
-    /// On escalation or completion, persists the zero-debit policy transition
-    /// and lifecycle event before returning the denial error.
-    pub(in crate::world) fn enforce_standing_policy_on_decision_bind(
+    pub(in crate::world::agent_delegation) fn enforce_standing_policy_on_decision_bind(
         &mut self,
         ledger: &mut Ledger,
         decision: &AgentDelegationDecisionV1,
         action: &Action,
     ) -> Result<(), WorldError> {
-        let Some(outcome) =
+        let is_preview = Self::is_read_only_preview_decision_request(&decision.decision_request_id);
+        let Some((_, outcome)) =
             self.evaluate_policy_for_decision_in_ledger(ledger, decision, action, false)?
         else {
             return Ok(());
         };
         match outcome {
             StandingPolicyAdmissionOutcomeV1::Admitted { updated_policy } => {
-                Self::insert_policy_and_event_in_ledger(ledger, *updated_policy, None)
+                if is_preview {
+                    Ok(())
+                } else {
+                    Self::insert_policy_and_event_in_ledger(ledger, *updated_policy, None)
+                }
             }
             StandingPolicyAdmissionOutcomeV1::BlockedZeroDebit {
                 updated_policy,
                 lifecycle_event,
                 rejection,
             } => {
-                if let Some(updated) = updated_policy {
+                if !is_preview && let Some(updated) = updated_policy {
                     Self::insert_policy_and_event_in_ledger(ledger, *updated, lifecycle_event)?;
                     self.save_and_persist_delegation_ledger(ledger)?;
                 }
@@ -401,9 +448,28 @@ impl World {
         }
     }
 
-    /// Escalates an active matching `StandingPolicyV1` with `GrantInvalidOrRevoked`
-    /// when its bound delegation grant has been revoked prior to decision bind.
-    pub(in crate::world) fn escalate_standing_policy_on_revoked_grant_if_applicable(
+    fn persist_blocked_probe_in_ledger(
+        &mut self,
+        ledger: &mut Ledger,
+        probe: &AgentDelegationDecisionV1,
+        action: &Action,
+    ) -> Result<(), WorldError> {
+        if let Some((
+            _,
+            StandingPolicyAdmissionOutcomeV1::BlockedZeroDebit {
+                updated_policy: Some(updated),
+                lifecycle_event,
+                ..
+            },
+        )) = self.evaluate_policy_for_decision_in_ledger(ledger, probe, action, false)?
+        {
+            Self::insert_policy_and_event_in_ledger(ledger, *updated, lifecycle_event)?;
+            self.save_and_persist_delegation_ledger(ledger)?;
+        }
+        Ok(())
+    }
+
+    pub(in crate::world::agent_delegation) fn escalate_standing_policy_on_revoked_grant_if_applicable(
         &mut self,
         request_id: &str,
         agent_id: &str,
@@ -411,6 +477,9 @@ impl World {
         action_digest: &str,
         context: &AgentDecisionCausalContextV1,
     ) -> Result<(), WorldError> {
+        if Self::is_read_only_preview_decision_request(request_id) {
+            return Ok(());
+        }
         let mut ledger = self.delegation_ledger()?;
         let Some(policy_id) =
             self.resolve_effective_policy_id_for_action(&ledger, agent_id, action, context)?
@@ -430,27 +499,51 @@ impl World {
             quote_valid_until_tick: self.state.time.saturating_add(1),
             context: probe_ctx,
         };
-        if let Some(StandingPolicyAdmissionOutcomeV1::BlockedZeroDebit {
-            updated_policy: Some(updated),
-            lifecycle_event,
-            ..
-        }) = self.evaluate_policy_for_decision_in_ledger(&ledger, &probe, action, false)?
-        {
-            Self::insert_policy_and_event_in_ledger(&mut ledger, *updated, lifecycle_event)?;
-            self.save_and_persist_delegation_ledger(&ledger)?;
-        }
-        Ok(())
+        self.persist_blocked_probe_in_ledger(&mut ledger, &probe, action)
     }
 
-    /// Read-only commit-boundary recheck of standing policy guardrails against
-    /// live world state immediately prior to releasing domain effects.
-    pub(in crate::world) fn verify_standing_policy_at_commit(
+    pub(in crate::world::agent_delegation) fn reserve_and_verify_standing_policy_at_commit(
+        &mut self,
+        request_id: &str,
+        action: &Action,
+    ) -> Result<(), WorldError> {
+        let mut ledger = self.delegation_ledger()?;
+        let Some(mut decision) = ledger.decisions.get(request_id).cloned() else {
+            return Ok(());
+        };
+        let Some((policy_id, outcome)) =
+            self.evaluate_policy_for_decision_in_ledger(&ledger, &decision, action, true)?
+        else {
+            return Ok(());
+        };
+        match outcome {
+            StandingPolicyAdmissionOutcomeV1::Admitted { updated_policy } => {
+                if !Self::is_read_only_preview_decision_request(request_id)
+                    && !self.standing_policy_decision_already_reserved_or_applied(
+                        &ledger, &decision, action,
+                    )?
+                {
+                    decision.context.policy_id = Some(policy_id);
+                    ledger.decisions.insert(request_id.to_string(), decision);
+                    Self::insert_policy_and_event_in_ledger(&mut ledger, *updated_policy, None)?;
+                    self.cognition["agent_delegation"] =
+                        serde_json::to_value(&ledger).map_err(WorldError::from)?;
+                }
+                Ok(())
+            }
+            StandingPolicyAdmissionOutcomeV1::BlockedZeroDebit { rejection, .. } => {
+                Err(Self::format_standing_policy_rejection(&rejection))
+            }
+        }
+    }
+
+    pub(in crate::world::agent_delegation) fn verify_standing_policy_at_commit(
         &self,
         ledger: &Ledger,
         decision: &AgentDelegationDecisionV1,
         action: &Action,
     ) -> Result<(), WorldError> {
-        let Some(outcome) =
+        let Some((_, outcome)) =
             self.evaluate_policy_for_decision_in_ledger(ledger, decision, action, true)?
         else {
             return Ok(());
@@ -463,79 +556,123 @@ impl World {
         }
     }
 
-    /// Atomically releases a `Pending` standing-policy reservation when
-    /// `abort_cognition_commit` cancels a prepared cognition commit.
+    fn release_policy_request_in_ledger(
+        &self,
+        ledger: &mut Ledger,
+        request_id: &str,
+        reason: String,
+        pending_only: bool,
+    ) -> Result<bool, WorldError> {
+        let Some(decision) = ledger.decisions.get(request_id).cloned() else {
+            return Ok(false);
+        };
+        let Some(policy_id) = &decision.context.policy_id else {
+            return Ok(false);
+        };
+        let Some(current) =
+            self.load_standing_policy_in_ledger(ledger, &decision.agent_id, policy_id)
+        else {
+            return Ok(false);
+        };
+        let should_release = current.last_submitted_request.as_ref().is_some_and(|req| {
+            req.request_id == request_id
+                && if pending_only {
+                    matches!(req.disposition, StandingPolicyRequestDispositionV1::Pending)
+                } else {
+                    req.disposition.blocks_new_submission()
+                }
+        });
+        if should_release
+            && let Ok((settled, ev)) = settle_standing_policy_request(
+                &current,
+                request_id,
+                StandingPolicySettlementOutcomeV1::RejectedNoEffect { reason },
+                self.state.time,
+                self.next_event_id,
+            )
+        {
+            Self::insert_policy_and_event_in_ledger(ledger, settled, ev)?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    pub(in crate::world) fn release_standing_policy_reservation_if_unprepared(
+        &mut self,
+        request_id: &str,
+        reason: &str,
+    ) -> Result<(), WorldError> {
+        if self
+            .cognition
+            .get("agent_delegation")
+            .is_none_or(Value::is_null)
+        {
+            return Ok(());
+        }
+        let has_active_marker = self
+            .cognition
+            .get("commit_records")
+            .and_then(Value::as_array)
+            .is_some_and(|records| {
+                records.iter().any(|r| {
+                    r.get("decision_request_id").and_then(Value::as_str) == Some(request_id)
+                        && matches!(
+                            r.get("status").and_then(Value::as_str),
+                            Some("prepared" | "committed")
+                        )
+                })
+            });
+        if has_active_marker {
+            return Ok(());
+        }
+        let mut ledger = self.delegation_ledger()?;
+        if self.release_policy_request_in_ledger(
+            &mut ledger,
+            request_id,
+            format!("cognition_pre_prepare_rejected:{reason}"),
+            true,
+        )? {
+            self.save_and_persist_delegation_ledger(&ledger)?;
+        }
+        Ok(())
+    }
+
     pub(in crate::world) fn release_standing_policy_reservation_on_abort(
         &mut self,
         request_id: &str,
         reason: &str,
     ) -> Result<(), WorldError> {
         let mut ledger = self.delegation_ledger()?;
-        let Some(decision) = ledger.decisions.get(request_id).cloned() else {
-            return Ok(());
-        };
-        let Some(policy_id) = &decision.context.policy_id else {
-            return Ok(());
-        };
-        let Some(owner) = self.current_agent_owner(&decision.agent_id) else {
-            return Ok(());
-        };
-        let world_id = self.effective_standing_policy_world_id();
-        let key =
-            StandingPolicyKeyV1::new(&world_id, &owner.player_id, &decision.agent_id, policy_id);
-        let Ok(canonical_key) = key.canonical_storage_key() else {
-            return Ok(());
-        };
-        let Some(current) = ledger
-            .controls
-            .get(&state_row_key(&canonical_key))
-            .and_then(|entry| match entry.as_standing_policy()? {
-                StandingPolicyLedgerRecord::StandingPolicyV1 { policy } => Some((**policy).clone()),
-                _ => None,
-            })
-        else {
-            return Ok(());
-        };
-        if current.last_submitted_request.as_ref().is_some_and(|req| {
-            req.request_id == request_id && req.disposition.blocks_new_submission()
-        }) && let Ok((settled, ev)) = settle_standing_policy_request(
-            &current,
+        if self.release_policy_request_in_ledger(
+            &mut ledger,
             request_id,
-            StandingPolicySettlementOutcomeV1::RejectedNoEffect {
-                reason: format!("cognition_commit_aborted:{reason}"),
-            },
-            self.state.time,
-            self.next_event_id,
-        ) {
-            Self::insert_policy_and_event_in_ledger(&mut ledger, settled, ev)?;
+            format!("cognition_commit_aborted:{reason}"),
+            false,
+        )? {
             self.cognition["agent_delegation"] =
                 serde_json::to_value(&ledger).map_err(WorldError::from)?;
         }
         Ok(())
     }
 
-    /// Evaluates standing policy escalation on delegation decision denial (such as
-    /// `budget_exhausted`, `grant_or_quote_expired`, or `grant_revision_stale`) so
-    /// zero-debit `StandingPolicyEscalated` transitions are persisted (`DES-WR-IA-013`).
-    pub(in crate::world) fn escalate_standing_policy_on_delegation_denial(
+    pub(in crate::world::agent_delegation) fn escalate_standing_policy_on_delegation_denial(
         &mut self,
         decision: &AgentDelegationDecisionV1,
         action: &Action,
     ) -> Result<(), WorldError> {
+        if Self::is_read_only_preview_decision_request(&decision.decision_request_id) {
+            return Ok(());
+        }
         let mut ledger = self.delegation_ledger()?;
-        let effective_policy_id = match &decision.context.policy_id {
-            Some(pid) => Some(pid.clone()),
-            None => self.resolve_effective_policy_id_for_action(
-                &ledger,
-                &decision.agent_id,
-                action,
-                &decision.context,
-            )?,
-        };
-        let Some(policy_id) = effective_policy_id else {
+        let Some(policy_id) = self.resolve_effective_policy_id_for_action(
+            &ledger,
+            &decision.agent_id,
+            action,
+            &decision.context,
+        )?
+        else {
             return Ok(());
         };
-        // Never allow a forged/mismatched decision quote to trigger a false budget escalation.
         let Ok(authoritative_quote) = self.native_delegation_quote(action) else {
             return Ok(());
         };
@@ -545,21 +682,9 @@ impl World {
         let mut probe = decision.clone();
         probe.quoted_units = authoritative_quote;
         probe.context.policy_id = Some(policy_id);
-        if let Some(StandingPolicyAdmissionOutcomeV1::BlockedZeroDebit {
-            updated_policy: Some(updated),
-            lifecycle_event,
-            ..
-        }) = self.evaluate_policy_for_decision_in_ledger(&ledger, &probe, action, false)?
-        {
-            Self::insert_policy_and_event_in_ledger(&mut ledger, *updated, lifecycle_event)?;
-            self.save_and_persist_delegation_ledger(&ledger)?;
-        }
-        Ok(())
+        self.persist_blocked_probe_in_ledger(&mut ledger, &probe, action)
     }
 
-    /// If a prepared cognition commit fails at `finalize_cognition_commit`,
-    /// release any `Pending` standing-policy reservation and persist any live
-    /// guardrail escalation/completion transition with zero resource/grant debit.
     pub(in crate::world) fn persist_standing_policy_commit_denial(
         &mut self,
         request_id: &str,
@@ -568,9 +693,6 @@ impl World {
         let Some(decision) = ledger.decisions.get(request_id).cloned() else {
             return Ok(());
         };
-        if decision.context.policy_id.is_none() {
-            return Ok(());
-        }
         let action_opt = self
             .cognition
             .get("commit_records")
@@ -586,11 +708,14 @@ impl World {
             .and_then(|val| serde_json::from_value::<Action>(val.clone()).ok());
 
         if let Some(action) = &action_opt
-            && let Ok(Some(StandingPolicyAdmissionOutcomeV1::BlockedZeroDebit {
-                updated_policy: Some(mut updated),
-                lifecycle_event,
-                ..
-            })) = self.evaluate_policy_for_decision_in_ledger(&ledger, &decision, action, true)
+            && let Ok(Some((
+                _,
+                StandingPolicyAdmissionOutcomeV1::BlockedZeroDebit {
+                    updated_policy: Some(mut updated),
+                    lifecycle_event,
+                    ..
+                },
+            ))) = self.evaluate_policy_for_decision_in_ledger(&ledger, &decision, action, true)
         {
             if let Some(req) = updated.last_submitted_request.as_mut()
                 && req.request_id == request_id
@@ -604,47 +729,18 @@ impl World {
             return Ok(());
         }
 
-        // Otherwise release any Pending reservation on the policy as RejectedNoEffect.
-        if let Some(policy_id) = &decision.context.policy_id
-            && let Some(owner) = self.current_agent_owner(&decision.agent_id)
-        {
-            let world_id = self.effective_standing_policy_world_id();
-            let key = StandingPolicyKeyV1::new(
-                &world_id,
-                &owner.player_id,
-                &decision.agent_id,
-                policy_id,
-            );
-            if let Ok(canonical_key) = key.canonical_storage_key()
-                && let Some(current) = ledger
-                    .controls
-                    .get(&state_row_key(&canonical_key))
-                    .and_then(|entry| match entry.as_standing_policy()? {
-                        StandingPolicyLedgerRecord::StandingPolicyV1 { policy } => {
-                            Some((**policy).clone())
-                        }
-                        _ => None,
-                    })
-                && let Ok((settled, ev)) = settle_standing_policy_request(
-                    &current,
-                    request_id,
-                    StandingPolicySettlementOutcomeV1::RejectedNoEffect {
-                        reason: "commit_aborted_zero_debit".to_string(),
-                    },
-                    self.state.time,
-                    self.next_event_id,
-                )
-            {
-                Self::insert_policy_and_event_in_ledger(&mut ledger, settled, ev)?;
-                self.save_and_persist_delegation_ledger(&ledger)?;
-            }
+        if self.release_policy_request_in_ledger(
+            &mut ledger,
+            request_id,
+            "commit_aborted_zero_debit".to_string(),
+            false,
+        )? {
+            self.save_and_persist_delegation_ledger(&ledger)?;
         }
         Ok(())
     }
 
-    /// Settles `in_flight_reserved_progress -> settled_progress` (or `RejectedNoEffect`)
-    /// atomically inside `finish_agent_causal_commit`.
-    pub(in crate::world) fn settle_standing_policy_in_causal_commit(
+    pub(in crate::world::agent_delegation) fn settle_standing_policy_in_causal_commit(
         &self,
         ledger: &mut Ledger,
         decision: Option<&AgentDelegationDecisionV1>,
@@ -659,22 +755,8 @@ impl World {
         let Some(policy_id) = &decision.context.policy_id else {
             return Ok(());
         };
-        let Some(owner) = self.current_agent_owner(&decision.agent_id) else {
-            return Ok(());
-        };
-        let world_id = self.effective_standing_policy_world_id();
-        let key =
-            StandingPolicyKeyV1::new(&world_id, &owner.player_id, &decision.agent_id, policy_id);
-        let Ok(canonical_key) = key.canonical_storage_key() else {
-            return Ok(());
-        };
-        let Some(current) = ledger
-            .controls
-            .get(&state_row_key(&canonical_key))
-            .and_then(|entry| match entry.as_standing_policy()? {
-                StandingPolicyLedgerRecord::StandingPolicyV1 { policy } => Some((**policy).clone()),
-                _ => None,
-            })
+        let Some(current) =
+            self.load_standing_policy_in_ledger(ledger, &decision.agent_id, policy_id)
         else {
             return Ok(());
         };

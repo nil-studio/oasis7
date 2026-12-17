@@ -91,6 +91,21 @@ impl StandingPolicyControlErrorV1 {
     }
 }
 
+pub(super) type StandingPolicyAuthorityDigestTupleV1 = (
+    u32,
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    u64,
+    oasis7_world_state::standing_policy::StandingPolicyTargetScopeV1,
+    oasis7_world_state::standing_policy::StandingPolicyStopConditionV1,
+    oasis7_world_state::standing_policy::PolicyHardGuardrails,
+    oasis7_world_state::standing_policy::StandingPolicyStatusV1,
+);
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "record_kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum StandingPolicyLedgerRecord {
@@ -325,12 +340,30 @@ impl World {
         &self,
         ledger: &Ledger,
         agent_id: &str,
-    ) -> Vec<StandingPolicyV1> {
+    ) -> Vec<StandingPolicyAuthorityDigestTupleV1> {
         let Some(owner) = self.current_agent_owner(agent_id) else {
             return Vec::new();
         };
         let world_id = self.effective_standing_policy_world_id();
         self.standing_policies_in_ledger_for_agent(ledger, &world_id, &owner.player_id, agent_id)
+            .into_iter()
+            .map(|p| {
+                (
+                    p.schema_version,
+                    p.world_id,
+                    p.owner_id,
+                    p.agent_id,
+                    p.policy_id,
+                    p.bound_grant_id,
+                    p.grant_source,
+                    p.bound_grant_revision,
+                    p.target_scope,
+                    p.stop_condition,
+                    p.guardrails,
+                    p.status,
+                )
+            })
+            .collect()
     }
 
     fn authenticate_standing_policy_request(
@@ -397,6 +430,36 @@ impl World {
         Ok((verified.player_id, owner.source_id))
     }
 
+    fn match_control_replay_in_ledger(
+        ledger: &Ledger,
+        replay_key: &str,
+        expected_agent_id: &str,
+        expected_command: &StandingPolicyControlOperationV1,
+    ) -> StandingPolicyReplayMatchV1 {
+        let Some(entry) = ledger.controls.get(replay_key) else {
+            return StandingPolicyReplayMatchV1::NoMatch;
+        };
+        let Some(StandingPolicyLedgerRecord::StandingPolicyControlReplayV1 {
+            agent_id,
+            command,
+            outcome,
+            ..
+        }) = entry.as_standing_policy()
+        else {
+            return StandingPolicyReplayMatchV1::IdentityConflict;
+        };
+        if agent_id == expected_agent_id && **command == *expected_command {
+            StandingPolicyReplayMatchV1::ExactReplay(Box::new(
+                StandingPolicyRuntimeControlResultV1 {
+                    disposition: StandingPolicyControlDispositionV1::ExactReplay,
+                    outcome: (**outcome).clone(),
+                },
+            ))
+        } else {
+            StandingPolicyReplayMatchV1::IdentityConflict
+        }
+    }
+
     // dark: #9838
     pub fn signed_standing_policy_control_replay(
         &self,
@@ -410,28 +473,12 @@ impl World {
             .map_err(|e| StandingPolicyControlErrorV1::at(Stage::Apply, e))?;
         let key = replay_row_key(&request.world_id, &player_id, &request.request_id)
             .map_err(|e| StandingPolicyControlErrorV1::at(Stage::Identity, e))?;
-        let Some(entry) = ledger.controls.get(&key) else {
-            return Ok(StandingPolicyReplayMatchV1::NoMatch);
-        };
-        let Some(StandingPolicyLedgerRecord::StandingPolicyControlReplayV1 {
-            agent_id,
-            command,
-            outcome,
-            ..
-        }) = entry.as_standing_policy()
-        else {
-            return Ok(StandingPolicyReplayMatchV1::IdentityConflict);
-        };
-        if agent_id == &request.agent_id && **command == request.command {
-            Ok(StandingPolicyReplayMatchV1::ExactReplay(Box::new(
-                StandingPolicyRuntimeControlResultV1 {
-                    disposition: StandingPolicyControlDispositionV1::ExactReplay,
-                    outcome: (**outcome).clone(),
-                },
-            )))
-        } else {
-            Ok(StandingPolicyReplayMatchV1::IdentityConflict)
-        }
+        Ok(Self::match_control_replay_in_ledger(
+            &ledger,
+            &key,
+            &request.agent_id,
+            &request.command,
+        ))
     }
 
     // dark: #9838
@@ -481,29 +528,15 @@ impl World {
             .map_err(|e| StandingPolicyControlErrorV1::at(Stage::Apply, e))?;
         let replay_key = replay_row_key(world_id, owner_id, request_id)
             .map_err(|e| StandingPolicyControlErrorV1::at(Stage::Identity, e))?;
-        if let Some(existing_replay) = ledger.controls.get(&replay_key) {
-            let Some(StandingPolicyLedgerRecord::StandingPolicyControlReplayV1 {
-                agent_id: saved_agent,
-                command: saved_cmd,
-                outcome: saved_outcome,
-                ..
-            }) = existing_replay.as_standing_policy()
-            else {
+        match Self::match_control_replay_in_ledger(&ledger, &replay_key, agent_id, command) {
+            StandingPolicyReplayMatchV1::ExactReplay(result) => return Ok(*result),
+            StandingPolicyReplayMatchV1::IdentityConflict => {
                 return Err(StandingPolicyControlErrorV1::denied(
                     Stage::Identity,
                     "request_id_conflict",
                 ));
-            };
-            if saved_agent == agent_id && **saved_cmd == *command {
-                return Ok(StandingPolicyRuntimeControlResultV1 {
-                    disposition: StandingPolicyControlDispositionV1::ExactReplay,
-                    outcome: (**saved_outcome).clone(),
-                });
             }
-            return Err(StandingPolicyControlErrorV1::denied(
-                Stage::Identity,
-                "request_id_conflict",
-            ));
+            StandingPolicyReplayMatchV1::NoMatch => {}
         }
 
         let policy_key =
@@ -524,13 +557,11 @@ impl World {
             request_id: target_request_id,
         } = command
         {
+            let key = StandingPolicyKeyV1::new(world_id, owner_id, agent_id, policy_id);
             let report = self.reconcile_policy_original_request_in_ledger(
                 &mut ledger,
                 existing_policy.as_ref(),
-                world_id,
-                owner_id,
-                agent_id,
-                policy_id,
+                &key,
                 target_request_id,
             )?;
             return Ok(StandingPolicyRuntimeControlResultV1 {
@@ -620,29 +651,18 @@ impl World {
         })
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Internal ledger helper binds exact tuple components explicitly."
-    )]
     fn reconcile_policy_original_request_in_ledger(
         &mut self,
         ledger: &mut Ledger,
         existing_policy: Option<&StandingPolicyV1>,
-        world_id: &str,
-        owner_id: &str,
-        agent_id: &str,
-        policy_id: &str,
+        expected_key: &StandingPolicyKeyV1,
         target_request_id: &str,
     ) -> Result<StandingPolicyReconciliationReportV1, StandingPolicyControlErrorV1> {
         use StandingPolicyControlStageV1 as Stage;
         let current = existing_policy.ok_or_else(|| {
             StandingPolicyControlErrorV1::denied(Stage::NotFound, "standing_policy_not_found")
         })?;
-        if current.policy_id != policy_id
-            || current.world_id != world_id
-            || current.owner_id != owner_id
-            || current.agent_id != agent_id
-        {
+        if current.key() != *expected_key {
             return Err(StandingPolicyControlErrorV1::denied(
                 Stage::Authentication,
                 "standing_policy_authority_mismatch",
@@ -791,20 +811,12 @@ impl World {
         policy_id: &str,
         request_id: &str,
     ) -> Result<StandingPolicyV1, WorldError> {
-        let owner = self
+        let _ = self
             .current_agent_owner(agent_id)
             .ok_or_else(|| policy_denied("owner_source_unavailable"))?;
-        let world_id = self.effective_standing_policy_world_id();
-        let key = StandingPolicyKeyV1::new(&world_id, &owner.player_id, agent_id, policy_id);
-        let canonical_key = key.canonical_storage_key().map_err(policy_denied)?;
         let mut ledger = self.delegation_ledger()?;
-        let current = ledger
-            .controls
-            .get(&state_row_key(&canonical_key))
-            .and_then(|entry| match entry.as_standing_policy()? {
-                StandingPolicyLedgerRecord::StandingPolicyV1 { policy } => Some((**policy).clone()),
-                _ => None,
-            })
+        let current = self
+            .load_standing_policy_in_ledger(&ledger, agent_id, policy_id)
             .ok_or_else(|| policy_denied("standing_policy_not_found"))?;
         let (updated, event) = settle_standing_policy_request(
             &current,

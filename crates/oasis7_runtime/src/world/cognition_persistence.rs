@@ -360,6 +360,7 @@ impl World {
         envelope: AgentDecisionEnvelopeV1,
         response_artifact: Option<JsonValue>,
     ) -> Result<WorldCommitRecordV1, WorldError> {
+        let decision_request_id = envelope.decision_request_id.clone();
         let mut transaction = self.clone();
         let result = transaction.prepare_cognition_envelope_inner(envelope, response_artifact);
         match result {
@@ -373,6 +374,10 @@ impl World {
                     transaction.persist_runtime_transaction_if_configured()?;
                     *self = transaction;
                 }
+                self.release_standing_policy_reservation_if_unprepared(
+                    &decision_request_id,
+                    "prepare_cognition_rejected",
+                )?;
                 Err(error)
             }
         }
@@ -949,6 +954,9 @@ impl World {
         committed.status = "committed".to_string();
         committed.staged_state_root = staged_state_root;
         let mut next = projection;
+        if let Some(delegation) = staged_world.cognition.get("agent_delegation") {
+            next["agent_delegation"] = delegation.clone();
+        }
         next["staged_actions"]
             .as_object_mut()
             .ok_or_else(|| cognition_validation("staged_actions_not_object"))?

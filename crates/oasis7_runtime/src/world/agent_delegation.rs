@@ -416,10 +416,14 @@ impl World {
         }
         let mut ledger = self.delegation_ledger()?;
         if let Some(old) = ledger.decisions.get(&decision.decision_request_id) {
-            if serde_json::to_value(old)? == serde_json::to_value(&decision)? {
+            if serde_json::to_value(old)? != serde_json::to_value(&decision)? {
+                return Err(denied("decision_idempotency_conflict"));
+            }
+            if self
+                .standing_policy_decision_already_reserved_or_applied(&ledger, &decision, action)?
+            {
                 return Ok(());
             }
-            return Err(denied("decision_idempotency_conflict"));
         }
         self.enforce_standing_policy_on_decision_bind(&mut ledger, &decision, action)?;
         ledger
@@ -752,7 +756,9 @@ impl World {
     ) -> Result<(), WorldError> {
         let result =
             self.bind_agent_causal_decision_inner(request_id, agent_id, action, context.clone());
-        if let Err(error) = &result {
+        if let Err(error) = &result
+            && !Self::is_read_only_preview_decision_request(request_id)
+        {
             self.persist_agent_delegation_denial(agent_id, &context, error)?;
         }
         result
@@ -853,7 +859,7 @@ impl World {
                 return Err(denied("decision_action_changed"));
             }
             self.validate_delegation_decision(decision, action)?;
-            self.verify_standing_policy_at_commit(&ledger, decision, action)?;
+            self.reserve_and_verify_standing_policy_at_commit(request_id, action)?;
             self.cognition["agent_delegation_active_decision"] = json!(request_id);
         } else if ledger
             .grants
@@ -1013,7 +1019,12 @@ impl World {
         action: &Action,
         events: &[crate::WorldEvent],
     ) -> Result<(), WorldError> {
-        let mut ledger = self.delegation_ledger()?;
+        let mut ledger = match next.get("agent_delegation") {
+            Some(value) if !value.is_null() => {
+                serde_json::from_value(value.clone()).map_err(WorldError::from)?
+            }
+            _ => self.delegation_ledger()?,
+        };
         let decision = ledger.decisions.get(&marker.decision_request_id).cloned();
         let context = decision
             .as_ref()
