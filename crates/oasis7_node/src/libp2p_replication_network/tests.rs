@@ -202,49 +202,36 @@ fn libp2p_replication_network_request_waits_for_delayed_bootstrap_connection() {
 }
 
 #[test]
-fn filtered_request_peers_uses_protocol_retry_cooldown_peers_as_last_resort() {
-    let network = Libp2pReplicationNetwork::new(Libp2pReplicationNetworkConfig::default());
-    let observer_peer = PeerId::random();
-    let sequencer_peer = PeerId::random();
-    network.mark_peer_for_protocol_retry_cooldown(
-        "/aw/node/replication/fetch-commit/1.0.0",
-        observer_peer,
-    );
-    let filtered = network.filtered_request_peers(
-        "/aw/node/replication/fetch-commit/1.0.0",
-        vec![observer_peer, sequencer_peer],
-    );
-    assert_eq!(filtered, vec![sequencer_peer]);
-    let filtered_only_cooldown = network.filtered_request_peers(
-        "/aw/node/replication/fetch-commit/1.0.0",
-        vec![observer_peer],
-    );
-    assert_eq!(filtered_only_cooldown, vec![observer_peer]);
-}
-
-#[test]
-fn filtered_request_peers_excludes_transport_retry_cooldown_peers_across_protocols() {
-    let network = Libp2pReplicationNetwork::new(Libp2pReplicationNetworkConfig::default());
-    let observer_peer = PeerId::random();
-    let sequencer_peer = PeerId::random();
-    network.mark_peer_for_transport_retry_cooldown(observer_peer);
-    let filtered = network.filtered_request_peers(
-        "/aw/node/replication/fetch-commit/1.0.0",
-        vec![observer_peer, sequencer_peer],
-    );
-    assert_eq!(filtered, vec![sequencer_peer]);
-
-    let cross_protocol_filtered = network.filtered_request_peers(
-        "/aw/node/replication/ping",
-        vec![observer_peer, sequencer_peer],
-    );
-    assert_eq!(cross_protocol_filtered, vec![sequencer_peer]);
-
-    let filtered_only_cooldown = network.filtered_request_peers(
-        "/aw/node/replication/fetch-commit/1.0.0",
-        vec![observer_peer],
-    );
-    assert_eq!(filtered_only_cooldown, vec![observer_peer]);
+fn filtered_request_peers_enforces_protocol_and_transport_cooldowns_with_last_resort_fallback() {
+    let protocol = "/aw/node/replication/fetch-commit/1.0.0";
+    let ping_protocol = "/aw/node/replication/ping";
+    for cross_protocol in [false, true] {
+        let network = Libp2pReplicationNetwork::new(Libp2pReplicationNetworkConfig::default());
+        let observer_peer = PeerId::random();
+        let sequencer_peer = PeerId::random();
+        if cross_protocol {
+            network.mark_peer_for_transport_retry_cooldown(observer_peer);
+        } else {
+            network.mark_peer_for_protocol_retry_cooldown(protocol, observer_peer);
+        }
+        assert_eq!(
+            network.filtered_request_peers(protocol, vec![observer_peer, sequencer_peer]),
+            vec![sequencer_peer]
+        );
+        let expected_ping = if cross_protocol {
+            vec![sequencer_peer]
+        } else {
+            vec![observer_peer, sequencer_peer]
+        };
+        assert_eq!(
+            network.filtered_request_peers(ping_protocol, vec![observer_peer, sequencer_peer]),
+            expected_ping
+        );
+        assert_eq!(
+            network.filtered_request_peers(protocol, vec![observer_peer]),
+            vec![observer_peer]
+        );
+    }
 }
 
 #[test]
@@ -302,66 +289,47 @@ fn filtered_request_peers_skips_zero_score_peer_when_positive_candidates_exist()
 }
 
 #[test]
-fn filtered_request_peers_retries_protocol_retry_cooldown_peer_after_retry_window() {
-    let network = Libp2pReplicationNetwork::new(Libp2pReplicationNetworkConfig {
-        protocol_retry_cooldown_after: Duration::from_secs(60),
-        ..Libp2pReplicationNetworkConfig::default()
-    });
+fn filtered_request_peers_retries_protocol_and_transport_cooldown_peers_after_retry_window() {
     let protocol = "/aw/node/replication/fetch-commit/1.0.0";
-    let cooled_peer = PeerId::random();
-    let healthy_peer = PeerId::random();
-    let candidates = vec![cooled_peer, healthy_peer];
-    network.mark_peer_for_protocol_retry_cooldown(protocol, cooled_peer);
-
-    assert_eq!(
-        network.filtered_request_peers(protocol, candidates.clone()),
-        vec![healthy_peer]
-    );
-
-    // Expire the registered deadline without depending on runner scheduling.
-    *network
-        .protocol_retry_cooldown_peers
-        .lock()
-        .expect("lock protocol cooldowns")
-        .get_mut(protocol)
-        .expect("tracked protocol")
-        .get_mut(&cooled_peer)
-        .expect("tracked peer") = Instant::now();
-
-    assert_eq!(
-        network.filtered_request_peers(protocol, candidates.clone()),
-        candidates
-    );
-}
-
-#[test]
-fn filtered_request_peers_retries_transport_retry_cooldown_peer_after_retry_window() {
-    let network = Libp2pReplicationNetwork::new(Libp2pReplicationNetworkConfig {
-        protocol_retry_cooldown_after: Duration::from_secs(60),
-        ..Libp2pReplicationNetworkConfig::default()
-    });
-    let protocol = "/aw/node/replication/fetch-commit/1.0.0";
-    let cooled_peer = PeerId::random();
-    let healthy_peer = PeerId::random();
-    let candidates = vec![cooled_peer, healthy_peer];
-    network.mark_peer_for_transport_retry_cooldown(cooled_peer);
-
-    assert_eq!(
-        network.filtered_request_peers(protocol, candidates.clone()),
-        vec![healthy_peer]
-    );
-
-    *network
-        .transport_retry_cooldown_peers
-        .lock()
-        .expect("lock transport cooldowns")
-        .get_mut(&cooled_peer)
-        .expect("tracked peer") = Instant::now();
-
-    assert_eq!(
-        network.filtered_request_peers(protocol, candidates.clone()),
-        candidates
-    );
+    for transport_scope in [false, true] {
+        let network = Libp2pReplicationNetwork::new(Libp2pReplicationNetworkConfig {
+            protocol_retry_cooldown_after: Duration::from_secs(60),
+            ..Libp2pReplicationNetworkConfig::default()
+        });
+        let cooled_peer = PeerId::random();
+        let healthy_peer = PeerId::random();
+        let candidates = vec![cooled_peer, healthy_peer];
+        if transport_scope {
+            network.mark_peer_for_transport_retry_cooldown(cooled_peer);
+        } else {
+            network.mark_peer_for_protocol_retry_cooldown(protocol, cooled_peer);
+        }
+        assert_eq!(
+            network.filtered_request_peers(protocol, candidates.clone()),
+            vec![healthy_peer]
+        );
+        if transport_scope {
+            *network
+                .transport_retry_cooldown_peers
+                .lock()
+                .expect("lock transport cooldowns")
+                .get_mut(&cooled_peer)
+                .expect("tracked peer") = Instant::now();
+        } else {
+            *network
+                .protocol_retry_cooldown_peers
+                .lock()
+                .expect("lock protocol cooldowns")
+                .get_mut(protocol)
+                .expect("tracked protocol")
+                .get_mut(&cooled_peer)
+                .expect("tracked peer") = Instant::now();
+        }
+        assert_eq!(
+            network.filtered_request_peers(protocol, candidates.clone()),
+            candidates
+        );
+    }
 }
 
 #[test]
