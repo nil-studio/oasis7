@@ -457,5 +457,60 @@ fn full_result_produce_verify_receipt_and_periodic_decision_contracts() {
         r#"["Cargo.lock"]"#
     );
 
+    // 5. periodic-health rejects stalled reserved run (_full_started_at: null) exceeding execution budget
+    let health_input = tmp.join("health_reserved_overdue.json");
+    fs::write(
+        &health_input,
+        r#"{
+  "now": "2026-12-17T12:00:00Z",
+  "runs": [
+    {
+      "id": 201,
+      "head_branch": "main",
+      "event": "schedule",
+      "head_sha": "1111111111111111111111111111111111111111",
+      "created_at": "2026-12-17T08:00:00Z",
+      "updated_at": "2026-12-17T08:45:00Z",
+      "_full_started_at": "2026-12-17T08:00:00Z",
+      "_full_success": true,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 202,
+      "head_branch": "main",
+      "event": "schedule",
+      "head_sha": "2222222222222222222222222222222222222222",
+      "created_at": "2026-12-17T05:30:00Z",
+      "updated_at": "2026-12-17T05:35:00Z",
+      "_full_started_at": null,
+      "_reserved_at": "2026-12-17T06:00:00Z",
+      "status": "in_progress",
+      "conclusion": null
+    }
+  ]
+}"#,
+    )
+    .unwrap();
+    let health_out = Command::new(bin)
+        .args([
+            "full-result",
+            "periodic-health",
+            "--input",
+            health_input.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        !health_out.status.success(),
+        "stalled reserved run must fail health"
+    );
+    let stderr_str = String::from_utf8_lossy(&health_out.stderr);
+    assert!(
+        stderr_str.contains("scheduled full exceeded its execution budget")
+            && stderr_str.contains(""overdue_run_ids":[202]"),
+        "unexpected health error: {stderr_str}"
+    );
+
     let _ = fs::remove_dir_all(&tmp);
 }

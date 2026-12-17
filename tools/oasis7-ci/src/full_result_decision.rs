@@ -599,10 +599,20 @@ pub fn evaluate_periodic_health(
     }
 
     let mut overdue_ids = Vec::new();
-    for (r, st_us) in &started_runs {
-        if r.get("status").and_then(JsonValue::as_str) != Some("completed")
-            && (now_us - *st_us) / 1_000_000 > params.run_budget_secs
-        {
+    for r in &scheduled {
+        if r.get("status").and_then(JsonValue::as_str) == Some("completed") {
+            continue;
+        }
+        let eff_start_str = if r.contains_key("_full_started_at") {
+            opt_timestamp_field(r, "_full_started_at")?
+        } else {
+            opt_timestamp_field(r, "created_at")?
+        }
+        .or(opt_timestamp_field(r, "_reserved_at")?)
+        .or(opt_timestamp_field(r, "created_at")?)
+        .ok_or("scheduled run missing _full_started_at/_reserved_at/created_at")?;
+        let eff_start_us = parse_iso8601_micros(eff_start_str)?;
+        if now_us - eff_start_us > params.run_budget_secs * 1_000_000 {
             overdue_ids.push(JsonValue::Int(
                 r.get("id").and_then(JsonValue::as_int).unwrap_or(0),
             ));
