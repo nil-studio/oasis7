@@ -62,6 +62,7 @@ pub fn verify_signed_agent_fields_v1(
         WorldServicePayloadV1::Delegation(s) => &s.request.world_id,
         // The shared correlation derivation also checks the signed genesis
         // digest, owner (where present), and domain-specific request fields.
+        WorldServicePayloadV1::GameParticipantRegister { owner, .. } => &owner.request.world_id,
         // Single-owner originals only. The shared verifier selects the
         // operation-specific signing domain. Ownership state is checked at execution.
         WorldServicePayloadV1::GameStarterClaim(s) => &s.request.world_id,
@@ -90,6 +91,39 @@ pub fn verify_signed_agent_fields_v1(
         .map_err(Error::Authority)?;
     drop(bridge);
     let expected = derived.correlation();
+    // Correlation authenticates both signatures but intentionally hashes
+    // only the owner request. Bind the renewable grant to that exact business
+    // identity. Runtime still checks issuer, epoch history, branch and policy.
+    if let WorldServicePayloadV1::GameParticipantRegister { owner, admission } =
+        &request.signed_payload
+    {
+        let registration = &owner.request;
+        let grant = &admission.request;
+        for field in [
+            &registration.identity_namespace.service_id,
+            &registration.identity_namespace.environment_id,
+            &registration.account_id,
+            &registration.world_id,
+            &registration.genesis_digest,
+            &registration.owner_public_key,
+            &expected.payload_digest,
+        ] {
+            charge(&source, 1, field.len()).map_err(Error::Work)?;
+        }
+        if grant.api_rev != 1
+            || !grant
+                .identity_namespace
+                .same_authority(&registration.identity_namespace)
+            || grant.account_id != registration.account_id
+            || grant.world_id != registration.world_id
+            || grant.genesis_digest != registration.genesis_digest
+            || grant.owner_public_key != registration.owner_public_key
+            || grant.business_digest != expected.payload_digest
+            || grant.valid_from_tick.0 > grant.valid_until_tick.0
+        {
+            return Err(Error::Correlation);
+        }
+    }
     let key = &expected.key;
     for field in [
         &key.world.world_id,
