@@ -12,7 +12,9 @@ impl OrganizationEffect {
                 .receipt
                 .as_ref()
                 .map(|(key, receipt)| (key.as_str(), receipt)),
-            Self::Recovery(row) => Some((&row.receipt.0, &row.receipt.1)),
+            Self::Recovery(row) => {
+                retains_supply_receipt(row).then_some((row.receipt.0.as_str(), &row.receipt.1))
+            }
             Self::Registration(row) => Some((&row.receipt.0, &row.receipt.1)),
             Self::Case(row) => Some((&row.receipt.0, &row.receipt.1)),
             Self::Close(_) => None,
@@ -53,6 +55,7 @@ impl OrganizationEffect {
                 (row.receipt, None, row.activity)
             }
             Self::Recovery(row) => {
+                let retain = retains_supply_receipt(&row);
                 let row = *row;
                 if let Some(stop) = row.stop {
                     let id = stop.failure.action_id;
@@ -140,7 +143,11 @@ impl OrganizationEffect {
                         .get_mut(&key)
                         .expect("prepared lineage") = line;
                 }
-                (Some(row.receipt), row.governance_effect, row.activity)
+                (
+                    retain.then_some(row.receipt),
+                    row.governance_effect,
+                    row.activity,
+                )
             }
             Self::Registration(row) => {
                 match row.change {

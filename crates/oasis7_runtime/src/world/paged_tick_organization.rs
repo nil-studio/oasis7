@@ -105,6 +105,13 @@ impl<'a> OrganizationInputLoan<'a> {
 }
 
 use oasis7_world_state::world_rules::SupplyRecovery;
+// Supply recovery admits runtime observations only for action zero. Like
+// PreparedWorldRule, keep those transitions in the event stream but out of
+// the request ledger. Other system commands still need their receipts.
+fn retains_supply_receipt(row: &SupplyRecovery) -> bool {
+    !row.receipt.1.command.is_runtime_observation()
+}
+
 enum OrganizationEffect {
     Recovery(Box<SupplyRecovery>),
     Registration(OrganizationRegistrationDelta),
@@ -561,10 +568,11 @@ impl<'a> OrganizationRows<'a> {
                                         row: &o.row,
                                     });
                             }
-                            views.activity.push(OrganizationActivityStage::RuleReceipt {
-                                key: &row.receipt.0,
-                                row: &row.receipt.1,
-                            });
+                            if let Some((key, row)) = effect.delta.receipt() {
+                                views
+                                    .activity
+                                    .push(OrganizationActivityStage::RuleReceipt { key, row });
+                            }
                         }
                         OrganizationEffect::Registration(row) => views
                             .activity

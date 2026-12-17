@@ -980,3 +980,77 @@ pub(in super::super) fn enable_fixture(form: bool) -> (World, DomainEvent) {
     world.state.time = 3;
     (world, enabled)
 }
+
+#[test]
+fn system_observations_skip_request_views_and_install_but_settlement_keeps_its_receipt() {
+    use oasis7_agent_api::world_action::EmergencySupplyCommandV1 as Emergency;
+    let pool = MemoryBudget::new(CAP, 0).unwrap();
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&pool, &mut io, work(), CAP as u64, || false).unwrap();
+    let mut world = setup();
+    for (id, command, retained) in [
+        (
+            "observe",
+            WorldRuleCommandV1::EmergencySupply {
+                command: Emergency::Observe {
+                    region_id: "region".into(),
+                },
+            },
+            false,
+        ),
+        (
+            "close",
+            WorldRuleCommandV1::EmergencySupply {
+                command: Emergency::Close {
+                    authorization_id: "auth".into(),
+                },
+            },
+            false,
+        ),
+        (
+            "settle",
+            WorldRuleCommandV1::SettleSupply { job_id: 7 },
+            true,
+        ),
+    ] {
+        let key = oasis7_world_state::world_rules::request_key(ACTOR, id);
+        let receipt = WorldRuleReceiptV1 {
+            request_id: id.into(),
+            actor_id: ACTOR.into(),
+            command,
+            committed_at: 900,
+            result_id: id.into(),
+        };
+        let effect = OrganizationEffect::Recovery(Box::new(SupplyRecovery {
+            receipt: (key.clone(), receipt.clone()),
+            activity: None,
+            order: None,
+            stop: None,
+            start: None,
+            starter: None,
+            emergency: None,
+            execution: None,
+            work: None,
+            substitute: None,
+            electricity: None,
+            governance_effect: None,
+            minimum: None,
+            conversion: None,
+            credit: None,
+            auth: None,
+            batches: Vec::new(),
+            lines: Default::default(),
+            shipment: None,
+        }));
+        assert_eq!(
+            effect.receipt(),
+            retained.then_some((key.as_str(), &receipt))
+        );
+        let strings = effect.install_strings(CAP, &mut ctx).unwrap();
+        effect.write(&mut world.state, strings, false);
+        assert_eq!(
+            world.state.world_rules.as_ref().unwrap().requests.get(&key),
+            retained.then_some(&receipt)
+        );
+    }
+}
