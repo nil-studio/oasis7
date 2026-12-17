@@ -226,7 +226,7 @@ mod tests {
         view.indexes[2] = index(true);
         assert!(matches!(
             refs.validate(&view),
-            Err(ValueTreeError::Invalid("Cognition History v2 dependencies"))
+            Err(ValueTreeError::Invalid("Cognition History cohort presence"))
         ));
         view.indexes[3] = index(true);
         let mut all = refs;

@@ -142,7 +142,7 @@ fn expired_bootstrap_does_not_recreate_missing_or_changed_originals() {
         .bootstrap_provider_backed_authority(original.clone())
         .unwrap_err();
     assert!(
-        format!("{missing_err:?}").contains("expired bootstrap original provision missing"),
+        format!("{missing_err:?}").contains("cognition_provisioning_balance_binding_invalid"),
         "unexpected missing provision error: {missing_err:?}"
     );
     let mut changed = original.clone();
