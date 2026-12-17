@@ -17,6 +17,7 @@ mod security_regressions;
 #[path = "tier2_health_contracts.rs"]
 mod tier2_health_contracts;
 mod verify_gate_contracts;
+mod workspace_cache_contracts;
 
 use std::fs;
 use std::path::{Path, PathBuf};
