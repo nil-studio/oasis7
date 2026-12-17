@@ -45,10 +45,10 @@ pub(super) fn validate_single_action(action: &NodeConsensusAction) -> Result<(),
     }
     Ok(())
 }
-fn prefix_count<'a>(
+pub(crate) fn prefix_layout<'a>(
     mut actions: impl Iterator<Item = &'a NodeConsensusAction> + Clone,
     engine_limit: usize,
-) -> Result<usize, NodeError> {
+) -> Result<(usize, usize), NodeError> {
     let mut count = 0usize;
     let mut bytes = 0usize;
     for action in actions
@@ -73,7 +73,7 @@ fn prefix_count<'a>(
     {
         validate_single_action(first)?;
     }
-    Ok(count)
+    Ok((count, bytes + array_header(count)))
 }
 #[cfg(test)]
 fn select_prefix(
@@ -81,7 +81,7 @@ fn select_prefix(
     engine_limit: usize,
 ) -> Result<Vec<NodeConsensusAction>, NodeError> {
     actions.sort_by_key(|a| a.action_id);
-    let count = prefix_count(actions.iter(), engine_limit)?;
+    let (count, _) = prefix_layout(actions.iter(), engine_limit)?;
     actions.truncate(count);
     Ok(actions)
 }
@@ -191,7 +191,7 @@ fn select_borrowed_paid_prefix<'a>(
     engine_limit: usize,
     memory: &MemoryBudget,
 ) -> Result<Option<NodeBftPaidProposalV3>, NodeError> {
-    let count = prefix_count(original.clone(), engine_limit)?;
+    let (count, _) = prefix_layout(original.clone(), engine_limit)?;
     clone_paid_prefix(original.take(count), memory)
 }
 
