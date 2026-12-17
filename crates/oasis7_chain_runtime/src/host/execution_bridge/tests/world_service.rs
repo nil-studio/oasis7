@@ -181,7 +181,8 @@ fn world_service_driver_admin_commit_pin_restart_and_stale_fence() {
     );
     node.submit_consensus_action_payload(100, old_frame)
         .unwrap();
-    let registered_frame = oasis7_world_service::correlation::encode_consensus_intent(&registration).unwrap();
+    let registered_frame =
+        oasis7_world_service::correlation::encode_consensus_intent(&registration).unwrap();
     let ConsensusActionPayloadBody::RuntimeAction {
         action: Action::WorldServiceIntent { request: decoded },
     } = decode_consensus_action_payload(&registered_frame).unwrap()
@@ -426,7 +427,7 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
     assert_eq!(intents.len(), 2);
     // Duplicate the first request after decoding so committed IDs remain unique.
     intents.insert(1, intents[0].clone());
-    let staged = super::super::world_service_cleanup_v2::apply_registered_intents(
+    let mut staged = super::super::world_service_cleanup_v2::apply_registered_intents(
         &mut world,
         &context,
         Some(&identity),
@@ -461,8 +462,75 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
         restored.snapshot().pending_actions[4].committed_recipe_origin,
         Some(origin)
     );
+    let maximum = 16 << 20;
+    let pool = oasis7_proto::memory_budget::MemoryBudget::new(maximum, 0).unwrap();
+    let allowance = || oasis7_wasm_abi::CanonicalCborWorkV1 {
+        visits_remaining: 100_000_000,
+        bytes_remaining: 1 << 30,
+        max_depth: 64,
+        max_map_keys: 4096,
+        max_key_bytes: 4096,
+    };
+    assert!(
+        matches!(staged.paid_journal_copy(&world,&pool,&mut allowance(),&mut ||false,maximum),Err(e) if e.contains("no correlated event evidence"))
+    );
+    assert_eq!(pool.used(), 0);
     world.step().unwrap();
-    super::super::world_service_execution::finalize_intents(&mut world, staged).unwrap();
+    let mut empty = allowance();
+    empty.visits_remaining = 0;
+    assert!(
+        matches!(staged.paid_journal_copy(&world,&pool,&mut empty,&mut ||false,maximum),Err(e) if e=="journal visit budget")
+    );
+    assert_eq!(pool.used(), 0);
+    let mut polls = 0;
+    let probe = staged
+        .paid_journal_copy(
+            &world,
+            &pool,
+            &mut allowance(),
+            &mut || {
+                polls += 1;
+                false
+            },
+            maximum,
+        )
+        .unwrap();
+    assert_eq!(probe.len(), 2);
+    assert_eq!(pool.used(), probe.reserved_bytes());
+    drop(probe);
+    // Interrupt the final codec checkpoint, then the completed batch.
+    for stop in [polls - 1, polls] {
+        let mut seen = 0;
+        assert!(
+            staged
+                .paid_journal_copy(
+                    &world,
+                    &pool,
+                    &mut allowance(),
+                    &mut || {
+                        seen += 1;
+                        seen == stop
+                    },
+                    maximum
+                )
+                .is_err()
+        );
+        assert_eq!(seen, stop);
+        assert_eq!(pool.used(), 0);
+    }
+    let paid = staged
+        .paid_journal_copy(&world, &pool, &mut allowance(), &mut || false, maximum)
+        .unwrap();
+    let mut reference = world.clone();
+    super::super::world_service_execution::finalize_intents(&mut reference, staged).unwrap();
+    super::super::world_service_execution::finalize_intents(&mut world, paid).unwrap();
+    assert_eq!(pool.used(), 0);
+    assert_eq!(
+        world.capability_revocation_state().world_service_results,
+        reference
+            .capability_revocation_state()
+            .world_service_results
+    );
     let key = correlation::key_digest(&original.correlation.key).unwrap();
     let result: CanonicalIntentResultV1 = serde_json::from_value(
         world.capability_revocation_state().world_service_results[&key].clone(),
@@ -518,13 +586,13 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[path = "world_service_game_task.rs"]
+#[cfg(feature = "test_tier_full")]
+mod game_task_tests;
 #[path = "world_service_task_requests.rs"]
 mod task_requests;
 #[path = "world_service_terminal_history.rs"]
 mod terminal_history;
-#[path = "world_service_game_task.rs"]
-#[cfg(feature = "test_tier_full")]
-mod game_task_tests;
 
 #[cfg(unix)]
 #[path = "world_service_private_goal.rs"]
