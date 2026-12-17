@@ -1,5 +1,9 @@
 //! Standalone `oasis7-ci` foundation package library and CLI command dispatcher.
 
+pub mod arch_check;
+mod arch_check_helpers;
+pub mod arch_feature_policy;
+mod arch_ordinary_policy;
 pub mod cache_identity;
 pub mod compile_dedup;
 pub mod graph_reconcile;
@@ -7,16 +11,22 @@ mod graph_reconcile_cli;
 pub mod graph_reconcile_model;
 mod graph_reconcile_paths;
 mod graph_reconcile_workspace;
+pub mod json_lite;
+pub mod plan_projection;
+pub mod plan_projection_model;
+mod plan_projection_render;
 pub mod plan_schema;
 pub mod planner_cache_dedup;
 pub mod policy;
 pub mod policy_pins;
 pub mod r1_audit;
+pub mod rust_lexer;
 pub mod sha256;
 pub mod tier2_health;
 pub mod tier2_health_validate;
 pub mod tier2_partition;
 pub mod toml_lite;
+pub mod verify_gate;
 pub mod workflow_compiler;
 
 use std::fmt::Write as _;
@@ -64,6 +74,7 @@ where
         "partition-tier2" => tier2_health::cmd_partition_tier2(&argv[2..]),
         "cache-identity" => planner_cache_dedup::cmd_cache_identity(&argv[2..]),
         "plan" => planner_cache_dedup::cmd_plan(&argv[2..]),
+        "verify-gate" => verify_gate::cmd_verify_gate(&argv[2..]),
         other => {
             eprintln!("error: unknown subcommand '{other}'\n\n{}", usage_text());
             2
@@ -359,11 +370,12 @@ Usage:
   oasis7-ci validate-config [--policy <path>] [--json]
   oasis7-ci render-workflows [--policy <path>] --out-dir <dir>
   oasis7-ci verify-workflows [--check] [--policy <path>] [--workflows-dir <dir>]
-  oasis7-ci check-graph --workspace-manifest <path> [--legacy-capabilities <path>] [--json]
+  oasis7-ci check-graph (--workspace-manifest <path> [--legacy-capabilities <path>] | --architecture-rules <path> [--architecture-supplement <path>] [--plan-file <path>|--plan <json>] [--graphs-only] [--profile <id>] | --feature-inventory | --compare-feature-inventory <baseline.json> | --check-feature-policy --architecture-rules <path> --plan-file <selection.json>) [--repo-root <dir>] [--json]
   oasis7-ci reconcile --baseline-graph <policy_sha_toml> --candidate-workspace <manifest_path> [--candidate-legacy-capabilities <path>] [--json]
   oasis7-ci r1-audit [--repo-root <dir>] [--json]
   oasis7-ci partition-tier2 --input <tier2_suites.toml> [--candidate-preview] [--enforce-budget] [--json]
   oasis7-ci health --input <runs_telemetry.toml> [--json]
   oasis7-ci cache-identity --policy <path> --family <name> --role <writer|reader> --job <job_name> [--abi-env KEY=VAL ...] [--json]
-  oasis7-ci plan --input <plan_request.toml> [--json]"
+  oasis7-ci plan --input <plan_request.toml> [--output-selection <path>] [--github-output <path>] [--projection-json] [--json]
+  oasis7-ci verify-gate (--plan <json>|--plan-file <path>) (--needs <json>|--needs-file <path>) --config <scope.json> --gate-policy <gate_policy.json> [--full ...] [--json]"
 }
