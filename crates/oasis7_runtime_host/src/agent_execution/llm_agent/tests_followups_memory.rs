@@ -752,102 +752,79 @@ fn llm_agent_reroutes_schedule_recipe_from_incompatible_factory_to_compatible_fa
 }
 
 #[test]
-fn llm_agent_build_factory_normalizes_unknown_location_to_current_location() {
-    let client = MockClient {
-        output: Some(
-            r#"{"decision":"build_factory","owner":"self","location_id":"loc.unknown","factory_id":"factory.assembler.mk1","factory_kind":"factory.assembler.mk1"}"#
-                .to_string(),
+fn llm_agent_build_factory_normalizes_unknown_location_to_current_or_nearest_visible() {
+    for (raw_loc, visible_locations, expected_loc) in [
+        (
+            "loc.unknown",
+            vec![ObservedLocation {
+                location_id: "loc-home".to_string(),
+                name: "home".to_string(),
+                pos: GeoPos {
+                    x_cm: 0,
+                    y_cm: 0,
+                    z_cm: 0,
+                },
+                profile: Default::default(),
+                distance_cm: 0,
+            }],
+            "loc-home",
         ),
-        err: None,
-    };
-    let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
-
-    let mut observation = make_observation();
-    observation.visible_locations = vec![ObservedLocation {
-        location_id: "loc-home".to_string(),
-        name: "home".to_string(),
-        pos: GeoPos {
-            x_cm: 0,
-            y_cm: 0,
-            z_cm: 0,
-        },
-        profile: Default::default(),
-        distance_cm: 0,
-    }];
-
-    let decision = behavior.decide(&observation);
-    assert_eq!(
-        decision,
-        AgentDecision::Act(Action::BuildFactory {
-            owner: ResourceOwner::Agent {
-                agent_id: "agent-1".to_string(),
-            },
-            location_id: "loc-home".to_string(),
-            factory_id: "factory.assembler.mk1".to_string(),
-            factory_kind: "factory.assembler.mk1".to_string(),
-        })
-    );
-
-    let trace = behavior.take_decision_trace().expect("trace");
-    assert!(trace.llm_step_trace.iter().any(|step| {
-        step.output_summary
-            .contains("build_factory.location_id normalized by guardrail")
-    }));
-}
-
-#[test]
-fn llm_agent_build_factory_normalizes_unknown_location_to_nearest_visible_when_current_unknown() {
-    let client = MockClient {
-        output: Some(
-            r#"{"decision":"build_factory","owner":"self","location_id":"loc.current","factory_id":"factory.assembler.mk1","factory_kind":"factory.assembler.mk1"}"#
-                .to_string(),
+        (
+            "loc.current",
+            vec![
+                ObservedLocation {
+                    location_id: "loc-nearest".to_string(),
+                    name: "near".to_string(),
+                    pos: GeoPos {
+                        x_cm: 50_000,
+                        y_cm: 0,
+                        z_cm: 0,
+                    },
+                    profile: Default::default(),
+                    distance_cm: 50_000,
+                },
+                ObservedLocation {
+                    location_id: "loc-far".to_string(),
+                    name: "far".to_string(),
+                    pos: GeoPos {
+                        x_cm: 200_000,
+                        y_cm: 0,
+                        z_cm: 0,
+                    },
+                    profile: Default::default(),
+                    distance_cm: 200_000,
+                },
+            ],
+            "loc-nearest",
         ),
-        err: None,
-    };
-    let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
+    ] {
+        let client = MockClient {
+            output: Some(format!(
+                r#"{{"decision":"build_factory","owner":"self","location_id":"{raw_loc}","factory_id":"factory.assembler.mk1","factory_kind":"factory.assembler.mk1"}}"#
+            )),
+            err: None,
+        };
+        let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
+        let mut observation = make_observation();
+        observation.visible_locations = visible_locations;
 
-    let mut observation = make_observation();
-    observation.visible_locations = vec![
-        ObservedLocation {
-            location_id: "loc-nearest".to_string(),
-            name: "near".to_string(),
-            pos: GeoPos {
-                x_cm: 50_000,
-                y_cm: 0,
-                z_cm: 0,
-            },
-            profile: Default::default(),
-            distance_cm: 50_000,
-        },
-        ObservedLocation {
-            location_id: "loc-far".to_string(),
-            name: "far".to_string(),
-            pos: GeoPos {
-                x_cm: 200_000,
-                y_cm: 0,
-                z_cm: 0,
-            },
-            profile: Default::default(),
-            distance_cm: 200_000,
-        },
-    ];
+        let decision = behavior.decide(&observation);
+        assert_eq!(
+            decision,
+            AgentDecision::Act(Action::BuildFactory {
+                owner: ResourceOwner::Agent {
+                    agent_id: "agent-1".to_string(),
+                },
+                location_id: expected_loc.to_string(),
+                factory_id: "factory.assembler.mk1".to_string(),
+                factory_kind: "factory.assembler.mk1".to_string(),
+            })
+        );
 
-    let decision = behavior.decide(&observation);
-    assert_eq!(
-        decision,
-        AgentDecision::Act(Action::BuildFactory {
-            owner: ResourceOwner::Agent {
-                agent_id: "agent-1".to_string(),
-            },
-            location_id: "loc-nearest".to_string(),
-            factory_id: "factory.assembler.mk1".to_string(),
-            factory_kind: "factory.assembler.mk1".to_string(),
-        })
-    );
-
-    let trace = behavior.take_decision_trace().expect("trace");
-    assert!(trace.llm_step_trace.iter().any(|step| {
-        step.output_summary
-            .contains("build_factory.location_id normalized by guardrail")
-    }));
+        let trace = behavior.take_decision_trace().expect("trace");
+        assert!(trace.llm_step_trace.iter().any(|step| {
+            step.output_summary
+                .contains("build_factory.location_id normalized by guardrail")
+        }));
+    }
 }
