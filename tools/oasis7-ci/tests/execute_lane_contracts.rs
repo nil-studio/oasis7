@@ -333,3 +333,192 @@ fn execute_lane_formal_plan_shards_and_required_args_contracts() {
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn execute_lane_rejects_incomplete_inline_partitions_and_featured_support_handoffs() {
+    let tmp = temp_lane_dir("inline_guards");
+    let bin = env!("CARGO_BIN_EXE_oasis7-ci");
+
+    let pol_p = tmp.join("lane_policy.json");
+    fs::write(
+        &pol_p,
+        r#"{
+  "schema_version": 1,
+  "required_group": "core_required",
+  "required_packages_key": "core_required_packages",
+  "required_wasm_packages_key": "core_required_wasm_packages",
+  "umbrella_root_package": "umbrella_root",
+  "baseline_group": "base_lint",
+  "distfs_group": "storage_grp",
+  "workspace_support_group": "aux_support",
+  "formal_group": "formal_verif",
+  "formal_core_groups": ["base_lint", "core_required"],
+  "formal_shards": ["shard-alpha"],
+  "formal_select_job": "select",
+  "formal_builder_jobs": ["formal-build-cand", "formal-build-trust"],
+  "formal_runner_job": "formal-run",
+  "default_baseline_checks": ["standalone_tool_lockfiles"],
+  "deferred_formal_binaries": ["formal-harness"],
+  "expanded_policy_features": []
+}"#,
+    )
+    .unwrap();
+
+    let scope_p = tmp.join("scope.json");
+    fs::write(
+        &scope_p,
+        r#"{
+  "groups": ["base_lint", "core_required", "aux_support"],
+  "package_capabilities": {
+    "alpha_lib": {"ordinary_package": true, "inline_dedicated_partition": true},
+    "beta_lib": {"ordinary_package": true, "inline_dedicated_partition": true}
+  }
+}"#,
+    )
+    .unwrap();
+
+    let sha = "3333333333333333333333333333333333333333";
+
+    // 1. Incomplete inline partition list omitting beta_lib must fail closed
+    let bad_part_plan = tmp.join("bad_part.json");
+    fs::write(
+        &bad_part_plan,
+        format!(
+            r#"{{
+  "fast_plan_version": 1,
+  "fast_execution_version": 1,
+  "fast_test_inventory_version": 1,
+  "ordinary_partition_version": 1,
+  "ordinary_execution": "inline",
+  "ordinary_clippy_group": "base_lint",
+  "execution_profile": "pr-fast",
+  "scope": "targeted",
+  "groups": ["base_lint", "core_required"],
+  "test_policy_changed": false,
+  "core_required_packages": ["alpha_lib", "beta_lib"],
+  "core_required_wasm_packages": [],
+  "ordinary_partitions": ["alpha_lib"],
+  "ordinary_fast_targets": [
+    {{"package": "alpha_lib", "target_kind": "lib", "target_name": "alpha_lib", "default_features": true, "features": [], "cases": ["c1"]}},
+    {{"package": "beta_lib", "target_kind": "lib", "target_name": "beta_lib", "default_features": true, "features": [], "cases": ["c2"]}}
+  ],
+  "source_sha": "{sha}",
+  "tested_sha": "{sha}",
+  "architecture": {{"source": "{sha}", "tested": "{sha}"}},
+  "ordinary_execution_contract": {{
+    "version": 1,
+    "mode": "inline",
+    "candidate_container_eligible": false,
+    "supports_universal_v2": false,
+    "logical_harness_aliases": {{}},
+    "artifact_partitions": [],
+    "partitions": ["alpha_lib"],
+    "required_wasm_packages": [],
+    "required_host_docker_wasm_fixtures": [],
+    "delegated_clippy": [],
+    "deferred_cases": {{}}
+  }}
+}}"#
+        ),
+    )
+    .unwrap();
+
+    let out1 = Command::new(bin)
+        .args([
+            "execute-lane",
+            "required-args",
+            "--phase",
+            "partition",
+            "--ordinary-partition",
+            "alpha_lib",
+            "--plan-file",
+            bad_part_plan.to_str().unwrap(),
+            "--config",
+            scope_p.to_str().unwrap(),
+            "--lane-policy",
+            pol_p.to_str().unwrap(),
+            "--head-sha",
+            sha,
+            "--source-sha",
+            sha,
+        ])
+        .output()
+        .unwrap();
+    assert!(!out1.status.success());
+    assert!(
+        String::from_utf8_lossy(&out1.stderr)
+            .contains("ordinary partitions must cover the complete parent target inventory")
+    );
+
+    // 2. Support handoff dropping non-default features must fail closed
+    let bad_handoff_plan = tmp.join("bad_handoff.json");
+    fs::write(
+        &bad_handoff_plan,
+        format!(
+            r#"{{
+  "fast_plan_version": 1,
+  "fast_execution_version": 1,
+  "fast_test_inventory_version": 1,
+  "ordinary_support_contract_version": 1,
+  "ordinary_execution": "inline",
+  "ordinary_clippy_group": "base_lint",
+  "execution_profile": "pr-fast",
+  "scope": "targeted",
+  "groups": ["base_lint", "core_required"],
+  "test_policy_changed": false,
+  "core_required_packages": ["alpha_lib"],
+  "core_required_wasm_packages": [],
+  "ordinary_support_handoffs": ["alpha_lib"],
+  "ordinary_support_deferred": [],
+  "workspace_support_profiles": [],
+  "ordinary_fast_targets": [
+    {{"package": "alpha_lib", "target_kind": "lib", "target_name": "alpha_lib", "default_features": false, "features": ["test_tier_required"], "cases": ["c1"]}}
+  ],
+  "source_sha": "{sha}",
+  "tested_sha": "{sha}",
+  "architecture": {{"source": "{sha}", "tested": "{sha}"}},
+  "ordinary_execution_contract": {{
+    "version": 1,
+    "mode": "inline",
+    "candidate_container_eligible": false,
+    "supports_universal_v2": false,
+    "logical_harness_aliases": {{}},
+    "artifact_partitions": [],
+    "partitions": ["all"],
+    "required_wasm_packages": [],
+    "required_host_docker_wasm_fixtures": [],
+    "delegated_clippy": [],
+    "deferred_cases": {{}}
+  }}
+}}"#
+        ),
+    )
+    .unwrap();
+
+    let out2 = Command::new(bin)
+        .args([
+            "execute-lane",
+            "required-args",
+            "--phase",
+            "native-commands",
+            "--plan-file",
+            bad_handoff_plan.to_str().unwrap(),
+            "--config",
+            scope_p.to_str().unwrap(),
+            "--lane-policy",
+            pol_p.to_str().unwrap(),
+            "--head-sha",
+            sha,
+            "--source-sha",
+            sha,
+        ])
+        .output()
+        .unwrap();
+    assert!(!out2.status.success());
+    assert!(
+        String::from_utf8_lossy(&out2.stderr)
+            .contains("support handoff requires the same complete default library")
+    );
+
+    let _ = fs::remove_dir_all(&tmp);
+}

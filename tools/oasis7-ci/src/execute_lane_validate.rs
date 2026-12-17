@@ -177,6 +177,206 @@ pub(crate) fn portable_required_packages(scope_cfg: &BTreeMap<String, JsonValue>
         .collect()
 }
 
+fn inline_dedicated_packages(scope_cfg: &BTreeMap<String, JsonValue>) -> BTreeSet<String> {
+    let Some(caps) = scope_cfg
+        .get("package_capabilities")
+        .and_then(JsonValue::as_object)
+    else {
+        return BTreeSet::new();
+    };
+    caps.iter()
+        .filter_map(|(pkg, cap)| {
+            cap.as_object()
+                .and_then(|o| o.get("inline_dedicated_partition"))
+                .and_then(JsonValue::as_bool)
+                .filter(|&b| b)
+                .map(|_| pkg.clone())
+        })
+        .collect()
+}
+
+fn validate_support_handoff(
+    plan: &BTreeMap<String, JsonValue>,
+    g_seen: &BTreeSet<&str>,
+    policy: &ExecuteLanePolicy,
+) -> Result<(), String> {
+    if plan
+        .get("ordinary_support_contract_version")
+        .and_then(JsonValue::as_int)
+        != Some(1)
+        || plan
+            .get("fast_execution_version")
+            .and_then(JsonValue::as_int)
+            != Some(1)
+        || plan.get("ordinary_execution").and_then(JsonValue::as_str) != Some("inline")
+        || plan
+            .get("ordinary_clippy_group")
+            .and_then(JsonValue::as_str)
+            != Some(policy.baseline_group.as_str())
+    {
+        return Err("invalid ordinary support handoff capability or Clippy owner".to_string());
+    }
+    let mut sets: Vec<BTreeSet<String>> = Vec::with_capacity(3);
+    for field in [
+        "ordinary_support_handoffs",
+        "ordinary_support_deferred",
+        "workspace_support_profiles",
+    ] {
+        let arr = plan
+            .get(field)
+            .and_then(JsonValue::as_array)
+            .ok_or_else(|| format!("invalid ordinary support profile inventory: {field}"))?;
+        if field == "ordinary_support_handoffs" && arr.is_empty() {
+            return Err(format!(
+                "invalid ordinary support profile inventory: {field}"
+            ));
+        }
+        let mut s = BTreeSet::new();
+        for item in arr {
+            let Some(name) = item.as_str() else {
+                return Err(format!(
+                    "invalid ordinary support profile inventory: {field}"
+                ));
+            };
+            if !is_ident_hyphen(name) || !s.insert(name.to_string()) {
+                return Err(format!(
+                    "invalid ordinary support profile inventory: {field}"
+                ));
+            }
+        }
+        sets.push(s);
+    }
+    let (handoffs, deferred, remaining) = (&sets[0], &sets[1], &sets[2]);
+    let has_ws_grp = g_seen.contains(policy.workspace_support_group.as_str());
+    if !handoffs.is_disjoint(deferred)
+        || !handoffs.is_disjoint(remaining)
+        || !deferred.is_disjoint(remaining)
+        || remaining.is_empty() == has_ws_grp
+    {
+        return Err("ordinary support profiles have overlapping or missing owners".to_string());
+    }
+    let targets = plan
+        .get("ordinary_fast_targets")
+        .and_then(JsonValue::as_array)
+        .ok_or("support handoff is missing ordinary targets")?;
+    let mut t_objs = Vec::with_capacity(targets.len());
+    for t in targets {
+        t_objs.push(
+            t.as_object()
+                .ok_or("support handoff is missing ordinary targets")?,
+        );
+    }
+    for owner in handoffs {
+        let selected: Vec<&&BTreeMap<String, JsonValue>> = t_objs
+            .iter()
+            .filter(|t| t.get("package").and_then(JsonValue::as_str) == Some(owner.as_str()))
+            .collect();
+        let has_lib = selected
+            .iter()
+            .any(|t| t.get("target_kind").and_then(JsonValue::as_str) == Some("lib"));
+        let all_default_unfeatured = selected.iter().all(|t| {
+            t.get("default_features").and_then(JsonValue::as_bool) == Some(true)
+                && t.get("features")
+                    .and_then(JsonValue::as_array)
+                    .is_some_and(<[JsonValue]>::is_empty)
+        });
+        if !has_lib || !all_default_unfeatured {
+            return Err("support handoff requires the same complete default library".to_string());
+        }
+    }
+    Ok(())
+}
+
+fn validate_inline_ordinary_partitions(
+    plan: &BTreeMap<String, JsonValue>,
+    contract: Option<&BTreeMap<String, JsonValue>>,
+    scope_cfg: &BTreeMap<String, JsonValue>,
+    policy: &ExecuteLanePolicy,
+) -> Result<(), String> {
+    let targets = plan
+        .get("ordinary_fast_targets")
+        .and_then(JsonValue::as_array)
+        .filter(|a| !a.is_empty());
+    let wasm_empty = plan
+        .get(&policy.required_wasm_packages_key)
+        .and_then(JsonValue::as_array)
+        .is_some_and(<[JsonValue]>::is_empty);
+    if plan
+        .get("ordinary_partition_version")
+        .and_then(JsonValue::as_int)
+        != Some(1)
+        || plan
+            .get("fast_execution_version")
+            .and_then(JsonValue::as_int)
+            != Some(1)
+        || plan.get("ordinary_execution").and_then(JsonValue::as_str) != Some("inline")
+        || plan
+            .get("ordinary_clippy_group")
+            .and_then(JsonValue::as_str)
+            != Some(policy.baseline_group.as_str())
+        || !wasm_empty
+        || targets.is_none()
+    {
+        return Err("invalid ordinary partition capability".to_string());
+    }
+    let mut pkg_set = BTreeSet::new();
+    for item in targets.unwrap() {
+        let Some(pkg) = item
+            .as_object()
+            .and_then(|o| o.get("package"))
+            .and_then(JsonValue::as_str)
+        else {
+            return Err("invalid ordinary partition capability".to_string());
+        };
+        if !is_rust_target_ident(pkg) {
+            return Err("invalid ordinary partition capability".to_string());
+        }
+        pkg_set.insert(pkg.to_string());
+    }
+    let packages: Vec<String> = pkg_set.into_iter().collect();
+    let actual_parts: Vec<String> = if let Some(c) = contract {
+        c["partitions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(JsonValue::as_str)
+            .map(ToString::to_string)
+            .collect()
+    } else {
+        plan.get("ordinary_partitions")
+            .and_then(JsonValue::as_array)
+            .filter(|a| !a.is_empty() && a.iter().all(|v| v.as_str().is_some()))
+            .ok_or(
+                "ordinary partitions must cover the complete parent target inventory exactly once",
+            )?
+            .iter()
+            .filter_map(JsonValue::as_str)
+            .map(ToString::to_string)
+            .collect()
+    };
+    let allowed: Vec<Vec<String>> = if contract.is_some() {
+        let mut a = vec![vec!["all".to_string()]];
+        if packages.len() >= 2 {
+            a.push(packages);
+        }
+        a
+    } else {
+        let dedicated = inline_dedicated_packages(scope_cfg);
+        if packages.len() >= 2 && packages.iter().all(|p| dedicated.contains(p)) {
+            vec![packages]
+        } else {
+            vec![vec!["all".to_string()]]
+        }
+    };
+    if !allowed.contains(&actual_parts) {
+        return Err(
+            "ordinary partitions must cover the complete parent target inventory exactly once"
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
 fn universal_v2_anchors(scope_cfg: &BTreeMap<String, JsonValue>) -> BTreeSet<String> {
     let Some(caps) = scope_cfg
         .get("package_capabilities")
@@ -539,7 +739,33 @@ pub fn validate_fast_plan<'a>(
             return Err("invalid ordinary risk target capability".to_string());
         }
     }
+    let has_support = [
+        "ordinary_support_contract_version",
+        "ordinary_support_handoffs",
+        "ordinary_support_deferred",
+    ]
+    .iter()
+    .any(|k| plan.contains_key(*k));
+    let has_partitioned = [
+        "ordinary_partition_version",
+        "ordinary_artifact_partition_version",
+        "ordinary_partitions",
+        "ordinary_artifact_delivery_version",
+        "ordinary_harness_costs",
+        "ordinary_dynamic_partition_version",
+        "ordinary_universal_sharding_version",
+        "ordinary_controls_in_rust_baseline_version",
+        "ordinary_wasm_group",
+    ]
+    .iter()
+    .any(|k| plan.contains_key(*k));
     if !plan.contains_key("fast_plan_version") {
+        if has_partitioned {
+            return Err("ordinary partitions require a compatible fast plan".to_string());
+        }
+        if has_support {
+            return Err("support handoff requires a compatible fast plan".to_string());
+        }
         if plan
             .get("fast_execution_version")
             .and_then(JsonValue::as_int)
@@ -686,6 +912,16 @@ pub fn validate_fast_plan<'a>(
         {
             return Err("invalid ordinary controls in rust-baseline capability".to_string());
         }
+    }
+    if has_support {
+        validate_support_handoff(plan, &g_seen, policy)?;
+    }
+    if plan.contains_key("ordinary_artifact_partition_version") {
+        if plan.contains_key("ordinary_partition_version") {
+            return Err("invalid complete ordinary artifact partitions".to_string());
+        }
+    } else if has_partitioned {
+        validate_inline_ordinary_partitions(plan, contract.as_ref(), scope_cfg, policy)?;
     }
     if let Some(av) = plan
         .get("ordinary_artifact_partition_version")
