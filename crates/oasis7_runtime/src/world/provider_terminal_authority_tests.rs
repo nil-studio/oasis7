@@ -153,7 +153,7 @@ fn expired_bootstrap_does_not_recreate_missing_or_changed_originals() {
         .unwrap_err();
     assert!(
         format!("{allowance_err:?}")
-            .contains("expired bootstrap original provision identity changed"),
+            .contains("provider bootstrap provisioning digest does not match request"),
         "unexpected changed allowance error: {allowance_err:?}"
     );
     let mut changed = world.clone();
