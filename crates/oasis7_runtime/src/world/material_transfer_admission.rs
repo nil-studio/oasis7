@@ -484,7 +484,20 @@ pub(super) fn decide<'a, 's, R: TransferRead<'s>>(
         Some(priority) => priority,
         None => read.priority(path.kind)?,
     };
-    let loss_bps = read.loss_bps(path.kind)?;
+    let base_loss_bps = read.loss_bps(path.kind)?;
+    let loss_bps = if read.base_state().has_spatial_beacon_registry() {
+        let route_ids: Vec<String> = path.route_ids().map(str::to_owned).collect();
+        read.base_state()
+            .effective_transit_loss_bps_per_km_for_transfer(
+                base_loss_bps,
+                input.from,
+                input.to,
+                &route_ids,
+                now,
+            )
+    } else {
+        base_loss_bps
+    };
     let expected_incoming = if path.distance_km == 0 && !routed {
         input.amount
     } else {

@@ -643,3 +643,32 @@ fn to_canonical_cbor<T: Serialize>(value: &T) -> Result<Vec<u8>, String> {
         .map_err(|err| format!("failed to serialize canonical cbor value: {err}"))?;
     Ok(buf)
 }
+
+impl WorldKernel {
+    // dark: #9840
+    pub fn location_fragment_industrial_profile(
+        &self,
+        location_id: &str,
+    ) -> Option<oasis7_agent_api::spatial_beacon::FragmentMaterialIndustrialProfileV1> {
+        self.model
+            .locations
+            .get(location_id)
+            .map(|loc| crate::fragment_industrial_profile_for_material(loc.profile.material))
+    }
+
+    // dark: #9840
+    pub fn location_ore_yield_bps(&self, location_id: &str, kind_or_recipe: &str) -> Option<u32> {
+        self.model
+            .locations
+            .get(location_id)
+            .map(|loc| crate::material_ore_yield_bps(loc.profile.material, kind_or_recipe))
+    }
+
+    // dark: #9840
+    pub fn location_periodic_ambient_decay_ppm(&self, location_id: &str) -> Option<i64> {
+        self.model
+            .locations
+            .get(location_id)
+            .map(|loc| crate::material_periodic_ambient_decay_ppm(loc.profile.material))
+    }
+}

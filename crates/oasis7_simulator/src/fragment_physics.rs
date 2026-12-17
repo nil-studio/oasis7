@@ -440,3 +440,74 @@ fn splitmix64(mut x: u64) -> u64 {
     x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
     x ^ (x >> 31)
 }
+
+// dark: #9840
+pub const fn fragment_material_kind_for_material(
+    material: MaterialKind,
+) -> oasis7_agent_api::spatial_beacon::FragmentMaterialKind {
+    use oasis7_agent_api::spatial_beacon::FragmentMaterialKind;
+    match material {
+        MaterialKind::Silicate => FragmentMaterialKind::Silicate,
+        MaterialKind::Metal => FragmentMaterialKind::Metal,
+        MaterialKind::Ice => FragmentMaterialKind::Ice,
+        MaterialKind::Carbon => FragmentMaterialKind::Carbon,
+        MaterialKind::Composite => FragmentMaterialKind::Composite,
+    }
+}
+
+// dark: #9840
+pub const fn material_kind_for_fragment_material(
+    kind: oasis7_agent_api::spatial_beacon::FragmentMaterialKind,
+) -> MaterialKind {
+    use oasis7_agent_api::spatial_beacon::FragmentMaterialKind;
+    match kind {
+        FragmentMaterialKind::Silicate => MaterialKind::Silicate,
+        FragmentMaterialKind::Metal => MaterialKind::Metal,
+        FragmentMaterialKind::Ice => MaterialKind::Ice,
+        FragmentMaterialKind::Carbon => MaterialKind::Carbon,
+        FragmentMaterialKind::Composite => MaterialKind::Composite,
+    }
+}
+
+// dark: #9840
+pub const fn fragment_industrial_profile_for_material(
+    material: MaterialKind,
+) -> oasis7_agent_api::spatial_beacon::FragmentMaterialIndustrialProfileV1 {
+    oasis7_agent_api::spatial_beacon::fragment_material_industrial_profile(
+        fragment_material_kind_for_material(material),
+    )
+}
+
+// dark: #9840
+pub fn material_ore_yield_bps(material: MaterialKind, kind_or_recipe: &str) -> u32 {
+    oasis7_agent_api::spatial_beacon::ore_yield_bps_for_fragment_material(
+        fragment_material_kind_for_material(material),
+        kind_or_recipe,
+    )
+}
+
+// dark: #9840
+pub const fn material_ambient_decay_multiplier_m(material: MaterialKind) -> u32 {
+    fragment_material_kind_for_material(material).ambient_decay_multiplier_m()
+}
+
+// dark: #9840
+pub const fn material_periodic_ambient_decay_ppm(material: MaterialKind) -> i64 {
+    fragment_material_kind_for_material(material).periodic_ambient_decay_ppm()
+}
+
+// dark: #9840
+pub fn scale_miner_output_for_material(
+    material: MaterialKind,
+    kind_or_recipe: &str,
+    nominal_amount: i64,
+) -> i64 {
+    if nominal_amount <= 0 {
+        return 0;
+    }
+    let yield_bps = material_ore_yield_bps(material, kind_or_recipe);
+    if yield_bps == 0 {
+        return 0;
+    }
+    ((nominal_amount as i128).saturating_mul(yield_bps as i128) / 10_000).max(1) as i64
+}

@@ -701,39 +701,7 @@ impl World {
     }
 
     fn prepare_factory_depreciation_event_bodies(&self) -> Vec<WorldEventBody> {
-        let now = self.state.time;
-        let mut prepared = Vec::new();
-        let mut factories: Vec<_> = self.state.factories.values().cloned().collect();
-        factories.sort_by(|lhs, rhs| lhs.factory_id.cmp(&rhs.factory_id));
-        let mut active_jobs_by_factory = BTreeMap::<String, i64>::new();
-        for job in self.state.pending_recipe_jobs.values() {
-            active_jobs_by_factory
-                .entry(job.factory_id.clone())
-                .and_modify(|count| *count = count.saturating_add(1))
-                .or_insert(1);
-        }
-
-        self.add_manufacturing_factory_workload(&mut active_jobs_by_factory, now);
-        for factory in factories {
-            let Some(change) = factory_depreciation::for_factory(&factory, now, || {
-                active_jobs_by_factory
-                    .get(factory.factory_id.as_str())
-                    .copied()
-                    .unwrap_or(0)
-            }) else {
-                continue;
-            };
-
-            prepared.push(WorldEventBody::Domain(
-                DomainEvent::FactoryDurabilityChanged {
-                    factory_id: change.factory_id.to_owned(),
-                    previous_durability_ppm: change.previous_durability_ppm,
-                    durability_ppm: change.durability_ppm,
-                    reason: change.reason.to_owned(),
-                },
-            ));
-        }
-        prepared
+        self.prepare_site_factory_depreciation_event_bodies()
     }
 
     #[cfg(test)]

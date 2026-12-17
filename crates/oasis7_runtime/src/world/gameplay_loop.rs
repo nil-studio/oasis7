@@ -427,6 +427,7 @@ impl World {
         for event in self.prepare_crisis_timeout_events_at(self.state.time) {
             self.append_gameplay_domain_event(event, emitted)?;
         }
+        self.process_spatial_beacon_tick_lifecycle(emitted)?;
         Ok(())
     }
 
@@ -483,6 +484,7 @@ impl World {
     }
 
     fn process_war_lifecycle(&mut self, emitted: &mut Vec<WorldEvent>) -> Result<(), WorldError> {
+        let _ = self.try_conclude_due_governed_conflict_wars(emitted)?;
         while let Some(event) = self.prepare_next_due_war_event_at(self.state.time) {
             self.append_gameplay_domain_event(event, emitted)?;
         }

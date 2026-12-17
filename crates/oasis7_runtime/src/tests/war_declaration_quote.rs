@@ -329,3 +329,140 @@ fn war_declaration_quote_keeps_an_active_conflict_blocker_and_wait_alternative_v
     );
     assert!(quote.why_this_war_is_worth_or_risky.contains("active"));
 }
+
+#[test]
+fn war_declaration_quote_exposes_versioned_checkpoint_logistics_runway_and_preserves_default_defer()
+{
+    use crate::{MaterialLedgerId, MaterialTransitPriority};
+    use oasis7_agent_api::conflict_logistics::{
+        ConflictResolutionOutcomeV1, ConflictSettlementProfileV1,
+    };
+    use oasis7_agent_api::spatial_beacon::{
+        CrisisInstanceV2, CrisisRuleModifier, SpatialCrisisAnchor,
+    };
+
+    let mut world = World::new();
+    register_agents(&mut world, &["a", "b", "c", "d", "e"]);
+    form_war_alliances(&mut world);
+    seed_declaration_resources(&mut world);
+
+    // Default War=Defer profile leaves versioned fields None and settlement_path == core_fallback.
+    let default_quote = world
+        .war_declaration_quote("a", "alliance.red", "alliance.blue", 10)
+        .expect("default quote");
+    assert_eq!(default_quote.settlement_path, "core_fallback");
+    assert!(default_quote.estimated_supply_runway_windows.is_none());
+    assert!(default_quote.route_loss_sensitivity_bps.is_none());
+    assert!(default_quote.defender_hold_threshold.is_none());
+
+    // Opt into explicit versioned CheckpointLogisticsV1 profile.
+    world
+        .set_versioned_conflict_settlement_profile(
+            ConflictSettlementProfileV1::CheckpointLogisticsV1,
+        )
+        .expect("enable versioned profile");
+
+    // Supply-starved aggressor (even at intensity 10): runway == 0 -> defender_holds_status_quo!
+    let starved_quote = world
+        .war_declaration_quote("a", "alliance.red", "alliance.blue", 2)
+        .expect("starved checkpoint quote");
+    assert_eq!(starved_quote.settlement_path, "checkpoint_logistics_v1");
+    assert_eq!(starved_quote.estimated_supply_runway_windows, Some(0));
+    assert_eq!(starved_quote.defender_hold_threshold, Some(15));
+    assert_eq!(starved_quote.projected_outcome, "defender_holds_status_quo");
+    assert_eq!(starved_quote.likely_winner_before_action, "alliance.blue");
+    assert_eq!(
+        starved_quote.recommended_war_action,
+        "stage_checkpoint_supply"
+    );
+    assert_eq!(
+        starved_quote
+            .conflict_logistics_preview
+            .as_ref()
+            .map(|p| p.tie_or_starvation_outcome),
+        Some(ConflictResolutionOutcomeV1::DefenderHoldsStatusQuo)
+    );
+
+    // Stage physical alloy_plate & hardware_part for aggressor and register an active logistics route.
+    world
+        .set_ledger_material_balance(MaterialLedgerId::agent("a"), "alloy_plate", 60)
+        .expect("seed alloy_plate");
+    world
+        .set_ledger_material_balance(MaterialLedgerId::agent("b"), "hardware_part", 40)
+        .expect("seed hardware_part");
+    world.submit_action(Action::RegisterLogisticsRoute {
+        requester_agent_id: "a".to_string(),
+        from_ledger: MaterialLedgerId::agent("a"),
+        to_ledger: MaterialLedgerId::agent("b"),
+        kind: "alloy_plate".to_string(),
+        distance_km: 10,
+        priority: MaterialTransitPriority::Urgent,
+        capacity_units: 100,
+        tariff_electricity_per_unit: 0,
+    });
+    world.step().expect("register route");
+    let edge_id = world
+        .state()
+        .logistics_routes
+        .keys()
+        .next()
+        .cloned()
+        .expect("registered route id");
+
+    let supplied_quote = world
+        .war_declaration_quote("a", "alliance.red", "alliance.blue", 2)
+        .expect("supplied checkpoint quote");
+    assert!(supplied_quote.estimated_supply_runway_windows.unwrap_or(0) > 0);
+    assert_eq!(supplied_quote.projected_outcome, "attacker_wins_control");
+    assert_eq!(supplied_quote.likely_winner_before_action, "alliance.red");
+
+    // Register a CrisisInstanceV2 on edge-red-front: forecast phase keeps route_loss_sensitivity_bps unchanged,
+    // while active phase raises route_loss_sensitivity_bps and lowers runway_windows!
+    let now = world.state().time;
+    let crisis = CrisisInstanceV2::new_checked(
+        "crisis-edge-front",
+        "debris_shear",
+        4,
+        SpatialCrisisAnchor::LogisticsEdge(edge_id),
+        now,
+        2,
+        now + 2,
+        now + 6,
+        CrisisRuleModifier {
+            route_loss_multiplier_bps: 40_000,
+            route_loss_surcharge_bps_per_km: 300,
+            power_attenuation_bps: 0,
+            ambient_wear_multiplier_bps: 10_000,
+        },
+        now,
+    )
+    .expect("valid edge crisis");
+    world
+        .register_spatial_crisis_v2(crisis)
+        .expect("register edge crisis");
+
+    let forecast_quote = world
+        .war_declaration_quote("a", "alliance.red", "alliance.blue", 2)
+        .expect("forecast edge crisis quote");
+    assert_eq!(
+        forecast_quote.route_loss_sensitivity_bps,
+        supplied_quote.route_loss_sensitivity_bps
+    );
+
+    world.step().expect("advance tick +1");
+    world.step().expect("advance tick +2 (active_from_tick)");
+    let active_crisis_quote = world
+        .war_declaration_quote("a", "alliance.red", "alliance.blue", 2)
+        .expect("active edge crisis quote");
+    assert!(
+        active_crisis_quote.route_loss_sensitivity_bps > forecast_quote.route_loss_sensitivity_bps
+    );
+    assert!(
+        active_crisis_quote.estimated_supply_runway_windows
+            < forecast_quote.estimated_supply_runway_windows
+    );
+    assert_ne!(
+        active_crisis_quote.state_fingerprint,
+        forecast_quote.state_fingerprint
+    );
+}

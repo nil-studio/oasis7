@@ -5,6 +5,11 @@ impl World {
         &mut self,
         envelope: &ActionEnvelope,
     ) -> Result<bool, WorldError> {
+        if oasis7_agent_api::spatial_beacon::decode_site_beacon_body_action(&envelope.action)
+            .is_some()
+        {
+            return self.apply_site_beacon_body_action(envelope);
+        }
         let action_id = envelope.id;
         match &envelope.action {
             Action::CompileModuleArtifactFromSource {

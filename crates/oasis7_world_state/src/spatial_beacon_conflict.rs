@@ -104,6 +104,36 @@ impl CompatMountedSlotView {
             _ => false,
         }
     }
+    fn matches_checkpoint_logistics_drone(
+        &self,
+        participant_agent_id: &str,
+        checkpoint_site_id: &str,
+    ) -> bool {
+        if self.kind != "logistics_drone" || !self.is_active() {
+            return false;
+        }
+        if self.owner_id != participant_agent_id {
+            return false;
+        }
+        let target_kind = self
+            .host_target
+            .get("target_kind")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default();
+        match target_kind {
+            "agent" => {
+                self.host_target.get("agent_id").and_then(|v| v.as_str())
+                    == Some(participant_agent_id)
+            }
+            "site" => self
+                .host_target
+                .get("site_id")
+                .and_then(|v| v.as_str())
+                .is_none_or(|sid| sid == checkpoint_site_id),
+            "logistics_route" | "factory" => true,
+            _ => false,
+        }
+    }
 }
 
 pub(crate) fn invalid_state(reason: impl Into<String>) -> WorldError {
@@ -597,6 +627,224 @@ impl WorldState {
         let keep_bps = 10_000u32.saturating_sub(max_attenuation_bps.min(10_000));
         ((gross_output_per_tick as i128).saturating_mul(keep_bps as i128) / 10_000)
             .clamp(0, gross_output_per_tick as i128) as i64
+    }
+    pub fn has_spatial_beacon_registry(&self) -> bool {
+        self.module_states.contains_key(M4_SPATIAL_BEACON_STATE_KEY)
+    }
+    pub fn has_conflict_logistics_registry(&self) -> bool {
+        self.module_states
+            .contains_key(CONFLICT_LOGISTICS_STATE_KEY)
+    }
+    pub fn site_ambient_wear_factor_bps(&self, site_id: &str, now: WorldTime) -> u32 {
+        if !self.has_spatial_beacon_registry() {
+            return 10_000;
+        }
+        let Ok(registry) = self.spatial_beacon_registry() else {
+            return 10_000;
+        };
+        let Some(binding) = registry.site_environments.get(site_id) else {
+            return 10_000;
+        };
+        let m = binding.material.ambient_decay_multiplier_m();
+        let crisis_wear_bps = self.active_chunk_wear_multiplier_bps(binding.chunk_coord, now);
+        m.saturating_mul(crisis_wear_bps).max(10_000)
+    }
+    pub fn ledger_spatial_chunk(&self, ledger: &MaterialLedgerId) -> Option<ChunkCoord> {
+        let registry = self.spatial_beacon_registry().ok()?;
+        match ledger {
+            MaterialLedgerId::Site(site_id) => registry
+                .site_environments
+                .get(site_id)
+                .map(|b| b.chunk_coord),
+            MaterialLedgerId::Factory(factory_id) => self
+                .factories
+                .get(factory_id)
+                .and_then(|f| registry.site_environments.get(&f.site_id))
+                .map(|b| b.chunk_coord),
+            MaterialLedgerId::Agent(agent_id) => {
+                if let Some(auth) = self
+                    .agent_location_authorities
+                    .get(agent_id)
+                    .filter(|a| a.active && a.effective_at <= self.time)
+                    && let Some(env) = registry
+                        .site_environments
+                        .values()
+                        .find(|b| b.location_id == auth.location_id)
+                {
+                    return Some(env.chunk_coord);
+                }
+                self.agents
+                    .get(agent_id)
+                    .map(|cell| chunk_from_geo_pos(cell.state.pos))
+            }
+            MaterialLedgerId::World => None,
+        }
+    }
+    pub fn effective_transit_loss_bps_per_km_for_transfer(
+        &self,
+        base_loss_bps_per_km: i64,
+        from_ledger: &MaterialLedgerId,
+        to_ledger: &MaterialLedgerId,
+        route_ids: &[String],
+        now: WorldTime,
+    ) -> i64 {
+        let base = base_loss_bps_per_km.max(0);
+        if !self.has_spatial_beacon_registry() {
+            return base;
+        }
+        let Ok(registry) = self.spatial_beacon_registry() else {
+            return base;
+        };
+        if registry.spatial_crises_v2.is_empty() {
+            return base;
+        }
+        let mut endpoint_chunks = Vec::with_capacity(2);
+        for ledger in [from_ledger, to_ledger] {
+            if let Some(chunk) = self.ledger_spatial_chunk(ledger)
+                && !endpoint_chunks.contains(&chunk)
+            {
+                endpoint_chunks.push(chunk);
+            }
+        }
+        let mut mult_bps = 10_000u64;
+        let mut surcharge_per_km = 0u64;
+        for crisis in registry.spatial_crises_v2.values() {
+            let eff = crisis.effective_modifier_at_tick(now);
+            if eff == CrisisRuleModifier::identity() {
+                continue;
+            }
+            let touches = match &crisis.anchor {
+                SpatialCrisisAnchor::LogisticsEdge(edge_id) => {
+                    route_ids.iter().any(|rid| rid == edge_id)
+                }
+                SpatialCrisisAnchor::Chunk(chunk) => endpoint_chunks.contains(chunk),
+            };
+            if touches {
+                mult_bps = mult_bps.max(u64::from(eff.route_loss_multiplier_bps));
+                surcharge_per_km =
+                    surcharge_per_km.saturating_add(u64::from(eff.route_loss_surcharge_bps_per_km));
+            }
+        }
+        let scaled = ((base as i128)
+            .saturating_mul(mult_bps as i128)
+            .saturating_add(9_999))
+            / 10_000;
+        scaled
+            .saturating_add(surcharge_per_km as i128)
+            .clamp(0, 10_000) as i64
+    }
+    pub fn scale_site_mining_output_amount(
+        &self,
+        site_id: &str,
+        recipe_id: &str,
+        kind: &str,
+        nominal_amount: i64,
+    ) -> i64 {
+        if nominal_amount <= 0 || !self.has_spatial_beacon_registry() {
+            return nominal_amount;
+        }
+        let is_mining_output = matches!(
+            kind,
+            "iron_ore" | "copper_ore" | "carbon_fuel" | "resin_precursor"
+        ) || recipe_id.contains("miner.extract_");
+        if !is_mining_output {
+            return nominal_amount;
+        }
+        let Ok(registry) = self.spatial_beacon_registry() else {
+            return nominal_amount;
+        };
+        let Some(binding) = registry.site_environments.get(site_id) else {
+            return nominal_amount;
+        };
+        let selector = if matches!(
+            kind,
+            "iron_ore" | "copper_ore" | "carbon_fuel" | "resin_precursor"
+        ) {
+            kind
+        } else {
+            recipe_id
+        };
+        let yield_bps = ore_yield_bps_for_fragment_material(binding.material, selector);
+        if yield_bps == 0 {
+            return 0;
+        }
+        ((nominal_amount as i128).saturating_mul(yield_bps as i128) / 10_000).max(1) as i64
+    }
+    pub fn plan_site_power_plant_settlement_with_spatial_crises(
+        &self,
+        factory_id: &str,
+        event_previous_durability_ppm: i64,
+        event_next_durability_ppm: i64,
+        reason: &str,
+        now: WorldTime,
+    ) -> crate::state::PowerPlantTickSettlementOutcome {
+        let Some(factory) = self.factories.get(factory_id) else {
+            return crate::state::PowerPlantTickSettlementOutcome::NotPowerPlant;
+        };
+        let owner_elec = self
+            .agents
+            .get(&factory.builder_agent_id)
+            .map(|c| c.state.resources.get(ResourceKind::Electricity));
+        let fuel_avail =
+            oasis7_agent_api::world_quote::power_plant_generation_profile_for_spec(&factory.spec)
+                .and_then(|p| p.fuel_input_per_tick)
+                .map(|f| ledger_material_balance(self, &factory.input_ledger, &f.kind))
+                .unwrap_or(0);
+        let base = crate::state::plan_power_plant_periodic_settlement_from_parts(
+            factory,
+            factory.durability_ppm,
+            event_previous_durability_ppm,
+            event_next_durability_ppm,
+            reason,
+            owner_elec,
+            fuel_avail,
+        );
+        let crate::state::PowerPlantTickSettlementOutcome::Credited(mut credit) = base else {
+            return base;
+        };
+        let attenuated = self.effective_power_output_with_spatial_crises(
+            &factory.site_id,
+            credit.electricity_credited,
+            now,
+        );
+        let Ok(after) = oasis7_agent_api::world_resource::checked_resource_add_v1(
+            ResourceKind::Electricity,
+            credit.electricity_before,
+            attenuated,
+        ) else {
+            return crate::state::PowerPlantTickSettlementOutcome::StalledElectricityOverflow {
+                owner_agent_id: credit.owner_agent_id,
+                electricity_before: credit.electricity_before,
+                attempted_credit: attenuated,
+            };
+        };
+        credit.electricity_credited = attenuated;
+        credit.electricity_after = after;
+        crate::state::PowerPlantTickSettlementOutcome::Credited(credit)
+    }
+    pub fn count_active_mounted_logistics_drone_units(
+        &self,
+        participant_agent_id: &str,
+        checkpoint_site_id: &str,
+    ) -> u32 {
+        let Some(bytes) = self.module_states.get(CAPABILITY_BACKPRESSURE_MODULE_KEY) else {
+            return 0;
+        };
+        if bytes.is_empty() {
+            return 0;
+        }
+        let Ok(cap_reg) = serde_json::from_slice::<CompatCapabilityRegistryView>(bytes)
+            .or_else(|_| serde_cbor::from_slice::<CompatCapabilityRegistryView>(bytes))
+        else {
+            return 0;
+        };
+        cap_reg
+            .mounted_slots
+            .values()
+            .filter(|slot| {
+                slot.matches_checkpoint_logistics_drone(participant_agent_id, checkpoint_site_id)
+            })
+            .count() as u32
     }
 }
 

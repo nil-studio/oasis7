@@ -1089,3 +1089,64 @@ fn kernel_classify_owner_handoff_mode_distinguishes_colocated_and_cross_location
         Err(RejectReason::LocationTransferNotAllowed { .. })
     ));
 }
+
+#[test]
+fn kernel_location_fragment_material_yield_and_radiation_decay_table_differentiates_five_kinds() {
+    let mut kernel = WorldKernel::new();
+    let specs = [
+        ("frag-silicate", MaterialKind::Silicate, 0),
+        ("frag-metal", MaterialKind::Metal, 100_000),
+        ("frag-ice", MaterialKind::Ice, 200_000),
+        ("frag-carbon", MaterialKind::Carbon, 300_000),
+        ("frag-composite", MaterialKind::Composite, 400_000),
+    ];
+    for (loc_id, material, x) in specs {
+        kernel.submit_action(Action::RegisterLocation {
+            location_id: loc_id.to_string(),
+            name: loc_id.to_string(),
+            pos: pos(x, 0),
+            profile: LocationProfile {
+                material,
+                radius_cm: 250,
+                radiation_emission_per_tick: 0,
+            },
+        });
+    }
+    kernel.step_until_empty();
+
+    let silicate = kernel
+        .location_fragment_industrial_profile("frag-silicate")
+        .expect("silicate profile");
+    let metal = kernel
+        .location_fragment_industrial_profile("frag-metal")
+        .expect("metal profile");
+    let ice = kernel
+        .location_fragment_industrial_profile("frag-ice")
+        .expect("ice profile");
+    let carbon = kernel
+        .location_fragment_industrial_profile("frag-carbon")
+        .expect("carbon profile");
+    let composite = kernel
+        .location_fragment_industrial_profile("frag-composite")
+        .expect("composite profile");
+
+    assert_eq!(silicate.ambient_decay_multiplier_m, 1);
+    assert!(metal.ambient_decay_multiplier_m > 1);
+    assert!(metal.iron_ore_yield_bps > silicate.iron_ore_yield_bps);
+    assert!(metal.copper_ore_yield_bps > silicate.copper_ore_yield_bps);
+    assert!(carbon.carbon_fuel_yield_bps > ice.carbon_fuel_yield_bps);
+    assert!(ice.carbon_fuel_yield_bps > metal.carbon_fuel_yield_bps);
+    assert!(composite.resin_precursor_yield_bps > silicate.resin_precursor_yield_bps);
+    assert_eq!(
+        kernel.location_periodic_ambient_decay_ppm("frag-silicate"),
+        Some(1_000)
+    );
+    assert_eq!(
+        kernel.location_periodic_ambient_decay_ppm("frag-metal"),
+        Some(3_000)
+    );
+    assert!(
+        crate::scale_miner_output_for_material(MaterialKind::Metal, "iron_ore", 10)
+            > crate::scale_miner_output_for_material(MaterialKind::Silicate, "iron_ore", 10)
+    );
+}
