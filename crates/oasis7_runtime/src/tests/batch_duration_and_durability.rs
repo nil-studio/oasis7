@@ -204,7 +204,9 @@ fn starter_three_tier_liquidity_quote_is_read_only_and_matches_frozen_execution_
             expected_start_tick + u64::from(expected_duration)
         );
         assert_eq!(
-            exec_world.agent_resource_balance(STARTER_AGENT, ResourceKind::Electricity),
+            exec_world
+                .agent_resource_balance(STARTER_AGENT, ResourceKind::Electricity)
+                .ok(),
             preset_quote.electricity_after
         );
 

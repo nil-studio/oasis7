@@ -3,15 +3,15 @@ use oasis7_agent_api::world_quote::{
     canonical_recipe_preset_batches, canonical_recipe_throughput_quantum_k,
 };
 use oasis7_proto::viewer::{GameplayActionError, GameplayActionRequest};
-use oasis7_runtime::{Action as RuntimeAction, RecipeExecutionPlan, WorldState};
+use oasis7_runtime::{
+    Action as RuntimeAction, RecipeExecutionPlan, WorldState,
+    build_world_paced_builtin_recipe_plan, build_world_preset_builtin_recipe_plan,
+};
 use oasis7_simulator::{
     AgentSpawnConfig, AsteroidFragmentInitConfig, ChunkCoord, GeoPos, OriginLocationConfig,
     ResourceKind, ResourceStock, WorldConfig, WorldInitConfig, WorldModel, build_world_model,
 };
 use oasis7_wasm_abi::{FactoryModuleSpec, MaterialStack};
-use oasis7_world_state::state::industry_transition::batch_durability::{
-    build_world_paced_builtin_recipe_plan, build_world_preset_builtin_recipe_plan,
-};
 
 pub use oasis7_client_api::gameplay_actions::*;
 
@@ -447,7 +447,7 @@ pub fn first_delivery_preview_inputs(action_id: &str) -> Option<Vec<MaterialStac
 #[cfg(test)]
 mod native_owner_tests {
     use super::*;
-    use oasis7_world_state::state::{FactoryProductionState, FactoryState};
+    use oasis7_runtime::{FactoryProductionState, FactoryState};
 
     fn request(action: &str, target: &str) -> GameplayActionRequest {
         GameplayActionRequest {

@@ -229,6 +229,9 @@ pub use world::{
     LocalTestProviderModuleArtifact, LocalTestProviderProvisioning, LocalTestProviderSessionMode,
     NativeBuiltinFactoryQuote, NativeBuiltinRecipeLiquidityQuote, NativeBuiltinRecipeQuote,
     ProviderBackedBootstrapAuthorityV1, ProviderCapabilityAvailability,
+    build_world_paced_builtin_recipe_plan, build_world_preset_builtin_recipe_plan,
+    evaluate_world_downstream_affordability, evaluate_world_factory_durability_for_recipe,
+    resolve_world_liquidity_preset_pacing_params, resolve_world_recipe_pacing_params,
 };
 
 // Durable cognition scheduler, wake and continuation projections
