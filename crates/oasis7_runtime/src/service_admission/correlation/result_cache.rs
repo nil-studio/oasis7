@@ -245,6 +245,48 @@ mod tests {
     use crate::service_admission::correlation::RESULT_VALIDATIONS;
     use crate::service_admission::correlation::result_cache_tests::fixture;
 
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn scheduler_results_survive_concurrent_fills_and_release_on_drop() {
+        let corpus: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../oasis7_client_api/tests/fixtures/legacy_scheduler_baseline.json"
+        )))
+        .unwrap();
+        let records = corpus["records"].as_array().unwrap();
+        assert_eq!(records.len(), 19);
+        let cache = Mutex::new(Cache::default());
+        let pool = cache.lock().unwrap().memory.clone();
+        for (index, row) in records.iter().enumerate() {
+            let key = row["key"].as_str().unwrap();
+            let value = serde_json::from_str(row["result"].as_str().unwrap()).unwrap();
+            let expected = validate_result_record_uncached(key, &value).unwrap();
+            if index == 0 {
+                let gate = std::sync::Barrier::new(4);
+                std::thread::scope(|scope| {
+                    for _ in 0..4 {
+                        scope.spawn(|| {
+                            gate.wait();
+                            assert_eq!(validate_with(&cache, key, &value).unwrap(), expected);
+                        });
+                    }
+                });
+                assert_eq!(cache.lock().unwrap().entries.len(), 1);
+            }
+            assert_eq!(validate_with(&cache, key, &value).unwrap(), expected);
+            RESULT_VALIDATIONS.with(|count| count.set(0));
+            assert_eq!(validate_with(&cache, key, &value).unwrap(), expected);
+            assert_eq!(
+                RESULT_VALIDATIONS.with(std::cell::Cell::get),
+                0,
+                "row {index}"
+            );
+            assert!(validate_with(&cache, "wrong-key", &value).is_err());
+        }
+        drop(cache);
+        assert_eq!(pool.used(), 0);
+    }
+
     #[test]
     fn bounds_and_oversize_bypass_preserve_cold_validation() {
         let cache = Mutex::new(Cache::default());
