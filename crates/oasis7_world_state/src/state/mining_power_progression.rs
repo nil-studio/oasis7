@@ -269,6 +269,129 @@ fn ledger_balance_for_state(state: &WorldState, ledger: &MaterialLedgerId, kind:
         .unwrap_or(0)
 }
 
+fn ledger_width(ledger: &MaterialLedgerId) -> usize {
+    match ledger {
+        MaterialLedgerId::World => 0,
+        MaterialLedgerId::Agent(id)
+        | MaterialLedgerId::Site(id)
+        | MaterialLedgerId::Factory(id) => id.len(),
+    }
+}
+
+fn charge_lookup<E>(
+    count: usize,
+    key_width: usize,
+    work: &mut impl FnMut(u64, u64) -> Result<(), E>,
+) -> Result<(), E> {
+    let height = (usize::BITS - count.max(1).leading_zeros()) as u64;
+    let visits = height * 12;
+    work(
+        visits,
+        visits.saturating_mul((key_width as u64).saturating_add(1)),
+    )
+}
+
+fn positive_iron_produce<E>(
+    produce: &[MaterialStack],
+    work: &mut impl FnMut(u64, u64) -> Result<(), E>,
+) -> Result<bool, E> {
+    for stack in produce {
+        work(1, (stack.kind.len() as u64).max(10))?;
+        if stack.kind == "iron_ingot" && stack.amount > 0 {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn candidate_authority_blocker(
+    state: &WorldState,
+    owner_agent_id: &str,
+    factory_kind: &str,
+    spec: &FactoryModuleSpec,
+    site_id: &str,
+    now: WorldTime,
+) -> Option<String> {
+    if !state.agents.contains_key(owner_agent_id) {
+        return Some(format!("builder agent unknown: {owner_agent_id}"));
+    }
+    if state.retired_factory_ids.contains(factory_kind) {
+        return Some(format!("factory identity is retired: {factory_kind}"));
+    }
+    let Some(profile) = state.factory_profiles.get(factory_kind) else {
+        return Some(format!("factory profile not registered: {factory_kind}"));
+    };
+    if !canonical_factory_profile_matches_spec(profile, spec) {
+        return Some(format!(
+            "factory profile mismatch for progression facility: {factory_kind}"
+        ));
+    }
+    let Some(power_profile) = state.factory_construction_power_profiles.get(factory_kind) else {
+        return Some(format!(
+            "factory construction power profile not registered: {factory_kind}"
+        ));
+    };
+    if power_profile.factory_id != factory_kind
+        || !power_profile.active
+        || power_profile.authority_revision == 0
+        || power_profile.electricity_amount < 0
+    {
+        return Some(format!(
+            "factory construction power profile not active: {factory_kind}"
+        ));
+    }
+    let Some(site) = state.factory_site_authorities.get(site_id) else {
+        return Some(format!("site authority unavailable: {site_id}"));
+    };
+    if site.site_id != site_id
+        || !site.active
+        || !site.chunk_ready
+        || site.authority_revision == 0
+        || site.location_id.trim().is_empty()
+    {
+        return Some(format!("site authority inactive_or_stale: {site_id}"));
+    }
+    let authorized = site.owner_agent_id == owner_agent_id
+        || site
+            .authorized_agent_ids
+            .iter()
+            .any(|id| id == owner_agent_id);
+    if !authorized {
+        return Some(format!(
+            "builder {owner_agent_id} is not authorized for site {site_id}"
+        ));
+    }
+    let location_id = site.location_id.as_str();
+    let Some(anchor) = state.location_anchors.get(location_id) else {
+        return Some(format!("location anchor unavailable: {location_id}"));
+    };
+    if anchor.location_id != location_id
+        || !anchor.active
+        || anchor.authority_revision == 0
+        || anchor.effective_at > now
+    {
+        return Some(format!(
+            "location anchor inactive_or_not_effective: {location_id}"
+        ));
+    }
+    let Some(agent_loc) = state.agent_location_authorities.get(owner_agent_id) else {
+        return Some(format!(
+            "builder location authority unavailable: {owner_agent_id}"
+        ));
+    };
+    if agent_loc.agent_id != owner_agent_id
+        || !agent_loc.active
+        || agent_loc.authority_revision == 0
+        || agent_loc.location_id != location_id
+        || agent_loc.effective_at > now
+    {
+        return Some(format!(
+            "builder location authority inactive_or_mismatched: agent={owner_agent_id} site_location={location_id}"
+        ));
+    }
+    None
+}
+
 impl WorldState {
     /// Returns `true` when the world has the starter Smelter -> Assembler profile chain
     /// configured, activating post-first-product progression gating for canonical
@@ -282,19 +405,92 @@ impl WorldState {
                 .contains_key(STARTER_ASSEMBLER_FACTORY_ID)
     }
 
+    /// Evaluates canonical starter first-product (`iron_ingot` on `factory.smelter.mk1`)
+    /// settlement evidence directly, independent of `factory.assembler.mk1` build readiness.
+    // dark: #9837
+    pub fn starter_first_product_settled_with_work<E>(
+        &self,
+        work: &mut impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<bool, E> {
+        work(1, 64)?;
+        let milestone_matches = self
+            .industry_progress
+            .starter_industrial_milestone
+            .as_ref()
+            .is_some_and(|milestone| {
+                milestone.profile_id == STARTER_INDUSTRIAL_PROFILE_ID
+                    && milestone.profile_revision == STARTER_INDUSTRIAL_PROFILE_REVISION
+                    && milestone.factory_id == STARTER_SMELTER_FACTORY_ID
+                    && milestone.recipe_id == STARTER_SMELTER_RECIPE_ID
+            });
+        if milestone_matches {
+            return Ok(true);
+        }
+
+        charge_lookup(self.factories.len(), STARTER_SMELTER_FACTORY_ID.len(), work)?;
+        let Some(smelter_factory) = self.factories.get(STARTER_SMELTER_FACTORY_ID) else {
+            return Ok(false);
+        };
+        let smelter_output_ledger = &smelter_factory.output_ledger;
+        for receipt in self.recipe_completion_receipts.values() {
+            work(
+                1,
+                57_u64.saturating_add(ledger_width(&receipt.output_ledger) as u64),
+            )?;
+            if receipt.factory_id == STARTER_SMELTER_FACTORY_ID
+                && receipt.recipe_id == STARTER_SMELTER_RECIPE_ID
+                && &receipt.output_ledger == smelter_output_ledger
+                && receipt.accepted_batches > 0
+                && positive_iron_produce(&receipt.produce, work)?
+            {
+                return Ok(true);
+            }
+        }
+        let production = &smelter_factory.production;
+        if production.last_completed_recipe_id.as_deref() == Some(STARTER_SMELTER_RECIPE_ID)
+            && production.completed_jobs > 0
+            && let Some(snapshot) = &production.last_completed_canonical_snapshot
+        {
+            work(
+                1,
+                32_u64.saturating_add(ledger_width(&snapshot.output_ledger) as u64),
+            )?;
+            if snapshot.recipe_id == STARTER_SMELTER_RECIPE_ID
+                && &snapshot.output_ledger == smelter_output_ledger
+                && positive_iron_produce(&snapshot.produce, work)?
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Non-metered wrapper around [`Self::starter_first_product_settled_with_work`].
+    // dark: #9837
+    pub fn starter_first_product_settled(&self) -> bool {
+        match self.starter_first_product_settled_with_work(&mut |_, _| {
+            Ok::<_, std::convert::Infallible>(())
+        }) {
+            Ok(settled) => settled,
+            Err(never) => match never {},
+        }
+    }
+
     /// Evaluates whether building `factory_id` is blocked by the post-first-product
     /// starter milestone prerequisite.
     ///
     /// - Non-progression facilities (`factory.smelter.mk1`, `factory.assembler.mk1`, or
-    ///   custom non-progression IDs) are never blocked here ( preserving the 0–10 minute
+    ///   custom non-progression IDs) are never blocked here (preserving the 0–10 minute
     ///   first-product path untouched).
     /// - Isolated unit-test worlds that do not configure the starter Smelter -> Assembler
     ///   profile chain return `Ok(None)` so standalone WASM/delegation tests remain valid.
+    /// - Evaluates first-product settlement independently of `factory.assembler.mk1`
+    ///   profile readiness so disabling Assembler later never re-locks mining or power.
     // dark: #9837
     pub fn progression_factory_build_blocker_with_work<E>(
         &self,
         factory_id: &str,
-        now: WorldTime,
+        _now: WorldTime,
         work: &mut impl FnMut(u64, u64) -> Result<(), E>,
     ) -> Result<Option<String>, E> {
         work(1, factory_id.len() as u64)?;
@@ -305,10 +501,10 @@ impl WorldState {
         if !self.has_starter_industrial_chain_configured() {
             return Ok(None);
         }
-        if let Some(starter_blocker) = self.starter_industrial_build_blocker_with_work(now, work)? {
+        if !self.starter_first_product_settled_with_work(work)? {
             work(1, STARTER_FEASIBILITY_SCRATCH_V1 as u64)?;
             return Ok(Some(format!(
-                "post-first-product progression facility {factory_id} requires {STARTER_INDUSTRIAL_COMPLETION_BOUNDARY} before unlocking mining and power generation: {starter_blocker}"
+                "post-first-product progression facility {factory_id} requires {STARTER_INDUSTRIAL_COMPLETION_BOUNDARY} ({STARTER_SMELTER_RECIPE_ID} on {STARTER_SMELTER_FACTORY_ID}) before unlocking mining and power generation"
             )));
         }
         Ok(None)
@@ -418,8 +614,8 @@ impl WorldState {
         &self,
         owner_agent_id: &str,
     ) -> OwnerEnergyLoopProjectionV1 {
-        let first_product_settled = !self.has_starter_industrial_chain_configured()
-            || self.starter_industrial_feasibility().candidate_available();
+        let first_product_settled =
+            !self.has_starter_industrial_chain_configured() || self.starter_first_product_settled();
         let owner_electricity_balance = self.agents.get(owner_agent_id).map_or(0, |cell| {
             cell.state.resources.get(ResourceKind::Electricity)
         });
@@ -503,22 +699,15 @@ impl WorldState {
                     None
                 } else if let Some(reason) = prerequisite_blocker {
                     Some(reason)
-                } else if !self.factory_profiles.contains_key(kind) {
-                    Some(format!("factory profile not registered: {kind}"))
-                } else if !self
-                    .factory_construction_power_profiles
-                    .get(kind)
-                    .is_some_and(|p| p.active && p.authority_revision > 0)
-                {
-                    Some(format!(
-                        "factory construction power profile not active: {kind}"
-                    ))
-                } else if !self
-                    .factory_site_authorities
-                    .get(default_site_id.as_str())
-                    .is_some_and(|s| s.active && s.chunk_ready && s.authority_revision > 0)
-                {
-                    Some(format!("site authority unavailable: {default_site_id}"))
+                } else if let Some(authority_reason) = candidate_authority_blocker(
+                    self,
+                    owner_agent_id,
+                    kind,
+                    &spec,
+                    default_site_id.as_str(),
+                    self.time,
+                ) {
+                    Some(authority_reason)
                 } else if owner_electricity_balance < construction_electricity_cost {
                     Some(format!(
                         "insufficient owner Electricity: required={construction_electricity_cost} available={owner_electricity_balance}"

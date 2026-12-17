@@ -28,7 +28,7 @@ fn configure_starter_and_progression_world() -> WorldState {
     state
         .module_states
         .insert(M1_STORAGE_POWER_MODULE_ID.to_string(), vec![1, 2, 3, 4]);
-    state.resources.set(ResourceKind::Electricity, 0).unwrap();
+    state.resources.insert(ResourceKind::Electricity, 0);
 
     state.location_anchors.insert(
         STARTER_LOC.to_string(),
@@ -63,9 +63,10 @@ fn configure_starter_and_progression_world() -> WorldState {
                 location_id: STARTER_LOC.to_string(),
                 owner_agent_id: OWNER.to_string(),
                 authorized_agent_ids: Vec::new(),
-                active: true,
                 chunk_ready: true,
+                active: true,
                 authority_revision: 1,
+                registered_at: 0,
             },
         );
     }
@@ -87,10 +88,10 @@ fn configure_starter_and_progression_world() -> WorldState {
                 factory_id: kind.to_string(),
                 factory_kind: kind.to_string(),
                 source_module_id: None,
-                electricity_amount: 10,
                 mode: FactoryConstructionPowerMode::StartOnlySink,
-                authority_revision: 1,
+                electricity_amount: 10,
                 active: true,
+                authority_revision: 1,
             },
         );
     }
@@ -196,6 +197,14 @@ fn progression_facilities_are_gated_until_first_product_without_blocking_starter
         BTreeMap::from([("iron_ingot".to_string(), 6)]),
     );
 
+    // Even if Assembler's construction power profile is deactivated later, settled first-product
+    // evidence MUST keep mining & power generation unlocked.
+    state
+        .factory_construction_power_profiles
+        .get_mut(STARTER_ASSEMBLER_FACTORY_ID)
+        .unwrap()
+        .active = false;
+
     for &kind in PROGRESSION_FACTORY_KIND_IDS {
         assert_eq!(state.progression_factory_build_blocker(kind), None);
     }
@@ -211,6 +220,48 @@ fn progression_facilities_are_gated_until_first_product_without_blocking_starter
         .unwrap();
     assert_eq!(radiation_candidate.construction_electricity_cost, 0);
     assert_eq!(radiation_candidate.blocker, None);
+
+    // Non-owner / unauthorized agent without site grant and location authority reports authority blocker.
+    state.material_ledgers.insert(
+        MaterialLedgerId::agent(OTHER_AGENT),
+        BTreeMap::from([("iron_ingot".to_string(), 20)]),
+    );
+    let unauthorized_projection = state.owner_energy_loop_projection(OTHER_AGENT);
+    let unauthorized_rad = unauthorized_projection
+        .candidates
+        .iter()
+        .find(|c| c.factory_kind == FACTORY_KIND_RADIATION_POWER_MK1)
+        .unwrap();
+    assert!(
+        unauthorized_rad
+            .blocker
+            .as_deref()
+            .is_some_and(|b| b.contains("not authorized for site")),
+        "expected site authorization blocker, got {:?}",
+        unauthorized_rad.blocker
+    );
+
+    // Grant site access to OTHER_AGENT without agent_location_authority -> still blocked by location authority!
+    state
+        .factory_site_authorities
+        .get_mut(DEFAULT_SITE_RADIATION_POWER_MK1)
+        .unwrap()
+        .authorized_agent_ids
+        .push(OTHER_AGENT.to_string());
+    let missing_loc_projection = state.owner_energy_loop_projection(OTHER_AGENT);
+    let missing_loc_rad = missing_loc_projection
+        .candidates
+        .iter()
+        .find(|c| c.factory_kind == FACTORY_KIND_RADIATION_POWER_MK1)
+        .unwrap();
+    assert!(
+        missing_loc_rad
+            .blocker
+            .as_deref()
+            .is_some_and(|b| b.contains("builder location authority")),
+        "expected builder location authority blocker, got {:?}",
+        missing_loc_rad.blocker
+    );
 }
 
 #[test]
@@ -265,7 +316,7 @@ fn periodic_settlement_enforces_three_domain_isolation_fuel_stalls_overflow_and_
     );
 
     let m1_storage_before = state.module_states.get(M1_STORAGE_POWER_MODULE_ID).cloned();
-    let world_electricity_before = state.resources.get(ResourceKind::Electricity);
+    let world_electricity_before = state.resources.get(&ResourceKind::Electricity).copied();
     let other_agent_electricity_before = state.agents[OTHER_AGENT]
         .state
         .resources
@@ -331,7 +382,7 @@ fn periodic_settlement_enforces_three_domain_isolation_fuel_stalls_overflow_and_
         m1_storage_before
     );
     assert_eq!(
-        state.resources.get(ResourceKind::Electricity),
+        state.resources.get(&ResourceKind::Electricity).copied(),
         world_electricity_before
     );
     assert_eq!(
