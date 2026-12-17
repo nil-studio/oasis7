@@ -1,8 +1,19 @@
 //! Stable gameplay action identifiers consumed by clients and native hosts.
-use oasis7_agent_api::world_quote::BatchPreset;
+use oasis7_agent_api::world_quote::{
+    BatchPreset, DEFAULT_SITE_MINER_MK1, DEFAULT_SITE_RADIATION_POWER_MK1,
+    DEFAULT_SITE_THERMAL_POWER_MK1, FACTORY_KIND_MINER_MK1, FACTORY_KIND_RADIATION_POWER_MK1,
+    FACTORY_KIND_THERMAL_POWER_MK1, RECIPE_MINER_EXTRACT_CARBON_FUEL,
+    RECIPE_MINER_EXTRACT_COPPER_ORE, RECIPE_MINER_EXTRACT_IRON_ORE,
+};
 
 pub const ACTION_BUILD_SMELTER_MK1: &str = "build_factory_smelter_mk1";
 pub const ACTION_BUILD_ASSEMBLER_MK1: &str = "build_factory_assembler_mk1";
+// dark: #9837
+pub const ACTION_BUILD_MINER_MK1: &str = "build_factory_miner_mk1";
+// dark: #9837
+pub const ACTION_BUILD_RADIATION_POWER_MK1: &str = "build_factory_radiation_power_mk1";
+// dark: #9837
+pub const ACTION_BUILD_THERMAL_POWER_MK1: &str = "build_factory_thermal_power_mk1";
 pub const ACTION_CLAIM_AGENT: &str = "claim_agent";
 pub const ACTION_CLAIM_FIRST_AGENT: &str = "claim_first_agent";
 pub const ACTION_CLAIM_STARTER_OC: &str = "claim_starter_oc";
@@ -28,13 +39,87 @@ pub const ACTION_SCHEDULE_ASSEMBLER_LOGISTICS_DRONE: &str =
 pub const ACTION_SCHEDULE_ASSEMBLER_SENSOR_PACK: &str = "schedule_recipe_assembler_sensor_pack";
 pub const ACTION_SCHEDULE_ASSEMBLER_MODULE_RACK: &str = "schedule_recipe_assembler_module_rack";
 pub const ACTION_SCHEDULE_ASSEMBLER_FACTORY_CORE: &str = "schedule_recipe_assembler_factory_core";
+// dark: #9837
+pub const ACTION_SCHEDULE_MINER_EXTRACT_IRON_ORE: &str = "schedule_recipe_miner_extract_iron_ore";
+// dark: #9837
+pub const ACTION_SCHEDULE_MINER_EXTRACT_COPPER_ORE: &str =
+    "schedule_recipe_miner_extract_copper_ore";
+// dark: #9837
+pub const ACTION_SCHEDULE_MINER_EXTRACT_CARBON_FUEL: &str =
+    "schedule_recipe_miner_extract_carbon_fuel";
 pub const FACTORY_SMELTER_MK1: &str = "factory.smelter.mk1";
 pub const FACTORY_ASSEMBLER_MK1: &str = "factory.assembler.mk1";
+// dark: #9837
+pub const FACTORY_MINER_MK1: &str = FACTORY_KIND_MINER_MK1;
+// dark: #9837
+pub const FACTORY_RADIATION_POWER_MK1: &str = FACTORY_KIND_RADIATION_POWER_MK1;
+// dark: #9837
+pub const FACTORY_THERMAL_POWER_MK1: &str = FACTORY_KIND_THERMAL_POWER_MK1;
+// dark: #9837
+pub const SITE_MINER_MK1: &str = DEFAULT_SITE_MINER_MK1;
+// dark: #9837
+pub const SITE_RADIATION_POWER_MK1: &str = DEFAULT_SITE_RADIATION_POWER_MK1;
+// dark: #9837
+pub const SITE_THERMAL_POWER_MK1: &str = DEFAULT_SITE_THERMAL_POWER_MK1;
 
 pub const FIRST_AGENT_CLAIM_TARGET_AGENT_ID: &str = "starter-agent-0";
 
 pub fn gameplay_action_requires_actor_agent(action_id: &str) -> bool {
     matches!(action_id, ACTION_CLAIM_AGENT | ACTION_RELEASE_AGENT_CLAIM)
+}
+
+// dark: #9837
+/// Maps a post-first-product progression build gameplay action ID to `(factory_kind, default_site_id)`.
+pub fn progression_build_factory_target_for_action_id(
+    action_id: &str,
+) -> Option<(&'static str, &'static str)> {
+    match action_id {
+        ACTION_BUILD_MINER_MK1 => Some((FACTORY_MINER_MK1, SITE_MINER_MK1)),
+        ACTION_BUILD_RADIATION_POWER_MK1 => {
+            Some((FACTORY_RADIATION_POWER_MK1, SITE_RADIATION_POWER_MK1))
+        }
+        ACTION_BUILD_THERMAL_POWER_MK1 => Some((FACTORY_THERMAL_POWER_MK1, SITE_THERMAL_POWER_MK1)),
+        _ => None,
+    }
+}
+
+// dark: #9837
+/// Maps a progression `(factory_id, recipe_id)` pair to its base mining gameplay action ID.
+pub fn progression_schedule_recipe_gameplay_action_id(
+    factory_id: &str,
+    recipe_id: &str,
+) -> Option<&'static str> {
+    match (factory_id, recipe_id) {
+        (FACTORY_MINER_MK1, RECIPE_MINER_EXTRACT_IRON_ORE) => {
+            Some(ACTION_SCHEDULE_MINER_EXTRACT_IRON_ORE)
+        }
+        (FACTORY_MINER_MK1, RECIPE_MINER_EXTRACT_COPPER_ORE) => {
+            Some(ACTION_SCHEDULE_MINER_EXTRACT_COPPER_ORE)
+        }
+        (FACTORY_MINER_MK1, RECIPE_MINER_EXTRACT_CARBON_FUEL) => {
+            Some(ACTION_SCHEDULE_MINER_EXTRACT_CARBON_FUEL)
+        }
+        _ => None,
+    }
+}
+
+// dark: #9837
+/// Maps a progression mining schedule gameplay action ID to `(factory_id, recipe_id)`.
+pub fn progression_schedule_recipe_target_for_base_action_id(
+    base_action_id: &str,
+) -> Option<(&'static str, &'static str)> {
+    match base_action_id {
+        ACTION_SCHEDULE_MINER_EXTRACT_IRON_ORE => {
+            Some((FACTORY_MINER_MK1, RECIPE_MINER_EXTRACT_IRON_ORE))
+        }
+        ACTION_SCHEDULE_MINER_EXTRACT_COPPER_ORE => {
+            Some((FACTORY_MINER_MK1, RECIPE_MINER_EXTRACT_COPPER_ORE))
+        }
+        ACTION_SCHEDULE_MINER_EXTRACT_CARBON_FUEL => {
+            Some((FACTORY_MINER_MK1, RECIPE_MINER_EXTRACT_CARBON_FUEL))
+        }
+        _ => None,
+    }
 }
 
 // dark: #9836
@@ -211,5 +296,44 @@ mod tests {
             parse_schedule_recipe_preset_gameplay_action_id(ACTION_SCHEDULE_SMELTER_IRON_INGOT),
             None
         );
+    }
+
+    #[test]
+    fn progression_mining_and_power_gameplay_actions_round_trip() {
+        assert_eq!(
+            progression_build_factory_target_for_action_id(ACTION_BUILD_MINER_MK1),
+            Some((FACTORY_MINER_MK1, SITE_MINER_MK1))
+        );
+        assert_eq!(
+            progression_build_factory_target_for_action_id(ACTION_BUILD_RADIATION_POWER_MK1),
+            Some((FACTORY_RADIATION_POWER_MK1, SITE_RADIATION_POWER_MK1))
+        );
+        assert_eq!(
+            progression_build_factory_target_for_action_id(ACTION_BUILD_THERMAL_POWER_MK1),
+            Some((FACTORY_THERMAL_POWER_MK1, SITE_THERMAL_POWER_MK1))
+        );
+        for (action_id, recipe_id) in [
+            (
+                ACTION_SCHEDULE_MINER_EXTRACT_IRON_ORE,
+                RECIPE_MINER_EXTRACT_IRON_ORE,
+            ),
+            (
+                ACTION_SCHEDULE_MINER_EXTRACT_COPPER_ORE,
+                RECIPE_MINER_EXTRACT_COPPER_ORE,
+            ),
+            (
+                ACTION_SCHEDULE_MINER_EXTRACT_CARBON_FUEL,
+                RECIPE_MINER_EXTRACT_CARBON_FUEL,
+            ),
+        ] {
+            assert_eq!(
+                progression_schedule_recipe_target_for_base_action_id(action_id),
+                Some((FACTORY_MINER_MK1, recipe_id))
+            );
+            assert_eq!(
+                progression_schedule_recipe_gameplay_action_id(FACTORY_MINER_MK1, recipe_id),
+                Some(action_id)
+            );
+        }
     }
 }

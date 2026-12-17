@@ -33,6 +33,31 @@ impl NativeBuiltinFactoryQuote {
     ) -> Result<(), String> {
         let spec =
             builtin_factory_spec(kind, factory).ok_or("unsupported builtin factory selection")?;
+        self.validate_spec_selection(agent, site, factory, &spec)
+    }
+
+    // dark: #9837
+    /// Validates a native factory build quote against either the starter built-in
+    /// catalog or the post-first-product mining & power progression catalog.
+    pub fn validate_builtin_or_progression_selection(
+        &self,
+        agent: &str,
+        site: &str,
+        kind: &str,
+        factory: &str,
+    ) -> Result<(), String> {
+        let spec = builtin_or_progression_factory_spec(kind, factory)
+            .ok_or("unsupported builtin factory selection")?;
+        self.validate_spec_selection(agent, site, factory, &spec)
+    }
+
+    fn validate_spec_selection(
+        &self,
+        agent: &str,
+        site: &str,
+        factory: &str,
+        spec: &oasis7_wasm_abi::FactoryModuleSpec,
+    ) -> Result<(), String> {
         let expected = Action::BuildFactory {
             builder_agent_id: agent.into(),
             site_id: site.into(),
@@ -102,5 +127,89 @@ impl NativeBuiltinFactoryQuote {
             }
             _ => Err("native factory quote projection mismatch".into()),
         }
+    }
+}
+
+#[cfg(test)]
+mod progression_quote_tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn progression_radiation_power_quote_validates_zero_electricity_bootstrap_build() {
+        let spec =
+            progression_factory_spec(FACTORY_KIND_RADIATION_POWER_MK1, "power.alpha").unwrap();
+        let quote = NativeBuiltinFactoryQuote {
+            action: Action::BuildFactory {
+                builder_agent_id: "agent-a".into(),
+                site_id: "site-power".into(),
+                spec: spec.clone(),
+            },
+            quoted_at_tick: 10,
+            authorization: AgentDelegationAuthorizationV1 {
+                grant: AgentDelegationGrantV1 {
+                    grant_id: "g-1".into(),
+                    source_id: "src".into(),
+                    issuer_id: "p-1".into(),
+                    owner_id: "p-1".into(),
+                    organization_id: None,
+                    agent_id: "agent-a".into(),
+                    object_id: "power.alpha".into(),
+                    action_kinds: vec!["BuildFactory".into()],
+                    revision: 1,
+                    period_id: "epoch-0".into(),
+                    valid_from_tick: 0,
+                    valid_until_tick: 100,
+                    limit_units: 50,
+                    resource_kind: "electricity".into(),
+                    revoked: false,
+                },
+                cost_units: 0,
+                spent_units: 0,
+                remaining_units: 50,
+            },
+            electricity_before: 0,
+            electricity_after: Some(0),
+            rejection: None,
+            preview: Some(BuiltinFactoryStartPreview {
+                consume_ledger: MaterialLedgerId::agent("agent-a"),
+                consume: spec.build_cost.clone(),
+                duration_ticks: 1,
+                site_authority_revision: 1,
+                site_location_id: "loc-1".into(),
+                location_anchor_revision: 1,
+                construction_power_obligation: FactoryBuildPowerObligationV1 {
+                    payer_agent_id: "agent-a".into(),
+                    profile_key: "power.alpha".into(),
+                    profile_revision: 1,
+                    mode: FactoryConstructionPowerMode::StartOnlySink,
+                    electricity_amount: 0,
+                    electricity_before: Some(0),
+                    electricity_after: Some(0),
+                    material_ledger: Some(MaterialLedgerId::agent("agent-a")),
+                    material_balances_before: Some(BTreeMap::from([("iron_ingot".into(), 6)])),
+                    material_balances_after: Some(BTreeMap::from([("iron_ingot".into(), 0)])),
+                },
+            }),
+        };
+        assert_eq!(
+            quote.validate_builtin_or_progression_selection(
+                "agent-a",
+                "site-power",
+                FACTORY_KIND_RADIATION_POWER_MK1,
+                "power.alpha"
+            ),
+            Ok(())
+        );
+        assert!(
+            quote
+                .validate_selection(
+                    "agent-a",
+                    "site-power",
+                    FACTORY_KIND_RADIATION_POWER_MK1,
+                    "power.alpha"
+                )
+                .is_err()
+        );
     }
 }

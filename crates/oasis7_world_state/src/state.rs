@@ -64,6 +64,8 @@ pub mod industry_history_transition;
 mod industry_state;
 pub mod industry_transition;
 mod logistics_path_authority;
+// dark: #9837
+pub mod mining_power_progression;
 mod module_admission_freeze;
 pub mod module_instance_transition;
 pub use module_admission_freeze::ModuleAdmissionFreeze;
@@ -89,6 +91,13 @@ pub use self::colocated_handoff::{
     ColocatedHandoffDenial, LedgerSpatialEndpoint, classify_material_transfer_handoff_with_work,
     evaluate_material_transfer_handoff, resolve_ledger_spatial_endpoint,
     validate_target_material_stack_limit,
+};
+// dark: #9837
+pub use self::mining_power_progression::{
+    POWER_PLANT_DEPRECIATION_SETTLEMENT_REASON, PowerPlantFuelDebitV1, PowerPlantTickCreditV1,
+    PowerPlantTickSettlementOutcome, default_progression_construction_power_profiles,
+    default_progression_factory_profiles, default_progression_mining_recipe_profiles,
+    default_progression_vein_material_profiles, plan_power_plant_periodic_settlement_from_parts,
 };
 pub use self::starter_industrial::{
     IndustryProgressState, STARTER_ASSEMBLER_FACTORY_ID, STARTER_FEASIBILITY_SCRATCH_V1,
