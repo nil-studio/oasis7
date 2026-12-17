@@ -774,43 +774,12 @@ fn runtime_prompt_control_keeps_the_canonical_primary_intent_truth() {
             &prompt_write_protocol(),
         )
         .expect("first goal accepted");
-    let chat_goal = "Stabilize power first.";
-    let chat = signed_agent_chat_request(
-        crate::viewer::AgentChatRequest {
-            agent_id: agent_id.clone(),
-            player_id: Some("player-a".into()),
-            public_key: None,
-            auth: None,
-            canonical_authority: None,
-            message: chat_goal.into(),
-            intent_tick: Some(3),
-            intent_seq: Some(3),
-            world_id: None,
-            reorg_epoch: None,
-            authority_scope: None,
-            replaces_intent_id: None,
-        },
-        3,
-        &public_key,
-        &private_key,
-    );
-    server
-        .handle_agent_chat(chat)
-        .expect("current signed chat intent");
-    let chat_handoff = primary_intent(&mut server);
-    assert_eq!(
-        chat_handoff
-            .pointer("/primary_intent/message")
-            .and_then(serde_json::Value::as_str),
-        Some(chat_goal)
-    );
-
     let no_change = server
         .handle_prompt_control_for_protocol(
             crate::viewer::PromptControlCommand::Apply {
                 request: apply_goal(
                     Some(1),
-                    4,
+                    3,
                     Some(Some("Keep the iron line stable.".to_string())),
                 ),
             },
@@ -830,13 +799,13 @@ fn runtime_prompt_control_keeps_the_canonical_primary_intent_truth() {
         unchanged
             .pointer("/primary_intent/message")
             .and_then(serde_json::Value::as_str),
-        Some(chat_goal)
+        Some("Keep the iron line stable.")
     );
 
     server
         .handle_prompt_control_for_protocol(
             crate::viewer::PromptControlCommand::Apply {
-                request: apply_goal(Some(1), 5, Some(None)),
+                request: apply_goal(Some(1), 4, Some(None)),
             },
             &prompt_write_protocol(),
         )
@@ -852,7 +821,7 @@ fn runtime_prompt_control_keeps_the_canonical_primary_intent_truth() {
         resume_required
             .pointer("/primary_intent/message")
             .and_then(serde_json::Value::as_str),
-        Some(chat_goal)
+        Some("Keep the iron line stable.")
     );
     assert_eq!(
         resume_required
@@ -866,7 +835,7 @@ fn runtime_prompt_control_keeps_the_canonical_primary_intent_truth() {
             crate::viewer::PromptControlCommand::Apply {
                 request: apply_goal(
                     Some(999),
-                    6,
+                    5,
                     Some(Some("Expand immediately despite the outage.".to_string())),
                 ),
             },
@@ -875,4 +844,67 @@ fn runtime_prompt_control_keeps_the_canonical_primary_intent_truth() {
         .expect_err("stale version must reject without replacing the handoff");
     assert_eq!(rejected.code, "version_conflict");
     assert_eq!(primary_intent(&mut server), resume_required);
+
+    // Reestablish the Prompt field, then let a real signed Agent Chat write a
+    // different handoff. A same-value Prompt Apply must preserve both views.
+    let stable_prompt = "Keep the iron line stable.";
+    server
+        .handle_prompt_control_for_protocol(
+            crate::viewer::PromptControlCommand::Apply {
+                request: apply_goal(Some(2), 6, Some(Some(stable_prompt.into()))),
+            },
+            &prompt_write_protocol(),
+        )
+        .expect("restore the original Prompt guidance");
+    let chat_goal = "Stabilize power first.";
+    let chat = signed_agent_chat_request(
+        crate::viewer::AgentChatRequest {
+            agent_id: agent_id.clone(),
+            player_id: Some("player-a".into()),
+            public_key: None,
+            auth: None,
+            canonical_authority: None,
+            message: chat_goal.into(),
+            intent_tick: Some(7),
+            intent_seq: Some(7),
+            world_id: None,
+            reorg_epoch: None,
+            authority_scope: None,
+            replaces_intent_id: None,
+        },
+        7,
+        &public_key,
+        &private_key,
+    );
+    server
+        .handle_agent_chat(chat)
+        .expect("current signed chat intent");
+    let chat_handoff = primary_intent(&mut server);
+    assert_eq!(
+        chat_handoff
+            .pointer("/primary_intent/message")
+            .and_then(serde_json::Value::as_str),
+        Some(chat_goal)
+    );
+
+    let sidecar_intent = server.llm_sidecar.primary_intents[&agent_id].clone();
+    assert_eq!(sidecar_intent.message.as_deref(), Some(chat_goal));
+    let unchanged = server
+        .handle_prompt_control_for_protocol(
+            crate::viewer::PromptControlCommand::Apply {
+                request: apply_goal(Some(3), 8, Some(Some(stable_prompt.into()))),
+            },
+            &prompt_write_protocol(),
+        )
+        .expect("repeating the Prompt field must not replace the current chat intent");
+    assert_eq!(unchanged.reason_code.as_deref(), Some("no_change"));
+    assert_eq!(unchanged.mutation_count, Some(0));
+    assert_eq!(
+        server.llm_sidecar.primary_intents[&agent_id],
+        sidecar_intent
+    );
+    assert_eq!(
+        primary_intent(&mut server).pointer("/primary_intent"),
+        chat_handoff.pointer("/primary_intent"),
+    );
 }
