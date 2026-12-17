@@ -240,6 +240,57 @@ mod tests {
             assert!(candidate.is_none());
             assert_eq!(pool.used(), held);
         }
+        // The output owns its charge independently of the retained queue.
+        let mut checkpoints = 0;
+        let encoded = pending
+            .encode_proposal_window(19, &mut work, &mut || {
+                checkpoints += 1;
+                false
+            })
+            .unwrap();
+        assert!(encoded.uses_budget(&pool));
+        assert_eq!(encoded.reserved_bytes(), encoded.capacity());
+        assert_eq!(pool.used(), held + encoded.capacity());
+        let decoded =
+            oasis7_consensus::formal_bft_payload_v3::decode_private_actions_v3(&encoded).unwrap();
+        assert_eq!(decoded.len(), 19);
+        assert!(pending.originals().eq(decoded.iter()));
+        assert_eq!(
+            encoded.as_slice(),
+            serde_cbor::to_vec(&decoded).unwrap().as_slice()
+        );
+        let size = encoded.len();
+        drop(encoded);
+        let mut seen = 0;
+        assert!(matches!(
+            pending.encode_proposal_window(19, &mut work, &mut || {
+                seen += 1;
+                seen == checkpoints
+            }),
+            Err(WorkError::Cancelled)
+        ));
+        assert_eq!(seen, checkpoints);
+        assert_eq!(pool.used(), held);
+        // Enough room for the pointer array but one byte short for output.
+        let index = 19 * std::mem::size_of::<&crate::NodeConsensusAction>();
+        let pressure = pool
+            .reserve((32 << 20) - held - index - size + 1, MemoryClass::Ordinary)
+            .unwrap();
+        assert!(matches!(
+            pending.encode_proposal_window(19, &mut work, &mut || false),
+            Err(WorkError::ResourceLimited(_))
+        ));
+        drop(pressure);
+        assert_eq!(pool.used(), held);
+        let retry = pending
+            .encode_proposal_window(2, &mut work, &mut || false)
+            .unwrap();
+        assert_eq!(
+            retry.as_slice(),
+            serde_cbor::to_vec(&&decoded[..2]).unwrap().as_slice()
+        );
+        drop(retry);
+        assert_eq!(pool.used(), held);
         for id in 1..=19 {
             let entry = pending.pop().unwrap();
             assert_eq!(entry.action_id, id);

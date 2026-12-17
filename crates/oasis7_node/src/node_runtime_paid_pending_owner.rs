@@ -213,6 +213,76 @@ impl PaidPendingOwnerV1 {
         }
     }
 
+    /// #8337 Structural wire qualification only. The caller must independently
+    /// establish parent eligibility. Never remove entries while proposing.
+    pub(super) fn encode_proposal_window(
+        &self,
+        limit: usize,
+        work: &mut CanonicalCborWorkV1,
+        cancelled: &mut dyn FnMut() -> bool,
+    ) -> Result<ReservedValue<Vec<u8>>, WorkError> {
+        use oasis7_consensus::formal_bft_payload_v3::BFT_PRIVATE_ACTIONS_MAX_COUNT_V3;
+        let source = Work {
+            memory: &self.pool,
+            counters: RefCell::new(work),
+            cancelled: RefCell::new(cancelled),
+        };
+        let n = self.len();
+        let limit = limit.min(BFT_PRIVATE_ACTIONS_MAX_COUNT_V3);
+        if limit == 0 || n == 0 {
+            return Err(WorkError::Invalid("empty proposal window"));
+        }
+        // Only references are sorted. Duplicate IDs cannot be resolved by
+        // reordering, even when one would fall outside this proposal.
+        let slots = mul(n, std::mem::size_of::<&crate::NodeConsensusAction>())?;
+        let _index = source.reserve(slots)?;
+        charge(
+            &source,
+            mul(n, add(4, mul(4, n.ilog2() as usize)?)?)?,
+            slots,
+        )?;
+        let mut ordered: Vec<&crate::NodeConsensusAction> =
+            crate::consensus_support::selection_buffer(n)
+                .map_err(|_| WorkError::ResourceLimited("proposal references"))?;
+        ordered.extend(self.originals());
+        ordered.sort_unstable_by_key(|a| a.action_id);
+        if ordered[0].action_id == 0
+            || ordered
+                .windows(2)
+                .any(|pair| pair[0].action_id == pair[1].action_id)
+        {
+            return Err(WorkError::Invalid("invalid proposal IDs"));
+        }
+        // Prepay the bounded count pass, including the first item that
+        // might not fit. The existing selector owns the exact CBOR limits.
+        for action in ordered.iter().take(limit) {
+            let fields = add(action.submitter_player_id.len(), action.payload_hash.len())?;
+            charge(&source, 8, add(fields, 128)?)?;
+            for chunk in action.payload_cbor.chunks(8192) {
+                charge(&source, chunk.len(), mul(2, chunk.len())?)?;
+            }
+        }
+        let (count, size) =
+            crate::node_bft_v3_runtime::prefix_layout(ordered.iter().copied(), limit)
+                .map_err(|_| WorkError::Invalid("proposal wire size"))?;
+        if count == 0 {
+            return Err(WorkError::Invalid("no proposal action fits"));
+        }
+        charge(&source, add(count, size)?, mul(2, size)?)?;
+        let fee = source.reserve(size)?;
+        let mut bytes = crate::consensus_support::selection_buffer(size)
+            .map_err(|_| WorkError::ResourceLimited("proposal wire allocation"))?;
+        bytes.resize(size, 0u8);
+        let mut out = std::io::Cursor::new(bytes.as_mut_slice());
+        serde_cbor::to_writer(&mut out, &&ordered[..count])
+            .map_err(|_| WorkError::Invalid("proposal wire encoding"))?;
+        if out.position() != size as u64 {
+            return Err(WorkError::Invalid("proposal wire length"));
+        }
+        source.charge_work(1, 0)?;
+        Ok(fee.retain(bytes))
+    }
+
     // Commit/recovery has already established authority. This private
     // candidate only retires exactly matching original queue entries.
     pub(super) fn retire_completed(
@@ -385,5 +455,63 @@ impl super::NodeRuntime {
             return Err("unexpected duplicate");
         }
         pending.pop().ok_or("missing paid original")
+    }
+}
+
+#[cfg(test)]
+mod proposal_tests {
+    use super::*;
+    use oasis7_consensus::formal_bft_payload_v3::decode_private_actions_v3;
+    #[test]
+    fn borrowed_window_orders_without_mutation_and_rejects_duplicate_ids() {
+        let pool = MemoryBudget::new(8 << 20, 0).unwrap();
+        let mut pending = PaidPendingOwnerV1::new(&pool, 258, 1 << 20).unwrap();
+        let make = |id| {
+            let fee = pool.reserve(512, MemoryClass::Ordinary).unwrap();
+            fee.retain(
+                crate::NodeConsensusAction::from_payload(id, "agent", vec![255; 16]).unwrap(),
+            )
+        };
+        for id in (1..=257).rev() {
+            pending.try_push(make(id)).unwrap();
+        }
+        let first = pending.originals().next().unwrap().payload_cbor.as_ptr();
+        let held = pool.used();
+        let mut work = CanonicalCborWorkV1 {
+            visits_remaining: 0,
+            bytes_remaining: 1 << 28,
+            max_depth: 64,
+            max_map_keys: 4096,
+            max_key_bytes: 4096,
+        };
+        assert!(matches!(
+            pending.encode_proposal_window(1, &mut work, &mut || false),
+            Err(WorkError::ResourceLimited(_))
+        ));
+        assert_eq!(pool.used(), held);
+        work.visits_remaining = 10_000_000;
+        for count in [1, 23, 24, 255, 256] {
+            let encoded = pending
+                .encode_proposal_window(count, &mut work, &mut || false)
+                .unwrap();
+            let decoded = decode_private_actions_v3(&encoded).unwrap();
+            assert_eq!(decoded.len(), count);
+            assert!(decoded.iter().map(|a| a.action_id).eq(1..=count as u64));
+            assert_eq!(pool.used(), held + encoded.len());
+        }
+        assert_eq!(pool.used(), held);
+        assert_eq!(
+            pending.originals().next().unwrap().payload_cbor.as_ptr(),
+            first
+        );
+        assert!(pending.originals().map(|a| a.action_id).eq((1..=257).rev()));
+        pending.try_push(make(257)).unwrap();
+        assert!(matches!(
+            pending.encode_proposal_window(1, &mut work, &mut || false),
+            Err(WorkError::Invalid(_))
+        ));
+        assert_eq!(pending.len(), 258);
+        drop(pending);
+        assert_eq!(pool.used(), 0);
     }
 }
