@@ -490,6 +490,7 @@ impl WorldState {
             let exact_match = existing.taker_agent_id == taker_agent_id
                 && existing.site_id == site_id
                 && existing.beacon_id == beacon_id
+                && &existing.taker_material_ledger == taker_material_ledger
                 && existing.previous_revision == expected_revision
                 && existing.filled_qty == fill_qty;
             if !exact_match {
@@ -609,6 +610,7 @@ impl WorldState {
             location_id: slot.location_id.clone(),
             maker_owner_id: slot.maker_owner_id.clone(),
             taker_agent_id: taker_agent_id.to_string(),
+            taker_material_ledger: taker_material_ledger.clone(),
             side: slot.side,
             material_kind: slot.material_kind.clone(),
             filled_qty: fill_qty,

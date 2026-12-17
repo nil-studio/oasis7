@@ -448,6 +448,36 @@ fn escrow_beacon_prevents_double_spend_enforces_colocation_cas_single_fill_and_r
     assert_eq!(fill1.remaining_qty_after, 2);
     assert_eq!(fill1.total_payment_settled, 20);
     assert!(!fill1.conflict_exposure_enrolled);
+    let (fill1_replay, replay_events, _) = state
+        .execute_fulfill_site_beacon(
+            104,
+            "req-fill-1",
+            "taker-1",
+            "site-micro-depot-1",
+            "beacon-1",
+            &MaterialLedgerId::agent("taker-1"),
+            1,
+            4,
+            6,
+        )
+        .expect("exact fulfill replay returns cached receipt");
+    assert_eq!(fill1_replay, fill1);
+    assert!(replay_events.is_empty());
+    assert!(
+        state
+            .execute_fulfill_site_beacon(
+                104,
+                "req-fill-1",
+                "taker-1",
+                "site-micro-depot-1",
+                "beacon-1",
+                &maker_site_ledger,
+                1,
+                4,
+                6,
+            )
+            .is_err()
+    );
     assert!(
         try_fulfill(
             &mut state,

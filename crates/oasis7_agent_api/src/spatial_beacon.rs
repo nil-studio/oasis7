@@ -572,6 +572,7 @@ pub struct SiteBeaconFulfilledReceiptV1 {
     pub location_id: String,
     pub maker_owner_id: String,
     pub taker_agent_id: String,
+    pub taker_material_ledger: MaterialLedgerId,
     pub side: EscrowBeaconSide,
     pub material_kind: String,
     pub filled_qty: i64,
