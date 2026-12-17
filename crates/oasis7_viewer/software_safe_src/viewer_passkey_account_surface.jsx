@@ -10,7 +10,7 @@ export function PasskeyAccountSurface(props) {
   function focusReadySurface() {
     queueMicrotask(() => {
       const dialog = root?.closest('[role="dialog"]');
-      if (alive && dialog && document.activeElement === dialog) {
+      if (alive && dialog && !root.closest("[hidden]") && document.activeElement === dialog) {
         dialog.querySelector('input:not([disabled]),button:not([disabled])')?.focus();
       }
     });
@@ -22,6 +22,7 @@ export function PasskeyAccountSurface(props) {
       if (!alive) return;
       props.onV2Detected?.();
       surface = mountPasskeyAccount(root, { client,
+        gateLocale: props.gateLocale, beginHandoff: props.beginHandoff,
         onJoinWorld: props.onJoinWorld,
         onAccountState: props.onAccountState,
         onSessionInvalidated: props.onSessionInvalidated,
