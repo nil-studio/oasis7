@@ -198,7 +198,7 @@ pub(super) fn prepare<C: FnMut() -> bool>(
         ctx: read.ctx,
         preview: Some((actor, plan.power_required)),
     };
-    let event = native::event(envelope, request, now, maximum, &mut preview)?;
+    let event = native::event(envelope, request, now, false, maximum, &mut preview)?;
     if !matches!(event.value(), DomainEvent::RecipeStarted { .. }) {
         return Ok((event, None));
     }

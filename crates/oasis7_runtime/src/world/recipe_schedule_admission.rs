@@ -21,7 +21,9 @@ use crate::{
 };
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_agent_api::world_quote::{
-    FactoryDurabilityTier, apply_durability_power_surcharge, effective_batch_duration_ticks,
+    BuiltinRecipePacingParams, FactoryDurabilityTier, apply_durability_power_surcharge,
+    builtin_paced_recipe_plan, canonical_recipe_batch_preset_counts,
+    canonical_recipe_throughput_quantum_k, effective_batch_duration_ticks,
     factory_durability_exhausted_note,
 };
 use oasis7_wasm_abi::{FactoryProfileV1, RecipeExecutionPlan};
@@ -378,10 +380,16 @@ pub(super) fn gate<'a, R: RecipeRead<'a>>(
 
 /// Computes the frozen `(power_required, duration_ticks)` for an admitted recipe start,
 /// shared identically between Hot and incremental Paged-Tick execution.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(in crate::world) struct RecipeScheduleOrigin {
+    pub(in crate::world) is_emergency_power: bool,
+    pub(in crate::world) from_module_resolution: bool,
+}
+
 pub(super) fn effective_execution_terms(
     request: RecipeRequest<'_>,
     gate: &RecipeGate<'_>,
-    is_emergency_power: bool,
+    origin: RecipeScheduleOrigin,
 ) -> (i64, u32) {
     let plan = request.plan;
     let pacing = resolve_borrowed_recipe_pacing_params(
@@ -392,29 +400,31 @@ pub(super) fn effective_execution_terms(
         gate.factory.durability_ppm,
     );
     let tier = FactoryDurabilityTier::classify(pacing.durability_ppm);
-    let power_required = if is_emergency_power
+    let already_canonical_paced_plan = !origin.from_module_resolution && {
+        let world_paced = builtin_paced_recipe_plan(request.recipe, plan.accepted_batches, pacing);
+        let preset_paced = canonical_recipe_batch_preset_counts(request.recipe)
+            .filter(|counts| counts.contains(&plan.accepted_batches))
+            .and_then(|_| {
+                let quantum = pacing
+                    .throughput_quantum_k
+                    .or_else(|| canonical_recipe_throughput_quantum_k(request.recipe))?;
+                builtin_paced_recipe_plan(
+                    request.recipe,
+                    plan.accepted_batches,
+                    BuiltinRecipePacingParams {
+                        throughput_quantum_k: Some(quantum),
+                        ..pacing
+                    },
+                )
+            });
+        world_paced.as_ref() == Some(plan) || preset_paced.as_ref() == Some(plan)
+    };
+    let power_required = if origin.is_emergency_power
         || plan.power_required < 0
         || tier == FactoryDurabilityTier::Normal
+        || already_canonical_paced_plan
     {
         plan.power_required
-    } else if let Some(base_plan) =
-        crate::builtin_recipe_plan(request.recipe, plan.accepted_batches)
-    {
-        let surcharged_base = apply_durability_power_surcharge(
-            base_plan.power_required,
-            pacing.degraded_power_surcharge_bps,
-        )
-        .unwrap_or(i64::MAX);
-        if plan.power_required == surcharged_base || plan.power_required == base_plan.power_required
-        {
-            surcharged_base
-        } else {
-            apply_durability_power_surcharge(
-                plan.power_required,
-                pacing.degraded_power_surcharge_bps,
-            )
-            .unwrap_or(i64::MAX)
-        }
     } else {
         apply_durability_power_surcharge(plan.power_required, pacing.degraded_power_surcharge_bps)
             .unwrap_or(i64::MAX)
@@ -663,6 +673,7 @@ pub(super) fn schedule_hot(
     action_id: ActionId,
     action: &Action,
     recipe_resources: Option<RecipeResourceRead<'_>>,
+    from_module_resolution: bool,
 ) -> Result<WorldEventBody, WorldError> {
     let request = RecipeRequest::from_action(action).expect("matched ScheduleRecipe action");
     let mut read = Hot(world, recipe_resources);
@@ -684,8 +695,14 @@ pub(super) fn schedule_hot(
         plan,
         ..
     } = request;
-    let (power_required, duration_ticks) =
-        effective_execution_terms(request, &gate, recipe_resources.is_some());
+    let (power_required, duration_ticks) = effective_execution_terms(
+        request,
+        &gate,
+        RecipeScheduleOrigin {
+            is_emergency_power: recipe_resources.is_some(),
+            from_module_resolution,
+        },
+    );
     let effective_consume =
         merge_recipe_consume_with_maintenance_sink(world, &plan.consume, &plan.produce);
     // Both direct and module-backed new submissions are

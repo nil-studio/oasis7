@@ -206,12 +206,91 @@ fn emergency_power_flag_keeps_base_power_while_ordinary_admission_applies_durabi
         profile: None,
         factory_profile: None,
     };
+    let origin_ordinary = crate::world::recipe_schedule_admission::RecipeScheduleOrigin {
+        is_emergency_power: false,
+        from_module_resolution: false,
+    };
+    let origin_emergency = crate::world::recipe_schedule_admission::RecipeScheduleOrigin {
+        is_emergency_power: true,
+        from_module_resolution: false,
+    };
+    let origin_module = crate::world::recipe_schedule_admission::RecipeScheduleOrigin {
+        is_emergency_power: false,
+        from_module_resolution: true,
+    };
     assert_eq!(
-        crate::world::recipe_schedule_admission::effective_execution_terms(req, &gate, false),
+        crate::world::recipe_schedule_admission::effective_execution_terms(
+            req,
+            &gate,
+            origin_ordinary
+        ),
         (20, 1)
     );
     assert_eq!(
-        crate::world::recipe_schedule_admission::effective_execution_terms(req, &gate, true),
+        crate::world::recipe_schedule_admission::effective_execution_terms(
+            req,
+            &gate,
+            origin_emergency
+        ),
         (16, 1)
+    );
+
+    // Module-produced 1-batch plan whose unsurcharged power_required (10) happens to collide
+    // with ceil(8 * 1.25) = 10 must still receive the degraded surcharge ceil(10 * 1.25) = 13,
+    // while a direct canonical paced plan (world_paced) is not double-surcharged.
+    let mut module_colliding_plan =
+        crate::builtin_recipe_plan("recipe.smelter.iron_ingot", 1).unwrap();
+    module_colliding_plan.power_required = 10;
+    let module_colliding_action = Action::ScheduleRecipe {
+        requester_agent_id: AGENT.to_string(),
+        factory_id: FACTORY.to_string(),
+        recipe_id: "recipe.smelter.iron_ingot".to_string(),
+        plan: module_colliding_plan.clone(),
+        logistics_route_ids: Vec::new(),
+        logistics_path_ids: Vec::new(),
+    };
+    let colliding_req = crate::world::recipe_schedule_admission::RecipeRequest::from_action(
+        &module_colliding_action,
+    )
+    .unwrap();
+    assert_eq!(
+        crate::world::recipe_schedule_admission::effective_execution_terms(
+            colliding_req,
+            &gate,
+            origin_ordinary
+        ),
+        (10, 1)
+    );
+    assert_eq!(
+        crate::world::recipe_schedule_admission::effective_execution_terms(
+            colliding_req,
+            &gate,
+            origin_module
+        ),
+        (13, 1)
+    );
+
+    // Direct non-canonical custom plan with power_required == 10 and non-canonical consume stack
+    // must also be surcharged to 13 rather than misidentified by power_required alone.
+    let mut custom_stack_plan = module_colliding_plan;
+    custom_stack_plan.consume[0].amount += 1;
+    let custom_stack_action = Action::ScheduleRecipe {
+        requester_agent_id: AGENT.to_string(),
+        factory_id: FACTORY.to_string(),
+        recipe_id: "recipe.smelter.iron_ingot".to_string(),
+        plan: custom_stack_plan,
+        logistics_route_ids: Vec::new(),
+        logistics_path_ids: Vec::new(),
+    };
+    let custom_req =
+        crate::world::recipe_schedule_admission::RecipeRequest::from_action(&custom_stack_action)
+            .unwrap();
+    assert_eq!(
+        crate::world::recipe_schedule_admission::effective_execution_terms(
+            custom_req,
+            &gate,
+            origin_ordinary
+        ),
+        (13, 1)
     );
 }

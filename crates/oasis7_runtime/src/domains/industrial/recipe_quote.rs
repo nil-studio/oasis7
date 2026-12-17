@@ -69,17 +69,6 @@ impl World {
         let mut authorization = preview_world
             .bound_agent_delegation_authorization(request_id, &action)?
             .ok_or_else(|| invalid("native recipe grant required"))?;
-        if let Some(actual_factory) = self.state.factories.get(factory)
-            && let Some(preview_factory) = preview_world.state.factories.get_mut(factory)
-        {
-            preview_factory.durability_ppm = actual_factory.durability_ppm;
-        }
-        let body = preview_world.action_to_event(&ActionEnvelope {
-            id: 0,
-            action: action.clone(),
-            governance_authorization: None,
-            committed_recipe_origin: None,
-        })?;
         authorization.cost_units =
             u64::try_from(plan.power_required).map_err(|_| invalid("invalid canonical power"))?;
         let electricity_before = self
@@ -91,7 +80,7 @@ impl World {
             .resources
             .get(ResourceKind::Electricity);
         let (mut rejection, mut preview, mut electricity_after) =
-            Self::extract_recipe_preview_from_event_body(body, electricity_before)?;
+            self.preview_recipe_domain_only(agent, factory, recipe, &plan, electricity_before)?;
         if let Some(ref started) = preview
             && started.power_required != plan.power_required
         {
@@ -397,7 +386,12 @@ impl World {
             logistics_route_ids: vec![],
             logistics_path_ids: vec![],
         };
-        let body = self.action_to_event(&ActionEnvelope {
+        let mut domain_world = self.clone();
+        if let Some(obj) = domain_world.cognition.as_object_mut() {
+            obj.remove("agent_delegation");
+            obj.remove("agent_delegation_active_decision");
+        }
+        let body = domain_world.action_to_event(&ActionEnvelope {
             id: 0,
             action,
             governance_authorization: None,

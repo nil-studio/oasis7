@@ -358,6 +358,7 @@ pub(super) fn event<'a, C: FnMut() -> bool>(
     front: &'a ActionEnvelope,
     request: RecipeRequest<'a>,
     now: WorldTime,
+    from_module_resolution: bool,
     maximum: usize,
     read: &mut Replay<'a, '_, '_, '_, C>,
 ) -> Result<OwnedTickDomainEvent> {
@@ -386,8 +387,14 @@ pub(super) fn event<'a, C: FnMut() -> bool>(
     };
     let plan = request.plan;
     let is_emergency_power = matches!(front.action, crate::Action::ScheduleEssentialRecipe { .. });
-    let (power_required, duration_ticks) =
-        recipe_schedule_admission::effective_execution_terms(request, &gate, is_emergency_power);
+    let (power_required, duration_ticks) = recipe_schedule_admission::effective_execution_terms(
+        request,
+        &gate,
+        recipe_schedule_admission::RecipeScheduleOrigin {
+            is_emergency_power,
+            from_module_resolution,
+        },
+    );
     let (consume, _consume_fee) = assembly(world, read.transit, request, maximum, read.ctx)?;
     let bindings = match recipe_schedule_admission::logistics::bindings(
         request,
