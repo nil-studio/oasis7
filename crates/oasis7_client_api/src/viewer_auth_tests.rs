@@ -657,7 +657,7 @@ fn collect_data_auth_binds_mode_cost_and_yield() {
 }
 
 #[test]
-fn session_register_auth_verify_rejects_tampered_requested_agent_id() {
+fn session_register_auth_verify_rejects_tampered_requested_agent_id_or_force_rebind() {
     let (public_key, private_key) = test_signer();
     let request = AuthoritativeSessionRegisterRequest {
         player_id: "player-a".to_string(),
@@ -667,37 +667,24 @@ fn session_register_auth_verify_rejects_tampered_requested_agent_id() {
         requested_agent_id: Some("agent-0".to_string()),
         force_rebind: false,
     };
-    let proof =
-        sign_session_register_auth_proof(&request, 31, public_key.as_str(), private_key.as_str())
-            .expect("sign proof");
-
-    let mut tampered = request.clone();
-    tampered.requested_agent_id = Some("agent-1".to_string());
-    let err = verify_session_register_auth_proof_signature(&tampered, &proof)
-        .expect_err("tampered requested_agent_id must fail");
-    assert!(err.contains("verify auth signature failed"));
-}
-
-#[test]
-fn session_register_auth_verify_rejects_tampered_force_rebind() {
-    let (public_key, private_key) = test_signer();
-    let request = AuthoritativeSessionRegisterRequest {
-        player_id: "player-a".to_string(),
-        public_key: Some(public_key.clone()),
-        registration_grant: None,
-        auth: None,
-        requested_agent_id: Some("agent-0".to_string()),
-        force_rebind: false,
-    };
-    let proof =
-        sign_session_register_auth_proof(&request, 32, public_key.as_str(), private_key.as_str())
-            .expect("sign proof");
-
-    let mut tampered = request.clone();
-    tampered.force_rebind = true;
-    let err = verify_session_register_auth_proof_signature(&tampered, &proof)
-        .expect_err("tampered force_rebind must fail");
-    assert!(err.contains("verify auth signature failed"));
+    for (nonce, tamper_force_rebind) in [(31_u64, false), (32, true)] {
+        let proof = sign_session_register_auth_proof(
+            &request,
+            nonce,
+            public_key.as_str(),
+            private_key.as_str(),
+        )
+        .expect("sign proof");
+        let mut tampered = request.clone();
+        if tamper_force_rebind {
+            tampered.force_rebind = true;
+        } else {
+            tampered.requested_agent_id = Some("agent-1".to_string());
+        }
+        let err = verify_session_register_auth_proof_signature(&tampered, &proof)
+            .expect_err("tampered session-register field must fail");
+        assert!(err.contains("verify auth signature failed"));
+    }
 }
 
 #[test]

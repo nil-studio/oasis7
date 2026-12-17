@@ -560,83 +560,62 @@ fn runtime_background_play_throttles_full_snapshots() {
 }
 
 #[test]
-fn runtime_decision_failure_reason_includes_upstream_trace() {
-    let trace = AgentDecisionTrace {
-        agent_id: "agent-0".to_string(),
-        time: 1,
-        decision: AgentDecision::Wait,
-        llm_input: None,
-        llm_output: Some(
+fn runtime_decision_failure_reason_includes_and_safely_truncates_utf8_upstream_trace() {
+    for (upstream_trace, expect_truncated) in [
+        (
             serde_json::json!({
-                "provider_error": {
-                    "code": "provider_gateway_unreachable",
-                    "retryable": true,
+                "stage": "decision_invocation",
+                "diagnostics": {
+                    "status_code": 200,
+                    "data_event_count": 2,
                 },
-                "upstream_trace": {
-                    "stage": "decision_invocation",
-                    "diagnostics": {
-                        "status_code": 200,
-                        "data_event_count": 2,
+            }),
+            false,
+        ),
+        (
+            serde_json::json!({
+                "error_summary": "余额不足".repeat(500),
+            }),
+            true,
+        ),
+    ] {
+        let trace = AgentDecisionTrace {
+            agent_id: "agent-0".to_string(),
+            time: 1,
+            decision: AgentDecision::Wait,
+            llm_input: None,
+            llm_output: Some(
+                serde_json::json!({
+                    "provider_error": {
+                        "code": "provider_gateway_unreachable",
+                        "retryable": true,
                     },
-                },
-            })
-            .to_string(),
-        ),
-        llm_error: Some("provider_gateway_unreachable: upstream failed".to_string()),
-        parse_error: None,
-        llm_diagnostics: None,
-        llm_effect_intents: Vec::new(),
-        llm_effect_receipts: Vec::new(),
-        llm_step_trace: Vec::new(),
-        llm_prompt_section_trace: Vec::new(),
-        llm_chat_messages: Vec::new(),
-    };
+                    "upstream_trace": upstream_trace,
+                })
+                .to_string(),
+            ),
+            llm_error: Some("provider_gateway_unreachable: upstream failed".to_string()),
+            parse_error: None,
+            llm_diagnostics: None,
+            llm_effect_intents: Vec::new(),
+            llm_effect_receipts: Vec::new(),
+            llm_step_trace: Vec::new(),
+            llm_prompt_section_trace: Vec::new(),
+            llm_chat_messages: Vec::new(),
+        };
 
-    let reason = append_decision_upstream_trace(
-        "provider_gateway_unreachable: upstream failed".to_string(),
-        &trace,
-    );
+        let reason = append_decision_upstream_trace(
+            "provider_gateway_unreachable: upstream failed".to_string(),
+            &trace,
+        );
 
-    assert!(reason.contains("upstream_trace="));
-    assert!(reason.contains("\"data_event_count\":2"));
-}
-
-#[test]
-fn runtime_decision_failure_reason_truncates_utf8_trace_safely() {
-    let trace = AgentDecisionTrace {
-        agent_id: "agent-0".to_string(),
-        time: 1,
-        decision: AgentDecision::Wait,
-        llm_input: None,
-        llm_output: Some(
-            serde_json::json!({
-                "provider_error": {
-                    "code": "provider_gateway_unreachable",
-                    "retryable": true,
-                },
-                "upstream_trace": {
-                    "error_summary": "余额不足".repeat(500),
-                },
-            })
-            .to_string(),
-        ),
-        llm_error: Some("provider_gateway_unreachable: upstream failed".to_string()),
-        parse_error: None,
-        llm_diagnostics: None,
-        llm_effect_intents: Vec::new(),
-        llm_effect_receipts: Vec::new(),
-        llm_step_trace: Vec::new(),
-        llm_prompt_section_trace: Vec::new(),
-        llm_chat_messages: Vec::new(),
-    };
-
-    let reason = append_decision_upstream_trace(
-        "provider_gateway_unreachable: upstream failed".to_string(),
-        &trace,
-    );
-
-    assert!(reason.contains("upstream_trace="));
-    assert!(reason.ends_with("..."));
+        assert!(reason.contains("upstream_trace="));
+        if expect_truncated {
+            assert!(reason.ends_with("..."));
+        } else {
+            assert!(reason.contains("\"data_event_count\":2"));
+        }
+    }
 }
 
 #[test]

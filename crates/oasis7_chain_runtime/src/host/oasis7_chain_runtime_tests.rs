@@ -932,25 +932,31 @@ fn live_reachability_snapshot_upgrades_detection_when_cli_hints_are_absent() {
 
 #[cfg(feature = "test_tier_full")]
 #[test]
-fn relay_reservation_without_active_relay_path_does_not_claim_relay_only_reachability() {
+fn idle_reachability_snapshots_do_not_claim_relay_only_or_blocked_hole_punch() {
     let options = parse_options(["--node-role", "observer"].into_iter()).expect("parse");
-    let (_, detection) = build_live_node_network_policy_recommendation(
-        &options,
-        Some(&Libp2pReachabilitySnapshot {
-            active_transport_kind: None,
-            active_direct_path_count: 0,
-            active_hole_punch_path_count: 0,
-            active_relay_path_count: 0,
-            relay_reservation_active: true,
-            hole_punch_state: LiveHolePunchState::Unknown,
-            ..Libp2pReachabilitySnapshot::default()
-        }),
-    )
-    .expect("recommendation");
+    for relay_reservation_active in [true, false] {
+        let (_, detection) = build_live_node_network_policy_recommendation(
+            &options,
+            Some(&Libp2pReachabilitySnapshot {
+                active_transport_kind: None,
+                active_direct_path_count: 0,
+                active_hole_punch_path_count: 0,
+                active_relay_path_count: 0,
+                relay_reservation_active,
+                hole_punch_state: LiveHolePunchState::Unknown,
+                ..Libp2pReachabilitySnapshot::default()
+            }),
+        )
+        .expect("recommendation");
 
-    assert_eq!(detection.observed_reachability, None);
-    assert!(detection.relay_available);
-    assert!(detection.probe_stable);
+        assert_eq!(detection.observed_reachability, None);
+        assert_eq!(detection.relay_available, relay_reservation_active);
+        assert_eq!(detection.probe_stable, relay_reservation_active);
+        assert_eq!(
+            detection.hole_punch_viability,
+            NodeHolePunchViability::Unknown
+        );
+    }
 }
 
 #[cfg(feature = "test_tier_full")]
@@ -985,31 +991,6 @@ fn direct_and_relay_active_paths_do_not_auto_promote_to_public_entry() {
     );
     assert!(detection.relay_available);
     assert!(detection.probe_stable);
-}
-
-#[cfg(feature = "test_tier_full")]
-#[test]
-fn failed_hole_punch_snapshot_does_not_force_blocked_viability() {
-    let options = parse_options(["--node-role", "observer"].into_iter()).expect("parse");
-    let (_, detection) = build_live_node_network_policy_recommendation(
-        &options,
-        Some(&Libp2pReachabilitySnapshot {
-            active_transport_kind: None,
-            active_direct_path_count: 0,
-            active_hole_punch_path_count: 0,
-            active_relay_path_count: 0,
-            relay_reservation_active: false,
-            hole_punch_state: LiveHolePunchState::Unknown,
-            ..Libp2pReachabilitySnapshot::default()
-        }),
-    )
-    .expect("recommendation");
-
-    assert_eq!(
-        detection.hole_punch_viability,
-        NodeHolePunchViability::Unknown
-    );
-    assert!(!detection.probe_stable);
 }
 
 #[cfg(feature = "test_tier_full")]
