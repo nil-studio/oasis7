@@ -82,6 +82,22 @@ pub(super) fn resident_copies(
     work: &mut CanonicalCborWorkV1,
     cancelled: &mut dyn FnMut() -> bool,
 ) -> Result<(usize, usize), &'static str> {
+    account(
+        &world.capability_revocation_state().world_service_results,
+        world.journal().events.iter().map(|e| &e.body),
+        count,
+        work,
+        cancelled,
+    )
+}
+
+fn account<'a>(
+    records: &std::collections::BTreeMap<String, Value>,
+    events: impl Iterator<Item = &'a WorldEventBody>,
+    count: usize,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+) -> Result<(usize, usize), &'static str> {
     if count == 0 {
         return Ok((0, 0));
     }
@@ -93,7 +109,7 @@ pub(super) fn resident_copies(
         passes: writes.checked_add(1).ok_or(LIMIT)?,
         bytes: 0,
     };
-    for (key, record) in &world.capability_revocation_state().world_service_results {
+    for (key, record) in records {
         scan.charge(key.len())?;
         scan.value(record, 0)?;
     }
@@ -102,11 +118,11 @@ pub(super) fn resident_copies(
     // Each write also clones the journal and collects its current tick.
     // Conservatively include the full tail even when eviction is imminent.
     scan.passes = scan.passes.checked_add(writes).ok_or(LIMIT)?;
-    for event in &world.journal().events {
+    for body in events {
         scan.charge(0)?;
         if let WorldEventBody::CapabilityAuthorization(
             CapabilityAuthorizationEvent::WorldServiceIntentRecorded { key, record },
-        ) = &event.body
+        ) = body
         {
             scan.charge(key.len())?;
             scan.value(record, 0)?;
@@ -147,4 +163,43 @@ fn nested_results_charge_owned_children_once_and_work_per_copy() {
     scan.work.max_depth = 3;
     scan.work.max_map_keys = 0;
     assert_eq!(scan.value(&record, 0), Err("resident projection keys"));
+}
+
+#[test]
+fn independent_retention_windows_charge_repeated_writes() {
+    use std::collections::BTreeMap;
+    let ledger = BTreeMap::from([("key".to_string(), Value::String("old".into()))]);
+    let event = WorldEventBody::CapabilityAuthorization(
+        CapabilityAuthorizationEvent::WorldServiceIntentRecorded {
+            key: "key".into(),
+            record: Value::String("old".into()),
+        },
+    );
+    let mut work = CanonicalCborWorkV1 {
+        visits_remaining: 100,
+        bytes_remaining: 48,
+        max_depth: 3,
+        max_map_keys: 1,
+        max_key_bytes: 8,
+    };
+    assert_eq!(
+        account(&ledger, std::iter::empty(), 2, &mut work, &mut || false),
+        Ok((6, 6))
+    );
+    assert_eq!(work.bytes_remaining, 30);
+    assert_eq!(
+        account(
+            &BTreeMap::new(),
+            std::iter::once(&event),
+            2,
+            &mut work,
+            &mut || false
+        ),
+        Ok((6, 12))
+    );
+    assert_eq!(work.bytes_remaining, 0);
+    assert_eq!(
+        account(&ledger, std::iter::once(&event), 0, &mut work, &mut || true),
+        Ok((0, 0))
+    );
 }

@@ -234,7 +234,7 @@ fn admit(world: &mut World, id: &WorldIdentity, height: u64, req: TaskIntent) {
             .world_service_results
             .is_empty()
         {
-            assert!(resident > 0 && overlap > resident);
+            assert!(resident > 0 && overlap >= resident);
             let retry = staged
                 .paid_terminal_copy(memory, &mut allowance(), &mut || false, maximum)
                 .unwrap();
