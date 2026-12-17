@@ -168,8 +168,9 @@ fn runtime_prompt_control_hosted_local_mock_service_backed_revoked_apply_and_rol
     configure_hosted_local_mock_provider_env("worldsim_provider_v1");
 
     let mut server = hosted_local_mock_service_empty_runtime_server();
-    server.verified_world_view =
-        Some(super::super::periodic_connection_lifecycle::verified_service_view(&server));
+    let view = super::super::periodic_connection_lifecycle::verified_service_view(&server);
+    server.last_chain_committed_height = view.version().commit.position;
+    server.install_published_recovery_view(view);
     let agent_id = "deferred-service-agent";
     let (public_key, private_key) = test_signer(102);
     let registration = register_runtime_session(

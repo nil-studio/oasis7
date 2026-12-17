@@ -1,4 +1,5 @@
 use super::authoritative::compute_runtime_snapshot_hash;
+use super::recovery_receipt::recovery_error;
 use super::session_policy::RuntimeRecoveryCursor;
 use super::*;
 use crate::world_service::verified_view::VerifiedWorldView;
@@ -139,12 +140,9 @@ impl ViewerRuntimeLiveServer {
         self.pending_virtual_events = snapshot.pending_virtual_events;
     }
 
-    pub(super) fn current_recovery_cursor(
+    pub(super) fn offline_recovery_cursor(
         &self,
     ) -> Result<RuntimeRecoveryCursor, ViewerRuntimeLiveServerError> {
-        if let Some(view) = &self.verified_world_view {
-            return Ok(verified_view_recovery_cursor(view));
-        }
         let snapshot_hash = compute_runtime_snapshot_hash(&self.world.snapshot())?;
         Ok(RuntimeRecoveryCursor {
             snapshot_hash,
@@ -157,22 +155,53 @@ impl ViewerRuntimeLiveServer {
         })
     }
 
+    #[expect(
+        clippy::result_large_err,
+        reason = "Recovery protocol errors preserve the stable typed error envelope"
+    )]
+    pub(super) fn session_recovery_point(
+        &self,
+        player_id: &str,
+        session_pubkey: Option<&str>,
+    ) -> Result<(RuntimeRecoveryCursor, u64), AuthoritativeRecoveryError> {
+        if self.config.uses_world_service() {
+            let view = self.published_verified_service_view().ok_or_else(|| {
+                recovery_error(
+                    "canonical_owner_not_ready",
+                    "published verified canonical binding source unavailable",
+                    None,
+                    Some(player_id.to_owned()),
+                    session_pubkey.map(ToOwned::to_owned),
+                )
+            })?;
+            return Ok((verified_view_recovery_cursor(view), view.logical_tick()));
+        }
+        self.offline_recovery_cursor()
+            .map(|cursor| (cursor, self.world.state().time))
+            .map_err(|error| {
+                recovery_error(
+                    "cursor_compute_failed",
+                    format!("{error:?}"),
+                    None,
+                    Some(player_id.to_owned()),
+                    session_pubkey.map(ToOwned::to_owned),
+                )
+            })
+    }
+
     pub(super) fn initial_snapshot_recovery(
         &self,
         snapshot: Option<&mut WorldSnapshot>,
     ) -> Result<Option<(RuntimeRecoveryCursor, u64)>, ViewerRuntimeLiveServerError> {
         if !self.config.uses_world_service() {
             return Ok(Some((
-                self.current_recovery_cursor()?,
+                self.offline_recovery_cursor()?,
                 self.world.state().time,
             )));
         }
-        let Some(view) = self.configured_verified_service_view() else {
+        let Some(view) = self.published_verified_service_view() else {
             return Ok(None);
         };
-        if view.version().commit.position != self.last_chain_committed_height {
-            return Ok(None);
-        }
         // Bind the entire transmitted state, including non-spatial claims
         // and governance data. The compatibility RuntimeWorld constructor
         // hydrates local node bindings that the service projection may omit.
