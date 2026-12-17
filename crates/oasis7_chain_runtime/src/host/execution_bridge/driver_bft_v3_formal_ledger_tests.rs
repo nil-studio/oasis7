@@ -485,10 +485,10 @@ fn wire3_committed_archive_replays_original_world_without_live_ledger() {
 }
 
 fn committed_archive() {
+    use oasis7_formal_protocol::bft::verify_formal_bft_handoff_v2;
     use oasis7_protected_bft::protected_bft_v3::{
         BftSuccessorWindowSourceV1, LocalBftSuccessorArchiveStoreV1,
     };
-    use oasis7_formal_protocol::bft::verify_formal_bft_handoff_v2;
 
     let h = qualified_handoff_v3();
     let handoff = verify_formal_bft_handoff_v2(&h.anchor, h.target.clone()).unwrap();
@@ -524,9 +524,25 @@ fn committed_archive() {
     let destination = Scratch::new();
     let archive = LocalBftSuccessorArchiveStoreV1::new(cas(destination.path())).unwrap();
     let mut original_ledger = open(&h, root.path(), &store, false).unwrap();
+    use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
+    let exact =
+        PrivateHeaderPrefixV3::from_entries(input.entries()[..input.entries().len() - 1].to_vec())
+            .unwrap()
+            .canonical_private_bytes()
+            .unwrap()
+            .len();
+    let pool = MemoryBudget::new(exact, 0).unwrap();
+    let pressure = pool.reserve(1, MemoryClass::Ordinary).unwrap();
+    assert!(matches!(
+        original_ledger.export_committed_prefix(&archive, &pool, &source, height, &id),
+        Err(reason) if reason == "private archive prefix output budget"
+    ));
+    assert_eq!(pool.used(), 1);
+    drop(pressure);
     let (reference, original) = original_ledger
-        .export_committed_prefix(&archive, &source, height, &id)
+        .export_committed_prefix(&archive, &pool, &source, height, &id)
         .unwrap();
+    assert_eq!(pool.used(), 0);
     let (candidate, expected_header, expected_root) = original_ledger.fixture_archived_candidate(
         &archive,
         &source,

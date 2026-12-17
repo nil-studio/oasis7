@@ -203,16 +203,23 @@ impl FormalBftHeaderLedgerExecutionV3 {
     pub(crate) fn assert_retained_records(&self, input: &PrivateHeaderPrefixV3) {
         input.assert_entry_budget();
         assert_eq!(self.ledger.records().count(), input.entries().len());
-        assert_eq!(
-            PrivateHeaderPrefixV3::canonical_private_records(self.ledger.records()).unwrap(),
-            input.canonical_private_bytes().unwrap()
-        );
+        let expected = input.canonical_private_bytes().unwrap();
+        let pool = oasis7_proto::memory_budget::MemoryBudget::new(expected.len(), 0).unwrap();
+        let paid =
+            PrivateHeaderPrefixV3::canonical_private_records(self.ledger.records(), &pool).unwrap();
+        assert!(paid.uses_budget(&pool));
+        assert_eq!(paid.as_slice(), expected.as_slice());
+        assert_eq!(pool.used(), paid.capacity());
+        drop(paid);
+        assert_eq!(pool.used(), 0);
         assert!(
-            PrivateHeaderPrefixV3::canonical_private_records(std::iter::repeat(
-                self.ledger.records().next().unwrap()
-            ))
+            PrivateHeaderPrefixV3::canonical_private_records(
+                std::iter::repeat(self.ledger.records().next().unwrap()),
+                &pool
+            )
             .is_err()
         );
+        assert_eq!(pool.used(), 0);
         for (record, entry) in self.ledger.records().zip(input.entries()) {
             assert!(record.matches_entry(entry));
             let mut changed = entry.clone();

@@ -1,7 +1,7 @@
 //! Explicit private import material. Neither type implements Serialize or Debug;
 //! callers must deliberately request private bytes or a public-only projection.
 use super::*;
-use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation};
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation, ReservedValue};
 use oasis7_wasm_abi::{
     CanonicalCborAllocator, CanonicalCborStreamContextV1, CanonicalCborStreamError,
     CanonicalCborWorkV1, compare_canonical_cbor_v1, stream_canonical_cbor_v1,
@@ -120,7 +120,8 @@ impl PrivateHeaderPrefixV3 {
 
     pub(super) fn canonical_private_records<'a>(
         records: impl Iterator<Item = &'a super::storage::Record>,
-    ) -> Result<Vec<u8>, String> {
+        output_pool: &MemoryBudget,
+    ) -> Result<ReservedValue<Vec<u8>>, String> {
         let entries: Vec<_> = records
             .take(MAX_HEIGHTS + 1)
             .map(|record| EntryView {
@@ -129,11 +130,16 @@ impl PrivateHeaderPrefixV3 {
             })
             .collect();
         validate_views(entries.len(), entries.iter().copied())?;
-        PrefixView {
+        let view = PrefixView {
             schema_version: 1,
             entries,
-        }
-        .encode()
+        };
+        let size = view.encoded_size()?;
+        let fee = output_pool
+            .reserve(size, MemoryClass::Ordinary)
+            .map_err(|_| "private archive prefix output budget")?;
+        let bytes = view.encode_sized(size)?;
+        Ok(fee.retain(bytes))
     }
 
     /// This projection has no route by which raw private actions can escape.
@@ -240,11 +246,17 @@ impl PrefixView<'_> {
     }
 
     fn encode(&self) -> Result<Vec<u8>, String> {
-        let size = self.encoded_size()?;
+        self.encode_sized(self.encoded_size()?)
+    }
+
+    fn encode_sized(&self, size: usize) -> Result<Vec<u8>, String> {
         let mut bytes = Vec::new();
         bytes
             .try_reserve_exact(size)
             .map_err(|_| "private BFT header prefix allocation")?;
+        if bytes.capacity() != size {
+            return Err("private BFT header prefix allocation capacity".into());
+        }
         bytes.resize(size, 0);
         let scratch = PrefixScratch::new()?;
         let mut output = bytes.as_mut_slice();
