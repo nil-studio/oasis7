@@ -39,6 +39,18 @@ impl Drop for Scratch {
     }
 }
 
+fn assert_archive_err<T: std::fmt::Debug>(
+    result: Result<T, BftSignerErrorV3>,
+    expected_substring: &str,
+) {
+    let err = result.expect_err("expected BftSignerErrorV3");
+    assert!(
+        err.0.contains(expected_substring),
+        "expected {expected_substring:?} in {:?}",
+        err.0
+    );
+}
+
 #[test]
 fn archive_publishes_one_scoped_pin_per_object_without_touching_legacy_pins() {
     let root = Scratch::new();
@@ -103,7 +115,7 @@ fn damaged_existing_archive_pin_is_not_silently_repaired() {
         .unwrap();
     for corrupted in [b"{bad".to_vec(), vec![b' '; 8192]] {
         fs::write(&pin, &corrupted).unwrap();
-        assert!(store.persist_object(data, 1024).is_err());
+        assert_archive_err(store.persist_object(data, 1024), "successor archive CAS: ");
         assert_eq!(fs::read(&pin).unwrap(), corrupted);
     }
 }
@@ -125,18 +137,24 @@ fn archive_rejects_aliased_existing_pin_and_parent_without_writing_targets() {
     fs::write(&target, b"keep external bytes").unwrap();
     fs::remove_file(&pin).unwrap();
     symlink(&target, &pin).unwrap();
-    assert!(store.persist_object(data, 1024).is_err());
+    assert_archive_err(
+        store.persist_object(data, 1024),
+        "successor archive path contains a link",
+    );
     assert_eq!(fs::read(&target).unwrap(), b"keep external bytes");
     fs::remove_file(&pin).unwrap();
     fs::hard_link(&target, &pin).unwrap();
-    assert!(store.persist_object(data, 1024).is_err());
+    assert_archive_err(store.persist_object(data, 1024), "successor archive CAS: ");
     assert_eq!(fs::read(&target).unwrap(), b"keep external bytes");
     fs::remove_file(&pin).unwrap();
     let scope = pin.parent().unwrap();
     let saved = root.path().join("detached-scope");
     fs::rename(scope, &saved).unwrap();
     symlink(external.path(), scope).unwrap();
-    assert!(store.persist_object(b"another object", 1024).is_err());
+    assert_archive_err(
+        store.persist_object(b"another object", 1024),
+        "successor archive path contains a link",
+    );
     assert_eq!(fs::read(&target).unwrap(), b"keep external bytes");
 }
 
@@ -150,13 +168,21 @@ fn typed_raw_objects_keep_caller_limits_and_fresh_reopen_without_state_authority
         reopened.load_object(&reference, bytes.len()).unwrap(),
         bytes
     );
-    assert!(reopened.load_object(&reference, bytes.len() - 1).is_err());
-    assert!(reopened.load_public_state(&reference).is_err());
-    assert!(reopened.persist_object(b"payload", 0).is_err());
-    assert!(
-        reopened
-            .persist_object(b"payload", 512 * 1024 * 1024 + 1)
-            .is_err()
+    assert_archive_err(
+        reopened.load_object(&reference, bytes.len() - 1),
+        "successor public archive read bound",
+    );
+    assert_archive_err(
+        reopened.load_public_state(&reference),
+        "trailing bytes in BFT V3 CBOR",
+    );
+    assert_archive_err(
+        reopened.persist_object(b"payload", 0),
+        "successor object limit must be within 512 MiB",
+    );
+    assert_archive_err(
+        reopened.persist_object(b"payload", 512 * 1024 * 1024 + 1),
+        "successor object limit must be within 512 MiB",
     );
     assert_eq!(
         reopened.load_object(&reference, bytes.len()).unwrap(),
@@ -167,7 +193,10 @@ fn typed_raw_objects_keep_caller_limits_and_fresh_reopen_without_state_authority
     let last = corrupted.last_mut().unwrap();
     *last ^= 0xff;
     fs::write(&blob, corrupted).unwrap();
-    assert!(reopened.load_object(&reference, bytes.len()).is_err());
+    assert_archive_err(
+        reopened.load_object(&reference, bytes.len()),
+        "successor archive CAS: ",
+    );
 }
 
 #[test]
@@ -206,36 +235,31 @@ fn exact_streaming_readback_rejects_wrong_bytes_lengths_and_fresh_disk_changes()
             .unwrap();
         let mut wrong = original.clone();
         *wrong.last_mut().unwrap() ^= 1;
-        assert!(
-            store
-                .verify_object_bytes(&reference, &wrong, original.len())
-                .is_err()
+        assert_archive_err(
+            store.verify_object_bytes(&reference, &wrong, original.len()),
+            "archive reread bytes changed",
         );
-        assert!(
-            store
-                .verify_object_bytes(&reference, &original[..original.len() - 1], original.len())
-                .is_err()
+        assert_archive_err(
+            store.verify_object_bytes(&reference, &original[..original.len() - 1], original.len()),
+            "successor archive reread length mismatch",
         );
-        assert!(
-            store
-                .verify_object_bytes(&reference, &original, original.len() - 1)
-                .is_err()
+        assert_archive_err(
+            store.verify_object_bytes(&reference, &original, original.len() - 1),
+            "successor public archive read bound",
         );
         let mut forged = reference.clone();
         forged.bytes += 1;
-        assert!(
-            store
-                .verify_object_bytes(&forged, &original, original.len() + 1)
-                .is_err()
+        assert_archive_err(
+            store.verify_object_bytes(&forged, &original, original.len() + 1),
+            "successor archive reread length mismatch",
         );
         let path = root.blob(&reference);
         let disk = fs::read(&path).unwrap();
         for broken in [&disk[..disk.len() - 1], b"changed disk bytes".as_slice()] {
             fs::write(&path, broken).unwrap();
-            assert!(
-                store
-                    .verify_object_bytes(&reference, &original, original.len())
-                    .is_err()
+            assert_archive_err(
+                store.verify_object_bytes(&reference, &original, original.len()),
+                "successor archive CAS: ",
             );
             assert_eq!(fs::read(&path).unwrap(), broken);
         }
@@ -282,8 +306,14 @@ fn near_capacity_original_cas_readback_keeps_exact_buffer_capacity() {
         let truncated = file.metadata().unwrap().len() - 1;
         file.set_len(truncated).unwrap();
         drop(file);
-        assert!(reopened.load_object(&reference, original.len()).is_err());
-        assert!(reopened.persist_object(&original, original.len()).is_err());
+        assert_archive_err(
+            reopened.load_object(&reference, original.len()),
+            "successor archive CAS: ",
+        );
+        assert_archive_err(
+            reopened.persist_object(&original, original.len()),
+            "successor archive CAS: ",
+        );
         assert_eq!(fs::metadata(&path).unwrap().len(), truncated);
     }
 }
@@ -297,10 +327,10 @@ fn corrupt_existing_hash_path_is_not_accepted_or_silently_repaired_by_put() {
     let path = root.blob(&reference);
     let corrupt = vec![b'x'; original.len()];
     fs::write(&path, &corrupt).unwrap();
-    assert!(store.load_bytes(&reference).is_err());
-    assert!(
-        root.store().persist_bytes(original).is_err(),
-        "CAS put skips an existing path, so preparation needs an actual verified reread"
+    assert_archive_err(store.load_bytes(&reference), "successor archive CAS: ");
+    assert_archive_err(
+        root.store().persist_bytes(original),
+        "successor archive CAS: ",
     );
     assert_eq!(
         fs::read(path).unwrap(),
@@ -338,11 +368,11 @@ fn compressed_existing_object_is_reread_after_its_payload_changes() {
     // payload deterministically cease to be a zstd frame.
     corrupt[80..].fill(0);
     fs::write(&path, &corrupt).unwrap();
-    assert!(
-        root.store().persist_bytes(&original).is_err(),
-        "same hash/header plus a stale decompression cache must not authenticate changed disk bytes"
+    assert_archive_err(
+        root.store().persist_bytes(&original),
+        "successor archive CAS: ",
     );
-    assert!(store.load_bytes(&reference).is_err());
+    assert_archive_err(store.load_bytes(&reference), "successor archive CAS: ");
     assert_eq!(fs::read(path).unwrap(), corrupt);
 }
 
@@ -354,15 +384,15 @@ fn truncation_and_forged_reference_lengths_fail_closed() {
     let reference = store.persist_bytes(original).unwrap();
     let mut forged = reference.clone();
     forged.bytes += 1;
-    assert!(store.load_bytes(&forged).is_err());
+    assert_archive_err(store.load_bytes(&forged), "successor archive CAS: ");
     forged.bytes = reference.bytes - 1;
-    assert!(store.load_bytes(&forged).is_err());
+    assert_archive_err(store.load_bytes(&forged), "successor archive CAS: ");
     forged.bytes = 0;
-    assert!(store.load_bytes(&forged).is_err());
+    assert_archive_err(store.load_bytes(&forged), "successor archive object bound");
     forged.bytes = BFT_SIGNER_MAX_FRAME_BYTES_V3 as u64 + 1;
-    assert!(
-        store.load_bytes(&forged).is_err(),
-        "committed ref is bounded before reading an object"
+    assert_archive_err(
+        store.load_bytes(&forged),
+        "successor public archive read bound",
     );
     fs::OpenOptions::new()
         .write(true)
@@ -370,8 +400,14 @@ fn truncation_and_forged_reference_lengths_fail_closed() {
         .unwrap()
         .set_len(reference.bytes - 1)
         .unwrap();
-    assert!(root.store().load_bytes(&reference).is_err());
-    assert!(root.store().persist_bytes(original).is_err());
+    assert_archive_err(
+        root.store().load_bytes(&reference),
+        "successor archive CAS: ",
+    );
+    assert_archive_err(
+        root.store().persist_bytes(original),
+        "successor archive CAS: ",
+    );
 }
 
 #[cfg(unix)]
@@ -396,26 +432,29 @@ fn enormous_sparse_blob_does_not_determine_the_read_allocation() {
     );
     // The committed ref is tiny. get_range/decode must cap its read by that ref,
     // detect the extra bytes, and reject instead of allocating disk-length RAM.
-    assert!(root.store().load_bytes(&reference).is_err());
+    assert_archive_err(
+        root.store().load_bytes(&reference),
+        "successor archive encoded length bound",
+    );
     assert_eq!(fs::metadata(path).unwrap().len(), sparse_len);
 }
 
 #[test]
 fn archive_configuration_rejects_sha256_and_parent_traversal_without_publication() {
     let root = Scratch::new();
-    assert!(
+    assert_archive_err(
         LocalBftSuccessorArchiveStoreV1::new(LocalCasStore::new_with_hash_algorithm(
             root.path().join("sha256"),
-            HashAlgorithm::Sha256
-        ))
-        .is_err()
+            HashAlgorithm::Sha256,
+        )),
+        "successor archive requires a BLAKE3 CAS without parent traversal",
     );
     assert!(!root.path().join("sha256").exists());
-    assert!(
+    assert_archive_err(
         LocalBftSuccessorArchiveStoreV1::new(LocalCasStore::new(
-            root.path().join("unused").join("..").join("escape")
-        ))
-        .is_err()
+            root.path().join("unused").join("..").join("escape"),
+        )),
+        "successor archive requires a BLAKE3 CAS without parent traversal",
     );
     assert!(!root.path().join("unused").exists());
     assert!(!root.path().join("escape").exists());
@@ -424,7 +463,10 @@ fn archive_configuration_rejects_sha256_and_parent_traversal_without_publication
         digest: "../outside".into(),
         bytes: 1,
     };
-    assert!(store.load_bytes(&invalid).is_err());
+    assert_archive_err(
+        store.load_bytes(&invalid),
+        "successor window requires a lowercase 32-byte hash",
+    );
 }
 
 #[cfg(unix)]
@@ -448,11 +490,11 @@ fn a_replaced_blobs_directory_cannot_alias_the_live_store_after_a_warm_read() {
     )
     .unwrap();
     symlink(live_store.store.blobs_dir(), &blob_directory).unwrap();
-    assert!(
-        archived.load_bytes(&reference).is_err(),
-        "matching bytes through a parent-directory alias are not an independent archive"
+    assert_archive_err(archived.load_bytes(&reference), "successor archive I/O: ");
+    assert_archive_err(
+        archived.persist_bytes(original),
+        "successor archive path contains a link",
     );
-    assert!(archived.persist_bytes(original).is_err());
     assert_eq!(fs::read(live_blob).unwrap(), live_before);
 }
 
@@ -469,11 +511,14 @@ fn blob_symlink_is_rejected_on_load_and_persist_without_modifying_target() {
     fs::write(&target, original).unwrap();
     fs::remove_file(&blob).unwrap();
     symlink(&target, &blob).unwrap();
-    assert!(
-        root.store().load_bytes(&reference).is_err(),
-        "matching target bytes must not make a symlink acceptable archive storage"
+    assert_archive_err(
+        root.store().load_bytes(&reference),
+        "successor archive I/O: ",
     );
-    assert!(root.store().persist_bytes(original).is_err());
+    assert_archive_err(
+        root.store().persist_bytes(original),
+        "successor archive I/O: ",
+    );
     assert_eq!(fs::read(&target).unwrap(), original);
     assert!(
         fs::symlink_metadata(&blob)
@@ -540,18 +585,25 @@ fn manifest_cold_read_requires_canonical_metadata_and_original_domain_root() {
             .unwrap(),
         b"original"
     );
-    assert!(
-        reopened
-            .load_manifest(&reference, &reference.digest)
-            .is_err()
+    assert_archive_err(
+        reopened.load_manifest(&reference, &reference.digest),
+        "successor archive manifest root differs",
     );
-    assert!(reopened.load_manifest(&original, &archive_root).is_err());
+    assert_archive_err(
+        reopened.load_manifest(&original, &archive_root),
+        "truncated BFT V3 CBOR string",
+    );
 
     let mut changed = manifest;
     let mut alias = changed.entries[0].clone();
     alias.identity_digest = "09".repeat(32);
     changed.entries.push(alias);
-    assert!(changed.validate().is_ok());
+    changed
+        .validate()
+        .expect("duplicate object reference with identical byte length is valid");
     changed.entries[1].object.bytes += 1;
-    assert!(reopened.persist_manifest(&changed).is_err());
+    assert_archive_err(
+        reopened.persist_manifest(&changed),
+        "successor archive digest has conflicting lengths",
+    );
 }
