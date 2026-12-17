@@ -3,15 +3,15 @@
 // dark: #9838
 
 use super::{
-    StandingPolicyLedgerRecord, ledger_material_amount, policy_denied, recipe_output_units,
-    state_row_key,
+    StandingPolicyLedgerRecord, denied, ledger_material_amount, policy_denied, preview_row_key,
+    recipe_output_units, state_row_key,
 };
-use crate::world::World;
 use crate::world::agent_delegation::{
     AgentDecisionCausalContextV1, AgentDelegationDecisionV1, Ledger, action_scope, budget_key,
 };
+use crate::world::{World, logistics::material_transit_loss_amount};
 use crate::{Action, DomainEvent, WorldError, WorldEvent, WorldEventBody};
-use oasis7_agent_api::world_action::ResourceKind;
+use oasis7_agent_api::world_action::{IndustrialWorkCommandV1, ResourceKind, WorldRuleCommandV1};
 use oasis7_world_state::standing_policy::{
     StandingPolicyAdmissionInputV1, StandingPolicyAdmissionOutcomeV1, StandingPolicyKeyV1,
     StandingPolicyRejectionV1, StandingPolicyRequestDispositionV1,
@@ -21,8 +21,6 @@ use oasis7_world_state::standing_policy::{
 use serde_json::Value;
 
 struct DerivedActionMetrics {
-    action_kind: &'static str,
-    action_object_id: String,
     recipe_id: Option<String>,
     batches: u32,
     planned_delta: u64,
@@ -32,7 +30,165 @@ struct DerivedActionMetrics {
     durability_ppm: u32,
 }
 
+impl DerivedActionMetrics {
+    fn single(planned_delta: u64) -> Self {
+        Self {
+            recipe_id: None,
+            batches: 1,
+            planned_delta,
+            min_quantum_delta: 1,
+            input_sufficient_for_min_batch: true,
+            transit_loss_bps: 0,
+            durability_ppm: 1_000_000,
+        }
+    }
+}
+
 impl World {
+    pub(super) fn find_commit_record_for_request(&self, request_id: &str) -> Option<&Value> {
+        self.cognition
+            .get("commit_records")?
+            .as_array()?
+            .iter()
+            .find(|r| r.get("decision_request_id").and_then(Value::as_str) == Some(request_id))
+    }
+
+    pub(in crate::world::agent_delegation) fn admit_and_record_decision_in_ledger(
+        &mut self,
+        decision: AgentDelegationDecisionV1,
+        action: &Action,
+        preview_only: bool,
+    ) -> Result<(), WorldError> {
+        let mut ledger = self.delegation_ledger()?;
+        if let Some(old) = ledger.decisions.get(&decision.decision_request_id) {
+            if serde_json::to_value(old)? != serde_json::to_value(&decision)? {
+                return Err(denied("decision_idempotency_conflict"));
+            }
+            Self::set_preview_decision_in_ledger(
+                &mut ledger,
+                &decision.decision_request_id,
+                preview_only,
+            );
+            if self.standing_policy_decision_already_reserved_or_applied(
+                &ledger, &decision, action, None,
+            )? {
+                return self.save_delegation_ledger(&ledger);
+            }
+        }
+        self.enforce_standing_policy_on_decision_bind(
+            &mut ledger,
+            &decision,
+            action,
+            preview_only,
+        )?;
+        Self::set_preview_decision_in_ledger(
+            &mut ledger,
+            &decision.decision_request_id,
+            preview_only,
+        );
+        ledger
+            .decisions
+            .insert(decision.decision_request_id.clone(), decision);
+        self.save_delegation_ledger(&ledger)
+    }
+
+    pub(crate) fn bind_agent_causal_decision_preview(
+        &mut self,
+        request_id: &str,
+        agent_id: &str,
+        action: &Action,
+        context: AgentDecisionCausalContextV1,
+    ) -> Result<(), WorldError> {
+        *self.persistence_dir.borrow_mut() = None;
+        self.bind_agent_causal_decision_inner(request_id, agent_id, action, context, true)
+    }
+
+    pub(in crate::world::agent_delegation) fn is_preview_decision_in_ledger(
+        ledger: &Ledger,
+        request_id: &str,
+    ) -> bool {
+        matches!(
+            ledger
+                .controls
+                .get(&preview_row_key(request_id))
+                .and_then(super::super::controls::ControlLedgerEntry::as_standing_policy),
+            Some(StandingPolicyLedgerRecord::StandingPolicyPreviewDecisionV1 { request_id: saved })
+                if saved == request_id
+        )
+    }
+
+    pub(in crate::world::agent_delegation) fn set_preview_decision_in_ledger(
+        ledger: &mut Ledger,
+        request_id: &str,
+        preview_only: bool,
+    ) {
+        let key = preview_row_key(request_id);
+        if preview_only {
+            let rec = StandingPolicyLedgerRecord::StandingPolicyPreviewDecisionV1 {
+                request_id: request_id.to_string(),
+            };
+            ledger.controls.insert(
+                key,
+                super::super::controls::ControlLedgerEntry::StandingPolicy(Box::new(rec)),
+            );
+        } else {
+            ledger.controls.remove(&key);
+        }
+    }
+
+    pub(in crate::world::agent_delegation) fn load_committable_ledger_for_finish(
+        &self,
+        next: &Value,
+        request_id: &str,
+    ) -> Result<Ledger, WorldError> {
+        let ledger: Ledger = match next.get("agent_delegation") {
+            Some(value) if !value.is_null() => serde_json::from_value(value.clone())?,
+            _ => self.delegation_ledger()?,
+        };
+        if Self::is_preview_decision_in_ledger(&ledger, request_id) {
+            return Err(denied("preview_decision_not_committable"));
+        }
+        Ok(ledger)
+    }
+
+    fn resolve_industrial_start_root(
+        &self,
+        action: &Action,
+    ) -> Option<(&str, &str, u32, bool, bool)> {
+        let Action::WorldRule {
+            actor_id,
+            request_id,
+            command,
+        } = action
+        else {
+            return None;
+        };
+        let WorldRuleCommandV1::IndustrialWork { command: ind } = command else {
+            return None;
+        };
+        let IndustrialWorkCommandV1::StartRoot { root_ref, .. } = ind.as_ref() else {
+            return None;
+        };
+        let rules = self.state.world_rules.as_ref()?;
+        let replay = rules.has_exact_request(actor_id, request_id, command);
+        let root = rules
+            .industrial_work
+            .roots
+            .get(&root_ref.id)
+            .filter(|r| r.root_ref == *root_ref)?;
+        let escrow_ok = crate::builtin_or_progression_recipe_plan(&root.pinned_recipe_id, 1).is_some_and(|mp| {
+            let eff = crate::state::apply_domain_event_industry_helpers::recipe_consume_with_maintenance(&self.state, &mp.consume, &mp.produce);
+            eff.iter().all(|s| root.slots.get(&s.kind).is_some_and(|sl| !sl.consumed && !sl.parents.is_empty() && i64::try_from(sl.quantity).is_ok_and(|q| q >= s.amount)))
+        });
+        Some((
+            &root.factory_id,
+            &root.pinned_recipe_id,
+            root.accepted_batches,
+            replay,
+            escrow_ok,
+        ))
+    }
+
     pub(super) fn load_standing_policy_in_ledger(
         &self,
         ledger: &Ledger,
@@ -41,17 +197,17 @@ impl World {
     ) -> Option<StandingPolicyV1> {
         let owner = self.current_agent_owner(agent_id)?;
         let world_id = self.effective_standing_policy_world_id();
-        let canonical_key =
-            StandingPolicyKeyV1::new(&world_id, &owner.player_id, agent_id, policy_id)
-                .canonical_storage_key()
-                .ok()?;
-        ledger
+        let key = StandingPolicyKeyV1::new(&world_id, &owner.player_id, agent_id, policy_id)
+            .canonical_storage_key()
+            .ok()?;
+        match ledger
             .controls
-            .get(&state_row_key(&canonical_key))
-            .and_then(|entry| match entry.as_standing_policy()? {
-                StandingPolicyLedgerRecord::StandingPolicyV1 { policy } => Some((**policy).clone()),
-                _ => None,
-            })
+            .get(&state_row_key(&key))?
+            .as_standing_policy()?
+        {
+            StandingPolicyLedgerRecord::StandingPolicyV1 { policy } => Some((**policy).clone()),
+            _ => None,
+        }
     }
 
     pub(in crate::world::agent_delegation) fn resolve_effective_policy_id_for_action(
@@ -75,17 +231,19 @@ impl World {
         let recipe_id = match action {
             Action::ScheduleRecipe { recipe_id, .. }
             | Action::ScheduleEssentialRecipe { recipe_id, .. } => Some(recipe_id.as_str()),
-            _ => None,
+            _ => self
+                .resolve_industrial_start_root(action)
+                .map(|(_, rid, _, _, _)| rid),
         };
         let world_id = self.effective_standing_policy_world_id();
         let candidates: Vec<_> = self
             .standing_policies_in_ledger_for_agent(ledger, &world_id, &owner.player_id, agent_id)
             .into_iter()
-            .filter(|policy| {
+            .filter(|p| {
                 !matches!(
-                    policy.status,
+                    p.status,
                     oasis7_world_state::standing_policy::StandingPolicyStatusV1::Revoked
-                ) && policy
+                ) && p
                     .target_scope
                     .admits_action(action_kind, &action_object_id, recipe_id)
             })
@@ -101,8 +259,9 @@ impl World {
         ledger: &Ledger,
         decision: &AgentDelegationDecisionV1,
         action: &Action,
+        expected_planned_delta: Option<u64>,
     ) -> Result<bool, WorldError> {
-        let Some(policy_id) = self.resolve_effective_policy_id_for_action(
+        let Some(pid) = self.resolve_effective_policy_id_for_action(
             ledger,
             &decision.agent_id,
             action,
@@ -111,17 +270,16 @@ impl World {
         else {
             return Ok(true);
         };
-        let Some(policy) =
-            self.load_standing_policy_in_ledger(ledger, &decision.agent_id, &policy_id)
-        else {
+        let Some(p) = self.load_standing_policy_in_ledger(ledger, &decision.agent_id, &pid) else {
             return Ok(false);
         };
-        Ok(policy.status.is_active()
-            && decision.context.policy_id.as_deref() == Some(policy_id.as_str())
-            && policy.last_submitted_request.as_ref().is_some_and(|req| {
-                req.request_id == decision.decision_request_id
+        Ok(p.status.is_active()
+            && decision.context.policy_id.as_deref() == Some(pid.as_str())
+            && p.last_submitted_request.as_ref().is_some_and(|r| {
+                r.request_id == decision.decision_request_id
+                    && expected_planned_delta.is_none_or(|exp| r.planned_delta == exp)
                     && matches!(
-                        req.disposition,
+                        r.disposition,
                         StandingPolicyRequestDispositionV1::Pending
                             | StandingPolicyRequestDispositionV1::Applied { .. }
                     )
@@ -133,8 +291,6 @@ impl World {
         policy: &StandingPolicyV1,
         action: &Action,
     ) -> Result<DerivedActionMetrics, WorldError> {
-        let (action_kind, action_object_id) =
-            action_scope(action).ok_or_else(|| policy_denied("action_unsupported"))?;
         let target_mat = policy.stop_condition.target_material_kind.as_deref();
         let count_cycles = policy.stop_condition.kind == StandingPolicyStopKindV1::CompletedCycles;
         match action {
@@ -143,30 +299,16 @@ impl World {
                 recipe_id,
                 plan,
                 ..
-            } => self.derive_recipe_metrics(
-                (action_kind, action_object_id),
-                factory_id,
-                recipe_id,
-                plan,
-                target_mat,
-                count_cycles,
-            ),
+            } => self.derive_recipe_metrics(factory_id, recipe_id, plan, target_mat, count_cycles),
             Action::ScheduleEssentialRecipe {
                 factory_id,
                 recipe_id,
                 batches,
                 ..
             } => {
-                let plan = crate::builtin_recipe_plan(recipe_id, *batches)
+                let plan = crate::builtin_or_progression_recipe_plan(recipe_id, *batches)
                     .ok_or_else(|| policy_denied("recipe_plan_unavailable"))?;
-                self.derive_recipe_metrics(
-                    (action_kind, action_object_id),
-                    factory_id,
-                    recipe_id,
-                    &plan,
-                    target_mat,
-                    count_cycles,
-                )
+                self.derive_recipe_metrics(factory_id, recipe_id, &plan, target_mat, count_cycles)
             }
             Action::TransferMaterial {
                 requester_agent_id,
@@ -180,7 +322,7 @@ impl World {
                 route_ids,
                 auto_reroute,
             } => {
-                let quote = self
+                let q = self
                     .logistics_transfer_quote_with_route_id(
                         requester_agent_id,
                         from_ledger,
@@ -197,52 +339,77 @@ impl World {
                 let planned_delta = if count_cycles {
                     1
                 } else if target_mat.is_none_or(|expected| expected == kind) {
-                    u64::try_from(quote.expected_received_amount.max(0)).unwrap_or(0)
+                    u64::try_from(q.expected_received_amount.max(0)).unwrap_or(0)
                 } else {
                     0
                 };
                 Ok(DerivedActionMetrics {
-                    action_kind,
-                    action_object_id,
                     recipe_id: None,
                     batches: 1,
                     planned_delta,
                     min_quantum_delta: 1,
-                    input_sufficient_for_min_batch: quote.source_amount_before >= 1,
-                    transit_loss_bps: u32::try_from(quote.loss_bps.clamp(0, 10_000)).unwrap_or(0),
+                    input_sufficient_for_min_batch: q.source_amount_before >= 1,
+                    transit_loss_bps: u32::try_from(q.loss_bps.clamp(0, 10_000)).unwrap_or(0),
                     durability_ppm: 1_000_000,
                 })
             }
-            _ => Ok(DerivedActionMetrics {
-                action_kind,
-                action_object_id,
-                recipe_id: None,
-                batches: 1,
-                planned_delta: 1,
-                min_quantum_delta: 1,
-                input_sufficient_for_min_batch: true,
-                transit_loss_bps: 0,
-                durability_ppm: 1_000_000,
-            }),
+            Action::WorldRule {
+                actor_id,
+                request_id,
+                command,
+            } => {
+                if let WorldRuleCommandV1::IndustrialWork { command: ind } = command
+                    && matches!(ind.as_ref(), IndustrialWorkCommandV1::StartRoot { .. })
+                {
+                    let (fid, rid, batches, replay, escrow_ok) = self
+                        .resolve_industrial_start_root(action)
+                        .ok_or_else(|| policy_denied("industrial_root_unavailable"))?;
+                    let plan = crate::builtin_or_progression_recipe_plan(rid, batches)
+                        .ok_or_else(|| policy_denied("recipe_plan_unavailable"))?;
+                    let mut m =
+                        self.derive_recipe_metrics(fid, rid, &plan, target_mat, count_cycles)?;
+                    m.input_sufficient_for_min_batch =
+                        m.input_sufficient_for_min_batch || replay || escrow_ok;
+                    if replay {
+                        m.planned_delta = 0;
+                    }
+                    return Ok(m);
+                }
+                if !count_cycles {
+                    return Err(policy_denied("cumulative_output_metrics_unsupported"));
+                }
+                let replay = self
+                    .state
+                    .world_rules
+                    .as_ref()
+                    .is_some_and(|r| r.has_exact_request(actor_id, request_id, command));
+                Ok(DerivedActionMetrics::single(u64::from(!replay)))
+            }
+            _ if count_cycles => Ok(DerivedActionMetrics::single(1)),
+            _ => Err(policy_denied("cumulative_output_metrics_unsupported")),
         }
     }
 
     fn derive_recipe_metrics(
         &self,
-        (action_kind, action_object_id): (&'static str, String),
         factory_id: &str,
         recipe_id: &str,
         plan: &oasis7_wasm_abi::RecipeExecutionPlan,
         target_mat: Option<&str>,
         count_cycles: bool,
     ) -> Result<DerivedActionMetrics, WorldError> {
-        let min_plan = crate::builtin_recipe_plan(recipe_id, 1)
+        let min_plan = crate::builtin_or_progression_recipe_plan(recipe_id, 1)
             .ok_or_else(|| policy_denied("recipe_plan_unavailable"))?;
-        let input_sufficient = self.state.factories.get(factory_id).is_some_and(|factory| {
-            min_plan.consume.iter().all(|stack| {
-                ledger_material_amount(&self.state, &factory.input_ledger, &stack.kind)
-                    >= stack.amount
-            })
+        let min_consume =
+            crate::state::apply_domain_event_industry_helpers::recipe_consume_with_maintenance(
+                &self.state,
+                &min_plan.consume,
+                &min_plan.produce,
+            );
+        let input_sufficient = self.state.factories.get(factory_id).is_some_and(|f| {
+            min_consume
+                .iter()
+                .all(|s| ledger_material_amount(&self.state, &f.input_ledger, &s.kind) >= s.amount)
         });
         let durability_ppm = self
             .state
@@ -252,23 +419,14 @@ impl World {
             .unwrap_or(1_000_000);
         let raw_planned = recipe_output_units(&plan.produce, target_mat);
         let raw_min = recipe_output_units(&min_plan.produce, target_mat);
-        let planned_delta = if count_cycles {
-            1
+        let (planned_delta, min_quantum_delta) = if count_cycles {
+            (1, 1)
         } else if target_mat.is_some() {
-            raw_planned
+            (raw_planned, raw_min)
         } else {
-            raw_planned.max(1)
-        };
-        let min_quantum_delta = if count_cycles {
-            1
-        } else if target_mat.is_some() {
-            raw_min
-        } else {
-            raw_min.max(1)
+            (raw_planned.max(1), raw_min.max(1))
         };
         Ok(DerivedActionMetrics {
-            action_kind,
-            action_object_id,
             recipe_id: Some(recipe_id.to_string()),
             batches: plan.accepted_batches,
             planned_delta,
@@ -295,15 +453,15 @@ impl World {
         else {
             return Ok(None);
         };
+        let (action_kind, action_object_id) =
+            action_scope(action).ok_or_else(|| policy_denied("action_unsupported"))?;
         let owner = self
             .current_agent_owner(&decision.agent_id)
             .ok_or_else(|| policy_denied("owner_source_unavailable"))?;
         let world_id = self.effective_standing_policy_world_id();
-        let Some(mut policy) =
-            self.load_standing_policy_in_ledger(ledger, &decision.agent_id, &policy_id)
-        else {
-            return Err(policy_denied("standing_policy_not_found"));
-        };
+        let mut policy = self
+            .load_standing_policy_in_ledger(ledger, &decision.agent_id, &policy_id)
+            .ok_or_else(|| policy_denied("standing_policy_not_found"))?;
         if allow_same_pending_request
             && let Some(last_req) = &policy.last_submitted_request
             && last_req.request_id == decision.decision_request_id
@@ -331,13 +489,12 @@ impl World {
         } else {
             self.native_delegation_quote(action).unwrap_or(0)
         };
-        let electricity_raw = self
+        let elec = self
             .state
             .agents
             .get(&decision.agent_id)
-            .map(|cell| cell.state.resources.get(ResourceKind::Electricity))
+            .map(|c| c.state.resources.get(ResourceKind::Electricity))
             .unwrap_or(0);
-        let electricity_before = u64::try_from(electricity_raw.max(0)).unwrap_or(0);
         let metrics = self.derive_action_metrics_for_policy(&policy, action)?;
         let input = StandingPolicyAdmissionInputV1 {
             current_world_id: &world_id,
@@ -348,8 +505,8 @@ impl World {
             blocking_cut_seq: self.next_event_id,
             request_id: &decision.decision_request_id,
             request_digest: &decision.action_digest,
-            action_kind: metrics.action_kind,
-            action_object_id: &metrics.action_object_id,
+            action_kind,
+            action_object_id: &action_object_id,
             recipe_id: metrics.recipe_id.as_deref(),
             grant,
             grant_spent_units,
@@ -357,7 +514,7 @@ impl World {
             planned_delta: metrics.planned_delta,
             min_quantum_delta: metrics.min_quantum_delta,
             input_sufficient_for_min_batch: metrics.input_sufficient_for_min_batch,
-            electricity_before,
+            electricity_before: u64::try_from(elec.max(0)).unwrap_or(0),
             electricity_cost: quoted_grant_units,
             batches: metrics.batches,
             transit_loss_bps: metrics.transit_loss_bps,
@@ -370,36 +527,41 @@ impl World {
     }
 
     fn format_standing_policy_rejection(rejection: &StandingPolicyRejectionV1) -> WorldError {
-        match rejection {
+        let msg = match rejection {
             StandingPolicyRejectionV1::PolicyNotActive { status } => {
-                policy_denied(format!("policy_not_active:{status}"))
+                format!("policy_not_active:{status}")
             }
             StandingPolicyRejectionV1::AuthorityMismatch { reason } => {
-                policy_denied(format!("authority_mismatch:{reason}"))
+                format!("authority_mismatch:{reason}")
             }
             StandingPolicyRejectionV1::OutOfTargetScope { detail } => {
-                policy_denied(format!("out_of_target_scope:{detail}"))
+                format!("out_of_target_scope:{detail}")
             }
             StandingPolicyRejectionV1::ExceedsRemainingStopCap {
                 remaining_cap,
                 planned_delta,
                 min_quantum_delta,
-            } => policy_denied(format!(
-                "exceeds_remaining_stop_cap:remaining={remaining_cap}:planned={planned_delta}:min_quantum={min_quantum_delta}"
-            )),
+            } => {
+                format!(
+                    "exceeds_remaining_stop_cap:remaining={remaining_cap}:planned={planned_delta}:min_quantum={min_quantum_delta}"
+                )
+            }
             StandingPolicyRejectionV1::TransitionedToCompleted {
                 committed_progress,
                 stop_cap,
-            } => policy_denied(format!(
-                "completed:committed={committed_progress}:cap={stop_cap}"
-            )),
-            StandingPolicyRejectionV1::Escalated { record } => policy_denied(format!(
-                "escalated:{}:observed={}:threshold={}",
-                record.trigger_kind.as_str(),
-                record.observed_value,
-                record.threshold_value
-            )),
-        }
+            } => {
+                format!("completed:committed={committed_progress}:cap={stop_cap}")
+            }
+            StandingPolicyRejectionV1::Escalated { record } => {
+                format!(
+                    "escalated:{}:observed={}:threshold={}",
+                    record.trigger_kind.as_str(),
+                    record.observed_value,
+                    record.threshold_value
+                )
+            }
+        };
+        policy_denied(msg)
     }
 
     pub(in crate::world::agent_delegation) fn enforce_standing_policy_on_decision_bind(
@@ -415,13 +577,10 @@ impl World {
             return Ok(());
         };
         match outcome {
-            StandingPolicyAdmissionOutcomeV1::Admitted { updated_policy } => {
-                if is_preview {
-                    Ok(())
-                } else {
-                    Self::insert_policy_and_event_in_ledger(ledger, *updated_policy, None)
-                }
+            StandingPolicyAdmissionOutcomeV1::Admitted { updated_policy } if !is_preview => {
+                Self::insert_policy_and_event_in_ledger(ledger, *updated_policy, None)
             }
+            StandingPolicyAdmissionOutcomeV1::Admitted { .. } => Ok(()),
             StandingPolicyAdmissionOutcomeV1::BlockedZeroDebit {
                 updated_policy,
                 lifecycle_event,
@@ -503,16 +662,19 @@ impl World {
         };
         match outcome {
             StandingPolicyAdmissionOutcomeV1::Admitted { updated_policy } => {
-                if !ledger.preview_decisions.contains(request_id)
+                let exp_delta = updated_policy
+                    .last_submitted_request
+                    .as_ref()
+                    .map(|r| r.planned_delta);
+                if !Self::is_preview_decision_in_ledger(&ledger, request_id)
                     && !self.standing_policy_decision_already_reserved_or_applied(
-                        &ledger, &decision, action,
+                        &ledger, &decision, action, exp_delta,
                     )?
                 {
                     decision.context.policy_id = Some(policy_id);
                     ledger.decisions.insert(request_id.to_string(), decision);
                     Self::insert_policy_and_event_in_ledger(&mut ledger, *updated_policy, None)?;
-                    self.cognition["agent_delegation"] =
-                        serde_json::to_value(&ledger).map_err(WorldError::from)?;
+                    self.save_delegation_ledger(&ledger)?;
                 }
                 Ok(())
             }
@@ -528,14 +690,9 @@ impl World {
         decision: &AgentDelegationDecisionV1,
         action: &Action,
     ) -> Result<(), WorldError> {
-        let Some((_, outcome)) =
-            self.evaluate_policy_for_decision_in_ledger(ledger, decision, action, true)?
-        else {
-            return Ok(());
-        };
-        match outcome {
-            StandingPolicyAdmissionOutcomeV1::Admitted { .. } => Ok(()),
-            StandingPolicyAdmissionOutcomeV1::BlockedZeroDebit { rejection, .. } => {
+        match self.evaluate_policy_for_decision_in_ledger(ledger, decision, action, true)? {
+            None | Some((_, StandingPolicyAdmissionOutcomeV1::Admitted { .. })) => Ok(()),
+            Some((_, StandingPolicyAdmissionOutcomeV1::BlockedZeroDebit { rejection, .. })) => {
                 Err(Self::format_standing_policy_rejection(&rejection))
             }
         }
@@ -594,20 +751,12 @@ impl World {
         {
             return Ok(());
         }
-        let has_active_marker = self
-            .cognition
-            .get("commit_records")
-            .and_then(Value::as_array)
-            .is_some_and(|records| {
-                records.iter().any(|r| {
-                    r.get("decision_request_id").and_then(Value::as_str) == Some(request_id)
-                        && matches!(
-                            r.get("status").and_then(Value::as_str),
-                            Some("prepared" | "committed")
-                        )
-                })
-            });
-        if has_active_marker {
+        if self
+            .find_commit_record_for_request(request_id)
+            .and_then(|r| r.get("status"))
+            .and_then(Value::as_str)
+            .is_some_and(|s| matches!(s, "prepared" | "committed"))
+        {
             return Ok(());
         }
         let mut ledger = self.delegation_ledger()?;
@@ -634,8 +783,7 @@ impl World {
             format!("cognition_commit_aborted:{reason}"),
             false,
         )? {
-            self.cognition["agent_delegation"] =
-                serde_json::to_value(&ledger).map_err(WorldError::from)?;
+            self.save_delegation_ledger(&ledger)?;
         }
         Ok(())
     }
@@ -655,14 +803,14 @@ impl World {
         else {
             return Ok(());
         };
-        let Ok(authoritative_quote) = self.native_delegation_quote(action) else {
+        let Ok(quote) = self.native_delegation_quote(action) else {
             return Ok(());
         };
-        if decision.grant_id.is_some() && decision.quoted_units != authoritative_quote {
+        if decision.grant_id.is_some() && decision.quoted_units != quote {
             return Ok(());
         }
         let mut probe = decision.clone();
-        probe.quoted_units = authoritative_quote;
+        probe.quoted_units = quote;
         probe.context.policy_id = Some(policy_id);
         self.persist_blocked_probe_in_ledger(&mut ledger, &probe, action)
     }
@@ -705,14 +853,7 @@ impl World {
             return Ok(());
         };
         let action_opt = self
-            .cognition
-            .get("commit_records")
-            .and_then(Value::as_array)
-            .and_then(|records| {
-                records.iter().find(|r| {
-                    r.get("decision_request_id").and_then(Value::as_str) == Some(request_id)
-                })
-            })
+            .find_commit_record_for_request(request_id)
             .and_then(|r| r.get("commit_id"))
             .and_then(Value::as_str)
             .and_then(|cid| self.cognition.get("staged_actions")?.get(cid))
@@ -782,58 +923,54 @@ impl World {
             .map(|e| e.id)
             .max()
             .unwrap_or(self.next_event_id);
-        let settled_delta = if applied {
-            if current.stop_condition.kind == StandingPolicyStopKindV1::CompletedCycles {
-                1
-            } else {
-                let mut actual_units = 0_u64;
-                let mut saw_tracked_event = false;
-                let target_mat = current.stop_condition.target_material_kind.as_deref();
-                for ev in events {
-                    if let WorldEventBody::Domain(domain) = &ev.body {
-                        match domain {
-                            DomainEvent::RecipeStarted { produce, .. } => {
-                                saw_tracked_event = true;
-                                actual_units = actual_units
-                                    .saturating_add(recipe_output_units(produce, target_mat));
-                            }
-                            DomainEvent::MaterialTransferred { kind, amount, .. } => {
-                                saw_tracked_event = true;
-                                if target_mat.is_none_or(|expected| expected == kind) && *amount > 0
-                                {
-                                    actual_units = actual_units
-                                        .saturating_add(u64::try_from(*amount).unwrap_or(0));
-                                }
-                            }
-                            DomainEvent::MaterialTransitStarted {
-                                kind,
-                                amount,
-                                loss_bps,
-                                ..
-                            } => {
-                                saw_tracked_event = true;
-                                if target_mat.is_none_or(|expected| expected == kind) && *amount > 0
-                                {
-                                    let loss = (i128::from(*amount)
-                                        * i128::from((*loss_bps).clamp(0, 10_000)))
-                                        / 10_000;
-                                    let net = u64::try_from((i128::from(*amount) - loss).max(0))
-                                        .unwrap_or(0);
-                                    actual_units = actual_units.saturating_add(net);
-                                }
-                            }
-                            _ => {}
+        let settled_delta = if !applied {
+            0
+        } else if current.stop_condition.kind == StandingPolicyStopKindV1::CompletedCycles {
+            last_req.planned_delta.min(1)
+        } else {
+            let mut actual_units = 0_u64;
+            let mut saw_tracked = false;
+            let target_mat = current.stop_condition.target_material_kind.as_deref();
+            for ev in events {
+                if let WorldEventBody::Domain(domain) = &ev.body {
+                    match domain {
+                        DomainEvent::RecipeStarted { produce, .. } => {
+                            saw_tracked = true;
+                            actual_units = actual_units
+                                .saturating_add(recipe_output_units(produce, target_mat));
                         }
+                        DomainEvent::MaterialTransferred { kind, amount, .. } => {
+                            saw_tracked = true;
+                            if target_mat.is_none_or(|e| e == kind) && *amount > 0 {
+                                actual_units = actual_units
+                                    .saturating_add(u64::try_from(*amount).unwrap_or(0));
+                            }
+                        }
+                        DomainEvent::MaterialTransitStarted {
+                            kind,
+                            amount,
+                            distance_km,
+                            loss_bps,
+                            ..
+                        } => {
+                            saw_tracked = true;
+                            if target_mat.is_none_or(|e| e == kind) && *amount > 0 {
+                                let loss =
+                                    material_transit_loss_amount(*amount, *distance_km, *loss_bps);
+                                let net =
+                                    u64::try_from(amount.saturating_sub(loss).max(0)).unwrap_or(0);
+                                actual_units = actual_units.saturating_add(net);
+                            }
+                        }
+                        _ => {}
                     }
                 }
-                if saw_tracked_event {
-                    actual_units
-                } else {
-                    last_req.planned_delta
-                }
             }
-        } else {
-            0
+            if saw_tracked {
+                actual_units
+            } else {
+                last_req.planned_delta
+            }
         };
         let settlement = if applied {
             StandingPolicySettlementOutcomeV1::Applied {

@@ -12,28 +12,18 @@ use oasis7_world_state::standing_policy::{
     StandingPolicyStopKindV1, StandingPolicyTargetScopeV1,
 };
 
-struct TestStandingPolicyHost {
-    player_id: String,
-    public_key: String,
-    agent_id: String,
-    world_id: String,
-}
-
-impl OwnerControlHostAuthority for TestStandingPolicyHost {
+struct TestHost(String);
+impl OwnerControlHostAuthority for TestHost {
     fn validate_registered_owner(
         &self,
-        player_id: &str,
-        public_key: &str,
-        agent_id: &str,
-        world_id: &str,
-        reorg_epoch: u64,
+        pid: &str,
+        pk: &str,
+        aid: &str,
+        wid: &str,
+        epoch: u64,
     ) -> Result<(), String> {
-        if player_id == self.player_id
-            && public_key == self.public_key
-            && agent_id == self.agent_id
-            && world_id == self.world_id
-            && reorg_epoch == 0
-        {
+        let exp_wid = super::super::agent_cognition_runtime_hardening::WORLD_ID;
+        if (pid, pk, aid, wid, epoch) == ("player", self.0.as_str(), AGENT_ID, exp_wid, 0) {
             Ok(())
         } else {
             Err("host_registration_mismatch".into())
@@ -109,56 +99,45 @@ fn create_iron_policy_cmd(
     }
 }
 
-fn apply_pause(
-    world: &mut World,
-    key: &SigningKey,
-    host: &TestStandingPolicyHost,
-    req_id: &str,
-    nonce: u64,
-    policy_id: &str,
-) {
-    let rev = current_policy(&world).revision;
-    let req = sign_standing_policy_request(
-        key,
-        req_id,
-        nonce,
-        StandingPolicyControlOperationV1::PauseStandingPolicy {
-            policy_id: policy_id.into(),
-            expected_policy_revision: rev,
-        },
-    );
-    world
-        .apply_signed_standing_policy_control(&req, host)
-        .unwrap();
+struct OwnerCtx {
+    key: SigningKey,
+    host: TestHost,
 }
 
-fn apply_resume(
-    world: &mut World,
-    key: &SigningKey,
-    host: &TestStandingPolicyHost,
-    req_id: &str,
-    nonce: u64,
-    policy_id: &str,
-    updated_guardrails: Option<PolicyHardGuardrails>,
-    ack: bool,
-) {
-    let rev = current_policy(&world).revision;
-    let req = sign_standing_policy_request(
-        key,
-        req_id,
-        nonce,
-        StandingPolicyControlOperationV1::ResumeStandingPolicy {
+impl OwnerCtx {
+    fn pause(&self, world: &mut World, nonce: u64, policy_id: &str) {
+        let rev = current_policy(world).revision;
+        let op = StandingPolicyControlOperationV1::PauseStandingPolicy {
             policy_id: policy_id.into(),
             expected_policy_revision: rev,
-            updated_guardrails,
+        };
+        let req = sign_standing_policy_request(&self.key, &format!("sp-p-{nonce}"), nonce, op);
+        world
+            .apply_signed_standing_policy_control(&req, &self.host)
+            .unwrap();
+    }
+    fn resume(
+        &self,
+        world: &mut World,
+        nonce: u64,
+        policy_id: &str,
+        g: Option<PolicyHardGuardrails>,
+        ack: bool,
+    ) {
+        let rev = current_policy(world).revision;
+        let op = StandingPolicyControlOperationV1::ResumeStandingPolicy {
+            policy_id: policy_id.into(),
+            expected_policy_revision: rev,
+            updated_guardrails: g,
             updated_bound_grant_id: None,
             expected_grant_revision: None,
             blocker_cleared_ack: ack,
-        },
-    );
-    world
-        .apply_signed_standing_policy_control(&req, host)
-        .unwrap();
+        };
+        let req = sign_standing_policy_request(&self.key, &format!("sp-r-{nonce}"), nonce, op);
+        world
+            .apply_signed_standing_policy_control(&req, &self.host)
+            .unwrap();
+    }
 }
 
 fn install_smelt_grant(world: &mut World, limit_units: u64) {
@@ -213,17 +192,9 @@ fn batch1_power() -> u64 {
     .unwrap()
 }
 
-fn current_policy(world: &World) -> oasis7_world_state::standing_policy::StandingPolicyV1 {
-    world.agent_standing_policies(AGENT_ID).unwrap().remove(0)
+fn current_policy(w: &World) -> oasis7_world_state::standing_policy::StandingPolicyV1 {
+    w.agent_standing_policies(AGENT_ID).unwrap().remove(0)
 }
-
-fn agent_electricity(world: &World) -> i64 {
-    world.state().agents[AGENT_ID]
-        .state
-        .resources
-        .get(ResourceKind::Electricity)
-}
-
 fn bind_default(world: &mut World, req_id: &str, action: &Action) -> Result<(), WorldError> {
     world.bind_agent_causal_decision(req_id, AGENT_ID, action, Default::default())
 }
@@ -254,7 +225,7 @@ fn setup_standing_policy_world(
     grant_limit: u64,
     stop_cap: u64,
     guardrails: PolicyHardGuardrails,
-) -> (World, SigningKey, TestStandingPolicyHost) {
+) -> (World, OwnerCtx) {
     let mut world = recipe_fixture();
     let input = world.state().factories["factory"].input_ledger.clone();
     world
@@ -267,35 +238,30 @@ fn setup_standing_policy_world(
         .set_agent_resource_balance(AGENT_ID, ResourceKind::Electricity, electricity)
         .unwrap();
     install_smelt_grant(&mut world, grant_limit);
-    let signing_key = SigningKey::from_bytes(&[7_u8; 32]);
-    let public_key = hex::encode(signing_key.verifying_key().to_bytes());
-    let host = TestStandingPolicyHost {
-        player_id: "player".into(),
-        public_key,
-        agent_id: AGENT_ID.into(),
-        world_id: super::super::agent_cognition_runtime_hardening::WORLD_ID.into(),
-    };
+    let key = SigningKey::from_bytes(&[7_u8; 32]);
+    let host = TestHost(hex::encode(key.verifying_key().to_bytes()));
+    let ctx = OwnerCtx { key, host };
     let create_req = sign_standing_policy_request(
-        &signing_key,
+        &ctx.key,
         "sp-create-1",
         1,
         create_iron_policy_cmd("policy-iron", stop_cap, guardrails),
     );
     assert_eq!(
         world
-            .apply_signed_standing_policy_control(&create_req, &host)
+            .apply_signed_standing_policy_control(&create_req, &ctx.host)
             .unwrap()
             .disposition,
         StandingPolicyControlDispositionV1::Applied
     );
     assert_eq!(
         world
-            .apply_signed_standing_policy_control(&create_req, &host)
+            .apply_signed_standing_policy_control(&create_req, &ctx.host)
             .unwrap()
             .disposition,
         StandingPolicyControlDispositionV1::ExactReplay
     );
-    (world, signing_key, host)
+    (world, ctx)
 }
 
 #[test]
@@ -303,7 +269,7 @@ fn standing_policy_continuous_runs_and_electricity_floor_escalates_zero_debit() 
     let batch1_cost = batch1_power();
     let initial_elec = (batch1_cost * 2 + 2) as i64;
     let floor = batch1_cost + 1;
-    let (mut world, signing_key, host) =
+    let (mut world, ctx) =
         setup_standing_policy_world(initial_elec, 100, 10, guardrails(floor, 2, 200_000));
     let marker1 = prepare_recipe(&mut world, "sp-run-1", 1, batch1_cost);
     world.finalize_cognition_commit(&marker1.commit_id).unwrap();
@@ -317,23 +283,29 @@ fn standing_policy_continuous_runs_and_electricity_floor_escalates_zero_debit() 
     assert_eq!(policies[0].in_flight_reserved_progress, 0);
     let spent_after_1 = world.agent_delegation_authorizations(AGENT_ID).unwrap()[0].spent_units;
     assert_eq!(spent_after_1, batch1_cost);
-    let elec_after_1 = agent_electricity(&world);
+    let elec_after_1 = world.state().agents[AGENT_ID]
+        .state
+        .resources
+        .get(ResourceKind::Electricity);
     let err = bind_default(&mut world, "request.sp-run-2", &recipe_batches(1)).unwrap_err();
     assert!(format!("{err:?}").contains("electricity_floor_breached"));
     assert_eq!(
         world.agent_delegation_authorizations(AGENT_ID).unwrap()[0].spent_units,
         spent_after_1
     );
-    assert_eq!(agent_electricity(&world), elec_after_1);
+    assert_eq!(
+        world.state().agents[AGENT_ID]
+            .state
+            .resources
+            .get(ResourceKind::Electricity),
+        elec_after_1
+    );
     assert_escalated(
         &world,
         StandingPolicyEscalationTriggerKindV1::ElectricityFloorBreached,
     );
-    apply_resume(
+    ctx.resume(
         &mut world,
-        &signing_key,
-        &host,
-        "sp-resume-1",
         2,
         "policy-iron",
         Some(guardrails(0, 2, 200_000)),
@@ -346,11 +318,11 @@ fn standing_policy_continuous_runs_and_electricity_floor_escalates_zero_debit() 
 }
 
 #[test]
-fn standing_policy_durability_grant_revocation_stop_cap_and_unknown_reconcile() {
+fn standing_policy_durability_stop_cap_and_reconcile() {
     let batch1_plan = builtin_recipe_plan("recipe.smelter.iron_ingot", 1).unwrap();
     let batch1_cost = u64::try_from(batch1_plan.power_required).unwrap();
     let batch1_out = u64::try_from(batch1_plan.produce[0].amount).unwrap();
-    let (mut world, signing_key, host) =
+    let (mut world, ctx) =
         setup_standing_policy_world(200, 200, batch1_out, guardrails(5, 3, 500_000));
     let overshoot_err =
         bind_default(&mut world, "request.overshoot", &recipe_batches(2)).unwrap_err();
@@ -364,7 +336,7 @@ fn standing_policy_durability_grant_revocation_stop_cap_and_unknown_reconcile() 
         bind_default(&mut world, "request.new-while-unknown", &recipe_batches(1)).unwrap_err();
     assert!(format!("{blocked_new:?}").contains("policy_not_active:escalated"));
     let reconcile_req = sign_standing_policy_request(
-        &signing_key,
+        &ctx.key,
         "sp-reconcile-1",
         2,
         StandingPolicyControlOperationV1::ReconcileOriginalRequest {
@@ -373,7 +345,7 @@ fn standing_policy_durability_grant_revocation_stop_cap_and_unknown_reconcile() 
         },
     );
     let rec_res = world
-        .apply_signed_standing_policy_control(&reconcile_req, &host)
+        .apply_signed_standing_policy_control(&reconcile_req, &ctx.host)
         .unwrap();
     let StandingPolicyPersistedOutcomeV1::Reconciled { report } = rec_res.outcome else {
         panic!("expected reconciled report");
@@ -387,16 +359,7 @@ fn standing_policy_durability_grant_revocation_stop_cap_and_unknown_reconcile() 
         Some(StandingPolicyRequestDispositionV1::RejectedNoEffect { .. })
     ));
     assert_eq!(report.in_flight_reserved_progress, 0);
-    apply_resume(
-        &mut world,
-        &signing_key,
-        &host,
-        "sp-resume-after-rec",
-        3,
-        "policy-iron",
-        None,
-        true,
-    );
+    ctx.resume(&mut world, 3, "policy-iron", None, true);
     let marker = prepare_recipe(&mut world, "sp-complete-1", 1, batch1_cost);
     world.finalize_cognition_commit(&marker.commit_id).unwrap();
     let completed = &current_policy(&world);
@@ -411,13 +374,7 @@ fn standing_policy_durability_grant_revocation_stop_cap_and_unknown_reconcile() 
                 StandingPolicyLifecycleEventV1::StandingPolicyCompleted { .. }
             ))
     );
-}
-
-#[test]
-fn standing_policy_halts_on_durability_breach_grant_revocation_and_commit_time_drift() {
-    let batch1_cost = batch1_power();
-    let (mut world, signing_key, host) =
-        setup_standing_policy_world(100, 100, 20, guardrails(20, 2, 600_000));
+    let (mut world, ctx) = setup_standing_policy_world(100, 100, 20, guardrails(20, 2, 600_000));
     set_factory_durability(&mut world, 450_000);
     let paced_degraded_action = Action::ScheduleRecipe {
         requester_agent_id: AGENT_ID.into(),
@@ -445,16 +402,7 @@ fn standing_policy_halts_on_durability_breach_grant_revocation_and_commit_time_d
         0
     );
     set_factory_durability(&mut world, 1_000_000);
-    apply_resume(
-        &mut world,
-        &signing_key,
-        &host,
-        "sp-resume-dur",
-        2,
-        "policy-iron",
-        None,
-        true,
-    );
+    ctx.resume(&mut world, 2, "policy-iron", None, true);
     let marker = prepare_recipe(&mut world, "sp-commit-drift", 1, batch1_cost);
     world
         .set_agent_resource_balance(AGENT_ID, ResourceKind::Electricity, 10)
@@ -475,16 +423,7 @@ fn standing_policy_halts_on_durability_breach_grant_revocation_and_commit_time_d
     world
         .set_agent_resource_balance(AGENT_ID, ResourceKind::Electricity, 100)
         .unwrap();
-    apply_resume(
-        &mut world,
-        &signing_key,
-        &host,
-        "sp-resume-drift",
-        3,
-        "policy-iron",
-        None,
-        true,
-    );
+    ctx.resume(&mut world, 3, "policy-iron", None, true);
     let mut g_rev = world.agent_delegation_authorizations(AGENT_ID).unwrap()[0]
         .grant
         .clone();
@@ -501,12 +440,7 @@ fn standing_policy_halts_on_durability_breach_grant_revocation_and_commit_time_d
         &world,
         StandingPolicyEscalationTriggerKindV1::GrantInvalidOrRevoked,
     );
-}
-
-#[test]
-fn standing_policy_escalates_on_grant_budget_exhaustion_and_releases_on_commit_abort() {
-    let batch1_cost = batch1_power();
-    let (mut world, _signing_key, _host) =
+    let (mut world, _ctx) =
         setup_standing_policy_world(200, batch1_cost + 1, 20, guardrails(0, 2, 200_000));
     let aborted_marker = prepare_recipe(&mut world, "sp-abort-1", 1, batch1_cost);
     assert!(current_policy(&world).in_flight_reserved_progress > 0);
@@ -538,10 +472,9 @@ fn standing_policy_escalates_on_grant_budget_exhaustion_and_releases_on_commit_a
 }
 
 #[test]
-fn standing_policy_quote_non_persistence_authority_root_and_commit_retry_invariants() {
+fn standing_policy_quote_authority_root_and_retry_invariants() {
     let batch1_cost = batch1_power();
-    let (mut world, signing_key, host) =
-        setup_standing_policy_world(200, 200, 20, guardrails(0, 1, 200_000));
+    let (mut world, ctx) = setup_standing_policy_world(200, 200, 20, guardrails(0, 1, 200_000));
     let dir = std::env::temp_dir().join(format!(
         "oasis7-sp-quote-preview-{}-{}",
         std::process::id(),
@@ -577,14 +510,7 @@ fn standing_policy_quote_non_persistence_authority_root_and_commit_retry_invaria
     assert_eq!(after_stale.in_flight_reserved_progress, 0);
     assert!(after_stale.status.is_active());
     let retry_marker = prepare_recipe(&mut world, "sp-retry-after-pause", 1, batch1_cost);
-    apply_pause(
-        &mut world,
-        &signing_key,
-        &host,
-        "sp-pause-retry",
-        2,
-        "policy-iron",
-    );
+    ctx.pause(&mut world, 2, "policy-iron");
     assert_ne!(
         world.native_task_authorization_root(AGENT_ID).unwrap(),
         root_before
@@ -595,16 +521,7 @@ fn standing_policy_quote_non_persistence_authority_root_and_commit_retry_invaria
             .is_err()
     );
     assert_eq!(current_policy(&world).in_flight_reserved_progress, 0);
-    apply_resume(
-        &mut world,
-        &signing_key,
-        &host,
-        "sp-resume-retry",
-        3,
-        "policy-iron",
-        None,
-        false,
-    );
+    ctx.resume(&mut world, 3, "policy-iron", None, false);
     world
         .finalize_cognition_commit(&retry_marker.commit_id)
         .unwrap();
@@ -615,49 +532,24 @@ fn standing_policy_quote_non_persistence_authority_root_and_commit_retry_invaria
     late_world
         .set_agent_resource_balance(AGENT_ID, ResourceKind::Electricity, 100)
         .unwrap();
-    let mut allowance = grant();
-    allowance.grant_id = "grant-smelt".into();
-    allowance.object_id = "factory".into();
-    allowance.action_kinds = vec!["ScheduleRecipe".into()];
-    allowance.limit_units = 100;
-    late_world
-        .install_agent_delegation_grant(allowance)
-        .unwrap();
+    install_smelt_grant(&mut late_world, 100);
     let late_marker = prepare_recipe(&mut late_world, "sp-late-policy", 1, batch1_cost);
-    late_world
-        .apply_signed_standing_policy_control(
-            &sign_standing_policy_request(
-                &signing_key,
-                "sp-late-create",
-                10,
-                create_iron_policy_cmd("policy-late", 10, guardrails(0, 1, 200_000)),
-            ),
-            &host,
-        )
-        .unwrap();
-    apply_pause(
-        &mut late_world,
-        &signing_key,
-        &host,
-        "sp-late-pause",
-        11,
-        "policy-late",
+    let c_req = sign_standing_policy_request(
+        &ctx.key,
+        "sp-c-10",
+        10,
+        create_iron_policy_cmd("policy-late", 10, guardrails(0, 1, 200_000)),
     );
+    late_world
+        .apply_signed_standing_policy_control(&c_req, &ctx.host)
+        .unwrap();
+    ctx.pause(&mut late_world, 11, "policy-late");
     assert!(
         late_world
             .finalize_cognition_commit(&late_marker.commit_id)
             .is_err()
     );
-    apply_resume(
-        &mut late_world,
-        &signing_key,
-        &host,
-        "sp-late-resume",
-        12,
-        "policy-late",
-        None,
-        false,
-    );
+    ctx.resume(&mut late_world, 12, "policy-late", None, false);
     late_world
         .finalize_cognition_commit(&late_marker.commit_id)
         .unwrap();

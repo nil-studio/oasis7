@@ -94,8 +94,7 @@ struct Ledger {
     spent: BTreeMap<String, u64>,
     #[serde(default)]
     decisions: BTreeMap<String, AgentDelegationDecisionV1>,
-    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
-    pub(in crate::world::agent_delegation) preview_decisions: std::collections::BTreeSet<String>,
+
     #[serde(default)]
     receipts: BTreeMap<String, AgentCausalReceiptV1>,
     #[serde(default)]
@@ -171,7 +170,10 @@ impl World {
         }
     }
 
-    fn save_delegation_ledger(&mut self, ledger: &Ledger) -> Result<(), WorldError> {
+    pub(in crate::world::agent_delegation) fn save_delegation_ledger(
+        &mut self,
+        ledger: &Ledger,
+    ) -> Result<(), WorldError> {
         if self.cognition.is_null() {
             self.cognition = crate::cognition_recovery::default_cognition_persistence_projection();
         }
@@ -422,25 +424,12 @@ impl World {
             return Err(denied("trusted_quote_required"));
         }
         if let Err(err) = self.validate_delegation_decision(&decision, action) {
-            self.escalate_standing_policy_on_delegation_denial(&decision, action)?;
+            if !preview_only {
+                self.escalate_standing_policy_on_delegation_denial(&decision, action)?;
+            }
             return Err(err);
         }
-        let mut ledger = self.delegation_ledger()?;
-        if let Some(old) = ledger.decisions.get(&decision.decision_request_id) {
-            if serde_json::to_value(old)? != serde_json::to_value(&decision)? {
-                return Err(denied("decision_idempotency_conflict"));
-            }
-            if self
-                .standing_policy_decision_already_reserved_or_applied(&ledger, &decision, action)?
-            {
-                return Ok(());
-            }
-        }
-        self.enforce_standing_policy_on_decision_bind(&mut ledger, &decision, action)?;
-        ledger
-            .decisions
-            .insert(decision.decision_request_id.clone(), decision);
-        self.save_delegation_ledger(&ledger)
+        self.admit_and_record_decision_in_ledger(decision, action, preview_only)
     }
 
     fn validate_delegation_decision(
@@ -778,18 +767,7 @@ impl World {
         result
     }
 
-    pub(crate) fn bind_agent_causal_decision_preview(
-        &mut self,
-        request_id: &str,
-        agent_id: &str,
-        action: &Action,
-        context: AgentDecisionCausalContextV1,
-    ) -> Result<(), WorldError> {
-        *self.persistence_dir.borrow_mut() = None;
-        self.bind_agent_causal_decision_inner(request_id, agent_id, action, context, true)
-    }
-
-    fn bind_agent_causal_decision_inner(
+    pub(in crate::world::agent_delegation) fn bind_agent_causal_decision_inner(
         &mut self,
         request_id: &str,
         agent_id: &str,
@@ -856,7 +834,11 @@ impl World {
             quote_valid_until_tick: self.state.time.saturating_add(1),
             context,
         };
-        self.bind_agent_delegation_decision_with_mode(decision, action, preview_only)
+        if preview_only {
+            self.bind_agent_delegation_decision_with_mode(decision, action, true)
+        } else {
+            self.bind_agent_delegation_decision(decision, action)
+        }
     }
 
     /// Quote consumers read the exact validated host binding rather than
@@ -1048,18 +1030,8 @@ impl World {
         action: &Action,
         events: &[crate::WorldEvent],
     ) -> Result<(), WorldError> {
-        let mut ledger = match next.get("agent_delegation") {
-            Some(value) if !value.is_null() => {
-                serde_json::from_value(value.clone()).map_err(WorldError::from)?
-            }
-            _ => self.delegation_ledger()?,
-        };
-        if ledger
-            .preview_decisions
-            .contains(&marker.decision_request_id)
-        {
-            return Err(denied("preview_decision_not_committable"));
-        }
+        let mut ledger =
+            self.load_committable_ledger_for_finish(next, &marker.decision_request_id)?;
         let decision = ledger.decisions.get(&marker.decision_request_id).cloned();
         let context = decision
             .as_ref()

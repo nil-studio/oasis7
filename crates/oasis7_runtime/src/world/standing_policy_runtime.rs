@@ -10,10 +10,11 @@ use crate::{MaterialLedgerId, WorldError};
 use oasis7_proto::agency_control::AGENCY_CONTROL_REQUEST_TYPE;
 use oasis7_proto::player_auth::verify_agency_control_auth_proof;
 use oasis7_world_state::standing_policy::{
-    StandingPolicyAgencyControlRequestV1, StandingPolicyControlContextV1,
+    PolicyHardGuardrails, StandingPolicyAgencyControlRequestV1, StandingPolicyControlContextV1,
     StandingPolicyControlOperationV1, StandingPolicyControlOutcomeV1, StandingPolicyKeyV1,
     StandingPolicyLifecycleEventV1, StandingPolicyReconciliationReportV1,
-    StandingPolicyRequestDispositionV1, StandingPolicySettlementOutcomeV1, StandingPolicyV1,
+    StandingPolicyRequestDispositionV1, StandingPolicySettlementOutcomeV1, StandingPolicyStatusV1,
+    StandingPolicyStopConditionV1, StandingPolicyTargetScopeV1, StandingPolicyV1,
     apply_standing_policy_owner_operation, settle_standing_policy_request,
 };
 use serde::{Deserialize, Serialize};
@@ -21,19 +22,19 @@ use serde_json::Value;
 
 pub const STANDING_POLICY_CONTROL_KEY_PREFIX: &str = "sp:";
 
-// dark: #9838
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StandingPolicyControlDispositionV1 {
+    // dark: #9838
     Applied,
     ExactReplay,
     ReadOnlyReconciled,
 }
 
-// dark: #9838
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "outcome_kind", rename_all = "snake_case")]
 pub enum StandingPolicyPersistedOutcomeV1 {
+    // dark: #9838
     Mutated {
         policy: Box<StandingPolicyV1>,
         event: Box<StandingPolicyLifecycleEventV1>,
@@ -43,24 +44,24 @@ pub enum StandingPolicyPersistedOutcomeV1 {
     },
 }
 
-// dark: #9838
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StandingPolicyRuntimeControlResultV1 {
+    // dark: #9838
     pub disposition: StandingPolicyControlDispositionV1,
     pub outcome: StandingPolicyPersistedOutcomeV1,
 }
 
-// dark: #9838
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StandingPolicyReplayMatchV1 {
+    // dark: #9838
     ExactReplay(Box<StandingPolicyRuntimeControlResultV1>),
     IdentityConflict,
     NoMatch,
 }
 
-// dark: #9838
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StandingPolicyControlStageV1 {
+    // dark: #9838
     Authentication,
     Scope,
     Identity,
@@ -69,9 +70,9 @@ pub enum StandingPolicyControlStageV1 {
     Apply,
 }
 
-// dark: #9838
 #[derive(Debug)]
 pub struct StandingPolicyControlErrorV1 {
+    // dark: #9838
     pub stage: StandingPolicyControlStageV1,
     pub source: WorldError,
 }
@@ -82,28 +83,19 @@ impl StandingPolicyControlErrorV1 {
     }
 
     fn denied(stage: StandingPolicyControlStageV1, reason: &str) -> Self {
-        Self::at(
-            stage,
-            WorldError::ResourceBalanceInvalid {
-                reason: format!("standing_policy:{reason}"),
-            },
-        )
+        Self::at(stage, policy_denied(reason))
     }
 }
 
 pub(super) type StandingPolicyAuthorityDigestTupleV1 = (
-    u32,
-    String,
-    String,
-    String,
-    String,
-    String,
-    String,
-    u64,
-    oasis7_world_state::standing_policy::StandingPolicyTargetScopeV1,
-    oasis7_world_state::standing_policy::StandingPolicyStopConditionV1,
-    oasis7_world_state::standing_policy::PolicyHardGuardrails,
-    oasis7_world_state::standing_policy::StandingPolicyStatusV1,
+    (u32, String, String, String, String),
+    (String, String, u64),
+    (
+        StandingPolicyTargetScopeV1,
+        StandingPolicyStopConditionV1,
+        PolicyHardGuardrails,
+        StandingPolicyStatusV1,
+    ),
 );
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,19 +105,17 @@ pub(crate) enum StandingPolicyLedgerRecord {
         policy: Box<StandingPolicyV1>,
     },
     StandingPolicyEventV1 {
-        world_id: String,
-        owner_id: String,
-        agent_id: String,
+        scope: (String, String, String),
         seq: u64,
         event: Box<StandingPolicyLifecycleEventV1>,
     },
     StandingPolicyControlReplayV1 {
-        world_id: String,
-        owner_id: String,
         agent_id: String,
-        request_id: String,
         command: Box<StandingPolicyControlOperationV1>,
         outcome: Box<StandingPolicyPersistedOutcomeV1>,
+    },
+    StandingPolicyPreviewDecisionV1 {
+        request_id: String,
     },
 }
 
@@ -135,6 +125,9 @@ pub(super) fn policy_denied(reason: impl AsRef<str>) -> WorldError {
 
 pub(super) fn state_row_key(canonical_key: &str) -> String {
     format!("sp:state:{canonical_key}")
+}
+pub(super) fn preview_row_key(request_id: &str) -> String {
+    format!("sp:preview:{request_id}")
 }
 
 fn event_row_key(canonical_key: &str, ordinal: usize, event_seq: u64) -> String {
@@ -233,9 +226,11 @@ impl World {
                 ev_key,
                 super::controls::ControlLedgerEntry::StandingPolicy(Box::new(
                     StandingPolicyLedgerRecord::StandingPolicyEventV1 {
-                        world_id: policy.world_id.clone(),
-                        owner_id: policy.owner_id.clone(),
-                        agent_id: policy.agent_id.clone(),
+                        scope: (
+                            policy.world_id.clone(),
+                            policy.owner_id.clone(),
+                            policy.agent_id.clone(),
+                        ),
                         seq: policy.last_event_seq,
                         event: Box::new(ev),
                     },
@@ -281,8 +276,8 @@ impl World {
         Ok(())
     }
 
-    // dark: #9838
     pub fn agent_standing_policies(
+        // dark: #9838
         &self,
         agent_id: &str,
     ) -> Result<Vec<StandingPolicyV1>, WorldError> {
@@ -299,8 +294,8 @@ impl World {
         ))
     }
 
-    // dark: #9838
     pub fn agent_standing_policy_events(
+        // dark: #9838
         &self,
         agent_id: &str,
     ) -> Result<Vec<StandingPolicyLifecycleEventV1>, WorldError> {
@@ -313,15 +308,8 @@ impl World {
             .controls
             .iter()
             .filter_map(|(key, entry)| match entry.as_standing_policy()? {
-                StandingPolicyLedgerRecord::StandingPolicyEventV1 {
-                    world_id: row_world,
-                    owner_id: row_owner,
-                    agent_id: row_agent,
-                    seq,
-                    event,
-                } if row_world == &world_id
-                    && row_owner == &owner.player_id
-                    && row_agent == agent_id =>
+                StandingPolicyLedgerRecord::StandingPolicyEventV1 { scope, seq, event }
+                    if scope.0 == world_id && scope.1 == owner.player_id && scope.2 == agent_id =>
                 {
                     Some((*seq, key.clone(), (**event).clone()))
                 }
@@ -345,18 +333,15 @@ impl World {
             .into_iter()
             .map(|p| {
                 (
-                    p.schema_version,
-                    p.world_id,
-                    p.owner_id,
-                    p.agent_id,
-                    p.policy_id,
-                    p.bound_grant_id,
-                    p.grant_source,
-                    p.bound_grant_revision,
-                    p.target_scope,
-                    p.stop_condition,
-                    p.guardrails,
-                    p.status,
+                    (
+                        p.schema_version,
+                        p.world_id,
+                        p.owner_id,
+                        p.agent_id,
+                        p.policy_id,
+                    ),
+                    (p.bound_grant_id, p.grant_source, p.bound_grant_revision),
+                    (p.target_scope, p.stop_condition, p.guardrails, p.status),
                 )
             })
             .collect()
@@ -364,66 +349,61 @@ impl World {
 
     fn authenticate_standing_policy_request(
         &self,
-        request: &StandingPolicyAgencyControlRequestV1,
+        req: &StandingPolicyAgencyControlRequestV1,
         host: &dyn OwnerControlHostAuthority,
     ) -> Result<(String, String), StandingPolicyControlErrorV1> {
-        use StandingPolicyControlStageV1 as Stage;
-        if request.frame_type != AGENCY_CONTROL_REQUEST_TYPE
-            || request.request_id.trim().is_empty()
-            || request.request_id.len() > 256
+        let auth_err = |r: &str| {
+            StandingPolicyControlErrorV1::denied(StandingPolicyControlStageV1::Authentication, r)
+        };
+        if req.frame_type != AGENCY_CONTROL_REQUEST_TYPE
+            || req.request_id.trim().is_empty()
+            || req.request_id.len() > 256
         {
-            return Err(StandingPolicyControlErrorV1::denied(
-                Stage::Authentication,
-                "invalid_request",
-            ));
+            return Err(auth_err("invalid_request"));
         }
-        if let Some(bound_world_id) = self
+        if let Some(w) = self
             .cognition
             .get("runtime_binding")
-            .and_then(|binding| binding.get("world_id"))
+            .and_then(|b| b.get("world_id"))
             .and_then(Value::as_str)
-            .filter(|id| !id.trim().is_empty())
-            && request.world_id != bound_world_id
+            .filter(|s| !s.trim().is_empty())
+            && req.world_id != w
         {
-            return Err(StandingPolicyControlErrorV1::denied(
-                Stage::Authentication,
-                "world_id_mismatch",
-            ));
+            return Err(auth_err("world_id_mismatch"));
         }
-        let command_value = serde_json::to_value(&request.command)
-            .map_err(|e| StandingPolicyControlErrorV1::at(Stage::Authentication, e.into()))?;
-        let proof = request.auth.as_ref().ok_or_else(|| {
-            StandingPolicyControlErrorV1::denied(Stage::Authentication, "auth_proof_required")
+        let cmd_val = serde_json::to_value(&req.command).map_err(|e| {
+            StandingPolicyControlErrorV1::at(StandingPolicyControlStageV1::Authentication, e.into())
         })?;
-        let verified = verify_agency_control_auth_proof(
-            &request.request_id,
-            &request.player_id,
-            &request.public_key,
-            &request.agent_id,
-            &request.world_id,
-            request.reorg_epoch,
-            &command_value,
+        let proof = req
+            .auth
+            .as_ref()
+            .ok_or_else(|| auth_err("auth_proof_required"))?;
+        let v = verify_agency_control_auth_proof(
+            &req.request_id,
+            &req.player_id,
+            &req.public_key,
+            &req.agent_id,
+            &req.world_id,
+            req.reorg_epoch,
+            &cmd_val,
             proof,
         )
-        .map_err(|reason| StandingPolicyControlErrorV1::denied(Stage::Authentication, &reason))?;
+        .map_err(|r| auth_err(&r))?;
         host.validate_registered_owner(
-            &verified.player_id,
-            &verified.public_key,
-            &request.agent_id,
-            &request.world_id,
-            request.reorg_epoch,
+            &v.player_id,
+            &v.public_key,
+            &req.agent_id,
+            &req.world_id,
+            req.reorg_epoch,
         )
-        .map_err(|reason| StandingPolicyControlErrorV1::denied(Stage::Authentication, &reason))?;
-        let owner = self.current_agent_owner(&request.agent_id).ok_or_else(|| {
-            StandingPolicyControlErrorV1::denied(Stage::Authentication, "owner_source_unavailable")
-        })?;
-        if owner.player_id != verified.player_id {
-            return Err(StandingPolicyControlErrorV1::denied(
-                Stage::Authentication,
-                "agent_control_forbidden",
-            ));
+        .map_err(|r| auth_err(&r))?;
+        let owner = self
+            .current_agent_owner(&req.agent_id)
+            .ok_or_else(|| auth_err("owner_source_unavailable"))?;
+        if owner.player_id != v.player_id {
+            return Err(auth_err("agent_control_forbidden"));
         }
-        Ok((verified.player_id, owner.source_id))
+        Ok((v.player_id, owner.source_id))
     }
 
     fn match_control_replay_in_ledger(
@@ -456,8 +436,8 @@ impl World {
         }
     }
 
-    // dark: #9838
     pub fn signed_standing_policy_control_replay(
+        // dark: #9838
         &self,
         request: &StandingPolicyAgencyControlRequestV1,
         host: &dyn OwnerControlHostAuthority,
@@ -477,8 +457,8 @@ impl World {
         ))
     }
 
-    // dark: #9838
     pub fn apply_signed_standing_policy_control(
+        // dark: #9838
         &mut self,
         request: &StandingPolicyAgencyControlRequestV1,
         host: &dyn OwnerControlHostAuthority,
@@ -495,8 +475,8 @@ impl World {
         )
     }
 
-    // dark: #9838
     pub fn apply_authenticated_standing_policy_control(
+        // dark: #9838
         &mut self,
         world_id: &str,
         owner_id: &str,
@@ -622,10 +602,7 @@ impl World {
             replay_key,
             super::controls::ControlLedgerEntry::StandingPolicy(Box::new(
                 StandingPolicyLedgerRecord::StandingPolicyControlReplayV1 {
-                    world_id: world_id.to_string(),
-                    owner_id: owner_id.to_string(),
                     agent_id: agent_id.to_string(),
-                    request_id: request_id.to_string(),
                     command: Box::new(command.clone()),
                     outcome: Box::new(persisted_outcome.clone()),
                 },
@@ -656,15 +633,7 @@ impl World {
                 "standing_policy_authority_mismatch",
             ));
         }
-        let commit_record = self
-            .cognition
-            .get("commit_records")
-            .and_then(Value::as_array)
-            .and_then(|records| {
-                records.iter().find(|r| {
-                    r.get("decision_request_id").and_then(Value::as_str) == Some(target_request_id)
-                })
-            });
+        let commit_record = self.find_commit_record_for_request(target_request_id);
         let commit_id = commit_record
             .and_then(|r| r.get("commit_id"))
             .and_then(Value::as_str);
@@ -786,8 +755,8 @@ impl World {
     /// Marks an in-flight submitted request as `OutcomeUnknown`, atomically
     /// escalating the standing policy so subsequent submissions block until
     /// `ReconcileOriginalRequest` resolves the original request identity.
-    // dark: #9838
     pub fn mark_standing_policy_request_outcome_unknown(
+        // dark: #9838
         &mut self,
         agent_id: &str,
         policy_id: &str,
