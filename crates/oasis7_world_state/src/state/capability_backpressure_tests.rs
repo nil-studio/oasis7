@@ -853,3 +853,86 @@ fn multi_batch_held_outputs_drain_without_deadlock_and_preserve_legacy_world_led
     assert_eq!(state.materials["slag"], 5);
     assert_eq!(state.materials["iron_ingot"], 15);
 }
+
+#[test]
+fn distinct_slot_limit_tracks_unlisted_settled_products_and_held_release_preserves_overflow() {
+    let mut state = fixture_world_state();
+    let assembler_ledger = MaterialLedgerId::site(SITE_ASSEMBLER);
+    // Shared site ledger holds upstream feedstocks (copper_wire, polymer_resin) + 1 settled gear.
+    state.material_ledgers.insert(
+        assembler_ledger.clone(),
+        BTreeMap::from([
+            ("copper_wire".into(), 8),
+            ("polymer_resin".into(), 4),
+            ("gear".into(), 1),
+        ]),
+    );
+    state
+        .set_factory_output_container_spec(
+            ASSEMBLER_ID,
+            OutputContainerSpec {
+                max_distinct_slots: 1,
+                per_kind_capacity: BTreeMap::new(),
+            },
+        )
+        .expect("configure 1-slot container without explicit per-kind limits");
+
+    // Planning more gear fits in the single occupied gear slot, while control_chip exceeds max_distinct_slots=1.
+    assert!(
+        state
+            .check_factory_output_container_capacity(
+                ASSEMBLER_ID,
+                &[MaterialStack::new("gear", 2)],
+                &[],
+            )
+            .is_ok()
+    );
+    let slot_err = state
+        .check_factory_output_container_capacity(
+            ASSEMBLER_ID,
+            &[MaterialStack::new("control_chip", 1)],
+            &[],
+        )
+        .expect_err("settled gear must occupy the single distinct slot");
+    assert!(slot_err.slot_limit_exceeded);
+    assert_eq!(slot_err.blocking_kind, "control_chip");
+    let view = state
+        .project_factory_capability_backpressure_view(OWNER, ASSEMBLER_ID)
+        .expect("assembler backpressure view");
+    assert_eq!(view.distinct_slots_used, 1);
+    assert!(view.is_backpressured);
+
+    // Held output release must leave batch held rather than truncating if destination balance would overflow i64::MAX.
+    let smelter_ledger = MaterialLedgerId::site(SITE_SMELTER);
+    state.material_ledgers.insert(
+        smelter_ledger.clone(),
+        BTreeMap::from([("iron_ingot".into(), i64::MAX - 1)]),
+    );
+    state
+        .hold_factory_output_in_buffer(
+            701,
+            SMELTER_ID,
+            "recipe.smelter.iron_ingot",
+            &smelter_ledger,
+            vec![MaterialStack::new("iron_ingot", 3)],
+            "overflow_guard_check",
+            40,
+        )
+        .expect("hold batch");
+    let (released, _) = state
+        .release_held_factory_outputs_if_capacity_freed(SMELTER_ID)
+        .expect("attempt release on near-max ledger");
+    assert!(released.is_empty());
+    assert_eq!(
+        state.material_ledgers[&smelter_ledger]["iron_ingot"],
+        i64::MAX - 1
+    );
+    assert_eq!(
+        state
+            .capability_backpressure_registry()
+            .expect("registry")
+            .buffer_held_outputs
+            .len(),
+        1
+    );
+}

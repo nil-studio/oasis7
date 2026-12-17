@@ -23,6 +23,54 @@ use super::{
     resolve_ledger_scope_for_write,
 };
 
+/// Tuple outcome returned by [`WorldState::execute_backfill_slag_subgrade`].
+pub type SlagSubgradeBackfillOutcome = (
+    SlagSubgradeBackfillReceiptV1,
+    Option<FactoryModuleSpec>,
+    Vec<DomainEvent>,
+    Vec<u8>,
+);
+
+/// Classify whether a settled material stack in `factory.output_ledger` occupies an
+/// output container slot on `factory`, even when `spec.per_kind_capacity` omits a
+/// numeric cap for that product, while excluding co-located raw/upstream feedstocks.
+fn is_settled_factory_output_kind(
+    factory: &FactoryState,
+    spec: Option<&OutputContainerSpec>,
+    kind: &str,
+) -> bool {
+    if spec.is_some_and(|s| s.per_kind_capacity.contains_key(kind))
+        || is_industrial_byproduct_kind(kind)
+    {
+        return true;
+    }
+    if factory.input_ledger == factory.output_ledger
+        && matches!(
+            kind,
+            "structural_frame" | "heat_coil" | "refractory_brick" | "circuit_board" | "servo_motor"
+        )
+    {
+        return false;
+    }
+    if matches!(
+        kind,
+        "iron_ore" | "copper_ore" | "silicate_ore" | "carbon_fuel"
+    ) {
+        return factory.spec.tags.iter().any(|t| t == "miner");
+    }
+    if factory.input_ledger == factory.output_ledger
+        && matches!(
+            kind,
+            "iron_ingot" | "copper_wire" | "polymer_resin" | "alloy_plate"
+        )
+        && factory.spec.tags.iter().any(|t| t == "assembler")
+        && !factory.spec.tags.iter().any(|t| t == "smelter")
+    {
+        return false;
+    }
+    true
+}
+
 impl WorldState {
     /// Jointly check `current_output + in_flight_reserved_output + planned_produce_and_byproducts`
     /// against `factory_id`'s configured [`OutputContainerSpec`] (`§6.9.2`).
@@ -34,7 +82,7 @@ impl WorldState {
         factory_id: &str,
         planned_produce: &[MaterialStack],
         planned_byproducts: &[MaterialStack],
-    ) -> Result<(), OutputContainerFull> {
+    ) -> Result<(), Box<OutputContainerFull>> {
         self.check_factory_output_container_capacity_inner(
             factory_id,
             planned_produce,
@@ -49,7 +97,7 @@ impl WorldState {
         planned_produce: &[MaterialStack],
         planned_byproducts: &[MaterialStack],
         include_buffer_held: bool,
-    ) -> Result<(), OutputContainerFull> {
+    ) -> Result<(), Box<OutputContainerFull>> {
         let Ok(registry) = self.capability_backpressure_registry() else {
             return Ok(());
         };
@@ -116,10 +164,7 @@ impl WorldState {
             .or_else(|| self.material_ledgers.get(output_ledger))
         {
             for (kind, &amt) in balances {
-                if amt > 0
-                    && (spec.per_kind_capacity.contains_key(kind)
-                        || is_industrial_byproduct_kind(kind))
-                {
+                if amt > 0 && is_settled_factory_output_kind(factory, Some(spec), kind) {
                     tracked_kinds.insert(kind.clone());
                 }
             }
@@ -145,7 +190,7 @@ impl WorldState {
                     .saturating_add(in_flight_reserved_output)
                     .saturating_add(planned);
                 if total_required > capacity_limit {
-                    return Err(OutputContainerFull {
+                    return Err(Box::new(OutputContainerFull {
                         factory_id: factory_id.to_string(),
                         output_ledger: output_ledger.clone(),
                         blocking_kind: kind.clone(),
@@ -157,7 +202,7 @@ impl WorldState {
                         distinct_slots_used,
                         max_distinct_slots: spec.max_distinct_slots,
                         slot_limit_exceeded: false,
-                    });
+                    }));
                 }
             }
         }
@@ -180,7 +225,7 @@ impl WorldState {
                 .get(&blocking_kind)
                 .copied()
                 .unwrap_or(0);
-            return Err(OutputContainerFull {
+            return Err(Box::new(OutputContainerFull {
                 factory_id: factory_id.to_string(),
                 output_ledger: output_ledger.clone(),
                 blocking_kind,
@@ -192,7 +237,7 @@ impl WorldState {
                 distinct_slots_used,
                 max_distinct_slots: spec.max_distinct_slots,
                 slot_limit_exceeded: true,
-            });
+            }));
         }
 
         Ok(())
@@ -549,15 +594,7 @@ impl WorldState {
         operator_agent_id: &str,
         request: &BackfillSlagSubgradeRequestV1,
         now: WorldTime,
-    ) -> Result<
-        (
-            SlagSubgradeBackfillReceiptV1,
-            Option<FactoryModuleSpec>,
-            Vec<DomainEvent>,
-            Vec<u8>,
-        ),
-        WorldError,
-    > {
+    ) -> Result<SlagSubgradeBackfillOutcome, WorldError> {
         let invalid = |reason: String| WorldError::ResourceBalanceInvalid { reason };
         if request.request_id.trim().is_empty() {
             return Err(invalid(
@@ -734,6 +771,36 @@ impl WorldState {
                 )
                 .is_ok()
             {
+                let mut batch_deltas = BTreeMap::<String, i64>::new();
+                let mut batch_invalid_or_overflow = false;
+                for stack in &candidate.held_stacks {
+                    if stack.amount < 0 {
+                        batch_invalid_or_overflow = true;
+                        break;
+                    }
+                    if stack.amount > 0 {
+                        let entry = batch_deltas.entry(stack.kind.clone()).or_default();
+                        match entry.checked_add(stack.amount) {
+                            Some(sum) => *entry = sum,
+                            None => {
+                                batch_invalid_or_overflow = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if batch_invalid_or_overflow {
+                    continue;
+                }
+                let fits_i64_ledger = batch_deltas.iter().all(|(kind, &delta)| {
+                    ledger_balance(self, &candidate.output_ledger, kind)
+                        .checked_add(delta)
+                        .is_some()
+                });
+                if !fits_i64_ledger {
+                    continue;
+                }
+
                 if candidate.output_ledger == MaterialLedgerId::World
                     && self
                         .material_ledgers
@@ -748,11 +815,9 @@ impl WorldState {
                     .material_ledgers
                     .entry(candidate.output_ledger.clone())
                     .or_default();
-                for stack in &candidate.held_stacks {
-                    if stack.amount > 0 {
-                        let cur = ledger_entry.entry(stack.kind.clone()).or_default();
-                        *cur = cur.saturating_add(stack.amount);
-                    }
+                for (kind, delta) in batch_deltas {
+                    let cur = ledger_entry.entry(kind).or_default();
+                    *cur = cur.checked_add(delta).expect("preflighted i64 addition");
                 }
                 if candidate.output_ledger == MaterialLedgerId::World {
                     self.materials = ledger_entry.clone();
@@ -830,12 +895,7 @@ impl WorldState {
             .or_else(|| self.material_ledgers.get(&factory.output_ledger))
         {
             for (kind, &amt) in balances {
-                if amt > 0
-                    && (is_industrial_byproduct_kind(kind)
-                        || spec
-                            .as_ref()
-                            .is_some_and(|s| s.per_kind_capacity.contains_key(kind)))
-                {
+                if amt > 0 && is_settled_factory_output_kind(factory, spec.as_ref(), kind) {
                     tracked_kinds.insert(kind.clone());
                 }
             }
