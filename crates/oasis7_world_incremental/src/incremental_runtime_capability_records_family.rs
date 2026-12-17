@@ -4,17 +4,14 @@ use super::*;
 use crate::{
     incremental_field_read::WorldFieldReadContextV1,
     incremental_inventory_value_read::InventoryValueReader,
+    incremental_world_field_records_family::define_world_field_records_family_ops_v1,
 };
 use oasis7_formal_protocol::{
     incremental_execution::RootSetV1,
-    incremental_state::{
-        MerkleNodeReader, StateEntryV1, StateRootV1, StateScanBudget, StateScanContext,
-        StateScanError,
-    },
-    incremental_value::{ValueNodeReader, ValueReadContext},
+    incremental_state::{MerkleNodeReader, StateEntryV1, StateRootV1, StateScanBudget},
+    incremental_value::ValueNodeReader,
 };
 use oasis7_proto::memory_budget::ReservedValue;
-use std::cell::RefCell;
 fn invalid() -> ValueTreeError {
     ValueTreeError::Invalid("runtime_capability family closure")
 }
@@ -46,232 +43,14 @@ pub(super) fn index(kind: RuntimeCapabilityRecordKindV1) -> usize {
         RuntimeCapabilityRecordKindV1::EffectLink => 2,
     }
 }
-fn marker<R: ValueNodeReader, C: FnMut() -> bool>(
-    kind: RuntimeCapabilityRecordKindV1,
-    records: &mut InventoryValueReader<'_, '_, R, C>,
-) -> Result<(WorldFieldKeyV1, u64), ValueTreeError> {
-    records.key(
-        kind.descriptor(),
-        WorldFieldRecordKindV1::Entry,
-        &(genesis::FORMAT_KEY, ()),
-    )
-}
-pub(super) fn outer<
-    M: MerkleNodeReader,
-    R: ValueNodeReader,
-    E: FnMut() -> Option<ValueTreeError>,
-    C: FnMut() -> bool,
->(
-    entry: &StateEntryV1,
-    ctx: &mut WorldFieldReadContextV1<'_, M, R, E, C>,
-) -> Result<Option<(RuntimeCapabilityRecordKindV1, [u8; 32], StateRootV1)>, ValueTreeError> {
-    if !entry.key.starts_with(b"oasis7.iws.world-field-key.v1\0") {
-        return Ok(None);
-    }
-    let binding = WorldFieldKeyV1::from_bytes(&entry.key).map_err(ValueTreeError::Invalid)?;
-    if binding.owner != FieldOwner::Runtime {
-        return Ok(None);
-    }
-    let Some(kind) = RuntimeCapabilityRecordKindV1::ALL
-        .into_iter()
-        .find(|k| k.name() == binding.name)
-    else {
-        return Ok(None);
-    };
-    let key = WorldFieldKeyV1::new(kind.descriptor(), binding.kind, binding.semantic_key)
-        .map_err(ValueTreeError::Invalid)?;
-    if key.as_bytes() != entry.key || entry.namespace != kind.namespace() {
-        return Err(invalid());
-    }
-    let mut records = InventoryValueReader {
-        values: &mut ctx.values,
-        key_work: &mut *ctx.key_work,
-        semantic_bytes: ctx.semantic_bytes,
-        record_bytes: ctx.record_bytes,
-        cancelled: &mut ctx.cancelled,
-    };
-    if binding.kind == WorldFieldRecordKindV1::Metadata {
-        records.presence(&entry.value, &key, 0)?;
-        return Ok(None);
-    }
-    if binding.kind != WorldFieldRecordKindV1::Entry {
-        return Err(invalid());
-    }
-    let format = marker(kind, &mut records)?;
-    if key == format.0 {
-        read::value(
-            None,
-            &entry.value,
-            &format,
-            &mut records,
-            0,
-            &mut std::io::sink(),
-        )?;
-        return Ok(None);
-    }
-    let info = read_member_record_header_v1(
-        &entry.value,
-        &key,
-        records.values,
-        MemberRecordLimitsV1 {
-            semantic_bytes: records.semantic_bytes,
-            payload_bytes: oasis7_formal_protocol::incremental_record_root::RECORD_ROOT_BYTES
-                as u64,
-            record_bytes: records.record_bytes,
-        },
-        &mut *records.cancelled,
-    )?;
-    let child = read::outer(
-        kind,
-        &(key, info.semantic_bytes),
-        &entry.value,
-        &mut records,
-    )?;
-    let owner = binding.semantic_key.ok_or_else(invalid)?;
-    ctx.check()?;
-    Ok(Some((kind, owner, child)))
-}
-/// Raw bootstrap/recovery checks every original key, closed child and required
-/// metadata/format marker. All scans share caller-owned budgets continuously.
-pub fn qualify_runtime_capability_family_v1<
-    M: MerkleNodeReader,
-    R: ValueNodeReader,
-    E: FnMut() -> Option<ValueTreeError>,
-    C: FnMut() -> bool,
->(
-    roots: &RootSetV1,
-    ctx: &mut WorldFieldReadContextV1<'_, M, R, E, C>,
-    outer_scan: &mut StateScanBudget,
-    inner_scan: &mut StateScanBudget,
-    cells: &mut u64,
-    max_payload: u64,
-) -> Result<ReservedValue<RuntimeCapabilityFamilyQualificationV1>, ValueTreeError> {
-    roots.validate().map_err(|_| invalid())?;
-    ctx.check()?;
-    if !roots.state.iter().any(|r| r == ctx.root) {
-        return Err(invalid());
-    }
-    let retained = ctx.values.memory.reserve(512, ctx.values.class)?;
-    let cancel = RefCell::new(&mut ctx.cancelled);
-    let mut counts = [0u64; 3];
-    for state_root in &roots.state {
-        let mut local = WorldFieldReadContextV1 {
-            root: state_root,
-            state: ctx.state,
-            values: ValueReadContext {
-                source: ctx.values.source,
-                memory: ctx.values.memory,
-                class: ctx.values.class,
-                io: &mut *ctx.values.io,
-            },
-            key_work: &mut *ctx.key_work,
-            semantic_bytes: ctx.semantic_bytes,
-            record_bytes: ctx.record_bytes,
-            take_state_error: &mut ctx.take_state_error,
-            cancelled: || (cancel.borrow_mut())(),
-        };
-        for kind in RuntimeCapabilityRecordKindV1::ALL
-            .into_iter()
-            .filter(|k| k.namespace() == state_root.namespace)
-        {
-            let key =
-                WorldFieldKeyV1::new(kind.descriptor(), WorldFieldRecordKindV1::Metadata, None)
-                    .map_err(ValueTreeError::Invalid)?;
-            let value = local.lookup(&key)?.ok_or_else(invalid)?;
-            let format = marker(kind, &mut local.records())?;
-            let format_value = local.lookup(&format.0)?.ok_or_else(invalid)?;
-            let mut records = local.records();
-            records.presence(&value, &key, 0)?;
-            read::value(
-                None,
-                &format_value,
-                &format,
-                &mut records,
-                0,
-                &mut std::io::sink(),
-            )?;
-        }
-        let result = StateScanContext {
-            source: ctx.state,
-            memory: local.values.memory,
-            class: local.values.class,
-            io: &mut *outer_scan,
-        }
-        .visit_entries(
-            state_root,
-            |entry| {
-                *cells = cells.checked_sub(1).ok_or(ValueTreeError::ResourceLimited(
-                    "runtime_capability family cells",
-                ))?;
-                if let Some((kind, _owner, child)) = outer(entry, &mut local)? {
-                    let mut body = WorldFieldReadContextV1 {
-                        root: &child,
-                        state: local.state,
-                        values: ValueReadContext {
-                            source: local.values.source,
-                            memory: local.values.memory,
-                            class: local.values.class,
-                            io: &mut *local.values.io,
-                        },
-                        key_work: &mut *local.key_work,
-                        semantic_bytes: local.semantic_bytes,
-                        record_bytes: local.record_bytes,
-                        take_state_error: &mut local.take_state_error,
-                        cancelled: &mut local.cancelled,
-                    };
-                    closure::body(kind, &mut body, inner_scan, cells, max_payload)?;
-                    let slot = index(kind);
-                    counts[slot] = counts[slot].checked_add(1).ok_or_else(invalid)?;
-                }
-                Ok(())
-            },
-            || (cancel.borrow_mut())(),
-        );
-        let error = (local.take_state_error)();
-        if (cancel.borrow_mut())() {
-            return Err(ValueTreeError::Cancelled);
-        }
-        if let Some(error) = error {
-            return Err(error);
-        }
-        match result {
-            Ok(_) => {}
-            Err(StateScanError::Visitor(e)) => return Err(e),
-            Err(StateScanError::Memory(e)) => return Err(e.into()),
-            Err(StateScanError::Cancelled) => return Err(ValueTreeError::Cancelled),
-            Err(StateScanError::ResourceLimited) => {
-                return Err(ValueTreeError::ResourceLimited(
-                    "runtime_capability family scan",
-                ));
-            }
-            Err(_) => return Err(invalid()),
-        }
-    }
-    if (cancel.borrow_mut())() {
-        return Err(ValueTreeError::Cancelled);
-    }
-    Ok(retained.retain(RuntimeCapabilityFamilyQualificationV1 {
-        roots: roots.digest().map_err(|_| invalid())?,
-        counts,
-        class: ctx.values.class,
-    }))
-}
-
-/// Inherit the exact verified successor roots/counts after all changed paths pass.
-pub(super) fn mint(
-    roots: [u8; 32],
-    counts: [u64; 3],
-    memory: &oasis7_proto::memory_budget::MemoryBudget,
-    class: oasis7_proto::memory_budget::MemoryClass,
-) -> Result<ReservedValue<RuntimeCapabilityFamilyQualificationV1>, ValueTreeError> {
-    Ok(memory
-        .reserve(512, class)?
-        .retain(RuntimeCapabilityFamilyQualificationV1 {
-            roots,
-            counts,
-            class,
-        }))
-}
+define_world_field_records_family_ops_v1!(
+    family: (3, RuntimeCapabilityRecordKindV1, RuntimeCapabilityFamilyQualificationV1, qualify_runtime_capability_family_v1),
+    labels: ("runtime_capability family closure", genesis::FORMAT_KEY, None, "runtime_capability family cells", "runtime_capability family scan"),
+    |k| k.descriptor(),
+    |b| (b.owner == FieldOwner::Runtime).then(|| RuntimeCapabilityRecordKindV1::ALL.into_iter().find(|k| k.name() == b.name)).flatten(),
+    |k, _owner, body, inner, cells, max| closure::body(k, &mut body, inner, cells, max),
+    |roots, counts, class| RuntimeCapabilityFamilyQualificationV1 { roots, counts, class },
+);
 
 /// Preserve this exact three-family structural binding, changing resources only.
 pub fn readmit_runtime_capability_family_ordinary_v1(

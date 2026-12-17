@@ -140,7 +140,8 @@ pub(super) fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<C
             }
             "--major-world-event-visibility" => {
                 let value = parse_required_value(&mut iter, "--major-world-event-visibility")?;
-                options.major_world_event_visibility = parse_major_world_event_visibility(&value)?;
+                options.major_world_event_visibility =
+                    MajorWorldEventVisibilityPermission::parse_cli_flag(&value)?;
             }
             retired
                 if retired.starts_with("--chain-")
@@ -307,20 +308,6 @@ pub(super) fn parse_host_port(raw: &str, label: &str) -> Result<(String, u16), S
         return Err(format!("{label} port must be in 1..=65535"));
     }
     Ok((host.trim().to_string(), port))
-}
-
-fn parse_major_world_event_visibility(
-    raw: &str,
-) -> Result<MajorWorldEventVisibilityPermission, String> {
-    match raw.trim() {
-        "unknown" => Ok(MajorWorldEventVisibilityPermission::Unknown),
-        "public" => Ok(MajorWorldEventVisibilityPermission::Public),
-        "restricted" => Ok(MajorWorldEventVisibilityPermission::Restricted),
-        "denied" => Ok(MajorWorldEventVisibilityPermission::Denied),
-        value => Err(format!(
-            "--major-world-event-visibility must be one of unknown|public|restricted|denied, got `{value}`"
-        )),
-    }
 }
 
 pub(super) fn major_world_event_visibility_as_str(

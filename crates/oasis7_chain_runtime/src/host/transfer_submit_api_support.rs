@@ -1,5 +1,9 @@
 use super::*;
 
+pub(super) use oasis7_client_api::auth_field_support::{
+    normalize_public_key_field, normalize_required_field,
+};
+
 pub(super) fn parse_http_target(request_bytes: &[u8]) -> Result<String, String> {
     let request = std::str::from_utf8(request_bytes)
         .map_err(|_| "invalid HTTP request: non UTF-8 payload".to_string())?;
@@ -80,35 +84,8 @@ fn hex_value(raw: u8) -> Option<u8> {
     }
 }
 
-pub(super) fn normalize_required_field(raw: &str, label: &str) -> Result<String, String> {
-    let value = raw.trim();
-    if value.is_empty() {
-        return Err(format!("{label} is empty"));
-    }
-    Ok(value.to_string())
-}
-
-pub(super) fn normalize_public_key_field(raw: &str, label: &str) -> Result<String, String> {
-    let normalized = normalize_required_field(raw, label)?;
-    let bytes = decode_hex_array::<32>(normalized.as_str(), label)?;
-    Ok(hex::encode(bytes))
-}
-
 pub(super) fn normalize_signature_field(raw: &str, label: &str) -> Result<String, String> {
     normalize_required_field(raw, label)
-}
-
-fn decode_hex_array<const N: usize>(raw: &str, label: &str) -> Result<[u8; N], String> {
-    let bytes = hex::decode(raw).map_err(|err| format!("decode {label} failed: {err}"))?;
-    if bytes.len() != N {
-        return Err(format!(
-            "{label} length mismatch: expected {N} bytes, got {}",
-            bytes.len()
-        ));
-    }
-    let mut fixed = [0_u8; N];
-    fixed.copy_from_slice(bytes.as_slice());
-    Ok(fixed)
 }
 
 pub(super) fn normalize_account_id(raw: &str, field: &str) -> Result<String, String> {

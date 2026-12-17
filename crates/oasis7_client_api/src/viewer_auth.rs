@@ -7,6 +7,10 @@ pub use oasis7_proto::player_auth::{
 use serde::{Deserialize, Serialize};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use super::auth_field_support::{
+    decode_hex_array, normalize_public_key_field, normalize_required_field,
+    normalize_required_optional_public_key, signing_key_from_hex, verify_keypair_match,
+};
 use super::viewer_protocol::{
     AuthoritativeSessionRegisterRequest, GameplayActionRequest, HostedStrongAuthGrant,
     PlayerAuthProof, PlayerAuthScheme, PromptControlApplyRequest, PromptControlRollbackRequest,
@@ -819,30 +823,6 @@ fn verify_proof_scheme(proof: &PlayerAuthProof) -> Result<(), String> {
     }
 }
 
-fn normalize_required_optional_public_key(
-    raw: Option<&str>,
-    label: &str,
-) -> Result<String, String> {
-    let Some(raw) = raw else {
-        return Err(format!("{label} is required"));
-    };
-    normalize_public_key_field(raw, label)
-}
-
-fn normalize_required_field(raw: &str, label: &str) -> Result<String, String> {
-    let value = raw.trim();
-    if value.is_empty() {
-        return Err(format!("{label} is empty"));
-    }
-    Ok(value.to_string())
-}
-
-fn normalize_public_key_field(raw: &str, label: &str) -> Result<String, String> {
-    let normalized = normalize_required_field(raw, label)?;
-    let bytes = decode_hex_array::<32>(normalized.as_str(), label)?;
-    Ok(hex::encode(bytes))
-}
-
 fn normalize_prompt_control_grant_operation(raw: &str) -> Result<&'static str, String> {
     match raw.trim() {
         "prompt_control_preview" => Ok("prompt_control_preview"),
@@ -850,38 +830,6 @@ fn normalize_prompt_control_grant_operation(raw: &str) -> Result<&'static str, S
         "prompt_control_rollback" => Ok("prompt_control_rollback"),
         _ => Err("unsupported hosted strong-auth action_id".to_string()),
     }
-}
-
-fn signing_key_from_hex(private_key_hex: &str, label: &str) -> Result<SigningKey, String> {
-    let private_key_bytes = decode_hex_array::<32>(private_key_hex, label)?;
-    Ok(SigningKey::from_bytes(&private_key_bytes))
-}
-
-fn verify_keypair_match(
-    signing_key: &SigningKey,
-    public_key_hex: &str,
-    label: &str,
-) -> Result<(), String> {
-    let expected_public_key = hex::encode(signing_key.verifying_key().to_bytes());
-    if expected_public_key != public_key_hex {
-        return Err(format!(
-            "{label} does not match private key: expected={expected_public_key} actual={public_key_hex}"
-        ));
-    }
-    Ok(())
-}
-
-fn decode_hex_array<const N: usize>(raw: &str, label: &str) -> Result<[u8; N], String> {
-    let bytes = hex::decode(raw).map_err(|err| format!("decode {label} failed: {err}"))?;
-    if bytes.len() != N {
-        return Err(format!(
-            "{label} length mismatch: expected {N} bytes, got {}",
-            bytes.len()
-        ));
-    }
-    let mut fixed = [0_u8; N];
-    fixed.copy_from_slice(bytes.as_slice());
-    Ok(fixed)
 }
 
 #[path = "auth_hosted_strong_auth.rs"]

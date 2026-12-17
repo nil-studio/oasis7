@@ -4,6 +4,7 @@
 //! does not own a world, perform provider I/O, or depend on the server/runtime
 //! crate. The first consumers can be migrated independently in later slices.
 
+pub mod auth_field_support;
 pub mod bootstrap;
 pub mod chain_transfer_wire;
 pub mod config;
