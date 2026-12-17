@@ -159,7 +159,7 @@ impl ViewerRuntimeLiveServer {
 
     pub(super) fn initial_snapshot_recovery(
         &self,
-        snapshot: Option<&WorldSnapshot>,
+        snapshot: Option<&mut WorldSnapshot>,
     ) -> Result<Option<(RuntimeRecoveryCursor, u64)>, ViewerRuntimeLiveServerError> {
         if !self.config.uses_world_service() {
             return Ok(Some((
@@ -173,16 +173,29 @@ impl ViewerRuntimeLiveServer {
         if view.version().commit.position != self.last_chain_committed_height {
             return Ok(None);
         }
-        // Snapshot subscribers must receive the cursor of the projection
-        // actually presented. Events-only subscriptions have no snapshot body.
-        if let Some(snapshot) = snapshot
-            && (snapshot.time != view.logical_tick()
-                || snapshot.runtime_snapshot.as_ref().is_none_or(|snapshot| {
-                    super::world_view_source::verified_projection_digest(view, &snapshot.state)
-                        .is_none()
-                }))
-        {
-            return Ok(None);
+        // Bind the entire transmitted state, including non-spatial claims
+        // and governance data. The compatibility RuntimeWorld constructor
+        // hydrates local node bindings that the service projection may omit.
+        // Only the authenticated versions belong in the outbound snapshot.
+        if let Some(snapshot) = snapshot {
+            if snapshot.time != view.logical_tick() {
+                return Ok(None);
+            }
+            let Some(runtime) = snapshot.runtime_snapshot.as_mut() else {
+                return Ok(None);
+            };
+            let expected = &view.projection().state;
+            runtime
+                .state
+                .node_identity_bindings
+                .clone_from(&expected.node_identity_bindings);
+            runtime
+                .state
+                .node_main_token_account_bindings
+                .clone_from(&expected.node_main_token_account_bindings);
+            if &runtime.state != expected {
+                return Ok(None);
+            }
         }
         Ok(Some((
             verified_view_recovery_cursor(view),

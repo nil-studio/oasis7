@@ -248,12 +248,12 @@ impl ViewerRuntimeLiveServer {
                     prime_result?;
                     session.chain_runtime_authoritatively_primed = true;
                 }
-                let snapshot = session
+                let mut snapshot = session
                     .wants_initial_snapshot()
                     .then(|| self.compat_snapshot_for_session(session));
                 let wants_recovery = session.wants_initial_recovery_metadata();
                 let recovery = if wants_recovery {
-                    self.initial_snapshot_recovery(snapshot.as_ref())
+                    self.initial_snapshot_recovery(snapshot.as_mut())
                 } else {
                     Ok(None)
                 };
@@ -284,6 +284,9 @@ impl ViewerRuntimeLiveServer {
                             },
                         }
                     } else {
+                        // Keep the same reader selected for periodic catch-up,
+                        // without marking this view as successfully delivered.
+                        session.last_world_service_snapshot = None;
                         ViewerResponse::AuthoritativeRecoveryError {
                             error: super::recovery_receipt::recovery_error(
                                 "source_unavailable",

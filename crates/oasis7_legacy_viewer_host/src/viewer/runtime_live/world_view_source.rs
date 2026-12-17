@@ -3,17 +3,6 @@ use super::*;
 use crate::viewer::world_view_authority::{SourceAuthority, spatial_state_digest};
 use crate::world_service::verified_view::ReadEvidencePolicy;
 
-pub(super) fn verified_projection_digest(
-    view: &crate::world_service::verified_view::VerifiedWorldView,
-    state: &crate::runtime::WorldState,
-) -> Option<String> {
-    if view.logical_tick() != state.time {
-        return None;
-    }
-    let digest = spatial_state_digest(state)?;
-    (spatial_state_digest(&view.projection().state).as_ref() == Some(&digest)).then_some(digest)
-}
-
 impl ViewerRuntimeLiveServer {
     pub(super) fn world_view_source_authority(&self, audience: &str) -> SourceAuthority {
         let Some(config) = &self.config.world_service else {
@@ -48,12 +37,16 @@ impl ViewerRuntimeLiveServer {
             || !view.belongs_to(&reader)
             || view.evidence_policy() != ReadEvidencePolicy::Ordinary
             || view.execution_evidence_scope().is_some()
+            || view.logical_tick() != self.world.state().time
         {
             return SourceAuthority::unknown();
         }
-        let Some(actual_digest) = verified_projection_digest(view, self.world.state()) else {
+        let Some(actual_digest) = spatial_state_digest(self.world.state()) else {
             return SourceAuthority::unknown();
         };
+        if spatial_state_digest(&view.projection().state).as_ref() != Some(&actual_digest) {
+            return SourceAuthority::unknown();
+        }
         let version = view.version();
         let execution = &version.commit.binding;
         let audience_hash = blake3::hash(audience.as_bytes()).to_hex().to_string();
@@ -483,11 +476,17 @@ pub(super) mod tests {
                 Some(Ok(())),
             )
             .unwrap();
-        String::from_utf8(wire)
+        let responses: Vec<_> = String::from_utf8(wire)
             .unwrap()
             .lines()
             .map(|line| serde_json::from_str(line).unwrap())
-            .collect()
+            .collect();
+        if responses.iter().any(|response| matches!(response,
+            ViewerResponse::AuthoritativeRecoveryError { error } if error.code == "source_unavailable"))
+        {
+            assert!(session.last_world_service_snapshot.is_none());
+        }
+        responses
     }
 
     #[test]
@@ -522,6 +521,7 @@ pub(super) mod tests {
             "reader",
             "stale-height",
             "diverged-snapshot",
+            "diverged-non-spatial",
             "controlled",
         ] {
             let mut server = fixture_bound(41, 1, mode == "controlled");
@@ -540,6 +540,15 @@ pub(super) mod tests {
                 "diverged-snapshot" => {
                     let mut mirror = server.world.state().clone();
                     mirror.agents.get_mut("a").unwrap().state.pos.x_cm += 1;
+                    server.world = oasis7_runtime_host::world::new_with_state(mirror);
+                }
+                "diverged-non-spatial" => {
+                    let mut mirror = server.world.state().clone();
+                    mirror.reputation_scores.insert("a".into(), 20);
+                    assert_eq!(
+                        spatial_state_digest(&mirror),
+                        spatial_state_digest(server.world.state())
+                    );
                     server.world = oasis7_runtime_host::world::new_with_state(mirror);
                 }
                 _ => {}
@@ -592,6 +601,11 @@ pub(super) mod tests {
             assert_eq!(ack.snapshot_hash, expected_root);
             assert_eq!(ack.snapshot_height, expected_height);
             assert_eq!(ack.log_cursor, expected_cursor);
+            if let Some(view) = &server.verified_world_view {
+                assert!(
+                    &snapshot.runtime_snapshot.as_ref().unwrap().state == &view.projection().state
+                );
+            }
         }
     }
 
