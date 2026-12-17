@@ -106,9 +106,12 @@ fn one_device_logout_does_not_revoke_shared_passkey_other_device() {
                 Some(10000),
                 &s.value,
             )?;
-            assert!(valid_session(tx, "s1", 4, 6).is_err());
-            assert!(valid_session(tx, "s2", 4, 6).is_ok());
-            assert!(valid_session(tx, "s3", 4, 6).is_ok());
+            assert!(matches!(
+                valid_session(tx, "s1", 4, 6),
+                Err(super::store::StoreError::Rejected(ref code)) if code == "session_expired"
+            ));
+            assert_eq!(valid_session(tx, "s2", 4, 6)?.1.session_id, "s2");
+            assert_eq!(valid_session(tx, "s3", 4, 6)?.1.session_id, "s3");
             Ok(())
         })
         .unwrap();
@@ -130,9 +133,15 @@ fn credential_revocation_invalidates_every_derived_session_only() {
                 None,
                 &c.value,
             )?;
-            assert!(valid_session(tx, "s1", 4, 6).is_err());
-            assert!(valid_session(tx, "s2", 4, 6).is_err());
-            assert!(valid_session(tx, "s3", 4, 6).is_ok());
+            for revoked_sid in ["s1", "s2"] {
+                assert!(matches!(
+                    valid_session(tx, revoked_sid, 4, 6),
+                    Err(super::store::StoreError::Rejected(ref code)) if code == "session_expired"
+                ));
+            }
+            let (account, surviving) = valid_session(tx, "s3", 4, 6)?;
+            assert_eq!(account.account_id, "a");
+            assert_eq!(surviving.origin_credential_id, "q");
             Ok(())
         })
         .unwrap();
@@ -143,7 +152,11 @@ fn recovery_epoch_freeze_and_instance_fence_fail_closed() {
     populate(&mut store);
     store
         .transaction(|tx| {
-            assert!(valid_session(tx, "s1", 5, 6).is_err());
+            assert_eq!(valid_session(tx, "s1", 4, 6)?.0.security_epoch, 9);
+            assert!(matches!(
+                valid_session(tx, "s1", 5, 6),
+                Err(super::store::StoreError::Rejected(ref code)) if code == "session_expired"
+            ));
             let mut a = tx.get::<AccountRecord>("account:a")?.unwrap();
             a.value.security_epoch += 1;
             tx.replace(
@@ -155,7 +168,10 @@ fn recovery_epoch_freeze_and_instance_fence_fail_closed() {
                 &a.value,
             )?;
             for key in ["s1", "s2", "s3"] {
-                assert!(valid_session(tx, key, 4, 6).is_err());
+                assert!(matches!(
+                    valid_session(tx, key, 4, 6),
+                    Err(super::store::StoreError::Rejected(ref code)) if code == "session_expired"
+                ));
             }
             let mut a = tx.get::<AccountRecord>("account:a")?.unwrap();
             a.value.security_epoch = 9;
@@ -168,7 +184,10 @@ fn recovery_epoch_freeze_and_instance_fence_fail_closed() {
                 None,
                 &a.value,
             )?;
-            assert!(valid_session(tx, "s1", 4, 6).is_err());
+            assert!(matches!(
+                valid_session(tx, "s1", 4, 6),
+                Err(super::store::StoreError::Rejected(ref code)) if code == "session_expired"
+            ));
             Ok(())
         })
         .unwrap();
