@@ -254,7 +254,9 @@ impl ViewerRuntimeLiveServer {
                     if without_working_publication {
                         // The working read can contain newer private ownership
                         // or chat. Render only public data for a displaced cut.
-                        self.compat_snapshot(None)
+                        let mut snapshot = self.compat_snapshot(None);
+                        super::snapshot_privacy::omit_displaced_recovery_sidecar(&mut snapshot);
+                        snapshot
                     } else {
                         self.compat_snapshot_for_session(session)
                     }

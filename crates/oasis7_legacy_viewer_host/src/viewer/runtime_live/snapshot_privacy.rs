@@ -2,6 +2,18 @@
 use crate::runtime::{Action, Snapshot};
 use serde_json::Value;
 
+/// A displaced recovery response attests the published World, without
+/// supplementing it with the current local Agent, Player, or auth data.
+pub(super) fn omit_displaced_recovery_sidecar(snapshot: &mut super::WorldSnapshot) {
+    let model = &mut snapshot.model;
+    model.agent_prompt_profiles.clear();
+    model.agent_player_bindings.clear();
+    model.agent_player_public_key_bindings.clear();
+    model.agent_execution_debug_contexts.clear();
+    model.agent_long_term_memories.clear();
+    model.player_auth_last_nonce.clear();
+}
+
 pub(super) fn contains_private_canonical_input(value: &Value) -> bool {
     match value {
         Value::Object(object) => {

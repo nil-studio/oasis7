@@ -767,6 +767,18 @@ pub(super) mod tests {
             Some(owner_key.as_str())
         );
 
+        server
+            .llm_sidecar
+            .agent_player_bindings
+            .insert("a".into(), "unpublished-owner".into());
+        server
+            .llm_sidecar
+            .agent_public_key_bindings
+            .insert("a".into(), hex::encode([6; 32]));
+        server
+            .llm_sidecar
+            .player_auth_last_nonce
+            .insert("unpublished-owner".into(), 99);
         let mut session = RuntimeLiveSession::new();
         session.current_player_id = Some("owner".into());
         session.subscribed.insert(ViewerStream::Snapshot);
@@ -797,6 +809,13 @@ pub(super) mod tests {
         assert_eq!(ack.acknowledged_at_tick, snapshot.time);
         let public = snapshot.player_gameplay.as_ref().unwrap();
         assert!(public.agent_claim.is_none() && public.canonical_agent_chat.is_none());
+        assert!(snapshot.model.agent_player_bindings.is_empty());
+        assert!(snapshot.model.agent_player_public_key_bindings.is_empty());
+        assert!(snapshot.model.player_auth_last_nonce.is_empty());
+        assert_eq!(
+            server.llm_sidecar.player_auth_last_nonce["unpublished-owner"],
+            99
+        );
         let (version, cursor) = session.last_world_service_snapshot.unwrap();
         assert_eq!(version.commit.position, 41);
         assert_eq!(cursor.sequence, 1);
