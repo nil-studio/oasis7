@@ -1,6 +1,12 @@
+use std::convert::Infallible;
+
 use serde::{Deserialize, Serialize};
 
-use oasis7_agent_api::world_action::ResourceKind;
+use oasis7_agent_api::world_action::{HandoffMode, ResourceKind};
+use oasis7_world_state::state::{
+    BorrowedColocatedHandoffDecision, classify_material_transfer_handoff_with_work,
+    validate_target_material_stack_limit,
+};
 
 use super::super::state::LogisticsRouteV1;
 use super::super::util::sha256_hex;
@@ -21,6 +27,11 @@ pub(in crate::world) struct PreparedDueMaterialTransits {
 
 pub(super) const MATERIAL_TRANSFER_MAX_DISTANCE_KM: i64 = 10_000;
 pub(super) use oasis7_world_state::world::pure_helpers::MATERIAL_TRANSFER_MAX_INFLIGHT;
+
+/// Stable prefix encoded in [`LogisticsTransferQuote::path_id`] when a quote
+/// resolves to `HandoffMode::DirectColocated`, preserving struct field layout
+/// compatibility across downstream adapters.
+pub const DIRECT_COLOCATED_QUOTE_PATH_PREFIX: &str = "direct_colocated:";
 
 pub(super) fn normalize_logistics_route_kind(kind: &str) -> Option<String> {
     let normalized = kind.trim().to_ascii_lowercase();
@@ -114,6 +125,26 @@ pub struct LogisticsTransferQuote {
     pub conditional: bool,
 }
 
+impl LogisticsTransferQuote {
+    /// Representative co-located site or location identifier when this quote
+    /// resolves to `HandoffMode::DirectColocated`.
+    pub fn colocated_target_id(&self) -> Option<&str> {
+        self.path_id
+            .as_deref()
+            .and_then(|id| id.strip_prefix(DIRECT_COLOCATED_QUOTE_PATH_PREFIX))
+            .filter(|target| !target.is_empty())
+    }
+
+    /// Canonical handoff execution mode projected by this quote.
+    pub fn handoff_mode(&self) -> HandoffMode {
+        if self.colocated_target_id().is_some() {
+            HandoffMode::DirectColocated
+        } else {
+            HandoffMode::TransitLogistics
+        }
+    }
+}
+
 /// The pure, route-aware portion of a material transfer action.
 ///
 /// This is shared by quote and action evaluation so path identity, effective distance,
@@ -177,6 +208,43 @@ pub(super) fn material_transit_loss_amount(amount: i64, distance_km: i64, loss_b
         .saturating_mul(loss_bps as i128)
         / 10_000)
         .clamp(0, amount as i128) as i64
+}
+
+fn max_sent_within_target_stack_limit(
+    upper_sent: i64,
+    destination_before: i64,
+    distance_km: i64,
+    loss_bps: i64,
+    stack_limit: Option<i64>,
+) -> i64 {
+    if upper_sent <= 0 {
+        return 0;
+    }
+    let Some(limit) = stack_limit.filter(|limit| *limit > 0) else {
+        return upper_sent;
+    };
+    if destination_before >= limit {
+        return 0;
+    }
+    let fits = |sent: i64| {
+        let received =
+            sent.saturating_sub(material_transit_loss_amount(sent, distance_km, loss_bps));
+        validate_target_material_stack_limit(destination_before, received, Some(limit)).is_ok()
+    };
+    if fits(upper_sent) {
+        return upper_sent;
+    }
+    let mut low = 0_i64;
+    let mut high = upper_sent;
+    while low < high {
+        let mid = low + (high - low + 1) / 2;
+        if fits(mid) {
+            low = mid;
+        } else {
+            high = mid - 1;
+        }
+    }
+    low
 }
 
 /// Resolves the immutable route/path inputs for a material transfer.
@@ -500,8 +568,51 @@ impl World {
                     .map(|route| route.kind.as_str())
             })
             .unwrap_or(kind);
+        let effective_distance_km = path_plan
+            .as_ref()
+            .map(|plan| plan.effective_distance_km)
+            .unwrap_or(distance_km);
+        let path_bound = path_plan
+            .as_ref()
+            .is_some_and(|plan| plan.path_id.is_some());
+        let handoff_decision = match classify_material_transfer_handoff_with_work(
+            &self.state,
+            requester_agent_id,
+            from_ledger,
+            to_ledger,
+            0,
+            0,
+            effective_distance_km,
+            path_bound,
+            None,
+            &mut |_, _| Ok::<_, Infallible>(()),
+        ) {
+            Ok(Ok(decision)) => decision,
+            Ok(Err(denial)) => {
+                return Err(RejectReason::RuleDenied {
+                    notes: vec![denial.rule_note().to_string()],
+                });
+            }
+            Err(never) => match never {},
+        };
+        let colocated_path_id = match handoff_decision {
+            BorrowedColocatedHandoffDecision::DirectColocated(scope) => Some(format!(
+                "{}{}",
+                DIRECT_COLOCATED_QUOTE_PATH_PREFIX,
+                scope.primary_site_id().unwrap_or(scope.location_id)
+            )),
+            BorrowedColocatedHandoffDecision::LegacyUnanchoredZeroDistance
+            | BorrowedColocatedHandoffDecision::TransitLogistics => None,
+        };
+        let is_direct_colocated = colocated_path_id.is_some();
+
         let source_amount_before = self.ledger_material_balance(from_ledger, effective_kind);
         let destination_amount_before = self.ledger_material_balance(to_ledger, effective_kind);
+        let stack_limit = self
+            .state
+            .material_profiles
+            .get(effective_kind)
+            .map(|profile| profile.stack_limit);
         let route_capacity = if path_unavailable {
             Some(0)
         } else {
@@ -510,9 +621,6 @@ impl World {
                 .and_then(|plan| route_capacity_available_amount(self, plan.route_ids.as_slice()))
                 .or_else(|| route_capacity_available_amount(self, requested_route_ids.as_slice()))
         };
-        let max_transferable_amount = source_amount_before
-            .max(0)
-            .min(route_capacity.unwrap_or(i64::MAX));
         let (effective_priority, priority_reason) = match requested_priority {
             Some(priority) => (priority, "explicit_priority".to_string()),
             None => (
@@ -531,21 +639,29 @@ impl World {
                 },
             ),
         };
-        let effective_distance_km = path_plan
-            .as_ref()
-            .map(|plan| plan.effective_distance_km)
-            .unwrap_or(distance_km);
         let loss_bps = if effective_distance_km == 0 {
             0
         } else {
             material_transit_loss_bps_for_kind(self, effective_kind)
         };
-        let expected_loss_amount =
-            material_transit_loss_amount(amount, effective_distance_km, loss_bps);
-        let expected_received_amount = amount.saturating_sub(expected_loss_amount);
-        let path_bound = path_plan
-            .as_ref()
-            .is_some_and(|plan| plan.path_id.is_some());
+        let source_and_route_upper = source_amount_before
+            .max(0)
+            .min(route_capacity.unwrap_or(i64::MAX));
+        let max_transferable_amount = max_sent_within_target_stack_limit(
+            source_and_route_upper,
+            destination_amount_before,
+            effective_distance_km,
+            loss_bps,
+            stack_limit,
+        );
+        let raw_loss_amount = material_transit_loss_amount(amount, effective_distance_km, loss_bps);
+        let raw_received_amount = amount.saturating_sub(raw_loss_amount);
+        let target_stack_fits = validate_target_material_stack_limit(
+            destination_amount_before,
+            raw_received_amount,
+            stack_limit,
+        )
+        .is_ok();
         let ticks_until_arrival =
             material_transit_ticks(effective_distance_km).max(u64::from(path_bound));
         let inflight_before = self.state.pending_material_transits.len();
@@ -575,11 +691,12 @@ impl World {
             .unwrap_or(false);
         let submission_feasible = route_resolution_available
             && source_amount_before >= amount
+            && target_stack_fits
             && capacity_available
             && path_capacity_available
             && electricity_available >= tariff_electricity_total;
         let (sent_amount, expected_loss_amount, expected_received_amount) = if submission_feasible {
-            (amount, expected_loss_amount, expected_received_amount)
+            (amount, raw_loss_amount, raw_received_amount)
         } else {
             (0, 0, 0)
         };
@@ -587,12 +704,14 @@ impl World {
             "route_unavailable"
         } else if source_amount_before < amount {
             "reduce_amount_or_source_materials"
-        } else if !path_capacity_available
-            || effective_distance_km > 0 && inflight_before >= MATERIAL_TRANSFER_MAX_INFLIGHT
-        {
+        } else if !target_stack_fits {
+            "reduce_amount_for_target_stack_limit"
+        } else if !path_capacity_available || !capacity_available {
             "wait_for_transit_capacity"
         } else if electricity_available < tariff_electricity_total {
             "restore_power_or_use_lower_tariff_route"
+        } else if is_direct_colocated {
+            "submit_direct_colocated_handoff"
         } else if effective_distance_km == 0 {
             "submit_immediate_transfer"
         } else {
@@ -627,7 +746,8 @@ impl World {
             priority_reason,
             inflight_before,
             inflight_capacity: MATERIAL_TRANSFER_MAX_INFLIGHT,
-            path_id: path_plan.as_ref().and_then(|plan| plan.path_id.clone()),
+            path_id: colocated_path_id
+                .or_else(|| path_plan.as_ref().and_then(|plan| plan.path_id.clone())),
             route_ids: path_plan
                 .as_ref()
                 .map(|plan| plan.route_ids.clone())

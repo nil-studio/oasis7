@@ -188,7 +188,7 @@ mod war_settlement;
 pub use war_declaration_quote::WarDeclarationQuote;
 pub(crate) mod logistics;
 mod material_transfer_admission;
-pub use logistics::LogisticsTransferQuote;
+pub use logistics::{DIRECT_COLOCATED_QUOTE_PATH_PREFIX, LogisticsTransferQuote};
 mod market_quote_decision_preview;
 pub use market_quote_decision_preview::{MarketQuoteDecisionPreview, MarketQuoteSupplyDelta};
 mod defaults;

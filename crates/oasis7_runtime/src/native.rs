@@ -442,17 +442,17 @@ pub use world::{
     AgentIntentProviderFailureDisposition, AgentIntentRecordOutcome, AgentIntentReference,
     AuthoritativeRecoveryCommitError, AuthoritativeRecoveryCommitStatus, BorrowedWorldView,
     BuiltinReleaseManifestEntry, BuiltinReleaseManifestState,
-    CommittedAuthoritativeRecoveryGeneration, DurableCommitConfirmation, ExecutionTransaction,
-    LogisticsTransferQuote, M1ScenarioBootstrapConfig, MarketQuoteDecisionPreview,
-    MarketQuoteSupplyDelta, ModuleTickRoutingDeterministicSnapshot,
-    ModuleTickRoutingDurationBuckets, ModuleTickRoutingMetricsSnapshot, PreparedCommit,
-    PreparedStagedCommit, ProductValidationQuote, ReleaseSecurityPolicy, RootInstallContext,
-    StagedRootTransaction, StagedSubtransactionSavepoint, StagedTransition, SubsystemDelta,
-    TransitionBaseHead, TransitionBuffer, TransitionCommitError, TransitionContext,
-    TransitionKernelEntriesView, TransitionKernelState, TransitionKernelView,
-    TransitionPrepareError, TransitionReject, TransitionRollbackError, TransitionSavepoint,
-    WarDeclarationQuote, World, WorldExecutionStateIdentity, WorldRuntimeBackpressureStats,
-    WorldRuntimeMemoryLimits,
+    CommittedAuthoritativeRecoveryGeneration, DIRECT_COLOCATED_QUOTE_PATH_PREFIX,
+    DurableCommitConfirmation, ExecutionTransaction, LogisticsTransferQuote,
+    M1ScenarioBootstrapConfig, MarketQuoteDecisionPreview, MarketQuoteSupplyDelta,
+    ModuleTickRoutingDeterministicSnapshot, ModuleTickRoutingDurationBuckets,
+    ModuleTickRoutingMetricsSnapshot, PreparedCommit, PreparedStagedCommit, ProductValidationQuote,
+    ReleaseSecurityPolicy, RootInstallContext, StagedRootTransaction,
+    StagedSubtransactionSavepoint, StagedTransition, SubsystemDelta, TransitionBaseHead,
+    TransitionBuffer, TransitionCommitError, TransitionContext, TransitionKernelEntriesView,
+    TransitionKernelState, TransitionKernelView, TransitionPrepareError, TransitionReject,
+    TransitionRollbackError, TransitionSavepoint, WarDeclarationQuote, World,
+    WorldExecutionStateIdentity, WorldRuntimeBackpressureStats, WorldRuntimeMemoryLimits,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use world::{ObserverLoadControl, ObserverLoadError, ObserverReadLimits};
@@ -514,7 +514,11 @@ pub use world::{
     ResourceMaterialBalanceV1, ResourceObjectFactV1, ResourceTransferQuoteV1,
 };
 
-pub use oasis7_agent_api::world_action::GovernanceAuthorizationV1;
+pub use oasis7_agent_api::world_action::{
+    ColocatedHandoffScopeV1, ColocatedTransferReceiptViewV1, GovernanceAuthorizationV1,
+    HandoffMode, STARTER_CAUSAL_HANDOFF_PROFILE_ID, StarterBootstrapLedgerMode,
+    StarterCausalLedgerSeedPlanV1,
+};
 
 pub use world::{
     GovernanceHistoryVerificationError, ManifestHistoryLimits, ManifestPublication,
