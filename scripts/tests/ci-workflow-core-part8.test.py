@@ -648,7 +648,7 @@ class WorkflowCorePart8(unittest.TestCase):
         for changed in (direct.replace('persist-credentials: false', 'persist-credentials: true', 1),
                         direct.replace('          fetch-depth: 0', '          path: another', 1),
                         direct.replace('          fetch-depth: 0', '          repository: another/repo', 1),
-                        direct.replace('run: python3 scripts/ci-workspace-cache.py identity', 'run: false #', 1)):
+                        direct.replace('run: python3 scripts/ci-workspace-cache.py identity' if 'run: python3 scripts/ci-workspace-cache.py identity' in direct else 'workspace-cache identity', 'run: false #', 1)):
             with patch.dict(JOBS, {writer: changed}):
                 if 'sparse-checkout: ${{' in direct and 'run: false #' not in changed:
                     with self.assertRaises(AssertionError):

@@ -400,7 +400,7 @@ def validate_candidate_graph(workflow, config):
                 raise ValueError('other support must remain independent of custody builds')
             continue
         if group == 'formal_process':
-            if ('always()' not in job or 'ci-formal-plan.py" --selected' not in job
+            if ('always()' not in job or ('ci-formal-plan.py" --selected' not in job and 'execute-lane formal-plan' not in job)
                     or "needs.select.outputs.run_formal_process == 'true'" not in job):
                 raise ValueError('formal aggregation must execute when selected or failed and validate results')
             continue

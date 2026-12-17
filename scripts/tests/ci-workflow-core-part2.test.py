@@ -551,7 +551,10 @@ class WorkflowCorePart2(unittest.TestCase):
             root = Path(directory)
             authority = root / 'ci-authority'
             authority.mkdir()
-            (authority / 'ci-formal-plan.py').write_bytes((ROOT / 'scripts/ci-formal-plan.py').read_bytes())
+            if (ROOT / 'scripts/ci-formal-plan.py').is_file():
+                (authority / 'ci-formal-plan.py').write_bytes((ROOT / 'scripts/ci-formal-plan.py').read_bytes())
+            if (ROOT / 'scripts/governance/ci_gate/execute_lane_policy.py').is_file():
+                (authority / 'execute_lane_policy.py').write_bytes((ROOT / 'scripts/governance/ci_gate/execute_lane_policy.py').read_bytes())
             plan = large_transport_plan()
             plan['tested_sha'] = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
             del plan['custody_execution_version']
@@ -747,6 +750,7 @@ class WorkflowCorePart2(unittest.TestCase):
         self.assertIn('save-if: false', ws_cand)
         self.assertNotIn('actions/cache/save', ws_cand)
         self.assertNotIn('ci-workspace-cache.py stage', ws_cand)
+        self.assertNotIn('workspace-cache stage', ws_cand)
         self.assertIn('ordinary-workspace-cache-workspace-report-${{ github.sha }}', ws_cand)
         self.assertIn('ordinary-candidate-runtime-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}', cand)
         self.assertIn('--shard-job-name oasis7-test-build-candidate', ws_cand)
