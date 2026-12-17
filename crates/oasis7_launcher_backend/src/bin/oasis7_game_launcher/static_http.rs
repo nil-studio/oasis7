@@ -1123,6 +1123,7 @@ fn write_http_response_with_headers(
         200 => "OK",
         400 => "Bad Request",
         404 => "Not Found",
+        401 => "Unauthorized",
         405 => "Method Not Allowed",
         _ => "Internal Server Error",
     };
