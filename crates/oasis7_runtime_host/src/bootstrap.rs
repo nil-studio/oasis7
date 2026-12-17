@@ -327,7 +327,13 @@ fn install_starter_factory_authorities_with_ledger_mode(
         .skip(1)
         .map(|(agent_id, _)| agent_id.clone())
         .collect::<Vec<_>>();
-    for site_id in ["site-smelter", "site-assembler"] {
+    for site_id in [
+        "site-smelter",
+        "site-assembler",
+        crate::gameplay_actions::SITE_MINER_MK1,
+        crate::gameplay_actions::SITE_RADIATION_POWER_MK1,
+        crate::gameplay_actions::SITE_THERMAL_POWER_MK1,
+    ] {
         world
             .set_factory_site_authority(FactorySiteAuthorityV1 {
                 site_id: site_id.to_string(),
@@ -377,6 +383,42 @@ fn install_starter_factory_authorities_with_ledger_mode(
             })
             .map_err(|err| format!("{label} install factory profile failed: {err:?}"))?;
     }
+    for power_profile in oasis7_runtime::default_progression_construction_power_profiles() {
+        world
+            .set_factory_construction_power_profile(power_profile)
+            .map_err(|err| {
+                format!("{label} install progression construction power profile failed: {err:?}")
+            })?;
+    }
+    for factory_profile in oasis7_runtime::default_progression_factory_profiles() {
+        world
+            .upsert_factory_profile(factory_profile)
+            .map_err(|err| {
+                format!("{label} install progression factory profile failed: {err:?}")
+            })?;
+    }
+    for material_profile in oasis7_runtime::default_progression_vein_material_profiles() {
+        if !world
+            .state()
+            .material_profiles
+            .contains_key(&material_profile.kind)
+        {
+            world
+                .upsert_material_profile(material_profile)
+                .map_err(|err| format!("{label} install vein material profile failed: {err:?}"))?;
+        }
+    }
+    for recipe_profile in oasis7_runtime::default_progression_mining_recipe_profiles() {
+        if !world
+            .state()
+            .recipe_profiles
+            .contains_key(&recipe_profile.recipe_id)
+        {
+            world
+                .upsert_recipe_profile(recipe_profile)
+                .map_err(|err| format!("{label} install mining recipe profile failed: {err:?}"))?;
+        }
+    }
     let owner_ledger = MaterialLedgerId::agent(owner_agent_id);
     for (material, amount) in [
         // LegacyPreseeded keeps full upfront iron_ingot balances (10 on builder,
@@ -407,6 +449,16 @@ fn install_starter_factory_authorities_with_ledger_mode(
             seed_plan.assembler_site_iron_ingot_seed,
         )
         .map_err(|err| format!("{label} seed starter assembler recipe material failed: {err:?}"))?;
+    let miner_ledger = MaterialLedgerId::site(crate::gameplay_actions::SITE_MINER_MK1);
+    for (vein_kind, amount) in [
+        ("fragment_iron_vein", 48),
+        ("fragment_copper_vein", 24),
+        ("fragment_carbon_vein", 24),
+    ] {
+        world
+            .set_ledger_material_balance(miner_ledger.clone(), vein_kind, amount)
+            .map_err(|err| format!("{label} seed starter miner vein deposit failed: {err:?}"))?;
+    }
     Ok(())
 }
 

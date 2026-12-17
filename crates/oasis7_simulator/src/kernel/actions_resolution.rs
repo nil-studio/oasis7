@@ -389,9 +389,9 @@ impl WorldKernel {
                 },
             };
         }
-        let is_radiation_power_factory =
-            factory_kind.eq_ignore_ascii_case(FACTORY_KIND_RADIATION_POWER_MK1);
-        if is_radiation_power_factory && self.model.power_plants.contains_key(&factory_id) {
+        let built_power_plant =
+            self.power_plant_for_built_factory(&factory_id, &factory_kind, &location_id, &owner);
+        if built_power_plant.is_some() && self.model.power_plants.contains_key(&factory_id) {
             return WorldEventKind::ActionRejected {
                 reason: RejectReason::FacilityAlreadyExists {
                     facility_id: factory_id,
@@ -461,22 +461,8 @@ impl WorldKernel {
                 kind: factory_kind.clone(),
             },
         );
-        if is_radiation_power_factory {
-            self.model.power_plants.insert(
-                factory_id.clone(),
-                PowerPlant {
-                    id: factory_id.clone(),
-                    location_id: location_id.clone(),
-                    owner: owner.clone(),
-                    capacity_per_tick: self.config.economy.radiation_power_plant_output_per_tick,
-                    current_output: 0,
-                    fuel_cost_per_pu: 0,
-                    maintenance_cost: 0,
-                    status: PlantStatus::Running,
-                    efficiency: 1.0,
-                    degradation: 0.0,
-                },
-            );
+        if let Some(plant) = built_power_plant {
+            self.model.power_plants.insert(factory_id.clone(), plant);
         }
         WorldEventKind::FactoryBuilt {
             owner,

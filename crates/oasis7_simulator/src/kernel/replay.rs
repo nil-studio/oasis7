@@ -13,7 +13,6 @@ use super::micro_depot_validation::validate_micro_depot_exact_resource_debits;
 use super::types::WorldEventKind;
 
 const LOCATION_ELECTRICITY_POOL_REMOVED_NOTE: &str = "location electricity pool removed";
-const FACTORY_KIND_RADIATION_POWER_MK1: &str = "factory.power.radiation.mk1";
 
 impl WorldKernel {
     pub(super) fn apply_event(&mut self, event: &KernelEvent) -> Result<(), PersistError> {
@@ -349,7 +348,9 @@ impl WorldKernel {
                         kind: factory_kind.clone(),
                     },
                 );
-                if factory_kind.eq_ignore_ascii_case(FACTORY_KIND_RADIATION_POWER_MK1) {
+                if let Some(plant) =
+                    self.power_plant_for_built_factory(factory_id, factory_kind, location_id, owner)
+                {
                     if self.model.power_plants.contains_key(factory_id) {
                         return Err(PersistError::ReplayConflict {
                             message: format!(
@@ -357,24 +358,7 @@ impl WorldKernel {
                             ),
                         });
                     }
-                    self.model.power_plants.insert(
-                        factory_id.clone(),
-                        super::super::power::PowerPlant {
-                            id: factory_id.clone(),
-                            location_id: location_id.clone(),
-                            owner: owner.clone(),
-                            capacity_per_tick: self
-                                .config
-                                .economy
-                                .radiation_power_plant_output_per_tick,
-                            current_output: 0,
-                            fuel_cost_per_pu: 0,
-                            maintenance_cost: 0,
-                            status: super::super::power::PlantStatus::Running,
-                            efficiency: 1.0,
-                            degradation: 0.0,
-                        },
-                    );
+                    self.model.power_plants.insert(factory_id.clone(), plant);
                 }
             }
             WorldEventKind::RecipeScheduled {

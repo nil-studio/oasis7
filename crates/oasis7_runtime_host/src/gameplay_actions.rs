@@ -130,6 +130,7 @@ pub fn build_runtime_action_from_gameplay_request(
             FACTORY_ASSEMBLER_MK1,
             FACTORY_ASSEMBLER_MK1,
         ),
+<<<<<<< HEAD
         other => {
             if let Some((factory_id, recipe_id, batches)) =
                 base_schedule_recipe_batches_for_action_id(other)
@@ -148,6 +149,111 @@ pub fn build_runtime_action_from_gameplay_request(
                 None
             }
         }
+=======
+        ACTION_SCHEDULE_SMELTER_IRON_INGOT => runtime_schedule_recipe_action(
+            target_agent_id,
+            FACTORY_SMELTER_MK1,
+            RECIPE_SMELTER_IRON_INGOT,
+            12,
+        ),
+        ACTION_SCHEDULE_SMELTER_COPPER_WIRE => runtime_schedule_recipe_action(
+            target_agent_id,
+            FACTORY_SMELTER_MK1,
+            RECIPE_SMELTER_COPPER_WIRE,
+            12,
+        ),
+        ACTION_SCHEDULE_SMELTER_POLYMER_RESIN => runtime_schedule_recipe_action(
+            target_agent_id,
+            FACTORY_SMELTER_MK1,
+            RECIPE_SMELTER_POLYMER_RESIN,
+            4,
+        ),
+        ACTION_SCHEDULE_SMELTER_ALLOY_PLATE => runtime_schedule_recipe_action(
+            target_agent_id,
+            FACTORY_SMELTER_MK1,
+            RECIPE_SMELTER_ALLOY_PLATE,
+            4,
+        ),
+        ACTION_SCHEDULE_ASSEMBLER_GEAR => runtime_schedule_recipe_action(
+            target_agent_id,
+            FACTORY_ASSEMBLER_MK1,
+            RECIPE_ASSEMBLER_GEAR,
+            4,
+        ),
+        ACTION_SCHEDULE_ASSEMBLER_CONTROL_CHIP => runtime_schedule_recipe_action(
+            target_agent_id,
+            FACTORY_ASSEMBLER_MK1,
+            RECIPE_ASSEMBLER_CONTROL_CHIP,
+            4,
+        ),
+        ACTION_SCHEDULE_ASSEMBLER_MOTOR_MK1 => runtime_schedule_recipe_action(
+            target_agent_id,
+            FACTORY_ASSEMBLER_MK1,
+            RECIPE_ASSEMBLER_MOTOR_MK1,
+            2,
+        ),
+        ACTION_SCHEDULE_ASSEMBLER_LOGISTICS_DRONE => runtime_schedule_recipe_action(
+            target_agent_id,
+            FACTORY_ASSEMBLER_MK1,
+            RECIPE_ASSEMBLER_LOGISTICS_DRONE,
+            1,
+        ),
+        ACTION_SCHEDULE_ASSEMBLER_SENSOR_PACK => runtime_schedule_recipe_action(
+            target_agent_id,
+            FACTORY_ASSEMBLER_MK1,
+            RECIPE_ASSEMBLER_SENSOR_PACK,
+            2,
+        ),
+        ACTION_SCHEDULE_ASSEMBLER_MODULE_RACK => runtime_schedule_recipe_action(
+            target_agent_id,
+            FACTORY_ASSEMBLER_MK1,
+            RECIPE_ASSEMBLER_MODULE_RACK,
+            1,
+        ),
+        ACTION_SCHEDULE_ASSEMBLER_FACTORY_CORE => runtime_schedule_recipe_action(
+            target_agent_id,
+            FACTORY_ASSEMBLER_MK1,
+            RECIPE_ASSEMBLER_FACTORY_CORE,
+            1,
+        ),
+        ACTION_BUILD_MINER_MK1 => runtime_factory_build_action(
+            target_agent_id,
+            SITE_MINER_MK1,
+            FACTORY_MINER_MK1,
+            FACTORY_MINER_MK1,
+        ),
+        ACTION_BUILD_RADIATION_POWER_MK1 => runtime_factory_build_action(
+            target_agent_id,
+            SITE_RADIATION_POWER_MK1,
+            FACTORY_RADIATION_POWER_MK1,
+            FACTORY_RADIATION_POWER_MK1,
+        ),
+        ACTION_BUILD_THERMAL_POWER_MK1 => runtime_factory_build_action(
+            target_agent_id,
+            SITE_THERMAL_POWER_MK1,
+            FACTORY_THERMAL_POWER_MK1,
+            FACTORY_THERMAL_POWER_MK1,
+        ),
+        ACTION_SCHEDULE_MINER_EXTRACT_IRON_ORE => runtime_schedule_recipe_action(
+            target_agent_id,
+            FACTORY_MINER_MK1,
+            "recipe.miner.extract_iron_ore",
+            2,
+        ),
+        ACTION_SCHEDULE_MINER_EXTRACT_COPPER_ORE => runtime_schedule_recipe_action(
+            target_agent_id,
+            FACTORY_MINER_MK1,
+            "recipe.miner.extract_copper_ore",
+            2,
+        ),
+        ACTION_SCHEDULE_MINER_EXTRACT_CARBON_FUEL => runtime_schedule_recipe_action(
+            target_agent_id,
+            FACTORY_MINER_MK1,
+            "recipe.miner.extract_carbon_fuel",
+            2,
+        ),
+        _ => None,
+>>>>>>> daef93a ([Slice: Adapter] Wire mining and power plant runtime settlement and closed-loop progression (#9837))
     }
     .ok_or_else(|| GameplayActionError {
         code: "unknown_gameplay_action".to_string(),
@@ -418,11 +524,11 @@ fn require_first_agent_claim_target(
 }
 
 fn factory_spec_for_kind(factory_kind: &str, factory_id: &str) -> Option<FactoryModuleSpec> {
-    oasis7_runtime::builtin_factory_spec(factory_kind, factory_id)
+    oasis7_runtime::builtin_or_progression_factory_spec(factory_kind, factory_id)
 }
 
 fn recipe_plan_for_id(recipe_id: &str, accepted_batches: u32) -> Option<RecipeExecutionPlan> {
-    oasis7_runtime::builtin_recipe_plan(recipe_id, accepted_batches)
+    oasis7_runtime::builtin_or_progression_recipe_plan(recipe_id, accepted_batches)
 }
 
 pub fn first_delivery_preview_inputs(action_id: &str) -> Option<Vec<MaterialStack>> {
@@ -439,6 +545,26 @@ pub fn first_delivery_preview_inputs(action_id: &str) -> Option<Vec<MaterialStac
         }
         ACTION_SCHEDULE_ASSEMBLER_FACTORY_CORE => {
             recipe_plan_for_id(RECIPE_ASSEMBLER_FACTORY_CORE, 1).map(|plan| plan.consume)
+        }
+        ACTION_BUILD_MINER_MK1 => {
+            factory_spec_for_kind(FACTORY_MINER_MK1, FACTORY_MINER_MK1).map(|spec| spec.build_cost)
+        }
+        ACTION_BUILD_RADIATION_POWER_MK1 => {
+            factory_spec_for_kind(FACTORY_RADIATION_POWER_MK1, FACTORY_RADIATION_POWER_MK1)
+                .map(|spec| spec.build_cost)
+        }
+        ACTION_BUILD_THERMAL_POWER_MK1 => {
+            factory_spec_for_kind(FACTORY_THERMAL_POWER_MK1, FACTORY_THERMAL_POWER_MK1)
+                .map(|spec| spec.build_cost)
+        }
+        ACTION_SCHEDULE_MINER_EXTRACT_IRON_ORE => {
+            recipe_plan_for_id("recipe.miner.extract_iron_ore", 2).map(|plan| plan.consume)
+        }
+        ACTION_SCHEDULE_MINER_EXTRACT_COPPER_ORE => {
+            recipe_plan_for_id("recipe.miner.extract_copper_ore", 2).map(|plan| plan.consume)
+        }
+        ACTION_SCHEDULE_MINER_EXTRACT_CARBON_FUEL => {
+            recipe_plan_for_id("recipe.miner.extract_carbon_fuel", 2).map(|plan| plan.consume)
         }
         _ => None,
     }
@@ -503,6 +629,7 @@ mod native_owner_tests {
     }
 
     #[test]
+<<<<<<< HEAD
     fn preset_gameplay_actions_freeze_batch_duration_ladder_and_state_durability_surcharge() {
         for (action_id, expected_batches, expected_duration, expected_base_power) in [
             (ACTION_SCHEDULE_SMELTER_IRON_INGOT_SMALL, 2, 1, 16),
@@ -558,5 +685,67 @@ mod native_owner_tests {
         assert_eq!(plan.accepted_batches, 6);
         assert_eq!(plan.duration_ticks, 3);
         assert_eq!(plan.power_required, 60);
+=======
+    fn progression_mining_and_power_gameplay_actions_resolve_canonical_specs_and_plans() {
+        for (action_id, expected_site, expected_factory) in [
+            (ACTION_BUILD_MINER_MK1, SITE_MINER_MK1, FACTORY_MINER_MK1),
+            (
+                ACTION_BUILD_RADIATION_POWER_MK1,
+                SITE_RADIATION_POWER_MK1,
+                FACTORY_RADIATION_POWER_MK1,
+            ),
+            (
+                ACTION_BUILD_THERMAL_POWER_MK1,
+                SITE_THERMAL_POWER_MK1,
+                FACTORY_THERMAL_POWER_MK1,
+            ),
+        ] {
+            let action = build_runtime_action_from_gameplay_request(&request(action_id, "agent-1"))
+                .expect("progression build gameplay action");
+            assert!(matches!(
+                action,
+                RuntimeAction::BuildFactory {
+                    ref builder_agent_id,
+                    ref site_id,
+                    ref spec,
+                } if builder_agent_id == "agent-1"
+                    && site_id == expected_site
+                    && spec.factory_id == expected_factory
+            ));
+            assert!(first_delivery_preview_inputs(action_id).is_some());
+        }
+
+        for (action_id, expected_recipe) in [
+            (
+                ACTION_SCHEDULE_MINER_EXTRACT_IRON_ORE,
+                "recipe.miner.extract_iron_ore",
+            ),
+            (
+                ACTION_SCHEDULE_MINER_EXTRACT_COPPER_ORE,
+                "recipe.miner.extract_copper_ore",
+            ),
+            (
+                ACTION_SCHEDULE_MINER_EXTRACT_CARBON_FUEL,
+                "recipe.miner.extract_carbon_fuel",
+            ),
+        ] {
+            let action = build_runtime_action_from_gameplay_request(&request(action_id, "agent-1"))
+                .expect("progression miner schedule gameplay action");
+            assert!(matches!(
+                action,
+                RuntimeAction::ScheduleRecipe {
+                    ref requester_agent_id,
+                    ref factory_id,
+                    ref recipe_id,
+                    ref plan,
+                    ..
+                } if requester_agent_id == "agent-1"
+                    && factory_id == FACTORY_MINER_MK1
+                    && recipe_id == expected_recipe
+                    && plan.accepted_batches == 2
+            ));
+            assert!(first_delivery_preview_inputs(action_id).is_some());
+        }
+>>>>>>> daef93a ([Slice: Adapter] Wire mining and power plant runtime settlement and closed-loop progression (#9837))
     }
 }

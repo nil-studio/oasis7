@@ -586,7 +586,7 @@ impl World {
                         oasis7_agent_api::world_action::WorldRuleCommandV1::IndustrialWork { command } => {
                             if let oasis7_agent_api::world_action::IndustrialWorkCommandV1::StartRoot { root_ref, .. } = command.as_ref() {
                                 let root = self.state.world_rules.as_ref().and_then(|rules| rules.industrial_work.roots.get(&root_ref.id)).filter(|r| r.root_ref == *root_ref).ok_or_else(|| denied("industrial root unavailable"))?;
-                                crate::builtin_recipe_plan(&root.pinned_recipe_id, root.accepted_batches).ok_or_else(|| denied("industrial recipe unavailable"))?.power_required
+                                crate::builtin_or_progression_recipe_plan(&root.pinned_recipe_id, root.accepted_batches).ok_or_else(|| denied("industrial recipe unavailable"))?.power_required
                             } else { 0 }
                         }
                         oasis7_agent_api::world_action::WorldRuleCommandV1::ConfirmAgentOrder {
@@ -644,8 +644,11 @@ impl World {
                 {
                     return Err(denied("domain_quote_construction_power_invalid"));
                 }
-                let canonical = crate::builtin_factory_spec(&power.factory_kind, &spec.factory_id)
-                    .ok_or_else(|| denied("domain_quote_factory_kind_unsupported"))?;
+                let canonical = crate::builtin_or_progression_factory_spec(
+                    &power.factory_kind,
+                    &spec.factory_id,
+                )
+                .ok_or_else(|| denied("domain_quote_factory_kind_unsupported"))?;
                 if &canonical != spec {
                     return Err(denied("domain_quote_factory_spec_mismatch"));
                 }
@@ -673,7 +676,7 @@ impl World {
             Action::ScheduleEssentialRecipe {
                 recipe_id, batches, ..
             } => {
-                crate::builtin_recipe_plan(recipe_id, *batches)
+                crate::builtin_or_progression_recipe_plan(recipe_id, *batches)
                     .ok_or_else(|| denied("domain_quote_unsupported"))?
                     .power_required
             }
@@ -683,8 +686,9 @@ impl World {
                 plan,
                 ..
             } => {
-                let base_plan = crate::builtin_recipe_plan(recipe_id, plan.accepted_batches)
-                    .ok_or_else(|| denied("domain_quote_unsupported"))?;
+                let base_plan =
+                    crate::builtin_or_progression_recipe_plan(recipe_id, plan.accepted_batches)
+                        .ok_or_else(|| denied("domain_quote_unsupported"))?;
                 let world_plan = oasis7_world_state::state::industry_transition::batch_durability::build_world_paced_builtin_recipe_plan(
                     &self.state,
                     factory_id,
@@ -692,7 +696,9 @@ impl World {
                     plan.accepted_batches,
                 )
                 .ok_or_else(|| denied("domain_quote_unsupported"))?;
-                let preset_plan = oasis7_agent_api::world_quote::canonical_recipe_batch_preset_counts(recipe_id)
+                let preset_counts = oasis7_agent_api::world_quote::canonical_recipe_batch_preset_counts(recipe_id)
+                    .or_else(|| oasis7_agent_api::world_quote::progression_mining_recipe_batch_preset_counts(recipe_id));
+                let preset_plan = preset_counts
                     .filter(|counts| counts.contains(&plan.accepted_batches))
                     .and_then(|_| {
                         oasis7_world_state::state::industry_transition::batch_durability::resolve_world_liquidity_preset_pacing_params(
@@ -702,7 +708,7 @@ impl World {
                         )
                     })
                     .and_then(|pacing| {
-                        oasis7_agent_api::world_quote::builtin_paced_recipe_plan(
+                        oasis7_agent_api::world_quote::builtin_or_progression_paced_recipe_plan(
                             recipe_id,
                             plan.accepted_batches,
                             pacing,

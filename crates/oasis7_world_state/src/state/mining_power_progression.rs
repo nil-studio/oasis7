@@ -1,6 +1,5 @@
 //! Post-first-product mining & power generation progression gating, single-boundary
 //! periodic `owner Electricity` settlement, and owner energy-loop read projections.
-// dark: #9837
 
 use super::factory_durability_projection::normalized_factory_durability_ppm;
 use super::*;
@@ -18,12 +17,10 @@ use oasis7_wasm_abi::{MaterialDefaultPriority, MaterialTransportLossClass};
 
 /// Canonical `FactoryDurabilityChanged.reason` identifying the single periodic
 /// M4 power generation settlement boundary.
-// dark: #9837
 pub const POWER_PLANT_DEPRECIATION_SETTLEMENT_REASON: &str = "depreciation_tick";
 
 /// Optional fuel debit committed atomically alongside a power plant's periodic
 /// `owner Electricity` credit.
-// dark: #9837
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PowerPlantFuelDebitV1 {
     pub ledger: MaterialLedgerId,
@@ -35,7 +32,6 @@ pub struct PowerPlantFuelDebitV1 {
 
 /// Verified periodic `owner Electricity` credit and optional fuel debit for one
 /// active power plant on one `depreciation_tick` transition.
-// dark: #9837
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PowerPlantTickCreditV1 {
     pub factory_id: String,
@@ -49,7 +45,6 @@ pub struct PowerPlantTickCreditV1 {
 
 /// Deterministic outcome of evaluating a power plant at the periodic
 /// `FactoryDurabilityChanged` settlement boundary.
-// dark: #9837
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum PowerPlantTickSettlementOutcome {
@@ -87,7 +82,6 @@ pub enum PowerPlantTickSettlementOutcome {
 ///   duplicate journal replay.
 /// - Stalls cleanly (`0` fuel consumed, `0` electricity credited) when paused,
 ///   depleted (`durability_ppm == 0`), fuel-starved, or on `i64` addition overflow.
-// dark: #9837
 pub fn plan_power_plant_periodic_settlement_from_parts(
     factory: &FactoryState,
     current_factory_durability_ppm: i64,
@@ -170,7 +164,6 @@ pub fn plan_power_plant_periodic_settlement_from_parts(
 
 /// Canonical default [`FactoryProfileV1`] entries for post-first-product mining
 /// and power generation progression facilities.
-// dark: #9837
 pub fn default_progression_factory_profiles() -> Vec<FactoryProfileV1> {
     PROGRESSION_FACTORY_KIND_IDS
         .iter()
@@ -186,7 +179,6 @@ pub fn default_progression_factory_profiles() -> Vec<FactoryProfileV1> {
 
 /// Canonical default [`FactoryConstructionPowerProfileV1`] entries for post-first-product
 /// mining and power generation progression facilities.
-// dark: #9837
 pub fn default_progression_construction_power_profiles() -> Vec<FactoryConstructionPowerProfileV1> {
     PROGRESSION_FACTORY_KIND_IDS
         .iter()
@@ -206,7 +198,6 @@ pub fn default_progression_construction_power_profiles() -> Vec<FactoryConstruct
 }
 
 /// Canonical default [`MaterialProfileV1`] entries for finite site-fragment vein deposits.
-// dark: #9837
 pub fn default_progression_vein_material_profiles() -> Vec<MaterialProfileV1> {
     [
         MATERIAL_FRAGMENT_IRON_VEIN,
@@ -227,7 +218,6 @@ pub fn default_progression_vein_material_profiles() -> Vec<MaterialProfileV1> {
 }
 
 /// Canonical default [`RecipeProfileV1`] entries for `Miner MK1` extraction recipes.
-// dark: #9837
 pub fn default_progression_mining_recipe_profiles() -> Vec<RecipeProfileV1> {
     vec![
         RecipeProfileV1 {
@@ -394,7 +384,6 @@ impl WorldState {
     /// Returns `true` when the world has the starter Smelter -> Assembler profile chain
     /// configured, activating post-first-product progression gating for canonical
     /// progression facilities (`factory.miner.mk1`, `factory.power.*`).
-    // dark: #9837
     pub fn has_starter_industrial_chain_configured(&self) -> bool {
         self.factory_profiles
             .contains_key(STARTER_SMELTER_FACTORY_ID)
@@ -405,7 +394,6 @@ impl WorldState {
 
     /// Evaluates canonical starter first-product (`iron_ingot` on `factory.smelter.mk1`)
     /// settlement evidence directly, independent of `factory.assembler.mk1` build readiness.
-    // dark: #9837
     pub fn starter_first_product_settled_with_work<E>(
         &self,
         work: &mut impl FnMut(u64, u64) -> Result<(), E>,
@@ -464,7 +452,6 @@ impl WorldState {
     }
 
     /// Non-metered wrapper around [`Self::starter_first_product_settled_with_work`].
-    // dark: #9837
     pub fn starter_first_product_settled(&self) -> bool {
         match self.starter_first_product_settled_with_work(&mut |_, _| {
             Ok::<_, std::convert::Infallible>(())
@@ -484,10 +471,10 @@ impl WorldState {
     ///   profile chain return `Ok(None)` so standalone WASM/delegation tests remain valid.
     /// - Evaluates first-product settlement independently of `factory.assembler.mk1`
     ///   profile readiness so disabling Assembler later never re-locks mining or power.
-    // dark: #9837
-    pub fn progression_factory_build_blocker_with_work<E>(
+    pub fn progression_factory_build_blocker_with_chain_and_work<E>(
         &self,
         factory_id: &str,
+        has_starter_chain: bool,
         _now: WorldTime,
         work: &mut impl FnMut(u64, u64) -> Result<(), E>,
     ) -> Result<Option<String>, E> {
@@ -496,7 +483,7 @@ impl WorldState {
             return Ok(None);
         }
         work(2, 32)?;
-        if !self.has_starter_industrial_chain_configured() {
+        if !has_starter_chain {
             return Ok(None);
         }
         if !self.starter_first_product_settled_with_work(work)? {
@@ -508,8 +495,21 @@ impl WorldState {
         Ok(None)
     }
 
+    pub fn progression_factory_build_blocker_with_work<E>(
+        &self,
+        factory_id: &str,
+        now: WorldTime,
+        work: &mut impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<Option<String>, E> {
+        self.progression_factory_build_blocker_with_chain_and_work(
+            factory_id,
+            self.has_starter_industrial_chain_configured(),
+            now,
+            work,
+        )
+    }
+
     /// Non-metered wrapper around [`Self::progression_factory_build_blocker_with_work`].
-    // dark: #9837
     pub fn progression_factory_build_blocker(&self, factory_id: &str) -> Option<String> {
         match self.progression_factory_build_blocker_with_work(
             factory_id,
@@ -523,7 +523,6 @@ impl WorldState {
 
     /// Evaluates periodic `owner Electricity` settlement for `factory_id` against live
     /// [`WorldState`] balances on a `FactoryDurabilityChanged` event.
-    // dark: #9837
     pub fn plan_power_plant_periodic_settlement(
         &self,
         factory_id: &str,

@@ -4,6 +4,7 @@ use super::WorldKernel;
 use super::types::WorldEvent;
 
 const FACTORY_KIND_RADIATION_POWER_MK1: &str = "factory.power.radiation.mk1";
+const FACTORY_KIND_THERMAL_POWER_MK1: &str = "factory.power.thermal.mk1";
 
 impl WorldKernel {
     /// Process power consumption for all agents (idle consumption).
@@ -257,5 +258,37 @@ impl WorldKernel {
             .filter(|(_, a)| a.power.is_shutdown())
             .map(|(id, _)| id.clone())
             .collect()
+    }
+
+    pub(super) fn power_plant_for_built_factory(
+        &self,
+        factory_id: &str,
+        factory_kind: &str,
+        location_id: &str,
+        owner: &super::super::types::ResourceOwner,
+    ) -> Option<super::super::power::PowerPlant> {
+        let capacity_per_tick =
+            if factory_kind.eq_ignore_ascii_case(FACTORY_KIND_RADIATION_POWER_MK1) {
+                self.config.economy.radiation_power_plant_output_per_tick
+            } else if factory_kind.eq_ignore_ascii_case(FACTORY_KIND_THERMAL_POWER_MK1) {
+                self.config
+                    .economy
+                    .radiation_power_plant_output_per_tick
+                    .saturating_mul(2)
+            } else {
+                return None;
+            };
+        Some(super::super::power::PowerPlant {
+            id: factory_id.to_string(),
+            location_id: location_id.to_string(),
+            owner: owner.clone(),
+            capacity_per_tick,
+            current_output: 0,
+            fuel_cost_per_pu: 0,
+            maintenance_cost: 0,
+            status: PlantStatus::Running,
+            efficiency: 1.0,
+            degradation: 0.0,
+        })
     }
 }

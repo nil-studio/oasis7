@@ -1039,3 +1039,102 @@ fn power_order_match_sweeps_many_resting_orders_in_priority_order() {
     }
     assert!(kernel.model().power_order_book.open_orders.is_empty());
 }
+
+#[test]
+fn thermal_power_plant_and_miner_recipes_isolate_idle_battery_and_replay_deterministically() {
+    let mut config = WorldConfig::default();
+    config.economy.factory_build_electricity_cost = 4;
+    config.economy.factory_build_hardware_cost = 0;
+    config.economy.radiation_power_plant_output_per_tick = 12;
+    config.economy.recipe_electricity_cost_per_batch = 6;
+    let mut kernel = WorldKernel::with_config(config);
+
+    // Shadow location with 0 radiation proves thermal power plant does not depend on radiation.
+    let mut profile = LocationProfile::default();
+    profile.radiation_emission_per_tick = 0;
+    kernel.submit_action(Action::RegisterLocation {
+        location_id: "loc-shadow".to_string(),
+        name: "shadow".to_string(),
+        pos: pos(0, 0),
+        profile,
+    });
+    kernel.submit_action(Action::RegisterAgent {
+        agent_id: "agent-1".to_string(),
+        location_id: "loc-shadow".to_string(),
+    });
+    kernel.step_until_empty();
+
+    let base_snapshot = kernel.kernel_snapshot();
+    let owner = ResourceOwner::Agent {
+        agent_id: "agent-1".to_string(),
+    };
+    seed_owner_resource(&mut kernel, owner.clone(), ResourceKind::Electricity, 8);
+    let mid_snapshot = kernel.kernel_snapshot();
+
+    let idle_battery_before = kernel.model().agents["agent-1"].power.level;
+    kernel.submit_action(Action::BuildFactory {
+        owner: owner.clone(),
+        location_id: "loc-shadow".to_string(),
+        factory_id: "factory.power.thermal.mk1".to_string(),
+        factory_kind: "factory.power.thermal.mk1".to_string(),
+    });
+    kernel.submit_action(Action::BuildFactory {
+        owner: owner.clone(),
+        location_id: "loc-shadow".to_string(),
+        factory_id: "factory.miner.mk1".to_string(),
+        factory_kind: "factory.miner.mk1".to_string(),
+    });
+    kernel.step_until_empty();
+    assert_eq!(
+        kernel.model().agents["agent-1"]
+            .resources
+            .get(ResourceKind::Electricity),
+        0
+    );
+
+    // Thermal power plant credits +24 Electricity solely to owner Electricity (0 idle battery or location leakage).
+    let events = kernel.process_power_generation_tick();
+    assert_eq!(events.len(), 1);
+    assert_eq!(
+        kernel.model().agents["agent-1"]
+            .resources
+            .get(ResourceKind::Electricity),
+        24
+    );
+    assert_eq!(
+        kernel.model().agents["agent-1"].power.level,
+        idle_battery_before,
+        "Simulator Agent idle battery must remain isolated from owner Electricity power generation"
+    );
+    assert_eq!(
+        kernel.model().locations["loc-shadow"]
+            .resources
+            .get(ResourceKind::Electricity),
+        0
+    );
+
+    // Miner MK1 extraction recipe runs using regenerated owner Electricity.
+    kernel.submit_action(Action::ScheduleRecipe {
+        owner: owner.clone(),
+        factory_id: "factory.miner.mk1".to_string(),
+        recipe_id: "recipe.miner.extract_iron_ore".to_string(),
+        batches: 2,
+    });
+    let scheduled = kernel.step().expect("schedule miner extraction");
+    assert!(matches!(
+        scheduled.kind,
+        WorldEventKind::RecipeScheduled { .. }
+    ));
+    assert_eq!(
+        kernel.model().agents["agent-1"]
+            .resources
+            .get(ResourceKind::Electricity),
+        18
+    );
+
+    let journal = kernel.kernel_journal_snapshot();
+    let replayed = WorldKernel::replay_from_kernel_snapshot(mid_snapshot, journal)
+        .expect("replay simulator journal");
+    assert_eq!(replayed.model(), kernel.model());
+    let _ = base_snapshot;
+}

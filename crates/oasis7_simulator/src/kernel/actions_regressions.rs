@@ -153,6 +153,30 @@ impl WorldKernel {
                 finished_product_id: "factory_core",
                 finished_product_units_per_batch: 1,
             }),
+            "recipe.miner.extract_iron_ore" => Some(RecipePlan {
+                required_factory_kind: FACTORY_KIND_MINER_MK1,
+                electricity_per_batch: (economy.recipe_electricity_cost_per_batch / 2).max(1),
+                hardware_per_batch: 0,
+                data_output_per_batch: economy.recipe_data_output_per_batch,
+                finished_product_id: "iron_ore",
+                finished_product_units_per_batch: 8,
+            }),
+            "recipe.miner.extract_copper_ore" => Some(RecipePlan {
+                required_factory_kind: FACTORY_KIND_MINER_MK1,
+                electricity_per_batch: (economy.recipe_electricity_cost_per_batch / 2).max(1),
+                hardware_per_batch: 0,
+                data_output_per_batch: economy.recipe_data_output_per_batch,
+                finished_product_id: "copper_ore",
+                finished_product_units_per_batch: 6,
+            }),
+            "recipe.miner.extract_carbon_fuel" => Some(RecipePlan {
+                required_factory_kind: FACTORY_KIND_MINER_MK1,
+                electricity_per_batch: (economy.recipe_electricity_cost_per_batch / 2).max(1),
+                hardware_per_batch: 0,
+                data_output_per_batch: economy.recipe_data_output_per_batch,
+                finished_product_id: "carbon_fuel",
+                finished_product_units_per_batch: 6,
+            }),
             _ => None,
         }
     }
