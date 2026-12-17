@@ -21,7 +21,7 @@
 
 ### 操作
 
-1. 对照[入口矩阵](player-support-and-service-lifecycle.design.md#support-entry-results)读取 native `feedback_window.rs`、`feedback_entry.rs`，Web `feedback_window_web.rs` 及其控制面请求。
+1. 对照[入口矩阵](player-support-and-service-lifecycle.design.md#support-entry-results)读取现行 `oasis7_launcher_backend` 控制面反馈代理（`control_plane.rs`、`control_plane_chain_requests.rs`）与 `chain_transfer_wire.rs`（旧 egui `oasis7_client_launcher` 的 `feedback_window.rs`、`feedback_entry.rs`、`feedback_window_web.rs` 已随 `#7419` 移除，仅作历史设计对照）。
 2. 核对门控发生在 native helper 调用前；不能从 helper 可单独落盘推断 UI 在链禁用时也会保存。
 3. 对照实际结果或下表虚构结果选择一段说明，标出可确认的事实、不能确认的部分和玩家下一步。
 4. 检查没有把窗口打开、按钮点击、请求中、本地路径或 feedback ID 当作人工处理、全网交付或世界结果。
@@ -64,7 +64,7 @@
 
 ### 数据路径核对
 
-1. 读取 `feedback_entry.rs::submit_feedback_remote` 与 `feedback_window_web.rs::submit_feedback`，核对远端只发送 category/title/description/platform/game_version，当前版本字段为 `unknown`。文案仍要求玩家提供可核实版本或如实写未知。
+1. 读取现行 `oasis7_client_api/src/chain_transfer_wire.rs::ChainFeedbackSubmitRequest` 与 `oasis7_web_launcher` 控制面 `submit_chain_feedback` / `submit_chain_feedback_remote`（旧 `oasis7_client_launcher` 同名窗口入口已随 `#7419` 下线），核对远端只发送 category/title/description/platform/game_version，缺省版本字段为空或 `unknown`。文案仍要求玩家提供可核实版本或如实写未知。
 2. 读取 `submit_feedback_report` 和 `capture_feedback_diagnostics`，核对本地包才附带 allowlist 配置摘要及最近最多 200 行自动日志。手写标题/描述不在清洗保证内；已有专业缺口不能被文字检查关闭。
 3. 读取 `feedback.rs` 的 root/event/public view 与 `to_public_view`，确认 tombstone 后原 content 和 append events 仍在公开视图中。
 4. 读取 `feedback/replication.rs` 和 runtime `status_server_support.rs`，核对复制保留 root 的提交 IP，而 IP 是连接 peer，可能是本地或代理。不得从公开视图省略 IP 推断原记录私密，也不得说系统必然收集玩家公网 IP。核对 signer 来自节点派生，不能把作者公钥或返回 ID 说成已验证玩家身份。
@@ -310,7 +310,7 @@
 
 ```bash
 rg -n '^(##|###)|<a id=|Trace refs:' doc/readme/governance/player-support-and-service-lifecycle.design.md doc/readme/governance/player-support-and-service-lifecycle.manual.md
-rg -n 'game_version|submit_feedback_remote|submit_feedback_report' crates/oasis7_client_launcher/src/feedback_entry.rs crates/oasis7_client_launcher/src/feedback_window_web.rs
+rg -n 'game_version|submit_chain_feedback|submit_chain_feedback_remote|ChainFeedbackSubmitRequest' crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/control_plane.rs crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/control_plane_chain_requests.rs crates/oasis7_client_api/src/chain_transfer_wire.rs
 rg -n 'FeedbackRootRecord|FeedbackPublicView|fn to_public_view|submit_ip' crates/oasis7_distfs/src/feedback.rs crates/oasis7_distfs/src/feedback/replication.rs
 rg -n 'FEEDBACK_TTL_MS|expires_at_ms|peer_addr' crates/oasis7_chain_runtime/src/host/feedback_submit_api.rs crates/oasis7_chain_runtime/src/host/status_server_support.rs
 ```
