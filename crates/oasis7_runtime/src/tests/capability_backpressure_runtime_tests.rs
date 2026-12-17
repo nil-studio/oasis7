@@ -42,7 +42,7 @@ fn factory_spec(factory_id: &str, tag: &str, structural_frame: i64) -> FactoryMo
         base_power_draw: 8,
         recipe_slots: 1,
         throughput_bps: 10_000,
-        maintenance_per_tick: 1,
+        maintenance_per_tick: 0,
     }
 }
 
@@ -102,23 +102,6 @@ fn setup_runtime_industrial_world() -> World {
         });
     }
     world.step().expect("register agents");
-
-    let mut seeded_state = world.state().clone();
-    seeded_state.starter_oc_claims.insert(
-        OPERATOR.into(),
-        StarterOcClaimState {
-            agent_id: OPERATOR.into(),
-            player_id: "player-1".into(),
-            public_key: None,
-            amount: 1,
-            claimed_at: 0,
-            source_treasury_bucket_id: None,
-        },
-    );
-    let mut world = World::new_with_state(seeded_state);
-    world
-        .bind_cognition_runtime("world-runtime-hardening", "main", 0, None, "pending", 0)
-        .expect("bind cognition runtime");
 
     for loc in [LOC_STARTER, LOC_REMOTE] {
         world
@@ -190,6 +173,24 @@ fn setup_runtime_industrial_world() -> World {
         .expect("set factory.assembler.2 construction power");
 
     world
+}
+
+fn install_smelter_quote_delegation(world: &mut World) {
+    world.state.starter_oc_claims.insert(
+        OPERATOR.into(),
+        StarterOcClaimState {
+            agent_id: OPERATOR.into(),
+            player_id: "player-1".into(),
+            public_key: None,
+            amount: 1,
+            claimed_at: 0,
+            source_treasury_bucket_id: None,
+        },
+    );
+    world
+        .bind_cognition_runtime("world-runtime-hardening", "main", 0, None, "pending", 0)
+        .expect("bind cognition runtime");
+    world
         .install_agent_delegation_grant(AgentDelegationGrantV1 {
             grant_id: "grant-smelter-recipe".into(),
             source_id: format!("starter_claim:{OPERATOR}:0"),
@@ -208,8 +209,6 @@ fn setup_runtime_industrial_world() -> World {
             revoked: false,
         })
         .expect("install smelter recipe grant");
-
-    world
 }
 
 fn total_material_across_world(world: &World, kind: &str) -> i64 {
@@ -580,7 +579,9 @@ fn output_container_backpressure_zero_sink_rejection_shrunk_buffer_dual_clearanc
     let elec_before_reject = world
         .agent_resource_balance(OPERATOR, ResourceKind::Electricity)
         .expect("electricity");
-    let quote = world
+    let mut quote_world = world.clone();
+    install_smelter_quote_delegation(&mut quote_world);
+    let quote = quote_world
         .builtin_recipe_quote(OPERATOR, SMELTER_ID, "recipe.smelter.iron_ingot", 2)
         .expect("quote saturated smelter");
     let Some(RejectReason::RuleDenied { notes }) = &quote.rejection else {
