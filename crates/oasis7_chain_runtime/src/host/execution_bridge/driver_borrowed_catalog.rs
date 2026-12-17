@@ -33,6 +33,11 @@ pub(in super::super) struct Batch<'a> {
 /// The retained batch owns all decoded records until the last borrow ends.
 pub(in super::super) struct CheckedAgents<'a>(Batch<'a>);
 impl CheckedAgents<'_> {
+    #[cfg(test)]
+    pub(in super::super) fn commit(&self) -> &NodeExecutionCommitContext {
+        self.0.commit
+    }
+
     pub(in super::super) fn intents(
         &self,
     ) -> impl ExactSizeIterator<

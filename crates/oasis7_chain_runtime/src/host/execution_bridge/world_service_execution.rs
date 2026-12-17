@@ -1,7 +1,7 @@
-use oasis7_runtime_host::gameplay_service as gameplay;
-use oasis7_world_service::*;
 use oasis7_node::NodeExecutionCommitContext;
 use oasis7_runtime::{CausedBy, DomainEvent, World, WorldEventBody};
+use oasis7_runtime_host::gameplay_service as gameplay;
+use oasis7_world_service::*;
 
 // Keep canonical results contiguous for consumers that borrow the whole prefix.
 // Runtime IDs are positional because skipped requests produce no staged result.
@@ -18,14 +18,84 @@ impl StagedResults {
     }
 }
 
+type IntentRequest = SubmitIntentRequest<WorldServicePayloadV1>;
+
+// Dispatch only borrows. Ownership transfers once, when a canonical result
+// is staged. Replays drop the source without materializing a second request.
+trait IntentSource {
+    fn request(&self) -> &IntentRequest;
+    fn into_record(self) -> IntentRequest;
+}
+
+impl IntentSource for IntentRequest {
+    fn request(&self) -> &IntentRequest {
+        self
+    }
+
+    fn into_record(self) -> IntentRequest {
+        self
+    }
+}
+
+// The retained adapter has no live caller. The test supplies the independently
+// owned producer original for the result ledger and keeps the paid catalog
+// alive throughout Runtime dispatch. Neither ID nor context can be substituted.
+#[cfg(test)]
+pub(super) fn apply_checked_single(
+    world: &mut World,
+    expected: &WorldIdentity,
+    checked: &super::driver_replicated_input::borrowed_catalog::CheckedAgents<'_>,
+    original: IntentRequest,
+) -> Result<StagedResults, String> {
+    struct Checked<'a> {
+        decoded: &'a IntentRequest,
+        original: IntentRequest,
+    }
+    impl IntentSource for Checked<'_> {
+        fn request(&self) -> &IntentRequest {
+            self.decoded
+        }
+
+        fn into_record(self) -> IntentRequest {
+            self.original
+        }
+    }
+
+    let mut intents = checked.intents();
+    if intents.len() != 1 {
+        return Err("expected one checked service intent".into());
+    }
+    let (action, decoded) = intents.next().expect("checked singleton");
+    if decoded != &original {
+        return Err("service result original mismatch".into());
+    }
+    let source = Checked { decoded, original };
+    apply_sources(
+        world,
+        checked.commit(),
+        Some(expected),
+        [(action.action_id, source)],
+    )
+}
+
 pub(super) fn apply_intents(
     world: &mut World,
     context: &NodeExecutionCommitContext,
     expected_world: Option<&WorldIdentity>,
     intents: impl IntoIterator<Item = (u64, SubmitIntentRequest<WorldServicePayloadV1>)>,
 ) -> Result<StagedResults, String> {
+    apply_sources(world, context, expected_world, intents)
+}
+
+fn apply_sources<T: IntentSource>(
+    world: &mut World,
+    context: &NodeExecutionCommitContext,
+    expected_world: Option<&WorldIdentity>,
+    intents: impl IntoIterator<Item = (u64, T)>,
+) -> Result<StagedResults, String> {
     let mut staged = StagedResults::default();
-    for (action_id, request) in intents {
+    for (action_id, source) in intents {
+        let request = source.request();
         request.validate().map_err(|e| e.to_string())?;
         let correlation = derive_correlation(
             request.correlation.key.world.clone(),
@@ -63,7 +133,8 @@ pub(super) fn apply_intents(
             continue;
         }
         // Within-height duplicates also resolve to one canonical execution.
-        if let Some(existing) = staged.results
+        if let Some(existing) = staged
+            .results
             .iter()
             .find(|entry| entry.request.correlation.key == correlation.key)
         {
@@ -84,25 +155,37 @@ pub(super) fn apply_intents(
         let mut runtime_action_id = None;
         let mut rejected_cognition = None;
         let applied = match &request.signed_payload {
-            WorldServicePayloadV1::GameStarterClaim(signed)=>{
-                let binding=candidate.current_cognition_runtime_binding().map_err(|e|format!("{e:?}"))?;
-                candidate.apply_game_starter_claim(signed,&binding.branch_id,binding.reorg_epoch).map(|(receipt,id)|{runtime_action_id=id;receipt})
+            WorldServicePayloadV1::GameStarterClaim(signed) => {
+                let binding = candidate
+                    .current_cognition_runtime_binding()
+                    .map_err(|e| format!("{e:?}"))?;
+                candidate
+                    .apply_game_starter_claim(signed, &binding.branch_id, binding.reorg_epoch)
+                    .map(|(receipt, id)| {
+                        runtime_action_id = id;
+                        receipt
+                    })
             }
             WorldServicePayloadV1::GameParticipantRegister { owner, admission } => {
-                let binding = candidate.current_cognition_runtime_binding().map_err(|e| format!("{e:?}"))?;
-                candidate.apply_participant_registration(owner, admission, &binding.branch_id, binding.reorg_epoch)
+                let binding = candidate
+                    .current_cognition_runtime_binding()
+                    .map_err(|e| format!("{e:?}"))?;
+                candidate
+                    .apply_participant_registration(
+                        owner,
+                        admission,
+                        &binding.branch_id,
+                        binding.reorg_epoch,
+                    )
                     .and_then(|receipt| serde_json::to_value(receipt).map_err(|e| e.to_string()))
             }
             WorldServicePayloadV1::GameNativeDelegation(signed) => {
-                candidate.apply_native_delegation_control(
-                    signed,
-                    staged.results.iter(),
-                )
+                candidate.apply_native_delegation_control(signed, staged.results.iter())
             }
             WorldServicePayloadV1::GameExecutorControl(signed) => {
                 oasis7_world_service::game_task::prepare_executor_control(
                     &candidate,
-                    &request,
+                    request,
                     staged.results.iter(),
                 )
                 .and_then(|receipt| {
@@ -117,7 +200,7 @@ pub(super) fn apply_intents(
             WorldServicePayloadV1::GameGoalPublish(signed) => {
                 oasis7_world_service::game_task::prepare_publish(
                     &candidate,
-                    &request,
+                    request,
                     staged.results.iter(),
                     context.height,
                 )
@@ -133,7 +216,7 @@ pub(super) fn apply_intents(
             WorldServicePayloadV1::GameTaskCreate(_) => {
                 oasis7_world_service::game_task::prepare_create(
                     &candidate,
-                    &request,
+                    request,
                     staged.results.iter(),
                 )
             }
@@ -225,11 +308,9 @@ pub(super) fn apply_intents(
             WorldServicePayloadV1::Delegation(signed) => candidate
                 .apply_agent_signer_delegation(signed)
                 .map(|()| serde_json::json!({"delegation": signed.request})),
-            WorldServicePayloadV1::Scheduler(signed) => candidate
-                .apply_authenticated_scheduler_staged(
-                    signed.clone(),
-                    &staged.results,
-                ),
+            WorldServicePayloadV1::Scheduler(signed) => {
+                candidate.apply_authenticated_scheduler_staged(signed.clone(), &staged.results)
+            }
         };
         let (receipt, rejected) = match applied {
             Ok(value) => {
@@ -249,7 +330,7 @@ pub(super) fn apply_intents(
         };
         staged.push(
             CanonicalIntentResultV1 {
-                request,
+                request: source.into_record(),
                 action_id,
                 committed_height: context.height,
                 receipt,
@@ -265,7 +346,8 @@ pub(super) fn finalize_intents(world: &mut World, staged: StagedResults) -> Resu
     if staged.results.len() != staged.runtime_action_ids.len() {
         return Err("staged service action count mismatch".into());
     }
-    for (mut result, runtime_action_id) in staged.results.into_iter().zip(staged.runtime_action_ids) {
+    for (mut result, runtime_action_id) in staged.results.into_iter().zip(staged.runtime_action_ids)
+    {
         if let Some(id) = runtime_action_id {
             // Build the final receipt array directly in journal order.
             let mut events = Vec::new();
