@@ -1,7 +1,7 @@
 //! Signed active task history through the retained Node -> Host -> Runtime boundary.
 use super::super::super::{
-    driver_replicated_input::borrowed_catalog::retain,
-    world_service_execution::{apply_intents, finalize_intents},
+    driver_replicated_input::borrowed_catalog::{CheckedAgents, retain},
+    world_service_execution::{apply_checked_single, finalize_intents},
 };
 use super::*;
 use oasis7_agent_api::game::*;
@@ -82,7 +82,7 @@ fn with_checked_original(
     id: &WorldIdentity,
     height: u64,
     req: TaskIntent,
-    consume: impl FnOnce(&NodeExecutionCommitContext, TaskIntent),
+    consume: impl FnOnce(&CheckedAgents<'_>, TaskIntent),
 ) {
     use oasis7_node::{NodeConfig, NodeRole, NodeRuntime};
     use oasis7_world_service::consensus_action_payload::encode_paid_direct_intent_v1;
@@ -118,16 +118,22 @@ fn with_checked_original(
     let (action, verified) = checked.intents().next().unwrap();
     assert_eq!(action.action_id, height);
     assert_eq!(verified, &req);
-    // Reuse the fixture owner for the existing consuming execution API only
-    // after comparing the complete decoded request, including its signature.
-    consume(&commit, req);
+    let retained = pool.used();
+    consume(&checked, req);
+    assert_eq!(pool.used(), retained);
     drop(checked);
     assert_eq!(pool.used(), baseline);
 }
 
 fn admit(world: &mut World, id: &WorldIdentity, height: u64, req: TaskIntent) {
-    with_checked_original(id, height, req, |commit, original| {
-        let staged = apply_intents(world, commit, Some(id), [(height, original)]).unwrap();
+    with_checked_original(id, height, req, |checked, original| {
+        let mut different = original.clone();
+        different.deadline_unix_ms = Some(1);
+        assert!(matches!(
+            apply_checked_single(world, id, checked, different),
+            Err(reason) if reason == "service result original mismatch"
+        ));
+        let staged = apply_checked_single(world, id, checked, original).unwrap();
         finalize_intents(world, staged).unwrap();
     });
 }
