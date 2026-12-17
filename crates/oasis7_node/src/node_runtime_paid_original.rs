@@ -116,5 +116,5 @@ impl NodeRuntime {
     }
 }
 
-#[path = "node_runtime_scheduler_original.rs"]
-mod scheduler;
+#[path = "node_runtime_signed_agent_original.rs"]
+mod signed_agent;

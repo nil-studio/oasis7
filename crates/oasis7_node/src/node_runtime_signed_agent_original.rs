@@ -1,4 +1,4 @@
-//! Dark #8337. Direct Scheduler originals only. No Runtime JSON conversion,
+//! Dark #8337. Direct Scheduler and Delegation originals only. No Runtime JSON conversion,
 //! queue permit, service authorization or execution decision.
 use super::super::{DecodeError, MemoryReservation};
 use super::{
@@ -12,7 +12,7 @@ use oasis7_client_api::{
 };
 
 #[derive(Debug)]
-pub(in super::super) enum SchedulerRefusal {
+pub(in super::super) enum SignedAgentRefusal {
     Decode(DecodeError),
     Work(WorkError),
     Authority(ServiceAuthorityWorkErrorV1<MemoryReservation>),
@@ -23,9 +23,9 @@ pub(in super::super) enum SchedulerRefusal {
 fn copy_identity(value: &str) -> Result<String, WorkError> {
     let mut out = String::new();
     out.try_reserve_exact(value.len())
-        .map_err(|_| WorkError::ResourceLimited("Scheduler world allocation"))?;
+        .map_err(|_| WorkError::ResourceLimited("Agent world allocation"))?;
     if out.capacity() != value.len() {
-        return Err(WorkError::ResourceLimited("Scheduler world capacity"));
+        return Err(WorkError::ResourceLimited("Agent world capacity"));
     }
     out.push_str(value);
     Ok(out)
@@ -34,15 +34,15 @@ fn copy_identity(value: &str) -> Result<String, WorkError> {
 impl NodeRuntime {
     /// The caller must supply the trusted local genesis digest independently
     /// of the wire request. Deadline checks belong to the service owner.
-    pub(in super::super) fn prepare_paid_scheduler_original_v1(
+    pub(in super::super) fn prepare_paid_signed_agent_original_v1(
         &self,
         action_id: u64,
         raw: &ReservedValue<Vec<u8>>,
         local_genesis: &str,
         work: &mut CanonicalCborWorkV1,
         cancelled: &mut dyn FnMut() -> bool,
-    ) -> Result<ReservedValue<crate::NodeConsensusAction>, SchedulerRefusal> {
-        use SchedulerRefusal as Error;
+    ) -> Result<ReservedValue<crate::NodeConsensusAction>, SignedAgentRefusal> {
+        use SignedAgentRefusal as Error;
         let player = self.checked_local_player(action_id).map_err(Error::Work)?;
         {
             let typed = decode_paid_native_catalog_v1(
@@ -59,7 +59,6 @@ impl NodeRuntime {
             };
             if request.contract_version != WORLD_SERVICE_CONTRACT_VERSION
                 || request.deadline_unix_ms.is_some()
-                || !matches!(&request.signed_payload, WorldServicePayloadV1::Scheduler(_))
             {
                 return Err(Error::Unsupported);
             }
@@ -69,6 +68,17 @@ impl NodeRuntime {
                 cancelled: RefCell::new(cancelled),
             };
             let world_id = self.config.world_id.as_str();
+            // Correlation derives the world from local context. Independently
+            // bind the world inside the signed bytes before retaining them.
+            let signed_world = match &request.signed_payload {
+                WorldServicePayloadV1::Scheduler(s) => &s.request.captured_base_binding.world_id,
+                WorldServicePayloadV1::Delegation(s) => &s.request.world_id,
+                _ => return Err(Error::Unsupported),
+            };
+            charge(&source, 1, world_id.len()).map_err(Error::Work)?;
+            if signed_world.as_str() != world_id {
+                return Err(Error::Correlation);
+            }
             let size = add(world_id.len(), local_genesis.len()).map_err(Error::Work)?;
             charge(&source, 2, size).map_err(Error::Work)?;
             // Bridge the initial allocation until derivation has its own fee.
@@ -179,7 +189,7 @@ mod tests {
         for (i, request) in requests.into_iter().enumerate() {
             let raw = original(&pool, request);
             let entry = node
-                .prepare_paid_scheduler_original_v1(
+                .prepare_paid_signed_agent_original_v1(
                     i as u64 + 1,
                     &raw,
                     "genesis",
@@ -223,14 +233,14 @@ mod tests {
         let mut work = allowance();
         for (world, genesis) in [("other", "genesis"), ("world", "other")] {
             assert!(matches!(
-                runtime(&pool, world).prepare_paid_scheduler_original_v1(
+                runtime(&pool, world).prepare_paid_signed_agent_original_v1(
                     7,
                     &raw,
                     genesis,
                     &mut work,
                     &mut || false
                 ),
-                Err(SchedulerRefusal::Correlation)
+                Err(SignedAgentRefusal::Correlation)
             ));
             assert_eq!(pool.used(), held);
         }
@@ -238,14 +248,14 @@ mod tests {
         changed.correlation.payload_digest.push('0');
         let mismatch = original(&pool, changed);
         assert!(matches!(
-            node.prepare_paid_scheduler_original_v1(
+            node.prepare_paid_signed_agent_original_v1(
                 7,
                 &mismatch,
                 "genesis",
                 &mut work,
                 &mut || false
             ),
-            Err(SchedulerRefusal::Correlation)
+            Err(SignedAgentRefusal::Correlation)
         ));
         drop(mismatch);
         let mut changed = request;
@@ -255,10 +265,14 @@ mod tests {
         signed.signature_hex = "00".repeat(64);
         let invalid = original(&pool, changed);
         assert!(matches!(
-            node.prepare_paid_scheduler_original_v1(7, &invalid, "genesis", &mut work, &mut || {
-                false
-            }),
-            Err(SchedulerRefusal::Authority(
+            node.prepare_paid_signed_agent_original_v1(
+                7,
+                &invalid,
+                "genesis",
+                &mut work,
+                &mut || { false }
+            ),
+            Err(SignedAgentRefusal::Authority(
                 ServiceAuthorityWorkErrorV1::Protocol(_)
             ))
         ));
@@ -268,21 +282,112 @@ mod tests {
             .reserve((16 << 20) - held, MemoryClass::Ordinary)
             .unwrap();
         assert!(matches!(
-            node.prepare_paid_scheduler_original_v1(7, &raw, "genesis", &mut work, &mut || false),
-            Err(SchedulerRefusal::Decode(DecodeError::Pool(_)))
+            node.prepare_paid_signed_agent_original_v1(7, &raw, "genesis", &mut work, &mut || {
+                false
+            }),
+            Err(SignedAgentRefusal::Decode(DecodeError::Pool(_)))
         ));
         drop(pressure);
         assert!(
-            node.prepare_paid_scheduler_original_v1(7, &raw, "genesis", &mut work, &mut || true)
+            node.prepare_paid_signed_agent_original_v1(7, &raw, "genesis", &mut work, &mut || true)
                 .is_err()
         );
         assert_eq!(pool.used(), held);
         let entry = node
-            .prepare_paid_scheduler_original_v1(7, &raw, "genesis", &mut work, &mut || false)
+            .prepare_paid_signed_agent_original_v1(7, &raw, "genesis", &mut work, &mut || false)
             .unwrap();
         assert_eq!(entry.payload_cbor.as_slice(), raw.as_slice());
         drop(entry);
         drop(raw);
+        assert_eq!(pool.used(), baseline);
+    }
+
+    #[test]
+    fn signed_world_survives_outer_relabel_and_delegation_requires_original_signature() {
+        use oasis7_client_api::{
+            legacy_world_service::derive_correlation, world_service::sign_read_request,
+            world_service_wire::AgentSignerDelegationChangeV1,
+        };
+        let key = "11".repeat(32);
+        let change = AgentSignerDelegationChangeV1 {
+            world_id: "world".into(),
+            branch_id: "main".into(),
+            agent_id: "agent".into(),
+            owner_binding: sign_read_request("key", (), &key)
+                .unwrap()
+                .subject_public_key,
+            agent_identity_generation: 1,
+            generation: 1,
+            delegate_public_key: sign_read_request("key", (), &"22".repeat(32))
+                .unwrap()
+                .subject_public_key,
+            revoked: false,
+            nonce: 7,
+        };
+        let signed_payload = WorldServicePayloadV1::Delegation(
+            sign_read_request("delegation", change, &key).unwrap(),
+        );
+        let correlation = derive_correlation(
+            WorldIdentity {
+                world_id: "world".into(),
+                genesis_digest: "genesis".into(),
+            },
+            &signed_payload,
+        )
+        .unwrap();
+        let mut delegation = SubmitIntentRequest {
+            contract_version: 1,
+            deadline_unix_ms: None,
+            correlation,
+            signed_payload,
+        };
+        let pool = MemoryBudget::new(32 << 20, 0).unwrap();
+        let node = runtime(&pool, "world");
+        let other = runtime(&pool, "other");
+        let baseline = pool.used();
+        let mut work = allowance();
+        for mut request in [requests().remove(0), delegation.clone()] {
+            request.correlation.key.world.world_id = "other".into();
+            let raw = original(&pool, request);
+            assert!(matches!(
+                other.prepare_paid_signed_agent_original_v1(
+                    7,
+                    &raw,
+                    "genesis",
+                    &mut work,
+                    &mut || false
+                ),
+                Err(SignedAgentRefusal::Correlation)
+            ));
+            drop(raw);
+            assert_eq!(pool.used(), baseline);
+        }
+        let raw = original(&pool, delegation.clone());
+        let entry = node
+            .prepare_paid_signed_agent_original_v1(7, &raw, "genesis", &mut work, &mut || false)
+            .unwrap();
+        assert_eq!(entry.payload_cbor.as_slice(), raw.as_slice());
+        drop(raw);
+        assert_eq!(pool.used(), baseline + entry.reserved_bytes());
+        drop(entry);
+        let WorldServicePayloadV1::Delegation(signed) = &mut delegation.signed_payload else {
+            panic!("expected delegation")
+        };
+        signed.request.nonce += 1;
+        let invalid = original(&pool, delegation);
+        assert!(matches!(
+            node.prepare_paid_signed_agent_original_v1(
+                7,
+                &invalid,
+                "genesis",
+                &mut work,
+                &mut || false
+            ),
+            Err(SignedAgentRefusal::Authority(
+                ServiceAuthorityWorkErrorV1::Protocol(_)
+            ))
+        ));
+        drop(invalid);
         assert_eq!(pool.used(), baseline);
     }
 }
