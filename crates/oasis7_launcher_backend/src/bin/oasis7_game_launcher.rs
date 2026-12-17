@@ -404,11 +404,14 @@ fn spawn_viewer_profile(
 fn hosted_account_for_server(
     config: &static_http::StaticHttpRuntimeConfig,
     root: &Path,
+    listener: &TcpListener,
 ) -> Result<HostedAccountIdentityBroker, String> {
-    if config.legacy_smoke_token.is_some() {
-        HostedAccountIdentityBroker::with_store_path(root.join(".hosted-account-store-test.json"))
-    } else {
-        Ok(HostedAccountIdentityBroker::disabled())
+    match legacy_account_token_for_server(config, listener)? {
+        Some(token) => HostedAccountIdentityBroker::with_store_path(
+            root.join(".hosted-account-store-test.json"),
+        )
+        .map(|broker| broker.with_smoke_token(token)),
+        None => Ok(HostedAccountIdentityBroker::disabled()),
     }
 }
 
@@ -416,12 +419,29 @@ fn hosted_account_for_server(
 fn hosted_account_for_server(
     config: &static_http::StaticHttpRuntimeConfig,
     _root: &Path,
+    listener: &TcpListener,
 ) -> Result<HostedAccountIdentityBroker, String> {
-    if config.legacy_smoke_token.is_some() {
-        HostedAccountIdentityBroker::from_env()
-    } else {
-        Ok(HostedAccountIdentityBroker::disabled())
+    match legacy_account_token_for_server(config, listener)? {
+        Some(token) => {
+            HostedAccountIdentityBroker::from_env().map(|broker| broker.with_smoke_token(token))
+        }
+        None => Ok(HostedAccountIdentityBroker::disabled()),
     }
+}
+
+fn legacy_account_token_for_server(
+    config: &static_http::StaticHttpRuntimeConfig,
+    listener: &TcpListener,
+) -> Result<Option<blake3::Hash>, String> {
+    if config
+        .identity
+        .lock()
+        .map_err(|_| "identity lock poisoned")?
+        .is_some()
+    {
+        return Ok(None);
+    }
+    legacy_account_smoke::token_for_listener(listener)
 }
 
 fn hosted_session_for_deployment(
@@ -446,20 +466,13 @@ fn start_static_http_server(
     root_dir: &Path,
     default_viewer_player_id: Option<&str>,
 ) -> Result<StaticHttpServer, String> {
-    let mut runtime_config =
-        static_http::StaticHttpRuntimeConfig::new(deployment_mode, live_bind, web_bind)?;
+    let runtime_config = Arc::new(static_http::StaticHttpRuntimeConfig::new(
+        deployment_mode,
+        live_bind,
+        web_bind,
+    )?);
     let listener = TcpListener::bind((host, port))
         .map_err(|err| format!("failed to bind static HTTP server at {host}:{port}: {err}"))?;
-    if deployment_mode == DeploymentMode::HostedPublicJoin
-        && runtime_config
-            .identity
-            .lock()
-            .map_err(|_| "identity lock poisoned")?
-            .is_none()
-    {
-        runtime_config.legacy_smoke_token = legacy_account_smoke::token_for_listener(&listener)?;
-    }
-    let runtime_config = Arc::new(runtime_config);
     let allow_hosted_test_login = static_http::hosted_test_login_allowed_on_host(host)
         && listener
             .local_addr()
@@ -486,7 +499,7 @@ fn start_static_http_server(
     )?));
     let hosted_account_broker = Arc::new(Mutex::new(
         if deployment_mode == DeploymentMode::HostedPublicJoin {
-            hosted_account_for_server(&runtime_config, &root_dir)?
+            hosted_account_for_server(&runtime_config, &root_dir, &listener)?
         } else {
             HostedAccountIdentityBroker::disabled()
         },
