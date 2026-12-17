@@ -45,6 +45,17 @@ pub struct TopLevelFunction {
 pub fn tokenize_rust_source(
     source: &str,
 ) -> Result<(Vec<RustToken>, BTreeMap<usize, usize>), String> {
+    tokenize_rust_inner(source, false)
+}
+
+pub fn tokenize_rust_fragment(source: &str) -> Result<Vec<RustToken>, String> {
+    tokenize_rust_inner(source, true).map(|(toks, _)| toks)
+}
+
+fn tokenize_rust_inner(
+    source: &str,
+    allow_unclosed_delims: bool,
+) -> Result<(Vec<RustToken>, BTreeMap<usize, usize>), String> {
     let bytes = source.as_bytes();
     let n = bytes.len();
     let mut i = 0;
@@ -326,7 +337,7 @@ pub fn tokenize_rust_source(
         i += ch.len_utf8();
     }
 
-    if let Some((open_ch, open_idx)) = delim_stack.pop() {
+    if !allow_unclosed_delims && let Some((open_ch, open_idx)) = delim_stack.pop() {
         return Err(format!(
             "unclosed delimiter '{}' opened at line {}",
             open_ch as char, tokens[open_idx].line
