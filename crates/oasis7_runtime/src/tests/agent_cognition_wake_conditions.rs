@@ -90,17 +90,20 @@ fn continuation(status: &str) -> AgentContinuation {
 
 #[test]
 fn every_wake_condition_kind_accepts_only_its_one_of_registry() {
-    let conditions = [
+    let mut conditions = [
         condition(valid("at_or_after_tick")),
         condition(valid("world_event_committed")),
         condition(valid("receipt_linked")),
         condition(valid("state_predicate")),
     ];
     assert_eq!(conditions.len(), 4);
+    conditions.sort_by_key(WakeConditionValidator::canonical_bytes);
     assert!(WakeConditionValidator::validate(&conditions).is_ok());
     for item in &conditions {
         assert!(WakeConditionValidator::validate(std::slice::from_ref(item)).is_ok());
     }
+    conditions.reverse();
+    assert!(WakeConditionValidator::validate(&conditions).is_err());
 }
 
 #[test]
