@@ -140,7 +140,8 @@ fn healthy_durable_set_activation_rejects_local_seal_and_unsigned_install_status
         [&local_seal, &seals[1]],
         [&installs[0], &installs[1]],
     )
-    .expect_err("local test seal capability must be rejected");
+    .err()
+    .expect("local test seal capability must be rejected");
     assert!(
         local_err.to_string().contains("unproven") || local_err.to_string().contains("fencing"),
         "unexpected local seal rejection: {local_err}"
@@ -151,7 +152,8 @@ fn healthy_durable_set_activation_rejects_local_seal_and_unsigned_install_status
         [&seals[0], &seals[0]],
         [&installs[0], &installs[1]],
     )
-    .expect_err("duplicate primary seal for replica slot must fail");
+    .err()
+    .expect("duplicate primary seal for replica slot must fail");
     assert!(
         dup_seal_err
             .to_string()
@@ -166,7 +168,8 @@ fn healthy_durable_set_activation_rejects_local_seal_and_unsigned_install_status
         [&seals[0], &seals[1]],
         [&unsigned_endpoint_install, &installs[1]],
     )
-    .expect_err("zeroed endpoint install signature must fail");
+    .err()
+    .expect("zeroed endpoint install signature must fail");
     assert!(
         endpoint_sig_err.to_string().contains("signature")
             || endpoint_sig_err
@@ -182,7 +185,8 @@ fn healthy_durable_set_activation_rejects_local_seal_and_unsigned_install_status
         [&seals[0], &seals[1]],
         [&installs[0], &unsigned_provider_install],
     )
-    .expect_err("zeroed provider install signature must fail");
+    .err()
+    .expect("zeroed provider install signature must fail");
     assert!(
         provider_sig_err.to_string().contains("signature")
             || provider_sig_err
