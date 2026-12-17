@@ -285,7 +285,7 @@ describe("focused viewer UI contracts", () => {
       expect(screen.getByRole("button", { name: "Preview Prompt" })).toBeEnabled();
       expect(screen.getByRole("button", { name: "Apply Prompt" })).toBeDisabled();
       expect(screen.getByRole("button", { name: "Rollback Prompt" })).toBeDisabled();
-      expect(screen.getByText(/Hosted Apply and Rollback require prompt results/)).toBeInTheDocument();
+      expect(screen.getByText(/Apply and Rollback require prompt results/)).toBeInTheDocument();
     });
     expect(core.sendPromptControl("apply")).toMatchObject({ ok: false });
     expect(core.sendPromptControl("rollback")).toMatchObject({ ok: false });

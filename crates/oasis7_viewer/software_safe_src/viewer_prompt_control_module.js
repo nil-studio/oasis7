@@ -1,12 +1,17 @@
-import { isHostedPublicJoinDeploymentMode } from "./software_safe_constants.js";
+import { LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE, isHostedPublicJoinDeploymentMode } from "./software_safe_constants.js";
 
-export function hostedPromptWriteProtocolError(state) {
-  if (!isHostedPublicJoinDeploymentMode(state.hostedAccess?.deployment_mode)) return null;
+export function canRegisterTrustedLocalPrompt(state) {
+  return state.hostedAccess?.deployment_mode === "trusted_local_only"
+    && state.auth?.available === true && state.auth.source === LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE;
+}
+
+export function promptWriteProtocolError(state) {
+  const hosted = isHostedPublicJoinDeploymentMode(state.hostedAccess?.deployment_mode);
   const protocol = state.viewerProtocol;
   if (protocol?.negotiated !== true || !Number.isSafeInteger(protocol.version) || protocol.version < 2
     || !Array.isArray(protocol.capabilities) || !protocol.capabilities.includes("prompt_control_result_v1")
     || !String(protocol.authorityEpoch || "").trim()) {
-    return "Hosted Prompt Apply and Rollback require the current Viewer connection to negotiate prompt results.";
+    return `${hosted ? "Hosted Prompt" : "Prompt"} Apply and Rollback require the current Viewer connection to negotiate prompt results.`;
   }
   return null;
 }
@@ -72,16 +77,18 @@ export function createViewerPromptControlModule({
     return capabilitySelected() && !!String(state.viewerProtocol.authorityEpoch || "").trim();
   }
 
-  function readinessError(agentId) {
+  function readinessError(agentId, { allowTrustedLocalRegistration = false } = {}) {
     if (!capabilitySelected()) return null;
     if (!String(state.viewerProtocol.authorityEpoch || "").trim()) {
       return "prompt control is waiting for a current runtime authority epoch";
     }
-    if (state.auth.registrationStatus !== "registered" || state.auth.sessionEpoch == null) {
-      return "prompt control is waiting for a current registered player session";
-    }
-    if (String(state.auth.boundAgentId || "").trim() !== String(agentId || "").trim() || state.auth.bindingEpoch == null) {
-      return "prompt control is waiting for a current Agent binding recovery ack";
+    if (!(allowTrustedLocalRegistration && canRegisterTrustedLocalPrompt(state))) {
+      if (state.auth.registrationStatus !== "registered" || state.auth.sessionEpoch == null) {
+        return "prompt control is waiting for a current registered player session";
+      }
+      if (String(state.auth.boundAgentId || "").trim() !== String(agentId || "").trim() || state.auth.bindingEpoch == null) {
+        return "prompt control is waiting for a current Agent binding recovery ack";
+      }
     }
     if (!Number.isSafeInteger(Number(selectedAgentPromptProfile()?.version))) {
       return "prompt control is waiting for the authorized prompt version";

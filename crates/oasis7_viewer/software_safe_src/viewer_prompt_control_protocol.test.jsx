@@ -413,6 +413,52 @@ describe("viewer prompt control protocol", () => {
     expect(core.state.auth.registrationGrant).toBeUndefined();
   }, HEAVY_UI_TEST_TIMEOUT_MS);
 
+  it("registers the trusted-local bootstrap key before signing an enhanced write", async () => {
+    const { core, sockets, sentMessages } = await setupConnectedSemanticCore({ avoidLocalAutoAuth: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    core.state.hostedAccess = { deployment_mode: "trusted_local_only", action_matrix: [] };
+    sockets[0].receive({
+      type: "hello_ack", version: 2, capabilities: ["prompt_control_result_v1"],
+      authority_epoch: "local-authority", server: "test-live", world_id: "test-world",
+    });
+    core.state.auth = {
+      ...core.state.auth,
+      available: true,
+      playerId: "local-test-player-bound",
+      publicKey: "abcdef0123456789abcdef0123456789".repeat(2),
+      privateKey: "07".repeat(32),
+      source: "legacy_viewer_auth_bootstrap",
+      registrationStatus: "registered",
+      runtimeStatus: "registered",
+      sessionEpoch: null,
+      bindingEpoch: null,
+      boundAgentId: "agent-0",
+    };
+    await installSession(core.state, core.state.auth);
+    expect(core.sendPromptControl("apply", { agentId: "agent-0", shortTermGoal: "Keep the forge moving" }).ok).toBe(true);
+    await waitFor(() => {
+      expect(sentMessages.find((message) => message.command?.mode === "register_session")?.command.request)
+        .toMatchObject({ requested_agent_id: "agent-0", auth: { scheme: "ed25519" } });
+    });
+    expect(sentMessages.some((message) => message.type === "prompt_control")).toBe(false);
+    sockets[0].receive({
+      type: "authoritative_recovery_ack",
+      ack: {
+        status: "session_registered", player_id: "local-test-player-bound",
+        session_pubkey: core.state.auth.publicKey, agent_id: "agent-0", session_epoch: 42, binding_epoch: 11,
+      },
+    });
+    await waitFor(() => {
+      const request = sentMessages.find((message) => message.type === "prompt_control")?.command.request;
+      expect(request).toMatchObject({
+        agent_id: "agent-0", request_id: expect.any(String),
+        session_epoch: 42, binding_epoch: 11, expected_authority_epoch: "local-authority",
+        auth: { scheme: "ed25519" },
+      });
+      expect(request).not.toHaveProperty("strong_auth_grant");
+    });
+  }, HEAVY_UI_TEST_TIMEOUT_MS);
+
   it("waits for the authoritative snapshot after an enhanced applied receipt", async () => {
     const { core, sockets, sentMessages } = await setupConnectedSemanticCore({
       snapshot: sampleSnapshot({ model: { agent_player_bindings: {} } }),
