@@ -20,8 +20,15 @@ use crate::{
     MaterialStack, RecipeProfileV1, RejectReason, WorldError, WorldEventBody,
 };
 use oasis7_agent_api::world_action::ResourceKind;
-use oasis7_wasm_abi::RecipeExecutionPlan;
-use oasis7_world_state::state::{LogisticsPathAuthorityV1, RecipePathError, RecipePathSource};
+use oasis7_agent_api::world_quote::{
+    FactoryDurabilityTier, apply_durability_power_surcharge, effective_batch_duration_ticks,
+    factory_durability_exhausted_note,
+};
+use oasis7_wasm_abi::{FactoryProfileV1, RecipeExecutionPlan};
+use oasis7_world_state::state::{
+    LogisticsPathAuthorityV1, RecipePathError, RecipePathSource,
+    industry_transition::batch_durability::resolve_borrowed_recipe_pacing_params,
+};
 
 #[path = "recipe_schedule_logistics.rs"]
 pub(super) mod logistics;
@@ -64,6 +71,7 @@ impl<'a> RecipeRequest<'a> {
 pub(super) struct RecipeFactory<'a> {
     pub(super) builder: &'a str,
     pub(super) slots: u16,
+    pub(super) durability_ppm: i64,
     pub(super) tags: &'a [String],
     pub(super) input: &'a MaterialLedgerId,
     pub(super) output: &'a MaterialLedgerId,
@@ -75,6 +83,7 @@ pub(super) trait RecipeRead<'a>: RecipePathSource<'a> {
     }
     fn actor_exists(&mut self, id: &str) -> Result<bool, Self::Error>;
     fn factory(&mut self, id: &str) -> Result<Option<RecipeFactory<'a>>, Self::Error>;
+    fn factory_profile(&mut self, id: &str) -> Result<Option<&'a FactoryProfileV1>, Self::Error>;
     fn pending_jobs(&mut self, id: &str) -> Result<usize, Self::Error>;
     fn validator(&mut self, kind: &str) -> Result<Option<(&'a str, &'a str)>, Self::Error>;
     fn stage(&mut self) -> Result<IndustryStage, Self::Error>;
@@ -92,6 +101,7 @@ pub(super) enum GateRejection<'a> {
     MissingActor,
     MissingFactory,
     DifferentBuilder(&'a str),
+    DurabilityExhausted,
     Busy {
         jobs: usize,
         slots: u16,
@@ -164,6 +174,9 @@ impl std::fmt::Display for GateNote<'_, '_, '_> {
                 "schedule recipe requester is not factory builder: factory_id={} requester={} builder={builder}",
                 request.factory, request.actor,
             ),
+            DurabilityExhausted => {
+                out.write_str(&factory_durability_exhausted_note(request.factory))
+            }
             Planner(reason) => write!(out, "recipe plan rejected: {reason}"),
             InvalidStack(label) => write!(
                 out,
@@ -213,6 +226,7 @@ impl std::fmt::Display for GateNote<'_, '_, '_> {
 pub(super) struct RecipeGate<'a> {
     pub(super) factory: RecipeFactory<'a>,
     pub(super) profile: Option<&'a RecipeProfileV1>,
+    pub(super) factory_profile: Option<&'a FactoryProfileV1>,
 }
 
 fn preferred_tags_match<'a, R: RecipeRead<'a>>(
@@ -255,11 +269,20 @@ pub(super) fn gate<'a, R: RecipeRead<'a>>(
     if factory.builder != request.actor {
         return Ok(Err(DifferentBuilder(factory.builder)));
     }
+    let durability_tier = FactoryDurabilityTier::classify(factory.durability_ppm);
+    if durability_tier == FactoryDurabilityTier::Exhausted {
+        return Ok(Err(DurabilityExhausted));
+    }
+    let effective_slots = match durability_tier {
+        FactoryDurabilityTier::Normal | FactoryDurabilityTier::MildDegradation => factory.slots,
+        FactoryDurabilityTier::CriticalWear => factory.slots.min(1),
+        FactoryDurabilityTier::Exhausted => 0,
+    };
     let jobs = read.pending_jobs(request.factory)?;
-    if jobs >= factory.slots as usize {
+    if jobs >= usize::from(effective_slots) {
         return Ok(Err(Busy {
             jobs,
-            slots: factory.slots,
+            slots: effective_slots,
         }));
     }
     if let Some(reason) = &plan.reject_reason {
@@ -307,6 +330,17 @@ pub(super) fn gate<'a, R: RecipeRead<'a>>(
     }
     let actual = read.stage()?;
     let profile = read.profile(request.recipe)?;
+    let factory_profile = read.factory_profile(request.factory)?;
+    for tags in [
+        profile.map_or(&[][..], |p| p.bottleneck_tags.as_slice()),
+        profile.map_or(&[][..], |p| p.preferred_factory_tags.as_slice()),
+        factory_profile.map_or(&[][..], |p| p.tags.as_slice()),
+        factory.tags,
+    ] {
+        for tag in tags {
+            read.charge(1, tag.len() as u64)?;
+        }
+    }
     if let Some(profile) = profile {
         read.charge(1, profile.stage_gate.len() as u64)?;
         if !recipe_stage_gate_allowed(actual, &profile.stage_gate) {
@@ -335,7 +369,59 @@ pub(super) fn gate<'a, R: RecipeRead<'a>>(
             }));
         }
     }
-    Ok(Ok(RecipeGate { factory, profile }))
+    Ok(Ok(RecipeGate {
+        factory,
+        profile,
+        factory_profile,
+    }))
+}
+
+/// Computes the frozen `(power_required, duration_ticks)` for an admitted recipe start,
+/// shared identically between Hot and incremental Paged-Tick execution.
+pub(super) fn effective_execution_terms(
+    request: RecipeRequest<'_>,
+    gate: &RecipeGate<'_>,
+) -> (i64, u32) {
+    let plan = request.plan;
+    let pacing = resolve_borrowed_recipe_pacing_params(
+        request.recipe,
+        gate.profile,
+        gate.factory_profile,
+        gate.factory.tags,
+        gate.factory.durability_ppm,
+    );
+    let tier = FactoryDurabilityTier::classify(pacing.durability_ppm);
+    let power_required = if plan.power_required < 0 || tier == FactoryDurabilityTier::Normal {
+        plan.power_required
+    } else if let Some(base_plan) =
+        crate::builtin_recipe_plan(request.recipe, plan.accepted_batches)
+    {
+        let surcharged_base = apply_durability_power_surcharge(
+            base_plan.power_required,
+            pacing.degraded_power_surcharge_bps,
+        )
+        .unwrap_or(i64::MAX);
+        if plan.power_required == surcharged_base || plan.power_required == base_plan.power_required
+        {
+            surcharged_base
+        } else {
+            apply_durability_power_surcharge(
+                plan.power_required,
+                pacing.degraded_power_surcharge_bps,
+            )
+            .unwrap_or(i64::MAX)
+        }
+    } else {
+        apply_durability_power_surcharge(plan.power_required, pacing.degraded_power_surcharge_bps)
+            .unwrap_or(i64::MAX)
+    };
+    let base_duration = plan.duration_ticks.max(1);
+    let duration_ticks = match pacing.throughput_quantum_k {
+        Some(k) => effective_batch_duration_ticks(plan.accepted_batches, k)
+            .map_or(base_duration, |paced| base_duration.max(paced)),
+        None => base_duration,
+    };
+    (power_required, duration_ticks)
 }
 
 pub(super) fn ledger_bytes(ledger: &MaterialLedgerId) -> u64 {
@@ -499,10 +585,14 @@ impl<'a> RecipeRead<'a> for Hot<'a> {
         Ok(self.0.state.factories.get(id).map(|factory| RecipeFactory {
             builder: &factory.builder_agent_id,
             slots: factory.spec.recipe_slots,
+            durability_ppm: factory.durability_ppm,
             tags: &factory.spec.tags,
             input: &factory.input_ledger,
             output: &factory.output_ledger,
         }))
+    }
+    fn factory_profile(&mut self, id: &str) -> Result<Option<&'a FactoryProfileV1>, Self::Error> {
+        Ok(self.0.state.factory_profiles.get(id))
     }
     fn pending_jobs(&mut self, id: &str) -> Result<usize, Self::Error> {
         Ok(self
@@ -572,10 +662,7 @@ pub(super) fn schedule_hot(
 ) -> Result<WorldEventBody, WorldError> {
     let request = RecipeRequest::from_action(action).expect("matched ScheduleRecipe action");
     let mut read = Hot(world, recipe_resources);
-    let RecipeGate {
-        factory,
-        profile: recipe_profile,
-    } = match gate(request, &mut read)? {
+    let gate = match gate(request, &mut read)? {
         Ok(gate) => gate,
         Err(reason) => {
             return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
@@ -584,6 +671,8 @@ pub(super) fn schedule_hot(
             }));
         }
     };
+    let factory = gate.factory;
+    let recipe_profile = gate.profile;
     let RecipeRequest {
         actor: requester_agent_id,
         factory: factory_id,
@@ -591,6 +680,7 @@ pub(super) fn schedule_hot(
         plan,
         ..
     } = request;
+    let (power_required, duration_ticks) = effective_execution_terms(request, &gate);
     let effective_consume =
         merge_recipe_consume_with_maintenance_sink(world, &plan.consume, &plan.produce);
     // Both direct and module-backed new submissions are
@@ -612,7 +702,7 @@ pub(super) fn schedule_hot(
         }
         Err(RecipePathError::Rejected(reason)) => return Ok(reject_rule(action_id, reason)),
     }
-    if let Err(reason) = resources(factory, &effective_consume, plan.power_required, &mut read)? {
+    if let Err(reason) = resources(factory, &effective_consume, power_required, &mut read)? {
         return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
             action_id,
             reason: reason.hot_reason(),
@@ -621,7 +711,6 @@ pub(super) fn schedule_hot(
     let quotes = market_quotes(factory, &effective_consume, &mut read)?;
     let bottleneck_tags = resolve_recipe_bottleneck_tags(recipe_profile, &effective_consume);
     // The selected ledger is always the preferred site in ordinary admission.
-    let duration_ticks = plan.duration_ticks.max(1);
     let ready_at = world.state.time.saturating_add(duration_ticks as u64);
     Ok(WorldEventBody::Domain(DomainEvent::RecipeStarted {
         emergency_power_obligation: None,
@@ -634,7 +723,7 @@ pub(super) fn schedule_hot(
         consume: effective_consume,
         produce: plan.produce.clone(),
         byproducts: plan.byproducts.clone(),
-        power_required: plan.power_required,
+        power_required,
         power_owner_agent_id: Some(factory.builder.to_owned()),
         duration_ticks,
         consume_ledger: consume_ledger.clone(),

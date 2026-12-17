@@ -12,4 +12,8 @@ mod recipe_quote;
 pub(in crate::world) mod staged_writes;
 
 pub use factory_quote::{BuiltinFactoryStartPreview, NativeBuiltinFactoryQuote};
-pub use recipe_quote::{BuiltinRecipeStartPreview, NativeBuiltinRecipeQuote};
+pub use recipe_quote::{
+    BatchPreset, BuiltinRecipeDownstreamAffordability, BuiltinRecipePresetOptionQuote,
+    BuiltinRecipeStartPreview, FactoryDurabilityStepEvaluation, FactoryDurabilityTier,
+    NativeBuiltinRecipeLiquidityQuote, NativeBuiltinRecipeQuote,
+};

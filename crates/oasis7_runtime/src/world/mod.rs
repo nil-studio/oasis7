@@ -34,7 +34,9 @@ mod bootstrap_power;
 #[path = "../domains/industrial/mod.rs"]
 pub mod industrial;
 pub use industrial::{
-    BuiltinFactoryStartPreview, BuiltinRecipeStartPreview, NativeBuiltinFactoryQuote,
+    BatchPreset, BuiltinFactoryStartPreview, BuiltinRecipeDownstreamAffordability,
+    BuiltinRecipePresetOptionQuote, BuiltinRecipeStartPreview, FactoryDurabilityStepEvaluation,
+    FactoryDurabilityTier, NativeBuiltinFactoryQuote, NativeBuiltinRecipeLiquidityQuote,
     NativeBuiltinRecipeQuote,
 };
 mod native_resource_basis;
@@ -52,9 +54,9 @@ pub mod capability_authz;
 mod provider_terminal_authority;
 pub(crate) mod session_delegation;
 // dark: #8600
-pub(crate) mod stage_s1_paid_gameplay;
 #[cfg(test)]
 mod session_delegation_tests;
+pub(crate) mod stage_s1_paid_gameplay;
 pub use provider_terminal_authority::ProviderCapabilityAvailability;
 #[cfg(any(test, feature = "test_tier_required", feature = "test-support"))]
 mod capability_test_fixture;
@@ -68,8 +70,6 @@ mod cognition_economy_staged;
 #[path = "cognition_economy_world.rs"]
 mod cognition_economy_world;
 mod cognition_expiry;
-#[path = "paid_cognition_json_image.rs"]
-mod paid_json_image;
 mod cognition_feedback;
 mod cognition_gpd;
 mod cognition_lifecycle_event;
@@ -83,12 +83,14 @@ mod economy_product_validation;
 mod factory_build_admission;
 mod factory_service_admission;
 mod gameplay_alliance_admission;
+mod gameplay_crisis_admission;
 mod gameplay_meta_admission;
 mod gameplay_policy_admission;
-mod gameplay_crisis_admission;
 mod gameplay_proposal_admission;
 mod gameplay_vote_admission;
 mod paid_diagnostic;
+#[path = "paid_cognition_json_image.rs"]
+mod paid_json_image;
 // dark: #8600
 #[allow(dead_code)]
 mod paid_rule_preparation;

@@ -297,8 +297,13 @@ impl World {
         } = &envelope.action
         {
             let prepare = || -> Result<WorldEventBody, WorldError> {
-                let plan = crate::builtin_recipe_plan(recipe_id, *batches)
-                    .ok_or_else(|| crate::world_rules::invalid("unsupported_essential_recipe"))?;
+                let plan = oasis7_world_state::state::industry_transition::batch_durability::build_world_paced_builtin_recipe_plan(
+                    &self.state,
+                    factory_id,
+                    recipe_id,
+                    *batches,
+                )
+                .ok_or_else(|| crate::world_rules::invalid("unsupported_essential_recipe"))?;
                 let rules = self
                     .state
                     .world_rules
