@@ -385,15 +385,13 @@ impl ViewerRuntimeLiveServer {
                     }
                     _ => None,
                 };
-                let feedback_request = (!self.hosted_public_join_mode()
-                    || viewer_protocol_supports_prompt_control_result(
-                        &session.negotiated_protocol,
-                    ))
-                    && matches!(
-                        command.as_ref(),
-                        crate::viewer::PromptControlCommand::Apply { .. }
-                            | crate::viewer::PromptControlCommand::Rollback { .. }
-                    );
+                let feedback_request =
+                    viewer_protocol_supports_prompt_control_result(&session.negotiated_protocol)
+                        && matches!(
+                            command.as_ref(),
+                            crate::viewer::PromptControlCommand::Apply { .. }
+                                | crate::viewer::PromptControlCommand::Rollback { .. }
+                        );
                 if feedback_request {
                     let origin =
                         self.gameplay_request_feedback_origin(&ViewerRequest::PromptControl {

@@ -30,13 +30,13 @@ fn runtime_prompt_control_script_mode_requires_llm_mode() {
             long_term_goal_override: None,
             ..Default::default()
         },
-        crate::viewer::PromptControlAuthIntent::Apply,
+        crate::viewer::PromptControlAuthIntent::Preview,
         1,
         public_key.as_str(),
         private_key.as_str(),
     );
     let err = server
-        .handle_prompt_control(crate::viewer::PromptControlCommand::Apply { request })
+        .handle_legacy_prompt_preview(request)
         .expect_err("script mode should reject prompt control");
     assert_eq!(err.code, "llm_mode_required");
     assert!(server.llm_sidecar.prompt_profiles.is_empty());
@@ -123,15 +123,13 @@ fn runtime_prompt_control_preview_requires_signed_bound_player_and_rejects_repla
         (unbound_player, "agent_control_forbidden"),
     ] {
         let error = server
-            .handle_prompt_control(PromptControlCommand::Preview { request })
+            .handle_legacy_prompt_preview(request)
             .expect_err("invalid preview must be rejected");
         assert_eq!(error.code, expected_code);
     }
 
     let preview = server
-        .handle_prompt_control(PromptControlCommand::Preview {
-            request: signed.clone(),
-        })
+        .handle_legacy_prompt_preview(signed.clone())
         .expect("bound player's original signature and nonce should still work");
     assert!(preview.preview);
     assert_eq!(preview.version, 1);
@@ -139,7 +137,7 @@ fn runtime_prompt_control_preview_requires_signed_bound_player_and_rejects_repla
     assert!(!preview.digest.is_empty());
     assert!(server.llm_sidecar.prompt_profiles.is_empty());
     let replay = server
-        .handle_prompt_control(PromptControlCommand::Preview { request: signed })
+        .handle_legacy_prompt_preview(signed)
         .expect_err("a used preview nonce cannot authorize another preview");
     assert_eq!(replay.code, "auth_nonce_replay");
 }
@@ -182,7 +180,7 @@ fn runtime_prompt_control_hosted_legacy_preview_requires_strong_auth() {
         private_key.as_str(),
     );
     let err = server
-        .handle_prompt_control(crate::viewer::PromptControlCommand::Preview { request })
+        .handle_legacy_prompt_preview(request)
         .expect_err("hosted public join should require strong auth");
     assert_eq!(err.code, "strong_auth_required");
     assert!(
@@ -266,7 +264,7 @@ fn runtime_prompt_control_hosted_legacy_preview_accepts_valid_backend_grant() {
     request.strong_auth_grant = Some(grant);
 
     let ack = server
-        .handle_prompt_control(crate::viewer::PromptControlCommand::Preview { request })
+        .handle_legacy_prompt_preview(request)
         .expect("hosted Preview with backend grant");
     assert_eq!(ack.version, 1);
     assert!(ack.preview);
@@ -348,7 +346,7 @@ fn runtime_prompt_control_hosted_legacy_preview_rejects_expired_backend_grant() 
     request.strong_auth_grant = Some(grant);
 
     let err = server
-        .handle_prompt_control(crate::viewer::PromptControlCommand::Preview { request })
+        .handle_legacy_prompt_preview(request)
         .expect_err("expired hosted strong-auth grant must fail");
     assert_eq!(err.code, "strong_auth_grant_invalid");
     assert!(err.message.contains("expired"));
@@ -432,16 +430,12 @@ fn runtime_prompt_control_hosted_legacy_preview_rejects_replayed_auth_nonce_even
     };
 
     let first_ack = server
-        .handle_prompt_control(crate::viewer::PromptControlCommand::Preview {
-            request: build_request(),
-        })
+        .handle_legacy_prompt_preview(build_request())
         .expect("first hosted Preview should succeed");
     assert_eq!(first_ack.version, 1);
 
     let replay_err = server
-        .handle_prompt_control(crate::viewer::PromptControlCommand::Preview {
-            request: build_request(),
-        })
+        .handle_legacy_prompt_preview(build_request())
         .expect_err("replayed nonce should fail even with valid hosted grant");
     assert_eq!(replay_err.code, "auth_nonce_replay");
     clear_hosted_strong_auth_env();
@@ -533,7 +527,7 @@ fn runtime_prompt_control_hosted_legacy_preview_rejects_revoked_session_even_wit
     );
 
     let err = server
-        .handle_prompt_control(crate::viewer::PromptControlCommand::Preview { request })
+        .handle_legacy_prompt_preview(request)
         .expect_err("revoked session should fail even with valid hosted grant");
     assert_eq!(err.code, "session_revoked");
     clear_hosted_strong_auth_env();
@@ -592,13 +586,13 @@ fn runtime_prompt_control_provider_mode_reports_unsupported() {
             long_term_goal_override: None,
             ..Default::default()
         },
-        crate::viewer::PromptControlAuthIntent::Apply,
+        crate::viewer::PromptControlAuthIntent::Preview,
         31,
         public_key.as_str(),
         private_key.as_str(),
     );
     let err = server
-        .handle_prompt_control(crate::viewer::PromptControlCommand::Apply { request })
+        .handle_legacy_prompt_preview(request)
         .expect_err("provider mode should reject prompt control");
     assert_eq!(err.code, "agent_provider_prompt_control_unsupported");
     clear_runtime_provider_env();
@@ -621,25 +615,6 @@ fn runtime_prompt_control_apply_updates_snapshot_and_bindings() {
         .cloned()
         .expect("seed agent");
     let (public_key, private_key) = test_signer(12);
-    let request = signed_prompt_control_apply_request(
-        crate::viewer::PromptControlApplyRequest {
-            agent_id: agent_id.clone(),
-            player_id: "player-a".to_string(),
-            public_key: None,
-            auth: None,
-            strong_auth_grant: None,
-            expected_version: Some(0),
-            updated_by: None,
-            system_prompt_override: Some(Some("system".to_string())),
-            short_term_goal_override: None,
-            long_term_goal_override: None,
-            ..Default::default()
-        },
-        crate::viewer::PromptControlAuthIntent::Apply,
-        2,
-        public_key.as_str(),
-        private_key.as_str(),
-    );
     let register_ack = register_runtime_session(
         &mut server,
         "player-a",
@@ -653,8 +628,33 @@ fn runtime_prompt_control_apply_updates_snapshot_and_bindings() {
         AuthoritativeRecoveryStatus::SessionRegistered
     );
 
+    let request = signed_prompt_control_apply_request(
+        crate::viewer::PromptControlApplyRequest {
+            agent_id: agent_id.clone(),
+            player_id: "player-a".to_string(),
+            public_key: None,
+            auth: None,
+            strong_auth_grant: None,
+            expected_version: Some(0),
+            updated_by: Some("player-a".into()),
+            request_id: Some("apply-snapshot".into()),
+            session_epoch: register_ack.session_epoch,
+            binding_epoch: register_ack.binding_epoch,
+            expected_authority_epoch: Some(server.prompt_control_authority.authority_epoch.clone()),
+            system_prompt_override: Some(Some("system".to_string())),
+            short_term_goal_override: None,
+            long_term_goal_override: None,
+        },
+        crate::viewer::PromptControlAuthIntent::Apply,
+        2,
+        public_key.as_str(),
+        private_key.as_str(),
+    );
     let ack = server
-        .handle_prompt_control(crate::viewer::PromptControlCommand::Apply { request })
+        .handle_prompt_control_for_protocol(
+            crate::viewer::PromptControlCommand::Apply { request },
+            &prompt_write_protocol(),
+        )
         .expect("llm mode apply");
     assert_eq!(ack.version, 1);
     let feedback = server
@@ -724,6 +724,7 @@ fn runtime_prompt_control_keeps_the_canonical_primary_intent_truth() {
         AuthoritativeRecoveryStatus::SessionRegistered
     );
 
+    let authority_epoch = server.prompt_control_authority.authority_epoch.clone();
     let apply_goal = |expected_version, nonce, short_term_goal_override| {
         signed_prompt_control_apply_request(
             crate::viewer::PromptControlApplyRequest {
@@ -733,11 +734,14 @@ fn runtime_prompt_control_keeps_the_canonical_primary_intent_truth() {
                 auth: None,
                 strong_auth_grant: None,
                 expected_version,
-                updated_by: None,
+                updated_by: Some("player-a".into()),
+                request_id: Some(format!("apply-goal-{nonce}")),
+                session_epoch: register_ack.session_epoch,
+                binding_epoch: register_ack.binding_epoch,
+                expected_authority_epoch: Some(authority_epoch.clone()),
                 system_prompt_override: None,
                 short_term_goal_override,
                 long_term_goal_override: None,
-                ..Default::default()
             },
             crate::viewer::PromptControlAuthIntent::Apply,
             nonce,
@@ -756,22 +760,28 @@ fn runtime_prompt_control_keeps_the_canonical_primary_intent_truth() {
     };
 
     server
-        .handle_prompt_control(crate::viewer::PromptControlCommand::Apply {
-            request: apply_goal(
-                Some(0),
-                2,
-                Some(Some("Keep the iron line stable.".to_string())),
-            ),
-        })
+        .handle_prompt_control_for_protocol(
+            crate::viewer::PromptControlCommand::Apply {
+                request: apply_goal(
+                    Some(0),
+                    2,
+                    Some(Some("Keep the iron line stable.".to_string())),
+                ),
+            },
+            &prompt_write_protocol(),
+        )
         .expect("first goal accepted");
     server
-        .handle_prompt_control(crate::viewer::PromptControlCommand::Apply {
-            request: apply_goal(
-                Some(1),
-                3,
-                Some(Some("Keep the iron line stable.".to_string())),
-            ),
-        })
+        .handle_prompt_control_for_protocol(
+            crate::viewer::PromptControlCommand::Apply {
+                request: apply_goal(
+                    Some(1),
+                    3,
+                    Some(Some("Keep the iron line stable.".to_string())),
+                ),
+            },
+            &prompt_write_protocol(),
+        )
         .expect("same goal is an accepted unchanged handoff");
     let unchanged = primary_intent(&mut server);
     assert_eq!(
@@ -788,9 +798,12 @@ fn runtime_prompt_control_keeps_the_canonical_primary_intent_truth() {
     );
 
     server
-        .handle_prompt_control(crate::viewer::PromptControlCommand::Apply {
-            request: apply_goal(Some(1), 4, Some(None)),
-        })
+        .handle_prompt_control_for_protocol(
+            crate::viewer::PromptControlCommand::Apply {
+                request: apply_goal(Some(1), 4, Some(None)),
+            },
+            &prompt_write_protocol(),
+        )
         .expect("clearing the shared goal requires resume");
     let resume_required = primary_intent(&mut server);
     assert_eq!(
@@ -813,13 +826,16 @@ fn runtime_prompt_control_keeps_the_canonical_primary_intent_truth() {
     );
 
     let rejected = server
-        .handle_prompt_control(crate::viewer::PromptControlCommand::Apply {
-            request: apply_goal(
-                Some(999),
-                5,
-                Some(Some("Expand immediately despite the outage.".to_string())),
-            ),
-        })
+        .handle_prompt_control_for_protocol(
+            crate::viewer::PromptControlCommand::Apply {
+                request: apply_goal(
+                    Some(999),
+                    5,
+                    Some(Some("Expand immediately despite the outage.".to_string())),
+                ),
+            },
+            &prompt_write_protocol(),
+        )
         .expect_err("stale version must reject without replacing the handoff");
     assert_eq!(rejected.code, "version_conflict");
     assert_eq!(primary_intent(&mut server), resume_required);

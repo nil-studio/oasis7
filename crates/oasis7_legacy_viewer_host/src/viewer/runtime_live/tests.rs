@@ -73,6 +73,7 @@ mod power_projection;
 mod power_sale_quote;
 #[cfg(feature = "test_tier_full")]
 mod prompt_control;
+mod prompt_control_cutover;
 #[cfg(feature = "test_tier_full")]
 #[path = "tests/prompt_control_enhanced.rs"]
 mod prompt_control_enhanced;
@@ -275,6 +276,13 @@ fn runtime_live_temp_dir(label: &str) -> std::path::PathBuf {
     ));
     std::fs::create_dir_all(&dir).expect("create runtime live temp dir");
     dir
+}
+
+fn prompt_write_protocol() -> crate::viewer::protocol::NegotiatedViewerProtocol {
+    crate::viewer::protocol::NegotiatedViewerProtocol {
+        version: VIEWER_PROTOCOL_VERSION,
+        capabilities: vec![crate::viewer::protocol::PROMPT_CONTROL_RESULT_CAPABILITY.into()],
+    }
 }
 
 fn signed_prompt_control_apply_request(
