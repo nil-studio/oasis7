@@ -190,7 +190,17 @@ struct GuiAgentNetworkTierPayload {
     manifest: Option<String>,
 }
 
-pub(super) fn gui_agent_capabilities_response() -> GuiAgentCapabilitiesResponse {
+fn is_node_operator_action(action: &str) -> bool {
+    matches!(
+        action,
+        ACTION_START_CHAIN
+            | ACTION_STOP_CHAIN
+            | ACTION_RECOVER_CHAIN
+            | ACTION_SET_CHAIN_NETWORK_TIER
+    )
+}
+
+pub(super) fn gui_agent_capabilities_response(node_operator: bool) -> GuiAgentCapabilitiesResponse {
     let query_targets = QUERY_ACTION_SPECS
         .iter()
         .map(|spec| GuiAgentQueryTargetCapability {
@@ -201,7 +211,11 @@ pub(super) fn gui_agent_capabilities_response() -> GuiAgentCapabilitiesResponse 
         .collect();
     GuiAgentCapabilitiesResponse {
         api_version: GUI_AGENT_API_VERSION,
-        actions: GUI_AGENT_ACTIONS.to_vec(),
+        actions: GUI_AGENT_ACTIONS
+            .iter()
+            .copied()
+            .filter(|action| node_operator || !is_node_operator_action(action))
+            .collect(),
         query_targets,
     }
 }
@@ -233,6 +247,17 @@ pub(super) fn execute_gui_agent_action(
             request_host,
             "invalid_request",
             "action must not be empty",
+            None,
+        );
+    }
+
+    if !state.node_operator && is_node_operator_action(action) {
+        return action_error(
+            state,
+            action,
+            request_host,
+            "node_operator_only",
+            "node lifecycle requires a dedicated --node-operator instance",
             None,
         );
     }

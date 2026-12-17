@@ -808,7 +808,7 @@ fn stop_chain_process_noop_preserves_error_state() {
 
 #[test]
 fn gui_agent_capabilities_include_expected_actions_and_targets() {
-    let capabilities = gui_agent_capabilities_response();
+    let capabilities = gui_agent_capabilities_response(false);
     let encoded = serde_json::to_value(&capabilities).expect("serialize capabilities");
     let actions = encoded
         .get("actions")
@@ -820,7 +820,7 @@ fn gui_agent_capabilities_include_expected_actions_and_targets() {
             .any(|item| item.as_str().is_some_and(|value| value == name))
     };
     assert!(contains_action("start_game"));
-    assert!(contains_action("set_chain_network_tier"));
+    assert!(!contains_action("set_chain_network_tier"));
     assert!(contains_action("submit_transfer"));
     assert!(contains_action("query_explorer_mempool"));
 
@@ -840,6 +840,7 @@ fn gui_agent_set_chain_network_tier_updates_config_manifest() {
         "chain".to_string(),
         LauncherConfig::default(),
     );
+    state.node_operator = true;
     state.updated_at_unix_ms = 0;
 
     let response = execute_gui_agent_action(
@@ -1021,7 +1022,7 @@ fn state_snapshot_redacts_agent_provider_auth_token() {
 
 #[test]
 fn gui_agent_capabilities_include_recover_chain_action() {
-    let capabilities = gui_agent_capabilities_response();
+    let capabilities = gui_agent_capabilities_response(true);
     let encoded = serde_json::to_value(&capabilities).expect("serialize capabilities");
     let actions = encoded
         .get("actions")
