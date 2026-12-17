@@ -126,8 +126,8 @@ class NativeArchitectureParityTests(unittest.TestCase):
                 ],
                 "third_party_feature_floor_rules": [],
             }
-            rules_file = root / "scripts/rules.json"
-            sup_file = root / "scripts/sup.json"
+            rules_file = root / str(rules_file)
+            sup_file = root / str(sup_file)
             rules_file.write_text(json.dumps(rules), encoding="utf-8")
             sup_file.write_text(json.dumps(sup), encoding="utf-8")
             subprocess.run(["git", "init", "-q", str(root)], check=True)
@@ -145,11 +145,12 @@ class NativeArchitectureParityTests(unittest.TestCase):
                     "--repo-root",
                     str(root),
                     "--architecture-rules",
-                    "scripts/rules.json",
+                    str(rules_file),
                     "--architecture-supplement",
-                    "scripts/sup.json",
+                    str(sup_file),
                     "--json",
                 ],
+                cwd=root,
                 env=env,
                 capture_output=True,
                 text=True,
@@ -178,12 +179,13 @@ class NativeArchitectureParityTests(unittest.TestCase):
                     "--repo-root",
                     str(root),
                     "--architecture-rules",
-                    "scripts/rules.json",
+                    str(rules_file),
                     "--architecture-supplement",
-                    "scripts/sup.json",
+                    str(sup_file),
                     "--graphs-only",
                     "--json",
                 ],
+                cwd=root,
                 env=env,
                 capture_output=True,
                 text=True,
