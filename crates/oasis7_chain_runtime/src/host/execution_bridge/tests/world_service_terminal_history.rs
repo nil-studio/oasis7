@@ -60,15 +60,117 @@ fn context(height: u64, bytes: Vec<u8>) -> NodeExecutionCommitContext {
     }
 }
 
-fn admit(
-    world: &mut World,
+type TaskIntent = SubmitIntentRequest<WorldServicePayloadV1>;
+
+fn allowance() -> oasis7_wasm_abi::CanonicalCborWorkV1 {
+    oasis7_wasm_abi::CanonicalCborWorkV1 {
+        visits_remaining: 10_000_000,
+        bytes_remaining: 1 << 28,
+        max_depth: 64,
+        max_map_keys: 4096,
+        max_key_bytes: 4096,
+    }
+}
+
+// Test bridge only. The Node hook assigns a local pending ID. Build the
+// committed fixture with its own ID and the exact dequeued payload bytes.
+fn with_checked_original(
     id: &WorldIdentity,
     height: u64,
-    req: SubmitIntentRequest<WorldServicePayloadV1>,
+    req: TaskIntent,
+    consume: impl FnOnce(&NodeExecutionCommitContext, TaskIntent),
 ) {
-    let commit = context(height, correlation::encode_consensus_intent(&req).unwrap());
-    let staged = apply_intents(world, &commit, Some(id), [(height, req)]).unwrap();
-    finalize_intents(world, staged).unwrap();
+    use oasis7_node::{NodeConfig, NodeRole, NodeRuntime};
+    use oasis7_world_service::consensus_action_payload::encode_paid_direct_intent_v1;
+    let max = 16 << 20;
+    let pool = oasis7_proto::memory_budget::MemoryBudget::new(max, 0).unwrap();
+    let node = NodeRuntime::new_with_memory_budget(
+        NodeConfig::new("node-a", id.world_id.as_str(), NodeRole::Observer).unwrap(),
+        pool.clone(),
+    );
+    let mut work = allowance();
+    let baseline = pool.used();
+    let raw = encode_paid_direct_intent_v1(&req, &pool, &mut work, &mut || false, max).unwrap();
+    let held = pool.used();
+    assert!(
+        node.pending_signed_agent_for_test(&"cd".repeat(32), &raw, &mut work, &mut || false)
+            .is_err()
+    );
+    assert_eq!(pool.used(), held);
+    let entry = node
+        .pending_signed_agent_for_test(&id.genesis_digest, &raw, &mut work, &mut || false)
+        .unwrap();
+    assert_eq!(entry.payload_cbor.as_slice(), raw.as_slice());
+    drop(raw);
+    entry.validate().unwrap();
+    let commit = context(height, entry.payload_cbor.clone());
+    drop(entry);
+    assert_eq!(pool.used(), baseline);
+    let batch = retain(&commit, &pool, &mut work, &mut || false, max).unwrap();
+    let checked = batch
+        .check_agents(id, &pool, &mut work, &mut || false)
+        .unwrap();
+    assert_eq!(checked.intents().len(), 1);
+    let (action, verified) = checked.intents().next().unwrap();
+    assert_eq!(action.action_id, height);
+    assert_eq!(verified, &req);
+    // Reuse the fixture owner for the existing consuming execution API only
+    // after comparing the complete decoded request, including its signature.
+    consume(&commit, req);
+    drop(checked);
+    assert_eq!(pool.used(), baseline);
+}
+
+fn admit(world: &mut World, id: &WorldIdentity, height: u64, req: TaskIntent) {
+    with_checked_original(id, height, req, |commit, original| {
+        let staged = apply_intents(world, commit, Some(id), [(height, original)]).unwrap();
+        finalize_intents(world, staged).unwrap();
+    });
+}
+
+fn check_native_revoke(id: &WorldIdentity, owner: &str, fence: &GameTaskFenceV1) {
+    let revoke = GameNativeDelegationControlV1 {
+        api_rev: 1,
+        client_operation_id: "revoke".into(),
+        fence: fence.clone(),
+        operation: GameNativeDelegationOperationV1::Revoke {
+            grant_id: "grant".into(),
+            expected_revision: DecimalU64(1),
+        },
+    };
+    let signed = sign_read_request(GAME_NATIVE_DELEGATION_DOMAIN, revoke, owner).unwrap();
+    let mut original = request(id, WorldServicePayloadV1::GameNativeDelegation(signed));
+    // No grant is installed. Only qualify the original, never execute it.
+    with_checked_original(id, 7, original.clone(), |_, _| {});
+    let WorldServicePayloadV1::GameNativeDelegation(signed) = &mut original.signed_payload else {
+        unreachable!()
+    };
+    signed.signature_hex = "00".repeat(64);
+    let max = 16 << 20;
+    let pool = oasis7_proto::memory_budget::MemoryBudget::new(max, 0).unwrap();
+    let mut work = allowance();
+    let raw = oasis7_world_service::consensus_action_payload::encode_paid_direct_intent_v1(
+        &original,
+        &pool,
+        &mut work,
+        &mut || false,
+        max,
+    )
+    .unwrap();
+    let commit = context(7, raw.as_slice().to_vec());
+    drop(raw);
+    let batch = retain(&commit, &pool, &mut work, &mut || false, max).unwrap();
+    assert!(matches!(
+        batch.check_agents(id, &pool, &mut work, &mut || false),
+        Err(
+            super::super::super::driver_replicated_input::borrowed_catalog::Error::Agent(
+                oasis7_node::SignedAgentRefusal::Authority(
+                    oasis7_client_api::world_service::ServiceAuthorityWorkErrorV1::Protocol(_)
+                )
+            )
+        )
+    ));
+    assert_eq!(pool.used(), 0);
 }
 
 #[test]
@@ -172,6 +274,7 @@ fn retained_cleanup_closes_active_task_and_rejects_replay() {
     );
     let fence = GameTaskFenceV1::from_control(&current(&world));
     assert_eq!(fence.task_status, GameTaskStatusV1::Active);
+    check_native_revoke(&id, &owner, &fence);
     let active_bytes = codec::snapshot_cbor(&world.snapshot()).unwrap();
     let active = advance_snapshot(&initial_anchor, &active_bytes, None);
     attach(&mut world, &active, &active_bytes);
@@ -202,13 +305,7 @@ fn retained_cleanup_closes_active_task_and_rejects_replay() {
     };
     let max = 16 << 20;
     let pool = oasis7_proto::memory_budget::MemoryBudget::new(max, 0).unwrap();
-    let mut work = oasis7_wasm_abi::CanonicalCborWorkV1 {
-        visits_remaining: 10_000_000,
-        bytes_remaining: 1 << 28,
-        max_depth: 64,
-        max_map_keys: 4096,
-        max_key_bytes: 4096,
-    };
+    let mut work = allowance();
     let raw = encode_paid_direct_cleanup_v2(&close, &pool, &mut work, &mut || false, max).unwrap();
     let commit = context(7, raw.as_slice().to_vec());
     drop(raw);
