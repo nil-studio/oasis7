@@ -381,6 +381,7 @@ pub(super) fn gate<'a, R: RecipeRead<'a>>(
 pub(super) fn effective_execution_terms(
     request: RecipeRequest<'_>,
     gate: &RecipeGate<'_>,
+    is_emergency_power: bool,
 ) -> (i64, u32) {
     let plan = request.plan;
     let pacing = resolve_borrowed_recipe_pacing_params(
@@ -391,7 +392,10 @@ pub(super) fn effective_execution_terms(
         gate.factory.durability_ppm,
     );
     let tier = FactoryDurabilityTier::classify(pacing.durability_ppm);
-    let power_required = if plan.power_required < 0 || tier == FactoryDurabilityTier::Normal {
+    let power_required = if is_emergency_power
+        || plan.power_required < 0
+        || tier == FactoryDurabilityTier::Normal
+    {
         plan.power_required
     } else if let Some(base_plan) =
         crate::builtin_recipe_plan(request.recipe, plan.accepted_batches)
@@ -680,7 +684,8 @@ pub(super) fn schedule_hot(
         plan,
         ..
     } = request;
-    let (power_required, duration_ticks) = effective_execution_terms(request, &gate);
+    let (power_required, duration_ticks) =
+        effective_execution_terms(request, &gate, recipe_resources.is_some());
     let effective_consume =
         merge_recipe_consume_with_maintenance_sink(world, &plan.consume, &plan.produce);
     // Both direct and module-backed new submissions are

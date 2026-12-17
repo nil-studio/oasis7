@@ -385,8 +385,9 @@ pub(super) fn event<'a, C: FnMut() -> bool>(
         Err(reason) => return gate_rejection(front.id, request, reason, maximum, read.ctx),
     };
     let plan = request.plan;
+    let is_emergency_power = matches!(front.action, crate::Action::ScheduleEssentialRecipe { .. });
     let (power_required, duration_ticks) =
-        recipe_schedule_admission::effective_execution_terms(request, &gate);
+        recipe_schedule_admission::effective_execution_terms(request, &gate, is_emergency_power);
     let (consume, _consume_fee) = assembly(world, read.transit, request, maximum, read.ctx)?;
     let bindings = match recipe_schedule_admission::logistics::bindings(
         request,

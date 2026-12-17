@@ -6,19 +6,20 @@ use crate::{
 };
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_agent_api::world_quote::{
-    BuiltinRecipePacingParams, builtin_paced_recipe_plan, canonical_recipe_preset_batches,
-    evaluate_factory_durability_step, resolve_recipe_batch_preset_specs,
-};
-pub use oasis7_world_state::state::industry_transition::batch_durability::{
-    build_world_paced_builtin_recipe_plan, build_world_preset_builtin_recipe_plan,
-    evaluate_world_downstream_affordability, evaluate_world_factory_durability_for_recipe,
-    resolve_world_liquidity_preset_pacing_params, resolve_world_recipe_pacing_params,
+    BuiltinRecipePacingParams, FACTORY_DURABILITY_MAX_PPM, FACTORY_DURABILITY_NORMAL_FLOOR_PPM,
+    builtin_paced_recipe_plan, canonical_recipe_preset_batches, evaluate_factory_durability_step,
+    resolve_recipe_batch_preset_specs,
 };
 
 pub use oasis7_agent_api::world_quote::{
     BatchPreset, BuiltinRecipeDownstreamAffordability, BuiltinRecipePresetOptionQuote,
     BuiltinRecipeStartPreview, FactoryDurabilityStepEvaluation, FactoryDurabilityTier,
     NativeBuiltinRecipeLiquidityQuote, NativeBuiltinRecipeQuote,
+};
+pub use oasis7_world_state::state::industry_transition::batch_durability::{
+    build_world_paced_builtin_recipe_plan, build_world_preset_builtin_recipe_plan,
+    evaluate_world_downstream_affordability, evaluate_world_factory_durability_for_recipe,
+    resolve_world_liquidity_preset_pacing_params, resolve_world_recipe_pacing_params,
 };
 
 type ExtractedRecipePreview = (
@@ -28,7 +29,100 @@ type ExtractedRecipePreview = (
 );
 
 impl World {
+    /// Legacy v1 quote endpoint consumed by `TaskRecipeQuoteV1::validate_against` and
+    /// `ResourceBasisFactV1::verify`, guaranteed to satisfy `validate_selection`.
     pub fn builtin_recipe_quote(
+        &self,
+        agent: &str,
+        factory: &str,
+        recipe: &str,
+        batches: u32,
+    ) -> Result<NativeBuiltinRecipeQuote, WorldError> {
+        let invalid = |reason: &str| WorldError::DistributedValidationFailed {
+            reason: reason.into(),
+        };
+        let plan = builtin_recipe_plan(recipe, batches)
+            .ok_or_else(|| invalid("unsupported builtin recipe selection"))?;
+        let pacing = resolve_world_recipe_pacing_params(&self.state, factory, recipe);
+        let action = Action::ScheduleRecipe {
+            requester_agent_id: agent.into(),
+            factory_id: factory.into(),
+            recipe_id: recipe.into(),
+            plan: plan.clone(),
+            logistics_route_ids: vec![],
+            logistics_path_ids: vec![],
+        };
+        let mut preview_world = self.clone();
+        if pacing.durability_ppm < FACTORY_DURABILITY_NORMAL_FLOOR_PPM
+            && let Some(row) = preview_world.state.factories.get_mut(factory)
+        {
+            row.durability_ppm = FACTORY_DURABILITY_MAX_PPM;
+        }
+        let request_id = "builtin-recipe-read-only-preview";
+        preview_world.bind_agent_causal_decision(
+            request_id,
+            agent,
+            &action,
+            AgentDecisionCausalContextV1::default(),
+        )?;
+        preview_world.prepare_agent_delegation_commit(request_id, &action)?;
+        let mut authorization = preview_world
+            .bound_agent_delegation_authorization(request_id, &action)?
+            .ok_or_else(|| invalid("native recipe grant required"))?;
+        if let Some(actual_factory) = self.state.factories.get(factory)
+            && let Some(preview_factory) = preview_world.state.factories.get_mut(factory)
+        {
+            preview_factory.durability_ppm = actual_factory.durability_ppm;
+        }
+        let body = preview_world.action_to_event(&ActionEnvelope {
+            id: 0,
+            action: action.clone(),
+            governance_authorization: None,
+            committed_recipe_origin: None,
+        })?;
+        authorization.cost_units =
+            u64::try_from(plan.power_required).map_err(|_| invalid("invalid canonical power"))?;
+        let electricity_before = self
+            .state
+            .agents
+            .get(agent)
+            .ok_or_else(|| invalid("recipe agent unavailable"))?
+            .state
+            .resources
+            .get(ResourceKind::Electricity);
+        let (mut rejection, mut preview, mut electricity_after) =
+            Self::extract_recipe_preview_from_event_body(body, electricity_before)?;
+        if let Some(ref started) = preview
+            && started.power_required != plan.power_required
+        {
+            rejection = Some(RejectReason::RuleDenied {
+                notes: vec![format!(
+                    "FactoryDurabilitySurchargeRequired: factory_id={factory} durability_ppm={} requires power_required={} (v1 unpaced quote base={}); maintain factory to >= 500000 ppm or use paced liquidity quote",
+                    pacing.durability_ppm, started.power_required, plan.power_required
+                )],
+            });
+            preview = None;
+            electricity_after = None;
+        }
+        let output = NativeBuiltinRecipeQuote {
+            action,
+            quoted_at_tick: self.state.time,
+            authorization,
+            electricity_before,
+            electricity_after,
+            rejection,
+            preview,
+        };
+        output
+            .validate_selection(agent, factory, recipe, batches)
+            .map_err(|_| invalid("native recipe quote inconsistent"))?;
+        Ok(output)
+    }
+
+    // dark: #9836
+    /// Quotes `(agent, factory, recipe, batches)` freezing active `throughput_quantum_k`
+    /// duration and degraded `durability_ppm` power surcharge into `NativeBuiltinRecipeQuote`.
+    pub fn builtin_paced_recipe_quote(
         &self,
         agent: &str,
         factory: &str,
@@ -242,8 +336,6 @@ impl World {
             logistics_route_ids: vec![],
             logistics_path_ids: vec![],
         };
-        // Binding happens only on the private clone. Reuse real grant and domain
-        // admission without stepping the world or completing unrelated jobs.
         let mut preview_world = self.clone();
         let request_id = "builtin-recipe-read-only-preview";
         preview_world.bind_agent_causal_decision(

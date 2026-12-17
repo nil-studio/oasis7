@@ -671,19 +671,11 @@ impl World {
                 power.electricity_amount
             }
             Action::ScheduleEssentialRecipe {
-                factory_id,
-                recipe_id,
-                batches,
-                ..
+                recipe_id, batches, ..
             } => {
-                oasis7_world_state::state::industry_transition::batch_durability::build_world_paced_builtin_recipe_plan(
-                    &self.state,
-                    factory_id,
-                    recipe_id,
-                    *batches,
-                )
-                .ok_or_else(|| denied("domain_quote_unsupported"))?
-                .power_required
+                crate::builtin_recipe_plan(recipe_id, *batches)
+                    .ok_or_else(|| denied("domain_quote_unsupported"))?
+                    .power_required
             }
             Action::ScheduleRecipe {
                 factory_id,
@@ -691,6 +683,8 @@ impl World {
                 plan,
                 ..
             } => {
+                let base_plan = crate::builtin_recipe_plan(recipe_id, plan.accepted_batches)
+                    .ok_or_else(|| denied("domain_quote_unsupported"))?;
                 let world_plan = oasis7_world_state::state::industry_transition::batch_durability::build_world_paced_builtin_recipe_plan(
                     &self.state,
                     factory_id,
@@ -714,7 +708,12 @@ impl World {
                             pacing,
                         )
                     });
-                if *plan != world_plan && preset_plan.as_ref() != Some(plan) {
+                let legacy_unpaced_compatible =
+                    world_plan.power_required == base_plan.power_required && *plan == base_plan;
+                if *plan != world_plan
+                    && preset_plan.as_ref() != Some(plan)
+                    && !legacy_unpaced_compatible
+                {
                     return Err(denied("domain_quote_plan_mismatch"));
                 }
                 world_plan.power_required

@@ -1,11 +1,8 @@
 //! A restricted power debit never writes the builder's personal stock.
 use super::super::build_factory::MapGrowth;
 use super::*;
-use crate::world::recipe_schedule_admission::{RecipeRead, RecipeRequest};
-use oasis7_world_state::{
-    state::industry_transition::batch_durability::resolve_borrowed_recipe_pacing_params,
-    world_rules::{invalid as denied, need_key},
-};
+use crate::world::recipe_schedule_admission::RecipeRequest;
+use oasis7_world_state::world_rules::{invalid as denied, need_key};
 use std::collections::BTreeMap;
 
 #[derive(Default)]
@@ -72,23 +69,6 @@ pub(super) fn prepare<C: FnMut() -> bool>(
     else {
         return Err(invalid());
     };
-    let pacing = {
-        let recipe_profile = RecipeRead::profile(read, recipe)?;
-        let factory_profile = RecipeRead::factory_profile(read, factory)?;
-        let factory_row = RecipeRead::factory(read, factory)?;
-        let tags = factory_row.map_or(&[][..], |row| row.tags);
-        let durability_ppm = factory_row.map_or(
-            oasis7_agent_api::world_quote::FACTORY_DURABILITY_MAX_PPM,
-            |row| row.durability_ppm,
-        );
-        resolve_borrowed_recipe_pacing_params(
-            recipe,
-            recipe_profile,
-            factory_profile,
-            tags,
-            durability_ppm,
-        )
-    };
     let ctx = &mut *read.ctx;
     let world = read.factories.base;
     let state = &world.state;
@@ -102,10 +82,9 @@ pub(super) fn prepare<C: FnMut() -> bool>(
             ))
         };
     }
-    let plan = oasis7_agent_api::world_quote::builtin_paced_recipe_plan_with_work_v1(
+    let plan = oasis7_agent_api::world_quote::builtin_recipe_plan_with_work_v1(
         recipe,
         *batches,
-        pacing,
         &mut |n, bytes, heap| {
             ctx.charge_work(n, bytes as u64)?;
             if heap > 0 {

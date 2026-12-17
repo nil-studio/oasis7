@@ -5,9 +5,9 @@
 use super::economy_factory_lifecycle::{install_factory_authority, register_builder};
 use crate::gameplay_state::StarterOcClaimState;
 use crate::{
-    Action, AgentDelegationGrantV1, BatchPreset, DomainEvent, FactoryDurabilityTier,
-    FactoryProfileV1, MaterialLedgerId, RejectReason, Snapshot, World, WorldEventBody,
-    builtin_factory_spec, builtin_recipe_plan,
+    Action, AgentDelegationGrantV1, BatchPreset, DomainEvent, FactoryConstructionPowerMode,
+    FactoryConstructionPowerProfileV1, FactoryDurabilityTier, FactoryProfileV1, MaterialLedgerId,
+    RejectReason, Snapshot, World, WorldEventBody, builtin_factory_spec, builtin_recipe_plan,
 };
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_agent_api::world_quote::{
@@ -19,7 +19,6 @@ const STARTER_AGENT: &str = "starter-agent-0";
 const SMELTER_ID: &str = "factory.smelter.mk1";
 const ASSEMBLER_ID: &str = "factory.assembler.mk1";
 const SMELTER_SITE: &str = "site-smelter";
-const ASSEMBLER_SITE: &str = "site-assembler";
 const IRON_INGOT_RECIPE: &str = "recipe.smelter.iron_ingot";
 
 fn starter_smelter_world(electricity_after_build: i64, slots: u16) -> World {
@@ -30,6 +29,19 @@ fn starter_smelter_world(electricity_after_build: i64, slots: u16) -> World {
     spec.recipe_slots = slots;
     spec.maintenance_per_tick = 0;
 
+    // Install Assembler MK1 construction power profile without altering STARTER_AGENT's site location.
+    world
+        .set_factory_construction_power_profile(FactoryConstructionPowerProfileV1 {
+            factory_id: ASSEMBLER_ID.to_string(),
+            factory_kind: ASSEMBLER_ID.to_string(),
+            source_module_id: None,
+            electricity_amount: 10,
+            mode: FactoryConstructionPowerMode::StartOnlySink,
+            authority_revision: 1,
+            active: true,
+        })
+        .expect("install assembler construction power profile");
+
     install_factory_authority(&mut world, STARTER_AGENT, SMELTER_SITE, SMELTER_ID, 10);
     world
         .upsert_factory_profile(FactoryProfileV1 {
@@ -39,10 +51,6 @@ fn starter_smelter_world(electricity_after_build: i64, slots: u16) -> World {
             tags: spec.tags.clone(),
         })
         .expect("upsert smelter factory profile");
-
-    // Install Assembler MK1 construction power profile (`10 Electricity`) so downstream
-    // build affordability resolves directly from world state.
-    install_factory_authority(&mut world, STARTER_AGENT, ASSEMBLER_SITE, ASSEMBLER_ID, 10);
 
     let agent_ledger = MaterialLedgerId::agent(STARTER_AGENT);
     for cost in &spec.build_cost {
@@ -59,10 +67,16 @@ fn starter_smelter_world(electricity_after_build: i64, slots: u16) -> World {
         site_id: SMELTER_SITE.to_string(),
         spec,
     });
-    world.step().expect("start smelter build");
-    while !world.state.factories.contains_key(SMELTER_ID) {
-        world.step().expect("complete smelter build");
+    for _ in 0..8 {
+        if world.state.factories.contains_key(SMELTER_ID) {
+            break;
+        }
+        world.step().expect("advance smelter build");
     }
+    assert!(
+        world.state.factories.contains_key(SMELTER_ID),
+        "smelter factory must finish building within bounded ticks"
+    );
 
     world
         .set_agent_resource_balance(
@@ -71,9 +85,13 @@ fn starter_smelter_world(electricity_after_build: i64, slots: u16) -> World {
             electricity_after_build,
         )
         .expect("set post-build electricity");
+    let site_ledger = MaterialLedgerId::site(SMELTER_SITE);
     world
-        .set_ledger_material_balance(MaterialLedgerId::site(SMELTER_SITE), "iron_ore", 120)
+        .set_ledger_material_balance(site_ledger.clone(), "iron_ore", 120)
         .expect("seed site iron_ore");
+    world
+        .set_ledger_material_balance(site_ledger, "carbon_fuel", 40)
+        .expect("seed site carbon_fuel");
     world
 }
 
@@ -264,35 +282,6 @@ fn starter_three_tier_liquidity_quote_is_read_only_and_matches_frozen_execution_
 #[test]
 fn durability_thresholds_enforce_surcharge_slot_clamp_exhaustion_and_maintenance_recovery() {
     let mut world = starter_smelter_world(200, 2);
-
-    // 1. Boundary 500_000 (Normal: 0 surcharge) vs 499_999 (MildDegradation: +25% ceiling).
-    {
-        let mut delegated = world.clone();
-        install_recipe_delegation(&mut delegated, 500);
-        delegated
-            .state
-            .factories
-            .get_mut(SMELTER_ID)
-            .unwrap()
-            .durability_ppm = 500_000;
-        let q_normal = delegated
-            .builtin_recipe_quote(STARTER_AGENT, SMELTER_ID, IRON_INGOT_RECIPE, 1)
-            .expect("quote at 500_000 ppm");
-        assert_eq!(q_normal.preview.as_ref().unwrap().power_required, 8);
-
-        delegated
-            .state
-            .factories
-            .get_mut(SMELTER_ID)
-            .unwrap()
-            .durability_ppm = 499_999;
-        let q_mild = delegated
-            .builtin_recipe_quote(STARTER_AGENT, SMELTER_ID, IRON_INGOT_RECIPE, 1)
-            .expect("quote at 499_999 ppm");
-        assert_eq!(q_mild.preview.as_ref().unwrap().power_required, 10);
-    }
-
-    // 2. Boundary 200_000 (2 concurrent slots) vs 199_999 (CriticalWear: clamped to 1 slot).
     world.state.recipe_profiles.insert(
         IRON_INGOT_RECIPE.to_string(),
         RecipeProfileV1 {
@@ -303,6 +292,58 @@ fn durability_thresholds_enforce_surcharge_slot_clamp_exhaustion_and_maintenance
             preferred_factory_tags: Vec::new(),
         },
     );
+
+    // 1. Boundary 500_000 (Normal: 0 surcharge) vs 499_999 (MildDegradation: +25% ceiling).
+    //    Also verify legacy `builtin_recipe_quote` ALWAYS satisfies `validate_selection`
+    //    even under active `BATCH_LADDER_ACTIVE_TAG` and degraded durability!
+    {
+        let mut delegated = world.clone();
+        install_recipe_delegation(&mut delegated, 500);
+        delegated
+            .state
+            .factories
+            .get_mut(SMELTER_ID)
+            .unwrap()
+            .durability_ppm = 500_000;
+        let q_legacy_normal = delegated
+            .builtin_recipe_quote(STARTER_AGENT, SMELTER_ID, IRON_INGOT_RECIPE, 6)
+            .expect("legacy quote at 500_000 ppm with batch ladder");
+        assert_eq!(
+            q_legacy_normal.validate_selection(STARTER_AGENT, SMELTER_ID, IRON_INGOT_RECIPE, 6),
+            Ok(())
+        );
+        assert_eq!(q_legacy_normal.preview.as_ref().unwrap().duration_ticks, 3);
+        assert_eq!(q_legacy_normal.preview.as_ref().unwrap().power_required, 48);
+
+        let q_paced_normal = delegated
+            .builtin_paced_recipe_quote(STARTER_AGENT, SMELTER_ID, IRON_INGOT_RECIPE, 1)
+            .expect("paced quote at 500_000 ppm");
+        assert_eq!(q_paced_normal.preview.as_ref().unwrap().power_required, 8);
+
+        delegated
+            .state
+            .factories
+            .get_mut(SMELTER_ID)
+            .unwrap()
+            .durability_ppm = 499_999;
+        let q_paced_mild = delegated
+            .builtin_paced_recipe_quote(STARTER_AGENT, SMELTER_ID, IRON_INGOT_RECIPE, 1)
+            .expect("paced quote at 499_999 ppm");
+        assert_eq!(q_paced_mild.preview.as_ref().unwrap().power_required, 10);
+
+        // Legacy v1 `builtin_recipe_quote` returns a clean domain rejection that satisfies
+        // `validate_selection` instead of breaking `TaskRecipeQuoteV1::validate_against`.
+        let q_legacy_mild = delegated
+            .builtin_recipe_quote(STARTER_AGENT, SMELTER_ID, IRON_INGOT_RECIPE, 1)
+            .expect("legacy v1 quote at 499_999 ppm");
+        assert_eq!(
+            q_legacy_mild.validate_selection(STARTER_AGENT, SMELTER_ID, IRON_INGOT_RECIPE, 1),
+            Ok(())
+        );
+        assert!(q_legacy_mild.rejection.is_some());
+    }
+
+    // 2. Boundary 200_000 (2 concurrent slots) vs 199_999 (CriticalWear: clamped to 1 slot).
     world
         .state
         .factories
@@ -352,7 +393,7 @@ fn durability_thresholds_enforce_surcharge_slot_clamp_exhaustion_and_maintenance
         requester_agent_id: STARTER_AGENT.to_string(),
         factory_id: SMELTER_ID.to_string(),
         recipe_id: IRON_INGOT_RECIPE.to_string(),
-        plan: plan_b4.clone(),
+        plan: plan_b4,
         logistics_route_ids: Vec::new(),
         logistics_path_ids: Vec::new(),
     });
@@ -393,6 +434,10 @@ fn durability_thresholds_enforce_surcharge_slot_clamp_exhaustion_and_maintenance
         let q_exhausted = delegated_zero
             .builtin_recipe_quote(STARTER_AGENT, SMELTER_ID, IRON_INGOT_RECIPE, 2)
             .expect("quote at 0 ppm");
+        assert_eq!(
+            q_exhausted.validate_selection(STARTER_AGENT, SMELTER_ID, IRON_INGOT_RECIPE, 2),
+            Ok(())
+        );
         assert_eq!(
             q_exhausted
                 .rejection
@@ -501,6 +546,26 @@ fn durability_thresholds_enforce_surcharge_slot_clamp_exhaustion_and_maintenance
             .preset(BatchPreset::Small)
             .durability_power_surcharge,
         0
+    );
+}
+
+#[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
+#[test]
+fn emergency_essential_recipe_stays_exempt_from_personal_power_surcharge_on_degraded_factory() {
+    let (mut world, action) = crate::world_rules::essential_recipe_fixture();
+    world
+        .state
+        .factories
+        .get_mut("assembly")
+        .expect("assembly factory")
+        .durability_ppm = 350_000;
+    let action_id = world.submit_action(action);
+    world
+        .step()
+        .expect("essential recipe on degraded factory must not fail emergency settlement");
+    assert!(
+        world.state.pending_recipe_jobs.contains_key(&action_id),
+        "degraded factory essential recipe must commit RecipeStarted without essential_recipe_plan_mismatch"
     );
 }
 

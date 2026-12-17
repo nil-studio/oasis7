@@ -35,7 +35,7 @@ fn paged_tick_recipe_matches_hot_across_exhausted_durability_slot_clamp_and_batc
             .unwrap();
         source.state.material_ledgers.insert(
             MaterialLedgerId::site("input"),
-            BTreeMap::from([("iron_ore".into(), 60)]),
+            BTreeMap::from([("iron_ore".into(), 60), ("carbon_fuel".into(), 20)]),
         );
         source
             .state
@@ -87,7 +87,7 @@ fn paged_tick_recipe_matches_hot_across_exhausted_durability_slot_clamp_and_batc
             .unwrap();
         source.state.material_ledgers.insert(
             MaterialLedgerId::site("input"),
-            BTreeMap::from([("iron_ore".into(), 60)]),
+            BTreeMap::from([("iron_ore".into(), 60), ("carbon_fuel".into(), 20)]),
         );
         source
             .state
@@ -180,4 +180,38 @@ fn paged_tick_recipe_matches_hot_across_exhausted_durability_slot_clamp_and_batc
             },
         );
     }
+}
+
+#[test]
+fn emergency_power_flag_keeps_base_power_while_ordinary_admission_applies_durability_surcharge() {
+    let mut world = fixture();
+    world
+        .state
+        .factories
+        .get_mut(FACTORY)
+        .unwrap()
+        .durability_ppm = 350_000;
+    let action = iron_schedule(2);
+    let req = crate::world::recipe_schedule_admission::RecipeRequest::from_action(&action).unwrap();
+    let f = &world.state.factories[FACTORY];
+    let gate = crate::world::recipe_schedule_admission::RecipeGate {
+        factory: crate::world::recipe_schedule_admission::RecipeFactory {
+            builder: &f.builder_agent_id,
+            slots: f.spec.recipe_slots,
+            durability_ppm: f.durability_ppm,
+            tags: &f.spec.tags,
+            input: &f.input_ledger,
+            output: &f.output_ledger,
+        },
+        profile: None,
+        factory_profile: None,
+    };
+    assert_eq!(
+        crate::world::recipe_schedule_admission::effective_execution_terms(req, &gate, false),
+        (20, 1)
+    );
+    assert_eq!(
+        crate::world::recipe_schedule_admission::effective_execution_terms(req, &gate, true),
+        (16, 1)
+    );
 }
