@@ -903,10 +903,6 @@ run_rust_baseline
             (root / 'scripts/governance/ci_architecture').mkdir(parents=True)
             (root / 'scripts/cargo-dev-architecture.json').write_text('{}', encoding='utf-8')
             (root / 'scripts/governance/ci_architecture/supplement_policy.py').write_text('{}', encoding='utf-8')
-            (root / 'scripts' / 'cargo-dev-architecture.py').write_text(
-                'import os, sys\n'
-                'assert sys.argv[1:] == ["--plan-file", os.environ["RUNNER_TEMP"] + "/selection.json"]\n'
-                'print(os.environ["ARCHITECTURE_FIXTURE"])\n', encoding='utf-8')
             oasis7_stub = root / 'oasis7-ci'
             oasis7_stub.write_text(
                 '#!/usr/bin/env python3\nimport os, sys\n'
