@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from typing import Any
 
 EXECUTE_LANE_POLICY: dict[str, Any] = {
@@ -43,3 +44,7 @@ EXECUTE_LANE_POLICY: dict[str, Any] = {
 
 def dump_execute_lane_policy_json() -> str:
     return json.dumps(EXECUTE_LANE_POLICY, indent=2, sort_keys=True) + "\n"
+
+
+if __name__ == "__main__":
+    sys.stdout.write(dump_execute_lane_policy_json())

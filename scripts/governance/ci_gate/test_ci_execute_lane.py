@@ -278,6 +278,76 @@ class ExecuteLaneParityTests(unittest.TestCase):
             ).rstrip("\n")
             self.assertEqual(rs_dc, py_dc)
 
+    def test_complete_profile_rejects_deferred_ordinary_cases(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            pol_path = Path(td) / "lane-policy.json"
+            pol_path.write_text(dump_execute_lane_policy_json(), encoding="utf-8")
+            complete_plan = {
+                "fast_plan_version": 1,
+                "formal_full_profiles_only_version": 1,
+                "execution_profile": "periodic-full",
+                "scope": "explicit-full",
+                "groups": ["oasis7_required", "formal_process"],
+                "formal_suites": [
+                    "runtime-protocol",
+                    "world-history",
+                    "healthy-set",
+                    "storage-recovery",
+                    "lifecycle-cli",
+                ],
+                "formal_shards": [
+                    "runtime-protocol",
+                    "world-history",
+                    "healthy-set",
+                    "storage-recovery",
+                    "lifecycle-cli",
+                ],
+                "formal_deferred_ordinary_cases": {"runtime-tests": ["tests::example"]},
+                "ordinary_execution_contract": {
+                    "version": 1,
+                    "mode": "artifact-v2",
+                    "candidate_container_eligible": True,
+                    "supports_universal_v2": False,
+                    "logical_harness_aliases": {},
+                    "artifact_partitions": [],
+                    "partitions": ["all"],
+                    "required_wasm_packages": [],
+                    "required_host_docker_wasm_fixtures": [],
+                    "delegated_clippy": [],
+                    "deferred_cases": {"runtime-tests": ["tests::example"]},
+                },
+            }
+            with self.assertRaisesRegex(ValueError, "invalid deferred ordinary Formal inventory"):
+                self.artifacts_mod.fast_plan(complete_plan)
+
+            plan_path = Path(td) / "complete-deferred.json"
+            plan_path.write_text(json.dumps(complete_plan), encoding="utf-8")
+            res = subprocess.run(
+                [
+                    str(self.bin),
+                    "execute-lane",
+                    "required-args",
+                    "--phase",
+                    "partition",
+                    "--ordinary-partition",
+                    "all",
+                    "--config",
+                    str(self.scope_path),
+                    "--lane-policy",
+                    str(pol_path),
+                    "--repo-root",
+                    str(REPO_ROOT),
+                    "--plan-file",
+                    str(plan_path),
+                    "--json",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("invalid deferred ordinary Formal inventory", res.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

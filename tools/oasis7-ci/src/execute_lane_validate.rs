@@ -654,6 +654,40 @@ pub fn validate_fast_plan<'a>(
                 "Formal full-profile selection disagrees with execution profile".to_string(),
             );
         }
+        let empty_deferred = BTreeMap::new();
+        let deferred = if let Some(ref c) = contract {
+            c.get("deferred_cases")
+                .and_then(JsonValue::as_object)
+                .ok_or("invalid deferred ordinary Formal inventory")?
+        } else if let Some(raw_def) = plan.get("formal_deferred_ordinary_cases") {
+            raw_def
+                .as_object()
+                .ok_or("invalid deferred ordinary Formal inventory")?
+        } else {
+            &empty_deferred
+        };
+        if (complete && !deferred.is_empty())
+            || deferred
+                .keys()
+                .any(|k| !policy.deferred_formal_binaries.contains(k))
+        {
+            return Err("invalid deferred ordinary Formal inventory".to_string());
+        }
+        for names_val in deferred.values() {
+            let arr = names_val
+                .as_array()
+                .filter(|a| !a.is_empty())
+                .ok_or("invalid deferred ordinary Formal case")?;
+            let mut seen = BTreeSet::new();
+            for n in arr {
+                let Some(ns) = n.as_str() else {
+                    return Err("invalid deferred ordinary Formal case".to_string());
+                };
+                if !is_rust_path_selector(ns, false) || ns.ends_with("::") || !seen.insert(ns) {
+                    return Err("invalid deferred ordinary Formal case".to_string());
+                }
+            }
+        }
     }
     if let Some(fe_val) = plan.get("fast_execution_version") {
         let fe = fe_val.as_int().ok_or("invalid fast execution capability")?;
