@@ -102,6 +102,12 @@ fn every_wake_condition_kind_accepts_only_its_one_of_registry() {
     for item in &conditions {
         assert!(WakeConditionValidator::validate(std::slice::from_ref(item)).is_ok());
     }
+}
+
+#[test]
+fn reversed_wake_conditions_are_rejected() {
+    let mut conditions = ["receipt_linked", "state_predicate"].map(|kind| condition(valid(kind)));
+    conditions.sort_by_key(WakeConditionValidator::canonical_bytes);
     conditions.reverse();
     assert!(WakeConditionValidator::validate(&conditions).is_err());
 }
