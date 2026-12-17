@@ -696,13 +696,14 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
     // separate canonical encoding and never rewrites the committed payload.
     let maximum = 16 << 20;
     let memory = MemoryBudget::new(maximum, 0).unwrap();
-    let mut work = CanonicalCborWorkV1 {
+    let allowance = || CanonicalCborWorkV1 {
         visits_remaining: 100_000_000,
         bytes_remaining: 1 << 30,
         max_depth: 64,
         max_map_keys: 4096,
         max_key_bytes: 4096,
     };
+    let mut work = allowance();
     {
         use oasis7_world_service::consensus_action_payload::{
             encode_paid_canonical_consensus_payload_v1, inspect_paid_committed_routes_v1,
@@ -724,6 +725,7 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
         let config = NodeConfig::new("host-proof", "world", NodeRole::Observer).unwrap();
         let node_limit = config.max_consensus_action_payload_bytes;
         let node = NodeRuntime::new_with_memory_budget(config, memory.clone());
+        let mut originals = Vec::with_capacity(direct.len());
         let mut over_limit = 0;
         for (wrapped, request) in raw.iter().zip(&direct) {
             // Independently measure the native root with the Host allowance.
@@ -767,9 +769,120 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
             assert_eq!(memory.used(), held + entry.reserved_bytes());
             drop(produced);
             assert_eq!(memory.used(), baseline + entry.reserved_bytes());
+            originals.push(
+                oasis7_node::NodeConsensusAction::from_payload(
+                    101 + originals.len() as u64,
+                    "transport",
+                    entry.payload_cbor.clone(),
+                )
+                .unwrap(),
+            );
             entry.validate().unwrap();
             drop(entry);
             assert_eq!(memory.used(), baseline);
+        }
+        {
+            use super::super::driver_replicated_input::borrowed_catalog::{Error, retain};
+            use oasis7_node::{NodeConsensusAction, SignedAgentRefusal};
+            let identity = WorldIdentity {
+                world_id: "world".into(),
+                genesis_digest: "genesis".into(),
+            };
+            let wrapped = context(
+                raw.iter()
+                    .enumerate()
+                    .map(|(i, bytes)| {
+                        NodeConsensusAction::from_payload(
+                            101 + i as u64,
+                            "transport",
+                            bytes.as_slice().to_vec(),
+                        )
+                        .unwrap()
+                    })
+                    .collect(),
+            );
+            let mut native = context(originals);
+            // Each commit has a separate allowance. Retention and all
+            // verification within one commit share the same counters.
+            for candidate in [&native, &wrapped] {
+                let mut work = allowance();
+                let batch = retain(candidate, &memory, &mut work, &mut || false, maximum).unwrap();
+                let held = memory.used();
+                let checked = batch
+                    .check_agents(&identity, &memory, &mut work, &mut || false)
+                    .unwrap();
+                assert_eq!(memory.used(), held);
+                assert_eq!(checked.intents().len(), direct.len());
+                for (i, (action, intent)) in checked.intents().enumerate() {
+                    assert!(std::ptr::eq(action, &candidate.committed_actions[i]));
+                    assert_eq!(intent, &direct[i]);
+                }
+                drop(checked);
+                assert_eq!(memory.used(), baseline);
+            }
+            let batch = retain(&native, &memory, &mut work, &mut || false, maximum).unwrap();
+            assert!(matches!(
+                batch.check_agents(&identity, &memory, &mut work, &mut || true),
+                Err(Error::Input(
+                    oasis7_proto::budgeted_cbor::DecodeError::Cancelled
+                ))
+            ));
+            assert_eq!(memory.used(), baseline);
+            // Recompute both transport hashes so rejection must come from
+            // the final original and cannot be masked by an invalid action.
+            for signature in [false, true] {
+                let mut work = allowance();
+                let mut changed = direct.last().unwrap().clone();
+                if signature {
+                    let WorldServicePayloadV1::Scheduler(signed) = &mut changed.signed_payload
+                    else {
+                        unreachable!()
+                    };
+                    signed.signature_hex = "00".repeat(64);
+                } else {
+                    changed.correlation.payload_digest.push('0');
+                }
+                let bytes = encode_paid_direct_intent_v1(
+                    &changed,
+                    &memory,
+                    &mut work,
+                    &mut || false,
+                    maximum,
+                )
+                .unwrap();
+                let last = native.committed_actions.last_mut().unwrap();
+                *last = NodeConsensusAction::from_payload(
+                    last.action_id,
+                    "transport",
+                    bytes.as_slice().to_vec(),
+                )
+                .unwrap();
+                drop(bytes);
+                native.action_root =
+                    oasis7_node::compute_consensus_action_root(&native.committed_actions).unwrap();
+                let batch = retain(&native, &memory, &mut work, &mut || false, maximum).unwrap();
+                let error = batch
+                    .check_agents(&identity, &memory, &mut work, &mut || false)
+                    .err()
+                    .expect("tampered final entry accepted");
+                match (signature, &error) {
+                    (
+                        true,
+                        Error::Agent(SignedAgentRefusal::Authority(
+                            oasis7_client_api::world_service::ServiceAuthorityWorkErrorV1::Protocol(
+                                _,
+                            ),
+                        )),
+                    )
+                    | (false, Error::Agent(SignedAgentRefusal::Correlation)) => {}
+                    _ => panic!(
+                        "signature mutation={signature}, unexpected refusal {error:?}, remaining visits={}, bytes={}",
+                        work.visits_remaining, work.bytes_remaining
+                    ),
+                }
+                drop(error);
+                assert_eq!(memory.used(), baseline);
+            }
         }
         assert!(over_limit > 0 && over_limit < records.len());
         let routes =
