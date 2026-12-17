@@ -222,6 +222,7 @@ fn build_signed_prompt_apply_request_supports_clear_and_set() {
         Some(None),
         None,
         false,
+        None,
     )
     .expect("signed prompt apply request");
     assert_eq!(request.expected_version, Some(3));
