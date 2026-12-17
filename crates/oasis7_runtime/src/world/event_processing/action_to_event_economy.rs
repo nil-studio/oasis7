@@ -7,6 +7,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const BOTTLENECK_TAG_KINDS: &[&str] = &["iron_ingot", "copper_wire", "control_chip", "motor_mk1"];
 impl World {
+    #[cfg(test)]
+    pub(super) fn action_to_event_economy(
+        &self,
+        action_id: ActionId,
+        action: &Action,
+        recipe_resources: Option<RecipeResourceRead<'_>>,
+    ) -> Result<WorldEventBody, WorldError> {
+        self.action_to_event_economy_with_origin(action_id, action, recipe_resources, false)
+    }
+
     pub(super) fn action_to_event_economy_with_origin(
         &self,
         action_id: ActionId,
