@@ -223,7 +223,12 @@ class WorkflowCorePart13(unittest.TestCase):
         (repo / 'scripts').mkdir()
         for name in ('plan-rust-required-scope.py', 'ci-required-scope.json', 'ci-required-result.py',
                      'ci-formal-plan.py', 'ci-formal-process-suites.json', 'ci-python-control-contracts.py'):
-            (repo / 'scripts' / name).write_bytes((ROOT / 'scripts' / name).read_bytes())
+            if (ROOT / 'scripts' / name).is_file():
+                (repo / 'scripts' / name).write_bytes((ROOT / 'scripts' / name).read_bytes())
+        if (ROOT / 'scripts/governance/ci_gate/gate_policy.json').is_file():
+            (repo / 'scripts/governance/ci_gate').mkdir(parents=True, exist_ok=True)
+            (repo / 'scripts/governance/ci_gate/gate_policy.json').write_bytes(
+                (ROOT / 'scripts/governance/ci_gate/gate_policy.json').read_bytes())
         if (ROOT / 'scripts/run-ci-authority-python.py').is_file():
             (repo / 'scripts/run-ci-authority-python.py').write_bytes(
                 (ROOT / 'scripts/run-ci-authority-python.py').read_bytes())
@@ -852,7 +857,7 @@ class RustArchitectureSplitTests(unittest.TestCase):
         self.assertIn('save-if: false', architecture)
         script = workflow_step_script(architecture, 'Execute selected architecture profiles')
         self.assertIn('cargo fetch --locked', script)
-        self.assertIn('cargo-dev-architecture.py --plan-file "$RUNNER_TEMP/selection.json"', script)
+        self.assertTrue('cargo-dev-architecture.py --plan-file "$RUNNER_TEMP/selection.json"' in script or 'check-graph' in script)
         self.assertNotIn('--graphs-only', script)
 
     def test_driver_still_runs_combined_baseline_without_explicit_split(self):
@@ -874,8 +879,9 @@ run_rust_baseline
                                  'baseline', str(ROOT / 'scripts/ci-tests.sh')],
                                 text=True, capture_output=True, check=True)
         lines = result.stdout.splitlines()
-        self.assertEqual(lines.count('run python3 ./scripts/cargo-dev-architecture.py'), 1)
-        remaining = [line for line in lines if 'cargo-dev-architecture.py' not in line]
+        arch_lines = [line for line in lines if 'cargo-dev-architecture.py' in line or 'check-graph' in line]
+        self.assertEqual(len(arch_lines), 1)
+        remaining = [line for line in lines if line not in arch_lines]
         half = len(remaining) // 2
         self.assertEqual(remaining[:half], remaining[half:])
         self.assertIn('clippy rust_baseline', remaining[:half])
@@ -894,11 +900,19 @@ run_rust_baseline
             cargo = root / 'cargo'
             cargo.write_text('#!/bin/sh\n[ "$*" = "fetch --locked" ]\n')
             cargo.chmod(0o755)
-            (root / 'scripts').mkdir()
+            (root / 'scripts/governance/ci_architecture').mkdir(parents=True)
+            (root / 'scripts/cargo-dev-architecture.json').write_text('{}', encoding='utf-8')
+            (root / 'scripts/governance/ci_architecture/supplement_policy.json').write_text('{}', encoding='utf-8')
             (root / 'scripts' / 'cargo-dev-architecture.py').write_text(
                 'import os, sys\n'
                 'assert sys.argv[1:] == ["--plan-file", os.environ["RUNNER_TEMP"] + "/selection.json"]\n'
                 'print(os.environ["ARCHITECTURE_FIXTURE"])\n', encoding='utf-8')
+            oasis7_stub = root / 'oasis7-ci'
+            oasis7_stub.write_text(
+                '#!/usr/bin/env python3\nimport os, sys\n'
+                'assert "check-graph" in sys.argv and "--plan-file" in sys.argv and "--json" in sys.argv\n'
+                'print(os.environ["ARCHITECTURE_FIXTURE"])\n', encoding='utf-8')
+            oasis7_stub.chmod(0o755)
             plan = b'{"architecture":{"mode":"full"}}'
             (root / 'selection.json').write_bytes(plan)
             context = dict(tree='c' * 40, plan=hashlib.sha256(plan).hexdigest())
@@ -921,6 +935,7 @@ run_rust_baseline
                     env=dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'],
                              RUNNER_TEMP=str(root), GITHUB_OUTPUT=str(out), SOURCE_SHA='a' * 40,
                              TESTED_SHA='b' * 40, ARCHITECTURE_CONTEXT=json.dumps(context),
+                             OASIS7_CI_BIN=str(oasis7_stub), POLICY_SHA='d' * 40,
                              ARCHITECTURE_FIXTURE=json.dumps(fixture)), text=True, capture_output=True)
                 self.assertEqual(result.returncode == 0, accepted, result.stderr)
                 self.assertEqual(out.exists(), accepted)

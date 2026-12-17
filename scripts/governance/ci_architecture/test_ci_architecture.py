@@ -74,5 +74,10 @@ class NativeArchitectureParityTests(unittest.TestCase):
         self.assertEqual(violations, [])
 
 
+    def test_committed_supplement_policy_json_matches_canonical_dump(self) -> None:
+        committed = (REPO_ROOT / "scripts/governance/ci_architecture/supplement_policy.json").read_text(encoding="utf-8")
+        self.assertEqual(committed, dump_architecture_supplement_json())
+
+
 if __name__ == "__main__":
     unittest.main()
