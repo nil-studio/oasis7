@@ -230,24 +230,26 @@ pub(super) fn handle_http_connection(
                 write_identity_response(&mut stream, &reply)?;
                 return Ok(());
             }
-            if path_only.starts_with("/api/public/hosted-account/")
-                || matches!(
-                    path_only,
-                    HOSTED_PLAYER_SESSION_REFRESH_ROUTE
-                        | HOSTED_PLAYER_SESSION_ISSUE_ROUTE
-                        | HOSTED_PLAYER_SESSION_RELEASE_ROUTE
-                )
-            {
-                write_http_response(
-                    &mut stream,
-                    401,
-                    "application/json",
-                    b"{\"ok\":false,\"error_code\":\"identity_v2_required\"}",
-                    false,
-                )
-                .map_err(|_| "identity response failed")?;
-                return Ok(());
-            }
+        }
+        if deployment_mode == DeploymentMode::HostedPublicJoin
+            && super::legacy_account_smoke::is_account_route(path_only)
+            && (identity.is_some()
+                || path_only.starts_with("/api/public/hosted-account/v2/")
+                || !stream.peer_addr().is_ok_and(|peer| {
+                    hosted_account_broker.lock().is_ok_and(|broker| {
+                        broker.allows_legacy_route(path_only, peer.ip(), request)
+                    })
+                }))
+        {
+            write_http_response(
+                &mut stream,
+                401,
+                "application/json",
+                b"{\"ok\":false,\"error_code\":\"identity_v2_required\"}",
+                head_only,
+            )
+            .map_err(|_| "identity response failed")?;
+            return Ok(());
         }
     }
     let is_admission_route = path_only == HOSTED_PLAYER_SESSION_ADMISSION_ROUTE;

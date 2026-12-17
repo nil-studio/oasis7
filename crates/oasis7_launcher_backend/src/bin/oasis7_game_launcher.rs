@@ -36,6 +36,7 @@ mod hosted_model_client;
 mod hosted_player_session;
 #[path = "oasis7_game_launcher/hosted_strong_auth.rs"]
 mod hosted_strong_auth;
+mod legacy_account_smoke;
 #[path = "oasis7_game_launcher/local_stack.rs"]
 mod local_stack;
 #[path = "oasis7_game_launcher/managed_local_server.rs"]
@@ -402,6 +403,7 @@ fn spawn_viewer_profile(
 fn hosted_account_for_server(
     _config: &static_http::StaticHttpRuntimeConfig,
     root: &Path,
+    _listener: &TcpListener,
 ) -> Result<HostedAccountIdentityBroker, String> {
     HostedAccountIdentityBroker::with_store_path(root.join(".hosted-account-store-test.json"))
 }
@@ -410,6 +412,7 @@ fn hosted_account_for_server(
 fn hosted_account_for_server(
     config: &static_http::StaticHttpRuntimeConfig,
     _root: &Path,
+    listener: &TcpListener,
 ) -> Result<HostedAccountIdentityBroker, String> {
     if config
         .identity
@@ -417,9 +420,11 @@ fn hosted_account_for_server(
         .map_err(|_| "identity lock poisoned")?
         .is_some()
     {
-        Ok(HostedAccountIdentityBroker::disabled())
-    } else {
-        HostedAccountIdentityBroker::from_env()
+        return Ok(HostedAccountIdentityBroker::disabled());
+    }
+    match legacy_account_smoke::token_for_listener(listener)? {
+        Some(token) => HostedAccountIdentityBroker::from_env(token),
+        None => Ok(HostedAccountIdentityBroker::disabled()),
     }
 }
 
@@ -475,7 +480,7 @@ fn start_static_http_server(
     )?));
     let hosted_account_broker = Arc::new(Mutex::new(
         if deployment_mode == DeploymentMode::HostedPublicJoin {
-            hosted_account_for_server(&runtime_config, &root_dir)?
+            hosted_account_for_server(&runtime_config, &root_dir, &listener)?
         } else {
             HostedAccountIdentityBroker::disabled()
         },
