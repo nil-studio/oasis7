@@ -332,7 +332,10 @@ fn release_triad_sequencer_only_all_auto_attest_makes_progress_before_first_chao
     .with_require_execution_on_commit(false);
     let mut engine = PosNodeEngine::new(&config).expect("engine");
 
-    for now_ms in (0..90_000).step_by(200) {
+    let tick_step_ms =
+        usize::try_from(config.pos_config.slot_duration_ms / config.pos_config.ticks_per_slot)
+            .expect("tick step ms");
+    for now_ms in (0..90_000).step_by(tick_step_ms) {
         engine
             .tick(
                 &config.node_id,
@@ -347,6 +350,7 @@ fn release_triad_sequencer_only_all_auto_attest_makes_progress_before_first_chao
             )
             .expect("tick");
         if engine.committed_height > 0 {
+            assert!(engine.committed_height >= 1);
             return;
         }
     }
