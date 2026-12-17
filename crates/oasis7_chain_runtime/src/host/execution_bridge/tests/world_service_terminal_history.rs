@@ -46,6 +46,10 @@ fn attach(world: &mut World, anchor: &VerifiedFormalReadAnchorV1, bytes: &[u8]) 
 
 fn context(height: u64, bytes: Vec<u8>) -> NodeExecutionCommitContext {
     let actions = vec![NodeConsensusAction::from_payload(height, "node-a", bytes).unwrap()];
+    batch_context(height, actions)
+}
+
+fn batch_context(height: u64, actions: Vec<NodeConsensusAction>) -> NodeExecutionCommitContext {
     NodeExecutionCommitContext {
         world_id: "w1".into(),
         node_id: "node-a".into(),
@@ -400,4 +404,157 @@ fn retained_cleanup_closes_active_task_and_rejects_replay() {
     );
     assert_eq!(restored.snapshot(), before);
     assert_eq!(pool.used(), 0);
+}
+
+#[test]
+fn owner_starter_and_alternatives_cross_signed_proposal_and_retained_host() {
+    use oasis7_agent_api::world_action::GeoPos;
+    use oasis7_client_api::safe_alternative::{
+        FineGrainedMoveRequestV1, SafeAlternativeCommandV1, SafeAlternativeOperationV1 as Op,
+    };
+    use oasis7_node::{NodeConfig, NodeRole, NodeRuntime};
+    use oasis7_world_service::consensus_action_payload::encode_paid_direct_intent_v1;
+    let id = WorldIdentity {
+        world_id: "w1".into(),
+        genesis_digest: "ab".repeat(32),
+    };
+    let key = hex::encode([7u8; 32]);
+    let claim = GameStarterClaimV1 {
+        api_rev: 1,
+        client_operation_id: "claim".into(),
+        world_id: id.world_id.clone(),
+        genesis_digest: id.genesis_digest.clone(),
+        branch_id: "main".into(),
+        reorg_epoch: DecimalU64(0),
+        agent_id: "agent-a".into(),
+        owner_binding: "owner-a".into(),
+        owner_generation: DecimalU64(1),
+    };
+    let signed = sign_read_request(GAME_STARTER_CLAIM_DOMAIN, claim, &key).unwrap();
+    let mut requests = vec![request(
+        &id,
+        WorldServicePayloadV1::GameStarterClaim(signed),
+    )];
+    let operations = [
+        Op::Propose {
+            request_id: "route".into(),
+            original: FineGrainedMoveRequestV1 {
+                goal: "visit both".into(),
+                waypoints: vec![GeoPos::new(1, 0, 0), GeoPos::new(2, 0, 0)],
+                arrival_tick: None,
+            },
+            valid_until_tick: 100,
+            predecessor_request_id: None,
+        },
+        Op::Reevaluate {
+            request_id: "route".into(),
+            valid_until_tick: 99,
+        },
+        Op::Confirm {
+            request_id: "route".into(),
+            generation: 1,
+            candidate_id: "candidate".into(),
+            candidate_digest: "ab".repeat(32),
+            confirmation_id: "confirm".into(),
+            valid_until_tick: 90,
+        },
+        Op::Execute {
+            request_id: "route".into(),
+            authorization_id: "auth".into(),
+            execution_id: "exec".into(),
+        },
+        Op::Cancel {
+            request_id: "route".into(),
+        },
+        Op::Read {
+            request_id: "route".into(),
+        },
+    ];
+    for (i, operation) in operations.into_iter().enumerate() {
+        let command = SafeAlternativeCommandV1 {
+            api_rev: 1,
+            client_operation_id: format!("op-{i}"),
+            world_id: id.world_id.clone(),
+            genesis_digest: id.genesis_digest.clone(),
+            branch_id: "main".into(),
+            reorg_epoch: 0,
+            agent_id: "agent-a".into(),
+            owner_binding: "owner-a".into(),
+            owner_generation: 1,
+            operation,
+        };
+        let signed = sign_read_request(command.signing_domain(), command, &key).unwrap();
+        requests.push(request(&id, WorldServicePayloadV1::SafeAlternative(signed)));
+    }
+    let max = 16 << 20;
+    let pool = oasis7_proto::memory_budget::MemoryBudget::new(max, 0).unwrap();
+    let node = NodeRuntime::new_with_memory_budget(
+        NodeConfig::new("node-a", "w1", NodeRole::Observer).unwrap(),
+        pool.clone(),
+    );
+    let baseline = pool.used();
+    let mut work = allowance();
+    let raw: Vec<_> = requests
+        .iter()
+        .map(|req| encode_paid_direct_intent_v1(req, &pool, &mut work, &mut || false, max).unwrap())
+        .collect();
+    let held = pool.used();
+    for original in [&raw[0], &raw[1]] {
+        assert!(
+            node.pending_signed_agent_for_test(&"cd".repeat(32), original, &mut work, &mut || {
+                false
+            })
+            .is_err()
+        );
+        assert_eq!(pool.used(), held);
+    }
+    let wire = node
+        .signed_proposal_for_test(&id.genesis_digest, 10, &raw, &mut work, &mut || false)
+        .unwrap();
+    let actions =
+        oasis7_consensus::formal_bft_payload_v3::decode_private_actions_v3(&wire).unwrap();
+    assert_eq!(actions.len(), requests.len());
+    for (action, bytes) in actions.iter().zip(&raw) {
+        assert_eq!(action.payload_cbor.as_slice(), bytes.as_slice());
+    }
+    drop(wire);
+    drop(raw);
+    assert_eq!(pool.used(), baseline);
+    let mut commit = batch_context(10, actions);
+    let checked = retain(&commit, &pool, &mut work, &mut || false, max)
+        .unwrap()
+        .check_agents(&id, &pool, &mut work, &mut || false)
+        .unwrap();
+    assert!(checked.intents().map(|(_, req)| req).eq(requests.iter()));
+    drop(checked);
+    assert_eq!(pool.used(), baseline);
+
+    // A valid signature for another operation must not validate a Read.
+    let mut wrong = requests.pop().unwrap();
+    let WorldServicePayloadV1::SafeAlternative(proof) = &mut wrong.signed_payload else {
+        unreachable!()
+    };
+    *proof = sign_read_request("safe_alternative.cancel.v1", proof.request.clone(), &key).unwrap();
+    let bad = encode_paid_direct_intent_v1(&wrong, &pool, &mut work, &mut || false, max).unwrap();
+    assert!(matches!(
+        node.pending_signed_agent_for_test(&id.genesis_digest, &bad, &mut work, &mut || false),
+        Err("signed agent")
+    ));
+    let last = commit.committed_actions.last_mut().unwrap();
+    *last = NodeConsensusAction::from_payload(last.action_id, "node-a", bad.as_slice().to_vec())
+        .unwrap();
+    drop(bad);
+    commit.action_root = compute_consensus_action_root(&commit.committed_actions).unwrap();
+    let batch = retain(&commit, &pool, &mut work, &mut || false, max).unwrap();
+    assert!(matches!(
+        batch.check_agents(&id, &pool, &mut work, &mut || false),
+        Err(
+            super::super::super::driver_replicated_input::borrowed_catalog::Error::Agent(
+                oasis7_node::SignedAgentRefusal::Authority(
+                    oasis7_client_api::world_service::ServiceAuthorityWorkErrorV1::Protocol(_)
+                )
+            )
+        )
+    ));
+    assert_eq!(pool.used(), baseline);
 }

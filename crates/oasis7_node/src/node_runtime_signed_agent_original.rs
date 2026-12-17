@@ -62,6 +62,10 @@ pub fn verify_signed_agent_fields_v1(
         WorldServicePayloadV1::Delegation(s) => &s.request.world_id,
         // The shared correlation derivation also checks the signed genesis
         // digest, owner (where present), and domain-specific request fields.
+        // Single-owner originals only. The shared verifier selects the
+        // operation-specific signing domain. Ownership state is checked at execution.
+        WorldServicePayloadV1::GameStarterClaim(s) => &s.request.world_id,
+        WorldServicePayloadV1::SafeAlternative(s) => &s.request.world_id,
         WorldServicePayloadV1::GameTaskCreate(s) => &s.request.world_id,
         WorldServicePayloadV1::GameGoalPublish(s) => &s.request.world_id,
         WorldServicePayloadV1::GameExecutorControl(s) => &s.request.fence.world_id,
