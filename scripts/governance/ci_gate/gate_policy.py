@@ -7,3 +7,8 @@ GATE_POLICY: dict[str, Any] = {'schema_version': 1, 'baseline_group': 'baseline'
 
 def dump_gate_policy_json() -> str:
     return json.dumps(GATE_POLICY, indent=2, sort_keys=True) + "\n"
+
+
+if __name__ == "__main__":
+    import sys
+    sys.stdout.write(dump_gate_policy_json())

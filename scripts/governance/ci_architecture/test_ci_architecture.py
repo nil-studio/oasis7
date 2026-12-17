@@ -74,5 +74,13 @@ class NativeArchitectureParityTests(unittest.TestCase):
         self.assertEqual(violations, [])
 
 
+    def test_supplement_policy_cli_emits_canonical_json(self) -> None:
+        emitted = subprocess.check_output(
+            [sys.executable, "-I", str(REPO_ROOT / "scripts/governance/ci_architecture/supplement_policy.py")],
+            text=True,
+        )
+        self.assertEqual(emitted, dump_architecture_supplement_json())
+
+
 if __name__ == "__main__":
     unittest.main()
