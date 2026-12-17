@@ -793,7 +793,8 @@ fn rule_value_world_rule_adjacent_deny_unknown_outer_keys_and_error_order() {
     )
     .expect_err("adjacent WorldRule wrapper must reject unknown outer key");
     assert!(
-        counterexample_err.contains("unknown field `zz_unknown`"),
+        counterexample_err
+            .contains(r#"invalid value: string "zz_unknown", expected "kind" or "data""#),
         "unexpected counterexample diagnostic: {counterexample_err}"
     );
 
