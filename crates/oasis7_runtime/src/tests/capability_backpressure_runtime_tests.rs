@@ -389,10 +389,7 @@ fn unmounted_inventory_grants_zero_bonus_until_commissioned_and_drone_wears_out_
         4
     );
     assert_eq!(
-        world.ledger_material_balance(
-            &commissioned_capability_sink_ledger(SITE_ASSEMBLER),
-            "logistics_drone"
-        ),
+        world.ledger_material_balance(&commissioned_capability_sink_ledger(), "logistics_drone"),
         1
     );
     assert_eq!(
