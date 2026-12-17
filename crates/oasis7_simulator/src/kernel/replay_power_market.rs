@@ -327,6 +327,16 @@ impl WorldKernel {
                     plant.current_output = *amount;
                     plant.owner.clone()
                 };
+                if self.is_thermal_power_plant_id(plant_id)
+                    && *amount > 0
+                    && !self.try_debit_owner_material(&owner, "carbon_fuel", 1)
+                {
+                    return Err(PersistError::ReplayConflict {
+                        message: format!(
+                            "thermal power plant {plant_id} generated power without carbon_fuel"
+                        ),
+                    });
+                }
                 self.add_to_owner_for_replay(&owner, ResourceKind::Electricity, *amount)?;
             }
             PowerEvent::PowerConsumed {

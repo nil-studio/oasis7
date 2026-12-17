@@ -1049,7 +1049,7 @@ fn thermal_power_plant_and_miner_recipes_isolate_idle_battery_and_replay_determi
     config.economy.recipe_electricity_cost_per_batch = 6;
     let mut kernel = WorldKernel::with_config(config);
 
-    // Shadow location with 0 radiation proves thermal power plant does not depend on radiation.
+    // Shadow location with 0 radiation proves thermal power plant relies on carbon_fuel, not radiation.
     let mut profile = LocationProfile::default();
     profile.radiation_emission_per_tick = 0;
     kernel.submit_action(Action::RegisterLocation {
@@ -1064,11 +1064,11 @@ fn thermal_power_plant_and_miner_recipes_isolate_idle_battery_and_replay_determi
     });
     kernel.step_until_empty();
 
-    let base_snapshot = kernel.kernel_snapshot();
     let owner = ResourceOwner::Agent {
         agent_id: "agent-1".to_string(),
     };
-    seed_owner_resource(&mut kernel, owner.clone(), ResourceKind::Electricity, 8);
+    // 8 Electricity for building thermal + miner, 3 Electricity for initial carbon_fuel extraction batch.
+    seed_owner_resource(&mut kernel, owner.clone(), ResourceKind::Electricity, 11);
     let mid_snapshot = kernel.kernel_snapshot();
 
     let idle_battery_before = kernel.model().agents["agent-1"].power.level;
@@ -1089,12 +1089,47 @@ fn thermal_power_plant_and_miner_recipes_isolate_idle_battery_and_replay_determi
         kernel.model().agents["agent-1"]
             .resources
             .get(ResourceKind::Electricity),
+        3
+    );
+
+    // Fuel-starved thermal power plant must stall cleanly with 0 output and 0 Electricity credit.
+    let starved_events = kernel.process_power_generation_tick();
+    assert!(starved_events.is_empty());
+    assert_eq!(
+        kernel.model().power_plants["factory.power.thermal.mk1"].current_output,
+        0
+    );
+    assert_eq!(
+        kernel.model().agents["agent-1"]
+            .resources
+            .get(ResourceKind::Electricity),
+        3
+    );
+
+    // Extract carbon_fuel via Miner MK1 (1 batch -> 6 carbon_fuel, -3 Electricity -> 0 Electricity).
+    kernel.submit_action(Action::ScheduleRecipe {
+        owner: owner.clone(),
+        factory_id: "factory.miner.mk1".to_string(),
+        recipe_id: "recipe.miner.extract_carbon_fuel".to_string(),
+        batches: 1,
+    });
+    let fuel_event = kernel.step().expect("extract carbon_fuel");
+    assert!(matches!(
+        fuel_event.kind,
+        WorldEventKind::RecipeScheduled { .. }
+    ));
+    assert_eq!(kernel.owner_material_balance(&owner, "carbon_fuel"), 6);
+    assert_eq!(
+        kernel.model().agents["agent-1"]
+            .resources
+            .get(ResourceKind::Electricity),
         0
     );
 
-    // Thermal power plant credits +24 Electricity solely to owner Electricity (0 idle battery or location leakage).
+    // Fueled thermal power plant atomically debits 1 carbon_fuel and credits +24 owner Electricity.
     let events = kernel.process_power_generation_tick();
     assert_eq!(events.len(), 1);
+    assert_eq!(kernel.owner_material_balance(&owner, "carbon_fuel"), 5);
     assert_eq!(
         kernel.model().agents["agent-1"]
             .resources
@@ -1113,7 +1148,7 @@ fn thermal_power_plant_and_miner_recipes_isolate_idle_battery_and_replay_determi
         0
     );
 
-    // Miner MK1 extraction recipe runs using regenerated owner Electricity.
+    // Miner MK1 iron_ore extraction runs using regenerated owner Electricity.
     kernel.submit_action(Action::ScheduleRecipe {
         owner: owner.clone(),
         factory_id: "factory.miner.mk1".to_string(),
@@ -1136,5 +1171,4 @@ fn thermal_power_plant_and_miner_recipes_isolate_idle_battery_and_replay_determi
     let replayed = WorldKernel::replay_from_kernel_snapshot(mid_snapshot, journal)
         .expect("replay simulator journal");
     assert_eq!(replayed.model(), kernel.model());
-    let _ = base_snapshot;
 }

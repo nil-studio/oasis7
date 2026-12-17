@@ -5,6 +5,8 @@ use super::types::WorldEvent;
 
 const FACTORY_KIND_RADIATION_POWER_MK1: &str = "factory.power.radiation.mk1";
 const FACTORY_KIND_THERMAL_POWER_MK1: &str = "factory.power.thermal.mk1";
+const THERMAL_POWER_FUEL_KIND: &str = "carbon_fuel";
+const THERMAL_POWER_FUEL_UNITS_PER_TICK: i64 = 1;
 
 impl WorldKernel {
     /// Process power consumption for all agents (idle consumption).
@@ -110,18 +112,30 @@ impl WorldKernel {
             }
             let mut output = base_output;
 
-            let is_radiation_power_factory =
-                self.model.factories.get(&plant_id).is_some_and(|factory| {
-                    factory
-                        .kind
-                        .eq_ignore_ascii_case(FACTORY_KIND_RADIATION_POWER_MK1)
-                });
+            let factory_kind = self
+                .model
+                .factories
+                .get(&plant_id)
+                .map(|factory| factory.kind.as_str());
+            let is_radiation_power_factory = factory_kind
+                .is_some_and(|kind| kind.eq_ignore_ascii_case(FACTORY_KIND_RADIATION_POWER_MK1));
+            let is_thermal_power_factory = factory_kind
+                .is_some_and(|kind| kind.eq_ignore_ascii_case(FACTORY_KIND_THERMAL_POWER_MK1));
             if is_radiation_power_factory {
                 let Some(location) = self.model.locations.get(&location_id) else {
                     continue;
                 };
                 let available_radiation = self.radiation_available_at(location.pos).max(0);
                 output = output.min(available_radiation);
+            }
+            if is_thermal_power_factory
+                && self.owner_material_balance(&owner, THERMAL_POWER_FUEL_KIND)
+                    < THERMAL_POWER_FUEL_UNITS_PER_TICK
+            {
+                if let Some(plant) = self.model.power_plants.get_mut(&plant_id) {
+                    plant.current_output = 0;
+                }
+                continue;
             }
             if let Some(plant) = self.model.power_plants.get_mut(&plant_id) {
                 plant.current_output = output;
@@ -134,7 +148,18 @@ impl WorldKernel {
                 .add_to_owner(&owner, ResourceKind::Electricity, output)
                 .is_err()
             {
+                if let Some(plant) = self.model.power_plants.get_mut(&plant_id) {
+                    plant.current_output = 0;
+                }
                 continue;
+            }
+            if is_thermal_power_factory {
+                let debited = self.try_debit_owner_material(
+                    &owner,
+                    THERMAL_POWER_FUEL_KIND,
+                    THERMAL_POWER_FUEL_UNITS_PER_TICK,
+                );
+                debug_assert!(debited, "prechecked thermal carbon_fuel balance must debit");
             }
             let power_event = PowerEvent::PowerGenerated {
                 plant_id: plant_id.clone(),
@@ -289,6 +314,87 @@ impl WorldKernel {
             status: PlantStatus::Running,
             efficiency: 1.0,
             degradation: 0.0,
+        })
+    }
+
+    pub(super) fn owner_material_key(owner: &super::super::types::ResourceOwner) -> String {
+        match owner {
+            super::super::types::ResourceOwner::Agent { agent_id } => format!("agent:{agent_id}"),
+            super::super::types::ResourceOwner::Location { location_id } => {
+                format!("location:{location_id}")
+            }
+        }
+    }
+
+    pub fn owner_material_balance(
+        &self,
+        owner: &super::super::types::ResourceOwner,
+        kind: &str,
+    ) -> i64 {
+        let key = Self::owner_material_key(owner);
+        self.model
+            .owner_materials
+            .get(&key)
+            .and_then(|row| row.get(kind))
+            .copied()
+            .unwrap_or(0)
+    }
+
+    pub(super) fn try_credit_owner_material(
+        &mut self,
+        owner: &super::super::types::ResourceOwner,
+        kind: &str,
+        amount: i64,
+    ) -> bool {
+        if amount <= 0 {
+            return amount == 0;
+        }
+        let current = self.owner_material_balance(owner, kind);
+        let Some(next) = current.checked_add(amount) else {
+            return false;
+        };
+        let key = Self::owner_material_key(owner);
+        self.model
+            .owner_materials
+            .entry(key)
+            .or_default()
+            .insert(kind.to_string(), next);
+        true
+    }
+
+    pub(super) fn try_debit_owner_material(
+        &mut self,
+        owner: &super::super::types::ResourceOwner,
+        kind: &str,
+        amount: i64,
+    ) -> bool {
+        if amount <= 0 {
+            return amount == 0;
+        }
+        let current = self.owner_material_balance(owner, kind);
+        if current < amount {
+            return false;
+        }
+        let next = current - amount;
+        let key = Self::owner_material_key(owner);
+        if let Some(row) = self.model.owner_materials.get_mut(&key) {
+            if next == 0 {
+                row.remove(kind);
+            } else {
+                row.insert(kind.to_string(), next);
+            }
+            if row.is_empty() {
+                self.model.owner_materials.remove(&key);
+            }
+        }
+        true
+    }
+
+    pub(super) fn is_thermal_power_plant_id(&self, plant_id: &str) -> bool {
+        self.model.factories.get(plant_id).is_some_and(|factory| {
+            factory
+                .kind
+                .eq_ignore_ascii_case(FACTORY_KIND_THERMAL_POWER_MK1)
         })
     }
 }

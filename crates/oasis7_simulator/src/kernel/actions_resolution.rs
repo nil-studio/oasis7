@@ -599,10 +599,28 @@ impl WorldKernel {
         if let Err(reason) = self.remove_from_owner(&owner, ResourceKind::Data, hardware_cost) {
             return WorldEventKind::ActionRejected { reason };
         }
+        if plan.finished_product_id == "carbon_fuel"
+            && finished_product_units > 0
+            && self
+                .owner_material_balance(&owner, "carbon_fuel")
+                .checked_add(finished_product_units)
+                .is_none()
+        {
+            return WorldEventKind::ActionRejected {
+                reason: RejectReason::InvalidAmount {
+                    amount: finished_product_units,
+                },
+            };
+        }
         if data_output > 0
             && let Err(reason) = self.add_to_owner(&owner, ResourceKind::Data, data_output)
         {
             return WorldEventKind::ActionRejected { reason };
+        }
+        if plan.finished_product_id == "carbon_fuel" && finished_product_units > 0 {
+            let credited =
+                self.try_credit_owner_material(&owner, "carbon_fuel", finished_product_units);
+            debug_assert!(credited, "prechecked carbon_fuel credit");
         }
 
         WorldEventKind::RecipeScheduled {

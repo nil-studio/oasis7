@@ -405,6 +405,18 @@ impl WorldKernel {
                 if *data_output > 0 {
                     self.add_to_owner_for_replay(owner, ResourceKind::Data, *data_output)?;
                 }
+                if finished_product_id == "carbon_fuel"
+                    && *finished_product_units > 0
+                    && !self.try_credit_owner_material(
+                        owner,
+                        "carbon_fuel",
+                        *finished_product_units,
+                    )
+                {
+                    return Err(PersistError::ReplayConflict {
+                        message: "carbon_fuel overflow during recipe replay".to_string(),
+                    });
+                }
             }
             WorldEventKind::ChunkGenerated {
                 coord,
