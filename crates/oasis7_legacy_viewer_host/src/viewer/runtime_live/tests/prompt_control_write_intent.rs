@@ -100,7 +100,7 @@ fn runtime_prompt_control_apply_updates_snapshot_and_bindings() {
 fn runtime_prompt_control_keeps_the_canonical_primary_intent_truth() {
     let _guard = lock_test_llm_env();
     // SAFETY: The runtime LLM environment lock is held for this local chat fixture.
-    unsafe { set_env(RUNTIME_AGENT_CHAT_ECHO_ENV, "1") };
+    unsafe { oasis7_hosted_access::process_env::set_var(RUNTIME_AGENT_CHAT_ECHO_ENV, "1") };
     let mut server = ViewerRuntimeLiveServer::new(
         ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
             .with_decision_mode(ViewerLiveDecisionMode::Llm),
