@@ -567,6 +567,31 @@ fn owner_starter_and_alternatives_cross_signed_proposal_and_retained_host() {
         drop(mixed);
         assert_eq!(other.used(), 0);
     }
+    {
+        let mut config = NodeConfig::new("node-a", "w1", NodeRole::Observer).unwrap();
+        config.max_pending_consensus_action_queue_bytes =
+            raw.iter().map(|v| v.len()).sum::<usize>() - 1;
+        let limited = NodeRuntime::new_with_memory_budget(config, pool.clone());
+        let before = pool.used();
+        let mut visits = 0;
+        assert_eq!(
+            limited
+                .signed_proposal_for_test(
+                    &id.genesis_digest,
+                    10,
+                    &raw,
+                    &mut allowance(),
+                    &mut || {
+                        visits += 1;
+                        assert_eq!(pool.used(), before);
+                        false
+                    }
+                )
+                .err(),
+            Some("pending")
+        );
+        assert_eq!(visits, raw.len());
+    }
     // Interrupt decoding after queue allocation.
     let mut one = 0;
     assert!(
