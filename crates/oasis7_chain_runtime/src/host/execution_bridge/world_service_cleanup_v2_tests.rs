@@ -177,6 +177,46 @@ fn paid_routes_defer_host_exclusions_until_all_envelopes_validate() {
             .unwrap()
     });
     let before = pool.used();
+    {
+        use oasis7_wasm_abi::CanonicalCborStreamError;
+        use oasis7_world_service::consensus_action_payload::{
+            encode_paid_direct_cleanup_v2, encode_paid_direct_intent_v1,
+        };
+        let Body::WorldCleanupV2 { request: close } = &cleanup.body else {
+            unreachable!()
+        };
+        let Body::WorldServiceIntent { request } = &direct.body else {
+            unreachable!()
+        };
+        assert!(matches!(
+            encode_paid_direct_cleanup_v2(close, &pool, &mut work, &mut || false, raw[1].len() - 1),
+            Err(CanonicalCborStreamError::ResourceLimited(_))
+        ));
+        assert_eq!(pool.used(), before);
+        assert!(matches!(
+            encode_paid_direct_intent_v1(request, &pool, &mut work, &mut || true, maximum),
+            Err(CanonicalCborStreamError::Cancelled)
+        ));
+        assert_eq!(pool.used(), before);
+        let initial = work.bytes_remaining;
+        let borrowed = [
+            encode_paid_direct_intent_v1(request, &pool, &mut work, &mut || false, raw[0].len())
+                .unwrap(),
+            encode_paid_direct_cleanup_v2(close, &pool, &mut work, &mut || false, raw[1].len())
+                .unwrap(),
+        ];
+        assert!(work.bytes_remaining < initial);
+        for (encoded, owned) in borrowed.iter().zip(&raw) {
+            assert!(encoded.uses_budget(&pool));
+            assert_eq!(encoded.as_slice(), owned.as_slice());
+        }
+        assert_eq!(
+            pool.used(),
+            before + borrowed[0].reserved_bytes() + borrowed[1].reserved_bytes()
+        );
+        drop(borrowed);
+        assert_eq!(pool.used(), before);
+    }
     let mut inspect = |range: std::ops::Range<usize>| {
         let result =
             inspect_paid_committed_routes_v1(&raw[range], &pool, &mut work, &mut || false, maximum);
@@ -482,8 +522,8 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
     use oasis7_proto::memory_budget::MemoryBudget;
     use oasis7_wasm_abi::CanonicalCborWorkV1;
     use oasis7_world_service::consensus_action_payload::{
-        ConsensusActionPayloadBody, ConsensusActionPayloadEnvelope,
-        convert_paid_catalog_runtime_intent_v1,
+        ConsensusActionPayloadEnvelope, convert_paid_catalog_runtime_intent_v1,
+        encode_paid_direct_intent_v1,
     };
     let corpus: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../oasis7_client_api/tests/fixtures/legacy_scheduler_baseline.json"
@@ -512,12 +552,7 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
                 request: serde_json::to_value(&request).unwrap(),
             },
         ));
-        direct.push(ConsensusActionPayloadEnvelope {
-            version: 1,
-            gameplay_submission_origin: None,
-            auth: None,
-            body: ConsensusActionPayloadBody::WorldServiceIntent { request },
-        });
+        direct.push(request);
         actions.push(
             oasis7_node::NodeConsensusAction::from_payload(101 + index as u64, "transport", bytes)
                 .unwrap(),
@@ -565,7 +600,7 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
         let node_limit = config.max_consensus_action_payload_bytes;
         let node = NodeRuntime::new_with_memory_budget(config, memory.clone());
         let mut over_limit = 0;
-        for (wrapped, envelope) in raw.iter().zip(&direct) {
+        for (wrapped, request) in raw.iter().zip(&direct) {
             // Independently measure the native root with the Host allowance.
             // Nested JSON pays for both map trees. Some roots exceed the
             // default Node ceiling before the route check can run.
@@ -590,14 +625,9 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
                 Some(expected)
             );
             assert_eq!(memory.used(), baseline);
-            let produced = encode_paid_canonical_consensus_payload_v1(
-                envelope,
-                &memory,
-                &mut work,
-                &mut || false,
-                maximum,
-            )
-            .unwrap();
+            let produced =
+                encode_paid_direct_intent_v1(request, &memory, &mut work, &mut || false, maximum)
+                    .unwrap();
             let held = memory.used();
             assert!(matches!(
                 node.pending_signed_agent_for_test("other", &produced, &mut work, &mut || false),
