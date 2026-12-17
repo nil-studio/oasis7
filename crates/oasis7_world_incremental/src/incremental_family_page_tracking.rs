@@ -1,12 +1,15 @@
 //! Charged page observation shared by closed typed-family validators.
 //! This tracker has no schema/authority knowledge. Only the owning validator
 //! can decide that its complete typed closure has been traversed successfully.
-use oasis7_formal_protocol::{
+pub(crate) use oasis7_formal_protocol::{
+    incremental_execution::RootSetV1,
     incremental_state::MerkleNodeReader,
-    incremental_value::{ValueNodeReader, ValueNodeWriter, ValueTreeError},
+    incremental_value::{ValueNodeReader, ValueNodeWriter, ValueReadContext, ValueTreeError},
 };
-use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
-use std::{cell::RefCell, collections::BTreeSet, sync::Arc};
+pub(crate) use oasis7_proto::memory_budget::ReservedValue;
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
+use std::sync::Arc;
+pub(crate) use std::{cell::RefCell, collections::BTreeSet};
 
 #[derive(Clone, Copy)]
 pub(crate) struct TrackingLabels {
@@ -142,6 +145,141 @@ impl ValueNodeWriter for NoSink {
         unreachable!("mark does not write")
     }
 }
+
+macro_rules! define_qualified_family_pages_v1 {
+    (
+        pages_ty: $PagesTy:ident,
+        qualification_ty: $QualTy:ty,
+        work_ty: $WorkTy:ident<$lt:lifetime> {
+            $(pub $work_field:ident : $work_field_ty:ty),+ $(,)?
+        },
+        mark_fn: $mark_fn:ident,
+        transfer_fn: $transfer_fn:ident,
+        labels: $labels:expr,
+        qualify: |$roots:ident, $ctx:ident, $work:ident| $qualify_expr:expr $(,)?
+    ) => {
+        pub struct $PagesTy {
+            pages: $crate::incremental_family_page_tracking::ReservedValue<
+                $crate::incremental_family_page_tracking::RefCell<
+                    $crate::incremental_family_page_tracking::BTreeSet<[u8; 32]>,
+                >,
+            >,
+            qualification: $crate::incremental_family_page_tracking::ReservedValue<$QualTy>,
+        }
+        impl $PagesTy {
+            pub fn visit_pages<E>(
+                &self,
+                mut visitor: impl FnMut(&[u8; 32]) -> Result<(), E>,
+            ) -> Result<(), E> {
+                for page in self.pages.borrow().iter() {
+                    visitor(page)?;
+                }
+                Ok(())
+            }
+            pub fn contains(&self, page: &[u8; 32]) -> bool {
+                self.pages.borrow().contains(page)
+            }
+            pub fn page_count(&self) -> usize {
+                self.pages.borrow().len()
+            }
+            pub fn qualification(
+                &self,
+            ) -> &$crate::incremental_family_page_tracking::ReservedValue<$QualTy> {
+                &self.qualification
+            }
+        }
+        pub struct $WorkTy<$lt> {
+            $(pub $work_field: $work_field_ty,)+
+        }
+        fn collect<M, R, E, C, W>(
+            $roots: &$crate::incremental_family_page_tracking::RootSetV1,
+            context: &mut $crate::incremental_field_read::WorldFieldReadContextV1<'_, M, R, E, C>,
+            $work: &mut $WorkTy<'_>,
+            sink: Option<&mut W>,
+        ) -> Result<$PagesTy, $crate::incremental_family_page_tracking::ValueTreeError>
+        where
+            M: $crate::incremental_family_page_tracking::MerkleNodeReader,
+            R: $crate::incremental_family_page_tracking::ValueNodeReader,
+            E: FnMut() -> Option<$crate::incremental_family_page_tracking::ValueTreeError>,
+            C: FnMut() -> bool,
+            W: $crate::incremental_family_page_tracking::ValueNodeWriter,
+        {
+            use $crate::incremental_family_page_tracking::{
+                RefCell, State, Tracking, ValueReadContext, ValueTreeError, Values,
+            };
+            context.check()?;
+            let memory = context.values.memory;
+            let tracking = RefCell::new(Tracking::new(
+                memory,
+                context.values.class,
+                $work.max_pages,
+                sink,
+                $labels,
+            )?);
+            let state = State { source: context.state, tracking: &tracking, memory };
+            let values = Values { source: context.values.source, tracking: &tracking };
+            let qualification = {
+                let mut tracked_context = $crate::incremental_field_read::WorldFieldReadContextV1 {
+                    root: context.root,
+                    state: &state,
+                    values: ValueReadContext {
+                        source: &values,
+                        memory,
+                        class: context.values.class,
+                        io: &mut *context.values.io,
+                    },
+                    key_work: &mut *context.key_work,
+                    semantic_bytes: context.semantic_bytes,
+                    record_bytes: context.record_bytes,
+                    take_state_error: || {
+                        tracking.borrow_mut().error.take().or_else(&mut context.take_state_error)
+                    },
+                    cancelled: &mut context.cancelled,
+                };
+                let $ctx = &mut tracked_context;
+                $qualify_expr
+            }?;
+            if (context.cancelled)() {
+                return Err(ValueTreeError::Cancelled);
+            }
+            if let Some(error) = tracking.borrow_mut().error.take() {
+                return Err(error);
+            }
+            Ok($PagesTy { pages: tracking.into_inner().pages, qualification })
+        }
+        pub fn $mark_fn<M, R, E, C>(
+            roots: &$crate::incremental_family_page_tracking::RootSetV1,
+            context: &mut $crate::incremental_field_read::WorldFieldReadContextV1<'_, M, R, E, C>,
+            work: &mut $WorkTy<'_>,
+        ) -> Result<$PagesTy, $crate::incremental_family_page_tracking::ValueTreeError>
+        where
+            M: $crate::incremental_family_page_tracking::MerkleNodeReader,
+            R: $crate::incremental_family_page_tracking::ValueNodeReader,
+            E: FnMut() -> Option<$crate::incremental_family_page_tracking::ValueTreeError>,
+            C: FnMut() -> bool,
+        {
+            collect::<M, R, E, C, $crate::incremental_family_page_tracking::NoSink>(
+                roots, context, work, None,
+            )
+        }
+        pub fn $transfer_fn<M, R, E, C, W>(
+            roots: &$crate::incremental_family_page_tracking::RootSetV1,
+            context: &mut $crate::incremental_field_read::WorldFieldReadContextV1<'_, M, R, E, C>,
+            work: &mut $WorkTy<'_>,
+            sink: &mut W,
+        ) -> Result<$PagesTy, $crate::incremental_family_page_tracking::ValueTreeError>
+        where
+            M: $crate::incremental_family_page_tracking::MerkleNodeReader,
+            R: $crate::incremental_family_page_tracking::ValueNodeReader,
+            W: $crate::incremental_family_page_tracking::ValueNodeWriter,
+            E: FnMut() -> Option<$crate::incremental_family_page_tracking::ValueTreeError>,
+            C: FnMut() -> bool,
+        {
+            collect(roots, context, work, Some(sink))
+        }
+    };
+}
+pub(crate) use define_qualified_family_pages_v1;
 
 #[cfg(test)]
 mod tests {
