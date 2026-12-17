@@ -140,7 +140,7 @@ pub(super) fn handle_http_connection(
     mut stream: TcpStream,
     root_dir: &Path,
     runtime_config: &StaticHttpRuntimeConfig,
-    allow_hosted_test_login: bool,
+    legacy_access: impl Into<super::legacy_account_smoke::LegacyAccountAccess>,
     default_viewer_player_id: Option<&str>,
     deployment_mode: DeploymentMode,
     hosted_session_issuer: &Arc<Mutex<HostedPlayerSessionIssuer>>,
@@ -183,7 +183,8 @@ pub(super) fn handle_http_connection(
         write_identity_response(&mut stream, &reply)?;
         return Ok(());
     }
-    let qa_route_allowed = allow_hosted_test_login
+    let legacy_access = legacy_access.into();
+    let qa_route_allowed = legacy_access.qa_enabled
         && super::legacy_account_smoke::is_loopback_qa_route(path_only)
         && std::env::var(HOSTED_TEST_LOGIN_ENABLED_ENV).ok().as_deref() == Some("1")
         && stream
@@ -244,10 +245,10 @@ pub(super) fn handle_http_connection(
                 || (!qa_route_allowed
                     && path_only != HOSTED_ACCOUNT_TEST_LOGIN_ROUTE
                     && !(super::legacy_account_smoke::is_smoke_route(path_only)
-                        && stream.peer_addr().is_ok_and(|peer| {
-                            hosted_account_broker
-                                .lock()
-                                .is_ok_and(|broker| broker.authorizes_smoke(peer.ip(), request))
+                        && legacy_access.smoke_token.as_ref().is_some_and(|token| {
+                            stream.peer_addr().is_ok_and(|peer| {
+                                super::legacy_account_smoke::authorize(token, peer.ip(), request)
+                            })
                         }))))
         {
             write_http_response(

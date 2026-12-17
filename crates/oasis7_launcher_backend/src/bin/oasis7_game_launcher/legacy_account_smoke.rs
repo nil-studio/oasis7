@@ -10,6 +10,21 @@ use std::net::IpAddr;
 
 const TOKEN_HEADER: &str = "x-oasis7-legacy-account-smoke";
 
+#[derive(Clone, Copy)]
+pub(super) struct LegacyAccountAccess {
+    pub(super) qa_enabled: bool,
+    pub(super) smoke_token: Option<blake3::Hash>,
+}
+
+impl From<bool> for LegacyAccountAccess {
+    fn from(qa_enabled: bool) -> Self {
+        Self {
+            qa_enabled,
+            smoke_token: None,
+        }
+    }
+}
+
 pub(super) fn token_for_listener(
     listener: &std::net::TcpListener,
 ) -> Result<Option<blake3::Hash>, String> {

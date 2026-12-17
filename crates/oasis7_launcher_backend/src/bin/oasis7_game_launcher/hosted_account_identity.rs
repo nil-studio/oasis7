@@ -89,7 +89,6 @@ pub(super) struct HostedAccountLoginChallengeSnapshot {
 #[derive(Debug)]
 pub(super) struct HostedAccountIdentityBroker {
     store_backend: HostedAccountStoreBackend,
-    smoke_token: Option<blake3::Hash>,
     smtp_config: Option<HostedLoginSmtpConfig>,
     #[cfg(test)]
     test_log_delivery: bool,
@@ -149,7 +148,6 @@ impl HostedAccountIdentityBroker {
     pub(super) fn from_env() -> Result<Self, String> {
         Ok(Self {
             store_backend: HostedAccountStoreBackend::from_env()?,
-            smoke_token: None,
             smtp_config: Some(HostedLoginSmtpConfig::from_env()?),
             #[cfg(test)]
             test_log_delivery: false,
@@ -164,7 +162,6 @@ impl HostedAccountIdentityBroker {
     pub(super) fn with_store_path(store_path: PathBuf) -> Result<Self, String> {
         Ok(Self {
             store_backend: HostedAccountStoreBackend::with_file_store_path(store_path)?,
-            smoke_token: None,
             smtp_config: None,
             test_log_delivery: true,
             next_challenge_sequence: 0,
@@ -177,7 +174,6 @@ impl HostedAccountIdentityBroker {
     pub(super) fn disabled() -> Self {
         Self {
             store_backend: HostedAccountStoreBackend::disabled(),
-            smoke_token: None,
             smtp_config: None,
             #[cfg(test)]
             test_log_delivery: true,
@@ -186,17 +182,6 @@ impl HostedAccountIdentityBroker {
             recent_start_timestamps_by_factor: BTreeMap::new(),
             pending_challenges: BTreeMap::new(),
         }
-    }
-
-    pub(super) fn with_smoke_token(mut self, token: blake3::Hash) -> Self {
-        self.smoke_token = Some(token);
-        self
-    }
-
-    pub(super) fn authorizes_smoke(&self, peer: std::net::IpAddr, request: &str) -> bool {
-        self.smoke_token
-            .as_ref()
-            .is_some_and(|token| super::legacy_account_smoke::authorize(token, peer, request))
     }
 
     #[expect(

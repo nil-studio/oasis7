@@ -402,46 +402,27 @@ fn spawn_viewer_profile(
 
 #[cfg(test)]
 fn hosted_account_for_server(
-    config: &static_http::StaticHttpRuntimeConfig,
+    _config: &static_http::StaticHttpRuntimeConfig,
     root: &Path,
-    listener: &TcpListener,
 ) -> Result<HostedAccountIdentityBroker, String> {
-    match legacy_account_token_for_server(config, listener)? {
-        Some(token) => HostedAccountIdentityBroker::with_store_path(
-            root.join(".hosted-account-store-test.json"),
-        )
-        .map(|broker| broker.with_smoke_token(token)),
-        None => Ok(HostedAccountIdentityBroker::disabled()),
-    }
+    HostedAccountIdentityBroker::with_store_path(root.join(".hosted-account-store-test.json"))
 }
 
 #[cfg(not(test))]
 fn hosted_account_for_server(
     config: &static_http::StaticHttpRuntimeConfig,
     _root: &Path,
-    listener: &TcpListener,
 ) -> Result<HostedAccountIdentityBroker, String> {
-    match legacy_account_token_for_server(config, listener)? {
-        Some(token) => {
-            HostedAccountIdentityBroker::from_env().map(|broker| broker.with_smoke_token(token))
-        }
-        None => Ok(HostedAccountIdentityBroker::disabled()),
-    }
-}
-
-fn legacy_account_token_for_server(
-    config: &static_http::StaticHttpRuntimeConfig,
-    listener: &TcpListener,
-) -> Result<Option<blake3::Hash>, String> {
     if config
         .identity
         .lock()
         .map_err(|_| "identity lock poisoned")?
         .is_some()
     {
-        return Ok(None);
+        Ok(HostedAccountIdentityBroker::disabled())
+    } else {
+        HostedAccountIdentityBroker::from_env()
     }
-    legacy_account_smoke::token_for_listener(listener)
 }
 
 fn hosted_session_for_deployment(
@@ -473,10 +454,24 @@ fn start_static_http_server(
     )?);
     let listener = TcpListener::bind((host, port))
         .map_err(|err| format!("failed to bind static HTTP server at {host}:{port}: {err}"))?;
-    let allow_hosted_test_login = static_http::hosted_test_login_allowed_on_host(host)
-        && listener
-            .local_addr()
-            .is_ok_and(|addr| addr.ip().is_loopback());
+    let smoke_token = if deployment_mode == DeploymentMode::HostedPublicJoin
+        && runtime_config
+            .identity
+            .lock()
+            .map_err(|_| "identity lock poisoned")?
+            .is_none()
+    {
+        legacy_account_smoke::token_for_listener(&listener)?
+    } else {
+        None
+    };
+    let legacy_access = legacy_account_smoke::LegacyAccountAccess {
+        qa_enabled: static_http::hosted_test_login_allowed_on_host(host)
+            && listener
+                .local_addr()
+                .is_ok_and(|addr| addr.ip().is_loopback()),
+        smoke_token,
+    };
     listener
         .set_nonblocking(true)
         .map_err(|err| format!("failed to set static HTTP listener nonblocking: {err}"))?;
@@ -497,13 +492,11 @@ fn start_static_http_server(
         deployment_mode,
         hosted_session_ledger_path,
     )?));
-    let hosted_account_broker = Arc::new(Mutex::new(
-        if deployment_mode == DeploymentMode::HostedPublicJoin {
-            hosted_account_for_server(&runtime_config, &root_dir, &listener)?
-        } else {
-            HostedAccountIdentityBroker::disabled()
-        },
-    ));
+    let hosted_account_broker = Arc::new(Mutex::new(if legacy_access.smoke_token.is_some() {
+        hosted_account_for_server(&runtime_config, &root_dir)?
+    } else {
+        HostedAccountIdentityBroker::disabled()
+    }));
     let runtime_presence_join_handle = if deployment_mode == DeploymentMode::HostedPublicJoin {
         let stop_requested = Arc::clone(&stop_requested);
         let live_bind = Arc::clone(&live_bind);
@@ -530,7 +523,7 @@ fn start_static_http_server(
             default_viewer_player_id,
             hosted_session_issuer,
             hosted_account_broker,
-            allow_hosted_test_login,
+            legacy_access,
             stop_rx,
         ) {
             let _ = error_tx.send(err);
@@ -559,7 +552,7 @@ fn run_static_http_loop(
     default_viewer_player_id: Arc<Option<String>>,
     hosted_session_issuer: Arc<Mutex<HostedPlayerSessionIssuer>>,
     hosted_account_broker: Arc<Mutex<HostedAccountIdentityBroker>>,
-    allow_hosted_test_login: bool,
+    legacy_access: legacy_account_smoke::LegacyAccountAccess,
     stop_rx: Receiver<()>,
 ) -> Result<(), String> {
     let connection_budget = static_http::ConnectionBudget::new();
@@ -589,7 +582,7 @@ fn run_static_http_loop(
                         stream,
                         root_dir.as_path(),
                         &runtime_config,
-                        allow_hosted_test_login,
+                        legacy_access,
                         default_viewer_player_id.as_deref(),
                         deployment_mode,
                         &hosted_session_issuer,
