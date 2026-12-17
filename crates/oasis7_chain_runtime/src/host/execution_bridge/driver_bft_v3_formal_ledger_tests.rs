@@ -528,9 +528,7 @@ fn committed_archive() {
     let exact =
         PrivateHeaderPrefixV3::from_entries(input.entries()[..input.entries().len() - 1].to_vec())
             .unwrap()
-            .canonical_private_bytes()
-            .unwrap()
-            .len();
+            .archive_peak_for_test();
     let pool = MemoryBudget::new(exact, 0).unwrap();
     let pressure = pool.reserve(1, MemoryClass::Ordinary).unwrap();
     assert!(matches!(

@@ -10,7 +10,9 @@ use serde::{
     Deserialize, Deserializer, Serialize,
     de::{self, SeqAccess, Visitor},
 };
+use std::cell::{Cell, RefCell};
 use std::fmt;
+use std::rc::Rc;
 
 pub(crate) const PRIVATE_HEADER_PREFIX_MAX_BYTES_V3: usize = 32 * 1024 * 1024;
 const MAX_HEIGHTS: usize = oasis7_formal_protocol::bft::BFT_FORMAL_HEADER_PREFIX_MAX_HEIGHTS_V3;
@@ -69,7 +71,7 @@ struct PrefixView<'a> {
 impl PrivateHeaderPrefixV3 {
     pub(crate) fn from_entries(entries: Vec<PrivateHeaderEntryV3>) -> Result<Self, String> {
         let value = Self::validated(entries)?;
-        value.view().encoded_size()?;
+        value.view().encoded_size(&PrefixScratch::new()?)?;
         Ok(value)
     }
 
@@ -134,11 +136,12 @@ impl PrivateHeaderPrefixV3 {
             schema_version: 1,
             entries,
         };
-        let size = view.encoded_size()?;
+        let scratch = PrefixScratch::in_pool(output_pool.clone())?;
+        let size = view.encoded_size(&scratch)?;
         let fee = output_pool
             .reserve(size, MemoryClass::Ordinary)
             .map_err(|_| "private archive prefix output budget")?;
-        let bytes = view.encode_sized(size)?;
+        let bytes = view.encode_sized(size, &scratch)?;
         Ok(fee.retain(bytes))
     }
 
@@ -175,29 +178,77 @@ fn validate_views<'a>(
     Ok(())
 }
 
-// Per-pass scratch only. The returned archive bytes remain owned by the caller.
-struct PrefixScratch(MemoryBudget);
+// This synchronous traversal reuses the admitted high-water mark across
+// siblings and both passes. Live frames still consume distinct space.
+struct PrefixScratch {
+    pool: MemoryBudget,
+    state: Rc<ScratchState>,
+}
+
+struct ScratchState {
+    live: Cell<usize>,
+    peak: RefCell<MemoryReservation>,
+}
+
+struct ScratchFrame {
+    state: Rc<ScratchState>,
+    bytes: usize,
+}
+
+impl Drop for ScratchFrame {
+    fn drop(&mut self) {
+        self.state.live.set(self.state.live.get() - self.bytes);
+    }
+}
 
 impl CanonicalCborAllocator for PrefixScratch {
-    type Charge = MemoryReservation;
+    type Charge = ScratchFrame;
 
     fn use_static_struct_keys(&self) -> bool {
         true
     }
 
     fn reserve(&self, bytes: usize) -> Result<Self::Charge, CanonicalCborStreamError> {
-        self.0
-            .reserve(bytes, MemoryClass::Ordinary)
-            .map_err(|_| CanonicalCborStreamError::ResourceLimited("private prefix keys"))
+        let limited = || CanonicalCborStreamError::ResourceLimited("private prefix scratch");
+        let live = self
+            .state
+            .live
+            .get()
+            .checked_add(bytes)
+            .filter(|n| *n <= PRIVATE_HEADER_PREFIX_MAX_BYTES_V3)
+            .ok_or_else(limited)?;
+        let mut peak = self.state.peak.borrow_mut();
+        if live > peak.bytes() {
+            let mut extra = self
+                .pool
+                .reserve(live - peak.bytes(), MemoryClass::Ordinary)
+                .map_err(|_| limited())?;
+            peak.merge(&mut extra).map_err(|_| limited())?;
+        }
+        self.state.live.set(live);
+        Ok(ScratchFrame {
+            state: self.state.clone(),
+            bytes,
+        })
     }
 }
 
 impl PrefixScratch {
     fn new() -> Result<Self, String> {
-        Ok(Self(MemoryBudget::new(
-            PRIVATE_HEADER_PREFIX_MAX_BYTES_V3,
-            0,
-        )?))
+        Self::in_pool(MemoryBudget::new(PRIVATE_HEADER_PREFIX_MAX_BYTES_V3, 0)?)
+    }
+
+    fn in_pool(pool: MemoryBudget) -> Result<Self, String> {
+        let peak = pool
+            .reserve(0, MemoryClass::Ordinary)
+            .map_err(|_| "private prefix scratch")?;
+        Ok(Self {
+            pool,
+            state: Rc::new(ScratchState {
+                live: Cell::new(0),
+                peak: RefCell::new(peak),
+            }),
+        })
     }
 
     fn context(&self) -> CanonicalCborStreamContextV1<'_, Self, impl FnMut() -> bool> {
@@ -226,9 +277,8 @@ impl PrefixView<'_> {
         preflight_entries(&self.entries, PRIVATE_HEADER_PREFIX_MAX_BYTES_V3)
     }
 
-    fn encoded_size(&self) -> Result<usize, String> {
+    fn encoded_size(&self, scratch: &PrefixScratch) -> Result<usize, String> {
         self.preflight()?;
-        let scratch = PrefixScratch::new()?;
         let size = stream_canonical_cbor_v1(self, &mut scratch.context(), &mut std::io::sink())
             .map_err(|error| error.to_string())?
             .encoded_bytes;
@@ -246,10 +296,11 @@ impl PrefixView<'_> {
     }
 
     fn encode(&self) -> Result<Vec<u8>, String> {
-        self.encode_sized(self.encoded_size()?)
+        let scratch = PrefixScratch::new()?;
+        self.encode_sized(self.encoded_size(&scratch)?, &scratch)
     }
 
-    fn encode_sized(&self, size: usize) -> Result<Vec<u8>, String> {
+    fn encode_sized(&self, size: usize, scratch: &PrefixScratch) -> Result<Vec<u8>, String> {
         let mut bytes = Vec::new();
         bytes
             .try_reserve_exact(size)
@@ -258,7 +309,6 @@ impl PrefixView<'_> {
             return Err("private BFT header prefix allocation capacity".into());
         }
         bytes.resize(size, 0);
-        let scratch = PrefixScratch::new()?;
         let mut output = bytes.as_mut_slice();
         stream_canonical_cbor_v1(self, &mut scratch.context(), &mut output)
             .map_err(|error| error.to_string())?;
@@ -284,6 +334,14 @@ fn preflight_entries(entries: &[EntryView<'_>], mut remaining: usize) -> Result<
 
 #[cfg(test)]
 impl PrivateHeaderPrefixV3 {
+    pub(crate) fn archive_peak_for_test(&self) -> usize {
+        let scratch = PrefixScratch::new().unwrap();
+        let size = self.view().encoded_size(&scratch).unwrap();
+        assert_eq!(scratch.state.live.get(), 0);
+        assert!(scratch.pool.used() > 0);
+        size + scratch.pool.used()
+    }
+
     pub(super) fn assert_entry_budget(&self) {
         let views: Vec<_> = self
             .entries
@@ -296,12 +354,12 @@ impl PrivateHeaderPrefixV3 {
         assert!(view.matches(&original).unwrap());
         original.push(0);
         assert!(!view.matches(&original).unwrap());
-        let scratch = PrefixScratch(MemoryBudget::new(1, 0).unwrap());
+        let scratch = PrefixScratch::in_pool(MemoryBudget::new(1, 0).unwrap()).unwrap();
         assert!(matches!(
             stream_canonical_cbor_v1(&view, &mut scratch.context(), &mut std::io::sink()),
             Err(CanonicalCborStreamError::ResourceLimited(_))
         ));
-        assert_eq!(scratch.0.used(), 0);
+        assert_eq!(scratch.pool.used(), 0);
         let exact: usize = views
             .iter()
             .map(|entry| serde_cbor::to_vec(entry).unwrap().len())
@@ -375,6 +433,25 @@ pub(super) fn deserialize_actions<'de, D: Deserializer<'de>>(d: D) -> Result<Vec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prefix_frames_reuse_peak_and_refund_after_partial_failure() {
+        let pool = MemoryBudget::new(100, 0).unwrap();
+        let scratch = PrefixScratch::in_pool(pool.clone()).unwrap();
+        let first = scratch.reserve(60).unwrap();
+        assert!(scratch.reserve(41).is_err());
+        assert_eq!(pool.used(), 60);
+        let second = scratch.reserve(40).unwrap();
+        drop(first);
+        drop(second);
+        assert_eq!(pool.used(), 100);
+        let last = scratch.reserve(100).unwrap();
+        drop(scratch);
+        assert_eq!(pool.used(), 100);
+        drop(last);
+        assert_eq!(pool.used(), 0);
+    }
+
     #[test]
     fn declared_private_history_and_action_counts_are_rejected_before_content() {
         #[derive(Deserialize)]

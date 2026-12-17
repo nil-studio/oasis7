@@ -204,7 +204,8 @@ impl FormalBftHeaderLedgerExecutionV3 {
         input.assert_entry_budget();
         assert_eq!(self.ledger.records().count(), input.entries().len());
         let expected = input.canonical_private_bytes().unwrap();
-        let pool = oasis7_proto::memory_budget::MemoryBudget::new(expected.len(), 0).unwrap();
+        let pool = oasis7_proto::memory_budget::MemoryBudget::new(input.archive_peak_for_test(), 0)
+            .unwrap();
         let paid =
             PrivateHeaderPrefixV3::canonical_private_records(self.ledger.records(), &pool).unwrap();
         assert!(paid.uses_budget(&pool));
