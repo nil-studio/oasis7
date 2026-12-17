@@ -155,140 +155,85 @@ fn lower_valid_history_is_rejected_without_replacing_installed_head() {
 }
 
 #[test]
-fn equal_revision_signed_fork_poison_is_sticky() {
-    let (world, trust, anchor, material, proof) = full_sync_fixture();
-    let base = now_ms();
-    let fixture = issue_lease_fixture(trust.initial_trust.clone(), base);
-    let fork = forked_lease_history(&fixture, 71, 72, 73, base + 2_000);
-    assert_eq!(
-        fork.v3_entries.last().unwrap().record.next_anchor.revision,
-        fixture
+fn equal_revision_and_higher_nonprefix_signed_fork_poisons_are_sticky() {
+    for (advance_higher_revision, expected_fork_reason) in [
+        (false, "same-revision anchor conflict"),
+        (true, "does not contain the exact installed anchor"),
+    ] {
+        let (world, trust, anchor, material, proof) = full_sync_fixture();
+        let base = now_ms();
+        let fixture = issue_lease_fixture(trust.initial_trust.clone(), base);
+        let installed_anchor = fixture
             .history
             .v3_entries
             .last()
             .unwrap()
             .record
             .next_anchor
-            .revision
-    );
-    assert_ne!(
-        fork.v3_entries.last().unwrap().record.next_anchor,
-        fixture
-            .history
-            .v3_entries
-            .last()
-            .unwrap()
-            .record
-            .next_anchor
-    );
-    let source = Arc::new(SignedEvidenceSource::new(&fixture, base + 2_000));
-    let gate = test_gate(&fixture, source.clone(), PROVIDER_INCARNATION);
-    let (mut server, endpoint, _, node, _, _) = start_live_service_with_read_gate(
-        world,
-        trust,
-        anchor.clone(),
-        material.clone(),
-        proof,
-        Some(gate),
-    );
-    let reader = key(READER_KEY);
-    let hash = material.roots[&ArtifactRole::Snapshot].clone();
+            .clone();
+        let (fork_history, observed_now) = if advance_higher_revision {
+            let fork = forked_lease_history(&fixture, 74, 75, 76, base + 2_000);
+            let higher_fork = revoke_target_in_history(&fixture, fork, 77, base + 3_000);
+            assert!(
+                higher_fork
+                    .v3_entries
+                    .last()
+                    .unwrap()
+                    .record
+                    .next_anchor
+                    .revision
+                    > installed_anchor.revision
+            );
+            (higher_fork, base + 3_000)
+        } else {
+            let fork = forked_lease_history(&fixture, 71, 72, 73, base + 2_000);
+            let fork_anchor = &fork.v3_entries.last().unwrap().record.next_anchor;
+            assert_eq!(fork_anchor.revision, installed_anchor.revision);
+            assert_ne!(fork_anchor, &installed_anchor);
+            (fork, base + 2_000)
+        };
 
-    assert_eq!(
-        request_object(&endpoint, &reader, base, &anchor, hash.clone()),
-        200
-    );
-    *source.history.lock().unwrap() = fork;
-    let (fork_status, fork_body) = post_object(
-        &endpoint,
-        &reader,
-        signed_grant(&reader, base, 1),
-        cut(&anchor),
-        hash.clone(),
-    );
-    assert_ne!(fork_status, 200);
-    assert!(String::from_utf8_lossy(&fork_body).contains("same-revision anchor conflict"));
+        let source = Arc::new(SignedEvidenceSource::new(&fixture, observed_now));
+        let gate = test_gate(&fixture, source.clone(), PROVIDER_INCARNATION);
+        let (mut server, endpoint, _, node, _, _) = start_live_service_with_read_gate(
+            world,
+            trust,
+            anchor.clone(),
+            material.clone(),
+            proof,
+            Some(gate),
+        );
+        let reader = key(READER_KEY);
+        let hash = material.roots[&ArtifactRole::Snapshot].clone();
 
-    *source.history.lock().unwrap() = fixture.history.clone();
-    let (after_reset_status, after_reset_body) = post_object(
-        &endpoint,
-        &reader,
-        signed_grant(&reader, base, 1),
-        cut(&anchor),
-        hash,
-    );
-    assert_ne!(after_reset_status, 200);
-    assert!(String::from_utf8_lossy(&after_reset_body).contains("gate is poisoned"));
-    server.stop().unwrap();
-    node.lock().unwrap().stop().unwrap();
-}
+        assert_eq!(
+            request_object(&endpoint, &reader, base, &anchor, hash.clone()),
+            200
+        );
+        *source.history.lock().unwrap() = fork_history;
+        let (fork_status, fork_body) = post_object(
+            &endpoint,
+            &reader,
+            signed_grant(&reader, base, 1),
+            cut(&anchor),
+            hash.clone(),
+        );
+        assert_ne!(fork_status, 200);
+        assert!(String::from_utf8_lossy(&fork_body).contains(expected_fork_reason));
 
-#[test]
-fn higher_complete_signed_nonprefix_fork_poison_is_sticky() {
-    let (world, trust, anchor, material, proof) = full_sync_fixture();
-    let base = now_ms();
-    let fixture = issue_lease_fixture(trust.initial_trust.clone(), base);
-    let fork = forked_lease_history(&fixture, 74, 75, 76, base + 2_000);
-    let higher_fork = revoke_target_in_history(&fixture, fork, 77, base + 3_000);
-    assert!(
-        higher_fork
-            .v3_entries
-            .last()
-            .unwrap()
-            .record
-            .next_anchor
-            .revision
-            > fixture
-                .history
-                .v3_entries
-                .last()
-                .unwrap()
-                .record
-                .next_anchor
-                .revision
-    );
-    let source = Arc::new(SignedEvidenceSource::new(&fixture, base + 3_000));
-    let gate = test_gate(&fixture, source.clone(), PROVIDER_INCARNATION);
-    let (mut server, endpoint, _, node, _, _) = start_live_service_with_read_gate(
-        world,
-        trust,
-        anchor.clone(),
-        material.clone(),
-        proof,
-        Some(gate),
-    );
-    let reader = key(READER_KEY);
-    let hash = material.roots[&ArtifactRole::Snapshot].clone();
-
-    assert_eq!(
-        request_object(&endpoint, &reader, base, &anchor, hash.clone()),
-        200
-    );
-    *source.history.lock().unwrap() = higher_fork;
-    let (fork_status, fork_body) = post_object(
-        &endpoint,
-        &reader,
-        signed_grant(&reader, base, 1),
-        cut(&anchor),
-        hash.clone(),
-    );
-    assert_ne!(fork_status, 200);
-    assert!(
-        String::from_utf8_lossy(&fork_body).contains("does not contain the exact installed anchor")
-    );
-
-    *source.history.lock().unwrap() = fixture.history.clone();
-    let (after_reset_status, after_reset_body) = post_object(
-        &endpoint,
-        &reader,
-        signed_grant(&reader, base, 1),
-        cut(&anchor),
-        hash,
-    );
-    assert_ne!(after_reset_status, 200);
-    assert!(String::from_utf8_lossy(&after_reset_body).contains("gate is poisoned"));
-    server.stop().unwrap();
-    node.lock().unwrap().stop().unwrap();
+        *source.history.lock().unwrap() = fixture.history.clone();
+        let (after_reset_status, after_reset_body) = post_object(
+            &endpoint,
+            &reader,
+            signed_grant(&reader, base, 1),
+            cut(&anchor),
+            hash,
+        );
+        assert_ne!(after_reset_status, 200);
+        assert!(String::from_utf8_lossy(&after_reset_body).contains("gate is poisoned"));
+        server.stop().unwrap();
+        node.lock().unwrap().stop().unwrap();
+    }
 }
 
 #[test]

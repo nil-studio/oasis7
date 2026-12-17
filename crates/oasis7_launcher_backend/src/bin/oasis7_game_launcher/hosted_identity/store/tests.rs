@@ -101,10 +101,20 @@ fn independent_connections_serialize_single_challenge_consumption() {
 #[test]
 fn existing_sqlite_with_uppercase_extension_stays_readable() {
     let original = path();
-    drop(open(&original));
+    let mut initial = open(&original);
+    initial
+        .transaction(|tx| tx.create("ceremony:upper", "ceremony", None, None, &7u64))
+        .unwrap();
+    drop(initial);
     let renamed = original.with_extension("JSON");
     std::fs::rename(original, &renamed).unwrap();
-    drop(open(&renamed));
+    let mut reopened = open(&renamed);
+    let persisted = reopened
+        .transaction(|tx| tx.get::<u64>("ceremony:upper"))
+        .unwrap()
+        .expect("persisted row must remain readable after uppercase .JSON rename");
+    assert_eq!(persisted.value, 7);
+    drop(reopened);
     std::fs::remove_file(renamed).unwrap();
 }
 #[test]
