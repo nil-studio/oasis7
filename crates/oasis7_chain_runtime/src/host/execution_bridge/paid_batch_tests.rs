@@ -291,20 +291,20 @@ pub(super) fn verify_scheduler(
     let mut invalid = oracle;
     invalid.committed_height = 0;
     let live = memory.used();
-    let before = *work;
+    let (before_bytes, before_visits) = (work.bytes_remaining, work.visits_remaining);
     assert_eq!(
         validate_paid_results(std::slice::from_ref(&invalid), memory, work, &mut || true),
         Err("terminal result key")
     );
-    assert_eq!(work.bytes_remaining, before.bytes_remaining);
-    assert_eq!(work.visits_remaining, before.visits_remaining);
+    assert_eq!(work.bytes_remaining, before_bytes);
+    assert_eq!(work.visits_remaining, before_visits);
     assert_eq!(memory.used(), live);
     assert_eq!(
         validate_paid_results(&[invalid], memory, work, &mut || false),
         Err("terminal result validation")
     );
-    assert!(work.bytes_remaining < before.bytes_remaining);
-    assert!(work.visits_remaining < before.visits_remaining);
+    assert!(work.bytes_remaining < before_bytes);
+    assert!(work.visits_remaining < before_visits);
     assert_eq!(memory.used(), live);
     drop(bytes);
     assert_eq!(memory.used(), initial + result.reserved_bytes());
