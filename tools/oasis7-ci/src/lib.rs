@@ -10,6 +10,7 @@ pub mod cache_identity;
 pub mod compile_dedup;
 pub mod execute_lane;
 pub mod execute_lane_formal;
+mod execute_lane_partitions;
 pub mod execute_lane_validate;
 pub mod full_result;
 pub mod full_result_decision;

@@ -10,6 +10,10 @@ use crate::execute_lane_formal::{
     ExecuteLanePolicy, plan_str_list, validate_distfs_clippy_handoff,
     validate_private_unit_test_contract, validate_support_handoff,
 };
+use crate::execute_lane_partitions::{
+    ordinary_packages_support_universal_v2, validate_inline_ordinary_partitions,
+    validate_ordinary_harness_costs,
+};
 use crate::json_lite::JsonValue;
 
 const ORDINARY_ARTIFACT_PARTITIONS: [&str; 5] = [
@@ -35,7 +39,7 @@ const UNIT_TEST_CONTRACT_FIELDS: [&str; 5] = [
     "ordinary_unit_test_excluded_targets",
 ];
 
-fn is_ident_hyphen(s: &str) -> bool {
+pub(crate) fn is_ident_hyphen(s: &str) -> bool {
     !s.is_empty()
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
@@ -178,114 +182,6 @@ pub(crate) fn portable_required_packages(scope_cfg: &BTreeMap<String, JsonValue>
                 .map(|_| pkg.clone())
         })
         .collect()
-}
-
-fn inline_dedicated_packages(scope_cfg: &BTreeMap<String, JsonValue>) -> BTreeSet<String> {
-    let Some(caps) = scope_cfg
-        .get("package_capabilities")
-        .and_then(JsonValue::as_object)
-    else {
-        return BTreeSet::new();
-    };
-    caps.iter()
-        .filter_map(|(pkg, cap)| {
-            cap.as_object()
-                .and_then(|o| o.get("inline_dedicated_partition"))
-                .and_then(JsonValue::as_bool)
-                .filter(|&b| b)
-                .map(|_| pkg.clone())
-        })
-        .collect()
-}
-
-fn validate_inline_ordinary_partitions(
-    plan: &BTreeMap<String, JsonValue>,
-    contract: Option<&BTreeMap<String, JsonValue>>,
-    scope_cfg: &BTreeMap<String, JsonValue>,
-    policy: &ExecuteLanePolicy,
-) -> Result<(), String> {
-    let targets = plan
-        .get("ordinary_fast_targets")
-        .and_then(JsonValue::as_array)
-        .filter(|a| !a.is_empty());
-    let wasm_empty = plan
-        .get(&policy.required_wasm_packages_key)
-        .and_then(JsonValue::as_array)
-        .is_some_and(<[JsonValue]>::is_empty);
-    if plan
-        .get("ordinary_partition_version")
-        .and_then(JsonValue::as_int)
-        != Some(1)
-        || plan
-            .get("fast_execution_version")
-            .and_then(JsonValue::as_int)
-            != Some(1)
-        || plan.get("ordinary_execution").and_then(JsonValue::as_str) != Some("inline")
-        || plan
-            .get("ordinary_clippy_group")
-            .and_then(JsonValue::as_str)
-            != Some(policy.baseline_group.as_str())
-        || !wasm_empty
-        || targets.is_none()
-    {
-        return Err("invalid ordinary partition capability".to_string());
-    }
-    let mut pkg_set = BTreeSet::new();
-    for item in targets.unwrap() {
-        let Some(pkg) = item
-            .as_object()
-            .and_then(|o| o.get("package"))
-            .and_then(JsonValue::as_str)
-        else {
-            return Err("invalid ordinary partition capability".to_string());
-        };
-        if !is_rust_target_ident(pkg) {
-            return Err("invalid ordinary partition capability".to_string());
-        }
-        pkg_set.insert(pkg.to_string());
-    }
-    let packages: Vec<String> = pkg_set.into_iter().collect();
-    let actual_parts: Vec<String> = if let Some(c) = contract {
-        c["partitions"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(JsonValue::as_str)
-            .map(ToString::to_string)
-            .collect()
-    } else {
-        plan.get("ordinary_partitions")
-            .and_then(JsonValue::as_array)
-            .filter(|a| !a.is_empty() && a.iter().all(|v| v.as_str().is_some()))
-            .ok_or(
-                "ordinary partitions must cover the complete parent target inventory exactly once",
-            )?
-            .iter()
-            .filter_map(JsonValue::as_str)
-            .map(ToString::to_string)
-            .collect()
-    };
-    let allowed: Vec<Vec<String>> = if contract.is_some() {
-        let mut a = vec![vec!["all".to_string()]];
-        if packages.len() >= 2 {
-            a.push(packages);
-        }
-        a
-    } else {
-        let dedicated = inline_dedicated_packages(scope_cfg);
-        if packages.len() >= 2 && packages.iter().all(|p| dedicated.contains(p)) {
-            vec![packages]
-        } else {
-            vec![vec!["all".to_string()]]
-        }
-    };
-    if !allowed.contains(&actual_parts) {
-        return Err(
-            "ordinary partitions must cover the complete parent target inventory exactly once"
-                .to_string(),
-        );
-    }
-    Ok(())
 }
 
 fn universal_v2_anchors(scope_cfg: &BTreeMap<String, JsonValue>) -> BTreeSet<String> {
@@ -835,18 +731,82 @@ pub fn validate_fast_plan<'a>(
     if has_distfs_clippy {
         validate_distfs_clippy_handoff(plan, contract.as_ref(), &g_seen, scope_cfg, policy)?;
     }
-    if plan.contains_key("ordinary_artifact_partition_version") {
-        if plan.contains_key("ordinary_partition_version") {
-            return Err("invalid complete ordinary artifact partitions".to_string());
+    if let Some(hc) = plan.get("ordinary_harness_costs") {
+        if plan
+            .get("ordinary_artifact_partition_version")
+            .and_then(JsonValue::as_int)
+            != Some(2)
+        {
+            return Err("ordinary harness costs require artifact v2".to_string());
         }
-    } else if has_partitioned {
-        validate_inline_ordinary_partitions(plan, contract.as_ref(), scope_cfg, policy)?;
+        validate_ordinary_harness_costs(hc)?;
     }
-    if let Some(av) = plan
-        .get("ordinary_artifact_partition_version")
-        .and_then(JsonValue::as_int)
+    if let Some(dv) = plan.get("ordinary_dynamic_partition_version")
+        && (dv.as_int() != Some(1)
+            || plan
+                .get("ordinary_artifact_partition_version")
+                .and_then(JsonValue::as_int)
+                != Some(2)
+            || !plan.contains_key("ordinary_harness_costs"))
     {
-        if !matches!(av, 1 | 2) {
+        return Err("invalid ordinary dynamic partition capability".to_string());
+    }
+    if let Some(deliv) = plan.get("ordinary_artifact_delivery_version") {
+        let dv = deliv
+            .as_int()
+            .filter(|v| matches!(*v, 1 | 2))
+            .ok_or("invalid ordinary artifact delivery capability")?;
+        if plan
+            .get("ordinary_artifact_partition_version")
+            .and_then(JsonValue::as_int)
+            != Some(dv)
+        {
+            return Err("invalid ordinary artifact delivery capability".to_string());
+        }
+    }
+    let anchors = universal_v2_anchors(scope_cfg);
+    let mut universal_v2 = false;
+    if let Some(uv) = plan.get("ordinary_universal_sharding_version") {
+        if uv.as_int() != Some(1)
+            || plan
+                .get("ordinary_artifact_partition_version")
+                .and_then(JsonValue::as_int)
+                != Some(2)
+            || plan
+                .get("ordinary_artifact_delivery_version")
+                .and_then(JsonValue::as_int)
+                != Some(2)
+            || !plan.contains_key("ordinary_harness_costs")
+            || !matches!(scope, "targeted" | "full")
+            || !matches!(prof, "pr-fast" | "main-fast")
+            || plan
+                .get("test_policy_changed")
+                .and_then(JsonValue::as_bool)
+                .is_none()
+            || !ordinary_packages_support_universal_v2(plan, &anchors, policy)
+        {
+            return Err("invalid ordinary universal sharding capability".to_string());
+        }
+        universal_v2 = true;
+    }
+    if let Some(ref c) = contract
+        && c.get("supports_universal_v2").and_then(JsonValue::as_bool) != Some(universal_v2)
+    {
+        return Err(
+            "ordinary_execution_contract.supports_universal_v2 conflicts with plan capabilities"
+                .to_string(),
+        );
+    }
+    if let Some(av_val) = plan.get("ordinary_artifact_partition_version") {
+        let av = av_val
+            .as_int()
+            .filter(|v| matches!(*v, 1 | 2))
+            .ok_or("invalid complete ordinary artifact partitions")?;
+        if plan.contains_key("ordinary_partition_version")
+            || plan.contains_key("fast_execution_version")
+            || plan.get("ordinary_execution").and_then(JsonValue::as_str) == Some("inline")
+            || !g_seen.contains(policy.required_group.as_str())
+        {
             return Err("invalid complete ordinary artifact partitions".to_string());
         }
         let strip_controls = plan
@@ -890,7 +850,7 @@ pub fn validate_fast_plan<'a>(
                 .and_then(JsonValue::as_int)
                 == Some(1)
             && scope == "targeted"
-            && (plan.get("test_policy_changed").and_then(JsonValue::as_bool) != Some(true)
+            && (plan.get("test_policy_changed").and_then(JsonValue::as_bool) == Some(false)
                 || required_tier_only_policy_plan(plan, scope_cfg, policy))
         {
             allowed.push(mk_layout(&COMPACT_TARGETED_ORDINARY_ARTIFACT_PARTITIONS));
@@ -912,51 +872,66 @@ pub fn validate_fast_plan<'a>(
         } else if !allowed.contains(&actual_parts) {
             return Err("invalid complete ordinary artifact partitions".to_string());
         }
-        let mut universal_v2 = false;
-        if let Some(uv) = plan.get("ordinary_universal_sharding_version") {
-            if uv.as_int() != Some(1)
-                || av != 2
-                || plan
-                    .get("ordinary_artifact_delivery_version")
-                    .and_then(JsonValue::as_int)
-                    != Some(2)
-                || !plan.contains_key("ordinary_harness_costs")
-                || !matches!(scope, "targeted" | "full")
-                || !matches!(prof, "pr-fast" | "main-fast")
-                || plan
-                    .get("test_policy_changed")
-                    .and_then(JsonValue::as_bool)
-                    .is_none()
-            {
-                return Err("invalid ordinary universal sharding capability".to_string());
-            }
-            universal_v2 = true;
-        }
-        if let Some(ref c) = contract
-            && c.get("supports_universal_v2").and_then(JsonValue::as_bool) != Some(universal_v2)
-        {
-            return Err(
-                "ordinary_execution_contract.supports_universal_v2 conflicts with plan capabilities"
-                    .to_string(),
-            );
+
+        let pol_req = scope_cfg
+            .get("targeted_policy_required_packages")
+            .and_then(JsonValue::as_object);
+        let host_pkgs: Vec<&str> = pol_req
+            .and_then(|o| o.get("runtime_host_packages"))
+            .and_then(JsonValue::as_array)
+            .map(|a| a.iter().filter_map(JsonValue::as_str).collect())
+            .unwrap_or_default();
+        let viewer_pkg = pol_req
+            .and_then(|o| o.get("viewer_runtime_package"))
+            .and_then(JsonValue::as_str)
+            .unwrap_or("");
+        let req_pkgs_arr = plan
+            .get(&policy.required_packages_key)
+            .and_then(JsonValue::as_array);
+        let targeted_policy = scope == "targeted"
+            && matches!(prof, "pr-fast" | "main-fast")
+            && plan.get("test_policy_changed").and_then(JsonValue::as_bool) == Some(true)
+            && !plan.contains_key("ordinary_fast_targets")
+            && !plan.contains_key("ordinary_full_fast_targets")
+            && !host_pkgs.is_empty()
+            && !viewer_pkg.is_empty()
+            && req_pkgs_arr.is_some_and(|arr| {
+                let s: BTreeSet<&str> = arr.iter().filter_map(JsonValue::as_str).collect();
+                host_pkgs.iter().any(|hp| s.contains(hp))
+                    && s.iter().any(|p| anchors.contains(*p))
+                    && s.contains(viewer_pkg)
+            });
+
+        if av == 1 && !matches!(scope, "full" | "explicit-full") && !targeted_policy {
+            return Err("invalid complete ordinary artifact partitions".to_string());
         }
         if av == 2 {
-            let anchors = universal_v2_anchors(scope_cfg);
-            let req_pkgs_intersect = plan
-                .get(&policy.required_packages_key)
-                .and_then(JsonValue::as_array)
-                .is_some_and(|a| {
-                    a.iter()
-                        .filter_map(JsonValue::as_str)
-                        .any(|p| anchors.contains(p))
-                });
-            if (!req_pkgs_intersect && !universal_v2)
+            let deliv_v2 = plan
+                .get("ordinary_artifact_delivery_version")
+                .and_then(JsonValue::as_int)
+                == Some(2);
+            let scope_ok = scope == "targeted" || (scope == "full" && deliv_v2);
+            let tpc_ok = plan.get("test_policy_changed").and_then(JsonValue::as_bool)
+                == Some(false)
+                || universal_v2;
+            let req_pkgs_intersect = req_pkgs_arr.is_some_and(|a| {
+                a.iter()
+                    .filter_map(JsonValue::as_str)
+                    .any(|p| anchors.contains(p))
+            });
+            if !scope_ok
+                || !matches!(prof, "pr-fast" | "main-fast")
+                || !tpc_ok
+                || req_pkgs_arr.is_none()
+                || (!req_pkgs_intersect && !universal_v2)
                 || plan.contains_key("ordinary_fast_targets")
                 || plan.contains_key("ordinary_full_fast_targets")
             {
                 return Err("invalid complete ordinary artifact partitions".to_string());
             }
         }
+    } else if has_partitioned {
+        validate_inline_ordinary_partitions(plan, contract.as_ref(), scope_cfg, policy)?;
     }
     Ok(Some(plan))
 }

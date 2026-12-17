@@ -696,5 +696,84 @@ fn execute_lane_rejects_incomplete_inline_partitions_and_featured_support_handof
             .contains("incomplete private unit-test source evidence")
     );
 
+    // 5. Delivery version mismatch (delivery=1 with partition=2) and artifact-v2 test_policy_changed without universal_v2 fail closed
+    let base_valid_v2 = fs::read_to_string(&bad_art_plan)
+        .unwrap()
+        .replace(
+            r#""ordinary_artifact_partitions": []"#,
+            r#""ordinary_artifact_partitions": ["native-0", "native-1", "native-2", "native-3"]"#,
+        )
+        .replace(
+            r#""artifact_partitions": []"#,
+            r#""artifact_partitions": ["native-0", "native-1", "native-2", "native-3"]"#,
+        );
+    let bad_deliv = tmp.join("bad_deliv.json");
+    fs::write(
+        &bad_deliv,
+        base_valid_v2.replace(
+            r#""ordinary_artifact_delivery_version": 2"#,
+            r#""ordinary_artifact_delivery_version": 1"#,
+        ),
+    )
+    .unwrap();
+    let out6 = Command::new(bin)
+        .args([
+            "execute-lane",
+            "required-args",
+            "--phase",
+            "partition",
+            "--ordinary-partition",
+            "native-0",
+            "--plan-file",
+            bad_deliv.to_str().unwrap(),
+            "--config",
+            scope_p.to_str().unwrap(),
+            "--lane-policy",
+            pol_p.to_str().unwrap(),
+            "--head-sha",
+            sha,
+            "--source-sha",
+            sha,
+        ])
+        .output()
+        .unwrap();
+    assert!(!out6.status.success());
+    assert!(
+        String::from_utf8_lossy(&out6.stderr)
+            .contains("invalid ordinary artifact delivery capability")
+    );
+
+    let bad_v2_pol = tmp.join("bad_v2_pol.json");
+    fs::write(
+        &bad_v2_pol,
+        base_valid_v2.replace(
+            r#""test_policy_changed": false"#,
+            r#""test_policy_changed": true"#,
+        ),
+    )
+    .unwrap();
+    let out7 = Command::new(bin)
+        .args([
+            "execute-lane",
+            "required-args",
+            "--phase",
+            "partition",
+            "--ordinary-partition",
+            "native-0",
+            "--plan-file",
+            bad_v2_pol.to_str().unwrap(),
+            "--config",
+            scope_p.to_str().unwrap(),
+            "--lane-policy",
+            pol_p.to_str().unwrap(),
+            "--head-sha",
+            sha,
+            "--source-sha",
+            sha,
+        ])
+        .output()
+        .unwrap();
+    assert!(!out7.status.success());
+
     let _ = fs::remove_dir_all(&tmp);
 }
