@@ -1702,23 +1702,30 @@ class OrdinaryCandidateShardingAndSlowTailTests(unittest.TestCase):
         self.assertFalse(limited(context={**env, 'ORDINARY_PARTITION': 'native-0'}))
         self.assertFalse(limited(variant='required'))
 
-        # Check the actual build dispatch up to the Cargo process boundary.
-        with tempfile.TemporaryDirectory() as work, \
-             patch.dict(os.environ, env | {'CARGO_BUILD_JOBS': '4'}), \
-             patch.object(artifacts, 'build_variants', return_value=[('required-fast-0', args, [])]), \
-             patch.object(artifacts.subprocess, 'run') as prewarm, \
-             patch.object(artifacts.subprocess, 'Popen') as popen, redirect_stdout(io.StringIO()):
-            child = popen.return_value.__enter__.return_value
-            child.stdout = ()
-            child.wait.return_value = child.returncode = 73
-            with self.assertRaisesRegex(RuntimeError, 'build failed: required-fast-0'):
-                artifacts.build(Path(work) / 'bundle', 'ordinary')
-            prewarm.assert_not_called()
-            popen.assert_called_once()
-            self.assertEqual(popen.call_args.kwargs['env']['CARGO_BUILD_JOBS'], '1')
-            self.assertEqual(os.environ['CARGO_BUILD_JOBS'], '4')
-            self.assertIn('--no-default-features', popen.call_args.args[0])
-            self.assertIn('oasis7_runtime', popen.call_args.args[0])
+        for package, jobs in [('oasis7_runtime', '1'), ('oasis7_chain_runtime', '4')]:
+            with self.subTest(package=package):
+                target = fast_target(package=package, target_kind='lib', target_name=package,
+                                     features=[], cases=['world::tests::example'])
+                plan = fast_target_selection([target])
+                plan['oasis7_required_packages'] = [package]
+                plan['oasis7_required_wasm_packages'] = []
+                # Exercise the real inventory, partition and variant selection through Cargo dispatch.
+                with tempfile.TemporaryDirectory() as work, \
+                     patch.dict(os.environ, env | {'CARGO_BUILD_JOBS': '4', 'SOURCE_SHA': 'source'}), \
+                     patch.object(artifacts, 'output', return_value='tested'), \
+                     patch.object(artifacts.subprocess, 'run') as prewarm, \
+                     patch.object(artifacts.subprocess, 'Popen') as popen, redirect_stdout(io.StringIO()):
+                    child = popen.return_value.__enter__.return_value
+                    child.stdout = ()
+                    child.wait.return_value = child.returncode = 73
+                    with self.assertRaisesRegex(RuntimeError, 'build failed: required-fast-0'):
+                        artifacts.build(Path(work) / 'bundle', 'ordinary', plan=plan, ordinary_partition='all')
+                    prewarm.assert_not_called()
+                    popen.assert_called_once()
+                    self.assertEqual(popen.call_args.kwargs['env']['CARGO_BUILD_JOBS'], jobs)
+                    self.assertEqual(os.environ['CARGO_BUILD_JOBS'], '4')
+                    self.assertIn('--no-default-features', popen.call_args.args[0])
+                    self.assertIn(package, popen.call_args.args[0])
 
     def test_workspace_candidate_compiler_environment_bounds_non_runtime_to_two_jobs(self):
         rt_pkg = artifacts._DEFAULT_SCOPE_CONFIG['ordinary_runtime_observer_package']
