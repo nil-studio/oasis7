@@ -10,6 +10,9 @@ use std::{
 #[serde(deny_unknown_fields)]
 pub(super) struct Config {
     pub enabled: bool,
+    /// Temporary deployment opt-in for the legacy server-side model executor.
+    #[serde(default)]
+    pub legacy_execution_enabled: bool,
     pub public_origin: String,
     pub display_name: String,
     pub location: String,

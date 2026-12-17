@@ -27,6 +27,7 @@ public_origin = "https://game.example"
 display_name = "受控第一方执行端"
 location = "经用户确认的数据处理位置"
 memory_only_controls_confirmed = false
+legacy_execution_enabled = false
 
 [limits]
 max_calls = 20
@@ -57,6 +58,8 @@ timeout_ms = 30000
 account_id = "REPLACE_WITH_HOSTED_ACCOUNT_ID"
 device_config_path = "/absolute/private/device.json"
 ```
+
+启用托管接口后，默认只允许查询、Stop 和 Forget，并公布 `management_only`。经确认仍依赖旧执行的部署可以显式设置 `legacy_execution_enabled = true` 并重启；仅在浏览器 BYOK 未启用时加载旧设备并公布 `session_execution`。启用浏览器 BYOK 后保持管理模式。部署切换前须终止旧实例，按原授权核对未决原件。
 
 配置与 Web capability 的 provider 标识分别为 `deepseek` / `openrouter`。OpenRouter 的 `routes` 必须为已审核的非空供应商允许集合；不接受客户端提交任意 URL、header、owner 或路由。
 
