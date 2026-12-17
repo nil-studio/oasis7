@@ -321,10 +321,8 @@ fn candidate_authority_blocker(
     let Some(profile) = state.factory_profiles.get(factory_kind) else {
         return Some(format!("factory profile not registered: {factory_kind}"));
     };
-    if !canonical_factory_profile_matches_spec(profile, spec) {
-        return Some(format!(
-            "factory profile mismatch for progression facility: {factory_kind}"
-        ));
+    if let Err(reason) = canonical_factory_profile_matches_spec(profile, spec) {
+        return Some(reason);
     }
     let Some(power_profile) = state.factory_construction_power_profiles.get(factory_kind) else {
         return Some(format!(
