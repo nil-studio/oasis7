@@ -1,6 +1,5 @@
-//! Inactive canonical field identity for the legacy LLM decision payload visitor.
-//! Preserves numeric positions and aliases; decoding and unknown-field policy
-//! remain in the original live visitor until a separate adapter is accepted.
+//! Canonical field names, numeric positions, legacy aliases, and lookup table
+//! shared with the manual `LlmDecisionPayload` Serde visitor.
 
 pub const FIELD_COUNT: usize = 101;
 pub const FIELD_NAMES: [&str; FIELD_COUNT] = [
