@@ -290,6 +290,7 @@ fn execute(config: CliConfig) -> Result<(), String> {
                 preview,
                 identity.as_ref(),
             )?;
+            let nonce = request.auth.as_ref().map(|proof| proof.nonce);
             let command = if preview {
                 PromptControlCommand::Preview { request }
             } else {
@@ -304,7 +305,7 @@ fn execute(config: CliConfig) -> Result<(), String> {
                 "waiting for prompt_control ack/error",
             )?;
             if let Some(identity) = &identity {
-                require_write_receipt(&responses, identity, &agent_id, &player_id, None)?;
+                require_write_receipt(&responses, identity, &agent_id, &player_id, nonce, None)?;
             }
             maybe_request_snapshot(&mut conn, with_snapshot, &mut responses, timeout)?;
             print_json(&command_output(&conn.hello_ack, &responses))?;
@@ -339,6 +340,7 @@ fn execute(config: CliConfig) -> Result<(), String> {
                 updated_by,
                 &identity,
             )?;
+            let nonce = request.auth.as_ref().map(|proof| proof.nonce);
             conn.send(&ViewerRequest::PromptControl {
                 command: Box::new(PromptControlCommand::Rollback { request }),
             })?;
@@ -352,6 +354,7 @@ fn execute(config: CliConfig) -> Result<(), String> {
                 &identity,
                 &agent_id,
                 &player_id,
+                nonce,
                 Some(to_version),
             )?;
             maybe_request_snapshot(&mut conn, with_snapshot, &mut responses, timeout)?;

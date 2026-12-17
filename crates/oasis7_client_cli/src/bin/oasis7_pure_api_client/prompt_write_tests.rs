@@ -73,6 +73,10 @@ fn prompt_writes_use_negotiated_receipts_and_refuse_unmatched_or_stale_authority
             "uncorrelated",
             Some("mismatched enhanced Prompt Control receipt"),
         ),
+        (
+            "wrong-nonce",
+            Some("mismatched enhanced Prompt Control receipt"),
+        ),
         ("unsupported", Some("did not negotiate")),
         ("restarted", Some("from another World or Prompt authority")),
         ("preview", None),
@@ -116,7 +120,7 @@ fn prompt_writes_use_negotiated_receipts_and_refuse_unmatched_or_stale_authority
             };
             let mut ack = PromptControlAck::default_legacy();
             ack.agent_id = AGENT.into();
-            match *command {
+            let nonce = match *command {
                 PromptControlCommand::Apply { request }
                 | PromptControlCommand::Preview { request } => {
                     let preview = mode == "preview";
@@ -160,6 +164,7 @@ fn prompt_writes_use_negotiated_receipts_and_refuse_unmatched_or_stale_authority
                             assert!(request.strong_auth_grant.is_none());
                         }
                     }
+                    request.auth.unwrap().nonce
                 }
                 PromptControlCommand::Rollback { request } => {
                     assert_eq!(mode, "rollback");
@@ -172,8 +177,9 @@ fn prompt_writes_use_negotiated_receipts_and_refuse_unmatched_or_stale_authority
                     assert_eq!(request.to_version, 4);
                     ack.operation = PromptControlOperation::Rollback;
                     ack.rolled_back_to_version = Some(4);
+                    request.auth.unwrap().nonce
                 }
-            }
+            };
             if mode != "preview" {
                 ack.request_id = Some(
                     if mode == "uncorrelated" {
@@ -190,8 +196,10 @@ fn prompt_writes_use_negotiated_receipts_and_refuse_unmatched_or_stale_authority
                 ack.player_id = Some(PLAYER.into());
                 ack.status = Some(PromptControlResultStatus::Applied);
             }
-            let response = ViewerResponse::PromptControlAck { ack };
-            writeln!(writer, "{}", serde_json::to_string(&response).unwrap()).unwrap();
+            let mut response =
+                serde_json::to_value(ViewerResponse::PromptControlAck { ack }).unwrap();
+            response["request_auth_nonce"] = json!(nonce ^ u64::from(mode == "wrong-nonce"));
+            writeln!(writer, "{response}").unwrap();
         });
 
         let private_key = "2a".repeat(32);

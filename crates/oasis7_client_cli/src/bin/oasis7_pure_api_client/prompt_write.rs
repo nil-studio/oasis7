@@ -75,6 +75,7 @@ fn read_json_file<T: serde::de::DeserializeOwned>(path: &str, label: &str) -> Re
 
 fn prompt_authority_epoch(hello: &Value) -> Result<&str, String> {
     if hello["type"] != "hello_ack"
+        || hello["version"].as_u64().unwrap_or_default() < u64::from(VIEWER_PROTOCOL_VERSION)
         || !hello["capabilities"]
             .as_array()
             .is_some_and(|capabilities| {
@@ -144,6 +145,7 @@ pub(super) fn require_write_receipt(
     identity: &PromptWriteIdentity,
     agent_id: &str,
     player_id: &str,
+    request_auth_nonce: Option<u64>,
     rollback_target: Option<u64>,
 ) -> Result<(), String> {
     let operation = if rollback_target.is_some() {
@@ -151,7 +153,11 @@ pub(super) fn require_write_receipt(
     } else {
         PromptControlOperation::Apply
     };
-    match responses.last().map(|reply| &reply.response) {
+    let reply = responses.last().filter(|reply| {
+        request_auth_nonce
+            .is_some_and(|nonce| reply.raw["request_auth_nonce"].as_u64() == Some(nonce))
+    });
+    match reply.map(|reply| &reply.response) {
         Some(ViewerResponse::PromptControlAck { ack })
             if ack.request_id.as_deref() == Some(identity.request_id.as_str())
                 && ack.authority_epoch.as_deref() == Some(identity.authority_epoch.as_str())
@@ -163,10 +169,9 @@ pub(super) fn require_write_receipt(
                 && ack.session_epoch == Some(identity.session_epoch)
                 && ack.binding_epoch == Some(identity.binding_epoch)
                 && ack.expected_version == Some(identity.expected_version)
-                && matches!(
-                    ack.status,
-                    Some(PromptControlResultStatus::Applied | PromptControlResultStatus::Accepted)
-                ) =>
+                && (ack.status == Some(PromptControlResultStatus::Applied)
+                    || (rollback_target.is_none()
+                        && ack.status == Some(PromptControlResultStatus::Accepted))) =>
         {
             Ok(())
         }
