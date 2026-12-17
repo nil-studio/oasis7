@@ -482,7 +482,8 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
     use oasis7_proto::memory_budget::MemoryBudget;
     use oasis7_wasm_abi::CanonicalCborWorkV1;
     use oasis7_world_service::consensus_action_payload::{
-        ConsensusActionPayloadEnvelope, convert_paid_catalog_runtime_intent_v1,
+        ConsensusActionPayloadBody, ConsensusActionPayloadEnvelope,
+        convert_paid_catalog_runtime_intent_v1,
     };
     let corpus: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../oasis7_client_api/tests/fixtures/legacy_scheduler_baseline.json"
@@ -515,7 +516,7 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
             version: 1,
             gameplay_submission_origin: None,
             auth: None,
-            body: oasis7_world_service::consensus_action_payload::ConsensusActionPayloadBody::WorldServiceIntent { request },
+            body: ConsensusActionPayloadBody::WorldServiceIntent { request },
         });
         actions.push(
             oasis7_node::NodeConsensusAction::from_payload(101 + index as u64, "transport", bytes)
@@ -560,15 +561,34 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
         // #8337 Node accepts direct signed originals only. The Host's
         // Runtime JSON route remains separately qualified below.
         use oasis7_node::{NodeConfig, NodeRole, NodeRuntime};
-        let node = NodeRuntime::new_with_memory_budget(
-            NodeConfig::new("host-proof", "world", NodeRole::Observer).unwrap(),
-            memory.clone(),
-        );
+        let config = NodeConfig::new("host-proof", "world", NodeRole::Observer).unwrap();
+        let node_limit = config.max_consensus_action_payload_bytes;
+        let node = NodeRuntime::new_with_memory_budget(config, memory.clone());
+        let mut over_limit = 0;
         for (wrapped, envelope) in raw.iter().zip(&direct) {
-            assert!(matches!(
-                node.pending_signed_agent_for_test("genesis", wrapped, &mut work, &mut || false),
-                Err("unsupported")
-            ));
+            // Independently measure the native root with the Host allowance.
+            // Nested JSON pays for both map trees. Some roots exceed the
+            // default Node ceiling before the route check can run.
+            let measured = oasis7_client_api::consensus_action_wire::decode_paid_native_catalog_v1(
+                wrapped,
+                &memory,
+                &mut work,
+                &mut || false,
+                maximum,
+            )
+            .unwrap();
+            let expected = if measured.reserved_bytes() > node_limit {
+                over_limit += 1;
+                "decode memory"
+            } else {
+                "unsupported"
+            };
+            drop(measured);
+            assert_eq!(
+                node.pending_signed_agent_for_test("genesis", wrapped, &mut work, &mut || false)
+                    .err(),
+                Some(expected)
+            );
             assert_eq!(memory.used(), baseline);
             let produced = encode_paid_canonical_consensus_payload_v1(
                 envelope,
@@ -596,6 +616,7 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
             drop(entry);
             assert_eq!(memory.used(), baseline);
         }
+        assert!(over_limit > 0 && over_limit < records.len());
         let routes =
             inspect_paid_committed_routes_v1(&raw, &memory, &mut work, &mut || false, maximum)
                 .unwrap();

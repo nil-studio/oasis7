@@ -351,6 +351,10 @@ impl super::NodeRuntime {
         let inserted = pending
             .admit_local_original(self, route, 1, raw, work, cancelled)
             .map_err(|error| match error {
+                LocalRefusal::SignedAgent(SignedAgentRefusal::Decode(
+                    super::DecodeError::Memory,
+                )) => "decode memory",
+                LocalRefusal::SignedAgent(SignedAgentRefusal::Decode(_)) => "decode",
                 LocalRefusal::SignedAgent(SignedAgentRefusal::Unsupported) => "unsupported",
                 LocalRefusal::SignedAgent(SignedAgentRefusal::Correlation) => "correlation",
                 LocalRefusal::SignedAgent(_) => "signed agent",
