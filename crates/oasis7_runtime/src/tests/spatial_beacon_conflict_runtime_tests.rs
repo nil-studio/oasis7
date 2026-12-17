@@ -73,8 +73,10 @@ fn seed_site_and_agents(
             site_id: site_id.to_string(),
             location_id: location_id.to_string(),
             chunk_coord: chunk,
+            fragment_id: None,
             material,
             is_micro_depot: site_id.contains("depot"),
+            manifest_version: 1,
         })
         .expect("bind site fragment environment");
 }
@@ -496,11 +498,11 @@ fn runtime_escrow_beacon_body_actions_enforce_lock_single_fill_cas_expiry_and_jo
     );
     assert_eq!(
         world.agent_resource_balance("maker", ResourceKind::Electricity),
-        Some(125)
+        Ok(125)
     );
     assert_eq!(
         world.agent_resource_balance("taker-a", ResourceKind::Electricity),
-        Some(75)
+        Ok(75)
     );
     assert_eq!(
         world
@@ -765,6 +767,22 @@ fn runtime_conflict_checkpoint_pool_enforces_starvation_tie_defender_holds_and_s
             Some("vendor-solo".to_string()),
         )
         .expect("insufficient physical delivery");
+    // Replaying the same receipt ID with an added electricity leg must fail closed without crediting unpaid supply.
+    assert!(
+        world
+            .deliver_physical_supply_to_conflict_checkpoint(
+                "war.starved",
+                "site-cp-1",
+                "rcpt-starved-1",
+                "a1",
+                &MaterialLedgerId::agent("a1"),
+                0,
+                2,
+                5,
+                Some("vendor-solo".to_string()),
+            )
+            .is_err()
+    );
     let win1 = world
         .advance_governed_conflict_checkpoint_window("war.starved")
         .expect("window 1");
@@ -796,7 +814,7 @@ fn runtime_conflict_checkpoint_pool_enforces_starvation_tie_defender_holds_and_s
     );
     assert_eq!(
         world.agent_resource_balance("vendor-solo", ResourceKind::Electricity),
-        Some(vendor_elec_before)
+        Ok(vendor_elec_before)
     );
     let inst_after = &world
         .state()
@@ -900,13 +918,32 @@ fn runtime_escrow_beacon_expiry_runs_under_module_driven_gameplay_ticks() {
         ModuleRegistry, ModuleRole, ModuleSandbox, ModuleSubscription, ModuleSubscriptionStage,
     };
 
-    struct NoopGameplaySandbox;
-    impl ModuleSandbox for NoopGameplaySandbox {
-        fn call(&mut self, _: &ModuleCallRequest) -> Result<ModuleOutput, ModuleCallFailure> {
+    struct CompetingWarGameplaySandbox;
+    impl ModuleSandbox for CompetingWarGameplaySandbox {
+        fn call(&mut self, req: &ModuleCallRequest) -> Result<ModuleOutput, ModuleCallFailure> {
+            let emits = if req.trace_id.starts_with("tick-") {
+                vec![oasis7_wasm_abi::ModuleEmit {
+                    kind: "gameplay.lifecycle.directives".into(),
+                    payload: serde_json::json!({
+                        "directives": [{
+                            "type": "war_conclude",
+                            "war_id": "war.m5.gov",
+                            "winner_alliance_id": "alliance.red",
+                            "loser_alliance_id": "alliance.blue",
+                            "aggressor_score": 999,
+                            "defender_score": 10,
+                            "summary": "legacy m5 score override attempt",
+                            "participant_outcomes": []
+                        }]
+                    }),
+                }]
+            } else {
+                Vec::new()
+            };
             Ok(ModuleOutput {
                 new_state: None,
                 effects: Vec::new(),
-                emits: Vec::new(),
+                emits,
                 tick_lifecycle: None,
                 output_bytes: 0,
             })
@@ -993,7 +1030,7 @@ fn runtime_escrow_beacon_expiry_runs_under_module_driven_gameplay_ticks() {
         .active
         .insert("m5.test.tick.noop".into(), "0.1.0".into());
 
-    let mut sandbox = NoopGameplaySandbox;
+    let mut sandbox = CompetingWarGameplaySandbox;
     let expires_at = world.state().time + 2;
     world.submit_action(encode_site_beacon_body_action(
         "maker-m5",
@@ -1019,4 +1056,73 @@ fn runtime_escrow_beacon_expiry_runs_under_module_driven_gameplay_ticks() {
         .step_with_modules(&mut sandbox)
         .expect("expire beacon under gameplay tick module");
     assert_eq!(world.ledger_material_balance(&depot, "hardware_part"), 6);
+
+    // Also verify a due governed war settles as DefenderHoldsStatusQuo even when an active M5 tick module emits WarConclude for the aggressor.
+    for id in ["r1", "r2", "b1", "b2"] {
+        world.submit_action(Action::RegisterAgent {
+            agent_id: id.into(),
+            pos: chunk_pos(0, 0),
+        });
+    }
+    world.step_with_modules(&mut sandbox).unwrap();
+    world.submit_action(Action::FormAlliance {
+        proposer_agent_id: "r1".into(),
+        alliance_id: "alliance.red".into(),
+        members: vec!["r2".into()],
+        charter: "red".into(),
+    });
+    world.submit_action(Action::FormAlliance {
+        proposer_agent_id: "b1".into(),
+        alliance_id: "alliance.blue".into(),
+        members: vec!["b2".into()],
+        charter: "blue".into(),
+    });
+    world.step_with_modules(&mut sandbox).unwrap();
+    world
+        .set_agent_resource_balance("r1", ResourceKind::Electricity, 100)
+        .unwrap();
+    world
+        .set_agent_resource_balance("r1", ResourceKind::Data, 100)
+        .unwrap();
+    world
+        .set_versioned_conflict_settlement_profile(
+            ConflictSettlementProfileV1::CheckpointLogisticsV1,
+        )
+        .unwrap();
+    world.submit_action(Action::DeclareWar {
+        initiator_agent_id: "r1".into(),
+        war_id: "war.m5.gov".into(),
+        aggressor_alliance_id: "alliance.red".into(),
+        defender_alliance_id: "alliance.blue".into(),
+        objective: "depot".into(),
+        intensity: 1,
+    });
+    world.step_with_modules(&mut sandbox).unwrap();
+    world
+        .open_governed_conflict_for_war(
+            "war.m5.gov",
+            "branch-m5",
+            1,
+            &["site-m5-depot".to_string()],
+            15,
+        )
+        .unwrap();
+    while world.state().wars["war.m5.gov"].active {
+        world.step_with_modules(&mut sandbox).unwrap();
+    }
+    assert_eq!(
+        world.state().wars["war.m5.gov"]
+            .winner_alliance_id
+            .as_deref(),
+        Some("alliance.blue")
+    );
+    assert_eq!(
+        world
+            .state()
+            .conflict_logistics_registry()
+            .unwrap()
+            .instances["war.m5.gov"]
+            .resolution,
+        Some(ConflictResolutionOutcomeV1::DefenderHoldsStatusQuo)
+    );
 }

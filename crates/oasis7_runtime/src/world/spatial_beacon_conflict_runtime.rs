@@ -372,6 +372,18 @@ impl World {
         self.state.active_conflict_settlement_profile()
     }
 
+    pub(in crate::world) fn is_governed_conflict_war(&self, war_id: &str) -> bool {
+        self.state.has_conflict_logistics_registry()
+            && self
+                .state
+                .active_conflict_settlement_profile()
+                .is_checkpoint_logistics_v1()
+            && self
+                .state
+                .conflict_logistics_registry()
+                .is_ok_and(|reg| reg.instances.contains_key(war_id))
+    }
+
     #[expect(
         clippy::too_many_arguments,
         reason = "Governed conflict registration binds war identity, branch, alliances, hold windows, and checkpoints atomically."
@@ -599,10 +611,29 @@ impl World {
             })
             .collect();
 
-        let digest = evidences[0].canonical_delivery_digest(checkpoint_site_id);
-        let already_consumed = instance
-            .consumed_delivery_digests
-            .contains(&pack_delivery_digest_words(&digest));
+        let leg_digests: Vec<[u8; 32]> = evidences
+            .iter()
+            .map(|e| e.canonical_delivery_digest(checkpoint_site_id))
+            .collect();
+        let consumed_flags: Vec<bool> = leg_digests
+            .iter()
+            .map(|d| {
+                instance
+                    .consumed_delivery_digests
+                    .contains(&pack_delivery_digest_words(d))
+            })
+            .collect();
+        let any_consumed = consumed_flags.iter().any(|&c| c);
+        let all_consumed = consumed_flags.iter().all(|&c| c);
+        if any_consumed && !all_consumed {
+            return Err(WorldError::ResourceBalanceInvalid {
+                reason: format!(
+                    "checkpoint delivery_receipt_id `{delivery_receipt_id}` conflict: partial leg set differs from consumed receipt"
+                ),
+            });
+        }
+        let digest = leg_digests[0];
+        let already_consumed = all_consumed;
 
         let mut candidate = self.state.clone();
         let mut debit_events = Vec::new();

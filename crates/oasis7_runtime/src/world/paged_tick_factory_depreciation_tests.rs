@@ -863,7 +863,9 @@ fn paid_batch_matches_hot_for_spatial_fragment_material_and_active_crisis_wear()
             location_id: "loc-sil".into(),
             chunk_coord: chunk_sil,
             material: FragmentMaterialKind::Silicate,
+            fragment_id: None,
             is_micro_depot: false,
+            manifest_version: 1,
         })
         .unwrap();
     world
@@ -873,7 +875,9 @@ fn paid_batch_matches_hot_for_spatial_fragment_material_and_active_crisis_wear()
             location_id: "loc-met".into(),
             chunk_coord: chunk_met,
             material: FragmentMaterialKind::Metal,
+            fragment_id: None,
             is_micro_depot: false,
+            manifest_version: 1,
         })
         .unwrap();
     let crisis = CrisisInstanceV2::new_checked(

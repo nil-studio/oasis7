@@ -21,6 +21,7 @@ pub(in crate::world) struct FactoryDepreciation<'a> {
 /// Return the original depreciation change for one borrowed factory, when it
 /// should emit an event. The caller owns deterministic enumeration, active-job
 /// accounting, allocation, and publication order.
+#[cfg(test)]
 pub(in crate::world) fn for_factory(
     factory: &FactoryState,
     now: WorldTime,
@@ -48,6 +49,7 @@ pub(in crate::world) fn for_factory_in_state<'a>(
 /// Evaluate the same reducer against the explicit latest durability scalar.
 /// The ordinary Hot wrapper above supplies the original Factory field; paid
 /// field-family consumers may supply their borrowed overlay value.
+#[cfg(test)]
 pub(in crate::world) fn for_factory_with_durability(
     factory: &FactoryState,
     current_durability_ppm: i64,

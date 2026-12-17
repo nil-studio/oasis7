@@ -1132,11 +1132,16 @@ fn kernel_location_fragment_material_yield_and_radiation_decay_table_differentia
 
     assert_eq!(silicate.ambient_decay_multiplier_m, 1);
     assert!(metal.ambient_decay_multiplier_m > 1);
-    assert!(metal.iron_ore_yield_bps > silicate.iron_ore_yield_bps);
-    assert!(metal.copper_ore_yield_bps > silicate.copper_ore_yield_bps);
-    assert!(carbon.carbon_fuel_yield_bps > ice.carbon_fuel_yield_bps);
-    assert!(ice.carbon_fuel_yield_bps > metal.carbon_fuel_yield_bps);
-    assert!(composite.resin_precursor_yield_bps > silicate.resin_precursor_yield_bps);
+    assert!(metal.ore_yield_bps_by_kind["iron_ore"] > silicate.ore_yield_bps_by_kind["iron_ore"]);
+    assert!(
+        metal.ore_yield_bps_by_kind["copper_ore"] > silicate.ore_yield_bps_by_kind["copper_ore"]
+    );
+    assert!(carbon.ore_yield_bps_by_kind["carbon_fuel"] > ice.ore_yield_bps_by_kind["carbon_fuel"]);
+    assert!(ice.ore_yield_bps_by_kind["carbon_fuel"] > metal.ore_yield_bps_by_kind["carbon_fuel"]);
+    assert!(
+        composite.ore_yield_bps_by_kind["resin_precursor"]
+            > silicate.ore_yield_bps_by_kind["resin_precursor"]
+    );
     assert_eq!(
         kernel.location_periodic_ambient_decay_ppm("frag-silicate"),
         Some(1_000)

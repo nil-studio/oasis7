@@ -118,14 +118,14 @@ impl World {
         }
 
         let mut emitted = Vec::new();
+        self.process_spatial_beacon_tick_lifecycle(&mut emitted)?;
+        let _ = self.try_conclude_due_governed_conflict_wars(&mut emitted)?;
         for module_emit in self.collect_gameplay_tick_emits(journal_start_event_id) {
             let directives = self.parse_gameplay_directives(&module_emit)?;
             for directive in directives {
                 self.apply_gameplay_directive(directive, &mut emitted)?;
             }
         }
-        self.process_spatial_beacon_tick_lifecycle(&mut emitted)?;
-        let _ = self.try_conclude_due_governed_conflict_wars(&mut emitted)?;
 
         Ok(emitted)
     }
@@ -245,27 +245,32 @@ impl World {
                 defender_score,
                 summary,
                 participant_outcomes,
-            } => Some(DomainEvent::WarConcluded {
-                loser_alliance_id: loser_alliance_id.unwrap_or_else(|| {
-                    self.state
-                        .wars
-                        .get(war_id.as_str())
-                        .map(|war| {
-                            if war.aggressor_alliance_id == winner_alliance_id {
-                                war.defender_alliance_id.clone()
-                            } else {
-                                war.aggressor_alliance_id.clone()
-                            }
-                        })
-                        .unwrap_or_default()
-                }),
-                war_id,
-                winner_alliance_id,
-                aggressor_score,
-                defender_score,
-                summary,
-                participant_outcomes,
-            }),
+            } => {
+                if self.is_governed_conflict_war(&war_id) {
+                    return None;
+                }
+                Some(DomainEvent::WarConcluded {
+                    loser_alliance_id: loser_alliance_id.unwrap_or_else(|| {
+                        self.state
+                            .wars
+                            .get(war_id.as_str())
+                            .map(|war| {
+                                if war.aggressor_alliance_id == winner_alliance_id {
+                                    war.defender_alliance_id.clone()
+                                } else {
+                                    war.aggressor_alliance_id.clone()
+                                }
+                            })
+                            .unwrap_or_default()
+                    }),
+                    war_id,
+                    winner_alliance_id,
+                    aggressor_score,
+                    defender_score,
+                    summary,
+                    participant_outcomes,
+                })
+            }
             GameplayLifecycleDirective::MetaGrant {
                 operator_agent_id,
                 target_agent_id,
