@@ -7,7 +7,6 @@
 //! 4. Versioned `ConflictCheckpointSupplyPool` (`<= 4 KiB` / `<= 128 KiB`) physical
 //!    sustainment, `DefenderHoldsStatusQuo`, and non-participant isolation (`§5.9`).
 // dark: #9840
-
 pub use oasis7_agent_api::conflict_logistics::*;
 pub use oasis7_agent_api::spatial_beacon::*;
 use oasis7_agent_api::world_action::ResourceKind;
@@ -57,7 +56,6 @@ impl CompatMountedSlotView {
             None => self.status.as_str() == Some("active") || self.status.is_null(),
         }
     }
-
     fn matches_observer_sensor(&self, state: &WorldState, observer_agent_id: &str) -> bool {
         if self.kind != "sensor_pack" || !self.is_active() {
             return false;
@@ -171,21 +169,18 @@ impl WorldState {
         };
         SpatialBeaconRegistryV1::decode_bytes(bytes).map_err(invalid_state)
     }
-
     pub fn store_spatial_beacon_registry(&mut self, registry: &SpatialBeaconRegistryV1) -> Vec<u8> {
         let encoded = registry.encode_bytes();
         self.module_states
             .insert(M4_SPATIAL_BEACON_STATE_KEY.to_string(), encoded.clone());
         encoded
     }
-
     pub fn conflict_logistics_registry(&self) -> Result<ConflictLogisticsRegistryV1, WorldError> {
         let Some(bytes) = self.module_states.get(CONFLICT_LOGISTICS_STATE_KEY) else {
             return Ok(ConflictLogisticsRegistryV1::default());
         };
         ConflictLogisticsRegistryV1::decode_bytes(bytes).map_err(invalid_state)
     }
-
     pub fn store_conflict_logistics_registry(
         &mut self,
         registry: &ConflictLogisticsRegistryV1,
@@ -195,7 +190,6 @@ impl WorldState {
             .insert(CONFLICT_LOGISTICS_STATE_KEY.to_string(), encoded.clone());
         encoded
     }
-
     pub fn bind_site_fragment_environment(
         &mut self,
         binding: SiteFragmentEnvironmentBindingV1,
@@ -211,7 +205,6 @@ impl WorldState {
             .insert(binding.site_id.clone(), binding);
         Ok(self.store_spatial_beacon_registry(&registry))
     }
-
     pub fn site_fragment_industrial_profile(
         &self,
         site_id: &str,
@@ -223,7 +216,6 @@ impl WorldState {
             .unwrap_or(FragmentMaterialKind::Silicate);
         fragment_material_industrial_profile(material)
     }
-
     pub fn site_ore_yield_bps(&self, site_id: &str, kind_or_recipe: &str) -> u32 {
         let material = self
             .spatial_beacon_registry()
@@ -232,7 +224,6 @@ impl WorldState {
             .unwrap_or(FragmentMaterialKind::Silicate);
         ore_yield_bps_for_fragment_material(material, kind_or_recipe)
     }
-
     pub fn site_periodic_ambient_decay_ppm(&self, site_id: &str, now: WorldTime) -> i64 {
         let (material, site_chunk) = self
             .spatial_beacon_registry()
@@ -254,7 +245,6 @@ impl WorldState {
             / 10_000)
             .clamp(base_ppm as i128, 1_000_000) as i64
     }
-
     pub fn register_mounted_sensor_pack(
         &mut self,
         slot_id: impl Into<String>,
@@ -282,7 +272,6 @@ impl WorldState {
         );
         Ok(self.store_spatial_beacon_registry(&registry))
     }
-
     pub fn observer_has_active_mounted_sensor_pack(&self, observer_agent_id: &str) -> bool {
         if let Ok(reg) = self.spatial_beacon_registry()
             && reg
@@ -305,7 +294,6 @@ impl WorldState {
         }
         false
     }
-
     pub fn register_spatial_crisis_v2(
         &mut self,
         mut crisis: CrisisInstanceV2,
@@ -338,7 +326,6 @@ impl WorldState {
             .insert(crisis.crisis_id.clone(), crisis);
         Ok(self.store_spatial_beacon_registry(&registry))
     }
-
     pub fn advance_spatial_crises_to_tick(
         &mut self,
         now: WorldTime,
@@ -349,7 +336,6 @@ impl WorldState {
         }
         Ok(self.store_spatial_beacon_registry(&registry))
     }
-
     pub fn resolve_spatial_crisis_v2(
         &mut self,
         crisis_id: &str,
@@ -367,7 +353,6 @@ impl WorldState {
         crisis.resolved_at_tick = Some(now);
         Ok(self.store_spatial_beacon_registry(&registry))
     }
-
     fn observer_chunks_and_locations(
         &self,
         observer_agent_id: &str,
@@ -376,7 +361,6 @@ impl WorldState {
         let mut chunks = Vec::new();
         let mut locations = Vec::new();
         let mut sites = Vec::new();
-
         if let Some(auth) = self
             .agent_location_authorities
             .get(observer_agent_id)
@@ -410,7 +394,6 @@ impl WorldState {
         }
         (chunks, locations, sites)
     }
-
     fn anchor_within_base_observation_radius(
         &self,
         anchor: &SpatialCrisisAnchor,
@@ -438,7 +421,6 @@ impl WorldState {
             }
         }
     }
-
     pub fn project_visible_spatial_crises_for_agent(
         &self,
         observer_agent_id: &str,
@@ -451,7 +433,6 @@ impl WorldState {
         let has_sensor_pack = self.observer_has_active_mounted_sensor_pack(observer_agent_id);
         let (observer_chunks, observer_locations, observer_sites) =
             self.observer_chunks_and_locations(observer_agent_id, &registry);
-
         let mut spare_hardware_parts = ledger_material_balance(
             self,
             &MaterialLedgerId::agent(observer_agent_id),
@@ -469,7 +450,6 @@ impl WorldState {
             .get(observer_agent_id)
             .map(|cell| cell.state.resources.get(ResourceKind::Electricity))
             .unwrap_or(0);
-
         let mut out = Vec::new();
         for crisis in registry.spatial_crises_v2.values() {
             let phase = crisis.phase_at_tick(now);
@@ -492,7 +472,6 @@ impl WorldState {
             } else {
                 continue;
             };
-
             let duration = crisis
                 .active_until_tick
                 .saturating_sub(crisis.active_from_tick);
@@ -507,7 +486,6 @@ impl WorldState {
             } else {
                 "preserve_safety_electricity_margin_or_reroute".to_string()
             };
-
             out.push(SpatialCrisisForecastProjectionV1 {
                 crisis_id: crisis.crisis_id.clone(),
                 kind: crisis.kind.clone(),
@@ -534,7 +512,6 @@ impl WorldState {
         }
         out
     }
-
     fn active_chunk_wear_multiplier_bps(&self, chunk: ChunkCoord, now: WorldTime) -> u32 {
         let Ok(registry) = self.spatial_beacon_registry() else {
             return 10_000;
@@ -548,7 +525,6 @@ impl WorldState {
         }
         max_bps
     }
-
     pub fn effective_transit_loss_bps_with_spatial_crises(
         &self,
         base_loss_bps: i64,
@@ -589,7 +565,6 @@ impl WorldState {
         let surcharge = (distance_km as i128).saturating_mul(surcharge_per_km as i128);
         scaled.saturating_add(surcharge).clamp(0, 10_000) as i64
     }
-
     pub fn effective_power_output_with_spatial_crises(
         &self,
         site_id: &str,

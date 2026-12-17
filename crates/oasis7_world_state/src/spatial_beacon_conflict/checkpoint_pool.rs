@@ -3,7 +3,6 @@
 //! anti-dominance resolution, non-participant contractor isolation, and read-only
 //! `war_declaration_quote` logistics runway projection (`§5.9`, `DES-WAR-POLITICS-003`).
 // dark: #9840
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use oasis7_agent_api::conflict_logistics::*;
@@ -37,13 +36,11 @@ impl WorldState {
         registry.active_profile = profile;
         Ok(self.store_conflict_logistics_registry(&registry))
     }
-
     pub fn active_conflict_settlement_profile(&self) -> ConflictSettlementProfileV1 {
         self.conflict_logistics_registry()
             .map(|reg| reg.active_profile)
             .unwrap_or(ConflictSettlementProfileV1::LegacyCoreDefer)
     }
-
     #[expect(
         clippy::too_many_arguments,
         reason = "Governed conflict admission validates participants, checkpoints, hold windows, and byte budgets atomically."
@@ -101,7 +98,6 @@ impl WorldState {
                 "governed conflict `{conflict_id}` already exists"
             )));
         }
-
         let mut checkpoints = BTreeMap::new();
         for cp_id in checkpoint_ids {
             if cp_id.trim().is_empty() {
@@ -116,7 +112,6 @@ impl WorldState {
                 ),
             );
         }
-
         let instance = GovernedConflictInstanceV1 {
             conflict_id: conflict_id.to_string(),
             world_branch_id: world_branch_id.to_string(),
@@ -134,14 +129,12 @@ impl WorldState {
             tenure_transferred: false,
         };
         instance.validate_byte_budgets().map_err(invalid_state)?;
-
         registry
             .instances
             .insert(conflict_id.to_string(), instance.clone());
         let encoded = self.store_conflict_logistics_registry(&registry);
         Ok((instance, encoded))
     }
-
     pub fn ingest_checkpoint_supply_delivery(
         &mut self,
         conflict_id: &str,
@@ -182,20 +175,17 @@ impl WorldState {
                 evidence.delivering_participant_id
             )));
         }
-
-        // Strict non-participant contractor isolation check (§5.9.3):
-        // Upstream commercial/beacon suppliers remain 100% outside Participation/Exposure/Loot.
         let participants_snapshot = instance.enrolled_participants.clone();
         let exposed_snapshot = instance.exposed_asset_owners.clone();
         let loot_snapshot = instance.loot_entitlement_targets.clone();
-
         let digest = evidence.canonical_delivery_digest(checkpoint_id);
         let Some(pool) = instance.checkpoints.get_mut(checkpoint_id) else {
             return Err(invalid_state(format!(
                 "checkpoint `{checkpoint_id}` not registered in conflict `{conflict_id}`"
             )));
         };
-        if instance.consumed_delivery_digests.contains(&digest) {
+        let packed_digest = pack_delivery_digest_words(&digest);
+        if instance.consumed_delivery_digests.contains(&packed_digest) {
             let root = pool.last_consumed_delivery_root;
             let bytes = registry.encode_bytes();
             return Ok((
@@ -205,7 +195,6 @@ impl WorldState {
                 bytes,
             ));
         }
-
         let units = evaluate_physical_checkpoint_supply_units(checkpoint_id, &evidence.payload);
         if units == 0 {
             let bytes = registry.encode_bytes();
@@ -214,7 +203,6 @@ impl WorldState {
                 bytes,
             ));
         }
-
         match evidence.side {
             ConflictSideV1::Attacker => {
                 pool.attacker_delivered_units = pool.attacker_delivered_units.saturating_add(units);
@@ -229,9 +217,7 @@ impl WorldState {
         let new_root = pool.last_consumed_delivery_root;
         let atk_units = pool.attacker_delivered_units;
         let def_units = pool.defender_delivered_units;
-
-        instance.consumed_delivery_digests.insert(digest);
-
+        instance.consumed_delivery_digests.insert(packed_digest);
         debug_assert_eq!(instance.enrolled_participants, participants_snapshot);
         debug_assert_eq!(instance.exposed_asset_owners, exposed_snapshot);
         debug_assert_eq!(instance.loot_entitlement_targets, loot_snapshot);
@@ -243,7 +229,6 @@ impl WorldState {
                 "non-participant contractor isolation invariant violated",
             ));
         }
-
         instance.validate_byte_budgets().map_err(invalid_state)?;
         registry.instances.insert(conflict_id.to_string(), instance);
         let encoded = self.store_conflict_logistics_registry(&registry);
@@ -257,7 +242,6 @@ impl WorldState {
             encoded,
         ))
     }
-
     pub fn record_checkpoint_control_window(
         &mut self,
         conflict_id: &str,
@@ -278,7 +262,6 @@ impl WorldState {
                 "governed conflict `{conflict_id}` is already concluded"
             )));
         }
-
         let mut outcomes = BTreeMap::new();
         for (cp_id, pool) in &mut instance.checkpoints {
             let defender_effective = pool
@@ -300,13 +283,11 @@ impl WorldState {
             pool.defender_delivered_units = 0;
             outcomes.insert(cp_id.clone(), status);
         }
-
         instance.validate_byte_budgets().map_err(invalid_state)?;
         registry.instances.insert(conflict_id.to_string(), instance);
         let encoded = self.store_conflict_logistics_registry(&registry);
         Ok((outcomes, encoded))
     }
-
     pub fn conclude_governed_conflict_instance(
         &mut self,
         conflict_id: &str,
@@ -326,7 +307,6 @@ impl WorldState {
             let bytes = registry.encode_bytes();
             return Ok((existing, bytes));
         }
-
         let attacker_held_all = !instance.checkpoints.is_empty()
             && instance
                 .checkpoints
@@ -341,13 +321,11 @@ impl WorldState {
         instance.resolution = Some(outcome);
         instance.tenure_transferred =
             matches!(outcome, ConflictResolutionOutcomeV1::AttackerWinsControl);
-
         instance.validate_byte_budgets().map_err(invalid_state)?;
         registry.instances.insert(conflict_id.to_string(), instance);
         let encoded = self.store_conflict_logistics_registry(&registry);
         Ok((outcome, encoded))
     }
-
     pub fn project_conflict_logistics_quote_extension(
         &self,
         aggressor_alliance_id: &str,
@@ -361,10 +339,8 @@ impl WorldState {
         }
         let aggressor = self.alliances.get(aggressor_alliance_id)?;
         let defender = self.alliances.get(defender_alliance_id)?;
-
         let required_upkeep = required_offensive_upkeep_for_intensity(declared_intensity).max(1);
         let defender_hold_threshold = DEFAULT_DEFENDER_HOLD_THRESHOLD_UNITS;
-
         let alliance_physical_supply_pool = |members: &[String]| -> u64 {
             let mut total_units = 0u64;
             let mut counted_sites = BTreeSet::new();
@@ -383,7 +359,6 @@ impl WorldState {
                     .saturating_add(alloy.saturating_mul(SUPPLY_WEIGHT_ALLOY_PLATE_UNITS))
                     .saturating_add(parts.saturating_mul(SUPPLY_WEIGHT_HARDWARE_PART_UNITS))
                     .saturating_add(elec.saturating_mul(SUPPLY_WEIGHT_SETTLED_ELECTRICITY_UNITS));
-
                 for (site_id, auth) in &self.factory_site_authorities {
                     if auth.active
                         && auth.owner_agent_id == *member_id
@@ -404,9 +379,6 @@ impl WorldState {
             }
             total_units
         };
-
-        // Compute route loss sensitivity across available logistics routes owned/used by aggressor
-        // including any active spatial crisis route-loss modifiers at `now`.
         let mut max_route_loss_bps = 500u32;
         for (route_id, route) in &self.logistics_routes {
             if !route.available {
@@ -422,7 +394,6 @@ impl WorldState {
             );
             max_route_loss_bps = max_route_loss_bps.max(eff_bps.clamp(0, 10_000) as u32);
         }
-
         let raw_attacker_units = alliance_physical_supply_pool(&aggressor.members);
         let net_delivery_keep_bps =
             10_000u64.saturating_sub(u64::from(max_route_loss_bps.min(9_500)));
@@ -431,11 +402,9 @@ impl WorldState {
         let attacker_window_need = required_upkeep.max(defender_hold_threshold.saturating_add(1));
         let estimated_supply_runway_windows =
             (effective_attacker_deliverable / attacker_window_need).min(u32::MAX as u64) as u32;
-
         let defender_units = alliance_physical_supply_pool(&defender.members);
         let defender_estimated_supply_runway_windows =
             (defender_units / defender_hold_threshold.max(1)).min(u32::MAX as u64) as u32;
-
         Some(ConflictLogisticsQuoteExtensionV1 {
             profile,
             estimated_supply_runway_windows,

@@ -6,10 +6,9 @@
 //!
 //! Default world/runtime profile remains `LegacyCoreDefer` (`War=Defer` unchanged).
 // dark: #9840
-
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 pub const CONFLICT_LOGISTICS_STATE_KEY: &str = "runtime.conflict_checkpoint_pool.v1";
 
@@ -17,13 +16,13 @@ pub const MAX_CONFLICT_PARTICIPANTS_PER_INSTANCE: usize = 16;
 pub const MAX_CONFLICT_EXPOSED_ASSETS_PER_INSTANCE: usize = 64;
 pub const MAX_CONFLICT_PARALLEL_LOTS_PER_INSTANCE: usize = 32;
 pub const MAX_CONFLICT_CHECKPOINTS_PER_INSTANCE: usize = 16;
+pub const MAX_CHECKPOINT_ID_BYTES: usize = 64;
 
 pub const MAX_CHECKPOINT_POOL_SLOT_BYTES: usize = 256;
 pub const MAX_CHECKPOINT_POOL_TOTAL_BYTES: usize = 4 * 1024;
 pub const MAX_GOVERNED_CONFLICT_INSTANCE_BYTES: usize = 128 * 1024;
 
 pub const OFFENSIVE_UPKEEP_UNITS_PER_INTENSITY: u64 = 12;
-
 pub const DEFAULT_DEFENDER_HOLD_THRESHOLD_UNITS: u64 = 15;
 
 pub const SUPPLY_WEIGHT_ALLOY_PLATE_UNITS: u64 = 4;
@@ -181,7 +180,27 @@ pub fn evaluate_physical_checkpoint_supply_units(
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+fn pack_root_words(root: &[u8; 32]) -> [u64; 4] {
+    let mut words = [0u64; 4];
+    for (idx, chunk) in root.chunks_exact(8).enumerate() {
+        let mut arr = [0u8; 8];
+        arr.copy_from_slice(chunk);
+        words[idx] = u64::from_le_bytes(arr);
+    }
+    words
+}
+
+fn unpack_root_words(words: [u64; 4]) -> [u8; 32] {
+    let mut root = [0u8; 32];
+    for (idx, word) in words.into_iter().enumerate() {
+        root[idx * 8..(idx + 1) * 8].copy_from_slice(&word.to_le_bytes());
+    }
+    root
+}
+
+type CompactCheckpointPoolTuple = (String, u32, u64, u64, u64, u64, u32, [u64; 4], u32);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConflictCheckpointSupplyPool {
     pub checkpoint_id: String,
     pub window_index: u32,
@@ -192,6 +211,50 @@ pub struct ConflictCheckpointSupplyPool {
     pub consecutive_attacker_windows: u32,
     pub last_consumed_delivery_root: [u8; 32],
     pub consumed_delivery_count: u32,
+}
+
+impl Serialize for ConflictCheckpointSupplyPool {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let compact: CompactCheckpointPoolTuple = (
+            self.checkpoint_id.clone(),
+            self.window_index,
+            self.attacker_delivered_units,
+            self.defender_delivered_units,
+            self.required_offensive_upkeep,
+            self.defender_hold_threshold,
+            self.consecutive_attacker_windows,
+            pack_root_words(&self.last_consumed_delivery_root),
+            self.consumed_delivery_count,
+        );
+        compact.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for ConflictCheckpointSupplyPool {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let (
+            checkpoint_id,
+            window_index,
+            attacker_delivered_units,
+            defender_delivered_units,
+            required_offensive_upkeep,
+            defender_hold_threshold,
+            consecutive_attacker_windows,
+            root_words,
+            consumed_delivery_count,
+        ) = CompactCheckpointPoolTuple::deserialize(deserializer)?;
+        Ok(Self {
+            checkpoint_id,
+            window_index,
+            attacker_delivered_units,
+            defender_delivered_units,
+            required_offensive_upkeep,
+            defender_hold_threshold,
+            consecutive_attacker_windows,
+            last_consumed_delivery_root: unpack_root_words(root_words),
+            consumed_delivery_count,
+        })
+    }
 }
 
 impl ConflictCheckpointSupplyPool {
@@ -212,7 +275,6 @@ impl ConflictCheckpointSupplyPool {
             consumed_delivery_count: 0,
         }
     }
-
     pub fn encoded_cbor_len(&self) -> usize {
         serde_cbor::to_vec(self)
             .expect("serializable ConflictCheckpointSupplyPool")
@@ -253,10 +315,14 @@ pub struct GovernedConflictInstanceV1 {
     #[serde(default)]
     pub checkpoints: BTreeMap<String, ConflictCheckpointSupplyPool>,
     #[serde(default)]
-    pub consumed_delivery_digests: BTreeSet<[u8; 32]>,
+    pub consumed_delivery_digests: BTreeSet<[u64; 4]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolution: Option<ConflictResolutionOutcomeV1>,
     pub tenure_transferred: bool,
+}
+
+pub fn pack_delivery_digest_words(digest: &[u8; 32]) -> [u64; 4] {
+    pack_root_words(digest)
 }
 
 impl GovernedConflictInstanceV1 {
@@ -280,6 +346,13 @@ impl GovernedConflictInstanceV1 {
             ));
         }
         for (id, pool) in &self.checkpoints {
+            if id.len() > MAX_CHECKPOINT_ID_BYTES
+                || pool.checkpoint_id.len() > MAX_CHECKPOINT_ID_BYTES
+            {
+                return Err(format!(
+                    "checkpoint_id `{id}` exceeds {MAX_CHECKPOINT_ID_BYTES}-byte ceiling"
+                ));
+            }
             let slot_bytes = pool.encoded_cbor_len();
             if slot_bytes > MAX_CHECKPOINT_POOL_SLOT_BYTES {
                 return Err(format!(
@@ -305,7 +378,6 @@ impl GovernedConflictInstanceV1 {
         }
         Ok((pool_map_bytes, instance_bytes))
     }
-
     pub fn is_isolated_non_participant(&self, subject_agent_id: &str) -> bool {
         !self.enrolled_participants.contains(subject_agent_id)
             && !self.exposed_asset_owners.contains(subject_agent_id)
@@ -336,7 +408,6 @@ impl ConflictLogisticsRegistryV1 {
     pub fn encode_bytes(&self) -> Vec<u8> {
         serde_cbor::to_vec(self).expect("serializable ConflictLogisticsRegistryV1")
     }
-
     pub fn decode_bytes(bytes: &[u8]) -> Result<Self, String> {
         if bytes.is_empty() {
             return Ok(Self::default());

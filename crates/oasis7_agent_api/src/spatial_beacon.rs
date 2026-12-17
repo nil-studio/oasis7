@@ -3,7 +3,6 @@
 //! and bounded site/`micro_depot` `EscrowBeaconSlot` single-fill CAS contracts
 //! (`§6.11` `#m4-spatial-hazard-and-escrow-beacon`, `§7.9.4`).
 // dark: #9840
-
 use std::collections::BTreeMap;
 
 use oasis7_domain_types::ledger::MaterialLedgerId;
@@ -54,7 +53,6 @@ impl FragmentMaterialKind {
         Self::Carbon,
         Self::Composite,
     ];
-
     pub const fn slug(self) -> &'static str {
         match self {
             Self::Silicate => "silicate",
@@ -64,7 +62,6 @@ impl FragmentMaterialKind {
             Self::Composite => "composite",
         }
     }
-
     pub fn from_slug(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
             "silicate" => Some(Self::Silicate),
@@ -75,7 +72,6 @@ impl FragmentMaterialKind {
             _ => None,
         }
     }
-
     pub const fn default_sampling_weight_pct(self) -> u32 {
         match self {
             Self::Silicate => 52,
@@ -85,7 +81,6 @@ impl FragmentMaterialKind {
             Self::Composite => 4,
         }
     }
-
     pub const fn ambient_decay_multiplier_m(self) -> u32 {
         match self {
             Self::Silicate => 1,
@@ -95,7 +90,6 @@ impl FragmentMaterialKind {
             Self::Composite => 2,
         }
     }
-
     pub const fn periodic_ambient_decay_ppm(self) -> i64 {
         BASE_PERIODIC_DECAY_PPM_UNIT.saturating_mul(self.ambient_decay_multiplier_m() as i64)
     }
@@ -132,46 +126,36 @@ pub fn ore_yield_bps_for_fragment_material(
 ) -> u32 {
     let key = canonical_extraction_yield_key(kind_or_recipe);
     match (material, key) {
-        // Metal: highest iron & copper ore yield, elevated radiation wear M = 3
         (FragmentMaterialKind::Metal, "iron_ore") => 15_000,
         (FragmentMaterialKind::Metal, "copper_ore") => 14_000,
         (FragmentMaterialKind::Metal, "silicate_ore") => 6_000,
         (FragmentMaterialKind::Metal, "carbon_fuel") => 4_000,
         (FragmentMaterialKind::Metal, "water_ice_fuel") => 2_500,
         (FragmentMaterialKind::Metal, "resin_precursor") => 3_000,
-
-        // Silicate: lowest wear M = 1, silicate-rich but low-grade metal/fuel veins
         (FragmentMaterialKind::Silicate, "iron_ore") => 7_000,
         (FragmentMaterialKind::Silicate, "copper_ore") => 6_500,
         (FragmentMaterialKind::Silicate, "silicate_ore") => 12_500,
         (FragmentMaterialKind::Silicate, "carbon_fuel") => 4_000,
         (FragmentMaterialKind::Silicate, "water_ice_fuel") => 4_500,
         (FragmentMaterialKind::Silicate, "resin_precursor") => 3_500,
-
-        // Ice: volatile fuel & coolant precursor rich, low wear M = 1
         (FragmentMaterialKind::Ice, "iron_ore") => 4_500,
         (FragmentMaterialKind::Ice, "copper_ore") => 4_000,
         (FragmentMaterialKind::Ice, "silicate_ore") => 5_500,
         (FragmentMaterialKind::Ice, "carbon_fuel") => 12_500,
         (FragmentMaterialKind::Ice, "water_ice_fuel") => 15_000,
         (FragmentMaterialKind::Ice, "resin_precursor") => 9_500,
-
-        // Carbon: highest carbon fuel & resin precursor yield, moderate wear M = 2
         (FragmentMaterialKind::Carbon, "iron_ore") => 5_500,
         (FragmentMaterialKind::Carbon, "copper_ore") => 5_500,
         (FragmentMaterialKind::Carbon, "silicate_ore") => 6_000,
         (FragmentMaterialKind::Carbon, "carbon_fuel") => 15_000,
         (FragmentMaterialKind::Carbon, "water_ice_fuel") => 10_500,
         (FragmentMaterialKind::Carbon, "resin_precursor") => 14_500,
-
-        // Composite: balanced multi-precursor & medium-high metal/resin yields, M = 2
         (FragmentMaterialKind::Composite, "iron_ore") => 11_500,
         (FragmentMaterialKind::Composite, "copper_ore") => 11_000,
         (FragmentMaterialKind::Composite, "silicate_ore") => 10_000,
         (FragmentMaterialKind::Composite, "carbon_fuel") => 11_000,
         (FragmentMaterialKind::Composite, "water_ice_fuel") => 9_000,
         (FragmentMaterialKind::Composite, "resin_precursor") => 12_000,
-
         (_, _) => 10_000,
     }
 }
@@ -360,7 +344,6 @@ impl CrisisInstanceV2 {
         instance.status = instance.phase_at_tick(current_tick);
         Ok(instance)
     }
-
     pub const fn phase_at_tick(&self, now: u64) -> SpatialCrisisStatusV2 {
         if matches!(self.status, SpatialCrisisStatusV2::Resolved) {
             return SpatialCrisisStatusV2::Resolved;
@@ -375,7 +358,6 @@ impl CrisisInstanceV2 {
             SpatialCrisisStatusV2::Expired
         }
     }
-
     pub const fn effective_modifier_at_tick(&self, now: u64) -> CrisisRuleModifier {
         match self.phase_at_tick(now) {
             SpatialCrisisStatusV2::Active => self.modifier,
@@ -385,7 +367,6 @@ impl CrisisInstanceV2 {
             | SpatialCrisisStatusV2::Expired => CrisisRuleModifier::identity(),
         }
     }
-
     pub const fn remaining_lead_ticks(&self, now: u64) -> u64 {
         match self.phase_at_tick(now) {
             SpatialCrisisStatusV2::PendingForecast | SpatialCrisisStatusV2::Forecast => {
@@ -485,11 +466,9 @@ impl EscrowBeaconSlot {
     pub const fn is_active(&self) -> bool {
         matches!(self.status, EscrowBeaconStatus::Active) && self.remaining_qty > 0
     }
-
     pub fn material_custody_ledger(&self) -> MaterialLedgerId {
         escrow_beacon_material_custody_ledger(&self.site_id, &self.beacon_id)
     }
-
     pub fn oc_custody_account_id(&self) -> String {
         escrow_beacon_oc_custody_account(&self.site_id, &self.beacon_id)
     }
@@ -676,7 +655,6 @@ impl SpatialBeaconRegistryV1 {
     pub fn encode_bytes(&self) -> Vec<u8> {
         serde_json::to_vec(self).expect("serializable SpatialBeaconRegistryV1")
     }
-
     pub fn decode_bytes(bytes: &[u8]) -> Result<Self, String> {
         if bytes.is_empty() {
             return Ok(Self::default());

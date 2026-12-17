@@ -168,18 +168,15 @@ fn fragment_material_yield_and_radiation_decay_table_is_deterministic_across_fiv
         .map(FragmentMaterialKind::default_sampling_weight_pct)
         .sum();
     assert_eq!(total_weight, 100);
-
     let metal = fragment_material_industrial_profile(FragmentMaterialKind::Metal);
     let silicate = fragment_material_industrial_profile(FragmentMaterialKind::Silicate);
     let ice = fragment_material_industrial_profile(FragmentMaterialKind::Ice);
     let carbon = fragment_material_industrial_profile(FragmentMaterialKind::Carbon);
     let composite = fragment_material_industrial_profile(FragmentMaterialKind::Composite);
-
     assert!(metal.ambient_decay_multiplier_m > 1);
     assert_eq!(silicate.ambient_decay_multiplier_m, 1);
     assert_eq!(metal.base_periodic_decay_ppm, 3_000);
     assert_eq!(silicate.base_periodic_decay_ppm, 1_000);
-
     for other in [&silicate, &ice, &carbon, &composite] {
         assert!(metal.ore_yield_bps_by_kind["iron_ore"] > other.ore_yield_bps_by_kind["iron_ore"]);
         assert!(
@@ -231,13 +228,11 @@ fn crisis_instance_v2_enforces_lead_ticks_zero_forecast_loss_and_sensor_pack_vis
         seed_location_and_site(&mut state, loc, site, ag, c, mat);
         seed_agent_at_location(&mut state, ag, loc, c, 40);
     }
-
     state
         .material_ledgers
         .entry(MaterialLedgerId::agent("agent-far"))
         .or_default()
         .insert("sensor_pack".to_string(), 5);
-
     let modifier = CrisisRuleModifier {
         route_loss_multiplier_bps: 20_000,
         route_loss_surcharge_bps_per_km: 150,
@@ -259,7 +254,6 @@ fn crisis_instance_v2_enforces_lead_ticks_zero_forecast_loss_and_sensor_pack_vis
         )
         .is_err()
     );
-
     let crisis = CrisisInstanceV2::new_checked(
         "crisis-storm-1",
         "radiation_storm",
@@ -276,7 +270,6 @@ fn crisis_instance_v2_enforces_lead_ticks_zero_forecast_loss_and_sensor_pack_vis
     state
         .register_spatial_crisis_v2(crisis, 10)
         .expect("register crisis");
-
     for t in 10..14 {
         assert_eq!(
             state.effective_transit_loss_bps_with_spatial_crises(300, 5, &[], &[c_near], t),
@@ -288,7 +281,6 @@ fn crisis_instance_v2_enforces_lead_ticks_zero_forecast_loss_and_sensor_pack_vis
         );
         assert_eq!(state.site_periodic_ambient_decay_ppm("site-near", t), 3_000);
     }
-
     let near_views = state.project_visible_spatial_crises_for_agent("agent-near", 11, 1);
     assert_eq!(near_views.len(), 1);
     assert_eq!(near_views[0].remaining_lead_ticks, 3);
@@ -302,7 +294,6 @@ fn crisis_instance_v2_enforces_lead_ticks_zero_forecast_loss_and_sensor_pack_vis
             .project_visible_spatial_crises_for_agent("agent-far", 11, 1)
             .is_empty()
     );
-
     state
         .register_mounted_sensor_pack("sensor-slot-1", "agent-far", Some("site-far".into()), 11)
         .expect("mount sensor pack");
@@ -312,7 +303,6 @@ fn crisis_instance_v2_enforces_lead_ticks_zero_forecast_loss_and_sensor_pack_vis
         far_views[0].visibility_source,
         CrisisForecastVisibilitySource::MountedSensorPack
     );
-
     assert_eq!(
         state.effective_transit_loss_bps_with_spatial_crises(300, 5, &[], &[c_near], 15),
         300 * 2 + 5 * 150
@@ -363,14 +353,12 @@ fn escrow_beacon_prevents_double_spend_enforces_colocation_cas_single_fill_and_r
     ] {
         seed_agent_at_location(&mut state, ag, loc, c, el);
     }
-
     let maker_site_ledger = MaterialLedgerId::site("site-micro-depot-1");
     state
         .material_ledgers
         .entry(maker_site_ledger.clone())
         .or_default()
         .insert("hardware_part".to_string(), 10);
-
     let cmd = SiteBeaconCommandV1::PostSiteBeacon {
         request_id: "req-post-1".into(),
         beacon_id: "beacon-1".into(),
@@ -388,7 +376,6 @@ fn escrow_beacon_prevents_double_spend_enforces_colocation_cas_single_fill_and_r
         decode_site_beacon_body_action(&encoded_action).expect("decode body action");
     assert_eq!(decoded_actor, "maker");
     assert_eq!(decoded_cmd.expect("valid payload"), cmd);
-
     let (SiteBeaconExecutionOutcomeV1::Posted(posted), _, _) = state
         .execute_site_beacon_command(101, "maker", &cmd, 5)
         .expect("post sell beacon")
@@ -397,7 +384,6 @@ fn escrow_beacon_prevents_double_spend_enforces_colocation_cas_single_fill_and_r
     };
     assert_eq!(posted.locked_escrow_balance, 6);
     assert_eq!(posted.revision, 1);
-
     let (SiteBeaconExecutionOutcomeV1::Posted(replayed_post), replay_events, _) = state
         .execute_site_beacon_command(102, "maker", &cmd, 5)
         .expect("idempotent post replay")
@@ -410,7 +396,6 @@ fn escrow_beacon_prevents_double_spend_enforces_colocation_cas_single_fill_and_r
         ledger_material_balance(&state, &maker_site_ledger, "hardware_part"),
         4
     );
-
     assert!(
         state
             .apply_domain_event(
@@ -429,7 +414,6 @@ fn escrow_beacon_prevents_double_spend_enforces_colocation_cas_single_fill_and_r
             )
             .is_err()
     );
-
     assert!(
         try_fulfill(
             &mut state,
@@ -444,7 +428,6 @@ fn escrow_beacon_prevents_double_spend_enforces_colocation_cas_single_fill_and_r
         )
         .is_err()
     );
-
     let fill1 = try_fulfill(
         &mut state,
         104,
@@ -461,7 +444,6 @@ fn escrow_beacon_prevents_double_spend_enforces_colocation_cas_single_fill_and_r
     assert_eq!(fill1.remaining_qty_after, 2);
     assert_eq!(fill1.total_payment_settled, 20);
     assert!(!fill1.conflict_exposure_enrolled);
-
     assert!(
         try_fulfill(
             &mut state,
@@ -494,7 +476,6 @@ fn escrow_beacon_prevents_double_spend_enforces_colocation_cas_single_fill_and_r
             .len(),
         1
     );
-
     let (released, _, _) = state
         .execute_cancel_site_beacon(
             106,
@@ -557,7 +538,6 @@ fn escrow_beacon_enforces_four_slot_cap_buy_side_oc_conservation_and_expiry_rele
         .entry(MaterialLedgerId::agent("seller"))
         .or_default()
         .insert("alloy_plate".to_string(), 10);
-
     try_post(
         &mut state,
         201,
@@ -575,7 +555,6 @@ fn escrow_beacon_enforces_four_slot_cap_buy_side_oc_conservation_and_expiry_rele
     )
     .expect("post buy OC beacon");
     assert_eq!(state.main_token_balances["maker"].liquid_balance, 400);
-
     for idx in 1..=3 {
         try_post(
             &mut state,
@@ -612,7 +591,6 @@ fn escrow_beacon_enforces_four_slot_cap_buy_side_oc_conservation_and_expiry_rele
         )
         .is_err()
     );
-
     let filled = try_fulfill(
         &mut state,
         211,
@@ -632,7 +610,6 @@ fn escrow_beacon_enforces_four_slot_cap_buy_side_oc_conservation_and_expiry_rele
         ledger_material_balance(&state, &MaterialLedgerId::site("site-hub"), "alloy_plate"),
         3
     );
-
     state.time = 10;
     assert!(
         try_fulfill(
@@ -644,6 +621,60 @@ fn escrow_beacon_enforces_four_slot_cap_buy_side_oc_conservation_and_expiry_rele
         .expire_due_site_beacons(300, 10)
         .expect("expire due beacons");
     assert_eq!(expired_receipts.len(), 4);
+    try_post(
+        &mut state,
+        310,
+        "req-rb-1",
+        "maker",
+        "b-rb-1",
+        "site-hub",
+        EscrowBeaconSide::BuyMaterial,
+        "iron_ingot",
+        1,
+        EscrowSettlementCurrency::Electricity,
+        10,
+        12,
+        10,
+    )
+    .expect("rb1");
+    try_post(
+        &mut state,
+        311,
+        "req-rb-2",
+        "maker",
+        "b-rb-2",
+        "site-hub",
+        EscrowBeaconSide::BuyMaterial,
+        "iron_ingot",
+        1,
+        EscrowSettlementCurrency::Electricity,
+        10,
+        12,
+        10,
+    )
+    .expect("rb2");
+    state
+        .agents
+        .get_mut("maker")
+        .unwrap()
+        .state
+        .resources
+        .set(ResourceKind::Electricity, i64::MAX - 5)
+        .unwrap();
+    let before_rb = state.clone();
+    assert!(state.expire_due_site_beacons(320, 12).is_err());
+    assert_eq!(state, before_rb);
+    state
+        .agents
+        .get_mut("maker")
+        .unwrap()
+        .state
+        .resources
+        .set(ResourceKind::Electricity, 180)
+        .unwrap();
+    state
+        .expire_due_site_beacons(321, 12)
+        .expect("atomic batch succeeds once overflow cleared");
     assert_eq!(state.main_token_balances["maker"].liquid_balance, 440);
     assert_eq!(
         state.agents["maker"]
@@ -659,7 +690,6 @@ fn conflict_checkpoint_pool_enforces_war_defer_default_physical_sustainment_cont
  {
     let mut state = WorldState::default();
     state.time = 20;
-
     assert_eq!(
         state.active_conflict_settlement_profile(),
         ConflictSettlementProfileV1::LegacyCoreDefer
@@ -683,13 +713,11 @@ fn conflict_checkpoint_pool_enforces_war_defer_default_physical_sustainment_cont
             )
             .is_err()
     );
-
     state
         .set_versioned_conflict_settlement_profile(
             ConflictSettlementProfileV1::CheckpointLogisticsV1,
         )
         .expect("enable versioned conflict profile");
-
     let max_participants: BTreeSet<String> =
         (0..16).map(|i| format!("participant-{i:02}")).collect();
     let max_checkpoints: Vec<String> = (0..16).map(|i| format!("checkpoint-{i:02}")).collect();
@@ -711,7 +739,21 @@ fn conflict_checkpoint_pool_enforces_war_defer_default_physical_sustainment_cont
         .expect("validate budgets");
     assert!(pool_bytes <= MAX_CHECKPOINT_POOL_TOTAL_BYTES);
     assert!(instance_bytes <= MAX_GOVERNED_CONFLICT_INSTANCE_BYTES);
-
+    let mut worst = max_instance.clone();
+    worst.checkpoints.clear();
+    for i in 0..16 {
+        let long_id = format!("cp-{i:02}-{}", "x".repeat(MAX_CHECKPOINT_ID_BYTES - 6));
+        let mut p = ConflictCheckpointSupplyPool::new(&long_id, 10, u64::MAX);
+        p.window_index = u32::MAX;
+        p.attacker_delivered_units = u64::MAX;
+        p.defender_delivered_units = u64::MAX;
+        p.consecutive_attacker_windows = u32::MAX;
+        p.consumed_delivery_count = u32::MAX;
+        p.last_consumed_delivery_root = *blake3::hash(long_id.as_bytes()).as_bytes();
+        assert!(p.encoded_cbor_len() <= MAX_CHECKPOINT_POOL_SLOT_BYTES);
+        worst.checkpoints.insert(long_id, p);
+    }
+    assert!(worst.validate_byte_budgets().is_ok());
     let (conflict, _) = state
         .open_governed_conflict_instance(
             "conflict-belt",
@@ -726,7 +768,6 @@ fn conflict_checkpoint_pool_enforces_war_defer_default_physical_sustainment_cont
         )
         .expect("open belt conflict");
     assert!(conflict.is_isolated_non_participant("solo-smith"));
-
     for (tag, zero_payload) in [
         (
             "headcount",
@@ -774,7 +815,6 @@ fn conflict_checkpoint_pool_enforces_war_defer_default_physical_sustainment_cont
             CheckpointSupplyIngestOutcomeV1::ZeroEligiblePhysicalUnits
         );
     }
-
     let atk_w1 = CheckpointSupplyDeliveryEvidenceV1 {
         delivery_receipt_id: "rcpt-atk-w1".into(),
         world_branch_id: "branch-main".into(),
@@ -813,7 +853,6 @@ fn conflict_checkpoint_pool_enforces_war_defer_default_physical_sustainment_cont
         w1_status["cp-belt"],
         CheckpointWindowStatusV1::AttackerControlSustained
     );
-
     for (rcpt, side, actor, supplier, kind, amount) in [
         (
             "rcpt-atk-w2",
@@ -860,7 +899,6 @@ fn conflict_checkpoint_pool_enforces_war_defer_default_physical_sustainment_cont
         w2_status["cp-belt"],
         CheckpointWindowStatusV1::DefenderHeldStreakBroken
     );
-
     let (resolution, _) = state
         .conclude_governed_conflict_instance("conflict-belt")
         .expect("conclude conflict");
@@ -868,12 +906,10 @@ fn conflict_checkpoint_pool_enforces_war_defer_default_physical_sustainment_cont
         resolution,
         ConflictResolutionOutcomeV1::DefenderHoldsStatusQuo
     );
-
     let reg = state.conflict_logistics_registry().expect("read registry");
     let final_inst = &reg.instances["conflict-belt"];
     assert!(!final_inst.tenure_transferred);
     assert!(final_inst.is_isolated_non_participant("solo-smith"));
-
     state.logistics_routes.insert(
         "edge-red-front".into(),
         LogisticsRouteV1 {

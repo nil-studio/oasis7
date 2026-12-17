@@ -2,7 +2,6 @@
 //! single-fill CAS reducer, double-spend custody lock, and dual-party settlement
 //! receipt projection (`§6.11.3` `#m4-spatial-hazard-and-escrow-beacon`).
 // dark: #9840
-
 use oasis7_agent_api::spatial_beacon::*;
 use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
 
@@ -19,6 +18,12 @@ use crate::state::colocated_handoff::{
 use crate::types::{ActionId, MaterialLedgerId, WorldTime};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub type SiteBeaconCommandResultV1 = (SiteBeaconExecutionOutcomeV1, Vec<DomainEvent>, Vec<u8>);
+pub type SiteBeaconPostedResultV1 = (SiteBeaconPostedReceiptV1, Vec<DomainEvent>, Vec<u8>);
+pub type SiteBeaconFulfilledResultV1 = (SiteBeaconFulfilledReceiptV1, Vec<DomainEvent>, Vec<u8>);
+pub type SiteBeaconReleasedResultV1 = (SiteBeaconReleasedReceiptV1, Vec<DomainEvent>, Vec<u8>);
+pub type ExpiredSiteBeaconsBatchV1 = (Vec<SiteBeaconReleasedReceiptV1>, Vec<DomainEvent>, Vec<u8>);
+
 pub enum SiteBeaconExecutionOutcomeV1 {
     Posted(SiteBeaconPostedReceiptV1),
     Fulfilled(SiteBeaconFulfilledReceiptV1),
@@ -97,6 +102,10 @@ fn verify_actor_colocated_ledger_write(
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Internal atomic escrow payment staging binds currency, endpoints, amount, and memo."
+)]
 fn stage_settlement_transfer(
     staged: &mut WorldState,
     events: &mut Vec<DomainEvent>,
@@ -207,7 +216,7 @@ impl WorldState {
         actor_agent_id: &str,
         command: &SiteBeaconCommandV1,
         now: WorldTime,
-    ) -> Result<(SiteBeaconExecutionOutcomeV1, Vec<DomainEvent>, Vec<u8>), WorldError> {
+    ) -> Result<SiteBeaconCommandResultV1, WorldError> {
         match command {
             SiteBeaconCommandV1::PostSiteBeacon {
                 request_id,
@@ -275,7 +284,6 @@ impl WorldState {
                 .map(|(r, e, b)| (SiteBeaconExecutionOutcomeV1::Released(r), e, b)),
         }
     }
-
     #[expect(
         clippy::too_many_arguments,
         reason = "Atomic PostSiteBeacon binds full request identity, site scope, ledger, and pricing contract."
@@ -295,7 +303,7 @@ impl WorldState {
         unit_price_electricity_or_oc: i64,
         expires_at_tick: WorldTime,
         now: WorldTime,
-    ) -> Result<(SiteBeaconPostedReceiptV1, Vec<DomainEvent>, Vec<u8>), WorldError> {
+    ) -> Result<SiteBeaconPostedResultV1, WorldError> {
         if request_id.trim().is_empty()
             || beacon_id.trim().is_empty()
             || site_id.trim().is_empty()
@@ -334,7 +342,6 @@ impl WorldState {
                 "escrow beacon `{beacon_id}` already exists"
             )));
         }
-
         let (location_id, site_owner, site_authorized) = resolve_active_site_scope(self, site_id)?;
         if site_owner != maker_agent_id && !site_authorized.iter().any(|id| id == maker_agent_id) {
             return Err(invalid_state(format!(
@@ -347,7 +354,6 @@ impl WorldState {
             &location_id,
             maker_material_ledger,
         )?;
-
         let active_at_site = registry
             .beacons_by_id
             .values()
@@ -358,13 +364,11 @@ impl WorldState {
                 "site `{site_id}` active escrow beacon cap reached ({active_at_site}/{MAX_ACTIVE_ESCROW_BEACONS_PER_SITE})"
             )));
         }
-
         let is_micro_depot = registry
             .site_environments
             .get(site_id)
             .is_some_and(|env| env.is_micro_depot)
             || site_id.contains("depot");
-
         let mut staged = self.clone();
         let mut events = Vec::new();
         let locked_escrow_balance = match side {
@@ -410,7 +414,6 @@ impl WorldState {
                 total_lock
             }
         };
-
         let slot = EscrowBeaconSlot {
             beacon_id: beacon_id.to_string(),
             site_id: site_id.to_string(),
@@ -456,7 +459,6 @@ impl WorldState {
         *self = staged;
         Ok((receipt, events, encoded))
     }
-
     #[expect(
         clippy::too_many_arguments,
         reason = "Atomic FulfillSiteBeacon binds request identity, co-located taker ledger, and CAS revision."
@@ -472,7 +474,7 @@ impl WorldState {
         expected_revision: u64,
         fill_qty: i64,
         now: WorldTime,
-    ) -> Result<(SiteBeaconFulfilledReceiptV1, Vec<DomainEvent>, Vec<u8>), WorldError> {
+    ) -> Result<SiteBeaconFulfilledResultV1, WorldError> {
         if request_id.trim().is_empty() || beacon_id.trim().is_empty() || site_id.trim().is_empty()
         {
             return Err(invalid_state(
@@ -497,7 +499,6 @@ impl WorldState {
             }
             return Ok((existing, Vec::new(), registry.encode_bytes()));
         }
-
         let Some(mut slot) = registry.beacons_by_id.get(beacon_id).cloned() else {
             return Err(invalid_state(format!(
                 "escrow beacon `{beacon_id}` not found"
@@ -525,14 +526,12 @@ impl WorldState {
             &slot.location_id,
             taker_material_ledger,
         )?;
-
         let total_payment = fill_qty
             .checked_mul(slot.unit_price_electricity_or_oc)
             .ok_or_else(|| invalid_state("fulfill_site_beacon payment overflow"))?;
         let mut staged = self.clone();
         let mut events = Vec::new();
         let tid = deterministic_beacon_transfer_id(action_id, 0xBEAC_0002, request_id);
-
         let next_locked = match slot.side {
             EscrowBeaconSide::SellMaterial => {
                 stage_material_transfer(
@@ -595,7 +594,6 @@ impl WorldState {
                     .ok_or_else(|| invalid_state("buy escrow locked balance underflow"))?
             }
         };
-
         let prev_revision = slot.revision;
         slot.revision = slot.revision.saturating_add(1);
         slot.remaining_qty -= fill_qty;
@@ -633,7 +631,6 @@ impl WorldState {
         *self = staged;
         Ok((receipt, events, encoded))
     }
-
     #[expect(
         clippy::too_many_arguments,
         reason = "Atomic CancelSiteBeacon binds request identity, maker authority, and CAS revision."
@@ -647,7 +644,7 @@ impl WorldState {
         beacon_id: &str,
         expected_revision: u64,
         now: WorldTime,
-    ) -> Result<(SiteBeaconReleasedReceiptV1, Vec<DomainEvent>, Vec<u8>), WorldError> {
+    ) -> Result<SiteBeaconReleasedResultV1, WorldError> {
         if request_id.trim().is_empty() || beacon_id.trim().is_empty() || site_id.trim().is_empty()
         {
             return Err(invalid_state(
@@ -697,13 +694,13 @@ impl WorldState {
             now,
         )
     }
-
     pub fn expire_due_site_beacons(
         &mut self,
         base_action_id: ActionId,
         now: WorldTime,
-    ) -> Result<(Vec<SiteBeaconReleasedReceiptV1>, Vec<DomainEvent>, Vec<u8>), WorldError> {
-        let mut registry = self.spatial_beacon_registry()?;
+    ) -> Result<ExpiredSiteBeaconsBatchV1, WorldError> {
+        let mut batch_staged = self.clone();
+        let mut registry = batch_staged.spatial_beacon_registry()?;
         let due_ids: Vec<String> = registry
             .beacons_by_id
             .values()
@@ -717,7 +714,7 @@ impl WorldState {
                 continue;
             };
             let req_id = format!("auto-expire:{beacon_id}:{}", slot.expires_at_tick);
-            let (receipt, events, _) = self.release_active_beacon_escrow(
+            let (receipt, events, _) = batch_staged.release_active_beacon_escrow(
                 &mut registry,
                 slot,
                 base_action_id.saturating_add(idx as u64 + 1),
@@ -728,10 +725,10 @@ impl WorldState {
             receipts.push(receipt);
             all_events.extend(events);
         }
-        let encoded = self.store_spatial_beacon_registry(&registry);
+        let encoded = batch_staged.store_spatial_beacon_registry(&registry);
+        *self = batch_staged;
         Ok((receipts, all_events, encoded))
     }
-
     fn release_active_beacon_escrow(
         &mut self,
         registry: &mut SpatialBeaconRegistryV1,
@@ -740,7 +737,7 @@ impl WorldState {
         request_id: &str,
         terminal_status: EscrowBeaconStatus,
         now: WorldTime,
-    ) -> Result<(SiteBeaconReleasedReceiptV1, Vec<DomainEvent>, Vec<u8>), WorldError> {
+    ) -> Result<SiteBeaconReleasedResultV1, WorldError> {
         let mut staged = self.clone();
         let mut events = Vec::new();
         let released_balance = slot.locked_escrow_balance;
@@ -809,7 +806,6 @@ impl WorldState {
         *self = staged;
         Ok((receipt, events, encoded))
     }
-
     pub fn site_beacon_fulfilled_receipts_for_party(
         &self,
         subject_agent_id: &str,
@@ -827,7 +823,6 @@ impl WorldState {
             })
             .unwrap_or_default()
     }
-
     pub fn project_readable_site_beacons_for_agent(
         &self,
         observer_agent_id: &str,
@@ -847,7 +842,6 @@ impl WorldState {
             .agents
             .get(observer_agent_id)
             .map(|cell| chunk_from_geo_pos(cell.state.pos));
-
         registry
             .beacons_by_id
             .values()
