@@ -202,7 +202,11 @@ fn admit(world: &mut World, id: &WorldIdentity, height: u64, req: TaskIntent) {
             .unwrap();
         assert!(probe.reserved_bytes() > slots / 2);
         assert_eq!(memory.used(), before + probe.reserved_bytes());
-        drop(probe);
+        assert!(
+            matches!(probe.publish(world.clone(),&other,&mut allowance(),&mut || false,maximum),Err(e) if e=="foreign projection pool")
+        );
+        assert_eq!(other.used(), 0);
+        assert_eq!(memory.used(), before);
         let mut seen = 0;
         assert!(matches!(
             staged.paid_terminal_copy(
@@ -218,12 +222,24 @@ fn admit(world: &mut World, id: &WorldIdentity, height: u64, req: TaskIntent) {
         ));
         assert_eq!(seen, polls);
         assert_eq!(memory.used(), before);
+        let mut remaining = allowance();
         let paid = staged
-            .paid_terminal_copy(memory, &mut allowance(), &mut || false, maximum)
+            .paid_terminal_copy(memory, &mut remaining, &mut || false, maximum)
             .unwrap();
-        drop(staged);
-        assert_eq!(memory.used(), held + paid.reserved_bytes());
-        finalize_intents(world, paid).unwrap();
+        let publication = paid
+            .publish(
+                world.clone(),
+                memory,
+                &mut remaining,
+                &mut || false,
+                maximum,
+            )
+            .unwrap();
+        finalize_intents(world, staged).unwrap();
+        assert!(publication.matches(world));
+        assert!(publication.reserved_bytes() > 0);
+        assert_eq!(memory.used(), held + publication.reserved_bytes());
+        drop(publication);
         assert_eq!(memory.used(), held);
     });
 }
