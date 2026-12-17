@@ -124,7 +124,9 @@ it("starts a new explicit stop after authoritative non-admission and refreshed C
 
 it("preserves only known startup legacy execution policies", async () => {
  for (const policy of ["management_only", "session_execution", "untrusted-value", undefined]) {
-  const client=createViewerModelConnectionClient({fetch:async()=>response({ok:true,enabled:true,authenticated:true,legacy_execution_policy:policy})});
-  expect((await client.capabilities()).legacy_execution_policy).toBe(["management_only","session_execution"].includes(policy)?policy:"unknown");
+  const client=createViewerModelConnectionClient({fetch:async()=>response({
+    ok:true, enabled:true, authenticated:true, ...(policy === undefined ? {} : { legacy_execution_policy: policy }),
+  })});
+  expect((await client.capabilities()).legacy_execution_policy).toBe(policy === undefined ? null : ["management_only","session_execution"].includes(policy) ? policy : "unknown");
  }
 });
