@@ -24,6 +24,7 @@ pub(super) struct SettledRuleAction<'front> {
     front: &'front FrontData,
     guard: PreparedGuard,
     final_action: Option<OwnedTickEnvelope>,
+    from_module_resolution: bool,
     movement: Option<PreparedActorBody<'front>>,
     rejection: Option<PublishedActionResult>,
 }
@@ -69,6 +70,10 @@ impl PublishedSettledAction<'_> {
 }
 
 impl<'front> SettledRuleAction<'front> {
+    pub(super) fn from_module_resolution(&self) -> bool {
+        self.from_module_resolution
+    }
+
     pub(super) fn into_origin(self) -> RuleActionOrigin<'front> {
         RuleActionOrigin {
             front: self.front,
@@ -619,9 +624,9 @@ where
         maximum: usize,
         economy: Option<OwnedTickEnvelope>,
     ) -> Result<SettledRuleAction<'front>, PagedActionError> {
-        let final_action = self
-            .prepare_final_rule_action(front, outcome, maximum)?
-            .or(economy);
+        let rule_override = self.prepare_final_rule_action(front, outcome, maximum)?;
+        let from_module_resolution = rule_override.is_none() && economy.is_some();
+        let final_action = rule_override.or(economy);
         let guard = self.control.with_io(|tx, _, _, _| tx.guard());
         if outcome.decision().verdict == RuleVerdict::Deny {
             let rejection = self.publish_rule_rejection(
@@ -633,6 +638,7 @@ where
                 front,
                 guard,
                 final_action,
+                from_module_resolution,
                 movement: None,
                 rejection: Some(rejection),
             });
@@ -674,6 +680,7 @@ where
                 front,
                 guard,
                 final_action,
+                from_module_resolution,
                 movement: None,
                 rejection: Some(rejection),
             });
@@ -682,6 +689,7 @@ where
             front,
             guard,
             final_action,
+            from_module_resolution,
             movement,
             rejection: None,
         })

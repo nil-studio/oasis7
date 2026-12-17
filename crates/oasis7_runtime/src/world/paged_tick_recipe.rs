@@ -392,7 +392,7 @@ where
         let from_module_resolution = matches!(
             front.original.action,
             crate::Action::ScheduleRecipeWithModule { .. }
-        ) && settled.final_action.is_none();
+        ) && settled.from_module_resolution();
         let Some((event, writes)) = self.prepare_recipe_start_with_origin(
             selected,
             Some(stock),
