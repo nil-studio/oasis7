@@ -1340,9 +1340,7 @@ printf '[%s]\\n' "$args_json" >> "$CARGO_CALLS"
             scripts = repo / 'scripts'
             scripts.mkdir(parents=True)
             binary.mkdir()
-            oasis7_stub = binary / 'oasis7-ci'
-            oasis7_stub.write_text('#!/usr/bin/env bash\nexit 0\n')
-            oasis7_stub.chmod(0o755)
+            oasis7_stub = binary / 'oasis7-ci'; oasis7_stub.write_text('#!/usr/bin/env bash\nexit 0\n'); oasis7_stub.chmod(0o755)
             (scripts / 'check-rust-hygiene.py').write_text('print("rust hygiene fixture")\n')
             for name in ('tests/check-rustsec-ignore-baseline.test.sh', 'check-rustsec-ignore-baseline.sh',
                          'ensure-cargo-deny.sh', 'tests/check-rust-file-size.test.sh', 'check-rust-file-size.sh',
@@ -1404,8 +1402,7 @@ fi
                                              '--plan', str(path), '--repo-root', str(repo)], text=True, capture_output=True,
                         env=dict(os.environ, PATH=str(binary) + os.pathsep + os.environ['PATH'],
                                  SOURCE_SHA=sha, CI_VERBOSE='', CARGO_LOG=str(log), FAIL_CLIPPY_PACKAGE=failed,
-                                 OASIS7_CI_BIN=str(oasis7_stub),
-                                 OASIS7_CI_TEST_BUNDLE=str(root / 'missing-native-bundle'),
+                                 OASIS7_CI_BIN=str(oasis7_stub), OASIS7_CI_TEST_BUNDLE=str(root / 'missing-native-bundle'),
                                  OASIS7_CI_RUN_PROVIDER_LIVE_GATE='false', OASIS7_CI_RUN_HOSTED_ACCOUNT_SMOKE='false'))
                     commands = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
                     lint_calls[group] = [args for args in commands if args[0] == 'clippy']
@@ -2497,7 +2494,6 @@ mod family {
                     finally:
                         path.write_bytes(data)
                         path.chmod(0o755)
-
 
 if __name__ == '__main__':
     unittest.main()
