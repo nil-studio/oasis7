@@ -853,7 +853,6 @@ fn paged_prologue_power_plant_credits_owner_electricity_and_debits_fuel_matching
         let pages = pages(&memory);
         let mut world = World::new();
         let mut builder_cell = AgentCell::new(
-            "builder".to_owned(),
             AgentState::new(
                 "builder".to_owned(),
                 GeoPos {

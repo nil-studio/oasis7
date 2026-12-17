@@ -20,6 +20,7 @@ struct RecipePlan {
     electricity_per_batch: i64,
     hardware_per_batch: i64,
     data_output_per_batch: i64,
+    deposit_material_input: Option<(&'static str, i64)>,
     finished_product_id: &'static str,
     finished_product_units_per_batch: i64,
 }

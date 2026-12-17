@@ -385,17 +385,19 @@ impl WorldKernel {
                     .map_err(|reason| PersistError::ReplayConflict {
                         message: format!("invalid recipe owner: {reason:?}"),
                     })?;
-                let Some(factory) = self.model.factories.get(factory_id) else {
-                    return Err(PersistError::ReplayConflict {
-                        message: format!("factory not found for recipe: {factory_id}"),
-                    });
+                let (factory_owner, factory_location_id) = {
+                    let Some(factory) = self.model.factories.get(factory_id) else {
+                        return Err(PersistError::ReplayConflict {
+                            message: format!("factory not found for recipe: {factory_id}"),
+                        });
+                    };
+                    (factory.owner.clone(), factory.location_id.clone())
                 };
-                if &factory.owner != owner {
+                if &factory_owner != owner {
                     return Err(PersistError::ReplayConflict {
                         message: format!("factory owner mismatch: {factory_id}"),
                     });
                 }
-
                 self.remove_from_owner_for_replay(
                     owner,
                     ResourceKind::Electricity,
@@ -405,18 +407,14 @@ impl WorldKernel {
                 if *data_output > 0 {
                     self.add_to_owner_for_replay(owner, ResourceKind::Data, *data_output)?;
                 }
-                if finished_product_id == "carbon_fuel"
-                    && *finished_product_units > 0
-                    && !self.try_credit_owner_material(
-                        owner,
-                        "carbon_fuel",
-                        *finished_product_units,
-                    )
-                {
-                    return Err(PersistError::ReplayConflict {
-                        message: "carbon_fuel overflow during recipe replay".to_string(),
-                    });
-                }
+                self.replay_recipe_deposit_and_fuel(
+                    owner,
+                    factory_location_id.as_str(),
+                    recipe_id.as_str(),
+                    *batches,
+                    finished_product_id.as_str(),
+                    *finished_product_units,
+                )?;
             }
             WorldEventKind::ChunkGenerated {
                 coord,

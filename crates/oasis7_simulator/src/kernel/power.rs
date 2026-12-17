@@ -167,6 +167,16 @@ impl WorldKernel {
                 if let Some(plant) = self.model.power_plants.get_mut(&plant_id) {
                     plant.current_output = 0;
                 }
+                if previous_output > 0 {
+                    let stalled_event = PowerEvent::PowerGenerated {
+                        plant_id: plant_id.clone(),
+                        location_id: location_id.clone(),
+                        amount: 0,
+                    };
+                    events.push(
+                        self.record_event(super::types::WorldEventKind::Power(stalled_event)),
+                    );
+                }
                 continue;
             }
             if is_thermal_power_factory {
@@ -412,5 +422,97 @@ impl WorldKernel {
                 .kind
                 .eq_ignore_ascii_case(FACTORY_KIND_THERMAL_POWER_MK1)
         })
+    }
+
+    pub fn seed_location_deposit(&mut self, location_id: &str, kind: &str, amount: i64) -> bool {
+        let site_owner = super::super::types::ResourceOwner::Location {
+            location_id: location_id.to_string(),
+        };
+        self.try_credit_owner_material(&site_owner, kind, amount)
+    }
+
+    pub(super) fn check_recipe_deposit_and_fuel_headroom(
+        &self,
+        owner: &super::super::types::ResourceOwner,
+        location_id: &str,
+        deposit_input: Option<(&'static str, i64)>,
+        batches: i64,
+        finished_product_id: &str,
+        finished_product_units: i64,
+    ) -> Result<Option<(&'static str, i64)>, super::super::types::RejectReason> {
+        use super::super::types::{RejectReason, ResourceOwner};
+        let deposit_debit = if let Some((deposit_kind, per_batch)) = deposit_input {
+            let required = per_batch
+                .checked_mul(batches)
+                .ok_or(RejectReason::InvalidAmount { amount: batches })?;
+            let site_owner = ResourceOwner::Location {
+                location_id: location_id.to_string(),
+            };
+            let available = self.owner_material_balance(&site_owner, deposit_kind);
+            if available < required {
+                return Err(RejectReason::RuleDenied {
+                    notes: vec![format!(
+                        "insufficient {deposit_kind} deposit at {location_id}: need {required}, have {available}"
+                    )],
+                });
+            }
+            Some((deposit_kind, required))
+        } else {
+            None
+        };
+        if finished_product_id == "carbon_fuel"
+            && finished_product_units > 0
+            && self
+                .owner_material_balance(owner, "carbon_fuel")
+                .checked_add(finished_product_units)
+                .is_none()
+        {
+            return Err(RejectReason::InvalidAmount {
+                amount: finished_product_units,
+            });
+        }
+        Ok(deposit_debit)
+    }
+
+    pub(super) fn replay_recipe_deposit_and_fuel(
+        &mut self,
+        owner: &super::super::types::ResourceOwner,
+        location_id: &str,
+        recipe_id: &str,
+        batches: i64,
+        finished_product_id: &str,
+        finished_product_units: i64,
+    ) -> Result<(), super::super::persistence::PersistError> {
+        use super::super::persistence::PersistError;
+        use super::super::types::ResourceOwner;
+        if let Some((deposit_kind, deposit_per_batch)) = self
+            .recipe_plan(recipe_id)
+            .and_then(|plan| plan.deposit_material_input)
+        {
+            let Some(required_deposit) = deposit_per_batch.checked_mul(batches) else {
+                return Err(PersistError::ReplayConflict {
+                    message: format!("deposit requirement overflow during replay: {recipe_id}"),
+                });
+            };
+            let site_owner = ResourceOwner::Location {
+                location_id: location_id.to_string(),
+            };
+            if !self.try_debit_owner_material(&site_owner, deposit_kind, required_deposit) {
+                return Err(PersistError::ReplayConflict {
+                    message: format!(
+                        "insufficient {deposit_kind} deposit during recipe replay: {recipe_id}"
+                    ),
+                });
+            }
+        }
+        if finished_product_id == "carbon_fuel"
+            && finished_product_units > 0
+            && !self.try_credit_owner_material(owner, "carbon_fuel", finished_product_units)
+        {
+            return Err(PersistError::ReplayConflict {
+                message: "carbon_fuel overflow during recipe replay".to_string(),
+            });
+        }
+        Ok(())
     }
 }

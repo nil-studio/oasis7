@@ -591,19 +591,17 @@ impl WorldKernel {
             };
         }
 
-        if plan.finished_product_id == "carbon_fuel"
-            && finished_product_units > 0
-            && self
-                .owner_material_balance(&owner, "carbon_fuel")
-                .checked_add(finished_product_units)
-                .is_none()
-        {
-            return WorldEventKind::ActionRejected {
-                reason: RejectReason::InvalidAmount {
-                    amount: finished_product_units,
-                },
-            };
-        }
+        let deposit_debit = match self.check_recipe_deposit_and_fuel_headroom(
+            &owner,
+            factory.location_id.as_str(),
+            plan.deposit_material_input,
+            recipe_scale,
+            plan.finished_product_id,
+            finished_product_units,
+        ) {
+            Ok(debit) => debit,
+            Err(reason) => return WorldEventKind::ActionRejected { reason },
+        };
 
         if let Err(reason) =
             self.remove_from_owner(&owner, ResourceKind::Electricity, electricity_cost)
@@ -617,6 +615,11 @@ impl WorldKernel {
             && let Err(reason) = self.add_to_owner(&owner, ResourceKind::Data, data_output)
         {
             return WorldEventKind::ActionRejected { reason };
+        }
+        if let Some((deposit_kind, required_deposit)) = deposit_debit {
+            let debited =
+                self.try_debit_owner_material(&site_owner, deposit_kind, required_deposit);
+            debug_assert!(debited, "prechecked site vein deposit debit");
         }
         if plan.finished_product_id == "carbon_fuel" && finished_product_units > 0 {
             let credited =
