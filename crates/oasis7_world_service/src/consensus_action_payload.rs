@@ -53,7 +53,7 @@ mod producer;
 pub use producer::{
     RuntimeIntentConversionError, convert_paid_catalog_runtime_intent_v1,
     convert_paid_runtime_intent_v1, encode_paid_canonical_consensus_payload_v1,
-    encode_paid_canonical_result_v1,
+    encode_paid_canonical_result_v1, encode_paid_direct_cleanup_v2, encode_paid_direct_intent_v1,
 };
 
 // Dark #8337: full paid RuntimeAction root, not yet connected to ingress.
