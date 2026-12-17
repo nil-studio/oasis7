@@ -3,9 +3,13 @@
 //! (`EscrowBeaconSlot` single-fill CAS), and versioned `ConflictCheckpointSupplyPool`
 //! physical logistics settlement (`#9840`, default `War=Defer` preserved).
 // dark: #9840
-
-use std::collections::{BTreeMap, BTreeSet};
-
+use super::World;
+use super::economy::factory_depreciation::{self, FactoryDepreciation};
+use super::war_settlement::{self, WarSpoils};
+use crate::{
+    ActionEnvelope, CausedBy, DomainEvent, FactoryState, MaterialLedgerId, MaterialTransitPriority,
+    RejectReason, WarParticipantOutcome, WorldError, WorldEvent, WorldEventBody, WorldTime,
+};
 use oasis7_agent_api::conflict_logistics::*;
 use oasis7_agent_api::spatial_beacon::*;
 use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
@@ -14,18 +18,9 @@ use oasis7_world_state::state::PowerPlantTickSettlementOutcome;
 use oasis7_world_state::state::colocated_handoff::{
     LedgerSpatialEndpoint, resolve_ledger_spatial_endpoint,
 };
-
-use super::World;
-use super::economy::factory_depreciation::{self, FactoryDepreciation};
-use super::war_settlement::{self, WarSpoils};
-use crate::{
-    ActionEnvelope, CausedBy, DomainEvent, FactoryState, MaterialLedgerId, MaterialTransitPriority,
-    RejectReason, WarParticipantOutcome, WorldError, WorldEvent, WorldEventBody, WorldTime,
-};
-
+use std::collections::{BTreeMap, BTreeSet};
 const CONFLICT_CHECKPOINT_ELECTRICITY_CUSTODY_AGENT_ID: &str =
     "__runtime_conflict_checkpoint_custody__";
-
 fn world_error_to_reject_reason(err: WorldError) -> RejectReason {
     match err {
         WorldError::AgentNotFound { agent_id } => RejectReason::AgentNotFound { agent_id },
@@ -34,7 +29,6 @@ fn world_error_to_reject_reason(err: WorldError) -> RejectReason {
         },
     }
 }
-
 pub(in crate::world) fn prepare_site_factory_depreciation<'a>(
     world: &World,
     factory: &'a FactoryState,
@@ -43,7 +37,6 @@ pub(in crate::world) fn prepare_site_factory_depreciation<'a>(
 ) -> Option<FactoryDepreciation<'a>> {
     factory_depreciation::for_factory_in_state(&world.state, factory, now, active_jobs)
 }
-
 impl World {
     pub(in crate::world) fn prepare_site_factory_depreciation_event_bodies(
         &self,
@@ -80,7 +73,6 @@ impl World {
         }
         prepared
     }
-
     fn append_module_state_registry_bytes(
         &mut self,
         module_key: &str,
@@ -106,7 +98,6 @@ impl World {
         )?;
         Ok(())
     }
-
     pub fn bind_site_fragment_environment(
         &mut self,
         binding: SiteFragmentEnvironmentBindingV1,
@@ -121,7 +112,6 @@ impl World {
             None,
         )
     }
-
     pub fn register_mounted_sensor_pack(
         &mut self,
         slot_id: impl Into<String>,
@@ -143,7 +133,6 @@ impl World {
             None,
         )
     }
-
     pub fn register_spatial_crisis_v2(
         &mut self,
         crisis: CrisisInstanceV2,
@@ -158,7 +147,6 @@ impl World {
             None,
         )
     }
-
     pub fn resolve_spatial_crisis_v2(
         &mut self,
         crisis_id: &str,
@@ -174,7 +162,6 @@ impl World {
             None,
         )
     }
-
     pub fn visible_spatial_crises_for_agent(
         &self,
         observer_agent_id: &str,
@@ -186,7 +173,6 @@ impl World {
             base_radius_chunks,
         )
     }
-
     pub fn readable_site_beacons_for_agent(
         &self,
         observer_agent_id: &str,
@@ -198,7 +184,6 @@ impl World {
             base_radius_chunks,
         )
     }
-
     pub fn site_beacon_fulfilled_receipts_for_party(
         &self,
         agent_id: &str,
@@ -206,7 +191,6 @@ impl World {
         self.state
             .site_beacon_fulfilled_receipts_for_party(agent_id)
     }
-
     pub fn evaluate_site_mining_recipe_output(
         &self,
         site_id: &str,
@@ -227,7 +211,6 @@ impl World {
             .filter(|stack| stack.amount > 0)
             .collect()
     }
-
     pub fn plan_power_plant_settlement_with_spatial_crises(
         &self,
         factory_id: &str,
@@ -244,7 +227,6 @@ impl World {
                 self.state.time,
             )
     }
-
     pub(crate) fn apply_site_beacon_body_action(
         &mut self,
         envelope: &ActionEnvelope,
@@ -307,7 +289,6 @@ impl World {
             }
         }
     }
-
     pub(in crate::world) fn process_spatial_beacon_tick_lifecycle(
         &mut self,
         emitted: &mut Vec<WorldEvent>,
@@ -329,7 +310,6 @@ impl World {
                 emitted.push(ev.clone());
             }
         }
-
         let mut expiry_staged = self.state.clone();
         let base_action_id = (1u64 << 60) | now.saturating_mul(256);
         let (expired_receipts, refund_events, beacon_encoded) =
@@ -353,7 +333,6 @@ impl World {
         }
         Ok(())
     }
-
     pub fn set_versioned_conflict_settlement_profile(
         &mut self,
         profile: ConflictSettlementProfileV1,
@@ -367,11 +346,9 @@ impl World {
             None,
         )
     }
-
     pub fn active_conflict_settlement_profile(&self) -> ConflictSettlementProfileV1 {
         self.state.active_conflict_settlement_profile()
     }
-
     pub(in crate::world) fn is_governed_conflict_war(&self, war_id: &str) -> bool {
         self.state.has_conflict_logistics_registry()
             && self
@@ -383,11 +360,6 @@ impl World {
                 .conflict_logistics_registry()
                 .is_ok_and(|reg| reg.instances.contains_key(war_id))
     }
-
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Governed conflict registration binds war identity, branch, alliances, hold windows, and checkpoints atomically."
-    )]
     pub fn open_governed_conflict_for_war(
         &mut self,
         war_id: &str,
@@ -434,7 +406,6 @@ impl World {
         )?;
         Ok(instance)
     }
-
     #[expect(
         clippy::too_many_arguments,
         reason = "Physical checkpoint supply delivery verifies co-location, debits physical ledgers, and records root-deduplicated arrival."
@@ -478,7 +449,6 @@ impl World {
                 ),
             });
         };
-
         let cp_ledger = MaterialLedgerId::site(checkpoint_site_id);
         let cp_loc = match resolve_ledger_spatial_endpoint(&self.state, &cp_ledger) {
             LedgerSpatialEndpoint::Active { location_id, .. } => location_id,
@@ -529,54 +499,39 @@ impl World {
                 ),
             });
         }
-
         if alloy_plate < 0 || hardware_part < 0 || settled_electricity < 0 {
             return Err(WorldError::ResourceBalanceInvalid {
                 reason: "checkpoint delivery amounts cannot be negative".to_string(),
             });
         }
-
-        let mounted_drones = self
-            .state
-            .count_active_mounted_logistics_drone_units(delivering_agent_id, checkpoint_site_id);
-        let mut legs: Vec<(&str, CheckpointSupplyPayloadV1)> = Vec::new();
-        if alloy_plate > 0 {
-            legs.push((
-                "alloy",
-                CheckpointSupplyPayloadV1::SettledMaterialArrival {
-                    material_kind: "alloy_plate".to_string(),
-                    amount: alloy_plate as u64,
-                    destination_checkpoint_id: checkpoint_site_id.to_string(),
-                    in_transit_unarrived: false,
-                    remote_undelivered_stock: false,
-                },
-            ));
-        }
-        if hardware_part > 0 {
-            legs.push((
-                "parts",
-                CheckpointSupplyPayloadV1::SettledMaterialArrival {
-                    material_kind: "hardware_part".to_string(),
-                    amount: hardware_part as u64,
-                    destination_checkpoint_id: checkpoint_site_id.to_string(),
-                    in_transit_unarrived: false,
-                    remote_undelivered_stock: false,
-                },
-            ));
-        }
-        if mounted_drones > 0 {
-            legs.push((
-                "drone",
-                CheckpointSupplyPayloadV1::MountedLogisticsDroneCapacity {
-                    slot_id: format!("mounted:{delivering_agent_id}"),
-                    host_checkpoint_id: checkpoint_site_id.to_string(),
-                    active_mounted: true,
-                    service_units: mounted_drones,
-                },
-            ));
+        let Some(pool) = instance.checkpoints.get(checkpoint_site_id) else {
+            return Err(WorldError::ResourceBalanceInvalid {
+                reason: format!(
+                    "checkpoint `{checkpoint_site_id}` not registered in conflict `{conflict_id}`"
+                ),
+            });
+        };
+        let window_index = pool.window_index;
+        let mut caller_legs: Vec<(&str, CheckpointSupplyPayloadV1)> = Vec::new();
+        for (tag, kind, qty) in [
+            ("alloy", "alloy_plate", alloy_plate),
+            ("parts", "hardware_part", hardware_part),
+        ] {
+            if qty > 0 {
+                caller_legs.push((
+                    tag,
+                    CheckpointSupplyPayloadV1::SettledMaterialArrival {
+                        material_kind: kind.to_string(),
+                        amount: qty as u64,
+                        destination_checkpoint_id: checkpoint_site_id.to_string(),
+                        in_transit_unarrived: false,
+                        remote_undelivered_stock: false,
+                    },
+                ));
+            }
         }
         if settled_electricity > 0 {
-            legs.push((
+            caller_legs.push((
                 "elec",
                 CheckpointSupplyPayloadV1::SettledCheckpointElectricity {
                     destination_checkpoint_id: checkpoint_site_id.to_string(),
@@ -585,24 +540,10 @@ impl World {
                 },
             ));
         }
-        if legs.is_empty() {
-            legs.push((
-                "zero",
-                CheckpointSupplyPayloadV1::NominalMemberOrRemoteStock {
-                    nominal_member_count: 0,
-                    remote_stock_units: 0,
-                },
-            ));
-        }
-        let multi = legs.len() > 1;
-        let evidences: Vec<CheckpointSupplyDeliveryEvidenceV1> = legs
+        let caller_evidences: Vec<CheckpointSupplyDeliveryEvidenceV1> = caller_legs
             .into_iter()
             .map(|(tag, payload)| CheckpointSupplyDeliveryEvidenceV1 {
-                delivery_receipt_id: if multi {
-                    format!("{delivery_receipt_id}:{tag}")
-                } else {
-                    delivery_receipt_id.to_string()
-                },
+                delivery_receipt_id: format!("{delivery_receipt_id}:{tag}"),
                 world_branch_id: instance.world_branch_id.clone(),
                 delivering_participant_id: delivering_agent_id.to_string(),
                 side,
@@ -610,31 +551,74 @@ impl World {
                 upstream_commercial_supplier_id: upstream_commercial_supplier_id.clone(),
             })
             .collect();
-
-        let leg_digests: Vec<[u8; 32]> = evidences
-            .iter()
-            .map(|e| e.canonical_delivery_digest(checkpoint_site_id))
-            .collect();
-        let consumed_flags: Vec<bool> = leg_digests
-            .iter()
-            .map(|d| {
-                instance
-                    .consumed_delivery_digests
-                    .contains(&pack_delivery_digest_words(d))
+        let unconsumed_drone_evidences: Vec<CheckpointSupplyDeliveryEvidenceV1> = self
+            .state
+            .active_mounted_logistics_drone_slot_ids(delivering_agent_id, checkpoint_site_id)
+            .into_iter()
+            .map(|slot_id| CheckpointSupplyDeliveryEvidenceV1 {
+                delivery_receipt_id: format!(
+                    "mounted-drone:{conflict_id}:{checkpoint_site_id}:w{window_index}:slot:{slot_id}"
+                ),
+                world_branch_id: instance.world_branch_id.clone(),
+                delivering_participant_id: delivering_agent_id.to_string(),
+                side,
+                payload: CheckpointSupplyPayloadV1::MountedLogisticsDroneCapacity {
+                    slot_id,
+                    host_checkpoint_id: checkpoint_site_id.to_string(),
+                    active_mounted: true,
+                    service_units: 1,
+                },
+                upstream_commercial_supplier_id: None,
+            })
+            .filter(|ev| {
+                let d = ev.canonical_delivery_digest(checkpoint_site_id);
+                !instance.consumed_delivery_digests.contains(&pack_delivery_digest_words(&d))
             })
             .collect();
-        let any_consumed = consumed_flags.iter().any(|&c| c);
-        let all_consumed = consumed_flags.iter().all(|&c| c);
-        if any_consumed && !all_consumed {
-            return Err(WorldError::ResourceBalanceInvalid {
-                reason: format!(
-                    "checkpoint delivery_receipt_id `{delivery_receipt_id}` conflict: partial leg set differs from consumed receipt"
-                ),
-            });
-        }
-        let digest = leg_digests[0];
-        let already_consumed = all_consumed;
-
+        let (evidences, digest, already_consumed) = if !caller_evidences.is_empty() {
+            let leg_digests: Vec<[u8; 32]> = caller_evidences
+                .iter()
+                .map(|e| e.canonical_delivery_digest(checkpoint_site_id))
+                .collect();
+            let flags: Vec<bool> = leg_digests
+                .iter()
+                .map(|d| {
+                    instance
+                        .consumed_delivery_digests
+                        .contains(&pack_delivery_digest_words(d))
+                })
+                .collect();
+            let (any_c, all_c) = (flags.iter().any(|&c| c), flags.iter().all(|&c| c));
+            if any_c && !all_c {
+                return Err(WorldError::ResourceBalanceInvalid {
+                    reason: format!(
+                        "checkpoint delivery_receipt_id `{delivery_receipt_id}` conflict: partial leg set differs from consumed receipt"
+                    ),
+                });
+            }
+            let mut all_ev = caller_evidences;
+            if !all_c {
+                all_ev.extend(unconsumed_drone_evidences);
+            }
+            (all_ev, leg_digests[0], all_c)
+        } else if !unconsumed_drone_evidences.is_empty() {
+            let d0 = unconsumed_drone_evidences[0].canonical_delivery_digest(checkpoint_site_id);
+            (unconsumed_drone_evidences, d0, false)
+        } else {
+            let zero_ev = CheckpointSupplyDeliveryEvidenceV1 {
+                delivery_receipt_id: format!("{delivery_receipt_id}:zero"),
+                world_branch_id: instance.world_branch_id.clone(),
+                delivering_participant_id: delivering_agent_id.to_string(),
+                side,
+                payload: CheckpointSupplyPayloadV1::NominalMemberOrRemoteStock {
+                    nominal_member_count: 0,
+                    remote_stock_units: 0,
+                },
+                upstream_commercial_supplier_id,
+            };
+            let d0 = zero_ev.canonical_delivery_digest(checkpoint_site_id);
+            (vec![zero_ev], d0, true)
+        };
         let mut candidate = self.state.clone();
         let mut debit_events = Vec::new();
         if !already_consumed {
@@ -694,7 +678,6 @@ impl World {
                 debit_events.push(ev);
             }
         }
-
         let mut last_outcome =
             oasis7_world_state::CheckpointSupplyIngestOutcomeV1::ZeroEligiblePhysicalUnits;
         let mut encoded = Vec::new();
@@ -719,7 +702,6 @@ impl World {
         )?;
         Ok(outcome)
     }
-
     pub fn advance_governed_conflict_checkpoint_window(
         &mut self,
         conflict_id: &str,
@@ -734,7 +716,6 @@ impl World {
         )?;
         Ok(outcomes)
     }
-
     pub(in crate::world) fn try_conclude_due_governed_conflict_wars(
         &mut self,
         emitted: &mut Vec<WorldEvent>,
@@ -784,7 +765,6 @@ impl World {
                 .get(&war.war_id)
                 .cloned()
                 .expect("governed conflict instance exists");
-
             let (winner_id, loser_id, outcome_tag, agg_score, def_score) = match resolution {
                 ConflictResolutionOutcomeV1::AttackerWinsControl => (
                     war.aggressor_alliance_id.clone(),
@@ -839,7 +819,6 @@ impl World {
         }
         Ok(handled_any)
     }
-
     fn build_enrolled_governed_war_outcomes(
         &self,
         winner_alliance_id: &str,
@@ -899,7 +878,6 @@ impl World {
         outcomes
     }
 }
-
 #[cfg(test)]
 #[path = "../tests/spatial_beacon_conflict_runtime_tests.rs"]
 mod tests;

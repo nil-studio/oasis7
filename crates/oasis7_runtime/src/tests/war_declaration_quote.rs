@@ -1,7 +1,6 @@
 use super::pos;
 use crate::{Action, World};
 use oasis7_agent_api::world_action::ResourceKind;
-
 fn register_agents(world: &mut World, agent_ids: &[&str]) {
     for (index, agent_id) in agent_ids.iter().enumerate() {
         world.submit_action(Action::RegisterAgent {
@@ -11,7 +10,6 @@ fn register_agents(world: &mut World, agent_ids: &[&str]) {
     }
     world.step().expect("register agents");
 }
-
 fn form_war_alliances(world: &mut World) {
     world.submit_action(Action::FormAlliance {
         proposer_agent_id: "a".to_string(),
@@ -28,7 +26,6 @@ fn form_war_alliances(world: &mut World) {
     });
     world.step().expect("form defender alliance");
 }
-
 fn seed_declaration_resources(world: &mut World) {
     world
         .set_agent_resource_balance("a", ResourceKind::Electricity, 120)
@@ -37,13 +34,11 @@ fn seed_declaration_resources(world: &mut World) {
         .set_agent_resource_balance("a", ResourceKind::Data, 120)
         .expect("seed aggressor data");
 }
-
 #[test]
 fn war_declaration_quote_is_deterministic_non_mutating_and_exposes_projected_core_outcome() {
     let mut world = World::new();
     register_agents(&mut world, &["a", "b", "c", "d", "e"]);
     form_war_alliances(&mut world);
-
     let snapshot_before = world.snapshot();
     let journal_before = world.journal().clone();
     let quote = world
@@ -52,7 +47,6 @@ fn war_declaration_quote_is_deterministic_non_mutating_and_exposes_projected_cor
     let repeated_quote = world
         .war_declaration_quote("a", "alliance.red", "alliance.blue", 3)
         .expect("war quote remains available without submitting an action");
-
     assert_eq!(quote, repeated_quote);
     assert_eq!(world.snapshot(), snapshot_before);
     assert_eq!(world.journal(), &journal_before);
@@ -70,17 +64,14 @@ fn war_declaration_quote_is_deterministic_non_mutating_and_exposes_projected_cor
     assert!(quote.settlement_risk.contains("loss"));
     assert!(!quote.expected_narrative_or_module_reward.is_empty());
 }
-
 #[test]
 fn war_declaration_quote_reports_minimum_winning_intensity_from_the_active_settlement_path() {
     let mut world = World::new();
     register_agents(&mut world, &["a", "b", "c", "d", "e"]);
     form_war_alliances(&mut world);
-
     let quote = world
         .war_declaration_quote("a", "alliance.red", "alliance.blue", 3)
         .expect("war quote for a reachable threshold");
-
     // Core score: red members 2 * 10 + intensity, blue members 3 * 10. A tie wins.
     assert_eq!(quote.minimum_winning_intensity, Some(10));
     assert!(!quote.mobilization_affordable);
@@ -92,17 +83,14 @@ fn war_declaration_quote_reports_minimum_winning_intensity_from_the_active_settl
             .contains("mobilization")
     );
 }
-
 #[test]
 fn war_declaration_quote_blocks_a_recommended_declaration_until_mobilization_is_affordable() {
     let mut world = World::new();
     register_agents(&mut world, &["a", "b", "c", "d", "e"]);
     form_war_alliances(&mut world);
-
     let quote = world
         .war_declaration_quote("a", "alliance.red", "alliance.blue", 10)
         .expect("quote exposes the affordability blocker");
-
     assert_eq!(quote.mobilization_electricity_required, 52);
     assert_eq!(quote.mobilization_electricity_current, 0);
     assert_eq!(quote.mobilization_electricity_after, -52);
@@ -117,7 +105,6 @@ fn war_declaration_quote_blocks_a_recommended_declaration_until_mobilization_is_
             .contains("mobilization")
     );
 }
-
 #[test]
 fn war_declaration_quote_allows_an_exactly_affordable_winning_declaration() {
     let mut world = World::new();
@@ -129,17 +116,14 @@ fn war_declaration_quote_allows_an_exactly_affordable_winning_declaration() {
     world
         .set_agent_resource_balance("a", ResourceKind::Data, 38)
         .expect("seed exact data cost");
-
     let quote = world
         .war_declaration_quote("a", "alliance.red", "alliance.blue", 10)
         .expect("quote accepts exact affordability");
-
     assert!(quote.mobilization_affordable);
     assert_eq!(quote.mobilization_electricity_after, 0);
     assert_eq!(quote.mobilization_data_after, 0);
     assert_eq!(quote.recommended_war_action, "declare_war");
 }
-
 #[test]
 fn war_declaration_quote_fails_closed_when_the_m5_war_reducer_is_active() {
     let mut world = World::new();
@@ -204,13 +188,11 @@ fn war_declaration_quote_fails_closed_when_the_m5_war_reducer_is_active() {
             .active
             .contains_key(M5_GAMEPLAY_WAR_MODULE_ID)
     );
-
     assert_eq!(
         world.war_declaration_quote("a", "alliance.red", "alliance.blue", 3),
         Err("war_declaration_quote_missing")
     );
 }
-
 #[test]
 fn war_declaration_quote_waits_for_a_related_queued_declaration() {
     let mut world = World::new();
@@ -225,11 +207,9 @@ fn war_declaration_quote_waits_for_a_related_queued_declaration() {
         objective: "hold belt".to_string(),
         intensity: 3,
     });
-
     let quote = world
         .war_declaration_quote("a", "alliance.red", "alliance.blue", 3)
         .expect("queued action remains an advisory blocker");
-
     assert_eq!(quote.conflict_status, "pending_conflict");
     assert_eq!(quote.recommended_war_action, "wait");
     assert_eq!(quote.conflict_window_blocked_until, world.state().time);
@@ -239,7 +219,6 @@ fn war_declaration_quote_waits_for_a_related_queued_declaration() {
             .contains("queued DeclareWar")
     );
 }
-
 #[test]
 fn war_declaration_quote_does_not_promise_a_retry_tick_for_an_invalid_queued_declaration() {
     let mut world = World::new();
@@ -253,15 +232,12 @@ fn war_declaration_quote_does_not_promise_a_retry_tick_for_an_invalid_queued_dec
         objective: String::new(),
         intensity: 1,
     });
-
     let quote = world
         .war_declaration_quote("a", "alliance.red", "alliance.blue", 10)
         .expect("queued declaration is an advisory blocker before admission");
-
     assert_eq!(quote.conflict_status, "pending_conflict");
     assert_eq!(quote.conflict_window_blocked_until, world.state().time);
 }
-
 #[test]
 fn war_declaration_quote_does_not_use_a_queued_declaration_intensity_as_a_retry_promise() {
     let mut world = World::new();
@@ -276,15 +252,12 @@ fn war_declaration_quote_does_not_use_a_queued_declaration_intensity_as_a_retry_
         objective: "hold belt".to_string(),
         intensity: 1,
     });
-
     let quote = world
         .war_declaration_quote("a", "alliance.red", "alliance.blue", 10)
         .expect("queued declaration is an advisory blocker before admission");
-
     assert_eq!(quote.conflict_status, "pending_conflict");
     assert_eq!(quote.conflict_window_blocked_until, world.state().time);
 }
-
 #[test]
 fn war_declaration_quote_keeps_an_active_conflict_blocker_and_wait_alternative_visible() {
     let mut world = World::new();
@@ -300,13 +273,11 @@ fn war_declaration_quote_keeps_an_active_conflict_blocker_and_wait_alternative_v
         intensity: 3,
     });
     world.step().expect("declare active war");
-
     let snapshot_before = world.snapshot();
     let journal_before = world.journal().clone();
     let quote = world
         .war_declaration_quote("a", "alliance.red", "alliance.blue", 3)
         .expect("active-conflict quote must explain why another declaration is blocked");
-
     assert_eq!(world.snapshot(), snapshot_before);
     assert_eq!(world.journal(), &journal_before);
     assert!(
@@ -329,7 +300,6 @@ fn war_declaration_quote_keeps_an_active_conflict_blocker_and_wait_alternative_v
     );
     assert!(quote.why_this_war_is_worth_or_risky.contains("active"));
 }
-
 #[test]
 fn war_declaration_quote_exposes_versioned_checkpoint_logistics_runway_and_preserves_default_defer()
 {
@@ -340,12 +310,10 @@ fn war_declaration_quote_exposes_versioned_checkpoint_logistics_runway_and_prese
     use oasis7_agent_api::spatial_beacon::{
         CrisisInstanceV2, CrisisRuleModifier, SpatialCrisisAnchor,
     };
-
     let mut world = World::new();
     register_agents(&mut world, &["a", "b", "c", "d", "e"]);
     form_war_alliances(&mut world);
     seed_declaration_resources(&mut world);
-
     // Default War=Defer profile leaves versioned fields None and settlement_path == core_fallback.
     let default_quote = world
         .war_declaration_quote("a", "alliance.red", "alliance.blue", 10)
@@ -354,14 +322,12 @@ fn war_declaration_quote_exposes_versioned_checkpoint_logistics_runway_and_prese
     assert!(default_quote.estimated_supply_runway_windows.is_none());
     assert!(default_quote.route_loss_sensitivity_bps.is_none());
     assert!(default_quote.defender_hold_threshold.is_none());
-
     // Opt into explicit versioned CheckpointLogisticsV1 profile.
     world
         .set_versioned_conflict_settlement_profile(
             ConflictSettlementProfileV1::CheckpointLogisticsV1,
         )
         .expect("enable versioned profile");
-
     // Supply-starved aggressor (even at intensity 10): runway == 0 -> defender_holds_status_quo!
     let starved_quote = world
         .war_declaration_quote("a", "alliance.red", "alliance.blue", 2)
@@ -382,7 +348,6 @@ fn war_declaration_quote_exposes_versioned_checkpoint_logistics_runway_and_prese
             .map(|p| p.tie_or_starvation_outcome),
         Some(ConflictResolutionOutcomeV1::DefenderHoldsStatusQuo)
     );
-
     // Stage physical alloy_plate & hardware_part for aggressor and register an active logistics route.
     world
         .set_ledger_material_balance(MaterialLedgerId::agent("a"), "alloy_plate", 60)
@@ -408,14 +373,12 @@ fn war_declaration_quote_exposes_versioned_checkpoint_logistics_runway_and_prese
         .next()
         .cloned()
         .expect("registered route id");
-
     let supplied_quote = world
         .war_declaration_quote("a", "alliance.red", "alliance.blue", 2)
         .expect("supplied checkpoint quote");
     assert!(supplied_quote.estimated_supply_runway_windows.unwrap_or(0) > 0);
     assert_eq!(supplied_quote.projected_outcome, "attacker_wins_control");
     assert_eq!(supplied_quote.likely_winner_before_action, "alliance.red");
-
     // Register a CrisisInstanceV2 on edge-red-front: forecast phase keeps route_loss_sensitivity_bps unchanged,
     // while active phase raises route_loss_sensitivity_bps and lowers runway_windows!
     let now = world.state().time;
@@ -440,7 +403,6 @@ fn war_declaration_quote_exposes_versioned_checkpoint_logistics_runway_and_prese
     world
         .register_spatial_crisis_v2(crisis)
         .expect("register edge crisis");
-
     let forecast_quote = world
         .war_declaration_quote("a", "alliance.red", "alliance.blue", 2)
         .expect("forecast edge crisis quote");
@@ -448,7 +410,6 @@ fn war_declaration_quote_exposes_versioned_checkpoint_logistics_runway_and_prese
         forecast_quote.route_loss_sensitivity_bps,
         supplied_quote.route_loss_sensitivity_bps
     );
-
     world.step().expect("advance tick +1");
     world.step().expect("advance tick +2 (active_from_tick)");
     let active_crisis_quote = world

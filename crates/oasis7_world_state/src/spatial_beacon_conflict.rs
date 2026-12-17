@@ -822,29 +822,38 @@ impl WorldState {
         credit.electricity_after = after;
         crate::state::PowerPlantTickSettlementOutcome::Credited(credit)
     }
+    pub fn active_mounted_logistics_drone_slot_ids(
+        &self,
+        participant_agent_id: &str,
+        checkpoint_site_id: &str,
+    ) -> Vec<String> {
+        let Some(bytes) = self.module_states.get(CAPABILITY_BACKPRESSURE_MODULE_KEY) else {
+            return Vec::new();
+        };
+        if bytes.is_empty() {
+            return Vec::new();
+        }
+        let Ok(cap_reg) = serde_json::from_slice::<CompatCapabilityRegistryView>(bytes)
+            .or_else(|_| serde_cbor::from_slice::<CompatCapabilityRegistryView>(bytes))
+        else {
+            return Vec::new();
+        };
+        cap_reg
+            .mounted_slots
+            .iter()
+            .filter_map(|(slot_id, slot)| {
+                slot.matches_checkpoint_logistics_drone(participant_agent_id, checkpoint_site_id)
+                    .then(|| slot_id.clone())
+            })
+            .collect()
+    }
     pub fn count_active_mounted_logistics_drone_units(
         &self,
         participant_agent_id: &str,
         checkpoint_site_id: &str,
     ) -> u32 {
-        let Some(bytes) = self.module_states.get(CAPABILITY_BACKPRESSURE_MODULE_KEY) else {
-            return 0;
-        };
-        if bytes.is_empty() {
-            return 0;
-        }
-        let Ok(cap_reg) = serde_json::from_slice::<CompatCapabilityRegistryView>(bytes)
-            .or_else(|_| serde_cbor::from_slice::<CompatCapabilityRegistryView>(bytes))
-        else {
-            return 0;
-        };
-        cap_reg
-            .mounted_slots
-            .values()
-            .filter(|slot| {
-                slot.matches_checkpoint_logistics_drone(participant_agent_id, checkpoint_site_id)
-            })
-            .count() as u32
+        self.active_mounted_logistics_drone_slot_ids(participant_agent_id, checkpoint_site_id)
+            .len() as u32
     }
 }
 

@@ -196,6 +196,7 @@ fn emergency_power_flag_keeps_base_power_while_ordinary_admission_applies_durabi
     let f = &world.state.factories[FACTORY];
     let gate = crate::world::recipe_schedule_admission::RecipeGate {
         factory: crate::world::recipe_schedule_admission::RecipeFactory {
+            site_id: &f.site_id,
             builder: &f.builder_agent_id,
             slots: f.spec.recipe_slots,
             durability_ppm: f.durability_ppm,

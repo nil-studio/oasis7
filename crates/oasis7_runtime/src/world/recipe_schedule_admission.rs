@@ -71,6 +71,7 @@ impl<'a> RecipeRequest<'a> {
 
 #[derive(Clone, Copy)]
 pub(super) struct RecipeFactory<'a> {
+    pub(super) site_id: &'a str,
     pub(super) builder: &'a str,
     pub(super) slots: u16,
     pub(super) durability_ppm: i64,
@@ -97,6 +98,16 @@ pub(super) trait RecipeRead<'a>: RecipePathSource<'a> {
     fn market_loss_bps(&mut self, kind: &str) -> Result<i64, Self::Error>;
     fn market_tax_bps(&mut self) -> Result<u16, Self::Error>;
     fn product_stage(&mut self, id: &str) -> Result<Option<(&'a str, &'a str)>, Self::Error>;
+    fn scale_mining_output(
+        &mut self,
+        site_id: &str,
+        recipe_id: &str,
+        kind: &str,
+        amount: i64,
+    ) -> Result<i64, Self::Error> {
+        let _ = (site_id, recipe_id, kind);
+        Ok(amount)
+    }
 }
 
 pub(super) enum GateRejection<'a> {
@@ -308,8 +319,26 @@ pub(super) fn gate<'a, R: RecipeRead<'a>>(
     if plan.produce.is_empty() {
         return Ok(Err(EmptyProduction));
     }
+    let mut has_positive_produce = false;
     for (label, stacks) in [("produce", &plan.produce), ("byproduct", &plan.byproducts)] {
         for stack in stacks {
+            let effective_amount = if label == "produce" {
+                let scaled = read.scale_mining_output(
+                    factory.site_id,
+                    request.recipe,
+                    &stack.kind,
+                    stack.amount,
+                )?;
+                if scaled > 0 {
+                    has_positive_produce = true;
+                }
+                scaled
+            } else {
+                stack.amount
+            };
+            if effective_amount <= 0 {
+                continue;
+            }
             if let Some((module, digest)) = read.validator(&stack.kind)? {
                 let bytes = stack
                     .kind
@@ -318,17 +347,20 @@ pub(super) fn gate<'a, R: RecipeRead<'a>>(
                     .saturating_add(digest.len());
                 read.charge(8, (bytes as u64).saturating_mul(8))?;
                 if let Some(limit) = known_product_stack_limit(&stack.kind, module, digest)
-                    && stack.amount > limit
+                    && effective_amount > limit
                 {
                     return Ok(Err(OutputLimit {
                         label,
                         kind: &stack.kind,
-                        amount: stack.amount,
+                        amount: effective_amount,
                         limit,
                     }));
                 }
             }
         }
+    }
+    if !has_positive_produce {
+        return Ok(Err(EmptyProduction));
     }
     let actual = read.stage()?;
     let profile = read.profile(request.recipe)?;
@@ -597,6 +629,7 @@ impl<'a> RecipeRead<'a> for Hot<'a> {
     }
     fn factory(&mut self, id: &str) -> Result<Option<RecipeFactory<'a>>, Self::Error> {
         Ok(self.0.state.factories.get(id).map(|factory| RecipeFactory {
+            site_id: &factory.site_id,
             builder: &factory.builder_agent_id,
             slots: factory.spec.recipe_slots,
             durability_ppm: factory.durability_ppm,
@@ -666,6 +699,18 @@ impl<'a> RecipeRead<'a> for Hot<'a> {
             .product_profile(id)
             .map(|profile| (profile.product_id.as_str(), profile.unlock_stage.as_str())))
     }
+    fn scale_mining_output(
+        &mut self,
+        site_id: &str,
+        recipe_id: &str,
+        kind: &str,
+        amount: i64,
+    ) -> Result<i64, Self::Error> {
+        Ok(self
+            .0
+            .state
+            .scale_site_mining_output_amount(site_id, recipe_id, kind, amount))
+    }
 }
 
 pub(super) fn schedule_hot(
@@ -703,8 +748,13 @@ pub(super) fn schedule_hot(
             from_module_resolution,
         },
     );
+    let effective_produce = if world.state.has_spatial_beacon_registry() {
+        world.evaluate_site_mining_recipe_output(factory.site_id, recipe_id, &plan.produce)
+    } else {
+        plan.produce.clone()
+    };
     let effective_consume =
-        merge_recipe_consume_with_maintenance_sink(world, &plan.consume, &plan.produce);
+        merge_recipe_consume_with_maintenance_sink(world, &plan.consume, &effective_produce);
     // Both direct and module-backed new submissions are
     // site-bound. Historical RecipeStarted events remain
     // reducer-compatible through their persisted ledgers.
@@ -743,7 +793,7 @@ pub(super) fn schedule_hot(
         recipe_id: recipe_id.to_owned(),
         accepted_batches: plan.accepted_batches,
         consume: effective_consume,
-        produce: plan.produce.clone(),
+        produce: effective_produce,
         byproducts: plan.byproducts.clone(),
         power_required,
         power_owner_agent_id: Some(factory.builder.to_owned()),

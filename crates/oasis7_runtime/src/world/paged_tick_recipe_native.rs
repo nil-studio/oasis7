@@ -18,6 +18,7 @@ impl<'rows, C: FnMut() -> bool> RecipeRead<'rows> for Replay<'rows, '_, '_, '_, 
         Ok(self.factories.read(id, self.ctx)?.map(|read| {
             let row = read.factory();
             RecipeFactory {
+                site_id: &row.site_id,
                 builder: &row.builder_agent_id,
                 slots: row.spec.recipe_slots,
                 durability_ppm: read.durability_ppm(),
@@ -137,6 +138,22 @@ impl<'rows, C: FnMut() -> bool> RecipeRead<'rows> for Replay<'rows, '_, '_, '_, 
             .map(|row| &*row.0)
             .or_else(|| profiles.get(id))
             .map(|profile| (profile.product_id.as_str(), profile.unlock_stage.as_str())))
+    }
+
+    fn scale_mining_output(
+        &mut self,
+        site_id: &str,
+        recipe_id: &str,
+        kind: &str,
+        amount: i64,
+    ) -> Result<i64> {
+        let state = &self.factories.base.state;
+        if !state.has_spatial_beacon_registry() {
+            return Ok(amount);
+        }
+        self.ctx
+            .charge_work(1, site_id.len().saturating_add(kind.len()) as u64)?;
+        Ok(state.scale_site_mining_output_amount(site_id, recipe_id, kind, amount))
     }
 }
 
@@ -281,7 +298,8 @@ fn reserve_assembly<T, V, C: FnMut() -> bool>(
 fn assembly<C: FnMut() -> bool>(
     world: &crate::world::World,
     transit: &TransitRows<'_>,
-    request: RecipeRequest<'_>,
+    consume_input: &[MaterialStack],
+    produce_input: &[MaterialStack],
     maximum: usize,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<(Vec<MaterialStack>, MemoryReservation)> {
@@ -293,7 +311,7 @@ fn assembly<C: FnMut() -> bool>(
         text = text.checked_add(stack.kind.len()).ok_or_else(invalid)?;
         Ok(())
     };
-    for stack in &request.plan.consume {
+    for stack in consume_input {
         add(stack, ctx)?;
     }
     let changes = &transit.industry.products;
@@ -303,7 +321,7 @@ fn assembly<C: FnMut() -> bool>(
             .map(|row| &*row.0)
             .or_else(|| world.product_profile(key))
     };
-    for stack in &request.plan.produce {
+    for stack in produce_input {
         if !changes.is_empty() {
             pay_lookup(changes.len(), &stack.kind, ctx)?;
             pay_lookup(changes.len(), &stack.kind, ctx)?;
@@ -321,8 +339,8 @@ fn assembly<C: FnMut() -> bool>(
     }
     let fee = reserve_assembly::<MaterialStack, i64, _>(count, text, maximum, ctx)?;
     let rows = oasis7_world_state::state::apply_domain_event_industry_helpers::recipe_consume_with_product_lookup(
-        &request.plan.consume,
-        &request.plan.produce,
+        consume_input,
+        produce_input,
         product,
     );
     Ok((rows, fee))
@@ -395,7 +413,37 @@ pub(super) fn event<'a, C: FnMut() -> bool>(
             from_module_resolution,
         },
     );
-    let (consume, _consume_fee) = assembly(world, read.transit, request, maximum, read.ctx)?;
+    let mut scaled_produce = None;
+    let mut _scaled_produce_fee = None;
+    if world.state.has_spatial_beacon_registry() {
+        let mut produce_text = 0_usize;
+        for stack in &plan.produce {
+            read.ctx.charge_work(1, stack.kind.len() as u64)?;
+            produce_text = produce_text
+                .checked_add(stack.kind.len())
+                .ok_or_else(invalid)?;
+        }
+        _scaled_produce_fee = Some(reserve_assembly::<MaterialStack, (), _>(
+            plan.produce.len(),
+            produce_text,
+            maximum,
+            read.ctx,
+        )?);
+        scaled_produce = Some(world.evaluate_site_mining_recipe_output(
+            gate.factory.site_id,
+            request.recipe,
+            &plan.produce,
+        ));
+    }
+    let effective_produce = scaled_produce.as_deref().unwrap_or(&plan.produce);
+    let (consume, _consume_fee) = assembly(
+        world,
+        read.transit,
+        &plan.consume,
+        effective_produce,
+        maximum,
+        read.ctx,
+    )?;
     let bindings = match recipe_schedule_admission::logistics::bindings(
         request,
         gate.factory.input,
@@ -435,7 +483,7 @@ pub(super) fn event<'a, C: FnMut() -> bool>(
             recipe_id: request.recipe,
             accepted_batches: plan.accepted_batches,
             consume: &consume,
-            produce: &plan.produce,
+            produce: effective_produce,
             byproducts: &plan.byproducts,
             power_required,
             power_owner_agent_id: Some(gate.factory.builder),
