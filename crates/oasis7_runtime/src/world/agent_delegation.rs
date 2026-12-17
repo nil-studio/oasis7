@@ -16,8 +16,8 @@ use std::collections::BTreeMap;
 pub(crate) mod controls;
 #[path = "agent_delegation_projection.rs"]
 mod genesis_projection;
-pub(super) use genesis_projection::visit as visit_iws_delegation_projection;
 pub use controls::{AgentOwnerControlKindV1, AgentOwnerControlV1};
+pub(super) use genesis_projection::visit as visit_iws_delegation_projection;
 
 pub use oasis7_agent_api::world_quote::AgentDelegationGrantV1;
 
@@ -236,7 +236,10 @@ impl World {
     ) -> Result<AgentDelegationAuthorizationV1, WorldError> {
         let staged = StagedAgentDelegationGrant::new(grant);
         let commit = staged
-            .prepare(&BorrowedWorldView::new(self)?, &TransitionContext::default())
+            .prepare(
+                &BorrowedWorldView::new(self)?,
+                &TransitionContext::default(),
+            )
             .map_err(TransitionReject::into_world_error)?;
         let prev_cognition = self
             .persistence_dir
@@ -276,15 +279,32 @@ pub(crate) struct StagedAgentDelegationGrant {
     pub(crate) authorization: RefCell<Option<AgentDelegationAuthorizationV1>>,
 }
 impl StagedAgentDelegationGrant {
-    pub(crate) fn new(grant: AgentDelegationGrantV1) -> Self { Self { grant, authorization: RefCell::new(None) } }
-    pub(crate) fn take_authorization(&self) -> Option<AgentDelegationAuthorizationV1> { self.authorization.borrow_mut().take() }
+    pub(crate) fn new(grant: AgentDelegationGrantV1) -> Self {
+        Self {
+            grant,
+            authorization: RefCell::new(None),
+        }
+    }
+    pub(crate) fn take_authorization(&self) -> Option<AgentDelegationAuthorizationV1> {
+        self.authorization.borrow_mut().take()
+    }
 }
 impl StagedTransition for StagedAgentDelegationGrant {
     type Delta = AgentDelegationDelta;
-    fn prepare(&self, view: &BorrowedWorldView<'_>, _ctx: &TransitionContext) -> Result<PreparedStagedCommit<Self::Delta>, TransitionReject> {
-        let (delta, authorization) = view.world().prepare_agent_delegation_grant_delta(&self.grant)?;
+    fn prepare(
+        &self,
+        view: &BorrowedWorldView<'_>,
+        _ctx: &TransitionContext,
+    ) -> Result<PreparedStagedCommit<Self::Delta>, TransitionReject> {
+        let (delta, authorization) = view
+            .world()
+            .prepare_agent_delegation_grant_delta(&self.grant)?;
         *self.authorization.borrow_mut() = Some(authorization);
-        Ok(PreparedStagedCommit::new(view.base_head().clone(), None, delta))
+        Ok(PreparedStagedCommit::new(
+            view.base_head().clone(),
+            None,
+            delta,
+        ))
     }
 }
 
@@ -296,7 +316,12 @@ impl World {
         let mut ledger = self.delegation_ledger()?;
         self.stage_agent_delegation_grant_in_ledger(&mut ledger, grant.clone())?;
         let authorization = self.delegation_authorization(&ledger, grant)?;
-        Ok((AgentDelegationDelta { encoded_ledger: serde_json::to_value(&ledger)? }, authorization))
+        Ok((
+            AgentDelegationDelta {
+                encoded_ledger: serde_json::to_value(&ledger)?,
+            },
+            authorization,
+        ))
     }
 
     fn stage_agent_delegation_grant_in_ledger(
@@ -653,14 +678,45 @@ impl World {
                     .power_required
             }
             Action::ScheduleRecipe {
-                recipe_id, plan, ..
+                factory_id,
+                recipe_id,
+                plan,
+                ..
             } => {
-                let canonical = crate::builtin_recipe_plan(recipe_id, plan.accepted_batches)
+                let base_plan = crate::builtin_recipe_plan(recipe_id, plan.accepted_batches)
                     .ok_or_else(|| denied("domain_quote_unsupported"))?;
-                if *plan != canonical {
+                let world_plan = oasis7_world_state::state::industry_transition::batch_durability::build_world_paced_builtin_recipe_plan(
+                    &self.state,
+                    factory_id,
+                    recipe_id,
+                    plan.accepted_batches,
+                )
+                .ok_or_else(|| denied("domain_quote_unsupported"))?;
+                let preset_plan = oasis7_agent_api::world_quote::canonical_recipe_batch_preset_counts(recipe_id)
+                    .filter(|counts| counts.contains(&plan.accepted_batches))
+                    .and_then(|_| {
+                        oasis7_world_state::state::industry_transition::batch_durability::resolve_world_liquidity_preset_pacing_params(
+                            &self.state,
+                            factory_id,
+                            recipe_id,
+                        )
+                    })
+                    .and_then(|pacing| {
+                        oasis7_agent_api::world_quote::builtin_paced_recipe_plan(
+                            recipe_id,
+                            plan.accepted_batches,
+                            pacing,
+                        )
+                    });
+                let legacy_unpaced_compatible =
+                    world_plan.power_required == base_plan.power_required && *plan == base_plan;
+                if *plan != world_plan
+                    && preset_plan.as_ref() != Some(plan)
+                    && !legacy_unpaced_compatible
+                {
                     return Err(denied("domain_quote_plan_mismatch"));
                 }
-                canonical.power_required
+                world_plan.power_required
             }
             // Module-produced plans require their actual native plan at the
             // execution seam. Never trust a desired-batch request as a quote.
