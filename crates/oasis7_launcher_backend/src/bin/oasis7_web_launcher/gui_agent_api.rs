@@ -200,6 +200,10 @@ fn is_node_operator_action(action: &str) -> bool {
     )
 }
 
+fn is_player_lifecycle_action(action: &str) -> bool {
+    matches!(action, ACTION_START_GAME | ACTION_STOP_GAME)
+}
+
 pub(super) fn gui_agent_capabilities_response(node_operator: bool) -> GuiAgentCapabilitiesResponse {
     let query_targets = QUERY_ACTION_SPECS
         .iter()
@@ -214,7 +218,13 @@ pub(super) fn gui_agent_capabilities_response(node_operator: bool) -> GuiAgentCa
         actions: GUI_AGENT_ACTIONS
             .iter()
             .copied()
-            .filter(|action| node_operator || !is_node_operator_action(action))
+            .filter(|action| {
+                if node_operator {
+                    !is_player_lifecycle_action(action)
+                } else {
+                    !is_node_operator_action(action)
+                }
+            })
             .collect(),
         query_targets,
     }
@@ -258,6 +268,17 @@ pub(super) fn execute_gui_agent_action(
             request_host,
             "node_operator_only",
             "node lifecycle requires a dedicated --node-operator instance",
+            None,
+        );
+    }
+
+    if state.node_operator && is_player_lifecycle_action(action) {
+        return action_error(
+            state,
+            action,
+            request_host,
+            "player_instance_only",
+            "player lifecycle requires a player Web Launcher instance",
             None,
         );
     }

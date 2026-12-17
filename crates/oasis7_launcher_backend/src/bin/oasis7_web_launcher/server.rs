@@ -152,6 +152,19 @@ fn handle_connection(
         );
     }
 
+    if node_operator && matches!(path, "/api/start" | "/api/stop") {
+        return write_json_response(
+            &mut stream,
+            403,
+            &PlaneErrorResponse {
+                ok: false,
+                error_code: "player_instance_only".into(),
+                error: "player lifecycle requires a player Web Launcher instance".into(),
+                public_state: None,
+            },
+        );
+    }
+
     match (request.method.as_str(), path) {
         ("GET", "/healthz") => {
             write_http_response(&mut stream, 200, "text/plain; charset=utf-8", b"ok", false)?;
@@ -782,37 +795,148 @@ mod tests {
     }
 
     #[test]
+    fn operator_does_not_advertise_or_accept_player_lifecycle() {
+        let config = LauncherConfig {
+            chain_enabled: false,
+            chain_world_id: "retained-node-world".into(),
+            ..LauncherConfig::default()
+        };
+        let state = Arc::new(Mutex::new(ServiceState::new(
+            "unused-launcher".into(),
+            "unused-chain".into(),
+            config.clone(),
+        )));
+        for node_operator in [false, true] {
+            state.lock().unwrap().node_operator = node_operator;
+            let (status, capabilities) = control_request(
+                &state,
+                "GET",
+                "/api/gui-agent/capabilities",
+                "",
+                "localhost",
+                "",
+            );
+            assert_eq!(status, 200);
+            let actions = capabilities["actions"].as_array().unwrap();
+            for action in ["start_game", "stop_game"] {
+                assert_eq!(actions.iter().any(|item| item == action), !node_operator);
+                let request = if action == "start_game" {
+                    serde_json::json!({"action": action, "payload": {"scenario": "retired"}})
+                } else {
+                    serde_json::json!({"action": action})
+                };
+                let (status, result) = control_request(
+                    &state,
+                    "POST",
+                    "/api/gui-agent/action",
+                    &request.to_string(),
+                    "localhost",
+                    "",
+                );
+                assert_eq!(status, 200);
+                if node_operator {
+                    assert_eq!(result["error_code"], "player_instance_only");
+                } else if action == "start_game" {
+                    assert_eq!(result["error_code"], "invalid_request");
+                } else {
+                    assert_eq!(result["ok"], true);
+                }
+            }
+            for action in [
+                "start_chain",
+                "stop_chain",
+                "recover_chain",
+                "set_chain_network_tier",
+            ] {
+                assert_eq!(actions.iter().any(|item| item == action), node_operator);
+            }
+            for action in [
+                "submit_transfer",
+                "submit_feedback",
+                "query_explorer_overview",
+                "query_transfer_status",
+            ] {
+                assert!(
+                    actions.iter().any(|item| item == action),
+                    "missing {action}"
+                );
+            }
+            let (status, result) =
+                control_request(&state, "POST", "/api/start", "{", "localhost", "");
+            assert_eq!(status, if node_operator { 403 } else { 400 });
+            assert_eq!(
+                result["error_code"],
+                if node_operator {
+                    "player_instance_only"
+                } else {
+                    "invalid_request"
+                },
+            );
+            let (status, result) =
+                control_request(&state, "POST", "/api/stop", "", "localhost", "");
+            assert_eq!(status, if node_operator { 403 } else { 200 });
+            if node_operator {
+                assert_eq!(result["error_code"], "player_instance_only");
+            }
+            for path in ["/api/public/state", "/api/state", "/api/gui-agent/state"] {
+                let (status, _) = control_request(&state, "GET", path, "", "localhost", "");
+                assert_eq!(status, 200);
+            }
+            for path in ["/api/chain/transfer/status", "/api/chain/explorer/overview"] {
+                let (status, result) = control_request(&state, "GET", path, "", "localhost", "");
+                assert_eq!(status, 200);
+                assert_eq!(result["error_code"], "chain_disabled");
+            }
+            let (status, result) = control_request(
+                &state,
+                "POST",
+                "/api/chain/feedback",
+                r#"{"category":"bug","title":"Support fixture","description":"Detail","platform":"test","game_version":"test"}"#,
+                "localhost",
+                "",
+            );
+            assert_eq!(status, 200);
+            assert_eq!(result["error"], "chain runtime is disabled");
+            let state = state.lock().unwrap();
+            assert_eq!(state.config, config);
+            assert!(state.running.is_none() && state.chain_running.is_none());
+        }
+    }
+
+    #[test]
     fn retired_scenario_is_rejected_before_http_start_mutates_state() {
         let config = LauncherConfig {
             chain_world_id: "current-node-world".into(),
             ..LauncherConfig::default()
         };
-        let mut service = ServiceState::new(
+        let state = Arc::new(Mutex::new(ServiceState::new(
             "unused-launcher".into(),
             "unused-chain".into(),
             config.clone(),
-        );
-        service.node_operator = true;
-        let state = Arc::new(Mutex::new(service));
+        )));
         let requests = [
-            ("/api/start", r#"{"scenario":"sandbox"}"#, 400),
+            (false, "/api/start", r#"{"scenario":"sandbox"}"#, 400),
             (
+                true,
                 "/api/chain/start",
                 r#"{"scenario":"","chain_world_id":"replacement"}"#,
                 400,
             ),
             (
+                false,
                 "/api/gui-agent/action",
                 r#"{"action":"start_game","payload":{"scenario":"sandbox"}}"#,
                 200,
             ),
             (
+                true,
                 "/api/gui-agent/action",
                 r#"{"action":"start_chain","payload":{"config":{"scenario":null,"chain_world_id":"replacement"}}}"#,
                 200,
             ),
         ];
-        for (path, body, status) in requests {
+        for (node_operator, path, body, status) in requests {
+            state.lock().unwrap().node_operator = node_operator;
             let (actual_status, payload) =
                 control_request(&state, "POST", path, body, "localhost", "");
             assert_eq!(actual_status, status);

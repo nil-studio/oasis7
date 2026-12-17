@@ -177,31 +177,23 @@ fn parse_options_forces_chain_disable_for_hosted_public_join() {
 }
 
 #[test]
-fn parse_options_collects_repeat_validators() {
+fn parse_options_collects_repeat_validators_and_bootstrap_peers() {
     let options = parse_options([
         "--chain-node-validator",
         "node-a:40",
         "--chain-node-validator",
         "node-b:60",
-    ])
-    .expect("parse validators");
-
-    assert_eq!(
-        options.initial_config.chain_node_validators,
-        "node-a:40,node-b:60"
-    );
-}
-
-#[test]
-fn parse_options_collects_repeat_replication_bootstrap_peers() {
-    let options = parse_options([
         "--chain-replication-network-peer",
         "/ip4/127.0.0.1/tcp/4100",
         "--chain-replication-network-peer",
         "/dns4/bootstrap.example/tcp/4101",
     ])
-    .expect("parse bootstrap peers");
+    .expect("parse repeat chain options");
 
+    assert_eq!(
+        options.initial_config.chain_node_validators,
+        "node-a:40,node-b:60"
+    );
     assert_eq!(
         options.initial_config.chain_replication_bootstrap_peers,
         "/ip4/127.0.0.1/tcp/4100,/dns4/bootstrap.example/tcp/4101"
@@ -737,69 +729,51 @@ fn cli_options_default_launcher_bin_is_not_empty() {
 }
 
 #[test]
-fn remap_transfer_runtime_target_preserves_query_parameters() {
-    let mapped = remap_transfer_runtime_target(
-        "/api/chain/explorer/transactions?status=confirmed&limit=50",
-        "/api/chain/explorer/transactions",
-        "/v1/chain/explorer/transactions",
-    );
-    assert_eq!(
-        mapped,
-        "/v1/chain/explorer/transactions?status=confirmed&limit=50"
-    );
+fn remap_transfer_runtime_target_preserves_explorer_routes_and_query_parameters() {
+    for (raw, from_prefix, to_prefix, expected) in [
+        (
+            "/api/chain/explorer/transactions?status=confirmed&limit=50",
+            "/api/chain/explorer/transactions",
+            "/v1/chain/explorer/transactions",
+            "/v1/chain/explorer/transactions?status=confirmed&limit=50",
+        ),
+        (
+            "/api/chain/explorer/blocks?cursor=50&limit=25",
+            "/api/chain/explorer/blocks",
+            "/v1/chain/explorer/blocks",
+            "/v1/chain/explorer/blocks?cursor=50&limit=25",
+        ),
+        (
+            "/api/chain/explorer/address?account_id=player:alice&limit=20",
+            "/api/chain/explorer/address",
+            "/v1/chain/explorer/address",
+            "/v1/chain/explorer/address?account_id=player:alice&limit=20",
+        ),
+    ] {
+        assert_eq!(
+            remap_transfer_runtime_target(raw, from_prefix, to_prefix),
+            expected
+        );
+    }
 }
 
 #[test]
-fn remap_transfer_runtime_target_supports_explorer_blocks_pagination() {
-    let mapped = remap_transfer_runtime_target(
-        "/api/chain/explorer/blocks?cursor=50&limit=25",
-        "/api/chain/explorer/blocks",
-        "/v1/chain/explorer/blocks",
+fn stop_game_and_chain_process_noops_preserve_existing_error_states() {
+    let mut state = ServiceState::new(
+        "launcher".to_string(),
+        "chain".to_string(),
+        LauncherConfig::default(),
     );
-    assert_eq!(mapped, "/v1/chain/explorer/blocks?cursor=50&limit=25");
-}
-
-#[test]
-fn remap_transfer_runtime_target_supports_explorer_p1_address_query() {
-    let mapped = remap_transfer_runtime_target(
-        "/api/chain/explorer/address?account_id=player:alice&limit=20",
-        "/api/chain/explorer/address",
-        "/v1/chain/explorer/address",
-    );
-    assert_eq!(
-        mapped,
-        "/v1/chain/explorer/address?account_id=player:alice&limit=20"
-    );
-}
-
-#[test]
-fn stop_process_noop_preserves_error_state() {
-    let config = LauncherConfig {
-        chain_enabled: false,
-        ..LauncherConfig::default()
-    };
-    let mut state = ServiceState::new("launcher".to_string(), "chain".to_string(), config);
     state.process_state = ProcessState::StartFailed("boot failed".to_string());
+    state.chain_runtime_status = ChainRuntimeStatus::Unreachable("probe failed".to_string());
 
     stop_process(&mut state).expect("stop no-op should succeed");
+    stop_chain_process(&mut state).expect("chain stop no-op should succeed");
 
     assert!(matches!(
         state.process_state,
         ProcessState::StartFailed(ref detail) if detail == "boot failed"
     ));
-}
-
-#[test]
-fn stop_chain_process_noop_preserves_error_state() {
-    let config = LauncherConfig {
-        chain_enabled: true,
-        ..LauncherConfig::default()
-    };
-    let mut state = ServiceState::new("launcher".to_string(), "chain".to_string(), config);
-    state.chain_runtime_status = ChainRuntimeStatus::Unreachable("probe failed".to_string());
-
-    stop_chain_process(&mut state).expect("chain stop no-op should succeed");
-
     assert!(matches!(
         state.chain_runtime_status,
         ChainRuntimeStatus::Unreachable(ref detail) if detail == "probe failed"

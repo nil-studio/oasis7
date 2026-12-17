@@ -1055,104 +1055,59 @@ fn transfer_submit_handler_rejects_missing_signature() {
 }
 
 #[test]
-fn transfer_submit_handler_rejects_invalid_signature() {
+fn transfer_submit_handler_rejects_invalid_signature_and_account_auth_mismatch() {
     let _guard = lock_transfer_test_state();
-    let runtime = Arc::new(Mutex::new(NodeRuntime::new(
-        NodeConfig::new(
-            "node-transfer-submit-invalid-signature",
-            "world-transfer-submit-invalid-signature",
-            NodeRole::Sequencer,
+    for (suffix, seed_from, seed_to, expected_error) in [
+        ("invalid-signature", 13_u8, 14_u8, "invalid_signature"),
+        ("auth-mismatch", 15_u8, 16_u8, "account_auth_mismatch"),
+    ] {
+        let node_id = format!("node-transfer-submit-{suffix}");
+        let world_id = format!("world-transfer-submit-{suffix}");
+        let runtime = Arc::new(Mutex::new(NodeRuntime::new(
+            NodeConfig::new(node_id.as_str(), world_id.as_str(), NodeRole::Sequencer)
+                .expect("node config"),
+        )));
+
+        let mut request = build_signed_transfer_request(seed_from, seed_to, 7, 2);
+        if expected_error == "invalid_signature" {
+            request.signature = format!("{}{}", "octransferauth:v1:", "f".repeat(128));
+        } else {
+            let (mismatch_public_key, _) = transfer_test_signer(17);
+            request.from_account_id =
+                main_token_account_id_from_node_public_key(mismatch_public_key.as_str());
+        }
+        let body = serde_json::to_string(&request).expect("serialize request");
+
+        let (mut server_stream, mut client_stream) = tcp_stream_pair();
+        let raw_http = format!(
+            "POST /v1/chain/transfer/submit HTTP/1.1\r\nHost: 127.0.0.1:5121\r\nContent-Length: {}\r\n\r\n{}",
+            body.len(),
+            body
+        );
+        maybe_handle_transfer_submit_request(
+            &mut server_stream,
+            raw_http.as_bytes(),
+            &runtime,
+            "POST",
+            "/v1/chain/transfer/submit",
+            node_id.as_str(),
+            world_id.as_str(),
+            Path::new("."),
         )
-        .expect("node config"),
-    )));
+        .expect("handler should process request");
+        drop(server_stream);
 
-    let mut request = build_signed_transfer_request(13, 14, 7, 2);
-    request.signature = format!("{}{}", "octransferauth:v1:", "f".repeat(128));
-    let body = serde_json::to_string(&request).expect("serialize request");
-
-    let (mut server_stream, mut client_stream) = tcp_stream_pair();
-    let request = format!(
-        "POST /v1/chain/transfer/submit HTTP/1.1\r\nHost: 127.0.0.1:5121\r\nContent-Length: {}\r\n\r\n{}",
-        body.len(),
-        body
-    );
-    maybe_handle_transfer_submit_request(
-        &mut server_stream,
-        request.as_bytes(),
-        &runtime,
-        "POST",
-        "/v1/chain/transfer/submit",
-        "node-transfer-submit-invalid-signature",
-        "world-transfer-submit-invalid-signature",
-        Path::new("."),
-    )
-    .expect("handler should process request");
-    drop(server_stream);
-
-    client_stream
-        .set_read_timeout(Some(Duration::from_secs(2)))
-        .expect("set client timeout");
-    let mut response_bytes = Vec::new();
-    client_stream
-        .read_to_end(&mut response_bytes)
-        .expect("read handler response");
-    let (status, response): (u16, ChainTransferSubmitResponse) =
-        decode_http_json_response(&response_bytes);
-    assert_eq!(status, 400);
-    assert!(!response.ok);
-    assert_eq!(response.error_code.as_deref(), Some("invalid_signature"));
-}
-
-#[test]
-fn transfer_submit_handler_rejects_account_auth_mismatch() {
-    let _guard = lock_transfer_test_state();
-    let runtime = Arc::new(Mutex::new(NodeRuntime::new(
-        NodeConfig::new(
-            "node-transfer-submit-auth-mismatch",
-            "world-transfer-submit-auth-mismatch",
-            NodeRole::Sequencer,
-        )
-        .expect("node config"),
-    )));
-
-    let mut request = build_signed_transfer_request(15, 16, 7, 2);
-    let (mismatch_public_key, _) = transfer_test_signer(17);
-    request.from_account_id =
-        main_token_account_id_from_node_public_key(mismatch_public_key.as_str());
-    let body = serde_json::to_string(&request).expect("serialize request");
-
-    let (mut server_stream, mut client_stream) = tcp_stream_pair();
-    let request = format!(
-        "POST /v1/chain/transfer/submit HTTP/1.1\r\nHost: 127.0.0.1:5121\r\nContent-Length: {}\r\n\r\n{}",
-        body.len(),
-        body
-    );
-    maybe_handle_transfer_submit_request(
-        &mut server_stream,
-        request.as_bytes(),
-        &runtime,
-        "POST",
-        "/v1/chain/transfer/submit",
-        "node-transfer-submit-auth-mismatch",
-        "world-transfer-submit-auth-mismatch",
-        Path::new("."),
-    )
-    .expect("handler should process request");
-    drop(server_stream);
-
-    client_stream
-        .set_read_timeout(Some(Duration::from_secs(2)))
-        .expect("set client timeout");
-    let mut response_bytes = Vec::new();
-    client_stream
-        .read_to_end(&mut response_bytes)
-        .expect("read handler response");
-    let (status, response): (u16, ChainTransferSubmitResponse) =
-        decode_http_json_response(&response_bytes);
-    assert_eq!(status, 400);
-    assert!(!response.ok);
-    assert_eq!(
-        response.error_code.as_deref(),
-        Some("account_auth_mismatch")
-    );
+        client_stream
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .expect("set client timeout");
+        let mut response_bytes = Vec::new();
+        client_stream
+            .read_to_end(&mut response_bytes)
+            .expect("read handler response");
+        let (status, response): (u16, ChainTransferSubmitResponse) =
+            decode_http_json_response(&response_bytes);
+        assert_eq!(status, 400);
+        assert!(!response.ok);
+        assert_eq!(response.error_code.as_deref(), Some(expected_error));
+    }
 }

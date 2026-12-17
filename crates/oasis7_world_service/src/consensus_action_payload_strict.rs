@@ -88,17 +88,18 @@ fn catalog_root(
 }
 
 fn decode_original<T: serde::Serialize>(
-    raw: &ReservedValue<Vec<u8>>,
+    raw: &ReservedValue<impl std::borrow::Borrow<Vec<u8>>>,
     memory: &MemoryBudget,
     work: &mut CanonicalCborWorkV1,
     cancelled: &mut dyn FnMut() -> bool,
     maximum: usize,
     build: fn(&mut DecodeFrame<'_, '_>, CborSpan) -> DecodeResult<T>,
 ) -> DecodeResult<PaidValue<T>> {
-    if !raw.uses_budget(memory) || raw.reserved_bytes() < raw.capacity() {
+    let bytes = std::borrow::Borrow::<Vec<u8>>::borrow(&**raw);
+    if !raw.uses_budget(memory) || raw.reserved_bytes() < bytes.capacity() {
         return Err(DecodeError::Memory);
     }
-    decode_budgeted_cbor_root(raw.as_slice(), memory, work, cancelled, maximum, build)
+    decode_budgeted_cbor_root(bytes.as_slice(), memory, work, cancelled, maximum, build)
 }
 
 /// Structural result decoding only. The consumer must still validate the
@@ -287,6 +288,29 @@ pub fn retain_paid_committed_catalog_v1(
     cancelled: &mut dyn FnMut() -> bool,
     maximum_per_root: usize,
 ) -> Result<RetainedCatalogV1, CommittedEnvelopeError> {
+    retain_catalog(inputs, memory, work, cancelled, maximum_per_root)
+}
+
+/// Dark #8337. Borrow complete committed payload allocations under the same
+/// per-buffer reservation checks as owned input. The caller keeps the action
+/// backing and original reservations live throughout the read.
+pub fn retain_borrowed_committed_catalog_v1(
+    inputs: &[ReservedValue<&Vec<u8>>],
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    maximum_per_root: usize,
+) -> Result<RetainedCatalogV1, CommittedEnvelopeError> {
+    retain_catalog(inputs, memory, work, cancelled, maximum_per_root)
+}
+
+fn retain_catalog(
+    inputs: &[ReservedValue<impl std::borrow::Borrow<Vec<u8>>>],
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    maximum_per_root: usize,
+) -> Result<RetainedCatalogV1, CommittedEnvelopeError> {
     use super::RuntimeIntentConversionError::Decode;
     charge_batch(inputs.len(), work, cancelled).map_err(Decode)?;
     let (backing, mut records) = batch_storage(inputs.len(), memory).map_err(Decode)?;
@@ -331,7 +355,7 @@ fn charge_metadata(
 }
 
 fn probe_envelopes<E: From<super::RuntimeIntentConversionError>>(
-    inputs: &[ReservedValue<Vec<u8>>],
+    inputs: &[ReservedValue<impl std::borrow::Borrow<Vec<u8>>>],
     memory: &MemoryBudget,
     work: &mut CanonicalCborWorkV1,
     cancelled: &mut dyn FnMut() -> bool,
@@ -349,10 +373,11 @@ fn probe_envelopes<E: From<super::RuntimeIntentConversionError>>(
     let mut routes = CommittedRoutesV1::default();
     for raw in inputs {
         let envelope =
-            decode_paid_consensus_catalog_v1(raw, memory, work, cancelled, maximum_per_root)
+            decode_original(raw, memory, work, cancelled, maximum_per_root, catalog_root)
                 .map_err(Decode)
                 .map_err(E::from)?;
-        check(envelope.value(), raw.len(), work, cancelled)?;
+        let bytes = std::borrow::Borrow::<Vec<u8>>::borrow(&**raw);
+        check(envelope.value(), bytes.len(), work, cancelled)?;
         let mut nested = None;
         match &envelope.value().body {
             ConsensusActionPayloadBody::SimulatorAction { .. } => routes.simulator = true,

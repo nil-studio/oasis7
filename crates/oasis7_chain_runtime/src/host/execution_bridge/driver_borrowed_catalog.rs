@@ -1,0 +1,145 @@
+//! #8337 Candidate for an already authenticated, bootstrap-free commit.
+//! The caller owns consensus root, uniqueness and formal tick verification.
+use super::super::world_service_cleanup_v2::{RetainedBatchError, check_paid_routes};
+use oasis7_consensus::replicated_execution_input::{
+    REPLICATED_EXECUTION_INPUT_ACTION_ID, REPLICATED_EXECUTION_INPUT_SUBMITTER,
+};
+use oasis7_node::{NodeConsensusAction, NodeExecutionCommitContext};
+use oasis7_proto::{
+    budgeted_cbor::DecodeError,
+    memory_budget::{MemoryBudget, MemoryClass, ReservedValue},
+};
+use oasis7_wasm_abi::CanonicalCborWorkV1;
+use oasis7_world_service::consensus_action_payload::{
+    RetainedCatalogV1, RetainedRecordV1, retain_borrowed_committed_catalog_v1,
+};
+
+#[derive(Debug)]
+pub(in super::super) enum Error {
+    Input(DecodeError),
+    Bootstrap,
+    Batch(RetainedBatchError),
+}
+
+pub(in super::super) struct Batch<'a> {
+    catalog: RetainedCatalogV1,
+    actions: &'a [NodeConsensusAction],
+    // Keep all action and view capacity charged until the last borrow ends.
+    _views: ReservedValue<Vec<ReservedValue<&'a Vec<u8>>>>,
+}
+
+impl Batch<'_> {
+    pub(in super::super) fn records(
+        &self,
+    ) -> impl ExactSizeIterator<Item = (&NodeConsensusAction, &RetainedRecordV1)> {
+        self.actions.iter().zip(self.catalog.records())
+    }
+}
+
+fn charge(
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    visits: usize,
+    bytes: usize,
+) -> Result<(), Error> {
+    if cancelled() {
+        return Err(Error::Input(DecodeError::Cancelled));
+    }
+    let exhausted = || Error::Input(DecodeError::Work);
+    let remaining = work
+        .visits_remaining
+        .checked_sub(visits as u64)
+        .ok_or_else(exhausted)?;
+    work.bytes_remaining = work
+        .bytes_remaining
+        .checked_sub(bytes as u64)
+        .ok_or_else(exhausted)?;
+    work.visits_remaining = remaining;
+    Ok(())
+}
+
+pub(in super::super) fn retain<'a>(
+    context: &'a NodeExecutionCommitContext,
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    maximum: usize,
+) -> Result<Batch<'a>, Error> {
+    let actions = &context.committed_actions;
+    charge(work, cancelled, actions.len(), 0)?;
+    let overflow = || Error::Input(DecodeError::Memory);
+    let reserve = |bytes| {
+        memory
+            .reserve(bytes, MemoryClass::Ordinary)
+            .map_err(|e| Error::Input(DecodeError::Pool(e)))
+    };
+    let slots = actions
+        .len()
+        .checked_mul(std::mem::size_of::<ReservedValue<&Vec<u8>>>())
+        .ok_or_else(overflow)?;
+    let backing = reserve(
+        actions
+            .capacity()
+            .checked_mul(std::mem::size_of::<NodeConsensusAction>())
+            .and_then(|n| n.checked_add(slots))
+            .ok_or_else(overflow)?,
+    )?;
+    let mut views = Vec::new();
+    views
+        .try_reserve_exact(actions.len())
+        .map_err(|_| overflow())?;
+    if views.capacity() != actions.len() {
+        return Err(overflow());
+    }
+    for action in actions {
+        let bytes = &action.payload_cbor;
+        let fee = reserve(
+            bytes
+                .capacity()
+                .checked_add(action.submitter_player_id.capacity())
+                .and_then(|n| n.checked_add(action.payload_hash.capacity()))
+                .ok_or_else(overflow)?,
+        )?;
+        charge(
+            work,
+            cancelled,
+            1,
+            action
+                .submitter_player_id
+                .len()
+                .checked_mul(2)
+                .ok_or_else(overflow)?,
+        )?;
+        let player = action.submitter_player_id.trim();
+        if action.action_id == REPLICATED_EXECUTION_INPUT_ACTION_ID
+            || player == REPLICATED_EXECUTION_INPUT_SUBMITTER
+        {
+            return Err(Error::Bootstrap);
+        }
+        if action.action_id == 0 || player.is_empty() || action.payload_hash.len() != 64 {
+            return Err(Error::Input(DecodeError::Invalid));
+        }
+        // Avoid formatting potentially large diagnostics on invalid input.
+        let mut hash = blake3::Hasher::new();
+        for chunk in bytes.chunks(8192) {
+            charge(work, cancelled, 1, chunk.len())?;
+            hash.update(chunk);
+        }
+        charge(work, cancelled, 1, 64)?;
+        if hash.finalize().to_hex().as_str() != action.payload_hash {
+            return Err(Error::Input(DecodeError::Invalid));
+        }
+        views.push(fee.retain(bytes));
+    }
+    let views = backing.retain(views);
+    let catalog =
+        retain_borrowed_committed_catalog_v1(views.as_slice(), memory, work, cancelled, maximum)
+            .map_err(|e| Error::Batch(RetainedBatchError::Catalog(e)))?;
+    check_paid_routes(catalog.routes(), false)
+        .map_err(|e| Error::Batch(RetainedBatchError::Composition(e)))?;
+    Ok(Batch {
+        catalog,
+        actions,
+        _views: views,
+    })
+}

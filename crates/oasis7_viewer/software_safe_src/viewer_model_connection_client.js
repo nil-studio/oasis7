@@ -9,7 +9,9 @@ const number = (value) => Number.isSafeInteger(value) && value >= 0 ? value : nu
 const RUN_REASONS = new Set(["completed", "budget_exhausted", "pending_original", "rejected_original", "expired_original", "control_changed", "context_expired", "model_failed", "input_limit", "model_timeout", "invalid_model_output", "aborted", "host_failure"]);
 const MODEL_FAILURES = new Set(["input_limit", "output_limit", "model_identity_mismatch", "unexpected_streaming", "unsupported_finish_reason", "unsupported_tool", "invalid_tool_identity", "unsupported_content", "capability_unsupported", "other"]);
 function executionSnapshot(value) {
-  if (!value || !["running", "finished", "stopped"].includes(value.phase)) return null;
+  if (value == null) return null;
+  if (typeof value !== "object" || Array.isArray(value)
+    || !["running", "finished", "stopped"].includes(value.phase)) return { phase: "unknown" };
   return { phase: value.phase, reason: RUN_REASONS.has(value.reason) ? value.reason : null, model_failure: MODEL_FAILURES.has(value.model_failure) ? value.model_failure : null, successful_effects: number(value.successful_effects), model_calls_spent: number(value.model_calls_spent) };
 }
 export function modelConnectionSnapshot(value) {
@@ -62,9 +64,10 @@ export function createViewerModelConnectionClient({ fetch: fetchImpl = globalThi
       const value = await request("/capabilities");
       return {
         ok: value.ok === true,
-        enabled: value.enabled === true,
-        authenticated: value.authenticated === true,
-        legacy_execution_policy: ["management_only", "session_execution"].includes(value.legacy_execution_policy) ? value.legacy_execution_policy : "unknown",
+        enabled: typeof value.enabled === "boolean" ? value.enabled : null,
+        authenticated: typeof value.authenticated === "boolean" ? value.authenticated : null,
+        legacy_execution_policy: !Object.hasOwn(value, "legacy_execution_policy") ? null
+          : ["management_only", "session_execution"].includes(value.legacy_execution_policy) ? value.legacy_execution_policy : "unknown",
         reason: CODES.has(value.reason) ? value.reason : value.reason ? "request_failed" : "",
         presets: Array.isArray(value.presets) ? value.presets.slice(0, 64)
           .filter((preset) => preset && /^[a-zA-Z0-9_.:-]{1,128}$/.test(preset.id || "") && ["deepseek", "openrouter"].includes(preset.provider_id))

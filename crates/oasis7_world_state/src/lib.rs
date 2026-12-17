@@ -48,6 +48,9 @@ pub mod rules;
 pub mod snapshot;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod snapshot_delta;
+// dark: #9838
+#[cfg(not(target_arch = "wasm32"))]
+pub mod standing_policy;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod state;
 
@@ -144,6 +147,9 @@ pub use rules::*;
 pub use snapshot::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use snapshot_delta::*;
+// dark: #9838
+#[cfg(not(target_arch = "wasm32"))]
+pub use standing_policy::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use state::*;
 #[cfg(not(target_arch = "wasm32"))]

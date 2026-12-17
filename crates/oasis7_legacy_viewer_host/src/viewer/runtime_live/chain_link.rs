@@ -5,6 +5,7 @@ pub(super) use super::world_service_link::PreparedWorldServiceSubmission;
 use super::*;
 use crate::runtime::WorldEvent as RuntimeWorldEvent;
 use crate::world_service::verified_view::VerifiedWorldView;
+use oasis7_client_api::world_service::{EventCursor, ProjectionVersion};
 
 pub(super) struct PreparedChainLinkedRuntimeUpdate {
     pub(super) committed_height: u64,
@@ -20,7 +21,32 @@ pub(super) struct ChainLinkedRuntimeDispatch {
     pub(super) responses: Vec<ViewerResponse>,
 }
 
+pub(super) struct PublishedRecoveryProjection {
+    version: ProjectionVersion,
+    continuation: EventCursor,
+    logical_tick: u64,
+}
+
+impl PublishedRecoveryProjection {
+    pub(super) fn matches(&self, view: &VerifiedWorldView) -> bool {
+        &self.version == view.version()
+            && &self.continuation == view.continuation()
+            && self.logical_tick == view.logical_tick()
+    }
+}
+
 impl ViewerRuntimeLiveServer {
+    /// Install the cursor identity only when publishing the corresponding
+    /// Runtime projection. Provider readbacks update the working cache alone.
+    pub(super) fn install_published_recovery_view(&mut self, view: VerifiedWorldView) {
+        self.published_recovery_projection = Some(PublishedRecoveryProjection {
+            version: view.version().clone(),
+            continuation: view.continuation().clone(),
+            logical_tick: view.logical_tick(),
+        });
+        self.verified_world_view = Some(view);
+    }
+
     pub(super) fn apply_chain_linked_runtime_update(
         &mut self,
         prepared: PreparedChainLinkedRuntimeUpdate,
@@ -91,6 +117,16 @@ impl ViewerRuntimeLiveServer {
             .clear_stale_local_test_bindings_for_world(&prepared.world);
 
         if unchanged {
+            // A provider readback may have displaced the published source in
+            // the working cache. A reread of the exact published identity
+            // restores it without publishing the mirror or replaying events.
+            if self
+                .published_recovery_projection
+                .as_ref()
+                .is_some_and(|published| published.matches(&prepared.verified_view))
+            {
+                self.verified_world_view = Some(prepared.verified_view);
+            }
             return Ok(ChainLinkedRuntimeDispatch {
                 advanced: false,
                 responses: Vec::new(),
@@ -107,9 +143,9 @@ impl ViewerRuntimeLiveServer {
         }
 
         let runtime_events = prepared.service_events;
-        self.verified_world_view = Some(prepared.verified_view);
         self.world = prepared.world;
         self.last_chain_committed_height = prepared.committed_height;
+        self.install_published_recovery_view(prepared.verified_view);
         // Observing a committed world is not a player-attributable action.
         self.update_gameplay_feedback_from_runtime_events(&runtime_events);
 
