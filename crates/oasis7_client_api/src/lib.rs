@@ -36,6 +36,7 @@ pub use config::{
     canonical_execution_lane, canonical_provider_backend, canonical_provider_contract,
     canonical_provider_transport,
 };
+pub use formal_projection::ProjectionRangeMetadata;
 pub use provider::{
     ProviderCompatibilityReport, ProviderCompatibilityStatus, ProviderError, ProviderHealth,
     ProviderInfo, ProviderProbe, evaluate_provider_compatibility, provider_phase1_required_actions,

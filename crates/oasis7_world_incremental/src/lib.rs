@@ -154,6 +154,8 @@ mod incremental_qualification_class;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_qualified_record_lifecycle;
 #[cfg(not(target_arch = "wasm32"))]
+mod incremental_qualified_transition_receiver;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_record_columns_read;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_record_diff;
