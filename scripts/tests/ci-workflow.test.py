@@ -20,7 +20,6 @@ ROOT = Path(__file__).resolve().parents[2]
 RAW_WORKFLOW = (ROOT / '.github/workflows/rust.yml').read_text()
 CONFIG = json.loads((ROOT / 'scripts/ci-required-scope.json').read_text())
 
-
 def workflow_jobs(workflow):
     jobs = dict(re.findall(r'^  ([a-z][a-z0-9_-]*):\n(.*?)(?=^  [a-z][a-z0-9_-]*:|\Z)',
                           workflow.split('\njobs:\n', 1)[1], re.M | re.S))
@@ -65,7 +64,6 @@ def workflow_jobs(workflow):
             jobs[name] = re.sub(r'^    uses:\s*\S+.*', '', job, flags=re.M | re.S).rstrip() + '\n' + inner
     return jobs
 
-
 def workflow_contract_view(workflow):
     """Use each job's actual steps for both positive contracts and mutations."""
     header = workflow.split('\njobs:\n', 1)[0]
@@ -86,7 +84,6 @@ def workflow_step_script(job, name):
         return textwrap.dedent(step.split('        run: |\n', 1)[1])
     return step.split('        run: ', 1)[1].splitlines()[0] + '\n'
 
-
 def project_selection(directory, plan=None):
     root = Path(directory)
     selection = root / 'selection.json'
@@ -100,7 +97,6 @@ def project_selection(directory, plan=None):
     if result.returncode:
         raise AssertionError(result.stdout + result.stderr)
     return json.loads(dict(line.split('=', 1) for line in output.read_text().splitlines())['plan'])
-
 
 def large_transport_plan():
     return dict(scope='targeted', execution_profile='pr-fast', fast_plan_version=1,
@@ -117,7 +113,6 @@ TRUSTED_SOURCE_WRITERS = (
     'oasis7-test-build-trusted', 'formal-debug-build-trusted',
     'formal-endpoint-build-trusted', 'full-regression',
 )
-
 
 def validate_mold_checkout_reuse(tools, setup, source):
     def inputs(step):
@@ -145,7 +140,6 @@ def validate_mold_checkout_reuse(tools, setup, source):
     assert platform == guards(setup) and platform in ([], ["runner.os == 'Linux'"])
     fallback = ("runner.os != 'Linux' || " if platform else '') + different
     assert guards(source) == ["${{ " + fallback + " }}"], 'only the identical nonempty source may skip checkout'
-
 
 def workspace_support_image_matrix(job):
     pair = "matrix.execution == 'signer-context-image'" in job
@@ -890,11 +884,14 @@ def full_regression_cache_token_steps(job):
         if 'GH_TOKEN:' not in step:
             continue
         if 'id: full-dependencies' in step:
-            # Pin the complete adjacent installer and writer from #9407, including the core-only token and save guard.
             installer = '      - name: Install Full dependency admission\n'
             assert not dependency and steps.count(installer) == 1
+            img_dig = re.search(r'^      image: ghcr\.io/nil-studio/oasis7/ci-rust-full-regression@sha256:([0-9a-f]{64})$', header, re.M)[1]
+            key_line = f'          shared-key: ci-rust-full-regression-{img_dig}-native-v1\n'
             block = steps[steps.index(installer):steps.index(step) + len(step)]
-            assert hashlib.sha256(block.encode()).hexdigest() == '8df12c28a539f9c19a5a692dccb2c1c1e521b52b47fb428e0f2cffa35e3398d2'
+            assert key_line in block and block.count('shared-key:') == 1
+            canon = block.replace(key_line, '          shared-key: ci-rust-full-regression-d673f5ff6fe58b0b5a6c838ba2d08925167457585bfe9299bf55228e6be738df-native-v1\n', 1)
+            assert hashlib.sha256(canon.encode()).hexdigest() == '8df12c28a539f9c19a5a692dccb2c1c1e521b52b47fb428e0f2cffa35e3398d2'
             assert "        shard:\n          - core\n          - support\n          - wasmtime\n" in header and "      OASIS7_FULL_SHARD: ${{ matrix.shard }}\n" in header
             dependency.append(step)
             continue
