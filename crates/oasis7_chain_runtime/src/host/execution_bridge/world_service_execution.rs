@@ -77,20 +77,92 @@ impl StagedResults {
             return Err("cancelled terminal result batch");
         }
         let mut target = Self::reserved(self.len(), memory).map_err(|_| "terminal result slots")?;
-        let fee = target._reservation.as_mut().expect("reserved staging");
         for original in &self.results {
-            let decoded = super::driver_replicated_input::borrowed_catalog::paid_result(
-                original, memory, work, cancelled, maximum,
-            )
-            .map_err(|_| "terminal result conversion")?;
-            if decoded.value() != original {
-                return Err("terminal result changed");
-            }
-            decoded.append_into_preallocated_vec(&mut target.results, fee)?;
-            target.runtime_action_ids.push(None);
+            target.append_paid(original, memory, work, cancelled, maximum)?;
         }
         if cancelled() {
             return Err("cancelled terminal result batch");
+        }
+        Ok(target)
+    }
+
+    #[cfg(test)]
+    fn append_paid(
+        &mut self,
+        original: &CanonicalIntentResultV1,
+        memory: &oasis7_proto::memory_budget::MemoryBudget,
+        work: &mut oasis7_wasm_abi::CanonicalCborWorkV1,
+        cancelled: &mut dyn FnMut() -> bool,
+        maximum: usize,
+    ) -> Result<(), &'static str> {
+        let fee = self._reservation.as_mut().expect("reserved staging");
+        let decoded = super::driver_replicated_input::borrowed_catalog::paid_result(
+            original, memory, work, cancelled, maximum,
+        )
+        .map_err(|_| "terminal result conversion")?;
+        if decoded.value() != original {
+            return Err("terminal result changed");
+        }
+        decoded.append_into_preallocated_vec(&mut self.results, fee)?;
+        self.runtime_action_ids.push(None);
+        Ok(())
+    }
+
+    // The legacy caller owns the staging source and temporary event JSON.
+    // Only the fully decoded destination may leave this handoff. Restore the
+    // source before propagating any codec refusal so the entire batch can retry.
+    #[cfg(test)]
+    pub(super) fn paid_journal_copy(
+        &mut self,
+        world: &World,
+        memory: &oasis7_proto::memory_budget::MemoryBudget,
+        work: &mut oasis7_wasm_abi::CanonicalCborWorkV1,
+        cancelled: &mut dyn FnMut() -> bool,
+        maximum: usize,
+    ) -> Result<Self, String> {
+        if self._reservation.is_some()
+            || self.results.len() != self.runtime_action_ids.len()
+            || self.runtime_action_ids.iter().all(Option::is_none)
+        {
+            return Err("expected journal-backed legacy batch".into());
+        }
+        if cancelled() {
+            return Err("cancelled journal batch".into());
+        }
+        let mut target = Self::reserved(self.len(), memory)?;
+        for (original, id) in self.results.iter_mut().zip(&self.runtime_action_ids) {
+            let Some(id) = *id else {
+                target.append_paid(original, memory, work, cancelled, maximum)?;
+                continue;
+            };
+            if !original.receipt.is_object() || original.receipt.get("events").is_some() {
+                return Err("expected unfinished journal receipt".into());
+            }
+            let (events, rejection) = journal_evidence(world, id, || {
+                if cancelled() {
+                    return Err("cancelled journal scan".into());
+                }
+                work.visits_remaining = work
+                    .visits_remaining
+                    .checked_sub(1)
+                    .ok_or("journal visit budget")?;
+                Ok(())
+            })?;
+            let previous = rejection.map(|reason| original.rejected.replace(reason));
+            original.receipt["events"] = events;
+            let outcome = target.append_paid(original, memory, work, cancelled, maximum);
+            original
+                .receipt
+                .as_object_mut()
+                .expect("receipt object")
+                .remove("events");
+            if let Some(old) = previous {
+                original.rejected = old;
+            }
+            outcome?;
+        }
+        if cancelled() {
+            return Err("cancelled journal batch".into());
         }
         Ok(target)
     }
@@ -443,6 +515,35 @@ fn apply_sources<T: IntentSource>(
     Ok(staged)
 }
 
+fn journal_evidence(
+    world: &World,
+    id: u64,
+    mut visit: impl FnMut() -> Result<(), String>,
+) -> Result<(serde_json::Value, Option<String>), String> {
+    // Build the final receipt array directly in journal order.
+    let mut events = Vec::new();
+    let mut first_rejection = None;
+    for event in world.journal().events.iter() {
+        visit()?;
+        if event.caused_by != Some(CausedBy::Action(id)) {
+            continue;
+        }
+        if first_rejection.is_none()
+            && let WorldEventBody::Domain(DomainEvent::ActionRejected { action_id, reason }) =
+                &event.body
+            && *action_id == id
+        {
+            first_rejection = Some(format!("{reason:?}"));
+        }
+        events.push(serde_json::to_value(event).map_err(|e| e.to_string())?);
+    }
+    // No terminal evidence cannot be represented as a successful receipt.
+    if events.is_empty() {
+        return Err("service gameplay execution produced no correlated event evidence".into());
+    }
+    Ok((serde_json::Value::Array(events), first_rejection))
+}
+
 pub(super) fn finalize_intents(world: &mut World, staged: StagedResults) -> Result<(), String> {
     if staged.results.len() != staged.runtime_action_ids.len() {
         return Err("staged service action count mismatch".into());
@@ -450,32 +551,11 @@ pub(super) fn finalize_intents(world: &mut World, staged: StagedResults) -> Resu
     for (mut result, runtime_action_id) in staged.results.into_iter().zip(staged.runtime_action_ids)
     {
         if let Some(id) = runtime_action_id {
-            // Build the final receipt array directly in journal order.
-            let mut events = Vec::new();
-            let mut first_rejection = None;
-            for event in world.journal().events.iter() {
-                if event.caused_by != Some(CausedBy::Action(id)) {
-                    continue;
-                }
-                if first_rejection.is_none()
-                    && let WorldEventBody::Domain(DomainEvent::ActionRejected { action_id, reason }) =
-                        &event.body
-                    && *action_id == id
-                {
-                    first_rejection = Some(format!("{reason:?}"));
-                }
-                events.push(serde_json::to_value(event).map_err(|e| e.to_string())?);
-            }
+            let (events, first_rejection) = journal_evidence(world, id, || Ok(()))?;
             if let Some(reason) = first_rejection {
                 result.rejected = Some(reason);
             }
-            // No terminal evidence cannot be represented as a successful receipt.
-            if events.is_empty() {
-                return Err(
-                    "service gameplay execution produced no correlated event evidence".into(),
-                );
-            }
-            result.receipt["events"] = serde_json::Value::Array(events);
+            result.receipt["events"] = events;
         }
         world.record_world_service_result(result)?;
     }
