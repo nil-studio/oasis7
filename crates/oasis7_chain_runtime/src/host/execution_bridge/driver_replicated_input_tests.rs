@@ -134,6 +134,72 @@ fn paid_simulator_catalog_matches_host_mixed_batch_and_retains_originals() {
             .unwrap()
         };
         let mut raw: [ReservedValue<Vec<u8>>; 5] = std::array::from_fn(|i| encode(&envelopes[i]));
+        {
+            use super::borrowed_catalog::{Error, retain};
+            use oasis7_proto::{budgeted_cbor::DecodeError, memory_budget::MemoryClass};
+            let mut candidate = context.clone();
+            candidate.committed_actions = raw
+                .iter()
+                .enumerate()
+                .map(|(i, bytes)| {
+                    oasis7_node::NodeConsensusAction::from_payload(
+                        100 + i as u64,
+                        "transport",
+                        bytes.as_slice().to_vec(),
+                    )
+                    .unwrap()
+                })
+                .collect();
+            candidate.action_root =
+                compute_consensus_action_root(&candidate.committed_actions).unwrap();
+            let baseline = memory.used();
+            let attempt = |c| retain(c, &memory, &mut allowance(), &mut || false, maximum);
+            let pressure = memory
+                .reserve(maximum - baseline, MemoryClass::Ordinary)
+                .unwrap();
+            assert!(matches!(
+                attempt(&candidate),
+                Err(Error::Input(DecodeError::Pool(_)))
+            ));
+            drop(pressure);
+            assert!(matches!(
+                retain(&candidate, &memory, &mut allowance(), &mut || true, maximum),
+                Err(Error::Input(DecodeError::Cancelled))
+            ));
+            assert_eq!(memory.used(), baseline);
+            let batch = attempt(&candidate).unwrap();
+            assert_eq!(batch.records().len(), raw.len());
+            for (i, (action, record)) in batch.records().enumerate() {
+                assert!(std::ptr::eq(action, &candidate.committed_actions[i]));
+                assert_eq!(action.action_id, 100 + i as u64);
+                assert_eq!(record.envelope(), &envelopes[i]);
+            }
+            drop(batch);
+            assert_eq!(memory.used(), baseline);
+            candidate.committed_actions[4].payload_cbor[0] ^= 1;
+            assert!(matches!(
+                retain(
+                    &candidate,
+                    &memory,
+                    &mut allowance(),
+                    &mut || false,
+                    maximum
+                ),
+                Err(Error::Input(DecodeError::Invalid))
+            ));
+            candidate.committed_actions[4].action_id = u64::MAX;
+            assert!(matches!(
+                retain(
+                    &candidate,
+                    &memory,
+                    &mut allowance(),
+                    &mut || false,
+                    maximum
+                ),
+                Err(Error::Bootstrap)
+            ));
+            assert_eq!(memory.used(), baseline);
+        }
         let mut budget = allowance();
         let mut check = |records: &[ReservedValue<Vec<u8>>]| {
             let baseline = memory.used();
