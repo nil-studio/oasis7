@@ -235,6 +235,21 @@ pub(super) mod tests {
     #[test]
     fn session_recovery_lifecycle_uses_verified_cursor_tick_and_key_binding() {
         let mut server = fixture_owned(41, 1, false, true);
+        let reread = super::super::chain_link::PreparedChainLinkedRuntimeUpdate {
+            committed_height: 41,
+            world: server.world.clone(),
+            verified_view: server.verified_world_view.as_ref().unwrap().clone(),
+            service_events: Vec::new(),
+            intent_results: Vec::new(),
+        };
+        replace_session_view_from_provider_read(&mut server, "unpublished-continuation");
+        assert!(server.published_verified_service_view().is_none());
+        let unchanged = server
+            .apply_chain_linked_runtime_update(reread, &mut RuntimeLiveSession::new())
+            .unwrap();
+        assert!(!unchanged.advanced && unchanged.responses.is_empty());
+        assert!(server.published_verified_service_view().is_some());
+
         let mut mirror = server.world.state().clone();
         mirror.time = 90;
         mirror.starter_oc_claims.clear();

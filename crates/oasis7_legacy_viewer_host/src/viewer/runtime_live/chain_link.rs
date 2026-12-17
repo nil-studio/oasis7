@@ -117,6 +117,16 @@ impl ViewerRuntimeLiveServer {
             .clear_stale_local_test_bindings_for_world(&prepared.world);
 
         if unchanged {
+            // A provider readback may have displaced the published source in
+            // the working cache. A reread of the exact published identity
+            // restores it without publishing the mirror or replaying events.
+            if self
+                .published_recovery_projection
+                .as_ref()
+                .is_some_and(|published| published.matches(&prepared.verified_view))
+            {
+                self.verified_world_view = Some(prepared.verified_view);
+            }
             return Ok(ChainLinkedRuntimeDispatch {
                 advanced: false,
                 responses: Vec::new(),
