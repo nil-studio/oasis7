@@ -20,6 +20,22 @@ fn sample_grant() -> AgentDelegationGrantV1 {
     }
 }
 
+fn control_ctx(
+    grant: Option<&AgentDelegationGrantV1>,
+    current_tick: WorldTime,
+    event_seq: WorldEventId,
+) -> StandingPolicyControlContextV1<'_> {
+    StandingPolicyControlContextV1 {
+        world_id: "world-1",
+        owner_id: "owner-1",
+        owner_source_id: "starter_claim:agent-0:0",
+        agent_id: "agent-0",
+        current_tick,
+        event_seq,
+        grant_lookup: grant,
+    }
+}
+
 fn sample_policy() -> StandingPolicyV1 {
     let grant = sample_grant();
     let op = StandingPolicyControlOperationV1::CreateStandingPolicy {
@@ -43,20 +59,10 @@ fn sample_policy() -> StandingPolicyV1 {
             min_durability_ppm: 200_000,
         },
     };
-    match apply_standing_policy_owner_operation(
-        None,
-        "world-1",
-        "owner-1",
-        "starter_claim:agent-0:0",
-        "agent-0",
-        10,
-        100,
-        Some(&grant),
-        &op,
-    )
-    .expect("create standing policy")
+    match apply_standing_policy_owner_operation(None, &control_ctx(Some(&grant), 10, 100), &op)
+        .expect("create standing policy")
     {
-        StandingPolicyControlOutcomeV1::Mutated { policy, .. } => policy,
+        StandingPolicyControlOutcomeV1::Mutated { policy, .. } => *policy,
         other => panic!("unexpected control outcome: {other:?}"),
     }
 }
@@ -127,13 +133,7 @@ fn non_active_statuses_reject_business_actions_with_zero_mutation_and_allow_reco
         };
         let report = apply_standing_policy_owner_operation(
             Some(&policy),
-            "world-1",
-            "owner-1",
-            "starter_claim:agent-0:0",
-            "agent-0",
-            15,
-            110,
-            Some(&grant),
+            &control_ctx(Some(&grant), 15, 110),
             &reconcile,
         )
         .expect("read-only reconcile remains available while non-Active");
@@ -330,7 +330,7 @@ fn prior_outcome_unknown_blocks_new_submissions_and_resume_until_reconciled() {
     let policy = sample_policy();
 
     let admitted = match evaluate_standing_policy_submission(&policy, &baseline_input(&grant)) {
-        StandingPolicyAdmissionOutcomeV1::Admitted { updated_policy } => updated_policy,
+        StandingPolicyAdmissionOutcomeV1::Admitted { updated_policy } => *updated_policy,
         other => panic!("expected admission, got {other:?}"),
     };
     assert_eq!(admitted.in_flight_reserved_progress, 4);
@@ -362,13 +362,7 @@ fn prior_outcome_unknown_blocks_new_submissions_and_resume_until_reconciled() {
     };
     let err = apply_standing_policy_owner_operation(
         Some(&unknown_policy),
-        "world-1",
-        "owner-1",
-        "starter_claim:agent-0:0",
-        "agent-0",
-        14,
-        107,
-        Some(&grant),
+        &control_ctx(Some(&grant), 14, 107),
         &premature_resume,
     )
     .expect_err("cannot resume past unresolved OutcomeUnknown");
@@ -399,13 +393,7 @@ fn prior_outcome_unknown_blocks_new_submissions_and_resume_until_reconciled() {
     };
     let resumed = apply_standing_policy_owner_operation(
         Some(&reconciled),
-        "world-1",
-        "owner-1",
-        "starter_claim:agent-0:0",
-        "agent-0",
-        16,
-        109,
-        Some(&grant),
+        &control_ctx(Some(&grant), 16, 109),
         &valid_resume,
     )
     .expect("resume after original request reconciled");

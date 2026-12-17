@@ -55,10 +55,10 @@ pub enum StandingPolicyRejectionV1 {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StandingPolicyAdmissionOutcomeV1 {
     Admitted {
-        updated_policy: StandingPolicyV1,
+        updated_policy: Box<StandingPolicyV1>,
     },
     BlockedZeroDebit {
-        updated_policy: Option<StandingPolicyV1>,
+        updated_policy: Option<Box<StandingPolicyV1>>,
         lifecycle_event: Option<StandingPolicyLifecycleEventV1>,
         rejection: StandingPolicyRejectionV1,
     },
@@ -90,60 +90,66 @@ pub struct StandingPolicyAdmissionInputV1<'a> {
     pub durability_ppm: u32,
 }
 
-fn escalate_policy(
-    policy: &StandingPolicyV1,
+struct EscalationSpec {
     trigger_kind: StandingPolicyEscalationTriggerKindV1,
     observed_value: u64,
     threshold_value: u64,
     blocking_cut_seq: WorldEventId,
     blocking_request_id: Option<String>,
-    detail: impl Into<String>,
+    detail: String,
     tick: WorldTime,
+}
+
+fn escalate_policy(
+    policy: &StandingPolicyV1,
+    spec: EscalationSpec,
 ) -> StandingPolicyAdmissionOutcomeV1 {
     let record = StandingPolicyEscalationRecordV1 {
-        trigger_kind,
-        observed_value,
-        threshold_value,
-        blocking_cut_seq,
-        blocking_request_id: blocking_request_id.clone(),
-        detail: detail.into(),
+        trigger_kind: spec.trigger_kind,
+        observed_value: spec.observed_value,
+        threshold_value: spec.threshold_value,
+        blocking_cut_seq: spec.blocking_cut_seq,
+        blocking_request_id: spec.blocking_request_id.clone(),
+        detail: spec.detail,
     };
     let mut next = policy.clone();
     next.revision = next.revision.saturating_add(1);
     next.status = StandingPolicyStatusV1::Escalated(record.clone());
-    next.updated_at_tick = tick;
-    next.last_event_seq = blocking_cut_seq;
+    next.updated_at_tick = spec.tick;
+    next.last_event_seq = spec.blocking_cut_seq;
     let event = StandingPolicyLifecycleEventV1::StandingPolicyEscalated {
         policy_id: next.policy_id.clone(),
         revision: next.revision,
-        trigger_kind,
-        observed_value,
-        threshold_value,
-        blocking_cut_seq,
-        blocking_request_id,
-        tick,
+        trigger_kind: spec.trigger_kind,
+        observed_value: spec.observed_value,
+        threshold_value: spec.threshold_value,
+        blocking_cut_seq: spec.blocking_cut_seq,
+        blocking_request_id: spec.blocking_request_id,
+        tick: spec.tick,
     };
     StandingPolicyAdmissionOutcomeV1::BlockedZeroDebit {
-        updated_policy: Some(next),
+        updated_policy: Some(Box::new(next)),
         lifecycle_event: Some(event),
         rejection: StandingPolicyRejectionV1::Escalated { record },
     }
 }
 
-fn validate_bound_grant_for_policy(
-    current_owner_id: &str,
-    current_owner_source_id: &str,
-    agent_id: &str,
+struct BoundGrantCheck<'a> {
+    current_owner_id: &'a str,
+    current_owner_source_id: &'a str,
+    agent_id: &'a str,
     current_tick: WorldTime,
-    expected_grant_id: &str,
+    expected_grant_id: &'a str,
     expected_grant_revision: u64,
-    target_scope: &StandingPolicyTargetScopeV1,
-    grant: Option<&AgentDelegationGrantV1>,
-) -> Result<(), &'static str> {
-    let Some(grant) = grant else {
+    target_scope: &'a StandingPolicyTargetScopeV1,
+    grant: Option<&'a AgentDelegationGrantV1>,
+}
+
+fn validate_bound_grant_for_policy(check: &BoundGrantCheck<'_>) -> Result<(), &'static str> {
+    let Some(grant) = check.grant else {
         return Err("bound_grant_missing");
     };
-    if grant.grant_id != expected_grant_id {
+    if grant.grant_id != check.expected_grant_id {
         return Err("bound_grant_id_mismatch");
     }
     if grant.organization_id.is_some() {
@@ -152,25 +158,25 @@ fn validate_bound_grant_for_policy(
     if grant.revoked {
         return Err("bound_grant_revoked");
     }
-    if grant.owner_id != current_owner_id
-        || grant.issuer_id != current_owner_id
-        || grant.source_id != current_owner_source_id
+    if grant.owner_id != check.current_owner_id
+        || grant.issuer_id != check.current_owner_id
+        || grant.source_id != check.current_owner_source_id
     {
         return Err("bound_grant_owner_changed");
     }
-    if grant.agent_id != agent_id {
+    if grant.agent_id != check.agent_id {
         return Err("bound_grant_agent_mismatch");
     }
-    if grant.revision != expected_grant_revision {
+    if grant.revision != check.expected_grant_revision {
         return Err("bound_grant_revision_stale");
     }
-    if current_tick < grant.valid_from_tick || current_tick > grant.valid_until_tick {
+    if check.current_tick < grant.valid_from_tick || check.current_tick > grant.valid_until_tick {
         return Err("bound_grant_expired");
     }
     if grant.resource_kind != "electricity" || grant.limit_units == 0 {
         return Err("bound_grant_budget_invalid");
     }
-    if !target_scope.is_subset_of_grant(grant) {
+    if !check.target_scope.is_subset_of_grant(grant) {
         return Err("target_scope_exceeds_bound_grant");
     }
     Ok(())
@@ -217,37 +223,41 @@ pub fn evaluate_standing_policy_submission(
     }
 
     // 2. Recheck bound grant validity, owner match, revision, and target_scope subset.
-    if let Err(reason) = validate_bound_grant_for_policy(
-        input.current_owner_id,
-        input.current_owner_source_id,
-        &policy.agent_id,
-        input.current_tick,
-        &policy.bound_grant_id,
-        policy.bound_grant_revision,
-        &policy.target_scope,
-        input.grant,
-    ) {
+    if let Err(reason) = validate_bound_grant_for_policy(&BoundGrantCheck {
+        current_owner_id: input.current_owner_id,
+        current_owner_source_id: input.current_owner_source_id,
+        agent_id: &policy.agent_id,
+        current_tick: input.current_tick,
+        expected_grant_id: &policy.bound_grant_id,
+        expected_grant_revision: policy.bound_grant_revision,
+        target_scope: &policy.target_scope,
+        grant: input.grant,
+    }) {
         return escalate_policy(
             policy,
-            StandingPolicyEscalationTriggerKindV1::GrantInvalidOrRevoked,
-            0,
-            policy.bound_grant_revision,
-            input.blocking_cut_seq,
-            None,
-            format!("Bound grant validation failed: {reason}"),
-            input.current_tick,
+            EscalationSpec {
+                trigger_kind: StandingPolicyEscalationTriggerKindV1::GrantInvalidOrRevoked,
+                observed_value: 0,
+                threshold_value: policy.bound_grant_revision,
+                blocking_cut_seq: input.blocking_cut_seq,
+                blocking_request_id: None,
+                detail: format!("Bound grant validation failed: {reason}"),
+                tick: input.current_tick,
+            },
         );
     }
     if policy.grant_source != input.current_owner_source_id {
         return escalate_policy(
             policy,
-            StandingPolicyEscalationTriggerKindV1::GrantInvalidOrRevoked,
-            0,
-            policy.bound_grant_revision,
-            input.blocking_cut_seq,
-            None,
-            "Bound grant owner source changed since policy creation",
-            input.current_tick,
+            EscalationSpec {
+                trigger_kind: StandingPolicyEscalationTriggerKindV1::GrantInvalidOrRevoked,
+                observed_value: 0,
+                threshold_value: policy.bound_grant_revision,
+                blocking_cut_seq: input.blocking_cut_seq,
+                blocking_request_id: None,
+                detail: "Bound grant owner source changed since policy creation".into(),
+                tick: input.current_tick,
+            },
         );
     }
     if !policy.target_scope.admits_action(
@@ -273,16 +283,18 @@ pub fn evaluate_standing_policy_submission(
     {
         return escalate_policy(
             policy,
-            StandingPolicyEscalationTriggerKindV1::PriorOutcomeUnknown,
-            1,
-            0,
-            input.blocking_cut_seq,
-            Some(last_req.request_id.clone()),
-            format!(
-                "Prior request {} outcome is unresolved; reconcile original request before submitting new actions",
-                last_req.request_id
-            ),
-            input.current_tick,
+            EscalationSpec {
+                trigger_kind: StandingPolicyEscalationTriggerKindV1::PriorOutcomeUnknown,
+                observed_value: 1,
+                threshold_value: 0,
+                blocking_cut_seq: input.blocking_cut_seq,
+                blocking_request_id: Some(last_req.request_id.clone()),
+                detail: format!(
+                    "Prior request {} outcome is unresolved; reconcile original request before submitting new actions",
+                    last_req.request_id
+                ),
+                tick: input.current_tick,
+            },
         );
     }
 
@@ -312,7 +324,7 @@ pub fn evaluate_standing_policy_submission(
             tick: input.current_tick,
         };
         return StandingPolicyAdmissionOutcomeV1::BlockedZeroDebit {
-            updated_policy: Some(completed),
+            updated_policy: Some(Box::new(completed)),
             lifecycle_event: Some(event),
             rejection: StandingPolicyRejectionV1::TransitionedToCompleted {
                 committed_progress,
@@ -326,15 +338,18 @@ pub fn evaluate_standing_policy_submission(
         if effective_min_quantum > remaining_cap {
             return escalate_policy(
                 policy,
-                StandingPolicyEscalationTriggerKindV1::RemainingCapBelowMinQuantum,
-                effective_min_quantum,
-                remaining_cap,
-                input.blocking_cut_seq,
-                None,
-                format!(
-                    "Minimum 1-batch output ({effective_min_quantum}) exceeds remaining stop_condition cap ({remaining_cap})"
-                ),
-                input.current_tick,
+                EscalationSpec {
+                    trigger_kind:
+                        StandingPolicyEscalationTriggerKindV1::RemainingCapBelowMinQuantum,
+                    observed_value: effective_min_quantum,
+                    threshold_value: remaining_cap,
+                    blocking_cut_seq: input.blocking_cut_seq,
+                    blocking_request_id: None,
+                    detail: format!(
+                        "Minimum 1-batch output ({effective_min_quantum}) exceeds remaining stop_condition cap ({remaining_cap})"
+                    ),
+                    tick: input.current_tick,
+                },
             );
         }
         return StandingPolicyAdmissionOutcomeV1::BlockedZeroDebit {
@@ -352,13 +367,15 @@ pub fn evaluate_standing_policy_submission(
     if !input.input_sufficient_for_min_batch {
         return escalate_policy(
             policy,
-            StandingPolicyEscalationTriggerKindV1::InputBelowMinBatch,
-            0,
-            1,
-            input.blocking_cut_seq,
-            None,
-            "Available input materials are below 1 legal batch",
-            input.current_tick,
+            EscalationSpec {
+                trigger_kind: StandingPolicyEscalationTriggerKindV1::InputBelowMinBatch,
+                observed_value: 0,
+                threshold_value: 1,
+                blocking_cut_seq: input.blocking_cut_seq,
+                blocking_request_id: None,
+                detail: "Available input materials are below 1 legal batch".into(),
+                tick: input.current_tick,
+            },
         );
     }
 
@@ -367,32 +384,36 @@ pub fn evaluate_standing_policy_submission(
     if input.grant_spent_units > grant.limit_units || input.quoted_grant_units > grant_remaining {
         return escalate_policy(
             policy,
-            StandingPolicyEscalationTriggerKindV1::GrantBudgetExhausted,
-            input.quoted_grant_units,
-            grant_remaining,
-            input.blocking_cut_seq,
-            None,
-            format!(
-                "Quoted grant cost ({}) exceeds remaining grant budget ({grant_remaining})",
-                input.quoted_grant_units
-            ),
-            input.current_tick,
+            EscalationSpec {
+                trigger_kind: StandingPolicyEscalationTriggerKindV1::GrantBudgetExhausted,
+                observed_value: input.quoted_grant_units,
+                threshold_value: grant_remaining,
+                blocking_cut_seq: input.blocking_cut_seq,
+                blocking_request_id: None,
+                detail: format!(
+                    "Quoted grant cost ({}) exceeds remaining grant budget ({grant_remaining})",
+                    input.quoted_grant_units
+                ),
+                tick: input.current_tick,
+            },
         );
     }
 
     if input.batches > policy.guardrails.max_batch_per_job {
         return escalate_policy(
             policy,
-            StandingPolicyEscalationTriggerKindV1::BatchPerJobExceeded,
-            u64::from(input.batches),
-            u64::from(policy.guardrails.max_batch_per_job),
-            input.blocking_cut_seq,
-            None,
-            format!(
-                "Requested batches ({}) exceeds max_batch_per_job ({})",
-                input.batches, policy.guardrails.max_batch_per_job
-            ),
-            input.current_tick,
+            EscalationSpec {
+                trigger_kind: StandingPolicyEscalationTriggerKindV1::BatchPerJobExceeded,
+                observed_value: u64::from(input.batches),
+                threshold_value: u64::from(policy.guardrails.max_batch_per_job),
+                blocking_cut_seq: input.blocking_cut_seq,
+                blocking_request_id: None,
+                detail: format!(
+                    "Requested batches ({}) exceeds max_batch_per_job ({})",
+                    input.batches, policy.guardrails.max_batch_per_job
+                ),
+                tick: input.current_tick,
+            },
         );
     }
 
@@ -400,65 +421,73 @@ pub fn evaluate_standing_policy_submission(
     else {
         return escalate_policy(
             policy,
-            StandingPolicyEscalationTriggerKindV1::ElectricityFloorBreached,
-            0,
-            policy.guardrails.electricity_floor,
-            input.blocking_cut_seq,
-            None,
-            format!(
-                "Electricity before ({}) cannot cover action cost ({}) above floor ({})",
-                input.electricity_before,
-                input.electricity_cost,
-                policy.guardrails.electricity_floor
-            ),
-            input.current_tick,
+            EscalationSpec {
+                trigger_kind: StandingPolicyEscalationTriggerKindV1::ElectricityFloorBreached,
+                observed_value: 0,
+                threshold_value: policy.guardrails.electricity_floor,
+                blocking_cut_seq: input.blocking_cut_seq,
+                blocking_request_id: None,
+                detail: format!(
+                    "Electricity before ({}) cannot cover action cost ({}) above floor ({})",
+                    input.electricity_before,
+                    input.electricity_cost,
+                    policy.guardrails.electricity_floor
+                ),
+                tick: input.current_tick,
+            },
         );
     };
     if electricity_after < policy.guardrails.electricity_floor {
         return escalate_policy(
             policy,
-            StandingPolicyEscalationTriggerKindV1::ElectricityFloorBreached,
-            electricity_after,
-            policy.guardrails.electricity_floor,
-            input.blocking_cut_seq,
-            None,
-            format!(
-                "Post-action electricity ({electricity_after}) would breach electricity_floor ({})",
-                policy.guardrails.electricity_floor
-            ),
-            input.current_tick,
+            EscalationSpec {
+                trigger_kind: StandingPolicyEscalationTriggerKindV1::ElectricityFloorBreached,
+                observed_value: electricity_after,
+                threshold_value: policy.guardrails.electricity_floor,
+                blocking_cut_seq: input.blocking_cut_seq,
+                blocking_request_id: None,
+                detail: format!(
+                    "Post-action electricity ({electricity_after}) would breach electricity_floor ({})",
+                    policy.guardrails.electricity_floor
+                ),
+                tick: input.current_tick,
+            },
         );
     }
 
     if input.transit_loss_bps > policy.guardrails.max_transit_loss_bps {
         return escalate_policy(
             policy,
-            StandingPolicyEscalationTriggerKindV1::TransitLossExceeded,
-            u64::from(input.transit_loss_bps),
-            u64::from(policy.guardrails.max_transit_loss_bps),
-            input.blocking_cut_seq,
-            None,
-            format!(
-                "Route transit_loss_bps ({}) exceeds max_transit_loss_bps ({})",
-                input.transit_loss_bps, policy.guardrails.max_transit_loss_bps
-            ),
-            input.current_tick,
+            EscalationSpec {
+                trigger_kind: StandingPolicyEscalationTriggerKindV1::TransitLossExceeded,
+                observed_value: u64::from(input.transit_loss_bps),
+                threshold_value: u64::from(policy.guardrails.max_transit_loss_bps),
+                blocking_cut_seq: input.blocking_cut_seq,
+                blocking_request_id: None,
+                detail: format!(
+                    "Route transit_loss_bps ({}) exceeds max_transit_loss_bps ({})",
+                    input.transit_loss_bps, policy.guardrails.max_transit_loss_bps
+                ),
+                tick: input.current_tick,
+            },
         );
     }
 
     if input.durability_ppm < policy.guardrails.min_durability_ppm {
         return escalate_policy(
             policy,
-            StandingPolicyEscalationTriggerKindV1::DurabilityBelowThreshold,
-            u64::from(input.durability_ppm),
-            u64::from(policy.guardrails.min_durability_ppm),
-            input.blocking_cut_seq,
-            None,
-            format!(
-                "Factory durability_ppm ({}) is below min_durability_ppm ({})",
-                input.durability_ppm, policy.guardrails.min_durability_ppm
-            ),
-            input.current_tick,
+            EscalationSpec {
+                trigger_kind: StandingPolicyEscalationTriggerKindV1::DurabilityBelowThreshold,
+                observed_value: u64::from(input.durability_ppm),
+                threshold_value: u64::from(policy.guardrails.min_durability_ppm),
+                blocking_cut_seq: input.blocking_cut_seq,
+                blocking_request_id: None,
+                detail: format!(
+                    "Factory durability_ppm ({}) is below min_durability_ppm ({})",
+                    input.durability_ppm, policy.guardrails.min_durability_ppm
+                ),
+                tick: input.current_tick,
+            },
         );
     }
 
@@ -488,7 +517,7 @@ pub fn evaluate_standing_policy_submission(
     admitted.updated_at_tick = input.current_tick;
     admitted.last_event_seq = input.blocking_cut_seq;
     StandingPolicyAdmissionOutcomeV1::Admitted {
-        updated_policy: admitted,
+        updated_policy: Box::new(admitted),
     }
 }
 
@@ -617,26 +646,27 @@ pub struct StandingPolicyReconciliationReportV1 {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StandingPolicyControlOutcomeV1 {
     Mutated {
-        policy: StandingPolicyV1,
-        event: StandingPolicyLifecycleEventV1,
+        policy: Box<StandingPolicyV1>,
+        event: Box<StandingPolicyLifecycleEventV1>,
     },
     Reconciled(StandingPolicyReconciliationReportV1),
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct StandingPolicyControlContextV1<'a> {
+    pub world_id: &'a str,
+    pub owner_id: &'a str,
+    pub owner_source_id: &'a str,
+    pub agent_id: &'a str,
+    pub current_tick: WorldTime,
+    pub event_seq: WorldEventId,
+    pub grant_lookup: Option<&'a AgentDelegationGrantV1>,
+}
+
 /// Applies an authenticated owner control command or read-only request reconciliation.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit world, owner, grant, clock, and sequence bindings prevent ambient authority assumptions."
-)]
 pub fn apply_standing_policy_owner_operation(
     existing: Option<&StandingPolicyV1>,
-    world_id: &str,
-    owner_id: &str,
-    owner_source_id: &str,
-    agent_id: &str,
-    current_tick: WorldTime,
-    event_seq: WorldEventId,
-    grant_lookup: Option<&AgentDelegationGrantV1>,
+    ctx: &StandingPolicyControlContextV1<'_>,
     operation: &StandingPolicyControlOperationV1,
 ) -> Result<StandingPolicyControlOutcomeV1, String> {
     operation.validate().map_err(str::to_string)?;
@@ -652,28 +682,33 @@ pub fn apply_standing_policy_owner_operation(
             if existing.is_some() {
                 return Err("standing_policy_already_exists".into());
             }
-            let key = StandingPolicyKeyV1::new(world_id, owner_id, agent_id, policy_id.clone());
+            let key = StandingPolicyKeyV1::new(
+                ctx.world_id,
+                ctx.owner_id,
+                ctx.agent_id,
+                policy_id.clone(),
+            );
             key.validate().map_err(str::to_string)?;
-            validate_bound_grant_for_policy(
-                owner_id,
-                owner_source_id,
-                agent_id,
-                current_tick,
-                bound_grant_id,
-                *expected_grant_revision,
+            validate_bound_grant_for_policy(&BoundGrantCheck {
+                current_owner_id: ctx.owner_id,
+                current_owner_source_id: ctx.owner_source_id,
+                agent_id: ctx.agent_id,
+                current_tick: ctx.current_tick,
+                expected_grant_id: bound_grant_id,
+                expected_grant_revision: *expected_grant_revision,
                 target_scope,
-                grant_lookup,
-            )
+                grant: ctx.grant_lookup,
+            })
             .map_err(str::to_string)?;
             let policy = StandingPolicyV1 {
                 schema_version: STANDING_POLICY_SCHEMA_VERSION,
-                world_id: world_id.to_string(),
-                owner_id: owner_id.to_string(),
-                agent_id: agent_id.to_string(),
+                world_id: ctx.world_id.to_string(),
+                owner_id: ctx.owner_id.to_string(),
+                agent_id: ctx.agent_id.to_string(),
                 policy_id: policy_id.clone(),
                 revision: 1,
                 bound_grant_id: bound_grant_id.clone(),
-                grant_source: owner_source_id.to_string(),
+                grant_source: ctx.owner_source_id.to_string(),
                 bound_grant_revision: *expected_grant_revision,
                 target_scope: target_scope.clone(),
                 stop_condition: stop_condition.clone(),
@@ -682,9 +717,9 @@ pub fn apply_standing_policy_owner_operation(
                 settled_progress: 0,
                 in_flight_reserved_progress: 0,
                 last_submitted_request: None,
-                created_at_tick: current_tick,
-                updated_at_tick: current_tick,
-                last_event_seq: event_seq,
+                created_at_tick: ctx.current_tick,
+                updated_at_tick: ctx.current_tick,
+                last_event_seq: ctx.event_seq,
             };
             let event = StandingPolicyLifecycleEventV1::StandingPolicyCreated {
                 policy_id: policy.policy_id.clone(),
@@ -692,10 +727,13 @@ pub fn apply_standing_policy_owner_operation(
                 owner_id: policy.owner_id.clone(),
                 bound_grant_id: policy.bound_grant_id.clone(),
                 revision: policy.revision,
-                event_seq,
-                tick: current_tick,
+                event_seq: ctx.event_seq,
+                tick: ctx.current_tick,
             };
-            Ok(StandingPolicyControlOutcomeV1::Mutated { policy, event })
+            Ok(StandingPolicyControlOutcomeV1::Mutated {
+                policy: Box::new(policy),
+                event: Box::new(event),
+            })
         }
         StandingPolicyControlOperationV1::PauseStandingPolicy {
             policy_id,
@@ -703,9 +741,9 @@ pub fn apply_standing_policy_owner_operation(
         } => {
             let current = existing.ok_or_else(|| "standing_policy_not_found".to_string())?;
             if current.policy_id != *policy_id
-                || current.world_id != world_id
-                || current.owner_id != owner_id
-                || current.agent_id != agent_id
+                || current.world_id != ctx.world_id
+                || current.owner_id != ctx.owner_id
+                || current.agent_id != ctx.agent_id
             {
                 return Err("standing_policy_authority_mismatch".into());
             }
@@ -721,17 +759,17 @@ pub fn apply_standing_policy_owner_operation(
             let mut next = current.clone();
             next.revision = next.revision.saturating_add(1);
             next.status = StandingPolicyStatusV1::PausedByOwner;
-            next.updated_at_tick = current_tick;
-            next.last_event_seq = event_seq;
+            next.updated_at_tick = ctx.current_tick;
+            next.last_event_seq = ctx.event_seq;
             let event = StandingPolicyLifecycleEventV1::StandingPolicyPaused {
                 policy_id: next.policy_id.clone(),
                 revision: next.revision,
-                event_seq,
-                tick: current_tick,
+                event_seq: ctx.event_seq,
+                tick: ctx.current_tick,
             };
             Ok(StandingPolicyControlOutcomeV1::Mutated {
-                policy: next,
-                event,
+                policy: Box::new(next),
+                event: Box::new(event),
             })
         }
         StandingPolicyControlOperationV1::ResumeStandingPolicy {
@@ -744,9 +782,9 @@ pub fn apply_standing_policy_owner_operation(
         } => {
             let current = existing.ok_or_else(|| "standing_policy_not_found".to_string())?;
             if current.policy_id != *policy_id
-                || current.world_id != world_id
-                || current.owner_id != owner_id
-                || current.agent_id != agent_id
+                || current.world_id != ctx.world_id
+                || current.owner_id != ctx.owner_id
+                || current.agent_id != ctx.agent_id
             {
                 return Err("standing_policy_authority_mismatch".into());
             }
@@ -774,39 +812,39 @@ pub fn apply_standing_policy_owner_operation(
                 .unwrap_or(&current.bound_grant_id);
             let next_grant_revision =
                 expected_grant_revision.unwrap_or(current.bound_grant_revision);
-            validate_bound_grant_for_policy(
-                owner_id,
-                owner_source_id,
-                agent_id,
-                current_tick,
-                next_grant_id,
-                next_grant_revision,
-                &current.target_scope,
-                grant_lookup,
-            )
+            validate_bound_grant_for_policy(&BoundGrantCheck {
+                current_owner_id: ctx.owner_id,
+                current_owner_source_id: ctx.owner_source_id,
+                agent_id: ctx.agent_id,
+                current_tick: ctx.current_tick,
+                expected_grant_id: next_grant_id,
+                expected_grant_revision: next_grant_revision,
+                target_scope: &current.target_scope,
+                grant: ctx.grant_lookup,
+            })
             .map_err(str::to_string)?;
             let mut next = current.clone();
             next.revision = next.revision.saturating_add(1);
             next.bound_grant_id = next_grant_id.to_string();
-            next.grant_source = owner_source_id.to_string();
+            next.grant_source = ctx.owner_source_id.to_string();
             next.bound_grant_revision = next_grant_revision;
             if let Some(guardrails) = updated_guardrails {
                 next.guardrails = *guardrails;
             }
             next.status = StandingPolicyStatusV1::Active;
-            next.updated_at_tick = current_tick;
-            next.last_event_seq = event_seq;
+            next.updated_at_tick = ctx.current_tick;
+            next.last_event_seq = ctx.event_seq;
             let event = StandingPolicyLifecycleEventV1::StandingPolicyResumed {
                 policy_id: next.policy_id.clone(),
                 revision: next.revision,
                 bound_grant_id: next.bound_grant_id.clone(),
                 guardrails: next.guardrails,
-                event_seq,
-                tick: current_tick,
+                event_seq: ctx.event_seq,
+                tick: ctx.current_tick,
             };
             Ok(StandingPolicyControlOutcomeV1::Mutated {
-                policy: next,
-                event,
+                policy: Box::new(next),
+                event: Box::new(event),
             })
         }
         StandingPolicyControlOperationV1::RevokeStandingPolicy {
@@ -815,9 +853,9 @@ pub fn apply_standing_policy_owner_operation(
         } => {
             let current = existing.ok_or_else(|| "standing_policy_not_found".to_string())?;
             if current.policy_id != *policy_id
-                || current.world_id != world_id
-                || current.owner_id != owner_id
-                || current.agent_id != agent_id
+                || current.world_id != ctx.world_id
+                || current.owner_id != ctx.owner_id
+                || current.agent_id != ctx.agent_id
             {
                 return Err("standing_policy_authority_mismatch".into());
             }
@@ -830,17 +868,17 @@ pub fn apply_standing_policy_owner_operation(
             let mut next = current.clone();
             next.revision = next.revision.saturating_add(1);
             next.status = StandingPolicyStatusV1::Revoked;
-            next.updated_at_tick = current_tick;
-            next.last_event_seq = event_seq;
+            next.updated_at_tick = ctx.current_tick;
+            next.last_event_seq = ctx.event_seq;
             let event = StandingPolicyLifecycleEventV1::StandingPolicyRevoked {
                 policy_id: next.policy_id.clone(),
                 revision: next.revision,
-                event_seq,
-                tick: current_tick,
+                event_seq: ctx.event_seq,
+                tick: ctx.current_tick,
             };
             Ok(StandingPolicyControlOutcomeV1::Mutated {
-                policy: next,
-                event,
+                policy: Box::new(next),
+                event: Box::new(event),
             })
         }
         StandingPolicyControlOperationV1::ReconcileOriginalRequest {
@@ -849,9 +887,9 @@ pub fn apply_standing_policy_owner_operation(
         } => {
             let current = existing.ok_or_else(|| "standing_policy_not_found".to_string())?;
             if current.policy_id != *policy_id
-                || current.world_id != world_id
-                || current.owner_id != owner_id
-                || current.agent_id != agent_id
+                || current.world_id != ctx.world_id
+                || current.owner_id != ctx.owner_id
+                || current.agent_id != ctx.agent_id
             {
                 return Err("standing_policy_authority_mismatch".into());
             }
