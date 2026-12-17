@@ -12,6 +12,7 @@ use std::fmt::Write as _;
 use crate::plan_projection::SupportPartitionSummary;
 use crate::plan_projection_model::{
     HarnessCostsProjectionSpec, PackageProjectionMeta, PostgresProjectionSpec,
+    RiskTargetProjectionSpec,
 };
 use crate::sha256::json_escape;
 
@@ -220,6 +221,28 @@ pub(crate) fn render_support_execution_contract_json(
         compact_json_str_slice(selected_support),
         wasm_checks,
     )
+}
+
+#[must_use]
+pub(crate) fn render_risk_targets_json(targets: &[&RiskTargetProjectionSpec]) -> String {
+    let mut out = String::from("[");
+    for (idx, t) in targets.iter().enumerate() {
+        if idx > 0 {
+            out.push(',');
+        }
+        let _ = write!(
+            out,
+            "{{\"cases\":{},\"default_features\":{},\"features\":{},\"package\":\"{}\",\"target_kind\":\"{}\",\"target_name\":\"{}\"}}",
+            compact_json_str_slice(&t.cases),
+            t.default_features,
+            compact_json_str_slice(&t.features),
+            json_escape(&t.package),
+            json_escape(&t.target_kind),
+            json_escape(&t.target_name),
+        );
+    }
+    out.push(']');
+    out
 }
 
 #[must_use]
