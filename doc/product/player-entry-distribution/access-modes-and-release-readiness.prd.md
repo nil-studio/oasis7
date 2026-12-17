@@ -155,6 +155,7 @@ Trace ID: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264
 
 - 要求：玩家入口必须明确其 primary mode、当前阶段、受支持能力和证据范围；viewer、pure_api、observer 或 blocked 结论不得由 alias、provider、deployment 或 session context 隐式推导或互相代签。
 - 验收：AC-ENTRY-MODE-001
+- Hosted Viewer 的[首访试玩](../../p2p/blockchain/hosted-public-join-key-based-onboarding.prd.md#trial-first)属于进入正式世界前的本机教学。玩家可用自然语言委托临时机器人，默认使用本机已就绪的端侧 AI，支持浏览器直连时也可主动使用自己的 DeepSeek Key 付费执行。机器人观察、规划并逐步执行，玩家可停止、改目标或手动接续。存档和账号选择延后到看到结果时。它沿用 viewer 展示面，不增加一种世界接入模式。按[教学隔离与转入](../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#viewer-trial)分别核对端侧决策、单次付费授权、记录归属和正常准入。教学完成不能作为公开开放、真实首产或模型接入验收的证据。
 
 
 - 功能点：[REQ-ENTRY-MODE-001](#req-entry-mode-001)；验收 [AC-ENTRY-MODE-001](#ac-entry-mode-001)。
