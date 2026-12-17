@@ -25,6 +25,7 @@ pub(super) struct PublishedRecoveryProjection {
     version: ProjectionVersion,
     continuation: EventCursor,
     logical_tick: u64,
+    pub(super) displaced: Option<VerifiedWorldView>,
 }
 
 impl PublishedRecoveryProjection {
@@ -43,7 +44,25 @@ impl ViewerRuntimeLiveServer {
             version: view.version().clone(),
             continuation: view.continuation().clone(),
             logical_tick: view.logical_tick(),
+            displaced: None,
         });
+        self.verified_world_view = Some(view);
+    }
+
+    /// Put a Provider observation in the working cache. Move the previously
+    /// published evidence aside only if this observation displaces it.
+    pub(super) fn replace_working_service_view(&mut self, view: VerifiedWorldView) {
+        if let Some(published) = &mut self.published_recovery_projection {
+            if published.matches(&view) {
+                published.displaced = None;
+            } else if self
+                .verified_world_view
+                .as_ref()
+                .is_some_and(|old| published.matches(old))
+            {
+                published.displaced = self.verified_world_view.take();
+            }
+        }
         self.verified_world_view = Some(view);
     }
 
@@ -125,7 +144,7 @@ impl ViewerRuntimeLiveServer {
                 .as_ref()
                 .is_some_and(|published| published.matches(&prepared.verified_view))
             {
-                self.verified_world_view = Some(prepared.verified_view);
+                self.replace_working_service_view(prepared.verified_view);
             }
             return Ok(ChainLinkedRuntimeDispatch {
                 advanced: false,

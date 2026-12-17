@@ -248,15 +248,36 @@ impl ViewerRuntimeLiveServer {
                     prime_result?;
                     session.chain_runtime_authoritatively_primed = true;
                 }
-                let mut snapshot = session
-                    .wants_initial_snapshot()
-                    .then(|| self.compat_snapshot_for_session(session));
+                let without_working_publication = self.config.uses_world_service()
+                    && self.published_verified_service_view().is_none();
+                let mut snapshot = session.wants_initial_snapshot().then(|| {
+                    if without_working_publication {
+                        // The working read can contain newer private ownership
+                        // or chat. Render only public data for a displaced cut.
+                        let mut snapshot = self.compat_snapshot(None);
+                        super::snapshot_privacy::omit_displaced_recovery_sidecar(&mut snapshot);
+                        snapshot
+                    } else {
+                        self.compat_snapshot_for_session(session)
+                    }
+                });
                 let wants_recovery = session.wants_initial_recovery_metadata();
                 let recovery = if wants_recovery {
                     self.initial_snapshot_recovery(snapshot.as_mut())
                 } else {
                     Ok(None)
                 };
+                if without_working_publication && matches!(&recovery, Ok(Some(_))) {
+                    session.last_world_service_snapshot = self
+                        .displaced_snapshot_recovery_view()
+                        .map(|view| (view.version().clone(), view.continuation().clone()));
+                    session.last_world_service_snapshot_source = self
+                        .config
+                        .world_service
+                        .as_ref()
+                        .and_then(|config| config.read_authority().ok())
+                        .map(|reader| reader.cache_partition_key().to_owned());
+                }
                 if let Some(snapshot) = snapshot {
                     send_response(writer, &ViewerResponse::Snapshot { snapshot })?;
                 }

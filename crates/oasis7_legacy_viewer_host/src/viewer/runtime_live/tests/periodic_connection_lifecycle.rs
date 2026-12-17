@@ -775,11 +775,14 @@ fn periodic_snapshot_reaches_every_primed_session_after_another_connection_advan
             oasis7_world_service::projection::from_world(&server.world, None).unwrap();
         projection.runtime_binding = None;
         let time = server.world.state().time;
-        server.verified_world_view = Some(verified_fixture_assertion(
+        let view = super::super::world_view_source::tests::authenticated_fixture_view(
             fixture_view_response(projection, fixture_commit(&identity, 3), time),
             &fixture_view_request(identity),
-        ));
+            server.config.world_service.as_ref().unwrap(),
+            crate::world_service::verified_view::ReadEvidencePolicy::Ordinary,
+        );
         server.last_chain_committed_height = 3;
+        server.install_published_recovery_view(view);
         time
     };
     // The shared verified view already advanced through another connection.

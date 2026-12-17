@@ -48,20 +48,28 @@ impl ViewerRuntimeLiveServer {
     pub(super) fn configured_verified_service_view(
         &self,
     ) -> Option<&crate::world_service::verified_view::VerifiedWorldView> {
-        let config = self.config.world_service.as_ref()?;
-        let view = self.verified_world_view.as_ref()?;
-        let reader = config.read_authority().ok()?;
-        if !view.belongs_to(&reader)
-            || view.version().commit.world != config.expected_world
-            || self.config.world_id != config.expected_world.world_id
-            || view.version().visibility_scope != config.scope_id
-            || view.evidence_policy()
-                != crate::world_service::verified_view::ReadEvidencePolicy::Ordinary
-            || view.execution_evidence_scope().is_some()
-        {
-            return None;
-        }
-        Some(view)
+        self.verified_world_view
+            .as_ref()
+            .filter(|view| self.service_view_matches_config(view))
+    }
+
+    pub(super) fn service_view_matches_config(
+        &self,
+        view: &crate::world_service::verified_view::VerifiedWorldView,
+    ) -> bool {
+        let Some(config) = self.config.world_service.as_ref() else {
+            return false;
+        };
+        let Ok(reader) = config.read_authority() else {
+            return false;
+        };
+        view.belongs_to(&reader)
+            && view.version().commit.world == config.expected_world
+            && self.config.world_id == config.expected_world.world_id
+            && view.version().visibility_scope == config.scope_id
+            && view.evidence_policy()
+                == crate::world_service::verified_view::ReadEvidencePolicy::Ordinary
+            && view.execution_evidence_scope().is_none()
     }
 
     pub(super) fn published_verified_service_view(

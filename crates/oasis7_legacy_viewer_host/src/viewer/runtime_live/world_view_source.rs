@@ -385,10 +385,17 @@ pub(super) mod tests {
         let config = server.config.world_service.as_ref().unwrap();
         let mut version = old.version().clone();
         let mut continuation = old.continuation().clone();
+        let mut projection = old.projection().clone();
         match fault {
             "unpublished-branch" => version.commit.binding.branch_id = "other-branch".into(),
             "unpublished-root" => version.commit.state_root_ref = "other-root".into(),
             "unpublished-continuation" => continuation.sequence += 1,
+            "newer-owner-revoked" => {
+                version.commit.position += 1;
+                version.commit.state_root_ref = "newer-root".into();
+                continuation.sequence += 1;
+                projection.state.starter_oc_claims.clear();
+            }
             "same-published-cut" => {}
             _ => unreachable!(),
         }
@@ -401,7 +408,7 @@ pub(super) mod tests {
             version,
             logical_tick: old.logical_tick(),
             continuation,
-            view: old.projection().clone(),
+            view: projection,
         };
         let request = ReadWorldViewRequest {
             observation_nonce: None,
@@ -413,12 +420,9 @@ pub(super) mod tests {
             fixed_commit: None,
             deadline_unix_ms: None,
         };
-        server.verified_world_view = Some(authenticated_fixture_view(
-            response,
-            &request,
-            config,
-            ReadEvidencePolicy::Ordinary,
-        ));
+        let view =
+            authenticated_fixture_view(response, &request, config, ReadEvidencePolicy::Ordinary);
+        server.replace_working_service_view(view);
         assert_eq!(
             server
                 .configured_verified_service_view()
@@ -426,7 +430,7 @@ pub(super) mod tests {
                 .version()
                 .commit
                 .position,
-            server.last_chain_committed_height
+            server.last_chain_committed_height + u64::from(fault == "newer-owner-revoked")
         );
     }
 
@@ -734,6 +738,102 @@ pub(super) mod tests {
             assert!(session.last_world_service_snapshot.is_none());
         }
         responses
+    }
+
+    #[test]
+    fn displaced_snapshot_ack_is_public_and_bound_to_the_old_published_cut() {
+        let mut server = fixture_owned(41, 1, false, true);
+        let owner_key = owner_test_key();
+        let [register, _, rotate, _] = lifecycle_commands(&owner_key, &hex::encode([6; 32]));
+        server.handle_authoritative_recovery(register).unwrap();
+        assert_eq!(
+            server
+                .canonical_session_agent("owner", &owner_key)
+                .as_deref(),
+            Some("a")
+        );
+
+        replace_session_view_from_provider_read(&mut server, "newer-owner-revoked");
+        assert!(server.published_verified_service_view().is_none());
+        assert_eq!(
+            server
+                .handle_authoritative_recovery(rotate)
+                .unwrap_err()
+                .code,
+            "canonical_owner_not_ready"
+        );
+        assert_eq!(
+            server.session_policy.active_session_public_key("owner"),
+            Some(owner_key.as_str())
+        );
+
+        server
+            .llm_sidecar
+            .agent_player_bindings
+            .insert("a".into(), "unpublished-owner".into());
+        server
+            .llm_sidecar
+            .agent_public_key_bindings
+            .insert("a".into(), hex::encode([6; 32]));
+        server
+            .llm_sidecar
+            .player_auth_last_nonce
+            .insert("unpublished-owner".into(), 99);
+        let mut session = RuntimeLiveSession::new();
+        session.current_player_id = Some("owner".into());
+        session.subscribed.insert(ViewerStream::Snapshot);
+        let mut wire = Vec::new();
+        server
+            .handle_request_with_chain_prime(
+                ViewerRequest::RequestSnapshot,
+                &mut session,
+                &mut wire,
+                Some(Ok(())),
+            )
+            .unwrap();
+        let replies: Vec<ViewerResponse> = serde_json::Deserializer::from_slice(&wire)
+            .into_iter()
+            .map(Result::unwrap)
+            .collect();
+        let [
+            ViewerResponse::Snapshot { snapshot },
+            ViewerResponse::AuthoritativeRecoveryAck { ack },
+        ] = replies.as_slice()
+        else {
+            panic!("expected an ordered Snapshot and published recovery Ack");
+        };
+        assert_eq!(ack.status, AuthoritativeRecoveryStatus::CatchUpReady);
+        assert_eq!(ack.snapshot_height, 41);
+        assert_eq!(ack.snapshot_hash, "root");
+        assert_eq!(ack.log_cursor, 1);
+        assert_eq!(ack.acknowledged_at_tick, snapshot.time);
+        let public = snapshot.player_gameplay.as_ref().unwrap();
+        assert!(public.agent_claim.is_none() && public.canonical_agent_chat.is_none());
+        assert!(snapshot.model.agent_player_bindings.is_empty());
+        assert!(snapshot.model.agent_player_public_key_bindings.is_empty());
+        assert!(snapshot.model.player_auth_last_nonce.is_empty());
+        assert_eq!(
+            server.llm_sidecar.player_auth_last_nonce["unpublished-owner"],
+            99
+        );
+        let (version, cursor) = session.last_world_service_snapshot.unwrap();
+        assert_eq!(version.commit.position, 41);
+        assert_eq!(cursor.sequence, 1);
+
+        let mut mirror = server.world.state().clone();
+        mirror.reputation_scores.insert("a".into(), 100);
+        server.world = oasis7_runtime_host::world::new_with_state(mirror);
+        let responses = initial_snapshot_responses(&mut server, ViewerStream::Snapshot);
+        assert!(responses.iter().any(|reply| matches!(reply,
+            ViewerResponse::AuthoritativeRecoveryError { error } if error.code == "source_unavailable"
+        )));
+        server
+            .config
+            .world_service
+            .as_mut()
+            .unwrap()
+            .read_private_key_hex = hex::encode([8; 32]);
+        assert!(server.displaced_snapshot_recovery_view().is_none());
     }
 
     #[test]
