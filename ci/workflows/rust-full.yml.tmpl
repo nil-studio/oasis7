@@ -313,7 +313,13 @@ jobs:
           else
             run_authority_py "$authority/plan-rust-required-scope.py" "${args[@]}"
             oasis7_ci_prebuilt_bin=""
-            if [[ -x /opt/oasis7-ci/1.0.0/bin/oasis7-ci ]]; then
+            if [[ -x /opt/oasis7-ci/1.2.0/bin/oasis7-ci ]]; then
+              oasis7_ci_prebuilt_bin="/opt/oasis7-ci/1.2.0/bin/oasis7-ci"
+            elif [[ -x /opt/oasis7-ci/1.1.1/bin/oasis7-ci ]]; then
+              oasis7_ci_prebuilt_bin="/opt/oasis7-ci/1.1.1/bin/oasis7-ci"
+            elif [[ -x /opt/oasis7-ci/1.1.0/bin/oasis7-ci ]]; then
+              oasis7_ci_prebuilt_bin="/opt/oasis7-ci/1.1.0/bin/oasis7-ci"
+            elif [[ -x /opt/oasis7-ci/1.0.0/bin/oasis7-ci ]]; then
               oasis7_ci_prebuilt_bin="/opt/oasis7-ci/1.0.0/bin/oasis7-ci"
             elif [[ -x /opt/oasis7-ci/0.1.1/bin/oasis7-ci ]]; then
               # Retained for currently pinned ci-runtime image until scheduled ci-base-images digest rotation.
@@ -906,7 +912,7 @@ jobs:
           TESTED_SHA: ${{ steps.select.outputs.tested_sha }}
         run: |
           set -euo pipefail
-          image_source=d6edad6662822f16121050684638d15c04ca9cba
+          image_source=f7929882d87c20e598fd808ef89472803cb6e3b0
           compatible=false
           if [[ "$TESTED_SHA" =~ ^[0-9a-f]{40}$ ]] &&
              git cat-file -e "${image_source}^{commit}" 2>/dev/null &&
@@ -1562,7 +1568,13 @@ jobs:
             )"
             if [[ "$reconcile_active" == "true" ]]; then
               trusted_bin=""
-              if [[ -f /opt/oasis7-ci/1.0.0/bin/oasis7-ci ]]; then
+              if [[ -f /opt/oasis7-ci/1.2.0/bin/oasis7-ci ]]; then
+                trusted_bin="/opt/oasis7-ci/1.2.0/bin/oasis7-ci"
+              elif [[ -f /opt/oasis7-ci/1.1.1/bin/oasis7-ci ]]; then
+                trusted_bin="/opt/oasis7-ci/1.1.1/bin/oasis7-ci"
+              elif [[ -f /opt/oasis7-ci/1.1.0/bin/oasis7-ci ]]; then
+                trusted_bin="/opt/oasis7-ci/1.1.0/bin/oasis7-ci"
+              elif [[ -f /opt/oasis7-ci/1.0.0/bin/oasis7-ci ]]; then
                 trusted_bin="/opt/oasis7-ci/1.0.0/bin/oasis7-ci"
               elif [[ -f /opt/oasis7-ci/0.1.1/bin/oasis7-ci ]]; then
                 trusted_bin="/opt/oasis7-ci/0.1.1/bin/oasis7-ci"
