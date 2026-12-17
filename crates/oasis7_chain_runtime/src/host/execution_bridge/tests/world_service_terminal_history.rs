@@ -508,13 +508,108 @@ fn owner_starter_and_alternatives_cross_signed_proposal_and_retained_host() {
         );
         assert_eq!(pool.used(), held);
     }
+    // Every preflight checkpoint precedes the queue backing reservation.
+    for first in [0, u64::MAX - (raw.len() as u64 - 1)] {
+        assert!(
+            node.signed_proposal_for_test(
+                &id.genesis_digest,
+                first,
+                &raw,
+                &mut allowance(),
+                &mut || panic!("invalid ID range reached admission")
+            )
+            .is_err()
+        );
+    }
+    let mut probes = 0;
+    assert!(
+        node.signed_proposal_for_test(&id.genesis_digest, 10, &raw, &mut allowance(), &mut || {
+            assert_eq!(pool.used(), held);
+            probes += 1;
+            probes == raw.len()
+        })
+        .is_err()
+    );
+    assert_eq!(probes, raw.len());
+    {
+        let other = oasis7_proto::memory_budget::MemoryBudget::new(max, 0).unwrap();
+        let foreign = encode_paid_direct_intent_v1(
+            &requests[1],
+            &other,
+            &mut allowance(),
+            &mut || false,
+            max,
+        )
+        .unwrap();
+        let mixed = [
+            encode_paid_direct_intent_v1(&requests[0], &pool, &mut allowance(), &mut || false, max)
+                .unwrap(),
+            foreign,
+        ];
+        let before = pool.used();
+        let mut visits = 0;
+        assert_eq!(
+            node.signed_proposal_for_test(
+                &id.genesis_digest,
+                10,
+                &mixed,
+                &mut allowance(),
+                &mut || {
+                    visits += 1;
+                    assert_eq!(pool.used(), before);
+                    false
+                }
+            )
+            .err(),
+            Some("pending")
+        );
+        assert_eq!(visits, 2);
+        drop(mixed);
+        assert_eq!(other.used(), 0);
+    }
+    {
+        let mut config = NodeConfig::new("node-a", "w1", NodeRole::Observer).unwrap();
+        config.max_pending_consensus_action_queue_bytes =
+            raw.iter().map(|v| v.len()).sum::<usize>() - 1;
+        let limited = NodeRuntime::new_with_memory_budget(config, pool.clone());
+        let before = pool.used();
+        let mut visits = 0;
+        assert_eq!(
+            limited
+                .signed_proposal_for_test(
+                    &id.genesis_digest,
+                    10,
+                    &raw,
+                    &mut allowance(),
+                    &mut || {
+                        visits += 1;
+                        assert_eq!(pool.used(), before);
+                        false
+                    }
+                )
+                .err(),
+            Some("pending")
+        );
+        assert_eq!(visits, raw.len());
+    }
+    // Interrupt decoding after queue allocation.
+    let mut one = 0;
+    assert!(
+        node.signed_proposal_for_test(&id.genesis_digest, 10, &raw, &mut allowance(), &mut || {
+            one += 1;
+            one == raw.len() + 2
+        })
+        .is_err()
+    );
+    assert_eq!(pool.used(), held);
     let wire = node
         .signed_proposal_for_test(&id.genesis_digest, 10, &raw, &mut work, &mut || false)
         .unwrap();
     let actions =
         oasis7_consensus::formal_bft_payload_v3::decode_private_actions_v3(&wire).unwrap();
     assert_eq!(actions.len(), requests.len());
-    for (action, bytes) in actions.iter().zip(&raw) {
+    for (index, (action, bytes)) in actions.iter().zip(&raw).enumerate() {
+        assert_eq!(action.action_id, 10 + index as u64);
         assert_eq!(action.payload_cbor.as_slice(), bytes.as_slice());
     }
     drop(wire);

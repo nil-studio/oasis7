@@ -412,11 +412,38 @@ impl super::NodeRuntime {
                 "signed proposal count",
             )));
         }
-        first_id
-            .checked_add((n - 1) as u64)
-            .ok_or(LocalRefusal::Pending(WorkError::Invalid(
-                "signed proposal ID overflow",
-            )))?;
+        // u64::MAX is the bootstrap action. No range may contain it.
+        if first_id == 0 || first_id.checked_add(n as u64).is_none() {
+            return Err(LocalRefusal::Pending(WorkError::Invalid(
+                "signed proposal ID range",
+            )));
+        }
+        // Reject an ineligible tail before allocating the deque or verifying
+        // any signatures. Inputs remain borrowed through encoding.
+        {
+            let source = Work {
+                memory: &self.memory_budget,
+                counters: RefCell::new(work),
+                cancelled: RefCell::new(cancelled),
+            };
+            let mut remaining = self.config.max_pending_consensus_action_queue_bytes;
+            for raw in inputs {
+                charge(&source, 1, 0).map_err(LocalRefusal::Pending)?;
+                if !raw.uses_budget(&self.memory_budget) {
+                    return Err(LocalRefusal::Pending(WorkError::Invalid(
+                        "foreign Node pending input",
+                    )));
+                }
+                if raw.len() > self.config.max_consensus_action_payload_bytes
+                    || raw.len() > remaining
+                {
+                    return Err(LocalRefusal::Pending(WorkError::ResourceLimited(
+                        "signed proposal payload",
+                    )));
+                }
+                remaining -= raw.len();
+            }
+        }
         let mut pending = PaidPendingOwnerV1::new(
             &self.memory_budget,
             n,
@@ -424,18 +451,21 @@ impl super::NodeRuntime {
         )
         .map_err(LocalRefusal::Pending)?;
         for (index, raw) in inputs.iter().enumerate() {
-            if !pending.admit_local_original(
-                self,
-                LocalOriginal::SignedAgent { local_genesis },
-                first_id + index as u64,
-                raw,
-                work,
-                cancelled,
-            )? {
-                return Err(LocalRefusal::Pending(WorkError::Invalid(
-                    "duplicate signed proposal entry",
-                )));
-            }
+            // A fresh queue with checked consecutive IDs cannot contain
+            // duplicates. Arbitrary BFT arrivals still use admit_bft.
+            let id = first_id + index as u64;
+            let entry = self
+                .prepare_paid_signed_agent_original_v1(id, raw, local_genesis, work, cancelled)
+                .map_err(LocalRefusal::SignedAgent)?;
+            let source = Work {
+                memory: &self.memory_budget,
+                counters: RefCell::new(work),
+                cancelled: RefCell::new(cancelled),
+            };
+            charge(&source, 1, 0).map_err(LocalRefusal::Pending)?;
+            pending.try_push(entry).map_err(|_| {
+                LocalRefusal::Pending(WorkError::ResourceLimited("Node pending queue capacity"))
+            })?;
         }
         pending
             .encode_window(n, true, work, cancelled)
