@@ -706,21 +706,20 @@ fn restored_mismatched_or_missing_active_identity_terminalizes_runtime_and_feedb
     let _env_guard = crate::viewer::runtime_live::canonical_runtime_provider_env_lock()
         .lock()
         .expect("provider env lock");
-    let stamp_digests = |ctx: &mut crate::viewer::runtime_live::ProviderRequestContextRecord,
-                         domain: &str,
-                         tag: &str| {
-        let digest = crate::simulator::h_v1(domain, &tag);
-        ctx.request_context.observation_digest = digest.clone();
-        ctx.request_context.capability_catalog_digest = digest.clone();
-        ctx.request_context.capability_invocation_context_digest = digest.clone();
-        ctx.request_context.memory_snapshot_digest = digest.clone();
-        ctx.request_context.goal_snapshot_digest = digest.clone();
-        ctx.request_context.continuation_digest = digest.clone();
-        ctx.request_context.runtime_binding.base_world_hash = digest.clone();
-        ctx.request_context.runtime_binding.runtime_manifest_hash = digest.clone();
-        ctx.request_context.request_digest = digest.clone();
-        ctx.turn_context.request_digest = digest;
-    };
+    let stamp_digests =
+        |ctx: &mut cognition_context::ProviderContextState, domain: &str, tag: &str| {
+            let digest = crate::simulator::h_v1(domain, &tag);
+            ctx.request_context.observation_digest = digest.clone();
+            ctx.request_context.capability_catalog_digest = digest.clone();
+            ctx.request_context.capability_invocation_context_digest = digest.clone();
+            ctx.request_context.memory_snapshot_digest = digest.clone();
+            ctx.request_context.goal_snapshot_digest = digest.clone();
+            ctx.request_context.continuation_digest = digest.clone();
+            ctx.request_context.runtime_binding.base_world_hash = digest.clone();
+            ctx.request_context.runtime_binding.runtime_manifest_hash = digest.clone();
+            ctx.request_context.request_digest = digest.clone();
+            ctx.turn_context.request_digest = digest;
+        };
 
     for with_conflicting_context in [true, false] {
         let label = if with_conflicting_context {
