@@ -27,6 +27,8 @@
 
 `scripts/hosted-account-staging-smoke.sh` 只诊断旧 SMTP 连续性。它在回环启动独立进程，生成每次运行独有的凭据，拒绝浏览器 Origin 和代理转发头。不得把该进程放在玩家反代后面，也不要给正式服务配置该诊断凭据。其 `--mode staging` 可以使用 staging 的 SMTP/存储，与浏览器 v2 注册、重连、撤销和按世界隔离验收不同。后者使用现行 `scripts/hosted-passkey-world-runtime-smoke.mjs` 与[托管 Passkey 验收手册](../../testing/manual/hosted-passkey-account.manual.md)。
 
+本机 Viewer 回归的 `OASIS7_HOSTED_TEST_LOGIN_ENABLED=1` 仍可在未配置 v2 的实际回环监听上使用测试登录及其续期/释放。这条显式测试路径使用原有签名发行器和会话凭据，不初始化 SMTP broker，拒绝转发请求和不同源浏览器请求。`hosted-login-gate-env-lib.sh` 的历史 SMTP/文件默认值不提供正式登录；实际玩家部署须按上表配置 v2，不能依赖这些测试默认值。
+
 当前 `/capabilities` 返回 `registration_enabled` 及各方式的 `available`，不包含完整分层 readiness 或每通道 `reason` 合同；这些诊断与真实可用性仍须在上线门禁核对。邮件未配置不使公钥认证进程退出。`OASIS7_HOSTED_PASSKEY_LOGIN_ENABLED` / `OASIS7_HOSTED_IDENTITY_SCHEMA_MIN` 并非当前可用开关，不应从旧设计示意复制进部署配置。
 
 已启用后的关键 RP 配置不允许热更新为任意新域。旧/新配置版本共存必须有明确迁移白名单，不从数据库里自动信任任意来源字符串。

@@ -183,6 +183,12 @@ pub(super) fn handle_http_connection(
         write_identity_response(&mut stream, &reply)?;
         return Ok(());
     }
+    let qa_route_allowed = allow_hosted_test_login
+        && super::legacy_account_smoke::is_loopback_qa_route(path_only)
+        && std::env::var(HOSTED_TEST_LOGIN_ENABLED_ENV).ok().as_deref() == Some("1")
+        && stream
+            .peer_addr()
+            .is_ok_and(|peer| super::legacy_account_smoke::qa_request(peer.ip(), request));
     {
         let mut identity = runtime_config
             .identity
@@ -235,11 +241,13 @@ pub(super) fn handle_http_connection(
             && super::legacy_account_smoke::is_account_route(path_only)
             && (identity.is_some()
                 || path_only.starts_with("/api/public/hosted-account/v2/")
-                || !stream.peer_addr().is_ok_and(|peer| {
-                    hosted_account_broker.lock().is_ok_and(|broker| {
-                        broker.allows_legacy_route(path_only, peer.ip(), request)
-                    })
-                }))
+                || (!qa_route_allowed
+                    && path_only != HOSTED_ACCOUNT_TEST_LOGIN_ROUTE
+                    && !stream.peer_addr().is_ok_and(|peer| {
+                        hosted_account_broker.lock().is_ok_and(|broker| {
+                            broker.allows_legacy_route(path_only, peer.ip(), request)
+                        })
+                    })))
         {
             write_http_response(
                 &mut stream,
@@ -397,9 +405,7 @@ pub(super) fn handle_http_connection(
         return Ok(());
     }
     if is_test_login_route {
-        let enabled = deployment_mode == DeploymentMode::HostedPublicJoin
-            && allow_hosted_test_login
-            && std::env::var(HOSTED_TEST_LOGIN_ENABLED_ENV).ok().as_deref() == Some("1");
+        let enabled = deployment_mode == DeploymentMode::HostedPublicJoin && qa_route_allowed;
         if !enabled {
             write_http_response(&mut stream, 404, "text/plain", b"Not Found", head_only).map_err(
                 |err| format!("failed to write hosted test login disabled response: {err}"),

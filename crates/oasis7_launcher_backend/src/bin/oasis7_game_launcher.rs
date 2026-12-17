@@ -36,6 +36,7 @@ mod hosted_model_client;
 mod hosted_player_session;
 #[path = "oasis7_game_launcher/hosted_strong_auth.rs"]
 mod hosted_strong_auth;
+#[path = "oasis7_game_launcher/legacy_account_smoke.rs"]
 mod legacy_account_smoke;
 #[path = "oasis7_game_launcher/local_stack.rs"]
 mod local_stack;
@@ -457,7 +458,10 @@ fn start_static_http_server(
     )?);
     let listener = TcpListener::bind((host, port))
         .map_err(|err| format!("failed to bind static HTTP server at {host}:{port}: {err}"))?;
-    let allow_hosted_test_login = static_http::hosted_test_login_allowed_on_host(host);
+    let allow_hosted_test_login = static_http::hosted_test_login_allowed_on_host(host)
+        && listener
+            .local_addr()
+            .is_ok_and(|addr| addr.ip().is_loopback());
     listener
         .set_nonblocking(true)
         .map_err(|err| format!("failed to set static HTTP listener nonblocking: {err}"))?;
