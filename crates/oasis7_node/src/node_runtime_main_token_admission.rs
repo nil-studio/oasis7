@@ -1118,4 +1118,59 @@ mod tests {
             assert_eq!(pool.used(), input.reserved_bytes());
         }
     }
+
+    #[test]
+    fn local_main_token_pending_cancellation_refunds_the_prepared_copy() {
+        use super::paid_pending_owner::{LocalOriginal, LocalRefusal};
+        let (bytes, config) = fixture();
+        let pool = MemoryBudget::new(16 << 20, 0).unwrap();
+        let runtime = NodeRuntime::new_with_memory_budget(config, pool.clone());
+        let input = raw(&bytes, &pool);
+        let mut pending = PaidPendingOwnerV1::new(&pool, 1, 16 << 20).unwrap();
+        let baseline = pool.used();
+        let mut calls = 0;
+        drop(
+            runtime
+                .prepare_paid_main_token_original_v1(7, &input, &mut allowance(), &mut || {
+                    calls += 1;
+                    false
+                })
+                .unwrap(),
+        );
+        let mut seen = 0;
+        let mut work = allowance();
+        assert!(matches!(
+            pending.admit_local_original(
+                &runtime,
+                LocalOriginal::MainToken,
+                7,
+                &input,
+                &mut work,
+                &mut || {
+                    seen += 1;
+                    seen > calls
+                }
+            ),
+            Err(LocalRefusal::Pending(WorkError::Cancelled))
+        ));
+        assert_eq!(pending.len(), 0);
+        assert_eq!(pool.used(), baseline);
+        assert!(
+            pending
+                .admit_local_original(
+                    &runtime,
+                    LocalOriginal::MainToken,
+                    7,
+                    &input,
+                    &mut work,
+                    &mut || false
+                )
+                .unwrap()
+        );
+        assert_eq!(
+            pending.pop().unwrap().payload_cbor.as_slice(),
+            input.as_slice()
+        );
+        assert_eq!(pool.used(), baseline);
+    }
 }

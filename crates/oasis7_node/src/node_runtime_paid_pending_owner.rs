@@ -39,7 +39,61 @@ pub(super) struct PaidPendingOwnerV1 {
     _backing: MemoryReservation,
 }
 
+/// The local producer selects one qualification path. Never retry a refused
+/// original with a different decoder or infer trusted context from its bytes.
+pub(super) enum LocalOriginal<'a> {
+    MainToken,
+    Cleanup,
+    SignedAgent { local_genesis: &'a str },
+}
+
+#[derive(Debug)]
+pub(super) enum LocalRefusal {
+    MainToken(super::QualificationError),
+    Cleanup(super::cleanup_qualification::Refusal),
+    SignedAgent(super::paid_original::signed_agent::SignedAgentRefusal),
+    Pending(WorkError),
+}
+
 impl PaidPendingOwnerV1 {
+    /// Dark candidate only. True inserts, false consumes an exact duplicate.
+    /// On refusal the temporary action drops and the caller still owns raw.
+    /// No stateful service permission or live queue receipt is issued here.
+    pub(super) fn admit_local_original(
+        &mut self,
+        node: &super::NodeRuntime,
+        route: LocalOriginal<'_>,
+        action_id: u64,
+        raw: &ReservedValue<Vec<u8>>,
+        work: &mut CanonicalCborWorkV1,
+        cancelled: &mut dyn FnMut() -> bool,
+    ) -> Result<bool, LocalRefusal> {
+        if !raw.uses_budget(&self.pool) {
+            return Err(LocalRefusal::Pending(WorkError::Invalid(
+                "foreign Node pending input",
+            )));
+        }
+        let entry = match route {
+            LocalOriginal::MainToken => node
+                .prepare_paid_main_token_original_v1(action_id, raw, work, cancelled)
+                .map_err(LocalRefusal::MainToken)?,
+            LocalOriginal::Cleanup => node
+                .prepare_paid_cleanup_original_v1(action_id, raw, work, cancelled)
+                .map_err(LocalRefusal::Cleanup)?,
+            LocalOriginal::SignedAgent { local_genesis } => node
+                .prepare_paid_signed_agent_original_v1(
+                    action_id,
+                    raw,
+                    local_genesis,
+                    work,
+                    cancelled,
+                )
+                .map_err(LocalRefusal::SignedAgent)?,
+        };
+        self.admit_bft(&mut Some(entry), work, cancelled)
+            .map_err(LocalRefusal::Pending)
+    }
+
     pub(super) fn new(
         pool: &MemoryBudget,
         capacity: usize,

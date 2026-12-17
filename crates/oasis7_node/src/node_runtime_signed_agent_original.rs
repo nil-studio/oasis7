@@ -590,4 +590,62 @@ mod tests {
         assert_eq!(pool.used(), baseline);
         assert!(node.pending_consensus_actions.lock().unwrap().is_empty());
     }
+
+    #[test]
+    fn local_agent_pending_rejects_wrong_route_conflict_and_capacity_without_leaks() {
+        use super::super::super::paid_pending_owner::{LocalOriginal, LocalRefusal};
+        let pool = MemoryBudget::new(32 << 20, 0).unwrap();
+        let node = runtime(&pool, "world");
+        let mut pending = PaidPendingOwnerV1::new(&pool, 1, 16 << 20).unwrap();
+        let first = original(&pool, requests().remove(0));
+        let second = original(&pool, cognition());
+        let baseline = pool.used();
+        let mut work = allowance();
+        assert!(matches!(
+            pending.admit_local_original(
+                &node,
+                LocalOriginal::MainToken,
+                1,
+                &first,
+                &mut work,
+                &mut || false
+            ),
+            Err(LocalRefusal::MainToken(_))
+        ));
+        assert_eq!(pool.used(), baseline);
+        let route = || LocalOriginal::SignedAgent {
+            local_genesis: "genesis",
+        };
+        assert!(
+            pending
+                .admit_local_original(&node, route(), 1, &first, &mut work, &mut || false)
+                .unwrap()
+        );
+        let held = pool.used();
+        assert!(matches!(
+            pending.admit_local_original(&node, route(), 1, &second, &mut work, &mut || false),
+            Err(LocalRefusal::Pending(WorkError::Invalid(_)))
+        ));
+        assert_eq!(pool.used(), held);
+        assert!(matches!(
+            pending.admit_local_original(&node, route(), 2, &second, &mut work, &mut || false),
+            Err(LocalRefusal::Pending(WorkError::ResourceLimited(_)))
+        ));
+        assert_eq!(pool.used(), held);
+        assert_eq!(
+            pending.pop().unwrap().payload_cbor.as_slice(),
+            first.as_slice()
+        );
+        assert!(
+            pending
+                .admit_local_original(&node, route(), 2, &second, &mut work, &mut || false)
+                .unwrap()
+        );
+        assert_eq!(
+            pending.pop().unwrap().payload_cbor.as_slice(),
+            second.as_slice()
+        );
+        assert_eq!(pool.used(), baseline);
+        assert!(node.pending_consensus_actions.lock().unwrap().is_empty());
+    }
 }
