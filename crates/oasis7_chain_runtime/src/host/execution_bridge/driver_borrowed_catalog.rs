@@ -144,22 +144,29 @@ pub(in super::super) fn retain<'a>(
     let actions = &context.committed_actions;
     charge(work, cancelled, actions.len(), 0)?;
     let overflow = || Error::Input(DecodeError::Memory);
-    let reserve = |bytes| {
-        memory
-            .reserve(bytes, MemoryClass::Ordinary)
-            .map_err(|e| Error::Input(DecodeError::Pool(e)))
-    };
     let slots = actions
         .len()
         .checked_mul(std::mem::size_of::<ReservedValue<&Vec<u8>>>())
         .ok_or_else(overflow)?;
-    let backing = reserve(
-        actions
-            .capacity()
-            .checked_mul(std::mem::size_of::<NodeConsensusAction>())
-            .and_then(|n| n.checked_add(slots))
-            .ok_or_else(overflow)?,
-    )?;
+    // Admission is atomic across all borrowed originals. Read capacity
+    // metadata only until we know the entire commit fits. The decoder's
+    // per-root owned-byte ceiling remains independent of wire capacity.
+    let mut total = actions
+        .capacity()
+        .checked_mul(std::mem::size_of::<NodeConsensusAction>())
+        .and_then(|n| n.checked_add(slots))
+        .ok_or_else(overflow)?;
+    for action in actions {
+        charge(work, cancelled, 1, 0)?;
+        total = total
+            .checked_add(action.payload_cbor.capacity())
+            .and_then(|n| n.checked_add(action.submitter_player_id.capacity()))
+            .and_then(|n| n.checked_add(action.payload_hash.capacity()))
+            .ok_or_else(overflow)?;
+    }
+    let mut backing = memory
+        .reserve(total, MemoryClass::Ordinary)
+        .map_err(|e| Error::Input(DecodeError::Pool(e)))?;
     let mut views = Vec::new();
     views
         .try_reserve_exact(actions.len())
@@ -169,13 +176,9 @@ pub(in super::super) fn retain<'a>(
     }
     for action in actions {
         let bytes = &action.payload_cbor;
-        let fee = reserve(
-            bytes
-                .capacity()
-                .checked_add(action.submitter_player_id.capacity())
-                .and_then(|n| n.checked_add(action.payload_hash.capacity()))
-                .ok_or_else(overflow)?,
-        )?;
+        // The batch keeps both vectors and all string capacities. Each
+        // borrowed root carries its own share without a second pool debit.
+        let fee = backing.split(bytes.capacity()).map_err(|_| overflow())?;
         charge(
             work,
             cancelled,
@@ -218,4 +221,61 @@ pub(in super::super) fn retain<'a>(
         commit: context,
         _views: views,
     })
+}
+
+#[cfg(test)]
+pub(in super::super) fn assert_batch_recovery(
+    candidate: &NodeExecutionCommitContext,
+    memory: &MemoryBudget,
+    maximum: usize,
+    allowance: impl Fn() -> CanonicalCborWorkV1,
+) {
+    let baseline = memory.used();
+    let actions = &candidate.committed_actions;
+    let total = actions.capacity() * std::mem::size_of::<NodeConsensusAction>()
+        + actions.len() * std::mem::size_of::<ReservedValue<&Vec<u8>>>()
+        + actions
+            .iter()
+            .map(|a| {
+                a.payload_cbor.capacity()
+                    + a.submitter_player_id.capacity()
+                    + a.payload_hash.capacity()
+            })
+            .sum::<usize>();
+    // A one-byte shortfall must refuse the entire batch before
+    // reading player text or hashing even the first payload.
+    let pressure = memory
+        .reserve(maximum - baseline - total + 1, MemoryClass::Ordinary)
+        .unwrap();
+    let mut short = allowance();
+    let before = short.bytes_remaining;
+    assert!(
+        matches!(retain(candidate,memory,&mut short,&mut ||false,maximum),
+                    Err(Error::Input(DecodeError::Pool(e))) if e.requested==total && e.used==maximum-total+1)
+    );
+    assert_eq!(short.bytes_remaining, before);
+    assert_eq!(memory.used(), maximum - total + 1);
+    drop(pressure);
+    // Cancel after at least one view has been retained and a
+    // second reservation split. Both parts must be released.
+    let second_view = 3 + actions[0].payload_cbor.len().div_ceil(8192);
+    let mut admitted_polls = 0;
+    assert!(matches!(
+        retain(
+            candidate,
+            memory,
+            &mut allowance(),
+            &mut || {
+                if memory.used() > baseline {
+                    assert_eq!(memory.used(), baseline + total);
+                    admitted_polls += 1;
+                }
+                admitted_polls == second_view
+            },
+            maximum
+        ),
+        Err(Error::Input(DecodeError::Cancelled))
+    ));
+    assert_eq!(admitted_polls, second_view);
+    assert_eq!(memory.used(), baseline);
 }

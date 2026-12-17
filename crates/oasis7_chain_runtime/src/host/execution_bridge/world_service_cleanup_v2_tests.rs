@@ -835,6 +835,9 @@ fn scheduler_paid_conversion_matches_host_committed_batch_in_original_order() {
             // Each commit has a separate allowance. Retention and all
             // verification within one commit share the same counters.
             for candidate in [&native, &wrapped] {
+                super::super::driver_replicated_input::borrowed_catalog::assert_batch_recovery(
+                    candidate, &memory, maximum, allowance,
+                );
                 let mut work = allowance();
                 let batch = retain(candidate, &memory, &mut work, &mut || false, maximum).unwrap();
                 let held = memory.used();
