@@ -274,8 +274,10 @@ fn emergency_observation_without_a_receipt_projects_only_over_existing_rules() {
     use crate::state::{WorldState, WorldStateProjection};
     use oasis7_agent_api::world_action::EmergencyObservationV1;
 
-    let mut base = WorldState::default();
-    base.world_rules = Some(WorldRulesStateV1::default());
+    let mut base = WorldState {
+        world_rules: Some(WorldRulesStateV1::default()),
+        ..Default::default()
+    };
     let mut expected = base.clone();
     let supply = &mut expected.world_rules.as_mut().unwrap().emergency_supply;
     supply.observations.insert(
