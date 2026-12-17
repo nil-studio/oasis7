@@ -4,8 +4,8 @@
 use super::pos;
 use crate::gameplay_state::StarterOcClaimState;
 use crate::{
-    Action, ActionId, AgentDelegationGrantV1, AgentLocationAuthorityV1, CausedBy, DomainEvent,
-    FactoryConstructionPowerMode, FactoryConstructionPowerProfileV1, FactoryProfileV1,
+    Action, ActionId, AgentDelegationGrantV1, AgentLocationAuthorityV1, BatchPreset, CausedBy,
+    DomainEvent, FactoryConstructionPowerMode, FactoryConstructionPowerProfileV1, FactoryProfileV1,
     FactorySiteAuthorityV1, HandoffMode, LocationAnchorV1, MaterialLedgerId, RejectReason, World,
     WorldEventBody, builtin_or_progression_factory_spec, builtin_or_progression_recipe_plan,
     default_progression_construction_power_profiles, default_progression_factory_profiles,
@@ -149,37 +149,6 @@ fn bootstrap_starter_and_progression_world() -> World {
             .expect("install progression factory profile");
     }
 
-    for (grant_idx, object_id, action_kind) in [
-        (1, "factory.smelter.mk1", "BuildFactory"),
-        (2, "factory.assembler.mk1", "BuildFactory"),
-        (3, FACTORY_KIND_RADIATION_POWER_MK1, "BuildFactory"),
-        (4, FACTORY_KIND_THERMAL_POWER_MK1, "BuildFactory"),
-        (5, FACTORY_KIND_MINER_MK1, "BuildFactory"),
-        (6, FACTORY_KIND_MINER_MK1, "ScheduleRecipe"),
-        (7, "factory.smelter.mk1", "ScheduleRecipe"),
-        (8, "factory.assembler.mk1", "ScheduleRecipe"),
-    ] {
-        world
-            .install_agent_delegation_grant(AgentDelegationGrantV1 {
-                grant_id: format!("grant-{grant_idx}"),
-                source_id: format!("starter_claim:{OPERATOR}:0"),
-                issuer_id: "player-operator".to_string(),
-                owner_id: "player-operator".to_string(),
-                organization_id: None,
-                agent_id: OPERATOR.to_string(),
-                object_id: object_id.to_string(),
-                action_kinds: vec![action_kind.to_string()],
-                revision: 1,
-                period_id: "period-1".to_string(),
-                valid_from_tick: 0,
-                valid_until_tick: 10_000,
-                limit_units: 1_000,
-                resource_kind: "electricity".to_string(),
-                revoked: false,
-            })
-            .expect("install delegation grant");
-    }
-
     world
         .set_agent_resource_balance(
             OPERATOR,
@@ -302,7 +271,6 @@ fn colocated_transfer(
 
 fn run_recipe_to_completion(world: &mut World, factory_id: &str, recipe_id: &str, batches: u32) {
     let plan = builtin_or_progression_recipe_plan(recipe_id, batches).expect("recipe plan");
-    let duration = plan.duration_ticks;
     let action_id = world.submit_action(Action::ScheduleRecipe {
         requester_agent_id: OPERATOR.to_string(),
         factory_id: factory_id.to_string(),
@@ -318,7 +286,6 @@ fn run_recipe_to_completion(world: &mut World, factory_id: &str, recipe_id: &str
         None,
         "recipe {recipe_id} unexpectedly rejected"
     );
-    let _ = duration;
     let mut guard = 0;
     while !world.state().pending_recipe_jobs.is_empty() {
         world.step().expect("complete recipe duration");
@@ -539,6 +506,76 @@ fn starter_132_electricity_depletion_to_mining_power_self_sustaining_loop_and_sn
     world.step().expect("complete Miner MK1 build (+12)");
     assert!(world.state().factories.contains_key(FACTORY_KIND_MINER_MK1));
     assert_eq!(owner_electricity(&world), 44);
+
+    // Verify delegation grant authorization and 3-tier liquidity quotes on progression facilities/recipes.
+    let mut delegated = world.clone();
+    for (grant_id, object_id, action_kind) in [
+        (
+            "grant-miner-recipe",
+            FACTORY_KIND_MINER_MK1,
+            "ScheduleRecipe",
+        ),
+        (
+            "grant-thermal-build",
+            FACTORY_KIND_THERMAL_POWER_MK1,
+            "BuildFactory",
+        ),
+    ] {
+        delegated
+            .install_agent_delegation_grant(AgentDelegationGrantV1 {
+                grant_id: grant_id.to_string(),
+                source_id: format!("starter_claim:{OPERATOR}:0"),
+                issuer_id: "player-operator".to_string(),
+                owner_id: "player-operator".to_string(),
+                organization_id: None,
+                agent_id: OPERATOR.to_string(),
+                object_id: object_id.to_string(),
+                action_kinds: vec![action_kind.to_string()],
+                revision: 1,
+                period_id: "period-1".to_string(),
+                valid_from_tick: 0,
+                valid_until_tick: 10_000,
+                limit_units: 1_000,
+                resource_kind: "electricity".to_string(),
+                revoked: false,
+            })
+            .expect("install progression delegation grant");
+    }
+    let delegated_extract = delegated
+        .builtin_recipe_quote(
+            OPERATOR,
+            FACTORY_KIND_MINER_MK1,
+            RECIPE_MINER_EXTRACT_IRON_ORE,
+            1,
+        )
+        .expect("delegated Miner MK1 recipe quote");
+    assert!(delegated_extract.rejection.is_none());
+    assert_eq!(
+        delegated_extract.authorization.grant_id.as_deref(),
+        Some("grant-miner-recipe")
+    );
+    let miner_liquidity = delegated
+        .builtin_recipe_liquidity_quote(
+            OPERATOR,
+            FACTORY_KIND_MINER_MK1,
+            RECIPE_MINER_EXTRACT_IRON_ORE,
+        )
+        .expect("Miner MK1 3-tier liquidity quote");
+    assert_eq!(miner_liquidity.throughput_quantum_k, 2);
+    assert_eq!(miner_liquidity.preset(BatchPreset::Small).batches, 1);
+    assert!(
+        miner_liquidity
+            .preset(BatchPreset::Small)
+            .rejection
+            .is_none()
+    );
+    assert_eq!(miner_liquidity.preset(BatchPreset::Balanced).batches, 2);
+    assert!(
+        miner_liquidity
+            .preset(BatchPreset::Balanced)
+            .rejection
+            .is_none()
+    );
 
     let extract_quote = world
         .builtin_recipe_quote(

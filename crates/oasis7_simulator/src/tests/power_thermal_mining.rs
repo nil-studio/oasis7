@@ -35,7 +35,6 @@ fn thermal_power_plant_and_miner_recipes_isolate_idle_battery_debit_deposits_and
     assert!(kernel.seed_location_deposit("loc-shadow", "fragment_carbon_vein", 3));
     assert!(kernel.seed_location_deposit("loc-shadow", "fragment_iron_vein", 8));
     seed_owner_resource(&mut kernel, owner.clone(), ResourceKind::Electricity, 11);
-    let mid_snapshot = kernel.kernel_snapshot();
 
     let idle_battery_before = kernel.model().agents["agent-1"].power.level;
     kernel.submit_action(Action::BuildFactory {
@@ -57,6 +56,7 @@ fn thermal_power_plant_and_miner_recipes_isolate_idle_battery_debit_deposits_and
             .get(ResourceKind::Electricity),
         3
     );
+    let mid_snapshot = kernel.kernel_snapshot();
 
     // Initially fuel-starved thermal power plant stalls cleanly with 0 output and 0 events.
     assert!(kernel.process_power_generation_tick().is_empty());
