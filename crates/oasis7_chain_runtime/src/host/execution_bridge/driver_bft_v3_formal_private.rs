@@ -96,7 +96,7 @@ impl PrivateHeaderPrefixV3 {
         Ok(value)
     }
 
-    /// The only serialization entry point is deliberately labeled private.
+    /// Serialization entry points are deliberately labeled private.
     /// This preserves the existing offline-preview history schema byte-for-byte.
     pub(crate) fn canonical_private_bytes(&self) -> Result<Vec<u8>, String> {
         encode_views(
@@ -159,16 +159,7 @@ fn encode_views(entries: Vec<EntryView<'_>>) -> Result<Vec<u8>, String> {
         return Err("private BFT header prefix height capacity".into());
     }
     // Preserve the entry-only preflight. The canonical envelope has its own final check.
-    let mut remaining = PRIVATE_HEADER_PREFIX_MAX_BYTES_V3;
-    for entry in &entries {
-        remaining -= super::super::super::write_bounded_cbor(
-            entry,
-            std::io::sink(),
-            remaining,
-            "private BFT header prefix byte capacity",
-            "measure private BFT header entry",
-        )?;
-    }
+    preflight_entries(&entries, PRIVATE_HEADER_PREFIX_MAX_BYTES_V3)?;
     let view = PrefixView {
         schema_version: 1,
         entries,
@@ -179,6 +170,39 @@ fn encode_views(entries: Vec<EntryView<'_>>) -> Result<Vec<u8>, String> {
         return Err("private BFT header prefix byte capacity".into());
     }
     Ok(bytes)
+}
+
+fn preflight_entries(entries: &[EntryView<'_>], mut remaining: usize) -> Result<(), String> {
+    for entry in entries {
+        remaining -= super::super::super::write_bounded_cbor(
+            entry,
+            std::io::sink(),
+            remaining,
+            "private BFT header prefix byte capacity",
+            "measure private BFT header entry",
+        )?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+impl PrivateHeaderPrefixV3 {
+    pub(super) fn assert_entry_budget(&self) {
+        let views: Vec<_> = self
+            .entries
+            .iter()
+            .map(PrivateHeaderEntryV3::view)
+            .collect();
+        let exact: usize = views
+            .iter()
+            .map(|entry| serde_cbor::to_vec(entry).unwrap().len())
+            .sum();
+        preflight_entries(&views, exact).unwrap();
+        assert_eq!(
+            preflight_entries(&views, exact - 1).unwrap_err(),
+            "private BFT header prefix byte capacity"
+        );
+    }
 }
 
 fn bounded_sequence<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
