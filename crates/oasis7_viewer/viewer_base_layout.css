@@ -572,3 +572,19 @@
   font-variant-numeric: tabular-nums;
 }
 .trial-stock b { color: #9fe1c5; }
+.trial-mission > *, .trial-field textarea { min-width: 0; max-width: 100%; }
+.trial-field { display: grid; gap: 6px; }
+.trial-field textarea { width: 100%; resize: vertical; font: inherit; }
+.trial-manual { display: flex; flex-wrap: wrap; gap: 6px; }
+.trial-manual button { flex: 1 1 130px; font-size: 13px; }
+.trial-log { margin: 0; padding-inline-start: 22px; color: var(--muted-strong); font-size: 13px; }
+.trial-mission select {
+  min-height: 44px;
+  padding-inline: 10px;
+  font: inherit;
+  font-size: 14px;
+  color: inherit;
+  background-color: #1e302b;
+  border: 1px solid #5c766c;
+  border-radius: 10px;
+}

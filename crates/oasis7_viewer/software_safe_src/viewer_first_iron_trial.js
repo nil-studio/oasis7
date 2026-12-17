@@ -12,9 +12,11 @@ export function inventory(trial) {
 
 export function choices(trial) {
   if (trial.done) return [];
-  if (!trial.route) return ["near", "far"];
-  if (!trial.built) return ["build"];
-  return inventory(trial).power < 8 ? ["charge"] : ["smelt"];
+  const allowed = [];
+  if (!trial.route) allowed.push("near", "far");
+  if (!trial.built) allowed.push("build");
+  if (inventory(trial).power < 8) allowed.push("charge");
+  return allowed.length ? allowed : ["smelt"];
 }
 
 export function advanceTrial(trial, action) {
@@ -52,34 +54,4 @@ export function storeTrial(trial, accountId = null) {
 
 export function clearTrial() {
   try { sessionStorage.removeItem(key); } catch { /* Memory-only play remains available. */ }
-}
-
-export async function trialHint(trial, signal) {
-  const allowed = choices(trial);
-  const fallback = { action: allowed[0], model: false };
-  const api = globalThis.LanguageModel;
-  if (!api || !allowed.length) return fallback;
-  let session;
-  const options = { expectedOutputs: [{ type: "text", languages: ["en"] }] };
-  async function ask() {
-    // Never request a download. No free-form model output reaches the DOM or the game.
-    if (await api.availability(options) !== "available" || signal.aborted) return fallback;
-    session = await api.create({ ...options, signal });
-    if (signal.aborted) { session.destroy(); return fallback; }
-    const { power, ore } = inventory(trial);
-    const result = await session.prompt(
-      "Choose a move to smelt iron and preserve power. Smelting needs 8 power and 4 ore. " +
-      "Near mining costs 2 for 4 ore, far costs 6 for 8 ore. Build a furnace before smelting. " +
-      "Charge restores 2 power. Current power " + power + ", ore " + ore +
-      ". Reply only with one word from: " + allowed.join(", "), { signal });
-    const action = result.trim().toLowerCase();
-    return allowed.includes(action) ? { action, model: true } : fallback;
-  }
-  try {
-    if (signal.aborted) return fallback;
-    return await Promise.race([ask(), new Promise(resolve => {
-      signal.addEventListener("abort", () => resolve(fallback), { once: true });
-    })]);
-  } catch { return fallback; }
-  finally { session?.destroy(); }
 }

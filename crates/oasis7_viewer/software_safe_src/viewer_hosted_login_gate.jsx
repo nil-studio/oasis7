@@ -191,7 +191,7 @@ function TrialAccountDialog({ observeViewerStateRevision }) {
     queueMicrotask(() => {
       if (!dialogRef?.isConnected || dialogRef.contains(document.activeElement) &&
           document.activeElement !== dialogRef && !document.activeElement.closest("[hidden]")) return;
-      const first = focusableElements(dialogRef)[0];
+      const first = dialogRef.querySelector(".trial-mission .trial-action:not([disabled])") || focusableElements(dialogRef)[0];
       (first?.hasAttribute("data-trial-back") ? dialogRef : first || dialogRef).focus();
     });
   });
@@ -251,7 +251,7 @@ function TrialAccountDialog({ observeViewerStateRevision }) {
           <Show when={flow.page() === "welcome"}>
             <div class="trial-mission">
               <p>{t("带机器人 R7 去小行星采矿，炼出第一批铁锭。", "Guide R7 on an asteroid and smelt your first iron ingots.")}</p>
-              <small>{t("免费本机教学，无需注册或配置模型。产物仅限试玩。", "Free local tutorial. No account or model setup. Goods stay in the trial.")}</small>
+              <small>{t("免注册 · 官方提供 DeepSeek 免费额度，也可手动体验。", "Free DeepSeek trial or manual play. No sign-up required.")}</small>
               <button type="button" class="trial-action" onClick={() => flow.start()}>
                 {flow.trial() ? t("继续试玩", "Resume trial") : t("开始试玩", "Start trial")}
               </button>

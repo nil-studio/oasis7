@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
-import { advanceTrial, choices, freshTrial, inventory, readTrial, storeTrial, trialHint } from "./viewer_first_iron_trial.js";
+import { advanceTrial, choices, freshTrial, inventory, readTrial, storeTrial } from "./viewer_first_iron_trial.js";
+import { nextTrialPlan } from "./viewer_trial_agent.js";
 import { createTrialFlow } from "./viewer_first_iron_trial.jsx";
 import { mountPasskeyAccount } from "./viewer_passkey_account_module.js";
 import { HostedLoginGate } from "./viewer_hosted_login_gate.jsx";
@@ -19,8 +20,9 @@ afterEach(() => {
   sessionStorage.clear();
   localStorage.clear();
 });
-function mountGate(status = 401) {
-  const fetch = vi.fn(async url => {
+function mountGate(status = 401, decide) {
+  const fetch = vi.fn(async (url, init) => {
+    if (url.endsWith("/first-iron/decision")) return decide(JSON.parse(init.body), init);
     const failure = status === 503 || url.endsWith("/session");
     return { ok: !failure, status: failure ? status : 200,
       json: async () => failure ? { error_code: status === 503 ? "identity_store_unavailable" : "session_expired" }
@@ -70,8 +72,8 @@ describe("first iron before signing in", () => {
     click("返回");
     click("开始试玩");
     for (const count of [3, 2, 1]) {
-      click("免费建议 · 剩余 " + count);
-      await waitFor(() => expect(screen.getByText(/规则提示 ·/)).toBeVisible());
+      click("规则提示 · 剩余 " + count);
+      await waitFor(() => expect(screen.getByText(/规则提示 · 去近矿/)).toBeVisible());
     }
     expect(screen.getByRole("button", { name: /剩余 0/ })).toBeDisabled();
     expect(readTrial().tips).toBe(0);
@@ -91,24 +93,83 @@ describe("first iron before signing in", () => {
     expect(advanceTrial(blocked, "near")).toBe(blocked);
   });
 
-  it("never downloads a model, rejects out-of-scope output and releases aborted requests", async () => {
-    const session = { prompt: vi.fn(async () => "smelt"), destroy: vi.fn() };
+  function response(plan, remaining = 11, status = 200) {
+    return { ok: status === 200, status, json: async () => ({ plan, remaining }) };
+  }
+  it("delegates only on explicit run and reconsiders every action from fresh inventory", async () => {
+    const requests = [];
+    const answers = [["far", "build", "charge", "smelt"], ["charge", "build", "smelt"], ["build", "smelt"], ["smelt"]];
+    mountGate(401, (body, init) => {
+      requests.push({ body, init });
+      return response(answers.shift(), 12 - requests.length);
+    });
+    click("开始试玩");
+    expect(screen.getByRole("combobox")).toHaveValue("official");
+    fireEvent.input(screen.getByRole("textbox"), { target: { value: "多留矿石" } });
+    expect(requests).toHaveLength(0);
+    click("让 R7 执行");
+    await waitFor(() => expect(readTrial()?.done).toBe(true), { timeout: 4300 });
+    expect(requests.map(({ body: { route, built, charged } }) => [route, built, charged])).toEqual([
+      [null, false, false], ["far", false, false], ["far", false, true], ["far", true, true],
+    ]);
+    expect(new Set(requests.map(({ body }) => body.request_id)).size).toBe(4);
+    for (const { body, init } of requests) {
+      expect(init).toMatchObject({ credentials: "omit", method: "POST", redirect: "error" });
+      expect(body).toEqual({ goal: "多留矿石", route: body.route, built: body.built, charged: body.charged, request_id: expect.any(String) });
+    }
+    expect(screen.getAllByRole("listitem")).toHaveLength(4);
+    expect(inventory(readTrial())).toEqual({ power: 0, ore: 4 });
+    expect(sessionStorage.getItem("oasis7.first-iron.v1")).not.toContain("多留矿石");
+    expect(core.joinHostedAccountWorld).not.toHaveBeenCalled();
+  });
+  it("discards a late response after manual stop", async () => {
+    let finish;
+    mountGate(401, () => new Promise(resolve => { finish = resolve; }));
+    click("开始试玩");
+    click("让 R7 执行");
+    click("停止执行");
+    finish(response(["far"]));
+    click(/去近矿/);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(readTrial().route).toBe("near");
+    expect(screen.queryByText(/今日官方剩余/)).toBeNull();
+  });
+  it.each([
+    [response(["near", "smelt"]), /计划不符合/],
+    [response(["stop"]), /决定停下/],
+    [response([], 0, 429), /今日免费额度/],
+    [response([], null, 503), /官方 DeepSeek 暂不可用/],
+  ])("leaves control with the player on stop, invalid plan or service failure %#", async (reply, message) => {
+    const decide = vi.fn(() => reply);
+    mountGate(401, decide);
+    click("开始试玩");
+    click("让 R7 执行");
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(readTrial()).toEqual(freshTrial());
+    click(/用 1 套/);
+    click(/去近矿/);
+    click(/冶炼 ·/);
+    expect(readTrial().done).toBe(true);
+    expect(decide).toHaveBeenCalledTimes(1);
+  });
+  it("never downloads a device model or silently switches to the official service", async () => {
+    const session = { prompt: vi.fn(async () => '{"plan":["smelt"]}'), destroy: vi.fn() };
     const api = { availability: vi.fn(async () => "downloadable"), create: vi.fn(async () => session) };
     vi.stubGlobal("LanguageModel", api);
-    const controller = new AbortController();
-    const ask = () => trialHint(freshTrial(), controller.signal);
-    expect((await ask()).model).toBe(false);
+    const decide = vi.fn();
+    mountGate(401, decide);
+    click("开始试玩");
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "device" } });
+    click("让 R7 执行");
+    expect(await screen.findByText(/设备 AI 暂不可用/)).toBeVisible();
     expect(api.create).not.toHaveBeenCalled();
+    expect(decide).not.toHaveBeenCalled();
     api.availability.mockResolvedValue("available");
-    expect(await ask()).toEqual({ action: "near", model: false });
-    session.prompt.mockResolvedValueOnce("far");
-    expect(await ask()).toEqual({ action: "far", model: true });
-    session.prompt.mockImplementationOnce(() => new Promise(() => {}));
-    const response = ask();
-    await waitFor(() => expect(session.prompt).toHaveBeenCalledTimes(3));
-    controller.abort();
-    expect((await response).model).toBe(false);
-    expect(session.destroy).toHaveBeenCalledTimes(3);
+    const ask = () => nextTrialPlan(freshTrial(), "save power", true, new AbortController().signal);
+    await expect(ask()).rejects.toThrow("invalid_plan");
+    session.prompt.mockResolvedValueOnce('{"plan":["near","build","smelt"]}');
+    await expect(ask()).resolves.toEqual(["near", "build", "smelt"]);
+    expect(session.destroy).toHaveBeenCalledTimes(2);
   });
 });
 
