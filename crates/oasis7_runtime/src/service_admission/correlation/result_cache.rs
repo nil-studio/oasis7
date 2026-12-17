@@ -1,9 +1,13 @@
 //! Memoizes only pure canonical receipt validation, never current World authority.
 use super::{CanonicalIntentResultV1, validate_result_record_uncached};
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation, PaidValue};
 use std::collections::VecDeque;
 use std::io::Write;
 use std::sync::{Mutex, OnceLock};
 
+// Process-local ceiling for the disposable memo including concurrent fills.
+// Independent of the pre-existing input length and entry count policies.
+const MEMO_BYTES: usize = 16 << 20;
 const MAX_ENTRIES: usize = 64;
 const MAX_ENTRY_INPUT_BYTES: usize = 64 * 1024;
 const MAX_RETAINED_INPUT_BYTES: usize = 4 * 1024 * 1024;
@@ -11,14 +15,108 @@ const MAX_RETAINED_INPUT_BYTES: usize = 4 * 1024 * 1024;
 struct Entry {
     key: String,
     input: Vec<u8>,
-    result: CanonicalIntentResultV1,
+    result: PaidValue<CanonicalIntentResultV1>,
+    _identity: MemoryReservation,
 }
 
-#[derive(Default)]
 pub(super) struct Cache {
     entries: VecDeque<Entry>,
-    // Encoded input lengths bound retention; this is not an exact heap metric.
+    // Shared by all concurrent insertions, independent of any World.
+    memory: MemoryBudget,
     retained_input_bytes: usize,
+    _slots: Option<MemoryReservation>,
+}
+
+impl Default for Cache {
+    fn default() -> Self {
+        let memory = MemoryBudget::new(MEMO_BYTES, 0).expect("zero recovery");
+        let mut entries = VecDeque::<Entry>::new();
+        let slots = memory
+            .reserve(
+                MAX_ENTRIES * std::mem::size_of::<Entry>(),
+                MemoryClass::Ordinary,
+            )
+            .ok()
+            .filter(|_| {
+                entries.try_reserve_exact(MAX_ENTRIES).is_ok() && entries.capacity() == MAX_ENTRIES
+            });
+        if slots.is_none() {
+            entries = VecDeque::new();
+        }
+        Self {
+            entries,
+            memory,
+            _slots: slots,
+            retained_input_bytes: 0,
+        }
+    }
+}
+
+// Populate only after authoritative validation. An unsupported layout, work
+// refusal or full pool skips memoization without changing the caller's result.
+#[cfg(not(target_arch = "wasm32"))]
+fn paid_copy(
+    result: &CanonicalIntentResultV1,
+    memory: &MemoryBudget,
+) -> Option<PaidValue<CanonicalIntentResultV1>> {
+    use oasis7_client_api::action_seed::ActionSeedDecode;
+    use oasis7_proto::budgeted_cbor::decode_budgeted_cbor_root;
+    use oasis7_wasm_abi::{
+        CanonicalCborAllocator, CanonicalCborStreamContextV1, CanonicalCborStreamError,
+        CanonicalCborWorkV1, stream_canonical_cbor_v1,
+    };
+    struct Allocator<'a>(&'a MemoryBudget);
+    impl CanonicalCborAllocator for Allocator<'_> {
+        type Charge = MemoryReservation;
+        fn use_static_struct_keys(&self) -> bool {
+            true
+        }
+        fn reserve(&self, bytes: usize) -> Result<Self::Charge, CanonicalCborStreamError> {
+            self.0
+                .reserve(bytes, MemoryClass::Ordinary)
+                .map_err(|_| CanonicalCborStreamError::ResourceLimited("receipt memo"))
+        }
+    }
+    let allocator = Allocator(memory);
+    let _wire = allocator.reserve(MAX_ENTRY_INPUT_BYTES).ok()?;
+    let mut wire = Vec::new();
+    wire.try_reserve_exact(MAX_ENTRY_INPUT_BYTES).ok()?;
+    if wire.capacity() != MAX_ENTRY_INPUT_BYTES {
+        return None;
+    }
+    wire.resize(MAX_ENTRY_INPUT_BYTES, 0u8);
+    let work = CanonicalCborWorkV1 {
+        visits_remaining: 10_000_000,
+        bytes_remaining: 1 << 26,
+        max_depth: 64,
+        max_map_keys: 4096,
+        max_key_bytes: 4096,
+    };
+    let mut context = CanonicalCborStreamContextV1::new(&allocator, work, || false);
+    let mut sink = wire.as_mut_slice();
+    let summary = stream_canonical_cbor_v1(result, &mut context, &mut sink).ok()?;
+    let len = MAX_ENTRY_INPUT_BYTES - sink.len();
+    if summary.encoded_bytes != len as u64 {
+        return None;
+    }
+    let copy = decode_budgeted_cbor_root(
+        &wire[..len],
+        memory,
+        &mut context.work,
+        &mut || false,
+        MAX_ENTRY_INPUT_BYTES,
+        |frame, span| CanonicalIntentResultV1::read_in_frame(frame, span, 0),
+    )
+    .ok()?;
+    (copy.value() == result).then_some(copy)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn paid_copy(
+    _: &CanonicalIntentResultV1,
+    _: &MemoryBudget,
+) -> Option<PaidValue<CanonicalIntentResultV1>> {
+    None
 }
 
 static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
@@ -31,6 +129,18 @@ impl Write for BoundedInput {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         if self.bytes.len().saturating_add(bytes.len()) > self.limit {
             return Err(std::io::Error::other("receipt cache input bound"));
+        }
+        let next = self.bytes.len() + bytes.len();
+        if next > self.bytes.capacity() {
+            let capacity = next
+                .max(self.bytes.capacity().saturating_mul(2))
+                .min(self.limit);
+            self.bytes
+                .try_reserve_exact(capacity - self.bytes.len())
+                .map_err(|_| std::io::ErrorKind::OutOfMemory)?;
+            if self.bytes.capacity() > self.limit {
+                return Err(std::io::ErrorKind::OutOfMemory.into());
+            }
         }
         self.bytes.extend_from_slice(bytes);
         Ok(bytes.len())
@@ -59,6 +169,19 @@ pub(super) fn validate_with(
     let Some(limit) = MAX_ENTRY_INPUT_BYTES.checked_sub(key.len()) else {
         return validate_result_record_uncached(key, value);
     };
+    let Some(memory) = cache
+        .lock()
+        .ok()
+        .and_then(|state| state._slots.as_ref().map(|_| state.memory.clone()))
+    else {
+        return validate_result_record_uncached(key, value);
+    };
+    let Ok(mut scratch) = memory.reserve(MAX_ENTRY_INPUT_BYTES, MemoryClass::Ordinary) else {
+        return validate_result_record_uncached(key, value);
+    };
+    // Declare before input and key so a lost insertion race or failed copy
+    // releases both allocations before their charge.
+    let identity;
     let mut encoded = BoundedInput {
         bytes: Vec::new(),
         limit,
@@ -74,11 +197,23 @@ pub(super) fn validate_with(
             .iter()
             .find(|entry| entry.key == key && entry.input == input)
     {
-        return Ok(entry.result.clone());
+        return Ok(entry.result.value().clone());
     }
-    // Never hold the mutex through decoding or cryptography. Concurrent misses
-    // may repeat work; neither in-progress nor failed validation is reusable.
+    // Never hold the mutex through decoding or cryptography.
     let result = validate_result_record_uncached(key, value)?;
+    let mut owned_key = String::new();
+    if owned_key.try_reserve_exact(key.len()).is_err() || owned_key.capacity() != key.len() {
+        return Ok(result);
+    }
+    owned_key.push_str(key);
+    let Ok(fee) = scratch.split(input.capacity() + owned_key.capacity()) else {
+        return Ok(result);
+    };
+    identity = fee;
+    drop(scratch);
+    let Some(copy) = paid_copy(&result, &memory) else {
+        return Ok(result);
+    };
     if let Ok(mut state) = cache.lock()
         && !state
             .entries
@@ -95,9 +230,10 @@ pub(super) fn validate_with(
         }
         state.retained_input_bytes += input_bytes;
         state.entries.push_back(Entry {
-            key: key.into(),
+            key: owned_key,
             input,
-            result: result.clone(),
+            result: copy,
+            _identity: identity,
         });
     }
     Ok(result)
@@ -128,6 +264,40 @@ mod tests {
         validate_with(&cache, &key, &value).unwrap();
         assert_eq!(RESULT_VALIDATIONS.with(std::cell::Cell::get), 2);
         assert_eq!(cache.lock().unwrap().entries.len(), MAX_ENTRIES);
+    }
+
+    #[test]
+    fn memo_pressure_does_not_change_validation_or_pin_retired_entries() {
+        let cache = Mutex::new(Cache::default());
+        let memory = cache.lock().unwrap().memory.clone();
+        let baseline = memory.used();
+        let (key, value) = fixture("memo-pressure");
+        let expected = validate_result_record_uncached(&key, &value).unwrap();
+        let pressure = memory
+            .reserve(
+                MEMO_BYTES - baseline - MAX_ENTRY_INPUT_BYTES,
+                MemoryClass::Ordinary,
+            )
+            .unwrap();
+        assert_eq!(validate_with(&cache, &key, &value).unwrap(), expected);
+        assert!(cache.lock().unwrap().entries.is_empty());
+        assert_eq!(memory.used(), baseline + pressure.bytes());
+        drop(pressure);
+        assert_eq!(validate_with(&cache, &key, &value).unwrap(), expected);
+        let live = memory.used();
+        {
+            let state = cache.lock().unwrap();
+            let entry = state.entries.front().unwrap();
+            assert!(entry.result.uses_budget(&memory));
+            assert_eq!(
+                live,
+                baseline + entry.result.reserved_bytes() + entry._identity.bytes()
+            );
+        }
+        assert_eq!(validate_with(&cache, &key, &value).unwrap(), expected);
+        assert_eq!(memory.used(), live);
+        drop(cache);
+        assert_eq!(memory.used(), 0);
     }
 
     #[test]
