@@ -96,8 +96,7 @@ Native Launcher 探测的[响应预算与安全诊断](provider-loopback-http-co
   - `crates/oasis7_runtime_host/src/agent.rs`
   - `crates/oasis7_agent_harness/src/memory.rs`
   - `crates/oasis7_proto/src/viewer.rs`
-  - `crates/oasis7_client_launcher/src/*`
-  - `crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/gui_agent_api.rs`
+  - `crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/gui_agent_api.rs`（现行 `oasis7_launcher_backend` 控制面与本地探测入口；旧 `oasis7_client_launcher` 已在 `#7326/#7419` 退役）
 - Local HTTP Endpoints:
   - `GET /v1/provider/info`
     - 返回 `provider_id/name/version/protocol_version/capabilities/supported_action_sets`。
