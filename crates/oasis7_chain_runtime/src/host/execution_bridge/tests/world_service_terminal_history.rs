@@ -558,3 +558,130 @@ fn owner_starter_and_alternatives_cross_signed_proposal_and_retained_host() {
     ));
     assert_eq!(pool.used(), baseline);
 }
+
+#[test]
+fn participant_grants_bind_both_signed_originals_and_allow_renewal() {
+    use super::super::super::driver_replicated_input::borrowed_catalog::Error;
+    use oasis7_node::{NodeConfig, NodeRole, NodeRuntime, SignedAgentRefusal};
+    use oasis7_world_service::consensus_action_payload::encode_paid_direct_intent_v1;
+    let id = WorldIdentity {
+        world_id: "w1".into(),
+        genesis_digest: "ab".repeat(32),
+    };
+    let key = hex::encode([72; 32]);
+    let issuer = hex::encode([71; 32]);
+    let registration = GameParticipantRegisterV1 {
+        api_rev: 1,
+        client_operation_id: "register".into(),
+        identity_namespace: GameIdentityNamespaceV1 {
+            service_id: "identity".into(),
+            environment_id: "private".into(),
+            instance_epoch: DecimalU64(1),
+        },
+        account_id: "account".into(),
+        world_id: id.world_id.clone(),
+        genesis_digest: id.genesis_digest.clone(),
+        owner_public_key: sign_read_request("fixture", (), &key)
+            .unwrap()
+            .subject_public_key,
+        owner_key_version: DecimalU64(1),
+    };
+    let grant = GameParticipantAdmissionV1 {
+        api_rev: 1,
+        business_digest: oasis7_runtime::service_admission::participant::business_digest(
+            &registration,
+        )
+        .unwrap(),
+        identity_namespace: registration.identity_namespace.clone(),
+        account_id: registration.account_id.clone(),
+        world_id: registration.world_id.clone(),
+        genesis_digest: registration.genesis_digest.clone(),
+        owner_public_key: registration.owner_public_key.clone(),
+        branch_id: "main".into(),
+        reorg_epoch: DecimalU64(0),
+        policy_generation: DecimalU64(1),
+        valid_from_tick: DecimalU64(1),
+        valid_until_tick: DecimalU64(17),
+    };
+    let owner = sign_read_request(GAME_PARTICIPANT_REGISTER_DOMAIN, registration, &key).unwrap();
+    let pair = |proof| {
+        request(
+            &id,
+            WorldServicePayloadV1::GameParticipantRegister {
+                owner: owner.clone(),
+                admission: sign_read_request(GAME_PARTICIPANT_ADMISSION_DOMAIN, proof, &issuer)
+                    .unwrap(),
+            },
+        )
+    };
+    let original = pair(grant.clone());
+    let mut renewed = grant.clone();
+    renewed.identity_namespace.instance_epoch = DecimalU64(2);
+    renewed.valid_from_tick = DecimalU64(12);
+    renewed.valid_until_tick = DecimalU64(28);
+    let fresh = pair(renewed);
+    assert_eq!(original.correlation, fresh.correlation);
+    with_checked_original(&id, 1, original.clone(), |_, _| {});
+
+    let max = 16 << 20;
+    let pool = oasis7_proto::memory_budget::MemoryBudget::new(max, 0).unwrap();
+    let node = NodeRuntime::new_with_memory_budget(
+        NodeConfig::new("node-a", "w1", NodeRole::Observer).unwrap(),
+        pool.clone(),
+    );
+    let baseline = pool.used();
+    // Re-sign each changed grant so a valid second signature alone cannot pass.
+    for change in 0..10 {
+        let mut changed = grant.clone();
+        match change {
+            0 => changed.business_digest = "ff".repeat(32),
+            1 => changed.account_id.push('x'),
+            2 => changed.identity_namespace.environment_id.push('x'),
+            3 => changed.world_id.push('x'),
+            4 => changed.genesis_digest = "cc".repeat(32),
+            5 => changed.owner_public_key = "aa".repeat(32),
+            6 => changed.valid_from_tick = DecimalU64(18),
+            7 => changed.api_rev = 2,
+            _ => {}
+        }
+        let mut invalid = pair(changed);
+        assert_eq!(invalid.correlation, original.correlation);
+        let WorldServicePayloadV1::GameParticipantRegister { owner, admission } =
+            &mut invalid.signed_payload
+        else {
+            unreachable!()
+        };
+        if change == 8 {
+            owner.signature_hex = "00".repeat(64);
+        }
+        if change == 9 {
+            admission.signature_hex = "00".repeat(64);
+        }
+        let mut work = allowance();
+        let raw =
+            encode_paid_direct_intent_v1(&invalid, &pool, &mut work, &mut || false, max).unwrap();
+        let held = pool.used();
+        assert_eq!(
+            node.pending_signed_agent_for_test(&id.genesis_digest, &raw, &mut work, &mut || false)
+                .err(),
+            Some(if change < 8 {
+                "correlation"
+            } else {
+                "signed agent"
+            })
+        );
+        assert_eq!(pool.used(), held);
+        let commit = context(2, raw.as_slice().to_vec());
+        drop(raw);
+        let batch = retain(&commit, &pool, &mut work, &mut || false, max).unwrap();
+        match batch.check_agents(&id, &pool, &mut work, &mut || false) {
+            Err(Error::Agent(SignedAgentRefusal::Correlation)) if change < 8 => {}
+            Err(Error::Agent(SignedAgentRefusal::Authority(
+                oasis7_client_api::world_service::ServiceAuthorityWorkErrorV1::Protocol(_),
+            ))) if change >= 8 => {}
+            _ => panic!("unexpected registration outcome for change {change}"),
+        }
+        assert_eq!(pool.used(), baseline);
+    }
+    with_checked_original(&id, 2, fresh, |_, _| {});
+}
