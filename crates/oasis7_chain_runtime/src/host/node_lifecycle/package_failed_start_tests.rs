@@ -444,6 +444,7 @@ fn package_failed_candidate_start_rolls_back_and_restarts_exact_prior_image() {
         Duration::from_secs(120),
         &manager_log_path,
         &manager_progress_path,
+        &store_path,
     );
     assert!(
         manager_status.success(),
@@ -851,7 +852,11 @@ impl Drop for ReceiverGuard {
 }
 
 fn read_operation(store_path: &Path, operation_id: &str) -> Value {
-    let store: Value = io::read(&store_path.join("operations.json")).expect("read operation store");
+    try_read_operation(store_path, operation_id).expect("read persisted operation")
+}
+
+fn try_read_operation(store_path: &Path, operation_id: &str) -> Result<Value, String> {
+    let store: Value = io::read(&store_path.join("operations.json"))?;
     store["records"]
         .as_array()
         .and_then(|records| {
@@ -860,7 +865,7 @@ fn read_operation(store_path: &Path, operation_id: &str) -> Value {
                 .find(|record| record["request"]["operation_id"] == operation_id)
         })
         .cloned()
-        .expect("operation record persisted")
+        .ok_or_else(|| "operation record missing".to_string())
 }
 
 fn wait_child(
@@ -868,6 +873,7 @@ fn wait_child(
     timeout: Duration,
     manager_log: &Path,
     manager_progress: &Path,
+    store_path: &Path,
 ) -> std::process::ExitStatus {
     let deadline = Instant::now() + timeout;
     loop {
@@ -885,8 +891,15 @@ fn wait_child(
                 .unwrap_or_else(|error| format!("<unavailable: {error}>"));
             let log = fs::read_to_string(manager_log)
                 .unwrap_or_else(|error| format!("<unavailable: {error}>"));
+            let checkpoint = match try_read_operation(store_path, OPERATION_ID) {
+                Ok(record) => format!(
+                    "revision={} state={} stage={}",
+                    record["revision"], record["state"], record["stage"]
+                ),
+                Err(error) => format!("<unavailable: {error}>"),
+            };
             panic!(
-                "package OperationRecord child exceeded bounded test timeout; progress:\n{progress}\nmanager log:\n{log}"
+                "package OperationRecord child exceeded bounded test timeout; progress:\n{progress}\npersisted: {checkpoint}\nmanager log:\n{log}"
             );
         }
         std::thread::sleep(Duration::from_millis(25));

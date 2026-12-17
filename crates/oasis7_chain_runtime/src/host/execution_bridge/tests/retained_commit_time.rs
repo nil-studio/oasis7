@@ -159,3 +159,48 @@ fn retained_local_commit_time_recovers_original_and_rejects_conflicts() {
     }
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn peer_mismatch_restores_runtime_and_optional_simulator_before_retry() {
+    for mixed in [false, true] {
+        let dir = temp_dir(if mixed {
+            "mixed-rollback"
+        } else {
+            "runtime-rollback"
+        });
+        let mut driver = NodeRuntimeExecutionDriver::new(
+            dir.join("state.json"),
+            dir.join("world"),
+            dir.join("records"),
+            dir.join("store"),
+        )
+        .unwrap();
+        let envelope = ConsensusActionPayloadEnvelope::from_runtime_action(
+            oasis7_runtime::Action::RegisterAgent {
+                agent_id: "rollback-agent".into(),
+                pos: oasis7_agent_api::world_action::GeoPos::new(1, 2, 3),
+            },
+        );
+        let payload = encode_consensus_action_payload(&envelope).unwrap();
+        let mut actions = vec![NodeConsensusAction::from_payload(1, "node-a", payload).unwrap()];
+        if mixed {
+            actions.push(simulator_committed_action(2, 1));
+        }
+        let context = replay_context("node-a", "node-h1", actions);
+        let mirror = driver.simulator_mirror.clone();
+        let journal = driver.execution_world.journal().clone();
+        let state = driver.execution_world.state().clone();
+        let err = driver
+            .on_commit_with_expected(context.clone(), Some("peer-block"), Some("peer-state"))
+            .expect_err("reject mismatched execution");
+        assert!(err.contains("peer mismatch at height 1"), "{err}");
+        assert_eq!(driver.execution_world.state(), &state);
+        assert_eq!(driver.execution_world.journal(), &journal);
+        assert_eq!(driver.simulator_mirror, mirror);
+        driver.on_commit(context).expect("retry on original parent");
+        assert_eq!(
+            driver.simulator_mirror.journal().len(),
+            mirror.journal().len() + usize::from(mixed)
+        );
+    }
+}

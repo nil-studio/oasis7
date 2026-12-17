@@ -32,10 +32,20 @@ fn actual_iws_genesis_uses_original_dual_proof_protocol_with_distinct_content_id
     );
     let mut missing_completion = s.proof.clone();
     missing_completion.replica_complete = missing_completion.primary_complete.clone();
-    assert!(verify_formal_qualified(&missing_completion, &s.authority, None, None).is_err());
+    assert!(
+        verify_formal_qualified(&missing_completion, &s.authority, None, None)
+            .unwrap_err()
+            .to_string()
+            .contains("qualified proof complete receipt context")
+    );
     let mut wrong_domain = s.proof.clone();
     wrong_domain.decision.replica = wrong_domain.decision.primary.clone();
-    assert!(verify_formal_qualified(&wrong_domain, &s.authority, None, None).is_err());
+    assert!(
+        verify_formal_qualified(&wrong_domain, &s.authority, None, None)
+            .unwrap_err()
+            .to_string()
+            .contains("formal final receipt record/instance/authorization context")
+    );
 }
 
 #[test]
@@ -150,7 +160,12 @@ fn incremental_execution_preserves_original_frozen_and_parent_qualification() {
     let mut downgraded = frozen.reservation.clone();
     downgraded.body.schema_version = 3;
     downgraded.signature_hex = fixture::sign(frozen_signing_bytes(&downgraded.body).unwrap(), 4);
-    assert!(verify_formal_reservation(&downgraded, &s.authority, &s.commit).is_err());
+    assert!(
+        verify_formal_reservation(&downgraded, &s.authority, &s.commit)
+            .unwrap_err()
+            .to_string()
+            .contains("frozen reservation authority format")
+    );
 }
 
 #[test]
@@ -177,17 +192,35 @@ fn old_snapshot_entrypoints_and_cross_format_roots_cannot_accept_iws() {
     );
     let mut legacy = s.commit.record().clone();
     legacy.schema_version = 5;
-    assert!(legacy.validate().is_err());
+    assert!(
+        legacy
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("formal record version/position/closure roots")
+    );
     let mut alias = s.commit.record().clone();
     let root = alias
         .artifact_roots
         .remove(&ArtifactRole::IncrementalRootSet)
         .unwrap();
     alias.artifact_roots.insert(ArtifactRole::Snapshot, root);
-    assert!(alias.validate().is_err());
+    assert!(
+        alias
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("incremental authority typed root set")
+    );
     let mut authorization = s.certificate.body.clone();
     authorization.authority.profile_version = 2;
-    assert!(authorization.validate().is_err());
+    assert!(
+        authorization
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("initial authority incremental format mismatch")
+    );
     let mut dropped = s.proof.clone();
     dropped
         .decision
@@ -214,7 +247,9 @@ fn old_snapshot_entrypoints_and_cross_format_roots_cannot_accept_iws() {
             s.material(),
             &s.memory
         )
-        .is_err()
+        .unwrap_err()
+        .to_string()
+        .contains("incremental commit/original record binding")
     );
     let (_, old_authority, _, _) = fixture::initial();
     assert!(
@@ -223,9 +258,16 @@ fn old_snapshot_entrypoints_and_cross_format_roots_cannot_accept_iws() {
             writer_signature_hex: s.proof.decision.writer_signature_hex.clone()
         }
         .verify_original(&old_authority)
-        .is_err()
+        .unwrap_err()
+        .to_string()
+        .contains("authority/record incremental format mismatch")
     );
-    assert!(authority_binding(&old_authority, &s.memory).is_err());
+    assert!(
+        authority_binding(&old_authority, &s.memory)
+            .unwrap_err()
+            .to_string()
+            .contains("incremental authority profile required")
+    );
 }
 
 #[test]

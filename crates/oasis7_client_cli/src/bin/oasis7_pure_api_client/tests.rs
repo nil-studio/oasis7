@@ -222,6 +222,7 @@ fn build_signed_prompt_apply_request_supports_clear_and_set() {
         Some(None),
         None,
         false,
+        None,
     )
     .expect("signed prompt apply request");
     assert_eq!(request.expected_version, Some(3));
@@ -398,4 +399,77 @@ fn pure_api_negotiates_canonical_chat_with_shipped_viewer() {
         capabilities.iter().any(|v| v == "canonical_agent_chat_v1"),
         "pure API must negotiate the actual canonical chat contract: {capabilities:?}"
     );
+}
+
+#[test]
+fn quote_transfer_material_cli_signs_and_projects_colocated_handoff_parity() {
+    let key = fixed_private_key_hex(19);
+    let raw_args = [
+        "quote-transfer-material",
+        "--requester-agent-id",
+        "starter-agent-0",
+        "--from-ledger",
+        "site:site-smelter",
+        "--to-ledger",
+        "site:site-assembler",
+        "--kind",
+        "iron_ingot",
+        "--amount",
+        "4",
+        "--distance-km",
+        "0",
+        "--player-id",
+        "player-1",
+        "--private-key-hex",
+        key.as_str(),
+    ];
+    let mut args = ArgCursor {
+        args: raw_args.into_iter().map(str::to_owned).collect(),
+        pos: 0,
+    };
+    let Command::QuoteTransferMaterial {
+        request,
+        private_key_hex,
+    } = parse_cli(&mut args)
+        .expect("parse quote-transfer-material")
+        .command
+    else {
+        panic!("expected QuoteTransferMaterial");
+    };
+    assert_eq!((request.amount, request.distance_km), (4, 0));
+    let signed = build_signed_transfer_material_quote_request(request, &private_key_hex)
+        .expect("sign transfer quote request");
+    verify_transfer_material_quote_auth_proof(&signed, signed.auth.as_ref().expect("auth proof"))
+        .expect("signature verifies against client_api contract");
+
+    let colocated = enrich_transfer_material_quote_response(
+        &Value::Null,
+        json!({"type": "transfer_material_quote_preflight", "quote": {
+            "path_id": "direct_colocated:site-assembler",
+            "recommendation": "submit_direct_colocated_handoff",
+            "distance_km": 0, "expected_loss_amount": 0, "ticks_until_arrival": 0,
+        }}),
+    )
+    .expect("enrich colocated quote");
+    assert_eq!(
+        colocated["response"]["quote"]["handoff_mode"],
+        "direct_colocated"
+    );
+    assert_eq!(
+        colocated["response"]["quote"]["colocated_slot_exempt"],
+        true
+    );
+
+    let transit = enrich_transfer_material_quote_response(
+        &Value::Null,
+        json!({"type": "transfer_material_quote_preflight", "quote": {
+            "path_id": null, "recommendation": "wait_for_transit_capacity", "distance_km": 200,
+        }}),
+    )
+    .expect("enrich transit quote");
+    assert_eq!(
+        transit["response"]["quote"]["handoff_mode"],
+        "transit_logistics"
+    );
+    assert_eq!(transit["response"]["quote"]["colocated_slot_exempt"], false);
 }

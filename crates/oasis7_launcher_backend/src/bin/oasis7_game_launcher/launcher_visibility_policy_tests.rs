@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use super::{CliOptions, build_oasis7_viewer_live_command, parse_options};
+use super::{CliOptions, build_viewer_profile_command, parse_options};
 use oasis7_client_api::viewer_protocol::MajorWorldEventVisibilityPermission;
 
 #[test]
@@ -52,8 +52,7 @@ fn build_viewer_live_command_wires_major_world_event_visibility() {
             major_world_event_visibility: visibility,
             ..CliOptions::default()
         };
-        let command =
-            build_oasis7_viewer_live_command(Path::new("/bin/echo"), &options, false, false);
+        let command = build_viewer_profile_command(Path::new("/bin/echo"), &options, false, false);
         let args: Vec<String> = command
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())

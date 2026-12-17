@@ -8,7 +8,16 @@ fn work() -> CognitionHeadHashWorkV1 {
 }
 #[test]
 fn raw_and_zstd_frontiers_recover_readmit_append_and_cold_recover_again() {
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    exercise_frontiers_recover_readmit_append(&[PageCompression::Raw]);
+}
+
+#[test]
+fn raw_and_zstd_frontiers_recover_readmit_append_and_cold_recover_again_zstd() {
+    exercise_frontiers_recover_readmit_append(&[PageCompression::Zstd]);
+}
+
+fn exercise_frontiers_recover_readmit_append(compressions: &[PageCompression]) {
+    for &compression in compressions {
         let directory = Directory::new();
         let path = directory.0.join("cache");
         let (id, expected) = {

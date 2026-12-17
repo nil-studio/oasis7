@@ -33,7 +33,20 @@ fn parent(root: &StateRootV1) -> ExecutionParent {
 
 #[test]
 fn complete_point_dependencies_seal_to_an_independently_verified_cold_root() {
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    complete_point_dependencies_seal_to_an_independently_verified_cold_root_case(
+        PageCompression::Raw,
+    );
+}
+#[test]
+fn complete_point_dependencies_seal_to_an_independently_verified_cold_root_zstd() {
+    complete_point_dependencies_seal_to_an_independently_verified_cold_root_case(
+        PageCompression::Zstd,
+    );
+}
+fn complete_point_dependencies_seal_to_an_independently_verified_cold_root_case(
+    compression: PageCompression,
+) {
+    {
         let directory = Directory::new();
         let path = directory.0.join("pages");
         let memory = MemoryBudget::new(32 << 20, 1 << 20).unwrap();

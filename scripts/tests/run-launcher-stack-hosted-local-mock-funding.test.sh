@@ -8,25 +8,12 @@ tmp_dir="${TMPDIR:-/tmp}/oasis7-run-launcher-stack-hosted-local-mock-funding-$$"
 mkdir -p "$tmp_dir"
 trap 'rm -rf "$tmp_dir"' EXIT
 
-authority="$tmp_dir/local-test-provider-authority.json"
-wasm="$tmp_dir/local-test-provider.wasm"
-metadata="$tmp_dir/local-test-provider.metadata.json"
 config_json="$tmp_dir/provider-config.json"
-printf '{}\n' >"$authority"
-printf 'wasm-fixture\n' >"$wasm"
-printf '{"source_hash":"%064d","build_manifest_hash":"%064d"}\n' 0 0 >"$metadata"
-
+unset OASIS7_LOCAL_WORLD_DIR OASIS7_LOCAL_NODE_CONFIG
+export OASIS7_WORLD_SERVICE_ENDPOINT=http://127.0.0.1:5842
 base_args=(
   --deployment-mode hosted_public_join
-  --chain-enable
-  --chain-local-standalone-test
-  --local-test-provider-authority "$authority"
-  --local-test-provider-wasm "$wasm"
-  --local-test-provider-metadata "$metadata"
-  --local-test-provider-agent-id starter-agent-0
-  --local-test-provider-owner-binding local-test-owner-0
-  --local-test-provider-finality-block-hash "blake3:$(printf '0%.0s' {1..64})"
-  --local-test-provider-session-mode hosted_public_join
+  --chain-disable
   --agent-decision-source provider_backed
   --agent-provider-lane local-mock
   --agent-provider-transport loopback_http
@@ -52,84 +39,25 @@ assert payload["agent_provider_contract"] == "worldsim_provider_v1"
 assert payload["agent_provider_transport"] == "loopback_http"
 assert payload["agent_provider_url"] == "http://127.0.0.1:5841"
 assert payload["agent_execution_lane"] == "player_parity"
-assert payload["local_test_provider_setup_enabled"] == "1"
-assert payload["local_test_provider_admission"] == "hosted_local_mock_test_tier"
-assert payload["local_test_provider_session_mode"] == "hosted_public_join"
+assert payload["world_service_mode"] == "external"
+assert not any(key.startswith("local_test_provider_") for key in payload)
 PY
 
-expect_failure() {
-  local label="$1"
-  local expected="$2"
-  shift 2
-  local stderr_path="$tmp_dir/$label.stderr"
-  if ./scripts/run-launcher-stack.sh "$@" >"$config_json" 2>"$stderr_path"; then
-    echo "$label unexpectedly succeeded" >&2
-    exit 1
-  fi
-  grep -Fq -- "$expected" "$stderr_path"
-}
-
-chain_disabled_args=("${base_args[@]}")
-chain_disabled_args[2]=--chain-disable
-expect_failure chain-disabled "--chain-enable" "${chain_disabled_args[@]}"
-
-standalone_missing_args=("${base_args[@]}")
-filtered_standalone_args=()
-for arg in "${standalone_missing_args[@]}"; do
-  [[ "$arg" == "--chain-local-standalone-test" ]] && continue
-  filtered_standalone_args+=("$arg")
+# Neither provider lane can provision funds or start a second writer.
+for deployment in hosted_public_join trusted_local_only; do
+  for flag in --provider-bootstrap-authority --chain-enable --chain-local-standalone-test --chain-node-validator \
+      --chain-status-bind --chain-execution-world-dir --local-test-provider-authority \
+      --local-test-provider-wasm --local-test-provider-metadata --local-test-provider-agent-id \
+      --local-test-provider-owner-binding --local-test-provider-finality-block-hash \
+      --local-test-provider-session-mode; do
+    if ./scripts/run-launcher-stack.sh --deployment-mode "$deployment" --print-agent-provider-config \
+        "$flag" fixture >"$tmp_dir/stdout" 2>"$tmp_dir/stderr"; then
+      echo "retired flag accepted: $flag" >&2
+      exit 1
+    fi
+    grep -Fq "retired launcher option $flag" "$tmp_dir/stderr"
+  done
 done
-standalone_missing_args=("${filtered_standalone_args[@]}")
-expect_failure standalone-missing "--chain-local-standalone-test" "${standalone_missing_args[@]}"
-
-wrong_contract_args=("${base_args[@]}")
-if OASIS7_AGENT_PROVIDER_BACKEND=provider_local_mock \
-  OASIS7_AGENT_PROVIDER_CONTRACT=wrong_contract_v1 \
-  ./scripts/run-launcher-stack.sh "${wrong_contract_args[@]}" \
-  >"$config_json" 2>"$tmp_dir/wrong-contract.stderr"; then
-  echo "wrong-contract unexpectedly succeeded" >&2
-  exit 1
-fi
-grep -Fq -- "exact test-tier HostedPublicJoin" "$tmp_dir/wrong-contract.stderr"
-
-non_loopback_args=("${base_args[@]}")
-for index in "${!non_loopback_args[@]}"; do
-  if [[ "${non_loopback_args[$index]}" == "http://127.0.0.1:5841" ]]; then
-    non_loopback_args[$index]=https://provider.example:5841
-  fi
-done
-if OASIS7_AGENT_PROVIDER_BACKEND=provider_local_mock \
-  OASIS7_AGENT_PROVIDER_CONTRACT=worldsim_provider_v1 \
-  ./scripts/run-launcher-stack.sh "${non_loopback_args[@]}" \
-  >"$config_json" 2>"$tmp_dir/non-loopback.stderr"; then
-  echo "non-loopback unexpectedly succeeded" >&2
-  exit 1
-fi
-grep -Fq -- "exact test-tier HostedPublicJoin" "$tmp_dir/non-loopback.stderr"
-
-builtin_args=(
-  --deployment-mode trusted_local_only
-  --allow-trusted-local-playtest
-  --chain-enable
-  --chain-local-standalone-test
-  --local-test-provider-authority "$authority"
-  --local-test-provider-wasm "$wasm"
-  --local-test-provider-metadata "$metadata"
-  --local-test-provider-finality-block-hash "blake3:$(printf '0%.0s' {1..64})"
-  --local-test-provider-session-mode hosted_public_join
-  --agent-decision-source builtin_llm
-  --print-agent-provider-config
-)
-./scripts/run-launcher-stack.sh "${builtin_args[@]}" >"$config_json"
-python3 - "$config_json" <<'PY'
-import json
-import sys
-from pathlib import Path
-
-payload = json.loads(Path(sys.argv[1]).read_text())
-assert payload["agent_decision_source"] == "builtin_llm"
-assert payload["local_test_provider_admission"] == "builtin_llm_dev_local"
-PY
 
 # Exercise the real source-mode launcher up to its Cargo call. The fake build
 # records argv and stops before any binaries or services are started.
@@ -147,8 +75,8 @@ printf '#!/bin/sh\nexit 1\n' >"$tmp_dir/fake-bin/lsof"
 chmod +x "$tmp_dir/fake-bin/"*
 
 capture_build() {
-  local label="$1" launcher_bash="$2" expectation="$3" status=0
-  shift 3
+  local label="$1" launcher_bash="$2" status=0
+  shift 2
   local args_file="$tmp_dir/$label.cargo-args"
   PATH="$tmp_dir/fake-bin:$PATH" \
     OASIS7_FORCE_RAW_CARGO=1 \
@@ -164,7 +92,7 @@ capture_build() {
     echo "expected $label to reach the fake source-mode Cargo build, got $status" >&2
     return 1
   fi
-  python3 - "$args_file" "$expectation" <<'PYBUILD'
+  python3 - "$args_file" <<'PYBUILD'
 import sys
 from pathlib import Path
 
@@ -172,12 +100,10 @@ raw = Path(sys.argv[1]).read_bytes()
 assert raw.endswith(b"\0"), raw
 args = raw[:-1].split(b"\0")
 assert args[0] == b"build", args
-positions = [i for i, arg in enumerate(args) if arg == b"--features"]
-if sys.argv[2] == "test-tier":
-    assert len(positions) == 1, args
-    assert args[positions[0] + 1] == b"test_tier_required", args
-else:
-    assert not positions and b"test_tier_required" not in args, args
+assert b"test_tier_required" not in args
+bins = [args[i+1] for i, arg in enumerate(args) if arg == b"--bin"]
+assert b"oasis7_local_server" in bins and b"oasis7_chain_runtime" not in bins, bins
+assert b"oasis7_chain_runtime/legacy-viewer-host" in args
 PYBUILD
 }
 
@@ -185,7 +111,7 @@ hosted_build_args=()
 for arg in "${base_args[@]}"; do
   [[ "$arg" == "--print-agent-provider-config" ]] || hosted_build_args+=("$arg")
 done
-capture_build hosted-test-tier "$BASH" test-tier "${hosted_build_args[@]}"
+capture_build hosted-external "$BASH" "${hosted_build_args[@]}"
 
 # No provider authority arguments in this ordinary source-mode case. Running
 # the real path (rather than demanding that the shell itself fails an empty
@@ -196,9 +122,9 @@ ordinary_build_args=(
   --chain-disable
   --agent-decision-source builtin_llm
 )
-capture_build ordinary "$BASH" ordinary "${ordinary_build_args[@]}"
+capture_build ordinary "$BASH" "${ordinary_build_args[@]}"
 if [[ "$OSTYPE" == darwin* && "$BASH" != /bin/bash ]]; then
-  capture_build ordinary-macos-system-bash /bin/bash ordinary "${ordinary_build_args[@]}"
+  capture_build ordinary-macos-system-bash /bin/bash "${ordinary_build_args[@]}"
 fi
 
 echo "run-launcher-stack Hosted local-mock funding contract: passed"

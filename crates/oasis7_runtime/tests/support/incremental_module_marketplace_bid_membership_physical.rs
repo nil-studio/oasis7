@@ -371,12 +371,21 @@ fn physical_bid_overlay_read() -> PageIoBudget {
 
 #[test]
 fn marketplace_bid_pair_membership_survives_identity_migration_and_delete_cold_reopen() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
-    for &compression in compressions {
+    marketplace_bid_pair_membership_survives_identity_migration_and_delete_cold_reopen_case(
+        PageCompression::Raw,
+    );
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn marketplace_bid_pair_membership_survives_identity_migration_and_delete_cold_reopen_zstd() {
+    marketplace_bid_pair_membership_survives_identity_migration_and_delete_cold_reopen_case(
+        PageCompression::Zstd,
+    );
+}
+fn marketplace_bid_pair_membership_survives_identity_migration_and_delete_cold_reopen_case(
+    compression: PageCompression,
+) {
+    {
         let directory = Directory::new();
         let path = directory.0.join("pages");
         let genesis_bytes = prepare_state_roots(&path, compression);

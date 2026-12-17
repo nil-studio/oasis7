@@ -70,6 +70,7 @@ describe("viewer hosted auth gate and visual fixtures", () => {
     });
 
     screen.getByText("Runtime Diagnostics").click();
+    fireEvent.click(await screen.findByRole("button", { name: "Have an account? Sign in" }));
     expect(await screen.findByRole("dialog", { name: "Sign In to Play" })).toBeInTheDocument();
     expect((await screen.findAllByRole("button", { name: "Request Login Code" })).length).toBeGreaterThan(0);
     expect(screen.getAllByLabelText("Email").length).toBeGreaterThan(0);
@@ -152,15 +153,18 @@ describe("viewer hosted auth gate and visual fixtures", () => {
       },
     });
 
+    const welcome = await screen.findByRole("dialog", { name: "First iron" });
+    expect(within(welcome).getAllByRole("button")).toHaveLength(2);
+    fireEvent.click(within(welcome).getByRole("button", { name: "Have an account? Sign in" }));
     const dialog = await screen.findByRole("dialog", { name: "Sign In to Play" });
     const emailInput = await within(dialog).findByLabelText("Email");
-    const requestButton = await within(dialog).findByRole("button", { name: "Request Login Code" });
+    const backButton = await within(dialog).findByRole("button", { name: "Back" });
 
     await waitFor(() => {
       expect(document.activeElement).toBe(emailInput);
     });
 
-    requestButton.focus();
+    backButton.focus();
     const tabEvent = new KeyboardEvent("keydown", {
       key: "Tab",
       bubbles: true,

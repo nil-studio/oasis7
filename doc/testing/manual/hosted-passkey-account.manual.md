@@ -14,7 +14,7 @@
 - `OASIS7_HOSTED_WEBAUTHN_RP_ID`、`OASIS7_HOSTED_WEBAUTHN_ORIGINS`、`OASIS7_HOSTED_IDENTITY_INSTANCE_EPOCH`。
 - 独立的 `OASIS7_HOSTED_IDENTITY_SESSION_KEY` 和授权 issuer；私钥只进入身份服务，运行节点只接收授权公钥。
 - file 后端使用新 `.sqlite` 路径；Tablestore 使用显式 v2 表、instance、AK 或 STS 配置，并确认本地事务能力。不得自动回旧表、file 或空库。
-- 启用邮箱或导入历史邮箱时配置稳定的 `OASIS7_HOSTED_IDENTITY_EMAIL_KEY` 与 key ID；SMTP 缺失只关闭邮件通道。
+- 启用邮箱时配置稳定的 `OASIS7_HOSTED_IDENTITY_EMAIL_KEY` 与 key ID；SMTP 缺失只关闭邮件通道。
 - `OASIS7_HOSTED_IDENTITY_TRUST_LOOPBACK_PROXY=1` 仅适用于受控 loopback 代理；代理覆盖 `X-Real-IP`，向世界 WebSocket 转发时清除账号 Cookie。直连请求不信任转发来源。
 - `OASIS7_HOSTED_WORLD_ADMISSION_MODE=open_preview` 明确限定技术预览；不能据此宣称邀请码已原子消费。正式邀请资格仍须其独立 authority。
 
@@ -53,11 +53,11 @@ node scripts/hosted-passkey-virtual-authenticator-smoke.mjs --url https://localh
 
 ## 真实诊断 runtime 授权合同
 
-同候选构建 `oasis7_viewer_live` 与 launcher 测试 binary 后，可运行隔离协议验证：
+同候选构建 `oasis7_local_server` 与 launcher 测试 binary 后，可运行隔离协议验证：
 
 ```bash
 node scripts/hosted-passkey-world-runtime-smoke.mjs \
-  --runtime-bin <same-candidate-viewer-live> \
+  --runtime-bin <same-candidate-local-server> \
   --fixture-bin <same-candidate-launcher-test-binary> \
   --url https://localhost:8449/
 ```
@@ -102,15 +102,17 @@ Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898；对应 [REQ-ENTRY-FREE
 分别记录身份/控制、业务结果和真实设备/部署层的结论；表中缺消费者或故障注入时保留未实施/未执行。该方法不要求在文档变更中运行真实身份、模型或世界，也不改变本手册原放量门槛。
 
 <a id="release-gates"></a>
-## 迁移、性能与放量
+## 旧存储拒绝、性能与放量
 
 已有 v2 数据后，暂停注册须保留 `OASIS7_HOSTED_IDENTITY_V2_ENABLED=1`，关闭 `OASIS7_HOSTED_ACCOUNT_REGISTRATION_ENABLED`。关闭或遗漏 v2 开关时，当前 launcher 对已存在的显式 SQLite 路径（含无法检查路径的错误）或已配置的 v2 表拒绝启动，不能降回旧邮箱 broker。清除存储配置或运行旧 binary 不受这项启动检查保护，部署仍须隔离旧 writer。
 
-旧 writer 必须实际停止并撤去写权限，生成一致性来源快照，再显式导入和逐条核对账号、因子、player 映射。operator 的 fenced/history 声明不等于外部撤销历史已经恢复。灾备恢复先隔离，对账撤销/恢复终态，再单调提升外部 epoch；旧 RP、旧 signer 或缺历史的 credential 不能因可读备份自动恢复。
+启动 v2 前，将工作目录中的默认旧账号文件 `.oasis7-hosted-account-store.json` 或显式指定的旧账号文件另行归档，并取消旧导入配置。即使 v2 数据库已存在，检测到上述旧文件仍会阻止启动。保留原始字节及备份。
+
+用隔离的旧 JSON 文件及分别设置的两个退役导入环境变量验证启动报错。再核对旧文件字节一致、v2 目标库未创建。已有 v2 账号、凭证与玩家映射继续沿用。灾备恢复先隔离，对账撤销/恢复终态，再单调提升外部 epoch；旧 RP、旧 signer 或缺历史的 credential 不能因可读备份自动恢复。
 
 两种对外宣称支持的后端分别完成 10,000 账号、30,000 凭证、20 并发、5 次/秒持续十分钟的认证/登记负载，并记录硬件、P95、错误率及隔离限流 profile。不能用 store-only 或 loopback 协议耗时代替完整有效认证。首次用户观察至少 20 人，账号创建和世界等待分开计时。
 
-在真实设备、真实后端、撤销时限、迁移、性能和恢复证据完成前，保留未验收边界。`open_preview`、开发构建成功或虚拟认证器成功均不升级根 README 的公开 claim。
+在真实设备、真实后端、撤销时限、旧存储拒绝、性能和恢复证据完成前，保留未验收边界。`open_preview`、开发构建成功或虚拟认证器成功均不升级根 README 的公开 claim。
 
 ## 网页导入密钥登录
 

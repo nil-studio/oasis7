@@ -64,12 +64,24 @@ from ci_replay.obligation_auditor import audit_corpus, audit_sample  # noqa: E40
 from ci_replay.replay_runner import run_compare, run_v0_selfcheck  # noqa: E402
 
 
-def _resolve_canonical_ci_version() -> str:
-    cargo_toml = _SCRIPTS_DIR.parent / "tools" / "oasis7-ci" / "Cargo.toml"
-    try:
-        return str(tomllib.loads(cargo_toml.read_text(encoding="utf-8"))["package"]["version"])
-    except Exception:
-        return "0.1.1"
+def _resolve_canonical_ci_version(repo_root: Path | None = None) -> str:
+    base = repo_root if repo_root is not None else _SCRIPTS_DIR.parent
+    for cand_base in (base, _SCRIPTS_DIR.parent):
+        cargo_toml = cand_base / "tools" / "oasis7-ci" / "Cargo.toml"
+        try:
+            if cargo_toml.is_file() and not cargo_toml.is_symlink():
+                return str(tomllib.loads(cargo_toml.read_text(encoding="utf-8"))["package"]["version"])
+        except Exception:
+            pass
+        policy_toml = cand_base / "ci" / "policy.toml"
+        try:
+            if policy_toml.is_file() and not policy_toml.is_symlink():
+                ver = tomllib.loads(policy_toml.read_text(encoding="utf-8")).get("ci_version")
+                if isinstance(ver, str) and ver.strip():
+                    return ver.strip()
+        except Exception:
+            pass
+    return "1.0.0"
 
 
 CANONICAL_CI_VERSION = _resolve_canonical_ci_version()
@@ -295,12 +307,13 @@ def bootstrap_real_oasis7_ci(
     repo_root: Path | str,
     *,
     work_dir: Path | str | None = None,
-    ci_version: str = CANONICAL_CI_VERSION,
+    ci_version: str | None = None,
     max_bootstrap_seconds: float | None = None,
 ) -> tuple[Path, Path, dict[str, Any], dict[str, Any]]:
     """Package real `<repo_root>/tools/oasis7-ci` and cold-bootstrap from an empty CARGO_HOME."""
     root = _ensure_non_symlink_dir(repo_root, "repo_root")
     tool_src = _ensure_repo_rel_dir(root, "tools/oasis7-ci", "tools/oasis7-ci")
+    resolved_ci_version = ci_version if ci_version is not None else _resolve_canonical_ci_version(root)
 
     host_cores = max(1, int(os.cpu_count() or 1))
     base_budget_s = (
@@ -340,7 +353,7 @@ def bootstrap_real_oasis7_ci(
         manifest_dict = package_frozen_rust_bundle(
             effective_src,
             bundle_dir,
-            ci_version=ci_version,
+            ci_version=resolved_ci_version,
             measure_host_binary=True,
             cargo_home=pack_cargo_home,
             overwrite=True,
@@ -398,7 +411,7 @@ def bootstrap_real_oasis7_ci(
 
         ver_proc = _run_binary_cmd(resolution.binary_path, ["--version"])
         version_line = ver_proc.stdout.strip()
-        expected_version_line = f"oasis7-ci {ci_version}"
+        expected_version_line = f"oasis7-ci {resolved_ci_version}"
         if version_line != expected_version_line:
             raise ShadowParityError(
                 f"unexpected oasis7-ci --version output: expected {expected_version_line!r}, got {version_line!r}"

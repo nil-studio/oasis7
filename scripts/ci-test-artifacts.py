@@ -2497,7 +2497,7 @@ def artifact_logical_name(variant, package, target, test, plan=None, *, viewer_b
             return alias_map[package]
         return 'required-test-' + package + '-' + '-'.join(kinds) + '-' + name
     if (viewer_batched and variant == 'required'
-            and kinds == ('bin',) and name == 'oasis7_viewer_live'):
+            and kinds == ('bin',) and name == 'oasis7_local_server'):
         return 'viewer'
     return 'required-executable-' + package + '-' + '-'.join(kinds) + '-' + name
 
@@ -4989,7 +4989,11 @@ def annotate_ordinary_companion_executables(binaries):
         pkg = entry.get('package')
         if not isinstance(pkg, str) or not pkg:
             continue
-        if (logical.startswith('required-executable-')
+        # A batched local_server has a single logical name but also satisfies
+        # host_api's compile-time CARGO_BIN_EXE_oasis7_local_server dependency.
+        viewer_companion = (logical == 'viewer' and entry.get('target') == 'oasis7_local_server'
+                            and entry.get('target_kind') == ['bin'])
+        if ((logical.startswith('required-executable-') or viewer_companion)
                 and logical != _WASM_WORKER_LOGICAL
                 and not entry.get('test')):
             companions_by_pkg.setdefault(pkg, []).append((logical, entry))
@@ -7041,6 +7045,22 @@ def validate_artifact_manifest(manifest, suite=None, shard=None, plan=None, ordi
     return included
 
 
+def restore_cargo_executables(bundle, selected):
+    # env!(CARGO_BIN_EXE_*) embeds Cargo's original absolute path. Separate
+    # Viewer builds can reuse that path with different features. PRE2 uses
+    # the sealed bundle directly, so the integration harness owns the path.
+    companions = {Path(entry['original_executable']) for name, entry in selected.items()
+                  if name.startswith('required-executable-') and not entry['test']}
+    for name, entry in selected.items():
+        original = Path(entry['original_executable'])
+        if name in ('viewer', 'default-production-viewer') and original in companions:
+            continue
+        if not entry['test'] and original.is_relative_to(ROOT / 'target'):
+            original.parent.mkdir(parents=True, exist_ok=True)
+            if not original.exists() or digest(original) != entry['sha256']:
+                shutil.copy2(bundle / entry['path'], original)
+
+
 def load(bundle, suite=None, shard=None, plan=None, ordinary_partition=None,
          ordinary_artifact_partition=None, *, diagnostic_delivery=False):
     require_worker_declaration()
@@ -7069,14 +7089,7 @@ def load(bundle, suite=None, shard=None, plan=None, ordinary_partition=None,
             # Original Formal bundles also used opt0; old opt2 must not be
             # accepted by stripping or changing the execution-version marker.
             validate_profile(name, entry, manifest.get('scope'))
-    # env!(CARGO_BIN_EXE_*) embeds Cargo's original absolute binary path.
-    # Restore only recorded executables under this checkout's target directory.
-    for entry in selected.values():
-        original = Path(entry['original_executable'])
-        if not entry['test'] and original.is_relative_to(ROOT / 'target'):
-            original.parent.mkdir(parents=True, exist_ok=True)
-            if not original.exists() or digest(original) != entry['sha256']:
-                shutil.copy2(bundle / entry['path'], original)
+    restore_cargo_executables(bundle, selected)
     for name, sha in manifest['libraries'].items():
         path = bundle / name
         if not path.resolve().is_relative_to(bundle.resolve()) or digest(path) != sha:

@@ -127,29 +127,7 @@ pub(super) fn checked_replication_successor(
     })
 }
 
-/// Compare a BFT action batch with its exact CBOR encoding without retaining a second batch.
-/// A mismatch is sticky, but keep serializing so codec errors still take precedence.
-pub fn matches_bft_action_encoding(
-    actions: &[NodeConsensusAction],
-    bytes: &[u8],
-) -> Result<bool, String> {
-    struct Compare<'a>(Option<&'a [u8]>);
-
-    impl std::io::Write for Compare<'_> {
-        fn write(&mut self, chunk: &[u8]) -> std::io::Result<usize> {
-            self.0 = self.0.and_then(|rest| rest.strip_prefix(chunk));
-            Ok(chunk.len())
-        }
-
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
-    let mut compare = Compare(Some(bytes));
-    serde_cbor::to_writer(&mut compare, &actions).map_err(|error| error.to_string())?;
-    Ok(matches!(compare.0, Some([])))
-}
+pub use oasis7_consensus::node_consensus_action::matches_bft_action_encoding;
 
 pub fn compute_consensus_action_root(actions: &[NodeConsensusAction]) -> Result<String, NodeError> {
     core_compute_consensus_action_root(actions).map_err(node_consensus_error)

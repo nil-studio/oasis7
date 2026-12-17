@@ -18,22 +18,8 @@ export function createViewerLocalePreferencesModule({
     return pathname;
   }
 
-  function legacyViewerEntryStorageSegments() {
-    const pathname = windowRef.location.pathname || "/viewer.html";
-    if (viewerEntryStorageSegment() !== "viewer") {
-      return [pathname];
-    }
-    return [pathname, ...viewerEntryAliasSegments].filter((segment, index, segments) => (
-      segment !== "viewer" && segments.indexOf(segment) === index
-    ));
-  }
-
   function uiLocaleStorageKey() {
     return `${uiLocaleStoragePrefix}:${viewerEntryStorageSegment()}`;
-  }
-
-  function legacyUiLocaleStorageKeys() {
-    return legacyViewerEntryStorageSegments().map((segment) => `${uiLocaleStoragePrefix}:${segment}`);
   }
 
   function trySetStorageItem(getStorage, key, value) {
@@ -49,19 +35,7 @@ export function createViewerLocalePreferencesModule({
 
   function resolveStoredUiLocale() {
     try {
-      const storage = windowRef.localStorage;
-      const storedLocale = normalizeUiLocale(storage?.getItem(uiLocaleStorageKey()));
-      if (storedLocale) {
-        return storedLocale;
-      }
-      for (const legacyKey of legacyUiLocaleStorageKeys()) {
-        const legacyLocale = normalizeUiLocale(storage?.getItem(legacyKey));
-        if (legacyLocale) {
-          trySetStorageItem(() => storage, uiLocaleStorageKey(), legacyLocale);
-          return legacyLocale;
-        }
-      }
-      return null;
+      return normalizeUiLocale(windowRef.localStorage?.getItem(uiLocaleStorageKey()));
     } catch (_) {
       return null;
     }
@@ -79,31 +53,13 @@ export function createViewerLocalePreferencesModule({
     return `${promptOverridesVisibilityStoragePrefix}:${viewerEntryStorageSegment()}`;
   }
 
-  function legacyPromptOverridesVisibilityStorageKeys() {
-    return legacyViewerEntryStorageSegments().map((segment) => (
-      `${promptOverridesVisibilityStoragePrefix}:${segment}`
-    ));
-  }
-
   function persistPromptOverridesVisibility(visible) {
     trySetStorageItem(() => windowRef.localStorage, promptOverridesVisibilityStorageKey(), visible ? "1" : "0");
   }
 
   function resolveStoredPromptOverridesVisibility() {
     try {
-      const storage = windowRef.localStorage;
-      const storedValue = storage?.getItem(promptOverridesVisibilityStorageKey());
-      if (storedValue !== null && storedValue !== undefined) {
-        return storedValue === "1";
-      }
-      for (const legacyKey of legacyPromptOverridesVisibilityStorageKeys()) {
-        const legacyValue = storage?.getItem(legacyKey);
-        if (legacyValue !== null && legacyValue !== undefined) {
-          trySetStorageItem(() => storage, promptOverridesVisibilityStorageKey(), legacyValue);
-          return legacyValue === "1";
-        }
-      }
-      return false;
+      return windowRef.localStorage?.getItem(promptOverridesVisibilityStorageKey()) === "1";
     } catch (_) {
       return false;
     }

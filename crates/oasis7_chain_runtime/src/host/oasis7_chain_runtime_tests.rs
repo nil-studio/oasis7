@@ -216,37 +216,69 @@ fn parse_options_reads_custom_values() {
 }
 
 #[test]
-fn parse_options_rejects_invalid_ipv4_subnet_active_peer_limit() {
-    let err = parse_options(["--p2p-max-ipv4-subnet-active-peers", "0"].into_iter())
-        .expect_err("should reject zero peer limit");
-    assert!(err.contains("--p2p-max-ipv4-subnet-active-peers requires a positive integer"));
+fn parse_options_rejects_invalid_peer_limit_status_bind_and_unbound_gossip_peer() {
+    let cases = [
+        (
+            ["--p2p-max-ipv4-subnet-active-peers", "0"],
+            "positive integer",
+        ),
+        (["--status-bind", "127.0.0.1"], "<host:port>"),
+        (
+            ["--node-gossip-peer", "127.0.0.1:9001"],
+            "requires --node-gossip-bind",
+        ),
+    ];
+    for (args, expected) in cases {
+        let err = parse_options(args.into_iter()).expect_err("invalid CLI option");
+        assert!(err.contains(expected), "{err}");
+    }
 }
 
 #[test]
-fn parse_options_rejects_invalid_status_bind() {
-    let err = parse_options(["--status-bind", "127.0.0.1"].into_iter())
-        .expect_err("should reject invalid bind");
-    assert!(err.contains("<host:port>"));
-}
+fn startup_reconcile_bind_guard_rejects_occupied_or_unsupported_binds() {
+    let occupied_status = TcpListener::bind("127.0.0.1:0").expect("reserve status port");
+    let occupied_status_addr = occupied_status
+        .local_addr()
+        .expect("status addr")
+        .to_string();
+    let mut status_opts =
+        parse_options(["--status-bind", occupied_status_addr.as_str()].into_iter())
+            .expect("parse options");
+    status_opts.replication_network_listen_addrs = vec!["/ip4/127.0.0.1/tcp/0".to_string()];
+    assert!(
+        reserve_startup_reconcile_bind_guard(&status_opts)
+            .expect_err("occupied status bind must fail")
+            .contains("startup reconcile preflight failed: status bind")
+    );
 
-#[test]
-fn parse_options_rejects_peer_without_bind() {
-    let err = parse_options(["--node-gossip-peer", "127.0.0.1:9001"].into_iter())
-        .expect_err("should reject peer without bind");
-    assert!(err.contains("requires --node-gossip-bind"));
-}
+    let occupied_v4 = TcpListener::bind("127.0.0.1:0").expect("reserve replication port");
+    let v4_port = occupied_v4.local_addr().expect("replication addr").port();
+    let mut cases = vec![(
+        format!("/ip4/127.0.0.1/tcp/{v4_port}"),
+        "startup reconcile preflight failed: replication tcp listen",
+    )];
+    let occupied_v6 = TcpListener::bind("[::1]:0").ok();
+    if let Some(ref listener) = occupied_v6 {
+        let v6_port = listener.local_addr().expect("ipv6 replication addr").port();
+        cases.push((
+            format!("/ip6/::1/tcp/{v6_port}"),
+            "startup reconcile preflight failed: replication tcp listen",
+        ));
+    }
+    cases.push((
+        "/dns4/example.test/tcp/30333".to_string(),
+        "unsupported replication listen address",
+    ));
 
-#[test]
-fn startup_reconcile_bind_guard_rejects_occupied_status_bind() {
-    let occupied = TcpListener::bind("127.0.0.1:0").expect("reserve status port");
-    let status_addr = occupied.local_addr().expect("status addr").to_string();
-    let mut options =
-        parse_options(["--status-bind", status_addr.as_str()].into_iter()).expect("parse options");
-    options.replication_network_listen_addrs = vec!["/ip4/127.0.0.1/tcp/0".to_string()];
-
-    let err = reserve_startup_reconcile_bind_guard(&options)
-        .expect_err("occupied status bind must fail before startup reconcile");
-    assert!(err.contains("startup reconcile preflight failed: status bind"));
+    for (listen_addr, expected) in cases {
+        let status_addr = unused_loopback_tcp_addr();
+        let mut options = parse_options(["--status-bind", status_addr.as_str()].into_iter())
+            .expect("parse options");
+        options.replication_network_listen_addrs = vec![listen_addr];
+        let err = reserve_startup_reconcile_bind_guard(&options)
+            .expect_err("invalid or occupied replication listen must fail");
+        assert!(err.contains(expected), "unexpected error: {err}");
+    }
 }
 
 #[test]
@@ -268,48 +300,6 @@ fn startup_reconcile_bind_guard_rejects_occupied_gossip_bind() {
     let err = reserve_startup_reconcile_bind_guard(&options)
         .expect_err("occupied gossip bind must fail before startup reconcile");
     assert!(err.contains("startup reconcile preflight failed: gossip bind"));
-}
-
-#[test]
-fn startup_reconcile_bind_guard_rejects_occupied_replication_tcp_listen() {
-    let occupied = TcpListener::bind("127.0.0.1:0").expect("reserve replication port");
-    let port = occupied.local_addr().expect("replication addr").port();
-    let status_addr = unused_loopback_tcp_addr();
-    let mut options =
-        parse_options(["--status-bind", status_addr.as_str()].into_iter()).expect("parse options");
-    options.replication_network_listen_addrs = vec![format!("/ip4/127.0.0.1/tcp/{port}")];
-
-    let err = reserve_startup_reconcile_bind_guard(&options)
-        .expect_err("occupied replication listen must fail before startup reconcile");
-    assert!(err.contains("startup reconcile preflight failed: replication tcp listen"));
-}
-
-#[test]
-fn startup_reconcile_bind_guard_rejects_occupied_replication_ipv6_tcp_listen() {
-    let Ok(occupied) = TcpListener::bind("[::1]:0") else {
-        return;
-    };
-    let port = occupied.local_addr().expect("replication addr").port();
-    let status_addr = unused_loopback_tcp_addr();
-    let mut options =
-        parse_options(["--status-bind", status_addr.as_str()].into_iter()).expect("parse options");
-    options.replication_network_listen_addrs = vec![format!("/ip6/::1/tcp/{port}")];
-
-    let err = reserve_startup_reconcile_bind_guard(&options)
-        .expect_err("occupied ipv6 replication listen must fail before startup reconcile");
-    assert!(err.contains("startup reconcile preflight failed: replication tcp listen"));
-}
-
-#[test]
-fn startup_reconcile_bind_guard_rejects_unsupported_replication_listen_addr() {
-    let status_addr = unused_loopback_tcp_addr();
-    let mut options =
-        parse_options(["--status-bind", status_addr.as_str()].into_iter()).expect("parse options");
-    options.replication_network_listen_addrs = vec!["/dns4/example.test/tcp/30333".to_string()];
-
-    let err = reserve_startup_reconcile_bind_guard(&options)
-        .expect_err("unsupported replication listen must fail closed before startup reconcile");
-    assert!(err.contains("unsupported replication listen address"));
 }
 
 #[test]
@@ -441,19 +431,11 @@ fn parse_options_rejects_proposal_tick_phase_out_of_range() {
 
 #[cfg(feature = "test_tier_full")]
 #[test]
-fn parse_options_rejects_unknown_storage_profile() {
-    let err = parse_options(["--storage-profile", "unknown"].into_iter())
-        .expect_err("invalid storage profile should fail");
-    assert!(err.contains("dev_local"));
-    assert!(err.contains("soak_forensics"));
-}
-
-#[cfg(feature = "test_tier_full")]
-#[test]
-fn parse_options_rejects_unknown_traffic_profile() {
-    let err = parse_options(["--traffic-profile", "burst_mode"].into_iter())
-        .expect_err("invalid traffic profile should fail");
-    assert!(err.contains("triad_low_traffic"));
+fn parse_options_rejects_unknown_storage_and_traffic_profiles() {
+    let s_err = parse_options(["--storage-profile", "unknown"].into_iter()).unwrap_err();
+    assert!(s_err.contains("dev_local") && s_err.contains("soak_forensics"));
+    let t_err = parse_options(["--traffic-profile", "burst_mode"].into_iter()).unwrap_err();
+    assert!(t_err.contains("triad_low_traffic"));
 }
 
 #[cfg(feature = "test_tier_full")]
@@ -942,25 +924,31 @@ fn live_reachability_snapshot_upgrades_detection_when_cli_hints_are_absent() {
 
 #[cfg(feature = "test_tier_full")]
 #[test]
-fn relay_reservation_without_active_relay_path_does_not_claim_relay_only_reachability() {
+fn idle_reachability_snapshots_do_not_claim_relay_only_or_blocked_hole_punch() {
     let options = parse_options(["--node-role", "observer"].into_iter()).expect("parse");
-    let (_, detection) = build_live_node_network_policy_recommendation(
-        &options,
-        Some(&Libp2pReachabilitySnapshot {
-            active_transport_kind: None,
-            active_direct_path_count: 0,
-            active_hole_punch_path_count: 0,
-            active_relay_path_count: 0,
-            relay_reservation_active: true,
-            hole_punch_state: LiveHolePunchState::Unknown,
-            ..Libp2pReachabilitySnapshot::default()
-        }),
-    )
-    .expect("recommendation");
+    for relay_reservation_active in [true, false] {
+        let (_, detection) = build_live_node_network_policy_recommendation(
+            &options,
+            Some(&Libp2pReachabilitySnapshot {
+                active_transport_kind: None,
+                active_direct_path_count: 0,
+                active_hole_punch_path_count: 0,
+                active_relay_path_count: 0,
+                relay_reservation_active,
+                hole_punch_state: LiveHolePunchState::Unknown,
+                ..Libp2pReachabilitySnapshot::default()
+            }),
+        )
+        .expect("recommendation");
 
-    assert_eq!(detection.observed_reachability, None);
-    assert!(detection.relay_available);
-    assert!(detection.probe_stable);
+        assert_eq!(detection.observed_reachability, None);
+        assert_eq!(detection.relay_available, relay_reservation_active);
+        assert_eq!(detection.probe_stable, relay_reservation_active);
+        assert_eq!(
+            detection.hole_punch_viability,
+            NodeHolePunchViability::Unknown
+        );
+    }
 }
 
 #[cfg(feature = "test_tier_full")]
@@ -995,31 +983,6 @@ fn direct_and_relay_active_paths_do_not_auto_promote_to_public_entry() {
     );
     assert!(detection.relay_available);
     assert!(detection.probe_stable);
-}
-
-#[cfg(feature = "test_tier_full")]
-#[test]
-fn failed_hole_punch_snapshot_does_not_force_blocked_viability() {
-    let options = parse_options(["--node-role", "observer"].into_iter()).expect("parse");
-    let (_, detection) = build_live_node_network_policy_recommendation(
-        &options,
-        Some(&Libp2pReachabilitySnapshot {
-            active_transport_kind: None,
-            active_direct_path_count: 0,
-            active_hole_punch_path_count: 0,
-            active_relay_path_count: 0,
-            relay_reservation_active: false,
-            hole_punch_state: LiveHolePunchState::Unknown,
-            ..Libp2pReachabilitySnapshot::default()
-        }),
-    )
-    .expect("recommendation");
-
-    assert_eq!(
-        detection.hole_punch_viability,
-        NodeHolePunchViability::Unknown
-    );
-    assert!(!detection.probe_stable);
 }
 
 #[cfg(feature = "test_tier_full")]
@@ -1193,4 +1156,6 @@ fn engineering_parser_rejects_deployment_authority_and_malformed_signer_keys() {
 
 #[path = "resource_budget_tests.rs"]
 mod resource_budget_tests;
-const _: () = { let _ = super::feedback_p2p_config_for_role; };
+const _: () = {
+    let _ = super::feedback_p2p_config_for_role;
+};

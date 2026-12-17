@@ -274,11 +274,11 @@ impl FormalBftReadExecutionV1 {
         &self,
         actions: Vec<NodeConsensusAction>,
     ) -> Result<BftBlockV2, String> {
-        let actions_cbor = serde_cbor::to_vec(&actions)
-            .map_err(|error| format!("encode formal BFT actions: {error}"))?;
-        if actions_cbor.is_empty() || actions_cbor.len() > BFT_MAX_ACTIONS_CBOR_BYTES_V2 {
-            return Err("formal BFT actions exceed the protocol byte bound".into());
-        }
+        let actions_cbor = super::encode_bounded_actions(
+            &actions,
+            BFT_MAX_ACTIONS_CBOR_BYTES_V2,
+            "formal BFT actions exceed the protocol byte bound",
+        )?;
         let height = self.height();
         let parent_ref = self.handoff.handoff_head().record_id.as_str();
         let (action_root, input_transition, input_transition_ref) = {
@@ -293,7 +293,6 @@ impl FormalBftReadExecutionV1 {
             let decoded = super::super::decode_closed_runtime_actions(&context)?;
             let (transition, transition_ref) = super::transition_metadata_for_schedule(
                 &self.schedule,
-                &context.committed_actions,
                 super::has_validator_set_change_action_v2(&decoded),
                 None,
             )?;
@@ -812,9 +811,7 @@ fn formal_execution_input_hash(
         manifest_hash: block.manifest_hash.as_str(),
         action_root: block.action_root.as_str(),
     };
-    let bytes = serde_cbor::to_vec(&payload)
-        .map_err(|error| format!("encode formal BFT execution input: {error}"))?;
-    Ok(blake3_hex(&bytes))
+    super::cbor_digest(&payload, "encode formal BFT execution input", None)
 }
 
 fn newly_recorded_results(
@@ -857,15 +854,16 @@ fn closed_material_digest(
     record: &CanonicalRecordV1,
     material: &ClosedRecord,
 ) -> Result<String, String> {
-    let bytes = serde_cbor::to_vec(&(record, material))
-        .map_err(|error| format!("encode qualified H closure digest: {error}"))?;
-    if bytes.len()
-        > oasis7_distfs::controlled_authority::replicated_protocol::package::MAX_RECORD_BYTES
-            + 1024 * 1024
-    {
-        return Err("qualified H closure exceeds formal BFT input byte bound".into());
-    }
-    Ok(blake3_hex(&bytes))
+    let limit = oasis7_distfs::controlled_authority::replicated_protocol::package::MAX_RECORD_BYTES
+        + 1024 * 1024;
+    super::cbor_digest(
+        &(record, material),
+        "encode qualified H closure digest",
+        Some((
+            limit,
+            "qualified H closure exceeds formal BFT input byte bound",
+        )),
+    )
 }
 
 // Test-only bridge for the trusted shipping CLI process owner; no production export.

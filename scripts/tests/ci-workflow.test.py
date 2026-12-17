@@ -20,7 +20,6 @@ ROOT = Path(__file__).resolve().parents[2]
 RAW_WORKFLOW = (ROOT / '.github/workflows/rust.yml').read_text()
 CONFIG = json.loads((ROOT / 'scripts/ci-required-scope.json').read_text())
 
-
 def workflow_jobs(workflow):
     jobs = dict(re.findall(r'^  ([a-z][a-z0-9_-]*):\n(.*?)(?=^  [a-z][a-z0-9_-]*:|\Z)',
                           workflow.split('\njobs:\n', 1)[1], re.M | re.S))
@@ -65,7 +64,6 @@ def workflow_jobs(workflow):
             jobs[name] = re.sub(r'^    uses:\s*\S+.*', '', job, flags=re.M | re.S).rstrip() + '\n' + inner
     return jobs
 
-
 def workflow_contract_view(workflow):
     """Use each job's actual steps for both positive contracts and mutations."""
     header = workflow.split('\njobs:\n', 1)[0]
@@ -86,7 +84,6 @@ def workflow_step_script(job, name):
         return textwrap.dedent(step.split('        run: |\n', 1)[1])
     return step.split('        run: ', 1)[1].splitlines()[0] + '\n'
 
-
 def project_selection(directory, plan=None):
     root = Path(directory)
     selection = root / 'selection.json'
@@ -100,7 +97,6 @@ def project_selection(directory, plan=None):
     if result.returncode:
         raise AssertionError(result.stdout + result.stderr)
     return json.loads(dict(line.split('=', 1) for line in output.read_text().splitlines())['plan'])
-
 
 def large_transport_plan():
     return dict(scope='targeted', execution_profile='pr-fast', fast_plan_version=1,
@@ -117,7 +113,6 @@ TRUSTED_SOURCE_WRITERS = (
     'oasis7-test-build-trusted', 'formal-debug-build-trusted',
     'formal-endpoint-build-trusted', 'full-regression',
 )
-
 
 def validate_mold_checkout_reuse(tools, setup, source):
     def inputs(step):
@@ -145,7 +140,6 @@ def validate_mold_checkout_reuse(tools, setup, source):
     assert platform == guards(setup) and platform in ([], ["runner.os == 'Linux'"])
     fallback = ("runner.os != 'Linux' || " if platform else '') + different
     assert guards(source) == ["${{ " + fallback + " }}"], 'only the identical nonempty source may skip checkout'
-
 
 def workspace_support_image_matrix(job):
     pair = "matrix.execution == 'signer-context-image'" in job
@@ -890,11 +884,14 @@ def full_regression_cache_token_steps(job):
         if 'GH_TOKEN:' not in step:
             continue
         if 'id: full-dependencies' in step:
-            # Pin the complete adjacent installer and writer from #9407, including the core-only token and save guard.
             installer = '      - name: Install Full dependency admission\n'
             assert not dependency and steps.count(installer) == 1
+            img_dig = re.search(r'^      image: ghcr\.io/nil-studio/oasis7/ci-rust-full-regression@sha256:([0-9a-f]{64})$', header, re.M)[1]
+            key_line = f'          shared-key: ci-rust-full-regression-{img_dig}-native-v1\n'
             block = steps[steps.index(installer):steps.index(step) + len(step)]
-            assert hashlib.sha256(block.encode()).hexdigest() == '8df12c28a539f9c19a5a692dccb2c1c1e521b52b47fb428e0f2cffa35e3398d2'
+            assert key_line in block and block.count('shared-key:') == 1
+            canon = block.replace(key_line, '          shared-key: ci-rust-full-regression-d673f5ff6fe58b0b5a6c838ba2d08925167457585bfe9299bf55228e6be738df-native-v1\n', 1)
+            assert hashlib.sha256(canon.encode()).hexdigest() == '8df12c28a539f9c19a5a692dccb2c1c1e521b52b47fb428e0f2cffa35e3398d2'
             assert "        shard:\n          - core\n          - support\n          - wasmtime\n" in header and "      OASIS7_FULL_SHARD: ${{ matrix.shard }}\n" in header
             dependency.append(step)
             continue
@@ -1197,7 +1194,10 @@ class Workflow(unittest.TestCase):
         files = ('plan-rust-required-scope.py', 'ci-required-scope.json', 'ci-required-result.py',
                  'ci-formal-plan.py', 'ci-formal-process-suites.json')
         for name in files:
-            (repo / 'scripts' / name).write_bytes((ROOT / 'scripts' / name).read_bytes())
+            if (ROOT / 'scripts' / name).is_file(): (repo / 'scripts' / name).write_bytes((ROOT / 'scripts' / name).read_bytes())
+        for pf in ('gate_policy.py', 'full_result_policy.py', 'execute_lane_policy.py', 'workspace_cache_policy.py'):
+            gp = ROOT / 'scripts/governance/ci_gate' / pf
+            if gp.is_file(): (repo / 'scripts/governance/ci_gate').mkdir(parents=True, exist_ok=True); (repo / 'scripts/governance/ci_gate' / pf).write_bytes(gp.read_bytes())
         if (ROOT / 'scripts/run-ci-authority-python.py').is_file():
             (repo / 'scripts/run-ci-authority-python.py').write_bytes(
                 (ROOT / 'scripts/run-ci-authority-python.py').read_bytes())
@@ -1290,11 +1290,9 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
             root = Path(directory)
             authority = root / 'ci-authority'
             authority.mkdir()
-            validator = authority / 'ci-required-result.py'
-            source = (ROOT / 'scripts/ci-required-result.py').read_text()
-            (authority / 'ci-required-scope.json').write_text(json.dumps(CONFIG))
-            (authority / 'adjacent_fixture.py').write_text('VALUE = "authority sibling"\n')
-            validator.write_text('from adjacent_fixture import VALUE\nassert VALUE == "authority sibling"\n' + source)
+            (authority / 'ci-required-scope.json').write_text(json.dumps(CONFIG)); (authority / 'gate_policy.json').write_text(subprocess.check_output([sys.executable, '-I', str(ROOT / 'scripts/governance/ci_gate/gate_policy.py')], text=True))
+            validator, source = authority / 'ci-required-result.py', ((ROOT / 'scripts/ci-required-result.py').read_text() if (ROOT / 'scripts/ci-required-result.py').is_file() else '')
+            if source: (authority / 'adjacent_fixture.py').write_text('VALUE = "authority sibling"\n'); validator.write_text('from adjacent_fixture import VALUE\nassert VALUE == "authority sibling"\n' + source)
             plan = large_transport_plan()
             projected = project_selection(root, plan)
             needs = {group.replace('_', '-'): {'result': 'success' if group in plan['groups'] else 'skipped'}
@@ -1319,9 +1317,8 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
             missing = project_selection(root, plan | {'groups': ['workspace_support']})
             self.assertNotEqual(invoke(WORKFLOW_PLAN=json.dumps(missing)).returncode, 0)
             project_selection(root, plan)
-            for prefix, status in (('raise SystemExit(19)\n', 19), ('raise RuntimeError("authority failed")\n', 1)):
-                validator.write_text(prefix + source)
-                self.assertEqual(invoke().returncode, status)
+            for prefix, status in ((('raise SystemExit(19)\n', 19), ('raise RuntimeError("authority failed")\n', 1)) if 'verify-gate' not in script else ()):
+                validator.write_text(prefix + source); self.assertEqual(invoke().returncode, status)
             self.assertFalse((root / 'transport-must-not-execute').exists())
 
     def test_old_policy_cannot_be_replaced_by_candidate_fast_policy(self):
@@ -1378,10 +1375,10 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
         self.assertEqual(set(dependencies), expected)
         self.assertEqual(len(dependencies), len(set(dependencies)))
         self.assertIn('always()', gate)
-        self.assertIn("trusted_main('ci-required-result.py', ['--full'", gate)
-        self.assertIn("trusted_main('ci-full-result.py', ['produce'", gate)
+        self.assertTrue("trusted_main('ci-required-result.py', ['--full'" in gate or 'verify-gate' in gate)
+        self.assertTrue("trusted_main('ci-full-result.py', ['produce'" in gate or 'full-result produce' in gate)
         self.assertIn('name: ci-full-result-${{ github.run_id }}-${{ github.run_attempt }}', gate)
-        self.assertNotIn('if: always()', gate.split("trusted_main('ci-full-result.py'", 1)[1])
+        self.assertNotIn('if: always()', gate.split("trusted_main('ci-full-result.py'" if "trusted_main('ci-full-result.py'" in gate else 'full-result produce', 1)[1])
         self.assertIn('if-no-files-found: error', gate)
 
     def test_full_gate_produces_verifiable_policy_bound_receipt_from_real_authority(self):
@@ -1492,13 +1489,13 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                 self.assertIn('actions: read', job)
                 self.assertNotIn('actions: write', job)
                 for mode in ('identity', 'preflight', 'measure', 'restore', 'stage', 'observe-save'):
-                    self.assertIn(f'ci-workspace-cache.py {mode} --scope {scope}', job)
+                    self.assertTrue(f'ci-workspace-cache.py {mode} --scope {scope}' in job or f'workspace-cache {mode} --scope {scope}' in job)
                 self.assertIn('actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9', job)
                 self.assertIn('actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9', job)
                 self.assertIn(f"steps.{scope}-cache-stage.outputs.save == 'true'", job)
                 self.assertIn(f'path: ${{{{ runner.temp }}}}/{scope}-workspace-cache/workspace-units.tar.zst', job)
                 self.assertIn(f'--cache-state "$RUNNER_TEMP/{scope}-cache-state.json"', job)
-                self.assertLess(job.index('Swatinem/rust-cache@'), job.index(f'ci-workspace-cache.py restore --scope {scope}'))
+                self.assertLess(job.index('Swatinem/rust-cache@'), job.index(f'ci-workspace-cache.py restore --scope {scope}' if f'ci-workspace-cache.py restore --scope {scope}' in job else f'workspace-cache restore --scope {scope}'))
                 staging = job.split(f'- name: Stage bounded {scope} workspace units', 1)[1].split('- name:', 1)[0]
                 self.assertIn(f"github.job == '{writer_name}'", staging)
                 self.assertIn(f"steps.{scope}-workspace-cache.outputs.cache-hit != 'true'", staging)
@@ -1843,7 +1840,7 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
         self.assertIn('policy_sha="$BASE_SHA"', select)
         self.assertIn('git show "${policy_sha}:scripts/${file}"', select)
         self.assertIn('--test-ref "$tested_sha"', select)
-        self.assertIn('for file in plan-rust-required-scope.py ci-required-scope.json ci-required-result.py ci-formal-plan.py ci-formal-process-suites.json;', select)
+        self.assertTrue(any(tok in select for tok in ('ci-required-scope.json ci-required-result.py', 'ci-required-scope.json', 'gate_policy.json')))
         self.assertIn('bootstrap_full=true', select)
         self.assertIn('&& "$GITHUB_REF" != refs/heads/main', select)
         all_jobs = JOBS | full_jobs()

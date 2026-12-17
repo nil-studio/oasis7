@@ -2,7 +2,13 @@
 //! production dispatch path, process quota protocol or execution grant.
 use super::*;
 use oasis7_wasm_abi::{ModuleCallRequest, ModuleRegistry};
-use oasis7_wasm_executor::{WasmExecutor, WasmExecutorConfig};
+use oasis7_wasm_executor::{
+    WasmExecutionUsageV1, WasmExecutor, WasmExecutorConfig,
+    worker_usage_frame::{
+        UsageBodyErrorV1, UsageFrameErrorV1, read_usage_body_v1, usage_body_len_v1,
+        write_usage_body_v1,
+    },
+};
 use sha2::{Digest, Sha256};
 use std::{cell::Cell, panic::AssertUnwindSafe, path::Path};
 
@@ -19,9 +25,23 @@ fn signed_frozen_scopes_measured_guest() {
             scoped();
             println!("finished-scoped");
         }
-        _ => subprocess_for(INVOCATION, &std::env::current_exe().unwrap(), "scoped", &[]),
+        _ => {
+            subprocess_for(INVOCATION, &std::env::current_exe().unwrap(), "scoped", &[]);
+        }
     }
 }
+
+// Mirror the field order of NativeBoundRequestV1. The parent borrows
+// the descriptor from the signed original; the child owns decoded bytes.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Bound<R, D> {
+    request: R,
+    descriptor: D,
+}
+
+const RAW: usize = 71;
+const RECEIPT: &str = "native-usage-response=";
 
 fn measured() {
     use crate::native_environment_capture::worker::ActualNativeVerifierV1;
@@ -31,8 +51,10 @@ fn measured() {
         .read_to_end(&mut bytes)
         .unwrap();
     assert!(bytes.len() <= 8 << 20);
-    let (descriptor, request): (Vec<u8>, ModuleCallRequest) =
-        serde_cbor::from_slice(&bytes).unwrap();
+    let Bound {
+        request,
+        descriptor,
+    }: Bound<ModuleCallRequest, Vec<u8>> = serde_cbor::from_slice(&bytes).unwrap();
     let mut verifier = ActualNativeVerifierV1::default();
     let guard = verifier.before(&descriptor).unwrap();
     assert_eq!(
@@ -56,8 +78,94 @@ fn measured() {
     // The fixture returns the 71 byte data segment at the end of this module.
     assert_eq!(
         output.as_slice(),
-        request.wasm_bytes.last_chunk::<71>().unwrap().as_slice()
+        request.wasm_bytes.last_chunk::<RAW>().unwrap().as_slice()
     );
+    let mut frame = vec![0];
+    frame.extend_from_slice(&usage_body_len_v1(usage.output_bytes).unwrap().to_be_bytes());
+    write_usage_body_v1(&mut frame, Sha256::digest(&bytes).into(), &output, usage).unwrap();
+    // Hex keeps the worker response separate from libtest's own stdout.
+    println!("\n{RECEIPT}{}", hex::encode(frame));
+}
+
+fn verify_body(
+    body: &[u8],
+    input: &[u8],
+    request: &ModuleCallRequest,
+    admit: impl FnMut(u64) -> bool,
+) -> Result<WasmExecutionUsageV1, UsageBodyErrorV1> {
+    let mut raw = [0; RAW];
+    let mut reader = body;
+    let usage = read_usage_body_v1(
+        &mut reader,
+        body.len() as u64,
+        Sha256::digest(input).into(),
+        request.limits.max_gas,
+        request.limits.max_output_bytes,
+        &mut raw,
+        admit,
+    )?;
+    assert!(reader.is_empty());
+    assert_eq!(&raw, request.wasm_bytes.last_chunk::<RAW>().unwrap());
+    assert_eq!(usage.output_bytes, RAW as u64);
+    assert!((1..usage.fuel_limit).contains(&usage.fuel_used));
+    Ok(usage)
+}
+
+fn round_trip<C: FnMut() -> bool>(
+    image: &Path,
+    descriptor: &[u8],
+    request: &ModuleCallRequest,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> WasmExecutionUsageV1 {
+    let input = serde_cbor::to_vec(&Bound {
+        request,
+        descriptor,
+    })
+    .unwrap();
+    let stdout = subprocess_for(INVOCATION, image, "measured", &input);
+    let mut lines = stdout.lines().filter_map(|line| line.strip_prefix(RECEIPT));
+    let encoded = lines.next().unwrap();
+    assert!(lines.next().is_none());
+    let len = usage_body_len_v1(RAW as u64).unwrap();
+    assert_eq!(encoded.len(), 2 * (9 + len as usize));
+    let frame = hex::decode(encoded).unwrap();
+    assert_eq!(frame[0], 0);
+    assert_eq!(&frame[1..9], &len.to_be_bytes());
+    let body = &frame[9..];
+
+    let mut other = descriptor.to_vec();
+    other[0] ^= 1;
+    for wrong in [
+        serde_cbor::to_vec(request).unwrap(),
+        serde_cbor::to_vec(&Bound {
+            request,
+            descriptor: other.as_slice(),
+        })
+        .unwrap(),
+    ] {
+        assert!(matches!(
+            verify_body(body, &wrong, request, |_| true),
+            Err(UsageBodyErrorV1::Frame(UsageFrameErrorV1::Request))
+        ));
+    }
+    let mut changed = body.to_vec();
+    *changed.last_mut().unwrap() ^= 1;
+    assert!(matches!(
+        verify_body(&changed, &input, request, |_| true),
+        Err(UsageBodyErrorV1::Frame(UsageFrameErrorV1::Output))
+    ));
+    assert!(matches!(
+        verify_body(body, &input, request, |n| n != 0),
+        Err(UsageBodyErrorV1::Interrupted)
+    ));
+    let mut final_check = false;
+    let usage = verify_body(body, &input, request, |n| {
+        final_check |= n == 0;
+        ctx.charge_work(1, n).is_ok()
+    })
+    .unwrap();
+    assert!(final_check);
+    usage
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,24 +259,30 @@ fn scoped() {
                     };
                     active.charge_work(1, 1)?;
                     assert!(active.memory_budget().used() >= baseline + image as usize);
-                    match case {
-                        Case::Success => {
+                    let receipt = match case {
+                        Case::Success | Case::LateCancel => {
                             let path = format!("/proc/self/fd/{}", file.as_raw_fd());
-                            let input = serde_cbor::to_vec(&(descriptor, &request)).unwrap();
-                            subprocess_for(INVOCATION, Path::new(&path), "measured", &input);
+                            Some(round_trip(Path::new(&path), descriptor, &request, active))
                         }
                         Case::Refusal => return Err(ControlPageError::Invalid("consumer refused")),
-                        Case::Suppressed => assert!(active.charge_work(u64::MAX, 0).is_err()),
+                        Case::Suppressed => {
+                            assert!(active.charge_work(u64::MAX, 0).is_err());
+                            None
+                        }
                         Case::Unwind => panic!("consumer unwind"),
-                        Case::LateCancel => {}
-                    }
-                    done.set(true);
-                    Ok(17)
+                    };
+                    // Cancellation is armed only after successful receipt validation.
+                    done.set(receipt.is_some());
+                    Ok(receipt)
                 },
             )
         }));
         match case {
-            Case::Success => assert_eq!(outcome.unwrap().unwrap(), 17),
+            Case::Success => {
+                let usage = outcome.unwrap().unwrap().unwrap();
+                assert_eq!(usage.fuel_limit, request.limits.max_gas);
+                assert_eq!(usage.output_bytes, RAW as u64);
+            }
             Case::Refusal => assert!(matches!(
                 outcome.unwrap(),
                 Err(ControlPageError::Invalid("consumer refused"))

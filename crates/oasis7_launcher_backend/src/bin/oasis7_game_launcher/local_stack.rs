@@ -12,7 +12,6 @@ const CONFIG: &str = "OASIS7_LOCAL_NODE_CONFIG";
 
 pub(super) enum Writer {
     Local(ManagedLocalServer),
-    Chain(Child),
     External,
 }
 
@@ -20,18 +19,8 @@ impl Writer {
     pub(super) fn child(&mut self) -> Option<&mut Child> {
         match self {
             Self::Local(server) => Some(server.child_mut()),
-            Self::Chain(child) => Some(child),
             Self::External => None,
         }
-    }
-}
-
-impl Drop for Writer {
-    fn drop(&mut self) {
-        if let Self::Chain(child) = self {
-            terminate_child(child);
-        }
-        // Local drops its stdin lease and waits for the writer to flush.
     }
 }
 
@@ -41,13 +30,19 @@ pub(super) fn launch_options(args: &[String]) -> Result<CliOptions, String> {
         (Some(_), Some(_)) => true,
         _ => return Err(format!("set both {ROOT} and {CONFIG} for a local world")),
     };
-    route_options(args, provisioned, env::var("OASIS7_LOCAL_NODE_ID").ok())
+    route_options(
+        args,
+        provisioned,
+        env::var("OASIS7_LOCAL_NODE_ID").ok(),
+        env::var_os("OASIS7_WORLD_SERVICE_ENDPOINT").is_some(),
+    )
 }
 
 fn route_options(
     args: &[String],
     provisioned: bool,
     node_id: Option<String>,
+    external_service: bool,
 ) -> Result<CliOptions, String> {
     let mut defaults = Vec::new();
     if provisioned {
@@ -73,39 +68,48 @@ fn route_options(
     if provisioned {
         check_options(&options)?;
         options.managed_local = true;
+    } else {
+        if options.chain_node_id.is_some() || options.chain_world_id.is_some() {
+            return Err("node and world pins require a provisioned managed local world".into());
+        }
+        let offline = options.allow_debug_scenario || !options.generated_world_dir.is_empty();
+        if external_service {
+            if offline || !options.scenario.is_empty() {
+                return Err(
+                    "offline diagnostics require a launch without World Service configuration"
+                        .into(),
+                );
+            }
+        } else if viewer_deployment_mode_from_options(&options) != DeploymentMode::TrustedLocalOnly
+        {
+            return Err("hosted launch requires authenticated World Service configuration".into());
+        } else if !options.allow_debug_scenario {
+            return Err(format!(
+                "standalone local launch requires an initialized managed world; set {ROOT} and {CONFIG}. For isolated offline diagnostics, use --allow-debug-scenario"
+            ));
+        }
     }
     Ok(options)
 }
 
 fn compatible_local_options(options: &CliOptions) -> bool {
-    options.chain_enabled
+    !options.disable_managed_local
         && viewer_deployment_mode_from_options(options) == DeploymentMode::TrustedLocalOnly
-        && !options.chain_status_bind_explicit
-        && options.chain_execution_world_dir.is_none()
         && !options.allow_debug_scenario
         && options.scenario.is_empty()
         && options.generated_world_dir.is_empty()
         && options.provider_lineage_store.is_empty()
-        && options.provider_bootstrap_authority_paths.is_empty()
-        && options.local_test_provider_authority_path.is_none()
-        && !options.chain_local_standalone_test
 }
 
 pub(super) fn start(options: &CliOptions, trace: &str) -> Result<(Writer, Child), String> {
     if options.managed_local {
         return managed(options, trace);
     }
-    let viewer = resolve_oasis7_viewer_live_binary()?;
-    let writer = if options.chain_enabled {
-        Writer::Chain(spawn_oasis7_chain_runtime(
-            &resolve_oasis7_chain_runtime_binary()?,
-            options,
-            trace,
-        )?)
-    } else {
-        Writer::External
-    };
-    Ok((writer, spawn_oasis7_viewer_live(&viewer, options, trace)?))
+    let viewer = runtime_paths::resolve_local_server_binary()?;
+    Ok((
+        Writer::External,
+        spawn_viewer_profile(&viewer, options, trace)?,
+    ))
 }
 
 fn check_options(options: &CliOptions) -> Result<(), String> {
@@ -183,7 +187,10 @@ fn managed(options: &CliOptions, trace: &str) -> Result<(Writer, Child), String>
         &binary,
         &root,
         &pin,
-        &options.chain_node_id,
+        options
+            .chain_node_id
+            .as_deref()
+            .ok_or("set OASIS7_LOCAL_NODE_ID or --chain-node-id to the provisioned node ID")?,
         &node,
         Duration::from_secs(60),
     )
@@ -245,40 +252,61 @@ mod tests {
     #[test]
     fn provisioned_default_requires_no_deployment_or_binary_switch() {
         let node = Some("local-node".to_owned());
-        let options = route_options(&[], true, node.clone()).unwrap();
-        assert_eq!(options.chain_node_id, "local-node");
+        let options = route_options(&[], true, node.clone(), false).unwrap();
+        assert_eq!(options.chain_node_id.as_deref(), Some("local-node"));
         assert!(options.managed_local);
-        assert!(route_options(&[], true, None).is_err());
+        assert!(route_options(&[], true, None, false).is_err());
         for conflict in [
             vec!["--deployment-mode".into(), "hosted_public_join".into()],
             vec!["--chain-disable".into()],
             vec!["--web-bind".into(), "0.0.0.0:5011".into()],
             vec!["--allow-debug-scenario".into()],
         ] {
-            assert!(route_options(&conflict, true, node.clone()).is_err());
+            assert!(route_options(&conflict, true, node.clone(), false).is_err());
         }
-        let plain = route_options(&[], false, None).unwrap();
-        assert_eq!(plain.deployment_mode, DEFAULT_DEPLOYMENT_MODE);
-        assert!(!plain.managed_local);
-        let external = route_options(
-            &[
-                "--allow-trusted-local-playtest".into(),
-                "--deployment-mode".into(),
-                "trusted_local_only".into(),
-            ],
-            false,
-            None,
-        )
-        .unwrap();
-        assert!(!external.managed_local);
+        assert!(route_options(&[], false, None, false).is_err());
         assert!(!compatible_local_options(&CliOptions {
-            chain_enabled: false,
+            disable_managed_local: true,
             ..local()
         }));
         assert!(!compatible_local_options(&CliOptions {
             allow_debug_scenario: true,
             ..local()
         }));
+    }
+
+    #[test]
+    fn unprovisioned_local_launch_requires_an_explicit_compatibility_path() {
+        let args = [
+            "--allow-trusted-local-playtest",
+            "--deployment-mode",
+            "trusted_local_only",
+        ]
+        .map(str::to_owned);
+        let Err(error) = route_options(&args, false, None, false) else {
+            panic!("ordinary local startup must require a managed world");
+        };
+        assert!(error.contains(ROOT) && error.contains(CONFIG));
+
+        let external: Vec<_> = args
+            .iter()
+            .cloned()
+            .chain(["--provider-lineage-store".into(), "lineage.json".into()])
+            .collect();
+        let external = route_options(&external, false, None, true).unwrap();
+        assert!(!external.managed_local);
+        assert_eq!(external.provider_lineage_store, "lineage.json");
+        let offline: Vec<_> = args
+            .into_iter()
+            .chain(["--allow-debug-scenario".into()])
+            .collect();
+        assert!(route_options(&offline, false, None, true).is_err());
+        let options = route_options(&offline, false, None, false).unwrap();
+        assert!(!options.managed_local);
+        let binary = Path::new("oasis7_local_server");
+        let command = build_viewer_profile_command(binary, &options, false, false);
+        assert_eq!(command.get_program(), binary.as_os_str());
+        assert_eq!(command.get_args().next().unwrap(), "--profile=viewer");
     }
 
     #[test]
@@ -293,16 +321,12 @@ mod tests {
             .collect();
         assert_eq!(args[0], "--profile=viewer-bridge");
         assert!(args.contains(&"--web-bind") && args.contains(&"--bind"));
-        assert!(!args.iter().any(|arg| arg.starts_with("--chain")
+        assert!(!args.iter().any(|arg| arg == &"--chain-status-bind"
             || arg.contains("world-dir")
             || arg.contains("node-config")));
         for invalid in [
             CliOptions {
-                chain_enabled: false,
-                ..local()
-            },
-            CliOptions {
-                chain_status_bind_explicit: true,
+                disable_managed_local: true,
                 ..local()
             },
             CliOptions {

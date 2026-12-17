@@ -5,6 +5,7 @@
 //! crate. The first consumers can be migrated independently in later slices.
 
 pub mod bootstrap;
+pub mod chain_transfer_wire;
 pub mod config;
 pub mod formal_projection;
 pub mod governance_audit_report;
@@ -20,17 +21,22 @@ pub use bootstrap::{
     DEFAULT_CHAIN_REPLICATION_BOOTSTRAP_PEERS, DEFAULT_CHAIN_WORLD_ID,
     default_chain_replication_bootstrap_peers_csv, default_chain_replication_bootstrap_peers_vec,
 };
+pub use chain_transfer_wire::{
+    ChainFeedbackSubmitRequest, ChainFeedbackSubmitResponse, ChainTransferAccountEntry,
+    ChainTransferAccountsResponse, ChainTransferSubmitRequest, ChainTransferSubmitResponse,
+    TransferLifecycleStatus,
+};
 pub use config::{
     AGENT_DECISION_SOURCE_BUILTIN_LLM, AGENT_DECISION_SOURCE_PROVIDER_BACKED,
     AGENT_EXECUTION_LANE_HEADLESS_AGENT, AGENT_EXECUTION_LANE_PLAYER_PARITY,
     AGENT_PROVIDER_BACKEND_LOCAL_BRIDGE, AGENT_PROVIDER_CONTRACT_WORLDSIM_V1,
-    AGENT_PROVIDER_MODE_DIRECT_CONNECT_ALIAS, AGENT_PROVIDER_MODE_PROVIDER_LOOPBACK_HTTP_ALIAS,
-    AGENT_PROVIDER_TRANSPORT_LOOPBACK_HTTP, AGENT_PROVIDER_TRANSPORT_REMOTE_HTTPS, ClientConfig,
+    AGENT_PROVIDER_TRANSPORT_LOOPBACK_HTTP, AGENT_PROVIDER_TRANSPORT_REMOTE_HTTPS,
     DEFAULT_AGENT_PROVIDER_CONNECT_TIMEOUT_MS, DEFAULT_AGENT_PROVIDER_PROFILE,
     DEFAULT_AGENT_PROVIDER_URL, ProviderConfig, canonical_decision_source,
     canonical_execution_lane, canonical_provider_backend, canonical_provider_contract,
     canonical_provider_transport,
 };
+pub use formal_projection::ProjectionRangeMetadata;
 pub use provider::{
     ProviderCompatibilityReport, ProviderCompatibilityStatus, ProviderError, ProviderHealth,
     ProviderInfo, ProviderProbe, evaluate_provider_compatibility, provider_phase1_required_actions,

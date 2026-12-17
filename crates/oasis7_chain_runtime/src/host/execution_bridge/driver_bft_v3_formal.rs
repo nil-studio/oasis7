@@ -183,8 +183,7 @@ impl FormalBftHeaderExecutionV3 {
 
     /// Detached test preview through the same execution, authorization, manifest
     /// and commitment pipeline. This cannot publish or install a canonical cut.
-    #[cfg(test)]
-    #[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
+    #[cfg(all(test, feature = "test_tier_full"))]
     pub(crate) fn preview_candidate_world_for_test(
         &self,
         private_actions: &[u8],
@@ -344,9 +343,7 @@ fn execution_input_hash(
         action_root,
         actions_digest,
     );
-    Ok(blake3_hex(&serde_cbor::to_vec(&payload).map_err(
-        |error| format!("encode wire 3 execution input: {error}"),
-    )?))
+    super::super::cbor_digest(&payload, "encode wire 3 execution input", None)
 }
 
 #[path = "driver_bft_v3_formal_private.rs"]

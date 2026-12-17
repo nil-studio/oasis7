@@ -87,7 +87,9 @@ impl NodeExecutionHook for FailingCheckpointExportExecutionHook {
         &mut self,
         height: u64,
     ) -> Result<Option<NodeExecutionCheckpointBundle>, String> {
-        Err(format!("forced checkpoint export failure at height {height}"))
+        Err(format!(
+            "forced checkpoint export failure at height {height}"
+        ))
     }
 }
 
@@ -330,7 +332,10 @@ fn release_triad_sequencer_only_all_auto_attest_makes_progress_before_first_chao
     .with_require_execution_on_commit(false);
     let mut engine = PosNodeEngine::new(&config).expect("engine");
 
-    for now_ms in (0..90_000).step_by(200) {
+    let tick_step_ms =
+        usize::try_from(config.pos_config.slot_duration_ms / config.pos_config.ticks_per_slot)
+            .expect("tick step ms");
+    for now_ms in (0..90_000).step_by(tick_step_ms) {
         engine
             .tick(
                 &config.node_id,
@@ -345,6 +350,7 @@ fn release_triad_sequencer_only_all_auto_attest_makes_progress_before_first_chao
             )
             .expect("tick");
         if engine.committed_height > 0 {
+            assert!(engine.committed_height >= 1);
             return;
         }
     }
@@ -360,7 +366,9 @@ fn release_triad_sequencer_only_all_auto_attest_makes_progress_before_first_chao
         })
         .collect::<Vec<_>>()
         .join(",");
-    panic!("release triad sequencer did not commit before first chaos; expected_proposers={expected_proposers}");
+    panic!(
+        "release triad sequencer did not commit before first chaos; expected_proposers={expected_proposers}"
+    );
 }
 
 #[test]
@@ -612,13 +620,13 @@ fn sequencer_commit_binding_rejects_missing_execution_hashes() {
 
 #[test]
 fn synced_non_sequencer_commit_does_not_create_binding_without_local_execution() {
-    let config = NodeConfig::new("node-b", "world-synced-exec-binding", NodeRole::Storage)
-        .expect("config");
+    let config =
+        NodeConfig::new("node-b", "world-synced-exec-binding", NodeRole::Storage).expect("config");
     let mut engine = PosNodeEngine::new(&config).expect("engine");
     let payload = super::replication_state_reconcile::ReplicationCommitPayload {
         world_id: config.world_id.clone(),
         node_id: "node-a".to_string(),
-            proposer_id: None,
+        proposer_id: None,
         height: 8,
         slot: 8,
         epoch: 0,
@@ -629,7 +637,7 @@ fn synced_non_sequencer_commit_does_not_create_binding_without_local_execution()
         execution_block_hash: Some("exec-block-8".to_string()),
         execution_state_root: Some("exec-state-8".to_string()),
         execution_checkpoint: None,
-    lineage_envelope: None,
+        lineage_envelope: None,
     };
     let mut hook = GapWaitingExecutionHook;
 
@@ -638,14 +646,19 @@ fn synced_non_sequencer_commit_does_not_create_binding_without_local_execution()
         .expect("apply synced replication commit");
 
     assert_eq!(engine.last_execution_height, 0);
-    assert_eq!(engine.commit_execution_binding_for_height(8).expect("binding"), (None, None));
+    assert_eq!(
+        engine
+            .commit_execution_binding_for_height(8)
+            .expect("binding"),
+        (None, None)
+    );
     assert!(engine.execution_binding_for_height(8).is_none());
 }
 
 #[test]
 fn synced_replication_commit_executes_with_payload_node_id() {
-    let config = NodeConfig::new("node-b", "world-synced-exec-producer", NodeRole::Storage)
-        .expect("config");
+    let config =
+        NodeConfig::new("node-b", "world-synced-exec-producer", NodeRole::Storage).expect("config");
     let mut engine = PosNodeEngine::new(&config).expect("engine");
     let actions = vec![
         NodeConsensusAction::from_payload(1, "player-a", vec![0x01]).unwrap(),
@@ -655,7 +668,7 @@ fn synced_replication_commit_executes_with_payload_node_id() {
     let mut payload = super::replication_state_reconcile::ReplicationCommitPayload {
         world_id: config.world_id.clone(),
         node_id: "node-a".to_string(),
-            proposer_id: None,
+        proposer_id: None,
         height: 1,
         slot: 1,
         epoch: 0,
@@ -666,7 +679,7 @@ fn synced_replication_commit_executes_with_payload_node_id() {
         execution_block_hash: Some("exec-block-1".to_string()),
         execution_state_root: Some("exec-state-1".to_string()),
         execution_checkpoint: None,
-    lineage_envelope: None,
+        lineage_envelope: None,
     };
     let contexts = Arc::new(Mutex::new(Vec::new()));
     let mut hook = RecordingExecutionHook {
@@ -813,8 +826,8 @@ fn check_peer_mismatch_rollback(actions: Vec<NodeConsensusAction>) {
     let original = actions.as_ptr();
     let child = actions.first().map(|action| action.payload_cbor.as_ptr());
     let expected = actions.clone();
-    let config = NodeConfig::new("node-b", "world-synced-exec-rollback", NodeRole::Storage)
-        .expect("config");
+    let config =
+        NodeConfig::new("node-b", "world-synced-exec-rollback", NodeRole::Storage).expect("config");
     let mut engine = PosNodeEngine::new(&config).expect("engine");
     engine.last_execution_height = 7;
     engine.last_execution_block_hash = Some("exec-block-7".to_string());
@@ -823,7 +836,7 @@ fn check_peer_mismatch_rollback(actions: Vec<NodeConsensusAction>) {
     let payload = super::replication_state_reconcile::ReplicationCommitPayload {
         world_id: config.world_id.clone(),
         node_id: "node-a".to_string(),
-            proposer_id: None,
+        proposer_id: None,
         height: 8,
         slot: 8,
         epoch: 0,
@@ -834,7 +847,7 @@ fn check_peer_mismatch_rollback(actions: Vec<NodeConsensusAction>) {
         execution_block_hash: Some("peer-exec-block-8".to_string()),
         execution_state_root: Some("peer-exec-state-8".to_string()),
         execution_checkpoint: None,
-    lineage_envelope: None,
+        lineage_envelope: None,
     };
     let restores = Arc::new(Mutex::new(Vec::new()));
     let mut hook = MismatchingRollbackExecutionHook {
@@ -887,7 +900,7 @@ fn synced_replication_commit_rolls_back_execution_when_peer_hashes_missing_after
     let payload = super::replication_state_reconcile::ReplicationCommitPayload {
         world_id: config.world_id.clone(),
         node_id: "node-a".to_string(),
-            proposer_id: None,
+        proposer_id: None,
         height: 8,
         slot: 8,
         epoch: 0,
@@ -898,7 +911,7 @@ fn synced_replication_commit_rolls_back_execution_when_peer_hashes_missing_after
         execution_block_hash: None,
         execution_state_root: None,
         execution_checkpoint: None,
-    lineage_envelope: None,
+        lineage_envelope: None,
     };
     let restores = Arc::new(Mutex::new(Vec::new()));
     let mut hook = MismatchingRollbackExecutionHook {
@@ -974,80 +987,47 @@ fn sequencer_restore_state_snapshot_rejects_committed_head_ahead_of_execution() 
 
 #[test]
 fn restore_state_snapshot_clamps_future_clock_state_when_fixed_genesis_is_configured() {
-    let mut config = NodeConfig::new("node-a", "world-restore-clock-clamp", NodeRole::Sequencer)
-        .expect("config");
-    config.pos_config.slot_duration_ms = 100;
-    config.pos_config.ticks_per_slot = 10;
-    config.pos_config.slot_clock_genesis_unix_ms = Some(1_000);
-    let mut engine = PosNodeEngine::new(&config).expect("engine");
-
-    let snapshot = super::pos_state_store::PosNodeStateSnapshot {
-        next_height: 4,
-        next_slot: 77,
-        last_observed_slot: 77,
-        missed_slot_count: 0,
-        last_observed_tick: 777,
-        missed_tick_count: 0,
-        committed_height: 3,
-        network_committed_height: 3,
-        last_broadcast_proposal_height: 3,
-        last_broadcast_local_attestation_height: 3,
-        last_broadcast_committed_height: 3,
-        last_committed_block_hash: Some("committed-3".to_string()),
-        last_execution_height: 3,
-        last_execution_block_hash: Some("exec-3".to_string()),
-        last_execution_state_root: Some("state-3".to_string()),
-    };
-
-    engine
-        .restore_state_snapshot(snapshot, Some(1_230))
-        .expect("fixed genesis restore should clamp future clock state");
-
-    assert_eq!(engine.next_height, 4);
-    assert_eq!(engine.committed_height, 3);
-    assert_eq!(engine.network_committed_height, 3);
-    assert_eq!(engine.next_slot, 2);
-    assert_eq!(engine.last_observed_slot, 2);
-    assert_eq!(engine.last_observed_tick, 23);
-}
-
-#[test]
-fn restore_state_snapshot_advances_stale_clock_state_when_fixed_genesis_is_configured() {
-    let mut config = NodeConfig::new("node-a", "world-restore-clock-advance", NodeRole::Observer)
-        .expect("config");
-    config.pos_config.slot_duration_ms = 100;
-    config.pos_config.ticks_per_slot = 10;
-    config.pos_config.slot_clock_genesis_unix_ms = Some(1_000);
-    let mut engine = PosNodeEngine::new(&config).expect("engine");
-
-    let snapshot = super::pos_state_store::PosNodeStateSnapshot {
-        next_height: 4,
-        next_slot: 1,
-        last_observed_slot: 1,
-        missed_slot_count: 0,
-        last_observed_tick: 10,
-        missed_tick_count: 0,
-        committed_height: 3,
-        network_committed_height: 3,
-        last_broadcast_proposal_height: 3,
-        last_broadcast_local_attestation_height: 3,
-        last_broadcast_committed_height: 3,
-        last_committed_block_hash: Some("committed-3".to_string()),
-        last_execution_height: 3,
-        last_execution_block_hash: Some("exec-3".to_string()),
-        last_execution_state_root: Some("state-3".to_string()),
-    };
-
-    engine
-        .restore_state_snapshot(snapshot, Some(1_230))
-        .expect("fixed genesis restore should advance stale clock state");
-
-    assert_eq!(engine.next_height, 4);
-    assert_eq!(engine.committed_height, 3);
-    assert_eq!(engine.network_committed_height, 3);
-    assert_eq!(engine.next_slot, 2);
-    assert_eq!(engine.last_observed_slot, 2);
-    assert_eq!(engine.last_observed_tick, 23);
+    for (world_id, role, slot, tick) in [
+        ("world-restore-clock-clamp", NodeRole::Sequencer, 77, 777),
+        ("world-restore-clock-advance", NodeRole::Observer, 1, 10),
+    ] {
+        let mut config = NodeConfig::new("node-a", world_id, role).expect("config");
+        config.pos_config.slot_duration_ms = 100;
+        config.pos_config.ticks_per_slot = 10;
+        config.pos_config.slot_clock_genesis_unix_ms = Some(1_000);
+        let mut engine = PosNodeEngine::new(&config).expect("engine");
+        let snapshot = super::pos_state_store::PosNodeStateSnapshot {
+            next_height: 4,
+            next_slot: slot,
+            last_observed_slot: slot,
+            missed_slot_count: 0,
+            last_observed_tick: tick,
+            missed_tick_count: 0,
+            committed_height: 3,
+            network_committed_height: 3,
+            last_broadcast_proposal_height: 3,
+            last_broadcast_local_attestation_height: 3,
+            last_broadcast_committed_height: 3,
+            last_committed_block_hash: Some("committed-3".to_string()),
+            last_execution_height: 3,
+            last_execution_block_hash: Some("exec-3".to_string()),
+            last_execution_state_root: Some("state-3".to_string()),
+        };
+        engine
+            .restore_state_snapshot(snapshot, Some(1_230))
+            .expect("fixed genesis restore should normalize clock state");
+        assert_eq!(
+            (
+                engine.next_height,
+                engine.committed_height,
+                engine.network_committed_height,
+                engine.next_slot,
+                engine.last_observed_slot,
+                engine.last_observed_tick,
+            ),
+            (4, 3, 3, 2, 2, 23)
+        );
+    }
 }
 
 #[test]
@@ -1101,11 +1081,13 @@ fn sequencer_commit_requires_execution_hook() {
 
     let snapshot = runtime.snapshot();
     assert_eq!(snapshot.consensus.committed_height, 0);
-    assert!(snapshot
-        .last_error
-        .as_deref()
-        .unwrap_or_default()
-        .contains("execution hook is required"));
+    assert!(
+        snapshot
+            .last_error
+            .as_deref()
+            .unwrap_or_default()
+            .contains("execution hook is required")
+    );
 }
 
 #[test]

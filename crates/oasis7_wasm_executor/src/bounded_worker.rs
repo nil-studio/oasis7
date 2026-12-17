@@ -19,9 +19,22 @@ mod child;
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
+#[path = "bounded_worker_replay.rs"]
+mod replay;
+#[cfg(all(
+    feature = "wasmtime",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 #[path = "bounded_worker_usage.rs"]
 mod usage_transport;
 pub use child::{worker_main_v1, worker_main_with_native_verifier_v1};
+#[cfg(all(
+    feature = "wasmtime",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+pub use replay::NativeReplayRequestErrorV1;
 #[path = "bounded_worker_native_bound.rs"]
 mod native_bound;
 pub use native_bound::NativeEnvironmentVerifierV1;

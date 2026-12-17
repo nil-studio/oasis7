@@ -41,7 +41,10 @@ impl TickRuleDebits<'_> {
     }
 
     pub(in super::super) fn rules_empty(&self) -> bool {
-        self.recovery.claims.is_empty()
+        // System Observe and Close can replace emergency supply without
+        // producing a request receipt or any other rule edit.
+        self.recovery.emergency.is_none()
+            && self.recovery.claims.is_empty()
             && self.members.is_empty()
             && self.enabled.is_empty()
             && self.contracts.is_empty()
@@ -264,4 +267,59 @@ impl Serialize for Append<'_> {
         }
         seq.end()
     }
+}
+
+#[test]
+fn emergency_observation_without_a_receipt_projects_only_over_existing_rules() {
+    use crate::state::{WorldState, WorldStateProjection};
+    use oasis7_agent_api::world_action::EmergencyObservationV1;
+
+    let mut base = WorldState {
+        world_rules: Some(WorldRulesStateV1::default()),
+        ..Default::default()
+    };
+    let mut expected = base.clone();
+    let supply = &mut expected.world_rules.as_mut().unwrap().emergency_supply;
+    supply.observations.insert(
+        "observation:region".into(),
+        EmergencyObservationV1 {
+            window_start: 1440,
+            world_root: "private-prefix".into(),
+            obligation_ids: ["minimum".into()].into(),
+            normal_coverage: [("minimum".into(), 41)].into(),
+        },
+    );
+    let power = BTreeMap::new();
+    let mut edits = TickRuleDebits {
+        recovery: Default::default(),
+        enabled: Default::default(),
+        members: Default::default(),
+        contracts: Default::default(),
+        cases: Default::default(),
+        governance: Default::default(),
+        assets: Default::default(),
+        consumed: Default::default(),
+        intervals: Default::default(),
+        power: &power,
+        receipts: Default::default(),
+        deposits: Default::default(),
+        manifests: Default::default(),
+    };
+    assert!(edits.is_empty());
+    edits.recovery.emergency = Some(&expected.world_rules.as_ref().unwrap().emergency_supply);
+    assert!(!edits.is_empty());
+    let project = |state: &WorldState| {
+        serde_json::to_vec(&WorldStateProjection::borrowed(state).with_tick_rule_debits(&edits))
+    };
+    assert_eq!(
+        project(&base).unwrap(),
+        serde_json::to_vec(&expected).unwrap()
+    );
+    base.world_rules = None;
+    assert!(
+        project(&base)
+            .unwrap_err()
+            .to_string()
+            .contains("missing Tick organization rules")
+    );
 }

@@ -65,6 +65,7 @@ fn config(endpoint: String) -> (Directory, ParticipantClientConfig) {
             environment_id: "test".into(),
             audience: "https://identity.example".into(),
             state_directory: root.0.join("identity"),
+            connect_proxy: None,
             test_loopback: true,
         },
         identity_instance_epoch: DecimalU64(1),

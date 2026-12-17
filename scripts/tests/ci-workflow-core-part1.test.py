@@ -137,7 +137,7 @@ for (const mutate of [
         functions = [re.search(r'^' + name + r'\(\) \{\n.*?^\}', driver, re.M | re.S).group()
                      for name in names]
         with tempfile.TemporaryDirectory() as temporary:
-            viewer = Path(temporary) / 'oasis7_viewer_live'
+            viewer = Path(temporary) / 'oasis7_local_server'
             viewer.write_text('test viewer executable')
             viewer.chmod(0o755)
             log = Path(temporary) / 'commands.log'
@@ -147,7 +147,7 @@ run_cargo() {
   if [[ "$1" == build ]]; then
     printf 'BUILD|%s\\n' "$*" >> "$CI_LOG"
     [[ "${FAIL_PHASE:-}" != build ]] || return 47
-    printf '{"reason":"compiler-artifact","target":{"name":"oasis7_viewer_live"},"executable":"%s"}\\n' "$VIEWER_BIN"
+    printf '{"reason":"compiler-artifact","target":{"name":"oasis7_local_server"},"executable":"%s"}\\n' "$VIEWER_BIN"
   elif [[ "$1" == check ]]; then
     printf 'CHECK|%s\\n' "$*" >> "$CI_LOG"
     [[ "${FAIL_PHASE:-}" != check ]] || return 49
@@ -168,7 +168,8 @@ run_cargo() {
             builds = [call for call in calls if call.startswith('BUILD|')]
             self.assertEqual(len(builds), 2)
             for build in builds:
-                self.assertIn('--bin oasis7_viewer_live --bin oasis7_local_server ', build)
+                self.assertIn('--bin oasis7_local_server ', build)
+                self.assertNotIn('--bin oasis7_viewer_live ', build)
             self.assertEqual(sum(call.startswith('TEST|') for call in calls), 2)
             self.assertIn('CHECK|check -p oasis7_agent_api -p oasis7_simulator -p oasis7_viewer_codec -p oasis7_viewer_runtime --lib --target wasm32-unknown-unknown --locked', calls)
             self.assertTrue(all('-p oasis7_simulator' in call for call in calls if call.startswith('TEST|')))
@@ -257,7 +258,7 @@ run_cargo() {
         support = functions[0]
         dependencies = set(re.findall(r'^  (run_[a-z0-9_]+)', support, re.M)) - set(names)
         with tempfile.TemporaryDirectory() as temporary:
-            viewer = Path(temporary) / 'oasis7_viewer_live'
+            viewer = Path(temporary) / 'oasis7_local_server'
             viewer.write_text('controlled artifact for runner wiring only')
             viewer.chmod(0o755)
             script = "set -euo pipefail\nci_python=python3\n"
@@ -266,7 +267,7 @@ run_cargo() {
 run_cargo() {
   if [[ "$1" == build ]]; then
     [[ "${FAIL_BUILD:-}" != 1 ]] || return 47
-    printf '{"reason":"compiler-artifact","target":{"name":"oasis7_viewer_live"},"executable":"%s"}\n' "$VIEWER_BIN"
+    printf '{"reason":"compiler-artifact","target":{"name":"oasis7_local_server"},"executable":"%s"}\n' "$VIEWER_BIN"
   else
     [[ "${OASIS7_WASM_WORKER_TEST_BIN:-}" == fixture-worker ]] || return 71
     [[ -n "${PRE2_VIEWER_BINARY:-}" && "$PRE2_VIEWER_BINARY" == "$VIEWER_BIN" ]] || return 48
@@ -374,7 +375,7 @@ record() { echo "$1" >> "$TRACE_LOG"; [[ "$FAIL_PHASE" != "$1" ]]; }
 release_web_fixture_build_viewer() { record viewer; }
 release_web_fixture_build() { record fixture; }
 oasis7_cargo_dev() {
-  for binary in oasis7_llm_provider_probe oasis7_game_launcher oasis7_viewer_live; do
+  for binary in oasis7_llm_provider_probe oasis7_game_launcher oasis7_local_server; do
     [[ "$*" == *"--bin $binary"* ]] || return 49
   done
   record stack
@@ -436,7 +437,7 @@ run_group() { require_prepared; }
                      for name in ('run_oasis7_package_tests', 'build_oasis7_viewer_binary', 'run_oasis7_test_tier_with_viewer', 'run_full_extended_tier_tests')]
         full = re.search(r'^    full\|full-standard\) (.*?) ;;$', driver, re.M).group(1)
         with tempfile.TemporaryDirectory() as temporary:
-            viewer = Path(temporary) / 'oasis7_viewer_live'
+            viewer = Path(temporary) / 'oasis7_local_server'
             viewer.write_text('test viewer executable')
             viewer.chmod(0o755)
             script = """set -euo pipefail
@@ -453,7 +454,7 @@ run_cargo() {
   if [[ "$1" == build ]]; then
     printf 'BUILD|%s\\n' "$*" >> "$CI_LOG"
     [[ "${FAIL_PHASE:-}" != build ]] || return 47
-    printf '{"reason":"compiler-artifact","target":{"name":"oasis7_viewer_live"},"executable":"%s"}\\n' "$VIEWER_BIN"
+    printf '{"reason":"compiler-artifact","target":{"name":"oasis7_local_server"},"executable":"%s"}\\n' "$VIEWER_BIN"
   else
     [[ "${OASIS7_WASM_WORKER_TEST_BIN:-}" == fixture-worker ]] || return 71
     printf 'TEST|%s|VIEWER=%s\\n' "$*" "${PRE2_VIEWER_BINARY:-}" >> "$CI_LOG"
@@ -514,18 +515,28 @@ run_cargo() {
                 'oasis7_game_launcher': ('oasis7_launcher_backend', ['default']),
             }
 
-            def write_executable(name, output, code):
+            def write_executable(name, output, code, *, start_child=False):
                 executables[name].write_text(
-                    f'#!{sys.executable}\nfrom pathlib import Path\n'
-                    f'with Path({str(calls)!r}).open("a") as log: log.write({name!r} + "\\n")\n'
-                    f'print({output!r})\nraise SystemExit({code})\n'
+                    f'#!{sys.executable}\n'
+                    'import json, os, subprocess, sys\n'
+                    'from pathlib import Path\n'
+                    f'with Path({str(calls)!r}).open("a") as log: '
+                    f'log.write(json.dumps([{name!r}, *sys.argv[1:]]) + "\\n")\n'
+                    f'if {start_child!r}: subprocess.run([os.environ["OASIS7_LOCAL_SERVER_BIN"]], check=True)\n'
+                    f'output = {output!r}\n'
+                    'if output is None: output = f"{sys.argv[2]} is no longer accepted by Launcher; '
+                    'configure the World Service separately"\n'
+                    f'print(output)\nraise SystemExit({code})\n'
                 )
                 executables[name].chmod(0o755)
+
+            def expected_output(name):
+                return guard['CHAIN_REJECTION'] if name == 'oasis7_chain_runtime' else None
 
             for name, (package, features) in packages.items():
                 executable = directory / name
                 executables[name] = executable
-                write_executable(name, guard['REJECTION'], 1)
+                write_executable(name, expected_output(name), 1)
                 artifacts[name] = {
                     'reason': 'compiler-artifact', 'target': {'name': name, 'kind': ['bin']},
                     'manifest_path': str(ROOT / 'crates' / package / 'Cargo.toml'),
@@ -541,7 +552,22 @@ run_cargo() {
             # Match the split packages: only Chain declares wasmtime.
             write_manifest(artifacts.values())
             guard['verify'](manifest)
-            self.assertEqual(calls.read_text().splitlines(), list(packages))
+            chain_call, *launcher_calls = map(json.loads, calls.read_text().splitlines())
+            self.assertEqual(chain_call[0], 'oasis7_chain_runtime')
+            self.assertIn('--chain-local-standalone-test', chain_call[1:])
+            self.assertIn('provider_local_mock', chain_call[1:])
+            self.assertEqual([entry[2:] for entry in launcher_calls], [
+                ['--chain-enable'],
+                ['--chain-local-standalone-test'],
+                ['--local-test-provider-authority', 'authority.json'],
+                ['--local-test-provider-wasm', 'provider.wasm'],
+                ['--local-test-provider-metadata', 'provider.metadata.json'],
+                ['--local-test-provider-finality-block-hash', 'blake3:' + '0' * 64],
+                ['--local-test-provider-session-mode', 'hosted_public_join'],
+                ['--provider-bootstrap-authority', 'authority.json'],
+            ])
+            self.assertTrue(all(entry[:2] == ['oasis7_game_launcher', '--no-open-browser']
+                                for entry in launcher_calls))
 
             for name, artifact in artifacts.items():
                 invalid = [
@@ -572,13 +598,24 @@ run_cargo() {
                         self.assertFalse(calls.exists())
 
             for name in executables:
-                for output, code in ((guard['REJECTION'], 0), ('unrelated failure', 1)):
+                for output, code in ((expected_output(name), 0), ('unrelated failure', 1)):
                     with self.subTest(target=name, output=output, code=code):
                         write_manifest(artifacts.values())
                         write_executable(name, output, code)
                         with self.assertRaises(AssertionError):
                             guard['verify'](manifest)
-                write_executable(name, guard['REJECTION'], 1)
+                write_executable(name, expected_output(name), 1)
+
+            launcher = 'oasis7_game_launcher'
+            write_manifest(artifacts.values())
+            write_executable(launcher, guard['CHAIN_REJECTION'], 1)
+            with self.assertRaises(AssertionError):
+                guard['verify'](manifest)
+
+            write_manifest(artifacts.values())
+            write_executable(launcher, expected_output(launcher), 1, start_child=True)
+            with self.assertRaisesRegex(AssertionError, 'Launcher started a local server'):
+                guard['verify'](manifest)
 
 
 if __name__ == '__main__':

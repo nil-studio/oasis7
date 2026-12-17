@@ -436,7 +436,7 @@ mod tests {
     }
 
     #[test]
-    fn hosted_public_join_prompt_control_exposes_backend_reauth_preview_when_env_ready() {
+    fn hosted_public_join_reauth_env_enables_prompt_preview_while_keeping_transfer_blocked() {
         if !hosted_test_env::run(&[
             (
                 HOSTED_STRONG_AUTH_PUBLIC_KEY_ENV,
@@ -457,40 +457,17 @@ mod tests {
         ]) {
             return;
         }
-        let policy = prompt_control_apply_policy(DeploymentMode::HostedPublicJoin);
+        let prompt_policy = prompt_control_apply_policy(DeploymentMode::HostedPublicJoin);
         assert_eq!(
-            policy.availability,
+            prompt_policy.availability,
             "public_player_plane_with_backend_reauth_preview"
         );
-        assert!(policy.reason.contains("backend strong-auth grant"));
-    }
+        assert!(prompt_policy.reason.contains("backend strong-auth grant"));
 
-    #[test]
-    fn hosted_public_join_main_token_transfer_stays_blocked_even_when_prompt_reauth_env_ready() {
-        if !hosted_test_env::run(&[
-            (
-                HOSTED_STRONG_AUTH_PUBLIC_KEY_ENV,
-                std::ffi::OsStr::new(
-                    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                ),
-            ),
-            (
-                HOSTED_STRONG_AUTH_PRIVATE_KEY_ENV,
-                std::ffi::OsStr::new(
-                    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-                ),
-            ),
-            (
-                HOSTED_STRONG_AUTH_APPROVAL_CODE_ENV,
-                std::ffi::OsStr::new("preview-code"),
-            ),
-        ]) {
-            return;
-        }
-        let policy = main_token_transfer_policy(DeploymentMode::HostedPublicJoin);
-        assert_eq!(policy.required_auth, "strong_auth");
-        assert_eq!(policy.availability, "blocked_until_strong_auth");
-        assert!(policy.reason.contains("dedicated proof lane"));
+        let transfer_policy = main_token_transfer_policy(DeploymentMode::HostedPublicJoin);
+        assert_eq!(transfer_policy.required_auth, "strong_auth");
+        assert_eq!(transfer_policy.availability, "blocked_until_strong_auth");
+        assert!(transfer_policy.reason.contains("dedicated proof lane"));
     }
 
     #[test]

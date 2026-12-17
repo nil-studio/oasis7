@@ -28,7 +28,7 @@ impl Drop for ViewerProcess {
 impl ViewerProcess {
     fn start(fixture: &Fixture, trust: &str, world: &str, scope: &str) -> Self {
         let binary = std::env::var("PRE2_VIEWER_BINARY")
-            .expect("runner must supply actual built oasis7_viewer_live executable");
+            .expect("runner must supply actual built oasis7_local_server executable");
         let socket = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = socket.local_addr().unwrap().to_string();
         drop(socket);
@@ -64,6 +64,7 @@ impl ViewerProcess {
         let stderr = fs::File::create(root.join("stderr.log")).unwrap();
         let child = application_sandbox::command(std::path::Path::new(&binary), &root, &profile)
             .args([
+                "--profile=viewer",
                 "--bind",
                 &addr,
                 "--no-web-bind",

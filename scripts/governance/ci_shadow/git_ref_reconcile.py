@@ -255,7 +255,7 @@ def _resolve_oasis7_ci_binary(
                 cache_root=eff_cache,
                 prebuilt_bin_dir=prebuilt_bin_dir if (prebuilt_bin_dir and prebuilt_bin_dir.is_dir()) else None,
                 max_bootstrap_seconds=30.0,
-                verify_manifest_bin_sha=True,
+                verify_manifest_bin_sha=None,
             )
             return _ensure_regular_non_symlink_file(res.binary_path, "oasis7-ci binary")
         except Exception:

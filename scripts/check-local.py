@@ -53,8 +53,8 @@ ENGINEERING_CHECKS = {
         'tests/testing-manual-active-contract.test.sh'),
     'cargo_tooling_contracts': ('tests/ci-bin-ownership.test.py', 'tests/cargo-dev-windows-toolchain.test.sh',
         'tests/cargo-dev-worktree-isolation.test.sh', 'tests/new-task-worktree.test.sh',
-        'tests/check-launcher-p2p-dependency-surface.test.sh', 'tests/cargo-dev-architecture.test.py',
-        'tests/cargo-dev-architecture-features.test.py',
+        'tests/check-launcher-p2p-dependency-surface.test.sh',
+        'governance/ci_architecture/test_ci_architecture.py',
         'tests/runtime-module-routing-perf-harness.test.py', 'tests/cargo-dev-lib.test.sh',
         'tests/check-standalone-tool-lockfiles.test.sh', 'check-standalone-tool-lockfiles.sh'),
     'compile_metrics': ('tests/ci-compile-metrics-contract.test.sh', 'tests/ci-ecs-cache.test.py'),
@@ -281,59 +281,243 @@ def invoke(argv, root, env, directory, name, timeout):
     return dict(outcome, argv=argv, cwd=str(root), log=str(log), journal=str(journal))
 
 
-def plan_from_baseline(root, base, snapshot, args, directory, result):
-    """Run baseline-pinned policy and return public group names and planner path.
+_RUST_LOCAL_PLANNER_DRIVER = r"""import inspect
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import tomllib
 
-    The baseline establishes policy integrity; the selection is report evidence.
-    """
-    policy = directory / 'policy'
-    policy.mkdir()
-    blobs = {}
-    for name in ('plan-rust-required-scope.py', 'ci-required-scope.json', 'ci-formal-process-suites.json'):
-        blobs[name] = inputs.git(root, 'show', f'{base}:scripts/{name}')
-        (policy / name).write_bytes(blobs[name])
-    blobs.update(inputs.extract_authority_engine(root, base, policy))
-    config = json.loads(blobs['ci-required-scope.json'])
-    known = config.get('groups')
-    if not isinstance(known, list) or any(not isinstance(group, str) for group in known):
-        raise Blocked('trusted policy has no valid group inventory')
-    result.update(policy_sha=base, policy=dict(status='used', sha=base,
-                  files_sha256={name: inputs.sha256(data) for name, data in sorted(blobs.items())}))
-    planner = policy / 'plan-rust-required-scope.py'
-    launcher = policy / 'run-ci-authority-python.py'
-    env = inputs.environment()
-    env.pop('PYTHONPATH', None)
-    if launcher.is_file():
-        argv = [sys.executable, '-P', str(launcher), str(planner)]
-    else:
-        argv = [sys.executable, str(planner)]
-    argv += ['--base-ref', base,
-             '--head-ref', snapshot['summary']['source_sha'], '--policy-ref', base,
-             '--profile', 'candidate-full' if args.tier == 'full' else 'pr-fast',
-             '--config', str(policy / 'ci-required-scope.json'),
-             '--formal-config', str(policy / 'ci-formal-process-suites.json'),
-             '--output', str(directory / 'plan.json')]
-    dirty = snapshot['summary']['dirty'] or snapshot['summary']['untracked'] or any(
-        item['origin'] == 'referenced' for item in snapshot['summary']['changes'])
-    if dirty:
-        if b'LOCAL_INPUTS_VERSION = 1' not in blobs['plan-rust-required-scope.py']:
-            raise Blocked('trusted baseline planner has no local snapshot capability; rebase after its merge')
-        index_tree, worktree_tree, env = inputs.private_trees(root, snapshot, directory)
-        local = dict(schema_version=1, source_sha=snapshot['summary']['source_sha'],
-                     index_tree=index_tree, worktree_tree=worktree_tree,
-                     changes=snapshot['summary']['changes'])
-        path = directory / 'local-inputs.json'
-        path.write_text(json.dumps(local, ensure_ascii=True, sort_keys=True) + '\n')
-        argv += ['--local-inputs', str(path)]
-        result['input'].update(index_tree=index_tree, worktree_tree=worktree_tree)
-    outcome = invoke(argv, root, env, directory, 'planner', args.planner_timeout_seconds)
-    result['planner'] = dict(outcome, sha256=inputs.sha256(blobs['plan-rust-required-scope.py']))
-    if outcome['cancelled']:
-        raise KeyboardInterrupt
-    if not outcome['passed']:
-        if outcome['timeout']:
-            raise Failed('trusted planner timeout')
-        raise Blocked('trusted planner rejected the input; see planner log')
+rust_auth = Path(sys.argv[1])
+repo_root = Path(sys.argv[2])
+base_ref = sys.argv[3]
+source_sha = sys.argv[4]
+profile = sys.argv[5]
+plan_out = Path(sys.argv[6])
+meta_out = Path(sys.argv[7])
+planner_timeout = float(sys.argv[8])
+local_inputs_arg = sys.argv[9]
+
+sys.path.insert(0, str(rust_auth / "scripts" / "governance"))
+from ci_launcher.oasis7_ci_launcher import resolve_or_bootstrap_binary
+from ci_replay import live_shadow_plan as _lsp
+from ci_replay.live_shadow_plan import build_live_plan_request_toml
+from ci_replay.replay_runner import _changed_paths_from_git
+
+bundle_dir = rust_auth / "third_party" / "oasis7-ci"
+manifest_doc = json.loads((bundle_dir / "RELEASE_MANIFEST.json").read_text(encoding="utf-8"))
+def _semver_triple(raw):
+    if not isinstance(raw, str):
+        return None
+    core = raw.strip().split("-", 1)[0].split("+", 1)[0]
+    parts = core.split(".")
+    if len(parts) != 3 or any(not p.isdigit() for p in parts):
+        return None
+    return (int(parts[0]), int(parts[1]), int(parts[2]))
+manifest_ver = _semver_triple(manifest_doc.get("ci_version")) if isinstance(manifest_doc, dict) else None
+if manifest_ver is not None and manifest_ver < (1, 1, 0):
+    meta_out.write_text(
+        json.dumps(
+            {
+                "status": "unsupported_pre_v1_1",
+                "ci_version": manifest_doc.get("ci_version"),
+                "binary_sha256": manifest_doc.get("linux_x86_64_bin_sha256"),
+            },
+            sort_keys=True,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    raise SystemExit(0)
+prebuilt_dir = Path(os.environ.get("OASIS7_CI_PREBUILT_DIR", "/opt/oasis7-ci"))
+use_prebuilt = prebuilt_dir.is_dir()
+pb_manifest_path = prebuilt_dir / str(manifest_doc.get("ci_version", "")) / "RELEASE_MANIFEST.json"
+if use_prebuilt and pb_manifest_path.is_file() and not pb_manifest_path.is_symlink():
+    try:
+        pb_doc = json.loads(pb_manifest_path.read_text(encoding="utf-8"))
+        if isinstance(pb_doc, dict) and pb_doc.get("source_tree_sha256") != manifest_doc.get("source_tree_sha256"):
+            use_prebuilt = False
+    except Exception:
+        pass
+res = resolve_or_bootstrap_binary(
+    bundle_dir,
+    prebuilt_bin_dir=prebuilt_dir if use_prebuilt else None,
+    max_bootstrap_seconds=max(30.0, planner_timeout),
+)
+help_proc = subprocess.run(
+    [str(res.binary_path), "plan", "--help"],
+    capture_output=True,
+    text=True,
+    check=False,
+    timeout=15.0,
+)
+if help_proc.returncode != 0 or "--output-selection" not in (help_proc.stdout or ""):
+    meta_out.write_text(
+        json.dumps(
+            {
+                "status": "unsupported_pre_v1_1",
+                "ci_version": res.ci_version,
+                "binary_sha256": res.binary_sha256,
+            },
+            sort_keys=True,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    raise SystemExit(0)
+
+is_full_profile = profile in ("periodic-full", "candidate-full")
+local_doc = None
+snapshot_comparisons = None
+if local_inputs_arg:
+    if is_full_profile:
+        raise SystemExit("full inventory does not accept local input snapshots")
+    local_doc = json.loads(Path(local_inputs_arg).read_text(encoding="utf-8"))
+    for tree_key in ("index_tree", "worktree_tree"):
+        t_oid = local_doc[tree_key]
+        t_chk = subprocess.run(
+            ["git", "-C", str(repo_root), "cat-file", "-t", t_oid],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if t_chk.returncode != 0 or t_chk.stdout.strip() != "tree":
+            raise SystemExit(f"local input snapshot is not a tree: {tree_key}")
+    snapshot_comparisons = [
+        (base_ref, source_sha),
+        (source_sha, local_doc["index_tree"]),
+        (local_doc["index_tree"], local_doc["worktree_tree"]),
+    ]
+    changed_union = set()
+    for before_ref, after_ref in snapshot_comparisons:
+        diff_proc = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(repo_root),
+                "-c",
+                "core.quotePath=false",
+                "diff",
+                "--name-only",
+                "--no-renames",
+                "-z",
+                before_ref,
+                after_ref,
+                "--",
+            ],
+            capture_output=True,
+            check=True,
+        )
+        for raw_p in diff_proc.stdout.split(b"\x00"):
+            if raw_p:
+                changed_union.add(raw_p.decode("utf-8", errors="surrogateescape"))
+    changed_paths = sorted(changed_union)
+elif is_full_profile:
+    changed_paths = []
+else:
+    changed_paths, diff_err = _changed_paths_from_git(repo_root, base_ref, source_sha)
+    if diff_err is not None:
+        raise SystemExit(f"failed to resolve changed paths: {diff_err}")
+
+pol_doc = tomllib.loads((rust_auth / "ci" / "policy.toml").read_text(encoding="utf-8"))
+pol_ff = pol_doc.get("feature_flags") if isinstance(pol_doc.get("feature_flags"), dict) else {}
+eff_flags = {
+    "enable_inline_container_cache": bool(pol_ff.get("enable_inline_container_cache") is True),
+    "enable_rust_planner": True,
+    "enable_evidence_compile_dedup": bool(pol_ff.get("enable_evidence_compile_dedup") is True),
+}
+
+req_kwargs = dict(
+    policy_ref=base_ref,
+    changed_files=changed_paths,
+    sample_id=f"check-local-{profile}",
+    profile=profile,
+    flags=eff_flags,
+    base_ref=base_ref,
+    head_ref=source_sha,
+    tested_ref=source_sha,
+    include_projection=True,
+)
+if snapshot_comparisons is not None and "snapshot_comparisons" in inspect.signature(build_live_plan_request_toml).parameters:
+    req_kwargs["snapshot_comparisons"] = snapshot_comparisons
+    req_toml = build_live_plan_request_toml(repo_root, **req_kwargs)
+elif snapshot_comparisons is not None:
+    # Backwards-compatible fallback when baseline live_shadow_plan.py predates snapshot_comparisons:
+    # aggregate test_policy_paths across all 3 snapshot transitions while retaining source_sha identity.
+    merged_policy_paths = set()
+    for cmp_before, cmp_after in snapshot_comparisons:
+        sub_toml = build_live_plan_request_toml(
+            repo_root,
+            **{**req_kwargs, "base_ref": cmp_before, "head_ref": cmp_after, "tested_ref": cmp_after},
+        )
+        sub_doc = tomllib.loads(sub_toml)
+        proj_sub = sub_doc.get("projection") if isinstance(sub_doc.get("projection"), dict) else {}
+        for tp in proj_sub.get("test_policy_paths") or ():
+            if isinstance(tp, str) and tp:
+                merged_policy_paths.add(tp)
+    req_toml = build_live_plan_request_toml(repo_root, **req_kwargs)
+    if merged_policy_paths:
+        tp_list_lit = "[" + ", ".join(_lsp._toml_quote(x) for x in sorted(merged_policy_paths)) + "]"
+        req_toml = req_toml.replace("test_policy_changed = false", "test_policy_changed = true", 1)
+        req_toml = req_toml.replace("test_policy_paths = []", f"test_policy_paths = {tp_list_lit}", 1)
+        req_toml = req_toml.replace('architecture_build_policy = "ordinary-targets"\narchitecture_build_policy_version = 2\n', "")
+else:
+    req_toml = build_live_plan_request_toml(repo_root, **req_kwargs)
+
+with tempfile.TemporaryDirectory(prefix="oasis7-local-plan-req-") as tmp_req_str:
+    req_path = Path(tmp_req_str) / "plan_request.toml"
+    req_path.write_text(req_toml, encoding="utf-8")
+    plan_proc = subprocess.run(
+        [
+            str(res.binary_path),
+            "plan",
+            "--input",
+            str(req_path),
+            "--output-selection",
+            str(plan_out),
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=max(30.0, planner_timeout),
+    )
+
+raw_plan = json.loads(plan_proc.stdout) if (plan_proc.stdout or "").strip().startswith("{") else {}
+if (
+    plan_proc.returncode != 0
+    or raw_plan.get("status") != "ok"
+    or raw_plan.get("rejected") is True
+    or raw_plan.get("authority_mode") != "rust-authoritative"
+    or not plan_out.is_file()
+):
+    raise SystemExit(
+        f"oasis7-ci local plan failed: rc={plan_proc.returncode} status={raw_plan.get('status')} "
+        f"rejected={raw_plan.get('rejected')} reason={raw_plan.get('rejection_reason')} "
+        f"stderr={(plan_proc.stderr or '').strip()}"
+    )
+if local_doc is not None:
+    plan_payload = json.loads(plan_out.read_text(encoding="utf-8"))
+    plan_payload["local_inputs"] = local_doc
+    plan_out.write_text(json.dumps(plan_payload, ensure_ascii=True, sort_keys=True) + "\n", encoding="utf-8")
+meta_out.write_text(
+    json.dumps(
+        {
+            "status": "ok",
+            "ci_version": res.ci_version,
+            "binary_sha256": res.binary_sha256,
+            "resolution_source": res.resolution_source,
+        },
+        sort_keys=True,
+    )
+    + "\n",
+    encoding="utf-8",
+)
+"""
+
+def _finalize_baseline_plan(directory, known, result, planner_ref):
     try:
         plan = json.loads((directory / 'plan.json').read_bytes())
     except (OSError, ValueError) as error:
@@ -346,7 +530,137 @@ def plan_from_baseline(root, base, snapshot, args, directory, result):
     result.update(plan=plan, scope=plan.get('scope'),
                   not_selected_groups=[dict(name=group, reason='not selected by trusted planner')
                                        for group in known if group not in groups])
-    return groups, planner
+    return groups, planner_ref
+
+
+def plan_from_baseline(root, base, snapshot, args, directory, result):
+    """Run baseline-pinned policy and return public group names and planner path.
+
+    The baseline establishes policy integrity; the selection is report evidence.
+    """
+    planner_mode = os.environ.get('OASIS7_CHECK_LOCAL_PLANNER', 'auto').strip().lower() or 'auto'
+    if planner_mode not in ('auto', 'rust', 'python-v0'):
+        raise Blocked('OASIS7_CHECK_LOCAL_PLANNER must be auto, rust, or python-v0')
+    policy = directory / 'policy'
+    policy.mkdir()
+    base_blobs = {}
+    for name in ('ci-required-scope.json', 'ci-formal-process-suites.json'):
+        base_blobs[name] = inputs.git(root, 'show', f'{base}:scripts/{name}')
+        (policy / name).write_bytes(base_blobs[name])
+    config = json.loads(base_blobs['ci-required-scope.json'])
+    known = config.get('groups')
+    if not isinstance(known, list) or any(not isinstance(group, str) for group in known):
+        raise Blocked('trusted policy has no valid group inventory')
+    profile = 'candidate-full' if args.tier == 'full' else 'pr-fast'
+    dirty = snapshot['summary']['dirty'] or snapshot['summary']['untracked'] or any(
+        item['origin'] == 'referenced' for item in snapshot['summary']['changes'])
+    local_path = None
+    dirty_env = None
+    if dirty:
+        index_tree, worktree_tree, dirty_env = inputs.private_trees(root, snapshot, directory)
+        dirty_env.pop('PYTHONPATH', None)
+        local = dict(schema_version=1, source_sha=snapshot['summary']['source_sha'],
+                     index_tree=index_tree, worktree_tree=worktree_tree,
+                     changes=snapshot['summary']['changes'])
+        local_path = directory / 'local-inputs.json'
+        local_path.write_text(json.dumps(local, ensure_ascii=True, sort_keys=True) + '\n')
+
+    if planner_mode in ('auto', 'rust'):
+        rust_authority = inputs.extract_rust_planner_authority(root, base, policy)
+        if rust_authority is None:
+            if planner_mode == 'rust':
+                raise Blocked('trusted baseline has no active oasis7-ci rust-cli-v1 planner authority')
+        elif rust_authority[0] is None:
+            if planner_mode == 'rust':
+                raise Blocked('trusted baseline oasis7-ci binary predates v1.1.0 --output-selection projection')
+        else:
+            rust_auth_dir, rust_blobs, pol_doc = rust_authority
+            rust_driver = policy / 'run-oasis7-ci-local-plan.py'
+            rust_driver.write_text(_RUST_LOCAL_PLANNER_DRIVER, encoding='utf-8')
+            rust_meta_path = directory / 'rust-planner-meta.json'
+            env = dict(dirty_env) if dirty_env is not None else inputs.environment()
+            env.pop('PYTHONPATH', None)
+            rust_argv = [
+                sys.executable, '-I', str(rust_driver),
+                str(rust_auth_dir), str(root), base,
+                snapshot['summary']['source_sha'], profile,
+                str(directory / 'plan.json'), str(rust_meta_path),
+                str(args.planner_timeout_seconds),
+                str(local_path) if local_path is not None else '',
+            ]
+            outcome = invoke(rust_argv, root, env, directory, 'rust-planner', args.planner_timeout_seconds)
+            if outcome['cancelled']:
+                raise KeyboardInterrupt
+            if not outcome['passed']:
+                if outcome['timeout']:
+                    raise Failed('trusted planner timeout')
+                raise Blocked('trusted oasis7-ci planner rejected the input; see planner log')
+            try:
+                rust_meta = json.loads(rust_meta_path.read_text(encoding='utf-8'))
+            except (OSError, ValueError) as error:
+                raise Failed('trusted oasis7-ci planner did not write valid metadata') from error
+            if rust_meta.get('status') == 'ok':
+                blobs = dict(base_blobs)
+                blobs.update({f'rust-authority/{k}': v for k, v in rust_blobs.items()})
+                result.update(
+                    policy_sha=base,
+                    policy=dict(
+                        status='used',
+                        sha=base,
+                        carrier_kind='rust-cli-v1',
+                        ci_version=rust_meta.get('ci_version') or pol_doc.get('ci_version'),
+                        files_sha256={name: inputs.sha256(data) for name, data in sorted(blobs.items())},
+                    ),
+                )
+                if dirty:
+                    result['input'].update(index_tree=index_tree, worktree_tree=worktree_tree)
+                result['planner'] = dict(
+                    outcome,
+                    engine='oasis7-ci',
+                    ci_version=rust_meta.get('ci_version'),
+                    resolution_source=rust_meta.get('resolution_source'),
+                    sha256=rust_meta.get('binary_sha256'),
+                )
+                return _finalize_baseline_plan(directory, known, result, None)
+            if planner_mode == 'rust':
+                raise Blocked('trusted baseline oasis7-ci binary predates v1.1.0 --output-selection projection')
+
+    if not inputs._git_object_exists(root, f'{base}:scripts/plan-rust-required-scope.py'):
+        raise Blocked('legacy python-v0 planner has been retired from trusted baseline')
+    blobs = dict(base_blobs)
+    blobs['plan-rust-required-scope.py'] = inputs.git(root, 'show', f'{base}:scripts/plan-rust-required-scope.py')
+    (policy / 'plan-rust-required-scope.py').write_bytes(blobs['plan-rust-required-scope.py'])
+    blobs.update(inputs.extract_authority_engine(root, base, policy))
+    result.update(policy_sha=base, policy=dict(status='used', sha=base,
+                  files_sha256={name: inputs.sha256(data) for name, data in sorted(blobs.items())}))
+    planner = policy / 'plan-rust-required-scope.py'
+    launcher = policy / 'run-ci-authority-python.py'
+    env = dict(dirty_env) if dirty_env is not None else inputs.environment()
+    env.pop('PYTHONPATH', None)
+    if launcher.is_file():
+        argv = [sys.executable, '-P', str(launcher), str(planner)]
+    else:
+        argv = [sys.executable, str(planner)]
+    argv += ['--base-ref', base,
+             '--head-ref', snapshot['summary']['source_sha'], '--policy-ref', base,
+             '--profile', profile,
+             '--config', str(policy / 'ci-required-scope.json'),
+             '--formal-config', str(policy / 'ci-formal-process-suites.json'),
+             '--output', str(directory / 'plan.json')]
+    if dirty:
+        if b'LOCAL_INPUTS_VERSION = 1' not in blobs['plan-rust-required-scope.py']:
+            raise Blocked('trusted baseline planner has no local snapshot capability; rebase after its merge')
+        argv += ['--local-inputs', str(local_path)]
+        result['input'].update(index_tree=index_tree, worktree_tree=worktree_tree)
+    outcome = invoke(argv, root, env, directory, 'planner', args.planner_timeout_seconds)
+    result['planner'] = dict(outcome, sha256=inputs.sha256(blobs['plan-rust-required-scope.py']))
+    if outcome['cancelled']:
+        raise KeyboardInterrupt
+    if not outcome['passed']:
+        if outcome['timeout']:
+            raise Failed('trusted planner timeout')
+        raise Blocked('trusted planner rejected the input; see planner log')
+    return _finalize_baseline_plan(directory, known, result, planner)
 
 
 def viewer_source_preflight(root, groups, result):

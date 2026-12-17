@@ -679,119 +679,95 @@ restore root 相等仅本地历史材料条件，开放 voting/serving/new inten
 
 <a id="storage-case-ac1"></a>
 #### AC-1/SC-1：2500 committed heights llm_bootstrap dev/launcher store≤256 MiB，record引用无dangling
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-ac2"></a>
 #### AC-2/SC-2：提交确认且清理成功后收敛到latest+rollback-safe及外部pin，sidecar≤16 MiB，orphan=0；暂态/降级保留保护数据
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-ac3"></a>
 #### AC-3/SC-4：GC后latest restart，execution root/journal_len/module_registry相同
-遵循上方共同三节执行与独立阈值材料判断。
 该比较保留为存储恢复断言；恢复后继续执行的证明另按 [J1/J2 续跑](../design.md#runtime-journal-suffix-validation) 记录适用路径，空 suffix 结果不关闭非空 suffix 义务。
 
 <a id="storage-case-ac4"></a>
 #### AC-4：GC中断/partialwrite/pin失败保当前index完整闭包；未知另保候选并隔离旧World写入
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-ac5"></a>
 #### AC-5/SC-6：每policy-retained H由nearestC<=H+canonical log重建原root
-遵循上方共同三节执行与独立阈值材料判断。
 明确证据是 committed-input 重执行；若使用 WorldJournal 事件后缀，则独立满足 [控制记录兼容](../design.md#runtime-journal-suffix-compatibility) 和 [续跑矩阵](../design.md#runtime-journal-suffix-validation)，不相互替代。
 
 <a id="storage-case-ac6"></a>
 #### AC-6/SC-5：profile/effective_budget/bytes/retained/checkpoint/replay/lastgc/error/degraded可读，无额外扫描
 
 产品层 N/A；reason: 本条规定既有status/metrics接口字段及避免额外扫描的内部观测实现合同；scope: 仅profile/effective_budget/bytes/retained/checkpoint/replay/lastgc/error/degraded可读性与采集成本；字段可读不替代恢复正确性、服务资格或release判定。仅免新增产品叶分配，不免本条专业验收。
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-ac61"></a>
 #### AC-6.1：四入口同枚举无损透传，三wrapper OASIS7_CHAIN_STORAGE_PROFILE非空注入/默认继承/bundle runtime
 
 产品层 N/A；reason: 本条规定launcher与wrapper之间的同枚举配置接线和无损透传，不产生新的产品能力或默认部署承诺；scope: 仅四入口同枚举、三wrapper非空注入/默认继承/bundle runtime；保留全部原条件，不排除恢复、服务、经济及发布外部义务。仅免新增产品叶分配，不免本条专业验收。
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-ac7"></a>
 #### AC-7/SC-3：2500 heights snapshot≤512KiB，archive区间读取+链路校验
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-ac8"></a>
 #### AC-8：required/full分别含footprint/restart/failsafe/profile/archive/retained replay及独立G1/G2/G3/交叉矩阵
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-sc7"></a>
 #### SC-7：release_default hot_head_heights≤checkpoint_interval，不重复保留额外同区间snapshot
 
 产品层 N/A；reason: hot/checkpoint密度及避免额外重复snapshot是同一存储profile内的缓存保留策略验收，不单独定义产品恢复目标；scope: 仅release_default原hot_head_heights≤checkpoint_interval与同区间不重复保留额外snapshot；R0/R1恢复正确性、exact-height restore和服务资格仍分别按既有合同证明。仅免新增产品叶分配，不免本条专业验收。
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-nfr1"></a>
 #### NFR-1：2500 heights node root≤384MiB且store≤256MiB
 
 产品层 N/A；reason: 本条是在固定样本与profile下的工程磁盘预算，不新增面向玩家或网络的容量承诺；scope: 仅2500 heights下node root≤384MiB且store≤256MiB原条件；不排除材料完整性、恢复/服务和发布外部义务。仅免新增产品叶分配，不免本条专业验收。
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-nfr2"></a>
 #### NFR-2：2500 heights localSSD sweep p95≤500ms
 
 产品层 N/A；reason: 本条是固定本地SSD与样本条件下的sweep性能预算，不另设产品服务时限；scope: 仅2500 heights/localSSD/sweep p95≤500ms原条件；GC引用完整性、恢复/服务与发布仍独立验证。仅免新增产品叶分配，不免本条专业验收。
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-nfr3"></a>
 #### NFR-3：default latest restart p95≤5s
 
 产品层 N/A；reason: 本条是默认profile latest restart的工程性能预算，不替代同世界恢复结果或产品服务许可；scope: 仅default latest restart p95≤5s原条件；恢复正确性、非空事件后缀续跑、重新serving及发布保持外部义务。仅免新增产品叶分配，不免本条专业验收。
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-nfr4"></a>
 #### NFR-4：优化不能降低replay/recovery确定性，相关回归100%
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-nfr5"></a>
 #### NFR-5：所有policy retained heights replay成功100%且原root相等
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-nfr6"></a>
 #### NFR-6：metrics采集发布频率不高于每1s一次，额外CPU≤5% local单节点
 
 产品层 N/A；reason: 本条限定内部metrics采集发布频率与本地单节点额外CPU成本，不定义产品实时性或服务SLA；scope: 仅每1s最多一次与额外CPU≤5%原条件；状态可信性、恢复/服务及发布仍独立成立。仅免新增产品叶分配，不免本条专业验收。
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-nfr7"></a>
 #### NFR-7：soak显式更高占用、metrics增长/可配上限
 
 产品层 N/A；reason: 本条规定显式soak工程profile的资源可观测性与可配上限，不改变默认策略或新增无限容量保证；scope: 仅soak显式更高占用、metrics增长与可配上限原条件；不是泄漏豁免，不排除恢复、服务和发布外部义务。仅免新增产品叶分配，不免本条专业验收。
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-compression"></a>
 #### 原payload content_hash不变，compressed header后更小才压缩，读回rawbytes
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-cold-range"></a>
 #### continuous latest hot range/shared coldanchor scan seek同边界，pack len/offset/hash与canonical/legacy别名回填
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-legacy-height"></a>
 #### v3新写/V1V2兼容，stale/noncontiguous heightfailclosed；legacy仅latest-safe无aggressiveGC
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-save-failure"></a>
 #### save满盘/新generation中断按G1区分三态，保护材料不恢复旧写权，维护失败不撤销提交；pin/latestmissing停止，replay mismatch阻aggressiveGC
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-single-writer"></a>
 #### 仅runtime指定根删除，显式pin/无mtime猜测，第二writer检测阻止、metrics不新增payload
 
 产品层 N/A；reason: 本条规定runtime本地存储与metrics的工程安全机制，不独立定义网络提交权、产品数据访问权或新服务权限；scope: 仅授权runtime根、显式pin而非mtime猜测、第二writer拒绝与无敏感payload导出；原root DWE/DCS、G1–G3、恢复/服务闸门及全部删除/保护条件仍适用。仅免独立产品叶分配，不免本条专业验收。
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-version-dependency"></a>
 #### retained原manifest/artifact/moduleanchor唯一解析，missing/hashconflict停止unsafe sweep/不称matched
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-service-boundary"></a>
 #### localroot/restart仅历史条件，append/finality/version/head与redundantarchive仍外部
-遵循上方共同三节执行与独立阈值材料判断。
 
 ### 2.1 需求承接与分配表
 

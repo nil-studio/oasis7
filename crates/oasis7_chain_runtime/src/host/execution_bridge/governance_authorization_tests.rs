@@ -532,7 +532,11 @@ fn governance_authorization_real_node_driver_ingress_rejects_before_queueing() {
         })
         .unwrap()
     };
-    for case in 0..3 {
+    for (case, expected_reason) in [
+        (0, "invalid governance signature"),
+        (1, "governance world or qualified parent mismatch"),
+        (2, "governance world or qualified parent mismatch"),
+    ] {
         let mut proof = valid.clone();
         match case {
             0 => proof
@@ -548,10 +552,14 @@ fn governance_authorization_real_node_driver_ingress_rejects_before_queueing() {
                 resign(&mut proof, &command);
             }
         }
+        let err = node
+            .submit_consensus_action_payload(1, payload(command.clone(), Some(proof)))
+            .expect_err("tampered governance proof must be rejected at ingress");
+        let rendered = format!("{err:?}");
         assert!(
-            node.submit_consensus_action_payload(1, payload(command.clone(), Some(proof)))
-                .is_err(),
-            "case {case}"
+            rendered.contains("governance authorization preflight rejected")
+                && rendered.contains(expected_reason),
+            "case {case} unexpected error: {rendered}"
         );
     }
     // Reusing the same action ID and nonce proves rejected requests did not

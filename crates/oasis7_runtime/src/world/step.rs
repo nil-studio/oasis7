@@ -639,6 +639,8 @@ impl World {
                     continue;
                 }
                 let mut action_envelope = envelope.clone();
+                let mut from_module_resolution =
+                    matches!(envelope.action, Action::ScheduleRecipeWithModule { .. });
                 let mut post_action_result_event: Option<WorldEvent> = None;
                 let module_resolution =
                     match self.resolve_module_backed_economy_action(&envelope, sandbox) {
@@ -707,6 +709,7 @@ impl World {
                         },
                         Some(CausedBy::Action(envelope.id)),
                     )?;
+                    from_module_resolution = false;
                     action_envelope = ActionEnvelope {
                         governance_authorization: None,
                         committed_recipe_origin: None,
@@ -780,7 +783,10 @@ impl World {
                                         self.factory_production_followup_context(&envelope);
                                     let event_body = match movement_outcome {
                                         Some(outcome) => outcome,
-                                        None => self.action_to_event(&action_envelope)?,
+                                        None => self.action_to_event_with_module_provenance(
+                                            &action_envelope,
+                                            from_module_resolution,
+                                        )?,
                                     };
                                     self.preflight_domain_event(&event_body)?;
                                     self.append_action_accepted_event(&envelope)?;

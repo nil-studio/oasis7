@@ -1,6 +1,8 @@
 use super::*;
+use crate::viewer::runtime_live::chain_link::PreparedChainLinkedRuntimeUpdate;
 use crate::viewer::runtime_live::periodic_connection_diagnostic::{ConnectionTrace, TraceSink};
 use crate::viewer::runtime_live::periodic_service_io::SessionPoll;
+use crate::viewer::runtime_live::world_service_link::prepare_world_service_update;
 use crate::world_service::{
     authority, client::WorldServiceClientConfig, projection::WorldServiceProjection,
 };
@@ -106,8 +108,6 @@ impl LiveFixture {
         let base_request = fixture_view_request(identity.clone());
         let base_response =
             fixture_view_response(projection.clone(), base_commit, server.world.state().time);
-        server.verified_world_view = Some(verified_fixture_assertion(base_response, &base_request));
-
         let service_private_key = hex::encode([9; 32]);
         let (entered_tx, entered_rx) = mpsc::channel();
         let gate = hold_first_view.then(|| {
@@ -187,7 +187,7 @@ impl LiveFixture {
 
         let (service_public_key, _) = test_signer(9);
         let (_, read_private_key_hex) = test_signer(7);
-        server.config.world_service = Some(WorldServiceClientConfig {
+        let service_config = WorldServiceClientConfig {
             formal_read_trust: None,
             endpoint: http.base_url().into(),
             trusted_service_public_key: service_public_key,
@@ -196,7 +196,32 @@ impl LiveFixture {
             read_private_key_hex: read_private_key_hex.clone(),
             timeout: TEST_SOCKET_TIMEOUT,
             max_response_bytes: 1024 * 1024,
-        });
+        };
+        let verified_view = super::super::world_view_source::tests::authenticated_fixture_view(
+            base_response,
+            &base_request,
+            &service_config,
+            crate::world_service::verified_view::ReadEvidencePolicy::Ordinary,
+        );
+        server.config.world_id = service_config.expected_world.world_id.clone();
+        server.config.world_service = Some(service_config);
+        // Seed the already-primed connection with the same published mirror
+        // and reader-bound projection a completed service read installs.
+        let prepared = PreparedChainLinkedRuntimeUpdate {
+            committed_height: verified_view.version().commit.position,
+            world: oasis7_runtime_host::world::new_with_state(
+                verified_view.projection().state.clone(),
+            ),
+            verified_view,
+            service_events: Vec::new(),
+            intent_results: Vec::new(),
+        };
+        assert!(
+            server
+                .apply_chain_linked_runtime_update(prepared, &mut RuntimeLiveSession::new())
+                .expect("publish verified fixture view")
+                .advanced
+        );
         Self {
             shared: Arc::new(Mutex::new(server)),
             sink: TraceSink::for_test(),
@@ -352,14 +377,18 @@ impl StreamClient {
             },
         );
         send_runtime_live_request(&mut self.writer, &ViewerRequest::RequestSnapshot);
-        assert!(matches!(
-            self.read_response(),
-            ViewerResponse::Snapshot { .. }
-        ));
-        assert!(matches!(
-            self.read_response(),
-            ViewerResponse::AuthoritativeRecoveryAck { .. }
-        ));
+        let ViewerResponse::Snapshot { snapshot } = self.read_response() else {
+            panic!("expected initial snapshot");
+        };
+        let response = self.read_response();
+        let ViewerResponse::AuthoritativeRecoveryAck { ack } = response else {
+            panic!("expected initial verified recovery ack, received {response:?}");
+        };
+        assert_eq!(ack.status, AuthoritativeRecoveryStatus::CatchUpReady);
+        assert_eq!(ack.snapshot_hash, "trace-fixture-state-1");
+        assert_eq!(ack.snapshot_height, 1);
+        assert_eq!(ack.log_cursor, 0);
+        assert_eq!(ack.acknowledged_at_tick, snapshot.time);
     }
 
     fn read_response(&mut self) -> ViewerResponse {
@@ -668,6 +697,26 @@ fn disabled_trace_keeps_real_snapshot_delivery_and_eof_without_diagnostic_record
     assert_eq!(fixture.sink.attempted(), 0);
 }
 
+#[cfg(feature = "test_tier_full")]
+pub(super) fn verified_service_view(
+    server: &ViewerRuntimeLiveServer,
+) -> crate::world_service::verified_view::VerifiedWorldView {
+    let config = server.config.world_service.as_ref().unwrap();
+    let mut projection = oasis7_world_service::projection::from_world(&server.world, None).unwrap();
+    projection.runtime_binding = None;
+    let response = fixture_view_response(
+        projection,
+        fixture_commit(&config.expected_world, 1),
+        server.world.state().time,
+    );
+    super::super::world_view_source::tests::authenticated_fixture_view(
+        response,
+        &fixture_view_request(config.expected_world.clone()),
+        config,
+        crate::world_service::verified_view::ReadEvidencePolicy::Ordinary,
+    )
+}
+
 fn verified_fixture_assertion(
     response: oasis7_client_api::world_service::ReadWorldViewResponse<
         oasis7_world_projection::WorldServiceProjection,
@@ -726,11 +775,14 @@ fn periodic_snapshot_reaches_every_primed_session_after_another_connection_advan
             oasis7_world_service::projection::from_world(&server.world, None).unwrap();
         projection.runtime_binding = None;
         let time = server.world.state().time;
-        server.verified_world_view = Some(verified_fixture_assertion(
+        let view = super::super::world_view_source::tests::authenticated_fixture_view(
             fixture_view_response(projection, fixture_commit(&identity, 3), time),
             &fixture_view_request(identity),
-        ));
+            server.config.world_service.as_ref().unwrap(),
+            crate::world_service::verified_view::ReadEvidencePolicy::Ordinary,
+        );
         server.last_chain_committed_height = 3;
+        server.install_published_recovery_view(view);
         time
     };
     // The shared verified view already advanced through another connection.
@@ -824,6 +876,30 @@ fn periodic_snapshot_reaches_every_primed_session_after_another_connection_advan
     }
 }
 
+fn install_feed_fixture_view(
+    server: &mut ViewerRuntimeLiveServer,
+    session: &mut RuntimeLiveSession,
+    output: &mut Vec<u8>,
+) {
+    let prepared = prepare_world_service_update(
+        server
+            .config
+            .world_service
+            .clone()
+            .expect("fixture World Service"),
+        server.verified_world_view.clone(),
+        server.pending_world_service_gameplay.clone(),
+        server.world_service_query_state.clone(),
+    )
+    .expect("prepare verified fixture view");
+    let dispatch = server
+        .apply_chain_linked_runtime_update(prepared, session)
+        .expect("install verified fixture view");
+    for response in dispatch.responses {
+        send_response(output, &response).expect("encode fixture response");
+    }
+}
+
 #[test]
 fn world_service_prepare_install_request_feed_uses_verified_public_history() {
     let event = crate::runtime::WorldEvent {
@@ -843,9 +919,7 @@ fn world_service_prepare_install_request_feed_uses_verified_public_history() {
     server.config.world_id = PRIVATE_WORLD_SENTINEL.into();
     let mut session = RuntimeLiveSession::new();
     let mut output = Vec::new();
-    server
-        .sync_chain_linked_runtime(&mut session, &mut output)
-        .unwrap();
+    install_feed_fixture_view(&mut server, &mut session, &mut output);
     assert!(
         server.world.journal().events.is_empty(),
         "mapping journal stays disposable"
@@ -896,9 +970,7 @@ fn installed_public_feed_and_live_events_hide_canary_for_anonymous_and_cross_own
         session.current_player_id = player.map(str::to_owned);
         session.subscribed.insert(ViewerStream::Events);
         let mut output = Vec::new();
-        server
-            .sync_chain_linked_runtime(&mut session, &mut output)
-            .unwrap();
+        install_feed_fixture_view(&mut server, &mut session, &mut output);
         assert!(
             !String::from_utf8(output.clone())
                 .unwrap()

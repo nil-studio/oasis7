@@ -261,7 +261,7 @@ def validate_candidate_graph(workflow, config):
                 raise ValueError('other support must remain independent of custody builds')
             continue
         if group == 'formal_process':
-            if ('always()' not in job or 'ci-formal-plan.py" --selected' not in job
+            if ('always()' not in job or ('ci-formal-plan.py" --selected' not in job and 'execute-lane formal-plan' not in job)
                     or "needs.select.outputs.run_formal_process == 'true'" not in job):
                 raise ValueError('formal aggregation must execute when selected or failed and validate results')
             continue
@@ -417,7 +417,7 @@ class WorkflowCorePart3(unittest.TestCase):
         )
         for name, job in maintenance_jobs:
             with self.subTest(job=name):
-                self.assertIn('image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:f5ac91b073678556ba8353a72caeb57c428c38464a7865d741a47d2aa00579a7', job)
+                self.assertIn('image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:c8c28e8ec6218efea5b0d4bc268c95392e2486f9246d78bb6e240f2656589700', job)
                 self.assertIn('options: --user 1001:1001 --init', job)
                 self.assertIn('packages: read', job)
                 self.assertIn('sys.version_info[:2] == (3, 12)', job)

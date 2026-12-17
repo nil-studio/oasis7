@@ -444,6 +444,20 @@ pub fn for_each_action_seed_fixture(f: impl FnMut(oasis7_agent_api::world_action
     <oasis7_agent_api::world_action::Action as Fixture>::each(f);
 }
 
+// The specialized, native and WorldService roots all retain the signed original.
+decode_struct!(
+    crate::world_service::task_cleanup_v2::TaskCleanupSubmitV2,
+    roundtrip_task_cleanup_submit_v2 {
+        api_revision: ("api_revision", u32, required),
+        expected_world: ("expected_world", crate::world_service::WorldIdentity, required),
+        original: (
+            "original",
+            crate::world_service::SignedReadRequest<oasis7_agent_api::game::GameTaskRevokeAndCloseV2>,
+            required
+        ),
+    }
+);
+
 mod generated;
 mod legacy_correlation_seed;
 

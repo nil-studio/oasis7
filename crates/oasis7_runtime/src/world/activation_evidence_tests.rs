@@ -698,6 +698,25 @@ fn plan_reference_requires_canonical_decimal_length_in_signed_json() {
 }
 
 #[test]
+fn signed_plan_reference_rejects_malformed_digest_before_body_comparison() {
+    use serde_json::json;
+    for strip in [true, false] {
+        fixture(strip).check().unwrap();
+        for (digest, expected) in [
+            (json!(null), "plan reference digest"),
+            (json!("a".repeat(63)), "noncanonical digest"),
+            (json!("a".repeat(65)), "noncanonical digest"),
+            (json!(format!("{}g", "a".repeat(63))), "invalid digest"),
+        ] {
+            let f = fixture::signed_fixture(strip, |_, entry| {
+                entry.as_mut().unwrap()["digest"] = digest;
+            });
+            assert!(matches!(f.check(), Err(Invalid(reason)) if reason == expected));
+        }
+    }
+}
+
+#[test]
 fn plan_reference_checks_signed_length_and_canonical_digest() {
     use serde_json::json;
     let wrong_length = fixture::signed_fixture(true, |body, entry| {

@@ -47,7 +47,7 @@ impl NodeRuntimeExecutionDriver {
         let snapshot_value = self
             .simulator_mirror
             .snapshot_with_chain_resource_context(resource_context);
-        let journal_value = self.simulator_mirror.journal_snapshot();
+        let journal_value = self.simulator_mirror.journal().archive();
         let snapshot_bytes = super::super::to_cbor(snapshot_value)?;
         let journal_bytes = super::super::to_cbor(journal_value)?;
 
@@ -104,7 +104,15 @@ fn submit_to_mirror(mirror: &mut WorldKernel, action: SimulatorAction, submitter
 
 #[test]
 fn simulator_mirror_receives_original_registration_storage() {
+    fn assert_archive_bytes(mirror: &WorldKernel) {
+        assert_eq!(
+            super::super::to_cbor(mirror.journal().archive()).unwrap(),
+            super::super::to_cbor(mirror.journal_snapshot()).unwrap()
+        );
+    }
+
     let mut mirror = WorldKernel::new();
+    assert_archive_bytes(&mirror);
     let name = String::from("original location");
     let original = name.as_ptr();
     submit_to_mirror(
@@ -120,6 +128,7 @@ fn simulator_mirror_receives_original_registration_storage() {
     let mut reference = mirror.clone();
     let event = reference.step().expect("registration event");
     assert_eq!(mirror.step_and_check_rejection(), Some(false));
+    assert_archive_bytes(&mirror);
     assert_eq!(mirror.step_and_check_rejection(), None);
     assert_eq!(mirror.time(), reference.time());
     assert_eq!(mirror.journal(), reference.journal());
@@ -144,5 +153,6 @@ fn simulator_mirror_receives_original_registration_storage() {
         WorldEventKind::ActionRejected { .. }
     ));
     assert_eq!(mirror.step_and_check_rejection(), Some(true));
+    assert_archive_bytes(&mirror);
     assert_eq!(mirror.state(), reference.state());
 }

@@ -22,8 +22,7 @@ use oasis7_consensus::node_consensus_signature::{
 };
 use oasis7_consensus::node_pos::{
     NodePosDecision, NodePosError, NodePosPendingProposal, NodePosStatusAdapter,
-    advance_pending_attestations as core_advance_pending_attestations,
-    insert_attestation as core_insert_attestation, propose_next_head as core_propose_next_head,
+    build_next_proposal as core_build_next_proposal, insert_attestation as core_insert_attestation,
 };
 use oasis7_distfs::{
     FeedbackAnnounce, FeedbackAnnounceBridge, FeedbackStore, LocalCasStore, blake3_hex,
@@ -92,6 +91,8 @@ mod node_engine_transfer_filter;
 mod node_runtime_batch_retention;
 mod node_runtime_committed_batches;
 mod node_runtime_core;
+#[cfg(not(target_arch = "wasm32"))]
+pub use node_runtime_core::{SignedAgentRefusal, verify_signed_agent_fields_v1};
 mod node_runtime_lifecycle;
 mod node_runtime_local_bootstrap;
 mod node_runtime_replicated_input;

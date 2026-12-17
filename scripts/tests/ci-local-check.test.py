@@ -1734,5 +1734,246 @@ class WorkflowAdvisoryTests(GitFixture):
         self.assertTrue(any('HEAD is on main' in item for item in detached['reminders']))
 
 
+class Oasis7CiNativeLocalPlannerTests(GitFixture):
+    _PACKAGED_V110_BUNDLE_DIR = None
+    _PACKAGED_V110_CACHE_DIR = None
+
+    @classmethod
+    def _ensure_v110_bundle(cls):
+        if cls._PACKAGED_V110_BUNDLE_DIR is not None:
+            return cls._PACKAGED_V110_BUNDLE_DIR, cls._PACKAGED_V110_CACHE_DIR
+        bundle_tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(bundle_tmp.cleanup)
+        bundle_dir = Path(bundle_tmp.name) / 'bundle'
+        cache_dir = Path(bundle_tmp.name) / 'bin-cache'
+        gov_dir = HERE / 'governance'
+        sys.path.insert(0, str(gov_dir))
+        try:
+            from ci_launcher.oasis7_ci_launcher import (
+                package_frozen_rust_bundle,
+                resolve_or_bootstrap_binary,
+            )
+        finally:
+            sys.path.pop(0)
+        import re, tomllib
+        repo_root = HERE.parent
+        tool_ver = str(
+            tomllib.loads((repo_root / 'tools' / 'oasis7-ci' / 'Cargo.toml').read_text(encoding='utf-8'))['package']['version']
+        )
+        staged_src = Path(bundle_tmp.name) / 'clean-src'
+        staged_src.mkdir()
+        for fn in ('Cargo.toml', 'Cargo.lock'):
+            (staged_src / fn).write_text((repo_root / 'tools' / 'oasis7-ci' / fn).read_text(encoding='utf-8'), encoding='utf-8')
+        shutil.copytree(repo_root / 'tools' / 'oasis7-ci' / 'src', staged_src / 'src')
+        package_frozen_rust_bundle(
+            staged_src,
+            bundle_dir,
+            ci_version=tool_ver,
+            measure_host_binary=True,
+            overwrite=True,
+        )
+        resolve_or_bootstrap_binary(
+            bundle_dir,
+            cache_root=cache_dir,
+            max_bootstrap_seconds=60.0,
+        )
+        cls._PACKAGED_V110_BUNDLE_DIR = bundle_dir
+        cls._PACKAGED_V110_CACHE_DIR = cache_dir
+        return bundle_dir, cache_dir
+
+    def _install_rust_v110_policy(self, *, poison_legacy=True):
+        bundle_dir, cache_dir = self._ensure_v110_bundle()
+        repo_root = HERE.parent
+        for name in ('ci-required-scope.json', 'ci-formal-process-suites.json', 'cargo-dev-architecture.json'):
+            self.write('scripts/' + name, (HERE / name).read_text(encoding='utf-8'))
+        import re, tomllib
+        tool_ver = str(
+            tomllib.loads((repo_root / 'tools' / 'oasis7-ci' / 'Cargo.toml').read_text(encoding='utf-8'))['package']['version']
+        )
+        raw_pol = (repo_root / 'ci/policy.toml').read_text(encoding='utf-8')
+        self.write('ci/policy.toml', re.sub(r'^ci_version\s*=\s*"[^"]+"', f'ci_version = "{tool_ver}"', raw_pol, count=1, flags=re.M))
+        for bf in sorted(bundle_dir.rglob('*')):
+            if bf.is_file():
+                rel = bf.relative_to(bundle_dir).as_posix()
+                self.write('third_party/oasis7-ci/' + rel, bf.read_text(encoding='utf-8'))
+        for sub in ('ci_admission', 'ci_launcher', 'ci_replay', 'ci_baseline'):
+            src_sub = HERE / 'governance' / sub
+            for gf in sorted(src_sub.rglob('*')):
+                if gf.is_file() and '__pycache__' not in gf.parts and not gf.name.endswith('.pyc'):
+                    if gf.name.startswith('test_'):
+                        continue
+                    rel = gf.relative_to(HERE).as_posix()
+                    self.write('scripts/' + rel, gf.read_text(encoding='utf-8'))
+        if poison_legacy:
+            self.write('scripts/plan-rust-required-scope.py', 'raise RuntimeError("legacy python-v0 planner must not run")\n')
+        else:
+            self.write(
+                'scripts/plan-rust-required-scope.py',
+                'import json, pathlib, sys\nLOCAL_INPUTS_VERSION = 1\n'
+                'plan = {"groups": ["baseline"], "reasons": ["legacy-python-v0-fallback"], "scope": "targeted"}\n'
+                'pathlib.Path(sys.argv[sys.argv.index("--output") + 1]).write_text(json.dumps(plan))\n',
+            )
+        self.base = self.commit()
+        self.git('update-ref', 'refs/remotes/origin/main', self.base)
+        return cache_dir
+
+    def test_builtin_rust_scanner_resolves_referenced_inputs_without_python_planner(self):
+        self.write(
+            'crates/sample/src/lib.rs',
+            'mod hidden;\n#[path="other.rs"] mod other;\n'
+            'const DATA: &str = include_str!("../../../ignored.txt");\n',
+        )
+        self.write('crates/sample/src/hidden.rs', 'pub fn hidden() {}\n')
+        self.write('crates/sample/src/other.rs', 'pub fn other() {}\n')
+        self.write('ignored.txt', 'input\n')
+        snapshot = inputs.capture(self.root, self.base)
+        self.assertEqual(
+            inputs.referenced_inputs(self.root, snapshot, None),
+            {'ignored.txt', 'crates/sample/src/hidden.rs'},
+        )
+
+    def test_oasis7_ci_v110_plans_clean_and_dirty_worktrees_and_honors_fallback_switch(self):
+        cache_dir = self._install_rust_v110_policy(poison_legacy=True)
+        run_env = dict(os.environ, OASIS7_CI_CACHE_ROOT=str(cache_dir), OASIS7_CI_PREBUILT_DIR=str(cache_dir / 'no-prebuilt'))
+
+        # 1. Dirty docs-only worktree (staged + unstaged + untracked) via oasis7-ci v1.1.0
+        self.write('README.md', '# staged\n')
+        self.git('add', 'README.md')
+        self.write('README.md', '# unstaged\n')
+        self.write('doc/new-guide.md', '# guide\n')
+        dirty_res = subprocess.run(
+            [sys.executable, str(HERE / 'check-local.py'), '--profile', 'affected',
+             '--dry-run', '--format', 'json', '--output-dir', str(self.reports)],
+            cwd=self.root, env=run_env, capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(dirty_res.returncode, 0, dirty_res.stderr)
+        dirty_report = json.loads(dirty_res.stdout)
+        self.assertEqual(dirty_report['status'], 'planned')
+        self.assertEqual(dirty_report['policy']['carrier_kind'], 'rust-cli-v1')
+        self.assertEqual(dirty_report['planner']['engine'], 'oasis7-ci')
+        import re, tomllib
+        expected_tool_ver = str(
+            tomllib.loads((HERE.parent / 'tools' / 'oasis7-ci' / 'Cargo.toml').read_text(encoding='utf-8'))['package']['version']
+        )
+        self.assertEqual(dirty_report['planner']['ci_version'], expected_tool_ver)
+        self.assertEqual(dirty_report['plan']['groups'], ['baseline', 'site_quality'])
+        self.assertIn('local_inputs', dirty_report['plan'])
+        self.assertNotEqual(
+            dirty_report['plan']['local_inputs']['index_tree'],
+            dirty_report['plan']['local_inputs']['worktree_tree'],
+        )
+
+        # 1b. Dirty unstaged Rust #[test] attribute edit sets test_policy_changed=True while keeping real source_sha
+        (self.root / 'doc/new-guide.md').unlink(missing_ok=True)
+        self.git('reset', '-q', 'HEAD', '--', 'README.md')
+        self.git('checkout', '--', 'README.md')
+        self.write(
+            'crates/sample/src/lib.rs',
+            'pub fn value() -> usize { 1 }\n#[cfg(test)]\nmod tests { #[test] fn added_dirty_test() {} }\n',
+        )
+        dirty_pol_res = subprocess.run(
+            [sys.executable, str(HERE / 'check-local.py'), '--profile', 'affected',
+             '--dry-run', '--format', 'json', '--output-dir', str(self.reports)],
+            cwd=self.root, env=dict(run_env, OASIS7_CHECK_LOCAL_PLANNER='rust'),
+            capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(dirty_pol_res.returncode, 0, dirty_pol_res.stderr)
+        dirty_pol_report = json.loads(dirty_pol_res.stdout)
+        self.assertTrue(dirty_pol_report['plan']['test_policy_changed'])
+        self.assertEqual(dirty_pol_report['plan']['source_sha'], self.base)
+        self.git('checkout', '--', 'crates/sample/src/lib.rs')
+
+        # 2. Clean committed Rust crate edit + ignored referenced Rust module closure (zero python-v0 execution)
+        (self.root / 'doc/new-guide.md').unlink(missing_ok=True)
+        self.git('reset', '-q', 'HEAD', '--', 'README.md')
+        self.git('checkout', '--', 'README.md')
+        self.write('crates/sample/src/lib.rs', 'mod hidden;\npub fn value() -> usize { 42 }\n')
+        self.commit()
+        self.write('crates/sample/src/hidden.rs', 'pub fn hidden_helper() {}\n')
+        rust_res = subprocess.run(
+            [sys.executable, str(HERE / 'check-local.py'), '--profile', 'affected',
+             '--dry-run', '--format', 'json', '--output-dir', str(self.reports)],
+            cwd=self.root, env=dict(run_env, OASIS7_CHECK_LOCAL_PLANNER='rust'),
+            capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(rust_res.returncode, 0, rust_res.stderr)
+        rust_report = json.loads(rust_res.stdout)
+        self.assertEqual(rust_report['status'], 'planned')
+        self.assertEqual(rust_report['planner']['engine'], 'oasis7-ci')
+        self.assertEqual(rust_report['plan']['groups'], ['baseline', 'oasis7_required', 'rust_baseline'])
+        self.assertIn('crates/sample/src/hidden.rs', rust_report['input']['referenced_paths'])
+
+        # 3. Invalid OASIS7_CHECK_LOCAL_PLANNER blocks without echoing untrusted value
+        secret_bad = 'invalid-secret-token-9803'
+        bad_res = subprocess.run(
+            [sys.executable, str(HERE / 'check-local.py'), '--profile', 'affected',
+             '--dry-run', '--format', 'json', '--output-dir', str(self.reports)],
+            cwd=self.root, env=dict(run_env, OASIS7_CHECK_LOCAL_PLANNER=secret_bad),
+            capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(bad_res.returncode, 2, bad_res.stderr)
+        self.assertEqual(json.loads(bad_res.stdout)['status'], 'blocked')
+        self.assertNotIn(secret_bad, bad_res.stdout + bad_res.stderr)
+
+        # 4. Explicit OASIS7_CHECK_LOCAL_PLANNER=python-v0 uses legacy fallback
+        (self.root / 'crates/sample/src/hidden.rs').unlink()
+        self._install_rust_v110_policy(poison_legacy=False)
+        fallback_res = subprocess.run(
+            [sys.executable, str(HERE / 'check-local.py'), '--profile', 'affected',
+             '--dry-run', '--format', 'json', '--output-dir', str(self.reports)],
+            cwd=self.root, env=dict(run_env, OASIS7_CHECK_LOCAL_PLANNER='python-v0'),
+            capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(fallback_res.returncode, 0, fallback_res.stderr)
+        fallback_report = json.loads(fallback_res.stdout)
+        self.assertEqual(fallback_report['selection_reasons'], ['legacy-python-v0-fallback'])
+
+        # 5. Pre-v1.1.0 (v1.0.0) baseline falls back to python-v0 under auto even with PATH=/usr/bin:/bin (no rustc/cargo)
+        repo_root = HERE.parent
+        v100_pol = re.sub(
+            r'^ci_version\s*=\s*"[^"]+"',
+            'ci_version = "1.0.0"',
+            (repo_root / 'ci/policy.toml').read_text(encoding='utf-8'),
+            count=1,
+            flags=re.M,
+        )
+        self.write('ci/policy.toml', v100_pol)
+        self.write(
+            'third_party/oasis7-ci/RELEASE_MANIFEST.json',
+            json.dumps(
+                {
+                    'schema_version': 1,
+                    'ci_version': '1.0.0',
+                    'source_tree_sha256': '1' * 64,
+                    'linux_x86_64_bin_sha256': '2' * 64,
+                },
+                indent=2,
+            )
+            + '\n',
+        )
+        self.base = self.commit()
+        self.git('update-ref', 'refs/remotes/origin/main', self.base)
+        self.write('doc/no-rust-host.md', '# docs only on stripped host\n')
+        stripped_env = {'PATH': '/usr/bin:/bin', 'HOME': str(self.reports)}
+        v100_auto = subprocess.run(
+            [sys.executable, str(HERE / 'check-local.py'), '--profile', 'affected',
+             '--dry-run', '--format', 'json', '--output-dir', str(self.reports)],
+            cwd=self.root, env=stripped_env, capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(v100_auto.returncode, 0, v100_auto.stdout + v100_auto.stderr)
+        v100_report = json.loads(v100_auto.stdout)
+        self.assertEqual(v100_report['status'], 'planned')
+        self.assertEqual(v100_report['selection_reasons'], ['legacy-python-v0-fallback'])
+
+        v100_rust = subprocess.run(
+            [sys.executable, str(HERE / 'check-local.py'), '--profile', 'affected',
+             '--dry-run', '--format', 'json', '--output-dir', str(self.reports)],
+            cwd=self.root, env=dict(stripped_env, OASIS7_CHECK_LOCAL_PLANNER='rust'),
+            capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(v100_rust.returncode, 2, v100_rust.stderr)
+        self.assertIn('predates v1.1.0', json.loads(v100_rust.stdout)['reason'])
+
+
 if __name__ == '__main__':
     unittest.main()

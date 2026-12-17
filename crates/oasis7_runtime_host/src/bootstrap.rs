@@ -4,6 +4,9 @@ use super::gameplay_actions::{
     formal_release_default_seed_model,
 };
 use crate::simulator_archive::kernel_host::WorldKernel;
+pub use oasis7_agent_api::world_action::{
+    STARTER_CAUSAL_HANDOFF_PROFILE_ID, StarterBootstrapLedgerMode, StarterCausalLedgerSeedPlanV1,
+};
 pub use oasis7_client_api::bootstrap::FORMAL_RELEASE_DEFAULT_WORLD_ID;
 use oasis7_runtime::{
     Action as RuntimeAction, AgentLocationAuthorityV1, FactoryConstructionPowerMode,
@@ -17,8 +20,19 @@ use oasis7_simulator::{
 use std::collections::HashSet;
 use std::path::Path;
 pub const FORMAL_RELEASE_DEFAULT_BOOTSTRAP_AGENT_ID: &str = "starter-agent-0";
+
 pub fn bootstrap_runtime_world_with_chunk_runtime(
     scenario: WorldScenario,
+) -> Result<(RuntimeWorld, WorldConfig, ChunkRuntimeConfig), String> {
+    bootstrap_runtime_world_with_chunk_runtime_and_ledger_mode(
+        scenario,
+        StarterBootstrapLedgerMode::LegacyPreseeded,
+    )
+}
+
+pub fn bootstrap_runtime_world_with_chunk_runtime_and_ledger_mode(
+    scenario: WorldScenario,
+    ledger_mode: StarterBootstrapLedgerMode,
 ) -> Result<(RuntimeWorld, WorldConfig, ChunkRuntimeConfig), String> {
     let config = WorldConfig::default();
     let init = WorldInitConfig::from_scenario(scenario, &config);
@@ -30,8 +44,12 @@ pub fn bootstrap_runtime_world_with_chunk_runtime(
         asteroid_fragment_seed_offset: init.asteroid_fragment.seed_offset,
         min_fragment_spacing_cm: init.asteroid_fragment.min_fragment_spacing_cm,
     };
-    let (world, config) =
-        bootstrap_runtime_world_from_model(config, &model, "runtime live bootstrap")?;
+    let (world, config) = bootstrap_runtime_world_from_model_with_ledger_mode(
+        config,
+        &model,
+        "runtime live bootstrap",
+        ledger_mode,
+    )?;
     Ok((world, config, chunk_runtime))
 }
 
@@ -39,6 +57,20 @@ pub fn bootstrap_runtime_world_from_model(
     config: WorldConfig,
     model: &WorldModel,
     label: &str,
+) -> Result<(RuntimeWorld, WorldConfig), String> {
+    bootstrap_runtime_world_from_model_with_ledger_mode(
+        config,
+        model,
+        label,
+        StarterBootstrapLedgerMode::LegacyPreseeded,
+    )
+}
+
+pub fn bootstrap_runtime_world_from_model_with_ledger_mode(
+    config: WorldConfig,
+    model: &WorldModel,
+    label: &str,
+    ledger_mode: StarterBootstrapLedgerMode,
 ) -> Result<(RuntimeWorld, WorldConfig), String> {
     let mut world = crate::world::new_production_hardened_with_initial_module_visuals(
         &model.module_visual_entities,
@@ -140,7 +172,12 @@ pub fn bootstrap_runtime_world_from_model(
             (agent_id.clone(), location_id)
         })
         .collect::<Vec<_>>();
-    install_starter_factory_authorities(&mut world, authority_agents.as_slice(), label)?;
+    install_starter_factory_authorities_with_ledger_mode(
+        &mut world,
+        authority_agents.as_slice(),
+        label,
+        ledger_mode,
+    )?;
     world
         .step()
         .map_err(|err| format!("{label} resource seed consensus step failed: {err:?}"))?;
@@ -149,6 +186,14 @@ pub fn bootstrap_runtime_world_from_model(
 }
 
 pub fn bootstrap_formal_release_runtime_world() -> Result<(RuntimeWorld, WorldConfig), String> {
+    bootstrap_formal_release_runtime_world_with_ledger_mode(
+        StarterBootstrapLedgerMode::LegacyPreseeded,
+    )
+}
+
+pub fn bootstrap_formal_release_runtime_world_with_ledger_mode(
+    ledger_mode: StarterBootstrapLedgerMode,
+) -> Result<(RuntimeWorld, WorldConfig), String> {
     let (config, seed_model) = formal_release_default_seed_model()?;
     let starter_agent = seed_model
         .agents
@@ -216,13 +261,14 @@ pub fn bootstrap_formal_release_runtime_world() -> Result<(RuntimeWorld, WorldCo
                 FORMAL_RELEASE_DEFAULT_BOOTSTRAP_AGENT_ID
             )
         })?;
-    install_starter_factory_authorities(
+    install_starter_factory_authorities_with_ledger_mode(
         &mut world,
         &[(
             FORMAL_RELEASE_DEFAULT_BOOTSTRAP_AGENT_ID.to_string(),
             starter_agent.location_id.clone(),
         )],
         "formal release bootstrap",
+        ledger_mode,
     )?;
     world.step().map_err(|err| {
         format!("formal release bootstrap resource consensus step failed: {err:?}")
@@ -230,11 +276,13 @@ pub fn bootstrap_formal_release_runtime_world() -> Result<(RuntimeWorld, WorldCo
     Ok((world, config))
 }
 
-fn install_starter_factory_authorities(
+fn install_starter_factory_authorities_with_ledger_mode(
     world: &mut RuntimeWorld,
     agents: &[(String, String)],
     label: &str,
+    ledger_mode: StarterBootstrapLedgerMode,
 ) -> Result<(), String> {
+    let seed_plan = ledger_mode.resolve_seed_plan()?;
     let Some((owner_agent_id, starter_location_id)) = agents.first() else {
         return Ok(());
     };
@@ -331,14 +379,14 @@ fn install_starter_factory_authorities(
     }
     let owner_ledger = MaterialLedgerId::agent(owner_agent_id);
     for (material, amount) in [
-        // BuildFactory consumes from the owner ledger, and no executable
-        // material-transfer action currently connects the smelter site ledger
-        // back to that builder ledger. Keep both starter construction beats
-        // attainable by seeding the exact authoritative obligations here.
+        // LegacyPreseeded keeps full upfront iron_ingot balances (10 on builder,
+        // 8 on site-assembler) so historical production_only fixtures pass unchanged.
+        // Opt-in CausalColocatedDelta withholds 3..=6 iron_ingot so first Smelter
+        // output on site-smelter must be bridged via HandoffMode::DirectColocated.
         ("structural_frame", 20),
         ("heat_coil", 4),
         ("refractory_brick", 6),
-        ("iron_ingot", 10),
+        ("iron_ingot", seed_plan.builder_iron_ingot_seed),
         ("copper_wire", 8),
     ] {
         world
@@ -351,14 +399,13 @@ fn install_starter_factory_authorities(
             .set_ledger_material_balance(smelter_ledger.clone(), material, amount)
             .map_err(|err| format!("{label} seed starter recipe material failed: {err:?}"))?;
     }
-    // The first canonical assembler recipe consumes two iron ingots per batch
-    // and the gameplay action schedules four batches. Keep its inputs on the
-    // assembler's authoritative site ledger; recipe admission no longer
-    // falls back to the world ledger and the Viewer exposes no transfer
-    // action that could bridge this bootstrap gap.
     let assembler_ledger = MaterialLedgerId::site("site-assembler");
     world
-        .set_ledger_material_balance(assembler_ledger, "iron_ingot", 8)
+        .set_ledger_material_balance(
+            assembler_ledger,
+            "iron_ingot",
+            seed_plan.assembler_site_iron_ingot_seed,
+        )
         .map_err(|err| format!("{label} seed starter assembler recipe material failed: {err:?}"))?;
     Ok(())
 }
@@ -376,6 +423,24 @@ pub fn formal_release_default_seed_location_for_pos(pos: GeoPos) -> Option<Locat
 #[cfg(test)]
 mod owner_tests {
     use super::*;
+    use crate::gameplay_actions::{
+        ACTION_BUILD_ASSEMBLER_MK1, ACTION_BUILD_SMELTER_MK1, ACTION_SCHEDULE_ASSEMBLER_GEAR,
+        ACTION_SCHEDULE_SMELTER_IRON_INGOT, build_runtime_action_from_gameplay_request,
+    };
+    use oasis7_proto::viewer::GameplayActionRequest;
+    use oasis7_runtime::HandoffMode;
+
+    fn starter_gameplay_action(action_id: &str) -> RuntimeAction {
+        build_runtime_action_from_gameplay_request(&GameplayActionRequest {
+            action_id: action_id.to_string(),
+            target_agent_id: FORMAL_RELEASE_DEFAULT_BOOTSTRAP_AGENT_ID.to_string(),
+            actor_agent_id: None,
+            player_id: "causal-bootstrap-test".to_string(),
+            public_key: None,
+            auth: None,
+        })
+        .expect("build starter runtime action")
+    }
 
     #[test]
     fn native_formal_release_bootstrap_installs_original_agent_and_resources() {
@@ -400,6 +465,17 @@ mod owner_tests {
                 .expect("native registered agent resource authority")
                 >= STARTER_INDUSTRIAL_ELECTRICITY
         );
+        assert_eq!(
+            world.ledger_material_balance(
+                &MaterialLedgerId::agent(FORMAL_RELEASE_DEFAULT_BOOTSTRAP_AGENT_ID),
+                "iron_ingot"
+            ),
+            10
+        );
+        assert_eq!(
+            world.ledger_material_balance(&MaterialLedgerId::site("site-assembler"), "iron_ingot"),
+            8
+        );
     }
 
     #[test]
@@ -412,6 +488,160 @@ mod owner_tests {
         let location = formal_release_default_seed_location_for_pos(original.pos)
             .expect("native seed location readback");
         assert_eq!(location.id, original.location_id);
+    }
+
+    #[test]
+    fn starter_causal_ledger_mode_bridges_smelted_iron_via_colocated_handoff_under_full_transits() {
+        let (mut world, _) = bootstrap_formal_release_runtime_world_with_ledger_mode(
+            StarterBootstrapLedgerMode::causal_default(),
+        )
+        .expect("causal delta formal-release bootstrap");
+        let builder_ledger = MaterialLedgerId::agent(FORMAL_RELEASE_DEFAULT_BOOTSTRAP_AGENT_ID);
+        let smelter_ledger = MaterialLedgerId::site("site-smelter");
+        let assembler_ledger = MaterialLedgerId::site("site-assembler");
+
+        assert_eq!(
+            world.ledger_material_balance(&builder_ledger, "iron_ingot"),
+            6
+        );
+        assert_eq!(
+            world.ledger_material_balance(&assembler_ledger, "iron_ingot"),
+            4
+        );
+
+        // Premature Assembler build before smelting must fail causally (6 < 10 iron_ingot).
+        world.submit_action(starter_gameplay_action(ACTION_BUILD_ASSEMBLER_MK1));
+        world.step().expect("reject premature assembler build");
+        assert!(!world.has_factory(FACTORY_ASSEMBLER_MK1));
+        assert!(world.state().pending_factory_builds.is_empty());
+
+        // Build Smelter MK1 and complete first iron_ingot run into site-smelter.
+        world.submit_action(starter_gameplay_action(ACTION_BUILD_SMELTER_MK1));
+        world.step().expect("admit smelter build");
+        world.step().expect("complete smelter build");
+        assert!(world.has_factory(FACTORY_SMELTER_MK1));
+
+        world.submit_action(starter_gameplay_action(ACTION_SCHEDULE_SMELTER_IRON_INGOT));
+        world.step().expect("admit smelter iron_ingot run");
+        let completed_before = world.state().industry_progress.completed_recipe_jobs;
+        for _ in 0..12 {
+            world.step().expect("advance smelter iron_ingot run");
+            if world.state().industry_progress.completed_recipe_jobs > completed_before {
+                break;
+            }
+        }
+        assert!(world.ledger_material_balance(&smelter_ledger, "iron_ingot") >= 8);
+
+        // Saturate global 2/2 pending transit slots with unrelated long-haul jobs.
+        let remote_a = MaterialLedgerId::site("remote-outpost-a");
+        let remote_b = MaterialLedgerId::site("remote-outpost-b");
+        for target in [&remote_a, &remote_b] {
+            world.submit_action(RuntimeAction::TransferMaterial {
+                requester_agent_id: FORMAL_RELEASE_DEFAULT_BOOTSTRAP_AGENT_ID.to_string(),
+                from_ledger: MaterialLedgerId::world(),
+                to_ledger: target.clone(),
+                kind: "hardware_part".to_string(),
+                amount: 2,
+                distance_km: 5_000,
+                priority: None,
+                route_id: None,
+                route_ids: Vec::new(),
+                auto_reroute: false,
+            });
+        }
+        world.step().expect("saturate 2/2 pending transits");
+        assert_eq!(world.pending_material_transits_len(), 2);
+
+        // Co-located handoff quote and atomic execution remain feasible at 0 loss / 0 ETA.
+        let builder_quote = world
+            .logistics_transfer_quote(
+                FORMAL_RELEASE_DEFAULT_BOOTSTRAP_AGENT_ID,
+                &smelter_ledger,
+                &builder_ledger,
+                "iron_ingot",
+                4,
+                0,
+                None,
+            )
+            .expect("quote smelter -> builder colocated handoff");
+        assert!(builder_quote.submission_feasible);
+        assert_eq!(builder_quote.handoff_mode(), HandoffMode::DirectColocated);
+        assert_eq!(builder_quote.expected_loss_amount, 0);
+        assert_eq!(builder_quote.ticks_until_arrival, 0);
+        assert_eq!(
+            builder_quote.recommendation,
+            "submit_direct_colocated_handoff"
+        );
+
+        let handoff_to_builder = world.submit_action(RuntimeAction::TransferMaterial {
+            requester_agent_id: FORMAL_RELEASE_DEFAULT_BOOTSTRAP_AGENT_ID.to_string(),
+            from_ledger: smelter_ledger.clone(),
+            to_ledger: builder_ledger.clone(),
+            kind: "iron_ingot".to_string(),
+            amount: 4,
+            distance_km: 0,
+            priority: None,
+            route_id: None,
+            route_ids: Vec::new(),
+            auto_reroute: false,
+        });
+        let handoff_to_assembler = world.submit_action(RuntimeAction::TransferMaterial {
+            requester_agent_id: FORMAL_RELEASE_DEFAULT_BOOTSTRAP_AGENT_ID.to_string(),
+            from_ledger: smelter_ledger.clone(),
+            to_ledger: assembler_ledger.clone(),
+            kind: "iron_ingot".to_string(),
+            amount: 4,
+            distance_km: 0,
+            priority: None,
+            route_id: None,
+            route_ids: Vec::new(),
+            auto_reroute: false,
+        });
+        world
+            .step()
+            .expect("settle colocated handoffs while 2/2 transits remain full");
+        assert_eq!(world.pending_material_transits_len(), 2);
+        assert_eq!(
+            world.ledger_material_balance(&builder_ledger, "iron_ingot"),
+            10
+        );
+        assert_eq!(
+            world.ledger_material_balance(&assembler_ledger, "iron_ingot"),
+            8
+        );
+        assert_eq!(
+            world
+                .state()
+                .colocated_transfer_receipt(handoff_to_builder)
+                .expect("builder colocated receipt")
+                .handoff_mode,
+            HandoffMode::DirectColocated
+        );
+        assert_eq!(
+            world
+                .state()
+                .colocated_transfer_receipt(handoff_to_assembler)
+                .expect("assembler colocated receipt")
+                .target_site_id
+                .as_deref(),
+            Some("site-assembler")
+        );
+
+        // Assembler MK1 construction and 4-batch gear schedule now succeed causally.
+        world.submit_action(starter_gameplay_action(ACTION_BUILD_ASSEMBLER_MK1));
+        world.step().expect("admit assembler build after handoff");
+        world
+            .step()
+            .expect("complete assembler build after handoff");
+        assert!(world.has_factory(FACTORY_ASSEMBLER_MK1));
+
+        world.submit_action(starter_gameplay_action(ACTION_SCHEDULE_ASSEMBLER_GEAR));
+        world.step().expect("admit 4-batch gear assembly");
+        assert_eq!(
+            world.ledger_material_balance(&assembler_ledger, "iron_ingot"),
+            0,
+            "4 gear batches consume all 8 causally bridged iron_ingot units"
+        );
     }
 }
 
@@ -432,6 +662,16 @@ pub fn bootstrap_generated_sidecar_runtime_world(
 pub fn bootstrap_generated_sidecar_runtime_world_with_chunk_runtime(
     generated_world_dir: &Path,
 ) -> Result<(RuntimeWorld, WorldConfig, WorldModel, ChunkRuntimeConfig), String> {
+    bootstrap_generated_sidecar_runtime_world_with_chunk_runtime_and_ledger_mode(
+        generated_world_dir,
+        StarterBootstrapLedgerMode::LegacyPreseeded,
+    )
+}
+
+pub fn bootstrap_generated_sidecar_runtime_world_with_chunk_runtime_and_ledger_mode(
+    generated_world_dir: &Path,
+    ledger_mode: StarterBootstrapLedgerMode,
+) -> Result<(RuntimeWorld, WorldConfig, WorldModel, ChunkRuntimeConfig), String> {
     let sidecar_dir = generated_world_dir.join("generated-scenario-world");
     let provenance_path = generated_world_dir.join("world-generation-provenance.json");
     if !provenance_path.is_file() {
@@ -450,8 +690,12 @@ pub fn bootstrap_generated_sidecar_runtime_world_with_chunk_runtime(
     let chunk_runtime = snapshot.chunk_runtime.clone();
     let config = snapshot.config;
     let model = snapshot.model;
-    let (world, config) =
-        bootstrap_runtime_world_from_model(config, &model, "runtime live generated sidecar")?;
+    let (world, config) = bootstrap_runtime_world_from_model_with_ledger_mode(
+        config,
+        &model,
+        "runtime live generated sidecar",
+        ledger_mode,
+    )?;
     Ok((world, config, model, chunk_runtime))
 }
 

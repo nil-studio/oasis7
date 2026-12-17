@@ -105,81 +105,62 @@ fn empty_action_root() -> String {
 }
 
 #[test]
-fn next_local_record_position_rejects_sequence_overflow_for_existing_writer() {
-    let dir = temp_dir("existing-writer-sequence-overflow");
-    let config = NodeReplicationConfig::new(&dir).expect("config");
-    let mut runtime = ReplicationRuntime::new(&config, "node-a").expect("runtime");
-    runtime.guard = SingleWriterReplicationGuard {
-        writer_id: Some("node-a".to_string()),
-        writer_epoch: 7,
-        last_sequence: u64::MAX,
-    };
-    runtime.writer_state = LocalWriterState {
-        writer_epoch: 7,
-        last_sequence: u64::MAX,
-        last_replicated_height: 0,
-    };
-
-    let err = runtime
-        .next_local_record_position("node-a")
-        .expect_err("sequence overflow should fail");
-    assert!(
-        matches!(err, NodeError::Replication { reason } if reason.contains("sequence overflow"))
-    );
-
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn next_local_record_position_rejects_writer_epoch_overflow_on_writer_switch() {
-    let dir = temp_dir("writer-switch-epoch-overflow");
-    let config = NodeReplicationConfig::new(&dir).expect("config");
-    let mut runtime = ReplicationRuntime::new(&config, "node-a").expect("runtime");
-    runtime.guard = SingleWriterReplicationGuard {
-        writer_id: Some("node-b".to_string()),
-        writer_epoch: u64::MAX,
-        last_sequence: 8,
-    };
-    runtime.writer_state = LocalWriterState {
-        writer_epoch: u64::MAX,
-        last_sequence: 12,
-        last_replicated_height: 0,
-    };
-
-    let err = runtime
-        .next_local_record_position("node-a")
-        .expect_err("writer epoch overflow should fail");
-    assert!(
-        matches!(err, NodeError::Replication { reason } if reason.contains("writer_epoch overflow"))
-    );
-
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn next_local_record_position_rejects_sequence_overflow_without_guard_writer() {
-    let dir = temp_dir("no-guard-sequence-overflow");
-    let config = NodeReplicationConfig::new(&dir).expect("config");
-    let mut runtime = ReplicationRuntime::new(&config, "node-a").expect("runtime");
-    runtime.guard = SingleWriterReplicationGuard {
-        writer_id: None,
-        writer_epoch: DEFAULT_WRITER_EPOCH,
-        last_sequence: 0,
-    };
-    runtime.writer_state = LocalWriterState {
-        writer_epoch: 19,
-        last_sequence: u64::MAX,
-        last_replicated_height: 0,
-    };
-
-    let err = runtime
-        .next_local_record_position("node-a")
-        .expect_err("sequence overflow should fail");
-    assert!(
-        matches!(err, NodeError::Replication { reason } if reason.contains("sequence overflow"))
-    );
-
-    let _ = std::fs::remove_dir_all(&dir);
+fn next_local_record_position_rejects_sequence_and_writer_epoch_overflows() {
+    for (label, guard, writer_state, expected) in [
+        (
+            "existing-writer-sequence-overflow",
+            SingleWriterReplicationGuard {
+                writer_id: Some("node-a".to_string()),
+                writer_epoch: 7,
+                last_sequence: u64::MAX,
+            },
+            LocalWriterState {
+                writer_epoch: 7,
+                last_sequence: u64::MAX,
+                last_replicated_height: 0,
+            },
+            "sequence overflow",
+        ),
+        (
+            "writer-switch-epoch-overflow",
+            SingleWriterReplicationGuard {
+                writer_id: Some("node-b".to_string()),
+                writer_epoch: u64::MAX,
+                last_sequence: 8,
+            },
+            LocalWriterState {
+                writer_epoch: u64::MAX,
+                last_sequence: 12,
+                last_replicated_height: 0,
+            },
+            "writer_epoch overflow",
+        ),
+        (
+            "no-guard-sequence-overflow",
+            SingleWriterReplicationGuard {
+                writer_id: None,
+                writer_epoch: DEFAULT_WRITER_EPOCH,
+                last_sequence: 0,
+            },
+            LocalWriterState {
+                writer_epoch: 19,
+                last_sequence: u64::MAX,
+                last_replicated_height: 0,
+            },
+            "sequence overflow",
+        ),
+    ] {
+        let dir = temp_dir(label);
+        let config = NodeReplicationConfig::new(&dir).expect("config");
+        let mut runtime = ReplicationRuntime::new(&config, "node-a").expect("runtime");
+        runtime.guard = guard;
+        runtime.writer_state = writer_state;
+        let err = runtime
+            .next_local_record_position("node-a")
+            .expect_err("overflow should fail");
+        assert!(matches!(err, NodeError::Replication { reason } if reason.contains(expected)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 #[test]
@@ -976,93 +957,62 @@ fn load_latest_commit_message_reads_hot_latest_before_corrupt_cold_index() {
 }
 
 #[test]
-fn load_commit_message_by_height_rejects_invalid_pack_segment_id() {
-    let dir = temp_dir("commit-cold-pack-invalid-segment-id");
-    let world_id = "world-commit-cold-pack-invalid-segment-id";
-    let config = NodeReplicationConfig::new(&dir).expect("config");
-    let runtime = ReplicationRuntime::new(&config, "node-a").expect("runtime");
-
-    let cold_index_path = dir
-        .join(storage_cold_index_dir_name(COMMIT_MESSAGE_DIR))
-        .join(STORAGE_COLD_INDEX_MANIFEST_FILE);
-    std::fs::create_dir_all(cold_index_path.parent().expect("cold index parent"))
-        .expect("create cold index dir");
-    std::fs::write(
-        &cold_index_path,
-        serde_json::to_vec(&serde_json::json!({
-            "schema_version": 1,
-            "namespace": COMMIT_MESSAGE_DIR,
-            "key_kind": "height",
-            "value_kind": STORAGE_COLD_INDEX_VALUE_KIND_COMMIT_PACK_REF,
-            "by_height": {
-                "1": {
-                    "segment_id": "../escape",
-                    "offset": 0,
-                    "len": 16,
-                    "content_hash": "deadbeef"
+fn load_commit_message_by_height_rejects_invalid_or_out_of_bounds_cold_pack_entry() {
+    for (label, segment_id, pack_bytes, len, expected) in [
+        (
+            "commit-cold-pack-invalid-segment-id",
+            "../escape",
+            None,
+            16,
+            "invalid commit message pack segment id",
+        ),
+        (
+            "commit-cold-pack-out-of-bounds",
+            "00000000000000000001-00000000000000000256",
+            Some(8usize),
+            32,
+            "pack entry out of bounds",
+        ),
+    ] {
+        let dir = temp_dir(label);
+        let world_id = format!("world-{label}");
+        let config = NodeReplicationConfig::new(&dir).expect("config");
+        let runtime = ReplicationRuntime::new(&config, "node-a").expect("runtime");
+        let cold_dir = dir.join(storage_cold_index_dir_name(COMMIT_MESSAGE_DIR));
+        std::fs::create_dir_all(cold_dir.join("segments")).expect("create cold index dirs");
+        if let Some(pack_len) = pack_bytes {
+            std::fs::write(
+                cold_dir.join("segments").join(format!("{segment_id}.pack")),
+                vec![0u8; pack_len],
+            )
+            .expect("write short pack file");
+        }
+        std::fs::write(
+            cold_dir.join(STORAGE_COLD_INDEX_MANIFEST_FILE),
+            serde_json::to_vec(&serde_json::json!({
+                "schema_version": 1,
+                "namespace": COMMIT_MESSAGE_DIR,
+                "key_kind": "height",
+                "value_kind": STORAGE_COLD_INDEX_VALUE_KIND_COMMIT_PACK_REF,
+                "by_height": {
+                    "1": {
+                        "segment_id": segment_id,
+                        "offset": 0,
+                        "len": len,
+                        "content_hash": "deadbeef"
+                    }
                 }
-            }
-        }))
-        .expect("serialize invalid cold index"),
-    )
-    .expect("write invalid cold index");
+            }))
+            .expect("serialize cold index"),
+        )
+        .expect("write cold index");
 
-    let err = runtime
-        .load_commit_message_by_height(world_id, 1)
-        .expect_err("invalid segment id should fail");
-    assert!(
-        matches!(err, NodeError::Replication { reason } if reason.contains("invalid commit message pack segment id"))
-    );
-
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn load_commit_message_by_height_rejects_out_of_bounds_pack_entry() {
-    let dir = temp_dir("commit-cold-pack-out-of-bounds");
-    let world_id = "world-commit-cold-pack-out-of-bounds";
-    let config = NodeReplicationConfig::new(&dir).expect("config");
-    let runtime = ReplicationRuntime::new(&config, "node-a").expect("runtime");
-
-    let segment_id = "00000000000000000001-00000000000000000256";
-    let segment_dir = dir
-        .join(storage_cold_index_dir_name(COMMIT_MESSAGE_DIR))
-        .join("segments");
-    std::fs::create_dir_all(&segment_dir).expect("create segments dir");
-    std::fs::write(segment_dir.join(format!("{segment_id}.pack")), [0u8; 8])
-        .expect("write short pack file");
-
-    let cold_index_path = dir
-        .join(storage_cold_index_dir_name(COMMIT_MESSAGE_DIR))
-        .join(STORAGE_COLD_INDEX_MANIFEST_FILE);
-    std::fs::write(
-        &cold_index_path,
-        serde_json::to_vec(&serde_json::json!({
-            "schema_version": 1,
-            "namespace": COMMIT_MESSAGE_DIR,
-            "key_kind": "height",
-            "value_kind": STORAGE_COLD_INDEX_VALUE_KIND_COMMIT_PACK_REF,
-            "by_height": {
-                "1": {
-                    "segment_id": segment_id,
-                    "offset": 0,
-                    "len": 32,
-                    "content_hash": "deadbeef"
-                }
-            }
-        }))
-        .expect("serialize out-of-bounds cold index"),
-    )
-    .expect("write out-of-bounds cold index");
-
-    let err = runtime
-        .load_commit_message_by_height(world_id, 1)
-        .expect_err("out-of-bounds pack entry should fail");
-    assert!(
-        matches!(err, NodeError::Replication { reason } if reason.contains("pack entry out of bounds"))
-    );
-
-    let _ = std::fs::remove_dir_all(&dir);
+        let err = runtime
+            .load_commit_message_by_height(&world_id, 1)
+            .expect_err("malformed cold pack entry should fail");
+        assert!(matches!(err, NodeError::Replication { reason } if reason.contains(expected)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 #[test]

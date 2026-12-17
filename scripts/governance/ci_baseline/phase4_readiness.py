@@ -61,7 +61,6 @@ _SURFACE_4_FROZEN_ENTRYPOINTS = frozenset(
     {
         "scripts/plan-rust-required-scope.py",
         "scripts/ci-required-scope.json",
-        "scripts/cargo-dev-architecture.py",
         "scripts/cargo-dev-architecture.json",
         "scripts/ci-workspace-cache.py",
         "scripts/ci-test-artifacts.py",

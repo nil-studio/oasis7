@@ -227,13 +227,14 @@ pub(super) fn verify_child<R: ValueNodeReader, C: FnMut() -> bool>(
         .memory
         .reserve(16 << 10, records.values.class)?;
     let mut closure = Closure::new();
-    let source = tree::Source {
+    let source = crate::incremental_record_tree::OwnedSource {
         source: records.values.source,
         memory: records.values.memory,
         class: records.values.class,
         io: RefCell::new(&mut *records.values.io),
         cancelled: RefCell::new(&mut *records.cancelled),
         error: RefCell::new(None),
+        labels: genesis::LABELS,
     };
     let remaining = &mut work.cells_remaining;
     let result = StateScanContext {

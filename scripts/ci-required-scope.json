@@ -162,7 +162,7 @@
     "viewer-snapshot-tests": "oasis7_legacy_viewer_host"
   },
   "artifact_build_contracts": {
-    "viewer_binary": {"package": "oasis7_chain_runtime", "bin": "oasis7_viewer_live"},
+    "viewer_binary": {"package": "oasis7_chain_runtime", "bin": "oasis7_local_server"},
     "runtime_binary": {"package": "oasis7_chain_runtime", "bin": "oasis7_chain_runtime"},
     "endpoint_binary": {"package": "oasis7_distfs", "bin": "oasis7_durability_endpoint"},
     "distfs_lib_package": "oasis7_distfs",
@@ -196,7 +196,6 @@
       {"package": "oasis7_cas", "target_kind": "test", "target_name": "verified_scope_platform_contract", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 5},
       {"package": "oasis7_chain_runtime", "target_kind": "bin", "target_name": "oasis7_chain_runtime", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 7},
       {"package": "oasis7_chain_runtime", "target_kind": "bin", "target_name": "oasis7_local_server", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 60},
-      {"package": "oasis7_chain_runtime", "target_kind": "bin", "target_name": "oasis7_viewer_live", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 84},
       {"package": "oasis7_chain_runtime", "target_kind": "lib", "target_name": "oasis7_chain_runtime", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 339785},
       {"package": "oasis7_chain_runtime", "target_kind": "test", "target_name": "host_api", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 2833},
       {"package": "oasis7_chain_runtime", "target_kind": "test", "target_name": "incremental_cognition_history_original", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 24000},
@@ -2933,7 +2932,7 @@
     {
       "match": [
         "scripts/cargo-dev-architecture*",
-        "scripts/tests/cargo-dev-architecture*.test.py"
+        "scripts/governance/ci_architecture/**"
       ],
       "groups": ["rust_baseline", "cargo_tooling_contracts"],
       "reason": "cargo_architecture_boundaries"
@@ -3318,7 +3317,7 @@
         "scripts/check-standalone-tool-lockfiles*",
         "scripts/tests/check-standalone-tool-lockfiles.test.sh",
         "scripts/check-launcher-p2p-dependency*",
-        "scripts/tests/cargo-dev-architecture*.test.py",
+        "scripts/governance/ci_architecture/test_ci_architecture.py",
         "scripts/tests/cargo-dev-lib*.test.sh",
         "scripts/tests/cargo-dev-sccache*.test.sh",
         "scripts/tests/cargo-dev-worktree-isolation*.test.sh",

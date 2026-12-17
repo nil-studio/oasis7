@@ -1,6 +1,8 @@
 //! Test-only RPC ownership. An assertion failure must not detach a server from
 //! the storage/provider lifetime that it is still using.
 use super::*;
+#[cfg(unix)]
+use crate::controlled_authority::formal::business_pack::sync_probe;
 use crate::controlled_authority::formal::endpoint::store::paid_minimum_read_count;
 use std::{collections::VecDeque, fmt::Debug, net::TcpListener, time::Instant};
 pub(super) const RPC_TIMEOUT: Duration = Duration::from_secs(3);
@@ -86,15 +88,24 @@ impl OwnedRpcServer {
                     let started = Instant::now();
                     captured.record("server serve_one begin".into());
                     let before = paid_minimum_read_count();
+                    #[cfg(unix)]
+                    sync_probe::begin();
                     let result = server.serve_one(&listener);
+                    let elapsed_us = started.elapsed().as_micros();
+                    #[cfg(unix)]
+                    if let Some(s) = sync_probe::finish().filter(|s| s.completed > 0) {
+                        captured.record(format!(
+                            "legacy sync_all completed={} adjacent_same_file={} total_us={} longest_us={}",
+                            s.completed, s.adjacent_same_file, s.total.as_micros(), s.longest.as_micros()
+                        ));
+                    }
                     let mut reads = captured.minimum_reads.lock().unwrap();
                     if reads.len() < DIAGNOSTIC_LIMIT {
                         reads.push(paid_minimum_read_count() - before);
                     }
                     drop(reads);
                     captured.record(format!(
-                        "server serve_one elapsed_us={} result={result:?}",
-                        started.elapsed().as_micros()
+                        "server serve_one elapsed_us={elapsed_us} result={result:?}"
                     ));
                     if server_stop.load(Ordering::Acquire) {
                         break;

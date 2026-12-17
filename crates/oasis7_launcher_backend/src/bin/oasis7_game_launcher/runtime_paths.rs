@@ -2,22 +2,6 @@ use super::*;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-pub(super) fn resolve_oasis7_viewer_live_binary() -> Result<PathBuf, String> {
-    resolve_binary_from_env_or_path(
-        OASIS7_VIEWER_LIVE_BIN_ENV,
-        "oasis7_viewer_live",
-        "failed to locate `oasis7_viewer_live` binary; build it first or set",
-    )
-}
-
-pub(super) fn resolve_oasis7_chain_runtime_binary() -> Result<PathBuf, String> {
-    resolve_binary_from_env_or_path(
-        OASIS7_CHAIN_RUNTIME_BIN_ENV,
-        "oasis7_chain_runtime",
-        "failed to locate `oasis7_chain_runtime` binary; build it first or set",
-    )
-}
-
 pub(super) fn resolve_viewer_static_dir(raw: &str) -> Result<PathBuf, String> {
     let env_override = resolve_non_empty_env_override(GAME_STATIC_DIR_ENV);
     resolve_viewer_static_dir_with_override(

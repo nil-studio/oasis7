@@ -1,6 +1,5 @@
 use super::*;
 
-#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn hosted_outcome_sync_checkpoint_failure_retries_original_before_exposing_decision() {
     let agent = "agent-sync-outcome";
@@ -70,7 +69,6 @@ fn hosted_outcome_sync_checkpoint_failure_retries_original_before_exposing_decis
     std::fs::remove_dir_all(root).unwrap();
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub(in super::super) fn queued_wait_cognition(
     world: &mut RuntimeWorld,
     agent_id: &str,
@@ -78,7 +76,6 @@ pub(in super::super) fn queued_wait_cognition(
     queued_wait_cognition_with_identity(world, agent_id, "turn-queued", "request-queued")
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn queued_wait_cognition_with_identity(
     world: &mut RuntimeWorld,
     agent_id: &str,
@@ -127,7 +124,6 @@ fn queued_wait_cognition_with_identity(
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn assert_queued_provider_decision_survives_restore(decision: AgentDecision) {
     let decision_kind = match &decision {
         AgentDecision::Act(_) => "action",
@@ -238,7 +234,6 @@ fn assert_queued_provider_decision_survives_restore(decision: AgentDecision) {
     let _ = std::fs::remove_file(path);
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn provider_lineage_restore_delivers_queued_action_once_without_readmission() {
     assert_queued_provider_decision_survives_restore(AgentDecision::Act(
@@ -249,31 +244,26 @@ fn provider_lineage_restore_delivers_queued_action_once_without_readmission() {
     ));
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn provider_lineage_restore_delivers_queued_wait_once_without_readmission() {
     assert_queued_provider_decision_survives_restore(AgentDecision::Wait);
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn hosted_raw_completion_error_preserves_both_actual_actor_originals_without_readmission() {
     assert_hosted_raw_completion_escrow(false, false);
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn hosted_raw_completion_checkpoint_failure_preserves_actual_batch_and_reopen() {
     assert_hosted_raw_completion_escrow(true, false);
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn hosted_known_provider_failure_retains_original_and_uses_canonical_reconciliation() {
     assert_hosted_raw_completion_escrow(false, true);
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn assert_hosted_raw_completion_escrow(fail_checkpoint: bool, known_failure: bool) {
     use std::sync::{
         Arc,
@@ -635,10 +625,14 @@ fn assert_raw_schema_compatibility(raw: &serde_json::Value) {
             .unwrap()
             .remove("provider_raw_outcomes");
         assert!(old_accepts(&legacy));
-        assert!(
-            decode(&legacy).is_ok(),
-            "legacy empty escrow remains readable"
-        );
+        if version == 2 {
+            decode(&legacy).expect("schema V2 without raw escrow remains readable");
+        } else {
+            assert_eq!(
+                decode(&legacy).unwrap_err(),
+                "unsupported provider lineage checkpoint schema 1"
+            );
+        }
     }
     for malformed in [
         serde_json::Value::Null,
@@ -670,7 +664,6 @@ fn assert_raw_schema_compatibility(raw: &serde_json::Value) {
     assert!(decode(&unknown).is_err());
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn wait_raw_fixture(
     id: u64,
     cognition: &crate::viewer::runtime_live::control_plane::llm_sidecar::RuntimeProviderActionContext,
@@ -696,7 +689,6 @@ pub(super) fn wait_raw_fixture(
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn wait_raw_escrow_retirement_preserves_other_originals_and_rolls_back_exactly() {
     let mut world =
@@ -758,7 +750,6 @@ fn wait_raw_escrow_retirement_preserves_other_originals_and_rolls_back_exactly()
     );
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn terminal_raw_escrow_retirement_requires_exact_identity_and_preserves_other_agents() {
     let mut world =
@@ -913,7 +904,6 @@ pub(super) fn assert_committed_raw_release(
     assert!(restarted.provider_raw_outcomes.is_empty());
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn service_wait_disposition_checkpoint_failure_restores_raw_owner_and_original_lease() {
     let agent = "raw-service-wait";

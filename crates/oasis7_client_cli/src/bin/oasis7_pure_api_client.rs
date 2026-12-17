@@ -24,6 +24,9 @@ mod canonical_chat;
 
 #[path = "oasis7_pure_api_client/support.rs"]
 mod oasis7_pure_api_client_support;
+#[path = "oasis7_pure_api_client/prompt_write.rs"]
+mod prompt_write;
+use prompt_write::{PromptWriteOptions, require_write_receipt};
 #[cfg(test)]
 #[path = "oasis7_pure_api_client/tests.rs"]
 mod tests;
@@ -33,7 +36,8 @@ use self::oasis7_pure_api_client_support::derive_public_key_hex;
 use self::oasis7_pure_api_client_support::{
     build_signed_agent_chat_request, build_signed_gameplay_action_request,
     build_signed_prompt_apply_request, build_signed_prompt_rollback_request,
-    build_signed_session_register_request, command_output, is_terminal_error, keygen_output,
+    build_signed_session_register_request, build_signed_transfer_material_quote_request,
+    command_output, enrich_transfer_material_quote_response, is_terminal_error, keygen_output,
     latest_snapshot, maybe_request_snapshot, next_u64_id, parse_bool_flag, parse_u64_flag,
     parse_usize_flag, print_json, required_flag, subscribe_for_control, terminal_agent_chat,
     terminal_control_ack, terminal_gameplay_action, terminal_hello, terminal_prompt_control,
@@ -56,6 +60,10 @@ fn run() -> Result<(), String> {
             args.remaining().join(" ")
         ));
     }
+    execute(config)
+}
+
+fn execute(config: CliConfig) -> Result<(), String> {
     let addr = config.addr.clone();
     let client = config.client.clone();
     let timeout = config.timeout();
@@ -238,6 +246,21 @@ fn run() -> Result<(), String> {
             print_json(&command_output(&conn.hello_ack, &responses))?;
             Ok(())
         }
+        Command::QuoteTransferMaterial {
+            request,
+            private_key_hex,
+        } => {
+            let request =
+                build_signed_transfer_material_quote_request(request, private_key_hex.as_str())?;
+            let mut conn = ViewerConnection::connect(addr.as_str(), client.as_str(), timeout)?;
+            let wire = json!({ "type": "quote_transfer_material", "request": request });
+            oasis7_pure_api_client_support::send_raw_json_line(&mut conn, &wire)?;
+            let raw = oasis7_pure_api_client_support::read_raw_json_line(&mut conn, timeout)?;
+            print_json(&enrich_transfer_material_quote_response(
+                &conn.hello_ack,
+                raw,
+            )?)
+        }
         Command::PromptApply {
             agent_id,
             player_id,
@@ -245,13 +268,31 @@ fn run() -> Result<(), String> {
             public_key_hex,
             expected_version,
             updated_by,
+            write,
             system_prompt_override,
             short_term_goal_override,
             long_term_goal_override,
             preview,
             with_snapshot,
         } => {
-            let mut conn = ViewerConnection::connect(addr.as_str(), client.as_str(), timeout)?;
+            let mut conn =
+                ViewerConnection::connect_with_prompt(&addr, &client, timeout, !preview)?;
+            let identity = if preview {
+                None
+            } else {
+                Some(write.prepare(
+                    expected_version,
+                    &agent_id,
+                    &player_id,
+                    (&private_key_hex, public_key_hex.as_deref()),
+                    &conn.hello_ack,
+                )?)
+            };
+            let updated_by = if preview {
+                updated_by
+            } else {
+                updated_by.or_else(|| Some(player_id.trim().to_owned()))
+            };
             let request = build_signed_prompt_apply_request(
                 agent_id.as_str(),
                 player_id.as_str(),
@@ -263,7 +304,9 @@ fn run() -> Result<(), String> {
                 short_term_goal_override,
                 long_term_goal_override,
                 preview,
+                identity.as_ref(),
             )?;
+            let nonce = request.auth.as_ref().map(|proof| proof.nonce);
             let command = if preview {
                 PromptControlCommand::Preview { request }
             } else {
@@ -277,6 +320,9 @@ fn run() -> Result<(), String> {
                 terminal_prompt_control,
                 "waiting for prompt_control ack/error",
             )?;
+            if let Some(identity) = &identity {
+                require_write_receipt(&responses, identity, &agent_id, &player_id, nonce, None)?;
+            }
             maybe_request_snapshot(&mut conn, with_snapshot, &mut responses, timeout)?;
             print_json(&command_output(&conn.hello_ack, &responses))?;
             Ok(())
@@ -289,18 +335,28 @@ fn run() -> Result<(), String> {
             to_version,
             expected_version,
             updated_by,
+            write,
             with_snapshot,
         } => {
-            let mut conn = ViewerConnection::connect(addr.as_str(), client.as_str(), timeout)?;
+            let mut conn = ViewerConnection::connect_with_prompt(&addr, &client, timeout, true)?;
+            let identity = write.prepare(
+                expected_version,
+                &agent_id,
+                &player_id,
+                (&private_key_hex, public_key_hex.as_deref()),
+                &conn.hello_ack,
+            )?;
+            let updated_by = updated_by.or_else(|| Some(player_id.trim().to_owned()));
             let request = build_signed_prompt_rollback_request(
                 agent_id.as_str(),
                 player_id.as_str(),
                 private_key_hex.as_str(),
                 public_key_hex.as_deref(),
                 to_version,
-                expected_version,
                 updated_by,
+                &identity,
             )?;
+            let nonce = request.auth.as_ref().map(|proof| proof.nonce);
             conn.send(&ViewerRequest::PromptControl {
                 command: Box::new(PromptControlCommand::Rollback { request }),
             })?;
@@ -308,6 +364,14 @@ fn run() -> Result<(), String> {
                 timeout,
                 terminal_prompt_control,
                 "waiting for prompt_control rollback ack/error",
+            )?;
+            require_write_receipt(
+                &responses,
+                &identity,
+                &agent_id,
+                &player_id,
+                nonce,
+                Some(to_version),
             )?;
             maybe_request_snapshot(&mut conn, with_snapshot, &mut responses, timeout)?;
             print_json(&command_output(&conn.hello_ack, &responses))?;
@@ -335,7 +399,7 @@ fn run() -> Result<(), String> {
                 requested_agent_id,
                 registration_grant,
             )?;
-            let mut conn = ViewerConnection::connect(&addr, &client, timeout)?;
+            let mut conn = ViewerConnection::connect_with_prompt(&addr, &client, timeout, true)?;
             conn.send(&ViewerRequest::AuthoritativeRecovery {
                 command: AuthoritativeRecoveryCommand::RegisterSession { request },
             })?;
@@ -489,6 +553,10 @@ enum Command {
         public_key_hex: Option<String>,
         with_snapshot: bool,
     },
+    QuoteTransferMaterial {
+        request: TransferMaterialQuoteRequest,
+        private_key_hex: String,
+    },
     PromptApply {
         agent_id: String,
         player_id: String,
@@ -496,6 +564,7 @@ enum Command {
         public_key_hex: Option<String>,
         expected_version: Option<u64>,
         updated_by: Option<String>,
+        write: PromptWriteOptions,
         system_prompt_override: Option<Option<String>>,
         short_term_goal_override: Option<Option<String>>,
         long_term_goal_override: Option<Option<String>>,
@@ -510,6 +579,7 @@ enum Command {
         to_version: u64,
         expected_version: Option<u64>,
         updated_by: Option<String>,
+        write: PromptWriteOptions,
         with_snapshot: bool,
     },
     RegisterSession {
@@ -560,6 +630,15 @@ enum ReadResponseOutcome {
 
 impl ViewerConnection {
     fn connect(addr: &str, client: &str, timeout: Duration) -> Result<Self, String> {
+        Self::connect_with_prompt(addr, client, timeout, false)
+    }
+
+    fn connect_with_prompt(
+        addr: &str,
+        client: &str,
+        timeout: Duration,
+        offer_prompt: bool,
+    ) -> Result<Self, String> {
         let stream =
             TcpStream::connect(addr).map_err(|err| format!("connect {addr} failed: {err}"))?;
         stream
@@ -578,10 +657,14 @@ impl ViewerConnection {
             pending_line: String::new(),
             endpoint: addr.into(),
         };
+        let mut capabilities = vec!["canonical_agent_chat_v1".into()];
+        if offer_prompt {
+            capabilities.push(PROMPT_CONTROL_RESULT_CAPABILITY.into());
+        }
         conn.send(&ViewerRequest::HelloV2 {
             client: client.to_string(),
             version: VIEWER_PROTOCOL_VERSION,
-            capabilities: vec!["canonical_agent_chat_v1".into()],
+            capabilities,
         })?;
         let hello = conn.collect_until(timeout, terminal_hello, "waiting for hello ack")?;
         let hello_ack = hello
@@ -724,17 +807,27 @@ Commands:\n\
   gameplay-action --action-id <id> --target-agent-id <id> --player-id <id>\n\
        --private-key-hex <hex> [--public-key-hex <hex>] [--with-snapshot]\n\
     Send one signed canonical gameplay_action request.\n\n\
+  quote-transfer-material --requester-agent-id <id> --from-ledger <ledger> --to-ledger <ledger>\n\
+       --kind <material> --amount <n> --distance-km <n> --player-id <id> --private-key-hex <hex>\n\
+       [--priority <standard|urgent>] [--route-ids <csv>] [--auto-reroute] [--public-key-hex <hex>]\n\
+    Request one signed read-only transfer-material quote (including direct_colocated handoff parity).\n\n\
   prompt-apply --agent-id <id> --player-id <id> --private-key-hex <hex>\n\
-       [--public-key-hex <hex>] [--expected-version <n>] [--updated-by <name>]\n\
+       --session-receipt-file <path> --request-id <id> --expected-version <n>\n\
+       [--strong-auth-grant-file <path>] [--public-key-hex <hex>] [--with-snapshot]\n\
        [--system-prompt <text>|--clear-system-prompt]\n\
        [--short-term-goal <text>|--clear-short-term-goal]\n\
-       [--long-term-goal <text>|--clear-long-term-goal] [--with-snapshot]\n\
-    Send one signed prompt_control apply request.\n\n\
-  prompt-preview <same flags as prompt-apply>\n\
-    Send one signed prompt_control preview request.\n\n\
+       [--long-term-goal <text>|--clear-long-term-goal]\n\
+    Submit an enhanced Prompt update. Hosted writes require an issued strong-auth grant.\n\
+\n\
+  prompt-preview --agent-id <id> --player-id <id> --private-key-hex <hex>\n\
+       [--expected-version <n>] [same Prompt patch options as prompt-apply]\n\
+    Send a signed dry-run preview using the existing preview protocol.\n\
+\n\
   prompt-rollback --agent-id <id> --player-id <id> --private-key-hex <hex> --to-version <n>\n\
-       [--public-key-hex <hex>] [--expected-version <n>] [--updated-by <name>] [--with-snapshot]\n\
-    Send one signed prompt_control rollback request.\n\n\
+       --session-receipt-file <path> --request-id <id> --expected-version <n>\n\
+       [--strong-auth-grant-file <path>] [--public-key-hex <hex>] [--with-snapshot]\n\
+    Submit an enhanced Prompt rollback.\n\
+\n\
   register-session --player-id <id> --private-key-hex <hex> [--requested-agent-id <id>] [--registration-grant-file <path>] [--with-snapshot]\n\
     Sign an explicit registration request; hosted identities still require a valid grant.\n\n\
   reconnect-sync --player-id <id> [--session-pubkey <hex>] [--last-known-log-cursor <n>]\n\
@@ -752,8 +845,6 @@ Examples:\n\
     --private-key-hex <hex> --message 'build the first stable line' --with-snapshot\n\
   oasis7_pure_api_client gameplay-action --action-id build_factory_smelter_mk1 \\\n\
     --target-agent-id runtime-agent-0 --player-id player-1 --private-key-hex <hex> --with-snapshot\n\
-  oasis7_pure_api_client prompt-apply --agent-id agent-0 --player-id player-1 \\\n\
-    --private-key-hex <hex> --short-term-goal 'turn iron into output'\n\
   oasis7_pure_api_client reconnect-sync --player-id player-1 --session-pubkey <hex> --with-snapshot"
     )
 }

@@ -27,6 +27,7 @@ public_origin = "https://game.example"
 display_name = "受控第一方执行端"
 location = "经用户确认的数据处理位置"
 memory_only_controls_confirmed = false
+legacy_execution_enabled = false
 
 [limits]
 max_calls = 20
@@ -58,7 +59,17 @@ account_id = "REPLACE_WITH_HOSTED_ACCOUNT_ID"
 device_config_path = "/absolute/private/device.json"
 ```
 
+启用托管接口后，默认只允许查询、Stop 和 Forget，并公布 `management_only`。经确认仍依赖旧执行的部署可以显式设置 `legacy_execution_enabled = true` 并重启；仅在浏览器 BYOK 未启用时加载旧设备并公布 `session_execution`。启用浏览器 BYOK 后保持管理模式。部署切换前须终止旧实例，按原授权核对未决原件。
+
 配置与 Web capability 的 provider 标识分别为 `deepseek` / `openrouter`。OpenRouter 的 `routes` 必须为已审核的非空供应商允许集合；不接受客户端提交任意 URL、header、owner 或路由。
+
+## 旧执行器退役的部署核验
+
+部署方逐一记录仍可达的 Launcher 实例及其部署版本、实例或进程标识、时间和核验结果。仓库中的默认值只证明版本化配置。仍需核对每个实例实际生效的私有配置与 Browser BYOK 开关。记录布尔值与分类状态即可，凭证、私有路径及请求正文不进入证据。
+
+1. 盘点仍访问旧写入口的客户端。先撤下旧实例的新执行流量，并保留原登录会话的管理访问。通过原登录会话逐页查看连接，对活跃运行执行 Stop，并在同一连接读回已停止状态。对运行期间已经受理或结果未知的世界操作，按原身份和原请求查询权威结果。
+2. 撤销显式旧执行开关，确认承载旧 worker 的实例退出并核对替换实例身份。进程状态和路由清单需要覆盖全部实例与流量入口，单会话空列表无法证明没有其他会话或实例在运行。
+3. 在当前部署确认 `/v1/agent-client/capabilities` 明确报告 `management_only`，或明确报告 `enabled=false`、`authenticated=false`、`reason=deployment_unavailable` 且未公布执行策略。在可用管理实例验证合法账号仍能查看连接。Stop 和 Forget 使用已有合法条目或受控夹具核验，避免为验证重新开启旧执行。缺字段、未识别状态、探测失败，以及仍没有权威结果的旧原件，分别记录为未核实。所有实例及旧写入口核验完成后再移除执行器。
 
 ## 运行、限制和恢复
 

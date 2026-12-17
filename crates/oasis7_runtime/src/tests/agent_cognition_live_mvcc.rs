@@ -6,12 +6,12 @@
 //! documented fixed order and leave the world untouched on every rejection.
 
 use super::super::*;
-use oasis7_agent_api::world_action::GeoPos;
 use crate::agent_state::AgentState;
 use crate::cognition::world_state_binding_digest_v1;
 use crate::cognition_recovery::cognition_digest_v1;
 use crate::util::hash_json;
 use crate::world::derive_agent_chat_request_digest;
+use oasis7_agent_api::world_action::GeoPos;
 use serde_json::{Value, json};
 
 const WORLD_ID: &str = "world-live-mvcc";
@@ -209,8 +209,10 @@ fn fingerprint(world: &World) -> WorldFingerprint {
 fn fresh_live_world_envelope_is_accepted_against_real_authoritative_state() {
     let world = live_world();
     let candidate = envelope(&world);
-    MvccValidator::validate(&world, &candidate)
-        .expect("fresh candidate should match the real World head");
+    assert!(
+        MvccValidator::validate(&world, &candidate).is_ok(),
+        "fresh candidate should match the real World head"
+    );
 }
 
 #[test]
@@ -222,8 +224,7 @@ fn unsigned_world_tick_and_reorg_preconditions_accept_values_above_i64_max() {
         Some(precondition_for_tick(high_tick)),
     ))
     .expect("decode high tick envelope");
-    MvccValidator::validate(&world, &candidate)
-        .expect("u64 logical tick equality must not downcast through i64");
+    assert!(MvccValidator::validate(&world, &candidate).is_ok());
     let candidate: AgentDecisionEnvelopeV1 = serde_json::from_value(envelope_value(
         &world,
         Some(precondition_for_operator(
@@ -233,8 +234,17 @@ fn unsigned_world_tick_and_reorg_preconditions_accept_values_above_i64_max() {
         )),
     ))
     .expect("decode high tick ordering envelope");
-    MvccValidator::validate(&world, &candidate)
-        .expect("u64 logical tick ordering must remain unsigned");
+    assert!(MvccValidator::validate(&world, &candidate).is_ok());
+    let strict_gt_tick: AgentDecisionEnvelopeV1 = serde_json::from_value(envelope_value(
+        &world,
+        Some(precondition_for_operator(
+            "world.logical_tick",
+            "gt",
+            high_tick,
+        )),
+    ))
+    .expect("decode strict gt tick envelope");
+    assert!(MvccValidator::validate(&world, &strict_gt_tick).is_err());
 
     let high_reorg = i64::MAX as u64 + 1;
     let world = live_world_at(NOW, high_reorg);
@@ -244,8 +254,7 @@ fn unsigned_world_tick_and_reorg_preconditions_accept_values_above_i64_max() {
         high_reorg,
     ))
     .expect("decode high reorg envelope");
-    MvccValidator::validate(&world, &candidate)
-        .expect("u64 reorg epoch equality must not downcast through i64");
+    assert!(MvccValidator::validate(&world, &candidate).is_ok());
     let candidate: AgentDecisionEnvelopeV1 = serde_json::from_value(envelope_value_with_reorg(
         &world,
         Some(precondition_for_operator(
@@ -256,8 +265,19 @@ fn unsigned_world_tick_and_reorg_preconditions_accept_values_above_i64_max() {
         high_reorg,
     ))
     .expect("decode high reorg ordering envelope");
-    MvccValidator::validate(&world, &candidate)
-        .expect("u64 reorg epoch ordering must remain unsigned");
+    assert!(MvccValidator::validate(&world, &candidate).is_ok());
+    let strict_gt_reorg: AgentDecisionEnvelopeV1 =
+        serde_json::from_value(envelope_value_with_reorg(
+            &world,
+            Some(precondition_for_operator(
+                "world.reorg_epoch",
+                "gt",
+                high_reorg,
+            )),
+            high_reorg,
+        ))
+        .expect("decode strict gt reorg envelope");
+    assert!(MvccValidator::validate(&world, &strict_gt_reorg).is_err());
 }
 
 #[test]

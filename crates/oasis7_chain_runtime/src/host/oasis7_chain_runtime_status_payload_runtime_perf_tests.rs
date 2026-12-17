@@ -263,75 +263,40 @@ fn runtime_perf_snapshot_from_execution_bridge_timing_keeps_cold_start_outliers_
 }
 
 #[test]
-fn runtime_perf_snapshot_from_execution_bridge_timing_keeps_31_sustained_slow_commits_warn() {
-    let timing = super::super::execution_bridge::ExecutionBridgeCommitTimingSnapshot {
-        window_capacity: 128,
-        recent_commit_count: 31,
-        recent_over_budget_count: 31,
-        recent_over_budget_ratio_ppm: 1_000_000,
-        p50_total_ms: Some(2_500),
-        p95_total_ms: Some(2_500),
-        latest_total_ms: Some(2_500),
-        max_total_ms: Some(2_500),
-        slow_count: 31,
-        last_slow_stage: Some("runtime_step".to_string()),
-        stages: BTreeMap::new(),
-    };
-
-    let runtime_perf = strict_runtime_perf_from_timing(&timing).expect("runtime perf snapshot");
-
-    assert_eq!(runtime_perf.health, RuntimePerfHealth::Warn);
-    let payload = build_minimal_status_payload_with_runtime_perf(runtime_perf);
-    assert_eq!(payload.observability.status, "warn");
-    assert!(payload.observability.ready);
-}
-
-#[test]
-fn runtime_perf_snapshot_from_execution_bridge_timing_keeps_two_mature_outliers_warn() {
-    let timing = super::super::execution_bridge::ExecutionBridgeCommitTimingSnapshot {
-        window_capacity: 128,
-        recent_commit_count: 32,
-        recent_over_budget_count: 2,
-        recent_over_budget_ratio_ppm: 62_500,
-        p50_total_ms: Some(544),
-        p95_total_ms: Some(2_890),
-        latest_total_ms: Some(4_161),
-        max_total_ms: Some(4_161),
-        slow_count: 2,
-        last_slow_stage: Some("cas_put".to_string()),
-        stages: BTreeMap::new(),
-    };
-
-    let runtime_perf = strict_runtime_perf_from_timing(&timing).expect("runtime perf snapshot");
-
-    assert_eq!(runtime_perf.health, RuntimePerfHealth::Warn);
-    let payload = build_minimal_status_payload_with_runtime_perf(runtime_perf);
-    assert_eq!(payload.observability.status, "warn");
-    assert!(payload.observability.ready);
-}
-
-#[test]
-fn runtime_perf_snapshot_from_execution_bridge_timing_keeps_moderate_sustained_latency_warn() {
-    let timing = super::super::execution_bridge::ExecutionBridgeCommitTimingSnapshot {
-        window_capacity: 128,
-        recent_commit_count: 32,
-        recent_over_budget_count: 8,
-        recent_over_budget_ratio_ppm: 250_000,
-        p50_total_ms: Some(780),
-        p95_total_ms: Some(1_250),
-        latest_total_ms: Some(1_250),
-        max_total_ms: Some(1_250),
-        slow_count: 8,
-        last_slow_stage: Some("runtime_step".to_string()),
-        stages: BTreeMap::new(),
-    };
-
-    let runtime_perf = strict_runtime_perf_from_timing(&timing).expect("runtime perf snapshot");
-
-    assert_eq!(runtime_perf.health, RuntimePerfHealth::Warn);
-    let payload = build_minimal_status_payload_with_runtime_perf(runtime_perf);
-    assert_eq!(payload.observability.status, "warn");
-    assert!(payload.observability.ready);
+fn runtime_perf_snapshot_from_execution_bridge_timing_keeps_sub_critical_windows_warn() {
+    for (commits, over_budget, ratio_ppm, p50, p95, latest, max_ms, slow_stage) in [
+        (
+            31,
+            31,
+            1_000_000,
+            2_500,
+            2_500,
+            2_500,
+            2_500,
+            "runtime_step",
+        ),
+        (32, 2, 62_500, 544, 2_890, 4_161, 4_161, "cas_put"),
+        (32, 8, 250_000, 780, 1_250, 1_250, 1_250, "runtime_step"),
+    ] {
+        let timing = super::super::execution_bridge::ExecutionBridgeCommitTimingSnapshot {
+            window_capacity: 128,
+            recent_commit_count: commits,
+            recent_over_budget_count: over_budget,
+            recent_over_budget_ratio_ppm: ratio_ppm,
+            p50_total_ms: Some(p50),
+            p95_total_ms: Some(p95),
+            latest_total_ms: Some(latest),
+            max_total_ms: Some(max_ms),
+            slow_count: over_budget,
+            last_slow_stage: Some(slow_stage.to_string()),
+            stages: BTreeMap::new(),
+        };
+        let runtime_perf = strict_runtime_perf_from_timing(&timing).expect("runtime perf snapshot");
+        assert_eq!(runtime_perf.health, RuntimePerfHealth::Warn);
+        let payload = build_minimal_status_payload_with_runtime_perf(runtime_perf);
+        assert_eq!(payload.observability.status, "warn");
+        assert!(payload.observability.ready);
+    }
 }
 
 #[test]

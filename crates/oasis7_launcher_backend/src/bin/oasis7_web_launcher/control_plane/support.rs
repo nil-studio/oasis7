@@ -126,15 +126,11 @@ pub(super) fn chain_execution_world_dir(node_id: &str) -> String {
 }
 
 pub(super) fn resolve_chain_world_id(config: &LauncherConfig) -> String {
-    if config.chain_world_id.trim().is_empty() {
-        let scenario = config.scenario.trim();
-        if scenario.is_empty() {
-            VIEWER_FORMAL_RELEASE_DEFAULT_WORLD_ID.to_string()
-        } else {
-            format!("live-{scenario}")
-        }
+    let world_id = config.chain_world_id.trim();
+    if world_id.is_empty() {
+        VIEWER_FORMAL_RELEASE_DEFAULT_WORLD_ID.to_string()
     } else {
-        config.chain_world_id.trim().to_string()
+        world_id.to_string()
     }
 }
 

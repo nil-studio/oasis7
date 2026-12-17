@@ -485,6 +485,7 @@ fn world_adapter_roundtrip_keeps_parent_and_fences_late_release() {
             hex::encode([7; 32]),
         )
         .env_remove("OASIS7_HOSTED_IDENTITY_LEGACY_SNAPSHOT")
+        .env_remove("OASIS7_HOSTED_IDENTITY_LEGACY_WRITERS_FENCED")
         .env_remove("OASIS7_HOSTED_ACCOUNT_STORE_PATH")
         .env_remove("OASIS7_HOSTED_EMAIL_ENABLED")
         .output()

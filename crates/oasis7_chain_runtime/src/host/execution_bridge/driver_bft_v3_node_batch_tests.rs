@@ -1,6 +1,7 @@
 //! Production Node/native TCP/provider batching with a deterministic test hook.
 //! This test does not execute its 1025 actions in World or attest durability.
 use super::*;
+use oasis7_proto::memory_budget::MemoryBudget;
 #[test]
 fn wire3_formal_read_node_test_hook_splits_1025_prequeued_actions_without_loss() {
     thread::Builder::new()
@@ -22,6 +23,8 @@ fn batch_case() {
         schedule: binding.initial_schedule().clone(),
         retained: std::collections::BTreeMap::new(),
         history: Vec::new(),
+        paid_batch: None,
+        paid_count: 0,
     }));
     let snapshot = Arc::new(Mutex::new(BftSignerBackendSnapshotV3 {
         state: BftSignerStateV3::from_handoff(&binding).unwrap(),
@@ -53,9 +56,10 @@ fn batch_case() {
     .with_tick_interval(Duration::from_millis(200))
     .unwrap()
     .with_replication(NodeReplicationConfig::new(root.path().join("replication")).unwrap());
-    let mut node = NodeRuntime::new(config)
+    let host_pool = MemoryBudget::new(64 << 20, 16 << 20).unwrap();
+    let mut node = NodeRuntime::new_with_memory_budget(config, host_pool.clone())
         .with_replication_network_consensus_enabled(false)
-        .with_execution_hook(TestHook(state.clone()))
+        .with_execution_hook(TestHook(state.clone(), host_pool.clone()))
         .with_tendermint_v3(binding.clone(), provider)
         .unwrap();
     for id in 1..=1025 {
@@ -102,6 +106,9 @@ fn batch_case() {
     assert!(heights.len() >= 2);
     assert_eq!(seen.len(), 1025);
     let cursor = state.lock().unwrap();
+    assert!(cursor.paid_count >= 1025);
+    assert!(cursor.paid_batch.is_none());
+    assert_eq!(host_pool.used(), 0);
     assert!(cursor.history.len() >= 2);
     assert_eq!(
         cursor
@@ -129,12 +136,14 @@ fn batch_case() {
 }
 
 struct Cursor {
+    paid_batch: Option<(usize, usize)>,
+    paid_count: usize,
     binding_digest: String,
     schedule: BftHeaderHeightScheduleV3,
     retained: std::collections::BTreeMap<u64, NodeBftPrivateCandidateV3>,
     history: Vec<FormalBftCertifiedHeaderV3>,
 }
-struct TestHook(Arc<Mutex<Cursor>>);
+struct TestHook(Arc<Mutex<Cursor>>, MemoryBudget);
 impl TestHook {
     fn check(
         s: &Cursor,
@@ -187,6 +196,22 @@ impl NodeExecutionHook for TestHook {
     fn validate_bft_v3_action_payload(&mut self, _: &[u8]) -> Result<(), String> {
         Ok(())
     }
+    fn validate_bft_v3_paid_proposal(
+        &mut self,
+        schedule: &BftHeaderHeightScheduleV3,
+        proposal: &oasis7_node::NodeBftPaidProposalV3,
+    ) -> Result<(), String> {
+        let actions = proposal.actions();
+        self.validate_bft_v3_action_batch(schedule, actions)?;
+        assert!(proposal.memory().same_pool(&self.1));
+        assert!(self.1.used() >= proposal.reserved_bytes());
+        assert!(proposal.reserved_bytes() >= std::mem::size_of_val(actions));
+        let mut cursor = self.0.lock().unwrap();
+        assert!(cursor.paid_batch.is_none());
+        cursor.paid_batch = Some((actions.as_ptr() as usize, actions.len()));
+        cursor.paid_count += actions.len();
+        Ok(())
+    }
     fn validate_bft_v3_action_batch(
         &mut self,
         _: &BftHeaderHeightScheduleV3,
@@ -200,7 +225,10 @@ impl NodeExecutionHook for TestHook {
     ) -> Result<NodeBftPrivateCandidateV3, String> {
         use oasis7_consensus::tendermint_v3::FormalBftExecutionCommitmentV1;
         use oasis7_bft_protocol::v3::{BftBlockHeaderV3, actions_cbor_digest_v3};
-        let s = self.0.lock().unwrap();
+        let mut s = self.0.lock().unwrap();
+        if let Some(batch) = s.paid_batch.take() {
+            assert_eq!(batch, (c.actions.as_ptr() as usize, c.actions.len()));
+        }
         let actions_cbor = serde_cbor::to_vec(&c.actions).map_err(|e| e.to_string())?;
         // Independent production decoder is the oracle: old Worker truncation
         // at 4096 passes 1025 here and must fail before retention or signing.

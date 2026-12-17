@@ -5,7 +5,16 @@ use oasis7_runtime::incremental_inventory_overlay_read::{
 
 #[test]
 fn typed_reads_see_prior_contributions_without_replacing_the_parent() {
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    typed_reads_see_prior_contributions_without_replacing_the_parent_case(PageCompression::Raw);
+}
+#[test]
+fn typed_reads_see_prior_contributions_without_replacing_the_parent_zstd() {
+    typed_reads_see_prior_contributions_without_replacing_the_parent_case(PageCompression::Zstd);
+}
+fn typed_reads_see_prior_contributions_without_replacing_the_parent_case(
+    compression: PageCompression,
+) {
+    {
         let directory = Directory::new();
         let memory = MemoryBudget::new(32 << 20, 1 << 20).unwrap();
         let _fixture = memory.reserve(128 << 10, MemoryClass::Ordinary).unwrap();

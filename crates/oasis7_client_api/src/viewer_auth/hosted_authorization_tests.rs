@@ -34,14 +34,23 @@ pub fn context() -> HostedAuthContextV2 {
 #[test]
 fn authorization_expires_at_original_authoritative_read_deadline() {
     let context = context();
-    assert!(context.validate_at(1_100).is_ok());
-    assert!(context.validate_at(30_999).is_ok());
-    assert!(context.validate_at(31_000).is_err());
-    assert!(context.validate_at(1_099).is_err());
+    context.validate_at(1_100).unwrap();
+    context.validate_at(30_999).unwrap();
+    assert_eq!(
+        context.validate_at(31_000),
+        Err("hosted_authorization_expired: invalid freshness window".into())
+    );
+    assert_eq!(
+        context.validate_at(1_099),
+        Err("hosted_authorization_expired: invalid freshness window".into())
+    );
     let mut late_signer = context;
     late_signer.issued_at = 30_000;
     late_signer.expires_at = 60_000;
-    assert!(late_signer.validate_at(30_000).is_err());
+    assert_eq!(
+        late_signer.validate_at(30_000),
+        Err("hosted_authorization_expired: invalid freshness window".into())
+    );
 }
 
 #[test]
@@ -54,13 +63,22 @@ fn authorization_rejects_tamper_wrong_issuer_and_legacy_format() {
         context()
     );
     let wrong_public = derive_hosted_registration_issuer_public_key(&hex::encode([8; 32])).unwrap();
-    assert!(verify_grant_signature(&grant, &wrong_public, 2_000).is_err());
+    assert_eq!(
+        verify_grant_signature(&grant, &wrong_public, 2_000),
+        Err("authorization signature rejected".into())
+    );
     let mut parts: Vec<String> = grant.split('.').map(str::to_owned).collect();
     let mut tampered = context();
     tampered.world_id = "another-world".into();
     parts[1] = hex::encode(serde_json::to_vec(&tampered).unwrap());
-    assert!(verify_grant_signature(&parts.join("."), &public, 2_000).is_err());
-    assert!(verify_grant_signature(&grant.replacen(PREFIX, "v1", 1), &public, 2_000).is_err());
+    assert_eq!(
+        verify_grant_signature(&parts.join("."), &public, 2_000),
+        Err("authorization signature rejected".into())
+    );
+    assert_eq!(
+        verify_grant_signature(&grant.replacen(PREFIX, "v1", 1), &public, 2_000),
+        Err("hosted authorization v2 required".into())
+    );
 }
 
 #[test]
@@ -73,7 +91,11 @@ fn authorization_cannot_request_operator_or_asset_capabilities() {
     ] {
         let mut context = context();
         context.capabilities = vec![capability.into()];
-        assert!(issue_hosted_authorization_grant(&context, &hex::encode([7; 32])).is_err());
+        assert_eq!(
+            issue_hosted_authorization_grant(&context, &hex::encode([7; 32])),
+            Err("hosted_authorization_invalid: unsupported authority".into()),
+            "capability={capability}"
+        );
     }
 }
 
@@ -117,14 +139,23 @@ fn v2_registration_boundary_child() {
     let proof =
         sign_session_register_auth_proof(&request, 1, &context.session_public_key, &private)
             .unwrap();
-    assert!(verify_session_register_auth_proof_signature(&request, &proof).is_ok());
-    assert!(verify_hosted_release_grant(request.registration_grant.as_deref().unwrap()).is_err());
+    verify_session_register_auth_proof_signature(&request, &proof).unwrap();
+    assert_eq!(
+        verify_hosted_release_grant(request.registration_grant.as_deref().unwrap()),
+        Err("hosted release authorization required".into())
+    );
     let mut release_context = context.clone();
     release_context.capabilities = vec!["player_session_release".into()];
     request.registration_grant =
         Some(issue_hosted_authorization_grant(&release_context, &issuer).unwrap());
-    assert!(verify_hosted_release_grant(request.registration_grant.as_deref().unwrap()).is_ok());
-    assert!(verify_session_register_auth_proof_signature(&request, &proof).is_err());
+    assert_eq!(
+        verify_hosted_release_grant(request.registration_grant.as_deref().unwrap()).unwrap(),
+        release_context
+    );
+    assert_eq!(
+        verify_session_register_auth_proof_signature(&request, &proof),
+        Err("hosted registration authorization required".into())
+    );
     request.registration_grant = Some(
         issue_hosted_registration_grant(
             &context.player_id,
@@ -136,13 +167,19 @@ fn v2_registration_boundary_child() {
         )
         .unwrap(),
     );
-    assert!(verify_session_register_auth_proof_signature(&request, &proof).is_err());
+    assert_eq!(
+        verify_session_register_auth_proof_signature(&request, &proof),
+        Err("hosted authorization v2 required".into())
+    );
     request.registration_grant = None;
     request.player_id = "non-hosted-prefix-bypass".into();
     let proof =
         sign_session_register_auth_proof(&request, 2, &context.session_public_key, &private)
             .unwrap();
-    assert!(verify_session_register_auth_proof_signature(&request, &proof).is_err());
+    assert_eq!(
+        verify_session_register_auth_proof_signature(&request, &proof),
+        Err("hosted authorization v2 required".into())
+    );
     request.player_id = context.player_id.clone();
     for field in ["world", "scope", "environment", "epoch", "player", "key"] {
         let mut wrong = context.clone();
@@ -162,8 +199,9 @@ fn v2_registration_boundary_child() {
         let proof =
             sign_session_register_auth_proof(&request, 3, &context.session_public_key, &private)
                 .unwrap();
-        assert!(
-            verify_session_register_auth_proof_signature(&request, &proof).is_err(),
+        assert_eq!(
+            verify_session_register_auth_proof_signature(&request, &proof),
+            Err("hosted_authorization_binding_mismatch".into()),
             "{field}"
         );
     }
@@ -210,9 +248,19 @@ fn native_key_authorization_is_limited_to_player_session_capabilities() {
         "native_key"
     );
     context.capabilities = vec!["player_session_release".into()];
-    assert!(issue_hosted_authorization_grant(&context, &private).is_ok());
+    let release_grant = issue_hosted_authorization_grant(&context, &private).unwrap();
+    assert_eq!(
+        verify_grant_signature(&release_grant, &public, 2000)
+            .unwrap()
+            .capabilities,
+        ["player_session_release"]
+    );
     for capability in ["operator", "asset_transfer", "strong_auth"] {
         context.capabilities = vec![capability.into()];
-        assert!(issue_hosted_authorization_grant(&context, &private).is_err());
+        assert_eq!(
+            issue_hosted_authorization_grant(&context, &private),
+            Err("hosted_authorization_invalid: unsupported authority".into()),
+            "capability={capability}"
+        );
     }
 }

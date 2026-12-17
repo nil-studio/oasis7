@@ -713,8 +713,17 @@ fn duplicate_terminal_feedback_id_is_idempotent_after_first_acceptance() {
         .accept_feedback(feedback.clone())
         .expect("first terminal feedback accepted");
     store
-        .accept_feedback(feedback)
+        .accept_feedback(feedback.clone())
         .expect("duplicate feedback_id must be an idempotent no-op");
+    let mut tampered = feedback;
+    tampered.reject_reason = Some("mutated_after_terminal".to_string());
+    assert_eq!(
+        store
+            .accept_feedback(tampered)
+            .expect_err("tampered replay")
+            .code(),
+        "feedback_id_conflict"
+    );
 }
 
 #[test]
@@ -727,18 +736,12 @@ fn feedback_requires_runtime_provenance_canonical_status_and_nonzero_sequence() 
         .expect("request accepted");
 
     let mut feedback: Value = json!({
-        "feedback_id": "feedback-invalid-contract",
-        "feedback_seq": 0,
-        "agent_subject": "agent-1",
-        "agent_session_id": "session.agent-1.v1",
-        "agent_turn_id": "turn.agent-1.7",
-        "decision_request_id": "request.agent-1.7",
-        "candidate_action_id": null,
-        "runtime_receipt_id": null,
-        "status": "bogus",
-        "request_digest": request_digest,
-        "reject_reason": null,
-        "provenance": "provider_unverified"
+        "feedback_id": "feedback-invalid-contract", "feedback_seq": 0,
+        "agent_subject": "agent-1", "agent_session_id": "session.agent-1.v1",
+        "agent_turn_id": "turn.agent-1.7", "decision_request_id": "request.agent-1.7",
+        "candidate_action_id": null, "runtime_receipt_id": null,
+        "status": "bogus", "request_digest": request_digest,
+        "reject_reason": null, "provenance": "provider_unverified"
     });
     let error = store
         .accept_feedback(serde_json::from_value(feedback.clone()).expect("decode feedback"))
@@ -764,18 +767,12 @@ fn feedback_sequence_gap_and_same_sequence_collision_fail_closed() {
 
     let feedback = |id: &str, seq: u64, reason: &str| {
         serde_json::from_value(json!({
-            "feedback_id": id,
-            "feedback_seq": seq,
-            "agent_subject": "agent-1",
-            "agent_session_id": "session.agent-1.v1",
-            "agent_turn_id": "turn.agent-1.7",
-            "decision_request_id": "request.agent-1.7",
-            "candidate_action_id": 7,
-            "runtime_receipt_id": null,
-            "status": "pending",
-            "request_digest": request_digest,
-            "reject_reason": reason,
-            "provenance": "runtime_authoritative"
+            "feedback_id": id, "feedback_seq": seq,
+            "agent_subject": "agent-1", "agent_session_id": "session.agent-1.v1",
+            "agent_turn_id": "turn.agent-1.7", "decision_request_id": "request.agent-1.7",
+            "candidate_action_id": 7, "runtime_receipt_id": null,
+            "status": "pending", "request_digest": request_digest,
+            "reject_reason": reason, "provenance": "runtime_authoritative"
         }))
         .expect("decode feedback")
     };
@@ -993,7 +990,7 @@ fn retry_awaiting_turn_preserves_identity_and_increments_only_transport_attempt(
 }
 
 #[test]
-fn retry_awaiting_turn_rejects_mismatched_identity_and_digest() {
+fn retry_awaiting_turn_rejects_mismatched_identity_digest_and_terminal_feedback() {
     let request_context = request_from_value({
         let mut fixture = production_request_fixture(1, 60_000);
         fixture["retry_seq"] = json!(1);
@@ -1009,7 +1006,7 @@ fn retry_awaiting_turn_rejects_mismatched_identity_and_digest() {
             request_context.clone(),
         )
         .expect("open production provider turn");
-    let _ = loop {
+    let outcome = loop {
         if let Some(outcome) = runner
             .poll_completed()
             .expect("poll production turn")
@@ -1039,42 +1036,13 @@ fn retry_awaiting_turn_rejects_mismatched_identity_and_digest() {
         .retry_awaiting_turn_with_request_context_and_observation(
             "agent-1",
             production_observation("agent-1", 43),
-            turn_context,
+            turn_context.clone(),
             mismatched_request,
         )
         .expect_err("retry must reject a different request digest");
     assert!(digest_error.to_string().contains("request_digest"));
     assert!(!runner.provider_is_still_in_flight("agent-1"));
-}
 
-#[test]
-fn retry_awaiting_turn_rejects_after_terminal_feedback() {
-    let request_context = request_from_value({
-        let mut fixture = production_request_fixture(1, 60_000);
-        fixture["retry_seq"] = json!(1);
-        fixture
-    });
-    let turn_context = production_turn_context(&request_context);
-    let mut runner = provider_backed_runner_with_empty_runtime_history("agent-1");
-    let turn_id = runner
-        .start_turn_with_request_context_and_observation(
-            "agent-1",
-            production_observation("agent-1", 42),
-            turn_context.clone(),
-            request_context.clone(),
-        )
-        .expect("open production provider turn");
-    let outcome = loop {
-        if let Some(outcome) = runner
-            .poll_completed()
-            .expect("poll production turn")
-            .into_iter()
-            .find(|outcome| outcome.turn_id == turn_id)
-        {
-            break outcome;
-        }
-        std::thread::yield_now();
-    };
     let mut terminal = outcome
         .feedback_for_runtime_status("failed", None)
         .expect("build terminal feedback");

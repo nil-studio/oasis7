@@ -102,6 +102,10 @@
 
 ### 5.1 可验证的市场状态与保供要求
 
+> **本节要求卡共同设计与静态审读基线：**
+> - **共同系统设计承接：** 各卡系统设计依据均联合配套专业设计的 §§6–10 共同数据/接口、原子性、兼容与恢复合同；设计中的首版政策与接口均已给出，但政策平衡与实际效果尚未验证，不由“已覆盖”推导已上线。
+> - **静态审读基线（`2026-10-19` `e4bfdb8d`）：** 源码固定 `nil-studio/oasis7@e4bfdb8d2f03a3ccdc4a61a622881c19dbd272c6`，设计为当次 PR 工作树；固定代码路径与 producer/状态审读统一见[实现基线](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#es-implementation-baseline)（实施关联 [#4866](https://github.com/nil-studio/oasis7/issues/4866)，文档核对不关闭实现任务）。审读环境限仓库默认/native 与随仓 builtin 的静态审读；未执行 Rust、正式玩家入口、跨节点或业务验收，不覆盖未知线上工件。
+
 <a id="req-wr-es-001"></a>
 ### REQ-WR-ES-001：常态市场与紧急保供必须按证据分界
 
@@ -109,10 +113,10 @@ Trace ID: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1
 
 - 系统设计状态：已覆盖
 - 实现状态：部分实现
-- 系统设计依据：[DES-WR-ES-001](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-001)及其 §§6–10 的共同数据/接口、原子性、兼容和恢复合同；本条覆盖危机证据、normal/effective 覆盖分离、首版政策、完整授权包、权限/预算、新鲜度与期限逐提交校验。
-- 实现与验证依据：普通材料市场报价、短缺拒绝和原生危机生命周期仍在；它们没有签发本合同紧急资格。固定代码路径与 producer/状态审读见[实现基线](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#es-implementation-baseline)；实施关联 [#4866](https://github.com/nil-studio/oasis7/issues/4866)，本次文档不关闭实现任务。
-- 核对日期与基线：2026-10-19；源码 `nil-studio/oasis7@e4bfdb8d2f03a3ccdc4a61a622881c19dbd272c6`，设计为本次 PR 工作树。范围为仓库默认/native 与随仓 builtin 的静态审读；未执行 Rust、正式玩家入口、跨节点或业务验收，不覆盖未知线上工件。
-- 剩余范围：设计中的首版政策与接口已给出；实现仍需专用最低服务义务/证据 producer、授权命令与预算状态、原子校验和读面。政策平衡与实际效果尚未验证，不由“已覆盖”推导已上线。
+- 系统设计依据：[DES-WR-ES-001](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-001)：本条覆盖危机证据、normal/effective 覆盖分离、首版政策、完整授权包、权限/预算、新鲜度与期限逐提交校验。
+- 实现与验证依据：普通材料市场报价、短缺拒绝和原生危机生命周期仍在；它们没有签发本合同紧急资格（见[实现基线](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#es-implementation-baseline)）。
+- 核对日期与基线：2026-10-19（同本节 `e4bfdb8d` 静态审读基线与环境，未执行业务验收）。
+- 剩余范围：实现仍需专用最低服务义务/证据 producer、授权命令与预算状态、原子校验和读面。
 
 - 要求：普通价格波动、局部故障和暂时短缺维持常态市场；只有预声明的系统性必需品危机具备证据、范围、授权来源、起止时间、介入方式和复核入口的最小授权包时，才可产生紧急世界效果。
 - 专业权威：[`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)
@@ -135,10 +139,10 @@ Trace ID: O7-REQ-18fe18ca-4920-4fe0-aad3-69b5fc7b80a7
 
 - 系统设计状态：已覆盖
 - 实现状态：未实现
-- 系统设计依据：[DES-WR-ES-002](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-002)及其 §§6–10 的共同数据/接口、原子性、兼容和恢复合同；本条覆盖固定窗口、完整不可变五类快照、按主体聚合的确定性分配、跨地点共用资源与需求/预算联合 CAS。
-- 实现与验证依据：沿 typed action、事件、bootstrap、native/builtin producer、WorldState 与 publication 核对，尚无本合同批次/需求/分配及其 receipt；普通快照与原子底座不代签业务。固定代码路径与 producer/状态审读见[实现基线](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#es-implementation-baseline)；实施关联 [#4866](https://github.com/nil-studio/oasis7/issues/4866)，本次文档不关闭实现任务。
-- 核对日期与基线：2026-10-19；源码 `nil-studio/oasis7@e4bfdb8d2f03a3ccdc4a61a622881c19dbd272c6`，设计为本次 PR 工作树。范围为仓库默认/native 与随仓 builtin 的静态审读；未执行 Rust、正式玩家入口、跨节点或业务验收，不覆盖未知线上工件。
-- 剩余范围：设计中的首版政策与接口已给出；实现仍需冻结批次与分配 producer、共享资源/资金/需求占用、同源 reducer 和专用重排/竞争验收。政策平衡与实际效果尚未验证，不由“已覆盖”推导已上线。
+- 系统设计依据：[DES-WR-ES-002](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-002)：本条覆盖固定窗口、完整不可变五类快照、按主体聚合的确定性分配、跨地点共用资源与需求/预算联合 CAS。
+- 实现与验证依据：沿 typed action、事件、bootstrap、native/builtin producer、WorldState 与 publication 核对，尚无本合同批次/需求/分配及其 receipt；普通快照与原子底座不代签业务。
+- 核对日期与基线：2026-10-19（同本节 `e4bfdb8d` 静态审读基线与环境，未执行业务验收）。
+- 剩余范围：实现仍需冻结批次与分配 producer、共享资源/资金/需求占用、同源 reducer 和专用重排/竞争验收。
 
 - 要求：同一授权批次必须冻结资格、需求、范围、资源和政策快照，使用已声明的优先依据与 tie resolution；快照漂移只能原子拒绝或形成新批次，不能以隐藏到达顺序追溯重排。
 - 专业权威：[`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)
@@ -161,10 +165,10 @@ Trace ID: O7-REQ-51922b18-cc1e-4894-9c12-66c0a6def6d1
 
 - 系统设计状态：已覆盖
 - 实现状态：未实现
-- 系统设计依据：[DES-WR-ES-003](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-003)及其 §§6–10 的共同数据/接口、原子性、兼容和恢复合同；本条覆盖到期/撤销/恢复关闭、未出发释放与已出发有限履约、跨授权累计需求、数量区间互斥、组织接替、申诉及恢复。
-- 实现与验证依据：普通 Crisis 的 Active/Resolved/TimedOut 不记录本合同授权、待决请求、需求累计或退出处置；现有 snapshot/replay 未承载本业务状态。固定代码路径与 producer/状态审读见[实现基线](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#es-implementation-baseline)；实施关联 [#4866](https://github.com/nil-studio/oasis7/issues/4866)，本次文档不关闭实现任务。
-- 核对日期与基线：2026-10-19；源码 `nil-studio/oasis7@e4bfdb8d2f03a3ccdc4a61a622881c19dbd272c6`，设计为本次 PR 工作树。范围为仓库默认/native 与随仓 builtin 的静态审读；未执行 Rust、正式玩家入口、跨节点或业务验收，不覆盖未知线上工件。
-- 剩余范围：设计中的首版政策与接口已给出；实现仍需授权/承诺生命周期、需求来源与累计账本、退回/损失/复核 adapter、持久恢复和历史/下一步投影。政策平衡与实际效果尚未验证，不由“已覆盖”推导已上线。
+- 系统设计依据：[DES-WR-ES-003](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-003)：本条覆盖到期/撤销/恢复关闭、未出发释放与已出发有限履约、跨授权累计需求、数量区间互斥、组织接替、申诉及恢复。
+- 实现与验证依据：普通 Crisis 的 Active/Resolved/TimedOut 不记录本合同授权、待决请求、需求累计或退出处置；现有 snapshot/replay 未承载本业务状态。
+- 核对日期与基线：2026-10-19（同本节 `e4bfdb8d` 静态审读基线与环境，未执行业务验收）。
+- 剩余范围：实现仍需授权/承诺生命周期、需求来源与累计账本、退回/损失/复核 adapter、持久恢复和历史/下一步投影。
 
 - 要求：紧急授权到期、撤销或范围改变时，未确认的请求不能自动跨入新授权；未使用资格失效，已确认 receipt 与历史结果保留，玩家可见常态替代、补证、申诉或重新规划路径。
 - 专业权威：[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)
@@ -187,10 +191,10 @@ Trace ID: O7-REQ-c17942de-f8ae-44fe-8525-88560dccf0a3
 
 - 系统设计状态：已覆盖
 - 实现状态：部分实现
-- 系统设计依据：[DES-WR-ES-004](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-004)及其 §§6–10 的共同数据/接口、原子性、兼容和恢复合同；本条覆盖同一义务的采购/补偿/分配/rationing、真实资源/escrow 来源、物理接收/用途限制、部分结算及两维结果投影。
-- 实现与验证依据：普通市场与材料运输仍校验库存、路线、到达及其原始结算；此窄子范围不证明保供专用 allocated/partial、补偿守恒或紧急用途约束。固定代码路径与 producer/状态审读见[实现基线](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#es-implementation-baseline)；实施关联 [#4866](https://github.com/nil-studio/oasis7/issues/4866)，本次文档不关闭实现任务。
-- 核对日期与基线：2026-10-19；源码 `nil-studio/oasis7@e4bfdb8d2f03a3ccdc4a61a622881c19dbd272c6`，设计为本次 PR 工作树。范围为仓库默认/native 与随仓 builtin 的静态审读；未执行 Rust、正式玩家入口、跨节点或业务验收，不覆盖未知线上工件。
-- 剩余范围：设计中的首版政策与接口已给出；实现仍需与真实电力路径、存储/使用、OC escrow/预算的业务联合提交，以及 API/Agent/正式 Viewer、并发与恢复验证。政策平衡与实际效果尚未验证，不由“已覆盖”推导已上线。
+- 系统设计依据：[DES-WR-ES-004](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-004)：本条覆盖同一义务的采购/补偿/分配/rationing、真实资源/escrow 来源、物理接收/用途限制、部分结算及两维结果投影。
+- 实现与验证依据：普通市场与材料运输仍校验库存、路线、到达及其原始结算；此窄子范围不证明保供专用 allocated/partial、补偿守恒或紧急用途约束（见[实现基线](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#es-implementation-baseline)）。
+- 核对日期与基线：2026-10-19（同本节 `e4bfdb8d` 静态审读基线与环境，未执行业务验收）。
+- 剩余范围：实现仍需与真实电力路径、存储/使用、OC escrow/预算的业务联合提交，以及 API/Agent/正式 Viewer、并发与恢复验证。
 
 - 要求：正常价格、供需、竞争和局部故障继续由市场、合约与物流形成；只有预声明的系统性必需品危机并具备事实证据、品类、受影响范围、授权来源、开始/到期时间、介入方式、补偿/公开分配、复核和申诉入口的最小授权包，才可产生紧急世界效果。介入不得变成常态限价、永久配给、任意没收、可转让/可叠加资格或绕过路线、到达、存储、合同结算、世界资格与 receipt 的旁路。
 - 专业权威：[`PRD-GAME-018`](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-05)、[`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)

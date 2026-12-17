@@ -1,10 +1,11 @@
-//! Phase 3b dark/shadow `oasis7-ci plan` & `oasis7-ci cache-identity` unified module.
+//! Phase 3b / Wave 1a `oasis7-ci plan` & `oasis7-ci cache-identity` unified module.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
 
 pub use crate::cache_identity::*;
 pub use crate::compile_dedup::*;
+use crate::plan_projection::{build_selection_projection, cleanup_rejected_projection_files};
 pub use crate::plan_schema::*;
 use crate::plan_schema::{
     apply_flag_overrides, emit_cli_err, json_str_slice, opt_json_str, resolve_forward_host_docker,
@@ -279,6 +280,13 @@ pub fn execute_plan(
                 }
                 continue;
             }
+            if req.routing.member_manifest_escalates_full && path.ends_with("/Cargo.toml") {
+                test_policy_changed = true;
+                if escalate_full.is_none() {
+                    escalate_full = Some(format!("member_manifest_full:{path}"));
+                }
+                continue;
+            }
             let mut matched = false;
             if let Some(best_pkg) = req
                 .packages
@@ -287,6 +295,9 @@ pub fn execute_plan(
                 .max_by_key(|p| p.path_prefix.len())
             {
                 direct_pkgs.insert(best_pkg.name.clone());
+                if path.ends_with("/Cargo.toml") {
+                    test_policy_changed = true;
+                }
                 matched = true;
             }
             for vp in &req.vendor_patches {
@@ -523,6 +534,18 @@ pub fn execute_plan(
 
     verify_lane_placement_invariants(&placements)?;
 
+    if !matches!(req.profile.as_str(), "periodic-full" | "candidate-full")
+        && req.projection.formal_full_profiles_only_version == Some(1)
+    {
+        let formal_group = req
+            .projection
+            .formal
+            .as_ref()
+            .map(|f| f.group_name.as_str())
+            .unwrap_or("formal_process");
+        group_set.remove(formal_group);
+    }
+
     let dedup = deduplicate_invocations(&req.invocation_checks, flags);
     let mut cache_identities = Vec::new();
     for fam in req.cache_policy.families.values() {
@@ -647,7 +670,10 @@ fn compute_reverse_dep_closure(
 
 pub fn cmd_plan(args: &[String]) -> i32 {
     let mut input_path: Option<PathBuf> = None;
+    let mut selection_out_path: Option<PathBuf> = None;
+    let mut github_out_path: Option<PathBuf> = None;
     let mut json_out = false;
+    let mut projection_json_out = false;
     let mut strict_replay_v1 = false;
     let mut cli_flag_overrides: Vec<(String, bool)> = Vec::new();
     let mut i = 0;
@@ -667,6 +693,24 @@ pub fn cmd_plan(args: &[String]) -> i32 {
                 }
                 None => return usage_err("--input requires <plan_request.toml>"),
             },
+            "--output-selection" => match args.get(i + 1) {
+                Some(v) => {
+                    selection_out_path = Some(PathBuf::from(v));
+                    i += 2;
+                }
+                None => return usage_err("--output-selection requires <selection.json>"),
+            },
+            "--github-output" => match args.get(i + 1) {
+                Some(v) => {
+                    github_out_path = Some(PathBuf::from(v));
+                    i += 2;
+                }
+                None => return usage_err("--github-output requires <selection-outputs.txt>"),
+            },
+            "--projection-json" => {
+                projection_json_out = true;
+                i += 1;
+            }
             "--json" => {
                 json_out = true;
                 i += 1;
@@ -677,7 +721,9 @@ pub fn cmd_plan(args: &[String]) -> i32 {
                 i += 1;
             }
             "--help" | "-h" => {
-                println!("Usage: oasis7-ci plan --input <plan_request.toml> [--json]");
+                println!(
+                    "Usage: oasis7-ci plan --input <plan_request.toml> [--output-selection <path>] [--github-output <path>] [--projection-json] [--json]"
+                );
                 return 0;
             }
             other => return usage_err(&format!("unknown argument '{other}' for plan")),
@@ -690,6 +736,10 @@ pub fn cmd_plan(args: &[String]) -> i32 {
     let req = match load_plan_request_from_path(&path) {
         Ok(r) => r,
         Err(e) => {
+            cleanup_rejected_projection_files(
+                selection_out_path.as_deref(),
+                github_out_path.as_deref(),
+            );
             emit_cli_err(&e, json_out);
             return 1;
         }
@@ -699,8 +749,43 @@ pub fn cmd_plan(args: &[String]) -> i32 {
 
     match execute_plan(&req, Some(eff_flags)) {
         Ok(res) => {
+            let wants_projection =
+                selection_out_path.is_some() || github_out_path.is_some() || projection_json_out;
+            let mut rendered_projection: Option<String> = None;
+            if wants_projection {
+                match build_selection_projection(&req, &res) {
+                    Ok(proj) => {
+                        if let Err(e) = proj
+                            .write_files(selection_out_path.as_deref(), github_out_path.as_deref())
+                        {
+                            cleanup_rejected_projection_files(
+                                selection_out_path.as_deref(),
+                                github_out_path.as_deref(),
+                            );
+                            emit_cli_err(&e, json_out);
+                            return 1;
+                        }
+                        rendered_projection = Some(proj.selection_json);
+                    }
+                    Err(e) => {
+                        cleanup_rejected_projection_files(
+                            selection_out_path.as_deref(),
+                            github_out_path.as_deref(),
+                        );
+                        if !json_out && !strict_replay_v1 {
+                            eprintln!("{e}");
+                            return 2;
+                        }
+                    }
+                }
+            }
+
             if strict_replay_v1 {
                 print!("{}", res.to_strict_replay_v1_json());
+            } else if projection_json_out {
+                if let Some(p_json) = rendered_projection {
+                    print!("{p_json}");
+                }
             } else if json_out {
                 print!("{}", res.to_json());
             } else if res.rejected {
@@ -723,6 +808,10 @@ pub fn cmd_plan(args: &[String]) -> i32 {
             if res.rejected { 1 } else { 0 }
         }
         Err(e) => {
+            cleanup_rejected_projection_files(
+                selection_out_path.as_deref(),
+                github_out_path.as_deref(),
+            );
             emit_cli_err(&e, json_out);
             1
         }

@@ -172,7 +172,7 @@ class UniversalDeliveryLayout(unittest.TestCase):
             ) for package in packages
         }
         binaries['viewer'] = dict(
-            package='oasis7_viewer_runtime', target='oasis7_viewer_live', target_kind=['bin'],
+            package='oasis7_chain_runtime', target='oasis7_local_server', target_kind=['bin'],
             variant='required', ordinary=False, test=False, tests=[], ignored_tests=[],
             path='bin/viewer', sha256='b' * 64, libraries=[], cwd='.',
         )
@@ -358,7 +358,7 @@ pub fn mark(name: &str) {
                     for index in range(5)))
         (viewer / 'Cargo.toml').write_text(
             '[package]\nname="oasis7_viewer_runtime"\nversion="0.1.0"\nedition="2021"\n'
-            '[features]\ntest_tier_required=[]\n[[bin]]\nname="oasis7_viewer_live"\npath="src/main.rs"\n')
+            '[features]\ntest_tier_required=[]\n[[bin]]\nname="oasis7_local_server"\npath="src/main.rs"\n')
         (viewer / 'src/main.rs').write_text('fn main() {}\n')
         (core / 'Cargo.toml').write_text(
             '[package]\nname="oasis7"\nversion="0.1.0"\nedition="2021"\n'
@@ -963,7 +963,7 @@ pub fn mark(name: &str) {
         selected['ordinary_environment_placement'] = dict(version=1, targets=rows)
         # The Viewer is a delivery companion, not an ordinary behavior harness.
         binaries['viewer'] = dict(
-            package='oasis7_viewer_runtime', target='oasis7_viewer_live', target_kind=['bin'],
+            package='oasis7_chain_runtime', target='oasis7_local_server', target_kind=['bin'],
             variant='required', ordinary=False, test=False, tests=[], ignored_tests=[],
             path='bin/viewer', sha256='c' * 64, libraries=[], cwd='.',
         )

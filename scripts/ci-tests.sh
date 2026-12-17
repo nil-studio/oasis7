@@ -252,7 +252,7 @@ build_oasis7_viewer_binary() {
   local features="$1"
   local viewer_manifest viewer_binary
   viewer_manifest="$(mktemp)"
-  if run_cargo build -p oasis7_chain_runtime --bin oasis7_viewer_live --bin oasis7_local_server \
+  if run_cargo build -p oasis7_chain_runtime --bin oasis7_local_server \
     --features "$features" --message-format=json > "$viewer_manifest"; then
     :
   else
@@ -267,7 +267,7 @@ for line in pathlib.Path(sys.argv[1]).read_text().splitlines():
     if not line.startswith('{'):
         continue
     value = json.loads(line)
-    if value.get('reason') == 'compiler-artifact' and value.get('target', {}).get('name') == 'oasis7_viewer_live' and value.get('executable'):
+    if value.get('reason') == 'compiler-artifact' and value.get('target', {}).get('name') == 'oasis7_local_server' and value.get('executable'):
         artifacts.append(value['executable'])
 assert len(artifacts) == 1, artifacts
 assert pathlib.Path(artifacts[0]).is_file(), artifacts
@@ -1518,8 +1518,7 @@ run_cargo_tooling_baseline_contract_tests() {
   run bash ./scripts/tests/cargo-dev-worktree-isolation.test.sh
   run bash ./scripts/tests/new-task-worktree.test.sh
   run bash ./scripts/tests/check-launcher-p2p-dependency-surface.test.sh
-  run python3 ./scripts/tests/cargo-dev-architecture.test.py
-  run python3 ./scripts/tests/cargo-dev-architecture-features.test.py
+  run python3 ./scripts/governance/ci_architecture/test_ci_architecture.py
 }
 
 run_cargo_tooling_contract_tests() {
@@ -2543,7 +2542,28 @@ run_rust_baseline() {
     elif [[ "$tier" == required && -n "${OASIS7_CI_ARCHITECTURE_PLAN:-}" ]]; then
       architecture_args=(--plan "$OASIS7_CI_ARCHITECTURE_PLAN")
     fi
-    run python3 ./scripts/cargo-dev-architecture.py "${architecture_args[@]}"
+    (
+      supplement_tmp=""
+      cleanup_sup() { [[ -z "$supplement_tmp" ]] || unlink "$supplement_tmp" 2>/dev/null || true; }
+      trap cleanup_sup EXIT
+      check_args=(--repo-root "$repo_root" --architecture-rules "$repo_root/scripts/cargo-dev-architecture.json")
+      if [[ -f "$driver_dir/governance/ci_architecture/supplement_policy.py" ]]; then
+        supplement_tmp="$(mktemp "${TMPDIR:-/tmp}/oasis7-ci-arch-supplement.XXXXXX.json")"
+        "${ci_python:-python3}" -I "$driver_dir/governance/ci_architecture/supplement_policy.py" >"$supplement_tmp"
+        check_args+=(--architecture-supplement "$supplement_tmp")
+      fi
+      if [[ -n "${OASIS7_CI_BIN:-}" && -x "$OASIS7_CI_BIN" ]]; then
+        run "$OASIS7_CI_BIN" check-graph "${check_args[@]}" "${architecture_args[@]}"
+      elif [[ -x "/opt/oasis7-ci/1.3.0/bin/oasis7-ci" ]]; then
+        run /opt/oasis7-ci/1.3.0/bin/oasis7-ci check-graph "${check_args[@]}" "${architecture_args[@]}"
+      elif [[ -x "/opt/oasis7-ci/1.2.0/bin/oasis7-ci" ]]; then
+        run /opt/oasis7-ci/1.2.0/bin/oasis7-ci check-graph "${check_args[@]}" "${architecture_args[@]}"
+      elif command -v oasis7-ci >/dev/null 2>&1; then
+        run oasis7-ci check-graph "${check_args[@]}" "${architecture_args[@]}"
+      else
+        run python3 "$driver_dir/governance/ci_launcher/oasis7_ci_launcher.py" exec --bundle-dir "$repo_root/third_party/oasis7-ci" -- check-graph "${check_args[@]}" "${architecture_args[@]}"
+      fi
+    )
   fi
   run_rustsec_advisory_check
   run ./scripts/tests/check-rust-file-size.test.sh

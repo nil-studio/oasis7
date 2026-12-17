@@ -148,7 +148,7 @@ impl ViewerRuntimeLiveServer {
                         target_agent_id: Some(collector_agent_id),
                     });
                 }
-                if self.config.world_service.is_some() {
+                if self.config.uses_world_service() {
                     let (runtime_action_id, consensus_action_payload_hash, submission_status) =
                         self.submit_world_service_gameplay(&command)?;
                     if runtime_action_id != 0 {
@@ -164,50 +164,6 @@ impl ViewerRuntimeLiveServer {
                         runtime_action_id,
                         accepted_at_tick: self.world.state().time,
                         message: Some("received by world service; await committed outcome".into()),
-                    }));
-                }
-                if let Some(chain_status_bind) = self
-                    .config
-                    .chain_status_bind
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                {
-                    let chain_submit_bind = self
-                        .config
-                        .chain_submit_bind
-                        .as_deref()
-                        .map(str::trim)
-                        .filter(|value| !value.is_empty())
-                        .unwrap_or(chain_status_bind)
-                        .to_string();
-                    let submitted = chain_link::submit_chain_linked_collect_data(
-                        chain_submit_bind.as_str(),
-                        &command,
-                    )?;
-                    let runtime_action_id = submitted.action_id.expect(
-                        "chain collect_data submit must include action_id after ok=true validation",
-                    );
-                    self.runtime_action_players
-                        .insert(runtime_action_id, verified.player_id.clone());
-                    self.set_collect_data_submission_feedback(
-                        &verified,
-                        &collector_agent_id,
-                        runtime_action_id,
-                        "submitted",
-                    );
-                    return Ok(CollectDataResult::Submit(GameplayActionAck {
-                        submission_status: None,
-                        consensus_action_payload_hash: submitted.consensus_action_payload_hash,
-                        action_id: "collect_data".to_string(),
-                        target_agent_id: collector_agent_id,
-                        player_id: verified.player_id,
-                        runtime_action_id,
-                        accepted_at_tick: self.world.state().time,
-                        message: Some(
-                            "submitted data collection to chain runtime; wait for committed world sync"
-                                .to_string(),
-                        ),
                     }));
                 }
                 let runtime_action_id = self.world.submit_action(RuntimeAction::CollectData {

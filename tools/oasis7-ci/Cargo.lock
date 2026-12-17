@@ -4,4 +4,4 @@ version = 4
 
 [[package]]
 name = "oasis7-ci"
-version = "1.0.0"
+version = "1.3.0"

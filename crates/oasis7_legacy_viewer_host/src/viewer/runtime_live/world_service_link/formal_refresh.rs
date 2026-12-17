@@ -47,12 +47,10 @@ pub(super) fn prepare_formal_refresh(
     }
     Ok(PreparedChainLinkedRuntimeUpdate {
         committed_height: view.version().commit.position,
-        source: (None, None),
-        source_epoch: 0,
         world: oasis7_runtime_host::world::new_with_state(view.projection().state.clone()),
-        verified_view: Some(view),
+        verified_view: view,
         // Snapshot refresh does not assert a lossless Changes stream.
-        service_events: Some(Vec::new()),
+        service_events: Vec::new(),
         intent_results: Vec::new(),
     })
 }

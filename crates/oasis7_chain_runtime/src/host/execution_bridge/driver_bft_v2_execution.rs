@@ -193,6 +193,10 @@ pub(super) fn finish_prepared_world_transition(
     super::governance::validate_set_change_actions_have_registry_v2(&next_world, &runtime_actions)?;
     let has_set_change_action =
         super::governance::has_validator_set_change_action_v2(&runtime_actions);
+    let originals = super::governance::GovernanceOriginals::select(
+        commit_context.committed_actions,
+        &runtime_actions,
+    )?;
     for (action, origin, authorization) in runtime_actions {
         if let Some(authorization) = authorization {
             next_world.submit_governance_action(action, authorization);
@@ -263,9 +267,8 @@ pub(super) fn finish_prepared_world_transition(
         .map_err(|error| format!("compute BFT V2 post manifest: {error:?}"))?;
     let (transition, transition_ref) = super::governance::transition_metadata_for_schedule(
         schedule,
-        &commit_context.committed_actions,
         has_set_change_action,
-        Some(&next_world),
+        Some((&next_world, &originals)),
     )?;
     Ok(ExecutedWorldTransition {
         world: next_world,

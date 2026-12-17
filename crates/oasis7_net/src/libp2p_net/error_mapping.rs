@@ -240,12 +240,19 @@ mod tests {
     }
 
     #[test]
-    fn network_protocol_unavailable_availability_gap_maps_to_not_available() {
-        let response = error_response_from_world_error(&WorldError::NetworkProtocolUnavailable {
-            protocol: "no connected peers for protocol /aw/node/replication/ping".to_string(),
-        });
-        assert_eq!(response.code, DistributedErrorCode::ErrNotAvailable);
-        assert!(response.retryable);
+    fn network_protocol_unavailable_peer_and_provider_gaps_map_to_retryable_not_available() {
+        for protocol in [
+            "no connected peers for protocol /aw/node/replication/ping",
+            "libp2p-replication no admissible connected peers for protocol /aw/node/replication/ping",
+            "libp2p-replication no healthy connected providers for protocol /aw/node/replication/ping",
+        ] {
+            let response =
+                error_response_from_world_error(&WorldError::NetworkProtocolUnavailable {
+                    protocol: protocol.to_string(),
+                });
+            assert_eq!(response.code, DistributedErrorCode::ErrNotAvailable);
+            assert!(response.retryable);
+        }
     }
 
     #[test]
@@ -260,28 +267,6 @@ mod tests {
         assert!(world_error_is_retryable_connection_gap(&err));
 
         let response = error_response_from_world_error(&err);
-        assert_eq!(response.code, DistributedErrorCode::ErrNotAvailable);
-        assert!(response.retryable);
-    }
-
-    #[test]
-    fn network_protocol_unavailable_no_admissible_peers_maps_to_not_available() {
-        let response = error_response_from_world_error(&WorldError::NetworkProtocolUnavailable {
-            protocol:
-                "libp2p-replication no admissible connected peers for protocol /aw/node/replication/ping"
-                    .to_string(),
-        });
-        assert_eq!(response.code, DistributedErrorCode::ErrNotAvailable);
-        assert!(response.retryable);
-    }
-
-    #[test]
-    fn network_protocol_unavailable_no_healthy_provider_maps_to_not_available() {
-        let response = error_response_from_world_error(&WorldError::NetworkProtocolUnavailable {
-            protocol:
-                "libp2p-replication no healthy connected providers for protocol /aw/node/replication/ping"
-                    .to_string(),
-        });
         assert_eq!(response.code, DistributedErrorCode::ErrNotAvailable);
         assert!(response.retryable);
     }

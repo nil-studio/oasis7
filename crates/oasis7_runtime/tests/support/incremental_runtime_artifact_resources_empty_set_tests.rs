@@ -2,12 +2,21 @@ use super::*;
 
 #[test]
 fn builtin_remove_missing_entry_prunes_existing_empty_set_but_absent_set_is_noop() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
-    for &compression in compressions {
+    builtin_remove_missing_entry_prunes_existing_empty_set_but_absent_set_is_noop_case(
+        PageCompression::Raw,
+    );
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn builtin_remove_missing_entry_prunes_existing_empty_set_but_absent_set_is_noop_zstd() {
+    builtin_remove_missing_entry_prunes_existing_empty_set_but_absent_set_is_noop_case(
+        PageCompression::Zstd,
+    );
+}
+fn builtin_remove_missing_entry_prunes_existing_empty_set_but_absent_set_is_noop_case(
+    compression: PageCompression,
+) {
+    {
         let (manifest, delta, mut builtins) = transition_sources();
         builtins.insert("empty-set".into(), BTreeMap::new());
 

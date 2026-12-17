@@ -10,6 +10,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -26,6 +27,7 @@ from ci_engine.dependency_impact import dependency_impact_candidates  # noqa: E4
 from ci_replay import (  # noqa: E402
     audit_corpus,
     audit_sample,
+    build_live_plan_request_toml,
     extract_rolling_corpus,
     normalize_replay_output,
     normalize_v0_planner_output,
@@ -449,6 +451,128 @@ class ObligationAuditorTests(unittest.TestCase):
 
 
 class RollingAndCompareRunnerTests(unittest.TestCase):
+    _SHARED_CACHE_TMP: tempfile.TemporaryDirectory[str] | None = None
+
+    def test_member_feature_table_delta_requests_full_coverage(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="oasis7-ci-feature-routing-") as tmp:
+            root = Path(tmp)
+
+            def git(*args: str) -> str:
+                return subprocess.run(
+                    ["git", "-C", str(root), *args], check=True, capture_output=True, text=True,
+                ).stdout.strip()
+
+            def write(path: str, contents: str) -> None:
+                dest = root / path
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_text(contents, encoding="utf-8")
+
+            def commit(label: str) -> str:
+                git("add", ".")
+                git("commit", "-qm", label)
+                return git("rev-parse", "HEAD")
+
+            git("init", "-q")
+            git("config", "user.email", "ci-replay@example.invalid")
+            git("config", "user.name", "CI Replay")
+            write("Cargo.toml", '[workspace]\nmembers = ["crates/client"]\n')
+            member = "crates/client/Cargo.toml"
+            nested = "crates/client/fixture/Cargo.toml"
+            manifest = '[package]\nname = "client"\nversion = "0.1.0"\n'
+            features = "[features]\nextra = []\n"
+            write(member, manifest + features)
+            write(nested, manifest + features)
+            base = commit("base")
+
+            write(member, manifest + '[dependencies]\nserde = "1"\n' + features)
+            write(nested, manifest)
+            unrelated = commit("member dependency and nested fixture feature changes")
+            write(member, manifest + '[features]\nextra = ["new"]\nnew = []\n')
+            rewired = commit("member feature edge change")
+            write(member, manifest)
+            removed = commit("member feature removal")
+            write(member, manifest + features)
+            restored = commit("member feature reintroduced")
+
+            for profile in ("pr-fast", "main-fast"):
+                for before, head, expected in (
+                    (base, unrelated, False),
+                    (base, rewired, True),
+                    (base, removed, True),
+                    (removed, restored, True),
+                ):
+                    with self.subTest(profile=profile, head=head):
+                        request = tomllib.loads(build_live_plan_request_toml(
+                            root, policy_ref=base, changed_files=[member, nested],
+                            base_ref=before, head_ref=head, profile=profile,
+                        ))
+                        triggers = request["routing"]["global_full_trigger_globs"]
+                        self.assertEqual(member in triggers, expected)
+                        self.assertNotIn(nested, triggers)
+                        self.assertIn("Cargo.toml", triggers)
+                        self.assertTrue(request["test_policy_changed"])
+
+    def test_independent_runtime_callers_keep_trusted_ordinary_inventory(self) -> None:
+        from ci_replay.live_shadow_plan import _resolve_frozen_binary
+
+        policy_ref = "HEAD"
+        scope = json.loads(subprocess.check_output(
+            ["git", "show", f"{policy_ref}:scripts/ci-required-scope.json"],
+            cwd=REPO_ROOT,
+        ))
+        native = set(scope["oasis7_required_packages"])
+        wasm = set(scope["oasis7_required_wasm_packages"])
+        caller = "scripts/hosted-account-staging-smoke.sh"
+        launcher = "crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher.rs"
+        host_fixtures = {
+            fixture
+            for package in native
+            for fixture in scope["package_capabilities"].get(package, {}).get("host_docker_wasm_fixtures", ())
+        }
+        self.assertTrue(host_fixtures)
+        assert self._SHARED_CACHE_TMP is not None
+        binary = _resolve_frozen_binary(REPO_ROOT, cache_root=Path(self._SHARED_CACHE_TMP.name))
+        flags = {"enable_rust_planner": True, "enable_inline_container_cache": True}
+        for changed, caller_changed in (
+            ([caller], True),
+            ([launcher, caller], True),
+            ([launcher], False),
+        ):
+            with self.subTest(paths=changed), tempfile.TemporaryDirectory() as tmp:
+                request = Path(tmp) / "plan_request.toml"
+                request.write_text(build_live_plan_request_toml(
+                    REPO_ROOT, policy_ref=policy_ref, changed_files=changed, flags=flags,
+                ), encoding="utf-8")
+                run = subprocess.run(
+                    [str(binary), "plan", "--input", str(request), "--json"],
+                    check=True, capture_output=True, text=True, timeout=60,
+                )
+                plan = json.loads(run.stdout)
+                self.assertEqual(plan["status"], "ok")
+                self.assertEqual(plan["scope"], "targeted")
+                selected = set(plan["selected_packages"])
+                if caller_changed:
+                    self.assertTrue(native <= selected, native - selected)
+                    self.assertTrue(wasm <= set(plan["required_wasm_packages"]))
+                    self.assertTrue(host_fixtures <= set(plan["required_host_docker_wasm_fixtures"]))
+                    self.assertTrue(plan["host_docker_partitions"])
+                    self.assertTrue(plan["host_docker_targets"])
+                    self.assertIn("operational_contracts", plan["groups"])
+                else:
+                    self.assertIn("oasis7_launcher_backend", selected)
+                    self.assertFalse(native <= selected)
+                    self.assertFalse(plan["host_docker_targets"])
+                    self.assertFalse(plan["required_wasm_packages"])
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._SHARED_CACHE_TMP = tempfile.TemporaryDirectory(prefix="oasis7-ci-shared-replay-cache-")
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        if cls._SHARED_CACHE_TMP is not None:
+            cls._SHARED_CACHE_TMP.cleanup()
+            cls._SHARED_CACHE_TMP = None
     def test_extract_rolling_smoke_on_real_repo(self) -> None:
         rolling = extract_rolling_corpus(REPO_ROOT, count=5)
         self.assertEqual(rolling["corpus_schema_version"], 1)
@@ -646,8 +770,9 @@ elif mode == "bad_drop_host_docker":
                     "enable_rust_planner": False,
                 },
             )
-        with tempfile.TemporaryDirectory(prefix="oasis7-ci-sub3b-test-cache-") as cache_tmp:
-            c_root = Path(cache_tmp)
+        assert self._SHARED_CACHE_TMP is not None
+        if True:
+            c_root = Path(self._SHARED_CACHE_TMP.name)
             diff_res = run_live_plan_for_diff(
                 REPO_ROOT,
                 base_ref="HEAD~1",
@@ -664,6 +789,425 @@ elif mode == "bad_drop_host_docker":
             )
             self.assertTrue(roll_audit["all_samples_planned"])
             self.assertEqual(roll_audit["evaluated_count"], 3)
+
+
+
+    def test_frozen_semantic_baseline_selfcheck_decouples_from_v0_script(self) -> None:
+        from ci_replay import (
+            FROZEN_SEMANTIC_BASELINE_PATH,
+            load_frozen_semantic_baseline,
+            run_frozen_baseline_selfcheck,
+        )
+
+        corpus = _load_curated_corpus()
+        frozen_doc = load_frozen_semantic_baseline(FROZEN_SEMANTIC_BASELINE_PATH)
+        self.assertEqual(frozen_doc["schema_version"], 1)
+        self.assertEqual(frozen_doc["sealed_against_ci_version"], "1.0.0")
+
+        report = run_frozen_baseline_selfcheck(corpus)
+        self.assertEqual(report["total_samples"], 8)
+        self.assertEqual(report["passed_samples"], 7)
+        self.assertEqual(report["failed_samples"], 0)
+        self.assertEqual(report["incomplete_coverage_samples"], 1)
+        self.assertEqual(report["coverage_regressions"], 0)
+
+        # Simulate Wave 1d retirement where scripts/plan-rust-required-scope.py is physically absent.
+        with tempfile.TemporaryDirectory(prefix="oasis7-ci-no-v0-root-") as no_v0_tmp:
+            empty_root = Path(no_v0_tmp)
+            offline_report = run_v0_selfcheck(empty_root, corpus, real_planner=False)
+            self.assertEqual(offline_report["passed_samples"], 7)
+            self.assertEqual(offline_report["failed_samples"], 0)
+
+        cli_proc = subprocess.run(
+            [
+                sys.executable,
+                str(CI_REPLAY_DIR / "replay_runner.py"),
+                "replay-frozen-baseline",
+                "--corpus",
+                str(CURATED_CORPUS_PATH),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(cli_proc.returncode, 0, msg=cli_proc.stderr)
+        self.assertEqual(json.loads(cli_proc.stdout)["passed_samples"], 7)
+
+    def test_live_selection_projection_and_rust_v1_baseline_reconciliation(self) -> None:
+        import importlib.util
+        from ci_replay import (
+            build_live_plan_request_toml,
+            compare_selection_projection_shadow,
+            run_live_plan_for_diff,
+            run_rolling_shadow_plan_audit,
+        )
+
+        art_spec = importlib.util.spec_from_file_location(
+            "_ci_test_artifacts_proj_check",
+            REPO_ROOT / "scripts" / "ci-test-artifacts.py",
+        )
+        assert art_spec is not None and art_spec.loader is not None
+        art_mod = importlib.util.module_from_spec(art_spec)
+        art_spec.loader.exec_module(art_mod)
+
+        assert self._SHARED_CACHE_TMP is not None
+        if True:
+            c_root = Path(self._SHARED_CACHE_TMP.name)
+            fast_res = run_live_plan_for_diff(
+                REPO_ROOT,
+                base_ref="HEAD~1",
+                head_ref="HEAD",
+                policy_ref="HEAD~1",
+                profile="pr-fast",
+                include_selection_projection=True,
+                cache_root=c_root,
+            )
+            self.assertEqual(fast_res["returncode"], 0)
+            self.assertIn("selection_projection", fast_res)
+            rust_sel = fast_res["selection_projection"]["selection"]
+            gh_outs = fast_res["selection_projection"]["github_outputs"]
+            self.assertIn("ordinary_execution_contract", rust_sel)
+            self.assertIn("workspace_support_execution_contract", rust_sel)
+            self.assertIn("run_rust_architecture", gh_outs)
+            self.assertIn("ordinary_partitions", gh_outs)
+            self.assertIn("workspace_support_partitions", gh_outs)
+            art_mod.resolve_ordinary_execution_contract(rust_sel)
+
+            v0_equiv = dict(rust_sel)
+            shadow_cmp = compare_selection_projection_shadow(v0_equiv, rust_sel)
+            self.assertTrue(shadow_cmp["parity_passed"], msg=json.dumps(shadow_cmp))
+            degraded = dict(rust_sel, groups=[g for g in rust_sel["groups"] if g != "baseline"])
+            bad_cmp = compare_selection_projection_shadow(v0_equiv, degraded)
+            self.assertFalse(bad_cmp["parity_passed"])
+
+            full_res = run_live_plan_for_diff(
+                REPO_ROOT,
+                head_ref="HEAD",
+                policy_ref="HEAD",
+                profile="periodic-full",
+                include_selection_projection=True,
+                cache_root=c_root,
+            )
+            self.assertEqual(full_res["returncode"], 0)
+            full_sel = full_res["selection_projection"]["selection"]
+            self.assertEqual(full_sel["scope"], "explicit-full")
+            self.assertEqual(
+                full_sel["ordinary_partitions"],
+                ["runtime", "component-libs", "integrations-0", "integrations-1"],
+            )
+            self.assertTrue(full_sel["formal_shards"])
+            self.assertTrue(full_sel["command_center_package"])
+            art_mod.resolve_ordinary_execution_contract(full_sel)
+            self.assertIsNotNone(art_mod.fast_plan(full_sel))
+
+            wasm_req_toml = build_live_plan_request_toml(
+                REPO_ROOT,
+                policy_ref="HEAD",
+                changed_files=["crates/oasis7_viewer_codec/src/lib.rs"],
+                profile="pr-fast",
+                include_projection=True,
+            )
+            with tempfile.TemporaryDirectory(prefix="oasis7-ci-wasm-arch-") as wasm_tmp:
+                w_req = Path(wasm_tmp) / "req.toml"
+                w_sel = Path(wasm_tmp) / "selection.json"
+                w_req.write_text(wasm_req_toml, encoding="utf-8")
+                from ci_replay.live_shadow_plan import _resolve_frozen_binary
+                cand_bin = _resolve_frozen_binary(REPO_ROOT, cache_root=c_root, prefer_candidate_source=True)
+                w_proc = subprocess.run(
+                    [str(cand_bin), "plan", "--input", str(w_req), "--output-selection", str(w_sel), "--json"],
+                    capture_output=True, text=True, check=False,
+                )
+                self.assertEqual(w_proc.returncode, 0, w_proc.stderr)
+                w_plan = json.loads(w_sel.read_text(encoding="utf-8"))
+                self.assertTrue(w_plan["oasis7_required_wasm_packages"])
+                self.assertNotIn("build_policy", w_plan["architecture"])
+                self.assertNotIn("build_policy_version", w_plan["architecture"])
+
+                rt_req_toml = build_live_plan_request_toml(
+                    REPO_ROOT,
+                    policy_ref="HEAD",
+                    base_ref="HEAD",
+                    head_ref="HEAD",
+                    changed_files=["crates/oasis7_runtime/src/lib.rs"],
+                    profile="pr-fast",
+                    include_projection=True,
+                )
+                rt_req = Path(wasm_tmp) / "rt_req.toml"
+                rt_sel = Path(wasm_tmp) / "rt_selection.json"
+                rt_req.write_text(rt_req_toml, encoding="utf-8")
+                rt_proc = subprocess.run(
+                    [str(cand_bin), "plan", "--input", str(rt_req), "--output-selection", str(rt_sel), "--json"],
+                    capture_output=True, text=True, check=False,
+                )
+                self.assertEqual(rt_proc.returncode, 0, rt_proc.stderr)
+                rt_plan = json.loads(rt_sel.read_text(encoding="utf-8"))
+                self.assertEqual(rt_plan.get("risk_test_inventory_version"), 1)
+                self.assertTrue(rt_plan.get("ordinary_risk_targets"))
+                supplements = art_mod.ordinary_risk_supplements(rt_plan)
+                self.assertTrue(any(t["target_name"] == "incremental_full_scales" for t in supplements))
+
+                exempt_req_toml = build_live_plan_request_toml(
+                    REPO_ROOT,
+                    policy_ref="HEAD",
+                    base_ref="HEAD",
+                    head_ref="HEAD",
+                    changed_files=["crates/oasis7_runtime/tests/pr_fast_runtime.rs"],
+                    profile="pr-fast",
+                    include_projection=True,
+                )
+                ex_req = Path(wasm_tmp) / "ex_req.toml"
+                ex_sel = Path(wasm_tmp) / "ex_selection.json"
+                ex_req.write_text(exempt_req_toml, encoding="utf-8")
+                ex_proc = subprocess.run(
+                    [str(cand_bin), "plan", "--input", str(ex_req), "--output-selection", str(ex_sel), "--json"],
+                    capture_output=True, text=True, check=False,
+                )
+                self.assertEqual(ex_proc.returncode, 0, ex_proc.stderr)
+                ex_plan = json.loads(ex_sel.read_text(encoding="utf-8"))
+                self.assertNotIn("ordinary_risk_targets", ex_plan)
+                self.assertNotIn("risk_test_inventory_version", ex_plan)
+
+                from ci_replay.live_shadow_plan import _is_scale_contract_exempt
+                with tempfile.TemporaryDirectory(prefix="oasis7-ci-custom-test-path-") as custom_tmp:
+                    c_repo = Path(custom_tmp) / "repo"
+                    (c_repo / "crates" / "demo" / "src").mkdir(parents=True)
+                    (c_repo / "crates" / "demo" / "tests").mkdir(parents=True)
+                    (c_repo / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/demo"]\n', encoding="utf-8")
+                    (c_repo / "crates/demo/Cargo.toml").write_text(
+                        '[package]\nname = "demo"\nversion = "0.1.0"\nedition = "2021"\n\n'
+                        '[lib]\npath = "tests/core_lib.rs"\n\n'
+                        '[[test]]\nname = "scale"\npath = "tests/contracts.rs"\n',
+                        encoding="utf-8",
+                    )
+                    (c_repo / "crates/demo/tests/core_lib.rs").write_text("pub fn v() -> i32 { 1 }\n", encoding="utf-8")
+                    (c_repo / "crates/demo/tests/contracts.rs").write_text(
+                        "mod /* raw ident mount */ r#helper;\n#[test] fn c() { assert_eq!(helper::h(), 1); }\n",
+                        encoding="utf-8",
+                    )
+                    (c_repo / "crates/demo/tests/helper.rs").write_text("pub fn h() -> i32 { 1 }\n", encoding="utf-8")
+                    (c_repo / "crates/demo/tests/unrelated.rs").write_text("#[test] fn u() { assert_eq!(2, 2); }\n", encoding="utf-8")
+                    for gcmd in (
+                        ["git", "init", "-q"],
+                        ["git", "config", "user.email", "ci@example.com"],
+                        ["git", "config", "user.name", "CI"],
+                        ["git", "add", "."],
+                        ["git", "commit", "-q", "-m", "init"],
+                    ):
+                        subprocess.run(gcmd, cwd=c_repo, check=True)
+                    custom_scale_cfg = {
+                        "version": 1,
+                        "targets": [{"package": "demo", "target_kind": "test", "target_name": "scale", "cases": ["c"]}],
+                    }
+                    self.assertFalse(
+                        _is_scale_contract_exempt(
+                            c_repo,
+                            [("HEAD", "HEAD")],
+                            ["crates/demo/tests/core_lib.rs"],
+                            custom_scale_cfg,
+                            {"demo": "crates/demo"},
+                            {"demo": set()},
+                        )
+                    )
+                    self.assertFalse(
+                        _is_scale_contract_exempt(
+                            c_repo,
+                            [("HEAD", "HEAD")],
+                            ["crates/demo/tests/contracts.rs"],
+                            custom_scale_cfg,
+                            {"demo": "crates/demo"},
+                            {"demo": set()},
+                        )
+                    )
+                    self.assertFalse(
+                        _is_scale_contract_exempt(
+                            c_repo,
+                            [("HEAD", "HEAD")],
+                            ["crates/demo/tests/helper.rs"],
+                            custom_scale_cfg,
+                            {"demo": "crates/demo"},
+                            {"demo": set()},
+                        )
+                    )
+                    self.assertTrue(
+                        _is_scale_contract_exempt(
+                            c_repo,
+                            [("HEAD", "HEAD")],
+                            ["crates/demo/tests/unrelated.rs"],
+                            custom_scale_cfg,
+                            {"demo": "crates/demo"},
+                            {"demo": set()},
+                        )
+                    )
+                    q_src = f"const Q: char = {chr(39)}{chr(34)}{chr(39)}; mod /* nested /* comment */ */ quoted_helper;\n#[test] fn c() {{ assert_eq!(Q, {chr(39)}{chr(34)}{chr(39)}); }}\n"
+                    (c_repo / "crates/demo/tests/contracts.rs").write_text(q_src, encoding="utf-8")
+                    (c_repo / "crates/demo/tests/quoted_helper.rs").write_text("pub fn q() -> i32 { 7 }\n", encoding="utf-8")
+                    subprocess.run(["git", "add", "."], cwd=c_repo, check=True)
+                    subprocess.run(["git", "commit", "-q", "-m", "char-quote-mount"], cwd=c_repo, check=True)
+                    self.assertFalse(
+                        _is_scale_contract_exempt(
+                            c_repo,
+                            [("HEAD", "HEAD")],
+                            ["crates/demo/tests/quoted_helper.rs"],
+                            custom_scale_cfg,
+                            {"demo": "crates/demo"},
+                            {"demo": set()},
+                        )
+                    )
+                    b_inc = f"include! {{ concat!({chr(34)}hel{chr(34)}, {chr(34)}per.rs{chr(34)}) }}\n#[test] fn c() {{ assert_eq!(h(), 1); }}\n"
+                    (c_repo / "crates/demo/tests/contracts.rs").write_text(b_inc, encoding="utf-8")
+                    subprocess.run(["git", "add", "."], cwd=c_repo, check=True)
+                    subprocess.run(["git", "commit", "-q", "-m", "brace-delimited-include"], cwd=c_repo, check=True)
+                    self.assertFalse(
+                        _is_scale_contract_exempt(
+                            c_repo,
+                            [("HEAD", "HEAD")],
+                            ["crates/demo/tests/helper.rs"],
+                            custom_scale_cfg,
+                            {"demo": "crates/demo"},
+                            {"demo": set()},
+                        )
+                    )
+                    (c_repo / "crates/demo/tests/scale.txt").write_text("mod helper;\n#[test] fn c() { assert_eq!(helper::h(), 1); }\n", encoding="utf-8")
+                    (c_repo / "crates/demo/Cargo.toml").write_text(
+                        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n"
+                        "[lib]\npath = \"tests/core_lib.rs\"\n\n"
+                        "[[test]]\nname = \"scale\"\npath = \"tests/scale.txt\"\n",
+                        encoding="utf-8",
+                    )
+                    subprocess.run(["git", "add", "."], cwd=c_repo, check=True)
+                    subprocess.run(["git", "commit", "-q", "-m", "non-rs-scale-root"], cwd=c_repo, check=True)
+                    self.assertFalse(
+                        _is_scale_contract_exempt(
+                            c_repo,
+                            [("HEAD", "HEAD")],
+                            ["crates/demo/tests/helper.rs"],
+                            custom_scale_cfg,
+                            {"demo": "crates/demo"},
+                            {"demo": set()},
+                        )
+                    )
+                    (c_repo / "crates/demo/Cargo.toml").write_text(
+                        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n"
+                        "[lib]\npath = \"tests/core_lib.rs\"\n\n"
+                        "[[test]]\nname = \"scale\"\npath = \"tests/contracts.rs\"\n",
+                        encoding="utf-8",
+                    )
+                    (c_repo / "crates/dep/src").mkdir(parents=True, exist_ok=True)
+                    (c_repo / "Cargo.toml").write_text("[workspace]\nmembers = [\"crates/demo\", \"crates/dep\"]\n", encoding="utf-8")
+                    (c_repo / "crates/dep/Cargo.toml").write_text("[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2021\"\n", encoding="utf-8")
+                    alias_src = f"use std::include as inc;\ninc!(concat!({chr(34)}../../demo/tests/hel{chr(34)}, {chr(34)}per.rs{chr(34)}));\n"
+                    (c_repo / "crates/dep/src/lib.rs").write_text(alias_src, encoding="utf-8")
+                    (c_repo / "crates/demo/tests/contracts.rs").write_text("#[test] fn c() { assert_eq!(1, 1); }\n", encoding="utf-8")
+                    subprocess.run(["git", "add", "."], cwd=c_repo, check=True)
+                    subprocess.run(["git", "commit", "-q", "-m", "cross-pkg-aliased-include"], cwd=c_repo, check=True)
+                    self.assertFalse(
+                        _is_scale_contract_exempt(
+                            c_repo,
+                            [("HEAD", "HEAD")],
+                            ["crates/demo/tests/helper.rs"],
+                            custom_scale_cfg,
+                            {"demo": "crates/demo", "dep": "crates/dep"},
+                            {"demo": {"dep"}, "dep": set()},
+                        )
+                    )
+                    (c_repo / "crates/dep/src/lib.rs").write_text("pub fn clean() -> i32 { 1 }\n", encoding="utf-8")
+                    (c_repo / "crates/dep/tests").mkdir(parents=True, exist_ok=True)
+                    (c_repo / "crates/dep/tests/unrelated.rs").write_text("#[test] fn u() {}\n", encoding="utf-8")
+                    (c_repo / "crates/demo/tests/contracts.rs").write_text("mod helper;\n#[test] fn c() { assert_eq!(helper::h(), 1); }\n", encoding="utf-8")
+                    subprocess.run(["git", "add", "."], cwd=c_repo, check=True)
+                    subprocess.run(["git", "commit", "-q", "-m", "two-owner-cache-isolation"], cwd=c_repo, check=True)
+                    two_owner_cfg = {
+                        "version": 1,
+                        "targets": [
+                            {"package": "dep", "target_kind": "lib", "target_name": "dep", "cases": ["x"]},
+                            {"package": "demo", "target_kind": "test", "target_name": "scale", "cases": ["c"]},
+                        ],
+                    }
+                    self.assertFalse(
+                        _is_scale_contract_exempt(
+                            c_repo,
+                            [("HEAD", "HEAD")],
+                            ["crates/dep/tests/unrelated.rs", "crates/demo/tests/helper.rs"],
+                            two_owner_cfg,
+                            {"demo": "crates/demo", "dep": "crates/dep"},
+                            {"demo": set(), "dep": set()},
+                        )
+                    )
+                    (c_repo / "crates/dep/Cargo.toml").write_text(
+                        "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n"
+                        "[lib]\npath = \"src/lib.txt\"\n",
+                        encoding="utf-8",
+                    )
+                    (c_repo / "crates/dep/src/lib.txt").write_text(
+                        f"include!({chr(34)}../../demo/tests/helper.rs{chr(34)});\n",
+                        encoding="utf-8",
+                    )
+                    (c_repo / "crates/demo/tests/contracts.rs").write_text("#[test] fn c() { assert_eq!(1, 1); }\n", encoding="utf-8")
+                    subprocess.run(["git", "add", "."], cwd=c_repo, check=True)
+                    subprocess.run(["git", "commit", "-q", "-m", "non-rs-dependency-lib-root"], cwd=c_repo, check=True)
+                    self.assertFalse(
+                        _is_scale_contract_exempt(
+                            c_repo,
+                            [("HEAD", "HEAD")],
+                            ["crates/demo/tests/helper.rs"],
+                            custom_scale_cfg,
+                            {"demo": "crates/demo", "dep": "crates/dep"},
+                            {"demo": {"dep"}, "dep": set()},
+                        )
+                    )
+                    (c_repo / "shared").mkdir(parents=True, exist_ok=True)
+                    (c_repo / "shared/bridge.rs").write_text(
+                        f"include!({chr(34)}../crates/demo/tests/helper.rs{chr(34)});\n",
+                        encoding="utf-8",
+                    )
+                    (c_repo / "crates/dep/Cargo.toml").write_text(
+                        "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n"
+                        "[lib]\npath = \"../../shared/bridge.rs\"\n",
+                        encoding="utf-8",
+                    )
+                    subprocess.run(["git", "add", "."], cwd=c_repo, check=True)
+                    subprocess.run(["git", "commit", "-q", "-m", "out-of-member-dependency-lib-root"], cwd=c_repo, check=True)
+                    self.assertFalse(
+                        _is_scale_contract_exempt(
+                            c_repo,
+                            [("HEAD", "HEAD")],
+                            ["crates/demo/tests/helper.rs"],
+                            custom_scale_cfg,
+                            {"demo": "crates/demo", "dep": "crates/dep"},
+                            {"demo": {"dep"}, "dep": set()},
+                        )
+                    )
+                    (c_repo / "crates/demo/tests/contracts.rs").unlink()
+                    (c_repo / "crates/demo/tests/contracts.rs").symlink_to("helper.rs")
+                    subprocess.run(["git", "add", "."], cwd=c_repo, check=True)
+                    subprocess.run(["git", "commit", "-q", "-m", "symlink-scale-root"], cwd=c_repo, check=True)
+                    self.assertFalse(
+                        _is_scale_contract_exempt(
+                            c_repo,
+                            [("HEAD", "HEAD")],
+                            ["crates/demo/tests/helper.rs"],
+                            custom_scale_cfg,
+                            {"demo": "crates/demo"},
+                            {"demo": set()},
+                        )
+                    )
+
+                dropped_risk = {k: v for k, v in rt_plan.items() if k not in {"risk_test_inventory_version", "ordinary_risk_targets"}}
+                risk_cmp = compare_selection_projection_shadow(rt_plan, dropped_risk)
+                self.assertFalse(risk_cmp["parity_passed"])
+                mismatch_fields = {m["field"] for m in risk_cmp["mismatches"]}
+                self.assertIn("risk_test_inventory_version", mismatch_fields)
+                self.assertIn("ordinary_risk_targets", mismatch_fields)
+
+            roll_rust = run_rolling_shadow_plan_audit(
+                REPO_ROOT,
+                count=3,
+                baseline_carrier="rust-cli-v1",
+                cache_root=c_root,
+            )
+            self.assertEqual(roll_rust["baseline_carrier"], "rust-cli-v1")
+            self.assertTrue(roll_rust["all_samples_planned"])
+            self.assertTrue(roll_rust["obligation_gate_passed"], msg=json.dumps(roll_rust["obligation_audit"]))
 
 
 if __name__ == "__main__":

@@ -26,7 +26,7 @@ fn subprocess(path: &std::path::Path, mode: &str, input: &[u8]) {
     subprocess_for(TEST, path, mode, input);
 }
 
-fn subprocess_for(test: &str, path: &std::path::Path, mode: &str, input: &[u8]) {
+fn subprocess_for(test: &str, path: &std::path::Path, mode: &str, input: &[u8]) -> String {
     let mut child = Command::new(path)
         .args(["--exact", test.split_once("::").unwrap().1, "--nocapture"])
         .env(MODE, mode)
@@ -41,6 +41,7 @@ fn subprocess_for(test: &str, path: &std::path::Path, mode: &str, input: &[u8]) 
         output.status.success() && stdout.contains(&format!("finished-{mode}")),
         "{stdout}"
     );
+    stdout
 }
 
 #[test]

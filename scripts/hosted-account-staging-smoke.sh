@@ -9,7 +9,9 @@ usage() {
   cat <<'USAGE'
 Usage: ./scripts/hosted-account-staging-smoke.sh [options]
 
-Run a repo-owned hosted account-continuity smoke against `oasis7_game_launcher`.
+Run a local-only legacy SMTP account-continuity diagnostic against
+`oasis7_game_launcher`, with the selected local or staging SMTP/store settings.
+Use hosted-passkey-world-runtime-smoke.mjs to verify the v2 account/runtime flow.
 
 This script does not provide a browser session public key or perform runtime
 session registration. It is not hosted-join readiness evidence.
@@ -34,7 +36,7 @@ Options:
   --otp-timeout <secs>           Wait timeout for OTP fetch command (default: 90)
   --startup-timeout <secs>       Wait timeout for launcher HTTP listener (default: 120)
   --out-dir <path>               Artifact root (default: output/playwright/hosted-account)
-  --viewer-host <host>           Viewer host bind (default: 127.0.0.1)
+  --viewer-host 127.0.0.1         Loopback-only viewer HTTP bind
   --viewer-port <port>           Viewer HTTP port (default: 6411)
   --web-bind <host:port>         Viewer WS bind (default: 127.0.0.1:6412)
   --live-bind <host:port>        Runtime live bind (default: 127.0.0.1:6413)
@@ -42,7 +44,7 @@ Options:
   --store-backend <mode>         Override hosted account store backend.
                                  Defaults: local=file, staging=inherit
   --launcher-bin <path>          Reuse an existing launcher binary
-  --viewer-live-bin <path>       Reuse an existing oasis7_viewer_live binary
+  --local-server-bin <path>       Reuse an existing oasis7_local_server binary
   --skip-build                   Do not build launcher before smoke
   -h, --help                     Show this help
 
@@ -125,7 +127,7 @@ live_bind="127.0.0.1:6413"
 viewer_static_dir="crates/oasis7_viewer"
 store_backend=""
 launcher_bin=""
-viewer_live_bin=""
+local_server_bin=""
 skip_build=0
 
 while [[ $# -gt 0 ]]; do
@@ -182,8 +184,8 @@ while [[ $# -gt 0 ]]; do
       launcher_bin="${2:-}"
       shift 2
       ;;
-    --viewer-live-bin)
-      viewer_live_bin="${2:-}"
+    --local-server-bin)
+      local_server_bin="${2:-}"
       shift 2
       ;;
     --skip-build)
@@ -204,6 +206,14 @@ done
 
 [[ "$mode" == "local" || "$mode" == "staging" ]] || {
   echo "error: --mode must be local or staging" >&2
+  exit 2
+}
+[[ "$viewer_host" == "127.0.0.1" ]] || {
+  echo "error: legacy SMTP diagnostic requires --viewer-host 127.0.0.1" >&2
+  exit 2
+}
+[[ "${OASIS7_HOSTED_IDENTITY_V2_ENABLED:-}" != "1" ]] || {
+  echo "error: use the v2 passkey/world-runtime smoke for an identity v2 deployment" >&2
   exit 2
 }
 [[ "$otp_timeout_secs" =~ ^[0-9]+$ ]] && [[ "$otp_timeout_secs" -gt 0 ]] || {
@@ -253,20 +263,20 @@ local_store_path="$run_dir/hosted-account-store.json"
 if [[ -z "$launcher_bin" ]]; then
   launcher_bin="$(oasis7_cargo_dev_debug_bin_dir "$repo_root")/oasis7_game_launcher"
 fi
-if [[ -z "$viewer_live_bin" ]]; then
-  viewer_live_bin="$(oasis7_cargo_dev_debug_bin_dir "$repo_root")/oasis7_viewer_live"
+if [[ -z "$local_server_bin" ]]; then
+  local_server_bin="$(oasis7_cargo_dev_debug_bin_dir "$repo_root")/oasis7_local_server"
 fi
 
 if [[ "$skip_build" != "1" ]]; then
-  OASIS7_CARGO_DEV_REPO_ROOT="$repo_root" oasis7_cargo_dev build -q -p oasis7_launcher_backend -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host --bin oasis7_game_launcher --bin oasis7_viewer_live
+  OASIS7_CARGO_DEV_REPO_ROOT="$repo_root" oasis7_cargo_dev build -q -p oasis7_launcher_backend -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host --bin oasis7_game_launcher --bin oasis7_local_server
 fi
 
 [[ -x "$launcher_bin" ]] || {
   echo "error: expected launcher binary at $launcher_bin" >&2
   exit 1
 }
-[[ -x "$viewer_live_bin" ]] || {
-  echo "error: expected viewer_live binary at $viewer_live_bin" >&2
+[[ -x "$local_server_bin" ]] || {
+  echo "error: expected local_server binary at $local_server_bin" >&2
   exit 1
 }
 [[ -d "$viewer_static_dir" ]] || {
@@ -275,6 +285,7 @@ fi
 }
 
 launcher_pid=""
+smoke_header_file=""
 cleanup() {
   local exit_code=$?
   trap - EXIT INT TERM
@@ -282,9 +293,14 @@ cleanup() {
     kill "$launcher_pid" >/dev/null 2>&1 || true
     wait "$launcher_pid" >/dev/null 2>&1 || true
   fi
+  [[ -z "$smoke_header_file" ]] || rm -f -- "$smoke_header_file"
   exit "$exit_code"
 }
 trap cleanup EXIT INT TERM
+
+smoke_header_file="$(mktemp)"
+smoke_token="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+printf 'X-Oasis7-Legacy-Account-Smoke: %s\n' "$smoke_token" > "$smoke_header_file"
 
 start_launcher() {
   local log_path=$1
@@ -294,14 +310,14 @@ start_launcher() {
   }
 
   local -a env_cmd=(env)
-  env_cmd+=("OASIS7_VIEWER_LIVE_BIN=$viewer_live_bin")
+  env_cmd+=("OASIS7_LOCAL_SERVER_BIN=$local_server_bin")
   if [[ "$store_backend" != "inherit" ]]; then
     env_cmd+=("OASIS7_HOSTED_ACCOUNT_STORE_BACKEND=$store_backend")
   fi
   if [[ "$store_backend" == "file" ]]; then
     env_cmd+=("OASIS7_HOSTED_ACCOUNT_STORE_PATH=$local_store_path")
   fi
-  "${env_cmd[@]}" \
+  OASIS7_HOSTED_LEGACY_ACCOUNT_SMOKE_TOKEN="$smoke_token" "${env_cmd[@]}" \
     "$launcher_bin" \
     --deployment-mode hosted_public_join \
     --viewer-static-dir "$viewer_static_dir" \
@@ -344,7 +360,7 @@ post_json() {
   local route=$1
   local payload=$2
   local out_path=$3
-  curl -fsS \
+  curl -fsS --noproxy '*' -H "@$smoke_header_file" \
     -H 'content-type: application/json' \
     -X POST \
     -d "$payload" \
@@ -355,7 +371,7 @@ post_query() {
   local route=$1
   local query=$2
   local out_path=$3
-  curl -fsS \
+  curl -fsS --noproxy '*' -H "@$smoke_header_file" \
     -X POST \
     "$http_base$route?$query" >"$out_path"
 }

@@ -95,8 +95,8 @@ fn runtime_background_play_commits_provider_response_without_latency_stale_base(
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
     unsafe {
         oasis7_hosted_access::process_env::set_var(
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
-            "provider_loopback_http",
+            VIEWER_AGENT_DECISION_SOURCE_ENV,
+            "provider_backed",
         );
         oasis7_hosted_access::process_env::set_var(VIEWER_AGENT_PROVIDER_URL_ENV, base_url);
         // The loopback callback is served by a helper thread. Required-tier
@@ -463,8 +463,8 @@ fn live_stale_parent_correction_rebinds_only_after_real_rejected_terminal() {
     // SAFETY: shared provider environment lock serializes these variables.
     unsafe {
         oasis7_hosted_access::process_env::set_var(
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
-            "provider_loopback_http",
+            VIEWER_AGENT_DECISION_SOURCE_ENV,
+            "provider_backed",
         );
         oasis7_hosted_access::process_env::set_var(VIEWER_AGENT_PROVIDER_URL_ENV, url);
         oasis7_hosted_access::process_env::set_var(

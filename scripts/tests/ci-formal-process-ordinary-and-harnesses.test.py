@@ -525,7 +525,7 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
     def test_heavy_libtest_limit_follows_targets_not_tier_features(self):
         required = ['oasis7_runtime/test_tier_required']
         runtime = ['-p', 'oasis7_runtime']
-        batch = ['build', '-p', 'oasis7_node', *runtime, '--package', 'oasis7_chain_runtime', '--tests', '--bin', 'oasis7_viewer_live']
+        batch = ['build', '-p', 'oasis7_node', *runtime, '--package', 'oasis7_chain_runtime', '--tests', '--bin', 'oasis7_local_server']
         select = artifacts.limit_ordinary_runtime_libtest_jobs
         for args, features in (
             (batch, required),
@@ -615,7 +615,7 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
 
     def test_trusted_prewarm_batched_viewer_with_real_cargo(self):
         owner, other = 'oasis7_chain_runtime', 'oasis7_node'
-        binary = 'oasis7_viewer_live'
+        binary = 'oasis7_local_server'
         features = [pkg + '/test_tier_required' for pkg in (owner, other)]
         variants = artifacts.batch_ordinary_viewer_build([
             ('viewer', ['build', '-p', owner, '--bin', binary], ['test_tier_required']),
@@ -835,14 +835,12 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
     def test_dependency_job_reuses_required_graph_without_heavy_targets(self):
         args = ['test', '-p', 'oasis7_runtime', '-p', 'oasis7_node', '--tests',
                 '--features', 'oasis7_runtime/test_tier_required', '--no-run']
-        isolated_args = ['test', '-p', 'oasis7_launcher_backend', '--tests',
-                         '--features', 'oasis7_launcher_backend/test_tier_required', '--no-run']
+        isolated_args = ['test', '-p', 'oasis7_launcher_backend', '--tests', '--no-run']
         snap_args = ['test', '-p', 'oasis7_legacy_viewer_host', '--lib', '--no-run']
         with patch.object(artifacts, 'validate_plan_identity') as validate, \
              patch.object(artifacts, 'build_variants', return_value=[
                  ('required', args, ['oasis7_runtime/test_tier_required']),
-                 ('required-isolated-oasis7_launcher_backend', isolated_args,
-                  ['oasis7_launcher_backend/test_tier_required']),
+                 ('required-isolated-oasis7_launcher_backend', isolated_args, []),
                  ('viewer-snapshot-tests', snap_args, []),
                  ('required-full-fast-8', ['test', '--lib'], [])]) as variants, \
              patch.object(artifacts, 'load_ordinary_artifact_isolated_packages', return_value=[]), \

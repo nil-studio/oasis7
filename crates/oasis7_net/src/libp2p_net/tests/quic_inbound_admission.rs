@@ -86,7 +86,16 @@ fn exercise(decision: Decision) {
                     Decision::Reject => {
                         // Drop must refuse without starting the server handshake.
                         drop(upgrade);
-                        assert!(dial.await.unwrap().is_err());
+                        let Err(client_err) = dial.await.unwrap() else {
+                            panic!("expired inbound admission must fail client dial");
+                        };
+                        assert!(
+                            matches!(
+                                client_err,
+                                quic::Error::HandshakeTimedOut | quic::Error::Connection(_)
+                            ),
+                            "unexpected expired client dial error: {client_err:?}"
+                        );
                     }
                     Decision::Expire => {
                         assert!(
@@ -180,7 +189,16 @@ fn quic_swarm_pending_inbound_policy_rejects_attempt() {
                         _ => {}
                     }
                 }
-                assert!(dial.await.unwrap().is_err(), "denied QUIC dial must fail");
+                let Err(client_err) = dial.await.unwrap() else {
+                    panic!("denied QUIC dial must fail");
+                };
+                assert!(
+                    matches!(
+                        client_err,
+                        quic::Error::HandshakeTimedOut | quic::Error::Connection(_)
+                    ),
+                    "unexpected denied client dial error: {client_err:?}"
+                );
             })
             .await
             .expect("denied Swarm attempt must terminate");

@@ -268,3 +268,73 @@ fn runtime_transfer_material_quote_surfaces_capacity_and_source_recommendations(
     assert_eq!(server.world.state(), &state_before);
     assert_eq!(server.world.journal(), &journal_before);
 }
+
+#[test]
+fn runtime_transfer_material_quote_exempts_colocated_direct_handoff_from_saturated_transits() {
+    let _guard = lock_test_llm_env();
+    let mut server = ViewerRuntimeLiveServer::new(
+        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
+            .with_decision_mode(ViewerLiveDecisionMode::Script),
+    )
+    .expect("runtime server");
+    let agent_id = server.world.state().agents.keys().next().cloned().unwrap();
+    let (pub_k, priv_k) = test_signer(246);
+    register_runtime_session(
+        &mut server,
+        "p-coloc",
+        Some(&agent_id),
+        246,
+        &pub_k,
+        &priv_k,
+    );
+    let smelter = crate::runtime::MaterialLedgerId::site("site-smelter");
+    let assembler = crate::runtime::MaterialLedgerId::site("site-assembler");
+    server
+        .world
+        .set_ledger_material_balance(smelter.clone(), "iron_ingot", 24)
+        .unwrap();
+    for idx in 0..2 {
+        server
+            .world
+            .submit_action(crate::runtime::Action::TransferMaterial {
+                requester_agent_id: agent_id.clone(),
+                from_ledger: crate::runtime::MaterialLedgerId::world(),
+                to_ledger: crate::runtime::MaterialLedgerId::site(format!("remote-slot-{idx}")),
+                kind: "hardware_part".into(),
+                amount: 2,
+                distance_km: 500,
+                priority: None,
+                route_id: None,
+                route_ids: Vec::new(),
+                auto_reroute: false,
+            });
+    }
+    server.world.step().unwrap();
+    let (mut writer, peer) = test_writer_pair();
+    let mut session = RuntimeLiveSession::new_with_playing(false);
+    let req: crate::viewer::ViewerRequest =
+        serde_json::from_value(signed_transfer_material_quote_request_json(
+            &agent_id,
+            &smelter.to_string(),
+            &assembler.to_string(),
+            "iron_ingot",
+            4,
+            0,
+            "p-coloc",
+            247,
+            &pub_k,
+            &priv_k,
+        ))
+        .unwrap();
+    server
+        .handle_request(req, &mut session, &mut writer)
+        .unwrap();
+    writer.flush().unwrap();
+    let quote = &read_transfer_material_quote_response(&peer)["quote"];
+    assert_eq!(quote["submission_feasible"], true);
+    assert_eq!(quote["expected_loss_amount"], 0);
+    assert_eq!(quote["ticks_until_arrival"], 0);
+    assert_eq!(quote["inflight_before"], 2);
+    assert_eq!(quote["path_id"], "direct_colocated:site-assembler");
+    assert_eq!(quote["recommendation"], "submit_direct_colocated_handoff");
+}

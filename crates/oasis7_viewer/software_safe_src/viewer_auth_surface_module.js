@@ -1,3 +1,4 @@
+import { canRegisterTrustedLocalPrompt } from "./viewer_prompt_control_module.js";
 import { canonicalAgentChatView } from "./viewer_canonical_owner_read_module.js";
 import {
   LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE,
@@ -183,13 +184,13 @@ export function createViewerAuthSurfaceModule({
         reason: "prompt control is waiting for a current runtime authority epoch",
       };
     }
-    if (state.auth.registrationStatus !== "registered" || state.auth.sessionEpoch == null) {
+    if (!canRegisterTrustedLocalPrompt(state) && (state.auth.registrationStatus !== "registered" || state.auth.sessionEpoch == null)) {
       return {
         code: "prompt_session_not_ready",
         reason: "prompt control is waiting for a current registered player session",
       };
     }
-    if (!String(state.auth.boundAgentId || "").trim() || state.auth.bindingEpoch == null) {
+    if (!canRegisterTrustedLocalPrompt(state) && (!String(state.auth.boundAgentId || "").trim() || state.auth.bindingEpoch == null)) {
       return {
         code: "prompt_binding_not_ready",
         reason: "prompt control is waiting for a current Agent binding recovery ack",

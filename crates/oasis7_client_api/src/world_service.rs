@@ -606,6 +606,30 @@ pub struct SignedServiceResponse<T> {
     pub signature_hex: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignedResponseDecodeError {
+    Malformed,
+    UnknownField,
+}
+
+/// Decode an already bounded, duplicate-checked response. The caller must still
+/// verify the service signature and bind the reply to the original request.
+pub fn decode_closed_service_response<R: serde::de::DeserializeOwned>(
+    value: serde_json::Value,
+) -> Result<SignedServiceResponse<R>, SignedResponseDecodeError> {
+    // Keep one callback type across payload types and both transport paths.
+    fn mark_ignored_field(ignored: &mut bool) -> impl for<'a> FnMut(serde_ignored::Path<'a>) + '_ {
+        move |_| *ignored = true
+    }
+    let mut ignored = false;
+    let signed = serde_ignored::deserialize(value, mark_ignored_field(&mut ignored))
+        .map_err(|_| SignedResponseDecodeError::Malformed)?;
+    if ignored {
+        return Err(SignedResponseDecodeError::UnknownField);
+    }
+    Ok(signed)
+}
+
 pub mod private_goal;
 
 pub mod private_goal_read;

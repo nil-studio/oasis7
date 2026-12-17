@@ -21,7 +21,6 @@ impl OfflineProviderFixture {
             VIEWER_AGENT_PROVIDER_DECISION_TIMEOUT_MS_ENV,
             VIEWER_AGENT_PROVIDER_PROFILE_ENV,
             VIEWER_AGENT_EXECUTION_LANE_ENV,
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
         ];
         let previous = keys.iter().map(|k| (*k, std::env::var_os(k))).collect();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -75,7 +74,6 @@ impl OfflineProviderFixture {
                 (VIEWER_AGENT_PROVIDER_URL_ENV, endpoint.as_str()),
                 (VIEWER_AGENT_PROVIDER_PROFILE_ENV, "oasis7_p0_low_freq_npc"),
                 (VIEWER_AGENT_EXECUTION_LANE_ENV, "player_parity"),
-                (VIEWER_AGENT_PROVIDER_MODE_ENV, "provider_loopback_http"),
             ] {
                 oasis7_hosted_access::process_env::set_var(key, value);
             }
@@ -148,9 +146,8 @@ fn signed_runtime_agency_controls_fail_closed_in_service_mode_and_preserve_offli
         .lock()
         .unwrap_or_else(|p| p.into_inner());
     let _provider = OfflineProviderFixture::start();
-    // Both service configuration and the legacy chain-linked configuration
-    // make the App World a projection rather than mutation authority.
-    for service_configured in [false, true] {
+    // A service view remains a projection after it has been authenticated.
+    for has_verified_view in [false, true] {
         for operation_index in 0..4 {
             let (mut server, agent_id, public_key, private_key) = owner_server_with_config(
                 117,
@@ -158,23 +155,14 @@ fn signed_runtime_agency_controls_fail_closed_in_service_mode_and_preserve_offli
                     .with_decision_mode(ViewerLiveDecisionMode::Llm),
             );
             let command = runtime_commands(&server, &agent_id).remove(operation_index);
-            if service_configured {
-                server.config.world_service =
-                    Some(crate::world_service::client::WorldServiceClientConfig {
-                        formal_read_trust: None,
-                        endpoint: "http://127.0.0.1:1".into(),
-                        trusted_service_public_key: public_key.clone(),
-                        expected_world: oasis7_client_api::world_service::WorldIdentity {
-                            world_id: server.config.world_id.clone(),
-                            genesis_digest: "agency-gate-test-genesis".into(),
-                        },
-                        scope_id: "agency-gate-test-scope".into(),
-                        read_private_key_hex: private_key.clone(),
-                        timeout: Duration::from_millis(100),
-                        max_response_bytes: 65536,
-                    });
-            } else {
-                server.config.chain_status_bind = Some("127.0.0.1:1".into());
+            server.config.world_service = Some(super::super::mock_http::test_world_service_config(
+                "http://127.0.0.1:1",
+                &server.config.world_id,
+            ));
+            if has_verified_view {
+                server.verified_world_view = Some(
+                    super::super::periodic_connection_lifecycle::verified_service_view(&server),
+                );
             }
             let request = signed_agency_request(
                 &server,
@@ -243,7 +231,7 @@ fn signed_runtime_agency_controls_fail_closed_in_service_mode_and_preserve_offli
             // success proves denial neither consumed authentication nor
             // changed the pending intent/delegation preconditions.
             server.config.world_service = None;
-            server.config.chain_status_bind = None;
+            server.verified_world_view = None;
             let offline_command = request.command.clone();
             let offline = server.handle_agency_control_request(request.clone());
             assert_eq!(

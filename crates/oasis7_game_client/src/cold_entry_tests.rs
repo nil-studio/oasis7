@@ -40,6 +40,7 @@ pub(super) fn fixture(endpoint: String) -> (Directory, ColdEntryPlan) {
                 environment_id: "test".into(),
                 audience: "https://identity.example".into(),
                 state_directory: root.0.join("identity"),
+                connect_proxy: None,
                 test_loopback: true,
             },
             identity_instance_epoch: DecimalU64(1),
@@ -622,7 +623,7 @@ fn completed_historical_status_exposes_only_original_owner_cli_references() {
 }
 
 #[test]
-fn completed_executor_export_preserves_exact_legacy_provider_bytes_on_restart() {
+fn executor_export_requires_exact_native_bytes_on_restart() {
     let (_root, plan) = fixture("https://identity.example".into());
     let snapshot: oasis7_client_api::world_service::task_context::GoalExecutionSnapshotV1 =
         serde_json::from_slice(include_bytes!(
@@ -647,40 +648,37 @@ fn completed_executor_export_preserves_exact_legacy_provider_bytes_on_restart() 
         );
     }
     for _restart in 0..2 {
-        execution::publish_executor_config(
+        let error = execution::publish_executor_config(
             &plan.executor_config_directory,
             "executor.json",
             &native,
         )
-        .unwrap();
+        .unwrap_err();
+        assert!(error.starts_with("action_required:"));
         assert_eq!(
             std::fs::read(plan.executor_config_directory.join("executor.json")).unwrap(),
             original
         );
+        execution::publish_executor_config(
+            &plan.executor_config_directory,
+            "new-executor.json",
+            &native,
+        )
+        .unwrap();
     }
     let mut changed = native.clone();
     changed["fence"]["owner_generation"] = json!((fence.owner_generation.0 + 1).to_string());
     assert!(
         execution::publish_executor_config(
             &plan.executor_config_directory,
-            "executor.json",
+            "new-executor.json",
             &changed
         )
         .is_err()
     );
-    assert_eq!(
-        std::fs::read(plan.executor_config_directory.join("executor.json")).unwrap(),
-        original
-    );
-    execution::publish_executor_config(
-        &plan.executor_config_directory,
-        "new-executor.json",
-        &native,
-    )
-    .unwrap();
     let fresh: Value = serde_json::from_slice(
         &std::fs::read(plan.executor_config_directory.join("new-executor.json")).unwrap(),
     )
     .unwrap();
-    assert_eq!(fresh["authority_mode"], "native_executor_v1");
+    assert_eq!(fresh, native);
 }

@@ -829,7 +829,7 @@ fn logistics_final_real_root_put_cancel_or_failure_never_seals_prefix_zstd() {
     ]);
 }
 
-#[path = "../support/incremental_logistics_flush.rs"]
+#[path = "../support/incremental_noop_flush.rs"]
 mod flush;
 #[path = "../support/incremental_logistics_oracle.rs"]
 mod oracle;

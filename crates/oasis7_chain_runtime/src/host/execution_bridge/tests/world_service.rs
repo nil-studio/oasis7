@@ -181,7 +181,8 @@ fn world_service_driver_admin_commit_pin_restart_and_stale_fence() {
     );
     node.submit_consensus_action_payload(100, old_frame)
         .unwrap();
-    let registered_frame = oasis7_world_service::correlation::encode_consensus_intent(&registration).unwrap();
+    let registered_frame =
+        oasis7_world_service::correlation::encode_consensus_intent(&registration).unwrap();
     let ConsensusActionPayloadBody::RuntimeAction {
         action: Action::WorldServiceIntent { request: decoded },
     } = decode_consensus_action_payload(&registered_frame).unwrap()
@@ -430,7 +431,7 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
         &mut world,
         &context,
         Some(&identity),
-        intents,
+        super::super::world_service_cleanup_v2::ServiceBatch::classify(intents, false).unwrap(),
     )
     .unwrap();
     let snapshot = world.snapshot();
@@ -461,9 +462,210 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
         restored.snapshot().pending_actions[4].committed_recipe_origin,
         Some(origin)
     );
+    let maximum = 16 << 20;
+    // Separate fixture headroom for five concurrent JSON copies. Keep the codec limit unchanged.
+    let publication_limit = 64 << 20;
+    let pool = oasis7_proto::memory_budget::MemoryBudget::new(publication_limit, 0).unwrap();
+    let allowance = || oasis7_wasm_abi::CanonicalCborWorkV1 {
+        visits_remaining: 100_000_000,
+        bytes_remaining: 1 << 30,
+        max_depth: 64,
+        max_map_keys: 4096,
+        max_key_bytes: 4096,
+    };
+    assert!(
+        matches!(staged.paid_journal_copy(&world,&pool,&mut allowance(),&mut ||false,maximum),Err(e) if e.contains("no correlated event evidence"))
+    );
+    assert_eq!(pool.used(), 0);
     world.step().unwrap();
+    let mut empty = allowance();
+    empty.visits_remaining = 0;
+    assert!(
+        matches!(staged.paid_journal_copy(&world,&pool,&mut empty,&mut ||false,maximum),Err(e) if e=="journal visit budget")
+    );
+    assert_eq!(pool.used(), 0);
+    let mut short = allowance();
+    short.bytes_remaining = 0;
+    assert!(
+        matches!(staged.paid_journal_copy(&world,&pool,&mut short,&mut ||false,maximum),Err(e) if e=="journal byte budget")
+    );
+    assert_eq!(pool.used(), 0);
+    assert!(
+        matches!(staged.paid_journal_copy(&world,&pool,&mut allowance(),&mut ||false,1),Err(e) if e=="journal event byte limit")
+    );
+    assert_eq!(pool.used(), 0);
+    {
+        use super::super::world_service_execution::paid_diagnostic;
+        use oasis7_proto::memory_budget::MemoryClass;
+        let reason = "拒绝\n\0";
+        let expected = format!("{reason:?}");
+        let mut fee = pool.reserve(1, MemoryClass::Ordinary).unwrap();
+        assert!(
+            paid_diagnostic(
+                &reason,
+                &pool,
+                &mut fee,
+                &mut allowance(),
+                &mut || false,
+                expected.len() - 1
+            )
+            .is_err()
+        );
+        assert_eq!(pool.used(), 1);
+        assert!(
+            paid_diagnostic(
+                &reason,
+                &pool,
+                &mut fee,
+                &mut allowance(),
+                &mut || pool.used() > 1,
+                maximum
+            )
+            .is_err()
+        );
+        assert_eq!(pool.used(), 1 + expected.len());
+        drop(fee);
+        assert_eq!(pool.used(), 0);
+        let mut fee = pool.reserve(1, MemoryClass::Ordinary).unwrap();
+        let mut budget = allowance();
+        budget.bytes_remaining = 2 * u64::try_from(expected.len()).unwrap();
+        let output = paid_diagnostic(
+            &reason,
+            &pool,
+            &mut fee,
+            &mut budget,
+            &mut || false,
+            expected.len(),
+        )
+        .unwrap();
+        assert_eq!(output, expected);
+        assert_eq!(budget.bytes_remaining, 0);
+        assert_eq!(pool.used(), 1 + output.capacity());
+    }
+    assert_eq!(pool.used(), 0);
+    let slots = staged.len()
+        * (std::mem::size_of::<CanonicalIntentResultV1>() + std::mem::size_of::<Option<u64>>());
+    let pressure = pool
+        .reserve(
+            publication_limit - slots,
+            oasis7_proto::memory_budget::MemoryClass::Ordinary,
+        )
+        .unwrap();
+    assert!(
+        matches!(staged.paid_journal_copy(&world,&pool,&mut allowance(),&mut ||false,maximum),Err(e) if e=="journal event memory")
+    );
+    drop(pressure);
+    assert_eq!(pool.used(), 0);
+    // Cancel on the first journal visit after event storage is admitted.
+    assert!(
+        matches!(staged.paid_journal_copy(&world,&pool,&mut allowance(),&mut ||pool.used()>slots,maximum),Err(e) if e=="cancelled journal scan")
+    );
+    assert_eq!(pool.used(), 0);
+    let mut polls = 0;
+    let probe = staged
+        .paid_journal_copy(
+            &world,
+            &pool,
+            &mut allowance(),
+            &mut || {
+                polls += 1;
+                false
+            },
+            maximum,
+        )
+        .unwrap();
+    assert_eq!(probe.len(), 2);
+    assert_eq!(pool.used(), probe.reserved_bytes());
+    let live = pool.used();
+    let pressure = pool
+        .reserve(
+            publication_limit - live,
+            oasis7_proto::memory_budget::MemoryClass::Ordinary,
+        )
+        .unwrap();
+    assert!(
+        matches!(probe.publish(world.clone(),&pool,&mut allowance(),&mut ||false,publication_limit),Err(e) if e=="projection memory")
+    );
+    drop(pressure);
+    assert_eq!(pool.used(), 0);
+    let retry = staged
+        .paid_journal_copy(&world, &pool, &mut allowance(), &mut || false, maximum)
+        .unwrap();
+    let source = pool.used();
+    let mut peak = 0;
+    let mut retained = 0;
+    // Observe the destination fee, then cancel after the staging fee drops.
+    let late = retry.publish(
+        world.clone(),
+        &pool,
+        &mut allowance(),
+        &mut || {
+            if peak != 0 {
+                retained = pool.used();
+                return true;
+            }
+            if pool.used() > source {
+                peak = pool.used() - source;
+            }
+            false
+        },
+        publication_limit,
+    );
+    assert!(matches!(late, Err(e) if e=="cancelled projection"));
+    assert_eq!(pool.used(), 0);
+    assert!(peak > retained && retained > 0);
+    let short = staged
+        .paid_journal_copy(&world, &pool, &mut allowance(), &mut || false, maximum)
+        .unwrap();
+    let pressure = pool
+        .reserve(
+            publication_limit - pool.used() - peak + 1,
+            oasis7_proto::memory_budget::MemoryClass::Ordinary,
+        )
+        .unwrap();
+    let refused = short.publish(world.clone(), &pool, &mut allowance(), &mut || false, peak);
+    assert!(matches!(refused,Err(e) if e=="projection memory"));
+    assert_eq!(pool.used(), pressure.bytes());
+    drop(pressure);
+    assert_eq!(pool.used(), 0);
+    // Interrupt the final codec checkpoint, then the completed batch.
+    for stop in [polls - 1, polls] {
+        let mut seen = 0;
+        assert!(
+            staged
+                .paid_journal_copy(
+                    &world,
+                    &pool,
+                    &mut allowance(),
+                    &mut || {
+                        seen += 1;
+                        seen == stop
+                    },
+                    maximum
+                )
+                .is_err()
+        );
+        assert_eq!(seen, stop);
+        assert_eq!(pool.used(), 0);
+    }
+    let mut remaining = allowance();
+    let paid = staged
+        .paid_journal_copy(&world, &pool, &mut remaining, &mut || false, maximum)
+        .unwrap();
+    let publication = paid
+        .publish(world.clone(), &pool, &mut remaining, &mut || false, peak)
+        .unwrap();
     super::super::world_service_execution::finalize_intents(&mut world, staged).unwrap();
+    assert!(publication.matches(&world));
+    assert_eq!(publication.reserved_bytes(), retained);
+    assert_eq!(pool.used(), publication.reserved_bytes());
+    drop(publication);
+    assert_eq!(pool.used(), 0);
     let key = correlation::key_digest(&original.correlation.key).unwrap();
+    assert_eq!(
+        key.len(),
+        super::super::world_service_execution::RESULT_KEY_BYTES
+    );
     let result: CanonicalIntentResultV1 = serde_json::from_value(
         world.capability_revocation_state().world_service_results[&key].clone(),
     )
@@ -521,6 +723,10 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
 #[path = "world_service_game_task.rs"]
 #[cfg(feature = "test_tier_full")]
 mod game_task_tests;
+#[path = "world_service_task_requests.rs"]
+mod task_requests;
+#[path = "world_service_terminal_history.rs"]
+mod terminal_history;
 
 #[cfg(unix)]
 #[path = "world_service_private_goal.rs"]

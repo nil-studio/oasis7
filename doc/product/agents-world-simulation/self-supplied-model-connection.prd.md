@@ -40,6 +40,8 @@
 
 ## 2. 范围与 Non-Goals
 
+本专题的账号、任务核对和凭据持久化要求适用于正式世界的模型连接。[首访独立教学](../../p2p/blockchain/hosted-public-join-key-based-onboarding.prd.md#trial-first)默认使用端侧 AI。教学可在受支持的安全部署中为单次委托选择浏览器直连，临时 Key 仅用于当次明确授权的教学请求，不保存、不读取正式连接、不继承付费授权，也不具备任何世界操作权限。进入正式世界仍须完整核对身份、任务和授权。
+
 首期目标为 DeepSeek 官方和 OpenRouter 的自带推理 Key、浏览器本地连接、模型兼容检查、开始/停止、换 Key/模型、失效恢复及脱敏诊断。提供经当前发行组合验证的供应商/模型预设，不承诺供应商目录里的所有模型可玩；无已验证预设时显示不可用而不是随意推荐。
 
 目标架构改为玩家保持游戏网页打开，由浏览器直接请求所选供应商并运行第一方 Agent 循环；Key 仅持久保存在该站点 localStorage，发送时只交给选定供应商，不上传 Oasis7 后端。浏览器持有 Key，不代表世界服务授予任务权限。支持入口必须同时具备供应商 CORS、页面 CSP、浏览器执行适配与合法游戏接口；缺少任一条件先说明不可用，不以收集 Key 或服务端代理兜底。
@@ -68,6 +70,8 @@
 
 ## 4. 产品要求
 
+> **本节共同上位承诺与审读基线：** `REQ-BYOK-001`～`REQ-BYOK-005` 共同承接上位承诺 [Agent 产品范围](prd.md#2-范围与玩家边界) 与 [第一方客户端](provider-agent-experience-continuity.prd.md#first-party-agent-client)。标注“同本节 `ed8d2010` 静态审读基线”的条目均固定需求与实现源码 `ed8d201059f84b8bebd04421e1fd0f56008bec11`（受控 Launcher/Web 入口固定源码及既有 PR 证据只读审读环境，未运行测试、模型、浏览器或部署验收，历史实跑只代表其原候选）。
+
 <a id="req-byok-001"></a>
 
 ### REQ-BYOK-001：网页完成模型接入
@@ -79,14 +83,13 @@ Trace ID: O7-REQ-a95a56b1-22b6-4955-b152-0c672310ddb8
 - 要求：玩家必须能在同一模型连接入口选择 DeepSeek/OpenRouter、提交自己的推理 Key、选择已支持模型并检查连接；普通路径不依赖外部聚合账户、脚本、本地工具或手填 API 地址。部署不支持时先解释缺口，不先收集凭证。供应商直连与浏览器执行能力独立于旧 Launcher `/v1/agent-client/*` 模型管理接口；不因这组旧接口缺失判定新路径必然不可用。
 - 管理完整性：历史连接增长不能使当前有效连接无法查看、停止或断开；分页、历史保留范围和未读完必须可辨，不能把局部列表当作全部连接或把读取失败显示为空。此边界是目标要求，尚无本轮实现/容量验收证据。
 - 理由：把部署和供应商细节留给系统，而不是转嫁给玩家。
-- 上位承诺：[Agent 产品范围](prd.md#2-范围与玩家边界)；[第一方客户端](provider-agent-experience-continuity.prd.md#first-party-agent-client)。
 - 专业权威：[DES-BYOK-001](../../world-simulator/llm/self-supplied-model-connection.design.md#des-byok-001)。
 - 验收：[AC-BYOK-001](#ac-byok-001)。
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-BYOK-001](../../world-simulator/llm/self-supplied-model-connection.design.md#des-byok-001)及其验证映射承接本条目标；不代表实现或安全评审已通过。
 - 实现状态：部分实现
 - 实现与验证依据：[PR #4788](https://github.com/nil-studio/oasis7/pull/4788) 已交付主 Web Command Surface 中的模型连接面板、部署能力发现、供应商/模型预设、检查与显式开始；[PR #4812](https://github.com/nil-studio/oasis7/pull/4812)继续交付执行与恢复切片。当前连接入口和未配置部署拒绝接收 Key 的实现可定位到[面板源码](https://github.com/nil-studio/oasis7/blob/ed8d201059f84b8bebd04421e1fd0f56008bec11/crates/oasis7_viewer/software_safe_src/model_connection_panel.jsx)。
-- 核对日期与基线：2026-10-17；需求与实现源码 `ed8d201059f84b8bebd04421e1fd0f56008bec11`；受控 Launcher/Web 入口的固定源码及既有 PR 证据审读，本轮未运行测试、模型、浏览器或部署；历史实跑只代表其原候选。
+- 核对日期与基线：2026-10-17（同本节 `ed8d2010` 静态审读基线与环境，未执行浏览器/模型验收）。
 - 剩余范围：已交付连接表单与能力发现，不再列为未实现；当前仅核实受控 Launcher 接线。普通玩家冷入口到合法任务的完整组合、实际部署与两家真实供应商网页验收仍待取证。
 
 <a id="req-byok-002"></a>
@@ -99,14 +102,13 @@ Trace ID: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca
 - 适用条件：首次连接、换 Key、检查或持续推理前。
 - 要求：产品必须说明实际凭证接收方、执行位置、模型数据接收方、本机持久保存边界和玩家供应商账户付费；Key 保存在当前站点 localStorage，刷新、关页后仍保留，直到玩家断开并忘记或清除站点数据；不得上传 Oasis7 后端、进入公开世界、日志、遥测、分享或导出，不跨游戏账号自动使用。保存前明确同源脚本可读、共享浏览器风险及供应商接收方，提供断开并忘记。退出账号停止运行并清除该账号本地 Key；只停止则保留 Key。检查/重试计入限制；未知费用不得显示为零，限额未获证实时不承诺供应商账户硬封顶。
 - 理由：低摩擦不能通过隐瞒密钥托管和持续消费实现。
-- 上位承诺：[Agent 产品范围](prd.md#2-范围与玩家边界)；[第一方客户端](provider-agent-experience-continuity.prd.md#first-party-agent-client)。
 - 专业权威：[DES-BYOK-002](../../world-simulator/llm/self-supplied-model-connection.design.md#des-byok-002)。
 - 验收：[AC-BYOK-002](#ac-byok-002)。
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-BYOK-002](../../world-simulator/llm/self-supplied-model-connection.design.md#des-byok-002)及其验证映射承接本条目标；不代表实现或安全评审已通过。
 - 实现状态：部分实现
 - 实现与验证依据：[PR #4788](https://github.com/nil-studio/oasis7/pull/4788) 与[PR #4812](https://github.com/nil-studio/oasis7/pull/4812) 已交付凭证接收方/执行位置/费用说明、会话内凭证、断开忘记、租约及预算约束；[运行说明](../../world-simulator/llm/byok-model-consumption.runbook.md)限定账号/设备边界、凭证销毁与未知用量保守计入。实现存在不代签全部凭证安全和跨账号组合验收。
-- 核对日期与基线：2026-10-17；需求与实现源码 `ed8d201059f84b8bebd04421e1fd0f56008bec11`；受控 Launcher/Web 入口的固定源码及既有 PR 证据审读，本轮未运行测试、模型、浏览器或部署；历史实跑只代表其原候选。
+- 核对日期与基线：2026-10-17（同本节 `ed8d2010` 静态审读基线与环境，未执行浏览器/模型验收）。
 - 剩余范围：历史局部安全评审/负向测试证据只支持原候选；当前真实部署、跨账号/多标签页、换 Key 与在途调用组合的完整覆盖尚未核实；路由与数据去向的全量产品覆盖未由本轮核实，不据局部实现声称全部完成。
 
 <a id="req-byok-003"></a>
@@ -119,14 +121,13 @@ Trace ID: O7-REQ-84294c93-3275-4d19-8faf-389950b87464
 - 适用条件：玩家测试完成、准备开始及离开页面时。
 - 要求：产品必须分别显示模型就绪、执行方状态、任务/Agent 授权和世界结果；开始使用玩家明确确认的第一方执行方、目标与限制。浏览器仅在页面存活、可见且当前运行许可有效时发起新推理/新提交；隐藏、断网、休眠、刷新或关闭后不得承诺持续运行，返回后先核对原件并明确恢复；世界已受理作业仍按其权威规则推进。
 - 理由：玩家应知道运行的是谁、为什么能行动及离开后会发生什么。
-- 上位承诺：[Agent 产品范围](prd.md#2-范围与玩家边界)；[第一方客户端](provider-agent-experience-continuity.prd.md#first-party-agent-client)。
 - 专业权威：[DES-BYOK-003](../../world-simulator/llm/self-supplied-model-connection.design.md#des-byok-003)。
 - 验收：[AC-BYOK-003](#ac-byok-003)。
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-BYOK-003](../../world-simulator/llm/self-supplied-model-connection.design.md#des-byok-003)及其验证映射承接本条目标；不代表实现或安全评审已通过。
 - 实现状态：部分实现
 - 实现与验证依据：[PR #4788](https://github.com/nil-studio/oasis7/pull/4788) 与[PR #4812](https://github.com/nil-studio/oasis7/pull/4812) 已交付模型/执行状态分离、显式开始、会话租约和服务端 fresh task fence 校验；当前[主控制面目标展示](https://github.com/nil-studio/oasis7/blob/ed8d201059f84b8bebd04421e1fd0f56008bec11/crates/oasis7_viewer/software_safe_src/viewer_app.jsx)及[实际投入/产出卡](https://github.com/nil-studio/oasis7/blob/ed8d201059f84b8bebd04421e1fd0f56008bec11/crates/oasis7_viewer/software_safe_src/industrial_starter_outcome_card.jsx)也已存在，各自实现不归为本轮新增。网页只提交 Agent 引用，由服务端读取当前签名任务，是现行授权边界；尚未证明所显示目标与实际任务目标的端到端对应，不能据此认定错误目标已执行。
-- 核对日期与基线：2026-10-17；需求与实现源码 `ed8d201059f84b8bebd04421e1fd0f56008bec11`；受控 Launcher/Web 入口的固定源码及既有 PR 证据审读，本轮未运行测试、模型、浏览器或部署；历史实跑只代表其原候选。
+- 核对日期与基线：2026-10-17（同本节 `ed8d2010` 静态审读基线与环境，未执行浏览器/模型验收）。
 - 剩余范围：网页所见目标与实际签名任务目标的对应、世界回执与本次运行的精确关联仍缺整合验收；已有目标与成果卡不等于任意 BYOK 未知原件的结果证明。没有证据把服务端 fresh fence 判作绕权；本次不增设客户端 task revision 合同。 后续整合与验收见 [Issue #4836](https://github.com/nil-studio/oasis7/issues/4836)。
 
 <a id="req-byok-004"></a>
@@ -140,14 +141,13 @@ Trace ID: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34
 - 要求：产品必须立即区分已停止新调用与尚待核对的历史结果；旧凭证不得再启动新请求，迟到模型建议不得自动进入新执行上下文。恢复时沿原操作核对世界结果，不因缺回执生成替代提交，不自动开始或扩大委托。断开本应用不等于已在供应商撤销原 Key。
 - 浏览器迁移必须覆盖同账号所有仍有效会话中的旧托管执行方，不能把当前会话的空列表当作全账号已停止证明。旧服务只保留读取、停止与忘记；迁移停止不等于历史世界原件已结算，未知结果继续保留恢复边界。
 - 理由：避免换模型、预算失败和重连导致重复动作或继续扣费的误解。
-- 上位承诺：[Agent 产品范围](prd.md#2-范围与玩家边界)；[第一方客户端](provider-agent-experience-continuity.prd.md#first-party-agent-client)。
 - 专业权威：[DES-BYOK-004](../../world-simulator/llm/self-supplied-model-connection.design.md#des-byok-004)。
 - 验收：[AC-BYOK-004](#ac-byok-004)。
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-BYOK-004](../../world-simulator/llm/self-supplied-model-connection.design.md#des-byok-004)及其验证映射承接本条目标；不代表实现或安全评审已通过。
 - 实现状态：部分实现
 - 实现与验证依据：[PR #4812](https://github.com/nil-studio/oasis7/pull/4812) 已交付 Stop 运行代撤销、迟到结果隔离、原 operation 全槽核对、同 run 持久预算，以及严格过期 Context 以原身份 committed context_expired 收口后的新决策路径。上述能力与[运行说明披露的同 Context 必要历史恢复缺口](../../world-simulator/llm/byok-model-consumption.runbook.md)分别成立：provider conversation 仍仅存于实例，runner/provider 重建不恢复此前必要工具/会话历史。
-- 核对日期与基线：2026-10-17；需求与实现源码 `ed8d201059f84b8bebd04421e1fd0f56008bec11`；受控 Launcher/Web 入口的固定源码及既有 PR 证据审读，本轮未运行测试、模型、浏览器或部署；历史实跑只代表其原候选。
+- 核对日期与基线：2026-10-17（同本节 `ed8d2010` 静态审读基线与环境，未执行浏览器/模型验收）。
 - 剩余范围：同一未过期 Context 的必要工具/会话历史跨 runner/provider 生命周期仍有已知实现与验证缺口；同实例测试不能代签重建后恢复。网页未知原件的只读核对或明确入口限制/受支持安全下一步仍待整合验收，不能仅因缺查询按钮报新 bug，也不能把“刷新连接状态”或重新开始当作只读世界原件查询。Stop、持久预算、权限 fence 与过期收口已有实现，不因此降为未实现。 后续分别见[网页整合 #4836](https://github.com/nil-studio/oasis7/issues/4836)与[必要历史恢复 #4837](https://github.com/nil-studio/oasis7/issues/4837)。
 
 <a id="req-byok-005"></a>
@@ -160,14 +160,13 @@ Trace ID: O7-REQ-e0ae0d80-31ca-488b-8ba2-a728bfb9ce8d
 - 适用条件：声明支持、检查失败或运行退化时。
 - 要求：DeepSeek 与 OpenRouter 必须分别验证模型协议、工具调用闭环和本产品场景；页面提供可行动的失败原因，并显式限制未覆盖模型/路由。连接测试只证明相应配置当时的技术检查，不代签完整可玩性、生产托管或发行就绪。
 - 理由：防止“接口兼容”被误报为完整支持。
-- 上位承诺：[Agent 产品范围](prd.md#2-范围与玩家边界)；[第一方客户端](provider-agent-experience-continuity.prd.md#first-party-agent-client)。
 - 专业权威：[DES-BYOK-005](../../world-simulator/llm/self-supplied-model-connection.design.md#des-byok-005)。
 - 验收：[AC-BYOK-005](#ac-byok-005)。
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-BYOK-005](../../world-simulator/llm/self-supplied-model-connection.design.md#des-byok-005)及其验证映射承接本条目标；不代表实现或安全评审已通过。
 - 实现状态：部分实现
 - 实现与验证依据：[PR #4788](https://github.com/nil-studio/oasis7/pull/4788) 与[PR #4812](https://github.com/nil-studio/oasis7/pull/4812) 已交付供应商/模型预设、工具协议能力检查及固定失败分类和网页安全诊断；历史受控 DeepSeek 实际调用只支持原候选/场景，不能代签 OpenRouter、全部模型路由或本轮主干的完整可玩性。
-- 核对日期与基线：2026-10-17；需求与实现源码 `ed8d201059f84b8bebd04421e1fd0f56008bec11`；受控 Launcher/Web 入口的固定源码及既有 PR 证据审读，本轮未运行测试、模型、浏览器或部署；历史实跑只代表其原候选。
+- 核对日期与基线：2026-10-17（同本节 `ed8d2010` 静态审读基线与环境，未执行浏览器/模型验收）。
 - 剩余范围：两家供应商及具体模型/协议/路由的独立工具闭环、真实网页和失败组合证据仍不完整；受控 DeepSeek、prepared StarterChain 或单一供应商成功不能证明完整支持或正式发行。
 
 ## 5. 验收与证据
