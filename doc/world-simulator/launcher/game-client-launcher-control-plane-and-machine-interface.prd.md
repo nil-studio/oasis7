@@ -29,7 +29,9 @@ HTTP 客户端与机器接口消费同一份服务端状态和动作合同。`oa
 - 既有控制路由包含 `POST /api/start`、`POST /api/stop`、`POST /api/chain/start` 和 `POST /api/chain/stop`；它们的可执行性、参数和错误以运行中服务的当前合同为准。
 - 玩家实例默认不接受节点 Start、Stop、Recover 或网络 tier 变更，GUI-agent capabilities 也不公布这四个动作。游戏启停及恢复路径保留。
 - 节点生命周期由专用运维实例承接，例如 `oasis7_web_launcher --node-operator --listen-bind 127.0.0.1:5411 --deployment-mode trusted_local_only`，并沿用该部署本来的链配置、显式世界 ID（或正式默认值）及部署限制。使用不同控制监听端口，切换时先停止旧运维实例；新实例只停止自己启动并持有句柄的节点，不接管已有节点。该控制面供本机运维客户端使用，不经玩家代理转发，校验本地连接和 Host，不接受带 Origin 的变更请求。
-- Transfer 的提交与查询、Explorer 及反馈代理继续遵循既有权限与可用性合同。仓内没有玩家代码直接调用节点生命周期路由；Hosted Access 仍将它们标为私有。外部调用方、反馈实际使用和独立替代服务尚待部署核对，保留现有代理路径。
+- 专用运维实例拒绝玩家 Start/Stop（`/api/start`、`/api/stop` 和 GUI-agent 的 `start_game`、`stop_game`），不公布这两个机器动作。`player_instance_only` 提示改用玩家实例，运行中的运维节点继续使用自己的配置。
+- Transfer 提交和 accounts/status/history 属于签名交易和回执查询，保留原代理、授权和业务错误。Explorer 是有独立合同的链只读浏览，保留当前路径及分页语义。反馈用于玩家支持，保留 `/api/chain/feedback` 到链端提交的原路径。本次不切换这些业务的底层服务。
+- `/api/public/state`、`/api/state` 及机器状态别名仍提供原控制状态读取。运维实例持有的节点才由 Launcher 进行 `/v1/chain/status` 节点探测；状态查询不会启动、停止或接管节点。
 
 <a id="launcher-static-api"></a>
 
