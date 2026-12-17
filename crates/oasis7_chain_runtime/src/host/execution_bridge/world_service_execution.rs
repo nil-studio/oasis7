@@ -203,7 +203,7 @@ pub(super) const RESULT_KEY_BYTES: usize = "blake3:".len() + 64;
 
 // Own the candidate until the last read. No extraction, mutation or clone.
 // Cover new result payloads, keys and replacement container backing.
-// Pre-existing payloads, other projections and the process cache are external.
+// Other event kinds, unrelated projections and the process cache are external.
 #[cfg(test)]
 pub(super) struct PublishedResults {
     world: World,
@@ -288,6 +288,10 @@ impl VerifiedResults {
         }
         let limit = "projection storage limit";
         let (backing, temporary) = projection_backing(&world, self.len()).ok_or(limit)?;
+        let (resident, overlap) =
+            super::world_service_resident::resident_copies(&world, self.len(), work, cancelled)?;
+        let backing = backing.checked_add(resident).ok_or(limit)?;
+        let temporary = temporary.checked_add(overlap).ok_or(limit)?;
         let mut payload = 0usize;
         for (index, result) in self.0.results.iter().enumerate() {
             // Measurement, input, prepared event, ledger, journal and tick.
