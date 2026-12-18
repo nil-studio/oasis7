@@ -122,6 +122,7 @@ where
                         Action::TransferMaterial { .. }
                             | Action::ScheduleRecipe { .. }
                             | Action::MaintainFactory { .. }
+                            | Action::BuildFactory { .. }
                     )
                 {
                     return Err(unsupported(

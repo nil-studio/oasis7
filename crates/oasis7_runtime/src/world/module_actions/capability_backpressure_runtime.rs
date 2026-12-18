@@ -198,12 +198,17 @@ impl World {
                 if !already_commissioned {
                     self.append_event(WorldEventBody::Domain(transfer_event), caused_by.clone())?;
                 }
-                let event_id = self.append_capability_registry_state_event(
+                let mut last_event_id = self.append_capability_registry_state_event(
                     format!("commission:{action_id}:{request_id}"),
                     encoded,
-                    caused_by,
+                    caused_by.clone(),
                 )?;
-                self.finalize_safe_alternative(envelope, event_id)?;
+                if let Some(released_id) =
+                    self.drain_held_factory_outputs_for_ledger(&consume_ledger, caused_by)?
+                {
+                    last_event_id = released_id;
+                }
+                self.finalize_safe_alternative(envelope, last_event_id)?;
                 Ok(true)
             }
             CapabilityBackpressureCommandV1::ConfigureFactoryOutputContainer {
@@ -299,12 +304,17 @@ impl World {
                         )?;
                     }
                 }
-                let event_id = self.append_capability_registry_state_event(
+                let mut last_event_id = self.append_capability_registry_state_event(
                     format!("micro-depot-state:{action_id}:{request_id}"),
                     encoded,
-                    caused_by,
+                    caused_by.clone(),
                 )?;
-                self.finalize_safe_alternative(envelope, event_id)?;
+                if let Some(released_id) =
+                    self.drain_held_factory_outputs_for_ledger(&consume_ledger, caused_by)?
+                {
+                    last_event_id = released_id;
+                }
+                self.finalize_safe_alternative(envelope, last_event_id)?;
                 Ok(true)
             }
         }
@@ -461,16 +471,9 @@ impl World {
             encoded,
             caused_by.clone(),
         )?;
-        let matching_factories: Vec<String> = self
-            .state
-            .factories
-            .values()
-            .filter(|f| f.output_ledger == request.slag_ledger)
-            .map(|f| f.factory_id.clone())
-            .collect();
-        for factory_id in matching_factories {
+        for ledger in [&request.slag_ledger, &request.consume_ledger] {
             if let Some(released_id) =
-                self.release_held_factory_outputs_via_events(&factory_id, caused_by.clone())?
+                self.drain_held_factory_outputs_for_ledger(ledger, caused_by.clone())?
             {
                 last_event_id = released_id;
             }
@@ -667,10 +670,14 @@ impl World {
             | DomainEvent::FactoryMaintained {
                 consume_ledger: from_ledger,
                 ..
+            }
+            | DomainEvent::FactoryBuildStarted {
+                consume_ledger: from_ledger,
+                ..
             },
         ) = event_body
         {
-            self.drain_held_factory_outputs_for_ledger(from_ledger, caused_by)?;
+            let _ = self.drain_held_factory_outputs_for_ledger(from_ledger, caused_by)?;
         }
         Ok(())
     }
@@ -679,9 +686,9 @@ impl World {
         &mut self,
         ledger: &MaterialLedgerId,
         caused_by: Option<CausedBy>,
-    ) -> Result<(), WorldError> {
+    ) -> Result<Option<crate::WorldEventId>, WorldError> {
         if !self.state.has_held_factory_outputs_for_ledger(ledger) {
-            return Ok(());
+            return Ok(None);
         }
         let factory_ids: BTreeSet<String> = self
             .state
@@ -691,9 +698,14 @@ impl World {
             .filter(|held| &held.output_ledger == ledger)
             .map(|held| held.factory_id.clone())
             .collect();
+        let mut last_released = None;
         for factory_id in factory_ids {
-            let _ = self.release_held_factory_outputs_via_events(&factory_id, caused_by.clone())?;
+            if let Some(released_id) =
+                self.release_held_factory_outputs_via_events(&factory_id, caused_by.clone())?
+            {
+                last_released = Some(released_id);
+            }
         }
-        Ok(())
+        Ok(last_released)
     }
 }
