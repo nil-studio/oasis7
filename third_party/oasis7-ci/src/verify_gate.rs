@@ -128,10 +128,13 @@ impl GatePolicy {
 }
 
 fn read_non_symlink_string(path: &PathBuf, label: &str) -> Result<String, String> {
-    let meta =
-        fs::symlink_metadata(path).map_err(|e| format!("cannot stat {label} '{}': {e}", path.display()))?;
+    let meta = fs::symlink_metadata(path)
+        .map_err(|e| format!("cannot stat {label} '{}': {e}", path.display()))?;
     if meta.file_type().is_symlink() || !meta.is_file() {
-        return Err(format!("{label} must be a regular non-symlink file: {}", path.display()));
+        return Err(format!(
+            "{label} must be a regular non-symlink file: {}",
+            path.display()
+        ));
     }
     fs::read_to_string(path).map_err(|e| format!("cannot read {label} '{}': {e}", path.display()))
 }
@@ -492,7 +495,8 @@ pub fn validate_required_gate(
             expected_jobs.insert(other_job.clone());
             let res = need_result(needs, other_job);
             let ok = if direct_v2_custody {
-                let parts = str_list(plan_obj.get("workspace_support_partitions")).unwrap_or_default();
+                let parts =
+                    str_list(plan_obj.get("workspace_support_partitions")).unwrap_or_default();
                 if parts.contains(&gp.workspace_support_other_partition) {
                     res == Some("success")
                 } else {
@@ -529,7 +533,9 @@ pub fn validate_required_gate(
                 .and_then(JsonValue::as_str)
                 == Some("success");
             if !ok {
-                return Err(format!("{job}: extra dependency did not explicitly succeed"));
+                return Err(format!(
+                    "{job}: extra dependency did not explicitly succeed"
+                ));
             }
         }
     }
@@ -561,7 +567,10 @@ pub fn validate_full_gate(
         _ => None,
     };
     if expected_profile.is_none()
-        || plan_obj.get("execution_profile").and_then(JsonValue::as_str) != expected_profile
+        || plan_obj
+            .get("execution_profile")
+            .and_then(JsonValue::as_str)
+            != expected_profile
         || (event_name == "workflow_dispatch" && run_mode != "full")
     {
         return Err("full profile does not match its event".to_string());
@@ -577,9 +586,18 @@ pub fn validate_full_gate(
             return Err(format!("invalid full identity: {key}"));
         }
     }
-    let p_src = plan_obj.get("source_sha").and_then(JsonValue::as_str).unwrap();
-    let p_tst = plan_obj.get("tested_sha").and_then(JsonValue::as_str).unwrap();
-    let p_pol = plan_obj.get("policy_sha").and_then(JsonValue::as_str).unwrap();
+    let p_src = plan_obj
+        .get("source_sha")
+        .and_then(JsonValue::as_str)
+        .unwrap();
+    let p_tst = plan_obj
+        .get("tested_sha")
+        .and_then(JsonValue::as_str)
+        .unwrap();
+    let p_pol = plan_obj
+        .get("policy_sha")
+        .and_then(JsonValue::as_str)
+        .unwrap();
     if p_src != source_sha || p_tst != source_sha {
         return Err("full plan must test the exact source commit".to_string());
     }
@@ -805,7 +823,9 @@ pub fn cmd_verify_gate(args: &[String]) -> i32 {
         let cfg_p = config_path.ok_or("--config <path> is required")?;
         let gp_p = gate_policy_path.ok_or("--gate-policy <path> is required")?;
         let cfg_val = parse_json_strict(&read_non_symlink_string(&cfg_p, "scope config")?)?;
-        let cfg_obj = cfg_val.as_object().ok_or("scope config must be a JSON object")?;
+        let cfg_obj = cfg_val
+            .as_object()
+            .ok_or("scope config must be a JSON object")?;
         let gp = GatePolicy::from_json(&parse_json_strict(&read_non_symlink_string(
             &gp_p,
             "gate policy",
