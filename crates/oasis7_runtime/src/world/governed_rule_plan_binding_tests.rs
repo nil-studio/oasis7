@@ -234,6 +234,8 @@ impl GovernedFixture {
     fn new(effective_height: u64) -> Self {
         let key = SigningKey::from_bytes(&[42; 32]);
         let mut genesis = Box::new(World::new());
+        genesis.chain_resource_manifest.world_id = "world".into();
+        genesis.chain_resource_manifest.chain_id = "canonical".into();
         genesis
             .set_governance_finality_signer_registry(GovernanceFinalitySignerRegistry {
                 slot_id: "activation".into(),
@@ -973,6 +975,76 @@ fn resolve_active_rule_binding_fails_closed_on_inactive_frozen_or_mismatched_tar
         });
         assert!(matches!(err, Err(GovernedRuleBindingError::Control(_))));
         assert!(ctx.is_poisoned());
+        drop(ctx);
+        assert_eq!(memory.used(), 0);
+    }
+
+    // 6. Unbound, wrong-world_id, or wrong-chain_id target or historical World fails closed.
+    for case in 0..4 {
+        let mut target_w = fx.wasm_target_world.clone();
+        let mut before_w = fx.wasm_before.clone();
+        match case {
+            0 => target_w.chain_resource_manifest.world_id = "unbound".into(),
+            1 => target_w.chain_resource_manifest.world_id = "other-world".into(),
+            2 => target_w.chain_resource_manifest.chain_id = "other-branch".into(),
+            _ => before_w.chain_resource_manifest.chain_id = "unbound".into(),
+        }
+        let custom_transitions = [GovernedActivationInput {
+            inclusion_height: 10,
+            inclusion_block_hash: [0x10; 32],
+            core_bytes: &fx.wasm_core_bytes,
+            activation_id: fx.wasm_activation_id,
+            before: &before_w,
+            governance_receipt: &fx.wasm_receipt,
+            after: &fx.wasm_after,
+            plan_bytes: Some(&fx.plan_bytes),
+        }];
+        let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+        let mut io = quota();
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 200_000, || false).unwrap();
+        let err = with_compile_contracts(|compile| {
+            target_w.resolve_active_rule_binding(
+                GovernedRuleResolutionRequest {
+                    anchor: cut(0, 0x01),
+                    origin,
+                    target,
+                    covered_through: target,
+                    transitions: &custom_transitions,
+                    limits: activation_limits(),
+                    compile: Some(compile),
+                },
+                &mut ctx,
+            )
+        });
+        assert!(matches!(
+            err,
+            Err(GovernedRuleBindingError::ActivationHistory)
+        ));
+        drop(ctx);
+        assert_eq!(memory.used(), 0);
+    }
+
+    // 7. Selecting a governed RulePlanV1 without compile contracts fails closed with MissingPlanContracts.
+    {
+        let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+        let mut io = quota();
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 200_000, || false).unwrap();
+        let err = fx.wasm_target_world.resolve_active_rule_binding(
+            GovernedRuleResolutionRequest {
+                anchor: cut(0, 0x01),
+                origin,
+                target,
+                covered_through: target,
+                transitions: &transitions,
+                limits: activation_limits(),
+                compile: None,
+            },
+            &mut ctx,
+        );
+        assert!(matches!(
+            err,
+            Err(GovernedRuleBindingError::MissingPlanContracts)
+        ));
         drop(ctx);
         assert_eq!(memory.used(), 0);
     }
