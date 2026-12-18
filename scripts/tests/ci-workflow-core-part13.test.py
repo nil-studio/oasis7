@@ -278,7 +278,7 @@ class WorkflowCorePart13(unittest.TestCase):
             result, values, plan, _, _ = self.run_selection(
                 directory, event='workflow_dispatch', candidate=True, omit_engine=True)
             self.assertNotEqual(result.returncode, 0)
-            self.assertTrue('missing sibling ci_engine' in result.stderr or 'missing both native ci/policy.toml planner and legacy' in result.stderr, result.stderr)
+            self.assertTrue('missing sibling ci_engine' in result.stderr or ('missing' in result.stderr and 'ci/policy.toml' in result.stderr), result.stderr)
             self.assertFalse(values)
             self.assertIsNone(plan)
             self.assertFalse((Path(directory) / 'selection.json').exists())

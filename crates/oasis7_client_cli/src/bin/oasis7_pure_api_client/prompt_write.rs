@@ -2,19 +2,19 @@ use super::*;
 use oasis7_pure_api_client_support::resolve_public_key_hex;
 
 #[derive(Debug, Clone, Default)]
-pub(super) struct PromptWriteOptions {
+pub(super) struct PromptOptions {
     request_id: Option<String>,
     session_receipt_file: Option<String>,
     strong_auth_grant_file: Option<String>,
 }
 
-impl PromptWriteOptions {
+impl PromptOptions {
     pub(super) fn read_flag(&mut self, args: &mut ArgCursor, flag: &str) -> Result<(), String> {
         let slot = match flag {
             "--request-id" => &mut self.request_id,
             "--session-receipt-file" => &mut self.session_receipt_file,
             "--strong-auth-grant-file" => &mut self.strong_auth_grant_file,
-            _ => unreachable!("Prompt write flag selected by parser"),
+            _ => unreachable!("Prompt flag selected by parser"),
         };
         if slot.is_some() {
             return Err(format!("duplicate {flag}"));
@@ -31,7 +31,7 @@ impl PromptWriteOptions {
         player_id: &str,
         signing_key: (&str, Option<&str>),
         hello: &Value,
-    ) -> Result<PromptWriteIdentity, String> {
+    ) -> Result<PromptIdentity, String> {
         let authority_epoch = prompt_authority_epoch(hello)?;
         let request_id = required_flag(self.request_id, "--request-id")?;
         if request_id.trim().is_empty() {
@@ -57,7 +57,7 @@ impl PromptWriteOptions {
             .strong_auth_grant_file
             .map(|file| read_json_file(&file, "Hosted Prompt strong-auth grant"))
             .transpose()?;
-        Ok(PromptWriteIdentity {
+        Ok(PromptIdentity {
             request_id: request_id.trim().to_owned(),
             authority_epoch: authority_epoch.to_owned(),
             session_epoch,
@@ -131,7 +131,7 @@ fn registration_epochs(
         .ok_or_else(|| "session registration receipt contains no matching registration".into())
 }
 
-pub(super) struct PromptWriteIdentity {
+pub(super) struct PromptIdentity {
     pub(super) request_id: String,
     pub(super) authority_epoch: String,
     pub(super) session_epoch: u64,
@@ -140,18 +140,26 @@ pub(super) struct PromptWriteIdentity {
     pub(super) strong_auth_grant: Option<HostedStrongAuthGrant>,
 }
 
-pub(super) fn require_write_receipt(
+pub(super) enum ExpectedPrompt {
+    Preview,
+    Apply,
+    Rollback(u64),
+}
+
+pub(super) fn require_prompt_receipt(
     responses: &[CollectedResponse],
-    identity: &PromptWriteIdentity,
+    identity: &PromptIdentity,
     agent_id: &str,
     player_id: &str,
     request_auth_nonce: Option<u64>,
-    rollback_target: Option<u64>,
+    expected: ExpectedPrompt,
 ) -> Result<(), String> {
-    let operation = if rollback_target.is_some() {
-        PromptControlOperation::Rollback
-    } else {
-        PromptControlOperation::Apply
+    let (operation, preview, rollback_target) = match expected {
+        ExpectedPrompt::Preview => (PromptControlOperation::Apply, true, None),
+        ExpectedPrompt::Apply => (PromptControlOperation::Apply, false, None),
+        ExpectedPrompt::Rollback(version) => {
+            (PromptControlOperation::Rollback, false, Some(version))
+        }
     };
     let reply = responses.last().filter(|reply| {
         request_auth_nonce
@@ -165,25 +173,41 @@ pub(super) fn require_write_receipt(
                 && ack.player_id.as_deref() == Some(player_id.trim())
                 && ack.operation == operation
                 && ack.rolled_back_to_version == rollback_target
-                && !ack.preview
+                && ack.preview == preview
                 && ack.session_epoch == Some(identity.session_epoch)
                 && ack.binding_epoch == Some(identity.binding_epoch)
-                && ack.expected_version == Some(identity.expected_version)
-                && (ack.status == Some(PromptControlResultStatus::Applied)
-                    || (rollback_target.is_none()
-                        && ack.status == Some(PromptControlResultStatus::Accepted))) =>
+                && ack.expected_version == Some(identity.expected_version) =>
         {
-            Ok(())
+            let valid = match expected {
+                ExpectedPrompt::Preview => {
+                    ack.status == Some(PromptControlResultStatus::Accepted)
+                        && ack.mutation_count == Some(0)
+                        && ack.applied_scope == Some(PromptControlApplicationScope::None)
+                        && ack.persistence_scope == Some(PromptControlApplicationScope::None)
+                        && ack.sync_scope == Some(PromptControlApplicationScope::None)
+                }
+                ExpectedPrompt::Apply => matches!(
+                    ack.status,
+                    Some(PromptControlResultStatus::Applied | PromptControlResultStatus::Accepted)
+                ),
+                ExpectedPrompt::Rollback(_) => {
+                    ack.status == Some(PromptControlResultStatus::Applied)
+                }
+            };
+            if valid {
+                return Ok(());
+            }
         }
         Some(ViewerResponse::PromptControlError { error })
             if error.request_id.as_deref() == Some(identity.request_id.as_str())
                 && error.operation == Some(operation)
-                && error.preview == Some(false) =>
+                && error.preview == Some(preview) =>
         {
-            Err(format!("Prompt Control was not applied ({})", error.code))
+            return Err(format!("Prompt Control was rejected ({})", error.code));
         }
-        _ => Err("missing or mismatched enhanced Prompt Control receipt".into()),
+        _ => {}
     }
+    Err("missing or mismatched enhanced Prompt Control receipt".into())
 }
 
 #[cfg(test)]
