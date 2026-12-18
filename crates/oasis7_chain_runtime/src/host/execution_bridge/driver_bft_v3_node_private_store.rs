@@ -19,6 +19,8 @@ const MAX_CANDIDATES_PER_HEIGHT: usize = 16;
 const MAX_CANDIDATES: usize = 256;
 #[path = "driver_bft_v3_node_private_multivalue.rs"]
 mod multivalue;
+#[path = "driver_bft_v3_node_private_store_paid.rs"]
+mod paid;
 #[path = "driver_bft_v3_source_private_activation.rs"]
 pub(super) mod source_activation;
 use source_activation::SourceActivationBindingV1;
