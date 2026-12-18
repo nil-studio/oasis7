@@ -4,7 +4,7 @@ import { ModelConnectionPanel } from "./model_connection_panel.jsx";
 function capabilities() {
   return { ok: true, enabled: true, authenticated: true, presets: [{ id: "deepseek-v1", model_id: "deepseek-chat" }] };
 }
-const connection = () => ({ id: "connection-1", version: 1, preset_id: "deepseek-v1", state: "ready", run_state: "idle", run_generation: 0, expires_at_ms: Date.now() + 120000, absolute_expires_at_ms: Date.now() + 7200000, calls_spent: 0, tokens_reserved: 0 });
+const connection = () => ({ id: "connection-1", version: 1, preset_id: "deepseek-v1", state: "ready", run_state: "idle", expires_at_ms: Date.now() + 120000, absolute_expires_at_ms: Date.now() + 7200000, calls_spent: 0, tokens_reserved: 0 });
 function client(items = [connection()], cap = capabilities()) {
   return {
     capabilities: vi.fn(async () => cap),
@@ -71,6 +71,13 @@ it.each([
  await waitFor(() => expect(result.container.textContent).toContain(label));
  expect(result.container.textContent).not.toContain("New decisions stopped");
  expect(result.getByRole("button", { name: "Stop new decisions" })).toBeEnabled();
+});
+
+it("does not present a stopped worker with an unknown connection state as safe", async () => {
+ const result = panel(client([{ ...connection(), state: "unknown", run_state: "stopped" }]));
+ await waitFor(() => expect(result.container.textContent).toContain("Status unknown · Status unknown"));
+ expect(result.getByRole("button", { name: "Stop new decisions" })).toBeEnabled();
+ expect(result.getByRole("button", { name: "Disconnect and forget" })).toBeEnabled();
 });
 
 it("keeps a known connection manageable when paginated history changes", async () => {

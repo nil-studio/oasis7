@@ -1,6 +1,6 @@
 import { modelConnectionStyles } from "./model_connection_styles.js";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
-import { createViewerModelConnectionClient } from "./viewer_model_connection_client.js";
+import { createViewerModelConnectionClient, hostedRunState } from "./viewer_model_connection_client.js";
 const COPY = {
  deployment_unavailable: ["当前部署未启用旧托管连接管理。", "Legacy connection management is disabled on this deployment."],
  authentication_required: ["请先登录当前玩家账号。", "Sign in to the current player account."],
@@ -30,11 +30,6 @@ export function ModelConnectionPanel(props) {
  const zh = () => String(read(props.locale) || "en").startsWith("zh");
  const tr = (cn, en) => zh() ? cn : en;
  const message = (code) => (COPY[code] || COPY.request_failed)[zh() ? 0 : 1];
- const visibleRunState = ({ run_state, execution }) => {
-  if (run_state === "running" || execution?.phase === "running") return "running";
-  if (execution != null && !["finished", "stopped"].includes(execution.phase)) return "unknown";
-  return run_state;
- };
  const stateLabel = (state) => (STATE[state] || ["状态未知", "Status unknown"])[zh() ? 0 : 1];
  const [capabilities, setCapabilities] = createSignal(null);
  const [connections, setConnections] = createSignal([]);
@@ -108,7 +103,7 @@ export function ModelConnectionPanel(props) {
    <p>{tr("仅核对、停止或忘记旧托管连接。开始浏览器运行前必须确认旧执行已停止。", "Check, stop or forget legacy connections. Confirm legacy execution has stopped before starting in the browser.")}</p>
    <Show when={connections().length}><label>{tr("本会话连接", "Session connections")}<select value={selectedId()} onChange={(event) => setSelectedId(event.currentTarget.value)} disabled={busy()}><For each={connections()}>{(item) => <option value={item.id}>{capabilities()?.presets?.find((value) => value.id === item.preset_id)?.model_id || tr("模型配置", "Model configuration")} · {stateLabel(item.state)}</option>}</For></select></label></Show>
    <Show when={selected()}>{(current) => <div class="model-connection-panel__connection">
-    <p role="status">{current().state === "revoked" ? stateLabel("revoked") : expired(current()) ? stateLabel("expired") : stateLabel(current().state)} · {stateLabel(visibleRunState(current()))}</p>
+    <p role="status">{current().state === "revoked" ? stateLabel("revoked") : expired(current()) ? stateLabel("expired") : stateLabel(current().state)} · {stateLabel(hostedRunState(current()))}</p>
     <p>{tr("已占用调用预算 / token", "Call budget used / tokens reserved")}: {current().calls_spent ?? "—"} / {current().tokens_reserved ?? "—"}</p>
     <Show when={current().error_code}><p role="status">{message(current().error_code)}</p></Show>
     <div class="model-connection-panel__actions">
