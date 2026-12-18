@@ -25,7 +25,12 @@
 | session 摘要/HMAC、邮件加密、issuer 密钥配置 | 受限 secret 引用或已验收的部署注入 | 不提交仓库、不发送浏览器、不使用 node/governance key |
 正式 Hosted Launcher 未配置 Identity v2 时仍可启动并提供静态资源与访客入口。受保护的账号、会话发行、续期和释放路由返回 `identity_v2_required`。旧邮箱验证码接口和旧账号存储后端已经移除。现有 v2 存储或状态无法确认时仍拒绝启动；已有 v2 数据的部署可关闭 v2 注册以暂停新增账号。
 
-`scripts/hosted-account-staging-smoke.sh` 验证 Identity v2 邮箱账号连续性。在预配置 SMTP 的环境中指定测试邮箱和一次性验证码读取命令。命令从 `HOSTED_ACCOUNT_CHALLENGE_ID` 和 `HOSTED_ACCOUNT_LOGIN_HANDLE` 获取当次请求信息，只输出六位验证码。脚本在回环启动两次 Launcher，每次执行 v2 登录、会话查询与注销，间隔至少一分钟，检查重启后账号 ID 一致。local 使用独立临时 SQLite 和每次运行新建的密钥。staging 使用已配置的专用预发布身份服务与存储，禁止连接生产库。浏览器注册、世界入场、重连、撤销和按世界隔离另用 `scripts/hosted-passkey-world-runtime-smoke.mjs` 与[托管 Passkey 验收手册](../../testing/manual/hosted-passkey-account.manual.md)核验。
+`scripts/hosted-account-staging-smoke.sh` 验证 Identity v2 邮箱账号连续性。在预配置 SMTP 的环境中指定测试邮箱和一次性验证码读取命令。命令从 `HOSTED_ACCOUNT_CHALLENGE_ID` 和 `HOSTED_ACCOUNT_LOGIN_HANDLE` 获取当次请求信息，只输出六位验证码。脚本在回环启动两次 Launcher，每次执行 v2 登录、会话查询与注销，间隔至少一分钟，检查重启后账号 ID 一致。
+
+- `--mode local` 使用独立临时 SQLite 和新建的密钥。脚本从 `oasis7_chain_runtime` 的 `test_tier_full` 库测试程序启动签名回环 World Service，覆盖继承的服务配置并从夹具取得世界 ID。两轮共用同一服务，退出时关闭并清理。已有构建可传 `--skip-build --world-fixture-bin <库测试程序路径>`，该路径须指向带有 `serve_release_web_fixture` 的测试程序。
+- `--mode staging` 只允许专用预发布配置。核对部署和存储归属，禁止使用生产库。配置 `OASIS7_HOSTED_IDENTITY_ENVIRONMENT=staging`、Identity v2、邮箱、存储及身份签发密钥，并提供同一受信服务的 `OASIS7_WORLD_SERVICE_ENDPOINT`、`OASIS7_WORLD_SERVICE_PUBLIC_KEY`、`OASIS7_WORLD_SERVICE_WORLD_ID`、`OASIS7_WORLD_SERVICE_GENESIS_DIGEST`、`OASIS7_WORLD_SERVICE_SCOPE` 和 `OASIS7_WORLD_SERVICE_READ_PRIVATE_KEY`。`OASIS7_HOSTED_WORLD_ID` 必须与服务世界 ID 一致。由 Launcher 验证服务配置和信任材料。两种模式的 Launcher HTTP、WS 及 live 监听地址都须为 `127.0.0.1`。
+
+浏览器注册、世界入场、重连、撤销和按世界隔离另用 `scripts/hosted-passkey-world-runtime-smoke.mjs` 与[托管 Passkey 验收手册](../../testing/manual/hosted-passkey-account.manual.md)核验。
 
 本机 Viewer 回归的 `OASIS7_HOSTED_TEST_LOGIN_ENABLED=1` 仍可在未配置 v2 的实际回环监听上使用测试登录及其续期/释放。这条显式测试路径使用原有签名发行器和会话凭据，不初始化 SMTP broker，拒绝转发请求和不同源浏览器请求。`hosted-login-gate-env-lib.sh` 仅在缺少注册签发密钥时生成临时密钥。实际玩家部署须按上表配置 v2，不再注入占位 SMTP 凭据或旧账号文件路径。
 

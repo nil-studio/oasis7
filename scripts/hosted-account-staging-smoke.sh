@@ -4,6 +4,7 @@ set -euo pipefail
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$repo_root"
 source "$repo_root/scripts/cargo-dev-lib.sh"
+source "$repo_root/scripts/release-web-fixture-lib.sh"
 
 usage() {
   cat <<'USAGE'
@@ -16,7 +17,10 @@ for registration, world entry and player-slot checks.
 
 Both modes need configured SMTP delivery, an explicit test mailbox and an
 OTP command printing the six-digit code for the current challenge. Local mode
-creates an isolated v2 store. Staging uses the supplied staging identity settings.
+creates an isolated v2 store and a signed loopback World Service test fixture.
+Staging uses the supplied staging-only Identity v2 store and authenticated World
+Service. Set OASIS7_HOSTED_IDENTITY_ENVIRONMENT=staging and matching world IDs.
+Never point this test at production.
 
 Options:
   --mode <local|staging>         Smoke mode (default: local)
@@ -35,6 +39,8 @@ Options:
                                  Defaults: local=file, staging=inherit
   --launcher-bin <path>          Reuse an existing launcher binary
   --local-server-bin <path>       Reuse an existing oasis7_local_server binary
+  --world-fixture-bin <path>     Local only, prebuilt test_tier_full chain runtime
+                                 libtest executable (required for local --skip-build)
   --check-model-management       Verify the retired hosted model path without any provider key
   --skip-build                   Do not build launcher before smoke
   -h, --help                     Show this help
@@ -104,6 +110,7 @@ store_backend=""
 launcher_bin=""
 local_server_bin=""
 skip_build=0
+release_web_fixture_bin=""
 check_model_management=0
 
 while [[ $# -gt 0 ]]; do
@@ -164,6 +171,10 @@ while [[ $# -gt 0 ]]; do
       local_server_bin="${2:-}"
       shift 2
       ;;
+    --world-fixture-bin)
+      release_web_fixture_bin="${2:-}"
+      shift 2
+      ;;
     --check-model-management)
       check_model_management=1
       shift
@@ -204,6 +215,12 @@ done
   echo "error: --viewer-port must be a positive integer" >&2
   exit 2
 }
+for address in "$web_bind" "$live_bind"; do
+  [[ "$address" =~ ^127\.0\.0\.1:([1-9][0-9]{0,4})$ && "${BASH_REMATCH[1]}" -le 65535 ]] || {
+    echo "error: smoke bind addresses must use 127.0.0.1 and a valid port" >&2
+    exit 2
+  }
+done
 [[ -n "$login_handle" ]] || {
   echo "error: --login-handle cannot be empty" >&2
   exit 2
@@ -222,6 +239,42 @@ require_tool python3
 [[ "$mode" != local || "$store_backend" == file ]] || {
   echo "error: local mode requires an isolated file store" >&2; exit 2
 }
+# Hosted smoke never starts a managed writer or delegates Agent operations.
+unset OASIS7_LOCAL_WORLD_DIR OASIS7_LOCAL_NODE_CONFIG OASIS7_LOCAL_NODE_ID
+unset OASIS7_WORLD_SERVICE_AGENT_PRIVATE_KEY OASIS7_WORLD_SERVICE_AGENT_DELEGATION_GENERATION
+if [[ "$mode" == local ]]; then
+  # Only the signed fixture may provide service credentials in local mode.
+  for name in "${!OASIS7_WORLD_SERVICE_@}"; do unset "$name"; done
+  unset OASIS7_AGENT_CLIENT_CONFIG OASIS7_HOSTED_RUNTIME_LIVE_BIND
+  if [[ "$skip_build" == 1 && -z "$release_web_fixture_bin" ]]; then
+    echo "error: local --skip-build requires --world-fixture-bin" >&2
+    exit 2
+  fi
+  if [[ -n "$release_web_fixture_bin" && ! -x "$release_web_fixture_bin" ]]; then
+    echo "error: missing executable --world-fixture-bin" >&2
+    exit 2
+  fi
+else
+  [[ -z "$release_web_fixture_bin" ]] || {
+    echo "error: --world-fixture-bin is for local mode only" >&2; exit 2
+  }
+  [[ "${OASIS7_HOSTED_IDENTITY_ENVIRONMENT:-}" == staging ]] || {
+    echo "error: staging requires OASIS7_HOSTED_IDENTITY_ENVIRONMENT=staging" >&2; exit 2
+  }
+  [[ "${OASIS7_HOSTED_IDENTITY_V2_ENABLED:-}" == 1 && "${OASIS7_HOSTED_EMAIL_ENABLED:-}" == 1 ]] || {
+    echo "error: staging requires configured Identity v2 and email delivery" >&2; exit 2
+  }
+  for name in OASIS7_WORLD_SERVICE_{ENDPOINT,PUBLIC_KEY,WORLD_ID,GENESIS_DIGEST,SCOPE,READ_PRIVATE_KEY} \
+      OASIS7_HOSTED_WORLD_ID OASIS7_HOSTED_WEBAUTHN_ORIGINS; do
+    [[ "${!name:-}" == *[![:space:]]* ]] || {
+      echo "error: staging requires $name" >&2; exit 2
+    }
+  done
+  [[ "$OASIS7_WORLD_SERVICE_WORLD_ID" == "$OASIS7_HOSTED_WORLD_ID" ]] || {
+    echo "error: hosted and staging World Service identities differ" >&2; exit 2
+  }
+fi
+
 umask 077
 mkdir -p "$out_root"
 run_dir="$(mktemp -d "$out_root/$run_id.XXXXXXXX")"
@@ -235,7 +288,6 @@ if [[ "$mode" == local ]]; then
   export OASIS7_HOSTED_IDENTITY_INSTANCE_EPOCH=1 OASIS7_HOSTED_WORLD_IDENTITY_SCOPE=smoke
   export OASIS7_HOSTED_WEBAUTHN_RP_ID=smoke.example.org
   export OASIS7_HOSTED_WEBAUTHN_ORIGINS=https://smoke.example.org
-  export OASIS7_HOSTED_WORLD_ID=live-runtime-minimal
   export OASIS7_HOSTED_WORLD_ADMISSION_MODE=open_preview
   export OASIS7_HOSTED_IDENTITY_SESSION_KEY OASIS7_HOSTED_IDENTITY_EMAIL_KEY
   export OASIS7_HOSTED_REGISTRATION_ISSUER_PRIVATE_KEY OASIS7_HOSTED_AUTHORIZATION_ISSUER_PRIVATE_KEY
@@ -243,8 +295,6 @@ if [[ "$mode" == local ]]; then
   OASIS7_HOSTED_IDENTITY_EMAIL_KEY="$(random_key)"
   OASIS7_HOSTED_REGISTRATION_ISSUER_PRIVATE_KEY="$(random_key)"
   OASIS7_HOSTED_AUTHORIZATION_ISSUER_PRIVATE_KEY="$(random_key)"
-elif [[ "${OASIS7_HOSTED_IDENTITY_V2_ENABLED:-}" != 1 || "${OASIS7_HOSTED_EMAIL_ENABLED:-}" != 1 ]]; then
-  echo "error: staging requires configured Identity v2 and email delivery" >&2; exit 2
 fi
 if [[ "$check_model_management" == 1 ]]; then
   OASIS7_AGENT_CLIENT_CONFIG="$(cd "$run_dir" && pwd -P)/model-management.toml"
@@ -316,6 +366,21 @@ fi
   exit 1
 }
 
+start_local_world_service() {
+  # The World Service test process needs no SMTP or account credentials.
+  # Shadow the exported values only for the duration of build and startup.
+  local name
+  for name in "${!OASIS7_HOSTED_@}"; do
+    case "$name" in
+      *_PASSWORD|*_KEY|*_SECRET|*_TOKEN) local "$name=" ;;
+    esac
+  done
+  if [[ -z "$release_web_fixture_bin" ]]; then
+    release_web_fixture_build "$run_dir/fixture-build.json"
+  fi
+  release_web_fixture_start "$run_dir"
+}
+
 launcher_pid=""
 cleanup() {
   local exit_code=$?
@@ -324,12 +389,15 @@ cleanup() {
     kill "$launcher_pid" >/dev/null 2>&1 || true
     wait "$launcher_pid" >/dev/null 2>&1 || true
   fi
+  release_web_fixture_stop
   if [[ -n "$local_state" ]]; then rm -rf -- "$local_state"; fi
   exit "$exit_code"
 }
 local_state=""
 trap cleanup EXIT INT TERM
 if [[ "$mode" == local ]]; then
+  start_local_world_service
+  export OASIS7_HOSTED_WORLD_ID="$OASIS7_WORLD_SERVICE_WORLD_ID"
   local_state="$(mktemp -d)"
   export OASIS7_HOSTED_REGISTRATION_REPLAY_LEDGER_PATH="$local_state/replay.json"
   export OASIS7_HOSTED_PLAYER_SESSION_LEDGER_PATH="$local_state/sessions.json"
@@ -338,6 +406,7 @@ fi
 
 start_launcher() {
   local log_path=$1
+  release_web_check_process "$release_web_fixture_pid" fixture "${release_web_fixture_log:-/dev/null}"
   is_tcp_listener_open "$viewer_host" "$viewer_port" && {
     echo "error: launcher HTTP port is already in use before start: ${viewer_host}:${viewer_port}" >&2
     return 1
@@ -362,6 +431,7 @@ start_launcher() {
       return 1
     fi
     if is_tcp_listener_open "$viewer_host" "$viewer_port"; then
+      release_web_check_startup
       return 0
     fi
     sleep 1
@@ -436,7 +506,7 @@ options = request("/email/login/options", {"email": mailbox})
 challenge = options["otp_id"]
 # Exclude launcher-only configuration from the operator's mailbox reader.
 env = {key: val for key, val in os.environ.items()
-       if not key.startswith(("OASIS7_HOSTED_", "SMOKE_"))
+       if not key.startswith(("OASIS7_HOSTED_", "OASIS7_WORLD_SERVICE_", "OASIS7_RELEASE_WEB_FIXTURE_", "SMOKE_"))
        and key != "OASIS7_AGENT_CLIENT_CONFIG"}
 env.update(HOSTED_ACCOUNT_LOGIN_HANDLE=mailbox, HOSTED_ACCOUNT_CHALLENGE_ID=challenge,
            HOSTED_ACCOUNT_LOGIN_ATTEMPT=attempt, HOSTED_ACCOUNT_SMOKE_RUN_DIR=directory)
@@ -502,6 +572,7 @@ stop_launcher
 sleep 61
 start_launcher "$run_dir/launcher-second.log"
 second="$(login_round second)"
+release_web_check_startup
 stop_launcher
 [[ -n "$first" && "$first" == "$second" ]] || {
   echo "Identity v2 account changed after restart" >&2
