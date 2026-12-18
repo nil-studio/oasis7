@@ -456,8 +456,13 @@ def verify_continue():
             raise SystemExit("Continue exposed without opt-in")
         return
     trust = json.loads(os.environ["OASIS7_HOSTED_PARTICIPANT_ENTRY_TRUST"])
-    expected = {"world": trust["world"], "servicePublicKey": trust["service_public_key"]}
+    # Compare against the independent World Service config: comparing only
+    # the participant trust used by the Launcher would accept a wrong deployment.
+    expected = {"world": {"world_id": os.environ["OASIS7_WORLD_SERVICE_WORLD_ID"],
+                          "genesis_digest": os.environ["OASIS7_WORLD_SERVICE_GENESIS_DIGEST"]},
+                "servicePublicKey": os.environ["OASIS7_WORLD_SERVICE_PUBLIC_KEY"]}
     if (expected["world"]["world_id"] != os.environ["OASIS7_HOSTED_WORLD_ID"]
+            or expected != {"world": trust["world"], "servicePublicKey": trust["service_public_key"]}
             or config.get("orthogonalContinue") != expected):
         raise SystemExit("Continue deployment pins mismatch")
 

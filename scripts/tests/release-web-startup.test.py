@@ -22,6 +22,40 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 class StartupTests(unittest.TestCase):
 
+    def test_email_smoke_checks_continue_against_independent_service_pins(self):
+        source = (ROOT / "scripts/hosted-account-staging-smoke.sh").read_text()
+        probe = "def verify_continue():" + source.split("def verify_continue():", 1)[1].split("\nverify_continue()", 1)[0]
+        world = {"world_id": "world", "genesis_digest": "root"}
+        pins = {"world": world, "servicePublicKey": "ab" * 32}
+        runtime = {"deploymentMode": "hosted_public_join"}
+        env = {"OASIS7_HOSTED_WORLD_ID": "world", "OASIS7_WORLD_SERVICE_WORLD_ID": "world",
+               "OASIS7_WORLD_SERVICE_GENESIS_DIGEST": "root", "OASIS7_WORLD_SERVICE_PUBLIC_KEY": "ab" * 32,
+               "OASIS7_HOSTED_PARTICIPANT_ENTRY_TRUST": json.dumps({"world": world, "service_public_key": "ab" * 32})}
+        code = """import json, os, re, sys
+check_continue = "1"
+def exchange(path, *, html):
+    return ('<script id="oasis7-viewer-runtime-config" type="application/json">' + sys.argv[1] + '</script>').encode()
+""" + probe + "\nverify_continue()"
+
+        def check(success):
+            result = subprocess.run([sys.executable, "-c", code, json.dumps(runtime)], env=env,
+                                    text=True, capture_output=True, timeout=10)
+            self.assertEqual(result.returncode, 0 if success else 1, result.stderr)
+            if not success:
+                self.assertIn("Continue", result.stderr)
+
+        check(True)
+        runtime["orthogonalContinue"] = pins
+        check(False)
+        env["OASIS7_BROWSER_ORTHOGONAL_CONTINUE_ENABLED"] = "1"
+        check(True)
+        for key in ("WORLD_ID", "GENESIS_DIGEST", "PUBLIC_KEY"):
+            name = "OASIS7_WORLD_SERVICE_" + key
+            original = env[name]
+            env[name] = "bc" * 32
+            check(False)
+            env[name] = original
+
     def test_retention_sample_requires_canonical_viewer_and_labels_test_api_evidence(self):
         runner = ROOT / "scripts/collect-active-llm-retention-sample.sh"
         source = runner.read_text()
