@@ -633,7 +633,7 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
     std::fs::create_dir_all(&main_lease_dir).unwrap();
     let lease_path = main_lease_dir.join("LEASE");
     let fence1 = EpochFencedSequencer::acquire(&lease_path, wire, 10, 100).unwrap();
-    let wal_dir = dir.join("fenced-wal");
+    let wal_dir = main_lease_dir.join("wal");
     let mut host = FactoryHost::create_with_fence(
         &wal_dir,
         WalFence::Fenced(&fence1, 20),
