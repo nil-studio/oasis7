@@ -248,7 +248,7 @@ trusted command 另按 [CapabilityBudgetAccount](../../../crates/oasis7_runtime/
 
 ### 11.1 验证映射表
 
-| 上游要求 | 本设计条款 | 独立验证目标 | 验证方法与场景 | 证据 | 当前边界 |
+| 上游要求 | 本设计条款 | 独立义务与失败边界 | 验证方法与场景 | 证据 | 当前边界 |
 | --- | --- | --- | --- | --- | --- |
 | [REQ-WR-AOS-005](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-005)；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | [来源与形成](#ad-authority-formation) | 实际经济权/组织mandate/完整同版接受，注册或任意治理不代替来源 | [AD01](../../testing/manual/agent-economic-disposition-acceptance.manual.md#agent-disposition-authority)：个人、组织、第三方source及缺签/来源错配 | 原source/proof/terms/render/acceptance及零效果差分 | 本轮只设计，入口/签名和组织接线未由本文证明 |
 | [REQ-WR-AOS-005](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-005)；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | [五门槛](#ad-transfer-gates) | 正向完整交割与五门槛逐项失败/过期/pending、并发只一个winner | [AD02](../../testing/manual/agent-economic-disposition-acceptance.manual.md#agent-disposition-transfer)：固定真实前态及资格/容量/资源/治理/反滥用反例 | 每gate当前源、报价/拒绝/原件、完整余额与容量差分 | 单个claim/release测试不能替代 |

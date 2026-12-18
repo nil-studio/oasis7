@@ -78,7 +78,7 @@ Phase 1 implementation status is limited to the signed-metadata/API scope. It do
 
 ### 11.1 验证映射表
 
-| 上游 requirement / professional acceptance | 本设计条款 | 验证义务 | 验证 source / 方法 | 本次结果与证据边界 | 未覆盖范围 |
+| 上游 requirement / professional acceptance | 本设计条款 | 独立义务与失败边界 | 验证 source / 方法 | 本次结果与证据边界 | 未覆盖范围 |
 | --- | --- | --- | --- | --- | --- |
 | [PRD-P2P-ITX-001](mainchain-token-ideal-transaction.prd.md#itx-001) | [Phase 1 metadata 字段进入签名 payload，node-local 重建同形](#itx-signed-metadata) | Phase 1 metadata 字段进入签名 payload，node-local 重建同形 | [静态核对定位](../../../crates/oasis7_chain_runtime/src/host/transfer_submit_api_tests.rs)；`build_transfer_submit_action_payload_carries_v2_context_fields` 断言填入的 metadata 并验证 auth；`consensus_action_payload.rs::legacy_runtime_wrapper_preserves_contextual_v2_vector` 另有固定向量，不证明每字段变异拒绝矩阵 | 只读静态复核；未执行行为回归或验收，结果须绑定实际候选与场景 | 不证明当前在途实现、完整恢复、mainnet readiness、外部 custody 或产品端到端闭环 |
 | [PRD-P2P-ITX-001](mainchain-token-ideal-transaction.prd.md#itx-001) | [v2 context、expiry 与 quote metadata 的结构校验](#itx-validation) | v2 context、expiry 与 quote metadata 的结构校验 | [静态核对定位](../../../crates/oasis7_chain_runtime/src/host/transfer_submit_api_tests.rs)；`preflight_transfer_rejects_expired_v2_request` 断言 expired；`parse_transfer_submit_request_rejects_non_main_token_asset_id` 断言非法 asset；其余结构边界须单独核对源码/补证 | 只读静态复核；未执行行为回归或验收，结果须绑定实际候选与场景 | 不证明当前在途实现、完整恢复、mainnet readiness、外部 custody 或产品端到端闭环 |

@@ -204,7 +204,7 @@ localStorage 命名空间不能防御同源恶意脚本。部署应采用严格 
 
 ### 11.1 验证映射表
 
-| 上游 requirement（path#fragment） | 本设计条款（path#anchor） | 验证项 / 场景 | 验证方法与测试/手册源 | 证据与判定边界 | 状态 / 未覆盖范围 |
+| 上游 requirement（path#fragment） | 本设计条款（path#anchor） | 独立义务与失败边界 | 验证方法与测试/手册源 | 证据与判定边界 | 状态 / 未覆盖范围 |
 | --- | --- | --- | --- | --- | --- |
 | Trace refs: O7-REQ-a95a56b1-22b6-4955-b152-0c672310ddb8；[REQ-BYOK-001](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-001) | [DES-BYOK-001](#des-byok-001) | BYOK-01 浏览器主流程与缺 CORS/CSP/执行适配负例 | [BYOK 验收手册](../../testing/manual/self-supplied-model-connection.manual.md#byok-01)：按该手册对应场景执行确定性/HTTP/网页及获授权真实试玩 | 两家逐一从表单至明确开始；不支持入口不收 Key | 计划验证；功能、真实供应商与网页均未验收 |
 | Trace refs: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca；[REQ-BYOK-002](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-002) | [DES-BYOK-002](#des-byok-002) | BYOK-02 localStorage 凭证/账号隔离；BYOK-03 并发预算与未知用量 | [BYOK 验收手册](../../testing/manual/self-supplied-model-connection.manual.md#byok-02)：按该手册对应场景执行确定性/HTTP/网页及获授权真实试玩 | canary secret 不泄漏；未知 usage 不按零返还；不承诺账户硬封顶 | 计划验证；功能、真实供应商与网页均未验收 |

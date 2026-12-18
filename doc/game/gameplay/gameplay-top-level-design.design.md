@@ -691,7 +691,7 @@ Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182; O7-REQ-d34e2dec-9ad4-44
 
 **PE001 逐主题方法矩阵。** 下列方法均待在明确的同一候选、原 profile/正式入口及窗口执行；既有场景 ID 的其余输入、负例与证据边界不因本表省写而取消。共同读者判据在各领域的真实正常、失败和恢复样本后核对；仅代表已验证的实际路径及后果类型。源码方法、领域执行、正式读面、玩家理解和继续意愿分别记录，不要求未支持入口运行，也不把缺实现的已采纳义务排除。每行方法格只指向一个真实入口，场景名沿原方法，不创建新测试通过结论。
 
-| 上游 requirement / product AC | 本设计条款 | 验证对象与失败边界 | 验证方法 / test/manual source | 证据与结果定位 | 覆盖限制 |
+| 上游 requirement / product AC | 本设计条款 | 独立义务与失败边界 | 验证方法 / test/manual source | 证据与结果定位 | 覆盖限制 |
 | --- | --- | --- | --- | --- | --- |
 | [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | [共同组合](#playability-path-composition) | 同一目标/入口/candidate/profile/窗口，核玩家决定→真实结果→仍存义务→下一合法选择；用仅自主推进、成功颜色和无来源结果作反例。 | [原 Playability review](../../../testing-manual.md#playability-review-persona-and-claim)：沿领域原方法后作 L4A/L4B/适用 L5 分层审读；不把样例外推全部 profile。 | 固定比较单位、原结果、读者解释与未覆盖项。 | 技术/理解/继续意愿分别记录；本表不是执行报告。 |
 | [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | [首局结果](#playability-path-starter) | production_only 逐阶段核 quote/接受/排程/实际正量结算及 Assembler 候选；拒绝把扣减、普通库存或不匹配结果当首产物，未知先查原请求。 | [原分层验证](../../../testing-manual.md#testing-layer-model)：按 §7.1–7.4、M4 原方案绑定/未知恢复及适用正式入口执行。 | 原请求/owner/output、结算与候选分列、阻塞与下一动作。 | 不代签稳定窗口、建成或交付；各入口分别取证。 |
