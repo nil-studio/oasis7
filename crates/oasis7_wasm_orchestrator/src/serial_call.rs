@@ -117,6 +117,7 @@ impl<'a> SerialCallSite<'a> {
         let module = self.module_limits;
         if node.interface_version != "wasm-1"
             || self.wasm.is_empty()
+            || module.max_mem_bytes == 0
             || module.max_gas == 0
             || module.max_emits == 0
             || module.max_call_rate == 0

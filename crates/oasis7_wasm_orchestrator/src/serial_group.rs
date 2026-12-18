@@ -8,6 +8,10 @@ use crate::{
     PreparedGroup, SerialColumnLayout, SourcePort, WireNode, canonical_head_len, prepare_group,
     rule_plan::{RuleGroupV1, RuleInputRefV1, RuleNodeV1, RuleSinkV1},
 };
+use std::borrow::Borrow;
+
+mod staging;
+pub use staging::*;
 
 /// Caller-admitted limits for the layout, borrowed input list, and arena.
 /// The host separately accounts for the layout (nodes + 1 offsets and one
@@ -26,14 +30,14 @@ pub struct SerialGroupInputs<'a> {
 /// Internal data operations only. A node supplies already verified columns.
 /// Terminal callbacks may only append to disposable, private group staging.
 /// No callback result is an invocation receipt or a settlement decision.
-pub trait SerialDataflow {
+pub trait SerialDataflow<R: Borrow<FrozenRows> = FrozenRows> {
     fn node(
         &mut self,
         node: &RuleNodeV1,
         batch: BatchRange,
         inputs: &[&[u64]],
         cancellation: &mut dyn CancellationPort,
-    ) -> Result<FrozenRows, PortError>;
+    ) -> Result<R, PortError>;
 
     fn terminal(
         &mut self,
@@ -151,6 +155,19 @@ pub(crate) fn run_group(
     flow: &mut dyn SerialDataflow,
     cancellation: &mut dyn CancellationPort,
 ) -> Result<(), PortError> {
+    let (layout, prepared) =
+        prepare_serial(group, schedule, binding, source, &inputs, cancellation)?;
+    run_batches(group, &prepared, &layout, &inputs, flow, cancellation)
+}
+
+fn prepare_serial(
+    group: &RuleGroupV1,
+    schedule: &ConsumerSchedule,
+    binding: &ExecutionBinding,
+    source: &mut dyn SourcePort,
+    inputs: &SerialGroupInputs<'_>,
+    cancellation: &mut dyn CancellationPort,
+) -> Result<(SerialColumnLayout, PreparedGroup), PortError> {
     cancellation.check()?;
     let layout = schedule
         .serial_layout(inputs.max_nodes, inputs.max_columns, inputs.max_positions)
@@ -158,7 +175,7 @@ pub(crate) fn run_group(
             ColumnError::Limit => PortError::Limit,
             _ => PortError::InvalidData,
         })?;
-    validate_projection(group, schedule, &layout, &inputs, cancellation)?;
+    validate_projection(group, schedule, &layout, inputs, cancellation)?;
     let prepared = prepare_group(
         source,
         binding,
@@ -168,27 +185,30 @@ pub(crate) fn run_group(
         inputs.preparation,
         cancellation,
     )?;
+    Ok((layout, prepared))
+}
+
+fn run_batches<R: Borrow<FrozenRows>>(
+    group: &RuleGroupV1,
+    prepared: &PreparedGroup,
+    layout: &SerialColumnLayout,
+    inputs: &SerialGroupInputs<'_>,
+    flow: &mut dyn SerialDataflow<R>,
+    cancellation: &mut dyn CancellationPort,
+) -> Result<(), PortError> {
     for index in 0..prepared.ranges().len() {
-        run_batch(
-            group,
-            &prepared,
-            index,
-            &layout,
-            &inputs,
-            flow,
-            cancellation,
-        )?;
+        run_batch(group, prepared, index, layout, inputs, flow, cancellation)?;
     }
     cancellation.check()
 }
 
-fn run_batch(
+fn run_batch<R: Borrow<FrozenRows>>(
     group: &RuleGroupV1,
     prepared: &PreparedGroup,
     index: usize,
     layout: &SerialColumnLayout,
     inputs: &SerialGroupInputs<'_>,
-    flow: &mut dyn SerialDataflow,
+    flow: &mut dyn SerialDataflow<R>,
     cancellation: &mut dyn CancellationPort,
 ) -> Result<(), PortError> {
     let batch = prepared.ranges()[index];
@@ -206,12 +226,15 @@ fn run_batch(
         let slots = layout
             .reads(position, node.inputs.len())
             .ok_or(PortError::InvalidData)?;
-        let output = arena.with_ordered_inputs(position, slots, |columns| {
+        let retained = arena.with_ordered_inputs(position, slots, |columns| {
             flow.node(node, batch, columns, cancellation)
         })?;
         cancellation.check()?;
         position += slots.len();
         let outputs = layout.node_outputs(index).ok_or(PortError::InvalidData)?;
+        // Keep the node owner through every checked publication and drop it
+        // before the next invocation, including when cancellation wins.
+        let output = retained.borrow();
         if output.row_count() as u64 != batch.rows || output.column_count() != outputs.len() {
             return Err(PortError::InvalidData);
         }
