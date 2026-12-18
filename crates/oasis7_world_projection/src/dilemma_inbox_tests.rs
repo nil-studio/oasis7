@@ -199,7 +199,20 @@ fn prior_outcome_unknown_exposes_sole_reconcile_option_and_ranks_first() {
             detail: "Grant budget exhausted".into(),
         }),
     );
-    let policies = vec![floor_policy, grant_policy, unknown_policy];
+    let mut pending_active = sample_policy(
+        "player-a",
+        "agent-1",
+        "policy-pending",
+        StandingPolicyStatusV1::Active,
+    );
+    pending_active.last_submitted_request = Some(StandingPolicySubmittedRequestV1 {
+        request_id: "req-pending".into(),
+        request_digest: "dig-pending".into(),
+        submitted_at_tick: 5,
+        planned_delta: 1,
+        disposition: StandingPolicyRequestDispositionV1::Pending,
+    });
+    let policies = vec![pending_active, floor_policy, grant_policy, unknown_policy];
 
     let view = build_dilemma_inbox_view(&DilemmaInboxProjectionInputV1 {
         standing_policies: &policies,

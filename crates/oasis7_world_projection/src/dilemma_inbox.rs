@@ -12,7 +12,7 @@ use oasis7_agent_api::dilemma_projection::{
 };
 use oasis7_agent_api::standing_policy::{
     StandingPolicyEscalationRecordV1, StandingPolicyEscalationTriggerKindV1,
-    StandingPolicyStatusV1, StandingPolicyV1,
+    StandingPolicyRequestDispositionV1, StandingPolicyStatusV1, StandingPolicyV1,
 };
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_agent_api::world_quote::AgentDelegationAuthorizationV1;
@@ -711,7 +711,12 @@ pub fn build_dilemma_inbox_view(input: &DilemmaInboxProjectionInputV1<'_>) -> Di
         }
         let derived_unknown_record = match (&policy.status, &policy.last_submitted_request) {
             (StandingPolicyStatusV1::Escalated(rec), _) => Some(rec.clone()),
-            (_, Some(req)) if req.disposition.blocks_new_submission() => {
+            (StandingPolicyStatusV1::Active | StandingPolicyStatusV1::PausedByOwner, Some(req))
+                if matches!(
+                    req.disposition,
+                    StandingPolicyRequestDispositionV1::OutcomeUnknown
+                ) =>
+            {
                 Some(StandingPolicyEscalationRecordV1 {
                     trigger_kind: StandingPolicyEscalationTriggerKindV1::PriorOutcomeUnknown,
                     observed_value: 1,
