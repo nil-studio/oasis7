@@ -1092,13 +1092,14 @@ fn kernel_classify_owner_handoff_mode_distinguishes_colocated_and_cross_location
 
 #[test]
 fn kernel_location_fragment_material_yield_and_radiation_decay_table_differentiates_five_kinds() {
+    use MaterialKind::{Carbon, Composite, Ice, Metal, Silicate};
     let mut k = WorldKernel::new();
     for (id, material, x) in [
-        ("f-sil", MaterialKind::Silicate, 0),
-        ("f-met", MaterialKind::Metal, 100_000),
-        ("f-ice", MaterialKind::Ice, 200_000),
-        ("f-car", MaterialKind::Carbon, 300_000),
-        ("f-cmp", MaterialKind::Composite, 400_000),
+        ("f-sil", Silicate, 0),
+        ("f-met", Metal, 100_000),
+        ("f-ice", Ice, 200_000),
+        ("f-car", Carbon, 300_000),
+        ("f-cmp", Composite, 400_000),
     ] {
         let profile = LocationProfile {
             material,
@@ -1116,10 +1117,14 @@ fn kernel_location_fragment_material_yield_and_radiation_decay_table_differentia
     let [sil, met, ice, car, cmp] = ["f-sil", "f-met", "f-ice", "f-car", "f-cmp"]
         .map(|id| k.location_fragment_industrial_profile(id).unwrap());
     assert!(sil.ambient_decay_multiplier_m == 1 && met.ambient_decay_multiplier_m > 1);
-    assert!(met.ore_yield_bps_by_kind["iron_ore"] > sil.ore_yield_bps_by_kind["iron_ore"]);
-    assert!(met.ore_yield_bps_by_kind["copper_ore"] > sil.ore_yield_bps_by_kind["copper_ore"]);
-    assert!(car.ore_yield_bps_by_kind["carbon_fuel"] > ice.ore_yield_bps_by_kind["carbon_fuel"]);
-    assert!(ice.ore_yield_bps_by_kind["carbon_fuel"] > met.ore_yield_bps_by_kind["carbon_fuel"]);
+    assert!(
+        met.ore_yield_bps_by_kind["iron_ore"] > sil.ore_yield_bps_by_kind["iron_ore"]
+            && met.ore_yield_bps_by_kind["copper_ore"] > sil.ore_yield_bps_by_kind["copper_ore"]
+    );
+    assert!(
+        car.ore_yield_bps_by_kind["carbon_fuel"] > ice.ore_yield_bps_by_kind["carbon_fuel"]
+            && ice.ore_yield_bps_by_kind["carbon_fuel"] > met.ore_yield_bps_by_kind["carbon_fuel"]
+    );
     assert!(
         cmp.ore_yield_bps_by_kind["resin_precursor"] > sil.ore_yield_bps_by_kind["resin_precursor"]
     );
@@ -1131,7 +1136,7 @@ fn kernel_location_fragment_material_yield_and_radiation_decay_table_differentia
         (Some(1_000), Some(3_000))
     );
     assert!(
-        crate::scale_miner_output_for_material(MaterialKind::Metal, "iron_ore", 10)
-            > crate::scale_miner_output_for_material(MaterialKind::Silicate, "iron_ore", 10)
+        crate::scale_miner_output_for_material(Metal, "iron_ore", 10)
+            > crate::scale_miner_output_for_material(Silicate, "iron_ore", 10)
     );
 }

@@ -441,46 +441,38 @@ fn splitmix64(mut x: u64) -> u64 {
     x ^ (x >> 31)
 }
 
+use oasis7_agent_api::spatial_beacon::{
+    FragmentMaterialIndustrialProfileV1 as FragProf, FragmentMaterialKind as FMat,
+    fragment_material_industrial_profile as frag_prof,
+    ore_yield_bps_for_fragment_material as ore_bps,
+};
 // dark: #9840
-pub const fn fragment_material_kind_for_material(
-    m: MaterialKind,
-) -> oasis7_agent_api::spatial_beacon::FragmentMaterialKind {
-    use oasis7_agent_api::spatial_beacon::FragmentMaterialKind as F;
+pub const fn fragment_material_kind_for_material(m: MaterialKind) -> FMat {
     match m {
-        MaterialKind::Silicate => F::Silicate,
-        MaterialKind::Metal => F::Metal,
-        MaterialKind::Ice => F::Ice,
-        MaterialKind::Carbon => F::Carbon,
-        MaterialKind::Composite => F::Composite,
+        MaterialKind::Silicate => FMat::Silicate,
+        MaterialKind::Metal => FMat::Metal,
+        MaterialKind::Ice => FMat::Ice,
+        MaterialKind::Carbon => FMat::Carbon,
+        MaterialKind::Composite => FMat::Composite,
     }
 }
 // dark: #9840
-pub const fn material_kind_for_fragment_material(
-    k: oasis7_agent_api::spatial_beacon::FragmentMaterialKind,
-) -> MaterialKind {
-    use oasis7_agent_api::spatial_beacon::FragmentMaterialKind as F;
+pub const fn material_kind_for_fragment_material(k: FMat) -> MaterialKind {
     match k {
-        F::Silicate => MaterialKind::Silicate,
-        F::Metal => MaterialKind::Metal,
-        F::Ice => MaterialKind::Ice,
-        F::Carbon => MaterialKind::Carbon,
-        F::Composite => MaterialKind::Composite,
+        FMat::Silicate => MaterialKind::Silicate,
+        FMat::Metal => MaterialKind::Metal,
+        FMat::Ice => MaterialKind::Ice,
+        FMat::Carbon => MaterialKind::Carbon,
+        FMat::Composite => MaterialKind::Composite,
     }
 }
 // dark: #9840
-pub fn fragment_industrial_profile_for_material(
-    m: MaterialKind,
-) -> oasis7_agent_api::spatial_beacon::FragmentMaterialIndustrialProfileV1 {
-    oasis7_agent_api::spatial_beacon::fragment_material_industrial_profile(
-        fragment_material_kind_for_material(m),
-    )
+pub fn fragment_industrial_profile_for_material(m: MaterialKind) -> FragProf {
+    frag_prof(fragment_material_kind_for_material(m))
 }
 // dark: #9840
 pub fn material_ore_yield_bps(m: MaterialKind, kind_or_recipe: &str) -> u32 {
-    oasis7_agent_api::spatial_beacon::ore_yield_bps_for_fragment_material(
-        fragment_material_kind_for_material(m),
-        kind_or_recipe,
-    )
+    ore_bps(fragment_material_kind_for_material(m), kind_or_recipe)
 }
 // dark: #9840
 pub const fn material_ambient_decay_multiplier_m(m: MaterialKind) -> u32 {
@@ -492,14 +484,11 @@ pub const fn material_periodic_ambient_decay_ppm(m: MaterialKind) -> i64 {
 }
 // dark: #9840
 pub fn scale_miner_output_for_material(m: MaterialKind, kind_or_recipe: &str, nominal: i64) -> i64 {
-    let y = if nominal > 0 {
-        material_ore_yield_bps(m, kind_or_recipe)
-    } else {
-        0
-    };
-    if y == 0 {
-        0
-    } else {
-        ((nominal as i128).saturating_mul(y as i128) / 10_000).max(1) as i64
+    match (nominal > 0)
+        .then(|| material_ore_yield_bps(m, kind_or_recipe))
+        .unwrap_or(0)
+    {
+        0 => 0,
+        y => ((nominal as i128 * y as i128) / 10_000).max(1) as i64,
     }
 }
