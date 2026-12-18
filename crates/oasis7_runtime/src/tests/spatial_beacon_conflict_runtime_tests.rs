@@ -826,7 +826,7 @@ fn runtime_conflict_checkpoint_pool_enforces_starvation_tie_defender_holds_and_s
         &mut world,
         ("war.tied", "site-cp-1", "rcpt-tie-atk"),
         "a1",
-        (6, 0, 0),
+        (6, 0, 2),
         None,
     )
     .unwrap();
@@ -850,7 +850,7 @@ fn runtime_conflict_checkpoint_pool_enforces_starvation_tie_defender_holds_and_s
             .instances["war.tied"]
             .checkpoints["site-cp-1"]
             .attacker_delivered_units,
-        24
+        32
     );
     deliver_cp(
         &mut world,
