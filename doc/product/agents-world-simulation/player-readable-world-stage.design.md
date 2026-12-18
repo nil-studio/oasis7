@@ -6,7 +6,7 @@
 - 上位产品 PRD：[`prd.md`](prd.md)
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
-- Last reviewed：2026-10-16
+- Last reviewed：2026-12-17
 - 专业域权威：[Viewer手册](../../world-simulator/viewer/viewer-manual.manual.md)、[页面模块设计](../../world-simulator/viewer/viewer-page-module-design-2026-06-18.design.md)、[视觉规范](../../world-simulator/viewer/viewer-visual-design-spec-2026-06-05.design.md)、[大世界系统设计](../../world-simulator/viewer/external-agent-world-view.design.md)。
 
 本设计描述可验收的目标体验，不把未来地图、多尺度、原生世界窗口或截图写成已交付。现有Shell的世界优先方向和Player/Director边界不变；具体DTO、布局参数、renderer、平台依赖和性能数值回到专业authority。
@@ -18,19 +18,19 @@
 
 首次进入、回访和故障恢复共用同一概念结构：世界舞台为主，目标/下一步是紧邻上下文，选中详情按需展开，Action Receipt解释原操作，World Feed只是环境活动。无目标、无可见对象、无回执都是有解释的状态，不填充“看起来完整”的假数据。
 
-## 1.1 P0 冻结与 P1-A Agent Context Lite
+### 1.1 P0 冻结与 P1-A Agent Context Lite
 
-### P0：稳定框架，不扩大常驻界面
+#### P0：稳定框架，不扩大常驻界面
 
 保持单一世界舞台、Next Move主区、从属Objective/Player Leverage、按需Targets/Command和次级Diagnostics。允许来源、授权、回执唯一性、窄屏与恢复的focused修正，不借本设计重排Shell。
 
-### P1 有序组合
+#### P1 有序组合
 
 P1-A先确立一个选中Agent的身份、来源/时效、适用目标、Activity、Intent、回执与权限；P1-B再加入独立权威的对象、关系/路线、位置；P1-C最后处理有身份、来源、时效和生命周期的重大事件注意力。后阶段不能用未成立前置代替验收。
 
 专业实现收据已有P1-B stage cues和P1-C crisis-only ambient projection；crisis缺空间锚点没有marker/highlight。Major Event消费独立显式runtime/operator audience policy，默认Unknown不披露；登录、控制、selection、Director不产生披露资格。局部实现不代签全部阶段。
 
-### P1-A：只从选中的 Agent 开始
+#### P1-A：只从选中的 Agent 开始
 
 | 阅读步骤 | 应呈现的内容 | 缺失/不适用时 |
 | --- | --- | --- |
@@ -42,7 +42,7 @@ P1-A先确立一个选中Agent的身份、来源/时效、适用目标、Activit
 
 选中到辨认上下文保持0–1次情境转换。选中/可见不等于认领或控制；账号/授权沿[Agent对话与Prompt控制](agent-conversation-and-prompt-control.prd.md)与[自治、委托和责任](agent-authority-ownership-and-accountability.prd.md)。不从距离、同屏、Feed、名称、raw object推断计划、关系、资源、成功或权限。
 
-### P1-A 组合验收映射
+#### P1-A 组合验收映射
 
 | 设计检查 | 可观察承诺 | 产品验收 |
 | --- | --- | --- |
@@ -52,7 +52,7 @@ P1-A先确立一个选中Agent的身份、来源/时效、适用目标、Activit
 | Capability boundary | 只有明确适用权威能力；全局信息不改变控制。 | P1A-CTX-04 / RW-2 / RW-6 |
 | World-first readability | 解释层次级，目的/blocker/下一步可读。 | P1A-CTX-05 / RW-1 / RW-4 / RW-5 |
 
-### P1-A 非承诺
+#### P1-A 非承诺
 
 不建立所有实体通用Inspector；Facility/Territory/Organization/Depot/Module/Location不继承Agent控制或私有目标；不新增hotbar、inventory、经济/治理数值、直接动作；不把plan/rationale/ETA/memory/provider/prompt/auth诊断当默认详情；不在此定义Major Event新因果面、DTO、坐标、颜色或布局断点。
 
