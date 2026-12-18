@@ -286,3 +286,128 @@ pub(super) fn signed_fixture(
         body,
     }
 }
+
+pub(super) fn governed_atomic_module_change_fixture() -> Fixture {
+    use oasis7_wasm_abi::rule_plan::{EXECUTION_VERSION_RULE_PLAN_V1, MANIFEST_FIELD_RULE_PLAN_V1};
+    let key = SigningKey::from_bytes(&[42; 32]);
+    let mut before = Box::new(World::new());
+    before
+        .set_governance_finality_signer_registry(GovernanceFinalitySignerRegistry {
+            slot_id: "activation".into(),
+            threshold: 1,
+            threshold_bps: 10000,
+            signer_bindings: BTreeMap::from([(
+                NODE.into(),
+                hex::encode(key.verifying_key().to_bytes()),
+            )]),
+            validator_stakes: BTreeMap::from([(NODE.into(), 100)]),
+        })
+        .unwrap();
+    let module_manifest = signed_manifest(&key);
+    // Artifact bytes are staged prior to proposal shadow validation, while
+    // module_registry has neither registered nor activated economy@1 yet.
+    before
+        .module_artifacts
+        .insert(module_manifest.wasm_hash.clone());
+    before.module_artifact_bytes.insert(
+        module_manifest.wasm_hash.clone(),
+        std::sync::Arc::from(WASM),
+    );
+    let body = encode_rule_plan_v1(&plan(&module_manifest), LIMITS.plan).unwrap();
+    let snapshot = before.governance_effective_finality_epoch_snapshot(0);
+    before
+        .set_governance_finality_epoch_snapshot(snapshot.clone())
+        .unwrap();
+
+    let mut gov_manifest = before.manifest().clone();
+    gov_manifest.version += 1;
+    gov_manifest.content = serde_json::json!({
+        MANIFEST_FIELD_RULE_PLAN_V1: {
+            "digest": sha256_hex(&body),
+            "byte_length": body.len().to_string(),
+        },
+        "module_changes": {
+            "register": [&module_manifest],
+            "activate": [{
+                "module_id": &module_manifest.module_id,
+                "version": &module_manifest.version,
+            }],
+        },
+    });
+    let proposal_id = before
+        .propose_manifest_update(gov_manifest, "operator")
+        .unwrap();
+    let approved_manifest_hash = before.shadow_proposal(proposal_id).unwrap();
+    before
+        .approve_proposal(proposal_id, "operator", ProposalDecision::Approve)
+        .unwrap();
+    let payload = GovernanceFinalityCertificate::signing_payload_v1(
+        proposal_id,
+        &approved_manifest_hash,
+        7,
+        0,
+        &snapshot.validator_set_hash,
+        &snapshot.stake_root,
+        snapshot.threshold_bps,
+        snapshot.effective_min_unique_signers(),
+        NODE,
+    );
+    let signature = format!(
+        "{}{}",
+        GovernanceFinalityCertificate::SIGNATURE_PREFIX_ED25519_V1,
+        hex::encode(key.sign(&payload).to_bytes())
+    );
+    let certificate = GovernanceFinalityCertificate {
+        proposal_id,
+        manifest_hash: approved_manifest_hash,
+        consensus_height: 7,
+        epoch_id: 0,
+        min_unique_signers: snapshot.effective_min_unique_signers(),
+        threshold: snapshot.threshold,
+        validator_set_hash: snapshot.validator_set_hash,
+        stake_root: snapshot.stake_root,
+        threshold_bps: snapshot.threshold_bps,
+        signatures: BTreeMap::from([(NODE.into(), signature)]),
+    };
+    let receipt = encode_canonical_cbor(&certificate).unwrap();
+    let mut after = before.clone();
+    let applied_hash = after
+        .apply_proposal_with_finality(certificate.proposal_id, &certificate)
+        .unwrap();
+    let binding = Binding {
+        module_id: module_manifest.module_id.clone(),
+        module_version: module_manifest.version.clone(),
+        wasm_hash: Hash32::hex(&module_manifest.wasm_hash).unwrap(),
+        artifact_identity_hash: material::identity_hash(
+            module_manifest.artifact_identity.as_ref().unwrap(),
+        )
+        .unwrap(),
+    };
+    let core = Core {
+        schema_version: "VersionActivationV1".into(),
+        scope: Scope {
+            world_id: "world".into(),
+            branch_id: "canonical".into(),
+        },
+        proposal_id: certificate.proposal_id.to_string(),
+        prior_activation_id: Some(Hash32([1; 32])),
+        base_manifest_hash: Hash32::hex(&before.current_manifest_hash().unwrap()).unwrap(),
+        new_manifest_hash: Hash32::hex(&applied_hash).unwrap(),
+        from_execution_version: "v0".into(),
+        to_execution_version: EXECUTION_VERSION_RULE_PLAN_V1.into(),
+        effective_canonical_height: 12,
+        metering_schedule_version: "schedule-1".into(),
+        metering_schedule_hash: Hash32([4; 32]),
+        artifact_identities: vec![binding],
+        compatibility_declaration_hash: Hash32([5; 32]),
+        migrations: vec![],
+        governance_receipt_ref: reference(&receipt),
+    };
+    Fixture {
+        before,
+        after,
+        core,
+        receipt,
+        body,
+    }
+}
