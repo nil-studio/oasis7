@@ -40,6 +40,7 @@ FULL_RESULT_DEFINITION_POLICY: dict[str, Any] = {
         "scripts/ci-required-result.py",
         "scripts/ci-python-control-contracts.py",
         "scripts/run-ci-authority-python.py",
+        "scripts/governance/ci_gate/trusted_baseline_contracts.py",
     ],
     "trailing_optional_trees": ["scripts/ci_engine"],
     "trailing_optional_files_after_tree": [".github/workflows/rust-full.yml"],

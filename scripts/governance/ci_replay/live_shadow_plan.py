@@ -1782,6 +1782,11 @@ def build_live_plan_request_toml(
         p for p in clean_changed
         if p not in _scoped_keys and any(_fnm.fnmatchcase(p, pat) for pat in _ctrl_pats)
     ]]
+    for _r in scope_cfg.get("rules") or ():
+        if isinstance(_r, Mapping) and _r.get("full") is True:
+            for _g in (_r.get("match") or ()):
+                if isinstance(_g, str) and _g not in full_triggers:
+                    full_triggers.append(_g)
     full_triggers.extend(sorted(_workspace_member_feature_paths(
         root, clean_changed, list(member_path_by_pkg.values()), comparisons
     )))
@@ -1817,7 +1822,7 @@ def build_live_plan_request_toml(
         "[routing]",
         'baseline_groups = ["baseline"]',
         'rust_selected_groups = ["rust_baseline"]',
-        'docs_globs = ["doc/**/*.md", "*.md"]',
+        'docs_globs = ["doc/**", "AGENTS.md", "*.md", ".agents/**"]',
         'docs_groups = ["baseline"]',
         f"global_full_trigger_globs = {_toml_str_list(full_triggers)}",
         f"all_full_groups = {_toml_str_list(all_groups)}",
@@ -1962,6 +1967,8 @@ def build_live_plan_request_toml(
                 *scope_cfg["oasis7_required_packages"],
                 *scope_cfg["oasis7_required_wasm_packages"],
             })
+        if globs and not groups and not rule_pkgs and rule.get("full") is not True:
+            groups = ["baseline"]
         if globs and (groups or rule_pkgs):
             lines.extend(
                 [

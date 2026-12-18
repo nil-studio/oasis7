@@ -240,6 +240,9 @@ jobs:
           if git cat-file -e "${policy_sha}:scripts/governance/ci_gate/execute_lane_policy.py" 2>/dev/null; then
             git show "${policy_sha}:scripts/governance/ci_gate/execute_lane_policy.py" | python3 -I - >"${authority}/lane_policy.json"
           fi
+          if git cat-file -e "${policy_sha}:scripts/governance/ci_gate/trusted_baseline_contracts.py" 2>/dev/null; then
+            git show "${policy_sha}:scripts/governance/ci_gate/trusted_baseline_contracts.py" >"${authority}/trusted_baseline_contracts.py"
+          fi
           if git cat-file -e "${policy_sha}:scripts/ci_engine" 2>/dev/null; then
             python3 - "$policy_sha" "$authority" <<'PY'
           import io, subprocess, sys, tarfile
@@ -608,7 +611,7 @@ jobs:
                           continue
                       if any(p.startswith(pfx) for pfx in pkg_pfxs) or any(p.startswith(pfx) for pfx in vp_pfxs):
                           continue
-                      if p in {'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml'} or p.startswith(('.github/', '.cargo/', 'third_party/oasis7-ci/', 'ci/workflows/', 'docker/ci-base/')) or any(_fnm.fnmatchcase(p, pat) for pat in _ctrl_globs):
+                      if p in {'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.gitattributes', 'AGENTS.md'} or p.startswith(('.github/', '.cargo/', 'third_party/oasis7-ci/', 'ci/workflows/', 'docker/ci-base/', 'doc/', '.agents/', 'fixtures/action_serde_v2/')) or any(_fnm.fnmatchcase(p, pat) for pat in _ctrl_globs):
                           continue
                       if p.endswith(('/Cargo.toml', '/Cargo.lock', '/build.rs')):
                           probe_paths.append(p.rsplit('/', 1)[0] + '/__unregistered_dir_probe__')
@@ -4293,7 +4296,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -s "$RUNNER_TEMP/ci-authority/ci-python-control-contracts.py" ]]; then
+          if [[ -s "$RUNNER_TEMP/ci-authority/ci-python-control-contracts.py" && -f "$GITHUB_WORKSPACE/scripts/ci-python-control-contracts.py" ]]; then
             help=$(python3 -I "$RUNNER_TEMP/ci-authority/ci-python-control-contracts.py" --help)
             if grep -Fq -- '--governance' <<< "$help"; then
               echo 'complete_governance=true' >> "$GITHUB_OUTPUT"
@@ -4337,7 +4340,7 @@ jobs:
           OASIS7_PRODUCT_DOC_HEAD: ${{ needs.select.outputs.tested_sha }}
         run: |
           set -euo pipefail
-          if [[ -s "$RUNNER_TEMP/ci-authority/ci-python-control-contracts.py" ]]; then
+          if [[ -s "$RUNNER_TEMP/ci-authority/ci-python-control-contracts.py" && -f "$GITHUB_WORKSPACE/scripts/ci-python-control-contracts.py" ]]; then
             complete=()
             if [[ "$COMPLETE_GOVERNANCE" == true ]]; then
               complete=(--governance)
@@ -4351,6 +4354,17 @@ jobs:
                 --repo-root "$GITHUB_WORKSPACE" --policy-sha "$POLICY_SHA" \
                 --plan "$RUNNER_TEMP/ci-control-selection/selection.json" "${complete[@]}"
             fi
+          elif [[ -s "$RUNNER_TEMP/ci-authority/trusted_baseline_contracts.py" ]]; then
+            env -u PYTHONPATH python3 -I "$RUNNER_TEMP/ci-authority/trusted_baseline_contracts.py" \
+              --repo-root "$GITHUB_WORKSPACE" --policy-sha "$POLICY_SHA" \
+              --plan "$RUNNER_TEMP/ci-control-selection/selection.json"
+          elif [[ -f "$GITHUB_WORKSPACE/scripts/governance/ci_gate/trusted_baseline_contracts.py" ]]; then
+            env -u PYTHONPATH python3 -I "$GITHUB_WORKSPACE/scripts/governance/ci_gate/trusted_baseline_contracts.py" \
+              --repo-root "$GITHUB_WORKSPACE" --policy-sha "$POLICY_SHA" \
+              --plan "$RUNNER_TEMP/ci-control-selection/selection.json"
+          else
+            echo "::error::missing trusted baseline Python control contract verifier in ci-authority" >&2
+            exit 1
           fi
       - name: Verify scoped candidate cache permission
         if: needs.select.outputs.run_workflow_governance == 'true' || fromJSON(needs.select.outputs.plan).scope == 'full' || fromJSON(needs.select.outputs.plan).scope == 'explicit-full' || (fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 4 && fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 5 && fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 6)

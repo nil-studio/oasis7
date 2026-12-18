@@ -191,5 +191,76 @@ class VerifyGateParityTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
 
+
+
+class TrustedBaselineContractsTests(unittest.TestCase):
+    def test_fixed_tests_exist_in_repository_and_detect_tampered_candidate(self) -> None:
+        from ci_gate import trusted_baseline_contracts as tbc
+
+        for rel, methods in sorted(tbc.FIXED_TESTS.items()):
+            target = REPO_ROOT / rel
+            self.assertTrue(target.is_file(), f"missing FIXED_TESTS suite: {rel}")
+            kind, ids = tbc.test_inventory(target.read_text(encoding="utf-8"))
+            self.assertEqual(kind, "unittest")
+            missing = sorted(set(methods) - set(ids))
+            self.assertEqual(missing, [], f"missing FIXED_TESTS methods in {rel}: {missing}")
+
+        with tempfile.TemporaryDirectory(prefix="tbc-synth-") as td:
+            repo = Path(td)
+            subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.name", "T"], check=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.email", "t@example.invalid"], check=True)
+            (repo / "scripts/tests").mkdir(parents=True)
+            (repo / "scripts/impl.py").write_text("VALUE = 7\n", encoding="utf-8")
+            (repo / "scripts/tests/impl.test.py").write_text(
+                "import unittest, impl\n"
+                "class T(unittest.TestCase):\n"
+                "    def test_val(self): self.assertEqual(impl.VALUE, 7)\n",
+                encoding="utf-8",
+            )
+            cfg = {
+                "groups": ["baseline", "workflow_governance"],
+                "workflow_governance_python_tests": ["scripts/tests/impl.test.py"],
+                "python_control_contracts": {"scripts/impl.py": {"group": "workflow_governance", "tests": ["scripts/tests/impl.test.py"]}},
+                "scoped_control_paths": {"scripts/impl.py": ["workflow_governance"]},
+            }
+            (repo / "scripts/ci-required-scope.json").write_text(json.dumps(cfg), encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-qm", "base"], check=True)
+            base_sha = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
+
+            # Candidate breaks implementation AND tries to weaken test in candidate worktree
+            (repo / "scripts/impl.py").write_text("VALUE = 99\n", encoding="utf-8")
+            (repo / "scripts/tests/impl.test.py").write_text(
+                "import unittest, impl\n"
+                "class T(unittest.TestCase):\n"
+                "    def test_val(self): self.assertEqual(impl.VALUE, 99)\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "-C", str(repo), "commit", "-qam", "cand"], check=True)
+            cand_sha = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
+
+            plan = {
+                "scope": "targeted",
+                "execution_profile": "pr-fast",
+                "groups": ["baseline", "workflow_governance"],
+                "source_sha": cand_sha,
+                "tested_sha": cand_sha,
+                "policy_sha": base_sha,
+                "python_control_tests": {"workflow_governance": ["scripts/tests/impl.test.py"]},
+            }
+            orig_fixed = dict(tbc.FIXED_TESTS)
+            try:
+                tbc.FIXED_TESTS.clear()
+                with self.assertRaises(RuntimeError):
+                    tbc.run_trusted_baseline_contracts(repo, base_sha, plan)
+                (repo / "scripts/impl.py").write_text("VALUE = 7\n", encoding="utf-8")
+                self.assertEqual(tbc.run_trusted_baseline_contracts(repo, base_sha, plan), 1)
+            finally:
+                tbc.FIXED_TESTS.clear()
+                tbc.FIXED_TESTS.update(orig_fixed)
+
+
 if __name__ == "__main__":
+
     unittest.main()

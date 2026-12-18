@@ -2763,7 +2763,10 @@
     "scripts/tests/ci-tool-cache.test.py",
     "scripts/tests/ci-worker-build.test.py",
     "scripts/tests/ci-local-signer-tests.test.py",
-    "scripts/tests/pr-review-threads.test.py"
+    "scripts/tests/pr-review-threads.test.py",
+    "scripts/tests/ci-run-isolated-game-client-fixture.test.py",
+    "scripts/ci-wasm-collector.test.py",
+    "scripts/tests/package-ecs-resource-monitor.test.py"
   ],
   "python_control_contract_version": 1,
   "python_control_contracts": {

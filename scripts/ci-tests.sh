@@ -1634,16 +1634,47 @@ run_workflow_governance_remaining_contract_tests() {
 }
 
 run_workflow_governance_contract_tests() {
-  run python3 - "$repo_root" <<'PY_WORKFLOW_GOV' || return $?
+  run python3 - "$repo_root" "${required_plan:-}" "${RUNNER_TEMP:-}" <<'PY_WORKFLOW_GOV' || return $?
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json, os, subprocess, sys, threading
 from pathlib import Path
 
 root = Path(sys.argv[1]).resolve()
+plan_arg = sys.argv[2] if len(sys.argv) > 2 else ''
+rtemp_arg = sys.argv[3] if len(sys.argv) > 3 else ''
 cfg = json.loads((root / 'scripts/ci-required-scope.json').read_text(encoding='utf-8'))
 paths = list(cfg.get('workflow_governance_python_tests', ()))
 if not paths:
     raise SystemExit('invalid empty workflow_governance_python_tests inventory')
+seen = set(paths)
+def _add_valid_test(rel):
+    if (isinstance(rel, str) and rel not in seen and rel.startswith(('scripts/', 'crates/'))
+            and rel.endswith('.test.py') and '..' not in rel.split('/') and '\\' not in rel
+            and (root / rel).is_file()):
+        paths.append(rel)
+        seen.add(rel)
+for spec in (cfg.get('python_control_contracts') or {}).values():
+    if isinstance(spec, dict) and spec.get('group') == 'workflow_governance':
+        for t in (spec.get('tests') or ()):
+            _add_valid_test(t)
+plan_candidates = []
+if plan_arg:
+    plan_candidates.append(Path(plan_arg))
+if rtemp_arg:
+    plan_candidates.extend((Path(rtemp_arg) / 'ci-control-selection' / 'selection.json', Path(rtemp_arg) / 'selection.json'))
+for pc in plan_candidates:
+    if pc.is_file():
+        try:
+            pdoc = json.loads(pc.read_text(encoding='utf-8'))
+        except ValueError:
+            pdoc = {}
+        pct = pdoc.get('python_control_tests')
+        if isinstance(pct, dict):
+            for tlist in pct.values():
+                if isinstance(tlist, list):
+                    for t in tlist:
+                        _add_valid_test(t)
+        break
 workers = 1 if os.environ.get('OASIS7_LOCAL_CHECK') == '1' else min(max(os.cpu_count() or 2, 2), 8, len(paths))
 if workers <= 1:
     for rel in paths:
