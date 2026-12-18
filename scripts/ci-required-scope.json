@@ -565,6 +565,15 @@
       {
         "package": "oasis7_protocol_tools",
         "target_kind": "bin",
+        "target_name": "oasis7_head_proof_verify",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 20
+      },
+      {
+        "package": "oasis7_protocol_tools",
+        "target_kind": "bin",
         "target_name": "oasis7_rollback_strict_audit_evidence",
         "variant": "required",
         "mode": "batch",

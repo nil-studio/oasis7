@@ -6359,6 +6359,7 @@ dependencies = [
 name = "oasis7_protocol_tools"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "ed25519-dalek",
  "hex",
  "oasis7_client_api",
@@ -6367,6 +6368,7 @@ dependencies = [
  "oasis7_world_service",
  "reqwest 0.13.5",
  "serde",
+ "serde_cbor_2",
  "serde_json",
 ]
 

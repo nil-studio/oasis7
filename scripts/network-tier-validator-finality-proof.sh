@@ -121,7 +121,7 @@ if [[ -n "$expect_governance_set_hash" ]]; then
 fi
 verifier_args+=(--json)
 
-cargo run -p oasis7_proto --quiet --bin oasis7_world_head_proof_verify -- \
+cargo run -p oasis7_protocol_tools --quiet --bin oasis7_head_proof_verify -- \
   "${verifier_args[@]}" >"$verifier_summary"
 
 python3 - \
@@ -173,7 +173,7 @@ head = verifier.get("head") or {}
 trusted_anchor = verifier.get("trusted_anchor") or {}
 
 command_parts = [
-    "cargo run -p oasis7_proto --bin oasis7_world_head_proof_verify --",
+    "cargo run -p oasis7_protocol_tools --bin oasis7_head_proof_verify --",
     "--finality-proof <proof.json>",
     "--format json",
     f"--expect-world-id {world_id}",
@@ -188,7 +188,7 @@ evidence = {
     "status": "pass",
     "verifier_mode": "validator_set_finality",
     "independent_process": True,
-    "implementation_ref": "crates/oasis7_proto/src/bin/oasis7_world_head_proof_verify.rs",
+    "implementation_ref": "crates/oasis7_protocol_tools/src/bin/oasis7_head_proof_verify.rs",
     "command_ref": " ".join(command_parts),
     "network_tier": {
         "tier": "public_testnet",

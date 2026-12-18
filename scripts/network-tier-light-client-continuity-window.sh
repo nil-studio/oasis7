@@ -118,7 +118,7 @@ tmpdir=$(mktemp -d)
 trap 'rm -rf "$tmpdir"' EXIT
 verifier_summary="$tmpdir/proof-window-verifier-summary.json"
 
-cargo run -p oasis7_proto --quiet --bin oasis7_world_head_proof_verify -- \
+cargo run -p oasis7_protocol_tools --quiet --bin oasis7_head_proof_verify -- \
   --proof-window "$proof_window" \
   --expect-world-id "$world_id" \
   --expect-from-height "$expect_from_height" \
@@ -197,7 +197,7 @@ if not isinstance(proof_hashes, list) or len(proof_hashes) != len(proof_refs):
     raise SystemExit("proof-window proof_hashes must match proof_refs")
 
 command_ref = (
-    "cargo run -p oasis7_proto --bin oasis7_world_head_proof_verify -- "
+    "cargo run -p oasis7_protocol_tools --bin oasis7_head_proof_verify -- "
     "--proof-window <window.json> "
     f"--expect-world-id {world_id} "
     f"--expect-from-height {expect_from_height} "
@@ -209,7 +209,7 @@ evidence = {
     "status": "pass",
     "verifier_mode": "proof_window_continuity",
     "independent_process": True,
-    "implementation_ref": "crates/oasis7_proto/src/bin/oasis7_world_head_proof_verify.rs",
+    "implementation_ref": "crates/oasis7_protocol_tools/src/bin/oasis7_head_proof_verify.rs",
     "command_ref": command_ref,
     "network_tier": {
         "tier": "public_testnet",
