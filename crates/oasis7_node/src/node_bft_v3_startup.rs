@@ -156,26 +156,31 @@ pub(super) enum PaidStartupError {
     Actions(oasis7_consensus::private_actions_budget_v3::DecodeError),
 }
 
+#[allow(dead_code)] // dark: #8337
+pub(super) struct PaidStartupPolicy<'a> {
+    pub(super) config: &'a crate::NodeConfig,
+    pub(super) schedule: Option<&'a BftHeaderHeightScheduleV3>,
+    pub(super) membership_enabled: bool,
+}
+
 /// Dark #8337. Validate and decode a V3 startup candidate under `MemoryBudget`.
 /// Enforces schedule, membership transition, count, payload size, and payload auth
 /// checks; any failure drops decoded actions and refunds their budget immediately.
 #[allow(dead_code)] // dark: #8337
 pub(super) fn decode_paid_startup_actions(
-    config: &crate::NodeConfig,
-    schedule: Option<&BftHeaderHeightScheduleV3>,
+    policy: PaidStartupPolicy<'_>,
     public_value: &BftHeaderValueV3,
     raw_actions: &oasis7_proto::memory_budget::ReservedValue<Vec<u8>>,
-    membership_enabled: bool,
     memory: &oasis7_proto::memory_budget::MemoryBudget,
     work: &mut usize,
     cancel: &mut dyn FnMut() -> bool,
 ) -> Result<oasis7_consensus::private_actions_budget_v3::PaidPrivateActions, PaidStartupError> {
-    if let Some(schedule) = schedule {
+    if let Some(schedule) = policy.schedule {
         public_value.validate_for_schedule(schedule).map_err(|_| {
             PaidStartupError::Policy(error("wire-3 private candidate schedule rejected"))
         })?;
     }
-    if !membership_enabled
+    if !policy.membership_enabled
         && (public_value.execution_commitment.transition.is_some()
             || public_value.execution_commitment.transition_ref.is_some())
     {
@@ -194,19 +199,19 @@ pub(super) fn decode_paid_startup_actions(
         cancel,
     )
     .map_err(PaidStartupError::Actions)?;
-    if paid.actions().len() > config.max_engine_pending_consensus_actions {
+    if paid.actions().len() > policy.config.max_engine_pending_consensus_actions {
         return Err(PaidStartupError::Policy(error(
             "wire-3 candidate action count exceeded",
         )));
     }
     for action in paid.actions() {
-        if action.payload_cbor.len() > config.max_consensus_action_payload_bytes {
+        if action.payload_cbor.len() > policy.config.max_consensus_action_payload_bytes {
             return Err(PaidStartupError::Policy(error(
                 "wire-3 action byte bound exceeded",
             )));
         }
         crate::node_runtime_core::validate_consensus_action_payload_auth(
-            config,
+            policy.config,
             &action.payload_cbor,
         )
         .map_err(PaidStartupError::Policy)?;
@@ -852,16 +857,20 @@ mod recovery_original_tests {
             .unwrap()
             .retain(actions_cbor.clone());
 
+        let policy = |cfg| PaidStartupPolicy {
+            config: cfg,
+            schedule: None,
+            membership_enabled: false,
+        };
+
         // Action count bound failure after decode must drop PaidPrivateActions and refund budget.
         let mut tight_count = config.clone();
         tight_count.max_engine_pending_consensus_actions = 0;
         assert!(matches!(
             decode_paid_startup_actions(
-                &tight_count,
-                None,
+                policy(&tight_count),
                 &public_value,
                 &raw,
-                false,
                 &pool,
                 &mut { work_limit },
                 &mut || false,
@@ -875,11 +884,9 @@ mod recovery_original_tests {
         tight_bytes.max_consensus_action_payload_bytes = 2;
         assert!(matches!(
             decode_paid_startup_actions(
-                &tight_bytes,
-                None,
+                policy(&tight_bytes),
                 &public_value,
                 &raw,
-                false,
                 &pool,
                 &mut { work_limit },
                 &mut || false,
@@ -891,11 +898,9 @@ mod recovery_original_tests {
         // Cancellation refunds cleanly back to raw wire reservation.
         assert!(matches!(
             decode_paid_startup_actions(
-                &config,
-                None,
+                policy(&config),
                 &public_value,
                 &raw,
-                false,
                 &pool,
                 &mut { work_limit },
                 &mut || true,
@@ -906,11 +911,9 @@ mod recovery_original_tests {
 
         // Success: dropping raw wire bytes keeps decoded actions covered under MemoryBudget.
         let paid = decode_paid_startup_actions(
-            &config,
-            None,
+            policy(&config),
             &public_value,
             &raw,
-            false,
             &pool,
             &mut { work_limit },
             &mut || false,
