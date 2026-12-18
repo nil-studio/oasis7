@@ -413,9 +413,9 @@ pub(super) fn check_cached_ledger_candidate(result: CanonicalIntentResultV1) {
     .unwrap();
     index.persist(&initial.delta.node_writes);
     world.record_world_service_result(result.clone()).unwrap();
-    let extend = |candidate: &CanonicalIntentResultV1| {
+    let extend = |ledger: &World, candidate: &CanonicalIntentResultV1| {
         FormalBusinessResultTreeV1::extend_inner(
-            &world,
+            ledger,
             metadata(2),
             Some(&initial.tree),
             std::slice::from_ref(candidate),
@@ -423,15 +423,27 @@ pub(super) fn check_cached_ledger_candidate(result: CanonicalIntentResultV1) {
             Vec::new(),
         )
     };
-    let root = extend(&result).unwrap().tree.root().unwrap();
+    let root = extend(&world, &result).unwrap().tree.root().unwrap();
     // Keep the signed request and lookup key unchanged while changing the outcome.
     let mut changed = result.clone();
     changed.receipt = serde_json::json!({"agent_registered": false});
     assert_eq!(
-        extend(&changed).err().as_deref(),
+        extend(&world, &changed).err().as_deref(),
         Some("formal result candidate differs from the World ledger")
     );
-    assert_eq!(extend(&result).unwrap().tree.root().unwrap(), root);
+    // A process-wide cache hit must never supply another World's ledger.
+    let mut other = World::new();
+    assert_eq!(
+        extend(&other, &result).err().as_deref(),
+        Some("formal result candidate is absent from the World ledger")
+    );
+    other.record_world_service_result(changed.clone()).unwrap();
+    assert_eq!(
+        extend(&other, &result).err().as_deref(),
+        Some("formal result candidate differs from the World ledger")
+    );
+    assert_ne!(extend(&other, &changed).unwrap().tree.root().unwrap(), root);
+    assert_eq!(extend(&world, &result).unwrap().tree.root().unwrap(), root);
 }
 
 #[test]
