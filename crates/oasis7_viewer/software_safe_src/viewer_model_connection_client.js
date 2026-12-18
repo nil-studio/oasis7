@@ -1,22 +1,27 @@
 const API = "/v1/agent-client";
 const IDENTITY = "/api/public/hosted-account/v2/capabilities";
-const CODES = new Set(["authentication_required", "authentication_failed", "quota_unavailable", "budget_exhausted", "rate_limited", "model_unavailable", "capability_unsupported", "transport_failed", "session_expired", "version_conflict", "executor_unavailable", "executor_busy", "game_executor_unavailable", "deployment_unavailable", "untrusted_executor", "invalid_request", "request_failed", "input_limit", "output_limit", "response_limit", "model_identity_mismatch", "unexpected_streaming", "unsupported_finish_reason", "unsupported_tool", "invalid_tool_identity", "unsupported_content", "invalid_response", "list_changed", "connection_capacity_exceeded", "legacy_execution_disabled"]);
+const CODES = new Set([
+  "authentication_required", "authentication_failed", "session_expired", "deployment_unavailable",
+  "budget_exhausted", "rate_limited", "model_unavailable", "game_executor_unavailable",
+  "version_conflict", "list_changed", "connection_capacity_exceeded", "legacy_execution_disabled",
+  "invalid_request", "transport_failed", "request_failed",
+]);
 export class ModelConnectionError extends Error {
   constructor(code, status = 0, operationState = null) { super(CODES.has(code) ? code : "request_failed"); this.code = this.message; this.status = status; this.operationState = ["pending", "ready", "failed", "not_started"].includes(operationState) ? operationState : null; }
 }
 const text = (value, max = 256) => typeof value === "string" && value.length <= max ? value : "";
 const number = (value) => Number.isSafeInteger(value) && value >= 0 ? value : null;
-const RUN_REASONS = new Set(["completed", "budget_exhausted", "pending_original", "rejected_original", "expired_original", "control_changed", "context_expired", "model_failed", "input_limit", "model_timeout", "invalid_model_output", "aborted", "host_failure"]);
-const MODEL_FAILURES = new Set(["input_limit", "output_limit", "model_identity_mismatch", "unexpected_streaming", "unsupported_finish_reason", "unsupported_tool", "invalid_tool_identity", "unsupported_content", "capability_unsupported", "other"]);
-function executionSnapshot(value) {
+// During deployment drain the browser guard still needs the old worker's phase.
+// Never retain its outcome, model diagnostics, or response fields.
+function executionEvidence(value) {
   if (value == null) return null;
   if (typeof value !== "object" || Array.isArray(value)
     || !["running", "finished", "stopped"].includes(value.phase)) return { phase: "unknown" };
-  return { phase: value.phase, reason: RUN_REASONS.has(value.reason) ? value.reason : null, model_failure: MODEL_FAILURES.has(value.model_failure) ? value.model_failure : null, successful_effects: number(value.successful_effects), model_calls_spent: number(value.model_calls_spent) };
+  return { phase: value.phase };
 }
 export function modelConnectionSnapshot(value) {
   if (!value || !/^[a-zA-Z0-9_-]{1,128}$/.test(value.id || "") || !Number.isSafeInteger(value.version) || value.version < 1) throw new ModelConnectionError("request_failed");
-  return { execution: executionSnapshot(value.execution), id: value.id, version: value.version, preset_id: text(value.preset_id), state: ["checking", "ready", "blocked", "revoked", "expired"].includes(value.state) ? value.state : "unknown", run_state: ["running", "stopped", "idle", "unavailable"].includes(value.run_state) ? value.run_state : "unknown", run_generation: number(value.run_generation), expires_at_ms: number(value.expires_at_ms), absolute_expires_at_ms: number(value.absolute_expires_at_ms), calls_spent: number(value.calls_spent), tokens_reserved: number(value.tokens_reserved), error_code: CODES.has(value.error_code) ? value.error_code : value.error_code ? "request_failed" : "" };
+  return { execution: executionEvidence(value.execution), id: value.id, version: value.version, preset_id: text(value.preset_id), state: ["checking", "ready", "blocked", "revoked", "expired"].includes(value.state) ? value.state : "unknown", run_state: ["running", "stopped", "idle", "unavailable"].includes(value.run_state) ? value.run_state : "unknown", run_generation: number(value.run_generation), expires_at_ms: number(value.expires_at_ms), absolute_expires_at_ms: number(value.absolute_expires_at_ms), calls_spent: number(value.calls_spent), tokens_reserved: number(value.tokens_reserved), error_code: CODES.has(value.error_code) ? value.error_code : value.error_code ? "request_failed" : "" };
 }
 export function createViewerModelConnectionClient({ fetch: fetchImpl = globalThis.fetch, operationId = () => globalThis.crypto.randomUUID() } = {}) {
   const pending = new Map();
