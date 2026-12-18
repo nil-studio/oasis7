@@ -3,7 +3,8 @@ use super::control_plane::{
 };
 use super::*;
 use oasis7_agent_api::world_quote::{
-    BatchPreset, FactoryDurabilityTier, builtin_recipe_plan, factory_durability_exhausted_note,
+    BatchPreset, FactoryDurabilityTier, builtin_or_progression_recipe_plan,
+    factory_durability_exhausted_note,
 };
 use serde::Serialize;
 
@@ -279,8 +280,9 @@ impl ViewerRuntimeLiveServer {
     ) -> Result<ScheduleRecipeLiquidityQuoteView, GameplayActionError> {
         let base = self.handle_schedule_recipe_quote(request)?;
         let batches_u32 = u32::try_from(base.batches).unwrap_or(1);
-        let base_electricity_cost = builtin_recipe_plan(base.recipe_id.as_str(), batches_u32)
-            .map_or(base.electricity_cost, |plan| plan.power_required);
+        let base_electricity_cost =
+            builtin_or_progression_recipe_plan(base.recipe_id.as_str(), batches_u32)
+                .map_or(base.electricity_cost, |plan| plan.power_required);
         let durability_power_surcharge =
             base.electricity_cost.saturating_sub(base_electricity_cost);
         let st = self.world.state();
@@ -300,7 +302,7 @@ impl ViewerRuntimeLiveServer {
                     .into_iter()
                     .map(|opt| {
                         let (finished_product_id, finished_product_units) =
-                            builtin_recipe_plan(base.recipe_id.as_str(), opt.batches)
+                            builtin_or_progression_recipe_plan(base.recipe_id.as_str(), opt.batches)
                                 .and_then(|p| p.produce.into_iter().find(|s| s.amount > 0))
                                 .map_or_else(
                                     || (base.finished_product_id.clone(), 0),
