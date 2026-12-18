@@ -693,11 +693,11 @@ pub(crate) enum PaidWorkerCommitError {
 }
 
 /// Dark #8337. Decode committed private candidate actions under `MemoryBudget`,
-/// verifying binding against the committed header and dropping `raw_actions`
-/// before returning `PaidPrivateActions`.
+/// verifying binding against the committed `BftHeaderValueV3` and dropping
+/// `raw_actions` before returning `PaidPrivateActions`.
 #[allow(dead_code)] // dark: #8337
 pub(crate) fn decode_paid_committed_actions(
-    bound: &oasis7_formal_protocol::bft::BoundFormalBftHeaderV3,
+    expected_value: &BftHeaderValueV3,
     candidate: &crate::NodeBftPrivateCandidateV3,
     raw_actions: oasis7_proto::memory_budget::ReservedValue<Vec<u8>>,
     memory: &oasis7_proto::memory_budget::MemoryBudget,
@@ -710,15 +710,16 @@ pub(crate) fn decode_paid_committed_actions(
             "budgeted committed actions differ from candidate wire bytes".into(),
         ));
     }
-    if candidate.public_value.header != *bound.header()
-        || candidate.public_value.execution_commitment != *bound.commitment()
-    {
+    if candidate.public_value != *expected_value {
         return Err(PaidWorkerCommitError::Binding(
             "committed candidate public value differs from verified header".into(),
         ));
     }
+    let bound = expected_value
+        .validate_binding()
+        .map_err(PaidWorkerCommitError::Binding)?;
     let paid = oasis7_consensus::private_actions_budget_v3::PaidPrivateActions::decode_bound(
-        bound,
+        &bound,
         &raw_actions,
         memory,
         work,
@@ -744,7 +745,6 @@ mod paid_worker_commit_tests {
             private_actions_budget_v3::DecodeError,
             tendermint_v3::FormalBftExecutionCommitmentV1,
         };
-        use oasis7_formal_protocol::bft::BoundFormalBftHeaderV3;
         use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
 
         let h = |n: u8| format!("{n:02x}").repeat(32);
@@ -785,12 +785,12 @@ mod paid_worker_commit_tests {
             execution_commitment_hash: commitment.digest().unwrap(),
             actions_cbor_digest: actions_cbor_digest_v3(&actions_cbor).unwrap(),
         };
-        let bound = BoundFormalBftHeaderV3::bind(header.clone(), commitment.clone()).unwrap();
+        let expected_value = BftHeaderValueV3 {
+            header,
+            execution_commitment: commitment,
+        };
         let candidate = crate::NodeBftPrivateCandidateV3 {
-            public_value: BftHeaderValueV3 {
-                header,
-                execution_commitment: commitment,
-            },
+            public_value: expected_value.clone(),
             actions_cbor: actions_cbor.clone(),
         };
         let memory = MemoryBudget::new(16 << 20, 0).unwrap();
@@ -806,7 +806,7 @@ mod paid_worker_commit_tests {
         wrong[0] ^= 1;
         assert!(matches!(
             decode_paid_committed_actions(
-                &bound,
+                &expected_value,
                 &candidate,
                 reserve_raw(&memory, wrong),
                 &memory,
@@ -822,7 +822,7 @@ mod paid_worker_commit_tests {
         wrong_candidate.public_value.header.actions_cbor_digest = h(99);
         assert!(matches!(
             decode_paid_committed_actions(
-                &bound,
+                &expected_value,
                 &wrong_candidate,
                 reserve_raw(&memory, actions_cbor.clone()),
                 &memory,
@@ -837,7 +837,7 @@ mod paid_worker_commit_tests {
         let foreign = MemoryBudget::new(16 << 20, 0).unwrap();
         assert!(matches!(
             decode_paid_committed_actions(
-                &bound,
+                &expected_value,
                 &candidate,
                 reserve_raw(&foreign, actions_cbor.clone()),
                 &memory,
@@ -852,7 +852,7 @@ mod paid_worker_commit_tests {
         // Cancellation refunds cleanly.
         assert!(matches!(
             decode_paid_committed_actions(
-                &bound,
+                &expected_value,
                 &candidate,
                 reserve_raw(&memory, actions_cbor.clone()),
                 &memory,
@@ -866,7 +866,7 @@ mod paid_worker_commit_tests {
         // Success: drops raw bytes while retaining PaidPrivateActions under memory.
         let raw = reserve_raw(&memory, actions_cbor);
         let paid = decode_paid_committed_actions(
-            &bound,
+            &expected_value,
             &candidate,
             raw,
             &memory,
