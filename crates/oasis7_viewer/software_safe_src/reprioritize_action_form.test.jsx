@@ -87,16 +87,11 @@ describe("ReprioritizeActionForm", () => {
     expect(core.sendGameplayAction).not.toHaveBeenCalled();
   });
 
-  it("still completes on its own trusted-local legacy Apply acknowledgment", () => {
+  it("keeps the replacement draft on an uncorrelated legacy Apply acknowledgment", () => {
     const publish = submitWithFeedback();
-    publish({ id: 18, stage: "apply_ack", ok: true, response: { preview: false } });
-    expect(screen.getByLabelText("Replacement short-term goal")).toBeInTheDocument();
-
     publish({ stage: "apply_ack", ok: true, response: { preview: false } });
-    expect(screen.queryByLabelText("Replacement short-term goal")).not.toBeInTheDocument();
-    expect(core.sendGameplayAction).toHaveBeenCalledExactlyOnceWith({
-      protocol_action: "request_snapshot", action_id: "request_snapshot",
-    });
+    expect(screen.getByLabelText("Replacement short-term goal")).toHaveValue("Restore power first");
+    expect(core.sendGameplayAction).not.toHaveBeenCalled();
   });
 
   it("cancels locally without sending", () => {

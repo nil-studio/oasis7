@@ -45,12 +45,12 @@ pub(super) fn prepare_formal_refresh(
             "formal Viewer read lacks independently qualified commit".into(),
         ));
     }
-    Ok(PreparedChainLinkedRuntimeUpdate {
-        committed_height: view.version().commit.position,
-        world: oasis7_runtime_host::world::new_with_state(view.projection().state.clone()),
-        verified_view: view,
-        // Snapshot refresh does not assert a lossless Changes stream.
-        service_events: Vec::new(),
-        intent_results: Vec::new(),
-    })
+    // Snapshot refresh does not assert a lossless Changes stream.
+    Ok(PreparedChainLinkedRuntimeUpdate::service_read(
+        client.read_authority().ok(),
+        previous.as_ref(),
+        view,
+        Vec::new(),
+        Vec::new(),
+    ))
 }

@@ -117,9 +117,16 @@ fn stale_release_request_cannot_target_new_controller() {
 
 #[test]
 fn world_cookie_adapter_protocol_child() {
-    if std::env::var("OASIS7_TEST_WORLD_ADAPTER_CHILD").is_err() {
+    let Ok(mode) = std::env::var("OASIS7_TEST_WORLD_ADAPTER_CHILD") else {
         return;
-    }
+    };
+    let first: Option<FirstWorld> =
+        (mode == "email-b").then(|| serde_json::from_reader(std::io::stdin().lock()).unwrap());
+    let world_id = if first.is_some() {
+        "second-world"
+    } else {
+        "world"
+    };
     use std::{
         io::{BufRead, BufReader, Write},
         net::TcpListener,
@@ -158,7 +165,12 @@ fn world_cookie_adapter_protocol_child() {
             reader.read_line(&mut line).unwrap();
             let hello: Value = serde_json::from_str(&line).unwrap();
             assert_eq!(hello["type"], "hello");
-            writeln!(stream, "{}", json!({"type":"hello_ack","world_id":"world"})).unwrap();
+            writeln!(
+                stream,
+                "{}",
+                json!({"type":"hello_ack","world_id":world_id})
+            )
+            .unwrap();
             line.clear();
             reader.read_line(&mut line).unwrap();
             let request: Value = serde_json::from_str(&line).unwrap();
@@ -173,6 +185,7 @@ fn world_cookie_adapter_protocol_child() {
                     .unwrap();
                 let payload = hex::decode(grant.split('.').nth(1).unwrap()).unwrap();
                 let context: HostedAuthContextV2 = serde_json::from_slice(&payload).unwrap();
+                assert_eq!(context.world_id, world_id);
                 assert_eq!(context.capabilities, vec!["player_session_release"]);
                 assert_eq!(context.session_public_key, fence.key.as_deref().unwrap());
                 assert_eq!(context.world_session_epoch, fence.epoch);
@@ -188,7 +201,9 @@ fn world_cookie_adapter_protocol_child() {
             .unwrap();
         }
     });
-    let temp = std::env::temp_dir().join(format!("oasis7-world-adapter-{}", random_token()));
+    let temp = first.as_ref().map(|a| a.temp.clone()).unwrap_or_else(|| {
+        std::env::temp_dir().join(format!("oasis7-world-adapter-{}", random_token()))
+    });
     std::fs::create_dir_all(&temp).unwrap();
     let config = super::super::config::IdentityConfig {
         namespace: IdentityNamespace {
@@ -205,12 +220,34 @@ fn world_cookie_adapter_protocol_child() {
         registration_enabled: true,
         machine_registration_enabled: false,
         session_key: [9; 32],
-        world_scope: "scope".into(),
+        world_scope: if first.is_some() {
+            "second-scope"
+        } else {
+            "scope"
+        }
+        .into(),
         runtime_live_bind: addr,
         tablestore: None,
         trusted_proxy_loopback: false,
     };
     let mut service = IdentityService::new(config).unwrap();
+    if mode == "1" {
+        passkey_roundtrip(&mut service, &state);
+    } else {
+        email_world_roundtrip(&mut service, &state, temp.clone(), first);
+    }
+    stop.store(true, Ordering::SeqCst);
+    server.join().unwrap();
+    drop(service);
+    if mode != "email-b" {
+        std::fs::remove_dir_all(temp).unwrap();
+    }
+}
+
+fn passkey_roundtrip(
+    service: &mut IdentityService,
+    state: &std::sync::Mutex<runtime::RuntimeFence>,
+) {
     let token = random_token();
     let second_token = random_token();
     let now = now_ms();
@@ -463,22 +500,147 @@ fn world_cookie_adapter_protocol_child() {
             .unwrap()
             .is_ok()
     );
-    stop.store(true, Ordering::SeqCst);
-    server.join().unwrap();
-    drop(service);
-    std::fs::remove_dir_all(temp).unwrap();
 }
 
 #[test]
 fn world_adapter_roundtrip_keeps_parent_and_fences_late_release() {
-    let output = std::process::Command::new(std::env::current_exe().unwrap())
+    run_adapter_child("1", "world", None);
+}
+
+#[test]
+fn email_account_cannot_refresh_or_release_another_worlds_control() {
+    run_adapter_child("email-a", "world", None);
+}
+
+#[derive(Serialize, Deserialize)]
+struct FirstWorld {
+    temp: std::path::PathBuf,
+    token: String,
+    account: String,
+    player: String,
+    refresh: Value,
+}
+
+fn email_session(service: &mut IdentityService) -> String {
+    let login = |service: &mut IdentityService, path, payload: Value| {
+        service
+            .email_route(
+                "POST",
+                path,
+                None,
+                "mail-owner",
+                &payload,
+                "test-source",
+                now_ms(),
+            )
+            .unwrap()
+            .unwrap()
+    };
+    let (options, _) = login(
+        service,
+        "/email/login/options",
+        json!({"email":"qa@example.test"}),
+    );
+    let id = &options["otp_id"];
+    // The test adapter delivers to memory only.
+    let body = &service.email.delivered.last().unwrap().2;
+    let code = body.split("验证码：").nth(1).unwrap()[..6].to_owned();
+    let (result, token) = login(
+        service,
+        "/email/login/complete",
+        json!({"otp_id":id,"operation_id":id,"code":code}),
+    );
+    assert_eq!(result["world"]["state"], "not_requested");
+    assert!(result.get("grant").is_none());
+    token.unwrap()
+}
+
+fn email_world_roundtrip(
+    service: &mut IdentityService,
+    state: &std::sync::Mutex<runtime::RuntimeFence>,
+    temp: std::path::PathBuf,
+    first: Option<FirstWorld>,
+) {
+    let token = first
+        .as_ref()
+        .map(|a| a.token.clone())
+        .unwrap_or_else(|| email_session(service));
+    let mut issuer = HostedPlayerSessionIssuer::default();
+    let mut request = |path: &str, data: &Value| {
+        service
+            .world_route("POST", path, Some(&token), data, &mut issuer, now_ms())
+            .unwrap()
+    };
+    // Both worlds share one identity database, account session, key and epoch.
+    let key = hex::encode(
+        ed25519_dalek::SigningKey::from_bytes(&[3; 32])
+            .verifying_key()
+            .to_bytes(),
+    );
+    let join = request(
+        "/world/join",
+        &json!({"public_key":key,"join_attempt_id":random_token()}),
+    )
+    .unwrap();
+    assert_eq!(join["world"]["state"], "registration_pending");
+    assert_eq!(join["grant"]["world_session_epoch"], 1);
+    let account = join["account"]["account_id"].as_str().unwrap();
+    let player = join["grant"]["player_id"].as_str().unwrap();
+    let device = join["grant"]["device_session_id"].as_str().unwrap();
+    *state.lock().unwrap() = runtime::RuntimeFence {
+        key: Some(key.clone()),
+        epoch: 1,
+    };
+    let refresh = json!({"public_key":key,"device_session_id":device,"expected_epoch":1});
+    assert_eq!(
+        request("/world/refresh", &refresh).unwrap()["world"]["state"],
+        "bound"
+    );
+    if let Some(a) = first {
+        assert_eq!(account, a.account);
+        assert_ne!(player, a.player);
+        assert_ne!(refresh["device_session_id"], a.refresh["device_session_id"]);
+        for path in ["/world/refresh", "/world/release"] {
+            assert!(
+                matches!(request(path,&a.refresh),Err(StoreError::Rejected(code)) if code=="control_replaced")
+            );
+        }
+    } else {
+        // World selection is process-wide. Send only test data through stdin.
+        run_adapter_child(
+            "email-b",
+            "second-world",
+            Some(FirstWorld {
+                temp,
+                token: token.clone(),
+                account: account.into(),
+                player: player.into(),
+                refresh: refresh.clone(),
+            }),
+        );
+    }
+    // B survives foreign commands, and A survives the release in B.
+    let current = request("/world/refresh", &refresh).unwrap();
+    assert_eq!(current["world"]["state"], "bound");
+    assert_eq!(current["grant"]["player_id"], player);
+    assert_eq!(current["grant"]["device_session_id"], device);
+    assert_eq!(
+        request("/world/release", &refresh).unwrap()["world"]["state"],
+        "released"
+    );
+    assert!(state.lock().unwrap().key.is_none());
+}
+
+fn run_adapter_child(mode: &str, world_id: &str, first: Option<FirstWorld>) {
+    use std::process::Stdio;
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
             "hosted_identity::world::tests::world_cookie_adapter_protocol_child",
             "--nocapture",
         ])
-        .env("OASIS7_TEST_WORLD_ADAPTER_CHILD", "1")
-        .env("OASIS7_HOSTED_WORLD_ID", "world")
+        .env("OASIS7_TEST_WORLD_ADAPTER_CHILD", mode)
+        .env("OASIS7_HOSTED_WORLD_ID", world_id)
         .env("OASIS7_HOSTED_WORLD_ADMISSION_MODE", "open_preview")
         .env(
             "OASIS7_HOSTED_AUTHORIZATION_ISSUER_PRIVATE_KEY",
@@ -488,10 +650,17 @@ fn world_adapter_roundtrip_keeps_parent_and_fences_late_release() {
         .env_remove("OASIS7_HOSTED_IDENTITY_LEGACY_WRITERS_FENCED")
         .env_remove("OASIS7_HOSTED_ACCOUNT_STORE_PATH")
         .env_remove("OASIS7_HOSTED_EMAIL_ENABLED")
-        .output()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .unwrap();
+    if let Some(data) = first {
+        serde_json::to_writer(child.stdin.take().unwrap(), &data).unwrap();
+    }
+    let output = child.wait_with_output().unwrap();
     assert!(
-        output.status.success(),
+        output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
         "{}\n{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)

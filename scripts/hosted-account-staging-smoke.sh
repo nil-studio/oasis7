@@ -11,7 +11,8 @@ usage() {
 Usage: ./scripts/hosted-account-staging-smoke.sh [options]
 
 Exercise Identity v2 email login twice against a loopback Launcher, restarting
-it with the same store. Verify the authenticated session and logout each time.
+it with the same store. Check server-side session revocation immediately after
+each logout and again after restart, before the next login.
 The check does not join a world. Use hosted-passkey-world-runtime-smoke.mjs
 for registration, world entry and player-slot checks.
 
@@ -490,8 +491,9 @@ def exchange(path, payload=None, *, status=200, cookie_header=None, html=False):
         reply = connection.getresponse()
         if reply.status != status:
             raise SystemExit(f"{attempt}: {path} returned HTTP {reply.status}; expected {status}")
-        for value in reply.headers.get_all("Set-Cookie", []):
-            cookies.load(value)
+        if cookie_header is None:
+            for value in reply.headers.get_all("Set-Cookie", []):
+                cookies.load(value)
         result = reply.read() if html else json.load(reply)
     finally:
         connection.close()
@@ -504,6 +506,18 @@ def request(path, payload=None):
         raise SystemExit(f"{attempt}: invalid Identity v2 reply for {path}")
     csrf = result.get("csrf_token", csrf)
     return result
+
+def verify_revoked(cookie):
+    denied = exchange("/api/public/hosted-account/v2/session", status=401, cookie_header=cookie)
+    if (denied.get("api_version") != 2 or denied.get("ok") is not False
+            or denied.get("error_code") != "session_expired"
+            or any(key in denied for key in ("account", "authentication", "grant", "world"))):
+        raise SystemExit(f"{attempt}: missing explicit Identity v2 session revocation")
+
+if attempt == "second":
+    with os.fdopen(3, "r") as previous:
+        previous_account, previous_cookie = json.load(previous)
+    verify_revoked(previous_cookie)
 
 def verify_continue():
     if check_continue != "1":
@@ -564,11 +578,21 @@ if time.monotonic() >= deadline:
 result = request("/email/login/complete", {"otp_id": challenge, "operation_id": challenge,
                                            "code": fetch.stdout.strip()})
 identity = result["account"]["account_id"]
-if result["phase"] != "authenticated" or not identity:
+if result["phase"] != "authenticated" or not isinstance(identity, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", identity):
     raise SystemExit("login did not produce an authenticated account")
+if result["world"]["state"] != "not_requested" or "grant" in result:
+    raise SystemExit("email login must not grant world access")
 session = request("/session")
-if session["authentication"]["state"] != "authenticated" or session["account"]["account_id"] != identity:
+if session["authentication"]["state"] != "authenticated" or session["authentication"]["method"] != "email" \
+        or session["account"]["account_id"] != identity:
     raise SystemExit("unexpected session identity")
+if session["world"]["state"] != "not_requested" or "grant" in session:
+    raise SystemExit("session read must not grant world access")
+if not cookies.get("__Host-oasis7_sid") or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", cookies["__Host-oasis7_sid"].value):
+    raise SystemExit("missing authenticated session cookie")
+retired_session = "__Host-oasis7_sid=" + cookies["__Host-oasis7_sid"].value
+if attempt == "second" and (previous_account != identity or previous_cookie == retired_session):
+    raise SystemExit("restart must preserve the account and issue a distinct session")
 verify_continue()
 model_base = "/v1/agent-client"
 if check_management == "1":
@@ -587,11 +611,11 @@ if check_management == "1":
     after = exchange(f"{model_base}/model-connections")
     if before.get("ok") is not True or before.get("connections") != [] or before != after:
         raise SystemExit(f"{attempt}: rejected creation changed the connection list")
-    retired_session = "__Host-oasis7_sid=" + cookies["__Host-oasis7_sid"].value
 
 request("/logout", {})
 if cookies.get("__Host-oasis7_sid") and cookies["__Host-oasis7_sid"].value:
     raise SystemExit("logout did not clear the session")
+verify_revoked(retired_session)
 if check_management == "1":
     unavailable = exchange(f"{model_base}/capabilities", cookie_header=retired_session)
     if (unavailable.get("enabled") is not False or unavailable.get("authenticated") is not False
@@ -600,26 +624,28 @@ if check_management == "1":
     denied = exchange(f"{model_base}/model-connections", status=401, cookie_header=retired_session)
     if denied.get("error_code") != "session_expired":
         raise SystemExit(f"{attempt}: logged-out session still has model management access")
-print(identity)
+if attempt == "first":
+    # This stream goes only to the second verification process via an anonymous pipe.
+    print(json.dumps([identity, retired_session]))
 PY
 }
 
 start_launcher "$run_dir/launcher-first.log"
-first="$(login_round first)"
-stop_launcher
+# Carry only the already-revoked cookie and account ID across the restart.
+# Never put either in argv, shell variables, environment or report files.
+exec 3< <(login_round first)
+wait "$!"
+stop_launcher 3<&-
 # The durable per-address delivery limit is one OTP per minute.
-sleep 61
-start_launcher "$run_dir/launcher-second.log"
-second="$(login_round second)"
+sleep 61 3<&-
+start_launcher "$run_dir/launcher-second.log" 3<&-
+login_round second
+exec 3<&-
 release_web_check_startup
 stop_launcher
-[[ -n "$first" && "$first" == "$second" ]] || {
-  echo "Identity v2 account changed after restart" >&2
-  exit 1
-}
 if [[ "$check_model_management" == 1 ]]; then
-  echo '{"api_version":2,"ok":true,"same_account":true,"logout":true,"hosted_model_management":true}'
+  echo '{"api_version":2,"ok":true,"same_account":true,"logout":true,"revoked_after_restart":true,"hosted_model_management":true}'
 else
-  echo '{"api_version":2,"ok":true,"same_account":true,"logout":true}'
+  echo '{"api_version":2,"ok":true,"same_account":true,"logout":true,"revoked_after_restart":true}'
 fi > "$run_dir/hosted-account-smoke-summary.json"
 echo "Identity v2 email continuity passed. Report in $run_dir"

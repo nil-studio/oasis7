@@ -36,6 +36,23 @@ fn original_runtime_fixture_preserves_all_legacy_operations_and_results() {
             panic!("scheduler fixture")
         };
         verify_read_request("scheduler", signed).unwrap();
+        type Profile = LegacyClientProfile;
+        let prefix = Profile::terminal_prefix(&payload);
+        if let SchedulerOperationV1::ProviderPrefix { request, .. } = &signed.request.operation {
+            let prefix = prefix.expect("original signed ProviderPrefix");
+            assert!(std::ptr::eq(prefix.request, request));
+            assert_eq!(prefix.agent_id, signed.request.agent_id);
+            assert_eq!(prefix.writer_public_key, signed.subject_public_key);
+            assert_eq!(
+                prefix.delegation_generation,
+                signed.request.delegation_generation
+            );
+        } else {
+            assert!(
+                prefix.is_none(),
+                "only ProviderPrefix carries recovery authority"
+            );
+        }
         // Construct the published concrete profile and sign it independently,
         // retaining the fixture's operation identity rather than replacing it.
         let constructed = SchedulerIntentV1 {

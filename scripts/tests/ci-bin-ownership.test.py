@@ -224,6 +224,23 @@ class Ownership(unittest.TestCase):
             source = (ROOT / 'crates' / package / 'src' / relative).read_text()
             self.assertIn(f'oasis7_observability::{function}', source, relative)
 
+    def test_offline_demo_and_web_bridge_do_not_route_through_the_legacy_host(self):
+        chain = manifest('oasis7_chain_runtime')
+        bins = {entry['name']: entry for entry in chain['bin']}
+        self.assertFalse(bins['oasis7_viewer_demo'].get('required-features'))
+        self.assertIn('legacy-viewer-host', bins['oasis7_viewer_server']['required-features'])
+        self.assertNotIn('legacy-viewer-host', chain['features']['default'])
+        native = ROOT / 'crates/oasis7_chain_runtime/src'
+        cli = (native / 'bin/oasis7_viewer_demo.rs').read_text()
+        demo = (native / 'viewer_demo.rs').read_text()
+        self.assertNotIn('oasis7_legacy_viewer_host', cli + demo)
+        self.assertIn('oasis7_chain_runtime::viewer_demo::generate_viewer_demo', cli)
+        self.assertIn('WorldKernel', flat_rust_imports(
+            demo, 'oasis7_runtime_host::simulator_archive::kernel_host'))
+        app = (native / 'bin/oasis7_local_server/application.rs').read_text()
+        self.assertEqual({'ViewerWebBridge', 'ViewerWebBridgeConfig'},
+                         flat_rust_imports(app, 'oasis7_game_client::viewer_web_bridge'))
+
     def test_native_viewer_value_types_and_retired_service_consumers(self):
         """Seal native Service consumers, preserve the composite historical kernel."""
         deps = manifest('oasis7_legacy_viewer_host')['dependencies']
