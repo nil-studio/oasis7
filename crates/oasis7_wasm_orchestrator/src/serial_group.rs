@@ -160,7 +160,7 @@ pub(crate) fn run_group(
     run_batches(group, &prepared, &layout, &inputs, flow, cancellation)
 }
 
-fn prepare_serial(
+pub(crate) fn prepare_serial(
     group: &RuleGroupV1,
     schedule: &ConsumerSchedule,
     binding: &ExecutionBinding,
