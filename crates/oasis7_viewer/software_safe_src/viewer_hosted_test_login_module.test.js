@@ -20,7 +20,6 @@ describe("viewer hosted test login module", () => {
       },
       hostedAccess: { deployment_mode: "hosted_public_join" },
       hostedLogin: {
-        channel: "email",
         startInFlight: false,
         error: null,
       },
@@ -37,7 +36,6 @@ describe("viewer hosted test login module", () => {
       isHostedPublicJoinDeploymentMode: (mode) => mode === "hosted_public_join",
       persistHostedPlayerSession: vi.fn(),
       render: vi.fn(),
-      resetHostedLoginChallenge: vi.fn(),
       route: "/api/public/hosted-account/test-login",
       state,
     });

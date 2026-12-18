@@ -222,3 +222,31 @@ a lost response, or repeating an operation label does not refund that reservatio
 Changed bindings, changed limits, missing counter files, and corrupt records fail
 closed. This counter is local consumption accounting; it grants no World authority
 and does not replace the session credential and token limits of a BYOK connection.
+
+## Continue an existing orthogonal session
+
+`oasis7_game_client orthogonal-continue --request request.json` uses a provisioned
+orthogonal gateway and an existing encrypted outbox. Supply the endpoint origin,
+World identity, trusted service public key, state directory and active delegation
+certificate from the same session:
+
+```json
+{
+  "request": {
+    "endpoint": "https://world.example",
+    "world": { "world_id": "example", "genesis_digest": "<configured genesis digest>" },
+    "service_public_key": "<64 hexadecimal characters>",
+    "state_directory": "/private/client-state",
+    "certificate_hex": "<encoded active session certificate in hex>"
+  },
+  "master_key_file": "/private/master.key",
+  "session_key_file": "/private/session.key"
+}
+```
+
+Key files contain the raw 32-byte private keys and must meet local file custody
+checks. Continue can retransmit an existing current-epoch original after checking
+signed authority and recovery proofs. It never initializes storage or generates
+a new intent. Missing storage, mismatched keys or proofs, and unconfigured
+orthogonal gateways produce errors. This explicit command uses no device or
+executor configuration.

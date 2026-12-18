@@ -10,7 +10,6 @@ import { createScopeSnapshotTransport } from "./pixel_world_scope_snapshot.js";
 import { createWorldViewTransport, worldViewScopeKey } from "./pixel_world_world_view.js";
 import { createHostedWorldAccount } from "./viewer_hosted_world_account_module.js";
 import { createCanonicalOwnerReadModule } from "./viewer_canonical_owner_read_module.js";
-import { createViewerHostedAccountLoginIssuer } from "./viewer_hosted_account_login_issuer.js";
 import { invalidateAuthConnection, authConnectionGeneration, authCredentials, installSession, clearSession, hasSigningIdentity, updateRegistrationGrant, captureSessionContext, isSessionContextCurrent } from "./viewer_auth_session_module.js";
 import { viewerRuntimeConfig, resolveViewerEndpoint } from "./viewer_runtime_config_module.js";
 import { validateRuntimeAckIdentity } from "./viewer_runtime_ack_identity.js";
@@ -25,7 +24,6 @@ import { createViewerHostedSessionRefreshModule } from "./viewer_hosted_session_
 import { createViewerHostedSessionReconnectModule } from "./viewer_hosted_session_reconnect_module.js";
 import { createViewerPromptControlModule } from "./viewer_prompt_control_module.js";
 import { createViewerControlLossModule } from "./viewer_control_loss_module.js";
-import { resetHostedLoginChallenge as resetHostedLoginChallengeState } from "./viewer_hosted_login_state_module.js";
 import { createViewerLocalePreferencesModule } from "./viewer_locale_preferences_module.js";
 import { createViewerBrowserPersistenceModule } from "./viewer_browser_persistence_module.js";
 import { createViewerBrowserRaceIdentityTestApi } from "./viewer_browser_race_identity_test_api_module.js";
@@ -43,8 +41,6 @@ import { createViewerApplication } from "./viewer_application.js";
 import { buildViewerEntityLists, resourceSummary } from "./viewer_entity_list_renderer.js";
 import {
   DEFAULT_WS_ADDR,
-  HOSTED_ACCOUNT_LOGIN_COMPLETE_ROUTE,
-  HOSTED_ACCOUNT_LOGIN_START_ROUTE,
   HOSTED_ACCOUNT_TEST_LOGIN_ROUTE,
   HOSTED_PLAYER_SESSION_ADMISSION_ROUTE,
   HOSTED_PLAYER_SESSION_REFRESH_INTERVAL_MS,
@@ -186,11 +182,10 @@ function clone(value) {
 }
 const {
   canAutoIssueHostedPlayerSession, isLoopbackHostname, hostnameFromUrl,
-  canAutoIssueLocalTestPlayerSession, issueLocalTestPlayerSession, startHostedAccountLogin,
-  issueHostedPlayerIdentity, ensureHostedPlayerAuthAvailable, retryHostedPlayerIdentityIssue,
+  canAutoIssueLocalTestPlayerSession, issueLocalTestPlayerSession, ensureHostedPlayerAuthAvailable,
   requestHostedStrongAuthGrant, sendReconnectSync, probeHostedRuntimeSession, releaseHostedPlayerSlot,
 } = createViewerHostedAuthLifecycleModule({
-  state, LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE, HOSTED_ACCOUNT_LOGIN_START_ROUTE,
+  state, LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE,
   HOSTED_STRONG_AUTH_GRANT_ROUTE, HOSTED_PLAYER_SESSION_RELEASE_ROUTE,
   isHostedPublicJoinDeploymentMode, initialWsUrl,
   resolveStoredLocalTestPlayerSession: () => resolveStoredLocalTestPlayerSession(),
@@ -198,7 +193,6 @@ const {
   getAuthNonceCounter: () => authNonceCounter,
   persistLocalTestPlayerSession: (auth) => persistLocalTestPlayerSession(auth),
   maybeRecoverLocalTestStarterBindingFromSnapshot: (snapshot) => maybeRecoverLocalTestStarterBindingFromSnapshot(snapshot),
-  completeHostedAccountLogin: () => completeHostedAccountLogin(),
   ensureHostedAuthSigningKey, authCredentials,
   scheduleHostedRuntimeSyncTimeout: () => scheduleHostedRuntimeSyncTimeout(),
   sendJson, clone, render,
@@ -384,12 +378,9 @@ const {
   viewerPlayerIdKey: VIEWER_PLAYER_ID_KEY,
   windowRef: window,
 });
-function resetHostedLoginChallenge() { resetHostedLoginChallengeState(state.hostedLogin); }
-const { start: issueHostedTestLogin, waitForStart: waitForHostedTestLogin } = createViewerHostedTestLoginModule({ clone, fetchImpl: (...args) => fetch(...args), generateEphemeralEd25519Keypair, getSearchParams, isHostedPublicJoinDeploymentMode, persistHostedPlayerSession, render, resetHostedLoginChallenge, route: HOSTED_ACCOUNT_TEST_LOGIN_ROUTE, state });
-const issueHostedAccountLogin = createViewerHostedAccountLoginIssuer({ state, canAutoIssueHostedPlayerSession, generateEphemeralEd25519Keypair, installSession, persistHostedPlayerSession, resetHostedLoginChallenge, render, clone, fetch: (...args) => fetch(...args), completeRoute: HOSTED_ACCOUNT_LOGIN_COMPLETE_ROUTE });
+const { start: issueHostedTestLogin, waitForStart: waitForHostedTestLogin } = createViewerHostedTestLoginModule({ clone, fetchImpl: (...args) => fetch(...args), generateEphemeralEd25519Keypair, getSearchParams, isHostedPublicJoinDeploymentMode, persistHostedPlayerSession, render, route: HOSTED_ACCOUNT_TEST_LOGIN_ROUTE, state });
 const hostedLoginRegistrationBridge = createViewerHostedLoginRegistrationBridge({ registerPlayerSession: ensureRegisteredPlayerSession, render, state });
 const startHostedTestLogin = hostedLoginRegistrationBridge.wrapLogin(issueHostedTestLogin, "hosted_test_login");
-const completeHostedAccountLogin = hostedLoginRegistrationBridge.wrapLogin(issueHostedAccountLogin, "hosted_browser_storage");
 const hostedWorldAccount = createHostedWorldAccount({ state, generateKeypair: generateEphemeralEd25519Keypair, register: ensureRegisteredPlayerSession, render, clearLegacy: clearHostedPlayerSession, getGameplayScope: () => getGameplayRecoveryScope(state) });
 export const joinHostedAccountWorld = (...args) => hostedWorldAccount.join(...args);
 export const disableLegacyHostedSession = () => hostedWorldAccount.disableLegacy();
@@ -743,7 +734,7 @@ const {
   resolvePendingSessionRegisterWaiterAfterRuntimeAck, maybeRecoverLocalTestStarterBindingFromSnapshot,
   requestSnapshotSafe: () => requestSnapshotSafe(), canAutoIssueHostedPlayerSession, isHostedAuthExpired,
   recoveryErrorRequiresExplicitRebind, ensureRegisteredPlayerSession, latestRequestedAgentId,
-  issueHostedPlayerIdentity, rebindAgentIdFromRecoveryError,
+  rebindAgentIdFromRecoveryError,
   markPendingSemanticRebind: (...args) => markPendingSemanticRebind(...args),
   retryPendingSessionRegisterWaiterWithForceRebind,
 });
@@ -1025,10 +1016,7 @@ function installTestApi() {
     injectProductValidationQuoteForTest,
     injectPowerSaleQuoteForTest, injectPowerSurvivalQuoteForTest, injectWarDeclarationQuoteForTest, injectScheduleRecipeQuoteForTest, injectTransferMaterialQuoteForTest,
     logoutHostedPlayerSession,
-    startHostedAccountLogin,
-    completeHostedAccountLogin,
     startHostedTestLogin,
-    retryHostedPlayerIdentityIssue,
     refreshPromptControlBinding,
     registerPlayerSessionForTest,
     expirePendingSessionRegisterWaiterForTest,
@@ -1166,10 +1154,7 @@ export {
   requestRender,
   reportFatalError,
   resourceSummary,
-  startHostedAccountLogin,
-  completeHostedAccountLogin,
   startHostedTestLogin,
-  retryHostedPlayerIdentityIssue,
   refreshPromptControlBinding,
   registerPlayerSessionForTest,
   runSteps,

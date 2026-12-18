@@ -160,7 +160,7 @@ const {
 } = createViewerAgentClaimDisplayModel({ state: core.state, tr });
 
 function HostedLoginGate() {
-  return <HostedLoginGateView observeViewerStateRevision={observeViewerStateRevision} />;
+  return <HostedLoginGateView openAccount={viewerVisualFixtureNameFromQuery() === "hosted_login_gate"} />;
 }
 function EmptyEntityRecoveryCard(props) {
   return <EmptyEntityRecoveryCardView {...props} CalloutCard={CalloutCard} />;

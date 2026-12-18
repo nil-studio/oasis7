@@ -1,9 +1,5 @@
 use super::director_capability::{DIRECTOR_CAPABILITY_ROUTE, director_capability_unavailable};
-use super::hosted_account_identity::{
-    HOSTED_ACCOUNT_LOGIN_COMPLETE_ROUTE, HOSTED_ACCOUNT_LOGIN_START_ROUTE,
-    HOSTED_ACCOUNT_TEST_LOGIN_ROUTE, HostedAccountIdentityBroker,
-    HostedAccountLoginCompleteResponse, HostedAccountLoginStartResponse,
-};
+use super::hosted_account_routes::HOSTED_ACCOUNT_TEST_LOGIN_ROUTE;
 use super::hosted_player_session::{
     HOSTED_PLAYER_SESSION_ADMISSION_ROUTE, HOSTED_PLAYER_SESSION_ISSUE_ROUTE,
     HOSTED_PLAYER_SESSION_REFRESH_ROUTE, HOSTED_PLAYER_SESSION_RELEASE_ROUTE,
@@ -65,24 +61,6 @@ impl Drop for ConnectionPermit {
 }
 
 #[derive(Debug, Default, Deserialize)]
-struct HostedAccountLoginStartRequest {
-    #[serde(default)]
-    channel: String,
-    #[serde(default)]
-    handle: String,
-}
-
-#[derive(Debug, Default, Deserialize)]
-struct HostedAccountLoginCompleteRequest {
-    #[serde(default)]
-    challenge_id: String,
-    #[serde(default)]
-    otp_code: String,
-    #[serde(default)]
-    public_key: String,
-}
-
-#[derive(Debug, Default, Deserialize)]
 struct HostedPlayerSessionRefreshRequest {
     #[serde(default)]
     player_id: String,
@@ -132,19 +110,14 @@ impl StaticHttpRuntimeConfig {
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Stable protocol and runtime seam keeps independently validated inputs explicit."
-)]
 pub(super) fn handle_http_connection(
     mut stream: TcpStream,
     root_dir: &Path,
     runtime_config: &StaticHttpRuntimeConfig,
-    legacy_access: impl Into<super::legacy_account_smoke::LegacyAccountAccess>,
+    qa_enabled: bool,
     default_viewer_player_id: Option<&str>,
     deployment_mode: DeploymentMode,
     hosted_session_issuer: &Arc<Mutex<HostedPlayerSessionIssuer>>,
-    hosted_account_broker: &Arc<Mutex<HostedAccountIdentityBroker>>,
 ) -> Result<(), String> {
     let live_bind = runtime_config.live_bind.as_str();
     stream
@@ -183,13 +156,12 @@ pub(super) fn handle_http_connection(
         write_identity_response(&mut stream, &reply)?;
         return Ok(());
     }
-    let legacy_access = legacy_access.into();
-    let qa_route_allowed = legacy_access.qa_enabled
-        && super::legacy_account_smoke::is_loopback_qa_route(path_only)
+    let qa_route_allowed = qa_enabled
+        && super::hosted_account_routes::is_loopback_qa_route(path_only)
         && std::env::var(HOSTED_TEST_LOGIN_ENABLED_ENV).ok().as_deref() == Some("1")
         && stream
             .peer_addr()
-            .is_ok_and(|peer| super::legacy_account_smoke::qa_request(peer.ip(), request));
+            .is_ok_and(|peer| super::hosted_account_routes::qa_request(peer.ip(), request));
     {
         let mut identity = runtime_config
             .identity
@@ -239,17 +211,9 @@ pub(super) fn handle_http_connection(
             return Ok(());
         }
         if deployment_mode == DeploymentMode::HostedPublicJoin
-            && super::legacy_account_smoke::is_account_route(path_only)
+            && super::hosted_account_routes::is_account_route(path_only)
             && (identity.is_some()
-                || path_only.starts_with("/api/public/hosted-account/v2/")
-                || (!qa_route_allowed
-                    && path_only != HOSTED_ACCOUNT_TEST_LOGIN_ROUTE
-                    && !(super::legacy_account_smoke::is_smoke_route(path_only)
-                        && legacy_access.smoke_token.as_ref().is_some_and(|token| {
-                            stream.peer_addr().is_ok_and(|peer| {
-                                super::legacy_account_smoke::authorize(token, peer.ip(), request)
-                            })
-                        }))))
+                || (!qa_route_allowed && path_only != HOSTED_ACCOUNT_TEST_LOGIN_ROUTE))
         {
             write_http_response(
                 &mut stream,
@@ -266,8 +230,6 @@ pub(super) fn handle_http_connection(
     let is_refresh_route = path_only == HOSTED_PLAYER_SESSION_REFRESH_ROUTE;
     let is_issue_route = path_only == HOSTED_PLAYER_SESSION_ISSUE_ROUTE;
     let is_release_route = path_only == HOSTED_PLAYER_SESSION_RELEASE_ROUTE;
-    let is_login_start_route = path_only == HOSTED_ACCOUNT_LOGIN_START_ROUTE;
-    let is_login_complete_route = path_only == HOSTED_ACCOUNT_LOGIN_COMPLETE_ROUTE;
     let is_test_login_route = path_only == HOSTED_ACCOUNT_TEST_LOGIN_ROUTE;
     let is_strong_auth_grant_route = path_only == HOSTED_STRONG_AUTH_GRANT_ROUTE
         || path_only == HOSTED_PROMPT_CONTROL_STRONG_AUTH_GRANT_ROUTE;
@@ -276,22 +238,14 @@ pub(super) fn handle_http_connection(
         || is_refresh_route
         || is_issue_route
         || is_release_route
-        || is_login_start_route
-        || is_login_complete_route
         || is_test_login_route
         || is_strong_auth_grant_route
         || is_director_capability_route;
-    let post_only_route = is_issue_route
-        || is_release_route
-        || is_refresh_route
-        || is_login_start_route
-        || is_login_complete_route
-        || is_test_login_route;
+    let post_only_route =
+        is_issue_route || is_release_route || is_refresh_route || is_test_login_route;
     let head_mutation_route = is_issue_route
         || is_release_route
         || is_refresh_route
-        || is_login_start_route
-        || is_login_complete_route
         || is_test_login_route
         || is_strong_auth_grant_route;
     let get_allowed = method.eq_ignore_ascii_case("GET") && !post_only_route;
@@ -357,53 +311,6 @@ pub(super) fn handle_http_connection(
         )?;
         write_json_response(&mut stream, 200, &response, head_only)
             .map_err(|err| format!("failed to write hosted session release response: {err}"))?;
-        return Ok(());
-    }
-    if is_login_start_route {
-        let payload = parse_login_start_request(request_body).unwrap_or_default();
-        let login_channel = if payload.channel.trim().is_empty() {
-            parse_query_value(target, "channel").unwrap_or_default()
-        } else {
-            payload.channel
-        };
-        let login_hint = if payload.handle.trim().is_empty() {
-            parse_query_value(target, "handle").unwrap_or_default()
-        } else {
-            payload.handle
-        };
-        let response = start_hosted_account_login(
-            deployment_mode,
-            login_channel.as_str(),
-            login_hint.as_str(),
-            hosted_account_broker,
-        )?;
-        write_json_response(&mut stream, 200, &response, head_only)
-            .map_err(|err| format!("failed to write hosted account login start response: {err}"))?;
-        return Ok(());
-    }
-    if is_login_complete_route {
-        let payload = parse_login_complete_request(request_body).unwrap_or_default();
-        let challenge_id = if payload.challenge_id.trim().is_empty() {
-            parse_query_value(target, "challenge_id").unwrap_or_default()
-        } else {
-            payload.challenge_id
-        };
-        let otp_code = if payload.otp_code.trim().is_empty() {
-            parse_query_value(target, "otp_code").unwrap_or_default()
-        } else {
-            payload.otp_code
-        };
-        let response = complete_hosted_account_login(
-            deployment_mode,
-            challenge_id.as_str(),
-            otp_code.as_str(),
-            payload.public_key.as_str(),
-            hosted_session_issuer,
-            hosted_account_broker,
-        )?;
-        write_json_response(&mut stream, 200, &response, head_only).map_err(|err| {
-            format!("failed to write hosted account login complete response: {err}")
-        })?;
         return Ok(());
     }
     if is_test_login_route {
@@ -550,71 +457,6 @@ pub(super) fn hosted_test_login_allowed_on_host(host: &str) -> bool {
         .parse::<IpAddr>()
         .map(|address| address.is_loopback())
         .unwrap_or(false)
-}
-
-fn start_hosted_account_login(
-    deployment_mode: DeploymentMode,
-    login_channel: &str,
-    login_hint: &str,
-    hosted_account_broker: &Arc<Mutex<HostedAccountIdentityBroker>>,
-) -> Result<HostedAccountLoginStartResponse, String> {
-    let reserved = {
-        let mut broker = hosted_account_broker
-            .lock()
-            .map_err(|_| "hosted account broker lock poisoned".to_string())?;
-        match broker.reserve_login_start(deployment_mode, login_channel, login_hint) {
-            Ok(reserved) => reserved,
-            Err(response) => return Ok(response),
-        }
-    };
-    if let Err(err) = reserved.deliver() {
-        let mut broker = hosted_account_broker
-            .lock()
-            .map_err(|_| "hosted account broker lock poisoned".to_string())?;
-        broker.rollback_reserved_login_start(&reserved);
-        let (channel, masked_login_hint) = reserved.masked_target();
-        let log_message = format!(
-            "hosted account login delivery failed: channel={} target={} reason={err}",
-            channel, masked_login_hint
-        );
-        emit_stderr_or_event(
-            Level::ERROR,
-            log_message.as_str(),
-            "hosted account login delivery failed",
-        );
-        return Ok(HostedAccountLoginStartResponse {
-            ok: false,
-            error_code: Some("login_delivery_failed".to_string()),
-            error: Some("failed to deliver login verification code; retry shortly".to_string()),
-            retry_after_seconds: Some(5),
-            deployment_mode: deployment_mode.as_str().to_string(),
-            challenge: None,
-        });
-    }
-    Ok(reserved.success_response(deployment_mode))
-}
-
-fn complete_hosted_account_login(
-    deployment_mode: DeploymentMode,
-    challenge_id: &str,
-    otp_code: &str,
-    public_key: &str,
-    hosted_session_issuer: &Arc<Mutex<HostedPlayerSessionIssuer>>,
-    hosted_account_broker: &Arc<Mutex<HostedAccountIdentityBroker>>,
-) -> Result<HostedAccountLoginCompleteResponse, String> {
-    let mut broker = hosted_account_broker
-        .lock()
-        .map_err(|_| "hosted account broker lock poisoned".to_string())?;
-    let mut issuer = hosted_session_issuer
-        .lock()
-        .map_err(|_| "hosted session issuer lock poisoned".to_string())?;
-    Ok(broker.complete_login_with_key(
-        deployment_mode,
-        challenge_id,
-        otp_code,
-        Some(public_key),
-        &mut issuer,
-    ))
 }
 
 fn reconcile_hosted_runtime_presence(
@@ -823,22 +665,6 @@ fn extract_request_body(request: &str) -> &str {
         .map(|(_, body)| body)
         .or_else(|| request.split_once("\n\n").map(|(_, body)| body))
         .unwrap_or("")
-}
-
-fn parse_login_start_request(body: &str) -> Option<HostedAccountLoginStartRequest> {
-    let trimmed = body.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    serde_json::from_str(trimmed).ok()
-}
-
-fn parse_login_complete_request(body: &str) -> Option<HostedAccountLoginCompleteRequest> {
-    let trimmed = body.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    serde_json::from_str(trimmed).ok()
 }
 
 fn parse_query_value(target: &str, key: &str) -> Option<String> {

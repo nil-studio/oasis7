@@ -96,13 +96,16 @@ fn resign(expected: &ExpectedResponse, response: &Signed) -> Vec<u8> {
 fn raw_request_route_world_and_pinned_service_are_all_bound() {
     let e = expected(ControlKind::Resume, b"{\"nonce\":1}");
     let response = signed(&e, resume(vec![receipt(40)], 40));
-    assert!(verify_response(&e, &wire(&response)).is_ok());
+    assert_eq!(checked(&e, &wire(&response)).payload(), &response.payload);
     for other in [
         expected(ControlKind::Resume, b"{ \"nonce\":1}"),
         expected(ControlKind::Resume, b"{\"nonce\":2}"),
         expected(ControlKind::Intent, b"{\"nonce\":1}"),
     ] {
-        assert!(verify_response(&other, &wire(&response)).is_err());
+        assert_eq!(
+            verify_response(&other, &wire(&response)).err().as_deref(),
+            Some("response request mismatch")
+        );
     }
     for mode in 0..5 {
         let mut changed = response.clone();
@@ -116,7 +119,10 @@ fn raw_request_route_world_and_pinned_service_are_all_bound() {
             }
             _ => changed.payload.schema_revision = 2,
         }
-        assert!(verify_response(&e, &resign(&e, &changed)).is_err());
+        assert_eq!(
+            verify_response(&e, &resign(&e, &changed)).err().as_deref(),
+            Some("invalid orthogonal control response")
+        );
     }
     let forged = sign_service_response(
         e.kind.path(),
@@ -125,12 +131,23 @@ fn raw_request_route_world_and_pinned_service_are_all_bound() {
         &"06".repeat(32),
     )
     .unwrap();
-    assert!(verify_response(&e, &wire(&forged)).is_err());
+    assert_eq!(
+        verify_response(&e, &wire(&forged)).err().as_deref(),
+        Some("invalid private goal owner signature")
+    );
     let weak = format!("01{}", "00".repeat(31));
-    assert!(ExpectedResponse::new(ControlKind::Resume, world(), weak, b"request").is_err());
+    assert_eq!(
+        ExpectedResponse::new(ControlKind::Resume, world(), weak, b"request")
+            .err()
+            .as_deref(),
+        Some("invalid service key")
+    );
     let mut forged = response.clone();
     forged.signature_hex = format!("01{}", "00".repeat(63));
-    assert!(verify_response(&e, &wire(&forged)).is_err());
+    assert_eq!(
+        verify_response(&e, &wire(&forged)).err().as_deref(),
+        Some("invalid private goal owner signature")
+    );
 }
 #[test]
 fn json_duplicate_unknown_and_noncanonical_u64_are_rejected() {
@@ -142,19 +159,30 @@ fn json_duplicate_unknown_and_noncanonical_u64_are_rejected() {
         "\"request_digest\":\"duplicate\",\"request_digest\":",
         1,
     );
-    assert!(verify_response(&e, duplicate.as_bytes()).is_err());
+    assert_eq!(
+        verify_response(&e, duplicate.as_bytes()).err().as_deref(),
+        Some("control response JSON malformed")
+    );
     let nested_duplicate = original.replacen(
         "\"current_tick\":",
         "\"current_tick\":\"100\",\"current_tick\":",
         1,
     );
-    assert!(verify_response(&e, nested_duplicate.as_bytes()).is_err());
-    for pointer in [
-        "",
-        "/payload",
-        "/payload/world",
-        "/payload/result/value",
-        "/payload/result/value/records/0",
+    assert_eq!(
+        verify_response(&e, nested_duplicate.as_bytes())
+            .err()
+            .as_deref(),
+        Some("control response JSON malformed")
+    );
+    for (pointer, expected_err) in [
+        ("", "unknown control response field"),
+        ("/payload", "control response JSON malformed"),
+        ("/payload/world", "unknown control response field"),
+        ("/payload/result/value", "control response JSON malformed"),
+        (
+            "/payload/result/value/records/0",
+            "control response JSON malformed",
+        ),
     ] {
         let mut value = serde_json::to_value(&response).unwrap();
         value
@@ -163,7 +191,13 @@ fn json_duplicate_unknown_and_noncanonical_u64_are_rejected() {
             .as_object_mut()
             .unwrap()
             .insert("unknown".into(), true.into());
-        assert!(verify_response(&e, &serde_json::to_vec(&value).unwrap()).is_err());
+        assert_eq!(
+            verify_response(&e, &serde_json::to_vec(&value).unwrap())
+                .err()
+                .as_deref(),
+            Some(expected_err),
+            "pointer={pointer:?}"
+        );
     }
     for token in ["0", "1", "9007199254740993", "18446744073709551615"] {
         let encoded = format!("\"{token}\"");
@@ -171,30 +205,37 @@ fn json_duplicate_unknown_and_noncanonical_u64_are_rejected() {
         assert_eq!(serde_json::to_string(&value).unwrap(), encoded);
         assert_eq!(value.get(), token.parse::<u64>().unwrap());
     }
-    for token in [
-        "\"00\"",
-        "\"01\"",
-        "\"+1\"",
-        "\"-1\"",
-        "\" 1\"",
-        "\"1 \"",
-        "\"18446744073709551616\"",
-        "1",
-        "null",
-        "\"1.0\"",
+    for (token, expected_substr) in [
+        ("\"00\"", "noncanonical decimal u64"),
+        ("\"01\"", "noncanonical decimal u64"),
+        ("\"+1\"", "noncanonical decimal u64"),
+        ("\"-1\"", "invalid decimal u64"),
+        ("\" 1\"", "invalid decimal u64"),
+        ("\"1 \"", "invalid decimal u64"),
+        ("\"18446744073709551616\"", "invalid decimal u64"),
+        ("1", "expected a string"),
+        ("null", "expected a string"),
+        ("\"1.0\"", "invalid decimal u64"),
     ] {
+        let err = serde_json::from_str::<DecimalU64>(token)
+            .expect_err("noncanonical or non-string DecimalU64 must fail");
         assert!(
-            serde_json::from_str::<DecimalU64>(token).is_err(),
-            "{token}"
+            err.to_string().contains(expected_substr),
+            "token={token}: expected {expected_substr:?} in {err}"
         );
     }
-    assert!(verify_response(&e, &vec![b' '; MAX_RESPONSE_BYTES + 1]).is_err());
+    assert_eq!(
+        verify_response(&e, &vec![b' '; MAX_RESPONSE_BYTES + 1])
+            .err()
+            .as_deref(),
+        Some("control response JSON malformed")
+    );
 }
 #[test]
 fn resume_bounds_order_watermark_actor_epoch_and_ticks_fail_closed() {
     let e = expected(ControlKind::Resume, b"request");
     let response = signed(&e, resume((1..=64).map(receipt).collect(), 64));
-    assert!(verify_response(&e, &wire(&response)).is_ok());
+    assert_eq!(checked(&e, &wire(&response)).payload(), &response.payload);
     for mode in 0..10 {
         let mut changed = response.clone();
         let ControlResult::Resume(result) = &mut changed.payload.result else {
@@ -215,17 +256,26 @@ fn resume_bounds_order_watermark_actor_epoch_and_ticks_fail_closed() {
             8 => result.records[0].commit_tick = 101.into(),
             _ => result.last_committed_seq = None,
         }
-        assert!(
-            verify_response(&e, &resign(&e, &changed)).is_err(),
+        assert_eq!(
+            verify_response(&e, &resign(&e, &changed)).err().as_deref(),
+            Some("invalid orthogonal control response"),
             "mode {mode}"
         );
     }
-    assert!(
+    assert_eq!(
         checked(&e, &wire(&response))
             .into_resume([0; 32], 3)
-            .is_err()
+            .err()
+            .as_deref(),
+        Some("invalid orthogonal control response")
     );
-    assert!(checked(&e, &wire(&response)).into_resume(ACTOR, 4).is_err());
+    assert_eq!(
+        checked(&e, &wire(&response))
+            .into_resume(ACTOR, 4)
+            .err()
+            .as_deref(),
+        Some("invalid orthogonal control response")
+    );
     let empty = signed(
         &e,
         ControlResult::Resume(ResumeResult {
@@ -235,13 +285,18 @@ fn resume_bounds_order_watermark_actor_epoch_and_ticks_fail_closed() {
             records: vec![],
         }),
     );
-    assert!(verify_response(&e, &wire(&empty)).is_ok());
+    assert_eq!(checked(&e, &wire(&empty)).payload(), &empty.payload);
     let mut value = serde_json::to_value(empty).unwrap();
     value["payload"]["result"]["value"]
         .as_object_mut()
         .unwrap()
         .remove("last_committed_seq");
-    assert!(verify_response(&e, &serde_json::to_vec(&value).unwrap()).is_err());
+    assert_eq!(
+        verify_response(&e, &serde_json::to_vec(&value).unwrap())
+            .err()
+            .as_deref(),
+        Some("control response JSON malformed")
+    );
 }
 #[test]
 fn forty_to_forty_two_require_each_original_proof() {
@@ -302,8 +357,14 @@ fn mutation_variants_roundtrip() {
             _ => ControlResult::Intent(receipt(42)),
         };
         let response = signed(&e, result);
-        assert!(verify_response(&e, &wire(&response)).is_ok());
-        assert!(checked(&e, &wire(&response)).into_resume(ACTOR, 3).is_err());
+        assert_eq!(checked(&e, &wire(&response)).payload(), &response.payload);
+        assert_eq!(
+            checked(&e, &wire(&response))
+                .into_resume(ACTOR, 3)
+                .err()
+                .as_deref(),
+            Some("invalid orthogonal control response")
+        );
     }
 }
 
@@ -311,7 +372,7 @@ fn mutation_variants_roundtrip() {
 fn initial_authority_counters_are_explicit_and_expiry_does_not_infer_next() {
     let e = expected(ControlKind::Authority, b"request");
     let initial = signed(&e, authority(Some(0), Some(1.into()), None));
-    assert!(verify_response(&e, &wire(&initial)).is_ok());
+    assert_eq!(checked(&e, &wire(&initial)).payload(), &initial.payload);
     for (epoch, nonce) in [
         (None, Some(1.into())),
         (Some(0), None),
@@ -320,7 +381,10 @@ fn initial_authority_counters_are_explicit_and_expiry_does_not_infer_next() {
     ] {
         let mut bad = initial.clone();
         bad.payload.result = authority(epoch, nonce, None);
-        assert!(verify_response(&e, &resign(&e, &bad)).is_err());
+        assert_eq!(
+            verify_response(&e, &resign(&e, &bad)).err().as_deref(),
+            Some("invalid orthogonal control response")
+        );
     }
     let expired = signed(
         &e,
@@ -338,7 +402,7 @@ fn initial_authority_counters_are_explicit_and_expiry_does_not_infer_next() {
             }),
         ),
     );
-    assert!(verify_response(&e, &wire(&expired)).is_ok());
+    assert_eq!(checked(&e, &wire(&expired)).payload(), &expired.payload);
     let mut exhausted = expired.clone();
     if let ControlResult::Authority {
         next_registration_epoch,
@@ -352,8 +416,22 @@ fn initial_authority_counters_are_explicit_and_expiry_does_not_infer_next() {
         *next_revocation_nonce = None;
     }
     let exhausted = resign(&e, &exhausted);
-    assert!(checked(&e, &exhausted).into_authority(ACTOR).is_ok());
-    assert!(checked(&e, &exhausted).into_authority([0; 32]).is_err());
+    assert_eq!(
+        checked(&e, &exhausted)
+            .into_authority(ACTOR)
+            .expect("matching actor authority must succeed")
+            .payload()
+            .current_tick
+            .get(),
+        100
+    );
+    assert_eq!(
+        checked(&e, &exhausted)
+            .into_authority([0; 32])
+            .err()
+            .as_deref(),
+        Some("invalid orthogonal control response")
+    );
     for original in [wire(&initial), exhausted] {
         for field in [
             "next_registration_epoch",
@@ -367,7 +445,12 @@ fn initial_authority_counters_are_explicit_and_expiry_does_not_infer_next() {
                 .as_object_mut()
                 .unwrap()
                 .remove(field);
-            assert!(verify_response(&e, &serde_json::to_vec(&value).unwrap()).is_err());
+            assert_eq!(
+                verify_response(&e, &serde_json::to_vec(&value).unwrap())
+                    .err()
+                    .as_deref(),
+                Some("control response JSON malformed")
+            );
         }
     }
     let maximum = sign_response(&e, u64::MAX, initial.payload.result, SECRET).unwrap();

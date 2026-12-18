@@ -40,7 +40,7 @@
 
 | 直接来源 | 当前事实 | 本设计目标及真实差距 |
 | --- | --- | --- |
-| [账号来源](../../../crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_account_identity.rs)、[账号 store](../../../crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_account_store_backend.rs) | hosted account/player 与登录恢复有自身合同；批准的全部 signer/wallet 及实际控制人 closure 不能由一个 session 推出。 | 新目标 adapter 验原完整 binding/source 及专用批准；不能用空列表或任意外部地址补齐。 |
+| [账号来源](../../../crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_identity/service.rs)、[账号 store](../../../crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_identity/store.rs) | hosted account/player 与登录恢复有自身合同；批准的全部 signer/wallet 及实际控制人 closure 不能由一个 session 推出。 | 新目标 adapter 验原完整 binding/source 及专用批准；不能用空列表或任意外部地址补齐。 |
 | [当前权重](../../../crates/oasis7_world_state/src/state.rs)、[票局记录](../../../crates/oasis7_world_state/src/gameplay_state.rs) | 当前 Agent snapshot 使用 sqrt(stake_locked)、旧 reputation/10 和 cap 100；缺 profile 有默认 cap。 | 新制度只对明确采用它的新事项启用；账户聚合、线性原始单位与 controller cap 不能冒称当前算法已提供。 |
 | [内部 profile setter](../../../crates/oasis7_runtime/src/world/governance.rs) | stake_locked 是内部 profile 字段，赋值不证明 OC 来源或独占锁定。 | 不把 setter、validator stake、restricted starter、vested 或 外部服务 quota 当本事项 OC。 |
 | [原 MainToken 状态](../../../crates/oasis7_world_state/src/main_token.rs)、[货币写点](../../../crates/oasis7_world_state/src/world/main_token_monetary_publication.rs) | 原单位、余额、nonce、发行与转账独立存在；默认 symbol 为 OC、decimals 为 9。 | 精确 source identity 和原始整数单位来自其配置；显示小数不改计量。锁权不改变这些资产状态。 |

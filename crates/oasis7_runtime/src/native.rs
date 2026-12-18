@@ -106,8 +106,12 @@ pub use oasis7_world_state::world_event;
 #[cfg(test)]
 mod tests;
 
-pub use builtin_factory_catalog::builtin_factory_spec;
-pub use builtin_recipe_catalog::builtin_recipe_plan;
+pub use builtin_factory_catalog::{
+    builtin_factory_spec, builtin_or_progression_factory_spec, progression_factory_spec,
+};
+pub use builtin_recipe_catalog::{
+    builtin_or_progression_recipe_plan, builtin_recipe_plan, progression_mining_recipe_plan,
+};
 
 // Re-export all public types
 pub use oasis7_agent_api::CognitionLeaseConsumptionViewV1;
@@ -426,13 +430,17 @@ pub use state::{
     FactoryProductionState, FactoryProductionStatus, FactoryRecycleReceiptV1,
     FactorySiteAuthorityV1, FactoryState, IndustryProgressState, LocationAnchorV1,
     LogisticsRouteV1, MaterialTransferReceiptV1, MaterialTransitJobState, ModuleInstanceState,
-    ModuleReleaseAttestationState, ModuleReleaseManifestMappingState, ProductValidationAttemptV1,
-    ProductValidationDeliveryCursor, ProductValidationReceiptV1, RecipeCompletionReceiptV1,
-    RecipeJobState, STARTER_ASSEMBLER_FACTORY_ID, STARTER_INDUSTRIAL_COMPLETION_BOUNDARY,
+    ModuleReleaseAttestationState, ModuleReleaseManifestMappingState,
+    POWER_PLANT_DEPRECIATION_SETTLEMENT_REASON, PowerPlantFuelDebitV1, PowerPlantTickCreditV1,
+    PowerPlantTickSettlementOutcome, ProductValidationAttemptV1, ProductValidationDeliveryCursor,
+    ProductValidationReceiptV1, RecipeCompletionReceiptV1, RecipeJobState,
+    STARTER_ASSEMBLER_FACTORY_ID, STARTER_INDUSTRIAL_COMPLETION_BOUNDARY,
     STARTER_INDUSTRIAL_PROFILE_ID, STARTER_INDUSTRIAL_PROFILE_REVISION, STARTER_SMELTER_FACTORY_ID,
     STARTER_SMELTER_RECIPE_ID, StarterIndustrialFeasibilityResult,
     StarterIndustrialFeasibilityStatus, StarterIndustrialMilestoneV1,
     StarterIndustrialSettlementSummaryV1, WorldState, WorldStateProjection,
+    default_progression_construction_power_profiles, default_progression_factory_profiles,
+    default_progression_mining_recipe_profiles, default_progression_vein_material_profiles,
 };
 
 // World

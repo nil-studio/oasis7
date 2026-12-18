@@ -434,7 +434,6 @@ fn hosted_without_v2_keeps_static_and_rejects_unconfigured_identity_routes() {
     let issuer = Arc::new(Mutex::new(
         crate::hosted_player_session::HostedPlayerSessionIssuer::default(),
     ));
-    let broker = Arc::new(Mutex::new(crate::HostedAccountIdentityBroker::disabled()));
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     for (request, status) in [
         ("GET /viewer.js", "200 OK"),
@@ -444,6 +443,10 @@ fn hosted_without_v2_keeps_static_and_rejects_unconfigured_identity_routes() {
         ),
         (
             "POST /api/public/hosted-account/login/start",
+            "401 Unauthorized",
+        ),
+        (
+            "POST /api/public/hosted-account/login/complete",
             "401 Unauthorized",
         ),
         (
@@ -466,7 +469,6 @@ fn hosted_without_v2_keeps_static_and_rejects_unconfigured_identity_routes() {
             None,
             DeploymentMode::HostedPublicJoin,
             &issuer,
-            &broker,
         )
         .unwrap();
         let mut response = String::new();

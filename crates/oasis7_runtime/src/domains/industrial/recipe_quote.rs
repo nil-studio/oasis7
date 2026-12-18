@@ -2,12 +2,14 @@
 use super::*;
 use crate::{
     Action, AgentDecisionCausalContextV1, DomainEvent, RejectReason, WorldEventBody,
-    builtin_recipe_plan,
+    builtin_or_progression_recipe_plan,
 };
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_agent_api::world_quote::{
     BuiltinRecipePacingParams, FACTORY_DURABILITY_MAX_PPM, FACTORY_DURABILITY_NORMAL_FLOOR_PPM,
-    builtin_paced_recipe_plan, canonical_recipe_preset_batches, evaluate_factory_durability_step,
+    RecipeBatchPresetSpec, builtin_or_progression_paced_recipe_plan,
+    canonical_recipe_preset_batches, effective_batch_duration_ticks,
+    evaluate_factory_durability_step, progression_mining_recipe_batch_preset_counts,
     resolve_recipe_batch_preset_specs,
 };
 
@@ -41,7 +43,7 @@ impl World {
         let invalid = |reason: &str| WorldError::DistributedValidationFailed {
             reason: reason.into(),
         };
-        let plan = builtin_recipe_plan(recipe, batches)
+        let plan = builtin_or_progression_recipe_plan(recipe, batches)
             .ok_or_else(|| invalid("unsupported builtin recipe selection"))?;
         let pacing = resolve_world_recipe_pacing_params(&self.state, factory, recipe);
         let action = Action::ScheduleRecipe {
@@ -103,7 +105,7 @@ impl World {
             preview,
         };
         output
-            .validate_selection(agent, factory, recipe, batches)
+            .validate_builtin_or_progression_selection(agent, factory, recipe, batches)
             .map_err(|_| invalid("native recipe quote inconsistent"))?;
         Ok(output)
     }
@@ -136,6 +138,14 @@ impl World {
             reason: reason.into(),
         };
         let batches = canonical_recipe_preset_batches(recipe, preset)
+            .or_else(|| {
+                let counts = progression_mining_recipe_batch_preset_counts(recipe)?;
+                Some(match preset {
+                    BatchPreset::Small => counts[0],
+                    BatchPreset::Balanced => counts[1],
+                    BatchPreset::FullLoad => counts[2],
+                })
+            })
             .ok_or_else(|| invalid("unsupported builtin recipe selection"))?;
         let pacing = resolve_world_liquidity_preset_pacing_params(&self.state, factory, recipe)
             .ok_or_else(|| invalid("unsupported builtin recipe selection"))?;
@@ -168,6 +178,38 @@ impl World {
             .throughput_quantum_k
             .ok_or_else(|| invalid("missing throughput quantum"))?;
         let specs = resolve_recipe_batch_preset_specs(recipe, Some(throughput_quantum_k))
+            .or_else(|| {
+                let counts = progression_mining_recipe_batch_preset_counts(recipe)?;
+                Some([
+                    RecipeBatchPresetSpec {
+                        preset: BatchPreset::Small,
+                        batches: counts[0],
+                        throughput_quantum_k,
+                        effective_duration_ticks: effective_batch_duration_ticks(
+                            counts[0],
+                            throughput_quantum_k,
+                        )?,
+                    },
+                    RecipeBatchPresetSpec {
+                        preset: BatchPreset::Balanced,
+                        batches: counts[1],
+                        throughput_quantum_k,
+                        effective_duration_ticks: effective_batch_duration_ticks(
+                            counts[1],
+                            throughput_quantum_k,
+                        )?,
+                    },
+                    RecipeBatchPresetSpec {
+                        preset: BatchPreset::FullLoad,
+                        batches: counts[2],
+                        throughput_quantum_k,
+                        effective_duration_ticks: effective_batch_duration_ticks(
+                            counts[2],
+                            throughput_quantum_k,
+                        )?,
+                    },
+                ])
+            })
             .ok_or_else(|| invalid("unsupported builtin recipe selection"))?;
         let unlocked_slots = self
             .state
@@ -185,9 +227,9 @@ impl World {
 
         let evaluate_option = |spec: oasis7_agent_api::world_quote::RecipeBatchPresetSpec|
          -> Result<BuiltinRecipePresetOptionQuote, WorldError> {
-            let base_plan = builtin_recipe_plan(recipe, spec.batches)
+            let base_plan = builtin_or_progression_recipe_plan(recipe, spec.batches)
                 .ok_or_else(|| invalid("unsupported builtin recipe selection"))?;
-            let paced_plan = builtin_paced_recipe_plan(recipe, spec.batches, pacing)
+            let paced_plan = builtin_or_progression_paced_recipe_plan(recipe, spec.batches, pacing)
                 .ok_or_else(|| invalid("unsupported builtin recipe selection"))?;
             let base_electricity_cost = base_plan.power_required;
             let total_electricity_cost = paced_plan.power_required;
@@ -315,7 +357,7 @@ impl World {
         let invalid = |reason: &str| WorldError::DistributedValidationFailed {
             reason: reason.into(),
         };
-        let plan = builtin_paced_recipe_plan(recipe, batches, pacing)
+        let plan = builtin_or_progression_paced_recipe_plan(recipe, batches, pacing)
             .ok_or_else(|| invalid("unsupported builtin recipe selection"))?;
         let action = Action::ScheduleRecipe {
             requester_agent_id: agent.into(),
@@ -365,7 +407,9 @@ impl World {
             preview,
         };
         output
-            .validate_paced_selection(agent, factory, recipe, batches, pacing)
+            .validate_paced_builtin_or_progression_selection(
+                agent, factory, recipe, batches, pacing,
+            )
             .map_err(|_| invalid("native recipe quote inconsistent"))?;
         Ok(output)
     }

@@ -16,17 +16,17 @@ pub(super) struct Object {
     pub relation: bool,
     pub bounds: Option<Rect>,
 }
-pub(super) struct Prepared {
-    pub scope: String,
-    pub cut: String,
-    pub objects: Vec<Object>,
-    pub index: SpatialIndex,
-    pub identities: BTreeMap<(String, String), usize>,
-    pub source_binding: Option<Value>,
-    pub epoch: String,
-    pub observed_at_tick: String,
-    pub space: oasis7_simulator::SpaceConfig,
-    pub deleted_factories: BTreeSet<String>,
+pub(in crate::viewer) struct Prepared {
+    pub(super) scope: String,
+    pub(super) cut: String,
+    pub(super) objects: Vec<Object>,
+    pub(super) index: SpatialIndex,
+    pub(super) identities: BTreeMap<(String, String), usize>,
+    pub(super) source_binding: Option<Value>,
+    pub(super) epoch: String,
+    pub(super) observed_at_tick: String,
+    pub(super) space: oasis7_simulator::SpaceConfig,
+    pub(super) deleted_factories: BTreeSet<String>,
 }
 fn decimal(value: Value) -> Value {
     match value {
@@ -48,7 +48,7 @@ fn entity(
     label: &str,
     record: Value,
     (position, geometry, current): (Value, &str, bool),
-    snapshot: &WorldSnapshot,
+    snapshot: SpatialReadInput<'_>,
     authority: &SourceAuthority,
 ) -> Object {
     let position = decimal(position);
@@ -63,12 +63,11 @@ fn entity(
     }
 }
 fn factory_position(
-    snapshot: &WorldSnapshot,
+    snapshot: SpatialReadInput<'_>,
     id: &str,
     fallback_location: &str,
 ) -> (Value, String, String, bool) {
-    if let Some(runtime) = &snapshot.runtime_snapshot {
-        let state = &runtime.state;
+    if let Some(state) = snapshot.state {
         // An explicit module anchor names this exact facility. The builder may have moved.
         if let Some(visual) = state.module_visual_entities.get(id)
             && visual.entity_id == id
@@ -106,17 +105,39 @@ fn factory_position(
         false,
     )
 }
-pub(super) fn prepare(
-    snapshot: &WorldSnapshot,
+#[derive(Clone, Copy)]
+pub(in crate::viewer) struct SpatialReadInput<'a> {
+    pub(in crate::viewer) time: u64,
+    pub(in crate::viewer) space: &'a oasis7_simulator::SpaceConfig,
+    pub(in crate::viewer) model: &'a oasis7_simulator::WorldModel,
+    pub(in crate::viewer) state: Option<&'a crate::runtime::WorldState>,
+}
+
+impl<'a> From<&'a WorldSnapshot> for SpatialReadInput<'a> {
+    fn from(snapshot: &'a WorldSnapshot) -> Self {
+        Self {
+            time: snapshot.time,
+            space: &snapshot.config.space,
+            model: &snapshot.model,
+            state: snapshot
+                .runtime_snapshot
+                .as_ref()
+                .map(|runtime| &runtime.state),
+        }
+    }
+}
+
+pub(in crate::viewer) fn prepare<'a>(
+    snapshot: impl Into<SpatialReadInput<'a>>,
     world: &str,
     epoch: u64,
     audience: &str,
     authority: &SourceAuthority,
 ) -> Option<Prepared> {
+    let snapshot = snapshot.into();
     let route_count = snapshot
-        .runtime_snapshot
-        .as_ref()
-        .map_or(0, |r| r.state.logistics_routes.len());
+        .state
+        .map_or(0, |state| state.logistics_routes.len());
     if snapshot
         .model
         .agents
@@ -203,15 +224,14 @@ pub(super) fn prepare(
             )
         })
         .collect();
-    if let Some(runtime) = &snapshot.runtime_snapshot {
+    if let Some(state) = snapshot.state {
         let endpoint = |ledger: &crate::runtime::MaterialLedgerId| -> Option<Value> {
             use crate::runtime::MaterialLedgerId;
             let (kind, id) = match ledger {
                 MaterialLedgerId::Agent(id) => ("agent", id),
                 MaterialLedgerId::Factory(id) => ("factory", id),
                 MaterialLedgerId::Site(id) => {
-                    let site = runtime
-                        .state
+                    let site = state
                         .factory_site_authorities
                         .get(id)
                         .filter(|site| site.active && site.site_id == *id)?;
@@ -223,7 +243,7 @@ pub(super) fn prepare(
                 .contains_key(&(kind.into(), id.clone()))
                 .then(|| json!({"kind":kind,"id":id}))
         };
-        for (id, route) in &runtime.state.logistics_routes {
+        for (id, route) in &state.logistics_routes {
             if route.route_id != *id {
                 continue;
             }
@@ -274,9 +294,8 @@ pub(super) fn prepare(
             let visible = match reference["kind"].as_str() {
                 Some("agent") => identities.contains_key(&("agent".into(), id.into())),
                 Some("module_visual") => snapshot
-                    .runtime_snapshot
-                    .as_ref()
-                    .is_some_and(|r| r.state.module_visual_entities.contains_key(id)),
+                    .state
+                    .is_some_and(|state| state.module_visual_entities.contains_key(id)),
                 _ => false,
             };
             if !visible {
@@ -299,12 +318,11 @@ pub(super) fn prepare(
     }
     let deleted_factories = if authority.is_local() && authority.current() {
         snapshot
-            .runtime_snapshot
-            .as_ref()
-            .map(|r| {
+            .state
+            .map(|state| {
                 authority
                     .retirement_candidates()
-                    .intersection(&r.state.retired_factory_ids)
+                    .intersection(&state.retired_factory_ids)
                     .cloned()
                     .collect()
             })
@@ -318,7 +336,7 @@ pub(super) fn prepare(
         epoch.to_string(),
         &scope,
         snapshot.time.to_string(),
-        &snapshot.config.space,
+        snapshot.space,
         &source_binding,
         objects.iter().map(|o| &o.value).collect::<Vec<_>>(),
         &deleted_factories
@@ -366,7 +384,7 @@ pub(super) fn prepare(
         source_binding,
         epoch: epoch.to_string(),
         observed_at_tick: snapshot.time.to_string(),
-        space: snapshot.config.space.clone(),
+        space: snapshot.space.clone(),
         deleted_factories,
     })
 }

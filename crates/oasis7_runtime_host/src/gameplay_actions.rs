@@ -1,6 +1,7 @@
 use oasis7_agent_api::world_quote::{
-    BatchPreset, BuiltinRecipePacingParams, builtin_paced_recipe_plan,
+    BatchPreset, BuiltinRecipePacingParams, builtin_or_progression_paced_recipe_plan,
     canonical_recipe_preset_batches, canonical_recipe_throughput_quantum_k,
+    progression_mining_recipe_batch_preset_counts, progression_mining_recipe_throughput_quantum_k,
 };
 use oasis7_proto::viewer::{GameplayActionError, GameplayActionRequest};
 use oasis7_runtime::{
@@ -71,6 +72,15 @@ fn base_schedule_recipe_batches_for_action_id(
         ACTION_SCHEDULE_ASSEMBLER_FACTORY_CORE => {
             Some((FACTORY_ASSEMBLER_MK1, RECIPE_ASSEMBLER_FACTORY_CORE, 1))
         }
+        ACTION_SCHEDULE_MINER_EXTRACT_IRON_ORE => {
+            Some((FACTORY_MINER_MK1, "recipe.miner.extract_iron_ore", 2))
+        }
+        ACTION_SCHEDULE_MINER_EXTRACT_COPPER_ORE => {
+            Some((FACTORY_MINER_MK1, "recipe.miner.extract_copper_ore", 2))
+        }
+        ACTION_SCHEDULE_MINER_EXTRACT_CARBON_FUEL => {
+            Some((FACTORY_MINER_MK1, "recipe.miner.extract_carbon_fuel", 2))
+        }
         _ => None,
     }
 }
@@ -129,6 +139,24 @@ pub fn build_runtime_action_from_gameplay_request(
             "site-assembler",
             FACTORY_ASSEMBLER_MK1,
             FACTORY_ASSEMBLER_MK1,
+        ),
+        ACTION_BUILD_MINER_MK1 => runtime_factory_build_action(
+            target_agent_id,
+            SITE_MINER_MK1,
+            FACTORY_MINER_MK1,
+            FACTORY_MINER_MK1,
+        ),
+        ACTION_BUILD_RADIATION_POWER_MK1 => runtime_factory_build_action(
+            target_agent_id,
+            SITE_RADIATION_POWER_MK1,
+            FACTORY_RADIATION_POWER_MK1,
+            FACTORY_RADIATION_POWER_MK1,
+        ),
+        ACTION_BUILD_THERMAL_POWER_MK1 => runtime_factory_build_action(
+            target_agent_id,
+            SITE_THERMAL_POWER_MK1,
+            FACTORY_THERMAL_POWER_MK1,
+            FACTORY_THERMAL_POWER_MK1,
         ),
         other => {
             if let Some((factory_id, recipe_id, batches)) =
@@ -257,8 +285,16 @@ pub fn runtime_preset_schedule_recipe_action(
     recipe_id: &str,
     preset: BatchPreset,
 ) -> Option<RuntimeAction> {
-    let batches = canonical_recipe_preset_batches(recipe_id, preset)?;
-    let quantum = canonical_recipe_throughput_quantum_k(recipe_id)?;
+    let batches = canonical_recipe_preset_batches(recipe_id, preset).or_else(|| {
+        let counts = progression_mining_recipe_batch_preset_counts(recipe_id)?;
+        Some(match preset {
+            BatchPreset::Small => counts[0],
+            BatchPreset::Balanced => counts[1],
+            BatchPreset::FullLoad => counts[2],
+        })
+    })?;
+    let quantum = canonical_recipe_throughput_quantum_k(recipe_id)
+        .or_else(|| progression_mining_recipe_throughput_quantum_k(recipe_id))?;
     let pacing = BuiltinRecipePacingParams {
         throughput_quantum_k: Some(quantum),
         ..BuiltinRecipePacingParams::default()
@@ -267,7 +303,7 @@ pub fn runtime_preset_schedule_recipe_action(
         requester_agent_id: requester_agent_id.to_string(),
         factory_id: factory_id.to_string(),
         recipe_id: recipe_id.to_string(),
-        plan: builtin_paced_recipe_plan(recipe_id, batches, pacing)?,
+        plan: builtin_or_progression_paced_recipe_plan(recipe_id, batches, pacing)?,
         logistics_route_ids: Vec::new(),
         logistics_path_ids: Vec::new(),
     })
@@ -418,11 +454,11 @@ fn require_first_agent_claim_target(
 }
 
 fn factory_spec_for_kind(factory_kind: &str, factory_id: &str) -> Option<FactoryModuleSpec> {
-    oasis7_runtime::builtin_factory_spec(factory_kind, factory_id)
+    oasis7_runtime::builtin_or_progression_factory_spec(factory_kind, factory_id)
 }
 
 fn recipe_plan_for_id(recipe_id: &str, accepted_batches: u32) -> Option<RecipeExecutionPlan> {
-    oasis7_runtime::builtin_recipe_plan(recipe_id, accepted_batches)
+    oasis7_runtime::builtin_or_progression_recipe_plan(recipe_id, accepted_batches)
 }
 
 pub fn first_delivery_preview_inputs(action_id: &str) -> Option<Vec<MaterialStack>> {
@@ -439,6 +475,26 @@ pub fn first_delivery_preview_inputs(action_id: &str) -> Option<Vec<MaterialStac
         }
         ACTION_SCHEDULE_ASSEMBLER_FACTORY_CORE => {
             recipe_plan_for_id(RECIPE_ASSEMBLER_FACTORY_CORE, 1).map(|plan| plan.consume)
+        }
+        ACTION_BUILD_MINER_MK1 => {
+            factory_spec_for_kind(FACTORY_MINER_MK1, FACTORY_MINER_MK1).map(|spec| spec.build_cost)
+        }
+        ACTION_BUILD_RADIATION_POWER_MK1 => {
+            factory_spec_for_kind(FACTORY_RADIATION_POWER_MK1, FACTORY_RADIATION_POWER_MK1)
+                .map(|spec| spec.build_cost)
+        }
+        ACTION_BUILD_THERMAL_POWER_MK1 => {
+            factory_spec_for_kind(FACTORY_THERMAL_POWER_MK1, FACTORY_THERMAL_POWER_MK1)
+                .map(|spec| spec.build_cost)
+        }
+        ACTION_SCHEDULE_MINER_EXTRACT_IRON_ORE => {
+            recipe_plan_for_id("recipe.miner.extract_iron_ore", 2).map(|plan| plan.consume)
+        }
+        ACTION_SCHEDULE_MINER_EXTRACT_COPPER_ORE => {
+            recipe_plan_for_id("recipe.miner.extract_copper_ore", 2).map(|plan| plan.consume)
+        }
+        ACTION_SCHEDULE_MINER_EXTRACT_CARBON_FUEL => {
+            recipe_plan_for_id("recipe.miner.extract_carbon_fuel", 2).map(|plan| plan.consume)
         }
         _ => None,
     }
@@ -558,5 +614,68 @@ mod native_owner_tests {
         assert_eq!(plan.accepted_batches, 6);
         assert_eq!(plan.duration_ticks, 3);
         assert_eq!(plan.power_required, 60);
+    }
+
+    #[test]
+    fn progression_mining_and_power_gameplay_actions_resolve_canonical_specs_and_plans() {
+        for (action_id, expected_site, expected_factory) in [
+            (ACTION_BUILD_MINER_MK1, SITE_MINER_MK1, FACTORY_MINER_MK1),
+            (
+                ACTION_BUILD_RADIATION_POWER_MK1,
+                SITE_RADIATION_POWER_MK1,
+                FACTORY_RADIATION_POWER_MK1,
+            ),
+            (
+                ACTION_BUILD_THERMAL_POWER_MK1,
+                SITE_THERMAL_POWER_MK1,
+                FACTORY_THERMAL_POWER_MK1,
+            ),
+        ] {
+            let action = build_runtime_action_from_gameplay_request(&request(action_id, "agent-1"))
+                .expect("progression build gameplay action");
+            assert!(matches!(
+                action,
+                RuntimeAction::BuildFactory {
+                    ref builder_agent_id,
+                    ref site_id,
+                    ref spec,
+                } if builder_agent_id == "agent-1"
+                    && site_id == expected_site
+                    && spec.factory_id == expected_factory
+            ));
+            assert!(first_delivery_preview_inputs(action_id).is_some());
+        }
+
+        for (action_id, expected_recipe) in [
+            (
+                ACTION_SCHEDULE_MINER_EXTRACT_IRON_ORE,
+                "recipe.miner.extract_iron_ore",
+            ),
+            (
+                ACTION_SCHEDULE_MINER_EXTRACT_COPPER_ORE,
+                "recipe.miner.extract_copper_ore",
+            ),
+            (
+                ACTION_SCHEDULE_MINER_EXTRACT_CARBON_FUEL,
+                "recipe.miner.extract_carbon_fuel",
+            ),
+        ] {
+            let action = build_runtime_action_from_gameplay_request(&request(action_id, "agent-1"))
+                .expect("progression miner schedule gameplay action");
+            assert!(matches!(
+                action,
+                RuntimeAction::ScheduleRecipe {
+                    ref requester_agent_id,
+                    ref factory_id,
+                    ref recipe_id,
+                    ref plan,
+                    ..
+                } if requester_agent_id == "agent-1"
+                    && factory_id == FACTORY_MINER_MK1
+                    && recipe_id == expected_recipe
+                    && plan.accepted_batches == 2
+            ));
+            assert!(first_delivery_preview_inputs(action_id).is_some());
+        }
     }
 }

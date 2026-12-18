@@ -66,7 +66,6 @@ pub mod industry_history_transition;
 mod industry_state;
 pub mod industry_transition;
 mod logistics_path_authority;
-// dark: #9837
 pub mod mining_power_progression;
 mod module_admission_freeze;
 pub mod module_instance_transition;
@@ -94,7 +93,6 @@ pub use self::colocated_handoff::{
     evaluate_material_transfer_handoff, resolve_ledger_spatial_endpoint,
     validate_target_material_stack_limit,
 };
-// dark: #9837
 pub use self::mining_power_progression::{
     POWER_PLANT_DEPRECIATION_SETTLEMENT_REASON, PowerPlantFuelDebitV1, PowerPlantTickCreditV1,
     PowerPlantTickSettlementOutcome, default_progression_construction_power_profiles,
