@@ -25,8 +25,8 @@ multi-client equivalence, or mainnet-grade finality.
   "status": "pass",
   "verifier_mode": "validator_set_finality",
   "independent_process": true,
-  "implementation_ref": "crates/oasis7_proto/src/bin/oasis7_world_head_proof_verify.rs",
-  "command_ref": "cargo run -p oasis7_proto --bin oasis7_world_head_proof_verify -- --finality-proof proof.json --format json --expect-world-id world-a --expect-height 42 --json",
+  "implementation_ref": "crates/oasis7_protocol_tools/src/bin/oasis7_head_proof_verify.rs",
+  "command_ref": "cargo run -p oasis7_protocol_tools --bin oasis7_head_proof_verify -- --finality-proof proof.json --format json --expect-world-id world-a --expect-height 42 --json",
   "network_tier": {
     "tier": "public_testnet",
     "status": "rehearsal",
