@@ -206,7 +206,7 @@ run_cargo() {
                     self.assertTrue(any(call.startswith('TEST|') and '--features test_tier_full,wasmtime,viewer_live_integration' in call
                                         for call in failure_calls))
 
-    def test_hosted_candidate_full_bounds_only_the_original_runtime_package_bank(self):
+    def test_hosted_full_bounds_only_runtime_core_and_wasmtime_banks(self):
         driver = (ROOT / 'scripts/ci-tests.sh').read_text()
         command = re.search(r'^run_oasis7_package_tests\(\) \{\n.*?^\}', driver, re.M | re.S).group()
         trusted = json.loads((ROOT / 'scripts/ci-required-scope.json').read_text())
@@ -229,7 +229,12 @@ run_cargo() {
                 ({'GITHUB_JOB': 'full-regression'}, full_features, ['--tests'], packages, True),
                 ({'GITHUB_JOB': 'oasis7-required'}, full_features, ['--tests'], packages, False),
                 ({'tier': 'full-core'}, full_features, ['--tests'], packages, False),
-                ({}, 'test_tier_required,wasmtime', ['--lib', '--bins'], packages, False),
+                ({}, 'test_tier_required,wasmtime', ['--lib', '--bins'], packages, True),
+                ({'GITHUB_JOB': 'full-regression'}, 'test_tier_required,wasmtime', ['--lib', '--bins'], packages, True),
+                ({'GITHUB_ACTIONS': ''}, 'test_tier_required,wasmtime', ['--lib', '--bins'], packages, False),
+                ({'tier': 'required'}, 'test_tier_required,wasmtime', ['--lib', '--bins'], packages, False),
+                ({}, 'test_tier_required,wasmtime', ['--lib'], packages, False),
+                ({}, 'test_tier_required,wasmtime', ['--lib', '--bins'], [p for p in packages if p != 'oasis7_runtime'], False),
                 ({}, full_features, ['--lib'], packages, False),
                 ({}, full_features, ['--tests'], [p for p in packages if p != 'oasis7_runtime'], False),
             )
