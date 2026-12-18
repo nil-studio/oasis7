@@ -143,6 +143,8 @@ impl FactoryPages {
     }
 }
 
+// WalFence intentionally omits Copy/Clone; reborrow shared references explicitly.
+#[allow(clippy::needless_match)]
 pub(super) fn reborrow_fence<'a>(fence: &WalFence<'a>) -> WalFence<'a> {
     match *fence {
         WalFence::Local(local) => WalFence::Local(local),
@@ -192,10 +194,18 @@ impl<'lock> FactoryHost<'lock> {
     }
 
     // dark: #9410
-    #[allow(dead_code)]
-    pub(super) fn set_fence_clock(&mut self, now: u64) {
-        if let WalFence::Fenced(sequencer, _) = self.fence {
-            self.fence = WalFence::Fenced(sequencer, now);
+    pub(super) fn advance_fenced_clock(&mut self, now_ms: u64) -> Result<WalFence<'lock>, Failure> {
+        match self.fence {
+            WalFence::Fenced(sequencer, last_now_ms) if now_ms >= last_now_ms => {
+                self.fence = WalFence::Fenced(sequencer, now_ms);
+                Ok(WalFence::Fenced(sequencer, now_ms))
+            }
+            WalFence::Fenced(_, _) => Err(Failure::Admission(HostAdmissionError::Unauthorized(
+                "regressed Stage S1 consensus lease clock",
+            ))),
+            WalFence::Local(_) => Err(Failure::Admission(HostAdmissionError::Unauthorized(
+                "signed Frozen Stage S1 commit requires an epoch-fenced writer",
+            ))),
         }
     }
 

@@ -89,23 +89,25 @@ fn verify_frozen_scope<C: FnMut() -> bool>(
 
 impl<'lock> FactoryHost<'lock> {
     /// Execute one live Stage S1 batch using the sealed `memfd` borrowed from
-    /// a verified signed Frozen v3 closure under an active epoch-fenced writer.
+    /// a verified signed Frozen v3 closure under an active epoch-fenced writer,
+    /// sampling `clock_ms` both pre-qualification and right before WAL confirmation.
     // dark: #9410
     #[allow(dead_code)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Live fenced commit binds Frozen authority, session originals, intent wires, CAS scope, worker bounds, live lease clock, and control budget explicitly."
+    )]
     pub(crate) fn commit_with_signed_frozen<C: FnMut() -> bool>(
         &mut self,
         handoff: FrozenStageS1Authority<'_>,
+        clock_ms: &mut dyn FnMut() -> u64,
         authority: &[oasis7_world_state::session_delegation::SessionAuthorityOriginal<'_>],
         wires: &[&[u8]],
         assets: &oasis7_cas::verified_retention::VerifiedAssetScope,
         bounds: FrozenWorkerBounds<'_>,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<ReservedValue<Vec<IntentReceipt>>, Failure> {
-        if !matches!(self.fence, WalFence::Fenced(_, _)) {
-            return Err(Failure::Admission(HostAdmissionError::Unauthorized(
-                "signed Frozen Stage S1 commit requires an epoch-fenced writer",
-            )));
-        }
+        let pre_fence = self.advance_fenced_clock(clock_ms())?;
         verify_frozen_scope(
             self.owner.checkpoint_binding().scope,
             &self.runtime,
@@ -113,24 +115,31 @@ impl<'lock> FactoryHost<'lock> {
             ctx,
         )?;
         // Qualify the live writer permit and epoch fence BEFORE unsealing or
-        // dispatching the native worker so stale credentials fail pre-dispatch.
-        let p = self
-            .owner
-            .qualify_intent_parent(reborrow_fence(&self.fence), ctx)?;
+        // dispatching the native worker so stale/expired credentials fail pre-dispatch.
+        let p = self.owner.qualify_intent_parent(pre_fence, ctx)?;
         let tip = p.append.tip();
         if tip
             .fence_epoch()
-            .is_none_or(|epoch| epoch < tip.committed_epoch())
+            .is_none_or(|epoch| epoch == 0 || epoch < tip.committed_epoch())
             || tip.tick() != self.runtime.roots().height
         {
             return Err(Failure::Admission(HostAdmissionError::Unauthorized(
                 "stale or unfenced Stage S1 writer credential",
             )));
         }
-        let fence = reborrow_fence(&self.fence);
+        let (sequencer, mut observed_post_ms) = match self.fence {
+            WalFence::Fenced(seq, t) => (seq, t),
+            WalFence::Local(_) => unreachable!("checked by advance_fenced_clock"),
+        };
+        observed_post_ms = observed_post_ms.max(clock_ms());
+        let dispatch_fence = WalFence::Fenced(sequencer, observed_post_ms);
         let runtime = &mut self.runtime;
         let pages = &mut self.pages;
-        with_native_input(
+        let mut commit_clock = || {
+            observed_post_ms = observed_post_ms.max(clock_ms());
+            observed_post_ms
+        };
+        let result = crate::execution_bridge::formal_package::native_worker_handoff::with_native_input_for_commit(
             handoff.snapshot,
             handoff.frozen,
             handoff.authority,
@@ -150,13 +159,14 @@ impl<'lock> FactoryHost<'lock> {
                     cancelled: bounds.cancelled,
                 };
                 runtime
-                    .prepare_stage_s1_batch(
+                    .prepare_fenced_stage_s1_batch(
                         FactoryParent {
                             append: p.append,
                             table: p.watermarks,
                             binding: p.binding,
-                            fence,
+                            fence: dispatch_fence,
                         },
+                        &mut commit_clock,
                         FactoryInput {
                             authority,
                             wires,
@@ -169,13 +179,19 @@ impl<'lock> FactoryHost<'lock> {
                     .map_err(|e| ScopedHandoffFailure(Failure::Batch(e)))
             },
         )
-        .map_err(|e| e.0)
+        .map_err(|e| e.0);
+        let _ = self.advance_fenced_clock(observed_post_ms);
+        result
     }
 
     /// Reconstruct a Stage S1 host from physical WAL frames while holding the
     /// scoped `NativeBoundSealedFd` from a verified signed Frozen v3 closure.
     // dark: #9410
     #[allow(dead_code)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Fenced WAL recovery binds directory, fence, Frozen authority, genesis World, page budgets, recovery work, worker bounds, and control budget explicitly."
+    )]
     pub(crate) fn recover_with_signed_frozen<C: FnMut() -> bool>(
         directory: &Path,
         fence: WalFence<'lock>,

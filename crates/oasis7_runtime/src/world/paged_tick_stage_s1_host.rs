@@ -50,6 +50,7 @@ enum Source<'a, 'wire, 'lock> {
     Live(
         QualifiedIntentAppend<'lock>,
         WalFence<'a>,
+        Option<&'a mut dyn FnMut() -> u64>,
         FactoryInput<'a, 'wire>,
     ),
     Physical(&'wire StageS1OriginalRecord, &'wire [u8]),
@@ -74,7 +75,13 @@ fn resolve_live_leader_epoch(
     fence: &WalFence<'_>,
 ) -> Option<u64> {
     match (fence, tip.fence_epoch()) {
-        (WalFence::Fenced(_, _), Some(fence_epoch)) if fence_epoch >= tip.committed_epoch() => {
+        (WalFence::Fenced(sequencer, now_ms), Some(fence_epoch))
+            if fence_epoch > 0
+                && fence_epoch >= tip.committed_epoch()
+                && sequencer.lease().world_id == tip.world()
+                && sequencer.lease().active_epoch == fence_epoch
+                && *now_ms <= sequencer.lease().lease_deadline_ms =>
+        {
             Some(fence_epoch)
         }
         (WalFence::Local(_), None) => Some(tip.committed_epoch().max(1)),
@@ -97,7 +104,34 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
         if input.wires.is_empty() {
             return Err(invalid().into());
         }
-        self.prepare_live_batch(parent, input, profile, storage, ctx, intent_receipt)
+        self.prepare_live_batch(parent, None, input, profile, storage, ctx, intent_receipt)
+    }
+
+    /// Execute one consensus-fenced Stage S1 batch while re-sampling `clock_ms`
+    /// right before physical WAL confirmation so lease expiration during worker
+    /// execution fails closed prior to durable commit.
+    // dark: #9410
+    pub fn prepare_fenced_stage_s1_batch<S: FactoryStorage, C: FnMut() -> bool>(
+        &mut self,
+        parent: FactoryParent<'_, '_>,
+        clock_ms: &mut dyn FnMut() -> u64,
+        input: FactoryInput<'_, '_>,
+        profile: FactoryProfile<'_>,
+        storage: &mut S,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<ReservedValue<Vec<IntentReceipt>>, Error> {
+        if input.wires.is_empty() || !matches!(parent.fence, WalFence::Fenced(_, _)) {
+            return Err(invalid().into());
+        }
+        self.prepare_live_batch(
+            parent,
+            Some(clock_ms),
+            input,
+            profile,
+            storage,
+            ctx,
+            intent_receipt,
+        )
     }
 
     /// Commit signed authority originals without advancing simulation time.
@@ -116,6 +150,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
         }
         self.prepare_live_batch(
             parent,
+            None,
             input,
             profile,
             storage,
@@ -128,10 +163,15 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
         )
     }
 
-    fn prepare_live_batch<S: FactoryStorage, C: FnMut() -> bool, T>(
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Internal live batch helper threads optional fenced lease clock callback alongside parent, input, profile, storage, budget, and receipt projection."
+    )]
+    fn prepare_live_batch<'a, S: FactoryStorage, C: FnMut() -> bool, T>(
         &mut self,
-        parent: FactoryParent<'_, '_>,
-        input: FactoryInput<'_, '_>,
+        parent: FactoryParent<'a, '_>,
+        clock_ms: Option<&'a mut dyn FnMut() -> u64>,
+        input: FactoryInput<'a, '_>,
         profile: FactoryProfile<'_>,
         storage: &mut S,
         ctx: &mut ControlPageContext<'_, C>,
@@ -159,7 +199,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                 world: tip.world(),
                 table,
                 binding,
-                source: Source::Live(append, fence, input),
+                source: Source::Live(append, fence, clock_ms, input),
             },
             profile,
             storage,
@@ -347,6 +387,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                     Source::Live(
                         append,
                         _,
+                        _,
                         FactoryInput {
                             authority,
                             wires,
@@ -450,15 +491,21 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                     Ok(ready.image.ledger())
                 })?
             }
-            Source::Live(append, fence, _) => cut.commit_factory_batch(
+            Source::Live(append, fence, clock, _) => cut.commit_factory_batch(
                 self,
                 (identity, limits),
                 seal,
                 ctx,
                 append,
                 |writer, frame, ledger, ctx| {
+                    let commit_fence = match (fence, clock) {
+                        (WalFence::Fenced(sequencer, pre_now), Some(clock_fn)) => {
+                            WalFence::Fenced(sequencer, clock_fn().max(pre_now))
+                        }
+                        (other, _) => other,
+                    };
                     let confirmed =
-                        writer.commit_prepared_confirmed(frame, ledger, fence, |v, b| {
+                        writer.commit_prepared_confirmed(frame, ledger, commit_fence, |v, b| {
                             ctx.charge_work(v, b).map_err(io::Error::other)
                         })?;
                     Ok((confirmed, ledger))
@@ -490,12 +537,17 @@ mod fenced_leader_epoch_tests {
     }
 
     #[test]
-    fn resolve_live_leader_epoch_rejects_cross_mode_mismatch_and_binds_exact_fence_epoch() {
+    fn resolve_live_leader_epoch_rejects_cross_mode_mismatch_expired_lease_and_binds_exact_epoch() {
         let dir = temp_dir("modes");
         let scope = WalScope::new("world-9410", "genesis-9410").unwrap();
         let wire = oasis7_proto::orthogonal_intent::world_wire_id("world-9410", "genesis-9410");
+        let foreign_wire =
+            oasis7_proto::orthogonal_intent::world_wire_id("other-9410", "genesis-9410");
         let local_lock = LocalFlockSequencer::acquire(&dir.join("local")).unwrap();
         let fenced_lock = EpochFencedSequencer::acquire(&dir.join("LEASE"), wire, 10, 100).unwrap();
+        let foreign_lock =
+            EpochFencedSequencer::acquire(&dir.join("FOREIGN_LEASE"), foreign_wire, 10, 100)
+                .unwrap();
 
         let local_wal = dir.join("local-wal");
         let mut local_writer = AnchoredWriter::create_genesis(
@@ -531,8 +583,17 @@ mod fenced_leader_epoch_tests {
             .unwrap();
         let expected_epoch = fenced_append.tip().fence_epoch().unwrap();
         assert_eq!(
-            resolve_live_leader_epoch(fenced_append.tip(), &WalFence::Fenced(&fenced_lock, 20)),
+            resolve_live_leader_epoch(fenced_append.tip(), &WalFence::Fenced(&fenced_lock, 100)),
             Some(expected_epoch)
+        );
+        // Expired lease timestamp (> lease_deadline_ms=100) or foreign lease world must fail closed.
+        assert_eq!(
+            resolve_live_leader_epoch(fenced_append.tip(), &WalFence::Fenced(&fenced_lock, 101)),
+            None
+        );
+        assert_eq!(
+            resolve_live_leader_epoch(fenced_append.tip(), &WalFence::Fenced(&foreign_lock, 20)),
+            None
         );
         // Never allow a fenced tip to fall back to local unfenced mode.
         assert_eq!(

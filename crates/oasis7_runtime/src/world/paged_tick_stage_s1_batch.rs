@@ -349,7 +349,7 @@ where
                     if original.metadata().consumed != &union {
                         return Err(PagedActionError::Invalid("Stage S1 replay consumed assets"));
                     }
-                    return Ok(None);
+                    Ok(None)
                 }
                 BatchSource::Live { parent, assets } => {
                     if !fresh {
