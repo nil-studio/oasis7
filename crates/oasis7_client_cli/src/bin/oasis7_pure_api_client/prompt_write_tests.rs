@@ -90,6 +90,7 @@ fn prompt_commands_use_negotiated_receipts_and_refuse_unmatched_or_stale_authori
         ("preview-applied", MISMATCH),
         ("preview-missing-scope", MISMATCH),
         ("preview-wrong-nonce", MISMATCH),
+        ("preview-missing-nonce", MISMATCH),
         ("preview-other-agent", MISMATCH),
         ("preview-other-epoch", MISMATCH),
         ("unsupported", Some("did not negotiate")),
@@ -239,8 +240,10 @@ fn prompt_commands_use_negotiated_receipts_and_refuse_unmatched_or_stale_authori
             }
             let mut response =
                 serde_json::to_value(ViewerResponse::PromptControlAck { ack }).unwrap();
-            response["request_auth_nonce"] =
-                json!(nonce ^ u64::from(mode.ends_with("wrong-nonce")));
+            if mode != "preview-missing-nonce" {
+                response["request_auth_nonce"] =
+                    json!(nonce ^ u64::from(mode.ends_with("wrong-nonce")));
+            }
             writeln!(writer, "{response}").unwrap();
         });
 

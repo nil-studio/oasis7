@@ -326,15 +326,20 @@ printf '%s\n' "$@" > "$COPY_ARGS_LOG"
                             server.stderr.close()
 
     def test_pure_api_preview_probes_the_registered_agent_without_guessing_a_version(self):
-        source = (ROOT / "scripts/oasis7-pure-api-parity-smoke.sh").read_text()
-        start = source.index("check_prompt_preview() {")
+        script = ROOT / "scripts/oasis7-pure-api-parity-smoke.sh"
+        flag = "--check-prompt-preview"
+        for flags in ([flag], [flag, "-1"], [flag, str(2**64)], [flag, "0", flag, "1"]):
+            result = subprocess.run(["bash", script, *flags, "--help"], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2, result.stderr)
+        source = script.read_text()
+        start = source.index("verify_prompt_profile() {")
         probe = source[start:source.index('\nfi\n', start) + 4]
         fixture = """
 set -eu
 out_dir=$1
 registration_path=$out_dir/registration.json
 client_bin=fake_client
-probe_prompt_preview=$2
+preview_version=$2
 target_agent_id=bound
 probe_live_addr=127.0.0.1:5023
 client_timeout_ms=1000
@@ -351,22 +356,27 @@ fake_client() {
             path = Path(directory)
             args = path / "args"
 
-            def run(before, after, enabled="1"):
+            def run(before, after, expected="3"):
                 args.unlink(missing_ok=True)
                 for name, version in (("registration", before), ("after", after)):
-                    profile = {"bound": {"version": version}, "other": {"version": 8}}
+                    profile = (version if isinstance(version, (dict, list)) else
+                               {"bound": {"agent_id": "bound", "version": version}, "other": {"version": 8}})
                     snapshot = {"model": {"agent_prompt_profiles": profile}}
                     (path / (name + ".json")).write_text(json.dumps({"latest_snapshot": snapshot}))
-                return subprocess.run(["bash", "-c", fixture + probe, "_", directory, enabled],
+                return subprocess.run(["bash", "-c", fixture + probe, "_", directory, expected],
                                       capture_output=True, text=True, timeout=10)
 
-            self.assertEqual(run(3, 3, "0").returncode, 0)
+            self.assertEqual(run(3, 3, "").returncode, 0)
             self.assertFalse(args.exists())
-            for missing in (None, False, -1, "0"):
+            for missing in (None, False, -1, "0", 4, [], {"bound": {"agent_id": "wrong", "version": 3}}):
                 self.assertNotEqual(run(missing, missing).returncode, 0)
                 self.assertFalse(args.exists())
+            self.assertEqual(run({}, {}, "0").returncode, 0)
+            self.assertIn("prompt-preview", args.read_text())
+            self.assertIn("profile changed", run({}, 0, "0").stderr)
+            self.assertIn("profile changed", run(3, {}).stderr)
             for version in (0, 3):
-                result = run(version, version)
+                result = run(version, version, str(version))
                 self.assertEqual(result.returncode, 0, result.stderr)
                 argv = args.read_text().splitlines()
                 self.assertIn("prompt-preview", argv)
