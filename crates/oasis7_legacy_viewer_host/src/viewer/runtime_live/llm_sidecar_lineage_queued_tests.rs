@@ -1,5 +1,12 @@
 use super::*;
 
+fn assert_str_err<T>(result: Result<T, String>, expected: &str) {
+    let Err(err) = result else {
+        panic!("expected Err containing {expected:?}");
+    };
+    assert!(err.contains(expected), "expected {expected:?} in {err:?}");
+}
+
 #[test]
 fn hosted_outcome_sync_checkpoint_failure_retries_original_before_exposing_decision() {
     let agent = "agent-sync-outcome";
@@ -43,9 +50,9 @@ fn hosted_outcome_sync_checkpoint_failure_retries_original_before_exposing_decis
     let original =
         serde_json::to_value(owner.provider_completed_decisions.front().unwrap()).unwrap();
     for _ in 0..2 {
-        assert!(
-            owner.poll_hosted_provider_decision(&world).is_err(),
-            "an empty subsequent poll must not expose the unconfirmed original"
+        assert_str_err(
+            owner.poll_hosted_provider_decision(&world),
+            "provider lineage checkpoint commit failed",
         );
         assert!(owner.hosted_outcome_checkpoint_pending);
         assert_eq!(
@@ -183,9 +190,9 @@ fn assert_queued_provider_decision_survives_restore(decision: AgentDecision) {
         std::fs::write(&path, serde_json::to_vec(&missing).unwrap()).unwrap();
         let mut invalid = RuntimeLlmSidecar::new(ViewerLiveDecisionMode::Llm);
         invalid.configure_provider_lineage_store(path.clone());
-        assert!(
-            invalid.restore_provider_lineage(&recovery_world).is_err(),
-            "queued Wait without original cognition must fail closed"
+        assert_str_err(
+            invalid.restore_provider_lineage(&recovery_world),
+            "restored Wait cognition missing",
         );
         std::fs::write(&path, original).expect("restore authentic Wait checkpoint");
     }
@@ -493,7 +500,10 @@ fn assert_hosted_raw_completion_escrow(fail_checkpoint: bool, known_failure: boo
             !owner.publication_ticket_confirmed(ticket),
             "actual write without matching ACK is insufficient"
         );
-        assert!(owner.confirm_lineage_publication(ticket + 1).is_err());
+        assert_str_err(
+            owner.confirm_lineage_publication(ticket + 1),
+            "lineage publication completion ticket changed",
+        );
         owner.confirm_lineage_publication(ticket).unwrap();
         assert!(owner.publication_ticket_confirmed(ticket));
         let mut changed = feedback.clone();
@@ -547,10 +557,9 @@ fn assert_hosted_raw_completion_escrow(fail_checkpoint: bool, known_failure: boo
         let saved = root.join("published-feedback.json");
         std::fs::rename(&path, &saved).unwrap();
         std::fs::create_dir(&path).unwrap();
-        assert!(
-            owner
-                .fail_provider_turn_with_feedback_after_publication("raw-failed")
-                .is_err()
+        assert_str_err(
+            owner.fail_provider_turn_with_feedback_after_publication("raw-failed"),
+            "provider lineage checkpoint commit failed",
         );
         assert_eq!(
             owner
@@ -615,9 +624,13 @@ fn assert_raw_schema_compatibility(raw: &serde_json::Value) {
             old_accepts(&downgrade),
             "frozen old serde silently ignores raw"
         );
-        assert!(
-            decode(&downgrade).is_err(),
-            "new reader fences raw downgrade"
+        assert_str_err(
+            decode(&downgrade),
+            if version == 2 {
+                "legacy provider lineage schema cannot carry raw actor escrow"
+            } else {
+                "unsupported provider lineage checkpoint schema 1"
+            },
         );
         let mut legacy = downgrade;
         legacy
@@ -641,27 +654,39 @@ fn assert_raw_schema_compatibility(raw: &serde_json::Value) {
     ] {
         let mut value = raw.clone();
         value["provider_raw_outcomes"] = malformed;
-        assert!(decode(&value).is_err());
+        assert_str_err(
+            decode(&value),
+            "raw provider lineage schema requires bounded nonempty escrow",
+        );
     }
     let mut missing = raw.clone();
     missing
         .as_object_mut()
         .unwrap()
         .remove("provider_raw_outcomes");
-    assert!(decode(&missing).is_err());
+    assert_str_err(
+        decode(&missing),
+        "raw provider lineage schema requires bounded nonempty escrow",
+    );
     let mut duplicate = raw.clone();
     let original = duplicate["provider_raw_outcomes"][0].clone();
     duplicate["provider_raw_outcomes"]
         .as_array_mut()
         .unwrap()
         .push(original);
-    assert!(decode(&duplicate).is_err());
+    assert_str_err(
+        decode(&duplicate),
+        "duplicate raw outcome original identity",
+    );
     let mut ownerless = raw.clone();
     ownerless["provider_active_turns"] = serde_json::json!({});
-    assert!(decode(&ownerless).is_err());
+    assert_str_err(decode(&ownerless), "raw outcome active owner missing");
     let mut unknown = raw.clone();
     unknown["schema_version"] = serde_json::json!(4);
-    assert!(decode(&unknown).is_err());
+    assert_str_err(
+        decode(&unknown),
+        "unsupported provider lineage checkpoint schema 4",
+    );
 }
 
 pub(super) fn wait_raw_fixture(
@@ -716,14 +741,16 @@ fn wait_raw_escrow_retirement_preserves_other_originals_and_rolls_back_exactly()
         if changed == 0 {
             assert!(result.unwrap().is_empty());
         } else {
-            assert!(result.is_err());
+            assert_str_err(
+                result,
+                "raw outcome original context identities differ; runner originals retained",
+            );
         }
         assert_eq!(owner.provider_raw_outcomes, original);
     }
-    assert!(
-        owner
-            .retire_wait_raw_outcomes(request, other.cognition_lease.as_ref())
-            .is_err()
+    assert_str_err(
+        owner.retire_wait_raw_outcomes(request, other.cognition_lease.as_ref()),
+        "Wait raw escrow original lease/context differs",
     );
     assert_eq!(owner.provider_raw_outcomes, original);
     let retired = owner
@@ -760,7 +787,10 @@ fn terminal_raw_escrow_retirement_requires_exact_identity_and_preserves_other_ag
     owner.provider_raw_outcomes = vec![wait_raw_fixture(1, &other), wait_raw_fixture(2, &terminal)];
     let original = owner.provider_raw_outcomes.clone();
     let request = &terminal.request.request_context;
-    assert!(owner.retire_terminal_raw_outcomes(request).is_err());
+    assert_str_err(
+        owner.retire_terminal_raw_outcomes(request),
+        "raw escrow retirement requires the exact terminal identity",
+    );
     owner.provider_terminal_states.insert(
         request.agent_subject.clone(),
         lineage_persistence::ProviderTerminalState {
@@ -789,17 +819,31 @@ fn terminal_raw_escrow_retirement_requires_exact_identity_and_preserves_other_ag
         let result = owner.retire_terminal_raw_outcomes(&wrong);
         if changed == 0 {
             assert!(result.unwrap().is_empty());
+        } else if changed <= 4 {
+            assert_str_err(
+                result,
+                "raw escrow retirement requires the exact terminal identity",
+            );
         } else {
-            assert!(result.is_err());
+            assert_str_err(
+                result,
+                "raw outcome original context identities differ; runner originals retained",
+            );
         }
         assert_eq!(owner.provider_raw_outcomes, original);
     }
     owner.provider_raw_outcomes[1].prepared_request_context = None;
-    assert!(owner.retire_terminal_raw_outcomes(request).is_err());
+    assert_str_err(
+        owner.retire_terminal_raw_outcomes(request),
+        "terminal raw escrow original context missing",
+    );
     assert_eq!(owner.provider_raw_outcomes.len(), 2);
     owner.provider_raw_outcomes = original.clone();
     owner.provider_raw_outcomes.push(original[1].clone());
-    assert!(owner.retire_terminal_raw_outcomes(request).is_err());
+    assert_str_err(
+        owner.retire_terminal_raw_outcomes(request),
+        "duplicate terminal raw escrow original identity",
+    );
     assert_eq!(owner.provider_raw_outcomes.len(), 3);
     owner.provider_raw_outcomes = original.clone();
     owner.retire_terminal_raw_outcomes(request).unwrap();
@@ -832,10 +876,9 @@ pub(super) fn assert_committed_raw_release(
     // A file cannot be a directory: fail the actual checkpoint write without
     // replacing the last valid recovery checkpoint.
     sidecar.configure_provider_lineage_store(path.join("blocked.json"));
-    assert!(
-        sidecar
-            .finalize_provider_action_with_feedback_checked(action_id, feedback.clone())
-            .is_err()
+    assert_str_err(
+        sidecar.finalize_provider_action_with_feedback_checked(action_id, feedback.clone()),
+        "lineage",
     );
     assert_eq!(sidecar.provider_raw_outcomes, raw);
     assert_eq!(
@@ -865,10 +908,9 @@ pub(super) fn assert_committed_raw_release(
     sidecar.bind_provider_cognition_lease(&agent, lease.clone());
     let economy = world.cognition_economy().unwrap();
     sidecar.configure_provider_lineage_store(path.join("blocked.json"));
-    assert!(
-        sidecar
-            .settle_committed_provider_cognition_leases(world)
-            .is_err()
+    assert_str_err(
+        sidecar.settle_committed_provider_cognition_leases(world),
+        "lineage",
     );
     assert_eq!(sidecar.provider_raw_outcomes, raw);
     assert_eq!(
@@ -942,10 +984,9 @@ fn service_wait_disposition_checkpoint_failure_restores_raw_owner_and_original_l
         .provider_continuation_recovery_pending
         .insert(agent.into(), "original-proposal".into());
     let original_raw = owner.provider_raw_outcomes.clone();
-    assert!(
-        owner
-            .checkpoint_compensated_service_wait(request, "original-proposal", Some(lease))
-            .is_err()
+    assert_str_err(
+        owner.checkpoint_compensated_service_wait(request, "original-proposal", Some(lease)),
+        "provider lineage checkpoint commit failed",
     );
     assert_eq!(owner.provider_raw_outcomes, original_raw);
     assert_eq!(owner.provider_active_turns.get(agent), Some(&wait.request));
