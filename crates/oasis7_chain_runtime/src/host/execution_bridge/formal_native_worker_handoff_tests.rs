@@ -343,6 +343,7 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
         FactoryHost, FactoryPages, Failure,
         frozen_handoff::{FrozenStageS1Authority, FrozenWorkerBounds},
     };
+    use oasis7_agent_api::world_action::MaterialLedgerId;
     use oasis7_cas::{LocalCasStore, verified_retention::VerifiedAssetScope};
     use oasis7_distfs::incremental_page_store::{
         IncrementalPageStore, PageCompression, PageIoBudget,
@@ -362,30 +363,58 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
             sequencer::{EpochFencedSequencer, LocalFlockSequencer},
         },
     };
-    use oasis7_runtime_host::gameplay_actions::ACTION_BUILD_SMELTER_MK1;
+    use oasis7_runtime_host::{
+        bootstrap::{
+            FORMAL_RELEASE_DEFAULT_BOOTSTRAP_AGENT_ID as BUILDER,
+            bootstrap_formal_release_runtime_world,
+        },
+        gameplay_actions::{ACTION_BUILD_ASSEMBLER_MK1, ACTION_BUILD_SMELTER_MK1},
+    };
     use oasis7_wasm_executor::bounded_worker::WorkerLimitsV1;
     use oasis7_world_state::{
         control_page_cbor::StageS1OriginalLimits, session_delegation::SessionAuthorityOriginal,
     };
     use std::sync::{Arc, atomic::AtomicBool};
 
+    const PLAYER: &str = "player-9410";
     let native = crate::native_environment_capture::capture(|_, _| Ok(())).unwrap();
-    let (mut raw_world, anchor) = initial(&native);
-    let frozen = freeze(&raw_world, &anchor, Some(&native));
+    let (frozen_world, anchor) = initial(&native);
+    let frozen = freeze(&frozen_world, &anchor, Some(&native));
     let token = VerifiedFrozenSnapshot::new(&frozen, anchor.authority(), anchor.head()).unwrap();
     let image_limit = native.components[0].byte_len;
 
     let formal_world = &anchor.authority().definition().world;
     let master = ed25519_dalek::SigningKey::from_bytes(&[72; 32]);
     let session = ed25519_dalek::SigningKey::from_bytes(&[90; 32]);
+    let (mut raw_world, _) = bootstrap_formal_release_runtime_world().unwrap();
+    {
+        let mut state = raw_world.snapshot().state;
+        state.industry_progress.starter_industrial_milestone =
+            Some(oasis7_runtime::StarterIndustrialMilestoneV1 {
+                settlement_summary: None,
+                committed_recipe_origin: None,
+                profile_id: oasis7_runtime::STARTER_INDUSTRIAL_PROFILE_ID.into(),
+                profile_revision: oasis7_runtime::STARTER_INDUSTRIAL_PROFILE_REVISION,
+                factory_id: oasis7_runtime::STARTER_SMELTER_FACTORY_ID.into(),
+                recipe_id: oasis7_runtime::STARTER_SMELTER_RECIPE_ID.into(),
+                output_ledger: MaterialLedgerId::site("site-smelter"),
+                settlement_job_id: 1,
+                settled_at: 0,
+            });
+        raw_world = oasis7_runtime_host::world::new_with_state(state)
+            .with_release_security_policy(raw_world.release_security_policy().clone());
+    }
     raw_world.submit_action(Action::ClaimStarterOc {
-        agent_id: "builder-9410".into(),
-        player_id: "player-9410".into(),
+        agent_id: BUILDER.into(),
+        player_id: PLAYER.into(),
         public_key: Some(hex::encode(master.verifying_key().to_bytes())),
     });
     raw_world.step().unwrap();
     raw_world
-        .install_capability_agent_identity("builder-9410", "player-9410", 1)
+        .install_capability_agent_identity(BUILDER, PLAYER, 1)
+        .unwrap();
+    raw_world
+        .bind_cognition_runtime(&formal_world.world_id, "main", 0, None, "pending", 0)
         .unwrap();
     let derived_snapshot = raw_world.snapshot_with_chain_resource_context(
         ChainResourceDerivationContext {
@@ -414,7 +443,7 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
         issued_at_tick: 0,
         expires_at_tick: 100,
         allowed_scope_mask: SCOPE_GAMEPLAY,
-        max_quota_spend: 10_000,
+        max_quota_spend: 1_000_000,
         master_signature: [0; 64],
     };
     cert.sign(&master).unwrap();
@@ -426,9 +455,9 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
         max_tick_expiry: 0,
         action: GameplayActionRequest {
             action_id: ACTION_BUILD_SMELTER_MK1.into(),
-            target_agent_id: "builder-9410".into(),
+            target_agent_id: BUILDER.into(),
             actor_agent_id: None,
-            player_id: "player-9410".into(),
+            player_id: PLAYER.into(),
             public_key: None,
             auth: None,
         },
@@ -634,7 +663,8 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
     // 3. Positive: fenced live commit succeeds with scoped NativeBoundSealedFd, AND a
     // cancellation signal turning true only AFTER durable WAL fsync does not drop receipts.
     {
-        let post_commit_cancel = std::cell::Cell::new(false);
+        let armed = std::cell::Cell::new(false);
+        let armed_polls = std::cell::Cell::new(0u32);
         let mut late_values = ValueIoBudget {
             nodes_remaining: 200_000,
             read_bytes_remaining: 512 << 20,
@@ -651,7 +681,16 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
                 max_key_bytes: 4096,
             },
             1_000_000,
-            || post_commit_cancel.get(),
+            || {
+                if !armed.get() {
+                    return false;
+                }
+                let n = armed_polls.get() + 1;
+                armed_polls.set(n);
+                // commit_prepared_confirmed performs one pre-IO charge_work (3 ctx.check() polls)
+                // before writing and fsyncing the WAL; any 4th poll post-confirmation would cancel.
+                n > 3
+            },
         )
         .unwrap();
         let mut clock_calls = 0u32;
@@ -660,10 +699,10 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
                 handoff(),
                 &mut || {
                     clock_calls += 1;
-                    // On the 3rd clock sample (inside commit_prepared_confirmed right before fsync),
-                    // flip cancellation true so any post-confirmation ctx.check() would fail if present.
+                    // On the 3rd clock sample (right before commit_prepared_confirmed), arm the
+                    // post-charge cancellation detector so any post-fsync ctx.check() would fail.
                     if clock_calls >= 3 {
-                        post_commit_cancel.set(true);
+                        armed.set(true);
                     }
                     30 + u64::from(clock_calls)
                 },
@@ -675,6 +714,7 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
             )
             .unwrap();
         assert_eq!(receipts.len(), 1);
+        assert_eq!(armed_polls.get(), 3);
         assert!(!late_ctx.is_poisoned());
     }
     assert_eq!(host.runtime.roots().height, 1);
@@ -714,6 +754,7 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
     let mut fresh2 = prelude.clone();
     fresh2.client_seq = 3;
     fresh2.max_tick_expiry = 50;
+    fresh2.action.action_id = ACTION_BUILD_ASSEMBLER_MK1.into();
     // Overlapping ref_a across two fresh intents in the same batch deduplicates cleanly.
     fresh2.blob_refs.push(ref_a).unwrap();
     fresh2.sign(&session).unwrap();
