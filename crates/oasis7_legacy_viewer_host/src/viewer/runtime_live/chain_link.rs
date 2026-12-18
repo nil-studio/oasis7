@@ -5,7 +5,9 @@ pub(super) use super::world_service_link::PreparedWorldServiceSubmission;
 use super::*;
 use crate::runtime::WorldEvent as RuntimeWorldEvent;
 use crate::world_service::verified_view::VerifiedWorldView;
+use oasis7_agent_api::world_resource::{ChainResourceDelta, ChainResourceManifest};
 use oasis7_client_api::world_service::{EventCursor, ProjectionVersion};
+use oasis7_game_client::remote_world_service::ReadAuthorityId;
 
 pub(super) struct PreparedChainLinkedRuntimeUpdate {
     pub(super) committed_height: u64,
@@ -21,7 +23,68 @@ pub(super) struct ChainLinkedRuntimeDispatch {
     pub(super) responses: Vec<ViewerResponse>,
 }
 
+/// Local materialization of one verified projection. Its journal and resource
+/// counters are not service facts and need not agree with the service cursor.
+#[derive(Clone)]
+pub(super) struct LocalRecoveryMetadata {
+    pub(super) journal_len: usize,
+    journal_commitment: String,
+    last_event_id: u64,
+    event_id_era: u64,
+    next_action_id: u64,
+    action_id_era: u64,
+    pub(super) manifest: ChainResourceManifest,
+    pub(super) delta: Option<ChainResourceDelta>,
+}
+
+impl LocalRecoveryMetadata {
+    pub(super) fn capture(snapshot: &RuntimeSnapshot) -> Self {
+        Self {
+            journal_len: snapshot.journal_len,
+            journal_commitment: snapshot.journal_commitment.clone(),
+            last_event_id: snapshot.last_event_id,
+            event_id_era: snapshot.event_id_era,
+            next_action_id: snapshot.next_action_id,
+            action_id_era: snapshot.action_id_era,
+            manifest: snapshot.chain_resource_manifest.clone(),
+            delta: snapshot.latest_chain_resource_delta.clone(),
+        }
+    }
+
+    pub(super) fn next_event_id(&self) -> u64 {
+        self.last_event_id.saturating_add(1).max(1)
+    }
+
+    pub(super) fn next_action_id(&self) -> u64 {
+        self.next_action_id.max(1)
+    }
+
+    pub(super) fn matches_runtime(&self, snapshot: &RuntimeSnapshot) -> bool {
+        self.journal_len == snapshot.journal_len
+            && self.journal_commitment == snapshot.journal_commitment
+            && self.last_event_id == snapshot.last_event_id
+            && self.event_id_era == snapshot.event_id_era
+            && self.next_action_id == snapshot.next_action_id
+            && self.action_id_era == snapshot.action_id_era
+            && self.manifest == snapshot.chain_resource_manifest
+            && self.delta == snapshot.latest_chain_resource_delta
+    }
+
+    pub(super) fn matches_wire(&self, snapshot: &WorldSnapshot) -> bool {
+        self.journal_len == snapshot.journal_len
+            && self.next_event_id() == snapshot.next_event_id
+            && self.next_action_id() == snapshot.next_action_id
+            && self.manifest == snapshot.chain_resource_manifest
+            && match &self.delta {
+                Some(delta) => delta == &snapshot.latest_chain_resource_delta,
+                None => snapshot.latest_chain_resource_delta == ChainResourceDelta::default(),
+            }
+    }
+}
+
 pub(super) struct PublishedRecoveryProjection {
+    reader: Option<ReadAuthorityId>,
+    pub(super) local: Box<LocalRecoveryMetadata>,
     version: ProjectionVersion,
     continuation: EventCursor,
     logical_tick: u64,
@@ -32,7 +95,10 @@ pub(super) struct PublishedRecoveryProjection {
 
 impl PublishedRecoveryProjection {
     pub(super) fn matches(&self, view: &VerifiedWorldView) -> bool {
-        &self.version == view.version()
+        self.reader
+            .as_ref()
+            .is_some_and(|reader| view.belongs_to(reader))
+            && &self.version == view.version()
             && &self.continuation == view.continuation()
             && self.logical_tick == view.logical_tick()
     }
@@ -41,8 +107,20 @@ impl PublishedRecoveryProjection {
 impl ViewerRuntimeLiveServer {
     /// Install the cursor identity only when publishing the corresponding
     /// Runtime projection. Provider readbacks update the working cache alone.
-    pub(super) fn install_published_recovery_view(&mut self, view: VerifiedWorldView) {
+    pub(super) fn install_published_recovery_view(
+        &mut self,
+        view: VerifiedWorldView,
+        snapshot: &RuntimeSnapshot,
+    ) {
+        let reader = self
+            .config
+            .world_service
+            .as_ref()
+            .and_then(|config| config.read_authority().ok())
+            .filter(|reader| view.belongs_to(reader));
         self.published_recovery_projection = Some(PublishedRecoveryProjection {
+            reader,
+            local: Box::new(LocalRecoveryMetadata::capture(snapshot)),
             version: view.version().clone(),
             continuation: view.continuation().clone(),
             logical_tick: view.logical_tick(),
@@ -167,10 +245,15 @@ impl ViewerRuntimeLiveServer {
             });
         }
 
+        // Capture the recovery fields from the exact snapshot hashed for
+        // this batch. A later provider read may replace the working view.
+        let installed = prepared.world.snapshot();
+        let state_root = compute_runtime_snapshot_hash(&installed)?;
         let runtime_events = prepared.service_events;
         self.world = prepared.world;
         self.last_chain_committed_height = prepared.committed_height;
-        self.install_published_recovery_view(prepared.verified_view);
+        self.install_published_recovery_view(prepared.verified_view, &installed);
+        drop(installed);
         // Observing a committed world is not a player-attributable action.
         self.update_gameplay_feedback_from_runtime_events(&runtime_events);
 
@@ -195,7 +278,8 @@ impl ViewerRuntimeLiveServer {
                 self.world.current_cognition_runtime_binding().ok(),
             );
         }
-        let pending_batch = self.register_authoritative_batch(mapped_events.as_slice())?;
+        let pending_batch =
+            self.register_authoritative_batch_with_root(mapped_events.as_slice(), state_root)?;
         if let Some(published) = &mut self.published_recovery_projection {
             published.installed_snapshot_hash = Some(pending_batch.state_root.clone());
         }

@@ -702,7 +702,7 @@ pub(super) mod tests {
             },
             view: projection,
         };
-        server.install_published_recovery_view(authenticated_fixture_view(
+        let view = authenticated_fixture_view(
             response,
             &request,
             &config,
@@ -711,8 +711,9 @@ pub(super) mod tests {
             } else {
                 ReadEvidencePolicy::Ordinary
             },
-        ));
+        );
         server.config.world_service = Some(config);
+        server.install_published_recovery_view(view, &server.world.snapshot());
         server.last_chain_committed_height = position;
         server
     }
