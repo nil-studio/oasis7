@@ -123,6 +123,7 @@ mod agent_default_modules;
 mod agent_intent_v2;
 #[cfg(feature = "test_tier_full")]
 mod alliance_war_publication_transaction_regressions;
+mod apply_domain_event_guards;
 mod basic;
 mod batch_duration_and_durability;
 mod body;
