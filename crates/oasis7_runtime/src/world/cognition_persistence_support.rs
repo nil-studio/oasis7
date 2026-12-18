@@ -131,14 +131,15 @@ fn task_fenced_base_binding_compatible(
     current: &RuntimeCognitionBaseBindingV1,
     lease_valid_until_tick: u64,
 ) -> bool {
-    let finality_regressed =
-        captured.finality_status == "finalized" && current.finality_status != "finalized";
-    captured.world_id == current.world_id
+    captured.validate().is_ok()
+        && !matches!(current.finality_status.as_str(), "reorged" | "suspended")
+        && captured.world_id == current.world_id
         && captured.branch_id == current.branch_id
+        && captured.finality_epoch == current.finality_epoch
+        && captured.finality_block_hash == current.finality_block_hash
+        && captured.finality_status == current.finality_status
         && captured.reorg_epoch == current.reorg_epoch
         && captured.runtime_manifest_hash == current.runtime_manifest_hash
-        && captured.finality_epoch <= current.finality_epoch
-        && !finality_regressed
         && captured.base_tick <= current.base_tick
         && current.base_tick <= lease_valid_until_tick
         && (captured.base_tick < current.base_tick

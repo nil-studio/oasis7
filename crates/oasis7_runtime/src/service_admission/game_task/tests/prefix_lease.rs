@@ -373,6 +373,11 @@ fn task_fenced_cognition_commit_fails_closed_on_authority_drift_and_future_tick(
     for case in [
         "reorg_epoch",
         "branch_id",
+        "finality_epoch",
+        "finality_block_hash",
+        "finality_status_suspended",
+        "finality_status_reorged",
+        "finality_status_verified",
         "runtime_manifest_hash",
         "future_tick",
         "same_tick_world_hash",
@@ -386,6 +391,20 @@ fn task_fenced_cognition_commit_fails_closed_on_authority_drift_and_future_tick(
         match case {
             "reorg_epoch" => base.reorg_epoch += 1,
             "branch_id" => base.branch_id = "forked-branch".into(),
+            "finality_epoch" => base.finality_epoch += 1,
+            "finality_block_hash" => {
+                base.finality_block_hash = Some(format!("blake3:{}", "44".repeat(32)));
+            }
+            "finality_status_suspended" => base.finality_status = "suspended".into(),
+            "finality_status_reorged" => base.finality_status = "reorged".into(),
+            "finality_status_verified" => {
+                if base.finality_status == "verified" {
+                    base.finality_status = "pending".into();
+                } else {
+                    base.finality_status = "verified".into();
+                    base.finality_block_hash = Some(format!("blake3:{}", "44".repeat(32)));
+                }
+            }
             "runtime_manifest_hash" => {
                 base.runtime_manifest_hash = format!("blake3:{}", "55".repeat(32));
             }
