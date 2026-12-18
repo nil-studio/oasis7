@@ -793,15 +793,16 @@ pub(super) fn schedule_hot(
     let effective_produce = if world.state.has_spatial_beacon_registry()
         && plan.produce.iter().any(|s| {
             s.amount > 0
-                && (matches!(
-                    s.kind.as_str(),
-                    "iron_ore"
-                        | "copper_ore"
-                        | "silicate_ore"
-                        | "carbon_fuel"
-                        | "water_ice_fuel"
-                        | "resin_precursor"
-                ) || recipe_id.contains("miner.extract_"))
+                && ([
+                    "iron_ore",
+                    "copper_ore",
+                    "silicate_ore",
+                    "carbon_fuel",
+                    "water_ice_fuel",
+                    "resin_precursor",
+                ]
+                .contains(&s.kind.as_str())
+                    || recipe_id.contains("miner.extract_"))
         }) {
         world.evaluate_site_mining_recipe_output(factory.site_id, recipe_id, &plan.produce)
     } else {

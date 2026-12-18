@@ -695,15 +695,15 @@ impl WorldState {
         kind: &str,
         nominal: i64,
     ) -> i64 {
-        let ore = matches!(
-            kind,
-            "iron_ore"
-                | "copper_ore"
-                | "silicate_ore"
-                | "carbon_fuel"
-                | "water_ice_fuel"
-                | "resin_precursor"
-        );
+        let ore = [
+            "iron_ore",
+            "copper_ore",
+            "silicate_ore",
+            "carbon_fuel",
+            "water_ice_fuel",
+            "resin_precursor",
+        ]
+        .contains(&kind);
         if nominal <= 0
             || !self.has_spatial_beacon_registry()
             || (!ore && !recipe_id.contains("miner.extract_"))
@@ -754,19 +754,21 @@ impl WorldState {
             c.electricity_credited,
             now,
         );
-        let Ok(after) = oasis7_agent_api::world_resource::checked_resource_add_v1(
+        match oasis7_agent_api::world_resource::checked_resource_add_v1(
             ResourceKind::Electricity,
             c.electricity_before,
             att,
-        ) else {
-            return Out::StalledElectricityOverflow {
+        ) {
+            Ok(after) => {
+                (c.electricity_credited, c.electricity_after) = (att, after);
+                Out::Credited(c)
+            }
+            Err(_) => Out::StalledElectricityOverflow {
                 owner_agent_id: c.owner_agent_id,
                 electricity_before: c.electricity_before,
                 attempted_credit: att,
-            };
-        };
-        (c.electricity_credited, c.electricity_after) = (att, after);
-        Out::Credited(c)
+            },
+        }
     }
 }
 

@@ -293,7 +293,7 @@ fn paid_tick_matches_hot_for_site_beacon_fifo_expiry_and_governed_conflict_war()
         serde_json::from_str(s).unwrap()
     }
     let mut w = World::new();
-    for id in ["maker", "taker", "def"] {
+    for id in ["maker", "taker", "def", "roam"] {
         w.submit_action(Action::RegisterAgent {
             agent_id: id.into(),
             pos: GeoPos::new(0, 0, 0),
@@ -337,6 +337,20 @@ fn paid_tick_matches_hot_for_site_beacon_fifo_expiry_and_governed_conflict_war()
         );
     });
     w.step_with_modules(&mut NoModule).unwrap();
+    w.set_agent_resource_balance("roam", ResourceKind::Electricity, 200)
+        .unwrap();
+    w.set_ledger_material_balance(MaterialLedgerId::agent("roam"), "hardware_part", 50)
+        .unwrap();
+    w.register_spatial_crisis_v2(j(&format!(r#"{{"crisis_id":"c-mv","kind":"storm","severity":2,"anchor":{{"anchor_kind":"chunk","target":{{"x":3,"y":0,"z":0}}}},"forecast_tick":0,"min_lead_ticks":0,"active_from_tick":0,"active_until_tick":99,"modifier":{{"route_loss_multiplier_bps":20000,"route_loss_surcharge_bps_per_km":150,"power_attenuation_bps":0,"ambient_wear_multiplier_bps":10000}},"status":"active"}}"#))).unwrap();
+    w.submit_action(Action::MoveAgent {
+        agent_id: "roam".into(),
+        to: GeoPos::new(
+            3 * oasis7_agent_api::world_geometry::CHUNK_SIZE_X_CM + 500,
+            0,
+            0,
+        ),
+    });
+    w.submit_action(j(r#"{"type":"TransferMaterial","data":{"requester_agent_id":"roam","from_ledger":{"agent":"roam"},"to_ledger":{"agent":"def"},"kind":"hardware_part","amount":50,"distance_km":10,"route_ids":[],"auto_reroute":false}}"#));
     for (actor, req) in [("taker", "rf1"), ("def", "rf-stale")] {
         let cmd: SiteBeaconCommandV1 = j(&format!(
             r#"{{"type":"fulfill_site_beacon","request_id":"{req}","site_id":"site-depot","beacon_id":"b-fill","taker_material_ledger":{{"agent":"{actor}"}},"expected_revision":1,"fill_qty":4}}"#
@@ -353,6 +367,15 @@ fn paid_tick_matches_hot_for_site_beacon_fifo_expiry_and_governed_conflict_war()
                 hot.ledger_material_balance(&MaterialLedgerId::agent("taker"), "hardware_part")
             ),
             (1, 16, 4)
+        );
+        assert!(
+            hot.state
+                .pending_material_transits
+                .values()
+                .next()
+                .unwrap()
+                .in_transit_loss
+                > 1
         );
     });
 }
@@ -542,43 +565,4 @@ fn paid_tick_mining_admission_meters_registry_with_receipts_and_matches_hot() {
             },
         );
     }
-}
-
-#[test]
-fn paid_tick_move_agent_then_transfer_uses_staged_chunk_crisis_matching_hot() {
-    use oasis7_agent_api::{world_action::GeoPos, world_geometry::CHUNK_SIZE_X_CM};
-    fn j<T: serde::de::DeserializeOwned>(s: &str) -> T {
-        serde_json::from_str(s).unwrap()
-    }
-    let mut w = World::new();
-    for id in ["mover", "dst"] {
-        w.submit_action(Action::RegisterAgent {
-            agent_id: id.into(),
-            pos: GeoPos::new(0, 0, 0),
-        });
-    }
-    w.step_with_modules(&mut NoModule).unwrap();
-    for id in ["mover", "dst"] {
-        w.set_agent_resource_balance(id, ResourceKind::Electricity, 200)
-            .unwrap();
-        w.set_agent_resource_balance(id, ResourceKind::Data, 100)
-            .unwrap();
-    }
-    w.set_ledger_material_balance(MaterialLedgerId::agent("mover"), "hardware_part", 100)
-        .unwrap();
-    let now = w.state.time;
-    w.register_spatial_crisis_v2(j(&format!(
-        r#"{{"crisis_id":"c-mv","kind":"storm","severity":2,"anchor":{{"anchor_kind":"chunk","target":{{"x":3,"y":0,"z":0}}}},"forecast_tick":{},"min_lead_ticks":0,"active_from_tick":{now},"active_until_tick":{},"modifier":{{"route_loss_multiplier_bps":20000,"route_loss_surcharge_bps_per_km":150,"power_attenuation_bps":0,"ambient_wear_multiplier_bps":10000}},"status":"active"}}"#,
-        now,
-        now + 5
-    ))).unwrap();
-    w.submit_action(Action::MoveAgent {
-        agent_id: "mover".into(),
-        to: GeoPos::new(3 * CHUNK_SIZE_X_CM + 500, 0, 0),
-    });
-    w.submit_action(j(r#"{"type":"TransferMaterial","data":{"requester_agent_id":"mover","from_ledger":{"agent":"mover"},"to_ledger":{"agent":"dst"},"kind":"hardware_part","amount":100,"distance_km":10,"route_ids":[],"auto_reroute":false}}"#));
-    compare(w, |hot, _| {
-        let transit = hot.state.pending_material_transits.values().next().unwrap();
-        assert!(transit.in_transit_loss > 2);
-    });
 }

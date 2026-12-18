@@ -20,15 +20,15 @@ use std::{
 };
 
 pub(in super::super) fn is_mining_scalable(recipe_id: &str, kind: &str, nominal: i64) -> bool {
-    let ore = matches!(
-        kind,
-        "iron_ore"
-            | "copper_ore"
-            | "silicate_ore"
-            | "carbon_fuel"
-            | "water_ice_fuel"
-            | "resin_precursor"
-    );
+    let ore = [
+        "iron_ore",
+        "copper_ore",
+        "silicate_ore",
+        "carbon_fuel",
+        "water_ice_fuel",
+        "resin_precursor",
+    ]
+    .contains(&kind);
     nominal > 0 && (ore || recipe_id.contains("miner.extract_"))
 }
 
@@ -347,15 +347,15 @@ impl BudgetedSpatialPhysics {
             return Ok(nominal);
         };
         let ore = !recipe_id.contains("miner.extract_")
-            || matches!(
-                kind,
-                "iron_ore"
-                    | "copper_ore"
-                    | "silicate_ore"
-                    | "carbon_fuel"
-                    | "water_ice_fuel"
-                    | "resin_precursor"
-            );
+            || [
+                "iron_ore",
+                "copper_ore",
+                "silicate_ore",
+                "carbon_fuel",
+                "water_ice_fuel",
+                "resin_precursor",
+            ]
+            .contains(&kind);
         let y =
             ore_yield_bps_for_fragment_material(env.material, if ore { kind } else { recipe_id });
         Ok(((nominal as i128).saturating_mul(y as i128) / 10_000) as i64)
