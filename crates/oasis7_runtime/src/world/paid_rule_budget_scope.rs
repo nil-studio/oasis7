@@ -423,6 +423,11 @@ impl<'a, B: PaidControlBacking> PaidRuleBudgetScope<'a, B> {
 #[path = "paid_rule_terminal_budget.rs"]
 pub(in crate::world) mod terminal;
 
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime"
+))]
 // dark: #9173. Capability-gated runtime rule-plan budget adapter before F5 pre-FIFO wiring.
 #[allow(dead_code)]
 #[path = "paid_rule_runtime_adapter.rs"]
