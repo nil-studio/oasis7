@@ -520,3 +520,30 @@ fn quote_schedule_recipe_cli_signs_and_preserves_three_tier_liquidity_presets() 
     );
     assert_eq!(out["response"]["quote"]["durability_power_surcharge"], 12);
 }
+
+#[test]
+fn capability_action_cli_signs_and_projects_dual_clearance_parity() {
+    let k = fixed_private_key_hex(29);
+    for id in [
+        "commission_capability_module_rack",
+        "clear_byproduct_to_sink:factory.smelter.mk1:slag:4",
+        "build_factory_assembler_mk1_slag_backfill",
+    ] {
+        let cmd = format!(
+            "gameplay-action --action-id {id} --target-agent-id a0 --player-id p1 --private-key-hex {k}"
+        );
+        let args = cmd.split_whitespace().map(str::to_owned).collect();
+        assert!(
+            matches!(parse_cli(&mut ArgCursor { args, pos: 0 }).unwrap().command, Command::GameplayAction { action_id, .. } if action_id == id)
+        );
+        let req = build_signed_gameplay_action_request(id, "a0", None, "p1", &k, None).unwrap();
+        verify_gameplay_action_auth_proof(&req, req.auth.as_ref().unwrap()).unwrap();
+    }
+    let raw_gp = json!({"available_actions": [{"action_id": "commission_capability_logistics_drone", "label": "Mount"}, {"action_id": "clear_byproduct_to_sink", "label": "[BACKPRESSURE] Clear"}, {"action_id": "build_factory_assembler_mk1_slag_backfill", "label": "Backfill"}]});
+    let gp = oasis7_pure_api_client_support::enrich_player_gameplay_capability_summary(raw_gp);
+    assert_eq!(gp["capability_backpressure"]["is_backpressured"], true);
+    assert_eq!(
+        gp["capability_backpressure"]["clearance_paths"]["slag_subgrade_backfill"][0]["action_id"],
+        "build_factory_assembler_mk1_slag_backfill"
+    );
+}

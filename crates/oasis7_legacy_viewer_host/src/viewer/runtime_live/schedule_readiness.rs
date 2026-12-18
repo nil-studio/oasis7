@@ -1,6 +1,6 @@
 use super::{GameplayActionRequest, build_runtime_action_from_gameplay_request};
 use crate::runtime::{Action as RuntimeAction, IndustryStage, MaterialLedgerId, WorldState};
-use oasis7_agent_api::world_action::ResourceKind;
+use oasis7_agent_api::world_action::*;
 use oasis7_wasm_abi::MaterialStack;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -56,12 +56,13 @@ pub(super) fn schedule_recipe_disabled_reason(
             oasis7_agent_api::world_quote::factory_durability_exhausted_note(factory_id.as_str()),
         );
     }
+    let raw_slots = state.effective_factory_concurrent_job_slots(factory_id.as_str());
     let effective_slots = if factory.durability_ppm
         < oasis7_agent_api::world_quote::FACTORY_DURABILITY_CRITICAL_FLOOR_PPM
     {
-        factory.spec.recipe_slots.min(1)
+        raw_slots.min(1)
     } else {
-        factory.spec.recipe_slots
+        raw_slots
     };
     let active_jobs = state
         .pending_recipe_jobs
@@ -151,6 +152,11 @@ pub(super) fn schedule_recipe_disabled_reason(
             plan.power_required, available_owner_electricity
         ));
     }
+    if let Err(f) =
+        state.check_factory_output_container_capacity(&factory_id, &plan.produce, &plan.byproducts)
+    {
+        return Some(f.encode_rule_note());
+    }
     None
 }
 
@@ -158,6 +164,15 @@ pub(super) fn factory_build_disabled_reason(
     state: &WorldState,
     agent_id: &str,
     action_id: &str,
+) -> Option<String> {
+    factory_build_offset_disabled_reason(state, agent_id, action_id, 0)
+}
+
+pub(super) fn factory_build_offset_disabled_reason(
+    state: &WorldState,
+    agent_id: &str,
+    action_id: &str,
+    frame_offset: i64,
 ) -> Option<String> {
     let RuntimeAction::BuildFactory { site_id, spec, .. } =
         build_runtime_action_from_gameplay_request(&GameplayActionRequest {
@@ -255,7 +270,12 @@ pub(super) fn factory_build_disabled_reason(
         let amount = required.entry(stack.kind.clone()).or_insert(0_i64);
         *amount = amount.checked_add(stack.amount).unwrap_or(i64::MAX);
     }
-    for (kind, requested) in required {
+    for (kind, raw_req) in required {
+        let requested = if kind == "structural_frame" {
+            raw_req.saturating_sub(frame_offset.max(0))
+        } else {
+            raw_req
+        };
         let available = material_balance(builder_materials, kind.as_str());
         if available < requested {
             let hint = colocated_smelter_handoff_hint(
@@ -312,13 +332,23 @@ fn colocated_smelter_handoff_hint(
     if target_location != smelter_site.location_id {
         return None;
     }
-    let smelter_available =
-        ledger_material_balance(state, &MaterialLedgerId::site("site-smelter"), kind);
-    (smelter_available > 0).then(|| {
-        format!(
+    let smelter_l = MaterialLedgerId::site("site-smelter");
+    let smelter_available = ledger_material_balance(state, &smelter_l, kind);
+    let mut out = String::new();
+    if smelter_available > 0 {
+        out.push_str(&format!(
             "; co-located site:site-smelter holds {smelter_available} {kind} ready for zero-distance direct_colocated handoff (need +{deficit}, distance_km=0, 0 loss, 0 ETA, transit-slot exempt)"
-        )
-    })
+        ));
+    }
+    if kind == "structural_frame" && deficit <= MAX_STRUCTURAL_FRAME_SLAG_OFFSET {
+        let slag = ledger_material_balance(state, &smelter_l, "slag");
+        if slag >= deficit * SLAG_UNITS_PER_STRUCTURAL_FRAME_OFFSET {
+            out.push_str(&format!(
+                "; co-located site:site-smelter holds {slag} slag for 4:1 BackfillSlagSubgrade (-{deficit} structural_frame via {ACTION_BUILD_ASSEMBLER_MK1_WITH_SLAG_BACKFILL})"
+            ));
+        }
+    }
+    (!out.is_empty()).then_some(out)
 }
 
 fn material_balance(materials: &BTreeMap<String, i64>, kind: &str) -> i64 {
