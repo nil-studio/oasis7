@@ -12,17 +12,27 @@ pub(super) fn check<C: FnMut() -> bool>(
     let bytes = input.governance_receipt;
     core.governance_receipt_ref
         .check(bytes, limits.receipt_bytes, ctx)?;
-    // Recognize only the exact canonical CBOR of the existing certificate.
-    // Envelope versions with different payloads require a separate reader.
-    let cert: GovernanceFinalityCertificate =
-        super::core::decode_original(bytes, "governance certificate shape", ctx)?;
+    // The typed reader preflights the original and compares the canonical
+    // encoding on the same context. Keep its owner through the last check.
+    let owner = ctx.decode_governance_certificate(bytes).map_err(|error| {
+        use oasis7_world_state::control_page_cbor::ControlPageError;
+        match error {
+            ControlPageError::Invalid("Action original encoding") => {
+                Invalid("governance certificate shape")
+            }
+            ControlPageError::Invalid("noncanonical control bytes") => {
+                Invalid("noncanonical governance certificate")
+            }
+            other => StageError::Control(other),
+        }
+    })?;
+    let cert: &GovernanceFinalityCertificate = &owner;
     if cert.signatures.is_empty()
         || cert.signatures.keys().any(|v| !id(v))
         || (cert.threshold != 0 && cert.threshold != cert.effective_min_unique_signers())
     {
         return Err(Invalid("noncanonical governance certificate"));
     }
-    super::core::require_original(&cert, bytes, "noncanonical governance certificate", ctx)?;
     let world = input.before;
     let epoch = world.current_governance_epoch();
     // A bare decimal proposal ID cannot disambiguate reuse across eras.
@@ -73,7 +83,7 @@ pub(super) fn check<C: FnMut() -> bool>(
             proposal.id,
             approved,
             epoch,
-            &cert,
+            cert,
             snapshot,
             &mut work,
         );

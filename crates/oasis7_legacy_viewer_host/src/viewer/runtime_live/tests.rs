@@ -59,6 +59,7 @@ mod industrial_progression_grind;
 mod industrial_progression_preview;
 #[cfg(feature = "test_tier_full")]
 mod industrial_progression_readiness;
+mod mining_power_cutover;
 #[path = "tests/mock_http.rs"]
 mod mock_http;
 mod module_visual_runtime;

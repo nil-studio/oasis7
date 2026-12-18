@@ -32,6 +32,7 @@ export function PowerSurvivalQuoteCard(props) {
       <div class="summary-grid"><Metric label={tr(locale(), "预计补电", "Expected gain")} value={display(quote().power_gain_estimate)} /><Metric label={tr(locale(), "预计成本", "Estimated cost")} value={display(quote().price_or_time_cost)} /><Metric label={tr(locale(), "电力状态", "Power state")} value={`${powerState(quote().power_state_before, locale(), tr)} → ${powerState(quote().power_state_after_recovery, locale(), tr)}`} /><Metric label={tr(locale(), "可行动时长", "Action runway")} value={`${display(quote().survival_runway_ticks)} ${tr(locale(), "步", "ticks")}`} /><Metric label={tr(locale(), "下一步可负担性", "Next-action affordability")} value={affordability(quote().next_action_affordability_after_recovery, locale(), tr)} /></div>
       <div class="feedback-summary" data-testid="power-survival-shutdown-avoidance">{`${tr(locale(), "防停机原因", "Why this avoids shutdown")}: ${shutdownAvoidanceReason(quote(), locale(), tr)}`}</div>
       <div class="feedback-summary" data-testid="power-survival-recommendation">{`${tr(locale(), "建议", "Recommended")}: ${recommendation(quote().recommended_power_action, locale(), tr)}`}</div>
+      <div class="feedback-summary" data-testid="power-survival-domain-separation">{tr(locale(), "能源域边界：可行动时长对应机体待机电池（防停机域），与工厂建设/排产消耗的 owner Electricity 及 M1 储能模块严格隔离、互不冲抵。", "Energy domain boundary: Action runway tracks the Agent idle battery for survival only and stays strictly separate from factory-owner Electricity and M1 module storage.")}</div>
     </div>
   </section>;
 }

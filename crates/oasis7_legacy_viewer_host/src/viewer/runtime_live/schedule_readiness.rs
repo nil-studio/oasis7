@@ -156,6 +156,9 @@ pub(super) fn factory_build_disabled_reason(
     else {
         return None;
     };
+    if let Some(blocker) = state.progression_factory_build_blocker(spec.factory_id.as_str()) {
+        return Some(blocker);
+    }
     if state.retired_factory_ids.contains(spec.factory_id.as_str()) {
         return Some(format!(
             "factory {} identity is retired; choose a new factory identity instead of rebuilding",
