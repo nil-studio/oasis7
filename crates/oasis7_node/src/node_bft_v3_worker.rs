@@ -684,3 +684,200 @@ fn retired_unreserved_vote(
 ) -> bool {
     (intent.height != height || intent.round != round) && reserved != Some(intent)
 }
+
+#[allow(dead_code)] // dark: #8337
+#[derive(Debug)]
+pub(crate) enum PaidWorkerCommitError {
+    Binding(String),
+    Actions(oasis7_consensus::private_actions_budget_v3::DecodeError),
+}
+
+/// Dark #8337. Decode committed private candidate actions under `MemoryBudget`,
+/// verifying binding against the committed header and dropping `raw_actions`
+/// before returning `PaidPrivateActions`.
+#[allow(dead_code)] // dark: #8337
+pub(crate) fn decode_paid_committed_actions(
+    bound: &oasis7_formal_protocol::bft::BoundFormalBftHeaderV3,
+    candidate: &crate::NodeBftPrivateCandidateV3,
+    raw_actions: oasis7_proto::memory_budget::ReservedValue<Vec<u8>>,
+    memory: &oasis7_proto::memory_budget::MemoryBudget,
+    work: &mut usize,
+    cancel: &mut dyn FnMut() -> bool,
+) -> Result<oasis7_consensus::private_actions_budget_v3::PaidPrivateActions, PaidWorkerCommitError>
+{
+    if raw_actions.as_slice() != candidate.actions_cbor.as_slice() {
+        return Err(PaidWorkerCommitError::Binding(
+            "budgeted committed actions differ from candidate wire bytes".into(),
+        ));
+    }
+    if candidate.public_value.header != *bound.header()
+        || candidate.public_value.execution_commitment != *bound.commitment()
+    {
+        return Err(PaidWorkerCommitError::Binding(
+            "committed candidate public value differs from verified header".into(),
+        ));
+    }
+    let paid = oasis7_consensus::private_actions_budget_v3::PaidPrivateActions::decode_bound(
+        bound,
+        &raw_actions,
+        memory,
+        work,
+        cancel,
+    )
+    .map_err(PaidWorkerCommitError::Actions)?;
+    drop(raw_actions);
+    Ok(paid)
+}
+
+#[cfg(test)]
+mod paid_worker_commit_tests {
+    use super::*;
+
+    #[test]
+    fn paid_worker_commit_decode_drops_raw_wire_and_recovers_on_errors() {
+        use oasis7_bft_protocol::{
+            v2::BftScopeV2,
+            v3::{BFT_PROTOCOL_VERSION_V3, BftBlockHeaderV3, actions_cbor_digest_v3},
+        };
+        use oasis7_consensus::{
+            node_consensus_action::{NodeConsensusAction, compute_consensus_action_root},
+            private_actions_budget_v3::DecodeError,
+            tendermint_v3::FormalBftExecutionCommitmentV1,
+        };
+        use oasis7_formal_protocol::bft::BoundFormalBftHeaderV3;
+        use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
+
+        let h = |n: u8| format!("{n:02x}").repeat(32);
+        let payload = serde_cbor::to_vec(&serde_json::json!({ "kind": "ping" })).unwrap();
+        let actions = vec![NodeConsensusAction::from_payload(1, "player-1", payload).unwrap()];
+        let actions_cbor = serde_cbor::to_vec(&actions).unwrap();
+        let commitment = FormalBftExecutionCommitmentV1 {
+            domain: "oasis7.formal.bft.execution.v1".into(),
+            schema_version: 1,
+            profile: "bft".into(),
+            profile_version: 1,
+            activation_digest: h(1),
+            scope: BftScopeV2 {
+                world_id: "worker-paid".into(),
+                chain_id: "chain".into(),
+                genesis_hash: h(2),
+            },
+            height: 4,
+            parent_commit_ref: h(3),
+            parent_tick: 3,
+            parent_semantic_state_root: h(4),
+            authority_epoch: 1,
+            active_validator_set_hash: h(5),
+            schedule_policy_hash: h(6),
+            manifest_hash: h(7),
+            post_manifest_hash: h(7),
+            action_root: compute_consensus_action_root(&actions).unwrap(),
+            event_root: h(8),
+            execution_state_root: h(9),
+            state_root: h(10),
+            projection_root: h(11),
+            result_root: h(12),
+            transition: None,
+            transition_ref: None,
+        };
+        let header = BftBlockHeaderV3 {
+            protocol_version: BFT_PROTOCOL_VERSION_V3,
+            execution_commitment_hash: commitment.digest().unwrap(),
+            actions_cbor_digest: actions_cbor_digest_v3(&actions_cbor).unwrap(),
+        };
+        let bound = BoundFormalBftHeaderV3::bind(header.clone(), commitment.clone()).unwrap();
+        let candidate = crate::NodeBftPrivateCandidateV3 {
+            public_value: BftHeaderValueV3 {
+                header,
+                execution_commitment: commitment,
+            },
+            actions_cbor: actions_cbor.clone(),
+        };
+        let memory = MemoryBudget::new(16 << 20, 0).unwrap();
+        let reserve_raw = |pool: &MemoryBudget, bytes: Vec<u8>| {
+            pool.reserve(bytes.capacity(), MemoryClass::Ordinary)
+                .unwrap()
+                .retain(bytes)
+        };
+        let decode_limit = 4 * actions_cbor.len();
+
+        // Mismatched raw bytes rejected before decode and refunded cleanly.
+        let mut wrong = actions_cbor.clone();
+        wrong[0] ^= 1;
+        assert!(matches!(
+            decode_paid_committed_actions(
+                &bound,
+                &candidate,
+                reserve_raw(&memory, wrong),
+                &memory,
+                &mut { decode_limit },
+                &mut || false,
+            ),
+            Err(PaidWorkerCommitError::Binding(_))
+        ));
+        assert_eq!(memory.used(), 0);
+
+        // Candidate public_value mismatch rejected before decode and refunded.
+        let mut wrong_candidate = candidate.clone();
+        wrong_candidate.public_value.header.actions_cbor_digest = h(99);
+        assert!(matches!(
+            decode_paid_committed_actions(
+                &bound,
+                &wrong_candidate,
+                reserve_raw(&memory, actions_cbor.clone()),
+                &memory,
+                &mut { decode_limit },
+                &mut || false,
+            ),
+            Err(PaidWorkerCommitError::Binding(_))
+        ));
+        assert_eq!(memory.used(), 0);
+
+        // Foreign pool rejected without leaking either pool.
+        let foreign = MemoryBudget::new(16 << 20, 0).unwrap();
+        assert!(matches!(
+            decode_paid_committed_actions(
+                &bound,
+                &candidate,
+                reserve_raw(&foreign, actions_cbor.clone()),
+                &memory,
+                &mut { decode_limit },
+                &mut || false,
+            ),
+            Err(PaidWorkerCommitError::Actions(DecodeError::WrongOwner))
+        ));
+        assert_eq!(foreign.used(), 0);
+        assert_eq!(memory.used(), 0);
+
+        // Cancellation refunds cleanly.
+        assert!(matches!(
+            decode_paid_committed_actions(
+                &bound,
+                &candidate,
+                reserve_raw(&memory, actions_cbor.clone()),
+                &memory,
+                &mut { decode_limit },
+                &mut || true,
+            ),
+            Err(PaidWorkerCommitError::Actions(DecodeError::Cancelled))
+        ));
+        assert_eq!(memory.used(), 0);
+
+        // Success: drops raw bytes while retaining PaidPrivateActions under memory.
+        let raw = reserve_raw(&memory, actions_cbor);
+        let paid = decode_paid_committed_actions(
+            &bound,
+            &candidate,
+            raw,
+            &memory,
+            &mut { decode_limit },
+            &mut || false,
+        )
+        .unwrap();
+        assert!(paid.uses_budget(&memory));
+        assert_eq!(paid.actions(), actions.as_slice());
+        assert_eq!(memory.used(), paid.reserved_bytes());
+        drop(paid);
+        assert_eq!(memory.used(), 0);
+    }
+}
