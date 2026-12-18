@@ -61,6 +61,8 @@ timeout_ms = 30000
 2. 确认承载旧 worker 的实例已退出，再启动替换实例并核对其身份。进程状态和路由清单需要覆盖全部实例与流量入口，单会话空列表无法证明没有其他会话或实例在运行。
 3. 在当前部署确认 `/v1/agent-client/capabilities` 明确报告 `management_only`，或明确报告 `enabled=false`、`authenticated=false`、`reason=deployment_unavailable` 且未公布执行策略。在可用管理实例验证合法账号仍能查看连接。Stop 和 Forget 使用已有合法条目或受控夹具核验，避免为验证重新开启旧执行。缺字段、未识别状态、探测失败，以及仍没有权威结果的旧原件，分别记录为未核实。所有旧实例、流量入口及未决原件核验完成后，再放行新执行流量。
 
+配置测试邮箱和 OTP 读取命令后，可运行 `scripts/hosted-account-staging-smoke.sh --check-model-management`，在两轮真实登录及 Launcher 重启后检查管理能力、创建拒绝、列表一致性和登出后原会话失效。该检查只连接它启动的回环 Launcher，不需要模型 Key。部署仍须逐实例核对旧进程和未决原件。
+
 ## 旧版本的限制和恢复参考
 
 以下旧版本说明只用于核对退役前的运行、预算与原件。当前 Launcher 不执行其中涉及托管 Key、新连接、模型请求、设备或续期的操作。

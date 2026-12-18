@@ -486,16 +486,21 @@ fn retired_config_keys_fail_closed() {
 #[cfg(unix)]
 #[test]
 fn configured_receiver_starts_with_real_identity_and_no_executor() {
+    const CHILD: &str = "OASIS7_TEST_HOSTED_MODEL_MANAGEMENT_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        assert_configured_receiver_starts();
+        return;
+    }
     let path =
         std::env::temp_dir().join(format!("hosted-management-{}.toml", uuid::Uuid::new_v4()));
     std::fs::write(&path, toml::to_string(&management_config()).unwrap()).unwrap();
     let output = std::process::Command::new(std::env::current_exe().unwrap())
         .env_clear()
+        .env(CHILD, "1")
         .env("OASIS7_AGENT_CLIENT_CONFIG", &path)
         .args([
-            "--ignored",
             "--exact",
-            "hosted_model_client::tests::configured_receiver_child",
+            "hosted_model_client::tests::configured_receiver_starts_with_real_identity_and_no_executor",
         ])
         .output();
     std::fs::remove_file(path).unwrap();
@@ -506,9 +511,7 @@ fn configured_receiver_starts_with_real_identity_and_no_executor() {
 }
 
 #[cfg(unix)]
-#[test]
-#[ignore = "executed in isolation by configured_receiver_starts_with_real_identity_and_no_executor"]
-fn configured_receiver_child() {
+fn assert_configured_receiver_starts() {
     let fixture = IdentityService::model_executor_test_fixture();
     let identity = Arc::new(Mutex::new(Some(fixture.service)));
     let host = HostedModelClient::from_env(&identity).unwrap().unwrap();
