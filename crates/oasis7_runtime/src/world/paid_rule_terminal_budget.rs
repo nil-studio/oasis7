@@ -70,7 +70,7 @@ impl<B: PaidControlBacking> PaidRuleBudgetScope<'_, B> {
     }
 }
 
-impl<B: PaidControlBacking> TerminalBudget<'_, '_, '_, B> {
+impl<'s, B: PaidControlBacking> TerminalBudget<'_, 's, '_, B> {
     fn check(&self) -> Result<(), PaidRuleBudgetError> {
         if self.first.is_some() {
             return Err(PortError::Refused.into());
@@ -81,12 +81,8 @@ impl<B: PaidControlBacking> TerminalBudget<'_, '_, '_, B> {
         Ok(())
     }
 
-    pub(in crate::world) fn stop_flag(&self) -> &AtomicBool {
+    pub(in crate::world) fn stop_flag(&self) -> &'s AtomicBool {
         self.stop
-    }
-
-    pub(in crate::world) fn take_latched_error(&mut self) -> Option<PaidRuleBudgetError> {
-        self.first.take()
     }
 
     fn latch(&mut self, error: PaidRuleBudgetError) -> PortError {

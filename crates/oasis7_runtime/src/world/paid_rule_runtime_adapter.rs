@@ -3,12 +3,14 @@
 //! Bridges one continuing Tick `ControlPageContext` across:
 //! 1. Simultaneous physical `ControlBudgetFloor` (`RestrictedControlWork` + held
 //!    `OrdinaryReservation`) and logical `LaterBounds` (`fifo + due + commit_preparation`)
-//!    reservations before any WASM rule-plan node executes.
+//!    reservations before any WASM rule-plan node executes, prepaying the adapter's
+//!    own tail-settlement bookkeeping so 100% of `floor` survives for the tail phases.
 //! 2. Capability-gated `PaidSerialRuleRunner` implementing `SerialNodeRunner` over
-//!    `TerminalBudget` + `ReservedValue<FrozenRows>`, preparing each request on the
-//!    continuing control backing, enforcing cumulative per-instance `max_call_rate`
-//!    across groups/batches, and capturing ordered `VerifiedUsageFrameV1` + `LogicalUsage`
-//!    call receipts and typed failure audits.
+//!    `TerminalBudget` + `ReservedValue<FrozenRows>`, charging both host work and
+//!    overlapping scratch + retained `Ordinary` memory reservations for request
+//!    preparation, enforcing cumulative per-instance `max_call_rate` with irrevocable
+//!    poison latching on any failure, and capturing ordered `VerifiedUsageFrameV1` +
+//!    `LogicalUsage` call receipts and typed failure audits.
 //! 3. Post-rule tail execution on the same continuing `ControlPageContext` with intact
 //!    handoff of `OrdinaryReservation` (no drop-and-reacquire gap on shared pools).
 
@@ -23,8 +25,7 @@ use oasis7_wasm_abi::{
     CanonicalCborWorkV1,
 };
 use oasis7_wasm_executor::{
-    bounded_worker::{MeteredWorkerFailureV1, WorkerExecutableV1},
-    worker_usage_frame::VerifiedUsageFrameV1,
+    bounded_worker::MeteredWorkerFailureV1, worker_usage_frame::VerifiedUsageFrameV1,
 };
 use oasis7_wasm_orchestrator::{
     BatchRange, CancellationPort, FrozenRows, LogicalBudgetArithmetic, LogicalUsage, PortError,
@@ -137,13 +138,24 @@ struct InstanceRateEntry {
     _fee: MemoryReservation,
 }
 
+struct CapturedFailureAudit {
+    kind: PaidRuleFailureKind,
+    delivery_audit: Option<VerifiedUsageFrameV1>,
+    failure_audit: Option<ReservedValue<MeteredWorkerFailureV1>>,
+}
+
 struct PrepareStreamBacking<'a, 'b, B> {
     scope: RefCell<&'a mut PaidRuleBudgetScope<'b, B>>,
     stop: &'a AtomicBool,
+    worker_stop: &'a AtomicBool,
     first: RefCell<Option<PaidRuleBudgetError>>,
 }
 
 impl<B: PaidControlBacking> PrepareStreamBacking<'_, '_, B> {
+    fn is_stopped(&self) -> bool {
+        self.stop.load(Ordering::Acquire) || self.worker_stop.load(Ordering::Acquire)
+    }
+
     fn record<T>(&self, res: Result<T, PaidRuleBudgetError>) -> Option<T> {
         match res {
             Ok(val) => Some(val),
@@ -159,6 +171,10 @@ impl<B: PaidControlBacking> CanonicalCborAllocator for PrepareStreamBacking<'_, 
     type Charge = MemoryReservation;
 
     fn reserve(&self, bytes: usize) -> Result<Self::Charge, CanonicalCborStreamError> {
+        if self.is_stopped() {
+            self.record::<()>(Err(PortError::Cancelled.into()));
+            return Err(CanonicalCborStreamError::Cancelled);
+        }
         let reserved = self
             .scope
             .borrow_mut()
@@ -170,6 +186,10 @@ impl<B: PaidControlBacking> CanonicalCborAllocator for PrepareStreamBacking<'_, 
     }
 
     fn charge_work(&self, visits: u64, bytes: u64) -> Result<(), CanonicalCborStreamError> {
+        if self.is_stopped() {
+            self.record::<()>(Err(PortError::Cancelled.into()));
+            return Err(CanonicalCborStreamError::Cancelled);
+        }
         let charged = self
             .scope
             .borrow_mut()
@@ -181,13 +201,40 @@ impl<B: PaidControlBacking> CanonicalCborAllocator for PrepareStreamBacking<'_, 
     }
 }
 
+struct PrepareCancel<'a, 'c, 'b, B> {
+    backing: &'a PrepareStreamBacking<'a, 'b, B>,
+    inner: &'c mut dyn CancellationPort,
+}
+
+impl<B: PaidControlBacking> CancellationPort for PrepareCancel<'_, '_, '_, B> {
+    fn check(&mut self) -> Result<(), PortError> {
+        if self.backing.is_stopped() {
+            self.backing.record::<()>(Err(PortError::Cancelled.into()));
+            return Err(PortError::Cancelled);
+        }
+        if self.backing.charge_work(1, 0).is_err() {
+            return Err(PortError::Refused);
+        }
+        self.inner.check()
+    }
+}
+
+fn try_alloc_string(src: &str) -> Result<String, PortError> {
+    let mut out = String::new();
+    out.try_reserve_exact(src.len())
+        .map_err(|_| PortError::Limit)?;
+    out.push_str(src);
+    Ok(out)
+}
+
 /// Capability-gated serial rule-plan runner over an authenticated kernel-sealed worker.
 pub(in crate::world) struct PaidSerialRuleRunner<'a> {
     worker: &'a RawCommandWorker<'a>,
     cbor_work: CanonicalCborWorkV1,
     instance_rates: Vec<InstanceRateEntry>,
     receipts: Vec<ReservedValue<RecordedRuleCallReceipt>>,
-    last_error: Option<PaidRuleAdapterError>,
+    last_audit: Option<CapturedFailureAudit>,
+    poisoned: bool,
 }
 
 impl<'a> PaidSerialRuleRunner<'a> {
@@ -197,35 +244,97 @@ impl<'a> PaidSerialRuleRunner<'a> {
         worker: &'a RawCommandWorker<'a>,
         cbor_work: CanonicalCborWorkV1,
     ) -> Result<Self, PaidRuleAdapterError> {
-        match &worker.executable {
-            WorkerExecutableV1::SealedFd(_) | WorkerExecutableV1::NativeBoundSealedFd { .. } => {
-                Ok(Self {
-                    worker,
-                    cbor_work,
-                    instance_rates: Vec::new(),
-                    receipts: Vec::new(),
-                    last_error: None,
-                })
-            }
-            WorkerExecutableV1::FixturePath(_) => Err(PaidRuleAdapterError::new(
+        use crate::world::paged_actions::rule_call_budget::Source;
+
+        Source::from_authenticated_worker(worker).map_err(|err| {
+            PaidRuleAdapterError::new(
                 PaidRuleFailureKind::SandboxUnavailable,
-                PaidRuleBudgetError::Logical(PortError::Refused),
+                PaidRuleBudgetError::Logical(err),
                 None,
                 None,
-            )),
-        }
+            )
+        })?;
+        Ok(Self {
+            worker,
+            cbor_work,
+            instance_rates: Vec::new(),
+            receipts: Vec::new(),
+            last_audit: None,
+            poisoned: false,
+        })
+    }
+
+    pub(in crate::world) fn is_poisoned(&self) -> bool {
+        self.poisoned
+    }
+
+    /// Irrevocably poison this runner, releasing all retained rate/receipt memory
+    /// reservations and preventing any further `run_node` execution or partial
+    /// receipt extraction.
+    pub(in crate::world) fn poison(&mut self) {
+        self.poisoned = true;
+        self.instance_rates.clear();
+        self.receipts.clear();
     }
 
     pub(in crate::world) fn receipts(&self) -> &[ReservedValue<RecordedRuleCallReceipt>] {
-        &self.receipts
+        if self.poisoned { &[] } else { &self.receipts }
     }
 
     pub(in crate::world) fn into_receipts(self) -> Vec<ReservedValue<RecordedRuleCallReceipt>> {
-        self.receipts
+        if self.poisoned {
+            Vec::new()
+        } else {
+            self.receipts
+        }
     }
 
-    pub(in crate::world) fn take_last_error(&mut self) -> Option<PaidRuleAdapterError> {
-        self.last_error.take()
+    /// Combine a terminal-budget error with any sidecar failure audit captured
+    /// during the failed node call, poisoning the runner so partial receipts and
+    /// cumulative call-rate counters can never be reused or misread.
+    pub(in crate::world) fn promote_budget_error(
+        &mut self,
+        budget: PaidRuleBudgetError,
+    ) -> PaidRuleAdapterError {
+        self.poison();
+        if let Some(audit) = self.last_audit.take() {
+            PaidRuleAdapterError::new(
+                audit.kind,
+                budget,
+                audit.delivery_audit,
+                audit.failure_audit,
+            )
+        } else {
+            PaidRuleAdapterError::from(budget)
+        }
+    }
+
+    /// Execute a multi-group or single-group terminal staging pass on `scope`,
+    /// automatically poisoning the runner and promoting sidecar worker audits on
+    /// any node, terminal, or cancellation failure.
+    pub(in crate::world) fn stage_with_scope<B: PaidControlBacking, T>(
+        &mut self,
+        scope: &mut PaidRuleBudgetScope<'_, B>,
+        stop: &AtomicBool,
+        run: impl FnOnce(&mut Self, &mut TerminalBudget<'_, '_, '_, B>) -> Result<T, PortError>,
+    ) -> Result<T, PaidRuleAdapterError> {
+        let mut out = None;
+        let res = scope.with_terminal_budget(stop, |term_budget| {
+            let val = run(self, term_budget)?;
+            out = Some(val);
+            Ok(())
+        });
+        match res {
+            Ok(()) => out.ok_or_else(|| {
+                self.poison();
+                PaidRuleAdapterError::from(PaidRuleBudgetError::Logical(PortError::Refused))
+            }),
+            Err(budget_err) => Err(self.promote_budget_error(budget_err)),
+        }
+    }
+
+    fn is_cancelled(&self, stop: &AtomicBool) -> bool {
+        stop.load(Ordering::Acquire) || self.worker.cancelled.load(Ordering::Acquire)
     }
 
     fn admit_instance_call<B: PaidControlBacking>(
@@ -235,18 +344,26 @@ impl<'a> PaidSerialRuleRunner<'a> {
         instance_id: &str,
         max_call_rate: u32,
     ) -> Result<(), PaidRuleBudgetError> {
+        if self.poisoned {
+            return Err(PortError::Refused.into());
+        }
+        if self.is_cancelled(stop) {
+            return Err(PortError::Cancelled.into());
+        }
         scope.charge_replay_work(
             stop,
             (self.instance_rates.len() as u64).saturating_add(1),
             instance_id.len() as u64,
         )?;
+        if self.is_cancelled(stop) {
+            return Err(PortError::Cancelled.into());
+        }
         if max_call_rate == 0 {
-            self.last_error = Some(PaidRuleAdapterError::new(
-                PaidRuleFailureKind::CallRateExceeded,
-                PaidRuleBudgetError::Logical(PortError::Limit),
-                None,
-                None,
-            ));
+            self.last_audit = Some(CapturedFailureAudit {
+                kind: PaidRuleFailureKind::CallRateExceeded,
+                delivery_audit: None,
+                failure_audit: None,
+            });
             return Err(PortError::Limit.into());
         }
         if let Some(entry) = self
@@ -255,27 +372,24 @@ impl<'a> PaidSerialRuleRunner<'a> {
             .find(|entry| entry.instance_id == instance_id)
         {
             if entry.calls >= max_call_rate {
-                self.last_error = Some(PaidRuleAdapterError::new(
-                    PaidRuleFailureKind::CallRateExceeded,
-                    PaidRuleBudgetError::Logical(PortError::Limit),
-                    None,
-                    None,
-                ));
+                self.last_audit = Some(CapturedFailureAudit {
+                    kind: PaidRuleFailureKind::CallRateExceeded,
+                    delivery_audit: None,
+                    failure_audit: None,
+                });
                 return Err(PortError::Limit.into());
             }
             entry.calls += 1;
             return Ok(());
         }
-        let fee_bytes = size_of::<InstanceRateEntry>().saturating_add(instance_id.len());
+        let fee_bytes = size_of::<InstanceRateEntry>()
+            .checked_add(instance_id.len())
+            .ok_or(PortError::Limit)?;
         let fee = scope.reserve_host_ordinary(stop, fee_bytes)?;
         self.instance_rates
             .try_reserve(1)
             .map_err(|_| PortError::Limit)?;
-        let mut owned_id = String::new();
-        owned_id
-            .try_reserve_exact(instance_id.len())
-            .map_err(|_| PortError::Limit)?;
-        owned_id.push_str(instance_id);
+        let owned_id = try_alloc_string(instance_id)?;
         self.instance_rates.push(InstanceRateEntry {
             instance_id: owned_id,
             calls: 1,
@@ -292,7 +406,69 @@ impl<'a> PaidSerialRuleRunner<'a> {
         batch: BatchRange,
         inputs: &[&[u64]],
         cancellation: &mut dyn CancellationPort,
-    ) -> Result<PreparedSerialCall<'s>, PaidRuleBudgetError> {
+    ) -> Result<(PreparedSerialCall<'s>, MemoryReservation), PaidRuleBudgetError> {
+        if self.is_cancelled(stop) {
+            return Err(PortError::Cancelled.into());
+        }
+        if inputs.len() != site.node.inputs.len() {
+            return Err(PortError::InvalidData.into());
+        }
+        if batch.rows == 0 {
+            return Err(PortError::InvalidData.into());
+        }
+        if batch.rows > site.effective.rows {
+            return Err(PortError::Limit.into());
+        }
+        let count = usize::try_from(batch.rows).map_err(|_| PortError::Limit)?;
+        let eff_input =
+            usize::try_from(site.effective.input_bytes).map_err(|_| PortError::Limit)?;
+
+        // Pay host work and reserve both transient preparation scratch (`rows`,
+        // `RuleBatchInputV1` CBOR growth, `InputWriter` growth overlap, and
+        // `ModuleCallInput` strings) AND the retained `PreparedSerialCall`
+        // buffer held live across `dispatch_prepared`.
+        let rows_vec_bytes = count
+            .checked_mul(size_of::<Vec<u64>>())
+            .ok_or(PortError::Limit)?;
+        let cells = count.checked_mul(inputs.len()).ok_or(PortError::Limit)?;
+        let cells_bytes = cells
+            .checked_mul(size_of::<u64>())
+            .ok_or(PortError::Limit)?;
+        let strings_bytes = site
+            .group_id
+            .len()
+            .checked_add(site.node.node_id.len())
+            .and_then(|n| n.checked_add(site.node.module_id.len()))
+            .and_then(|n| n.checked_add(site.node.system_id.len()))
+            .and_then(|n| n.checked_add(site.node.system_id.len()))
+            .and_then(|n| n.checked_add(site.node.interface_version.len()))
+            .and_then(|n| n.checked_add(site.node.module_version.len()))
+            .and_then(|n| n.checked_add(2048))
+            .ok_or(PortError::Limit)?;
+        let input_growth = eff_input.checked_mul(2).ok_or(PortError::Limit)?;
+        let scratch_bytes = rows_vec_bytes
+            .checked_add(cells_bytes)
+            .and_then(|n| n.checked_add(input_growth))
+            .and_then(|n| n.checked_add(input_growth))
+            .and_then(|n| n.checked_add(strings_bytes))
+            .ok_or(PortError::Limit)?;
+        let retained_call_bytes = size_of::<PreparedSerialCall<'_>>()
+            .checked_add(eff_input)
+            .and_then(|n| n.checked_add(strings_bytes))
+            .ok_or(PortError::Limit)?;
+
+        let prep_visits = (count as u64)
+            .saturating_add((cells as u64).div_ceil(8))
+            .saturating_add(site.effective.input_bytes.div_ceil(64))
+            .saturating_add(32);
+        let prep_work_bytes = (cells_bytes as u64)
+            .saturating_add(site.effective.input_bytes.saturating_mul(2))
+            .saturating_add(strings_bytes as u64);
+        scope.charge_replay_work(stop, prep_visits, prep_work_bytes)?;
+
+        let retained_call_fee = scope.reserve_host_ordinary(stop, retained_call_bytes)?;
+        let _scratch_fee = scope.reserve_host_ordinary(stop, scratch_bytes)?;
+
         let local_work = CanonicalCborWorkV1 {
             visits_remaining: self.cbor_work.visits_remaining,
             bytes_remaining: self.cbor_work.bytes_remaining,
@@ -304,25 +480,29 @@ impl<'a> PaidSerialRuleRunner<'a> {
         let backing = PrepareStreamBacking {
             scope: RefCell::new(scope),
             stop,
+            worker_stop: self.worker.cancelled,
             first: RefCell::new(None),
         };
         let prepared = {
             let mut stream = CanonicalCborStreamContextV1::new(&backing, restricted_work, || {
-                stop.load(Ordering::Acquire)
+                backing.is_stopped()
             });
-            site.prepare(batch, inputs, &mut stream, cancellation)
+            let mut paid_cancel = PrepareCancel {
+                backing: &backing,
+                inner: cancellation,
+            };
+            site.prepare(batch, inputs, &mut stream, &mut paid_cancel)
         };
-        if let Some(first) = backing.first.into_inner() {
+        let first_err = backing.first.borrow_mut().take();
+        if let Some(first) = first_err {
             return Err(first);
         }
-        Ok(prepared?)
+        if self.is_cancelled(stop) {
+            return Err(PortError::Cancelled.into());
+        }
+        Ok((prepared?, retained_call_fee))
     }
 
-    #[cfg(all(
-        target_os = "linux",
-        any(target_arch = "x86_64", target_arch = "aarch64"),
-        feature = "wasmtime"
-    ))]
     fn dispatch_prepared<B: PaidControlBacking>(
         &mut self,
         scope: &mut PaidRuleBudgetScope<'_, B>,
@@ -330,34 +510,41 @@ impl<'a> PaidSerialRuleRunner<'a> {
         site: &SerialCallSite<'_>,
         batch: BatchRange,
         call: PreparedSerialCall<'_>,
+        retained_call_fee: MemoryReservation,
     ) -> Result<RetainedRuleRows, PaidRuleBudgetError> {
         use crate::world::paged_actions::rule_call_budget::{OutputMode, Source};
 
-        let receipt_bytes = size_of::<RecordedRuleCallReceipt>()
-            .saturating_add(site.group_id.len())
-            .saturating_add(site.node.node_id.len())
-            .saturating_add(site.node.instance_id.len());
+        let receipt_bytes = size_of::<ReservedValue<RecordedRuleCallReceipt>>()
+            .checked_add(site.group_id.len())
+            .and_then(|n| n.checked_add(site.node.node_id.len()))
+            .and_then(|n| n.checked_add(site.node.instance_id.len()))
+            .ok_or(PortError::Limit)?;
         let receipt_fee = scope.reserve_host_ordinary(stop, receipt_bytes)?;
         self.receipts.try_reserve(1).map_err(|_| PortError::Limit)?;
 
         let source = Source::from_authenticated_worker(self.worker).map_err(|err| {
-            self.last_error = Some(PaidRuleAdapterError::new(
-                PaidRuleFailureKind::SandboxUnavailable,
-                PaidRuleBudgetError::Logical(err),
-                None,
-                None,
-            ));
+            self.last_audit = Some(CapturedFailureAudit {
+                kind: PaidRuleFailureKind::SandboxUnavailable,
+                delivery_audit: None,
+                failure_audit: None,
+            });
             PaidRuleBudgetError::Logical(err)
         })?;
+        // Keep `retained_call_fee` alive across the entire worker invocation and output decode.
         let (attempt, retained) = source.execute(scope, call, OutputMode::RetainColumns);
+        drop(retained_call_fee);
+
         match attempt.settlement {
             Ok(logical) => {
+                if self.is_cancelled(stop) {
+                    return Err(PortError::Cancelled.into());
+                }
                 let delivery = attempt.delivery_audit.ok_or(PortError::InvalidData)?;
                 let rows = retained.ok_or(PortError::InvalidData)?;
                 let receipt = RecordedRuleCallReceipt {
-                    group_id: site.group_id.to_owned(),
-                    node_id: site.node.node_id.clone(),
-                    instance_id: site.node.instance_id.clone(),
+                    group_id: try_alloc_string(site.group_id)?,
+                    node_id: try_alloc_string(&site.node.node_id)?,
+                    instance_id: try_alloc_string(&site.node.instance_id)?,
                     batch,
                     delivery,
                     logical,
@@ -370,43 +557,14 @@ impl<'a> PaidSerialRuleRunner<'a> {
                     PaidRuleBudgetError::Control(_) => PaidRuleFailureKind::Control,
                     PaidRuleBudgetError::Logical(port) => PaidRuleFailureKind::Logical(*port),
                 };
-                let mapped = match &error {
-                    PaidRuleBudgetError::Control(_) => {
-                        PaidRuleBudgetError::Control(ControlPageError::Invalid("rule call failed"))
-                    }
-                    PaidRuleBudgetError::Logical(port) => PaidRuleBudgetError::Logical(*port),
-                };
-                self.last_error = Some(PaidRuleAdapterError::new(
+                self.last_audit = Some(CapturedFailureAudit {
                     kind,
-                    error,
-                    attempt.delivery_audit,
-                    attempt.failure_audit,
-                ));
-                Err(mapped)
+                    delivery_audit: attempt.delivery_audit,
+                    failure_audit: attempt.failure_audit,
+                });
+                Err(error)
             }
         }
-    }
-
-    #[cfg(not(all(
-        target_os = "linux",
-        any(target_arch = "x86_64", target_arch = "aarch64"),
-        feature = "wasmtime"
-    )))]
-    fn dispatch_prepared<B: PaidControlBacking>(
-        &mut self,
-        _scope: &mut PaidRuleBudgetScope<'_, B>,
-        _stop: &AtomicBool,
-        _site: &SerialCallSite<'_>,
-        _batch: BatchRange,
-        _call: PreparedSerialCall<'_>,
-    ) -> Result<RetainedRuleRows, PaidRuleBudgetError> {
-        self.last_error = Some(PaidRuleAdapterError::new(
-            PaidRuleFailureKind::SandboxUnavailable,
-            PaidRuleBudgetError::Logical(PortError::Refused),
-            None,
-            None,
-        ));
-        Err(PortError::Refused.into())
     }
 }
 
@@ -422,11 +580,22 @@ impl<'id, 's, 'b, B: PaidControlBacking>
         inputs: &[&[u64]],
         cancellation: &mut dyn CancellationPort,
     ) -> Result<RetainedRuleRows, PortError> {
-        cancellation.check()?;
-        let stop = budget.stop_flag() as *const AtomicBool;
+        if self.poisoned {
+            let _ = budget.with_call(|_| Err(PortError::Refused.into()));
+            return Err(PortError::Refused);
+        }
+        let stop_ref = budget.stop_flag();
+        if self.is_cancelled(stop_ref) {
+            self.poison();
+            let _ = budget.with_call(|_| Err(PortError::Cancelled.into()));
+            return Err(PortError::Cancelled);
+        }
+        if let Err(err) = cancellation.check() {
+            self.poison();
+            let _ = budget.with_call(|_| Err(err.into()));
+            return Err(err);
+        }
         let mut produced = None;
-        // SAFETY: `stop` borrows `TerminalBudget.stop` with lifetime `'s`, which outlives `with_call`.
-        let stop_ref = unsafe { &*stop };
         let outcome = budget.with_call(|scope| {
             self.admit_instance_call(
                 scope,
@@ -434,23 +603,26 @@ impl<'id, 's, 'b, B: PaidControlBacking>
                 &site.node.instance_id,
                 site.module_limits.max_call_rate,
             )?;
-            let prepared =
+            let (prepared, retained_call_fee) =
                 self.prepare_paid_call(scope, stop_ref, site, batch, inputs, cancellation)?;
-            let rows = self.dispatch_prepared(scope, stop_ref, site, batch, prepared)?;
+            let rows =
+                self.dispatch_prepared(scope, stop_ref, site, batch, prepared, retained_call_fee)?;
             produced = Some(rows);
             Ok(())
         });
         if let Err(err) = outcome {
-            self.instance_rates.clear();
-            self.receipts.clear();
+            self.poison();
             return Err(err);
         }
         if let Err(err) = cancellation.check() {
-            self.instance_rates.clear();
-            self.receipts.clear();
+            self.poison();
+            let _ = budget.with_call(|_| Err(err.into()));
             return Err(err);
         }
-        produced.ok_or(PortError::Refused)
+        produced.ok_or_else(|| {
+            self.poison();
+            PortError::Refused
+        })
     }
 }
 
@@ -487,7 +659,7 @@ pub(in crate::world) fn execute_protected_rule_plan_with_tail<'io, C, T>(
 where
     C: FnMut() -> bool,
 {
-    ctx.contribute(|ctx| {
+    let outcome = ctx.contribute::<_, PaidRuleAdapterError>(|ctx| {
         if stop.load(Ordering::Acquire) {
             return Err(PaidRuleBudgetError::Logical(PortError::Cancelled).into());
         }
@@ -500,7 +672,12 @@ where
             ),
         ];
         let phase_bytes = size_of::<LaterBounds>() + size_of::<[(LaterPhase, LogicalUsage); 3]>();
-        ctx.charge_work(COUNTER_WORK, phase_bytes as u64)?;
+        // Prepay both the phase descriptor AND the 3-phase post-rule settlement bookkeeping
+        // BEFORE locking `floor`, so 100% of `floor` remains available to the tail phases.
+        ctx.charge_work(
+            COUNTER_WORK + 6 * COUNTER_WORK,
+            (phase_bytes + 3 * COUNTER_BYTES) as u64,
+        )?;
         let _phase_scratch = ctx
             .reserve_ordinary(phase_bytes)
             .map_err(PaidRuleAdapterError::from)?;
@@ -512,6 +689,7 @@ where
                 .reserve(upper)
                 .map_err(|err| PaidRuleAdapterError::from(PaidRuleBudgetError::Logical(err)))?;
         }
+        let tail_outstanding = ledger.outstanding();
 
         // Lock physical floor (visits, work_bytes, ordinary_bytes, IO, operations) while
         // logical tail bounds remain reserved on `ledger`.
@@ -520,25 +698,29 @@ where
                 if stop.load(Ordering::Acquire) {
                     return Err(PaidRuleBudgetError::Logical(PortError::Cancelled).into());
                 }
-                let mut backing = RestrictedControlBacking(restricted);
+                let mut backing = RestrictedControlBacking::new(restricted);
                 let mut scope = PaidRuleBudgetScope::new_with_ledger(&mut backing, ledger)?;
                 let value = run_rules(&mut scope)?;
                 if stop.load(Ordering::Acquire) {
                     return Err(PaidRuleBudgetError::Logical(PortError::Cancelled).into());
                 }
-                Ok::<_, PaidRuleAdapterError>((value, scope.into_ledger()))
+                let post_rules_ledger = scope.into_ledger();
+                if post_rules_ledger.outstanding() != tail_outstanding {
+                    return Err(PaidRuleBudgetError::Logical(PortError::Refused).into());
+                }
+                Ok::<_, PaidRuleAdapterError>((value, post_rules_ledger))
             })?;
 
         // Now full `ctx` (with guaranteed >= `floor` remaining) and `held_ordinary`
         // are available directly to FIFO, Due, and CommitPreparation without any
         // drop-and-reacquire gap on the shared MemoryBudget pool.
         for &(phase, upper) in &phases {
-            ctx.charge_work(COUNTER_WORK, COUNTER_BYTES as u64)?;
+            ctx.charge_work(0, 0)?;
             if stop.load(Ordering::Acquire) {
                 return Err(PaidRuleBudgetError::Logical(PortError::Cancelled).into());
             }
             let actual = run_later_phase(phase, ctx, &mut held_ordinary)?;
-            ctx.charge_work(COUNTER_WORK, 0)?;
+            ctx.charge_work(0, 0)?;
             post_rules_ledger
                 .settle(upper, actual)
                 .map_err(|err| PaidRuleAdapterError::from(PaidRuleBudgetError::Logical(err)))?;
@@ -555,7 +737,14 @@ where
             reserved_live_peak: post_rules_ledger.reserved_live_peak(),
             remaining_ordinary: held_ordinary,
         })
-    })
+    })?;
+
+    // Guard the final `ctx.contribute` poll setting `stop` while returning `false`.
+    if stop.load(Ordering::Acquire) {
+        drop(outcome);
+        return ctx.contribute(|_| Err(PaidRuleBudgetError::Logical(PortError::Cancelled).into()));
+    }
+    Ok(outcome)
 }
 
 #[cfg(all(

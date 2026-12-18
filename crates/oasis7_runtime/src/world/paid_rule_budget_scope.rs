@@ -96,13 +96,42 @@ impl<'io, C: FnMut() -> bool> PaidControlBacking for ControlPageContext<'io, C> 
     }
 }
 
-pub(in crate::world) struct RestrictedControlBacking<'r, 's, 'io, C>(
-    pub(in crate::world) &'r RestrictedControlWork<'s, 'io, C>,
-);
+pub(in crate::world) struct RestrictedControlBacking<'r, 's, 'io, C> {
+    inner: &'r RestrictedControlWork<'s, 'io, C>,
+    poisoned: bool,
+}
+
+impl<'r, 's, 'io, C: FnMut() -> bool> RestrictedControlBacking<'r, 's, 'io, C> {
+    pub(in crate::world) fn new(inner: &'r RestrictedControlWork<'s, 'io, C>) -> Self {
+        Self {
+            inner,
+            poisoned: false,
+        }
+    }
+
+    fn ensure_healthy(&self) -> Result<(), ControlPageError> {
+        if self.poisoned {
+            return Err(ControlPageError::Poisoned);
+        }
+        Ok(())
+    }
+
+    fn poison_underlying(&mut self) {
+        self.poisoned = true;
+        // Poison the continuing ControlPageContext even when `max_depth == usize::MAX`.
+        if self.inner.charge_work_at_depth(0, 0, usize::MAX).is_ok() {
+            let _ = self.inner.charge_work(u64::MAX, 0);
+            let _ = self.inner.charge_work(1, 0);
+        }
+    }
+}
 
 impl<C: FnMut() -> bool> PaidControlBacking for RestrictedControlBacking<'_, '_, '_, C> {
     fn charge_work(&mut self, visits: u64, bytes: u64) -> Result<(), ControlPageError> {
-        self.0.charge_work(visits, bytes)
+        self.ensure_healthy()?;
+        self.inner.charge_work(visits, bytes).inspect_err(|_| {
+            self.poisoned = true;
+        })
     }
 
     fn charge_work_at_depth(
@@ -111,39 +140,63 @@ impl<C: FnMut() -> bool> PaidControlBacking for RestrictedControlBacking<'_, '_,
         bytes: u64,
         depth: usize,
     ) -> Result<(), ControlPageError> {
-        self.0.charge_work_at_depth(visits, bytes, depth)
+        self.ensure_healthy()?;
+        self.inner
+            .charge_work_at_depth(visits, bytes, depth)
+            .inspect_err(|_| {
+                self.poisoned = true;
+            })
     }
 
     fn reserve_ordinary(&mut self, bytes: usize) -> Result<MemoryReservation, ControlPageError> {
-        self.0
+        self.ensure_healthy()?;
+        self.inner
             .reserve_ordinary(bytes)
             .map(|reservation| reservation.downgrade())
+            .inspect_err(|_| {
+                self.poisoned = true;
+            })
     }
 
     fn restrict_cbor_structure(
         &mut self,
         local: CanonicalCborWorkV1,
     ) -> Result<CanonicalCborWorkV1, ControlPageError> {
-        self.0.restrict_cbor_structure(local)
+        self.ensure_healthy()?;
+        self.inner.restrict_cbor_structure(local).inspect_err(|_| {
+            self.poisoned = true;
+        })
     }
 
     fn contribute<T, E: From<ControlPageError>>(
         &mut self,
         op: impl FnOnce(&mut Self) -> Result<T, E>,
     ) -> Result<T, E> {
-        self.0.check()?;
-        match op(self) {
-            Ok(value) => {
-                self.0.check()?;
-                Ok(value)
-            }
-            Err(error) => {
-                // Poison the continuing ControlPageContext on any failed sub-operation
-                // without debiting extra visits or work bytes.
-                let _ = self.0.charge_work_at_depth(0, 0, usize::MAX);
-                Err(error)
+        struct PoisonGuard<'a, 'r, 's, 'io, C: FnMut() -> bool> {
+            backing: &'a mut RestrictedControlBacking<'r, 's, 'io, C>,
+            armed: bool,
+        }
+        impl<C: FnMut() -> bool> Drop for PoisonGuard<'_, '_, '_, '_, C> {
+            fn drop(&mut self) {
+                if self.armed {
+                    self.backing.poison_underlying();
+                }
             }
         }
+
+        self.ensure_healthy()?;
+        if let Err(err) = self.inner.check() {
+            self.poisoned = true;
+            return Err(err.into());
+        }
+        let mut guard = PoisonGuard {
+            backing: self,
+            armed: true,
+        };
+        let value = op(guard.backing)?;
+        guard.backing.inner.check()?;
+        guard.armed = false;
+        Ok(value)
     }
 }
 
