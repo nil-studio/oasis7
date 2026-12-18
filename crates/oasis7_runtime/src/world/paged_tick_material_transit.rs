@@ -326,6 +326,7 @@ impl<'r, C: FnMut() -> bool> TransferRead<'r> for TransferView<'r, '_, '_, '_, C
     ) -> Result<i64> {
         super::spatial_beacon::paid_spatial_transit_loss_bps(
             self.factories,
+            self.actors,
             b,
             f,
             t,

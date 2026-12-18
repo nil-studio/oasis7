@@ -12,12 +12,7 @@ use serde::de::DeserializeOwned;
 fn js<T: DeserializeOwned>(s: impl AsRef<str>) -> T {
     serde_json::from_str(s.as_ref()).unwrap()
 }
-fn ag(id: &str) -> MaterialLedgerId {
-    MaterialLedgerId::agent(id)
-}
-fn st(id: &str) -> MaterialLedgerId {
-    MaterialLedgerId::site(id)
-}
+use MaterialLedgerId::{agent as ag, site as st};
 fn p4(s: &str) -> (&str, &str, &str, &str) {
     let v: Vec<&str> = s.split(':').collect();
     (v[0], v[1], v[2], v[3])
@@ -121,10 +116,9 @@ fn mat(w: &World, l: &MaterialLedgerId, k: &str) -> i64 {
     w.ledger_material_balance(l, k)
 }
 fn set_res(w: &mut World, id: &str, el: i64, da: i64) {
-    w.set_agent_resource_balance(id, ResourceKind::Electricity, el)
-        .unwrap();
-    w.set_agent_resource_balance(id, ResourceKind::Data, da)
-        .unwrap();
+    for (k, v) in [(ResourceKind::Electricity, el), (ResourceKind::Data, da)] {
+        w.set_agent_resource_balance(id, k, v).unwrap();
+    }
 }
 fn el_of(w: &World, id: &str) -> i64 {
     w.agent_resource_balance(id, ResourceKind::Electricity)
@@ -137,12 +131,8 @@ fn vis(w: &World, id: &str) -> Vec<SpatialCrisisForecastProjectionV1> {
     w.state()
         .project_visible_spatial_crises_for_agent(id, w.state().time, 1)
 }
-fn quote(
-    w: &World,
-    from: &MaterialLedgerId,
-    to: &MaterialLedgerId,
-) -> crate::LogisticsTransferQuote {
-    w.logistics_transfer_quote("op-met", from, to, "hardware_part", 100, 10, None)
+fn quote(w: &World, f: &MaterialLedgerId, t: &MaterialLedgerId) -> crate::LogisticsTransferQuote {
+    w.logistics_transfer_quote("op-met", f, t, "hardware_part", 100, 10, None)
         .unwrap()
 }
 fn rejected(w: &World, aid: ActionId) -> bool {

@@ -424,6 +424,7 @@ impl BudgetedSpatialPhysics {
 
 pub(in super::super) fn paid_spatial_transit_loss_bps<C: FnMut() -> bool>(
     factories: &super::super::factories::FactoryRows<'_>,
+    actors: &super::super::agents::AgentRows<'_>,
     base_bps: i64,
     from: &MaterialLedgerId,
     to: &MaterialLedgerId,
@@ -468,14 +469,14 @@ pub(in super::super) fn paid_spatial_transit_loss_bps<C: FnMut() -> bool>(
                 ctx.charge_work(1 + phys.sites.len() as u64, a.len() as u64)?;
                 match by_loc {
                     Some(ch) => Some(ch),
-                    None => {
-                        pay_lookup(state.agents.len(), a, ctx)?;
-                        state.agents.get(a).map(|c| ChunkCoord {
-                            x: c.state.pos.x_cm.div_euclid(CHUNK_SIZE_X_CM) as i32,
-                            y: c.state.pos.y_cm.div_euclid(CHUNK_SIZE_Y_CM) as i32,
-                            z: c.state.pos.z_cm.div_euclid(CHUNK_SIZE_Z_CM) as i32,
-                        })
-                    }
+                    None => actors.read(a, ctx)?.map(|r| {
+                        let pos = r.position();
+                        ChunkCoord {
+                            x: pos.x_cm.div_euclid(CHUNK_SIZE_X_CM) as i32,
+                            y: pos.y_cm.div_euclid(CHUNK_SIZE_Y_CM) as i32,
+                            z: pos.z_cm.div_euclid(CHUNK_SIZE_Z_CM) as i32,
+                        }
+                    }),
                 }
             }
             MaterialLedgerId::World => None,
