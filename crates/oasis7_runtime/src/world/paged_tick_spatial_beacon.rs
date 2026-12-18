@@ -432,15 +432,18 @@ where
     fn append_mod(
         &mut self,
         cause: Option<u64>,
-        (k, tid, state): (&str, String, Vec<u8>),
+        (k, trace_id, state): (&str, String, Vec<u8>),
         max: usize,
     ) -> Result<PublishedActionResult> {
-        let upd = ModuleStateUpdate {
-            module_id: k.into(),
-            trace_id: tid,
-            state,
-        };
-        self.append_spatial_body(cause, WorldEventBody::ModuleStateUpdated(upd), max)
+        self.append_spatial_body(
+            cause,
+            WorldEventBody::ModuleStateUpdated(ModuleStateUpdate {
+                module_id: k.into(),
+                trace_id,
+                state,
+            }),
+            max,
+        )
     }
 
     fn apply_recorded_direct_material_transfer(
@@ -550,22 +553,21 @@ where
         self.append_spatial_body(cause, WorldEventBody::Domain(event), max)
     }
 
-    fn reject_site_beacon<'front>(
+    fn reject_site_beacon<'f>(
         &mut self,
-        aid: u64,
+        action_id: u64,
         reason: RejectReason,
-        settled: SettledRuleAction<'front>,
+        settled: SettledRuleAction<'f>,
         max: usize,
-    ) -> Result<Option<(PublishedActionResult, RuleActionOrigin<'front>)>> {
-        let r = self.apply_and_append_domain(
-            Some(aid),
-            DomainEvent::ActionRejected {
-                action_id: aid,
-                reason,
-            },
-            max,
-        )?;
-        Ok(Some((r, settled.into_origin())))
+    ) -> Result<Option<(PublishedActionResult, RuleActionOrigin<'f>)>> {
+        Ok(Some((
+            self.apply_and_append_domain(
+                Some(action_id),
+                DomainEvent::ActionRejected { action_id, reason },
+                max,
+            )?,
+            settled.into_origin(),
+        )))
     }
 
     pub(super) fn publish_site_beacon_action<'front>(

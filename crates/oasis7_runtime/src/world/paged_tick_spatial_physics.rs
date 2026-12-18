@@ -12,7 +12,12 @@ use oasis7_agent_api::world_geometry::{
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, requested_btree_bytes};
 use oasis7_world_state::control_page_cbor::ControlPageContext;
 use serde::de::{DeserializeOwned, DeserializeSeed, IgnoredAny, MapAccess, Visitor};
-use std::{cell::RefCell, collections::BTreeMap, marker::PhantomData, mem::size_of};
+use std::{
+    cell::{Cell, RefCell},
+    collections::BTreeMap,
+    marker::PhantomData,
+    mem::size_of,
+};
 
 pub(in super::super) fn is_mining_scalable(recipe_id: &str, kind: &str, nominal: i64) -> bool {
     let ore = matches!(
@@ -88,13 +93,17 @@ impl<C: FnMut() -> bool> StreamBudget<'_, '_, C> {
         }
         "paid spatial decode budget"
     }
-    fn charge_chunk(&mut self, n: usize) -> std::result::Result<(), &'static str> {
+    fn charge_chunk(&mut self, n: usize, reserve: bool) -> std::result::Result<(), &'static str> {
         if self.err.is_some() {
             return Err("paid spatial decode budget");
         }
         self.ctx
             .charge_work(1 + (n as u64).div_ceil(32), n as u64)
-            .map_err(|e| self.fail(PagedActionError::from(e)))
+            .map_err(|e| self.fail(PagedActionError::from(e)))?;
+        if reserve {
+            self.reserve_more(n.saturating_mul(2))?;
+        }
+        Ok(())
     }
     fn reserve_more(&mut self, bytes: usize) -> std::result::Result<(), &'static str> {
         if self.err.is_some() || self.fee.bytes().saturating_add(bytes) > self.limit {
@@ -112,14 +121,18 @@ impl<C: FnMut() -> bool> StreamBudget<'_, '_, C> {
     }
 }
 
-struct MeteredReader<'m, 'a, 'b, C>(&'m [u8], &'m RefCell<StreamBudget<'a, 'b, C>>);
+struct MeteredReader<'m, 'a, 'b, C>(
+    &'m [u8],
+    &'m RefCell<StreamBudget<'a, 'b, C>>,
+    &'m Cell<bool>,
+);
 impl<C: FnMut() -> bool> std::io::Read for MeteredReader<'_, '_, '_, C> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         let n = self.0.len().min(buf.len()).min(256);
         if n > 0 {
             self.1
                 .borrow_mut()
-                .charge_chunk(n)
+                .charge_chunk(n, self.2.get())
                 .map_err(std::io::Error::other)?;
             buf[..n].copy_from_slice(&self.0[..n]);
             self.0 = &self.0[n..];
@@ -140,6 +153,7 @@ enum TopField {
 
 struct MapSeed<'m, 'a, 'b, C, K, V, O, F>(
     &'m RefCell<StreamBudget<'a, 'b, C>>,
+    usize,
     F,
     PhantomData<(K, V, O)>,
 );
@@ -149,7 +163,7 @@ where
     K: serde::Deserialize<'de>,
     V: serde::Deserialize<'de>,
     O: Default,
-    F: FnMut(&mut O, K, V) -> usize,
+    F: FnMut(&mut O, Option<(K, V)>),
 {
     type Value = O;
     fn deserialize<D: serde::Deserializer<'de>>(self, de: D) -> std::result::Result<O, D::Error> {
@@ -162,7 +176,7 @@ where
     K: serde::Deserialize<'de>,
     V: serde::Deserialize<'de>,
     O: Default,
-    F: FnMut(&mut O, K, V) -> usize,
+    F: FnMut(&mut O, Option<(K, V)>),
 {
     type Value = O;
     fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -170,13 +184,18 @@ where
     }
     fn visit_map<M: MapAccess<'de>>(mut self, mut map: M) -> std::result::Result<O, M::Error> {
         let mut out = O::default();
-        while let Some(k) = map.next_key::<K>()? {
-            let v = map.next_value::<V>()?;
-            let bytes = (self.1)(&mut out, k, v);
+        loop {
+            // Pre-reserve fixed collection node/slot capacity BEFORE allocating key/value or growing collection.
             self.0
                 .borrow_mut()
-                .reserve_more(bytes)
+                .reserve_more(self.1)
                 .map_err(serde::de::Error::custom)?;
+            (self.2)(&mut out, None);
+            let Some(k) = map.next_key::<K>()? else {
+                break;
+            };
+            let v = map.next_value::<V>()?;
+            (self.2)(&mut out, Some((k, v)));
         }
         Ok(out)
     }
@@ -215,8 +234,16 @@ impl BudgetedSpatialPhysics {
             ctx,
             err: None,
         });
+        let retained = Cell::new(false);
 
-        struct Top<'m, 'a, 'b, C>(bool, &'m RefCell<StreamBudget<'a, 'b, C>>);
+        struct Scope<'a>(&'a Cell<bool>);
+        impl Drop for Scope<'_> {
+            fn drop(&mut self) {
+                self.0.set(false);
+            }
+        }
+
+        struct Top<'m, 'a, 'b, C>(bool, &'m RefCell<StreamBudget<'a, 'b, C>>, &'m Cell<bool>);
         impl<'de, C: FnMut() -> bool> DeserializeSeed<'de> for Top<'_, '_, '_, C> {
             type Value = (BTreeMap<String, BudgetedSiteEnv>, Vec<CrisisInstanceV2>);
             fn deserialize<D: serde::Deserializer<'de>>(
@@ -236,41 +263,45 @@ impl BudgetedSpatialPhysics {
                 mut map: M,
             ) -> std::result::Result<Self::Value, M::Error> {
                 let (mut sites, mut crises) = (BTreeMap::new(), Vec::new());
-                let node = requested_btree_bytes::<String, BudgetedSiteEnv>(1).unwrap_or(256);
+                let node = requested_btree_bytes::<String, BudgetedSiteEnv>(1)
+                    .unwrap_or(256)
+                    .saturating_add(size_of::<BudgetedSiteEnv>());
                 while let Some(field) = map.next_key::<TopField>()? {
                     match field {
                         TopField::Sites => {
+                            // Cover up to 256 bytes already buffered in the boundary read chunk.
+                            self.1
+                                .borrow_mut()
+                                .reserve_more(512)
+                                .map_err(serde::de::Error::custom)?;
+                            self.2.set(true);
+                            let _g = Scope(self.2);
                             sites = map.next_value_seed(MapSeed(
                                 self.1,
-                                |m: &mut BTreeMap<String, BudgetedSiteEnv>,
-                                 k: String,
-                                 v: BudgetedSiteEnv| {
-                                    let b = node.saturating_add(k.len() + v.location_id.len());
-                                    m.insert(k, v);
-                                    b
+                                node,
+                                |m: &mut BTreeMap<String, BudgetedSiteEnv>, kv| {
+                                    if let Some((k, v)) = kv {
+                                        m.insert(k, v);
+                                    }
                                 },
                                 PhantomData,
                             ))?;
                         }
                         TopField::Crises if self.0 => {
+                            self.1
+                                .borrow_mut()
+                                .reserve_more(512)
+                                .map_err(serde::de::Error::custom)?;
+                            self.2.set(true);
+                            let _g = Scope(self.2);
                             crises = map.next_value_seed(MapSeed(
                                 self.1,
-                                |out: &mut Vec<CrisisInstanceV2>,
-                                 _: IgnoredAny,
-                                 v: CrisisInstanceV2| {
-                                    let alen = match &v.anchor {
-                                        SpatialCrisisAnchor::Chunk(_) => 0,
-                                        SpatialCrisisAnchor::LogisticsEdge(e) => e.len(),
-                                    };
-                                    let rlen =
-                                        v.resolved_by_agent_id.as_ref().map_or(0, String::len);
-                                    let b = size_of::<CrisisInstanceV2>()
-                                        + v.crisis_id.len()
-                                        + v.kind.len()
-                                        + alen
-                                        + rlen;
-                                    out.push(v);
-                                    b
+                                2 * size_of::<CrisisInstanceV2>(),
+                                |out: &mut Vec<CrisisInstanceV2>, kv: Option<(IgnoredAny, CrisisInstanceV2)>| {
+                                    match kv {
+                                        None => out.reserve(1),
+                                        Some((_, v)) => out.push(v),
+                                    }
                                 },
                                 PhantomData,
                             ))?;
@@ -284,9 +315,9 @@ impl BudgetedSpatialPhysics {
             }
         }
 
-        let mut reader = MeteredReader(raw, &budget);
+        let mut reader = MeteredReader(raw, &budget, &retained);
         let mut de = serde_json::Deserializer::from_reader(&mut reader);
-        let parsed = Top(include_crises, &budget).deserialize(&mut de);
+        let parsed = Top(include_crises, &budget, &retained).deserialize(&mut de);
         drop(scratch_fee);
         let inner = budget.into_inner();
         if let Some(err) = inner.err {

@@ -89,7 +89,7 @@ where
                                 current_owner_electricity,
                                 current_fuel_available,
                             );
-                            if let PowerPlantTickSettlementOutcome::Credited(mut credit) = outcome
+                            if let PowerPlantTickSettlementOutcome::Credited(ref mut credit) = outcome
                                 && let Some(spatial) =
                                     super::super::spatial_beacon::BudgetedSpatialPhysics::decode_from_state(
                                         &world.state,
@@ -104,7 +104,7 @@ where
                                     tick_now,
                                     ctx,
                                 )?;
-                                outcome = match oasis7_agent_api::world_resource::checked_resource_add_v1(
+                                match oasis7_agent_api::world_resource::checked_resource_add_v1(
                                     ResourceKind::Electricity,
                                     credit.electricity_before,
                                     attenuated,
@@ -112,16 +112,15 @@ where
                                     Ok(after) => {
                                         credit.electricity_credited = attenuated;
                                         credit.electricity_after = after;
-                                        PowerPlantTickSettlementOutcome::Credited(credit)
                                     }
                                     Err(_) => {
-                                        PowerPlantTickSettlementOutcome::StalledElectricityOverflow {
-                                            owner_agent_id: credit.owner_agent_id,
+                                        outcome = PowerPlantTickSettlementOutcome::StalledElectricityOverflow {
+                                            owner_agent_id: credit.owner_agent_id.clone(),
                                             electricity_before: credit.electricity_before,
                                             attempted_credit: attenuated,
-                                        }
+                                        };
                                     }
-                                };
+                                }
                             }
                             if let PowerPlantTickSettlementOutcome::Credited(credit) = outcome {
                                 if let Some(debit) = &credit.fuel_debit {

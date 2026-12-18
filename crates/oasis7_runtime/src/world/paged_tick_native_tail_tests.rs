@@ -544,7 +544,7 @@ fn paid_tick_mining_admission_meters_registry_with_receipts_and_matches_hot() {
     });
     let polls = Cell::new(0usize);
     with_frame(
-        w,
+        w.clone(),
         || {
             polls.set(polls.get() + 1);
             polls.get() > 8
@@ -558,4 +558,16 @@ fn paid_tick_mining_admission_meters_registry_with_receipts_and_matches_hot() {
             assert_eq!(mem.used(), b);
         },
     );
+    w.bind_site_fragment_environment(serde_json::from_str(&format!(
+        r#"{{"site_id":"{}","location_id":"loc-big","chunk_coord":{{"x":1,"y":0,"z":0}},"material":"ice","is_micro_depot":false,"manifest_version":1}}"#,
+        "s".repeat(20_000)
+    )).unwrap()).unwrap();
+    with_frame(w, no_stop, |f, mem| {
+        let b = mem.used();
+        assert!(
+            f.contribute(|ctx| Phys::decode_from_state(&f.base.state, false, 16_384, ctx))
+                .is_err()
+        );
+        assert_eq!(mem.used(), b);
+    });
 }

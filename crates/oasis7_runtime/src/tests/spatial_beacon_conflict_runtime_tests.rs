@@ -196,7 +196,7 @@ fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beaco
     );
     {
         use crate::gameplay_state::StarterOcClaimState;
-        use oasis7_agent_api::agent_delegation::AgentDelegationGrantV1;
+        use crate::{AgentDelegationGrantV1, MaterialStack};
         use oasis7_agent_api::world_quote::{
             FACTORY_KIND_MINER_MK1, MATERIAL_FRAGMENT_IRON_VEIN, RECIPE_MINER_EXTRACT_IRON_ORE,
         };
@@ -216,7 +216,7 @@ fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beaco
         );
         qw.bind_cognition_runtime("w-q", "main", 0, None, "pending", 0)
             .unwrap();
-        let g: AgentDelegationGrantV1 = j(
+        let g: AgentDelegationGrantV1 = js(
             r#"{"grant_id":"g-miner","source_id":"starter_claim:op-met:0","issuer_id":"p-met","owner_id":"p-met","agent_id":"op-met","object_id":"miner-q","action_kinds":["ScheduleRecipe"],"revision":1,"period_id":"p0","valid_from_tick":0,"valid_until_tick":1000,"limit_units":500,"resource_kind":"electricity","revoked":false}"#,
         );
         qw.install_agent_delegation_grant(g).unwrap();
