@@ -51,7 +51,7 @@ fn protected_header_wire_rejects_old_kind_and_impossible_cbor_container() {
     let cmd_err = serde_cbor::from_slice::<super::wire::BftSignerCommandV3>(&bytes)
         .expect_err("retired command variant must fail deserialization")
         .to_string();
-    assert!(cmd_err.contains("unknown variant"), "{cmd_err}");
+    assert!(cmd_err.contains("expected_revision"), "{cmd_err}");
     let error = super::crypto::decode_bounded::<BftSignerCandidateV3>(
         &[0x9a, 0xff, 0xff, 0xff, 0xff],
         1024,
@@ -300,7 +300,7 @@ fn exact_single_protected_transaction_retains_original_bytes_and_idempotent_resu
     substituted.signed_receipt_bytes[0] ^= 1;
     assert_bft_err(
         committed.prepare_single_atomic_operation(committed.current.clone(), substituted),
-        "original retry attempts to alter protected result",
+        "original signed byte identity changed",
     );
     let encoded = serde_cbor::to_vec(&original).unwrap();
     let cold: BftRetainedOriginalOperationV1 = serde_cbor::from_slice(&encoded).unwrap();

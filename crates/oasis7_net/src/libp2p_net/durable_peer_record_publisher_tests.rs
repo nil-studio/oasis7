@@ -51,7 +51,9 @@ impl Drop for TestDirectory {
 }
 
 fn blank_fixture() -> (TestDirectory, Keypair, PeerRecord) {
-    let (directory, keypair, template) = blank_fixture();
+    let directory = TestDirectory::new();
+    let keypair = Keypair::generate_ed25519();
+    let template = sample_record(&keypair, 0);
     (directory, keypair, template)
 }
 

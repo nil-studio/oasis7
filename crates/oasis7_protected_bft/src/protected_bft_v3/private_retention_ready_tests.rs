@@ -435,7 +435,7 @@ fn ready_envelope_preserves_originals_and_exact_retry_across_new_lease() {
     substituted.original_lease_token_digest = hash(99);
     assert_bft_err(
         retry(&cold, substituted.clone()),
-        "original operation identity reused with different bytes",
+        "original retry attempts to alter protected result",
     );
     assert_bft_err(
         cold.lookup_original(&operation.operation_id, &substituted.signed_request_bytes),
