@@ -2,6 +2,7 @@
 //! These status codes do not grant admission or extend the captured lease.
 use super::super::private_goal_tests::{http, http_with_diagnostic_hook, http_with_hook};
 use super::*;
+use oasis7_agent_api::world_cognition::RuntimeCognitionBaseBindingV1;
 use oasis7_client_api::world_service::task_context::TASK_CONTEXT_READ_DELIVERY_DRIFT;
 use oasis7_world_service::{private_task_context::*, task_factory_quote::*, task_recipe_quote::*};
 use std::path::PathBuf;
@@ -893,7 +894,7 @@ fn task_context_quote_and_cognition_succeed_across_continuous_tick_advances() {
 
         // Submit task-fenced Cognition action carrying the original tick-T captured_base_binding.
         let intent = cognition_intent(&captured, action).unwrap();
-        assert_eq!(intent.captured_base_binding.base_tick, tick_t);
+        assert_eq!(intent.request.captured_base_binding.base_tick, tick_t);
         let submit = request(
             &f.world,
             WorldServicePayloadV1::Cognition(
