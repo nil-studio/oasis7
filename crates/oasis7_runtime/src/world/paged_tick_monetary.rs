@@ -425,6 +425,15 @@ impl StarterRows<'_> {
             nonce: *nonce,
             asset_id: a.clone(),
             memo: m.clone(),
+            chain_id: None,
+            network_id: None,
+            tx_version: None,
+            tx_type: None,
+            valid_until_unix_ms: None,
+            max_fee: None,
+            fee_asset_id: None,
+            application_payload_hash: None,
+            client_request_id: None,
         };
         let env = ActionEnvelope {
             id: 0,

@@ -54,7 +54,7 @@ fn stage_elec_transfer<'a, C: FnMut() -> bool>(
     stage: &mut TrustedCommandStage<'_>,
     agents: &AgentRows<'_>,
     ctx: &mut ControlPageContext<'_, C>,
-) -> Result<Vec<super::agents::PreparedActorStock>> {
+) -> Result<Vec<super::agents::PreparedBuildActor>> {
     if kind != ResourceKind::Electricity {
         return Err(invalid());
     }
@@ -128,9 +128,7 @@ where
         let mut ids: BTreeSet<String> = extra.iter().map(|s| (*s).to_string()).collect();
         ids.insert(ESCROW_BEACON_ELECTRICITY_CUSTODY_AGENT_ID.into());
         if let Ok(reg) = cand.spatial_beacon_registry() {
-            for slots in reg.site_beacons.values() {
-                ids.extend(slots.iter().map(|s| s.maker_agent_id.clone()));
-            }
+            ids.extend(reg.beacons_by_id.values().map(|s| s.maker_agent_id.clone()));
         }
         self.contribute(|ctx| {
             if let Some((mats, wm)) = self.materials.projection(ctx)? {
@@ -199,7 +197,7 @@ where
         let owned = control.with_io(|tx, _, _, ctx| {
             tx.contribute(|_| {
                 ctx.clone_tick_event_graph(&src, maximum)
-                    .map_err(Into::into)
+                    .map_err(PagedActionError::from)
             })
         })?;
         let id = stage.append_indexed_spatial_beacon_event(control, cause, owned)?;
@@ -488,7 +486,7 @@ where
             let latest_stocks = fields.as_ref().map(|f| f.agent_resources);
             let war_ev = self.contribute(|ctx| {
                 let cell = std::cell::RefCell::new(ctx);
-                let dom = build_governed_war_concluded_event(
+                let dom = build_governed_war_concluded_event::<PagedActionError>(
                     &war,
                     res,
                     &inst,

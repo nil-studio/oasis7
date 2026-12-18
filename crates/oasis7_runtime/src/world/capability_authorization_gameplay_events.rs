@@ -202,7 +202,7 @@ impl TrustedCommandStage<'_> {
             |_, _| Ok(()),
             |stage, body| {
                 if matches!(body, WorldEventBody::ModuleStateUpdated(_)) {
-                    stage.apply_event_effects(body).map_err(Into::into)?;
+                    stage.apply_event_effects(body)?;
                 }
                 Ok(())
             },
