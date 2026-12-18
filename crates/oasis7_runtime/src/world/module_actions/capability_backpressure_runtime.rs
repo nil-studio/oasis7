@@ -652,6 +652,29 @@ impl World {
         Ok(Some(event_id))
     }
 
+    pub(in crate::world) fn drain_held_outputs_after_domain_event(
+        &mut self,
+        event_body: &WorldEventBody,
+        caused_by: Option<CausedBy>,
+    ) -> Result<(), WorldError> {
+        if let WorldEventBody::Domain(
+            DomainEvent::MaterialTransferred { from_ledger, .. }
+            | DomainEvent::MaterialTransitStarted { from_ledger, .. }
+            | DomainEvent::RecipeStarted {
+                consume_ledger: from_ledger,
+                ..
+            }
+            | DomainEvent::FactoryMaintained {
+                consume_ledger: from_ledger,
+                ..
+            },
+        ) = event_body
+        {
+            self.drain_held_factory_outputs_for_ledger(from_ledger, caused_by)?;
+        }
+        Ok(())
+    }
+
     pub(in crate::world) fn drain_held_factory_outputs_for_ledger(
         &mut self,
         ledger: &MaterialLedgerId,

@@ -449,6 +449,10 @@ impl World {
                 &event_body,
                 followup_context.as_ref(),
             )?;
+            self.drain_held_outputs_after_domain_event(
+                &event_body,
+                Some(CausedBy::Action(envelope.id)),
+            )?;
         }
         let _ = self.process_due_economy_jobs()?;
         let _ = self.process_due_material_transits()?;
@@ -821,24 +825,10 @@ impl World {
                                     {
                                         self.route_event_to_modules(&event, sandbox)?;
                                     }
-                                    if let WorldEventBody::Domain(
-                                        DomainEvent::MaterialTransferred { from_ledger, .. }
-                                        | DomainEvent::MaterialTransitStarted { from_ledger, .. }
-                                        | DomainEvent::RecipeStarted {
-                                            consume_ledger: from_ledger,
-                                            ..
-                                        }
-                                        | DomainEvent::FactoryMaintained {
-                                            consume_ledger: from_ledger,
-                                            ..
-                                        },
-                                    ) = &event_body
-                                    {
-                                        self.drain_held_factory_outputs_for_ledger(
-                                            from_ledger,
-                                            Some(CausedBy::Action(envelope.id)),
-                                        )?;
-                                    }
+                                    self.drain_held_outputs_after_domain_event(
+                                        &event_body,
+                                        Some(CausedBy::Action(envelope.id)),
+                                    )?;
                                 } else {
                                     post_action_result_event = self.journal.events.last().cloned();
                                 }
