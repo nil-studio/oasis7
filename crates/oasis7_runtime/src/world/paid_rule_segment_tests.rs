@@ -698,8 +698,9 @@ fn serial_segment_native_debits_both_wire_passes_and_final_digest() {
         let a = call(memory, Guest::Good, 1024);
         let calls = [a.prepare(memory), a.prepare(memory)];
         let (first, len) = bound_record(record(memory, file, &a), &calls[0]);
-        let exact =
-            size_of::<PaidRuleBudgetScope<'_, '_, fn() -> bool>>() as u64 + 2 * (2 * len + 32);
+        let exact = size_of::<PaidRuleBudgetScope<'_, ControlPageContext<'_, fn() -> bool>>>()
+            as u64
+            + 2 * (2 * len + 32);
         let mut final_poll = None;
         for (bytes, cap, cancel) in [
             (exact, len, false),
