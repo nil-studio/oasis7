@@ -137,7 +137,7 @@ transaction 中推进 cursor；backpressure_count、原始 `eligible_since_tick`
 
 MVCC 验证顺序固定为：schema/world/agent/branch/finality_epoch/finality_block_hash/finality_status/reorg identity → session/turn/request correlation → idempotency lookup → base tick/hash → validity window → capability/authority snapshot → origin intent → preconditions → current action/kernel rules → staged commit。相同 envelope_idempotency_key 且 digest 相同的已处理请求返回原 disposition/receipt；同 key 不同 digest 形成 idempotency_conflict；不得重新执行 world effect。
 
-### 3.2.1 PreconditionV1 与 WorldHashV1
+#### 3.2.1 PreconditionV1 与 WorldHashV1
 
 `preconditions` 使用唯一的 bounded `PreconditionV1` 形状。v1 不支持嵌套布尔表达式；列表中的每一项都必须成立，列表按 canonical item bytes 排序，重复项拒绝。
 
@@ -224,7 +224,7 @@ deterministic CBOR 的 `[domain, payload]` 二元数组；输出编码为
 P0.1 的完整 request/envelope golden fixture 必须由 Harness 与 Runtime 对同一 canonical
 bytes、digest 和 key 逐字节比对；缺少该 fixture 时只能是 `target`，不能是 `proven`。
 
-### 3.3.1 Cross-contract identity mapping
+#### 3.3.1 Cross-contract identity mapping
 
 | Harness wire field | Runtime wire field / binding | Rule |
 | --- | --- | --- |
@@ -254,7 +254,7 @@ configured retention window 和所有 reader 完成切换。Legacy adapter 只�
 `WorldCommitRecordV1(status=committed)` 与 canonical receipt 时才允许报告 success；旧的
 success flag/summary 本身一律映射为 `legacy_no_cognition_proof`，不得伪造 committed。
 
-### 3.3.2 Session/Turn mapping seam
+#### 3.3.2 Session/Turn mapping seam
 
 Harness exclusively allocates and owns agent_session_id、agent_turn_id 和
 decision_request_id。Runtime 不以 local process/session id 替换它们，只验证精确映射并持久化。
