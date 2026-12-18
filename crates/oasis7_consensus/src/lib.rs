@@ -4,8 +4,6 @@ pub mod authority_commit_verifier;
 mod dht;
 mod ed25519_signer_policy;
 pub mod formal_bft_payload_v3;
-#[cfg_attr(not(test), allow(dead_code))] // Dark until the caller migration.
-mod private_actions_budget_v3;
 mod lease;
 mod membership;
 mod membership_logic;
@@ -21,6 +19,8 @@ pub mod node_consensus_signature;
 mod node_pos_core;
 pub mod normal_tick_input;
 mod pos;
+#[cfg_attr(not(test), allow(dead_code))] // Dark until the caller migration.
+mod private_actions_budget_v3;
 mod quorum;
 pub mod replicated_execution_input;
 mod sequencer_mainloop;
