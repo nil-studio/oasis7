@@ -35,6 +35,15 @@ def verify_web_bytes(path, expected, actual, identity):
     browser = runtime.get("browserGameClient")
     if browser is not None and (browser.get("servicePublicKey") != identity.get("service_public_key") or browser.get("world") != {"world_id": identity.get("world_id"), "genesis_digest": identity.get("genesis_hash")}):
         raise ValueError("public HTML browser world trust differs from original identity")
+    if "orthogonalContinue" in runtime:
+        # Continue bypasses the participant proxy. Its public pins must still
+        # match this deployment and may never supply a route or private upstream.
+        service = identity.get("service_public_key")
+        world = {"world_id": identity.get("world_id"), "genesis_digest": identity.get("genesis_hash")}
+        if (not isinstance(service, str) or not re.fullmatch(r"[0-9a-f]{64}", service)
+                or not all(isinstance(value, str) and value.strip() for value in world.values())
+                or runtime["orthogonalContinue"] != {"servicePublicKey": service, "world": world}):
+            raise ValueError("public HTML Continue trust differs from original identity")
     if path.name == "index.html":
         marker = expected.find(b".well-known/trunk/ws")
         if marker >= 0:
