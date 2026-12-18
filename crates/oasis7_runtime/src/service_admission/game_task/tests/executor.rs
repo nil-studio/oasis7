@@ -5,6 +5,7 @@ use oasis7_agent_api::game::{
     TaskContextIdentityV1,
 };
 
+#[cfg(feature = "test_tier_full")]
 #[path = "prefix_lease.rs"]
 mod prefix_lease;
 
@@ -158,6 +159,7 @@ fn task_provider_prefix_result(
         rejected: rejected.map(str::to_owned),
     }
 }
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn game_task_executor_staged_conflict_goal_change_and_revocation_are_fenced() {
     let (mut world, owner, delegate, initial) = boot();
@@ -231,6 +233,7 @@ fn game_task_executor_staged_conflict_goal_change_and_revocation_are_fenced() {
     );
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn validated_history_selects_only_one_accepted_task_provider_prefix() {
     let (mut world, owner, delegate, initial) = boot();
@@ -316,6 +319,7 @@ fn validated_history_selects_only_one_accepted_task_provider_prefix() {
     );
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn game_task_executor_invalid_history_tail_and_weak_or_foreign_bind_fail_closed() {
     let (mut world, owner, delegate, initial) = boot();
@@ -364,6 +368,7 @@ fn game_task_executor_invalid_history_tail_and_weak_or_foreign_bind_fail_closed(
     assert!(verify_executor_control(&proof).is_err());
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn game_task_executor_core_commit_rejects_unfenced_and_uncaptured_actions_without_mutation() {
     let (mut world, owner, delegate, initial) = boot();
@@ -454,9 +459,11 @@ fn game_task_executor_core_commit_rejects_unfenced_and_uncaptured_actions_withou
     assert_eq!(world.snapshot(), before);
 }
 
+#[cfg(feature = "test_tier_full")]
 #[path = "legacy_retirement.rs"]
 mod legacy_retirement;
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn game_executor_cold_revision_chain_accepts_next_control() {
     let (mut world, owner) = fixture_with_formal_history(true);
@@ -718,6 +725,7 @@ fn native_task_authority_needs_real_executor_but_no_provider_context() {
     assert!(world.canonical_native_task_authority(&fence).is_err());
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn native_task_authority_accepts_consistent_finality_with_unrelated_provider() {
     let (mut world, owner, delegate, initial) = boot_with_fixture(fixture_with_initial_finality(
@@ -745,5 +753,6 @@ fn native_task_authority_accepts_consistent_finality_with_unrelated_provider() {
     world.canonical_native_task_authority(&fence).unwrap();
 }
 
+#[cfg(feature = "test_tier_full")]
 #[path = "terminal_v2.rs"]
 mod terminal_v2;

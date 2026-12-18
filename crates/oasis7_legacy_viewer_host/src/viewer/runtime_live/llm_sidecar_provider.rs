@@ -3,14 +3,8 @@ use super::*;
 use std::net::IpAddr;
 
 pub(super) fn env_requests_provider_backend() -> bool {
-    named_env_var_any(&[
-        VIEWER_AGENT_DECISION_SOURCE_ENV,
-        VIEWER_AGENT_PROVIDER_MODE_ENV,
-    ])
-    .map(|value| value.trim().to_string())
-    .as_deref()
-    .and_then(canonical_agent_decision_source)
-    .is_some_and(|value| value == PROVIDER_BACKED_DECISION_SOURCE)
+    std::env::var(VIEWER_AGENT_DECISION_SOURCE_ENV)
+        .is_ok_and(|value| value.trim() == PROVIDER_BACKED_DECISION_SOURCE)
 }
 
 /// The in-crate local-mock capability path is deliberately narrower than the
@@ -26,18 +20,14 @@ pub(in crate::viewer::runtime_live) fn hosted_local_mock_test_lane_enabled(
 
     #[cfg(any(test, feature = "test_tier_required"))]
     {
-        let decision_source = named_env_var_any(&[VIEWER_AGENT_DECISION_SOURCE_ENV]);
-        let backend = named_env_var_any(&[VIEWER_AGENT_PROVIDER_BACKEND_ENV]);
-        let contract = named_env_var_any(&[VIEWER_AGENT_PROVIDER_CONTRACT_ENV]);
-        let transport = named_env_var_any(&[VIEWER_AGENT_PROVIDER_TRANSPORT_ENV]);
-        let profile = named_env_var_any(&[VIEWER_AGENT_PROVIDER_PROFILE_ENV]);
-        let execution_lane = named_env_var_any(&[VIEWER_AGENT_EXECUTION_LANE_ENV]);
-        let provider_url = named_env_var_any(&[VIEWER_AGENT_PROVIDER_URL_ENV]);
+        let backend = std::env::var(VIEWER_AGENT_PROVIDER_BACKEND_ENV).ok();
+        let contract = std::env::var(VIEWER_AGENT_PROVIDER_CONTRACT_ENV).ok();
+        let transport = std::env::var(VIEWER_AGENT_PROVIDER_TRANSPORT_ENV).ok();
+        let profile = std::env::var(VIEWER_AGENT_PROVIDER_PROFILE_ENV).ok();
+        let execution_lane = std::env::var(VIEWER_AGENT_EXECUTION_LANE_ENV).ok();
+        let provider_url = std::env::var(VIEWER_AGENT_PROVIDER_URL_ENV).ok();
 
-        return decision_source
-            .as_deref()
-            .and_then(canonical_agent_decision_source)
-            == Some(PROVIDER_BACKED_DECISION_SOURCE)
+        return env_requests_provider_backend()
             && backend
                 .as_deref()
                 .and_then(canonical_agent_provider_backend)
@@ -155,53 +145,45 @@ fn parse_provider_host_port(authority: &str) -> Option<(&str, &str)> {
 
 pub(in crate::viewer::runtime_live) fn provider_settings_from_env()
 -> Result<Option<ProviderDecisionSettings>, String> {
-    let decision_source = named_env_var_any(&[
-        VIEWER_AGENT_DECISION_SOURCE_ENV,
-        VIEWER_AGENT_PROVIDER_MODE_ENV,
-    ])
-    .unwrap_or_default();
+    if std::env::var_os("OASIS7_AGENT_PROVIDER_MODE").is_some() {
+        return Err(format!(
+            "OASIS7_AGENT_PROVIDER_MODE was retired; use {VIEWER_AGENT_DECISION_SOURCE_ENV}"
+        ));
+    }
+    let decision_source = std::env::var(VIEWER_AGENT_DECISION_SOURCE_ENV).unwrap_or_default();
     let decision_source = decision_source.trim();
     if decision_source.is_empty() || decision_source == BUILTIN_LLM_DECISION_SOURCE {
         return Ok(None);
     }
-    let Some(_) = canonical_agent_decision_source(decision_source) else {
+    if decision_source != PROVIDER_BACKED_DECISION_SOURCE {
         return Err(format!(
             "unsupported agent decision source `{decision_source}`; expected builtin_llm or provider_backed"
         ));
-    };
+    }
 
-    let backend = named_env_var_any(&[
-        VIEWER_AGENT_PROVIDER_BACKEND_ENV,
-        VIEWER_AGENT_PROVIDER_MODE_ENV,
-    ])
-    .unwrap_or_else(|| LOCAL_BRIDGE_PROVIDER_BACKEND.to_string());
+    let backend = std::env::var(VIEWER_AGENT_PROVIDER_BACKEND_ENV)
+        .unwrap_or_else(|_| LOCAL_BRIDGE_PROVIDER_BACKEND.to_string());
     let Some(_) = canonical_agent_provider_backend(backend.as_str()) else {
         return Err(format!(
             "unsupported agent provider backend `{backend}`; expected provider_local_bridge or provider_local_mock"
         ));
     };
-    let contract = named_env_var_any(&[
-        VIEWER_AGENT_PROVIDER_CONTRACT_ENV,
-        VIEWER_AGENT_PROVIDER_MODE_ENV,
-    ])
-    .unwrap_or_else(|| WORLDSIM_PROVIDER_CONTRACT.to_string());
+    let contract = std::env::var(VIEWER_AGENT_PROVIDER_CONTRACT_ENV)
+        .unwrap_or_else(|_| WORLDSIM_PROVIDER_CONTRACT.to_string());
     let Some(_) = canonical_agent_provider_contract(contract.as_str()) else {
         return Err(format!(
             "unsupported agent provider contract `{contract}`; expected worldsim_provider_v1"
         ));
     };
-    let transport = named_env_var_any(&[
-        VIEWER_AGENT_PROVIDER_TRANSPORT_ENV,
-        VIEWER_AGENT_PROVIDER_MODE_ENV,
-    ])
-    .unwrap_or_else(|| LOOPBACK_HTTP_PROVIDER_TRANSPORT.to_string());
-    let Some(_) = canonical_agent_provider_transport(transport.as_str()) else {
+    let transport = std::env::var(VIEWER_AGENT_PROVIDER_TRANSPORT_ENV)
+        .unwrap_or_else(|_| LOOPBACK_HTTP_PROVIDER_TRANSPORT.to_string());
+    let Some(transport) = canonical_agent_provider_transport(transport.as_str()) else {
         return Err(format!(
             "unsupported agent provider transport `{transport}`; expected loopback_http or remote_https"
         ));
     };
 
-    let base_url = named_env_var_any(&[VIEWER_AGENT_PROVIDER_URL_ENV]).unwrap_or_default();
+    let base_url = std::env::var(VIEWER_AGENT_PROVIDER_URL_ENV).unwrap_or_default();
     let base_url = base_url.trim();
     if base_url.is_empty() {
         return Err(format!(
@@ -209,7 +191,8 @@ pub(in crate::viewer::runtime_live) fn provider_settings_from_env()
         ));
     }
 
-    let connect_timeout_ms = named_env_var_any(&[VIEWER_AGENT_PROVIDER_CONNECT_TIMEOUT_MS_ENV])
+    let connect_timeout_ms = std::env::var(VIEWER_AGENT_PROVIDER_CONNECT_TIMEOUT_MS_ENV)
+        .ok()
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
         .map(|value| {
@@ -226,7 +209,8 @@ pub(in crate::viewer::runtime_live) fn provider_settings_from_env()
             "{VIEWER_AGENT_PROVIDER_CONNECT_TIMEOUT_MS_ENV} must be greater than zero"
         ));
     }
-    let decision_timeout_ms = named_env_var_any(&[VIEWER_AGENT_PROVIDER_DECISION_TIMEOUT_MS_ENV])
+    let decision_timeout_ms = std::env::var(VIEWER_AGENT_PROVIDER_DECISION_TIMEOUT_MS_ENV)
+        .ok()
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
         .map(|value| {
@@ -244,8 +228,8 @@ pub(in crate::viewer::runtime_live) fn provider_settings_from_env()
         ));
     }
 
-    let agent_profile = named_env_var_any(&[VIEWER_AGENT_PROVIDER_PROFILE_ENV])
-        .unwrap_or_else(|| DEFAULT_PROVIDER_AGENT_PROFILE.to_string());
+    let agent_profile = std::env::var(VIEWER_AGENT_PROVIDER_PROFILE_ENV)
+        .unwrap_or_else(|_| DEFAULT_PROVIDER_AGENT_PROFILE.to_string());
     let agent_profile = agent_profile.trim();
     if agent_profile.is_empty() {
         return Err(format!(
@@ -253,11 +237,12 @@ pub(in crate::viewer::runtime_live) fn provider_settings_from_env()
         ));
     }
 
-    let auth_token = named_env_var_any(&[VIEWER_AGENT_PROVIDER_AUTH_TOKEN_ENV])
+    let auth_token = std::env::var(VIEWER_AGENT_PROVIDER_AUTH_TOKEN_ENV)
+        .ok()
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty());
 
-    let execution_mode = named_env_var_any(&[VIEWER_AGENT_EXECUTION_LANE_ENV])
+    let execution_mode = std::env::var(VIEWER_AGENT_EXECUTION_LANE_ENV).ok()
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
         .map(|value| {
@@ -271,17 +256,13 @@ pub(in crate::viewer::runtime_live) fn provider_settings_from_env()
         .unwrap_or(ProviderExecutionMode::HeadlessAgent);
 
     Ok(Some(ProviderDecisionSettings {
-        requested_provider_mode: decision_source.to_string(),
-        provider_transport: canonical_agent_provider_transport(transport.as_str())
-            .unwrap_or(LOOPBACK_HTTP_PROVIDER_TRANSPORT)
-            .to_string(),
+        provider_transport: transport.to_string(),
         base_url: base_url.to_string(),
         auth_token,
         connect_timeout_ms,
         decision_timeout_ms,
         agent_profile: agent_profile.to_string(),
         execution_mode,
-        fallback_reason: provider_mode_fallback_reason(decision_source),
     }))
 }
 
@@ -335,56 +316,25 @@ pub(super) fn provider_phase1_memory_summary() -> String {
     .to_string()
 }
 
-fn canonical_agent_decision_source(raw: &str) -> Option<&'static str> {
-    match raw.trim() {
-        BUILTIN_LLM_DECISION_SOURCE => Some(BUILTIN_LLM_DECISION_SOURCE),
-        PROVIDER_BACKED_DECISION_SOURCE
-        | PROVIDER_LOOPBACK_HTTP_IMPLEMENTATION
-        | AGENT_DIRECT_CONNECT_PROVIDER_MODE_ALIAS => Some(PROVIDER_BACKED_DECISION_SOURCE),
-        _ => None,
-    }
-}
-
 fn canonical_agent_provider_backend(raw: &str) -> Option<&'static str> {
     match raw.trim() {
         LOCAL_MOCK_PROVIDER_BACKEND => Some(LOCAL_MOCK_PROVIDER_BACKEND),
-        LOCAL_BRIDGE_PROVIDER_BACKEND
-        | PROVIDER_LOOPBACK_HTTP_IMPLEMENTATION
-        | AGENT_DIRECT_CONNECT_PROVIDER_MODE_ALIAS => Some(LOCAL_BRIDGE_PROVIDER_BACKEND),
+        LOCAL_BRIDGE_PROVIDER_BACKEND => Some(LOCAL_BRIDGE_PROVIDER_BACKEND),
         _ => None,
     }
 }
 
 fn canonical_agent_provider_contract(raw: &str) -> Option<&'static str> {
     match raw.trim() {
-        WORLDSIM_PROVIDER_CONTRACT
-        | PROVIDER_LOOPBACK_HTTP_IMPLEMENTATION
-        | AGENT_DIRECT_CONNECT_PROVIDER_MODE_ALIAS => Some(WORLDSIM_PROVIDER_CONTRACT),
+        WORLDSIM_PROVIDER_CONTRACT => Some(WORLDSIM_PROVIDER_CONTRACT),
         _ => None,
     }
 }
 
 fn canonical_agent_provider_transport(raw: &str) -> Option<&'static str> {
     match raw.trim() {
-        LOOPBACK_HTTP_PROVIDER_TRANSPORT
-        | PROVIDER_LOOPBACK_HTTP_IMPLEMENTATION
-        | AGENT_DIRECT_CONNECT_PROVIDER_MODE_ALIAS => Some(LOOPBACK_HTTP_PROVIDER_TRANSPORT),
+        LOOPBACK_HTTP_PROVIDER_TRANSPORT => Some(LOOPBACK_HTTP_PROVIDER_TRANSPORT),
         REMOTE_HTTPS_PROVIDER_TRANSPORT => Some(REMOTE_HTTPS_PROVIDER_TRANSPORT),
-        _ => None,
-    }
-}
-
-fn named_env_var_any(env_names: &[&str]) -> Option<String> {
-    env_names
-        .iter()
-        .find_map(|env_name| std::env::var(env_name).ok())
-}
-
-fn provider_mode_fallback_reason(provider_mode: &str) -> Option<String> {
-    match provider_mode.trim() {
-        AGENT_DIRECT_CONNECT_PROVIDER_MODE_ALIAS => {
-            Some("provider_mode_alias:agent_direct_connect".to_string())
-        }
         _ => None,
     }
 }

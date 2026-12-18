@@ -2,6 +2,9 @@ use super::core::{Binding, Migration};
 use super::*;
 use crate::world::paged_actions::tests::{quota, work};
 use oasis7_proto::memory_budget::MemoryBudget;
+use oasis7_wasm_abi::rule_plan::decode_rule_plan_v1;
+#[path = "activation_core_storage_tests.rs"]
+mod core_storage;
 #[path = "activation_evidence_fixture.rs"]
 mod fixture;
 use fixture::{Fixture, LIMITS, WASM, fixture, reference};
@@ -42,7 +45,14 @@ fn bounded(input: Evidence<'_>, limits: Limits, cancel: impl FnMut() -> bool) ->
     assert_eq!(ctx.is_poisoned(), result.is_err());
     drop(ctx);
     // A paid validation error can itself own an admitted diagnostic.
-    if !matches!(&result, Err(StageError::PaidWorld { .. })) {
+    if let Ok(candidate) = &result {
+        assert!(candidate.core.uses_budget(&memory));
+        assert!(candidate.plan.uses_budget(&memory));
+        assert_eq!(
+            memory.used(),
+            candidate.plan.reserved_bytes() + candidate.core.reserved_bytes()
+        );
+    } else if !matches!(&result, Err(StageError::PaidWorld { .. })) {
         assert_eq!(memory.used(), 0);
     }
     result
@@ -73,13 +83,74 @@ fn activation_preserves_distinct_approval_application_and_plan_digests() {
         );
         f.core.effective_canonical_height += 1;
         let later = f.check().unwrap();
-        assert_eq!(candidate.plan, later.plan);
+        assert_eq!(*candidate.plan, *later.plan);
         assert_ne!(candidate.activation_id, later.activation_id);
         assert_ne!(candidate.plan_hash, later.plan_hash);
         assert_eq!(
             f.before.current_manifest_hash().unwrap(),
             hex::encode(f.core.base_manifest_hash.0)
         );
+    }
+}
+
+#[test]
+fn activation_plan_holds_one_pool_charge_and_refuses_a_second_short_candidate() {
+    let f = fixture(false);
+    let mut required = size_of::<RulePlanV1>();
+    let expected =
+        oasis7_wasm_abi::rule_plan::decode_rule_plan_with_admission_v1(&f.body, LIMITS.plan, |n| {
+            required += n;
+            true
+        })
+        .unwrap();
+    const CAP: usize = 1 << 20;
+    let memory = MemoryBudget::new(CAP, 0).unwrap();
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
+    let rival = memory
+        .reserve_ordinary(CAP - memory.used() - 2 * required + 1)
+        .unwrap();
+    let base = memory.used();
+    let first = plan_decode::decode(&f.body, LIMITS.plan, &mut ctx).unwrap();
+    assert_eq!(*first, expected);
+    assert_eq!(first.reserved_bytes(), required);
+    assert!(first.uses_budget(&memory));
+    assert_eq!(memory.used(), base + required);
+    assert!(matches!(
+        plan_decode::decode(&f.body, LIMITS.plan, &mut ctx),
+        Err(StageError::Memory(_))
+    ));
+    assert!(ctx.is_poisoned());
+    assert_eq!(memory.used(), base + required);
+    drop(ctx);
+    drop(rival);
+    assert_eq!(memory.used(), required);
+    drop(first);
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn activation_plan_releases_partial_allocations_after_cancellation_or_bad_wire() {
+    let f = fixture(true);
+    for cancel in [true, false] {
+        let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+        let mut io = quota();
+        let base = std::cell::Cell::new(usize::MAX);
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || {
+            cancel && memory.used() > base.get()
+        })
+        .unwrap();
+        base.set(memory.used() + size_of::<RulePlanV1>() + "pre_fifo".len());
+        let end = f.body.len() - usize::from(!cancel);
+        let result = plan_decode::decode(&f.body[..end], LIMITS.plan, &mut ctx);
+        if cancel {
+            assert!(matches!(result, Err(StageError::Control(_))));
+        } else {
+            assert!(matches!(result, Err(Invalid("unsupported rule plan body"))));
+        }
+        assert!(ctx.is_poisoned());
+        drop(ctx);
+        assert_eq!(memory.used(), 0);
     }
 }
 
@@ -241,6 +312,22 @@ fn activation_sets_have_strict_complete_keys() {
             Err(Invalid("activation core shape"))
         ))
     });
+}
+
+#[test]
+fn activation_rejects_nonminimal_certificate_even_with_rebound_reference() {
+    let mut f = fixture(true);
+    // Retain the exact map entries and signatures, but widen the map header.
+    let count = f.receipt[0].checked_sub(0xa0).unwrap();
+    assert!(count < 24);
+    f.receipt.splice(..1, [0xb8, count]);
+    let cert: GovernanceFinalityCertificate = serde_cbor::from_slice(&f.receipt).unwrap();
+    assert_ne!(encode_canonical_cbor(&cert).unwrap(), f.receipt);
+    f.core.governance_receipt_ref = reference(&f.receipt);
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("noncanonical governance certificate"))
+    ));
 }
 
 #[test]
@@ -565,16 +652,75 @@ fn plan_reference_requires_one_signed_commitment_without_alternate_body() {
 }
 
 #[test]
-fn plan_reference_checks_signed_length_and_canonical_digest() {
+fn plan_reference_requires_canonical_decimal_length_in_signed_json() {
     use serde_json::json;
-    for invalid in [json!(0), json!(-1), json!("1"), json!(1.5)] {
+    for strip in [true, false] {
+        let numeric = fixture::signed_fixture(strip, |body, entry| {
+            entry.as_mut().unwrap()["byte_length"] = json!(body.len());
+        });
+        assert!(matches!(
+            numeric.check(),
+            Err(Invalid("plan reference length"))
+        ));
+        fixture(strip).check().unwrap();
+    }
+    for invalid in [
+        json!(0),
+        json!(-1),
+        json!(1.5),
+        json!(null),
+        json!(""),
+        json!("0"),
+        json!("01"),
+        json!("+1"),
+        json!("-1"),
+        json!("1 "),
+        json!("1e0"),
+        json!("１"),
+        json!("18446744073709551616"),
+        json!("1".repeat(21)),
+    ] {
         let f = fixture::signed_fixture(true, |_, entry| {
             entry.as_mut().unwrap()["byte_length"] = invalid;
         });
         assert!(matches!(f.check(), Err(Invalid("plan reference length"))));
     }
+    // Both ends of the nonzero range parse. Neither matches the actual plan.
+    for length in [1, u64::MAX] {
+        let wrong_length = fixture::signed_fixture(true, |_, entry| {
+            entry.as_mut().unwrap()["byte_length"] = json!(length.to_string());
+        });
+        assert!(matches!(
+            wrong_length.check(),
+            Err(Invalid("activation reference length"))
+        ));
+    }
+}
+
+#[test]
+fn signed_plan_reference_rejects_malformed_digest_before_body_comparison() {
+    use serde_json::json;
+    for strip in [true, false] {
+        fixture(strip).check().unwrap();
+        for (digest, expected) in [
+            (json!(null), "plan reference digest"),
+            (json!("a".repeat(63)), "noncanonical digest"),
+            (json!("a".repeat(65)), "noncanonical digest"),
+            (json!(format!("{}g", "a".repeat(63))), "invalid digest"),
+        ] {
+            let f = fixture::signed_fixture(strip, |_, entry| {
+                entry.as_mut().unwrap()["digest"] = digest;
+            });
+            assert!(matches!(f.check(), Err(Invalid(reason)) if reason == expected));
+        }
+    }
+}
+
+#[test]
+fn plan_reference_checks_signed_length_and_canonical_digest() {
+    use serde_json::json;
     let wrong_length = fixture::signed_fixture(true, |body, entry| {
-        entry.as_mut().unwrap()["byte_length"] = json!(body.len() + 1);
+        entry.as_mut().unwrap()["byte_length"] = json!((body.len() + 1).to_string());
     });
     assert!(matches!(
         wrong_length.check(),
@@ -776,4 +922,36 @@ fn activation_manifest_digest_reserves_and_releases_ordinary_memory() {
         drop(ctx);
         assert_eq!(memory.used(), 0);
     }
+}
+
+#[test]
+fn activation_preflights_both_original_maps_before_canonical_comparison() {
+    fn indefinite(bytes: &mut Vec<u8>) {
+        assert!((0xa0..=0xb7).contains(&bytes[0]));
+        bytes[0] = 0xbf;
+        bytes.push(0xff);
+    }
+    let mut f = fixture(true);
+    f.with(|input| {
+        let mut bytes = input.core_bytes.to_vec();
+        indefinite(&mut bytes);
+        // The typed decoder accepts this equivalent map. Reject the wire
+        // shape even when the enclosing commitment is recomputed.
+        serde_cbor::from_slice::<Core>(&bytes).unwrap();
+        assert!(matches!(
+            run(Evidence {
+                core_bytes: &bytes,
+                activation_id: domain_hash(b"oasis7/version-activation/v1", &bytes),
+                ..input
+            }),
+            Err(Invalid("activation core shape"))
+        ));
+    });
+    indefinite(&mut f.receipt);
+    serde_cbor::from_slice::<GovernanceFinalityCertificate>(&f.receipt).unwrap();
+    f.core.governance_receipt_ref = reference(&f.receipt);
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("governance certificate shape"))
+    ));
 }

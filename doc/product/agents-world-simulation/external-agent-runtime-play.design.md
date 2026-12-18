@@ -58,7 +58,7 @@ Trace refs: O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196；承接 [REQ-EXT-018](e
 
 玩家向已有 Runtime 表达“使用 oasis7 Skill，连接我获授权的世界 Agent，开始首项工业目标”。Skill 先说明自己的来源和适配范围，Runtime 使用已有的工具调用能力验证游戏 API 版本、认证/委托、当前目标和能力目录；任何需授权的步骤由有权玩家确认。Skill 不是能修改世界的实体，不复制模型密钥，也不依赖向 Prompt 贴长期 token。
 
-Runtime 获得合法授权后，自行进行“观察 → 确定下一动作 → 向 Game API 提交 → 读取 pending/committed/rejected/failed 或增量事件 → 更新自身计划”的循环。用户无需了解 `provider_loopback_http` 的启动参数，也无需为玩游戏运行一套模型 Provider 回调服务。世界不替 Runtime 运行其私有多 Agent 工作流；外部推理停止时，世界继续但不会凭空有新外部认知。
+Runtime 获得合法授权后，自行进行“观察 → 确定下一动作 → 向 Game API 提交 → 读取 pending/committed/rejected/failed 或增量事件 → 更新自身计划”的循环。用户无需运行模型 Provider 回调服务即可使用此游戏入口。世界不替 Runtime 运行其私有多 Agent 工作流；外部推理停止时，世界继续但不会凭空有新外部认知。
 
 首次访问时，默认只呈现“连接目标/有效身份、受控 Agent、当前目标、关键世界反馈、阻塞/恢复”。只有用户需要排错时才展开 Skill 版本、Game API 协议状态、网络/认证错误和诊断；不把 HTTPS 连上、Skill 文档已下载或 MCP 已识别某个工具当作已进入可玩的 Agent 会话。
 

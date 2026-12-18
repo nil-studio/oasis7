@@ -1,6 +1,10 @@
-use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use ed25519_dalek::{Signature, Signer, Verifier, VerifyingKey};
 use serde::Serialize;
 
+use crate::auth_field_support::{
+    decode_hex_array, normalize_public_key_field, normalize_required_field, signing_key_from_hex,
+    verify_keypair_match,
+};
 use crate::viewer_protocol::{
     DIRECTOR_CAPABILITY_ACTION, DIRECTOR_CAPABILITY_AUDIENCE, DIRECTOR_CAPABILITY_DOMAIN,
     DIRECTOR_CAPABILITY_GRANT_VERSION, DIRECTOR_CAPABILITY_MAX_TTL_MS, DIRECTOR_CAPABILITY_SCOPE,
@@ -263,50 +267,4 @@ fn verify_director_capability_signature(
     verifying_key
         .verify(signing_payload, &Signature::from_bytes(&signature_bytes))
         .map_err(|err| format!("verify director capability signature failed: {err}"))
-}
-
-fn normalize_required_field(raw: &str, label: &str) -> Result<String, String> {
-    let value = raw.trim();
-    if value.is_empty() {
-        return Err(format!("{label} is empty"));
-    }
-    Ok(value.to_string())
-}
-
-fn normalize_public_key_field(raw: &str, label: &str) -> Result<String, String> {
-    let normalized = normalize_required_field(raw, label)?;
-    let bytes = decode_hex_array::<32>(normalized.as_str(), label)?;
-    Ok(hex::encode(bytes))
-}
-
-fn signing_key_from_hex(private_key_hex: &str, label: &str) -> Result<SigningKey, String> {
-    let private_key_bytes = decode_hex_array::<32>(private_key_hex, label)?;
-    Ok(SigningKey::from_bytes(&private_key_bytes))
-}
-
-fn verify_keypair_match(
-    signing_key: &SigningKey,
-    public_key_hex: &str,
-    label: &str,
-) -> Result<(), String> {
-    let expected_public_key = hex::encode(signing_key.verifying_key().to_bytes());
-    if expected_public_key != public_key_hex {
-        return Err(format!(
-            "{label} does not match private key: expected={expected_public_key} actual={public_key_hex}"
-        ));
-    }
-    Ok(())
-}
-
-fn decode_hex_array<const N: usize>(raw: &str, label: &str) -> Result<[u8; N], String> {
-    let bytes = hex::decode(raw).map_err(|err| format!("decode {label} failed: {err}"))?;
-    if bytes.len() != N {
-        return Err(format!(
-            "{label} length mismatch: expected {N} bytes, got {}",
-            bytes.len()
-        ));
-    }
-    let mut fixed = [0_u8; N];
-    fixed.copy_from_slice(bytes.as_slice());
-    Ok(fixed)
 }

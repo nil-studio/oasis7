@@ -129,7 +129,12 @@ fn public_testnet_loaded_manifest_with_paths(
     }
 }
 
-const _: () = { let _ = (apply_world_governance_registry_overrides, ensure_world_governance_validator_registry); };
+const _: () = {
+    let _ = (
+        apply_world_governance_registry_overrides,
+        ensure_world_governance_validator_registry,
+    );
+};
 
 #[cfg(feature = "test_tier_full")]
 #[test]
@@ -958,6 +963,15 @@ fn genesis_validator_registry_allows_existing_world_with_registry() {
         Some(&public_testnet_loaded_manifest()),
     )
     .expect("existing world with registry should be idempotent");
+    let reloaded =
+        oasis7_runtime_host::world::load_from_dir(temp_dir.as_path()).expect("reload world");
+    let persisted = reloaded
+        .resolve_governance_effective_finality_signer_registry()
+        .expect("resolve persisted finality signer registry")
+        .expect("persisted finality signer registry");
+    assert_eq!(persisted.slot_id, "governance.finality.v1");
+    assert_eq!(persisted.threshold, 1);
+    assert_eq!(persisted.signer_bindings.len(), 1);
 }
 
 #[cfg(feature = "test_tier_full")]

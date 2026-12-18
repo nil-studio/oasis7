@@ -1,11 +1,11 @@
 //! Pure verification for the fixed executor gateway's inner world response.
 //! The caller remains responsible for current authentication and complete fence
 //! validation. This module performs no network, clock or storage operations.
-use super::{SignedServiceResponse, private_goal, request_digest, verify_service_response};
-use serde::{
-    Serialize,
-    de::{DeserializeOwned, IntoDeserializer},
+use super::{
+    SignedResponseDecodeError, SignedServiceResponse, decode_closed_service_response, private_goal,
+    request_digest, verify_service_response,
 };
+use serde::{Serialize, de::DeserializeOwned};
 
 /// Verify the original typed world domain, never the transport gateway domain.
 /// Unknown fields fail closed; the response is bounded before deserialization.
@@ -21,13 +21,10 @@ pub fn verify_world_reply<Q: Serialize, R: Serialize + DeserializeOwned>(
     }
     let value: serde_json::Value = oasis7_agent_api::game::parse_bounded_json(bytes, bound)
         .map_err(|_| "executor gateway signed response malformed")?;
-    let mut ignored = false;
-    let signed: SignedServiceResponse<R> =
-        serde_ignored::deserialize(value.into_deserializer(), |_| ignored = true)
-            .map_err(|_| "executor gateway signed response malformed")?;
-    if ignored {
-        return Err("unsupported executor gateway response field".into());
-    }
+    let signed = decode_closed_service_response::<R>(value).map_err(|error| match error {
+        SignedResponseDecodeError::Malformed => "executor gateway signed response malformed",
+        SignedResponseDecodeError::UnknownField => "unsupported executor gateway response field",
+    })?;
     verify_service_response(path, &request_digest(path, request)?, &signed, trusted_key)?;
     private_goal::verify_owner_signature_strict(
         path,
@@ -696,16 +693,25 @@ mod tests {
         );
         changed = serde_json::to_value(&signed).unwrap();
         changed["payload"]["extra"] = true.into();
-        assert!(
+        let verify = |reply: &serde_json::Value| {
             verify_world_reply::<_, Payload>(
                 domain,
                 &request,
-                &serde_json::to_vec(&changed).unwrap(),
+                &serde_json::to_vec(reply).unwrap(),
                 4096,
-                &public
+                &public,
             )
-            .is_err()
+        };
+        assert_eq!(
+            verify(&changed).unwrap_err(),
+            "unsupported executor gateway response field"
         );
+        changed["payload"]["value"] = false.into();
+        assert_eq!(
+            verify(&changed).unwrap_err(),
+            "executor gateway signed response malformed"
+        );
+        assert!(verify(&serde_json::to_value(&signed).unwrap()).is_ok());
     }
     #[test]
     fn malformed_oversized_and_unknown_fields_fail_closed() {

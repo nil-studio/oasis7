@@ -11,7 +11,7 @@ use super::super::{
     BFT_MAX_ROUNDS_PER_HEIGHT_V2, BftHeightProposerScheduleV2, BftProposerPriorityV2,
     BftValidatorSetV2, VerifiedBftCommitCertificateV2, verify_commit_certificate_v2,
 };
-use super::vote_tally::VoteTally;
+use super::VoteTally;
 use crate::tendermint_v1::BftTimeoutsV1;
 
 mod proposal;

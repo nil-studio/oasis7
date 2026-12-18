@@ -100,11 +100,7 @@ export function createViewerLiveControlAndAuthProofModule({
   }
 
   async function buildPromptControlAuthProof(mode, request, auth) {
-    return getViewerPromptControlModule()?.buildAuthProof(mode, request, auth);
-  }
-
-  async function buildPromptRollbackAuthProof(request, auth) {
-    return getViewerPromptControlModule()?.buildRollbackAuthProof(request, auth);
+    return getViewerPromptControlModule().buildAuthProof(mode, request, auth);
   }
 
   async function buildSessionRegisterAuthProof(request, auth) {
@@ -182,7 +178,7 @@ export function createViewerLiveControlAndAuthProofModule({
 
   return {
     sendControl, runSteps, setMode,
-    buildAgentChatAuthProof, buildPromptControlAuthProof, buildPromptRollbackAuthProof,
+    buildAgentChatAuthProof, buildPromptControlAuthProof,
     buildSessionRegisterAuthProof, buildGameplayActionAuthProof, requestRefineQuote,
   };
 }

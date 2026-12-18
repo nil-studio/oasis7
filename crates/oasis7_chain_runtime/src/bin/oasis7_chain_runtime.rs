@@ -206,22 +206,27 @@ mod tests {
 
     #[test]
     fn failed_stderr_does_not_panic() {
-        struct Failed;
+        struct Failed {
+            writes: usize,
+        }
         impl std::io::Write for Failed {
             fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                self.writes += 1;
                 Err(std::io::ErrorKind::BrokenPipe.into())
             }
             fn flush(&mut self) -> std::io::Result<()> {
                 Ok(())
             }
         }
+        let mut failed = Failed { writes: 0 };
         report_owner_failure(
             "formal runtime writer already has a process owner",
-            &mut Failed,
+            &mut failed,
         );
         for public in PUBLIC_NODE_FAILURES {
-            report_public_failure(public, &mut Failed);
-            report_owner_failure(public, &mut Failed);
+            report_public_failure(public, &mut failed);
+            report_owner_failure(public, &mut failed);
         }
+        assert!(failed.writes > PUBLIC_NODE_FAILURES.len());
     }
 }

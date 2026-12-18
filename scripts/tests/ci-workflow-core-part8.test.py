@@ -214,7 +214,7 @@ def validate_mold_identity_order(steps, *, trusted_image=False, portable_worker=
         assert action not in steps
         action = 'run: python3 .github/actions/setup-linux-mold/setup.py --install-dir "$RUNNER_TEMP/release-web-mold"\n'
         guard = ('run: python3 scripts/ci-release-web-image.py --preflight --image-source '
-                 'd6edad6662822f16121050684638d15c04ca9cba --source "$GITHUB_SHA"\n')
+                 '38969bea559bafa8e247ff2014f6bf572b98b574 --source "$GITHUB_SHA"\n')
         assert steps.count(guard) == 1
         assert steps.count(action) == 1
         assert steps.index('uses: actions/checkout@') < steps.index(guard) < steps.index(action)
@@ -278,7 +278,7 @@ class WorkflowCorePart8(unittest.TestCase):
                         filename == 'rust-cache.yml' and name == 'worker-build-cache'
                         and '    container:' in jobs[name]), release_web=(
                         filename == 'rust-cache.yml' and name == 'web-wasm-cache'
-                        and '      image: ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:38fa5cf05b07dce99dd5ccba8cc93f14e2e0f1ed0f24cf2ee885c7dca0aa40e2\n' in jobs[name]))
+                        and '      image: ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:c1bf7a7e97dfc77004f957dc0ca3b89f06508bee4985fc276b69feec3fe1a78b\n' in jobs[name]))
                     if filename == 'rust-cache.yml' and name == 'web-wasm-cache' and '    container:' in jobs[name]:
                         mold = next(part for part in re.findall(r'^      - .*?(?=^      - |\Z)', steps, re.M | re.S)
                                     if 'setup-linux-mold/setup.py' in part)
@@ -648,7 +648,7 @@ class WorkflowCorePart8(unittest.TestCase):
         for changed in (direct.replace('persist-credentials: false', 'persist-credentials: true', 1),
                         direct.replace('          fetch-depth: 0', '          path: another', 1),
                         direct.replace('          fetch-depth: 0', '          repository: another/repo', 1),
-                        direct.replace('run: python3 scripts/ci-workspace-cache.py identity', 'run: false #', 1)):
+                        direct.replace('run: python3 scripts/ci-workspace-cache.py identity' if 'run: python3 scripts/ci-workspace-cache.py identity' in direct else 'workspace-cache identity', 'run: false #', 1)):
             with patch.dict(JOBS, {writer: changed}):
                 if 'sparse-checkout: ${{' in direct and 'run: false #' not in changed:
                     with self.assertRaises(AssertionError):

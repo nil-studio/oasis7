@@ -6,7 +6,7 @@
 - 上位产品 PRD：[prd.md](prd.md)
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
-- Last reviewed：2026-10-19
+- Last reviewed：2026-12-17
 - 专业域权威：[`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)
 
 - 配套专业系统设计：[紧急保供授权、冻结分配与结算](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-001)（DES-WR-ES-001..004；目标技术合同，不代表已实现）。
@@ -102,6 +102,11 @@
 
 ### 5.1 可验证的市场状态与保供要求
 
+<a id="es-shared-review-baselines"></a>
+> **本节要求卡共同设计与静态审读基线：**
+> - **共同系统设计承接：** 各卡系统设计依据均联合配套专业设计的 §§6–10 共同数据/接口、原子性、兼容与恢复合同；设计中的首版政策与接口均已给出，但政策平衡与实际效果尚未验证，不由“已覆盖”推导已上线。
+> - **静态审读基线（`2026-10-19` `e4bfdb8d`）：** 源码固定 `nil-studio/oasis7@e4bfdb8d2f03a3ccdc4a61a622881c19dbd272c6`，设计为当次 PR 工作树；固定代码路径与 producer/状态审读统一见[实现基线](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#es-implementation-baseline)（实施关联 [#4866](https://github.com/nil-studio/oasis7/issues/4866)，文档核对不关闭实现任务）。审读环境限仓库默认/native 与随仓 builtin 的静态审读；未执行 Rust、正式玩家入口、跨节点或业务验收，不覆盖未知线上工件。
+
 <a id="req-wr-es-001"></a>
 ### REQ-WR-ES-001：常态市场与紧急保供必须按证据分界
 
@@ -109,10 +114,10 @@ Trace ID: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1
 
 - 系统设计状态：已覆盖
 - 实现状态：部分实现
-- 系统设计依据：[DES-WR-ES-001](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-001)及其 §§6–10 的共同数据/接口、原子性、兼容和恢复合同；本条覆盖危机证据、normal/effective 覆盖分离、首版政策、完整授权包、权限/预算、新鲜度与期限逐提交校验。
-- 实现与验证依据：普通材料市场报价、短缺拒绝和原生危机生命周期仍在；它们没有签发本合同紧急资格。固定代码路径与 producer/状态审读见[实现基线](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#es-implementation-baseline)；实施关联 [#4866](https://github.com/nil-studio/oasis7/issues/4866)，本次文档不关闭实现任务。
-- 核对日期与基线：2026-10-19；源码 `nil-studio/oasis7@e4bfdb8d2f03a3ccdc4a61a622881c19dbd272c6`，设计为本次 PR 工作树。范围为仓库默认/native 与随仓 builtin 的静态审读；未执行 Rust、正式玩家入口、跨节点或业务验收，不覆盖未知线上工件。
-- 剩余范围：设计中的首版政策与接口已给出；实现仍需专用最低服务义务/证据 producer、授权命令与预算状态、原子校验和读面。政策平衡与实际效果尚未验证，不由“已覆盖”推导已上线。
+- 系统设计依据：[DES-WR-ES-001](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-001)：本条覆盖危机证据、normal/effective 覆盖分离、首版政策、完整授权包、权限/预算、新鲜度与期限逐提交校验。
+- 实现与验证依据：普通材料市场报价、短缺拒绝和原生危机生命周期仍在；它们没有签发本合同紧急资格（见[实现基线](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#es-implementation-baseline)）。
+- 核对日期与基线：2026-10-19（[同本节 `e4bfdb8d` 共同基线](#es-shared-review-baselines)）。
+- 剩余范围：实现仍需专用最低服务义务/证据 producer、授权命令与预算状态、原子校验和读面。
 
 - 要求：普通价格波动、局部故障和暂时短缺维持常态市场；只有预声明的系统性必需品危机具备证据、范围、授权来源、起止时间、介入方式和复核入口的最小授权包时，才可产生紧急世界效果。
 - 专业权威：[`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)
@@ -123,7 +128,6 @@ Trace ID: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1
 
 Trace refs: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1；声明：[REQ-WR-ES-001](#req-wr-es-001)；适用范围沿用本 AC 原覆盖条件。
 
-- 覆盖要求：REQ-WR-ES-001
 - 给定：一个普通价格波动、局部设施故障或证据完整的系统性必需品危机。
 - 当：系统评估是否启动紧急采购、补偿、分配或 rationing。
 - 则：前两类继续按常态规则处理；危机只有满足首版连续观测、常态缺口、跨地点/主体、成熟期和新鲜度门槛，且最小授权包、预算来源及权限完整时才可介入，缺任一项则原子拒绝。使用保供承诺填平 effective_coverage 不得自行证明常态恢复。
@@ -135,10 +139,10 @@ Trace ID: O7-REQ-18fe18ca-4920-4fe0-aad3-69b5fc7b80a7
 
 - 系统设计状态：已覆盖
 - 实现状态：未实现
-- 系统设计依据：[DES-WR-ES-002](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-002)及其 §§6–10 的共同数据/接口、原子性、兼容和恢复合同；本条覆盖固定窗口、完整不可变五类快照、按主体聚合的确定性分配、跨地点共用资源与需求/预算联合 CAS。
-- 实现与验证依据：沿 typed action、事件、bootstrap、native/builtin producer、WorldState 与 publication 核对，尚无本合同批次/需求/分配及其 receipt；普通快照与原子底座不代签业务。固定代码路径与 producer/状态审读见[实现基线](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#es-implementation-baseline)；实施关联 [#4866](https://github.com/nil-studio/oasis7/issues/4866)，本次文档不关闭实现任务。
-- 核对日期与基线：2026-10-19；源码 `nil-studio/oasis7@e4bfdb8d2f03a3ccdc4a61a622881c19dbd272c6`，设计为本次 PR 工作树。范围为仓库默认/native 与随仓 builtin 的静态审读；未执行 Rust、正式玩家入口、跨节点或业务验收，不覆盖未知线上工件。
-- 剩余范围：设计中的首版政策与接口已给出；实现仍需冻结批次与分配 producer、共享资源/资金/需求占用、同源 reducer 和专用重排/竞争验收。政策平衡与实际效果尚未验证，不由“已覆盖”推导已上线。
+- 系统设计依据：[DES-WR-ES-002](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-002)：本条覆盖固定窗口、完整不可变五类快照、按主体聚合的确定性分配、跨地点共用资源与需求/预算联合 CAS。
+- 实现与验证依据：沿 typed action、事件、bootstrap、native/builtin producer、WorldState 与 publication 核对，尚无本合同批次/需求/分配及其 receipt；普通快照与原子底座不代签业务。
+- 核对日期与基线：2026-10-19（[同本节 `e4bfdb8d` 共同基线](#es-shared-review-baselines)）。
+- 剩余范围：实现仍需冻结批次与分配 producer、共享资源/资金/需求占用、同源 reducer 和专用重排/竞争验收。
 
 - 要求：同一授权批次必须冻结资格、需求、范围、资源和政策快照，使用已声明的优先依据与 tie resolution；快照漂移只能原子拒绝或形成新批次，不能以隐藏到达顺序追溯重排。
 - 专业权威：[`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)
@@ -149,7 +153,6 @@ Trace ID: O7-REQ-18fe18ca-4920-4fe0-aad3-69b5fc7b80a7
 
 Trace refs: O7-REQ-18fe18ca-4920-4fe0-aad3-69b5fc7b80a7；声明：[REQ-WR-ES-002](#req-wr-es-002)；适用范围沿用本 AC 原覆盖条件。
 
-- 覆盖要求：REQ-WR-ES-002
 - 给定：一个供给不足且已冻结快照的授权批次，包含多个等资格请求。
 - 当：请求以不同到达顺序重复投递、重连或在快照漂移后重试。
 - 则：按首版政策的聚合主体比例与确定性余数处理，等价重排序和回放得到同一 `allocated`/`partial`/`denied`/`expired` 结果；拆号、拆 request 不增份额，制造/市场/其他授权的资源与需求竞争经共同 CAS 裁决。漂移时整批原子拒绝或显式重评，retry/reconnect 不产生第二次分配、补偿或资格。
@@ -161,10 +164,10 @@ Trace ID: O7-REQ-51922b18-cc1e-4894-9c12-66c0a6def6d1
 
 - 系统设计状态：已覆盖
 - 实现状态：未实现
-- 系统设计依据：[DES-WR-ES-003](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-003)及其 §§6–10 的共同数据/接口、原子性、兼容和恢复合同；本条覆盖到期/撤销/恢复关闭、未出发释放与已出发有限履约、跨授权累计需求、数量区间互斥、组织接替、申诉及恢复。
-- 实现与验证依据：普通 Crisis 的 Active/Resolved/TimedOut 不记录本合同授权、待决请求、需求累计或退出处置；现有 snapshot/replay 未承载本业务状态。固定代码路径与 producer/状态审读见[实现基线](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#es-implementation-baseline)；实施关联 [#4866](https://github.com/nil-studio/oasis7/issues/4866)，本次文档不关闭实现任务。
-- 核对日期与基线：2026-10-19；源码 `nil-studio/oasis7@e4bfdb8d2f03a3ccdc4a61a622881c19dbd272c6`，设计为本次 PR 工作树。范围为仓库默认/native 与随仓 builtin 的静态审读；未执行 Rust、正式玩家入口、跨节点或业务验收，不覆盖未知线上工件。
-- 剩余范围：设计中的首版政策与接口已给出；实现仍需授权/承诺生命周期、需求来源与累计账本、退回/损失/复核 adapter、持久恢复和历史/下一步投影。政策平衡与实际效果尚未验证，不由“已覆盖”推导已上线。
+- 系统设计依据：[DES-WR-ES-003](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-003)：本条覆盖到期/撤销/恢复关闭、未出发释放与已出发有限履约、跨授权累计需求、数量区间互斥、组织接替、申诉及恢复。
+- 实现与验证依据：普通 Crisis 的 Active/Resolved/TimedOut 不记录本合同授权、待决请求、需求累计或退出处置；现有 snapshot/replay 未承载本业务状态。
+- 核对日期与基线：2026-10-19（[同本节 `e4bfdb8d` 共同基线](#es-shared-review-baselines)）。
+- 剩余范围：实现仍需授权/承诺生命周期、需求来源与累计账本、退回/损失/复核 adapter、持久恢复和历史/下一步投影。
 
 - 要求：紧急授权到期、撤销或范围改变时，未确认的请求不能自动跨入新授权；未使用资格失效，已确认 receipt 与历史结果保留，玩家可见常态替代、补证、申诉或重新规划路径。
 - 专业权威：[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)
@@ -175,7 +178,6 @@ Trace ID: O7-REQ-51922b18-cc1e-4894-9c12-66c0a6def6d1
 
 Trace refs: O7-REQ-51922b18-cc1e-4894-9c12-66c0a6def6d1；声明：[REQ-WR-ES-003](#req-wr-es-003)；适用范围沿用本 AC 原覆盖条件。
 
-- 覆盖要求：REQ-WR-ES-003
 - 给定：一个旧授权下登记、排队或在途但未取得最终 receipt 的采购或配给请求。
 - 当：授权到期、撤销或被不同范围的续期替代。
 - 则：未承诺请求停止、未出发承诺解除，合法已出发义务仅按原数量/范围/价格/截止和锁款完成或退回；新请求不得继承旧优先级或资格，且扣除旧已履行及活跃承诺。释放与最终结算互斥，部分履行和组织接替不复制同一需求；市场回归常态，已确认历史仍可追溯。
@@ -187,10 +189,10 @@ Trace ID: O7-REQ-c17942de-f8ae-44fe-8525-88560dccf0a3
 
 - 系统设计状态：已覆盖
 - 实现状态：部分实现
-- 系统设计依据：[DES-WR-ES-004](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-004)及其 §§6–10 的共同数据/接口、原子性、兼容和恢复合同；本条覆盖同一义务的采购/补偿/分配/rationing、真实资源/escrow 来源、物理接收/用途限制、部分结算及两维结果投影。
-- 实现与验证依据：普通市场与材料运输仍校验库存、路线、到达及其原始结算；此窄子范围不证明保供专用 allocated/partial、补偿守恒或紧急用途约束。固定代码路径与 producer/状态审读见[实现基线](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#es-implementation-baseline)；实施关联 [#4866](https://github.com/nil-studio/oasis7/issues/4866)，本次文档不关闭实现任务。
-- 核对日期与基线：2026-10-19；源码 `nil-studio/oasis7@e4bfdb8d2f03a3ccdc4a61a622881c19dbd272c6`，设计为本次 PR 工作树。范围为仓库默认/native 与随仓 builtin 的静态审读；未执行 Rust、正式玩家入口、跨节点或业务验收，不覆盖未知线上工件。
-- 剩余范围：设计中的首版政策与接口已给出；实现仍需与真实电力路径、存储/使用、OC escrow/预算的业务联合提交，以及 API/Agent/正式 Viewer、并发与恢复验证。政策平衡与实际效果尚未验证，不由“已覆盖”推导已上线。
+- 系统设计依据：[DES-WR-ES-004](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-004)：本条覆盖同一义务的采购/补偿/分配/rationing、真实资源/escrow 来源、物理接收/用途限制、部分结算及两维结果投影。
+- 实现与验证依据：普通市场与材料运输仍校验库存、路线、到达及其原始结算；此窄子范围不证明保供专用 allocated/partial、补偿守恒或紧急用途约束（见[实现基线](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#es-implementation-baseline)）。
+- 核对日期与基线：2026-10-19（[同本节 `e4bfdb8d` 共同基线](#es-shared-review-baselines)）。
+- 剩余范围：实现仍需与真实电力路径、存储/使用、OC escrow/预算的业务联合提交，以及 API/Agent/正式 Viewer、并发与恢复验证。
 
 - 要求：正常价格、供需、竞争和局部故障继续由市场、合约与物流形成；只有预声明的系统性必需品危机并具备事实证据、品类、受影响范围、授权来源、开始/到期时间、介入方式、补偿/公开分配、复核和申诉入口的最小授权包，才可产生紧急世界效果。介入不得变成常态限价、永久配给、任意没收、可转让/可叠加资格或绕过路线、到达、存储、合同结算、世界资格与 receipt 的旁路。
 - 专业权威：[`PRD-GAME-018`](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-05)、[`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)
@@ -201,7 +203,6 @@ Trace ID: O7-REQ-c17942de-f8ae-44fe-8525-88560dccf0a3
 
 Trace refs: O7-REQ-c17942de-f8ae-44fe-8525-88560dccf0a3；声明：[REQ-WR-ES-004](#req-wr-es-004)；适用范围沿用本 AC 原覆盖条件。
 
-- 覆盖要求：REQ-WR-ES-004
 - 给定：普通价格波动、局部故障、暂时短缺，以及一项具备完整授权包的系统性必需品危机和一项缺少证据、范围、期限、授权、复核或申诉任一项的对照样例。
 - 当：市场评估是否启动、执行、续期、撤销或退出采购、补偿、分配或 rationing。
 - 则：普通样例维持常态且不产生紧急效果；完整危机只在声明品类/地点/主体/期限内以最小介入生效，玩家能读到授权理由、补偿/公开分配、复核/申诉、自己的 `allocated`/`partial`/`denied`/`expired` 结果及下一步。缺项原子拒绝；到期、拒绝续期、撤销或复核后回归常态，未使用临时资格失效但已确认 receipt/历史保留，待决请求不跨授权，重复/重连/replay 不复制效果。
@@ -225,15 +226,18 @@ Trace refs: O7-REQ-c17942de-f8ae-44fe-8525-88560dccf0a3；声明：[REQ-WR-ES-00
 
 ## 8. 验收追踪
 
+<a id="es-acceptance-trace-defaults"></a>
+> **表注：** 下表 `四域基线` 指 `doc/game/prd.md`、`doc/world-runtime/prd.md`、`doc/p2p/prd.md` 与 `doc/testing/prd.md`；`核心五角色` 指 `producer_system_designer / gameplay_designer / runtime_engineer / blockchain_ops_engineer / qa_engineer`（各行均按 `test_tier_full` 验证）。
+
 | 产品承诺 | 专业 owner | 权威文档 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
-| ES-1 / ES-2 | producer_system_designer / gameplay_designer / runtime_engineer / blockchain_ops_engineer / qa_engineer | `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/p2p/prd.md`; `doc/testing/prd.md` | 常态负例、完整/缺失授权包、作用范围与原子拒绝的组合证据 | test_tier_full |
-| ES-3 | gameplay_designer / runtime_engineer / qa_engineer | `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/testing/prd.md` | 紧急资格不可转让/兑换、物理交付、结算和 receipt 无旁路的组合证据 | test_tier_full |
-| ES-4 | producer_system_designer / runtime_engineer / blockchain_ops_engineer / qa_engineer | `doc/world-runtime/prd.md`; `doc/p2p/prd.md`; `doc/testing/prd.md` | 到期/撤销/续期/申诉回放、常态恢复与历史审计连续性证据 | test_tier_full |
-| ES-5 | producer_system_designer / runtime_engineer / viewer_engineer / gameplay_designer / qa_engineer | `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/testing/prd.md` | 从常态/待审、授权未完成到 receipt 确认及拒绝/退出的状态区分；每个状态的无伪造结果、可用下一步和正式玩家 surface 可读性组合证据 | test_tier_full |
-| ES-6 | producer_system_designer / gameplay_designer / runtime_engineer / blockchain_ops_engineer / viewer_engineer / qa_engineer | `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/p2p/prd.md`; `doc/testing/prd.md` | 授权到期、撤销及范围变化续期下的待决请求、旧/新请求关联、单次 world effect、receipt 不追溯改写与玩家可读恢复路径组合证据 | test_tier_full |
-| ES-7 | producer_system_designer / gameplay_designer / runtime_engineer / blockchain_ops_engineer / viewer_engineer / qa_engineer | `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/p2p/prd.md`; `doc/testing/prd.md` | 冻结快照、声明优先依据、确定性 tie resolution、权威 lottery seed/receipt（如适用）、快照漂移拒绝/重新报价、批次不可追溯重排、四类分配结果可读性及 retry/reconnect/renewal 单次 world effect 的组合证据 | test_tier_full |
-| ES-8 / [AC-WR-ES-004](#ac-wr-es-004) | producer_system_designer / gameplay_designer / runtime_engineer / blockchain_ops_engineer / viewer_engineer / qa_engineer | `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/p2p/prd.md`; `doc/testing/prd.md` | 正常市场与系统性危机的证据包、范围/期限/补偿/公开分配/复核/申诉、物理交付/存储/结算不可旁路、退出恢复常态与待决/重复负例 | test_tier_full |
+| ES-1 / ES-2 | 核心五角色 | `四域基线` | 常态负例、完整/缺失授权包、作用范围与原子拒绝的组合证据 | test_tier_full |
+| ES-3 | gameplay_designer / runtime_engineer / qa_engineer | `四域基线`（不含 p2p） | 紧急资格不可转让/兑换、物理交付、结算和 receipt 无旁路的组合证据 | test_tier_full |
+| ES-4 | producer_system_designer / runtime_engineer / blockchain_ops_engineer / qa_engineer | `四域基线`（不含 game） | 到期/撤销/续期/申诉回放、常态恢复与历史审计连续性证据 | test_tier_full |
+| ES-5 | producer_system_designer / runtime_engineer / viewer_engineer / gameplay_designer / qa_engineer | `四域基线`（不含 p2p） | 从常态/待审、授权未完成到 receipt 确认及拒绝/退出的状态区分；每个状态的无伪造结果、可用下一步和正式玩家 surface 可读性组合证据 | test_tier_full |
+| ES-6 | 核心五角色 + viewer_engineer | `四域基线` | 授权到期、撤销及范围变化续期下的待决请求、旧/新请求关联、单次 world effect、receipt 不追溯改写与玩家可读恢复路径组合证据 | test_tier_full |
+| ES-7 | 核心五角色 + viewer_engineer | `四域基线` | 冻结快照、声明优先依据、确定性 tie resolution、权威 lottery seed/receipt（如适用）、快照漂移拒绝/重新报价、批次不可追溯重排、四类分配结果可读性及 retry/reconnect/renewal 单次 world effect 的组合证据 | test_tier_full |
+| ES-8 / [AC-WR-ES-004](#ac-wr-es-004) | 核心五角色 + viewer_engineer | `四域基线` | 正常市场与系统性危机的证据包、范围/期限/补偿/公开分配/复核/申诉、物理交付/存储/结算不可旁路、退出恢复常态与待决/重复负例 | test_tier_full |
 
 ## 9. Non-Goals
 
@@ -245,12 +249,15 @@ Trace refs: O7-REQ-c17942de-f8ae-44fe-8525-88560dccf0a3；声明：[REQ-WR-ES-00
 
 ## 全量语义追踪
 
+<a id="es-semantic-trace-defaults"></a>
+> **表注：** 下表各行均由 `producer_system_designer` 主责（标 `同表首`），除表内专项设计锚点外均共同联合 [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md) 与 [`doc/p2p/prd.md`](../../p2p/prd.md) 取证（`004` 另并入 [`doc/testing/prd.md`](../../testing/prd.md)）；`验证证据` 列标 `同表首追踪要求` 的行均核对本专题对应要求、验收与专业 authority 的可导航追踪证据。
+
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-WR-ES-001](#req-wr-es-001) / [AC-WR-ES-001](#ac-wr-es-001) | `producer_system_designer` | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[DES-WR-ES-001](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-001) | 本专题对应要求、验收与专业 authority 的可导航追踪证据 | `test_tier_required` |
-| [REQ-WR-ES-002](#req-wr-es-002) / [AC-WR-ES-002](#ac-wr-es-002) | `producer_system_designer` | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[DES-WR-ES-002](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-002) | 本专题对应要求、验收与专业 authority 的可导航追踪证据 | `test_tier_required` |
-| [REQ-WR-ES-003](#req-wr-es-003) / [AC-WR-ES-003](#ac-wr-es-003) | `producer_system_designer` | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[DES-WR-ES-003](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-003) | 本专题对应要求、验收与专业 authority 的可导航追踪证据 | `test_tier_required` |
-| [REQ-WR-ES-004](#req-wr-es-004) / [AC-WR-ES-004](#ac-wr-es-004) | `producer_system_designer` | [`PRD-GAME-018`](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-05)、[`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)、[DES-WR-ES-004](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-004) | 本专题对应要求、验收与专业 authority 的可导航追踪证据 | `test_tier_full` |
+| [REQ-WR-ES-001](#req-wr-es-001) / [AC-WR-ES-001](#ac-wr-es-001) | 同表首 | [DES-WR-ES-001](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-001) | 同表首追踪要求 | `test_tier_required` |
+| [REQ-WR-ES-002](#req-wr-es-002) / [AC-WR-ES-002](#ac-wr-es-002) | 同表首 | [DES-WR-ES-002](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-002) | 同表首追踪要求 | `test_tier_required` |
+| [REQ-WR-ES-003](#req-wr-es-003) / [AC-WR-ES-003](#ac-wr-es-003) | 同表首 | [DES-WR-ES-003](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-003) | 同表首追踪要求 | `test_tier_required` |
+| [REQ-WR-ES-004](#req-wr-es-004) / [AC-WR-ES-004](#ac-wr-es-004) | 同表首 | [`PRD-GAME-018`](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-05)、[DES-WR-ES-004](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-004) | 同表首追踪要求 | `test_tier_full` |
 
 ## 未决问题与证据边界
 

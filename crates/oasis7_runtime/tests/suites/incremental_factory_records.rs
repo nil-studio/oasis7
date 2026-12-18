@@ -463,12 +463,15 @@ fn seed(
 }
 #[test]
 fn full_factory_and_build_source_oracle_survives_cold_roots() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
-    for &compression in compressions {
+    full_factory_and_build_source_oracle_survives_cold_roots_case(PageCompression::Raw);
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn full_factory_and_build_source_oracle_survives_cold_roots_zstd() {
+    full_factory_and_build_source_oracle_survives_cold_roots_case(PageCompression::Zstd);
+}
+fn full_factory_and_build_source_oracle_survives_cold_roots_case(compression: PageCompression) {
+    {
         let dir = Directory::new();
         let path = dir.0.join("pages");
         let (source, factory, build) = source();

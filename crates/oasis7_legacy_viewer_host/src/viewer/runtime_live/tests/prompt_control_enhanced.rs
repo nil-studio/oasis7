@@ -17,10 +17,6 @@ fn configure_hosted_local_mock_provider_env(contract: &str) {
             "provider_backed",
         );
         oasis7_hosted_access::process_env::set_var(
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
-            "provider_backed",
-        );
-        oasis7_hosted_access::process_env::set_var(
             VIEWER_AGENT_PROVIDER_BACKEND_ENV,
             "provider_local_mock",
         );
@@ -634,10 +630,6 @@ fn runtime_prompt_control_production_provider_backed_handler_remains_denied() {
     unsafe {
         oasis7_hosted_access::process_env::set_var(
             VIEWER_AGENT_DECISION_SOURCE_ENV,
-            "provider_backed",
-        );
-        oasis7_hosted_access::process_env::set_var(
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
             "provider_backed",
         );
         oasis7_hosted_access::process_env::set_var(

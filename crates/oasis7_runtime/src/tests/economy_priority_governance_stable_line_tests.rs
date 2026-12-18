@@ -1,9 +1,7 @@
 use crate::WorldError;
 use crate::agent_state::AgentState;
 use crate::state::FactoryProductionSnapshot;
-use crate::{
-    AgentCell, FactoryProductionState, FactoryState, MaterialLedgerId, WorldState,
-};
+use crate::{AgentCell, FactoryProductionState, FactoryState, MaterialLedgerId, WorldState};
 
 fn stable_line_minimal_state(factory_id: &str) -> WorldState {
     let agent_id = "stable-line-test-agent";
@@ -148,12 +146,15 @@ fn stable_line_input_ledger_does_not_fallback_to_world_ledger() {
         logistics_path_ids: Vec::new(),
     });
     world.step().expect("reject recipe without local input");
-    assert!(!world.journal().events[journal_start..].iter().any(|event| {
-        matches!(
-            &event.body,
-            WorldEventBody::Domain(DomainEvent::RecipeStarted { .. })
-        )
-    }), "direct recipe scheduling must not fall back to world stock");
+    assert!(
+        !world.journal().events[journal_start..].iter().any(|event| {
+            matches!(
+                &event.body,
+                WorldEventBody::Domain(DomainEvent::RecipeStarted { .. })
+            )
+        }),
+        "direct recipe scheduling must not fall back to world stock"
+    );
     assert!(world.journal().events[journal_start..].iter().any(|event| {
         matches!(
             &event.body,
@@ -174,8 +175,7 @@ fn stable_line_input_ledger_does_not_fallback_to_world_ledger() {
         .get(factory_id)
         .expect("factory after rejected world fallback");
     assert_eq!(
-        factory.production.same_recipe_repeat_count,
-        0,
+        factory.production.same_recipe_repeat_count, 0,
         "rejected input must reset the stable-line candidate to W=0"
     );
     assert!(
@@ -320,76 +320,48 @@ fn stable_line_logistics_snapshot_change_starts_fresh_candidate() {
 }
 
 #[test]
-fn stable_line_requires_canonical_snapshot_before_scale_out() {
-    let mut state = stable_line_minimal_state("factory.identity.missing-snapshot");
-    let factory = state
-        .factories
-        .get_mut("factory.identity.missing-snapshot")
-        .expect("factory after identity fixture");
-    factory.production.same_recipe_repeat_count = 3;
-    factory.production.last_completed_recipe_id =
-        Some("recipe.identity.missing-snapshot".to_string());
-    factory.production.last_completed_canonical_snapshot = None;
+fn stable_line_requires_matching_canonical_snapshot_before_scale_out() {
+    for (factory_id, last_recipe, snapshot) in [
+        (
+            "factory.identity.missing-snapshot",
+            "recipe.identity.missing-snapshot",
+            None,
+        ),
+        (
+            "factory.identity.recipe-mismatch",
+            "recipe.identity.current",
+            Some(FactoryProductionSnapshot {
+                recipe_id: "recipe.identity.stale".to_string(),
+                ..FactoryProductionSnapshot::default()
+            }),
+        ),
+    ] {
+        let mut state = stable_line_minimal_state(factory_id);
+        let factory = state
+            .factories
+            .get_mut(factory_id)
+            .expect("factory after identity fixture");
+        factory.production.same_recipe_repeat_count = 3;
+        factory.production.last_completed_recipe_id = Some(last_recipe.to_string());
+        factory.production.last_completed_canonical_snapshot = snapshot;
 
-    state
-        .apply_domain_event(
-            &DomainEvent::GameplayPolicyUpdated {
-                operator_agent_id: "stable-line-test-agent".to_string(),
-                electricity_tax_bps: 0,
-                data_tax_bps: 0,
-                power_trade_fee_bps: 0,
-                max_open_contracts_per_agent: 16,
-                blocked_agents: Vec::new(),
-                forbidden_location_ids: Vec::new(),
-            },
-            100,
-        )
-        .expect("refresh stage through public domain-event reducer");
+        state
+            .apply_domain_event(
+                &DomainEvent::GameplayPolicyUpdated {
+                    operator_agent_id: "stable-line-test-agent".to_string(),
+                    electricity_tax_bps: 0,
+                    data_tax_bps: 0,
+                    power_trade_fee_bps: 0,
+                    max_open_contracts_per_agent: 16,
+                    blocked_agents: Vec::new(),
+                    forbidden_location_ids: Vec::new(),
+                },
+                100,
+            )
+            .expect("refresh stage through public domain-event reducer");
 
-    assert_eq!(
-        state.industry_progress.stage,
-        IndustryStage::Bootstrap,
-        "a repeat count without a canonical snapshot must not unlock scale-out"
-    );
-}
-
-#[test]
-fn stable_line_requires_snapshot_recipe_to_match_last_completed_recipe() {
-    let mut state = stable_line_minimal_state("factory.identity.recipe-mismatch");
-    let factory = state
-        .factories
-        .get_mut("factory.identity.recipe-mismatch")
-        .expect("factory after identity fixture");
-    factory.production.same_recipe_repeat_count = 3;
-    factory.production.last_completed_recipe_id =
-        Some("recipe.identity.current".to_string());
-    factory.production.last_completed_canonical_snapshot = Some(
-        FactoryProductionSnapshot {
-            recipe_id: "recipe.identity.stale".to_string(),
-            ..FactoryProductionSnapshot::default()
-        },
-    );
-
-    state
-        .apply_domain_event(
-            &DomainEvent::GameplayPolicyUpdated {
-                operator_agent_id: "stable-line-test-agent".to_string(),
-                electricity_tax_bps: 0,
-                data_tax_bps: 0,
-                power_trade_fee_bps: 0,
-                max_open_contracts_per_agent: 16,
-                blocked_agents: Vec::new(),
-                forbidden_location_ids: Vec::new(),
-            },
-            100,
-        )
-        .expect("refresh stage through public domain-event reducer");
-
-    assert_eq!(
-        state.industry_progress.stage,
-        IndustryStage::Bootstrap,
-        "a snapshot for another recipe must not unlock scale-out"
-    );
+        assert_eq!(state.industry_progress.stage, IndustryStage::Bootstrap);
+    }
 }
 
 #[test]
@@ -594,145 +566,82 @@ fn planned_pause_action_and_event_json_roundtrip() {
 }
 
 #[test]
-fn planned_pause_on_blocked_factory_is_rejected_without_clearing_blocker_or_history() {
-    let factory_id = "factory.identity.pause.blocked";
-    let recipe_id = "recipe.identity.pause.blocked";
-    let mut world = stable_identity_fixture(factory_id);
-    let plan = RecipeExecutionPlan::accepted(
-        1,
-        vec![MaterialStack::new("iron_ingot", 2)],
-        vec![MaterialStack::new("gear", 1)],
-        Vec::new(),
-        1,
-        1,
-    );
-    world
-        .set_ledger_material_balance(MaterialLedgerId::site("site-1"), "iron_ingot", 4)
-        .expect("seed blocked pause history");
-    complete_identity_recipe(&mut world, factory_id, recipe_id, plan.clone());
-    complete_identity_recipe(&mut world, factory_id, recipe_id, plan.clone());
+fn planned_pause_on_blocked_or_already_paused_factory_is_rejected_without_mutating_state() {
+    for (suffix, enter_blocked) in [("blocked", true), ("paused", false)] {
+        let factory_id = format!("factory.identity.pause.{suffix}");
+        let recipe_id = format!("recipe.identity.pause.{suffix}");
+        let mut world = stable_identity_fixture(&factory_id);
+        let plan = RecipeExecutionPlan::accepted(
+            1,
+            vec![MaterialStack::new("iron_ingot", 2)],
+            vec![MaterialStack::new("gear", 1)],
+            Vec::new(),
+            1,
+            1,
+        );
+        world
+            .set_ledger_material_balance(
+                MaterialLedgerId::site("site-1"),
+                "iron_ingot",
+                if enter_blocked { 4 } else { 6 },
+            )
+            .expect("seed pause history");
+        complete_identity_recipe(&mut world, &factory_id, &recipe_id, plan.clone());
+        complete_identity_recipe(&mut world, &factory_id, &recipe_id, plan.clone());
 
-    world
-        .set_ledger_material_balance(MaterialLedgerId::site("site-1"), "iron_ingot", 0)
-        .expect("remove blocked pause input");
-    world.submit_action(Action::ScheduleRecipe {
-        requester_agent_id: "builder-a".to_string(),
-        factory_id: factory_id.to_string(),
-        recipe_id: recipe_id.to_string(),
-        plan,
-        logistics_route_ids: Vec::new(),
-        logistics_path_ids: Vec::new(),
-    });
-    world.step().expect("block factory production");
-    let before = world
-        .state()
-        .factories
-        .get(factory_id)
-        .expect("blocked factory before pause")
-        .production
-        .clone();
-    assert_eq!(
-        before.status,
-        crate::FactoryProductionStatus::Blocked
-    );
-    assert!(before.current_blocker_kind.is_some());
-    assert!(before.current_blocker_detail.is_some());
+        if enter_blocked {
+            world
+                .set_ledger_material_balance(MaterialLedgerId::site("site-1"), "iron_ingot", 0)
+                .expect("remove blocked pause input");
+            world.submit_action(Action::ScheduleRecipe {
+                requester_agent_id: "builder-a".to_string(),
+                factory_id: factory_id.clone(),
+                recipe_id,
+                plan,
+                logistics_route_ids: Vec::new(),
+                logistics_path_ids: Vec::new(),
+            });
+            world.step().expect("block factory production");
+        } else {
+            world.submit_action(Action::PauseFactoryProduction {
+                requester_agent_id: "builder-a".to_string(),
+                factory_id: factory_id.clone(),
+                reason: "planned maintenance window".to_string(),
+            });
+            world.step().expect("pause factory");
+        }
 
-    world.submit_action(Action::PauseFactoryProduction {
-        requester_agent_id: "builder-a".to_string(),
-        factory_id: factory_id.to_string(),
-        reason: "planned maintenance window".to_string(),
-    });
-    world.step().expect("reject pause on blocked factory");
-    match &world
-        .journal()
-        .events
-        .last()
-        .expect("blocked pause rejection")
-        .body
-    {
-        WorldEventBody::Domain(DomainEvent::ActionRejected {
-            reason: RejectReason::RuleDenied { .. },
-            ..
-        }) => {}
-        other => panic!("expected RuleDenied rejection, got {other:?}"),
+        let before = world
+            .state()
+            .factories
+            .get(&factory_id)
+            .expect("factory before rejected pause")
+            .production
+            .clone();
+        if enter_blocked {
+            assert_eq!(before.status, crate::FactoryProductionStatus::Blocked);
+            assert!(before.current_blocker_kind.is_some());
+            assert!(before.current_blocker_detail.is_some());
+        } else {
+            assert_eq!(before.status, crate::FactoryProductionStatus::Paused);
+            assert_eq!(before.completed_jobs, 2);
+        }
+
+        world.submit_action(Action::PauseFactoryProduction {
+            requester_agent_id: "builder-a".to_string(),
+            factory_id: factory_id.clone(),
+            reason: "rejected maintenance window".to_string(),
+        });
+        world.step().expect("reject pause");
+        assert!(matches!(
+            &world.journal().events.last().expect("pause rejection").body,
+            WorldEventBody::Domain(DomainEvent::ActionRejected {
+                reason: RejectReason::RuleDenied { .. },
+                ..
+            })
+        ));
+        assert_eq!(world.state().factories[&factory_id].production, before);
     }
-
-    let after = world
-        .state()
-        .factories
-        .get(factory_id)
-        .expect("blocked factory after rejected pause")
-        .production
-        .clone();
-    assert_eq!(after, before);
-}
-
-#[test]
-fn planned_pause_on_paused_factory_is_rejected_without_clearing_candidate_or_history() {
-    let factory_id = "factory.identity.pause.paused";
-    let recipe_id = "recipe.identity.pause.paused";
-    let mut world = stable_identity_fixture(factory_id);
-    let plan = RecipeExecutionPlan::accepted(
-        1,
-        vec![MaterialStack::new("iron_ingot", 2)],
-        vec![MaterialStack::new("gear", 1)],
-        Vec::new(),
-        1,
-        1,
-    );
-    world
-        .set_ledger_material_balance(MaterialLedgerId::site("site-1"), "iron_ingot", 6)
-        .expect("seed paused pause history");
-    complete_identity_recipe(&mut world, factory_id, recipe_id, plan.clone());
-    complete_identity_recipe(&mut world, factory_id, recipe_id, plan);
-    world.submit_action(Action::PauseFactoryProduction {
-        requester_agent_id: "builder-a".to_string(),
-        factory_id: factory_id.to_string(),
-        reason: "planned maintenance window".to_string(),
-    });
-    world.step().expect("pause factory");
-    let before = world
-        .state()
-        .factories
-        .get(factory_id)
-        .expect("paused factory before repeated pause")
-        .production
-        .clone();
-    assert_eq!(
-        before.status,
-        crate::FactoryProductionStatus::Paused
-    );
-    assert_eq!(before.completed_jobs, 2);
-
-    world.submit_action(Action::PauseFactoryProduction {
-        requester_agent_id: "builder-a".to_string(),
-        factory_id: factory_id.to_string(),
-        reason: "repeated maintenance window".to_string(),
-    });
-    world.step().expect("reject pause on paused factory");
-    match &world
-        .journal()
-        .events
-        .last()
-        .expect("paused pause rejection")
-        .body
-    {
-        WorldEventBody::Domain(DomainEvent::ActionRejected {
-            reason: RejectReason::RuleDenied { .. },
-            ..
-        }) => {}
-        other => panic!("expected RuleDenied rejection, got {other:?}"),
-    }
-
-    let after = world
-        .state()
-        .factories
-        .get(factory_id)
-        .expect("paused factory after rejected pause")
-        .production
-        .clone();
-    assert_eq!(after, before);
 }
 
 #[test]
@@ -864,7 +773,10 @@ fn industrial_integrity_tampered_recipe_completion_fails_before_mutation() {
     };
 
     let result = replay.apply_domain_event(&event, replay.time);
-    assert!(result.is_err(), "tampered recipe completion must be rejected");
+    assert!(
+        result.is_err(),
+        "tampered recipe completion must be rejected"
+    );
     assert!(
         serde_json::to_vec(&replay).expect("serialize state after tampered completion") == before,
         "tampered recipe completion must not consume pending job or credit output"
@@ -986,9 +898,7 @@ fn legacy_recipe_started_without_power_owner_fails_closed_before_mutation() {
     ));
 
     let before = serde_json::to_vec(&replay).expect("serialize state before legacy replay");
-    let material_before = replay
-        .material_ledgers
-        .clone();
+    let material_before = replay.material_ledgers.clone();
     let agent_power_before = replay
         .agents
         .get("builder-a")

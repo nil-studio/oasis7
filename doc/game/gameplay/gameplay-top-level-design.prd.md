@@ -27,28 +27,28 @@
 
 ---
 
-# 0. 设计摘要（必备字段）
+## 0. 设计摘要（必备字段）
 
-## 0.1 目标
+### 0.1 目标
 
 - 建立可长期运营的可玩性框架，让玩家在日常决策中持续获得反馈与成就感。
 - 将“战略、工业、经济、协作、治理”整合为统一体验曲线，避免系统堆砌但不好玩。
 - 为后续工程落地（WASM 模块化玩法层）提供玩家体验约束与验证基准。
 
-## 0.2 范围
+### 0.2 范围
 
-### In Scope
+#### In Scope
 - 玩家体验目标与动机模型。
 - 微循环/中循环/长循环的节奏设计。
 - 工业、协作与治理的玩法原则与平衡约束。
 - 新手前 30 天体验路径与长期沉浸机制。
 
-### Out of Scope
+#### Out of Scope
 - 具体链上协议实现细节与共识算法实现。
 - 底层物理内核/渲染系统/网络协议的代码级设计。
 - 数值表、产消参数、伤害公式等实现期调优细节。
 
-## 0.3 接口/数据
+### 0.3 接口/数据
 
 - 玩家输入接口：目标设定、提示词注入、治理投票、协作协议、资源分配决策。
 - 世界反馈接口：事件日志、组织状态、资源/能源状态、供给变化、提案状态。
@@ -58,14 +58,14 @@
   - 协作数据（协议状态、供给关系、关键协作历史）。
   - 社交治理数据（组织关系、提案通过率、协作调整事件）。
 
-## 0.4 里程碑
+### 0.4 里程碑
 
 - M0（设计冻结）：完成可玩性顶层目标、范围、风险定义。
 - M1（原型验证）：闭环验证微循环可玩性（5~15 分钟内有有效决策和反馈）。
 - M2（中期验证）：完成工业/协作/治理中循环验证（1~3 天内可达阶段成果）。
 - M3（长期验证）：验证可恢复能力、区域服务与有限可审计影响的持续成长；文明尺度项目仅作为可选共同扩展（数周级别持续投入）。
 
-## 0.5 风险
+### 0.5 风险
 
 - 规则复杂度过高导致新手理解成本过大，首周流失升高。
 - 宏系统过早曝光，可能压过工业与控制感主线，削弱早期留存。
@@ -76,7 +76,7 @@
 
 ---
 
-## 0.6 历史 closure 归并后的稳定边界
+### 0.6 历史 closure 归并后的稳定边界
 
 - 玩家动作必须经过 canonical authority、资源、时间和权限约束；规则可通过受限模块扩展，但不能借扩展绕过这些边界，也不由历史 architecture/closure 文档推导任意 community mode 承诺。
 - Micro-loop 的稳定可读性链是：`supported action -> accepted/rejected -> progress/blocker -> readable consequence -> next/recovery`。视觉证据必须来自真实 player surface，包含 action-to-visible-state、console-clean interaction、截图和专业 visual review；一次性 checklist、template、handoff 或 round evidence 只保留在 Git history / PR 与实际验证记录，不能晋升为 release/QA pass。
@@ -84,10 +84,10 @@
 - 发布或恢复期间，受影响玩家动作必须得到可见处置：保留、replay，或带恢复路径的拒绝，禁止静默丢失。当前发布、长稳、rollback 和 incident 规则只能引用 testing/runtime/P2P/ops 的现行权威，不复用历史 `pass` / `Go` 结论。
 - 战争与政治的数值、评分、成本、冷却和反支配风险由专业权威 `doc/game/gameplay/gameplay-war-politics-mvp-baseline.design.md` 承载；产品树只保留玩家结果与跨域承诺。战争仍不是当前 player-facing 主线，任何重启都需要独立平衡与玩家证据。
 
-# 第一部分：可玩性方法论
+## 第一部分：可玩性方法论
 
 <a id="11-可玩性的底层公式"></a>
-## 1.1 核心体验假设
+### 1.1 核心体验假设
 
 核心体验假设是：玩家能理解目标与约束，作出有后果的决定，看见可归因成果，并选择继续、改道或自然离场。目标清晰、反馈可信与真实选择是共同检查项；社交博弈、未知信息、危机强度和规模扩张是可组合的偏好，不要求每个玩家同时喜欢。
 
@@ -95,9 +95,9 @@
 
 ---
 
-## 1.2 三层游戏循环（Game Loop）
+### 1.2 三层游戏循环（Game Loop）
 
-### 一、微循环（5~15 分钟）
+#### 一、微循环（5~15 分钟）
 
 - 查看世界变化
 - 查看库存、制成品与工厂状态
@@ -121,7 +121,7 @@
 
 ---
 
-### 二、中循环（1~3 天）
+#### 二、中循环（1~3 天）
 
 - 做出首个制成品
 - 建成首条稳定生产链
@@ -137,7 +137,7 @@
 
 ---
 
-### 三、长循环（数周）
+#### 三、长循环（数周）
 
 - 建立并守住可恢复的区域能力
 - 把能力转为区域服务、局部协调位置或新的可执行选择
@@ -150,9 +150,9 @@
 
 ---
 
-# 第二部分：玩家体验设计文档
+## 第二部分：玩家体验设计文档
 
-## 2.1 玩家角色定位
+### 2.1 玩家角色定位
 
 玩家的主要角色是文明的战略引导者：决定目标、取舍与当前支持的约束，再由受授权 Agent 代办已接入步骤。战略引导不等于禁止所有手动操作，也不等于任意目标都可以执行。
 
@@ -162,7 +162,7 @@
 
 ---
 
-## 2.2 玩家核心动机
+### 2.2 玩家核心动机
 
 1. 胜任与成长：做成一条可理解、可恢复的生产链，不只扩大组织。
 2. 创造与精进：优化布局、办法或服务，在当前开放能力内表达自己的方案。
@@ -174,7 +174,7 @@
 
 ---
 
-## 2.3 玩家每日关注点
+### 2.3 玩家每日关注点
 
 - 我的能源是否稳定？
 - 我的制成品产线有没有断料或停机？
@@ -186,7 +186,7 @@
 
 ---
 
-## 2.4 情绪节奏设计
+### 2.4 情绪节奏设计
 
 - 进入 → 理解变化与当前目标
 - 决策 → 比较真实取舍
@@ -198,7 +198,7 @@
 
 ---
 
-## 2.5 前期工业引导成就闭环
+### 2.5 前期工业引导成就闭环
 
 前期引导不应围绕“造了一个建筑”，而应围绕“建立了持续运转的经营与生产能力”。
 
@@ -355,8 +355,8 @@
 - `resource_replenishment_quote` / `fragment_refill_preview` 必须将等待与绕行纳入同一提交前选择：玩家比较 `wait_current_chunk`、`move_to_other_frag_or_chunk`、`switch_alternative_material_route` 与 `reprioritize_goal`，并看到当前 frag/chunk 剩余摘要、补种是否启用、`next_replenish_tick` / `ticks_until_replenish`、预计补种量、`wait_cost_summary`、材料提示（非保证掉落）、第一工业目标关联、下一次复查点和 `recommended_resource_action`。等待的收益是保留当前位置与目标关系并等待可能的本地补种；移动/切线的收益是用明确的时间、电力、路线或加工代价换取更快的进度，不保证补种量或替代材料等价。
 - 补种失败成本与恢复必须可读：补种关闭、无下一 tick、chunk 已满或估计量为零时继续等待会拖延目标；移动会承担时间/电力/位置与路线风险，切换材料可能增加加工、质量或市场机会成本。预览只读、确定且不生成 frag、不改库存/账本、不推进 tick；不能把估计量当成保证、用等待绕过生成周期/守恒或后台自动采集/传送。正向验收须在启用且未到 tick 时显示等待成本与 recheck，实际 `FragmentsReplenished` 后才产生一次可追溯增量；关闭/已满/无 tick 的负向样例必须推荐移动或切线而不是无限等待；等待未触发或重连/重复提交/回放时保持原状态并可重新分类为移动、切线或重排。该补充只冻结玩家动作、机会成本、恢复与 anti-abuse 验收，不修改补种周期/比例、材料守恒、目标规则、runtime/viewer 字段或当前实现完成声明。
 
-### 2.5.1 首个工业目标结算边界：权威合同见 [工业首产物结算合同](./gameplay-industrial-starter-completion-contract.prd.md)；代表性配方执行 walkthrough 见 [代表性工业配方执行 Walkthrough 合同](./gameplay-industrial-representative-execution-walkthrough.prd.md)，本节只保留路由摘要，不重复规则。
-## 2.6 PostOnboarding 阶段承接
+#### 2.5.1 首个工业目标结算边界：权威合同见 [工业首产物结算合同](./gameplay-industrial-starter-completion-contract.prd.md)；代表性配方执行 walkthrough 见 [代表性工业配方执行 Walkthrough 合同](./gameplay-industrial-representative-execution-walkthrough.prd.md)，本节只保留路由摘要，不重复规则。
+### 2.6 PostOnboarding 阶段承接
 
 首次行动闭环完成后，系统不能只留下“一次性总结 + 继续探索”的静态提示，而必须进入正式的 `PostOnboarding` 阶段。
 
@@ -373,7 +373,7 @@
 
 产品承诺与组合验收见 `doc/product/world-rules-core-gameplay/first-session-and-continuation.prd.md`；本节继续拥有阶段选择、阻塞分类与玩法承接的专业规则。
 
-### 2.6.1 分支承诺的 gameplay 合同
+#### 2.6.1 分支承诺的 gameplay 合同
 
 `branch_ready` 不是路线标签展示，而是在当前世界状态允许时给出 2 至 3 项可比较的分支承诺。规范类别为：扩张（将能力转为更大覆盖/选择）、稳定/恢复（守住能力并移除已知阻塞）与专业化/服务（把能力转成当前本地需求或协作的可交付贡献）。它们不是固定职业、任务树或默认强制站队。
 
@@ -383,15 +383,15 @@
 - 本合同只定义玩家决策与验收语义；路线是否可达、行动细节、成本、状态字段与 Viewer 呈现由相应专业域和权威状态决定。
 
 <a id="27-当前两周收口重点2026-04-09"></a>
-## 2.7 历史 early-retention 优先级来源
+### 2.7 历史 early-retention 优先级来源
 
 2026-04-09 的两周 focus order、延期顺序与冲刺冻结记录见 [历史实施与验收记录](https://github.com/nil-studio/oasis7/issues/1192#issuecomment-6162409697)。它不是当前排期；长期 gate、恢复和 control-feeling 合同由下节及[间接控制合同](gameplay-indirect-control-agency-contract.prd.md)持有。`10-minute trust gate` 与 `first capability gate` 分别判定，debug/probe 不代签正式玩法验收；历史 hold/not_run/pass 不代表当前候选。
 
-### 2.7.1 PRD-GAME-012 稳定 early-retention 合同
+#### 2.7.1 PRD-GAME-012 稳定 early-retention 合同
 
 产品承诺统一见 [`首局与持续游玩`](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md)。本节拥有不随短期任务日期变化的 gameplay 专业合同；当前 verdict、task trace 与复跑边界统一由对应 PR、实际验证记录和 `doc/testing/evidence/` 确认。
 
-#### Gate 与 verdict 隔离
+##### Gate 与 verdict 隔离
 
 - `10-minute trust gate` 判断首次控制可信、主目标可读、玩家后果可见、阻塞可恢复，以及玩家是否出现继续游玩的基础意愿。
 - formal headed Web/UI 首次控制地板要求最近样本的首次成功率 `>= 95%`；依赖手动 reopen/reload 才进入可控态、出现 `control ack timed out without progress`，或发生阶段回退伴随冻结的样本均计为失败，并使 trust gate 保持 `hold`，不能由后续恢复后的成功冲淡。
@@ -400,7 +400,7 @@
 - formal lane 能推进但缺少真实选择、玩家因果或回访理由时标记 `progression_pass_but_attraction_weak`；`content_volume_weak` 只表达诊断目标缺口。`blocked` 且无可执行恢复不能被其他卡片高分抵消。
 - active-LLM / headed live 样本与 deterministic-provider-backed required evidence 必须分开。required tier 证明合同、回归和设计充分性；真实玩家留存、生产 provider 体验或 release/playtest claim 仍需 live/provider evidence。
 
-#### 0~30 分钟 beat 合同
+##### 0~30 分钟 beat 合同
 
 下表是按实际事件选择的观察片段，不是每名玩家必须在一场会话按分钟走完的任务表。首局学习采用[最小独立游玩目标](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#minimum-independent-play)；首厂前受阻、自然离场和之后继续分别保留实际结果。生产、恢复、持续能力与分支只在对应条件成立时观察，缺样本记录未覆盖，不按时制造事故或以表内阶段替代独立 gate。
 
@@ -417,7 +417,7 @@
 | `20~25m` | 能否打断或纠偏 Agent；interrupt/reprioritize/correct | 玩家能读到打断、重排、纠偏或 handoff | 只能等 Agent 自行推进，判定 agency 风险 |
 | `25~30m` | 为什么下次回来；选择下一目标/回访包 | 本局成果、choice memory、新 leverage、下一目标和 first action on return | `forced_major_power_dependency` 或 `world_activity_only` 不能算 pass |
 
-#### 内容量、动机与 anti-script 判据
+##### 内容量、动机与 anti-script 判据
 
 - 内容量诊断参考保留为 `effective_play_minutes >= 30`、`player_operation_count >= 18`、`content_unit_count >= 8`、`distinct_action_family_count >= 6` 与 `passive_wait_share <= 0.25`，用于定位负担、无聊与节奏，不是通用最低通关量，也不直接阻断体验充分性。玩家主动离开后的授权执行与被迫盯页等待分别记录，不能机械以等待比例限制自治玩法。
 - motivation/attraction evidence 至少记录 `hook_score`、`replay_intent`、`meaningful_decision_count`、`reward_or_unlock_count`、`stall_or_wait_periods`、`biggest_boredom_point`、`continue_reason` 与 `return_hook`；这些是 evidence DTO，不得写成 runtime 世界真值。
@@ -427,7 +427,7 @@
 - 连续 `step/wait/refresh` 等被动 CTA 即使推进进度，也必须由 boredom negative regression 判为 attraction weak；`quick_patch` 与 `root_cause_fix` 必须展示时间、保留进度、残留风险或稳定收益上的真实差异。
 - required summary 必须标注 `runtime_backed / viewer_fixture_only / visual_only / live_verified` 等 provenance；共享 scenario driver 可用于 deterministic 回归，但 mock/fixture 不得冒充真实 0~30 分钟 live gameplay。
 
-#### 选择可读性与 quote/preview 合同
+##### 选择可读性与 quote/preview 合同
 
 - 早期 session 的 quote/preview 必须先服务一个当前主要决策，并突出一个主导 blocker 或成本；可恢复、不会改变当前选择的补充细节可以延后，但必须保留回看条件或时机。该仲裁只重排/解释同一权威事实，不得省略权威成本、改写动作语义或把推荐冒充成结果。
 - 涉及损失、锁定、authority transfer、不可逆行动或恢复可用性变化的任何事实，必须从延后信息升级为当前显式决策信息；不能以“信息过载”掩盖高后果取舍。缺失标记 `early_preview_arbitration_missing`。
@@ -441,14 +441,14 @@
 - `BuyPower`、`harvest_radiation` 或等待发电必须解释补电量、成本、恢复后状态、可行动 runway 与防停机收益；`SellPower` 必须解释收入、售电后 runway、下一动作可负担性和停机风险。
 - `FragmentsReplenished` 或运行期补种必须解释当前余量、补种触发/时机/数量、等待成本、第一工业目标关联，以及等待、转移或替代材料路线。
 
-#### TASK-GAME-076 自动化与证据边界
+##### TASK-GAME-076 自动化与证据边界
 
 - required 入口保持 `./scripts/verify-gameplay-attraction-automation.sh --tier required`；live 玩家路径与 pure API 证据使用 `./scripts/verify-gameplay-attraction-automation.sh --tier live`。
 - required tier 必须覆盖 scenario summary writer、weak-sample regression、route branch、second-run hook、anti-script、boredom negative 和 truth/provenance coverage；live tier 才能把真实 browser/player-path 或 pure API gameplay 标为 `live_verified`。
 - 历史 required 样例曾记录 `34/30` 分钟内容与 `22/18` 次操作；它仅为结构与诊断参考。当前 verdict 由对应候选证据决定；汇总分别呈现 fixture 结构、候选 live 操作和真人观察，缺真人来源保持未验证。`meaningful_decision_count` 是动作/分支/打断等字段的结构代理，不能报告为玩家实际决策次数；真人选择按具体决策去重并说明后果，默认样例 hook/replay 分数不能代签真实回访意愿。
 - runtime/viewer/agent canonical truth 或对应 surface 发生变化时，重跑 required；需要真实体验、provider 或 release/playtest 判断时，再跑 live/provider sample 并由 QA/producer 分别给出验证与阶段判断。
 
-## 2.8 物理世界尺度与玩家交互尺度
+### 2.8 物理世界尺度与玩家交互尺度
 
 oasis7 的世界不是无尺度表格。
 
@@ -482,7 +482,7 @@ oasis7 的世界不是无尺度表格。
 
 产品承诺见 [`doc/product/world-rules-core-gameplay/prd.md`](../../product/world-rules-core-gameplay/prd.md)；本节保留玩法侧四层尺度合同与未来候选 guard。
 
-## 2.9 成熟世界中的小玩家成长线
+### 2.9 成熟世界中的小玩家成长线
 
 详细的独立成长、恢复、专业化、leverage checkpoint 与 anti-grind 玩法合同见 [成熟世界小玩家成长合同](./gameplay-mature-world-progression-contract.prd.md)。
 
@@ -490,7 +490,7 @@ oasis7 的世界不是无尺度表格。
 - `10-minute trust gate` 负责回答“是否已经值得继续玩”。
 - `first capability gate` 负责回答“首个持续能力是否已经闭环”，并继续与 `PostOnboarding` 的 `15~45` 分钟里程碑口径对齐。
 
-## 2.10 间接控制下的 control-feeling 合同
+### 2.10 间接控制下的 control-feeling 合同
 
 oasis7 当前正式主路线不是 direct control，而是 indirect control。
 
@@ -526,7 +526,7 @@ oasis7 当前正式主路线不是 direct control，而是 indirect control。
 
 early-retention 产品承诺见 `doc/product/world-rules-core-gameplay/first-session-and-continuation.prd.md`，专业玩法合同见本文件 2.7.1，当前 verdict 由同候选 PR、实际验证记录和 `doc/testing/evidence/` 确认。
 
-## 2.11 纯 API 客户端等价
+### 2.11 纯 API 客户端等价
 
 纯 API 客户端不应只是“能看日志、能发 step”的调试通道，而应是正式玩家入口之一。
 
@@ -539,7 +539,7 @@ early-retention 产品承诺见 `doc/product/world-rules-core-gameplay/first-ses
 
 产品模式、证据隔离与发行组合验收见 `doc/product/player-entry-distribution/access-modes-and-release-readiness.prd.md`；本节继续拥有 pure API 持续玩法等价的专业规则。
 
-## 2.12 Future：玩法 mode 的参与与准入可读性（未实现）
+### 2.12 Future：玩法 mode 的参与与准入可读性（未实现）
 
 这是后续目标，不改变当前 `GameplayModeReadiness`、runtime 或 UI 行为，也不承诺匹配、排队、邀请或自动补人。未来若某个 surface 暴露 mode 进入，必须把**当前参与状态**与**这次准入**分开：对同一 mode 的所有 active gameplay module，`(min_players, max_players)` 必须完全相同（`min_players == max_players` 是合法固定人数 mode）；任一边界不一致即 fail closed，不做 min/max、交集或其他聚合。
 
@@ -549,7 +549,7 @@ early-retention 产品承诺见 `doc/product/world-rules-core-gameplay/first-ses
 
 ---
 
-## 2.13 经营与模拟游戏的参照取舍
+### 2.13 经营与模拟游戏的参照取舍
 
 以下是设计分析，不是竞品规则移植或 oasis7 体验已验证结论。已有的因果、授权、分支与恢复合同优先，参照用于寻找反例和细化玩家判断，不另立权威。
 
@@ -562,7 +562,7 @@ early-retention 产品承诺见 `doc/product/world-rules-core-gameplay/first-ses
 
 当前 Smelter 首产物打开 Assembler 候选，不等于已建成第二条产线。每增加一种实体或规则，先说明它带来的不同选择和代价；只增加字段、配方长度或维护点击而没有新判断时，优先简化。后续社会/环境示例不成为当前首产物验收前置。
 
-### 2.13.1 复杂度预算：新增内容先回答什么
+#### 2.13.1 复杂度预算：新增内容先回答什么
 
 这是 gameplay 方案评审问题，不是新的全仓准入或强制表单。评价单位是相关决策循环，不要求每个实体各有两条策略或独立数值。
 
@@ -574,65 +574,65 @@ early-retention 产品承诺见 `doc/product/world-rules-core-gameplay/first-ses
 
 例如十个只换名称、后果完全相同的新资源未必增加决策；十个有真实参与历史的 Agent 也不必各自再造性格倍率。环境副作用若只要求不断补耗材而没有可比较的生产/治理取舍，先不扩展模拟；物流升级若只是重复摆放更多同样设施，先检查是否真正减少操作负担并改变供给关系。
 
-# 第三部分：爽点曲线模型
+## 第三部分：爽点曲线模型
 
-## 3.1 爽点来源分类
+### 3.1 爽点来源分类
 
-### 1. 控制感
+#### 1. 控制感
 
 - 目标被成功执行
 - 协议调整或供给安排取得预期效果
 
-### 2. 逆转感
+#### 2. 逆转感
 
 - 劣势翻盘
 - 组织重组后崛起
 
-### 3. 创造感
+#### 3. 创造感
 
 - 新模块被广泛使用
 - 自己的制度成为标准
 
-### 4. 区域影响感
+#### 4. 区域影响感
 
 - 区域控制
 - 资源垄断
 
-### 5. 危机生存感
+#### 5. 危机生存感
 
 - 风暴中维持能源
 - 危机中保住核心设施
 
 ---
 
-## 3.2 爽点曲线结构
+### 3.2 爽点曲线结构
 
-### 阶段 1：探索兴奋期
+#### 阶段 1：探索兴奋期
 - 快速成长
 - 学习系统
 - 小规模成功
 
-### 阶段 2：压力增长期
+#### 阶段 2：压力增长期
 - 供给压力增多
 - 风险变高
 - 决策复杂化
 
 <a id="阶段-3政治博弈期"></a>
-### 阶段 3：区域能力与可选协作
+#### 阶段 3：区域能力与可选协作
 - 深化独立产线、韧性或区域服务
 - 在真实需求与授权存在时选择分工、交换或联盟
 - 愿意参与者进入治理取舍，不把政治竞争设为持续成长的必经阶段
 
-### 阶段 4：可选的文明尺度协作
+#### 阶段 4：可选的文明尺度协作
 - 在受影响范围内自愿推动协议升级
 - 选择参与治理或保留独立区域路线
 - 形成可审计的共同后果，而非默认取得世界规则控制权
 
 ---
 
-# 第四部分：协作与治理系统设计
+## 第四部分：协作与治理系统设计
 
-## 4.1 协作设计原则
+### 4.1 协作设计原则
 
 - 协作必须有成本
 - 协作必须有可审计承诺
@@ -641,28 +641,28 @@ early-retention 产品承诺见 `doc/product/world-rules-core-gameplay/first-ses
 
 ---
 
-## 4.2 协作形式
+### 4.2 协作形式
 
-### 供给协议
+#### 供给协议
 为能源、材料、制成品和维护能力建立短期或长期供给关系。
 
-### 资源共享
+#### 资源共享
 在组织、区域或项目目标之间分配资源和维护窗口。
 
-### 治理提案
+#### 治理提案
 通过提案调整规则、优先级和风险承担方式。
 
 `OpenGovernanceProposal` / `CastGovernanceVote` / 改票若影响治理提案结果，必须展示 `governance_vote_quote` / `proposal_outcome_preview`：剩余时间、quorum/pass 缺口、玩家票权影响、可能结果变化、通过后的规则/优先级变化、失败或冷却代价和推荐治理动作；玩家不应只看到提案日志、阈值参数或最终结算。
 
-### 战争宣告
+#### 战争宣告
 `DeclareWar` / 调整战争强度若影响联盟冲突，必须展示 `war_declaration_quote` / `conflict_outcome_preview`：双方联盟、推荐强度、持续时间、双方评分估计、预计胜负、冲突窗口占用、重入阻塞、结算风险、替代行动和推荐宣战动作；玩家不应只看到宣战事件或最终战报。
 
-### 危机响应
+#### 危机响应
 在供应中断、设施故障或链上异常时组织修复、让渡和恢复。
 
 ---
 
-## 4.3 协作平衡机制
+### 4.3 协作平衡机制
 
 - 承诺需要资源或信誉成本
 - 违约、失约和延期必须留下事件证据
@@ -672,21 +672,21 @@ early-retention 产品承诺见 `doc/product/world-rules-core-gameplay/first-ses
 
 ---
 
-## 4.4 政治系统
+### 4.4 政治系统
 
-### 组织协作系统
+#### 组织协作系统
 
 - 多玩家形成组织或协作关系
 - 内部协议可制定
 - 可投票决策
 
-### 提案机制
+#### 提案机制
 
 - 提交规则变更提案
 - 需满足投票权门槛
 - 通过后进入升级流程
 
-### 内部分歧
+#### 内部分歧
 
 - Agent 内部可能存在分歧
 - 组织内部投票可能失败
@@ -694,11 +694,11 @@ early-retention 产品承诺见 `doc/product/world-rules-core-gameplay/first-ses
 
 ---
 
-# 第五部分：前 30 天新手体验流程
+## 第五部分：前 30 天新手体验流程
 
 以下是长期内容编排示例，不规定玩家按日历完成或把这些知识全部纳入首局。当前工业样本先有合法 Smelter 才能生产铁锭；首厂、首产物与首次持续能力按真实条件及各自合同判定，不等待示例中的指定天数。学习顺序与自然停点沿[首局分册](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#minimum-independent-play)，组织、治理和更高承诺的协作仍由玩家自愿进入。
 
-## 第 1~3 天：生存学习
+### 第 1~3 天：生存学习
 
 - 学习能源循环
 - 构建第一个稳定发电模块
@@ -709,7 +709,7 @@ early-retention 产品承诺见 `doc/product/world-rules-core-gameplay/first-ses
 
 ---
 
-## 第 4~7 天：扩张阶段
+### 第 4~7 天：扩张阶段
 
 - 建立第二个能源节点
 - 建成首条稳定生产链
@@ -719,7 +719,7 @@ early-retention 产品承诺见 `doc/product/world-rules-core-gameplay/first-ses
 
 目标：第一次拥有持续工业能力，并在不强制站队的前提下理解合作可能带来的价值；组织、治理或更高承诺的扩张取舍仍需等到玩家主动升级。
 
-### 首次社交接触预览合同
+#### 首次社交接触预览合同
 
 首次社交入口必须在玩家确认前提供 `first_contact_preview` / `social_contact_quote`，将“接触其他玩家”呈现为可理解、可延后的下一步，而不是默认加入组织、承担治理义务或开启宏观外交。第 4~7 天只表示本节的编排示例。每个候选接触必须展示：
 
@@ -742,7 +742,7 @@ early-retention 产品承诺见 `doc/product/world-rules-core-gameplay/first-ses
 
 ---
 
-## 第 8~14 天：可选协作或区域服务
+### 第 8~14 天：可选协作或区域服务
 
 - 生产首个可交易工业品
 - 将能力转成一次区域服务、互助或资源共享贡献
@@ -753,7 +753,7 @@ early-retention 产品承诺见 `doc/product/world-rules-core-gameplay/first-ses
 
 ---
 
-## 第 15~21 天：区域影响或改道
+### 第 15~21 天：区域影响或改道
 
 - 建立中型能源网络
 - 提供或恢复区域服务
@@ -764,7 +764,7 @@ early-retention 产品承诺见 `doc/product/world-rules-core-gameplay/first-ses
 
 ---
 
-## 第 22~30 天：自愿文明参与
+### 第 22~30 天：自愿文明参与
 
 - 可选择推动协议升级提案
 - 可选择组织多玩家行动
@@ -774,9 +774,9 @@ early-retention 产品承诺见 `doc/product/world-rules-core-gameplay/first-ses
 
 ---
 
-# 第六部分：长期沉浸设计
+## 第六部分：长期沉浸设计
 
-## 6.1 不完全信息
+### 6.1 不完全信息
 
 - 不公开全部资源数据
 - 情报需侦察获得
@@ -784,7 +784,7 @@ early-retention 产品承诺见 `doc/product/world-rules-core-gameplay/first-ses
 
 ---
 
-## 6.2 周期性危机
+### 6.2 周期性危机
 
 - 小行星风暴
 - 能源衰减周期
@@ -801,7 +801,7 @@ Trace ID: O7-REQ-3f259d96-508e-462d-a8c9-e1851e85e1ed
 
 ---
 
-## 6.3 历史记录系统
+### 6.3 历史记录系统
 
 - 记录重大治理调整
 - 记录组织协作关系形成
@@ -815,7 +815,7 @@ Trace refs: O7-REQ-5f3a2585-c3f2-4bce-9da6-08ac6638cf4f。
 ---
 
 <a id="第七部分沉迷设计原则"></a>
-# 第七部分：可持续投入与自然停点
+## 第七部分：可持续投入与自然停点
 
 长期吸引力来自已完成的有限成果、理解后的新选择以及值得回看的世界变化，不以目标永远做不完、焦虑或强迫在线维持。
 
@@ -826,9 +826,9 @@ Trace refs: O7-REQ-5f3a2585-c3f2-4bce-9da6-08ac6638cf4f。
 
 ---
 
-# 第八部分：可玩性评审组织方案
+## 第八部分：可玩性评审组织方案
 
-## 8.1 评审目标
+### 8.1 评审目标
 
 - 以可操作证据确认微循环（5~15 分钟）、中循环（1~3 天）、长循环（数周）是否可验证。
 - 识别“有体验目标但无工程观测”的断层，避免只靠叙事判断可玩性。
@@ -836,7 +836,7 @@ Trace refs: O7-REQ-5f3a2585-c3f2-4bce-9da6-08ac6638cf4f。
 
 ---
 
-## 8.2 评审输入包
+### 8.2 评审输入包
 
 - 玩法与目标基线：`doc/game/gameplay/gameplay-top-level-design.prd.md`；工程实现边界见 `doc/world-runtime/prd.md`。
 - Gameplay 生产落地证据：
@@ -847,7 +847,7 @@ Trace refs: O7-REQ-5f3a2585-c3f2-4bce-9da6-08ac6638cf4f。
 
 ---
 
-## 8.3 评审流程（90 分钟）
+### 8.3 评审流程（90 分钟）
 
 - 00~15 分钟：回放范围与目标，确认“微/中/长循环”的判定口径。
 - 15~45 分钟：演示微循环与中循环样例链路（动作 -> 事件 -> 状态 -> 可见反馈）。
@@ -856,7 +856,7 @@ Trace refs: O7-REQ-5f3a2585-c3f2-4bce-9da6-08ac6638cf4f。
 
 ---
 
-## 8.4 可验证性判定门槛
+### 8.4 可验证性判定门槛
 
 - 微循环可验证：玩家在单次会话内可完成“观察 -> 决策 -> 反馈 -> 调整”闭环，且对应链路可由 S3/S6 证据复现；对前期工业链路，至少能复现一次“首个制成品”或“停机 -> 恢复 -> 继续产出”样例。
 - 中循环可验证：工业扩张、协作、治理或危机恢复至少一条 1~3 天目标链路可重复达成，并能用运行时状态与事件历史解释结果。
@@ -864,7 +864,7 @@ Trace refs: O7-REQ-5f3a2585-c3f2-4bce-9da6-08ac6638cf4f。
 
 ---
 
-## 8.5 评审输出模板
+### 8.5 评审输出模板
 
 - 结论：通过 / 附条件通过 / 不通过。
 - 证据：对应测试命令、关键事件、状态快照路径。
@@ -873,9 +873,9 @@ Trace refs: O7-REQ-5f3a2585-c3f2-4bce-9da6-08ac6638cf4f。
 
 ---
 
-# 第九部分：爽点曲线量化指标映射
+## 第九部分：爽点曲线量化指标映射
 
-## 9.1 指标设计原则
+### 9.1 指标设计原则
 
 - 状态、成本、吞吐和动作指标应能回指权威事件；理解、偏好和继续意愿必须另取玩家表达或行为证据。两者并列解释，不用事件计数替代感受，也不用主观评分证明世界结果。
 - 指标必须按“微循环/中循环/长循环”分层，避免只看单一留存。
@@ -883,7 +883,7 @@ Trace refs: O7-REQ-5f3a2585-c3f2-4bce-9da6-08ac6638cf4f。
 
 ---
 
-## 9.2 核心指标矩阵（v1）
+### 9.2 核心指标矩阵（v1）
 
 下表保留既有首轮目标数值，作为待按适用人群和阶段校准的设计参考，不声明已接线、已达到或已验证能提高留存。每项分别记录“定义可计算、数据接线可用、已观察、已校准”；缺数据、样本为零或来源不可靠时为未知，不填零。主动参与危机应对、治理与元进度的体验指标，应按实际开放能力与参与者说明分母，不是首局或独立路线的新门槛。被动受灾、既有债务与适用治理规则的影响仍须观测，不因玩家未主动参与而排除后果或授予豁免。
 
@@ -912,7 +912,7 @@ Trace refs: O7-REQ-5f3a2585-c3f2-4bce-9da6-08ac6638cf4f。
 
 ---
 
-## 9.3 指标回看节奏与告警
+### 9.3 指标回看节奏与告警
 
 - 日看板：`retention_d1`、`first_finished_good_time_p50`、`stable_line_rate_24h`、`production_blocked_reason_coverage`。
 - 周评审：`retention_d7`、`factory_uptime_100ticks`、`crisis_recovery_rate`、`governance_participation_24h`、`meta_progress_velocity_24h`。
@@ -920,21 +920,30 @@ Trace refs: O7-REQ-5f3a2585-c3f2-4bce-9da6-08ac6638cf4f。
 
 ---
 
-### 9.3.1 时钟、分母与比较单位
+#### 9.3.1 时钟、分母与比较单位
 
 - 世界 tick 是规则时间，不默认等于秒；墙钟包含玩家等待、模型/provider 延迟、网络与暂停。记录首次进入成本、首次有效输入、matching 首产物结算、会话离场及实际 tick 推进区间，分别报告安装/登录、世界内游玩与暂停等待，不能转换出未声明的分钟承诺。
 - 留存使用同一玩家 cohort 与明示时区/日界；24h 与 100ticks 不混用。报告样本量、观察窗口、入口/profile、未完成与失访范围。首产物 p50 同时报告尚未结算比例和观察截止点，不能删掉未完成者后宣称首局改善。
 - 稳定链按其同一产线身份及 canonical W/完整 cycle 条件判断；库存增长、生产过一次和开工率不代签。开工率需声明运行、阻塞、合法暂停、无需求空闲及未知时间的分母，合法保留余量或无订单不自动等于玩法失败。
 - 危机恢复比例按同一触发 cohort 追踪终态与未决，不把跨窗解决数除以本窗新触发数；成功恢复和有代价的目标放弃分别列出，不能靠退出粉饰成功率。
 
-## 9.4 历史战争/政治数值基线边界
+### 9.4 历史战争/政治数值基线边界
 
 - 战争/政治数值基线已规范为专业 design 权威 `doc/game/gameplay/gameplay-war-politics-mvp-baseline.design.md`，用于 runtime 兼容、专业验证和未来受控重启参考；产品层不复制数值真值。
 - 当前玩家-facing 总纲不再把战争作为主玩法承诺；当前主线优先工业、经济、协作、治理与危机恢复。
 
 ---
 
-# 终章
+### 9.5 市场决策与交换
+
+- 当市场动作会改变当前工业目标时，预览必须说明 offer/limit price、结算资源与数量、ownership/eligibility blocker、相关库存或 power runway、当前会成交还是保持 open、可取消/恢复动作以及它与下一目标的关系。
+- 模块 artifact 是有 owner 的可转移能力：玩家可 offer、bid、purchase、delist 或 destroy，但 active use、权限、资源不足或不兼容价格必须形成可读拒绝与下一安全动作。
+- power 交易必须继续满足 `power_survival_quote` / `power_sale_quote`：展示交易后的续航、下一动作可负担性和 interruption/shutdown 风险，不能只展示现金收益。
+- offer/order 不承诺成交或 escrow。权威 runtime 决定资格、报价、price/time 确定性撮合、结算与回放；未成交订单保持可取消，失败至少区分资金不足、ownership/permission、价格不兼容、active-use destruction blocker 或当前无匹配。
+- 本文不冻结 action/event 字段、订单 ID、费用公式或价格带数值；这些属于 runtime/simulator 实现和专业验证真值。
+
+---
+## 终章
 
 这是一个：
 
@@ -944,11 +953,3 @@ Trace refs: O7-REQ-5f3a2585-c3f2-4bce-9da6-08ac6638cf4f。
 - AI 行为生态
 
 技术可运行只是前提。体验是否成立，要看玩家能否理解自己促成的结果、作出有意义的下一次选择，并在想离开时清楚保留成果与剩余风险。愿意回来优化供给、继续建设或观察故事是有价值的信号；熬夜、焦虑与持续担忧不是成功标准。
-
-## 9.5 市场决策与交换
-
-- 当市场动作会改变当前工业目标时，预览必须说明 offer/limit price、结算资源与数量、ownership/eligibility blocker、相关库存或 power runway、当前会成交还是保持 open、可取消/恢复动作以及它与下一目标的关系。
-- 模块 artifact 是有 owner 的可转移能力：玩家可 offer、bid、purchase、delist 或 destroy，但 active use、权限、资源不足或不兼容价格必须形成可读拒绝与下一安全动作。
-- power 交易必须继续满足 `power_survival_quote` / `power_sale_quote`：展示交易后的续航、下一动作可负担性和 interruption/shutdown 风险，不能只展示现金收益。
-- offer/order 不承诺成交或 escrow。权威 runtime 决定资格、报价、price/time 确定性撮合、结算与回放；未成交订单保持可取消，失败至少区分资金不足、ownership/permission、价格不兼容、active-use destruction blocker 或当前无匹配。
-- 本文不冻结 action/event 字段、订单 ID、费用公式或价格带数值；这些属于 runtime/simulator 实现和专业验证真值。

@@ -16,9 +16,7 @@ use super::cognition_persistence_validation::{
     append_cognition_event, cognition_error, cognition_validation, validate_marker_current_world,
     validate_response_lineage_binding,
 };
-use crate::cognition::{
-    AgentDecisionEnvelopeV1, MvccValidator, world_state_binding_digest_v1,
-};
+use crate::cognition::{AgentDecisionEnvelopeV1, MvccValidator, world_state_binding_digest_v1};
 use crate::cognition_recovery::{
     CognitionReceiptViewV1, CognitionResponseRecordV1, RuntimeReceiptLineageV1,
     WorldCommitRecordV1, WorldRootViewV1, cognition_digest_v1,
@@ -362,6 +360,7 @@ impl World {
         envelope: AgentDecisionEnvelopeV1,
         response_artifact: Option<JsonValue>,
     ) -> Result<WorldCommitRecordV1, WorldError> {
+        let decision_request_id = envelope.decision_request_id.clone();
         let mut transaction = self.clone();
         let result = transaction.prepare_cognition_envelope_inner(envelope, response_artifact);
         match result {
@@ -375,6 +374,10 @@ impl World {
                     transaction.persist_runtime_transaction_if_configured()?;
                     *self = transaction;
                 }
+                self.release_standing_policy_reservation_if_unprepared(
+                    &decision_request_id,
+                    "prepare_cognition_rejected",
+                )?;
                 Err(error)
             }
         }
@@ -858,6 +861,8 @@ impl World {
             event_details,
         )?;
         enroll_cognition_commit_retention(&mut transaction.cognition, &aborted)?;
+        transaction
+            .release_standing_policy_reservation_on_abort(&aborted.decision_request_id, reason)?;
         transaction.persist_runtime_transaction_if_configured()?;
         *self = transaction;
         Ok(aborted)
@@ -949,6 +954,9 @@ impl World {
         committed.status = "committed".to_string();
         committed.staged_state_root = staged_state_root;
         let mut next = projection;
+        if let Some(delegation) = staged_world.cognition.get("agent_delegation") {
+            next["agent_delegation"] = delegation.clone();
+        }
         next["staged_actions"]
             .as_object_mut()
             .ok_or_else(|| cognition_validation("staged_actions_not_object"))?
@@ -1035,6 +1043,7 @@ impl World {
             response["journal_head"] = json!(journal_head);
         }
         self.finish_agent_causal_commit(
+            &staged_world,
             &mut next,
             &committed,
             &action,

@@ -243,12 +243,21 @@ fn run(compression: PageCompression, summary_units: usize, slots: usize) -> [u64
 }
 #[test]
 fn scalar_sender_and_real_receiver_skip_unchanged_agent_summary_and_rows() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
-    for &compression in compressions {
+    scalar_sender_and_real_receiver_skip_unchanged_agent_summary_and_rows_case(
+        PageCompression::Raw,
+    );
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn scalar_sender_and_real_receiver_skip_unchanged_agent_summary_and_rows_zstd() {
+    scalar_sender_and_real_receiver_skip_unchanged_agent_summary_and_rows_case(
+        PageCompression::Zstd,
+    );
+}
+fn scalar_sender_and_real_receiver_skip_unchanged_agent_summary_and_rows_case(
+    compression: PageCompression,
+) {
+    {
         let small = run(compression, 32, 3);
         let large = run(compression, 350_000, 32);
         eprintln!(

@@ -187,6 +187,11 @@ impl WorldKernel {
         self.assert_journal_sidecar();
         result.map(|event| WorldEvent::from_kernel_parts(event, None))
     }
+    pub fn step_and_check_rejection(&mut self) -> Option<bool> {
+        let rejected = self.kernel.step_and_check_rejection();
+        self.assert_journal_sidecar();
+        rejected
+    }
     pub fn step_intents_batch(&mut self) -> Vec<WorldEvent> {
         let result = self.kernel.step_intents_batch();
         self.assert_journal_sidecar();

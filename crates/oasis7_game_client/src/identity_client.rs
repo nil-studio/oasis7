@@ -10,6 +10,7 @@ use std::{io::Read, path::PathBuf, time::Duration};
 
 #[path = "identity_http.rs"]
 mod http;
+pub(crate) use http::{DEFAULT_COOLDOWN_SECS, IdentityHttpError, discovery_status_error};
 #[path = "participant_client.rs"]
 mod participant;
 pub use participant::{
@@ -31,6 +32,8 @@ pub struct IdentityClientConfig {
     pub environment_id: String,
     pub audience: String,
     pub state_directory: PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connect_proxy: Option<String>,
     #[cfg(test)]
     #[serde(skip)]
     pub(crate) test_loopback: bool,
@@ -47,6 +50,12 @@ struct IdentitySession {
     account_id: String,
     cookie: String,
 }
+struct CachedEntryAuth {
+    login_operation: String,
+    account_id: String,
+    cookie: String,
+    csrf_token: String,
+}
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
 pub struct IdentityProgress {
     pub stage: String,
@@ -61,7 +70,46 @@ pub struct IdentityClient {
     http: reqwest::blocking::Client,
     scope: String,
     signing_key: SigningKey,
+    entry_auth_cache: std::sync::Mutex<Option<CachedEntryAuth>>,
 }
+pub(crate) fn hosted_http_client(
+    endpoint: &str,
+    connect_proxy: Option<&str>,
+) -> Result<reqwest::blocking::Client, String> {
+    let mut builder = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(10))
+        .connect_timeout(Duration::from_secs(3));
+    if let Some(proxy) = connect_proxy {
+        validate_connect_proxy(endpoint, proxy)?;
+        let proxy = reqwest::Proxy::https(proxy).map_err(|_| "invalid HTTP CONNECT proxy")?;
+        builder = builder.https_only(true).proxy(proxy);
+    }
+    builder
+        .build()
+        .map_err(|_| "hosted HTTP client unavailable".into())
+}
+
+pub(crate) fn validate_connect_proxy(endpoint: &str, proxy: &str) -> Result<(), String> {
+    let authority = proxy
+        .strip_prefix("http://")
+        .ok_or("expected an HTTP CONNECT proxy URL")?;
+    // Only an explicit host (and optional port), no credentials, path or metadata.
+    if authority.len() > 300
+        || authority
+            .bytes()
+            .any(|b| !b.is_ascii_graphic() || b"/\\@?#%".contains(&b))
+        || !reqwest::Url::parse(proxy).is_ok_and(|url| url.host().is_some())
+    {
+        return Err("invalid HTTP CONNECT proxy authority".into());
+    }
+    if !reqwest::Url::parse(endpoint).is_ok_and(|url| url.scheme() == "https") {
+        return Err("HTTP CONNECT proxy requires an HTTPS hosted endpoint".into());
+    }
+    Ok(())
+}
+
 impl IdentityClient {
     /// Revalidate the existing native session; historical status is insufficient.
     pub fn current_account(&self, login_operation: &str) -> Result<String, String> {
@@ -89,8 +137,8 @@ impl IdentityClient {
         login_operation: &str,
         path: &str,
         body: &Value,
-    ) -> Result<Value, String> {
-        validate_operation(login_operation)?;
+    ) -> Result<Value, IdentityHttpError> {
+        validate_operation(login_operation).map_err(IdentityHttpError::Other)?;
         if ![
             "/participant/authorize",
             "/participant/lookup",
@@ -102,32 +150,90 @@ impl IdentityClient {
         ]
         .contains(&path)
         {
-            return Err("entry route not allowed".into());
+            return Err(IdentityHttpError::Other("entry route not allowed".into()));
         }
         let session = self
             .store
-            .read_original::<IdentitySession>(&self.scope, login_operation, "login-session")?
-            .ok_or("action_required: explicit fresh identity login")?;
+            .read_original::<IdentitySession>(&self.scope, login_operation, "login-session")
+            .map_err(IdentityHttpError::Other)?
+            .ok_or_else(|| {
+                IdentityHttpError::Other("action_required: explicit fresh identity login".into())
+            })?;
+        let encoded_body = serde_json::to_string(body)
+            .map_err(|_| IdentityHttpError::Other("entry request encoding failed".into()))?;
+
+        let cached_csrf = self.entry_auth_cache.lock().ok().and_then(|guard| {
+            guard.as_ref().and_then(|cached| {
+                (cached.login_operation == login_operation
+                    && cached.account_id == session.account_id
+                    && cached.cookie == session.cookie)
+                    .then(|| cached.csrf_token.clone())
+            })
+        });
+        if let Some(csrf) = cached_csrf {
+            let request = OriginalRequest {
+                path: path.into(),
+                cookie: session.cookie.clone(),
+                csrf,
+                body: encoded_body.clone(),
+            };
+            match self.call_detailed("POST", path, Some(&request)) {
+                Ok((value, _)) => return Ok(value),
+                Err(IdentityHttpError::HttpStatus {
+                    status: 401 | 403, ..
+                }) => {
+                    if let Ok(mut guard) = self.entry_auth_cache.lock() {
+                        *guard = None;
+                    }
+                }
+                Err(err) => return Err(err),
+            }
+        }
+
         let mut original = OriginalRequest {
             path: "/session".into(),
-            cookie: session.cookie,
+            cookie: session.cookie.clone(),
             csrf: String::new(),
             body: String::new(),
         };
-        let (current, _) = self.call("GET", "/session", Some(&original))?;
-        if current["account"]["account_id"] != session.account_id {
-            return Err("identity session subject changed".into());
+        let (current, _) = self.call_detailed("GET", "/session", Some(&original))?;
+        if current["account"]["account_id"].as_str() != Some(session.account_id.as_str()) {
+            return Err(IdentityHttpError::Other(
+                "identity session subject changed".into(),
+            ));
         }
         original.path = "/capabilities".into();
-        let (caps, _) = self.call("GET", "/capabilities", Some(&original))?;
-        original.csrf = caps["csrf_token"]
+        let (caps, _) = self.call_detailed("GET", "/capabilities", Some(&original))?;
+        let csrf: String = caps["csrf_token"]
             .as_str()
             .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
-            .ok_or("identity CSRF unavailable")?
+            .ok_or_else(|| IdentityHttpError::Other("identity CSRF unavailable".into()))?
             .into();
+        if let Ok(mut guard) = self.entry_auth_cache.lock() {
+            *guard = Some(CachedEntryAuth {
+                login_operation: login_operation.into(),
+                account_id: session.account_id,
+                cookie: session.cookie,
+                csrf_token: csrf.clone(),
+            });
+        }
+        original.csrf = csrf;
         original.path = path.into();
-        original.body = serde_json::to_string(body).map_err(|_| "entry request encoding failed")?;
-        self.call("POST", path, Some(&original)).map(|(v, _)| v)
+        original.body = encoded_body;
+        let result = self
+            .call_detailed("POST", path, Some(&original))
+            .map(|(v, _)| v);
+        if matches!(
+            &result,
+            Err(IdentityHttpError::HttpStatus {
+                status: 401 | 403,
+                ..
+            })
+        ) && let Ok(mut guard) = self.entry_auth_cache.lock()
+        {
+            *guard = None;
+        }
+        result
     }
     pub fn new(config: IdentityClientConfig, passphrase: &[u8]) -> Result<Self, String> {
         http::validate_config(&config)?;
@@ -145,19 +251,14 @@ impl IdentityClient {
         )
         .to_hex()
         .to_string();
-        let http = reqwest::blocking::Client::builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(10))
-            .connect_timeout(Duration::from_secs(3))
-            .build()
-            .map_err(|_| "identity HTTP client unavailable")?;
+        let http = hosted_http_client(&config.endpoint, config.connect_proxy.as_deref())?;
         Ok(Self {
             config,
             store,
             http,
             scope,
             signing_key,
+            entry_auth_cache: std::sync::Mutex::new(None),
         })
     }
     pub fn public_key(&self) -> String {

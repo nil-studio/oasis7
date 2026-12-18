@@ -574,3 +574,183 @@ fn provider_bootstrap_commit_root_survives_world_restart() {
 
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn mixed_reserved_input_keeps_host_probe_and_collection_order() {
+    use super::super::driver_replicated_input::{
+        decode_committed_actions, has_simulator_or_bootstrap,
+    };
+
+    let dir = temp_dir("mixed-reserved-routing");
+    let authority = provider_bootstrap_fixture(&dir.join("world"));
+    let bootstrap = provider_bootstrap_action(2, authority.clone());
+    let envelope = ConsensusActionPayloadEnvelope::from_runtime_action(Action::RegisterAgent {
+        agent_id: "mixed".into(),
+        pos: GeoPos::new(1, 2, 3),
+    });
+    let ordinary = NodeConsensusAction::from_payload(
+        1,
+        "node-a",
+        encode_consensus_action_payload(&envelope).unwrap(),
+    )
+    .unwrap();
+    let mut context = commit_context_with_actions(2, vec![ordinary, bootstrap.clone()]);
+    assert!(has_simulator_or_bootstrap(&context).unwrap());
+    let (runtime, simulator, authorities, intents) = decode_committed_actions(&context).unwrap();
+    assert_eq!(runtime.len(), 1);
+    assert!(simulator.is_empty() && intents.is_empty());
+    assert_eq!(authorities.unwrap(), vec![authority]);
+
+    // Mutate after computing the root to isolate routing from Node root checks.
+    context.committed_actions[0].payload_cbor = vec![0xff];
+    let check = |context: &NodeExecutionCommitContext, reason: &str| {
+        let error = has_simulator_or_bootstrap(context).unwrap_err();
+        assert!(error.contains(reason), "{error}");
+        assert_eq!(decode_committed_actions(context).err().unwrap(), error);
+    };
+    check(&context, "decode committed action failed action_id=1");
+    context.height = 3;
+    check(&context, "replicated execution input height mismatch");
+    context.height = 2;
+    context.committed_actions.push(bootstrap);
+    check(&context, "multiple replicated execution inputs");
+    context.committed_actions.last_mut().unwrap().action_id = 3;
+    check(
+        &context,
+        "reserved replicated execution input identity is malformed",
+    );
+}
+
+#[test]
+fn paid_bootstrap_keeps_only_authorities_after_both_roots_validate() {
+    use super::super::{
+        paid_bootstrap::decode,
+        provider_bootstrap::decode_provider_backed_bootstrap_execution_input as legacy,
+    };
+    use oasis7_consensus::replicated_execution_input::prepare_bound_replicated_execution_input_action as bind_input;
+    use oasis7_proto::{
+        budgeted_cbor::DecodeError,
+        memory_budget::{MemoryBudget, MemoryClass},
+    };
+    use oasis7_wasm_abi::{CanonicalCborWorkV1, encode_canonical_cbor};
+    let dir = temp_dir("paid-bootstrap-roots");
+    let fixture = provider_bootstrap_fixture(&dir.join("world"));
+    let maximum = 32 << 20;
+    let pool = MemoryBudget::new(maximum, 0).unwrap();
+    let mut work = CanonicalCborWorkV1 {
+        visits_remaining: 100_000_000,
+        bytes_remaining: 1 << 30,
+        max_depth: 64,
+        max_map_keys: 4096,
+        max_key_bytes: 4096,
+    };
+    let envelope = |payload| {
+        NodeReplicatedExecutionInputV1::new(
+            PROVIDER_BACKED_BOOTSTRAP_EXECUTION_INPUT_KIND,
+            2,
+            payload,
+        )
+    };
+    let retain = |bytes: Vec<u8>| {
+        pool.reserve(bytes.capacity(), MemoryClass::Ordinary)
+            .unwrap()
+            .retain(bytes)
+    };
+    let reserve =
+        |input: &NodeReplicatedExecutionInputV1| retain(encode_canonical_cbor(input).unwrap());
+    let queued = provider_bootstrap_action(0, fixture.clone());
+    let bound = bind_input(&queued, 2).unwrap().unwrap();
+    let historical = NodeReplicatedExecutionInputV1::decode(&bound.payload_cbor)
+        .unwrap()
+        .unwrap();
+    assert_eq!(historical.target_height, 2);
+    let input = envelope(encode_canonical_cbor(&[fixture]).unwrap());
+    let expected = legacy(&input).unwrap();
+    assert_eq!(legacy(&historical).unwrap(), expected);
+    // Isolate each wire difference. Binding still writes the legacy outer
+    // map even when the proposer supplies a canonical authority list.
+    let mut unbound = input.clone();
+    unbound.target_height = 0;
+    let action = NodeConsensusAction::from_payload(
+        REPLICATED_EXECUTION_INPUT_ACTION_ID,
+        REPLICATED_EXECUTION_INPUT_SUBMITTER,
+        unbound.encode().unwrap(),
+    )
+    .unwrap();
+    let rebound = bind_input(&action, 2).unwrap().unwrap();
+    assert_eq!(
+        NodeReplicatedExecutionInputV1::decode(&rebound.payload_cbor)
+            .unwrap()
+            .unwrap(),
+        input
+    );
+    for mixed in [retain(rebound.payload_cbor), reserve(&historical)] {
+        let held = pool.used();
+        assert!(matches!(
+            decode(&mixed, 2, &pool, &mut work, &mut || false, maximum),
+            Err(DecodeError::Verify)
+        ));
+        assert_eq!(pool.used(), held);
+    }
+    assert_eq!(pool.used(), 0);
+    let raw = reserve(&input);
+    let before = pool.used();
+    let foreign = MemoryBudget::new(maximum, 0).unwrap();
+    assert!(matches!(
+        decode(&raw, 2, &foreign, &mut work, &mut || false, maximum),
+        Err(DecodeError::Memory)
+    ));
+    assert_eq!(foreign.used(), 0);
+    // A height mismatch stops immediately after the outer root. Replay its
+    // check count to cancel at the first poll inside the authority list.
+    let mut outer_checks = 0usize;
+    assert!(matches!(
+        decode(
+            &raw,
+            3,
+            &pool,
+            &mut work,
+            &mut || {
+                outer_checks += 1;
+                false
+            },
+            maximum
+        ),
+        Err(DecodeError::Invalid)
+    ));
+    assert_eq!(pool.used(), before);
+    let mut checks = 0usize;
+    assert!(matches!(
+        decode(
+            &raw,
+            2,
+            &pool,
+            &mut work,
+            &mut || {
+                checks += 1;
+                checks > outer_checks
+            },
+            maximum
+        ),
+        Err(DecodeError::Cancelled)
+    ));
+    assert_eq!(pool.used(), before);
+    for payload in [vec![0x80], vec![0x81, 0xa0]] {
+        let bad = reserve(&envelope(payload));
+        let visits = work.visits_remaining;
+        assert!(matches!(
+            decode(&bad, 2, &pool, &mut work, &mut || false, maximum),
+            Err(DecodeError::Invalid)
+        ));
+        assert!(work.visits_remaining < visits);
+        drop(bad);
+        assert_eq!(pool.used(), before);
+    }
+    let paid = decode(&raw, 2, &pool, &mut work, &mut || false, maximum).unwrap();
+    assert_eq!(paid.value(), &expected);
+    assert_eq!(pool.used(), before + paid.reserved_bytes());
+    drop(raw);
+    assert_eq!(pool.used(), paid.reserved_bytes());
+    drop(paid);
+    assert_eq!(pool.used(), 0);
+}

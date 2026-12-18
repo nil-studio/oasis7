@@ -1,4 +1,8 @@
 use oasis7_client_api::chain_pos_defaults;
+use oasis7_client_api::chain_transfer_wire::{
+    ChainFeedbackSubmitRequest, ChainFeedbackSubmitResponse, ChainTransferSubmitRequest,
+    ChainTransferSubmitResponse,
+};
 use oasis7_client_api::default_chain_replication_bootstrap_peers_csv;
 use oasis7_observability::init_tracing;
 use oasis7_proto::storage_profile::StorageProfile;
@@ -49,7 +53,6 @@ use server::run_server;
 use transfer_query_proxy::query_chain_transfer_json;
 
 const DEFAULT_LISTEN_BIND: &str = "0.0.0.0:5410";
-const DEFAULT_SCENARIO: &str = "";
 const DEFAULT_LIVE_BIND: &str = "0.0.0.0:5023";
 const DEFAULT_WEB_BIND: &str = "0.0.0.0:5011";
 const DEFAULT_VIEWER_HOST: &str = "0.0.0.0";
@@ -72,8 +75,6 @@ const AGENT_PROVIDER_BACKEND_LOCAL_BRIDGE: &str = "provider_local_bridge";
 const AGENT_PROVIDER_CONTRACT_WORLDSIM_V1: &str = "worldsim_provider_v1";
 const AGENT_PROVIDER_TRANSPORT_LOOPBACK_HTTP: &str = "loopback_http";
 const AGENT_PROVIDER_TRANSPORT_REMOTE_HTTPS: &str = "remote_https";
-const AGENT_PROVIDER_MODE_PROVIDER_LOOPBACK_HTTP_ALIAS: &str = "provider_loopback_http";
-const AGENT_PROVIDER_MODE_DIRECT_CONNECT_ALIAS: &str = "agent_direct_connect";
 const DEFAULT_AGENT_PROVIDER_URL: &str = "http://127.0.0.1:5841";
 const DEFAULT_AGENT_PROVIDER_CONNECT_TIMEOUT_MS: &str = "15000";
 const DEFAULT_AGENT_PROVIDER_PROFILE: &str = "oasis7_p0_low_freq_npc";
@@ -101,17 +102,31 @@ static SIGNAL_HANDLER_INSTALL: OnceLock<Result<(), String>> = OnceLock::new();
 #[serde(default)]
 struct LauncherConfig {
     deployment_mode: String,
-    scenario: String,
+    #[serde(
+        rename = "scenario",
+        skip_serializing,
+        deserialize_with = "reject_retired_scenario"
+    )]
+    _retired_scenario: (),
     live_bind: String,
     web_bind: String,
     viewer_host: String,
     viewer_port: String,
     viewer_static_dir: String,
     llm_enabled: bool,
-    #[serde(alias = "agent_provider_mode")]
+    #[serde(deserialize_with = "deserialize_provider_selection")]
     agent_decision_source: String,
+    #[serde(
+        rename = "agent_provider_mode",
+        skip_serializing,
+        deserialize_with = "reject_retired_provider_mode"
+    )]
+    _retired_provider_mode: (),
+    #[serde(deserialize_with = "deserialize_provider_selection")]
     agent_provider_backend: String,
+    #[serde(deserialize_with = "deserialize_provider_selection")]
     agent_provider_contract: String,
+    #[serde(deserialize_with = "deserialize_provider_selection")]
     agent_provider_transport: String,
     agent_provider_url: String,
     agent_provider_auth_token: String,
@@ -143,12 +158,44 @@ struct LauncherConfig {
     chain_runtime_bin: String,
 }
 
+fn reject_retired_scenario<'de, D: serde::Deserializer<'de>>(_: D) -> Result<(), D::Error> {
+    Err(serde::de::Error::custom(
+        "scenario is no longer accepted by Web Launcher; use chain_world_id for an explicit node world",
+    ))
+}
+
+fn reject_retired_provider_mode<'de, D: serde::Deserializer<'de>>(_: D) -> Result<(), D::Error> {
+    Err(serde::de::Error::custom(
+        "agent_provider_mode is no longer accepted; use agent_decision_source",
+    ))
+}
+
+fn is_retired_provider_value(value: &str) -> bool {
+    matches!(
+        value.trim(),
+        "agent_direct_connect" | "provider_loopback_http"
+    )
+}
+
+fn deserialize_provider_selection<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<String, D::Error> {
+    let value = String::deserialize(deserializer)?;
+    if is_retired_provider_value(&value) {
+        return Err(serde::de::Error::custom(format!(
+            "provider alias `{}` is no longer accepted",
+            value.trim(),
+        )));
+    }
+    Ok(value)
+}
+
 impl Default for LauncherConfig {
     fn default() -> Self {
         let pos_defaults = chain_pos_defaults::defaults();
         Self {
             deployment_mode: DEFAULT_DEPLOYMENT_MODE.to_string(),
-            scenario: DEFAULT_SCENARIO.to_string(),
+            _retired_scenario: (),
             live_bind: DEFAULT_LIVE_BIND.to_string(),
             web_bind: DEFAULT_WEB_BIND.to_string(),
             viewer_host: DEFAULT_VIEWER_HOST.to_string(),
@@ -158,6 +205,7 @@ impl Default for LauncherConfig {
                 .to_string(),
             llm_enabled: true,
             agent_decision_source: AGENT_DECISION_SOURCE_PROVIDER_BACKED.to_string(),
+            _retired_provider_mode: (),
             agent_provider_backend: AGENT_PROVIDER_BACKEND_LOCAL_BRIDGE.to_string(),
             agent_provider_contract: AGENT_PROVIDER_CONTRACT_WORLDSIM_V1.to_string(),
             agent_provider_transport: AGENT_PROVIDER_TRANSPORT_LOOPBACK_HTTP.to_string(),
@@ -204,6 +252,7 @@ impl LauncherConfig {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct CliOptions {
+    node_operator: bool,
     listen_bind: String,
     launcher_bin: String,
     chain_runtime_bin: String,
@@ -213,6 +262,7 @@ struct CliOptions {
 impl Default for CliOptions {
     fn default() -> Self {
         Self {
+            node_operator: false,
             listen_bind: DEFAULT_LISTEN_BIND.to_string(),
             launcher_bin: resolve_oasis7_game_launcher_binary()
                 .to_string_lossy()
@@ -398,6 +448,7 @@ impl ChainRuntimeStatus {
 
 #[derive(Debug)]
 struct ServiceState {
+    node_operator: bool,
     launcher_bin: String,
     chain_runtime_bin: String,
     config: LauncherConfig,
@@ -424,6 +475,7 @@ impl ServiceState {
             ChainRuntimeStatus::Disabled
         };
         Self {
+            node_operator: false,
             launcher_bin,
             chain_runtime_bin,
             config,
@@ -505,96 +557,6 @@ struct ApiResponse {
     state: StateSnapshot,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct ChainTransferSubmitRequest {
-    from_account_id: String,
-    to_account_id: String,
-    amount: u64,
-    nonce: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    asset_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    memo: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    chain_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    network_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    tx_version: Option<u8>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    tx_type: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    valid_until_unix_ms: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    max_fee: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    fee_asset_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    application_payload_hash: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    client_request_id: Option<String>,
-    public_key: String,
-    signature: String,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-struct ChainTransferSubmitResponse {
-    ok: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    action_id: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    submitted_at_unix_ms: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error_code: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error: Option<String>,
-}
-
-impl ChainTransferSubmitResponse {
-    fn error(error_code: impl Into<String>, error: impl Into<String>) -> Self {
-        Self {
-            ok: false,
-            action_id: None,
-            submitted_at_unix_ms: None,
-            error_code: Some(error_code.into()),
-            error: Some(error.into()),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct ChainFeedbackSubmitRequest {
-    category: String,
-    title: String,
-    description: String,
-    platform: String,
-    game_version: String,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-struct ChainFeedbackSubmitResponse {
-    ok: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    feedback_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    event_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error: Option<String>,
-}
-
-impl ChainFeedbackSubmitResponse {
-    fn error(error: impl Into<String>) -> Self {
-        Self {
-            ok: false,
-            feedback_id: None,
-            event_id: None,
-            error: Some(error.into()),
-        }
-    }
-}
-
 fn main() {
     init_tracing("oasis7_web_launcher");
     let trace_session_id = oasis7_observability::resolve_trace_session_id("oasis7_web_launcher");
@@ -619,7 +581,6 @@ fn main() {
         launcher_bin = %options.launcher_bin,
         chain_runtime_bin = %options.chain_runtime_bin,
         deployment_mode = %options.initial_config.deployment_mode,
-        scenario = %options.initial_config.scenario,
         "starting web launcher"
     );
 
@@ -634,10 +595,10 @@ fn print_help() {
         "Usage: oasis7_web_launcher [options]\n\n\
 Options:\n\
   --listen-bind <host:port>       web console listen bind (default: {DEFAULT_LISTEN_BIND})\n\
-  --deployment-mode <mode>        hosted_public_join\n\
+  --node-operator                 enable node lifecycle on an explicit loopback bind\n\
+  --deployment-mode <mode>        hosted_public_join; trusted_local_only requires --node-operator\n\
   --launcher-bin <path>           oasis7_game_launcher binary path\n\
   --chain-runtime-bin <path>      oasis7_chain_runtime binary path\n\
-  --scenario <name>               default scenario for web form\n\
   --live-bind <host:port>         default --live-bind for oasis7_game_launcher\n\
   --web-bind <host:port>          default --web-bind for oasis7_game_launcher\n\
   --viewer-host <host>            default viewer host bind\n\
@@ -685,6 +646,12 @@ fn lock_state(shared: &Arc<Mutex<ServiceState>>) -> std::sync::MutexGuard<'_, Se
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+const RETIRED_SCENARIO_OPTION: &str = "--scenario is no longer accepted by Web Launcher; use --chain-world-id for an explicit node world";
+
+fn is_retired_scenario_option(arg: &str) -> bool {
+    arg == "--scenario" || arg.starts_with("--scenario=")
+}
+
 fn parse_options<'a, I>(args: I) -> Result<CliOptions, String>
 where
     I: IntoIterator<Item = &'a str>,
@@ -700,6 +667,7 @@ where
                 options.initial_config.deployment_mode =
                     next_value(&mut iter, "--deployment-mode")?;
             }
+            "--node-operator" => options.node_operator = true,
             "--listen-bind" => {
                 options.listen_bind = next_value(&mut iter, "--listen-bind")?;
             }
@@ -712,8 +680,8 @@ where
             "--console-static-dir" => {
                 let _ = next_value(&mut iter, "--console-static-dir")?;
             }
-            "--scenario" => {
-                options.initial_config.scenario = next_value(&mut iter, "--scenario")?;
+            retired if is_retired_scenario_option(retired) => {
+                return Err(RETIRED_SCENARIO_OPTION.into());
             }
             "--live-bind" => {
                 options.initial_config.live_bind = next_value(&mut iter, "--live-bind")?;
@@ -843,11 +811,25 @@ where
     options.initial_config.chain_runtime_bin = options.chain_runtime_bin.trim().to_string();
     normalize_chain_network_tier_config(&mut options.initial_config)?;
 
-    parse_host_port(options.listen_bind.as_str(), "--listen-bind")?;
-    let deployment_mode = DeploymentMode::parse_user_facing(
-        options.initial_config.deployment_mode.as_str(),
-        "--deployment-mode",
-    )?;
+    let (listen_host, _) = parse_host_port(options.listen_bind.as_str(), "--listen-bind")?;
+    if options.node_operator
+        && !listen_host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+    {
+        return Err("--node-operator requires an explicit loopback IP --listen-bind".into());
+    }
+    let deployment_mode = if options.node_operator {
+        DeploymentMode::parse(
+            options.initial_config.deployment_mode.as_str(),
+            "--deployment-mode",
+        )?
+    } else {
+        DeploymentMode::parse_user_facing(
+            options.initial_config.deployment_mode.as_str(),
+            "--deployment-mode",
+        )?
+    };
     if !deployment_mode.allows_local_chain_runtime() {
         options.initial_config.chain_enabled = false;
     }

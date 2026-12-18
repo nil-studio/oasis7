@@ -1,7 +1,8 @@
 //! Conditional native construction preview, using admission on a private clone.
 use super::*;
 use crate::{
-    Action, AgentDecisionCausalContextV1, DomainEvent, WorldEventBody, builtin_factory_spec,
+    Action, AgentDecisionCausalContextV1, DomainEvent, WorldEventBody,
+    builtin_or_progression_factory_spec,
 };
 use oasis7_agent_api::world_action::ResourceKind;
 
@@ -18,7 +19,7 @@ impl World {
         let invalid = |reason: &str| WorldError::DistributedValidationFailed {
             reason: reason.into(),
         };
-        let spec = builtin_factory_spec(kind, factory)
+        let spec = builtin_or_progression_factory_spec(kind, factory)
             .ok_or_else(|| invalid("unsupported builtin factory selection"))?;
         let action = Action::BuildFactory {
             builder_agent_id: agent.into(),
@@ -27,7 +28,7 @@ impl World {
         };
         let mut clone = self.clone();
         let request = "builtin-factory-read-only-preview";
-        clone.bind_agent_causal_decision(
+        clone.bind_agent_causal_decision_preview(
             request,
             agent,
             &action,
@@ -104,7 +105,7 @@ impl World {
             preview,
         };
         output
-            .validate_selection(agent, site, kind, factory)
+            .validate_builtin_or_progression_selection(agent, site, kind, factory)
             .map_err(|_| invalid("native factory quote inconsistent"))?;
         Ok(output)
     }

@@ -140,6 +140,28 @@ class SignedVerifierTests(unittest.TestCase):
         cls.verifier = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.verifier)
 
+    def test_running_viewer_requires_the_selected_binary_and_viewer_role(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            executable = root / "bin/oasis7_local_server"
+            executable.parent.mkdir()
+            executable.write_bytes(b"approved server")
+            proc = root / "proc"
+            process = proc / "2"
+            process.mkdir(parents=True)
+            child = process / "exe"
+            child.write_bytes(executable.read_bytes())
+            with patch.object(self.verifier, "descendants", return_value={1, 2, 3}):
+                for profile in (b"--profile=local", b"--profile=viewer-bridge"):
+                    (process / "cmdline").write_bytes(b"local-server\0" + profile + b"\0")
+                    with self.assertRaisesRegex(ValueError, "Viewer profile child"):
+                        self.verifier.verify_viewer_child(root, 1, proc)
+                (process / "cmdline").write_bytes(b"local-server\0--profile=viewer\0flags\0")
+                self.verifier.verify_viewer_child(root, 1, proc)
+                child.write_bytes(b"foreign server")
+                with self.assertRaisesRegex(ValueError, "Viewer profile child"):
+                    self.verifier.verify_viewer_child(root, 1, proc)
+
     def test_cli_stdout_is_json_even_when_real_skill_helper_logs(self):
         skills = self.verifier.module("package-ecs-skills")
         def verification(*args, **kwargs):
@@ -177,7 +199,7 @@ class SignedVerifierTests(unittest.TestCase):
                 self.assertEqual(url, "https://preview.invalid/asset%20with%20space.js")
                 return io.BytesIO(b"release bytes")
             samples = [{"timestamp": n * 20, "world_tick": n + 10, "identity": identity, "signed_world": True} for n in range(4)]
-            with patch.object(self.verifier, "trusted_path"), patch.object(self.verifier, "preflight") as preflight, patch.object(self.verifier, "binding", side_effect=lambda path: components[path]), patch.object(self.verifier.subprocess, "check_output", return_value="123"), patch.object(self.verifier, "digest", return_value="hash"), patch.object(self.verifier, "descendants", return_value={123}), patch.object(Path, "exists", return_value=True), patch.object(self.verifier, "module", return_value=helper), patch.object(self.verifier.urllib.request, "build_opener", return_value=SimpleNamespace(open=fetch)), patch.object(self.verifier, "signed_sample", side_effect=samples), patch.object(self.verifier.time, "sleep"), patch.object(self.verifier.time, "monotonic", return_value=0):
+            with patch.object(self.verifier, "trusted_path"), patch.object(self.verifier, "preflight") as preflight, patch.object(self.verifier, "binding", side_effect=lambda path: components[path]), patch.object(self.verifier.subprocess, "check_output", return_value="123"), patch.object(self.verifier, "verify_viewer_child"), patch.object(self.verifier, "module", return_value=helper), patch.object(self.verifier.urllib.request, "build_opener", return_value=SimpleNamespace(open=fetch)), patch.object(self.verifier, "signed_sample", side_effect=samples), patch.object(self.verifier.time, "sleep"), patch.object(self.verifier.time, "monotonic", return_value=0):
                 evidence = self.verifier.verify({"nonce": "fresh", "identity": identity, "components": components}, config, device)
             self.assertEqual(fetched, ["https://preview.invalid/api/public/player-session/admission", "https://preview.invalid/asset%20with%20space.js"])
             self.assertEqual(evidence["samples"], samples)
@@ -239,9 +261,7 @@ class SignedVerifierTests(unittest.TestCase):
                          patch.object(self.verifier, "preflight") as preflight, \
                          patch.object(self.verifier, "binding", side_effect=lambda path: components[path]), \
                          patch.object(self.verifier.subprocess, "check_output", return_value="123"), \
-                         patch.object(self.verifier, "digest", return_value="hash"), \
-                         patch.object(self.verifier, "descendants", return_value={123}), \
-                         patch.object(Path, "exists", return_value=True), \
+                         patch.object(self.verifier, "verify_viewer_child"), \
                          patch.object(self.verifier, "module", return_value=helper), \
                          patch.object(self.verifier.urllib.request, "build_opener", return_value=SimpleNamespace(open=fetch)), \
                          patch.object(self.verifier, "signed_sample", side_effect=samples) as sample, \
@@ -392,6 +412,26 @@ class SignedVerifierTests(unittest.TestCase):
                 self.verifier.verify_web_bytes(Path("index.html"), source, bad, {})
         with self.assertRaises(ValueError):
             self.verifier.verify_web_bytes(Path("client.js"), b"old", b"new", {})
+
+    def test_continue_public_pins_are_exact_and_match_original_identity(self):
+        identity = {"service_public_key": "ab" * 32, "world_id": "world", "genesis_hash": "root"}
+        pins = {"servicePublicKey": "ab" * 32, "world": {"world_id": "world", "genesis_digest": "root"}}
+
+        def verify(value, original=identity):
+            runtime = {"deploymentMode": "hosted_public_join", "viewerWsEndpoint": "wss://public.example/ws",
+                       "orthogonalContinue": value}
+            node = b'<script id="oasis7-viewer-runtime-config" type="application/json">' + json.dumps(runtime).encode() + b'</script>'
+            self.verifier.verify_web_bytes(Path("viewer.html"), b"<head></head>", b"<head>" + node + b"</head>", original)
+
+        verify(pins)
+        for bad in (None, {}, dict(pins, servicePublicKey="bc" * 32),
+                    dict(pins, world=dict(pins["world"], world_id="other")),
+                    dict(pins, world=dict(pins["world"], genesis_digest="other")),
+                    dict(pins, endpoint="http://127.0.0.1:5180")):
+            with self.subTest(pins=bad), self.assertRaisesRegex(ValueError, "Continue trust"):
+                verify(bad)
+        with self.assertRaisesRegex(ValueError, "Continue trust"):
+            verify(pins, {})
 
     def test_signature_client_failure_cannot_be_turned_into_health(self):
         with patch.object(self.verifier.subprocess, "run", side_effect=subprocess.CalledProcessError(1, ["client"])), self.assertRaises(subprocess.CalledProcessError):

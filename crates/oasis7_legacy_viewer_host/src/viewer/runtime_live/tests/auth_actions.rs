@@ -49,6 +49,37 @@ fn runtime_agent_chat_script_mode_requires_llm_mode() {
 }
 
 #[test]
+fn runtime_agent_chat_requires_non_empty_player_id() {
+    let _guard = lock_test_llm_env();
+    let mut server = ViewerRuntimeLiveServer::new(
+        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
+            .with_decision_mode(ViewerLiveDecisionMode::Llm),
+    )
+    .expect("runtime server");
+    let agent_id = server.world.state().agents.keys().next().unwrap().clone();
+    for player_id in [None, Some(String::new()), Some(" \t".into())] {
+        let error = server
+            .handle_agent_chat(crate::viewer::AgentChatRequest {
+                agent_id: agent_id.clone(),
+                player_id,
+                public_key: None,
+                auth: None,
+                message: "hello".into(),
+                intent_tick: None,
+                intent_seq: None,
+                world_id: None,
+                reorg_epoch: None,
+                authority_scope: None,
+                replaces_intent_id: None,
+                canonical_authority: None,
+            })
+            .expect_err("chat requires a player identity before authentication");
+        assert_eq!(error.code, "player_id_required");
+        assert_eq!(error.agent_id.as_deref(), Some(agent_id.as_str()));
+    }
+}
+
+#[test]
 fn runtime_gameplay_action_requires_auth() {
     let _guard = lock_test_llm_env();
     let mut server = ViewerRuntimeLiveServer::new(
@@ -345,8 +376,8 @@ fn runtime_background_play_tolerates_transient_llm_failure_after_confirmed_progr
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
     unsafe {
         oasis7_hosted_access::process_env::set_var(
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
-            "provider_loopback_http",
+            VIEWER_AGENT_DECISION_SOURCE_ENV,
+            "provider_backed",
         );
     }
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
@@ -554,8 +585,8 @@ fn runtime_background_play_stops_on_non_retryable_provider_error_after_progress(
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
     unsafe {
         oasis7_hosted_access::process_env::set_var(
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
-            "provider_loopback_http",
+            VIEWER_AGENT_DECISION_SOURCE_ENV,
+            "provider_backed",
         );
     }
     // SAFETY: This test/setup code mutates process environment in a controlled scope.

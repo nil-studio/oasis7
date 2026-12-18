@@ -509,7 +509,12 @@ fn handle_chain_status_connection(
                 return Ok(());
             }
         };
-        let response = ChainFeedbackSubmitResponse::success(&receipt);
+        let response = ChainFeedbackSubmitResponse::success(
+            &receipt.feedback_id,
+            &receipt.event_id,
+            &receipt.audit_id,
+            receipt.created_at_ms,
+        );
         let body = serde_json::to_vec_pretty(&response)
             .map_err(|err| format!("failed to encode feedback submit response: {err}"))?;
         write_json_response(&mut stream, 200, body.as_slice(), false)

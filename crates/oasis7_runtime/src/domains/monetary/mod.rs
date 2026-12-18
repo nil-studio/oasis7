@@ -14,10 +14,13 @@ use oasis7_domain_types::rule_settlement::{
 use crate::world::bootstrap_economy::{
     m4_default_material_profiles, m4_default_product_profiles, m4_default_recipe_profiles,
 };
+#[cfg(test)]
 use crate::world::event_processing::publication::staged_monetary::MonetaryPublicationDelta;
+#[cfg(test)]
+use crate::world::transition::StagedRootTransaction;
 use crate::world::transition::{
-    BorrowedWorldView, PreparedStagedCommit, RootInstallContext, StagedRootTransaction,
-    StagedTransition, SubsystemDelta, TransitionContext, TransitionReject,
+    BorrowedWorldView, PreparedStagedCommit, RootInstallContext, StagedTransition, SubsystemDelta,
+    TransitionContext, TransitionReject,
 };
 use crate::{
     CognitionEconomyError, CognitionEconomyStateV1, CognitionLeaseRequestV1, CognitionLeaseV1,
@@ -101,7 +104,7 @@ impl<'a> StagedRuleFeeSettlement<'a> {
         })
     }
 
-    #[cfg_attr(not(test), expect(dead_code, reason = "composed by #6150 root tick"))]
+    #[cfg(test)]
     pub(crate) fn stage_in_root(
         &self,
         root: &mut StagedRootTransaction<'_, MonetaryDomainDelta>,
@@ -272,7 +275,7 @@ impl StagedCognitionEconomyOp<'_> {
         Ok((out, PreparedStagedCommit::new(view.base_head().clone(), None, delta)))
     }
 
-    #[cfg_attr(not(test), expect(dead_code, reason = "composed by #6150 root tick"))]
+    #[cfg(test)]
     pub(crate) fn stage_in_root(
         &self,
         root: &mut StagedRootTransaction<'_, MonetaryDomainDelta>,
@@ -369,7 +372,7 @@ impl StagedBootstrapCatalogDefaults {
         })
     }
 
-    #[cfg_attr(not(test), expect(dead_code, reason = "composed by #6150 root tick"))]
+    #[cfg(test)]
     pub(crate) fn stage_in_root(
         &self,
         root: &mut StagedRootTransaction<'_, MonetaryDomainDelta>,
@@ -418,6 +421,7 @@ impl StagedTransition for StagedBootstrapCatalogDefaults {
     }
 }
 
+#[cfg(test)]
 enum MonetaryDeltaInner {
     RuleFee(PreparedRuleFeeDelta),
     Cognition(Box<CognitionEconomyStateV1>, CognitionEconomyDelta),
@@ -425,14 +429,17 @@ enum MonetaryDeltaInner {
     BootstrapCatalog(PreparedBootstrapCatalogDelta),
 }
 
+#[cfg(test)]
 pub(crate) struct MonetaryDomainDelta(MonetaryDeltaInner);
 
+#[cfg(test)]
 impl MonetaryDomainDelta {
     pub(crate) fn from_publication(delta: MonetaryPublicationDelta) -> Self {
         Self(MonetaryDeltaInner::Publication(Box::new(delta)))
     }
 }
 
+#[cfg(test)]
 impl SubsystemDelta for MonetaryDomainDelta {
     fn apply_infallible(self, ctx: &mut RootInstallContext<'_>) {
         match self.0 {

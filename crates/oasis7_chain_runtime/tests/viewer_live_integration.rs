@@ -1,30 +1,42 @@
 #![cfg(all(feature = "viewer_live_integration", feature = "test_tier_full"))]
 
-use std::io::{BufRead, BufReader, BufWriter, Write};
+use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use oasis7_client_api::world_service::*;
 use oasis7_legacy_viewer_host::viewer::{
-    PromptControlApplyRequest, PromptControlCommand, VIEWER_PROTOCOL_VERSION, ViewerControl,
-    ViewerLiveServer, ViewerLiveServerConfig, ViewerRequest, ViewerResponse, ViewerStream,
+    PromptControlApplyRequest, PromptControlCommand, VIEWER_PROTOCOL_VERSION, ViewerRequest,
+    ViewerResponse, ViewerRuntimeLiveServer, ViewerRuntimeLiveServerConfig, ViewerStream,
 };
-use oasis7_simulator::WorldScenario;
+use oasis7_runtime::{Action, DomainEvent, World, WorldEventBody};
+use oasis7_simulator::{GeoPos, WorldEventKind, WorldScenario};
+use oasis7_world_service::client::WorldServiceClientConfig;
 
 #[test]
 fn live_server_accepts_client_and_emits_snapshot_and_event() {
-    let port = find_free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let listener = TcpListener::bind("127.0.0.1:0").expect("Viewer listener");
+    let addr = listener.local_addr().expect("Viewer listener address");
 
-    let mut server = ViewerLiveServer::new(
-        ViewerLiveServerConfig::new(WorldScenario::TwinRegionBootstrap)
-            .with_bind_addr(addr.clone()),
-    )
-    .expect("server");
+    let mut config = ViewerRuntimeLiveServerConfig::new(WorldScenario::TwinRegionBootstrap)
+        .with_bind_addr(addr.to_string())
+        .with_chain_poll_interval(Duration::from_millis(250));
+    let (service, service_handle) = world_service_fixture(&config.world_id);
+    config.world_service = Some(service);
+    let server = ViewerRuntimeLiveServer::new(config).expect("server");
 
-    let handle = thread::spawn(move || server.run_once().expect("run once"));
+    let handle = thread::Builder::new()
+        .stack_size(16 * 1024 * 1024)
+        .spawn(move || {
+            let (socket, _) = listener.accept().expect("accept Viewer connection");
+            ViewerRuntimeLiveServer::test_serve_shared_stream(Arc::new(Mutex::new(server)), socket)
+                .expect("serve Viewer connection");
+        })
+        .unwrap();
 
-    let stream = connect_with_retry(&addr, Duration::from_secs(1));
+    let stream = TcpStream::connect(addr).expect("connect to Viewer");
     stream
         .set_read_timeout(Some(Duration::from_secs(2)))
         .expect("timeout");
@@ -73,13 +85,6 @@ fn live_server_accepts_client_and_emits_snapshot_and_event() {
             }),
         },
     );
-    send_request(
-        &mut writer,
-        &ViewerRequest::Control {
-            mode: ViewerControl::Step { count: 1 },
-            request_id: None,
-        },
-    );
 
     let mut reader = BufReader::new(reader_stream);
     let mut line = String::new();
@@ -102,8 +107,15 @@ fn live_server_accepts_client_and_emits_snapshot_and_event() {
                     match response {
                         ViewerResponse::HelloAck { .. } => saw_hello = true,
                         ViewerResponse::Snapshot { .. } => saw_snapshot = true,
-                        ViewerResponse::Event { .. } => saw_event = true,
-                        ViewerResponse::PromptControlError { .. } => saw_prompt_error = true,
+                        ViewerResponse::Event { event } => {
+                            saw_event |= matches!(event.kind,
+                                WorldEventKind::AgentRegistered { agent_id, .. }
+                                    if agent_id == "service-agent");
+                        }
+                        ViewerResponse::PromptControlError { error } => {
+                            assert_eq!(error.code, "prompt_control_capability_required");
+                            saw_prompt_error = true;
+                        }
                         _ => {}
                     }
                 }
@@ -124,26 +136,150 @@ fn live_server_accepts_client_and_emits_snapshot_and_event() {
     drop(reader);
     drop(writer);
     handle.join().expect("server exit");
+    service_handle.join().expect("service exit");
 }
 
-fn find_free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .and_then(|listener| listener.local_addr())
-        .map(|addr| addr.port())
-        .expect("free port")
+// Runtime-live only accepts a streamed event after an authenticated View and
+// Changes pair. The second view carries a real Runtime registration.
+fn world_service_fixture(world_id: &str) -> (WorldServiceClientConfig, thread::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("service listener");
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let identity = WorldIdentity {
+        world_id: world_id.into(),
+        genesis_digest: "tcp-fixture-genesis".into(),
+    };
+    let service = ed25519_dalek::SigningKey::from_bytes(&[9; 32]);
+    let config = WorldServiceClientConfig {
+        formal_read_trust: None,
+        endpoint,
+        trusted_service_public_key: hex::encode(service.verifying_key().to_bytes()),
+        expected_world: identity.clone(),
+        scope_id: "public".into(),
+        read_private_key_hex: hex::encode([7; 32]),
+        timeout: Duration::from_secs(1),
+        max_response_bytes: 1024 * 1024,
+    };
+    let handle = thread::Builder::new()
+        .stack_size(16 * 1024 * 1024)
+        .spawn(move || {
+            let mut world = World::new();
+            let view = |world: &World, position, sequence| {
+                let commit = CommitRef {
+                    world: identity.clone(),
+                    binding: ExecutionBinding {
+                        provider_world_id: identity.world_id.clone(),
+                        branch_id: "main".into(),
+                        finality_ref: "tcp-fixture-finality".into(),
+                        reorg_generation: 0,
+                        governing_manifest_ref: "tcp-fixture-manifest".into(),
+                        authority_generation: 1,
+                        permission_generation: 1,
+                    },
+                    position,
+                    execution_block_hash: format!("block-{position}"),
+                    state_root_ref: format!("state-{position}"),
+                };
+                let mut projection =
+                    oasis7_world_service::projection::from_world(world, None).unwrap();
+                projection.runtime_binding = None;
+                ReadWorldViewResponse {
+                    formal_profile: None,
+                    formal_proof: None,
+                    execution_evidence_scope: None,
+                    contract_version: WORLD_SERVICE_CONTRACT_VERSION,
+                    version: ProjectionVersion {
+                        commit: commit.clone(),
+                        projection_revision: "tcp-fixture".into(),
+                        visibility_scope: "public".into(),
+                    },
+                    logical_tick: world.state().time,
+                    continuation: EventCursor {
+                        stream_id: "tcp-fixture".into(),
+                        scope_id: "public".into(),
+                        era: 0,
+                        sequence,
+                        commit,
+                    },
+                    view: projection,
+                }
+            };
+
+            let before = view(&world, 1, 0);
+            world.submit_action(Action::RegisterAgent {
+                agent_id: "service-agent".into(),
+                pos: GeoPos::new(0, 0, 0),
+            });
+            world.step().expect("register service agent");
+            let event = world
+                .journal()
+                .events
+                .iter()
+                .find(|event| {
+                    matches!(&event.body, WorldEventBody::Domain(DomainEvent::AgentRegistered {
+                agent_id, ..
+            }) if agent_id == "service-agent")
+                })
+                .expect("native registration event");
+            let after = view(&world, 2, event.id);
+            let changes = ReadWorldChangesResponse {
+                formal_profile: None,
+                execution_evidence_scope: None,
+                contract_version: WORLD_SERVICE_CONTRACT_VERSION,
+                changes: vec![WorldChange {
+                    cursor: after.continuation.clone(),
+                    change: event.clone(),
+                }],
+                next_cursor: after.continuation.clone(),
+            };
+            let key = hex::encode(service.to_bytes());
+            serve_signed_read::<ReadWorldViewRequest, _>(&listener, VIEW_PATH, before, &key);
+            serve_signed_read::<ReadWorldViewRequest, _>(&listener, VIEW_PATH, after, &key);
+            serve_signed_read::<ReadWorldChangesRequest, _>(&listener, CHANGES_PATH, changes, &key);
+        })
+        .unwrap();
+    (config, handle)
 }
 
-fn connect_with_retry(addr: &str, timeout: Duration) -> TcpStream {
-    let start = Instant::now();
+fn serve_signed_read<Q, R>(listener: &TcpListener, path: &str, payload: R, service_key: &str)
+where
+    Q: serde::de::DeserializeOwned + serde::Serialize,
+    R: serde::Serialize,
+{
+    let (mut stream, _) = listener.accept().expect("service connection");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .expect("service request timeout");
+    let mut reader = BufReader::new(&mut stream);
+    let mut line = String::new();
+    reader.read_line(&mut line).unwrap();
+    assert_eq!(line.split_whitespace().nth(1), Some(path));
+    let mut content_length = None;
     loop {
-        if let Ok(stream) = TcpStream::connect(addr) {
-            return stream;
+        line.clear();
+        assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+        if line == "\r\n" {
+            break;
         }
-        if start.elapsed() > timeout {
-            panic!("connect timeout");
+        if let Some((name, value)) = line.split_once(':')
+            && name.eq_ignore_ascii_case("content-length")
+        {
+            content_length = Some(value.trim().parse::<usize>().unwrap());
         }
-        thread::sleep(Duration::from_millis(20));
     }
+    let mut body = vec![0; content_length.expect("service Content-Length")];
+    reader.read_exact(&mut body).unwrap();
+    let request: SignedReadRequest<Q> = serde_json::from_slice(&body).unwrap();
+    verify_read_request(path, &request).unwrap();
+    let digest = request_digest(path, &request).unwrap();
+    let response = sign_service_response(path, digest, payload, service_key).unwrap();
+    let body = serde_json::to_vec(&response).unwrap();
+    write!(
+        stream,
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len(),
+    )
+    .unwrap();
+    stream.write_all(&body).unwrap();
 }
 
 fn send_request(writer: &mut BufWriter<TcpStream>, request: &ViewerRequest) {

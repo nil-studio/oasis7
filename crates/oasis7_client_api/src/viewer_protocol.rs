@@ -84,12 +84,6 @@ pub struct FragmentRefillPreviewRequest {
     pub auth: Option<PlayerAuthProof>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ChainLinkPolicy {
-    Enforcing,
-    Shadow,
-}
-
 /// Visibility input for major-world-event projection; this value grants no read authority.
 /// Runtime's current projection context supplies `Unknown` and cannot emit a projection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -101,24 +95,17 @@ pub enum MajorWorldEventVisibilityPermission {
     Unknown,
 }
 
-impl ChainLinkPolicy {
-    pub fn parse(raw: &str) -> Option<Self> {
+impl MajorWorldEventVisibilityPermission {
+    pub fn parse_cli_flag(raw: &str) -> Result<Self, String> {
         match raw.trim() {
-            "enforcing" => Some(Self::Enforcing),
-            "shadow" => Some(Self::Shadow),
-            _ => None,
+            "unknown" => Ok(Self::Unknown),
+            "public" => Ok(Self::Public),
+            "restricted" => Ok(Self::Restricted),
+            "denied" => Ok(Self::Denied),
+            value => Err(format!(
+                "--major-world-event-visibility must be one of unknown|public|restricted|denied, got `{value}`"
+            )),
         }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Enforcing => "enforcing",
-            Self::Shadow => "shadow",
-        }
-    }
-
-    pub fn records_player_facing_chain_failures(self) -> bool {
-        matches!(self, Self::Enforcing)
     }
 }
 
@@ -175,5 +162,27 @@ mod tests {
         for invalid in ["\"all\"", "\"PUBLIC\"", "null"] {
             assert!(serde_json::from_str::<MajorWorldEventVisibilityPermission>(invalid).is_err());
         }
+    }
+
+    #[test]
+    fn major_world_event_visibility_parses_cli_flag_and_preserves_error_contract() {
+        for (raw, expected) in [
+            (" unknown ", MajorWorldEventVisibilityPermission::Unknown),
+            ("public", MajorWorldEventVisibilityPermission::Public),
+            (
+                "\trestricted\n",
+                MajorWorldEventVisibilityPermission::Restricted,
+            ),
+            ("denied", MajorWorldEventVisibilityPermission::Denied),
+        ] {
+            assert_eq!(
+                MajorWorldEventVisibilityPermission::parse_cli_flag(raw).unwrap(),
+                expected
+            );
+        }
+        assert_eq!(
+            MajorWorldEventVisibilityPermission::parse_cli_flag(" authenticated ").unwrap_err(),
+            "--major-world-event-visibility must be one of unknown|public|restricted|denied, got `authenticated`"
+        );
     }
 }

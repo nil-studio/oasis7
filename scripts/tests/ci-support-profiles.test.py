@@ -151,8 +151,8 @@ class Profiles(unittest.TestCase):
             root = Path(temporary)
             scripts = root / 'scripts'
             scripts.mkdir()
-            for name in ('plan-rust-required-scope.py', 'ci-required-scope.json', 'find-python-with-module.sh',
-                         'viewer-dependency-preflight.sh'):
+            for name in (*(['plan-rust-required-scope.py'] if (ROOT / 'scripts/plan-rust-required-scope.py').is_file() else []),
+                         'ci-required-scope.json', 'find-python-with-module.sh', 'viewer-dependency-preflight.sh'):
                 shutil.copyfile(ROOT / 'scripts' / name, scripts / name)
             if (ROOT / 'scripts/run-ci-authority-python.py').is_file():
                 shutil.copyfile(ROOT / 'scripts/run-ci-authority-python.py', scripts / 'run-ci-authority-python.py')
@@ -486,10 +486,11 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
 
     @unittest.skipUnless(shutil.which('cargo') and shutil.which('rustc'), 'requires a Rust toolchain')
     def test_full_support_runs_featured_and_no_feature_integration_cases(self):
-        import importlib.util
-        spec = importlib.util.spec_from_file_location('full_support_scope', ROOT / 'scripts/plan-rust-required-scope.py')
-        scope = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(scope)
+        support_profiles = tuple(
+            pkg for pkg, cap in json.loads((ROOT / 'scripts/ci-required-scope.json').read_text())['package_capabilities'].items()
+            if 'support_profile' in cap
+        )
+        scope = type('_SupportScope', (), {'SUPPORT_PROFILES': support_profiles})()
         script = 'set -euo pipefail\nci_python="$1"; driver_dir="$2"\nexport OASIS7_WASM_BUILD_STD=1\n'
         if DRIVER_LIBRARY:
             script += 'source "$driver_dir/ci-tests.sh"\n'
@@ -854,7 +855,7 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
             cfg_path.write_text(json.dumps(config))
             trusted = root / 'trusted.json'
             trusted.write_text(json.dumps(config))
-            (root / 'Cargo.toml').write_text('[workspace]\nresolver="2"\nmembers=["crates/*"]\n')
+            (root / 'Cargo.toml').write_text('[workspace]\nresolver="2"\nmembers=["crates/oasis7_context","crates/oasis7_proto","crates/oasis7_runtime"]\n')
             for package in config['package_capabilities']:
                 crate = root / 'crates' / package
                 (crate / 'src').mkdir(parents=True)
@@ -892,11 +893,26 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
             cfg_path.write_text(json.dumps(config))
             selection = root / 'selection.json'
             def select(head):
-                result = command(sys.executable, str(ROOT / 'scripts/plan-rust-required-scope.py'),
-                    '--base-ref', base, '--head-ref', head, '--policy-ref', base,
-                    '--profile', 'pr-fast', '--config', str(trusted),
-                    '--formal-config', str(root / 'absent.json'), '--output', str(selection))
-                plan = json.loads(result.stdout)
+                if (ROOT / 'scripts/plan-rust-required-scope.py').is_file():
+                    result = command(sys.executable, str(ROOT / 'scripts/plan-rust-required-scope.py'),
+                        '--base-ref', base, '--head-ref', head, '--policy-ref', base,
+                        '--profile', 'pr-fast', '--config', str(trusted),
+                        '--formal-config', str(root / 'absent.json'), '--output', str(selection))
+                    plan = json.loads(result.stdout)
+                else:
+                    sys.path.insert(0, str(ROOT / 'scripts/governance'))
+                    from ci_launcher.oasis7_ci_launcher import resolve_or_bootstrap_binary
+                    from ci_replay.live_shadow_plan import build_live_plan_request_toml
+                    bin_p = Path('/opt/oasis7-ci/1.3.0/bin/oasis7-ci')
+                    if not bin_p.is_file():
+                        bin_p = resolve_or_bootstrap_binary(ROOT / 'third_party/oasis7-ci').binary_path
+                    changed = [p for p in git('diff', '--name-only', '--no-renames', base, head).splitlines() if p]
+                    req_p = root / 'plan_req.toml'
+                    req_p.write_text(build_live_plan_request_toml(
+                        root, policy_ref=base, changed_files=changed, profile='pr-fast',
+                        base_ref=base, head_ref=head, tested_ref=head, include_projection=True), encoding='utf-8')
+                    command(str(bin_p), 'plan', '--input', str(req_p), '--output-selection', str(selection))
+                    plan = json.loads(selection.read_text(encoding='utf-8'))
                 self.assertEqual(plan['scope'], 'full')
                 self.assertIn('oasis7_proto', plan['workspace_support_execution_contract']['selected_profiles'])
                 return plan
@@ -1380,10 +1396,11 @@ run_selected_workspace_support
             )
 
     def test_full_inventory_preserves_packages_and_special_commands(self):
-        import importlib.util
-        spec = importlib.util.spec_from_file_location('scope', ROOT / 'scripts/plan-rust-required-scope.py')
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        support_profiles = tuple(
+            pkg for pkg, cap in json.loads((ROOT / 'scripts/ci-required-scope.json').read_text())['package_capabilities'].items()
+            if 'support_profile' in cap
+        )
+        module = type('_SupportScope', (), {'SUPPORT_PROFILES': support_profiles})()
         legacy = DRIVER.split('run_oasis7_workspace_support_crate_tests() {', 1)[1].split('\n}', 1)[0]
         self.assertIn('run_cargo test -p oasis7_model_provider --all-targets', legacy)
         self.assertIn('run_cargo_clippy -p oasis7_model_provider --all-targets', legacy)

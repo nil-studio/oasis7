@@ -409,38 +409,51 @@ mod tests {
             stake_constraints: b"stake constraints",
         };
         original.validate_shape().unwrap();
-        let empty = BftCheckpointRenewalClientOriginalsV1 {
-            old_key_constraints: b"",
-            ..original
-        };
-        assert!(empty.validate_shape().is_err());
-        let empty = BftCheckpointRenewalClientOriginalsV1 {
-            stake_constraints: b"",
-            ..original
-        };
-        assert!(empty.validate_shape().is_err());
-        let missing_proof = BftCheckpointRenewalClientOriginalsV1 {
-            previous_status_bytes: b"",
-            ..original
-        };
-        assert!(missing_proof.validate_shape().is_err());
+        for missing_bytes in [
+            BftCheckpointRenewalClientOriginalsV1 {
+                old_key_constraints: b"",
+                ..original
+            },
+            BftCheckpointRenewalClientOriginalsV1 {
+                stake_constraints: b"",
+                ..original
+            },
+            BftCheckpointRenewalClientOriginalsV1 {
+                previous_status_bytes: b"",
+                ..original
+            },
+        ] {
+            assert_eq!(
+                missing_bytes.validate_shape().unwrap_err(),
+                "checkpoint renewal original evidence is missing"
+            );
+        }
         let missing_time = BftCheckpointRenewalClientOriginalsV1 {
             protected_continuity: None,
             ..original
         };
-        assert!(missing_time.validate_shape().is_err());
+        assert_eq!(
+            missing_time.validate_shape().unwrap_err(),
+            "checkpoint renewal requires independent protected continuity"
+        );
         let wrong_nonce = BftCheckpointRenewalClientOriginalsV1 {
             observation_nonce: "not-a-canonical-nonce",
             ..original
         };
-        assert!(wrong_nonce.validate_shape().is_err());
+        assert_eq!(
+            wrong_nonce.validate_shape().unwrap_err(),
+            "checkpoint pin must be lowercase hex32"
+        );
         let mut absent_history = continuity.clone();
         absent_history.previous_observation = None;
         let no_history = BftCheckpointRenewalClientOriginalsV1 {
             protected_continuity: Some(&absent_history),
             ..original
         };
-        assert!(no_history.validate_shape().is_err());
+        assert_eq!(
+            no_history.validate_shape().unwrap_err(),
+            "checkpoint renewal requires independent protected continuity"
+        );
         original.validate_shape().unwrap();
         // Shape accepted only; signed policy/status/UTC and exact CAS originals
         // still require the upstream cryptographic verifier and actual pins.

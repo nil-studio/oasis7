@@ -188,7 +188,11 @@ pub(crate) fn read_legacy_unknown_length_durable_v1(
         let mut state = shared.borrow_mut();
         let (work, stop) = &mut *state;
         work.step(*stop)?;
+        #[cfg(all(test, unix))]
+        let started = std::time::Instant::now();
         object.file.sync_all().map_err(io)?;
+        #[cfg(all(test, unix))]
+        sync_probe::record(&after, started.elapsed());
         work.step(*stop)?;
     }
     Ok(Some(fee.retain(output)))
@@ -196,3 +200,44 @@ pub(crate) fn read_legacy_unknown_length_durable_v1(
 #[cfg(all(test, unix))]
 #[path = "business_pack_bounded_read_tests.rs"]
 mod tests;
+
+#[cfg(all(test, unix))]
+pub(crate) mod sync_probe {
+    use std::{cell::Cell, os::unix::fs::MetadataExt, time::Duration};
+
+    #[derive(Clone, Copy, Default)]
+    pub(crate) struct Sample {
+        pub(crate) completed: u64,
+        pub(crate) adjacent_same_file: u64,
+        pub(crate) total: Duration,
+        pub(crate) longest: Duration,
+        previous: Option<(u64, u64)>,
+    }
+
+    thread_local! {
+        static ACTIVE: Cell<Option<Sample>> = const { Cell::new(None) };
+    }
+
+    pub(crate) fn begin() {
+        ACTIVE.set(Some(Sample::default()));
+    }
+
+    pub(crate) fn finish() -> Option<Sample> {
+        ACTIVE.take()
+    }
+
+    pub(super) fn record(metadata: &std::fs::Metadata, elapsed: Duration) {
+        let Some(mut sample) = ACTIVE.get() else {
+            return;
+        };
+        // Diagnostic identity only. Never reuse an open file or skip a sync.
+        let identity = (metadata.dev(), metadata.ino());
+        if sample.previous.replace(identity) == Some(identity) {
+            sample.adjacent_same_file += 1;
+        }
+        sample.completed += 1;
+        sample.total += elapsed;
+        sample.longest = sample.longest.max(elapsed);
+        ACTIVE.set(Some(sample));
+    }
+}

@@ -651,32 +651,21 @@ fn ensure_main_token_action_supported(
 }
 
 fn normalize_required_field(raw: &str, label: &str) -> Result<String, MainTokenActionAuthError> {
-    let value = raw.trim();
-    if value.is_empty() {
-        return Err(MainTokenActionAuthError::InvalidRequest(format!(
-            "{label} is empty"
-        )));
-    }
-    Ok(value.to_string())
+    crate::auth_field_support::normalize_required_field(raw, label)
+        .map_err(MainTokenActionAuthError::InvalidRequest)
 }
 
 fn normalize_public_key_field(raw: &str, label: &str) -> Result<String, MainTokenActionAuthError> {
-    let normalized = raw.trim();
-    if normalized.is_empty() {
-        return Err(MainTokenActionAuthError::InvalidRequest(format!(
-            "{label} is empty"
-        )));
-    }
-    let bytes = decode_hex_array::<32>(normalized, label)?;
-    Ok(hex::encode(bytes))
+    crate::auth_field_support::normalize_public_key_field(raw, label)
+        .map_err(MainTokenActionAuthError::InvalidRequest)
 }
 
 fn signing_key_from_hex(
     private_key_hex: &str,
     label: &str,
 ) -> Result<SigningKey, MainTokenActionAuthError> {
-    let private_key_bytes = decode_hex_array::<32>(private_key_hex, label)?;
-    Ok(SigningKey::from_bytes(&private_key_bytes))
+    crate::auth_field_support::signing_key_from_hex(private_key_hex, label)
+        .map_err(MainTokenActionAuthError::InvalidRequest)
 }
 
 fn verify_keypair_match(
@@ -684,20 +673,15 @@ fn verify_keypair_match(
     public_key_hex: &str,
     label: &str,
 ) -> Result<(), MainTokenActionAuthError> {
-    let expected_public_key = hex::encode(signing_key.verifying_key().to_bytes());
-    if expected_public_key != public_key_hex {
-        return Err(MainTokenActionAuthError::InvalidRequest(format!(
-            "{label} does not match private key: expected={expected_public_key} actual={public_key_hex}"
-        )));
-    }
-    Ok(())
+    crate::auth_field_support::verify_keypair_match(signing_key, public_key_hex, label)
+        .map_err(MainTokenActionAuthError::InvalidRequest)
 }
 
 fn decode_hex_array<const N: usize>(
     raw: &str,
     label: &str,
 ) -> Result<[u8; N], MainTokenActionAuthError> {
-    crate::signing::decode_fixed_signing_hex(raw, label)
+    crate::auth_field_support::decode_hex_array(raw, label)
         .map_err(MainTokenActionAuthError::InvalidRequest)
 }
 

@@ -334,89 +334,56 @@ fn pending_merge_conflict_rolls_back_map_and_reservation_atomically() {
 }
 
 #[test]
-fn incoming_reserved_validation_failure_releases_reserved_bytes() {
+fn incoming_reserved_validation_or_byte_budget_failure_releases_reserved_bytes() {
     const ACTION_BYTES: usize = 16;
-    let config = NodeConfig::new(
-        "node-validation-reservation-byte-budget",
-        "world-validation-reservation-byte-budget",
-        NodeRole::Observer,
-    )
-    .expect("config");
-    let mut malformed =
-        NodeConsensusAction::from_payload(1, config.player_id, vec![0x44; ACTION_BYTES])
-            .expect("action");
-    malformed.payload_hash = "tampered-payload-hash".to_string();
-    let mut pending = BTreeMap::new();
-    let queue_bytes = AtomicUsize::new(ACTION_BYTES);
-
-    let err = merge_pending_consensus_actions_with_budget(
-        &mut pending,
-        crate::consensus_support::QueuedMergeInput {
-            actions: vec![malformed],
-            index_fee: None,
-        },
-        8,
-        &queue_bytes,
-        ACTION_BYTES * 2,
-        true,
-        &oasis7_proto::memory_budget::MemoryBudget::new(1 << 20, 0).unwrap(),
-    )
-    .expect_err("malformed pre-reserved action must fail validation");
-    assert!(
-        err.to_string().contains("payload hash mismatch"),
-        "unexpected validation error: {err}"
-    );
-    assert_eq!(
-        queue_bytes.load(Ordering::Acquire),
-        0,
-        "validation failure must release incoming_already_reserved bytes"
-    );
-    assert!(
-        pending.is_empty(),
-        "invalid action must not enter pending map"
-    );
-}
-
-#[test]
-fn incoming_reserved_byte_budget_failure_releases_reserved_bytes() {
-    const ACTION_BYTES: usize = 16;
-    let config = NodeConfig::new(
-        "node-byte-budget-reservation-failure",
-        "world-byte-budget-reservation-failure",
-        NodeRole::Observer,
-    )
-    .expect("config");
-    let action = NodeConsensusAction::from_payload(1, config.player_id, vec![0x55; ACTION_BYTES])
-        .expect("action");
-    let mut pending = BTreeMap::new();
-    let queue_bytes = AtomicUsize::new(ACTION_BYTES);
-
-    let err = merge_pending_consensus_actions_with_budget(
-        &mut pending,
-        crate::consensus_support::QueuedMergeInput {
-            actions: vec![action],
-            index_fee: None,
-        },
-        8,
-        &queue_bytes,
-        ACTION_BYTES / 2,
-        true,
-        &oasis7_proto::memory_budget::MemoryBudget::new(1 << 20, 0).unwrap(),
-    )
-    .expect_err("invalid pre-reserved byte budget must fail closed");
-    assert!(
-        err.to_string().contains("reservation invalid"),
-        "unexpected reservation error: {err}"
-    );
-    assert_eq!(
-        queue_bytes.load(Ordering::Acquire),
-        0,
-        "byte-budget failure must release incoming_already_reserved bytes"
-    );
-    assert!(
-        pending.is_empty(),
-        "failed reservation must not mutate pending map"
-    );
+    for (label, tamper_hash, max_bytes, expected_err) in [
+        (
+            "validation-reservation-byte-budget",
+            true,
+            ACTION_BYTES * 2,
+            "payload hash mismatch",
+        ),
+        (
+            "byte-budget-reservation-failure",
+            false,
+            ACTION_BYTES / 2,
+            "reservation invalid",
+        ),
+    ] {
+        let config = NodeConfig::new(
+            format!("node-{label}"),
+            format!("world-{label}"),
+            NodeRole::Observer,
+        )
+        .expect("config");
+        let mut action =
+            NodeConsensusAction::from_payload(1, config.player_id, vec![0x44; ACTION_BYTES])
+                .expect("action");
+        if tamper_hash {
+            action.payload_hash = "tampered-payload-hash".to_string();
+        }
+        let mut pending = BTreeMap::new();
+        let queue_bytes = AtomicUsize::new(ACTION_BYTES);
+        let err = merge_pending_consensus_actions_with_budget(
+            &mut pending,
+            crate::consensus_support::QueuedMergeInput {
+                actions: vec![action],
+                index_fee: None,
+            },
+            8,
+            &queue_bytes,
+            max_bytes,
+            true,
+            &oasis7_proto::memory_budget::MemoryBudget::new(1 << 20, 0).unwrap(),
+        )
+        .expect_err("pre-reserved failure must fail closed");
+        assert!(
+            err.to_string().contains(expected_err),
+            "unexpected error for {label}: {err}"
+        );
+        assert_eq!(queue_bytes.load(Ordering::Acquire), 0);
+        assert!(pending.is_empty());
+    }
 }
 
 fn proposal_budget_config(world_id: &str, queue_bytes: usize) -> NodeConfig {
@@ -532,100 +499,61 @@ fn inbound_proposal_budget_failure_rejects_without_pending_or_reservation_mutati
 }
 
 #[test]
-fn higher_inbound_proposal_transfers_exact_pending_reservation() {
-    let config = proposal_budget_config("world-higher-proposal-transfer", 32);
-    let mut engine = PosNodeEngine::new(&config).expect("engine");
-    let old_actions = vec![proposal_action(&config, 1, 16)];
-    reserve_action_payload_bytes(
-        &engine.pending_consensus_action_queue_bytes,
-        engine.max_pending_consensus_action_queue_bytes,
-        16,
-    )
-    .expect("old pending reservation");
-    engine.pending = Some(pending_proposal(
-        &config,
-        "node-a",
-        1,
-        "old-pending",
-        old_actions,
-    ));
-    let replacement = gossip_proposal(
-        &config,
-        "node-b",
-        2,
-        "higher-pending",
-        vec![
-            proposal_action(&config, 2, 16),
-            proposal_action(&config, 3, 16),
-        ],
-    );
+fn higher_inbound_proposal_transfers_within_budget_and_preserves_old_when_over_budget() {
+    for (world_id, replacement_hash, action_count, expected_hash, expected_bytes) in [
+        (
+            "world-higher-proposal-transfer",
+            "higher-pending",
+            2_u64,
+            "higher-pending",
+            32_usize,
+        ),
+        (
+            "world-higher-proposal-reject",
+            "over-budget-higher-pending",
+            3_u64,
+            "old-pending",
+            16_usize,
+        ),
+    ] {
+        let config = proposal_budget_config(world_id, 32);
+        let mut engine = PosNodeEngine::new(&config).expect("engine");
+        let old_actions = vec![proposal_action(&config, 1, 16)];
+        reserve_action_payload_bytes(
+            &engine.pending_consensus_action_queue_bytes,
+            engine.max_pending_consensus_action_queue_bytes,
+            16,
+        )
+        .expect("old pending reservation");
+        engine.pending = Some(pending_proposal(
+            &config,
+            "node-a",
+            1,
+            "old-pending",
+            old_actions,
+        ));
+        let replacement_actions = (0..action_count)
+            .map(|offset| proposal_action(&config, 2 + offset, 16))
+            .collect();
+        let replacement =
+            gossip_proposal(&config, "node-b", 2, replacement_hash, replacement_actions);
 
-    let _ = engine.ingest_proposal_message(&config.world_id, &replacement, 0);
+        let _ = engine.ingest_proposal_message(&config.world_id, &replacement, 0);
 
-    assert_eq!(
-        engine
-            .pending
-            .as_ref()
-            .map(|pending| pending.block_hash.as_str()),
-        Some("higher-pending"),
-        "valid higher proposal should replace the old proposal"
-    );
-    assert_eq!(
-        engine
-            .pending_consensus_action_queue_bytes
-            .load(Ordering::Acquire),
-        32,
-        "replacement must release old bytes and reserve the new proposal exactly"
-    );
-}
-
-#[test]
-fn over_budget_higher_proposal_preserves_old_pending_and_reservation() {
-    let config = proposal_budget_config("world-higher-proposal-reject", 32);
-    let mut engine = PosNodeEngine::new(&config).expect("engine");
-    let old_actions = vec![proposal_action(&config, 1, 16)];
-    reserve_action_payload_bytes(
-        &engine.pending_consensus_action_queue_bytes,
-        engine.max_pending_consensus_action_queue_bytes,
-        16,
-    )
-    .expect("old pending reservation");
-    engine.pending = Some(pending_proposal(
-        &config,
-        "node-a",
-        1,
-        "old-pending",
-        old_actions,
-    ));
-    let replacement = gossip_proposal(
-        &config,
-        "node-b",
-        2,
-        "over-budget-higher-pending",
-        vec![
-            proposal_action(&config, 2, 16),
-            proposal_action(&config, 3, 16),
-            proposal_action(&config, 4, 16),
-        ],
-    );
-
-    let _ = engine.ingest_proposal_message(&config.world_id, &replacement, 0);
-
-    assert_eq!(
-        engine
-            .pending
-            .as_ref()
-            .map(|pending| pending.block_hash.as_str()),
-        Some("old-pending"),
-        "failed replacement must preserve the old proposal"
-    );
-    assert_eq!(
-        engine
-            .pending_consensus_action_queue_bytes
-            .load(Ordering::Acquire),
-        16,
-        "failed replacement must preserve the old reservation"
-    );
+        assert_eq!(
+            engine
+                .pending
+                .as_ref()
+                .map(|pending| pending.block_hash.as_str()),
+            Some(expected_hash),
+        );
+        assert_eq!(
+            engine
+                .pending_consensus_action_queue_bytes
+                .load(Ordering::Acquire),
+            expected_bytes,
+        );
+    }
 }
 
 #[test]
@@ -675,36 +603,51 @@ fn committed_decision_cannot_release_unowned_pending_bytes() {
 }
 
 #[test]
-fn synced_replication_clear_releases_owned_pending_reservation() {
-    let config = proposal_budget_config("world-sync-clear-reservation", 32);
-    let mut engine = PosNodeEngine::new(&config).expect("engine");
-    let actions = vec![proposal_action(&config, 1, 16)];
-    reserve_action_payload_bytes(
-        &engine.pending_consensus_action_queue_bytes,
-        engine.max_pending_consensus_action_queue_bytes,
-        16,
-    )
-    .expect("pending reservation");
-    engine.pending = Some(pending_proposal(
-        &config,
-        "node-a",
-        1,
-        "sync-clear-pending",
-        actions,
-    ));
+fn synced_replication_and_restore_state_clear_release_owned_pending_reservation() {
+    for (world_id, pending_hash, via_restore) in [
+        ("world-sync-clear-reservation", "sync-clear-pending", false),
+        (
+            "world-restore-clear-reservation",
+            "restore-clear-pending",
+            true,
+        ),
+    ] {
+        let config = proposal_budget_config(world_id, 32);
+        let mut engine = PosNodeEngine::new(&config).expect("engine");
+        let actions = vec![proposal_action(&config, 1, 16)];
+        reserve_action_payload_bytes(
+            &engine.pending_consensus_action_queue_bytes,
+            engine.max_pending_consensus_action_queue_bytes,
+            16,
+        )
+        .expect("pending reservation");
+        engine.pending = Some(pending_proposal(
+            &config,
+            "node-a",
+            1,
+            pending_hash,
+            actions,
+        ));
 
-    engine
-        .record_synced_replication_height(1, "sync-boundary".to_string(), 2_000)
-        .expect("record synced height");
+        if via_restore {
+            let snapshot = engine.export_state_snapshot();
+            engine
+                .restore_state_snapshot(snapshot, None)
+                .expect("restore state snapshot");
+        } else {
+            engine
+                .record_synced_replication_height(1, "sync-boundary".to_string(), 2_000)
+                .expect("record synced height");
+        }
 
-    assert!(engine.pending.is_none(), "sync must clear pending proposal");
-    assert_eq!(
-        engine
-            .pending_consensus_action_queue_bytes
-            .load(Ordering::Acquire),
-        0,
-        "sync clear must release the owned reservation"
-    );
+        assert!(engine.pending.is_none());
+        assert_eq!(
+            engine
+                .pending_consensus_action_queue_bytes
+                .load(Ordering::Acquire),
+            0,
+        );
+    }
 }
 
 #[test]
@@ -746,43 +689,6 @@ fn rollback_clear_releases_owned_pending_reservation() {
             .load(Ordering::Acquire),
         0,
         "rollback clear must release the owned reservation"
-    );
-}
-
-#[test]
-fn restore_state_clear_releases_owned_pending_reservation() {
-    let config = proposal_budget_config("world-restore-clear-reservation", 32);
-    let mut engine = PosNodeEngine::new(&config).expect("engine");
-    let actions = vec![proposal_action(&config, 1, 16)];
-    reserve_action_payload_bytes(
-        &engine.pending_consensus_action_queue_bytes,
-        engine.max_pending_consensus_action_queue_bytes,
-        16,
-    )
-    .expect("pending reservation");
-    engine.pending = Some(pending_proposal(
-        &config,
-        "node-a",
-        1,
-        "restore-clear-pending",
-        actions,
-    ));
-    let snapshot = engine.export_state_snapshot();
-
-    engine
-        .restore_state_snapshot(snapshot, None)
-        .expect("restore state snapshot");
-
-    assert!(
-        engine.pending.is_none(),
-        "restore must clear pending proposal"
-    );
-    assert_eq!(
-        engine
-            .pending_consensus_action_queue_bytes
-            .load(Ordering::Acquire),
-        0,
-        "restore clear must release the owned reservation"
     );
 }
 
@@ -852,12 +758,15 @@ fn rejected_proposal_requeue_keeps_owned_reservation_on_conflict() {
         pointer,
         "successful requeue moves the original allocation"
     );
-    assert_eq!(
-        engine
-            .pending_consensus_action_queue_bytes
-            .load(Ordering::Acquire),
-        32
-    );
+    let bytes = &engine.pending_consensus_action_queue_bytes;
+    assert_eq!(bytes.load(Ordering::Acquire), 32);
+
+    let h = engine.next_height;
+    let proposal = pending_proposal(&config, "node-a", h, "next", vec![]);
+    engine.pending = Some(proposal);
+    let idle = engine.refresh_pending_votes(20).unwrap();
+    assert_eq!(idle.height, engine.committed_height);
+    assert_eq!(engine.pending.as_ref().unwrap().height, 2);
 }
 
 #[test]

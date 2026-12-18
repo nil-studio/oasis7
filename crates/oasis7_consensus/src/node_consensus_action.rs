@@ -195,6 +195,30 @@ pub fn drain_ordered_consensus_actions(
     drained
 }
 
+/// Compare a BFT action batch with its exact CBOR encoding without retaining a second batch.
+/// A mismatch is sticky, but keep serializing so codec errors still take precedence.
+pub fn matches_bft_action_encoding(
+    actions: &[NodeConsensusAction],
+    bytes: &[u8],
+) -> Result<bool, String> {
+    struct Compare<'a>(Option<&'a [u8]>);
+
+    impl std::io::Write for Compare<'_> {
+        fn write(&mut self, chunk: &[u8]) -> std::io::Result<usize> {
+            self.0 = self.0.and_then(|rest| rest.strip_prefix(chunk));
+            Ok(chunk.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let mut compare = Compare(Some(bytes));
+    serde_cbor::to_writer(&mut compare, &actions).map_err(|error| error.to_string())?;
+    Ok(matches!(compare.0, Some([])))
+}
+
 pub fn compute_consensus_action_root(
     actions: &[NodeConsensusAction],
 ) -> Result<String, NodeConsensusError> {

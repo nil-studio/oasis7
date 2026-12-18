@@ -25,7 +25,7 @@ impl TrustedCommandStage<'_> {
         &mut self,
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
         event: NativeFactoryDepreciationEvent,
-        apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
+        apply: impl FnOnce(&mut Self, &crate::DomainEvent) -> Result<(), PagedActionError>,
     ) -> Result<(), PagedActionError>
     where
         R: MerkleNodeReader + ValueNodeReader,
@@ -37,8 +37,8 @@ impl TrustedCommandStage<'_> {
             event.into_owned(),
             Domain::FactoryDepreciation,
             |_, _| Ok(()),
-            |_, body| match body {
-                WorldEventBody::Domain(body) => apply(body),
+            |stage, body| match body {
+                WorldEventBody::Domain(body) => apply(stage, body),
                 _ => Err(PagedActionError::Invalid(
                     "factory depreciation domain body",
                 )),

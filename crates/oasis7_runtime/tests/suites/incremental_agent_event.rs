@@ -22,7 +22,16 @@ use support::*;
 
 #[test]
 fn actual_agent_events_reopen_originals_and_continue_from_authenticated_pages() {
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    exercise_actual_agent_events_reopen(&[PageCompression::Raw]);
+}
+
+#[test]
+fn actual_agent_events_reopen_originals_and_continue_from_authenticated_pages_zstd() {
+    exercise_actual_agent_events_reopen(&[PageCompression::Zstd]);
+}
+
+fn exercise_actual_agent_events_reopen(compressions: &[PageCompression]) {
+    for &compression in compressions {
         let directory = Directory::new();
         let root = directory.0.join("pages");
         let seed_memory = MemoryBudget::new(32 << 20, 4 << 20).unwrap();

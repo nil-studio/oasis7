@@ -1,3 +1,4 @@
+import { createSignal } from "solid-js";
 import { fireEvent, render, screen } from "@solidjs/testing-library";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -18,6 +19,7 @@ const tr = (_locale, _zh, en) => en;
 describe("ReprioritizeActionForm", () => {
   beforeEach(() => {
     core.state.lastPromptFeedback = null;
+    core.state.viewerProtocol = null;
     core.state.snapshot = { model: { agent_prompt_profiles: { "agent-0": { system_prompt_override: "system", long_term_goal_override: "long" } } } };
     core.sendGameplayAction.mockReset();
     core.sendPromptControl.mockReset();
@@ -40,6 +42,55 @@ describe("ReprioritizeActionForm", () => {
       systemPrompt: "system",
       longTermGoal: "long",
     });
+    expect(core.sendGameplayAction).not.toHaveBeenCalled();
+  });
+
+  function submitWithFeedback(requestId = null) {
+    const [revision, setRevision] = createSignal(0);
+    const submitted = { id: 17, action: "prompt_apply", agentId: "agent-0", requestId };
+    core.state.viewerProtocol = { authorityEpoch: requestId ? "authority-1" : null };
+    core.sendPromptControl.mockReturnValue({ ok: true, feedback: submitted });
+    render(() => <ReprioritizeActionForm action={action} locale="en" tr={tr} observeState={revision} />);
+    fireEvent.click(screen.getByTestId("viewer-available-action-reprioritize"));
+    const goal = screen.getByLabelText("Replacement short-term goal");
+    fireEvent.input(goal, { target: { value: "Restore power first" } });
+    fireEvent.submit(goal.closest("form"));
+    return (fields) => {
+      core.state.lastPromptFeedback = { ...submitted, ...fields };
+      setRevision((value) => value + 1);
+    };
+  }
+
+  it("only completes on the submitted enhanced Apply result", () => {
+    const publish = submitWithFeedback("pc-17");
+    const receipt = { request_id: "pc-17", authority_epoch: "authority-1",
+      status: "applied", operation: "apply", preview: false };
+    for (const observation of [
+      { stage: "accepted", response: { ...receipt, status: "accepted" } },
+      { id: 18 },
+      { action: "prompt_rollback" },
+      { agentId: "agent-1" },
+      { response: { ...receipt, request_id: "pc-other" } },
+      { response: { ...receipt, authority_epoch: "authority-other" } },
+      { response: { ...receipt, operation: "rollback" } },
+      { response: { ...receipt, preview: true } },
+      { stage: "apply_ack", response: { preview: false } },
+    ]) {
+      publish({ stage: "applied", ok: true, response: receipt, ...observation });
+      expect(screen.getByLabelText("Replacement short-term goal")).toHaveValue("Restore power first");
+      expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+      expect(core.sendGameplayAction).not.toHaveBeenCalled();
+    }
+
+    publish({ stage: "applied", ok: true, response: receipt });
+    expect(screen.queryByLabelText("Replacement short-term goal")).not.toBeInTheDocument();
+    expect(core.sendGameplayAction).not.toHaveBeenCalled();
+  });
+
+  it("keeps the replacement draft on an uncorrelated legacy Apply acknowledgment", () => {
+    const publish = submitWithFeedback();
+    publish({ stage: "apply_ack", ok: true, response: { preview: false } });
+    expect(screen.getByLabelText("Replacement short-term goal")).toHaveValue("Restore power first");
     expect(core.sendGameplayAction).not.toHaveBeenCalled();
   });
 

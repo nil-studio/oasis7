@@ -1157,7 +1157,7 @@ pub(super) fn parse_strict<T: DeserializeOwned>(body: &[u8]) -> Result<T, String
     }
     let mut decoder = serde_json::Deserializer::from_slice(body);
     let mut ignored = false;
-    let request = serde_ignored::deserialize(&mut decoder, |_| ignored = true)
+    let request = serde_ignored::deserialize(&mut decoder, super::mark_ignored_field(&mut ignored))
         .map_err(|_| "invalid JSON request".to_owned())?;
     decoder
         .end()

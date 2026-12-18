@@ -23,19 +23,25 @@ fn work() -> CognitionHeadHashWorkV1 {
 }
 #[test]
 fn accepted_v2_retains_cache_references_through_cold_normal_continuation() {
-    let compressions = [PageCompression::Raw, PageCompression::Zstd];
-    let count = if cfg!(feature = "test_tier_full") {
-        2
-    } else {
-        1
-    };
-    signed_v2(false, compressions.into_iter().take(count));
+    signed_v2(false, [PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn accepted_v2_retains_cache_references_through_cold_normal_continuation_zstd() {
+    signed_v2(false, [PageCompression::Zstd]);
 }
 
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn unrelated_accepted_predecessor_cannot_inherit_empty_lifecycle() {
-    signed_v2(true, [PageCompression::Raw, PageCompression::Zstd]);
+    signed_v2(true, [PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn unrelated_accepted_predecessor_cannot_inherit_empty_lifecycle_zstd() {
+    signed_v2(true, [PageCompression::Zstd]);
 }
 
 fn signed_v2(adversarial: bool, compressions: impl IntoIterator<Item = PageCompression>) {

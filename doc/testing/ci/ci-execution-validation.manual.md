@@ -12,7 +12,7 @@
   - 运行时：`crates/oasis7_runtime/src/tests/*.rs`；状态/快照纯值与稀疏投影归 `crates/oasis7_world_state`，服务 DTO/具体 codec/证明适配归 `crates/oasis7_world_projection`。required Rust 测试必须实际执行两个新包的 lib harness，Runtime 的恢复、rollback、retention 与 Service 的 public/owner/delegate/撤权回归继续保留。
   - 模拟器：`crates/oasis7_simulator`（原 `crates/oasis7/src/simulator/tests/*.rs` 历史基线已拆出）
   - LLM 行为：`crates/oasis7_runtime_host/src/agent_execution/llm_agent/tests_followups_actions.rs`（原 `crates/oasis7/src/simulator/llm_agent/tests_followups_actions.rs` 历史路径已迁出）
-  - Viewer live 服务：`crates/oasis7_chain_runtime/src/bin/oasis7_viewer_live.rs`（内置 `#[cfg(test)]`）
+  - Viewer live 服务：`crates/oasis7_chain_runtime/src/bin/oasis7_local_server/application.rs`（内置 `#[cfg(test)]`）
   - 端到端集成：按实际拆包（`oasis7_runtime`、`oasis7_runtime_host`、`oasis7_chain_runtime`、`oasis7_simulator` 等）由 `scripts/ci-tests.sh` / `plan-rust-required-scope.py` 选择执行（原 `crates/oasis7/tests/*.rs` 仅为历史基线说明）。
 
 <a id="ci-manual-section-3"></a>
@@ -89,6 +89,8 @@ python3 "$CI_AUTHORITY/plan-rust-required-scope.py" \
 
 
 可信 `fast_test_inventory_version=1` 启用时，native 构建与 strict Clippy 共同消费 `ordinary_fast_targets`。最低 case 必须存在且非 ignored，但目标内所有非 ignored 用例都执行；便携 WASM 范围保持。`required-args --phase native-commands` 输出实际命令列表。完整 profile 保留原库存，并以 `ordinary_full_fast_targets` 追加快速目标的精确无默认 feature 组合；不同 feature 的同名 harness 独立打包和执行。
+
+受信 `ci-required-scope.json` 中的 `independent_bin_runtime_callers` 规则覆盖从 Cargo 包之外直接调用运行时的脚本。该规则在 Rust 规划请求中携带受信的 ordinary native 和 WASM 包清单，由既有包能力配置保留 Host Docker 测试与夹具。仅改脚本和同时改 Rust 的情况都保留这份覆盖，无关路径仍按原定向规则选择。
 
 本地入口（增量物理 fixture 适用于 native Unix，canonical PR runner 为 Linux）：
 

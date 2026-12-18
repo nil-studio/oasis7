@@ -1,5 +1,12 @@
 use super::*;
-use oasis7_runtime::{World, blake3_hex};
+use oasis7_runtime::{Snapshot, World, blake3_hex};
+use std::sync::OnceLock;
+
+fn baseline_snapshot() -> Snapshot {
+    static SNAPSHOT: OnceLock<Snapshot> = OnceLock::new();
+    SNAPSHOT.get_or_init(|| World::new().snapshot()).clone()
+}
+
 fn material(root: String, objects: &BTreeMap<String, ArtifactObject>) -> ClosedRecord {
     ClosedRecord {
         payload_digest: "00".repeat(32),
@@ -11,13 +18,13 @@ fn material(root: String, objects: &BTreeMap<String, ArtifactObject>) -> ClosedR
 }
 #[test]
 fn sparse_snapshot_history_uses_bounded_checkpoints_and_exact_expanded_state_roots() {
-    let mut before = World::new().snapshot();
+    let mut before = baseline_snapshot();
     before
         .module_artifact_bytes
         .insert("unchanged-module".into(), vec![7; 65536]);
     let mut objects = BTreeMap::new();
-    let raw = to_cbor(&before).unwrap();
-    let root = insert(&mut objects, raw, vec![]);
+    let mut raw_before = to_cbor(&before).unwrap();
+    let root = insert(&mut objects, raw_before.clone(), vec![]);
     let mut frozen = material(root, &objects);
     for step in 1..=40 {
         let mut after = before.clone();
@@ -26,13 +33,14 @@ fn sparse_snapshot_history_uses_bounded_checkpoints_and_exact_expanded_state_roo
         let raw_after = to_cbor(&after).unwrap();
         let state_root = blake3_hex(&raw_after);
         let mut inherited = BTreeMap::new();
-        let base_ref = inherit(&mut inherited, &frozen, &to_cbor(&before).unwrap()).unwrap();
+        let base_ref = inherit(&mut inherited, &frozen, &raw_before).unwrap();
         let current = material(base_ref, &inherited);
         let snapshot_ref =
             append(&mut inherited, &current, &before, &after, raw_after.clone()).unwrap();
         frozen = material(snapshot_ref.clone(), &inherited);
-        assert_eq!(bytes(&frozen).unwrap(), raw_after);
-        assert_eq!(blake3_hex(&bytes(&frozen).unwrap()), state_root);
+        let resolved = bytes(&frozen).unwrap();
+        assert_eq!(resolved, raw_after);
+        assert_eq!(blake3_hex(&resolved), state_root);
         let (_, depth) =
             oasis7_runtime::resolve_snapshot_artifact_with_depth(&snapshot_ref, &|hash| {
                 capture::object(&frozen, hash).map(<[u8]>::to_vec)
@@ -48,19 +56,20 @@ fn sparse_snapshot_history_uses_bounded_checkpoints_and_exact_expanded_state_roo
         assert!(inherited.len() <= PRODUCER_MAX_SNAPSHOT_DELTA_DEPTH + 2);
         if depth == PRODUCER_MAX_SNAPSHOT_DELTA_DEPTH {
             assert_eq!(
-                append(&mut inherited, &frozen, &after, &after, raw_after).unwrap(),
+                append(&mut inherited, &frozen, &after, &after, raw_after.clone()).unwrap(),
                 snapshot_ref,
                 "an unchanged depth-8 Snapshot must keep its original root"
             );
         }
         before = after;
+        raw_before = raw_after;
     }
 }
 
 #[test]
 fn historical_depths_through_thirty_two_remain_readable_and_inheritable() {
     assert_eq!(MAX_SNAPSHOT_DELTA_DEPTH, 32);
-    let mut before = World::new().snapshot();
+    let mut before = baseline_snapshot();
     let mut objects = BTreeMap::new();
     let mut root = insert(&mut objects, to_cbor(&before).unwrap(), vec![]);
     for depth in 1..=32 {
@@ -74,12 +83,10 @@ fn historical_depths_through_thirty_two_remain_readable_and_inheritable() {
         .unwrap();
         root = insert(&mut objects, artifact.encode().unwrap(), vec![root]);
         let old = material(root.clone(), &objects);
-        assert_eq!(bytes(&old).unwrap(), to_cbor(&after).unwrap());
+        let raw_after = to_cbor(&after).unwrap();
+        assert_eq!(bytes(&old).unwrap(), raw_after);
         let mut inherited = BTreeMap::new();
-        assert_eq!(
-            inherit(&mut inherited, &old, &to_cbor(&after).unwrap()).unwrap(),
-            root
-        );
+        assert_eq!(inherit(&mut inherited, &old, &raw_after).unwrap(), root);
         assert_eq!(inherited.len(), depth + 1);
         before = after;
     }
@@ -87,7 +94,7 @@ fn historical_depths_through_thirty_two_remain_readable_and_inheritable() {
 
 #[test]
 fn checkpoint_transition_keeps_the_original_closed_capture_budget() {
-    let mut before = World::new().snapshot();
+    let mut before = baseline_snapshot();
     before
         .module_artifact_bytes
         .insert("budget-fixture".into(), vec![7; 5 * 1024 * 1024]);
@@ -130,7 +137,7 @@ fn checkpoint_transition_keeps_the_original_closed_capture_budget() {
 }
 #[test]
 fn snapshot_closure_rejects_wrong_prestate_missing_base_and_declared_edge_mismatch() {
-    let before = World::new().snapshot();
+    let before = baseline_snapshot();
     let mut after = before.clone();
     after.next_action_id += 1;
     let mut objects = BTreeMap::new();

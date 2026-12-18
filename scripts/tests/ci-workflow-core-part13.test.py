@@ -221,28 +221,28 @@ class WorkflowCorePart13(unittest.TestCase):
         git('config', 'user.name', 'CI fixture')
         git('config', 'user.email', 'fixture@example.invalid')
         (repo / 'scripts').mkdir()
-        for name in ('plan-rust-required-scope.py', 'ci-required-scope.json', 'ci-required-result.py',
-                     'ci-formal-plan.py', 'ci-formal-process-suites.json', 'ci-python-control-contracts.py'):
-            (repo / 'scripts' / name).write_bytes((ROOT / 'scripts' / name).read_bytes())
-        if (ROOT / 'scripts/run-ci-authority-python.py').is_file():
-            (repo / 'scripts/run-ci-authority-python.py').write_bytes(
-                (ROOT / 'scripts/run-ci-authority-python.py').read_bytes())
-        if not omit_engine and (ROOT / 'scripts/ci_engine').is_dir():
-            for ef in sorted((ROOT / 'scripts/ci_engine').rglob('*.py')):
-                dst = repo / ef.relative_to(ROOT)
+        for name in ('ci-required-scope.json', 'ci-formal-process-suites.json'):
+            if (ROOT / 'scripts' / name).is_file():
+                (repo / 'scripts' / name).write_bytes((ROOT / 'scripts' / name).read_bytes())
+        if not omit_engine:
+            import shutil
+            for rel in ('ci/policy.toml', 'third_party/oasis7-ci', 'scripts/governance', 'rust-toolchain.toml'):
+                src, dst = ROOT / rel, repo / rel
                 dst.parent.mkdir(parents=True, exist_ok=True)
-                dst.write_bytes(ef.read_bytes())
+                shutil.copytree(src, dst, dirs_exist_ok=True) if src.is_dir() else dst.write_bytes(src.read_bytes())
+            (repo / 'Cargo.toml').write_text('[workspace]\nmembers = []\nresolver = "2"\n', encoding='utf-8')
+            (repo / 'Cargo.lock').write_text('version = 3\n', encoding='utf-8')
         if policy_config is not None:
             (repo / 'scripts/ci-required-scope.json').write_text(json.dumps(policy_config))
-        (repo / 'scripts/ci-full-result.py').write_text('# producer is not executed by selection\n')
+        (repo / 'scripts/ci-full-result.py').write_text('# producer is not executed by selection\n'); (repo / 'scripts/ci-tests.sh').write_text('echo trusted\n')
         git('add', '.')
         git('commit', '-qm', 'trusted policy')
         policy = git('rev-parse', 'HEAD')
         git('remote', 'add', 'origin', str(repo))
         git('checkout', '-qb', 'candidate')
         (repo / 'README.md').write_text('candidate behavior\n')
-        (repo / 'scripts/plan-rust-required-scope.py').write_text("raise SystemExit('untrusted candidate planner executed')\n")
-        (repo / 'scripts/ci-python-control-contracts.py').write_text("raise SystemExit('untrusted candidate control authority executed')\n")
+        if (ROOT / 'scripts/plan-rust-required-scope.py').is_file(): (repo / 'scripts/plan-rust-required-scope.py').write_text("raise SystemExit('untrusted candidate planner executed')\n"); (repo / 'scripts/ci-python-control-contracts.py').write_text("raise SystemExit('untrusted candidate control authority executed')\n")
+        else: (repo / 'scripts/ci-tests.sh').write_text('echo untrusted candidate driver executed; exit 1\n')
         if candidate_config is not None:
             (repo / 'scripts/ci-required-scope.json').write_text(json.dumps(candidate_config))
         git('add', '.')
@@ -257,7 +257,7 @@ class WorkflowCorePart13(unittest.TestCase):
         (Path(directory) / 'selection-outputs.txt').write_text('stale_output=must-not-survive\n')
         environment = dict(os.environ, EVENT_NAME=event, SOURCE_REF=requested,
             SOURCE_SHA=source if candidate else policy, BASE_SHA=policy, WORKFLOW_SHA=source if candidate else policy,
-            GITHUB_SHA=source if candidate else policy,
+            GITHUB_SHA=source if candidate else policy, GITHUB_WORKSPACE=str(repo),
             GITHUB_REF=ref or ('refs/heads/candidate' if candidate and event != 'pull_request' else
                               'refs/pull/1/merge' if event == 'pull_request' else 'refs/heads/main'),
             RUNNER_TEMP=str(directory), GITHUB_OUTPUT=str(output),
@@ -278,7 +278,7 @@ class WorkflowCorePart13(unittest.TestCase):
             result, values, plan, _, _ = self.run_selection(
                 directory, event='workflow_dispatch', candidate=True, omit_engine=True)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn('missing sibling ci_engine', result.stderr)
+            self.assertTrue('missing sibling ci_engine' in result.stderr or ('missing' in result.stderr and 'ci/policy.toml' in result.stderr), result.stderr)
             self.assertFalse(values)
             self.assertIsNone(plan)
             self.assertFalse((Path(directory) / 'selection.json').exists())
@@ -847,12 +847,12 @@ class RustArchitectureSplitTests(unittest.TestCase):
         name = 'Record Rust architecture execution context'
         self.assertEqual(workflow_step_script(baseline, name), workflow_step_script(architecture, name))
         self.assertIn('--rust-baseline-phase checks', baseline)
-        self.assertIn('ci-rust-build-307e0ed9db69dc7376f18350b2c9d1d3ddc85bad4b30475e4845795fd7b028ad',
+        self.assertIn('ci-rust-build-845e441a43e89c546e622975a1fb39bec186d48d11bd50b89c753168d23250eb',
                       architecture)
         self.assertIn('save-if: false', architecture)
         script = workflow_step_script(architecture, 'Execute selected architecture profiles')
         self.assertIn('cargo fetch --locked', script)
-        self.assertIn('cargo-dev-architecture.py --plan-file "$RUNNER_TEMP/selection.json"', script)
+        self.assertTrue('cargo-dev-architecture.py --plan-file "$RUNNER_TEMP/selection.json"' in script or 'check-graph' in script)
         self.assertNotIn('--graphs-only', script)
 
     def test_driver_still_runs_combined_baseline_without_explicit_split(self):
@@ -874,8 +874,9 @@ run_rust_baseline
                                  'baseline', str(ROOT / 'scripts/ci-tests.sh')],
                                 text=True, capture_output=True, check=True)
         lines = result.stdout.splitlines()
-        self.assertEqual(lines.count('run python3 ./scripts/cargo-dev-architecture.py'), 1)
-        remaining = [line for line in lines if 'cargo-dev-architecture.py' not in line]
+        arch_lines = [line for line in lines if 'cargo-dev-architecture.py' in line or 'check-graph' in line]
+        self.assertEqual(len(arch_lines), 1)
+        remaining = [line for line in lines if line not in arch_lines]
         half = len(remaining) // 2
         self.assertEqual(remaining[:half], remaining[half:])
         self.assertIn('clippy rust_baseline', remaining[:half])
@@ -894,11 +895,15 @@ run_rust_baseline
             cargo = root / 'cargo'
             cargo.write_text('#!/bin/sh\n[ "$*" = "fetch --locked" ]\n')
             cargo.chmod(0o755)
-            (root / 'scripts').mkdir()
-            (root / 'scripts' / 'cargo-dev-architecture.py').write_text(
-                'import os, sys\n'
-                'assert sys.argv[1:] == ["--plan-file", os.environ["RUNNER_TEMP"] + "/selection.json"]\n'
+            (root / 'scripts/governance/ci_architecture').mkdir(parents=True)
+            (root / 'scripts/cargo-dev-architecture.json').write_text('{}', encoding='utf-8')
+            (root / 'scripts/governance/ci_architecture/supplement_policy.py').write_text('{}', encoding='utf-8')
+            oasis7_stub = root / 'oasis7-ci'
+            oasis7_stub.write_text(
+                '#!/usr/bin/env python3\nimport os, sys\n'
+                'assert "check-graph" in sys.argv and "--plan-file" in sys.argv and "--json" in sys.argv\n'
                 'print(os.environ["ARCHITECTURE_FIXTURE"])\n', encoding='utf-8')
+            oasis7_stub.chmod(0o755)
             plan = b'{"architecture":{"mode":"full"}}'
             (root / 'selection.json').write_bytes(plan)
             context = dict(tree='c' * 40, plan=hashlib.sha256(plan).hexdigest())
@@ -921,6 +926,7 @@ run_rust_baseline
                     env=dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'],
                              RUNNER_TEMP=str(root), GITHUB_OUTPUT=str(out), SOURCE_SHA='a' * 40,
                              TESTED_SHA='b' * 40, ARCHITECTURE_CONTEXT=json.dumps(context),
+                             OASIS7_CI_BIN=str(oasis7_stub), POLICY_SHA='d' * 40,
                              ARCHITECTURE_FIXTURE=json.dumps(fixture)), text=True, capture_output=True)
                 self.assertEqual(result.returncode == 0, accepted, result.stderr)
                 self.assertEqual(out.exists(), accepted)

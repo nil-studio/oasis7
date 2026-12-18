@@ -208,6 +208,7 @@ mod tests {
             environment_id: "private".into(),
             audience: "https://identity.invalid".into(),
             state_directory: root.join("identity"),
+            connect_proxy: None,
             test_loopback: false,
         };
         let config = ParticipantClientConfig {

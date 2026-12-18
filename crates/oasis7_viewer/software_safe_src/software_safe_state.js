@@ -1,5 +1,4 @@
 import { createMutable } from "solid-js/store";
-import { createInitialHostedLoginState } from "./viewer_hosted_login_state_module.js";
 import { VIEWER_RENDER_MODE } from "./software_safe_constants.js";
 import { createInitialWorldFeedState } from "./world_feed_state.js";
 
@@ -111,7 +110,7 @@ export function createSoftwareSafeState() {
       pendingForceRebind: false,
       rebindNotice: null,
     },
-    hostedLogin: createInitialHostedLoginState(),
+    hostedLogin: { startInFlight: false, error: null },
     promptDraft: {
       agentId: null,
       currentVersion: 0,

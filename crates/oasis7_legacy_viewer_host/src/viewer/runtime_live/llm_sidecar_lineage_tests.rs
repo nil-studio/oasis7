@@ -11,12 +11,10 @@ mod canonical_checkpoint_tests;
 #[path = "llm_sidecar_lineage_recovery_tests.rs"]
 mod lineage_recovery_tests;
 
-#[cfg(not(target_arch = "wasm32"))]
 #[cfg(feature = "test_tier_full")]
 #[path = "llm_sidecar_lineage_queued_tests.rs"]
 mod queued_tests;
 
-#[cfg(not(target_arch = "wasm32"))]
 #[cfg(feature = "test_tier_full")]
 pub(super) use queued_tests::queued_wait_cognition;
 
@@ -36,13 +34,12 @@ fn runtime_provider_continuation_recovery_fence_blocks_retained_context_after_re
         VIEWER_AGENT_PROVIDER_DECISION_TIMEOUT_MS_ENV,
         VIEWER_AGENT_PROVIDER_PROFILE_ENV,
         VIEWER_AGENT_EXECUTION_LANE_ENV,
-        VIEWER_AGENT_PROVIDER_MODE_ENV,
     ]);
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
     unsafe {
         oasis7_hosted_access::process_env::set_var(
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
-            "provider_loopback_http",
+            VIEWER_AGENT_DECISION_SOURCE_ENV,
+            "provider_backed",
         );
         oasis7_hosted_access::process_env::set_var(
             VIEWER_AGENT_PROVIDER_URL_ENV,
@@ -426,7 +423,6 @@ fn provider_lineage_persists_and_restores_pending_lifecycle_markers() {
     let _ = std::fs::remove_file(path);
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn provider_dispatch_persists_active_marker_before_actor_start() {
     let _env_guard = crate::viewer::runtime_live::canonical_runtime_provider_env_lock()
@@ -443,13 +439,12 @@ fn provider_dispatch_persists_active_marker_before_actor_start() {
         VIEWER_AGENT_PROVIDER_DECISION_TIMEOUT_MS_ENV,
         VIEWER_AGENT_PROVIDER_PROFILE_ENV,
         VIEWER_AGENT_EXECUTION_LANE_ENV,
-        VIEWER_AGENT_PROVIDER_MODE_ENV,
     ]);
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
     unsafe {
         oasis7_hosted_access::process_env::set_var(
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
-            "provider_loopback_http",
+            VIEWER_AGENT_DECISION_SOURCE_ENV,
+            "provider_backed",
         );
         oasis7_hosted_access::process_env::set_var(
             VIEWER_AGENT_PROVIDER_URL_ENV,
@@ -616,7 +611,6 @@ fn provider_dispatch_persists_active_marker_before_actor_start() {
     let _ = std::fs::remove_file(path);
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn provider_dispatch_persistence_failure_does_not_start_actor() {
     let _env_guard = crate::viewer::runtime_live::canonical_runtime_provider_env_lock()
@@ -633,13 +627,12 @@ fn provider_dispatch_persistence_failure_does_not_start_actor() {
         VIEWER_AGENT_PROVIDER_DECISION_TIMEOUT_MS_ENV,
         VIEWER_AGENT_PROVIDER_PROFILE_ENV,
         VIEWER_AGENT_EXECUTION_LANE_ENV,
-        VIEWER_AGENT_PROVIDER_MODE_ENV,
     ]);
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
     unsafe {
         oasis7_hosted_access::process_env::set_var(
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
-            "provider_loopback_http",
+            VIEWER_AGENT_DECISION_SOURCE_ENV,
+            "provider_backed",
         );
         oasis7_hosted_access::process_env::set_var(
             VIEWER_AGENT_PROVIDER_URL_ENV,
@@ -864,7 +857,7 @@ fn provider_lineage_restore_fails_closed_for_orphaned_active_context_without_run
 }
 
 #[test]
-fn provider_lineage_restore_migrates_legacy_budget_fields_to_zero_deny() {
+fn provider_lineage_restore_rejects_v1_and_preserves_the_original_file() {
     let path = std::env::temp_dir().join(format!(
         "oasis7-viewer-provider-lineage-legacy-budget-{}-{}.json",
         std::process::id(),
@@ -885,73 +878,79 @@ fn provider_lineage_restore_migrates_legacy_budget_fields_to_zero_deny() {
     first.provider_agent_ids.insert("agent-legacy".to_string());
     first
         .persist_provider_lineage()
-        .expect("persist current provider lineage before legacy conversion");
+        .expect("persist current provider lineage");
 
-    let mut legacy: serde_json::Value =
+    let current: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&path).expect("read provider lineage checkpoint"))
             .expect("decode current provider lineage checkpoint");
-    fn remove_new_budget_fields(value: &mut serde_json::Value) {
-        match value {
-            serde_json::Value::Object(fields) => {
-                if fields.contains_key("max_latency_ms")
-                    && fields.contains_key("max_repair_attempts")
-                {
-                    fields.remove("max_model_calls");
-                    fields.remove("max_tool_calls");
-                }
-                for child in fields.values_mut() {
-                    remove_new_budget_fields(child);
-                }
-            }
-            serde_json::Value::Array(values) => {
-                for child in values {
-                    remove_new_budget_fields(child);
-                }
-            }
-            _ => {}
-        }
-    }
-    remove_new_budget_fields(&mut legacy);
-    legacy["schema_version"] = serde_json::json!(1);
-    std::fs::write(
-        &path,
-        serde_json::to_vec_pretty(&legacy).expect("encode legacy provider lineage checkpoint"),
-    )
-    .expect("write legacy provider lineage checkpoint");
-
+    assert_eq!(current["schema_version"], 2);
     let mut restored = RuntimeLlmSidecar::new(ViewerLiveDecisionMode::Llm);
     restored.configure_provider_lineage_store(path.clone());
     restored
         .restore_provider_lineage(&RuntimeWorld::default())
-        .expect("legacy provider lineage checkpoint must migrate explicitly");
+        .expect("restore schema V2 checkpoint with complete budgets");
+    let budget = &restored.provider_contexts["agent-legacy"]
+        .request_context
+        .budget_contract;
+    assert_eq!(budget.max_model_calls, 4);
+    assert_eq!(budget.max_tool_calls, 3);
 
-    let migrated = restored
-        .provider_contexts
-        .get("agent-legacy")
-        .expect("legacy context identity must survive migration");
-    assert_eq!(migrated.request_context.budget_contract.max_model_calls, 0);
-    assert_eq!(migrated.request_context.budget_contract.max_tool_calls, 0);
-    assert_eq!(migrated.request_context.agent_turn_id, "turn-legacy");
-    assert_eq!(
-        migrated.request_context.decision_request_id,
-        "request-legacy"
-    );
-    assert!(
-        restored
-            .provider_transport_exhausted
-            .contains("agent-legacy")
-    );
-    assert!(
-        !restored
-            .provider_retry_contexts
-            .contains_key("agent-legacy"),
-        "legacy active identity must remain fenced instead of being redispatched"
-    );
-    let migrated_checkpoint: serde_json::Value = serde_json::from_slice(
-        &std::fs::read(&path).expect("read migrated provider lineage checkpoint"),
-    )
-    .expect("decode migrated provider lineage checkpoint");
-    assert_eq!(migrated_checkpoint["schema_version"], serde_json::json!(2));
+    let mut current_without_budget_limits = current.clone();
+    for field in ["provider_contexts", "provider_active_turns"] {
+        let budget = current_without_budget_limits[field]["agent-legacy"]["request_context"]
+            ["budget_contract"]
+            .as_object_mut()
+            .expect("persisted provider budget");
+        assert!(budget.remove("max_model_calls").is_some());
+        assert!(budget.remove("max_tool_calls").is_some());
+    }
+
+    for (mut checkpoint, version, expected_error) in [
+        (
+            current,
+            1,
+            "unsupported provider lineage checkpoint schema 1",
+        ),
+        (
+            current_without_budget_limits.clone(),
+            1,
+            "unsupported provider lineage checkpoint schema 1",
+        ),
+        (
+            current_without_budget_limits,
+            2,
+            "missing field `max_model_calls`",
+        ),
+    ] {
+        checkpoint["schema_version"] = serde_json::json!(version);
+        let original = serde_json::to_vec_pretty(&checkpoint).expect("encode checkpoint");
+        std::fs::write(&path, &original).expect("write checkpoint");
+
+        let mut sidecar = RuntimeLlmSidecar::new(ViewerLiveDecisionMode::Llm);
+        sidecar.configure_provider_lineage_store(path.clone());
+        let error = sidecar
+            .restore_provider_lineage(&RuntimeWorld::default())
+            .expect_err("reject unsupported or incomplete lineage checkpoint");
+        assert!(error.contains(expected_error), "{error}");
+        assert_eq!(
+            sidecar.provider_lineage_recovery_pending.as_deref(),
+            Some(error.as_str())
+        );
+        assert!(sidecar.provider_contexts.is_empty());
+        assert_eq!(
+            std::fs::read(&path).expect("read rejected checkpoint"),
+            original
+        );
+
+        assert!(
+            sidecar.persist_provider_lineage().is_err(),
+            "subsequent publication must not replace a rejected checkpoint"
+        );
+        assert_eq!(
+            std::fs::read(&path).expect("read retained checkpoint"),
+            original
+        );
+    }
     let _ = std::fs::remove_file(path);
 }
 

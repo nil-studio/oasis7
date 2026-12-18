@@ -9,7 +9,7 @@ fn arg_value(args: &[String], flag: &str) -> Option<String> {
 #[test]
 fn web_launcher_config_deserializes_agent_provider_fields() {
     let config: LauncherConfig = serde_json::from_value(serde_json::json!({
-        "agent_decision_source": "agent_direct_connect",
+        "agent_decision_source": "provider_backed",
         "agent_provider_backend": "provider_local_bridge",
         "agent_provider_contract": "worldsim_provider_v1",
         "agent_provider_transport": "remote_https",
@@ -22,7 +22,7 @@ fn web_launcher_config_deserializes_agent_provider_fields() {
     }))
     .expect("agent provider fields deserialize");
 
-    assert_eq!(config.agent_decision_source, "agent_direct_connect");
+    assert_eq!(config.agent_decision_source, "provider_backed");
     assert_eq!(config.agent_provider_backend, "provider_local_bridge");
     assert_eq!(config.agent_provider_contract, "worldsim_provider_v1");
     assert_eq!(config.agent_provider_transport, "remote_https");
@@ -35,10 +35,81 @@ fn web_launcher_config_deserializes_agent_provider_fields() {
 }
 
 #[test]
+fn web_launcher_rejects_retired_provider_mode_document_field() {
+    for legacy in [
+        serde_json::json!("agent_direct_connect"),
+        serde_json::Value::Null,
+    ] {
+        let error = serde_json::from_value::<LauncherConfig>(serde_json::json!({
+            "agent_provider_mode": legacy,
+            "agent_decision_source": "provider_backed"
+        }))
+        .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("agent_provider_mode is no longer accepted")
+        );
+    }
+    let config = serde_json::from_value::<LauncherConfig>(serde_json::json!({
+        "agent_decision_source": "provider_backed",
+        "unrelated_extension": true
+    }))
+    .unwrap();
+    assert_eq!(config.agent_decision_source, "provider_backed");
+    assert!(
+        serde_json::to_value(config)
+            .unwrap()
+            .get("agent_provider_mode")
+            .is_none()
+    );
+}
+
+#[test]
+fn web_launcher_rejects_retired_provider_alias_values_before_launch() {
+    for alias in ["agent_direct_connect", "provider_loopback_http"] {
+        for field in [
+            "agent_decision_source",
+            "agent_provider_backend",
+            "agent_provider_contract",
+            "agent_provider_transport",
+        ] {
+            let mut payload = serde_json::json!({
+                "viewer_static_dir": ".",
+                "agent_decision_source": "builtin_llm"
+            });
+            payload[field] = alias.into();
+            let error = serde_json::from_value::<LauncherConfig>(payload).unwrap_err();
+            assert!(error.to_string().contains(alias), "{field}: {error}");
+            let mut config = LauncherConfig {
+                viewer_static_dir: ".".into(),
+                agent_decision_source: "builtin_llm".into(),
+                ..LauncherConfig::default()
+            };
+            let selection = match field {
+                "agent_decision_source" => &mut config.agent_decision_source,
+                "agent_provider_backend" => &mut config.agent_provider_backend,
+                "agent_provider_contract" => &mut config.agent_provider_contract,
+                "agent_provider_transport" => &mut config.agent_provider_transport,
+                _ => unreachable!(),
+            };
+            *selection = alias.into();
+            assert!(
+                validate_game_config(&config)
+                    .iter()
+                    .any(|issue| issue.contains(alias) && issue.contains(field))
+            );
+            let error = build_launcher_args(&config).unwrap_err();
+            assert!(error.contains(alias) && error.contains(field), "{error}");
+        }
+    }
+}
+
+#[test]
 fn web_launcher_args_forward_agent_provider_fields() {
     let config = LauncherConfig {
         viewer_static_dir: ".".to_string(),
-        agent_decision_source: "agent_direct_connect".to_string(),
+        agent_decision_source: "provider_backed".to_string(),
         agent_provider_transport: "remote_https".to_string(),
         agent_provider_url: "https://provider.example".to_string(),
         agent_provider_auth_token: "secret-token".to_string(),

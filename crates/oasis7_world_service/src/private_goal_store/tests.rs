@@ -96,7 +96,10 @@ fn private_goal_store_wrong_key_all_identity_fences_and_corruption_rejected() {
     let b = binding();
     let store = PrivateGoalStore::open(&f.store(), [7; 32]).unwrap();
     let r = store.put(&b, &content()).unwrap();
-    assert!(PrivateGoalStore::open(&f.store(), [8; 32]).is_err());
+    assert_eq!(
+        PrivateGoalStore::open(&f.store(), [8; 32]).err().as_deref(),
+        Some("private goal namespace key mismatch or corruption")
+    );
     let mut variants = Vec::new();
     for field in 0..10 {
         let mut changed = b.clone();
@@ -115,18 +118,26 @@ fn private_goal_store_wrong_key_all_identity_fences_and_corruption_rejected() {
         variants.push(changed);
     }
     for changed in variants {
-        assert!(store.get(&r, &changed).is_err());
+        assert_eq!(
+            store.get(&r, &changed).err().as_deref(),
+            Some("private goal authentication failed")
+        );
     }
     let path = f.store().join(r.as_str());
     let original = fs::read(&path).unwrap();
-    for offset in [0, 8, 32, original.len() - 1] {
+    for (offset, expected) in [
+        (0, "invalid private goal encrypted envelope"),
+        (8, "private goal authentication failed"),
+        (32, "private goal authentication failed"),
+        (original.len() - 1, "private goal authentication failed"),
+    ] {
         let mut bytes = original.clone();
         bytes[offset] ^= 1;
         fs::write(&path, bytes).unwrap();
-        assert!(store.get(&r, &b).is_err());
+        assert_eq!(store.get(&r, &b).err().as_deref(), Some(expected));
     }
     fs::write(&path, original).unwrap();
-    assert!(store.get(&r, &b).is_ok());
+    assert_eq!(store.get(&r, &b).unwrap().content, content());
 }
 #[test]
 fn private_goal_store_rejects_links_permissions_invalid_content_and_oversize() {
@@ -138,31 +149,65 @@ fn private_goal_store_rejects_links_permissions_invalid_content_and_oversize() {
     let backup = f.0.join("outside");
     fs::rename(&path, &backup).unwrap();
     symlink(&backup, &path).unwrap();
-    assert!(store.get(&r, &b).is_err());
+    assert_eq!(
+        store.get(&r, &b).err().as_deref(),
+        Some("private goal filesystem operation failed")
+    );
     fs::remove_file(&path).unwrap();
     fs::hard_link(&backup, &path).unwrap();
-    assert!(store.get(&r, &b).is_err());
+    assert_eq!(
+        store.get(&r, &b).err().as_deref(),
+        Some("private goal file permissions or type invalid")
+    );
     fs::remove_file(&backup).unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
-    assert!(store.get(&r, &b).is_err());
+    assert_eq!(
+        store.get(&r, &b).err().as_deref(),
+        Some("private goal file permissions or type invalid")
+    );
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
     fs::write(&path, vec![0; MAX_PRIVATE_GOAL_FILE_BYTES + 1]).unwrap();
-    assert!(store.get(&r, &b).is_err());
+    assert_eq!(
+        store.get(&r, &b).err().as_deref(),
+        Some("private goal file exceeds byte limit")
+    );
     let mut c = content();
     c.goal_text = " ".into();
-    assert!(store.put(&b, &c).is_err());
+    let empty_err = store
+        .put(&b, &c)
+        .expect_err("whitespace-only goal_text must fail");
+    assert!(!empty_err.is_empty());
     c.goal_text = "x".repeat(4096);
-    assert!(store.put(&b, &c).is_err());
-    assert!(PrivateGoalRef::parse("../outside").is_err());
-    assert!(PrivateGoalRef::parse(&"A".repeat(64)).is_err());
+    let oversize_err = store.put(&b, &c).expect_err("oversize goal_text must fail");
+    assert!(!oversize_err.is_empty());
+    assert_eq!(
+        PrivateGoalRef::parse("../outside").err().as_deref(),
+        Some("invalid private goal reference")
+    );
+    assert_eq!(
+        PrivateGoalRef::parse(&"A".repeat(64)).err().as_deref(),
+        Some("invalid private goal reference")
+    );
     let alias = f.0.join("alias");
     symlink(f.store(), &alias).unwrap();
-    assert!(PrivateGoalStore::open(&alias, [7; 32]).is_err());
+    assert_eq!(
+        PrivateGoalStore::open(&alias, [7; 32]).err().as_deref(),
+        Some("private goal filesystem operation failed")
+    );
     let nested = alias.join("child");
-    assert!(PrivateGoalStore::open(&nested, [7; 32]).is_err());
+    assert_eq!(
+        PrivateGoalStore::open(&nested, [7; 32]).err().as_deref(),
+        Some("private goal filesystem operation failed")
+    );
     fs::set_permissions(f.store(), fs::Permissions::from_mode(0o755)).unwrap();
-    assert!(PrivateGoalStore::open(&f.store(), [7; 32]).is_err());
-    assert!(store.put(&b, &content()).is_err());
+    assert_eq!(
+        PrivateGoalStore::open(&f.store(), [7; 32]).err().as_deref(),
+        Some("private goal directory must be owned by operator with mode 0700")
+    );
+    assert_eq!(
+        store.put(&b, &content()).err().as_deref(),
+        Some("private goal directory must be owned by operator with mode 0700")
+    );
 }
 
 #[test]
@@ -188,16 +233,21 @@ fn private_goal_store_collision_never_overwrites_and_decoded_digest_is_checked()
     .unwrap();
     assert_eq!(attempt, 2);
     assert_eq!(published, new_ref);
-    assert!(store.get(&published, &b).is_err());
+    assert_eq!(
+        store.get(&published, &b).err().as_deref(),
+        Some("invalid stored private goal")
+    );
     assert_eq!(
         fs::read(f.store().join(existing.as_str())).unwrap(),
         original
     );
-    assert!(
+    assert_eq!(
         unix::put_with_reference(&store.directory, &store.key, &b, &plaintext, || Ok(
             existing.clone()
         ))
-        .is_err()
+        .err()
+        .as_deref(),
+        Some("private goal reference collision retry budget exhausted")
     );
     assert_eq!(fs::read_dir(f.store()).unwrap().count(), 3);
 }
@@ -211,13 +261,19 @@ fn private_goal_store_fifo_and_relocated_ciphertext_rejected() {
     let path = f.store().join(r.as_str());
     let relocated = PrivateGoalRef::parse(&"34".repeat(32)).unwrap();
     fs::copy(&path, f.store().join(relocated.as_str())).unwrap();
-    assert!(store.get(&relocated, &b).is_err());
+    assert_eq!(
+        store.get(&relocated, &b).err().as_deref(),
+        Some("private goal authentication failed")
+    );
     fs::remove_file(&path).unwrap();
     use std::os::unix::ffi::OsStrExt;
     let cpath = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
     assert_eq!(unsafe { libc::mkfifo(cpath.as_ptr(), 0o600) }, 0);
     let before = std::time::Instant::now();
-    assert!(store.get(&r, &b).is_err());
+    assert_eq!(
+        store.get(&r, &b).err().as_deref(),
+        Some("private goal file permissions or type invalid")
+    );
     assert!(before.elapsed() < std::time::Duration::from_secs(1));
 }
 #[test]
@@ -238,7 +294,10 @@ fn private_goal_store_restrictive_umask_fails_before_publication() {
     let previous = unsafe { libc::umask(0o400) };
     let result = store.put(&binding(), &content());
     unsafe { libc::umask(previous) };
-    assert!(result.is_err());
+    assert_eq!(
+        result.err().as_deref(),
+        Some("private goal file permissions or type invalid")
+    );
     assert_eq!(fs::read_dir(f.store()).unwrap().count(), 1);
 }
 
@@ -249,30 +308,65 @@ fn private_goal_store_key_marker_corruption_deletion_and_orphans_fail_closed() {
     let goal = store.put(&binding(), &content()).unwrap();
     let marker = f.store().join(".key-verifier-v1");
     let original = fs::read(&marker).unwrap();
-    for offset in [0, 8, 32, original.len() - 1] {
+    for (offset, expected) in [
+        (0, "invalid private goal key verifier"),
+        (8, "private goal namespace key mismatch or corruption"),
+        (32, "private goal namespace key mismatch or corruption"),
+        (
+            original.len() - 1,
+            "private goal namespace key mismatch or corruption",
+        ),
+    ] {
         let mut bytes = original.clone();
         bytes[offset] ^= 1;
         fs::write(&marker, bytes).unwrap();
-        assert!(PrivateGoalStore::open(&f.store(), [7; 32]).is_err());
-        assert!(store.put(&binding(), &content()).is_err());
-        assert!(store.get(&goal, &binding()).is_err());
+        assert_eq!(
+            PrivateGoalStore::open(&f.store(), [7; 32]).err().as_deref(),
+            Some(expected)
+        );
+        assert_eq!(
+            store.put(&binding(), &content()).err().as_deref(),
+            Some(expected)
+        );
+        assert_eq!(
+            store.get(&goal, &binding()).err().as_deref(),
+            Some(expected)
+        );
     }
     fs::write(&marker, vec![0; 257]).unwrap();
-    assert!(PrivateGoalStore::open(&f.store(), [7; 32]).is_err());
+    assert_eq!(
+        PrivateGoalStore::open(&f.store(), [7; 32]).err().as_deref(),
+        Some("private goal file exceeds byte limit")
+    );
     fs::write(&marker, &original).unwrap();
     fs::set_permissions(&marker, fs::Permissions::from_mode(0o644)).unwrap();
-    assert!(PrivateGoalStore::open(&f.store(), [7; 32]).is_err());
+    assert_eq!(
+        PrivateGoalStore::open(&f.store(), [7; 32]).err().as_deref(),
+        Some("private goal file permissions or type invalid")
+    );
     fs::set_permissions(&marker, fs::Permissions::from_mode(0o600)).unwrap();
     fs::remove_file(&marker).unwrap();
-    assert!(PrivateGoalStore::open(&f.store(), [7; 32]).is_err());
-    assert!(PrivateGoalStore::open(&f.store(), [8; 32]).is_err());
-    assert!(store.put(&binding(), &content()).is_err());
+    assert_eq!(
+        PrivateGoalStore::open(&f.store(), [7; 32]).err().as_deref(),
+        Some("private goal filesystem operation failed")
+    );
+    assert_eq!(
+        PrivateGoalStore::open(&f.store(), [8; 32]).err().as_deref(),
+        Some("private goal filesystem operation failed")
+    );
+    assert_eq!(
+        store.put(&binding(), &content()).err().as_deref(),
+        Some("private goal filesystem operation failed")
+    );
     assert_eq!(fs::read_dir(f.store()).unwrap().count(), 1);
     let orphan = f.0.join("orphan");
     fs::create_dir(&orphan).unwrap();
     fs::set_permissions(&orphan, fs::Permissions::from_mode(0o700)).unwrap();
     fs::write(orphan.join(".interrupted.tmp"), b"orphan").unwrap();
-    assert!(PrivateGoalStore::open(&orphan, [7; 32]).is_err());
+    assert_eq!(
+        PrivateGoalStore::open(&orphan, [7; 32]).err().as_deref(),
+        Some("private goal filesystem operation failed")
+    );
     assert_eq!(fs::read_dir(&orphan).unwrap().count(), 1);
 }
 #[test]
@@ -281,23 +375,38 @@ fn private_goal_store_key_marker_links_fifo_and_wrong_key_open_rejected() {
     let store = PrivateGoalStore::open(&f.store(), [7; 32]).unwrap();
     let marker = f.store().join(".key-verifier-v1");
     let original = fs::read(&marker).unwrap();
-    assert!(PrivateGoalStore::open(&f.store(), [8; 32]).is_err());
+    assert_eq!(
+        PrivateGoalStore::open(&f.store(), [8; 32]).err().as_deref(),
+        Some("private goal namespace key mismatch or corruption")
+    );
     assert_eq!(fs::read(&marker).unwrap(), original);
     let backup = f.0.join("marker-backup");
     fs::rename(&marker, &backup).unwrap();
     symlink(&backup, &marker).unwrap();
-    assert!(PrivateGoalStore::open(&f.store(), [7; 32]).is_err());
+    assert_eq!(
+        PrivateGoalStore::open(&f.store(), [7; 32]).err().as_deref(),
+        Some("private goal filesystem operation failed")
+    );
     fs::remove_file(&marker).unwrap();
     fs::hard_link(&backup, &marker).unwrap();
-    assert!(PrivateGoalStore::open(&f.store(), [7; 32]).is_err());
+    assert_eq!(
+        PrivateGoalStore::open(&f.store(), [7; 32]).err().as_deref(),
+        Some("private goal file permissions or type invalid")
+    );
     fs::remove_file(&marker).unwrap();
     use std::os::unix::ffi::OsStrExt;
     let cpath = std::ffi::CString::new(marker.as_os_str().as_bytes()).unwrap();
     assert_eq!(unsafe { libc::mkfifo(cpath.as_ptr(), 0o600) }, 0);
     let start = std::time::Instant::now();
-    assert!(PrivateGoalStore::open(&f.store(), [7; 32]).is_err());
+    assert_eq!(
+        PrivateGoalStore::open(&f.store(), [7; 32]).err().as_deref(),
+        Some("private goal file permissions or type invalid")
+    );
     assert!(start.elapsed() < std::time::Duration::from_secs(1));
-    assert!(store.put(&binding(), &content()).is_err());
+    assert_eq!(
+        store.put(&binding(), &content()).err().as_deref(),
+        Some("private goal file permissions or type invalid")
+    );
 }
 #[test]
 fn private_goal_store_concurrent_initialization_binds_one_external_key() {
@@ -325,13 +434,20 @@ fn private_goal_store_concurrent_initialization_binds_one_external_key() {
         .unwrap();
     let store = store.unwrap();
     let r = store.put(&binding(), &content()).unwrap();
-    assert!(
+    assert_eq!(
         PrivateGoalStore::open(&f.store(), [winner; 32])
             .unwrap()
             .get(&r, &binding())
-            .is_ok()
+            .unwrap()
+            .content,
+        content()
     );
     let loser = if winner == 7 { 8 } else { 7 };
-    assert!(PrivateGoalStore::open(&f.store(), [loser; 32]).is_err());
+    assert_eq!(
+        PrivateGoalStore::open(&f.store(), [loser; 32])
+            .err()
+            .as_deref(),
+        Some("private goal namespace key mismatch or corruption")
+    );
     assert_eq!(fs::read_dir(f.store()).unwrap().count(), 2);
 }

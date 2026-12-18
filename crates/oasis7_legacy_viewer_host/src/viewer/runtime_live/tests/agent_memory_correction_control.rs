@@ -810,8 +810,8 @@ fn owner_signed_memory_correction_applies_to_matching_provider_receipt_and_reloa
     // SAFETY: the shared provider environment lock serializes this test lane.
     unsafe {
         oasis7_hosted_access::process_env::set_var(
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
-            "provider_loopback_http",
+            VIEWER_AGENT_DECISION_SOURCE_ENV,
+            "provider_backed",
         );
         oasis7_hosted_access::process_env::set_var(
             VIEWER_AGENT_PROVIDER_URL_ENV,

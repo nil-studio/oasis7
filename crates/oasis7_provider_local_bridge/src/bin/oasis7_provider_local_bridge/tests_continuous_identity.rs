@@ -727,14 +727,28 @@ fn continuous_bridge_retry_ignores_non_authority_latency_in_response_identity() 
     let first = continuous_context("session-latency", 1);
     let retry = continuous_context("session-latency", 2);
 
-    state
+    let first_response = state
         .handle_continuous_decision(first, None, &invoker)
         .expect("first continuous invocation");
-    state
+    let retry_response = state
         .handle_continuous_decision(retry, None, &invoker)
         .expect("transport retry with different diagnostic latency");
-}
 
+    let first_identity = first_response.response_artifact_identity();
+    let retry_identity = retry_response.response_artifact_identity();
+    assert_eq!(
+        first_response.response_digest,
+        retry_response.response_digest
+    );
+    assert_eq!(first_identity.request_digest, retry_identity.request_digest);
+    assert_eq!(
+        first_identity.response_digest,
+        retry_identity.response_digest
+    );
+    assert_eq!(first_identity.transport_attempt, 1);
+    assert_eq!(retry_identity.transport_attempt, 2);
+    assert!(*invoker.calls.lock().expect("latency invoker lock") >= 1);
+}
 #[test]
 fn continuous_bridge_rejects_legacy_full_response_digest_explicitly() {
     let state = ProviderState::new(CliOptions::default()).expect("build provider state");

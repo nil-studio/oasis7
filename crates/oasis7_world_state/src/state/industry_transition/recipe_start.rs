@@ -549,7 +549,7 @@ impl<'a> RecipeStartSource<'a> for HotRecipeSource<'a> {
     fn factory(&mut self, id: &str) -> Result<Option<RecipeStartFactory<'a>>, Self::Error> {
         Ok(self.0.factories.get(id).map(|factory| RecipeStartFactory {
             builder: &factory.builder_agent_id,
-            recipe_slots: factory.spec.recipe_slots,
+            recipe_slots: self.0.effective_factory_concurrent_job_slots(id),
             active_jobs: factory.production.active_jobs,
             input_ledger: &factory.input_ledger,
             output_ledger: &factory.output_ledger,

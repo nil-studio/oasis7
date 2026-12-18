@@ -506,7 +506,6 @@ fn configured_sidecar_owner_reopens_pending_refs_and_refuses_same_identity_dispa
         VIEWER_AGENT_PROVIDER_DECISION_TIMEOUT_MS_ENV,
         VIEWER_AGENT_PROVIDER_PROFILE_ENV,
         VIEWER_AGENT_EXECUTION_LANE_ENV,
-        VIEWER_AGENT_PROVIDER_MODE_ENV,
     ]);
 
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind provider fixture");
@@ -521,8 +520,8 @@ fn configured_sidecar_owner_reopens_pending_refs_and_refuses_same_identity_dispa
     // restores the previous process environment when it exits.
     unsafe {
         oasis7_hosted_access::process_env::set_var(
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
-            "provider_loopback_http",
+            VIEWER_AGENT_DECISION_SOURCE_ENV,
+            "provider_backed",
         );
         oasis7_hosted_access::process_env::set_var(
             VIEWER_AGENT_PROVIDER_URL_ENV,

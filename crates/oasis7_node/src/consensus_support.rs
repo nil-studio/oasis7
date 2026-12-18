@@ -127,6 +127,8 @@ pub(super) fn checked_replication_successor(
     })
 }
 
+pub use oasis7_consensus::node_consensus_action::matches_bft_action_encoding;
+
 pub fn compute_consensus_action_root(actions: &[NodeConsensusAction]) -> Result<String, NodeError> {
     core_compute_consensus_action_root(actions).map_err(node_consensus_error)
 }

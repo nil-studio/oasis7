@@ -13,6 +13,9 @@ use oasis7_runtime::{
 #[path = "formal_live_rule_roles.rs"]
 mod roles;
 
+#[path = "formal_live_rule_series.rs"]
+pub(crate) mod series;
+
 type Read<T> = Result<T, FormalReadError>;
 
 #[derive(Clone, Copy)]
@@ -114,11 +117,20 @@ pub(crate) struct JointHistory {
     pub input: original_input::Match,
 }
 
+/// A controlled record in the requested interval, not a second trust
+/// anchor or a canonical block reference. Its authority comes from replay.
 #[derive(Clone, Copy)]
-enum PublicationCheck {
+pub(crate) struct PublicationRef<'a> {
+    pub position: u64,
+    pub record_id: &'a str,
+}
+
+#[derive(Clone, Copy)]
+enum PublicationCheck<'a> {
     Publications,
     WithApprovals,
-    WithFinality(u64),
+    WithFinality(PublicationRef<'a>),
+    Series,
 }
 
 fn input_resolver(
@@ -161,13 +173,15 @@ pub(crate) fn read_joint_history(
         .rule_joint_history(target, limits, query, deadline, cancelled)
 }
 
-/// One candidate association in the final step of the verified interval.
+/// One candidate association at steps[step_index] of the verified interval.
+/// change_index is local to that step, which can precede the terminal cut.
 /// The same proposal and digest can occur in a rejected or unrelated action.
 /// Neither the original Node action ID nor this index proves causality,
 /// signature validity, signer eligibility or activation inclusion.
 #[derive(Debug)]
 pub(crate) struct PublishedInput {
     pub history: JointHistory,
+    pub step_index: usize,
     pub change_index: usize,
 }
 
@@ -181,6 +195,27 @@ pub(crate) fn read_published_input(
 ) -> Read<PublishedInput> {
     input_resolver(validated, &query, deadline, &cancelled)?
         .rule_published_input(target, limits, query, deadline, cancelled)
+}
+
+/// dark: #9415. Retain an earlier publication only after verifying the
+/// entire suffix to the requested target. Never search for a matching copy.
+pub(crate) fn read_published_input_at(
+    validated: &ValidatedFormalLiveConfigV1,
+    target: &FormalReadAnchorRefV1,
+    publication: PublicationRef<'_>,
+    limits: Limits,
+    query: original_input::Query<'_>,
+    deadline: Instant,
+    cancelled: impl Fn() -> bool,
+) -> Read<PublishedInput> {
+    input_resolver(validated, &query, deadline, &cancelled)?.rule_published_input_at(
+        target,
+        publication,
+        limits,
+        query,
+        deadline,
+        cancelled,
+    )
 }
 
 fn publication_index<'a>(
@@ -257,24 +292,54 @@ impl NativeHistoryResolver {
         deadline: Instant,
         cancelled: impl Fn() -> bool,
     ) -> Read<PublishedInput> {
+        self.rule_published_input_at(
+            target,
+            PublicationRef {
+                position: target.position,
+                record_id: &target.record_id,
+            },
+            limits,
+            query,
+            deadline,
+            cancelled,
+        )
+    }
+
+    pub(super) fn rule_published_input_at(
+        &self,
+        target: &FormalReadAnchorRefV1,
+        publication: PublicationRef<'_>,
+        limits: Limits,
+        query: original_input::Query<'_>,
+        deadline: Instant,
+        cancelled: impl Fn() -> bool,
+    ) -> Read<PublishedInput> {
         let (interval, input) = self.rule_input_projection(
             target,
             limits,
             query,
             deadline,
             &cancelled,
-            PublicationCheck::WithFinality(target.position),
+            PublicationCheck::WithFinality(publication),
         )?;
         let history = JointHistory { interval, input };
         check_read(deadline, &cancelled)?;
-        let step = history
-            .interval
+        let interval = &history.interval;
+        let step_index = publication
+            .position
+            .checked_sub(interval.origin.head_record.position)
+            .and_then(|n| usize::try_from(n).ok())
+            .ok_or_else(|| invalid("publication offset"))?;
+        let step = interval
             .steps
-            .last()
-            .ok_or_else(|| invalid("empty interval"))?;
+            .get(step_index)
+            .ok_or_else(|| invalid("missing publication step"))?;
         // rule_step verified both record IDs and this step's publication
         // position. Only scan its already bounded, approval-checked changes.
-        if step.position != target.position || step.position != history.input.position {
+        if step.position != publication.position
+            || step.record_id != publication.record_id
+            || step.position != history.input.position
+        {
             return Err(invalid("publication and input position mismatch"));
         }
         let facts = step
@@ -303,6 +368,7 @@ impl NativeHistoryResolver {
         check_read(deadline, &cancelled)?;
         Ok(PublishedInput {
             history,
+            step_index,
             change_index,
         })
     }
@@ -314,7 +380,7 @@ impl NativeHistoryResolver {
         query: original_input::Query<'_>,
         deadline: Instant,
         cancelled: impl Fn() -> bool,
-        verification: PublicationCheck,
+        verification: PublicationCheck<'_>,
     ) -> Read<(Interval, original_input::Match)> {
         remaining(deadline)?;
         if cancelled() {
@@ -323,13 +389,13 @@ impl NativeHistoryResolver {
         target.validate().map_err(|_| invalid("original target"))?;
         query.required_commitment()?;
         let mut found = None;
-        let interval = self.rule_interval_with_target(
+        let interval = self.rule_interval_with_input(
             target,
             limits,
             deadline,
             cancelled,
             verification,
-            |candidate, budget| {
+            |_, candidate, budget| {
                 let (manifest, input, native) = roles::original(candidate, budget)?;
                 let result = original_input::lookup(
                     candidate,
@@ -357,24 +423,24 @@ impl NativeHistoryResolver {
         deadline: Instant,
         cancelled: impl Fn() -> bool,
     ) -> Read<Interval> {
-        self.rule_interval_with_target(
+        self.rule_interval_with_input(
             target,
             limits,
             deadline,
             cancelled,
             PublicationCheck::Publications,
-            |_, _| Ok(()),
+            |_, _, _| Ok(()),
         )
     }
 
-    fn rule_interval_with_target(
+    fn rule_interval_with_input(
         &self,
         target: &FormalReadAnchorRefV1,
         limits: Limits,
         deadline: Instant,
         cancelled: impl Fn() -> bool,
-        verification: PublicationCheck,
-        mut on_target: impl FnMut(&FormalCandidateMaterialV1, &mut Budget<'_>) -> Read<()>,
+        verification: PublicationCheck<'_>,
+        mut on_input: impl FnMut(&Step, &FormalCandidateMaterialV1, &mut Budget<'_>) -> Read<()>,
     ) -> Read<Interval> {
         let mut budget = Budget {
             limits,
@@ -400,6 +466,18 @@ impl NativeHistoryResolver {
         if count > limits.positions {
             return Err(unavailable("position limit"));
         }
+
+        let input_at = match verification {
+            // Leave terminal requests on the original path, including
+            // qualification of a zero-distance origin before returning no input.
+            PublicationCheck::WithFinality(pin) if pin.position != target.position => {
+                if pin.position <= first.position || pin.position > target.position {
+                    return Err(unavailable("publication outside execution interval"));
+                }
+                pin.position
+            }
+            _ => target.position,
+        };
 
         // Even the zero-distance case must prove the actual external origin
         // and check its material. A user-supplied target is never an anchor.
@@ -468,11 +546,22 @@ impl NativeHistoryResolver {
                             &mut budget,
                         )
                         .map_err(ReplayFailure::Invalid)?;
-                    if checked.position == target.position {
+                    if matches!(verification, PublicationCheck::Series)
+                        || checked.position == input_at
+                    {
+                        if let PublicationCheck::WithFinality(pin) = verification
+                            && input_at != target.position
+                            && checked.record_id != pin.record_id
+                        {
+                            return Err(ReplayFailure::Invalid(unavailable(
+                                "different publication record",
+                            )));
+                        }
                         let material = candidate.ok_or_else(|| {
-                            ReplayFailure::Invalid(unavailable("missing target candidate"))
+                            ReplayFailure::Invalid(unavailable("missing input candidate"))
                         })?;
-                        on_target(material, &mut budget).map_err(ReplayFailure::Invalid)?;
+                        on_input(&checked, material, &mut budget)
+                            .map_err(ReplayFailure::Invalid)?;
                     }
                     steps.push(checked);
                     Ok(())
@@ -552,7 +641,7 @@ impl NativeHistoryResolver {
         anchor: &VerifiedFormalReadAnchorV1,
         proof: &FormalQualifiedCommitProofV1,
         candidate: Option<&FormalCandidateMaterialV1>,
-        verification: PublicationCheck,
+        verification: PublicationCheck<'_>,
         budget: &mut Budget<'_>,
     ) -> Read<Step> {
         budget.check()?;
@@ -639,13 +728,15 @@ fn step(
 fn collect(
     before: &Projection,
     after: &Projection,
-    verification: PublicationCheck,
+    verification: PublicationCheck<'_>,
     position: u64,
     budget: &mut Budget<'_>,
 ) -> Read<(ManifestPublications, Vec<Option<original_input::Finality>>)> {
     let check = || budget.check().map_err(|e| e.to_string());
     let mut details = Vec::new();
-    let facts = if matches!(verification,PublicationCheck::WithFinality(at) if at==position) {
+    let facts = if matches!(verification, PublicationCheck::Series)
+        || matches!(verification, PublicationCheck::WithFinality(pin) if pin.position == position)
+    {
         ManifestPublications::collect_with_approval_details(
             &before.governance.snapshot,
             &before.snapshot_bytes,
@@ -676,9 +767,9 @@ fn collect(
     } else {
         let collect = match verification {
             PublicationCheck::Publications => oasis7_runtime::collect_manifest_publications,
-            PublicationCheck::WithApprovals | PublicationCheck::WithFinality(_) => {
-                ManifestPublications::collect_with_approvals
-            }
+            PublicationCheck::WithApprovals
+            | PublicationCheck::WithFinality(_)
+            | PublicationCheck::Series => ManifestPublications::collect_with_approvals,
         };
         collect(
             &before.governance.snapshot,

@@ -198,7 +198,12 @@ fn set_module_release_attestation_epoch_snapshot(
     threshold: u16,
     signer_node_ids: &[&str],
 ) {
-    set_module_release_attestation_epoch_snapshot_with_stakes(world, threshold, signer_node_ids, &[])
+    set_module_release_attestation_epoch_snapshot_with_stakes(
+        world,
+        threshold,
+        signer_node_ids,
+        &[],
+    )
 }
 
 fn set_module_release_attestation_epoch_snapshot_with_stakes(
@@ -588,9 +593,11 @@ fn module_release_state_machine_runs_submit_shadow_approve_apply() {
     let restored =
         World::from_snapshot(snapshot, world.journal().clone()).expect("restore from snapshot");
     assert!(restored.product_profile("module_rack").is_some());
-    assert!(restored
-        .recipe_profile("recipe.assembler.module_rack")
-        .is_some());
+    assert!(
+        restored
+            .recipe_profile("recipe.assembler.module_rack")
+            .is_some()
+    );
     assert!(restored.factory_profile("factory.assembler.mk1").is_some());
 }
 
@@ -1044,124 +1051,65 @@ fn module_release_apply_rejects_when_attestation_receipt_evidence_mismatches() {
 }
 
 #[test]
-fn module_release_shadow_rejects_duplicate_profile_changes() {
-    let mut world = World::new();
-    register_agent(&mut world, "publisher-1");
-    register_agent(&mut world, "operator-1");
+fn module_release_shadow_rejects_duplicate_product_factory_and_recipe_profile_changes() {
+    let cases = [
+        (
+            b"module-release-dup-profile".as_slice(),
+            "m.loop.release.dup-profile",
+            duplicate_profile_changes(),
+            "duplicate product profile_id",
+        ),
+        (
+            b"module-release-dup-factory-profile".as_slice(),
+            "m.loop.release.dup-factory",
+            duplicate_factory_profile_changes(),
+            "duplicate factory profile_id",
+        ),
+        (
+            b"module-release-dup-recipe-profile".as_slice(),
+            "m.loop.release.dup-recipe",
+            duplicate_recipe_profile_changes(),
+            "duplicate recipe profile_id",
+        ),
+    ];
 
-    let wasm_bytes = b"module-release-dup-profile".to_vec();
-    let wasm_hash = util::sha256_hex(&wasm_bytes);
-    world.submit_action(Action::DeployModuleArtifact {
-        publisher_agent_id: "publisher-1".to_string(),
-        wasm_hash: wasm_hash.clone(),
-        wasm_bytes,
-    });
-    world.step().expect("deploy module artifact");
+    for (wasm_tag, module_id, profile_changes, expected_note) in cases {
+        let mut world = World::new();
+        register_agent(&mut world, "publisher-1");
+        register_agent(&mut world, "operator-1");
 
-    world.submit_action(Action::ModuleReleaseSubmit {
-        requester_agent_id: "publisher-1".to_string(),
-        manifest: base_manifest("m.loop.release.dup-profile", "0.1.0", &wasm_hash),
-        activate: true,
-        install_target: ModuleInstallTarget::SelfAgent,
-        required_roles: vec!["security".to_string()],
-        profile_changes: duplicate_profile_changes(),
-    });
-    world.step().expect("submit module release request");
-    let request_id = match &world.journal().events.last().expect("submit event").body {
-        WorldEventBody::Domain(DomainEvent::ModuleReleaseRequested { request_id, .. }) => {
-            *request_id
-        }
-        other => panic!("expected module release requested event: {other:?}"),
-    };
+        let wasm_bytes = wasm_tag.to_vec();
+        let wasm_hash = util::sha256_hex(&wasm_bytes);
+        world.submit_action(Action::DeployModuleArtifact {
+            publisher_agent_id: "publisher-1".to_string(),
+            wasm_hash: wasm_hash.clone(),
+            wasm_bytes,
+        });
+        world.step().expect("deploy module artifact");
 
-    let action_id = world.submit_action(Action::ModuleReleaseShadow {
-        operator_agent_id: "operator-1".to_string(),
-        request_id,
-    });
-    world
-        .step()
-        .expect("shadow module release request with dup profiles");
-    assert_rule_denied_note_for_action(&world, action_id, "duplicate product profile_id");
-}
+        world.submit_action(Action::ModuleReleaseSubmit {
+            requester_agent_id: "publisher-1".to_string(),
+            manifest: base_manifest(module_id, "0.1.0", &wasm_hash),
+            activate: true,
+            install_target: ModuleInstallTarget::SelfAgent,
+            required_roles: vec!["security".to_string()],
+            profile_changes,
+        });
+        world.step().expect("submit module release request");
+        let request_id = match &world.journal().events.last().expect("submit event").body {
+            WorldEventBody::Domain(DomainEvent::ModuleReleaseRequested { request_id, .. }) => {
+                *request_id
+            }
+            other => panic!("expected module release requested event: {other:?}"),
+        };
 
-#[test]
-fn module_release_shadow_rejects_duplicate_factory_profile_changes() {
-    let mut world = World::new();
-    register_agent(&mut world, "publisher-1");
-    register_agent(&mut world, "operator-1");
-
-    let wasm_bytes = b"module-release-dup-factory-profile".to_vec();
-    let wasm_hash = util::sha256_hex(&wasm_bytes);
-    world.submit_action(Action::DeployModuleArtifact {
-        publisher_agent_id: "publisher-1".to_string(),
-        wasm_hash: wasm_hash.clone(),
-        wasm_bytes,
-    });
-    world.step().expect("deploy module artifact");
-
-    world.submit_action(Action::ModuleReleaseSubmit {
-        requester_agent_id: "publisher-1".to_string(),
-        manifest: base_manifest("m.loop.release.dup-factory", "0.1.0", &wasm_hash),
-        activate: true,
-        install_target: ModuleInstallTarget::SelfAgent,
-        required_roles: vec!["security".to_string()],
-        profile_changes: duplicate_factory_profile_changes(),
-    });
-    world.step().expect("submit module release request");
-    let request_id = match &world.journal().events.last().expect("submit event").body {
-        WorldEventBody::Domain(DomainEvent::ModuleReleaseRequested { request_id, .. }) => {
-            *request_id
-        }
-        other => panic!("expected module release requested event: {other:?}"),
-    };
-
-    let action_id = world.submit_action(Action::ModuleReleaseShadow {
-        operator_agent_id: "operator-1".to_string(),
-        request_id,
-    });
-    world
-        .step()
-        .expect("shadow module release request with dup factory profiles");
-    assert_rule_denied_note_for_action(&world, action_id, "duplicate factory profile_id");
-}
-
-#[test]
-fn module_release_shadow_rejects_duplicate_recipe_profile_changes() {
-    let mut world = World::new();
-    register_agent(&mut world, "publisher-1");
-    register_agent(&mut world, "operator-1");
-
-    let wasm_bytes = b"module-release-dup-recipe-profile".to_vec();
-    let wasm_hash = util::sha256_hex(&wasm_bytes);
-    world.submit_action(Action::DeployModuleArtifact {
-        publisher_agent_id: "publisher-1".to_string(),
-        wasm_hash: wasm_hash.clone(),
-        wasm_bytes,
-    });
-    world.step().expect("deploy module artifact");
-
-    world.submit_action(Action::ModuleReleaseSubmit {
-        requester_agent_id: "publisher-1".to_string(),
-        manifest: base_manifest("m.loop.release.dup-recipe", "0.1.0", &wasm_hash),
-        activate: true,
-        install_target: ModuleInstallTarget::SelfAgent,
-        required_roles: vec!["security".to_string()],
-        profile_changes: duplicate_recipe_profile_changes(),
-    });
-    world.step().expect("submit module release request");
-    let request_id = match &world.journal().events.last().expect("submit event").body {
-        WorldEventBody::Domain(DomainEvent::ModuleReleaseRequested { request_id, .. }) => {
-            *request_id
-        }
-        other => panic!("expected module release requested event: {other:?}"),
-    };
-
-    let action_id = world.submit_action(Action::ModuleReleaseShadow {
-        operator_agent_id: "operator-1".to_string(),
-        request_id,
-    });
-    world
-        .step()
-        .expect("shadow module release request with dup recipe profiles");
-    assert_rule_denied_note_for_action(&world, action_id, "duplicate recipe profile_id");
+        let action_id = world.submit_action(Action::ModuleReleaseShadow {
+            operator_agent_id: "operator-1".to_string(),
+            request_id,
+        });
+        world
+            .step()
+            .expect("shadow module release request with duplicate profiles");
+        assert_rule_denied_note_for_action(&world, action_id, expected_note);
+    }
 }

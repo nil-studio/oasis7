@@ -15,7 +15,7 @@ import uuid
 
 IMAGE = (
     'ghcr.io/nil-studio/oasis7/ci-rust-full-regression'
-    '@sha256:d673f5ff6fe58b0b5a6c838ba2d08925167457585bfe9299bf55228e6be738df'
+    '@sha256:d61c0b8676834eb65bb83faaa8783703587d22e17c9706abdae682de6982b757'
 )
 ELF = 'oasis7_game_client'
 DOCKER = '/usr/local/bin/docker'

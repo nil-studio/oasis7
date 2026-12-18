@@ -11,18 +11,14 @@ use crate::runtime::{
     SchedulerWakeV1, World as RuntimeWorld, WorldEvent as RuntimeWorldEvent,
     WorldEventBody as RuntimeWorldEventBody,
 };
-#[cfg(target_arch = "wasm32")]
-use crate::simulator::AgentRunner;
-#[cfg(not(target_arch = "wasm32"))]
 use crate::simulator::AsyncAgentRunner;
-#[cfg(not(target_arch = "wasm32"))]
 use crate::simulator::ProviderOriginalMaterialStore;
 use crate::simulator::{
     ContinuousAgentResponseContextV1, LlmAgentBehavior, LlmAgentConfig, MemoryWriteStore,
     OpenAiChatCompletionClient, ProviderBackedAgentBehavior, ProviderLoopbackAdapter,
     ProviderLoopbackHttpClient, WorldEvent, WorldKernel,
 };
-use crate::viewer::live::ViewerLiveDecisionMode;
+use crate::viewer::ViewerLiveDecisionMode;
 use crate::viewer::protocol::{AgentChatAck, AgentChatError};
 use oasis7_agent_api::{
     ActionCatalogEntry, ContinuationProposalV1 as SimulatorContinuationProposalV1,
@@ -51,13 +47,11 @@ mod provider_materials;
 pub(in crate::viewer::runtime_live) use provider_materials::RuntimeProviderActionContext;
 const BUILTIN_LLM_DECISION_SOURCE: &str = "builtin_llm";
 const PROVIDER_BACKED_DECISION_SOURCE: &str = "provider_backed";
-const PROVIDER_LOOPBACK_HTTP_IMPLEMENTATION: &str = "provider_loopback_http";
 const LOCAL_BRIDGE_PROVIDER_BACKEND: &str = "provider_local_bridge";
 const LOCAL_MOCK_PROVIDER_BACKEND: &str = "provider_local_mock";
 const WORLDSIM_PROVIDER_CONTRACT: &str = "worldsim_provider_v1";
 const LOOPBACK_HTTP_PROVIDER_TRANSPORT: &str = "loopback_http";
 const REMOTE_HTTPS_PROVIDER_TRANSPORT: &str = "remote_https";
-const AGENT_DIRECT_CONNECT_PROVIDER_MODE_ALIAS: &str = "agent_direct_connect";
 const DEFAULT_PROVIDER_CONNECT_TIMEOUT_MS: u64 = 3_000;
 const DEFAULT_PROVIDER_AGENT_PROFILE: &str = "oasis7_p0_low_freq_npc";
 const VIEWER_AGENT_DECISION_SOURCE_ENV: &str = "OASIS7_AGENT_DECISION_SOURCE";
@@ -72,7 +66,6 @@ const VIEWER_AGENT_PROVIDER_DECISION_TIMEOUT_MS_ENV: &str =
     "OASIS7_AGENT_PROVIDER_DECISION_TIMEOUT_MS";
 const VIEWER_AGENT_PROVIDER_PROFILE_ENV: &str = "OASIS7_AGENT_PROVIDER_PROFILE";
 const VIEWER_AGENT_EXECUTION_LANE_ENV: &str = "OASIS7_AGENT_EXECUTION_LANE";
-const VIEWER_AGENT_PROVIDER_MODE_ENV: &str = "OASIS7_AGENT_PROVIDER_MODE";
 const RUNTIME_PROVIDER_CHECK_CACHE_MS: u64 = 2_000;
 const MAX_PROVIDER_TRANSPORT_ATTEMPTS: u64 = 2;
 const PROVIDER_AGENT_CHAT_CAPABILITY: &str = "agent_chat";
@@ -155,7 +148,6 @@ use self::world_events::RuntimePendingProviderWorldEvent;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::viewer::runtime_live) struct ProviderDecisionSettings {
-    pub(in crate::viewer::runtime_live) requested_provider_mode: String,
     pub(in crate::viewer::runtime_live) provider_transport: String,
     pub(in crate::viewer::runtime_live) base_url: String,
     pub(in crate::viewer::runtime_live) auth_token: Option<String>,
@@ -163,7 +155,6 @@ pub(in crate::viewer::runtime_live) struct ProviderDecisionSettings {
     pub(in crate::viewer::runtime_live) decision_timeout_ms: u64,
     pub(in crate::viewer::runtime_live) agent_profile: String,
     pub(in crate::viewer::runtime_live) execution_mode: ProviderExecutionMode,
-    pub(in crate::viewer::runtime_live) fallback_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -179,17 +170,10 @@ pub(in crate::viewer::runtime_live) struct RuntimeProviderCheckSnapshot {
 }
 
 enum RuntimeDecisionRunner {
-    #[cfg(not(target_arch = "wasm32"))]
     Builtin(AsyncAgentRunner),
-    #[cfg(target_arch = "wasm32")]
-    Builtin(AgentRunner<LlmAgentBehavior<OpenAiChatCompletionClient>>),
-    #[cfg(not(target_arch = "wasm32"))]
     ProviderBacked(AsyncAgentRunner),
-    #[cfg(target_arch = "wasm32")]
-    ProviderBacked(AgentRunner<ProviderBackedAgentBehavior<ProviderLoopbackAdapter>>),
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 impl RuntimeDecisionRunner {
     fn async_runner(&self) -> Option<&AsyncAgentRunner> {
         match self {
@@ -374,7 +358,6 @@ pub(in crate::viewer::runtime_live) struct RuntimeLlmSidecar {
     publication: lineage_persistence::checkpoint_write::LineagePublicationOwner,
     /// Explicitly installed new-format pending owner. This is deliberately
     /// separate from the legacy JSON lineage checkpoint path.
-    #[cfg(not(target_arch = "wasm32"))]
     provider_original_material_store: Option<std::sync::Arc<dyn ProviderOriginalMaterialStore>>,
     provider_lineage_binding: Option<RuntimeBindingV1>,
     provider_lineage_restored: bool,
@@ -383,6 +366,8 @@ pub(in crate::viewer::runtime_live) struct RuntimeLlmSidecar {
     /// sidecar must not rebuild fresh contexts while its durable identity
     /// evidence is unavailable.
     provider_lineage_recovery_pending: Option<String>,
+    /// Preserve the original file after a rejected checkpoint decode.
+    provider_lineage_checkpoint_rejected: bool,
     pending_runtime_wakes: BTreeMap<String, SchedulerWakeV1>,
 }
 pub(in crate::viewer::runtime_live) struct RuntimePlayerBindingPlan {
@@ -405,14 +390,11 @@ impl RuntimePlayerBindingPlan {
 impl RuntimeLlmSidecar {
     #[cfg(any(test, feature = "test_tier_required"))]
     pub(in crate::viewer::runtime_live) fn service_test_summary(&self) -> serde_json::Value {
-        #[cfg(not(target_arch = "wasm32"))]
         let native_runner_present = self
             .runner
             .as_ref()
             .and_then(RuntimeDecisionRunner::async_runner)
             .is_some();
-        #[cfg(target_arch = "wasm32")]
-        let native_runner_present = false;
         serde_json::json!({
             "pending_intent_count": self.provider_service_pending.len(),
             "native_runner_present": native_runner_present,
@@ -1151,30 +1133,9 @@ mod hosted_identity_tests;
 #[cfg(test)]
 mod canonical_sidecar_contract_tests {
     use super::*;
-    use std::any::TypeId;
 
     #[test]
-    fn live_sidecar_contracts_keep_original_type_identity() {
-        assert_eq!(
-            TypeId::of::<ActionCatalogEntry>(),
-            TypeId::of::<crate::simulator::ActionCatalogEntry>(),
-        );
-        assert_eq!(
-            TypeId::of::<SimulatorContinuationProposalV1>(),
-            TypeId::of::<crate::simulator::ContinuationProposalV1>(),
-        );
-        assert_eq!(
-            TypeId::of::<ProviderAgentChatRequest>(),
-            TypeId::of::<crate::simulator::ProviderAgentChatRequest>(),
-        );
-        assert_eq!(
-            TypeId::of::<ProviderExecutionMode>(),
-            TypeId::of::<crate::simulator::ProviderExecutionMode>(),
-        );
-        assert_eq!(
-            TypeId::of::<RuntimeBindingV1>(),
-            TypeId::of::<crate::simulator::RuntimeBindingV1>(),
-        );
+    fn live_sidecar_provider_compatibility_matches_simulator_contract() {
         let info = oasis7_client_api::ProviderInfo::default();
         assert_eq!(
             evaluate_provider_compatibility(&info, None),

@@ -27,7 +27,16 @@ fn work() -> CognitionLifecycleWorkV2 {
 }
 #[test]
 fn lifecycle_tuple_raw_and_zstd_cold_rows_preserve_original_keys_and_attempts() {
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    exercise_lifecycle_tuple_cold_rows(&[PageCompression::Raw]);
+}
+
+#[test]
+fn lifecycle_tuple_raw_and_zstd_cold_rows_preserve_original_keys_and_attempts_zstd() {
+    exercise_lifecycle_tuple_cold_rows(&[PageCompression::Zstd]);
+}
+
+fn exercise_lifecycle_tuple_cold_rows(compressions: &[PageCompression]) {
+    for &compression in compressions {
         let directory = Directory::new();
         let path = directory.0.join("lifecycle");
         let long = "请求🙂e\u{301}".repeat(1000);

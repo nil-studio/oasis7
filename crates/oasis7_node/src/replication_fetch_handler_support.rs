@@ -164,7 +164,7 @@ pub(super) fn attach_checkpoint_for_fetch_commit_if_boundary(
     };
     let mut runtime = ReplicationRuntime::new_for_fetch_commit_attachment(_replication, node_id)?;
     runtime
-        .attach_execution_checkpoint_descriptor_to_message(node_id, &message, &checkpoint)
+        .attach_execution_checkpoint_descriptor_to_message(node_id, message, &checkpoint)
         .map(Some)
 }
 

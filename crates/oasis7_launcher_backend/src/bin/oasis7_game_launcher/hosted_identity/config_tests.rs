@@ -223,3 +223,66 @@ fn identity_v2_invalid_flag_probe() {
     assert!(error.contains("OASIS7_HOSTED_IDENTITY_V2_ENABLED"));
     assert!(error.contains("invalid identity v2 flag"));
 }
+
+#[test]
+fn legacy_import_configuration_and_data_fail_before_identity_startup() {
+    if let Ok(expected) = std::env::var("OASIS7_CONFIG_PROBE_EXPECT_KEY") {
+        let error = IdentityConfig::from_env()
+            .err()
+            .expect("legacy import settings or data must reject startup");
+        assert!(error.contains(&expected), "{error}");
+        return;
+    }
+    let root = TestDirectory::new();
+    let legacy = root.path().join("legacy.json");
+    let default_legacy = root.path().join(".oasis7-hosted-account-store.json");
+    let db = root.path().join("identity.sqlite");
+    let original = br#"{"accounts_by_id":{}}"#;
+    std::fs::write(&legacy, original).unwrap();
+
+    let snapshot = "OASIS7_HOSTED_IDENTITY_LEGACY_SNAPSHOT";
+    let fenced = "OASIS7_HOSTED_IDENTITY_LEGACY_WRITERS_FENCED";
+    let account_path = "OASIS7_HOSTED_ACCOUNT_STORE_PATH";
+    for (enabled, key, value) in [
+        ("0", snapshot, legacy.as_os_str()),
+        ("1", snapshot, legacy.as_os_str()),
+        ("0", fenced, "0".as_ref()),
+        ("1", fenced, "".as_ref()),
+        ("1", account_path, legacy.as_os_str()),
+        ("1", "", "".as_ref()),
+    ] {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command
+            .env_clear()
+            .current_dir(root.path())
+            .args([
+                "--exact",
+                "hosted_identity::config::config_tests::legacy_import_configuration_and_data_fail_before_identity_startup",
+                "--nocapture",
+            ])
+            .env("OASIS7_HOSTED_IDENTITY_V2_ENABLED", enabled)
+            .env("OASIS7_HOSTED_IDENTITY_SQLITE_PATH", &db);
+        if key.is_empty() {
+            std::fs::write(&default_legacy, original).unwrap();
+            command.env(
+                "OASIS7_CONFIG_PROBE_EXPECT_KEY",
+                default_legacy.file_name().unwrap(),
+            );
+        } else {
+            command
+                .env(key, value)
+                .env("OASIS7_CONFIG_PROBE_EXPECT_KEY", key);
+        }
+        let output = command.output().unwrap();
+        assert!(
+            output.status.success(),
+            "legacy config probe failed: {}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+        assert_eq!(std::fs::read(&legacy).unwrap(), original);
+        assert!(!db.exists());
+    }
+    assert_eq!(std::fs::read(default_legacy).unwrap(), original);
+}

@@ -232,6 +232,13 @@ if cmp -s "$BUNDLE_DIR/web/viewer.js" "$BUNDLE_DIR/web/software_safe.js"; then
 fi
 fi
 
+for name in oasis7_viewer_live oasis7_viewer_live.exe; do
+  if [[ -e "$BUNDLE_DIR/bin/$name" || -L "$BUNDLE_DIR/bin/$name" ]]; then
+    echo "error: release bundle contains retired native entrypoint: $name" >&2
+    exit 1
+  fi
+done
+
 case "$PLATFORM" in
   linux-x64)
     require_path "$BUNDLE_DIR/run-client.sh" executable
@@ -240,7 +247,6 @@ case "$PLATFORM" in
     require_path "$BUNDLE_DIR/run-chain-runtime.sh" executable
     require_path "$BUNDLE_DIR/bin/oasis7_game_launcher" executable
     require_path "$BUNDLE_DIR/bin/oasis7_web_launcher" executable
-    require_path "$BUNDLE_DIR/bin/oasis7_viewer_live" executable
     require_path "$BUNDLE_DIR/bin/oasis7_local_server" executable
     require_path "$BUNDLE_DIR/bin/oasis7_chain_runtime" executable
     ;;
@@ -251,7 +257,6 @@ case "$PLATFORM" in
     require_path "$BUNDLE_DIR/run-chain-runtime.sh" executable
     require_path "$BUNDLE_DIR/bin/oasis7_game_launcher" executable
     require_path "$BUNDLE_DIR/bin/oasis7_web_launcher" executable
-    require_path "$BUNDLE_DIR/bin/oasis7_viewer_live" executable
     require_path "$BUNDLE_DIR/bin/oasis7_local_server" executable
     require_path "$BUNDLE_DIR/bin/oasis7_chain_runtime" executable
     if [[ "$PLATFORM" == "macos-arm64" ]]; then
@@ -262,7 +267,6 @@ case "$PLATFORM" in
   windows-x64)
     require_path "$BUNDLE_DIR/bin/oasis7_game_launcher.exe" file
     require_path "$BUNDLE_DIR/bin/oasis7_web_launcher.exe" file
-    require_path "$BUNDLE_DIR/bin/oasis7_viewer_live.exe" file
     require_path "$BUNDLE_DIR/bin/oasis7_local_server.exe" file
     require_path "$BUNDLE_DIR/bin/oasis7_chain_runtime.exe" file
     require_path "$BUNDLE_DIR/run-client.cmd" file

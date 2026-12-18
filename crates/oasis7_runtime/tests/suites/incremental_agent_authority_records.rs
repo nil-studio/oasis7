@@ -45,15 +45,20 @@ fn qualify(
 }
 #[test]
 fn original_agent_authority_records_cold_recover_all_three_families() {
+    original_agent_authority_records_cold_recover_all_three_families_case(PageCompression::Raw);
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn original_agent_authority_records_cold_recover_all_three_families_zstd() {
+    original_agent_authority_records_cold_recover_all_three_families_case(PageCompression::Zstd);
+}
+fn original_agent_authority_records_cold_recover_all_three_families_case(
+    compression: PageCompression,
+) {
     use AgentAuthorityColumnV1 as C;
     use AgentAuthorityRecordKindV1 as K;
     use IntentFieldV1 as I;
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
-    for &compression in compressions {
+    {
         let dir = Directory::new();
         let path = dir.0.join("pages");
         let roots = {

@@ -61,7 +61,6 @@ fn runtime_live_host_goal_rejects_oversize_text_without_truncation() {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn canonical_goal_prompt_delivery_preserves_provider_capability_refusal() {
     use oasis7_proto::viewer::*;
@@ -125,7 +124,6 @@ fn canonical_goal_prompt_delivery_preserves_provider_capability_refusal() {
     );
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn canonical_goal_metadata_without_active_goal_does_not_invoke_prompt_control() {
     use oasis7_proto::viewer::*;

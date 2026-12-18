@@ -1,13 +1,13 @@
 ---
 name: oasis7
-description: Legacy Local Provider callback bridge workflow (`provider_loopback_http` / `oasis7_provider_local_bridge`) for local launcher stack previews and scoped `P0-001` parity smoke. For agent-initiated external gameplay, use `skills/oasis7-play/SKILL.md` instead.
+description: Legacy Local Provider callback bridge workflow (`oasis7_provider_local_bridge`) for local launcher stack previews and scoped `P0-001` parity smoke. For agent-initiated external gameplay, use `skills/oasis7-play/SKILL.md` instead.
 ---
 
 # Oasis7 (Legacy Local Provider Callback Bridge)
 
 ## Overview
 
-`oasis7` documents the legacy callback-oriented Local Provider workflow (`provider_loopback_http`), where the local runtime polls `oasis7_provider_local_bridge` for candidate decisions. It is retained for local launcher stack previews, internal bridge diagnostics, and scoped `P0-001` parity smoke—**not** as the primary product interface for external Agent Runtimes that actively observe the world and submit authorized task actions.
+`oasis7` documents the legacy callback-oriented Local Provider workflow, where the local runtime polls `oasis7_provider_local_bridge` for candidate decisions. It is retained for local launcher stack previews, internal bridge diagnostics, and scoped `P0-001` parity smoke—**not** as the primary product interface for external Agent Runtimes that actively observe the world and submit authorized task actions.
 
 For agent-initiated external gameplay (reading task goals and observations, dynamically discovering capabilities, submitting authorized actions, and reconciling canonical receipts), use the official gameplay Skill at `skills/oasis7-play/SKILL.md` together with `crates/oasis7_game_client/README.md` (see `doc/product/agents-world-simulation/external-agent-runtime-play.prd.md#external-runtime-canonical-interface`).
 
@@ -15,7 +15,7 @@ This copy is self-contained and does not require the deleted private skill wrapp
 
 ## When To Use
 
-Use this skill **only** when you explicitly need to configure legacy Local Provider callback gameplay, start or diagnose `oasis7_provider_local_bridge`, launch `oasis7_game_launcher` with `--agent-provider-lane local` / `provider_loopback_http`, or run `P0-001` parity smoke. Do **not** use it as the onboarding path for agent-initiated external task play (`skills/oasis7-play/SKILL.md`), unrelated provider work, changes to read-only `third_party/` code, or Viewer-only styling.
+Use this skill **only** when you explicitly need to configure legacy Local Provider callback gameplay, start or diagnose `oasis7_provider_local_bridge`, launch the Viewer with `provider_backed` and `loopback_http`, or run `P0-001` parity smoke. Do **not** use it as the onboarding path for agent-initiated external task play (`skills/oasis7-play/SKILL.md`), unrelated provider work, changes to read-only `third_party/` code, or Viewer-only styling.
 
 ## Execution Lanes
 
@@ -33,9 +33,9 @@ does not prove graphical interaction or parity between the two lanes.
 
 | Entry | Use it for | Required prerequisites |
 | --- | --- | --- |
-| Generic Provider bridge + source launcher | Local real-provider gameplay | Configured Provider CLI and bridge, usable source build or build tools, available ports |
-| Release-bundle launcher | Inspect installed bundle wiring | Compatible bundle with `run-game.sh` and a separately configured healthy bridge |
-| Deterministic mock | No-billing plumbing only | Compatible bridge in mock mode |
+| Generic Provider bridge + source launcher | Local real-provider gameplay | Authorized World Service, configured Provider CLI and bridge, usable source build or build tools, available ports |
+| Release-bundle launcher | Inspect installed bundle wiring | Compatible bundle with `run-game.sh`, authorized World Service and a separately configured healthy bridge |
+| Deterministic mock | No-billing plumbing only | Isolated test World Service and compatible bridge in mock mode |
 
 Use `env -u RUSTC_WRAPPER cargo ...` for canonical source builds. Browser BYOK
 follows the separate product contract
@@ -63,17 +63,20 @@ pair. See the remote Provider operator runbook.
 
 ### 3. Start local real-provider gameplay
 
-With the bridge running, in another terminal:
+In another terminal, load the authorized World Service settings from the
+operator's private configuration and verify the signed read against the pinned
+World ID, genesis and service public key. Supply the applicable session or
+Agent authority for writes. With both services running:
 
 ```bash
-./scripts/run-launcher-stack.sh --agent-provider-lane local --chain-local-standalone-test \
+./scripts/run-launcher-stack.sh --chain-disable --agent-decision-source provider_backed \
+  --agent-provider-lane local --agent-provider-transport loopback_http \
   --viewer-port 48420 --web-bind 127.0.0.1:48421 --live-bind 127.0.0.1:48422 --json-ready
 ```
 
-Inspect GAME_URL, stack readiness, chain persistence, authority and actual
-model responses separately. Local standalone testing is not formal public
-testnet access. Builds and explicit authority prerequisites may be required;
-no clean-checkout acceptance is implied. Use `--help` for launcher options.
+Check `WORLD_SERVICE_MODE=external` and `STACK_READY=1` in the launcher
+metadata. Use the reported GAME_URL and separately verify actual model
+responses, authorized committed actions and persistence in the pinned World.
 
 ### 4. Credentials, billing and mock diagnostics
 
@@ -106,9 +109,10 @@ Repo source path:
 
 ```bash
 env -u RUSTC_WRAPPER cargo run -p oasis7_launcher_backend --bin oasis7_game_launcher -- \
-  --scenario llm_bootstrap \
+  --chain-disable \
   --with-llm \
-  --agent-provider-mode provider_loopback_http \
+  --agent-decision-source provider_backed \
+  --agent-provider-transport loopback_http \
   --agent-provider-url http://127.0.0.1:5841 \
   --agent-provider-connect-timeout-ms 15000 \
   --agent-provider-profile oasis7_p0_low_freq_npc \
@@ -119,9 +123,10 @@ Release bundle path:
 
 ```bash
 ./run-game.sh \
-  --scenario llm_bootstrap \
+  --chain-disable \
   --with-llm \
-  --agent-provider-mode provider_loopback_http \
+  --agent-decision-source provider_backed \
+  --agent-provider-transport loopback_http \
   --agent-provider-url http://127.0.0.1:5841 \
   --agent-provider-connect-timeout-ms 15000 \
   --agent-provider-profile oasis7_p0_low_freq_npc \
@@ -129,7 +134,7 @@ Release bundle path:
 ```
 
 Use the bridge's actual URL if overridden. The manual examples use
-`provider_loopback_http`, a `15000` ms connect timeout, and profile
+`loopback_http`, a `15000` ms connect timeout, and profile
 `oasis7_p0_low_freq_npc`; confirm support in the selected source/bundle.
 
 ### 6. Run scoped parity smoke

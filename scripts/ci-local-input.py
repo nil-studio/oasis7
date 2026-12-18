@@ -6,15 +6,169 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import subprocess
 import sys
 import tarfile
 import tomllib
+import unicodedata
 
 
 class Blocked(ValueError):
     pass
+
+
+_WS_RE = re.compile(r"\s+")
+_BSTEP_RE = re.compile(r"/\*|\*/")
+_RAW_RE = re.compile(r'(?:br|cr|r)(#*)"')
+_SBODY_RE = re.compile(r'(?:[^"\\]|\\.)*"', re.DOTALL)
+_FIDENT_RE = re.compile(r"(?:r#)?(?:[^\W\d]|_)\w*")
+_SUF_RE = re.compile(r"(?:[^\W\d]|_)\w*")
+_NUM_RE = re.compile(r"[0-9][0-9_]*(?:\.[0-9_]+)?(?:[eE][+-]?[0-9_]+)?")
+_CHR_RE = re.compile(r"(?:b)?'(?:[^'\\\r\n]|\\(?:[nrt0\\'\"]|x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}))'")
+_PSTR_RE = re.compile(r'(?:b|c)?"([^"\\\r\n]*)"')
+_PARG_RE = re.compile(r'"([^"\\\r\n]*)"')
+_CENV_RE = re.compile(r'concat!\(env!\("(CARGO_MANIFEST_DIR|OUT_DIR)",?\),"([^"\\\r\n]+)",?\)')
+
+
+def rust_literal_path(value):
+    plain = re.fullmatch(r'"([^"\\]+)"', value)
+    raw = re.fullmatch(r'r(#+)"(.*)"\1', value)
+    if value.startswith('r"') and value.endswith('"'):
+        return value[2:-1]
+    if plain:
+        return plain.group(1)
+    if raw:
+        return raw.group(2)
+    return None
+
+
+def rust_source_inputs(source, return_tokens=False, with_module_paths=False, with_module_safety=False):
+    """Standalone pure-stdlib Rust lexical scanner for local referenced-input closure."""
+    tokens = []
+    pos, slen = 0, len(source)
+
+    def add_lit(kind, s, e):
+        if e < slen and (source[e] == "_" or source[e].isalpha() or not source[e].isascii()) and (m := _SUF_RE.match(source, e)):
+            e = m.end()
+            if e < slen and not source[e].isascii():
+                while e < slen and ("_" + source[e]).isidentifier():
+                    e += 1
+            kind = "suffixed_literal"
+        tokens.append((kind, source[s:e], s))
+        return e
+
+    while pos < slen:
+        if ws := _WS_RE.match(source, pos):
+            pos = ws.end()
+            if pos >= slen:
+                break
+        start, ch = pos, source[pos]
+        if ch == "/" and source.startswith("//", pos):
+            nl = source.find("\n", pos + 2)
+            pos = slen if nl < 0 else nl + 1
+        elif ch == "/" and source.startswith("/*", pos):
+            depth, pos = 1, pos + 2
+            while depth:
+                if (step := _BSTEP_RE.search(source, pos)) is None:
+                    raise ValueError("unterminated Rust block comment")
+                depth, pos = depth + (1 if step.group(0) == "/*" else -1), step.end()
+        elif ch in ("r", "b", "c") and (raw := _RAW_RE.match(source, pos)):
+            cd = '"' + raw.group(1)
+            if (end := source.find(cd, raw.end())) < 0:
+                raise ValueError("unterminated Rust raw string")
+            pos = add_lit("string", start, end + len(cd))
+        elif ch == '"' or (ch in ("b", "c") and pos + 1 < slen and source[pos + 1] == '"'):
+            if (body := _SBODY_RE.match(source, (pos if ch == '"' else pos + 1) + 1)) is None:
+                raise ValueError("unterminated Rust string")
+            pos = add_lit("string", start, body.end())
+        elif (ch == "'" or (ch == "b" and pos + 1 < slen and source[pos + 1] == "'")) and (cm := _CHR_RE.match(source, pos)):
+            pos = add_lit("character", start, cm.end())
+        elif "0" <= ch <= "9":
+            pos = add_lit("number", start, _NUM_RE.match(source, pos).end())
+        elif (ch == "_" or ("a" <= ch <= "z") or ("A" <= ch <= "Z") or not ch.isascii()) and (im := _FIDENT_RE.match(source, pos)):
+            pos = im.end()
+            if pos < slen and not source[pos].isascii():
+                while pos < slen and ("_" + source[pos]).isidentifier():
+                    pos += 1
+            tokens.append(("identifier", source[start:pos], start))
+        else:
+            tokens.append(("punctuation", ch, pos))
+            pos += 1
+
+    closing, stack, pairs = {}, [], {")": "(", "]": "[", "}": "{"}
+    for idx, (kind, val, _) in enumerate(tokens):
+        if kind == "punctuation" and val in ("(", "[", "{"):
+            stack.append(idx)
+        elif kind == "punctuation" and val in pairs:
+            if not stack or tokens[stack[-1]][1] != pairs[val]:
+                raise ValueError("unbalanced Rust token delimiters")
+            closing[stack.pop()] = idx
+    if stack:
+        raise ValueError("unclosed Rust token delimiter")
+    if return_tokens:
+        return tokens, closing
+
+    literals, lit_tokens, calls = [], [], []
+    for idx, (kind, val, start) in enumerate(tokens):
+        if kind == "string":
+            prev = len(literals)
+            if lm := _PSTR_RE.fullmatch(val):
+                literals.append(lm.group(1))
+            elif rm := _RAW_RE.match(val):
+                literals.append(val[rm.end() : -(len(rm.group(1)) + 1)])
+            if with_module_safety and len(literals) != prev:
+                lit_tokens.append((idx, literals[-1]))
+        name = val.removeprefix("r#")
+        if kind != "identifier" or name not in ("include", "include_str", "include_bytes") or idx + 1 >= len(tokens) or tokens[idx + 1][1] != "!":
+            continue
+        end, cur, ns = closing.get(idx + 2), idx - 1, []
+        call = {"macro": name, "kind": "unknown", "path": None, "line": source.count("\n", 0, start) + 1,
+                "expression": source[start : tokens[end][2] + 1] if end is not None else val + "!"}
+        while cur > 0 and tokens[cur - 1][1] == tokens[cur][1] == ":" and cur - 2 >= 0 and tokens[cur - 2][0] == "identifier":
+            ns.append(tokens[cur - 2][1].removeprefix("r#"))
+            cur -= 3
+        if cur > 0 and tokens[cur - 1][1] == tokens[cur][1] == ":":
+            cur -= 2
+        qual = ((idx > 1 and tokens[idx - 2][1] == tokens[idx - 1][1] == ":" and ns not in (["std"], ["core"])) or (cur >= 0 and tokens[cur][1] == "$"))
+        if end is not None and not qual:
+            args = tokens[idx + 3 : end]
+            args = args[:-1] if (args and args[-1][1] == ",") else args
+            expr = "".join(t[1] for t in args)
+            if len(args) == 1 and (pm := _PARG_RE.fullmatch(expr)):
+                call.update(kind="literal", path=pm.group(1))
+            elif cm := _CENV_RE.fullmatch(expr):
+                call.update(kind="manifest" if cm.group(1) == "CARGO_MANIFEST_DIR" else "generated", path=cm.group(2))
+        calls.append(call)
+    if not with_module_paths:
+        return literals, calls
+    uncertain = False
+    for idx, (_, tok, _) in enumerate(tokens[:-1]):
+        if tok == "#" and idx + 1 in closing and tokens[idx + 1][1] == "[":
+            vals = tuple(v.removeprefix("r#") if k == "identifier" else v for k, v, _ in tokens[idx + 2 : closing[idx + 1]])
+            cur = closing[idx + 1] + 1
+            while cur < len(tokens) and tokens[cur][1] not in ("mod", "{", "}", ";"):
+                cur = closing[cur + 1] + 1 if (tokens[cur][1] == "#" and cur + 1 in closing) else cur + 1
+            inl = bool(vals) and vals[0] == "path" and cur + 2 < len(tokens) and tokens[cur][1] == "mod" and tokens[cur + 2][1] == "{"
+            uncertain |= bool(vals) and ((vals[0] == "path" and (len(vals) != 3 or vals[1] != "=" or rust_literal_path(vals[2]) is None)) or (vals[0] == "cfg_attr" and "path" in vals) or inl)
+    if not with_module_safety:
+        return literals, calls, uncertain
+    m_ranges = [(s, e) for s, e in closing.items() if (s and tokens[s - 1][1] == "!") or (s > 1 and tokens[s - 2][1] == "!" and tokens[s - 1][0] == "identifier")]
+    opaque = any(idx + 2 >= len(tokens) or tokens[idx + 1][0] != "identifier" or tokens[idx + 2][1] not in (";", "{") or any(s < idx < e for s, e in m_ranges) for idx, (k, t, _) in enumerate(tokens) if k == "identifier" and t == "mod")
+    inc_set = {"include", "include_str", "include_bytes"}
+    for idx, (kind, tok, _) in enumerate(tokens):
+        if tok == "use":
+            eu = next((j for j in range(idx + 1, len(tokens)) if tokens[j][1] == ";"), len(tokens))
+            opaque |= any(v.removeprefix("r#") in inc_set for k, v, _ in tokens[idx + 1 : eu] if k == "identifier")
+        opaque |= (kind == "identifier" and tok.removeprefix("r#") in inc_set and (idx + 1 >= len(tokens) or tokens[idx + 1][1] != "!") and any(s < idx < e for s, e in m_ranges)) or (tok == "$" and idx + 2 < len(tokens) and tokens[idx + 1][0] == "identifier" and tokens[idx + 2][1] == "!") or (kind == "identifier" and (tok == "macro" or (not tok.isascii() and unicodedata.normalize("NFC", tok) != tok)))
+    data_lits = [lv for idx, lv in lit_tokens if not (idx >= 4 and idx + 1 < len(tokens) and [v for _, v, _ in tokens[idx - 4 : idx]] == ["#", "[", "path", "="] and tokens[idx + 1][1] == "]") and not (idx >= 3 and idx + 1 < len(tokens) and [v for _, v, _ in tokens[idx - 3 : idx]] == ["include", "!", "("] and tokens[idx + 1][1] in (",", ")"))]
+    return literals, calls, uncertain, opaque, tuple(data_lits)
+
+
+class _BuiltinRustScanner:
+    rust_literal_path = staticmethod(rust_literal_path)
+    rust_source_inputs = staticmethod(rust_source_inputs)
 
 
 def environment():
@@ -203,22 +357,23 @@ def _assert_no_symlinks(path):
                     raise Blocked(f'refusing symlinked trusted policy entry: {cur / entry}')
 
 
+def _git_object_exists(root, spec):
+    return subprocess.run(
+        ['git', '-C', str(root), 'cat-file', '-e', spec],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=environment(),
+    ).returncode == 0
+
+
 def extract_authority_engine(root, ref, dest):
     """Safely extract run-ci-authority-python.py and scripts/ci_engine from ref:scripts."""
     extracted = {}
     launcher_spec = f'{ref}:scripts/run-ci-authority-python.py'
-    if subprocess.run(
-        ['git', '-C', str(root), 'cat-file', '-e', launcher_spec],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=environment(),
-    ).returncode == 0:
+    if _git_object_exists(root, launcher_spec):
         data = git(root, 'show', launcher_spec)
         (dest / 'run-ci-authority-python.py').write_bytes(data)
         extracted['run-ci-authority-python.py'] = data
     engine_spec = f'{ref}:scripts/ci_engine'
-    if subprocess.run(
-        ['git', '-C', str(root), 'cat-file', '-e', engine_spec],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=environment(),
-    ).returncode != 0:
+    if not _git_object_exists(root, engine_spec):
         return extracted
     listing = git(root, 'ls-tree', '-r', engine_spec).decode('utf-8')
     for line in listing.splitlines():
@@ -237,7 +392,7 @@ def extract_authority_engine(root, ref, dest):
                     or not member.name.startswith('ci_engine')
                     or '..' in parts or Path(member.name).is_absolute()):
                 raise Blocked(f'untrusted ci_engine archive member: {member.name}')
-        tar.extractall(dest, filter='data')
+        tar.extractall(dest, **(dict(filter='data') if hasattr(tarfile, 'data_filter') else {}))
     engine_dir = dest / 'ci_engine'
     _assert_no_symlinks(engine_dir)
     for file_path in sorted(p for p in engine_dir.rglob('*') if p.is_file()):
@@ -245,12 +400,90 @@ def extract_authority_engine(root, ref, dest):
     return extracted
 
 
-def referenced_inputs(root, snapshot, planner_path):
-    """Use the trusted Rust tokenizer; this adds input bytes, never selection rules."""
+def _parse_semver_triple(raw):
+    if not isinstance(raw, str):
+        return None
+    core = raw.strip().split('-', 1)[0].split('+', 1)[0]
+    parts = core.split('.')
+    if len(parts) != 3 or any(not part.isdigit() for part in parts):
+        return None
+    return (int(parts[0]), int(parts[1]), int(parts[2]))
+
+
+def extract_rust_planner_authority(root, ref, dest):
+    """Safely extract ci/policy.toml, third_party/oasis7-ci, and scripts/governance from trusted ref.
+
+    Returns (rust_auth_dir, extracted_blobs, policy_doc) when the baseline enables
+    rust-cli-v1 planner authority (with rust_auth_dir=None if the trusted release
+    manifest predates v1.1.0 --output-selection, before any Rust toolchain lookup),
+    or None when the baseline has no active Rust bundle.
+    """
+    required_specs = (
+        'ci/policy.toml',
+        'third_party/oasis7-ci/RELEASE_MANIFEST.json',
+        'scripts/governance/ci_replay/live_shadow_plan.py',
+        'scripts/governance/ci_launcher/oasis7_ci_launcher.py',
+        'scripts/governance/ci_admission/release_admission.py',
+    )
+    if not all(_git_object_exists(root, f'{ref}:{rel}') for rel in required_specs):
+        return None
+    try:
+        policy_doc = tomllib.loads(git(root, 'show', f'{ref}:ci/policy.toml').decode('utf-8'))
+    except (UnicodeDecodeError, ValueError) as error:
+        raise Blocked(f'unreadable trusted ci/policy.toml at {ref}: {error}') from error
+    ff = policy_doc.get('feature_flags') if isinstance(policy_doc.get('feature_flags'), dict) else {}
+    if policy_doc.get('carrier_kind') != 'rust-cli-v1' or ff.get('enable_rust_planner') is not True:
+        return None
+    try:
+        manifest_doc = json.loads(git(root, 'show', f'{ref}:third_party/oasis7-ci/RELEASE_MANIFEST.json').decode('utf-8'))
+    except (UnicodeDecodeError, ValueError) as error:
+        raise Blocked(f'unreadable trusted oasis7-ci RELEASE_MANIFEST.json at {ref}: {error}') from error
+    if not isinstance(manifest_doc, dict):
+        raise Blocked(f'invalid trusted oasis7-ci RELEASE_MANIFEST.json at {ref}')
+    manifest_ver = _parse_semver_triple(manifest_doc.get('ci_version'))
+    policy_ver = _parse_semver_triple(policy_doc.get('ci_version'))
+    if manifest_ver is None or policy_ver is None or manifest_doc.get('ci_version') != policy_doc.get('ci_version'):
+        raise Blocked(f'inconsistent ci_version in trusted oasis7-ci metadata at {ref}')
+    if manifest_ver < (1, 1, 0):
+        return None, {}, policy_doc
+    tree_roots = ('ci/policy.toml', 'third_party/oasis7-ci', 'scripts/governance')
+    for tree_rel in tree_roots:
+        listing = git(root, 'ls-tree', '-r', ref, '--', tree_rel).decode('utf-8')
+        for line in listing.splitlines():
+            if not line:
+                continue
+            meta, rel = line.split('\t', 1)
+            mode, obj_type, _ = meta.split(' ', 2)
+            if mode not in ('100644', '100755') or obj_type != 'blob':
+                raise Blocked(f'untrusted oasis7-ci authority tree entry at {ref}: {mode} {rel}')
+    rust_auth = dest / 'rust-authority'
+    rust_auth.mkdir(parents=True, exist_ok=True)
+    archive_bytes = git(root, 'archive', '--format=tar', ref, *tree_roots)
+    with tarfile.open(fileobj=io.BytesIO(archive_bytes), mode='r:') as tar:
+        for member in tar.getmembers():
+            parts = Path(member.name).parts
+            if (not (member.isfile() or member.isdir())
+                    or '..' in parts or Path(member.name).is_absolute()):
+                raise Blocked(f'untrusted oasis7-ci authority archive member: {member.name}')
+        tar.extractall(rust_auth, **(dict(filter='data') if hasattr(tarfile, 'data_filter') else {}))
+    _assert_no_symlinks(rust_auth)
+    extracted = {}
+    for file_path in sorted(p for p in rust_auth.rglob('*') if p.is_file()):
+        extracted[file_path.relative_to(rust_auth).as_posix()] = file_path.read_bytes()
+    return rust_auth, extracted, policy_doc
+
+
+def _resolve_rust_scanner(planner_path):
+    if planner_path is None:
+        return _BuiltinRustScanner
     planner_file = Path(planner_path)
+    if not planner_file.is_symlink() and not planner_file.exists() and not planner_file.parent.is_symlink():
+        return _BuiltinRustScanner
     _assert_no_symlinks(planner_file)
     if planner_file.parent.is_symlink():
         raise Blocked(f'refusing symlinked trusted policy directory: {planner_file.parent}')
+    if planner_file.suffix != '.py':
+        return _BuiltinRustScanner
     sibling_engine = planner_file.parent / 'ci_engine'
     saved_modules = {}
     injected_engine = False
@@ -272,11 +505,17 @@ def referenced_inputs(root, snapshot, planner_path):
         spec = importlib.util.spec_from_file_location('local_trusted_scope', planner_file)
         planner = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(planner)
+        return planner
     finally:
         if injected_engine:
             for k in [k for k in sys.modules if k == 'ci_engine' or k.startswith('ci_engine.')]:
                 del sys.modules[k]
             sys.modules.update(saved_modules)
+
+
+def referenced_inputs(root, snapshot, planner_path=None):
+    """Use the trusted Rust tokenizer; this adds input bytes, never selection rules."""
+    planner = _resolve_rust_scanner(planner_path)
     files = snapshot['files']
     manifests = {}
     for path, (_, data) in files.items():

@@ -2,12 +2,12 @@ use std::net::TcpStream;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use oasis7_client_api::auth_field_support::normalize_required_field;
 use oasis7_node::NodeRuntime;
 use oasis7_runtime::{Action, MainTokenGenesisAllocationPlan};
 use oasis7_world_service::consensus_action_payload::{
-    ConsensusActionAuthEnvelope, ConsensusActionPayloadEnvelope, MainTokenActionAuthError,
-    MainTokenActionAuthProof, MainTokenActionAuthScheme, MainTokenActionParticipantSignature,
-    encode_consensus_action_payload, verify_main_token_runtime_action_auth,
+    MainTokenActionAuthError, MainTokenActionAuthProof, MainTokenActionAuthScheme,
+    MainTokenActionParticipantSignature, verify_main_token_runtime_action_auth,
 };
 use serde::{Deserialize, Serialize};
 
@@ -224,12 +224,12 @@ fn normalize_auth_request(auth: &mut MainTokenSubmitAuthRequest) -> Result<(), S
     auth.public_key = auth
         .public_key
         .as_deref()
-        .map(|value| normalize_optional_field(value, "main token auth public_key"))
+        .map(|value| normalize_required_field(value, "main token auth public_key"))
         .transpose()?;
     auth.signature = auth
         .signature
         .as_deref()
-        .map(|value| normalize_optional_field(value, "main token auth signature"))
+        .map(|value| normalize_required_field(value, "main token auth signature"))
         .transpose()?;
     for participant in &mut auth.participant_signatures {
         participant.public_key = normalize_required_field(
@@ -307,11 +307,7 @@ fn build_main_token_submit_action_payload(
     action: Action,
     proof: MainTokenActionAuthProof,
 ) -> Result<Vec<u8>, String> {
-    let envelope = ConsensusActionPayloadEnvelope::from_runtime_action_with_auth(
-        action,
-        ConsensusActionAuthEnvelope::MainTokenAction(proof),
-    );
-    encode_consensus_action_payload(&envelope)
+    super::runtime_submission::encode_token(action, proof)
 }
 
 fn next_main_token_action_id() -> Result<u64, String> {
@@ -320,18 +316,6 @@ fn next_main_token_action_id() -> Result<u64, String> {
         return Err("main token action id allocator exhausted".to_string());
     }
     Ok(action_id)
-}
-
-fn normalize_required_field(raw: &str, label: &str) -> Result<String, String> {
-    let value = raw.trim();
-    if value.is_empty() {
-        return Err(format!("{label} is empty"));
-    }
-    Ok(value.to_string())
-}
-
-fn normalize_optional_field(raw: &str, label: &str) -> Result<String, String> {
-    normalize_required_field(raw, label)
 }
 
 fn write_main_token_submit_error(

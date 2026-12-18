@@ -1,7 +1,13 @@
 //! Actual TCP framing/budget evidence. These bodies test transport capacity;
 //! the separate shipping fixture supplies real BFT proof/World semantics.
-use super::*;
-use std::io::Read;
+use super::MAX_FORMAL_BFT_READ_RESPONSE_BYTES_V3;
+use super::super::formal_bft_prefix_transport::{write_http_reply, write_http_reply_until};
+use std::{
+    io::Read,
+    net::{TcpListener, TcpStream},
+    thread,
+    time::{Duration, Instant},
+};
 
 #[test]
 fn v3_http_writer_transmits_response_larger_than_the_v2_limit() {
@@ -43,7 +49,7 @@ fn v3_http_writer_expires_a_nonreading_peer_at_the_absolute_deadline() {
         let (mut stream, _) = listener.accept().unwrap();
         let body = vec![b'x'; 32 * 1024 * 1024];
         let started = Instant::now();
-        let result = super::super::formal_bft_prefix_transport::write_http_reply_until(
+        let result = write_http_reply_until(
             &mut stream,
             200,
             &body,
@@ -66,7 +72,11 @@ fn v3_http_writer_rejects_oversize_before_emitting_any_header() {
     let address = listener.local_addr().unwrap();
     let sender = thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
-        write_http_reply(&mut stream, 200, &vec![b'x'; MAX_SIGNED_RESPONSE_BYTES + 1])
+        write_http_reply(
+            &mut stream,
+            200,
+            &vec![b'x'; MAX_FORMAL_BFT_READ_RESPONSE_BYTES_V3 + 1],
+        )
     });
     let mut peer = TcpStream::connect(address).unwrap();
     peer.set_read_timeout(Some(Duration::from_secs(3))).unwrap();

@@ -31,7 +31,6 @@ impl RuntimeLlmSidecar {
     /// Install the native pending owner only after the caller has verified its
     /// explicit new-format world/genesis/parent binding. The legacy lineage
     /// store is not consulted and cannot enable this capture lane.
-    #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::viewer::runtime_live) fn install_provider_original_material_store(
         &mut self,
         store: std::sync::Arc<dyn ProviderOriginalMaterialStore>,
@@ -49,14 +48,7 @@ impl RuntimeLlmSidecar {
     pub(in crate::viewer::runtime_live) fn provider_original_material_capture_enabled(
         &self,
     ) -> bool {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            self.provider_original_material_store.is_some()
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            false
-        }
+        self.provider_original_material_store.is_some()
     }
 
     /// Require the explicitly installed pending owner to authenticate captured
@@ -65,41 +57,30 @@ impl RuntimeLlmSidecar {
         &self,
         cognition: &RuntimeProviderActionContext,
     ) -> Result<(), String> {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            match (
-                self.provider_original_material_store.as_deref(),
-                cognition.provider_original_material_refs.as_ref(),
-            ) {
-                (None, None) => Ok(()),
-                (Some(_), None) => Err(
-                    "provider original material owner is installed but this action has no captured refs"
-                        .into(),
-                ),
-                (None, Some(_)) => Err(
-                    "provider original material refs have no installed pending owner".into(),
-                ),
-                (Some(store), Some(refs)) => {
-                    if refs.owner != *store.owner_binding() {
-                        return Err(
-                            "provider original material refs belong to a different owner binding"
-                                .into(),
-                        );
-                    }
-                    store.verify_commit_materials(
-                        refs,
-                        &cognition.request.request_context,
-                        &cognition.response,
-                    )
+        match (
+            self.provider_original_material_store.as_deref(),
+            cognition.provider_original_material_refs.as_ref(),
+        ) {
+            (None, None) => Ok(()),
+            (Some(_), None) => Err(
+                "provider original material owner is installed but this action has no captured refs"
+                    .into(),
+            ),
+            (None, Some(_)) => Err(
+                "provider original material refs have no installed pending owner".into(),
+            ),
+            (Some(store), Some(refs)) => {
+                if refs.owner != *store.owner_binding() {
+                    return Err(
+                        "provider original material refs belong to a different owner binding"
+                            .into(),
+                    );
                 }
-            }
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            if cognition.provider_original_material_refs.is_some() {
-                Err("native provider original material refs cannot be committed on wasm".into())
-            } else {
-                Ok(())
+                store.verify_commit_materials(
+                    refs,
+                    &cognition.request.request_context,
+                    &cognition.response,
+                )
             }
         }
     }
@@ -112,38 +93,26 @@ impl RuntimeLlmSidecar {
         receipt_id: &str,
         action_id: u64,
     ) -> Result<(), String> {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            match (
-                self.provider_original_material_store.as_deref(),
-                cognition.provider_original_material_refs.as_ref(),
-            ) {
-                (None, None) => Ok(()),
-                (Some(_), None) => Err(
-                    "provider original material owner is installed but committed action has no refs"
-                        .into(),
-                ),
-                (None, Some(_)) => Err(
-                    "provider original material refs have no installed pending owner".into(),
-                ),
-                (Some(store), Some(refs)) => {
-                    if refs.owner != *store.owner_binding() {
-                        return Err(
-                            "provider original material refs belong to a different owner binding"
-                                .into(),
-                        );
-                    }
-                    store.mark_committed(refs, receipt_id, action_id)
-                }
+        match (
+            self.provider_original_material_store.as_deref(),
+            cognition.provider_original_material_refs.as_ref(),
+        ) {
+            (None, None) => Ok(()),
+            (Some(_), None) => Err(
+                "provider original material owner is installed but committed action has no refs"
+                    .into(),
+            ),
+            (None, Some(_)) => {
+                Err("provider original material refs have no installed pending owner".into())
             }
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            let _ = (receipt_id, action_id);
-            if cognition.provider_original_material_refs.is_some() {
-                Err("native provider original material refs cannot be committed on wasm".into())
-            } else {
-                Ok(())
+            (Some(store), Some(refs)) => {
+                if refs.owner != *store.owner_binding() {
+                    return Err(
+                        "provider original material refs belong to a different owner binding"
+                            .into(),
+                    );
+                }
+                store.mark_committed(refs, receipt_id, action_id)
             }
         }
     }
@@ -156,27 +125,15 @@ impl RuntimeLlmSidecar {
         receipt_id: &str,
         action_id: u64,
     ) -> Result<(), String> {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            match (
-                self.provider_original_material_store.as_deref(),
-                cognition.provider_original_material_refs.as_ref(),
-            ) {
-                (None, None) => Ok(()),
-                (Some(store), Some(refs)) if refs.owner == *store.owner_binding() => {
-                    store.verify_commit_disposition(refs, receipt_id, action_id)
-                }
-                _ => Err("provider disposition has missing or mismatched original owner".into()),
+        match (
+            self.provider_original_material_store.as_deref(),
+            cognition.provider_original_material_refs.as_ref(),
+        ) {
+            (None, None) => Ok(()),
+            (Some(store), Some(refs)) if refs.owner == *store.owner_binding() => {
+                store.verify_commit_disposition(refs, receipt_id, action_id)
             }
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            let _ = (receipt_id, action_id);
-            if cognition.provider_original_material_refs.is_some() {
-                Err("native provider original material refs cannot be committed on wasm".into())
-            } else {
-                Ok(())
-            }
+            _ => Err("provider disposition has missing or mismatched original owner".into()),
         }
     }
 }

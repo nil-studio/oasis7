@@ -161,7 +161,7 @@ def fixture(smoke, bundle, probe_binary, *, public_origin=None, rp_id=None, boot
     chain = str(bundle / "bin/oasis7_chain_runtime")
     launcher = str(bundle / "bin/oasis7_game_launcher")
     client = str(bundle / "bin/oasis7_game_client")
-    for binary in (chain, launcher, client, probe_binary, str(bundle / "bin/oasis7_viewer_live")):
+    for binary in (chain, launcher, client, probe_binary, str(bundle / "bin/oasis7_local_server")):
         if not Path(binary).is_file():
             raise RuntimeError("built actual fixture binary unavailable")
     binding = authority_binding(smoke, public_origin=public_origin, rp_id=rp_id,
@@ -206,7 +206,7 @@ def fixture(smoke, bundle, probe_binary, *, public_origin=None, rp_id=None, boot
         "OASIS7_HOSTED_IDENTITY_SERVICE_ID": namespace["service_id"], "OASIS7_HOSTED_IDENTITY_ENVIRONMENT": namespace["environment_id"],
         "OASIS7_HOSTED_IDENTITY_INSTANCE_EPOCH": "1", "OASIS7_HOSTED_WORLD_IDENTITY_SCOPE": "cold-entry-fixture-scope",
         "OASIS7_HOSTED_IDENTITY_TRUST_LOOPBACK_PROXY": "1", "OASIS7_HOSTED_PARTICIPANT_ENTRY_ENABLED": "0",
-        "OASIS7_VIEWER_LIVE_BIN": str(bundle / "bin/oasis7_viewer_live"),
+        "OASIS7_LOCAL_SERVER_BIN": str(bundle / "bin/oasis7_local_server"),
     }
     environment.update(hosted_startup_isolation(root))
     smoke.env.update(environment)
@@ -231,8 +231,6 @@ def fixture(smoke, bundle, probe_binary, *, public_origin=None, rp_id=None, boot
         "--chain-local-standalone-test", "--node-validator", "cold-entry-smoke:100",
         "--replication-network-listen", "/ip4/127.0.0.1/tcp/0"]
     launcher_args = [launcher, "--deployment-mode", "hosted_public_join", "--chain-disable",
-        "--chain-world-id", world["world_id"], "--chain-status-bind", "127.0.0.1:" + str(chain_port),
-        "--chain-execution-world-dir", str(world_root / "world"), "--chain-link-policy", "enforcing",
         "--viewer-static-dir", str(static_dir(bundle, root)), "--no-auto-play", "--no-open-browser"]
     launcher_args += launcher_transport_args(identity_http_port, runtime_tcp_port, runtime_websocket_port)
     smoke.stage = "fixture_identity_database_bootstrap"

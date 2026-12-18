@@ -1,31 +1,32 @@
 //! Shared test-only cryptographic fixtures over an actual restored World.
 //! Fixture signatures assume trusted test authorities; they do not qualify a
 //! production provider, deploy endpoints or prove physical fault independence.
-#![allow(
-    dead_code,
-    reason = "Shared test fixtures are included by several binaries with different helper needs"
-)]
-use ed25519_dalek::{Signer, SigningKey};
 use crate::{World, blake3_hex};
+use ed25519_dalek::{Signer, SigningKey};
 use oasis7_formal_protocol::controlled_authority::{
     fencing::EndpointInstanceBindingV1,
     formal::*,
     replicated_protocol::{ArtifactRole, EndpointRole},
 };
 use std::collections::BTreeMap;
-pub(crate) fn h(n: u8) -> String {
+
+pub fn h(n: u8) -> String {
     hex::encode([n; 32])
 }
-pub(crate) fn key(n: u8) -> SigningKey {
+
+pub fn key(n: u8) -> SigningKey {
     SigningKey::from_bytes(&[n; 32])
 }
-pub(crate) fn public(n: u8) -> String {
+
+pub fn public(n: u8) -> String {
     hex::encode(key(n).verifying_key().to_bytes())
 }
-pub(crate) fn sign(bytes: Vec<u8>, n: u8) -> String {
+
+pub fn sign(bytes: Vec<u8>, n: u8) -> String {
     hex::encode(key(n).sign(&bytes).to_bytes())
 }
-pub(crate) fn roots() -> BTreeMap<ArtifactRole, String> {
+
+pub fn roots() -> BTreeMap<ArtifactRole, String> {
     [
         ArtifactRole::Input,
         ArtifactRole::Result,
@@ -42,6 +43,7 @@ pub(crate) fn roots() -> BTreeMap<ArtifactRole, String> {
     .map(|(i, role)| (role, h(40 + i as u8)))
     .collect()
 }
+
 fn endpoint(role: EndpointRole, n: u8, world: &FormalWorldIdentityV1) -> EndpointSignerBindingV1 {
     EndpointSignerBindingV1 {
         instance: EndpointInstanceBindingV1 {
@@ -60,8 +62,9 @@ fn endpoint(role: EndpointRole, n: u8, world: &FormalWorldIdentityV1) -> Endpoin
         fault_domain_id: format!("domain-{n}"),
     }
 }
+
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn qualified_proof(
+pub fn qualified_proof(
     record: CanonicalRecordV1,
     frozen: Option<FormalFrozenCertificateV1>,
     authority: &VerifiedAuthorityV1,
@@ -115,7 +118,20 @@ pub(crate) fn qualified_proof(
         decision,
     }
 }
-pub(crate) fn actual_world_initial_fixture() -> (
+
+fn runtime_native_projection_root(_world: &World) -> String {
+    blake3_hex(b"runtime-native-fixture-projection-v1")
+}
+
+pub fn default_bound_fixture_world() -> World {
+    let mut original = World::new_production_hardened();
+    original
+        .bind_cognition_runtime("formal-fixture-world", "main", 0, None, "pending", 0)
+        .unwrap();
+    original
+}
+
+pub fn actual_world_initial_fixture() -> (
     World,
     InitialActivationTrustV1,
     VerifiedFormalReadAnchorV1,
@@ -123,7 +139,8 @@ pub(crate) fn actual_world_initial_fixture() -> (
 ) {
     actual_world_initial_fixture_with_execution_policy(h(50))
 }
-pub(crate) fn actual_world_initial_fixture_with_execution_policy(
+
+pub fn actual_world_initial_fixture_with_execution_policy(
     execution_policy_digest: String,
 ) -> (
     World,
@@ -131,10 +148,24 @@ pub(crate) fn actual_world_initial_fixture_with_execution_policy(
     VerifiedFormalReadAnchorV1,
     FormalQualifiedCommitProofV1,
 ) {
-    let mut original = World::new_production_hardened();
-    original
-        .bind_cognition_runtime("formal-fixture-world", "main", 0, None, "pending", 0)
-        .unwrap();
+    actual_world_initial_fixture_from_world_with_projection_root(
+        default_bound_fixture_world(),
+        execution_policy_digest,
+        runtime_native_projection_root,
+    )
+}
+
+/// Qualify the supplied actual test World, including its current manifest and audiences.
+pub fn actual_world_initial_fixture_from_world_with_projection_root(
+    original: World,
+    execution_policy_digest: String,
+    projection_root_for_world: impl FnOnce(&World) -> String,
+) -> (
+    World,
+    InitialActivationTrustV1,
+    VerifiedFormalReadAnchorV1,
+    FormalQualifiedCommitProofV1,
+) {
     let genesis = h(8);
     let snapshot = original.snapshot_with_chain_resource_context(
         crate::ChainResourceDerivationContext {
@@ -219,7 +250,7 @@ pub(crate) fn actual_world_initial_fixture_with_execution_policy(
     let authority = verify_initial_activation(&certificate, &trust).unwrap();
     let input = blake3_hex(&initial_activation_input_bytes(&certificate).unwrap());
     roots.insert(ArtifactRole::Input, input.clone());
-    let projection_root = blake3_hex(b"runtime-native-fixture-projection-v1");
+    let projection_root = projection_root_for_world(&world);
     let record = CanonicalRecordV1 {
         schema_version: 1,
         durable_set_transition_digest: None,
@@ -249,11 +280,30 @@ pub(crate) fn actual_world_initial_fixture_with_execution_policy(
     let anchor = VerifiedFormalReadAnchorV1::from_initial(&certificate, &trust, &proof).unwrap();
     (world, trust, anchor, proof)
 }
+
 /// Actual restored World cuts with test-authority light envelopes. This helper
 /// does not exercise the production executor or certify endpoint key custody.
-pub(crate) fn actual_world_successor_fixture(
+pub fn actual_world_successor_fixture(
+    parent: &VerifiedFormalReadAnchorV1,
+    world: World,
+) -> (
+    World,
+    VerifiedFormalReadAnchorV1,
+    FormalQualifiedCommitProofV1,
+) {
+    actual_world_successor_fixture_with_projection_root(
+        parent,
+        world,
+        None,
+        runtime_native_projection_root,
+    )
+}
+
+pub fn actual_world_successor_fixture_with_projection_root(
     parent: &VerifiedFormalReadAnchorV1,
     mut world: World,
+    handoff: Option<ProfileHandoffV1>,
+    projection_root_for_world: impl FnOnce(&World) -> String,
 ) -> (
     World,
     VerifiedFormalReadAnchorV1,
@@ -291,7 +341,7 @@ pub(crate) fn actual_world_successor_fixture(
         execution_policy_digest: parent.head().record().execution_policy_digest.clone(),
         pre_state_root: parent.head().record().after_state_root.clone(),
         frozen_material_digest: h(64),
-        handoff: None,
+        handoff: handoff.clone(),
     };
     let receipt = |role, binding: &EndpointSignerBindingV1, n| {
         let receipt = FormalFrozenReceiptBodyV1 {
@@ -320,6 +370,7 @@ pub(crate) fn actual_world_successor_fixture(
     record.request_digest = body.request_digest.clone();
     record.payload_digest = body.payload_digest.clone();
     record.frozen_reservation_id = Some(body.reservation_id().unwrap());
+    record.handoff = handoff;
     record.runtime_manifest_digest = body.runtime_manifest_digest.clone();
     record.before_state_root = body.pre_state_root;
     record.after_state_root = blake3_hex(&serde_cbor::to_vec(&world.snapshot()).unwrap());
@@ -342,8 +393,7 @@ pub(crate) fn actual_world_successor_fixture(
         ArtifactRole::ExecutionManifest,
         record.runtime_manifest_digest.clone(),
     );
-    record.projection_root =
-        blake3_hex(b"runtime-native-fixture-projection-v1");
+    record.projection_root = projection_root_for_world(&world);
     let proof = qualified_proof(
         record,
         Some(frozen),

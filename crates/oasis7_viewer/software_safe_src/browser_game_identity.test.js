@@ -56,3 +56,18 @@ describe("browser executor identity", () => {
     await expect(factory.getOrCreate({ ...scope, accountId: "" })).rejects.toMatchObject({ code: "identity_scope_invalid" });
   });
 });
+it("reopens only the requested existing account and never generates a replacement", async () => {
+  const database = storage(), owners = createBrowserOwnerIdentity({ storage: database, cryptoImpl: webcrypto });
+  await expect(owners.getExisting(scope)).rejects.toMatchObject({ code: "identity_missing" });
+  expect(database.records.size).toBe(0);
+  const owner = await owners.getOrCreate(scope);
+  expect((await owners.getExisting(scope)).publicKeyHex).toBe(owner.publicKeyHex);
+  for (const field of ["accountId", "worldId", "genesisDigest"]) {
+    await expect(owners.getExisting({ ...scope, [field]: "changed" })).rejects.toMatchObject({ code: "identity_missing" });
+  }
+  const key = [...database.records.keys()][0];
+  database.records.get(key).publicKeyHex = "00".repeat(32);
+  await expect(owners.getExisting(scope)).rejects.toMatchObject({ code: "executor_identity_corrupt" });
+  expect(database.records.size).toBe(1);
+  expect(database.records.get(key).publicKeyHex).toBe("00".repeat(32));
+});

@@ -131,12 +131,17 @@ fn seed(store: &IncrementalPageStore, memory: &MemoryBudget, source: &WorldState
 
 #[test]
 fn logistics_original_records_qualify_and_point_read_after_cold_reopen() {
+    exercise_logistics_original_records_cold_reopen(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn logistics_original_records_qualify_and_point_read_after_cold_reopen_zstd() {
+    exercise_logistics_original_records_cold_reopen(&[PageCompression::Zstd]);
+}
+
+fn exercise_logistics_original_records_cold_reopen(compressions: &[PageCompression]) {
     use LogisticsColumnV1 as C;
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
     for &compression in compressions {
         let directory = Directory::new();
         let path = directory.0.join("pages");
@@ -353,14 +358,19 @@ fn qualify(
 
 #[test]
 fn logistics_point_create_delete_receiver_and_typed_transfer_continue_from_roots_only() {
+    exercise_logistics_point_create_delete_and_typed_transfer(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn logistics_point_create_delete_receiver_and_typed_transfer_continue_from_roots_only_zstd() {
+    exercise_logistics_point_create_delete_and_typed_transfer(&[PageCompression::Zstd]);
+}
+
+fn exercise_logistics_point_create_delete_and_typed_transfer(compressions: &[PageCompression]) {
     use LogisticsColumnV1 as C;
     use LogisticsRecordKindV1 as K;
     use LogisticsValueRefV1 as V;
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
     for &compression in compressions {
         let source_dir = Directory::new();
         let target_dir = Directory::new();
@@ -783,7 +793,17 @@ fn logistics_malformed_raw_and_changed_closures_are_rejected() {
 mod scaling;
 #[test]
 fn logistics_fixed_scalar_receiver_cost_excludes_unchanged_text_and_vectors() {
-    scaling::fixed_scalar_receiver_cost_excludes_unchanged_text_and_vectors();
+    scaling::fixed_scalar_receiver_cost_excludes_unchanged_text_and_vectors(&[
+        PageCompression::Raw,
+    ]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn logistics_fixed_scalar_receiver_cost_excludes_unchanged_text_and_vectors_zstd() {
+    scaling::fixed_scalar_receiver_cost_excludes_unchanged_text_and_vectors(&[
+        PageCompression::Zstd,
+    ]);
 }
 
 #[path = "../support/incremental_logistics_missing.rs"]
@@ -796,10 +816,20 @@ fn logistics_generic_complete_top_roots_do_not_prove_missing_typed_child() {
 mod put_boundaries;
 #[test]
 fn logistics_final_real_root_put_cancel_or_failure_never_seals_prefix() {
-    put_boundaries::final_real_root_put_cancel_or_failure_never_seals_the_successful_prefix();
+    put_boundaries::final_real_root_put_cancel_or_failure_never_seals_the_successful_prefix(&[
+        PageCompression::Raw,
+    ]);
 }
 
-#[path = "../support/incremental_logistics_flush.rs"]
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn logistics_final_real_root_put_cancel_or_failure_never_seals_prefix_zstd() {
+    put_boundaries::final_real_root_put_cancel_or_failure_never_seals_the_successful_prefix(&[
+        PageCompression::Zstd,
+    ]);
+}
+
+#[path = "../support/incremental_noop_flush.rs"]
 mod flush;
 #[path = "../support/incremental_logistics_oracle.rs"]
 mod oracle;
