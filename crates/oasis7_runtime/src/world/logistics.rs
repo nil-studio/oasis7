@@ -494,6 +494,16 @@ impl World {
                 notes: vec!["from_ledger and to_ledger cannot be the same".to_string()],
             });
         }
+        if crate::WorldState::is_reserved_capability_backpressure_ledger(from_ledger)
+            || crate::WorldState::is_reserved_capability_backpressure_ledger(to_ledger)
+        {
+            return Err(RejectReason::RuleDenied {
+                notes: vec![
+                    "internal capability or output-buffer ledger cannot be targeted by TransferMaterial"
+                        .to_string(),
+                ],
+            });
+        }
         if kind.trim().is_empty() {
             return Err(RejectReason::RuleDenied {
                 notes: vec!["material kind cannot be empty".to_string()],

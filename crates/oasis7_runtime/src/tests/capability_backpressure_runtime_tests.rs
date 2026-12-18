@@ -641,6 +641,44 @@ fn output_container_backpressure_zero_sink_rejection_shrunk_buffer_dual_clearanc
     assert_eq!(view_held.buffer_held.len(), 1);
     assert_eq!(world.ledger_material_balance(&smelter_site, "slag"), 3);
 
+    // Ordinary TransferMaterial / transfer quotes must never withdraw from internal output-buffer ledgers.
+    let buffer_ledger = crate::WorldState::factory_output_buffer_ledger(SMELTER_ID);
+    assert!(
+        world
+            .logistics_transfer_quote(
+                INTRUDER,
+                &buffer_ledger,
+                &MaterialLedgerId::agent(INTRUDER),
+                "iron_ingot",
+                1,
+                0,
+                None,
+            )
+            .is_err()
+    );
+    for distance_km in [0, 100] {
+        world.submit_action(Action::TransferMaterial {
+            requester_agent_id: INTRUDER.into(),
+            from_ledger: buffer_ledger.clone(),
+            to_ledger: MaterialLedgerId::agent(INTRUDER),
+            kind: "iron_ingot".into(),
+            amount: 1,
+            distance_km,
+            priority: None,
+            route_id: None,
+            route_ids: Vec::new(),
+            auto_reroute: false,
+        });
+    }
+    world
+        .step()
+        .expect("reject unauthorized withdrawals from output-buffer ledger");
+    assert_eq!(
+        world.ledger_material_balance(&buffer_ledger, "iron_ingot"),
+        3
+    );
+    assert_eq!(world.ledger_material_balance(&buffer_ledger, "slag"), 1);
+
     // Capture mid-run snapshot before dual clearance + factory build + replay test!
     let mid_snapshot = world.snapshot();
     let mid_journal_len = world.journal().events.len();
@@ -675,6 +713,11 @@ fn output_container_backpressure_zero_sink_rejection_shrunk_buffer_dual_clearanc
     assert_eq!(
         world.ledger_material_balance(&smelter_site, "iron_ingot"),
         3
+    );
+    // ClearByproductToSink debits owner Electricity into treasury (0 net world Electricity loss).
+    assert_eq!(
+        total_resource_across_world(&world, ResourceKind::Electricity),
+        total_elec_before
     );
 
     // Produce 6 more slag cleanly by expanding slag cap to 12 and running a 6-batch smelt, keeping tail journal 100% event-driven!
@@ -753,14 +796,16 @@ fn output_container_backpressure_zero_sink_rejection_shrunk_buffer_dual_clearanc
         world.ledger_material_balance(&builder_ledger, "structural_frame"),
         0
     );
-    // Total slag (initial 4 + 6 newly smelted = 10: 2 in waste-sink + 8 in subgrade-sink) and total Electricity remain 100% conserved!
+    // Total slag (initial 4 + 6 newly smelted = 10: 2 in waste-sink + 8 in subgrade-sink) is 100% conserved,
+    // and world Electricity decreased strictly by the 6-batch smelt sink (48) + StartOnlySink build (5) = 53!
+    const SIX_BATCH_SMELT_PLUS_BUILD_SINK: i64 = 48 + 5;
     assert_eq!(
         total_material_across_world(&world, "slag"),
         total_slag_before + 6
     );
     assert_eq!(
         total_resource_across_world(&world, ResourceKind::Electricity),
-        total_elec_before
+        total_elec_before - SIX_BATCH_SMELT_PLUS_BUILD_SINK
     );
 
     // 5. Snapshot restore + tail journal replay produces bit-for-bit identical WorldState, and duplicate request_id retry is idempotent with zero ActionRejected events!
@@ -800,7 +845,7 @@ fn output_container_backpressure_zero_sink_rejection_shrunk_buffer_dual_clearanc
     );
     assert_eq!(
         total_resource_across_world(&replayed, ResourceKind::Electricity),
-        total_elec_before
+        total_elec_before - SIX_BATCH_SMELT_PLUS_BUILD_SINK
     );
 }
 

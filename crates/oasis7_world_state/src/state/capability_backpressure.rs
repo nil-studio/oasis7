@@ -576,6 +576,19 @@ impl WorldState {
         MaterialLedgerId::site(format!("output-buffer:{factory_id}"))
     }
 
+    /// Whether `ledger` is a reserved internal M4 capability/backpressure system ledger
+    /// (`output-buffer:<factory_id>`, `__m4_commissioned_capability_sink__`,
+    /// `waste-sink:<site_id>`, or `subgrade-sink:<site_id>`).
+    pub fn is_reserved_capability_backpressure_ledger(ledger: &MaterialLedgerId) -> bool {
+        let MaterialLedgerId::Site(site_id) = ledger else {
+            return false;
+        };
+        site_id == oasis7_agent_api::world_action::COMMISSIONED_CAPABILITY_SINK_SITE_ID
+            || site_id.starts_with("output-buffer:")
+            || site_id.starts_with(oasis7_agent_api::world_action::WASTE_SINK_SITE_PREFIX)
+            || site_id.starts_with(oasis7_agent_api::world_action::SUBGRADE_SINK_SITE_PREFIX)
+    }
+
     /// Check whether `factory_id` has an explicit [`OutputContainerSpec`] configured.
     pub fn has_factory_output_container_spec(&self, factory_id: &str) -> bool {
         if !self

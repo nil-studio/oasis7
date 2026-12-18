@@ -444,6 +444,13 @@ pub(super) fn decide<'a, 's, R: TransferRead<'s>>(
     if input.from == input.to {
         return Ok(Err(Rule("from_ledger and to_ledger cannot be the same")));
     }
+    if WorldState::is_reserved_capability_backpressure_ledger(input.from)
+        || WorldState::is_reserved_capability_backpressure_ledger(input.to)
+    {
+        return Ok(Err(Rule(
+            "internal capability or output-buffer ledger cannot be targeted by TransferMaterial",
+        )));
+    }
     read.charge(1, input.kind.len() as u64)?;
     if input.kind.trim().is_empty() {
         return Ok(Err(Rule("material kind cannot be empty")));
