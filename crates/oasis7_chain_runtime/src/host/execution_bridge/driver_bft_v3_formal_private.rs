@@ -552,12 +552,15 @@ mod tests {
     fn paid_private_entry_retains_catalog_after_raw_wire_drop_and_recovers() {
         use oasis7_bft_protocol::{
             v2::BftScopeV2,
-            v3::{BftBlockHeaderV3, BftProposalHeaderV3, actions_cbor_digest_v3},
+            v3::{
+                BftBlockHeaderV3, BftHeaderCommitCertificateV3, BftProposalHeaderV3,
+                BftVotePhaseV3, BftVoteV3, BftVoteValueV3, actions_cbor_digest_v3,
+            },
         };
         use oasis7_consensus::{
             node_consensus_action::{NodeConsensusAction, compute_consensus_action_root},
             private_actions_budget_v3::DecodeError,
-            tendermint_v3::{BftHeaderValueV3, FormalBftExecutionCommitmentV1},
+            tendermint_v3::FormalBftExecutionCommitmentV1,
         };
         use oasis7_runtime::Action as RuntimeAction;
         use oasis7_simulator::{Action as SimulatorAction, ActionSubmitter};
@@ -655,24 +658,39 @@ mod tests {
         let block_id = header.block_id().unwrap();
         let signing_key = ed25519_dalek::SigningKey::from_bytes(&[11u8; 32]);
         let proposal = BftProposalHeaderV3::sign(
-            scope,
+            scope.clone(),
             commitment.height,
             0,
             commitment.active_validator_set_hash.clone(),
+            commitment.schedule_policy_hash.clone(),
             "val-1".into(),
-            block_id,
+            block_id.clone(),
             None,
             &signing_key,
         )
         .unwrap();
-        let certificate = FormalBftCertifiedHeaderV3 {
-            header: BftHeaderValueV3 {
-                header,
-                execution_commitment: commitment,
+        let precommit = BftVoteV3::sign(
+            scope,
+            commitment.height,
+            0,
+            BftVotePhaseV3::Precommit,
+            commitment.active_validator_set_hash.clone(),
+            commitment.schedule_policy_hash.clone(),
+            BftVoteValueV3::Block(block_id),
+            "val-1".into(),
+            &signing_key,
+        )
+        .unwrap();
+        let certificate = FormalBftCertifiedHeaderV3::new(
+            BftHeaderCommitCertificateV3 {
+                proposal,
+                valid_round_evidence: None,
+                precommits: vec![precommit],
             },
-            proposal,
-            commit_votes: Vec::new(),
-        };
+            header,
+            commitment,
+        )
+        .unwrap();
         let entry = PrivateHeaderEntryV3 {
             certificate,
             actions_cbor: actions_cbor.clone(),
