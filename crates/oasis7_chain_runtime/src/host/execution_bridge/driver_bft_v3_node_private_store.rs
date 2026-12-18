@@ -28,7 +28,7 @@ use source_activation::SourceActivationBindingV1;
 pub(super) enum PaidStoreError {
     Record(String),
     Actions(oasis7_consensus::private_actions_budget_v3::DecodeError),
-    Catalog(crate::host::execution_bridge::driver_replicated_input::borrowed_catalog::Error),
+    Catalog(crate::execution_bridge::driver_replicated_input::borrowed_catalog::Error),
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -184,12 +184,12 @@ impl Data {
         cancel: &mut dyn FnMut() -> bool,
         maximum: usize,
     ) -> Result<
-        crate::host::execution_bridge::driver_replicated_input::borrowed_catalog::OwnedBatch,
+        crate::execution_bridge::driver_replicated_input::borrowed_catalog::OwnedBatch,
         PaidStoreError,
     > {
         let paid = self.decode_paid_actions(&raw_actions, memory, decode_work, cancel)?;
         drop(raw_actions);
-        crate::host::execution_bridge::driver_replicated_input::borrowed_catalog::retain_paid_actions(
+        crate::execution_bridge::driver_replicated_input::borrowed_catalog::retain_paid_actions(
             paid.into_reserved(),
             memory,
             catalog_work,
