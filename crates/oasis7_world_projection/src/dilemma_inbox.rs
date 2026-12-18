@@ -155,6 +155,21 @@ fn authoritative_balances_for_agent(state: &WorldState, agent_id: &str) -> BTree
     balances
 }
 
+fn ledger_owned_by_agent(state: &WorldState, ledger: &MaterialLedgerId, agent_id: &str) -> bool {
+    match ledger {
+        MaterialLedgerId::Agent(owner) => owner == agent_id,
+        MaterialLedgerId::Factory(fid) => state
+            .factories
+            .get(fid)
+            .is_some_and(|factory| factory.builder_agent_id == agent_id),
+        MaterialLedgerId::Site(sid) => state
+            .factory_site_authorities
+            .get(sid)
+            .is_some_and(|auth| auth.owner_agent_id == agent_id),
+        MaterialLedgerId::World => false,
+    }
+}
+
 fn ledger_matches_object(ledger: &MaterialLedgerId, object_id: &str) -> bool {
     match ledger {
         MaterialLedgerId::Factory(fid) => fid == object_id,
@@ -387,13 +402,19 @@ fn build_scoped_settled_progress_summary(
                 DomainEvent::MaterialTransitCompleted {
                     requester_agent_id,
                     job_id,
+                    from_ledger,
+                    to_ledger,
                     kind,
                     received_amount,
                     ..
                 } if requester_agent_id == agent_id && *received_amount > 0 => {
                     receipt_set.insert(format!("transit_receipt:{job_id}"));
-                    let entry = totals.entry(kind.clone()).or_insert(0);
-                    *entry = entry.saturating_add(*received_amount);
+                    if !ledger_owned_by_agent(input.state, from_ledger, agent_id)
+                        && ledger_owned_by_agent(input.state, to_ledger, agent_id)
+                    {
+                        let entry = totals.entry(kind.clone()).or_insert(0);
+                        *entry = entry.saturating_add(*received_amount);
+                    }
                 }
                 _ => {}
             }
@@ -788,9 +809,10 @@ pub fn build_dilemma_inbox_view(input: &DilemmaInboxProjectionInputV1<'_>) -> Di
             if !bound_to_intent || has_funded_active_grant_for_object {
                 continue;
             }
+            let revoked = auth.grant.revoked;
             let expired = input.state.time > auth.grant.valid_until_tick;
             let exhausted = auth.remaining_units == 0;
-            if !auth.grant.revoked && (expired || exhausted) {
+            if revoked || expired || exhausted {
                 let already_covered = candidates.iter().any(|c| {
                     c.escalation_cause.priority_class == DilemmaPriorityClassV1::GrantOrControlRisk
                         && c.escalation_cause.target_object_id.as_deref()
@@ -799,7 +821,9 @@ pub fn build_dilemma_inbox_view(input: &DilemmaInboxProjectionInputV1<'_>) -> Di
                 if already_covered {
                     continue;
                 }
-                let trigger_kind = if expired {
+                let trigger_kind = if revoked {
+                    "delegation_grant_revoked"
+                } else if expired {
                     "delegation_grant_expired"
                 } else {
                     "delegation_grant_budget_exhausted"

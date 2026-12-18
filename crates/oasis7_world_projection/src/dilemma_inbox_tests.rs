@@ -6,6 +6,7 @@ use oasis7_agent_api::standing_policy::{
 };
 use oasis7_agent_api::world_action::GeoPos;
 use oasis7_agent_api::world_quote::AgentDelegationGrantV1;
+use oasis7_world_state::agent_cell::{AGENT_INTENT_V2_SCHEMA_VERSION, AgentIntentV2};
 use oasis7_world_state::gameplay_state::StarterOcClaimState;
 use oasis7_world_state::{AgentCell, AgentState};
 
@@ -71,6 +72,81 @@ fn sample_policy(
     }
 }
 
+fn sample_auth(
+    grant_id: &str,
+    object_id: &str,
+    limit_units: u64,
+    spent_units: u64,
+    revoked: bool,
+) -> AgentDelegationAuthorizationV1 {
+    AgentDelegationAuthorizationV1 {
+        grant: AgentDelegationGrantV1 {
+            grant_id: grant_id.into(),
+            source_id: "starter_claim:agent-1:0".into(),
+            issuer_id: "player-a".into(),
+            owner_id: "player-a".into(),
+            organization_id: None,
+            agent_id: "agent-1".into(),
+            object_id: object_id.into(),
+            action_kinds: vec!["ScheduleRecipe".into()],
+            revision: 1,
+            period_id: "p1".into(),
+            valid_from_tick: 0,
+            valid_until_tick: 10_000,
+            limit_units,
+            resource_kind: "electricity".into(),
+            revoked,
+        },
+        cost_units: 0,
+        spent_units,
+        remaining_units: limit_units.saturating_sub(spent_units),
+    }
+}
+
+fn base_input<'a>(state: &'a WorldState) -> DilemmaInboxProjectionInputV1<'a> {
+    DilemmaInboxProjectionInputV1 {
+        state,
+        retained_domain_events: &[],
+        journal_evicted_count: 0,
+        earliest_retained_event_seq_override: Some(1),
+        latest_known_event_seq_override: Some(20),
+        authoritative_live_owner_id: None,
+        caller_owner_id: Some("player-a"),
+        controlled_agent_id: Some("agent-1"),
+        last_acknowledged_seq: Some(0),
+        standing_policies: &[],
+        delegation_authorizations: &[],
+        committed_receipts: &[],
+        receipt_refs: &[],
+    }
+}
+
+fn recipe_completed_event(
+    job_id: u64,
+    factory_id: &str,
+    recipe_id: &str,
+    kind: &str,
+    amount: i64,
+) -> DomainEvent {
+    DomainEvent::RecipeCompleted {
+        committed_recipe_origin: None,
+        job_id,
+        requester_agent_id: "agent-1".into(),
+        factory_id: factory_id.into(),
+        recipe_id: recipe_id.into(),
+        accepted_batches: 1,
+        produce: vec![MaterialStack {
+            kind: kind.into(),
+            amount,
+        }],
+        byproducts: vec![],
+        output_ledger: MaterialLedgerId::agent("agent-1"),
+        bottleneck_tags: vec![],
+        logistics_route_ids: vec![],
+        logistics_path_ids: vec![],
+    }
+}
+
 #[test]
 fn prior_outcome_unknown_exposes_sole_reconcile_option_and_ranks_first() {
     let state = sample_state_with_owner("agent-1", "player-a");
@@ -123,19 +199,8 @@ fn prior_outcome_unknown_exposes_sole_reconcile_option_and_ranks_first() {
     let policies = vec![floor_policy, grant_policy, unknown_policy];
 
     let view = build_dilemma_inbox_view(&DilemmaInboxProjectionInputV1 {
-        state: &state,
-        retained_domain_events: &[],
-        journal_evicted_count: 0,
-        earliest_retained_event_seq_override: Some(1),
-        latest_known_event_seq_override: Some(20),
-        authoritative_live_owner_id: None,
-        caller_owner_id: Some("player-a"),
-        controlled_agent_id: Some("agent-1"),
-        last_acknowledged_seq: Some(0),
         standing_policies: &policies,
-        delegation_authorizations: &[],
-        committed_receipts: &[],
-        receipt_refs: &[],
+        ..base_input(&state)
     });
     assert_eq!(
         view.window_completeness,
@@ -178,61 +243,20 @@ fn truncated_or_snapshot_only_journal_marks_gap_without_synthesizing_outputs_and
     );
     let retained = vec![(
         50,
-        DomainEvent::RecipeCompleted {
-            committed_recipe_origin: None,
-            job_id: 7,
-            requester_agent_id: "agent-1".into(),
-            factory_id: "factory-1".into(),
-            recipe_id: "recipe.smelter.iron_ingot".into(),
-            accepted_batches: 2,
-            produce: vec![MaterialStack {
-                kind: "iron_ingot".into(),
-                amount: 4,
-            }],
-            byproducts: vec![],
-            output_ledger: MaterialLedgerId::agent("agent-1"),
-            bottleneck_tags: vec![],
-            logistics_route_ids: vec![],
-            logistics_path_ids: vec![],
-        },
+        recipe_completed_event(7, "factory-1", "recipe.smelter.iron_ingot", "iron_ingot", 4),
     )];
-    let auth = AgentDelegationAuthorizationV1 {
-        grant: AgentDelegationGrantV1 {
-            grant_id: "grant-1".into(),
-            source_id: "starter_claim:agent-1:0".into(),
-            issuer_id: "player-a".into(),
-            owner_id: "player-a".into(),
-            organization_id: None,
-            agent_id: "agent-1".into(),
-            object_id: "factory-1".into(),
-            action_kinds: vec!["ScheduleRecipe".into()],
-            revision: 1,
-            period_id: "p1".into(),
-            valid_from_tick: 0,
-            valid_until_tick: 10_000,
-            limit_units: 100,
-            resource_kind: "electricity".into(),
-            revoked: false,
-        },
-        cost_units: 0,
-        spent_units: 24,
-        remaining_units: 76,
-    };
+    let auth = sample_auth("grant-1", "factory-1", 100, 24, false);
 
     let gap_view = build_dilemma_inbox_view(&DilemmaInboxProjectionInputV1 {
-        state: &state,
         retained_domain_events: &retained,
         journal_evicted_count: 18,
         earliest_retained_event_seq_override: None,
         latest_known_event_seq_override: Some(55),
-        authoritative_live_owner_id: None,
-        caller_owner_id: Some("player-a"),
-        controlled_agent_id: Some("agent-1"),
         last_acknowledged_seq: Some(10),
         standing_policies: std::slice::from_ref(&policy),
         delegation_authorizations: std::slice::from_ref(&auth),
-        committed_receipts: &[],
         receipt_refs: &["rcpt-7".to_string()],
+        ..base_input(&state)
     });
     assert_eq!(
         gap_view.window_completeness,
@@ -252,66 +276,42 @@ fn truncated_or_snapshot_only_journal_marks_gap_without_synthesizing_outputs_and
         0
     );
 
-    // Snapshot restore with empty journal and policy last_event_seq > ack also reports gap.
     let snapshot_only_view = build_dilemma_inbox_view(&DilemmaInboxProjectionInputV1 {
-        state: &state,
-        retained_domain_events: &[],
-        journal_evicted_count: 0,
         earliest_retained_event_seq_override: None,
         latest_known_event_seq_override: None,
-        authoritative_live_owner_id: None,
-        caller_owner_id: Some("player-a"),
-        controlled_agent_id: Some("agent-1"),
-        last_acknowledged_seq: Some(0),
         standing_policies: std::slice::from_ref(&policy),
         delegation_authorizations: std::slice::from_ref(&auth),
-        committed_receipts: &[],
-        receipt_refs: &[],
+        ..base_input(&state)
     });
     assert_eq!(
         snapshot_only_view.window_completeness,
         DilemmaWindowCompletenessV1::SnapshotFallbackWithGap
     );
 
-    // Revoked live participant authority (`Some(None)`) or non-owner receives zero cards.
     let revoked_live_owner_view = build_dilemma_inbox_view(&DilemmaInboxProjectionInputV1 {
-        state: &state,
         retained_domain_events: &retained,
-        journal_evicted_count: 0,
-        earliest_retained_event_seq_override: Some(1),
         latest_known_event_seq_override: Some(55),
         authoritative_live_owner_id: Some(None),
-        caller_owner_id: Some("player-a"),
-        controlled_agent_id: Some("agent-1"),
-        last_acknowledged_seq: Some(0),
         standing_policies: std::slice::from_ref(&policy),
         delegation_authorizations: std::slice::from_ref(&auth),
-        committed_receipts: &[],
-        receipt_refs: &[],
+        ..base_input(&state)
     });
     assert!(revoked_live_owner_view.cards.is_empty());
 
     let other_owner_view = build_dilemma_inbox_view(&DilemmaInboxProjectionInputV1 {
-        state: &state,
         retained_domain_events: &retained,
-        journal_evicted_count: 0,
-        earliest_retained_event_seq_override: Some(1),
         latest_known_event_seq_override: Some(55),
-        authoritative_live_owner_id: None,
         caller_owner_id: Some("player-b"),
-        controlled_agent_id: Some("agent-1"),
-        last_acknowledged_seq: Some(0),
         standing_policies: std::slice::from_ref(&policy),
         delegation_authorizations: std::slice::from_ref(&auth),
-        committed_receipts: &[],
-        receipt_refs: &[],
+        ..base_input(&state)
     });
     assert!(other_owner_view.cards.is_empty());
     assert_eq!(other_owner_view.total_pending_dilemmas, 0);
 }
 
 #[test]
-fn card_summary_scopes_outputs_and_grant_spend_to_matching_policy_within_ack_window() {
+fn card_summary_scopes_outputs_and_grant_spend_without_double_counting_internal_transits() {
     let state = sample_state_with_owner("agent-1", "player-a");
     let policy_a = sample_policy(
         "player-a",
@@ -341,8 +341,6 @@ fn card_summary_scopes_outputs_and_grant_spend_to_matching_policy_within_ack_win
     );
     policy_b.target_scope.object_id = "factory-2".into();
 
-    // Pre-ack receipt (seq 5, cost 80) + post-ack policy-a receipt (seq 15, job 101, cost 12)
-    // + post-ack policy-b receipt (seq 18, job 202, cost 19).
     let receipts = vec![
         DilemmaCommittedReceiptV1 {
             receipt_id: "rcpt-pre-ack".into(),
@@ -369,6 +367,18 @@ fn card_summary_scopes_outputs_and_grant_spend_to_matching_policy_within_ack_win
             owner_control_refs: vec![],
         },
         DilemmaCommittedReceiptV1 {
+            receipt_id: "rcpt-transit-a".into(),
+            applied: true,
+            policy_id: Some("policy-a".into()),
+            intent_id: None,
+            grant_id: Some("grant-1".into()),
+            target_object_id: Some("factory-1".into()),
+            action_id: 103,
+            cost_units: 0,
+            domain_event_refs: vec![21],
+            owner_control_refs: vec![],
+        },
+        DilemmaCommittedReceiptV1 {
             receipt_id: "rcpt-post-b".into(),
             applied: true,
             policy_id: Some("policy-b".into()),
@@ -384,83 +394,55 @@ fn card_summary_scopes_outputs_and_grant_spend_to_matching_policy_within_ack_win
     let retained = vec![
         (
             20,
-            DomainEvent::RecipeCompleted {
-                committed_recipe_origin: None,
-                job_id: 101,
-                requester_agent_id: "agent-1".into(),
-                factory_id: "factory-1".into(),
-                recipe_id: "recipe.smelter.iron_ingot".into(),
-                accepted_batches: 1,
-                produce: vec![MaterialStack {
-                    kind: "iron_ingot".into(),
-                    amount: 4,
-                }],
-                byproducts: vec![],
-                output_ledger: MaterialLedgerId::agent("agent-1"),
-                bottleneck_tags: vec![],
-                logistics_route_ids: vec![],
-                logistics_path_ids: vec![],
-            },
+            recipe_completed_event(
+                101,
+                "factory-1",
+                "recipe.smelter.iron_ingot",
+                "iron_ingot",
+                4,
+            ),
         ),
         (
             22,
-            DomainEvent::RecipeCompleted {
-                committed_recipe_origin: None,
-                job_id: 202,
+            recipe_completed_event(
+                202,
+                "factory-2",
+                "recipe.smelter.copper_wire",
+                "copper_wire",
+                9,
+            ),
+        ),
+        (
+            23,
+            DomainEvent::MaterialTransitCompleted {
+                job_id: 103,
                 requester_agent_id: "agent-1".into(),
-                factory_id: "factory-2".into(),
-                recipe_id: "recipe.smelter.copper_wire".into(),
-                accepted_batches: 1,
-                produce: vec![MaterialStack {
-                    kind: "copper_wire".into(),
-                    amount: 9,
-                }],
-                byproducts: vec![],
-                output_ledger: MaterialLedgerId::agent("agent-1"),
-                bottleneck_tags: vec![],
-                logistics_route_ids: vec![],
-                logistics_path_ids: vec![],
+                from_ledger: MaterialLedgerId::agent("agent-1"),
+                to_ledger: MaterialLedgerId::agent("agent-1"),
+                kind: "iron_ingot".into(),
+                sent_amount: 4,
+                received_amount: 4,
+                loss_amount: 0,
+                distance_km: 1,
+                priority: Default::default(),
+                route_id: None,
+                path_id: None,
+                route_ids: vec![],
+                tariff_electricity_total: 0,
+                reroute_count: 0,
             },
         ),
     ];
-    let auth = AgentDelegationAuthorizationV1 {
-        grant: AgentDelegationGrantV1 {
-            grant_id: "grant-1".into(),
-            source_id: "starter_claim:agent-1:0".into(),
-            issuer_id: "player-a".into(),
-            owner_id: "player-a".into(),
-            organization_id: None,
-            agent_id: "agent-1".into(),
-            object_id: "factory-1".into(),
-            action_kinds: vec!["ScheduleRecipe".into()],
-            revision: 1,
-            period_id: "p1".into(),
-            valid_from_tick: 0,
-            valid_until_tick: 10_000,
-            limit_units: 200,
-            resource_kind: "electricity".into(),
-            revoked: false,
-        },
-        cost_units: 0,
-        spent_units: 111, // lifetime cumulative (80 + 12 + 19) must NOT be copied verbatim
-        remaining_units: 89,
-    };
-
+    let auth = sample_auth("grant-1", "factory-1", 200, 111, false);
     let policies = vec![policy_a, policy_b];
     let view = build_dilemma_inbox_view(&DilemmaInboxProjectionInputV1 {
-        state: &state,
         retained_domain_events: &retained,
-        journal_evicted_count: 0,
-        earliest_retained_event_seq_override: Some(1),
         latest_known_event_seq_override: Some(31),
-        authoritative_live_owner_id: None,
-        caller_owner_id: Some("player-a"),
-        controlled_agent_id: Some("agent-1"),
         last_acknowledged_seq: Some(10),
         standing_policies: &policies,
         delegation_authorizations: std::slice::from_ref(&auth),
         committed_receipts: &receipts,
-        receipt_refs: &[],
+        ..base_input(&state)
     });
     assert_eq!(view.cards.len(), 2);
     let card_a = view
@@ -478,6 +460,13 @@ fn card_summary_scopes_outputs_and_grant_spend_to_matching_policy_within_ack_win
             kind: "iron_ingot".into(),
             amount: 4,
         }]
+    );
+    assert!(
+        card_a
+            .settled_progress_summary
+            .receipt_refs
+            .iter()
+            .any(|r| r == "transit_receipt:103")
     );
 
     let card_b = view
@@ -499,9 +488,7 @@ fn card_summary_scopes_outputs_and_grant_spend_to_matching_policy_within_ack_win
 }
 
 #[test]
-fn grant_risk_cards_ignore_unrelated_grants_not_bound_to_active_intent() {
-    use oasis7_world_state::agent_cell::{AGENT_INTENT_V2_SCHEMA_VERSION, AgentIntentV2};
-
+fn grant_risk_cards_surface_bound_revoked_grant_and_ignore_unrelated_grants() {
     let mut state = sample_state_with_owner("agent-1", "player-a");
     state.time = 200;
     state.agents.get_mut("agent-1").unwrap().intent = Some(AgentIntentV2 {
@@ -529,58 +516,22 @@ fn grant_risk_cards_ignore_unrelated_grants_not_bound_to_active_intent() {
         request_digest: "dig-1".into(),
     });
 
-    let unrelated_exhausted = AgentDelegationAuthorizationV1 {
-        grant: AgentDelegationGrantV1 {
-            grant_id: "grant-fac-1".into(),
-            source_id: "starter_claim:agent-1:0".into(),
-            issuer_id: "player-a".into(),
-            owner_id: "player-a".into(),
-            organization_id: None,
-            agent_id: "agent-1".into(),
-            object_id: "factory-1".into(),
-            action_kinds: vec!["ScheduleRecipe".into()],
-            revision: 1,
-            period_id: "p1".into(),
-            valid_from_tick: 0,
-            valid_until_tick: 500,
-            limit_units: 50,
-            resource_kind: "electricity".into(),
-            revoked: false,
-        },
-        cost_units: 0,
-        spent_units: 50,
-        remaining_units: 0,
-    };
-    let bound_exhausted = AgentDelegationAuthorizationV1 {
-        grant: AgentDelegationGrantV1 {
-            grant_id: "grant-fac-2".into(),
-            object_id: "factory-2".into(),
-            ..unrelated_exhausted.grant.clone()
-        },
-        cost_units: 0,
-        spent_units: 50,
-        remaining_units: 0,
-    };
-
-    let auths = vec![unrelated_exhausted, bound_exhausted];
+    let auths = vec![
+        sample_auth("grant-fac-1", "factory-1", 50, 50, false),
+        sample_auth("grant-fac-2", "factory-2", 50, 10, true),
+    ];
     let view = build_dilemma_inbox_view(&DilemmaInboxProjectionInputV1 {
-        state: &state,
-        retained_domain_events: &[],
-        journal_evicted_count: 0,
-        earliest_retained_event_seq_override: Some(1),
         latest_known_event_seq_override: Some(12),
-        authoritative_live_owner_id: None,
-        caller_owner_id: Some("player-a"),
-        controlled_agent_id: Some("agent-1"),
-        last_acknowledged_seq: Some(0),
-        standing_policies: &[],
         delegation_authorizations: &auths,
-        committed_receipts: &[],
-        receipt_refs: &[],
+        ..base_input(&state)
     });
     assert_eq!(view.cards.len(), 1);
     assert_eq!(
         view.cards[0].escalation_cause.target_object_id.as_deref(),
         Some("factory-2")
+    );
+    assert_eq!(
+        view.cards[0].escalation_cause.trigger_kind,
+        "delegation_grant_revoked"
     );
 }
