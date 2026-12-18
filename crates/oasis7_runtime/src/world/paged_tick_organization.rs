@@ -561,10 +561,11 @@ impl<'a> OrganizationRows<'a> {
                                         row: &o.row,
                                     });
                             }
-                            views.activity.push(OrganizationActivityStage::RuleReceipt {
-                                key: &row.receipt.0,
-                                row: &row.receipt.1,
-                            });
+                            if let Some((key, row)) = effect.delta.receipt() {
+                                views
+                                    .activity
+                                    .push(OrganizationActivityStage::RuleReceipt { key, row });
+                            }
                         }
                         OrganizationEffect::Registration(row) => views
                             .activity

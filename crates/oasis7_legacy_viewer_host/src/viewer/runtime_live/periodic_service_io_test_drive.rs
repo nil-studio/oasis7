@@ -135,7 +135,10 @@ impl ViewerRuntimeLiveServer {
             .outcome
             .as_ref()
             .expect("actual signed View/Changes must validate");
-        assert!(prepared.verified_view.is_some());
+        assert_eq!(
+            prepared.verified_view.version().commit.position,
+            prepared.committed_height
+        );
         assert_eq!(prepared.intent_results.len(), completion.originals.len());
         assert!(
             prepared.intent_results.iter().all(|result| matches!(
@@ -225,8 +228,6 @@ impl ViewerRuntimeLiveServer {
             assert!(
                 prepared
                     .verified_view
-                    .as_ref()
-                    .unwrap()
                     .version()
                     .commit
                     .satisfies_minimum(&current_commit)

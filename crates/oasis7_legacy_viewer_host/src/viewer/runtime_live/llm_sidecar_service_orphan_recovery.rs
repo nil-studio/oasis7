@@ -246,27 +246,9 @@ impl RuntimeLlmSidecar {
         proof
             .validate(&pending.correlation)
             .map_err(|e| e.to_string())?;
-        let crate::world_service::wire::WorldServicePayloadV1::Scheduler(signed) = &pending.payload
-        else {
-            return Err("terminal recovery requires original signed Prefix".into());
-        };
-        let crate::world_service::wire::SchedulerOperationV1::ProviderPrefix {
-            request: original,
-            ..
-        } = &signed.request.operation
-        else {
-            return Err("terminal recovery supports only original ProviderPrefix".into());
-        };
-        let invocation = request
-            .base_decision_request
-            .capability_invocation_context
-            .as_ref()
-            .ok_or("orphan invocation missing")?;
-        let subject = oasis7_wasm_abi::CapabilitySubject::Agent {
-            agent_id: agent.into(),
-            owner_binding: proof.owner_binding.clone(),
-            generation: proof.identity_generation,
-        };
+        let original = oasis7_game_client::world_service_client::validate_terminal_prefix_identity::<
+            crate::world_service::client::ServiceClientProfile,
+        >(&pending.payload, proof)?;
         let lease = self
             .provider_cognition_leases
             .get(agent)
@@ -283,16 +265,6 @@ impl RuntimeLlmSidecar {
         let current = &proof.current_runtime_binding;
         if original != &crate::runtime_host::feedback::request_context_to_api(request)
             || proof.agent_id != agent
-            || invocation.subject != subject
-            || proof.grant_id != invocation.grant_id
-            || proof.agent_session_id != request.agent_session_id
-            || proof.agent_turn_id != request.agent_turn_id
-            || proof.decision_request_id != request.decision_request_id
-            || proof.request_digest != request.request_digest.to_string()
-            || proof.retry_seq != request.retry_seq
-            || proof.transport_attempt != request.transport_attempt
-            || proof.writer_public_key != signed.subject_public_key
-            || proof.delegation_generation != signed.request.delegation_generation
             || proof.lease != expected_lease
             || proof.prefix_deadline_unix_ms.is_some()
             || current.world_id != binding.world_id

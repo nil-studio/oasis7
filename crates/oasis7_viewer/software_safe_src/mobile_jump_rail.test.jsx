@@ -43,7 +43,7 @@ describe("mobile jump rail", () => {
 
   it("uses the canonical Chinese Command label 指令", async () => {
     const core = await import("./legacy_core.js");
-    core.setSoftwareSafeLocale("zh");
+    core.setViewerLocale("zh");
 
     const rail = screen.getByRole("navigation", { name: /主入口分区导航/ });
     expect(within(rail).getByRole("link", { name: "世界" })).toBeInTheDocument();

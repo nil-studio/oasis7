@@ -142,7 +142,7 @@ tmpdir=$(mktemp -d)
 trap 'rm -rf "$tmpdir"' EXIT
 verifier_summary="$tmpdir/verifier-summary.json"
 
-cargo run -p oasis7_proto --quiet --bin oasis7_world_head_proof_verify -- \
+cargo run -p oasis7_protocol_tools --quiet --bin oasis7_head_proof_verify -- \
   --proof "$proof" \
   --proof-ref "$proof_ref" \
   --format "$proof_format" \
@@ -210,7 +210,7 @@ if observed_state_root != (verified_head.get("state_root") or ""):
     )
 
 command_ref = (
-    "cargo run -p oasis7_proto --bin oasis7_world_head_proof_verify -- "
+    "cargo run -p oasis7_protocol_tools --bin oasis7_head_proof_verify -- "
     f"--proof <proof> --format <format> --expect-world-id {world_id} "
     f"--expect-height {expect_height} --json"
 )
@@ -219,7 +219,7 @@ evidence = {
     "status": "pass",
     "verifier_mode": "external_light_client_lite",
     "independent_process": True,
-    "implementation_ref": "crates/oasis7_proto/src/bin/oasis7_world_head_proof_verify.rs",
+    "implementation_ref": "crates/oasis7_protocol_tools/src/bin/oasis7_head_proof_verify.rs",
     "command_ref": command_ref,
     "network_tier": {
         "tier": "public_testnet",

@@ -284,3 +284,13 @@ fn agent_claim_submit_handler_previews_slot_1_auto_funding() {
     wait_for_committed_height(&runtime, 1);
     stop_runtime(&runtime);
 }
+
+#[test]
+fn claim_agent_submission_preserves_the_original_action() {
+    let payload = super::build_runtime_action_payload(oasis7_runtime::Action::ClaimAgent {
+        claimer_agent_id: "claimant".into(),
+        target_agent_id: "target".into(),
+    })
+    .unwrap();
+    super::super::runtime_submission::check_canonical_submission(&payload, false);
+}

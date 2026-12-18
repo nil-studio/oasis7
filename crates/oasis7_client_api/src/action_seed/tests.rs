@@ -923,3 +923,49 @@ fn legacy_scheduler_results_decode_in_one_paid_frame() {
         assert_eq!(memory.used(), 0);
     }
 }
+
+#[test]
+fn legacy_authenticated_lookup_decodes_in_one_paid_frame() {
+    use crate::legacy_world_service::{AuthenticatedLookup, CanonicalIntentResultV1};
+    use crate::world_service::LookupIntentRequest;
+    let corpus: serde_json::Value = serde_json::from_str(include_str!(
+        "../../tests/fixtures/legacy_scheduler_baseline.json"
+    ))
+    .unwrap();
+    let records = corpus["records"].as_array().unwrap();
+    assert_eq!(records.len(), 19);
+    let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+    for record in records {
+        let result: CanonicalIntentResultV1 =
+            serde_json::from_str(record["result"].as_str().unwrap()).unwrap();
+        let lookup = AuthenticatedLookup {
+            request: LookupIntentRequest {
+                contract_version: result.request.contract_version,
+                key: result.request.correlation.key.clone(),
+            },
+            original: result.request.signed_payload,
+        };
+        let bytes = encode_canonical_cbor(&lookup).unwrap();
+        let decode = |work: &mut CanonicalCborWorkV1| {
+            decode_budgeted_cbor_root(
+                &bytes,
+                &memory,
+                work,
+                &mut || false,
+                64 << 20,
+                |frame, span| AuthenticatedLookup::read_in_frame(frame, span, 0),
+            )
+        };
+        let mut work = allowance();
+        let paid = decode(&mut work).unwrap();
+        assert_eq!(paid.value(), &lookup);
+        assert_eq!(encode_canonical_cbor(paid.value()).unwrap(), bytes);
+        assert_eq!(memory.used(), paid.reserved_bytes());
+        drop(paid);
+        assert_eq!(memory.used(), 0);
+        let mut short = allowance();
+        short.bytes_remaining -= work.bytes_remaining + 1;
+        assert!(matches!(decode(&mut short), Err(DecodeError::Work)));
+        assert_eq!(memory.used(), 0);
+    }
+}

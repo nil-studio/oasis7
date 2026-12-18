@@ -100,12 +100,16 @@ fn retained_world_service_leaf(
 }
 
 fn one_leaf_root(key: &str) -> (FormalRetainedHistoryRootV1, MemoryNodes) {
-    let reader = MemoryNodes::default();
     let leaf = retained_leaf(
         key.to_owned(),
         &RetainedHistoryLeafV1::AgentIntentReorgEpochs(DistinctReorgEpochSummaryV1::Single(7)),
     )
     .unwrap();
+    single_leaf_index(leaf)
+}
+
+fn single_leaf_index(leaf: BusinessIndexLeafV1) -> (FormalRetainedHistoryRootV1, MemoryNodes) {
+    let reader = MemoryNodes::default();
     let delta =
         BusinessIndexDeltaV1::build(BusinessIndexRootV1::empty().unwrap(), vec![leaf], &reader)
             .unwrap();
@@ -390,4 +394,34 @@ fn feedback_lookup_requires_canonical_prefixed_request_digest() {
 fn _keep_from_hot_seam() {
     let empty = DistinctReorgEpochSummaryV1::from_hot(std::iter::empty::<&Option<u64>>());
     let _ = empty.has_multiple();
+}
+
+#[test]
+fn retained_service_read_validates_the_receipt_even_with_a_matching_leaf_digest() {
+    let private = hex::encode([71u8; 32]);
+    let public = crate::service_admission::sign_read_request("fixture", (), &private)
+        .unwrap()
+        .subject_public_key;
+    let mut result = canonical_chat_result(1, &private, &public);
+    let (key, leaf) = retained_world_service_leaf(&result);
+    let (root, nodes) = single_leaf_index(leaf);
+    let view = VerifiedFormalRetainedHistoryParentV1::for_test(root).index_view();
+    assert_eq!(
+        view.read_world_service_result(&key, &nodes)
+            .unwrap()
+            .as_ref(),
+        Some(&result)
+    );
+
+    // Rebuild the authenticated leaf so only the receipt identity is invalid.
+    result.committed_height = 0;
+    let (same_key, leaf) = retained_world_service_leaf(&result);
+    assert_eq!(same_key, key);
+    let (root, nodes) = single_leaf_index(leaf);
+    let view = VerifiedFormalRetainedHistoryParentV1::for_test(root).index_view();
+    assert!(matches!(
+        view.read_world_service_result(&key, &nodes),
+        Err(RetainedHistoryReadError::Invalid(reason))
+            if reason == "invalid canonical intent result identity"
+    ));
 }

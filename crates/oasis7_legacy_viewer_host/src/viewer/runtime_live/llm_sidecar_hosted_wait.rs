@@ -199,15 +199,12 @@ impl RuntimeLlmSidecar {
     #[cfg(any(test, feature = "test_tier_required"))]
     fn test_wait_capture_state(&self, agent: &str) -> Result<serde_json::Value, String> {
         let mut state = self.test_wait_cleanup_state()?;
-        #[cfg(not(target_arch = "wasm32"))]
         let proposal = self
             .runner
             .as_ref()
             .and_then(RuntimeDecisionRunner::async_runner)
             .and_then(|runner| runner.active_continuation_proposal_id(agent))
             .map(str::to_owned);
-        #[cfg(target_arch = "wasm32")]
-        let proposal: Option<String> = None;
         state
             .as_object_mut()
             .ok_or("test Wait capture snapshot invalid")?

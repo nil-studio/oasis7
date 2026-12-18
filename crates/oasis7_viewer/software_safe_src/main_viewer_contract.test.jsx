@@ -261,6 +261,37 @@ describe("focused viewer UI contracts", () => {
     });
   }, HEAVY_UI_TEST_TIMEOUT_MS);
 
+  it("blocks all Hosted Prompt actions when prompt results are not negotiated", async () => {
+    const { core } = await renderViewerApp({
+      selection: { kind: "agent", id: "agent-0" },
+      setupAfterMount(core) {
+        bindLocalTestAgent(core, "agent-0");
+        core.state.hostedAccess = {
+          deployment_mode: "hosted_public_join",
+          action_matrix: [{
+            action_id: "prompt_control_apply",
+            required_auth: "strong_auth",
+            availability: "public_player_plane_with_backend_reauth_preview",
+          }],
+        };
+        core.state.viewerProtocol = {
+          negotiated: true, version: 2, capabilities: [], authorityEpoch: null,
+        };
+      },
+    });
+
+    core.togglePromptOverridesVisible();
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Preview Prompt" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Apply Prompt" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Rollback Prompt" })).toBeDisabled();
+      expect(screen.getByText(/Preview, Apply and Rollback require prompt results/)).toBeInTheDocument();
+    });
+    expect(core.sendPromptControl("preview")).toMatchObject({ ok: false });
+    expect(core.sendPromptControl("apply")).toMatchObject({ ok: false });
+    expect(core.sendPromptControl("rollback")).toMatchObject({ ok: false });
+  }, HEAVY_UI_TEST_TIMEOUT_MS);
+
   it("fails chat explicitly when the current world authority is unavailable", async () => {
     const { core } = await renderViewerApp({
       selection: { kind: "agent", id: "agent-0" },

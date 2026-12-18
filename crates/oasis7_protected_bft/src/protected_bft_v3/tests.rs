@@ -2,6 +2,17 @@
 use super::*;
 use std::collections::BTreeMap;
 
+fn assert_bft_err<T>(result: Result<T, BftSignerErrorV3>, expected: &str) {
+    let Err(err) = result else {
+        panic!("expected BftSignerErrorV3 containing {expected:?}");
+    };
+    assert!(
+        err.0.contains(expected),
+        "expected {expected:?} in {:?}",
+        err.0
+    );
+}
+
 #[test]
 fn protected_header_state_declared_counts_are_rejected_before_entries() {
     for field in ["history", "applied_installs", "completed_journals"] {
@@ -37,7 +48,10 @@ fn protected_header_wire_rejects_old_kind_and_impossible_cbor_container() {
         "kind":"PrepareTransitionInstall", "body":{},
     }))
     .unwrap();
-    assert!(serde_cbor::from_slice::<super::wire::BftSignerCommandV3>(&bytes).is_err());
+    let cmd_err = serde_cbor::from_slice::<super::wire::BftSignerCommandV3>(&bytes)
+        .expect_err("retired command variant must fail deserialization")
+        .to_string();
+    assert!(cmd_err.contains("expected_revision"), "{cmd_err}");
     let error = super::crypto::decode_bounded::<BftSignerCandidateV3>(
         &[0x9a, 0xff, 0xff, 0xff, 0xff],
         1024,
@@ -221,42 +235,35 @@ fn original_noise_outer_response_charge_preserves_one_fenced_retention_tuple() {
             .unwrap(),
         Some(&original)
     );
-    assert!(
-        charged
-            .prepare_original_response_charge(7, &hex_hash(4), 1)
-            .is_err()
+    assert_bft_err(
+        charged.prepare_original_response_charge(7, &hex_hash(4), 1),
+        "original response exceeds protected namespace 4 GiB",
     );
-    assert!(
-        snapshot
-            .prepare_original_response_charge(7, &hex_hash(4), 51)
-            .is_err()
+    assert_bft_err(
+        snapshot.prepare_original_response_charge(7, &hex_hash(4), 51),
+        "original response exceeds protected namespace 4 GiB",
     );
-    assert!(
-        snapshot
-            .prepare_original_response_charge(8, &hex_hash(4), 1)
-            .is_err()
+    assert_bft_err(
+        snapshot.prepare_original_response_charge(8, &hex_hash(4), 1),
+        "original response current lease or encoded size invalid",
     );
-    assert!(
-        snapshot
-            .prepare_original_response_charge(7, &hex_hash(5), 1)
-            .is_err()
+    assert_bft_err(
+        snapshot.prepare_original_response_charge(7, &hex_hash(5), 1),
+        "original response current lease or encoded size invalid",
     );
-    assert!(
-        snapshot
-            .prepare_original_response_charge(7, &hex_hash(4), 0)
-            .is_err()
+    assert_bft_err(
+        snapshot.prepare_original_response_charge(7, &hex_hash(4), 0),
+        "original response current lease or encoded size invalid",
     );
-    assert!(
-        snapshot
-            .prepare_original_response_charge(7, &hex_hash(4), 128 * 1024 + 1)
-            .is_err()
+    assert_bft_err(
+        snapshot.prepare_original_response_charge(7, &hex_hash(4), 128 * 1024 + 1),
+        "original response current lease or encoded size invalid",
     );
     let mut uncovered = snapshot.clone();
     uncovered.current.current.signer.state.private_retention = None;
-    assert!(
-        uncovered
-            .prepare_original_response_charge(7, &hex_hash(4), 1)
-            .is_err()
+    assert_bft_err(
+        uncovered.prepare_original_response_charge(7, &hex_hash(4), 1),
+        "original response requires covered retention",
     );
 }
 
@@ -285,17 +292,15 @@ fn exact_single_protected_transaction_retains_original_bytes_and_idempotent_resu
             .unwrap(),
         committed
     );
-    assert!(
-        committed
-            .lookup_original(&original.operation_id, b"other original")
-            .is_err()
+    assert_bft_err(
+        committed.lookup_original(&original.operation_id, b"other original"),
+        "original operation identity reused with different bytes",
     );
     let mut substituted = original.clone();
     substituted.signed_receipt_bytes[0] ^= 1;
-    assert!(
-        committed
-            .prepare_single_atomic_operation(committed.current.clone(), substituted)
-            .is_err()
+    assert_bft_err(
+        committed.prepare_single_atomic_operation(committed.current.clone(), substituted),
+        "original signed byte identity changed",
     );
     let encoded = serde_cbor::to_vec(&original).unwrap();
     let cold: BftRetainedOriginalOperationV1 = serde_cbor::from_slice(&encoded).unwrap();
@@ -313,52 +318,45 @@ fn original_whole_tuple_refuses_stale_lease_floor_spend_and_changed_identity() {
     let good = current(2, 100);
     let mut stale = good.clone();
     stale.current.signer.lease_generation = 8;
-    assert!(
-        before
-            .prepare_single_atomic_operation(stale, original.clone())
-            .is_err()
+    assert_bft_err(
+        before.prepare_single_atomic_operation(stale, original.clone()),
+        "original operation whole-tuple CAS transition invalid",
     );
     let mut token = good.clone();
     token.current.signer.lease_token_digest = hex_hash(12);
-    assert!(
-        before
-            .prepare_single_atomic_operation(token, original.clone())
-            .is_err()
+    assert_bft_err(
+        before.prepare_single_atomic_operation(token, original.clone()),
+        "original operation whole-tuple CAS transition invalid",
     );
     let mut floor = good.clone();
     floor.current.signer.protected_time_floor_ms = 99;
-    assert!(
-        before
-            .prepare_single_atomic_operation(floor, original.clone())
-            .is_err()
+    assert_bft_err(
+        before.prepare_single_atomic_operation(floor, original.clone()),
+        "original operation whole-tuple CAS transition invalid",
     );
     let mut refund = good.clone();
     refund.current.reserved_response_bytes = 0;
-    assert!(
-        before
-            .prepare_single_atomic_operation(refund, original.clone())
-            .is_err()
+    assert_bft_err(
+        before.prepare_single_atomic_operation(refund, original.clone()),
+        "original operation whole-tuple CAS transition invalid",
     );
     let mut wrong = original.clone();
     wrong.original_request_digest = hex_hash(15);
-    assert!(
-        before
-            .prepare_single_atomic_operation(good.clone(), wrong)
-            .is_err()
+    assert_bft_err(
+        before.prepare_single_atomic_operation(good.clone(), wrong),
+        "original signed byte identity changed",
     );
     let mut crossed = original.clone();
     crossed.original_lease_generation += 1;
-    assert!(
-        before
-            .prepare_single_atomic_operation(good.clone(), crossed)
-            .is_err()
+    assert_bft_err(
+        before.prepare_single_atomic_operation(good.clone(), crossed),
+        "original operation whole-tuple CAS transition invalid",
     );
     let mut changed = good.clone();
     changed.current.marker.creation_identity = hex_hash(16);
-    assert!(
-        before
-            .prepare_single_atomic_operation(changed, original)
-            .is_err()
+    assert_bft_err(
+        before.prepare_single_atomic_operation(changed, original),
+        "original operation whole-tuple CAS transition invalid",
     );
 }
 
@@ -391,14 +389,20 @@ fn cold_history_keeps_original_operation_across_new_lease_and_rejects_corruption
     );
     let mut rollback = stored.clone();
     rollback.current.current.reserved_response_bytes = 99;
-    assert!(rollback.validate().is_err());
+    assert_bft_err(
+        rollback.validate(),
+        "protected original operation index differs from current",
+    );
     let mut rewritten = stored.clone();
     rewritten
         .original_operations
         .get_mut(&original.operation_id)
         .unwrap()
         .signed_receipt_bytes[0] ^= 1;
-    assert!(rewritten.validate().is_err());
+    assert_bft_err(
+        rewritten.validate(),
+        "original signed byte identity changed",
+    );
     let mut bounded = stored.clone();
     let mut another = operation();
     another.operation_id = "original-reserve-2".into();
@@ -406,11 +410,17 @@ fn cold_history_keeps_original_operation_across_new_lease_and_rejects_corruption
         .original_operations
         .insert(another.operation_id.clone(), another);
     bounded.validate_with_byte_budget(16).unwrap();
-    assert!(bounded.validate_with_byte_budget(15).is_err());
+    assert_bft_err(
+        bounded.validate_with_byte_budget(15),
+        "original operation index total byte limit",
+    );
     let mut collision = stored.clone();
     collision.original_operations.remove(&original.operation_id);
     collision
         .original_operations
         .insert("different".into(), original);
-    assert!(collision.validate().is_err());
+    assert_bft_err(
+        collision.validate(),
+        "protected original operation index differs from current",
+    );
 }

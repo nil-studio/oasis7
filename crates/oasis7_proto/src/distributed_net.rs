@@ -348,6 +348,99 @@ pub fn push_bounded_inbox_message(
     }
 }
 
+pub trait NetworkProtocolUnavailableError {
+    fn network_protocol_unavailable(protocol: String) -> Self;
+}
+
+impl NetworkProtocolUnavailableError for crate::world_error::WorldError {
+    fn network_protocol_unavailable(protocol: String) -> Self {
+        Self::NetworkProtocolUnavailable { protocol }
+    }
+}
+
+type InMemoryHandler<E> = Arc<dyn Fn(&[u8]) -> Result<Vec<u8>, E> + Send + Sync>;
+
+pub struct InMemoryNetwork<E = crate::world_error::WorldError> {
+    inbox: SubscriptionInbox,
+    published: Arc<Mutex<Vec<NetworkMessage>>>,
+    handlers: Arc<Mutex<HashMap<String, InMemoryHandler<E>>>>,
+}
+
+impl<E> Clone for InMemoryNetwork<E> {
+    fn clone(&self) -> Self {
+        Self {
+            inbox: Arc::clone(&self.inbox),
+            published: Arc::clone(&self.published),
+            handlers: Arc::clone(&self.handlers),
+        }
+    }
+}
+
+impl<E> Default for InMemoryNetwork<E> {
+    fn default() -> Self {
+        Self {
+            inbox: Arc::default(),
+            published: Arc::default(),
+            handlers: Arc::default(),
+        }
+    }
+}
+
+impl<E> InMemoryNetwork<E> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn published(&self) -> Vec<NetworkMessage> {
+        self.published.lock().expect("lock published").clone()
+    }
+}
+
+impl<E: NetworkProtocolUnavailableError + 'static> DistributedNetwork<E> for InMemoryNetwork<E> {
+    fn publish(&self, topic: &str, payload: &[u8]) -> Result<(), E> {
+        let message = NetworkMessage {
+            topic: topic.to_string(),
+            payload: payload.to_vec(),
+        };
+        {
+            let mut published = self.published.lock().expect("lock published");
+            published.push(message.clone());
+        }
+        push_bounded_inbox_message(
+            &self.inbox,
+            topic,
+            message.payload,
+            DEFAULT_SUBSCRIPTION_INBOX_MAX_MESSAGES,
+        );
+        Ok(())
+    }
+
+    fn subscribe(&self, topic: &str) -> Result<NetworkSubscription, E> {
+        let mut inbox = self.inbox.lock().expect("lock inbox");
+        inbox.entry(topic.to_string()).or_default();
+        Ok(NetworkSubscription::new(
+            topic.to_string(),
+            Arc::clone(&self.inbox),
+        ))
+    }
+
+    fn request(&self, protocol: &str, payload: &[u8]) -> Result<Vec<u8>, E> {
+        let handler = {
+            let handlers = self.handlers.lock().expect("lock handlers");
+            handlers.get(protocol).cloned()
+        };
+        let handler =
+            handler.ok_or_else(|| E::network_protocol_unavailable(protocol.to_string()))?;
+        handler(payload)
+    }
+
+    fn register_handler(&self, protocol: &str, handler: NetworkHandler<E>) -> Result<(), E> {
+        let mut handlers = self.handlers.lock().expect("lock handlers");
+        handlers.insert(protocol.to_string(), Arc::from(handler));
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -454,6 +547,29 @@ mod tests {
         assert_eq!(
             FETCH_BLOB_GLOBAL_RESPONSE_BYTES_PER_WINDOW,
             FETCH_BLOB_RESPONSE_BYTES_PER_WINDOW * 8
+        );
+    }
+
+    #[test]
+    fn publish_evicts_oldest_messages_when_subscription_inbox_overflows() {
+        let network = InMemoryNetwork::<crate::world_error::WorldError>::new();
+        let subscription = network.subscribe("topic-a").expect("subscribe");
+        let max = DEFAULT_SUBSCRIPTION_INBOX_MAX_MESSAGES;
+
+        for index in 0..(max + 2) {
+            let payload = format!("m{index}");
+            network
+                .publish("topic-a", payload.as_bytes())
+                .expect("publish");
+        }
+
+        let drained = subscription.drain();
+        assert_eq!(drained.len(), max);
+        assert_eq!(drained.first().map(Vec::as_slice), Some(b"m2".as_slice()));
+        let expected_last = format!("m{}", max + 1).into_bytes();
+        assert_eq!(
+            drained.last().map(Vec::as_slice),
+            Some(expected_last.as_slice())
         );
     }
 }

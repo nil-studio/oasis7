@@ -31,6 +31,8 @@ Options:
   --step-a <count>            Steps to settle the first factory build (default: 2)
   --step-b <count>            Steps to settle the first recipe run (default: 12)
   --step-c <count>            Extra full-tier follow-up steps after milestone (default: 8)
+  --check-prompt-preview <n>  Verify read-only preview against an explicit expected version
+                              on a trusted-local stack with negotiated Prompt support
   --player-id <id>            Player id for reconnect-sync (default: player-api-smoke)
   -h, --help                  Show this help
 
@@ -77,6 +79,7 @@ step_a=2
 step_b=12
 step_c=8
 player_id="player-api-smoke"
+preview_version=""
 stack_args=()
 
 while [[ $# -gt 0 ]]; do
@@ -112,6 +115,15 @@ while [[ $# -gt 0 ]]; do
       ;;
     --step-c)
       step_c="${2:-}"
+      shift 2
+      ;;
+    --check-prompt-preview)
+      [[ -z "$preview_version" && "${2:-}" =~ ^(0|[1-9][0-9]{0,19})$ &&
+         (${#2} -lt 20 || "$2" < 18446744073709551616) ]] || {
+        echo "error: --check-prompt-preview requires the authorized expected version" >&2
+        exit 2
+      }
+      preview_version="$2"
       shift 2
       ;;
     --player-id)
@@ -330,6 +342,45 @@ except ValueError as error:
     raise SystemExit(1)
 PY
 )
+
+verify_prompt_profile() {
+  # A fresh sidecar can have no entry. Only the caller supplies the expected
+  # version; the signed command and its matched receipt validate it at runtime.
+  python3 - "$registration_path" "$target_agent_id" "$preview_version" "$@" <<'PY'
+import json, sys
+
+def profile(path):
+    with open(path, encoding="utf-8") as source:
+        model = (json.load(source).get("latest_snapshot") or {}).get("model") or {}
+    entries = model.get("agent_prompt_profiles")
+    if not isinstance(entries, dict):
+        raise SystemExit("registered Prompt profiles are unavailable")
+    if sys.argv[2] not in entries:
+        return None
+    item = entries[sys.argv[2]]
+    if not isinstance(item, dict) or item.get("agent_id") != sys.argv[2] or type(item.get("version")) is not int:
+        raise SystemExit("invalid bound Agent Prompt profile")
+    return item
+
+before = profile(sys.argv[1])
+version = int(sys.argv[3])
+if not 0 <= version < 2**64 or (before is not None and before["version"] != version):
+    raise SystemExit("expected Prompt version does not match the registered Agent")
+if len(sys.argv) > 4 and before != profile(sys.argv[4]):
+    raise SystemExit("Prompt profile changed during read-only preview")
+PY
+}
+
+if [[ -n "$preview_version" ]]; then
+  preview_path="$out_dir/prompt-preview.json"
+  verify_prompt_profile
+  "$client_bin" --addr "$probe_live_addr" --timeout-ms "$client_timeout_ms" prompt-preview \
+    --agent-id "$target_agent_id" --player-id "$player_id" --private-key-hex "$private_key_hex" \
+    --public-key-hex "$public_key_hex" --session-receipt-file "$registration_path" \
+    --request-id "preview-$run_id" --expected-version "$preview_version" \
+    --short-term-goal "Preview the first smelter build" --with-snapshot >"$preview_path"
+  verify_prompt_profile "$preview_path"
+fi
 
 "$client_bin" --addr "$probe_live_addr" --timeout-ms "$client_timeout_ms" gameplay-action \
   --action-id build_factory_smelter_mk1 \

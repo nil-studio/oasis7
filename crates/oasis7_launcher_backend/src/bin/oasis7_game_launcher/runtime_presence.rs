@@ -287,109 +287,71 @@ mod tests {
     }
 
     #[test]
-    fn query_runtime_bound_players_reads_snapshot() {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind mock");
-        let addr = listener.local_addr().expect("local addr");
-        let handle = thread::spawn(move || {
-            let (stream, _) = listener.accept().expect("accept");
-            let reader_stream = stream.try_clone().expect("clone");
-            let mut reader = BufReader::new(reader_stream);
-            let mut writer = BufWriter::new(stream);
+    fn query_runtime_bound_players_reads_immediate_and_delayed_snapshots() {
+        for (delay, players) in [
+            (None, vec!["player-a", "player-b"]),
+            (Some(Duration::from_millis(350)), vec!["player-delayed"]),
+        ] {
+            let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind mock");
+            let addr = listener.local_addr().expect("local addr");
+            let expected: BTreeSet<String> =
+                players.iter().map(|player| (*player).to_string()).collect();
+            let snapshot_payload = {
+                let bindings: BTreeMap<_, _> = players
+                    .iter()
+                    .enumerate()
+                    .map(|(index, player)| (format!("agent-{index}"), *player))
+                    .collect();
+                serde_json::json!({"model": {"agent_player_bindings": bindings}})
+            };
+            let handle = thread::spawn(move || {
+                let (stream, _) = listener.accept().expect("accept");
+                let reader_stream = stream.try_clone().expect("clone");
+                let mut reader = BufReader::new(reader_stream);
+                let mut writer = BufWriter::new(stream);
 
-            expect_request_type(&mut reader, |request| {
-                matches!(
-                    request,
-                    ViewerRequest::Hello {
+                expect_request_type(&mut reader, |request| {
+                    matches!(
+                        request,
+                        ViewerRequest::Hello {
+                            version: VIEWER_PROTOCOL_VERSION,
+                            ..
+                        }
+                    )
+                });
+                write_response(
+                    &mut writer,
+                    &ViewerResponse::HelloAck {
+                        server: "oasis7".to_string(),
                         version: VIEWER_PROTOCOL_VERSION,
-                        ..
-                    }
-                )
+                        min_version: 1,
+                        max_version: VIEWER_PROTOCOL_VERSION,
+                        capabilities: Vec::new(),
+                        world_id: "test-world".to_string(),
+                        control_profile:
+                            oasis7_client_api::viewer_protocol::ViewerControlProfile::Live,
+                        authority_epoch: None,
+                    },
+                );
+                expect_request_type(&mut reader, |request| {
+                    matches!(request, ViewerRequest::RequestSnapshot)
+                });
+                if let Some(delay) = delay {
+                    thread::sleep(delay);
+                }
+                write_response(
+                    &mut writer,
+                    &ViewerResponse::Snapshot {
+                        snapshot: snapshot_payload,
+                    },
+                );
             });
-            write_response(
-                &mut writer,
-                &ViewerResponse::HelloAck {
-                    server: "oasis7".to_string(),
-                    version: VIEWER_PROTOCOL_VERSION,
-                    min_version: 1,
-                    max_version: VIEWER_PROTOCOL_VERSION,
-                    capabilities: Vec::new(),
-                    world_id: "test-world".to_string(),
-                    control_profile: oasis7_client_api::viewer_protocol::ViewerControlProfile::Live,
-                    authority_epoch: None,
-                },
-            );
-            expect_request_type(&mut reader, |request| {
-                matches!(request, ViewerRequest::RequestSnapshot)
-            });
-            write_response(
-                &mut writer,
-                &ViewerResponse::Snapshot {
-                    snapshot: world_snapshot(["player-a", "player-b"]),
-                },
-            );
-        });
 
-        let active_players =
-            query_runtime_bound_players(format!("{addr}").as_str()).expect("read snapshot");
-        assert_eq!(
-            active_players,
-            BTreeSet::from(["player-a".to_string(), "player-b".to_string()])
-        );
-
-        handle.join().expect("join mock");
-    }
-
-    #[test]
-    fn query_runtime_bound_players_allows_runtime_snapshot_generation_delay() {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind mock");
-        let addr = listener.local_addr().expect("local addr");
-        let handle = thread::spawn(move || {
-            let (stream, _) = listener.accept().expect("accept");
-            let reader_stream = stream.try_clone().expect("clone");
-            let mut reader = BufReader::new(reader_stream);
-            let mut writer = BufWriter::new(stream);
-
-            expect_request_type(&mut reader, |request| {
-                matches!(
-                    request,
-                    ViewerRequest::Hello {
-                        version: VIEWER_PROTOCOL_VERSION,
-                        ..
-                    }
-                )
-            });
-            write_response(
-                &mut writer,
-                &ViewerResponse::HelloAck {
-                    server: "oasis7".to_string(),
-                    version: VIEWER_PROTOCOL_VERSION,
-                    min_version: 1,
-                    max_version: VIEWER_PROTOCOL_VERSION,
-                    capabilities: Vec::new(),
-                    world_id: "test-world".to_string(),
-                    control_profile: oasis7_client_api::viewer_protocol::ViewerControlProfile::Live,
-                    authority_epoch: None,
-                },
-            );
-            expect_request_type(&mut reader, |request| {
-                matches!(request, ViewerRequest::RequestSnapshot)
-            });
-            thread::sleep(Duration::from_millis(350));
-            write_response(
-                &mut writer,
-                &ViewerResponse::Snapshot {
-                    snapshot: world_snapshot(["player-delayed"]),
-                },
-            );
-        });
-
-        let active_players =
-            query_runtime_bound_players(format!("{addr}").as_str()).expect("delayed snapshot");
-        assert_eq!(
-            active_players,
-            BTreeSet::from(["player-delayed".to_string()])
-        );
-        handle.join().expect("join mock");
+            let active_players =
+                query_runtime_bound_players(format!("{addr}").as_str()).expect("read snapshot");
+            assert_eq!(active_players, expected);
+            handle.join().expect("join mock");
+        }
     }
 
     #[test]

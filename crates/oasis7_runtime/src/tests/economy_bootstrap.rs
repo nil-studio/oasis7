@@ -383,6 +383,21 @@ fn stable_stage_fixture_uses_site_bound_recipe_materials() {
     });
     world.step().expect("register fixture builder");
     establish_stable_stage_fixture(&mut world, &mut wasm);
+
+    let site_ledger = MaterialLedgerId::site("site-stable-line-fixture");
+    let fixture_factory = world
+        .state()
+        .factories
+        .get("factory.stable-line.fixture")
+        .expect("stable-line fixture factory");
+    assert_eq!(fixture_factory.input_ledger, site_ledger);
+    assert_eq!(fixture_factory.output_ledger, site_ledger);
+    assert_eq!(
+        world.state().industry_progress.stage,
+        IndustryStage::ScaleOut
+    );
+    assert!(world.ledger_material_stacks(&site_ledger).is_empty());
+    assert_eq!(world.material_balance("stable_line_marker"), 1);
 }
 
 #[test]

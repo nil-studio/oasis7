@@ -2,8 +2,9 @@
 //! These status codes do not grant admission or extend the captured lease.
 use super::super::private_goal_tests::{http, http_with_diagnostic_hook, http_with_hook};
 use super::*;
-use oasis7_world_service::{private_task_context::*, task_factory_quote::*, task_recipe_quote::*};
+use oasis7_agent_api::world_cognition::RuntimeCognitionBaseBindingV1;
 use oasis7_client_api::world_service::task_context::TASK_CONTEXT_READ_DELIVERY_DRIFT;
+use oasis7_world_service::{private_task_context::*, task_factory_quote::*, task_recipe_quote::*};
 use std::path::PathBuf;
 struct Fixture {
     dir: PathBuf,
@@ -750,4 +751,295 @@ fn task_factory_selection_denial_is_signed_read_only_and_bound_to_exact_request(
     assert!(matches!(status, 403 | 409));
     drop(f.store);
     std::fs::remove_dir_all(f.dir).unwrap();
+}
+
+#[test]
+fn task_context_quote_and_cognition_succeed_across_continuous_tick_advances() {
+    use oasis7_client_api::world_service::task_context::verify_private_reply;
+
+    for recipe in [false, true] {
+        let mut f = fixture(recipe);
+        let (status, body) = http(
+            &f.dir,
+            &f.runtime,
+            &f.signer,
+            Some(&f.store),
+            TASK_CONTEXT_READ_PATH,
+            &f.get,
+            "",
+        );
+        assert_eq!(status, 200, "context read at tick T must succeed");
+        let captured: CapturedTaskContextV1 =
+            serde_json::from_value(body["payload"].clone()).unwrap();
+        let captured_base = captured
+            .current_public_context
+            .captured_base_binding
+            .clone();
+        let tick_t = captured_base.base_tick;
+        assert!(
+            tick_t + 2 <= f.get.request.context.valid_until_tick.0,
+            "fixture lease must accommodate continuous ticking"
+        );
+
+        // Advance canonical chain by 1 tick to T + 1 within active lease.
+        f.advance();
+        let tick_t1 = f.driver.execution_world.state().time;
+        assert!(tick_t1 > tick_t && tick_t1 <= f.get.request.context.valid_until_tick.0);
+
+        // Request quote using tick-T expected_base_binding against tick-(T+1) head.
+        let action = if recipe {
+            let proof = sign_read_request(
+                TASK_RECIPE_QUOTE_PATH,
+                TaskRecipeQuoteRequestV1 {
+                    schema_revision: 1,
+                    context_proof: f.get.clone(),
+                    expected_base_binding: captured_base.clone(),
+                    factory_id: "production-factory".into(),
+                    recipe_id: oasis7_runtime::STARTER_SMELTER_RECIPE_ID.into(),
+                    batches: 1,
+                },
+                &f.delegate,
+            )
+            .unwrap();
+            let (status, body) = http(
+                &f.dir,
+                &f.runtime,
+                &f.signer,
+                Some(&f.store),
+                TASK_RECIPE_QUOTE_PATH,
+                &proof,
+                "",
+            );
+            assert_eq!(
+                status, 200,
+                "recipe quote must succeed within active lease after tick advance: {body}"
+            );
+            let response: SignedServiceResponse<TaskRecipeQuoteV1> =
+                serde_json::from_value(body).unwrap();
+            verify_private_reply(
+                TASK_RECIPE_QUOTE_PATH,
+                &proof,
+                &response,
+                &f.signer.public_key_hex,
+            )
+            .unwrap();
+            response.payload.validate_against(&proof).unwrap();
+            assert_eq!(response.payload.quote.quoted_at_tick, tick_t1);
+            assert_eq!(
+                response
+                    .payload
+                    .current_public_context
+                    .captured_base_binding
+                    .base_tick,
+                tick_t1
+            );
+            assert!(response.payload.quote.rejection.is_none());
+            response.payload.quote.action
+        } else {
+            let proof = sign_read_request(
+                TASK_FACTORY_QUOTE_PATH,
+                TaskFactoryQuoteRequestV1 {
+                    schema_revision: 1,
+                    context_proof: f.get.clone(),
+                    expected_base_binding: captured_base.clone(),
+                    factory_id: oasis7_runtime::STARTER_SMELTER_FACTORY_ID.into(),
+                    factory_kind: "factory.smelter.mk1".into(),
+                    site_id: "starter-site".into(),
+                },
+                &f.delegate,
+            )
+            .unwrap();
+            let (status, body) = http(
+                &f.dir,
+                &f.runtime,
+                &f.signer,
+                Some(&f.store),
+                TASK_FACTORY_QUOTE_PATH,
+                &proof,
+                "",
+            );
+            assert_eq!(
+                status, 200,
+                "factory quote must succeed within active lease after tick advance: {body}"
+            );
+            let response: SignedServiceResponse<TaskFactoryQuoteResponseV1> =
+                serde_json::from_value(body).unwrap();
+            verify_private_reply(
+                TASK_FACTORY_QUOTE_PATH,
+                &proof,
+                &response,
+                &f.signer.public_key_hex,
+            )
+            .unwrap();
+            response.payload.validate_against(&proof).unwrap();
+            let TaskFactoryQuoteResponseV1::Quote(quoted) = response.payload else {
+                panic!("expected authorized factory quote");
+            };
+            assert_eq!(quoted.quote.quoted_at_tick, tick_t1);
+            assert_eq!(
+                quoted
+                    .current_public_context
+                    .captured_base_binding
+                    .base_tick,
+                tick_t1
+            );
+            assert!(quoted.quote.rejection.is_none());
+            quoted.quote.action
+        };
+
+        // Advance canonical chain by another tick to T + 2 within active lease.
+        f.advance();
+        let tick_t2 = f.driver.execution_world.state().time;
+        assert!(tick_t2 > tick_t1 && tick_t2 <= f.get.request.context.valid_until_tick.0);
+
+        // Submit task-fenced Cognition action carrying the original tick-T captured_base_binding.
+        let intent = cognition_intent(&captured, action).unwrap();
+        assert_eq!(intent.request.captured_base_binding.base_tick, tick_t);
+        let submit = request(
+            &f.world,
+            WorldServicePayloadV1::Cognition(
+                sign_read_request("cognition", intent, &f.delegate).unwrap(),
+            ),
+        );
+        commit(&mut f.driver, f.height, submit.clone());
+        f.height += 1;
+        let recorded = game_task_tests::recorded(&f.driver, &submit);
+        assert!(
+            recorded.rejected.is_none(),
+            "task-fenced cognition with tick-T base binding must commit at tick T+2: {:?}",
+            recorded.rejected
+        );
+
+        drop(f.store);
+        std::fs::remove_dir_all(f.dir).unwrap();
+    }
+}
+
+#[test]
+fn task_quote_rejects_drifted_lineage_regressed_tick_hash_mismatch_and_expiry() {
+    for recipe in [false, true] {
+        let mut f = fixture(recipe);
+        let base = f
+            .driver
+            .execution_world
+            .current_cognition_base_binding()
+            .unwrap();
+        let submit_quote = |f: &Fixture, expected_base: RuntimeCognitionBaseBindingV1| {
+            if recipe {
+                let proof = sign_read_request(
+                    TASK_RECIPE_QUOTE_PATH,
+                    TaskRecipeQuoteRequestV1 {
+                        schema_revision: 1,
+                        context_proof: f.get.clone(),
+                        expected_base_binding: expected_base,
+                        factory_id: "production-factory".into(),
+                        recipe_id: oasis7_runtime::STARTER_SMELTER_RECIPE_ID.into(),
+                        batches: 1,
+                    },
+                    &f.delegate,
+                )
+                .unwrap();
+                http(
+                    &f.dir,
+                    &f.runtime,
+                    &f.signer,
+                    Some(&f.store),
+                    TASK_RECIPE_QUOTE_PATH,
+                    &proof,
+                    "",
+                )
+            } else {
+                let proof = sign_read_request(
+                    TASK_FACTORY_QUOTE_PATH,
+                    TaskFactoryQuoteRequestV1 {
+                        schema_revision: 1,
+                        context_proof: f.get.clone(),
+                        expected_base_binding: expected_base,
+                        factory_id: oasis7_runtime::STARTER_SMELTER_FACTORY_ID.into(),
+                        factory_kind: "factory.smelter.mk1".into(),
+                        site_id: "starter-site".into(),
+                    },
+                    &f.delegate,
+                )
+                .unwrap();
+                http(
+                    &f.dir,
+                    &f.runtime,
+                    &f.signer,
+                    Some(&f.store),
+                    TASK_FACTORY_QUOTE_PATH,
+                    &proof,
+                    "",
+                )
+            }
+        };
+
+        // Cases that pass request verification but fail lease-bounded base compatibility -> 409 QuoteBaseDrift.
+        let mut drift_cases: Vec<(&str, RuntimeCognitionBaseBindingV1)> = Vec::new();
+
+        let mut future_tick = base.clone();
+        future_tick.base_tick = base.base_tick.saturating_add(1);
+        drift_cases.push(("future_base_tick", future_tick));
+
+        let mut same_tick_hash_mismatch = base.clone();
+        same_tick_hash_mismatch.base_world_hash = format!("blake3:{}", "99".repeat(32));
+        drift_cases.push(("same_tick_hash_mismatch", same_tick_hash_mismatch));
+
+        let mut finality_epoch_drift = base.clone();
+        finality_epoch_drift.finality_epoch = base.finality_epoch.saturating_add(1);
+        drift_cases.push(("finality_epoch_drift", finality_epoch_drift));
+
+        let mut finality_hash_drift = base.clone();
+        finality_hash_drift.finality_block_hash = Some(format!("blake3:{}", "ff".repeat(32)));
+        drift_cases.push(("finality_block_hash_drift", finality_hash_drift));
+
+        let mut finality_status_drift = base.clone();
+        if base.finality_status == "verified" {
+            finality_status_drift.finality_status = "pending".into();
+        } else {
+            finality_status_drift.finality_status = "verified".into();
+            if finality_status_drift.finality_block_hash.is_none() {
+                finality_status_drift.finality_block_hash =
+                    Some(format!("blake3:{}", "aa".repeat(32)));
+            }
+        }
+        drift_cases.push(("finality_status_drift", finality_status_drift));
+
+        let mut manifest_drift = base.clone();
+        manifest_drift.runtime_manifest_hash = format!("blake3:{}", "ee".repeat(32));
+        drift_cases.push(("runtime_manifest_hash_drift", manifest_drift));
+
+        for (label, candidate) in drift_cases {
+            let (status, body) = submit_quote(&f, candidate);
+            assert_eq!(status, 409, "{label} (recipe={recipe}) must return 409");
+            assert_eq!(
+                body["error"], TASK_QUOTE_BASE_DRIFT,
+                "{label} (recipe={recipe}) must classify as task_quote_base_drift"
+            );
+        }
+
+        // Branch and reorg_epoch drift against the task fence fail closed at request verification (400).
+        let mut branch_drift = base.clone();
+        branch_drift.branch_id = "fork-branch".into();
+        let (status, body) = submit_quote(&f, branch_drift);
+        assert_eq!(status, 400, "branch_id drift must fail closed");
+        assert_ne!(body["error"], TASK_QUOTE_BASE_DRIFT);
+
+        let mut reorg_drift = base.clone();
+        reorg_drift.reorg_epoch = base.reorg_epoch.saturating_add(1);
+        let (status, body) = submit_quote(&f, reorg_drift);
+        assert_eq!(status, 400, "reorg_epoch drift must fail closed");
+        assert_ne!(body["error"], TASK_QUOTE_BASE_DRIFT);
+
+        // Expiry past valid_until_tick fails closed (409 private_goal_conflict, not 200 OK).
+        let valid_until_tick = f.get.request.context.valid_until_tick.0;
+        expire_context_until(&mut f.driver, &mut f.height, valid_until_tick);
+        let (status, body) = submit_quote(&f, base);
+        assert_eq!(status, 409, "expired quote must fail closed with 409");
+        assert_ne!(body["error"], TASK_QUOTE_BASE_DRIFT);
+        assert_eq!(body, serde_json::json!({"error": "private_goal_conflict"}));
+
+        drop(f.store);
+        std::fs::remove_dir_all(f.dir).unwrap();
+    }
 }

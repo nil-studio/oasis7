@@ -27,8 +27,8 @@ claim.
   "claim_boundary": "state_resource_receipt_inclusion_evidence_only_not_full_light_client_or_mainnet_readiness",
   "observed_at_unix_ms": 0,
   "independent_process": true,
-  "implementation_ref": "crates/oasis7_proto/src/bin/oasis7_world_head_proof_verify.rs",
-  "command_ref": "cargo run -p oasis7_proto --bin oasis7_world_head_proof_verify -- --state-receipt-proof <proof> --proof-ref <ref> --expect-hash <hash> --json",
+  "implementation_ref": "crates/oasis7_protocol_tools/src/bin/oasis7_head_proof_verify.rs",
+  "command_ref": "cargo run -p oasis7_protocol_tools --bin oasis7_head_proof_verify -- --state-receipt-proof <proof> --proof-ref <ref> --expect-hash <hash> --json",
   "network_tier": {
     "tier": "public_testnet",
     "status": "",

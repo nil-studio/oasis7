@@ -47,7 +47,20 @@ impl<A: ValueNodeWriter, B: ValueNodeWriter> ValueNodeWriter for Dual<'_, A, B> 
 }
 #[test]
 fn actual_world_controls_finish_raw_zstd_mirrors_and_reopen_with_recovery_only_allowance() {
-    for source_compression in [PageCompression::Raw, PageCompression::Zstd] {
+    actual_world_controls_finish_raw_zstd_mirrors_and_reopen_with_recovery_only_allowance_case(
+        PageCompression::Raw,
+    );
+}
+#[test]
+fn actual_world_controls_finish_raw_zstd_mirrors_and_reopen_with_recovery_only_allowance_zstd() {
+    actual_world_controls_finish_raw_zstd_mirrors_and_reopen_with_recovery_only_allowance_case(
+        PageCompression::Zstd,
+    );
+}
+fn actual_world_controls_finish_raw_zstd_mirrors_and_reopen_with_recovery_only_allowance_case(
+    source_compression: PageCompression,
+) {
+    {
         let directory = Directory::new();
         let paths = [
             directory.0.join("source"),

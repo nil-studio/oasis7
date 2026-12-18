@@ -51,6 +51,9 @@ pub mod apply_domain_event_industry_helpers;
 mod apply_domain_event_intent;
 pub mod apply_domain_event_main_token;
 mod body_projection;
+// dark: #9839
+pub mod capability_backpressure;
+pub mod colocated_handoff;
 mod command_projection;
 pub mod core_policy_transition;
 mod factory_authority;
@@ -63,6 +66,7 @@ pub mod industry_history_transition;
 mod industry_state;
 pub mod industry_transition;
 mod logistics_path_authority;
+pub mod mining_power_progression;
 mod module_admission_freeze;
 pub mod module_instance_transition;
 pub use module_admission_freeze::ModuleAdmissionFreeze;
@@ -83,6 +87,18 @@ mod world_state_deserialize;
 #[path = "domain_event_mailbox_recipients_tests.rs"]
 mod domain_event_mailbox_recipients_tests;
 
+pub use self::colocated_handoff::{
+    BorrowedColocatedHandoffDecision, BorrowedColocatedHandoffScope, ColocatedHandoffDecision,
+    ColocatedHandoffDenial, LedgerSpatialEndpoint, classify_material_transfer_handoff_with_work,
+    evaluate_material_transfer_handoff, resolve_ledger_spatial_endpoint,
+    validate_target_material_stack_limit,
+};
+pub use self::mining_power_progression::{
+    POWER_PLANT_DEPRECIATION_SETTLEMENT_REASON, PowerPlantFuelDebitV1, PowerPlantTickCreditV1,
+    PowerPlantTickSettlementOutcome, default_progression_construction_power_profiles,
+    default_progression_factory_profiles, default_progression_mining_recipe_profiles,
+    default_progression_vein_material_profiles, plan_power_plant_periodic_settlement_from_parts,
+};
 pub use self::starter_industrial::{
     IndustryProgressState, STARTER_ASSEMBLER_FACTORY_ID, STARTER_FEASIBILITY_SCRATCH_V1,
     STARTER_INDUSTRIAL_COMPLETION_BOUNDARY, STARTER_INDUSTRIAL_PROFILE_ID,

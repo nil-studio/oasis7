@@ -63,14 +63,16 @@ CQ-R01–CQ-R09 是本专题下列锚点保留的 CodeQL 专业合同，不是�
 
 ### 2.1 需求承接与分配表
 
-| 上游 requirement（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
-| --- | --- | --- | --- | --- |
-| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | 全面接入四语言；第 4、7 节 | [CQ-R01 分配](codeql-integration.design.md#cq-r01) | repository_health_engineer；qa_engineer 验收；领域边界由匹配角色复核 | 不证明所有缺陷均可检出  产品适用性：N/A；reason=本行仅定义仓库安全扫描工程接线与运营控制，不定义玩家功能或世界规则；scope=CQ-R01 的工程实现。四语言与完整 hosted 专业验收仍适用。 |
-| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | 不拖慢普通开发主链；第 5、6、8 节 | [CQ-R02 分配](codeql-integration.design.md#cq-r02) | repository_health_engineer；qa_engineer 验收；领域边界由匹配角色复核 | 不保证共享 hosted runner 绝无排队影响  产品适用性：N/A；reason=本行仅定义仓库安全扫描工程接线与运营控制，不定义玩家功能或世界规则；scope=CQ-R02 的工程实现。四语言与完整 hosted 专业验收仍适用。 |
-| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | package 影响与分析上下文完整；第 4、5 节 | [CQ-R03 分配](codeql-integration.design.md#cq-r03) | repository_health_engineer；qa_engineer 验收；领域边界由匹配角色复核 | 不证明不受支持 nightly 路径  产品适用性：N/A；reason=本行仅定义仓库安全扫描工程接线与运营控制，不定义玩家功能或世界规则；scope=CQ-R03 的工程实现。四语言与完整 hosted 专业验收仍适用。 |
-| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | 并行而不抢占无限资源；第 6 节 | [CQ-R04 分配](codeql-integration.design.md#cq-r04) | repository_health_engineer；qa_engineer 验收；领域边界由匹配角色复核 | 不保证 GitHub 提供跨 workflow 优先级  产品适用性：N/A；reason=本行仅定义仓库安全扫描工程接线与运营控制，不定义玩家功能或世界规则；scope=CQ-R04 的工程实现。四语言与完整 hosted 专业验收仍适用。 |
-| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | 失败真实可见，不构造绿灯；第 8、9 节 | [CQ-R05 分配](codeql-integration.design.md#cq-r05) | repository_health_engineer；qa_engineer 验收；领域边界由匹配角色复核 | 观察态不等于安全合入担保  产品适用性：N/A；reason=本行仅定义仓库安全扫描工程接线与运营控制，不定义玩家功能或世界规则；scope=CQ-R05 的工程实现。四语言与完整 hosted 专业验收仍适用。 |
-| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | 能运营、排障、回退；第 9、11、14 节 | [CQ-R09 分配](codeql-integration.design.md#cq-r09) | repository_health_engineer；qa_engineer 验收；领域边界由匹配角色复核 | 不承诺当前已有健康运行数据  产品适用性：N/A；reason=本行仅定义仓库安全扫描工程接线与运营控制，不定义玩家功能或世界规则；scope=CQ-R09 的工程实现。四语言与完整 hosted 专业验收仍适用。 |
+> **本表共用外部 owner 与产品非适用性：** 6 项条款统一由 `repository_health_engineer` 主责、`qa_engineer` 验收、领域边界由匹配角色复核；各行仅定义仓库安全扫描工程接线与运营控制，不定义玩家功能或世界规则（四语言与完整 hosted 专业验收仍适用）。
+
+| 上游 requirement（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 明确排除或未覆盖范围 |
+| --- | --- | --- | --- |
+| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | 全面接入四语言；第 4、7 节 | [CQ-R01 分配](#cq-r01) | 不证明所有缺陷均可检出；产品 N/A：reason=仓库安全扫描工程控制；scope=CQ-R01 |
+| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | 不拖慢普通开发主链；第 5、6、8 节 | [CQ-R02 分配](#cq-r02) | 不保证共享 hosted runner 绝无排队影响；产品 N/A：reason=仓库安全扫描工程控制；scope=CQ-R02 |
+| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | package 影响与分析上下文完整；第 4、5 节 | [CQ-R03 分配](#cq-r03) | 不证明不受支持 nightly 路径；产品 N/A：reason=仓库安全扫描工程控制；scope=CQ-R03 |
+| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | 并行而不抢占无限资源；第 6 节 | [CQ-R04 分配](#cq-r04) | 不保证 GitHub 提供跨 workflow 优先级；产品 N/A：reason=仓库安全扫描工程控制；scope=CQ-R04 |
+| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | 失败真实可见，不构造绿灯；第 8、9 节 | [CQ-R05 分配](#cq-r05) | 观察态不等于安全合入担保；产品 N/A：reason=仓库安全扫描工程控制；scope=CQ-R05 |
+| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | 能运营、排障、回退；第 9、11、14 节 | [CQ-R09 分配](#cq-r09) | 不承诺当前已有健康运行数据；产品 N/A：reason=仓库安全扫描工程控制；scope=CQ-R09 |
 
 <a id="cq-r01"></a>**CQ-R01 — 全面接入四语言：** 由第 4、7 节中的完整契约与第 15–17 节验收负责，不缩减其范围。
 
@@ -116,7 +118,7 @@ JavaScript 单元显式设置官方 `CODEQL_EXTRACTOR_JAVASCRIPT_ALLOW_MINIFIED_
 
 纯 Python PR、纯 JS/HTML PR、纯 Rust PR 分别识别对应语言候选；跨语言与共享配置变更取相应并集，再按 §4.2.1 与批次模式取交集。Rust 当前为日频 baseline，Rust 候选不启动 PR 重型扫描；已启用 observe 的其他语言仍按影响执行。
 
-### 4.2.1 分批验收与启用控制
+#### 4.2.1 分批验收与启用控制
 
 四个稳定单元及 default/extended profile 是八个可独立验收范围；源码位置、native fixed-input helper 诊断、单 crate 或未证明可独立配置的 rule 不是运营批次。局部诊断 PASS 不能代替本批官方提取、查询、上传关联、覆盖与平台来源验收。失败或 unknown 保留原判定，不借其他批次补足。
 
@@ -437,14 +439,16 @@ build.rs/宏可能执行不可信代码，最小权限仍不等于无风险。�
 
 下表是现行专业验证方法，不能因历史 PR-S 仅含文档而将当前义务记为 N/A。已存在的离线测试分别检查 planner、workflow、health 与上传关联；它们不证明 hosted 提取/扫描、并发峰值或 observe 已验收。每次实际验证固定 source/tested tree、命令、退出结果与原始输出；本次文档修订没有运行这些测试或扫描。
 
-| 上游 requirement（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 验证方法、test/manual source、scenario/layer | evidence target | 未证明范围 |
-| --- | --- | --- | --- | --- | --- |
-| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | [CQ-R01](codeql-integration.design.md#cq-r01) | 全面接入四语言 | [离线测试源](../../../scripts/security/codeql-plan.test.py)；离线：`scripts/security/codeql-plan.test.py` 的 CQ-T02..06、T15/T37 与 `codeql-workflow.test.py` 的 first_introduction/default-extended 配置用例核对四语言选择和查询类别。按Hosted 验收（`codeql-operations.md#hosted-验收与回退`）执行 CQ-T16/17：四语言 default/extended 实际提取、执行、上传、控制样本及 coverage diagnostics 分别验真 | 现有 PR 与实际验证记录：fixture 与 hosted、tested tree、运行环境及原始输出分列；本次仅 docs 检查 | 不证明所有缺陷均可检出；本次不证明扫描已运行 |
-| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | [CQ-R02](codeql-integration.design.md#cq-r02) | 不拖慢普通开发主链 | [离线测试源](../../../scripts/security/codeql-plan.test.py)；离线：`scripts/security/codeql-plan.test.py` 的 CQ-T01、`codeql-workflow.test.py` 的 permissions_pins_and_no_business_chain 检查无关文档零重型计划与不引入业务构建。按Hosted 验收（`codeql-operations.md#hosted-验收与回退`）核对 §16 结构指标、required DAG/实际消费者及可比较运行耗时；静态测试不能证明 CI 延迟或 advisory 分类已有效 | 现有 PR 与实际验证记录：fixture 与 hosted、tested tree、运行环境及原始输出分列；本次仅 docs 检查 | 不保证共享 hosted runner 绝无排队影响；本次不证明扫描已运行 |
-| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | [CQ-R03](codeql-integration.design.md#cq-r03) | package 影响与分析上下文完整 | [离线测试源](../../../scripts/security/codeql-plan.test.py)；离线：`scripts/security/codeql-plan.test.py` CQ-T07..14 的旧/新消费者、实际 checkout、嵌入输入/可信 bootstrap 用例。按可信计划与权限（`codeql-operations.md#可信计划与权限`）核对真实 manifest inventory、build.rs/宏/features/targets 提取诊断及未覆盖路径，不能以路由清单代签 extractor coverage | 现有 PR 与实际验证记录：fixture 与 hosted、tested tree、运行环境及原始输出分列；本次仅 docs 检查 | 不证明不受支持 nightly 路径；本次不证明扫描已运行 |
-| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | [CQ-R04](codeql-integration.design.md#cq-r04) | 并行而不抢占无限资源 | [离线测试源](../../../scripts/security/codeql-workflow.test.py)；离线：`scripts/security/codeql-workflow.test.py` 的 shared_queue_empty_guard_and_cancel、baseline_maintenance_extended_single_slot 只核对配置合同。按Hosted 验收（`codeql-operations.md#hosted-验收与回退`）执行 CQ-T18..21：同PR新head取消、跨PR不互取消、pending保留、1/2槽位真实峰值及容量/取消状态，缺运行保留未验证 | 现有 PR 与实际验证记录：fixture 与 hosted、tested tree、运行环境及原始输出分列；本次仅 docs 检查 | 不保证 GitHub 提供跨 workflow 优先级；本次不证明扫描已运行 |
-| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | [CQ-R05](codeql-integration.design.md#cq-r05) | 失败真实可见，不构造绿灯 | [离线测试源](../../../scripts/security/codeql-workflow.test.py)；离线：`scripts/security/codeql-workflow.test.py`、`codeql-rust-production.test.py` 与 `codeql-plan.test.py` 的失败可见性与门禁约束用例。按状态解释（`codeql-operations.md#状态解释与排障`）核对真实 run/attempt/job/SARIF/analysis 和适用保护；fixture及报告退出零不证明扫描成功或required可豁免 | 现有 PR 与实际验证记录：fixture 与 hosted、tested tree、运行环境及原始输出分列；本次仅 docs 检查 | 观察态不等于安全合入担保；本次不证明扫描已运行 |
-| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | [CQ-R09](codeql-integration.design.md#cq-r09) | 能运营、排障、回退 | [离线测试源](../../../scripts/security/codeql-plan.test.py)；离线：`scripts/security/codeql-plan.test.py` CQ-T15/T37、`codeql-workflow.test.py` 的 disabled_modes_and_lifecycle/illegal_configuration_fails 与 health错误用例。按Hosted 验收与回退（`codeql-operations.md#hosted-验收与回退`）在明确授权后验证设置读回、baseline/observe/off实际计划、已有运行处置及required policy不变；文档不授权更改设置 | 现有 PR 与实际验证记录：fixture 与 hosted、tested tree、运行环境及原始输出分列；本次仅 docs 检查 | 不承诺当前已有健康运行数据；本次不证明扫描已运行 |
+> **本表共用 evidence target 与本次运行声明：** 6 项条款的 **evidence target** 均归入现有 PR 与实际验证记录（fixture 与 hosted、`tested tree`、运行环境及原始输出分列；本次仅 docs 检查，不证明扫描已运行）。
+
+| 上游 requirement（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 验证方法、test/manual source、scenario/layer | 未证明范围 |
+| --- | --- | --- | --- | --- |
+| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | [CQ-R01](#cq-r01) | 全面接入四语言 | [离线测试源](../../../scripts/security/codeql-plan.test.py)；离线：`scripts/security/codeql-plan.test.py` 的 CQ-T02..06、T15/T37 与 `codeql-workflow.test.py` 的 first_introduction/default-extended 配置用例核对四语言选择和查询类别。按Hosted 验收（`codeql-operations.md#hosted-验收与回退`）执行 CQ-T16/17：四语言 default/extended 实际提取、执行、上传、控制样本及 coverage diagnostics 分别验真 | 不证明所有缺陷均可检出 |
+| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | [CQ-R02](#cq-r02) | 不拖慢普通开发主链 | [离线测试源](../../../scripts/security/codeql-plan.test.py)；离线：`scripts/security/codeql-plan.test.py` 的 CQ-T01、`codeql-workflow.test.py` 的 permissions_pins_and_no_business_chain 检查无关文档零重型计划与不引入业务构建。按Hosted 验收（`codeql-operations.md#hosted-验收与回退`）核对 §16 结构指标、required DAG/实际消费者及可比较运行耗时；静态测试不能证明 CI 延迟或 advisory 分类已有效 | 不保证共享 hosted runner 绝无排队影响 |
+| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | [CQ-R03](#cq-r03) | package 影响与分析上下文完整 | [离线测试源](../../../scripts/security/codeql-plan.test.py)；离线：`scripts/security/codeql-plan.test.py` CQ-T07..14 的旧/新消费者、实际 checkout、嵌入输入/可信 bootstrap 用例。按可信计划与权限（`codeql-operations.md#可信计划与权限`）核对真实 manifest inventory、build.rs/宏/features/targets 提取诊断及未覆盖路径，不能以路由清单代签 extractor coverage | 不证明不受支持 nightly 路径 |
+| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | [CQ-R04](#cq-r04) | 并行而不抢占无限资源 | [离线测试源](../../../scripts/security/codeql-workflow.test.py)；离线：`scripts/security/codeql-workflow.test.py` 的 shared_queue_empty_guard_and_cancel、baseline_maintenance_extended_single_slot 只核对配置合同。按Hosted 验收（`codeql-operations.md#hosted-验收与回退`）执行 CQ-T18..21：同PR新head取消、跨PR不互取消、pending保留、1/2槽位真实峰值及容量/取消状态，缺运行保留未验证 | 不保证 GitHub 提供跨 workflow 优先级 |
+| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | [CQ-R05](#cq-r05) | 失败真实可见，不构造绿灯 | [离线测试源](../../../scripts/security/codeql-workflow.test.py)；离线：`scripts/security/codeql-workflow.test.py`、`codeql-rust-production.test.py` 与 `codeql-plan.test.py` 的失败可见性与门禁约束用例。按状态解释（`codeql-operations.md#状态解释与排障`）核对真实 run/attempt/job/SARIF/analysis 和适用保护；fixture及报告退出零不证明扫描成功或required可豁免 | 观察态不等于安全合入担保 |
+| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | [CQ-R09](#cq-r09) | 能运营、排障、回退 | [离线测试源](../../../scripts/security/codeql-plan.test.py)；离线：`scripts/security/codeql-plan.test.py` CQ-T15/T37、`codeql-workflow.test.py` 的 disabled_modes_and_lifecycle/illegal_configuration_fails 与 health错误用例。按Hosted 验收与回退（`codeql-operations.md#hosted-验收与回退`）在明确授权后验证设置读回、baseline/observe/off实际计划、已有运行处置及required policy不变；文档不授权更改设置 | 不承诺当前已有健康运行数据 |
 
 <a id="12-最少-pr-的交付划分"></a>
 <a id="121-pr-s规范与设计"></a>

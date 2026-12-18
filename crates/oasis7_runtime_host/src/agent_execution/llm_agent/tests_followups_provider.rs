@@ -109,9 +109,10 @@ fn llm_agent_segments_move_agent_when_target_distance_exceeds_limit() {
     );
 
     let trace = behavior.take_decision_trace().expect("trace");
-    assert!(trace.llm_step_trace.iter().any(|step| step
-        .output_summary
-        .contains("segmented by distance guardrail")));
+    assert!(trace.llm_step_trace.iter().any(|step| {
+        step.output_summary
+            .contains("segmented by distance guardrail")
+    }));
 }
 
 #[test]
@@ -189,61 +190,88 @@ fn llm_agent_uses_relay_fallback_after_move_distance_exceeded_history() {
     );
 
     let trace = behavior.take_decision_trace().expect("trace");
-    assert!(trace.llm_step_trace.iter().any(|step| step
-        .output_summary
-        .contains("fallback relay after move_distance_exceeded")));
+    assert!(trace.llm_step_trace.iter().any(|step| {
+        step.output_summary
+            .contains("fallback relay after move_distance_exceeded")
+    }));
 }
 
 #[test]
-fn llm_agent_hard_switches_schedule_recipe_to_next_uncovered_recipe() {
-    let client = MockClient {
-        output: Some(
-            r#"{"decision":"schedule_recipe","owner":"self","factory_id":"factory.alpha","recipe_id":"recipe.assembler.control_chip","batches":1}"#.to_string(),
-        ),
-        err: None,
-    };
-    let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
-    seed_known_factory(
-        &mut behavior,
-        "factory.alpha",
-        "factory.smelter.mk1",
-        "loc-home",
-    );
+fn llm_agent_hard_switches_schedule_recipe_across_smelter_assembler_and_noncanonical_factories() {
+    struct HardSwitchCase<'a> {
+        requested_factory_id: &'a str,
+        seeded_factories: &'a [(&'a str, &'a str)],
+        expected_factory_id: &'a str,
+        expected_recipe_id: &'a str,
+    }
+    let cases = [
+        HardSwitchCase {
+            requested_factory_id: "factory.alpha",
+            seeded_factories: &[("factory.alpha", "factory.smelter.mk1")],
+            expected_factory_id: "factory.alpha",
+            expected_recipe_id: "recipe.smelter.iron_ingot",
+        },
+        HardSwitchCase {
+            requested_factory_id: "factory.alpha",
+            seeded_factories: &[("factory.alpha", "factory.assembler.mk1")],
+            expected_factory_id: "factory.alpha",
+            expected_recipe_id: "recipe.assembler.gear",
+        },
+        HardSwitchCase {
+            requested_factory_id: "factory.assembler.legacy",
+            seeded_factories: &[
+                ("factory.assembler.legacy", "factory.assembler.mk1"),
+                ("factory.assembler.current", "factory.assembler.mk1"),
+            ],
+            expected_factory_id: "factory.assembler.legacy",
+            expected_recipe_id: "recipe.assembler.gear",
+        },
+    ];
 
-    establish_completed_recipe_for_test(
-        &mut behavior,
-        "recipe.assembler.control_chip",
-    );
+    for HardSwitchCase {
+        requested_factory_id,
+        seeded_factories,
+        expected_factory_id,
+        expected_recipe_id,
+    } in cases
+    {
+        let client = MockClient {
+            output: Some(format!(
+                r#"{{"decision":"schedule_recipe","owner":"self","factory_id":"{requested_factory_id}","recipe_id":"recipe.assembler.control_chip","batches":1}}"#
+            )),
+            err: None,
+        };
+        let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
+        for (factory_id, factory_kind) in seeded_factories {
+            seed_known_factory(&mut behavior, factory_id, factory_kind, "loc-home");
+        }
+        establish_completed_recipe_for_test(&mut behavior, "recipe.assembler.control_chip");
 
-    let mut observation = make_observation();
-    observation
-        .self_resources
-        .add(ResourceKind::Data, 24)
-        .expect("add test hardware");
-    observation
-        .self_resources
-        .add(ResourceKind::Electricity, 100)
-        .expect("add test electricity");
-    observation
-        .self_resources
-        .add(ResourceKind::Electricity, 100)
-        .expect("add test electricity");
+        let mut observation = make_observation();
+        observation
+            .self_resources
+            .add(ResourceKind::Data, 24)
+            .expect("add test hardware");
+        observation
+            .self_resources
+            .add(ResourceKind::Electricity, 200)
+            .expect("add test electricity");
 
-    let decision = behavior.decide(&observation);
-    assert_eq!(
-        decision,
-        AgentDecision::Act(Action::ScheduleRecipe {
-            owner: ResourceOwner::Agent {
-                agent_id: "agent-1".to_string(),
-            },
-            factory_id: "factory.alpha".to_string(),
-            recipe_id: "recipe.smelter.iron_ingot".to_string(),
-            batches: 1,
-        })
-    );
-
-    let trace = behavior.take_decision_trace().expect("trace");
-    assert!(!trace.llm_step_trace.is_empty());
+        let decision = behavior.decide(&observation);
+        assert_eq!(
+            decision,
+            AgentDecision::Act(Action::ScheduleRecipe {
+                owner: ResourceOwner::Agent {
+                    agent_id: "agent-1".to_string(),
+                },
+                factory_id: expected_factory_id.to_string(),
+                recipe_id: expected_recipe_id.to_string(),
+                batches: 1,
+            })
+        );
+        let trace = behavior.take_decision_trace().expect("trace");
+        assert!(!trace.llm_step_trace.is_empty());
+    }
 }
 
 #[test]
@@ -447,181 +475,142 @@ fn llm_agent_bounds_recipe_completion_replay_window_and_preserves_recent_replays
 }
 
 #[test]
-fn llm_agent_keeps_hard_switch_within_current_factory_kind() {
-    let client = MockClient {
-        output: Some(
-            r#"{"decision":"schedule_recipe","owner":"self","factory_id":"factory.alpha","recipe_id":"recipe.assembler.control_chip","batches":1}"#.to_string(),
+#[allow(clippy::type_complexity)]
+fn llm_agent_finishes_remaining_smelter_coverage_before_cross_factory_handoff() {
+    let cases: [(
+        &[(&str, &str, &str)],
+        &[&str],
+        Vec<ObservedLocation>,
+        &str,
+        &str,
+    ); 3] = [
+        (
+            &[
+                ("factory.smelter.1", "factory.smelter.mk1", "loc-home"),
+                ("factory.assembler.1", "factory.assembler.mk1", "loc-home"),
+            ],
+            &[
+                "recipe.smelter.iron_ingot",
+                "recipe.smelter.copper_wire",
+                "recipe.smelter.polymer_resin",
+                "recipe.smelter.alloy_plate",
+            ],
+            Vec::new(),
+            "factory.assembler.1",
+            "recipe.assembler.gear",
         ),
-        err: None,
-    };
-    let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
-    seed_known_factory(
-        &mut behavior,
-        "factory.alpha",
-        "factory.assembler.mk1",
-        "loc-home",
-    );
-
-    establish_completed_recipe_for_test(
-        &mut behavior,
-        "recipe.assembler.control_chip",
-    );
-
-    let mut observation = make_observation();
-    observation
-        .self_resources
-        .add(ResourceKind::Data, 24)
-        .expect("add test hardware");
-    observation
-        .self_resources
-        .add(ResourceKind::Electricity, 100)
-        .expect("add test electricity");
-
-    let decision = behavior.decide(&observation);
-    assert_eq!(
-        decision,
-        AgentDecision::Act(Action::ScheduleRecipe {
-            owner: ResourceOwner::Agent {
-                agent_id: "agent-1".to_string(),
-            },
-            factory_id: "factory.alpha".to_string(),
-            recipe_id: "recipe.assembler.gear".to_string(),
-            batches: 1,
-        })
-    );
-}
-
-#[test]
-fn llm_agent_hands_off_coverage_to_known_assembler_after_last_smelter_recipe() {
-    let client = MockClient {
-        output: Some(
-            r#"{"decision":"schedule_recipe","owner":"self","factory_id":"factory.smelter.1","recipe_id":"recipe.smelter.polymer_resin","batches":1}"#.to_string(),
+        (
+            &[
+                ("factory.smelter.1", "factory.smelter.mk1", "loc-smelter"),
+                (
+                    "factory.assembler.1",
+                    "factory.assembler.mk1",
+                    "loc-assembler",
+                ),
+            ],
+            &[
+                "recipe.smelter.iron_ingot",
+                "recipe.smelter.copper_wire",
+                "recipe.smelter.polymer_resin",
+            ],
+            vec![
+                ObservedLocation {
+                    location_id: "loc-smelter".to_string(),
+                    name: "smelter".to_string(),
+                    pos: GeoPos {
+                        x_cm: 0,
+                        y_cm: 0,
+                        z_cm: 0,
+                    },
+                    profile: Default::default(),
+                    distance_cm: 0,
+                },
+                ObservedLocation {
+                    location_id: "loc-assembler".to_string(),
+                    name: "assembler".to_string(),
+                    pos: GeoPos {
+                        x_cm: 500,
+                        y_cm: 0,
+                        z_cm: 0,
+                    },
+                    profile: Default::default(),
+                    distance_cm: 500,
+                },
+            ],
+            "factory.smelter.1",
+            "recipe.smelter.alloy_plate",
         ),
-        err: None,
-    };
-    let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
-    seed_known_factory(
-        &mut behavior,
-        "factory.smelter.1",
-        "factory.smelter.mk1",
-        "loc-home",
-    );
-    seed_known_factory(
-        &mut behavior,
-        "factory.assembler.1",
-        "factory.assembler.mk1",
-        "loc-home",
-    );
-
-    for recipe_id in [
-        "recipe.smelter.iron_ingot",
-        "recipe.smelter.copper_wire",
-        "recipe.smelter.polymer_resin",
-        "recipe.smelter.alloy_plate",
-    ] {
-        establish_completed_recipe_for_test(&mut behavior, recipe_id);
-    }
-
-    let mut observation = make_observation();
-    observation
-        .self_resources
-        .add(ResourceKind::Data, 24)
-        .expect("add test hardware");
-    observation
-        .self_resources
-        .add(ResourceKind::Electricity, 100)
-        .expect("add test electricity");
-
-    let decision = behavior.decide(&observation);
-    assert_eq!(
-        decision,
-        AgentDecision::Act(Action::ScheduleRecipe {
-            owner: ResourceOwner::Agent {
-                agent_id: "agent-1".to_string(),
-            },
-            factory_id: "factory.assembler.1".to_string(),
-            recipe_id: "recipe.assembler.gear".to_string(),
-            batches: 1,
-        })
-    );
-}
-
-#[test]
-fn llm_agent_moves_before_cross_factory_coverage_handoff() {
-    let client = MockClient {
-        output: Some(
-            r#"{"decision":"schedule_recipe","owner":"self","factory_id":"factory.smelter.1","recipe_id":"recipe.smelter.polymer_resin","batches":1}"#.to_string(),
+        (
+            &[("factory.smelter.1", "factory.smelter.mk1", "loc-home")],
+            &[
+                "recipe.smelter.iron_ingot",
+                "recipe.smelter.copper_wire",
+                "recipe.smelter.polymer_resin",
+            ],
+            vec![ObservedLocation {
+                location_id: "loc-home".to_string(),
+                name: "home".to_string(),
+                pos: GeoPos {
+                    x_cm: 0,
+                    y_cm: 0,
+                    z_cm: 0,
+                },
+                profile: Default::default(),
+                distance_cm: 0,
+            }],
+            "factory.smelter.1",
+            "recipe.smelter.alloy_plate",
         ),
-        err: None,
-    };
-    let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
-    seed_known_factory(
-        &mut behavior,
-        "factory.smelter.1",
-        "factory.smelter.mk1",
-        "loc-smelter",
-    );
-    seed_known_factory(
-        &mut behavior,
-        "factory.assembler.1",
-        "factory.assembler.mk1",
-        "loc-assembler",
-    );
-
-    for recipe_id in [
-        "recipe.smelter.iron_ingot",
-        "recipe.smelter.copper_wire",
-        "recipe.smelter.polymer_resin",
-    ] {
-        establish_completed_recipe_for_test(&mut behavior, recipe_id);
-    }
-
-    let mut observation = make_observation();
-    observation.visible_locations = vec![
-        ObservedLocation {
-            location_id: "loc-smelter".to_string(),
-            name: "smelter".to_string(),
-            pos: GeoPos {
-                x_cm: 0,
-                y_cm: 0,
-                z_cm: 0,
-            },
-            profile: Default::default(),
-            distance_cm: 0,
-        },
-        ObservedLocation {
-            location_id: "loc-assembler".to_string(),
-            name: "assembler".to_string(),
-            pos: GeoPos {
-                x_cm: 500,
-                y_cm: 0,
-                z_cm: 0,
-            },
-            profile: Default::default(),
-            distance_cm: 500,
-        },
     ];
-    observation
-        .self_resources
-        .add(ResourceKind::Data, 24)
-        .expect("add test hardware");
-    observation
-        .self_resources
-        .add(ResourceKind::Electricity, 100)
-        .expect("add test electricity");
 
-    let decision = behavior.decide(&observation);
-    assert_eq!(
-        decision,
-        AgentDecision::Act(Action::ScheduleRecipe {
-            owner: ResourceOwner::Agent {
-                agent_id: "agent-1".to_string(),
-            },
-            factory_id: "factory.smelter.1".to_string(),
-            recipe_id: "recipe.smelter.alloy_plate".to_string(),
-            batches: 1,
-        })
-    );
+    for (
+        seeded_factories,
+        completed_recipes,
+        visible_locations,
+        expected_factory,
+        expected_recipe,
+    ) in cases
+    {
+        let client = MockClient {
+            output: Some(
+                r#"{"decision":"schedule_recipe","owner":"self","factory_id":"factory.smelter.1","recipe_id":"recipe.smelter.polymer_resin","batches":1}"#.to_string(),
+            ),
+            err: None,
+        };
+        let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
+        for (factory_id, factory_kind, location_id) in seeded_factories {
+            seed_known_factory(&mut behavior, factory_id, factory_kind, location_id);
+        }
+        for recipe_id in completed_recipes {
+            establish_completed_recipe_for_test(&mut behavior, recipe_id);
+        }
+
+        let mut observation = make_observation();
+        if !visible_locations.is_empty() {
+            observation.visible_locations = visible_locations;
+        }
+        observation
+            .self_resources
+            .add(ResourceKind::Data, 24)
+            .expect("add test hardware");
+        observation
+            .self_resources
+            .add(ResourceKind::Electricity, 100)
+            .expect("add test electricity");
+
+        let decision = behavior.decide(&observation);
+        assert_eq!(
+            decision,
+            AgentDecision::Act(Action::ScheduleRecipe {
+                owner: ResourceOwner::Agent {
+                    agent_id: "agent-1".to_string(),
+                },
+                factory_id: expected_factory.to_string(),
+                recipe_id: expected_recipe.to_string(),
+                batches: 1,
+            })
+        );
+    }
 }
 
 #[test]
@@ -635,10 +624,7 @@ fn llm_agent_hard_switches_with_factory_kind_inferred_from_recipe_hint() {
     let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
     behavior.remember_factory_location_hint("factory.alpha", "loc-home", None);
 
-    establish_completed_recipe_for_test(
-        &mut behavior,
-        "recipe.assembler.control_chip",
-    );
+    establish_completed_recipe_for_test(&mut behavior, "recipe.assembler.control_chip");
 
     let mut observation = make_observation();
     observation.visible_locations = vec![ObservedLocation {
@@ -669,116 +655,6 @@ fn llm_agent_hard_switches_with_factory_kind_inferred_from_recipe_hint() {
                 agent_id: "agent-1".to_string(),
             },
             factory_id: "factory.alpha".to_string(),
-            recipe_id: "recipe.assembler.gear".to_string(),
-            batches: 1,
-        })
-    );
-}
-
-#[test]
-fn llm_agent_builds_missing_factory_before_cross_stage_coverage_handoff() {
-    let client = MockClient {
-        output: Some(
-            r#"{"decision":"schedule_recipe","owner":"self","factory_id":"factory.smelter.1","recipe_id":"recipe.smelter.polymer_resin","batches":1}"#.to_string(),
-        ),
-        err: None,
-    };
-    let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
-    seed_known_factory(
-        &mut behavior,
-        "factory.smelter.1",
-        "factory.smelter.mk1",
-        "loc-home",
-    );
-
-    for recipe_id in [
-        "recipe.smelter.iron_ingot",
-        "recipe.smelter.copper_wire",
-        "recipe.smelter.polymer_resin",
-    ] {
-        establish_completed_recipe_for_test(&mut behavior, recipe_id);
-    }
-
-    let mut observation = make_observation();
-    observation.visible_locations = vec![ObservedLocation {
-        location_id: "loc-home".to_string(),
-        name: "home".to_string(),
-        pos: GeoPos {
-            x_cm: 0,
-            y_cm: 0,
-            z_cm: 0,
-        },
-        profile: Default::default(),
-        distance_cm: 0,
-    }];
-    observation
-        .self_resources
-        .add(ResourceKind::Data, 24)
-        .expect("add test hardware");
-    observation
-        .self_resources
-        .add(ResourceKind::Electricity, 100)
-        .expect("add test electricity");
-
-    let decision = behavior.decide(&observation);
-    assert_eq!(
-        decision,
-        AgentDecision::Act(Action::ScheduleRecipe {
-            owner: ResourceOwner::Agent {
-                agent_id: "agent-1".to_string(),
-            },
-            factory_id: "factory.smelter.1".to_string(),
-            recipe_id: "recipe.smelter.alloy_plate".to_string(),
-            batches: 1,
-        })
-    );
-}
-
-#[test]
-fn llm_agent_preserves_hard_switch_on_noncanonical_same_kind_factory() {
-    let client = MockClient {
-        output: Some(
-            r#"{"decision":"schedule_recipe","owner":"self","factory_id":"factory.assembler.legacy","recipe_id":"recipe.assembler.control_chip","batches":1}"#.to_string(),
-        ),
-        err: None,
-    };
-    let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
-    seed_known_factory(
-        &mut behavior,
-        "factory.assembler.legacy",
-        "factory.assembler.mk1",
-        "loc-home",
-    );
-    seed_known_factory(
-        &mut behavior,
-        "factory.assembler.current",
-        "factory.assembler.mk1",
-        "loc-home",
-    );
-
-    establish_completed_recipe_for_test(
-        &mut behavior,
-        "recipe.assembler.control_chip",
-    );
-
-    let mut observation = make_observation();
-    observation
-        .self_resources
-        .add(ResourceKind::Data, 24)
-        .expect("add test hardware");
-    observation
-        .self_resources
-        .add(ResourceKind::Electricity, 100)
-        .expect("add test electricity");
-
-    let decision = behavior.decide(&observation);
-    assert_eq!(
-        decision,
-        AgentDecision::Act(Action::ScheduleRecipe {
-            owner: ResourceOwner::Agent {
-                agent_id: "agent-1".to_string(),
-            },
-            factory_id: "factory.assembler.legacy".to_string(),
             recipe_id: "recipe.assembler.gear".to_string(),
             batches: 1,
         })
@@ -930,13 +806,16 @@ fn llm_agent_rewrites_wait_ticks_to_sustained_schedule_after_full_recipe_coverag
     );
 
     let trace = behavior.take_decision_trace().expect("trace");
-    assert!(trace.llm_step_trace.iter().any(|step| step
-        .output_summary
-        .contains("wait_ticks(3) rewritten to sustained production")));
-    assert!(trace
-        .llm_step_trace
-        .iter()
-        .any(|step| step.output_summary.contains("decision_rewrite={")));
+    assert!(trace.llm_step_trace.iter().any(|step| {
+        step.output_summary
+            .contains("wait_ticks(3) rewritten to sustained production")
+    }));
+    assert!(
+        trace
+            .llm_step_trace
+            .iter()
+            .any(|step| step.output_summary.contains("decision_rewrite={"))
+    );
 }
 
 #[test]
@@ -1024,13 +903,16 @@ fn llm_agent_rewrites_wait_to_recovery_action_after_full_recipe_coverage() {
     );
 
     let trace = behavior.take_decision_trace().expect("trace");
-    assert!(trace.llm_step_trace.iter().any(|step| step
-        .output_summary
-        .contains("wait rewritten to sustained production")));
-    assert!(trace
-        .llm_step_trace
-        .iter()
-        .any(|step| step.output_summary.contains("decision_rewrite={")));
+    assert!(trace.llm_step_trace.iter().any(|step| {
+        step.output_summary
+            .contains("wait rewritten to sustained production")
+    }));
+    assert!(
+        trace
+            .llm_step_trace
+            .iter()
+            .any(|step| step.output_summary.contains("decision_rewrite={"))
+    );
 }
 
 #[test]
@@ -1072,10 +954,12 @@ fn llm_agent_reroutes_schedule_recipe_when_hardware_cannot_cover_one_batch() {
     );
 
     let trace = behavior.take_decision_trace().expect("trace");
-    assert!(trace
-        .llm_step_trace
-        .iter()
-        .any(|step| step.output_summary.contains("batches clamped")));
+    assert!(
+        trace
+            .llm_step_trace
+            .iter()
+            .any(|step| step.output_summary.contains("batches clamped"))
+    );
 }
 
 #[test]
@@ -1184,7 +1068,8 @@ fn llm_agent_clamps_mine_compound_mass_by_known_location_availability() {
     );
 
     let trace = behavior.take_decision_trace().expect("trace");
-    assert!(trace.llm_step_trace.iter().any(|step| step
-        .output_summary
-        .contains("clamped by known_location_compound_available")));
+    assert!(trace.llm_step_trace.iter().any(|step| {
+        step.output_summary
+            .contains("clamped by known_location_compound_available")
+    }));
 }

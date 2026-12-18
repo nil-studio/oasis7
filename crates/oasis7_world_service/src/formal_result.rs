@@ -283,8 +283,7 @@ impl FormalBusinessResultTreeV1 {
                 .world_service_results
                 .get(&key)
             {
-                correlation::validate_result(&key, stored_value)?;
-                serde_json::from_value(stored_value.clone()).map_err(|error| error.to_string())?
+                correlation::validate_result_record(&key, stored_value)?
             } else if world.state().retained_history_root.is_some() {
                 world
                     .read_retained_world_service_result(&key)

@@ -13,7 +13,7 @@ pub mod correlation {
         value: &serde_json::Value,
     ) -> Result<CanonicalIntentResultV1, String> {
         let result: CanonicalIntentResultV1 =
-            serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+            serde::Deserialize::deserialize(value).map_err(|e| e.to_string())?;
         result.request.validate().map_err(|e| e.to_string())?;
         if derive_correlation(
             result.request.correlation.key.world.clone(),

@@ -380,7 +380,7 @@ const invalidSession = error => ["session_expired", "session_revoked", "authenti
 
 /** No authenticator UI is opened until an explicit button click. No bearer is persisted. */
 export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(), onAuthenticated = () => {},
-  onJoinWorld, onSessionInvalidated = () => {}, onAccountState = () => {} } = {}) {
+  gateLocale, beginHandoff, onJoinWorld, onSessionInvalidated = () => {}, onAccountState = () => {} } = {}) {
   let disposed = false;
   let busy = false;
   let generation = 0;
@@ -391,6 +391,8 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
   let credentialList = [];
   let sessionList = [];
   let notice = "";
+  let awaitingLogin = false;
+  const label = (zh, en) => gateLocale === "en" ? en : zh;
   let managementErrors = {};
   let credentialsLoaded = false;
   let takeover = null;
@@ -403,7 +405,7 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
   }
   async function run(action) {
     if (busy || disposed) return;
-    busy = true; notice = ""; render();
+    busy = true; awaitingLogin = false; notice = ""; render();
     try { await action(); await refresh(); }
     catch (error) {
       if (["session_expired", "session_revoked", "account_frozen"].includes(error.code)) invalidate();
@@ -418,11 +420,23 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
     }
     finally { busy = false; render(); }
   }
+  async function finishPasskey(result, handoff, expectedPhase) {
+    await refresh(true);
+    if (!disposed && handoff && onJoinWorld && !pendingOperation && !takeover &&
+        result.phase === expectedPhase && result.next_action !== "fresh_authentication" &&
+        account?.account_id && account.account_id === result.account?.account_id &&
+        handoff(account.account_id)) {
+      // Reuse admission and its explicit conflict/recovery UI, never request takeover here.
+      await onJoinWorld(account);
+    }
+  }
   function render() {
     if (disposed) return;
     root.replaceChildren(); root.setAttribute("aria-busy", String(busy));
-    root.append(element("h2", account ? "账号与安全" : "进入 Oasis7"));
-    const status = element("p", notice || (account ? "账号已登录。进入世界后才会申请玩家资格和控制会话。" : "使用通行密钥，通过指纹、面容或设备解锁创建账号，无需填写邮箱。"));
+    if (account || !gateLocale) root.append(element("h2", account ? "账号与安全" : "进入 Oasis7"));
+    const status = element("p", notice || (account ? "账号已登录。进入世界后才会申请玩家资格和控制会话。" : label(
+      "使用通行密钥，通过指纹、面容或设备解锁创建账号，无需填写邮箱。",
+      "Use your fingerprint, face or device unlock. No email required.")));
     status.setAttribute("role", "status"); root.append(status);
     if (pendingOperation) {
       root.append(element("p", `待核对操作：${pendingOperation}`));
@@ -437,20 +451,24 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
       }));
     }
     if (!account) {
-      root.append(button("免邮箱创建账号", async () => {
+      const registerButton = button(label("免邮箱创建账号", "Create account without email"), async () => {
+        const handoff = beginHandoff?.();
         const result = await client.register();
         if (result.next_action === "fresh_authentication" || result.phase === "operation_committed") {
-          pendingOperation = null; notice = "账号已创建。请使用刚登记的通行密钥重新登录，再申请进入世界。";
+          awaitingLogin = true; pendingOperation = null; notice = "账号已创建。请使用刚登记的通行密钥重新登录，再申请进入世界。";
         }
-        await refresh(true);
-      }, !capabilities.registration_enabled || !capabilities.passkey?.available));
-      root.append(button("使用通行密钥登录", async () => {
+        await finishPasskey(result, handoff, "account_registered");
+      }, !capabilities.registration_enabled || !capabilities.passkey?.available);
+      const loginButton = button(label("使用通行密钥登录", "Sign in with passkey"), async () => {
+        const handoff = beginHandoff?.();
         const result = await client.login();
         if (result.next_action === "fresh_authentication" || result.phase === "operation_committed") {
-          pendingOperation = null; notice = "原登录操作已完成，但当前浏览器没有登录会话。请重新进行通行密钥认证。";
+          awaitingLogin = true; pendingOperation = null; notice = "原登录操作已完成，但当前浏览器没有登录会话。请重新进行通行密钥认证。";
         }
-        await refresh(true);
-      }, !capabilities.passkey?.available));
+        await finishPasskey(result, handoff, "authenticated");
+      }, !capabilities.passkey?.available);
+      if (awaitingLogin) root.append(loginButton, registerButton);
+      else root.append(registerButton, loginButton);
       if (capabilities.native_key?.available) renderImportedKey(root, { account, busy, client, run, isActive: () => !disposed, onAuthenticated: () => refresh(true) });
       renderAccountEmailRecovery(root, { state: emailRecoveryState, account, credentials: credentialList, capabilities, client, run, render });
       return;
@@ -525,11 +543,13 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
     catch (error) {
       if (!invalidSession(error)) throw error;
       nextAccount = null;
-      if (!disposed && revision === generation) notice = accountErrorNotice(error, "会话确认");
+      const anonymous = !account && (awaitingLogin || (!notifyAuthenticated && revision === 1)) &&
+        error.code === "session_expired" && error.status === 401 && error.endpoint === "/session";
+      if (!disposed && revision === generation && !anonymous) notice = accountErrorNotice(error, "会话确认");
     }
     if (disposed || revision !== generation) return;
     if (!nextAccount) invalidate();
-    else { account = nextAccount; onAccountState({ signedIn: true }); credentialList = []; sessionList = []; managementErrors = {}; credentialsLoaded = false; }
+    else { account = nextAccount; onAccountState({ signedIn: true, accountId: account.account_id }); credentialList = []; sessionList = []; managementErrors = {}; credentialsLoaded = false; }
     render();
     if (notifyAuthenticated && account) onAuthenticated(account);
     if (account) void loadManagement(revision);

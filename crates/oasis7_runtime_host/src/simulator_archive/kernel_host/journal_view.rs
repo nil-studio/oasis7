@@ -49,7 +49,21 @@ impl<'a> WorldJournalView<'a> {
     ) -> impl DoubleEndedIterator<Item = WorldEventRef<'a>> + ExactSizeIterator + 'a {
         (0..self.len()).map(move |index| self.get(index).expect("journal index in bounds"))
     }
+    /// Serialize the versioned WorldJournal without cloning events or sidecar data.
+    pub fn archive(self) -> impl serde::Serialize + 'a {
+        #[derive(serde::Serialize)]
+        struct Archive<'a> {
+            version: u32,
+            events: WorldJournalView<'a>,
+        }
+
+        Archive {
+            version: JOURNAL_VERSION,
+            events: self,
+        }
+    }
 }
+
 impl PartialEq for WorldJournalView<'_> {
     fn eq(&self, other: &Self) -> bool {
         self.iter().eq(other.iter())

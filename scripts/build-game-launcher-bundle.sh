@@ -22,7 +22,6 @@ Usage: ./scripts/build-game-launcher-bundle.sh [options]
 Build a distributable launcher bundle:
 - bin/oasis7_game_launcher
 - bin/oasis7_web_launcher
-- bin/oasis7_viewer_live
 - bin/oasis7_local_server
 - bin/oasis7_chain_runtime
 - web/ (prebuilt viewer static assets)
@@ -279,7 +278,6 @@ if [[ -n "$WEB_DIST_SOURCE" ]]; then
 fi
 LAUNCHER_BIN_NAME="$(resolve_binary_name oasis7_game_launcher "$TARGET_TRIPLE")"
 WEB_LAUNCHER_BIN_NAME="$(resolve_binary_name oasis7_web_launcher "$TARGET_TRIPLE")"
-LIVE_BIN_NAME="$(resolve_binary_name oasis7_viewer_live "$TARGET_TRIPLE")"
 LOCAL_SERVER_BIN_NAME="$(resolve_binary_name oasis7_local_server "$TARGET_TRIPLE")"
 CHAIN_BIN_NAME="$(resolve_binary_name oasis7_chain_runtime "$TARGET_TRIPLE")"
 WORLD_REPAIR_REBUILD_BIN_NAME="$(resolve_binary_name oasis7_world_repair_rebuild "$TARGET_TRIPLE")"
@@ -326,14 +324,13 @@ if [[ -n "$OPS_OUT_DIR" ]]; then
   run mkdir -p "$OPS_BIN_DIR"
 fi
 
-# 1) Build native binaries for launcher/live/chain runtime.
+# 1) Build native binaries for the launcher, local server and chain runtime.
 BUNDLE_NATIVE_BUILD_ARGS=(
   -p oasis7_chain_runtime
   -p oasis7_launcher_backend
   -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host
   --bin oasis7_game_launcher
   --bin oasis7_web_launcher
-  --bin oasis7_viewer_live
   --bin oasis7_local_server
   --bin oasis7_chain_runtime
 )
@@ -359,7 +356,6 @@ fi
 
 LAUNCHER_SRC="$NATIVE_TARGET_DIR/$TARGET_OUTPUT_SUBDIR/$LAUNCHER_BIN_NAME"
 WEB_LAUNCHER_SRC="$NATIVE_TARGET_DIR/$TARGET_OUTPUT_SUBDIR/$WEB_LAUNCHER_BIN_NAME"
-LIVE_SRC="$NATIVE_TARGET_DIR/$TARGET_OUTPUT_SUBDIR/$LIVE_BIN_NAME"
 LOCAL_SERVER_SRC="$NATIVE_TARGET_DIR/$TARGET_OUTPUT_SUBDIR/$LOCAL_SERVER_BIN_NAME"
 CHAIN_SRC="$NATIVE_TARGET_DIR/$TARGET_OUTPUT_SUBDIR/$CHAIN_BIN_NAME"
 WORLD_REPAIR_REBUILD_SRC="$NATIVE_TARGET_DIR/$TARGET_OUTPUT_SUBDIR/$WORLD_REPAIR_REBUILD_BIN_NAME"
@@ -370,7 +366,6 @@ SERVICE_READBACK_SRC="$ROOT_DIR/scripts/service-readback"
 if [[ -n "$NATIVE_BINARIES" ]]; then
   LAUNCHER_SRC="$NATIVE_BINARIES/bin/$LAUNCHER_BIN_NAME"
   WEB_LAUNCHER_SRC="$NATIVE_BINARIES/bin/$WEB_LAUNCHER_BIN_NAME"
-  LIVE_SRC="$NATIVE_BINARIES/bin/$LIVE_BIN_NAME"
   LOCAL_SERVER_SRC="$NATIVE_BINARIES/bin/$LOCAL_SERVER_BIN_NAME"
   CHAIN_SRC="$NATIVE_BINARIES/bin/$CHAIN_BIN_NAME"
   WORLD_REPAIR_REBUILD_SRC="$NATIVE_BINARIES/ops/bin/$WORLD_REPAIR_REBUILD_BIN_NAME"
@@ -381,7 +376,6 @@ fi
 if [[ "$DRY_RUN" != "1" ]]; then
   [[ -f "$LAUNCHER_SRC" ]] || { echo "error: launcher binary not found: $LAUNCHER_SRC" >&2; exit 1; }
   [[ -f "$WEB_LAUNCHER_SRC" ]] || { echo "error: web launcher binary not found: $WEB_LAUNCHER_SRC" >&2; exit 1; }
-  [[ -f "$LIVE_SRC" ]] || { echo "error: oasis7_viewer_live binary not found: $LIVE_SRC" >&2; exit 1; }
   [[ -f "$LOCAL_SERVER_SRC" ]] || { echo "error: oasis7_local_server binary not found: $LOCAL_SERVER_SRC" >&2; exit 1; }
   [[ -f "$CHAIN_SRC" ]] || { echo "error: oasis7_chain_runtime binary not found: $CHAIN_SRC" >&2; exit 1; }
   if [[ -n "$OPS_OUT_DIR" ]]; then
@@ -393,7 +387,8 @@ fi
 
 replace_file "$LAUNCHER_SRC" "$BUNDLE_BIN_DIR/$LAUNCHER_BIN_NAME"
 replace_file "$WEB_LAUNCHER_SRC" "$BUNDLE_BIN_DIR/$WEB_LAUNCHER_BIN_NAME"
-replace_file "$LIVE_SRC" "$BUNDLE_BIN_DIR/$LIVE_BIN_NAME"
+# Reused bundle directories may still have the former Viewer executable.
+run rm -f -- "$BUNDLE_BIN_DIR/oasis7_viewer_live" "$BUNDLE_BIN_DIR/oasis7_viewer_live.exe"
 replace_file "$LOCAL_SERVER_SRC" "$BUNDLE_BIN_DIR/$LOCAL_SERVER_BIN_NAME"
 replace_file "$CHAIN_SRC" "$BUNDLE_BIN_DIR/$CHAIN_BIN_NAME"
 if [[ -n "$OPS_OUT_DIR" ]]; then
@@ -479,13 +474,8 @@ run bash -lc "cat > '$OUT_DIR/run-game.sh' <<'LAUNCH'
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT_DIR=\"\$(cd \"\$(dirname \"\${BASH_SOURCE[0]}\")\" && pwd)\"
-CHAIN_STORAGE_PROFILE=\"\${OASIS7_CHAIN_STORAGE_PROFILE:-}\"
-CHAIN_STORAGE_PROFILE_ARGS=()
-if [[ -n \"\$CHAIN_STORAGE_PROFILE\" ]]; then
-  CHAIN_STORAGE_PROFILE_ARGS=(--chain-storage-profile \"\$CHAIN_STORAGE_PROFILE\")
-fi
-OASIS7_CHAIN_RUNTIME_BIN=\"\$ROOT_DIR/bin/$CHAIN_BIN_NAME\" \
-\"\$ROOT_DIR/bin/$LAUNCHER_BIN_NAME\" --viewer-static-dir \"\$ROOT_DIR/web\" \"\${CHAIN_STORAGE_PROFILE_ARGS[@]}\" \"\$@\"
+OASIS7_LOCAL_SERVER_BIN=\"\${OASIS7_LOCAL_SERVER_BIN:-\$ROOT_DIR/bin/$LOCAL_SERVER_BIN_NAME}\" \
+\"\$ROOT_DIR/bin/$LAUNCHER_BIN_NAME\" --viewer-static-dir \"\$ROOT_DIR/web\" \"\$@\"
 LAUNCH"
 run chmod +x "$OUT_DIR/run-game.sh"
 
@@ -524,13 +514,9 @@ LAUNCH"
 @echo off
 setlocal
 set \"ROOT_DIR=%~dp0\"
-set \"OASIS7_CHAIN_RUNTIME_BIN=%ROOT_DIR%bin\\$CHAIN_BIN_NAME\"
+if not defined OASIS7_LOCAL_SERVER_BIN set \"OASIS7_LOCAL_SERVER_BIN=%ROOT_DIR%bin\\$LOCAL_SERVER_BIN_NAME\"
 set \"OASIS7_GAME_STATIC_DIR=%ROOT_DIR%web\"
-if defined OASIS7_CHAIN_STORAGE_PROFILE (
-  \"%ROOT_DIR%bin\\$LAUNCHER_BIN_NAME\" --chain-storage-profile \"%OASIS7_CHAIN_STORAGE_PROFILE%\" %*
-) else (
-  \"%ROOT_DIR%bin\\$LAUNCHER_BIN_NAME\" %*
-)
+\"%ROOT_DIR%bin\\$LAUNCHER_BIN_NAME\" %*
 LAUNCH"
 fi
 
@@ -538,6 +524,9 @@ run bash -lc "cat > '$OUT_DIR/README.txt' <<'README'
 oasis7 Launcher Bundle
 
 Quick start:
+For an external world, load its authenticated World Service configuration.
+For a managed local world, load its private/viewer.env and set
+OASIS7_LOCAL_WORLD_DIR, OASIS7_LOCAL_NODE_CONFIG and OASIS7_LOCAL_NODE_ID.
 1) CLI launcher: ./run-game.sh
 2) Web launcher (headless JSON control plane): ./run-web-launcher.sh --listen-bind 0.0.0.0:5410
 3) Direct chain runtime: ./run-chain-runtime.sh
@@ -549,7 +538,7 @@ Optional:
 - Enable LLM mode: ./run-game.sh --with-llm
 - Disable auto-open browser: ./run-game.sh --no-open-browser
 - Override chain storage profile without hardcoding wrapper defaults:
-  OASIS7_CHAIN_STORAGE_PROFILE=release_default ./run-game.sh
+  OASIS7_CHAIN_STORAGE_PROFILE=release_default ./run-chain-runtime.sh
   OASIS7_CHAIN_STORAGE_PROFILE=soak_forensics ./run-web-launcher.sh --listen-bind 0.0.0.0:5410
 
 Upgrade policy (current truth):
@@ -564,7 +553,6 @@ Upgrade policy (current truth):
 Bundle layout:
 - bin/oasis7_game_launcher
 - bin/oasis7_web_launcher
-- bin/oasis7_viewer_live
 - bin/oasis7_local_server
 - bin/oasis7_chain_runtime
 - web/
@@ -682,7 +670,6 @@ cat <<INFO
 Bundle ready: $OUT_DIR
 - launcher:        $BUNDLE_BIN_DIR/$LAUNCHER_BIN_NAME
 - web launcher:    $BUNDLE_BIN_DIR/$WEB_LAUNCHER_BIN_NAME
-- live:            $BUNDLE_BIN_DIR/$LIVE_BIN_NAME
 - local server:    $BUNDLE_BIN_DIR/$LOCAL_SERVER_BIN_NAME
 - chain runtime:   $BUNDLE_BIN_DIR/$CHAIN_BIN_NAME
 - web:             $BUNDLE_WEB_DIR

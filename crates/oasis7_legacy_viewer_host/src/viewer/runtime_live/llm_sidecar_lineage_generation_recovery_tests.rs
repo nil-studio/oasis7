@@ -120,7 +120,6 @@ fn generation_changed_restore_releases_active_reserved_lease_before_fresh_planni
         VIEWER_AGENT_PROVIDER_DECISION_TIMEOUT_MS_ENV,
         VIEWER_AGENT_PROVIDER_PROFILE_ENV,
         VIEWER_AGENT_EXECUTION_LANE_ENV,
-        VIEWER_AGENT_PROVIDER_MODE_ENV,
         crate::simulator::ENV_LLM_MODEL,
         crate::simulator::ENV_LLM_BASE_URL,
         crate::simulator::ENV_LLM_API_KEY,

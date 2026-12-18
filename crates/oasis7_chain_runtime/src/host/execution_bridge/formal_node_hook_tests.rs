@@ -14,6 +14,8 @@ struct FakeWriter {
     pending: Option<NodeLocalExecutionContinuation>,
     prepared: usize,
     resumed: usize,
+    read_spare: usize,
+    resume_charge: Option<(MemoryBudget, usize, usize)>,
     successor_predecessors: Vec<String>,
     proof_record_id: Option<String>,
 }
@@ -40,7 +42,26 @@ impl FormalNodeWriter for FakeWriter {
     }
 
     fn pending_continuation(&self) -> Result<Option<NodeLocalExecutionContinuation>, String> {
-        Ok(self.pending.clone())
+        let mut pending = self.pending.clone();
+        if let Some(original) = &mut pending {
+            original
+                .context
+                .committed_actions
+                .reserve_exact(self.read_spare);
+        }
+        Ok(pending)
+    }
+
+    fn read_receipt(
+        &self,
+        budget: Option<&MemoryBudget>,
+    ) -> Result<Option<NodeLocalExecutionContinuation>, String> {
+        if let Some((pool, bytes, _)) = &self.resume_charge {
+            let admitted = budget.expect("shared receipt pool");
+            assert!(pool.same_pool(admitted));
+            assert_eq!(admitted.used(), *bytes);
+        }
+        self.pending_continuation()
     }
 
     fn prepare(&mut self, continuation: &NodeLocalExecutionContinuation) -> Result<(), String> {
@@ -89,6 +110,9 @@ impl FormalNodeWriter for FakeWriter {
             .pending
             .as_ref()
             .ok_or("fake writer has no original continuation")?;
+        if let Some((budget, _, expected)) = &self.resume_charge {
+            assert_eq!(budget.used(), *expected);
+        }
         self.resumed += 1;
         let default_record_id = match &self.next_head {
             Some(CurrentHeadEvidence::Execution(evidence)) => evidence.formal_record_id.clone(),
@@ -239,6 +263,8 @@ fn writer(
         pending,
         prepared: 0,
         resumed: 0,
+        read_spare: 0,
+        resume_charge: None,
         successor_predecessors: Vec::new(),
         proof_record_id: None,
     }
@@ -362,8 +388,7 @@ fn original_pending_is_retired_only_for_real_successful_frozen_actions() {
     let root = std::env::temp_dir().join(format!(
         "o7-frozen-hook-{}-{}",
         std::process::id(),
-        blake3::hash(format!("{:?}", std::thread::current().id()).as_bytes())
-            .to_hex()
+        blake3::hash(format!("{:?}", std::thread::current().id()).as_bytes()).to_hex()
     ));
     std::fs::create_dir(&root).unwrap();
     std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -409,12 +434,8 @@ fn original_pending_is_retired_only_for_real_successful_frozen_actions() {
         .unwrap()
         .with_original_pending_producer(Arc::clone(&tracker));
     let mut c = continuation(&world, 5, "node-h5", "execution-h5");
-    let admitted = oasis7_node::NodeConsensusAction::from_payload(
-        8,
-        "verified-owner",
-        vec![12, 13],
-    )
-    .unwrap();
+    let admitted =
+        oasis7_node::NodeConsensusAction::from_payload(8, "verified-owner", vec![12, 13]).unwrap();
     c.context.committed_actions.push(admitted);
     c.context.action_root =
         oasis7_node::compute_consensus_action_root(&c.context.committed_actions).unwrap();
@@ -616,4 +637,162 @@ fn execution_bootstrap_rejects_non_v3_or_world_root_mismatch() {
         evidence.result.execution_state_root = "another-world-root".into();
     }
     assert!(FormalNodeHook::new(writer(world, wrong_root, None)).is_err());
+}
+
+#[test]
+fn terminal_action_retention_charges_spare_capacity() {
+    let mut actions = Vec::with_capacity(5);
+    let mut action =
+        oasis7_node::NodeConsensusAction::from_payload(1, "owner", vec![3; 17]).unwrap();
+    action.payload_cbor.reserve(256);
+    action.payload_hash.reserve(128);
+    action.submitter_player_id.reserve(32);
+    let expected = actions.capacity() * std::mem::size_of::<oasis7_node::NodeConsensusAction>()
+        + action.payload_cbor.capacity()
+        + action.payload_hash.capacity()
+        + action.submitter_player_id.capacity();
+    actions.push(action);
+    assert_eq!(terminal_action_bytes(&actions, true), Some(expected));
+}
+
+#[test]
+fn terminal_action_retention_retries_and_refunds_only_on_replacement_or_drop() {
+    let world = oasis7_runtime_host::world::new();
+    let mut original = continuation(&world, 5, "node-h5", "execution-h5");
+    original
+        .context
+        .committed_actions
+        .push(oasis7_node::NodeConsensusAction::from_payload(8, "owner", vec![12, 13]).unwrap());
+    original.context.action_root =
+        oasis7_node::compute_consensus_action_root(&original.context.committed_actions).unwrap();
+    original.reserved_action_bytes = 2;
+    let predecessor = execution_evidence(
+        &world,
+        5,
+        "node-h5",
+        "execution-h5",
+        "formal-record-5",
+        Some("node-h4"),
+        &context(5, "node-h5").action_root,
+        EXECUTION_BRIDGE_RECORD_SCHEMA_V3,
+    );
+    let mut fake = writer(world.clone(), predecessor, None);
+    fake.next_head = Some(execution_evidence(
+        &world,
+        6,
+        "node-h6",
+        "execution-h6-actual",
+        "formal-record-6",
+        Some("node-h5"),
+        &original.context.action_root,
+        EXECUTION_BRIDGE_RECORD_SCHEMA_V3,
+    ));
+    // FakeWriter returns an owned clone on each read.
+    let minimum = receipt_context_bytes(&original.context, false).unwrap();
+    let bytes = receipt_owned_bytes(&original.clone()).unwrap();
+    assert!(bytes > minimum);
+    let budget = MemoryBudget::new(bytes, 0).unwrap();
+    for replace in [false, true] {
+        let mut hook =
+            FormalNodeHook::new_with_terminal_budget(fake.clone(), Some(budget.clone())).unwrap();
+        hook.prepare_local_continuation(&original).unwrap();
+        let other = budget.reserve(1, MemoryClass::Ordinary).unwrap();
+        let err = hook
+            .on_commit_outcome_with_expected(original.context.clone(), None, None)
+            .unwrap_err();
+        assert!(err.contains("retention budget exhausted"));
+        assert_eq!(budget.used(), 1);
+        drop(other);
+
+        let mut changed = original.context.clone();
+        changed.committed_actions[0].payload_cbor[0] ^= 1;
+        let err = hook
+            .on_commit_outcome_with_expected(changed, None, None)
+            .unwrap_err();
+        assert!(err.contains("differs from requested commit"));
+        assert_eq!(budget.used(), 0);
+
+        // Context fits exactly but the predecessor strings do not.
+        let pressure = budget
+            .reserve(bytes - minimum, MemoryClass::Ordinary)
+            .unwrap();
+        let err = hook
+            .on_commit_outcome_with_expected(original.context.clone(), None, None)
+            .unwrap_err();
+        assert!(err.contains("retention budget exhausted"));
+        assert_eq!(budget.used(), bytes - minimum);
+        assert_eq!(hook.writer.resumed, 0);
+        drop(pressure);
+
+        hook.writer.read_spare = 2;
+        let err = hook
+            .on_commit_outcome_with_expected(original.context.clone(), None, None)
+            .unwrap_err();
+        assert!(err.contains("retention budget exhausted"));
+        assert_eq!(budget.used(), 0);
+        assert_eq!(hook.writer.resumed, 0);
+        assert_eq!(hook.writer.pending.as_ref(), Some(&original));
+        hook.writer.read_spare = 0;
+        hook.writer.resume_charge = Some((budget.clone(), minimum, bytes));
+        hook.on_commit_outcome_with_expected(original.context.clone(), None, None)
+            .unwrap();
+        assert_eq!(
+            budget.used(),
+            0,
+            "resume receipt must not overlap completion"
+        );
+        hook.writer.resume_charge = None;
+        let other = budget.reserve(1, MemoryClass::Ordinary).unwrap();
+        let err = hook
+            .complete_local_continuation(&original.context)
+            .unwrap_err();
+        assert!(err.contains("retention budget exhausted"));
+        assert!(hook.consumed_terminal.is_none());
+        assert_eq!(hook.writer.pending.as_ref(), Some(&original));
+        assert_eq!(budget.used(), 1);
+        drop(other);
+        hook.complete_local_continuation(&original.context).unwrap();
+        hook.complete_local_continuation(&original.context).unwrap();
+        assert_eq!(budget.used(), bytes);
+        assert_eq!(hook.writer.resumed, 1);
+        assert!(hook.prepare_local_continuation(&original).is_err());
+        assert_eq!(budget.used(), bytes);
+        if replace {
+            let next = continuation(&world, 6, "node-h6", "execution-h6-actual");
+            hook.prepare_local_continuation(&next).unwrap();
+            assert_eq!(budget.used(), 0);
+            assert_eq!(hook.writer.pending.as_ref(), Some(&next));
+        }
+        drop(hook);
+        assert_eq!(budget.used(), 0);
+    }
+}
+
+#[test]
+fn receipt_accounts_for_empty_batches_and_spare_string_capacity() {
+    let world = oasis7_runtime_host::world::new();
+    let mut receipt = continuation(&world, 5, "node-h5", "execution-h5");
+    let ctx = &mut receipt.context;
+    assert!(ctx.committed_actions.is_empty());
+    ctx.world_id.reserve(64);
+    let fields = [
+        &ctx.world_id,
+        &ctx.node_id,
+        &ctx.proposer_id,
+        &ctx.node_block_hash,
+        &ctx.action_root,
+    ];
+    let minimum = fields.iter().map(|s| s.len()).sum::<usize>();
+    let owned = fields.iter().map(|s| s.capacity()).sum::<usize>()
+        + ctx.committed_actions.capacity()
+            * std::mem::size_of::<oasis7_node::NodeConsensusAction>();
+    assert_eq!(receipt_context_bytes(ctx, false), Some(minimum));
+    receipt.predecessor_node_block_hash = None;
+    receipt.predecessor_execution_block_hash = None;
+    receipt.predecessor_execution_state_root = None;
+    assert_eq!(receipt_owned_bytes(&receipt), Some(owned));
+    let root = String::with_capacity(80);
+    let expected = owned + root.capacity();
+    receipt.predecessor_execution_state_root = Some(root);
+    assert_eq!(receipt_owned_bytes(&receipt), Some(expected));
 }

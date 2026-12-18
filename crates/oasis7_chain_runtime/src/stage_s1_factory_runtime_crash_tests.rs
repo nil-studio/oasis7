@@ -268,6 +268,7 @@ fn run(dir: &Path, mode: ChildMode, _tls: bool) {
     if mode == ChildMode::ReopenMixed {
         assert!(_tls);
         let actual = verify_tls_authority_wal(
+            dir,
             &mut host,
             &certificate,
             initial.state.time + 2,
@@ -333,6 +334,8 @@ fn run(dir: &Path, mode: ChildMode, _tls: bool) {
         let scope =
             VerifiedAssetScope::create_new(LocalCasStore::new(dir.join("cas")), &memory, id)
                 .unwrap();
+        #[cfg(target_os = "linux")]
+        let genesis = _tls.then(|| writer_cut(&mut host, &mut ctx));
         let setup = host
             .commit(
                 &[SessionAuthorityOriginal::Register(&certificate.encode())],
@@ -343,6 +346,8 @@ fn run(dir: &Path, mode: ChildMode, _tls: bool) {
             )
             .unwrap();
         assert_eq!(setup[0].outcome_code, 1);
+        #[cfg(target_os = "linux")]
+        let first_cut = _tls.then(|| writer_cut(&mut host, &mut ctx));
         let receipts = host
             .commit(&[], &wires, &scope, profile(), &mut ctx)
             .unwrap();
@@ -354,6 +359,18 @@ fn run(dir: &Path, mode: ChildMode, _tls: bool) {
         }
         #[cfg(target_os = "linux")]
         if _tls {
+            // Test observations only. Neither writer recovery nor Runtime
+            // replay reads this file, even after the pre-reply crash.
+            let prefix = [
+                genesis.unwrap(),
+                first_cut.unwrap(),
+                writer_cut(&mut host, &mut ctx),
+            ];
+            fs::write(
+                dir.join("live-prefix"),
+                serde_cbor::to_vec(&prefix).unwrap(),
+            )
+            .unwrap();
             let originals: Vec<&[u8]> = std::iter::once(prelude.as_slice()).chain(wires).collect();
             let receipts: Vec<_> = setup.iter().chain(receipts.iter()).cloned().collect();
             fs::write(
@@ -381,9 +398,17 @@ fn run(dir: &Path, mode: ChildMode, _tls: bool) {
     if _tls {
         // Both the all-expired third frame and subsequent session writes keep this clock.
         let recovered_time = host.runtime.roots().simulation_tick;
+        // Compare before the retry or any of the three clock-stable frames.
+        assert_eq!(writer_cut(&mut host, &mut ctx), live_prefix(dir)[2]);
         tls_crash::serve_paged(dir, &mut host, &profile, false, &mut work, limits, &mut ctx);
-        let evidence =
-            verify_tls_authority_wal(&mut host, &certificate, recovered_time, limits, &mut ctx);
+        let evidence = verify_tls_authority_wal(
+            dir,
+            &mut host,
+            &certificate,
+            recovered_time,
+            limits,
+            &mut ctx,
+        );
         fs::write(
             dir.join("view-wal"),
             serde_cbor::to_vec(&evidence.view).unwrap(),
@@ -420,6 +445,48 @@ fn run(dir: &Path, mode: ChildMode, _tls: bool) {
     );
 }
 
+// #9410: only the physical side of the frame comparison. These observed
+// positions cannot select a formal Frozen, execution version or worker.
+#[cfg(target_os = "linux")]
+#[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(in super::super) struct WriterCut {
+    scope: [u8; 32],
+    world: [u8; 16],
+    tick: u64,
+    epoch: u64,
+    ledger: [u8; 32],
+    root: [u8; 32],
+    clock: u64,
+}
+
+#[cfg(target_os = "linux")]
+pub(in super::super) fn writer_cut<C: FnMut() -> bool>(
+    host: &mut FactoryHost<'_>,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> WriterCut {
+    let parent = host
+        .owner
+        .qualify_intent_parent(WalFence::Local(host.fence), ctx)
+        .unwrap();
+    let tip = parent.append.tip();
+    let roots = host.runtime.roots();
+    assert_eq!(roots.height, tip.tick());
+    WriterCut {
+        scope: tip.dedup_binding().scope.scope_digest(),
+        world: tip.world(),
+        tick: tip.tick(),
+        epoch: tip.committed_epoch(),
+        ledger: tip.ledger(),
+        root: ctx.root_digest(roots).unwrap(),
+        clock: roots.simulation_tick,
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn live_prefix(dir: &Path) -> [WriterCut; 3] {
+    serde_cbor::from_slice(&fs::read(dir.join("live-prefix")).unwrap()).unwrap()
+}
+
 #[cfg(target_os = "linux")]
 #[derive(serde::Serialize, serde::Deserialize)]
 struct MixedCheckpoint {
@@ -437,6 +504,7 @@ fn mixed_checkpoint(dir: &Path) -> (u32, MixedCheckpoint) {
 
 #[cfg(target_os = "linux")]
 fn verify_tls_authority_wal<C: FnMut() -> bool>(
+    dir: &Path,
     host: &mut FactoryHost<'_>,
     certificate: &SessionDelegationCert,
     recovered_time: u64,
@@ -458,7 +526,39 @@ fn verify_tls_authority_wal<C: FnMut() -> bool>(
     };
     let mut receipts = Vec::new();
     let mut view_root = None;
-    let mut previous_root = None;
+    let prefix = live_prefix(dir);
+    let end = writer_cut(host, ctx);
+    let live: Vec<WriterCut> =
+        serde_cbor::from_slice(&fs::read(dir.join("live-requests")).unwrap()).unwrap();
+    // One observation after each completed request in exercise_paged.
+    // Seven historical requests, six at the expired intent, nine at
+    // registration and six at revocation. Only the first request of
+    // each new group appends, despite an unchanged simulation clock.
+    assert_eq!(live.len(), 28);
+    for (group, cut) in [
+        (&live[..7], &prefix[2]),
+        (&live[7..13], &live[7]),
+        (&live[13..22], &live[13]),
+        (&live[22..], &end),
+    ] {
+        for observed in group {
+            assert_eq!(observed, cut, "retry, refusal or read changed the writer");
+        }
+    }
+    let expired_original = fs::read(dir.join("expired-original")).unwrap();
+    let originals: Vec<Vec<u8>> =
+        serde_cbor::from_slice(&fs::read(dir.join("originals")).unwrap()).unwrap();
+    assert_eq!(originals.len(), 4);
+    assert_eq!(end.world, certificate.world_id);
+    assert_eq!(end.tick, 5);
+    assert_eq!(prefix[0].ledger, [0; 32]);
+    for (index, cut) in prefix.iter().enumerate() {
+        assert_eq!(cut.tick, index as u64);
+        assert_eq!(cut.scope, end.scope);
+        assert_eq!(cut.world, end.world);
+    }
+    let mut previous_root = prefix[0].root;
+    let mut previous_ledger = prefix[0].ledger;
     let mut final_ledger = None;
     let mut height = 0;
     let expected_root = ctx.root_digest(host.runtime.roots()).unwrap();
@@ -483,15 +583,44 @@ fn verify_tls_authority_wal<C: FnMut() -> bool>(
                     )
                     .unwrap();
                 let metadata = original.metadata();
-                if let Some(previous) = previous_root {
-                    assert_eq!(*blake3::hash(metadata.parent_roots).as_bytes(), previous);
-                }
+                assert_eq!(parent_ledger, previous_ledger);
+                assert_eq!(*blake3::hash(metadata.parent_roots).as_bytes(), previous_root);
                 let next_root = *blake3::hash(metadata.next_roots).as_bytes();
-                previous_root = Some(next_root);
+                previous_root = next_root;
+                previous_ledger = metadata.ledger;
                 final_ledger = Some(metadata.ledger);
                 let next = oasis7_formal_protocol::incremental_execution::RootSetV1::from_canonical_bytes(metadata.next_roots).unwrap();
                 assert_eq!(next.height, frame.tick);
                 assert_eq!(next.simulation_tick, recovered_time - u64::from(frame.tick == 1));
+                // Each batch has one committed position, regardless of the
+                // number of originals or the simulation clock.
+                let observed = WriterCut {
+                    scope: end.scope,
+                    world: end.world,
+                    tick: frame.tick,
+                    epoch: frame.epoch,
+                    ledger: metadata.ledger,
+                    root: next_root,
+                    clock: next.simulation_tick,
+                };
+                match frame.tick {
+                    1 => {
+                        assert_eq!(observed, prefix[1]);
+                        assert_eq!(metadata.operations[0].original, certificate.encode());
+                        assert_eq!(metadata.operations[1].original, originals[0]);
+                    }
+                    2 => {
+                        assert_eq!(observed, prefix[2]);
+                        assert!(metadata.operations.iter().map(|op| &op.original).eq(&originals[1..]));
+                    }
+                    3 => {
+                        assert_eq!(observed, live[7]);
+                        assert_eq!(metadata.operations[0].original, expired_original);
+                    }
+                    4 => assert_eq!(observed, live[13]),
+                    5 => assert_eq!(observed, end),
+                    _ => panic!("unexpected physical frame"),
+                }
                 let kinds = metadata.operations.iter().map(|op| (op.kind, op.sequence));
                 match frame.tick {
                     1 => assert!(kinds.eq([(StageS1OriginalKind::Register, 0), (StageS1OriginalKind::Intent, 1)])),

@@ -9,7 +9,12 @@ mod proposer;
 mod signing_journal;
 mod validator_set;
 mod verified_commit;
-mod vote_tally;
+
+type VoteTally = crate::vote_tally::VoteTally<
+    oasis7_bft_protocol::BftVoteV1,
+    oasis7_bft_protocol::BftVoteValueV1,
+    { engine::BFT_MAX_EQUIVOCATIONS_V1 },
+>;
 
 pub use engine::{
     BFT_MAX_ROUNDS_PER_HEIGHT_V1, BftConsensusActionV1, BftConsensusMachineV1, BftProposalIntentV1,

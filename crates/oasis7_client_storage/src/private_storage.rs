@@ -256,12 +256,17 @@ mod linux_tests {
         let moved = root.with_extension("moved");
         std::fs::create_dir(&root).unwrap();
         let directory = Dir::open_ambient_dir(&root, cap_std::ambient_authority()).unwrap();
+        directory.write("marker", b"held-inode").unwrap();
         std::fs::rename(&root, &moved).unwrap();
+        assert!(!root.exists());
+        assert!(moved.is_dir());
         // Linux cap-std opened an O_PATH handle. The old into_std_file +
         // sync_all implementation fails EBADF here; capability-relative reopen
         // must sync the same directory even after its ambient path moved.
         sync(&directory).expect("fsync held Linux directory through a readable descriptor");
-        std::fs::remove_dir(&moved).unwrap();
+        assert_eq!(directory.read("marker").unwrap(), b"held-inode");
+        assert_eq!(std::fs::read(moved.join("marker")).unwrap(), b"held-inode");
+        std::fs::remove_dir_all(&moved).unwrap();
     }
 }
 

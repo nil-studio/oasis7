@@ -21,7 +21,7 @@ use oasis7_wasm_abi::{
     CanonicalCborAllocator, CanonicalCborStreamError as WorkError, CanonicalCborWorkV1,
     CapabilityCanonicalWorkV1,
 };
-use std::cell::{RefCell, RefMut};
+use std::cell::RefCell;
 
 #[derive(Debug)]
 enum QualificationError {
@@ -72,9 +72,39 @@ impl CanonicalCborAllocator for Work<'_> {
     }
 }
 
-impl CapabilityCanonicalWorkV1 for Work<'_> {
+// The stream mirrors each step and emitted byte through charge_work and
+// additionally bills the allocator for key comparisons and index copies.
+// Keep its local limits separate so callbacks can debit the continuing meter.
+struct StreamLoan<'a, 'w> {
+    source: &'a Work<'w>,
+    limits: CanonicalCborWorkV1,
+}
+
+impl std::ops::Deref for StreamLoan<'_, '_> {
+    type Target = CanonicalCborWorkV1;
+    fn deref(&self) -> &Self::Target {
+        &self.limits
+    }
+}
+
+impl std::ops::DerefMut for StreamLoan<'_, '_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.limits
+    }
+}
+
+impl Drop for StreamLoan<'_, '_> {
+    fn drop(&mut self) {
+        // Never refund allocator-only charges or double-bill mirrored work.
+        let mut remaining = self.source.counters.borrow_mut();
+        remaining.visits_remaining = remaining.visits_remaining.min(self.limits.visits_remaining);
+        remaining.bytes_remaining = remaining.bytes_remaining.min(self.limits.bytes_remaining);
+    }
+}
+
+impl<'w> CapabilityCanonicalWorkV1 for Work<'w> {
     type Loan<'a>
-        = RefMut<'a, CanonicalCborWorkV1>
+        = StreamLoan<'a, 'w>
     where
         Self: 'a;
 
@@ -83,7 +113,17 @@ impl CapabilityCanonicalWorkV1 for Work<'_> {
     }
 
     fn loan_canonical_work(&self) -> Self::Loan<'_> {
-        RefMut::map(self.counters.borrow_mut(), |counter| &mut **counter)
+        let current = self.counters.borrow();
+        StreamLoan {
+            source: self,
+            limits: CanonicalCborWorkV1 {
+                visits_remaining: current.visits_remaining,
+                bytes_remaining: current.bytes_remaining,
+                max_depth: current.max_depth,
+                max_map_keys: current.max_map_keys,
+                max_key_bytes: current.max_key_bytes,
+            },
+        }
     }
 }
 
@@ -186,6 +226,14 @@ fn admit_policy(
     Ok((source.reserve(bytes)?, refusal))
 }
 
+#[path = "node_runtime_paid_original.rs"]
+mod paid_original;
+#[cfg(not(target_arch = "wasm32"))]
+pub use paid_original::signed_agent::{SignedAgentRefusal, verify_signed_agent_fields_v1};
+
+#[path = "node_runtime_cleanup_qualification.rs"]
+mod cleanup_qualification;
+
 // Dark #8337: keep the existing candidate separate from proof qualification.
 #[path = "node_runtime_paid_pending_owner.rs"]
 mod paid_pending_owner;
@@ -193,6 +241,23 @@ mod paid_pending_owner;
 use paid_pending_owner::PaidPendingOwnerV1;
 
 impl NodeRuntime {
+    /// Exercise the actual proof and policy checks without queue admission.
+    #[cfg(feature = "test-hooks")]
+    pub fn check_paid_main_token_for_test(
+        &self,
+        raw: &ReservedValue<Vec<u8>>,
+        work: &mut CanonicalCborWorkV1,
+        cancelled: &mut dyn FnMut() -> bool,
+    ) -> Result<(), &'static str> {
+        self.qualify_paid_main_token_v1(raw, work, cancelled)
+            .map_err(|error| match error {
+                QualificationError::Decode(_) => "decode",
+                QualificationError::Work(_) => "work",
+                QualificationError::Proof(_) => "proof",
+                QualificationError::Policy(_) => "policy",
+            })
+    }
+
     /// The actual raw owner remains live during strict decoding and both
     /// verification phases. This private seam is a prerequisite to cutover,
     /// not a replacement for stateful profile admission or queue ownership.
@@ -218,81 +283,6 @@ impl NodeRuntime {
             )));
         };
         self.qualify_typed_main_token_v1(action, proof, work, cancelled)
-    }
-
-    /// Prepare a retained local wire record after strict proof qualification.
-    /// The original remains paid until the destination has its own reservation.
-    /// This is not queue acceptance: stateful admission and queue ownership
-    /// transfer must still be performed by the actual producer/consumer.
-    fn prepare_paid_main_token_original_v1(
-        &self,
-        action_id: u64,
-        raw: &ReservedValue<Vec<u8>>,
-        work: &mut CanonicalCborWorkV1,
-        cancelled: &mut dyn FnMut() -> bool,
-    ) -> Result<ReservedValue<crate::NodeConsensusAction>, QualificationError> {
-        let player = self.config.player_id.as_str();
-        if action_id == 0
-            || action_id == crate::REPLICATED_EXECUTION_INPUT_ACTION_ID
-            || player.trim().is_empty()
-            || player != player.trim()
-            || player == crate::REPLICATED_EXECUTION_INPUT_SUBMITTER
-        {
-            return Err(QualificationError::Work(WorkError::Invalid(
-                "local player action identity",
-            )));
-        }
-        self.qualify_paid_main_token_v1(raw, work, cancelled)?;
-        let source = Work {
-            memory: &self.memory_budget,
-            counters: RefCell::new(work),
-            cancelled: RefCell::new(cancelled),
-        };
-        let admit = || -> Result<ReservedValue<crate::NodeConsensusAction>, WorkError> {
-            // Charge the two linear byte traversals (copy and original hash)
-            // before invoking the existing fixed identity constructor.
-            for part in raw.as_slice().chunks(8192) {
-                charge(&source, add(part.len(), 1)?, mul(part.len(), 2)?)?;
-            }
-            charge(&source, add(player.len(), 1)?, mul(player.len(), 4)?)?;
-            let retained = add(
-                std::mem::size_of::<ReservedValue<crate::NodeConsensusAction>>(),
-                add(add(raw.len(), player.len())?, 64)?,
-            )?;
-            // The prevalidated, exact-size submitter moves into the action.
-            // Its only allocation and the hash output are already in retained.
-            let _scratch = source.reserve(256)?;
-            let fee = source.reserve(retained)?;
-            let mut payload = Vec::new();
-            payload
-                .try_reserve_exact(raw.len())
-                .map_err(|_| WorkError::ResourceLimited("Node original payload allocation"))?;
-            if payload.capacity() != raw.len() {
-                return Err(WorkError::ResourceLimited("Node original payload capacity"));
-            }
-            payload.extend_from_slice(raw.as_slice());
-            let mut submitter = String::new();
-            submitter
-                .try_reserve_exact(player.len())
-                .map_err(|_| WorkError::ResourceLimited("Node original player allocation"))?;
-            if submitter.capacity() != player.len() {
-                return Err(WorkError::ResourceLimited("Node original player capacity"));
-            }
-            submitter.push_str(player);
-            let action = crate::NodeConsensusAction::from_payload(action_id, submitter, payload)
-                .map_err(|_| WorkError::Invalid("Node original identity"))?;
-            if action.payload_cbor.capacity() != raw.len()
-                || action.submitter_player_id.capacity() != player.len()
-                || action.payload_hash.capacity() != 64
-            {
-                return Err(WorkError::ResourceLimited(
-                    "Node original retained capacity",
-                ));
-            }
-            source.charge_work(0, 0)?;
-            Ok(fee.retain(action))
-        };
-        admit().map_err(QualificationError::Work)
     }
 
     fn qualify_typed_main_token_v1(
@@ -1129,5 +1119,60 @@ mod tests {
             drop(result);
             assert_eq!(pool.used(), input.reserved_bytes());
         }
+    }
+
+    #[test]
+    fn local_main_token_pending_cancellation_refunds_the_prepared_copy() {
+        use super::paid_pending_owner::{LocalOriginal, LocalRefusal};
+        let (bytes, config) = fixture();
+        let pool = MemoryBudget::new(16 << 20, 0).unwrap();
+        let runtime = NodeRuntime::new_with_memory_budget(config, pool.clone());
+        let input = raw(&bytes, &pool);
+        let mut pending = PaidPendingOwnerV1::new(&pool, 1, 16 << 20).unwrap();
+        let baseline = pool.used();
+        let mut calls = 0;
+        drop(
+            runtime
+                .prepare_paid_main_token_original_v1(7, &input, &mut allowance(), &mut || {
+                    calls += 1;
+                    false
+                })
+                .unwrap(),
+        );
+        let mut seen = 0;
+        let mut work = allowance();
+        assert!(matches!(
+            pending.admit_local_original(
+                &runtime,
+                LocalOriginal::MainToken,
+                7,
+                &input,
+                &mut work,
+                &mut || {
+                    seen += 1;
+                    seen > calls
+                }
+            ),
+            Err(LocalRefusal::Pending(WorkError::Cancelled))
+        ));
+        assert_eq!(pending.len(), 0);
+        assert_eq!(pool.used(), baseline);
+        assert!(
+            pending
+                .admit_local_original(
+                    &runtime,
+                    LocalOriginal::MainToken,
+                    7,
+                    &input,
+                    &mut work,
+                    &mut || false
+                )
+                .unwrap()
+        );
+        assert_eq!(
+            pending.pop().unwrap().payload_cbor.as_slice(),
+            input.as_slice()
+        );
+        assert_eq!(pool.used(), baseline);
     }
 }

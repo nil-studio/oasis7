@@ -581,6 +581,16 @@ where
             let id = next.job_id;
             let mut source = self.contribute(|ctx| self.settlement_source(id, maximum, ctx))?;
             let job = &source.state.pending_recipe_jobs[&id];
+            if self
+                .base
+                .state
+                .has_factory_output_container_spec(&job.factory_id)
+            {
+                return Err(PagedActionError::Unsupported(
+                    "configured output container completion requires hot settlement",
+                )
+                .into());
+            }
             let mut block = None;
             if let Err(error) =
                 oasis7_world_state::world_rules::validate_industrial_completion(&source.state, job)

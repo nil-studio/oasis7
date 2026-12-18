@@ -8,10 +8,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use super::runtime_paths::repo_root_dir;
 use super::{
     ChainP2pStatusSnapshot, ChainRecoverySnapshot, ChainRuntimeStatus, CliOptions,
-    DEFAULT_CHAIN_NODE_ID, DEFAULT_CHAIN_STATUS_BIND, DEFAULT_LISTEN_BIND, DEFAULT_SCENARIO,
-    LauncherConfig, ProcessState, ServiceState, build_chain_runtime_args, build_game_url,
-    build_launcher_args, build_launcher_args_with_launcher_bin, chain_error_code_for_state,
-    execute_gui_agent_action, finalize_chain_start_outcome, gui_agent_capabilities_response,
+    DEFAULT_CHAIN_NODE_ID, DEFAULT_CHAIN_STATUS_BIND, DEFAULT_LISTEN_BIND, LauncherConfig,
+    ProcessState, ServiceState, build_chain_runtime_args, build_game_url, build_launcher_args,
+    build_launcher_args_with_launcher_bin, chain_error_code_for_state, execute_gui_agent_action,
+    finalize_chain_start_outcome, gui_agent_capabilities_response,
     parse_chain_replication_bootstrap_peers, parse_chain_validators, parse_host_port,
     parse_options, parse_port, query_chain_status_endpoint, remap_transfer_runtime_target,
     snapshot_from_state, stop_chain_process, stop_process, validate_chain_config,
@@ -29,7 +29,7 @@ fn parse_options_defaults() {
     let options = parse_options(std::iter::empty()).expect("parse options");
     assert_eq!(options.listen_bind, DEFAULT_LISTEN_BIND);
     assert_eq!(options.initial_config.deployment_mode, "hosted_public_join");
-    assert_eq!(options.initial_config.scenario, DEFAULT_SCENARIO);
+    assert!(options.initial_config.chain_world_id.is_empty());
     assert_eq!(
         options.initial_config.chain_status_bind,
         DEFAULT_CHAIN_STATUS_BIND
@@ -83,8 +83,8 @@ fn parse_options_accepts_overrides() {
         "/tmp/oasis7_chain_runtime",
         "--console-static-dir",
         "/tmp/web-launcher-dist",
-        "--scenario",
-        "sandbox",
+        "--chain-world-id",
+        "world-explicit",
         "--live-bind",
         "127.0.0.1:6200",
         "--web-bind",
@@ -125,7 +125,7 @@ fn parse_options_accepts_overrides() {
     assert_eq!(options.initial_config.deployment_mode, "hosted_public_join");
     assert_eq!(options.launcher_bin, "/tmp/oasis7_game_launcher");
     assert_eq!(options.chain_runtime_bin, "/tmp/oasis7_chain_runtime");
-    assert_eq!(options.initial_config.scenario, "sandbox");
+    assert_eq!(options.initial_config.chain_world_id, "world-explicit");
     assert_eq!(options.initial_config.live_bind, "127.0.0.1:6200");
     assert_eq!(options.initial_config.web_bind, "127.0.0.1:6201");
     assert_eq!(options.initial_config.viewer_host, "127.0.0.1");
@@ -177,31 +177,23 @@ fn parse_options_forces_chain_disable_for_hosted_public_join() {
 }
 
 #[test]
-fn parse_options_collects_repeat_validators() {
+fn parse_options_collects_repeat_validators_and_bootstrap_peers() {
     let options = parse_options([
         "--chain-node-validator",
         "node-a:40",
         "--chain-node-validator",
         "node-b:60",
-    ])
-    .expect("parse validators");
-
-    assert_eq!(
-        options.initial_config.chain_node_validators,
-        "node-a:40,node-b:60"
-    );
-}
-
-#[test]
-fn parse_options_collects_repeat_replication_bootstrap_peers() {
-    let options = parse_options([
         "--chain-replication-network-peer",
         "/ip4/127.0.0.1/tcp/4100",
         "--chain-replication-network-peer",
         "/dns4/bootstrap.example/tcp/4101",
     ])
-    .expect("parse bootstrap peers");
+    .expect("parse repeat chain options");
 
+    assert_eq!(
+        options.initial_config.chain_node_validators,
+        "node-a:40,node-b:60"
+    );
     assert_eq!(
         options.initial_config.chain_replication_bootstrap_peers,
         "/ip4/127.0.0.1/tcp/4100,/dns4/bootstrap.example/tcp/4101"
@@ -269,6 +261,24 @@ fn parse_chain_replication_bootstrap_peers_rejects_non_multiaddr_text() {
 }
 
 #[test]
+fn web_launcher_rejects_old_scenario_cli_even_with_a_valid_world_id() {
+    for args in [
+        vec!["--scenario", "sandbox"],
+        vec!["--scenario=sandbox"],
+        vec!["--chain-world-id", "--scenario"],
+        vec!["--chain-world-id", "--scenario=sandbox"],
+        vec!["--chain-world-id", "world-explicit", "--scenario", ""],
+    ] {
+        let error = parse_options(args).unwrap_err();
+        assert!(
+            error.contains("--scenario is no longer accepted"),
+            "{error}"
+        );
+        assert!(error.contains("--chain-world-id"), "{error}");
+    }
+}
+
+#[test]
 fn build_launcher_args_includes_chain_disable_when_off() {
     let config = LauncherConfig {
         deployment_mode: "hosted_public_join".to_string(),
@@ -322,6 +332,37 @@ fn internal_local_playtest_chain_config() -> LauncherConfig {
         chain_status_bind: "127.0.0.1:6121".to_string(),
         chain_node_id: "chain-a".to_string(),
         ..LauncherConfig::default()
+    }
+}
+
+#[test]
+fn web_launcher_chain_args_use_only_formal_default_or_explicit_world_id() {
+    use super::control_plane::parse_config_request;
+    use oasis7_client_api::bootstrap::FORMAL_RELEASE_DEFAULT_WORLD_ID;
+
+    for (request, expected) in [
+        (br#"{}"#.as_slice(), FORMAL_RELEASE_DEFAULT_WORLD_ID),
+        (
+            br#"{"chain_world_id":"  "}"#.as_slice(),
+            FORMAL_RELEASE_DEFAULT_WORLD_ID,
+        ),
+        (
+            br#"{"chain_world_id":"  actual-world  "}"#.as_slice(),
+            "actual-world",
+        ),
+    ] {
+        let config = parse_config_request(request, "chain start").unwrap();
+        let args = build_chain_runtime_args(&LauncherConfig {
+            chain_world_id: config.chain_world_id,
+            ..internal_local_playtest_chain_config()
+        })
+        .unwrap();
+        assert_eq!(
+            args.windows(2)
+                .find(|pair| pair[0] == "--world-id")
+                .map(|pair| pair[1].as_str()),
+            Some(expected),
+        );
     }
 }
 
@@ -504,7 +545,6 @@ fn build_game_url_uses_request_host_for_wildcard_bindings() {
 #[test]
 fn validate_game_config_reports_missing_required_fields() {
     let config = LauncherConfig {
-        scenario: "".to_string(),
         live_bind: "127.0.0.1".to_string(),
         web_bind: "127.0.0.1".to_string(),
         viewer_host: "".to_string(),
@@ -689,69 +729,51 @@ fn cli_options_default_launcher_bin_is_not_empty() {
 }
 
 #[test]
-fn remap_transfer_runtime_target_preserves_query_parameters() {
-    let mapped = remap_transfer_runtime_target(
-        "/api/chain/explorer/transactions?status=confirmed&limit=50",
-        "/api/chain/explorer/transactions",
-        "/v1/chain/explorer/transactions",
-    );
-    assert_eq!(
-        mapped,
-        "/v1/chain/explorer/transactions?status=confirmed&limit=50"
-    );
+fn remap_transfer_runtime_target_preserves_explorer_routes_and_query_parameters() {
+    for (raw, from_prefix, to_prefix, expected) in [
+        (
+            "/api/chain/explorer/transactions?status=confirmed&limit=50",
+            "/api/chain/explorer/transactions",
+            "/v1/chain/explorer/transactions",
+            "/v1/chain/explorer/transactions?status=confirmed&limit=50",
+        ),
+        (
+            "/api/chain/explorer/blocks?cursor=50&limit=25",
+            "/api/chain/explorer/blocks",
+            "/v1/chain/explorer/blocks",
+            "/v1/chain/explorer/blocks?cursor=50&limit=25",
+        ),
+        (
+            "/api/chain/explorer/address?account_id=player:alice&limit=20",
+            "/api/chain/explorer/address",
+            "/v1/chain/explorer/address",
+            "/v1/chain/explorer/address?account_id=player:alice&limit=20",
+        ),
+    ] {
+        assert_eq!(
+            remap_transfer_runtime_target(raw, from_prefix, to_prefix),
+            expected
+        );
+    }
 }
 
 #[test]
-fn remap_transfer_runtime_target_supports_explorer_blocks_pagination() {
-    let mapped = remap_transfer_runtime_target(
-        "/api/chain/explorer/blocks?cursor=50&limit=25",
-        "/api/chain/explorer/blocks",
-        "/v1/chain/explorer/blocks",
+fn stop_game_and_chain_process_noops_preserve_existing_error_states() {
+    let mut state = ServiceState::new(
+        "launcher".to_string(),
+        "chain".to_string(),
+        LauncherConfig::default(),
     );
-    assert_eq!(mapped, "/v1/chain/explorer/blocks?cursor=50&limit=25");
-}
-
-#[test]
-fn remap_transfer_runtime_target_supports_explorer_p1_address_query() {
-    let mapped = remap_transfer_runtime_target(
-        "/api/chain/explorer/address?account_id=player:alice&limit=20",
-        "/api/chain/explorer/address",
-        "/v1/chain/explorer/address",
-    );
-    assert_eq!(
-        mapped,
-        "/v1/chain/explorer/address?account_id=player:alice&limit=20"
-    );
-}
-
-#[test]
-fn stop_process_noop_preserves_error_state() {
-    let config = LauncherConfig {
-        chain_enabled: false,
-        ..LauncherConfig::default()
-    };
-    let mut state = ServiceState::new("launcher".to_string(), "chain".to_string(), config);
     state.process_state = ProcessState::StartFailed("boot failed".to_string());
+    state.chain_runtime_status = ChainRuntimeStatus::Unreachable("probe failed".to_string());
 
     stop_process(&mut state).expect("stop no-op should succeed");
+    stop_chain_process(&mut state).expect("chain stop no-op should succeed");
 
     assert!(matches!(
         state.process_state,
         ProcessState::StartFailed(ref detail) if detail == "boot failed"
     ));
-}
-
-#[test]
-fn stop_chain_process_noop_preserves_error_state() {
-    let config = LauncherConfig {
-        chain_enabled: true,
-        ..LauncherConfig::default()
-    };
-    let mut state = ServiceState::new("launcher".to_string(), "chain".to_string(), config);
-    state.chain_runtime_status = ChainRuntimeStatus::Unreachable("probe failed".to_string());
-
-    stop_chain_process(&mut state).expect("chain stop no-op should succeed");
-
     assert!(matches!(
         state.chain_runtime_status,
         ChainRuntimeStatus::Unreachable(ref detail) if detail == "probe failed"
@@ -760,7 +782,7 @@ fn stop_chain_process_noop_preserves_error_state() {
 
 #[test]
 fn gui_agent_capabilities_include_expected_actions_and_targets() {
-    let capabilities = gui_agent_capabilities_response();
+    let capabilities = gui_agent_capabilities_response(false);
     let encoded = serde_json::to_value(&capabilities).expect("serialize capabilities");
     let actions = encoded
         .get("actions")
@@ -772,7 +794,7 @@ fn gui_agent_capabilities_include_expected_actions_and_targets() {
             .any(|item| item.as_str().is_some_and(|value| value == name))
     };
     assert!(contains_action("start_game"));
-    assert!(contains_action("set_chain_network_tier"));
+    assert!(!contains_action("set_chain_network_tier"));
     assert!(contains_action("submit_transfer"));
     assert!(contains_action("query_explorer_mempool"));
 
@@ -792,6 +814,7 @@ fn gui_agent_set_chain_network_tier_updates_config_manifest() {
         "chain".to_string(),
         LauncherConfig::default(),
     );
+    state.node_operator = true;
     state.updated_at_unix_ms = 0;
 
     let response = execute_gui_agent_action(
@@ -973,7 +996,7 @@ fn state_snapshot_redacts_agent_provider_auth_token() {
 
 #[test]
 fn gui_agent_capabilities_include_recover_chain_action() {
-    let capabilities = gui_agent_capabilities_response();
+    let capabilities = gui_agent_capabilities_response(true);
     let encoded = serde_json::to_value(&capabilities).expect("serialize capabilities");
     let actions = encoded
         .get("actions")

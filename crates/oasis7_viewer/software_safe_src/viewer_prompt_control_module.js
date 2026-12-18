@@ -1,8 +1,29 @@
+import { LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE } from "./software_safe_constants.js";
+
+export function canRegisterTrustedLocalPrompt(state) {
+  return state.hostedAccess?.deployment_mode === "trusted_local_only"
+    && state.auth?.available === true && state.auth.source === LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE;
+}
+
+export function promptProtocolGate(state) {
+  const protocol = state.viewerProtocol;
+  if (protocol?.negotiated !== true) {
+    return { code: "prompt_protocol_negotiating", reason: "Waiting for the current Viewer connection to confirm prompt support." };
+  }
+  if (!Number.isSafeInteger(protocol.version) || protocol.version < 2
+    || !Array.isArray(protocol.capabilities) || !protocol.capabilities.includes("prompt_control_result_v1")) {
+    return { code: "prompt_protocol_unsupported", reason: "Preview, Apply and Rollback require prompt results on the current Viewer connection." };
+  }
+  if (typeof protocol.authorityEpoch !== "string" || !protocol.authorityEpoch.trim()) {
+    return { code: "prompt_authority_epoch_unavailable", reason: "Waiting for a runtime authority epoch on the current Viewer connection." };
+  }
+  return null;
+}
+
 const PROMPT_RESULT_STATUSES = new Set(["accepted", "applied", "stale", "rejected", "blocked"]);
 const TERMINAL_PROMPT_STAGES = new Set(["applied", "stale", "rejected", "blocked"]);
 
 export function createViewerPromptControlModule({
-  applyPromptAckLocally,
   assertPromptFeedbackActive,
   buildAuthEnvelope,
   buildPromptControlSigningPayload,
@@ -12,7 +33,6 @@ export function createViewerPromptControlModule({
   createSemanticFeedback,
   ensureHostedPlayerAuthAvailable,
   ensureRegisteredPlayerSession,
-  nextRequestId,
   nextAuthNonce,
   onControlLost,
   render,
@@ -39,36 +59,26 @@ export function createViewerPromptControlModule({
 
   function handleHelloAck(message) {
     state.viewerProtocol.negotiated = true;
-    state.viewerProtocol.version = Number(message.version || message.max_version || 1);
+    state.viewerProtocol.version = Number.isSafeInteger(message.version) ? message.version : 1;
     state.viewerProtocol.capabilities = Array.isArray(message.capabilities)
-      ? message.capabilities.map((capability) => String(capability || "").trim()).filter(Boolean)
+      ? message.capabilities.filter((value) => typeof value === "string" && value.length > 0)
       : [];
     state.viewerProtocol.authorityEpoch = state.viewerProtocol.capabilities.includes("prompt_control_result_v1")
-      ? String(message.authority_epoch || "").trim() || null
-      : null;
+      && typeof message.authority_epoch === "string"
+      ? message.authority_epoch.trim() || null : null;
     state.auth.authorityEpoch = state.viewerProtocol.authorityEpoch;
   }
 
-  function capabilitySelected() {
-    return state.viewerProtocol?.negotiated === true
-      && Array.isArray(state.viewerProtocol.capabilities)
-      && state.viewerProtocol.capabilities.includes("prompt_control_result_v1");
-  }
-
-  function resultSelected() {
-    return capabilitySelected() && !!String(state.viewerProtocol.authorityEpoch || "").trim();
-  }
-
-  function readinessError(agentId) {
-    if (!capabilitySelected()) return null;
-    if (!String(state.viewerProtocol.authorityEpoch || "").trim()) {
-      return "prompt control is waiting for a current runtime authority epoch";
-    }
-    if (state.auth.registrationStatus !== "registered" || state.auth.sessionEpoch == null) {
-      return "prompt control is waiting for a current registered player session";
-    }
-    if (String(state.auth.boundAgentId || "").trim() !== String(agentId || "").trim() || state.auth.bindingEpoch == null) {
-      return "prompt control is waiting for a current Agent binding recovery ack";
+  function readinessError(agentId, { allowTrustedLocalRegistration = false } = {}) {
+    const gate = promptProtocolGate(state);
+    if (gate) return gate.reason;
+    if (!(allowTrustedLocalRegistration && canRegisterTrustedLocalPrompt(state))) {
+      if (state.auth.registrationStatus !== "registered" || !Number.isSafeInteger(state.auth.sessionEpoch)) {
+        return "prompt control is waiting for a current registered player session";
+      }
+      if (String(state.auth.boundAgentId || "").trim() !== String(agentId || "").trim() || !Number.isSafeInteger(state.auth.bindingEpoch)) {
+        return "prompt control is waiting for a current Agent binding recovery ack";
+      }
     }
     if (!Number.isSafeInteger(Number(selectedAgentPromptProfile()?.version))) {
       return "prompt control is waiting for the authorized prompt version";
@@ -77,8 +87,8 @@ export function createViewerPromptControlModule({
   }
 
   function attachIdentity(request) {
-    if (!resultSelected()) return request;
-    request.request_id = request.request_id || `pc-${String(nextRequestId()).padStart(8, "0")}`;
+    const error = readinessError(request.agent_id);
+    if (error) throw new Error(error);
     request.session_epoch = Number(state.auth.sessionEpoch);
     request.binding_epoch = Number(state.auth.bindingEpoch);
     request.expected_authority_epoch = String(state.viewerProtocol.authorityEpoch || "").trim();
@@ -88,45 +98,7 @@ export function createViewerPromptControlModule({
   async function buildAuthProof(mode, request, auth) {
     const nonce = nextAuthNonce();
     request.nonce = nonce;
-    const payload = resultSelected()
-      ? buildPromptControlSigningPayload(mode, request, auth)
-      : {
-          operation: mode === "preview" ? "prompt_control_preview" : "prompt_control_apply",
-          agent_id: request.agent_id,
-          player_id: auth.playerId,
-          public_key: auth.publicKey,
-          nonce,
-          expected_version: request.expected_version ?? null,
-          updated_by: request.updated_by ?? null,
-          system_prompt_override: request.system_prompt_override,
-          short_term_goal_override: request.short_term_goal_override,
-          long_term_goal_override: request.long_term_goal_override,
-        };
-    const signingPayload = buildAuthEnvelope(payload);
-    return {
-      scheme: "ed25519",
-      player_id: auth.playerId,
-      public_key: auth.publicKey,
-      nonce,
-      signature: await signAuthPayload(signingPayload, auth),
-    };
-  }
-
-  async function buildRollbackAuthProof(request, auth) {
-    const nonce = nextAuthNonce();
-    request.nonce = nonce;
-    const payload = resultSelected()
-      ? buildPromptControlSigningPayload("rollback", request, auth)
-      : {
-          operation: "prompt_control_rollback",
-          agent_id: request.agent_id,
-          player_id: auth.playerId,
-          public_key: auth.publicKey,
-          nonce,
-          to_version: request.to_version,
-          expected_version: request.expected_version ?? null,
-          updated_by: request.updated_by ?? null,
-        };
+    const payload = buildPromptControlSigningPayload(mode, request, auth);
     const signingPayload = buildAuthEnvelope(payload);
     return {
       scheme: "ed25519",
@@ -211,35 +183,24 @@ export function createViewerPromptControlModule({
   }
 
   function handleAck(ack) {
-    const pending = state.lastPromptFeedback;
-    if (!pending || (pending.requestAuthNonce != null && ack?.request_auth_nonce !== pending.requestAuthNonce) || (ack?.request_id != null && ack.request_id !== pending.requestId) || ack?.agent_id !== pending.agentId) return;
-    if (settledRequest(pending, ack?.request_id)) return;
-    clearPendingPromptControlAckTimer();
-    const feedback = state.lastPromptFeedback || createSemanticFeedback("prompt", "prompt_ack", ack?.agent_id || null);
-    const operation = String(ack?.operation || (ack?.preview ? "preview" : "apply"));
-    const enhanced = ack?.status != null || ack?.request_id != null || ack?.authority_epoch != null;
+    const feedback = state.lastPromptFeedback;
     const resultStatus = String(ack?.status || "").trim().toLowerCase();
-    if (enhanced && PROMPT_RESULT_STATUSES.has(resultStatus)) {
-      feedback.stage = resultStatus;
-      feedback.ok = resultStatus === "accepted" || resultStatus === "applied";
-      feedback.accepted = feedback.ok;
-      feedback.reason = ack?.reason_code || null;
-      feedback.effect = `prompt ${resultStatus}; request=${ack?.request_id || feedback.requestId || "-"}`;
-    } else {
-      feedback.stage = ack?.preview ? "preview_ack" : operation === "rollback" ? "rollback_ack" : "apply_ack";
-      feedback.ok = true;
-      feedback.accepted = true;
-      feedback.reason = null;
-      feedback.effect = ack?.preview
-        ? `prompt preview ready: version=${ack.version}`
-        : operation === "rollback"
-          ? `prompt rolled back via version=${ack.version} → target=${Number(ack?.rolled_back_to_version || 0)}`
-          : `prompt applied: version=${ack.version}`;
-    }
-    if (ack?.request_id) feedback.requestId = ack.request_id;
+    if (!feedback?.requestId || ack?.request_id !== feedback.requestId
+      || feedback.requestAuthNonce == null || ack.request_auth_nonce !== feedback.requestAuthNonce
+      || ack.agent_id !== feedback.agentId || !PROMPT_RESULT_STATUSES.has(resultStatus)
+      || settledRequest(feedback, ack.request_id)) return;
+    if (feedback.action === "prompt_preview" && (ack.preview !== true || ack.operation !== "apply"
+      || resultStatus !== "accepted" || promptProtocolGate(state)
+      || ack.authority_epoch !== state.viewerProtocol.authorityEpoch
+      || ack.session_epoch !== state.auth.sessionEpoch || ack.binding_epoch !== state.auth.bindingEpoch)) return;
+    clearPendingPromptControlAckTimer();
+    feedback.stage = resultStatus;
+    feedback.ok = resultStatus === "accepted" || resultStatus === "applied";
+    feedback.accepted = feedback.ok;
+    feedback.reason = ack.reason_code || null;
+    feedback.effect = `prompt ${resultStatus}; request=${ack.request_id}`;
     feedback.response = clone(ack);
-    state.lastPromptFeedback = feedback;
-    if (enhanced && resultStatus === "applied") {
+    if (resultStatus === "applied" && !ack.preview) {
       const version = Number(ack?.version);
       if (Number.isFinite(version)) {
         pendingAuthoritativeRefresh = {
@@ -251,20 +212,6 @@ export function createViewerPromptControlModule({
         requestSnapshotSafe();
       }
     }
-    if (ack?.preview || PROMPT_RESULT_STATUSES.has(resultStatus)) return;
-    if (operation === "rollback") {
-      if (enhanced) {
-        requestSnapshotSafe();
-        return;
-      }
-      state.promptDraft.currentVersion = Number(ack?.version || state.promptDraft.currentVersion || 0);
-      state.promptDraft.rollbackTargetVersion = Math.max(0, state.promptDraft.currentVersion - 1);
-      state.promptDraft.dirty = false;
-      requestSnapshotSafe();
-      return;
-    }
-    if (enhanced) requestSnapshotSafe();
-    else applyPromptAckLocally(ack);
   }
 
   function handleError(error) {
@@ -306,8 +253,6 @@ export function createViewerPromptControlModule({
   return {
     attachIdentity,
     buildAuthProof,
-    buildRollbackAuthProof,
-    capabilitySelected,
     draftValuesForRequest,
     handleAck,
     handleError,
@@ -316,7 +261,6 @@ export function createViewerPromptControlModule({
     reconcilePendingAuthoritativeRefresh,
     refreshBinding,
     resetForConnection,
-    resultSelected,
     clearPendingAuthoritativeRefresh() {
       pendingAuthoritativeRefresh = null;
     },

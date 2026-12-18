@@ -2,24 +2,38 @@
 //! pre-application World. No certificate is built from Applied metadata.
 use super::*;
 
-pub(super) fn check<C: FnMut() -> bool>(
+#[path = "activation_module_changes.rs"]
+pub(super) mod module_changes;
+pub(super) use module_changes::{BoundedModuleChanges, manifest_json_matches_typed};
+
+pub(super) fn check<'a, C: FnMut() -> bool>(
     core: &Core,
-    input: &Evidence<'_>,
+    input: &'a Evidence<'_>,
     reader: &PlanReader,
     limits: &mut Limits,
     ctx: &mut ControlPageContext<'_, C>,
-) -> Result<(RuleHashV1, Reference)> {
+) -> Result<(RuleHashV1, Reference, BoundedModuleChanges<'a>)> {
     let bytes = input.governance_receipt;
     core.governance_receipt_ref
         .check(bytes, limits.receipt_bytes, ctx)?;
-    // Recognize only the exact canonical CBOR of the existing certificate.
-    // Envelope versions with different payloads require a separate reader.
-    let cert: GovernanceFinalityCertificate =
-        serde_cbor::from_slice(bytes).map_err(|_| Invalid("governance certificate shape"))?;
+    // The typed reader preflights the original and compares the canonical
+    // encoding on the same context. Keep its owner through the last check.
+    let owner = ctx.decode_governance_certificate(bytes).map_err(|error| {
+        use oasis7_world_state::control_page_cbor::ControlPageError;
+        match error {
+            ControlPageError::Invalid("Action original encoding") => {
+                Invalid("governance certificate shape")
+            }
+            ControlPageError::Invalid("noncanonical control bytes") => {
+                Invalid("noncanonical governance certificate")
+            }
+            other => StageError::Control(other),
+        }
+    })?;
+    let cert: &GovernanceFinalityCertificate = &owner;
     if cert.signatures.is_empty()
         || cert.signatures.keys().any(|v| !id(v))
         || (cert.threshold != 0 && cert.threshold != cert.effective_min_unique_signers())
-        || encode_canonical_cbor(&cert).map_err(|_| Invalid("certificate encoding"))? != bytes
     {
         return Err(Invalid("noncanonical governance certificate"));
     }
@@ -73,26 +87,42 @@ pub(super) fn check<C: FnMut() -> bool>(
             proposal.id,
             approved,
             epoch,
-            &cert,
+            cert,
             snapshot,
             &mut work,
         );
         work.finish(result)?;
     }
-    // The approved digest can include module_changes. Strip only a parsed
-    // change set, exactly like prepare_proposal_with_finality.
+    // The approved digest can include module_changes. Strip only a parsed,
+    // bounded non-gameplay/non-legacy-storage change set, matching prepare_proposal_with_finality.
     let applied_hash = if let Some(applied) = applied_projection(&proposal.manifest)? {
         manifest_hash(&applied, remaining, ctx)?
     } else {
         approved_hash
     };
+    let changes = module_changes::parse_and_verify_bounded_module_changes(
+        &proposal.manifest,
+        &proposal.author,
+        world,
+        input.after,
+        remaining,
+        ctx,
+    )?;
     let GovernanceEvent::Applied {
         proposal_id,
         manifest_hash: Some(recorded),
         consensus_height: Some(height),
         threshold: Some(threshold),
         signer_node_ids,
-    } = publication(world, input.after, applied_hash, remaining, ctx)?
+    } = publication(
+        world,
+        input.after,
+        proposal.id,
+        &changes,
+        applied_hash,
+        remaining,
+        ctx,
+    )?
     else {
         return Err(Invalid("missing original governance application"));
     };
@@ -123,54 +153,73 @@ pub(super) fn check<C: FnMut() -> bool>(
     if submitted.byte_length != applied.byte_length || submitted.digest != applied.digest {
         return Err(Invalid("plan commitment changed during publication"));
     }
-    Ok((approved_hash, submitted))
+    Ok((approved_hash, submitted, changes))
 }
 
-// For the no-change subset, prepare_proposal_with_finality emits exactly
-// these two events. Check only the retained tail. Authentication of both
-// Worlds and the complete intervening history remains the host's obligation.
 fn publication<'a, C: FnMut() -> bool>(
     before: &World,
     after: &'a World,
+    proposal_id: crate::ProposalId,
+    changes: &BoundedModuleChanges<'_>,
     expected: RuleHashV1,
     remaining: &mut u64,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<&'a GovernanceEvent> {
     use crate::WorldEventBody;
     ctx.charge_work(4, 0)?;
-    let [prefix @ .., update, applied] = after.journal.events.as_slice() else {
+    let k = changes.event_count();
+    let tail_len = k + 2;
+    let all_events = after.journal.events.as_slice();
+    if all_events.len() < tail_len {
         return Err(Invalid("missing publication events"));
-    };
-    let (first, next, era) =
+    }
+    let split = all_events.len() - tail_len;
+    let prefix = &all_events[..split];
+    let module_events = &all_events[split..split + k];
+    let update = &all_events[split + k];
+    let applied = &all_events[split + k + 1];
+
+    let (first, mut cursor, mut era) =
         World::preview_next_event_id(before.next_event_id, before.next_event_id_era);
-    let (second, end, end_era) = World::preview_next_event_id(next, era);
-    // Either journal may have evicted the preceding event. When visible,
-    // its position must agree with the cut, even across an ID rollover.
     let wrong_predecessor = |event: &crate::WorldEvent| {
         event.id == 0
             || event.time > before.state.time
             || (first == 1 && before.next_event_id_era == 0)
             || World::preview_next_event_id(event.id, 0).1 != first
     };
-    // Rolling allocation normalizes zero and saturates at the last era.
-    // Neither is an unambiguous historical cursor.
     if before.next_event_id == 0
-        || end_era == u64::MAX
         || before.journal.events.last().is_some_and(wrong_predecessor)
         || prefix.last().is_some_and(wrong_predecessor)
-        || update.id != first
-        || applied.id != second
-        || (after.next_event_id_era, after.next_event_id) != (end_era, end)
-        || after.next_proposal_id_era != 0
-        || after.next_proposal_id != before.next_proposal_id
-        || before.state.time != after.state.time
-        || update.time != before.state.time
-        || applied.time != before.state.time
-        || update.caused_by.is_some()
-        || applied.caused_by.is_some()
     {
         return Err(Invalid("publication boundary mismatch"));
     }
+
+    let mut expected_id = first;
+    for (idx, event) in all_events[split..].iter().enumerate() {
+        if idx > 0 {
+            ctx.charge_work(1, 16)?;
+            let (id, next_id, next_era) = World::preview_next_event_id(cursor, era);
+            expected_id = id;
+            cursor = next_id;
+            era = next_era;
+        }
+        if event.id != expected_id || event.time != before.state.time || event.caused_by.is_some() {
+            return Err(Invalid("publication boundary mismatch"));
+        }
+    }
+    if era == u64::MAX
+        || (after.next_event_id_era, after.next_event_id) != (era, cursor)
+        || after.next_proposal_id_era != 0
+        || after.next_proposal_id != before.next_proposal_id
+        || before.state.time != after.state.time
+    {
+        return Err(Invalid("publication boundary mismatch"));
+    }
+
+    if k > 0 {
+        module_changes::verify_published_module_events(module_events, proposal_id, changes, ctx)?;
+    }
+
     let (WorldEventBody::ManifestUpdated(change), WorldEventBody::Governance(event)) =
         (&update.body, &applied.body)
     else {
@@ -185,9 +234,8 @@ fn publication<'a, C: FnMut() -> bool>(
 }
 
 // The ordinary change validator can scan gameplay slots and decode historical
-// storage components. No such scan is authorized by this evidence budget.
-// Inspect at most four known empty lists after charging the submitted
-// manifest. Even an unknown empty field cannot grant a no-change projection.
+// storage components. Admit only bounded non-Gameplay / non-legacy-storage
+// module change sets after charging the submitted manifest.
 pub(super) fn applied_projection(
     manifest: &crate::Manifest,
 ) -> Result<Option<impl Serialize + '_>> {
@@ -199,13 +247,7 @@ pub(super) fn applied_projection(
     match map.get("module_changes") {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Object(fields))
-            if fields.len() <= 4
-                && fields.iter().all(|(key, value)| {
-                    matches!(
-                        key.as_str(),
-                        "register" | "activate" | "deactivate" | "upgrade"
-                    ) && matches!(value, Value::Array(items) if items.is_empty())
-                }) =>
+            if module_changes::validate_module_changes_fields(fields).is_some() =>
         {
             Ok(Some(AppliedManifest {
                 version: *version,

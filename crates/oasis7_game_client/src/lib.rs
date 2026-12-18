@@ -372,16 +372,13 @@ impl WorldServiceTransport {
         let bytes = self.private_response_bytes(path, request, maximum)?;
         let value: serde_json::Value = oasis7_agent_api::game::parse_bounded_json(&bytes, bound)
             .map_err(|_| WorldServiceClientError::Assurance("invalid private response".into()))?;
-        use serde::de::IntoDeserializer;
-        let mut ignored = false;
-        let signed = serde_ignored::deserialize(value.into_deserializer(), |_| ignored = true)
-            .map_err(|_| WorldServiceClientError::Assurance("invalid private response".into()))?;
-        if ignored {
-            return Err(WorldServiceClientError::Assurance(
-                "unsupported private response field".into(),
-            ));
-        }
-        Ok(signed)
+        decode_closed_service_response(value).map_err(|error| {
+            let message = match error {
+                SignedResponseDecodeError::Malformed => "invalid private response",
+                SignedResponseDecodeError::UnknownField => "unsupported private response field",
+            };
+            WorldServiceClientError::Assurance(message.into())
+        })
     }
     /// Authenticate the response envelope and bind it to this request/path.
     /// Callers must validate world, scope, evidence policy, correlation and payload
@@ -681,6 +678,8 @@ pub mod dev_test_operations;
 pub mod dev_test_accounts_remote;
 #[cfg(all(unix, feature = "hosted-custody"))]
 pub mod dev_test_remote_business;
+#[cfg(unix)]
+pub mod dev_test_remote_deadline;
 mod request_deadline;
 
 #[cfg(all(unix, feature = "hosted-custody"))]

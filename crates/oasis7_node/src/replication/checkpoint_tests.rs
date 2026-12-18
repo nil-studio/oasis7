@@ -195,7 +195,7 @@ fn attach_execution_checkpoint_descriptor_resigns_remote_writer_legacy_message()
     let checkpoint = checkpoint_bundle(1, "exec-block-1", "exec-state-1", b"remote-writer");
 
     let augmented = runtime_b
-        .attach_execution_checkpoint_descriptor_to_message("node-b", &message, &checkpoint)
+        .attach_execution_checkpoint_descriptor_to_message("node-b", message.clone(), &checkpoint)
         .expect("attach should re-sign remote writer message");
 
     assert_ne!(augmented, message);
@@ -250,10 +250,13 @@ fn attach_execution_checkpoint_descriptor_pins_augmented_payload_blob() {
         .expect("build legacy local message")
         .expect("message");
     let checkpoint = checkpoint_bundle(1, "exec-block-1", "exec-state-1", b"pinned-snapshot");
+    let original_hash = message.record.content_hash.clone();
+    let world_storage = message.world_id.as_ptr();
     let augmented = runtime
-        .attach_execution_checkpoint_descriptor_to_message("node-a", &message, &checkpoint)
+        .attach_execution_checkpoint_descriptor_to_message("node-a", message, &checkpoint)
         .expect("attach checkpoint descriptor");
-    assert_ne!(augmented.record.content_hash, message.record.content_hash);
+    assert_ne!(augmented.record.content_hash, original_hash);
+    assert_eq!(augmented.world_id.as_ptr(), world_storage);
     assert!(
         runtime
             .load_blob_by_hash(augmented.record.content_hash.as_str())

@@ -417,7 +417,7 @@ def reservation_ports(reservation: dict) -> set[int]:
 
     return {
         port_value(ports[key])
-        for key in ("viewer_port", "web_bind", "live_bind", "chain_status_bind")
+        for key in ("viewer_port", "web_bind", "live_bind")
     }
 
 
@@ -480,7 +480,7 @@ with local_lock_path.open("a+", encoding="utf-8") as local_lock:
 
         for step in range(1500):
             base = start + step * 10
-            ports = [base, base + 1, base + 2, base + 3]
+            ports = [base, base + 1, base + 2]
             if ports[-1] > 65000:
                 continue
             if set(ports) & reserved_ports:
@@ -491,7 +491,6 @@ with local_lock_path.open("a+", encoding="utf-8") as local_lock:
                     "viewer_port": ports[0],
                     "web_bind": f"127.0.0.1:{ports[1]}",
                     "live_bind": f"127.0.0.1:{ports[2]}",
-                    "chain_status_bind": f"127.0.0.1:{ports[3]}",
                 }
                 reservation = {
                     "schema": 1,
@@ -819,6 +818,7 @@ with lock_path.open("a+", encoding="utf-8") as lock:
     else:
         current = {}
     current.update(patch)
+    current.pop("chain_status_bind", None)
     contents = json.dumps(current, ensure_ascii=False, indent=2) + "\n"
     mode = state_path.stat().st_mode & 0o777 if state_path.exists() else 0o644
     fd, temporary_name = tempfile.mkstemp(
@@ -1044,7 +1044,7 @@ wh_process_group_member_identities() {
 }
 
 # Refresh the authenticated member set while the recorded leader is still
-# live. Launchers commonly create their chain/viewer children after the
+# live. Launchers commonly create their Viewer children after the
 # initial wh_start_managed snapshot; collecting those members during a normal
 # liveness handoff lets a later leader crash be cleaned up without trusting a
 # bare PGID. Existing PID/incarnation records are never replaced, so PID reuse

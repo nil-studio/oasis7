@@ -82,7 +82,7 @@ pub(super) fn prepare<C: FnMut() -> bool>(
             ))
         };
     }
-    let plan = oasis7_agent_api::world_quote::builtin_recipe_plan_with_work_v1(
+    let plan = oasis7_agent_api::world_quote::builtin_or_progression_recipe_plan_with_work_v1(
         recipe,
         *batches,
         &mut |n, bytes, heap| {
@@ -198,7 +198,7 @@ pub(super) fn prepare<C: FnMut() -> bool>(
         ctx: read.ctx,
         preview: Some((actor, plan.power_required)),
     };
-    let event = native::event(envelope, request, now, maximum, &mut preview)?;
+    let event = native::event(envelope, request, now, false, maximum, &mut preview)?;
     if !matches!(event.value(), DomainEvent::RecipeStarted { .. }) {
         return Ok((event, None));
     }

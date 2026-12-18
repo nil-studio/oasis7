@@ -28,6 +28,23 @@ pub struct NodeReplicatedExecutionInputV1 {
     pub payload_cbor: Vec<u8>,
 }
 
+#[derive(Default)]
+struct WireLength(usize);
+
+impl std::io::Write for WireLength {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0 = self
+            .0
+            .checked_add(bytes.len())
+            .ok_or_else(|| std::io::Error::other("replicated input length overflow"))?;
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 impl NodeReplicatedExecutionInputV1 {
     pub fn new(kind: impl Into<String>, target_height: u64, payload_cbor: Vec<u8>) -> Self {
         Self {
@@ -39,6 +56,14 @@ impl NodeReplicatedExecutionInputV1 {
     }
 
     pub fn encode(&self) -> Result<Vec<u8>, String> {
+        self.encode_admitted(|_| Ok(()))
+    }
+
+    // Only this concrete DTO is sized twice. Its fields cannot change between passes.
+    fn encode_admitted(
+        &self,
+        admit: impl FnOnce(usize) -> Result<(), String>,
+    ) -> Result<Vec<u8>, String> {
         if self.version != REPLICATED_EXECUTION_INPUT_VERSION {
             return Err(format!(
                 "unsupported replicated execution input version {}",
@@ -51,8 +76,24 @@ impl NodeReplicatedExecutionInputV1 {
         if self.payload_cbor.is_empty() {
             return Err("replicated execution input payload cannot be empty".to_string());
         }
-        serde_cbor::to_vec(self)
-            .map_err(|err| format!("encode replicated execution input failed: {err}"))
+        let error = |err| format!("encode replicated execution input failed: {err}");
+        let mut length = WireLength::default();
+        serde_cbor::to_writer(&mut length, self).map_err(error)?;
+        admit(length.0)?;
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(length.0)
+            .map_err(|_| "replicated input allocation failed")?;
+        if bytes.capacity() != length.0 {
+            return Err("unexpected replicated input capacity".into());
+        }
+        bytes.resize(length.0, 0);
+        let mut remaining = bytes.as_mut_slice();
+        serde_cbor::to_writer(&mut remaining, self).map_err(error)?;
+        if !remaining.is_empty() {
+            return Err("replicated input length changed during encoding".into());
+        }
+        Ok(bytes)
     }
 
     /// Decode only the reserved input envelope. Ordinary runtime/simulator
@@ -101,14 +142,7 @@ pub fn validate_replicated_execution_input_actions(
     actions: &[NodeConsensusAction],
     expected_height: u64,
 ) -> Result<(), String> {
-    match validate_replicated_execution_input_actions_with(
-        actions,
-        expected_height,
-        &mut replicated_input::Legacy,
-    ) {
-        Ok(result) => result,
-        Err(never) => match never {},
-    }
+    validated_replicated_input_height(actions, expected_height).map(|_| ())
 }
 
 /// Stage the existing binding result from the original borrowed action.
@@ -118,11 +152,21 @@ pub fn prepare_bound_replicated_execution_input_action(
     action: &NodeConsensusAction,
     target_height: u64,
 ) -> Result<Option<NodeConsensusAction>, String> {
+    prepare_bound_replicated_execution_input_action_with(action, target_height, |_| Ok(()))
+}
+
+/// Admit the exact bound output length before allocating it. The caller keeps
+/// any reservation through replacement. Legacy decode scratch is separate.
+pub fn prepare_bound_replicated_execution_input_action_with(
+    action: &NodeConsensusAction,
+    target_height: u64,
+    admit: impl FnOnce(usize) -> Result<(), String>,
+) -> Result<Option<NodeConsensusAction>, String> {
     let Some(mut input) = decode_replicated_execution_input_action(action)? else {
         return Ok(None);
     };
     input.bind_target_height(target_height)?;
-    let payload_cbor = input.encode()?;
+    let payload_cbor = input.encode_admitted(admit)?;
     NodeConsensusAction::from_payload(
         REPLICATED_EXECUTION_INPUT_ACTION_ID,
         REPLICATED_EXECUTION_INPUT_SUBMITTER,
@@ -147,7 +191,9 @@ pub fn bind_replicated_execution_input_action(
 mod replicated_input;
 pub use replicated_input::{
     ReplicatedExecutionInputValidationOpsV1, decode_replicated_execution_input_action_with,
-    validate_replicated_execution_input_actions_with,
+    replicated_input_height, validate_replicated_execution_input_actions_with,
+    validated_replicated_execution_input, validated_replicated_input_height,
+    validated_replicated_input_height_with_scratch,
 };
 
 #[cfg(test)]
@@ -163,6 +209,22 @@ mod contract_regression_tests {
                 .unwrap(),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn exact_encoding_preserves_legacy_wire_at_cbor_width_boundaries() {
+        for size in [1, 23, 24, 255, 256, 4096] {
+            for height in [0, 23, 24, 255, 256, 65535, 65536, u64::MAX] {
+                let input = NodeReplicatedExecutionInputV1::new(
+                    "test",
+                    height,
+                    (0..size).map(|i| i as u8).collect(),
+                );
+                let bytes = input.encode().unwrap();
+                assert_eq!(bytes, serde_cbor::to_vec(&input).unwrap());
+                assert_eq!(bytes.len(), bytes.capacity());
+            }
+        }
     }
 
     #[test]
@@ -190,6 +252,70 @@ mod contract_regression_tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn height_scan_matches_owned_wire_and_duplicate_error_order() {
+        fn compare(bytes: Vec<u8>) {
+            let mut action = input(2);
+            action.payload_cbor = bytes;
+            assert_eq!(
+                replicated_input_height(&action),
+                decode_replicated_execution_input_action(&action)
+                    .map(|v| v.map(|v| v.target_height))
+            );
+            for batch in [vec![action.clone()], vec![input(2), action]] {
+                let mut scratch = vec![0; batch.last().unwrap().payload_cbor.len().max(64)];
+                assert_eq!(
+                    validated_replicated_input_height_with_scratch(batch.iter(), 2, &mut scratch)
+                        .unwrap(),
+                    validated_replicated_input_height(&batch, 2)
+                );
+                assert_eq!(
+                    validated_replicated_input_height(&batch, 2),
+                    validated_replicated_execution_input(&batch, 2)
+                        .map(|entry| entry.map(|(_, value)| value.target_height))
+                );
+            }
+        }
+        let sample = input(2).payload_cbor;
+        for end in 0..=sample.len() {
+            compare(sample[..end].to_vec());
+        }
+        for (version, kind, height, payload) in [
+            (1, "test", 2, vec![0u8; 65536]),
+            (1, "test", 2, vec![]),
+            (2, "", 0, vec![]),
+            (1, "  ", 2, vec![1]),
+            (1, "test", 0, vec![1]),
+            (1, "test", 3, vec![1]),
+        ] {
+            let mut value = NodeReplicatedExecutionInputV1::new(kind, height, payload);
+            value.version = version;
+            compare(serde_cbor::to_vec(&value).unwrap());
+        }
+        // The owned String visitor accepts UTF-8 bytes and chunked strings.
+        // Invalid UTF-8 remains a codec refusal even with a bad version.
+        for kind in [
+            &[0x41, b'x'][..],
+            &[0x43, 0xe3, 0x80, 0x80], // ideographic space
+            &[0x41, 0xff],
+            &[0x7f, 0x61, b' ', 0x61, b'x', 0xff],
+            &[0x5f, 0x41, b' ', 0x41, b'x', 0xff],
+        ] {
+            for version in [1, 2] {
+                let mut bytes = vec![0x84, version];
+                bytes.extend_from_slice(kind);
+                bytes.extend([2, 0x81, 1]);
+                compare(bytes);
+            }
+        }
+        // Sequence-form structs and indefinite arrays are legacy inputs too.
+        let mut seq = vec![0x84, 1, 0x61, b'x', 2, 0x9f, 1, 0xff];
+        compare(seq.clone());
+        seq.pop();
+        seq.extend([0x19, 1, 0, 0xff]); // 256 must not pass as a byte
+        compare(seq);
     }
 
     #[test]

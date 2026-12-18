@@ -5,7 +5,7 @@ use crate::{
     NodeConsensusAction, NodeError, NodeReplicatedExecutionInputV1, NodeRuntime,
     REPLICATED_EXECUTION_INPUT_ACTION_ID, REPLICATED_EXECUTION_INPUT_SUBMITTER,
 };
-use oasis7_consensus::replicated_execution_input::prepare_bound_replicated_execution_input_action;
+use oasis7_consensus::replicated_execution_input::prepare_bound_replicated_execution_input_action_with;
 
 impl NodeRuntime {
     /// Queue a producer-authored execution input for the next canonical
@@ -120,19 +120,21 @@ pub(super) fn bind_pending_replicated_execution_inputs(
         .ok_or_else(|| NodeError::Consensus {
             reason: "replicated execution input binding copy budget exhausted".into(),
         })?;
-        if let Some(bound) = prepare_bound_replicated_execution_input_action(action, target_height)
-            .map_err(|reason| NodeError::Consensus { reason })?
-        {
-            if bound.payload_cbor.len() > runtime.config.max_consensus_action_payload_bytes {
-                return Err(NodeError::Consensus {
-                    reason: format!(
-                        "replicated execution input payload too large after binding: bytes={} limit={}",
-                        bound.payload_cbor.len(),
-                        runtime.config.max_consensus_action_payload_bytes,
-                    ),
-                });
+        let mut growth = None;
+        let bound = prepare_bound_replicated_execution_input_action_with(action, target_height, |length| {
+            let limit = runtime.config.max_consensus_action_payload_bytes;
+            if length > limit {
+                return Err(format!("replicated execution input payload too large after binding: bytes={length} limit={limit}"));
             }
-            replacement = Some((index, bound, fee));
+            if length > action.payload_cbor.len() {
+                growth = Some(runtime.memory_budget.reserve(
+                    length - action.payload_cbor.len(), oasis7_proto::memory_budget::MemoryClass::Ordinary
+                ).map_err(|_| "replicated execution input binding growth budget exhausted")?);
+            }
+            Ok(())
+        }).map_err(|reason| NodeError::Consensus { reason })?;
+        if let Some(bound) = bound {
+            replacement = Some((index, bound, (fee, growth)));
         }
     }
     // Bootstrap may have restored an original guarded proposal reservation.
@@ -263,6 +265,66 @@ mod tests {
             .unwrap();
         assert_eq!(bound.target_height, 1);
         assert_eq!(runtime.memory_budget.used(), used);
+    }
+
+    #[test]
+    fn binding_growth_is_reserved_before_replacement_and_refunded_on_retry() {
+        let mut runtime =
+            NodeRuntime::new(NodeConfig::new("node", "world", NodeRole::Observer).unwrap());
+        runtime
+            .submit_replicated_execution_input(NodeReplicatedExecutionInputV1::new(
+                "test",
+                0,
+                vec![1; 4096],
+            ))
+            .unwrap();
+        let (base, original) = {
+            let pending = runtime.pending_consensus_actions.lock().unwrap();
+            (
+                crate::consensus_support::proposal_action_copy_layout(&pending).unwrap(),
+                pending[0].payload_cbor.clone(),
+            )
+        };
+        // Two additional bytes are needed to bind height 256. Leave one.
+        runtime.memory_budget =
+            oasis7_proto::memory_budget::MemoryBudget::new(base + 2, 0).unwrap();
+        let held = runtime
+            .memory_budget
+            .reserve(1, oasis7_proto::memory_budget::MemoryClass::Ordinary)
+            .unwrap();
+        assert!(
+            matches!(bind_pending_replicated_execution_inputs(&runtime, 256, 0),
+            Err(NodeError::Consensus { reason }) if reason.contains("growth budget exhausted"))
+        );
+        assert_eq!(runtime.memory_budget.used(), 1);
+        assert_eq!(
+            runtime.pending_consensus_actions.lock().unwrap()[0].payload_cbor,
+            original
+        );
+        assert_eq!(
+            runtime
+                .pending_consensus_action_queue_bytes
+                .load(Ordering::Acquire),
+            original.len()
+        );
+        drop(held);
+        bind_pending_replicated_execution_inputs(&runtime, 256, 0).unwrap();
+        let pending = runtime.pending_consensus_actions.lock().unwrap();
+        assert_eq!(pending[0].payload_cbor.capacity(), original.len() + 2);
+        assert_eq!(
+            crate::decode_replicated_execution_input_action(&pending[0])
+                .unwrap()
+                .unwrap()
+                .target_height,
+            256
+        );
+        assert_eq!(
+            runtime
+                .pending_consensus_action_queue_bytes
+                .load(Ordering::Acquire),
+            pending[0].payload_cbor.len()
+        );
+        assert_eq!(runtime.memory_budget.used(), 0);
     }
 
     #[test]

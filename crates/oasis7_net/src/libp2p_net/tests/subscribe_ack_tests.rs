@@ -263,243 +263,141 @@ fn handle_command_request_uses_swarm_connections_when_runtime_peers_are_empty() 
 }
 
 #[test]
-fn handle_command_request_uses_active_transport_peer_when_snapshots_are_empty() {
-    let keypair = Keypair::generate_ed25519();
-    let mut swarm = super::super::swarm_behaviour::build_swarm(
-        &keypair,
-        false,
-        true,
-        std::time::Duration::from_secs(30),
-        super::super::wire_bytes::init_shared_wire_byte_counters(),
-    );
-    let active_peer = PeerId::random();
-    let event_published = Arc::new(Mutex::new(Vec::new()));
-    let event_errors = Arc::new(Mutex::new(Vec::new()));
-    let event_listening_addrs = Arc::new(Mutex::new(Vec::new()));
-    let event_reachability = Arc::new(Mutex::new(Libp2pReachabilitySnapshot::default()));
-    let event_traffic_metrics = super::super::traffic_metrics::init_shared_traffic_metrics();
-    let mut subscriptions = HashSet::new();
-    let mut topic_map = HashMap::new();
-    let mut topic_inbox_limits = HashMap::new();
-    let mut handlers = HashMap::new();
-    let mut pending = HashMap::new();
-    let mut pending_peer_record_requests = HashMap::new();
-    let mut pending_dht = HashMap::new();
-    let mut peers = Vec::new();
-    let mut provider_keys = HashMap::new();
-    let discovered_peer_records = PeerRecordCache::default();
-    let peer_healths_by_id = HashMap::from([(
-        active_peer,
-        PeerManagerPeerHealth {
-            peer_id: active_peer.to_string(),
-            status: PeerManagerHealthStatus::Blocked,
-            issues: vec![
-                PeerManagerHealthIssue::MissingPeerRecord,
-                PeerManagerHealthIssue::InsufficientActiveDiscoverySources {
-                    observed_sources: 1,
-                    required_sources: 2,
-                },
-            ],
-            discovery_sources: Vec::new(),
-            active_path_kind: Some("direct".to_string()),
-            source_operator: None,
-            source_asn: None,
-        },
-    )]);
-    let mut pending_cached_discovery_peers = HashSet::new();
-    let mut cached_discovery_peer_cooldowns = HashMap::new();
-    let mut pending_rendezvous_registers = HashSet::new();
-    let mut pending_rendezvous_discovers = HashSet::new();
-    let registered_rendezvous_nodes = HashSet::new();
-    let rendezvous_cookies = HashMap::new();
-    let mut peer_record_last_published_at_ms = None;
-    let mut peer_discovery_query_last_started_at_ms = None;
-    let (sender, receiver) = std::sync::mpsc::channel();
-
-    let outcome = handle_command(
-        &mut swarm,
-        Some(Command::Request {
-            protocol: "/aw/test/active-transport-request/1.0.0".to_string(),
-            payload: b"ping".to_vec(),
-            providers: vec![active_peer.to_string()],
-            deadline: None,
-            response: sender,
-        }),
-        CommandStateRefs {
-            subscriptions: &mut subscriptions,
-            topic_map: &mut topic_map,
-            topic_inbox_limits: &mut topic_inbox_limits,
-            handlers: &mut handlers,
-            pending: &mut pending,
-            pending_peer_record_requests: &mut pending_peer_record_requests,
-            pending_dht: &mut pending_dht,
-            peers: &mut peers,
-            provider_keys: &mut provider_keys,
-            discovered_peer_records: &discovered_peer_records,
-            peer_healths_by_id: &peer_healths_by_id,
-            pending_cached_discovery_peers: &mut pending_cached_discovery_peers,
-            cached_discovery_peer_cooldowns: &mut cached_discovery_peer_cooldowns,
-            pending_rendezvous_registers: &mut pending_rendezvous_registers,
-            pending_rendezvous_discovers: &mut pending_rendezvous_discovers,
-            registered_rendezvous_nodes: &registered_rendezvous_nodes,
-            rendezvous_cookies: &rendezvous_cookies,
-            peer_record_last_published_at_ms: &mut peer_record_last_published_at_ms,
-            peer_discovery_query_last_started_at_ms: &mut peer_discovery_query_last_started_at_ms,
-        },
-        &CommandContext {
-            event_published: &event_published,
-            event_errors: &event_errors,
-            event_listening_addrs: &event_listening_addrs,
-            event_reachability: &event_reachability,
-            event_traffic_metrics: &event_traffic_metrics,
-            keypair: &keypair,
-            peer_record_template: None,
-            local_peer_record_publisher: &Arc::new(Mutex::new(LocalPeerRecordPublisher::Legacy)),
-            local_peer_id: PeerId::from(keypair.public()),
-            max_published_messages: 8,
-            max_error_messages: 8,
-            republish_interval_ms: 1_000,
-            discovery_query_cooldown_ms: 1_000,
-            allow_loopback_external_addrs_for_testing: true,
-        },
-    );
-
-    assert!(matches!(outcome, CommandOutcome::Continue));
-    assert!(peers.is_empty(), "test must keep runtime peers empty");
-    assert!(
-        !swarm.is_connected(&active_peer),
-        "test must rely on active transport health fallback"
-    );
-    assert_eq!(
-        pending.len(),
-        1,
-        "provider request should be sent through active transport fallback"
-    );
-    assert!(matches!(
-        receiver.try_recv(),
-        Err(std::sync::mpsc::TryRecvError::Empty)
-    ));
-}
-
-#[test]
-fn handle_command_request_to_peer_accepts_active_transport_peer() {
-    let keypair = Keypair::generate_ed25519();
-    let mut swarm = super::super::swarm_behaviour::build_swarm(
-        &keypair,
-        false,
-        true,
-        std::time::Duration::from_secs(30),
-        super::super::wire_bytes::init_shared_wire_byte_counters(),
-    );
-    let active_peer = PeerId::random();
-    let event_published = Arc::new(Mutex::new(Vec::new()));
-    let event_errors = Arc::new(Mutex::new(Vec::new()));
-    let event_listening_addrs = Arc::new(Mutex::new(Vec::new()));
-    let event_reachability = Arc::new(Mutex::new(Libp2pReachabilitySnapshot::default()));
-    let event_traffic_metrics = super::super::traffic_metrics::init_shared_traffic_metrics();
-    let mut subscriptions = HashSet::new();
-    let mut topic_map = HashMap::new();
-    let mut topic_inbox_limits = HashMap::new();
-    let mut handlers = HashMap::new();
-    let mut pending = HashMap::new();
-    let mut pending_peer_record_requests = HashMap::new();
-    let mut pending_dht = HashMap::new();
-    let mut peers = Vec::new();
-    let mut provider_keys = HashMap::new();
-    let discovered_peer_records = PeerRecordCache::default();
-    let peer_healths_by_id = HashMap::from([(
-        active_peer,
-        PeerManagerPeerHealth {
-            peer_id: active_peer.to_string(),
-            status: PeerManagerHealthStatus::Blocked,
-            issues: vec![
-                PeerManagerHealthIssue::MissingPeerRecord,
-                PeerManagerHealthIssue::InsufficientActiveDiscoverySources {
-                    observed_sources: 1,
-                    required_sources: 2,
-                },
-            ],
-            discovery_sources: Vec::new(),
-            active_path_kind: Some("direct".to_string()),
-            source_operator: None,
-            source_asn: None,
-        },
-    )]);
-    let mut pending_cached_discovery_peers = HashSet::new();
-    let mut cached_discovery_peer_cooldowns = HashMap::new();
-    let mut pending_rendezvous_registers = HashSet::new();
-    let mut pending_rendezvous_discovers = HashSet::new();
-    let registered_rendezvous_nodes = HashSet::new();
-    let rendezvous_cookies = HashMap::new();
-    let mut peer_record_last_published_at_ms = None;
-    let mut peer_discovery_query_last_started_at_ms = None;
-    let (sender, receiver) = std::sync::mpsc::channel();
-
-    let outcome = handle_command(
-        &mut swarm,
-        Some(Command::RequestToPeer {
-            protocol: "/aw/test/active-transport-request-to-peer/1.0.0".to_string(),
-            payload: b"ping".to_vec(),
-            peer: active_peer,
-            context: super::super::request_deadline::OutboundContext {
-                deadline: None,
-                exchange: None,
-                memory: None,
+fn handle_command_request_and_request_to_peer_accept_active_transport_peer() {
+    for use_direct_peer in [false, true] {
+        let keypair = Keypair::generate_ed25519();
+        let mut swarm = super::super::swarm_behaviour::build_swarm(
+            &keypair,
+            false,
+            true,
+            std::time::Duration::from_secs(30),
+            super::super::wire_bytes::init_shared_wire_byte_counters(),
+        );
+        let active_peer = PeerId::random();
+        let event_published = Arc::new(Mutex::new(Vec::new()));
+        let event_errors = Arc::new(Mutex::new(Vec::new()));
+        let event_listening_addrs = Arc::new(Mutex::new(Vec::new()));
+        let event_reachability = Arc::new(Mutex::new(Libp2pReachabilitySnapshot::default()));
+        let event_traffic_metrics = super::super::traffic_metrics::init_shared_traffic_metrics();
+        let mut subscriptions = HashSet::new();
+        let mut topic_map = HashMap::new();
+        let mut topic_inbox_limits = HashMap::new();
+        let mut handlers = HashMap::new();
+        let mut pending = HashMap::new();
+        let mut pending_peer_record_requests = HashMap::new();
+        let mut pending_dht = HashMap::new();
+        let mut peers = Vec::new();
+        let mut provider_keys = HashMap::new();
+        let discovered_peer_records = PeerRecordCache::default();
+        let peer_healths_by_id = HashMap::from([(
+            active_peer,
+            PeerManagerPeerHealth {
+                peer_id: active_peer.to_string(),
+                status: PeerManagerHealthStatus::Blocked,
+                issues: vec![
+                    PeerManagerHealthIssue::MissingPeerRecord,
+                    PeerManagerHealthIssue::InsufficientActiveDiscoverySources {
+                        observed_sources: 1,
+                        required_sources: 2,
+                    },
+                ],
+                discovery_sources: Vec::new(),
+                active_path_kind: Some("direct".to_string()),
+                source_operator: None,
+                source_asn: None,
             },
-            response: sender,
-        }),
-        CommandStateRefs {
-            subscriptions: &mut subscriptions,
-            topic_map: &mut topic_map,
-            topic_inbox_limits: &mut topic_inbox_limits,
-            handlers: &mut handlers,
-            pending: &mut pending,
-            pending_peer_record_requests: &mut pending_peer_record_requests,
-            pending_dht: &mut pending_dht,
-            peers: &mut peers,
-            provider_keys: &mut provider_keys,
-            discovered_peer_records: &discovered_peer_records,
-            peer_healths_by_id: &peer_healths_by_id,
-            pending_cached_discovery_peers: &mut pending_cached_discovery_peers,
-            cached_discovery_peer_cooldowns: &mut cached_discovery_peer_cooldowns,
-            pending_rendezvous_registers: &mut pending_rendezvous_registers,
-            pending_rendezvous_discovers: &mut pending_rendezvous_discovers,
-            registered_rendezvous_nodes: &registered_rendezvous_nodes,
-            rendezvous_cookies: &rendezvous_cookies,
-            peer_record_last_published_at_ms: &mut peer_record_last_published_at_ms,
-            peer_discovery_query_last_started_at_ms: &mut peer_discovery_query_last_started_at_ms,
-        },
-        &CommandContext {
-            event_published: &event_published,
-            event_errors: &event_errors,
-            event_listening_addrs: &event_listening_addrs,
-            event_reachability: &event_reachability,
-            event_traffic_metrics: &event_traffic_metrics,
-            keypair: &keypair,
-            peer_record_template: None,
-            local_peer_record_publisher: &Arc::new(Mutex::new(LocalPeerRecordPublisher::Legacy)),
-            local_peer_id: PeerId::from(keypair.public()),
-            max_published_messages: 8,
-            max_error_messages: 8,
-            republish_interval_ms: 1_000,
-            discovery_query_cooldown_ms: 1_000,
-            allow_loopback_external_addrs_for_testing: true,
-        },
-    );
+        )]);
+        let mut pending_cached_discovery_peers = HashSet::new();
+        let mut cached_discovery_peer_cooldowns = HashMap::new();
+        let mut pending_rendezvous_registers = HashSet::new();
+        let mut pending_rendezvous_discovers = HashSet::new();
+        let registered_rendezvous_nodes = HashSet::new();
+        let rendezvous_cookies = HashMap::new();
+        let mut peer_record_last_published_at_ms = None;
+        let mut peer_discovery_query_last_started_at_ms = None;
+        let (sender, receiver) = std::sync::mpsc::channel();
 
-    assert!(matches!(outcome, CommandOutcome::Continue));
-    assert!(peers.is_empty(), "test must keep runtime peers empty");
-    assert!(
-        !swarm.is_connected(&active_peer),
-        "test must rely on active transport health fallback"
-    );
-    assert_eq!(
-        pending.len(),
-        1,
-        "direct request should be sent through active transport fallback"
-    );
-    assert!(matches!(
-        receiver.try_recv(),
-        Err(std::sync::mpsc::TryRecvError::Empty)
-    ));
+        let command = if use_direct_peer {
+            Command::RequestToPeer {
+                protocol: "/aw/test/active-transport-request-to-peer/1.0.0".to_string(),
+                payload: b"ping".to_vec(),
+                peer: active_peer,
+                context: super::super::request_deadline::OutboundContext {
+                    deadline: None,
+                    exchange: None,
+                    memory: None,
+                },
+                response: sender,
+            }
+        } else {
+            Command::Request {
+                protocol: "/aw/test/active-transport-request/1.0.0".to_string(),
+                payload: b"ping".to_vec(),
+                providers: vec![active_peer.to_string()],
+                deadline: None,
+                response: sender,
+            }
+        };
+
+        let outcome = handle_command(
+            &mut swarm,
+            Some(command),
+            CommandStateRefs {
+                subscriptions: &mut subscriptions,
+                topic_map: &mut topic_map,
+                topic_inbox_limits: &mut topic_inbox_limits,
+                handlers: &mut handlers,
+                pending: &mut pending,
+                pending_peer_record_requests: &mut pending_peer_record_requests,
+                pending_dht: &mut pending_dht,
+                peers: &mut peers,
+                provider_keys: &mut provider_keys,
+                discovered_peer_records: &discovered_peer_records,
+                peer_healths_by_id: &peer_healths_by_id,
+                pending_cached_discovery_peers: &mut pending_cached_discovery_peers,
+                cached_discovery_peer_cooldowns: &mut cached_discovery_peer_cooldowns,
+                pending_rendezvous_registers: &mut pending_rendezvous_registers,
+                pending_rendezvous_discovers: &mut pending_rendezvous_discovers,
+                registered_rendezvous_nodes: &registered_rendezvous_nodes,
+                rendezvous_cookies: &rendezvous_cookies,
+                peer_record_last_published_at_ms: &mut peer_record_last_published_at_ms,
+                peer_discovery_query_last_started_at_ms:
+                    &mut peer_discovery_query_last_started_at_ms,
+            },
+            &CommandContext {
+                event_published: &event_published,
+                event_errors: &event_errors,
+                event_listening_addrs: &event_listening_addrs,
+                event_reachability: &event_reachability,
+                event_traffic_metrics: &event_traffic_metrics,
+                keypair: &keypair,
+                peer_record_template: None,
+                local_peer_record_publisher: &Arc::new(Mutex::new(
+                    LocalPeerRecordPublisher::Legacy,
+                )),
+                local_peer_id: PeerId::from(keypair.public()),
+                max_published_messages: 8,
+                max_error_messages: 8,
+                republish_interval_ms: 1_000,
+                discovery_query_cooldown_ms: 1_000,
+                allow_loopback_external_addrs_for_testing: true,
+            },
+        );
+
+        assert!(matches!(outcome, CommandOutcome::Continue));
+        assert!(peers.is_empty(), "test must keep runtime peers empty");
+        assert!(
+            !swarm.is_connected(&active_peer),
+            "test must rely on active transport health fallback"
+        );
+        assert_eq!(
+            pending.len(),
+            1,
+            "request should be sent through active transport fallback (direct={use_direct_peer})"
+        );
+        assert!(matches!(
+            receiver.try_recv(),
+            Err(std::sync::mpsc::TryRecvError::Empty)
+        ));
+    }
 }

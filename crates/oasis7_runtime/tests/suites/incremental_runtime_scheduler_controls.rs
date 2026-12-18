@@ -6,12 +6,15 @@ use scheduler_fixture::*;
 
 #[test]
 fn scheduler_controls_root_only_cold_original_values() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
-    for &compression in compressions {
+    scheduler_controls_root_only_cold_original_values_case(PageCompression::Raw);
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn scheduler_controls_root_only_cold_original_values_zstd() {
+    scheduler_controls_root_only_cold_original_values_case(PageCompression::Zstd);
+}
+fn scheduler_controls_root_only_cold_original_values_case(compression: PageCompression) {
+    {
         let directory = Directory::new();
         let path = directory.0.join("pages");
         let canonical = {

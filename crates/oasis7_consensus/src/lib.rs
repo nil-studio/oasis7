@@ -19,6 +19,7 @@ pub mod node_consensus_signature;
 mod node_pos_core;
 pub mod normal_tick_input;
 mod pos;
+pub mod private_actions_budget_v3;
 mod quorum;
 pub mod replicated_execution_input;
 mod sequencer_mainloop;
@@ -27,6 +28,7 @@ pub mod tendermint_v1;
 pub mod tendermint_v2;
 pub mod tendermint_v3;
 mod tiered_file_log;
+mod vote_tally;
 
 pub mod distributed {
     pub use oasis7_proto::distributed::*;
@@ -240,24 +242,6 @@ mod membership_reconciliation_tests;
 mod membership_recovery_tests;
 #[cfg(test)]
 mod membership_tests;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn consensus_exports_are_available() {
-        let _ = std::any::type_name::<ConsensusConfig>();
-        let _ = std::any::type_name::<QuorumConsensus>();
-        let _ = std::any::type_name::<PosConsensusConfig>();
-        let _ = std::any::type_name::<PosConsensus>();
-        let _ = std::any::type_name::<SequencerMainloop>();
-        let _ = std::any::type_name::<HmacSha256Signer>();
-        let _ = std::any::type_name::<Ed25519SignatureSigner>();
-        let _ = std::any::type_name::<MembershipSyncClient>();
-        let _ = std::any::type_name::<MembershipRevocationSyncReport>();
-    }
-}
 
 #[cfg(test)]
 mod membership_restore_auth_tests;

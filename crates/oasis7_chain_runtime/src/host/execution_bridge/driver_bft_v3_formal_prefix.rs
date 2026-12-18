@@ -183,7 +183,11 @@ impl FormalBftHeaderLedgerExecutionV3 {
         let proof = public.verify(&self.origin.handoff)?;
         check_target(&proof, exact_height, exact_header_id)?;
         for (index, stored) in self.ledger.records().enumerate() {
-            if input.entries().get(index) != Some(&stored.input()) {
+            if !input
+                .entries()
+                .get(index)
+                .is_some_and(|entry| stored.matches_entry(entry))
+            {
                 return Err(
                     "wire 3 prefix conflicts with original private history or pending QC".into(),
                 );
@@ -193,6 +197,40 @@ impl FormalBftHeaderLedgerExecutionV3 {
         self.replay(input, true)?;
         // Throw away every candidate/cache and reread the exact durable bytes.
         self.verified_cut(exact_height, exact_header_id)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn assert_retained_records(&self, input: &PrivateHeaderPrefixV3) {
+        input.assert_entry_budget();
+        assert_eq!(self.ledger.records().count(), input.entries().len());
+        let expected = input.canonical_private_bytes().unwrap();
+        let pool = oasis7_proto::memory_budget::MemoryBudget::new(input.archive_peak_for_test(), 0)
+            .unwrap();
+        let paid =
+            PrivateHeaderPrefixV3::canonical_private_records(self.ledger.records(), &pool).unwrap();
+        assert!(paid.uses_budget(&pool));
+        assert_eq!(paid.as_slice(), expected.as_slice());
+        assert_eq!(pool.used(), paid.capacity());
+        drop(paid);
+        assert_eq!(pool.used(), 0);
+        assert!(
+            PrivateHeaderPrefixV3::canonical_private_records(
+                std::iter::repeat(self.ledger.records().next().unwrap()),
+                &pool
+            )
+            .is_err()
+        );
+        assert_eq!(pool.used(), 0);
+        for (record, entry) in self.ledger.records().zip(input.entries()) {
+            assert!(record.matches_entry(entry));
+            let mut changed = entry.clone();
+            changed.actions_cbor.push(0);
+            assert!(!record.matches_entry(&changed));
+            assert_eq!(
+                record.digest().unwrap(),
+                blake3_hex(&serde_cbor::to_vec(record).unwrap())
+            );
+        }
     }
 
     pub(crate) fn verified_cut(

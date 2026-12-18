@@ -2,21 +2,23 @@ use super::super::peer_discovery_observations::{DiscoveryIngress, DiscoveryObser
 use super::*;
 use crate::util::to_canonical_cbor;
 
-#[test]
-fn routing_update_defers_bootstrap_peer_record_until_connection_exists() {
-    let keypair = Keypair::generate_ed25519();
-    let local_peer_id = PeerId::from(keypair.public());
-    let peer_id = PeerId::random();
-    let mut swarm = super::super::swarm_behaviour::build_swarm(
-        &keypair,
+fn test_discovery_swarm(
+    keypair: &Keypair,
+) -> libp2p::swarm::Swarm<super::super::swarm_behaviour::Behaviour> {
+    super::super::swarm_behaviour::build_swarm(
+        keypair,
         false,
         true,
         std::time::Duration::from_secs(30),
         super::super::wire_bytes::init_shared_wire_byte_counters(),
-    );
-    let mut pending_dht = HashMap::new();
-    let mut pending_discovery_peer_records = HashSet::new();
-    let discovered_peer_records = PeerRecordCache::default();
+    )
+}
+
+#[test]
+fn routing_update_defers_bootstrap_and_skips_unconnected_non_bootstrap_peer_records() {
+    let keypair = Keypair::generate_ed25519();
+    let local_peer_id = PeerId::from(keypair.public());
+    let mut swarm = test_discovery_swarm(&keypair);
     let template = PeerRecord {
         peer_id: local_peer_id.to_string(),
         node_id: "local-node".to_string(),
@@ -35,92 +37,48 @@ fn routing_update_defers_bootstrap_peer_record_until_connection_exists() {
         published_at_ms: 1,
         ttl_ms: 60_000,
     };
-    let peers = Vec::new();
-    let mut pending_peer_record_requests = HashMap::new();
-    let mut pending_connected_peer_records = HashSet::new();
-    let mut connected_peer_record_cooldowns = HashMap::new();
     let traffic_metrics = super::super::traffic_metrics::init_shared_traffic_metrics();
-    let event_errors = Arc::new(Mutex::new(Vec::new()));
-    let mut lifecycle_event_errors_at_ms = HashMap::new();
-    let mut lifecycle_event_errors_last_prune_at_ms = None;
 
-    super::super::discovery::handle_routing_updated(
-        &mut swarm,
-        &mut pending_dht,
-        &mut pending_discovery_peer_records,
-        &discovered_peer_records,
-        peer_id,
-        "[/ip4/127.0.0.1/tcp/6831]".to_string(),
-        local_peer_id,
-        Some(&template),
-        peers.as_slice(),
-        &mut pending_peer_record_requests,
-        &mut pending_connected_peer_records,
-        &mut connected_peer_record_cooldowns,
-        &traffic_metrics,
-        &event_errors,
-        &mut lifecycle_event_errors_at_ms,
-        &mut lifecycle_event_errors_last_prune_at_ms,
-        16,
-        1_000,
-        0,
-    );
+    for local_template in [Some(&template), None] {
+        let mut pending_dht = HashMap::new();
+        let mut pending_discovery_peer_records = HashSet::new();
+        let discovered_peer_records = PeerRecordCache::default();
+        let mut pending_peer_record_requests = HashMap::new();
+        let mut pending_connected_peer_records = HashSet::new();
+        let mut connected_peer_record_cooldowns = HashMap::new();
+        let event_errors = Arc::new(Mutex::new(Vec::new()));
+        let mut lifecycle_event_errors_at_ms = HashMap::new();
+        let mut lifecycle_event_errors_last_prune_at_ms = None;
 
-    assert!(
-        pending_connected_peer_records.is_empty(),
-        "routing-only bootstrap peers should not start peer-record exchange while the bootstrap dial is still in progress"
-    );
-    assert!(pending_peer_record_requests.is_empty());
-}
+        super::super::discovery::handle_routing_updated(
+            &mut swarm,
+            &mut pending_dht,
+            &mut pending_discovery_peer_records,
+            &discovered_peer_records,
+            PeerId::random(),
+            "[/ip4/127.0.0.1/tcp/6831]".to_string(),
+            local_peer_id,
+            local_template,
+            &[],
+            &mut pending_peer_record_requests,
+            &mut pending_connected_peer_records,
+            &mut connected_peer_record_cooldowns,
+            &traffic_metrics,
+            &event_errors,
+            &mut lifecycle_event_errors_at_ms,
+            &mut lifecycle_event_errors_last_prune_at_ms,
+            16,
+            1_000,
+            0,
+        );
 
-#[test]
-fn routing_update_skips_peer_record_for_unconnected_non_bootstrap_peer() {
-    let keypair = Keypair::generate_ed25519();
-    let local_peer_id = PeerId::from(keypair.public());
-    let peer_id = PeerId::random();
-    let mut swarm = super::super::swarm_behaviour::build_swarm(
-        &keypair,
-        false,
-        true,
-        std::time::Duration::from_secs(30),
-        super::super::wire_bytes::init_shared_wire_byte_counters(),
-    );
-    let mut pending_dht = HashMap::new();
-    let mut pending_discovery_peer_records = HashSet::new();
-    let discovered_peer_records = PeerRecordCache::default();
-    let peers = Vec::new();
-    let mut pending_peer_record_requests = HashMap::new();
-    let mut pending_connected_peer_records = HashSet::new();
-    let mut connected_peer_record_cooldowns = HashMap::new();
-    let traffic_metrics = super::super::traffic_metrics::init_shared_traffic_metrics();
-    let event_errors = Arc::new(Mutex::new(Vec::new()));
-    let mut lifecycle_event_errors_at_ms = HashMap::new();
-    let mut lifecycle_event_errors_last_prune_at_ms = None;
-
-    super::super::discovery::handle_routing_updated(
-        &mut swarm,
-        &mut pending_dht,
-        &mut pending_discovery_peer_records,
-        &discovered_peer_records,
-        peer_id,
-        "[/ip4/127.0.0.1/tcp/6831]".to_string(),
-        local_peer_id,
-        None,
-        peers.as_slice(),
-        &mut pending_peer_record_requests,
-        &mut pending_connected_peer_records,
-        &mut connected_peer_record_cooldowns,
-        &traffic_metrics,
-        &event_errors,
-        &mut lifecycle_event_errors_at_ms,
-        &mut lifecycle_event_errors_last_prune_at_ms,
-        16,
-        1_000,
-        0,
-    );
-
-    assert!(pending_connected_peer_records.is_empty());
-    assert!(pending_peer_record_requests.is_empty());
+        assert!(
+            pending_connected_peer_records.is_empty(),
+            "unconnected routing updates must not start peer-record exchange (bootstrap={})",
+            local_template.is_some()
+        );
+        assert!(pending_peer_record_requests.is_empty());
+    }
 }
 
 #[test]
@@ -373,22 +331,18 @@ fn maybe_queue_discovery_peer_record_skips_peer_with_cached_record() {
 }
 
 #[test]
-fn maybe_request_cached_peer_record_does_not_use_target_peer_as_proxy() {
-    let mut swarm = super::super::swarm_behaviour::build_swarm(
-        &Keypair::generate_ed25519(),
-        false,
-        true,
-        std::time::Duration::from_secs(30),
-        super::super::wire_bytes::init_shared_wire_byte_counters(),
-    );
+fn maybe_request_peer_record_helpers_enforce_self_proxy_and_short_cooldown_guards() {
+    let mut swarm = test_discovery_swarm(&Keypair::generate_ed25519());
     let local_peer_id = PeerId::random();
     let target_peer_id = PeerId::random();
+    let proxy_peer_id = PeerId::random();
+    let traffic_metrics = super::super::traffic_metrics::init_shared_traffic_metrics();
+
+    // 1. Self-proxy guard: target peer cannot serve as its own cached-record proxy.
     let mut pending_peer_record_requests = HashMap::new();
     let mut pending_cached_peer_records = HashSet::new();
     let mut cached_peer_record_cooldowns = HashMap::new();
-    let traffic_metrics = super::super::traffic_metrics::init_shared_traffic_metrics();
-
-    let requested = super::super::discovery::maybe_request_cached_peer_record(
+    assert!(!super::super::discovery::maybe_request_cached_peer_record(
         &mut swarm,
         &mut pending_peer_record_requests,
         &mut pending_cached_peer_records,
@@ -397,92 +351,59 @@ fn maybe_request_cached_peer_record_does_not_use_target_peer_as_proxy() {
         &[target_peer_id],
         target_peer_id,
         local_peer_id,
-    );
-
-    assert!(!requested);
+    ));
     assert!(pending_peer_record_requests.is_empty());
     assert!(pending_cached_peer_records.is_empty());
-}
 
-#[test]
-fn maybe_request_connected_peer_record_respects_short_cooldown() {
-    let mut swarm = super::super::swarm_behaviour::build_swarm(
-        &Keypair::generate_ed25519(),
-        false,
-        true,
-        std::time::Duration::from_secs(30),
-        super::super::wire_bytes::init_shared_wire_byte_counters(),
-    );
-    let local_peer_id = PeerId::random();
-    let target_peer_id = PeerId::random();
-    let mut pending_peer_record_requests = HashMap::new();
+    // 2. Connected peer-record short cooldown lifecycle.
     let mut pending_connected_peer_records = HashSet::new();
     let mut connected_peer_record_cooldowns = HashMap::new();
-    let traffic_metrics = super::super::traffic_metrics::init_shared_traffic_metrics();
-
-    let requested = super::super::discovery::maybe_request_connected_peer_record(
-        &mut swarm,
-        &mut pending_peer_record_requests,
-        &mut pending_connected_peer_records,
-        &mut connected_peer_record_cooldowns,
-        &traffic_metrics,
-        target_peer_id,
-        local_peer_id,
-        false,
+    assert!(
+        super::super::discovery::maybe_request_connected_peer_record(
+            &mut swarm,
+            &mut pending_peer_record_requests,
+            &mut pending_connected_peer_records,
+            &mut connected_peer_record_cooldowns,
+            &traffic_metrics,
+            target_peer_id,
+            local_peer_id,
+            false,
+        )
     );
-    assert!(requested);
     assert_eq!(pending_peer_record_requests.len(), 1);
-
     pending_peer_record_requests.clear();
     pending_connected_peer_records.clear();
-
-    let requested_during_cooldown = super::super::discovery::maybe_request_connected_peer_record(
-        &mut swarm,
-        &mut pending_peer_record_requests,
-        &mut pending_connected_peer_records,
-        &mut connected_peer_record_cooldowns,
-        &traffic_metrics,
-        target_peer_id,
-        local_peer_id,
-        false,
+    assert!(
+        !super::super::discovery::maybe_request_connected_peer_record(
+            &mut swarm,
+            &mut pending_peer_record_requests,
+            &mut pending_connected_peer_records,
+            &mut connected_peer_record_cooldowns,
+            &traffic_metrics,
+            target_peer_id,
+            local_peer_id,
+            false,
+        )
     );
-    assert!(!requested_during_cooldown);
     assert!(pending_peer_record_requests.is_empty());
-
     connected_peer_record_cooldowns.insert(target_peer_id, 0);
-
-    let requested_after_expiry = super::super::discovery::maybe_request_connected_peer_record(
-        &mut swarm,
-        &mut pending_peer_record_requests,
-        &mut pending_connected_peer_records,
-        &mut connected_peer_record_cooldowns,
-        &traffic_metrics,
-        target_peer_id,
-        local_peer_id,
-        false,
+    assert!(
+        super::super::discovery::maybe_request_connected_peer_record(
+            &mut swarm,
+            &mut pending_peer_record_requests,
+            &mut pending_connected_peer_records,
+            &mut connected_peer_record_cooldowns,
+            &traffic_metrics,
+            target_peer_id,
+            local_peer_id,
+            false,
+        )
     );
-    assert!(requested_after_expiry);
     assert_eq!(pending_peer_record_requests.len(), 1);
-}
 
-#[test]
-fn maybe_request_cached_peer_record_respects_short_cooldown() {
-    let mut swarm = super::super::swarm_behaviour::build_swarm(
-        &Keypair::generate_ed25519(),
-        false,
-        true,
-        std::time::Duration::from_secs(30),
-        super::super::wire_bytes::init_shared_wire_byte_counters(),
-    );
-    let local_peer_id = PeerId::random();
-    let target_peer_id = PeerId::random();
-    let proxy_peer_id = PeerId::random();
-    let mut pending_peer_record_requests = HashMap::new();
-    let mut pending_cached_peer_records = HashSet::new();
-    let mut cached_peer_record_cooldowns = HashMap::new();
-    let traffic_metrics = super::super::traffic_metrics::init_shared_traffic_metrics();
-
-    let requested = super::super::discovery::maybe_request_cached_peer_record(
+    // 3. Cached peer-record short cooldown lifecycle.
+    pending_peer_record_requests.clear();
+    assert!(super::super::discovery::maybe_request_cached_peer_record(
         &mut swarm,
         &mut pending_peer_record_requests,
         &mut pending_cached_peer_records,
@@ -491,14 +412,11 @@ fn maybe_request_cached_peer_record_respects_short_cooldown() {
         &[proxy_peer_id],
         target_peer_id,
         local_peer_id,
-    );
-    assert!(requested);
+    ));
     assert_eq!(pending_peer_record_requests.len(), 1);
-
     pending_peer_record_requests.clear();
     pending_cached_peer_records.clear();
-
-    let requested_during_cooldown = super::super::discovery::maybe_request_cached_peer_record(
+    assert!(!super::super::discovery::maybe_request_cached_peer_record(
         &mut swarm,
         &mut pending_peer_record_requests,
         &mut pending_cached_peer_records,
@@ -507,13 +425,10 @@ fn maybe_request_cached_peer_record_respects_short_cooldown() {
         &[proxy_peer_id],
         target_peer_id,
         local_peer_id,
-    );
-    assert!(!requested_during_cooldown);
+    ));
     assert!(pending_peer_record_requests.is_empty());
-
     cached_peer_record_cooldowns.insert(target_peer_id, 0);
-
-    let requested_after_expiry = super::super::discovery::maybe_request_cached_peer_record(
+    assert!(super::super::discovery::maybe_request_cached_peer_record(
         &mut swarm,
         &mut pending_peer_record_requests,
         &mut pending_cached_peer_records,
@@ -522,66 +437,51 @@ fn maybe_request_cached_peer_record_respects_short_cooldown() {
         &[proxy_peer_id],
         target_peer_id,
         local_peer_id,
-    );
-    assert!(requested_after_expiry);
+    ));
     assert_eq!(pending_peer_record_requests.len(), 1);
-}
 
-#[test]
-fn maybe_request_cached_discovery_peers_respects_short_cooldown() {
-    let mut swarm = super::super::swarm_behaviour::build_swarm(
-        &Keypair::generate_ed25519(),
-        false,
-        true,
-        std::time::Duration::from_secs(30),
-        super::super::wire_bytes::init_shared_wire_byte_counters(),
-    );
-    let local_peer_id = PeerId::random();
-    let target_peer_id = PeerId::random();
-    let mut pending_peer_record_requests = HashMap::new();
+    // 4. Cached discovery-peers short cooldown lifecycle.
+    pending_peer_record_requests.clear();
     let mut pending_cached_discovery_peers = HashSet::new();
     let mut cached_discovery_peer_cooldowns = HashMap::new();
-    let traffic_metrics = super::super::traffic_metrics::init_shared_traffic_metrics();
-
-    let requested = super::super::discovery::maybe_request_cached_discovery_peers(
-        &mut swarm,
-        &mut pending_peer_record_requests,
-        &mut pending_cached_discovery_peers,
-        &mut cached_discovery_peer_cooldowns,
-        &traffic_metrics,
-        target_peer_id,
-        local_peer_id,
+    assert!(
+        super::super::discovery::maybe_request_cached_discovery_peers(
+            &mut swarm,
+            &mut pending_peer_record_requests,
+            &mut pending_cached_discovery_peers,
+            &mut cached_discovery_peer_cooldowns,
+            &traffic_metrics,
+            target_peer_id,
+            local_peer_id,
+        )
     );
-    assert!(requested);
     assert_eq!(pending_peer_record_requests.len(), 1);
-
     pending_peer_record_requests.clear();
     pending_cached_discovery_peers.clear();
-
-    let requested_during_cooldown = super::super::discovery::maybe_request_cached_discovery_peers(
-        &mut swarm,
-        &mut pending_peer_record_requests,
-        &mut pending_cached_discovery_peers,
-        &mut cached_discovery_peer_cooldowns,
-        &traffic_metrics,
-        target_peer_id,
-        local_peer_id,
+    assert!(
+        !super::super::discovery::maybe_request_cached_discovery_peers(
+            &mut swarm,
+            &mut pending_peer_record_requests,
+            &mut pending_cached_discovery_peers,
+            &mut cached_discovery_peer_cooldowns,
+            &traffic_metrics,
+            target_peer_id,
+            local_peer_id,
+        )
     );
-    assert!(!requested_during_cooldown);
     assert!(pending_peer_record_requests.is_empty());
-
     cached_discovery_peer_cooldowns.insert(target_peer_id, 0);
-
-    let requested_after_expiry = super::super::discovery::maybe_request_cached_discovery_peers(
-        &mut swarm,
-        &mut pending_peer_record_requests,
-        &mut pending_cached_discovery_peers,
-        &mut cached_discovery_peer_cooldowns,
-        &traffic_metrics,
-        target_peer_id,
-        local_peer_id,
+    assert!(
+        super::super::discovery::maybe_request_cached_discovery_peers(
+            &mut swarm,
+            &mut pending_peer_record_requests,
+            &mut pending_cached_discovery_peers,
+            &mut cached_discovery_peer_cooldowns,
+            &traffic_metrics,
+            target_peer_id,
+            local_peer_id,
+        )
     );
-    assert!(requested_after_expiry);
     assert_eq!(pending_peer_record_requests.len(), 1);
 }
 
@@ -826,268 +726,160 @@ fn cached_peer_record_request_handler_reports_not_found_on_cache_miss() {
 }
 
 #[test]
-fn cached_peer_record_not_found_retries_via_another_connected_peer() {
-    let mut swarm = super::super::swarm_behaviour::build_swarm(
-        &Keypair::generate_ed25519(),
-        false,
-        true,
-        std::time::Duration::from_secs(30),
-        super::super::wire_bytes::init_shared_wire_byte_counters(),
-    );
-    let target_peer_id = PeerId::random();
+fn cached_peer_record_not_found_retries_untried_proxy_then_stops_when_exhausted() {
     let first_proxy = PeerId::random();
     let fallback_proxy = PeerId::random();
-    let local_peer_id = PeerId::random();
     let not_found_payload = to_canonical_cbor(&oasis7_proto::distributed::ErrorResponse {
         code: oasis7_proto::distributed::DistributedErrorCode::ErrNotFound,
         message: "missing cached peer record".to_string(),
         retryable: true,
     })
     .expect("encode error response");
-    let mut pending_peer_record_requests = HashMap::new();
-    let mut pending_dht = HashMap::new();
-    let mut discovered_peer_records = PeerRecordCache::default();
-    let mut known_transport_paths = HashMap::new();
-    let mut last_dialed_transport_paths = HashMap::new();
-    let active_transport_paths = HashMap::new();
-    let mut failed_transport_path_labels = HashSet::new();
-    let mut pending_discovery_peer_records = HashSet::new();
-    let mut pending_connected_peer_records = HashSet::new();
-    let mut pending_cached_peer_records = HashSet::from([target_peer_id]);
-    let mut pending_cached_discovery_peers = HashSet::new();
-    let mut cached_peer_record_cooldowns = HashMap::new();
-    let event_errors = Arc::new(Mutex::new(Vec::new()));
-    let traffic_metrics = super::super::traffic_metrics::init_shared_traffic_metrics();
 
-    super::super::discovery::handle_peer_record_response(
-        &mut swarm,
-        super::super::discovery::PendingPeerRecordRequest::CachedPeerRecord {
-            ask_peer: first_proxy,
-            peer_id: target_peer_id,
-            tried_proxies: vec![first_proxy],
-            rendezvous_triggers: None,
-        },
-        first_proxy,
-        not_found_payload.as_slice(),
-        &mut pending_peer_record_requests,
-        &mut pending_dht,
-        &mut discovered_peer_records,
-        &mut DiscoveryObservations::default(),
-        &mut known_transport_paths,
-        &mut last_dialed_transport_paths,
-        &active_transport_paths,
-        &[first_proxy, fallback_proxy],
-        &traffic_metrics,
-        &mut failed_transport_path_labels,
-        &mut pending_discovery_peer_records,
-        &mut cached_peer_record_cooldowns,
-        None,
-        local_peer_id,
-        &mut pending_connected_peer_records,
-        &mut pending_cached_peer_records,
-        &mut pending_cached_discovery_peers,
-        16,
-        &event_errors,
-        &PeerManagerPolicy::default(),
-        &HashSet::new(),
-    );
+    let mut swarm = test_discovery_swarm(&Keypair::generate_ed25519());
+    for (ask_peer, tried_proxies, expect_retry) in [
+        (first_proxy, vec![first_proxy], true),
+        (fallback_proxy, vec![first_proxy, fallback_proxy], false),
+    ] {
+        let target_peer_id = PeerId::random();
+        let local_peer_id = PeerId::random();
+        let mut pending_peer_record_requests = HashMap::new();
+        let mut pending_dht = HashMap::new();
+        let mut discovered_peer_records = PeerRecordCache::default();
+        let mut known_transport_paths = HashMap::new();
+        let mut last_dialed_transport_paths = HashMap::new();
+        let active_transport_paths = HashMap::new();
+        let mut failed_transport_path_labels = HashSet::new();
+        let mut pending_discovery_peer_records = HashSet::new();
+        let mut pending_connected_peer_records = HashSet::new();
+        let mut pending_cached_peer_records = HashSet::from([target_peer_id]);
+        let mut pending_cached_discovery_peers = HashSet::new();
+        let mut cached_peer_record_cooldowns = HashMap::new();
+        let event_errors = Arc::new(Mutex::new(Vec::new()));
+        let traffic_metrics = super::super::traffic_metrics::init_shared_traffic_metrics();
 
-    assert_eq!(pending_peer_record_requests.len(), 1);
-    assert!(pending_cached_peer_records.contains(&target_peer_id));
-    let retried = pending_peer_record_requests
-        .values()
-        .next()
-        .expect("retried cached peer record request");
-    assert!(matches!(
-        retried,
-        super::super::discovery::PendingPeerRecordRequest::CachedPeerRecord {
+        super::super::discovery::handle_peer_record_response(
+            &mut swarm,
+            super::super::discovery::PendingPeerRecordRequest::CachedPeerRecord {
+                ask_peer,
+                peer_id: target_peer_id,
+                tried_proxies,
+                rendezvous_triggers: None,
+            },
             ask_peer,
-            peer_id,
-            tried_proxies,
-            ..
-        } if *ask_peer == fallback_proxy
-            && *peer_id == target_peer_id
-            && *tried_proxies == vec![first_proxy, fallback_proxy]
-    ));
-}
+            not_found_payload.as_slice(),
+            &mut pending_peer_record_requests,
+            &mut pending_dht,
+            &mut discovered_peer_records,
+            &mut DiscoveryObservations::default(),
+            &mut known_transport_paths,
+            &mut last_dialed_transport_paths,
+            &active_transport_paths,
+            &[first_proxy, fallback_proxy],
+            &traffic_metrics,
+            &mut failed_transport_path_labels,
+            &mut pending_discovery_peer_records,
+            &mut cached_peer_record_cooldowns,
+            None,
+            local_peer_id,
+            &mut pending_connected_peer_records,
+            &mut pending_cached_peer_records,
+            &mut pending_cached_discovery_peers,
+            16,
+            &event_errors,
+            &PeerManagerPolicy::default(),
+            &HashSet::new(),
+        );
 
+        if expect_retry {
+            assert_eq!(pending_peer_record_requests.len(), 1);
+            assert!(pending_cached_peer_records.contains(&target_peer_id));
+            let retried = pending_peer_record_requests
+                .values()
+                .next()
+                .expect("retried cached peer record request");
+            assert!(matches!(
+                retried,
+                super::super::discovery::PendingPeerRecordRequest::CachedPeerRecord {
+                    ask_peer,
+                    peer_id,
+                    tried_proxies,
+                    ..
+                } if *ask_peer == fallback_proxy
+                    && *peer_id == target_peer_id
+                    && *tried_proxies == vec![first_proxy, fallback_proxy]
+            ));
+        } else {
+            assert!(pending_peer_record_requests.is_empty());
+            assert!(!pending_cached_peer_records.contains(&target_peer_id));
+            assert!(!cached_peer_record_cooldowns.contains_key(&target_peer_id));
+        }
+    }
+}
 #[test]
-fn cached_peer_record_outbound_failure_retries_via_another_connected_peer() {
-    let mut swarm = super::super::swarm_behaviour::build_swarm(
-        &Keypair::generate_ed25519(),
-        false,
-        true,
-        std::time::Duration::from_secs(30),
-        super::super::wire_bytes::init_shared_wire_byte_counters(),
-    );
-    let target_peer_id = PeerId::random();
+fn cached_peer_record_outbound_failure_retries_untried_proxy_and_preserves_cooldown_when_exhausted()
+{
+    let mut swarm = test_discovery_swarm(&Keypair::generate_ed25519());
     let first_proxy = PeerId::random();
     let fallback_proxy = PeerId::random();
     let local_peer_id = PeerId::random();
-    let mut pending_peer_record_requests = HashMap::new();
-    let mut pending_connected_peer_records = HashSet::new();
-    let mut connected_peer_record_cooldowns = HashMap::new();
-    let mut pending_cached_peer_records = HashSet::from([target_peer_id]);
-    let mut cached_peer_record_cooldowns = HashMap::from([(target_peer_id, i64::MAX)]);
-    let mut pending_cached_discovery_peers = HashSet::new();
-    let mut cached_discovery_peer_cooldowns = HashMap::new();
     let traffic_metrics = super::super::traffic_metrics::init_shared_traffic_metrics();
 
-    super::super::discovery::handle_peer_record_outbound_failure(
-        &mut swarm,
-        super::super::discovery::PendingPeerRecordRequest::CachedPeerRecord {
-            ask_peer: first_proxy,
-            peer_id: target_peer_id,
-            tried_proxies: vec![first_proxy],
-            rendezvous_triggers: None,
-        },
-        &mut pending_peer_record_requests,
-        &mut pending_connected_peer_records,
-        &mut connected_peer_record_cooldowns,
-        &mut pending_cached_peer_records,
-        &mut cached_peer_record_cooldowns,
-        &mut pending_cached_discovery_peers,
-        &mut cached_discovery_peer_cooldowns,
-        &[first_proxy, fallback_proxy],
-        &traffic_metrics,
-        local_peer_id,
-    );
+    for (ask_peer, tried_proxies, expect_retry) in [
+        (first_proxy, vec![first_proxy], true),
+        (fallback_proxy, vec![first_proxy, fallback_proxy], false),
+    ] {
+        let target_peer_id = PeerId::random();
+        let mut pending_peer_record_requests = HashMap::new();
+        let mut pending_connected_peer_records = HashSet::new();
+        let mut connected_peer_record_cooldowns = HashMap::new();
+        let mut pending_cached_peer_records = HashSet::from([target_peer_id]);
+        let mut cached_peer_record_cooldowns = HashMap::from([(target_peer_id, i64::MAX)]);
+        let mut pending_cached_discovery_peers = HashSet::new();
+        let mut cached_discovery_peer_cooldowns = HashMap::new();
 
-    assert_eq!(pending_peer_record_requests.len(), 1);
-    assert!(pending_cached_peer_records.contains(&target_peer_id));
-    assert!(cached_peer_record_cooldowns.contains_key(&target_peer_id));
-    let retried = pending_peer_record_requests
-        .values()
-        .next()
-        .expect("retried cached peer record request");
-    assert!(matches!(
-        retried,
-        super::super::discovery::PendingPeerRecordRequest::CachedPeerRecord {
-            ask_peer,
-            peer_id,
-            tried_proxies,
-            ..
-        } if *ask_peer == fallback_proxy
-            && *peer_id == target_peer_id
-            && *tried_proxies == vec![first_proxy, fallback_proxy]
-    ));
-}
+        super::super::discovery::handle_peer_record_outbound_failure(
+            &mut swarm,
+            super::super::discovery::PendingPeerRecordRequest::CachedPeerRecord {
+                ask_peer,
+                peer_id: target_peer_id,
+                tried_proxies,
+                rendezvous_triggers: None,
+            },
+            &mut pending_peer_record_requests,
+            &mut pending_connected_peer_records,
+            &mut connected_peer_record_cooldowns,
+            &mut pending_cached_peer_records,
+            &mut cached_peer_record_cooldowns,
+            &mut pending_cached_discovery_peers,
+            &mut cached_discovery_peer_cooldowns,
+            &[first_proxy, fallback_proxy],
+            &traffic_metrics,
+            local_peer_id,
+        );
 
-#[test]
-fn cached_peer_record_outbound_failure_preserves_cooldown_when_proxy_sweep_is_exhausted() {
-    let mut swarm = super::super::swarm_behaviour::build_swarm(
-        &Keypair::generate_ed25519(),
-        false,
-        true,
-        std::time::Duration::from_secs(30),
-        super::super::wire_bytes::init_shared_wire_byte_counters(),
-    );
-    let target_peer_id = PeerId::random();
-    let first_proxy = PeerId::random();
-    let fallback_proxy = PeerId::random();
-    let local_peer_id = PeerId::random();
-    let mut pending_peer_record_requests = HashMap::new();
-    let mut pending_connected_peer_records = HashSet::new();
-    let mut connected_peer_record_cooldowns = HashMap::new();
-    let mut pending_cached_peer_records = HashSet::from([target_peer_id]);
-    let mut cached_peer_record_cooldowns = HashMap::from([(target_peer_id, i64::MAX)]);
-    let mut pending_cached_discovery_peers = HashSet::new();
-    let mut cached_discovery_peer_cooldowns = HashMap::new();
-    let traffic_metrics = super::super::traffic_metrics::init_shared_traffic_metrics();
-
-    super::super::discovery::handle_peer_record_outbound_failure(
-        &mut swarm,
-        super::super::discovery::PendingPeerRecordRequest::CachedPeerRecord {
-            ask_peer: fallback_proxy,
-            peer_id: target_peer_id,
-            tried_proxies: vec![first_proxy, fallback_proxy],
-            rendezvous_triggers: None,
-        },
-        &mut pending_peer_record_requests,
-        &mut pending_connected_peer_records,
-        &mut connected_peer_record_cooldowns,
-        &mut pending_cached_peer_records,
-        &mut cached_peer_record_cooldowns,
-        &mut pending_cached_discovery_peers,
-        &mut cached_discovery_peer_cooldowns,
-        &[first_proxy, fallback_proxy],
-        &traffic_metrics,
-        local_peer_id,
-    );
-
-    assert!(pending_peer_record_requests.is_empty());
-    assert!(!pending_cached_peer_records.contains(&target_peer_id));
-    assert!(cached_peer_record_cooldowns.contains_key(&target_peer_id));
-}
-
-#[test]
-fn cached_peer_record_not_found_stops_after_all_connected_proxies_are_tried() {
-    let mut swarm = super::super::swarm_behaviour::build_swarm(
-        &Keypair::generate_ed25519(),
-        false,
-        true,
-        std::time::Duration::from_secs(30),
-        super::super::wire_bytes::init_shared_wire_byte_counters(),
-    );
-    let target_peer_id = PeerId::random();
-    let first_proxy = PeerId::random();
-    let fallback_proxy = PeerId::random();
-    let local_peer_id = PeerId::random();
-    let not_found_payload = to_canonical_cbor(&oasis7_proto::distributed::ErrorResponse {
-        code: oasis7_proto::distributed::DistributedErrorCode::ErrNotFound,
-        message: "missing cached peer record".to_string(),
-        retryable: true,
-    })
-    .expect("encode error response");
-    let mut pending_peer_record_requests = HashMap::new();
-    let mut pending_dht = HashMap::new();
-    let mut discovered_peer_records = PeerRecordCache::default();
-    let mut known_transport_paths = HashMap::new();
-    let mut last_dialed_transport_paths = HashMap::new();
-    let active_transport_paths = HashMap::new();
-    let mut failed_transport_path_labels = HashSet::new();
-    let mut pending_discovery_peer_records = HashSet::new();
-    let mut pending_connected_peer_records = HashSet::new();
-    let mut pending_cached_peer_records = HashSet::from([target_peer_id]);
-    let mut pending_cached_discovery_peers = HashSet::new();
-    let mut cached_peer_record_cooldowns = HashMap::new();
-    let event_errors = Arc::new(Mutex::new(Vec::new()));
-    let traffic_metrics = super::super::traffic_metrics::init_shared_traffic_metrics();
-
-    super::super::discovery::handle_peer_record_response(
-        &mut swarm,
-        super::super::discovery::PendingPeerRecordRequest::CachedPeerRecord {
-            ask_peer: fallback_proxy,
-            peer_id: target_peer_id,
-            tried_proxies: vec![first_proxy, fallback_proxy],
-            rendezvous_triggers: None,
-        },
-        fallback_proxy,
-        not_found_payload.as_slice(),
-        &mut pending_peer_record_requests,
-        &mut pending_dht,
-        &mut discovered_peer_records,
-        &mut DiscoveryObservations::default(),
-        &mut known_transport_paths,
-        &mut last_dialed_transport_paths,
-        &active_transport_paths,
-        &[first_proxy, fallback_proxy],
-        &traffic_metrics,
-        &mut failed_transport_path_labels,
-        &mut pending_discovery_peer_records,
-        &mut cached_peer_record_cooldowns,
-        None,
-        local_peer_id,
-        &mut pending_connected_peer_records,
-        &mut pending_cached_peer_records,
-        &mut pending_cached_discovery_peers,
-        16,
-        &event_errors,
-        &PeerManagerPolicy::default(),
-        &HashSet::new(),
-    );
-
-    assert!(pending_peer_record_requests.is_empty());
-    assert!(!pending_cached_peer_records.contains(&target_peer_id));
-    assert!(!cached_peer_record_cooldowns.contains_key(&target_peer_id));
+        assert!(cached_peer_record_cooldowns.contains_key(&target_peer_id));
+        if expect_retry {
+            assert_eq!(pending_peer_record_requests.len(), 1);
+            assert!(pending_cached_peer_records.contains(&target_peer_id));
+            let retried = pending_peer_record_requests
+                .values()
+                .next()
+                .expect("retried cached peer record request");
+            assert!(matches!(
+                retried,
+                super::super::discovery::PendingPeerRecordRequest::CachedPeerRecord {
+                    ask_peer,
+                    peer_id,
+                    tried_proxies,
+                    ..
+                } if *ask_peer == fallback_proxy
+                    && *peer_id == target_peer_id
+                    && *tried_proxies == vec![first_proxy, fallback_proxy]
+            ));
+        } else {
+            assert!(pending_peer_record_requests.is_empty());
+            assert!(!pending_cached_peer_records.contains(&target_peer_id));
+        }
+    }
 }

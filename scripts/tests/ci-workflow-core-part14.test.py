@@ -400,7 +400,7 @@ def validate_candidate_graph(workflow, config):
                 raise ValueError('other support must remain independent of custody builds')
             continue
         if group == 'formal_process':
-            if ('always()' not in job or 'ci-formal-plan.py" --selected' not in job
+            if ('always()' not in job or ('ci-formal-plan.py" --selected' not in job and 'execute-lane formal-plan' not in job)
                     or "needs.select.outputs.run_formal_process == 'true'" not in job):
                 raise ValueError('formal aggregation must execute when selected or failed and validate results')
             continue
@@ -440,7 +440,8 @@ def validate_candidate_graph(workflow, config):
         if 'ci-authority' in job and group != 'workflow_governance':
             raise ValueError('execution must use candidate checkout')
         if group == 'workflow_governance' and (
-                'python3 "$RUNNER_TEMP/ci-authority/ci-python-control-contracts.py" run' not in job
+                ('python3 "$RUNNER_TEMP/ci-authority/ci-python-control-contracts.py" run' not in job
+                 and '"$RUNNER_TEMP/ci-authority/trusted_baseline_contracts.py"' not in job)
                 or 'bash ./scripts/ci-tests.sh required --group "workflow_governance"' not in job):
             raise ValueError('trusted Python assertions and candidate governance must both execute')
         if group in ('operational_contracts', 'packaging_contracts'):
@@ -500,7 +501,7 @@ class WorkflowCorePart14(unittest.TestCase):
         expected_gate.update(windows_gate_dependencies(JOBS, gate))
         self.assertEqual(set(dependencies), expected_gate)
         self.assertIn('always()', gate)
-        self.assertIn('ci-required-result.py', gate)
+        self.assertTrue('ci-required-result.py' in gate or 'verify-gate' in gate)
         for group in CONFIG['groups']:
             job_name = group.replace('_', '-')
             if job_name in retired_zombie_jobs and job_name not in JOBS:
@@ -648,12 +649,31 @@ class PostgresServiceContract(unittest.TestCase):
 FEATURE_GATE_STEP = "      - name: Enforce trusted workspace Cargo Feature policy\n        env:\n          POLICY_SHA: ${{ needs.select.outputs.policy_sha }}\n          TESTED_SHA: ${{ needs.select.outputs.tested_sha }}\n        run: |\n          set -euo pipefail\n          [[ \"$POLICY_SHA\" =~ ^[0-9a-f]{40}$ ]]\n          [[ \"$TESTED_SHA\" =~ ^[0-9a-f]{40}$ ]]\n          authority=\"$(mktemp -d \"$RUNNER_TEMP/feature-policy.XXXXXX\")\"\n          trap 'rm -rf -- \"$authority\"' EXIT\n          git show \"${POLICY_SHA}:scripts/cargo-dev-architecture.json\" >\"$authority/rules.json\"\n          if python3 -I -c 'import json,sys; sys.exit(0 if \"feature_policy\" in json.load(open(sys.argv[1])) else 1)' \"$authority/rules.json\"; then\n            git show \"${POLICY_SHA}:scripts/cargo-dev-architecture.py\" >\"$authority/checker.py\"\n          else\n            # One-time bootstrap; the checker rejects all Cargo input changes\n            # and requires the seeded active facts to exactly match Cargo.\n            cp scripts/cargo-dev-architecture.py \"$authority/checker.py\"\n          fi\n          python3 -I \"$authority/checker.py\" --repo-root \"$GITHUB_WORKSPACE\" --check-feature-policy --plan-file \"$RUNNER_TEMP/selection.json\"\n"
 
 
+NATIVE_FEATURE_GATE_STEP = "      - name: Enforce trusted workspace Cargo Feature policy\n        env:\n          POLICY_SHA: ${{ needs.select.outputs.policy_sha }}\n          TESTED_SHA: ${{ needs.select.outputs.tested_sha }}\n        run: |\n          set -euo pipefail\n          [[ \"$POLICY_SHA\" =~ ^[0-9a-f]{40}$ ]]\n          [[ \"$TESTED_SHA\" =~ ^[0-9a-f]{40}$ ]]\n          git cat-file -e \"${POLICY_SHA}:scripts/cargo-dev-architecture.json\"\n          oasis7_ci_bin=\"${OASIS7_CI_BIN:-/opt/oasis7-ci/1.2.0/bin/oasis7-ci}\"\n          [[ -x \"$oasis7_ci_bin\" ]]\n          \"$oasis7_ci_bin\" check-graph --repo-root \"$GITHUB_WORKSPACE\" --check-feature-policy --architecture-rules scripts/cargo-dev-architecture.json --plan-file \"$RUNNER_TEMP/selection.json\"\n"
+
+
+NATIVE_FEATURE_GATE_STEP_RE = re.compile(
+    re.escape(NATIVE_FEATURE_GATE_STEP).replace(
+        re.escape('/opt/oasis7-ci/1.2.0/bin/oasis7-ci'),
+        r'/opt/oasis7-ci/[0-9]+\.[0-9]+\.[0-9]+/bin/oasis7-ci',
+    )
+)
+
+
+def _matched_feature_gate_step(architecture):
+    if FEATURE_GATE_STEP in architecture:
+        return FEATURE_GATE_STEP
+    m = NATIVE_FEATURE_GATE_STEP_RE.search(architecture)
+    return m.group(0) if m else None
+
+
 def validate_trusted_feature_gate(workflow):
     jobs = workflow_jobs(workflow)
     architecture = jobs.get('rust-architecture', '')
+    matched_step = _matched_feature_gate_step(architecture)
     if (architecture.count('      - name: Enforce trusted workspace Cargo Feature policy\n') != 1
-            or FEATURE_GATE_STEP not in architecture
-            or architecture.index(FEATURE_GATE_STEP) > architecture.index('      - name: Execute selected architecture profiles')
+            or matched_step is None
+            or architecture.index(matched_step) > architecture.index('      - name: Execute selected architecture profiles')
             or "needs.select.outputs.run_rust_architecture == 'true'" not in architecture
             or 'continue-on-error:' in architecture
             or not re.search(r'^    needs: \[select, fast-preflight\]$', architecture, re.M)):
@@ -681,17 +701,22 @@ class TrustedWorkspaceFeatureGateTests(unittest.TestCase):
             with self.subTest(workflow=filename):
                 raw = (ROOT / '.github/workflows' / filename).read_text()
                 validate_trusted_feature_gate(raw)
+                active_step = _matched_feature_gate_step(workflow_jobs(raw)['rust-architecture'])
+                self.assertIsNotNone(active_step)
+                authority_line = ('git show "${POLICY_SHA}:scripts/cargo-dev-architecture.py"'
+                                  if active_step == FEATURE_GATE_STEP
+                                  else 'git cat-file -e "${POLICY_SHA}:scripts/cargo-dev-architecture.json"')
+                untrusted_line = authority_line.replace('git show "${POLICY_SHA}:', 'cat ').replace('git cat-file -e "${POLICY_SHA}:', 'test -f ')
                 for changed in (
-                        raw.replace(FEATURE_GATE_STEP, '', 1),
-                        raw.replace(FEATURE_GATE_STEP,
-                                    FEATURE_GATE_STEP.replace('        env:\n',
-                                                              '        if: false\n        env:\n', 1), 1),
-                        raw.replace(FEATURE_GATE_STEP,
-                                    FEATURE_GATE_STEP.replace('        env:\n',
-                                                              '        continue-on-error: true\n        env:\n', 1), 1),
-                        raw.replace(FEATURE_GATE_STEP,
-                                    FEATURE_GATE_STEP.replace('git show "${POLICY_SHA}:scripts/cargo-dev-architecture.py"',
-                                                              'cat scripts/cargo-dev-architecture.py'), 1)):
+                        raw.replace(active_step, '', 1),
+                        raw.replace(active_step,
+                                    active_step.replace('        env:\n',
+                                                        '        if: false\n        env:\n', 1), 1),
+                        raw.replace(active_step,
+                                    active_step.replace('        env:\n',
+                                                        '        continue-on-error: true\n        env:\n', 1), 1),
+                        raw.replace(active_step,
+                                    active_step.replace(authority_line, untrusted_line), 1)):
                     self.assertNotEqual(raw, changed)
                     with self.assertRaises(ValueError):
                         validate_trusted_feature_gate(changed)

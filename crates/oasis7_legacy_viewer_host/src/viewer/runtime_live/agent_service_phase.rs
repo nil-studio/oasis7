@@ -1014,7 +1014,7 @@ impl crate::viewer::ViewerRuntimeLiveServer {
             return Err("hosted service old view cannot replace newer view".into());
         }
         self.llm_sidecar.provider_service_projection = Some(view.projection().clone());
-        self.verified_world_view = Some(view);
+        self.replace_working_service_view(view);
         self.llm_sidecar
             .sync_shadow_kernel(&self.world, &self.snapshot_config)
     }

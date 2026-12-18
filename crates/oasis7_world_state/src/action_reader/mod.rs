@@ -452,6 +452,19 @@ pub(super) fn decode_world_manifest_owned<C: FnMut() -> bool>(
     decode_typed_owned(bytes, ctx, maximum)
 }
 
+impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
+    /// Read an original certificate as DATA only. The caller bounds the
+    /// borrowed bytes and verifies their origin, signatures and historical
+    /// scope. Decoded storage stays charged to this pool until drop.
+    pub fn decode_governance_certificate(
+        &mut self,
+        bytes: &[u8],
+    ) -> super::Result<ReservedValue<oasis7_agent_api::world_action::GovernanceFinalityCertificate>>
+    {
+        self.run(|ctx| decode_typed_owned(bytes, ctx, usize::MAX).map(PaidAction::retain))
+    }
+}
+
 fn decode_typed_owned<T: Decode + Serialize, C: FnMut() -> bool>(
     bytes: &[u8],
     ctx: &mut ControlPageContext<'_, C>,
@@ -476,3 +489,31 @@ fn decode_typed_owned<T: Decode + Serialize, C: FnMut() -> bool>(
 mod tests;
 #[cfg(test)]
 mod world_event_tests;
+
+/// Host uses these generated field readers inside its paid Bootstrap root.
+/// Decoding the fields does not validate authority or install a grant.
+pub trait BootstrapFieldV1: Sized {
+    fn read_bootstrap_field(
+        frame: &mut DecodeFrame<'_, '_>,
+        span: Span,
+        depth: usize,
+    ) -> FrameResult<Self>;
+}
+
+macro_rules! bootstrap_fields {
+    ($($ty:ty),+ $(,)?) => {$(
+        impl BootstrapFieldV1 for $ty {
+            fn read_bootstrap_field(frame: &mut DecodeFrame<'_, '_>, span: Span, depth: usize) -> FrameResult<Self> {
+                <Self as Decode>::read(frame, span, depth)
+            }
+        }
+    )+};
+}
+
+bootstrap_fields!(
+    crate::capability_authorization::CapabilityAgentIdentity,
+    crate::capability_authorization::CapabilityAuthorityRecord,
+    crate::capability_authorization::CapabilityAuthorityFinalityProof,
+    oasis7_wasm_abi::CapabilityGrantV2,
+    oasis7_agent_api::CapabilityInvocationContext,
+);

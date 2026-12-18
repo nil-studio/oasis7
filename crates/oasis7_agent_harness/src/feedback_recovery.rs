@@ -167,8 +167,12 @@ mod tests {
         let digest =
             "blake3:3333333333333333333333333333333333333333333333333333333333333333".to_string();
         let mut store = AgentCognitionStore::default();
+        assert!(!store.feedback_recovery_initialized());
         store
             .restore_preverified_scoped_feedback_history(&[(feedback, digest, "acked".to_string())])
             .expect("restore preverified scoped feedback");
+        assert!(store.feedback_recovery_initialized());
+        assert!(!store.feedback_recovery_blocked("agent-1", "session-1"));
+        assert!(store.contains_feedback("agent-1", "session-1", "fb-1"));
     }
 }

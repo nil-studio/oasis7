@@ -34,6 +34,8 @@ export function createBrowserControlOperation(origin, timeout, lifecycle = {}) {
     else headers.set("x-oasis7-signed-request", hex(raw));
     if (cert) headers.set("x-oasis7-session-certificate", hex(cert));
     if ([...headers].reduce((sum, [k, v]) => sum + k.length + v.length + 4, origin.length + path.length + 256) > 16384) throw new Error("application header bound");
+    if (lifecycle.beforeSend) await bounded(lifecycle.beforeSend);
+    check();
     const remaining = deadline - performance.now();
     if (remaining <= 0) throw new Error("deadline elapsed; originals retained");
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), remaining);

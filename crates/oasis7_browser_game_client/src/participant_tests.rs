@@ -69,14 +69,26 @@ fn reused_imported_binding_accepts_previous_epoch_but_never_another_owner_or_acc
     super::receipt(&request, &response(&receipt)).unwrap();
     let mut invalid = receipt.clone();
     invalid.owner_public_key = "00".repeat(32);
-    assert!(super::receipt(&request, &response(&invalid)).is_err());
+    assert_eq!(
+        super::receipt(&request, &response(&invalid)),
+        Err("contract_mismatch")
+    );
     invalid = receipt.clone();
     invalid.account_id = "other".into();
-    assert!(super::receipt(&request, &response(&invalid)).is_err());
+    assert_eq!(
+        super::receipt(&request, &response(&invalid)),
+        Err("contract_mismatch")
+    );
     invalid = receipt.clone();
     invalid.identity_namespace.environment_id = "other".into();
-    assert!(super::receipt(&request, &response(&invalid)).is_err());
+    assert_eq!(
+        super::receipt(&request, &response(&invalid)),
+        Err("contract_mismatch")
+    );
     invalid = receipt;
     invalid.imported = false;
-    assert!(super::receipt(&request, &response(&invalid)).is_err());
+    assert_eq!(
+        super::receipt(&request, &response(&invalid)),
+        Err("contract_mismatch")
+    );
 }

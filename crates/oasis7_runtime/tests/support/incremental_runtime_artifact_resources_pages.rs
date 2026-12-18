@@ -60,7 +60,16 @@ fn closure_physical() -> PageIoBudget {
 
 #[test]
 fn typed_artifact_pages_mark_and_transfer_include_child_state_roots() {
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    typed_artifact_pages_mark_and_transfer_include_child_state_roots_case(PageCompression::Raw);
+}
+#[test]
+fn typed_artifact_pages_mark_and_transfer_include_child_state_roots_zstd() {
+    typed_artifact_pages_mark_and_transfer_include_child_state_roots_case(PageCompression::Zstd);
+}
+fn typed_artifact_pages_mark_and_transfer_include_child_state_roots_case(
+    compression: PageCompression,
+) {
+    {
         let directory = Directory::new();
         let source_path = directory.0.join("source");
         let target_path = directory.0.join("target");

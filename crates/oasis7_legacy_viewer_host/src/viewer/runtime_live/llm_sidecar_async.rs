@@ -2,7 +2,6 @@ use super::super::decision_trace::{is_budget_exhausted_wait, is_trace_only_overf
 use super::*;
 use oasis7_runtime_host::runner::RuntimeRunnerHostExt;
 
-#[cfg(not(target_arch = "wasm32"))]
 use crate::simulator::{AsyncAgentTurnOutcome, AsyncTurnLifecycle};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -366,7 +365,6 @@ impl RuntimeLlmDecision {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 impl RuntimeLlmSidecar {
     pub(in crate::viewer::runtime_live) fn next_async_provider_decision(
         &mut self,
@@ -1078,6 +1076,6 @@ pub(super) fn runtime_provider_failure(
         .map_err(|error| format!("CognitionTurnFailed failed: {error:?}"))
 }
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(test)]
 #[path = "llm_sidecar_async_feedback_recovery_tests.rs"]
 mod feedback_recovery_admission_tests;

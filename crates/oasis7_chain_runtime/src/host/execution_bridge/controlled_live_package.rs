@@ -332,8 +332,7 @@ fn validate_transition_inner(
     for action in &c.committed_actions {
         action.validate().map_err(|e| format!("{e:?}"))?;
     }
-    let (_, simulator, bootstrap, _) = super::driver_replicated_input::decode_committed_actions(c)?;
-    if !simulator.is_empty() || bootstrap.is_some() {
+    if super::driver_replicated_input::has_simulator_or_bootstrap(c)? {
         return Err("guarded execution rejects simulator/bootstrap mutations".into());
     }
     let before: Snapshot = capture::decode_snapshot(before_snapshot_bytes)?;

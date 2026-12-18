@@ -15,7 +15,7 @@ import { buildValidationUnlockPreviewDisplayModel } from "./viewer_validation_un
 import { buildWaitResolutionQuoteDisplayModel } from "./viewer_wait_resolution_quote_display_model.js";
 import { normalizeFirstDeliveryPreview } from "./first_delivery_preview_display_model.js";
 import { normalizeFactoryProductionFailureDisposition } from "./viewer_factory_failure_disposition_display_model.js";
-import { createViewerPromptFeedbackModule, formatPromptVersionLabel } from "./viewer_prompt_feedback_module.js";
+import { createViewerPromptFeedbackModule } from "./viewer_prompt_feedback_module.js";
 function isRecord(value) {
   return value != null && typeof value === "object" && !Array.isArray(value);
 }
@@ -205,43 +205,6 @@ export function createViewerFeedbackModule({
       const promptResultDescription = promptFeedback.describePromptResult(feedback, locale);
       if (promptResultDescription) {
         return promptResultDescription;
-      }
-      const version = Number(feedback?.response?.version || 0);
-      const appliedFields = Array.isArray(feedback?.response?.applied_fields)
-        ? feedback.response.applied_fields.map((field) => String(field || "").trim().replaceAll("_", " ")).filter(Boolean).join(", ") || null
-        : null;
-      if (feedback.stage === "preview_ack") {
-        description.label = isLocaleZh(locale) ? "预览已就绪" : "Preview ready";
-        description.summary = isLocaleZh(locale)
-          ? `Prompt 预览已基于 ${formatPromptVersionLabel(version)} 准备完成。`
-          : `Prompt preview is ready from ${formatPromptVersionLabel(version)}.`;
-        description.detail = isLocaleZh(locale)
-          ? "应用前请先检查返回的摘要或 prompt 字段。"
-          : "Review the returned digest or prompt fields before applying.";
-        return description;
-      }
-      if (feedback.stage === "apply_ack") {
-        description.label = isLocaleZh(locale) ? "Prompt 已保存" : "Prompt saved";
-        description.summary = isLocaleZh(locale)
-          ? `Prompt 改动已保存为 ${formatPromptVersionLabel(version)}。`
-          : `Prompt changes are now saved as ${formatPromptVersionLabel(version)}.`;
-        description.detail = appliedFields
-          ? (isLocaleZh(locale) ? `已应用字段：${appliedFields}。` : `Applied fields: ${appliedFields}.`)
-          : (isLocaleZh(locale) ? "Prompt 改动已被接受并持久化。" : "Prompt changes were accepted and persisted.");
-        return description;
-      }
-      if (feedback.stage === "rollback_ack") {
-        const restoredVersion = Number(feedback?.response?.rolled_back_to_version || 0);
-        description.label = isLocaleZh(locale) ? "回滚已应用" : "Rollback applied";
-        description.summary =
-          isLocaleZh(locale)
-            ? `当前生效 prompt 已保存为 ${formatPromptVersionLabel(version)}，其内容恢复自 ${formatPromptVersionLabel(restoredVersion)}。`
-            : `Active prompt is now saved as ${formatPromptVersionLabel(version)} after restoring content from ${formatPromptVersionLabel(restoredVersion)}.`;
-        description.detail =
-          isLocaleZh(locale)
-            ? "回滚会生成一个新的保存版本；下面输入框指向的是下一次回滚目标，不是刚刚恢复出来的版本。"
-            : "Rollback creates a new saved version; the rollback input below points to the next target, not the version that was just restored.";
-        return description;
       }
       description.label = isLocaleZh(locale) ? "Prompt 进行中" : "Prompt in progress";
       description.summary = feedback.effect || (isLocaleZh(locale) ? "Prompt 请求正在处理。" : "Prompt request is in flight.");
@@ -1145,7 +1108,7 @@ export function createViewerFeedbackModule({
       microDepotFacilities,
       validationUnlockPreview,
       factoryProductionFailureDisposition,
-      industrialStarterProfile: normalizeIndustrialStarterProfile(gameplay.starter_industrial_feasibility),
+      industrialStarterProfile: normalizeIndustrialStarterProfile(gameplay.starter_industrial_feasibility, gameplay.gameplay_capability?.energy_loop),
       recipeSubstitution: normalizeRecipeSubstitution(gameplay.recipe_substitution),
       narrativeBlockerDetail,
       narrativeNextStep,

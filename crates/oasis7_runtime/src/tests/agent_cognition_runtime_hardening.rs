@@ -871,33 +871,6 @@ fn cognition_finalize_linearizes_the_world_action_before_publishing_receipt() {
 
 #[cfg(feature = "test_tier_full")]
 #[test]
-fn restore_rejects_tampered_canonical_response_artifact() {
-    let mut world = World::new();
-    let envelope = envelope(&world);
-    let prepared = world
-        .prepare_cognition_envelope(
-            envelope.clone(),
-            Some(response_artifact_for_envelope(&envelope)),
-        )
-        .expect("prepare");
-    world
-        .finalize_cognition_commit(&prepared.commit_id)
-        .expect("finalize");
-    let dir = temp_dir("tampered-response");
-    world.save_to_dir(&dir).expect("save");
-    let mut snapshot = read_snapshot(&dir);
-    snapshot["cognition"]["responses"][0]["response_artifact"]["decision"] = json!("tampered");
-    write_snapshot(&dir, &snapshot);
-    fs::remove_dir_all(dir.join(".distfs-state")).expect("force JSON restore");
-    assert!(
-        World::load_from_dir(&dir).is_err(),
-        "tampered response must fail closed"
-    );
-    let _ = fs::remove_dir_all(dir);
-}
-
-#[cfg(feature = "test_tier_full")]
-#[test]
 fn continuation_admission_recomputes_digest_binds_authority_and_enqueues_wake() {
     let mut world = World::new()
         .try_with_cognition_scheduler(policy(), 2)
@@ -1016,38 +989,7 @@ fn generic_prepare_rejects_an_unbound_response_artifact() {
 
 #[cfg(feature = "test_tier_full")]
 #[test]
-fn restore_rejects_consistently_tampered_commit_digest() {
-    let mut world = World::new();
-    let envelope = envelope(&world);
-    let prepared = world
-        .prepare_cognition_envelope(
-            envelope.clone(),
-            Some(response_artifact_for_envelope(&envelope)),
-        )
-        .expect("prepare");
-    let committed = world
-        .finalize_cognition_commit(&prepared.commit_id)
-        .expect("finalize");
-    let dir = temp_dir("tampered-commit-digest");
-    world.save_to_dir(&dir).expect("save");
-    let mut snapshot = read_snapshot(&dir);
-    let forged_digest = "blake3:forged-commit-receipt-digest";
-    snapshot["cognition"]["commit_records"][0]["receipt_digest"] = json!(forged_digest);
-    snapshot["cognition"]["receipt_registry"][0]["receipt_digest"] = json!(forged_digest);
-    snapshot["cognition"]["receipt_lineage_registry"][0]["receipt_digest"] = json!(forged_digest);
-    write_snapshot(&dir, &snapshot);
-    fs::remove_dir_all(dir.join(".distfs-state")).expect("force JSON restore");
-    assert!(
-        World::load_from_dir(&dir).is_err(),
-        "consistent receipt tampering must fail closed"
-    );
-    let _ = fs::remove_dir_all(dir);
-    let _ = committed;
-}
-
-#[cfg(feature = "test_tier_full")]
-#[test]
-fn restore_rejects_noncanonical_response_digest() {
+fn restore_rejects_tampered_cognition_response_or_commit_digests() {
     let mut world = World::new();
     let envelope = envelope(&world);
     let prepared = world
@@ -1059,17 +1001,40 @@ fn restore_rejects_noncanonical_response_digest() {
     world
         .finalize_cognition_commit(&prepared.commit_id)
         .expect("finalize");
-    let dir = temp_dir("noncanonical-response-digest");
-    world.save_to_dir(&dir).expect("save");
-    let mut snapshot = read_snapshot(&dir);
-    snapshot["cognition"]["responses"][0]["response_digest"] = json!("forged");
-    write_snapshot(&dir, &snapshot);
-    fs::remove_dir_all(dir.join(".distfs-state")).expect("force JSON restore");
-    assert!(
-        World::load_from_dir(&dir).is_err(),
-        "noncanonical response digest must fail closed"
-    );
-    let _ = fs::remove_dir_all(dir);
+
+    for label in [
+        "tampered-response",
+        "tampered-commit-digest",
+        "noncanonical-response-digest",
+    ] {
+        let dir = temp_dir(label);
+        world.save_to_dir(&dir).expect("save");
+        let mut snapshot = read_snapshot(&dir);
+        match label {
+            "tampered-response" => {
+                snapshot["cognition"]["responses"][0]["response_artifact"]["decision"] =
+                    json!("tampered");
+            }
+            "tampered-commit-digest" => {
+                let forged_digest = "blake3:forged-commit-receipt-digest";
+                snapshot["cognition"]["commit_records"][0]["receipt_digest"] = json!(forged_digest);
+                snapshot["cognition"]["receipt_registry"][0]["receipt_digest"] =
+                    json!(forged_digest);
+                snapshot["cognition"]["receipt_lineage_registry"][0]["receipt_digest"] =
+                    json!(forged_digest);
+            }
+            _ => {
+                snapshot["cognition"]["responses"][0]["response_digest"] = json!("forged");
+            }
+        }
+        write_snapshot(&dir, &snapshot);
+        fs::remove_dir_all(dir.join(".distfs-state")).expect("force JSON restore");
+        assert!(
+            World::load_from_dir(&dir).is_err(),
+            "{label} must fail closed on restore"
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
 }
 
 #[cfg(feature = "test_tier_full")]

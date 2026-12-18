@@ -96,15 +96,24 @@ fn cell_change<'a>(
 }
 #[test]
 fn precise_factory_points_coalesce_and_cold_continue_without_large_siblings() {
+    precise_factory_points_coalesce_and_cold_continue_without_large_siblings_case(
+        PageCompression::Raw,
+    );
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn precise_factory_points_coalesce_and_cold_continue_without_large_siblings_zstd() {
+    precise_factory_points_coalesce_and_cold_continue_without_large_siblings_case(
+        PageCompression::Zstd,
+    );
+}
+fn precise_factory_points_coalesce_and_cold_continue_without_large_siblings_case(
+    compression: PageCompression,
+) {
     let mut work = factory_work();
     use FactoryColumnV1 as C;
     use FactoryValueRefV1 as V;
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
-    for &compression in compressions {
+    {
         let directory = Directory::new();
         let path = directory.0.join("pages");
         let (old, after) = {

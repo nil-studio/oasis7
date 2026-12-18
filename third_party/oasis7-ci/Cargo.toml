@@ -2,7 +2,7 @@
 
 [package]
 name = "oasis7-ci"
-version = "1.0.0"
+version = "1.4.0"
 edition = "2024"
 license = "MIT"
 autotests = false
@@ -16,3 +16,7 @@ suspicious = "warn"
 [[test]]
 name = "cli_contracts"
 path = "tests/cli_contracts.rs"
+
+[profile.release]
+opt-level = 0
+debug = false

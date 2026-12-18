@@ -6,6 +6,7 @@ use std::path::Path;
 
 use crate::cache_identity::{CachePolicy, parse_cache_policy_from_table};
 use crate::compile_dedup::{CompileUnitEvidence, Phase3bRolloutFlags, PlannedInvocationCheck};
+use crate::plan_projection_model::{PlanProjectionSpec, parse_projection_spec};
 use crate::policy_pins::{is_printable_ascii, is_safe_identifier};
 use crate::sha256::json_escape;
 use crate::toml_lite::{TomlTable, TomlValue, parse_toml};
@@ -57,6 +58,7 @@ pub struct RoutingPlanConfig {
     pub global_full_trigger_globs: Vec<String>,
     pub all_full_groups: Vec<String>,
     pub enforce_ring_hierarchy: bool,
+    pub member_manifest_escalates_full: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,6 +76,7 @@ pub struct PlanRequest {
     pub invocation_checks: Vec<PlannedInvocationCheck>,
     pub cache_policy: CachePolicy,
     pub abi_env: BTreeMap<String, String>,
+    pub projection: PlanProjectionSpec,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -189,6 +192,7 @@ pub fn parse_plan_request(raw_toml: &str) -> Result<PlanRequest, String> {
             "jobs",
             "cache_families",
             "abi_env",
+            "projection",
         ],
         "plan_request top-level",
     )?;
@@ -240,6 +244,7 @@ pub fn parse_plan_request(raw_toml: &str) -> Result<PlanRequest, String> {
         invocation_checks: parse_invocation_checks(root.get("invocation_checks"))?,
         cache_policy: parse_cache_policy_from_table(&root)?,
         abi_env,
+        projection: parse_projection_spec(root.get("projection"))?,
     })
 }
 
@@ -260,6 +265,7 @@ fn parse_routing_config(raw: Option<&TomlValue>) -> Result<RoutingPlanConfig, St
             "global_full_trigger_globs",
             "all_full_groups",
             "enforce_ring_hierarchy",
+            "member_manifest_escalates_full",
         ],
         "[routing]",
     )?;
@@ -287,6 +293,12 @@ fn parse_routing_config(raw: Option<&TomlValue>) -> Result<RoutingPlanConfig, St
             "[routing]",
         )?,
         enforce_ring_hierarchy: opt_bool_field(tbl, "enforce_ring_hierarchy", false, "[routing]")?,
+        member_manifest_escalates_full: opt_bool_field(
+            tbl,
+            "member_manifest_escalates_full",
+            false,
+            "[routing]",
+        )?,
     })
 }
 

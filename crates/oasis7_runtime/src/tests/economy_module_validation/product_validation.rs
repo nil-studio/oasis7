@@ -90,94 +90,86 @@ fn schedule_recipe_with_module_auto_validates_outputs_before_commit() {
 }
 
 #[test]
-fn product_validation_receipt_reuses_decision_after_crash_window_without_module_call() {
-    let mut world = logistics_drone_module_recipe_world("factory.recipe.validation-retry");
-    world.submit_action(Action::ScheduleRecipe {
-        requester_agent_id: "builder-a".to_string(),
-        factory_id: "factory.recipe.validation-retry".to_string(),
-        recipe_id: "recipe.assembler.logistics_drone".to_string(),
-        plan: RecipeExecutionPlan::accepted(
-            1,
-            vec![
-                MaterialStack::new("motor_mk1", 2),
-                MaterialStack::new("control_chip", 1),
-                MaterialStack::new("chassis_plate", 1),
-            ],
-            vec![MaterialStack::new("logistics_drone", 1)],
-            vec![MaterialStack::new("assembly_scrap", 1)],
-            10,
-            1,
-        ),
-        logistics_route_ids: Vec::new(),
-        logistics_path_ids: Vec::new(),
-    });
-    world.step().expect("start recipe");
-    let pending = world
-        .state()
-        .pending_recipe_jobs
-        .values()
-        .next()
-        .expect("pending recipe");
-    let validation = DomainEvent::ProductValidationRecorded {
-        receipt: ProductValidationReceiptV1 {
-            job_id: pending.job_id,
-            validation_index: Some(0),
-            requester_agent_id: pending.requester_agent_id.clone(),
-            module_id: "m4.product.logistics_drone".to_string(),
-            stack: pending.produce[0].clone(),
-            decision: ProductValidationDecision::accepted(
+fn product_validation_receipt_reuses_accepted_or_rejected_decision_after_crash_window() {
+    for (factory_id, accepted) in [
+        ("factory.recipe.validation-retry", true),
+        ("factory.recipe.validation-reject-retry", false),
+    ] {
+        let mut world = logistics_drone_module_recipe_world(factory_id);
+        let byproducts = if accepted {
+            vec![MaterialStack::new("assembly_scrap", 1)]
+        } else {
+            Vec::new()
+        };
+        world.submit_action(Action::ScheduleRecipe {
+            requester_agent_id: "builder-a".to_string(),
+            factory_id: factory_id.to_string(),
+            recipe_id: "recipe.assembler.logistics_drone".to_string(),
+            plan: RecipeExecutionPlan::accepted(
+                1,
+                vec![
+                    MaterialStack::new("motor_mk1", 2),
+                    MaterialStack::new("control_chip", 1),
+                    MaterialStack::new("chassis_plate", 1),
+                ],
+                vec![MaterialStack::new("logistics_drone", 1)],
+                byproducts,
+                10,
+                1,
+            ),
+            logistics_route_ids: Vec::new(),
+            logistics_path_ids: Vec::new(),
+        });
+        world.step().expect("start recipe");
+        let pending = world
+            .state()
+            .pending_recipe_jobs
+            .values()
+            .next()
+            .expect("pending recipe")
+            .clone();
+        let decision = if accepted {
+            ProductValidationDecision::accepted(
                 "logistics_drone",
                 32,
                 true,
                 vec!["fleet_grade".to_string()],
-            ),
-            failure_detail: None,
-        },
-    };
-    // Simulate a crash after the validation event committed but before the
-    // due-job loop could append RecipeCompleted.
-    let mut journal = world.journal().clone();
-    let event_id = journal
-        .events
-        .last()
-        .map_or(1, |event| event.id.saturating_add(1));
-    journal.append(WorldEvent {
-        id: event_id,
-        time: world.state().time,
-        caused_by: None,
-        body: WorldEventBody::Domain(validation),
-    });
-    world = World::from_snapshot(world.snapshot(), journal)
-        .expect("recover after committed validation receipt");
-
-    let validation_records_before = world
-        .journal()
-        .events
-        .iter()
-        .filter(|event| {
-            matches!(
-                &event.body,
-                WorldEventBody::Domain(DomainEvent::ProductValidationRecorded { .. })
             )
-        })
-        .count();
-    let mut sandbox = CaptureContextSandbox::with_outputs(Vec::new());
-    world
-        .step_with_modules(&mut sandbox)
-        .expect("retry due recipe from persisted receipt");
-    assert!(
-        !sandbox
-            .requests
-            .iter()
-            .any(|request| request.module_id == "m4.product.logistics_drone")
-    );
-    assert_eq!(world.pending_recipe_jobs_len(), 0);
-    assert_eq!(
-        world.ledger_material_balance(&MaterialLedgerId::site("site-1"), "logistics_drone"),
-        1
-    );
-    assert_eq!(
-        world
+        } else {
+            ProductValidationDecision::rejected(
+                "logistics_drone",
+                0,
+                true,
+                vec!["fleet_grade".to_string()],
+                vec!["stack exceeds limit".to_string()],
+            )
+        };
+        let validation = DomainEvent::ProductValidationRecorded {
+            receipt: ProductValidationReceiptV1 {
+                job_id: pending.job_id,
+                validation_index: Some(0),
+                requester_agent_id: pending.requester_agent_id.clone(),
+                module_id: "m4.product.logistics_drone".to_string(),
+                stack: pending.produce[0].clone(),
+                decision,
+                failure_detail: None,
+            },
+        };
+        let mut journal = world.journal().clone();
+        let event_id = journal
+            .events
+            .last()
+            .map_or(1, |event| event.id.saturating_add(1));
+        journal.append(WorldEvent {
+            id: event_id,
+            time: world.state().time,
+            caused_by: None,
+            body: WorldEventBody::Domain(validation),
+        });
+        world = World::from_snapshot(world.snapshot(), journal)
+            .expect("recover after committed validation receipt");
+
+        let validation_records_before = world
             .journal()
             .events
             .iter()
@@ -187,31 +179,63 @@ fn product_validation_receipt_reuses_decision_after_crash_window_without_module_
                     WorldEventBody::Domain(DomainEvent::ProductValidationRecorded { .. })
                 )
             })
-            .count(),
-        validation_records_before,
-        "recovery must not append a second validation receipt"
-    );
-    assert_eq!(
+            .count();
+        let mut sandbox = CaptureContextSandbox::with_outputs(Vec::new());
         world
-            .journal()
-            .events
-            .iter()
-            .filter(|event| {
-                matches!(
-                    &event.body,
-                    WorldEventBody::Domain(DomainEvent::ProductValidated { .. })
-                )
-            })
-            .count(),
-        1,
-        "recovery must append the missing accepted validation delivery once"
-    );
-    assert!(
-        world.state().agents["builder-a"].mailbox.iter().any(
-            |event| matches!(event, DomainEvent::ProductValidated { stack, .. } if stack.kind == "logistics_drone")
-        ),
-        "accepted validation must be delivered after receipt-only recovery"
-    );
+            .step_with_modules(&mut sandbox)
+            .expect("retry due recipe from persisted receipt");
+        assert!(
+            !sandbox
+                .requests
+                .iter()
+                .any(|request| request.module_id == "m4.product.logistics_drone")
+        );
+        assert_eq!(world.pending_recipe_jobs_len(), 0);
+        assert_eq!(
+            world
+                .journal()
+                .events
+                .iter()
+                .filter(|event| {
+                    matches!(
+                        &event.body,
+                        WorldEventBody::Domain(DomainEvent::ProductValidationRecorded { .. })
+                    )
+                })
+                .count(),
+            validation_records_before,
+        );
+        if accepted {
+            assert_eq!(
+                world.ledger_material_balance(&MaterialLedgerId::site("site-1"), "logistics_drone"),
+                1
+            );
+            assert_eq!(
+                world
+                    .journal()
+                    .events
+                    .iter()
+                    .filter(|event| {
+                        matches!(
+                            &event.body,
+                            WorldEventBody::Domain(DomainEvent::ProductValidated { .. })
+                        )
+                    })
+                    .count(),
+                1,
+            );
+            assert!(world.state().agents["builder-a"].mailbox.iter().any(
+                |event| matches!(event, DomainEvent::ProductValidated { stack, .. } if stack.kind == "logistics_drone")
+            ));
+        } else {
+            assert!(
+                world
+                    .state()
+                    .factory_production_failure_dispositions
+                    .contains_key(&pending.job_id)
+            );
+        }
+    }
 }
 
 #[test]
@@ -271,85 +295,6 @@ fn product_validation_receipt_with_invalid_identity_does_not_update_preview() {
     assert!(
         world.state().latest_product_validation.is_none(),
         "invalid product identity or stack limit must not update latest preview"
-    );
-}
-
-#[test]
-fn rejected_product_validation_receipt_reuses_decision_after_crash_window() {
-    let mut world = logistics_drone_module_recipe_world("factory.recipe.validation-reject-retry");
-    world.submit_action(Action::ScheduleRecipe {
-        requester_agent_id: "builder-a".to_string(),
-        factory_id: "factory.recipe.validation-reject-retry".to_string(),
-        recipe_id: "recipe.assembler.logistics_drone".to_string(),
-        plan: RecipeExecutionPlan::accepted(
-            1,
-            vec![
-                MaterialStack::new("motor_mk1", 2),
-                MaterialStack::new("control_chip", 1),
-                MaterialStack::new("chassis_plate", 1),
-            ],
-            vec![MaterialStack::new("logistics_drone", 1)],
-            Vec::new(),
-            10,
-            1,
-        ),
-        logistics_route_ids: Vec::new(),
-        logistics_path_ids: Vec::new(),
-    });
-    world.step().expect("start recipe");
-    let pending = world
-        .state()
-        .pending_recipe_jobs
-        .values()
-        .next()
-        .expect("pending recipe")
-        .clone();
-    let validation = DomainEvent::ProductValidationRecorded {
-        receipt: ProductValidationReceiptV1 {
-            job_id: pending.job_id,
-            validation_index: Some(0),
-            requester_agent_id: pending.requester_agent_id.clone(),
-            module_id: "m4.product.logistics_drone".to_string(),
-            stack: pending.produce[0].clone(),
-            decision: ProductValidationDecision::rejected(
-                "logistics_drone",
-                0,
-                true,
-                vec!["fleet_grade".to_string()],
-                vec!["stack exceeds limit".to_string()],
-            ),
-            failure_detail: None,
-        },
-    };
-    let mut journal = world.journal().clone();
-    let event_id = journal
-        .events
-        .last()
-        .map_or(1, |event| event.id.saturating_add(1));
-    journal.append(WorldEvent {
-        id: event_id,
-        time: world.state().time,
-        caused_by: None,
-        body: WorldEventBody::Domain(validation),
-    });
-    world = World::from_snapshot(world.snapshot(), journal)
-        .expect("recover after committed rejected validation receipt");
-    let mut sandbox = CaptureContextSandbox::with_outputs(Vec::new());
-    world
-        .step_with_modules(&mut sandbox)
-        .expect("retry rejected due recipe from receipt");
-    assert!(
-        !sandbox
-            .requests
-            .iter()
-            .any(|request| request.module_id == "m4.product.logistics_drone")
-    );
-    assert_eq!(world.pending_recipe_jobs_len(), 0);
-    assert!(
-        world
-            .state()
-            .factory_production_failure_dispositions
-            .contains_key(&pending.job_id)
     );
 }
 

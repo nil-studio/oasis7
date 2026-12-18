@@ -37,17 +37,19 @@
 
 本文保有默认模块框架的既有专业目标：七类能力、机体规格、槽位与挂载、消耗接口实体的扩容，以及实体 cargo 的容量和存取。默认安装入口、某个模块同名工件或测试 fixture 只证明其实际承接的部分，不能缩小这些目标，也不表示完整包已在玩家入口可用。具体消费者接入和当前覆盖见[设计基线](agent-default-modules.design.md#adm-current-baseline)。
 
-这些是原专业 PRD 的原生义务，产品采用关系归于[默认机体与能力框架](../../product/agents-world-simulation/prd.md#req-agent-default-001)及[组合验收](../../product/agents-world-simulation/prd.md#ac-agent-default-001)；补齐设计与验收映射不新增当前可玩承诺。本文不决定接口道具制造、交易、回收、奖励或初始赠送；无正式来源时可以用明确标记的隔离 fixture 检查消费规则，但不能把 fixture 记为世界产物或经济闭环。来源机制仍按第 3.3 节和 ADM-5 后续推进。
+这些是原专业 PRD 的原生义务，产品采用关系归于[默认机体与能力框架](../../product/agents-world-simulation/prd.md#req-agent-default-001)及[组合验收](../../product/agents-world-simulation/prd.md#ac-agent-default-001)；补齐设计与验收映射不新增当前可玩承诺。本文不决定接口道具制造、交易、回收、奖励或初始赠送；无正式来源时可以用明确标记的隔离 fixture 检查消费规则，但不能把 fixture 记为世界产物或经济闭环。来源机制仍按第 4.3.3 节和 ADM-5 后续推进。
 
 LLM 或规则策略可消费观测、提出行动，不能决定槽位、库存、所有权或最终结果。新增正式入口必须复用当时有效的主体、授权、模块和世界校验，不能从 `agent_id`、槽位字符串或模块 emission 推导权限。验收分别核对原要求、直接消费者、独立预期与实际结果；文档校验只证明文档本身。
 
 ## 4. Technical Specifications
+
+> **本节共用承接说明：** 以下 `4.1`–`4.10` 各能力子节均承接产品 [默认机体与能力框架](../../product/agents-world-simulation/prd.md#req-agent-default-001) 中的对应专业义务，具体技术规则由各子节分别拥有。
 <a id="agent-default-modules-package"></a>
-## 1) 默认模块包总览（V1）
+### 4.1 默认模块包总览（V1）
 
 Trace ID: O7-REQ-c7720872-01e1-43a8-910c-8a75d87c357c
 
-Trace refs: O7-REQ-f2da1c09-dedf-4118-b3ab-bce6828abb75；本节承接产品[默认机体与能力框架](../../product/agents-world-simulation/prd.md#req-agent-default-001)中的对应专业义务，具体规则由本节拥有。
+Trace refs: O7-REQ-f2da1c09-dedf-4118-b3ab-bce6828abb75；[REQ-AGENT-DEFAULT-001](../../product/agents-world-simulation/prd.md#req-agent-default-001)。
 
 本条专业要求拥有模块 ID、角色和安装集合的组合约束。下表保留 V1 默认能力目标；“Active”是目标组合状态，实际安装集合与有效能力必须分别核对。
 
@@ -66,20 +68,20 @@ Trace refs: O7-REQ-f2da1c09-dedf-4118-b3ab-bce6828abb75；本节承接产品[默
 > 当前代码已包含上述七个内置模块的局部实现；power helper 安装两个，agent-default helper 安装四个，`m1.body.core` 不在这两个集合中。模块的当前行为与目标仍有差距，尤其不能把 cargo 的扩容统计、memory 的事件标签缓冲解释为完整实体存取或长期记忆索引。目标 ID、角色及完整职责继续由本表与下列各节约束。
 
 <a id="agent-default-modules-body-slots"></a>
-## 2) 身体模块（Body Core）
+### 4.2 身体模块（Body Core）
 
 Trace ID: O7-REQ-fd4a4f52-8f50-429f-be33-86e2dea5ab00
 
-Trace refs: O7-REQ-f2da1c09-dedf-4118-b3ab-bce6828abb75；本节承接产品[默认机体与能力框架](../../product/agents-world-simulation/prd.md#req-agent-default-001)中的对应专业义务，具体规则由本节拥有。
+Trace refs: O7-REQ-f2da1c09-dedf-4118-b3ab-bce6828abb75；[REQ-AGENT-DEFAULT-001](../../product/agents-world-simulation/prd.md#req-agent-default-001)。
 
-### 2.1 机体规格与槽位
+#### 4.2.1 机体规格与槽位
 - 不同机体规格可拥有不同初始接口数量：
   - `light_frame`: 5 槽
   - `standard_frame`: 7 槽（默认）
   - `heavy_frame`: 10 槽
 - 默认 `standard_frame` 建议预装 6 个模块并保留 1 个空槽，支持早期扩展。
 
-### 2.2 槽位类型
+#### 4.2.2 槽位类型
 - `power`：发电/储能类模块。
 - `sensor`：感知类模块。
 - `mobility`：移动类模块。
@@ -87,7 +89,7 @@ Trace refs: O7-REQ-f2da1c09-dedf-4118-b3ab-bce6828abb75；本节承接产品[默
 - `cargo`：存储类模块。
 - `universal`：通用扩展槽。
 
-### 2.3 数据结构草案
+#### 4.2.3 数据结构草案
 ```rust
 struct AgentBodyState {
     frame_kind: String,
@@ -109,24 +111,24 @@ struct ModuleSlot {
 设计已选择 standard/full、heavy/full 与 light/without-memory 的有限组合，并给出能力参数策略 `adm-capabilities-v1`。这是 ADM-1～ADM-4 的可实施设计初值；新策略只能随新工件及合法治理激活采用，不能把已有版本的行为改名为新策略，或将未经实现、平衡及实测的初值写成当前世界事实。重装和切换必须重新校验实际槽位、挂载、库存与状态，不能通过丢弃实体或静默停用原完整包的能力适配五槽。
 
 <a id="agent-default-modules-interface-expansion"></a>
-## 3) 接口扩容（消耗接口模块）
+### 4.3 接口扩容（消耗接口模块）
 
 Trace ID: O7-REQ-3e9b7d30-4c21-486c-8b49-a4e6420ea582
 
-Trace refs: O7-REQ-f2da1c09-dedf-4118-b3ab-bce6828abb75；本节承接产品[默认机体与能力框架](../../product/agents-world-simulation/prd.md#req-agent-default-001)中的对应专业义务，具体规则由本节拥有。
+Trace refs: O7-REQ-f2da1c09-dedf-4118-b3ab-bce6828abb75；[REQ-AGENT-DEFAULT-001](../../product/agents-world-simulation/prd.md#req-agent-default-001)。
 
-### 3.1 扩容动作
+#### 4.3.1 扩容动作
 - 动作草案：`action.expand_body_interface { agent_id, interface_module_item_id }`
 - 成功后：
   - `slot_capacity += 1`
   - 新增一个 `universal` 槽位（或按机体策略映射为专用槽位）
   - 消耗 1 个接口模块实体
 
-### 3.2 事件草案
+#### 4.3.2 事件草案
 - `domain.body_interface_expanded { agent_id, slot_capacity, consumed_item_id }`
 - `domain.body_interface_expand_rejected { agent_id, reason }`
 
-### 3.3 接口模块来源（待定）
+#### 4.3.3 接口模块来源（待定）
 - 本期仅冻结“消耗品语义”，来源机制保持 TBD。
 - 预留来源方向：制造、交易、遗迹回收、任务奖励。
 - 后续来源机制应作为独立分册推进，不阻塞默认模块框架落地。
@@ -134,13 +136,13 @@ Trace refs: O7-REQ-f2da1c09-dedf-4118-b3ab-bce6828abb75；本节承接产品[默
 扩容的成功义务是同一结果中恰好消费 1 个可用接口实体并新增 1 个合法槽位；拒绝不得消费该实体或留下半个槽位。新增槽位本身不安装模块、不增加 cargo 容量，也不授予新能力。库存来源、主体、输入与结果必须可核对，恢复不能再次消费；[扩容流程](agent-default-modules.design.md#adm-interface-expansion)保留现有动作兼容及当前实现差距。
 
 <a id="agent-default-modules-power"></a>
-## 4) 发电模块（Radiation Harvest）
+### 4.4 发电模块（Radiation Harvest）
 
 Trace ID: O7-REQ-41edae60-a7fa-4be4-a7e7-8efd0ca4e2cf
 
-Trace refs: O7-REQ-f2da1c09-dedf-4118-b3ab-bce6828abb75；本节承接产品[默认机体与能力框架](../../product/agents-world-simulation/prd.md#req-agent-default-001)中的对应专业义务，具体规则由本节拥有。
+Trace refs: O7-REQ-f2da1c09-dedf-4118-b3ab-bce6828abb75；[REQ-AGENT-DEFAULT-001](../../product/agents-world-simulation/prd.md#req-agent-default-001)。
 
-本要求同时覆盖本节与第 5) 节的发电、有限储能及移动前校验。
+本要求同时覆盖本节与第 4.5 节的发电、有限储能及移动前校验。
 
 - 职责：根据 Agent 所在位置辐射条件，按 tick 产生低速电能。
 - 约束：输出受距离、热状态、模块效率上限共同约束。
@@ -149,7 +151,7 @@ Trace refs: O7-REQ-f2da1c09-dedf-4118-b3ab-bce6828abb75；本节承接产品[默
 建议最小输出事件：
 - `module.emitted(kind="power.radiation_harvest")`
 
-## 5) 储能模块（Storage Power）
+### 4.5 储能模块（Storage Power）
 
 - 职责：维护 Agent 的可用电量缓冲，支持充放电和移动前校验。
 - 约束：容量有限，连续高速移动应触发拒绝或降级（短时等待充能）。
@@ -160,7 +162,7 @@ Trace refs: O7-REQ-f2da1c09-dedf-4118-b3ab-bce6828abb75；本节承接产品[默
 
 <a id="agent-default-modules-install-governance-compatibility"></a>
 
-### 安装、治理与兼容边界
+#### 4.5.1 安装、治理与兼容边界
 
 Trace refs: O7-REQ-c7720872-01e1-43a8-910c-8a75d87c357c；承接[默认包](#agent-default-modules-package)的安装组合与治理边界。
 
@@ -170,11 +172,11 @@ Trace refs: O7-REQ-c7720872-01e1-43a8-910c-8a75d87c357c；承接[默认包](#age
 - 当前安装代码以 `manifest.version.saturating_add(1)` 构造治理 manifest；这是既有实现残余，不构成数值安全方案或精确版本推进承诺。
 
 <a id="agent-default-modules-sensor"></a>
-## 6) 感知模块（Sensor Basic）
+### 4.6 感知模块（Sensor Basic）
 
 Trace ID: O7-REQ-962b06bd-3526-4c1c-bf7e-cb87d66f6b8b
 
-Trace refs: O7-REQ-f2da1c09-dedf-4118-b3ab-bce6828abb75；本节承接产品[默认机体与能力框架](../../product/agents-world-simulation/prd.md#req-agent-default-001)中的对应专业义务，具体规则由本节拥有。
+Trace refs: O7-REQ-f2da1c09-dedf-4118-b3ab-bce6828abb75；[REQ-AGENT-DEFAULT-001](../../product/agents-world-simulation/prd.md#req-agent-default-001)。
 
 - 职责：输出 Agent 可见世界切片（附近 Agent/Location/关键事件）。
 - 输入：世界状态与可见范围配置。
@@ -182,11 +184,11 @@ Trace refs: O7-REQ-f2da1c09-dedf-4118-b3ab-bce6828abb75；本节承接产品[默
 - 扩展方向：噪声、延迟、多谱段感知、目标优先级过滤。
 
 <a id="agent-default-modules-mobility"></a>
-## 7) 移动模块（Mobility Basic）
+### 4.7 移动模块（Mobility Basic）
 
 Trace ID: O7-REQ-ad7036fb-7d53-48db-918b-9a94b3a162e9
 
-Trace refs: O7-REQ-f2da1c09-dedf-4118-b3ab-bce6828abb75；本节承接产品[默认机体与能力框架](../../product/agents-world-simulation/prd.md#req-agent-default-001)中的对应专业义务，具体规则由本节拥有。
+Trace refs: O7-REQ-f2da1c09-dedf-4118-b3ab-bce6828abb75；[REQ-AGENT-DEFAULT-001](../../product/agents-world-simulation/prd.md#req-agent-default-001)。
 
 - 职责：定义移动档位与执行前置条件（能量、状态、冷却）。
 - 与 Kernel 分工：
@@ -195,11 +197,11 @@ Trace refs: O7-REQ-f2da1c09-dedf-4118-b3ab-bce6828abb75；本节承接产品[默
 - 建议最小动作：`action.move_agent { agent_id, to }`（保持与现有动作兼容）。
 
 <a id="agent-default-modules-memory"></a>
-## 8) 记忆模块（Memory Core）
+### 4.8 记忆模块（Memory Core）
 
 Trace ID: O7-REQ-4f0ac206-3dcb-44f4-95b6-8559898c5af9
 
-Trace refs: O7-REQ-f2da1c09-dedf-4118-b3ab-bce6828abb75；本节承接产品[默认机体与能力框架](../../product/agents-world-simulation/prd.md#req-agent-default-001)中的对应专业义务，具体规则由本节拥有。
+Trace refs: O7-REQ-f2da1c09-dedf-4118-b3ab-bce6828abb75；[REQ-AGENT-DEFAULT-001](../../product/agents-world-simulation/prd.md#req-agent-default-001)。
 
 - 职责：维护短期记忆缓冲与长期记忆索引摘要。
 - 输入：observation、action result、关键事件。
@@ -209,11 +211,11 @@ Trace refs: O7-REQ-f2da1c09-dedf-4118-b3ab-bce6828abb75；本节承接产品[默
 - 约束：受状态容量与写入速率配额限制。
 
 <a id="agent-default-modules-cargo"></a>
-## 9) 存储模块（Storage Cargo）
+### 4.9 存储模块（Storage Cargo）
 
 Trace ID: O7-REQ-0c719883-fa7c-4ffe-9714-99e58d241f02
 
-Trace refs: O7-REQ-f2da1c09-dedf-4118-b3ab-bce6828abb75；本节承接产品[默认机体与能力框架](../../product/agents-world-simulation/prd.md#req-agent-default-001)中的对应专业义务，具体规则由本节拥有。
+Trace refs: O7-REQ-f2da1c09-dedf-4118-b3ab-bce6828abb75；[REQ-AGENT-DEFAULT-001](../../product/agents-world-simulation/prd.md#req-agent-default-001)。
 
 - 职责：存储“世界实体”，而不仅是数值资源。
 - V1 支持实体类别：
@@ -242,11 +244,11 @@ struct CargoEntry {
 容量按受支持的正数量、正尺寸与有限条目核算；同一实体的源减少和目的 cargo 增加必须属于同一权威结果，取出反向核对明确目的地。不能用数值资源余额、材料名称、artifact hash 或任意 metadata 代替实体来源与归属。来源不明、容量不足、数值不能精确表示或权限失效时不发布部分库存。此处仍是目标合同，当前 `AgentBodyState.cargo_entries` 和扩容统计不是完整 `CargoState` 实现；具体输入、拒绝与回放见[实体 cargo 设计](agent-default-modules.design.md#adm-cargo-flow)。
 
 <a id="agent-default-modules-degradation"></a>
-## 10) 依赖与降级策略
+### 4.10 依赖与降级策略
 
 Trace ID: O7-REQ-55098169-7d01-4282-94f3-c40640748bf4
 
-Trace refs: O7-REQ-f2da1c09-dedf-4118-b3ab-bce6828abb75；本节承接产品[默认机体与能力框架](../../product/agents-world-simulation/prd.md#req-agent-default-001)中的对应专业义务，具体规则由本节拥有。
+Trace refs: O7-REQ-f2da1c09-dedf-4118-b3ab-bce6828abb75；[REQ-AGENT-DEFAULT-001](../../product/agents-world-simulation/prd.md#req-agent-default-001)。
 
 - 依赖链：`发电 -> 储能 -> 移动/感知/记忆/存储`。
 - 低电量时建议降级顺序：

@@ -140,13 +140,21 @@ impl ViewerRuntimeLiveServer {
         &mut self,
         events: &[WorldEvent],
     ) -> Result<AuthoritativeBatchFinality, ViewerRuntimeLiveServerError> {
+        let state_root = compute_runtime_snapshot_hash(&self.world.snapshot())?;
+        self.register_authoritative_batch_with_root(events, state_root)
+    }
+
+    pub(super) fn register_authoritative_batch_with_root(
+        &mut self,
+        events: &[WorldEvent],
+        state_root: String,
+    ) -> Result<AuthoritativeBatchFinality, ViewerRuntimeLiveServerError> {
         let commit_tick = self.world.state().time;
         let batch_id = format!(
             "{}-batch-{:020}",
             self.config.world_id, self.next_authoritative_batch_id
         );
         self.next_authoritative_batch_id = self.next_authoritative_batch_id.saturating_add(1);
-        let state_root = compute_runtime_state_root(&self.world)?;
         let data_root = compute_batch_data_root(events)?;
         let tx_hash = compute_batch_tx_hash(
             batch_id.as_str(),
@@ -615,13 +623,6 @@ impl ViewerRuntimeLiveServer {
             let _ = self.authoritative_challenges.pop_front();
         }
     }
-}
-
-fn compute_runtime_state_root(
-    world: &RuntimeWorld,
-) -> Result<String, ViewerRuntimeLiveServerError> {
-    let snapshot = world.snapshot();
-    compute_runtime_snapshot_hash(&snapshot)
 }
 
 pub(super) fn compute_runtime_snapshot_hash(

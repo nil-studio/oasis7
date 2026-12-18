@@ -317,10 +317,12 @@ pub(super) fn recover<'a>(
     maximum: usize,
     ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
 ) -> Result<()> {
-    let (key, receipt) = &delta.receipt;
-    pay_lookup(rows.receipts.len(), key, ctx)?;
-    if rows.receipts.insert(key, receipt).is_some() {
-        return Err(invalid());
+    if install::retains_supply_receipt(delta) {
+        let (key, receipt) = &delta.receipt;
+        pay_lookup(rows.receipts.len(), key, ctx)?;
+        if rows.receipts.insert(key, receipt).is_some() {
+            return Err(invalid());
+        }
     }
     if let Some((proposal, result)) = &delta.governance_effect {
         extend(fee, tree::<&String, &String>(1)?, maximum, ctx)?;

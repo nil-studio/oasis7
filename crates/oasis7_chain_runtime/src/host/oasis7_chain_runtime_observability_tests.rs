@@ -782,11 +782,6 @@ fn build_chain_status_payload_marks_validator_unknown_reachability_not_ready() {
 }
 
 #[test]
-fn build_chain_status_payload_includes_storage_metrics() {
-    assert_chain_status_payload_consensus_health_metrics();
-}
-
-#[test]
 fn build_chain_status_payload_surfaces_consensus_health_metrics() {
     assert_chain_status_payload_consensus_health_metrics();
 }

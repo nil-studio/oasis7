@@ -69,7 +69,7 @@ npm --prefix crates/oasis7_viewer run test:ui -- \
   software_safe_src/viewer_locale_preferences_module.test.js
 ```
 
-[现有测试](../../../crates/oasis7_viewer/software_safe_src/viewer_locale_preferences_module.test.js)覆盖 Viewer aliases、旧 query fallback、旧存储迁移、存储/history 不可写与非 alias 路径隔离。它也包含 Prompt 展开偏好测试，该部分不能当作语言正文覆盖。只有命令真实成功才记通过；不证明字体、页面全部字符串或玩家理解。
+[现有测试](../../../crates/oasis7_viewer/software_safe_src/viewer_locale_preferences_module.test.js)覆盖 Viewer aliases、旧 query fallback、忽略并保留旧入口专用存储键、存储/history 不可写与非 alias 路径隔离。它也包含 Prompt 展开偏好测试，该部分不能当作语言正文覆盖。只有命令真实成功才记通过；不证明字体、页面全部字符串或玩家理解。
 
 ### 3.2 已采用候选的操作核对
 

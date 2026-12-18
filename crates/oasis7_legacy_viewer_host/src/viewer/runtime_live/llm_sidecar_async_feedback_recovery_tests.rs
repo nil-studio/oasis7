@@ -20,7 +20,6 @@ impl ProviderEnvSnapshot {
             VIEWER_AGENT_PROVIDER_DECISION_TIMEOUT_MS_ENV,
             VIEWER_AGENT_PROVIDER_PROFILE_ENV,
             VIEWER_AGENT_EXECUTION_LANE_ENV,
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
         ];
         let previous = keys
             .iter()
@@ -102,8 +101,8 @@ fn async_poll_delivers_completed_result_then_skips_only_fenced_session() {
     // SAFETY: The test owns the canonical provider environment lock.
     unsafe {
         oasis7_hosted_access::process_env::set_var(
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
-            "provider_loopback_http",
+            VIEWER_AGENT_DECISION_SOURCE_ENV,
+            "provider_backed",
         );
         oasis7_hosted_access::process_env::set_var(
             VIEWER_AGENT_PROVIDER_URL_ENV,

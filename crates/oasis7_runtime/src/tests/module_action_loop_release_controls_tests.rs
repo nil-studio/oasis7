@@ -1,95 +1,70 @@
 use super::*;
 
 #[test]
-fn module_release_shadow_rejects_missing_artifact_identity() {
-    let mut world = World::new();
-    register_agent(&mut world, "publisher-1");
-    register_agent(&mut world, "operator-1");
+#[allow(clippy::type_complexity)]
+fn module_release_shadow_rejects_missing_or_unsigned_artifact_identity() {
+    let cases: [(&[u8], &str, fn(&mut ModuleManifest), &str); 2] = [
+        (
+            b"module-release-missing-identity",
+            "m.loop.release.missing-identity",
+            |manifest| {
+                manifest.artifact_identity = None;
+            },
+            "artifact_identity is required",
+        ),
+        (
+            b"module-release-unsigned-identity",
+            "m.loop.release.unsigned-identity",
+            |manifest| {
+                manifest
+                    .artifact_identity
+                    .as_mut()
+                    .expect("base manifest identity")
+                    .artifact_signature = "unsigned:tampered".to_string();
+            },
+            "unsigned signature is forbidden",
+        ),
+    ];
 
-    let wasm_bytes = b"module-release-missing-identity".to_vec();
-    let wasm_hash = util::sha256_hex(&wasm_bytes);
-    world.submit_action(Action::DeployModuleArtifact {
-        publisher_agent_id: "publisher-1".to_string(),
-        wasm_hash: wasm_hash.clone(),
-        wasm_bytes,
-    });
-    world.step().expect("deploy module artifact");
+    for (wasm_seed, module_id, mutate_manifest, expected_note) in cases {
+        let mut world = World::new();
+        register_agent(&mut world, "publisher-1");
+        register_agent(&mut world, "operator-1");
 
-    let mut manifest = base_manifest("m.loop.release.missing-identity", "0.1.0", &wasm_hash);
-    manifest.artifact_identity = None;
-    world.submit_action(Action::ModuleReleaseSubmit {
-        requester_agent_id: "publisher-1".to_string(),
-        manifest,
-        activate: true,
-        install_target: ModuleInstallTarget::SelfAgent,
-        required_roles: vec!["security".to_string()],
-        profile_changes: ModuleProfileChanges::default(),
-    });
-    world.step().expect("submit module release request");
-    let request_id = match &world.journal().events.last().expect("submit event").body {
-        WorldEventBody::Domain(DomainEvent::ModuleReleaseRequested { request_id, .. }) => {
-            *request_id
-        }
-        other => panic!("expected module release requested event: {other:?}"),
-    };
+        let wasm_bytes = wasm_seed.to_vec();
+        let wasm_hash = util::sha256_hex(&wasm_bytes);
+        world.submit_action(Action::DeployModuleArtifact {
+            publisher_agent_id: "publisher-1".to_string(),
+            wasm_hash: wasm_hash.clone(),
+            wasm_bytes,
+        });
+        world.step().expect("deploy module artifact");
 
-    let action_id = world.submit_action(Action::ModuleReleaseShadow {
-        operator_agent_id: "operator-1".to_string(),
-        request_id,
-    });
-    world
-        .step()
-        .expect("shadow module release request missing identity");
-    assert_rule_denied_note_for_action(&world, action_id, "artifact_identity is required");
-}
+        let mut manifest = base_manifest(module_id, "0.1.0", &wasm_hash);
+        mutate_manifest(&mut manifest);
+        world.submit_action(Action::ModuleReleaseSubmit {
+            requester_agent_id: "publisher-1".to_string(),
+            manifest,
+            activate: true,
+            install_target: ModuleInstallTarget::SelfAgent,
+            required_roles: vec!["security".to_string()],
+            profile_changes: ModuleProfileChanges::default(),
+        });
+        world.step().expect("submit module release request");
+        let request_id = match &world.journal().events.last().expect("submit event").body {
+            WorldEventBody::Domain(DomainEvent::ModuleReleaseRequested { request_id, .. }) => {
+                *request_id
+            }
+            other => panic!("expected module release requested event: {other:?}"),
+        };
 
-#[test]
-fn module_release_shadow_rejects_unsigned_artifact_identity_signature() {
-    let mut world = World::new();
-    register_agent(&mut world, "publisher-1");
-    register_agent(&mut world, "operator-1");
-
-    let wasm_bytes = b"module-release-unsigned-identity".to_vec();
-    let wasm_hash = util::sha256_hex(&wasm_bytes);
-    world.submit_action(Action::DeployModuleArtifact {
-        publisher_agent_id: "publisher-1".to_string(),
-        wasm_hash: wasm_hash.clone(),
-        wasm_bytes,
-    });
-    world.step().expect("deploy module artifact");
-
-    let mut manifest = base_manifest("m.loop.release.unsigned-identity", "0.1.0", &wasm_hash);
-    let mut identity = manifest
-        .artifact_identity
-        .clone()
-        .expect("base manifest identity");
-    identity.artifact_signature = "unsigned:tampered".to_string();
-    manifest.artifact_identity = Some(identity);
-
-    world.submit_action(Action::ModuleReleaseSubmit {
-        requester_agent_id: "publisher-1".to_string(),
-        manifest,
-        activate: true,
-        install_target: ModuleInstallTarget::SelfAgent,
-        required_roles: vec!["security".to_string()],
-        profile_changes: ModuleProfileChanges::default(),
-    });
-    world.step().expect("submit module release request");
-    let request_id = match &world.journal().events.last().expect("submit event").body {
-        WorldEventBody::Domain(DomainEvent::ModuleReleaseRequested { request_id, .. }) => {
-            *request_id
-        }
-        other => panic!("expected module release requested event: {other:?}"),
-    };
-
-    let action_id = world.submit_action(Action::ModuleReleaseShadow {
-        operator_agent_id: "operator-1".to_string(),
-        request_id,
-    });
-    world
-        .step()
-        .expect("shadow module release request unsigned identity");
-    assert_rule_denied_note_for_action(&world, action_id, "unsigned signature is forbidden");
+        let action_id = world.submit_action(Action::ModuleReleaseShadow {
+            operator_agent_id: "operator-1".to_string(),
+            request_id,
+        });
+        world.step().expect("shadow module release request");
+        assert_rule_denied_note_for_action(&world, action_id, expected_note);
+    }
 }
 
 #[test]
@@ -229,60 +204,13 @@ fn module_release_duplicate_role_approval_is_idempotent_for_same_approver() {
 }
 
 #[test]
-fn module_release_approve_role_rejects_when_role_not_required() {
-    let mut world = World::new();
-    register_agent(&mut world, "publisher-1");
-    register_agent(&mut world, "operator-1");
-
-    let wasm_bytes = b"module-release-role-not-required".to_vec();
-    let wasm_hash = util::sha256_hex(&wasm_bytes);
-    world.submit_action(Action::DeployModuleArtifact {
-        publisher_agent_id: "publisher-1".to_string(),
-        wasm_hash: wasm_hash.clone(),
-        wasm_bytes,
-    });
-    world.step().expect("deploy module artifact");
-
-    world.submit_action(Action::ModuleReleaseSubmit {
-        requester_agent_id: "publisher-1".to_string(),
-        manifest: base_manifest("m.loop.release.role-not-required", "0.1.0", &wasm_hash),
-        activate: true,
-        install_target: ModuleInstallTarget::SelfAgent,
-        required_roles: vec!["security".to_string()],
-        profile_changes: ModuleProfileChanges::default(),
-    });
-    world.step().expect("submit module release request");
-    let request_id = match &world.journal().events.last().expect("submit event").body {
-        WorldEventBody::Domain(DomainEvent::ModuleReleaseRequested { request_id, .. }) => {
-            *request_id
-        }
-        other => panic!("expected module release requested event: {other:?}"),
-    };
-
-    world.submit_action(Action::ModuleReleaseShadow {
-        operator_agent_id: "operator-1".to_string(),
-        request_id,
-    });
-    world.step().expect("shadow module release request");
-    bind_release_roles(&mut world, "operator-1", "operator-1", &["runtime"]);
-
-    let action_id = world.submit_action(Action::ModuleReleaseApproveRole {
-        approver_agent_id: "operator-1".to_string(),
-        request_id,
-        role: "runtime".to_string(),
-    });
-    world.step().expect("reject role not required");
-    assert_rule_denied_note_for_action(&world, action_id, "role not required");
-}
-
-#[test]
-fn module_release_approve_role_rejects_when_role_already_approved_by_other() {
+fn module_release_approve_role_rejects_unrequired_or_already_approved_role() {
     let mut world = World::new();
     register_agent(&mut world, "publisher-1");
     register_agent(&mut world, "operator-1");
     register_agent(&mut world, "operator-2");
 
-    let wasm_bytes = b"module-release-role-already-approved".to_vec();
+    let wasm_bytes = b"module-release-role-approval-guards".to_vec();
     let wasm_hash = util::sha256_hex(&wasm_bytes);
     world.submit_action(Action::DeployModuleArtifact {
         publisher_agent_id: "publisher-1".to_string(),
@@ -293,7 +221,7 @@ fn module_release_approve_role_rejects_when_role_already_approved_by_other() {
 
     world.submit_action(Action::ModuleReleaseSubmit {
         requester_agent_id: "publisher-1".to_string(),
-        manifest: base_manifest("m.loop.release.role-already-approved", "0.1.0", &wasm_hash),
+        manifest: base_manifest("m.loop.release.role-approval-guards", "0.1.0", &wasm_hash),
         activate: true,
         install_target: ModuleInstallTarget::SelfAgent,
         required_roles: vec!["security".to_string()],
@@ -312,8 +240,21 @@ fn module_release_approve_role_rejects_when_role_already_approved_by_other() {
         request_id,
     });
     world.step().expect("shadow module release request");
-    bind_release_roles(&mut world, "operator-1", "operator-1", &["security"]);
+    bind_release_roles(
+        &mut world,
+        "operator-1",
+        "operator-1",
+        &["security", "runtime"],
+    );
     bind_release_roles(&mut world, "operator-1", "operator-2", &["security"]);
+
+    let unrequired_id = world.submit_action(Action::ModuleReleaseApproveRole {
+        approver_agent_id: "operator-1".to_string(),
+        request_id,
+        role: "runtime".to_string(),
+    });
+    world.step().expect("reject role not required");
+    assert_rule_denied_note_for_action(&world, unrequired_id, "role not required");
 
     world.submit_action(Action::ModuleReleaseApproveRole {
         approver_agent_id: "operator-1".to_string(),
@@ -322,13 +263,13 @@ fn module_release_approve_role_rejects_when_role_already_approved_by_other() {
     });
     world.step().expect("approve required role");
 
-    let action_id = world.submit_action(Action::ModuleReleaseApproveRole {
+    let duplicate_other_id = world.submit_action(Action::ModuleReleaseApproveRole {
         approver_agent_id: "operator-2".to_string(),
         request_id,
         role: "security".to_string(),
     });
-    world.step().expect("reject role already approved");
-    assert_rule_denied_note_for_action(&world, action_id, "already approved");
+    world.step().expect("reject role already approved by other");
+    assert_rule_denied_note_for_action(&world, duplicate_other_id, "already approved");
 }
 
 #[test]
@@ -477,10 +418,12 @@ fn module_release_bind_roles_normalizes_and_updates_state() {
         roles: Vec::new(),
     });
     world.step().expect("unbind module release roles");
-    assert!(!world
-        .state()
-        .module_release_role_bindings
-        .contains_key("auditor-1"));
+    assert!(
+        !world
+            .state()
+            .module_release_role_bindings
+            .contains_key("auditor-1")
+    );
 }
 
 #[test]
@@ -1002,11 +945,7 @@ fn module_release_apply_uses_stake_weighted_attestation_threshold_bps() {
         request_id,
     });
     world.step().expect("apply with low stake attestations");
-    assert_rule_denied_note_for_action(
-        &world,
-        low_stake_action_id,
-        "aggregated_stake_bps=3000",
-    );
+    assert_rule_denied_note_for_action(&world, low_stake_action_id, "aggregated_stake_bps=3000");
 
     submit_test_module_release_attestation(
         &mut world,

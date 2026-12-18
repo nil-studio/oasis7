@@ -34,7 +34,9 @@ impl NodeExecutionHook for FailingCheckpointExportHook {
         &mut self,
         height: u64,
     ) -> Result<Option<NodeExecutionCheckpointBundle>, String> {
-        Err(format!("injected checkpoint export failure at height {height}"))
+        Err(format!(
+            "injected checkpoint export failure at height {height}"
+        ))
     }
 }
 
@@ -53,9 +55,7 @@ impl CommitPublishFailingNetwork {
     }
 }
 
-impl oasis7_proto::distributed_net::DistributedNetwork<WorldError>
-    for CommitPublishFailingNetwork
-{
+impl oasis7_proto::distributed_net::DistributedNetwork<WorldError> for CommitPublishFailingNetwork {
     fn publish(&self, topic: &str, payload: &[u8]) -> Result<(), WorldError> {
         if topic == self.fail_topic {
             return Err(WorldError::DistributedValidationFailed {
@@ -147,7 +147,7 @@ fn non_proposer_committed_decision_does_not_persist_local_replication() {
         height: 1,
         slot,
         epoch: 0,
-            proposer_id: "node-a".to_string(),
+        proposer_id: "node-a".to_string(),
         status: PosConsensusStatus::Committed,
         block_hash: "block-1".to_string(),
         action_root: empty_action_root(),
@@ -182,192 +182,127 @@ fn non_proposer_committed_decision_does_not_persist_local_replication() {
 }
 
 #[test]
-fn non_proposer_missing_remote_replication_retains_pending_commit() {
-    let world_id = "world-non-proposer-missing-remote-replication";
-    let dir = temp_dir("non-proposer-missing-remote-replication");
-    let validators = vec![
-        PosValidator {
-            validator_id: "node-a".to_string(),
-            stake: 100,
-        },
-        PosValidator {
-            validator_id: "node-b".to_string(),
-            stake: 100,
-        },
-    ];
-    let config = NodeConfig::new("node-b", world_id, NodeRole::Sequencer)
-        .expect("config")
-        .with_pos_config(signed_pos_config_with_signer_seeds(
-            validators,
-            &[("node-a", 41), ("node-b", 42)],
-        ))
-        .expect("pos config")
-        .with_auto_attest_all_validators(true)
-        .with_replication(signed_replication_config(dir.clone(), 42));
-    let mut engine = PosNodeEngine::new(&config).expect("engine");
-    engine.pending = Some(PendingProposal {
-        height: 1,
-        slot: 0,
-        epoch: 0,
-        opened_at_ms: 100,
-        proposer_id: "node-a".to_string(),
-        block_hash: "remote-block-1".to_string(),
-        action_root: empty_action_root(),
-        committed_actions: Vec::new(),
-        attestations: std::collections::BTreeMap::new(),
-        approved_stake: 100,
-        rejected_stake: 0,
-        status: PosConsensusStatus::Pending,
-    });
-    let mut replication = ReplicationRuntime::new(
-        config.replication.as_ref().expect("replication"),
-        "node-b",
-    )
-    .expect("replication runtime");
+fn non_proposer_missing_or_mismatched_remote_replication_retains_pending_commit() {
+    for (label, world_id, seed_mismatched_commit, expected_persisted_height) in [
+        (
+            "non-proposer-missing-remote-replication",
+            "world-non-proposer-missing-remote-replication",
+            false,
+            0_u64,
+        ),
+        (
+            "non-proposer-mismatched-remote-replication",
+            "world-non-proposer-mismatched-remote-replication",
+            true,
+            1_u64,
+        ),
+    ] {
+        let dir = temp_dir(label);
+        let validators = vec![
+            PosValidator {
+                validator_id: "node-a".to_string(),
+                stake: 100,
+            },
+            PosValidator {
+                validator_id: "node-b".to_string(),
+                stake: 100,
+            },
+        ];
+        let config = NodeConfig::new("node-b", world_id, NodeRole::Sequencer)
+            .expect("config")
+            .with_pos_config(signed_pos_config_with_signer_seeds(
+                validators,
+                &[("node-a", 41), ("node-b", 42)],
+            ))
+            .expect("pos config")
+            .with_auto_attest_all_validators(true)
+            .with_replication(signed_replication_config(dir.clone(), 42));
+        let mut engine = PosNodeEngine::new(&config).expect("engine");
+        engine.pending = Some(PendingProposal {
+            height: 1,
+            slot: 0,
+            epoch: 0,
+            opened_at_ms: 100,
+            proposer_id: "node-a".to_string(),
+            block_hash: "remote-block-1".to_string(),
+            action_root: empty_action_root(),
+            committed_actions: Vec::new(),
+            attestations: std::collections::BTreeMap::new(),
+            approved_stake: 100,
+            rejected_stake: 0,
+            status: PosConsensusStatus::Pending,
+        });
+        let mut replication =
+            ReplicationRuntime::new(config.replication.as_ref().expect("replication"), "node-b")
+                .expect("replication runtime");
+        if seed_mismatched_commit {
+            let mismatched_decision = PosDecision {
+                height: 1,
+                slot: 0,
+                epoch: 0,
+                proposer_id: "node-a".to_string(),
+                status: PosConsensusStatus::Committed,
+                block_hash: "different-block-1".to_string(),
+                action_root: empty_action_root(),
+                committed_actions: Vec::new(),
+                approved_stake: 100,
+                rejected_stake: 0,
+                required_stake: 101,
+                total_stake: 200,
+            };
+            replication
+                .build_local_commit_message(
+                    "node-a",
+                    world_id,
+                    900,
+                    &mismatched_decision,
+                    None,
+                    None,
+                )
+                .expect("persist mismatched commit")
+                .expect("mismatched commit");
+        }
 
-    let result = engine
-        .tick(
-            &config.node_id,
-            &config.world_id,
-            1_000,
-            None,
-            Some(&mut replication),
-            None,
-            None,
-            Vec::new(),
-            None,
-        )
-        .expect("tick");
+        let result = engine
+            .tick(
+                &config.node_id,
+                &config.world_id,
+                1_000,
+                None,
+                Some(&mut replication),
+                None,
+                None,
+                Vec::new(),
+                None,
+            )
+            .expect("tick");
 
-    assert_eq!(engine.committed_height, 0);
-    assert_eq!(engine.replication_persisted_height, 0);
-    let pending = engine.pending.as_ref().expect("pending retained");
-    assert_eq!(pending.height, 1);
-    assert_eq!(pending.proposer_id, "node-a");
-    assert_eq!(
-        result.consensus_snapshot.last_status,
-        Some(PosConsensusStatus::Pending)
-    );
-    assert_eq!(
-        result
-            .consensus_snapshot
-            .last_inbound_timing_reject_reason
-            .as_deref(),
-        Some("drop remote committed height 1 without matching persisted replication commit")
-    );
-    assert_eq!(
-        replication
-            .latest_persisted_commit_height(world_id)
-            .expect("latest persisted height"),
-        0
-    );
+        assert_eq!(engine.committed_height, 0);
+        assert_eq!(engine.replication_persisted_height, 0);
+        let pending = engine.pending.as_ref().expect("pending retained");
+        assert_eq!(pending.height, 1);
+        assert_eq!(pending.proposer_id, "node-a");
+        assert_eq!(pending.block_hash, "remote-block-1");
+        assert_eq!(
+            result.consensus_snapshot.last_status,
+            Some(PosConsensusStatus::Pending)
+        );
+        assert_eq!(
+            result
+                .consensus_snapshot
+                .last_inbound_timing_reject_reason
+                .as_deref(),
+            Some("drop remote committed height 1 without matching persisted replication commit")
+        );
+        assert_eq!(
+            replication
+                .latest_persisted_commit_height(world_id)
+                .expect("latest persisted height"),
+            expected_persisted_height
+        );
 
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn non_proposer_mismatched_remote_replication_retains_pending_commit() {
-    let world_id = "world-non-proposer-mismatched-remote-replication";
-    let dir = temp_dir("non-proposer-mismatched-remote-replication");
-    let validators = vec![
-        PosValidator {
-            validator_id: "node-a".to_string(),
-            stake: 100,
-        },
-        PosValidator {
-            validator_id: "node-b".to_string(),
-            stake: 100,
-        },
-    ];
-    let config = NodeConfig::new("node-b", world_id, NodeRole::Sequencer)
-        .expect("config")
-        .with_pos_config(signed_pos_config_with_signer_seeds(
-            validators,
-            &[("node-a", 41), ("node-b", 42)],
-        ))
-        .expect("pos config")
-        .with_auto_attest_all_validators(true)
-        .with_replication(signed_replication_config(dir.clone(), 42));
-    let mut engine = PosNodeEngine::new(&config).expect("engine");
-    engine.pending = Some(PendingProposal {
-        height: 1,
-        slot: 0,
-        epoch: 0,
-        opened_at_ms: 100,
-        proposer_id: "node-a".to_string(),
-        block_hash: "remote-block-1".to_string(),
-        action_root: empty_action_root(),
-        committed_actions: Vec::new(),
-        attestations: std::collections::BTreeMap::new(),
-        approved_stake: 100,
-        rejected_stake: 0,
-        status: PosConsensusStatus::Pending,
-    });
-    let mut replication = ReplicationRuntime::new(
-        config.replication.as_ref().expect("replication"),
-        "node-b",
-    )
-    .expect("replication runtime");
-    let mismatched_decision = PosDecision {
-        height: 1,
-        slot: 0,
-        epoch: 0,
-        proposer_id: "node-a".to_string(),
-        status: PosConsensusStatus::Committed,
-        block_hash: "different-block-1".to_string(),
-        action_root: empty_action_root(),
-        committed_actions: Vec::new(),
-        approved_stake: 100,
-        rejected_stake: 0,
-        required_stake: 101,
-        total_stake: 200,
-    };
-    replication
-        .build_local_commit_message(
-            "node-a",
-            world_id,
-            900,
-            &mismatched_decision,
-            None,
-            None,
-        )
-        .expect("persist mismatched commit")
-        .expect("mismatched commit");
-
-    let result = engine
-        .tick(
-            &config.node_id,
-            &config.world_id,
-            1_000,
-            None,
-            Some(&mut replication),
-            None,
-            None,
-            Vec::new(),
-            None,
-        )
-        .expect("tick");
-
-    assert_eq!(engine.committed_height, 0);
-    assert_eq!(engine.replication_persisted_height, 0);
-    let pending = engine.pending.as_ref().expect("pending retained");
-    assert_eq!(pending.height, 1);
-    assert_eq!(pending.block_hash, "remote-block-1");
-    assert_eq!(
-        result
-            .consensus_snapshot
-            .last_inbound_timing_reject_reason
-            .as_deref(),
-        Some("drop remote committed height 1 without matching persisted replication commit")
-    );
-    assert_eq!(
-        replication
-            .latest_persisted_commit_height(world_id)
-            .expect("latest persisted height"),
-        1
-    );
-
-    let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
 
 #[test]
@@ -427,7 +362,7 @@ fn proposer_local_replication_advances_persisted_height_without_network_endpoint
         height: 1,
         slot,
         epoch: 0,
-            proposer_id: "node-a".to_string(),
+        proposer_id: "node-a".to_string(),
         status: PosConsensusStatus::Committed,
         block_hash: "block-1".to_string(),
         action_root: empty_action_root(),
@@ -479,11 +414,9 @@ fn proposer_tick_rolls_back_local_execution_when_replication_export_fails() {
         .expect("pos config")
         .with_replication(signed_replication_config(dir.clone(), 61));
     let mut engine = PosNodeEngine::new(&config).expect("engine");
-    let mut replication = ReplicationRuntime::new(
-        config.replication.as_ref().expect("replication"),
-        "node-a",
-    )
-    .expect("replication runtime");
+    let mut replication =
+        ReplicationRuntime::new(config.replication.as_ref().expect("replication"), "node-a")
+            .expect("replication runtime");
     let commits = Arc::new(Mutex::new(Vec::new()));
     let restores = Arc::new(Mutex::new(Vec::new()));
     let mut execution_hook = FailingCheckpointExportHook {
@@ -545,11 +478,9 @@ fn proposer_tick_fails_closed_when_initial_execution_rollback_record_is_missing(
         .expect("pos config")
         .with_replication(signed_replication_config(dir.clone(), 62));
     let mut engine = PosNodeEngine::new(&config).expect("engine");
-    let mut replication = ReplicationRuntime::new(
-        config.replication.as_ref().expect("replication"),
-        "node-a",
-    )
-    .expect("replication runtime");
+    let mut replication =
+        ReplicationRuntime::new(config.replication.as_ref().expect("replication"), "node-a")
+            .expect("replication runtime");
     let commits = Arc::new(Mutex::new(Vec::new()));
     let restores = Arc::new(Mutex::new(Vec::new()));
     let mut execution_hook = FailingCheckpointExportHook {
@@ -610,8 +541,9 @@ fn proposer_tick_keeps_consensus_and_execution_aligned_when_post_apply_commit_pu
         .with_pos_config(pos_config)
         .expect("pos config");
     let mut engine = PosNodeEngine::new(&config).expect("engine");
-    let network: Arc<dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync> =
-        Arc::new(CommitPublishFailingNetwork::new(world_id));
+    let network: Arc<
+        dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
+    > = Arc::new(CommitPublishFailingNetwork::new(world_id));
     let handle = NodeReplicationNetworkHandle::new(network);
     let mut consensus_endpoint =
         ConsensusNetworkEndpoint::new(&handle, world_id, false, &config.network_policy)
@@ -650,8 +582,14 @@ fn proposer_tick_keeps_consensus_and_execution_aligned_when_post_apply_commit_pu
     assert_eq!(engine.committed_height, 1);
     assert_eq!(engine.last_execution_height, 1);
     assert_eq!(engine.next_height, 2);
-    assert_eq!(engine.last_execution_block_hash.as_deref(), Some("exec-block-1"));
-    assert_eq!(engine.last_execution_state_root.as_deref(), Some("exec-state-1"));
+    assert_eq!(
+        engine.last_execution_block_hash.as_deref(),
+        Some("exec-block-1")
+    );
+    assert_eq!(
+        engine.last_execution_state_root.as_deref(),
+        Some("exec-state-1")
+    );
 }
 
 #[cfg(unix)]
@@ -705,9 +643,10 @@ fn latest_persisted_height_does_not_read_unrelated_historical_payloads() {
 
     // Keep the actual read-denial assertions on runners that enforce chmod.
     let permissions = fs::metadata(&historical).expect("metadata").permissions();
-    fs::set_permissions(&historical, fs::Permissions::from_mode(0o0)).expect("deny old payload read");
-    let read_denied = fs::read(&historical)
-        .is_err_and(|err| err.kind() == std::io::ErrorKind::PermissionDenied);
+    fs::set_permissions(&historical, fs::Permissions::from_mode(0o0))
+        .expect("deny old payload read");
+    let read_denied =
+        fs::read(&historical).is_err_and(|err| err.kind() == std::io::ErrorKind::PermissionDenied);
     let latest_with_unreadable_history =
         read_denied.then(|| runtime.latest_persisted_commit_height(world_id));
     fs::set_permissions(&historical, permissions).expect("restore permissions");
@@ -725,19 +664,27 @@ fn latest_persisted_height_does_not_read_unrelated_historical_payloads() {
     };
     let _ = fs::remove_dir_all(&dir);
 
-    assert!(historical_decode.is_err(), "history fixture must be invalid");
+    assert!(
+        historical_decode.is_err(),
+        "history fixture must be invalid"
+    );
     assert_eq!(
         latest_with_corrupt_history.expect("latest height must not decode unrelated payloads"),
         2
     );
-    assert!(corrupt_head.is_err(), "the selected head must still be validated");
+    assert!(
+        corrupt_head.is_err(),
+        "the selected head must still be validated"
+    );
     if let Some(latest) = latest_with_unreadable_history {
         assert_eq!(
             latest.expect("latest height must not read unrelated historical payloads"),
             2
         );
         assert!(
-            inaccessible_head.expect("head permissions were tested").is_err(),
+            inaccessible_head
+                .expect("head permissions were tested")
+                .is_err(),
             "the selected head must still be readable"
         );
     }

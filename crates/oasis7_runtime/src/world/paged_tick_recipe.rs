@@ -133,7 +133,11 @@ impl<'rows, C: FnMut() -> bool> RecipeStartSource<'rows> for Replay<'rows, '_, '
             let row = read.factory();
             RecipeStartFactory {
                 builder: &row.builder_agent_id,
-                recipe_slots: row.spec.recipe_slots,
+                recipe_slots: self
+                    .factories
+                    .base
+                    .state
+                    .effective_factory_concurrent_job_slots_for_base(id, row.spec.recipe_slots),
                 active_jobs: read.active_jobs(),
                 input_ledger: &row.input_ledger,
                 output_ledger: &row.output_ledger,
@@ -298,6 +302,17 @@ where
         maximum: usize,
         admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
     ) -> Result<Option<(OwnedTickDomainEvent, Option<RecipeWrites>)>> {
+        self.prepare_recipe_start_with_origin(envelope, stock, false, maximum, admit)
+    }
+
+    fn prepare_recipe_start_with_origin(
+        &self,
+        envelope: &ActionEnvelope,
+        stock: Option<StagedIndustryStock<'_, '_>>,
+        from_module_resolution: bool,
+        maximum: usize,
+        admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
+    ) -> Result<Option<(OwnedTickDomainEvent, Option<RecipeWrites>)>> {
         let now = self.clock.time();
         self.control.with_io(|tx, _, _, ctx| {
             tx.contribute(|tx| {
@@ -332,7 +347,14 @@ where
                             &envelope.action,
                         ) {
                         (
-                            native::event(envelope, request, now, maximum, &mut read)?,
+                            native::event(
+                                envelope,
+                                request,
+                                now,
+                                from_module_resolution,
+                                maximum,
+                                &mut read,
+                            )?,
                             None,
                         )
                     } else if matches!(
@@ -371,8 +393,17 @@ where
                 .indexed_state_root_fields(self.control)?
                 .agent_resources,
         };
-        let Some((event, writes)) =
-            self.prepare_recipe_start(selected, Some(stock), maximum, |_, _| Ok(true))?
+        let from_module_resolution = matches!(
+            front.original.action,
+            crate::Action::ScheduleRecipeWithModule { .. }
+        ) && settled.is_from_module_resolution();
+        let Some((event, writes)) = self.prepare_recipe_start_with_origin(
+            selected,
+            Some(stock),
+            from_module_resolution,
+            maximum,
+            |_, _| Ok(true),
+        )?
         else {
             return Ok(None);
         };

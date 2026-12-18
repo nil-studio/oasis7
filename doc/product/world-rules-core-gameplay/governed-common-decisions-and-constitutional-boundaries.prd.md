@@ -6,7 +6,7 @@
 - 上位产品 PRD：[prd.md](prd.md)
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
-- Last reviewed：2026-09-20
+- Last reviewed：2026-12-17
 - 专业域权威：[`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)
 
 本文定义普通共同治理可处理的有限事项，以及它与玩家基本保护、系统安全权威和宪制修订之间不可绕过的产品边界。本文直接接收 GG-2 的治理主体/控制权公平与 GG-3 的外部 OC、游戏内治理权分离语义，建立稳定的产品 REQ/AC；§6.3 保留历史 GG-1..5 至当前接收锚点与组合验收的 crosswalk。本文不定义资格参数、权重、阈值、锁定时长、身份技术、隐私机制、链上结构、runtime/P2P 状态机或当前可用性结论。
@@ -108,6 +108,12 @@ OC 作为外部链上资产保持可自由转让；持有、转入或转出本�
 
 ### 6.2 可验证的治理边界要求
 
+<a id="gcb-shared-review-baselines"></a>
+> **本节状态卡共同设计覆盖、审读基线与共同治理负向闭合链：**
+> - **共同设计覆盖与任务边界**：各 `REQ-WR-GCB-*` 对应专业设计专题 `§2.1` 与 `§11.1` 均按原 Trace ID 承接本条义务并列出目标验证（结论仅为设计覆盖，不提升实现状态，代码实现与运行证据仍按各卡状态及剩余范围记录）；各 `AC-WR-GCB-*` 适用范围均沿用本 AC 原覆盖条件。`REQ-WR-GCB-001`、`002` 关联任务 [Refs #4855](https://github.com/nil-studio/oasis7/issues/4855) 实施待安排，本状态审查不关闭该任务。`REQ-WR-GCB-003`～`006` 另于 2026-11-05 基于 `main` `2731f781536018a857e5daf2cfa7ede504e9cd69` 完成专业设计接收与方法静态补核（`B-2731`，均共同联用 [GOV-M09 原结果恢复](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-09-recovery) 与 [GOV-M10 完整预算及读面](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-10-bounds-surfaces)，组件 oracle/fixture、正式来源与玩家验收分开记录，未执行业务或真人验收）。
+> - **`B-8bbce` 静态审读与共同负向闭合链（`REQ-WR-GCB-001`、`002`、`004`、`005`、`006`，2026-10-17）**：基于 PR #4844 head `278eab5ead2a5fceb67a0e27a38303bbb3a1459d` 需求卡与 `main` `8bbce1b1252a98366ba3dfa8abb3f46c881e2375` 固定源码（所引源逐 Git blob 复算匹配完整 tree；不涵盖未提供的外部部署/WASM；仅静态审读环境，测试源码不是运行记录，未运行业务测试、模型、世界或正式端到端验收）。共同闭合链：[WorldEventBody 穷尽分派](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/event_processing.rs#L801-L900)、[DomainEvent 具型 reducer 路由](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/state.rs#L1008-L1140)、[builtin 治理程序三种票局事件消费](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7_builtin_wasm_modules/m5_gameplay_governance_council/src/lib.rs#L13-L227)、[active Gameplay Tick 五类具型 directive 反序列化](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/gameplay_loop.rs#L25-L254)、[只读投票 quote](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/governance_quote.rs#L33-L148)、[open 逐 Agent 生成 snapshot](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/governance_meta_publication.rs#L238-L401)、[Agent reputation/profile/stake snapshot 计票](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/state.rs#L903-L1006)。
+> - **`B-3c0a` 静态审读基线（`REQ-WR-GCB-003`，2026-10-17）**：固定 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`（新增 24/24 文件及全部 26/26 引用源逐一核验 Git blob 匹配该 tree，与 `bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5` 仅文档差异沿用前轮核对；只读静态审读，未运行业务或端到端验收，不以单项机制、字段或普通 Agent 投票代签完整义务）。
+
 <a id="req-wr-gcb-001"></a>
 ### REQ-WR-GCB-001：普通治理只处理白名单事项
 
@@ -115,10 +121,10 @@ Trace ID: O7-REQ-f282f0ef-655c-4e41-a1b6-fa37482d663b
 
 - 系统设计状态：已覆盖
 - 实现状态：未实现
-- 系统设计依据：2026-10-19 设计核对：[分类与来源](../../world-runtime/runtime/governance-classification-and-constitutional-execution.design.md#governance-classification)、[提交边界](../../world-runtime/runtime/governance-classification-and-constitutional-execution.design.md#governance-commit)。专题 §2.1 与 §11.1 按原 Trace ID 承接本条义务并列出目标验证；该结论仅为设计覆盖，代码实现与运行证据仍按本卡实现状态及剩余范围记录。
-- 实现与验证依据：当前普通治理入口未实现事项分类白名单合同：自由文本提案仍直接进入普通票局。既有字段检查和只读预览不是本条类别/目标/范围/授权及保护边界分类的交付。 [完整OpenGovernanceProposal arm仅核Agent、唯一key、非空文本、窗口/阈值范围、至少两个选项](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/event_processing/action_to_event_gameplay.rs#L913-L1035)；[普通治理输入是proposer、proposal key、自由title/description、options、窗口与票权。](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7_agent_api/src/world_action/action.rs#L387-L402)；[只读投票quote计算当前/投后票数与建议](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/governance_quote.rs#L33-L148)；[WorldEventBody穷尽分派Domain/Governance/CapabilityAuthorization；模块状态写bytes](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/event_processing.rs#L801-L900)；[DomainEvent穷尽dispatcher将货币、工业、治理、Alliance/contract各自路由具型reducer。](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/state.rs#L1008-L1140)；[完整治理程序消费三种票局事件](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7_builtin_wasm_modules/m5_gameplay_governance_council/src/lib.rs#L13-L227)；[active Gameplay Tick emit仅反序列化五类具型directive](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/gameplay_loop.rs#L25-L254)。闭合范围同时核对typed dispatcher、当前M5 bootstrap、builtin council及具型emit consumer；不涵盖任意未提供的外部部署/WASM。测试源码不是运行记录；本轮未取得本条完整组合验收通过证据。
-- 核对日期与基线：2026-10-17；需求卡为PR #4844 head `278eab5ead2a5fceb67a0e27a38303bbb3a1459d`；源码固定当前main `8bbce1b1252a98366ba3dfa8abb3f46c881e2375`，所引源已逐Git blob复算匹配完整tree；仅静态审读，本轮未运行业务测试、模型、世界或正式端到端验收。
-- 剩余范围：实现普通事项声明、白名单/保护边界分类与普通/财库/charter/紧急/升级/复合路由；执行前重验并原子拒绝越界且不占用资金/权限，提供缺项和下一步。 实施待安排： [Refs #4855](https://github.com/nil-studio/oasis7/issues/4855)；本状态审查不关闭该任务。
+- 系统设计依据：2026-10-19 设计核对：[分类与来源](../../world-runtime/runtime/governance-classification-and-constitutional-execution.design.md#governance-classification)、[提交边界](../../world-runtime/runtime/governance-classification-and-constitutional-execution.design.md#governance-commit)。
+- 实现与验证依据：当前普通治理入口未实现事项分类白名单合同，自由文本提案仍直接进入普通票局，既有字段检查与只读预览非类别/目标/范围/授权及保护边界分类交付：[OpenGovernanceProposal arm 仅核 Agent、唯一 key、非空文本、窗口/阈值范围及至少两选项](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/event_processing/action_to_event_gameplay.rs#L913-L1035)、[普通治理输入为 proposer/key/自由 title/description/options/窗口与票权](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7_agent_api/src/world_action/action.rs#L387-L402)；其余见[共同负向闭合链 `B-8bbce`](#gcb-shared-review-baselines)。
+- 核对日期与基线：2026-10-17（`B-8bbce`）。
+- 剩余范围：实现普通事项声明、白名单/保护边界分类与普通/财库/charter/紧急/升级/复合路由；执行前重验并原子拒绝越界且不占用资金/权限，提供缺项和下一步（跟踪 [Refs #4855](https://github.com/nil-studio/oasis7/issues/4855)）。
 
 - 要求：普通提案必须在提交时声明类别、目标、范围和授权来源；不匹配白名单或触及保护边界的事项必须原子拒绝或明确路由，不得以紧急、技术升级、复合提案或先行实现产生部分效果。
 - 专业权威：[`doc/game/prd.md`](../../game/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)
@@ -127,9 +133,8 @@ Trace ID: O7-REQ-f282f0ef-655c-4e41-a1b6-fa37482d663b
 <a id="ac-wr-gcb-001"></a>
 ### AC-WR-GCB-001：越界事项拒绝且不占用世界资源
 
-Trace refs: O7-REQ-f282f0ef-655c-4e41-a1b6-fa37482d663b；声明：[REQ-WR-GCB-001](#req-wr-gcb-001)；适用范围沿用本 AC 原覆盖条件。
+Trace refs: O7-REQ-f282f0ef-655c-4e41-a1b6-fa37482d663b；声明：[REQ-WR-GCB-001](#req-wr-gcb-001)。
 
-- 覆盖要求：REQ-WR-GCB-001
 - 给定：一个普通治理提交，分别覆盖白名单内政策/财库/既有 charter 日常事项和触及独立资产、安全 finality 或治理自身边界的事项。
 - 当：系统分类并处理提交。
 - 则：白名单事项显示范围与授权并进入普通流程；越界事项原子拒绝或路由到独立轨道，不产生资金占用、权限变更、部分执行或事实上的先行效果。
@@ -141,10 +146,10 @@ Trace ID: O7-REQ-79b6687e-3b8c-42a3-a266-df4d191fec06
 
 - 系统设计状态：已覆盖
 - 实现状态：未实现
-- 系统设计依据：2026-10-19 设计核对：[宪制合取](../../world-runtime/runtime/governance-classification-and-constitutional-execution.design.md#constitutional-conjunction)、[提交边界](../../world-runtime/runtime/governance-classification-and-constitutional-execution.design.md#governance-commit)、[恢复](../../world-runtime/runtime/governance-classification-and-constitutional-execution.design.md#governance-persistence)。专题 §2.1 与 §11.1 按原 Trace ID 承接本条义务并列出目标验证；该结论仅为设计覆盖，代码实现与运行证据仍按本卡实现状态及剩余范围记录。
-- 实现与验证依据：当前普通票局及技术manifest治理均未实现本条独立宪制合取程序。票局只记结果，技术timelock/finality不具受影响主体独立确认、宪制申诉及连续receipt语义。 [open逐Agent生成snapshot](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/governance_meta_publication.rs#L238-L401)；[native票局按期限、quorum、最高选项阈值结算。](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/gameplay_loop.rs#L376-L427)；[技术manifest提案有执行条件、timelock与finality处理。](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/governance_publication.rs#L50-L132)；[只读投票quote计算当前/投后票数与建议](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/governance_quote.rs#L33-L148)；[WorldEventBody穷尽分派Domain/Governance/CapabilityAuthorization；模块状态写bytes](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/event_processing.rs#L801-L900)；[完整治理程序消费三种票局事件](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7_builtin_wasm_modules/m5_gameplay_governance_council/src/lib.rs#L13-L227)；[active Gameplay Tick emit仅反序列化五类具型directive](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/gameplay_loop.rs#L25-L254)。闭合范围同时核对typed dispatcher、当前M5 bootstrap、builtin council及具型emit consumer；不涵盖任意未提供的外部部署/WASM。测试源码不是运行记录；本轮未取得本条完整组合验收通过证据。
-- 核对日期与基线：2026-10-17；需求卡为PR #4844 head `278eab5ead2a5fceb67a0e27a38303bbb3a1459d`；源码固定当前main `8bbce1b1252a98366ba3dfa8abb3f46c881e2375`，所引源已逐Git blob复算匹配完整tree；仅静态审读，本轮未运行业务测试、模型、世界或正式端到端验收。
-- 剩余范围：实现宪制影响说明、延迟/复核、独立确认、审计、申诉/receipt及当前授权合取闸门；缺任一待决/过期/原子拒绝并显示缺项，不产生部分规则或资产效果。 实施待安排： [Refs #4855](https://github.com/nil-studio/oasis7/issues/4855)；本状态审查不关闭该任务。
+- 系统设计依据：2026-10-19 设计核对：[宪制合取](../../world-runtime/runtime/governance-classification-and-constitutional-execution.design.md#constitutional-conjunction)、[提交边界](../../world-runtime/runtime/governance-classification-and-constitutional-execution.design.md#governance-commit)、[恢复](../../world-runtime/runtime/governance-classification-and-constitutional-execution.design.md#governance-persistence)。
+- 实现与验证依据：当前普通票局及技术 manifest 治理均未实现本条独立宪制合取程序（票局只记结果，技术 timelock/finality 不具受影响主体独立确认、宪制申诉及连续 receipt 语义）：[native 票局按期限/quorum/最高选项阈值结算](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/gameplay_loop.rs#L376-L427)、[技术 manifest 提案执行条件/timelock/finality](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/governance_publication.rs#L50-L132)；其余见[共同负向闭合链 `B-8bbce`](#gcb-shared-review-baselines)。
+- 核对日期与基线：2026-10-17（`B-8bbce`）。
+- 剩余范围：实现宪制影响说明、延迟/复核、独立确认、审计、申诉/receipt 及当前授权合取闸门；缺任一待决/过期/原子拒绝并显示缺项，不产生部分规则或资产效果（跟踪 [Refs #4855](https://github.com/nil-studio/oasis7/issues/4855)）。
 
 - 要求：改变非保护性宪制规则的事项必须同时具备影响说明、延迟/复核窗口、适用的独立确认、审计、申诉和连续 receipt；缺少任一条件时保持待决或拒绝。
 - 专业权威：[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)
@@ -153,9 +158,8 @@ Trace ID: O7-REQ-79b6687e-3b8c-42a3-a266-df4d191fec06
 <a id="ac-wr-gcb-002"></a>
 ### AC-WR-GCB-002：条件缺失不产生部分宪制效果
 
-Trace refs: O7-REQ-79b6687e-3b8c-42a3-a266-df4d191fec06；声明：[REQ-WR-GCB-002](#req-wr-gcb-002)；适用范围沿用本 AC 原覆盖条件。
+Trace refs: O7-REQ-79b6687e-3b8c-42a3-a266-df4d191fec06；声明：[REQ-WR-GCB-002](#req-wr-gcb-002)。
 
-- 覆盖要求：REQ-WR-GCB-002
 - 给定：一项会改变宪制规则但不直接改写保护底线的提案。
 - 当：审议、延迟、独立确认、审计或申诉条件中任一项尚未满足，或授权在执行前失效。
 - 则：玩家能读到缺失条件和下一步，提案保持待决、过期或原子拒绝；不会改变规则、资产、权限或已确认历史。
@@ -167,13 +171,11 @@ Trace ID: O7-REQ-4f6597ff-8e34-4d12-bb60-060df0e09595
 
 - 系统设计状态：已覆盖
 - 实现状态：部分实现
-- 系统设计依据：[精确批准、当前重验与唯一执行槽](../../world-runtime/runtime/governance-classification-and-constitutional-execution.design.md#governance-commit)、[政策/财库/既有 charter 的实际消费者](../../world-runtime/runtime/governance-classification-and-constitutional-execution.design.md#governance-execution-consumers)及[完整状态与恢复](../../world-runtime/runtime/governance-classification-and-constitutional-execution.design.md#governance-persistence)共同承接本案授权、完整 typed 效果、原领域条件、ExecutionSlotV1 和同根 receipt；原 distribution 去重或任一 Passed 不代签事项一次执行。普通丢响应与真实 G1 持久化未知分别恢复；设计覆盖不提升实现状态。
-- 实现与验证依据：政策执行切片确实在执行时重新检查操作者现存且具有任一Passed提案、当前税率/合同配额边界及被列Agent存在，然后生成GameplayPolicyUpdated；另核专用OC财库切片重验批准状态、distribution_id唯一性及当前桶余额，作为边界旁证，不扩大普通事项覆盖。 [政策执行当前参数/对象重验](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/event_processing/action_to_event_policy_contract.rs#L15-L128)；[任一Passed提案授权边界](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/event_processing.rs#L89-L96)；[政策状态实际写入准备](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/state/core_policy_transition.rs#L119-L145)；[财库批准、当前余额与distribution去重](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/event_processing/action_to_event_core_main_token.rs#L111-L276)。读面边界：政策state实际更新且普通提案Passed只为票局结果；投票quote不能证明政策已生效。未核到原事项→执行拒绝/成功receipt的完整玩家读面。 本轮只读静态源码，未运行业务测试或端到端验收；不将单项机制、字段或普通Agent投票代签完整义务。
-- 核对日期与基线：2026-10-17；固定源码/产品审读基线 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；新增下载24/24文件Git blob匹配该tree；全部26个引用源另逐一核验26/26匹配；与 `bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5` 的仅文档差异沿用前轮核对。本轮无业务执行证据。
-- 剩余范围：政策授权只匹配操作者任一Passed提案，不绑定本次proposal_id或批准payload，也没有按该事项消耗；财库distribution_id去重不等于proposal一次消费。具体批准事项的当前scope、撤销/到期、宪制重分类、跨重试单次世界效果及失效读面仍未闭合。 本轮已准确接收这些原义务的专业设计；原正式 adapter、全部可达 writer 的同根执行与当前读面仍须实现和同候选验证，未检视路径不判未实现。
-
-- 设计验证方法：[GOV-M01 精确批准](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-01-approved-execution)、[GOV-M02 当前重验](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-02-current-revalidation)、[GOV-M09 原结果恢复](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-09-recovery)与[GOV-M10 完整预算及读面](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-10-bounds-surfaces)补充既有 GOV-VERIFY-003/004；组件 oracle、正式可达性、持久化与跨入口结论分别记录。
-- 设计补核日期与基线：2026-11-05；已合入 main `2731f781536018a857e5daf2cfa7ede504e9cd69` 及本次专业接收。原历史源码/实现核对字段保留，本次仅静态设计与方法核验，未执行业务或真人验收。
+- 系统设计依据：[精确批准、当前重验与唯一执行槽](../../world-runtime/runtime/governance-classification-and-constitutional-execution.design.md#governance-commit)、[政策/财库/既有 charter 的实际消费者](../../world-runtime/runtime/governance-classification-and-constitutional-execution.design.md#governance-execution-consumers)及[完整状态与恢复](../../world-runtime/runtime/governance-classification-and-constitutional-execution.design.md#governance-persistence)共同承接本案授权、完整 typed 效果、原领域条件、ExecutionSlotV1 和同根 receipt；原 distribution 去重或任一 Passed 不代签事项一次执行，普通丢响应与真实 G1 持久化未知分别恢复。
+- 设计验证方法：[GOV-M01 精确批准](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-01-approved-execution)、[GOV-M02 当前重验](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-02-current-revalidation)联合本节 `GOV-M09`/`GOV-M10` 补充既有 GOV-VERIFY-003/004。
+- 实现与验证依据：政策执行切片在执行时重核操作者现存且具任一 Passed 提案、当前税率/合同配额边界及被列 Agent 存在后生成 `GameplayPolicyUpdated`；专用 OC 财库切片重验批准状态、`distribution_id` 唯一性及当前桶余额（边界旁证）：[政策执行当前参数/对象重验](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/event_processing/action_to_event_policy_contract.rs#L15-L128)、[任一 Passed 提案授权边界](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/event_processing.rs#L89-L96)、[政策状态实际写入准备](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/state/core_policy_transition.rs#L119-L145)、[财库批准/余额与 distribution 去重](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/event_processing/action_to_event_core_main_token.rs#L111-L276)。未核到原事项→执行拒绝/成功 receipt 的完整玩家读面。
+- 核对日期与基线：2026-11-05 设计补核 `B-2731` / 2026-10-17 实现 `B-3c0a`。
+- 剩余范围：政策授权尚未绑定本次 `proposal_id`/批准 payload 或按事项消耗，财库 `distribution_id` 去重不等于 proposal 一次消费；具体批准事项的当前 scope、撤销/到期、宪制重分类、全部可达 writer 同根单次执行与当前读面仍须实现和同候选验证（未检视路径不判未实现）。
 
 - 要求：普通事项通过只取得有限执行资格；执行时必须重新校验当前授权、范围、前置条件和反滥用边界，同一事项最多产生一个 receipt 支持的世界效果。
 - 专业权威：[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)
@@ -182,9 +184,8 @@ Trace ID: O7-REQ-4f6597ff-8e34-4d12-bb60-060df0e09595
 <a id="ac-wr-gcb-003"></a>
 ### AC-WR-GCB-003：授权漂移与重试不能扩大或重复执行
 
-Trace refs: O7-REQ-4f6597ff-8e34-4d12-bb60-060df0e09595；声明：[REQ-WR-GCB-003](#req-wr-gcb-003)；适用范围沿用本 AC 原覆盖条件。
+Trace refs: O7-REQ-4f6597ff-8e34-4d12-bb60-060df0e09595；声明：[REQ-WR-GCB-003](#req-wr-gcb-003)。
 
-- 覆盖要求：REQ-WR-GCB-003
 - 给定：一项已通过但尚未执行的普通事项，随后发生授权撤销/收缩、范围变化、并发提交或重连重试。
 - 当：执行闸门处理原请求及其重复请求。
 - 则：只有当前条件仍有效且范围匹配的请求可产生一次 receipt；其他请求原子拒绝、过期或保持待决，不能部分拨付、继承旧条件、取得第二次资金/权限/优先级。
@@ -196,13 +197,11 @@ Trace ID: O7-REQ-b584b2ab-bc38-43a1-a8fd-1b89dc3d20cd
 
 - 系统设计状态：已覆盖
 - 实现状态：未实现
-- 系统设计依据：[账户、批准绑定与完整控制来源](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-subject-source)、[线性额度、可撤代表与两侧上限](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-lock-delegation-cap)、[独立审查、纠错及申诉](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-subject-review)、[当前读权与最小披露](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-read-model)、[同根事务与恢复](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-transaction-recovery)及[完整容量与费用](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-bounds)按原 Trace 分别接收本条。正式 issuer/grant 与原制度批准、固定来源、当前限制及旧票占用分别校验；纠错保留原 receipt 和已确认世界结果，未决程序有界结束。设计覆盖不提升实现状态。
-- 实现与验证依据：当前计票主体明确为Agent；snapshot与单Agent改票是相邻机制。未实现经验证账户聚合bindings、按实际控制人限权的治理主体及duplicate challenge纠错合同。 [snapshot取Agent reputation与profile/stake/status；missing profile给默认cap](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/state.rs#L903-L1006)；[open逐Agent生成snapshot](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/governance_meta_publication.rs#L238-L401)；[Alliance charter是String；governance profile与snapshot以Agent为键；proposal状态Open/Passed/Rejected。](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/gameplay_state.rs#L23-L175)；[WorldEventBody穷尽分派Domain/Governance/CapabilityAuthorization；模块状态写bytes](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/event_processing.rs#L801-L900)；[DomainEvent穷尽dispatcher将货币、工业、治理、Alliance/contract各自路由具型reducer。](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/state.rs#L1008-L1140)；[完整治理程序消费三种票局事件](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7_builtin_wasm_modules/m5_gameplay_governance_council/src/lib.rs#L13-L227)；[active Gameplay Tick emit仅反序列化五类具型directive](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/gameplay_loop.rs#L25-L254)。闭合范围同时核对typed dispatcher、当前M5 bootstrap、builtin council及具型emit consumer；不涵盖任意未提供的外部部署/WASM。测试源码不是运行记录；本轮未取得本条完整组合验收通过证据。
-- 核对日期与基线：2026-10-17；需求卡为PR #4844 head `278eab5ead2a5fceb67a0e27a38303bbb3a1459d`；源码固定当前main `8bbce1b1252a98366ba3dfa8abb3f46c881e2375`，所引源已逐Git blob复算匹配完整tree；仅静态审读，本轮未运行业务测试、模型、世界或正式端到端验收。
-- 剩余范围：实现账户/approved bindings主体聚合、事项锁定OC、可撤销scope委托、实际控制人上限、隐私最小化审计和challenge→review→merge/revocation→计票correction→appeal；保留历史且不双计。本轮已给出完整 producer、消费者、有限程序与恢复设计；真实身份/控制来源、制度模块及 adapter、当前读面和跨事项原子纠错仍须实施与同候选验证。
-
-- 设计验证方法：[GOV-M03 主体来源](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-03-subject-aggregation)、[GOV-M04 线性份额及代表占位](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-04-lock-delegation-cap)、[GOV-M05 两阶段纠错](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-05-subject-review)、[GOV-M09 原结果恢复](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-09-recovery)与[GOV-M10 完整预算及读面](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-10-bounds-surfaces)保留独立来源、67/33/93 与当前 cap 算例、全部当事方和申诉/关闭保留；组件计算不代正式来源或玩家验收。
-- 设计补核日期与基线：2026-11-05；已合入 main `2731f781536018a857e5daf2cfa7ede504e9cd69` 及本次专业接收。原历史源码/实现核对字段保留，本次仅静态设计与方法核验，未执行业务或真人验收。
+- 系统设计依据：[账户、批准绑定与完整控制来源](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-subject-source)、[线性额度、可撤代表与两侧上限](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-lock-delegation-cap)、[独立审查、纠错及申诉](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-subject-review)、[当前读权与最小披露](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-read-model)、[同根事务与恢复](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-transaction-recovery)及[完整容量与费用](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-bounds)按原 Trace 接收本条；正式 issuer/grant 与原制度批准、固定来源、当前限制及旧票占用分别校验，纠错保留原 receipt 和已确认世界结果，未决程序有界结束。
+- 设计验证方法：[GOV-M03 主体来源](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-03-subject-aggregation)、[GOV-M04 线性份额及代表占位](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-04-lock-delegation-cap)、[GOV-M05 两阶段纠错](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-05-subject-review)联合本节 `GOV-M09`/`GOV-M10` 保留独立来源、67/33/93 与当前 cap 算例、全部当事方和申诉/关闭保留。
+- 实现与验证依据：当前计票主体为 Agent，未实现经验证账户聚合 bindings、按实际控制人限权的治理主体及 duplicate challenge 纠错合同：[Alliance charter 为 String 且 governance profile/snapshot 以 Agent 为键](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/gameplay_state.rs#L23-L175)；其余见[共同负向闭合链 `B-8bbce`](#gcb-shared-review-baselines)。
+- 核对日期与基线：2026-11-05 设计补核 `B-2731` / 2026-10-17 实现 `B-8bbce`。
+- 剩余范围：实现账户/approved bindings 主体聚合、事项锁定 OC、可撤销 scope 委托、实际控制人上限、隐私最小化审计与 challenge→review→merge/revocation→计票 correction→appeal（保留历史不双计），并完成真实身份/控制来源、制度模块/adapter、当前读面与跨事项原子纠错的同候选验证。
 
 - 要求：经验证游戏账户聚合其已批准的玩家身份、managed signer 与 external wallet bindings 作为一个治理主体；线性锁定 OC、明确范围内可撤销委托与按实际控制人聚合后的影响上限共同防止账户/组织拆分、重复绑定或循环转移放大普通治理影响。普通假名得到保留，公开审计只暴露必要的委托关系、最终计票/结果与纠错因果；重复主体 challenge 必须有 review、merge 或 revocation、计票 correction 与 appeal，并保留原历史 receipt。
 - 专业权威：[`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)
@@ -211,9 +210,8 @@ Trace ID: O7-REQ-b584b2ab-bc38-43a1-a8fd-1b89dc3d20cd
 <a id="ac-wr-gcb-004"></a>
 ### AC-WR-GCB-004：重复主体不得扩大影响且纠错保留历史
 
-Trace refs: O7-REQ-b584b2ab-bc38-43a1-a8fd-1b89dc3d20cd；声明：[REQ-WR-GCB-004](#req-wr-gcb-004)；适用范围沿用本 AC 原覆盖条件。
+Trace refs: O7-REQ-b584b2ab-bc38-43a1-a8fd-1b89dc3d20cd；声明：[REQ-WR-GCB-004](#req-wr-gcb-004)。
 
-- 覆盖要求：REQ-WR-GCB-004
 - 给定：一个账户同时声明多个已批准绑定，或多个账户/组织通过拆分、委托、循环转移形成同一实际控制关系，并出现重复主体 challenge。
 - 当：系统评估普通治理资格、影响上限、公开审计与 challenge 处置。
 - 则：绑定聚合为一个治理主体；锁定 OC、范围内可撤销委托与控制人上限不因拆分或循环转移增加影响；公开结果可审计但不泄露非必要个人数据；challenge 有 review 及适用的 merge/revocation、计票 correction 与 appeal，纠错保留原授权、投票、receipt、理由和最终有效结果，不产生双计或第二次治理效果。
@@ -225,13 +223,11 @@ Trace ID: O7-REQ-4b64b7c5-9819-4932-a1ad-3cdb09fa82e5
 
 - 系统设计状态：已覆盖
 - 实现状态：部分实现
-- 系统设计依据：[同事项来源切点、原钱包分配、快照与退出](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-snapshot-transfer-exit)、[OC、事项与外部服务结果的独立状态](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-quota-isolation)及[原请求和全写集恢复](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-transaction-recovery)按原 Trace 接收转让前后不双计、有效窗口内不改旧票、退出不重开来源、额度不授治理权。锁定是本事项权利分配，不冻结外部 OC；真实链来源、事项权限与服务订单仍各有原 authority。设计覆盖不提升实现状态。
-- 实现与验证依据：已实现的直接子范围仅限当前chain transfer入口OC→本World既有票局的隔离：生产main-token符号为OC，HTTP只接main_token并构造鉴权TransferMainToken到MainTokenTransferred；货币写点只改余额与nonce，治理依提案冻结的Agent snapshot计票，单Agent改票替换旧票；默认builtin治理程序也只消费票局事件。 [真实chain transfer HTTP入口只支持main_token asset](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/transfer_submit_api.rs#L838-L884)；[外部转账请求明确构造TransferMainToken并附MainTokenAction auth envelope。](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/transfer_submit_api_support.rs#L152-L180)；[TransferMainToken处理构造MainTokenTransferred并以monetary prepare预验。](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/event_processing/action_to_event_core_main_token.rs#L16-L96)；[原生MainTokenTransferred重验账号/余额/nonce](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/main_token_monetary_publication.rs#L310-L387)；[snapshot取Agent reputation与profile/stake/status；missing profile给默认cap](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/state.rs#L903-L1006)；[production main-token配置明确symbol=OC。](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/main_token.rs#L3-L29)；[完整治理程序消费三种票局事件](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7_builtin_wasm_modules/m5_gameplay_governance_council/src/lib.rs#L13-L227)；[active Gameplay Tick emit仅反序列化五类具型directive](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/gameplay_loop.rs#L25-L254)。闭合范围同时核对typed dispatcher、当前M5 bootstrap、builtin council及具型emit consumer；不涵盖任意未提供的外部部署/WASM。测试源码不是运行记录；本轮未取得本条完整组合验收通过证据。
-- 核对日期与基线：2026-10-17；需求卡为PR #4844 head `278eab5ead2a5fceb67a0e27a38303bbb3a1459d`；源码固定当前main `8bbce1b1252a98366ba3dfa8abb3f46c881e2375`，所引源已逐Git blob复算匹配完整tree；仅静态审读，本轮未运行业务测试、模型、世界或正式端到端验收。
-- 剩余范围：外部OC锁定/退出/解绑→具体治理主体及事项snapshot绑定、跨账户/实际控制人并发转移隔离仍未实现于上述入口；外部模型服务结果与治理权的隔离、历史服务记录的只读边界及各正式读面仍须按候选核验，不把局部隔离扩成整条已验证。本轮已给出同切点分配与退出 tombstone、完整 snapshot 和三侧独立恢复设计；原 proof adapter、全部正式入口及其并发/恢复证据仍须实现或逐候选核验。
-
-- 设计验证方法：[GOV-M06 同切点、转让与退出](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-06-snapshot-transfer-exit)、[GOV-M07 三侧隔离](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-07-quota-isolation)、[GOV-M09 原件恢复](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-09-recovery)与[GOV-M10 当前读面](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-10-bounds-surfaces)分别记录外部转账、原事项权利与服务结果；正常新事项与旧事项重复来源使用独立前态，真实外部服务仅在获准环境验证，旧订单仅作历史原件核对，不发起旧桥新交易。
-- 设计补核日期与基线：2026-11-05；已合入 main `2731f781536018a857e5daf2cfa7ede504e9cd69` 及本次专业接收。原历史源码/实现核对字段保留，本次仅静态设计与方法核验，未执行业务或真人验收。
+- 系统设计依据：[同事项来源切点、原钱包分配、快照与退出](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-snapshot-transfer-exit)、[OC、事项与外部服务结果的独立状态](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-quota-isolation)及[原请求和全写集恢复](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-transaction-recovery)按原 Trace 接收转让前后不双计、有效窗口内不改旧票、退出不重开来源、额度不授治理权；锁定是本事项权利分配而不冻结外部 OC。
+- 设计验证方法：[GOV-M06 同切点、转让与退出](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-06-snapshot-transfer-exit)、[GOV-M07 三侧隔离](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-07-quota-isolation)联合本节 `GOV-M09`/`GOV-M10` 分别记录外部转账、原事项权利与服务结果（旧订单仅作历史原件核对，不发起旧桥新交易）。
+- 实现与验证依据：已实现的直接子范围仅限当前 chain transfer 入口 OC→本 World 既有票局隔离（货币写点只改余额与 nonce，治理依提案冻结的 Agent snapshot 计票）：[chain transfer HTTP 入口仅支持 main_token](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/transfer_submit_api.rs#L838-L884)、[构造鉴权 TransferMainToken](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/transfer_submit_api_support.rs#L152-L180)、[monetary prepare 预验 MainTokenTransferred](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/event_processing/action_to_event_core_main_token.rs#L16-L96)、[原生重验账号/余额/nonce](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/main_token_monetary_publication.rs#L310-L387)、[production main-token symbol=OC](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/main_token.rs#L3-L29)；其余见[共同负向闭合链 `B-8bbce`](#gcb-shared-review-baselines)。
+- 核对日期与基线：2026-11-05 设计补核 `B-2731` / 2026-10-17 实现 `B-8bbce`。
+- 剩余范围：外部 OC 锁定/退出/解绑→具体治理主体及事项 snapshot 绑定、跨账户/实际控制人并发转移隔离、外部模型服务结果与治理权隔离、历史服务记录只读边界及原 proof adapter/正式入口并发恢复证据仍须实现或逐候选核验。
 
 - 要求：外部 OC 可转让，但持有、转入或转出不自动取得或保留游戏内普通治理权、高影响资格、区域权利、世界资产或行动结果；游戏内治理权只来自事项范围内可审计的锁定、snapshot 与退出/解除绑定。有效窗口后的转让或解除绑定不得追溯改票、双投或同时行使同一权利；不提供 OC 与外部模型额度兑换；独立服务凭据、额度与消费不得影响治理资格，旧服务订单仅保留合法历史与原责任。
 - 专业权威：[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)
@@ -240,9 +236,8 @@ Trace ID: O7-REQ-4b64b7c5-9819-4932-a1ad-3cdb09fa82e5
 <a id="ac-wr-gcb-005"></a>
 ### AC-WR-GCB-005：OC 转让、治理快照与外部服务保持隔离
 
-Trace refs: O7-REQ-4b64b7c5-9819-4932-a1ad-3cdb09fa82e5；声明：[REQ-WR-GCB-005](#req-wr-gcb-005)；适用范围沿用本 AC 原覆盖条件。
+Trace refs: O7-REQ-4b64b7c5-9819-4932-a1ad-3cdb09fa82e5；声明：[REQ-WR-GCB-005](#req-wr-gcb-005)。
 
-- 覆盖要求：REQ-WR-GCB-005
 - 给定：一次 OC 外部转让、一个已进入有效窗口的事项，以及一条独立外部模型服务结果或存量历史服务记录。
 - 当：发生转让、反向转移、退出/解除绑定、重复投票或独立模型服务消费及非法兑换尝试。
 - 则：玩家能区分外部 OC receipt、事项范围内锁定/snapshot/退出状态和服务额度状态；转让或解除绑定不追溯改票、不产生双投或双重控制，不自动给予世界权利；独立服务不能与 OC 兑换、影响治理资格/权重或产生游戏内治理效果；存量历史结果不被重写。缺少专业 authority 时，结果保持待决、拒绝或 `incomplete/unknown/blocked`，不得以默认值补齐。
@@ -254,13 +249,11 @@ Trace ID: O7-REQ-c3d848a8-0668-408a-99ca-ef08a7c64be8
 
 - 系统设计状态：已覆盖
 - 实现状态：部分实现
-- 系统设计依据：[正式任命、精确 grant 与本次签署](../../world-runtime/runtime/protective-governance-authority-and-recovery.design.md#protective-authority)、[有界动作及当前限制消费者](../../world-runtime/runtime/protective-governance-authority-and-recovery.design.md#protective-action-catalog)、[原证据、目标、金额及期限](../../world-runtime/runtime/protective-governance-authority-and-recovery.design.md#protective-evidence-bounds)、[独立复核、申诉与到期](../../world-runtime/runtime/protective-governance-authority-and-recovery.design.md#protective-review-expiry)、[同根提交与恢复](../../world-runtime/runtime/protective-governance-authority-and-recovery.design.md#protective-commit-recovery)及[全部消费者、费用与容量](../../world-runtime/runtime/protective-governance-authority-and-recovery.design.md#protective-consumers-budgets)按原 Trace 接收本条。原技术信任证明不代业务批准，初始处置与救济各有稳定槽，多案解除只撤本件影响；未接通的正式入口仍须如实报告。设计覆盖不提升实现状态。
-- 实现与验证依据：已实现内部World处罚/申诉/恢复的直接子范围：target+evidence去重、slash上限、冻结、申诉期限、接受后恢复和连续证据链；技术紧急brake有期限与释放。节点intent明确pending/enforced=false，reader只回读已有记录，故不声称正式治理授权producer已接通。 [内部API校验目标/非空证据理由、申诉窗口和guardian IDs](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/governance_identity_penalty.rs#L10-L144)；[target+evidence incident去重、slash不超过锁仓、冻结；申诉期限/状态检查；接受申诉返还slash并恢复原身份](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/event_processing/prepared_governance_events.rs#L551-L820)；[guardian检查已登记node公钥、去重、计数阈值。](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/governance_internal.rs#L390-L418)；[紧急brake具期限上限和释放；veto要求提案已批准且已排程。](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/governance.rs#L344-L441)；[节点证据明确产pending_governance_submission且enforced=false的intent。](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7_node/src/node_engine_slashing.rs#L3-L38)；[状态读面加载World](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/status_server_support.rs#L690-L744)；[完整治理程序消费三种票局事件](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7_builtin_wasm_modules/m5_gameplay_governance_council/src/lib.rs#L13-L227)；[active Gameplay Tick emit仅反序列化五类具型directive](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/gameplay_loop.rs#L25-L254)。闭合范围同时核对typed dispatcher、当前M5 bootstrap、builtin council及具型emit consumer；不涵盖任意未提供的外部部署/WASM。测试源码不是运行记录；本轮未取得本条完整组合验收通过证据。 [PR #3628](https://github.com/nil-studio/oasis7/pull/3628)为原状态卡所记原子publication交付定位，本轮未重新独立核其合并/运行事实，不用作最新正式入口证明。
-- 核对日期与基线：2026-10-17；需求卡为PR #4844 head `278eab5ead2a5fceb67a0e27a38303bbb3a1459d`；源码固定当前main `8bbce1b1252a98366ba3dfa8abb3f46c881e2375`，所引源已逐Git blob复算匹配完整tree；仅静态审读，本轮未运行业务测试、模型、世界或正式端到端验收。
-- 剩余范围：正式提交者和绑定World事件的authority、initiator/guardian本次签名、证据充分性/target/金额/期限、申诉/裁决角色仍需核清或实现；逐类补齐否决/降权等高影响动作、自动到期恢复、紧急防绕过及正式跨入口验证。不得把内部API缺少角色校验写成远程可绕过。本轮已给出正式 policy/role producer、各类执行及当前限制、独立救济和全写集设计；实际模块/adapter、全部 writer、正式来源及各入口同候选验证仍待实施。
-
-- 设计验证方法：[GOV-M08 正常保护与独立救济](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-08-protective-authority)、[GOV-M09 原件与 G1 恢复](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-09-recovery)及[GOV-M10 完整预算与正式读面](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-10-bounds-surfaces)逐类核原 authority、精确效果、期限、83→93 的多案救济以及 Runtime 资源和独立 capability budget；内部 helper、组件 fixture、正式 producer 与真人理解分别报告。
-- 设计补核日期与基线：2026-11-05；已合入 main `2731f781536018a857e5daf2cfa7ede504e9cd69` 及本次专业接收。原历史源码/实现核对字段保留，本次仅静态设计与方法核验，未执行业务或真人验收。
+- 系统设计依据：[正式任命、精确 grant 与本次签署](../../world-runtime/runtime/protective-governance-authority-and-recovery.design.md#protective-authority)、[有界动作及当前限制消费者](../../world-runtime/runtime/protective-governance-authority-and-recovery.design.md#protective-action-catalog)、[原证据、目标、金额及期限](../../world-runtime/runtime/protective-governance-authority-and-recovery.design.md#protective-evidence-bounds)、[独立复核、申诉与到期](../../world-runtime/runtime/protective-governance-authority-and-recovery.design.md#protective-review-expiry)、[同根提交与恢复](../../world-runtime/runtime/protective-governance-authority-and-recovery.design.md#protective-commit-recovery)及[全部消费者、费用与容量](../../world-runtime/runtime/protective-governance-authority-and-recovery.design.md#protective-consumers-budgets)按原 Trace 接收本条；原技术信任证明不代业务批准，初始处置与救济各有稳定槽，多案解除只撤本件影响。
+- 设计验证方法：[GOV-M08 正常保护与独立救济](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-08-protective-authority)联合本节 `GOV-M09`/`GOV-M10` 逐类核原 authority、精确效果、期限、83→93 多案救济及 Runtime 资源/capability budget。
+- 实现与验证依据：已实现内部 World 处罚/申诉/恢复直接子范围（节点 intent 明确 `pending`/`enforced=false`，reader 只回读已有记录，不声称正式治理授权 producer 已接通；[PR #3628](https://github.com/nil-studio/oasis7/pull/3628) 仅作原原子 publication 定位）：[内部 API 核目标/证据理由/申诉窗口与 guardian IDs](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/governance_identity_penalty.rs#L10-L144)、[incident 去重/slash 上限/冻结与申诉返还恢复](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/event_processing/prepared_governance_events.rs#L551-L820)、[guardian 登记公钥去重计数阈值](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/governance_internal.rs#L390-L418)、[紧急 brake 期限上限/释放与 veto 排程前提](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/governance.rs#L344-L441)、[节点 slashing pending intent](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7_node/src/node_engine_slashing.rs#L3-L38)、[状态读面加载 World](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/status_server_support.rs#L690-L744)；其余见[共同负向闭合链 `B-8bbce`](#gcb-shared-review-baselines)。
+- 核对日期与基线：2026-11-05 设计补核 `B-2731` / 2026-10-17 实现 `B-8bbce`。
+- 剩余范围：正式提交者与绑定 World 事件 authority、initiator/guardian 本次签名、证据充分性/target/金额/期限、申诉/裁决角色、否决/降权等高影响动作、自动到期恢复、紧急防绕过及跨入口同候选验证仍待实施（不得把内部 API 缺少角色校验写成远程可绕过）。
 
 - 要求：冻结、否决、降权、惩罚或其他高影响保护动作只能在专业合同声明的授权、理由、证据、作用范围和有效期限内发生，且必须保留可审计 receipt、恢复/复核/申诉路径与明确的失败结果。紧急动作不得扩大普通治理白名单、改写已确认历史或取消申诉；同一证据或请求至多产生一个世界效果。
 - 专业权威：[`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)
@@ -269,14 +262,13 @@ Trace ID: O7-REQ-c3d848a8-0668-408a-99ca-ef08a7c64be8
 <a id="ac-wr-gcb-006"></a>
 ### AC-WR-GCB-006：紧急高影响动作不绕过治理且保留唯一复核路径
 
-Trace refs: O7-REQ-c3d848a8-0668-408a-99ca-ef08a7c64be8；声明：[REQ-WR-GCB-006](#req-wr-gcb-006)；适用范围沿用本 AC 原覆盖条件。
+Trace refs: O7-REQ-c3d848a8-0668-408a-99ca-ef08a7c64be8；声明：[REQ-WR-GCB-006](#req-wr-gcb-006)。
 
-- 覆盖要求：REQ-WR-GCB-006
 - 给定：一项有范围和期限的高影响保护动作，以及一项证据不足、越权、重复请求或需要复核/申诉的对照样例。
 - 当：专业 authority 评估授权、理由、证据、作用范围、期限和既有历史。
 - 则：授权完整的动作只在声明边界内生成一个可审计结果，并暴露恢复、复核或申诉路径；缺项原子拒绝、保持待决或收窄范围，不产生部分惩罚、隐性资格变化或第二次世界效果；紧急路径不能改写历史、扩大白名单或取消申诉。
 
-## 6.3 迁移闭合与边界
+### 6.3 迁移闭合与边界
 
 - 历史 GG-1..5 的产品承诺按下表由稳定 REQ/AC 与组合验收接收。
 
@@ -304,15 +296,17 @@ Trace refs: O7-REQ-c3d848a8-0668-408a-99ca-ef08a7c64be8；声明：[REQ-WR-GCB-0
 
 ## 8. 验收追踪
 
-| 产品承诺 | 专业 owner | 权威文档 | 验证证据 | 测试层级 |
+> **表注（共同 owner 与权威文档简称）：** 下表各行均共同由 `producer_system_designer`、`runtime_engineer` 与 `qa_engineer` 参与（表中仅列附加联合 owner）；`治理四域基线` 指 [`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md) 与 [`doc/testing/prd.md`](../../testing/prd.md)，缺省单域时标 `四域（不含 game）` 或 `四域（不含 p2p）`。
+
+| 产品承诺 | 附加联合专业 owner | 权威文档 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
-| GCB-1 / GCB-2 | producer_system_designer / gameplay_designer / runtime_engineer / blockchain_ops_engineer / qa_engineer | `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/p2p/prd.md`; `doc/testing/prd.md` | 普通事项白名单、排除事项原子拒绝/路由、保护边界与多种绕过负例的组合证据 | test_tier_full |
-| GCB-3 / GCB-4 | producer_system_designer / runtime_engineer / blockchain_ops_engineer / qa_engineer | `doc/world-runtime/prd.md`; `doc/p2p/prd.md`; `doc/testing/prd.md` | 宪制条件全满足/缺失样例、紧急 containment 与宪制修订分离、无部分效果的确定性证据 | test_tier_full |
-| GCB-5 | producer_system_designer / gameplay_designer / runtime_engineer / viewer_engineer / qa_engineer | `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/testing/prd.md` | 事项分类、受理/拒绝/路由/待决/结果的 receipt 因果及正式玩家 surface 可读性证据 | test_tier_full |
-| GCB-6 | producer_system_designer / gameplay_designer / runtime_engineer / blockchain_ops_engineer / viewer_engineer / qa_engineer | `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/p2p/prd.md`; `doc/testing/prd.md` | `test_tier_required` 覆盖执行前再校验、授权/范围失效、玩家状态区分与恢复下一步；`test_tier_full` 覆盖并发执行、Agent/重连重试、去重、replay 与恢复后的唯一 receipt/无第二次世界效果 | test_tier_full |
-| GCB-7 | producer_system_designer / gameplay_designer / runtime_engineer / blockchain_ops_engineer / qa_engineer | `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/p2p/prd.md`; `doc/testing/prd.md` | 治理主体绑定聚合、实际控制人影响上限、最小数据公开审计、重复主体纠错/申诉与历史 receipt 证据 | test_tier_full |
-| GCB-8 | producer_system_designer / gameplay_designer / runtime_engineer / blockchain_ops_engineer / qa_engineer | `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/p2p/prd.md`; `doc/testing/prd.md` | OC 转让与治理快照/解除绑定的非追溯/非双投负例，以及非治理外部服务 隔离证据 | test_tier_full |
-| GCB-9 | producer_system_designer / gameplay_designer / runtime_engineer / blockchain_ops_engineer / qa_engineer | `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/p2p/prd.md`; `doc/testing/prd.md` | 高影响保护动作的授权/理由/证据/范围/期限、原子拒绝、唯一 receipt、恢复/复核/申诉与紧急防绕过负例；具体阈值、状态机和测试由专业 authority 拥有 | test_tier_full |
+| GCB-1 / GCB-2 | gameplay_designer / blockchain_ops_engineer | `治理四域基线` | 普通事项白名单、排除事项原子拒绝/路由、保护边界与多种绕过负例的组合证据 | test_tier_full |
+| GCB-3 / GCB-4 | blockchain_ops_engineer | `四域（不含 game）` | 宪制条件全满足/缺失样例、紧急 containment 与宪制修订分离、无部分效果的确定性证据 | test_tier_full |
+| GCB-5 | gameplay_designer / viewer_engineer | `四域（不含 p2p）` | 事项分类、受理/拒绝/路由/待决/结果的 receipt 因果及正式玩家 surface 可读性证据 | test_tier_full |
+| GCB-6 | gameplay_designer / blockchain_ops_engineer / viewer_engineer | `治理四域基线` | `test_tier_required` 覆盖执行前再校验、授权/范围失效、玩家状态区分与恢复下一步；`test_tier_full` 覆盖并发执行、Agent/重连重试、去重、replay 与恢复后的唯一 receipt/无第二次世界效果 | test_tier_full |
+| GCB-7 | gameplay_designer / blockchain_ops_engineer | `治理四域基线` | 治理主体绑定聚合、实际控制人影响上限、最小数据公开审计、重复主体纠错/申诉与历史 receipt 证据 | test_tier_full |
+| GCB-8 | gameplay_designer / blockchain_ops_engineer | `治理四域基线` | OC 转让与治理快照/解除绑定的非追溯/非双投负例，以及非治理外部服务隔离证据 | test_tier_full |
+| GCB-9 | gameplay_designer / blockchain_ops_engineer | `治理四域基线` | 高影响保护动作的授权/理由/证据/范围/期限、原子拒绝、唯一 receipt、恢复/复核/申诉与紧急防绕过负例；具体阈值、状态机和测试由专业 authority 拥有 | test_tier_full |
 
 ## 9. Non-Goals
 
@@ -323,14 +317,16 @@ Trace refs: O7-REQ-c3d848a8-0668-408a-99ca-ef08a7c64be8；声明：[REQ-WR-GCB-0
 
 ## 全量语义追踪
 
+> **表注：** 下表各行除主责切点 [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary) 外，均共同联合 [`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md) 与 [`doc/testing/prd.md`](../../testing/prd.md) 取证；`验证证据` 列标“同表首追踪要求”的行均核对本专题对应 REQ、AC 与专业 authority 的可导航追踪证据。
+
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-WR-GCB-001](#req-wr-gcb-001) / [AC-WR-GCB-001](#ac-wr-gcb-001) | `producer_system_designer` | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md) | 本专题对应要求、验收与专业 authority 的可导航追踪证据 | `test_tier_required` |
-| [REQ-WR-GCB-002](#req-wr-gcb-002) / [AC-WR-GCB-002](#ac-wr-gcb-002) | `producer_system_designer` | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md) | 本专题对应要求、验收与专业 authority 的可导航追踪证据 | `test_tier_required` |
-| [REQ-WR-GCB-003](#req-wr-gcb-003) / [AC-WR-GCB-003](#ac-wr-gcb-003) | `producer_system_designer` | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md) | 本专题对应要求、验收与专业 authority 的可导航追踪证据 | `test_tier_required` |
-| [REQ-WR-GCB-004](#req-wr-gcb-004) / [AC-WR-GCB-004](#ac-wr-gcb-004) | `producer_system_designer` | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md) | 治理主体聚合、锁定/委托/控制人影响上限、最小数据公开审计、重复主体 review/merge/revocation/correction/appeal 与历史 receipt 的可导航追踪证据 | `test_tier_required` |
-| [REQ-WR-GCB-005](#req-wr-gcb-005) / [AC-WR-GCB-005](#ac-wr-gcb-005) | `producer_system_designer` | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md) | OC 外部转让与游戏内治理权的锁定/snapshot/退出隔离、不可追溯/不可双投与非治理外部服务 负例的可导航追踪证据 | `test_tier_required` |
-| [REQ-WR-GCB-006](#req-wr-gcb-006) / [AC-WR-GCB-006](#ac-wr-gcb-006) | `producer_system_designer` | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md) | 高影响保护动作的授权、理由、证据、范围、期限、唯一 receipt、恢复/复核/申诉与紧急防绕过产品边界；参数、状态机和执行证据仍由专业 authority 拥有 | `test_tier_full` |
+| [REQ-WR-GCB-001](#req-wr-gcb-001) / [AC-WR-GCB-001](#ac-wr-gcb-001) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 同表首追踪要求 | `test_tier_required` |
+| [REQ-WR-GCB-002](#req-wr-gcb-002) / [AC-WR-GCB-002](#ac-wr-gcb-002) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 同表首追踪要求 | `test_tier_required` |
+| [REQ-WR-GCB-003](#req-wr-gcb-003) / [AC-WR-GCB-003](#ac-wr-gcb-003) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 同表首追踪要求 | `test_tier_required` |
+| [REQ-WR-GCB-004](#req-wr-gcb-004) / [AC-WR-GCB-004](#ac-wr-gcb-004) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 治理主体聚合、锁定/委托/控制人影响上限、最小数据公开审计、重复主体 review/merge/revocation/correction/appeal 与历史 receipt 的可导航追踪证据 | `test_tier_required` |
+| [REQ-WR-GCB-005](#req-wr-gcb-005) / [AC-WR-GCB-005](#ac-wr-gcb-005) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | OC 外部转让与游戏内治理权的锁定/snapshot/退出隔离、不可追溯/不可双投与非治理外部服务负例的可导航追踪证据 | `test_tier_required` |
+| [REQ-WR-GCB-006](#req-wr-gcb-006) / [AC-WR-GCB-006](#ac-wr-gcb-006) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 高影响保护动作的授权、理由、证据、范围、期限、唯一 receipt、恢复/复核/申诉与紧急防绕过产品边界；参数、状态机和执行证据仍由专业 authority 拥有 | `test_tier_full` |
 
 ## 未决问题与证据边界
 

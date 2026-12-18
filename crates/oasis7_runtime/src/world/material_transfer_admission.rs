@@ -2,20 +2,26 @@
 use super::{
     logistics::{
         MATERIAL_TRANSFER_MAX_DISTANCE_KM, MATERIAL_TRANSFER_MAX_INFLIGHT,
-        material_transit_loss_bps_for_kind, material_transit_priority_for_kind,
-        material_transit_ticks,
+        material_transit_loss_amount, material_transit_loss_bps_for_kind,
+        material_transit_priority_for_kind, material_transit_ticks,
         route_source::{self, BorrowedPathPlan, PathInput, PathRejection, RouteSource},
     },
     paged_actions::PagedActionError,
     paid_diagnostic,
 };
 use crate::{
-    Action, ActionId, DomainEvent, MaterialLedgerId, MaterialTransitPriority, RejectReason, World,
-    WorldTime,
+    Action, ActionId, DomainEvent, FactoryState, MaterialLedgerId, MaterialTransitPriority,
+    RejectReason, World, WorldState, WorldTime,
 };
 use oasis7_agent_api::world_action::ResourceKind;
-use oasis7_world_state::control_page_cbor::{
-    ControlPageContext, DomainEventParts, OwnedTickDomainEvent, RejectReasonParts, TickTextList,
+use oasis7_world_state::{
+    control_page_cbor::{
+        ControlPageContext, DomainEventParts, OwnedTickDomainEvent, RejectReasonParts, TickTextList,
+    },
+    state::{
+        BorrowedColocatedHandoffDecision, BorrowedColocatedHandoffScope, ColocatedHandoffDenial,
+        classify_material_transfer_handoff_with_work, validate_target_material_stack_limit,
+    },
 };
 use sha2::{Digest, Sha256};
 use std::{convert::Infallible, fmt, io};
@@ -69,22 +75,32 @@ impl<'a> TransferRequest<'a> {
     }
 }
 
-pub(super) trait TransferRead {
+pub(super) enum FactoryLedgerLookup<'s> {
+    Missing,
+    Retired,
+    Active(&'s FactoryState),
+}
+
+pub(super) trait TransferRead<'s> {
     type Error;
 
+    fn base_state(&self) -> &'s WorldState;
     fn charge(&mut self, visits: u64, bytes: u64) -> Result<(), Self::Error>;
     fn actor_exists(&mut self, id: &str) -> Result<bool, Self::Error>;
     fn electricity(&mut self, id: &str) -> Result<i64, Self::Error>;
     fn material(&mut self, ledger: &MaterialLedgerId, kind: &str) -> Result<i64, Self::Error>;
+    fn stack_limit(&mut self, kind: &str) -> Result<Option<i64>, Self::Error>;
+    fn factory_endpoint(&mut self, id: &str) -> Result<FactoryLedgerLookup<'s>, Self::Error>;
     fn priority(&mut self, kind: &str) -> Result<MaterialTransitPriority, Self::Error>;
     fn loss_bps(&mut self, kind: &str) -> Result<i64, Self::Error>;
     fn pending_count(&mut self) -> Result<usize, Self::Error>;
 }
 
-pub(super) struct TransferPlan<'a> {
+pub(super) struct TransferPlan<'a, 's> {
     path: BorrowedPathPlan<'a>,
     priority: MaterialTransitPriority,
     transit: Option<TransitTiming>,
+    colocated_scope: Option<BorrowedColocatedHandoffScope<'s>>,
 }
 
 struct TransitTiming {
@@ -108,15 +124,314 @@ pub(super) enum TransferRejection<'a> {
         requested: i64,
         available: i64,
     },
-    Capacity(usize),
+    Capacity {
+        in_flight: usize,
+        max_in_flight: usize,
+    },
 }
 
-pub(super) fn decide<'a, R: TransferRead>(
+#[derive(Clone, Copy)]
+enum TickEndpoint<'s> {
+    Unconfigured,
+    Inactive,
+    Active {
+        location_id: &'s str,
+        site_id: Option<&'s str>,
+        owner_agent_id: &'s str,
+        authorized_agent_ids: &'s [String],
+    },
+}
+
+impl TickEndpoint<'_> {
+    fn is_authorized<'s, R: TransferRead<'s>>(
+        self,
+        actor: &str,
+        read: &mut R,
+    ) -> Result<bool, R::Error> {
+        let Self::Active {
+            owner_agent_id,
+            authorized_agent_ids,
+            ..
+        } = self
+        else {
+            return Ok(false);
+        };
+        read.charge(
+            1,
+            (owner_agent_id.len() as u64).saturating_add(actor.len() as u64),
+        )?;
+        if owner_agent_id == actor {
+            return Ok(true);
+        }
+        for candidate in authorized_agent_ids {
+            read.charge(
+                1,
+                (candidate.len() as u64).saturating_add(actor.len() as u64),
+            )?;
+            if candidate == actor {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}
+
+fn charge_map_lookup<'s, R: TransferRead<'s>>(
+    count: usize,
+    key_width: usize,
+    read: &mut R,
+) -> Result<(), R::Error> {
+    let height = (usize::BITS - count.max(1).leading_zeros()) as u64;
+    let visits = height.saturating_mul(12);
+    read.charge(
+        visits,
+        visits.saturating_mul((key_width as u64).saturating_add(1)),
+    )
+}
+
+fn anchor_ready_at<'s, R: TransferRead<'s>>(
+    state: &'s WorldState,
+    location_id: &str,
+    now: WorldTime,
+    read: &mut R,
+) -> Result<bool, R::Error> {
+    if state.location_anchors.is_empty() {
+        return Ok(true);
+    }
+    charge_map_lookup(state.location_anchors.len(), location_id.len(), read)?;
+    let Some(anchor) = state.location_anchors.get(location_id) else {
+        return Ok(false);
+    };
+    read.charge(1, anchor.location_id.len() as u64)?;
+    Ok(anchor.active
+        && anchor.authority_revision > 0
+        && anchor.location_id == location_id
+        && anchor.effective_at <= now)
+}
+
+fn resolve_tick_endpoint<'s, R: TransferRead<'s>>(
+    ledger: &MaterialLedgerId,
+    now: WorldTime,
+    read: &mut R,
+) -> Result<TickEndpoint<'s>, R::Error> {
+    let state = read.base_state();
+    match ledger {
+        MaterialLedgerId::World => Ok(TickEndpoint::Unconfigured),
+        MaterialLedgerId::Agent(agent_id) => {
+            charge_map_lookup(state.agent_location_authorities.len(), agent_id.len(), read)?;
+            let Some(authority) = state.agent_location_authorities.get(agent_id.as_str()) else {
+                return Ok(TickEndpoint::Unconfigured);
+            };
+            read.charge(
+                1,
+                (authority.agent_id.len() as u64)
+                    .saturating_add(authority.location_id.len() as u64),
+            )?;
+            if !authority.active
+                || authority.authority_revision == 0
+                || authority.agent_id != *agent_id
+                || authority.location_id.trim().is_empty()
+                || authority.effective_at > now
+                || !anchor_ready_at(state, authority.location_id.as_str(), now, read)?
+            {
+                return Ok(TickEndpoint::Inactive);
+            }
+            Ok(TickEndpoint::Active {
+                location_id: authority.location_id.as_str(),
+                site_id: None,
+                owner_agent_id: authority.agent_id.as_str(),
+                authorized_agent_ids: &[],
+            })
+        }
+        MaterialLedgerId::Site(site_id) => {
+            charge_map_lookup(state.factory_site_authorities.len(), site_id.len(), read)?;
+            let Some(authority) = state.factory_site_authorities.get(site_id.as_str()) else {
+                return Ok(TickEndpoint::Unconfigured);
+            };
+            read.charge(
+                1,
+                (authority.site_id.len() as u64).saturating_add(authority.location_id.len() as u64),
+            )?;
+            if !authority.active
+                || !authority.chunk_ready
+                || authority.authority_revision == 0
+                || authority.site_id != *site_id
+                || authority.location_id.trim().is_empty()
+                || authority.owner_agent_id.trim().is_empty()
+                || !anchor_ready_at(state, authority.location_id.as_str(), now, read)?
+            {
+                return Ok(TickEndpoint::Inactive);
+            }
+            Ok(TickEndpoint::Active {
+                location_id: authority.location_id.as_str(),
+                site_id: Some(authority.site_id.as_str()),
+                owner_agent_id: authority.owner_agent_id.as_str(),
+                authorized_agent_ids: authority.authorized_agent_ids.as_slice(),
+            })
+        }
+        MaterialLedgerId::Factory(factory_id) => {
+            let factory = match read.factory_endpoint(factory_id.as_str())? {
+                FactoryLedgerLookup::Retired => return Ok(TickEndpoint::Inactive),
+                FactoryLedgerLookup::Missing => return Ok(TickEndpoint::Unconfigured),
+                FactoryLedgerLookup::Active(factory) => factory,
+            };
+            charge_map_lookup(
+                state.factory_site_authorities.len(),
+                factory.site_id.len(),
+                read,
+            )?;
+            if let Some(authority) = state.factory_site_authorities.get(factory.site_id.as_str()) {
+                read.charge(
+                    1,
+                    (authority.site_id.len() as u64)
+                        .saturating_add(authority.location_id.len() as u64),
+                )?;
+                if !authority.active
+                    || !authority.chunk_ready
+                    || authority.authority_revision == 0
+                    || authority.site_id != factory.site_id
+                    || authority.location_id.trim().is_empty()
+                    || authority.owner_agent_id.trim().is_empty()
+                    || !anchor_ready_at(state, authority.location_id.as_str(), now, read)?
+                {
+                    return Ok(TickEndpoint::Inactive);
+                }
+                return Ok(TickEndpoint::Active {
+                    location_id: authority.location_id.as_str(),
+                    site_id: Some(authority.site_id.as_str()),
+                    owner_agent_id: authority.owner_agent_id.as_str(),
+                    authorized_agent_ids: authority.authorized_agent_ids.as_slice(),
+                });
+            }
+            if let Some(location_id) = factory.site_location_id.as_deref()
+                && !location_id.trim().is_empty()
+            {
+                if !anchor_ready_at(state, location_id, now, read)? {
+                    return Ok(TickEndpoint::Inactive);
+                }
+                return Ok(TickEndpoint::Active {
+                    location_id,
+                    site_id: (!factory.site_id.trim().is_empty())
+                        .then_some(factory.site_id.as_str()),
+                    owner_agent_id: factory.builder_agent_id.as_str(),
+                    authorized_agent_ids: &[],
+                });
+            }
+            Ok(TickEndpoint::Unconfigured)
+        }
+    }
+}
+
+fn classify_handoff_for_tick<'s, R: TransferRead<'s>>(
+    actor: &str,
+    from: &MaterialLedgerId,
+    to: &MaterialLedgerId,
+    distance_km: i64,
+    routed: bool,
+    now: WorldTime,
+    read: &mut R,
+) -> Result<Result<BorrowedColocatedHandoffDecision<'s>, ColocatedHandoffDenial>, R::Error> {
+    let uses_factory_ledger = matches!(
+        (from, to),
+        (MaterialLedgerId::Factory(_), _) | (_, MaterialLedgerId::Factory(_))
+    );
+    if !uses_factory_ledger && now == read.base_state().time {
+        let state = read.base_state();
+        return classify_material_transfer_handoff_with_work(
+            state,
+            actor,
+            from,
+            to,
+            0,
+            0,
+            distance_km,
+            routed,
+            None,
+            &mut |visits, bytes| read.charge(visits, bytes),
+        );
+    }
+    if distance_km < 0 {
+        return Ok(Err(ColocatedHandoffDenial::NegativeDistance(distance_km)));
+    }
+    if distance_km > 0 || routed {
+        return Ok(Ok(BorrowedColocatedHandoffDecision::TransitLogistics));
+    }
+    let source = resolve_tick_endpoint(from, now, read)?;
+    let target = resolve_tick_endpoint(to, now, read)?;
+    match (source, target) {
+        (TickEndpoint::Unconfigured, TickEndpoint::Unconfigured) => Ok(Ok(
+            BorrowedColocatedHandoffDecision::LegacyUnanchoredZeroDistance,
+        )),
+        (TickEndpoint::Active { .. }, TickEndpoint::Unconfigured) => {
+            if !source.is_authorized(actor, read)? {
+                return Ok(Err(ColocatedHandoffDenial::UnauthorizedSourceOwner));
+            }
+            Ok(Ok(
+                BorrowedColocatedHandoffDecision::LegacyUnanchoredZeroDistance,
+            ))
+        }
+        (TickEndpoint::Unconfigured, TickEndpoint::Active { .. }) => {
+            if !target.is_authorized(actor, read)? {
+                return Ok(Err(ColocatedHandoffDenial::UnauthorizedTargetOwner));
+            }
+            Ok(Ok(
+                BorrowedColocatedHandoffDecision::LegacyUnanchoredZeroDistance,
+            ))
+        }
+        (TickEndpoint::Inactive, TickEndpoint::Unconfigured)
+        | (TickEndpoint::Unconfigured, TickEndpoint::Inactive) => Ok(Ok(
+            BorrowedColocatedHandoffDecision::LegacyUnanchoredZeroDistance,
+        )),
+        (TickEndpoint::Inactive, _) => {
+            Ok(Err(ColocatedHandoffDenial::SourceSpatialAuthorityInactive))
+        }
+        (_, TickEndpoint::Inactive) => {
+            Ok(Err(ColocatedHandoffDenial::TargetSpatialAuthorityInactive))
+        }
+        (
+            TickEndpoint::Active {
+                location_id: from_location_id,
+                site_id: source_site_id,
+                owner_agent_id: source_owner_id,
+                ..
+            },
+            TickEndpoint::Active {
+                location_id: to_location_id,
+                site_id: target_site_id,
+                ..
+            },
+        ) => {
+            if !source.is_authorized(actor, read)? {
+                return Ok(Err(ColocatedHandoffDenial::UnauthorizedSourceOwner));
+            }
+            if !target.is_authorized(actor, read)? {
+                return Ok(Err(ColocatedHandoffDenial::UnauthorizedTargetOwner));
+            }
+            read.charge(
+                1,
+                (from_location_id.len() as u64).saturating_add(to_location_id.len() as u64),
+            )?;
+            if from_location_id != to_location_id {
+                return Ok(Err(ColocatedHandoffDenial::CrossLocationZeroDistance));
+            }
+            Ok(Ok(BorrowedColocatedHandoffDecision::DirectColocated(
+                BorrowedColocatedHandoffScope {
+                    location_id: from_location_id,
+                    source_site_id,
+                    target_site_id,
+                    effective_owner_agent_id: source_owner_id,
+                },
+            )))
+        }
+    }
+}
+
+pub(super) fn decide<'a, 's, R: TransferRead<'s>>(
     request: &TransferRequest<'a>,
     now: WorldTime,
     routes: &'a impl RouteSource,
     read: &mut R,
-) -> Result<Result<TransferPlan<'a>, TransferRejection<'a>>, R::Error> {
+) -> Result<Result<TransferPlan<'a, 's>, TransferRejection<'a>>, R::Error> {
     use TransferRejection::*;
     let input = &request.path;
     if !read.actor_exists(request.actor)? {
@@ -128,6 +443,13 @@ pub(super) fn decide<'a, R: TransferRead>(
     )?;
     if input.from == input.to {
         return Ok(Err(Rule("from_ledger and to_ledger cannot be the same")));
+    }
+    if WorldState::is_reserved_capability_backpressure_ledger(input.from)
+        || WorldState::is_reserved_capability_backpressure_ledger(input.to)
+    {
+        return Ok(Err(Rule(
+            "internal capability or output-buffer ledger cannot be targeted by TransferMaterial",
+        )));
     }
     read.charge(1, input.kind.len() as u64)?;
     if input.kind.trim().is_empty() {
@@ -147,6 +469,19 @@ pub(super) fn decide<'a, R: TransferRead>(
             Ok(path) => path,
             Err(reason) => return Ok(Err(Route(reason))),
         };
+    let routed = path.route_ids().next().is_some();
+    let handoff = match classify_handoff_for_tick(
+        request.actor,
+        input.from,
+        input.to,
+        path.distance_km,
+        routed,
+        now,
+        read,
+    )? {
+        Ok(decision) => decision,
+        Err(denial) => return Ok(Err(Rule(denial.rule_note()))),
+    };
     let available = read.material(input.from, path.kind)?;
     if available < input.amount {
         return Ok(Err(Material {
@@ -160,6 +495,22 @@ pub(super) fn decide<'a, R: TransferRead>(
         None => read.priority(path.kind)?,
     };
     let loss_bps = read.loss_bps(path.kind)?;
+    let expected_incoming = if path.distance_km == 0 && !routed {
+        input.amount
+    } else {
+        input.amount.saturating_sub(material_transit_loss_amount(
+            input.amount,
+            path.distance_km,
+            loss_bps,
+        ))
+    };
+    let destination_balance = read.material(input.to, path.kind)?;
+    let stack_limit = read.stack_limit(path.kind)?;
+    if let Err(denial) =
+        validate_target_material_stack_limit(destination_balance, expected_incoming, stack_limit)
+    {
+        return Ok(Err(Rule(denial.rule_note())));
+    }
     if path.tariff > 0 {
         let available = read.electricity(request.actor)?;
         if available < path.tariff {
@@ -170,17 +521,53 @@ pub(super) fn decide<'a, R: TransferRead>(
             }));
         }
     }
-    let routed = path.route_ids().next().is_some();
-    if path.distance_km == 0 && !routed {
-        return Ok(Ok(TransferPlan {
-            path,
-            priority,
-            transit: None,
-        }));
+    match handoff {
+        BorrowedColocatedHandoffDecision::DirectColocated(scope) => {
+            return Ok(Ok(TransferPlan {
+                path,
+                priority,
+                transit: None,
+                colocated_scope: Some(scope),
+            }));
+        }
+        BorrowedColocatedHandoffDecision::LegacyUnanchoredZeroDistance => {
+            return Ok(Ok(TransferPlan {
+                path,
+                priority,
+                transit: None,
+                colocated_scope: None,
+            }));
+        }
+        BorrowedColocatedHandoffDecision::TransitLogistics => {}
     }
     let pending = read.pending_count()?;
-    if pending >= MATERIAL_TRANSFER_MAX_INFLIGHT {
-        return Ok(Err(Capacity(pending)));
+    let max_in_flight = if read
+        .base_state()
+        .module_states
+        .contains_key(oasis7_agent_api::world_action::M4_CAPABILITY_BACKPRESSURE_STATE_KEY)
+    {
+        read.charge(
+            4,
+            read.base_state()
+                .module_states
+                .get(oasis7_agent_api::world_action::M4_CAPABILITY_BACKPRESSURE_STATE_KEY)
+                .map_or(0, |bytes| bytes.len() as u64),
+        )?;
+        read.base_state()
+            .effective_default_material_transit_cap_with_route_matcher(
+                request.actor,
+                input.from,
+                request.legacy_event_route(),
+                |slot_route| path.route_ids().any(|candidate| candidate == slot_route),
+            )
+    } else {
+        MATERIAL_TRANSFER_MAX_INFLIGHT
+    };
+    if pending >= max_in_flight {
+        return Ok(Err(Capacity {
+            in_flight: pending,
+            max_in_flight,
+        }));
     }
     let ready_at =
         now.saturating_add(material_transit_ticks(path.distance_km).max(u64::from(routed)));
@@ -188,6 +575,7 @@ pub(super) fn decide<'a, R: TransferRead>(
         path,
         priority,
         transit: Some(TransitTiming { ready_at, loss_bps }),
+        colocated_scope: None,
     }))
 }
 
@@ -200,11 +588,14 @@ pub(super) fn ledger_text(ledger: &MaterialLedgerId) -> u64 {
     }
 }
 
-struct Hot<'a>(&'a World);
+struct Hot<'s>(&'s World);
 
-impl TransferRead for Hot<'_> {
+impl<'s> TransferRead<'s> for Hot<'s> {
     type Error = Infallible;
 
+    fn base_state(&self) -> &'s WorldState {
+        &self.0.state
+    }
     fn charge(&mut self, _: u64, _: u64) -> Result<(), Infallible> {
         Ok(())
     }
@@ -218,6 +609,23 @@ impl TransferRead for Hot<'_> {
     }
     fn material(&mut self, ledger: &MaterialLedgerId, kind: &str) -> Result<i64, Infallible> {
         Ok(self.0.ledger_material_balance(ledger, kind))
+    }
+    fn stack_limit(&mut self, kind: &str) -> Result<Option<i64>, Infallible> {
+        Ok(self
+            .0
+            .state
+            .material_profiles
+            .get(kind)
+            .map(|profile| profile.stack_limit))
+    }
+    fn factory_endpoint(&mut self, id: &str) -> Result<FactoryLedgerLookup<'s>, Infallible> {
+        if self.0.state.retired_factory_ids.contains(id) {
+            return Ok(FactoryLedgerLookup::Retired);
+        }
+        Ok(match self.0.state.factories.get(id) {
+            Some(factory) => FactoryLedgerLookup::Active(factory),
+            None => FactoryLedgerLookup::Missing,
+        })
     }
     fn priority(&mut self, kind: &str) -> Result<MaterialTransitPriority, Infallible> {
         Ok(material_transit_priority_for_kind(self.0, kind))
@@ -264,9 +672,12 @@ impl From<TransferRejection<'_>> for RejectReason {
                 requested,
                 available,
             },
-            TransferRejection::Capacity(in_flight) => Self::MaterialTransitCapacityExceeded {
+            TransferRejection::Capacity {
                 in_flight,
-                max_in_flight: MATERIAL_TRANSFER_MAX_INFLIGHT,
+                max_in_flight,
+            } => Self::MaterialTransitCapacityExceeded {
+                in_flight,
+                max_in_flight,
             },
         }
     }
@@ -309,6 +720,10 @@ pub(super) fn transfer_hot(world: &World, request: TransferRequest<'_>) -> Domai
             reroute_count: accepted.path.reroute_count,
         }
     } else {
+        let route_id = accepted
+            .colocated_scope
+            .map(|scope| scope.provenance_display().to_string())
+            .or_else(|| request.legacy_event_route().map(str::to_owned));
         DomainEvent::MaterialTransferred {
             transfer_id: Some(request.action_id),
             requester_agent_id: request.actor.into(),
@@ -318,7 +733,7 @@ pub(super) fn transfer_hot(world: &World, request: TransferRequest<'_>) -> Domai
             amount: input.amount,
             distance_km: accepted.path.distance_km,
             priority: accepted.priority,
-            route_id: request.legacy_event_route().map(str::to_owned),
+            route_id,
         }
     }
 }
@@ -356,7 +771,7 @@ pub(super) fn paid_path_id<C: FnMut() -> bool>(
 
 pub(super) fn paid_event<C: FnMut() -> bool>(
     request: &TransferRequest<'_>,
-    admission: Result<TransferPlan<'_>, TransferRejection<'_>>,
+    admission: Result<TransferPlan<'_, '_>, TransferRejection<'_>>,
     maximum: usize,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<OwnedTickDomainEvent, PagedActionError> {
@@ -367,7 +782,7 @@ pub(super) fn paid_event<C: FnMut() -> bool>(
     let input = &request.path;
     let route_id = request.legacy_event_route();
     let transfer_id = Some(request.action_id);
-    let event = if let Some(timing) = accepted.transit {
+    if let Some(timing) = accepted.transit {
         let mut routes = [""; 8];
         let mut route_count = 0;
         for route in accepted.path.route_ids() {
@@ -402,18 +817,31 @@ pub(super) fn paid_event<C: FnMut() -> bool>(
             },
             maximum,
         )?);
-    } else {
-        DomainEventParts::MaterialTransferred {
-            transfer_id: &transfer_id,
-            requester_agent_id: request.actor,
-            from_ledger: input.from,
-            to_ledger: input.to,
-            kind: accepted.path.kind,
-            amount: input.amount,
-            distance_km: accepted.path.distance_km,
-            priority: &accepted.priority,
-            route_id,
-        }
+    }
+    let provenance = match accepted.colocated_scope {
+        Some(scope) => Some(paid_diagnostic::prepare(
+            format_args!("{}", scope.provenance_display()),
+            0,
+            maximum,
+            PAID_ERROR,
+            ctx,
+        )?),
+        None => None,
+    };
+    let effective_route_id = provenance
+        .as_ref()
+        .map(|(tag, _fee)| tag.as_str())
+        .or(route_id);
+    let event = DomainEventParts::MaterialTransferred {
+        transfer_id: &transfer_id,
+        requester_agent_id: request.actor,
+        from_ledger: input.from,
+        to_ledger: input.to,
+        kind: accepted.path.kind,
+        amount: input.amount,
+        distance_km: accepted.path.distance_km,
+        priority: &accepted.priority,
+        route_id: effective_route_id,
     };
     Ok(ctx.construct_tick_domain_event_body(event, maximum)?)
 }
@@ -453,9 +881,12 @@ fn paid_rejection<C: FnMut() -> bool>(
             requested,
             available,
         },
-        Capacity(in_flight) => RejectReasonParts::MaterialTransitCapacityExceeded {
+        Capacity {
             in_flight,
-            max_in_flight: MATERIAL_TRANSFER_MAX_INFLIGHT,
+            max_in_flight,
+        } => RejectReasonParts::MaterialTransitCapacityExceeded {
+            in_flight,
+            max_in_flight,
         },
         Rule(note) | Route(PathRejection::Reason(note)) => {
             return paid_rule_rejection(action_id, note, maximum, ctx);

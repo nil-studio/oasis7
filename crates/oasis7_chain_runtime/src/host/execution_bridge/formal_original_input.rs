@@ -15,7 +15,6 @@ use oasis7_runtime::{
 use oasis7_world_service::{
     consensus_action_payload::{
         ConsensusActionPayloadBody, decode_consensus_action_payload_envelope,
-        encode_consensus_action_payload,
     },
     formal_read_error::{FormalReadError, FormalReadResult as Read},
 };
@@ -25,7 +24,7 @@ use serde::{
 };
 use sha2::{Digest, Sha256};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Commitment {
     pub byte_length: usize,
     pub sha256: [u8; 32],
@@ -375,11 +374,9 @@ fn certificate_bytes(
         .map_err(|_| invalid("committed action metadata"))?;
     // The production decoder also accepts bare legacy actions. Require the
     // original complete envelope, with no defaults or ignored fields added.
-    if encode_consensus_action_payload(&envelope).map_err(|_| invalid("envelope encoding"))?
-        != payload
-    {
-        return Err(invalid("non-exact action envelope"));
-    }
+    projection::exact(&envelope, payload, check, || {
+        invalid("non-exact action envelope")
+    })?;
     let ConsensusActionPayloadBody::RuntimeAction { action } = &envelope.body else {
         return Err(unavailable("unsupported non-runtime action"));
     };
@@ -430,8 +427,112 @@ pub(crate) fn lookup(
     query: &Query<'_>,
     check: impl Fn() -> Read<()>,
 ) -> Read<Match> {
+    let mut work = query.scan_budget();
+    lookup_with_scan(
+        candidate,
+        manifest,
+        input,
+        native,
+        release,
+        (query, &mut work),
+        check,
+    )
+}
+
+impl Query<'_> {
+    pub(crate) fn scan_budget(&self) -> CborPreflightWorkV1 {
+        CborPreflightWorkV1 {
+            bytes_remaining: self.scan_bytes,
+            values_remaining: self.scan_bytes,
+            max_depth: 64,
+        }
+    }
+}
+
+/// The certificate alone does not identify the enclosing request. Borrow
+/// the exact Node fields only during the existing, preflighted traversal.
+#[derive(Clone, Copy)]
+pub(crate) struct Submission<'a> {
+    pub action_index: usize,
+    pub node_action_id: u64,
+    pub certificate: Commitment,
+    pub submitter: &'a str,
+    pub payload_cbor: &'a [u8],
+}
+
+impl Submission<'_> {
+    pub(crate) fn matches(
+        &self,
+        other: Submission<'_>,
+        check: impl Fn() -> Read<()>,
+    ) -> Read<bool> {
+        check()?;
+        if self.action_index != other.action_index
+            || self.node_action_id != other.node_action_id
+            || self.certificate != other.certificate
+        {
+            return Ok(false);
+        }
+        for (a, b) in [
+            (self.submitter.as_bytes(), other.submitter.as_bytes()),
+            (self.payload_cbor, other.payload_cbor),
+        ] {
+            if a.len() != b.len() {
+                return Ok(false);
+            }
+            for (left, right) in a.chunks(8192).zip(b.chunks(8192)) {
+                check()?;
+                if left != right {
+                    return Ok(false);
+                }
+            }
+        }
+        check()?;
+        Ok(true)
+    }
+}
+
+/// A series shares one scan budget, including repeated reads of a single
+/// action list when the same step contains several publications.
+pub(crate) fn lookup_with_scan(
+    candidate: &FormalCandidateMaterialV1,
+    manifest: &ArtifactObject,
+    input: &ArtifactObject,
+    native: Option<&ArtifactObject>,
+    release: &ReleaseSecurityPolicy,
+    (query, work): (&Query<'_>, &mut CborPreflightWorkV1),
+    check: impl Fn() -> Read<()>,
+) -> Read<Match> {
+    scan_submissions(
+        candidate,
+        (manifest, input, native),
+        release,
+        (query, work),
+        check,
+        None,
+    )?
+    .ok_or_else(|| unavailable("missing certificate"))
+}
+
+pub(crate) type SubmissionVisitor<'a> = dyn FnMut(Submission<'_>) -> Read<()> + 'a;
+
+// A visitor can inspect the complete stream in Node order during the
+// first lookup, or alone on steps without a publication. No callback
+// receives a certificate allocation or a grant to dispatch an action.
+pub(crate) fn scan_submissions(
+    candidate: &FormalCandidateMaterialV1,
+    (manifest, input, native): (&ArtifactObject, &ArtifactObject, Option<&ArtifactObject>),
+    release: &ReleaseSecurityPolicy,
+    (query, work): (&Query<'_>, &mut CborPreflightWorkV1),
+    check: impl Fn() -> Read<()>,
+    mut visit: Option<&mut SubmissionVisitor<'_>>,
+) -> Read<Option<Match>> {
     check()?;
-    let commitment = query.required_commitment()?;
+    let commitment = if visit.is_some() && query.expected.is_none() {
+        None
+    } else {
+        Some(query.required_commitment()?)
+    };
     let record = &candidate.candidate.record;
     if manifest.content_hash != record.runtime_manifest_digest
         || input.content_hash != record.payload_digest
@@ -439,13 +540,8 @@ pub(crate) fn lookup(
     {
         return Err(invalid("formal role binding"));
     }
-    let mut work = CborPreflightWorkV1 {
-        bytes_remaining: query.scan_bytes,
-        values_remaining: query.scan_bytes,
-        max_depth: 64,
-    };
     let batch: Batch = {
-        let _input = query.preflight(Layer::ActionList, &input.bytes, &mut work, &check)?;
+        let _input = query.preflight(Layer::ActionList, &input.bytes, work, &check)?;
         serde_cbor::from_slice(&input.bytes).map_err(|_| invalid("input action layout"))?
     };
     if batch.count > query.actions
@@ -454,7 +550,7 @@ pub(crate) fn lookup(
     {
         return Err(unavailable("action count or payload limit"));
     }
-    let _scratch = query.preflight(Layer::ActionList, &manifest.bytes, &mut work, &check)?;
+    let _scratch = query.preflight(Layer::ActionList, &manifest.bytes, work, &check)?;
     let layout: Layout =
         serde_cbor::from_slice(&manifest.bytes).map_err(|_| invalid("manifest layout"))?;
     if layout.continuation.context.committed_actions != batch {
@@ -474,7 +570,7 @@ pub(crate) fn lookup(
         use oasis7_formal_protocol::native_environment::{
             NativeEnvironmentRole, NativeExecutionEnvironmentV1,
         };
-        let _descriptor = query.preflight(Layer::Payload, &descriptor.bytes, &mut work, &check)?;
+        let _descriptor = query.preflight(Layer::Payload, &descriptor.bytes, work, &check)?;
         let environment = NativeExecutionEnvironmentV1::decode(&descriptor.bytes)
             .map_err(|_| invalid("native descriptor"))?;
         if !descriptor.references.is_empty()
@@ -521,7 +617,7 @@ pub(crate) fn lookup(
     let mut present = false;
     for (index, action) in actions.iter().enumerate() {
         check()?;
-        let _payload = query.preflight(Layer::Payload, &action.payload_cbor, &mut work, &check)?;
+        let _payload = query.preflight(Layer::Payload, &action.payload_cbor, work, &check)?;
         check()?;
         let Some(EncodedCertificate { bytes, proposal }) =
             certificate_bytes(&action.payload_cbor, query.certificate_bytes, &check)?
@@ -529,7 +625,7 @@ pub(crate) fn lookup(
             continue;
         };
         present = true;
-        if bytes.len() != commitment.byte_length {
+        if visit.is_none() && commitment.is_some_and(|c| bytes.len() != c.byte_length) {
             continue;
         }
         let mut digest = Sha256::new();
@@ -538,7 +634,20 @@ pub(crate) fn lookup(
             digest.update(chunk);
         }
         let sha256: [u8; 32] = digest.finalize().into();
-        if sha256 != commitment.sha256 {
+        let certificate = Commitment {
+            byte_length: bytes.len(),
+            sha256,
+        };
+        if let Some(visitor) = &mut visit {
+            visitor(Submission {
+                action_index: index,
+                node_action_id: action.action_id,
+                certificate,
+                submitter: &action.submitter_player_id,
+                payload_cbor: &action.payload_cbor,
+            })?;
+        }
+        if Some(certificate) != commitment {
             continue;
         }
         if matched.is_some() {
@@ -557,7 +666,10 @@ pub(crate) fn lookup(
         });
     }
     check()?;
-    matched.ok_or_else(|| {
+    if commitment.is_none() {
+        return Ok(None);
+    }
+    matched.map(Some).ok_or_else(|| {
         if present {
             invalid("certificate commitment mismatch")
         } else {
@@ -574,4 +686,38 @@ fn original_input_preflights_byte_sequences_without_owning_payloads() {
         let bad = serde_cbor::to_vec(&[0, invalid]).unwrap();
         assert!(serde_cbor::from_slice::<Length>(&bad).is_err());
     }
+}
+
+#[test]
+fn original_envelope_comparison_rejects_bare_actions_and_propagates_cancellation() {
+    use oasis7_world_service::consensus_action_payload::{
+        ConsensusActionPayloadEnvelope, encode_consensus_action_payload,
+    };
+    let action = Action::QueryObservation {
+        agent_id: "observer".into(),
+    };
+    let bare = serde_cbor::to_vec(&action).unwrap();
+    let envelope = ConsensusActionPayloadEnvelope::from_runtime_action(action);
+    let original = encode_consensus_action_payload(&envelope).unwrap();
+    assert!(matches!(
+        certificate_bytes(&original, 0, &|| Ok(())),
+        Ok(None)
+    ));
+    assert!(matches!(
+        certificate_bytes(&bare, 0, &|| Ok(())),
+        Err(error) if error == invalid("non-exact action envelope")
+    ));
+    let calls = std::cell::Cell::new(0);
+    let check = || {
+        calls.set(calls.get() + 1);
+        if calls.get() == 2 {
+            return Err(unavailable("cancelled"));
+        }
+        Ok(())
+    };
+    assert!(matches!(
+        certificate_bytes(&original, 0, &check),
+        Err(error) if error == unavailable("cancelled")
+    ));
+    assert_eq!(calls.get(), 2);
 }

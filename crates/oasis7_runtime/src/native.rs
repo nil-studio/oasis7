@@ -49,8 +49,6 @@ mod gameplay;
 pub use oasis7_world_state::gameplay_state;
 pub use oasis7_world_state::governance;
 
-
-
 mod m1_builtin_wasm_artifact;
 mod m4_builtin_wasm_artifact;
 mod m5_builtin_wasm_artifact;
@@ -96,20 +94,24 @@ pub use oasis7_world_incremental::incremental_inventory_overlay_read;
 pub use oasis7_world_incremental::incremental_inventory_read;
 pub use oasis7_world_incremental::incremental_inventory_transaction;
 pub use oasis7_world_incremental::incremental_ledger_value;
-pub use oasis7_world_state::types;
-pub use oasis7_world_state::util;
 pub use oasis7_world_incremental::{
     incremental_cognition_fields, incremental_cognition_genesis, incremental_cognition_json,
     incremental_cognition_json_read, incremental_cognition_read,
 };
+pub use oasis7_world_state::types;
+pub use oasis7_world_state::util;
 mod world;
 pub use oasis7_world_state::world_event;
 
 #[cfg(test)]
 mod tests;
 
-pub use builtin_factory_catalog::builtin_factory_spec;
-pub use builtin_recipe_catalog::builtin_recipe_plan;
+pub use builtin_factory_catalog::{
+    builtin_factory_spec, builtin_or_progression_factory_spec, progression_factory_spec,
+};
+pub use builtin_recipe_catalog::{
+    builtin_or_progression_recipe_plan, builtin_recipe_plan, progression_mining_recipe_plan,
+};
 
 // Re-export all public types
 pub use oasis7_agent_api::CognitionLeaseConsumptionViewV1;
@@ -164,18 +166,19 @@ pub use formal_retained_history::{
 };
 pub use oasis7_world_incremental::incremental_agent_body;
 pub use oasis7_world_incremental::{incremental_agent_fields, incremental_event_fields};
-pub use world::incremental_agent_genesis;
-pub use world::incremental_agent_verified_genesis;
-pub use world::incremental_body::{BodyMutationContext, BodyMutationError};
 pub use world::incremental_action_original::{
     ActionOriginalReceiptV1, ActionOriginalSinkV1, ActionOriginalStreamV1,
     persist_action_original_v1,
 };
 pub use world::incremental_action_physical::{
-    PendingActionOriginalDataV1, RootedPendingActionOriginalDataV1, RootedPendingActionRecordDataV1,
-    persist_action_original_to_physical_v1, read_pending_action_original_data_v1,
-    read_rooted_pending_action_original_data_v1, read_rooted_pending_action_record_data_v1,
+    PendingActionOriginalDataV1, RootedPendingActionOriginalDataV1,
+    RootedPendingActionRecordDataV1, persist_action_original_to_physical_v1,
+    read_pending_action_original_data_v1, read_rooted_pending_action_original_data_v1,
+    read_rooted_pending_action_record_data_v1,
 };
+pub use world::incremental_agent_genesis;
+pub use world::incremental_agent_verified_genesis;
+pub use world::incremental_body::{BodyMutationContext, BodyMutationError};
 pub use world::incremental_body_event::{
     AgentEventContext, AgentEventOriginalSinkV1, AgentEventOriginalStreamV1, AgentEventOriginalV1,
 };
@@ -213,7 +216,8 @@ pub use cognition_recovery::{
     RuntimeReceiptLineageV1, WorldCommitRecordV1, WorldRootViewV1,
 };
 pub use world::{
-    BuiltinFactoryStartPreview, BuiltinRecipeStartPreview, COGNITION_ECONOMY_SCHEMA_VERSION,
+    BatchPreset, BuiltinFactoryStartPreview, BuiltinRecipeDownstreamAffordability,
+    BuiltinRecipePresetOptionQuote, BuiltinRecipeStartPreview, COGNITION_ECONOMY_SCHEMA_VERSION,
     COGNITION_FIXED_UNIT_EXPERIMENTAL_POLICY_REVISION, COGNITION_LEASE_SCHEMA_VERSION,
     COGNITION_PROVISIONING_EVENT_SCHEMA_VERSION, COGNITION_PROVISIONING_RECEIPT_SCHEMA_VERSION,
     COGNITION_PROVISIONING_SCHEMA_VERSION, COGNITION_RECEIPT_SCHEMA_VERSION,
@@ -223,11 +227,15 @@ pub use world::{
     CognitionLeaseRequestV1, CognitionLeaseStatusV1, CognitionLeaseV1,
     CognitionProvisioningEventV1, CognitionProvisioningReceiptV1, CognitionProvisioningRecordV1,
     CognitionProvisioningRequestV1, CognitionQuoteV1, CognitionReceipt, CognitionReceiptV1,
-    CognitionResourceBalanceV1, LOCAL_TEST_PROVIDER_GRANT_RENEWAL_THRESHOLD_TICKS,
-    LOCAL_TEST_PROVIDER_GRANT_TTL_TICKS, LocalTestProviderAuthorityConfig,
-    LocalTestProviderAuthorityMode, LocalTestProviderGrantStatus, LocalTestProviderModuleArtifact,
-    LocalTestProviderProvisioning, LocalTestProviderSessionMode, NativeBuiltinFactoryQuote,
-    NativeBuiltinRecipeQuote, ProviderBackedBootstrapAuthorityV1, ProviderCapabilityAvailability,
+    CognitionResourceBalanceV1, FactoryDurabilityStepEvaluation, FactoryDurabilityTier,
+    LOCAL_TEST_PROVIDER_GRANT_RENEWAL_THRESHOLD_TICKS, LOCAL_TEST_PROVIDER_GRANT_TTL_TICKS,
+    LocalTestProviderAuthorityConfig, LocalTestProviderAuthorityMode, LocalTestProviderGrantStatus,
+    LocalTestProviderModuleArtifact, LocalTestProviderProvisioning, LocalTestProviderSessionMode,
+    NativeBuiltinFactoryQuote, NativeBuiltinRecipeLiquidityQuote, NativeBuiltinRecipeQuote,
+    ProviderBackedBootstrapAuthorityV1, ProviderCapabilityAvailability,
+    build_world_paced_builtin_recipe_plan, build_world_preset_builtin_recipe_plan,
+    evaluate_world_downstream_affordability, evaluate_world_factory_durability_for_recipe,
+    resolve_world_liquidity_preset_pacing_params, resolve_world_recipe_pacing_params,
 };
 
 // Durable cognition scheduler, wake and continuation projections
@@ -339,8 +347,8 @@ pub use reward_asset::{
 };
 
 // Blob store
-pub use oasis7_cas::{BlobStore, HashAlgorithm, LocalCasStore, blake3_hex};
 pub(crate) use builtin_wasm_materializer::load_builtin_wasm_with_fetch_fallback;
+pub use oasis7_cas::{BlobStore, HashAlgorithm, LocalCasStore, blake3_hex};
 
 #[cfg(test)]
 pub(crate) use m1_builtin_wasm_artifact::m1_builtin_manifest_hash_tokens;
@@ -422,18 +430,27 @@ pub use state::{
     FactoryProductionState, FactoryProductionStatus, FactoryRecycleReceiptV1,
     FactorySiteAuthorityV1, FactoryState, IndustryProgressState, LocationAnchorV1,
     LogisticsRouteV1, MaterialTransferReceiptV1, MaterialTransitJobState, ModuleInstanceState,
-    ModuleReleaseAttestationState, ModuleReleaseManifestMappingState, ProductValidationAttemptV1,
-    ProductValidationDeliveryCursor, ProductValidationReceiptV1, RecipeCompletionReceiptV1,
-    RecipeJobState, STARTER_ASSEMBLER_FACTORY_ID, STARTER_INDUSTRIAL_COMPLETION_BOUNDARY,
+    ModuleReleaseAttestationState, ModuleReleaseManifestMappingState,
+    POWER_PLANT_DEPRECIATION_SETTLEMENT_REASON, PowerPlantFuelDebitV1, PowerPlantTickCreditV1,
+    PowerPlantTickSettlementOutcome, ProductValidationAttemptV1, ProductValidationDeliveryCursor,
+    ProductValidationReceiptV1, RecipeCompletionReceiptV1, RecipeJobState,
+    STARTER_ASSEMBLER_FACTORY_ID, STARTER_INDUSTRIAL_COMPLETION_BOUNDARY,
     STARTER_INDUSTRIAL_PROFILE_ID, STARTER_INDUSTRIAL_PROFILE_REVISION, STARTER_SMELTER_FACTORY_ID,
     STARTER_SMELTER_RECIPE_ID, StarterIndustrialFeasibilityResult,
     StarterIndustrialFeasibilityStatus, StarterIndustrialMilestoneV1,
     StarterIndustrialSettlementSummaryV1, WorldState, WorldStateProjection,
+    default_progression_construction_power_profiles, default_progression_factory_profiles,
+    default_progression_mining_recipe_profiles, default_progression_vein_material_profiles,
 };
 
 // World
 #[cfg(test)]
 pub(crate) use world::agent_delegation::AgentDelegationDecisionV1;
+pub use world::agent_delegation::standing_policy_runtime::{
+    StandingPolicyControlDispositionV1, StandingPolicyControlErrorV1, StandingPolicyControlStageV1,
+    StandingPolicyPersistedOutcomeV1, StandingPolicyReplayMatchV1,
+    StandingPolicyRuntimeControlResultV1,
+}; // dark: #9838
 pub use world::agent_delegation::{
     AgentCausalReceiptV1, AgentDecisionCausalContextV1, AgentDelegationAuthorizationV1,
     AgentDelegationGrantV1, AgentOwnerControlKindV1, AgentOwnerControlV1,
@@ -442,17 +459,17 @@ pub use world::{
     AgentIntentProviderFailureDisposition, AgentIntentRecordOutcome, AgentIntentReference,
     AuthoritativeRecoveryCommitError, AuthoritativeRecoveryCommitStatus, BorrowedWorldView,
     BuiltinReleaseManifestEntry, BuiltinReleaseManifestState,
-    CommittedAuthoritativeRecoveryGeneration, DurableCommitConfirmation, ExecutionTransaction,
-    LogisticsTransferQuote, M1ScenarioBootstrapConfig, MarketQuoteDecisionPreview,
-    MarketQuoteSupplyDelta, ModuleTickRoutingDeterministicSnapshot,
-    ModuleTickRoutingDurationBuckets, ModuleTickRoutingMetricsSnapshot, PreparedCommit,
-    PreparedStagedCommit, ProductValidationQuote, ReleaseSecurityPolicy, RootInstallContext,
-    StagedRootTransaction, StagedSubtransactionSavepoint, StagedTransition, SubsystemDelta,
-    TransitionBaseHead, TransitionBuffer, TransitionCommitError, TransitionContext,
-    TransitionKernelEntriesView, TransitionKernelState, TransitionKernelView,
-    TransitionPrepareError, TransitionReject, TransitionRollbackError, TransitionSavepoint,
-    WarDeclarationQuote, World, WorldExecutionStateIdentity, WorldRuntimeBackpressureStats,
-    WorldRuntimeMemoryLimits,
+    CommittedAuthoritativeRecoveryGeneration, DIRECT_COLOCATED_QUOTE_PATH_PREFIX,
+    DurableCommitConfirmation, ExecutionTransaction, LogisticsTransferQuote,
+    M1ScenarioBootstrapConfig, MarketQuoteDecisionPreview, MarketQuoteSupplyDelta,
+    ModuleTickRoutingDeterministicSnapshot, ModuleTickRoutingDurationBuckets,
+    ModuleTickRoutingMetricsSnapshot, PreparedCommit, PreparedStagedCommit, ProductValidationQuote,
+    ReleaseSecurityPolicy, RootInstallContext, StagedRootTransaction,
+    StagedSubtransactionSavepoint, StagedTransition, SubsystemDelta, TransitionBaseHead,
+    TransitionBuffer, TransitionCommitError, TransitionContext, TransitionKernelEntriesView,
+    TransitionKernelState, TransitionKernelView, TransitionPrepareError, TransitionReject,
+    TransitionRollbackError, TransitionSavepoint, WarDeclarationQuote, World,
+    WorldExecutionStateIdentity, WorldRuntimeBackpressureStats, WorldRuntimeMemoryLimits,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use world::{ObserverLoadControl, ObserverLoadError, ObserverReadLimits};
@@ -493,8 +510,9 @@ pub use oasis7_world_state::agent_state;
 #[cfg(all(test, feature = "test_tier_full"))]
 mod env_mut;
 
-#[cfg(test)]
-mod formal_read_fixtures;
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub mod formal_read_fixtures;
 
 pub use world::{JournalEventPosition, RecipeExecutionReadiness};
 
@@ -513,7 +531,11 @@ pub use world::{
     ResourceMaterialBalanceV1, ResourceObjectFactV1, ResourceTransferQuoteV1,
 };
 
-pub use oasis7_agent_api::world_action::GovernanceAuthorizationV1;
+pub use oasis7_agent_api::world_action::{
+    ColocatedHandoffScopeV1, ColocatedTransferReceiptViewV1, GovernanceAuthorizationV1,
+    HandoffMode, STARTER_CAUSAL_HANDOFF_PROFILE_ID, StarterBootstrapLedgerMode,
+    StarterCausalLedgerSeedPlanV1,
+};
 
 pub use world::{
     GovernanceHistoryVerificationError, ManifestHistoryLimits, ManifestPublication,
@@ -619,9 +641,17 @@ pub mod stage_s1;
 pub use world::StageS1SessionAuthorityLoan;
 pub use world::stage_s1_batch;
 
-pub use world::{PagedMixedRequest, PagedMixedLimits, PagedMixedOutcome, PreparedPagedMixed, ReadyPagedMixed};
-pub use world::{PagedReplayLimits, PreparedPagedReplay, ReadyPagedReplay, PagedActionWorld, PagedActionSnapshot, PagedActionRequest, PagedActionOutcome, PreparedPagedActions, ReadyPagedActionInstall, PagedActionError, PagedEffectFailure, PagedEffectRequest, PagedEffectOutcome, PreparedPagedEffects, ReadyPagedEffectInstall};
+pub use world::{
+    PagedActionError, PagedActionOutcome, PagedActionRequest, PagedActionSnapshot,
+    PagedActionWorld, PagedEffectFailure, PagedEffectOutcome, PagedEffectRequest,
+    PagedReplayLimits, PreparedPagedActions, PreparedPagedEffects, PreparedPagedReplay,
+    ReadyPagedActionInstall, ReadyPagedEffectInstall, ReadyPagedReplay,
+};
+pub use world::{
+    PagedMixedLimits, PagedMixedOutcome, PagedMixedRequest, PreparedPagedMixed, ReadyPagedMixed,
+};
 
 pub use world::{
-    PagedCommandLimits, PagedCommandRequest, PagedRawCommandRequest, PreparedPagedCommand, ReadyPagedCommandInstall,
+    PagedCommandLimits, PagedCommandRequest, PagedRawCommandRequest, PreparedPagedCommand,
+    ReadyPagedCommandInstall,
 };

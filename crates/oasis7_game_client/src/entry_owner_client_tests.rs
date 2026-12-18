@@ -359,6 +359,7 @@ fn restart_retains_original_fence_and_wire_before_any_network_and_isolates_vault
             environment_id: "private".into(),
             audience: "https://identity.invalid".into(),
             state_directory: root.join("identity"),
+            connect_proxy: None,
             test_loopback: false,
         },
         identity_instance_epoch: DecimalU64(1),

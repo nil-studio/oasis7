@@ -236,12 +236,20 @@ fn issuer_status_elapsed_and_irreversible_revocation() {
     previous
         .check_candidate_window(&policy, &observation, Some(&sample))
         .unwrap();
-    assert!(
+    assert_eq!(
         previous
             .check_candidate_window(&policy, &observation, None)
-            .is_err()
+            .unwrap_err(),
+        "checkpoint protected elapsed continuity unavailable"
     );
-    for (issued, expiry) in [(40, 45), (39, 46)] {
+    for (issued, expiry, expected_window_err) in [
+        (
+            40,
+            45,
+            "checkpoint signed observation outside issuer status window",
+        ),
+        (39, 46, "checkpoint issuer status exceeds maximum age"),
+    ] {
         let mut altered = original.clone();
         altered.issued_at_unix_ms = issued;
         altered.expires_at_unix_ms = expiry;
@@ -249,12 +257,16 @@ fn issuer_status_elapsed_and_irreversible_revocation() {
         changed
             .check_signed_observation_window(&policy, &observation)
             .unwrap();
-        assert!(
+        assert_eq!(
             changed
                 .check_candidate_window(&policy, &observation, Some(&sample))
-                .is_err()
+                .unwrap_err(),
+            expected_window_err
         );
-        assert!(changed.check_predecessor(&previous).is_err());
+        assert_eq!(
+            changed.check_predecessor(&previous).unwrap_err(),
+            "checkpoint issuer status sequence rollback or conflict"
+        );
     }
     let mut successor = original.clone();
     successor.status_sequence = 3;
@@ -262,20 +274,33 @@ fn issuer_status_elapsed_and_irreversible_revocation() {
     successor.issuer_keys[0].revoked_at_unix_ms = Some(40);
     let revoked = read(&successor);
     revoked.check_predecessor(&previous).unwrap();
-    assert!(
+    assert_eq!(
         revoked
             .check_signed_observation_window(&policy, &observation)
-            .is_err()
+            .unwrap_err(),
+        "checkpoint issuer status policy revoked"
     );
-    assert!(previous.check_predecessor(&revoked).is_err());
+    assert_eq!(
+        previous.check_predecessor(&revoked).unwrap_err(),
+        "checkpoint issuer status sequence rollback or conflict"
+    );
     successor.status_sequence = 4;
     successor.policy_revoked = false;
-    assert!(read(&successor).check_predecessor(&revoked).is_err());
+    assert_eq!(
+        read(&successor).check_predecessor(&revoked).unwrap_err(),
+        "checkpoint issuer status cannot revive revoked policy"
+    );
     successor.policy_revoked = true;
     successor.issuer_keys[0].revoked_at_unix_ms = None;
-    assert!(read(&successor).check_predecessor(&revoked).is_err());
+    assert_eq!(
+        read(&successor).check_predecessor(&revoked).unwrap_err(),
+        "checkpoint issuer status cannot revise a revoked key"
+    );
     successor.issuer_keys[0].revoked_at_unix_ms = Some(39);
-    assert!(read(&successor).check_predecessor(&revoked).is_err());
+    assert_eq!(
+        read(&successor).check_predecessor(&revoked).unwrap_err(),
+        "checkpoint issuer status cannot revise a revoked key"
+    );
     read(&original).check_predecessor(&previous).unwrap();
     read(&original)
         .check_candidate_window(&policy, &observation, Some(&sample))

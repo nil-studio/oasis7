@@ -4,8 +4,10 @@
 use std::fmt;
 
 mod rule_plan_encode;
+mod rule_plan_execution_version;
 mod rule_plan_result;
 pub use rule_plan_encode::*;
+pub use rule_plan_execution_version::*;
 pub use rule_plan_result::*;
 
 pub type RuleHashV1 = [u8; 32];
@@ -117,6 +119,7 @@ type Result<T> = std::result::Result<T, RuleWireErrorV1>;
 struct Reader<'a> {
     rest: &'a [u8],
     items: usize,
+    admit: Option<&'a mut dyn FnMut(usize) -> bool>,
 }
 
 impl<'a> Reader<'a> {
@@ -127,7 +130,15 @@ impl<'a> Reader<'a> {
         Ok(Self {
             rest: bytes,
             items: bounds.max_items,
+            admit: None,
         })
+    }
+
+    fn request(&mut self, bytes: usize) -> Result<()> {
+        if self.admit.as_mut().is_some_and(|admit| !admit(bytes)) {
+            return Err(RuleWireErrorV1::Bounds);
+        }
+        Ok(())
     }
 
     fn take(&mut self, count: usize) -> Result<&'a [u8]> {
@@ -202,11 +213,25 @@ impl<'a> Reader<'a> {
         if count > self.rest.len() || count > self.items {
             return Err(RuleWireErrorV1::Bounds);
         }
+        if self.admit.is_some() {
+            self.request(
+                count
+                    .checked_mul(size_of::<T>())
+                    .ok_or(RuleWireErrorV1::Bounds)?,
+            )?;
+        }
         let mut values = Vec::new();
         values
             .try_reserve_exact(count)
             .map_err(|_| RuleWireErrorV1::Bounds)?;
-        for _ in 0..count {
+        if self.admit.is_some() && values.capacity() != count {
+            return Err(RuleWireErrorV1::Bounds);
+        }
+        for index in 0..count {
+            // A list of input references can have no nested allocations.
+            if self.admit.is_some() && index != 0 && index.is_multiple_of(64) {
+                self.request(0)?;
+            }
             values.push(decode(self)?);
         }
         Ok(values)
@@ -218,7 +243,18 @@ impl<'a> Reader<'a> {
             return Err(RuleWireErrorV1::Shape);
         }
         let value = std::str::from_utf8(self.take(count)?).map_err(|_| RuleWireErrorV1::Shape)?;
-        Ok(value.to_owned())
+        if self.admit.is_none() {
+            return Ok(value.to_owned());
+        }
+        self.request(count)?;
+        let mut text = String::new();
+        text.try_reserve_exact(count)
+            .map_err(|_| RuleWireErrorV1::Bounds)?;
+        if text.capacity() != count {
+            return Err(RuleWireErrorV1::Bounds);
+        }
+        text.push_str(value);
+        Ok(text)
     }
 
     fn hash(&mut self) -> Result<RuleHashV1> {
@@ -334,7 +370,26 @@ fn limits(r: &mut Reader<'_>) -> Result<RulePlanLimitsV1> {
 /// Strict, bounded V1 syntax decoder. The caller must still compile and
 /// authorize the plan. Neither this function nor its types grant authority.
 pub fn decode_rule_plan_v1(bytes: &[u8], bounds: RuleWireBoundsV1) -> Result<RulePlanV1> {
-    let mut r = Reader::new(bytes, bounds)?;
+    read_plan(Reader::new(bytes, bounds)?)
+}
+
+/// Same syntax as `decode_rule_plan_v1`. Before each list or text allocation,
+/// request its payload capacity in bytes, including the temporary stage ID.
+/// A zero-byte request also polls for interruption between blocks of 64
+/// list elements. Refusal stops decoding with Bounds. The caller holds all
+/// charges until the result is dropped, and separately accounts for the root.
+/// Does not measure allocator overhead or authorize the plan.
+pub fn decode_rule_plan_with_admission_v1(
+    bytes: &[u8],
+    bounds: RuleWireBoundsV1,
+    mut admit: impl FnMut(usize) -> bool,
+) -> Result<RulePlanV1> {
+    let mut reader = Reader::new(bytes, bounds)?;
+    reader.admit = Some(&mut admit);
+    read_plan(reader)
+}
+
+fn read_plan(mut r: Reader<'_>) -> Result<RulePlanV1> {
     r.array(4)?;
     if r.uint()? != 1 || r.id()? != "pre_fifo" {
         return Err(RuleWireErrorV1::Version);
@@ -502,6 +557,149 @@ mod tests {
                 }],
             }],
         }
+    }
+
+    #[test]
+    fn plan_admission_stops_at_each_typed_request() {
+        let plan = fixture_plan();
+        let bytes = encode_rule_plan_v1(&plan, BOUNDS).unwrap();
+        let mut requests = Vec::new();
+        let actual = decode_rule_plan_with_admission_v1(&bytes, BOUNDS, |n| {
+            requests.push(n);
+            true
+        })
+        .unwrap();
+        assert_eq!(actual, plan);
+        assert_eq!(requests[0], "pre_fifo".len());
+        assert_eq!(requests[1], size_of::<RuleGroupV1>());
+        assert!(requests.contains(&size_of::<RuleNodeV1>()));
+        assert!(requests.contains(&size_of::<RuleSinkV1>()));
+        assert!(requests.contains(&size_of::<RuleInputRefV1>()));
+        for stop in 1..=requests.len() {
+            let mut seen = 0;
+            let result = decode_rule_plan_with_admission_v1(&bytes, BOUNDS, |n| {
+                assert_eq!(n, requests[seen]);
+                seen += 1;
+                seen < stop
+            });
+            assert_eq!(result, Err(RuleWireErrorV1::Bounds));
+            assert_eq!(seen, stop);
+        }
+        for end in 0..=bytes.len() {
+            let prefix = &bytes[..end];
+            assert_eq!(
+                decode_rule_plan_v1(prefix, BOUNDS),
+                decode_rule_plan_with_admission_v1(prefix, BOUNDS, |_| true)
+            );
+        }
+    }
+
+    #[test]
+    fn plan_admission_polls_inside_lists_without_owned_children() {
+        let mut plan = fixture_plan();
+        let bounds = RuleWireBoundsV1 {
+            max_items: 4096,
+            max_bytes: 16384,
+        };
+        for (count, polls) in [(64, 0), (65, 1), (129, 2)] {
+            plan.groups[0].nodes[0].inputs = vec![RuleInputRefV1::Source(1); count];
+            let wire = encode_rule_plan_v1(&plan, bounds).unwrap();
+            let mut seen = 0;
+            assert_eq!(
+                decode_rule_plan_with_admission_v1(&wire, bounds, |bytes| {
+                    seen += usize::from(bytes == 0);
+                    true
+                })
+                .unwrap(),
+                plan
+            );
+            assert_eq!(seen, polls);
+            if polls != 0 {
+                assert_eq!(
+                    decode_rule_plan_with_admission_v1(&wire, bounds, |bytes| bytes != 0),
+                    Err(RuleWireErrorV1::Bounds)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn plan_admission_checks_group_storage_before_invalid_elements() {
+        let mut bytes = encode_rule_plan_v1(&fixture_plan(), BOUNDS).unwrap();
+        let mut reader = Reader::new(&bytes, BOUNDS).unwrap();
+        reader.array(4).unwrap();
+        reader.uint().unwrap();
+        reader.id().unwrap();
+        limits(&mut reader).unwrap();
+        let prefix = bytes.len() - reader.rest.len();
+        bytes.truncate(prefix);
+        bytes.extend([0x99, 0x03, 0xc0]);
+        bytes.resize(bytes.len() + 960, 0);
+        let bounds = RuleWireBoundsV1 {
+            max_items: 1024,
+            max_bytes: 4096,
+        };
+        assert_eq!(
+            decode_rule_plan_v1(&bytes, bounds),
+            Err(RuleWireErrorV1::Shape)
+        );
+        let mut requests = Vec::new();
+        assert_eq!(
+            decode_rule_plan_with_admission_v1(&bytes, bounds, |n| {
+                requests.push(n);
+                n <= 8
+            }),
+            Err(RuleWireErrorV1::Bounds)
+        );
+        assert_eq!(requests, [8, 960 * size_of::<RuleGroupV1>()]);
+    }
+
+    #[test]
+    fn canonical_plan_comparison_requires_the_exact_body() {
+        let plan = fixture_plan();
+        let mut bytes = encode_rule_plan_v1(&plan, BOUNDS).unwrap();
+        let exact = RuleWireBoundsV1 {
+            max_bytes: bytes.len(),
+            max_items: 62,
+        };
+        let matches = |body: &[u8]| rule_plan_encoding_matches_v1(&plan, body, exact);
+        assert_eq!(matches(&bytes), Ok(true));
+        for index in 0..bytes.len() {
+            assert_eq!(matches(&bytes[..index]), Ok(false));
+            bytes[index] ^= 1;
+            assert_eq!(matches(&bytes), Ok(false));
+            bytes[index] ^= 1;
+        }
+        bytes.push(0);
+        assert_eq!(matches(&bytes), Ok(false));
+    }
+
+    #[test]
+    fn canonical_plan_comparison_preserves_errors_after_mismatch() {
+        let mut plan = fixture_plan();
+        let body = encode_rule_plan_v1(&plan, BOUNDS).unwrap();
+        for short in [
+            RuleWireBoundsV1 {
+                max_bytes: body.len() - 1,
+                ..BOUNDS
+            },
+            RuleWireBoundsV1 {
+                max_items: 61,
+                ..BOUNDS
+            },
+        ] {
+            for expected in [&body[..], &[]] {
+                assert_eq!(
+                    rule_plan_encoding_matches_v1(&plan, expected, short),
+                    Err(RuleWireErrorV1::Bounds)
+                );
+            }
+        }
+        plan.groups[0].sinks[0].adapter.id.clear();
+        assert_eq!(
+            rule_plan_encoding_matches_v1(&plan, &[], BOUNDS),
+            Err(RuleWireErrorV1::Shape)
+        );
     }
 
     #[test]

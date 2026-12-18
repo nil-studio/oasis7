@@ -47,6 +47,23 @@ decode_struct!(
     }
 );
 
+// Source: crates/oasis7_client_api/src/world_service_wire.rs :: AuthenticatedLookup
+decode_struct!(
+    crate::legacy_world_service::AuthenticatedLookup,
+    roundtrip_authenticated_lookup {
+        request: (
+            "request",
+            crate::world_service::LookupIntentRequest,
+            required
+        ),
+        original: (
+            "original",
+            crate::legacy_world_service::WorldServicePayloadV1,
+            required
+        ),
+    }
+);
+
 // Source: crates/oasis7_agent_api/src/cognition.rs :: BudgetContractV1
 decode_struct!(
     oasis7_agent_api::BudgetContractV1,
@@ -661,6 +678,15 @@ decode_struct!(
             oasis7_agent_api::game::DecimalU64,
             required
         ),
+    }
+);
+
+// Source: crates/oasis7_client_api/src/world_service.rs :: LookupIntentRequest
+decode_struct!(
+    crate::world_service::LookupIntentRequest,
+    roundtrip_lookup_intent_request {
+        contract_version: ("contract_version", u32, required),
+        key: ("key", crate::world_service::RequestKey, required),
     }
 );
 
