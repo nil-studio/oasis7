@@ -542,6 +542,7 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
         assert!(matches!(
             local_host.commit_with_signed_frozen(
                 handoff(),
+                &mut || 25,
                 &[SessionAuthorityOriginal::Register(&cert_bytes)],
                 &[&prelude_bytes],
                 &assets,
@@ -553,7 +554,54 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
         let _ = std::fs::remove_dir_all(dir.join("pages"));
     }
 
-    // 2. Negative: cross-world Frozen authority mismatch must be rejected pre-dispatch.
+    // 1b. Negative: empty runtime chain_id must never wildcard-match formal_world.chain_id.
+    {
+        let empty_chain_snap = raw_world.snapshot_with_chain_resource_context(
+            ChainResourceDerivationContext {
+                world_id: &formal_world.world_id,
+                chain_id: "",
+                genesis_ref: Some(&formal_world.genesis_digest),
+                created_at_height: 0,
+                manifest_height: 0,
+                commit_block_hash: None,
+                tick: raw_world.state().time,
+            },
+            hex::encode([8; 32]),
+            hex::encode([9; 32]),
+        );
+        let empty_chain_world = oasis7_runtime_host::world::from_snapshot(
+            empty_chain_snap,
+            raw_world.journal().clone(),
+        )
+        .unwrap();
+        let empty_dir = dir.join("empty-chain");
+        std::fs::create_dir_all(&empty_dir).unwrap();
+        let empty_fence =
+            EpochFencedSequencer::acquire(&empty_dir.join("LEASE"), wire, 10, 100).unwrap();
+        let mut empty_host = FactoryHost::create_with_fence(
+            &empty_dir.join("wal"),
+            WalFence::Fenced(&empty_fence, 20),
+            Box::new(empty_chain_world),
+            make_pages(true),
+            &mut ctx,
+        )
+        .unwrap();
+        assert!(matches!(
+            empty_host.commit_with_signed_frozen(
+                handoff(),
+                &mut || 25,
+                &[SessionAuthorityOriginal::Register(&cert_bytes)],
+                &[&prelude_bytes],
+                &assets,
+                bounds(),
+                &mut ctx,
+            ),
+            Err(Failure::Admission(HostAdmissionError::Unauthorized(_)))
+        ));
+        let _ = std::fs::remove_dir_all(dir.join("pages"));
+    }
+
+    // 2. Negative: cross-world Frozen authority mismatch and expired lease deadline (without successor) fail closed.
     let lease_path = dir.join("LEASE");
     let fence1 = EpochFencedSequencer::acquire(&lease_path, wire, 10, 100).unwrap();
     let wal_dir = dir.join("fenced-wal");
@@ -572,6 +620,7 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
                 authority: foreign_anchor.authority(),
                 ..handoff()
             },
+            &mut || 25,
             &[SessionAuthorityOriginal::Register(&cert_bytes)],
             &[&prelude_bytes],
             &assets,
@@ -582,44 +631,149 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
     ));
     assert_eq!(host.runtime.roots().height, 0);
 
-    // 3. Positive: fenced live commit succeeds with scoped NativeBoundSealedFd.
-    let receipts = host
+    // 3. Positive: fenced live commit succeeds with scoped NativeBoundSealedFd, AND a
+    // cancellation signal turning true only AFTER durable WAL fsync does not drop receipts.
+    {
+        let post_commit_cancel = std::cell::Cell::new(false);
+        let mut late_values = ValueIoBudget {
+            nodes_remaining: 200_000,
+            read_bytes_remaining: 512 << 20,
+            write_bytes_remaining: 512 << 20,
+        };
+        let mut late_ctx = ControlPageContext::new(
+            &memory,
+            &mut late_values,
+            CanonicalCborWorkV1 {
+                visits_remaining: 1 << 30,
+                bytes_remaining: 32 << 30,
+                max_depth: 64,
+                max_map_keys: 256,
+                max_key_bytes: 4096,
+            },
+            1_000_000,
+            || post_commit_cancel.get(),
+        )
+        .unwrap();
+        let mut clock_calls = 0u32;
+        let receipts = host
+            .commit_with_signed_frozen(
+                handoff(),
+                &mut || {
+                    clock_calls += 1;
+                    // On the 3rd clock sample (inside commit_prepared_confirmed right before fsync),
+                    // flip cancellation true so any post-confirmation ctx.check() would fail if present.
+                    if clock_calls >= 3 {
+                        post_commit_cancel.set(true);
+                    }
+                    30 + u64::from(clock_calls)
+                },
+                &[SessionAuthorityOriginal::Register(&cert_bytes)],
+                &[&prelude_bytes],
+                &assets,
+                bounds(),
+                &mut late_ctx,
+            )
+            .unwrap();
+        assert_eq!(receipts.len(), 1);
+        assert!(!late_ctx.is_poisoned());
+    }
+    assert_eq!(host.runtime.roots().height, 1);
+
+    // 3b. Positive: second batch with two fresh intents referencing overlapping CAS blobs
+    // commits non-empty deduplicated `consumed: BlobRefList` and round-trips through WAL recovery.
+    use oasis7_cas::bao_stream::{BaoVerifiedStreamWriter, leaf_hash};
+    use oasis7_proto::orthogonal_intent::{BlobKind, BlobRef};
+    let publish_blob = |bytes: &[u8]| -> BlobRef {
+        let cid = *blake3::hash(bytes).as_bytes();
+        let mut writer = BaoVerifiedStreamWriter::new(
+            dir.join("cas").join("upload"),
+            cid,
+            leaf_hash(0, bytes),
+            bytes.len() as u64,
+        )
+        .unwrap();
+        writer.push_chunk(bytes, &[]).unwrap();
+        let mut permit = assets.begin_publication(1).unwrap();
+        let phase = permit.ordinary_phase().unwrap();
+        let receipt = permit.publish_verified(&phase, &mut writer).unwrap();
+        permit.commit(receipt).unwrap();
+        BlobRef {
+            cid,
+            byte_len: bytes.len() as u32,
+            kind: BlobKind::Blueprint,
+        }
+    };
+    let ref_a = publish_blob(b"blueprint-alpha-9410");
+    let ref_b = publish_blob(b"blueprint-beta-9410");
+    let mut fresh1 = prelude.clone();
+    fresh1.client_seq = 2;
+    fresh1.max_tick_expiry = 50;
+    fresh1.blob_refs.push(ref_a).unwrap();
+    fresh1.blob_refs.push(ref_b).unwrap();
+    fresh1.sign(&session).unwrap();
+    let mut fresh2 = prelude.clone();
+    fresh2.client_seq = 3;
+    fresh2.max_tick_expiry = 50;
+    // Overlapping ref_a across two fresh intents in the same batch deduplicates cleanly.
+    fresh2.blob_refs.push(ref_a).unwrap();
+    fresh2.sign(&session).unwrap();
+    let fresh1_bytes = fresh1.encode().unwrap();
+    let fresh2_bytes = fresh2.encode().unwrap();
+    let receipts2 = host
         .commit_with_signed_frozen(
             handoff(),
-            &[SessionAuthorityOriginal::Register(&cert_bytes)],
-            &[&prelude_bytes],
+            &mut || 45,
+            &[],
+            &[&fresh1_bytes, &fresh2_bytes],
             &assets,
             bounds(),
             &mut ctx,
         )
         .unwrap();
-    assert_eq!(receipts.len(), 1);
-    assert_eq!(host.runtime.roots().height, 1);
+    assert_eq!(receipts2.len(), 2);
+    assert_eq!(host.runtime.roots().height, 2);
     let committed_root = ctx.root_digest(host.runtime.roots()).unwrap();
     let committed_ledger = host.owner.checkpoint_binding().ledger;
 
-    // 4. Negative: fixed (scope, tick, ledger) with superseded writer epoch fails pre-dispatch.
-    let fence2 = EpochFencedSequencer::acquire(&lease_path, wire, 110, 200).unwrap();
-    prelude.client_seq = 2;
+    // 4a. Negative: expired lease clock (> lease_deadline_ms=100) fails closed EVEN BEFORE any successor overwrites LEASE!
+    prelude.client_seq = 4;
     prelude.sign(&session).unwrap();
-    let second_bytes = prelude.encode().unwrap();
+    let expired_clock_bytes = prelude.encode().unwrap();
     assert!(
         host.commit_with_signed_frozen(
             handoff(),
+            &mut || 105,
             &[],
-            &[&second_bytes],
+            &[&expired_clock_bytes],
             &assets,
             bounds(),
             &mut ctx,
         )
         .is_err()
     );
-    assert_eq!(host.runtime.roots().height, 1);
+    assert_eq!(host.runtime.roots().height, 2);
+    assert_eq!(host.owner.checkpoint_binding().ledger, committed_ledger);
+
+    // 4b. Negative: fixed (scope, tick, ledger) with superseded writer epoch also fails pre-dispatch.
+    let fence2 = EpochFencedSequencer::acquire(&lease_path, wire, 110, 200).unwrap();
+    assert!(
+        host.commit_with_signed_frozen(
+            handoff(),
+            &mut || 115,
+            &[],
+            &[&expired_clock_bytes],
+            &assets,
+            bounds(),
+            &mut ctx,
+        )
+        .is_err()
+    );
+    assert_eq!(host.runtime.roots().height, 2);
     assert_eq!(host.owner.checkpoint_binding().ledger, committed_ledger);
     drop(host);
     drop(fence1);
 
-    // 5. Positive: physical WAL recovery under successor fence reconstructs exact roots & ledger.
+    // 5. Positive: physical WAL recovery under successor fence reconstructs exact roots, ledger & non-empty consumed blobs.
     let mut recovery_work = AnchorRecoveryWork {
         metadata_ops: 4096,
         frames: 16,
@@ -636,14 +790,50 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
         &mut ctx,
     )
     .unwrap();
-    assert_eq!(recovered.runtime.roots().height, 1);
+    assert_eq!(recovered.runtime.roots().height, 2);
     assert_eq!(
         ctx.root_digest(recovered.runtime.roots()).unwrap(),
         committed_root
     );
-    assert_eq!(
-        recovered.owner.checkpoint_binding().ledger,
-        committed_ledger
-    );
+    let binding = recovered.owner.checkpoint_binding();
+    assert_eq!(binding.ledger, committed_ledger);
+    drop(recovered);
+    // Verify frame 2 recorded the exact deduplicated [ref_a, ref_b] consumed BlobRefList on disk.
+    let mut scan_work = AnchorRecoveryWork {
+        metadata_ops: 512,
+        frames: 8,
+        bytes: 16 << 20,
+    };
+    let mut frame2_consumed = None;
+    oasis7_runtime::stage_s1::anchored_writer::AnchoredWriter::recover_genesis_paid_linked(
+        &wal_dir,
+        binding.scope,
+        [0; 32],
+        &memory,
+        &mut scan_work,
+        WalFence::Fenced(&fence2, 125),
+        |_world, parent_ledger, frame| {
+            let record = ctx
+                .decode_stage_s1_original_record(
+                    &frame.payload,
+                    oasis7_world_state::control_page_cbor::StageS1OriginalExpectation {
+                        tick: frame.tick,
+                        leader_epoch: frame.epoch,
+                        parent_ledger,
+                    },
+                    bounds().original,
+                )
+                .unwrap();
+            if frame.tick == 2 {
+                frame2_consumed = Some(record.metadata().consumed.clone());
+            }
+            Ok(record.metadata().ledger)
+        },
+    )
+    .unwrap();
+    let mut expected_consumed = BlobRefList::default();
+    expected_consumed.push(ref_a).unwrap();
+    expected_consumed.push(ref_b).unwrap();
+    assert_eq!(frame2_consumed, Some(expected_consumed));
     let _ = std::fs::remove_dir_all(&dir);
 }
