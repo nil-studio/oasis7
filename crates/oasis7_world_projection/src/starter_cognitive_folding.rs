@@ -512,6 +512,8 @@ fn collect_m4_lifecycle_bucket_entries(
             let output_desc = receipt
                 .produce
                 .iter()
+                .chain(receipt.byproducts.iter())
+                .filter(|s| s.amount > 0)
                 .map(|s| format!("{} {}", s.amount, s.kind))
                 .collect::<Vec<_>>()
                 .join(", ");

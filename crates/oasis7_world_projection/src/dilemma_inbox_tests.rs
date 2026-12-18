@@ -139,7 +139,10 @@ fn recipe_completed_event(
             kind: kind.into(),
             amount,
         }],
-        byproducts: vec![],
+        byproducts: vec![MaterialStack {
+            kind: "smelter_slag".into(),
+            amount: 1,
+        }],
         output_ledger: MaterialLedgerId::agent("agent-1"),
         bottleneck_tags: vec![],
         logistics_route_ids: vec![],
@@ -456,10 +459,16 @@ fn card_summary_scopes_outputs_and_grant_spend_without_double_counting_internal_
     );
     assert_eq!(
         card_a.settled_progress_summary.settled_output_stacks,
-        vec![MaterialStack {
-            kind: "iron_ingot".into(),
-            amount: 4,
-        }]
+        vec![
+            MaterialStack {
+                kind: "iron_ingot".into(),
+                amount: 4,
+            },
+            MaterialStack {
+                kind: "smelter_slag".into(),
+                amount: 1,
+            },
+        ]
     );
     assert!(
         card_a
@@ -480,10 +489,16 @@ fn card_summary_scopes_outputs_and_grant_spend_without_double_counting_internal_
     );
     assert_eq!(
         card_b.settled_progress_summary.settled_output_stacks,
-        vec![MaterialStack {
-            kind: "copper_wire".into(),
-            amount: 9,
-        }]
+        vec![
+            MaterialStack {
+                kind: "copper_wire".into(),
+                amount: 9,
+            },
+            MaterialStack {
+                kind: "smelter_slag".into(),
+                amount: 1,
+            },
+        ]
     );
 }
 
@@ -516,9 +531,12 @@ fn grant_risk_cards_surface_bound_revoked_grant_and_ignore_unrelated_grants() {
         request_digest: "dig-1".into(),
     });
 
+    let mut transfer_only_fac_2 = sample_auth("grant-fac-2-transfer", "factory-2", 50, 0, false);
+    transfer_only_fac_2.grant.action_kinds = vec!["TransferMaterial".into()];
     let auths = vec![
         sample_auth("grant-fac-1", "factory-1", 50, 50, false),
         sample_auth("grant-fac-2", "factory-2", 50, 10, true),
+        transfer_only_fac_2,
     ];
     let view = build_dilemma_inbox_view(&DilemmaInboxProjectionInputV1 {
         latest_known_event_seq_override: Some(12),

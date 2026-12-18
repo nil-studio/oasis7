@@ -389,10 +389,11 @@ fn build_scoped_settled_progress_summary(
                     requester_agent_id,
                     job_id,
                     produce,
+                    byproducts,
                     ..
                 } if requester_agent_id == agent_id => {
                     receipt_set.insert(format!("recipe_receipt:{job_id}"));
-                    for stack in produce {
+                    for stack in produce.iter().chain(byproducts.iter()) {
                         if stack.amount > 0 {
                             let entry = totals.entry(stack.kind.clone()).or_insert(0);
                             *entry = entry.saturating_add(stack.amount);
@@ -800,7 +801,18 @@ pub fn build_dilemma_inbox_view(input: &DilemmaInboxProjectionInputV1<'_>) -> Di
                     && auth.grant.valid_until_tick >= intent.logical_time
             };
             let has_funded_active_grant_for_object = owner_authorizations.iter().any(|other| {
-                other.grant.object_id == auth.grant.object_id
+                let covers_actions = other.grant.action_kinds.iter().any(|k| k == "*")
+                    || (!auth.grant.action_kinds.is_empty()
+                        && auth
+                            .grant
+                            .action_kinds
+                            .iter()
+                            .all(|req| other.grant.action_kinds.contains(req)));
+                other.grant.grant_id != auth.grant.grant_id
+                    && other.grant.object_id == auth.grant.object_id
+                    && other.grant.resource_kind == auth.grant.resource_kind
+                    && other.grant.organization_id == auth.grant.organization_id
+                    && covers_actions
                     && !other.grant.revoked
                     && input.state.time >= other.grant.valid_from_tick
                     && input.state.time <= other.grant.valid_until_tick
