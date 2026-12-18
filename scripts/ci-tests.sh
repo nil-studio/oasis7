@@ -1508,7 +1508,7 @@ run_doc_checker_contract_tests() {
 
 run_procedural_doc_contract() {
   if [[ "${OASIS7_LOCAL_CHECK:-0}" == 1 ]]; then
-    run python3 "$OASIS7_LOCAL_CHECK_COMMAND_RUNNER" --procedural-contract "$1"
+    run python3 "${OASIS7_LOCAL_CHECK_COMMAND_RUNNER:-./scripts/ci-local-check-command.py}" --procedural-contract "$1"
   else
     run python3 "./$1"
   fi
