@@ -23,7 +23,7 @@ pub fn read_exact_or_truncated<R: Read>(reader: &mut R, buf: &mut [u8]) -> Resul
     Ok(())
 }
 
-fn write_octal_field(dst: &mut [u8], val: u64) -> Result<(), String> {
+pub(crate) fn write_octal_field(dst: &mut [u8], val: u64) -> Result<(), String> {
     let digits = dst.len().saturating_sub(1);
     let formatted = format!("{val:0width$o}", width = digits);
     if formatted.len() > digits {
@@ -91,7 +91,7 @@ pub fn write_tar_record_termination<W: Write>(writer: &mut W, consumed: u64) -> 
         .map_err(|e| format!("failed to write tar termination: {e}"))
 }
 
-fn parse_cstr_ascii(field: &[u8]) -> Result<&str, String> {
+pub(crate) fn parse_cstr_ascii(field: &[u8]) -> Result<&str, String> {
     let end = field.iter().position(|&b| b == 0).unwrap_or(field.len());
     if field[end..].iter().any(|&b| b != 0) {
         // USTAR allows trailing NULs; non-NUL after NUL in name/prefix is unexpected
@@ -99,7 +99,7 @@ fn parse_cstr_ascii(field: &[u8]) -> Result<&str, String> {
     std::str::from_utf8(&field[..end]).map_err(|_| "non-UTF8 USTAR header field".to_string())
 }
 
-fn parse_octal_field(field: &[u8]) -> Result<u64, String> {
+pub(crate) fn parse_octal_field(field: &[u8]) -> Result<u64, String> {
     let trimmed: Vec<u8> = field
         .iter()
         .copied()
@@ -281,4 +281,142 @@ pub fn validate_zstd_single_frame(archive_path: &Path, max_expanded: u64) -> Res
         }
     }
     Err("compact archive exceeds the bounded frame block count".to_string())
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct UstarMemberHeader {
+    pub name: String,
+    pub mode: u32,
+    pub size: u64,
+    pub typeflag: u8,
+    pub linkname: String,
+}
+
+fn split_ustar_name(path: &str) -> Result<(&str, &str), String> {
+    if path.is_empty() || path.as_bytes().contains(&0) {
+        return Err(format!("invalid USTAR member path '{path}'"));
+    }
+    if path.len() <= 100 {
+        return Ok(("", path));
+    }
+    for (idx, b) in path.bytes().enumerate() {
+        if b == b'/' {
+            let (prefix, leaf) = (&path[..idx], &path[idx + 1..]);
+            if !prefix.is_empty() && prefix.len() <= 155 && !leaf.is_empty() && leaf.len() <= 100 {
+                return Ok((prefix, leaf));
+            }
+        }
+    }
+    Err(format!("USTAR member path exceeds length bounds: '{path}'"))
+}
+
+pub(crate) fn build_ustar_entry_header(
+    name: &str,
+    size: u64,
+    mode: u32,
+    hardlink_target: Option<&str>,
+) -> Result<[u8; TAR_BLOCKSIZE], String> {
+    let (prefix, leaf) = split_ustar_name(name)?;
+    let mut block = [0u8; TAR_BLOCKSIZE];
+    block[..leaf.len()].copy_from_slice(leaf.as_bytes());
+    if !prefix.is_empty() {
+        block[345..345 + prefix.len()].copy_from_slice(prefix.as_bytes());
+    }
+    write_octal_field(&mut block[100..108], u64::from(mode & 0o777))?;
+    write_octal_field(&mut block[108..116], 0)?;
+    write_octal_field(&mut block[116..124], 0)?;
+    let eff_size = if hardlink_target.is_some() { 0 } else { size };
+    write_octal_field(&mut block[124..136], eff_size)?;
+    write_octal_field(&mut block[136..148], 0)?;
+    block[148..156].fill(b' ');
+    if let Some(target) = hardlink_target {
+        if target.is_empty() || target.len() > 100 || target.as_bytes().contains(&0) {
+            return Err(format!("invalid USTAR hardlink target '{target}'"));
+        }
+        block[156] = b'1';
+        block[157..157 + target.len()].copy_from_slice(target.as_bytes());
+    } else {
+        block[156] = b'0';
+    }
+    block[257..263].copy_from_slice(b"ustar\0");
+    block[263..265].copy_from_slice(b"00");
+    let chksum: u64 = block.iter().map(|&b| u64::from(b)).sum();
+    let chk = format!("{chksum:06o}");
+    if chk.len() != 6 {
+        return Err("USTAR header checksum overflow".to_string());
+    }
+    block[148..154].copy_from_slice(chk.as_bytes());
+    block[154] = 0;
+    block[155] = b' ';
+    Ok(block)
+}
+
+pub(crate) fn read_next_ustar_member<R: Read>(
+    reader: &mut R,
+) -> Result<Option<UstarMemberHeader>, String> {
+    let mut block = [0u8; TAR_BLOCKSIZE];
+    read_exact_or_truncated(reader, &mut block)?;
+    if block.iter().all(|&b| b == 0) {
+        let mut second = [0u8; TAR_BLOCKSIZE];
+        read_exact_or_truncated(reader, &mut second)?;
+        if second.iter().any(|&b| b != 0) {
+            return Err("corrupt USTAR archive EOF marker".to_string());
+        }
+        let mut tail = [0u8; 4096];
+        let mut extra_bytes: u64 = 0;
+        loop {
+            match reader.read(&mut tail) {
+                Ok(0) => break,
+                Ok(n) => {
+                    if tail[..n].iter().any(|&b| b != 0) {
+                        return Err("archive contains non-zero trailing data after EOF".to_string());
+                    }
+                    extra_bytes = extra_bytes.saturating_add(n as u64);
+                    if extra_bytes > (TAR_RECORDSIZE * 2) as u64 {
+                        return Err("archive contains oversized zero trailer".to_string());
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(format!("archive trailer read error: {e}")),
+            }
+        }
+        return Ok(None);
+    }
+    let recorded = parse_octal_field(&block[148..156])?;
+    let mut usum: u64 = 0;
+    let mut ssum: i64 = 0;
+    for (idx, &b) in block.iter().enumerate() {
+        let eff = if (148..156).contains(&idx) { b' ' } else { b };
+        usum += u64::from(eff);
+        ssum += i64::from(eff as i8);
+    }
+    if recorded != usum && !(ssum >= 0 && recorded == (ssum as u64)) {
+        return Err("invalid USTAR header checksum".to_string());
+    }
+    let typeflag = if block[156] == 0 { b'0' } else { block[156] };
+    if typeflag != b'0' && typeflag != b'1' {
+        return Err(format!("archive refuses symlinks and special member type '{}'", typeflag as char));
+    }
+    let linkname = parse_cstr_ascii(&block[157..257])?.to_string();
+    if (typeflag == b'0' && !linkname.is_empty()) || (typeflag == b'1' && linkname.is_empty()) {
+        return Err("invalid USTAR linkname for entry type".to_string());
+    }
+    let leaf = parse_cstr_ascii(&block[0..100])?;
+    let prefix = if &block[257..262] == b"ustar" { parse_cstr_ascii(&block[345..500])? } else { "" };
+    let name = if prefix.is_empty() { leaf.to_string() } else { format!("{prefix}/{leaf}") };
+    let mode_u64 = parse_octal_field(&block[100..108])?;
+    if (mode_u64 & !0o777) != 0 {
+        return Err(format!("unsafe file mode {:o} on '{name}'", mode_u64));
+    }
+    let size = parse_octal_field(&block[124..136])?;
+    if typeflag == b'1' && size != 0 {
+        return Err("hardlink USTAR entry must have zero payload size".to_string());
+    }
+    Ok(Some(UstarMemberHeader {
+        name,
+        mode: u32::try_from(mode_u64).unwrap_or(0o644),
+        size,
+        typeflag,
+        linkname,
+    }))
 }
