@@ -211,14 +211,14 @@ fn stage_plan<B: LogicalBudgetPort, R: Borrow<FrozenRows>>(
 
 /// Authenticate in the host, then cross-check the exact projection before
 /// touching the source. A zero-row group never gets a later node callback.
-fn check_sites<B: LogicalBudgetPort, R: Borrow<FrozenRows>>(
+pub(crate) fn check_sites_spec(
     group: &RuleGroupV1,
     schedule: &ConsumerSchedule,
     inputs: &SerialGroupInputs<'_>,
-    host: &SerialStage<'_, B, R>,
+    binding: ExecutionBinding,
+    sites: &[SerialCallSite<'_>],
     cancellation: &mut dyn CancellationPort,
 ) -> Result<(), PortError> {
-    let sites = host.sites;
     if sites.len() != group.nodes.len() || sites.len() != inputs.nodes.len() {
         return Err(PortError::InvalidData);
     }
@@ -229,7 +229,7 @@ fn check_sites<B: LogicalBudgetPort, R: Borrow<FrozenRows>>(
     for (index, site) in sites.iter().enumerate() {
         cancellation.check()?;
         site.check_installation()?;
-        if site.binding != host.binding
+        if site.binding != binding
             || site.group_id != group.group_id
             || site.node != &group.nodes[index]
             || site.effective != inputs.nodes[index].limits
@@ -255,27 +255,29 @@ fn check_sites<B: LogicalBudgetPort, R: Borrow<FrozenRows>>(
     Ok(())
 }
 
-fn check_terminals<B: LogicalBudgetPort, R: Borrow<FrozenRows>>(
+pub(crate) fn check_terminals_spec(
     group: &RuleGroupV1,
     inputs: &SerialGroupInputs<'_>,
-    host: &SerialStage<'_, B, R>,
+    sites: &[SerialCallSite<'_>],
+    terminals: &[TerminalSpec<'_>],
+    limits: TerminalGroupLimits,
     cancellation: &mut dyn CancellationPort,
 ) -> Result<(), PortError> {
-    if host.terminals.len() != group.sinks.len() {
+    if terminals.len() != group.sinks.len() {
         return Err(PortError::InvalidData);
     }
-    if host.terminals.len() > host.limits.max_terminals {
+    if terminals.len() > limits.max_terminals {
         return Err(PortError::Limit);
     }
     let mut total_columns = 0usize;
-    for (spec, sink) in host.terminals.iter().zip(&group.sinks) {
+    for (spec, sink) in terminals.iter().zip(&group.sinks) {
         cancellation.check()?;
         if spec.descriptor != &sink.adapter || spec.columns.len() != sink.inputs.len() {
             return Err(PortError::InvalidData);
         }
         total_columns = total_columns
             .checked_add(spec.columns.len())
-            .filter(|count| *count <= host.limits.max_columns)
+            .filter(|count| *count <= limits.max_columns)
             .ok_or(PortError::Limit)?;
         for (col, reference) in spec.columns.iter().zip(&sink.inputs) {
             cancellation.check()?;
@@ -293,8 +295,8 @@ fn check_terminals<B: LogicalBudgetPort, R: Borrow<FrozenRows>>(
                 RuleInputRefV1::EarlierNode { node, column } => {
                     let node_idx = usize::try_from(node).map_err(|_| PortError::Limit)?;
                     let col_idx = usize::try_from(column).map_err(|_| PortError::Limit)?;
-                    let prefix = host.sites.get(..node_idx).ok_or(PortError::InvalidData)?;
-                    let target = host.sites.get(node_idx).ok_or(PortError::InvalidData)?;
+                    let prefix = sites.get(..node_idx).ok_or(PortError::InvalidData)?;
+                    let target = sites.get(node_idx).ok_or(PortError::InvalidData)?;
                     if col_idx >= target.outputs.len() {
                         return Err(PortError::InvalidData);
                     }
@@ -325,8 +327,22 @@ fn stage_group<B: LogicalBudgetPort, R: Borrow<FrozenRows>>(
     cancellation: &mut dyn CancellationPort,
 ) -> Result<(), PortError> {
     cancellation.check()?;
-    check_sites(group, schedule, &inputs, &host, cancellation)?;
-    check_terminals(group, &inputs, &host, cancellation)?;
+    check_sites_spec(
+        group,
+        schedule,
+        &inputs,
+        host.binding,
+        host.sites,
+        cancellation,
+    )?;
+    check_terminals_spec(
+        group,
+        &inputs,
+        host.sites,
+        host.terminals,
+        host.limits,
+        cancellation,
+    )?;
     let (layout, prepared) = prepare_serial(
         group,
         schedule,

@@ -15,6 +15,7 @@ pub struct ColumnSpec<'a> {
 
 struct ColumnSlot<'a> {
     spec: ColumnSpec<'a>,
+    admitted: usize,
     next: usize,
     published: bool,
     values: Option<Vec<u64>>,
@@ -82,6 +83,7 @@ impl<'a> ColumnArena<'a> {
         for spec in specs {
             slots.push(ColumnSlot {
                 spec: *spec,
+                admitted: 0,
                 next: 0,
                 published: false,
                 values: None,
@@ -167,7 +169,7 @@ impl<'a> ColumnArena<'a> {
             return Err(PortError::InvalidData);
         }
         let slot = self.slots.get_mut(column).ok_or(PortError::InvalidData)?;
-        if slot.spec.consumers.get(slot.next) != Some(&consumer) {
+        if slot.admitted != slot.next || slot.spec.consumers.get(slot.next) != Some(&consumer) {
             return Err(PortError::Refused);
         }
         let values = slot.values.as_deref().ok_or(PortError::InvalidData)?;
@@ -179,6 +181,7 @@ impl<'a> ColumnArena<'a> {
             }
         };
         slot.next += 1;
+        slot.admitted = slot.next;
         if slot.next == slot.spec.consumers.len() {
             let bytes = mul(self.batch.rows, VALUE_BYTES)?;
             self.live = self.live.checked_sub(bytes).ok_or(PortError::InvalidData)?;
@@ -210,10 +213,14 @@ impl<'a> ColumnArena<'a> {
             let position = first.checked_add(index).ok_or(PortError::Limit)?;
             let position = u64::try_from(position).map_err(|_| PortError::Limit)?;
             let slot = self.slots.get_mut(id).ok_or(PortError::InvalidData)?;
-            if slot.spec.consumers.get(slot.next) != Some(&position) || slot.values.is_none() {
+            if slot.admitted != slot.next
+                || slot.spec.consumers.get(slot.next) != Some(&position)
+                || slot.values.is_none()
+            {
                 return Err(PortError::InvalidData);
             }
             slot.next += 1;
+            slot.admitted = slot.next;
         }
         for &id in slots {
             let values = self.slots[id]
@@ -235,12 +242,98 @@ impl<'a> ColumnArena<'a> {
         Ok(result)
     }
 
+    /// Borrow one declaration-ordered node input list during bounded parallel
+    /// admission without retiring its columns yet. `admitted` advances only if
+    /// the callback returns `Ok((value, true))`; `WaitForEarlier` (`false`) or
+    /// callback failure leaves `admitted` and `live` untouched so earlier
+    /// in-flight nodes can still settle and determine the canonical first error.
+    pub(crate) fn with_admitted_inputs<R>(
+        &mut self,
+        first: usize,
+        slots: &[usize],
+        read: impl FnOnce(&[&[u64]]) -> Result<(R, bool), PortError>,
+    ) -> Result<R, PortError> {
+        if self.failed {
+            return Err(PortError::Refused);
+        }
+        let mut inputs = Vec::new();
+        inputs
+            .try_reserve_exact(slots.len())
+            .map_err(|_| PortError::Limit)?;
+        for (index, &id) in slots.iter().enumerate() {
+            let position = first.checked_add(index).ok_or(PortError::Limit)?;
+            let position = u64::try_from(position).map_err(|_| PortError::Limit)?;
+            let local_prev = slots[..index]
+                .iter()
+                .filter(|&&earlier| earlier == id)
+                .count();
+            let slot = self.slots.get(id).ok_or(PortError::InvalidData)?;
+            let expected_idx = slot
+                .admitted
+                .checked_add(local_prev)
+                .ok_or(PortError::Limit)?;
+            if slot.spec.consumers.get(expected_idx) != Some(&position) {
+                return Err(PortError::InvalidData);
+            }
+            let Some(values) = slot.values.as_deref() else {
+                return Err(PortError::InvalidData);
+            };
+            inputs.push(values);
+        }
+        let (result, commit) = read(&inputs)?;
+        drop(inputs);
+        if commit {
+            for &id in slots {
+                self.slots[id].admitted += 1;
+            }
+        }
+        Ok(result)
+    }
+
+    /// Retire one previously admitted node's input positions at topological
+    /// settlement time, releasing last-use columns at the exact serial point
+    /// immediately before publishing that node's verified outputs.
+    pub(crate) fn retire_admitted_inputs(
+        &mut self,
+        first: usize,
+        slots: &[usize],
+    ) -> Result<(), PortError> {
+        if self.failed {
+            return Err(PortError::Refused);
+        }
+        self.failed = true;
+        for (index, &id) in slots.iter().enumerate() {
+            let position = first.checked_add(index).ok_or(PortError::Limit)?;
+            let position = u64::try_from(position).map_err(|_| PortError::Limit)?;
+            let slot = self.slots.get_mut(id).ok_or(PortError::InvalidData)?;
+            if slot.next >= slot.admitted
+                || slot.spec.consumers.get(slot.next) != Some(&position)
+                || slot.values.is_none()
+            {
+                return Err(PortError::InvalidData);
+            }
+            slot.next += 1;
+        }
+        for &id in slots {
+            let slot = &mut self.slots[id];
+            if slot.next == slot.spec.consumers.len() && slot.values.take().is_some() {
+                let bytes = mul(self.batch.rows, VALUE_BYTES)?;
+                self.live = self.live.checked_sub(bytes).ok_or(PortError::InvalidData)?;
+            }
+        }
+        self.failed = false;
+        Ok(())
+    }
+
     /// All expected outputs must be published and all declared positions
     /// consumed. A dropped or incomplete arena confers no success evidence.
     pub fn finish(self) -> Result<(), PortError> {
         if self.failed
             || self.slots.iter().any(|slot| {
-                !slot.published || slot.next != slot.spec.consumers.len() || slot.values.is_some()
+                !slot.published
+                    || slot.admitted != slot.next
+                    || slot.next != slot.spec.consumers.len()
+                    || slot.values.is_some()
             })
         {
             return Err(PortError::InvalidData);
@@ -388,5 +481,57 @@ mod tests {
         );
         assert_eq!(arena.publish(BATCH, 0, &[1, 2]), Err(PortError::Refused));
         assert_eq!(arena.finish(), Err(PortError::InvalidData));
+    }
+
+    #[test]
+    fn admitted_inputs_support_repeated_reads_retry_without_advancing_and_retire_at_settlement() {
+        let specs = [ColumnSpec {
+            consumers: &[10, 11],
+            min: 0,
+            max: 100,
+        }];
+        let mut arena = ColumnArena::new(BATCH, &specs, 1, 2, 64).unwrap();
+        arena.publish(BATCH, 0, &[17, 29]).unwrap();
+        assert_eq!(arena.live_logical_bytes(), 64);
+
+        // A wrong consumer position returns InvalidData without poisoning the arena.
+        assert_eq!(
+            arena.with_admitted_inputs(9, &[0, 0], |_| Ok(((), true))),
+            Err(PortError::InvalidData)
+        );
+        // WaitForEarlier (commit = false) borrows repeated columns without advancing admitted.
+        let preview = arena
+            .with_admitted_inputs(10, &[0, 0], |inputs| {
+                Ok(((inputs[0].to_vec(), inputs[1].to_vec()), false))
+            })
+            .unwrap();
+        assert_eq!(preview, (vec![17, 29], vec![17, 29]));
+        assert_eq!(
+            arena.retire_admitted_inputs(10, &[0, 0]),
+            Err(PortError::InvalidData)
+        );
+
+        // Rebuild clean arena to verify full commit -> held buffer -> retire release lifecycle.
+        let mut arena = ColumnArena::new(BATCH, &specs, 1, 2, 64).unwrap();
+        arena.publish(BATCH, 0, &[17, 29]).unwrap();
+        arena
+            .with_admitted_inputs(10, &[0, 0], |inputs| {
+                assert_eq!(inputs, &[&[17, 29][..], &[17, 29][..]]);
+                Ok(((), false))
+            })
+            .unwrap();
+        // Retrying the exact same declaration order succeeds because commit=false did not advance.
+        arena
+            .with_admitted_inputs(10, &[0, 0], |inputs| {
+                assert_eq!(inputs, &[&[17, 29][..], &[17, 29][..]]);
+                Ok(((), true))
+            })
+            .unwrap();
+        // Column remains live while admitted in flight before topological settlement.
+        assert_eq!(arena.live_logical_bytes(), 64);
+        arena.retire_admitted_inputs(10, &[0, 0]).unwrap();
+        assert_eq!(arena.live_logical_bytes(), 48);
+        assert_eq!(arena.peak_logical_bytes(), 64);
+        arena.finish().unwrap();
     }
 }
