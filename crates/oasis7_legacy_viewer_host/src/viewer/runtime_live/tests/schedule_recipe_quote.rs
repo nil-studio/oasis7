@@ -343,7 +343,8 @@ fn runtime_schedule_recipe_quote_uses_factory_site_materials_not_global_stock() 
 }
 
 #[test]
-fn runtime_schedule_recipe_quote_requires_factory_builder_electricity_not_world_pool() {
+fn runtime_schedule_recipe_quote_enforces_owner_power_auth_alias_and_material_gates_on_shared_server()
+ {
     let _guard = lock_test_llm_env();
     let mut server = ViewerRuntimeLiveServer::new(
         ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
@@ -359,18 +360,79 @@ fn runtime_schedule_recipe_quote_requires_factory_builder_electricity_not_world_
         .cloned()
         .expect("seed agent");
     let (public_key, private_key) = test_signer(180);
+    let player_id = "local-test-player-schedule-quote-read-gates";
     register_runtime_session_with_options(
         &mut server,
-        "local-test-player-schedule-quote-owner-power",
+        player_id,
         Some(agent_id.as_str()),
         true,
-        282,
+        280,
         public_key.as_str(),
         private_key.as_str(),
     );
     server
         .seed_smelter_affordability_debug_scenario()
         .expect("seed smelter factory");
+
+    // 1. Auth proof, invalid signature, and non-canonical recipe alias gates leave world state untouched.
+    server
+        .world
+        .set_agent_resource_balance(
+            agent_id.as_str(),
+            oasis7_agent_api::world_action::ResourceKind::Electricity,
+            32,
+        )
+        .expect("seed electricity");
+    server
+        .world
+        .set_agent_resource_balance(
+            agent_id.as_str(),
+            oasis7_agent_api::world_action::ResourceKind::Data,
+            16,
+        )
+        .expect("seed data");
+    let state_before_auth = server.world.state().clone();
+    let unsigned = crate::viewer::ScheduleRecipeQuoteRequest {
+        factory_id: crate::viewer::FACTORY_SMELTER_MK1.to_string(),
+        recipe_id: "recipe.smelter.iron_ingot".to_string(),
+        batches: 1,
+        player_id: player_id.to_string(),
+        public_key: None,
+        auth: None,
+    };
+    let mut tampered = signed_schedule_recipe_quote_request(
+        crate::viewer::FACTORY_SMELTER_MK1,
+        "recipe.smelter.iron_ingot",
+        1,
+        player_id,
+        281,
+        public_key.as_str(),
+        private_key.as_str(),
+    );
+    tampered.auth.as_mut().expect("signed auth").signature = "00".repeat(64);
+    let alias_request = signed_schedule_recipe_quote_request(
+        crate::viewer::FACTORY_SMELTER_MK1,
+        "recipe.iron_ingot",
+        1,
+        player_id,
+        282,
+        public_key.as_str(),
+        private_key.as_str(),
+    );
+    for (req, expected_code) in [
+        (unsigned, "auth_proof_required"),
+        (tampered, "auth_signature_invalid"),
+        (alias_request, "schedule_recipe_quote_rejected"),
+    ] {
+        let err = server
+            .handle_schedule_recipe_quote(req)
+            .expect_err("invalid schedule recipe quote request must be rejected");
+        assert_eq!(err.code, expected_code);
+        assert_eq!(err.action_id.as_deref(), Some("quote_schedule_recipe"));
+    }
+    assert_eq!(server.world.state(), &state_before_auth);
+
+    // 2. Drained builder electricity (0) fails even when world electricity pool has 32.
     server
         .world
         .set_agent_resource_balance(
@@ -379,69 +441,35 @@ fn runtime_schedule_recipe_quote_requires_factory_builder_electricity_not_world_
             0,
         )
         .expect("drain factory builder electricity");
-    server
-        .world
-        .set_agent_resource_balance(
-            agent_id.as_str(),
-            oasis7_agent_api::world_action::ResourceKind::Data,
-            16,
-        )
-        .expect("seed builder data");
     server.world.set_resource_balance(
         oasis7_agent_api::world_action::ResourceKind::Electricity,
         32,
     );
-
-    let err = server
+    let zero_power_err = server
         .handle_schedule_recipe_quote(signed_schedule_recipe_quote_request(
             crate::viewer::FACTORY_SMELTER_MK1,
             "recipe.smelter.iron_ingot",
             2,
-            "local-test-player-schedule-quote-owner-power",
+            player_id,
             283,
             public_key.as_str(),
             private_key.as_str(),
         ))
         .expect_err("world electricity must not fund a quote for an unpowered builder");
-
-    assert_eq!(err.code, "schedule_recipe_quote_rejected");
+    assert_eq!(zero_power_err.code, "schedule_recipe_quote_rejected");
     assert!(
-        err.message.contains("requires 16 electricity, available 0"),
+        zero_power_err
+            .message
+            .contains("requires 16 electricity, available 0"),
         "owner-held power should be the quote affordability source: {}",
-        err.message
+        zero_power_err.message
     );
-    assert_eq!(err.target_agent_id.as_deref(), Some(agent_id.as_str()));
-}
+    assert_eq!(
+        zero_power_err.target_agent_id.as_deref(),
+        Some(agent_id.as_str())
+    );
 
-#[test]
-fn runtime_schedule_recipe_quote_reports_factory_builder_electricity_after_not_world_pool() {
-    let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Script),
-    )
-    .expect("runtime server");
-    let agent_id = server
-        .world
-        .state()
-        .agents
-        .keys()
-        .next()
-        .cloned()
-        .expect("seed agent");
-    let (public_key, private_key) = test_signer(182);
-    register_runtime_session_with_options(
-        &mut server,
-        "local-test-player-schedule-quote-owner-after",
-        Some(agent_id.as_str()),
-        true,
-        285,
-        public_key.as_str(),
-        private_key.as_str(),
-    );
-    server
-        .seed_smelter_affordability_debug_scenario()
-        .expect("seed smelter factory");
+    // 3. Builder-held electricity (32) authorizes quote and computes electricity_after (16) when world pool is 0.
     server
         .world
         .set_agent_resource_balance(
@@ -452,65 +480,23 @@ fn runtime_schedule_recipe_quote_reports_factory_builder_electricity_after_not_w
         .expect("seed builder electricity");
     server
         .world
-        .set_agent_resource_balance(
-            agent_id.as_str(),
-            oasis7_agent_api::world_action::ResourceKind::Data,
-            16,
-        )
-        .expect("seed builder data");
-    server
-        .world
         .set_resource_balance(oasis7_agent_api::world_action::ResourceKind::Electricity, 0);
-
     let quote = server
         .handle_schedule_recipe_quote(signed_schedule_recipe_quote_request(
             crate::viewer::FACTORY_SMELTER_MK1,
             "recipe.smelter.iron_ingot",
             2,
-            "local-test-player-schedule-quote-owner-after",
-            286,
+            player_id,
+            284,
             public_key.as_str(),
             private_key.as_str(),
         ))
         .expect("builder-held electricity must authorize the quote");
-
     assert_eq!(quote.owner_agent_id, agent_id);
     assert_eq!(quote.electricity_cost, 16);
-    assert_eq!(
-        quote.electricity_after, 16,
-        "electricity_after must be derived from the factory builder's stock"
-    );
-}
+    assert_eq!(quote.electricity_after, 16);
 
-#[test]
-fn runtime_schedule_recipe_quote_rejects_when_factory_builder_electricity_is_insufficient() {
-    let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Script),
-    )
-    .expect("runtime server");
-    let agent_id = server
-        .world
-        .state()
-        .agents
-        .keys()
-        .next()
-        .cloned()
-        .expect("seed agent");
-    let (public_key, private_key) = test_signer(248);
-    register_runtime_session_with_options(
-        &mut server,
-        "local-test-player-schedule-quote-global-power",
-        Some(agent_id.as_str()),
-        true,
-        275,
-        public_key.as_str(),
-        private_key.as_str(),
-    );
-    server
-        .seed_smelter_affordability_debug_scenario()
-        .expect("seed smelter factory");
+    // 4. Boundary shortfall (15 < 16) rejects without debiting world pool (100), and material depletion gates next.
     server
         .world
         .set_agent_resource_balance(
@@ -531,22 +517,21 @@ fn runtime_schedule_recipe_quote_rejects_when_factory_builder_electricity_is_ins
         oasis7_agent_api::world_action::ResourceKind::Electricity,
         100,
     );
-
-    let request = signed_schedule_recipe_quote_request(
-        crate::viewer::FACTORY_SMELTER_MK1,
-        "recipe.smelter.iron_ingot",
-        2,
-        "local-test-player-schedule-quote-global-power",
-        276,
-        public_key.as_str(),
-        private_key.as_str(),
-    );
-    let err = server
-        .handle_schedule_recipe_quote(request)
+    let shortfall_err = server
+        .handle_schedule_recipe_quote(signed_schedule_recipe_quote_request(
+            crate::viewer::FACTORY_SMELTER_MK1,
+            "recipe.smelter.iron_ingot",
+            2,
+            player_id,
+            285,
+            public_key.as_str(),
+            private_key.as_str(),
+        ))
         .expect_err("builder-agent electricity must gate quote acceptance");
-    assert_eq!(err.code, "schedule_recipe_quote_rejected");
+    assert_eq!(shortfall_err.code, "schedule_recipe_quote_rejected");
     assert!(
-        err.message
+        shortfall_err
+            .message
             .contains("requires 16 electricity, available 15")
     );
     assert_eq!(
@@ -554,7 +539,7 @@ fn runtime_schedule_recipe_quote_rejects_when_factory_builder_electricity_is_ins
             .world
             .agent_resource_balance(
                 agent_id.as_str(),
-                oasis7_agent_api::world_action::ResourceKind::Electricity
+                oasis7_agent_api::world_action::ResourceKind::Electricity,
             )
             .expect("builder electricity after rejected quote"),
         15
@@ -563,17 +548,13 @@ fn runtime_schedule_recipe_quote_rejects_when_factory_builder_electricity_is_ins
         server
             .world
             .resource_balance(oasis7_agent_api::world_action::ResourceKind::Electricity),
-        100,
-        "an insufficient builder quote must not inspect or debit the world pool"
+        100
     );
     assert!(!server.world.journal().events.iter().any(|event| matches!(
         event.body,
         crate::runtime::WorldEventBody::Domain(crate::runtime::DomainEvent::RecipeStarted { .. })
     )));
 
-    // Once builder electricity is restored, the runtime material ledger remains
-    // authoritative as the next independent acceptance gate.  The world pool
-    // is intentionally left unchanged because it is not the recipe payer.
     server
         .world
         .set_agent_resource_balance(
@@ -599,18 +580,17 @@ fn runtime_schedule_recipe_quote_rejects_when_factory_builder_electricity_is_ins
         .world
         .set_ledger_material_balance(site_ledger, "carbon_fuel", 0)
         .expect("clear local carbon fuel");
-    let material_request = signed_schedule_recipe_quote_request(
-        crate::viewer::FACTORY_SMELTER_MK1,
-        "recipe.smelter.iron_ingot",
-        2,
-        "local-test-player-schedule-quote-global-power",
-        277,
-        public_key.as_str(),
-        private_key.as_str(),
-    );
     let material_err = server
-        .handle_schedule_recipe_quote(material_request)
-        .expect_err("global runtime material ledger must gate quote acceptance");
+        .handle_schedule_recipe_quote(signed_schedule_recipe_quote_request(
+            crate::viewer::FACTORY_SMELTER_MK1,
+            "recipe.smelter.iron_ingot",
+            2,
+            player_id,
+            286,
+            public_key.as_str(),
+            private_key.as_str(),
+        ))
+        .expect_err("runtime material ledger must gate quote acceptance");
     assert_eq!(material_err.code, "schedule_recipe_quote_rejected");
     assert!(material_err.message.contains("insufficient material"));
     assert_eq!(
@@ -618,7 +598,7 @@ fn runtime_schedule_recipe_quote_rejects_when_factory_builder_electricity_is_ins
             .world
             .agent_resource_balance(
                 agent_id.as_str(),
-                oasis7_agent_api::world_action::ResourceKind::Electricity
+                oasis7_agent_api::world_action::ResourceKind::Electricity,
             )
             .expect("builder electricity after material rejection"),
         32
@@ -629,95 +609,6 @@ fn runtime_schedule_recipe_quote_rejects_when_factory_builder_electricity_is_ins
             .resource_balance(oasis7_agent_api::world_action::ResourceKind::Electricity),
         100
     );
-}
-
-#[test]
-fn runtime_schedule_recipe_quote_rejects_alias_without_canonical_runtime_plan() {
-    let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Script),
-    )
-    .expect("runtime server");
-    let agent_id = server
-        .world
-        .state()
-        .agents
-        .keys()
-        .next()
-        .cloned()
-        .expect("seed agent");
-    let (public_key, private_key) = test_signer(252);
-    register_runtime_session_with_options(
-        &mut server,
-        "local-test-player-schedule-quote-alias",
-        Some(agent_id.as_str()),
-        true,
-        271,
-        public_key.as_str(),
-        private_key.as_str(),
-    );
-    server
-        .seed_smelter_affordability_debug_scenario()
-        .expect("seed smelter factory");
-    server
-        .world
-        .set_agent_resource_balance(
-            agent_id.as_str(),
-            oasis7_agent_api::world_action::ResourceKind::Electricity,
-            32,
-        )
-        .expect("seed electricity");
-    server
-        .world
-        .set_agent_resource_balance(
-            agent_id.as_str(),
-            oasis7_agent_api::world_action::ResourceKind::Data,
-            16,
-        )
-        .expect("seed data");
-    let state_before = server.world.state().clone();
-
-    let unsigned = crate::viewer::ScheduleRecipeQuoteRequest {
-        factory_id: crate::viewer::FACTORY_SMELTER_MK1.to_string(),
-        recipe_id: "recipe.smelter.iron_ingot".to_string(),
-        batches: 1,
-        player_id: "local-test-player-schedule-quote-alias".to_string(),
-        public_key: None,
-        auth: None,
-    };
-    let mut tampered = signed_schedule_recipe_quote_request(
-        crate::viewer::FACTORY_SMELTER_MK1,
-        "recipe.smelter.iron_ingot",
-        1,
-        "local-test-player-schedule-quote-alias",
-        272,
-        public_key.as_str(),
-        private_key.as_str(),
-    );
-    tampered.auth.as_mut().expect("signed auth").signature = "00".repeat(64);
-    let alias_request = signed_schedule_recipe_quote_request(
-        crate::viewer::FACTORY_SMELTER_MK1,
-        "recipe.iron_ingot",
-        1,
-        "local-test-player-schedule-quote-alias",
-        273,
-        public_key.as_str(),
-        private_key.as_str(),
-    );
-
-    for (req, expected_code) in [
-        (unsigned, "auth_proof_required"),
-        (tampered, "auth_signature_invalid"),
-        (alias_request, "schedule_recipe_quote_rejected"),
-    ] {
-        let err = server
-            .handle_schedule_recipe_quote(req)
-            .expect_err("invalid schedule recipe quote request must be rejected");
-        assert_eq!(err.code, expected_code);
-        assert_eq!(err.action_id.as_deref(), Some("quote_schedule_recipe"));
-    }
-    assert_eq!(server.world.state(), &state_before);
 }
 
 #[test]
@@ -760,4 +651,114 @@ fn runtime_schedule_recipe_quote_rejects_foreign_factory_ownership() {
     assert!(err.message.contains("factory owner mismatch"));
     assert_eq!(err.action_id.as_deref(), Some("quote_schedule_recipe"));
     assert_eq!(err.target_agent_id.as_deref(), Some(foreign_owner.as_str()));
+}
+
+#[test]
+fn runtime_schedule_recipe_liquidity_quote_exposes_three_presets_and_durability_thresholds() {
+    let _guard = lock_test_llm_env();
+    let cfg = ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
+        .with_decision_mode(ViewerLiveDecisionMode::Script);
+    let mut server = ViewerRuntimeLiveServer::new(cfg).expect("runtime server");
+    let agent_id = server.world.state().agents.keys().next().cloned().unwrap();
+    let (pub_k, priv_k) = test_signer(181);
+    let player = "local-test-player-liquidity-quote";
+    register_runtime_session_with_options(
+        &mut server,
+        player,
+        Some(&agent_id),
+        true,
+        282,
+        &pub_k,
+        &priv_k,
+    );
+    server.seed_smelter_affordability_debug_scenario().unwrap();
+    use oasis7_agent_api::world_action::ResourceKind::Electricity;
+    server
+        .world
+        .set_agent_resource_balance(&agent_id, Electricity, 132)
+        .unwrap();
+    let site = crate::runtime::MaterialLedgerId::site("site-smelter");
+    server
+        .world
+        .set_ledger_material_balance(site.clone(), "iron_ore", 64)
+        .unwrap();
+    server
+        .world
+        .set_ledger_material_balance(site, "carbon_fuel", 20)
+        .unwrap();
+    let set_smelter = |srv: &mut ViewerRuntimeLiveServer, ppm: i64| {
+        let mut snap = srv.world.snapshot();
+        let f = snap
+            .state
+            .factories
+            .get_mut(crate::viewer::FACTORY_SMELTER_MK1)
+            .unwrap();
+        let tag = oasis7_agent_api::world_quote::BATCH_LADDER_ACTIVE_TAG.to_string();
+        if !f.spec.tags.contains(&tag) {
+            f.spec.tags.push(tag);
+        }
+        f.durability_ppm = ppm;
+        srv.world =
+            oasis7_runtime_host::world::from_snapshot(snap, srv.world.journal().clone()).unwrap();
+    };
+    set_smelter(&mut server, 499_999);
+
+    let req = signed_schedule_recipe_quote_request(
+        crate::viewer::FACTORY_SMELTER_MK1,
+        "recipe.smelter.iron_ingot",
+        6,
+        player,
+        283,
+        &pub_k,
+        &priv_k,
+    );
+    let view = server.handle_schedule_recipe_liquidity_quote(req).unwrap();
+    let wire = serde_json::to_value(&view).unwrap();
+    assert_eq!(wire["throughput_quantum_k"], 2);
+    assert_eq!(wire["durability_tier"], "mild_degradation");
+    assert_eq!(
+        (
+            view.base.base_duration_ticks,
+            view.base_electricity_cost,
+            view.durability_power_surcharge,
+            view.base.electricity_cost
+        ),
+        (3, 48, 12, 60)
+    );
+    let tiers: Vec<_> = view
+        .batch_presets
+        .iter()
+        .map(|p| {
+            (
+                p.batches,
+                p.effective_duration_ticks,
+                p.finished_product_units,
+                p.electricity_cost,
+                p.can_afford_build_and_transfer,
+            )
+        })
+        .collect();
+    assert_eq!(
+        tiers,
+        vec![
+            (2, 1, 6, 20, true),
+            (6, 3, 18, 60, true),
+            (12, 6, 36, 120, false)
+        ]
+    );
+
+    set_smelter(&mut server, 0);
+    let req0 = signed_schedule_recipe_quote_request(
+        crate::viewer::FACTORY_SMELTER_MK1,
+        "recipe.smelter.iron_ingot",
+        2,
+        player,
+        284,
+        &pub_k,
+        &priv_k,
+    );
+    let err = server
+        .handle_schedule_recipe_liquidity_quote(req0)
+        .unwrap_err();
+    assert!(err.message.contains("FactoryDurabilityExhausted"));
 }

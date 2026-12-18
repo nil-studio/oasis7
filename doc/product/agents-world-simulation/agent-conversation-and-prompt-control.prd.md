@@ -9,7 +9,7 @@
 - 配对产品设计：[`doc/product/agents-world-simulation/agent-conversation-and-prompt-control.design.md`](agent-conversation-and-prompt-control.design.md)
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
-- Last reviewed：2026-12-16
+- Last reviewed：2026-12-17
 - 专业域权威：[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`Viewer 手册`](../../world-simulator/viewer/viewer-manual.manual.md)
 
 本文承载玩家与 Agent 对话、复用 Prompt 草稿以及在受支持时调整 Agent Prompt/目标的长期产品承诺。它不绑定早期旧客户端面板，也不拥有协议字段、前端状态、patch 算法、鉴权、持久化或测试步骤。
@@ -88,7 +88,7 @@
 >   - `V-SOURCE`（[来源/恢复及输入验证方法](../../world-simulator/viewer/viewer-manual.manual.md#prompt-source-clear-stale-validation)）：固定独立 expected 与适用真实表面核对。
 >   - `V-S6-WEB`（[原 S6](../../../testing-manual.md)、[Web 原结果闭环](../../testing/manual/web-ui-agent-browser-closure-manual.manual.md#qa-infrastructure-receiver-evidence-boundary) 联合 `V-SOURCE`）：原 authority/协议与可见输入分别核对。
 > - **共同静态审读基线**：
->   - **默认基线 `B-ef28`（2026-10-15）**：未单独标注`核对日期与基线`的卡片默认固定 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad` 与 [实现任务 PR #3686](https://github.com/nil-studio/oasis7/pull/3686)（只读静态核对生产代码与测试源码，未运行真实 Runtime、浏览器或真人验收）。
+>   - **默认基线 `B-ef28`（2026-10-15）**：未单独标注`核对日期与基线`的卡片默认固定 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`、[prompt_control_enhanced.rs](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/control_plane/prompt_control_enhanced.rs) 对应行号与 [实现任务 PR #3686](https://github.com/nil-studio/oasis7/pull/3686)（只读静态核对生产代码与测试源码，未运行真实 Runtime、浏览器或真人验收）。
 >   - **基线 `B-3c0a`（2026-10-17）**：需求、设计与静态实现固定 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`（只读静态核查环境，未运行测试、模型、浏览器、IME、Runtime 或部署，不作当前 `main` 组合验证；其中 `003`/`006` 由固定生产源码支持对应子范围，尚无精确实现交付 PR 归属，`#4694` 为文档任务不作实现交付依据）。
 
 <a id="req-prompt-001"></a>
@@ -101,7 +101,7 @@ Trace ID: O7-REQ-14ddd9ba-2d94-48e8-b2e4-0dbae26ddc36
 - 设计验证方法：`V-ENTRY`（PV13 目标/资格、PV15 能力收窄）。
 - 本次设计核对：2026-11-05；已合基线 `d53e6e745d68c88f59d9aca009cd94451fb6be44` 与本次专业设计/方法；设计接收不改变原实现状态、实际支持或历史证据范围。
 - 实现状态：部分实现
-- 实现与验证依据：[同 `B-ef28`](#prompt-shared-review-baselines)；[固定实现源码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/control_plane/prompt_control_enhanced.rs#L330)（服务端 session/binding/Agent 访问校验）；剩余所有入口的目标/权限显示与选择负例待补。
+- 实现与验证依据：[同 `B-ef28`（`prompt_control_enhanced.rs#L330`）](#prompt-shared-review-baselines)（服务端 session/binding/Agent 访问校验）；剩余所有入口的目标/权限显示与选择负例待补。
 - 剩余范围：逐入口完成当前Agent/权限读面、能力协商和错误关联，按PV13核自身、他人、无目标、失权与旧回包；现有部分实现和实际入口/玩家理解仍分别取证。无Prompt入口保留真实能力边界，不新增默认授权。
 
 - 适用条件：玩家进入对话或 Prompt/目标调整入口。
@@ -157,7 +157,7 @@ Trace ID: O7-REQ-59fca4ef-cd56-44ee-b982-b5eb9e15a111
 - 系统设计依据：[原PromptControl结果](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#promptcontrol-system-contract)及[Command结果接收](../../world-simulator/viewer/viewer-page-module-design-2026-06-18.design.md#uiux-command-form-result)把Preview、accepted/pending、authority applied与runner实际消费分开；请求关联、权限、真实receipt和scope共同决定显示，不从送达ACK推导应用。
 - 设计验证方法：`V-S6-WEB`（S6 与 Web 原结果闭环）。
 - 实现状态：部分实现
-- 实现与验证依据：[同 `B-ef28`](#prompt-shared-review-baselines)；[固定实现源码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/control_plane/prompt_control_enhanced.rs#L610)（authority 结果枚举与 JS 按 status 消费 accepted/applied）；剩余真实 surface 组合与迟到 error 隔离待补。
+- 实现与验证依据：[同 `B-ef28`（`prompt_control_enhanced.rs#L610`）](#prompt-shared-review-baselines)（authority 结果枚举与 JS 按 status 消费 accepted/applied）；剩余真实 surface 组合与迟到 error 隔离待补。
 - 剩余范围：仍须完成各声明入口的等待/结果接线及迟到error隔离，分开authority提交和runner读回；沿原S6与真实表面方法验证，不由旧切片、ACK或静态图稿代签完整组合。
 
 - 适用条件：入口或 authority 返回请求接受，但没有实际应用结果。
@@ -175,7 +175,7 @@ Trace ID: O7-REQ-b6140b6c-ca2c-4734-84ce-7963f9385fff
 - 系统设计依据：[逐入口能力适用性](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#prompt-command-entry-applicability)及[Prompt动作与边界](../../world-simulator/viewer/viewer-account-agent-uiux.design.md#r-cmd-09)只消费当前协商和真实adapter提供的preview、rollback、回执与scope；legacy TCP、SDK/HTTP缺路由或缺回执时明确收窄，包装不继承不存在的恢复/持久化。
 - 设计验证方法：`V-ENTRY`（PV15 缺能力/回执、PV09 兼容边界）。
 - 实现状态：部分实现
-- 实现与验证依据：[同 `B-ef28`](#prompt-shared-review-baselines)；[固定实现源码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/control_plane/prompt_control_enhanced.rs#L238)（能力协商、unsupported 拒绝与 `runtime_instance` 范围）；剩余各 surface 的持久性/恢复说明和真实用户可读性待补。
+- 实现与验证依据：[同 `B-ef28`（`prompt_control_enhanced.rs#L238`）](#prompt-shared-review-baselines)（能力协商、unsupported 拒绝与 `runtime_instance` 范围）；剩余各 surface 的持久性/恢复说明和真实用户可读性待补。
 - 剩余范围：逐实际入口实现并验证能力缺项、原请求结果关联、适用的preview/rollback与runtime_instance范围说明；HTTP只读/无Prompt、旧客户端或unsupported不扩大支持。PV15及各原入口方法仍待真实同候选运行和可读性验收。
 
 - 适用条件：某 surface 不支持 preview、rollback、持久化或完整回执。
@@ -212,7 +212,7 @@ Trace ID: O7-REQ-458146d9-d3c2-4e14-935d-29a91594e8dd
 - 系统设计依据：[失权优先的原authority](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#promptcontrol-system-contract)及[Command权限结果接收](../../world-simulator/viewer/viewer-page-module-design-2026-06-18.design.md#uiux-command-form-result)先核控制/授权，再判断版本；失权隐藏最新值/差异，旧草稿只保持未提交和安全原因，不提供提交、重放或转移。
 - 设计验证方法：`V-S6-WEB`（S6 与 Web 权限闭环、PV07 隐私/失权）。
 - 实现状态：部分实现
-- 实现与验证依据：[同 `B-ef28`](#prompt-shared-review-baselines)；[固定实现源码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/control_plane/prompt_control_enhanced.rs#L330)（`control_lost` 先于版本检查且 hidden 返回）；剩余草稿不可提交/迁移与多会话 UI 恢复完整验收待补。
+- 实现与验证依据：[同 `B-ef28`（`prompt_control_enhanced.rs#L330`）](#prompt-shared-review-baselines)（`control_lost` 先于版本检查且 hidden 返回）；剩余草稿不可提交/迁移与多会话 UI 恢复完整验收待补。
 - 剩余范围：仍须落实草稿不可提交/迁移、当前身份的权限过滤、切账号/Agent后的私有值清理和迟到回包隔离；多会话/多表面按原S6及PV07取得真实结果，新的合法读取不复活旧草稿权限。
 
 - 适用条件：编辑期间 Agent 绑定、转让、撤销、owner/组织授权或玩家控制资格发生变化。
@@ -230,7 +230,7 @@ Trace ID: O7-REQ-a9797fdb-39f7-48fb-9202-9700d9d86159
 - 系统设计依据：[有权最新值的生产者](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#prompt-authorized-value-projection)及[保草稿/比较/重编消费者](../../world-simulator/viewer/viewer-account-agent-uiux.design.md#prompt-source-clear-stale-consumer)在当前控制仍有效时保留D及旧基准，读获权最新值后显式Compare/Re-edit/Reload/Discard；读取或恢复失败给真实原因，任何选择不自动Apply。
 - 设计验证方法：`V-SOURCE`（PV06–10 有权 stale、失败读回与旧响应）。
 - 实现状态：部分实现
-- 实现与验证依据：[同 `B-ef28`](#prompt-shared-review-baselines)；[固定实现源码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/control_plane/prompt_control_enhanced.rs#L538)（合法授权下 `version_conflict` 返回 Stale 及刷新下一步）；剩余本地草稿/差异/放弃路径与旧 error 不覆盖新请求待补。
+- 实现与验证依据：[同 `B-ef28`（`prompt_control_enhanced.rs#L538`）](#prompt-shared-review-baselines)（合法授权下 `version_conflict` 返回 Stale 及刷新下一步）；剩余本地草稿/差异/放弃路径与旧 error 不覆盖新请求待补。
 - 剩余范围：仍须实现本地draft与最新profile/effective分层、合法差异/刷新/重编/放弃及失败读回；当前缺完整投影/页面接线，不能把静态文字或profile-only切片作闭合。按PV06–10验证旧error不改新请求、无静默合并/换键重投及真实表面恢复。
 
 - 适用条件：控制/授权仍有效，但当前生效 Prompt/目标被其他合法 authority 改变。
@@ -248,7 +248,7 @@ Trace ID: O7-REQ-92124092-6021-49e4-8def-33038e20b637
 - 系统设计依据：[提交重验与单一结果](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#promptcontrol-system-contract)沿原身份/版本/授权/目标guard、同键幂等及原请求生命周期关联，规定普通和竞态提交都呈现单一真实authority结果；不乐观成功、静默重试或复制提交。
 - 设计验证方法：`V-S6-WEB`（S6 竞态/幂等、PV12 旧响应与恢复再失败）。
 - 实现状态：部分实现
-- 实现与验证依据：[同 `B-ef28`](#prompt-shared-review-baselines)；[固定实现源码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/control_plane/prompt_control_enhanced.rs#L448)（服务端当前身份/版本校验、result ledger 去重及竞态测试）；剩余 JS `handleError` 未先校验 `request_id`/Agent，旧 error 可污染新反馈。
+- 实现与验证依据：[同 `B-ef28`（`prompt_control_enhanced.rs#L448`）](#prompt-shared-review-baselines)（服务端当前身份/版本校验、result ledger 去重及竞态测试）；剩余 JS `handleError` 未先校验 `request_id`/Agent，旧 error 可污染新反馈。
 - 剩余范围：既有JS handleError未先核request_id/Agent的历史实施缺口保留；仍须完成当前请求与目标/玩家/连接的全关联、迟到error隔离和全部消费者接线。按原S6与PV12核普通提交、竞态、同键异内容及未知原结果；本轮无新运行结果。
 
 - 适用条件：玩家提交编辑草稿，或提交期间再次发生竞态。
@@ -266,7 +266,7 @@ Trace ID: O7-REQ-3bbcade1-3f73-4899-b324-f857fd27b245
 - 系统设计依据：[真实失败与有限下一步](../../world-simulator/viewer/viewer-account-agent-uiux.design.md#prompt-input-and-failure-consumer)接原请求reason/code和真实能力，区分字段/认证/runner/unknown/读取容量失败；恢复再次失败保留两次原因、原一次自动恢复预算和安全停止，不静默fallback或无限pending。
 - 设计验证方法：`V-SOURCE`（PV06–12 原失败与恢复再次失败）。
 - 实现状态：部分实现
-- 实现与验证依据：[同 `B-ef28`](#prompt-shared-review-baselines)；[固定实现源码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/control_plane/prompt_control_enhanced.rs#L538)（结构化 `reason_code`/`next_step` 及 JS 拒绝状态消费）；剩余完整失败路径可理解性及跨请求 error 隔离待补。
+- 实现与验证依据：[同 `B-ef28`（`prompt_control_enhanced.rs#L538`）](#prompt-shared-review-baselines)（结构化 `reason_code`/`next_step` 及 JS 拒绝状态消费）；剩余完整失败路径可理解性及跨请求 error 隔离待补。
 - 剩余范围：仍须按各真实入口落实准确原因/next_step、一次恢复预算、旧error隔离及原件unknown边界；按PV06–12与原API方法分别验证失败、恢复再失败和玩家可理解性，已有控制丢失切片不代签全部失败组合。
 
 - 适用条件：出现非 `control-lost` 的 rejected/blocked 或受支持恢复失败。
@@ -284,7 +284,7 @@ Trace ID: O7-REQ-36cc9e9d-eaa7-436f-b16b-6f6af089b04c
 - 系统设计依据：[authority应用范围](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#promptcontrol-system-contract)及[Command范围表达](../../world-simulator/viewer/viewer-page-module-design-2026-06-18.design.md#uiux-command-form-result)限定applied为原runtime_instance/none/none等真实scope tuple；不由当前profile读取、重连、reload或表面成功推导永久保存、跨会话/入口同步。
 - 设计验证方法：`V-S6-WEB`（S6 与 Web 范围闭环、PV09 实例/来源）。
 - 实现状态：部分实现
-- 实现与验证依据：[同 `B-ef28`](#prompt-shared-review-baselines)；[固定实现源码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/control_plane/prompt_control_enhanced.rs#L623)（应用范围 `runtime_instance`，`persistence`/`sync` 均 `None`）；剩余所有入口展示与重连/重启的产品范围验收待补。
+- 实现与验证依据：[同 `B-ef28`（`prompt_control_enhanced.rs#L623`）](#prompt-shared-review-baselines)（应用范围 `runtime_instance`，`persistence`/`sync` 均 `None`）；剩余所有入口展示与重连/重启的产品范围验收待补。
 - 剩余范围：仍须逐声明入口展示并对账真实scope、重连/重启和旧epoch结果，分开authority应用与runner消费；原S6、Web闭环及PV09验证无持久化/同步外推，历史部分实现与证据范围保持。
 
 - 适用条件：专业 authority 已确认本次 Prompt/目标变更实际应用，但没有另行确认永久保存或其他入口同步。

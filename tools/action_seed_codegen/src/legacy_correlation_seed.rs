@@ -36,6 +36,10 @@ fn owner_path(path: &str) -> String {
         "crate::service_admission::CanonicalIntentResultV1",
         "crate::world_service_wire::CanonicalIntentResultV1",
     )
+    .replace(
+        "crate::service_admission::AuthenticatedLookup",
+        "crate::world_service_wire::AuthenticatedLookup",
+    )
     .replace("crate::service_admission::", "crate::world_service::")
     .replace(
         "oasis7_client_api::safe_alternative::",
@@ -178,6 +182,28 @@ fn specialize_legacy_result(model: &mut Model) -> Result<(), String> {
     Ok(())
 }
 
+// The concrete audit binds the lookup original to the same legacy payload root.
+fn specialize_legacy_lookup(model: &mut Model) -> Result<(), String> {
+    let Some((_, Decl::Struct(lookup))) = model.types.get_mut("AuthenticatedLookup") else {
+        return Err("missing authenticated lookup declaration".into());
+    };
+    if lookup.generics.to_token_stream().to_string()
+        != "< C = UnsupportedWireVariant , S = TaskSchedulerIntentV1 >"
+        || lookup.generics.where_clause.is_some()
+    {
+        return Err("authenticated lookup parameters changed".into());
+    }
+    let original = lookup
+        .fields
+        .iter_mut()
+        .find(|field| field.ident.as_ref().is_some_and(|id| id == "original"))
+        .ok_or("missing authenticated lookup original")?;
+    let operation = bindings::Graph::legacy_scheduler_operation();
+    original.ty = syn::parse_quote!(WorldServicePayloadV1<oasis7_proto::viewer::AgentChatRequest, SchedulerIntentV1<#operation>>);
+    lookup.generics = syn::Generics::default();
+    Ok(())
+}
+
 pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
     let mut model = Model::load(root)?;
     // Restrict extra inventory to the exact Viewer declarations consumed by
@@ -260,9 +286,11 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
     specialize_scheduler(&mut model)?;
     specialize_legacy_payload(&mut model)?;
     specialize_legacy_result(&mut model)?;
+    specialize_legacy_lookup(&mut model)?;
     let mut closure = model.closure_from(&[
         "SignedReadRequest",
         "SubmitIntentRequest",
+        "LookupIntentRequest",
         "BudgetContractV1",
         "RuntimeBindingV1",
         "ProviderObservation",
@@ -351,10 +379,12 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
     closure.insert("SchedulerIntentV1".into());
     closure.insert("WorldServicePayloadV1".into());
     closure.insert("CanonicalIntentResultV1".into());
+    closure.insert("AuthenticatedLookup".into());
     let mut identities = BTreeSet::new();
     for name in &closure {
         let (file, decl) = &model.types[name];
         let signed_leaf = [
+            "AuthenticatedLookup",
             "CanonicalIntentResultV1",
             "WorldServicePayloadV1",
             "SchedulerIntentV1",
@@ -762,8 +792,19 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         "crate::world_service_wire::SchedulerIntentV1<crate::legacy_world_service::SchedulerOperationV1>",
         "crate::legacy_world_service::SchedulerIntentV1",
     );
-    let source = source.replace("decode_struct!(crate::world_service_wire::CanonicalIntentResultV1,", "decode_struct!(crate::legacy_world_service::CanonicalIntentResultV1,")
-        .replace("crate::world_service_wire::WorldServicePayloadV1<oasis7_proto::viewer::AgentChatRequest, crate::legacy_world_service::SchedulerIntentV1>", "crate::legacy_world_service::WorldServicePayloadV1");
+    let source = source
+        .replace(
+            "decode_struct!(crate::world_service_wire::CanonicalIntentResultV1,",
+            "decode_struct!(crate::legacy_world_service::CanonicalIntentResultV1,",
+        )
+        .replace(
+            "decode_struct!(crate::world_service_wire::AuthenticatedLookup,",
+            "decode_struct!(crate::legacy_world_service::AuthenticatedLookup,",
+        )
+        .replace(
+            "crate::world_service_wire::WorldServicePayloadV1<oasis7_proto::viewer::AgentChatRequest, crate::legacy_world_service::SchedulerIntentV1>",
+            "crate::legacy_world_service::WorldServicePayloadV1",
+        );
     emitter::save_generated(&root.join(OUTLET), &source, check)
 }
 

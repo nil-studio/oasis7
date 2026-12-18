@@ -8,11 +8,8 @@ use oasis7_agent_api::world_quote::{
 
 pub const ACTION_BUILD_SMELTER_MK1: &str = "build_factory_smelter_mk1";
 pub const ACTION_BUILD_ASSEMBLER_MK1: &str = "build_factory_assembler_mk1";
-// dark: #9837
 pub const ACTION_BUILD_MINER_MK1: &str = "build_factory_miner_mk1";
-// dark: #9837
 pub const ACTION_BUILD_RADIATION_POWER_MK1: &str = "build_factory_radiation_power_mk1";
-// dark: #9837
 pub const ACTION_BUILD_THERMAL_POWER_MK1: &str = "build_factory_thermal_power_mk1";
 pub const ACTION_CLAIM_AGENT: &str = "claim_agent";
 pub const ACTION_CLAIM_FIRST_AGENT: &str = "claim_first_agent";
@@ -39,27 +36,18 @@ pub const ACTION_SCHEDULE_ASSEMBLER_LOGISTICS_DRONE: &str =
 pub const ACTION_SCHEDULE_ASSEMBLER_SENSOR_PACK: &str = "schedule_recipe_assembler_sensor_pack";
 pub const ACTION_SCHEDULE_ASSEMBLER_MODULE_RACK: &str = "schedule_recipe_assembler_module_rack";
 pub const ACTION_SCHEDULE_ASSEMBLER_FACTORY_CORE: &str = "schedule_recipe_assembler_factory_core";
-// dark: #9837
 pub const ACTION_SCHEDULE_MINER_EXTRACT_IRON_ORE: &str = "schedule_recipe_miner_extract_iron_ore";
-// dark: #9837
 pub const ACTION_SCHEDULE_MINER_EXTRACT_COPPER_ORE: &str =
     "schedule_recipe_miner_extract_copper_ore";
-// dark: #9837
 pub const ACTION_SCHEDULE_MINER_EXTRACT_CARBON_FUEL: &str =
     "schedule_recipe_miner_extract_carbon_fuel";
 pub const FACTORY_SMELTER_MK1: &str = "factory.smelter.mk1";
 pub const FACTORY_ASSEMBLER_MK1: &str = "factory.assembler.mk1";
-// dark: #9837
 pub const FACTORY_MINER_MK1: &str = FACTORY_KIND_MINER_MK1;
-// dark: #9837
 pub const FACTORY_RADIATION_POWER_MK1: &str = FACTORY_KIND_RADIATION_POWER_MK1;
-// dark: #9837
 pub const FACTORY_THERMAL_POWER_MK1: &str = FACTORY_KIND_THERMAL_POWER_MK1;
-// dark: #9837
 pub const SITE_MINER_MK1: &str = DEFAULT_SITE_MINER_MK1;
-// dark: #9837
 pub const SITE_RADIATION_POWER_MK1: &str = DEFAULT_SITE_RADIATION_POWER_MK1;
-// dark: #9837
 pub const SITE_THERMAL_POWER_MK1: &str = DEFAULT_SITE_THERMAL_POWER_MK1;
 
 pub const FIRST_AGENT_CLAIM_TARGET_AGENT_ID: &str = "starter-agent-0";
@@ -68,7 +56,6 @@ pub fn gameplay_action_requires_actor_agent(action_id: &str) -> bool {
     matches!(action_id, ACTION_CLAIM_AGENT | ACTION_RELEASE_AGENT_CLAIM)
 }
 
-// dark: #9837
 /// Maps a post-first-product progression build gameplay action ID to `(factory_kind, default_site_id)`.
 pub fn progression_build_factory_target_for_action_id(
     action_id: &str,
@@ -83,7 +70,6 @@ pub fn progression_build_factory_target_for_action_id(
     }
 }
 
-// dark: #9837
 /// Maps a progression `(factory_id, recipe_id)` pair to its base mining gameplay action ID.
 pub fn progression_schedule_recipe_gameplay_action_id(
     factory_id: &str,
@@ -103,7 +89,6 @@ pub fn progression_schedule_recipe_gameplay_action_id(
     }
 }
 
-// dark: #9837
 /// Maps a progression mining schedule gameplay action ID to `(factory_id, recipe_id)`.
 pub fn progression_schedule_recipe_target_for_base_action_id(
     base_action_id: &str,

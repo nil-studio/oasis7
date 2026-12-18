@@ -104,7 +104,7 @@ bootstrap 在 owner 建造账本预置 iron_ingot/copper_wire，而 Smelter 的�
 首次推荐按[产品适用范围](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#starter-profile-applicability)核查同一 fresh snapshot 的 factory/profile、site/owner、合法输入、电力和完成边界。generated-world 的当前加载仅检查 provenance 文件存在，按[来源合同](../../world-simulator/scenario/scenario-files.prd.md#generated-world-provenance-contract)保留“来源未验证”；文档列出初态不补齐该技术缺口。
 
 <a id="starter-fresh-forward-gate"></a>
-### 3.3.1 同一初态的前向可行性组合
+#### 3.3.1 同一初态的前向可行性组合
 
 Trace refs: O7-REQ-68214dc7-c00b-4c0d-8c3b-c1c24fb52502；承接 [REQ-FIRST-INDUSTRIAL-001](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-001)。本节是 Runtime 共享只读评估者的目标合同。现有 `starter_industrial_feasibility` 及两个 native 单步 quote 是可复用接点，尚不等于本节完整组合已经实现。
 
@@ -124,7 +124,7 @@ Trace refs: O7-REQ-68214dc7-c00b-4c0d-8c3b-c1c24fb52502；承接 [REQ-FIRST-INDU
 Viewer、pure API 和 Agent 推荐消费同一结果与上下文绑定；它们可以展示不同布局或不支持某种参数，但不能在客户端重新判定可行。真实提交仍逐动作按当前 authority 重新报价/重验；旧候选可达不允许在漂移后继续扣款。原请求结果未知时先按原身份恢复；切换候选只替换未提交的选择，不撤销已接受义务。验证由 [IC-STARTER-GATE](industrial-native-content-delivery.manual.md#ic-starter-forward-gate)统一承接。
 
 <a id="starter-canonical-source-boundary"></a>
-### 3.3.2 当前直接输入与条件来源链
+#### 3.3.2 当前直接输入与条件来源链
 
 Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51；承接 [REQ-FIRST-INDUSTRIAL-003](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-003)的原适用条件。
 

@@ -3,15 +3,19 @@ use super::super::auth::{
     verify_product_validation_quote_auth_proof, verify_refine_quote_auth_proof,
 };
 use super::super::gameplay_actions::{
-    ACTION_BUILD_ASSEMBLER_MK1, ACTION_BUILD_SMELTER_MK1, ACTION_CLAIM_FIRST_AGENT,
+    ACTION_BUILD_ASSEMBLER_MK1, ACTION_BUILD_MINER_MK1, ACTION_BUILD_RADIATION_POWER_MK1,
+    ACTION_BUILD_SMELTER_MK1, ACTION_BUILD_THERMAL_POWER_MK1, ACTION_CLAIM_FIRST_AGENT,
     ACTION_CLAIM_STARTER_OC, ACTION_RELEASE_AGENT_CLAIM, ACTION_SCHEDULE_ASSEMBLER_CONTROL_CHIP,
     ACTION_SCHEDULE_ASSEMBLER_FACTORY_CORE, ACTION_SCHEDULE_ASSEMBLER_GEAR,
     ACTION_SCHEDULE_ASSEMBLER_LOGISTICS_DRONE, ACTION_SCHEDULE_ASSEMBLER_MODULE_RACK,
     ACTION_SCHEDULE_ASSEMBLER_MOTOR_MK1, ACTION_SCHEDULE_ASSEMBLER_SENSOR_PACK,
-    ACTION_SCHEDULE_SMELTER_ALLOY_PLATE, ACTION_SCHEDULE_SMELTER_COPPER_WIRE,
-    ACTION_SCHEDULE_SMELTER_IRON_INGOT, ACTION_SCHEDULE_SMELTER_POLYMER_RESIN,
-    FACTORY_ASSEMBLER_MK1, FACTORY_SMELTER_MK1, FIRST_AGENT_CLAIM_TARGET_AGENT_ID,
-    build_runtime_action_from_gameplay_request, gameplay_action_requires_actor_agent,
+    ACTION_SCHEDULE_MINER_EXTRACT_CARBON_FUEL, ACTION_SCHEDULE_MINER_EXTRACT_COPPER_ORE,
+    ACTION_SCHEDULE_MINER_EXTRACT_IRON_ORE, ACTION_SCHEDULE_SMELTER_ALLOY_PLATE,
+    ACTION_SCHEDULE_SMELTER_COPPER_WIRE, ACTION_SCHEDULE_SMELTER_IRON_INGOT,
+    ACTION_SCHEDULE_SMELTER_POLYMER_RESIN, FACTORY_ASSEMBLER_MK1, FACTORY_MINER_MK1,
+    FACTORY_RADIATION_POWER_MK1, FACTORY_SMELTER_MK1, FACTORY_THERMAL_POWER_MK1,
+    FIRST_AGENT_CLAIM_TARGET_AGENT_ID, build_runtime_action_from_gameplay_request,
+    build_runtime_action_from_gameplay_request_with_state, gameplay_action_requires_actor_agent,
 };
 use super::super::protocol::{
     CollectDataPreflight, GameplayActionAck, GameplayActionError, GameplayActionRequest,
@@ -183,6 +187,7 @@ pub(super) fn extend_available_actions(
                 ACTION_BUILD_SMELTER_MK1,
             ),
         });
+        extend_progression_mining_power_actions(state, agent_id, actions);
         return;
     }
 
@@ -199,6 +204,7 @@ pub(super) fn extend_available_actions(
             )
             .or_else(|| factory_build_disabled_reason(state, agent_id, ACTION_BUILD_ASSEMBLER_MK1)),
         });
+        extend_progression_mining_power_actions(state, agent_id, actions);
         return;
     }
 
@@ -290,6 +296,68 @@ pub(super) fn extend_available_actions(
                 }),
         },
     ]);
+    extend_progression_mining_power_actions(state, agent_id, actions);
+}
+
+fn extend_progression_mining_power_actions(
+    state: &WorldState,
+    agent_id: &str,
+    actions: &mut Vec<PlayerGameplayAction>,
+) {
+    if !state.starter_first_product_settled() {
+        return;
+    }
+    for (factory_id, action_id, label) in [
+        (
+            FACTORY_RADIATION_POWER_MK1,
+            ACTION_BUILD_RADIATION_POWER_MK1,
+            "Queue Radiation Power Plant MK1 construction",
+        ),
+        (
+            FACTORY_MINER_MK1,
+            ACTION_BUILD_MINER_MK1,
+            "Queue Miner MK1 construction",
+        ),
+        (
+            FACTORY_THERMAL_POWER_MK1,
+            ACTION_BUILD_THERMAL_POWER_MK1,
+            "Queue Carbon Thermal Power Plant MK1 construction",
+        ),
+    ] {
+        if !state.factories.contains_key(factory_id) {
+            actions.push(PlayerGameplayAction {
+                action_id: action_id.to_string(),
+                label: label.to_string(),
+                protocol_action: GAMEPLAY_ACTION_PROTOCOL.to_string(),
+                target_agent_id: Some(agent_id.to_string()),
+                disabled_reason: factory_build_disabled_reason(state, agent_id, action_id),
+            });
+        }
+    }
+    if state.factories.contains_key(FACTORY_MINER_MK1) {
+        for (action_id, label) in [
+            (
+                ACTION_SCHEDULE_MINER_EXTRACT_IRON_ORE,
+                "Queue Miner MK1 iron ore extraction",
+            ),
+            (
+                ACTION_SCHEDULE_MINER_EXTRACT_COPPER_ORE,
+                "Queue Miner MK1 copper ore extraction",
+            ),
+            (
+                ACTION_SCHEDULE_MINER_EXTRACT_CARBON_FUEL,
+                "Queue Miner MK1 carbon fuel extraction",
+            ),
+        ] {
+            actions.push(PlayerGameplayAction {
+                action_id: action_id.to_string(),
+                label: label.to_string(),
+                protocol_action: GAMEPLAY_ACTION_PROTOCOL.to_string(),
+                target_agent_id: Some(agent_id.to_string()),
+                disabled_reason: schedule_recipe_disabled_reason(state, agent_id, action_id),
+            });
+        }
+    }
 }
 
 impl ViewerRuntimeLiveServer {
@@ -766,7 +834,9 @@ impl ViewerRuntimeLiveServer {
             });
         }
 
-        let runtime_action = build_runtime_action_from_gameplay_request(&request)?;
+        let runtime_action =
+            build_runtime_action_from_gameplay_request_with_state(self.world.state(), &request)
+                .or_else(|_| build_runtime_action_from_gameplay_request(&request))?;
         let runtime_action_id = self.world.submit_action(runtime_action);
         self.runtime_action_players
             .insert(runtime_action_id, verified.player_id.clone());

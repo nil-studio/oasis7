@@ -110,7 +110,7 @@
 <a id="site-cde5a650-baseline"></a>
 > **本节状态卡共同实现与审读基线：**
 > - **`B-cde5`（`REQ-SITE-DISCOVERY-001`～`006`，2026-10-15）**：统一依据 [固定实现 `cde5a650`](https://github.com/nil-studio/oasis7/tree/cde5a650e0aca7cb444b92699cbe5aff4e9ed17d/site)、[浏览器回归方法](../../../scripts/tests/site-discovery-browser.test.cjs) 与 [静态派生检查](../../../scripts/site-discovery-check.py)，完整验收与未覆盖项由 [实施 PR #4697](https://github.com/nil-studio/oasis7/pull/4697) 承接；核对环境为本地静态服务器与外部 Google Chrome，仅覆盖各条 AC 的静态页面范围。
-> - **`B-62e1 / B-3c0a`（`REQ-SITE-DISCOVERY-007`）**：2026-10-16 基于文档基线 `62e1314368752726e85a050794c8f9b0dcebe123` 完成设计条款核对（无页面视觉验收）；静态实现审读固定 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9` 与 [交付 PR #4811](https://github.com/nil-studio/oasis7/pull/4811)（head `114ae1ed27b3f7a442aada9732e598004bf0a65f`，merge `b5476a616dd3d4dbc29f332ee42ed848903c1f60`；该 PR 报告外部 headed Chrome 双语 `360/390/768/1024/1440` 五视口及 33 组回归，本轮仅读取报告与测试定义，未独立重跑或外推当前 `main`、访客感知、Web Vitals 与线上部署）。
+> - **`B-62e1 / B-3c0a`（`REQ-SITE-DISCOVERY-007`，2026-10-16）**：基于文档基线 `62e1314368752726e85a050794c8f9b0dcebe123` 完成设计条款核对（无页面视觉验收）；静态实现审读固定 [`3c0a31a6` 站点目录](https://github.com/nil-studio/oasis7/tree/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/site) 与 [交付 PR #4811](https://github.com/nil-studio/oasis7/pull/4811)（head `114ae1ed27b3f7a442aada9732e598004bf0a65f`，merge `b5476a616dd3d4dbc29f332ee42ed848903c1f60`；该 PR 报告外部 headed Chrome 双语 `360/390/768/1024/1440` 五视口及 33 组回归，本轮仅读取报告与测试定义，未独立重跑或外推当前 `main`、访客感知、Web Vitals 与线上部署）。
 
 <a id="req-site-discovery-001"></a>
 ### REQ-SITE-DISCOVERY-001：访客理解与主路径
@@ -201,8 +201,7 @@ Trace ID: O7-REQ-a4f7d9b0-6c28-4e15-a90d-3b62c5e87401
 - 系统设计依据：[沉浸交付](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-immersion)。
 - 产品体验与验证计划：[多屏分镜与动效](public-site-discovery-and-showcase.design.md#cinematic-experience)；[视觉与动效验证](../../site/github-pages/public-site-discovery-and-showcase.design.md#immersion-verification)。
 - 实现状态：部分实现
-- 实现与验证依据：静态观测站构图已交付（双语 Hero/工业近景/四步/结果/预览/小说顺序，概念身份、窄屏主体及减少动效样式存在；首期无持续动效或视频，不将未显示暂停按钮认作缺陷）：[site/index.html#L85-L117](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/site/index.html#L85-L117)、[site/en/index.html#L85-L117](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/site/en/index.html#L85-L117)、[site/assets/styles.css#L3940-L4085](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/site/assets/styles.css#L3940-L4085)、[site-discovery-browser.test.cjs#L17-L60](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/scripts/tests/site-discovery-browser.test.cjs#L17-L60)、[site/assets/app.js#L1010-L1034](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/site/assets/app.js#L1010-L1034)（审读与 PR #4811 记录见[`B-62e1 / B-3c0a`](#site-cde5a650-baseline)）。
-- 核对日期与基线：2026-10-16 设计 `B-62e1` / 实现 `B-3c0a`（[同本节共同基线](#site-cde5a650-baseline)）。
+- 实现与验证依据：按[`B-62e1 / B-3c0a`](#site-cde5a650-baseline)（`index.html#L85-L117`、`en/index.html#L85-L117`、`assets/styles.css#L3940-L4085`、`assets/app.js#L1010-L1034` 及 [浏览器回归定义](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/scripts/tests/site-discovery-browser.test.cjs#L17-L60)），静态观测站构图已交付（双语 Hero/工业近景/四步/结果/预览/小说顺序，概念身份、窄屏主体及减少动效样式存在；首期无持续动效或视频，不将未显示暂停按钮认作缺陷）。
 - 剩余范围：逐条视觉结果、真实访客科技感/沉浸感/记忆点、性能证据及完整导航/恢复体验仍待核实，按条件增强是否适用逐项核对，不强制新增动效/视频。
 - 适用边界说明：导航观察 `SITE-NAV-OBS-01`（当前 `hashchange` 无条件调用 `scrollIntoView`、键盘焦点可选平台按钮）关联连续探索核对，原精确导航义务主要由 004/006 承接，不以此推断整条 007 运行失败。
 

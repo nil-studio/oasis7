@@ -1108,7 +1108,7 @@ export function createViewerFeedbackModule({
       microDepotFacilities,
       validationUnlockPreview,
       factoryProductionFailureDisposition,
-      industrialStarterProfile: normalizeIndustrialStarterProfile(gameplay.starter_industrial_feasibility),
+      industrialStarterProfile: normalizeIndustrialStarterProfile(gameplay.starter_industrial_feasibility, gameplay.gameplay_capability?.energy_loop),
       recipeSubstitution: normalizeRecipeSubstitution(gameplay.recipe_substitution),
       narrativeBlockerDetail,
       narrativeNextStep,

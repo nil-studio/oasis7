@@ -199,6 +199,31 @@ impl Graph {
         if request.ty != session.legacy_submit_root()? {
             return Err("legacy result request binding changed".into());
         }
+        let lookup = session.resolve(
+            "oasis7_client_api::legacy_world_service",
+            &syn::parse_quote!(AuthenticatedLookup),
+        )?;
+        let ConcreteFields::Struct(lookup_fields) = session.fields(&lookup)? else {
+            return Err("legacy authenticated lookup is not a struct".into());
+        };
+        let lookup_request = lookup_fields
+            .iter()
+            .find(|field| field.name.as_deref() == Some("request"))
+            .ok_or("missing legacy authenticated lookup request")?;
+        let expected_lookup_request = session.resolve(
+            "oasis7_client_api::world_service",
+            &syn::parse_quote!(LookupIntentRequest),
+        )?;
+        if lookup_request.ty != expected_lookup_request {
+            return Err("legacy authenticated lookup request binding changed".into());
+        }
+        let lookup_original = lookup_fields
+            .iter()
+            .find(|field| field.name.as_deref() == Some("original"))
+            .ok_or("missing legacy authenticated lookup original")?;
+        if lookup_original.ty != payload {
+            return Err("legacy authenticated lookup original binding changed".into());
+        }
         Ok(())
     }
 

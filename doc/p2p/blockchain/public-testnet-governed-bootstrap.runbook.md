@@ -68,7 +68,7 @@ exception that is not deployment or readiness evidence.
 
 Credential files may be used by an operator as local access aids, but this runbook only records target identities and never records secret values.
 
-### 2.2.1 Bounded 204 proof and identity-v2 contract
+#### 2.2.1 Bounded 204 proof and identity-v2 contract
 The 204 proof remains a bounded, same-window artifact. Identity-v2 evidence is
 separate and is not created by the proof verifier. The current required set is
 exactly `sequencer-204`, `storage-205`, `linux-lan-observer`,
@@ -405,23 +405,23 @@ $EDITOR doc/testing/evidence/public-testnet-governed-bootstrap-bootstrap-peers-2
 
 `scripts/p2p-public-testnet-refresh-bootstrap-peers.sh` 只适用于 legacy/non-manifest observer env 维护；不得把它作为 formal manifest-backed public_testnet 的必要同步路径。
 
-## 8.5 Phase C0 - Routine CI Package Update
-### Goal
+### 8.5 Phase C0 - Routine CI Package Update
+#### Goal
 在不需要重建 signer/genesis/world 的情况下，把当前五节点升级到同一代码线的 CI artifact，并保留可回滚 release。
 
-### CI package scope selection
+#### CI package scope selection
 1. 只升级 ECS Linux validators 和 Linux LAN observer 时，可使用 `Testnet Packages` 的 Linux artifact。
 2. 同时升级 macOS local observer 时，使用包含 `macos-arm64` 的 package run，并分别校验 Linux 与 macOS runtime hash/DMG native identity；当前 arm64 observer 不得由 `macos-x64` artifact 覆盖。
 3. 需要升级 Windows observer 时，必须使用包含 Windows artifact 的 CI scope；如果先前 run 只有 Linux/macOS，不得把 Linux artifact 复制到 Windows。
 4. 最终 fleet 允许存在 package version 后缀差异，但必须说明原因。当前 workflow 中 `all_existing` 仍只生成 `linux-x64`、`macos-x64`、`windows-x64`；完整 managed-fleet packaging 必须对同一 requested ref/commit 协调执行 `all_existing` plus `linux_macos_arm64` runs，并记录两组 run ID、BUILDINFO 与 SHA256SUMS。验收以 runtime hash、commit lineage、status health 和高度对齐为准。
 
 Wasmtime48.0.3 → 49.0.3 不得采用运行中 rolling/restart/单节点 rollback；完整 fleet 的审读授权计划、quiescence、identity/checkpoint/closure admission 和 recovery hold 依 [协调维护分册](wasmtime-49-coordinated-maintenance.runbook.md#wasmtime-49-maintenance) 执行，条件不满足保持 `hold`。
-### Routine observer rollout capability hold
+#### Routine observer rollout capability hold
 本节 observer mutation 分支当前保持 **hold**。现有 `p2p-public-testnet-package-rollout.py` 的 `canonical_provider_status_urls` 要求 sequencer/storage 都提供 `/v1/chain/status`，生成的 observer gate 也读取该 full-status checkpoint；这与 2.2 对 204 部署证据的禁止条款不兼容。不能用 local diagnostic exception、改 URL 为 `/v1/chain/rebuild-proof`、手写字段投影或跳过 wrapper 解除 hold。
 
 解除该分支 hold 前，必须先完成并独立评审受治理的 proof-aware gate 接线，使其消费独立验证、同窗绑定的 204 signed proof，并保留既有双 provider checkpoint identity、高度兼容、完整 closure probe 和 identity-v2 capability 要求；随后以实际候选验证拒绝缺失、过期、错误签名/绑定与 closure 不完整等情况。本说明没有实现该 adapter，也不授权部署。下列顺序保留原验收条件，用于能力修复后的执行；不是当前可执行的 observer 放行路径。
 
-### Safe update order
+#### Safe update order
 1. 记录五节点 `CURRENT_VERSION`、runtime hash、service manager、status endpoint。
 2. 先升级两个 validators，并确认 validator pair `ready`、高度推进、互相有 fresh peer head。
 3. **Observer checkpoint gate（硬门）**：在任何 Linux、Windows 或 macOS observer 的 mutation command 前，两个 canonical provider 必须从其 manifest `status_url` 同时返回 `chain_proof.latest_execution_checkpoint`。每个对象必须有 `schema_version >= 2`、非空 `checkpoint_id`、64 位 hex `manifest_hash` 和正 `height`；两端 `checkpoint_id`、`manifest_hash` 必须相同，且 `abs(sequencer.height-storage.height) <= 1`。`null`、v1、malformed identity、仅一个 provider、identity mismatch 或 height 不兼容都 fail closed。identity 一致只是必要条件：正式 observer rollout 前还必须用 clean-room observer/probe 从至少一个 authorized、当前 connected provider 拉取并逐 hash/size 验证该 descriptor 的 manifest 与全部 blob closure；只有 status identity、没有完整可获取 closure，或 publication 中缺任一 blob，都不得视为可恢复。允许单个过期 provider 返回 not-found 后转向另一个 connected complete provider；所有 advertised providers 的 rate-limit 必须进入 cooldown，不能用 generic/connected route 绕过。`p2p-public-testnet-package-rollout.py` 生成的 observer wrapper/PowerShell/macOS script 内置 identity gate；closure probe 的成功 evidence 必须在执行 wrapper 前写入本次 rollout 记录。不得绕开 wrapper 直接调用 Linux primitive、Windows installer 或 macOS promotion script。
@@ -435,12 +435,12 @@ Wasmtime48.0.3 → 49.0.3 不得采用运行中 rolling/restart/单节点 rollba
 8. validator clean rebuild 后，本地 observer 不能只升级 runtime/package 并隐式保留旧 `world` / `world-simulator-mirror` / `execution-records` / `replication-root` / `runtime-root` / `store`。`scripts/p2p-public-testnet-local-node-install.sh` 遇到既有状态默认 fail-closed；同链普通升级必须显式 `--preserve-state`，clean rebuild/redeploy 必须显式 `--reset-state`，随后走自动 checkpoint catch-up 或已验证的 signed V2 checkpoint recovery。不得以 `seed-from-remote` 恢复。
 9. 如果 observer 本地 `committed_height` 高于 clean-rebuilt validator pair 的 fresh head，视为旧链状态接入新链；不要用重启作为修复结论，先修正部署/状态合同，再从 clean state 或受信 checkpoint 重建 observer。
 
-### Platform-specific update entrypoints
+#### Platform-specific update entrypoints
 1. Linux nodes use `scripts/p2p-public-testnet-package-node-upgrade.sh` with the node root and Linux bundle.
 2. macOS local arm64 observer uses the generated `macos-arm64` operator script and an explicit `system/oasis7.testnet.fourth` or `gui/<numeric-uid>/oasis7.testnet.fourth` target; do not verify it with the Linux runtime hash or a verification-only DMG check.
 3. Windows observer uses the Windows installer artifact, updates `C:\oasis7-deploy\CURRENT_VERSION` and deploy metadata, and restarts scheduled task `Oasis7Observer`.
 
-### macOS arm64 observer fail-closed contract
+#### macOS arm64 observer fail-closed contract
 
 The package rollout helper generates a plan-only macOS script for the managed observer. It accepts only a concrete `system/<label>` or `gui/<numeric-uid>/<label>` target, derives the matching bootstrap domain (`system` or `gui/<uid>`), and rejects generic `user`, non-numeric GUI identities, or incomplete targets. Before bootout it executes the fail-closed canonical-provider checkpoint gate through native `curl` and `plutil`; this macOS contract does not require Python. It then re-verifies the exact planning-time DMG SHA-256, mounts the DMG at an explicit temporary mountpoint, requires Darwin/arm64 host capability and native arm64 payload identity, and creates a verified attempt-local preflight backup of the active runtime, every declared config, `CURRENT_VERSION`, and `DEPLOYED_BUILDINFO`—but not persistent state while the observer is running. Declared state roots must be normalized, unique, non-nested descendants of the node root and may not equal the node root or overlap/contain the runtime, config, `CURRENT_VERSION`, `DEPLOYED_BUILDINFO`, or launchd plist. The generated shell rejects symlink state roots again before backup, failed-state capture, and restore, before any rollback `rm -rf`.
 

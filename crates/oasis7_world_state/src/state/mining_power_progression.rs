@@ -555,7 +555,6 @@ impl WorldState {
 
     /// Applies a planned [`PowerPlantTickSettlementOutcome::Credited`] directly to a
     /// mutable [`WorldState`] (used by standalone state tests and snapshot replay checks).
-    // dark: #9837
     pub fn apply_power_plant_periodic_settlement_for_test(
         &mut self,
         factory_id: &str,
@@ -606,7 +605,6 @@ impl WorldState {
 
     /// Projects the owner-scoped `Electricity` regeneration loop, progression candidates,
     /// and 3-domain energy separation contract from world-owned authority facts.
-    // dark: #9837
     pub fn owner_energy_loop_projection(
         &self,
         owner_agent_id: &str,
