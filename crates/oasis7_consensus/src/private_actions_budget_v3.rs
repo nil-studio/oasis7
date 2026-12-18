@@ -23,7 +23,7 @@ fn capacity(a: &Vec<Action>) -> usize {
 // Isolated private V3 wire candidate. No authority or routing change.
 // Definite, shortest CBOR in serde field order. The shared structural scan never authorizes typed input.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum DecodeError {
+pub enum DecodeError {
     WrongDigest,
     WrongRoot,
     Invalid,
@@ -159,18 +159,32 @@ fn materialize(mut c: Cursor, count: usize, mut credit: usize) -> R<Vec<Action>>
     Ok(out)
 }
 
-/// Only the borrowed slice is exposed. The retained vector cannot escape its charge.
-pub(crate) struct PaidPrivateActions(Held<Vec<Action>>);
+/// Only the borrowed slice or the still-budgeted `ReservedValue` handle is exposed.
+/// The retained vector cannot escape its memory reservation.
+pub struct PaidPrivateActions(Held<Vec<Action>>);
 
 impl PaidPrivateActions {
-    pub(crate) fn actions(&self) -> &[Action] {
+    pub fn actions(&self) -> &[Action] {
         &self.0
+    }
+
+    pub fn uses_budget(&self, pool: &Pool) -> bool {
+        self.0.uses_budget(pool)
+    }
+
+    pub fn reserved_bytes(&self) -> usize {
+        self.0.reserved_bytes()
+    }
+
+    /// Transfer ownership of the budgeted action vector without detaching its reservation.
+    pub fn into_reserved(self) -> Held<Vec<Action>> {
+        self.0
     }
 
     /// Checks the private batch against a bound header. Signature and schedule
     /// authentication remain the caller's responsibility. Charge the digest
     /// pass separately from both decode passes. The root streams over actions.
-    pub(crate) fn decode_bound(
+    pub fn decode_bound(
         bound: &BoundFormalBftHeaderV3,
         raw: &Held<Vec<u8>>,
         pool: &Pool,
@@ -493,4 +507,29 @@ fn wire_and_actions_have_independent_lifetimes() {
         }
         assert_eq!(pool.used(), 0);
     }
+}
+
+#[test]
+fn paid_private_actions_into_reserved_preserves_budget_ownership() {
+    let action = Action::from_payload(1, "alice", vec![1, 2, 3]).unwrap();
+    let wire = serde_cbor::to_vec(&[&action]).unwrap();
+    let fee = size_of::<Action>() + "alice".len() + 3 + 64;
+    let pool = Pool::new(wire.capacity() + fee, 0).unwrap();
+    let raw = pool
+        .reserve(wire.capacity(), Ordinary)
+        .unwrap()
+        .retain(wire);
+    let paid =
+        PaidPrivateActions(receive(&raw, &pool, &mut (2 * raw.len()), &mut || false).unwrap());
+    assert!(paid.uses_budget(&pool));
+    assert_eq!(paid.reserved_bytes(), fee);
+    assert_eq!(paid.actions(), std::slice::from_ref(&action));
+    drop(raw);
+    assert_eq!(pool.used(), fee);
+    let reserved = paid.into_reserved();
+    assert!(reserved.uses_budget(&pool));
+    assert_eq!(reserved.reserved_bytes(), fee);
+    assert_eq!(pool.used(), fee);
+    drop(reserved);
+    assert_eq!(pool.used(), 0);
 }
