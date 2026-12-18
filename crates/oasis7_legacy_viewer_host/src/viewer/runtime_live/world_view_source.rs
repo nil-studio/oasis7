@@ -34,8 +34,7 @@ impl ViewerRuntimeLiveServer {
         &self,
         audience: &str,
     ) -> Option<(&VerifiedWorldView, SourceAuthority)> {
-        let config = self.config.world_service.as_ref()?;
-        let reader = config.read_authority().ok()?;
+        let reader = self.configured_service_reader()?;
         let view = self
             .published_verified_service_view()
             .or_else(|| self.displaced_snapshot_recovery_view())?;
@@ -241,7 +240,7 @@ pub(super) mod tests {
         let mut server = fixture_owned(41, 1, false, true);
         let reread = super::super::chain_link::PreparedChainLinkedRuntimeUpdate {
             committed_height: 41,
-            world: server.world.clone(),
+            world: server.world.clone().into(),
             verified_view: server.verified_world_view.as_ref().unwrap().clone(),
             service_events: Vec::new(),
             intent_results: Vec::new(),
@@ -1060,7 +1059,8 @@ pub(super) mod tests {
             committed_height: server.last_chain_committed_height,
             world: oasis7_runtime_host::world::new_with_state(
                 verified_view.projection().state.clone(),
-            ),
+            )
+            .into(),
             verified_view,
             service_events: Vec::new(),
             intent_results: Vec::new(),

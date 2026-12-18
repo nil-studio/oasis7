@@ -325,6 +325,68 @@ printf '%s\n' "$@" > "$COPY_ARGS_LOG"
                         if server.stderr:
                             server.stderr.close()
 
+    def test_pure_api_preview_probes_the_registered_agent_without_guessing_a_version(self):
+        script = ROOT / "scripts/oasis7-pure-api-parity-smoke.sh"
+        flag = "--check-prompt-preview"
+        for flags in ([flag], [flag, "-1"], [flag, str(2**64)], [flag, "0", flag, "1"]):
+            result = subprocess.run(["bash", script, *flags, "--help"], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2, result.stderr)
+        source = script.read_text()
+        start = source.index("verify_prompt_profile() {")
+        probe = source[start:source.index('\nfi\n', start) + 4]
+        fixture = """
+set -eu
+out_dir=$1
+registration_path=$out_dir/registration.json
+client_bin=fake_client
+preview_version=$2
+target_agent_id=bound
+probe_live_addr=127.0.0.1:5023
+client_timeout_ms=1000
+player_id=player
+private_key_hex=fixture
+public_key_hex=public
+run_id=probe
+fake_client() {
+  printf '%s\\n' "$@" >"$out_dir/args"
+  cat "$out_dir/after.json"
+}
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            args = path / "args"
+
+            def run(before, after, expected="3"):
+                args.unlink(missing_ok=True)
+                for name, version in (("registration", before), ("after", after)):
+                    profile = (version if isinstance(version, (dict, list)) else
+                               {"bound": {"agent_id": "bound", "version": version}, "other": {"version": 8}})
+                    snapshot = {"model": {"agent_prompt_profiles": profile}}
+                    (path / (name + ".json")).write_text(json.dumps({"latest_snapshot": snapshot}))
+                return subprocess.run(["bash", "-c", fixture + probe, "_", directory, expected],
+                                      capture_output=True, text=True, timeout=10)
+
+            self.assertEqual(run(3, 3, "").returncode, 0)
+            self.assertFalse(args.exists())
+            for missing in (None, False, -1, "0", 4, [], {"bound": {"agent_id": "wrong", "version": 3}}):
+                self.assertNotEqual(run(missing, missing).returncode, 0)
+                self.assertFalse(args.exists())
+            self.assertEqual(run({}, {}, "0").returncode, 0)
+            self.assertIn("prompt-preview", args.read_text())
+            self.assertIn("profile changed", run({}, 0, "0").stderr)
+            self.assertIn("profile changed", run(3, {}).stderr)
+            for version in (0, 3):
+                result = run(version, version, str(version))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                argv = args.read_text().splitlines()
+                self.assertIn("prompt-preview", argv)
+                self.assertIn("--with-snapshot", argv)
+                for flag, expected in (("--agent-id", "bound"), ("--request-id", "preview-probe"),
+                                       ("--session-receipt-file", str(path / "registration.json")),
+                                       ("--expected-version", str(version))):
+                    self.assertEqual(argv[argv.index(flag) + 1], expected)
+            self.assertIn("profile changed", run(3, 4).stderr)
+
     def test_pure_api_smoke_reports_protocol_only_evidence(self):
         source = (ROOT / "scripts/oasis7-pure-api-parity-smoke.sh").read_text()
         summary = source.split("summary = {", 1)[1].split("\nsummary_json_path.write_text", 1)[0]
