@@ -116,6 +116,18 @@ where
                 {
                     return Err(unsupported("capability backpressure body action requires hot reducer"));
                 }
+                if base.state.has_any_held_factory_outputs()
+                    && matches!(
+                        &front.original.action,
+                        Action::TransferMaterial { .. }
+                            | Action::ScheduleRecipe { .. }
+                            | Action::MaintainFactory { .. }
+                    )
+                {
+                    return Err(unsupported(
+                        "held factory output buffer drain requires hot reducer",
+                    ));
+                }
                 // Keep this exhaustive: the ordinary governance gate above must
                 // terminate its six controlled originals before reducer lookup.
                 match &front.original.action {

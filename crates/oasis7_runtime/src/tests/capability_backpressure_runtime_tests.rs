@@ -922,4 +922,30 @@ fn concurrent_module_rack_completions_after_container_shrink_auto_drain_fitting_
         world.ledger_material_balance(&smelter_site, "iron_ingot"),
         3
     );
+
+    // Freeing space via ordinary TransferMaterial also auto-drains the remaining held batch!
+    world.submit_action(Action::TransferMaterial {
+        requester_agent_id: OPERATOR.into(),
+        from_ledger: smelter_site.clone(),
+        to_ledger: MaterialLedgerId::agent(OPERATOR),
+        kind: "slag".into(),
+        amount: 1,
+        distance_km: 0,
+        priority: None,
+        route_id: None,
+        route_ids: Vec::new(),
+        auto_reroute: false,
+    });
+    world
+        .step()
+        .expect("ordinary transfer frees space and drains 2nd held batch");
+    let view_after_transfer = world
+        .factory_capability_backpressure_view(OPERATOR, SMELTER_ID)
+        .expect("smelter view after transfer drain");
+    assert!(view_after_transfer.buffer_held.is_empty());
+    assert_eq!(world.ledger_material_balance(&smelter_site, "slag"), 1);
+    assert_eq!(
+        world.ledger_material_balance(&smelter_site, "iron_ingot"),
+        6
+    );
 }

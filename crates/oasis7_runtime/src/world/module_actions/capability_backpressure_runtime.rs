@@ -2,7 +2,7 @@
 //! parking/draining, and read-only query adapters for M4 `CommissionCapability`
 //! and `OutputContainerSpec` dual byproduct clearance (`#9839`, `§6.9`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use oasis7_agent_api::world_action::{
     BackfillSlagSubgradeRequestV1, BackfillTargetV1, ByproductClearanceQuoteV1,
@@ -650,5 +650,27 @@ impl World {
             caused_by,
         )?;
         Ok(Some(event_id))
+    }
+
+    pub(in crate::world) fn drain_held_factory_outputs_for_ledger(
+        &mut self,
+        ledger: &MaterialLedgerId,
+        caused_by: Option<CausedBy>,
+    ) -> Result<(), WorldError> {
+        if !self.state.has_held_factory_outputs_for_ledger(ledger) {
+            return Ok(());
+        }
+        let factory_ids: BTreeSet<String> = self
+            .state
+            .capability_backpressure_registry()?
+            .buffer_held_outputs
+            .values()
+            .filter(|held| &held.output_ledger == ledger)
+            .map(|held| held.factory_id.clone())
+            .collect();
+        for factory_id in factory_ids {
+            let _ = self.release_held_factory_outputs_via_events(&factory_id, caused_by.clone())?;
+        }
+        Ok(())
     }
 }

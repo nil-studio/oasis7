@@ -589,6 +589,33 @@ impl WorldState {
             || site_id.starts_with(oasis7_agent_api::world_action::SUBGRADE_SINK_SITE_PREFIX)
     }
 
+    /// Check whether any factory currently holds overflow outputs in `buffer_held_outputs`.
+    pub fn has_any_held_factory_outputs(&self) -> bool {
+        if !self
+            .module_states
+            .contains_key(M4_CAPABILITY_BACKPRESSURE_STATE_KEY)
+        {
+            return false;
+        }
+        self.capability_backpressure_registry()
+            .is_ok_and(|reg| !reg.buffer_held_outputs.is_empty())
+    }
+
+    /// Check whether any factory currently holds overflow outputs targeting `ledger`.
+    pub fn has_held_factory_outputs_for_ledger(&self, ledger: &MaterialLedgerId) -> bool {
+        if !self
+            .module_states
+            .contains_key(M4_CAPABILITY_BACKPRESSURE_STATE_KEY)
+        {
+            return false;
+        }
+        self.capability_backpressure_registry().is_ok_and(|reg| {
+            reg.buffer_held_outputs
+                .values()
+                .any(|held| &held.output_ledger == ledger)
+        })
+    }
+
     /// Check whether `factory_id` has an explicit [`OutputContainerSpec`] configured.
     pub fn has_factory_output_container_spec(&self, factory_id: &str) -> bool {
         if !self
