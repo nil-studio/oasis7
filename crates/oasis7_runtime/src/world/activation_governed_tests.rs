@@ -255,10 +255,16 @@ fn module_changes_rejects_register_upgrade_collision_missing_upgrade_source_and_
     let run_parse = |manifest: &crate::Manifest, before: &World, after: &World| -> Result<()> {
         let memory = MemoryBudget::new(8 << 20, 0).unwrap();
         let mut io = quota();
+        let mut remaining = LIMITS.total_manifest_bytes;
         let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
         ctx.contribute(|ctx| {
             governance::module_changes::parse_and_verify_bounded_module_changes(
-                manifest, "operator", before, after, ctx,
+                manifest,
+                "operator",
+                before,
+                after,
+                &mut remaining,
+                ctx,
             )
             .map(|_| ())
         })
@@ -313,7 +319,8 @@ fn module_changes_rejects_register_upgrade_collision_missing_upgrade_source_and_
         Err(Invalid("upgrade source module missing before proposal"))
     ));
 
-    // 3. Upgrade when active version != from_version fails closed.
+    // 3. Upgrade when active version != from_version fails closed, and mutating
+    // the retained from_version manifest in `after` fails closed.
     let mut wrong_active_before = base.after.clone();
     wrong_active_before
         .module_registry
@@ -323,8 +330,56 @@ fn module_changes_rejects_register_upgrade_collision_missing_upgrade_source_and_
         run_parse(&missing_src_manifest, &wrong_active_before, &base.after),
         Err(Invalid("upgrade source version mismatch before proposal"))
     ));
+    let mut mutated_from_after = base.after.clone();
+    mutated_from_after
+        .module_registry
+        .records
+        .get_mut("economy@1")
+        .unwrap()
+        .manifest
+        .limits
+        .max_effects += 1;
+    assert!(matches!(
+        run_parse(&missing_src_manifest, &base.after, &mutated_from_after),
+        Err(Invalid("module changed without approval"))
+    ));
 
-    // 4. Deactivating an inactive module not in `activate` fails closed.
+    // 4. Pre-existing activate target rejects malformed/oversized prior wasm_hash
+    // before freeze-key serialization and rejects post-application manifest drift.
+    let pre_act_manifest = crate::Manifest {
+        content: json!({
+            "module_changes": {
+                "activate": [{
+                    "module_id": "economy",
+                    "version": "1",
+                }],
+            }
+        }),
+        ..Default::default()
+    };
+    let mut pre_before = base.after.clone();
+    pre_before.module_registry.active.clear();
+    run_parse(&pre_act_manifest, &pre_before, &base.after).unwrap();
+
+    let mut bad_prior_hash = pre_before.clone();
+    bad_prior_hash
+        .module_registry
+        .records
+        .get_mut("economy@1")
+        .unwrap()
+        .manifest
+        .wasm_hash = "z".repeat(4096);
+    assert!(matches!(
+        run_parse(&pre_act_manifest, &bad_prior_hash, &base.after),
+        Err(Invalid("incorrect module or artifact bytes"))
+    ));
+    assert!(matches!(
+        run_parse(&pre_act_manifest, &pre_before, &mutated_from_after),
+        Err(Invalid("module changed without approval"))
+    ));
+
+    // 5. Deactivating an inactive module not in `activate` fails closed, and
+    // non-object module_changes fails closed directly.
     let deact_manifest = crate::Manifest {
         content: json!({
             "module_changes": {
@@ -339,5 +394,15 @@ fn module_changes_rejects_register_upgrade_collision_missing_upgrade_source_and_
     assert!(matches!(
         run_parse(&deact_manifest, &base.before, &base.after),
         Err(Invalid("deactivate target not active before proposal"))
+    ));
+    let scalar_changes = crate::Manifest {
+        content: json!({ "module_changes": "invalid" }),
+        ..Default::default()
+    };
+    assert!(matches!(
+        run_parse(&scalar_changes, &base.before, &base.after),
+        Err(Invalid(
+            "module changes require a bounded publication projection"
+        ))
     ));
 }

@@ -404,6 +404,7 @@ pub(in crate::world) fn parse_and_verify_bounded_module_changes<'a, C: FnMut() -
     author: &'a str,
     before: &World,
     after: &World,
+    remaining: &mut u64,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<BoundedModuleChanges<'a>> {
     let empty = || BoundedModuleChanges {
@@ -417,8 +418,14 @@ pub(in crate::world) fn parse_and_verify_bounded_module_changes<'a, C: FnMut() -
     let Some(map) = manifest.content.as_object() else {
         return Ok(empty());
     };
-    let Some(Value::Object(fields)) = map.get("module_changes") else {
-        return Ok(empty());
+    let fields = match map.get("module_changes") {
+        None | Some(Value::Null) => return Ok(empty()),
+        Some(Value::Object(fields)) => fields,
+        _ => {
+            return Err(Invalid(
+                "module changes require a bounded publication projection",
+            ));
+        }
     };
     let (r_len, u_len, a_len, d_len) = validate_module_changes_fields(fields).ok_or(Invalid(
         "module changes require a bounded publication projection",
@@ -562,7 +569,7 @@ pub(in crate::world) fn parse_and_verify_bounded_module_changes<'a, C: FnMut() -
         deactivate,
         _fee: Some(fee),
     };
-    verify_registry_transitions(before, after, &changes, ctx)?;
+    verify_registry_transitions(before, after, &changes, remaining, ctx)?;
     Ok(changes)
 }
 
@@ -612,10 +619,58 @@ fn verify_introduced_record<C: FnMut() -> bool>(
     Ok(())
 }
 
+fn verify_tick_schedule_transition<C: FnMut() -> bool>(
+    before: &World,
+    after: &World,
+    module_id: &str,
+    changes: &BoundedModuleChanges<'_>,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<()> {
+    let mut key_buf = [0u8; 513];
+    lookup(ctx, before.module_registry.active.len(), module_id.len())?;
+    lookup(ctx, after.module_tick_schedule.len(), module_id.len())?;
+    let prior_active = before
+        .module_registry
+        .active
+        .get(module_id)
+        .map(String::as_str);
+    match changes.expected_active(module_id, prior_active) {
+        None => {
+            if after.module_tick_schedule.contains_key(module_id) {
+                return Err(Invalid("module tick schedule changed without approval"));
+            }
+        }
+        Some(active_ver) => {
+            let key = record_key_in(module_id, active_ver, &mut key_buf)?;
+            lookup(ctx, after.module_registry.records.len(), key.len())?;
+            let record = after
+                .module_registry
+                .records
+                .get(key)
+                .ok_or(Invalid("historical module unavailable"))?;
+            ctx.charge_work(
+                1 + record.manifest.subscriptions.len() as u64,
+                16 * (1 + record.manifest.subscriptions.len() as u64),
+            )?;
+            let has_tick = record
+                .manifest
+                .subscriptions
+                .iter()
+                .any(|s| s.resolved_stage() == oasis7_wasm_abi::ModuleSubscriptionStage::Tick);
+            let expected_schedule = has_tick.then_some(before.state.time);
+            if after.module_tick_schedule.get(module_id).copied() != expected_schedule {
+                return Err(Invalid("module tick schedule changed without approval"));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn verify_registry_transitions<C: FnMut() -> bool>(
     before: &World,
     after: &World,
     changes: &BoundedModuleChanges<'_>,
+    remaining: &mut u64,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<()> {
     let mut key_buf = [0u8; 513];
@@ -639,8 +694,22 @@ fn verify_registry_transitions<C: FnMut() -> bool>(
         ensure_not_admission_frozen(before, upg.module_id, upg.to_version, upg.wasm_hash, ctx)?;
         let from_key = record_key_in(upg.module_id, upg.from_version, &mut key_buf)?;
         lookup(ctx, before.module_registry.records.len(), from_key.len())?;
-        if !before.module_registry.records.contains_key(from_key) {
-            return Err(Invalid("upgrade source module missing before proposal"));
+        let prior_from = before
+            .module_registry
+            .records
+            .get(from_key)
+            .ok_or(Invalid("upgrade source module missing before proposal"))?;
+        lookup(ctx, after.module_registry.records.len(), from_key.len())?;
+        let current_from = after
+            .module_registry
+            .records
+            .get(from_key)
+            .ok_or(Invalid("historical module unavailable"))?;
+        check_record_continuity(prior_from, current_from, ctx)?;
+        if manifest_hash(&prior_from.manifest, remaining, ctx)?
+            != manifest_hash(&current_from.manifest, remaining, ctx)?
+        {
+            return Err(Invalid("module changed without approval"));
         }
         lookup(
             ctx,
@@ -677,6 +746,13 @@ fn verify_registry_transitions<C: FnMut() -> bool>(
                 .records
                 .get(key)
                 .ok_or(Invalid("historical module unavailable"))?;
+            ctx.charge_work(2, (act.module_id.len() + act.version.len() + 64) as u64)?;
+            if prior.manifest.module_id != act.module_id
+                || prior.manifest.version != act.version
+                || Hash32::hex(&prior.manifest.wasm_hash).is_err()
+            {
+                return Err(Invalid("incorrect module or artifact bytes"));
+            }
             if prior.manifest.role == ModuleRole::Gameplay
                 || prior.manifest.abi_contract.gameplay.is_some()
             {
@@ -686,8 +762,8 @@ fn verify_registry_transitions<C: FnMut() -> bool>(
             }
             ensure_not_admission_frozen(
                 before,
-                &prior.manifest.module_id,
-                &prior.manifest.version,
+                act.module_id,
+                act.version,
                 &prior.manifest.wasm_hash,
                 ctx,
             )?;
@@ -698,8 +774,14 @@ fn verify_registry_transitions<C: FnMut() -> bool>(
                 .get(key)
                 .ok_or(Invalid("historical module unavailable"))?;
             check_record_continuity(prior, current, ctx)?;
+            if manifest_hash(&prior.manifest, remaining, ctx)?
+                != manifest_hash(&current.manifest, remaining, ctx)?
+            {
+                return Err(Invalid("module changed without approval"));
+            }
         }
         check_active_transition(before, after, act.module_id, changes, ctx)?;
+        verify_tick_schedule_transition(before, after, act.module_id, changes, ctx)?;
     }
 
     for deact in &changes.deactivate {
@@ -717,6 +799,7 @@ fn verify_registry_transitions<C: FnMut() -> bool>(
             return Err(Invalid("deactivate target not active before proposal"));
         }
         check_active_transition(before, after, deact.module_id, changes, ctx)?;
+        verify_tick_schedule_transition(before, after, deact.module_id, changes, ctx)?;
     }
 
     Ok(())

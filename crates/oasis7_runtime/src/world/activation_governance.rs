@@ -105,6 +105,7 @@ pub(super) fn check<'a, C: FnMut() -> bool>(
         &proposal.author,
         world,
         input.after,
+        remaining,
         ctx,
     )?;
     let GovernanceEvent::Applied {
