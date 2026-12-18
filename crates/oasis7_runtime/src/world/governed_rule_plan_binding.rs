@@ -373,6 +373,40 @@ fn historical_lookup<C: FnMut() -> bool>(
 }
 
 impl World {
+    /// Compute this immutable [`World`]'s canonical 32-byte manifest digest
+    /// using the caller's paid [`ControlPageContext`].
+    pub fn paid_manifest_hash32<C: FnMut() -> bool>(
+        &self,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<RuleHashV1, GovernedRuleBindingError> {
+        ctx.contribute(
+            |ctx| match hash_manifest(ManifestHashSource::World(&self.manifest), ctx)? {
+                ManifestHashOutcome::Hash(hex_digest) => {
+                    let mut out = [0u8; 32];
+                    hex::decode_to_slice(hex_digest.as_bytes(), &mut out)
+                        .map_err(|_| GovernedRuleBindingError::WorldManifestMismatch)?;
+                    Ok(out)
+                }
+                ManifestHashOutcome::Codec(_) => {
+                    Err(GovernedRuleBindingError::WorldManifestMismatch)
+                }
+            },
+        )
+    }
+
+    /// Verify this immutable [`World`]'s canonical manifest digest against
+    /// `expected` using the caller's paid [`ControlPageContext`].
+    pub fn matches_paid_world_manifest<C: FnMut() -> bool>(
+        &self,
+        expected: &RuleHashV1,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<bool, GovernedRuleBindingError> {
+        ctx.contribute(|ctx| {
+            matches_manifest(ManifestHashSource::World(&self.manifest), expected, ctx)
+                .map_err(GovernedRuleBindingError::from)
+        })
+    }
+
     /// Authenticate a bounded governed activation history at `request.target`
     /// and mint either [`ActiveRuleBinding::NativeV0`] or a non-forgeable
     /// [`ActiveRuleBinding::GovernedPlan`] bound to this immutable [`World`].

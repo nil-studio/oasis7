@@ -16,6 +16,9 @@ mod roles;
 #[path = "formal_live_rule_series.rs"]
 pub(crate) mod series;
 
+#[path = "formal_live_active_rule_plan.rs"]
+pub(crate) mod active_plan;
+
 type Read<T> = Result<T, FormalReadError>;
 
 #[derive(Clone, Copy)]
