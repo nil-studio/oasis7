@@ -337,6 +337,29 @@ describe("viewer prompt control protocol", () => {
         }),
       ]));
     });
+    const request = sentMessages.find((message) => message.type === "prompt_control").command.request;
+    const receipt = {
+      request_id: request.request_id, operation: "apply", status: "accepted", preview: true,
+      agent_id: request.agent_id, session_epoch: 12, binding_epoch: 9, authority_epoch: "authority-test-1",
+    };
+    const deliver = ack => sockets[0].receive({ type: "prompt_control_ack", request_auth_nonce: request.auth.nonce, ack });
+    const snapshots = () => sentMessages.filter(message => message.type === "request_snapshot").length;
+    const before = snapshots();
+    const draft = { ...core.state.promptDraft };
+    for (const invalid of [
+      { agent_id: request.agent_id, version: 55, preview: true },
+      { ...receipt, request_id: undefined }, { ...receipt, status: undefined },
+      { ...receipt, preview: false, status: "applied" }, { ...receipt, authority_epoch: "stale" },
+      { ...receipt, binding_epoch: 10 },
+    ]) {
+      deliver(invalid);
+      expect(core.state.lastPromptFeedback.stage).toBe("sent");
+    }
+    deliver(receipt);
+    expect(core.state.lastPromptFeedback.stage).toBe("accepted");
+    expect(core.describeSemanticFeedback(core.state.lastPromptFeedback, "en").summary).toContain("no changes were applied");
+    expect(core.state.promptDraft).toEqual(draft);
+    expect(snapshots()).toBe(before);
     sockets[0].close();
     expect(core.state.viewerProtocol.authorityEpoch).toBeNull();
     expect(core.state.auth.sessionEpoch).toBeNull();

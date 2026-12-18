@@ -472,9 +472,8 @@ const safeAlternative = createSafeAlternativeModule({ state, sendJson, render, r
 const viewerAgentChatAuthModule = createViewerAgentChatAuthModule({ buildAuthEnvelope, nextAuthNonce, signAuthPayload, state });
 
 function resetViewerProtocolForConnection() { canonicalOwnerRead.reset(); viewerPromptControlModule?.resetForConnection(); liveControlState.reset(); }
-function promptControlCapabilitySelected() { return viewerPromptControlModule?.capabilitySelected() === true; }
-function promptControlReadinessError(agentId, options) { return viewerPromptControlModule?.readinessError(agentId, options) || null; }
-function attachPromptControlIdentity(request) { return viewerPromptControlModule?.attachIdentity(request) || request; }
+function promptControlReadinessError(agentId, options) { return viewerPromptControlModule.readinessError(agentId, options); }
+function attachPromptControlIdentity(request) { return viewerPromptControlModule.attachIdentity(request); }
 
 function getState() {
   const authSurface = buildAuthSurfaceModel();
@@ -704,7 +703,7 @@ const {
 
 const {
   sendControl, runSteps, setMode,
-  buildAgentChatAuthProof, buildPromptControlAuthProof, buildPromptRollbackAuthProof,
+  buildAgentChatAuthProof, buildPromptControlAuthProof,
   buildSessionRegisterAuthProof, buildGameplayActionAuthProof, requestRefineQuote,
 } = createViewerLiveControlAndAuthProofModule({
   state, getSocket: () => socket, getViewerPromptControlModule: () => viewerPromptControlModule,
@@ -836,17 +835,17 @@ const {
   buildAgentChatAuthProof, acceptRuntimeAckIdentity, pushChatHistory,
 });
 
-const { sendPromptControl, applyPromptAckLocally, handlePromptControlAck, handlePromptControlError } = createViewerPromptRequestModule({
+const { sendPromptControl, handlePromptControlAck, handlePromptControlError } = createViewerPromptRequestModule({
   state, getViewerPromptControlModule: () => viewerPromptControlModule,
   semanticActionOverallTimeoutMs: SEMANTIC_ACTION_OVERALL_TIMEOUT_MS,
   selectedAgentId, selectedAgentPromptProfile, currentBoundAgentControlError,
-  promptControlCapabilitySelected, promptControlReadinessError, attachPromptControlIdentity,
+  promptControlReadinessError, attachPromptControlIdentity,
   promptDraftValuesForRequest, nextRequestId, createSemanticFeedback, snapshotSemanticFeedback,
   enqueueSemanticCommand, ensureHostedPlayerAuthAvailable: (...args) => ensureHostedPlayerAuthAvailable(...args),
   assertPromptFeedbackActive, assertSemanticCapability,
   ensureRegisteredPlayerSession: (...args) => ensureRegisteredPlayerSession(...args),
   requestHostedStrongAuthGrant: (...args) => requestHostedStrongAuthGrant(...args),
-  buildPromptControlAuthProof, buildPromptRollbackAuthProof,
+  buildPromptControlAuthProof,
   sendJson: (...args) => sendJson(...args), schedulePromptControlAckTimeout,
   acceptRuntimeAckIdentity, render: () => render(),
 });
@@ -1033,9 +1032,9 @@ const viewerBrowserRaceIdentityTestApi = createViewerBrowserRaceIdentityTestApi(
 
 viewerControlLossModule = createViewerControlLossModule({ render, state });
 viewerPromptControlModule = createViewerPromptControlModule({
-  applyPromptAckLocally, assertPromptFeedbackActive, buildAuthEnvelope, buildPromptControlSigningPayload, clearPendingPromptControlAckTimer,
+  assertPromptFeedbackActive, buildAuthEnvelope, buildPromptControlSigningPayload, clearPendingPromptControlAckTimer,
   clearPendingSessionRegisterWaiter, clone, createSemanticFeedback, ensureHostedPlayerAuthAvailable, ensureRegisteredPlayerSession,
-  nextRequestId, nextAuthNonce, onControlLost: (agentId) => viewerControlLossModule?.markControlLost(agentId), render, requestSnapshotSafe, selectedAgentId, selectedAgentPromptProfile, signAuthPayload, state,
+  nextAuthNonce, onControlLost: (agentId) => viewerControlLossModule?.markControlLost(agentId), render, requestSnapshotSafe, selectedAgentId, selectedAgentPromptProfile, signAuthPayload, state,
 });
 
 async function bootstrap() {
