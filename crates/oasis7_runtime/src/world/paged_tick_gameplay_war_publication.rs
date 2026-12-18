@@ -155,13 +155,14 @@ where
     C: FnMut() -> bool,
 {
     pub(super) fn publish_due_wars(&mut self, maximum: usize) -> Result<()> {
+        self.publish_due_governed_conflict_wars(maximum)?;
         while let Some(event) = self.prepare_due_war(maximum)? {
             self.publish_war_conclusion(event, maximum)?;
         }
         Ok(())
     }
 
-    fn publish_war_conclusion(
+    pub(super) fn publish_war_conclusion(
         &mut self,
         event: OwnedTickDomainEvent,
         maximum: usize,

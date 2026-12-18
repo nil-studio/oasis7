@@ -21,6 +21,107 @@ fn chunk_pos(cx: i32, cy: i32) -> GeoPos {
         z_cm: 0,
     }
 }
+
+fn crisis_v2(
+    id: &str,
+    anchor: SpatialCrisisAnchor,
+    ft: u64,
+    lead: u64,
+    af: u64,
+    au: u64,
+    m: CrisisRuleModifier,
+) -> CrisisInstanceV2 {
+    CrisisInstanceV2::new_checked(id, "solar_storm", 2, anchor, ft, lead, af, au, m, ft).unwrap()
+}
+fn mod_bps(rl_mult: u32, rl_km: u32, pwr_att: u32, wear: u32) -> CrisisRuleModifier {
+    CrisisRuleModifier {
+        route_loss_multiplier_bps: rl_mult,
+        route_loss_surcharge_bps_per_km: rl_km,
+        power_attenuation_bps: pwr_att,
+        ambient_wear_multiplier_bps: wear,
+    }
+}
+fn post_cmd(
+    req: &str,
+    bid: &str,
+    site: &str,
+    ledger: MaterialLedgerId,
+    side: EscrowBeaconSide,
+    kind: &str,
+    qty: i64,
+    cur: EscrowSettlementCurrency,
+    price: i64,
+    exp: u64,
+) -> Action {
+    encode_site_beacon_body_action(
+        "maker",
+        &SiteBeaconCommandV1::PostSiteBeacon {
+            request_id: req.into(),
+            beacon_id: bid.into(),
+            site_id: site.into(),
+            maker_material_ledger: ledger,
+            side,
+            material_kind: kind.into(),
+            qty,
+            settlement_currency: cur,
+            unit_price_electricity_or_oc: price,
+            expires_at_tick: exp,
+        },
+    )
+    .unwrap()
+}
+fn fill_cmd(
+    actor: &str,
+    req: &str,
+    site: &str,
+    bid: &str,
+    rev: u64,
+    ledger: MaterialLedgerId,
+) -> Action {
+    fill_cmd(actor, req, site, bid, rev, ledger)
+}
+
+fn form_all(w: &mut World, prop: &str, id: &str, members: &[&str]) {
+    w.submit_action(Action::FormAlliance {
+        proposer_agent_id: prop.into(),
+        alliance_id: id.into(),
+        members: members.iter().map(|s| (*s).to_string()).collect(),
+        charter: id.into(),
+    });
+}
+fn decl_war(w: &mut World, init: &str, wid: &str, agg: &str, def: &str) {
+    w.submit_action(Action::DeclareWar {
+        initiator_agent_id: init.into(),
+        war_id: wid.into(),
+        aggressor_alliance_id: agg.into(),
+        defender_alliance_id: def.into(),
+        objective: "cp".into(),
+        intensity: 1,
+    });
+}
+
+fn mount_drone(
+    reg: &mut oasis7_agent_api::capability_backpressure::CapabilityBackpressureRegistryV1,
+    slot_id: &str,
+    owner: &str,
+    hk: &str,
+    hid: &str,
+    active: bool,
+) {
+    use oasis7_agent_api::capability_backpressure::{MountedCapabilityKind, MountedCapabilitySlot};
+    reg.mounted_slots.insert(
+        slot_id.into(),
+        MountedCapabilitySlot {
+            slot_id: slot_id.into(),
+            owner_agent_id: owner.into(),
+            host_kind: hk.into(),
+            host_id: hid.into(),
+            capability_kind: MountedCapabilityKind::LogisticsDrone,
+            mounted_at_tick: 1,
+            active,
+        },
+    );
+}
 fn reg_agents(world: &mut World, specs: &[(&str, i32, i32)]) {
     for &(id, cx, cy) in specs {
         world.submit_action(Action::RegisterAgent {

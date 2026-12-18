@@ -1151,6 +1151,43 @@ where
             Ok(admit(&bodies, ctx)?.then_some((bodies, writes)))
         })
     }
+    // dark: #9840
+    pub(in super::super) fn apply_recorded_direct_material_transfer(
+        &mut self,
+        event: &DomainEvent,
+        maximum: usize,
+    ) -> Result<()> {
+        let now = self.clock.time();
+        let stock = self
+            .commands
+            .stage
+            .as_ref()
+            .map(|stage| stage.indexed_state_root_fields(self.control))
+            .transpose()?
+            .map(|fields| fields.agent_resources);
+        let writes = self.control.with_io(|tx, _, _, ctx| {
+            tx.contribute(|_| {
+                ctx.contribute(|ctx| {
+                    self.transit.qualify(ctx)?;
+                    let direct = DirectTransferReplay::from_event(event).ok_or_else(invalid)?;
+                    let view = TransferView {
+                        logistics: &self.transit,
+                        materials: &self.materials,
+                        factories: &self.factories,
+                        actors: &self.agents,
+                        stock,
+                        ctx,
+                    };
+                    prepare_direct(direct, now, maximum, view)
+                })
+            })
+        })?;
+        writes.apply(&mut self.materials, &mut self.agents, &mut self.transit);
+        let agents = &mut self.agents;
+        self.control.with_io(|tx, _, _, ctx| {
+            tx.contribute(|_| agents.route_mailbox_data(event, maximum, ctx))
+        })
+    }
 }
 
 #[cfg(test)]

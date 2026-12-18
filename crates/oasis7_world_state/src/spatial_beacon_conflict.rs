@@ -861,3 +861,58 @@ impl WorldState {
 
 #[cfg(test)]
 mod tests;
+
+pub fn settle_governed_conflict_bytes_for_due_war(
+    conflict_bytes: &[u8],
+    progress_bytes: Option<&[u8]>,
+    war_id: &str,
+    declared_at: WorldTime,
+    now: WorldTime,
+) -> Result<
+    Option<(
+        ConflictResolutionOutcomeV1,
+        GovernedConflictInstanceV1,
+        Vec<u8>,
+    )>,
+    WorldError,
+> {
+    if conflict_bytes.is_empty() {
+        return Ok(None);
+    }
+    let mut tmp = WorldState::default();
+    tmp.module_states.insert(
+        CONFLICT_LOGISTICS_STATE_KEY.to_string(),
+        conflict_bytes.to_vec(),
+    );
+    if !tmp
+        .active_conflict_settlement_profile()
+        .is_checkpoint_logistics_v1()
+    {
+        return Ok(None);
+    }
+    let reg = tmp.conflict_logistics_registry()?;
+    let Some(inst) = reg.instances.get(war_id) else {
+        return Ok(None);
+    };
+    let has_pending = inst
+        .checkpoints
+        .values()
+        .any(|p| p.attacker_delivered_units > 0 || p.defender_delivered_units > 0);
+    let last_settled = progress_bytes
+        .and_then(|b| serde_json::from_slice::<BTreeMap<String, WorldTime>>(b).ok())
+        .and_then(|m| m.get(war_id).copied())
+        .unwrap_or(declared_at);
+    if has_pending || last_settled < now {
+        let _ = tmp.record_checkpoint_control_window(war_id)?;
+    }
+    let (resolution, encoded) = tmp.conclude_governed_conflict_instance(war_id)?;
+    let concluded = tmp
+        .conflict_logistics_registry()?
+        .instances
+        .get(war_id)
+        .cloned()
+        .ok_or_else(|| WorldError::ResourceBalanceInvalid {
+            reason: format!("concluded governed conflict `{war_id}` missing"),
+        })?;
+    Ok(Some((resolution, concluded, encoded)))
+}

@@ -494,6 +494,7 @@ where
         self.publish_expiries(maximum)?;
         self.publish_gameplay_finalizations(maximum)?;
         self.publish_crisis_tail(maximum)?;
+        self.publish_spatial_beacon_tail(maximum)?;
         self.publish_due_wars(maximum)?;
         self.route_system_tail(start, worker, maximum)
     }

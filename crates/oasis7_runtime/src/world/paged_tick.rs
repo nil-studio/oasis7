@@ -100,6 +100,8 @@ pub(in crate::world) mod module_read_view;
 mod module_registry;
 #[path = "paged_tick_module_selection.rs"]
 pub(in crate::world) mod module_selection;
+#[path = "paged_tick_spatial_beacon.rs"]
+mod spatial_beacon;
 #[path = "paged_tick_consensus.rs"]
 mod tick_consensus;
 #[path = "paged_tick_war_declaration.rs"]

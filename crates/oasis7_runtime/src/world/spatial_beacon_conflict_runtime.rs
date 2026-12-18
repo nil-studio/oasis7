@@ -21,8 +21,9 @@ use oasis7_world_state::state::colocated_handoff::{
 use std::collections::{BTreeMap, BTreeSet};
 const CONFLICT_CHECKPOINT_ELECTRICITY_CUSTODY_AGENT_ID: &str =
     "__runtime_conflict_checkpoint_custody__";
-const CONFLICT_WINDOW_PROGRESS_STATE_KEY: &str = "m4.conflict_logistics_window_progress.v1";
-fn world_error_to_reject_reason(err: WorldError) -> RejectReason {
+pub(in crate::world) const CONFLICT_WINDOW_PROGRESS_STATE_KEY: &str =
+    "m4.conflict_logistics_window_progress.v1";
+pub(in crate::world) fn world_error_to_reject_reason(err: WorldError) -> RejectReason {
     match err {
         WorldError::AgentNotFound { agent_id } => RejectReason::AgentNotFound { agent_id },
         other => RejectReason::RuleDenied {
@@ -270,10 +271,12 @@ impl World {
                         Some(CausedBy::Action(action_id)),
                     )?;
                 }
-                self.append_module_state_registry_bytes(
-                    M4_SPATIAL_BEACON_STATE_KEY,
-                    format!("action-{action_id}-site-escrow-beacon"),
-                    encoded_registry,
+                self.append_event(
+                    WorldEventBody::ModuleStateUpdated(ModuleStateUpdate {
+                        module_id: M4_SPATIAL_BEACON_STATE_KEY.to_string(),
+                        trace_id: format!("action-{action_id}-site-escrow-beacon"),
+                        state: encoded_registry,
+                    }),
                     Some(CausedBy::Action(action_id)),
                 )?;
                 Ok(true)
@@ -770,30 +773,25 @@ impl World {
                 break;
             };
             handled_any = true;
-            let last_settled = self
-                .conflict_window_settled_ticks()
-                .get(&war.war_id)
-                .copied()
-                .unwrap_or(war.declared_at);
-            let mut staged = self.state.clone();
-            let has_pending_deliveries = staged
-                .conflict_logistics_registry()?
-                .instances
-                .get(&war.war_id)
-                .is_some_and(|inst| {
-                    inst.checkpoints
-                        .values()
-                        .any(|p| p.attacker_delivered_units > 0 || p.defender_delivered_units > 0)
-                });
-            if has_pending_deliveries || last_settled < now {
-                let _ = staged.record_checkpoint_control_window(&war.war_id)?;
-            }
-            let (resolution, encoded) = staged.conclude_governed_conflict_instance(&war.war_id)?;
-            let instance = staged
-                .conflict_logistics_registry()?
-                .instances
-                .get(&war.war_id)
-                .cloned()
+            let conflict_bytes = self
+                .state
+                .module_states
+                .get(CONFLICT_LOGISTICS_STATE_KEY)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
+            let progress_bytes = self
+                .state
+                .module_states
+                .get(CONFLICT_WINDOW_PROGRESS_STATE_KEY)
+                .map(Vec::as_slice);
+            let (resolution, instance, encoded) =
+                oasis7_world_state::settle_governed_conflict_bytes_for_due_war(
+                    conflict_bytes,
+                    progress_bytes,
+                    &war.war_id,
+                    war.declared_at,
+                    now,
+                )?
                 .expect("governed conflict instance exists");
             let (winner_id, loser_id, outcome_tag, agg_score, def_score) = match resolution {
                 ConflictResolutionOutcomeV1::AttackerWinsControl => (

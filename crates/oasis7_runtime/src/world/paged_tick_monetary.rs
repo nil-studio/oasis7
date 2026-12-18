@@ -385,6 +385,57 @@ impl StarterRows<'_> {
         }
         Ok(())
     }
+    // dark: #9840
+    pub(in super::super) fn overlay_candidate_state(&self, state: &mut crate::WorldState) {
+        if let Some(supply) = &self.supply {
+            state.main_token_supply = supply.clone();
+        }
+        for (k, v) in &self.accounts {
+            state.main_token_balances.insert(k.clone(), v.value.clone());
+        }
+        for (k, v) in &self.monetary.transfers {
+            state.main_token_transfer_nonces.insert(k.clone(), *v);
+        }
+    }
+
+    // dark: #9840
+    pub(in super::super) fn apply_recorded_main_token_transfer<C: FnMut() -> bool>(
+        &mut self,
+        event: &DomainEvent,
+        now: u64,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<()> {
+        let DomainEvent::MainTokenTransferred {
+            from_account_id,
+            to_account_id,
+            amount,
+            nonce,
+            asset_id,
+            memo,
+        } = event
+        else {
+            return Err(invalid());
+        };
+        let envelope = ActionEnvelope {
+            id: 0,
+            action: Action::TransferMainToken {
+                from_account_id: from_account_id.clone(),
+                to_account_id: to_account_id.clone(),
+                amount: *amount,
+                nonce: *nonce,
+                asset_id: asset_id.clone(),
+                memo: memo.clone(),
+            },
+            governance_authorization: None,
+            committed_recipe_origin: None,
+        };
+        let (_ev, changes) = self.decide_money(&envelope, None, now, maximum, ctx)?;
+        let Some((delta, _fee)) = changes else {
+            return Err(invalid());
+        };
+        self.install_money(delta, maximum, ctx)
+    }
 }
 impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
 where
