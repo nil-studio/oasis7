@@ -69,6 +69,19 @@ fn intent_receipt(receipt: &StageS1OriginalReceipt) -> Option<IntentReceipt> {
     }
 }
 
+fn resolve_live_leader_epoch(
+    tip: &crate::stage_s1::anchored_writer::QualifiedIntentTip,
+    fence: &WalFence<'_>,
+) -> Option<u64> {
+    match (fence, tip.fence_epoch()) {
+        (WalFence::Fenced(_, _), Some(fence_epoch)) if fence_epoch >= tip.committed_epoch() => {
+            Some(fence_epoch)
+        }
+        (WalFence::Local(_), None) => Some(tip.committed_epoch().max(1)),
+        _ => None,
+    }
+}
+
 impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
     /// The Host must lend the table reconstructed with this physical writer.
     /// Only return receipts after the Runtime owner and streams both advance.
@@ -134,9 +147,10 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
         if tip.dedup_binding() != *binding {
             return Err(invalid().into());
         }
+        let leader_epoch = resolve_live_leader_epoch(tip, &fence).ok_or_else(invalid)?;
         let identity = Identity {
             tick: binding.tick.checked_add(1).ok_or_else(invalid)?,
-            leader_epoch: tip.fence_epoch().unwrap_or(tip.committed_epoch().max(1)),
+            leader_epoch,
             parent_ledger: binding.ledger,
         };
         self.apply_factory_frame(
@@ -455,5 +469,76 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
         binding.tick = tick;
         binding.ledger = ledger;
         Ok(receipts)
+    }
+}
+
+#[cfg(test)]
+mod fenced_leader_epoch_tests {
+    use super::*;
+    use crate::stage_s1::sequencer::{EpochFencedSequencer, LocalFlockSequencer};
+
+    fn temp_dir(tag: &str) -> std::path::PathBuf {
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "o7-s1-epoch-{tag}-{}-{}",
+            std::process::id(),
+            SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn resolve_live_leader_epoch_rejects_cross_mode_mismatch_and_binds_exact_fence_epoch() {
+        let dir = temp_dir("modes");
+        let scope = WalScope::new("world-9410", "genesis-9410").unwrap();
+        let wire = oasis7_proto::orthogonal_intent::world_wire_id("world-9410", "genesis-9410");
+        let local_lock = LocalFlockSequencer::acquire(&dir.join("local")).unwrap();
+        let fenced_lock = EpochFencedSequencer::acquire(&dir.join("LEASE"), wire, 10, 100).unwrap();
+
+        let local_wal = dir.join("local-wal");
+        let mut local_writer = AnchoredWriter::create_genesis(
+            &local_wal,
+            scope,
+            [0; 32],
+            WalFence::Local(&local_lock),
+        )
+        .unwrap();
+        let local_append = local_writer
+            .qualify_intent_append(WalFence::Local(&local_lock), |_, _| Ok(()))
+            .unwrap();
+        assert_eq!(
+            resolve_live_leader_epoch(local_append.tip(), &WalFence::Local(&local_lock)),
+            Some(1)
+        );
+        // Never allow a local unfenced tip to satisfy a consensus-fenced batch.
+        assert_eq!(
+            resolve_live_leader_epoch(local_append.tip(), &WalFence::Fenced(&fenced_lock, 20)),
+            None
+        );
+
+        let fenced_wal = dir.join("fenced-wal");
+        let mut fenced_writer = AnchoredWriter::create_genesis(
+            &fenced_wal,
+            scope,
+            [0; 32],
+            WalFence::Fenced(&fenced_lock, 20),
+        )
+        .unwrap();
+        let fenced_append = fenced_writer
+            .qualify_intent_append(WalFence::Fenced(&fenced_lock, 20), |_, _| Ok(()))
+            .unwrap();
+        let expected_epoch = fenced_append.tip().fence_epoch().unwrap();
+        assert_eq!(
+            resolve_live_leader_epoch(fenced_append.tip(), &WalFence::Fenced(&fenced_lock, 20)),
+            Some(expected_epoch)
+        );
+        // Never allow a fenced tip to fall back to local unfenced mode.
+        assert_eq!(
+            resolve_live_leader_epoch(fenced_append.tip(), &WalFence::Local(&local_lock)),
+            None
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

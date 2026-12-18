@@ -23,21 +23,25 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
-pub(super) struct FactoryPages {
-    pub(super) store: Arc<IncrementalPageStore>,
-    pub(super) reads: PageIoBudget,
-    pub(super) writes: PageIoBudget,
+pub(crate) struct FactoryPages {
+    pub(crate) store: Arc<IncrementalPageStore>,
+    pub(crate) reads: PageIoBudget,
+    pub(crate) writes: PageIoBudget,
 }
 
-pub(super) struct FactoryHost<'lock> {
-    pub(super) fence: &'lock LocalFlockSequencer,
-    pub(super) owner: StageS1IntentOwner,
-    pub(super) runtime: PagedActionWorld<RetainedPageSource>,
+#[cfg(all(target_os = "linux", feature = "node-libp2p"))]
+#[path = "stage_s1_factory_frozen_handoff.rs"]
+pub(crate) mod frozen_handoff;
+
+pub(crate) struct FactoryHost<'lock> {
+    pub(crate) fence: WalFence<'lock>,
+    pub(crate) owner: StageS1IntentOwner,
+    pub(crate) runtime: PagedActionWorld<RetainedPageSource>,
     pages: FactoryPages,
 }
 
 #[derive(Debug)]
-pub(super) enum Failure {
+pub(crate) enum Failure {
     Admission(HostAdmissionError),
     Batch(FactoryError),
     Io(io::Error),
@@ -57,7 +61,7 @@ fn invalid() -> Failure {
 // Indexed bootstrap and queue writes can be read back in the same
 // operation. Publish these values immediately, with the original physical
 // write allowance even on failure. Only sealed Merkle nodes may be packed.
-pub(super) struct VisiblePages<'a> {
+pub(crate) struct VisiblePages<'a> {
     pages: &'a mut FactoryPages,
     cancel: &'a AtomicBool,
 }
@@ -139,11 +143,29 @@ impl FactoryPages {
     }
 }
 
+pub(super) fn reborrow_fence<'a>(fence: &WalFence<'a>) -> WalFence<'a> {
+    match *fence {
+        WalFence::Local(local) => WalFence::Local(local),
+        WalFence::Fenced(sequencer, now) => WalFence::Fenced(sequencer, now),
+    }
+}
+
 impl<'lock> FactoryHost<'lock> {
     // dark: #8601
-    pub(super) fn create<C: FnMut() -> bool>(
+    pub(crate) fn create<C: FnMut() -> bool>(
         directory: &Path,
         fence: &'lock LocalFlockSequencer,
+        world: Box<World>,
+        pages: FactoryPages,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Self, Failure> {
+        Self::create_with_fence(directory, WalFence::Local(fence), world, pages, ctx)
+    }
+
+    // dark: #9410
+    pub(crate) fn create_with_fence<C: FnMut() -> bool>(
+        directory: &Path,
+        fence: WalFence<'lock>,
         world: Box<World>,
         mut pages: FactoryPages,
         ctx: &mut ControlPageContext<'_, C>,
@@ -153,7 +175,7 @@ impl<'lock> FactoryHost<'lock> {
             directory,
             scope,
             [0; 32],
-            WalFence::Local(fence),
+            reborrow_fence(&fence),
             ctx,
         )?;
         Ok(Self {
@@ -163,6 +185,20 @@ impl<'lock> FactoryHost<'lock> {
             pages,
         })
     }
+
+    // dark: #9410
+    pub(crate) fn reborrow_fence(&self) -> WalFence<'lock> {
+        reborrow_fence(&self.fence)
+    }
+
+    // dark: #9410
+    #[allow(dead_code)]
+    pub(super) fn set_fence_clock(&mut self, now: u64) {
+        if let WalFence::Fenced(sequencer, _) = self.fence {
+            self.fence = WalFence::Fenced(sequencer, now);
+        }
+    }
+
     // dark: #8601
     pub(super) fn commit<C: FnMut() -> bool>(
         &mut self,
@@ -174,12 +210,12 @@ impl<'lock> FactoryHost<'lock> {
     ) -> Result<ReservedValue<Vec<IntentReceipt>>, Failure> {
         let p = self
             .owner
-            .qualify_intent_parent(WalFence::Local(self.fence), ctx)?;
+            .qualify_intent_parent(reborrow_fence(&self.fence), ctx)?;
         let parent = FactoryParent {
             append: p.append,
             table: p.watermarks,
             binding: p.binding,
-            fence: WalFence::Local(self.fence),
+            fence: reborrow_fence(&self.fence),
         };
         self.runtime
             .prepare_stage_s1_batch(
@@ -206,13 +242,13 @@ impl<'lock> FactoryHost<'lock> {
     ) -> Result<IntentReceipt, Failure> {
         let parent = self
             .owner
-            .qualify_intent_parent(WalFence::Local(self.fence), ctx)?;
+            .qualify_intent_parent(reborrow_fence(&self.fence), ctx)?;
         let (intent, refs) =
             self.runtime
                 .authenticate_stage_s1_redelivery(&parent.append, wire, ctx)?;
         let classified = StageS1IntentOwner::classify_authenticated(parent, intent, refs, ctx)?;
         classified
-            .read_retained_original(WalFence::Local(self.fence), work, limits, ctx)?
+            .read_retained_original(reborrow_fence(&self.fence), work, limits, ctx)?
             .ok_or_else(invalid)
     }
 
@@ -220,6 +256,27 @@ impl<'lock> FactoryHost<'lock> {
     pub(super) fn recover<'worker, C: FnMut() -> bool>(
         directory: &Path,
         fence: &'lock LocalFlockSequencer,
+        world: Box<World>,
+        pages: FactoryPages,
+        work: &mut AnchorRecoveryWork,
+        profile: impl Fn() -> FactoryProfile<'worker>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Self, Failure> {
+        Self::recover_with_fence(
+            directory,
+            WalFence::Local(fence),
+            world,
+            pages,
+            work,
+            profile,
+            ctx,
+        )
+    }
+
+    // dark: #9410
+    pub(super) fn recover_with_fence<'worker, C: FnMut() -> bool>(
+        directory: &Path,
+        fence: WalFence<'lock>,
         world: Box<World>,
         mut pages: FactoryPages,
         work: &mut AnchorRecoveryWork,
@@ -232,7 +289,7 @@ impl<'lock> FactoryHost<'lock> {
                 FactoryGenesis {
                     directory,
                     scope,
-                    fence: WalFence::Local(fence),
+                    fence: reborrow_fence(&fence),
                     work,
                 },
                 profile,
@@ -277,7 +334,7 @@ impl FactoryHost<'_> {
 
         let parent = self
             .owner
-            .qualify_intent_parent(WalFence::Local(self.fence), ctx)?;
+            .qualify_intent_parent(reborrow_fence(&self.fence), ctx)?;
         let tip = *parent.append.tip();
         if tip.tick() != self.runtime.roots().height {
             return Err(HostAdmissionError::RecoveryRequired);
@@ -315,7 +372,7 @@ impl FactoryHost<'_> {
             return parent
                 .read_retained_authority_original(
                     original,
-                    WalFence::Local(self.fence),
+                    reborrow_fence(&self.fence),
                     work,
                     limits,
                     ctx,
@@ -347,7 +404,7 @@ impl FactoryHost<'_> {
                     append: parent.append,
                     table: parent.watermarks,
                     binding: parent.binding,
-                    fence: WalFence::Local(self.fence),
+                    fence: reborrow_fence(&self.fence),
                 },
                 FactoryInput {
                     authority: &[original],
@@ -386,7 +443,7 @@ impl FactoryHost<'_> {
     ) -> Result<IntentReceipt, HostAdmissionError> {
         let parent = self
             .owner
-            .qualify_intent_parent(WalFence::Local(self.fence), ctx)?;
+            .qualify_intent_parent(reborrow_fence(&self.fence), ctx)?;
         let wire = request.original();
         let (intent, refs) =
             self.runtime
@@ -405,7 +462,7 @@ impl FactoryHost<'_> {
         let classified = StageS1IntentOwner::classify_authenticated(parent, intent, refs, ctx)?;
         if matches!(classified.path(), super::IntentPath::HistoryRequired) {
             return classified
-                .read_retained_original(WalFence::Local(self.fence), work, limits, ctx)?
+                .read_retained_original(reborrow_fence(&self.fence), work, limits, ctx)?
                 .ok_or(HostAdmissionError::RecoveryRequired);
         }
         let (p, _, _) = classified.into_inputs();
@@ -417,7 +474,7 @@ impl FactoryHost<'_> {
                     append: p.append,
                     table: p.watermarks,
                     binding: p.binding,
-                    fence: WalFence::Local(self.fence),
+                    fence: reborrow_fence(&self.fence),
                 },
                 FactoryInput {
                     authority: &[],

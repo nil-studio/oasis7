@@ -466,7 +466,7 @@ pub(in super::super) fn writer_cut<C: FnMut() -> bool>(
 ) -> WriterCut {
     let parent = host
         .owner
-        .qualify_intent_parent(WalFence::Local(host.fence), ctx)
+        .qualify_intent_parent(host.reborrow_fence(), ctx)
         .unwrap();
     let tip = parent.append.tip();
     let roots = host.runtime.roots();
@@ -567,7 +567,7 @@ fn verify_tls_authority_wal<C: FnMut() -> bool>(
         .scan_committed_linked(
             &memory,
             &mut work,
-            WalFence::Local(host.fence),
+            host.reborrow_fence(),
             |frame, parent_ledger| {
                 height += 1;
                 assert_eq!(frame.tick, height);
@@ -671,7 +671,7 @@ fn verify_tls_authority_wal<C: FnMut() -> bool>(
     {
         let parent = host
             .owner
-            .qualify_intent_parent(WalFence::Local(host.fence), ctx)
+            .qualify_intent_parent(host.reborrow_fence(), ctx)
             .unwrap();
         assert_eq!(Some(parent.binding.ledger), final_ledger);
         let [slot] = parent.watermarks.slots() else {

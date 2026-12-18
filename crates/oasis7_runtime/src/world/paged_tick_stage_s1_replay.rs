@@ -2,7 +2,6 @@
 //! The physical reader still owns fencing, stream watermarks and comparison
 //! of the independently sealed successor RootSet before publication.
 use super::*;
-use oasis7_proto::orthogonal_intent::BlobRefList;
 use oasis7_world_state::control_page_cbor::{
     StageS1OriginalExpectation as Identity, StageS1OriginalImage, StageS1OriginalKind as Kind,
     StageS1OriginalLimits as Limits, StageS1OriginalReadError, StageS1OriginalRecord,
@@ -46,7 +45,7 @@ where
                     operations,
                     events,
                     tail: self.roots.tail.clone(),
-                    consumed: &BlobRefList::default(),
+                    consumed: &self.batch.consumed,
                 },
                 limits,
             )
