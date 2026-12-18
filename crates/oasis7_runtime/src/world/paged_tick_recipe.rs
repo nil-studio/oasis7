@@ -133,7 +133,11 @@ impl<'rows, C: FnMut() -> bool> RecipeStartSource<'rows> for Replay<'rows, '_, '
             let row = read.factory();
             RecipeStartFactory {
                 builder: &row.builder_agent_id,
-                recipe_slots: row.spec.recipe_slots,
+                recipe_slots: self
+                    .factories
+                    .base
+                    .state
+                    .effective_factory_concurrent_job_slots_for_base(id, row.spec.recipe_slots),
                 active_jobs: read.active_jobs(),
                 input_ledger: &row.input_ledger,
                 output_ledger: &row.output_ledger,

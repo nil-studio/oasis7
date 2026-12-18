@@ -40,7 +40,8 @@ class ExecuteLaneParityTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.bin = _ensure_oasis7_ci_bin()
-        cls.formal_mod = _load_module("ci_formal_plan", REPO_ROOT / "scripts/ci-formal-plan.py")
+        from ci_gate.full_result_policy import load_native_legacy_shim
+        cls.formal_mod = load_native_legacy_shim("ci-formal-plan")
         cls.artifacts_mod = _load_module("ci_test_artifacts", REPO_ROOT / "scripts/ci-test-artifacts.py")
         cls.scope_path = REPO_ROOT / "scripts/ci-required-scope.json"
         cls.formal_suites_path = REPO_ROOT / "scripts/ci-formal-process-suites.json"

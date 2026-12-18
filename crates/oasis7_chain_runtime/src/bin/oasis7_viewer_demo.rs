@@ -1,10 +1,15 @@
-use std::env;
-use std::process;
-
-use oasis7_legacy_viewer_host::viewer::generate_viewer_demo;
-use oasis7_simulator::WorldScenario;
-
+#[cfg(target_arch = "wasm32")]
 fn main() {
+    eprintln!("offline viewer demo generation requires a native build");
+    std::process::exit(64);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn main() {
+    use oasis7_chain_runtime::viewer_demo::generate_viewer_demo;
+    use oasis7_simulator::WorldScenario;
+    use std::{env, process};
+
     let mut args = env::args().skip(1);
     let mut scenario: Option<String> = None;
     let mut out_dir = ".data/world_viewer_data".to_string();
@@ -77,7 +82,10 @@ fn main() {
     println!("next: run oasis7_viewer_server and oasis7 Viewer to connect");
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn print_help() {
+    use oasis7_simulator::WorldScenario;
+
     println!("Usage: oasis7_viewer_demo [scenario] [--out <dir>]");
     println!("Options:");
     println!("  --out <dir>       Output directory (default: .data/world_viewer_data)");

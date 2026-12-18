@@ -123,7 +123,6 @@ Trace ID: O7-REQ-4544302c-40be-4aa3-a557-21fe6f475c19
 - 系统设计依据：[DES-SITE-ENTRY](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-entry)（含旧锚点与无脚本入口）。
 - 实现状态：已实现待验证
 - 实现与验证依据：同[`B-cde5`](#site-cde5a650-baseline)。
-- 核对日期与基线：2026-10-15（`B-cde5`）。
 - 剩余范围：陌生访客理解观察；当前页面变化不证明游戏可玩或线上更新。
 
 <a id="req-site-discovery-002"></a>
@@ -137,7 +136,6 @@ Trace ID: O7-REQ-4b01d2d4-ec3a-4dbb-90f8-fca0c4b0a822
 - 系统设计依据：[DES-SITE-EVIDENCE](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-evidence)（含来源校验、失效与竞态隔离）。
 - 实现状态：已实现待验证
 - 实现与验证依据：同[`B-cde5`](#site-cde5a650-baseline)。
-- 核对日期与基线：2026-10-15（`B-cde5`）。
 - 剩余范围：可公开真实运行材料的选择与来源核对；真实过程按固定来源版本展示受控 CLI 结果，不升级为 GUI、发行安装包或公共世界验收。
 
 <a id="req-site-discovery-003"></a>
@@ -151,7 +149,6 @@ Trace ID: O7-REQ-2c62937a-f257-4112-a04e-4044662d1b04
 - 系统设计依据：[DES-SITE-PUBLISHING](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-publishing)（含静态来源、排序、RSS 与撤回）。
 - 实现状态：已实现待验证
 - 实现与验证依据：同[`B-cde5`](#site-cde5a650-baseline)。
-- 核对日期与基线：2026-10-15（`B-cde5`）。
 - 剩余范围：可公开世界运行记录；本候选提供真实空列表及首篇双语站点开发说明，不承诺更新频率或留存。
 
 <a id="req-site-discovery-004"></a>
@@ -165,7 +162,6 @@ Trace ID: O7-REQ-d23033f5-0d4d-40b6-8745-1374374af0c3
 - 系统设计依据：[DES-SITE-DOWNLOAD](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-download)（消费现行下载与升级 authority）。
 - 实现状态：已实现待验证
 - 实现与验证依据：同[`B-cde5`](#site-cde5a650-baseline)。
-- 核对日期与基线：2026-10-15（`B-cde5`）。
 - 剩余范围：真人复述参与成本/安装限制；当前浏览器验证不代签发布资产、安装器或平台兼容性。
 
 <a id="req-site-discovery-005"></a>
@@ -179,7 +175,6 @@ Trace ID: O7-REQ-ee159d08-7998-44e2-bac5-930b7fa8a0ae
 - 系统设计依据：[DES-SITE-STORY](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-story)（复用阅读器恢复合同）。
 - 实现状态：已实现待验证
 - 实现与验证依据：同[`B-cde5`](#site-cde5a650-baseline)。
-- 核对日期与基线：2026-10-15（`B-cde5`）。
 - 剩余范围：更多正文内容与小说质量；中文 reader 不提供英文正文，不将具身叙事变成玩法承诺。
 
 <a id="req-site-discovery-006"></a>
@@ -193,7 +188,6 @@ Trace ID: O7-REQ-de38c7a9-3a48-418d-be60-2c527bc1e8eb
 - 系统设计依据：[DES-SITE-ACCESSIBILITY](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-accessibility)（含响应式、语言与降级验证）。
 - 实现状态：已实现待验证
 - 实现与验证依据：同[`B-cde5`](#site-cde5a650-baseline)。
-- 核对日期与基线：2026-10-15（`B-cde5`）。
 - 剩余范围：完整无障碍与性能测量；既有桌面/窄屏/键盘/无脚本与故障场景的实际结果只覆盖已记录范围。
 
 <a id="req-site-discovery-007"></a>
@@ -290,14 +284,14 @@ Trace ID: O7-REQ-a4f7d9b0-6c28-4e15-a90d-3b62c5e87401
 
 ## 专业 owner、authority 与测试层级追踪
 
-> **表注：** 下表 `001`～`006` 均由 `viewer_engineer` / `qa_engineer` 负责（`007` 另联合 `game_visual_interaction_designer`），按 [系统验证计划](../../site/github-pages/public-site-discovery-and-showcase.design.md#verification) 在页面实现后取得同候选结果（文档变更只验证文档）；全表均为 `test_tier_required`，页面实现沿现有 S6 选择真实浏览器范围（不新增工作流）。
+> **表注：** 下表 `001`～`006` 默认双角色为 `viewer_engineer` / `qa_engineer`（`007` 另联合 `game_visual_interaction_designer`），证据列标`同表注`者均按 [系统验证计划](../../site/github-pages/public-site-discovery-and-showcase.design.md#verification) 在页面实现后取得同候选结果（文档变更只验证文档）；全表均为 `test_tier_required`，沿现有 S6 选择真实浏览器范围。
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-SITE-DISCOVERY-001](#req-site-discovery-001) / [AC-SITE-DISCOVERY-001](#ac-site-discovery-001) | `viewer_engineer` / `qa_engineer` | [site authority](../../site/design.md#homepage-layout-authority) | 同表首系统验证计划 | `test_tier_required` |
-| [REQ-SITE-DISCOVERY-002](#req-site-discovery-002) / [AC-SITE-DISCOVERY-002](#ac-site-discovery-002) | `viewer_engineer` / `qa_engineer` | [site authority](../../site/design.md#homepage-layout-authority) | 同表首系统验证计划 | `test_tier_required` |
-| [REQ-SITE-DISCOVERY-003](#req-site-discovery-003) / [AC-SITE-DISCOVERY-003](#ac-site-discovery-003) | `viewer_engineer` / `qa_engineer` | [site authority](../../site/design.md#homepage-layout-authority) | 同表首系统验证计划 | `test_tier_required` |
-| [REQ-SITE-DISCOVERY-004](#req-site-discovery-004) / [AC-SITE-DISCOVERY-004](#ac-site-discovery-004) | `viewer_engineer` / `qa_engineer` | [site authority](../../site/design.md#homepage-layout-authority) | 同表首系统验证计划 | `test_tier_required` |
-| [REQ-SITE-DISCOVERY-005](#req-site-discovery-005) / [AC-SITE-DISCOVERY-005](#ac-site-discovery-005) | `viewer_engineer` / `qa_engineer` | [site authority](../../site/design.md#homepage-layout-authority) | 同表首系统验证计划 | `test_tier_required` |
-| [REQ-SITE-DISCOVERY-006](#req-site-discovery-006) / [AC-SITE-DISCOVERY-006](#ac-site-discovery-006) | `viewer_engineer` / `qa_engineer` | [site authority](../../site/design.md#homepage-layout-authority) | 同表首系统验证计划 | `test_tier_required` |
+| [REQ-SITE-DISCOVERY-001](#req-site-discovery-001) / [AC-SITE-DISCOVERY-001](#ac-site-discovery-001) | 默认双角色 | [site 设计](../../site/design.md#homepage-layout-authority) | 同表注 | `test_tier_required` |
+| [REQ-SITE-DISCOVERY-002](#req-site-discovery-002) / [AC-SITE-DISCOVERY-002](#ac-site-discovery-002) | 默认双角色 | [site 设计](../../site/design.md#homepage-layout-authority) | 同表注 | `test_tier_required` |
+| [REQ-SITE-DISCOVERY-003](#req-site-discovery-003) / [AC-SITE-DISCOVERY-003](#ac-site-discovery-003) | 默认双角色 | [site 设计](../../site/design.md#homepage-layout-authority) | 同表注 | `test_tier_required` |
+| [REQ-SITE-DISCOVERY-004](#req-site-discovery-004) / [AC-SITE-DISCOVERY-004](#ac-site-discovery-004) | 默认双角色 | [site 设计](../../site/design.md#homepage-layout-authority) | 同表注 | `test_tier_required` |
+| [REQ-SITE-DISCOVERY-005](#req-site-discovery-005) / [AC-SITE-DISCOVERY-005](#ac-site-discovery-005) | 默认双角色 | [site 设计](../../site/design.md#homepage-layout-authority) | 同表注 | `test_tier_required` |
+| [REQ-SITE-DISCOVERY-006](#req-site-discovery-006) / [AC-SITE-DISCOVERY-006](#ac-site-discovery-006) | 默认双角色 | [site 设计](../../site/design.md#homepage-layout-authority) | 同表注 | `test_tier_required` |
 | [REQ-SITE-DISCOVERY-007](#req-site-discovery-007) / [AC-SITE-DISCOVERY-007](#ac-site-discovery-007) | `game_visual_interaction_designer` / `viewer_engineer` / `qa_engineer` | [沉浸交付](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-immersion) | [视觉与动效验证](../../site/github-pages/public-site-discovery-and-showcase.design.md#immersion-verification)；静态构图已交付（PR #4811 局部记录），完整多屏/录像/性能与访客记录待核实 | `test_tier_required` |

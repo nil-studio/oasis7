@@ -714,7 +714,6 @@ class Entry(GitFixture):
                                                    'markdown_it'], text=True).strip()
         self.write('scripts/find-python-with-module.sh',
                    '#!/bin/sh\nprintf "%s\\n" "' + document_python + '"\n', True)
-        self.write('scripts/ci-python-control-contracts.py', (HERE / 'ci-python-control-contracts.py').read_text())
         for name in entry.ENGINEERING_CHECKS['doc_checker_contracts']:
             if name in ('tests/product-doc-governance-check.test.py', 'tests/product-doc-content-check.test.py',
                         'tests/system-design-traceability-check.test.py'):

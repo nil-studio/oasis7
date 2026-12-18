@@ -855,7 +855,7 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
             cfg_path.write_text(json.dumps(config))
             trusted = root / 'trusted.json'
             trusted.write_text(json.dumps(config))
-            (root / 'Cargo.toml').write_text('[workspace]\nresolver="2"\nmembers=["crates/*"]\n')
+            (root / 'Cargo.toml').write_text('[workspace]\nresolver="2"\nmembers=["crates/oasis7_context","crates/oasis7_proto","crates/oasis7_runtime"]\n')
             for package in config['package_capabilities']:
                 crate = root / 'crates' / package
                 (crate / 'src').mkdir(parents=True)
@@ -901,13 +901,16 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
                     plan = json.loads(result.stdout)
                 else:
                     sys.path.insert(0, str(ROOT / 'scripts/governance'))
+                    from ci_launcher.oasis7_ci_launcher import resolve_or_bootstrap_binary
                     from ci_replay.live_shadow_plan import build_live_plan_request_toml
-                    bin_p = next((Path(p) for p in ('/opt/oasis7-ci/1.3.0/bin/oasis7-ci', str(ROOT / 'tools/oasis7-ci/target/release/oasis7-ci'), str(ROOT / 'tools/oasis7-ci/target/debug/oasis7-ci')) if Path(p).is_file()), None)
-                    if bin_p is None:
-                        subprocess.run(['cargo', 'build', '--manifest-path', str(ROOT / 'tools/oasis7-ci/Cargo.toml'), '--locked', '--offline'], check=True, stdout=subprocess.DEVNULL)
-                        bin_p = ROOT / 'tools/oasis7-ci/target/debug/oasis7-ci'
+                    bin_p = Path('/opt/oasis7-ci/1.3.0/bin/oasis7-ci')
+                    if not bin_p.is_file():
+                        bin_p = resolve_or_bootstrap_binary(ROOT / 'third_party/oasis7-ci').binary_path
+                    changed = [p for p in git('diff', '--name-only', '--no-renames', base, head).splitlines() if p]
                     req_p = root / 'plan_req.toml'
-                    req_p.write_text(build_live_plan_request_toml(root, base_ref=base, head_ref=head, test_ref=head, policy_ref=base, profile='pr-fast', scope_config_path=trusted, formal_suites_path=root / 'absent.json'), encoding='utf-8')
+                    req_p.write_text(build_live_plan_request_toml(
+                        root, policy_ref=base, changed_files=changed, profile='pr-fast',
+                        base_ref=base, head_ref=head, tested_ref=head, include_projection=True), encoding='utf-8')
                     command(str(bin_p), 'plan', '--input', str(req_p), '--output-selection', str(selection))
                     plan = json.loads(selection.read_text(encoding='utf-8'))
                 self.assertEqual(plan['scope'], 'full')

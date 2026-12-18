@@ -398,7 +398,7 @@ class CiControlPlaneLockTests(unittest.TestCase):
         # Rename bypass (`git mv` of frozen entrypoint) is caught in default blocking mode
         self.git("checkout", "main")
         self.git("checkout", "-b", "task/rename-frozen-entrypoint")
-        self.git("mv", "scripts/plan-rust-required-scope.py", "scripts/plan-renamed.py")
+        self.git("mv", "scripts/ci-full-result.py", "scripts/ci-full-result-renamed.py")
         self.git("commit", "-m", "chore: attempt git mv bypass on frozen entrypoint")
         mv_blk = self.run_gate("--slice", "Chore", "--allowed-crates", "none")
         self.assertNotEqual(mv_blk.returncode, 0)

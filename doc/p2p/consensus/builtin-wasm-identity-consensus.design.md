@@ -80,7 +80,7 @@ identity manifest 和 build receipt 是构建事实；`.distfs/builtin_wasm/modu
 
 以下是验证要求与已有入口的对应，不是本次执行结果。源码/测试定义只提供静态核对；实际验收须在同候选、适用 feature/config 与环境下运行，并保留命令、提交、输出、失败样例和未覆盖范围。文档检查通过不证明运行、部署或 release readiness。
 
-| 上游 requirement / acceptance | 本设计条款 | 验证目标 / oracle | 验证方法 / 精确来源 | 证据产物 | 未覆盖边界 / residual risk |
+| 上游 requirement / acceptance | 本设计条款 | 独立义务 / oracle | 验证方法 / 精确来源 | 证据产物 | 未覆盖边界 / residual risk |
 | --- | --- | --- | --- | --- | --- |
 | [REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)；Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc | [版本消费](#builtin-source-input-version) | 模板变化、legacy/未知版本拒绝，失败不得写 identity | [回归方法](../../../testing-manual.md#regression-oracle)；sync 测试入口 `../../../crates/oasis7_distfs/src/bin/sync_builtin_wasm_identity.rs`补主合同向量与拒绝写入断言 | 同候选输入版本、错误分类与文件未变断言 | planned；新增场景未执行，不代签重建或发布 |
 | [REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)；Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc | [工件与版本](#builtin-artifact-version-binding) | 本地缓存/回退不能证明版本已激活；两个测试只验证 fetch miss compile/cache 和 cached hash 在 manifest mismatch 时复用，不证明远程 hash 或 identity 校验。 | 执行 `env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib --features test_tier_full materializer_`；结合 [builtin materializer tests](../../../crates/oasis7_runtime/src/tests/builtin_wasm_materializer.rs) 的 fetch-miss/cache 用例核对工件获取子范围；完整版本激活需 QA 另按 DWE-004 组合验收。 | 对应候选的命令、退出码、断言输出与环境；本次未运行此技术验收。 | 仅 artifact identity 子范围；完整 activation、历史 replay、工件长期可用与客户端组合未验证。 |

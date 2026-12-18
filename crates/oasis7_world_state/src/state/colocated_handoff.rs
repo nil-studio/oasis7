@@ -295,6 +295,12 @@ fn resolve_borrowed_endpoint<'a, E>(
             })
         }
         MaterialLedgerId::Site(site_id) => {
+            if WorldState::is_reserved_capability_backpressure_ledger(ledger) {
+                work(1, site_id.len() as u64)?;
+                return Ok(BorrowedEndpoint::Inactive(
+                    "reserved_internal_capability_backpressure_ledger",
+                ));
+            }
             charge_map_lookup(state.factory_site_authorities.len(), site_id.len(), work)?;
             let Some(authority) = state.factory_site_authorities.get(site_id.as_str()) else {
                 return Ok(BorrowedEndpoint::Unconfigured);

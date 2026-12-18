@@ -3,11 +3,11 @@ use std::process;
 use std::thread;
 
 use crate::{MajorWorldEventVisibilityPermission, resolve_trace_session_id};
+use oasis7_game_client::viewer_web_bridge::{ViewerWebBridge, ViewerWebBridgeConfig};
 use oasis7_legacy_viewer_host::viewer::{
     ProviderBackedBootstrapAuthorityV1, ViewerLiveDecisionMode, ViewerRuntimeLiveServer,
     ViewerRuntimeLiveServerConfig, ViewerRuntimeLiveServerError,
 };
-use oasis7_legacy_viewer_host::{ViewerWebBridge, ViewerWebBridgeConfig};
 use oasis7_observability::init_tracing;
 use oasis7_simulator::WorldScenario;
 use tracing::{error, info, warn};

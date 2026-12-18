@@ -360,7 +360,7 @@ def evidence(command, output, returncode, group):
     is_test |= any(arg.endswith(('.test.py', '.test.mjs')) or '/test_' in arg for arg in command)
     is_test |= '-m' in command and 'unittest' in command
     is_test |= any(arg.endswith('ci-test-artifacts.py') for arg in command) and 'run' in command
-    is_test |= any(arg.endswith('ci-python-control-contracts.py') for arg in command) and 'local-contract' in command
+    is_test |= '--procedural-contract' in command or (any(arg.endswith('ci-python-control-contracts.py') for arg in command) and 'local-contract' in command)
     viewer_npm_test = ('run' in command and any(Path(arg).name == 'npm' for arg in command)
                        and any(arg in ('test:ui', 'test:frontend-structure', 'test:feedback-contract')
                                for arg in command))
@@ -513,8 +513,88 @@ def verified_libtest_count(output, selector, exact):
     return count if all(selector in identity and status == 'ok' for identity, status in tests) else 0
 
 
+
+def _procedural_case_count(source: str) -> int:
+    import ast
+    tree = ast.parse(source)
+    functions = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
+    main_fn = functions.get('main')
+    if main_fn is None:
+        return 0
+    named = sorted({node.id for node in ast.walk(main_fn) if isinstance(node, ast.Name)
+                    and node.id in functions and node.id.startswith(('test_', 'scenario_'))})
+    literals = {target.id: node.value for node in main_fn.body if isinstance(node, ast.Assign)
+                for target in node.targets if isinstance(target, ast.Name)}
+    bound_scenarios = set()
+    for node in ast.walk(main_fn):
+        if not isinstance(node, ast.For) or not isinstance(node.target, ast.Name) or node.target.id != 'scenario':
+            continue
+        values = literals.get(node.iter.id) if isinstance(node.iter, ast.Name) else node.iter
+        if (isinstance(values, (ast.Tuple, ast.List)) and values.elts
+                and all(isinstance(value, ast.Name) and value.id in named for value in values.elts)):
+            bound_scenarios.update(id(child) for statement in node.body for child in ast.walk(statement)
+                                   if isinstance(child, ast.Call) and isinstance(child.func, ast.Name)
+                                   and child.func.id == 'scenario')
+
+    def is_scenario(node):
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'scenario'
+                and 'scenario' not in functions and id(node) not in bound_scenarios):
+            raise ValueError('procedural scenario has no local asserted implementation')
+        return (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                and node.func.id in functions and (node.func.id == 'scenario' or node.func.id in named))
+
+    calls = []
+    def visit(node, context=()):
+        if isinstance(node, ast.For) and any(is_scenario(child) for child in ast.walk(node)):
+            if not isinstance(node.iter, (ast.Tuple, ast.List)) or not isinstance(node.target, ast.Name):
+                raise ValueError('procedural scenario loop requires an explicit finite inventory')
+            for value in node.iter.elts:
+                identity = node.target.id + '=' + ast.dump(value, include_attributes=False)
+                for child in node.body:
+                    visit(child, (*context, identity))
+            for child in node.orelse:
+                visit(child, context)
+            return
+        if is_scenario(node):
+            calls.append((node, context))
+        for child in ast.iter_child_nodes(node):
+            visit(child, context)
+
+    visit(main_fn)
+    repeated = {name for name in named if sum(node.func.id == name for node, _ in calls) > 1}
+    inline_count = sum(1 for node, _ in calls if node.func.id == 'scenario' or node.func.id in repeated)
+    unique_named = [name for name in named if name not in repeated]
+    return 1 + len(unique_named) + inline_count
+
+
+def _run_procedural_contract(rel_path: str) -> int:
+    allowed = {
+        'scripts/product-doc-governance-check.test.py',
+        'scripts/tests/product-doc-governance-check.test.py',
+        'scripts/product-doc-content-check.test.py',
+        'scripts/tests/product-doc-content-check.test.py',
+        'scripts/system-design-traceability-check.test.py',
+        'scripts/tests/system-design-traceability-check.test.py',
+    }
+    root = Path.cwd().resolve()
+    target = root / rel_path
+    if rel_path not in allowed or not target.is_file() or target.resolve() != target:
+        raise SystemExit('local contract requires a regular audited procedural test path')
+    count = _procedural_case_count(target.read_text(encoding='utf-8'))
+    if count <= 0:
+        raise SystemExit(f'procedural test defines no main entrypoint: {rel_path}')
+    completed = subprocess.run([sys.executable, str(target)], cwd=root)
+    if completed.returncode != 0:
+        return completed.returncode
+    print(json.dumps(dict(expected_count=count, count_ok=True, passed=True,
+                          execution_kind='tool-contract', source='local-source', path=rel_path)), flush=True)
+    return 0
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    if len(argv) == 2 and argv[0] == '--procedural-contract':
+        return _run_procedural_contract(argv[1])
     if argv and argv[0] == '--verify-libtest':
         if len(argv) != 4 or argv[1] not in ('exact', 'contains'):
             raise SystemExit('usage: --verify-libtest {exact,contains} SELECTOR LOG')

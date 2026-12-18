@@ -343,7 +343,8 @@ def validate_candidate_graph(workflow, config):
         if 'ci-authority' in job and group != 'workflow_governance':
             raise ValueError('execution must use candidate checkout')
         if group == 'workflow_governance' and (
-                'python3 "$RUNNER_TEMP/ci-authority/ci-python-control-contracts.py" run' not in job
+                ('python3 "$RUNNER_TEMP/ci-authority/ci-python-control-contracts.py" run' not in job
+                 and '"$RUNNER_TEMP/ci-authority/trusted_baseline_contracts.py"' not in job)
                 or 'bash ./scripts/ci-tests.sh required --group "workflow_governance"' not in job):
             raise ValueError('trusted Python assertions and candidate governance must both execute')
         if group in ('operational_contracts', 'packaging_contracts'):
@@ -557,7 +558,7 @@ class WorkflowCorePart4(unittest.TestCase):
             self.assertEqual(serial.returncode, 0, serial.stderr)
             serial_peaks = [int(line.strip()) for line in max_seen.read_text().splitlines() if line.strip()]
             self.assertEqual(max(serial_peaks), 1)
-            self.assertIn('ci-python-control-contracts.py local-contract', serial.stdout)
+            self.assertIn('product-doc-governance-check.test.py', serial.stdout)
 
     def test_engineering_observation_policy_is_exact_and_never_exempts_required_steps(self):
         import engineering_telemetry as bindings

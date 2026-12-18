@@ -186,7 +186,7 @@ fn local_world_is_exclusive_readable_and_resumes_after_parent_exit() {
         .expect("second writer did not disturb original world");
     #[cfg(any(feature = "legacy-viewer-host", feature = "test_tier_required"))]
     {
-        oasis7_legacy_viewer_host::viewer::generate_viewer_demo(
+        oasis7_chain_runtime::viewer_demo::generate_viewer_demo(
             world.join("generated-scenario-world"),
             oasis7_simulator::WorldScenario::Minimal,
         )

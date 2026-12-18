@@ -292,6 +292,7 @@ pub fn gameplay_capability_query_readonly_v1<S: GameplayCapabilityReadonlyFactsV
         current_recipe_id,
         current_stable_line,
         first_settlement,
+        energy_loop: None,
         recovery,
     })
 }

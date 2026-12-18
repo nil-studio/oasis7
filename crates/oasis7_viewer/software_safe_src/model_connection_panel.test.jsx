@@ -4,7 +4,7 @@ import { ModelConnectionPanel } from "./model_connection_panel.jsx";
 function capabilities() {
   return { ok: true, enabled: true, authenticated: true, presets: [{ id: "deepseek-v1", model_id: "deepseek-chat" }] };
 }
-const connection = () => ({ id: "connection-1", version: 1, preset_id: "deepseek-v1", state: "ready", run_state: "idle", run_generation: 0, expires_at_ms: Date.now() + 120000, absolute_expires_at_ms: Date.now() + 7200000, calls_spent: 0, tokens_reserved: 0 });
+const connection = () => ({ id: "connection-1", version: 1, preset_id: "deepseek-v1", state: "ready", run_state: "idle", expires_at_ms: Date.now() + 120000, absolute_expires_at_ms: Date.now() + 7200000, calls_spent: 0, tokens_reserved: 0 });
 function client(items = [connection()], cap = capabilities()) {
   return {
     capabilities: vi.fn(async () => cap),
@@ -29,7 +29,7 @@ describe("model connection panel", () => {
   const api = client([{ ...connection(), run_state: "running", execution: { phase: "running" } }]);
   const result = panel(api);
   await waitFor(() => expect(result.container.textContent).toContain("Executor running"));
-  expect(result.container.textContent).toContain("Run in progress");
+  expect(result.container.textContent).not.toContain("Run in progress");
   expect(result.container.textContent).not.toContain("not started");
  });
  it("keeps Stop and Forget distinct and refreshes CAS conflicts without an automatic retry", async () => {
@@ -48,34 +48,36 @@ describe("model connection panel", () => {
 
 });
 
-it("shows safe bilingual output-limit recovery without exposing diagnostic codes", async () => {
- for (const [locale, label, guidance] of [["en", "Model output reached its limit", "Truncated output is not an executable action"], ["zh", "模型输出达到上限", "截断输出不能作为可执行动作"]]) {
-  const api = client([{ ...connection(), run_state: "stopped", execution: { phase: "finished", reason: "model_failed", model_failure: "output_limit" } }]);
-  const result = panel(api, locale);
-  await waitFor(() => expect(result.container.textContent).toContain(label));
-  expect(result.container.textContent).toContain(guidance);
-  expect(result.container.textContent).not.toContain("output_limit");
-  cleanup();
- }
-});
-it("keeps legacy failures generic and Stop ahead of stale model diagnostics", async () => {
- for (const execution of [{ phase: "finished", reason: "model_failed" }, { phase: "finished", reason: "model_failed", model_failure: "private-canary" }, { phase: "stopped", reason: "control_changed", model_failure: "output_limit" }]) {
-  const result = panel(client([{ ...connection(), run_state: execution.phase === "stopped" ? "stopped" : "idle", execution }]));
-  await waitFor(() => expect(result.container.textContent).toContain(execution.phase === "stopped" ? "Authority or run state changed" : "Model call did not complete"));
-  expect(result.container.textContent).not.toContain("Model output reached its limit");
-  expect(result.container.textContent).not.toContain("private-canary"); cleanup();
- }
+it.each([
+ ["en", "New decisions stopped", "Call budget used / tokens reserved"],
+ ["zh", "已停止新决策", "已占用调用预算 / token"],
+])("shows management status and budget without legacy results in %s", async (locale, status, budget) => {
+ const api = client([{
+  ...connection(), run_state: "stopped", calls_spent: 3, tokens_reserved: 7,
+  execution: { phase: "finished", reason: "model_failed", model_failure: "output_limit", successful_effects: 42 },
+ }]);
+ const result = panel(api, locale);
+ await waitFor(() => expect(result.container.textContent).toContain(status));
+ expect(result.container.textContent).toContain(budget + ": 3 / 7");
+ expect(result.container.textContent).not.toMatch(/Model call did not complete|模型调用未完成|Model output reached|模型输出达到|Confirmed effects|已确认效果|42/);
 });
 
-it("hides stale failure details in revoked, expired or stopped-phase snapshots", async () => {
- for (const state of ["revoked", "expired"]) {
-  const result = panel(client([{ ...connection(), state, run_state: "stopped", execution: { phase: "finished", reason: "model_failed", model_failure: "output_limit" } }]));
-  await waitFor(() => expect(result.container.textContent).toContain(state === "revoked" ? "Disconnected and forgotten" : "Session expired"));
-  expect(result.container.textContent).not.toContain("Model output reached its limit"); cleanup();
- }
- const result = panel(client([{ ...connection(), run_state: "stopped", execution: { phase: "stopped", reason: "control_changed", model_failure: "output_limit" } }]));
- await waitFor(() => expect(result.container.textContent).toContain("Authority or run state changed"));
- expect(result.container.textContent).not.toContain("Model output reached its limit");
+it.each([
+ ["stopped", "running", "Executor running"],
+ ["stopped", "unknown", "Status unknown"],
+ ["running", "unknown", "Executor running"],
+])("does not present %s with %s evidence as safely stopped", async (run_state, phase, label) => {
+ const result = panel(client([{ ...connection(), run_state, execution: { phase } }]));
+ await waitFor(() => expect(result.container.textContent).toContain(label));
+ expect(result.container.textContent).not.toContain("New decisions stopped");
+ expect(result.getByRole("button", { name: "Stop new decisions" })).toBeEnabled();
+});
+
+it("does not present a stopped worker with an unknown connection state as safe", async () => {
+ const result = panel(client([{ ...connection(), state: "unknown", run_state: "stopped" }]));
+ await waitFor(() => expect(result.container.textContent).toContain("Status unknown · Status unknown"));
+ expect(result.getByRole("button", { name: "Stop new decisions" })).toBeEnabled();
+ expect(result.getByRole("button", { name: "Disconnect and forget" })).toBeEnabled();
 });
 
 it("keeps a known connection manageable when paginated history changes", async () => {

@@ -59,18 +59,14 @@ _CANONICAL_SLICE_NAMES = {
 
 _SURFACE_4_FROZEN_ENTRYPOINTS = frozenset(
     {
-        "scripts/plan-rust-required-scope.py",
         "scripts/ci-required-scope.json",
         "scripts/cargo-dev-architecture.json",
         "scripts/ci-workspace-cache.py",
         "scripts/ci-test-artifacts.py",
-        "scripts/ci-required-result.py",
         "scripts/ci-full-result.py",
         "scripts/ci-tests.sh",
-        "scripts/ci-python-control-contracts.py",
         "scripts/check-ci-scope-paths.py",
         "scripts/check-local.py",
-        "scripts/run-ci-authority-python.py",
         "scripts/governance/ci_baseline/v0_manifest.py",
     }
 )

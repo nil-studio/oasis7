@@ -17,6 +17,8 @@ pub mod incremental_authenticated_nonces;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_authorization_mapsets;
 #[cfg(not(target_arch = "wasm32"))]
+mod incremental_borrowed_records_genesis;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_cognition_absence;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_cognition_control_overlay;
@@ -95,7 +97,11 @@ pub mod incremental_field_read;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_field_write;
 #[cfg(not(target_arch = "wasm32"))]
+mod incremental_fixed_column_records_closure;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_fixed_economy_records;
+#[cfg(not(target_arch = "wasm32"))]
+mod incremental_flat_value_read_overlay;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_governance_records;
 #[cfg(not(target_arch = "wasm32"))]

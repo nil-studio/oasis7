@@ -1680,6 +1680,57 @@ class FullFastBatchTests(unittest.TestCase):
 
 
 class OrdinaryCandidateShardingAndSlowTailTests(unittest.TestCase):
+    def test_inline_runtime_fast_libtest_bounds_cargo_without_changing_other_builds(self):
+        env = {'GITHUB_JOB': 'oasis7-required', 'ORDINARY_PARTITION': 'all',
+               'ImageOS': 'ubuntu24', 'ORDINARY_BUILD_IMAGE': 'sha256:ordinary-image'}
+        args = ['test', '-p', 'oasis7_runtime', '--lib', '--no-default-features', '--no-run']
+
+        def limited(command=args, context=env, variant='required-fast-0'):
+            return artifacts.limit_ordinary_runtime_libtest_jobs(
+                'ordinary', command, [], context, variant=variant)
+
+        self.assertTrue(limited())
+        with ExitStack() as stack:
+            bounded, policy = artifacts.ordinary_runtime_compiler_environment(env, stack, args=args)
+        self.assertEqual(policy, 'serial_inline_runtime_libtest')
+        self.assertEqual(bounded, {**env, 'CARGO_BUILD_JOBS': '1'})
+        self.assertNotIn('CARGO_BUILD_JOBS', env)
+        self.assertFalse(limited(args + ['--jobs=2']))
+        self.assertFalse(limited(['test', '-p', 'oasis7_chain_runtime', '--lib']))
+        self.assertFalse(limited(context={**env, 'ORDINARY_PARTITION': 'native-0'}))
+        self.assertFalse(limited(variant='required'))
+
+        for package, jobs, image in [
+            ('oasis7_runtime', '1', True), ('oasis7_runtime', '1', False),
+            ('oasis7_chain_runtime', '4', True), ('oasis7_chain_runtime', '4', False),
+        ]:
+            with self.subTest(package=package, image=image):
+                target = fast_target(package=package, target_kind='lib', target_name=package,
+                                     features=[], cases=['world::tests::example'])
+                plan = fast_target_selection([target])
+                plan['oasis7_required_packages'] = [package]
+                plan['oasis7_required_wasm_packages'] = []
+                # Exercise the real inventory, partition and variant selection through Cargo dispatch.
+                with tempfile.TemporaryDirectory() as work, \
+                     patch.dict(os.environ, env | {'CARGO_BUILD_JOBS': '4', 'SOURCE_SHA': 'source'}), \
+                     patch.object(artifacts, 'output', return_value='tested'), \
+                     patch.object(artifacts.subprocess, 'run') as prewarm, \
+                     patch.object(artifacts.subprocess, 'Popen') as popen, redirect_stdout(io.StringIO()):
+                    if not image:
+                        os.environ.pop('ORDINARY_BUILD_IMAGE', None)
+                    # ci-tests.sh omits --ordinary-partition for the all partition.
+                    child = popen.return_value.__enter__.return_value
+                    child.stdout = ()
+                    child.wait.return_value = child.returncode = 73
+                    with self.assertRaisesRegex(RuntimeError, 'build failed: required-fast-0'):
+                        artifacts.build(Path(work) / 'bundle', 'ordinary', plan=plan)
+                    prewarm.assert_not_called()
+                    popen.assert_called_once()
+                    self.assertEqual(popen.call_args.kwargs['env']['CARGO_BUILD_JOBS'], jobs)
+                    self.assertEqual(os.environ['CARGO_BUILD_JOBS'], '4')
+                    self.assertIn('--no-default-features', popen.call_args.args[0])
+                    self.assertIn(package, popen.call_args.args[0])
+
     def test_workspace_candidate_compiler_environment_bounds_non_runtime_to_two_jobs(self):
         rt_pkg = artifacts._DEFAULT_SCOPE_CONFIG['ordinary_runtime_observer_package']
         chain_pkg = artifacts._PRIMARY_RUNTIME_PACKAGE

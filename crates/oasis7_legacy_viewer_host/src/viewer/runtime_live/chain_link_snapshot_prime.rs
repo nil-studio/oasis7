@@ -24,6 +24,28 @@ impl ViewerRuntimeLiveServer {
         Ok(false)
     }
 
+    /// Reuse only the working view that actually produced the installed batch.
+    /// A matching height and clock alone cannot detect local state changes.
+    pub(in super::super) fn can_reuse_published_snapshot(
+        &self,
+    ) -> Result<bool, ViewerRuntimeLiveServerError> {
+        let Some(expected) = self
+            .published_recovery_projection
+            .as_ref()
+            .filter(|published| published.working_is_batch_view)
+            .map(|published| published.installed_snapshot_hash.as_str())
+        else {
+            return Ok(false);
+        };
+        if !self.pending_world_service_gameplay.is_empty()
+            || self.hosted_local_mock_test_lane_active
+            || self.published_verified_service_view().is_none()
+        {
+            return Ok(false);
+        }
+        Ok(compute_runtime_snapshot_hash(&self.world.snapshot())? == expected)
+    }
+
     /// Prime the first chain-linked projection without holding the shared
     /// Viewer mutex across the authenticated World Service read. HelloV2 and the initial
     /// snapshot request are served by separate client threads; keeping the
@@ -40,8 +62,21 @@ impl ViewerRuntimeLiveServer {
         // synchronously. Controls, recovery and periodic Changes still refresh.
         if request_kind == "request_snapshot" {
             let mut server = lock_shared_server(shared)?;
+            if server.can_reuse_published_snapshot()? {
+                // No new event, cursor or intent disposition. Preserve the usual
+                // stale binding cleanup without cloning and hydrating a world.
+                let server = &mut *server;
+                server
+                    .llm_sidecar
+                    .clear_stale_local_test_bindings_for_world(&server.world);
+                return Ok(false);
+            }
             if let (Some(config), Some(view)) =
                 (&server.config.world_service, &server.verified_world_view)
+                // A cached observation cannot publish a new reader identity.
+                && server.published_recovery_projection.as_ref()
+                    .is_none_or(|published| published.same_reader(view))
+                && config.formal_read_trust.is_none()
                 && server.pending_world_service_gameplay.is_empty()
                 && view.version().commit.world == config.expected_world
                 && view.version().visibility_scope == config.scope_id
@@ -54,9 +89,7 @@ impl ViewerRuntimeLiveServer {
                 let view = view.clone();
                 let prepared = PreparedChainLinkedRuntimeUpdate {
                     committed_height: view.version().commit.position,
-                    world: oasis7_runtime_host::world::new_with_state(
-                        view.projection().state.clone(),
-                    ),
+                    world: materialize(&view).into(),
                     verified_view: view,
                     // No new cursor, event or intent disposition is observed.
                     service_events: Vec::new(),

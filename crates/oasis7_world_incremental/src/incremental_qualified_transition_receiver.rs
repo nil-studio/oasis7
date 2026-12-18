@@ -3,6 +3,7 @@ pub(crate) use crate::{
     incremental_field_overlay::WorldFieldOverlayErrorV1,
     incremental_field_read::WorldFieldReadContextV1,
     incremental_inventory_value_read::InventoryValueReader,
+    incremental_record_diff::{RecordDiffLabelsV1, visit as visit_record_diff},
     incremental_record_tree::OwnedSource,
     incremental_semantic_key::SemanticKeyBudget,
     incremental_world_field_key::{WorldFieldKeyV1, WorldFieldRecordKindV1},
@@ -11,7 +12,7 @@ pub(crate) use oasis7_formal_protocol::{
     incremental_execution::{
         ExecutionParent, PreparedTransition, TransitionRecordV1, TransitionVerifier,
     },
-    incremental_state::{MerkleNodeReader, StateEntryV1, StateScanBudget},
+    incremental_state::{MerkleNodeReader, StateEntryV1, StateRootV1, StateScanBudget},
     incremental_value::{ValueNodeReader, ValueReadContext, ValueTreeError},
 };
 pub(crate) use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
@@ -227,6 +228,70 @@ macro_rules! define_world_field_transition_receiver_v1 {
         cells_limit_msg: $cells_limit_msg:expr,
         kind_index: |$kind_var:ident| $index_expr:expr $(,)?
     ) => {
+        $crate::incremental_qualified_transition_receiver::define_world_field_transition_receiver_v1! {
+            @core ($accept_fn, $QualTy, $qualify_body_fn, advance::child, $invalid_msg, $cells_limit_msg, false),
+            |name| $KindTy::ALL.into_iter().find(|k| k.field_name() == name), |$kind_var| $index_expr
+        }
+    };
+    (
+        family: ($accept_fn:ident, $QualTy:ty, $KindTy:ident, $CellTy:ident, $qualify_body_fn:path),
+        labels: ($invalid_msg:expr, $cells_limit_msg:expr, $diff_invalid:expr, $diff_cells:expr, $diff_stack:expr),
+        |$name_var:ident| $find_kind_expr:expr,
+        |$cell_var:ident, $cell_kind:ident| $cell_filter_expr:expr,
+        |$kind_var:ident| $index_expr:expr
+        $(, allow_missing: |$miss_cell:ident| $allow_missing_expr:expr)?
+        $(, post_diff: |$post_kind:ident, $post_after:ident, $post_records:ident| $post_diff_expr:expr)?
+        $(, singleton_first: $singleton_first:literal)? $(,)?
+    ) => {
+        fn changed<R: $crate::incremental_qualified_transition_receiver::ValueNodeReader, C: FnMut() -> bool>(
+            kind: $KindTy, entry: &$crate::incremental_qualified_transition_receiver::StateEntryV1,
+            records: &mut $crate::incremental_qualified_transition_receiver::InventoryValueReader<'_, '_, R, C>, max: u64,
+        ) -> Result<Option<$CellTy>, $crate::incremental_qualified_transition_receiver::ValueTreeError> {
+            use $crate::incremental_qualified_transition_receiver::{ValueTreeError, WorldFieldKeyV1, WorldFieldRecordKindV1};
+            if entry.namespace != kind.namespace() { return Err(invalid()); }
+            let meta = WorldFieldKeyV1::new(kind.descriptor()?, WorldFieldRecordKindV1::Metadata, None).map_err(ValueTreeError::Invalid)?;
+            if entry.key == meta.as_bytes() { records.presence(&entry.value, &meta, 0)?; return Ok(None); }
+            for cell in $CellTy::ALL.into_iter().filter(|&$cell_var| { let $cell_kind = kind; $cell_filter_expr }) {
+                let key = read::cell_key(kind, cell, records)?;
+                if entry.key == key.0.as_bytes() {
+                    read::value(cell, &entry.value, &key, records, max, &mut std::io::sink())?;
+                    return Ok(Some(cell));
+                }
+            }
+            Err(invalid())
+        }
+        fn child<R: $crate::incremental_qualified_transition_receiver::ValueNodeReader, C: FnMut() -> bool>(
+            kind: $KindTy, before: &$crate::incremental_qualified_transition_receiver::StateRootV1,
+            after: &$crate::incremental_qualified_transition_receiver::StateRootV1,
+            records: &mut $crate::incremental_qualified_transition_receiver::InventoryValueReader<'_, '_, R, C>,
+            cells: &mut u64, max: u64,
+        ) -> Result<(), $crate::incremental_qualified_transition_receiver::ValueTreeError> {
+            use $crate::incremental_qualified_transition_receiver::{RecordDiffLabelsV1, ValueTreeError, visit_record_diff};
+            if before.namespace != kind.namespace() || after.namespace != kind.namespace() { return Err(invalid()); }
+            visit_record_diff(
+                before, after, records, cells,
+                RecordDiffLabelsV1 { invalid: $diff_invalid, cells: $diff_cells, stack: $diff_stack, tree: genesis::LABELS },
+                |old, new, records| {
+                    let _cell = changed(kind, new.or(old).ok_or_else(invalid)?, records, max)?;
+                    if !(false $(|| { let $miss_cell = _cell; $allow_missing_expr })?) && (old.is_none() || new.is_none()) {
+                        return Err(invalid());
+                    }
+                    Ok(())
+                },
+            )?;
+            $({ let ($post_kind, $post_after, $post_records) = (kind, after, &mut *records); $post_diff_expr })?
+            if (records.cancelled)() { return Err(ValueTreeError::Cancelled); }
+            Ok(())
+        }
+        $crate::incremental_qualified_transition_receiver::define_world_field_transition_receiver_v1! {
+            @core ($accept_fn, $QualTy, $qualify_body_fn, child, $invalid_msg, $cells_limit_msg, (false $(|| $singleton_first)?)),
+            |$name_var| $find_kind_expr, |$kind_var| $index_expr
+        }
+    };
+    (
+        @core ($accept_fn:ident, $QualTy:ty, $qualify_body_fn:path, $child_fn:path, $invalid_msg:expr, $cells_limit_msg:expr, $singleton_first:expr),
+        |$name_var:ident| $find_kind_expr:expr, |$kind_var:ident| $index_expr:expr $(,)?
+    ) => {
         fn invalid() -> $crate::incremental_qualified_transition_receiver::ValueTreeError {
             $crate::incremental_qualified_transition_receiver::ValueTreeError::Invalid($invalid_msg)
         }
@@ -291,10 +356,10 @@ macro_rules! define_world_field_transition_receiver_v1 {
                 }
                 let binding = WorldFieldKeyV1::from_bytes(&write.mutation.key)
                     .map_err(ValueTreeError::Invalid)?;
-                let Some(kind) = $KindTy::ALL
-                    .into_iter()
-                    .find(|k| k.field_name() == binding.name)
-                else {
+                let Some(kind) = ({
+                    let $name_var = binding.name;
+                    $find_kind_expr
+                }) else {
                     continue;
                 };
                 let edge = |value: Option<[u8; 32]>,
@@ -351,7 +416,7 @@ macro_rules! define_world_field_transition_receiver_v1 {
                         if old_kind != new_kind || old_owner != new_owner {
                             return Err(invalid().into());
                         }
-                        advance::child(kind, &old, &new, &mut ctx.records(), cells, max)?;
+                        $child_fn(kind, &old, &new, &mut ctx.records(), cells, max)?;
                     }
                     (Some(_), None) => {
                         counts[index] = counts[index].checked_sub(1).ok_or_else(invalid)?;
@@ -359,6 +424,9 @@ macro_rules! define_world_field_transition_receiver_v1 {
                     (None, None) => return Err(invalid().into()),
                 }
                 ctx.check()?;
+            }
+            if $singleton_first && counts[0] != 1 {
+                return Err(invalid().into());
             }
             let result = family::mint(
                 verified.record.after.digest().map_err(|_| invalid())?,

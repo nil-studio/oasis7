@@ -147,6 +147,6 @@ Trace refs: O7-REQ-3cf9f857-8083-4527-9648-95e9425a8448；本条承接[Agent 根
 ## 6. Validation & Decision Record
 - 追溯: GitHub PR、实际验证记录与 Git history；Issue 按需 保留原实施过程；本文与 design 保持现行约束语义。
 
-## 6. 上游需求承接与产品边界
+## 7. 上游需求承接与产品边界
 
 [Agent 根 SC-1](../../product/agents-world-simulation/prd.md#sc-agent-001)是完整场景重现的产品组合要求；本专题的加载策略、消费入口矩阵及 generated-world 来源合同只承接场景有效输入与来源重建子范围。后续事件执行、provider 选择、正式表面交互和同候选端到端结果仍由各专业 authority 与 QA 承接，不因本专题加载成功而完成。

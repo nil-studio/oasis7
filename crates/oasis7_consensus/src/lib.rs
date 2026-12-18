@@ -19,6 +19,7 @@ pub mod node_consensus_signature;
 mod node_pos_core;
 pub mod normal_tick_input;
 mod pos;
+pub mod private_actions_budget_v3;
 mod quorum;
 pub mod replicated_execution_input;
 mod sequencer_mainloop;

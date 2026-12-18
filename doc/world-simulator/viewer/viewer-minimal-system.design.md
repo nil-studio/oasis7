@@ -34,7 +34,12 @@
 
 Owner：viewer_engineer；消费者为 demo CLI、离线 Viewer server 与运行手册。本文解决开发者获取可重复回放输入的问题，不承接正式玩家 live、原生客户端或发布验收。原第 5 节是历史演进顺序，不表示当前实现完成状态。
 
-当前代码入口为 `crates/oasis7_chain_runtime/src/viewer/demo.rs::generate_viewer_demo`：初始化场景、计划动作、执行队列、调用 `save_to_dir`，再返回 actions/events 摘要。CLI 由 `crates/oasis7_chain_runtime/src/bin/oasis7_viewer_demo.rs` 消费；参数缺值、未知场景及生成错误以非零退出反馈。源码存在不是端到端运行通过证据。
+原生 CLI `oasis7_viewer_demo` 调用 `crates/oasis7_chain_runtime/src/viewer_demo.rs` 中的 `generate_viewer_demo` 初始化场景、计划动作、执行队列，再调用原生归档的 `save_to_dir` 返回动作数与事件数。缺少参数值、场景未知或生成失败时返回非零退出码。生成器可单独运行，离线回放服务仍需要 `legacy-viewer-host`。
+
+```sh
+env -u RUSTC_WRAPPER cargo run -p oasis7_chain_runtime --no-default-features --bin oasis7_viewer_demo -- --out .data/world_viewer_data
+env -u RUSTC_WRAPPER cargo run -p oasis7_chain_runtime --features legacy-viewer-host --bin oasis7_viewer_server -- .data/world_viewer_data
+```
 
 ### 2.1 需求承接与分配表
 
@@ -62,7 +67,7 @@ Owner：viewer_engineer；消费者为 demo CLI、离线 Viewer server 与运行
 
 | 上游 requirement | 本设计条款 | 独立 obligation 与适用条件 | 验证方法 / source / scenario / candidate | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [Demo 输入与输出](viewer-minimal-system.prd.md#in-scope) | [生成流程](viewer-minimal-system.design.md#demo-flow) | 支持的有Agent演示场景按确定性策略生成可加载的快照/journal；拒绝事件不冒充移动成功 | [测试手册](../../../testing-manual.md)；执行 `cargo test -p oasis7_chain_runtime --features legacy-viewer-host plan_demo_actions`，再生成默认场景并由 server 读取同目录文件；L1 动作计划及本地离线加载；记录实际 source、scenario、输出目录与 server/UI 构建；使用 Cargo canonical wrapper 约定 | 实际PR/验证记录：planner测试命令/退出码、scenario与生成文件摘要、事件数、server加载日志；声称UI打开时附真实界面证据 | planner单测仅覆盖多地点/单地点分支；不证明空Agent场景事件保证、跨文件原子提交、live或UI发布 |
+| [Demo 输入与输出](viewer-minimal-system.prd.md#in-scope) | [生成流程](viewer-minimal-system.design.md#demo-flow) | 支持的有Agent演示场景按确定性策略生成可加载的快照/journal；拒绝事件不冒充移动成功 | [测试手册](../../../testing-manual.md)；执行 `env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --no-default-features --lib viewer_demo::tests`，再生成默认场景并由 server 读取同目录文件；L1 动作计划及本地离线加载；记录实际 source、scenario、输出目录与 server/UI 构建；使用 Cargo canonical wrapper 约定 | 实际PR/验证记录：planner测试命令/退出码、scenario与生成文件摘要、事件数、server加载日志；声称UI打开时附真实界面证据 | planner单测仅覆盖多地点/单地点分支；不证明空Agent场景事件保证、跨文件原子提交、live或UI发布 |
 
 ## 12. 决策、风险与未决范围
 
@@ -70,7 +75,7 @@ Owner：viewer_engineer；消费者为 demo CLI、离线 Viewer server 与运行
 
 ## 应用与宿主边界
 
-`oasis7_viewer_runtime`（`src/client.rs`）已收敛为面向客户端的薄库，仅依赖 `oasis7_viewer_codec`、`oasis7_client_api`（及 non-wasm 下的 `oasis7_game_client`），不再拉入后端 Runtime/Simulator 编译图。现行显式 native legacy Viewer Host（应用状态、会话与控制、投影、网络监听、回放及恢复编排）由 `oasis7_chain_runtime`（显式 `--features legacy-viewer-host`）承接；具体 archive 类型归 `oasis7_simulator`，核心不依赖或重导出 Viewer 应用，也不再存在旧 `oasis7` umbrella crate 或 `oasis7::viewer` 兼容回边。
+`oasis7_viewer_runtime`（`src/client.rs`）已收敛为面向客户端的薄库，仅依赖 `oasis7_viewer_codec`、`oasis7_client_api`（及 non-wasm 下的 `oasis7_game_client`），不再拉入后端 Runtime/Simulator 编译图。现行显式 native legacy Viewer Host（应用状态、会话与控制、投影、网络监听、回放及恢复编排）由 `oasis7_chain_runtime`（显式 `--features legacy-viewer-host`）承接；原生归档类型归 `oasis7_runtime_host::simulator_archive`，核心不依赖或重导出 Viewer 应用，也不再存在旧 `oasis7` umbrella crate 或 `oasis7::viewer` 兼容回边。
 
 核心 `oasis7_runtime_host` 维护通用世界 bootstrap、Gameplay 请求到 Runtime Action 的组装、进程目录锁与持久 replay ledger、Runtime receipt 回读和 Harness 权威适配。完整 `WorldSnapshot`、事件及 Runtime/Player/Chain 组合归档仍由核心 Simulator/Chain 宿主持有；现有 Cargo 闭包隔离检查与后续默认 Viewer 切流（#7863、#7958、#7959）分别表述，客户端只消费自身所需合同和明确的解析模型。
 

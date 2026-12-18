@@ -211,7 +211,8 @@ impl LiveFixture {
             committed_height: verified_view.version().commit.position,
             world: oasis7_runtime_host::world::new_with_state(
                 verified_view.projection().state.clone(),
-            ),
+            )
+            .into(),
             verified_view,
             service_events: Vec::new(),
             intent_results: Vec::new(),
@@ -743,6 +744,194 @@ fn verified_fixture_assertion(
 }
 
 #[test]
+fn repeated_snapshot_reuses_only_an_unchanged_published_service_batch() {
+    let fixture = LiveFixture::new(false);
+    let prime = || {
+        ViewerRuntimeLiveServer::prime_chain_linked_runtime_for_snapshot_minimized_lock(
+            &fixture.shared,
+            "request_snapshot",
+        )
+        .unwrap()
+    };
+    let (height, batches, tick) = {
+        let server = fixture.shared.lock().unwrap();
+        assert!(server.can_reuse_published_snapshot().unwrap());
+        (
+            server.last_chain_committed_height,
+            server.authoritative_batches.len(),
+            server.world.state().time,
+        )
+    };
+    assert!(!prime());
+    {
+        let mut server = fixture.shared.lock().unwrap();
+        assert_eq!(server.authoritative_batches.len(), batches);
+        assert!(server.can_reuse_published_snapshot().unwrap());
+        // Same height and tick, different snapshot. Rehydrate the authenticated
+        // version rather than accepting the locally modified state.
+        let mut state = server.world.state().clone();
+        state.reputation_scores.insert("mirror-only".into(), 100);
+        server.world = oasis7_runtime_host::world::new_with_state(state);
+        assert_eq!(server.world.state().time, tick);
+        assert!(!server.can_reuse_published_snapshot().unwrap());
+    }
+    assert!(prime());
+    let server = fixture.shared.lock().unwrap();
+    assert_eq!(server.last_chain_committed_height, height);
+    assert!(
+        !server
+            .world
+            .state()
+            .reputation_scores
+            .contains_key("mirror-only")
+    );
+    assert_eq!(server.authoritative_batches.len(), batches + 1);
+    assert!(server.can_reuse_published_snapshot().unwrap());
+}
+
+#[test]
+fn ordinary_refresh_defers_only_repeats_and_rechecks_the_installed_world() {
+    let fixture = LiveFixture::new(false);
+    let mut server = fixture.shared.lock().unwrap();
+    let fetch = |server: &ViewerRuntimeLiveServer| {
+        prepare_world_service_update(
+            server.config.world_service.clone().unwrap(),
+            server.verified_world_view.clone(),
+            Vec::new(),
+            server.world_service_query_state.clone(),
+        )
+        .unwrap()
+    };
+    let mut session = RuntimeLiveSession::new();
+    let changed = fetch(&server);
+    assert!(changed.world.is_some());
+    assert!(
+        server
+            .apply_chain_linked_runtime_update(changed, &mut session)
+            .unwrap()
+            .advanced
+    );
+    let batch = server.next_authoritative_batch_id;
+    for _ in 0..2 {
+        let repeat = fetch(&server);
+        assert!(repeat.world.is_none());
+        assert!(server.can_reuse_service_refresh(&repeat).unwrap());
+        let dispatch = server
+            .apply_chain_linked_runtime_update(repeat, &mut session)
+            .unwrap();
+        assert!(!dispatch.advanced && dispatch.responses.is_empty());
+        assert_eq!(server.next_authoritative_batch_id, batch);
+    }
+    let stale = fetch(&server);
+    let mut state = server.world.state().clone();
+    state.reputation_scores.insert("local-drift".into(), 100);
+    server.world = oasis7_runtime_host::world::new_with_state(state);
+    assert!(!server.can_reuse_service_refresh(&stale).unwrap());
+    assert!(
+        server
+            .apply_chain_linked_runtime_update(stale, &mut session)
+            .unwrap()
+            .advanced
+    );
+    assert!(
+        !server
+            .world
+            .state()
+            .reputation_scores
+            .contains_key("local-drift")
+    );
+    let repeat = fetch(&server);
+    assert!(server.can_reuse_service_refresh(&repeat).unwrap());
+    let same = server.verified_world_view.as_ref().unwrap().clone();
+    server.replace_working_service_view(same);
+    assert!(!server.can_reuse_service_refresh(&repeat).unwrap());
+}
+
+#[test]
+fn published_snapshot_cannot_skip_pending_gameplay_lookup() {
+    let fixture = LiveFixture::new(false);
+    let mut server = fixture.shared.lock().unwrap();
+    let (public, private) = test_signer(5);
+    let request = signed_gameplay_action_request(
+        crate::viewer::GameplayActionRequest {
+            action_id: crate::viewer::ACTION_CLAIM_FIRST_AGENT.into(),
+            target_agent_id: crate::viewer::FIRST_AGENT_CLAIM_TARGET_AGENT_ID.into(),
+            actor_agent_id: None,
+            player_id: "player-service".into(),
+            public_key: None,
+            auth: None,
+        },
+        19,
+        &public,
+        &private,
+    );
+    let payload = crate::world_service::WorldServicePayloadV1::GameplayJson(
+        serde_json::to_vec(&request).unwrap(),
+    );
+    let world = server
+        .config
+        .world_service
+        .as_ref()
+        .unwrap()
+        .expected_world
+        .clone();
+    let correlation = crate::world_service::derive_correlation(world, &payload).unwrap();
+    let view = server.verified_world_view.as_ref().unwrap();
+    let refresh = PreparedChainLinkedRuntimeUpdate::service_read(
+        server
+            .config
+            .world_service
+            .as_ref()
+            .unwrap()
+            .read_authority()
+            .ok(),
+        Some(view),
+        view.clone(),
+        Vec::new(),
+        Vec::new(),
+    );
+    assert!(server.can_reuse_service_refresh(&refresh).unwrap());
+    assert!(server.can_reuse_published_snapshot().unwrap());
+    server
+        .pending_world_service_gameplay
+        .push((correlation, payload));
+    assert!(!server.can_reuse_service_refresh(&refresh).unwrap());
+    assert!(!server.can_reuse_published_snapshot().unwrap());
+    assert_eq!(server.pending_world_service_gameplay.len(), 1);
+}
+
+#[test]
+fn snapshot_reuse_rejects_rotated_reader_and_even_same_cursor_provider_replacement() {
+    let fixture = LiveFixture::new(false);
+    let mut server = fixture.shared.lock().unwrap();
+    let old = server
+        .config
+        .world_service
+        .as_ref()
+        .unwrap()
+        .read_private_key_hex
+        .clone();
+    server
+        .config
+        .world_service
+        .as_mut()
+        .unwrap()
+        .read_private_key_hex = test_signer(8).1;
+    assert!(!server.can_reuse_published_snapshot().unwrap());
+    server
+        .config
+        .world_service
+        .as_mut()
+        .unwrap()
+        .read_private_key_hex = old;
+    assert!(server.can_reuse_published_snapshot().unwrap());
+    let same = server.verified_world_view.as_ref().unwrap().clone();
+    server.replace_working_service_view(same);
+    assert!(server.published_verified_service_view().is_some());
+    assert!(!server.can_reuse_published_snapshot().unwrap());
+}
+
+#[test]
 fn periodic_snapshot_reaches_every_primed_session_after_another_connection_advances() {
     let fixture = LiveFixture::new(false);
     let mut first = RuntimeLiveSession::new();
@@ -782,7 +971,10 @@ fn periodic_snapshot_reaches_every_primed_session_after_another_connection_advan
             crate::world_service::verified_view::ReadEvidencePolicy::Ordinary,
         );
         server.last_chain_committed_height = 3;
-        server.install_published_recovery_view(view);
+        let snapshot = server.world.snapshot();
+        server
+            .install_published_recovery_view(view, &snapshot)
+            .unwrap();
         time
     };
     // The shared verified view already advanced through another connection.

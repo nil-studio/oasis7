@@ -250,7 +250,7 @@ impl ViewerRuntimeLiveServer {
                 }
                 let without_working_publication = self.config.uses_world_service()
                     && self.published_verified_service_view().is_none();
-                let mut snapshot = session.wants_initial_snapshot().then(|| {
+                let snapshot = session.wants_initial_snapshot().then(|| {
                     if without_working_publication {
                         // The working read can contain newer private ownership
                         // or chat. Render only public data for a displaced cut.
@@ -263,7 +263,7 @@ impl ViewerRuntimeLiveServer {
                 });
                 let wants_recovery = session.wants_initial_recovery_metadata();
                 let recovery = if wants_recovery {
-                    self.initial_snapshot_recovery(snapshot.as_mut())
+                    self.initial_snapshot_recovery(snapshot.as_ref())
                 } else {
                     Ok(None)
                 };
@@ -272,10 +272,7 @@ impl ViewerRuntimeLiveServer {
                         .displaced_snapshot_recovery_view()
                         .map(|view| (view.version().clone(), view.continuation().clone()));
                     session.last_world_service_snapshot_source = self
-                        .config
-                        .world_service
-                        .as_ref()
-                        .and_then(|config| config.read_authority().ok())
+                        .configured_service_reader()
                         .map(|reader| reader.cache_partition_key().to_owned());
                 }
                 if let Some(snapshot) = snapshot {
@@ -464,22 +461,24 @@ impl ViewerRuntimeLiveServer {
                 self.apply_control_mode(mode, request_id, session, writer)?;
             }
             ViewerRequest::PromptControl { command } => {
+                use crate::viewer::PromptControlCommand;
+                let negotiated =
+                    viewer_protocol_supports_prompt_control_result(&session.negotiated_protocol);
                 let request_auth_nonce = match command.as_ref() {
-                    crate::viewer::PromptControlCommand::Apply { request } => {
+                    PromptControlCommand::Preview { .. } if !negotiated => None,
+                    PromptControlCommand::Preview { request }
+                    | PromptControlCommand::Apply { request } => {
                         request.auth.as_ref().map(|auth| auth.nonce)
                     }
-                    crate::viewer::PromptControlCommand::Rollback { request } => {
+                    PromptControlCommand::Rollback { request } => {
                         request.auth.as_ref().map(|auth| auth.nonce)
                     }
-                    _ => None,
                 };
-                let feedback_request =
-                    viewer_protocol_supports_prompt_control_result(&session.negotiated_protocol)
-                        && matches!(
-                            command.as_ref(),
-                            crate::viewer::PromptControlCommand::Apply { .. }
-                                | crate::viewer::PromptControlCommand::Rollback { .. }
-                        );
+                let feedback_request = negotiated
+                    && matches!(
+                        command.as_ref(),
+                        PromptControlCommand::Apply { .. } | PromptControlCommand::Rollback { .. }
+                    );
                 if feedback_request {
                     let origin =
                         self.gameplay_request_feedback_origin(&ViewerRequest::PromptControl {

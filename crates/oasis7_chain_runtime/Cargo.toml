@@ -33,7 +33,6 @@ required-features = ["legacy-viewer-host"]
 [[bin]]
 name = "oasis7_viewer_demo"
 path = "src/bin/oasis7_viewer_demo.rs"
-required-features = ["legacy-viewer-host"]
 
 [dependencies]
 url = { version = "2", optional = true }

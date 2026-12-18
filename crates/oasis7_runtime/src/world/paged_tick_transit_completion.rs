@@ -272,6 +272,20 @@ where
         }
         for &(_, _, id) in due.iter() {
             let job = self.contribute(|ctx| self.transit.due_job(id, maximum, ctx))?;
+            if job.distance_km > 0
+                && self.base.state.count_active_mounted_drones_for_routes(
+                    &job.requester_agent_id,
+                    &job.from_ledger,
+                    job.route_id.as_deref(),
+                    &job.route_ids,
+                ) > 0
+            {
+                self.contribute(|_| {
+                    Err(PagedActionError::Unsupported(
+                        "mounted logistics drone wear requires hot settlement",
+                    ))
+                })?;
+            }
             self.complete_transit(&job, maximum)?;
         }
         self.contribute(|ctx| {

@@ -1,38 +1,55 @@
 const API = "/v1/agent-client";
 const IDENTITY = "/api/public/hosted-account/v2/capabilities";
-const CODES = new Set(["authentication_required", "authentication_failed", "quota_unavailable", "budget_exhausted", "rate_limited", "model_unavailable", "capability_unsupported", "transport_failed", "session_expired", "version_conflict", "executor_unavailable", "executor_busy", "game_executor_unavailable", "deployment_unavailable", "untrusted_executor", "invalid_request", "request_failed", "input_limit", "output_limit", "response_limit", "model_identity_mismatch", "unexpected_streaming", "unsupported_finish_reason", "unsupported_tool", "invalid_tool_identity", "unsupported_content", "invalid_response", "list_changed", "connection_capacity_exceeded", "legacy_execution_disabled"]);
+const CODES = new Set([
+  "authentication_required", "authentication_failed", "session_expired", "deployment_unavailable",
+  "budget_exhausted", "rate_limited", "model_unavailable", "game_executor_unavailable",
+  "version_conflict", "list_changed", "connection_capacity_exceeded", "legacy_execution_disabled",
+  "invalid_request", "transport_failed", "request_failed",
+]);
 export class ModelConnectionError extends Error {
   constructor(code, status = 0, operationState = null) { super(CODES.has(code) ? code : "request_failed"); this.code = this.message; this.status = status; this.operationState = ["pending", "ready", "failed", "not_started"].includes(operationState) ? operationState : null; }
 }
 const text = (value, max = 256) => typeof value === "string" && value.length <= max ? value : "";
 const number = (value) => Number.isSafeInteger(value) && value >= 0 ? value : null;
-const RUN_REASONS = new Set(["completed", "budget_exhausted", "pending_original", "rejected_original", "expired_original", "control_changed", "context_expired", "model_failed", "input_limit", "model_timeout", "invalid_model_output", "aborted", "host_failure"]);
-const MODEL_FAILURES = new Set(["input_limit", "output_limit", "model_identity_mismatch", "unexpected_streaming", "unsupported_finish_reason", "unsupported_tool", "invalid_tool_identity", "unsupported_content", "capability_unsupported", "other"]);
-function executionSnapshot(value) {
+// During deployment drain the browser guard still needs the old worker's phase.
+// Never retain its outcome, model diagnostics, or response fields.
+function executionEvidence(value) {
   if (value == null) return null;
   if (typeof value !== "object" || Array.isArray(value)
     || !["running", "finished", "stopped"].includes(value.phase)) return { phase: "unknown" };
-  return { phase: value.phase, reason: RUN_REASONS.has(value.reason) ? value.reason : null, model_failure: MODEL_FAILURES.has(value.model_failure) ? value.model_failure : null, successful_effects: number(value.successful_effects), model_calls_spent: number(value.model_calls_spent) };
+  return { phase: value.phase };
+}
+const CONNECTION_STATES = ["checking", "ready", "blocked", "revoked", "expired"];
+// A worker reported by either source is still active. The panel and the
+// browser admission check must agree even when the session list is stale.
+export function hostedRunState(item) {
+  if (item?.run_state === "running" || item?.execution?.phase === "running") return "running";
+  if (!["stopped", "idle", "unavailable"].includes(item?.run_state)
+    || !CONNECTION_STATES.includes(item.state)
+    || (item.execution != null && !["finished", "stopped"].includes(item.execution.phase))) return "unknown";
+  return item.run_state;
 }
 export function modelConnectionSnapshot(value) {
   if (!value || !/^[a-zA-Z0-9_-]{1,128}$/.test(value.id || "") || !Number.isSafeInteger(value.version) || value.version < 1) throw new ModelConnectionError("request_failed");
-  return { execution: executionSnapshot(value.execution), id: value.id, version: value.version, preset_id: text(value.preset_id), state: ["checking", "ready", "blocked", "revoked", "expired"].includes(value.state) ? value.state : "unknown", run_state: ["running", "stopped", "idle", "unavailable"].includes(value.run_state) ? value.run_state : "unknown", run_generation: number(value.run_generation), expires_at_ms: number(value.expires_at_ms), absolute_expires_at_ms: number(value.absolute_expires_at_ms), calls_spent: number(value.calls_spent), tokens_reserved: number(value.tokens_reserved), error_code: CODES.has(value.error_code) ? value.error_code : value.error_code ? "request_failed" : "" };
+  return { execution: executionEvidence(value.execution), id: value.id, version: value.version, preset_id: text(value.preset_id), state: CONNECTION_STATES.includes(value.state) ? value.state : "unknown", run_state: ["running", "stopped", "idle", "unavailable"].includes(value.run_state) ? value.run_state : "unknown", expires_at_ms: number(value.expires_at_ms), absolute_expires_at_ms: number(value.absolute_expires_at_ms), calls_spent: number(value.calls_spent), tokens_reserved: number(value.tokens_reserved), error_code: CODES.has(value.error_code) ? value.error_code : value.error_code ? "request_failed" : "" };
 }
 export function createViewerModelConnectionClient({ fetch: fetchImpl = globalThis.fetch, operationId = () => globalThis.crypto.randomUUID() } = {}) {
   const pending = new Map();
-  async function request(path, body, method = body === undefined ? "GET" : "POST", identity = false) {
+  async function request(path, body, { method = body === undefined ? "GET" : "POST", identity = false, signal } = {}) {
     let csrf;
     if (body !== undefined) {
-      const capabilities = await request(IDENTITY, undefined, "GET", true);
+      const capabilities = await request(IDENTITY, undefined, { identity: true });
       csrf = text(capabilities.csrf_token, 4096);
       if (!csrf) throw new ModelConnectionError("authentication_required");
     }
+    if (signal?.aborted) throw new ModelConnectionError("transport_failed");
     let response;
     try {
-      response = await fetchImpl(identity ? path : API + path, { method, credentials: "same-origin", mode: "same-origin", cache: "no-store", redirect: "error", referrerPolicy: "no-referrer", headers: { Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json", "X-Oasis7-CSRF": csrf }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+      response = await fetchImpl(identity ? path : API + path, { method, signal, credentials: "same-origin", mode: "same-origin", cache: "no-store", redirect: "error", referrerPolicy: "no-referrer", headers: { Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json", "X-Oasis7-CSRF": csrf }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     } catch { throw new ModelConnectionError("transport_failed"); }
     let value;
     try { value = await response.json(); } catch { throw new ModelConnectionError("request_failed", response.status); }
+    if (signal?.aborted) throw new ModelConnectionError("transport_failed");
     if (!response.ok || value?.ok === false) throw new ModelConnectionError(CODES.has(value?.error_code) ? value.error_code : response.status === 401 ? "authentication_required" : "request_failed", response.status, value?.operation_state);
     return value;
   }
@@ -49,7 +66,7 @@ export function createViewerModelConnectionClient({ fetch: fetchImpl = globalThi
     try {
       const value = stop
         ? await request(`${base}/stop`, { expected_version: operation.version, operation_id: operation.id })
-        : await request(base, { expected_version: connection.version }, "DELETE");
+        : await request(base, { expected_version: connection.version }, { method: "DELETE" });
       const result = modelConnectionSnapshot(value.connection);
       if (value.operation_state !== "pending") complete();
       return result;
@@ -60,8 +77,8 @@ export function createViewerModelConnectionClient({ fetch: fetchImpl = globalThi
     }
   }
   return {
-    async capabilities() {
-      const value = await request("/capabilities");
+    async capabilities({ signal } = {}) {
+      const value = await request("/capabilities", undefined, { signal });
       return {
         ok: value.ok === true,
         enabled: typeof value.enabled === "boolean" ? value.enabled : null,
@@ -75,11 +92,11 @@ export function createViewerModelConnectionClient({ fetch: fetchImpl = globalThi
       };
     },
     async read(connection) { const value = await request(path(connection)); return modelConnectionSnapshot(value.connection); },
-    async list() {
+    async list({ signal } = {}) {
       const items = [], ids = new Set(), cursors = new Set();
       let cursor = null, cut;
       do {
-        const value = await request(cursor ? `/model-connections/pages/${encodeURIComponent(cursor)}` : "/model-connections");
+        const value = await request(cursor ? `/model-connections/pages/${encodeURIComponent(cursor)}` : "/model-connections", undefined, { signal });
         if (value.page_limit !== 64 || !Array.isArray(value.connections) || value.connections.length > 64 || !text(value.list_cut, 128) || (cut && cut !== value.list_cut) || !(value.next_cursor === null || /^[a-zA-Z0-9_-]{1,256}$/.test(value.next_cursor || ""))) throw new ModelConnectionError("request_failed");
         cut = value.list_cut;
         for (const raw of value.connections) {
