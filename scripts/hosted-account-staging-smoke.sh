@@ -35,6 +35,7 @@ Options:
                                  Defaults: local=file, staging=inherit
   --launcher-bin <path>          Reuse an existing launcher binary
   --local-server-bin <path>       Reuse an existing oasis7_local_server binary
+  --check-model-management       Verify the retired hosted model path without any provider key
   --skip-build                   Do not build launcher before smoke
   -h, --help                     Show this help
 
@@ -103,6 +104,7 @@ store_backend=""
 launcher_bin=""
 local_server_bin=""
 skip_build=0
+check_model_management=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -161,6 +163,10 @@ while [[ $# -gt 0 ]]; do
     --local-server-bin)
       local_server_bin="${2:-}"
       shift 2
+      ;;
+    --check-model-management)
+      check_model_management=1
+      shift
       ;;
     --skip-build)
       skip_build=1
@@ -239,6 +245,48 @@ if [[ "$mode" == local ]]; then
   OASIS7_HOSTED_AUTHORIZATION_ISSUER_PRIVATE_KEY="$(random_key)"
 elif [[ "${OASIS7_HOSTED_IDENTITY_V2_ENABLED:-}" != 1 || "${OASIS7_HOSTED_EMAIL_ENABLED:-}" != 1 ]]; then
   echo "error: staging requires configured Identity v2 and email delivery" >&2; exit 2
+fi
+if [[ "$check_model_management" == 1 ]]; then
+  OASIS7_AGENT_CLIENT_CONFIG="$(cd "$run_dir" && pwd -P)/model-management.toml"
+  export OASIS7_AGENT_CLIENT_CONFIG
+  python3 - "$OASIS7_AGENT_CLIENT_CONFIG" <<'PY_CONFIG'
+import json
+import os
+import sys
+from pathlib import Path
+
+origin = os.environ["OASIS7_HOSTED_WEBAUTHN_ORIGINS"].split(",")[0].strip()
+Path(sys.argv[1]).write_text(f"""enabled = true
+public_origin = {json.dumps(origin, ensure_ascii=False)}
+display_name = "Hosted smoke"
+location = "Loopback"
+memory_only_controls_confirmed = true
+
+[limits]
+max_calls = 1
+max_tokens = 1000
+max_input_tokens = 512
+max_output_tokens = 256
+max_concurrent = 1
+lease_ms = 120000
+absolute_ms = 120000
+renew_interval_ms = 30000
+
+[[presets]]
+id = "management-smoke"
+provider = "deepseek"
+protocol = "chat_completions"
+model = "deepseek-chat"
+routes = []
+revision = 1
+
+[presets.limits]
+max_input_bytes = 8192
+max_response_bytes = 2097152
+max_output_tokens = 256
+timeout_ms = 30000
+""", encoding="utf-8")
+PY_CONFIG
 fi
 if [[ "$store_backend" != inherit ]]; then
   export OASIS7_HOSTED_ACCOUNT_STORE_BACKEND="$store_backend"
@@ -334,7 +382,7 @@ stop_launcher() {
 
 login_round() {
   SMOKE_MAILBOX="$login_handle" SMOKE_OTP_COMMAND="$otp_fetch_command" \
-    python3 - "$viewer_port" "$otp_timeout_secs" "$1" "$run_dir" <<'PY'
+    python3 - "$viewer_port" "$otp_timeout_secs" "$1" "$run_dir" "$check_model_management" <<'PY'
 import http.client
 import json
 import os
@@ -344,32 +392,38 @@ import sys
 import time
 from http.cookies import SimpleCookie
 
-port, timeout, attempt, directory = sys.argv[1:]
+port, timeout, attempt, directory, check_management = sys.argv[1:]
 origin = os.environ["OASIS7_HOSTED_WEBAUTHN_ORIGINS"].split(",")[0].strip()
 cookies = SimpleCookie()
 csrf = None
 
-def request(path, payload=None):
-    global csrf
+def exchange(path, payload=None, *, status=200, cookie_header=None):
     # Only send cookies back to this one local launcher. Never follow redirects.
     connection = http.client.HTTPConnection("127.0.0.1", int(port), timeout=30)
     headers = {"Origin": origin, "Sec-Fetch-Site": "same-origin"}
-    if cookies:
+    if cookie_header is not None:
+        headers["Cookie"] = cookie_header
+    elif cookies:
         headers["Cookie"] = "; ".join(k + "=" + v.value for k, v in cookies.items())
     if payload is not None:
         headers.update({"Content-Type": "application/json", "X-Oasis7-CSRF": csrf})
     try:
         connection.request("GET" if payload is None else "POST",
-                           "/api/public/hosted-account/v2" + path,
+                           path,
                            None if payload is None else json.dumps(payload), headers)
         reply = connection.getresponse()
-        if reply.status != 200:
-            raise SystemExit(f"{attempt}: {path} returned HTTP {reply.status}")
+        if reply.status != status:
+            raise SystemExit(f"{attempt}: {path} returned HTTP {reply.status}; expected {status}")
         for value in reply.headers.get_all("Set-Cookie", []):
             cookies.load(value)
         result = json.load(reply)
     finally:
         connection.close()
+    return result
+
+def request(path, payload=None):
+    global csrf
+    result = exchange("/api/public/hosted-account/v2" + path, payload)
     if result.get("api_version") != 2 or result.get("ok") is not True:
         raise SystemExit(f"{attempt}: invalid Identity v2 reply for {path}")
     csrf = result.get("csrf_token", csrf)
@@ -382,7 +436,8 @@ options = request("/email/login/options", {"email": mailbox})
 challenge = options["otp_id"]
 # Exclude launcher-only configuration from the operator's mailbox reader.
 env = {key: val for key, val in os.environ.items()
-       if not key.startswith(("OASIS7_HOSTED_", "SMOKE_"))}
+       if not key.startswith(("OASIS7_HOSTED_", "SMOKE_"))
+       and key != "OASIS7_AGENT_CLIENT_CONFIG"}
 env.update(HOSTED_ACCOUNT_LOGIN_HANDLE=mailbox, HOSTED_ACCOUNT_CHALLENGE_ID=challenge,
            HOSTED_ACCOUNT_LOGIN_ATTEMPT=attempt, HOSTED_ACCOUNT_SMOKE_RUN_DIR=directory)
 deadline = time.monotonic() + int(timeout)
@@ -406,9 +461,36 @@ if result["phase"] != "authenticated" or not identity:
 session = request("/session")
 if session["authentication"]["state"] != "authenticated" or session["account"]["account_id"] != identity:
     raise SystemExit("unexpected session identity")
+model_base = "/v1/agent-client"
+if check_management == "1":
+    capability = exchange(f"{model_base}/capabilities")
+    if (capability.get("ok") is not True or capability.get("enabled") is not True
+            or capability.get("authenticated") is not True
+            or capability.get("legacy_execution_policy") != "management_only"
+            or capability.get("executor_available") is not False):
+        raise SystemExit(f"{attempt}: hosted model management capability missing")
+    before = exchange(f"{model_base}/model-connections")
+    denied = exchange(f"{model_base}/model-connections",
+                      {"preset_id": "management-smoke", "consent": True}, status=409)
+    if (denied.get("ok") is not False
+            or denied.get("error_code") != "legacy_execution_disabled"):
+        raise SystemExit(f"{attempt}: hosted model creation did not fail closed")
+    after = exchange(f"{model_base}/model-connections")
+    if before.get("ok") is not True or before.get("connections") != [] or before != after:
+        raise SystemExit(f"{attempt}: rejected creation changed the connection list")
+    retired_session = "__Host-oasis7_sid=" + cookies["__Host-oasis7_sid"].value
+
 request("/logout", {})
 if cookies.get("__Host-oasis7_sid") and cookies["__Host-oasis7_sid"].value:
     raise SystemExit("logout did not clear the session")
+if check_management == "1":
+    unavailable = exchange(f"{model_base}/capabilities", cookie_header=retired_session)
+    if (unavailable.get("enabled") is not False or unavailable.get("authenticated") is not False
+            or unavailable.get("reason") != "authentication_required"):
+        raise SystemExit(f"{attempt}: logged-out session still has model management capability")
+    denied = exchange(f"{model_base}/model-connections", status=401, cookie_header=retired_session)
+    if denied.get("error_code") != "session_expired":
+        raise SystemExit(f"{attempt}: logged-out session still has model management access")
 print(identity)
 PY
 }
@@ -425,6 +507,9 @@ stop_launcher
   echo "Identity v2 account changed after restart" >&2
   exit 1
 }
-echo '{"api_version":2,"ok":true,"same_account":true,"logout":true}' \
-  > "$run_dir/hosted-account-smoke-summary.json"
+if [[ "$check_model_management" == 1 ]]; then
+  echo '{"api_version":2,"ok":true,"same_account":true,"logout":true,"hosted_model_management":true}'
+else
+  echo '{"api_version":2,"ok":true,"same_account":true,"logout":true}'
+fi > "$run_dir/hosted-account-smoke-summary.json"
 echo "Identity v2 email continuity passed. Report in $run_dir"

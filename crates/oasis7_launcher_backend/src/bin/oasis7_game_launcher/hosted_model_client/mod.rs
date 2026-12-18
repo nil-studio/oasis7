@@ -1,7 +1,5 @@
-//! Authenticated session-only model receiver. No arbitrary prompt proxy or world writer.
+//! Authenticated, session-scoped management for the retired hosted model path.
 mod config;
-mod execution;
-mod executor;
 mod http;
 mod management;
 pub(super) use http::handle_request;
@@ -16,31 +14,21 @@ use oasis7_model_provider::connection::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
-use zeroize::Zeroizing;
 
 pub(super) const PREFIX: &str = "/v1/agent-client";
 pub(super) type Identity = Arc<Mutex<Option<IdentityService>>>;
 pub(super) struct HostedModelClient {
     config: Config,
-    management_only: bool,
     pub manager: ConnectionManager,
-    executors: Arc<executor::Executors>,
-    executions: execution::Executions,
 }
 impl HostedModelClient {
     pub fn from_env(identity: &Identity) -> Result<Option<Self>, String> {
         let Some(config) = Config::from_env()? else {
             return Ok(None);
         };
-        let browser_byok = match std::env::var("OASIS7_BROWSER_BYOK_ENABLED").as_deref() {
-            Ok("1") => true,
-            Ok("0") | Err(std::env::VarError::NotPresent) => false,
-            _ => return Err("OASIS7_BROWSER_BYOK_ENABLED must be 0 or 1".into()),
-        };
-        let management_only = browser_byok || !config.legacy_execution_enabled;
-        Self::new(config, Arc::clone(identity), management_only).map(Some)
+        Self::new(config, Arc::clone(identity)).map(Some)
     }
-    fn new(config: Config, identity: Identity, management_only: bool) -> Result<Self, String> {
+    fn new(config: Config, identity: Identity) -> Result<Self, String> {
         config.validate()?;
         {
             let guard = identity
@@ -62,14 +50,6 @@ impl HostedModelClient {
         if config.presets.iter().any(|p| !ids.insert(p.id.as_str())) {
             return Err("duplicate model preset".into());
         }
-        let executors = Arc::new(executor::Executors::load(
-            if management_only {
-                &[]
-            } else {
-                &config.executors
-            },
-            Arc::clone(&identity),
-        )?);
         disable_core_dumps()?;
         let authority = move |principal: &Principal| {
             identity
@@ -80,33 +60,21 @@ impl HostedModelClient {
                 })
                 .unwrap_or(false)
         };
-        let checked_executors = Arc::clone(&executors);
-        let bindings = move |principal: &Principal, target: &BindingTarget| {
-            checked_executors.authorize(principal, target)
-        };
         let manager = ConnectionManager::new(
             Arc::new(authority),
-            Arc::new(bindings),
+            Arc::new(|_: &Principal, _: &BindingTarget| false),
             Arc::new(MonotonicClock::default()),
             config.limits.clone(),
         )
         .map_err(|_| "invalid model session limits")?;
-        Ok(Self {
-            config,
-            // Immutable process-start policy. A new manager has no restored
-            // workers; deployments must terminate the previous launcher first.
-            management_only,
-            manager,
-            executors,
-            executions: execution::Executions::default(),
-        })
+        Ok(Self { config, manager })
     }
     pub fn capabilities(&self) -> Value {
         json!({"ok":true,"enabled":true,"authenticated":true,
             "trusted_executor":{"trusted":true,"display_name":self.config.display_name,"location":self.config.location,"origin":self.config.public_origin},
             "presets":self.config.presets.iter().map(|p|json!({"id":p.id,"provider_id":p.provider,"model_id":p.model,"protocol":p.protocol,"revision":p.revision,"routes":p.routes,"streaming":false,"verification":"experimental_fixture_only"})).collect::<Vec<_>>(),
             "limits":self.manager.limits(),"executor_available":false,"reason":"game_executor_unavailable",
-            "legacy_execution_policy":if self.management_only { "management_only" } else { "session_execution" }})
+            "legacy_execution_policy":"management_only"})
     }
     pub fn handle(
         &self,
@@ -115,7 +83,7 @@ impl HostedModelClient {
         path: &str,
         mut body: Value,
     ) -> IdentityReply {
-        let result = self.route(p, method, path, &mut body);
+        let result = self.route(p, method, path, &body);
         // Unknown fields can contain credentials too: never retain the body.
         erase_json_strings(&mut body);
         match result {
@@ -128,21 +96,13 @@ impl HostedModelClient {
         p: &Principal,
         method: &str,
         path: &str,
-        body: &mut Value,
+        body: &Value,
     ) -> Result<Value, IdentityReply> {
         let relative = path
             .strip_prefix(PREFIX)
             .ok_or_else(|| error(404, "not_found"))?;
         if method == "GET" && relative == "/capabilities" {
-            let mut capabilities = self.capabilities();
-            let available = self.executors.available(p);
-            capabilities["executor_available"] = json!(available);
-            capabilities["reason"] = if available {
-                Value::Null
-            } else {
-                json!("game_executor_unavailable")
-            };
-            return Ok(capabilities);
+            return Ok(self.capabilities());
         }
         if method == "GET" && relative == "/model-connections" {
             return self.connection_page(p, None);
@@ -153,38 +113,7 @@ impl HostedModelClient {
             return self.connection_page(p, Some(cursor));
         }
         if method == "POST" && relative == "/model-connections" {
-            if self.management_only {
-                return Err(error(409, "legacy_execution_disabled"));
-            }
-            // Move the sole decoded key allocation into zeroizing storage before
-            // validating the remaining JSON. Never derive Debug for this input.
-            let key = body
-                .get_mut("raw_key")
-                .map(Value::take)
-                .unwrap_or(Value::Null);
-            let key = match key {
-                Value::String(key) => Zeroizing::new(key.into_bytes()),
-                _ => return Err(error(400, "invalid_request")),
-            };
-            body.as_object_mut()
-                .ok_or_else(|| error(400, "invalid_request"))?
-                .remove("raw_key");
-            let input: Create = serde::Deserialize::deserialize(&*body)
-                .map_err(|_| error(400, "invalid_request"))?;
-            if !input.consent {
-                return Err(error(400, "consent_required"));
-            }
-            let preset = self
-                .config
-                .presets
-                .iter()
-                .find(|v| v.id == input.preset_id)
-                .ok_or_else(|| error(400, "capability_unsupported"))?;
-            let connection = self
-                .manager
-                .create(p, preset.clone(), key, true)
-                .map_err(connection_error)?;
-            return Ok(json!({"ok":true,"connection":self.execution_snapshot(&connection)}));
+            return Err(error(409, "legacy_execution_disabled"));
         }
         let path = relative
             .strip_prefix("/model-connections/")
@@ -197,62 +126,18 @@ impl HostedModelClient {
             return self
                 .manager
                 .snapshot(p, id)
-                .map(|v| json!({"ok":true,"connection":self.execution_snapshot(&v)}))
+                .map(|v| json!({"ok":true,"connection":snapshot(&v)}))
                 .map_err(connection_error);
         }
         // Resolve ownership before reporting an action-specific error.
         self.manager.snapshot(p, id).map_err(connection_error)?;
-        if self.management_only
-            && method == "POST"
-            && matches!(action, "probe" | "activate" | "lease")
-        {
+        if method == "POST" && matches!(action, "probe" | "activate" | "lease") {
             return Err(error(409, "legacy_execution_disabled"));
         }
         match (method, action) {
-            ("POST", "probe") => {
-                let input: Probe = decode(body)?;
-                if !input.consent {
-                    return Err(error(400, "consent_required"));
-                }
-                let result = oasis7_model_provider::probe::run_probe(
-                    &self.manager,
-                    p,
-                    id,
-                    input.expected_version,
-                    &input.operation_id,
-                );
-                let operation_state = self
-                    .manager
-                    .probe_status(p, id, &input.operation_id)
-                    .map_err(connection_error)?;
-                let connection = self.manager.snapshot(p, id).map_err(connection_error)?;
-                if let Err(failure) = result {
-                    let code = if operation_state.is_none()
-                        && connection.version != input.expected_version
-                    {
-                        "version_conflict".to_string()
-                    } else {
-                        failure.to_string()
-                    };
-                    let mut reply = error(409, &code);
-                    reply.body["operation_state"] =
-                        operation_state.map_or(json!("not_started"), |state| json!(state));
-                    return Err(reply);
-                }
-                return Ok(
-                    json!({"ok":true,"connection":self.execution_snapshot(&connection),"operation_state":operation_state}),
-                );
-            }
-            ("POST", "lease") => {
-                let input: Version = decode(body)?;
-                self.manager
-                    .renew(p, id, input.expected_version)
-                    .map_err(connection_error)?;
-            }
             ("POST", "stop") => {
                 let input: Operation = decode(body)?;
-                let stopped = self
-                    .manager
+                self.manager
                     .stop_operation(p, id, input.expected_version, &input.operation_id)
                     .map_err(|failure| {
                         let mut reply = connection_error(failure);
@@ -263,12 +148,6 @@ impl HostedModelClient {
                         }
                         reply
                     })?;
-                // An old idempotent receipt must not alter a later run display.
-                if input.expected_version.checked_add(1) == Some(stopped.version)
-                    && stopped.active_version.is_none()
-                {
-                    self.executions.set(id, json!({"phase":"stopped","reason":"control_changed","generation":stopped.generation,"goal_completion_verified":false}));
-                }
             }
             ("DELETE", "") => {
                 let input: Version = decode(body)?;
@@ -276,41 +155,19 @@ impl HostedModelClient {
                     .forget(p, id, input.expected_version)
                     .map_err(connection_error)?;
             }
-            ("POST", "activate") => {
-                // With no operator provisioned authority, remain fail closed
-                // before accepting any purported browser-supplied target.
-                if !self.executors.available(p) {
-                    return Err(error(409, "game_executor_unavailable"));
-                }
-                let input: execution::Activate = decode(body)?;
-                self.start_execution(p, id, input)?;
-            }
             _ => return Err(error(404, "not_found")),
         }
         let connection = self.manager.snapshot(p, id).map_err(connection_error)?;
-        Ok(json!({"ok":true,"connection":self.execution_snapshot(&connection)}))
+        Ok(json!({"ok":true,"connection":snapshot(&connection)}))
     }
 }
-fn decode<T: serde::de::DeserializeOwned>(body: &mut Value) -> Result<T, IdentityReply> {
-    serde::Deserialize::deserialize(&*body).map_err(|_| error(400, "invalid_request"))
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Create {
-    preset_id: String,
-    consent: bool,
+fn decode<T: serde::de::DeserializeOwned>(body: &Value) -> Result<T, IdentityReply> {
+    serde::Deserialize::deserialize(body).map_err(|_| error(400, "invalid_request"))
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Version {
     expected_version: u64,
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Probe {
-    expected_version: u64,
-    operation_id: String,
-    consent: bool,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
