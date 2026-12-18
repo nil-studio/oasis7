@@ -835,7 +835,8 @@ impl ViewerRuntimeLiveServer {
         }
 
         let runtime_action =
-            build_runtime_action_from_gameplay_request_with_state(self.world.state(), &request)?;
+            build_runtime_action_from_gameplay_request_with_state(self.world.state(), &request)
+                .or_else(|_| build_runtime_action_from_gameplay_request(&request))?;
         let runtime_action_id = self.world.submit_action(runtime_action);
         self.runtime_action_players
             .insert(runtime_action_id, verified.player_id.clone());

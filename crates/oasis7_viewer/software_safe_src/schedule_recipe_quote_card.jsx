@@ -6,23 +6,9 @@ function warningRisk(value) { return ["elevated", "critical", "shutdown"].includ
 function preStepCopy(value, locale, tr) { return ({ schedule_now: tr(locale, "可安排生产", "Schedule production now"), restore_power_before_scheduling: tr(locale, "先恢复电力，再安排生产", "Restore power before scheduling production"), restore_power: tr(locale, "先恢复电力，再安排生产", "Restore power before scheduling production") })[String(value || "")] || tr(locale, "重新请求预估后再决定", "Request a fresh quote before deciding"); }
 function shortageCopy(quote, locale, tr) { const delay = Number(quote.local_shortage_delay_ticks || 0); return delay > 0 ? tr(locale, `本地短缺：${delay} 步（${display(quote.shortage_reason)}）`, `Local shortage: ${delay} ticks (${display(quote.shortage_reason)})`) : tr(locale, "本地短缺：无", "Local shortage: none"); }
 function presetBlocked(option) { return Boolean(option) && (option.feasible === false || Boolean(option.blocked_reason)); }
-function presetLabel(option, locale, tr) {
-  const name = ({ small: tr(locale, "小批", "Small"), balanced: tr(locale, "均衡", "Balanced"), full_load: tr(locale, "满载", "Full load") })[String(option.preset || "")] || display(option.preset);
-  const blocked = presetBlocked(option) ? ` · ${tr(locale, "受阻", "blocked")}` : "";
-  return tr(locale, `${name} (${display(option.batches)}批 · ${display(option.effective_duration_ticks)}步${blocked})`, `${name} (${display(option.batches)}b · ${display(option.effective_duration_ticks)}t${blocked})`);
-}
-function presetStatusCopy(option, locale, tr) {
-  if (presetBlocked(option)) return `${tr(locale, "该档受阻", "Preset unavailable")}: ${display(option.blocked_reason || tr(locale, "资源或电力不足", "insufficient inputs or electricity"))}`;
-  if (option.can_afford_build_and_transfer) return tr(locale, "后续流动性：保留足够电力用于下一步建厂与调运。", "Downstream liquidity: retains enough electricity for next factory build and transfer.");
-  if (option.can_afford_next_factory_build) return tr(locale, "后续流动性：可覆盖下一步建厂电力。", "Downstream liquidity: retains enough electricity for next factory build.");
-  return tr(locale, "后续流动性：完工后剩余电力不足以直接建厂，建议对比小批或均衡档。", "Downstream liquidity: leaves insufficient electricity for immediate factory build; compare Small or Balanced.");
-}
-function durabilityCopy(quote, activeSurcharge, locale, tr) {
-  if (quote.durability_ppm == null) return tr(locale, "维护：本次预估未跟踪维护压力。", "Maintenance: not tracked for this quote.");
-  const tier = ({ normal: tr(locale, "耐久正常", "Normal durability"), mild_degradation: tr(locale, "轻度劣化（附加电耗）", "Mild degradation (power surcharge)"), critical_wear: tr(locale, "严重磨损（并发槽夹紧为 1）", "Critical wear (slots clamped to 1)"), exhausted: tr(locale, "耐久耗尽（需先维护）", "Durability exhausted (maintain first)") })[String(quote.durability_tier || "")] || display(quote.durability_tier);
-  const slots = quote.effective_concurrent_job_slots != null ? ` · ${tr(locale, "并发槽", "Slots")} ${quote.effective_concurrent_job_slots}/${display(quote.unlocked_concurrent_job_slots)}` : "";
-  return `${tr(locale, "耐久", "Durability")}: ${tier} (${quote.durability_ppm} ppm · +${Number(activeSurcharge || 0)} ${tr(locale, "附加电耗", "power surcharge")}${slots})`;
-}
+function presetLabel(option, locale, tr) { const name = ({ small: tr(locale, "小批", "Small"), balanced: tr(locale, "均衡", "Balanced"), full_load: tr(locale, "满载", "Full load") })[String(option.preset || "")] || display(option.preset); const blocked = presetBlocked(option) ? ` · ${tr(locale, "受阻", "blocked")}` : ""; return tr(locale, `${name} (${display(option.batches)}批 · ${display(option.effective_duration_ticks)}步${blocked})`, `${name} (${display(option.batches)}b · ${display(option.effective_duration_ticks)}t${blocked})`); }
+function presetStatusCopy(option, locale, tr) { if (presetBlocked(option)) return `${tr(locale, "该档受阻", "Preset unavailable")}: ${display(option.blocked_reason || tr(locale, "资源或电力不足", "insufficient inputs or electricity"))}`; if (option.can_afford_build_and_transfer) return tr(locale, "后续流动性：保留足够电力用于下一步建厂与调运。", "Downstream liquidity: retains enough electricity for next factory build and transfer."); if (option.can_afford_next_factory_build) return tr(locale, "后续流动性：可覆盖下一步建厂电力。", "Downstream liquidity: retains enough electricity for next factory build."); return tr(locale, "后续流动性：完工后剩余电力不足以直接建厂，建议对比小批或均衡档。", "Downstream liquidity: leaves insufficient electricity for immediate factory build; compare Small or Balanced."); }
+function durabilityCopy(quote, activeSurcharge, locale, tr) { if (quote.durability_ppm == null) return tr(locale, "维护：本次预估未跟踪维护压力。", "Maintenance: not tracked for this quote."); const tier = ({ normal: tr(locale, "耐久正常", "Normal durability"), mild_degradation: tr(locale, "轻度劣化（附加电耗）", "Mild degradation (power surcharge)"), critical_wear: tr(locale, "严重磨损（并发槽夹紧为 1）", "Critical wear (slots clamped to 1)"), exhausted: tr(locale, "耐久耗尽（需先维护）", "Durability exhausted (maintain first)") })[String(quote.durability_tier || "")] || display(quote.durability_tier); const slots = quote.effective_concurrent_job_slots != null ? ` · ${tr(locale, "并发槽", "Slots")} ${quote.effective_concurrent_job_slots}/${display(quote.unlocked_concurrent_job_slots)}` : ""; return `${tr(locale, "耐久", "Durability")}: ${tier} (${quote.durability_ppm} ppm · +${Number(activeSurcharge || 0)} ${tr(locale, "附加电耗", "power surcharge")}${slots})`; }
 function Metric(props) { return <div class="metric"><div class="metric__label">{props.label}</div><div class="metric__value">{props.value}</div></div>; }
 
 export function ScheduleRecipeQuoteCard(props) {
@@ -30,18 +16,10 @@ export function ScheduleRecipeQuoteCard(props) {
   const presets = () => Array.isArray(quote().batch_presets) ? quote().batch_presets : [];
   const [picked, setPicked] = createSignal({ quoteRef: null, preset: "" });
   const pickedPreset = () => picked().quoteRef === props.quote ? picked().preset : "";
-  const activeOption = () => {
-    const list = presets();
-    if (!list.length) return null;
-    if (pickedPreset()) return list.find((item) => item.preset === pickedPreset()) || null;
-    return list.find((item) => !presetBlocked(item) && Number(item.batches) === Number(quote().batches) && Number(item.effective_duration_ticks) === Number(quote().base_duration_ticks) && Number(item.electricity_cost) === Number(quote().electricity_cost)) || null;
-  };
-  const activeBatches = () => activeOption()?.batches ?? quote().batches;
-  const activeDuration = () => activeOption()?.effective_duration_ticks ?? quote().base_duration_ticks;
-  const activeProductId = () => activeOption()?.finished_product_id ?? quote().finished_product_id;
-  const activeProductUnits = () => activeOption()?.finished_product_units ?? quote().finished_product_units;
-  const activeCost = () => activeOption()?.electricity_cost ?? quote().electricity_cost;
-  const activeAfter = () => activeOption() ? activeOption().electricity_after : quote().electricity_after;
+  const activeOption = () => { const list = presets(); if (!list.length) return null; if (pickedPreset()) return list.find((item) => item.preset === pickedPreset()) || null; return list.find((item) => !presetBlocked(item) && Number(item.batches) === Number(quote().batches) && Number(item.effective_duration_ticks) === Number(quote().base_duration_ticks) && Number(item.electricity_cost) === Number(quote().electricity_cost)) || null; };
+  const activeBatches = () => activeOption()?.batches ?? quote().batches; const activeDuration = () => activeOption()?.effective_duration_ticks ?? quote().base_duration_ticks;
+  const activeProductId = () => activeOption()?.finished_product_id ?? quote().finished_product_id; const activeProductUnits = () => activeOption()?.finished_product_units ?? quote().finished_product_units;
+  const activeCost = () => activeOption()?.electricity_cost ?? quote().electricity_cost; const activeAfter = () => activeOption() ? activeOption().electricity_after : quote().electricity_after;
   const activeSurcharge = () => activeOption()?.durability_power_surcharge ?? quote().durability_power_surcharge ?? 0;
   function choosePreset(option) { setPicked({ quoteRef: props.quote, preset: option.preset }); props.onSelectPreset?.(option); }
   return <section class="panel panel--nested" data-testid="schedule-recipe-quote" data-quote-kind="preflight">

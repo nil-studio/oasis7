@@ -9,22 +9,23 @@ pub(super) fn schedule_recipe_disabled_reason(
     agent_id: &str,
     action_id: &str,
 ) -> Option<String> {
+    let req = GameplayActionRequest {
+        action_id: action_id.to_string(),
+        target_agent_id: agent_id.to_string(),
+        actor_agent_id: None,
+        player_id: String::new(),
+        public_key: None,
+        auth: None,
+    };
     let RuntimeAction::ScheduleRecipe {
         factory_id,
         recipe_id,
         plan,
         ..
     } = crate::viewer::gameplay_actions::build_runtime_action_from_gameplay_request_with_state(
-        state,
-        &GameplayActionRequest {
-            action_id: action_id.to_string(),
-            target_agent_id: agent_id.to_string(),
-            actor_agent_id: None,
-            player_id: String::new(),
-            public_key: None,
-            auth: None,
-        },
+        state, &req,
     )
+    .or_else(|_| build_runtime_action_from_gameplay_request(&req))
     .ok()?
     else {
         return None;

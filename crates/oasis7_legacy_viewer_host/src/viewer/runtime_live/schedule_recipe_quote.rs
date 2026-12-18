@@ -156,10 +156,22 @@ impl ViewerRuntimeLiveServer {
         })?;
         let Some(canonical_plan) = crate::runtime::build_world_paced_builtin_recipe_plan(
             self.world.state(),
-            request.factory_id.as_str(),
-            request.recipe_id.as_str(),
+            &request.factory_id,
+            &request.recipe_id,
             batches_u32,
-        ) else {
+        )
+        .or_else(|| {
+            let act = crate::viewer::gameplay_actions::runtime_schedule_recipe_action(
+                agent_id,
+                &request.factory_id,
+                &request.recipe_id,
+                batches_u32,
+            )?;
+            match act {
+                crate::runtime::Action::ScheduleRecipe { plan, .. } => Some(plan),
+                _ => None,
+            }
+        }) else {
             return Err(GameplayActionError {
                 code: "schedule_recipe_quote_rejected".to_string(),
                 message: format!(
@@ -271,22 +283,16 @@ impl ViewerRuntimeLiveServer {
             .map_or(base.electricity_cost, |plan| plan.power_required);
         let durability_power_surcharge =
             base.electricity_cost.saturating_sub(base_electricity_cost);
+        let st = self.world.state();
+        let (fid, rid) = (base.factory_id.as_str(), base.recipe_id.as_str());
         let step = crate::runtime::evaluate_world_factory_durability_for_recipe(
-            self.world.state(),
-            base.factory_id.as_str(),
-            base.recipe_id.as_str(),
+            st,
+            fid,
+            rid,
             base_electricity_cost,
         );
-        let pacing = crate::runtime::resolve_world_recipe_pacing_params(
-            self.world.state(),
-            base.factory_id.as_str(),
-            base.recipe_id.as_str(),
-        );
-        let (throughput_quantum_k, batch_presets) = match self.world.builtin_recipe_liquidity_quote(
-            base.owner_agent_id.as_str(),
-            base.factory_id.as_str(),
-            base.recipe_id.as_str(),
-        ) {
+        let pacing = crate::runtime::resolve_world_recipe_pacing_params(st, fid, rid);
+        let (throughput_quantum_k, batch_presets) = match self.world.builtin_recipe_liquidity_quote(&base.owner_agent_id, fid, rid) {
             Ok(liquidity) => (
                 Some(liquidity.throughput_quantum_k),
                 liquidity
