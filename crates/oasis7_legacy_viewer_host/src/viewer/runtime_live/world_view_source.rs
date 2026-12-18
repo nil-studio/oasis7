@@ -713,7 +713,8 @@ pub(super) mod tests {
             },
         );
         server.config.world_service = Some(config);
-        server.install_published_recovery_view(view, &server.world.snapshot());
+        let snapshot = server.world.snapshot();
+        server.install_published_recovery_view(view, &snapshot);
         server.last_chain_committed_height = position;
         server
     }
