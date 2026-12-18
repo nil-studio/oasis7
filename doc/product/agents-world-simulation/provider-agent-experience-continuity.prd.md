@@ -63,7 +63,7 @@
 > **本节状态卡共同适用范围与静态审读基线：**
 > - **共同适用与证据边界**：`REQ-AGENT-PARITY-001`～`004` 适用范围均沿各条原条件与对应 `AC-AGENT-PARITY-*`，不扩大入口或阶段；目标系统设计与验证方法存在不等于运行通过，各轮均仅做源码/文档只读静态审读（未运行测试、模型、Runtime、浏览器、产品验收或部署；测试源码、组件 fixture 与历史 QA/PR 报告仅按各自原候选限定，不代签当前 `main` PASS，也不以创建任务证明交付）。
 > - **`B-d53e / B-8a9d`（`001`）**：设计核对（2026-11-05）固定已合入 `d53e6e745d68c88f59d9aca009cd94451fb6be44`（不改变原实现状态、实际支持或历史证据）；需求与静态实现核对（2026-10-17）固定 `main` `8a9d6b78c6fc94f1676cb29537c7af97665c3d0d`（逐文件 Git blob 与完整 tree 核验；未合入的 `#4865` 候选类型不使用）。
-> - **`B-3c0a`（`002`、`004`，2026-10-17）**：需求、设计与静态实现固定 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`（历史 PR 执行候选、入口与环境按各卡记录独立限定）。
+> - **`B-3c0a`（`002`、`004`，2026-10-17）与 `#10018` 退役对齐（`004`，2026-12-17）**：`002` 与 `004` 历史切片固定 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；`004` 另对齐 `main` [#10018](https://github.com/nil-studio/oasis7/pull/10018)（`ba35057e7`）Launcher 本地托管模型执行退役事实。
 > - **`B-d6f6`（`003`，2026-10-15）**：源码与原合同固定 `d6f6ff3d10f0f2990bf17a111d55c7b36ebf0a5d`（远程源码与文档只读审读）。
 
 <a id="req-agent-parity-001"></a>
@@ -150,9 +150,9 @@ Trace ID: O7-REQ-d452396d-291d-41a5-a912-6d615b58c29e
 - 系统设计状态：已覆盖
 - 系统设计依据：[独立控制与世界推进](../../world-simulator/llm/agent-game-client-boundary.design.md#des-agc-003)、[执行方生命周期和费用隔离](../../world-simulator/llm/agent-game-client-boundary.design.md#des-agc-005)、[受控迁移](../../world-simulator/llm/agent-game-client-boundary.design.md#des-agc-006)。
 - 实现状态：部分实现
-- 实现与验证依据：[可信 Launcher 执行器选择、预算和状态](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_model_client/execution.rs#L48-L126)及[执行位置、计费/预算、停止与效果呈现](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/model_connection_panel.jsx#L147-L180)确认第一方 native 受限入口；[已合入 #4744](https://github.com/nil-studio/oasis7/pull/4744#issuecomment-6209860321) 报告 tested source `d5c111b560d1a8a11dd6169121ab615c3d229028` 的对应 Launcher/UI、确定性真实节点与预算释放验证（组件 fixture 不证明真实登录/供应商/完整游戏）。
-- 核对日期与基线：2026-10-17（[基线 `B-3c0a`](#parity-shared-review-baselines)，静态审读环境，未执行验收）。
-- 剩余范围：已交付受限第一方 native Launcher 选择、实际执行状态与预算/Stop 表达；其他声明执行方/平台组合、全部保留能力迁移、真实供应商与完整玩家 surface 验收仍未核清（关闭页面可能停止续期的明确边界不等于持续托管承诺）。
+- 实现与验证依据：历史快照[可信 Launcher 执行器选择、预算和状态](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_model_client/execution.rs#L48-L126)、[执行位置、计费/预算、停止与效果呈现](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/model_connection_panel.jsx#L147-L180)及[已合入 #4744](https://github.com/nil-studio/oasis7/pull/4744#issuecomment-6209860321)（tested source `d5c111b560d1a8a11dd6169121ab615c3d229028`；组件 fixture 不证明真实登录/供应商/完整游戏）仅作 `3c0a31a6` 历史受限 native Launcher 切片证据，不代表当前 `main` 活跃托管模型执行交付：`oasis7_launcher_backend` 原 `hosted_model_client` 本地执行器已随 [#10018](https://github.com/nil-studio/oasis7/pull/10018)（`ba35057e7`）在 `main` 退役，仅保留 `management_only` 状态读取、`Stop` 与 `Forget`。
+- 核对日期与基线：2026-12-17 对齐 `main` `#10018`（`ba35057e7`）退役状态（历史切片基线同 [`B-3c0a`](#parity-shared-review-baselines)，静态审读环境，未执行验收）。
+- 剩余范围：`oasis7_launcher_backend` 原 `hosted_model_client` 本地托管模型执行已随 #10018（`ba35057e7`）在 `main` 退役（新实例固定 `management_only`，不再声明活跃第一方 native Launcher 托管模型执行）；浏览器直连第一方执行方与其他声明执行方/平台组合、全部保留能力迁移、真实供应商与完整玩家 surface 验收仍未核清（关闭页面可能停止续期的明确边界不等于持续托管承诺）。
 
 <a id="ac-agent-parity-004"></a>
 ### AC-AGENT-PARITY-004：清楚选择、停止与重新继续

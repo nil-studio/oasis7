@@ -157,7 +157,7 @@ Stage S1 退出条件聚焦于：单写者排他（本地 `flock` 或云端单�
 <a id="infra-shared-review-baselines"></a>
 > **本节状态卡共同继承边界与静态审读基线：**
 > - **共同范围与判定规则**：`SC-1`～`SC-7` 组合范围均以本节各 SC 原文为准，不能由单项叶子完成代签全部义务；`SC-8`～`SC-10` 仅声明本模块的基础设施独立义务（玩法配方、容量、`W`/window 与消费者体验继续由原文引用的产品/专业 authority 拥有）。各卡的实现与验证均按本卡独立状态及 §5.1 原测试层级判定，本轮均为只读静态源码审读环境，测试/脚本/回归定义及 CI 汇总均不等于执行通过，未取得全部适用验收的实际运行记录，不以设计接收或局部结果代签完整组合。
-> - **基线 `B-3c0a`（2026-10-17）**：需求与实现源码固定 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`（`SC-2` 为 `0ec10379419b0aaedb9d16157b81c92f4e6e3495`，`SC-7` 另含 `bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5` formal-live 补查；旧历史记录保持原候选/环境，未执行业务/部署验收）。
+> - **默认基线 `B-3c0a`（2026-10-17）**：未单独标注`核对日期与基线`的本节及下节生产模块发布接收状态卡默认固定 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`（`SC-2` 为 `0ec10379419b0aaedb9d16157b81c92f4e6e3495`，`SC-7` 另含 `bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5` formal-live 补查；旧历史记录保持原候选/环境，未执行业务/部署验收）。
 > - **基线 `B-ef28`（2026-10-15）**：需求与实现源码固定 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`（关联核验记录 [#4695](https://github.com/nil-studio/oasis7/issues/4695)，未执行运行/浏览器/部署验收）。
 > - **基线 `B-d0b1`（2026-10-18）**：固定 `main` `d0b1a039c2056c2f13703093862582984c7c3601` 逐 Git blob 核验（含 Runtime 拆 crate 后真实路径，未运行业务、故障注入、模型或部署验收）。
 
@@ -174,7 +174,6 @@ Stage S1 退出条件聚焦于：单写者排他（本地 `flock` 或云端单�
 - 系统设计依据：合法 profile、持久提交和交接的 [P2P 编排](../../p2p/design.md#des-p2p-authority-profiles)、[目标 BFT 证书验证](../../p2p/design.md#des-p2p-target-bft)及 [runtime 证明绑定](../../world-runtime/design.md#runtime-deterministic-design)已有明确接收；错误 profile/epoch/证书拒绝与 H/H+1 不可撤回分别保留。
 - 实现状态：部分实现
 - 实现与验证依据：正式读面 canonical cut 绑定、执行桥 committed height 连续性，以及 prototype validator membership/stake 拒绝代码已交付。 [crates/oasis7/src/world_service/formal_read_service.rs L20-L49](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/world_service/formal_read_service.rs#L20-L49)；[crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/execution_bridge/driver.rs L336-L438](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/execution_bridge/driver.rs#L336-L438)；[crates/oasis7_consensus/src/node_pos.rs L99-L169](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_consensus/src/node_pos.rs#L99-L169)。测试定义：[crates/oasis7/src/world_service/formal_read_adapter_tests.rs L11-L74](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/world_service/formal_read_adapter_tests.rs#L11-L74)；[crates/oasis7_proto/src/distributed_finality_tests.rs L211-L340](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_proto/src/distributed_finality_tests.rs#L211-L340)。[相关历史交付/跟踪 #4683](https://github.com/nil-studio/oasis7/pull/4683)。
-- 核对日期与基线：2026-10-17（基线 `B-3c0a`，静态审读环境，未执行验收）。
 - 剩余范围：设计：BFT lock/unlock、timeout/new-round、anti-double-sign、集合转换和分区恢复的完整算法/接口仍未闭合；受控权威目标设计不代签真实旧写者隔离或独立故障域执行；本轮实现与验证细化：单权威双故障域持久/旧写者隔离、BFT quorum/round、合法 profile 激活与错误 profile/epoch/证书的整条组合未核清；不能汇总局部验证器为完整唯一权威历史。
 
 - 设计复核日期与基线：2026-10-15；规范化候选基于 `dffd797f`；逐项审读 §5.2 及其 P2P/runtime/QA 接收，不改变上述实现源码或运行证据基线。
@@ -208,7 +207,7 @@ Stage S1 退出条件聚焦于：单写者排他（本地 `flock` 或云端单�
 - 系统设计依据：[P2P 信任链](../../p2p/design.md#des-p2p-target-recovery)与 [runtime 恢复](../../world-runtime/design.md#runtime-recovery-design)已逐环接收身份、激活、checkpoint、snapshot、replay、root 及失败隔离；QA V-RECOVERY 保留不同恢复入口。
 - 实现状态：部分实现
 - 实现与验证依据：driver_startup_recovery 与V3 record/CAS恢复实现已存在；回归定义覆盖metadata丢失、缓存删除、CAS缺失、冲突同高record、stale pointer及错误world。 [源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/driver.rs)、[源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/driver_startup_recovery.rs)、[源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/tests/driver_authoritative_recovery.rs)；[核验任务](https://github.com/nil-studio/oasis7/issues/4695)。
-- 核对日期与基线：2026-10-15（基线 `B-ef28`，静态审读环境，未执行验收）。
+- 核对日期与基线：2026-10-15（`B-ef28`）。
 - 剩余范围：设计：bootstrap/state-sync/pruning/archive/灾备所有入口的具体材料与恢复编排尚未全核清；现有局部恢复不能替代 BFT/灾备证明及停止 serving/voting 的全组合。
 
 <a id="sc-infra-004"></a>
@@ -224,7 +223,7 @@ Stage S1 退出条件聚焦于：单写者排他（本地 `flock` 或云端单�
 - 系统设计依据：[确定性与证明绑定](../../world-runtime/design.md#runtime-deterministic-design)、[版本激活与历史重放](../../world-runtime/design.md#runtime-version-design)及 [P2P 重执行](../../p2p/design.md#des-p2p-receipt-finality)分别承接相同输入、全活动验证者和版本拒绝边界。
 - 实现状态：部分实现
 - 实现与验证依据：execution driver 以 committed context 执行并校验/保存 execution state root；determinism 回归比较不同node provenance的两driver根和执行hash。 [源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/driver.rs)、[源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/tests/determinism.rs)；[核验任务](https://github.com/nil-studio/oasis7/issues/4695)。
-- 核对日期与基线：2026-10-15（基线 `B-ef28`，静态审读环境，未执行验收）。
+- 核对日期与基线：2026-10-15（`B-ef28`）。
 - 剩余范围：设计：完整 activation ledger、工件/readiness/rollback 及两 profile 的跨验证者组合仍未闭合；已有本地 release lane 不能代替治理激活历史。
 
 <a id="sc-infra-005"></a>
@@ -243,7 +242,6 @@ Stage S1 退出条件聚焦于：单写者排他（本地 `flock` 或云端单�
 - 固定设计核对出处：#5492（2026-11-06，输入基线 `4c80cd131adb1b3a37323a42bad847c2d7836ce2`）；仅确认设计接收与验证方法，方法未运行，不刷新原实现/运行证据或 2026-10-15 的历史设计复核。
 - 实现状态：部分实现
 - 实现与验证依据：Agent chat 持久状态、显式替代关联、精确 replay 与 provider 回应不自动变成世界效果已有局部实现/回归定义。 [crates/oasis7/src/runtime/world/agent_intent.rs L382-L580](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/agent_intent.rs#L382-L580)。测试定义：[crates/oasis7/src/runtime/tests/agent_intent_v2/lifecycle.rs L110-L605](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/tests/agent_intent_v2/lifecycle.rs#L110-L605)。[相关历史交付/跟踪 #3612](https://github.com/nil-studio/oasis7/pull/3612)。
-- 核对日期与基线：2026-10-17（基线 `B-3c0a`，静态审读环境，未执行验收）。
 - 剩余范围：通用 pending 字段继续复用既有 SR2 authority，持久 owner、domain 关系、原 canonical 次序及消费者映射已有设计承接；跨读面原请求/替代关联与所有恢复竞态的实际执行未证明；原实现与验证边界保留：同一版本化协议的游戏/Agent/玩家 committed-only 消费、通用 finality pending 重审、有效 receipt 唯一胜者和独立 intent 并发的组合未核清，不能用 chat 局部代签。目标 API 新态不表示当前 wire 已扩展，实际同候选验收仍未完成。
 
 <a id="sc-infra-006"></a>
@@ -259,7 +257,7 @@ Stage S1 退出条件聚焦于：单写者排他（本地 `flock` 或云端单�
 - 系统设计依据：[runtime 同世界恢复](../../world-runtime/design.md#runtime-recovery-design)和 [P2P 恢复信任链](../../p2p/design.md#des-p2p-target-recovery)明确错误/缺失/冲突世界隔离、保留历史、不以替代 endpoint 或本地世界冒充恢复。
 - 实现状态：部分实现
 - 实现与验证依据：driver_startup_recovery 与V3 record/CAS恢复实现已存在；回归定义覆盖metadata丢失、缓存删除、CAS缺失、冲突同高record、stale pointer及错误world。 [源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/driver.rs)、[源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/driver_startup_recovery.rs)、[源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/tests/driver_authoritative_recovery.rs)；[核验任务](https://github.com/nil-studio/oasis7/issues/4695)。
-- 核对日期与基线：2026-10-15（基线 `B-ef28`，静态审读环境，未执行验收）。
+- 核对日期与基线：2026-10-15（`B-ef28`）。
 - 剩余范围：设计：全部恢复入口与消费者的 unavailable/isolation 表达、pending/receipt 连续性 DTO 仍未全闭合；Viewer 的恢复表述及完整同世界组合仍需各自运行证据。
 
 <a id="sc-infra-007"></a>
@@ -291,7 +289,7 @@ Stage S1 退出条件聚焦于：单写者排他（本地 `flock` 或云端单�
 - 系统设计依据：[world-runtime 相关承接](../../world-runtime/design.md#runtime-industrial-design)；工业因果、pre-sink校验、有界hold/背压及一次处置已有runtime条款与同Trace五/六列表；通用root/join/window/bundle字段及全消费者义务未闭合。
 - 实现状态：部分实现
 - 实现与验证依据：world_service_execution保留已认证配方提交的consensus/action/payload/主体来源；回归定义验证来源关联、重复输入与保存恢复。 [源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/world_service_execution.rs)、[源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/tests/world_service.rs)；[核验任务](https://github.com/nil-studio/oasis7/issues/4695)。
-- 核对日期与基线：2026-10-15（基线 `B-ef28`，静态审读环境，未执行验收）。
+- 核对日期与基线：2026-10-15（`B-ef28`）。
 - 剩余范围：设计仍按上述准确承接及其未覆盖边界；实现与验证方面，此为配方来源与重复请求子范围，非整条工业流水线；root/revision/parent、全边容量/hold、fan-in/out、终端、消费者数量和完整同候选full证据仍缺。
 
 <a id="sc-infra-009"></a>
@@ -307,7 +305,7 @@ Stage S1 退出条件聚焦于：单写者排他（本地 `flock` 或云端单�
 - 系统设计依据：[world-runtime 相关承接](../../world-runtime/design.md#runtime-industrial-outage-design)；八格outage的独立失败边界和验收分层已有runtime精确承接；工业通用字段、consumer DTO及同候选证据合同仍待闭合。
 - 实现状态：未核实
 - 实现与验证依据：已从提交driver、配方completion receipt、物流数量/路径/settled防重读到实际生产链，但未将其绑定成任一完整authority/read成对outage cell。[commit-driver](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/execution_bridge/driver.rs#L344-L438)；[recipe-receipt](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_runtime/src/state/industry_transition/recipe_lifecycle.rs#L369-L577)；[transit](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_runtime/src/state/industry_transition/material_transit.rs#L151-L350)；[consumer-disposition](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7/src/viewer/runtime_live/gameplay_snapshot.rs#L340-L358)。[八格及环境合同](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/doc/testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#L267-L285)仍要求真实baseline与三类消费者；[现有required聚合](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/scripts/game-world-state-sync-commit-module-required.sh#L81-L110)和[full/provider选择](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/scripts/ci-tests.sh#L758-L769)不能证明四边界逐格已执行。
-- 核对日期与基线：2026-10-18（基线 `B-d0b1`，静态审读环境，未执行验收）。
+- 核对日期与基线：2026-10-18（`B-d0b1`）。
 - 剩余范围：stage_finish仍待root/revision/child/window/W与canonical interruption绑定；transit仍待authority/read成对保留、fresh-snapshot重评和delivery credit证据；buffer_admission仍待真实物理buffer准入、独占hold及有界数量producer；terminal_settlement仍待terminal目的、settlement receipt及progression/W producer。八格各自须同baseline，authority格含root-absent/pre-finality与root-present/post-commit/pre-child两类样例；retry/reconnect/restore/replay单次效果、三读面同义、required active-provider API和full真实provider Agent/desktop+narrow headed证据均不能由普通CI代签。
 
   - **权威 finality/append/execution/industrial-service outage：** 在 committed finality 前注入时不得产生 root、hold、sink、WIP、物流 credit、产出、资格或 `W` 进度；在 root 已提交但下一 child effect 尚未形成时注入，保留既有 root、window/lease lineage、已消费/仍占用投入、WIP、在途/到达数量与 receipts，不产生第二次 child effect、delivery credit、隐式续租、优先级刷新或奖励。恢复必须从 fresh authoritative snapshot 重新校验，并最多沿同一 root 形成一次 continuation/hold/defer/reject/expire/compensation disposition；若 gameplay authority 为当前未完成 candidate 形成 canonical interruption disposition，只允许该 disposition 将 `W` reset 一次，历史里程碑与既有 receipts 不变，因果变化才建立 linked revision/child root。
@@ -329,7 +327,7 @@ Stage S1 退出条件聚焦于：单写者排他（本地 `flock` 或云端单�
 - 系统设计依据：[world-runtime 相关承接](../../world-runtime/design.md#runtime-world-scope-design)；runtime-world-scope-design和同Trace承接行覆盖target identity、跨world拒绝及receipt/replay边界；全部消费者scope表达仍须逐项核对。
 - 实现状态：部分实现
 - 实现与验证依据：driver按context/record world_id拒绝跨world恢复；other-world restore回归给出具体负例。 [源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/driver.rs)、[源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/tests/driver_authoritative_recovery.rs)；[核验任务](https://github.com/nil-studio/oasis7/issues/4695)。
-- 核对日期与基线：2026-10-15（基线 `B-ef28`，静态审读环境，未执行验收）。
+- 核对日期与基线：2026-10-15（`B-ef28`）。
 - 剩余范围：设计仍按上述准确承接及其未覆盖边界；实现与验证方面，仅执行桥恢复入口；全部Agent/Viewer/API提交前global/local区分、缺身份、receipt reuse、replay及可见表达未完整核清。
 
 ### 既有生产模块发布承诺的精确接收
@@ -348,7 +346,6 @@ Trace ID: O7-REQ-7a3866ed-cd66-48ea-9cc7-bb793575c957
 - 系统设计依据：[生产模块来源受治理清单约束接收](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.design.md#sr2-release-trust)。
 - 实现状态：部分实现
 - 实现与验证依据：builtin loader 优先读取 online manifest hashes，生产 fallback policy 关闭时缺条目拒绝；但进入 host materializer 后仍按 hash 尝试 fetch 与本地 compile。 [crates/oasis7/src/runtime/world/release_manifest.rs L148-L259](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/release_manifest.rs#L148-L259)；[crates/oasis7_wasm_materializer/src/lib.rs L78-L130](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_wasm_materializer/src/lib.rs#L78-L130)。测试定义：[crates/oasis7/src/runtime/tests/module_action_loop_release_controls_tests.rs L706-L1065](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/tests/module_action_loop_release_controls_tests.rs#L706-L1065)。[相关历史交付/跟踪 #4331](https://github.com/nil-studio/oasis7/pull/4331)。
-- 核对日期与基线：2026-10-17（基线 `B-3c0a`，静态审读环境，未执行验收）。
 - 剩余范围：生产来源约束不能只由外层 action gate 证明；materializer 的 policy/identity/receipt 输入与生产 fallback 限制尚须闭合，同候选 [AC-1](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-1) 未取得运行证据。
 
 <a id="req-infra-release-identity"></a>
@@ -363,7 +360,6 @@ Trace ID: O7-REQ-d01cf80e-1172-4963-8bc0-877dc9de8e00
 - 系统设计依据：[生产模块身份与签名合法性接收](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.design.md#sr2-release-trust)。
 - 实现状态：部分实现
 - 实现与验证依据：manifest identity 解析在禁止 fallback 时缺身份拒绝；release shadow 对缺失与未签 identity 的回归定义已存在。 [crates/oasis7/src/runtime/world/release_manifest.rs L148-L259](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/release_manifest.rs#L148-L259)；[crates/oasis7_wasm_materializer/src/lib.rs L78-L130](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_wasm_materializer/src/lib.rs#L78-L130)。测试定义：[crates/oasis7/src/runtime/tests/module_action_loop_release_controls_tests.rs L4-L95](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/tests/module_action_loop_release_controls_tests.rs#L4-L95)。[相关历史交付/跟踪 #4331](https://github.com/nil-studio/oasis7/pull/4331)。
-- 核对日期与基线：2026-10-17（基线 `B-3c0a`，静态审读环境，未执行验收）。
 - 剩余范围：加载链从 manifest 到 artifact signature、signer trust root 的全部生产入口仍须完整核对；materializer 不直接接收 identity/policy，误接纳率0不能由负例定义代签。
 
 <a id="req-infra-release-certificate"></a>
@@ -378,7 +374,6 @@ Trace ID: O7-REQ-1440a1a4-3240-4644-8ada-bf9a34771465
 - 系统设计依据：[发布批准必须来自合法外部证书接收](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.design.md#sr2-release-trust)。
 - 实现状态：部分实现
 - 实现与验证依据：governance certificate 校验 proposal/manifest/height/epoch/set hash/stake root/阈值、成员与 Ed25519 签名；生产 install/upgrade/rollback/apply 的缺 finality 拒绝与合法证书路径有回归定义。 [crates/oasis7/src/runtime/world/governance_internal.rs L420-L590](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/governance_internal.rs#L420-L590)；[crates/oasis7/src/runtime/world/module_actions/release_support.rs L251-L435](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/module_actions/release_support.rs#L251-L435)。测试定义：[crates/oasis7/src/runtime/tests/module_action_loop_release_controls_tests.rs L706-L1065](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/tests/module_action_loop_release_controls_tests.rs#L706-L1065)。[相关历史交付/跟踪 #4331](https://github.com/nil-studio/oasis7/pull/4331)。
-- 核对日期与基线：2026-10-17（基线 `B-3c0a`，静态审读环境，未执行验收）。
 - 剩余范围：完整外部 certificate 供给、所有生产应用路径不可本地派生自签、同候选外部信任材料与 [AC-4](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-4)/[AC-8](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-8)/[AC-9](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-9) 实际运行仍待核清；当前 prototype 不等于正式 BFT。
 
 <a id="req-infra-release-attestation-authorization"></a>
@@ -393,7 +388,6 @@ ModuleReleaseApply 必须按当前 epoch 快照 signer 集聚合 attestation，�
 - 系统设计依据：[发布证明聚合满足当前授权门槛接收](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.design.md#sr2-release-node-evidence-receiver)。
 - 实现状态：部分实现
 - 实现与验证依据：apply 按 current governance epoch snapshot 筛选 signer、集合去重、累计 stake，同时检查 min_unique_signers 与 threshold_bps；不足会 ActionRejected，随后才进入安装路径。 [crates/oasis7/src/runtime/world/module_actions/release_support.rs L251-L435](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/module_actions/release_support.rs#L251-L435)。测试定义：[crates/oasis7/src/runtime/tests/module_action_loop_release_controls_tests.rs L706-L1065](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/tests/module_action_loop_release_controls_tests.rs#L706-L1065)。[相关历史交付/跟踪 #4331](https://github.com/nil-studio/oasis7/pull/4331)。
-- 核对日期与基线：2026-10-17（基线 `B-3c0a`，静态审读环境，未执行验收）。
 - 剩余范围：需要同候选对当前/过期/非成员 signer、阈值不足不激活，以及 attestation 与外部 finality 两个独立必要条件的组合运行；现有权重测试定义不代替整组 [AC-14](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-14)。
 
 <a id="req-infra-release-release-triage"></a>
@@ -408,7 +402,6 @@ Trace ID: O7-REQ-a5a2d539-b2c8-42dd-83e0-a6108b5ab288
 - 系统设计依据：[发布阻断故障可分诊接收](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.design.md#sr2-release-node-evidence-receiver)。
 - 实现状态：部分实现
 - 实现与验证依据：S11 有证明冲突、阈值不足、manifest 不可达/回滚/漂移的信号、阻断与处置；对应 runtime fault_signature/threshold 拒绝和 acceptance 脚本存在。 [testing-manual.md L1199-L1277](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/testing-manual.md#L1199-L1277)；[crates/oasis7/src/runtime/world/release_manifest.rs L148-L259](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/release_manifest.rs#L148-L259)；[crates/oasis7/src/runtime/world/module_actions/release_support.rs L251-L435](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/module_actions/release_support.rs#L251-L435)；[scripts/module-release-node-acceptance.sh](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/scripts/module-release-node-acceptance.sh)。测试定义：[crates/oasis7/src/runtime/tests/module_action_loop_release_controls_tests.rs L706-L1065](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/tests/module_action_loop_release_controls_tests.rs#L706-L1065)。[相关历史交付/跟踪 #4102](https://github.com/nil-studio/oasis7/issues/4102)。
-- 核对日期与基线：2026-10-17（基线 `B-3c0a`，静态审读环境，未执行验收）。
 - 剩余范围：尚需同候选实际三类故障注入/原始日志及可执行分诊结果；S11 阈值示例仍用 threshold/aggregated_signers 旧形态，当前代码另含 min_unique_signers/threshold_bps，须确认检索和值守判定不依赖整句模板。
 
 <a id="req-infra-release-ci"></a>
@@ -423,7 +416,7 @@ Trace ID: O7-REQ-c9c94faf-43bb-474c-8cf9-7ed1441e5494
 - 系统设计依据：[生产发布不依赖 CI接收](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.design.md#sr2-release-node-evidence-receiver)。
 - 实现状态：未核实
 - 实现与验证依据：CI外flow可组装proof并调用旧chain attestation端点；handler仅校验、排队并返回ACK：[flow](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/scripts/module-release-node-attestation-flow.sh#L486-L529)；[submit](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/scripts/submit-module-release-attestation.sh#L76-L96)；[handler](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/module_release_attestation_submit_api.rs#L96-L171)。正式服务路由没有该旧端点，其typed submit和GameplayJson转换也不直接暴露ModuleReleaseApply：[formal-routes](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/formal_live_service.rs#L421-L444)；[payload边界](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/formal_live_service.rs#L988-L1019)；[gameplay转换](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7/src/viewer/gameplay_actions.rs#L71-L198)。Runtime内部确有当前epoch attestation门槛、identity一致性到install/finality路径：[apply-consumer](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_runtime/src/world/module_actions/release_support.rs#L251-L435)，但尚未证明该链由CI外正式生产入口贯通。主CI [full选择](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/.github/workflows/rust.yml#L1363-L1366)、[回归调用](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/.github/workflows/rust.yml#L1496-L1500)与发布包workflow不能等同治理模块激活。
-- 核对日期与基线：2026-10-18（基线 `B-d0b1`，静态审读环境，未执行验收）。
+- 核对日期与基线：2026-10-18（`B-d0b1`）。
 - 剩余范围：需核正式生产发布入口如何接收CI外提案/proof、真实signer阈值和外部finality、归档审计读回、committed release及manifest activation消费，并提供CI不可用的同候选端到端证据；生产凭据/写入权与CI隔离也须实际配置事实。旧队列ACK、脚本打印HTTP错误、contents:read、synthetic跨host证据和GitHub软件包发布均不等于生产模块发布成功，内部apply机制不直接证明CI-off独立结果。
 
 <a id="req-infra-release-participation"></a>
@@ -438,7 +431,6 @@ Trace ID: O7-REQ-c1427344-798f-47f1-9dab-790fd3693cf7
 - 系统设计依据：[合规节点可触发并提交发布证据接收](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.design.md#sr2-release-node-evidence-receiver)。
 - 实现状态：部分实现
 - 实现与验证依据：node-side attestation HTTP handler 做字段归一、RuntimeAction 编码并提交共识队列；本地 flow 支持证据打包与提交。 [crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/module_release_attestation_submit_api.rs L96-L171](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/module_release_attestation_submit_api.rs#L96-L171)；[scripts/module-release-node-attestation-flow.sh](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/scripts/module-release-node-attestation-flow.sh)。测试定义：[crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/module_release_attestation_submit_api_tests.rs L65-L270](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/module_release_attestation_submit_api_tests.rs#L65-L270)。[相关历史交付/跟踪 #4820](https://github.com/nil-studio/oasis7/pull/4820)。
-- 核对日期与基线：2026-10-17（基线 `B-3c0a`，静态审读环境，未执行验收）。
 - 剩余范围：合规节点从提案到复构建/阈值签名/归档的完整自动流水、可信身份和计阈资格，以及无 CI/无手改状态的端到端仍未核清；ACK 仅接收。
 
 <a id="req-infra-release-reproducibility"></a>
@@ -453,7 +445,6 @@ Trace ID: O7-REQ-f25099a9-5f30-466e-939a-48ac57cbead2
 - 系统设计依据：[发布构建按平台可复现接收](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.design.md#sr2-release-node-evidence-receiver)。
 - 实现状态：部分实现
 - 实现与验证依据：summary verifier 校验同 module 的 build hash 与 manifest hash、identity/receipt 集合和 canonical platform/build recipe；flow 可要求 cross-host-closed。 [scripts/ci-verify-m1-wasm-summaries.py L94-L159](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/scripts/ci-verify-m1-wasm-summaries.py#L94-L159)；[scripts/module-release-node-attestation-flow.sh](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/scripts/module-release-node-attestation-flow.sh)。测试定义：仅设计/脚本入口，尚未核到足以覆盖本条的独立测试定义。[相关历史交付/跟踪 #4102](https://github.com/nil-studio/oasis7/issues/4102)。
-- 核对日期与基线：2026-10-17（基线 `B-3c0a`，静态审读环境，未执行验收）。
 - 剩余范围：节点实际同平台重复构建、跨平台 keyed token 适用性、不可复现结果阻断生产上线与最终签名合法性组合未核清；比较现成 summary 不是完成复构建。
 
 <a id="req-infra-release-evidence"></a>
@@ -468,7 +459,6 @@ Trace ID: O7-REQ-80d9506a-b1e5-4ac2-8d68-eb73ecfccd51
 - 系统设计依据：[发布证据完整可追溯与可回放接收](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.design.md#sr2-release-node-evidence-receiver)。
 - 实现状态：部分实现
 - 实现与验证依据：proof 打包脚本按附件 SHA-256 建 canonical payload/proof_cid 与 submit request；runtime 拒绝冲突 attestation 并保留首条，apply 比较证明身份元组。 [scripts/package-module-release-attestation-proof.sh L168-L260](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/scripts/package-module-release-attestation-proof.sh#L168-L260)；[crates/oasis7/src/runtime/world/module_actions/release_request_support.rs L440-L499](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/module_actions/release_request_support.rs#L440-L499)；[crates/oasis7/src/runtime/world/module_actions/release_support.rs L251-L435](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/module_actions/release_support.rs#L251-L435)。测试定义：[crates/oasis7/src/runtime/tests/module_action_loop_release_controls_tests.rs L706-L1065](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/tests/module_action_loop_release_controls_tests.rs#L706-L1065)。[相关历史交付/跟踪 #4331](https://github.com/nil-studio/oasis7/pull/4331)。
-- 核对日期与基线：2026-10-17（基线 `B-3c0a`，静态审读环境，未执行验收）。
 - 剩余范围：完整提案/证明/清单/签名/证书/高度的100%链路、归档原件读回和回放、迁移映射与同候选实际运行尚未核清；ACK 和哈希字段不代签外部归档可用性。
 
 <a id="req-infra-release-convergence"></a>
@@ -483,7 +473,7 @@ Trace ID: O7-REQ-02b10123-7422-4509-9d04-ea43444890c6
 - 系统设计依据：[信任根版本在既有窗口收敛接收](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.design.md#sr2-release-validation)。
 - 实现状态：未核实
 - 实现与验证依据：实际Runtime按epoch快照/registry选signer并验set/stake，当前快照结构与本地轮换明确可读：[snapshot](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_runtime/src/governance.rs#L154-L202)；[epoch选择](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_runtime/src/world/governance.rs#L690-L718)；[certificate校验](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_runtime/src/world/governance_internal.rs#L420-L580)。固定基准[convergence命令](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/scripts/oasis7-runtime-finality-baseline.sh#L252-L260)调用的[轮换测试](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_runtime/src/tests/governance.rs#L689-L760)只在一个World预置epoch0/1双signer集合、前进2ticks并拒旧接新，不是所有节点版本/生效高度的传播收敛。拆crate后脚本仍选-p oasis7，而[兼容层](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7/src/runtime/mod.rs#L1-L3)仅re-export；[真实单测归属](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_runtime/src/native.rs#L68-L69)位于oasis7_runtime。这是静态目标错绑/零匹配风险，未运行确认。
-- 核对日期与基线：2026-10-18（基线 `B-d0b1`，静态审读环境，未执行验收）。
+- 核对日期与基线：2026-10-18（`B-d0b1`）。
 - 剩余范围：需将trust_root_version/effective_height真实producer、传播/采纳/拒旧consumer与全部目标节点清单、治理epoch起止窗口及逐节点原始记录绑定，才能判<=2epoch。先核固定脚本的正确Cargo package/test target及非零实际测试计数，再补完整生产拓扑收敛benchmark；单World轮换及旧2-of-3 signer恢复均不可代签。
 
 <a id="req-infra-release-module-latency"></a>
@@ -498,7 +488,7 @@ Trace ID: O7-REQ-c2a3ca44-d9b3-4ae0-8245-d8f496f38673
 - 系统设计依据：[缓存命中时模块验证耗时接收](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.design.md#sr2-release-validation)。
 - 实现状态：未核实
 - 实现与验证依据：可测生产对象仍为shadow→manifest/identity/trusted-key签名校验：[shadow](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_runtime/src/world/governance.rs#L489-L511)；[manifest](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_runtime/src/world/base_layer.rs#L175-L261)；[identity-signature](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_runtime/src/world/base_layer.rs#L280-L378)。热缓存[load_module](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_runtime/src/world/module_runtime.rs#L479-L495)返回artifact bytes，不单独执行三项组合验证。已有[SLA参数](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7/tests/module_release_sla_triad.rs#L15-L16)和[计时边界](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7/tests/module_release_sla_triad.rs#L186-L264)测20次submit/shadow/role-approve/apply并判60000ms，与本条单模块热缓存p95<=200ms不同，不能据功能校验或该SLA判部分性能实现。
-- 核对日期与基线：2026-10-18（基线 `B-d0b1`，静态审读环境，未执行验收）。
+- 核对日期与基线：2026-10-18（`B-d0b1`）。
 - 剩余范围：需专业owner将manifest+identity+signature单模块计时边界绑定真实生产调用及本地缓存配置，固定环境、预热、样本/原始数据/p95算法与200ms断言，并提供同候选实际记录。load bytes热命中、普通签名负例、submit-to-apply 60秒和CI总耗时均不证明此指标。
 
 <a id="req-infra-release-certificate-latency"></a>
@@ -513,7 +503,7 @@ Trace ID: O7-REQ-8d0fe4a1-7c99-42d2-8b5d-7c4990591993
 - 系统设计依据：[既有快照规模下证书验证耗时接收](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.design.md#sr2-release-validation)。
 - 实现状态：未核实
 - 实现与验证依据：生产调用可定位为apply/prepare→validate_governance_finality_certificate，逐项核对proposal/manifest/height/epoch/set/stake和Ed25519阈值：[apply](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_runtime/src/world/governance.rs#L650-L662)；[prepare](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_runtime/src/world/governance_publication.rs#L116-L132)；[单证书校验](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_runtime/src/world/governance_internal.rs#L420-L580)。固定脚本[测量单位](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/scripts/oasis7-runtime-finality-baseline.sh#L183-L205)计整个cargo命令，[case选择](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/scripts/oasis7-runtime-finality-baseline.sh#L232-L260)为stake-root mismatch/epoch signer负例与本地轮换，[summary](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/scripts/oasis7-runtime-finality-baseline.sh#L290-L367)汇总命令p95而无100signer热缓存单证书50ms判定；且-p oasis7未随[测试归属](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_runtime/src/native.rs#L68-L69)迁移，存在未拦截零匹配风险，未运行确认。
-- 核对日期与基线：2026-10-18（基线 `B-d0b1`，静态审读环境，未执行验收）。
+- 核对日期与基线：2026-10-18（`B-d0b1`）。
 - 剩余范围：先校正固定入口的Cargo package/test target和非零测试计数，再将100 signer快照/热缓存配置、单证书校验工作单元与50ms阈值绑定；补相同候选/环境的原始样本、预热及p95记录。脚本summary存在、命令退出0、历史2-of-3 drill、普通full绿色或任意timing字段均不能替代本条性能验收。 实施待安排： [Refs #4874](https://github.com/nil-studio/oasis7/issues/4874)；本状态审查不关闭该任务。
 
 <a id="req-infra-release-diagnostics"></a>
@@ -528,7 +518,6 @@ node-side attestation submit 返回结构化成功或失败响应；无效请求
 - 系统设计依据：[节点证明提交结果可分诊接收](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.design.md#sr2-release-validation)。
 - 实现状态：部分实现
 - 实现与验证依据：handler 已逐支实现 invalid_request(400)、payload encode/internal_error(502)、consensus submit_failed(502)及结构化成功 action_id/submitted_at(200)，覆盖原文列举的三类响应分支，但尚不能证明全部失败均结构化返回。 [crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/module_release_attestation_submit_api.rs L96-L171](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/module_release_attestation_submit_api.rs#L96-L171)。测试定义：[crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/module_release_attestation_submit_api_tests.rs L65-L270](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/module_release_attestation_submit_api_tests.rs#L65-L270)。[相关历史交付/跟踪 #4820](https://github.com/nil-studio/oasis7/pull/4820)。
-- 核对日期与基线：2026-10-17（基线 `B-3c0a`，静态审读环境，未执行验收）。
 - 剩余范围：runtime.lock()失败由map_err后直接?返回String，未走本handler的结构化错误写出；该失败及上层响应链仍须核清，不据此宣称线上故障。现有测试只直接定义归一化、payload编码、bad payload与NoopExecutionHook成功接收；编码失败及队列提交失败的实际故障注入/响应断言和全部原AC运行记录仍缺；不把200解释为finalized/applied。
 
 版本选择、激活证明及原 manifest 历史 replay 继续引用 [REQ-DWE-004](deterministic-world-execution.prd.md#req-dwe-004) 原身份；本节未重发或扩展它。固定 benchmark 入口、100 signer 测量配置、summary 归档及具体 proof/schema 方法仍为专业验证机制，不另造产品功能或已通过结果。
