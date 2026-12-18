@@ -38,6 +38,53 @@ pub(super) fn validate_config(config: &IdentityClientConfig) -> Result<(), Strin
     }
     Ok(())
 }
+const MAX_RETRY_AFTER_SECS: u64 = 300;
+pub(crate) const DEFAULT_COOLDOWN_SECS: u64 = 1;
+
+#[derive(Debug, Clone)]
+pub(crate) enum IdentityHttpError {
+    HttpStatus {
+        status: u16,
+        error_code: String,
+        retry_after: Option<Duration>,
+        message: String,
+    },
+    Transport(String),
+    Other(String),
+}
+
+impl IdentityHttpError {
+    pub(crate) fn into_message(self) -> String {
+        match self {
+            Self::HttpStatus { message, .. } | Self::Transport(message) | Self::Other(message) => {
+                message
+            }
+        }
+    }
+}
+
+pub(crate) fn parse_retry_after(headers: &reqwest::header::HeaderMap) -> Option<Duration> {
+    let raw = headers.get(reqwest::header::RETRY_AFTER)?.to_str().ok()?;
+    let secs = raw.trim().parse::<u64>().ok()?;
+    Some(Duration::from_secs(secs.clamp(1, MAX_RETRY_AFTER_SECS)))
+}
+
+pub(crate) fn discovery_status_error(
+    prefix: &str,
+    response: &reqwest::blocking::Response,
+) -> String {
+    if response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        if let Some(retry_after) = parse_retry_after(response.headers()) {
+            return format!(
+                "{prefix} rate limited (HTTP 429); wait {}s and retry",
+                retry_after.as_secs()
+            );
+        }
+        return format!("{prefix} rate limited (HTTP 429); wait briefly and retry");
+    }
+    format!("{prefix} unavailable")
+}
+
 impl IdentityClient {
     pub(super) fn call(
         &self,
@@ -45,6 +92,16 @@ impl IdentityClient {
         path: &str,
         original: Option<&OriginalRequest>,
     ) -> Result<(Value, Option<String>), String> {
+        self.call_detailed(method, path, original)
+            .map_err(IdentityHttpError::into_message)
+    }
+
+    pub(super) fn call_detailed(
+        &self,
+        method: &str,
+        path: &str,
+        original: Option<&OriginalRequest>,
+    ) -> Result<(Value, Option<String>), IdentityHttpError> {
         // Never follow response-provided endpoints or attach credentials elsewhere.
         if ![
             "/capabilities",
@@ -63,20 +120,28 @@ impl IdentityClient {
         ]
         .contains(&path)
         {
-            return Err("identity route not allowed".into());
+            return Err(IdentityHttpError::Other(
+                "identity route not allowed".into(),
+            ));
         }
         let url = format!("{}{IDENTITY_PREFIX}{path}", self.config.endpoint);
         let mut request = match method {
             "GET" => self.http.get(url),
             "POST" => self.http.post(url),
-            _ => return Err("identity method not allowed".into()),
+            _ => {
+                return Err(IdentityHttpError::Other(
+                    "identity method not allowed".into(),
+                ));
+            }
         };
         if let Some(original) = original {
             if original.path != path
                 || original.cookie.contains(['\r', '\n'])
                 || original.csrf.contains(['\r', '\n'])
             {
-                return Err("identity original malformed".into());
+                return Err(IdentityHttpError::Other(
+                    "identity original malformed".into(),
+                ));
             }
             request = request.header("Cookie", &original.cookie);
             if method == "POST" {
@@ -87,18 +152,27 @@ impl IdentityClient {
                     .body(original.body.clone());
             }
         }
-        let request = crate::request_deadline::bound(request, Duration::from_secs(10))?;
+        let request = crate::request_deadline::bound(request, Duration::from_secs(10))
+            .map_err(|err| IdentityHttpError::Transport(err.into()))?;
         let _timing_http = crate::fresh_submit_timing::http(method, path);
-        let response = request
-            .send()
-            .map_err(|_| "identity response unknown; retain original operation")?;
+        let response = request.send().map_err(|_| {
+            IdentityHttpError::Transport(
+                "identity response unknown; retain original operation".into(),
+            )
+        })?;
         let status = response.status();
+        let retry_after = parse_retry_after(response.headers());
         let mut cookie = None;
         for h in response.headers().get_all(reqwest::header::SET_COOKIE) {
-            let text = h.to_str().map_err(|_| "identity cookie malformed")?;
-            let first = text.split(';').next().ok_or("identity cookie malformed")?;
+            let text = h
+                .to_str()
+                .map_err(|_| IdentityHttpError::Other("identity cookie malformed".into()))?;
+            let first = text
+                .split(';')
+                .next()
+                .ok_or_else(|| IdentityHttpError::Other("identity cookie malformed".into()))?;
             let Some((name, value)) = first.split_once('=') else {
-                return Err("identity cookie malformed".into());
+                return Err(IdentityHttpError::Other("identity cookie malformed".into()));
             };
             if !["__Host-oasis7_pre", "__Host-oasis7_sid"].contains(&name) {
                 continue;
@@ -114,7 +188,7 @@ impl IdentityClient {
                     .any(|p| p.trim().eq_ignore_ascii_case("httponly"))
                 || cookie.is_some()
             {
-                return Err("identity cookie malformed".into());
+                return Err(IdentityHttpError::Other("identity cookie malformed".into()));
             }
             cookie = Some(first.into());
         }
@@ -127,12 +201,36 @@ impl IdentityClient {
         response
             .take(maximum as u64 + 1)
             .read_to_end(&mut bytes)
-            .map_err(|_| "identity response unknown; retain original operation")?;
+            .map_err(|_| {
+                IdentityHttpError::Transport(
+                    "identity response unknown; retain original operation".into(),
+                )
+            })?;
         if bytes.len() > maximum {
-            return Err("identity response exceeds bound; retain original operation".into());
+            return Err(IdentityHttpError::Other(
+                "identity response exceeds bound; retain original operation".into(),
+            ));
         }
-        let result: Value = oasis7_agent_api::game::parse_bounded_json(&bytes, maximum)
-            .map_err(|_| "identity response malformed; retain original operation")?;
+        let result: Value = match oasis7_agent_api::game::parse_bounded_json(&bytes, maximum) {
+            Ok(value) => value,
+            Err(_) => {
+                let message = "identity response malformed; retain original operation".to_string();
+                if status.as_u16() != 200 {
+                    let error_code = if status.as_u16() == 429 {
+                        "rate_limited"
+                    } else {
+                        "identity_outcome_unknown"
+                    };
+                    return Err(IdentityHttpError::HttpStatus {
+                        status: status.as_u16(),
+                        error_code: error_code.into(),
+                        retry_after,
+                        message,
+                    });
+                }
+                return Err(IdentityHttpError::Other(message));
+            }
+        };
         if status.as_u16() != 200 || result["api_version"] != 2 || result["ok"] != true {
             let code = match result["error_code"].as_str() {
                 Some("registration_closed") => "registration_closed",
@@ -142,7 +240,12 @@ impl IdentityClient {
                 Some("idempotency_conflict" | "credential_conflict") => "identity_conflict",
                 _ => "identity_outcome_unknown",
             };
-            return Err(format!("{code}; retain original operation"));
+            return Err(IdentityHttpError::HttpStatus {
+                status: status.as_u16(),
+                error_code: code.into(),
+                retry_after,
+                message: format!("{code}; retain original operation"),
+            });
         }
         Ok((result, cookie))
     }
