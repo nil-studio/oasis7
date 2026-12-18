@@ -59,11 +59,15 @@ pub mod state;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod builtin_factory_catalog {
-    pub use oasis7_agent_api::world_quote::builtin_factory_spec;
+    pub use oasis7_agent_api::world_quote::{
+        builtin_factory_spec, builtin_or_progression_factory_spec, progression_factory_spec,
+    };
 }
 #[cfg(not(target_arch = "wasm32"))]
 pub mod builtin_recipe_catalog {
-    pub use oasis7_agent_api::world_quote::builtin_recipe_plan;
+    pub use oasis7_agent_api::world_quote::{
+        builtin_or_progression_recipe_plan, builtin_recipe_plan, progression_mining_recipe_plan,
+    };
 }
 #[cfg(not(target_arch = "wasm32"))]
 pub mod cognition_feedback_contract;

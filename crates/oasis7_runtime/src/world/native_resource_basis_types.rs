@@ -85,7 +85,7 @@ impl ResourceBasisSelectionV1 {
                 id(site)
                     && id(factory)
                     && id(factory_kind)
-                    && crate::builtin_factory_spec(factory_kind, factory).is_some()
+                    && crate::builtin_or_progression_factory_spec(factory_kind, factory).is_some()
             }
             Self::Schedule {
                 factory,
@@ -95,7 +95,7 @@ impl ResourceBasisSelectionV1 {
                 id(factory)
                     && id(recipe)
                     && *batches > 0
-                    && crate::builtin_recipe_plan(recipe, *batches).is_some()
+                    && crate::builtin_or_progression_recipe_plan(recipe, *batches).is_some()
             }
         }
     }
