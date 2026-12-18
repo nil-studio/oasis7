@@ -162,7 +162,7 @@ StorageGenerationV1:
 
 recipe 依赖必须无环、限制深度/分片数/累计输出量，所有依赖都进入闭包。物理索引仅是 locator，不能据其自报 logical_hash 判定可信。没有对应 schema/codec 能力时应明确拒绝，不把解码失败当作“这是旧 raw 文件”继续猜测。
 
-### 6.1.1 新世界的首个物理表示版本
+#### 6.1.1 新世界的首个物理表示版本
 
 无运行世界的全新创建直接启用物理表示 v1，不等待现场迁移。原逻辑对象名及 canonical bytes 保持；新表示用 `.representation-v1/<logical_hash>` 的显式选择器定位，不额外创建重复的根目录 digest 链接，绝不只凭 payload magic 猜 codec。若兼容对象同时具有选择器及根目录链接，两者必须指向同一 inode，否则拒绝歧义表示。旧 raw/pack 没有选择器时仍由旧读者路径验证。
 
@@ -238,7 +238,7 @@ Trace refs: O7-REQ-e835ca47-69bb-4bef-8791-83d2ae78f709；承接 [REQ-LWS-007](.
 
 恢复入口区分三种材料：已有持久候选时继续精确原候选，不重跑 execution；只有原 Frozen 时，必须先具备原输入、已物化非确定性结果、执行版本及原 authority 许可，才能沿现有恢复合同继续同一预留；外部响应丢失时，按原 effect/幂等身份查询交付事实。无法取回原结果或外部系统不支持可判定的原请求核对时保持 blocked/unknown，不通过再次调用补造历史，也不宣称外部物理恰好一次。
 
-### 6.5.1 新世界的完整快照增量编码
+#### 6.5.1 新世界的完整快照增量编码
 
 完整增量的第一个版本按 Snapshot 顶层字段保存原始 CBOR value 切片，携带完整且有序的字段清单、精确 base/target 原字节 hash；不从业务事件、最大 ID 或默认值推断任何字段。allocator、era、预分配、pending/inflight、模块 wake/clear、模块状态和原外部结果都作为原字段的一部分进入完整覆盖。字段集合变化、缺失、重复、顺序错误及 hash 不符均拒绝应用。
 
@@ -246,7 +246,7 @@ Snapshot artifact 使用明确版本的 `oasis7.runtime.snapshot-delta.v1\0` env
 
 链深度上限 32，字段数上限 255，字段名上限 256 bytes；单对象上限 64 MiB，恢复链累计编码预算 256 MiB。达到深度、字段覆盖变化或增量不比完整 snapshot 更小时写新的完整 checkpoint。ClosedRecord 的对象数、payload 和执行层原有更小预算同时约束实际写入，不能凭本节较大上限扩大消费者预算。每个 envelope 都包含其所需的有界 snapshot 闭包；恢复、历史、full sync、Frozen 验证及独立耐久读回共用精确字节 resolver。
 
-### 6.5.2 原生执行环境的原字节闭包
+#### 6.5.2 原生执行环境的原字节闭包
 
 新增 `NativeExecutionEnvironment` artifact role 指向 ClosedRecord 内的小型、规范编码 descriptor；其外部 chunk 引用使用独立 typed walker，不能伪装成已包含在 ClosedRecord 内的普通 references。每个组件绑定原文件总长、完整内容 hash 和有序 chunk；descriptor 保存真实 target/OS/arch，组件包括原 loaded executable、实际已加载的文件依赖及原 features/toolchain/Cargo.lock 构建材料。每块上限 1 MiB，descriptor 上限 1 MiB，单个执行环境上限 4 GiB，不扩大原 ClosedRecord、对象、RPC 上限。
 
