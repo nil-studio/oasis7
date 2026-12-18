@@ -221,33 +221,28 @@ class WorkflowCorePart13(unittest.TestCase):
         git('config', 'user.name', 'CI fixture')
         git('config', 'user.email', 'fixture@example.invalid')
         (repo / 'scripts').mkdir()
-        for name in ('plan-rust-required-scope.py', 'ci-required-scope.json', 'ci-required-result.py',
-                     'ci-formal-plan.py', 'ci-formal-process-suites.json', 'ci-python-control-contracts.py'):
+        for name in ('ci-required-scope.json', 'ci-formal-process-suites.json'):
             if (ROOT / 'scripts' / name).is_file():
                 (repo / 'scripts' / name).write_bytes((ROOT / 'scripts' / name).read_bytes())
-        if (ROOT / 'scripts/governance/ci_gate/gate_policy.py').is_file():
-            (repo / 'scripts/governance/ci_gate').mkdir(parents=True, exist_ok=True)
-            (repo / 'scripts/governance/ci_gate/gate_policy.py').write_bytes(
-                (ROOT / 'scripts/governance/ci_gate/gate_policy.py').read_bytes())
-        if (ROOT / 'scripts/run-ci-authority-python.py').is_file():
-            (repo / 'scripts/run-ci-authority-python.py').write_bytes(
-                (ROOT / 'scripts/run-ci-authority-python.py').read_bytes())
-        if not omit_engine and (ROOT / 'scripts/ci_engine').is_dir():
-            for ef in sorted((ROOT / 'scripts/ci_engine').rglob('*.py')):
-                dst = repo / ef.relative_to(ROOT)
+        if not omit_engine:
+            import shutil
+            for rel in ('ci/policy.toml', 'third_party/oasis7-ci', 'scripts/governance', 'rust-toolchain.toml'):
+                src, dst = ROOT / rel, repo / rel
                 dst.parent.mkdir(parents=True, exist_ok=True)
-                dst.write_bytes(ef.read_bytes())
+                shutil.copytree(src, dst, dirs_exist_ok=True) if src.is_dir() else dst.write_bytes(src.read_bytes())
+            (repo / 'Cargo.toml').write_text('[workspace]\nmembers = []\nresolver = "2"\n', encoding='utf-8')
+            (repo / 'Cargo.lock').write_text('version = 3\n', encoding='utf-8')
         if policy_config is not None:
             (repo / 'scripts/ci-required-scope.json').write_text(json.dumps(policy_config))
-        (repo / 'scripts/ci-full-result.py').write_text('# producer is not executed by selection\n')
+        (repo / 'scripts/ci-full-result.py').write_text('# producer is not executed by selection\n'); (repo / 'scripts/ci-tests.sh').write_text('echo trusted\n')
         git('add', '.')
         git('commit', '-qm', 'trusted policy')
         policy = git('rev-parse', 'HEAD')
         git('remote', 'add', 'origin', str(repo))
         git('checkout', '-qb', 'candidate')
         (repo / 'README.md').write_text('candidate behavior\n')
-        (repo / 'scripts/plan-rust-required-scope.py').write_text("raise SystemExit('untrusted candidate planner executed')\n")
-        (repo / 'scripts/ci-python-control-contracts.py').write_text("raise SystemExit('untrusted candidate control authority executed')\n")
+        if (ROOT / 'scripts/plan-rust-required-scope.py').is_file(): (repo / 'scripts/plan-rust-required-scope.py').write_text("raise SystemExit('untrusted candidate planner executed')\n"); (repo / 'scripts/ci-python-control-contracts.py').write_text("raise SystemExit('untrusted candidate control authority executed')\n")
+        else: (repo / 'scripts/ci-tests.sh').write_text('echo untrusted candidate driver executed; exit 1\n')
         if candidate_config is not None:
             (repo / 'scripts/ci-required-scope.json').write_text(json.dumps(candidate_config))
         git('add', '.')
@@ -262,7 +257,7 @@ class WorkflowCorePart13(unittest.TestCase):
         (Path(directory) / 'selection-outputs.txt').write_text('stale_output=must-not-survive\n')
         environment = dict(os.environ, EVENT_NAME=event, SOURCE_REF=requested,
             SOURCE_SHA=source if candidate else policy, BASE_SHA=policy, WORKFLOW_SHA=source if candidate else policy,
-            GITHUB_SHA=source if candidate else policy,
+            GITHUB_SHA=source if candidate else policy, GITHUB_WORKSPACE=str(repo),
             GITHUB_REF=ref or ('refs/heads/candidate' if candidate and event != 'pull_request' else
                               'refs/pull/1/merge' if event == 'pull_request' else 'refs/heads/main'),
             RUNNER_TEMP=str(directory), GITHUB_OUTPUT=str(output),
@@ -283,7 +278,7 @@ class WorkflowCorePart13(unittest.TestCase):
             result, values, plan, _, _ = self.run_selection(
                 directory, event='workflow_dispatch', candidate=True, omit_engine=True)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn('missing sibling ci_engine', result.stderr)
+            self.assertTrue('missing sibling ci_engine' in result.stderr or 'missing both native ci/policy.toml planner and legacy' in result.stderr, result.stderr)
             self.assertFalse(values)
             self.assertIsNone(plan)
             self.assertFalse((Path(directory) / 'selection.json').exists())

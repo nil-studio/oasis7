@@ -11,9 +11,9 @@ import sys, tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gate_policy import dump_gate_policy_json
 
-spec = importlib.util.spec_from_file_location("legacy_gate", REPO_ROOT / "scripts/ci-required-result.py")
-legacy_gate = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(legacy_gate)
+sys.path.insert(0, str(REPO_ROOT / "scripts/governance"))
+from ci_gate.full_result_policy import load_native_legacy_shim
+legacy_gate = load_native_legacy_shim("ci-required-result")
 
 
 class VerifyGateParityTests(unittest.TestCase):
@@ -38,7 +38,7 @@ class VerifyGateParityTests(unittest.TestCase):
         try:
             jobs = legacy_gate.configured_group_jobs(self.config_doc, plan)
             retired = {j for j in legacy_gate.retired_group_jobs(self.config_doc, plan) if j in needs}
-            legacy_gate.validate(plan, needs, jobs, retired_jobs=retired)
+            legacy_gate.validate(plan, needs, jobs, retired_jobs=retired, config_doc=self.config_doc)
             py_ok = True
         except ValueError:
             py_ok = False

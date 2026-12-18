@@ -1775,7 +1775,13 @@ def build_live_plan_request_toml(
     )
     # A known member manifest with a changed [features] table needs the
     # same full fallback that the trusted Python planner requires.
-    full_triggers = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]
+    import fnmatch as _fnm
+    _scoped_keys = set((scope_cfg.get("scoped_control_paths") or {}).keys())
+    _ctrl_pats = ("rust-toolchain*", "scripts/ci-*", "scripts/build-*", "*/world/artifacts/*", "world/artifacts/*", "scripts/check-local.py", "scripts/ci_process_runner.py")
+    full_triggers = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", *[
+        p for p in clean_changed
+        if p not in _scoped_keys and any(_fnm.fnmatchcase(p, pat) for pat in _ctrl_pats)
+    ]]
     full_triggers.extend(sorted(_workspace_member_feature_paths(
         root, clean_changed, list(member_path_by_pkg.values()), comparisons
     )))

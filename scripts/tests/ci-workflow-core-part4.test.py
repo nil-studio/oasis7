@@ -557,7 +557,7 @@ class WorkflowCorePart4(unittest.TestCase):
             self.assertEqual(serial.returncode, 0, serial.stderr)
             serial_peaks = [int(line.strip()) for line in max_seen.read_text().splitlines() if line.strip()]
             self.assertEqual(max(serial_peaks), 1)
-            self.assertIn('ci-python-control-contracts.py local-contract', serial.stdout)
+            self.assertIn('product-doc-governance-check.test.py', serial.stdout)
 
     def test_engineering_observation_policy_is_exact_and_never_exempts_required_steps(self):
         import engineering_telemetry as bindings
