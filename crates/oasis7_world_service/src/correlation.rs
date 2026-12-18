@@ -70,18 +70,17 @@ pub fn encode_paid_cleanup_consensus_v2<A: oasis7_wasm_abi::CapabilityCanonicalW
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod paid_cleanup_producer_tests {
     use super::*;
-    use ed25519_dalek::{Signer, SigningKey};
     use oasis7_agent_api::game::{
-        DecimalU64, GAME_TASK_CLEANUP_DOMAIN_V2, GameGoalReferenceV1, GameTaskClosedV2,
-        GameTaskFenceV1, GameTaskRevokeAndCloseV2, GameTaskStatusV1,
+        DecimalU64, GAME_TASK_CLEANUP_DOMAIN_V2, GameExecutorBindingV1, GameGoalReferenceV1,
+        GameTaskCloseConditionsV2, GameTaskFenceV1, GameTaskRevokeAndCloseV2, GameTaskStatusV1,
     };
     use oasis7_client_api::world_service::{
-        SignedReadRequest, WorldIdentity, task_cleanup_v2::TaskCleanupSubmitV2,
+        WorldIdentity, sign_read_request, task_cleanup_v2::TaskCleanupSubmitV2,
     };
     use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation};
     use oasis7_wasm_abi::{
         CanonicalCborAllocator, CanonicalCborStreamError, CanonicalCborWorkV1,
-        CapabilityCanonicalWorkV1, encode_canonical_cbor,
+        CapabilityCanonicalWorkV1,
     };
     use std::cell::{RefCell, RefMut};
 
@@ -128,52 +127,70 @@ mod paid_cleanup_producer_tests {
     }
 
     fn signed_cleanup_request() -> TaskCleanupSubmitV2 {
-        let key = SigningKey::from_bytes(&[7u8; 32]);
-        let owner_public_key = hex::encode(key.verifying_key().as_bytes());
-        let world_id = "world-cleanup-paid".to_owned();
-        let genesis_digest = "a".repeat(64);
+        let owner_private = "11".repeat(32);
+        let owner = sign_read_request("key", (), &owner_private)
+            .unwrap()
+            .subject_public_key;
+        let delegate = sign_read_request("key", (), &"33".repeat(32))
+            .unwrap()
+            .subject_public_key;
         let fence = GameTaskFenceV1 {
-            world_id: world_id.clone(),
-            genesis_digest: genesis_digest.clone(),
+            world_id: "world".into(),
+            genesis_digest: "genesis".into(),
             branch_id: "main".into(),
-            task_id: "task-1".into(),
-            owner_public_key: owner_public_key.clone(),
-            goal: GameGoalReferenceV1 {
-                goal_id: "goal-1".into(),
-                revision: 1,
-            },
-            executor_binding: None,
-            budget_cap: DecimalU64::new(100),
-            status: GameTaskStatusV1::Active,
+            reorg_epoch: DecimalU64(0),
+            agent_id: "agent".into(),
+            owner_binding: "owner".into(),
+            owner_generation: DecimalU64(1),
+            owner_public_key: owner,
+            task_id: "task".into(),
+            task_revision: DecimalU64(1),
+            task_status: GameTaskStatusV1::Active,
+            latest_goal_revision: DecimalU64(1),
+            active_goal_revision: DecimalU64(1),
+            active_goal_reference: Some(GameGoalReferenceV1 {
+                goal_revision: DecimalU64(1),
+                goal_ref: "44".repeat(32),
+                prepare_operation_id: "prepare".into(),
+                publish_operation_id: "publish".into(),
+                activation_committed_height: DecimalU64(1),
+            }),
+            executor_epoch: DecimalU64(1),
+            executor_binding: Some(GameExecutorBindingV1 {
+                executor_id: "executor".into(),
+                executor_public_key: delegate.clone(),
+                delegation_generation: DecimalU64(1),
+                executor_epoch: DecimalU64(1),
+            }),
         };
-        let payload = GameTaskRevokeAndCloseV2 {
-            task_id: "task-1".into(),
-            nonce: 1,
-            permitted_branches: oasis7_agent_api::game::GameTaskCleanupBranchesV2 {
-                exact_initial_active: fence,
-                other_active_branches: Vec::new(),
+        let original = sign_read_request(
+            GAME_TASK_CLEANUP_DOMAIN_V2,
+            GameTaskRevokeAndCloseV2 {
+                api_revision: 2,
+                client_operation_id: "close".into(),
+                custody_account_id: "account".into(),
+                termination_plan_digest: "55".repeat(32),
+                permitted_branches: GameTaskCloseConditionsV2 {
+                    exact_initial_active: fence,
+                    own_stop_intent: None,
+                },
+                signer_public_key: delegate,
+                signer_generation: DecimalU64(1),
+                signer_nonce: DecimalU64(1),
+                revoke_generation: DecimalU64(2),
+                revoke_nonce: DecimalU64(2),
+                cleanup_until_ms: DecimalU64(5000),
             },
-            closed: GameTaskClosedV2 {
-                reason: "done".into(),
-                final_spent: DecimalU64::new(0),
-            },
-        };
-        let mut msg = Vec::new();
-        msg.extend_from_slice(GAME_TASK_CLEANUP_DOMAIN_V2.as_bytes());
-        msg.push(0);
-        msg.extend_from_slice(&encode_canonical_cbor(&payload).unwrap());
-        let signature_hex = hex::encode(key.sign(&msg).to_bytes());
+            &owner_private,
+        )
+        .unwrap();
         TaskCleanupSubmitV2 {
             api_revision: 2,
             expected_world: WorldIdentity {
-                world_id,
-                genesis_digest,
+                world_id: "world".into(),
+                genesis_digest: "genesis".into(),
             },
-            original: SignedReadRequest {
-                subject_public_key: owner_public_key,
-                request: payload,
-                signature_hex,
-            },
+            original,
         }
     }
 
@@ -193,7 +210,7 @@ mod paid_cleanup_producer_tests {
 
         // Invalid signature is rejected before any wire reservation leaks.
         let mut tampered = request.clone();
-        tampered.original.request.nonce = 2;
+        tampered.original.request.client_operation_id = "tampered".into();
         let meter = TestMeter::new(memory.clone());
         assert!(matches!(
             encode_paid_cleanup_consensus_v2(
