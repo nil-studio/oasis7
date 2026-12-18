@@ -406,8 +406,10 @@ fn card_summary_scopes_outputs_and_grant_spend_without_double_counting_internal_
                 consume_ledger: MaterialLedgerId::agent("agent-1"),
                 output_ledger: MaterialLedgerId::agent("agent-1"),
                 bottleneck_tags: vec![],
+                market_quotes: vec![],
                 logistics_route_ids: vec![],
                 logistics_path_ids: vec![],
+                ready_at: 26,
             },
         ),
     ];

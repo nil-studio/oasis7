@@ -391,13 +391,9 @@ fn collect_m4_lifecycle_bucket_entries(
         .filter_map(|job| job.industrial_root_ref.as_ref().map(|r| r.id.as_str()))
         .collect();
     if let Some(rules) = &state.world_rules {
-        for (root_id, root) in &rules.industrial_work.roots {
-            let owned_by_actor =
-                root.owner_id == agent_id || owner_id.is_some_and(|oid| root.owner_id == oid);
-            if owned_by_actor
-                && root.started_job_id.is_none()
-                && !active_root_ids.contains(root_id.as_str())
-            {
+        let reader_rules = rules.for_current_reader(state, Some(agent_id));
+        for (root_id, root) in &reader_rules.industrial_work.roots {
+            if root.started_job_id.is_none() && !active_root_ids.contains(root_id.as_str()) {
                 entries.push(M4LifecycleBucketEntryV1 {
                     bucket: M4LifecycleBucketKindV1::QueuedIndustrialAdmission,
                     entry_id: format!("industrial_root:{root_id}"),
