@@ -106,7 +106,20 @@ class GitFixture(unittest.TestCase):
         for name in ('ci-required-scope.json', 'ci-formal-process-suites.json'):
             self.write('scripts/' + name, (HERE / name).read_text() if real else json.dumps({'groups': list(groups)}))
         if real:
-            self.write('scripts/plan-rust-required-scope.py', (HERE / 'plan-rust-required-scope.py').read_text())
+            if (HERE / 'plan-rust-required-scope.py').is_file():
+                self.write('scripts/plan-rust-required-scope.py', (HERE / 'plan-rust-required-scope.py').read_text())
+            else:
+                repo_root = HERE.parent
+                self.write('ci/policy.toml', (repo_root / 'ci/policy.toml').read_text(encoding='utf-8'))
+                if (HERE / 'cargo-dev-architecture.json').is_file():
+                    self.write('scripts/cargo-dev-architecture.json', (HERE / 'cargo-dev-architecture.json').read_text(encoding='utf-8'))
+                for bf in sorted((repo_root / 'third_party/oasis7-ci').rglob('*')):
+                    if bf.is_file():
+                        self.write('third_party/oasis7-ci/' + bf.relative_to(repo_root / 'third_party/oasis7-ci').as_posix(), bf.read_text(encoding='utf-8'))
+                for sub in ('ci_admission', 'ci_launcher', 'ci_replay', 'ci_baseline'):
+                    for gf in sorted((HERE / 'governance' / sub).rglob('*')):
+                        if gf.is_file() and '__pycache__' not in gf.parts and not gf.name.endswith('.pyc') and not gf.name.startswith('test_'):
+                            self.write('scripts/' + gf.relative_to(HERE).as_posix(), gf.read_text(encoding='utf-8'))
             if (HERE / 'run-ci-authority-python.py').is_file():
                 self.write('scripts/run-ci-authority-python.py', (HERE / 'run-ci-authority-python.py').read_text())
             if (HERE / 'ci_engine').is_dir():
@@ -998,7 +1011,7 @@ class SupportContracts(GitFixture):
     def setUp(self):
         super().setUp()
         for name in ('ci-tests.sh', 'viewer-dependency-preflight.sh',
-                     'plan-rust-required-scope.py'):
+                     *(['plan-rust-required-scope.py'] if (HERE / 'plan-rust-required-scope.py').is_file() else [])):
             self.write('scripts/' + name, (HERE / name).read_text(), True)
         if (HERE / 'ci_engine').is_dir():
             for ef in sorted((HERE / 'ci_engine').rglob('*.py')):

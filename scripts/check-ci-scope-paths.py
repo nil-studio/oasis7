@@ -64,8 +64,11 @@ def _postgres_prerequisite_paths(repo_root: Path, data: dict) -> set[tuple[str, 
     """
     if 'postgres_test_contract' not in data:
         return set()
+    planner_candidate = Path(__file__).with_name('plan-rust-required-scope.py')
+    if not planner_candidate.is_file():
+        return set()
     try:
-        planner = _load_planner_module(Path(__file__).with_name('plan-rust-required-scope.py'))
+        planner = _load_planner_module(planner_candidate)
         contract = planner.postgres_test_contract(data)
         if contract is None:
             return set()
@@ -189,9 +192,25 @@ def find_unregistered_tracked_paths(
         if (repo_root / "scripts/plan-rust-required-scope.py").is_file()
         else Path(__file__).with_name("plan-rust-required-scope.py")
     )
-    selector = _load_planner_module(planner_path)
-    control_patterns = selector.CONTROL
-    python_inputs = selector.python_control_inputs(data)
+    if planner_path.is_file():
+        selector = _load_planner_module(planner_path)
+        control_patterns = selector.CONTROL
+        python_inputs = selector.python_control_inputs(data)
+    else:
+        control_patterns = (
+            "Cargo.toml", "Cargo.lock", "**/Cargo.toml", "**/Cargo.lock", "**/build.rs",
+            ".cargo/**", "rust-toolchain*", ".github/**", "scripts/ci-*", "scripts/build-*",
+            "**/world/artifacts/**", "scripts/check-local.py", "scripts/ci_engine/**",
+            "scripts/run-ci-authority-python.py", "scripts/plan-rust-required-scope*",
+            "scripts/ci_process_runner.py",
+        )
+        python_inputs = {}
+        if data.get("python_control_contract_version") == 1:
+            for c_path, contract in data.get("python_control_contracts", {}).items():
+                for entry in [c_path, *contract.get("tests", ())]:
+                    python_inputs.setdefault(entry, {}).setdefault(
+                        contract["group"], set()
+                    ).update(contract.get("tests", ()))
     scoped_control = data.get("scoped_control_paths", {})
     rules = data.get("rules", ())
 

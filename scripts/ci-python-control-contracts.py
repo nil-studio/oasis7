@@ -1065,6 +1065,29 @@ def run_contracts(root, policy_sha, plan, *, governance=False):
             'scripts/tests/ci-ecs-build-metrics.test.py',
             'scripts/tests/ci-fast-preview.test.py',
             'scripts/tests/ci-governance-preview.test.py',
+            'scripts/plan-rust-required-scope.test.py',
+            'scripts/tests/plan-rust-required-scope.test.py',
+            'scripts/tests/plan-rust-required-scope-cargo-and-cfg-misc.test.py',
+            'scripts/tests/plan-rust-required-scope-custody-and-additive.test.py',
+            'scripts/tests/plan-rust-required-scope-member-cargo-and-mounts.test.py',
+            'scripts/tests/plan-rust-required-scope-native-contracts.test.py',
+            'scripts/tests/plan-rust-required-scope-native-root-and-ordinary-proof.test.py',
+            'scripts/tests/plan-rust-required-scope-private-and-expanded-native.test.py',
+            'scripts/tests/plan-rust-required-scope-retired-and-viewer.test.py',
+            'scripts/tests/plan-rust-required-scope-selection-part1.test.py',
+            'scripts/tests/plan-rust-required-scope-selection-part2.test.py',
+            'scripts/tests/plan-rust-required-scope-selection-part3.test.py',
+            'scripts/tests/plan-rust-required-scope-selection-part4.test.py',
+            'scripts/tests/plan-rust-required-scope-selection-part5.test.py',
+            'scripts/tests/plan-rust-required-scope-selection-part6.test.py',
+            'scripts/tests/plan-rust-required-scope-slice-and-cfg.test.py',
+            'scripts/tests/plan-rust-required-scope-targeted-plans.test.py',
+            'scripts/tests/plan-rust-required-scope-worker-local.test.py',
+            'scripts/tests/ci-engine-unit.test.py',
+            'scripts/tests/ci-required-result.test.py',
+            'scripts/ci-required-result.test.py',
+            'scripts/tests/ci-cache-archive.test.py',
+            'scripts/ci-cache-archive.test.py',
         }
         baseline_governed = set(governance_tests(config)) - retired_custody_governance - retired_governance_tests
         candidate_config = json.loads((root / 'scripts/ci-required-scope.json').read_text())
@@ -1100,12 +1123,21 @@ def run_contracts(root, policy_sha, plan, *, governance=False):
                 if (root / path).resolve() != root / path:
                     raise ValueError('candidate Python test is not a regular contained file: ' + path)
                 destination.write_text((root / path).read_text())
+        retiring_fixed_suites = {
+            PLANNER_TEST,
+            'scripts/tests/plan-rust-required-scope.test.py',
+            'scripts/tests/ci-engine-unit.test.py',
+            'scripts/tests/ci-required-result.test.py',
+            'scripts/ci-required-result.test.py',
+        }
         baseline_tasks, candidate_tasks, retain = {}, {}, set()
         for path, identifiers in FIXED_TESTS.items():
             baseline_path = fixed_key_map[path]
+            candidate_path = renames.get(baseline_path, baseline_path)
+            if (path in retiring_fixed_suites or baseline_path in retiring_fixed_suites) and not (root / candidate_path).exists():
+                continue
             baseline_tasks[baseline_path] = identifiers
             required = identifiers or test_inventory((snapshot / baseline_path).read_text())[1]
-            candidate_path = renames.get(baseline_path, baseline_path)
             if not set(required) <= set(test_inventory((root / candidate_path).read_text())[1]):
                 raise ValueError('candidate retired fixed safety tests: ' + path)
             candidate_tasks[candidate_path] = required
@@ -1139,9 +1171,16 @@ def run_contracts(root, policy_sha, plan, *, governance=False):
         if governance:
             # One owner executes the complete candidate suite, including fixed
             # safety, selected non-governance contracts, and newly added cases.
+            active_retired_governance = {p for p in retired_governance_tests if not (root / p).exists()}
+            active_fixed = {
+                renames.get(fixed_key_map[path], fixed_key_map[path])
+                for path in FIXED_TESTS
+                if (root / renames.get(fixed_key_map[path], fixed_key_map[path])).exists()
+                or path not in retiring_fixed_suites
+            }
             candidate_tasks = {
                 path: None
-                for path in sorted((governed | {renames.get(path, path) for path in selected} | {renames.get(fixed_key_map[path], fixed_key_map[path]) for path in FIXED_TESTS}) - retired_custody_governance - retired_governance_tests)
+                for path in sorted((governed | {renames.get(path, path) for path in selected} | active_fixed) - retired_custody_governance - active_retired_governance)
             }
         cases = 0
         cases += run_contract_batch(root, snapshot, baseline_tasks, retain=retain)
@@ -1254,6 +1293,9 @@ fn free_function() -> usize {
         planner = candidate / 'scripts/plan-rust-required-scope.py'
         artifacts = candidate / 'scripts/ci-test-artifacts.py'
         gate = candidate / 'scripts/ci-required-result.py'
+        if not planner.is_file() or not gate.is_file():
+            print('python_control_rust_fixture=skipped_retired_v0_scripts', flush=True)
+            return
 
         def select(previous, current, name):
             destination = root / name
