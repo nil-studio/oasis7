@@ -445,10 +445,9 @@ fn browser_mode_blocks_creation_for_two_current_sessions_and_retains_management(
     );
 }
 
-#[test]
-fn retired_config_keys_fail_closed() {
+fn management_config() -> Value {
     let (host, _) = fixture();
-    let clean = json!({
+    json!({
         "enabled": true,
         "public_origin": "https://localhost",
         "display_name": "Test management",
@@ -456,7 +455,12 @@ fn retired_config_keys_fail_closed() {
         "memory_only_controls_confirmed": true,
         "limits": host.config.limits,
         "presets": host.config.presets,
-    });
+    })
+}
+
+#[test]
+fn retired_config_keys_fail_closed() {
+    let clean = management_config();
     assert!(
         serde_json::from_value::<Config>(clean.clone())
             .unwrap()
@@ -477,6 +481,59 @@ fn retired_config_keys_fail_closed() {
                 .contains(&format!("unknown field `{name}`"))
         );
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn configured_receiver_starts_with_real_identity_and_no_executor() {
+    let path =
+        std::env::temp_dir().join(format!("hosted-management-{}.toml", uuid::Uuid::new_v4()));
+    std::fs::write(&path, toml::to_string(&management_config()).unwrap()).unwrap();
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .env_clear()
+        .env("OASIS7_AGENT_CLIENT_CONFIG", &path)
+        .args([
+            "--ignored",
+            "--exact",
+            "hosted_model_client::tests::configured_receiver_child",
+        ])
+        .output();
+    std::fs::remove_file(path).unwrap();
+    let output = output.unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{stdout}");
+    assert!(stdout.contains("1 passed"), "{stdout}");
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "executed in isolation by configured_receiver_starts_with_real_identity_and_no_executor"]
+fn configured_receiver_child() {
+    let fixture = IdentityService::model_executor_test_fixture();
+    let identity = Arc::new(Mutex::new(Some(fixture.service)));
+    let host = HostedModelClient::from_env(&identity).unwrap().unwrap();
+    let principal = identity
+        .lock()
+        .unwrap()
+        .as_mut()
+        .unwrap()
+        .model_principal(
+            &format!(
+                "GET / HTTP/1.1\r\nCookie: __Host-oasis7_sid={}\r\n\r\n",
+                fixture.token
+            ),
+            false,
+        )
+        .unwrap();
+    let cap = request(&host, &principal, "GET", "/capabilities", Value::Null);
+    assert_eq!(cap.body["legacy_execution_policy"], "management_only");
+    assert_eq!(cap.body["executor_available"], false);
+    let denied = request(&host, &principal, "POST", "/model-connections", json!({}));
+    assert_eq!(denied.status, 409);
+    assert_eq!(denied.body["error_code"], "legacy_execution_disabled");
+    let list = request(&host, &principal, "GET", "/model-connections", Value::Null);
+    assert_eq!(list.status, 200);
+    assert_eq!(list.body["connections"], json!([]));
 }
 
 #[test]
