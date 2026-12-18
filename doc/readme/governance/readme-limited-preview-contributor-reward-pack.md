@@ -78,7 +78,7 @@ Each recommendation should include:
 Missing any key evidence field means default `no-token-recommendation` until completed.
 If a contributor only provides raw account derivation material, normalize it to `Reward Account` before entering this sheet.
 
-## 3.1 GitHub PR Intake (Explicit Opt-In Block)
+### 3.1 GitHub PR Intake (Explicit Opt-In Block)
 `.github/pull_request_template.md` omits the reward block by default so routine engineering PRs stay lean. Contributors who want to request early-contributor reward review on a GitHub PR must append the following opt-in block to their PR description:
 
 ```markdown
@@ -92,7 +92,7 @@ If a contributor only provides raw account derivation material, normalize it to 
 
 If the PR does not include this block, treat it as "no reward review requested" unless `liveops_community` later backfills the fields from an approved follow-up channel.
 
-## 3.2 Intake Classification Statuses
+### 3.2 Intake Classification Statuses
 The legacy `readme-reward-pr-intake-import.py` helper was retired in `#7446`; `liveops_community` classifies PR descriptions directly against the four canonical intake states:
 
 - `ready`: opt-in intake block is present, `Request reward review` is explicit `yes`, and `Reward Account` is populated (never raw `public_key` as a claimant display name).
@@ -100,7 +100,7 @@ The legacy `readme-reward-pr-intake-import.py` helper was retired in `#7446`; `l
 - `no_reward_review_requested`: PR body does not contain the opt-in `## Reward Review Intake` block.
 - `invalid_intake`: intake block exists, but `Request reward review` is not explicit `yes`.
 
-## 3.3 Merged PR Round Triage
+### 3.3 Merged PR Round Triage
 The legacy `readme-reward-pr-intake-round-scan.py` wrapper was retired in `#7446`. Do not rely on bare `gh pr list` (which defaults to `--limit 30` and silently truncates larger windows); enumerate the complete merged-PR window with explicit pagination and completeness verification (splitting into narrower date subwindows if `total_count >= 1000`):
 
 ```bash
@@ -125,7 +125,7 @@ Recommended handling:
 
 These are recommendation bands only.
 
-## 4.1 Producer Amount Guardrails
+### 4.1 Producer Amount Guardrails
 - Recommendation bands are not a public bounty table.
 - For ordinary merged PR rows (`Source Type=PR` and `Contribution Type=C-03`), the default producer approval ceiling is `150 OC`.
 - Any merged PR row approved above `150 OC` must carry an exceptional-case note explaining why the ordinary ceiling is not enough.

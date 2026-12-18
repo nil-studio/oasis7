@@ -478,3 +478,34 @@ pub(super) fn enrich_transfer_material_quote_response(
         )),
     }
 }
+
+pub(super) fn build_signed_schedule_recipe_quote_request(
+    mut request: ScheduleRecipeQuoteRequest,
+    private_key_hex: &str,
+) -> Result<ScheduleRecipeQuoteRequest, String> {
+    let public_key = resolve_public_key_hex(private_key_hex, request.public_key.as_deref())?;
+    request.public_key = Some(public_key.clone());
+    request.auth = None;
+    let proof = sign_schedule_recipe_quote_auth_proof(
+        &request,
+        next_u64_id(),
+        public_key.as_str(),
+        private_key_hex,
+    )?;
+    request.auth = Some(proof);
+    Ok(request)
+}
+
+pub(super) fn enrich_schedule_recipe_quote_response(
+    hello_ack: &Value,
+    response: Value,
+) -> Result<Value, String> {
+    match response.get("type").and_then(Value::as_str) {
+        Some("schedule_recipe_quote_preflight") | Some("gameplay_action_error") | Some("error") => {
+            Ok(json!({ "hello_ack": hello_ack, "response": response }))
+        }
+        other => Err(format!(
+            "unexpected quote-schedule-recipe response type: {other:?}"
+        )),
+    }
+}

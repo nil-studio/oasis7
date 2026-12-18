@@ -59,7 +59,7 @@ Each non-rejected row should include:
 If a contributor only provides raw account derivation material, normalize it to `Reward Account` before filling the ledger.
 If a PR source has no reward intake block, treat it as "no reward review requested". Only create or advance a reward row after `Reward Account` is backfilled from an approved follow-up channel.
 
-## 3.1 PR Intake Triage (Historical Import Script Retired in `#7446`)
+### 3.1 PR Intake Triage (Historical Import Script Retired in `#7446`)
 Before copying PR-sourced rows into the ledger, classify each PR description using the four intake states from [reward-pack §3.2](readme-limited-preview-contributor-reward-pack.md#32-intake-classification-statuses):
 
 - `ready`: record the row as `draft`.
@@ -67,7 +67,7 @@ Before copying PR-sourced rows into the ledger, classify each PR description usi
 - `no_reward_review_requested`: do not create a ledger row.
 - `invalid_intake`: ask the PR author to fix or remove the intake block before recording a row.
 
-## 3.2 Merged PR Window Triage (Historical Round-Scan Script Retired in `#7446`)
+### 3.2 Merged PR Window Triage (Historical Round-Scan Script Retired in `#7446`)
 When reviewing merged PRs for a bounded round window, enumerate the full window with paginated search rather than bare `gh pr list` (which defaults to `--limit 30`):
 
 ```bash
@@ -95,7 +95,7 @@ Planned grant amounts remain provisional until producer finishes the final actua
 | `eligible-small` |  |  |  |
 | `no-token-recommendation` |  |  |  |
 
-## 4.1 Producer Amount Guardrails
+### 4.1 Producer Amount Guardrails
 - Recommendation bands are review labels, not a public amount table.
 - For ordinary merged PR rows (`Source Type=PR` and `Contribution Type=C-03`), the default producer approval ceiling is `150 OC`.
 - Any merged PR row above `150 OC` must include an exceptional-case note in both the row notes and approval summary before it can stay approved.

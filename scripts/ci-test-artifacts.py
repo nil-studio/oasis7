@@ -505,7 +505,7 @@ def _resolve_oasis7_ci_bin() -> Path:
     if cached is not None and cached.is_file():
         return cached
     candidates = ([Path(env_val)] if env_val else []) + [
-        Path(f'/opt/oasis7-ci/{ver}/bin/oasis7-ci') for ver in ('1.3.0', '1.2.0', '1.1.0')
+        Path(f'/opt/oasis7-ci/{ver}/bin/oasis7-ci') for ver in ('1.4.0', '1.3.0')
     ]
     roots = list(dict.fromkeys((_SCRIPT_REPO_ROOT, ROOT, Path.cwd())))
     candidates.extend(base / f'tools/oasis7-ci/target/{prof}/oasis7-ci' for base in roots for prof in ('release', 'debug'))

@@ -607,13 +607,9 @@ impl ViewerRuntimeLiveServer {
                     request_auth_nonce,
                 )?;
             }
-            ViewerRequest::QuoteScheduleRecipe { request } => send_response(
-                writer,
-                &self
-                    .handle_schedule_recipe_quote(request)
-                    .map(|quote| ViewerResponse::ScheduleRecipeQuotePreflight { quote })
-                    .unwrap_or_else(|error| ViewerResponse::GameplayActionError { error }),
-            )?,
+            ViewerRequest::QuoteScheduleRecipe { request } => {
+                self.dispatch_schedule_recipe_quote(request, writer)?;
+            }
             ViewerRequest::QuoteProductValidation { request } => {
                 let request_auth_nonce = request.auth.as_ref().map(|auth| auth.nonce);
                 send_correlated_response(
