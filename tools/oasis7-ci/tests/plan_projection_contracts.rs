@@ -339,6 +339,76 @@ fn single_package_targeted_policy_keeps_one_ordinary_owner() {
 }
 
 #[test]
+fn policy_change_cli_keeps_selection_and_runner_partitions_in_sync() {
+    let dir = unique_temp_dir("oasis7-ci-policy-cli");
+    let input = dir.join("request.toml");
+    let selection = dir.join("selection.json");
+    // One non-anchor must stay on the single v1 owner. A single v2 anchor or
+    // its full reverse-dependency selection must still use the v2 runners.
+    for (package, selected, mode, partitions) in [
+        (
+            "delta_heavy",
+            r#"["delta_heavy"]"#,
+            "artifact-v1",
+            r#"["all"]"#,
+        ),
+        (
+            "beta_engine",
+            r#"["beta_engine"]"#,
+            "artifact-v2",
+            r#"["native-0","native-1"]"#,
+        ),
+        (
+            "alpha_core",
+            r#"["alpha_core","beta_engine"]"#,
+            "artifact-v2",
+            r#"["native-0","native-1"]"#,
+        ),
+    ] {
+        let outputs = dir.join(format!("{package}.txt"));
+        let request = SYNTHETIC_PROJECTION_TOML
+            .replace(
+                "modules/alpha_core/src/lib.rs",
+                &format!("modules/{package}/src/tests.rs"),
+            )
+            .replace("test_policy_changed = false", "test_policy_changed = true");
+        fs::write(&input, request).unwrap();
+        let result = std::process::Command::new(env!("CARGO_BIN_EXE_oasis7-ci"))
+            .args(["plan", "--input"])
+            .arg(&input)
+            .arg("--output-selection")
+            .arg(&selection)
+            .arg("--github-output")
+            .arg(&outputs)
+            .arg("--json")
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{package}: {result:?}");
+        let json = parse_json_strict(&fs::read_to_string(&selection).unwrap()).unwrap();
+        let plan = json.as_object().unwrap();
+        let contract = plan["ordinary_execution_contract"].as_object().unwrap();
+        assert_eq!(plan["test_policy_changed"].as_bool(), Some(true));
+        assert_eq!(
+            plan["ordinary_required_tier_lock_version"].as_int(),
+            Some(1)
+        );
+        assert_eq!(plan["oasis7_required_packages"].to_compact_json(), selected);
+        assert_eq!(contract["selected_packages"].to_compact_json(), selected);
+        assert_eq!(contract["mode"].as_str(), Some(mode));
+        assert_eq!(contract["partitions"].to_compact_json(), partitions);
+        let github = fs::read_to_string(&outputs).unwrap();
+        assert_eq!(
+            github
+                .lines()
+                .filter_map(|line| line.strip_prefix("ordinary_partitions="))
+                .collect::<Vec<_>>(),
+            [partitions]
+        );
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn periodic_full_projection_expands_all_groups_formal_shards_and_support_contracts() {
     let full_toml = SYNTHETIC_PROJECTION_TOML
         .replace("profile = \"pr-fast\"", "profile = \"periodic-full\"")
