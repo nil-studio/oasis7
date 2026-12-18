@@ -272,10 +272,7 @@ impl ViewerRuntimeLiveServer {
                         .displaced_snapshot_recovery_view()
                         .map(|view| (view.version().clone(), view.continuation().clone()));
                     session.last_world_service_snapshot_source = self
-                        .config
-                        .world_service
-                        .as_ref()
-                        .and_then(|config| config.read_authority().ok())
+                        .configured_service_reader()
                         .map(|reader| reader.cache_partition_key().to_owned());
                 }
                 if let Some(snapshot) = snapshot {

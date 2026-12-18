@@ -34,8 +34,7 @@ impl ViewerRuntimeLiveServer {
         &self,
         audience: &str,
     ) -> Option<(&VerifiedWorldView, SourceAuthority)> {
-        let config = self.config.world_service.as_ref()?;
-        let reader = config.read_authority().ok()?;
+        let reader = self.configured_service_reader()?;
         let view = self
             .published_verified_service_view()
             .or_else(|| self.displaced_snapshot_recovery_view())?;

@@ -154,14 +154,10 @@ impl PublishedRecoveryProjection {
 impl ViewerRuntimeLiveServer {
     /// The configured transport identity omits the formal trust pin.
     /// Ask the existing validated client for its complete identity in that lane.
-    fn refresh_reader(&self) -> Option<ReadAuthorityId> {
+    pub(super) fn configured_service_reader(&self) -> Option<ReadAuthorityId> {
         let config = self.config.world_service.as_ref()?;
         if config.formal_read_trust.is_some() {
-            self.world_service_clients
-                .get(Some(config))
-                .ok()??
-                .read_authority()
-                .ok()
+            self.world_service_clients.reader(config)
         } else {
             config.read_authority().ok()
         }
@@ -176,7 +172,7 @@ impl ViewerRuntimeLiveServer {
     ) -> Result<String, ViewerRuntimeLiveServerError> {
         let state_root = compute_runtime_snapshot_hash(snapshot)?;
         let reader = self
-            .refresh_reader()
+            .configured_service_reader()
             .filter(|reader| view.belongs_to(reader));
         self.published_recovery_projection = Some(PublishedRecoveryProjection {
             reader,
@@ -270,8 +266,7 @@ impl ViewerRuntimeLiveServer {
         {
             return Ok(false);
         }
-        let (Some(config), Some(current), Some(published)) = (
-            &self.config.world_service,
+        let (Some(current), Some(published)) = (
             &self.verified_world_view,
             &self.published_recovery_projection,
         ) else {
@@ -283,17 +278,9 @@ impl ViewerRuntimeLiveServer {
             || next.version().commit.position != prepared.committed_height
             || !published.matches(current)
             || !published.matches(next)
-            || !self
-                .refresh_reader()
-                .is_some_and(|reader| next.belongs_to(&reader))
-            || config.expected_world != next.version().commit.world
-            || config.expected_world.world_id != self.config.world_id
-            || config.scope_id != next.version().visibility_scope
+            || !self.service_view_matches_config(next)
             || current.evidence_policy() != ReadEvidencePolicy::Ordinary
-            || next.evidence_policy() != ReadEvidencePolicy::Ordinary
             || current.execution_evidence_scope().is_some()
-            || next.execution_evidence_scope().is_some()
-            || config.formal_read_trust.is_some() != next.formal_commit().is_some()
             || (next.formal_commit().is_some() && !next.certifies_successor_of(current))
             || next.projection().state.time != next.logical_tick()
             || next.projection().state != current.projection().state
@@ -309,6 +296,21 @@ impl ViewerRuntimeLiveServer {
         prepared: PreparedChainLinkedRuntimeUpdate,
         session: &mut RuntimeLiveSession,
     ) -> Result<ChainLinkedRuntimeDispatch, ViewerRuntimeLiveServerError> {
+        // A formal pin may rotate while a worker is reading. A stale result
+        // must not enter the slow path or replace even the working cache.
+        let formal = self
+            .config
+            .world_service
+            .as_ref()
+            .is_some_and(|config| config.formal_read_trust.is_some());
+        if (formal || prepared.verified_view.formal_commit().is_some())
+            && !self.service_view_matches_config(&prepared.verified_view)
+        {
+            return Ok(ChainLinkedRuntimeDispatch {
+                advanced: false,
+                responses: Vec::new(),
+            });
+        }
         if let Some(current) = &self.verified_world_view {
             let next = &prepared.verified_view;
             let caught_up = if next.formal_commit().is_some() || current.formal_commit().is_some() {
@@ -335,6 +337,7 @@ impl ViewerRuntimeLiveServer {
                 responses: Vec::new(),
             });
         }
+        let deferred = prepared.world.is_none();
         let world = prepared
             .world
             .unwrap_or_else(|| materialize(&prepared.verified_view));
@@ -399,10 +402,24 @@ impl ViewerRuntimeLiveServer {
             });
         }
 
-        let unchanged = prepared.committed_height == self.last_chain_committed_height
-            && (!chain_linked_runtime_has_playable_state(&world)
-                || compute_runtime_snapshot_hash(&world.snapshot())?
-                    == compute_runtime_snapshot_hash(&self.world.snapshot())?);
+        let unchanged = if prepared.committed_height == self.last_chain_committed_height {
+            let candidate = compute_runtime_snapshot_hash(&world.snapshot())?;
+            // An empty observation cannot replace a playable installation.
+            // A proved repeat of the installed empty world can repair drift.
+            let restores_batch = deferred
+                && self
+                    .published_recovery_projection
+                    .as_ref()
+                    .is_some_and(|published| {
+                        published.working_is_batch_view
+                            && published.matches(&prepared.verified_view)
+                            && published.installed_snapshot_hash == candidate
+                    });
+            (!chain_linked_runtime_has_playable_state(&world) && !restores_batch)
+                || candidate == compute_runtime_snapshot_hash(&self.world.snapshot())?
+        } else {
+            false
+        };
         self.llm_sidecar
             .clear_stale_local_test_bindings_for_world(&world);
 

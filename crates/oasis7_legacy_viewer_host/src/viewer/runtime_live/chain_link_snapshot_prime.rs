@@ -76,6 +76,7 @@ impl ViewerRuntimeLiveServer {
                 // A cached observation cannot publish a new reader identity.
                 && server.published_recovery_projection.as_ref()
                     .is_none_or(|published| published.same_reader(view))
+                && config.formal_read_trust.is_none()
                 && server.pending_world_service_gameplay.is_empty()
                 && view.version().commit.world == config.expected_world
                 && view.version().visibility_scope == config.scope_id
