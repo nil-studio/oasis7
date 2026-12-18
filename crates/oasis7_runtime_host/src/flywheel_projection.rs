@@ -10,8 +10,6 @@ use oasis7_runtime::{AgentCausalReceiptV1, DomainEvent, World, WorldEventBody};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-/// Host-extracted committed causal receipt lineage fact for per-card output and
-/// acknowledged-window grant spending attribution.
 // dark: #9838
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct HostCausalReceiptFactV1 {
@@ -27,8 +25,6 @@ pub struct HostCausalReceiptFactV1 {
     pub owner_control_refs: Vec<String>,
 }
 
-/// Host-extracted authoritative runtime facts for a player's controlled agent,
-/// ready to feed directly into `oasis7_world_projection`'s shared builders.
 // dark: #9838
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct HostAgentFlywheelFactsV1 {
@@ -46,8 +42,6 @@ pub struct HostAgentFlywheelFactsV1 {
 }
 
 impl HostAgentFlywheelFactsV1 {
-    /// Returns `Some(live_owner_id.as_deref())` when collected from a live `World`,
-    /// or `None` for default/uncollected fixtures.
     // dark: #9838
     pub fn authoritative_live_owner_override(&self) -> Option<Option<&str>> {
         self.live_owner_resolved
@@ -117,7 +111,6 @@ pub fn collect_host_agent_flywheel_facts(
         .agent_delegation_authorizations(agent_id)
         .unwrap_or_default();
     let committed_receipts = extract_agent_causal_receipts(world, agent_id);
-
     let mut receipt_set = BTreeSet::new();
     for row in &committed_receipts {
         receipt_set.insert(row.receipt_id.clone());
@@ -133,7 +126,6 @@ pub fn collect_host_agent_flywheel_facts(
         }
     }
     let receipt_refs: Vec<String> = receipt_set.into_iter().collect();
-
     let journal_events = &world.journal().events;
     let earliest_retained_event_seq = journal_events.first().map(|e| e.id);
     let latest_retained_event_seq = journal_events.last().map(|e| e.id);
@@ -145,7 +137,6 @@ pub fn collect_host_agent_flywheel_facts(
         })
         .collect();
     let journal_evicted_count = world.runtime_backpressure_stats().journal_events_evicted;
-
     HostAgentFlywheelFactsV1 {
         live_owner_resolved: true,
         live_owner_id,
@@ -161,8 +152,6 @@ pub fn collect_host_agent_flywheel_facts(
     }
 }
 
-/// Infers which folded secondary metrics an active or highlighted gameplay
-/// action consumes so `attention_elevation` stays consistent across Viewer and CLI.
 // dark: #9838
 pub fn infer_consumed_secondary_metrics_for_action(
     action_id: Option<&str>,
@@ -190,12 +179,10 @@ pub fn infer_consumed_secondary_metrics_for_action(
 #[cfg(test)]
 mod tests {
     use super::*;
-
     #[test]
     fn infer_secondary_metrics_detects_micro_depot_and_claim_actions() {
         let depot = infer_consumed_secondary_metrics_for_action(Some("deploy_micro_depot"), false);
         assert_eq!(depot, vec![SecondaryMetricKindV1::DataResource]);
-
         let claim = infer_consumed_secondary_metrics_for_action(Some("claim_first_agent"), true);
         assert_eq!(
             claim,
@@ -205,7 +192,6 @@ mod tests {
             ]
         );
     }
-
     #[test]
     fn collect_host_agent_flywheel_facts_tracks_live_owner_resolution() {
         let world = crate::world::new();

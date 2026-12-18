@@ -78,7 +78,7 @@ enum CardLineageScope<'a> {
     },
 }
 
-fn resolve_live_owner_id(
+pub(crate) fn resolve_live_owner_id(
     state: &WorldState,
     agent_id: &str,
     authoritative_live_owner_id: Option<Option<&str>>,
@@ -90,6 +90,32 @@ fn resolve_live_owner_id(
             .resolved_agent_owner(agent_id)
             .map(|resolved| resolved.player_id),
     }
+}
+
+pub(crate) fn owned_material_ledgers(state: &WorldState, agent_id: &str) -> Vec<MaterialLedgerId> {
+    let mut ledgers = vec![MaterialLedgerId::agent(agent_id)];
+    for f in state
+        .factories
+        .values()
+        .filter(|f| f.builder_agent_id == agent_id)
+    {
+        for l in [&f.input_ledger, &f.output_ledger] {
+            if !ledgers.contains(l) {
+                ledgers.push(l.clone());
+            }
+        }
+    }
+    for s in state
+        .factory_site_authorities
+        .values()
+        .filter(|s| s.owner_agent_id == agent_id)
+    {
+        let sl = MaterialLedgerId::Site(s.site_id.clone());
+        if !ledgers.contains(&sl) {
+            ledgers.push(sl);
+        }
+    }
+    ledgers
 }
 
 fn authoritative_balances_for_agent(state: &WorldState, agent_id: &str) -> BTreeMap<String, u64> {
@@ -111,27 +137,7 @@ fn authoritative_balances_for_agent(state: &WorldState, agent_id: &str) -> BTree
     if data > 0 {
         balances.insert("data".to_string(), u64::try_from(data).unwrap_or(0));
     }
-
-    let mut owned_ledgers = vec![MaterialLedgerId::agent(agent_id)];
-    for factory in state.factories.values() {
-        if factory.builder_agent_id == agent_id {
-            if !owned_ledgers.contains(&factory.input_ledger) {
-                owned_ledgers.push(factory.input_ledger.clone());
-            }
-            if !owned_ledgers.contains(&factory.output_ledger) {
-                owned_ledgers.push(factory.output_ledger.clone());
-            }
-        }
-    }
-    for site_auth in state.factory_site_authorities.values() {
-        if site_auth.owner_agent_id == agent_id {
-            let site_ledger = MaterialLedgerId::Site(site_auth.site_id.clone());
-            if !owned_ledgers.contains(&site_ledger) {
-                owned_ledgers.push(site_ledger);
-            }
-        }
-    }
-
+    let owned_ledgers = owned_material_ledgers(state, agent_id);
     for ledger in &owned_ledgers {
         if let Some(ledger_map) = state.material_ledgers.get(ledger) {
             for (kind, amount) in ledger_map {
@@ -145,7 +151,11 @@ fn authoritative_balances_for_agent(state: &WorldState, agent_id: &str) -> BTree
     balances
 }
 
-fn ledger_owned_by_agent(state: &WorldState, ledger: &MaterialLedgerId, agent_id: &str) -> bool {
+pub(crate) fn ledger_owned_by_agent(
+    state: &WorldState,
+    ledger: &MaterialLedgerId,
+    agent_id: &str,
+) -> bool {
     match ledger {
         MaterialLedgerId::Agent(owner) => owner == agent_id,
         MaterialLedgerId::Factory(fid) => state
@@ -315,11 +325,9 @@ fn build_scoped_settled_progress_summary(
         .filter(|receipt| receipt.applied)
         .flat_map(|receipt| receipt.domain_event_refs.iter().copied())
         .collect();
-
     let mut settled_grant_spent_units = 0_u64;
     let mut receipt_set = BTreeSet::new();
     let mut settled_output_stacks = Vec::new();
-
     if window_completeness == DilemmaWindowCompletenessV1::CompleteSinceAck {
         for receipt in &scoped_receipts {
             if receipt
@@ -344,7 +352,6 @@ fn build_scoped_settled_progress_summary(
                 }
             }
         }
-
         let mut totals: BTreeMap<String, i64> = BTreeMap::new();
         let has_causal_ledger = !input.committed_receipts.is_empty();
         for (seq, event) in input.retained_domain_events {
@@ -420,7 +427,6 @@ fn build_scoped_settled_progress_summary(
             }
         }
     }
-
     DilemmaSettledProgressSummaryV1 {
         window_completeness,
         last_acknowledged_seq: input.last_acknowledged_seq,
@@ -479,7 +485,6 @@ fn compute_window_completeness(
         .or_else(|| input.retained_domain_events.first().map(|(seq, _)| *seq));
     let ack = input.last_acknowledged_seq.unwrap_or(0);
     let latest_known = max_known_event_seq(input, agent_id);
-
     if input.journal_evicted_count > 0 {
         match earliest_retained {
             Some(earliest) if earliest > ack.saturating_add(1) => {
@@ -534,6 +539,31 @@ fn classify_policy_escalation_priority(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn mk_opt(
+    option_id: String,
+    kind: DilemmaOptionKindV1,
+    label: &str,
+    action_ref: String,
+    creates_new_request_identity: bool,
+    allowed: bool,
+    cost: impl Into<String>,
+    risk: &str,
+    recommended: bool,
+) -> DilemmaOptionV1 {
+    DilemmaOptionV1 {
+        option_id,
+        kind,
+        label: label.to_string(),
+        action_ref,
+        creates_new_request_identity,
+        allowed,
+        estimated_cost_summary: cost.into(),
+        risk_summary: risk.to_string(),
+        recommended,
+    }
+}
+
 fn build_policy_dilemma_options(
     state: &WorldState,
     agent_id: &str,
@@ -552,20 +582,18 @@ fn build_policy_dilemma_options(
                     .map(|r| r.request_id.clone())
             })
             .unwrap_or_else(|| "unknown_request".to_string());
-        return vec![DilemmaOptionV1 {
-            option_id: format!("reconcile:{}:{req_id}", policy.policy_id),
-            kind: DilemmaOptionKindV1::ReconcileOriginalRequest,
-            label: "Reconcile original request outcome".to_string(),
-            action_ref: format!("standing_policy:reconcile:{}:{req_id}", policy.policy_id),
-            creates_new_request_identity: false,
-            allowed: true,
-            estimated_cost_summary: "0 electricity (read-only reconciliation)".to_string(),
-            risk_summary: "Verifies authoritative commit receipt without creating a duplicate job"
-                .to_string(),
-            recommended: true,
-        }];
+        return vec![mk_opt(
+            format!("reconcile:{}:{req_id}", policy.policy_id),
+            DilemmaOptionKindV1::ReconcileOriginalRequest,
+            "Reconcile original request outcome",
+            format!("standing_policy:reconcile:{}:{req_id}", policy.policy_id),
+            false,
+            true,
+            "0 electricity (read-only reconciliation)",
+            "Verifies authoritative commit receipt without creating a duplicate job",
+            true,
+        )];
     }
-
     let electricity = state
         .agents
         .get(agent_id)
@@ -578,88 +606,149 @@ fn build_policy_dilemma_options(
             && state.time <= auth.grant.valid_until_tick
     });
     let grant_has_budget = active_grant.is_some_and(|auth| auth.remaining_units > 0);
-
+    let pid = &policy.policy_id;
+    let agent_present = state.agents.contains_key(agent_id);
     match record.trigger_kind {
         StandingPolicyEscalationTriggerKindV1::GrantBudgetExhausted
         | StandingPolicyEscalationTriggerKindV1::GrantInvalidOrRevoked => vec![
-            DilemmaOptionV1 {
-                option_id: format!("renew_grant:{}", policy.policy_id),
-                kind: DilemmaOptionKindV1::RenewOrExpandGrant,
-                label: "Renew or expand delegation grant & resume policy".to_string(),
-                action_ref: format!("standing_policy:renew_grant:{}", policy.policy_id),
-                creates_new_request_identity: true,
-                allowed: state.agents.contains_key(agent_id),
-                estimated_cost_summary: "0 upfront electricity; updates owner grant ceiling"
-                    .to_string(),
-                risk_summary: "Re-enables policy submissions within hard guardrails".to_string(),
-                recommended: electricity > 0,
-            },
-            DilemmaOptionV1 {
-                option_id: format!("hold:{}", policy.policy_id),
-                kind: DilemmaOptionKindV1::HoldAndKeepSettledOutput,
-                label: "Keep policy paused and retain settled output".to_string(),
-                action_ref: format!("standing_policy:pause:{}", policy.policy_id),
-                creates_new_request_identity: false,
-                allowed: true,
-                estimated_cost_summary: "0 electricity".to_string(),
-                risk_summary: "Zero new spend; all settled outputs remain intact".to_string(),
-                recommended: electricity <= 0,
-            },
+            mk_opt(
+                format!("renew_grant:{pid}"),
+                DilemmaOptionKindV1::RenewOrExpandGrant,
+                "Renew or expand delegation grant & resume policy",
+                format!("standing_policy:renew_grant:{pid}"),
+                true,
+                agent_present,
+                "0 upfront electricity; updates owner grant ceiling",
+                "Re-enables policy submissions within hard guardrails",
+                electricity > 0,
+            ),
+            mk_opt(
+                format!("hold:{pid}"),
+                DilemmaOptionKindV1::HoldAndKeepSettledOutput,
+                "Keep policy paused and retain settled output",
+                format!("standing_policy:pause:{pid}"),
+                false,
+                true,
+                "0 electricity",
+                "Zero new spend; all settled outputs remain intact",
+                electricity <= 0,
+            ),
         ],
         _ => {
             let can_adjust = electricity > 0 && grant_has_budget;
+            let adjust_risk = if can_adjust {
+                "Lowers guardrail reserve margin for subsequent policy batches"
+            } else {
+                "Unavailable until electricity > 0 and bound grant has remaining budget"
+            };
             vec![
-                DilemmaOptionV1 {
-                    option_id: format!("adjust_guardrail:{}", policy.policy_id),
-                    kind: DilemmaOptionKindV1::AdjustGuardrailOnce,
-                    label: "Adjust guardrail threshold and resume policy".to_string(),
-                    action_ref: format!("standing_policy:resume:{}", policy.policy_id),
-                    creates_new_request_identity: true,
-                    allowed: can_adjust,
-                    estimated_cost_summary: format!(
+                mk_opt(
+                    format!("adjust_guardrail:{pid}"),
+                    DilemmaOptionKindV1::AdjustGuardrailOnce,
+                    "Adjust guardrail threshold and resume policy",
+                    format!("standing_policy:resume:{pid}"),
+                    true,
+                    can_adjust,
+                    format!(
                         "Available electricity: {}; active grant remaining: {}",
                         electricity.max(0),
                         active_grant.map_or(0, |a| a.remaining_units)
                     ),
-                    risk_summary: if can_adjust {
-                        "Lowers guardrail reserve margin for subsequent policy batches".to_string()
-                    } else {
-                        "Unavailable until electricity > 0 and bound grant has remaining budget"
-                            .to_string()
-                    },
-                    recommended: can_adjust,
-                },
-                DilemmaOptionV1 {
-                    option_id: format!("prep_power_or_maint:{}", policy.policy_id),
-                    kind: DilemmaOptionKindV1::SwitchToPowerOrMaintenancePrep,
-                    label: "Switch to power recovery or maintenance preparation".to_string(),
-                    action_ref: format!(
+                    adjust_risk,
+                    can_adjust,
+                ),
+                mk_opt(
+                    format!("prep_power_or_maint:{pid}"),
+                    DilemmaOptionKindV1::SwitchToPowerOrMaintenancePrep,
+                    "Switch to power recovery or maintenance preparation",
+                    format!(
                         "gameplay:prepare_recovery:{}",
                         policy.target_scope.object_id
                     ),
-                    creates_new_request_identity: true,
-                    allowed: state.agents.contains_key(agent_id),
-                    estimated_cost_summary: "Uses direct owner recovery/maintenance quote"
-                        .to_string(),
-                    risk_summary: "Restores electricity/durability margin before resuming policy"
-                        .to_string(),
-                    recommended: !can_adjust,
-                },
-                DilemmaOptionV1 {
-                    option_id: format!("hold:{}", policy.policy_id),
-                    kind: DilemmaOptionKindV1::HoldAndKeepSettledOutput,
-                    label: "Hold line and preserve settled output".to_string(),
-                    action_ref: format!("standing_policy:pause:{}", policy.policy_id),
-                    creates_new_request_identity: false,
-                    allowed: true,
-                    estimated_cost_summary: "0 electricity".to_string(),
-                    risk_summary: "No new dispatches; preserves remaining electricity and outputs"
-                        .to_string(),
-                    recommended: false,
-                },
+                    true,
+                    agent_present,
+                    "Uses direct owner recovery/maintenance quote",
+                    "Restores electricity/durability margin before resuming policy",
+                    !can_adjust,
+                ),
+                mk_opt(
+                    format!("hold:{pid}"),
+                    DilemmaOptionKindV1::HoldAndKeepSettledOutput,
+                    "Hold line and preserve settled output",
+                    format!("standing_policy:pause:{pid}"),
+                    false,
+                    true,
+                    "0 electricity",
+                    "No new dispatches; preserves remaining electricity and outputs",
+                    false,
+                ),
             ]
         }
     }
+}
+
+pub(crate) fn active_intent_unreplaced_bound_grants<'a>(
+    state: &'a WorldState,
+    agent_id: &str,
+    live_owner_id: &str,
+    owner_authorizations: &[&'a AgentDelegationAuthorizationV1],
+    committed_receipts: &[DilemmaCommittedReceiptV1],
+) -> Vec<(
+    &'a oasis7_world_state::AgentIntentV2,
+    &'a AgentDelegationAuthorizationV1,
+)> {
+    let Some(intent) = state
+        .agents
+        .get(agent_id)
+        .and_then(|cell| cell.intent.as_ref())
+        .filter(|intent| {
+            intent.actor_id == live_owner_id
+                && matches!(intent.status.as_str(), "accepted" | "blocked")
+        })
+    else {
+        return Vec::new();
+    };
+    let intent_has_receipts = committed_receipts
+        .iter()
+        .any(|r| r.intent_id.as_deref() == Some(intent.intent_id.as_str()));
+    owner_authorizations
+        .iter()
+        .copied()
+        .filter(|auth| {
+            let bound = if intent_has_receipts {
+                committed_receipts.iter().any(|r| {
+                    r.intent_id.as_deref() == Some(intent.intent_id.as_str())
+                        && r.grant_id.as_deref() == Some(auth.grant.grant_id.as_str())
+                })
+            } else {
+                intent
+                    .target_id
+                    .as_deref()
+                    .is_some_and(|target| target == auth.grant.object_id)
+                    && auth.grant.valid_until_tick >= intent.logical_time
+            };
+            let replaced = owner_authorizations.iter().any(|other| {
+                let covers_actions = other.grant.action_kinds.iter().any(|k| k == "*")
+                    || (!auth.grant.action_kinds.is_empty()
+                        && auth
+                            .grant
+                            .action_kinds
+                            .iter()
+                            .all(|req| other.grant.action_kinds.contains(req)));
+                other.grant.grant_id != auth.grant.grant_id
+                    && other.grant.object_id == auth.grant.object_id
+                    && other.grant.resource_kind == auth.grant.resource_kind
+                    && other.grant.organization_id == auth.grant.organization_id
+                    && covers_actions
+                    && !other.grant.revoked
+                    && state.time >= other.grant.valid_from_tick
+                    && state.time <= other.grant.valid_until_tick
+                    && other.remaining_units > 0
+            });
+            bound && !replaced
+        })
+        .map(|auth| (intent, auth))
+        .collect()
 }
 
 // dark: #9838
@@ -674,25 +763,19 @@ pub fn build_dilemma_inbox_view(input: &DilemmaInboxProjectionInputV1<'_>) -> Di
     else {
         return DilemmaInboxView::default();
     };
-    // Strict audience isolation: spectators and former owners never receive cards.
     if live_owner_id != caller_owner_id {
         return DilemmaInboxView::default();
     }
-
     let (window_completeness, earliest_retained_event_seq) =
         compute_window_completeness(input, agent_id);
     let current_balances = authoritative_balances_for_agent(input.state, agent_id);
-
     let owner_authorizations: Vec<_> = input
         .delegation_authorizations
         .iter()
         .filter(|auth| auth.grant.owner_id == live_owner_id && auth.grant.agent_id == agent_id)
         .cloned()
         .collect();
-
     let mut candidates = Vec::new();
-
-    // 1. StandingPolicyV1 escalations & unresolved OutcomeUnknown requests (filtered to live owner).
     for policy in input.standing_policies {
         if policy.owner_id != live_owner_id || policy.agent_id != agent_id {
             continue;
@@ -764,8 +847,6 @@ pub fn build_dilemma_inbox_view(input: &DilemmaInboxProjectionInputV1<'_>) -> Di
             candidates.push(card);
         }
     }
-
-    // 2. GrantOrControlRisk from expired/exhausted delegation grant bound to an active intent.
     let active_intent = input
         .state
         .agents
@@ -775,137 +856,93 @@ pub fn build_dilemma_inbox_view(input: &DilemmaInboxProjectionInputV1<'_>) -> Di
             intent.actor_id == live_owner_id
                 && matches!(intent.status.as_str(), "accepted" | "blocked")
         });
-    if let Some(intent) = active_intent {
-        let intent_has_receipts = input
-            .committed_receipts
-            .iter()
-            .any(|r| r.intent_id.as_deref() == Some(intent.intent_id.as_str()));
-        for auth in &owner_authorizations {
-            let bound_to_intent = if intent_has_receipts {
-                input.committed_receipts.iter().any(|r| {
-                    r.intent_id.as_deref() == Some(intent.intent_id.as_str())
-                        && r.grant_id.as_deref() == Some(auth.grant.grant_id.as_str())
-                })
-            } else {
-                intent
-                    .target_id
-                    .as_deref()
-                    .is_some_and(|target| target == auth.grant.object_id)
-                    && auth.grant.valid_until_tick >= intent.logical_time
-            };
-            let has_funded_active_grant_for_object = owner_authorizations.iter().any(|other| {
-                let covers_actions = other.grant.action_kinds.iter().any(|k| k == "*")
-                    || (!auth.grant.action_kinds.is_empty()
-                        && auth
-                            .grant
-                            .action_kinds
-                            .iter()
-                            .all(|req| other.grant.action_kinds.contains(req)));
-                other.grant.grant_id != auth.grant.grant_id
-                    && other.grant.object_id == auth.grant.object_id
-                    && other.grant.resource_kind == auth.grant.resource_kind
-                    && other.grant.organization_id == auth.grant.organization_id
-                    && covers_actions
-                    && !other.grant.revoked
-                    && input.state.time >= other.grant.valid_from_tick
-                    && input.state.time <= other.grant.valid_until_tick
-                    && other.remaining_units > 0
+    for (intent, auth) in active_intent_unreplaced_bound_grants(
+        input.state,
+        agent_id,
+        &live_owner_id,
+        &owner_authorizations,
+        input.committed_receipts,
+    ) {
+        let revoked = auth.grant.revoked;
+        let expired = input.state.time > auth.grant.valid_until_tick;
+        let exhausted = auth.remaining_units == 0;
+        if revoked || expired || exhausted {
+            let already_covered = candidates.iter().any(|c| {
+                c.escalation_cause.priority_class == DilemmaPriorityClassV1::GrantOrControlRisk
+                    && c.escalation_cause.target_object_id.as_deref()
+                        == Some(auth.grant.object_id.as_str())
             });
-            if !bound_to_intent || has_funded_active_grant_for_object {
+            if already_covered {
                 continue;
             }
-            let revoked = auth.grant.revoked;
-            let expired = input.state.time > auth.grant.valid_until_tick;
-            let exhausted = auth.remaining_units == 0;
-            if revoked || expired || exhausted {
-                let already_covered = candidates.iter().any(|c| {
-                    c.escalation_cause.priority_class == DilemmaPriorityClassV1::GrantOrControlRisk
-                        && c.escalation_cause.target_object_id.as_deref()
-                            == Some(auth.grant.object_id.as_str())
-                });
-                if already_covered {
-                    continue;
-                }
-                let trigger_kind = if revoked {
-                    "delegation_grant_revoked"
-                } else if expired {
-                    "delegation_grant_expired"
-                } else {
-                    "delegation_grant_budget_exhausted"
-                };
-                let grant_progress = build_scoped_settled_progress_summary(
-                    input,
-                    agent_id,
-                    window_completeness,
-                    earliest_retained_event_seq,
-                    &current_balances,
-                    CardLineageScope::GrantIntent {
-                        grant_id: &auth.grant.grant_id,
-                        intent_id: &intent.intent_id,
-                        object_id: &auth.grant.object_id,
-                    },
-                );
-                let card = DilemmaCardV1 {
-                    card_id: format!("dilemma:grant:{}:{trigger_kind}", auth.grant.grant_id),
-                    agent_id: agent_id.to_string(),
-                    settled_progress_summary: grant_progress,
-                    escalation_cause: DilemmaEscalationCauseV1 {
-                        priority_class: DilemmaPriorityClassV1::GrantOrControlRisk,
-                        trigger_kind: trigger_kind.to_string(),
-                        policy_id: None,
-                        intent_id: Some(intent.intent_id.clone()),
-                        target_object_id: Some(auth.grant.object_id.clone()),
-                        blocking_request_id: None,
-                        observed_value: Some(auth.remaining_units),
-                        threshold_value: Some(auth.grant.limit_units),
-                        blocking_cut_seq: Some(intent.event_seq),
-                        summary: format!(
-                            "Delegation grant {} for {} cannot fund further actions ({trigger_kind}).",
-                            auth.grant.grant_id, auth.grant.object_id
-                        ),
-                    },
-                    verified_options: vec![
-                        DilemmaOptionV1 {
-                            option_id: format!("renew_grant:{}", auth.grant.grant_id),
-                            kind: DilemmaOptionKindV1::RenewOrExpandGrant,
-                            label: "Issue a renewed delegation grant".to_string(),
-                            action_ref: format!(
-                                "agency_control:install_delegation:{}",
-                                auth.grant.object_id
-                            ),
-                            creates_new_request_identity: true,
-                            allowed: true,
-                            estimated_cost_summary: "0 upfront electricity; refreshes grant limit"
-                                .to_string(),
-                            risk_summary: "Authorizes bounded continuation on target scope"
-                                .to_string(),
-                            recommended: true,
-                        },
-                        DilemmaOptionV1 {
-                            option_id: format!("hold_grant:{}", auth.grant.grant_id),
-                            kind: DilemmaOptionKindV1::HoldAndKeepSettledOutput,
-                            label: "Hold current state and retain settled outputs".to_string(),
-                            action_ref: format!(
-                                "agency_control:interrupt_intent:{}",
-                                intent.intent_id
-                            ),
-                            creates_new_request_identity: false,
-                            allowed: true,
-                            estimated_cost_summary: "0 electricity".to_string(),
-                            risk_summary: "Stops pending intent with zero additional spend"
-                                .to_string(),
-                            recommended: false,
-                        },
-                    ],
-                };
-                if card.validate_contract().is_ok() {
-                    candidates.push(card);
-                }
+            let trigger_kind = if revoked {
+                "delegation_grant_revoked"
+            } else if expired {
+                "delegation_grant_expired"
+            } else {
+                "delegation_grant_budget_exhausted"
+            };
+            let grant_progress = build_scoped_settled_progress_summary(
+                input,
+                agent_id,
+                window_completeness,
+                earliest_retained_event_seq,
+                &current_balances,
+                CardLineageScope::GrantIntent {
+                    grant_id: &auth.grant.grant_id,
+                    intent_id: &intent.intent_id,
+                    object_id: &auth.grant.object_id,
+                },
+            );
+            let card = DilemmaCardV1 {
+                card_id: format!("dilemma:grant:{}:{trigger_kind}", auth.grant.grant_id),
+                agent_id: agent_id.to_string(),
+                settled_progress_summary: grant_progress,
+                escalation_cause: DilemmaEscalationCauseV1 {
+                    priority_class: DilemmaPriorityClassV1::GrantOrControlRisk,
+                    trigger_kind: trigger_kind.to_string(),
+                    policy_id: None,
+                    intent_id: Some(intent.intent_id.clone()),
+                    target_object_id: Some(auth.grant.object_id.clone()),
+                    blocking_request_id: None,
+                    observed_value: Some(auth.remaining_units),
+                    threshold_value: Some(auth.grant.limit_units),
+                    blocking_cut_seq: Some(intent.event_seq),
+                    summary: format!(
+                        "Delegation grant {} for {} cannot fund further actions ({trigger_kind}).",
+                        auth.grant.grant_id, auth.grant.object_id
+                    ),
+                },
+                verified_options: vec![
+                    mk_opt(
+                        format!("renew_grant:{}", auth.grant.grant_id),
+                        DilemmaOptionKindV1::RenewOrExpandGrant,
+                        "Issue a renewed delegation grant",
+                        format!("agency_control:install_delegation:{}", auth.grant.object_id),
+                        true,
+                        true,
+                        "0 upfront electricity; refreshes grant limit",
+                        "Authorizes bounded continuation on target scope",
+                        true,
+                    ),
+                    mk_opt(
+                        format!("hold_grant:{}", auth.grant.grant_id),
+                        DilemmaOptionKindV1::HoldAndKeepSettledOutput,
+                        "Hold current state and retain settled outputs",
+                        format!("agency_control:interrupt_intent:{}", intent.intent_id),
+                        false,
+                        true,
+                        "0 electricity",
+                        "Stops pending intent with zero additional spend",
+                        false,
+                    ),
+                ],
+            };
+            if card.validate_contract().is_ok() {
+                candidates.push(card);
             }
         }
     }
-
-    // 3. Domain OutputContainerFull / DurabilityExhausted / FactoryProductionStatus::Blocked.
     for factory in input.state.factories.values() {
         if factory.builder_agent_id != agent_id {
             continue;
@@ -959,36 +996,102 @@ pub fn build_dilemma_inbox_view(input: &DilemmaInboxProjectionInputV1<'_>) -> Di
                     }),
             },
             verified_options: vec![
-                DilemmaOptionV1 {
-                    option_id: format!("clear_or_repair:{}", factory.factory_id),
-                    kind: DilemmaOptionKindV1::ClearOutputOrRepairFactory,
-                    label: "Transfer output or maintain factory durability".to_string(),
-                    action_ref: format!("gameplay:clear_or_repair:{}", factory.factory_id),
-                    creates_new_request_identity: true,
-                    allowed: input.state.agents.contains_key(agent_id),
-                    estimated_cost_summary: "Quoted transfer or maintenance parts cost".to_string(),
-                    risk_summary: "Unblocks factory slot for next production batch".to_string(),
-                    recommended: true,
-                },
-                DilemmaOptionV1 {
-                    option_id: format!("hold_factory:{}", factory.factory_id),
-                    kind: DilemmaOptionKindV1::HoldAndKeepSettledOutput,
-                    label: "Hold factory idle and keep settled stock".to_string(),
-                    action_ref: format!("gameplay:hold_factory:{}", factory.factory_id),
-                    creates_new_request_identity: false,
-                    allowed: true,
-                    estimated_cost_summary: "0 electricity".to_string(),
-                    risk_summary: "Leaves settled outputs untouched in output ledger".to_string(),
-                    recommended: false,
-                },
+                mk_opt(
+                    format!("clear_or_repair:{}", factory.factory_id),
+                    DilemmaOptionKindV1::ClearOutputOrRepairFactory,
+                    "Transfer output or maintain factory durability",
+                    format!("gameplay:clear_or_repair:{}", factory.factory_id),
+                    true,
+                    input.state.agents.contains_key(agent_id),
+                    "Quoted transfer or maintenance parts cost",
+                    "Unblocks factory slot for next production batch",
+                    true,
+                ),
+                mk_opt(
+                    format!("hold_factory:{}", factory.factory_id),
+                    DilemmaOptionKindV1::HoldAndKeepSettledOutput,
+                    "Hold factory idle and keep settled stock",
+                    format!("gameplay:hold_factory:{}", factory.factory_id),
+                    false,
+                    true,
+                    "0 electricity",
+                    "Leaves settled outputs untouched in output ledger",
+                    false,
+                ),
             ],
         };
         if card.validate_contract().is_ok() {
             candidates.push(card);
         }
     }
-
     DilemmaInboxView::from_candidates(window_completeness, candidates)
+}
+
+#[cfg(test)]
+pub(crate) fn test_intent(
+    agent_id: &str,
+    actor_id: &str,
+    target_id: &str,
+    seq: u64,
+) -> oasis7_world_state::AgentIntentV2 {
+    oasis7_world_state::AgentIntentV2 {
+        schema_version: oasis7_world_state::agent_cell::AGENT_INTENT_V2_SCHEMA_VERSION,
+        agent_id: agent_id.into(),
+        intent_id: format!("intent-{target_id}"),
+        kind: "gameplay_directive".into(),
+        summary: format!("Run {target_id}"),
+        target_id: Some(target_id.into()),
+        effect_intent_id: None,
+        intent_tick: Some(150),
+        world_id: Some("w1".into()),
+        reorg_epoch: None,
+        authority_scope: None,
+        status: "accepted".into(),
+        source: "player".into(),
+        logical_time: 150,
+        event_seq: seq,
+        updated_at: 150,
+        receipt_ref: None,
+        reason_code: None,
+        reason_summary: None,
+        replaced_by: None,
+        actor_id: actor_id.into(),
+        request_digest: "dig-1".into(),
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn test_auth_for(
+    owner_id: &str,
+    agent_id: &str,
+    grant_id: &str,
+    object_id: &str,
+    limit_units: u64,
+    spent_units: u64,
+    revoked: bool,
+) -> AgentDelegationAuthorizationV1 {
+    AgentDelegationAuthorizationV1 {
+        grant: oasis7_agent_api::world_quote::AgentDelegationGrantV1 {
+            grant_id: grant_id.into(),
+            source_id: format!("starter_claim:{agent_id}:0"),
+            issuer_id: owner_id.into(),
+            owner_id: owner_id.into(),
+            organization_id: None,
+            agent_id: agent_id.into(),
+            object_id: object_id.into(),
+            action_kinds: vec!["ScheduleRecipe".into()],
+            revision: 1,
+            period_id: "p1".into(),
+            valid_from_tick: 0,
+            valid_until_tick: 10_000,
+            limit_units,
+            resource_kind: "electricity".into(),
+            revoked,
+        },
+        cost_units: 0,
+        spent_units,
+        remaining_units: limit_units.saturating_sub(spent_units),
+    }
 }
 
 #[cfg(test)]

@@ -26,6 +26,7 @@ fn base_folding_input<'a>(
         selected_candidate_consumes: &[],
         delegation_authorizations: &[],
         standing_policies: &[],
+        committed_receipts: &[],
         retained_domain_events: &[],
         requester_transit_job_ids: &[],
     }
@@ -63,7 +64,6 @@ fn starter_folding_foregrounds_materials_and_elevates_consumed_secondary_metrics
             ("smelter_slag".to_string(), 3),
         ]),
     );
-
     let collapsed =
         build_starter_cognitive_folding_view(&base_folding_input(&state, "player-1", "agent-1"));
     assert!(collapsed.starter_folding_active);
@@ -77,14 +77,12 @@ fn starter_folding_foregrounds_materials_and_elevates_consumed_secondary_metrics
     );
     assert!(collapsed.secondary_drawer_default_collapsed);
     assert!(collapsed.elevated_metric_ids.is_empty());
-
     let elevated = build_starter_cognitive_folding_view(&StarterCognitiveFoldingInputV1 {
         selected_candidate_consumes: &[SecondaryMetricKindV1::DataResource],
         ..base_folding_input(&state, "player-1", "agent-1")
     });
     assert!(!elevated.secondary_drawer_default_collapsed);
     assert_eq!(elevated.elevated_metric_ids, vec!["data_resource"]);
-
     let owned_claim: oasis7_world_state::AgentClaimState =
         serde_json::from_value(serde_json::json!({
             "target_agent_id": "agent-claimed-2",
@@ -99,7 +97,36 @@ fn starter_folding_foregrounds_materials_and_elevates_consumed_secondary_metrics
         build_starter_cognitive_folding_view(&base_folding_input(&state, "player-1", "agent-1"));
     assert!(!grace_view.secondary_drawer_default_collapsed);
     assert_eq!(grace_view.elevated_metric_ids, vec!["liquid_oc"]);
-
+    state.agent_claims.clear();
+    state.time = 200;
+    state.agents.get_mut("agent-1").unwrap().intent = Some(crate::dilemma_inbox::test_intent(
+        "agent-1", "player-1", "fac-1", 4,
+    ));
+    let unrelated_only = [crate::dilemma_inbox::test_auth_for(
+        "player-1",
+        "agent-1",
+        "g-other",
+        "fac-other",
+        50,
+        0,
+        true,
+    )];
+    let unrelated_view = build_starter_cognitive_folding_view(&StarterCognitiveFoldingInputV1 {
+        delegation_authorizations: &unrelated_only,
+        ..base_folding_input(&state, "player-1", "agent-1")
+    });
+    assert!(unrelated_view.elevated_metric_ids.is_empty());
+    let bound_revoked = [crate::dilemma_inbox::test_auth_for(
+        "player-1", "agent-1", "g-fac1", "fac-1", 50, 0, true,
+    )];
+    let intent_grant_view = build_starter_cognitive_folding_view(&StarterCognitiveFoldingInputV1 {
+        delegation_authorizations: &bound_revoked,
+        ..base_folding_input(&state, "player-1", "agent-1")
+    });
+    assert_eq!(
+        intent_grant_view.elevated_metric_ids,
+        vec!["capability_grant_budget"]
+    );
     let unauthorized =
         build_starter_cognitive_folding_view(&base_folding_input(&state, "player-2", "agent-1"));
     assert_eq!(unauthorized.owner_electricity, 0);
@@ -262,7 +289,6 @@ fn pipeline_summary_projects_stages_and_excludes_consumed_outputs_and_resumed_fa
             next_recheck: None,
         },
     );
-
     let view =
         build_starter_cognitive_folding_view(&base_folding_input(&state, "player-1", "agent-1"));
     assert_eq!(view.pipeline_summary.total_entries, 5);
@@ -337,7 +363,6 @@ fn settled_transit_attributes_to_shipment_requester_not_route_tariff_recipient()
             reroute_count: 0,
         },
     )];
-
     let requester_view = build_starter_cognitive_folding_view(&StarterCognitiveFoldingInputV1 {
         retained_domain_events: &retained,
         ..base_folding_input(&state, "player-1", "agent-1")
@@ -349,7 +374,6 @@ fn settled_transit_attributes_to_shipment_requester_not_route_tariff_recipient()
         .find(|s| s.stage == PipelineFourStateKindV1::OutputReady)
         .unwrap();
     assert_eq!(req_ready.count, 1);
-
     let route_owner_view = build_starter_cognitive_folding_view(&StarterCognitiveFoldingInputV1 {
         retained_domain_events: &retained,
         ..base_folding_input(&state, "player-2", "route-owner")

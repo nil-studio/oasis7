@@ -5,8 +5,6 @@ use oasis7_agent_api::standing_policy::{
     StandingPolicyTargetScopeV1,
 };
 use oasis7_agent_api::world_action::GeoPos;
-use oasis7_agent_api::world_quote::AgentDelegationGrantV1;
-use oasis7_world_state::agent_cell::{AGENT_INTENT_V2_SCHEMA_VERSION, AgentIntentV2};
 use oasis7_world_state::gameplay_state::StarterOcClaimState;
 use oasis7_world_state::{AgentCell, AgentState};
 
@@ -72,35 +70,37 @@ fn sample_policy(
     }
 }
 
+fn sample_esc(
+    policy_id: &str,
+    trigger_kind: StandingPolicyEscalationTriggerKindV1,
+    observed_value: u64,
+    threshold_value: u64,
+    blocking_cut_seq: u64,
+    blocking_request_id: Option<&str>,
+) -> StandingPolicyV1 {
+    sample_policy(
+        "player-a",
+        "agent-1",
+        policy_id,
+        StandingPolicyStatusV1::Escalated(StandingPolicyEscalationRecordV1 {
+            trigger_kind,
+            observed_value,
+            threshold_value,
+            blocking_cut_seq,
+            blocking_request_id: blocking_request_id.map(str::to_string),
+            detail: policy_id.into(),
+        }),
+    )
+}
+
 fn sample_auth(
-    grant_id: &str,
-    object_id: &str,
-    limit_units: u64,
-    spent_units: u64,
-    revoked: bool,
+    gid: &str,
+    obj: &str,
+    lim: u64,
+    spent: u64,
+    rev: bool,
 ) -> AgentDelegationAuthorizationV1 {
-    AgentDelegationAuthorizationV1 {
-        grant: AgentDelegationGrantV1 {
-            grant_id: grant_id.into(),
-            source_id: "starter_claim:agent-1:0".into(),
-            issuer_id: "player-a".into(),
-            owner_id: "player-a".into(),
-            organization_id: None,
-            agent_id: "agent-1".into(),
-            object_id: object_id.into(),
-            action_kinds: vec!["ScheduleRecipe".into()],
-            revision: 1,
-            period_id: "p1".into(),
-            valid_from_tick: 0,
-            valid_until_tick: 10_000,
-            limit_units,
-            resource_kind: "electricity".into(),
-            revoked,
-        },
-        cost_units: 0,
-        spent_units,
-        remaining_units: limit_units.saturating_sub(spent_units),
-    }
+    test_auth_for("player-a", "agent-1", gid, obj, lim, spent, rev)
 }
 
 fn base_input<'a>(state: &'a WorldState) -> DilemmaInboxProjectionInputV1<'a> {
@@ -153,18 +153,13 @@ fn recipe_completed_event(
 #[test]
 fn prior_outcome_unknown_exposes_sole_reconcile_option_and_ranks_first() {
     let state = sample_state_with_owner("agent-1", "player-a");
-    let mut unknown_policy = sample_policy(
-        "player-a",
-        "agent-1",
+    let mut unknown_policy = sample_esc(
         "policy-unknown",
-        StandingPolicyStatusV1::Escalated(StandingPolicyEscalationRecordV1 {
-            trigger_kind: StandingPolicyEscalationTriggerKindV1::PriorOutcomeUnknown,
-            observed_value: 1,
-            threshold_value: 0,
-            blocking_cut_seq: 20,
-            blocking_request_id: Some("req-99".into()),
-            detail: "Unknown outcome".into(),
-        }),
+        StandingPolicyEscalationTriggerKindV1::PriorOutcomeUnknown,
+        1,
+        0,
+        20,
+        Some("req-99"),
     );
     unknown_policy.last_submitted_request = Some(StandingPolicySubmittedRequestV1 {
         request_id: "req-99".into(),
@@ -173,31 +168,21 @@ fn prior_outcome_unknown_exposes_sole_reconcile_option_and_ranks_first() {
         planned_delta: 2,
         disposition: StandingPolicyRequestDispositionV1::OutcomeUnknown,
     });
-    let floor_policy = sample_policy(
-        "player-a",
-        "agent-1",
+    let floor_policy = sample_esc(
         "policy-floor",
-        StandingPolicyStatusV1::Escalated(StandingPolicyEscalationRecordV1 {
-            trigger_kind: StandingPolicyEscalationTriggerKindV1::ElectricityFloorBreached,
-            observed_value: 6,
-            threshold_value: 10,
-            blocking_cut_seq: 10,
-            blocking_request_id: None,
-            detail: "Electricity floor breached".into(),
-        }),
+        StandingPolicyEscalationTriggerKindV1::ElectricityFloorBreached,
+        6,
+        10,
+        10,
+        None,
     );
-    let grant_policy = sample_policy(
-        "player-a",
-        "agent-1",
+    let grant_policy = sample_esc(
         "policy-grant",
-        StandingPolicyStatusV1::Escalated(StandingPolicyEscalationRecordV1 {
-            trigger_kind: StandingPolicyEscalationTriggerKindV1::GrantBudgetExhausted,
-            observed_value: 8,
-            threshold_value: 2,
-            blocking_cut_seq: 15,
-            blocking_request_id: None,
-            detail: "Grant budget exhausted".into(),
-        }),
+        StandingPolicyEscalationTriggerKindV1::GrantBudgetExhausted,
+        8,
+        2,
+        15,
+        None,
     );
     let mut pending_active = sample_policy(
         "player-a",
@@ -213,7 +198,6 @@ fn prior_outcome_unknown_exposes_sole_reconcile_option_and_ranks_first() {
         disposition: StandingPolicyRequestDispositionV1::Pending,
     });
     let policies = vec![pending_active, floor_policy, grant_policy, unknown_policy];
-
     let view = build_dilemma_inbox_view(&DilemmaInboxProjectionInputV1 {
         standing_policies: &policies,
         ..base_input(&state)
@@ -244,25 +228,19 @@ fn prior_outcome_unknown_exposes_sole_reconcile_option_and_ranks_first() {
 fn truncated_or_snapshot_only_journal_marks_gap_without_synthesizing_outputs_and_isolates_owners() {
     let mut state = sample_state_with_owner("agent-1", "player-a");
     state.time = 5_000;
-    let policy = sample_policy(
-        "player-a",
-        "agent-1",
+    let policy = sample_esc(
         "policy-floor",
-        StandingPolicyStatusV1::Escalated(StandingPolicyEscalationRecordV1 {
-            trigger_kind: StandingPolicyEscalationTriggerKindV1::ElectricityFloorBreached,
-            observed_value: 3,
-            threshold_value: 10,
-            blocking_cut_seq: 55,
-            blocking_request_id: None,
-            detail: "Floor hit".into(),
-        }),
+        StandingPolicyEscalationTriggerKindV1::ElectricityFloorBreached,
+        3,
+        10,
+        55,
+        None,
     );
     let retained = vec![(
         50,
         recipe_completed_event(7, "factory-1", "recipe.smelter.iron_ingot", "iron_ingot", 4),
     )];
     let auth = sample_auth("grant-1", "factory-1", 100, 24, false);
-
     let gap_view = build_dilemma_inbox_view(&DilemmaInboxProjectionInputV1 {
         retained_domain_events: &retained,
         journal_evicted_count: 18,
@@ -291,7 +269,6 @@ fn truncated_or_snapshot_only_journal_marks_gap_without_synthesizing_outputs_and
             .settled_grant_spent_units,
         0
     );
-
     let snapshot_only_view = build_dilemma_inbox_view(&DilemmaInboxProjectionInputV1 {
         earliest_retained_event_seq_override: None,
         latest_known_event_seq_override: None,
@@ -303,7 +280,6 @@ fn truncated_or_snapshot_only_journal_marks_gap_without_synthesizing_outputs_and
         snapshot_only_view.window_completeness,
         DilemmaWindowCompletenessV1::SnapshotFallbackWithGap
     );
-
     let revoked_live_owner_view = build_dilemma_inbox_view(&DilemmaInboxProjectionInputV1 {
         retained_domain_events: &retained,
         latest_known_event_seq_override: Some(55),
@@ -313,7 +289,6 @@ fn truncated_or_snapshot_only_journal_marks_gap_without_synthesizing_outputs_and
         ..base_input(&state)
     });
     assert!(revoked_live_owner_view.cards.is_empty());
-
     let other_owner_view = build_dilemma_inbox_view(&DilemmaInboxProjectionInputV1 {
         retained_domain_events: &retained,
         latest_known_event_seq_override: Some(55),
@@ -329,34 +304,23 @@ fn truncated_or_snapshot_only_journal_marks_gap_without_synthesizing_outputs_and
 #[test]
 fn card_summary_scopes_outputs_and_grant_spend_without_double_counting_internal_transits() {
     let state = sample_state_with_owner("agent-1", "player-a");
-    let policy_a = sample_policy(
-        "player-a",
-        "agent-1",
+    let policy_a = sample_esc(
         "policy-a",
-        StandingPolicyStatusV1::Escalated(StandingPolicyEscalationRecordV1 {
-            trigger_kind: StandingPolicyEscalationTriggerKindV1::ElectricityFloorBreached,
-            observed_value: 4,
-            threshold_value: 10,
-            blocking_cut_seq: 30,
-            blocking_request_id: None,
-            detail: "Policy A floor hit".into(),
-        }),
+        StandingPolicyEscalationTriggerKindV1::ElectricityFloorBreached,
+        4,
+        10,
+        30,
+        None,
     );
-    let mut policy_b = sample_policy(
-        "player-a",
-        "agent-1",
+    let mut policy_b = sample_esc(
         "policy-b",
-        StandingPolicyStatusV1::Escalated(StandingPolicyEscalationRecordV1 {
-            trigger_kind: StandingPolicyEscalationTriggerKindV1::DurabilityBelowThreshold,
-            observed_value: 200_000,
-            threshold_value: 300_000,
-            blocking_cut_seq: 31,
-            blocking_request_id: None,
-            detail: "Policy B durability floor hit".into(),
-        }),
+        StandingPolicyEscalationTriggerKindV1::DurabilityBelowThreshold,
+        200_000,
+        300_000,
+        31,
+        None,
     );
     policy_b.target_scope.object_id = "factory-2".into();
-
     let mk_rcpt =
         |id: &str, pid: &str, tid: &str, aid: u64, cost: u64, ev: u64| DilemmaCommittedReceiptV1 {
             receipt_id: id.into(),
@@ -458,7 +422,6 @@ fn card_summary_scopes_outputs_and_grant_spend_without_double_counting_internal_
             .iter()
             .any(|r| r == "transit_receipt:103")
     );
-
     let card_b = view
         .cards
         .iter()
@@ -487,31 +450,8 @@ fn card_summary_scopes_outputs_and_grant_spend_without_double_counting_internal_
 fn grant_risk_cards_surface_bound_revoked_grant_and_ignore_unrelated_grants() {
     let mut state = sample_state_with_owner("agent-1", "player-a");
     state.time = 200;
-    state.agents.get_mut("agent-1").unwrap().intent = Some(AgentIntentV2 {
-        schema_version: AGENT_INTENT_V2_SCHEMA_VERSION,
-        agent_id: "agent-1".into(),
-        intent_id: "intent-fac-2".into(),
-        kind: "gameplay_directive".into(),
-        summary: "Run factory-2".into(),
-        target_id: Some("factory-2".into()),
-        effect_intent_id: None,
-        intent_tick: Some(150),
-        world_id: Some("w1".into()),
-        reorg_epoch: None,
-        authority_scope: None,
-        status: "accepted".into(),
-        source: "player".into(),
-        logical_time: 150,
-        event_seq: 12,
-        updated_at: 150,
-        receipt_ref: None,
-        reason_code: None,
-        reason_summary: None,
-        replaced_by: None,
-        actor_id: "player-a".into(),
-        request_digest: "dig-1".into(),
-    });
-
+    state.agents.get_mut("agent-1").unwrap().intent =
+        Some(test_intent("agent-1", "player-a", "factory-2", 12));
     let mut transfer_only_fac_2 = sample_auth("grant-fac-2-transfer", "factory-2", 50, 0, false);
     transfer_only_fac_2.grant.action_kinds = vec!["TransferMaterial".into()];
     let auths = vec![

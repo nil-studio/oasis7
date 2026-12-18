@@ -31,6 +31,7 @@ pub struct StarterCognitiveFoldingInputV1<'a> {
     pub selected_candidate_consumes: &'a [SecondaryMetricKindV1],
     pub delegation_authorizations: &'a [AgentDelegationAuthorizationV1],
     pub standing_policies: &'a [StandingPolicyV1],
+    pub committed_receipts: &'a [crate::dilemma_inbox::DilemmaCommittedReceiptV1],
     pub retained_domain_events: &'a [(u64, DomainEvent)],
     pub requester_transit_job_ids: &'a [u64],
 }
@@ -68,19 +69,7 @@ impl PlayerFlywheelReadProjectionV1 {
     }
 }
 
-fn resolve_live_owner_id(
-    state: &WorldState,
-    agent_id: &str,
-    authoritative_live_owner_id: Option<Option<&str>>,
-) -> Option<String> {
-    match authoritative_live_owner_id {
-        Some(Some(owner)) if !owner.is_empty() => Some(owner.to_string()),
-        Some(_) => None,
-        None => state
-            .resolved_agent_owner(agent_id)
-            .map(|resolved| resolved.player_id),
-    }
-}
+use crate::dilemma_inbox::{ledger_owned_by_agent, owned_material_ledgers, resolve_live_owner_id};
 
 fn humanize_material_label(kind: &str) -> String {
     kind.split(['_', '.', '-'])
@@ -118,26 +107,7 @@ fn collect_foreground_materials(
     state: &WorldState,
     agent_id: &str,
 ) -> Vec<FoldedResourceReadoutV1> {
-    let mut ledgers = vec![MaterialLedgerId::agent(agent_id)];
-    for factory in state.factories.values() {
-        if factory.builder_agent_id == agent_id {
-            if !ledgers.contains(&factory.input_ledger) {
-                ledgers.push(factory.input_ledger.clone());
-            }
-            if !ledgers.contains(&factory.output_ledger) {
-                ledgers.push(factory.output_ledger.clone());
-            }
-        }
-    }
-    for site_auth in state.factory_site_authorities.values() {
-        if site_auth.owner_agent_id == agent_id {
-            let site_ledger = MaterialLedgerId::Site(site_auth.site_id.clone());
-            if !ledgers.contains(&site_ledger) {
-                ledgers.push(site_ledger);
-            }
-        }
-    }
-
+    let ledgers = owned_material_ledgers(state, agent_id);
     let mut totals: BTreeMap<String, u64> = BTreeMap::new();
     for ledger in &ledgers {
         if let Some(balances) = state.material_ledgers.get(ledger) {
@@ -149,7 +119,6 @@ fn collect_foreground_materials(
             }
         }
     }
-
     totals
         .into_iter()
         .map(|(kind, amount)| {
@@ -173,7 +142,6 @@ fn build_secondary_metrics(
     let account_balance = agent_id
         .and_then(|aid| input.state.main_token_balances.get(aid))
         .or_else(|| owner_id.and_then(|oid| input.state.main_token_balances.get(oid)));
-
     let restricted_claim_balance = account_balance
         .map(|b| b.restricted_starter_claim_balance)
         .or_else(|| {
@@ -183,8 +151,6 @@ fn build_secondary_metrics(
         })
         .unwrap_or(0);
     let liquid_oc_balance = account_balance.map_or(0, |b| b.liquid_balance);
-
-    // 1. Restricted slot-1 claim
     let consumes_claim = input
         .selected_candidate_consumes
         .contains(&SecondaryMetricKindV1::RestrictedSlot1Claim);
@@ -198,8 +164,6 @@ fn build_secondary_metrics(
     } else {
         None
     };
-
-    // 2. Liquid OC
     let consumes_liquid_oc = input
         .selected_candidate_consumes
         .contains(&SecondaryMetricKindV1::LiquidOc);
@@ -219,8 +183,6 @@ fn build_secondary_metrics(
     } else {
         None
     };
-
-    // 3. CapabilityGrantV2 / native delegation cumulative budget
     let consumes_grant = input
         .selected_candidate_consumes
         .contains(&SecondaryMetricKindV1::CapabilityGrantBudget);
@@ -265,10 +227,29 @@ fn build_secondary_metrics(
                         || auth.remaining_units.saturating_mul(5) <= auth.grant.limit_units
                 })
     });
+    let has_intent_grant_risk = match (owner_id, agent_id) {
+        (Some(oid), Some(aid)) => crate::dilemma_inbox::active_intent_unreplaced_bound_grants(
+            input.state,
+            aid,
+            oid,
+            &scoped_auths,
+            input.committed_receipts,
+        )
+        .into_iter()
+        .any(|(_, auth)| {
+            auth.grant.revoked
+                || input.state.time < auth.grant.valid_from_tick
+                || input.state.time > auth.grant.valid_until_tick
+                || auth.remaining_units == 0
+                || auth.remaining_units.saturating_mul(5) <= auth.grant.limit_units
+        }),
+        _ => false,
+    };
     let low_active_grant = grant_limit > 0 && grant_remaining.saturating_mul(5) <= grant_limit;
-    let grant_elevated = consumes_grant || has_policy_grant_risk || low_active_grant;
-    let grant_reason = if has_policy_grant_risk {
-        Some("Standing policy bound grant is revoked, expired, or <= 20% budget.".to_string())
+    let grant_elevated =
+        consumes_grant || has_policy_grant_risk || has_intent_grant_risk || low_active_grant;
+    let grant_reason = if has_policy_grant_risk || has_intent_grant_risk {
+        Some("Bound delegation grant is revoked, expired, or <= 20% budget.".to_string())
     } else if low_active_grant {
         Some("Delegation grant remaining budget is <= 20% of limit.".to_string())
     } else if consumes_grant {
@@ -276,8 +257,6 @@ fn build_secondary_metrics(
     } else {
         None
     };
-
-    // 4. Data resource
     let data_amount = agent_id
         .and_then(|aid| input.state.agents.get(aid))
         .map(|cell| u64::try_from(cell.state.resources.get(ResourceKind::Data).max(0)).unwrap_or(0))
@@ -293,45 +272,59 @@ fn build_secondary_metrics(
             "Selected action consumes Data resource.".to_string()
         }
     });
-
-    vec![
-        SecondaryMetricReadoutV1 {
-            kind: SecondaryMetricKindV1::RestrictedSlot1Claim,
-            metric_id: "restricted_slot_1_claim".to_string(),
-            label: "Restricted Slot-1 Claim".to_string(),
-            current_value: restricted_claim_balance,
-            limit_or_cap: None,
-            attention_elevation: claim_elevated,
-            elevation_reason: claim_reason,
-        },
-        SecondaryMetricReadoutV1 {
-            kind: SecondaryMetricKindV1::LiquidOc,
-            metric_id: "liquid_oc".to_string(),
-            label: "Liquid OC".to_string(),
-            current_value: liquid_oc_balance,
-            limit_or_cap: None,
-            attention_elevation: liquid_elevated,
-            elevation_reason: liquid_reason,
-        },
-        SecondaryMetricReadoutV1 {
-            kind: SecondaryMetricKindV1::CapabilityGrantBudget,
-            metric_id: "capability_grant_budget".to_string(),
-            label: "Delegation Grant Budget".to_string(),
-            current_value: grant_remaining,
-            limit_or_cap: (grant_limit > 0).then_some(grant_limit),
-            attention_elevation: grant_elevated,
-            elevation_reason: grant_reason,
-        },
-        SecondaryMetricReadoutV1 {
-            kind: SecondaryMetricKindV1::DataResource,
-            metric_id: "data_resource".to_string(),
-            label: "Data".to_string(),
-            current_value: data_amount,
-            limit_or_cap: None,
-            attention_elevation: data_elevated,
-            elevation_reason: data_reason,
-        },
+    [
+        (
+            SecondaryMetricKindV1::RestrictedSlot1Claim,
+            "restricted_slot_1_claim",
+            "Restricted Slot-1 Claim",
+            restricted_claim_balance,
+            None,
+            claim_elevated,
+            claim_reason,
+        ),
+        (
+            SecondaryMetricKindV1::LiquidOc,
+            "liquid_oc",
+            "Liquid OC",
+            liquid_oc_balance,
+            None,
+            liquid_elevated,
+            liquid_reason,
+        ),
+        (
+            SecondaryMetricKindV1::CapabilityGrantBudget,
+            "capability_grant_budget",
+            "Delegation Grant Budget",
+            grant_remaining,
+            (grant_limit > 0).then_some(grant_limit),
+            grant_elevated,
+            grant_reason,
+        ),
+        (
+            SecondaryMetricKindV1::DataResource,
+            "data_resource",
+            "Data",
+            data_amount,
+            None,
+            data_elevated,
+            data_reason,
+        ),
     ]
+    .into_iter()
+    .map(
+        |(kind, id, label, current_value, limit_or_cap, attention_elevation, elevation_reason)| {
+            SecondaryMetricReadoutV1 {
+                kind,
+                metric_id: id.to_string(),
+                label: label.to_string(),
+                current_value,
+                limit_or_cap,
+                attention_elevation,
+                elevation_reason,
+            }
+        },
+    )
+    .collect()
 }
 
 fn is_fresh_factory_production_failure_disposition(
@@ -383,21 +376,6 @@ fn claim_available_ledger_stock(
     claimed
 }
 
-fn ledger_owned_by_agent(state: &WorldState, ledger: &MaterialLedgerId, agent_id: &str) -> bool {
-    match ledger {
-        MaterialLedgerId::Agent(owner) => owner == agent_id,
-        MaterialLedgerId::Factory(fid) => state
-            .factories
-            .get(fid)
-            .is_some_and(|factory| factory.builder_agent_id == agent_id),
-        MaterialLedgerId::Site(sid) => state
-            .factory_site_authorities
-            .get(sid)
-            .is_some_and(|auth| auth.owner_agent_id == agent_id),
-        MaterialLedgerId::World => false,
-    }
-}
-
 fn collect_m4_lifecycle_bucket_entries(
     state: &WorldState,
     agent_id: &str,
@@ -407,8 +385,6 @@ fn collect_m4_lifecycle_bucket_entries(
     requester_transit_job_ids: &[u64],
 ) -> Vec<M4LifecycleBucketEntryV1> {
     let mut entries = Vec::new();
-
-    // 1. QueuedIndustrialAdmission: accepted industrial root or queued player instruction before pending job.
     let active_root_ids: BTreeSet<&str> = state
         .pending_recipe_jobs
         .values()
@@ -469,8 +445,6 @@ fn collect_m4_lifecycle_bucket_entries(
             summary: format!("Queued instruction: {}", intent.summary),
         });
     }
-
-    // 2. PendingFactoryBuild
     for job in state.pending_factory_builds.values() {
         if job.builder_agent_id == agent_id {
             entries.push(M4LifecycleBucketEntryV1 {
@@ -487,8 +461,6 @@ fn collect_m4_lifecycle_bucket_entries(
             });
         }
     }
-
-    // 3. PendingRecipeExecution
     for job in state.pending_recipe_jobs.values() {
         if job.requester_agent_id == agent_id {
             entries.push(M4LifecycleBucketEntryV1 {
@@ -509,8 +481,6 @@ fn collect_m4_lifecycle_bucket_entries(
             });
         }
     }
-
-    // 4. PendingMaterialTransit
     for job in state.pending_material_transits.values() {
         if job.requester_agent_id == agent_id {
             entries.push(M4LifecycleBucketEntryV1 {
@@ -531,10 +501,7 @@ fn collect_m4_lifecycle_bucket_entries(
             });
         }
     }
-
     let mut remaining_ready_stock: BTreeMap<(MaterialLedgerId, String), i64> = BTreeMap::new();
-
-    // 5. SettledRecipeOutput (reconciled against unconsumed output ledger balances, newest first)
     let mut settled_recipe_entries = Vec::new();
     for receipt in state.recipe_completion_receipts.values().rev() {
         if receipt.requester_agent_id != agent_id {
@@ -572,8 +539,6 @@ fn collect_m4_lifecycle_bucket_entries(
     }
     settled_recipe_entries.reverse();
     entries.extend(settled_recipe_entries);
-
-    // 6. SettledLogisticsTransfer (reconciled against unconsumed destination stock, newest first)
     let mut direct_transfer_entries = Vec::new();
     for receipt in state.direct_material_transfer_receipts.values().rev() {
         if receipt.requester_agent_id != agent_id {
@@ -607,7 +572,6 @@ fn collect_m4_lifecycle_bucket_entries(
     }
     direct_transfer_entries.reverse();
     entries.extend(direct_transfer_entries);
-
     type TransitCandidate = (MaterialLedgerId, String, i64, Option<String>);
     let mut requester_settled_transits: BTreeMap<u64, TransitCandidate> = BTreeMap::new();
     let mut record_completed_transit = |event: &DomainEvent| {
@@ -692,8 +656,6 @@ fn collect_m4_lifecycle_bucket_entries(
     }
     transit_entries.reverse();
     entries.extend(transit_entries);
-
-    // 7. BlockedProductionOrLifecycle (filtered by live blocker freshness)
     let mut fresh_failure_factory_ids = BTreeSet::new();
     for disposition in state.factory_production_failure_dispositions.values() {
         if disposition.requester_agent_id == agent_id
@@ -766,7 +728,6 @@ fn collect_m4_lifecycle_bucket_entries(
             }
         }
     }
-
     entries
 }
 
@@ -781,7 +742,6 @@ pub fn build_starter_cognitive_folding_view(
         }
         _ => None,
     };
-
     let Some(agent_id) = input
         .controlled_agent_id
         .filter(|_| authorized_owner.is_some())
@@ -806,7 +766,6 @@ pub fn build_starter_cognitive_folding_view(
             pipeline_summary: FourStatePipelineSummaryV1::from_bucket_entries(Vec::new()),
         };
     };
-
     let electricity_raw = input
         .state
         .agents
@@ -831,7 +790,6 @@ pub fn build_starter_cognitive_folding_view(
         input.requester_transit_job_ids,
     );
     let pipeline_summary = FourStatePipelineSummaryV1::from_bucket_entries(bucket_entries);
-
     StarterCognitiveFoldingViewV1 {
         starter_folding_active: input.is_starter_session,
         owner_electricity,
