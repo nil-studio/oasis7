@@ -18,6 +18,7 @@ mod planner_r4_replay_contracts;
 mod security_regressions;
 #[path = "tier2_health_contracts.rs"]
 mod tier2_health_contracts;
+mod test_bundle_contracts;
 mod verify_gate_contracts;
 mod workspace_cache_contracts;
 
