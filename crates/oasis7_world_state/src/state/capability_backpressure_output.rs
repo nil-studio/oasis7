@@ -88,6 +88,41 @@ impl WorldState {
             planned_produce,
             planned_byproducts,
             true,
+            None,
+        )
+    }
+
+    /// Check whether a completing in-flight job's outputs still fit inside `factory_id`'s
+    /// `OutputContainerSpec` (excluding `completing_job_id` from `pending_recipe_jobs`).
+    pub fn check_factory_output_container_capacity_for_completing_job(
+        &self,
+        completing_job_id: ActionId,
+        factory_id: &str,
+        produce: &[MaterialStack],
+        byproducts: &[MaterialStack],
+    ) -> Result<(), Box<OutputContainerFull>> {
+        self.check_factory_output_container_capacity_inner(
+            factory_id,
+            produce,
+            byproducts,
+            true,
+            Some(completing_job_id),
+        )
+    }
+
+    /// Check whether a buffer-held output batch can now release into `factory_id`'s container,
+    /// excluding other off-container `buffer_held_outputs` batches to avoid multi-batch deadlock.
+    pub fn check_factory_output_container_capacity_excluding_held(
+        &self,
+        factory_id: &str,
+        held_stacks: &[MaterialStack],
+    ) -> Result<(), Box<OutputContainerFull>> {
+        self.check_factory_output_container_capacity_inner(
+            factory_id,
+            held_stacks,
+            &[],
+            false,
+            None,
         )
     }
 
@@ -97,6 +132,7 @@ impl WorldState {
         planned_produce: &[MaterialStack],
         planned_byproducts: &[MaterialStack],
         include_buffer_held: bool,
+        exclude_job_id: Option<ActionId>,
     ) -> Result<(), Box<OutputContainerFull>> {
         let Ok(registry) = self.capability_backpressure_registry() else {
             return Ok(());
@@ -122,6 +158,9 @@ impl WorldState {
 
         let mut in_flight_by_kind = BTreeMap::<String, u64>::new();
         for job in self.pending_recipe_jobs.values() {
+            if exclude_job_id == Some(job.job_id) {
+                continue;
+            }
             if job.factory_id == factory_id || &job.output_ledger == output_ledger {
                 for stack in job.produce.iter().chain(job.byproducts.iter()) {
                     if stack.amount > 0 {
@@ -394,6 +433,14 @@ impl WorldState {
 
         if blocking_reason.is_none() && !self.agents.contains_key(operator_agent_id) {
             blocking_reason = Some(format!("operator agent not found: {operator_agent_id}"));
+        }
+        if blocking_reason.is_none()
+            && matches!(target, BackfillTargetV1::BuildFactory { .. })
+            && consume_ledger != &MaterialLedgerId::agent(operator_agent_id)
+        {
+            blocking_reason = Some(format!(
+                "BuildFactory backfill consume_ledger must match builder agent ledger agent:{operator_agent_id}, got {consume_ledger}"
+            ));
         }
 
         if blocking_reason.is_none() {
@@ -768,11 +815,9 @@ impl WorldState {
         for job_id in held_job_ids {
             let candidate = registry.buffer_held_outputs[&job_id].clone();
             if self
-                .check_factory_output_container_capacity_inner(
+                .check_factory_output_container_capacity_excluding_held(
                     factory_id,
                     &candidate.held_stacks,
-                    &[],
-                    false,
                 )
                 .is_ok()
             {
