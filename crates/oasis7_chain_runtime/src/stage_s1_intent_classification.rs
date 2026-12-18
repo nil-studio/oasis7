@@ -28,9 +28,9 @@ mod recovery;
 mod paid_gameplay_host;
 #[path = "stage_s1_paid_gameplay_root.rs"]
 mod paid_gameplay_root;
-// dark: #8601
+// dark: #8601, #9410
 #[path = "stage_s1_factory_runtime.rs"]
-mod factory_runtime;
+pub(crate) mod factory_runtime;
 
 pub(crate) enum IntentPath {
     /// Only this outcome lends the actual signed blob references to CAS.
@@ -60,6 +60,11 @@ impl std::ops::Deref for BoundStreams {
 }
 
 impl StageS1IntentOwner {
+    // dark: #9410
+    pub(crate) fn checkpoint_binding(&self) -> DedupCheckpointBinding {
+        self.watermarks.binding
+    }
+
     pub(crate) fn create_genesis<C: FnMut() -> bool>(
         directory: &Path,
         scope: WalScope,

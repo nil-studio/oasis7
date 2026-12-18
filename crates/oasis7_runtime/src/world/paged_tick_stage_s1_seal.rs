@@ -8,7 +8,6 @@ use crate::world::paged_actions::effects::event_batch_hash;
 use oasis7_formal_protocol::incremental_execution::{
     ExecutionError, PreparedGuard, RootSetV1, SealedExecutionBindingV1,
 };
-use oasis7_proto::orthogonal_intent::BlobRefList;
 use oasis7_world_state::control_page_cbor::{
     ControlPageContext, StageS1OriginalExpectation as Identity, StageS1OriginalImage,
     StageS1OriginalLimits as Limits, StageS1OriginalReadError, StageS1OriginalWrite,
@@ -238,7 +237,7 @@ impl BatchCut<'_> {
                         operations: self.ledger.originals(),
                         events: &self.parts.events,
                         tail: self.roots.tail.clone(),
-                        consumed: &BlobRefList::default(),
+                        consumed: &self.batch.consumed,
                     },
                     limits,
                 )

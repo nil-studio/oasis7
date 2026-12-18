@@ -35,7 +35,8 @@ impl NativeInput<'_> {
 /// The trusted consumer gets a temporary executable borrow, never the
 /// owning lease. Cloning a file or copying descriptor bytes would not
 /// grant permission to dispatch. This does not select a frame or a plan.
-pub(super) fn with_native_input<T, C: FnMut() -> bool, E: From<ControlPageError>>(
+// dark: #9410
+pub(crate) fn with_native_input<T, C: FnMut() -> bool, E: From<ControlPageError>>(
     snapshot: &VerifiedFrozenSnapshot<'_>,
     frozen: &ExecutableFormalFrozenV1,
     authority: &VerifiedAuthorityV1,

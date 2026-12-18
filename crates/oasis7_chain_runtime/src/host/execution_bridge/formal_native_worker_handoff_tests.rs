@@ -336,3 +336,314 @@ fn signed_handoff() {
     assert_eq!(left, 0);
     assert_eq!(count(), start);
 }
+
+#[test]
+fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_epochs() {
+    use crate::stage_s1_intent_classification::factory_runtime::{
+        FactoryHost, FactoryPages, Failure,
+        frozen_handoff::{FrozenStageS1Authority, FrozenWorkerBounds},
+    };
+    use oasis7_cas::{LocalCasStore, verified_retention::VerifiedAssetScope};
+    use oasis7_distfs::incremental_page_store::{
+        IncrementalPageStore, PageCompression, PageIoBudget,
+    };
+    use oasis7_formal_protocol::incremental_execution::TransactionLimits;
+    use oasis7_proto::{
+        orthogonal_intent::{
+            BlobRefList, IntentEnvelope, SCOPE_GAMEPLAY, SessionDelegationCert, world_wire_id,
+        },
+        viewer::GameplayActionRequest,
+    };
+    use oasis7_runtime::{
+        Action, ChainResourceDerivationContext,
+        stage_s1::{
+            anchored_writer::{AnchorRecoveryWork, WalFence},
+            host_contract::HostAdmissionError,
+            sequencer::{EpochFencedSequencer, LocalFlockSequencer},
+        },
+    };
+    use oasis7_runtime_host::gameplay_actions::ACTION_BUILD_SMELTER_MK1;
+    use oasis7_wasm_executor::bounded_worker::WorkerLimitsV1;
+    use oasis7_world_state::{
+        control_page_cbor::StageS1OriginalLimits, session_delegation::SessionAuthorityOriginal,
+    };
+    use std::sync::{Arc, atomic::AtomicBool};
+
+    let native = crate::native_environment_capture::capture(|_, _| Ok(())).unwrap();
+    let (mut raw_world, anchor) = initial(&native);
+    let frozen = freeze(&raw_world, &anchor, Some(&native));
+    let token = VerifiedFrozenSnapshot::new(&frozen, anchor.authority(), anchor.head()).unwrap();
+    let image_limit = native.components[0].byte_len;
+
+    let formal_world = &anchor.authority().definition().world;
+    let master = ed25519_dalek::SigningKey::from_bytes(&[72; 32]);
+    let session = ed25519_dalek::SigningKey::from_bytes(&[90; 32]);
+    raw_world.submit_action(Action::ClaimStarterOc {
+        agent_id: "builder-9410".into(),
+        player_id: "player-9410".into(),
+        public_key: Some(hex::encode(master.verifying_key().to_bytes())),
+    });
+    raw_world.step().unwrap();
+    raw_world
+        .install_capability_agent_identity("builder-9410", "player-9410", 1)
+        .unwrap();
+    let derived_snapshot = raw_world.snapshot_with_chain_resource_context(
+        ChainResourceDerivationContext {
+            world_id: &formal_world.world_id,
+            chain_id: &formal_world.chain_id,
+            genesis_ref: Some(&formal_world.genesis_digest),
+            created_at_height: 0,
+            manifest_height: 0,
+            commit_block_hash: None,
+            tick: raw_world.state().time,
+        },
+        hex::encode([8; 32]),
+        hex::encode([9; 32]),
+    );
+    let base_world =
+        oasis7_runtime_host::world::from_snapshot(derived_snapshot, raw_world.journal().clone())
+            .unwrap();
+    let wire = world_wire_id(&formal_world.world_id, &formal_world.genesis_digest);
+
+    // Sign a valid delegation certificate and an expired prelude intent for this world wire ID.
+    let mut cert = SessionDelegationCert {
+        world_id: wire,
+        actor_id: master.verifying_key().to_bytes(),
+        session_pubkey: session.verifying_key().to_bytes(),
+        session_epoch: 0,
+        issued_at_tick: 0,
+        expires_at_tick: 100,
+        allowed_scope_mask: SCOPE_GAMEPLAY,
+        max_quota_spend: 10_000,
+        master_signature: [0; 64],
+    };
+    cert.sign(&master).unwrap();
+    let mut prelude = IntentEnvelope {
+        world_id: wire,
+        actor_id: cert.actor_id,
+        session_epoch: 0,
+        client_seq: 1,
+        max_tick_expiry: 0,
+        action: GameplayActionRequest {
+            action_id: ACTION_BUILD_SMELTER_MK1.into(),
+            target_agent_id: "builder-9410".into(),
+            actor_agent_id: None,
+            player_id: "player-9410".into(),
+            public_key: None,
+            auth: None,
+        },
+        blob_refs: BlobRefList::default(),
+        signature: [0; 64],
+    };
+    prelude.sign(&session).unwrap();
+    let cert_bytes = cert.encode();
+    let prelude_bytes = prelude.encode().unwrap();
+
+    let dir = std::env::temp_dir().join(format!(
+        "o7-frozen-s1-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let memory = MemoryBudget::new((image_limit as usize) + (512 << 20), 0).unwrap();
+    let make_pages = |create: bool| {
+        let page_dir = dir.join("pages");
+        let store = if create {
+            IncrementalPageStore::create(&page_dir, memory.clone(), PageCompression::Raw).unwrap()
+        } else {
+            IncrementalPageStore::open(
+                &page_dir,
+                memory.clone(),
+                PageCompression::Raw,
+                oasis7_proto::memory_budget::MemoryClass::Ordinary,
+            )
+            .unwrap()
+        };
+        let allowance = PageIoBudget {
+            reads_remaining: 200_000,
+            read_bytes_remaining: 512 << 20,
+            writes_remaining: 100_000,
+            write_bytes_remaining: 256 << 20,
+        };
+        FactoryPages {
+            store: Arc::new(store),
+            reads: allowance.clone(),
+            writes: allowance,
+        }
+    };
+    let cancelled = AtomicBool::new(false);
+    let bounds = || FrozenWorkerBounds {
+        transaction: TransactionLimits {
+            max_reads: 4096,
+            max_writes: 1024,
+            max_facts: 64,
+            max_pending_node_bytes: 16 << 20,
+        },
+        original: StageS1OriginalLimits {
+            payload_bytes: 8 << 20,
+            metadata_bytes: 8 << 20,
+            event_bytes: 8 << 20,
+        },
+        maximum_owned: 8 << 20,
+        worker: WorkerLimitsV1 {
+            address_space_bytes: 512 << 20,
+            max_request_bytes: 1 << 20,
+            max_output_bytes: 1 << 20,
+            wall_time_ms: 5_000,
+        },
+        image_limit,
+        cancelled: &cancelled,
+    };
+    let handoff = || FrozenStageS1Authority {
+        snapshot: &token,
+        frozen: &frozen,
+        authority: anchor.authority(),
+        parent: anchor.head(),
+    };
+
+    let mut values = ValueIoBudget {
+        nodes_remaining: 200_000,
+        read_bytes_remaining: 512 << 20,
+        write_bytes_remaining: 512 << 20,
+    };
+    let mut ctx = ControlPageContext::new(
+        &memory,
+        &mut values,
+        CanonicalCborWorkV1 {
+            visits_remaining: 1 << 30,
+            bytes_remaining: 32 << 30,
+            max_depth: 64,
+            max_map_keys: 256,
+            max_key_bytes: 4096,
+        },
+        1_000_000,
+        || false,
+    )
+    .unwrap();
+    let assets =
+        VerifiedAssetScope::create_new(LocalCasStore::new(dir.join("cas")), &memory, wire).unwrap();
+
+    // 1. Negative: unfenced LocalFlockSequencer host must be rejected before dispatch.
+    {
+        let local_root = dir.join("local-writer");
+        let local_lock = LocalFlockSequencer::acquire(&local_root).unwrap();
+        let mut local_host = FactoryHost::create(
+            &local_root.join("wal"),
+            &local_lock,
+            Box::new(base_world.clone()),
+            make_pages(true),
+            &mut ctx,
+        )
+        .unwrap();
+        assert!(matches!(
+            local_host.commit_with_signed_frozen(
+                handoff(),
+                &[SessionAuthorityOriginal::Register(&cert_bytes)],
+                &[&prelude_bytes],
+                &assets,
+                bounds(),
+                &mut ctx,
+            ),
+            Err(Failure::Admission(HostAdmissionError::Unauthorized(_)))
+        ));
+        let _ = std::fs::remove_dir_all(dir.join("pages"));
+    }
+
+    // 2. Negative: cross-world Frozen authority mismatch must be rejected pre-dispatch.
+    let lease_path = dir.join("LEASE");
+    let fence1 = EpochFencedSequencer::acquire(&lease_path, wire, 10, 100).unwrap();
+    let wal_dir = dir.join("fenced-wal");
+    let mut host = FactoryHost::create_with_fence(
+        &wal_dir,
+        WalFence::Fenced(&fence1, 20),
+        Box::new(base_world.clone()),
+        make_pages(true),
+        &mut ctx,
+    )
+    .unwrap();
+    let (_, foreign_anchor) = wasm_fixture::world_and_anchor();
+    assert!(matches!(
+        host.commit_with_signed_frozen(
+            FrozenStageS1Authority {
+                authority: foreign_anchor.authority(),
+                ..handoff()
+            },
+            &[SessionAuthorityOriginal::Register(&cert_bytes)],
+            &[&prelude_bytes],
+            &assets,
+            bounds(),
+            &mut ctx,
+        ),
+        Err(Failure::Admission(HostAdmissionError::Unauthorized(_)))
+    ));
+    assert_eq!(host.runtime.roots().height, 0);
+
+    // 3. Positive: fenced live commit succeeds with scoped NativeBoundSealedFd.
+    let receipts = host
+        .commit_with_signed_frozen(
+            handoff(),
+            &[SessionAuthorityOriginal::Register(&cert_bytes)],
+            &[&prelude_bytes],
+            &assets,
+            bounds(),
+            &mut ctx,
+        )
+        .unwrap();
+    assert_eq!(receipts.len(), 1);
+    assert_eq!(host.runtime.roots().height, 1);
+    let committed_root = ctx.root_digest(host.runtime.roots()).unwrap();
+    let committed_ledger = host.owner.checkpoint_binding().ledger;
+
+    // 4. Negative: fixed (scope, tick, ledger) with superseded writer epoch fails pre-dispatch.
+    let fence2 = EpochFencedSequencer::acquire(&lease_path, wire, 110, 200).unwrap();
+    prelude.client_seq = 2;
+    prelude.sign(&session).unwrap();
+    let second_bytes = prelude.encode().unwrap();
+    assert!(
+        host.commit_with_signed_frozen(
+            handoff(),
+            &[],
+            &[&second_bytes],
+            &assets,
+            bounds(),
+            &mut ctx,
+        )
+        .is_err()
+    );
+    assert_eq!(host.runtime.roots().height, 1);
+    assert_eq!(host.owner.checkpoint_binding().ledger, committed_ledger);
+    drop(host);
+    drop(fence1);
+
+    // 5. Positive: physical WAL recovery under successor fence reconstructs exact roots & ledger.
+    let mut recovery_work = AnchorRecoveryWork {
+        metadata_ops: 4096,
+        frames: 16,
+        bytes: 16 << 20,
+    };
+    let recovered = FactoryHost::recover_with_signed_frozen(
+        &wal_dir,
+        WalFence::Fenced(&fence2, 120),
+        handoff(),
+        Box::new(base_world),
+        make_pages(false),
+        &mut recovery_work,
+        bounds(),
+        &mut ctx,
+    )
+    .unwrap();
+    assert_eq!(recovered.runtime.roots().height, 1);
+    assert_eq!(
+        ctx.root_digest(recovered.runtime.roots()).unwrap(),
+        committed_root
+    );
+    assert_eq!(
+        recovered.owner.checkpoint_binding().ledger,
+        committed_ledger
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
