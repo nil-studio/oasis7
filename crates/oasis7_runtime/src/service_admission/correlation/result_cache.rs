@@ -121,11 +121,12 @@ fn paid_copy(
 
 static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
 
-struct BoundedInput {
+struct BoundedInput<'a> {
+    memory: &'a MemoryBudget,
     bytes: Vec<u8>,
     limit: usize,
 }
-impl Write for BoundedInput {
+impl Write for BoundedInput<'_> {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         if self.bytes.len().saturating_add(bytes.len()) > self.limit {
             return Err(std::io::Error::other("receipt cache input bound"));
@@ -135,6 +136,13 @@ impl Write for BoundedInput {
             let capacity = next
                 .max(self.bytes.capacity().saturating_mul(2))
                 .min(self.limit);
+            // Growth can allocate the replacement before releasing the old
+            // buffer. The input share of scratch already covers limit bytes.
+            let overlap = self.bytes.capacity().saturating_sub(self.limit - capacity);
+            let _growth = (overlap != 0)
+                .then(|| self.memory.reserve(overlap, MemoryClass::Ordinary))
+                .transpose()
+                .map_err(|_| std::io::ErrorKind::OutOfMemory)?;
             self.bytes
                 .try_reserve_exact(capacity - self.bytes.len())
                 .map_err(|_| std::io::ErrorKind::OutOfMemory)?;
@@ -183,6 +191,7 @@ pub(super) fn validate_with(
     // releases both allocations before their charge.
     let identity;
     let mut encoded = BoundedInput {
+        memory: &memory,
         bytes: Vec::new(),
         limit,
     };
@@ -285,6 +294,30 @@ mod tests {
         }
         drop(cache);
         assert_eq!(pool.used(), 0);
+    }
+
+    #[test]
+    fn input_growth_prepays_overlap_and_retries_without_losing_bytes() {
+        let memory = MemoryBudget::new(13, 0).unwrap();
+        let _scratch = memory.reserve(8, MemoryClass::Ordinary).unwrap();
+        let pressure = memory.reserve(1, MemoryClass::Ordinary).unwrap();
+        let mut input = BoundedInput {
+            memory: &memory,
+            bytes: Vec::new(),
+            limit: 8,
+        };
+        input.write_all(b"12345").unwrap();
+        // Five old bytes plus eight new bytes exceed the available twelve.
+        assert_eq!(
+            input.write_all(b"6").unwrap_err().kind(),
+            std::io::ErrorKind::OutOfMemory
+        );
+        assert_eq!(input.bytes, b"12345");
+        assert_eq!(memory.used(), 9);
+        drop(pressure);
+        input.write_all(b"678").unwrap();
+        assert_eq!(input.bytes, b"12345678");
+        assert_eq!(memory.used(), 8);
     }
 
     #[test]
