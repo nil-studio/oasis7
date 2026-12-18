@@ -259,12 +259,22 @@ pub fn execute_runnable_entries(
             resolve_checked_existing_path(bdir, &entry.binary_path)?
         };
 
-        if verified_digests.insert(exe_path.clone()) {
+        let bs_opt = match parsed_bundle {
+            Some(pb) => Some(pb.binaries.get(&entry.binary).ok_or_else(|| format!("test entry binary '{}' is absent from bundle manifest", entry.binary))?),
+            None => None,
+        };
+        if let Some(bs) = bs_opt
+            && let Some(ref bdir) = abs_bundle
+            && exe_path != bdir.join(&bs.path)
+        {
+            return Err(format!("test entry '{}' binary_path '{}' mismatches manifest path '{}'", entry.binary, entry.binary_path, bs.path));
+        }
+        if verified_digests.insert((entry.binary.clone(), exe_path.clone())) {
             let (actual_sha, actual_bytes, actual_mode) = sha256_file_and_size(&exe_path)?;
             if !is_executable_mode(actual_mode) {
                 return Err(format!("test binary '{}' is not executable (mode {:o})", exe_path.display(), actual_mode));
             }
-            if let Some(bs) = parsed_bundle.and_then(|b| b.binaries.get(&entry.binary))
+            if let Some(bs) = bs_opt
                 && (actual_sha != bs.sha256 || (bs.bytes > 0 && actual_bytes != bs.bytes))
             {
                 return Err(format!("test binary '{}' failed sha256 or byte-size verification", entry.binary));
