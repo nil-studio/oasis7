@@ -10,12 +10,13 @@ fn assert_distributed_validation_error<T>(result: Result<T, WorldError>, expecte
         Ok(_) => panic!("expected DistributedValidationFailed({expected_reason:?}), got Ok"),
     }
 }
-fn assert_recovery_status_unknown<T: std::fmt::Debug>(
+fn assert_recovery_status_unknown<T>(
     result: Result<T, crate::AuthoritativeRecoveryCommitError>,
     expected_substring: &str,
 ) {
-    let crate::AuthoritativeRecoveryCommitError::StatusUnknown { reason } =
-        result.expect_err("expected authoritative recovery StatusUnknown error");
+    let Err(crate::AuthoritativeRecoveryCommitError::StatusUnknown { reason }) = result else {
+        panic!("expected authoritative recovery StatusUnknown error");
+    };
     assert!(
         reason.contains(expected_substring),
         "expected {expected_substring:?} in {reason:?}"

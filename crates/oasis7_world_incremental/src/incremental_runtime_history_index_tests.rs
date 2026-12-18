@@ -149,7 +149,7 @@ fn runtime_history_index_real_genesis_and_windows_preserve_immutable_original_ro
             &mut read,
             &mut work()
         ),
-        Err(ValueTreeError::MissingNode(_))
+        Err(ValueTreeError::Invalid("typed fixture missing page"))
     ));
 }
 #[test]
@@ -547,7 +547,7 @@ fn runtime_history_qualified_point_rejects_foreign_pool_wrong_root_and_missing_p
     assert!(after_remove < retained);
     assert!(matches!(
         read_qualified_runtime_history_index_point_v1(&selected, 1, &mut read, &mut work(),),
-        Err(ValueTreeError::MissingNode(_))
+        Err(ValueTreeError::Invalid("typed fixture missing page"))
     ));
     assert_eq!(memory.used(), after_remove);
 }
