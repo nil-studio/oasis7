@@ -767,14 +767,20 @@ fn terminal_orphan_identity_rejects_changed_original_lease_owner_signer_and_runt
             "accepted changed {field}"
         );
     }
-    // A valid stored context cannot substitute for the actual scheduler signer.
+    // The stored context cannot substitute for the original scheduler agent.
+    // Exercise the shared check independently of checkpoint validation.
+    let validate = oasis7_game_client::world_service_client::validate_terminal_prefix_identity::<
+        crate::world_service::client::ServiceClientProfile,
+    >;
     let id = sidecar.test_original_orphan_dispatch("agent-a").unwrap();
     let pending = sidecar.provider_scheduler_pending.get_mut(&id).unwrap();
+    assert!(validate(&pending.payload, &proof).is_ok());
     let crate::world_service::wire::WorldServicePayloadV1::Scheduler(signed) = &mut pending.payload
     else {
         unreachable!()
     };
     signed.request.agent_id.push_str("-other");
+    assert!(validate(&pending.payload, &proof).is_err());
     assert!(
         sidecar
             .test_validate_orphan_terminal_identity("agent-a", &proof)
