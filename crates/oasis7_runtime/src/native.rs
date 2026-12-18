@@ -446,6 +446,11 @@ pub use state::{
 // World
 #[cfg(test)]
 pub(crate) use world::agent_delegation::AgentDelegationDecisionV1;
+pub use world::agent_delegation::standing_policy_runtime::{
+    StandingPolicyControlDispositionV1, StandingPolicyControlErrorV1, StandingPolicyControlStageV1,
+    StandingPolicyPersistedOutcomeV1, StandingPolicyReplayMatchV1,
+    StandingPolicyRuntimeControlResultV1,
+}; // dark: #9838
 pub use world::agent_delegation::{
     AgentCausalReceiptV1, AgentDecisionCausalContextV1, AgentDelegationAuthorizationV1,
     AgentDelegationGrantV1, AgentOwnerControlKindV1, AgentOwnerControlV1,

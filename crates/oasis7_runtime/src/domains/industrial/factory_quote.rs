@@ -28,7 +28,7 @@ impl World {
         };
         let mut clone = self.clone();
         let request = "builtin-factory-read-only-preview";
-        clone.bind_agent_causal_decision(
+        clone.bind_agent_causal_decision_preview(
             request,
             agent,
             &action,
