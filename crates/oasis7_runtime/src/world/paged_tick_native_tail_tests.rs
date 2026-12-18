@@ -351,6 +351,11 @@ fn paid_tick_matches_hot_for_site_beacon_fifo_expiry_and_governed_conflict_war()
         ),
     });
     w.submit_action(j(r#"{"type":"TransferMaterial","data":{"requester_agent_id":"roam","from_ledger":{"agent":"roam"},"to_ledger":{"agent":"def"},"kind":"hardware_part","amount":50,"distance_km":10,"route_ids":[],"auto_reroute":false}}"#));
+    let dup: SiteBeaconCommandV1 = j(&format!(
+        r#"{{"type":"post_site_beacon","request_id":"rp1","beacon_id":"b-fill","site_id":"site-depot","maker_material_ledger":{{"site":"site-depot"}},"side":"sell_material","material_kind":"hardware_part","qty":4,"settlement_currency":"electricity","unit_price_electricity_or_oc":5,"expires_at_tick":{}}}"#,
+        now + 5
+    ));
+    w.submit_action(encode_site_beacon_body_action("maker", &dup));
     for (actor, req) in [("taker", "rf1"), ("def", "rf-stale")] {
         let cmd: SiteBeaconCommandV1 = j(&format!(
             r#"{{"type":"fulfill_site_beacon","request_id":"{req}","site_id":"site-depot","beacon_id":"b-fill","taker_material_ledger":{{"agent":"{actor}"}},"expected_revision":1,"fill_qty":4}}"#
@@ -374,8 +379,8 @@ fn paid_tick_matches_hot_for_site_beacon_fifo_expiry_and_governed_conflict_war()
                 .values()
                 .next()
                 .unwrap()
-                .in_transit_loss
-                > 1
+                .loss_bps
+                >= 150
         );
     });
 }

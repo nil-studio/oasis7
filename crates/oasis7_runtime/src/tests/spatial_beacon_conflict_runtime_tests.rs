@@ -12,7 +12,12 @@ use serde::de::DeserializeOwned;
 fn js<T: DeserializeOwned>(s: impl AsRef<str>) -> T {
     serde_json::from_str(s.as_ref()).unwrap()
 }
-use MaterialLedgerId::{agent as ag, site as st};
+fn ag(s: &str) -> MaterialLedgerId {
+    MaterialLedgerId::agent(s)
+}
+fn st(s: &str) -> MaterialLedgerId {
+    MaterialLedgerId::site(s)
+}
 fn p4(s: &str) -> (&str, &str, &str, &str) {
     let v: Vec<&str> = s.split(':').collect();
     (v[0], v[1], v[2], v[3])
