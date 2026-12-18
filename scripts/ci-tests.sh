@@ -365,7 +365,7 @@ oasis7_execute_lane() {
     if [[ $? -ne 0 || -n "$out" ]]; then bin="$OASIS7_CI_BIN"; fi
   fi
   if [[ -z "$bin" ]]; then
-    for cand in /opt/oasis7-ci/{1.3.0,1.2.0,1.1.0}/bin/oasis7-ci "$ddir"/../tools/oasis7-ci/target/{release,debug}/oasis7-ci; do
+    for cand in /opt/oasis7-ci/{1.4.0,1.3.0}/bin/oasis7-ci "$ddir"/../tools/oasis7-ci/target/{release,debug}/oasis7-ci; do
       [[ -x "$cand" ]] && { bin="$cand"; break; }
     done
   fi

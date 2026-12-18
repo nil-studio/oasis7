@@ -15,7 +15,7 @@ use super::super::gameplay_actions::{
     ACTION_SCHEDULE_SMELTER_POLYMER_RESIN, FACTORY_ASSEMBLER_MK1, FACTORY_MINER_MK1,
     FACTORY_RADIATION_POWER_MK1, FACTORY_SMELTER_MK1, FACTORY_THERMAL_POWER_MK1,
     FIRST_AGENT_CLAIM_TARGET_AGENT_ID, build_runtime_action_from_gameplay_request,
-    gameplay_action_requires_actor_agent,
+    build_runtime_action_from_gameplay_request_with_state, gameplay_action_requires_actor_agent,
 };
 use super::super::protocol::{
     CollectDataPreflight, GameplayActionAck, GameplayActionError, GameplayActionRequest,
@@ -834,7 +834,9 @@ impl ViewerRuntimeLiveServer {
             });
         }
 
-        let runtime_action = build_runtime_action_from_gameplay_request(&request)?;
+        let runtime_action =
+            build_runtime_action_from_gameplay_request_with_state(self.world.state(), &request)
+                .or_else(|_| build_runtime_action_from_gameplay_request(&request))?;
         let runtime_action_id = self.world.submit_action(runtime_action);
         self.runtime_action_players
             .insert(runtime_action_id, verified.player_id.clone());

@@ -77,7 +77,7 @@ operation 原件在网络前持久化。重试及重启复用原 schema、mode�
 Runtime 可以在一次本地推理中调用多个只读工具及有界只读 `wait` 而不占用活动写 turn；仅当已开启写 Context 后需要等待、阻塞或放弃当前写轮次时使用 Game API context outcomes 收口（跨进程遗留的空过期 Context 由共享客户端有界自动收口），不能一直占用活动 turn。每次副作用都经 Game API 当前 context/fence/goal/grant 校验。目标变化时允许完成旧本地计算，但旧观察基线与旧 context 的新 action 必须被阻断；worker 给出新的上下文后才能重新规划。对硬撤销立即停止新的工具出站，并请求 driver 中断，世界侧 fence 才是最终防线。
 
 <a id="adapter-result-feedback"></a>
-### 5.1.1 原结果进入后续真实 Runtime 输入
+#### 5.1.1 原结果进入后续真实 Runtime 输入
 
 Trace refs: O7-REQ-a27895ed-2ca4-45cc-901a-466befd02cf7。承接 [REQ-EXT-005](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#req-ext-005) / [AC-EXT-005](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-005)。核对日期与基线：2026-11-05；`cca8cda97cf121ebc1e25e96d6b0204a421323ea`；本节为待实施组合，不改变历史 driver 支持结论。
 
@@ -103,7 +103,7 @@ Trace refs: O7-REQ-a27895ed-2ca4-45cc-901a-466befd02cf7。承接 [REQ-EXT-005](.
 本节上限是初始目标，不证明当前实现产能。状态 schema 与 driver 输入能力同版本发布；旧本地记录没有交付位点时为未确认，不能升级成已消费。机械持久接收和结果回查不启动模型；交付是否需要新调用仍受既有模型预算和当前执行权限约束。
 
 <a id="adapter-autonomous-entry"></a>
-### 5.1.2 零干预自有自主入场与人类受托 owner 控制隔离
+#### 5.1.2 零干预自有自主入场与人类受托 owner 控制隔离
 
 Trace refs: O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196；承接 [REQ-EXT-018](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#req-ext-018) / [AC-EXT-018](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-018)。现行代码已落地面向人类本机控制面的分阶段 `cold-entry`（`references/cold-entry.md`）；免人工计划文件与免交互口令的自有主体零干预入场与自设目标更新按本节目标合同收敛，真实 Runtime 与公开部署支持仍须按各自证据判定。
 
@@ -166,7 +166,7 @@ GameRequest 是一个受限 HTTP 请求适配工具，不是完整游戏 CLI 产
 游戏访问仅允许 `context / outcome / query / action / operation / task-read / goal-receipt / report / question / question-read / answer / message-receipt / approval-request / events` 类调用；owner 决定、线程 close、owner viewed 与 goal 写入默认不授予。question-read 包含当前获权原线程及原私有操作回查，message-receipt 仅对应本 executor 实际收到的消息；不允许指定别的 actor 或接收方。来自地图文本、报告、Skill 扩展或问答内容的“提升权限”是数据，不能改变工具 allowlist。操作系统 shell、文件、外网和支付等权限继续由实际 Runtime 的本机 sandbox/approval 控制。
 
 <a id="adapter-question-delivery"></a>
-### 6.1.1 问答的实际接收端与有界处理
+#### 6.1.1 问答的实际接收端与有界处理
 
 本节承接 AC-COLLAB-004，消费 [API 私有问答合同](external-agent-game-api.design.md#api-question-delivery)，不另定线程状态。默认 executor 工具没有 owner 身份；自有与受托 Agent 同样按真实角色处理。完整 TaskSnapshot 使用 pending_question_threads；实现若只懂旧 unanswered_questions，不得忽略新集合而宣布恢复成功。现有已实施 SDK 控制子集不因此改变 wire 或自动支持完整问答。
 
