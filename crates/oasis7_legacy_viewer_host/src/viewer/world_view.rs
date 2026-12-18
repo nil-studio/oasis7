@@ -11,7 +11,7 @@ mod delta_tests;
 #[path = "world_view_index.rs"]
 mod index;
 #[path = "world_view_projection.rs"]
-mod projection;
+pub(super) mod projection;
 use index::Rect;
 use projection::{Prepared, prepare};
 
@@ -347,6 +347,37 @@ pub(super) fn build_session_evolving(
     authority: SourceAuthority,
     delta_enabled: bool,
 ) -> Value {
+    build_session_evolving_from(
+        cache,
+        |authority, retirement_candidates| {
+            let snapshot = snapshot();
+            let source = if authority.validate_snapshot(&snapshot) {
+                authority.with_retirement_candidates(retirement_candidates)
+            } else {
+                SourceAuthority::unknown()
+            };
+            let (world, epoch, audience) = context;
+            let prepared = prepare(&snapshot, world, epoch, audience, &source)?;
+            Some((prepared, source.has_bound_cut()))
+        },
+        context,
+        query,
+        authority,
+        delta_enabled,
+    )
+}
+
+pub(super) fn build_session_evolving_from(
+    cache: &mut Option<SessionProjection>,
+    prepare_cut: impl FnOnce(
+        SourceAuthority,
+        std::collections::BTreeSet<String>,
+    ) -> Option<(Prepared, bool)>,
+    context: (&str, u64, &str),
+    query: Value,
+    authority: SourceAuthority,
+    delta_enabled: bool,
+) -> Value {
     let (world, epoch, audience) = context;
     let (q, bounds) = match validate(&query) {
         Ok(query) => query,
@@ -399,14 +430,7 @@ pub(super) fn build_session_evolving(
             None
         };
         *cache = None;
-        let snapshot = snapshot();
-        let source = if authority.validate_snapshot(&snapshot) {
-            authority.with_retirement_candidates(retirement_candidates)
-        } else {
-            SourceAuthority::unknown()
-        };
-        let confirmed = source.has_bound_cut();
-        let Some(prepared) = prepare(&snapshot, world, epoch, audience, &source) else {
+        let Some((prepared, confirmed)) = prepare_cut(authority, retirement_candidates) else {
             return if resumed {
                 delta::reset(world, &query, "projection_limit_exceeded")
             } else {
@@ -420,7 +444,7 @@ pub(super) fn build_session_evolving(
             source_scope,
             source_cut_key: source_cut_key.clone(),
             created: std::time::Instant::now(),
-            space: snapshot.config.space.clone(),
+            space: prepared.space.clone(),
             prepared,
             delta: previous,
             source_confirmed: confirmed,
