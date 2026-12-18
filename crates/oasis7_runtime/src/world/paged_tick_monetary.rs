@@ -386,18 +386,17 @@ impl StarterRows<'_> {
         Ok(())
     }
     // dark: #9840
-    pub(in super::super) fn overlay_candidate_state(&self, state: &mut crate::WorldState) {
-        if let Some(s) = &self.supply {
-            state.main_token_supply = s.clone();
+    pub(in super::super) fn transfer_nonce<C: FnMut() -> bool>(
+        &self,
+        key: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<u64>> {
+        pay_lookup(self.monetary.transfers.len(), key, ctx)?;
+        if let Some(&n) = self.monetary.transfers.get(key) {
+            return Ok(Some(n));
         }
-        state.main_token_balances.extend(
-            self.accounts
-                .iter()
-                .map(|(k, v)| (k.clone(), v.value.clone())),
-        );
-        state
-            .main_token_transfer_nonces
-            .extend(self.monetary.transfers.iter().map(|(k, v)| (k.clone(), *v)));
+        pay_lookup(self.base.main_token_transfer_nonces.len(), key, ctx)?;
+        Ok(self.base.main_token_transfer_nonces.get(key).copied())
     }
     // dark: #9840
     pub(in super::super) fn apply_recorded_main_token_transfer<C: FnMut() -> bool>(

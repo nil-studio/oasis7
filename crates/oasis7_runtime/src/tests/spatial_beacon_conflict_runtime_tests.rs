@@ -1,6 +1,5 @@
 use crate::{
-    Action, ActionId, CausedBy, DomainEvent, MaterialLedgerId, RejectReason, World, WorldEventBody,
-    WorldTime,
+    Action, ActionId, CausedBy, DomainEvent, MaterialLedgerId, World, WorldEventBody, WorldTime,
 };
 use oasis7_agent_api::conflict_logistics::{CheckpointWindowStatusV1 as Win, *};
 use oasis7_agent_api::spatial_beacon::*;
@@ -165,7 +164,7 @@ fn el_of(w: &World, id: &str) -> i64 {
 fn dur_of(w: &World, f: &str) -> i64 {
     w.state().factories[f].durability_ppm
 }
-fn vis(w: &World, id: &str) -> Vec<CrisisForecastReadViewV1> {
+fn vis(w: &World, id: &str) -> Vec<SpatialCrisisForecastProjectionV1> {
     w.state()
         .project_visible_spatial_crises_for_agent(id, w.state().time, 1)
 }
@@ -394,11 +393,8 @@ fn runtime_conflict_checkpoint_pool_enforces_starvation_tie_defender_holds_suppl
     set_mat(&mut w, st("site-red-wh"), "alloy_plate", 9_000);
     set_mat(&mut w, ag("a1"), "logistics_drone", 50);
     set_mat(&mut w, v_dep.clone(), "hardware_part", 6);
-    post(
-        &mut w,
-        "vendor-solo:rvp:bv1:site-v-depot",
-        (4, 3, w.state().time + 20),
-    );
+    let exp1 = w.state().time + 20;
+    post(&mut w, "vendor-solo:rvp:bv1:site-v-depot", (4, 3, exp1));
     w.step().unwrap();
     fill(&mut w, "a1:rvb:site-v-depot:bv1", (1, 4));
     w.step().unwrap();
@@ -463,11 +459,8 @@ fn runtime_conflict_checkpoint_pool_enforces_starvation_tie_defender_holds_suppl
         .active
         .insert("m5.noop".into(), "0.1.0".into());
     let mut sb = CompetingSandbox;
-    post(
-        &mut w,
-        "vendor-solo:rvp2:bv2:site-v-depot",
-        (2, 3, w.state().time + 2),
-    );
+    let exp2 = w.state().time + 2;
+    post(&mut w, "vendor-solo:rvp2:bv2:site-v-depot", (2, 3, exp2));
     w.step_with_modules(&mut sb).unwrap();
     assert_eq!(mat(&w, &v_dep, "hardware_part"), 0);
     w.step_with_modules(&mut sb).unwrap();

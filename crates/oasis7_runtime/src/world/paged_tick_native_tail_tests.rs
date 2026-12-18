@@ -390,3 +390,108 @@ fn paid_tick_matches_hot_for_site_beacon_fifo_expiry_and_governed_conflict_war()
         assert!(!hot.state.wars["war-gov-paid"].active);
     });
 }
+
+#[test]
+fn paid_tick_starter_claim_then_site_beacon_post_in_same_fifo_matches_hot() {
+    use crate::{
+        agent_cell::AgentCell,
+        world::participant_tests::{fixture, policy, request},
+    };
+    use oasis7_agent_api::{
+        spatial_beacon::{SiteBeaconCommandV1, encode_site_beacon_body_action},
+        world_action::{
+            GeoPos, ORDINARY_STARTER_FACTORY_KIND as KIND, OrdinaryStarterCommandV1 as Op,
+            OrdinaryStarterSlotInputV1, WorldRuleCommandV1 as Rule,
+        },
+    };
+    use oasis7_world_state::agent_state::AgentState;
+    fn j<T: serde::de::DeserializeOwned>(s: &str) -> T {
+        serde_json::from_str(s).unwrap()
+    }
+    let mut w = fixture();
+    w.install_private_participant_fixture_policy(policy())
+        .unwrap();
+    let (owner, reg) = request("ordinary-account", "participant-registration");
+    let m = w
+        .apply_participant_registration(&owner, &reg, "main", 0)
+        .unwrap();
+    let actor = m.agent_id.clone();
+    w.state.starter_oc_claims.insert(
+        actor.clone(),
+        crate::gameplay_state::StarterOcClaimState {
+            agent_id: actor.clone(),
+            player_id: m.owner_binding.clone(),
+            public_key: Some(m.owner_public_key.clone()),
+            ..Default::default()
+        },
+    );
+    w.state.agents.insert(
+        "sup".into(),
+        AgentCell::new(AgentState::new("sup", GeoPos::new(0, 0, 0)), 0),
+    );
+    w.state.location_anchors.insert(
+        "yard".into(),
+        j(r#"{"location_id":"yard","active":true,"authority_revision":1,"effective_at":0}"#),
+    );
+    let spec = crate::builtin_factory_spec(KIND, "f0").unwrap();
+    let tags = serde_json::to_string(&spec.tags).unwrap();
+    w.state.factory_profiles.insert(
+        "f0".into(),
+        j(&format!(
+            r#"{{"factory_id":"f0","tier":{},"recipe_slots":{},"tags":{tags}}}"#,
+            spec.tier, spec.recipe_slots
+        )),
+    );
+    w.state.factory_construction_power_profiles.insert("f0".into(), j(&format!(r#"{{"factory_id":"f0","factory_kind":"{KIND}","electricity_amount":10,"mode":"start_only_sink","authority_revision":1,"active":true}}"#)));
+    w.state.factory_site_authorities.insert("site-0".into(), j(r#"{"site_id":"site-0","location_id":"yard","owner_agent_id":"sup","authorized_agent_ids":["sup"],"chunk_ready":true,"active":true,"authority_revision":1,"registered_at":0}"#));
+    let (mats, pwr, _) = w.state.ordinary_starter_package().unwrap();
+    let mk = mats.keys().next().unwrap().clone();
+    w.state
+        .material_ledgers
+        .insert(MaterialLedgerId::agent("sup"), mats);
+    w.set_agent_resource_balance("sup", ResourceKind::Electricity, pwr + 10)
+        .unwrap();
+    let offer = w
+        .state
+        .ordinary_starter_offer(
+            "starter-v1",
+            "sup",
+            &w.world_rule_binding().unwrap(),
+            &[OrdinaryStarterSlotInputV1 {
+                slot_id: "s0".into(),
+                site_id: "site-0".into(),
+                factory_id: "f0".into(),
+            }],
+            w.state.time,
+        )
+        .unwrap();
+    let digest = oasis7_world_state::world_rules::ordinary_starter_offer_digest(&offer).unwrap();
+    w.publish_ordinary_starter_offer(offer.clone()).unwrap();
+    w.submit_action(Action::WorldRule {
+        actor_id: actor.clone(),
+        request_id: "claim-0".into(),
+        command: Rule::OrdinaryStarter {
+            command: Box::new(Op::Claim {
+                offer_id: offer.offer_id,
+                offer_revision: offer.revision,
+                slot_id: "s0".into(),
+                offer_digest: digest,
+                owner_binding: m.owner_binding,
+                owner_generation: m.owner_generation.0,
+            }),
+        },
+    });
+    let cmd: SiteBeaconCommandV1 = j(&format!(
+        r#"{{"type":"post_site_beacon","request_id":"rp-same","beacon_id":"b-same","site_id":"site-0","maker_material_ledger":{{"agent":"{actor}"}},"side":"sell_material","material_kind":"{mk}","qty":1,"settlement_currency":"electricity","unit_price_electricity_or_oc":2,"expires_at_tick":10}}"#
+    ));
+    w.submit_action(encode_site_beacon_body_action(&actor, &cmd));
+    compare(w, |hot, _| {
+        assert!(
+            hot.state
+                .spatial_beacon_registry()
+                .unwrap()
+                .beacons_by_id
+                .contains_key("b-same")
+        );
+    });
+}

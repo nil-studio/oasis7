@@ -171,7 +171,7 @@ impl<'a> TransitRows<'a> {
             .map(|(k, v)| (k, &*v.0))
             .or_else(|| self.base.logistics_routes.get_key_value(key))
     }
-    fn material_profile(&self, key: &str) -> Option<&crate::MaterialProfileV1> {
+    pub(super) fn material_profile(&self, key: &str) -> Option<&crate::MaterialProfileV1> {
         self.industry
             .materials
             .get(key)
