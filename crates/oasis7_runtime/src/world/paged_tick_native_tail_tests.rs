@@ -499,28 +499,12 @@ fn paid_tick_mining_admission_meters_registry_with_receipts_and_matches_hot() {
     .unwrap();
     let mut reg = w.state.spatial_beacon_registry().unwrap();
     for i in 0..48 {
-        let req = format!("hist-post-{i:03}-{}", "x".repeat(120));
-        let receipt: SiteBeaconPostedReceiptV1 = serde_json::from_value(serde_json::json!({
-            "receipt_id": format!("rcpt-{i}"),
-            "request_id": req,
-            "beacon_id": format!("b-hist-{i}"),
-            "site_id": "other-site",
-            "location_id": "loc-other",
-            "maker_owner_id": "hist-maker",
-            "maker_material_ledger": { "site": "other-site" },
-            "side": "sell_material",
-            "material_kind": "hardware_part",
-            "posted_qty": 2,
-            "settlement_currency": "electricity",
-            "unit_price_electricity_or_oc": 5,
-            "locked_escrow_balance": 2,
-            "expires_at_tick": 100,
-            "revision": 1,
-            "posted_at_tick": 0
-        }))
-        .unwrap();
+        let pad = "x".repeat(120);
+        let rcpt: SiteBeaconPostedReceiptV1 = serde_json::from_str(&format!(
+            r#"{{"receipt_id":"rcpt-{i}","request_id":"hist-{i}-{pad}","beacon_id":"bh-{i}","site_id":"s","location_id":"l","maker_owner_id":"m","maker_material_ledger":{{"site":"s"}},"side":"sell_material","material_kind":"hardware_part","posted_qty":2,"settlement_currency":"electricity","unit_price_electricity_or_oc":5,"locked_escrow_balance":2,"expires_at_tick":100,"revision":1,"posted_at_tick":0}}"#
+        )).unwrap();
         reg.post_receipts_by_request
-            .insert(receipt.request_id.clone(), receipt);
+            .insert(rcpt.request_id.clone(), rcpt);
     }
     w.state
         .module_states
@@ -549,39 +533,29 @@ fn paid_tick_mining_admission_meters_registry_with_receipts_and_matches_hot() {
         )));
     });
 
-    with_frame(w.clone(), no_stop, |frame, memory| {
-        let baseline = memory.used();
-        let res = frame.contribute(|ctx| {
-            super::super::super::super::spatial_beacon::BudgetedSpatialPhysics::decode_from_state(
-                &frame.base.state,
-                false,
-                256,
-                ctx,
-            )
-        });
-        assert!(res.is_err());
-        assert_eq!(memory.used(), baseline);
+    use super::super::super::super::spatial_beacon::BudgetedSpatialPhysics as Phys;
+    with_frame(w.clone(), no_stop, |f, mem| {
+        let b = mem.used();
+        assert!(
+            f.contribute(|ctx| Phys::decode_from_state(&f.base.state, false, 256, ctx))
+                .is_err()
+        );
+        assert_eq!(mem.used(), b);
     });
     let polls = Cell::new(0usize);
     with_frame(
         w,
         || {
-            let n = polls.get() + 1;
-            polls.set(n);
-            n > 8
+            polls.set(polls.get() + 1);
+            polls.get() > 8
         },
-        |frame, memory| {
-            let baseline = memory.used();
-            let res = frame.contribute(|ctx| {
-                super::super::super::super::spatial_beacon::BudgetedSpatialPhysics::decode_from_state(
-                    &frame.base.state,
-                    false,
-                    MAX,
-                    ctx,
-                )
-            });
-            assert!(res.is_err());
-            assert_eq!(memory.used(), baseline);
+        |f, mem| {
+            let b = mem.used();
+            assert!(
+                f.contribute(|ctx| Phys::decode_from_state(&f.base.state, false, MAX, ctx))
+                    .is_err()
+            );
+            assert_eq!(mem.used(), b);
         },
     );
 }

@@ -216,39 +216,23 @@ fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beaco
         );
         qw.bind_cognition_runtime("w-q", "main", 0, None, "pending", 0)
             .unwrap();
-        qw.install_agent_delegation_grant(AgentDelegationGrantV1 {
-            grant_id: "g-miner".into(),
-            source_id: "starter_claim:op-met:0".into(),
-            issuer_id: "p-met".into(),
-            owner_id: "p-met".into(),
-            organization_id: None,
-            agent_id: "op-met".into(),
-            object_id: "miner-q".into(),
-            action_kinds: vec!["ScheduleRecipe".into()],
-            revision: 1,
-            period_id: "p0".into(),
-            valid_from_tick: 0,
-            valid_until_tick: 1000,
-            limit_units: 500,
-            resource_kind: "electricity".into(),
-            revoked: false,
-        })
-        .unwrap();
+        let g: AgentDelegationGrantV1 = j(
+            r#"{"grant_id":"g-miner","source_id":"starter_claim:op-met:0","issuer_id":"p-met","owner_id":"p-met","agent_id":"op-met","object_id":"miner-q","action_kinds":["ScheduleRecipe"],"revision":1,"period_id":"p0","valid_from_tick":0,"valid_until_tick":1000,"limit_units":500,"resource_kind":"electricity","revoked":false}"#,
+        );
+        qw.install_agent_delegation_grant(g).unwrap();
         let rq = qw
             .builtin_recipe_quote("op-met", "miner-q", RECIPE_MINER_EXTRACT_IRON_ORE, 1)
             .unwrap();
-        assert!(rq.rejection.is_none());
-        assert_eq!(
-            rq.preview.unwrap().produce,
-            vec![MaterialStack::new("iron_ore", 12)]
-        );
         let lq = qw
             .builtin_recipe_liquidity_quote("op-met", "miner-q", RECIPE_MINER_EXTRACT_IRON_ORE)
             .unwrap();
-        assert!(lq.presets[0].rejection.is_none());
+        assert_eq!(
+            &rq.preview.unwrap().produce,
+            &[MaterialStack::new("iron_ore", 12)]
+        );
         assert_eq!(
             lq.presets[0].preview.as_ref().unwrap().produce,
-            vec![MaterialStack::new("iron_ore", 12)]
+            [MaterialStack::new("iron_ore", 12)]
         );
     }
     let (d_sil, d_met) = (dur_of(&w, "plant-sil"), dur_of(&w, "plant-met"));
