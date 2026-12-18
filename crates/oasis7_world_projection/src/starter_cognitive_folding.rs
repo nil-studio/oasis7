@@ -357,6 +357,35 @@ fn is_fresh_factory_production_failure_disposition(
             .contains_key(&disposition.action_id)
 }
 
+fn claim_available_ledger_stock(
+    state: &WorldState,
+    remaining: &mut BTreeMap<(MaterialLedgerId, String), i64>,
+    ledger: &MaterialLedgerId,
+    kind: &str,
+    requested: i64,
+) -> i64 {
+    if requested <= 0 {
+        return 0;
+    }
+    let key = (ledger.clone(), kind.to_string());
+    let slot = remaining.entry(key).or_insert_with(|| {
+        let raw = if matches!(ledger, MaterialLedgerId::World) {
+            state.materials.get(kind).copied().unwrap_or(0)
+        } else {
+            state
+                .material_ledgers
+                .get(ledger)
+                .and_then(|m| m.get(kind))
+                .copied()
+                .unwrap_or(0)
+        };
+        raw.max(0)
+    });
+    let claimed = (*slot).min(requested);
+    *slot -= claimed;
+    claimed
+}
+
 fn ledger_owned_by_agent(state: &WorldState, ledger: &MaterialLedgerId, agent_id: &str) -> bool {
     match ledger {
         MaterialLedgerId::Agent(owner) => owner == agent_id,
@@ -506,59 +535,84 @@ fn collect_m4_lifecycle_bucket_entries(
         }
     }
 
-    // 5. SettledRecipeOutput
-    for receipt in state.recipe_completion_receipts.values() {
-        if receipt.requester_agent_id == agent_id {
-            let output_desc = receipt
-                .produce
-                .iter()
-                .chain(receipt.byproducts.iter())
-                .filter(|s| s.amount > 0)
-                .map(|s| format!("{} {}", s.amount, s.kind))
-                .collect::<Vec<_>>()
-                .join(", ");
-            entries.push(M4LifecycleBucketEntryV1 {
-                bucket: M4LifecycleBucketKindV1::SettledRecipeOutput,
-                entry_id: format!("settled_recipe:{}", receipt.job_id),
-                target_id: receipt.factory_id.clone(),
-                lineage_ref: Some(format!("output_ledger:{}", receipt.output_ledger)),
-                receipt_id: Some(format!("recipe_receipt:{}", receipt.job_id)),
-                blocker_code: None,
-                summary: format!(
-                    "Output ready on {}: {}",
-                    receipt.factory_id,
-                    if output_desc.is_empty() {
-                        receipt.recipe_id.as_str()
-                    } else {
-                        output_desc.as_str()
-                    }
-                ),
-            });
-        }
-    }
+    let mut remaining_ready_stock: BTreeMap<(MaterialLedgerId, String), i64> = BTreeMap::new();
 
-    // 6. SettledLogisticsTransfer
-    for receipt in state.direct_material_transfer_receipts.values() {
-        if receipt.requester_agent_id == agent_id {
-            entries.push(M4LifecycleBucketEntryV1 {
-                bucket: M4LifecycleBucketKindV1::SettledLogisticsTransfer,
-                entry_id: format!("direct_transfer:{}", receipt.transfer_id),
-                target_id: receipt.to_ledger.to_string(),
-                lineage_ref: receipt
-                    .route_id
-                    .clone()
-                    .or_else(|| Some(format!("from:{}", receipt.from_ledger))),
-                receipt_id: Some(format!("direct_transfer_receipt:{}", receipt.transfer_id)),
-                blocker_code: None,
-                summary: format!(
-                    "Delivered {} {} to {}",
-                    receipt.amount, receipt.kind, receipt.to_ledger
-                ),
-            });
+    // 5. SettledRecipeOutput (reconciled against unconsumed output ledger balances, newest first)
+    let mut settled_recipe_entries = Vec::new();
+    for receipt in state.recipe_completion_receipts.values().rev() {
+        if receipt.requester_agent_id != agent_id {
+            continue;
         }
+        let mut ready_parts = Vec::new();
+        for stack in receipt.produce.iter().chain(receipt.byproducts.iter()) {
+            let avail = claim_available_ledger_stock(
+                state,
+                &mut remaining_ready_stock,
+                &receipt.output_ledger,
+                &stack.kind,
+                stack.amount,
+            );
+            if avail > 0 {
+                ready_parts.push(format!("{avail} {}", stack.kind));
+            }
+        }
+        if ready_parts.is_empty() {
+            continue;
+        }
+        settled_recipe_entries.push(M4LifecycleBucketEntryV1 {
+            bucket: M4LifecycleBucketKindV1::SettledRecipeOutput,
+            entry_id: format!("settled_recipe:{}", receipt.job_id),
+            target_id: receipt.factory_id.clone(),
+            lineage_ref: Some(format!("output_ledger:{}", receipt.output_ledger)),
+            receipt_id: Some(format!("recipe_receipt:{}", receipt.job_id)),
+            blocker_code: None,
+            summary: format!(
+                "Output ready on {}: {}",
+                receipt.factory_id,
+                ready_parts.join(", ")
+            ),
+        });
     }
-    let mut requester_settled_transits: BTreeMap<u64, (String, Option<String>, String)> =
-        BTreeMap::new();
+    settled_recipe_entries.reverse();
+    entries.extend(settled_recipe_entries);
+
+    // 6. SettledLogisticsTransfer (reconciled against unconsumed destination stock, newest first)
+    let mut direct_transfer_entries = Vec::new();
+    for receipt in state.direct_material_transfer_receipts.values().rev() {
+        if receipt.requester_agent_id != agent_id {
+            continue;
+        }
+        let avail = claim_available_ledger_stock(
+            state,
+            &mut remaining_ready_stock,
+            &receipt.to_ledger,
+            &receipt.kind,
+            receipt.amount,
+        );
+        if avail <= 0 {
+            continue;
+        }
+        direct_transfer_entries.push(M4LifecycleBucketEntryV1 {
+            bucket: M4LifecycleBucketKindV1::SettledLogisticsTransfer,
+            entry_id: format!("direct_transfer:{}", receipt.transfer_id),
+            target_id: receipt.to_ledger.to_string(),
+            lineage_ref: receipt
+                .route_id
+                .clone()
+                .or_else(|| Some(format!("from:{}", receipt.from_ledger))),
+            receipt_id: Some(format!("direct_transfer_receipt:{}", receipt.transfer_id)),
+            blocker_code: None,
+            summary: format!(
+                "Delivered {avail} {} to {}",
+                receipt.kind, receipt.to_ledger
+            ),
+        });
+    }
+    direct_transfer_entries.reverse();
+    entries.extend(direct_transfer_entries);
+
+    type TransitCandidate = (MaterialLedgerId, String, i64, Option<String>);
+    let mut requester_settled_transits: BTreeMap<u64, TransitCandidate> = BTreeMap::new();
     let mut record_completed_transit = |event: &DomainEvent| {
         if let DomainEvent::MaterialTransitCompleted {
             job_id,
@@ -577,9 +631,10 @@ fn collect_m4_lifecycle_bucket_entries(
             requester_settled_transits.insert(
                 *job_id,
                 (
-                    to_ledger.to_string(),
+                    to_ledger.clone(),
+                    kind.clone(),
+                    *received_amount,
                     path_id.clone().or_else(|| route_id.clone()),
-                    format!("Delivered {received_amount} {kind} to {to_ledger}"),
                 ),
             );
         }
@@ -596,38 +651,50 @@ fn collect_m4_lifecycle_bucket_entries(
         if requester_settled_transits.contains_key(&receipt.job_id) {
             continue;
         }
-        let path_owned_by_requester = receipt
+        if let Some(path) = receipt
             .path_id
             .as_ref()
             .and_then(|pid| state.completed_logistics_paths.get(pid))
-            .is_some_and(|path| ledger_owned_by_agent(state, &path.from_ledger, agent_id));
-        if requester_transit_job_ids.contains(&receipt.job_id) || path_owned_by_requester {
-            let target_id = receipt
-                .path_id
-                .as_ref()
-                .and_then(|pid| state.completed_logistics_paths.get(pid))
-                .map_or_else(|| agent_id.to_string(), |path| path.to_ledger.to_string());
+            && (requester_transit_job_ids.contains(&receipt.job_id)
+                || ledger_owned_by_agent(state, &path.from_ledger, agent_id))
+        {
             requester_settled_transits.insert(
                 receipt.job_id,
                 (
-                    target_id,
+                    path.to_ledger.clone(),
+                    path.kind.clone(),
+                    path.remaining_recipe_amount,
                     receipt.path_id.clone(),
-                    format!("Settled logistics transit job {}", receipt.job_id),
                 ),
             );
         }
     }
-    for (job_id, (target_id, lineage_ref, summary)) in requester_settled_transits {
-        entries.push(M4LifecycleBucketEntryV1 {
+    let mut transit_entries = Vec::new();
+    for (job_id, (to_ledger, kind, amount, lineage_ref)) in
+        requester_settled_transits.into_iter().rev()
+    {
+        let avail = claim_available_ledger_stock(
+            state,
+            &mut remaining_ready_stock,
+            &to_ledger,
+            &kind,
+            amount,
+        );
+        if avail <= 0 {
+            continue;
+        }
+        transit_entries.push(M4LifecycleBucketEntryV1 {
             bucket: M4LifecycleBucketKindV1::SettledLogisticsTransfer,
             entry_id: format!("logistics_settlement:{job_id}"),
-            target_id,
+            target_id: to_ledger.to_string(),
             lineage_ref,
             receipt_id: Some(format!("logistics_receipt:{job_id}")),
             blocker_code: None,
-            summary,
+            summary: format!("Delivered {avail} {kind} to {to_ledger}"),
         });
     }
+    transit_entries.reverse();
+    entries.extend(transit_entries);
 
     // 7. BlockedProductionOrLifecycle (filtered by live blocker freshness)
     let mut fresh_failure_factory_ids = BTreeSet::new();
