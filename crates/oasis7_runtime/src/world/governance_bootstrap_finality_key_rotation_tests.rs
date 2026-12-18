@@ -309,7 +309,7 @@ fn rejected_bootstrap_event_has_no_nonce_or_registry_publication_without_qualifi
         world.apply_governance_event(&GovernanceEvent::BootstrapFinalityKeyRotated {
             authorization: first.authorized_action,
         }),
-        "governance authorization requires a qualified parent",
+        "governance publication requires qualified execution",
     );
     assert_eq!(world.snapshot(), before);
 }

@@ -297,7 +297,7 @@ fn failures_poison_whole_transaction_and_continuous_context() {
                 &mut context,
                 &effects(1, 1),
             ),
-            Err(ControlPageError::Poisoned)
+            Err(ControlPageError::Execution(ExecutionError::Aborted))
         ));
         let guard = tx.guard();
         assert!(matches!(
