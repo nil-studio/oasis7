@@ -83,17 +83,15 @@ mod paid_cleanup_producer_tests {
         CanonicalCborAllocator, CanonicalCborStreamError, CanonicalCborWorkV1,
         CapabilityCanonicalWorkV1, encode_canonical_cbor,
     };
-    use std::cell::{Cell, RefCell};
+    use std::cell::{RefCell, RefMut};
 
     struct TestMeter {
         memory: MemoryBudget,
         work: RefCell<CanonicalCborWorkV1>,
-        cancel_at: usize,
-        polls: Cell<usize>,
     }
 
     impl TestMeter {
-        fn new(memory: MemoryBudget, cancel_at: usize) -> Self {
+        fn new(memory: MemoryBudget) -> Self {
             Self {
                 memory,
                 work: RefCell::new(CanonicalCborWorkV1 {
@@ -103,59 +101,29 @@ mod paid_cleanup_producer_tests {
                     max_map_keys: 256,
                     max_key_bytes: 4096,
                 }),
-                cancel_at,
-                polls: Cell::new(0),
             }
         }
     }
 
-    struct PoolAlloc(MemoryBudget);
-    impl CanonicalCborAllocator for PoolAlloc {
+    impl CanonicalCborAllocator for TestMeter {
         type Charge = MemoryReservation;
         fn reserve(&self, bytes: usize) -> Result<Self::Charge, CanonicalCborStreamError> {
-            self.0
+            self.memory
                 .reserve(bytes, MemoryClass::Ordinary)
                 .map_err(|_| CanonicalCborStreamError::Allocation)
         }
     }
 
     impl CapabilityCanonicalWorkV1 for TestMeter {
-        type Charge = MemoryReservation;
+        type Loan<'a>
+            = RefMut<'a, CanonicalCborWorkV1>
+        where
+            Self: 'a;
         fn is_metered(&self) -> bool {
             true
         }
-        fn charge_bytes(&self, bytes: usize) -> Result<(), CanonicalCborStreamError> {
-            let mut w = self.work.borrow_mut();
-            w.bytes_remaining = w
-                .bytes_remaining
-                .checked_sub(bytes as u64)
-                .ok_or(CanonicalCborStreamError::WorkLimit)?;
-            Ok(())
-        }
-        fn charge_visits(&self, visits: usize) -> Result<(), CanonicalCborStreamError> {
-            let mut w = self.work.borrow_mut();
-            w.visits_remaining = w
-                .visits_remaining
-                .checked_sub(visits as u64)
-                .ok_or(CanonicalCborStreamError::WorkLimit)?;
-            Ok(())
-        }
-        fn check_cancelled(&self) -> Result<(), CanonicalCborStreamError> {
-            let next = self.polls.get() + 1;
-            self.polls.set(next);
-            if next >= self.cancel_at {
-                return Err(CanonicalCborStreamError::Cancelled);
-            }
-            Ok(())
-        }
-        fn reserve_bytes(&self, bytes: usize) -> Result<Self::Charge, CanonicalCborStreamError> {
-            PoolAlloc(self.memory.clone()).reserve(bytes)
-        }
-        fn canonical_work_snapshot(&self) -> CanonicalCborWorkV1 {
-            *self.work.borrow()
-        }
-        fn apply_canonical_work(&self, updated: CanonicalCborWorkV1) {
-            *self.work.borrow_mut() = updated;
+        fn loan_canonical_work(&self) -> Self::Loan<'_> {
+            self.work.borrow_mut()
         }
     }
 
@@ -226,7 +194,7 @@ mod paid_cleanup_producer_tests {
         // Invalid signature is rejected before any wire reservation leaks.
         let mut tampered = request.clone();
         tampered.original.request.nonce = 2;
-        let meter = TestMeter::new(memory.clone(), usize::MAX);
+        let meter = TestMeter::new(memory.clone());
         assert!(matches!(
             encode_paid_cleanup_consensus_v2(
                 &tampered,
@@ -241,7 +209,7 @@ mod paid_cleanup_producer_tests {
         assert_eq!(memory.used(), 0);
 
         // Cancellation during encode refunds everything cleanly.
-        let meter = TestMeter::new(memory.clone(), usize::MAX);
+        let meter = TestMeter::new(memory.clone());
         assert!(matches!(
             encode_paid_cleanup_consensus_v2(
                 &request,
@@ -258,7 +226,7 @@ mod paid_cleanup_producer_tests {
         assert_eq!(memory.used(), 0);
 
         // Success matches legacy bytes exactly and refunds to zero on drop.
-        let meter = TestMeter::new(memory.clone(), usize::MAX);
+        let meter = TestMeter::new(memory.clone());
         let paid = encode_paid_cleanup_consensus_v2(
             &request,
             &meter,
