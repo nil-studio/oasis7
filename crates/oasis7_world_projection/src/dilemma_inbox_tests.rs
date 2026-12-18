@@ -337,6 +337,7 @@ fn card_summary_scopes_outputs_and_grant_spend_without_double_counting_internal_
         mk_rcpt("rcpt-pre-ack", "policy-a", "factory-1", 100, 80, 5),
         mk_rcpt("rcpt-post-a", "policy-a", "factory-1", 101, 12, 15),
         mk_rcpt("rcpt-transit-a", "policy-a", "factory-1", 103, 0, 21),
+        mk_rcpt("rcpt-consume-a", "policy-a", "factory-1", 104, 0, 24),
         mk_rcpt("rcpt-post-b", "policy-b", "factory-2", 202, 19, 18),
     ];
     let retained = vec![
@@ -380,6 +381,35 @@ fn card_summary_scopes_outputs_and_grant_spend_without_double_counting_internal_
                 reroute_count: 0,
             },
         ),
+        (
+            24,
+            DomainEvent::RecipeStarted {
+                emergency_power_obligation: None,
+                committed_recipe_origin: None,
+                job_id: 104,
+                requester_agent_id: "agent-1".into(),
+                factory_id: "factory-1".into(),
+                recipe_id: "recipe.smelter.iron_plate".into(),
+                accepted_batches: 1,
+                consume: vec![MaterialStack {
+                    kind: "iron_ingot".into(),
+                    amount: 3,
+                }],
+                produce: vec![MaterialStack {
+                    kind: "iron_plate".into(),
+                    amount: 1,
+                }],
+                byproducts: vec![],
+                power_required: 2,
+                power_owner_agent_id: Some("agent-1".into()),
+                duration_ticks: 2,
+                consume_ledger: MaterialLedgerId::agent("agent-1"),
+                output_ledger: MaterialLedgerId::agent("agent-1"),
+                bottleneck_tags: vec![],
+                logistics_route_ids: vec![],
+                logistics_path_ids: vec![],
+            },
+        ),
     ];
     let auth = sample_auth("grant-1", "factory-1", 200, 111, false);
     let policies = vec![policy_a, policy_b];
@@ -393,55 +423,34 @@ fn card_summary_scopes_outputs_and_grant_spend_without_double_counting_internal_
         ..base_input(&state)
     });
     assert_eq!(view.cards.len(), 2);
-    let card_a = view
-        .cards
-        .iter()
-        .find(|c| c.escalation_cause.policy_id.as_deref() == Some("policy-a"))
-        .unwrap();
+    let find_pol = |pid: &str| {
+        view.cards
+            .iter()
+            .find(|c| c.escalation_cause.policy_id.as_deref() == Some(pid))
+            .unwrap()
+    };
+    let sum_a = &find_pol("policy-a").settled_progress_summary;
+    assert_eq!(sum_a.settled_grant_spent_units, 12);
     assert_eq!(
-        card_a.settled_progress_summary.settled_grant_spent_units,
-        12
-    );
-    assert_eq!(
-        card_a.settled_progress_summary.settled_output_stacks,
+        sum_a.settled_output_stacks,
         vec![
-            MaterialStack {
-                kind: "iron_ingot".into(),
-                amount: 4,
-            },
-            MaterialStack {
-                kind: "smelter_slag".into(),
-                amount: 1,
-            },
+            MaterialStack::new("iron_ingot", 1),
+            MaterialStack::new("smelter_slag", 1)
         ]
     );
     assert!(
-        card_a
-            .settled_progress_summary
+        sum_a
             .receipt_refs
             .iter()
             .any(|r| r == "transit_receipt:103")
     );
-    let card_b = view
-        .cards
-        .iter()
-        .find(|c| c.escalation_cause.policy_id.as_deref() == Some("policy-b"))
-        .unwrap();
+    let sum_b = &find_pol("policy-b").settled_progress_summary;
+    assert_eq!(sum_b.settled_grant_spent_units, 19);
     assert_eq!(
-        card_b.settled_progress_summary.settled_grant_spent_units,
-        19
-    );
-    assert_eq!(
-        card_b.settled_progress_summary.settled_output_stacks,
+        sum_b.settled_output_stacks,
         vec![
-            MaterialStack {
-                kind: "copper_wire".into(),
-                amount: 9,
-            },
-            MaterialStack {
-                kind: "smelter_slag".into(),
-                amount: 1,
-            },
+            MaterialStack::new("copper_wire", 9),
+            MaterialStack::new("smelter_slag", 1)
         ]
     );
 }

@@ -232,7 +232,7 @@ fn build_secondary_metrics(
             input.state,
             aid,
             oid,
-            &scoped_auths,
+            input.delegation_authorizations,
             input.committed_receipts,
         )
         .into_iter()
@@ -735,61 +735,49 @@ fn collect_m4_lifecycle_bucket_entries(
 pub fn build_starter_cognitive_folding_view(
     input: &StarterCognitiveFoldingInputV1<'_>,
 ) -> StarterCognitiveFoldingViewV1 {
-    let authorized_owner = match (input.caller_owner_id, input.controlled_agent_id) {
-        (Some(caller), Some(agent)) => {
+    let authorized_owner = input
+        .caller_owner_id
+        .zip(input.controlled_agent_id)
+        .and_then(|(caller, agent)| {
             resolve_live_owner_id(input.state, agent, input.authoritative_live_owner_id)
                 .filter(|live| live == caller)
-        }
-        _ => None,
-    };
-    let Some(agent_id) = input
+        });
+    let agent_id = input
         .controlled_agent_id
-        .filter(|_| authorized_owner.is_some())
-    else {
-        let unclaimed_owner = input
+        .filter(|_| authorized_owner.is_some());
+    let metric_owner = authorized_owner.as_deref().or_else(|| {
+        input
             .caller_owner_id
-            .filter(|_| input.controlled_agent_id.is_none());
-        let secondary_metrics = build_secondary_metrics(input, unclaimed_owner, None);
-        let elevated_metric_ids: Vec<String> = secondary_metrics
-            .iter()
-            .filter(|m| m.attention_elevation)
-            .map(|m| m.metric_id.clone())
-            .collect();
-        return StarterCognitiveFoldingViewV1 {
-            starter_folding_active: input.is_starter_session,
-            owner_electricity: 0,
-            foreground_materials: Vec::new(),
-            secondary_drawer_default_collapsed: input.is_starter_session
-                && elevated_metric_ids.is_empty(),
-            secondary_metrics,
-            elevated_metric_ids,
-            pipeline_summary: FourStatePipelineSummaryV1::from_bucket_entries(Vec::new()),
-        };
-    };
-    let electricity_raw = input
-        .state
-        .agents
-        .get(agent_id)
-        .map(|cell| cell.state.resources.get(ResourceKind::Electricity))
-        .unwrap_or(0);
-    let owner_electricity = u64::try_from(electricity_raw.max(0)).unwrap_or(0);
-    let foreground_materials = collect_foreground_materials(input.state, agent_id);
-    let secondary_metrics =
-        build_secondary_metrics(input, authorized_owner.as_deref(), Some(agent_id));
+            .filter(|_| input.controlled_agent_id.is_none())
+    });
+    let secondary_metrics = build_secondary_metrics(input, metric_owner, agent_id);
     let elevated_metric_ids: Vec<String> = secondary_metrics
         .iter()
         .filter(|m| m.attention_elevation)
         .map(|m| m.metric_id.clone())
         .collect();
-    let bucket_entries = collect_m4_lifecycle_bucket_entries(
-        input.state,
-        agent_id,
-        authorized_owner.as_deref(),
-        input.standing_policies,
-        input.retained_domain_events,
-        input.requester_transit_job_ids,
-    );
-    let pipeline_summary = FourStatePipelineSummaryV1::from_bucket_entries(bucket_entries);
+    let (owner_electricity, foreground_materials, entries) = match agent_id {
+        Some(aid) => {
+            let elec = input
+                .state
+                .agents
+                .get(aid)
+                .map_or(0, |c| c.state.resources.get(ResourceKind::Electricity));
+            (
+                u64::try_from(elec.max(0)).unwrap_or(0),
+                collect_foreground_materials(input.state, aid),
+                collect_m4_lifecycle_bucket_entries(
+                    input.state,
+                    aid,
+                    authorized_owner.as_deref(),
+                    input.standing_policies,
+                    input.retained_domain_events,
+                    input.requester_transit_job_ids,
+                ),
+            )
+        }
+        None => (0, Vec::new(), Vec::new()),
+    };
     StarterCognitiveFoldingViewV1 {
         starter_folding_active: input.is_starter_session,
         owner_electricity,
@@ -798,7 +786,7 @@ pub fn build_starter_cognitive_folding_view(
             && elevated_metric_ids.is_empty(),
         secondary_metrics,
         elevated_metric_ids,
-        pipeline_summary,
+        pipeline_summary: FourStatePipelineSummaryV1::from_bucket_entries(entries),
     }
 }
 

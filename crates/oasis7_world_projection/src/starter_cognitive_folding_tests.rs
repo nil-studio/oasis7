@@ -289,47 +289,35 @@ fn pipeline_summary_projects_stages_and_excludes_consumed_outputs_and_resumed_fa
             next_recheck: None,
         },
     );
+    let stage_of = |v: &StarterCognitiveFoldingViewV1, kind: PipelineFourStateKindV1| {
+        v.pipeline_summary
+            .stages
+            .iter()
+            .find(|s| s.stage == kind)
+            .unwrap()
+            .clone()
+    };
     let view =
         build_starter_cognitive_folding_view(&base_folding_input(&state, "player-1", "agent-1"));
     assert_eq!(view.pipeline_summary.total_entries, 5);
-    let executing = view
-        .pipeline_summary
-        .stages
-        .iter()
-        .find(|s| s.stage == PipelineFourStateKindV1::Executing)
-        .unwrap();
-    assert_eq!(executing.count, 3);
-    let output_ready = view
-        .pipeline_summary
-        .stages
-        .iter()
-        .find(|s| s.stage == PipelineFourStateKindV1::OutputReady)
-        .unwrap();
+    assert_eq!(stage_of(&view, PipelineFourStateKindV1::Executing).count, 3);
+    let output_ready = stage_of(&view, PipelineFourStateKindV1::OutputReady);
     assert_eq!(output_ready.count, 2);
-    assert!(output_ready.entries.iter().all(|e| e.receipt_id.is_some()));
     assert!(
         output_ready
             .entries
             .iter()
-            .all(|e| e.entry_id != "settled_recipe:39")
+            .all(|e| e.receipt_id.is_some() && e.entry_id != "settled_recipe:39")
     );
-    let blocked = view
-        .pipeline_summary
-        .stages
-        .iter()
-        .find(|s| s.stage == PipelineFourStateKindV1::BlockedNeedsDecision)
-        .unwrap();
-    assert_eq!(blocked.count, 0);
-}
+    assert_eq!(
+        stage_of(&view, PipelineFourStateKindV1::BlockedNeedsDecision).count,
+        0
+    );
 
-#[test]
-fn settled_transit_attributes_to_shipment_requester_not_route_tariff_recipient() {
-    let mut state = WorldState::default();
-    register_starter_owner(&mut state, "agent-1", "player-1");
     register_starter_owner(&mut state, "route-owner", "player-2");
     state.material_ledgers.insert(
         MaterialLedgerId::Factory("fac-1".into()),
-        BTreeMap::from([("iron_ore".to_string(), 6)]),
+        BTreeMap::from([("iron_ore".into(), 10)]),
     );
     state.settled_logistics_transit_ids.insert(77);
     state.logistics_settlement_receipts.insert(
@@ -339,11 +327,11 @@ fn settled_transit_attributes_to_shipment_requester_not_route_tariff_recipient()
             path_id: None,
             route_ids: vec!["route-1".into()],
             tariff_electricity_total: 3,
-            owner_payouts: BTreeMap::from([("route-owner".to_string(), 3)]),
+            owner_payouts: BTreeMap::from([("route-owner".into(), 3)]),
             governance_tax_electricity: 0,
         },
     );
-    let retained = vec![(
+    let retained = [(
         14,
         DomainEvent::MaterialTransitCompleted {
             job_id: 77,
@@ -363,26 +351,20 @@ fn settled_transit_attributes_to_shipment_requester_not_route_tariff_recipient()
             reroute_count: 0,
         },
     )];
-    let requester_view = build_starter_cognitive_folding_view(&StarterCognitiveFoldingInputV1 {
+    let req_view = build_starter_cognitive_folding_view(&StarterCognitiveFoldingInputV1 {
         retained_domain_events: &retained,
         ..base_folding_input(&state, "player-1", "agent-1")
     });
-    let req_ready = requester_view
-        .pipeline_summary
-        .stages
-        .iter()
-        .find(|s| s.stage == PipelineFourStateKindV1::OutputReady)
-        .unwrap();
-    assert_eq!(req_ready.count, 1);
-    let route_owner_view = build_starter_cognitive_folding_view(&StarterCognitiveFoldingInputV1 {
+    assert_eq!(
+        stage_of(&req_view, PipelineFourStateKindV1::OutputReady).count,
+        3
+    );
+    let owner_view = build_starter_cognitive_folding_view(&StarterCognitiveFoldingInputV1 {
         retained_domain_events: &retained,
         ..base_folding_input(&state, "player-2", "route-owner")
     });
-    let owner_ready = route_owner_view
-        .pipeline_summary
-        .stages
-        .iter()
-        .find(|s| s.stage == PipelineFourStateKindV1::OutputReady)
-        .unwrap();
-    assert_eq!(owner_ready.count, 0);
+    assert_eq!(
+        stage_of(&owner_view, PipelineFourStateKindV1::OutputReady).count,
+        0
+    );
 }
