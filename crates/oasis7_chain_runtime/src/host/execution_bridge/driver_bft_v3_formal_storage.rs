@@ -125,6 +125,120 @@ impl Record {
             actions_cbor: self.actions_cbor.clone(),
         }
     }
+
+    #[allow(dead_code)] // dark: #8337
+    fn validate_metadata_binding(
+        &self,
+        origin: &Origin,
+    ) -> Result<oasis7_formal_protocol::bft::BoundFormalBftHeaderV3, String> {
+        for value in [
+            &self.origin_digest,
+            &self.parent_record_digest,
+            &self.snapshot_ref,
+            &self.journal_ref,
+        ] {
+            validate_hash(value)?;
+        }
+        let bound = self.certificate.validate_binding()?;
+        if self.schema_version != 1
+            || self.domain != RECORD_DOMAIN
+            || self.origin_digest != origin.digest()?
+            || self.height != self.certificate.execution_commitment.height
+            || self.height < origin.first_height
+            || self.height - origin.first_height >= 64
+            || self.snapshot_ref != self.certificate.execution_commitment.execution_state_root
+            || self.business_index_refs.len()
+                > super::super::formal_dependencies::MAX_RETAINED_INDEX_NODES
+            || !self
+                .business_index_refs
+                .windows(2)
+                .all(|pair| pair[0] < pair[1])
+        {
+            return Err("wire 3 private ledger record binding or capacity".into());
+        }
+        for reference in &self.business_index_refs {
+            validate_hash(reference)?;
+        }
+        Ok(bound)
+    }
+
+    /// Dark #8337. Validate record metadata and decode private actions under `MemoryBudget`.
+    #[allow(dead_code)] // dark: #8337
+    pub(super) fn decode_paid_actions(
+        &self,
+        origin: &Origin,
+        raw_actions: &oasis7_proto::memory_budget::ReservedValue<Vec<u8>>,
+        memory: &oasis7_proto::memory_budget::MemoryBudget,
+        work: &mut usize,
+        cancel: &mut dyn FnMut() -> bool,
+    ) -> Result<oasis7_consensus::private_actions_budget_v3::PaidPrivateActions, PaidRecordError>
+    {
+        if raw_actions.as_slice() != self.actions_cbor.as_slice() {
+            return Err(PaidRecordError::Binding(
+                "budgeted record bytes differ from private ledger record".into(),
+            ));
+        }
+        let bound = self
+            .validate_metadata_binding(origin)
+            .map_err(PaidRecordError::Binding)?;
+        oasis7_consensus::private_actions_budget_v3::PaidPrivateActions::decode_bound(
+            &bound,
+            raw_actions,
+            memory,
+            work,
+            cancel,
+        )
+        .map_err(PaidRecordError::Actions)
+    }
+
+    /// Dark #8337. Bridge a budgeted private ledger record into `OwnedBatch`,
+    /// dropping `raw_actions` before catalog retention so decoded actions stay paid.
+    #[allow(dead_code)] // dark: #8337
+    pub(super) fn retain_paid_catalog(
+        &self,
+        origin: &Origin,
+        raw_actions: oasis7_proto::memory_budget::ReservedValue<Vec<u8>>,
+        policy: PaidRecordCatalogPolicy<'_>,
+    ) -> Result<
+        super::super::super::super::super::super::driver_replicated_input::borrowed_catalog::OwnedBatch,
+        PaidRecordError,
+    >{
+        let paid = self.decode_paid_actions(
+            origin,
+            &raw_actions,
+            policy.memory,
+            policy.decode_work,
+            policy.cancel,
+        )?;
+        drop(raw_actions);
+        super::super::super::super::super::super::driver_replicated_input::borrowed_catalog::retain_paid_actions(
+            paid.into_reserved(),
+            policy.memory,
+            policy.catalog_work,
+            policy.cancel,
+            policy.maximum,
+        )
+        .map_err(PaidRecordError::Catalog)
+    }
+}
+
+#[allow(dead_code)] // dark: #8337
+#[derive(Debug)]
+pub(super) enum PaidRecordError {
+    Binding(String),
+    Actions(oasis7_consensus::private_actions_budget_v3::DecodeError),
+    Catalog(
+        super::super::super::super::super::super::driver_replicated_input::borrowed_catalog::Error,
+    ),
+}
+
+#[allow(dead_code)] // dark: #8337
+pub(super) struct PaidRecordCatalogPolicy<'a> {
+    pub(super) memory: &'a oasis7_proto::memory_budget::MemoryBudget,
+    pub(super) decode_work: &'a mut usize,
+    pub(super) catalog_work: &'a mut oasis7_wasm_abi::CanonicalCborWorkV1,
+    pub(super) cancel: &'a mut dyn FnMut() -> bool,
+    pub(super) maximum: usize,
 }
 impl RecordContract<Origin> for Record {
     fn validate(&self, origin: &Origin) -> Result<(), String> {
@@ -336,5 +450,290 @@ mod initialization_tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn paid_record_bridge_validates_metadata_keeps_budget_and_recovers() {
+        use ed25519_dalek::SigningKey;
+        use oasis7_bft_protocol::{
+            v2::BftScopeV2,
+            v3::{
+                BftBlockHeaderV3, BftHeaderCommitCertificateV3, BftProposalV3, BftVotePhaseV3,
+                BftVoteV3, BftVoteValueV3, actions_cbor_digest_v3,
+            },
+        };
+        use oasis7_consensus::{
+            node_consensus_action::{NodeConsensusAction, compute_consensus_action_root},
+            private_actions_budget_v3::DecodeError,
+            tendermint_v3::FormalBftExecutionCommitmentV1,
+        };
+        use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
+        use oasis7_runtime::Action as RuntimeAction;
+        use oasis7_simulator::{Action as SimulatorAction, ActionSubmitter};
+        use oasis7_wasm_abi::CanonicalCborWorkV1;
+        use oasis7_world_service::consensus_action_payload::{
+            ConsensusActionPayloadEnvelope, encode_paid_canonical_consensus_payload_v1,
+        };
+
+        let h = |n: u8| format!("{n:02x}").repeat(32);
+        let maximum = 16 << 20;
+        let memory = MemoryBudget::new(maximum, 0).unwrap();
+        let allowance = || CanonicalCborWorkV1 {
+            visits_remaining: 1_000_000,
+            bytes_remaining: 16 << 20,
+            max_depth: 64,
+            max_map_keys: 256,
+            max_key_bytes: 4096,
+        };
+        let envelopes = [
+            ConsensusActionPayloadEnvelope::from_simulator_action(
+                SimulatorAction::RegisterPowerPlant {
+                    facility_id: "plant".into(),
+                    location_id: "site".into(),
+                    owner: oasis7_simulator::ResourceOwner::Location {
+                        location_id: "site".into(),
+                    },
+                    capacity_per_tick: 100,
+                    fuel_cost_per_pu: 1,
+                    maintenance_cost: 2,
+                    efficiency: 0.1,
+                    degradation: -0.0,
+                },
+                ActionSubmitter::System,
+            ),
+            ConsensusActionPayloadEnvelope::from_runtime_action(RuntimeAction::RegisterAgent {
+                agent_id: "runtime".into(),
+                pos: oasis7_agent_api::world_action::GeoPos::new(1, 2, 3),
+            }),
+        ];
+        let actions: Vec<NodeConsensusAction> = {
+            let mut work = allowance();
+            envelopes
+                .iter()
+                .enumerate()
+                .map(|(i, env)| {
+                    let wire = encode_paid_canonical_consensus_payload_v1(
+                        env,
+                        &memory,
+                        &mut work,
+                        &mut || false,
+                        maximum,
+                    )
+                    .unwrap();
+                    NodeConsensusAction::from_payload(1 + i as u64, "transport", wire.to_vec())
+                        .unwrap()
+                })
+                .collect()
+        };
+        let actions_cbor = serde_cbor::to_vec(&actions).unwrap();
+        let scope = BftScopeV2 {
+            world_id: "storage-paid".into(),
+            chain_id: "chain".into(),
+            genesis_hash: h(2),
+        };
+        let commitment = FormalBftExecutionCommitmentV1 {
+            domain: "oasis7.formal.bft.execution.v1".into(),
+            schema_version: 1,
+            profile: "bft".into(),
+            profile_version: 1,
+            activation_digest: h(1),
+            scope: scope.clone(),
+            height: 4,
+            parent_commit_ref: h(3),
+            parent_tick: 3,
+            parent_semantic_state_root: h(4),
+            authority_epoch: 1,
+            active_validator_set_hash: h(5),
+            schedule_policy_hash: h(6),
+            manifest_hash: h(7),
+            post_manifest_hash: h(7),
+            action_root: compute_consensus_action_root(&actions).unwrap(),
+            event_root: h(8),
+            execution_state_root: h(9),
+            state_root: h(10),
+            projection_root: h(11),
+            result_root: h(12),
+            transition: None,
+            transition_ref: None,
+        };
+        let header = BftBlockHeaderV3 {
+            protocol_version: BFT_PROTOCOL_VERSION_V3,
+            execution_commitment_hash: commitment.digest().unwrap(),
+            actions_cbor_digest: actions_cbor_digest_v3(&actions_cbor).unwrap(),
+        };
+        let signing_key = SigningKey::from_bytes(&[7u8; 32]);
+        let block_id = header.block_id().unwrap();
+        let proposal = BftProposalV3::sign(
+            scope.clone(),
+            commitment.height,
+            0,
+            commitment.active_validator_set_hash.clone(),
+            commitment.schedule_policy_hash.clone(),
+            "val-1".into(),
+            block_id.clone(),
+            None,
+            &signing_key,
+        )
+        .unwrap();
+        let precommit = BftVoteV3::sign(
+            scope,
+            commitment.height,
+            0,
+            BftVotePhaseV3::Precommit,
+            commitment.active_validator_set_hash.clone(),
+            commitment.schedule_policy_hash.clone(),
+            BftVoteValueV3::Block { block_id },
+            "val-1".into(),
+            &signing_key,
+        )
+        .unwrap();
+        let certificate = FormalBftCertifiedHeaderV3::new(
+            BftHeaderCommitCertificateV3 {
+                proposal,
+                valid_round_evidence: None,
+                precommits: vec![precommit],
+            },
+            header,
+            commitment,
+        )
+        .unwrap();
+        let origin = Origin {
+            schema_version: 1,
+            domain: ORIGIN_DOMAIN.into(),
+            ledger_id: h(13),
+            material_pin_digest: h(14),
+            first_height: 4,
+            format_lock: common_storage::LockCarrierIdentity {
+                device: 1,
+                inode: 10,
+                token: h(15),
+            },
+            writer_lock: common_storage::LockCarrierIdentity {
+                device: 1,
+                inode: 11,
+                token: h(16),
+            },
+        };
+        let record = Record {
+            schema_version: 1,
+            domain: RECORD_DOMAIN.into(),
+            origin_digest: origin.digest().unwrap(),
+            parent_record_digest: h(17),
+            height: 4,
+            certificate,
+            actions_cbor: actions_cbor.clone(),
+            snapshot_ref: h(9),
+            journal_ref: h(18),
+            business_index_refs: vec![h(19)],
+        };
+        let reserve_raw = |pool: &MemoryBudget, bytes: Vec<u8>| {
+            pool.reserve(bytes.capacity(), MemoryClass::Ordinary)
+                .unwrap()
+                .retain(bytes)
+        };
+        let decode_limit = 4 * actions_cbor.len();
+
+        // Mismatched raw bytes rejected before decode and refunded.
+        let mut wrong = actions_cbor.clone();
+        wrong[0] ^= 1;
+        assert!(matches!(
+            record.retain_paid_catalog(
+                &origin,
+                reserve_raw(&memory, wrong),
+                PaidRecordCatalogPolicy {
+                    memory: &memory,
+                    decode_work: &mut { decode_limit },
+                    catalog_work: &mut allowance(),
+                    cancel: &mut || false,
+                    maximum,
+                },
+            ),
+            Err(PaidRecordError::Binding(_))
+        ));
+        assert_eq!(memory.used(), 0);
+
+        // Wrong origin digest rejected before decode and refunded.
+        let mut bad_record = record.clone();
+        bad_record.origin_digest = h(99);
+        assert!(matches!(
+            bad_record.retain_paid_catalog(
+                &origin,
+                reserve_raw(&memory, actions_cbor.clone()),
+                PaidRecordCatalogPolicy {
+                    memory: &memory,
+                    decode_work: &mut { decode_limit },
+                    catalog_work: &mut allowance(),
+                    cancel: &mut || false,
+                    maximum,
+                },
+            ),
+            Err(PaidRecordError::Binding(_))
+        ));
+        assert_eq!(memory.used(), 0);
+
+        // Foreign pool rejected without leaking either pool.
+        let foreign = MemoryBudget::new(maximum, 0).unwrap();
+        assert!(matches!(
+            record.retain_paid_catalog(
+                &origin,
+                reserve_raw(&foreign, actions_cbor.clone()),
+                PaidRecordCatalogPolicy {
+                    memory: &memory,
+                    decode_work: &mut { decode_limit },
+                    catalog_work: &mut allowance(),
+                    cancel: &mut || false,
+                    maximum,
+                },
+            ),
+            Err(PaidRecordError::Actions(DecodeError::WrongOwner))
+        ));
+        assert_eq!(foreign.used(), 0);
+        assert_eq!(memory.used(), 0);
+
+        // Cancellation refunds cleanly.
+        assert!(matches!(
+            record.retain_paid_catalog(
+                &origin,
+                reserve_raw(&memory, actions_cbor.clone()),
+                PaidRecordCatalogPolicy {
+                    memory: &memory,
+                    decode_work: &mut { decode_limit },
+                    catalog_work: &mut allowance(),
+                    cancel: &mut || true,
+                    maximum,
+                },
+            ),
+            Err(PaidRecordError::Actions(DecodeError::Cancelled))
+        ));
+        assert_eq!(memory.used(), 0);
+
+        // Success: raw bytes drop, OwnedBatch stays paid, -0.0 preserved, drop refunds to 0.
+        let raw = reserve_raw(&memory, actions_cbor);
+        let raw_bytes = raw.reserved_bytes();
+        let batch = record
+            .retain_paid_catalog(
+                &origin,
+                raw,
+                PaidRecordCatalogPolicy {
+                    memory: &memory,
+                    decode_work: &mut { decode_limit },
+                    catalog_work: &mut allowance(),
+                    cancel: &mut || false,
+                    maximum,
+                },
+            )
+            .unwrap();
+        assert!(batch.uses_budget(&memory));
+        assert!(memory.used() > 0 && memory.used() != raw_bytes);
+        assert_eq!(batch.actions().len(), envelopes.len());
+        let sim: Vec<_> = batch.simulator_actions().collect();
+        assert_eq!(sim.len(), 1);
+        if let SimulatorAction::RegisterPowerPlant { degradation, .. } = sim[0].1 {
+            assert_eq!(degradation.to_bits(), (-0.0_f64).to_bits());
+        } else {
+            panic!("expected RegisterPowerPlant simulator action");
+        }
+        drop(batch);
+        assert_eq!(memory.used(), 0);
     }
 }
