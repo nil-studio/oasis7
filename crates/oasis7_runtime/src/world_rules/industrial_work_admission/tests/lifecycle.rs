@@ -1,5 +1,13 @@
 use super::*;
 
+fn assert_err_contains<T, E: std::fmt::Display>(result: Result<T, E>, expected: &str) {
+    let Err(err) = result else {
+        panic!("expected Err containing {expected:?}, got Ok");
+    };
+    let msg = err.to_string();
+    assert!(msg.contains(expected), "expected {expected:?} in {msg:?}");
+}
+
 #[test]
 fn start_root_consumes_escrow_atomically_without_aggregate_credit_or_duplicate() {
     let (mut state, root) = bound_root_fixture();
@@ -20,14 +28,14 @@ fn start_root_consumes_escrow_atomically_without_aggregate_credit_or_duplicate()
         .get_mut(&root.output_ledger)
         .unwrap()
         .insert("iron_ingot".into(), 1);
-    assert!(
+    assert_err_contains(
         crate::world_rules::industrial_work_start::validate_industrial_output_capacity(
             &occupied_terminal,
             &exact_capacity,
             &plan,
-            None
-        )
-        .is_err()
+            None,
+        ),
+        "industrial_terminal_capacity_unavailable",
     );
     let before_ledgers = state.material_ledgers.clone();
     let before_power = state.agents["owner"]
@@ -51,7 +59,10 @@ fn start_root_consumes_escrow_atomically_without_aggregate_credit_or_duplicate()
         .industrial_work
         .imported_lot_authorities
         .clear();
-    assert!(PreparedWorldRule::prepare(&recovered_without_authority, &start, 1).is_err());
+    assert_err_contains(
+        PreparedWorldRule::prepare(&recovered_without_authority, &start, 1),
+        "industrial_start_source_authority_missing",
+    );
     let mut profile_drift = state.clone();
     profile_drift
         .world_rules
@@ -64,14 +75,20 @@ fn start_root_consumes_escrow_atomically_without_aggregate_credit_or_duplicate()
         .unwrap()
         .material_profile
         .digest = crate::util::sha256_hex(b"other-profile");
-    assert!(PreparedWorldRule::prepare(&profile_drift, &start, 1).is_err());
+    assert_err_contains(
+        PreparedWorldRule::prepare(&profile_drift, &start, 1),
+        "industrial_start_lot_authority_stale",
+    );
     let mut owner_drift = state.clone();
     owner_drift
         .starter_oc_claims
         .get_mut("owner")
         .unwrap()
         .public_key = Some("new-owner-key".into());
-    assert!(PreparedWorldRule::prepare(&owner_drift, &start, 1).is_err());
+    assert_err_contains(
+        PreparedWorldRule::prepare(&owner_drift, &start, 1),
+        "industrial_start_root_owner_stale",
+    );
     let mut locked = state.clone();
     locked.product_profiles.insert(
         "iron_ingot".into(),
@@ -84,7 +101,10 @@ fn start_root_consumes_escrow_atomically_without_aggregate_credit_or_duplicate()
         },
     );
     let locked_before = serde_json::to_vec(&locked).unwrap();
-    assert!(PreparedWorldRule::prepare(&locked, &start, 1).is_err());
+    assert_err_contains(
+        PreparedWorldRule::prepare(&locked, &start, 1),
+        "industrial_start_product_locked",
+    );
     assert_eq!(serde_json::to_vec(&locked).unwrap(), locked_before);
     assert!(
         locked.world_rules.as_ref().unwrap().industrial_work.roots[&root.root_ref.id]
@@ -100,14 +120,14 @@ fn start_root_consumes_escrow_atomically_without_aggregate_credit_or_duplicate()
     let mut competing_capacity = root.clone();
     competing_capacity.terminal_capacities =
         BTreeMap::from([("iron_ingot".into(), 5), ("slag".into(), 2)]);
-    assert!(
+    assert_err_contains(
         crate::world_rules::industrial_work_start::validate_industrial_output_capacity(
             &state,
             &competing_capacity,
             &plan,
-            None
-        )
-        .is_err()
+            None,
+        ),
+        "industrial_terminal_capacity_unavailable",
     );
     let running_job = state.pending_recipe_jobs.values().next().unwrap().job_id;
     crate::world_rules::industrial_work_start::validate_industrial_output_capacity(
@@ -154,7 +174,10 @@ fn start_root_consumes_escrow_atomically_without_aggregate_credit_or_duplicate()
             logistics_path_ids: vec![],
         },
     );
-    assert!(PreparedWorldRule::prepare(&state, &repeated, 1).is_err());
+    assert_err_contains(
+        PreparedWorldRule::prepare(&state, &repeated, 1),
+        "industrial_start_root_unavailable",
+    );
     let terminate = event(
         "terminate",
         IndustrialWorkCommandV1::TerminateRoot {
@@ -167,7 +190,10 @@ fn start_root_consumes_escrow_atomically_without_aggregate_credit_or_duplicate()
     let pending = state.pending_recipe_jobs[&job_id].clone();
     let mut completed = state.clone();
     completed.pending_recipe_jobs.remove(&job_id);
-    assert!(PreparedWorldRule::prepare(&completed, &terminate, 2).is_err());
+    assert_err_contains(
+        PreparedWorldRule::prepare(&completed, &terminate, 2),
+        "industrial_termination_job_not_pending",
+    );
     let mut unsupported = state.clone();
     unsupported
         .world_rules
@@ -179,7 +205,10 @@ fn start_root_consumes_escrow_atomically_without_aggregate_credit_or_duplicate()
         .unwrap()
         .allowed_dispositions
         .clear();
-    assert!(PreparedWorldRule::prepare(&unsupported, &terminate, 2).is_err());
+    assert_err_contains(
+        PreparedWorldRule::prepare(&unsupported, &terminate, 2),
+        "industrial_termination_not_authorized",
+    );
     let power_before_termination = state.agents["owner"]
         .state
         .resources
@@ -205,18 +234,18 @@ fn start_root_consumes_escrow_atomically_without_aggregate_credit_or_duplicate()
         .unwrap()
         .install(&mut state);
     assert_eq!(serde_json::to_vec(&state).unwrap(), terminated);
-    assert!(
+    assert_err_contains(
         PreparedWorldRule::prepare(
             &state,
             &event(
                 "terminate-new-key",
                 IndustrialWorkCommandV1::TerminateRoot {
-                    root_ref: root.root_ref
-                }
+                    root_ref: root.root_ref,
+                },
             ),
-            3
-        )
-        .is_err()
+            3,
+        ),
+        "industrial_termination_already_disposed",
     );
 }
 
@@ -249,8 +278,14 @@ fn finite_terminal_blocks_completion_without_refund_then_settles_exactly_once() 
         .insert("iron_ingot".into(), 100);
     let ev = completion(&job);
     let before = serde_json::to_vec(&state).unwrap();
-    assert!(crate::world_rules::validate_industrial_completion(&state, &job).is_err());
-    assert!(state.apply_domain_event(&ev, job.ready_at).is_err());
+    assert_err_contains(
+        crate::world_rules::validate_industrial_completion(&state, &job),
+        "industrial_terminal_capacity_unavailable",
+    );
+    assert_err_contains(
+        state.apply_domain_event(&ev, job.ready_at),
+        "industrial_terminal_capacity_unavailable",
+    );
     assert_eq!(serde_json::to_vec(&state).unwrap(), before);
     assert!(state.pending_recipe_jobs.contains_key(&job_id));
     assert!(
@@ -277,16 +312,16 @@ fn finite_terminal_blocks_completion_without_refund_then_settles_exactly_once() 
     let completed = serde_json::to_vec(&state).unwrap();
     state.apply_domain_event(&ev, job.ready_at + 1).unwrap();
     assert_eq!(serde_json::to_vec(&state).unwrap(), completed);
-    assert!(
+    assert_err_contains(
         PreparedWorldRule::prepare(
             &state,
             &event(
                 "terminate-completed",
-                IndustrialWorkCommandV1::TerminateRoot { root_ref }
+                IndustrialWorkCommandV1::TerminateRoot { root_ref },
             ),
-            job.ready_at + 1
-        )
-        .is_err()
+            job.ready_at + 1,
+        ),
+        "industrial_termination_job_not_pending",
     );
 }
 
@@ -340,7 +375,10 @@ fn terminated_unsunk_binding_releases_escrow_once_but_live_successor_still_block
             lot_ref: lot_ref.clone(),
         },
     );
-    assert!(PreparedWorldRule::prepare(&state, &release, 2).is_err());
+    assert_err_contains(
+        PreparedWorldRule::prepare(&state, &release, 2),
+        "industrial_release_bound_lot",
+    );
     let plan = |root: &RootOperationV1, disposition| DispositionPlanV1 {
         root_ref: root.root_ref.clone(),
         plan_ref: industrial_ref(
@@ -362,7 +400,10 @@ fn terminated_unsunk_binding_releases_escrow_once_but_live_successor_still_block
         "world",
     )
     .unwrap();
-    assert!(PreparedWorldRule::prepare(&held, &release, 2).is_err());
+    assert_err_contains(
+        PreparedWorldRule::prepare(&held, &release, 2),
+        "industrial_release_bound_lot",
+    );
     crate::world_rules::industrial_work::apply_disposition(
         &mut state.world_rules.as_mut().unwrap().industrial_work,
         plan(&root, IndustrialDispositionV1::Terminate),
@@ -388,7 +429,10 @@ fn terminated_unsunk_binding_releases_escrow_once_but_live_successor_still_block
         "world",
     )
     .unwrap();
-    assert!(PreparedWorldRule::prepare(&state, &release, 2).is_err());
+    assert_err_contains(
+        PreparedWorldRule::prepare(&state, &release, 2),
+        "industrial_release_bound_lot",
+    );
     crate::world_rules::industrial_work::apply_disposition(
         &mut state.world_rules.as_mut().unwrap().industrial_work,
         plan(&successor, IndustrialDispositionV1::Terminate),
@@ -411,16 +455,16 @@ fn terminated_unsunk_binding_releases_escrow_once_but_live_successor_still_block
         .unwrap()
         .install(&mut state);
     assert_eq!(serde_json::to_vec(&state).unwrap(), released);
-    assert!(
+    assert_err_contains(
         PreparedWorldRule::prepare(
             &state,
             &event(
                 "release-new-key",
-                IndustrialWorkCommandV1::ReleaseLot { lot_ref }
+                IndustrialWorkCommandV1::ReleaseLot { lot_ref },
             ),
-            3
-        )
-        .is_err()
+            3,
+        ),
+        "industrial_release_unavailable",
     );
 }
 
@@ -455,8 +499,14 @@ fn signed_site_terminal_revocation_preserves_wip_until_same_destination_recovers
         .unwrap()
         .active = false;
     let revoked = serde_json::to_vec(&state).unwrap();
-    assert!(crate::world_rules::validate_industrial_completion(&state, &job).is_err());
-    assert!(state.apply_domain_event(&ev, job.ready_at).is_err());
+    assert_err_contains(
+        crate::world_rules::validate_industrial_completion(&state, &job),
+        "industrial_ledger_access_denied",
+    );
+    assert_err_contains(
+        state.apply_domain_event(&ev, job.ready_at),
+        "industrial_ledger_access_denied",
+    );
     assert_eq!(serde_json::to_vec(&state).unwrap(), revoked);
     assert!(state.pending_recipe_jobs.contains_key(&job_id));
     assert!(
@@ -487,14 +537,20 @@ fn signed_site_terminal_revocation_preserves_wip_until_same_destination_recovers
         .get_mut(&root.factory_id)
         .unwrap()
         .builder_agent_id = "replacement".into();
-    assert!(crate::world_rules::validate_industrial_completion(&replaced, &job).is_err());
+    assert_err_contains(
+        crate::world_rules::validate_industrial_completion(&replaced, &job),
+        "industrial_completion_destination_changed",
+    );
     let mut redirected = state.clone();
     redirected
         .factories
         .get_mut(&root.factory_id)
         .unwrap()
         .output_ledger = MaterialLedgerId::agent("owner");
-    assert!(crate::world_rules::validate_industrial_completion(&redirected, &job).is_err());
+    assert_err_contains(
+        crate::world_rules::validate_industrial_completion(&redirected, &job),
+        "industrial_completion_destination_changed",
+    );
     crate::world_rules::validate_industrial_completion(&state, &job).unwrap();
     state.apply_domain_event(&ev, job.ready_at).unwrap();
     assert!(!state.pending_recipe_jobs.contains_key(&job_id));
@@ -552,29 +608,41 @@ fn restored_industrial_job_cannot_settle_without_its_exact_graph_link() {
                     .industrial_root_ref = None
             }
         }
+        let expected_completion = match mutation {
+            0 => "industrial_completion_graph_missing",
+            1 | 2 => "industrial_completion_root_missing",
+            _ => "industrial_completion_job_link_missing",
+        };
+        let expected_termination = match mutation {
+            0 | 1 => "industrial_termination_not_authorized",
+            _ => "industrial_termination_job_not_pending",
+        };
         let before = serde_json::to_vec(&damaged).unwrap();
-        assert!(
+        assert_err_contains(
             crate::world_rules::validate_industrial_completion(
                 &damaged,
-                &damaged.pending_recipe_jobs[&job_id]
-            )
-            .is_err()
+                &damaged.pending_recipe_jobs[&job_id],
+            ),
+            expected_completion,
         );
-        assert!(damaged.apply_domain_event(&ev, job.ready_at).is_err());
+        assert_err_contains(
+            damaged.apply_domain_event(&ev, job.ready_at),
+            expected_completion,
+        );
         assert_eq!(serde_json::to_vec(&damaged).unwrap(), before);
         assert!(damaged.pending_recipe_jobs.contains_key(&job_id));
-        assert!(
+        assert_err_contains(
             PreparedWorldRule::prepare(
                 &damaged,
                 &event(
                     "terminate-missing-link",
                     IndustrialWorkCommandV1::TerminateRoot {
-                        root_ref: root_ref.clone()
-                    }
+                        root_ref: root_ref.clone(),
+                    },
                 ),
-                job.ready_at
-            )
-            .is_err()
+                job.ready_at,
+            ),
+            expected_termination,
         );
     }
     // Existing ordinary commitments retain their exact absent-field encoding.
