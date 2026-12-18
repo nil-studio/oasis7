@@ -303,7 +303,7 @@ fn extend_progression_mining_power_actions(
     agent_id: &str,
     actions: &mut Vec<PlayerGameplayAction>,
 ) {
-    if !state.first_industrial_product_settled() {
+    if !state.starter_first_product_settled() {
         return;
     }
     for (factory_id, action_id, label) in [

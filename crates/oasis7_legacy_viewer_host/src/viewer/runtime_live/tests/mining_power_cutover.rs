@@ -13,17 +13,30 @@ fn viewer_exposes_post_first_product_mining_power_actions_and_energy_loop_projec
     // while GameplayCapabilityQuery already publishes the locked energy_loop projection.
     let pre_snapshot = server.compat_snapshot(Some(player_id));
     let pre_gameplay = pre_snapshot.player_gameplay.as_ref().expect("pre gameplay");
-    assert!(!pre_gameplay.available_actions.iter().any(|a| a.action_id
-        == crate::viewer::ACTION_BUILD_RADIATION_POWER_MK1
-        || a.action_id == crate::viewer::ACTION_BUILD_MINER_MK1));
+    assert!(!pre_gameplay.available_actions.iter().any(|a| {
+        a.action_id == crate::viewer::ACTION_BUILD_RADIATION_POWER_MK1
+            || a.action_id == crate::viewer::ACTION_BUILD_MINER_MK1
+    }));
     let pre_loop = &pre_gameplay
         .gameplay_capability
         .as_ref()
         .expect("capability")["energy_loop"];
     assert_eq!(pre_loop["first_product_settled"], false);
     assert_eq!(
-        pre_loop["domain_separation"]["idle_battery_auto_offset_forbidden"],
+        pre_loop["domain_separation"]["owner_electricity_authoritative"],
         true
+    );
+    assert_eq!(
+        pre_loop["domain_separation"]["simulator_idle_battery_isolated"],
+        true
+    );
+    assert_eq!(
+        pre_loop["domain_separation"]["retired_location_electricity_pool_disabled"],
+        true
+    );
+    assert_eq!(
+        pre_loop["domain_separation"]["settlement_boundary"],
+        "periodic_depreciation_tick"
     );
 
     // Complete first Smelter iron_ingot run -> unlocks Radiation Power, Miner, and Thermal Power candidates!
@@ -36,12 +49,12 @@ fn viewer_exposes_post_first_product_mining_power_actions_and_energy_loop_projec
         2,
     );
     for _ in 0..8 {
-        if server.world.state().first_industrial_product_settled() {
+        if server.world.state().starter_first_product_settled() {
             break;
         }
         server.world.step().expect("settle first smelter run");
     }
-    assert!(server.world.state().first_industrial_product_settled());
+    assert!(server.world.state().starter_first_product_settled());
 
     // Bridge iron_ingot to builder ledger and build Radiation Power Plant MK1 + Miner MK1 via gameplay actions.
     server
@@ -93,9 +106,10 @@ fn viewer_exposes_post_first_product_mining_power_actions_and_energy_loop_projec
         .player_gameplay
         .as_ref()
         .expect("active gameplay");
-    assert!(active_gameplay.available_actions.iter().any(|a| a.action_id
-        == crate::viewer::ACTION_SCHEDULE_MINER_EXTRACT_IRON_ORE
-        && a.disabled_reason.is_none()));
+    assert!(active_gameplay.available_actions.iter().any(|a| {
+        a.action_id == crate::viewer::ACTION_SCHEDULE_MINER_EXTRACT_IRON_ORE
+            && a.disabled_reason.is_none()
+    }));
     let active_loop = &active_gameplay
         .gameplay_capability
         .as_ref()
@@ -105,4 +119,14 @@ fn viewer_exposes_post_first_product_mining_power_actions_and_energy_loop_projec
     assert_eq!(active_loop["active_miner_count"], 1);
     assert_eq!(active_loop["gross_generation_per_tick"], 12);
     assert_eq!(active_loop["positive_net_self_sustaining"], true);
+    let rad_candidate = active_loop["candidates"]
+        .as_array()
+        .expect("candidates array")
+        .iter()
+        .find(|c| c["factory_kind"] == crate::viewer::FACTORY_RADIATION_POWER_MK1)
+        .expect("radiation power candidate");
+    assert_eq!(
+        rad_candidate["generation_profile"]["gross_output_per_tick"],
+        12
+    );
 }

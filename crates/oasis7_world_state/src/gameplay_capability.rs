@@ -125,7 +125,7 @@ impl WorldState {
         use oasis7_agent_api::world_quote::{
             is_progression_factory_kind_id, power_plant_generation_profile_for_spec,
         };
-        self.first_industrial_product_settled()
+        self.starter_first_product_settled()
             || self
                 .factory_profiles
                 .keys()
