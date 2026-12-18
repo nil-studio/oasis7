@@ -216,15 +216,22 @@ fn build_signed_prompt_apply_request_supports_clear_and_set() {
         "player-1",
         private_key_hex.as_str(),
         None,
-        Some(3),
         Some("tester".to_string()),
         Some(Some("system".to_string())),
         Some(None),
         None,
         false,
-        None,
+        &prompt_write::PromptIdentity {
+            request_id: "apply-clear-set".into(),
+            authority_epoch: "authority-A".into(),
+            session_epoch: 7,
+            binding_epoch: 9,
+            expected_version: 3,
+            strong_auth_grant: None,
+        },
     )
     .expect("signed prompt apply request");
+    assert_eq!(request.request_id.as_deref(), Some("apply-clear-set"));
     assert_eq!(request.expected_version, Some(3));
     assert_eq!(request.updated_by.as_deref(), Some("tester"));
     assert_eq!(
