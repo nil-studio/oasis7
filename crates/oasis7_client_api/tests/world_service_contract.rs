@@ -138,7 +138,10 @@ fn capabilities_default_unavailable_and_unknown_version_fails() {
     assert!(decoded.capabilities.is_empty());
     decoded.validate(&world()).unwrap();
     decoded.contract_version = 2;
-    assert!(decoded.validate(&world()).is_err());
+    assert_eq!(
+        decoded.validate(&world()),
+        Err(ContractError("unsupported contract version"))
+    );
 }
 
 #[test]
@@ -159,11 +162,17 @@ fn missing_terminal_material_and_unknown_status_fail_deserialization() {
     for field in ["commit", "receipt"] {
         let mut broken = wire.clone();
         broken["outcome"].as_object_mut().unwrap().remove(field);
-        assert!(serde_json::from_value::<IntentResponse<Value>>(broken).is_err());
+        let err = serde_json::from_value::<IntentResponse<Value>>(broken)
+            .expect_err("missing committed terminal field")
+            .to_string();
+        assert!(err.contains(field), "expected {field} in {err}");
     }
     let mut broken = wire;
     broken["outcome"]["status"] = json!("future_success");
-    assert!(serde_json::from_value::<IntentResponse<Value>>(broken).is_err());
+    let err = serde_json::from_value::<IntentResponse<Value>>(broken)
+        .expect_err("unknown status variant")
+        .to_string();
+    assert!(err.contains("unknown variant"), "{err}");
 }
 
 #[test]
@@ -179,7 +188,10 @@ fn correlation_digest_conflict_and_wrong_world_are_rejected() {
     response.validate(&correlation()).unwrap();
     response.correlation.payload_digest = "different".into();
     assert_eq!(response.correlation.key, correlation().key);
-    assert!(response.validate(&correlation()).is_err());
+    assert_eq!(
+        response.validate(&correlation()),
+        Err(ContractError("request correlation conflict"))
+    );
     response.correlation = correlation();
     let mut wrong = commit(7);
     wrong.world.world_id = "world-b".into();
@@ -187,7 +199,10 @@ fn correlation_digest_conflict_and_wrong_world_are_rejected() {
         commit: wrong.into(),
         receipt: json!({}),
     };
-    assert!(response.validate(&correlation()).is_err());
+    assert_eq!(
+        response.validate(&correlation()),
+        Err(ContractError("receipt world mismatch"))
+    );
 }
 
 #[test]
@@ -213,9 +228,15 @@ fn view_axes_are_distinct_and_view_cursor_must_match() {
     assert_eq!(wire["continuation"]["sequence"], 1200);
     response.version.commit = commit(6);
     response.continuation.commit = commit(6);
-    assert!(response.validate(&read_request()).is_err());
+    assert_eq!(
+        response.validate(&read_request()),
+        Err(ContractError("read not caught up"))
+    );
     response.version.commit = commit(7);
-    assert!(response.validate(&read_request()).is_err());
+    assert_eq!(
+        response.validate(&read_request()),
+        Err(ContractError("view and continuation mismatch"))
+    );
 }
 
 #[test]
@@ -353,14 +374,24 @@ fn history_and_fixed_version_constraints_fail_closed() {
             "provider" => changed.binding.provider_world_id = "other".into(),
             _ => changed.binding.finality_ref = "other".into(),
         }
-        assert!(changed.satisfies_minimum(&base).is_err(), "{field}");
+        assert_eq!(
+            changed.satisfies_minimum(&base),
+            Err(ContractError("incompatible world or execution binding")),
+            "{field}"
+        );
     }
     let mut request = read_request();
     request.fixed_commit = Some(commit(6));
-    assert!(request.validate().is_err());
+    assert_eq!(
+        request.validate(),
+        Err(ContractError("fixed commit below minimum"))
+    );
     let mut conflicting = base.clone();
     conflicting.state_root_ref = "other".into();
-    assert!(conflicting.satisfies_minimum(&base).is_err());
+    assert_eq!(
+        conflicting.satisfies_minimum(&base),
+        Err(ContractError("conflicting commit references"))
+    );
 }
 
 #[test]
@@ -383,32 +414,53 @@ fn changes_are_bounded_ordered_and_scope_era_bound() {
     };
     response.validate(&request).unwrap();
     response.changes[0].cursor.era = 4;
-    assert!(response.validate(&request).is_err());
+    assert_eq!(
+        response.validate(&request),
+        Err(ContractError("cursor requires resynchronization"))
+    );
     response.changes[0].cursor = cursor(11);
     response.changes[0].cursor.scope_id = "other-user".into();
-    assert!(response.validate(&request).is_err());
+    assert_eq!(
+        response.validate(&request),
+        Err(ContractError("cursor requires resynchronization"))
+    );
     response.changes[0].cursor = cursor(10);
-    assert!(response.validate(&request).is_err());
+    assert_eq!(
+        response.validate(&request),
+        Err(ContractError("unordered changes"))
+    );
     response.changes.clear();
-    assert!(response.validate(&request).is_err());
+    assert_eq!(
+        response.validate(&request),
+        Err(ContractError("empty batch advanced cursor"))
+    );
     response.next_cursor = request.cursor.clone();
     response.validate(&request).unwrap();
     let zero = ReadWorldChangesRequest {
         max_bytes: 0,
         ..request
     };
-    assert!(zero.validate().is_err());
+    assert_eq!(zero.validate(), Err(ContractError("zero changes limit")));
 }
 
 #[test]
 fn missing_and_empty_identity_never_become_committed_defaults() {
-    assert!(serde_json::from_value::<WorldIdentity>(json!({"world_id":"world-a"})).is_err());
+    let missing_field = serde_json::from_value::<WorldIdentity>(json!({"world_id":"world-a"}))
+        .expect_err("missing genesis_digest field")
+        .to_string();
+    assert!(missing_field.contains("genesis_digest"), "{missing_field}");
     let mut missing = world();
     missing.genesis_digest.clear();
-    assert!(missing.validate().is_err());
+    assert_eq!(
+        missing.validate(),
+        Err(ContractError("empty required identifier"))
+    );
     let mut binding = commit(7).binding;
     binding.governing_manifest_ref.clear();
-    assert!(binding.validate().is_err());
+    assert_eq!(
+        binding.validate(),
+        Err(ContractError("empty required identifier"))
+    );
 }
 
 fn commit_wire() -> Value {
@@ -563,42 +615,43 @@ fn view_and_changes_full_wire_samples_are_pinned() {
 
 #[test]
 fn every_operation_rejects_unsupported_request_and_response_versions() {
+    let unsupported = Err(ContractError("unsupported contract version"));
     for version in [0, 2, u32::MAX] {
-        assert!(
+        assert_eq!(
             DescribeWorldRequest {
                 contract_version: version,
                 expected_world: world(),
-                trust_config_ref: "trusted".into()
+                trust_config_ref: "trusted".into(),
             }
-            .validate()
-            .is_err()
+            .validate(),
+            unsupported
         );
-        assert!(
+        assert_eq!(
             SubmitIntentRequest {
                 contract_version: version,
                 correlation: correlation(),
                 deadline_unix_ms: None,
-                signed_payload: vec![1_u8]
+                signed_payload: vec![1_u8],
             }
-            .validate()
-            .is_err()
+            .validate(),
+            unsupported
         );
-        assert!(
+        assert_eq!(
             LookupIntentRequest {
                 contract_version: version,
-                key: correlation().key
+                key: correlation().key,
             }
-            .validate()
-            .is_err()
+            .validate(),
+            unsupported
         );
-        assert!(
+        assert_eq!(
             ReadWorldViewRequest {
                 formal_anchor: None,
                 contract_version: version,
                 ..read_request()
             }
-            .validate()
-            .is_err()
+            .validate(),
+            unsupported
         );
         let changes_request = ReadWorldChangesRequest {
             contract_version: 1,
@@ -606,15 +659,15 @@ fn every_operation_rejects_unsupported_request_and_response_versions() {
             max_items: 1,
             max_bytes: 4096,
         };
-        assert!(
+        assert_eq!(
             ReadWorldChangesRequest {
                 contract_version: version,
                 ..changes_request.clone()
             }
-            .validate()
-            .is_err()
+            .validate(),
+            unsupported
         );
-        assert!(
+        assert_eq!(
             DescribeWorldResponse {
                 formal_profile: None,
                 execution_evidence_scope: None,
@@ -627,27 +680,27 @@ fn every_operation_rejects_unsupported_request_and_response_versions() {
                     writable: true,
                     recovering: false,
                     reason: None,
-                    retry_after_ms: None
+                    retry_after_ms: None,
                 },
-                current_view: None
+                current_view: None,
             }
-            .validate(&world())
-            .is_err()
+            .validate(&world()),
+            unsupported
         );
         // Submit and Lookup share the same response contract.
-        assert!(
+        assert_eq!(
             IntentResponse {
                 terminal_recovery_authority: None,
                 formal_profile: None,
                 execution_evidence_scope: None,
                 contract_version: version,
                 correlation: correlation(),
-                outcome: IntentOutcome::<Value>::Pending
+                outcome: IntentOutcome::<Value>::Pending,
             }
-            .validate(&correlation())
-            .is_err()
+            .validate(&correlation()),
+            unsupported
         );
-        assert!(
+        assert_eq!(
             ReadWorldViewResponse {
                 formal_profile: None,
                 formal_proof: None,
@@ -656,25 +709,25 @@ fn every_operation_rejects_unsupported_request_and_response_versions() {
                 version: ProjectionVersion {
                     commit: commit(7),
                     projection_revision: "projection-v1".into(),
-                    visibility_scope: "agent-a".into()
+                    visibility_scope: "agent-a".into(),
                 },
                 logical_tick: 900,
                 continuation: cursor(11),
-                view: json!({})
+                view: json!({}),
             }
-            .validate(&read_request())
-            .is_err()
+            .validate(&read_request()),
+            unsupported
         );
-        assert!(
+        assert_eq!(
             ReadWorldChangesResponse::<Value> {
                 formal_profile: None,
                 execution_evidence_scope: None,
                 contract_version: version,
                 changes: vec![],
-                next_cursor: cursor(10)
+                next_cursor: cursor(10),
             }
-            .validate(&changes_request)
-            .is_err()
+            .validate(&changes_request),
+            unsupported
         );
     }
 }
@@ -797,16 +850,20 @@ fn terminal_authority_rejects_nested_unknown_fields_without_changing_legacy_read
             .as_object_mut()
             .unwrap()
             .insert("unknown_authority".into(), json!(true));
+        let err = serde_json::from_value::<TerminalRecoveryAuthorityV1>(altered)
+            .expect_err(&format!("unknown nested field at {pointer}"))
+            .to_string();
         assert!(
-            serde_json::from_value::<TerminalRecoveryAuthorityV1>(altered).is_err(),
-            "unknown nested field at {pointer}"
+            err.contains("unknown field")
+                || err.contains("noncanonical or unknown nested terminal proof field"),
+            "unexpected error at {pointer}: {err}"
         );
     }
     let mut legacy = serde_json::to_value(commit(227)).unwrap();
     legacy["future_optional"] = json!(true);
-    assert!(
-        serde_json::from_value::<CommitRef>(legacy).is_ok(),
-        "old DTO compatibility remains independent"
+    assert_eq!(
+        serde_json::from_value::<CommitRef>(legacy).expect("old DTO compatibility"),
+        commit(227)
     );
 }
 
