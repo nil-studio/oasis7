@@ -1175,36 +1175,36 @@ where
         event: &DomainEvent,
         maximum: usize,
     ) -> Result<()> {
-        let now = self.clock.time();
-        let st = self.commands.stage.as_ref();
+        let (now, st) = (self.clock.time(), self.commands.stage.as_ref());
         let stock = st
-            .map(|s| s.indexed_state_root_fields(self.control))
-            .transpose()?
+            .and_then(|s| s.indexed_state_root_fields(self.control).ok())
             .map(|f| f.agent_resources);
-        let writes = self.control.with_io(|tx, _, _, ctx| {
-            tx.contribute(|_| {
-                ctx.contribute(|ctx| {
-                    self.transit.qualify(ctx)?;
-                    let d = DirectTransferReplay::from_event(event).ok_or_else(invalid)?;
-                    prepare_direct(
-                        d,
-                        now,
-                        maximum,
-                        TransferView {
-                            logistics: &self.transit,
-                            materials: &self.materials,
-                            factories: &self.factories,
-                            actors: &self.agents,
-                            stock,
-                            ctx,
-                        },
-                    )
-                })
-            })
+        let writes = self.contribute(|ctx| {
+            self.transit.qualify(ctx)?;
+            let d = DirectTransferReplay::from_event(event).ok_or_else(invalid)?;
+            let (logistics, materials, factories, actors) = (
+                &self.transit,
+                &self.materials,
+                &self.factories,
+                &self.agents,
+            );
+            prepare_direct(
+                d,
+                now,
+                maximum,
+                TransferView {
+                    logistics,
+                    materials,
+                    factories,
+                    actors,
+                    stock,
+                    ctx,
+                },
+            )
         })?;
         writes.apply(&mut self.materials, &mut self.agents, &mut self.transit);
-        let agents = &mut self.agents;
-        self.control.with_io(|tx, _, _, ctx| {
+        let (ctrl, agents) = (self.control, &mut self.agents);
+        ctrl.with_io(|tx, _, _, ctx| {
             tx.contribute(|_| agents.route_mailbox_data(event, maximum, ctx))
         })
     }
