@@ -89,4 +89,41 @@ describe("ScheduleRecipeQuoteCard", () => {
     fireEvent.submit(screen.getAllByTestId("schedule-recipe-quote-request-form").at(-1));
     await vi.waitFor(() => expect(requestScheduleRecipeQuote).toHaveBeenCalledWith("factory-0", "assemble_hardware", "1"));
   });
+
+  it("renders authoritative 3-tier liquidity presets and progressive durability surcharge without commit buttons", () => {
+    const liquidityQuote = {
+      ...normalQuote,
+      factory_id: "factory.smelter.mk1",
+      recipe_id: "recipe.smelter.iron_ingot",
+      batches: 6,
+      base_duration_ticks: 3,
+      electricity_cost: 60,
+      electricity_after: 72,
+      throughput_quantum_k: 2,
+      durability_ppm: 199999,
+      durability_tier: "critical_wear",
+      durability_power_surcharge: 12,
+      unlocked_concurrent_job_slots: 2,
+      effective_concurrent_job_slots: 1,
+      batch_presets: [
+        { preset: "small", batches: 2, effective_duration_ticks: 1, base_electricity_cost: 16, durability_power_surcharge: 4, electricity_cost: 20, electricity_after: 112, can_afford_next_factory_build: true, can_afford_build_and_transfer: true, feasible: true },
+        { preset: "balanced", batches: 6, effective_duration_ticks: 3, base_electricity_cost: 48, durability_power_surcharge: 12, electricity_cost: 60, electricity_after: 72, can_afford_next_factory_build: true, can_afford_build_and_transfer: true, feasible: true },
+        { preset: "full_load", batches: 12, effective_duration_ticks: 6, base_electricity_cost: 96, durability_power_surcharge: 24, electricity_cost: 120, electricity_after: 2, can_afford_next_factory_build: false, can_afford_build_and_transfer: false, feasible: true },
+      ],
+    };
+    render(() => <ScheduleRecipeQuoteCard quote={liquidityQuote} locale="en" tr={tr} />);
+    const card = screen.getByTestId("schedule-recipe-quote");
+    expect(within(card).getByTestId("schedule-recipe-batch-presets")).toBeInTheDocument();
+    expect(within(card).getByTestId("schedule-recipe-durability-summary")).toHaveTextContent(/Critical wear \(slots clamped to 1\).*199999 ppm.*\+12 power surcharge.*Slots 1\/2/);
+    expect(within(card).getByText("60 (+12)")).toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: /schedule|submit|commit/i })).not.toBeInTheDocument();
+
+    fireEvent.click(within(card).getByTestId("schedule-recipe-preset-full_load"));
+    expect(within(card).getByText("120 (+24)")).toBeInTheDocument();
+    expect(within(card).getByTestId("schedule-recipe-preset-liquidity")).toHaveTextContent(/leaves insufficient electricity for immediate factory build/i);
+
+    fireEvent.click(within(card).getByTestId("schedule-recipe-preset-small"));
+    expect(within(card).getByText("20 (+4)")).toBeInTheDocument();
+    expect(within(card).getByTestId("schedule-recipe-preset-liquidity")).toHaveTextContent(/retains enough electricity for next factory build and transfer/i);
+  });
 });

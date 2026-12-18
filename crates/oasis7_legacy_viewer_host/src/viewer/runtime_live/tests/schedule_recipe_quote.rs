@@ -652,3 +652,108 @@ fn runtime_schedule_recipe_quote_rejects_foreign_factory_ownership() {
     assert_eq!(err.action_id.as_deref(), Some("quote_schedule_recipe"));
     assert_eq!(err.target_agent_id.as_deref(), Some(foreign_owner.as_str()));
 }
+
+#[test]
+fn runtime_schedule_recipe_liquidity_quote_exposes_three_presets_and_durability_thresholds() {
+    let _guard = lock_test_llm_env();
+    let cfg = ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
+        .with_decision_mode(ViewerLiveDecisionMode::Script);
+    let mut server = ViewerRuntimeLiveServer::new(cfg).expect("runtime server");
+    let agent_id = server.world.state().agents.keys().next().cloned().unwrap();
+    let (pub_k, priv_k) = test_signer(281);
+    let player = "local-test-player-liquidity-quote";
+    register_runtime_session_with_options(
+        &mut server,
+        player,
+        Some(&agent_id),
+        true,
+        282,
+        &pub_k,
+        &priv_k,
+    );
+    server.seed_smelter_affordability_debug_scenario().unwrap();
+    use oasis7_agent_api::world_action::ResourceKind::Electricity;
+    server
+        .world
+        .set_agent_resource_balance(&agent_id, Electricity, 132)
+        .unwrap();
+    let site = crate::runtime::MaterialLedgerId::site("site-smelter");
+    server
+        .world
+        .set_ledger_material_balance(site.clone(), "iron_ore", 64)
+        .unwrap();
+    server
+        .world
+        .set_ledger_material_balance(site, "carbon_fuel", 20)
+        .unwrap();
+    let set_smelter = |srv: &mut ViewerRuntimeLiveServer, ppm: i64| {
+        let mut snap = srv.world.snapshot();
+        let f = snap
+            .state
+            .factories
+            .get_mut(crate::viewer::FACTORY_SMELTER_MK1)
+            .unwrap();
+        let tag = oasis7_agent_api::world_quote::BATCH_LADDER_ACTIVE_TAG.to_string();
+        if !f.spec.tags.contains(&tag) {
+            f.spec.tags.push(tag);
+        }
+        f.durability_ppm = ppm;
+        srv.world =
+            oasis7_runtime_host::world::from_snapshot(snap, srv.world.journal().clone()).unwrap();
+    };
+    set_smelter(&mut server, 499_999);
+
+    let req = signed_schedule_recipe_quote_request(
+        crate::viewer::FACTORY_SMELTER_MK1,
+        "recipe.smelter.iron_ingot",
+        6,
+        player,
+        283,
+        &pub_k,
+        &priv_k,
+    );
+    let view = server.handle_schedule_recipe_liquidity_quote(req).unwrap();
+    let wire = serde_json::to_value(&view).unwrap();
+    assert_eq!(wire["throughput_quantum_k"], 2);
+    assert_eq!(wire["durability_tier"], "mild_degradation");
+    assert_eq!(
+        (
+            view.base.base_duration_ticks,
+            view.base_electricity_cost,
+            view.durability_power_surcharge,
+            view.base.electricity_cost
+        ),
+        (3, 48, 12, 60)
+    );
+    let tiers: Vec<_> = view
+        .batch_presets
+        .iter()
+        .map(|p| {
+            (
+                p.batches,
+                p.effective_duration_ticks,
+                p.electricity_cost,
+                p.can_afford_build_and_transfer,
+            )
+        })
+        .collect();
+    assert_eq!(
+        tiers,
+        vec![(2, 1, 20, true), (6, 3, 60, true), (12, 6, 120, false)]
+    );
+
+    set_smelter(&mut server, 0);
+    let req0 = signed_schedule_recipe_quote_request(
+        crate::viewer::FACTORY_SMELTER_MK1,
+        "recipe.smelter.iron_ingot",
+        2,
+        player,
+        284,
+        &pub_k,
+        &priv_k,
+    );
+    let err = server
+        .handle_schedule_recipe_liquidity_quote(req0)
+        .unwrap_err();
+    assert!(err.message.contains("FactoryDurabilityExhausted"));
+}

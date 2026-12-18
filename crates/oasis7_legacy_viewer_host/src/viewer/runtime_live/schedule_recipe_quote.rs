@@ -2,7 +2,40 @@ use super::control_plane::{
     ensure_agent_player_access_runtime, map_auth_verify_error_code, normalize_optional_public_key,
 };
 use super::*;
-use crate::runtime::Action as RuntimeAction;
+use oasis7_agent_api::world_quote::{
+    BatchPreset, FactoryDurabilityTier, builtin_recipe_plan, factory_durability_exhausted_note,
+};
+use serde::Serialize;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(in crate::viewer::runtime_live) struct ScheduleRecipeBatchPresetView {
+    pub preset: BatchPreset,
+    pub action_id: Option<String>,
+    pub batches: u32,
+    pub effective_duration_ticks: u32,
+    pub base_electricity_cost: i64,
+    pub durability_power_surcharge: i64,
+    pub electricity_cost: i64,
+    pub electricity_after: Option<i64>,
+    pub can_afford_next_factory_build: bool,
+    pub can_afford_build_and_transfer: bool,
+    pub feasible: bool,
+    pub blocked_reason: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(in crate::viewer::runtime_live) struct ScheduleRecipeLiquidityQuoteView {
+    #[serde(flatten)]
+    pub base: ScheduleRecipeQuotePreflight,
+    pub throughput_quantum_k: Option<u32>,
+    pub durability_ppm: i64,
+    pub durability_tier: FactoryDurabilityTier,
+    pub base_electricity_cost: i64,
+    pub durability_power_surcharge: i64,
+    pub unlocked_concurrent_job_slots: u16,
+    pub effective_concurrent_job_slots: u16,
+    pub batch_presets: Vec<ScheduleRecipeBatchPresetView>,
+}
 use crate::simulator::WorldKernel;
 use crate::viewer::{
     GameplayActionError, ScheduleRecipeQuotePreflight, ScheduleRecipeQuoteRequest,
@@ -54,7 +87,7 @@ impl ViewerRuntimeLiveServer {
         // Factory electricity is held by its canonical builder.  Keep the
         // quote's requester/owner boundary explicit here instead of allowing
         // the simulator snapshot or the world pool to select a payer.
-        let factory_builder_agent_id = self
+        let (factory_builder_agent_id, factory_durability_ppm) = self
             .world
             .state()
             .factories
@@ -68,13 +101,27 @@ impl ViewerRuntimeLiveServer {
                 action_id: Some("quote_schedule_recipe".to_string()),
                 target_agent_id: Some(agent_id.to_string()),
             })
-            .map(|factory| factory.builder_agent_id.clone())?;
+            .map(|factory| (factory.builder_agent_id.clone(), factory.durability_ppm))?;
         if factory_builder_agent_id != agent_id {
             return Err(GameplayActionError {
                 code: "schedule_recipe_quote_rejected".to_string(),
                 message: format!(
                     "quote_schedule_recipe rejected: factory owner mismatch: {}",
                     request.factory_id
+                ),
+                action_id: Some("quote_schedule_recipe".to_string()),
+                target_agent_id: Some(agent_id.to_string()),
+            });
+        }
+        if factory_durability_ppm <= 0 {
+            return Err(GameplayActionError {
+                code: "schedule_recipe_quote_rejected".to_string(),
+                message: format!(
+                    "quote_schedule_recipe rejected: {}",
+                    factory_durability_exhausted_note(
+                        request.factory_id.as_str(),
+                        factory_durability_ppm,
+                    )
                 ),
                 action_id: Some("quote_schedule_recipe".to_string()),
                 target_agent_id: Some(agent_id.to_string()),
@@ -102,29 +149,27 @@ impl ViewerRuntimeLiveServer {
                 action_id: Some("quote_schedule_recipe".to_string()),
                 target_agent_id: Some(agent_id.to_string()),
             })?;
-        let canonical_plan = match crate::viewer::gameplay_actions::runtime_schedule_recipe_action(
-            agent_id,
+        let batches_u32 = u32::try_from(request.batches).map_err(|_| GameplayActionError {
+            code: "schedule_recipe_quote_rejected".to_string(),
+            message: "quote_schedule_recipe batches exceed supported range".to_string(),
+            action_id: Some("quote_schedule_recipe".to_string()),
+            target_agent_id: Some(agent_id.to_string()),
+        })?;
+        let Some(canonical_plan) = crate::runtime::build_world_paced_builtin_recipe_plan(
+            self.world.state(),
             request.factory_id.as_str(),
             request.recipe_id.as_str(),
-            u32::try_from(request.batches).map_err(|_| GameplayActionError {
+            batches_u32,
+        ) else {
+            return Err(GameplayActionError {
                 code: "schedule_recipe_quote_rejected".to_string(),
-                message: "quote_schedule_recipe batches exceed supported range".to_string(),
+                message: format!(
+                    "quote_schedule_recipe has no canonical runtime plan for recipe `{}`",
+                    request.recipe_id
+                ),
                 action_id: Some("quote_schedule_recipe".to_string()),
                 target_agent_id: Some(agent_id.to_string()),
-            })?,
-        ) {
-            Some(RuntimeAction::ScheduleRecipe { plan, .. }) => plan,
-            _ => {
-                return Err(GameplayActionError {
-                    code: "schedule_recipe_quote_rejected".to_string(),
-                    message: format!(
-                        "quote_schedule_recipe has no canonical runtime plan for recipe `{}`",
-                        request.recipe_id
-                    ),
-                    action_id: Some("quote_schedule_recipe".to_string()),
-                    target_agent_id: Some(agent_id.to_string()),
-                });
-            }
+            });
         };
         if canonical_plan.power_required < 0 {
             return Err(GameplayActionError {
@@ -215,6 +260,117 @@ impl ViewerRuntimeLiveServer {
             maintenance_pressure_delta: quote.maintenance_pressure_delta,
             recommended_maintenance_action: quote.recommended_maintenance_action,
         })
+    }
+
+    pub(in crate::viewer::runtime_live) fn handle_schedule_recipe_liquidity_quote(
+        &mut self,
+        request: ScheduleRecipeQuoteRequest,
+    ) -> Result<ScheduleRecipeLiquidityQuoteView, GameplayActionError> {
+        let base = self.handle_schedule_recipe_quote(request)?;
+        let batches_u32 = u32::try_from(base.batches).unwrap_or(1);
+        let base_electricity_cost = builtin_recipe_plan(base.recipe_id.as_str(), batches_u32)
+            .map_or(base.electricity_cost, |plan| plan.power_required);
+        let durability_power_surcharge =
+            base.electricity_cost.saturating_sub(base_electricity_cost);
+        let step = crate::runtime::evaluate_world_factory_durability_for_recipe(
+            self.world.state(),
+            base.factory_id.as_str(),
+            base.recipe_id.as_str(),
+            base_electricity_cost,
+        );
+        let pacing = crate::runtime::resolve_world_recipe_pacing_params(
+            self.world.state(),
+            base.factory_id.as_str(),
+            base.recipe_id.as_str(),
+        );
+        let (throughput_quantum_k, batch_presets) = match self.world.builtin_recipe_liquidity_quote(
+            base.owner_agent_id.as_str(),
+            base.factory_id.as_str(),
+            base.recipe_id.as_str(),
+        ) {
+            Ok(liquidity) => (
+                Some(liquidity.throughput_quantum_k),
+                liquidity
+                    .presets
+                    .into_iter()
+                    .map(|opt| ScheduleRecipeBatchPresetView {
+                        preset: opt.preset,
+                        action_id: crate::viewer::gameplay_actions::schedule_recipe_preset_gameplay_action_id(
+                            base.factory_id.as_str(),
+                            base.recipe_id.as_str(),
+                            opt.preset,
+                        )
+                        .map(str::to_string),
+                        batches: opt.batches,
+                        effective_duration_ticks: opt.effective_duration_ticks,
+                        base_electricity_cost: opt.base_electricity_cost,
+                        durability_power_surcharge: opt.durability_power_surcharge,
+                        electricity_cost: opt.total_electricity_cost,
+                        electricity_after: opt.electricity_after,
+                        can_afford_next_factory_build: opt
+                            .downstream_affordability
+                            .can_afford_next_factory_build,
+                        can_afford_build_and_transfer: opt
+                            .downstream_affordability
+                            .can_afford_build_and_transfer,
+                        feasible: opt.rejection.is_none(),
+                        blocked_reason: opt.rejection.map(|reason| format!("{reason:?}")),
+                    })
+                    .collect(),
+            ),
+            Err(_) => (pacing.throughput_quantum_k, Vec::new()),
+        };
+        let (durability_ppm, durability_tier, unlocked_slots, effective_slots) = match step {
+            Some(summary) => (
+                summary.durability_ppm,
+                summary.tier,
+                summary.unlocked_concurrent_job_slots,
+                summary.effective_concurrent_job_slots,
+            ),
+            None => (
+                pacing.durability_ppm,
+                FactoryDurabilityTier::classify(pacing.durability_ppm),
+                1,
+                1,
+            ),
+        };
+        Ok(ScheduleRecipeLiquidityQuoteView {
+            base,
+            throughput_quantum_k,
+            durability_ppm,
+            durability_tier,
+            base_electricity_cost,
+            durability_power_surcharge,
+            unlocked_concurrent_job_slots: unlocked_slots,
+            effective_concurrent_job_slots: effective_slots,
+            batch_presets,
+        })
+    }
+
+    pub(in crate::viewer::runtime_live) fn dispatch_schedule_recipe_quote(
+        &mut self,
+        request: ScheduleRecipeQuoteRequest,
+        writer: &mut dyn Write,
+    ) -> Result<(), ViewerRuntimeLiveServerError> {
+        match self.handle_schedule_recipe_liquidity_quote(request) {
+            Ok(quote) => {
+                serde_json::to_writer(
+                    &mut *writer,
+                    &serde_json::json!({
+                        "type": "schedule_recipe_quote_preflight",
+                        "quote": quote,
+                    }),
+                )
+                .map_err(|err| ViewerRuntimeLiveServerError::Serde(err.to_string()))?;
+                writer.write_all(
+                    b"
+",
+                )?;
+                writer.flush()?;
+                Ok(())
+            }
+            Err(error) => send_response(writer, &ViewerResponse::GameplayActionError { error }),
+        }
     }
 
     fn verify_schedule_recipe_quote_auth(

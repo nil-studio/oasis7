@@ -14,14 +14,17 @@ pub(super) fn schedule_recipe_disabled_reason(
         recipe_id,
         plan,
         ..
-    } = build_runtime_action_from_gameplay_request(&GameplayActionRequest {
-        action_id: action_id.to_string(),
-        target_agent_id: agent_id.to_string(),
-        actor_agent_id: None,
-        player_id: String::new(),
-        public_key: None,
-        auth: None,
-    })
+    } = crate::viewer::gameplay_actions::build_runtime_action_from_gameplay_request_with_state(
+        state,
+        &GameplayActionRequest {
+            action_id: action_id.to_string(),
+            target_agent_id: agent_id.to_string(),
+            actor_agent_id: None,
+            player_id: String::new(),
+            public_key: None,
+            auth: None,
+        },
+    )
     .ok()?
     else {
         return None;
@@ -47,17 +50,32 @@ pub(super) fn schedule_recipe_disabled_reason(
             factory_id, expected_input_ledger
         ));
     }
+    if factory.durability_ppm <= 0 {
+        return Some(
+            oasis7_agent_api::world_quote::factory_durability_exhausted_note(
+                factory_id.as_str(),
+                factory.durability_ppm,
+            ),
+        );
+    }
+    let effective_slots = if factory.durability_ppm
+        < oasis7_agent_api::world_quote::FACTORY_DURABILITY_CRITICAL_FLOOR_PPM
+    {
+        factory.spec.recipe_slots.min(1)
+    } else {
+        factory.spec.recipe_slots
+    };
     let active_jobs = state
         .pending_recipe_jobs
         .values()
         .filter(|job| job.factory_id == *factory_id)
         .count();
-    if active_jobs >= usize::from(factory.spec.recipe_slots)
-        || usize::from(factory.production.active_jobs) >= usize::from(factory.spec.recipe_slots)
+    if active_jobs >= usize::from(effective_slots)
+        || usize::from(factory.production.active_jobs) >= usize::from(effective_slots)
     {
         return Some(format!(
             "factory {} has no free execution slot; wait for a committed recipe completion (active_jobs={} recipe_slots={})",
-            factory_id, active_jobs, factory.spec.recipe_slots
+            factory_id, active_jobs, effective_slots
         ));
     }
     if !state.agents.contains_key(agent_id) {
