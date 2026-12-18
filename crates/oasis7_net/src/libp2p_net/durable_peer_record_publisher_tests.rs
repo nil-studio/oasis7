@@ -50,6 +50,27 @@ impl Drop for TestDirectory {
     }
 }
 
+fn blank_fixture() -> (TestDirectory, Keypair, PeerRecord) {
+    let (directory, keypair, template) = blank_fixture();
+    (directory, keypair, template)
+}
+
+fn initialized_fixture() -> (TestDirectory, Keypair, PeerRecord) {
+    let (directory, keypair, template) = blank_fixture();
+    directory.initialize(&keypair, &template);
+    (directory, keypair, template)
+}
+
+fn assert_protocol_err<T>(result: Result<T, crate::error::WorldError>, expected: &str) {
+    let Err(crate::error::WorldError::NetworkProtocolUnavailable { protocol }) = result else {
+        panic!("expected protocol error containing {expected:?}");
+    };
+    assert!(
+        protocol.contains(expected),
+        "expected {expected:?} in {protocol:?}"
+    );
+}
+
 #[derive(Serialize)]
 #[serde(deny_unknown_fields)]
 struct InitializingIntentV2<'a> {
@@ -208,9 +229,7 @@ fn explicit_initializer_resumes_every_unissued_bootstrap_phase() {
 
 #[test]
 fn initializer_rejects_nonprefix_lock_marker_corruption() {
-    let directory = TestDirectory::new();
-    let keypair = Keypair::generate_ed25519();
-    let template = sample_record(&keypair, 0);
+    let (directory, keypair, template) = blank_fixture();
     install_interrupted_bootstrap(
         &directory,
         &keypair,
@@ -222,9 +241,9 @@ fn initializer_rejects_nonprefix_lock_marker_corruption() {
     let state_before =
         std::fs::read(directory.0.join(super::STATE_FILE_NAME)).expect("read verified state0");
 
-    assert!(
-        DurablePeerRecordPublisher::initialize(&directory.0, &keypair, &template).is_err(),
-        "a non-prefix marker mutation is corruption, not a recoverable write interruption"
+    assert_protocol_err(
+        DurablePeerRecordPublisher::initialize(&directory.0, &keypair, &template),
+        "publication lock marker is corrupt",
     );
     assert_eq!(
         std::fs::read(directory.0.join(super::LOCK_FILE_NAME)).expect("retain marker"),
@@ -261,9 +280,13 @@ fn initializer_rejects_corrupt_or_wrong_scope_intent_without_creating_state() {
             bytes
         };
 
-        assert!(
-            DurablePeerRecordPublisher::initialize(&directory.0, &keypair, &template).is_err(),
-            "invalid initialization intent must fail closed"
+        assert_protocol_err(
+            DurablePeerRecordPublisher::initialize(&directory.0, &keypair, &template),
+            if corrupt {
+                "bootstrap intent decode failed"
+            } else {
+                "bootstrap intent schema, status, or identity binding mismatch"
+            },
         );
         assert_eq!(
             std::fs::read(&intent_path).expect("retain rejected intent"),
@@ -282,9 +305,7 @@ fn initializer_rejects_corrupt_or_wrong_scope_intent_without_creating_state() {
 
 #[test]
 fn initializer_rejects_complete_future_intent_temp_without_replacing_it() {
-    let directory = TestDirectory::new();
-    let keypair = Keypair::generate_ed25519();
-    let template = sample_record(&keypair, 0);
+    let (directory, keypair, template) = blank_fixture();
     let (_, binding) = super::publisher_binding(&template, &keypair).expect("publisher binding");
     let future_bytes = super::canonical_cbor(&FutureInitializationIntentV2 {
         schema_version: super::STATE_SCHEMA_VERSION + 1,
@@ -298,9 +319,9 @@ fn initializer_rejects_complete_future_intent_temp_without_replacing_it() {
         .join(super::initialization::INTENT_TEMP_FILE_NAME);
     write_private_file(&temp_path, &future_bytes);
 
-    assert!(
-        DurablePeerRecordPublisher::initialize(&directory.0, &keypair, &template).is_err(),
-        "a complete unsupported intent is not a crash-truncated intent"
+    assert_protocol_err(
+        DurablePeerRecordPublisher::initialize(&directory.0, &keypair, &template),
+        "bootstrap intent temp is unsupported or does not match the current initialization",
     );
     assert_eq!(
         std::fs::read(&temp_path).expect("retain future intent temp"),
@@ -314,9 +335,7 @@ fn initializer_rejects_complete_future_intent_temp_without_replacing_it() {
 
 #[test]
 fn initializer_resumes_exact_prefix_of_current_intent_temp() {
-    let directory = TestDirectory::new();
-    let keypair = Keypair::generate_ed25519();
-    let template = sample_record(&keypair, 0);
+    let (directory, keypair, template) = blank_fixture();
     let expected = encoded_initializing_intent(&keypair, &template);
     let temp_path = directory
         .0
@@ -334,9 +353,7 @@ fn initializer_resumes_exact_prefix_of_current_intent_temp() {
 
 #[test]
 fn initializer_rejects_partial_future_intent_after_first_schema_difference() {
-    let directory = TestDirectory::new();
-    let keypair = Keypair::generate_ed25519();
-    let template = sample_record(&keypair, 0);
+    let (directory, keypair, template) = blank_fixture();
     let expected = encoded_initializing_intent(&keypair, &template);
     let (_, binding) = super::publisher_binding(&template, &keypair).expect("publisher binding");
     let future = super::canonical_cbor(&FutureInitializationIntentV2 {
@@ -359,9 +376,9 @@ fn initializer_rejects_partial_future_intent_after_first_schema_difference() {
         .join(super::initialization::INTENT_TEMP_FILE_NAME);
     write_private_file(&temp_path, partial_future);
 
-    assert!(
-        DurablePeerRecordPublisher::initialize(&directory.0, &keypair, &template).is_err(),
-        "a future-version prefix that already differs from current bytes must fail closed"
+    assert_protocol_err(
+        DurablePeerRecordPublisher::initialize(&directory.0, &keypair, &template),
+        "bootstrap intent temp is unsupported or does not match the current initialization",
     );
     assert_eq!(
         std::fs::read(&temp_path)
@@ -375,9 +392,7 @@ fn initializer_rejects_partial_future_intent_after_first_schema_difference() {
 
 #[test]
 fn initializer_rejects_complete_future_state_temp_without_removing_it() {
-    let directory = TestDirectory::new();
-    let keypair = Keypair::generate_ed25519();
-    let template = sample_record(&keypair, 0);
+    let (directory, keypair, template) = blank_fixture();
     write_initializing_intent(&directory, &keypair, &template);
     let (_, binding) = super::publisher_binding(&template, &keypair).expect("publisher binding");
     write_private_file(&directory.0.join(super::LOCK_FILE_NAME), &[]);
@@ -392,9 +407,9 @@ fn initializer_rejects_complete_future_state_temp_without_removing_it() {
     let temp_path = directory.0.join(super::TEMP_FILE_NAME);
     write_private_file(&temp_path, &future_bytes);
 
-    assert!(
-        DurablePeerRecordPublisher::initialize(&directory.0, &keypair, &template).is_err(),
-        "a complete unsupported state temp is not a crash-truncated state"
+    assert_protocol_err(
+        DurablePeerRecordPublisher::initialize(&directory.0, &keypair, &template),
+        "bootstrap state temp is unsupported or does not match initial state",
     );
     assert_eq!(
         std::fs::read(&temp_path).expect("retain future state temp"),
@@ -410,9 +425,7 @@ fn initializer_rejects_complete_future_state_temp_without_removing_it() {
 
 #[test]
 fn initializer_rejects_partial_future_state_after_first_schema_difference() {
-    let directory = TestDirectory::new();
-    let keypair = Keypair::generate_ed25519();
-    let template = sample_record(&keypair, 0);
+    let (directory, keypair, template) = blank_fixture();
     write_initializing_intent(&directory, &keypair, &template);
     let (_, binding) = super::publisher_binding(&template, &keypair).expect("publisher binding");
     write_private_file(&directory.0.join(super::LOCK_FILE_NAME), &[]);
@@ -442,9 +455,9 @@ fn initializer_rejects_partial_future_state_after_first_schema_difference() {
     let temp_path = directory.0.join(super::TEMP_FILE_NAME);
     write_private_file(&temp_path, partial_future);
 
-    assert!(
-        DurablePeerRecordPublisher::initialize(&directory.0, &keypair, &template).is_err(),
-        "a future state prefix that already differs from current bytes must fail closed"
+    assert_protocol_err(
+        DurablePeerRecordPublisher::initialize(&directory.0, &keypair, &template),
+        "bootstrap state temp is unsupported or does not match initial state",
     );
     assert_eq!(
         std::fs::read(&temp_path)
@@ -462,9 +475,7 @@ fn initializer_rejects_partial_future_state_after_first_schema_difference() {
 #[test]
 fn initializer_rejects_corrupt_nonprefix_intent_and_state_temps() {
     for state_temp in [false, true] {
-        let directory = TestDirectory::new();
-        let keypair = Keypair::generate_ed25519();
-        let template = sample_record(&keypair, 0);
+        let (directory, keypair, template) = blank_fixture();
         let temp_path = if state_temp {
             write_initializing_intent(&directory, &keypair, &template);
             write_private_file(&directory.0.join(super::LOCK_FILE_NAME), &[]);
@@ -477,9 +488,13 @@ fn initializer_rejects_corrupt_nonprefix_intent_and_state_temps() {
         let corrupt = b"complete but unrelated bytes";
         write_private_file(&temp_path, corrupt);
 
-        assert!(
-            DurablePeerRecordPublisher::initialize(&directory.0, &keypair, &template).is_err(),
-            "non-prefix corruption must not be treated as a torn write"
+        assert_protocol_err(
+            DurablePeerRecordPublisher::initialize(&directory.0, &keypair, &template),
+            if state_temp {
+                "bootstrap state temp is unsupported or does not match initial state"
+            } else {
+                "bootstrap intent temp is unsupported or does not match the current initialization"
+            },
         );
         assert_eq!(
             std::fs::read(&temp_path)
@@ -502,9 +517,7 @@ fn initializer_rejects_corrupt_nonprefix_intent_and_state_temps() {
 
 #[test]
 fn ready_marker_without_state_cannot_be_resumed_from_an_initialization_intent() {
-    let directory = TestDirectory::new();
-    let keypair = Keypair::generate_ed25519();
-    let template = sample_record(&keypair, 0);
+    let (directory, keypair, template) = blank_fixture();
     write_initializing_intent(&directory, &keypair, &template);
     write_private_file(
         &directory.0.join(super::LOCK_FILE_NAME),
@@ -513,9 +526,9 @@ fn ready_marker_without_state_cannot_be_resumed_from_an_initialization_intent() 
     let intent_path = intent_path(&directory);
     let intent_before = std::fs::read(&intent_path).expect("read intent");
 
-    assert!(
-        DurablePeerRecordPublisher::initialize(&directory.0, &keypair, &template).is_err(),
-        "Ready plus a missing state is evidence of loss, not an unissued bootstrap phase"
+    assert_protocol_err(
+        DurablePeerRecordPublisher::initialize(&directory.0, &keypair, &template),
+        "initialized publication state is missing; refusing sequence reset",
     );
     assert!(!directory.0.join(super::STATE_FILE_NAME).exists());
     assert_eq!(
@@ -526,14 +539,14 @@ fn ready_marker_without_state_cannot_be_resumed_from_an_initialization_intent() 
 
 #[test]
 fn duplicate_initializer_while_publisher_is_open_leaves_no_intent() {
-    let directory = TestDirectory::new();
-    let keypair = Keypair::generate_ed25519();
-    let template = sample_record(&keypair, 0);
-    directory.initialize(&keypair, &template);
+    let (directory, keypair, template) = initialized_fixture();
     let publisher =
         DurablePeerRecordPublisher::open(&directory.0, &keypair, &template).expect("open");
 
-    assert!(DurablePeerRecordPublisher::initialize(&directory.0, &keypair, &template).is_err());
+    assert_protocol_err(
+        DurablePeerRecordPublisher::initialize(&directory.0, &keypair, &template),
+        "peer publication initialization refuses existing material",
+    );
     assert!(
         !directory
             .0
@@ -548,9 +561,7 @@ fn duplicate_initializer_while_publisher_is_open_leaves_no_intent() {
 
 #[test]
 fn concurrent_initializers_publish_one_locked_intent_without_leaving_a_blocker() {
-    let directory = TestDirectory::new();
-    let keypair = Keypair::generate_ed25519();
-    let template = sample_record(&keypair, 0);
+    let (directory, keypair, template) = blank_fixture();
     let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
     let path = directory.0.clone();
     let first_barrier = std::sync::Arc::clone(&barrier);
@@ -613,19 +624,18 @@ fn stale_initialization_temp_fd_cannot_publish_over_replacement_inode() {
     .expect("replacement owner atomically publishes its intent");
     let published = std::fs::read(&intent_path).expect("read published intent");
 
-    assert!(
-        super::initialization::ensure_file_is_current_path(&stale, &temp_path).is_err(),
-        "a locked descriptor for an unlinked inode must fail the path identity check"
+    assert_protocol_err(
+        super::initialization::ensure_file_is_current_path(&stale, &temp_path),
+        "locked publication file no longer matches its path",
     );
-    assert!(
+    assert_protocol_err(
         super::initialization::publish_intent_no_replace(
             &stale,
             &temp_path,
             &intent_path,
             &directory.0,
-        )
-        .is_err(),
-        "a stale descriptor must never publish the replacement path"
+        ),
+        "locked publication file no longer matches its path",
     );
     assert_eq!(
         std::fs::read(intent_path).expect("retain current intent"),
@@ -660,7 +670,10 @@ fn initializer_rejects_a_symlinked_ancestor_before_creating_publication_state() 
     let keypair = Keypair::generate_ed25519();
     let template = sample_record(&keypair, 0);
 
-    assert!(DurablePeerRecordPublisher::initialize(&target, &keypair, &template).is_err());
+    assert_protocol_err(
+        DurablePeerRecordPublisher::initialize(&target, &keypair, &template),
+        "publication path component must be a real directory",
+    );
     assert!(
         !target.exists(),
         "initializer must reject a symlinked ancestor before writing under its target"
@@ -721,10 +734,7 @@ fn request_local_record_from_handler(
 
 #[test]
 fn remote_local_record_request_without_a_persisted_publication_is_unavailable() {
-    let directory = TestDirectory::new();
-    let keypair = Keypair::generate_ed25519();
-    let template = sample_record(&keypair, 0);
-    directory.initialize(&keypair, &template);
+    let (directory, keypair, template) = initialized_fixture();
     let publisher =
         super::LocalPeerRecordPublisher::open(Some(&directory.0), &keypair, Some(&template))
             .expect("open initialized publisher");
@@ -732,10 +742,9 @@ fn remote_local_record_request_without_a_persisted_publication_is_unavailable() 
     let state_path = directory.0.join(super::STATE_FILE_NAME);
     let before = std::fs::read(&state_path).expect("read initial state");
 
-    let response = request_local_record_from_handler(&template, &keypair, &local_publisher);
-    assert!(
-        response.is_err(),
-        "remote query must not issue the first record"
+    assert_protocol_err(
+        request_local_record_from_handler(&template, &keypair, &local_publisher),
+        "local peer record unavailable until a fresh local publication",
     );
     assert_eq!(
         std::fs::read(state_path).expect("read state after query"),
@@ -765,10 +774,9 @@ fn remote_local_record_request_does_not_replace_an_expired_publication() {
     let before = std::fs::read(&state_path).expect("read signed state");
     std::thread::sleep(std::time::Duration::from_millis(1_100));
 
-    let response = request_local_record_from_handler(&template, &keypair, &local_publisher);
-    assert!(
-        response.is_err(),
-        "remote query must not renew expired signed bytes"
+    assert_protocol_err(
+        request_local_record_from_handler(&template, &keypair, &local_publisher),
+        "record expired",
     );
     assert_eq!(
         std::fs::read(state_path).expect("read state after query"),
@@ -778,10 +786,7 @@ fn remote_local_record_request_does_not_replace_an_expired_publication() {
 
 #[test]
 fn remote_local_record_request_rejects_persisted_addresses_that_are_no_longer_current() {
-    let directory = TestDirectory::new();
-    let keypair = Keypair::generate_ed25519();
-    let template = sample_record(&keypair, 0);
-    directory.initialize(&keypair, &template);
+    let (directory, keypair, template) = initialized_fixture();
     let mut publisher =
         DurablePeerRecordPublisher::open(&directory.0, &keypair, &template).expect("open");
     let mut previously_published = template.clone();
@@ -796,10 +801,9 @@ fn remote_local_record_request_rejects_persisted_addresses_that_are_no_longer_cu
     let state_path = directory.0.join(super::STATE_FILE_NAME);
     let before = std::fs::read(&state_path).expect("read persisted declaration");
 
-    let response = request_local_record_from_handler(&template, &keypair, &local_publisher);
-    assert!(
-        response.is_err(),
-        "remote query must not return a signed record for an address no longer advertised locally"
+    assert_protocol_err(
+        request_local_record_from_handler(&template, &keypair, &local_publisher),
+        "local peer record unavailable until a fresh local publication",
     );
     assert_eq!(
         std::fs::read(state_path).expect("state after address mismatch"),
@@ -811,10 +815,7 @@ fn remote_local_record_request_rejects_persisted_addresses_that_are_no_longer_cu
 #[test]
 fn durable_publication_sequence_increments_after_restart_or_unfinished_reservation() {
     for reserve_only in [false, true] {
-        let directory = TestDirectory::new();
-        let keypair = Keypair::generate_ed25519();
-        let template = sample_record(&keypair, 0);
-        directory.initialize(&keypair, &template);
+        let (directory, keypair, template) = initialized_fixture();
         {
             let mut publisher =
                 DurablePeerRecordPublisher::open(&directory.0, &keypair, &template).expect("open");
@@ -840,10 +841,11 @@ fn durable_publication_sequence_increments_after_restart_or_unfinished_reservati
 
 #[test]
 fn ordinary_open_requires_explicit_initialization_and_initializer_is_one_shot() {
-    let directory = TestDirectory::new();
-    let keypair = Keypair::generate_ed25519();
-    let template = sample_record(&keypair, 0);
-    assert!(DurablePeerRecordPublisher::open(&directory.0, &keypair, &template).is_err());
+    let (directory, keypair, template) = blank_fixture();
+    assert_protocol_err(
+        DurablePeerRecordPublisher::open(&directory.0, &keypair, &template),
+        "open publication lock failed",
+    );
     assert_eq!(
         std::fs::read_dir(&directory.0)
             .expect("list untouched directory")
@@ -853,15 +855,15 @@ fn ordinary_open_requires_explicit_initialization_and_initializer_is_one_shot() 
     );
 
     directory.initialize(&keypair, &template);
-    assert!(DurablePeerRecordPublisher::initialize(&directory.0, &keypair, &template).is_err());
+    assert_protocol_err(
+        DurablePeerRecordPublisher::initialize(&directory.0, &keypair, &template),
+        "peer publication initialization refuses existing material",
+    );
 }
 
 #[test]
 fn loss_of_the_entire_publication_directory_must_not_reset_sequence() {
-    let directory = TestDirectory::new();
-    let keypair = Keypair::generate_ed25519();
-    let template = sample_record(&keypair, 0);
-    directory.initialize(&keypair, &template);
+    let (directory, keypair, template) = initialized_fixture();
     {
         let mut publisher =
             DurablePeerRecordPublisher::open(&directory.0, &keypair, &template).expect("open");
@@ -888,10 +890,7 @@ fn loss_of_the_entire_publication_directory_must_not_reset_sequence() {
 
 #[test]
 fn durable_publication_reservation_survives_crash_before_signing() {
-    let directory = TestDirectory::new();
-    let keypair = Keypair::generate_ed25519();
-    let template = sample_record(&keypair, 0);
-    directory.initialize(&keypair, &template);
+    let (directory, keypair, template) = initialized_fixture();
     let materialized = sample_record(&keypair, 100);
     {
         let mut publisher =
@@ -915,10 +914,7 @@ fn durable_publication_reservation_survives_crash_before_signing() {
 
 #[test]
 fn durable_signed_result_survives_crash_before_network_send() {
-    let directory = TestDirectory::new();
-    let keypair = Keypair::generate_ed25519();
-    let template = sample_record(&keypair, 0);
-    directory.initialize(&keypair, &template);
+    let (directory, keypair, template) = initialized_fixture();
     let materialized = sample_record(&keypair, 100);
     let original = {
         let mut publisher =
@@ -946,23 +942,21 @@ fn durable_signed_result_survives_crash_before_network_send() {
 
 #[test]
 fn durable_publication_lock_refuses_a_second_owner_and_releases_on_drop() {
-    let directory = TestDirectory::new();
-    let keypair = Keypair::generate_ed25519();
-    let template = sample_record(&keypair, 0);
-    directory.initialize(&keypair, &template);
+    let (directory, keypair, template) = initialized_fixture();
     let first =
         DurablePeerRecordPublisher::open(&directory.0, &keypair, &template).expect("first owner");
-    assert!(DurablePeerRecordPublisher::open(&directory.0, &keypair, &template).is_err());
+    assert_protocol_err(
+        DurablePeerRecordPublisher::open(&directory.0, &keypair, &template),
+        "publication directory is already in use",
+    );
     drop(first);
-    assert!(DurablePeerRecordPublisher::open(&directory.0, &keypair, &template).is_ok());
+    DurablePeerRecordPublisher::open(&directory.0, &keypair, &template)
+        .expect("reopen after releasing lock");
 }
 
 #[test]
 fn durable_publication_rejects_identity_scope_changes_and_missing_state() {
-    let directory = TestDirectory::new();
-    let keypair = Keypair::generate_ed25519();
-    let template = sample_record(&keypair, 0);
-    directory.initialize(&keypair, &template);
+    let (directory, keypair, template) = initialized_fixture();
     {
         DurablePeerRecordPublisher::open(&directory.0, &keypair, &template)
             .expect("initialize publisher");
@@ -970,23 +964,38 @@ fn durable_publication_rejects_identity_scope_changes_and_missing_state() {
 
     let mut changed_template = template.clone();
     changed_template.world_id = "different-world".to_string();
-    assert!(DurablePeerRecordPublisher::open(&directory.0, &keypair, &changed_template).is_err());
+    assert_protocol_err(
+        DurablePeerRecordPublisher::open(&directory.0, &keypair, &changed_template),
+        "durable publication state schema or identity binding mismatch",
+    );
 
     let mut changed_network = template.clone();
     changed_network.network_id = "different-network".to_string();
-    assert!(DurablePeerRecordPublisher::open(&directory.0, &keypair, &changed_network).is_err());
+    assert_protocol_err(
+        DurablePeerRecordPublisher::open(&directory.0, &keypair, &changed_network),
+        "durable publication state schema or identity binding mismatch",
+    );
 
     let other_keypair = Keypair::generate_ed25519();
-    assert!(DurablePeerRecordPublisher::open(&directory.0, &other_keypair, &template).is_err());
+    assert_protocol_err(
+        DurablePeerRecordPublisher::open(&directory.0, &other_keypair, &template),
+        "durable peer template identity does not match configured keypair",
+    );
 
     std::fs::remove_file(directory.0.join(super::STATE_FILE_NAME)).expect("remove state");
-    assert!(DurablePeerRecordPublisher::open(&directory.0, &keypair, &template).is_err());
+    assert_protocol_err(
+        DurablePeerRecordPublisher::open(&directory.0, &keypair, &template),
+        "initialized publication state is missing; refusing sequence reset",
+    );
 
     let marker_directory = TestDirectory::new();
     marker_directory.initialize(&keypair, &template);
     std::fs::write(marker_directory.0.join(super::LOCK_FILE_NAME), b"")
         .expect("remove initialized marker");
-    assert!(DurablePeerRecordPublisher::open(&marker_directory.0, &keypair, &template).is_err());
+    assert_protocol_err(
+        DurablePeerRecordPublisher::open(&marker_directory.0, &keypair, &template),
+        "publication lock marker is missing or corrupt",
+    );
 }
 
 #[test]
@@ -1009,10 +1018,7 @@ fn expired_pending_record_is_not_replayed_but_fresh_intent_gets_a_new_sequence()
     std::thread::sleep(std::time::Duration::from_millis(1_100));
     let mut publisher =
         DurablePeerRecordPublisher::open(&directory.0, &keypair, &template).expect("reopen");
-    assert!(
-        publisher.publish_materialized(&expiring).is_err(),
-        "expired pending signed bytes must not be returned after restart"
-    );
+    assert_protocol_err(publisher.publish_materialized(&expiring), "record expired");
     let mut fresh_record = template;
     fresh_record.published_at_ms = crate::util::unix_now_ms_i64();
     let fresh = publisher
@@ -1052,16 +1058,16 @@ fn durable_publisher_allows_template_updates_within_fixed_identity_scope() {
 
 #[test]
 fn durable_publication_rejects_corrupt_state_and_sequence_overflow() {
-    let directory = TestDirectory::new();
-    let keypair = Keypair::generate_ed25519();
-    let template = sample_record(&keypair, 0);
-    directory.initialize(&keypair, &template);
+    let (directory, keypair, template) = initialized_fixture();
     {
         DurablePeerRecordPublisher::open(&directory.0, &keypair, &template)
             .expect("initialize publisher");
     }
     std::fs::write(directory.0.join(super::STATE_FILE_NAME), b"not cbor").expect("corrupt state");
-    assert!(DurablePeerRecordPublisher::open(&directory.0, &keypair, &template).is_err());
+    assert_protocol_err(
+        DurablePeerRecordPublisher::open(&directory.0, &keypair, &template),
+        "publication state decode failed",
+    );
 
     let overflow_directory = TestDirectory::new();
     overflow_directory.initialize(&keypair, &template);
@@ -1102,10 +1108,9 @@ fn durable_publication_rejects_corrupt_state_and_sequence_overflow() {
     let mut publisher =
         DurablePeerRecordPublisher::open(&overflow_directory.0, &keypair, &template)
             .expect("load valid maximum sequence");
-    assert!(
-        publisher
-            .publish_materialized(&sample_record(&keypair, 101))
-            .is_err()
+    assert_protocol_err(
+        publisher.publish_materialized(&sample_record(&keypair, 101)),
+        "peer record publication sequence exhausted",
     );
 }
 
@@ -1114,10 +1119,7 @@ fn durable_publication_rejects_corrupt_state_and_sequence_overflow() {
 fn durable_publication_rejects_symlinked_state_and_public_directory_permissions() {
     use std::os::unix::fs::{PermissionsExt, symlink};
 
-    let directory = TestDirectory::new();
-    let keypair = Keypair::generate_ed25519();
-    let template = sample_record(&keypair, 0);
-    directory.initialize(&keypair, &template);
+    let (directory, keypair, template) = initialized_fixture();
     {
         DurablePeerRecordPublisher::open(&directory.0, &keypair, &template)
             .expect("initialize publisher");
@@ -1126,21 +1128,31 @@ fn durable_publication_rejects_symlinked_state_and_public_directory_permissions(
     let target = directory.0.join("elsewhere");
     std::fs::rename(&state, &target).expect("move state");
     symlink(&target, &state).expect("symlink state");
-    assert!(DurablePeerRecordPublisher::open(&directory.0, &keypair, &template).is_err());
+    assert_protocol_err(
+        DurablePeerRecordPublisher::open(&directory.0, &keypair, &template),
+        "publication path must not be a symlink",
+    );
 
     std::fs::remove_file(&state).expect("remove symlink");
     std::fs::rename(&target, &state).expect("restore state");
     std::fs::set_permissions(&directory.0, std::fs::Permissions::from_mode(0o755))
         .expect("make directory public");
-    assert!(DurablePeerRecordPublisher::open(&directory.0, &keypair, &template).is_err());
+    assert_protocol_err(
+        DurablePeerRecordPublisher::open(&directory.0, &keypair, &template),
+        "permissions must not grant group or other access",
+    );
 }
 
 #[cfg(not(unix))]
 #[test]
 fn durable_publication_v2_fails_closed_on_unsupported_platforms() {
-    let directory = TestDirectory::new();
-    let keypair = Keypair::generate_ed25519();
-    let template = sample_record(&keypair, 0);
-    assert!(DurablePeerRecordPublisher::initialize(&directory.0, &keypair, &template).is_err());
-    assert!(DurablePeerRecordPublisher::open(&directory.0, &keypair, &template).is_err());
+    let (directory, keypair, template) = blank_fixture();
+    assert_protocol_err(
+        DurablePeerRecordPublisher::initialize(&directory.0, &keypair, &template),
+        "durable peer publication V2 is unsupported on this platform",
+    );
+    assert_protocol_err(
+        DurablePeerRecordPublisher::open(&directory.0, &keypair, &template),
+        "durable peer publication V2 is unsupported on this platform",
+    );
 }

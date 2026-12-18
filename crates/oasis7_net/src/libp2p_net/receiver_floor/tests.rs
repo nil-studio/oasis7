@@ -124,6 +124,16 @@ pub(super) fn state_bytes(ledger: &ReceiverLedgerV2) -> Vec<u8> {
         .expect("canonical receiver ledger")
 }
 
+pub(super) fn assert_protocol_err<T>(result: Result<T, WorldError>, expected: &str) {
+    let Err(WorldError::NetworkProtocolUnavailable { protocol }) = result else {
+        panic!("expected protocol error containing {expected:?}");
+    };
+    assert!(
+        protocol.contains(expected),
+        "expected {expected:?} in {protocol:?}"
+    );
+}
+
 #[test]
 fn expired_v2_record_keeps_sequence_and_legacy_retirement_after_reopen() {
     use super::super::peer_record_time::DiscoveryClock;
@@ -148,11 +158,9 @@ fn expired_v2_record_keeps_sequence_and_legacy_retirement_after_reopen() {
     };
     let accepted = sign_v2(&original, 7);
     let receiver = open(&fixture);
-    assert!(
-        DiscoveryClock::default()
-            .check_at(&accepted.record, now, Instant::now())
-            .is_ok()
-    );
+    DiscoveryClock::default()
+        .check_at(&accepted.record, now, Instant::now())
+        .expect("fresh record lease");
     assert_eq!(
         receiver.admit_serialized(&accepted).unwrap(),
         ReceiverAdmission::Accepted
@@ -163,11 +171,9 @@ fn expired_v2_record_keeps_sequence_and_legacy_retirement_after_reopen() {
     let persisted_floor = fs::read(state_path(&fixture)).unwrap();
     let clock = DiscoveryClock::default();
     let reopened_at = Instant::now();
-    assert!(
-        clock
-            .check_at(&accepted.record, reopened_now, reopened_at)
-            .is_err(),
-        "the expired record cannot supply a live lease"
+    assert_protocol_err(
+        clock.check_at(&accepted.record, reopened_now, reopened_at),
+        "record expired",
     );
     original.published_at_ms = reopened_now;
     let lower = sign_v2(&original, 6);
@@ -179,12 +185,9 @@ fn expired_v2_record_keeps_sequence_and_legacy_retirement_after_reopen() {
             "legacy peer record rejected after V2 floor migration",
         ),
     ] {
-        assert!(
-            clock
-                .check_at(&record.record, reopened_now, reopened_at)
-                .is_ok(),
-            "time validation alone cannot enforce sequence or retirement"
-        );
+        clock
+            .check_at(&record.record, reopened_now, reopened_at)
+            .expect("time validation alone cannot enforce sequence or retirement");
         assert!(matches!(
             reopened.admit_serialized(record),
             Err(WorldError::NetworkProtocolUnavailable { protocol })
@@ -220,20 +223,23 @@ fn same_sequence_conflict_isolation_survives_reopen_and_rejects_higher_records()
             .expect("persist same-sequence conflict evidence"),
         ReceiverAdmission::Conflict
     );
-    assert!(
-        first_lease.validate().is_err(),
-        "isolation revokes old lease"
+    assert_protocol_err(first_lease.validate(), "peer lease is stale or isolated");
+    assert_protocol_err(
+        receiver.lease_guard(&fork),
+        "peer record does not match the current receiver floor",
     );
-    assert!(receiver.lease_guard(&fork).is_err());
     drop(first_lease);
     drop(receiver);
 
     let reopened = open(&fixture);
-    assert!(
-        reopened.admit_serialized(&higher).is_err(),
-        "a conflicting peer stays isolated after restart, even at a higher sequence"
+    assert_protocol_err(
+        reopened.admit_serialized(&higher),
+        "peer is isolated after a V2 sequence conflict",
     );
-    assert!(reopened.lease_guard(&higher).is_err());
+    assert_protocol_err(
+        reopened.lease_guard(&higher),
+        "peer record does not match the current receiver floor",
+    );
 }
 
 #[test]
@@ -336,11 +342,10 @@ fn full_receiver_floor_rejects_new_peers_but_allows_existing_peer_updates() {
             .expect("update tracked peer"),
         ReceiverAdmission::Accepted
     );
-    assert!(receiver.lease_guard(&update).is_ok());
-    assert!(
-        receiver
-            .lease_guard(update_record.as_ref().expect("old record"))
-            .is_err()
+    receiver.lease_guard(&update).expect("updated peer lease");
+    assert_protocol_err(
+        receiver.lease_guard(update_record.as_ref().expect("old record")),
+        "peer record does not match the current receiver floor",
     );
     let durable = receiver
         .durable_lock_required()
@@ -399,8 +404,13 @@ fn concurrent_sequences_do_not_regress_and_conflict_isolation_persists() {
         ),
         outcome => panic!("unexpected lower-sequence outcome: {outcome:?}"),
     }
-    assert!(receiver.lease_guard(&sequence_five).is_ok());
-    assert!(receiver.lease_guard(&sequence_four).is_err());
+    receiver
+        .lease_guard(&sequence_five)
+        .expect("higher sequence lease");
+    assert_protocol_err(
+        receiver.lease_guard(&sequence_four),
+        "peer record does not match the current receiver floor",
+    );
 
     let conflict_a = signed(&remote_key, 6, "peer-six-a");
     let conflict_b = signed(&remote_key, 6, "peer-six-b");
@@ -430,8 +440,14 @@ fn concurrent_sequences_do_not_regress_and_conflict_isolation_persists() {
 
     let reopened = open(&fixture);
     let sequence_seven = signed(&remote_key, 7, "peer-seven");
-    assert!(reopened.admit_serialized(&sequence_seven).is_err());
-    assert!(reopened.lease_guard(&sequence_seven).is_err());
+    assert_protocol_err(
+        reopened.admit_serialized(&sequence_seven),
+        "peer is isolated after a V2 sequence conflict",
+    );
+    assert_protocol_err(
+        reopened.lease_guard(&sequence_seven),
+        "peer record does not match the current receiver floor",
+    );
 }
 
 #[test]
@@ -439,10 +455,9 @@ fn receiver_lock_and_binding_mismatches_fail_without_rewriting_state() {
     let fixture = fixture();
     let original_state = fs::read(state_path(&fixture)).expect("initial state bytes");
     let held = open(&fixture);
-    assert!(
-        PeerRecordReceiver::open(&fixture.config, &fixture.local_key, Some(&fixture.template))
-            .is_err(),
-        "a second live receiver must not acquire the same directory"
+    assert_protocol_err(
+        PeerRecordReceiver::open(&fixture.config, &fixture.local_key, Some(&fixture.template)),
+        "receiver directory is already in use",
     );
     drop(held);
     let reopened = open(&fixture);
@@ -450,30 +465,33 @@ fn receiver_lock_and_binding_mismatches_fail_without_rewriting_state() {
 
     let mut wrong_world = fixture.template.clone();
     wrong_world.world_id = "world-other".into();
-    assert!(
-        PeerRecordReceiver::open(&fixture.config, &fixture.local_key, Some(&wrong_world)).is_err()
+    assert_protocol_err(
+        PeerRecordReceiver::open(&fixture.config, &fixture.local_key, Some(&wrong_world)),
+        "receiver state schema, identity, scope, or mode mismatch",
     );
 
     let wrong_key = Keypair::generate_ed25519();
-    assert!(
-        PeerRecordReceiver::open(&fixture.config, &wrong_key, Some(&fixture.template)).is_err()
+    assert_protocol_err(
+        PeerRecordReceiver::open(&fixture.config, &wrong_key, Some(&fixture.template)),
+        "receiver state schema, identity, scope, or mode mismatch",
     );
 
     let wrong_mode = PeerRecordReceiverConfig {
         mode: PeerRecordReceiverMode::V2Only,
         directory: fixture.config.directory.clone(),
     };
-    assert!(
-        PeerRecordReceiver::open(&wrong_mode, &fixture.local_key, Some(&fixture.template)).is_err()
+    assert_protocol_err(
+        PeerRecordReceiver::open(&wrong_mode, &fixture.local_key, Some(&fixture.template)),
+        "receiver state schema, identity, scope, or mode mismatch",
     );
 
     let legacy_mode = PeerRecordReceiverConfig {
         mode: PeerRecordReceiverMode::Legacy,
         directory: fixture.config.directory.clone(),
     };
-    assert!(
-        PeerRecordReceiver::open(&legacy_mode, &fixture.local_key, Some(&fixture.template))
-            .is_err()
+    assert_protocol_err(
+        PeerRecordReceiver::open(&legacy_mode, &fixture.local_key, Some(&fixture.template)),
+        "receiver state remains on disk; refusing legacy fallback",
     );
     assert_eq!(
         fs::read(state_path(&fixture)).expect("state retained"),
@@ -490,11 +508,11 @@ struct FutureLedgerWithUnknownField {
     future_required_field: bool,
 }
 
-fn assert_open_rejects_and_preserves(fixture: &Fixture, path: &Path, bytes: &[u8]) {
-    let error =
-        PeerRecordReceiver::open(&fixture.config, &fixture.local_key, Some(&fixture.template))
-            .expect_err("unsupported or incomplete receiver state must fail closed");
-    assert!(!format!("{error:?}").is_empty());
+fn assert_open_rejects_and_preserves(fixture: &Fixture, path: &Path, bytes: &[u8], expected: &str) {
+    assert_protocol_err(
+        PeerRecordReceiver::open(&fixture.config, &fixture.local_key, Some(&fixture.template)),
+        expected,
+    );
     assert_eq!(fs::read(path).expect("retained original evidence"), bytes);
 }
 
@@ -503,9 +521,9 @@ fn missing_corrupt_future_and_unknown_temp_receiver_state_is_preserved_and_rejec
     let missing = fixture();
     let missing_state = state_path(&missing);
     fs::remove_file(&missing_state).expect("remove receiver state");
-    assert!(
-        PeerRecordReceiver::open(&missing.config, &missing.local_key, Some(&missing.template))
-            .is_err()
+    assert_protocol_err(
+        PeerRecordReceiver::open(&missing.config, &missing.local_key, Some(&missing.template)),
+        "stat receiver file failed",
     );
     assert!(
         !missing_state.exists(),
@@ -521,6 +539,7 @@ fn missing_corrupt_future_and_unknown_temp_receiver_state_is_preserved_and_rejec
         &future_schema_fixture,
         &state_path(&future_schema_fixture),
         &future_schema_bytes,
+        "receiver state schema, identity, scope, or mode mismatch",
     );
 
     let unknown_field_fixture = fixture();
@@ -540,6 +559,7 @@ fn missing_corrupt_future_and_unknown_temp_receiver_state_is_preserved_and_rejec
         &unknown_field_fixture,
         &state_path(&unknown_field_fixture),
         &unknown_field_bytes,
+        "receiver state decode failed",
     );
 
     let corrupt_fixture = fixture();
@@ -549,6 +569,7 @@ fn missing_corrupt_future_and_unknown_temp_receiver_state_is_preserved_and_rejec
         &corrupt_fixture,
         &state_path(&corrupt_fixture),
         corrupt_bytes,
+        "receiver state decode failed",
     );
 
     let temp_fixture = fixture();
@@ -558,7 +579,12 @@ fn missing_corrupt_future_and_unknown_temp_receiver_state_is_preserved_and_rejec
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&temp_path, fs::Permissions::from_mode(0o600))
         .expect("make unknown state temp private");
-    assert_open_rejects_and_preserves(&temp_fixture, &temp_path, temp_bytes);
+    assert_open_rejects_and_preserves(
+        &temp_fixture,
+        &temp_path,
+        temp_bytes,
+        "receiver state temp file remains; refusing to overwrite evidence",
+    );
 }
 
 #[test]
@@ -582,9 +608,18 @@ fn persistence_failure_before_rename_poisons_receiver_without_exposing_new_lease
     fs::set_permissions(&stale_temp, fs::Permissions::from_mode(0o600))
         .expect("make blocking temp private");
 
-    assert!(receiver.admit_serialized(&next).is_err());
-    assert!(receiver.lease_guard(&first).is_err());
-    assert!(receiver.lease_guard(&next).is_err());
+    assert_protocol_err(
+        receiver.admit_serialized(&next),
+        "receiver state temp file remains; refusing to overwrite evidence",
+    );
+    assert_protocol_err(
+        receiver.lease_guard(&first),
+        "peer-record receiver is fail-closed after a persistence error",
+    );
+    assert_protocol_err(
+        receiver.lease_guard(&next),
+        "peer-record receiver is fail-closed after a persistence error",
+    );
     assert_eq!(
         fs::read(state_path(&fixture)).expect("unchanged floor"),
         previous_bytes
@@ -620,8 +655,14 @@ fn directory_sync_failure_after_rename_poisons_memory_and_reopen_follows_disk_fl
     fs::set_permissions(&fixture.directory, fs::Permissions::from_mode(0o700))
         .expect("restore receiver directory permissions");
     assert!(format!("{error:?}").contains("open publication directory"));
-    assert!(receiver.lease_guard(&old).is_err());
-    assert!(receiver.lease_guard(&next).is_err());
+    assert_protocol_err(
+        receiver.lease_guard(&old),
+        "peer-record receiver is fail-closed after a persistence error",
+    );
+    assert_protocol_err(
+        receiver.lease_guard(&next),
+        "peer-record receiver is fail-closed after a persistence error",
+    );
     drop(old_lease);
     drop(receiver);
 
@@ -629,8 +670,13 @@ fn directory_sync_failure_after_rename_poisons_memory_and_reopen_follows_disk_fl
     let ledger: ReceiverLedgerV2 = serde_cbor::from_slice(&bytes).expect("decode renamed state");
     assert_eq!(ledger.floors[&next.record.peer_id].sequence, 2);
     let reopened = open(&fixture);
-    assert!(reopened.lease_guard(&next).is_ok());
-    assert!(reopened.lease_guard(&old).is_err());
+    reopened
+        .lease_guard(&next)
+        .expect("reopened receiver follows renamed disk floor");
+    assert_protocol_err(
+        reopened.lease_guard(&old),
+        "peer record does not match the current receiver floor",
+    );
 }
 
 #[test]
@@ -684,10 +730,9 @@ fn explicit_policy_upgrade_preserves_floors_and_acceptance_matrix() {
             serde_cbor::from_slice(&fs::read(state_path(&fixture)).unwrap()).unwrap();
         let mut target = fixture.config.clone();
         target.mode = PeerRecordReceiverMode::V2Only;
-        assert!(
-            PeerRecordReceiver::upgrade_to_v2_only(&target, &fixture.local_key, &fixture.template)
-                .is_err(),
-            "live writer holds lock"
+        assert_protocol_err(
+            PeerRecordReceiver::upgrade_to_v2_only(&target, &fixture.local_key, &fixture.template),
+            "receiver directory is already in use",
         );
         drop(receiver);
         let mut target_ledger = before.clone();
@@ -737,18 +782,17 @@ fn explicit_policy_upgrade_preserves_floors_and_acceptance_matrix() {
                 "renamed" => write_state(&fixture, &target_bytes),
                 _ => {}
             }
-            assert!(
+            assert_protocol_err(
                 PeerRecordReceiver::open(
                     &fixture.config,
                     &fixture.local_key,
                     Some(&fixture.template),
-                )
-                .is_err(),
-                "old mode must reject pending {phase}"
+                ),
+                "receiver has incomplete initialization material",
             );
-            assert!(
-                PeerRecordReceiver::open(&target, &fixture.local_key, Some(&fixture.template))
-                    .is_err()
+            assert_protocol_err(
+                PeerRecordReceiver::open(&target, &fixture.local_key, Some(&fixture.template)),
+                "receiver has incomplete initialization material",
             );
         }
         PeerRecordReceiver::upgrade_to_v2_only(&target, &fixture.local_key, &fixture.template)
@@ -774,27 +818,27 @@ fn explicit_policy_upgrade_preserves_floors_and_acceptance_matrix() {
             "signed bytes and isolation remain exact"
         );
         assert_eq!(after.mode, PeerRecordReceiverMode::V2Only);
-        assert!(
-            PeerRecordReceiver::open(&fixture.config, &fixture.local_key, Some(&fixture.template))
-                .is_err()
+        assert_protocol_err(
+            PeerRecordReceiver::open(&fixture.config, &fixture.local_key, Some(&fixture.template)),
+            "receiver state schema, identity, scope, or mode mismatch",
         );
         let receiver =
             PeerRecordReceiver::open(&target, &fixture.local_key, Some(&fixture.template)).unwrap();
-        assert!(receiver.admit_serialized(&legacy).is_err());
-        assert!(
-            receiver
-                .admit_serialized(&signed(&remote, 6, "regressed"))
-                .is_err()
+        assert_protocol_err(
+            receiver.admit_serialized(&legacy),
+            "V2-only receiver rejects legacy peer records",
         );
-        assert!(
-            receiver
-                .admit_serialized(&signed(&withdrawn, 2, "stale-live"))
-                .is_err()
+        assert_protocol_err(
+            receiver.admit_serialized(&signed(&remote, 6, "regressed")),
+            "peer-record V2 sequence regressed",
         );
-        assert!(
-            receiver
-                .admit_serialized(&signed(&conflicted, 5, "higher"))
-                .is_err()
+        assert_protocol_err(
+            receiver.admit_serialized(&signed(&withdrawn, 2, "stale-live")),
+            "peer-record V2 sequence regressed",
+        );
+        assert_protocol_err(
+            receiver.admit_serialized(&signed(&conflicted, 5, "higher")),
+            "peer is isolated after a V2 sequence conflict",
         );
         assert_eq!(
             receiver
@@ -814,29 +858,40 @@ fn policy_upgrade_rejects_wrong_identity_and_unknown_writes_without_mutation() {
     target.mode = PeerRecordReceiverMode::V2Only;
     let before = fs::read(state_path(&fixture)).unwrap();
     let wrong_key = Keypair::generate_ed25519();
-    assert!(
-        PeerRecordReceiver::upgrade_to_v2_only(&target, &wrong_key, &fixture.template).is_err()
+    assert_protocol_err(
+        PeerRecordReceiver::upgrade_to_v2_only(&target, &wrong_key, &fixture.template),
+        "receiver upgrade source schema, identity, scope, or mode mismatch",
     );
     let mut wrong_domain = fixture.template.clone();
     wrong_domain.network_id = "another-network".into();
-    assert!(
-        PeerRecordReceiver::upgrade_to_v2_only(&target, &fixture.local_key, &wrong_domain).is_err()
+    assert_protocol_err(
+        PeerRecordReceiver::upgrade_to_v2_only(&target, &fixture.local_key, &wrong_domain),
+        "receiver upgrade source schema, identity, scope, or mode mismatch",
     );
-    assert!(
+    assert_protocol_err(
         PeerRecordReceiver::upgrade_to_v2_only(
             &fixture.config,
             &fixture.local_key,
             &fixture.template,
-        )
-        .is_err()
+        ),
+        "receiver upgrade requires V2Only target mode",
     );
-    for name in [STATE_TEMP_FILE, "peer-record-receiver-v2.initializing.cbor"] {
+    for (name, expected) in [
+        (
+            STATE_TEMP_FILE,
+            "receiver state temp file remains; refusing to overwrite evidence",
+        ),
+        (
+            "peer-record-receiver-v2.initializing.cbor",
+            "receiver upgrade intent is missing or invalid",
+        ),
+    ] {
         let unknown = fixture.directory.join(name);
         fs::write(&unknown, b"unknown-operation").unwrap();
         fs::set_permissions(&unknown, fs::Permissions::from_mode(0o600)).unwrap();
-        assert!(
-            PeerRecordReceiver::upgrade_to_v2_only(&target, &fixture.local_key, &fixture.template)
-                .is_err()
+        assert_protocol_err(
+            PeerRecordReceiver::upgrade_to_v2_only(&target, &fixture.local_key, &fixture.template),
+            expected,
         );
         assert_eq!(fs::read(&unknown).unwrap(), b"unknown-operation");
         assert_eq!(fs::read(state_path(&fixture)).unwrap(), before);
@@ -916,22 +971,25 @@ mod policy_upgrade {
                 "renamed" => write_private(&directory.join(STATE_FILE_NAME), &target),
                 _ => {}
             }
-            assert!(
+            super::assert_protocol_err(
                 open(
                     &directory,
                     binding.clone(),
-                    PeerRecordReceiverMode::DurableCompatible
-                )
-                .is_err()
+                    PeerRecordReceiverMode::DurableCompatible,
+                ),
+                "receiver has incomplete initialization material",
             );
-            assert!(open(&directory, binding.clone(), PeerRecordReceiverMode::V2Only).is_err());
-            assert!(
+            super::assert_protocol_err(
+                open(&directory, binding.clone(), PeerRecordReceiverMode::V2Only),
+                "receiver has incomplete initialization material",
+            );
+            super::assert_protocol_err(
                 upgrade_with_finish_sync(&directory, binding.clone(), |_| {
                     Err(protocol_error(
                         "injected final directory sync failure".into(),
                     ))
-                })
-                .is_err()
+                }),
+                "injected final directory sync failure",
             );
             assert!(!directory.join(INTENT_FILE_NAME).exists());
             let sync_called = std::cell::Cell::new(false);
@@ -947,13 +1005,13 @@ mod policy_upgrade {
             assert_eq!(fs::read(directory.join(STATE_FILE_NAME)).unwrap(), target);
             upgrade_to_v2_only(&directory, binding.clone()).unwrap();
             drop(open(&directory, binding.clone(), PeerRecordReceiverMode::V2Only).unwrap());
-            assert!(
+            super::assert_protocol_err(
                 open(
                     &directory,
                     binding,
-                    PeerRecordReceiverMode::DurableCompatible
-                )
-                .is_err()
+                    PeerRecordReceiverMode::DurableCompatible,
+                ),
+                "receiver state schema, identity, scope, or mode mismatch",
             );
         }
     }
