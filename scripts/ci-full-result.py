@@ -265,6 +265,9 @@ def _resolve_oasis7_ci_bin() -> Path:
 
 
 def _gate_policy_json() -> str:
+    sibling = Path(__file__).resolve().with_name("gate_policy.json")
+    if sibling.is_file():
+        return sibling.read_text(encoding="utf-8")
     gate_pol_path = ROOT / "scripts" / "governance" / "ci_gate" / "gate_policy.py"
     spec = importlib.util.spec_from_file_location("_oasis7_gate_policy", gate_pol_path)
     mod = importlib.util.module_from_spec(spec)
