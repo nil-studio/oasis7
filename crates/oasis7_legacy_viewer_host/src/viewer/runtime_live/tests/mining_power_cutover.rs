@@ -147,4 +147,27 @@ fn viewer_exposes_post_first_product_mining_power_actions_and_energy_loop_projec
         rad_candidate["generation_profile"]["gross_output_per_tick"],
         12
     );
+
+    // Recycling the starter Smelter after the durable first-product milestone must keep
+    // progression mining/power build and extraction actions exposed.
+    let mut recycled_state = server.world.state().clone();
+    recycled_state
+        .factories
+        .remove(crate::viewer::FACTORY_SMELTER_MK1);
+    server.world = crate::runtime::World::new_with_state(recycled_state);
+    let recycled_snapshot = server.compat_snapshot(Some("player-a"));
+    let recycled_actions = &recycled_snapshot
+        .player_gameplay
+        .as_ref()
+        .expect("recycled gameplay")
+        .available_actions;
+    assert!(
+        recycled_actions
+            .iter()
+            .any(|a| a.action_id == crate::viewer::ACTION_BUILD_THERMAL_POWER_MK1)
+    );
+    assert!(recycled_actions.iter().any(|a| {
+        a.action_id == crate::viewer::ACTION_SCHEDULE_MINER_EXTRACT_IRON_ORE
+            && a.disabled_reason.is_none()
+    }));
 }

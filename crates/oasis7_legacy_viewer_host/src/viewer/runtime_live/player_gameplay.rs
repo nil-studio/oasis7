@@ -187,6 +187,7 @@ pub(super) fn extend_available_actions(
                 ACTION_BUILD_SMELTER_MK1,
             ),
         });
+        extend_progression_mining_power_actions(state, agent_id, actions);
         return;
     }
 
