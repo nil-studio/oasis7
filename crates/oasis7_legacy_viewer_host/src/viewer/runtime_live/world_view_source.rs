@@ -960,7 +960,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn snapshot_model_rejects_displaced_private_and_divergent_sources() {
+    fn displaced_snapshot_state_is_only_available_for_public_rendering() {
         let mut server = fixture_owned(41, 1, false, true);
         replace_session_view_from_provider_read(&mut server, "newer-owner-revoked");
         let mut embedded = server.world.snapshot();
@@ -979,12 +979,28 @@ pub(super) mod tests {
                 .projection()
                 .state
         ));
+    }
+
+    #[test]
+    fn rejected_snapshot_source_keeps_both_original_mirror_bindings() {
+        let server = fixture();
+        let mut embedded = server.world.snapshot();
         embedded.state.reputation_scores.insert("a".into(), 20);
+        embedded
+            .state
+            .node_identity_bindings
+            .insert("local".into(), "key".into());
+        embedded
+            .state
+            .node_main_token_account_bindings
+            .insert("local".into(), "account".into());
+        let before = embedded.state.clone();
         assert!(
             server
                 .published_snapshot_state(&mut embedded, true)
                 .is_none()
         );
+        assert!(embedded.state == before);
     }
 
     #[test]

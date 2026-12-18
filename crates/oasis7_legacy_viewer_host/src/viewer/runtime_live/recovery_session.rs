@@ -241,16 +241,23 @@ impl ViewerRuntimeLiveServer {
         if state.time != view.logical_tick() || snapshot.state.time != view.logical_tick() {
             return None;
         }
-        snapshot
-            .state
-            .node_identity_bindings
-            .clone_from(&state.node_identity_bindings);
-        snapshot
-            .state
-            .node_main_token_account_bindings
-            .clone_from(&state.node_main_token_account_bindings);
-        // A different mirror cannot be used to supply metadata for this cut.
-        (&snapshot.state == state).then_some(state)
+        // The compatibility fallback must keep a single source even when a
+        // non-spatial field diverges at the same logical tick.
+        let mirror = &mut snapshot.state;
+        let identities = std::mem::replace(
+            &mut mirror.node_identity_bindings,
+            state.node_identity_bindings.clone(),
+        );
+        let accounts = std::mem::replace(
+            &mut mirror.node_main_token_account_bindings,
+            state.node_main_token_account_bindings.clone(),
+        );
+        if mirror != state {
+            mirror.node_identity_bindings = identities;
+            mirror.node_main_token_account_bindings = accounts;
+            return None;
+        }
+        Some(state)
     }
 
     pub(super) fn initial_snapshot_recovery(
