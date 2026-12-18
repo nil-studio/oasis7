@@ -652,194 +652,101 @@ fn try_send_command_reports_queue_disconnect() {
 }
 
 #[test]
-fn filter_request_peers_by_lane_prefers_capable_peer_records() {
+fn filter_request_peers_by_lane_enforces_capability_preference_and_unknown_fallback() {
+    let make_signed = |key: &Keypair,
+                       node_id: &str,
+                       role: PeerNodeRole,
+                       mode: PeerDeploymentMode,
+                       reachability: crate::dht::PeerReachabilityClass,
+                       lanes: Vec<NetworkLane>| {
+        sign_peer_record(
+            &PeerRecord {
+                peer_id: PeerId::from(key.public()).to_string(),
+                node_id: node_id.to_string(),
+                world_id: "world-a".to_string(),
+                network_id: "network-a".to_string(),
+                node_role: role.as_str().to_string(),
+                deployment_mode: mode,
+                reachability_class: reachability,
+                direct_addrs: Vec::new(),
+                hole_punch_addrs: Vec::new(),
+                relay_addrs: Vec::new(),
+                discovery_sources: vec![crate::dht::PeerDiscoverySource::Dht],
+                capability_lanes: lanes,
+                source_operator: None,
+                source_asn: None,
+                published_at_ms: now_ms(),
+                ttl_ms: 60_000,
+            },
+            key,
+        )
+        .expect("sign peer record")
+    };
+
     let blob_peer_key = Keypair::generate_ed25519();
     let sync_only_peer_key = Keypair::generate_ed25519();
-    let blob_peer_id = PeerId::from(blob_peer_key.public());
-    let sync_only_peer_id = PeerId::from(sync_only_peer_key.public());
-    let mut discovered = PeerRecordCache::default();
-    discovered.insert(
-        blob_peer_id,
-        sign_peer_record(
-            &PeerRecord {
-                peer_id: blob_peer_id.to_string(),
-                node_id: "blob-peer".to_string(),
-                world_id: "world-a".to_string(),
-                network_id: "network-a".to_string(),
-                node_role: PeerNodeRole::FullStorage.as_str().to_string(),
-                deployment_mode: PeerDeploymentMode::Hybrid,
-                reachability_class: crate::dht::PeerReachabilityClass::Hybrid,
-                direct_addrs: Vec::new(),
-                hole_punch_addrs: Vec::new(),
-                relay_addrs: Vec::new(),
-                discovery_sources: vec![crate::dht::PeerDiscoverySource::Dht],
-                capability_lanes: vec![NetworkLane::BlobState, NetworkLane::Control],
-                source_operator: None,
-                source_asn: None,
-                published_at_ms: now_ms(),
-                ttl_ms: 60_000,
-            },
-            &blob_peer_key,
-        )
-        .expect("blob peer record"),
-    );
-    discovered.insert(
-        sync_only_peer_id,
-        sign_peer_record(
-            &PeerRecord {
-                peer_id: sync_only_peer_id.to_string(),
-                node_id: "sync-peer".to_string(),
-                world_id: "world-a".to_string(),
-                network_id: "network-a".to_string(),
-                node_role: PeerNodeRole::ValidatorCore.as_str().to_string(),
-                deployment_mode: PeerDeploymentMode::Private,
-                reachability_class: crate::dht::PeerReachabilityClass::Private,
-                direct_addrs: Vec::new(),
-                hole_punch_addrs: Vec::new(),
-                relay_addrs: Vec::new(),
-                discovery_sources: vec![crate::dht::PeerDiscoverySource::Dht],
-                capability_lanes: vec![NetworkLane::Sync, NetworkLane::Control],
-                source_operator: None,
-                source_asn: None,
-                published_at_ms: now_ms(),
-                ttl_ms: 60_000,
-            },
-            &sync_only_peer_key,
-        )
-        .expect("sync peer record"),
-    );
-
-    let filtered = filter_request_peers_by_lane(
-        vec![sync_only_peer_id, blob_peer_id],
-        "/aw/node/replication/fetch-blob/1.0.0",
-        &discovered,
-    );
-
-    assert_eq!(filtered, vec![blob_peer_id]);
-}
-
-#[test]
-fn filter_request_peers_by_lane_excludes_unknown_peers_when_capable_record_exists() {
-    let blob_peer_key = Keypair::generate_ed25519();
     let unknown_peer_key = Keypair::generate_ed25519();
     let blob_peer_id = PeerId::from(blob_peer_key.public());
-    let unknown_peer_id = PeerId::from(unknown_peer_key.public());
-    let mut discovered = PeerRecordCache::default();
-    discovered.insert(
-        blob_peer_id,
-        sign_peer_record(
-            &PeerRecord {
-                peer_id: blob_peer_id.to_string(),
-                node_id: "blob-peer".to_string(),
-                world_id: "world-a".to_string(),
-                network_id: "network-a".to_string(),
-                node_role: PeerNodeRole::FullStorage.as_str().to_string(),
-                deployment_mode: PeerDeploymentMode::Hybrid,
-                reachability_class: crate::dht::PeerReachabilityClass::Hybrid,
-                direct_addrs: Vec::new(),
-                hole_punch_addrs: Vec::new(),
-                relay_addrs: Vec::new(),
-                discovery_sources: vec![crate::dht::PeerDiscoverySource::Dht],
-                capability_lanes: vec![NetworkLane::BlobState, NetworkLane::Control],
-                source_operator: None,
-                source_asn: None,
-                published_at_ms: now_ms(),
-                ttl_ms: 60_000,
-            },
-            &blob_peer_key,
-        )
-        .expect("blob peer record"),
-    );
-
-    let filtered = filter_request_peers_by_lane(
-        vec![unknown_peer_id, blob_peer_id],
-        "/aw/node/replication/fetch-blob/1.0.0",
-        &discovered,
-    );
-
-    assert_eq!(filtered, vec![blob_peer_id]);
-}
-
-#[test]
-fn filter_request_peers_by_lane_falls_back_to_unknown_peers_when_no_records_match() {
-    let sync_only_peer_key = Keypair::generate_ed25519();
-    let unknown_peer_key = Keypair::generate_ed25519();
     let sync_only_peer_id = PeerId::from(sync_only_peer_key.public());
     let unknown_peer_id = PeerId::from(unknown_peer_key.public());
-    let mut discovered = PeerRecordCache::default();
-    discovered.insert(
-        sync_only_peer_id,
-        sign_peer_record(
-            &PeerRecord {
-                peer_id: sync_only_peer_id.to_string(),
-                node_id: "sync-peer".to_string(),
-                world_id: "world-a".to_string(),
-                network_id: "network-a".to_string(),
-                node_role: PeerNodeRole::ValidatorCore.as_str().to_string(),
-                deployment_mode: PeerDeploymentMode::Private,
-                reachability_class: crate::dht::PeerReachabilityClass::Private,
-                direct_addrs: Vec::new(),
-                hole_punch_addrs: Vec::new(),
-                relay_addrs: Vec::new(),
-                discovery_sources: vec![crate::dht::PeerDiscoverySource::Dht],
-                capability_lanes: vec![NetworkLane::Sync, NetworkLane::Control],
-                source_operator: None,
-                source_asn: None,
-                published_at_ms: now_ms(),
-                ttl_ms: 60_000,
-            },
-            &sync_only_peer_key,
+    let blob_record = make_signed(
+        &blob_peer_key,
+        "blob-peer",
+        PeerNodeRole::FullStorage,
+        PeerDeploymentMode::Hybrid,
+        crate::dht::PeerReachabilityClass::Hybrid,
+        vec![NetworkLane::BlobState, NetworkLane::Control],
+    );
+    let sync_record = make_signed(
+        &sync_only_peer_key,
+        "sync-peer",
+        PeerNodeRole::ValidatorCore,
+        PeerDeploymentMode::Private,
+        crate::dht::PeerReachabilityClass::Private,
+        vec![NetworkLane::Sync, NetworkLane::Control],
+    );
+
+    let mut both_cache = PeerRecordCache::default();
+    both_cache.insert(blob_peer_id, blob_record.clone());
+    both_cache.insert(sync_only_peer_id, sync_record.clone());
+    assert_eq!(
+        filter_request_peers_by_lane(
+            vec![sync_only_peer_id, blob_peer_id],
+            "/aw/node/replication/fetch-blob/1.0.0",
+            &both_cache,
+        ),
+        vec![blob_peer_id],
+    );
+
+    let mut blob_only_cache = PeerRecordCache::default();
+    blob_only_cache.insert(blob_peer_id, blob_record);
+    assert_eq!(
+        filter_request_peers_by_lane(
+            vec![unknown_peer_id, blob_peer_id],
+            "/aw/node/replication/fetch-blob/1.0.0",
+            &blob_only_cache,
+        ),
+        vec![blob_peer_id],
+    );
+
+    let mut sync_only_cache = PeerRecordCache::default();
+    sync_only_cache.insert(sync_only_peer_id, sync_record);
+    assert_eq!(
+        filter_request_peers_by_lane(
+            vec![sync_only_peer_id, unknown_peer_id],
+            "/aw/node/replication/fetch-blob/1.0.0",
+            &sync_only_cache,
+        ),
+        vec![unknown_peer_id],
+    );
+    assert!(
+        filter_request_peers_by_lane(
+            vec![sync_only_peer_id],
+            "/aw/node/replication/fetch-blob/1.0.0",
+            &sync_only_cache,
         )
-        .expect("sync peer record"),
+        .is_empty()
     );
-
-    let filtered = filter_request_peers_by_lane(
-        vec![sync_only_peer_id, unknown_peer_id],
-        "/aw/node/replication/fetch-blob/1.0.0",
-        &discovered,
-    );
-
-    assert_eq!(filtered, vec![unknown_peer_id]);
-}
-
-#[test]
-fn filter_request_peers_by_lane_returns_empty_when_all_known_peers_lack_capability() {
-    let sync_only_peer_key = Keypair::generate_ed25519();
-    let sync_only_peer_id = PeerId::from(sync_only_peer_key.public());
-    let mut discovered = PeerRecordCache::default();
-    discovered.insert(
-        sync_only_peer_id,
-        sign_peer_record(
-            &PeerRecord {
-                peer_id: sync_only_peer_id.to_string(),
-                node_id: "sync-peer".to_string(),
-                world_id: "world-a".to_string(),
-                network_id: "network-a".to_string(),
-                node_role: PeerNodeRole::ValidatorCore.as_str().to_string(),
-                deployment_mode: PeerDeploymentMode::Private,
-                reachability_class: crate::dht::PeerReachabilityClass::Private,
-                direct_addrs: Vec::new(),
-                hole_punch_addrs: Vec::new(),
-                relay_addrs: Vec::new(),
-                discovery_sources: vec![crate::dht::PeerDiscoverySource::Dht],
-                capability_lanes: vec![NetworkLane::Sync, NetworkLane::Control],
-                source_operator: None,
-                source_asn: None,
-                published_at_ms: now_ms(),
-                ttl_ms: 60_000,
-            },
-            &sync_only_peer_key,
-        )
-        .expect("sync peer record"),
-    );
-
-    let filtered = filter_request_peers_by_lane(
-        vec![sync_only_peer_id],
-        "/aw/node/replication/fetch-blob/1.0.0",
-        &discovered,
-    );
-
-    assert!(filtered.is_empty());
 }
 
 #[test]

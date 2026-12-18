@@ -86,8 +86,8 @@ fn assert_provider_wait_post_admission_fault_is_compensated(
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
     unsafe {
         oasis7_hosted_access::process_env::set_var(
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
-            "provider_loopback_http",
+            VIEWER_AGENT_DECISION_SOURCE_ENV,
+            "provider_backed",
         );
         oasis7_hosted_access::process_env::set_var(VIEWER_AGENT_PROVIDER_URL_ENV, base_url);
         oasis7_hosted_access::process_env::set_var(
@@ -440,8 +440,8 @@ fn runtime_provider_wait_real_checkpoint_blocker_retries_same_server_then_reload
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
     unsafe {
         oasis7_hosted_access::process_env::set_var(
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
-            "provider_loopback_http",
+            VIEWER_AGENT_DECISION_SOURCE_ENV,
+            "provider_backed",
         );
         oasis7_hosted_access::process_env::set_var(VIEWER_AGENT_PROVIDER_URL_ENV, base_url);
         oasis7_hosted_access::process_env::set_var(
@@ -696,8 +696,8 @@ fn runtime_provider_feedback_delivery_failure_survives_reload_without_readmissio
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
     unsafe {
         oasis7_hosted_access::process_env::set_var(
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
-            "provider_loopback_http",
+            VIEWER_AGENT_DECISION_SOURCE_ENV,
+            "provider_backed",
         );
         oasis7_hosted_access::process_env::set_var(VIEWER_AGENT_PROVIDER_URL_ENV, base_url);
         oasis7_hosted_access::process_env::set_var(
@@ -991,8 +991,8 @@ fn runtime_provider_backed_wake_resumes_with_fresh_request_and_origin_lineage() 
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
     unsafe {
         oasis7_hosted_access::process_env::set_var(
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
-            "provider_loopback_http",
+            VIEWER_AGENT_DECISION_SOURCE_ENV,
+            "provider_backed",
         );
         oasis7_hosted_access::process_env::set_var(VIEWER_AGENT_PROVIDER_URL_ENV, base_url);
         oasis7_hosted_access::process_env::set_var(

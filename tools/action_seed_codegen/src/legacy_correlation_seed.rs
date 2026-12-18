@@ -32,6 +32,10 @@ fn owner_path(path: &str) -> String {
         "oasis7_client_api::world_service_wire::Cognition",
         "crate::world_service_wire::Cognition",
     )
+    .replace(
+        "crate::service_admission::CanonicalIntentResultV1",
+        "crate::world_service_wire::CanonicalIntentResultV1",
+    )
     .replace("crate::service_admission::", "crate::world_service::")
     .replace(
         "oasis7_client_api::safe_alternative::",
@@ -152,6 +156,28 @@ fn specialize_legacy_payload(model: &mut Model) -> Result<(), String> {
     Ok(())
 }
 
+// The concrete audit binds the result request to the same legacy submit root.
+fn specialize_legacy_result(model: &mut Model) -> Result<(), String> {
+    let Some((_, Decl::Struct(result))) = model.types.get_mut("CanonicalIntentResultV1") else {
+        return Err("missing canonical result declaration".into());
+    };
+    if result.generics.to_token_stream().to_string()
+        != "< C = UnsupportedWireVariant , S = TaskSchedulerIntentV1 >"
+        || result.generics.where_clause.is_some()
+    {
+        return Err("canonical result parameters changed".into());
+    }
+    let request = result
+        .fields
+        .iter_mut()
+        .find(|field| field.ident.as_ref().is_some_and(|id| id == "request"))
+        .ok_or("missing canonical result request")?;
+    let operation = bindings::Graph::legacy_scheduler_operation();
+    request.ty = syn::parse_quote!(crate::world_service::SubmitIntentRequest<WorldServicePayloadV1<oasis7_proto::viewer::AgentChatRequest, SchedulerIntentV1<#operation>>>);
+    result.generics = syn::Generics::default();
+    Ok(())
+}
+
 pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
     let mut model = Model::load(root)?;
     // Restrict extra inventory to the exact Viewer declarations consumed by
@@ -233,6 +259,7 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
     model.graph.verify_legacy_signed_leaf_instances()?;
     specialize_scheduler(&mut model)?;
     specialize_legacy_payload(&mut model)?;
+    specialize_legacy_result(&mut model)?;
     let mut closure = model.closure_from(&[
         "SignedReadRequest",
         "SubmitIntentRequest",
@@ -323,10 +350,12 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
     closure.insert("SchedulerOperationV1".into());
     closure.insert("SchedulerIntentV1".into());
     closure.insert("WorldServicePayloadV1".into());
+    closure.insert("CanonicalIntentResultV1".into());
     let mut identities = BTreeSet::new();
     for name in &closure {
         let (file, decl) = &model.types[name];
         let signed_leaf = [
+            "CanonicalIntentResultV1",
             "WorldServicePayloadV1",
             "SchedulerIntentV1",
             "SchedulerOperationV1",
@@ -733,6 +762,8 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         "crate::world_service_wire::SchedulerIntentV1<crate::legacy_world_service::SchedulerOperationV1>",
         "crate::legacy_world_service::SchedulerIntentV1",
     );
+    let source = source.replace("decode_struct!(crate::world_service_wire::CanonicalIntentResultV1,", "decode_struct!(crate::legacy_world_service::CanonicalIntentResultV1,")
+        .replace("crate::world_service_wire::WorldServicePayloadV1<oasis7_proto::viewer::AgentChatRequest, crate::legacy_world_service::SchedulerIntentV1>", "crate::legacy_world_service::WorldServicePayloadV1");
     emitter::save_generated(&root.join(OUTLET), &source, check)
 }
 

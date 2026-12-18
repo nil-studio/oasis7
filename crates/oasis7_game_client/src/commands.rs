@@ -7,6 +7,13 @@ use std::{collections::BTreeMap, path::Path};
 const HELP: &str = "oasis7_game_client --config <device.json> <command> [options]\nCommands:\n  schedule-essential --context <context-id> --factory <factory-id> --recipe <recipe-id> --batches <positive-u32> --obligation <registered-id>\n  world-rule-key --request <stable-id>\n  world-rule --context <context-id> --request <stable-id> --command <typed-json>\n  describe\n  task\n  goal-snapshot\n  capabilities\n  industry\n  wait --ticks <1..16>\n  context --operation <stable-prepare-id> [--expected-goal-revision <u64>]\n  move --context <prepare-id> --to <x,y,z>\n  transfer --context <prepare-id> --from <ledger> --to <ledger> --material <kind> --amount <positive-i64> --distance-km <nonnegative-i64> --priority <standard|urgent> --routes <route-id,...|direct>\n  quote-build --context <prepare-id> --site <site-id> --factory <factory-id> --kind <factory.smelter.mk1|factory.assembler.mk1>\n  build --context <prepare-id> --site <site-id> --factory <factory-id> --kind <factory.smelter.mk1|factory.assembler.mk1>\n  quote-schedule --context <prepare-id> --factory <factory-id> --recipe <canonical-recipe-id> --batches <positive-u32>\n  schedule --context <prepare-id> --factory <factory-id> --recipe <canonical-recipe-id> --batches <positive-u32>\n  outcome --context <prepare-id> --reason <executor_aborted|provider_failed|transport_exhausted|context_expired>\n  recover --context <prepare-id>\n  lookup --context <prepare-id> --kind <prefix|action|outcome>\nConfiguration: endpoint, world_id, genesis_digest, agent_id, service_public_key, signer_file, state_directory.\nThe signer is an operator-owned mode-0600 raw 32-byte file; state_directory is a private encrypted operation cache.\nAuthenticated executor: --executor-config <executor.json> <same-command> [same-options]. Public config contains identity, login_operation, executor_vault_directory, service_public_key, full fence, state_directory and optional authority_mode (native_executor_v1; omitted means legacy provider); private unlock only through trusted local stdin. No owner signing or Runtime launch.\nHTTP loopback requires all local listening processes to be trusted. Use authenticated TLS for untrusted multi-user hosts.";
 
 pub fn run(args: Vec<String>) -> Result<(), String> {
+    #[cfg(any(unix, windows))]
+    if args
+        .first()
+        .is_some_and(|argument| argument == "orthogonal-continue")
+    {
+        return crate::orthogonal_native_cli::run_continue(&args);
+    }
     #[cfg(unix)]
     if args
         .first()
@@ -62,6 +69,8 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
     }
     if args.is_empty() || args == ["--help"] {
         println!("{HELP}");
+        #[cfg(any(unix, windows))]
+        println!("{}", crate::orthogonal_native_cli::CONTINUE_HELP);
         #[cfg(unix)]
         println!("{}", crate::identity_cli::HELP);
         #[cfg(unix)]

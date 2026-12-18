@@ -2,8 +2,6 @@
 //! Resolved descriptor, authority and resource admission are separate checks.
 //! A StructuralPlan is not an executable or authorized plan.
 
-use std::collections::BTreeSet;
-
 use crate::rule_plan::{
     RuleInputRefV1, RulePlanLimitsV1, RulePlanV1, RuleWireBoundsV1, decode_rule_plan_v1,
 };
@@ -120,6 +118,28 @@ pub fn compile_structure(
     compile_decoded(&plan, host)
 }
 
+// Return the declaration where insertion would first fail. Sorting indices
+// by ID alone would lose the declaration order of equal IDs. Report the
+// duplicate during validation so an earlier graph error still wins.
+fn first_duplicate<T>(items: &[T], id: impl Fn(&T) -> &str) -> Result<Option<usize>, GraphError> {
+    if items.windows(2).all(|pair| id(&pair[0]) < id(&pair[1])) {
+        return Ok(None);
+    }
+    // The group index is dropped before any node index is built. Only one
+    // fallibly reserved index per declaration is live, with no ID copies.
+    let mut order = Vec::new();
+    order
+        .try_reserve_exact(items.len())
+        .map_err(|_| GraphError::Limit)?;
+    order.extend(0..items.len());
+    order.sort_unstable_by_key(|&index| (id(&items[index]), index));
+    Ok(order
+        .windows(2)
+        .filter(|pair| id(&items[pair[0]]) == id(&items[pair[1]]))
+        .map(|pair| pair[1])
+        .min())
+}
+
 pub(crate) fn compile_decoded(
     plan: &RulePlanV1,
     host: &RulePlanLimitsV1,
@@ -129,28 +149,33 @@ pub(crate) fn compile_decoded(
     if plan.groups.len() as u64 > limits.groups {
         return Err(GraphError::Limit);
     }
+    // Each temporary index is gone before its corresponding result vector
+    // is reserved. Even during validation their requested payloads fit the
+    // final graph payload budget. Keep both orderings and size bounds together.
+    const { assert!(size_of::<usize>() <= size_of::<StructuralGroup>()) };
+    const { assert!(size_of::<usize>() <= size_of::<StructuralNode>()) };
+    let duplicate_group = first_duplicate(&plan.groups, |group| &group.group_id)?;
     let mut groups = Vec::new();
     groups
         .try_reserve_exact(plan.groups.len())
         .map_err(|_| GraphError::Limit)?;
-    let mut group_ids = BTreeSet::new();
     let mut total_nodes = 0;
     let mut total_edges = 0;
     let mut total_rows = 0;
-    for group in &plan.groups {
-        if !group_ids.insert(group.group_id.as_str()) {
+    for (group_index, group) in plan.groups.iter().enumerate() {
+        if duplicate_group == Some(group_index) {
             return Err(GraphError::DuplicateId);
         }
         bounded_add(&mut total_nodes, group.nodes.len() as u64, limits.nodes)?;
         bounded_add(&mut total_rows, group.max_rows, limits.rows)?;
         let edge_start = total_edges;
-        let mut node_ids = BTreeSet::new();
+        let duplicate_node = first_duplicate(&group.nodes, |node| &node.node_id)?;
         let mut nodes = Vec::new();
         nodes
             .try_reserve_exact(group.nodes.len())
             .map_err(|_| GraphError::Limit)?;
         for (index, node) in group.nodes.iter().enumerate() {
-            if !node_ids.insert(node.node_id.as_str()) {
+            if duplicate_node == Some(index) {
                 return Err(GraphError::DuplicateId);
             }
             let parent_depth =
@@ -164,11 +189,6 @@ pub(crate) fn compile_decoded(
                 consumers: 0,
             });
         }
-        let mut reachable = Vec::new();
-        reachable
-            .try_reserve_exact(nodes.len())
-            .map_err(|_| GraphError::Limit)?;
-        reachable.resize(nodes.len(), false);
         for sink in &group.sinks {
             register_edges(
                 &sink.inputs,
@@ -177,24 +197,10 @@ pub(crate) fn compile_decoded(
                 &mut total_edges,
                 limits,
             )?;
-            for input in &sink.inputs {
-                if let Some(index) = earlier(input, nodes.len())? {
-                    reachable[index] = true;
-                }
-            }
         }
-        // All references point backwards, so a single reverse pass propagates
-        // reachability through every terminal dependency, including fan-in.
-        for index in (0..nodes.len()).rev() {
-            if reachable[index] {
-                for input in &group.nodes[index].inputs {
-                    if let Some(parent) = earlier(input, index)? {
-                        reachable[parent] = true;
-                    }
-                }
-            }
-        }
-        if reachable.contains(&false) {
+        // Each consumer is a later node or a sink. In this finite DAG,
+        // following consumers must end at a sink unless a node has none.
+        if nodes.iter().any(|node| node.consumers == 0) {
             return Err(GraphError::UnreachableNode);
         }
         groups.push(StructuralGroup {
@@ -300,6 +306,92 @@ mod tests {
         };
         let wire = encode_rule_plan_v1(plan, bounds).unwrap();
         compile_structure(&wire, bounds, &limits())
+    }
+
+    #[test]
+    fn duplicate_index_matches_first_failed_insertion() {
+        use std::collections::BTreeSet;
+        for len in 0..=7 {
+            for mut code in 0..3_usize.pow(len) {
+                let ids: Vec<_> = (0..len)
+                    .map(|_| {
+                        let key = ["b", "a", "aa"][code % 3];
+                        code /= 3;
+                        key
+                    })
+                    .collect();
+                let mut seen = BTreeSet::new();
+                let expected = ids.iter().position(|id| !seen.insert(*id));
+                assert_eq!(first_duplicate(&ids, |id| id), Ok(expected));
+            }
+        }
+    }
+
+    #[test]
+    fn graph_errors_precede_only_later_duplicates() {
+        let mut plan = fixture();
+        plan.groups[0].nodes[2].node_id = "a".into();
+        plan.groups[0].nodes[1].inputs = vec![ref_node(2)];
+        assert_eq!(compile(&plan), Err(GraphError::MissingOrForwardReference));
+        plan.groups[0].nodes[1].node_id = "a".into();
+        assert_eq!(compile(&plan), Err(GraphError::DuplicateId));
+
+        let mut plan = fixture();
+        plan.groups.push(plan.groups[0].clone());
+        plan.groups[0].sinks.clear();
+        assert_eq!(
+            compile_decoded(&plan, &limits()),
+            Err(GraphError::UnreachableNode)
+        );
+        plan.groups[0] = plan.groups[1].clone();
+        plan.groups[1].nodes[0].inputs = vec![ref_node(1)];
+        assert_eq!(
+            compile_decoded(&plan, &limits()),
+            Err(GraphError::DuplicateId)
+        );
+    }
+
+    #[test]
+    fn consumer_check_matches_terminal_walk_for_all_four_node_dags() {
+        // Six possible backwards edges and four terminal positions.
+        for mask in 0..1024_u16 {
+            let mut plan = fixture();
+            let group = &mut plan.groups[0];
+            let mut reachable = [false; 4];
+            let mut bit = 1;
+            for (index, node) in group.nodes.iter_mut().enumerate() {
+                node.inputs.clear();
+                for parent in 0..index {
+                    if mask & bit != 0 {
+                        node.inputs.push(ref_node(parent as u64));
+                    }
+                    bit <<= 1;
+                }
+            }
+            group.sinks[0].inputs.clear();
+            for (index, used) in reachable.iter_mut().enumerate() {
+                if mask & bit != 0 {
+                    group.sinks[0].inputs.push(ref_node(index as u64));
+                    *used = true;
+                }
+                bit <<= 1;
+            }
+            for index in (0..4).rev() {
+                if reachable[index] {
+                    for input in &group.nodes[index].inputs {
+                        if let RuleInputRefV1::EarlierNode { node, .. } = input {
+                            reachable[*node as usize] = true;
+                        }
+                    }
+                }
+            }
+            let result = compile_decoded(&plan, &limits());
+            if reachable.contains(&false) {
+                assert_eq!(result, Err(GraphError::UnreachableNode), "mask {mask}");
+            } else {
+                assert!(result.is_ok(), "mask {mask}");
+            }
+        }
     }
 
     #[test]

@@ -4,11 +4,14 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use oasis7_client_api::{MainTokenTransfer, sign_main_token_transfer};
+use oasis7_client_api::{
+    ChainTransferSubmitRequest, ChainTransferSubmitResponse, MainTokenTransfer,
+    sign_main_token_transfer,
+};
 #[cfg(test)]
 use oasis7_runtime::Action;
 use reqwest::blocking::Client;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 fn main() -> ExitCode {
     match run(std::env::args().skip(1)) {
@@ -150,47 +153,6 @@ struct TestPersona {
     account_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct ChainTransferSubmitRequest {
-    from_account_id: String,
-    to_account_id: String,
-    amount: u64,
-    nonce: u64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    asset_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    memo: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    chain_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    network_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    tx_version: Option<u8>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    tx_type: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    valid_until_unix_ms: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    client_request_id: Option<String>,
-    public_key: String,
-    signature: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct ChainTransferSubmitResponse {
-    ok: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    action_id: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    submitted_at_unix_ms: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    lifecycle_status: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error_code: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error: Option<String>,
-}
-
 fn usage() -> String {
     "Usage: oasis7_chain_transfer_submit_client <sign|submit> --keys-file <path> --persona <slug> --to-account-id <account> --amount <n> --nonce <n> [--memo <text>] [--chain-base-url <url>] [--timeout-ms <n>]\n\n\
 Reads the persona private key from a local secret file, signs a TransferMainToken request with the canonical octransferauth proof, and either prints the submit JSON or posts it to /v1/chain/transfer/submit.\n"
@@ -226,26 +188,22 @@ fn build_signed_transfer_request(config: &CliConfig) -> Result<ChainTransferSubm
         persona.private_key_hex.as_str(),
     )
     .map_err(|err| format!("sign transfer request failed: {err}"))?;
-    Ok(ChainTransferSubmitRequest {
-        from_account_id: persona.account_id,
-        to_account_id: config.to_account_id.clone(),
-        amount: config.amount,
-        nonce: config.nonce,
-        asset_id: None,
-        memo: config.memo.clone(),
-        chain_id: None,
-        network_id: None,
-        tx_version,
-        tx_type,
-        valid_until_unix_ms: None,
-        client_request_id: None,
-        public_key: proof
+    let mut request = ChainTransferSubmitRequest::new_signed(
+        persona.account_id,
+        config.to_account_id.clone(),
+        config.amount,
+        config.nonce,
+        proof
             .public_key
             .ok_or_else(|| "signed transfer proof missing public_key".to_string())?,
-        signature: proof
+        proof
             .signature
             .ok_or_else(|| "signed transfer proof missing signature".to_string())?,
-    })
+    );
+    request.memo = config.memo.clone();
+    request.tx_version = tx_version;
+    request.tx_type = tx_type;
+    Ok(request)
 }
 
 fn load_persona(path: &Path, slug: &str) -> Result<TestPersona, String> {
@@ -454,9 +412,9 @@ mod tests {
             tx_version: request.tx_version,
             tx_type: request.tx_type.clone(),
             valid_until_unix_ms: request.valid_until_unix_ms,
-            max_fee: None,
-            fee_asset_id: None,
-            application_payload_hash: None,
+            max_fee: request.max_fee,
+            fee_asset_id: request.fee_asset_id.clone(),
+            application_payload_hash: request.application_payload_hash.clone(),
             client_request_id: request.client_request_id.clone(),
         };
         let proof = MainTokenActionAuthProof {
@@ -499,9 +457,9 @@ mod tests {
             tx_version: memo_request.tx_version,
             tx_type: memo_request.tx_type.clone(),
             valid_until_unix_ms: memo_request.valid_until_unix_ms,
-            max_fee: None,
-            fee_asset_id: None,
-            application_payload_hash: None,
+            max_fee: memo_request.max_fee,
+            fee_asset_id: memo_request.fee_asset_id.clone(),
+            application_payload_hash: memo_request.application_payload_hash.clone(),
             client_request_id: memo_request.client_request_id.clone(),
         };
         let memo_proof = MainTokenActionAuthProof {

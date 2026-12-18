@@ -3,12 +3,21 @@ use super::*;
 
 #[test]
 fn recovery_resources_readmission_bridges_to_ordinary_delta_tick_and_cold_requalifies() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
-    for &compression in compressions {
+    recovery_resources_readmission_bridges_to_ordinary_delta_tick_and_cold_requalifies_case(
+        PageCompression::Raw,
+    );
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn recovery_resources_readmission_bridges_to_ordinary_delta_tick_and_cold_requalifies_zstd() {
+    recovery_resources_readmission_bridges_to_ordinary_delta_tick_and_cold_requalifies_case(
+        PageCompression::Zstd,
+    );
+}
+fn recovery_resources_readmission_bridges_to_ordinary_delta_tick_and_cold_requalifies_case(
+    compression: PageCompression,
+) {
+    {
         let (manifest, initial_delta, builtins) = transition_sources();
         let builtin_source = BuiltinSource(&builtins);
         let source = RuntimeArtifactResourcesRefV1 {

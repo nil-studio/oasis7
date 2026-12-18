@@ -6,12 +6,13 @@
 use super::{World, effect_event_stage::StageError, governance::FinalityAdmission};
 use crate::{GovernanceEvent, GovernanceFinalityCertificate, ProposalStatus};
 use oasis7_wasm_abi::{
-    ModuleArtifactIdentity, ModuleRegistry, encode_canonical_cbor,
+    ModuleArtifactIdentity,
     rule_plan::{
-        RuleHashV1, RulePlanV1, RuleWireBoundsV1, decode_rule_plan_v1, encode_rule_plan_v1,
-        rule_plan_hash_v1,
+        RuleHashV1, RulePlanV1, RuleWireBoundsV1, rule_plan_encoding_matches_v1, rule_plan_hash_v1,
     },
 };
+#[cfg(test)]
+use oasis7_wasm_abi::{ModuleRegistry, encode_canonical_cbor, rule_plan::encode_rule_plan_v1};
 use oasis7_world_state::{
     control_page_cbor::ControlPageContext,
     util::{JsonHashWorkErrorV1, hash_json_with_work_v1},
@@ -27,6 +28,8 @@ use self::core::{Core, Hash32, Reference, Scope, domain_hash, id};
 mod governance;
 #[path = "activation_material.rs"]
 mod material;
+#[path = "activation_plan_decode.rs"]
+mod plan_decode;
 #[cfg(test)]
 #[path = "activation_evidence_tests.rs"]
 mod tests;
@@ -44,14 +47,60 @@ pub(super) struct Limits {
     pub plan: RuleWireBoundsV1,
 }
 
-/// A *candidate* extraction by the execution version's manifest reader.
-/// No current generic Manifest has an implicit mapping to this form.
-#[derive(Clone, Copy)]
-pub(super) struct PlanBody<'a> {
-    pub execution_version: &'a str,
-    pub manifest_hash: RuleHashV1,
-    pub commitment: Reference,
-    pub bytes: &'a [u8],
+// The execution version defines one exact location independently of the
+// candidate bytes. Only the test fixture has a mapping today. No implicit
+// field name or fallback exists for generic or historical Manifests.
+pub(super) struct PlanReader {
+    execution_version: &'static str,
+    field: &'static str,
+}
+
+impl PlanReader {
+    // Both manifests have already passed metered hashing. Inspect a single
+    // top-level entry without cloning, serializing or walking nested values.
+    fn reference<C: FnMut() -> bool>(
+        &self,
+        manifest: &crate::Manifest,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Reference> {
+        let object = manifest
+            .content
+            .as_object()
+            .ok_or(Invalid("missing plan reference"))?;
+        let mut found = None;
+        for (name, value) in object {
+            ctx.charge_work(1, self.field.len() as u64)?;
+            if name == self.field {
+                found = Some(value);
+                break;
+            }
+        }
+        // The typed JSON object has unique keys. A reference contains only
+        // the commitment, never a locator, alternate body or activation ID.
+        ctx.charge_work(16, 512)?;
+        let entry = found
+            .ok_or(Invalid("missing plan reference"))?
+            .as_object()
+            .filter(|v| v.len() == 2)
+            .ok_or(Invalid("plan reference shape"))?;
+        let digest = entry
+            .get("digest")
+            .and_then(|v| v.as_str())
+            .ok_or(Invalid("plan reference digest"))?;
+        // The signed JSON commitment uses a decimal U64 string. Bound the
+        // scan before parsing and exclude signs, zero and leading zeroes.
+        // The CBOR reference in the activation core remains an integer.
+        let byte_length = entry
+            .get("byte_length")
+            .and_then(|v| v.as_str())
+            .filter(|s| s.len() <= 20 && matches!(s.as_bytes(), [b'1'..=b'9', ..]))
+            .and_then(|s| s.parse::<u64>().ok())
+            .ok_or(Invalid("plan reference length"))?;
+        Ok(Reference {
+            digest: Hash32::hex(digest)?,
+            byte_length,
+        })
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -62,10 +111,9 @@ pub(super) struct Evidence<'a> {
     /// World immediately before application, after proposal approval.
     pub before: &'a World,
     pub governance_receipt: &'a [u8],
-    pub applied: &'a GovernanceEvent,
-    /// World at the same application's publication boundary.
+    /// Immediate post-application World retaining both publication events.
     pub after: &'a World,
-    pub plan: Option<PlanBody<'a>>,
+    pub plan: Option<&'a [u8]>,
 }
 
 /// A partial result for subsequent historical comparison. The host must
@@ -73,14 +121,15 @@ pub(super) struct Evidence<'a> {
 /// authorized artifact set, publication and finality at the same cut.
 #[derive(Debug)]
 pub(super) struct Candidate {
-    pub core: Core,
+    pub core: oasis7_proto::memory_budget::ReservedValue<Core>,
     pub activation_id: RuleHashV1,
     pub approved_hash: RuleHashV1,
-    pub plan: RulePlanV1,
+    pub plan: oasis7_proto::memory_budget::ReservedValue<RulePlanV1>,
     pub plan_hash: RuleHashV1,
 }
 
 pub(super) fn inspect<C: FnMut() -> bool>(
+    reader: &'static PlanReader,
     input: Evidence<'_>,
     mut limits: Limits,
     ctx: &mut ControlPageContext<'_, C>,
@@ -93,7 +142,15 @@ pub(super) fn inspect<C: FnMut() -> bool>(
         {
             return Err(Invalid("activation scope or digest mismatch"));
         }
-        let approved_hash = governance::check(&core, &input, &mut limits, ctx)?;
+        if !id(reader.field)
+            || reader.field == "module_changes"
+            || reader.execution_version != core.to_execution_version
+        {
+            return Err(Invalid("unsupported plan reader"));
+        }
+        let (approved_hash, commitment) =
+            governance::check(&core, &input, reader, &mut limits, ctx)?;
+        commitment.check(body, limits.plan.max_bytes, ctx)?;
         let (plan, plan_hash) = material::check(&core, &input, body, &mut limits, ctx)?;
         Ok(Candidate {
             core,
@@ -112,6 +169,9 @@ fn manifest_hash<T: Serialize, C: FnMut() -> bool>(
     remaining: &mut u64,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<RuleHashV1> {
+    // The streaming hasher returns a 64-byte hex String. Hold its charge
+    // through conversion to the fixed-width digest, including error exits.
+    let _digest_fee = ctx.memory_budget().reserve_ordinary(64)?;
     let digest = hash_json_with_work_v1(manifest, &mut |visits, bytes| {
         ctx.charge_work(visits, bytes)?;
         *remaining = remaining

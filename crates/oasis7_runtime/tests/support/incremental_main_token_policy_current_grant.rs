@@ -7,11 +7,16 @@ use oasis7_runtime::incremental_field_overlay::{
 
 #[test]
 fn current_grant_reads_all_original_fields_and_rejects_stale_guard() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
+    exercise_current_grant_reads_all_original_fields(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn current_grant_reads_all_original_fields_and_rejects_stale_guard_zstd() {
+    exercise_current_grant_reads_all_original_fields(&[PageCompression::Zstd]);
+}
+
+fn exercise_current_grant_reads_all_original_fields(compressions: &[PageCompression]) {
     for &compression in compressions {
         let directory = Directory::new();
         let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();

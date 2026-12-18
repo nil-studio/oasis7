@@ -149,43 +149,27 @@ fn runtime_perf_snapshot_from_execution_bridge_timing_accepts_one_isolated_stead
 }
 
 #[test]
-fn runtime_perf_snapshot_from_execution_bridge_timing_accepts_bounded_low_resource_validator_window()
+fn runtime_perf_snapshot_from_execution_bridge_timing_accepts_bounded_low_resource_validator_windows()
  {
-    let runtime_perf = runtime_perf_for_steady_window(
-        RuntimePerfGateTier::LowResourceValidatorV1,
-        4,
-        1_380,
-        1_452,
-        1_452,
-    );
-
-    assert_eq!(runtime_perf.health, RuntimePerfHealth::Healthy);
-    assert_eq!(runtime_perf.bottleneck, RuntimePerfBottleneck::None);
-    assert_eq!(runtime_perf.action_execution.samples_window, 128);
-    assert_eq!(runtime_perf.action_execution.p95_ms, 1_380.0);
-    assert_eq!(runtime_perf.action_execution.over_budget_total, 4);
-    assert_eq!(runtime_perf.action_execution.last_ms, 1_452.0);
-    assert_eq!(runtime_perf.action_execution.max_ms, 1_452.0);
-}
-
-#[test]
-fn runtime_perf_snapshot_from_execution_bridge_timing_accepts_low_resource_validator_window_at_60_over_budget_samples_and_2999_ms_max()
- {
-    let runtime_perf = runtime_perf_for_steady_window(
-        RuntimePerfGateTier::LowResourceValidatorV1,
-        60,
-        1_258,
-        1_499,
-        2_999,
-    );
-
-    assert_eq!(runtime_perf.health, RuntimePerfHealth::Healthy);
-    assert_eq!(runtime_perf.bottleneck, RuntimePerfBottleneck::None);
-    assert_eq!(runtime_perf.action_execution.samples_window, 128);
-    assert_eq!(runtime_perf.action_execution.p95_ms, 1_258.0);
-    assert_eq!(runtime_perf.action_execution.over_budget_total, 60);
-    assert_eq!(runtime_perf.action_execution.last_ms, 1_499.0);
-    assert_eq!(runtime_perf.action_execution.max_ms, 2_999.0);
+    for (over_budget, p95_ms, last_ms, max_ms) in [
+        (4_u64, 1_380_u64, 1_452_u64, 1_452_u64),
+        (60, 1_258, 1_499, 2_999),
+    ] {
+        let runtime_perf = runtime_perf_for_steady_window(
+            RuntimePerfGateTier::LowResourceValidatorV1,
+            over_budget,
+            p95_ms,
+            last_ms,
+            max_ms,
+        );
+        assert_eq!(runtime_perf.health, RuntimePerfHealth::Healthy);
+        assert_eq!(runtime_perf.bottleneck, RuntimePerfBottleneck::None);
+        assert_eq!(runtime_perf.action_execution.samples_window, 128);
+        assert_eq!(runtime_perf.action_execution.p95_ms, p95_ms as f64);
+        assert_eq!(runtime_perf.action_execution.over_budget_total, over_budget);
+        assert_eq!(runtime_perf.action_execution.last_ms, last_ms as f64);
+        assert_eq!(runtime_perf.action_execution.max_ms, max_ms as f64);
+    }
 }
 
 #[test]

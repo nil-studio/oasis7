@@ -8,7 +8,6 @@ use oasis7_runtime::{
     World, incremental_field_member::*, incremental_field_read::WorldFieldReadContextV1,
     incremental_runtime_controls::*,
 };
-#[allow(dead_code)]
 #[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
 use fixture::{Directory, logical, physical};
@@ -48,7 +47,20 @@ impl<A: ValueNodeWriter, B: ValueNodeWriter> ValueNodeWriter for Dual<'_, A, B> 
 }
 #[test]
 fn actual_world_controls_finish_raw_zstd_mirrors_and_reopen_with_recovery_only_allowance() {
-    for source_compression in [PageCompression::Raw, PageCompression::Zstd] {
+    actual_world_controls_finish_raw_zstd_mirrors_and_reopen_with_recovery_only_allowance_case(
+        PageCompression::Raw,
+    );
+}
+#[test]
+fn actual_world_controls_finish_raw_zstd_mirrors_and_reopen_with_recovery_only_allowance_zstd() {
+    actual_world_controls_finish_raw_zstd_mirrors_and_reopen_with_recovery_only_allowance_case(
+        PageCompression::Zstd,
+    );
+}
+fn actual_world_controls_finish_raw_zstd_mirrors_and_reopen_with_recovery_only_allowance_case(
+    source_compression: PageCompression,
+) {
+    {
         let directory = Directory::new();
         let paths = [
             directory.0.join("source"),

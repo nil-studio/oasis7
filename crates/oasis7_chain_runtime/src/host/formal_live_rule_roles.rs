@@ -5,7 +5,6 @@ use super::*;
 use oasis7_distfs::controlled_authority::replicated_protocol::ArtifactObject;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
-use std::io::{self, Write};
 
 fn object<'a>(material: &'a ClosedRecord, digest: &str) -> Read<&'a ArtifactObject> {
     // Every caller has already run the formal closure verifier, including
@@ -36,31 +35,37 @@ fn role<'a>(
     Ok(object)
 }
 
-// Compare while serializing to avoid retaining two extra complete registries
-// or accepting another CBOR representation of the same typed values.
-struct Compare<'a, 'b> {
-    rest: &'a [u8],
-    budget: &'a Budget<'b>,
-    failed: Option<FormalReadError>,
-}
-
-impl Write for Compare<'_, '_> {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        for chunk in bytes.chunks(8192) {
-            if let Err(e) = self.budget.check() {
-                self.failed = Some(e);
-                return Err(io::Error::other("rule projection interrupted"));
-            }
-            self.rest = self
-                .rest
-                .strip_prefix(chunk)
-                .ok_or_else(|| io::Error::other("role bytes differ"))?;
+/// Input and ExecutionManifest are unchanged from Frozen to publication.
+/// Object references are stored outside the BLAKE3 preimage of the bytes.
+pub(super) fn original<'a>(
+    candidate: &'a FormalCandidateMaterialV1,
+    budget: &mut Budget<'_>,
+) -> Read<(
+    &'a ArtifactObject,
+    &'a ArtifactObject,
+    Option<&'a ArtifactObject>,
+)> {
+    let frozen = candidate
+        .frozen_material
+        .as_ref()
+        .ok_or_else(|| unavailable("missing Frozen"))?;
+    let mut pair = |key| {
+        let first = role(frozen, key, budget)?;
+        let last = role(&candidate.material, key, budget)?;
+        if first.content_hash != last.content_hash || first.references != last.references {
+            return Err(invalid("published original role differs from Frozen"));
         }
-        Ok(bytes.len())
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
+        Ok(first)
+    };
+    Ok((
+        pair(ArtifactRole::ExecutionManifest)?,
+        pair(ArtifactRole::Input)?,
+        frozen
+            .roots
+            .contains_key(&ArtifactRole::NativeExecutionEnvironment)
+            .then(|| pair(ArtifactRole::NativeExecutionEnvironment))
+            .transpose()?,
+    ))
 }
 
 fn matches_role<T: serde::Serialize>(
@@ -69,19 +74,12 @@ fn matches_role<T: serde::Serialize>(
     description: &'static str,
     budget: &Budget<'_>,
 ) -> Read<()> {
-    let mut compare = Compare {
-        rest: &role.bytes,
-        budget,
-        failed: None,
-    };
-    let encoded = serde_cbor::to_writer(&mut compare, &value);
-    if let Some(error) = compare.failed {
-        return Err(error);
-    }
-    if encoded.is_err() || !compare.rest.is_empty() {
-        return Err(invalid(description));
-    }
-    Ok(())
+    original_input::projection::exact(
+        &value,
+        &role.bytes,
+        || budget.check(),
+        || invalid(description),
+    )
 }
 
 fn check_artifacts<'a>(

@@ -1,7 +1,7 @@
 //! Isolate capture and evidence checks from unrelated libtest activity.
 use super::super::super::{formal_initial::InitialWorldClosure, formal_native_environment};
 use super::*;
-use native_worker_handoff::{NativeInput, prepare};
+use native_worker_handoff::with_native_input;
 use oasis7_formal_protocol::{
     incremental_value::ValueIoBudget, native_environment::NativeExecutionEnvironmentV1,
 };
@@ -15,12 +15,20 @@ use std::{
     process::{Command, Stdio},
 };
 
+#[cfg(feature = "wasmtime")]
+#[path = "formal_native_worker_invocation_tests.rs"]
+mod invocation;
+
 const MODE: &str = "OASIS7_SIGNED_NATIVE_HANDOFF_TEST";
 const TEST: &str = concat!(module_path!(), "::native_worker_handoff_from_signed_frozen");
 
 fn subprocess(path: &std::path::Path, mode: &str, input: &[u8]) {
+    subprocess_for(TEST, path, mode, input);
+}
+
+fn subprocess_for(test: &str, path: &std::path::Path, mode: &str, input: &[u8]) -> String {
     let mut child = Command::new(path)
-        .args(["--exact", TEST.split_once("::").unwrap().1, "--nocapture"])
+        .args(["--exact", test.split_once("::").unwrap().1, "--nocapture"])
         .env(MODE, mode)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -33,6 +41,7 @@ fn subprocess(path: &std::path::Path, mode: &str, input: &[u8]) {
         output.status.success() && stdout.contains(&format!("finished-{mode}")),
         "{stdout}"
     );
+    stdout
 }
 
 #[test]
@@ -163,7 +172,7 @@ fn check(
     anchor: &VerifiedFormalReadAnchorV1,
     limits: Limits,
     stop: impl FnMut() -> bool,
-    inspect: impl FnOnce(&NativeInput<'_>),
+    inspect: impl FnOnce(WorkerExecutableV1<'_>),
 ) -> Result<(), ControlPageError> {
     let memory = MemoryBudget::new(limits.memory, 0).unwrap();
     let mut values = ValueIoBudget {
@@ -185,18 +194,19 @@ fn check(
         stop,
     )
     .unwrap();
-    let result = prepare(
+    let result = with_native_input(
         source,
         frozen,
         anchor.authority(),
         anchor.head(),
         limits.image,
         &mut ctx,
-    )
-    .map(|lease| {
-        assert!(memory.used() >= limits.image as usize);
-        inspect(&lease);
-    });
+        |executable, ctx| {
+            assert!(ctx.memory_budget().used() >= limits.image as usize);
+            inspect(executable);
+            Ok::<_, ControlPageError>(())
+        },
+    );
     assert_eq!(ctx.is_poisoned(), result.is_err());
     drop(ctx);
     assert_eq!(memory.used(), 0);
@@ -214,7 +224,7 @@ fn signed_handoff() {
         memory: image as usize + (256 << 20),
         bytes: 32 << 30,
     };
-    let reject = |_: &NativeInput<'_>| panic!("unexpected native input");
+    let reject = |_: WorkerExecutableV1<'_>| panic!("unexpected native input");
     let never = || false;
     let (old_world, old_anchor) = wasm_fixture::world_and_anchor();
     let old = freeze(&old_world, &old_anchor, None);
@@ -270,7 +280,8 @@ fn signed_handoff() {
         ),
         Err(ControlPageError::Invalid("native capture mismatch"))
     ));
-    let mut polls = 0usize;
+    let polls = std::cell::Cell::new(0usize);
+    let mut before_consumer = 0;
     let count = || std::fs::read_dir("/proc/self/fd").unwrap().count();
     let start = count();
     check(
@@ -279,12 +290,12 @@ fn signed_handoff() {
         &anchor,
         limits,
         || {
-            polls += 1;
+            polls.set(polls.get() + 1);
             false
         },
-        |lease| {
-            let WorkerExecutableV1::NativeBoundSealedFd { file, descriptor } = lease.executable()
-            else {
+        |executable| {
+            before_consumer = polls.get();
+            let WorkerExecutableV1::NativeBoundSealedFd { file, descriptor } = executable else {
                 panic!("unexpected worker material")
             };
             let material = frozen.material();
@@ -306,7 +317,8 @@ fn signed_handoff() {
     )
     .unwrap();
     assert_eq!(count(), start);
-    let mut left = polls;
+    assert!(polls.get() > before_consumer);
+    let mut left = before_consumer;
     assert!(
         check(
             &token,

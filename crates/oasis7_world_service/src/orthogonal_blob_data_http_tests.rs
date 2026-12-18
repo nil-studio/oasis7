@@ -358,10 +358,19 @@ fn data_http_pending_and_active_uploads_share_get_slots_and_abort_workspaces() {
             }));
             peers.push(peer);
             let deadline = std::time::Instant::now() + Duration::from_secs(6);
-            while f.budget.used() != baseline + (n + 1) * 512 * 1024 {
+            // The handler charges the workspace before opening the writer
+            // and releasing its header slot. Wait for both milestones so the
+            // eight header slots do not mask the 16-transfer limit.
+            let target = baseline + (n + 1) * 512 * 1024;
+            loop {
+                let used = f.budget.used();
+                let headers = http.active_headers();
+                if used == target && headers == 0 {
+                    break;
+                }
                 assert!(
                     std::time::Instant::now() < deadline,
-                    "real upload workspace not acquired at phase {n}"
+                    "upload phase {n} not ready: used={used}, target={target}, active_headers={headers}"
                 );
                 std::thread::sleep(Duration::from_millis(1));
             }

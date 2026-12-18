@@ -308,14 +308,33 @@ fn response_rejects_wrong_operation_request_or_trusted_service() {
 }
 
 #[test]
-fn confidential_decoder_rejects_duplicate_keys_and_ignored_envelope_fields() {
-    for body in [
-        br#"{"request_digest":"a","request_digest":"b","payload":{},"service_public_key":"key","signature_hex":"sig"}"#.to_vec(),
-        br#"{"request_digest":"a","payload":{},"service_public_key":"key","signature_hex":"sig","unsupported":"field"}"#.to_vec(),
+fn confidential_decoder_distinguishes_malformed_and_unknown_fields() {
+    let malformed = "invalid private response";
+    let unknown = "unsupported private response field";
+    for (body, expected) in [
+        (
+            r#"{"request_digest":"a","request_digest":"b","payload":{"world_id":"w","genesis_digest":"g"},"signature_hex":"sig"}"#,
+            malformed,
+        ),
+        (
+            r#"{"request_digest":"a","payload":{"world_id":"w","genesis_digest":"g"},"signature_hex":"sig","unsupported":true}"#,
+            unknown,
+        ),
+        (
+            r#"{"request_digest":"a","payload":{"world_id":"w","genesis_digest":"g","extra":true},"signature_hex":"sig"}"#,
+            unknown,
+        ),
+        (
+            r#"{"request_digest":"a","payload":{"world_id":false,"genesis_digest":"g"},"signature_hex":"sig"}"#,
+            malformed,
+        ),
     ] {
-        let (endpoint, task) = raw_response("200 OK", "", body);
+        let (endpoint, task) = raw_response("200 OK", "", body.as_bytes().to_vec());
         let client = WorldServiceTransport::new(config(endpoint)).unwrap();
-        assert!(matches!(client.private_signed_response::<_, Value>(VIEW_PATH, &(), 65536), Err(WorldServiceClientError::Assurance(_))));
+        assert!(matches!(
+            client.private_signed_response::<_, WorldIdentity>(VIEW_PATH, &(), 65536),
+            Err(WorldServiceClientError::Assurance(message)) if message == expected
+        ));
         task.join().unwrap();
     }
 }

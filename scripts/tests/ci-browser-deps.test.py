@@ -279,8 +279,8 @@ class BrowserDependencies(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=Path(tempfile.gettempdir()).resolve()) as temporary:
             tools = Path(temporary)
             modules = tools / 'node_modules'
-            for name, version in (('agent-browser', '0.43.0'), ('playwright', '1.62.1'),
-                                  ('playwright-core', '1.62.1')):
+            for name, version in (('agent-browser', browser.AGENT_VERSION), ('playwright', browser.PLAYWRIGHT_VERSION),
+                                  ('playwright-core', browser.PLAYWRIGHT_VERSION)):
                 manifest = modules / name / 'package.json'
                 manifest.parent.mkdir(parents=True)
                 manifest.write_text(json.dumps({'version': version}))
@@ -293,11 +293,11 @@ class BrowserDependencies(unittest.TestCase):
                 with self.assertRaisesRegex(browser.BrowserError, 'missing or linked'):
                     browser.check_tools('agent')
                 binary.write_text('fixture')
-                manifest.write_text(json.dumps({'name': package.name, 'version': '0.43.0'}))
+                manifest.write_text(json.dumps({'name': package.name, 'version': browser.AGENT_VERSION}))
                 with self.assertRaisesRegex(browser.BrowserError, 'identity mismatch'):
                     browser.check_tools('agent')
                 manifest.write_text(json.dumps({'name': '@agent-browser/cli-linux-x64-gnu',
-                                                'version': '0.43.0'}))
+                                                'version': browser.AGENT_VERSION}))
                 self.assertEqual(browser.check_tools('agent'), binary)
                 binary.rename(tools / 'ambient-agent')
                 binary.symlink_to(tools / 'ambient-agent')
@@ -309,8 +309,8 @@ class BrowserDependencies(unittest.TestCase):
 
     def test_agent_version_or_launch_failure_cannot_export_runtime_environment(self):
         for outputs in (['agent-browser wrong'],
-                        ['agent-browser 0.43.0', 'Google Chrome for Testing wrong'],
-                        ['agent-browser 0.43.0', 'Google Chrome for Testing 158.0.8127.36', '<body>wrong</body>']):
+                        [f'agent-browser {browser.AGENT_VERSION}', 'Google Chrome for Testing wrong'],
+                        [f'agent-browser {browser.AGENT_VERSION}', f'Google Chrome for Testing {browser.CHROME_VERSION}', '<body>wrong</body>']):
             with self.subTest(outputs=outputs), tempfile.TemporaryDirectory() as temporary:
                 work = Path(temporary)
                 agent = work / 'agent'
@@ -357,7 +357,7 @@ class BrowserDependencies(unittest.TestCase):
             self.assertNotIn('--with-deps', install.args[0])
             self.assertEqual(install.args[-1], probe.args[-1])
             self.assertEqual(values['PLAYWRIGHT_BROWSERS_PATH'], str(work / 'playwright-browsers'))
-            self.assertEqual(probe.args[0][-1], '151.0.7922.34')
+            self.assertEqual(probe.args[0][-1], browser.SHELL_VERSION)
 
     def test_chrome_launch_probe_drains_short_lived_async_children_without_leak_false_positive(self):
         with tempfile.TemporaryDirectory() as temporary:

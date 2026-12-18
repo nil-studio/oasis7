@@ -140,8 +140,13 @@ fn blocked_stderr_cannot_prevent_cleanup_exit() {
 
 #[test]
 fn completed_cleanup_cancels_and_joins_its_watchdog() {
+    let started = std::time::Instant::now();
     let deadline = CleanupDeadline::with_budget("completed_probe", Duration::from_millis(100));
     deadline.complete();
     // A forgotten cancellation would terminate this process after its deadline.
     thread::sleep(Duration::from_millis(180));
+    assert!(
+        started.elapsed() >= Duration::from_millis(150),
+        "process must remain alive past the cancelled 100ms cleanup budget"
+    );
 }

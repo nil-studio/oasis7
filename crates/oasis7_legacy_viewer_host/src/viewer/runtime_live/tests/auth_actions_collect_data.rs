@@ -1,5 +1,23 @@
 use super::*;
 
+fn new_minimal_server_with_agent(
+    mode: ViewerLiveDecisionMode,
+) -> (ViewerRuntimeLiveServer, String) {
+    let server = ViewerRuntimeLiveServer::new(
+        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal).with_decision_mode(mode),
+    )
+    .expect("runtime server");
+    let agent_id = server
+        .world
+        .state()
+        .agents
+        .keys()
+        .next()
+        .cloned()
+        .expect("seed agent");
+    (server, agent_id)
+}
+
 fn signed_collect_data_command(
     mode: crate::viewer::CollectDataCommand,
     nonce: u64,
@@ -141,19 +159,7 @@ fn signed_market_quote_decision_request(
 #[test]
 fn runtime_market_quote_decision_preflight_is_signed_read_only_and_player_readable() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
-    let agent_id = server
-        .world
-        .state()
-        .agents
-        .keys()
-        .next()
-        .cloned()
-        .expect("seed agent");
+    let (mut server, agent_id) = new_minimal_server_with_agent(ViewerLiveDecisionMode::Llm);
     let (public_key, private_key) = test_signer(251);
     register_runtime_session(
         &mut server,
@@ -176,6 +182,40 @@ fn runtime_market_quote_decision_preflight_is_signed_read_only_and_player_readab
         .set_material_balance("iron_ingot", 2)
         .expect("seed world inventory");
     let state_before = server.world.state().clone();
+
+    let unsigned = crate::viewer::MarketQuoteDecisionRequest {
+        consume: vec![crate::viewer::MarketQuoteMaterialRequest {
+            material: "iron_ingot".to_string(),
+            amount: 1,
+        }],
+        player_id: "player-market-quote".to_string(),
+        public_key: None,
+        auth: None,
+    };
+    assert_eq!(
+        server
+            .handle_market_quote_decision(unsigned)
+            .expect_err("unsigned market preview must fail")
+            .code,
+        "auth_proof_required"
+    );
+    let mut tampered = signed_market_quote_decision_request(
+        "iron_ingot",
+        1,
+        "player-market-quote",
+        261,
+        public_key.as_str(),
+        private_key.as_str(),
+    );
+    tampered.auth.as_mut().expect("signature").signature = "00".repeat(64);
+    assert_eq!(
+        server
+            .handle_market_quote_decision(tampered)
+            .expect_err("tampered market preview must fail")
+            .code,
+        "auth_signature_invalid"
+    );
+    assert_eq!(server.world.state(), &state_before);
 
     let quote = server
         .handle_market_quote_decision(signed_market_quote_decision_request(
@@ -209,65 +249,9 @@ fn runtime_market_quote_decision_preflight_is_signed_read_only_and_player_readab
 }
 
 #[test]
-fn runtime_market_quote_decision_requires_valid_auth() {
-    let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
-    let unsigned = crate::viewer::MarketQuoteDecisionRequest {
-        consume: vec![crate::viewer::MarketQuoteMaterialRequest {
-            material: "iron_ingot".to_string(),
-            amount: 1,
-        }],
-        player_id: "player-market-quote".to_string(),
-        public_key: None,
-        auth: None,
-    };
-    assert_eq!(
-        server
-            .handle_market_quote_decision(unsigned)
-            .expect_err("unsigned market preview must fail")
-            .code,
-        "auth_proof_required"
-    );
-
-    let (public_key, private_key) = test_signer(253);
-    let mut tampered = signed_market_quote_decision_request(
-        "iron_ingot",
-        1,
-        "player-market-quote",
-        264,
-        public_key.as_str(),
-        private_key.as_str(),
-    );
-    tampered.auth.as_mut().expect("signature").signature = "00".repeat(64);
-    assert_eq!(
-        server
-            .handle_market_quote_decision(tampered)
-            .expect_err("tampered market preview must fail")
-            .code,
-        "auth_signature_invalid"
-    );
-}
-
-#[test]
 fn runtime_product_validation_quote_is_signed_read_only_and_advisory_before_submission() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
-    let agent_id = server
-        .world
-        .state()
-        .agents
-        .keys()
-        .next()
-        .cloned()
-        .expect("seed agent");
+    let (mut server, agent_id) = new_minimal_server_with_agent(ViewerLiveDecisionMode::Llm);
     let (public_key, private_key) = test_signer(251);
     register_runtime_session(
         &mut server,
@@ -278,6 +262,41 @@ fn runtime_product_validation_quote_is_signed_read_only_and_advisory_before_subm
         private_key.as_str(),
     );
     let state_before = server.world.state().clone();
+
+    let unsigned_err = server
+        .handle_product_validation_quote(crate::viewer::ProductValidationQuoteRequest {
+            product_id: "logistics_drone".to_string(),
+            amount: 1,
+            player_id: "player-product-quote".to_string(),
+            public_key: None,
+            auth: None,
+        })
+        .expect_err("unsigned product validation quote must fail");
+    assert_eq!(unsigned_err.code, "auth_proof_required");
+    assert_eq!(
+        unsigned_err.action_id.as_deref(),
+        Some("quote_validate_product")
+    );
+
+    let mut tampered = signed_product_validation_quote_request(
+        "logistics_drone",
+        1,
+        "player-product-quote",
+        254,
+        public_key.as_str(),
+        private_key.as_str(),
+    );
+    tampered.auth.as_mut().expect("signed auth").signature = "00".repeat(64);
+    let tampered_err = server
+        .handle_product_validation_quote(tampered)
+        .expect_err("tampered product validation quote auth must fail");
+    assert_eq!(tampered_err.code, "auth_signature_invalid");
+    assert_eq!(
+        tampered_err.action_id.as_deref(),
+        Some("quote_validate_product")
+    );
+    assert_eq!(server.world.state(), &state_before);
+
     let quote = server
         .handle_product_validation_quote(signed_product_validation_quote_request(
             "logistics_drone",
@@ -304,55 +323,6 @@ fn runtime_product_validation_quote_is_signed_read_only_and_advisory_before_subm
         "complete_reachable_industry_progress"
     );
     assert_eq!(server.world.state(), &state_before);
-}
-
-#[test]
-fn runtime_product_validation_quote_requires_auth_proof() {
-    let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
-    let err = server
-        .handle_product_validation_quote(crate::viewer::ProductValidationQuoteRequest {
-            product_id: "logistics_drone".to_string(),
-            amount: 1,
-            player_id: "player-product-quote".to_string(),
-            public_key: None,
-            auth: None,
-        })
-        .expect_err("unsigned product validation quote must fail");
-
-    assert_eq!(err.code, "auth_proof_required");
-    assert_eq!(err.action_id.as_deref(), Some("quote_validate_product"));
-}
-
-#[test]
-fn runtime_product_validation_quote_rejects_tampered_auth_proof() {
-    let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
-    let (public_key, private_key) = test_signer(253);
-    let mut request = signed_product_validation_quote_request(
-        "logistics_drone",
-        1,
-        "player-product-quote",
-        254,
-        public_key.as_str(),
-        private_key.as_str(),
-    );
-    request.auth.as_mut().expect("signed auth").signature = "00".repeat(64);
-
-    let err = server
-        .handle_product_validation_quote(request)
-        .expect_err("tampered product validation quote auth must fail");
-
-    assert_eq!(err.code, "auth_signature_invalid");
-    assert_eq!(err.action_id.as_deref(), Some("quote_validate_product"));
 }
 
 #[test]
@@ -492,21 +462,12 @@ fn runtime_refine_quote_is_signed_deterministic_and_non_mutating() {
 }
 
 #[test]
-fn runtime_power_survival_quote_is_signed_deterministic_non_mutating_and_binds_buy_parameters() {
+fn runtime_power_survival_quote_covers_buy_legacy_harvest_and_location_redaction() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
-    let agent_id = server
-        .world
-        .state()
-        .agents
-        .keys()
-        .next()
-        .cloned()
-        .expect("seed agent");
+    let (mut server, agent_id) = new_minimal_server_with_agent(ViewerLiveDecisionMode::Llm);
+    let location_id = server.compat_snapshot(None).model.agents[&agent_id]
+        .location_id
+        .clone();
     let (public_key, private_key) = test_signer(27);
     register_runtime_session(
         &mut server,
@@ -525,6 +486,8 @@ fn runtime_power_survival_quote_is_signed_deterministic_non_mutating_and_binds_b
         )
         .expect("seed critical electricity");
     let state_before = server.world.state().clone();
+
+    // 1. Signed buy_power preflight, determinism, invalid amount, and price tamper rejection.
     let request = signed_power_survival_quote_request(
         agent_id.as_str(),
         1,
@@ -534,7 +497,6 @@ fn runtime_power_survival_quote_is_signed_deterministic_non_mutating_and_binds_b
         public_key.as_str(),
         private_key.as_str(),
     );
-
     let quote = server
         .handle_power_survival_quote(request.clone())
         .expect("signed buy power survival quote");
@@ -579,225 +541,139 @@ fn runtime_power_survival_quote_is_signed_deterministic_non_mutating_and_binds_b
         private_key.as_str(),
     );
     tampered.requested_price_per_pu = 2;
-    let tampered_error = server
-        .handle_power_survival_quote(tampered)
-        .expect_err("signed buy parameters must reject tampering");
-    assert_eq!(tampered_error.code, "auth_signature_invalid");
-}
-
-#[test]
-fn runtime_power_survival_quote_accepts_legacy_signed_buy_power_request_without_recovery_action() {
-    let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
-    let agent_id = server
-        .world
-        .state()
-        .agents
-        .keys()
-        .next()
-        .cloned()
-        .expect("seed agent");
-    let (public_key, private_key) = test_signer(208);
-    register_runtime_session(
-        &mut server,
-        "player-legacy-power-survival-quote",
-        Some(agent_id.as_str()),
-        208,
-        public_key.as_str(),
-        private_key.as_str(),
+    assert_eq!(
+        server
+            .handle_power_survival_quote(tampered)
+            .expect_err("signed buy parameters must reject tampering")
+            .code,
+        "auth_signature_invalid"
     );
-    server
-        .world
-        .set_agent_resource_balance(
-            agent_id.as_str(),
-            oasis7_agent_api::world_action::ResourceKind::Electricity,
-            5,
-        )
-        .expect("seed critical electricity");
-    let mut request: crate::viewer::PowerSurvivalQuoteRequest =
+
+    // 2. Legacy signed buy_power payload omitting recovery_action.
+    let mut legacy_request: crate::viewer::PowerSurvivalQuoteRequest =
         serde_json::from_value(serde_json::json!({
             "seller_agent_id": agent_id,
             "amount": 1,
             "requested_price_per_pu": 1,
-            "player_id": "player-legacy-power-survival-quote",
+            "player_id": "player-power-survival-quote",
             "public_key": public_key,
         }))
         .expect("legacy request omits recovery_action");
     assert_eq!(
-        request.recovery_action,
+        legacy_request.recovery_action,
         crate::viewer::PowerSurvivalRecoveryAction::BuyPower
     );
     let legacy_payload = crate::viewer::GameplayActionRequest {
         action_id: "quote_power_survival".to_string(),
         target_agent_id: format!(
             "seller_agent_id:{}|amount:{}|requested_price_per_pu:{}",
-            request.seller_agent_id, request.amount, request.requested_price_per_pu
+            legacy_request.seller_agent_id,
+            legacy_request.amount,
+            legacy_request.requested_price_per_pu
         ),
         actor_agent_id: None,
-        player_id: request.player_id.clone(),
-        public_key: request.public_key.clone(),
+        player_id: legacy_request.player_id.clone(),
+        public_key: legacy_request.public_key.clone(),
         auth: None,
     };
-    request.auth = Some(
+    legacy_request.auth = Some(
         crate::viewer::sign_gameplay_action_auth_proof(
             &legacy_payload,
-            279,
+            275,
             public_key.as_str(),
             private_key.as_str(),
         )
         .expect("sign legacy buy power quote payload"),
     );
-    let quote = server
-        .handle_power_survival_quote(request)
-        .expect("legacy signed buy power quote remains valid");
-    assert_eq!(quote.recovery_action, "buy_power");
-}
-
-#[test]
-fn runtime_power_survival_quote_supports_signed_non_mutating_harvest_radiation_recovery() {
-    let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
-    let agent_id = server
-        .world
-        .state()
-        .agents
-        .keys()
-        .next()
-        .cloned()
-        .expect("seed agent");
-    let (public_key, private_key) = test_signer(205);
-    register_runtime_session(
-        &mut server,
-        "player-harvest-survival-quote",
-        Some(agent_id.as_str()),
-        205,
-        public_key.as_str(),
-        private_key.as_str(),
+    assert_eq!(
+        server
+            .handle_power_survival_quote(legacy_request)
+            .expect("legacy signed buy power quote remains valid")
+            .recovery_action,
+        "buy_power"
     );
-    server
-        .world
-        .set_agent_resource_balance(
-            agent_id.as_str(),
-            oasis7_agent_api::world_action::ResourceKind::Electricity,
-            5,
-        )
-        .expect("seed critical electricity");
-    let state_before = server.world.state().clone();
 
-    // RED API contract: harvest is a recovery action in the same signed preflight family, not a
-    // fake BuyPower request with a synthetic seller or price.
-    let mut request = crate::viewer::PowerSurvivalQuoteRequest {
+    // 3. Signed harvest_radiation preflight and recovery_action binding.
+    let mut harvest_request = crate::viewer::PowerSurvivalQuoteRequest {
         seller_agent_id: String::new(),
         amount: 20,
         requested_price_per_pu: 0,
         recovery_action: crate::viewer::PowerSurvivalRecoveryAction::HarvestRadiation,
-        player_id: "player-harvest-survival-quote".to_string(),
+        player_id: "player-power-survival-quote".to_string(),
         public_key: Some(public_key.clone()),
         auth: None,
     };
-    request.auth = Some(
+    harvest_request.auth = Some(
         crate::viewer::sign_power_survival_quote_auth_proof(
-            &request,
+            &harvest_request,
             276,
             public_key.as_str(),
             private_key.as_str(),
         )
         .expect("sign harvest survival quote auth"),
     );
-
-    let quote = server
-        .handle_power_survival_quote(request.clone())
+    let harvest_quote = server
+        .handle_power_survival_quote(harvest_request.clone())
         .expect("signed harvest radiation survival quote");
-    assert_eq!(quote.buyer_agent_id, agent_id);
-    assert_eq!(quote.recovery_action, "harvest_radiation");
-    assert_eq!(quote.recovery_amount, 20);
-    assert!(quote.power_gain_estimate > 0);
-    assert_eq!(quote.price_or_time_cost, 0);
+    assert_eq!(harvest_quote.buyer_agent_id, agent_id);
+    assert_eq!(harvest_quote.recovery_action, "harvest_radiation");
+    assert_eq!(harvest_quote.recovery_amount, 20);
+    assert!(harvest_quote.power_gain_estimate > 0);
+    assert_eq!(harvest_quote.price_or_time_cost, 0);
     assert_eq!(
         server
-            .handle_power_survival_quote(request)
+            .handle_power_survival_quote(harvest_request)
             .expect("repeat harvest quote"),
-        quote
+        harvest_quote
     );
     assert_eq!(server.world.state(), &state_before);
 
-    let mut tampered = signed_power_survival_quote_request(
+    let mut tampered_recovery = signed_power_survival_quote_request(
         agent_id.as_str(),
         1,
         1,
-        "player-harvest-survival-quote",
+        "player-power-survival-quote",
         277,
         public_key.as_str(),
         private_key.as_str(),
     );
-    tampered.recovery_action = crate::viewer::PowerSurvivalRecoveryAction::HarvestRadiation;
-    let tampered_error = server
-        .handle_power_survival_quote(tampered)
-        .expect_err("recovery action must be bound by the signed quote payload");
-    assert_eq!(tampered_error.code, "auth_signature_invalid");
-}
-
-#[test]
-fn runtime_harvest_survival_quote_rejection_redacts_location_id() {
-    let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
-    let agent_id = server
-        .world
-        .state()
-        .agents
-        .keys()
-        .next()
-        .cloned()
-        .expect("seed agent");
-    let location_id = server.compat_snapshot(None).model.agents[&agent_id]
-        .location_id
-        .clone();
-    let (public_key, private_key) = test_signer(207);
-    register_runtime_session(
-        &mut server,
-        "player-harvest-redaction",
-        Some(agent_id.as_str()),
-        207,
-        public_key.as_str(),
-        private_key.as_str(),
+    tampered_recovery.recovery_action =
+        crate::viewer::PowerSurvivalRecoveryAction::HarvestRadiation;
+    assert_eq!(
+        server
+            .handle_power_survival_quote(tampered_recovery)
+            .expect_err("recovery action must be bound by the signed quote payload")
+            .code,
+        "auth_signature_invalid"
     );
+
+    // 4. Zero-radiation harvest rejection redacts internal location_id.
     server.snapshot_config.physics.radiation_floor = 0;
     server.snapshot_config.physics.radiation_floor_cap_per_tick = 0;
-    let mut request = crate::viewer::PowerSurvivalQuoteRequest {
+    let mut zero_radiation = crate::viewer::PowerSurvivalQuoteRequest {
         seller_agent_id: String::new(),
         amount: 1,
         requested_price_per_pu: 0,
         recovery_action: crate::viewer::PowerSurvivalRecoveryAction::HarvestRadiation,
-        player_id: "player-harvest-redaction".to_string(),
+        player_id: "player-power-survival-quote".to_string(),
         public_key: Some(public_key.clone()),
         auth: None,
     };
-    request.auth = Some(
+    zero_radiation.auth = Some(
         crate::viewer::sign_power_survival_quote_auth_proof(
-            &request,
+            &zero_radiation,
             278,
             public_key.as_str(),
             private_key.as_str(),
         )
         .expect("sign harvest quote auth"),
     );
-    let error = server
-        .handle_power_survival_quote(request)
+    let redacted_err = server
+        .handle_power_survival_quote(zero_radiation)
         .expect_err("no-radiation harvest quote rejected");
-    assert_eq!(error.code, "power_survival_quote_rejected");
-    assert!(!error.message.contains(location_id.as_str()));
+    assert_eq!(redacted_err.code, "power_survival_quote_rejected");
+    assert!(!redacted_err.message.contains(location_id.as_str()));
+    assert_eq!(server.world.state(), &state_before);
 }
 
 #[test]
@@ -957,7 +833,7 @@ fn runtime_collect_data_quotes_and_submits_the_exact_authenticated_request() {
 mod service;
 
 #[test]
-fn runtime_refine_quote_chain_mode_rejects_local_economy_fallback_after_authentication() {
+fn runtime_refine_quote_service_mode_rejects_local_economy_fallback_after_authentication() {
     let _guard = lock_test_llm_env();
     let mut server = ViewerRuntimeLiveServer::new(
         ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
@@ -968,7 +844,7 @@ fn runtime_refine_quote_chain_mode_rejects_local_economy_fallback_after_authenti
     let (public, private) = test_signer(208);
     register_runtime_session(
         &mut server,
-        "refine-chain",
+        "refine-service",
         Some(&agent),
         208,
         &public,
@@ -982,11 +858,14 @@ fn runtime_refine_quote_chain_mode_rejects_local_economy_fallback_after_authenti
             2_500,
         )
         .unwrap();
-    server.config.chain_status_bind = Some("127.0.0.1:9".into());
+    server.config.world_service = Some(super::mock_http::test_world_service_config(
+        "http://127.0.0.1:9",
+        &server.config.world_id,
+    ));
     let before = server.world.state().clone();
     let nonce_before = server.llm_sidecar.player_auth_last_nonce.clone();
     let bindings_before = server.llm_sidecar.player_agent_bindings.clone();
-    let request = signed_refine_quote_request(2_500, "refine-chain", 209, &public, &private);
+    let request = signed_refine_quote_request(2_500, "refine-service", 209, &public, &private);
     let error = server
         .handle_refine_quote(request.clone())
         .expect_err("local simulator economics cannot quote the canonical world");
@@ -1002,29 +881,6 @@ fn runtime_refine_quote_chain_mode_rejects_local_economy_fallback_after_authenti
             .code,
         "refine_quote_unavailable"
     );
-    server.config.chain_status_bind = None;
-    server.config.world_service = Some(crate::world_service::client::WorldServiceClientConfig {
-        endpoint: "http://127.0.0.1:9".into(),
-        trusted_service_public_key: test_signer(240).0,
-        expected_world: oasis7_client_api::world_service::WorldIdentity {
-            world_id: "refine-world".into(),
-            genesis_digest: "fixture".into(),
-        },
-        scope_id: "public".into(),
-        read_private_key_hex: test_signer(241).1,
-        timeout: Duration::from_millis(50),
-        formal_read_trust: None,
-        max_response_bytes: 4096,
-    });
-    assert_eq!(
-        server
-            .handle_refine_quote(request.clone())
-            .unwrap_err()
-            .code,
-        "refine_quote_unavailable"
-    );
-    assert_eq!(server.llm_sidecar.player_auth_last_nonce, nonce_before);
-    assert_eq!(server.world.state(), &before);
     let mut tampered = request;
     tampered.compound_mass_g += 1;
     assert_eq!(

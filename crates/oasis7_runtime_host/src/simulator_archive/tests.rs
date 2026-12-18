@@ -166,6 +166,10 @@ fn native_replay_keeps_original_host_event_bytes_on_archive_rewrite() {
         json
     );
     assert_eq!(
+        serde_cbor::to_vec(&restored.journal().archive()).unwrap(),
+        cbor
+    );
+    assert_eq!(
         serde_cbor::to_vec(&restored.journal_snapshot()).unwrap(),
         cbor
     );

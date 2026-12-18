@@ -134,10 +134,79 @@ struct VerificationWork<'a> {
     memory: &'a MemoryBudget,
     callbacks: RefCell<&'a mut CanonicalCborWorkV1>,
     codec: RefCell<CanonicalCborWorkV1>,
+    cancelled: RefCell<&'a mut dyn FnMut() -> bool>,
+}
+
+impl<'a> VerificationWork<'a> {
+    fn new(
+        memory: &'a MemoryBudget,
+        work: &'a mut CanonicalCborWorkV1,
+        cancelled: &'a mut dyn FnMut() -> bool,
+    ) -> Self {
+        // The encoder holds its loan while the signing writer charges callbacks.
+        // Partition this fixture's remaining allowance so neither can overspend it.
+        let codec = CanonicalCborWorkV1 {
+            visits_remaining: work.visits_remaining / 2,
+            // Encoded bytes are also charged to callbacks, which additionally
+            // prepay sorting and hashing. Leave most byte work for those passes.
+            bytes_remaining: work.bytes_remaining / 8,
+            ..*work
+        };
+        work.visits_remaining -= codec.visits_remaining;
+        work.bytes_remaining -= codec.bytes_remaining;
+        Self {
+            cancelled: RefCell::new(cancelled),
+            memory,
+            callbacks: RefCell::new(work),
+            codec: RefCell::new(codec),
+        }
+    }
+}
+
+impl Drop for VerificationWork<'_> {
+    fn drop(&mut self) {
+        // Include error and cancellation exits. Consumed work is never refunded.
+        let codec = self.codec.get_mut();
+        let callbacks = self.callbacks.get_mut();
+        callbacks.bytes_remaining += codec.bytes_remaining;
+        callbacks.visits_remaining += codec.visits_remaining;
+    }
+}
+
+// Qualify complete records before returning any part of the batch to Host.
+// This checks identity and receipt association, without granting admission.
+pub(super) fn validate_paid_results(
+    results: &[oasis7_client_api::legacy_world_service::CanonicalIntentResultV1],
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+) -> Result<(), &'static str> {
+    use oasis7_client_api::{
+        legacy_world_service::validate_canonical_result_fields_with_work_v1,
+        world_service::request_digest_with_work_v1,
+    };
+    let source = VerificationWork::new(memory, work, cancelled);
+    for result in results {
+        source
+            .charge_work(0, 0)
+            .map_err(|_| "terminal result key")?;
+        let key =
+            request_digest_with_work_v1("request-key", &result.request.correlation.key, &source)
+                .map_err(|_| "terminal result key")?;
+        validate_canonical_result_fields_with_work_v1(key.as_str(), result, &source)
+            .map_err(|_| "terminal result validation")?;
+    }
+    Ok(())
 }
 
 impl CanonicalCborAllocator for VerificationWork<'_> {
     type Charge = MemoryReservation;
+
+    // Borrow fixed field names across signing and correlation. Dynamic maps
+    // still pay the general comparator cost under the same batch allowance.
+    fn use_static_struct_keys(&self) -> bool {
+        true
+    }
 
     fn reserve(&self, bytes: usize) -> Result<Self::Charge, WorkError> {
         self.memory
@@ -146,6 +215,9 @@ impl CanonicalCborAllocator for VerificationWork<'_> {
     }
 
     fn charge_work(&self, visits: u64, bytes: u64) -> Result<(), WorkError> {
+        if (self.cancelled.borrow_mut())() {
+            return Err(WorkError::Cancelled);
+        }
         let mut work = self.callbacks.borrow_mut();
         let remaining = work
             .visits_remaining
@@ -176,33 +248,73 @@ impl CapabilityCanonicalWorkV1 for VerificationWork<'_> {
 }
 
 pub(super) fn verify_scheduler(
-    payload: &oasis7_client_api::legacy_world_service::WorldServicePayloadV1,
+    request: &oasis7_client_api::world_service::SubmitIntentRequest<
+        oasis7_client_api::legacy_world_service::WorldServicePayloadV1,
+    >,
+    record: &serde_json::Value,
     memory: &MemoryBudget,
     work: &mut CanonicalCborWorkV1,
     maximum: usize,
 ) {
-    use oasis7_client_api::legacy_world_service::WorldServicePayloadV1;
-    use oasis7_client_api::world_service::{
-        ServiceAuthorityWorkErrorV1, verify_read_request_with_work_v1,
+    use oasis7_client_api::legacy_world_service::{
+        CanonicalIntentResultV1, WorldServicePayloadV1, derive_correlation_with_work_v1,
+        validate_canonical_result_fields_with_work_v1,
     };
-    let WorldServicePayloadV1::Scheduler(signed) = payload else {
+    use oasis7_client_api::world_service::{
+        ServiceAuthorityWorkErrorV1, request_digest_with_work_v1, verify_read_request_with_work_v1,
+    };
+    use oasis7_world_service::consensus_action_payload::{
+        decode_paid_canonical_result_v1, encode_paid_canonical_result_v1,
+    };
+
+    // Only the frozen JSON oracle is constructed outside the batch allowance.
+    let expected_key = record["key"].as_str().unwrap();
+    let oracle: CanonicalIntentResultV1 =
+        serde_json::from_str(record["result"].as_str().unwrap()).unwrap();
+    let initial = memory.used();
+    let before_encode = work.bytes_remaining;
+    let bytes =
+        encode_paid_canonical_result_v1(&oracle, memory, work, &mut || false, maximum).unwrap();
+    assert!(work.bytes_remaining < before_encode);
+    assert!(bytes.uses_budget(memory));
+    assert_eq!(memory.used(), initial + bytes.reserved_bytes());
+    let before_decode = work.bytes_remaining;
+    let result =
+        decode_paid_canonical_result_v1(&bytes, memory, work, &mut || false, maximum).unwrap();
+    assert!(work.bytes_remaining < before_decode);
+    assert!(result.uses_budget(memory));
+    assert_eq!(
+        memory.used(),
+        initial + bytes.reserved_bytes() + result.reserved_bytes()
+    );
+    assert_eq!(result.value(), &oracle);
+    let mut invalid = oracle;
+    invalid.committed_height = 0;
+    let live = memory.used();
+    let (before_bytes, before_visits) = (work.bytes_remaining, work.visits_remaining);
+    assert_eq!(
+        validate_paid_results(std::slice::from_ref(&invalid), memory, work, &mut || true),
+        Err("terminal result key")
+    );
+    assert_eq!(work.bytes_remaining, before_bytes);
+    assert_eq!(work.visits_remaining, before_visits);
+    assert_eq!(memory.used(), live);
+    assert_eq!(
+        validate_paid_results(&[invalid], memory, work, &mut || false),
+        Err("terminal result validation")
+    );
+    assert!(work.bytes_remaining < before_bytes);
+    assert!(work.visits_remaining < before_visits);
+    assert_eq!(memory.used(), live);
+    drop(bytes);
+    assert_eq!(memory.used(), initial + result.reserved_bytes());
+    assert_eq!(&result.value().request, request);
+    let WorldServicePayloadV1::Scheduler(signed) = &request.signed_payload else {
         panic!("expected scheduler request")
     };
     let baseline = memory.used();
-    // The encoder holds its loan while the signing writer charges callbacks.
-    // Partition this fixture's remaining allowance so neither can overspend it.
-    let codec = CanonicalCborWorkV1 {
-        visits_remaining: work.visits_remaining / 2,
-        bytes_remaining: work.bytes_remaining / 2,
-        ..*work
-    };
-    work.visits_remaining -= codec.visits_remaining;
-    work.bytes_remaining -= codec.bytes_remaining;
-    let source = VerificationWork {
-        memory,
-        callbacks: RefCell::new(work),
-        codec: RefCell::new(codec),
-    };
+    let mut never = || false;
+    let source = VerificationWork::new(memory, work, &mut never);
     let blocker = memory
         .reserve(maximum - baseline, MemoryClass::Ordinary)
         .unwrap();
@@ -217,12 +329,53 @@ pub(super) fn verify_scheduler(
     let before_codec = source.codec.borrow().bytes_remaining;
     let before_callbacks = source.callbacks.borrow().bytes_remaining;
     verify_read_request_with_work_v1("scheduler", signed, &source).unwrap();
-    let codec = source.codec.into_inner();
-    let callbacks = source.callbacks.into_inner();
-    assert!(codec.bytes_remaining < before_codec);
-    assert!(callbacks.bytes_remaining < before_callbacks);
-    // Return only unused codec work after both the refusal and the retry.
-    callbacks.bytes_remaining += codec.bytes_remaining;
-    callbacks.visits_remaining += codec.visits_remaining;
     assert_eq!(memory.used(), baseline);
+
+    assert!(source.codec.borrow().bytes_remaining < before_codec);
+    assert!(source.callbacks.borrow().bytes_remaining < before_callbacks);
+
+    // Supply the frozen fixture world independently of the received key.
+    // Derive the complete identity from the retained payload under the
+    // allowance left by verification, including the failed first attempt.
+    let world = oasis7_client_api::world_service::WorldIdentity {
+        world_id: "world".into(),
+        genesis_digest: "genesis".into(),
+    };
+    let remaining = source.callbacks.borrow().bytes_remaining;
+    let derived = derive_correlation_with_work_v1(world, &request.signed_payload, &source).unwrap();
+    assert!(source.callbacks.borrow().bytes_remaining < remaining);
+    assert!(memory.used() > baseline);
+    assert_eq!(derived.correlation(), &request.correlation);
+    // The lookup key must retain its own fee after its source is released.
+    let correlation_fee = memory.used() - baseline;
+    let key =
+        request_digest_with_work_v1("request-key", &derived.correlation().key, &source).unwrap();
+    let key_fee = memory.used() - baseline - correlation_fee;
+    assert_eq!(key_fee, std::mem::size_of_val(&key) + expected_key.len());
+    drop(derived);
+    assert_eq!(memory.used(), baseline + key_fee);
+    assert_eq!(key.as_str(), expected_key);
+    // Keep both the paid request and its lookup key live across refusal and retry.
+    let live = memory.used();
+    let blocker = memory
+        .reserve(maximum - live, MemoryClass::Ordinary)
+        .unwrap();
+    assert!(matches!(
+        validate_canonical_result_fields_with_work_v1(key.as_str(), result.value(), &source),
+        Err(ServiceAuthorityWorkErrorV1::Work(
+            WorkError::ResourceLimited("Host verification memory")
+        ))
+    ));
+    drop(blocker);
+    assert_eq!(memory.used(), live);
+    let before_result = source.callbacks.borrow().bytes_remaining;
+    validate_canonical_result_fields_with_work_v1(key.as_str(), result.value(), &source).unwrap();
+    assert!(source.callbacks.borrow().bytes_remaining < before_result);
+    assert_eq!(memory.used(), live);
+    drop(key);
+    assert_eq!(memory.used(), baseline);
+    drop(source);
+    assert_eq!(memory.used(), baseline);
+    drop(result);
+    assert_eq!(memory.used(), initial);
 }

@@ -12,7 +12,6 @@ use oasis7_runtime::{
     WorldState, incremental_authenticated_nonces::*, incremental_field_member::*,
     incremental_field_read::*,
 };
-#[allow(dead_code)]
 #[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
 use fixture::{Directory, logical, physical};
@@ -42,8 +41,17 @@ impl<W: oasis7_formal_protocol::incremental_value::ValueNodeWriter>
 }
 #[test]
 fn player_and_key_nonce_identity_and_presence_survive_cold_roots() {
+    player_and_key_nonce_identity_and_presence_survive_cold_roots_case(PageCompression::Raw);
+}
+#[test]
+fn player_and_key_nonce_identity_and_presence_survive_cold_roots_zstd() {
+    player_and_key_nonce_identity_and_presence_survive_cold_roots_case(PageCompression::Zstd);
+}
+fn player_and_key_nonce_identity_and_presence_survive_cold_roots_case(
+    compression: PageCompression,
+) {
     use AuthenticatedNonceV1 as Nonce;
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    {
         let dir = Directory::new();
         let path = dir.0.join("pages");
         let producer = MemoryBudget::new(32 << 20, 1 << 20).unwrap();

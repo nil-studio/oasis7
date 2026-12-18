@@ -1,6 +1,5 @@
 use super::*;
 
-#[allow(dead_code)] // Awaiting the independent producer-to-reader Cutover.
 fn exact_original_owner(instance: &FormalRuntimeInstanceV1) -> super::super::super::formal_live_original_pending_producer::OriginalPendingOwnerV1 {
     super::super::super::formal_live_original_pending_producer::OriginalPendingOwnerV1 {
         authority_id: instance.authority_id.clone(),
@@ -51,7 +50,6 @@ pub(in super::super) fn paths(
     ))
 }
 
-#[allow(dead_code)] // Awaiting the independent producer-to-reader Cutover.
 pub(crate) fn freeze_original_pending(
     config_path: &Path,
     instance: &FormalRuntimeInstanceV1,
@@ -89,7 +87,7 @@ pub(crate) fn freeze_original_pending(
     pin.validate(&expected_owner)?;
     Ok(pin)
 }
-#[allow(dead_code)] // Awaiting the independent producer-to-reader Cutover.
+#[allow(dead_code)] // dark: #4975 — awaiting protected recovery candidate reader.
 pub(crate) fn read_original_pending_pin_candidate(
     config_path: &Path,
     instance: &FormalRuntimeInstanceV1,
@@ -113,7 +111,6 @@ pub(crate) fn read_original_pending_pin_candidate(
         &expected_owner,
     )
 }
-#[allow(dead_code)] // Awaiting the independent producer-to-reader Cutover.
 pub(crate) fn cold_read_original_pending_for_owner(
     config_path: &Path,
     instance: &FormalRuntimeInstanceV1,

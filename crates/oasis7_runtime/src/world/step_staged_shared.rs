@@ -1,11 +1,7 @@
-//! Staged shared tick control-state deltas and root assembler for one-root tick execution.
+//! Test-only staged shared tick control-state deltas and root assembler harness.
 //!
-//! This Dark slice stages shared tick control state (`queue`, `schedule`, `publication`,
-//! and `consensus`) together with `NextTickClock` into a single `StagedRootTransaction`
-//! without modifying any active `World::step*` entrypoint or removing the four outer
-//! `World::clone()` guards yet.
-
-#![cfg_attr(not(test), allow(dead_code))]
+//! Production `World::step*` entrypoints route through `step_staged_driver`; this module
+//! retains the standalone shared control-state delta harness for unit and equivalence tests.
 
 use super::step_staged_clock::{NextTickClock, TickClockDelta};
 use super::transition::{

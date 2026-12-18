@@ -18,7 +18,6 @@ use oasis7_world_state::{
     CrisisState, CrisisStatus, WorldState,
     world_rules::{SupplyAuthorizationV1, SupplyBatchV1, SupplyLineageV1, WorldRulesStateV1},
 };
-#[allow(dead_code)]
 #[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
 use fixture::{Directory, logical};
@@ -28,7 +27,6 @@ fn physical() -> PageIoBudget {
         ..fixture::physical()
     }
 }
-#[allow(dead_code)]
 #[path = "../support/incremental_world_rules_fixture.rs"]
 mod rules_fixture;
 use rules_fixture::*;
@@ -101,11 +99,17 @@ fn produce_all(store: &IncrementalPageStore, memory: &MemoryBudget, source: &Wor
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn supply_typed_pages_transfer_and_cold_reopen_preserve_nested_records() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
+    exercise_supply_typed_pages_transfer_and_cold_reopen(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn supply_typed_pages_transfer_and_cold_reopen_preserve_nested_records_zstd() {
+    exercise_supply_typed_pages_transfer_and_cold_reopen(&[PageCompression::Zstd]);
+}
+
+#[cfg(feature = "test_tier_full")]
+fn exercise_supply_typed_pages_transfer_and_cold_reopen(compressions: &[PageCompression]) {
     for &compression in compressions {
         let original = Directory::new();
         let destination = Directory::new();

@@ -82,7 +82,81 @@ pub fn encode_paid_canonical_consensus_payload_v1(
     encode_stable(envelope, memory, work, cancelled, maximum)
 }
 
-// Only the concrete envelope and its immutable JSON request use this two-pass writer.
+// #8337 Use the shared wire declaration with borrowed service slots. The
+// Simulator slots cannot occur in either constructor and need no owned DTO.
+type BorrowedServiceBody<'a> = oasis7_client_api::consensus_action_wire::ConsensusActionPayloadBody<
+    (),
+    (),
+    &'a crate::task_cleanup_v2::TaskCleanupSubmitV2,
+    &'a crate::SubmitIntentRequest<crate::WorldServicePayloadV1>,
+>;
+
+fn encode_service_body(
+    body: BorrowedServiceBody<'_>,
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    maximum: usize,
+) -> Result<ReservedValue<Vec<u8>>, CanonicalCborStreamError> {
+    let envelope = oasis7_client_api::consensus_action_wire::ConsensusActionPayloadEnvelope {
+        version: 1,
+        gameplay_submission_origin: None,
+        auth: None,
+        body,
+    };
+    encode_stable(&envelope, memory, work, cancelled, maximum)
+}
+
+/// Dark #8337. Encode a new direct service original without a Runtime JSON
+/// projection. The caller retains the source and all signature, deadline and
+/// admission obligations. Never use this to rewrite an existing wire record.
+pub fn encode_paid_direct_intent_v1(
+    request: &crate::SubmitIntentRequest<crate::WorldServicePayloadV1>,
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    maximum: usize,
+) -> Result<ReservedValue<Vec<u8>>, CanonicalCborStreamError> {
+    encode_service_body(
+        BorrowedServiceBody::WorldServiceIntent { request },
+        memory,
+        work,
+        cancelled,
+        maximum,
+    )
+}
+
+/// Dark #8337. Borrow Cleanup V2 inside the V1 catalog. This structural
+/// encoder does not perform or replace owner signature and profile checks.
+pub fn encode_paid_direct_cleanup_v2(
+    request: &crate::task_cleanup_v2::TaskCleanupSubmitV2,
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    maximum: usize,
+) -> Result<ReservedValue<Vec<u8>>, CanonicalCborStreamError> {
+    encode_service_body(
+        BorrowedServiceBody::WorldCleanupV2 { request },
+        memory,
+        work,
+        cancelled,
+        maximum,
+    )
+}
+
+/// Encode a stable, borrowed legacy result into a separately paid canonical
+/// original. The caller retains the source owner and receipt obligations.
+pub fn encode_paid_canonical_result_v1(
+    result: &oasis7_client_api::legacy_world_service::CanonicalIntentResultV1,
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    maximum: usize,
+) -> Result<ReservedValue<Vec<u8>>, CanonicalCborStreamError> {
+    encode_stable(result, memory, work, cancelled, maximum)
+}
+
+// Keep the two-pass writer private to the reviewed stable input types.
 fn encode_stable(
     envelope: &impl serde::Serialize,
     memory: &MemoryBudget,

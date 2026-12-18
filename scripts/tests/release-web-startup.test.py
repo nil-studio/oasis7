@@ -22,6 +22,113 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 class StartupTests(unittest.TestCase):
 
+    def test_email_smoke_replays_revoked_cookie_before_second_login(self):
+        runner = (ROOT / "scripts/hosted-account-staging-smoke.sh").read_text()
+        # Exercise both real login rounds and the pipe between them, with a
+        # loopback responder and simulated restart instead of a one-minute wait.
+        code = """set -euo pipefail
+run_dir=$1 viewer_port=$2 otp_timeout_secs=3 login_handle=qa@example.test
+otp_fetch_command='echo 009876' check_model_management=0 check_browser_continue=0
+export OASIS7_HOSTED_WEBAUTHN_ORIGINS=https://smoke.example.org
+start_launcher() { :; }
+stop_launcher() { :; }
+sleep() { test "$1" == 61; }
+release_web_check_startup() { :; }
+""" + runner[runner.index("login_round() {"):]
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                path = self.path.split("/v2/")[-1]
+                paths.append(path)
+                response = dict(api_version=2, ok=True)
+                cookie, status = None, 200
+                if path == "capabilities":
+                    response.update(email={"available": True}, csrf_token="csrf")
+                elif path == "email/login/options":
+                    response.update(otp_id="otp")
+                elif path == "logout":
+                    cookie = ""
+                elif path == "session" and paths.count("logout") == paths.count("email/login/complete"):
+                    replays.append(self.headers.get("Cookie"))
+                    status = 200 if failure == len(replays) else 401
+                    response.update(ok=False, error_code="session_expired")
+                else:
+                    response.update(phase="authenticated", account={"account_id": "mail-account"},
+                                    authentication={"state": "authenticated", "method": "email"},
+                                    world={"state": "not_requested"})
+                    if path == "email/login/complete":
+                        cookie = "private-" + str(paths.count(path))
+                self.send_response(status)
+                if cookie is not None:
+                    self.send_header("Set-Cookie", "__Host-oasis7_sid=" + cookie + "; Path=/; Secure")
+                self.end_headers()
+                self.wfile.write(json.dumps(response).encode())
+
+            do_POST = do_GET
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                for failure in (1, 2, 3, None):
+                    with self.subTest(replay=failure), tempfile.TemporaryDirectory() as tmp:
+                        paths, replays = [], []
+                        result = subprocess.run(["bash", "-c", code, "_", tmp, str(server.server_port)],
+                                                text=True, capture_output=True, timeout=10)
+                        summary = Path(tmp, "hosted-account-smoke-summary.json")
+                        self.assertNotIn("private-", result.stdout + result.stderr)
+                        self.assertEqual(replays, ["__Host-oasis7_sid=private-" + n
+                                                  for n in ("1", "1", "2")[:failure]])
+                        if failure:
+                            self.assertNotEqual(result.returncode, 0)
+                            self.assertIn("expected 401", result.stderr)
+                            self.assertFalse(summary.exists())
+                            self.assertEqual(paths.count("capabilities"), 1 if failure < 3 else 2)
+                        else:
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                            self.assertTrue(json.loads(summary.read_text())["revoked_after_restart"])
+                            self.assertNotIn("private-", summary.read_text())
+            finally:
+                server.shutdown()
+                thread.join()
+
+    def test_email_smoke_checks_continue_against_independent_service_pins(self):
+        source = (ROOT / "scripts/hosted-account-staging-smoke.sh").read_text()
+        probe = "def verify_continue():" + source.split("def verify_continue():", 1)[1].split("\nverify_continue()", 1)[0]
+        world = {"world_id": "world", "genesis_digest": "root"}
+        pins = {"world": world, "servicePublicKey": "ab" * 32}
+        runtime = {"deploymentMode": "hosted_public_join"}
+        env = {"OASIS7_HOSTED_WORLD_ID": "world", "OASIS7_WORLD_SERVICE_WORLD_ID": "world",
+               "OASIS7_WORLD_SERVICE_GENESIS_DIGEST": "root", "OASIS7_WORLD_SERVICE_PUBLIC_KEY": "ab" * 32,
+               "OASIS7_HOSTED_PARTICIPANT_ENTRY_TRUST": json.dumps({"world": world, "service_public_key": "ab" * 32})}
+        code = """import json, os, re, sys
+check_continue = "1"
+def exchange(path, *, html):
+    return ('<script id="oasis7-viewer-runtime-config" type="application/json">' + sys.argv[1] + '</script>').encode()
+""" + probe + "\nverify_continue()"
+
+        def check(success):
+            result = subprocess.run([sys.executable, "-c", code, json.dumps(runtime)], env=env,
+                                    text=True, capture_output=True, timeout=10)
+            self.assertEqual(result.returncode, 0 if success else 1, result.stderr)
+            if not success:
+                self.assertIn("Continue", result.stderr)
+
+        check(True)
+        runtime["orthogonalContinue"] = pins
+        check(False)
+        env["OASIS7_BROWSER_ORTHOGONAL_CONTINUE_ENABLED"] = "1"
+        check(True)
+        for key in ("WORLD_ID", "GENESIS_DIGEST", "PUBLIC_KEY"):
+            name = "OASIS7_WORLD_SERVICE_" + key
+            original = env[name]
+            env[name] = "bc" * 32
+            check(False)
+            env[name] = original
+
     def test_retention_sample_requires_canonical_viewer_and_labels_test_api_evidence(self):
         runner = ROOT / "scripts/collect-active-llm-retention-sample.sh"
         source = runner.read_text()
@@ -218,6 +325,68 @@ printf '%s\n' "$@" > "$COPY_ARGS_LOG"
                         if server.stderr:
                             server.stderr.close()
 
+    def test_pure_api_preview_probes_the_registered_agent_without_guessing_a_version(self):
+        script = ROOT / "scripts/oasis7-pure-api-parity-smoke.sh"
+        flag = "--check-prompt-preview"
+        for flags in ([flag], [flag, "-1"], [flag, str(2**64)], [flag, "0", flag, "1"]):
+            result = subprocess.run(["bash", script, *flags, "--help"], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2, result.stderr)
+        source = script.read_text()
+        start = source.index("verify_prompt_profile() {")
+        probe = source[start:source.index('\nfi\n', start) + 4]
+        fixture = """
+set -eu
+out_dir=$1
+registration_path=$out_dir/registration.json
+client_bin=fake_client
+preview_version=$2
+target_agent_id=bound
+probe_live_addr=127.0.0.1:5023
+client_timeout_ms=1000
+player_id=player
+private_key_hex=fixture
+public_key_hex=public
+run_id=probe
+fake_client() {
+  printf '%s\\n' "$@" >"$out_dir/args"
+  cat "$out_dir/after.json"
+}
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            args = path / "args"
+
+            def run(before, after, expected="3"):
+                args.unlink(missing_ok=True)
+                for name, version in (("registration", before), ("after", after)):
+                    profile = (version if isinstance(version, (dict, list)) else
+                               {"bound": {"agent_id": "bound", "version": version}, "other": {"version": 8}})
+                    snapshot = {"model": {"agent_prompt_profiles": profile}}
+                    (path / (name + ".json")).write_text(json.dumps({"latest_snapshot": snapshot}))
+                return subprocess.run(["bash", "-c", fixture + probe, "_", directory, expected],
+                                      capture_output=True, text=True, timeout=10)
+
+            self.assertEqual(run(3, 3, "").returncode, 0)
+            self.assertFalse(args.exists())
+            for missing in (None, False, -1, "0", 4, [], {"bound": {"agent_id": "wrong", "version": 3}}):
+                self.assertNotEqual(run(missing, missing).returncode, 0)
+                self.assertFalse(args.exists())
+            self.assertEqual(run({}, {}, "0").returncode, 0)
+            self.assertIn("prompt-preview", args.read_text())
+            self.assertIn("profile changed", run({}, 0, "0").stderr)
+            self.assertIn("profile changed", run(3, {}).stderr)
+            for version in (0, 3):
+                result = run(version, version, str(version))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                argv = args.read_text().splitlines()
+                self.assertIn("prompt-preview", argv)
+                self.assertIn("--with-snapshot", argv)
+                for flag, expected in (("--agent-id", "bound"), ("--request-id", "preview-probe"),
+                                       ("--session-receipt-file", str(path / "registration.json")),
+                                       ("--expected-version", str(version))):
+                    self.assertEqual(argv[argv.index(flag) + 1], expected)
+            self.assertIn("profile changed", run(3, 4).stderr)
+
     def test_pure_api_smoke_reports_protocol_only_evidence(self):
         source = (ROOT / "scripts/oasis7-pure-api-parity-smoke.sh").read_text()
         summary = source.split("summary = {", 1)[1].split("\nsummary_json_path.write_text", 1)[0]
@@ -334,6 +503,80 @@ RENDERER="$2"
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("status=37", result.stderr)
 
+    def test_email_smoke_requires_explicit_world_service_and_staging_environment(self):
+        smoke = ROOT / "scripts/hosted-account-staging-smoke.sh"
+        args = ["bash", str(smoke), "--skip-build", "--login-handle", "qa@example.invalid",
+                "--otp-fetch-command", "false"]
+        env = {"PATH": os.environ["PATH"], "OASIS7_HOSTED_IDENTITY_V2_ENABLED": "1",
+               "OASIS7_HOSTED_EMAIL_ENABLED": "1", "OASIS7_HOSTED_WORLD_ID": "qa",
+               "OASIS7_HOSTED_WEBAUTHN_ORIGINS": "https://qa.example.invalid",
+               "OASIS7_HOSTED_IDENTITY_ENVIRONMENT": "staging"}
+        staging = ["--mode", "staging"]
+        for extra, overrides, error in [
+            ([], {}, "--world-fixture-bin"),
+            (["--web-bind", "0.0.0.0:1234"], {}, "127.0.0.1"),
+            (["--live-bind", "localhost:1234"], {}, "127.0.0.1"),
+            (staging, {"OASIS7_HOSTED_IDENTITY_ENVIRONMENT": "production"}, "ENVIRONMENT=staging"),
+            (staging, {}, "OASIS7_WORLD_SERVICE_ENDPOINT"),
+            (staging, {"OASIS7_WORLD_SERVICE_" + k: "other" for k in (
+                "ENDPOINT", "PUBLIC_KEY", "WORLD_ID", "GENESIS_DIGEST", "SCOPE", "READ_PRIVATE_KEY"
+            )}, "identities differ"),
+        ]:
+            with self.subTest(args=extra, error=error):
+                result = subprocess.run(args + extra, env={**env, **overrides},
+                                        text=True, capture_output=True, timeout=5)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn(error, result.stderr)
+
+    def test_email_smoke_uses_owned_signed_fixture_and_cleans_up_on_launcher_exit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            launcher = root / "launcher"
+            fixture = root / "fixture"
+            launcher.write_text("""#!/usr/bin/env bash
+set -eu
+test "$OASIS7_HOSTED_LOGIN_SMTP_PASSWORD" = "mock"
+test "$OASIS7_WORLD_SERVICE_WORLD_ID" = "qa"
+test "$OASIS7_HOSTED_WORLD_ID" = "$OASIS7_WORLD_SERVICE_WORLD_ID"
+test "$OASIS7_WORLD_SERVICE_ENDPOINT" = http://127.0.0.1:1234
+test -z "${OASIS7_LOCAL_WORLD_DIR:-}${OASIS7_WORLD_SERVICE_FORMAL_TRUST_FILE:-}"
+printf '%s' "$OASIS7_RELEASE_WEB_FIXTURE_CONFIG" > "$TMPDIR/started"
+exit 38
+""")
+            fixture.write_text("""#!/usr/bin/env python3
+import json, os, pathlib, sys, time
+assert not os.environ.get("OASIS7_HOSTED_LOGIN_SMTP_PASSWORD")
+assert not os.environ.get("OASIS7_HOSTED_IDENTITY_SESSION_KEY")
+if sys.argv[1] == "--list":
+    print("qa_conformance::release_web_fixture::serve_release_web_fixture: test")
+    sys.exit(0)
+config = pathlib.Path(os.environ["OASIS7_RELEASE_WEB_FIXTURE_CONFIG"])
+data = dict(ENDPOINT="http://127.0.0.1:1234", SCOPE="public", WORLD_ID="qa",
+            GENESIS_DIGEST="mock", PUBLIC_KEY="mock", READ_PRIVATE_KEY="mock")
+config.write_text(json.dumps({"OASIS7_WORLD_SERVICE_"+k:v for k,v in data.items()}))
+while not pathlib.Path(os.environ["OASIS7_RELEASE_WEB_FIXTURE_STOP"]).exists():
+    time.sleep(.05)
+pathlib.Path(os.environ["TMPDIR"], "stopped").touch()
+""")
+            for path in (launcher, fixture):
+                path.chmod(0o700)
+            with socket.socket() as listener:
+                listener.bind(("127.0.0.1", 0))
+                port = listener.getsockname()[1]
+            result = subprocess.run([
+                "bash", str(ROOT / "scripts/hosted-account-staging-smoke.sh"), "--skip-build",
+                "--login-handle", "qa@example.invalid", "--otp-fetch-command", "false",
+                "--world-fixture-bin", str(fixture), "--launcher-bin", str(launcher),
+                "--local-server-bin", str(launcher), "--out-dir", tmp, "--viewer-port", str(port),
+            ], env={"PATH": os.environ["PATH"], "TMPDIR": tmp, "OASIS7_LOCAL_WORLD_DIR": "ambient",
+                    "OASIS7_WORLD_SERVICE_ENDPOINT": "invalid", "OASIS7_WORLD_SERVICE_FORMAL_TRUST_FILE": "ambient",
+                    "OASIS7_HOSTED_LOGIN_SMTP_PASSWORD": "mock"},
+                capture_output=True, text=True, timeout=20)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("launcher exited", result.stderr)
+            self.assertTrue((root / "stopped").exists(), result.stderr)
+            self.assertFalse(Path((root / "started").read_text()).parent.exists())
+
     def test_fixture_early_exit_is_reported(self):
         library = ROOT / "scripts/release-web-fixture-lib.sh"
         result = subprocess.run(["bash", "-c", f"source {library}; (exit 23) & release_web_fixture_pid=$!; sleep .1; release_web_check_startup"], capture_output=True, text=True)
@@ -412,7 +655,7 @@ test "$release_web_fixture_bin" = /fixture/chain-runtime-test
     def test_fixture_rejects_external_chain_before_runtime(self):
         result = subprocess.run(['bash', str(ROOT / 'scripts/viewer-software-safe-step-regression.sh'), '--release-web-fixture', '--chain-status-bind', '127.0.0.1:1'], capture_output=True, text=True)
         self.assertEqual(result.returncode, 2)
-        self.assertIn('incompatible with the isolated signed Web QA fixture', result.stderr)
+        self.assertIn('--chain-status-bind was retired', result.stderr)
 
     def test_primary_rejects_scenario_before_runtime(self):
         result = subprocess.run(['bash', str(ROOT / 'scripts/viewer-primary-web-entry-regression.sh'), '--scenario', 'llm_bootstrap'], capture_output=True, text=True)
@@ -514,6 +757,22 @@ test "$release_web_fixture_bin" = /fixture/chain-runtime-test
             worker.join(timeout=2)
 
 
+    def test_qa_login_defaults_supply_only_a_missing_registration_issuer(self):
+        helper = ROOT / "scripts/hosted-login-gate-env-lib.sh"
+        key = "OASIS7_HOSTED_REGISTRATION_ISSUER_PRIVATE_KEY"
+        for issuer in (None, "  ", "configured"):
+            env = {"PATH": os.environ["PATH"]}
+            if issuer is not None:
+                env[key] = issuer
+            output = subprocess.check_output(
+                ["bash", "-euc", 'source "$1"; oasis7_hosted_login_gate_env_defaults',
+                 "test", str(helper)], env=env, text=True, timeout=5,
+            )
+            if issuer == "configured":
+                self.assertEqual(output, "")
+            else:
+                self.assertRegex(output, "^" + key + r"=[0-9a-f]{64}\n\Z")
+
     def test_launcher_metadata_and_ready_json_use_only_canonical_viewer_urls(self):
         """Execute the production metadata writer and ready JSON emitter without a live stack."""
         source = (ROOT / "scripts/run-launcher-stack.sh").read_text()
@@ -537,21 +796,15 @@ test "$release_web_fixture_bin" = /fixture/chain-runtime-test
                 "WEB_BRIDGE_ADDR": "127.0.0.1:5011",
                 "VIEWER_HOST": "127.0.0.1", "VIEWER_PORT": "4173",
                 "URL_VIEWER_HOST": "127.0.0.1", "URL_WS_HOST": "127.0.0.1",
-                "WEB_BRIDGE_PORT": "5011", "CHAIN_ENABLED": "0",
+                "WEB_BRIDGE_PORT": "5011", "WORLD_SERVICE_MODE": "external",
                 "DEPLOYMENT_MODE": "hosted_public_join",
-                "CHAIN_NODE_ID": "", "CHAIN_STATUS_BIND_ADDR": "",
                 "LAUNCH_MODE": "bundle", "LAUNCH_CMD": "fixture-launcher",
                 "BUNDLE_DIR": tmp, "SKIP_LLM_PROVIDER_PREFLIGHT": "1",
                 "LLM_PROVIDER_PROBE_JSON": "{}", "LLM_PROVIDER_PROBE_LOG": "",
-                "LOCAL_TEST_PROVIDER_SETUP_ENABLED": "0",
-                "LOCAL_TEST_PROVIDER_ADMISSION": "none",
-                "LOCAL_TEST_PROVIDER_AUTHORITY_PATH": "",
-                "LOCAL_TEST_PROVIDER_SESSION_MODE": "hosted_public_join",
-                "HOSTED_ACCOUNT_STORE_PATH": "", "JSON_READY": "1",
+                "JSON_READY": "1",
             })
             shell = (
                 "set -euo pipefail\n"
-                "PROVIDER_BOOTSTRAP_AUTHORITY_PATHS=()\n"
                 "wh_atomic_write() { printf '%s' \"$2\" > \"$1\"; }\n"
                 + metadata_writer
                 + "\nwrite_session_meta 0\ncp \"$META_FILE\" \"$META_FILE.before\"\n"
@@ -573,6 +826,8 @@ test "$release_web_fixture_bin" = /fixture/chain-runtime-test
 
             before = parse_meta(pathlib.Path(str(meta_path) + ".before"))
             values = parse_meta(meta_path)
+            self.assertNotIn("HOSTED_ACCOUNT_STORE_PATH", before)
+            self.assertNotIn("HOSTED_ACCOUNT_STORE_PATH", values)
             self.assertEqual(before["STACK_READY"], "0")
             self.assertNotIn("GAME_URL", before)
             self.assertEqual(values["STACK_READY"], "1")
@@ -582,7 +837,7 @@ test "$release_web_fixture_bin" = /fixture/chain-runtime-test
             self.assertEqual(payload["meta_file"], str(meta_path))
             self.assertEqual(payload["viewer_port"], 4173)
             self.assertEqual(payload["launcher_pid"], 123)
-            self.assertIs(payload["chain_enabled"], False)
+            self.assertEqual(payload["world_service_mode"], "external")
             self.assertIn("render_mode=viewer", payload["viewer_url_zh"])
             self.assertIn("render_mode=viewer", payload["viewer_url_en"])
             self.assertIn("locale=zh", payload["viewer_url_zh"])

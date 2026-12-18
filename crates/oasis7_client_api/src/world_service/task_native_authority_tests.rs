@@ -227,14 +227,14 @@ fn historical_task_prefix_bytes_and_signature_survive_revision_default() {
     assert_eq!(signed_old.signature_hex, signed_new.signature_hex);
     let mut changed = signed_new.clone();
     changed.request.task_prefix_binding_revision = 1;
-    assert!(
+    assert_eq!(
         verify_owner_signature_strict(
             "scheduler",
             &changed.request,
             &changed.subject_public_key,
             &changed.signature_hex
-        )
-        .is_err()
+        ),
+        Err("invalid private goal owner signature".into())
     );
 }
 #[test]
@@ -262,11 +262,18 @@ fn scheduler_revision_is_signed_and_only_known_task_prefix_revision_is_valid() {
             );
             let result =
                 crate::world_service_correlation::derive_correlation(world.clone(), &payload);
-            assert_eq!(
-                result.is_ok(),
-                revision == 0 || (revision == 1 && is_prefix),
-                "revision {revision}, prefix {is_prefix}"
-            );
+            if revision == 0 || (revision == 1 && is_prefix) {
+                result
+                    .unwrap_or_else(|err| panic!("revision {revision}, prefix {is_prefix}: {err}"));
+            } else {
+                let err =
+                    result.expect_err("unknown or non-prefix task binding revision must fail");
+                assert!(
+                    err.to_string()
+                        .contains("unsupported scheduler task prefix binding revision"),
+                    "revision {revision}, prefix {is_prefix}: {err}"
+                );
+            }
         }
     }
 }

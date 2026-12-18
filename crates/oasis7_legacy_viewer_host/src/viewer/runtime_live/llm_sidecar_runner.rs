@@ -23,7 +23,7 @@ impl RuntimeLlmSidecar {
         self.prepare_provider_request_contexts(world, &mut kernel, world_id)
     }
 
-    #[cfg(all(test, not(target_arch = "wasm32")))]
+    #[cfg(test)]
     pub(in crate::viewer::runtime_live) fn replace_builtin_runner_for_test(
         &mut self,
         runner: AsyncAgentRunner,
@@ -31,7 +31,7 @@ impl RuntimeLlmSidecar {
         self.runner = Some(RuntimeDecisionRunner::Builtin(runner));
     }
 
-    #[cfg(all(test, not(target_arch = "wasm32")))]
+    #[cfg(test)]
     pub(in crate::viewer::runtime_live) fn replace_provider_backed_runner_for_test(
         &mut self,
         agent_id: &str,
@@ -50,7 +50,7 @@ impl RuntimeLlmSidecar {
         Ok(())
     }
 
-    #[cfg(all(test, not(target_arch = "wasm32")))]
+    #[cfg(test)]
     pub(in crate::viewer::runtime_live) fn prepare_provider_backed_test_context(
         &mut self,
         world: &mut RuntimeWorld,
@@ -68,7 +68,7 @@ impl RuntimeLlmSidecar {
         self.prepare_provider_request_contexts(world, &mut kernel, world_id)
     }
 
-    #[cfg(all(test, not(target_arch = "wasm32")))]
+    #[cfg(test)]
     pub(in crate::viewer::runtime_live) fn refresh_provider_backed_test_context(
         &mut self,
         world: &mut RuntimeWorld,
@@ -83,7 +83,7 @@ impl RuntimeLlmSidecar {
         self.prepare_provider_request_contexts(world, &mut kernel, world_id)
     }
 
-    #[cfg(all(test, not(target_arch = "wasm32")))]
+    #[cfg(test)]
     pub(in crate::viewer::runtime_live) fn provider_test_goal_summary(
         &self,
         agent_id: &str,
@@ -97,7 +97,7 @@ impl RuntimeLlmSidecar {
         })
     }
 
-    #[cfg(all(test, not(target_arch = "wasm32")))]
+    #[cfg(test)]
     pub(in crate::viewer::runtime_live) fn provider_test_context_binding(
         &self,
         agent_id: &str,
@@ -107,7 +107,7 @@ impl RuntimeLlmSidecar {
             .map(|context| context.request_context.runtime_binding.clone())
     }
 
-    #[cfg(all(test, not(target_arch = "wasm32")))]
+    #[cfg(test)]
     pub(in crate::viewer::runtime_live) fn set_provider_test_binding(
         &mut self,
         binding: RuntimeBindingV1,
@@ -115,7 +115,7 @@ impl RuntimeLlmSidecar {
         self.provider_lineage_binding = Some(binding);
     }
 
-    #[cfg(all(test, not(target_arch = "wasm32")))]
+    #[cfg(test)]
     pub(in crate::viewer::runtime_live) fn provider_test_binding(
         &self,
     ) -> Option<RuntimeBindingV1> {
@@ -161,7 +161,6 @@ impl RuntimeLlmSidecar {
         &mut self,
         profile: &AgentPromptProfile,
     ) -> Result<(), String> {
-        #[cfg(not(target_arch = "wasm32"))]
         let hosted_local_mock_provider_context_ready = self.hosted_local_mock_test_lane
             && self
                 .provider_contexts
@@ -180,7 +179,6 @@ impl RuntimeLlmSidecar {
                                 binding == &context.request_context.runtime_binding
                             })
                 });
-        #[cfg(not(target_arch = "wasm32"))]
         if let Some(RuntimeDecisionRunner::Builtin(runner)) = self.runner.as_mut() {
             runner
                 .set_prompt_overrides(
@@ -192,7 +190,6 @@ impl RuntimeLlmSidecar {
                 .map_err(|error| format!("prompt override enqueue failed: {error}"))?;
             return Ok(());
         }
-        #[cfg(not(target_arch = "wasm32"))]
         if let Some(RuntimeDecisionRunner::ProviderBacked(runner)) = self.runner.as_mut() {
             // ProviderBacked remains denied in production.  The only native
             // exception is the explicitly admitted Hosted local-mock test
@@ -216,30 +213,12 @@ impl RuntimeLlmSidecar {
                 .map_err(|error| format!("prompt override enqueue failed: {error}"))?;
             return Ok(());
         }
-        #[cfg(not(target_arch = "wasm32"))]
         if self.hosted_local_mock_test_lane
             && env_requests_provider_backend()
             && self.runner.is_none()
         {
             return Err("llm runner is not initialized".to_string());
         }
-        #[cfg(target_arch = "wasm32")]
-        let Some(RuntimeDecisionRunner::Builtin(runner)) = self.runner.as_mut() else {
-            return Err("builtin llm runner is not initialized".to_string());
-        };
-        #[cfg(target_arch = "wasm32")]
-        let Some(agent) = runner.get_mut(profile.agent_id.as_str()) else {
-            return Err(format!(
-                "agent is not registered in llm runner: {}",
-                profile.agent_id
-            ));
-        };
-        #[cfg(target_arch = "wasm32")]
-        agent.behavior.apply_prompt_overrides(
-            profile.system_prompt_override.clone(),
-            profile.short_term_goal_override.clone(),
-            profile.long_term_goal_override.clone(),
-        );
         Ok(())
     }
 
@@ -251,16 +230,10 @@ impl RuntimeLlmSidecar {
         let provider_settings = provider_settings_from_env()?;
         if self.runner.is_none() {
             self.runner = Some(match provider_settings.as_ref() {
-                #[cfg(not(target_arch = "wasm32"))]
                 Some(_) => {
                     RuntimeDecisionRunner::ProviderBacked(AsyncAgentRunner::with_default_capacity())
                 }
-                #[cfg(not(target_arch = "wasm32"))]
                 None => RuntimeDecisionRunner::Builtin(AsyncAgentRunner::with_default_capacity()),
-                #[cfg(target_arch = "wasm32")]
-                Some(_) => RuntimeDecisionRunner::ProviderBacked(AgentRunner::new()),
-                #[cfg(target_arch = "wasm32")]
-                None => RuntimeDecisionRunner::Builtin(AgentRunner::new()),
             });
         }
         let runner = self
@@ -271,7 +244,6 @@ impl RuntimeLlmSidecar {
         agent_ids.sort();
         for agent_id in agent_ids {
             match runner {
-                #[cfg(not(target_arch = "wasm32"))]
                 RuntimeDecisionRunner::Builtin(runner) => {
                     if runner.has_agent(agent_id.as_str()) {
                         self.provider_agent_ids.insert(agent_id);
@@ -308,44 +280,6 @@ impl RuntimeLlmSidecar {
                     // provider-prefixed field until that storage is renamed.
                     self.provider_agent_ids.insert(agent_id);
                 }
-                #[cfg(target_arch = "wasm32")]
-                RuntimeDecisionRunner::Builtin(runner) => {
-                    if runner.get(agent_id.as_str()).is_some() {
-                        continue;
-                    }
-                    let mut config = LlmAgentConfig::from_default_sources_for_agent(
-                        agent_id.as_str(),
-                    )
-                    .map_err(|err| format!("llm init failed for {}: {:?}", agent_id, err))?;
-                    config.timeout_ms = resolve_runtime_live_llm_timeout_ms(config.timeout_ms);
-                    let client = OpenAiChatCompletionClient::from_config(&config)
-                        .map_err(|err| format!("llm init failed for {}: {:?}", agent_id, err))?;
-                    let mut behavior = LlmAgentBehavior::new(agent_id.clone(), config, client);
-                    let short_term_goal_override = self
-                        .prompt_profiles
-                        .get(agent_id.as_str())
-                        .and_then(|profile| profile.short_term_goal_override.clone())
-                        .or_else(|| Some(runtime_live_phase1_short_term_goal()));
-                    let system_prompt_override = self
-                        .prompt_profiles
-                        .get(agent_id.as_str())
-                        .and_then(|profile| profile.system_prompt_override.clone());
-                    let long_term_goal_override = self
-                        .prompt_profiles
-                        .get(agent_id.as_str())
-                        .and_then(|profile| profile.long_term_goal_override.clone());
-                    behavior.apply_prompt_overrides(
-                        system_prompt_override,
-                        short_term_goal_override,
-                        long_term_goal_override,
-                    );
-                    restore_behavior_long_term_memory_from_model(
-                        &mut behavior,
-                        kernel,
-                        agent_id.as_str(),
-                    );
-                    runner.register(behavior);
-                }
                 RuntimeDecisionRunner::ProviderBacked(runner) => {
                     if runner.has_agent(agent_id.as_str()) {
                         self.provider_agent_ids.insert(agent_id);
@@ -361,7 +295,6 @@ impl RuntimeLlmSidecar {
                         settings.provider_transport.as_str(),
                     )
                     .map_err(|err| format!("provider init failed for {}: {}", agent_id, err))?;
-                    #[cfg(not(target_arch = "wasm32"))]
                     let adapter =
                         if let Some(store) = self.provider_original_material_store.as_ref() {
                             adapter.with_original_material_store(store.clone())
@@ -383,12 +316,6 @@ impl RuntimeLlmSidecar {
                     .with_timeout_budget_ms(settings.decision_timeout_ms)
                     .with_environment_class("runtime_live")
                     .with_memory_summary(provider_phase1_memory_summary());
-                    let behavior =
-                        if let Some(fallback_reason) = settings.fallback_reason.as_deref() {
-                            behavior.with_fallback_reason(fallback_reason)
-                        } else {
-                            behavior
-                        };
                     runner
                         .register(behavior)
                         .map_err(|error| format!("provider agent init failed: {error}"))?;

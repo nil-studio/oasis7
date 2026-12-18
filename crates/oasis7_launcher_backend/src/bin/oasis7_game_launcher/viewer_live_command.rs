@@ -1,33 +1,18 @@
 use super::*;
 
-pub(super) fn build_oasis7_viewer_live_command(
+pub(super) fn build_viewer_profile_command(
     path: &Path,
     options: &CliOptions,
     parent_has_llm_timeout_ms: bool,
     repo_has_node_config_file: bool,
 ) -> Command {
-    build_viewer_live_command_with_service_mode(
-        path,
-        options,
-        parent_has_llm_timeout_ms,
-        repo_has_node_config_file,
-        std::env::var_os("OASIS7_WORLD_SERVICE_ENDPOINT").is_some(),
-    )
-}
-
-fn build_viewer_live_command_with_service_mode(
-    path: &Path,
-    options: &CliOptions,
-    parent_has_llm_timeout_ms: bool,
-    repo_has_node_config_file: bool,
-    service_mode: bool,
-) -> Command {
+    let mut command = Command::new(path);
+    command.arg("--profile=viewer");
     configure_viewer(
-        Command::new(path),
+        command,
         options,
         parent_has_llm_timeout_ms,
         repo_has_node_config_file,
-        service_mode,
     )
 }
 
@@ -39,7 +24,6 @@ pub(super) fn managed_bridge_command(path: &Path, options: &CliOptions) -> Comma
         options,
         env::var_os(LLM_TIMEOUT_MS_ENV).is_some(),
         Path::new(NODE_CONFIG_FILE_NAME).is_file(),
-        true,
     )
 }
 
@@ -48,7 +32,6 @@ fn configure_viewer(
     options: &CliOptions,
     parent_has_llm_timeout_ms: bool,
     repo_has_node_config_file: bool,
-    service_mode: bool,
 ) -> Command {
     if !options.scenario.trim().is_empty() {
         command.arg(options.scenario.as_str());
@@ -64,7 +47,7 @@ fn configure_viewer(
         .arg(major_world_event_visibility_as_str(
             options.major_world_event_visibility,
         ));
-    if !service_mode && !options.generated_world_dir.trim().is_empty() {
+    if !options.generated_world_dir.trim().is_empty() {
         command
             .arg("--generated-world-dir")
             .arg(options.generated_world_dir.as_str());
@@ -73,25 +56,6 @@ fn configure_viewer(
         command
             .arg("--provider-lineage-store")
             .arg(options.provider_lineage_store.as_str());
-    }
-    for path in &options.provider_bootstrap_authority_paths {
-        command
-            .arg("--provider-bootstrap-authority")
-            .arg(path.as_str());
-    }
-    // Hosted public join may deliberately run without a launcher-managed chain.
-    // Only pass the viewer's chain client endpoint when the chain is enabled or
-    // the operator explicitly supplied an external status endpoint. Passing the
-    // launcher's default here makes a chain-disabled stack try an absent service
-    // during the first snapshot and close the client after ConnectionRefused.
-    if !service_mode && (options.chain_enabled || options.chain_status_bind_explicit) {
-        command
-            .arg("--chain-status-bind")
-            .arg(options.chain_status_bind.as_str())
-            .arg("--chain-execution-world-dir")
-            .arg(resolved_chain_execution_world_dir(options))
-            .arg("--chain-link-policy")
-            .arg(options.chain_link_policy.as_str());
     }
     if viewer_deployment_mode_from_options(options) == DeploymentMode::HostedPublicJoin {
         command.env_remove("OASIS7_HOSTED_AUTHORIZATION_ISSUER_PRIVATE_KEY");
@@ -241,31 +205,18 @@ mod service_assembly_tests {
     use super::*;
 
     #[test]
-    fn service_viewer_omits_node_source_and_legacy_endpoint_without_changing_operator_options() {
-        let options = CliOptions {
-            generated_world_dir: "operator-generated-world".into(),
-            chain_enabled: true,
-            chain_status_bind_explicit: true,
-            chain_status_bind: "127.0.0.1:5399".into(),
-            ..CliOptions::default()
-        };
-        let command = build_viewer_live_command_with_service_mode(
-            Path::new("viewer"),
-            &options,
-            false,
-            false,
-            true,
-        );
-        let args: Vec<_> = command
-            .get_args()
-            .map(|value| value.to_string_lossy().into_owned())
-            .collect();
-        assert!(!args.iter().any(|value| value == "--generated-world-dir"
-            || value == "operator-generated-world"
-            || value == "--chain-status-bind"
-            || value == "--chain-link-policy"));
-        assert_eq!(options.generated_world_dir, "operator-generated-world");
-        assert!(options.chain_enabled);
+    fn service_viewer_omits_legacy_node_arguments() {
+        let options = CliOptions::default();
+        let command = build_viewer_profile_command(Path::new("viewer"), &options, false, false);
+        let args: Vec<_> = command.get_args().collect();
+        for flag in [
+            "--generated-world-dir",
+            "--chain-status-bind",
+            "--chain-execution-world-dir",
+            "--node-config",
+        ] {
+            assert!(!args.iter().any(|arg| *arg == flag));
+        }
         for key in [
             "OASIS7_WORLD_SERVICE_ENDPOINT",
             "OASIS7_WORLD_SERVICE_PUBLIC_KEY",
@@ -287,24 +238,16 @@ mod service_assembly_tests {
     }
 
     #[test]
-    fn offline_viewer_keeps_explicit_local_source_and_legacy_fixture_endpoint() {
+    fn offline_viewer_keeps_explicit_local_source_without_node_arguments() {
         let options = CliOptions {
             generated_world_dir: "offline-generated-world".into(),
-            chain_enabled: true,
+            allow_debug_scenario: true,
             ..CliOptions::default()
         };
-        let command = build_viewer_live_command_with_service_mode(
-            Path::new("viewer"),
-            &options,
-            false,
-            false,
-            false,
-        );
-        let args: Vec<_> = command
-            .get_args()
-            .map(|value| value.to_string_lossy().into_owned())
-            .collect();
-        assert!(args.iter().any(|value| value == "--generated-world-dir"));
-        assert!(args.iter().any(|value| value == "--chain-status-bind"));
+        let command = build_viewer_profile_command(Path::new("viewer"), &options, false, false);
+        let args: Vec<_> = command.get_args().collect();
+        assert!(args.iter().any(|arg| *arg == "--generated-world-dir"));
+        assert!(args.iter().any(|arg| *arg == "--allow-debug-scenario"));
+        assert!(!args.iter().any(|arg| *arg == "--chain-status-bind"));
     }
 }

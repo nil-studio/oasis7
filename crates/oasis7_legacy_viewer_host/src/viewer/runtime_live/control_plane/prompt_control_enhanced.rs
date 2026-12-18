@@ -15,55 +15,49 @@ impl ViewerRuntimeLiveServer {
     ) -> Result<PromptControlAck, PromptControlError> {
         let capability_selected =
             crate::viewer::protocol::viewer_protocol_supports_prompt_control_result(negotiated);
-        let enhanced = match &command {
-            PromptControlCommand::Preview { request } | PromptControlCommand::Apply { request } => {
-                has_enhanced_prompt_identity_apply(request)
+        if !capability_selected {
+            if let PromptControlCommand::Preview { request } = command
+                && !has_enhanced_prompt_identity_apply(&request)
+            {
+                return self.handle_legacy_prompt_preview(request);
             }
-            PromptControlCommand::Rollback { request } => {
-                has_enhanced_prompt_identity_rollback(request)
-            }
-        };
-        if capability_selected {
-            let missing_field = match &command {
-                PromptControlCommand::Preview { request }
-                | PromptControlCommand::Apply { request } => {
-                    Self::missing_enhanced_apply_field(request)
-                }
-                PromptControlCommand::Rollback { request } => {
-                    Self::missing_enhanced_rollback_field(request)
-                }
-            };
-            if let Some(field) = missing_field {
-                let (request_id, operation, preview) = match &command {
-                    PromptControlCommand::Preview { request } => (
-                        request.request_id.clone(),
-                        PromptControlOperation::Apply,
-                        true,
-                    ),
-                    PromptControlCommand::Apply { request } => (
-                        request.request_id.clone(),
-                        PromptControlOperation::Apply,
-                        false,
-                    ),
-                    PromptControlCommand::Rollback { request } => (
-                        request.request_id.clone(),
-                        PromptControlOperation::Rollback,
-                        false,
-                    ),
-                };
-                return Err(Self::prompt_control_field_required_error(
-                    request_id, operation, preview, field,
-                ));
-            }
-        } else if enhanced {
             return Err(PromptControlError {
                 code: "prompt_control_capability_required".to_string(),
-                message: "prompt_control result capability is required for enhanced requests"
-                    .to_string(),
+                message:
+                    "prompt_control_result_v1 must be negotiated for writes and enhanced requests"
+                        .to_string(),
                 ..PromptControlError::default_legacy()
             });
-        } else {
-            return self.handle_prompt_control(command);
+        }
+        let missing_field = match &command {
+            PromptControlCommand::Preview { request } | PromptControlCommand::Apply { request } => {
+                Self::missing_enhanced_apply_field(request)
+            }
+            PromptControlCommand::Rollback { request } => {
+                Self::missing_enhanced_rollback_field(request)
+            }
+        };
+        if let Some(field) = missing_field {
+            let (request_id, operation, preview) = match &command {
+                PromptControlCommand::Preview { request } => (
+                    request.request_id.clone(),
+                    PromptControlOperation::Apply,
+                    true,
+                ),
+                PromptControlCommand::Apply { request } => (
+                    request.request_id.clone(),
+                    PromptControlOperation::Apply,
+                    false,
+                ),
+                PromptControlCommand::Rollback { request } => (
+                    request.request_id.clone(),
+                    PromptControlOperation::Rollback,
+                    false,
+                ),
+            };
+            return Err(Self::prompt_control_field_required_error(
+                request_id, operation, preview, field,
+            ));
         }
         match command {
             PromptControlCommand::Preview { request } => {
@@ -746,6 +740,7 @@ impl ViewerRuntimeLiveServer {
                 ack.clone(),
             )
             .map_err(|error| prompt_control_ledger_error(error, &request_id))?;
+        self.record_local_prompt_write_feedback(&verified, &ack);
         ack.idempotent_replay = false;
         Ok(ack)
     }

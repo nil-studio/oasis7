@@ -809,26 +809,33 @@ fn remote_local_record_request_rejects_persisted_addresses_that_are_no_longer_cu
 }
 
 #[test]
-fn durable_publication_sequence_increments_after_restart() {
-    let directory = TestDirectory::new();
-    let keypair = Keypair::generate_ed25519();
-    let template = sample_record(&keypair, 0);
-    directory.initialize(&keypair, &template);
-    let first = {
+fn durable_publication_sequence_increments_after_restart_or_unfinished_reservation() {
+    for reserve_only in [false, true] {
+        let directory = TestDirectory::new();
+        let keypair = Keypair::generate_ed25519();
+        let template = sample_record(&keypair, 0);
+        directory.initialize(&keypair, &template);
+        {
+            let mut publisher =
+                DurablePeerRecordPublisher::open(&directory.0, &keypair, &template).expect("open");
+            if reserve_only {
+                publisher
+                    .reserve_materialized_record(&sample_record(&keypair, 100))
+                    .expect("persist reservation");
+            } else {
+                let first = publisher
+                    .publish_materialized(&sample_record(&keypair, 100))
+                    .expect("first publication");
+                assert_eq!(first.publication.expect("V2 metadata").sequence, 1);
+            }
+        }
         let mut publisher =
-            DurablePeerRecordPublisher::open(&directory.0, &keypair, &template).expect("open");
-        publisher
-            .publish_materialized(&sample_record(&keypair, 100))
-            .expect("first publication")
-    };
-    assert_eq!(first.publication.expect("V2 metadata").sequence, 1);
-
-    let mut publisher =
-        DurablePeerRecordPublisher::open(&directory.0, &keypair, &template).expect("reopen");
-    let next = publisher
-        .publish_materialized(&sample_record(&keypair, 101))
-        .expect("publication after restart");
-    assert_eq!(next.publication.expect("V2 metadata").sequence, 2);
+            DurablePeerRecordPublisher::open(&directory.0, &keypair, &template).expect("reopen");
+        let next = publisher
+            .publish_materialized(&sample_record(&keypair, 101))
+            .expect("publication after reopen");
+        assert_eq!(next.publication.expect("V2 metadata").sequence, 2);
+    }
 }
 
 #[test]
@@ -934,28 +941,6 @@ fn durable_signed_result_survives_crash_before_network_send() {
     let next = publisher
         .publish_materialized(&sample_record(&keypair, 101))
         .expect("new publication supersedes uncertain old send");
-    assert_eq!(next.publication.expect("V2 metadata").sequence, 2);
-}
-
-#[test]
-fn new_materialized_payload_after_unfinished_reservation_consumes_a_sequence_gap() {
-    let directory = TestDirectory::new();
-    let keypair = Keypair::generate_ed25519();
-    let template = sample_record(&keypair, 0);
-    directory.initialize(&keypair, &template);
-    {
-        let mut publisher =
-            DurablePeerRecordPublisher::open(&directory.0, &keypair, &template).expect("open");
-        publisher
-            .reserve_materialized_record(&sample_record(&keypair, 100))
-            .expect("persist reservation");
-    }
-
-    let mut publisher =
-        DurablePeerRecordPublisher::open(&directory.0, &keypair, &template).expect("reopen");
-    let next = publisher
-        .publish_materialized(&sample_record(&keypair, 101))
-        .expect("allocate a fresh sequence for a new payload");
     assert_eq!(next.publication.expect("V2 metadata").sequence, 2);
 }
 

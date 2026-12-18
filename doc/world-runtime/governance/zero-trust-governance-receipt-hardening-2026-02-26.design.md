@@ -29,7 +29,7 @@
 - 再按项目文档任务拆解推进实现与验证。
 
 ## 零信任适用设计视图
-owner 为 runtime_engineer，由 WASM/签名/P2P 联审；eng-cc/oasis7 审读基线为 f9d5a552d9af04c1b1398262808198a58e560230。旧 §§1–5 的 retained active contract 与历史 proposal wording 分开；目标是 artifact authenticity/certificate bound atomic apply/anchored receipt/structured trap，无新 PKI/BFT/业务/ABI/schema。
+owner 为 runtime_engineer，由 WASM/签名/P2P 联审；nil-studio/oasis7 审读基线为 f9d5a552d9af04c1b1398262808198a58e560230。旧 §§1–5 的 retained active contract 与历史 proposal wording 分开；目标是 artifact authenticity/certificate bound atomic apply/anchored receipt/structured trap，无新 PKI/BFT/业务/ABI/schema。
 
 测试定义与历史迁移 green 均不是实际 security proof。
 
@@ -62,7 +62,7 @@ state 包括 trust registry/proposal/manifest/module/receipt anchor；transactio
 
 ### 2.1 需求承接与分配表
 
-输入身份 eng-cc/oasis7@f9d5a552d9af04c1b1398262808198a58e560230；新增 local anchors 是本文技术接受关系，非机器 schema。每行范围独立，外部未决保留。
+输入身份 nil-studio/oasis7@f9d5a552d9af04c1b1398262808198a58e560230；新增 local anchors 是本文技术接受关系，非机器 schema。每行范围独立，外部未决保留。
 
 | 上游 requirement / acceptance | 具体 obligation 与条件 | 本设计条款 | 外部 owner / dependency | 排除或未覆盖 |
 | --- | --- | --- | --- | --- |

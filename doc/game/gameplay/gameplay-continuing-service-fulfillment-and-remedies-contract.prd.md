@@ -4,7 +4,7 @@
 - 设计适用性：simple-topic-exemption（PRD-only-sufficient）。本文件只拥有玩家规则、责任、程序和验收结果；技术状态、字段、执行/成本算法及持久恢复由独立配对专题 [持续服务执行设计](../../world-runtime/runtime/continuing-service-fulfillment-and-remedies.design.md#service-obligations)承接，不另建同名技术设计。
 - 专业归属与分类：承接既有 CR002，不新增产品需求或 Trace ID；服务制度属于版本化 L2 institution，通用身份、资源、成本与提交属于 Kernel，旧 native EconomicContract 为 compatibility keep，不选择或激活 SC-32 pilot。
 - Owner role：gameplay_designer；Runtime 拥有真实履约、资金与恢复，Agent/Viewer 消费同源结果，QA 拥有独立验收。
-- 固定输入：eng-cc/oasis7，ebd9b8431f2dc084c4ef6be3bcea9ca054ab2a81，2026-11-05。
+- 固定输入：nil-studio/oasis7，ebd9b8431f2dc084c4ef6be3bcea9ca054ab2a81，2026-11-05。
 - 唯一上游：[REQ-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-002)与[原 AC](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-002)。Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d。
 - 技术承接：[持续服务执行设计](../../world-runtime/runtime/continuing-service-fulfillment-and-remedies.design.md#service-obligations)；独立方法：[CSF-01–CSF-06](../../testing/manual/continuing-service-fulfillment-and-remedies-acceptance.manual.md#service-acceptance-scope)。
 

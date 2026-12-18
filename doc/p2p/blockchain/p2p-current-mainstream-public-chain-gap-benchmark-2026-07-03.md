@@ -128,7 +128,7 @@ Forbidden:
 <a id="recommended-execution-order"></a>
 ## 历史角色回报与执行建议来源
 
-当次角色回报与执行顺序见 [Task #1842 历史记录](https://github.com/eng-cc/oasis7/issues/1842#issuecomment-6162414656)。本文研究方法、固定窗口结论和 gap 矩阵继续保留；不将旧 all-pass 改写为当前 readiness。实际对外判断须重取同候选公开入口、runtime、hosted/API/Viewer 与 readiness evidence，optional proof lanes 不作为 promotion gates。
+当次角色回报与执行顺序见 [Task #1842 历史记录](https://github.com/nil-studio/oasis7/issues/1842#issuecomment-6162414656)。本文研究方法、固定窗口结论和 gap 矩阵继续保留；不将旧 all-pass 改写为当前 readiness。实际对外判断须重取同候选公开入口、runtime、hosted/API/Viewer 与 readiness evidence，optional proof lanes 不作为 promotion gates。
 
 ## External References
 

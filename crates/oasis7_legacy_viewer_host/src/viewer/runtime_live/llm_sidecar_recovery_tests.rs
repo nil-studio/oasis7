@@ -519,7 +519,6 @@ fn restore_reconciles_committed_runtime_record_without_sidecar_terminal_marker()
     let _ = std::fs::remove_file(path);
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn assert_terminal_marker_suppresses_queued_provider_decision(decision: AgentDecision) {
     let decision_kind = match &decision {
         AgentDecision::Act(_) => "action",
@@ -602,7 +601,6 @@ fn assert_terminal_marker_suppresses_queued_provider_decision(decision: AgentDec
     let _ = std::fs::remove_file(path);
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn provider_lineage_restore_terminal_marker_suppresses_queued_action_replay() {
     assert_terminal_marker_suppresses_queued_provider_decision(AgentDecision::Act(
@@ -613,7 +611,6 @@ fn provider_lineage_restore_terminal_marker_suppresses_queued_action_replay() {
     ));
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn provider_lineage_restore_terminal_marker_suppresses_queued_wait_replay() {
     assert_terminal_marker_suppresses_queued_provider_decision(AgentDecision::Wait);
@@ -705,282 +702,147 @@ fn provider_transport_exhaustion_closes_recovered_runtime_prefix_before_release(
 }
 
 #[test]
-fn restored_mismatched_active_identity_terminalizes_runtime_before_release() {
+fn restored_mismatched_or_missing_active_identity_terminalizes_runtime_and_feedback() {
     let _env_guard = crate::viewer::runtime_live::canonical_runtime_provider_env_lock()
         .lock()
         .expect("provider env lock");
-    let path = std::env::temp_dir().join(format!(
-        "oasis7-provider-quarantine-terminal-{}-{}.json",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("clock")
-            .as_nanos()
-    ));
-    let agent_id = "agent-mismatch-recovery";
-    let mut runtime_context = test_provider_context(
-        agent_id,
-        "turn-runtime-recovery",
-        "request-runtime-recovery",
-        1,
-    );
-    let digest = crate::simulator::h_v1(
-        "oasis7.test.quarantine-terminal-digest.v1",
-        &"quarantine-terminal",
-    );
-    runtime_context.request_context.observation_digest = digest.clone();
-    runtime_context.request_context.capability_catalog_digest = digest.clone();
-    runtime_context
-        .request_context
-        .capability_invocation_context_digest = digest.clone();
-    runtime_context.request_context.memory_snapshot_digest = digest.clone();
-    runtime_context.request_context.goal_snapshot_digest = digest.clone();
-    runtime_context.request_context.continuation_digest = digest.clone();
-    runtime_context
-        .request_context
-        .runtime_binding
-        .base_world_hash = digest.clone();
-    runtime_context
-        .request_context
-        .runtime_binding
-        .runtime_manifest_hash = digest.clone();
-    runtime_context.request_context.request_digest = digest.clone();
-    runtime_context.turn_context.request_digest = digest;
-    let mut active_marker = runtime_context.clone();
-    active_marker.request_context.agent_turn_id = "turn-marker-recovery".to_string();
-    active_marker.turn_context.agent_turn_id = "turn-marker-recovery".to_string();
-    active_marker.request_context.agent_session_id = "session-marker-recovery".to_string();
-    active_marker.turn_context.agent_session_id = "session-marker-recovery".to_string();
-    let marker_digest = crate::simulator::h_v1(
-        "oasis7.test.quarantine-terminal-marker-digest.v1",
-        &"quarantine-terminal-marker",
-    );
-    active_marker.request_context.request_digest = marker_digest.clone();
-    active_marker.turn_context.request_digest = marker_digest;
+    let stamp_digests =
+        |ctx: &mut cognition_context::ProviderContextState, domain: &str, tag: &str| {
+            let digest = crate::simulator::h_v1(domain, &tag);
+            ctx.request_context.observation_digest = digest.clone();
+            ctx.request_context.capability_catalog_digest = digest.clone();
+            ctx.request_context.capability_invocation_context_digest = digest.clone();
+            ctx.request_context.memory_snapshot_digest = digest.clone();
+            ctx.request_context.goal_snapshot_digest = digest.clone();
+            ctx.request_context.continuation_digest = digest.clone();
+            ctx.request_context.runtime_binding.base_world_hash = digest.clone();
+            ctx.request_context.runtime_binding.runtime_manifest_hash = digest.clone();
+            ctx.request_context.request_digest = digest.clone();
+            ctx.turn_context.request_digest = digest;
+        };
 
-    let mut world = oasis7_runtime_host::world::new();
-    world
-        .bind_cognition_runtime("world", "quarantine-branch", 0, None, "pending", 0)
-        .expect("Runtime cognition binding");
-    world.submit_action(RuntimeAction::RegisterAgent {
-        agent_id: agent_id.to_string(),
-        pos: GeoPos::new(0, 0, 0),
-    });
-    world.step().expect("register Runtime agent");
-    super::async_support::runtime_provider_prefix(&mut world, &active_marker)
-        .expect("persist Runtime prefix for mismatched recovery identity");
+    for with_conflicting_context in [true, false] {
+        let label = if with_conflicting_context {
+            "mismatch-recovery"
+        } else {
+            "missing-terminal"
+        };
+        let path = std::env::temp_dir().join(format!(
+            "oasis7-provider-{label}-{}-{}.json",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        let agent_id = format!("agent-{label}");
+        let req_id = format!("request-{label}");
+        let marker_turn = format!("turn-marker-{label}");
+        let marker_session = format!("session-marker-{label}");
 
-    let mut first = RuntimeLlmSidecar::new(ViewerLiveDecisionMode::Llm);
-    first.configure_provider_lineage_store(path.clone());
-    first.provider_agent_ids.insert(agent_id.to_string());
-    first
-        .provider_active_turns
-        .insert(agent_id.to_string(), active_marker.clone());
-    first
-        .provider_contexts
-        .insert(agent_id.to_string(), runtime_context);
-    first
-        .persist_provider_lineage()
-        .expect("persist mismatched active identity");
+        let mut runtime_context =
+            test_provider_context(&agent_id, "turn-runtime-recovery", &req_id, 1);
+        stamp_digests(
+            &mut runtime_context,
+            "oasis7.test.quarantine-terminal-digest.v1",
+            label,
+        );
+        let mut active_marker = runtime_context.clone();
+        active_marker.request_context.agent_turn_id = marker_turn.clone();
+        active_marker.turn_context.agent_turn_id = marker_turn.clone();
+        active_marker.request_context.agent_session_id = marker_session.clone();
+        active_marker.turn_context.agent_session_id = marker_session.clone();
+        let marker_digest = crate::simulator::h_v1(
+            "oasis7.test.quarantine-terminal-marker-digest.v1",
+            &marker_turn,
+        );
+        active_marker.request_context.request_digest = marker_digest.clone();
+        active_marker.turn_context.request_digest = marker_digest;
 
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm)
-            .with_provider_lineage_store(path.clone()),
-    )
-    .expect("Runtime live server");
-    server.world = world;
-    server
-        .llm_sidecar
-        .restore_provider_lineage(&server.world)
-        .expect("restore mismatched active identity");
-    assert!(
+        let mut world = oasis7_runtime_host::world::new();
+        world
+            .bind_cognition_runtime("world", &format!("{label}-branch"), 0, None, "pending", 0)
+            .expect("Runtime cognition binding");
+        world.submit_action(RuntimeAction::RegisterAgent {
+            agent_id: agent_id.clone(),
+            pos: GeoPos::new(0, 0, 0),
+        });
+        world.step().expect("register Runtime agent");
+        super::async_support::runtime_provider_prefix(&mut world, &active_marker)
+            .expect("persist Runtime prefix");
+
+        let mut first = RuntimeLlmSidecar::new(ViewerLiveDecisionMode::Llm);
+        first.configure_provider_lineage_store(path.clone());
+        first.provider_agent_ids.insert(agent_id.clone());
+        first
+            .provider_active_turns
+            .insert(agent_id.clone(), active_marker.clone());
+        if with_conflicting_context {
+            first
+                .provider_contexts
+                .insert(agent_id.clone(), runtime_context);
+        }
+        first
+            .persist_provider_lineage()
+            .expect("persist active identity");
+
+        let mut server = ViewerRuntimeLiveServer::new(
+            ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
+                .with_decision_mode(ViewerLiveDecisionMode::Llm)
+                .with_provider_lineage_store(path.clone()),
+        )
+        .expect("Runtime live server");
+        server.world = world;
         server
             .llm_sidecar
-            .provider_transport_exhausted
-            .contains(agent_id),
-        "restore must route the quarantine into terminalization"
-    );
-    let _trace = server
-        .enqueue_llm_action_from_sidecar()
-        .expect_err("quarantine must emit a terminal recovery trace");
-    let events = server.world.cognition()["cognition_journal"]["events"]
-        .as_array()
-        .expect("Runtime cognition journal events");
-    assert!(
-        events.iter().any(|event| {
+            .restore_provider_lineage(&server.world)
+            .expect("restore active identity");
+        assert!(
+            server
+                .llm_sidecar
+                .provider_transport_exhausted
+                .contains(&agent_id)
+        );
+        assert!(
+            server
+                .llm_sidecar
+                .provider_recovery_context(&agent_id)
+                .is_some()
+        );
+        let _trace = server
+            .enqueue_llm_action_from_sidecar()
+            .expect_err("must emit terminal recovery trace");
+        let events = server.world.cognition()["cognition_journal"]["events"]
+            .as_array()
+            .expect("Runtime cognition journal events");
+        assert!(events.iter().any(|event| {
             event["event_kind"] == "CognitionTurnFailed"
                 && event["agent_id"] == agent_id
-                && event["agent_turn_id"] == "turn-marker-recovery"
-        }),
-        "restored mismatch must terminalize the correlated Runtime turn: {events:?}"
-    );
-    assert!(
-        events.iter().any(|event| {
+                && event["agent_turn_id"] == marker_turn
+        }));
+        assert!(events.iter().any(|event| {
             event["event_kind"] == "CognitionTurnCompleted"
                 && event["status"] == "failed"
                 && event["agent_id"] == agent_id
-                && event["agent_turn_id"] == "turn-marker-recovery"
-        }),
-        "restored mismatch must append failed Runtime completion: {events:?}"
-    );
-    let feedback = server
-        .world
-        .runtime_feedback_outbox()
-        .expect("Runtime feedback outbox");
-    assert!(
-        feedback.iter().any(|record| {
+                && event["agent_turn_id"] == marker_turn
+        }));
+        let feedback = server
+            .world
+            .runtime_feedback_outbox()
+            .expect("Runtime feedback outbox");
+        assert!(feedback.iter().any(|record| {
             record.agent_subject == agent_id
-                && record.agent_session_id == "session-marker-recovery"
-                && record.agent_turn_id == "turn-marker-recovery"
-                && record.decision_request_id == "request-runtime-recovery"
+                && record.agent_session_id == marker_session
+                && record.agent_turn_id == marker_turn
+                && record.decision_request_id == req_id
                 && record.request_digest == active_marker.request_context.request_digest.to_string()
-        }),
-        "quarantine feedback must bind the Runtime-terminalized active marker identity: {feedback:?}"
-    );
-    assert!(
-        feedback.iter().all(|record| {
+        }));
+        assert!(feedback.iter().all(|record| {
             record.agent_session_id != "session-test"
                 && record.agent_turn_id != "turn-runtime-recovery"
-        }),
-        "conflicting provider context must not supply feedback identity: {feedback:?}"
-    );
-    let _ = std::fs::remove_file(path);
-}
-
-#[test]
-fn restored_missing_active_identity_terminalizes_runtime_and_feedback() {
-    let _env_guard = crate::viewer::runtime_live::canonical_runtime_provider_env_lock()
-        .lock()
-        .expect("provider env lock");
-    let path = std::env::temp_dir().join(format!(
-        "oasis7-provider-missing-terminal-{}-{}.json",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("clock")
-            .as_nanos()
-    ));
-    let agent_id = "agent-missing-terminal";
-    let mut active_marker = test_provider_context(
-        agent_id,
-        "turn-missing-terminal",
-        "request-missing-terminal",
-        1,
-    );
-    active_marker.request_context.agent_session_id = "session-missing-terminal".to_string();
-    active_marker.turn_context.agent_session_id = "session-missing-terminal".to_string();
-    let marker_digest = crate::simulator::h_v1(
-        "oasis7.test.missing-terminal-digest.v1",
-        &"missing-terminal",
-    );
-    active_marker.request_context.observation_digest = marker_digest.clone();
-    active_marker.request_context.capability_catalog_digest = marker_digest.clone();
-    active_marker
-        .request_context
-        .capability_invocation_context_digest = marker_digest.clone();
-    active_marker.request_context.memory_snapshot_digest = marker_digest.clone();
-    active_marker.request_context.goal_snapshot_digest = marker_digest.clone();
-    active_marker.request_context.continuation_digest = marker_digest.clone();
-    active_marker
-        .request_context
-        .runtime_binding
-        .base_world_hash = marker_digest.clone();
-    active_marker
-        .request_context
-        .runtime_binding
-        .runtime_manifest_hash = marker_digest.clone();
-    active_marker.request_context.request_digest = marker_digest.clone();
-    active_marker.turn_context.request_digest = marker_digest;
-
-    let mut world = oasis7_runtime_host::world::new();
-    world
-        .bind_cognition_runtime("world", "missing-terminal-branch", 0, None, "pending", 0)
-        .expect("Runtime cognition binding");
-    world.submit_action(RuntimeAction::RegisterAgent {
-        agent_id: agent_id.to_string(),
-        pos: GeoPos::new(0, 0, 0),
-    });
-    world.step().expect("register Runtime agent");
-    super::async_support::runtime_provider_prefix(&mut world, &active_marker)
-        .expect("persist Runtime prefix for missing identity");
-
-    let mut first = RuntimeLlmSidecar::new(ViewerLiveDecisionMode::Llm);
-    first.configure_provider_lineage_store(path.clone());
-    first.provider_agent_ids.insert(agent_id.to_string());
-    first
-        .provider_active_turns
-        .insert(agent_id.to_string(), active_marker.clone());
-    // Deliberately omit provider_contexts: restore has only the Runtime active
-    // marker and must carry it through terminalization and feedback.
-    first
-        .persist_provider_lineage()
-        .expect("persist missing active identity");
-
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm)
-            .with_provider_lineage_store(path.clone()),
-    )
-    .expect("Runtime live server");
-    server.world = world;
-    server
-        .llm_sidecar
-        .restore_provider_lineage(&server.world)
-        .expect("restore missing active identity");
-    assert!(
-        server
-            .llm_sidecar
-            .provider_recovery_context(agent_id)
-            .is_some(),
-        "missing active identity must remain recoverable before the control pass"
-    );
-    let _trace = server
-        .enqueue_llm_action_from_sidecar()
-        .expect_err("missing identity must emit a terminal recovery trace");
-    let events = server.world.cognition()["cognition_journal"]["events"]
-        .as_array()
-        .expect("Runtime cognition journal events");
-    assert!(
-        events.iter().any(|event| {
-            event["event_kind"] == "CognitionTurnFailed"
-                && event["agent_id"] == agent_id
-                && event["agent_session_id"] == "session-missing-terminal"
-                && event["agent_turn_id"] == "turn-missing-terminal"
-                && event["decision_request_id"] == "request-missing-terminal"
-                && event["request_digest"]
-                    == active_marker.request_context.request_digest.to_string()
-        }),
-        "missing identity must produce Runtime terminalization evidence: {events:?}"
-    );
-    assert!(
-        events.iter().any(|event| {
-            event["event_kind"] == "CognitionTurnCompleted"
-                && event["status"] == "failed"
-                && event["agent_id"] == agent_id
-                && event["agent_session_id"] == "session-missing-terminal"
-                && event["agent_turn_id"] == "turn-missing-terminal"
-                && event["decision_request_id"] == "request-missing-terminal"
-                && event["request_digest"]
-                    == active_marker.request_context.request_digest.to_string()
-        }),
-        "missing identity must produce a Runtime failed completion: {events:?}"
-    );
-    let feedback = server
-        .world
-        .runtime_feedback_outbox()
-        .expect("Runtime feedback outbox");
-    assert!(
-        feedback.iter().any(|record| {
-            record.agent_subject == agent_id
-                && record.agent_session_id == "session-missing-terminal"
-                && record.agent_turn_id == "turn-missing-terminal"
-                && record.decision_request_id == "request-missing-terminal"
-                && record.request_digest == active_marker.request_context.request_digest.to_string()
-        }),
-        "missing identity feedback must preserve the Runtime marker identity: {feedback:?}"
-    );
-    let _ = std::fs::remove_file(path);
+        }));
+        let _ = std::fs::remove_file(path);
+    }
 }
 
 #[test]
@@ -991,7 +853,6 @@ fn provider_wake_handoff_failure_retains_terminal_identity_for_recovery() {
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let _provider_env_snapshot = ProviderEnvSnapshot::capture(&[
         VIEWER_AGENT_DECISION_SOURCE_ENV,
-        VIEWER_AGENT_PROVIDER_MODE_ENV,
         VIEWER_AGENT_PROVIDER_URL_ENV,
     ]);
 

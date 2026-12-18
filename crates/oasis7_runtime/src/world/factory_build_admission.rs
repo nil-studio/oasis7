@@ -59,6 +59,12 @@ trait AdmissionRead {
     fn factory_retired(&mut self, factory_id: &str) -> PaidResult<bool>;
     fn factory_occupied(&mut self, factory_id: &str) -> PaidResult<bool>;
     fn starter_blocker(&mut self, now: WorldTime) -> PaidResult<Option<RuleNote<Self::Hold>>>;
+    fn progression_blocker(
+        &mut self,
+        factory_id: &str,
+        has_starter_chain: bool,
+        now: WorldTime,
+    ) -> PaidResult<Option<RuleNote<Self::Hold>>>;
     fn electricity(&mut self, builder: &str) -> PaidResult<i64>;
     fn material_balance(&mut self, ledger: &MaterialLedgerId, kind: &str) -> PaidResult<i64>;
 }
@@ -354,6 +360,25 @@ fn decide<'a, R: AdmissionRead>(
     {
         return Ok(Err(Rejected::Rule(reason)));
     }
+    if oasis7_agent_api::world_quote::is_progression_factory_kind_id(id) {
+        let has_starter_chain = (state
+            .factory_profiles
+            .contains_key(crate::STARTER_SMELTER_FACTORY_ID)
+            || industry.is_some_and(|rows| {
+                rows.factories
+                    .contains_key(crate::STARTER_SMELTER_FACTORY_ID)
+            }))
+            && (state
+                .factory_profiles
+                .contains_key(crate::STARTER_ASSEMBLER_FACTORY_ID)
+                || industry.is_some_and(|rows| {
+                    rows.factories
+                        .contains_key(crate::STARTER_ASSEMBLER_FACTORY_ID)
+                }));
+        if let Some(reason) = read.progression_blocker(id, has_starter_chain, now)? {
+            return Ok(Err(Rejected::Rule(reason)));
+        }
+    }
     if spec.recipe_slots == 0 {
         deny!("recipe_slots must be > 0");
     }
@@ -588,6 +613,27 @@ impl AdmissionRead for HotAdmission<'_> {
             .map(|text| RuleNote { text, _fee: () }))
     }
 
+    fn progression_blocker(
+        &mut self,
+        factory_id: &str,
+        has_starter_chain: bool,
+        now: WorldTime,
+    ) -> PaidResult<Option<RuleNote<()>>> {
+        let reason = match self
+            .0
+            .state
+            .progression_factory_build_blocker_with_chain_and_work(
+                factory_id,
+                has_starter_chain,
+                now,
+                &mut |_, _| Ok::<_, std::convert::Infallible>(()),
+            ) {
+            Ok(value) => value,
+            Err(never) => match never {},
+        };
+        Ok(reason.map(|text| RuleNote { text, _fee: () }))
+    }
+
     fn electricity(&mut self, builder: &str) -> PaidResult<i64> {
         Ok(self.0.state.agents.get(builder).map_or(0, |agent| {
             agent.state.resources.get(ResourceKind::Electricity)
@@ -694,6 +740,27 @@ impl<C: FnMut() -> bool, R: PaidBuildAdmissionRead<C>> AdmissionRead
                     .charge_work(visits, bytes)
                     .map_err(PagedActionError::from)
             })?;
+        Ok(reason.map(|text| RuleNote { text, _fee: limits }))
+    }
+
+    fn progression_blocker(
+        &mut self,
+        factory_id: &str,
+        has_starter_chain: bool,
+        now: WorldTime,
+    ) -> PaidResult<Option<RuleNote<MemoryReservation>>> {
+        let limits = self.hold(oasis7_world_state::state::STARTER_FEASIBILITY_SCRATCH_V1)?;
+        let state = self.state;
+        let reason = state.progression_factory_build_blocker_with_chain_and_work(
+            factory_id,
+            has_starter_chain,
+            now,
+            &mut |visits, bytes| {
+                self.ctx
+                    .charge_work(visits, bytes)
+                    .map_err(PagedActionError::from)
+            },
+        )?;
         Ok(reason.map(|text| RuleNote { text, _fee: limits }))
     }
 

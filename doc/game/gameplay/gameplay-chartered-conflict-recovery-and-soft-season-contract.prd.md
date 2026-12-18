@@ -2,7 +2,7 @@
 
 - Owner role：`gameplay_designer`；Runtime、区域/资产、授权、QA 和玩家体验 owner 共同审读。
 - 生命周期：`active`；交付目标政策与验收，不声明实现、平衡、玩家可用或发行。
-- 固定输入：`eng-cc/oasis7@cca8cda97cf121ebc1e25e96d6b0204a421323ea`，2026-11-05。原产品范围是[区域冲突专题](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-001)；地点权利政策只由[区域 tenure 合同](gameplay-regional-charter-tenure-funding-contract.prd.md#tenure-policy)拥有。
+- 固定输入：`nil-studio/oasis7@cca8cda97cf121ebc1e25e96d6b0204a421323ea`，2026-11-05。原产品范围是[区域冲突专题](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-001)；地点权利政策只由[区域 tenure 合同](gameplay-regional-charter-tenure-funding-contract.prd.md#tenure-policy)拥有。
 - 设计适用性：`simple-topic-exemption`（`PRD-only-sufficient`）。本文件拥有玩家选择、冲突/损失/赛季政策和验收；执行、状态、预算、读面、恢复由[冲突连续性设计](../../world-runtime/runtime/chartered-conflict-assets-and-soft-season-continuity.design.md#conflict-authority)及[tenure 设计](../../world-runtime/runtime/location-tenure-and-disposition.design.md#tenure-identity)承接。
 
 <a id="chartered-conflict-recovery-goals-and-scope"></a>

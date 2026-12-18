@@ -128,10 +128,6 @@ fn hosted_local_mock_seeded_agent_negotiates_prompt_control_result_capability() 
             "provider_backed",
         );
         oasis7_hosted_access::process_env::set_var(
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
-            "provider_backed",
-        );
-        oasis7_hosted_access::process_env::set_var(
             VIEWER_AGENT_PROVIDER_BACKEND_ENV,
             "provider_local_mock",
         );
@@ -564,83 +560,62 @@ fn runtime_background_play_throttles_full_snapshots() {
 }
 
 #[test]
-fn runtime_decision_failure_reason_includes_upstream_trace() {
-    let trace = AgentDecisionTrace {
-        agent_id: "agent-0".to_string(),
-        time: 1,
-        decision: AgentDecision::Wait,
-        llm_input: None,
-        llm_output: Some(
+fn runtime_decision_failure_reason_includes_and_safely_truncates_utf8_upstream_trace() {
+    for (upstream_trace, expect_truncated) in [
+        (
             serde_json::json!({
-                "provider_error": {
-                    "code": "provider_gateway_unreachable",
-                    "retryable": true,
+                "stage": "decision_invocation",
+                "diagnostics": {
+                    "status_code": 200,
+                    "data_event_count": 2,
                 },
-                "upstream_trace": {
-                    "stage": "decision_invocation",
-                    "diagnostics": {
-                        "status_code": 200,
-                        "data_event_count": 2,
+            }),
+            false,
+        ),
+        (
+            serde_json::json!({
+                "error_summary": "余额不足".repeat(500),
+            }),
+            true,
+        ),
+    ] {
+        let trace = AgentDecisionTrace {
+            agent_id: "agent-0".to_string(),
+            time: 1,
+            decision: AgentDecision::Wait,
+            llm_input: None,
+            llm_output: Some(
+                serde_json::json!({
+                    "provider_error": {
+                        "code": "provider_gateway_unreachable",
+                        "retryable": true,
                     },
-                },
-            })
-            .to_string(),
-        ),
-        llm_error: Some("provider_gateway_unreachable: upstream failed".to_string()),
-        parse_error: None,
-        llm_diagnostics: None,
-        llm_effect_intents: Vec::new(),
-        llm_effect_receipts: Vec::new(),
-        llm_step_trace: Vec::new(),
-        llm_prompt_section_trace: Vec::new(),
-        llm_chat_messages: Vec::new(),
-    };
+                    "upstream_trace": upstream_trace,
+                })
+                .to_string(),
+            ),
+            llm_error: Some("provider_gateway_unreachable: upstream failed".to_string()),
+            parse_error: None,
+            llm_diagnostics: None,
+            llm_effect_intents: Vec::new(),
+            llm_effect_receipts: Vec::new(),
+            llm_step_trace: Vec::new(),
+            llm_prompt_section_trace: Vec::new(),
+            llm_chat_messages: Vec::new(),
+        };
 
-    let reason = append_decision_upstream_trace(
-        "provider_gateway_unreachable: upstream failed".to_string(),
-        &trace,
-    );
+        let reason = append_decision_upstream_trace(
+            "provider_gateway_unreachable: upstream failed".to_string(),
+            &trace,
+        );
 
-    assert!(reason.contains("upstream_trace="));
-    assert!(reason.contains("\"data_event_count\":2"));
-}
-
-#[test]
-fn runtime_decision_failure_reason_truncates_utf8_trace_safely() {
-    let trace = AgentDecisionTrace {
-        agent_id: "agent-0".to_string(),
-        time: 1,
-        decision: AgentDecision::Wait,
-        llm_input: None,
-        llm_output: Some(
-            serde_json::json!({
-                "provider_error": {
-                    "code": "provider_gateway_unreachable",
-                    "retryable": true,
-                },
-                "upstream_trace": {
-                    "error_summary": "余额不足".repeat(500),
-                },
-            })
-            .to_string(),
-        ),
-        llm_error: Some("provider_gateway_unreachable: upstream failed".to_string()),
-        parse_error: None,
-        llm_diagnostics: None,
-        llm_effect_intents: Vec::new(),
-        llm_effect_receipts: Vec::new(),
-        llm_step_trace: Vec::new(),
-        llm_prompt_section_trace: Vec::new(),
-        llm_chat_messages: Vec::new(),
-    };
-
-    let reason = append_decision_upstream_trace(
-        "provider_gateway_unreachable: upstream failed".to_string(),
-        &trace,
-    );
-
-    assert!(reason.contains("upstream_trace="));
-    assert!(reason.ends_with("..."));
+        assert!(reason.contains("upstream_trace="));
+        if expect_truncated {
+            assert!(reason.ends_with("..."));
+        } else {
+            assert!(reason.contains("\"data_event_count\":2"));
+        }
+    }
 }
 
 #[test]
@@ -876,4 +851,144 @@ fn assert_provider_gateway_timeout_recovery_hint() {
         hint.contains("proxy/upstream provider reachability"),
         "timeout hint should explain the likely operator checks"
     );
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn runtime_prompt_control_unnegotiated_writes_do_not_change_local_or_hosted_state() {
+    assert_unnegotiated_prompt_writes_do_not_change_state(false);
+    assert_unnegotiated_prompt_writes_do_not_change_state(true);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn assert_unnegotiated_prompt_writes_do_not_change_state(hosted: bool) {
+    use crate::viewer::{
+        PromptControlApplyRequest, PromptControlAuthIntent, PromptControlCommand,
+        PromptControlRollbackRequest,
+    };
+
+    let _llm_guard = lock_test_llm_env();
+    let _strong_auth_guard = lock_test_hosted_strong_auth_env();
+    let mut server = ViewerRuntimeLiveServer::new(
+        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
+            .with_decision_mode(ViewerLiveDecisionMode::Llm)
+            .with_hosted_public_join_mode(hosted),
+    )
+    .unwrap();
+    let agent_id = server.world.state().agents.keys().next().unwrap().clone();
+    let player_id = "player-hosted-legacy-refusal";
+    let (player_public_key, player_private_key) = test_signer(104);
+    let (backend_public_key, backend_private_key) = test_signer(105);
+    // SAFETY: The test holds the hosted strong-auth environment guard.
+    unsafe {
+        oasis7_hosted_access::process_env::set_var(
+            HOSTED_STRONG_AUTH_GRANT_PUBLIC_KEY_ENV,
+            backend_public_key.as_str(),
+        );
+    }
+    let registration = register_runtime_session(
+        &mut server,
+        player_id,
+        Some(agent_id.as_str()),
+        1,
+        &player_public_key,
+        &player_private_key,
+    );
+    assert_eq!(
+        registration.status,
+        AuthoritativeRecoveryStatus::SessionRegistered
+    );
+    let now = test_now_unix_ms();
+    let grant = |action| {
+        crate::viewer::sign_hosted_prompt_control_strong_auth_grant(
+            action,
+            player_id,
+            &player_public_key,
+            &agent_id,
+            now.saturating_sub(1_000),
+            now.saturating_add(60_000),
+            &backend_public_key,
+            &backend_private_key,
+        )
+        .unwrap()
+    };
+    let mut apply = signed_prompt_control_apply_request(
+        PromptControlApplyRequest {
+            agent_id: agent_id.clone(),
+            player_id: player_id.into(),
+            expected_version: Some(0),
+            system_prompt_override: Some(Some("must not apply".into())),
+            ..Default::default()
+        },
+        PromptControlAuthIntent::Apply,
+        2,
+        &player_public_key,
+        &player_private_key,
+    );
+    apply.strong_auth_grant = Some(grant("prompt_control_apply"));
+    let mut rollback = PromptControlRollbackRequest {
+        agent_id: agent_id.clone(),
+        player_id: player_id.into(),
+        public_key: Some(player_public_key.clone()),
+        expected_version: Some(0),
+        to_version: 0,
+        ..Default::default()
+    };
+    rollback.auth = Some(
+        crate::viewer::sign_prompt_control_rollback_auth_proof(
+            &rollback,
+            3,
+            &player_public_key,
+            &player_private_key,
+        )
+        .unwrap(),
+    );
+    rollback.strong_auth_grant = Some(grant("prompt_control_rollback"));
+    let mutation_fingerprint = |server: &ViewerRuntimeLiveServer| {
+        serde_json::json!({
+            "prompt_profiles": server.llm_sidecar.prompt_profiles,
+            "player_auth_last_nonce": server.llm_sidecar.player_auth_last_nonce,
+            "agent_player_bindings": server.llm_sidecar.agent_player_bindings,
+            "capability_contexts": server.world.capability_invocation_contexts(),
+            "provider_contexts_empty": server.llm_sidecar.provider_contexts_empty(),
+            "result_ledger_len": server.prompt_control_authority.result_ledger.len(),
+            "pending_virtual_events": format!("{:?}", server.pending_virtual_events),
+        })
+    };
+    let before = mutation_fingerprint(&server);
+    let mut session = RuntimeLiveSession::new();
+    let (mut writer, peer) = test_writer_pair();
+    let session_feedback_before = format!("{:?}", session.local_gameplay_feedback.lock().unwrap());
+    for command in [
+        PromptControlCommand::Apply { request: apply },
+        PromptControlCommand::Rollback { request: rollback },
+    ] {
+        server
+            .handle_request(
+                ViewerRequest::PromptControl {
+                    command: Box::new(command),
+                },
+                &mut session,
+                &mut writer,
+            )
+            .unwrap();
+        let responses = read_available_runtime_live_responses(&peer, Duration::from_millis(25));
+        match responses.as_slice() {
+            [ViewerResponse::PromptControlError { error }] => {
+                assert_eq!(error.code, "prompt_control_capability_required");
+                assert!(
+                    error.agent_id.is_none(),
+                    "refusal must not expose profile data"
+                );
+            }
+            other => panic!("expected capability refusal, got {other:?}"),
+        }
+        assert_eq!(mutation_fingerprint(&server), before);
+        assert_eq!(
+            format!("{:?}", session.local_gameplay_feedback.lock().unwrap()),
+            session_feedback_before,
+            "refused writes must not replace the connection's pending gameplay feedback"
+        );
+    }
+    clear_hosted_strong_auth_env();
 }

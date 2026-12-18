@@ -479,14 +479,29 @@ mod tests {
         let branch = tx
             .begin_staged_branch_v1(&mut common, &tx.guard(), &live)
             .unwrap();
-        assert!(tx.validate_bootstrap_read_only_v1(&live).is_err());
+        assert!(matches!(
+            tx.validate_bootstrap_read_only_v1(&live),
+            Err(ExecutionError::Invalid(
+                "bootstrap transaction is not pristine read-only"
+            ))
+        ));
         branch.discard(&mut tx, &mut common, &live).unwrap();
-        assert!(tx.validate_bootstrap_read_only_v1(&live).is_err());
+        assert!(matches!(
+            tx.validate_bootstrap_read_only_v1(&live),
+            Err(ExecutionError::Invalid(
+                "bootstrap transaction is not pristine read-only"
+            ))
+        ));
         let mut tx =
             ExecutionTransaction::begin(parent(), [1; 32], &pages, &memory, limits()).unwrap();
         tx.write(StateNamespaceV1::Business, b"same-value", None)
             .unwrap();
-        assert!(tx.validate_bootstrap_read_only_v1(&live).is_err());
+        assert!(matches!(
+            tx.validate_bootstrap_read_only_v1(&live),
+            Err(ExecutionError::Invalid(
+                "bootstrap transaction is not pristine read-only"
+            ))
+        ));
         assert_eq!(tx.dirty, 0);
     }
     #[test]
@@ -523,7 +538,10 @@ mod tests {
         let source = tx.guard();
         let other =
             ExecutionTransaction::begin(parent(), [1; 32], &pages, &memory, limits()).unwrap();
-        assert!(other.validate_read_source_guard(&source, &live).is_err());
+        assert!(matches!(
+            other.validate_read_source_guard(&source, &live),
+            Err(ExecutionError::StaleGuard)
+        ));
         let mut changed = live;
         changed.authority.epoch += 1;
         assert!(matches!(
@@ -540,7 +558,10 @@ mod tests {
             Err(ExecutionError::StaleGuard)
         ));
         let source = tx.guard();
-        assert!(tx.read(StateNamespaceV1::Business, b"").is_err());
+        assert!(matches!(
+            tx.read(StateNamespaceV1::Business, b""),
+            Err(ExecutionError::ResourceLimited("read-set entries"))
+        ));
         assert!(matches!(
             tx.validate_read_source_guard(&source, &live),
             Err(ExecutionError::Aborted)
@@ -548,8 +569,8 @@ mod tests {
     }
     #[test]
     fn readonly_source_guard_rejects_both_branch_resolutions() {
+        let memory = MemoryBudget::new(32 << 20, 1 << 20).unwrap();
         for commit in [false, true] {
-            let memory = MemoryBudget::new(32 << 20, 1 << 20).unwrap();
             let pages = Empty;
             let work = FormalBoundedWorkV1::new(100_000, 16 << 20).unwrap();
             let mut stop = || false;
@@ -610,7 +631,10 @@ mod tests {
             .begin_staged_branch_v1(&mut common, &original, &live)
             .unwrap();
         tx.validate_transaction_identity(&original).unwrap();
-        assert!(tx.validate_exact_transaction_identity(&original).is_err());
+        assert!(matches!(
+            tx.validate_exact_transaction_identity(&original),
+            Err(ExecutionError::StaleGuard)
+        ));
         tx.write(StateNamespaceV1::Business, b"parent", Some([3; 32]))
             .unwrap();
         tx.write(StateNamespaceV1::Business, b"only-child", Some([4; 32]))
@@ -636,17 +660,21 @@ mod tests {
         assert_eq!(tx.ordered_fact_count(), 1);
         assert!(work.remaining_steps() < during && during < before);
         tx.validate_transaction_identity(&original).unwrap();
-        assert!(tx.validate_transaction_identity(&child).is_err());
+        assert!(matches!(
+            tx.validate_transaction_identity(&child),
+            Err(ExecutionError::StaleGuard)
+        ));
         assert_eq!(evidence.disposition(), StagedBranchDispositionV1::Discarded);
         let rebound = evidence
             .rebind_source_guard(&child, &tx, &common, &live)
             .unwrap();
         tx.validate_guard(&rebound, &live).unwrap();
-        assert!(
-            evidence
-                .rebind_source_guard(&original, &tx, &common, &live)
-                .is_err()
-        );
+        assert!(matches!(
+            evidence.rebind_source_guard(&original, &tx, &common, &live),
+            Err(StagedExecutionBranchErrorV1::Execution(
+                ExecutionError::StaleGuard
+            ))
+        ));
     }
     #[test]
     fn commit_moves_actual_facts_and_rejoins_only_the_exact_finished_child() {
@@ -677,17 +705,21 @@ mod tests {
             Some([3; 32])
         );
         assert_eq!(tx.ordered_fact(0).unwrap().id, [4; 32]);
-        assert!(tx.validate_transaction_identity(&child).is_err());
+        assert!(matches!(
+            tx.validate_transaction_identity(&child),
+            Err(ExecutionError::StaleGuard)
+        ));
         let rebound = evidence
             .rebind_source_guard(&child, &tx, &common, &live)
             .unwrap();
         tx.validate_guard(&rebound, &live).unwrap();
         tx.read(StateNamespaceV1::Business, b"new-read").unwrap();
-        assert!(
-            evidence
-                .rebind_source_guard(&child, &tx, &common, &live)
-                .is_err()
-        );
+        assert!(matches!(
+            evidence.rebind_source_guard(&child, &tx, &common, &live),
+            Err(StagedExecutionBranchErrorV1::Execution(
+                ExecutionError::StaleGuard
+            ))
+        ));
     }
     #[test]
     fn abandoned_stage_and_swallowed_child_error_cannot_escape_poison() {
@@ -703,7 +735,10 @@ mod tests {
             .begin_staged_branch_v1(&mut common, &tx.guard(), &live)
             .unwrap();
         drop(branch);
-        assert!(tx.validate_guard(&tx.guard(), &live).is_err());
+        assert!(matches!(
+            tx.validate_guard(&tx.guard(), &live),
+            Err(ExecutionError::Aborted)
+        ));
         let mut tx =
             ExecutionTransaction::begin(parent(), [1; 32], &pages, &memory, limits()).unwrap();
         let branch = tx
@@ -711,8 +746,16 @@ mod tests {
             .unwrap();
         let _: Result<(), ExecutionError> =
             tx.contribute(|_| Err(ExecutionError::Invalid("sentinel")));
-        assert!(branch.discard(&mut tx, &mut common, &live).is_err());
-        assert!(tx.validate_guard(&tx.guard(), &live).is_err());
+        assert!(matches!(
+            branch.discard(&mut tx, &mut common, &live),
+            Err(StagedExecutionBranchErrorV1::Execution(
+                ExecutionError::Aborted
+            ))
+        ));
+        assert!(matches!(
+            tx.validate_guard(&tx.guard(), &live),
+            Err(ExecutionError::Aborted)
+        ));
     }
     #[test]
     fn nested_commit_then_outer_discard_retains_reads_and_requires_each_rejoin() {
@@ -738,9 +781,18 @@ mod tests {
             .unwrap();
         tx.validate_transaction_identity(&root).unwrap();
         tx.validate_transaction_identity(&outer_guard).unwrap();
-        assert!(tx.validate_exact_transaction_identity(&root).is_err());
-        assert!(tx.validate_guard(&outer_guard, &live).is_err());
-        assert!(tx.validate_read_source_guard(&root, &live).is_err());
+        assert!(matches!(
+            tx.validate_exact_transaction_identity(&root),
+            Err(ExecutionError::StaleGuard)
+        ));
+        assert!(matches!(
+            tx.validate_guard(&outer_guard, &live),
+            Err(ExecutionError::StaleGuard)
+        ));
+        assert!(matches!(
+            tx.validate_read_source_guard(&root, &live),
+            Err(ExecutionError::StaleGuard)
+        ));
         tx.read(StateNamespaceV1::Business, b"inner-read").unwrap();
         tx.write(StateNamespaceV1::Business, b"inner", Some([3; 32]))
             .unwrap();
@@ -756,18 +808,27 @@ mod tests {
             .rebind_source_guard(&child, &tx, &common, &live)
             .unwrap();
         tx.validate_exact_transaction_identity(&rebound).unwrap();
-        assert!(tx.validate_transaction_identity(&child).is_err());
+        assert!(matches!(
+            tx.validate_transaction_identity(&child),
+            Err(ExecutionError::StaleGuard)
+        ));
         let outer_receipt = outer.discard(&mut tx, &mut common, &live).unwrap();
-        assert!(inner_receipt.validate_parent(&tx, &common, &live).is_err());
+        assert!(matches!(
+            inner_receipt.validate_parent(&tx, &common, &live),
+            Err(StagedExecutionBranchErrorV1::Execution(
+                ExecutionError::StaleGuard
+            ))
+        ));
         let final_guard = outer_receipt
             .rebind_source_guard(&rebound, &tx, &common, &live)
             .unwrap();
         tx.validate_guard(&final_guard, &live).unwrap();
-        assert!(
-            outer_receipt
-                .rebind_source_guard(&child, &tx, &common, &live)
-                .is_err()
-        );
+        assert!(matches!(
+            outer_receipt.rebind_source_guard(&child, &tx, &common, &live),
+            Err(StagedExecutionBranchErrorV1::Execution(
+                ExecutionError::StaleGuard
+            ))
+        ));
         assert_eq!(
             tx.read(StateNamespaceV1::Business, b"root").unwrap(),
             Some([1; 32])
@@ -781,8 +842,8 @@ mod tests {
     }
     #[test]
     fn abandoning_or_resolving_outer_with_live_inner_poison_all_descendants() {
+        let memory = MemoryBudget::new(64 << 20, 1 << 20).unwrap();
         for abandon in [true, false] {
-            let memory = MemoryBudget::new(64 << 20, 1 << 20).unwrap();
             let pages = Empty;
             let work = FormalBoundedWorkV1::new(1_000_000, 64 << 20).unwrap();
             let mut stop = || false;
@@ -799,17 +860,27 @@ mod tests {
             if abandon {
                 drop(outer)
             } else {
-                assert!(outer.discard(&mut tx, &mut common, &live).is_err())
+                assert!(matches!(
+                    outer.discard(&mut tx, &mut common, &live),
+                    Err(StagedExecutionBranchErrorV1::Execution(
+                        ExecutionError::StaleGuard
+                    ))
+                ))
             }
             assert!(matches!(
                 tx.validate_guard(&tx.guard(), &live),
                 Err(ExecutionError::Aborted)
             ));
-            assert!(inner.commit(&mut tx, &mut common, &live).is_err());
-            assert!(
-                tx.read(StateNamespaceV1::Business, b"cannot-escape")
-                    .is_err()
-            );
+            assert!(matches!(
+                inner.commit(&mut tx, &mut common, &live),
+                Err(StagedExecutionBranchErrorV1::Execution(
+                    ExecutionError::Aborted
+                ))
+            ));
+            assert!(matches!(
+                tx.read(StateNamespaceV1::Business, b"cannot-escape"),
+                Err(ExecutionError::Aborted)
+            ));
         }
     }
     #[test]
@@ -853,8 +924,8 @@ mod tests {
 
     #[test]
     fn nested_unwind_and_swallowed_inner_abort_never_restore_live_outer() {
+        let memory = MemoryBudget::new(64 << 20, 1 << 20).unwrap();
         for unwind in [true, false] {
-            let memory = MemoryBudget::new(64 << 20, 1 << 20).unwrap();
             let pages = Empty;
             let work = FormalBoundedWorkV1::new(1_000_000, 64 << 20).unwrap();
             let mut stop = || false;
@@ -871,21 +942,35 @@ mod tests {
                         .begin_staged_branch_v1(&mut common, &tx.guard(), &live)
                         .unwrap();
                     panic!("nested staged fixture unwind");
-                }));
-                assert!(caught.is_err());
+                }))
+                .expect_err("nested staged branch unwind must propagate");
+                assert_eq!(
+                    caught.downcast_ref::<&str>(),
+                    Some(&"nested staged fixture unwind")
+                );
             } else {
                 let inner = tx
                     .begin_staged_branch_v1(&mut common, &tx.guard(), &live)
                     .unwrap();
                 let _: Result<(), ExecutionError> =
                     tx.contribute(|_| Err(ExecutionError::Invalid("nested sentinel")));
-                assert!(inner.discard(&mut tx, &mut common, &live).is_err());
+                assert!(matches!(
+                    inner.discard(&mut tx, &mut common, &live),
+                    Err(StagedExecutionBranchErrorV1::Execution(
+                        ExecutionError::Aborted
+                    ))
+                ));
             }
             assert!(matches!(
                 tx.validate_guard(&tx.guard(), &live),
                 Err(ExecutionError::Aborted)
             ));
-            assert!(outer.commit(&mut tx, &mut common, &live).is_err());
+            assert!(matches!(
+                outer.commit(&mut tx, &mut common, &live),
+                Err(StagedExecutionBranchErrorV1::Execution(
+                    ExecutionError::Aborted
+                ))
+            ));
         }
     }
     #[test]
@@ -912,30 +997,51 @@ mod tests {
         let closed = tx.guard();
         tx.validate_transaction_identity(&root).unwrap();
         tx.validate_transaction_identity(&outer_guard).unwrap();
-        assert!(tx.validate_transaction_identity(&foreign_guard).is_err());
+        assert!(matches!(
+            tx.validate_transaction_identity(&foreign_guard),
+            Err(ExecutionError::StaleGuard)
+        ));
         first.discard(&mut tx, &mut common, &live).unwrap();
         assert_ne!(closed.owner.closed_end.load(Ordering::Acquire), 0);
         // A resolved descendant cannot be read in its restored parent.
-        assert!(tx.validate_transaction_identity(&closed).is_err());
+        assert!(matches!(
+            tx.validate_transaction_identity(&closed),
+            Err(ExecutionError::StaleGuard)
+        ));
         let sibling = tx
             .begin_staged_branch_v1(&mut common, &tx.guard(), &live)
             .unwrap();
         assert!(closed.owner.start < tx.owner.start);
         assert!(Arc::ptr_eq(&closed.owner.domain, &tx.owner.domain));
         // Merely sharing a domain and being older cannot admit a closed sibling.
-        assert!(tx.validate_transaction_identity(&closed).is_err());
-        assert!(
-            tx.validate_exact_transaction_identity(&outer_guard)
-                .is_err()
-        );
-        assert!(tx.validate_guard(&outer_guard, &live).is_err());
-        assert!(tx.validate_read_source_guard(&outer_guard, &live).is_err());
+        assert!(matches!(
+            tx.validate_transaction_identity(&closed),
+            Err(ExecutionError::StaleGuard)
+        ));
+        assert!(matches!(
+            tx.validate_exact_transaction_identity(&outer_guard),
+            Err(ExecutionError::StaleGuard)
+        ));
+        assert!(matches!(
+            tx.validate_guard(&outer_guard, &live),
+            Err(ExecutionError::StaleGuard)
+        ));
+        assert!(matches!(
+            tx.validate_read_source_guard(&outer_guard, &live),
+            Err(ExecutionError::StaleGuard)
+        ));
         tx.validate_transaction_identity(&root).unwrap();
         tx.validate_transaction_identity(&outer_guard).unwrap();
         sibling.commit(&mut tx, &mut common, &live).unwrap();
         outer.commit(&mut tx, &mut common, &live).unwrap();
-        assert!(tx.validate_transaction_identity(&outer_guard).is_err());
-        assert!(tx.validate_transaction_identity(&closed).is_err());
+        assert!(matches!(
+            tx.validate_transaction_identity(&outer_guard),
+            Err(ExecutionError::StaleGuard)
+        ));
+        assert!(matches!(
+            tx.validate_transaction_identity(&closed),
+            Err(ExecutionError::StaleGuard)
+        ));
         tx.validate_transaction_identity(&root).unwrap();
     }
 }

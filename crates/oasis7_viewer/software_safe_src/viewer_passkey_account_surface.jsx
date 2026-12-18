@@ -5,12 +5,11 @@ export function PasskeyAccountSurface(props) {
   let root;
   let surface;
   let alive = true;
-  const [legacy, setLegacy] = createSignal(false);
   const [error, setError] = createSignal("");
   function focusReadySurface() {
     queueMicrotask(() => {
       const dialog = root?.closest('[role="dialog"]');
-      if (alive && dialog && document.activeElement === dialog) {
+      if (alive && dialog && !root.closest("[hidden]") && document.activeElement === dialog) {
         dialog.querySelector('input:not([disabled]),button:not([disabled])')?.focus();
       }
     });
@@ -22,6 +21,7 @@ export function PasskeyAccountSurface(props) {
       if (!alive) return;
       props.onV2Detected?.();
       surface = mountPasskeyAccount(root, { client,
+        gateLocale: props.gateLocale, beginHandoff: props.beginHandoff,
         onJoinWorld: props.onJoinWorld,
         onAccountState: props.onAccountState,
         onSessionInvalidated: props.onSessionInvalidated,
@@ -29,15 +29,17 @@ export function PasskeyAccountSurface(props) {
       focusReadySurface();
     } catch (failure) {
       if (!alive) return;
-      if (failure.status === 404) { setLegacy(true); focusReadySurface(); }
-      else setError(accountErrorNotice(failure, "能力检查"));
+      const unavailable = [401, 404, 503].includes(failure.status);
+      const zh = String(props.locale || "").startsWith("zh");
+      setError(unavailable
+        ? (zh ? `账号服务暂时不可用（Identity v2，HTTP ${failure.status}）` : `Identity v2 is unavailable (HTTP ${failure.status})`)
+        : accountErrorNotice(failure, "能力检查"));
     }
   });
   onCleanup(() => { alive = false; surface?.dispose(); });
   return <div class="stack">
     <div ref={root} class="stack hosted-passkey-account" />
     <Show when={error()}><div role="status" class="empty">{error()}</div></Show>
-    <Show when={legacy()}>{props.legacyForm()}</Show>
   </div>;
 }
 

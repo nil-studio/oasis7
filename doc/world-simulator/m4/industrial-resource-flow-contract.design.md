@@ -28,6 +28,10 @@
 | [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005) Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | 方案适用性与查询身份分开，事实漂移和迟到响应不替换当前方案。 | [方案绑定](#starter-quote-submit-binding) | M4 报价；Runtime 重验；Viewer/Agent 查询关联。 | 不用客户端估算或旧 allowed 代替当前准入。 |
 | [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005) Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | 结果未知保留原请求核对，重试、回放和换向不复制或误归因既有结果。 | [恢复映射](#request-outcome-observation-separation) | Runtime identity/settlement；Viewer/Agent 恢复。 | 不从缺回执推导未生效，不新增恢复权限。 |
 | [合法执行单位与 partial recipe](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-quantum) Trace refs: O7-REQ-baa1e6b2-1a46-47a3-b75c-a0e9cf8b154c | 当前可证明的主/副产物单 stack 超限在 quote/admission 拒绝，首个 sink/slot 前重验。 | [已知超限准入](#known-product-stack-admission) | M4/Product authority 提供限制与版本；Runtime 准入/完成验证；Viewer/Agent 同义投影。 | 不实现任意 validator 预言、自动拆分或保证未来结算。 |
+| [REQ-FIRST-INDUSTRIAL-002](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-002) Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95 | 目标系统合同为同站点共址账本提供零距离原子 `direct_handoff`（豁免全局在途槽与距离损耗）并收敛下游差额预置，同时将 `m4_factory_miner_mk1` 与 `PowerPlant` 输出严格归入 `owner Electricity`。 | [共址直交与发电自持环](#m4-colocated-direct-handoff-and-power-loop) | M4/Runtime 账本转移与设施激活结算；Simulator/Viewer 同义报价。 | 目标系统设计（未实现）；不跨 `Agent battery` 或 `M1 storage` 串账，不改变 `production_only` 首产物完成判定。 |
+| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001) Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 目标系统合同定义 `MountedCapabilitySlot` 显式挂载/退役状态机与工厂 `output_ledger` 有界容器背压及清运/炉渣回填双转移守恒。 | [产物挂载与输出背压](#m4-item-capability-and-output-backpressure) | M4/Runtime `WorldState` 槽位与容量校验；WASM/native 排产准入。 | 目标系统设计（未实现）；库存持有无被动修正，禁止静默销毁副产物。 |
+| [REQ-FIRST-BRANCH-001](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-branch-001) Trace refs: O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1 | 目标系统合同在 `RecipeExecutionPlan` 与 `builtin_recipe_quote` 同源冻结 `effective_duration_ticks = div_ceil(b, K)` 及 `durability_ppm` 确定性电耗/槽位台阶。 | [批次工期与耐久台阶](#m4-batch-duration-and-durability-thresholds) | M4 配方计划与 `MaintainFactory` 状态转换；Runtime quote/submit 共用校验。 | 目标系统设计（未实现）；历史已启动 job 按原冻结计划回放，不重算旧事件。 |
+| [REQ-WR-MW-002](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002) Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | 目标系统合同定义碎片材质辐射折旧/产率表、绑定 `ChunkCoord`/`EdgeId` 与 `lead_ticks` 的 `CrisisInstanceV2`，以及站点 `EscrowBeaconSlot` 单次原子撮合与撤单释放。 | [空间危机预警与托管信标](#m4-spatial-hazard-and-escrow-beacon) | Simulator 场景物理参数；Runtime 危机生命周期与托管子账本 CAS。 | 目标系统设计（未实现）；不构成通用双边订单簿或强制参战暴露。 |
 
 ## 3. 关键接口 / 入口
 
@@ -160,6 +164,68 @@ Trace refs: O7-REQ-baa1e6b2-1a46-47a3-b75c-a0e9cf8b154c；承接[合法执行单
 
 另测副产物独立超限、恰好等于上限、同 kind 多个 stack、不适用/缺失/自定义 validator、报价后版本漂移、模块与 native 排产入口；比较拒绝审计与业务无变化，不要求整个 tick 静止。成功任务仍完成一次验证/结算；旧 WIP/blocked 的 snapshot restore/replay 不重新准入或补偿。Viewer/API/Agent 应表达同一 blocker 和未知边界。
 
+<a id="m4-colocated-direct-handoff-and-power-loop"></a>
+### 6.8 共址零距离 `direct_handoff` 与采矿发电自持环系统合同（目标，未实现）
+
+Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95; O7-REQ-757636b1-c9e9-4e7a-97d1-460de105daf3；承接 [REQ-FIRST-INDUSTRIAL-002](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-002)、[REQ-FIRST-INDUSTRIAL-008](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-008)，接收 gameplay [`§7.9.1`](../../game/gameplay/gameplay-top-level-design.design.md#starter-causal-ledger-and-energy-loop)。
+
+1. **共址零距离 `direct_handoff` 数据与原子准入**：
+   - **判定谓词**：当 `TransferMaterial` 的 `from_ledger` 与 `to_ledger` 归属同一有效 owner/受权操作域，且解析到同一权威空间锚点（`resolve_site_location(from_ledger) == resolve_site_location(to_ledger)`，`distance_km == 0`）时，路由进入 `HandoffMode::DirectColocated`；跨站点或坐标未知继续走既有在途物流路径。
+   - **容量与损耗豁免边界**：`DirectColocated` 不占用全局 `max_pending_transits = 2` 在途槽、不分配 `MaterialTransitJob`、不计距离 `bps/km` 损耗；但仍须通过源账本可用余额、目标账本 stack/容器上限、操作主体 `CapabilityGrantV2` 权限及 request digest 幂等校验。
+   - **单事务状态写入**：校验通过后在同一 `ExecutionTransaction` 内执行 `source_available -= qty`、`target_available += qty`，并写出携带 `handoff_mode: DirectColocated` 与 `site_id` 的 `MaterialTransferred` 领域 receipt；任一前置失败保持双侧账本零变化，无半转移中间态。
+   - **首局差额账本收敛**：在启用新 starter profile 的候选世界中，`builder` 与 `site-assembler` 初始铁锭按 `site-smelter` 首产输出留出 `3..=6` 单位正向缺口，使 `Assembler` 建造或首批 `gear` 排产必须消费经 `DirectColocated` 过账的首炉 `iron_ingot`；`production_only` 首产物完成判定仍固定为匹配 `recipe.smelter.iron_ingot` 的首笔正向生产结算 receipt。
+2. **采矿与发电接入 `owner Electricity` 的单边界守恒**：
+   - 将内置 `m4_factory_miner_mk1` 与 `PowerPlant`（`factory.power.radiation.mk1` 或碳燃料热电 profile）纳入可渐进解锁的工业目录；矿机产出按站点绑定的碎片矿源账本与输入电力结算。
+   - 发电产出仅在 `BuildFactory` 合同唯一声明的激活/周期结算切点向对应 `owner Electricity` 账本执行 checked 累加；严禁写入 `Simulator Agent idle battery` 或已下线的 `Location electricity pool / PowerStorage`，保持三类能源域在 `WorldState` 类型层物理隔离。
+
+<a id="m4-item-capability-and-output-backpressure"></a>
+### 6.9 产物显式挂载（`CommissionCapability`）与输出容器有界背压系统合同（目标，未实现）
+
+Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3；接收 gameplay [`§7.9.2`](../../game/gameplay/gameplay-top-level-design.design.md#item-capability-and-byproduct-backpressure)。
+
+1. **`MountedCapabilitySlot` 状态模型与动作接口**：
+   - `WorldState` 新增按站点/物流边/Agent 索引的有界槽位表 `MountedCapabilitySlot { slot_id, owner_id, host_target: CapabilityHostTarget, kind: CapabilityItemKind, remaining_service_units: u32, commissioned_at_tick: u64, source_receipt_id }`，其中 `CapabilityItemKind` 首期枚举固定为 `LogisticsDrone | SensorPack | ModuleRack | FactoryCore`。
+   - **`CommissionCapability` 准入**：验证调用者对 `consume_ledger` 与 `host_target` 均具写权限、`consume_ledger` 与 `host_target` 共址、目标槽位未满且满足前置设施类型；同一事务内从 `consume_ledger` 原子扣减 `1` 件对应工业产物、写入 `MountedCapabilitySlot` 并发布 `CapabilityCommissioned` receipt。仅停留在 `MaterialLedger` 中的库存整数不参与任何能力派生计算。
+   - **确定性规则修正查询**：
+     - `LogisticsDrone`：该路线/主体有效并发在途上限 `effective_transit_cap = min(profile_hard_cap, base_cap + active_mounted_drones)`，每完成一次在途投递扣减 `1` 单位 `remaining_service_units`，归零后自动转为 `Retired` 并释放槽位修正；
+     - `SensorPack`：扩展目标区域 `source_assessment` 的 `fresh_until_tick = assessed_tick + base_ttl + sensor_bonus_ttl`，并授权读取下述 `CrisisInstanceV2` 预警窗口字段；
+     - `ModuleRack / FactoryCore`：分别作为既有工厂 `max_concurrent_jobs` 扩槽（`1 -> 2`）及 `micro_depot` 部署的实体材料前置（与既有 `Data` 成本在同一事务联合校验扣减）。
+2. **输出容器有界背压与副产物双路径出清**：
+   - 工厂状态维护显式 `OutputContainerSpec { max_distinct_slots: u8, per_kind_capacity: BTreeMap<MaterialKind, u64> }`，与 §6.7 单 stack validator 上限独立。
+   - `builtin_recipe_quote` 与 `ScheduleRecipe` 在 `RecipeStarted` 前联合核算 `current_output + in_flight_reserved_output + planned_produce_and_byproducts`：若主产物或副产物（`slag`、`waste_resin`、`*scrap`）超出容器剩余容量，准入阶段直接返回结构化拒绝 `OutputContainerFull { blocking_kind, shortfall_capacity }`（对运行中因容器收缩无法落账的既有尾批则置入显式 `FactoryOutputBufferHeld`，禁止静默丢弃）。
+   - 提供两条守恒出清动作：`ClearByproductToSink`（校验并扣减固定清运 `Electricity`/运力，从工厂 `output_ledger` 移入站点废料回收账本）与 `BackfillSlagSubgrade`（在同站点提交 `BuildFactory` 或局部路线整备时，按固定兑换率消费已结算 `slag` 抵扣有界上限内的 `structural_frame` 需求，写入同一建设 receipt）。
+
+<a id="m4-batch-duration-and-durability-thresholds"></a>
+### 6.10 批次工期阶梯 $D = \lceil b / K \rceil$ 与渐进耐久性能台阶系统合同（目标，未实现）
+
+Trace refs: O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1；接收 gameplay [`§7.9.3`](../../game/gameplay/gameplay-top-level-design.design.md#batch-pacing-and-progressive-durability)。
+
+1. **批量工期冻结与三档预设报价**：
+   - 每个激活配方/工厂 profile 定义正整数吞吐量子 `throughput_quantum_k: u32`（`K >= 1`）。排产计划生成时计算 `effective_duration_ticks = batches.div_ceil(throughput_quantum_k)`，并在 `RecipeStarted` 事件中连同 `frozen_power_cost` 一起写入不可变 `RecipeExecutionPlan`。
+   - `builtin_recipe_quote` 支持单次返回同一快照下的三档规范批量预览（`BatchPreset::Small | Balanced | FullLoad`），逐档输出 `batches`、`effective_duration_ticks`、`total_electricity_cost`、`electricity_after` 与后继建厂/调运可负担性变化；UI 与外部 Agent 直接消费权威字段，禁止前端私自套公式推算。
+2. **渐进式确定性 `durability_ppm` 台阶修正**：
+   - 工厂 `durability_ppm`（范围 `0..=1_000_000`）在每次 `builtin_recipe_quote` 与 `ScheduleRecipe` 提交重验时按确定性分段表求值：
+     - `durability_ppm >= 500_000`：正常档，电耗乘数 `10_000 bps`（无附加），可用并发槽等于工厂已解锁槽位；
+     - `200_000 <= durability_ppm < 500_000`：轻度劣化档，`effective_electricity_cost = div_ceil(base_electricity_cost * (10_000 + degraded_power_surcharge_bps), 10_000)`，报价与 receipt 单独列示 `durability_power_surcharge`；
+     - `1 <= durability_ppm < 200_000`：临界磨损档，在轻度劣化电耗基础上将 `effective_concurrent_job_slots` 夹紧至 `1`；
+     - `durability_ppm == 0`：停机保护档，拒绝一切新 `ScheduleRecipe`（返回 `FactoryDurabilityExhausted`），但保留既有库存读取、`DirectColocated` 转出及 `MaintainFactory`（每消费 `1` 件 `hardware_part` 恢复 `25_000 ppm`，按 `min(requested_parts, ceil((1_000_000 - current) / 25_000))` 实扣）完全可用。
+   - **回放与迁移兼容**：新公式仅绑定激活对应规则版本后的新 `RecipeStarted`；快照恢复与历史事件回放直接读取已持久化 `RecipeExecutionPlan` 的原工期与原扣电额，不追溯重算在途或历史已完成任务。
+
+<a id="m4-spatial-hazard-and-escrow-beacon"></a>
+### 6.11 碎片材质磨损/产率映射、空间预警危机与托管挂单信标系统合同（目标，未实现）
+
+Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182; O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8；承接 [REQ-WR-MW-002](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002)、[REQ-WR-GR-001](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-001)，接收 gameplay [`§7.9.4`](../../game/gameplay/gameplay-top-level-design.design.md#spatial-hazard-forecast-and-async-beacon)。
+
+1. **碎片材质到工业产率与折旧乘数的确定性映射**：
+   - 站点初始化或锚定至具体 `AsteroidFragment` 时，从权威 `FragmentMaterial` 读取只读环境系数 `(ore_yield_bps_by_kind, ambient_decay_multiplier_m)`：`Metal` 拥有最高铁/铜矿产率与较高辐射折旧乘数 `M > 1`（驱动 `base_decay = 1000 * M ppm`），`Silicate` 取最低基础折旧 `M = 1` 与低品位矿率，`Ice / Carbon / Composite` 分别映射燃料与树脂前驱体产率。系数随场景/规则 manifest 版本固定，不由表现层材质颜色推导。
+2. **空间锚定与带提前预警窗口的 `CrisisInstanceV2`**：
+   - 扩展危机状态记录 `CrisisInstanceV2 { crisis_id, anchor: SpatialCrisisAnchor, forecast_tick: u64, active_from_tick: u64, active_until_tick: u64, modifier: CrisisRuleModifier, status }`，其中 `SpatialCrisisAnchor` 精确绑定 `Chunk(ChunkCoord)` 或 `LogisticsEdge(EdgeId)`，且保证 `active_from_tick >= forecast_tick + min_lead_ticks`。
+   - 在 `[forecast_tick, active_from_tick)` 预警期内不产生任何世界扣损，仅向处于基础观测半径内或已挂载 `SensorPack` 的主体投影空间范围、剩余 `lead_ticks`、生效后修正值（路线 `bps/km` 损耗乘数或周期发电衰减 bps）及本地独立止损预检（如 `micro_depot` 备件/安全电力余量是否覆盖冲击窗口）。
+3. **站点托管挂单信标（`EscrowBeaconSlot`）单次 CAS 交割**：
+   - 每个站点或 `micro_depot` 维护有界挂单表（如每站点 `<= 4` 个活跃槽位）`EscrowBeaconSlot { beacon_id, site_id, maker_owner_id, side: SellMaterial | BuyMaterial, material_kind, remaining_qty, unit_price_electricity_or_oc, locked_escrow_balance, expires_at_tick, revision }`。
+   - `PostSiteBeacon` 在同一事务内从 maker 在该站点的可用库存（卖单）或授权结算账本（买单）原子划转对应数量至 `locked_escrow_balance`（托管期间不可被排产、转移或冲突暴露重复支出）。
+   - `FulfillSiteBeacon` 要求 taker Agent 当前物理共址于 `site_id`、挂单未过期、`expected_revision == slot.revision` 且 `fill_qty <= remaining_qty`；单事务完成托管货物与对价的双向守恒交割、递增 `revision`（耗尽则标记 `Closed`）并生成双主体可检索的 `SiteBeaconFulfilled` receipt。`CancelSiteBeacon` 或到期清理仅将未成交 `locked_escrow_balance` 原路退回 maker 原站点账本；相同 `request_identity` 重放只返回原回执，零双花或双倍成交。
+
 ## 11. 验证设计与可追溯性
 
 ### 11.1 验证映射表
@@ -173,3 +239,7 @@ Trace refs: O7-REQ-baa1e6b2-1a46-47a3-b75c-a0e9cf8b154c；承接[合法执行单
 | [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005) Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | [方案绑定](#starter-quote-submit-binding) | 事实漂移、查询失效与响应乱序不导致旧参数提交；承接 AC-FIRST-INDUSTRIAL-003。 | 待执行：按 [测试手册](../../../testing-manual.md) 在当前 candidate 的 Viewer quote/submit 消费者中执行参数/对象变化、snapshot 更新、查询在途失效、权限失效及旧响应迟到，核对 §6.5 的请求归属和重验；记录未覆盖入口。 | 实施 PR 的查询时序、适用状态、实际提交参数及消费者 captures。 | 固定消息回归不代签 GUI、真实 Agent 自主试玩或真人理解。 |
 | [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005) Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | [恢复映射](#request-outcome-observation-separation) | 原请求未知不等于未生效；已结算和待决范围分开，恢复不产生重复效果；承接 AC-FIRST-INDUSTRIAL-003。 | 待执行：以 [snapshot_progress.rs](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/snapshot_progress.rs) 为投影回归落点，配合 Runtime `agent_intent_v2.rs` 与 `economy_factory_lifecycle/receipts.rs` 扩展已生效但响应丢失、仍未知、部分结算、换向后旧结果迟到四例；绑定实际 candidate/runtime，恢复入口缺失记录 blocked。 | 实施 PR 的原请求 identity/digest、各范围 disposition/receipt、账本前后值及 Viewer/Agent 各自观察。 | 投影与领域回归不证明全部恢复入口、真实自主试玩或真人理解。 |
 | [合法执行单位](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-quantum) Trace refs: O7-REQ-baa1e6b2-1a46-47a3-b75c-a0e9cf8b154c | [已知超限准入](#known-product-stack-admission) | 已知主/副产物超限在首个 sink/slot 前拒绝，未知与历史结果不被伪造。 | 待扩展 [Product validation fixtures](../../../crates/oasis7_runtime/src/tests/economy_module_validation_tests.rs) 与实际 quote/submit 集成测试，按 §6.7 正负例及 restore/replay 核对。 | 同 snapshot 的计划、规则版本、quote/rejection、材料/电力/slot/job 前后值和历史 receipt。 | 未运行业务测试；任意 validator 的未来成功与全量 SC-21 不由本条证明。 |
+| [REQ-FIRST-INDUSTRIAL-002](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-002) Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95 | [共址直交与发电自持环](#m4-colocated-direct-handoff-and-power-loop) | 共址零距离 `DirectColocated` 不占全局在途槽且单事务守恒，差额 starter 账本强制首产铁咬合下游，采矿/发电仅入账 `owner Electricity`。 | 待实现后扩展 [材料报价与转移 fixtures](../../../crates/oasis7_runtime/src/tests/market_quote_decision_preview.rs) 与 [Simulator 内核回归](../../../crates/oasis7_simulator/src/tests/kernel_regressions.rs)，覆盖共址/异址、满在途槽豁免、三能源域隔离及重放幂等。 | 实施切片 PR 的 `MaterialTransferred` receipt、三账本前后快照及电力域隔离断言记录。 | 当前目标系统设计未实现；不改写既有 `production_only` 历史回放夹具。 |
+| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001) Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | [产物挂载与输出背压](#m4-item-capability-and-output-backpressure) | 未挂载库存零被动增益，`CommissionCapability` 原子扣件并激活有界修正，`OutputContainerFull` 在首个 sink 前阻断且清运/炉渣回填严格守恒。 | 待实现后扩展 [工业模块校验回归](../../../crates/oasis7_runtime/src/tests/economy_module_validation_tests.rs)，核对四类挂载件槽位上限、寿命耗尽退役、副产满容拒绝与双路径出清守恒。 | 实施切片 PR 的槽位状态变更、quote/submit 满容拒绝输出与回填抵扣 receipt。 | 当前目标系统设计未实现；单类挂载件回归不代签全部扩展模块与真人体验。 |
+| [REQ-FIRST-BRANCH-001](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-branch-001) Trace refs: O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1 | [批次工期与耐久台阶](#m4-batch-duration-and-durability-thresholds) | 三档批量 `div_ceil(b, K)` 工期与 `500_000 / 200_000 / 0 ppm` 耐久电耗/槽位台阶在 quote、submit 与 replay 中精确一致。 | 待实现后扩展 [材料报价 fixtures](../../../crates/oasis7_runtime/src/tests/market_quote_decision_preview.rs) 与 `MaintainFactory` 生命周期回归，覆盖边界阈值 `500_000`/`499_999`、`200_000`/`199_999`、`0` 及旧快照在途任务恢复。 | 实施切片 PR 的三档报价 DTO、冻结 `RecipeExecutionPlan` 与耐久恢复前后对账。 | 当前目标系统设计未实现；算术与状态机正确不代签平衡调优完成。 |
+| [REQ-WR-MW-002](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002) Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | [空间危机预警与托管信标](#m4-spatial-hazard-and-escrow-beacon) | 五材质折旧/产率确定性映射、`CrisisInstanceV2` 预警窗口零提前扣损，以及 `EscrowBeaconSlot` 并发成交/撤单/到期单次守恒。 | 待实现后扩展 [Simulator 内核回归](../../../crates/oasis7_simulator/src/tests/kernel_regressions.rs) 与 Runtime 托管 CAS 并发测试，覆盖非共址拒绝、`revision` 竞态、到期释放与重放去重。 | 实施切片 PR 的危机生命周期事件、信标托管子账本流水与双主体 receipt。 | 当前目标系统设计未实现；不代签跨区异步 escrow 或多轮谈判合同。 |

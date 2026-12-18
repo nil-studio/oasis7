@@ -139,7 +139,7 @@ async function waitFixture() {
 try {
   await free(5023);
   await free(4179);
-  launch(runtimeBin, ['minimal', '--allow-debug-scenario', '--no-llm', '--no-auto-play', '--bind', '127.0.0.1:5023', '--no-web-bind', '--deployment-mode', 'hosted_public_join'], {
+  launch(runtimeBin, ['--profile=viewer', 'minimal', '--allow-debug-scenario', '--no-llm', '--no-auto-play', '--bind', '127.0.0.1:5023', '--no-web-bind', '--deployment-mode', 'hosted_public_join'], {
     OASIS7_HOSTED_IDENTITY_V2_ENABLED: '1',
     OASIS7_HOSTED_AUTHORIZATION_ISSUER_PUBLIC_KEY: issuer.public,
     OASIS7_HOSTED_IDENTITY_NAMESPACE: '15:virtual-fixture:test',

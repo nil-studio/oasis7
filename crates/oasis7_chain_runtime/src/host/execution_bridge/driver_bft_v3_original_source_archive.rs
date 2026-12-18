@@ -376,10 +376,7 @@ impl ArchivedOriginalSourceReaderV1 {
 
     /// Explicitly configured original owner records and CAS, never a path
     /// supplied by the Ready request. The CLI wiring is a separate cutover.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "first Ready CLI wiring follows #5516")
-    )]
+    #[cfg(test)]
     pub(crate) fn with_local_publication(
         mut self,
         records: PathBuf,

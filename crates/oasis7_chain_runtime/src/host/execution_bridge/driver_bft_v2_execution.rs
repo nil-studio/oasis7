@@ -114,7 +114,7 @@ pub(super) fn execute_world_transition(
         tick_authority,
         block.height,
         input_hash.to_owned(),
-        actions.as_slice(),
+        actions,
     )?;
     let runtime_actions = super::super::decode_closed_runtime_actions(&commit_context)?;
     super::governance::validate_validator_transition_action_schedule_v2(
@@ -141,7 +141,6 @@ pub(super) fn execute_world_transition(
         action_root: &block.action_root,
         tick_authority,
         commit_context,
-        actions,
         runtime_actions,
     })
 }
@@ -157,7 +156,6 @@ pub(super) struct PreparedWorldTransition<'a> {
     pub(super) action_root: &'a str,
     pub(super) tick_authority: &'a str,
     pub(super) commit_context: NodeExecutionCommitContext,
-    pub(super) actions: Vec<NodeConsensusAction>,
     pub(super) runtime_actions: Vec<super::ClosedRuntimeAction>,
 }
 
@@ -177,7 +175,6 @@ pub(super) fn finish_prepared_world_transition(
         action_root,
         tick_authority,
         commit_context,
-        actions,
         runtime_actions,
     } = request;
     let tick_context = RuntimeCommittedTickContext {
@@ -192,10 +189,14 @@ pub(super) fn finish_prepared_world_transition(
     next_world
         .begin_bft_execution_tick(&tick_context)
         .map_err(|error| format!("begin BFT V2 governance execution tick: {error:?}"))?;
-    super::validate_parent_governance_actions(&next_world, &commit_context)?;
+    super::validate_parent_governance_actions(&next_world, &runtime_actions)?;
     super::governance::validate_set_change_actions_have_registry_v2(&next_world, &runtime_actions)?;
     let has_set_change_action =
         super::governance::has_validator_set_change_action_v2(&runtime_actions);
+    let originals = super::governance::GovernanceOriginals::select(
+        commit_context.committed_actions,
+        &runtime_actions,
+    )?;
     for (action, origin, authorization) in runtime_actions {
         if let Some(authorization) = authorization {
             next_world.submit_governance_action(action, authorization);
@@ -266,9 +267,8 @@ pub(super) fn finish_prepared_world_transition(
         .map_err(|error| format!("compute BFT V2 post manifest: {error:?}"))?;
     let (transition, transition_ref) = super::governance::transition_metadata_for_schedule(
         schedule,
-        &actions,
         has_set_change_action,
-        Some(&next_world),
+        Some((&next_world, &originals)),
     )?;
     Ok(ExecutedWorldTransition {
         world: next_world,

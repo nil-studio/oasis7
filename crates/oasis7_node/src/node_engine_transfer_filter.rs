@@ -1,13 +1,14 @@
+use oasis7_consensus::replicated_execution_input::replicated_input_height;
 use serde::Deserialize;
 use serde_json::Value as JsonValue;
 
-use crate::{NodeConsensusAction, NodeError, decode_replicated_execution_input_action};
+use crate::{NodeConsensusAction, NodeError};
 
 pub(super) fn should_drop_transfer_action_before_proposal(
     action: &NodeConsensusAction,
     now_ms: i64,
 ) -> Result<bool, NodeError> {
-    if decode_replicated_execution_input_action(action)
+    if replicated_input_height(action)
         .map_err(|err| NodeError::Consensus {
             reason: format!(
                 "decode replicated execution input before proposal action_id={}: {err}",

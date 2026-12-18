@@ -45,20 +45,34 @@ pub(super) fn validate_single_action(action: &NodeConsensusAction) -> Result<(),
     }
     Ok(())
 }
-fn prefix_count<'a>(
+pub(crate) fn prefix_layout<'a>(
     mut actions: impl Iterator<Item = &'a NodeConsensusAction> + Clone,
     engine_limit: usize,
-) -> Result<usize, NodeError> {
+) -> Result<(usize, usize), NodeError> {
+    let (count, size) = prefix_layout_by(actions.clone(), engine_limit, item_bytes, || {
+        error("wire-3 batch size overflow")
+    })?;
+    if count == 0
+        && let Some(first) = actions.next()
+    {
+        validate_single_action(first)?;
+    }
+    Ok((count, size))
+}
+
+// Share array header transitions and the first non-fitting item rule.
+// The paid owner supplies a cancellable size pass.
+pub(crate) fn prefix_layout_by<'a, E>(
+    actions: impl Iterator<Item = &'a NodeConsensusAction>,
+    engine_limit: usize,
+    mut measure: impl FnMut(&NodeConsensusAction) -> Result<usize, E>,
+    overflow: impl Fn() -> E,
+) -> Result<(usize, usize), E> {
     let mut count = 0usize;
     let mut bytes = 0usize;
-    for action in actions
-        .clone()
-        .take(engine_limit.min(BFT_PRIVATE_ACTIONS_MAX_COUNT_V3))
-    {
-        let size = item_bytes(action)?;
-        let total = bytes
-            .checked_add(size)
-            .ok_or_else(|| error("wire-3 batch size overflow"))?;
+    for action in actions.take(engine_limit.min(BFT_PRIVATE_ACTIONS_MAX_COUNT_V3)) {
+        let size = measure(action)?;
+        let total = bytes.checked_add(size).ok_or_else(&overflow)?;
         if total
             .checked_add(array_header(count + 1))
             .is_none_or(|n| n > MAX_BYTES)
@@ -68,12 +82,7 @@ fn prefix_count<'a>(
         bytes = total;
         count += 1;
     }
-    if count == 0
-        && let Some(first) = actions.next()
-    {
-        validate_single_action(first)?;
-    }
-    Ok(count)
+    Ok((count, bytes + array_header(count)))
 }
 #[cfg(test)]
 fn select_prefix(
@@ -81,33 +90,67 @@ fn select_prefix(
     engine_limit: usize,
 ) -> Result<Vec<NodeConsensusAction>, NodeError> {
     actions.sort_by_key(|a| a.action_id);
-    let count = prefix_count(actions.iter(), engine_limit)?;
+    let (count, _) = prefix_layout(actions.iter(), engine_limit)?;
     actions.truncate(count);
     Ok(actions)
 }
 // The batch's data drops before its fee, including on the rejection path.
-pub(super) struct PaidProposalActions {
+/// Node-owned proposal copy. Hooks borrow the exact originals and their
+/// accounting pool for synchronous validation. No wire representation.
+pub struct NodeBftPaidProposalV3 {
     actions: Vec<NodeConsensusAction>,
     fee: MemoryReservation,
+    memory: MemoryBudget,
 }
 
-impl PaidProposalActions {
+pub(super) enum LocalCandidate {
+    Owned(crate::NodeBftPrivateCandidateV3),
+    Paid(
+        oasis7_proto::memory_budget::ReservedValue<crate::NodeBftPrivateCandidateV3>,
+        NodeBftPaidProposalV3,
+    ),
+}
+
+impl NodeBftPaidProposalV3 {
+    pub fn actions(&self) -> &[NodeConsensusAction] {
+        &self.actions
+    }
+
+    pub fn memory(&self) -> &MemoryBudget {
+        &self.memory
+    }
+
+    pub fn reserved_bytes(&self) -> usize {
+        self.fee.bytes()
+    }
+
     pub(super) fn build_candidate(
         self,
         hook: &mut dyn crate::NodeExecutionHook,
         schedule: &oasis7_consensus::tendermint_v3::BftHeaderHeightScheduleV3,
         expected: &crate::NodeBftExecutionContextV3,
-    ) -> Result<crate::NodeBftPrivateCandidateV3, NodeError> {
+    ) -> Result<LocalCandidate, NodeError> {
+        hook.validate_bft_v3_paid_proposal(schedule, &self)
+            .map_err(|_| error("wire-3 queued parent-policy admission rejected"))?;
+        if let Some(result) = hook.try_build_bft_v3_paid_candidate(expected, &self) {
+            let candidate =
+                result.map_err(|_| error("wire-3 paid candidate construction failed"))?;
+            if !candidate.uses_budget(&self.memory)
+                || candidate.reserved_bytes() < candidate.actions_cbor.capacity()
+            {
+                return Err(error("wire-3 candidate output charge mismatch"));
+            }
+            return Ok(LocalCandidate::Paid(candidate, self));
+        }
         let _fee = self.fee;
         let actions = self.actions;
-        hook.validate_bft_v3_action_batch(schedule, &actions)
-            .map_err(|_| error("wire-3 queued parent-policy admission rejected"))?;
         // This is a synchronous local copy. If a hook retains anything beyond
         // this call, its own owner must admit that separate allocation.
         hook.build_bft_v3_candidate(crate::NodeBftBuildContextV3 {
             execution: expected.clone(),
             actions,
         })
+        .map(LocalCandidate::Owned)
         .map_err(|_| error("wire-3 candidate construction failed"))
     }
 }
@@ -122,7 +165,7 @@ fn clone_layout<'a>(
 fn clone_paid_prefix<'a>(
     original: impl ExactSizeIterator<Item = &'a NodeConsensusAction> + Clone,
     memory: &MemoryBudget,
-) -> Result<Option<PaidProposalActions>, NodeError> {
+) -> Result<Option<NodeBftPaidProposalV3>, NodeError> {
     let Ok(fee) = memory.reserve(clone_layout(original.clone())?, MemoryClass::Ordinary) else {
         return Ok(None);
     };
@@ -144,7 +187,11 @@ fn clone_paid_prefix<'a>(
         }
         actions.push(copied);
     }
-    Ok(Some(PaidProposalActions { actions, fee }))
+    Ok(Some(NodeBftPaidProposalV3 {
+        actions,
+        fee,
+        memory: memory.clone(),
+    }))
 }
 
 // Count and copy the same borrowed prefix, with no intermediate bare vector.
@@ -152,8 +199,8 @@ fn select_borrowed_paid_prefix<'a>(
     original: impl ExactSizeIterator<Item = &'a NodeConsensusAction> + Clone,
     engine_limit: usize,
     memory: &MemoryBudget,
-) -> Result<Option<PaidProposalActions>, NodeError> {
-    let count = prefix_count(original.clone(), engine_limit)?;
+) -> Result<Option<NodeBftPaidProposalV3>, NodeError> {
+    let (count, _) = prefix_layout(original.clone(), engine_limit)?;
     clone_paid_prefix(original.take(count), memory)
 }
 
@@ -161,7 +208,7 @@ fn select_borrowed_paid_prefix<'a>(
 pub(crate) fn assert_retained_window_selection<'a>(
     originals: impl ExactSizeIterator<Item = &'a NodeConsensusAction> + Clone,
     memory: &MemoryBudget,
-) {
+) -> oasis7_proto::memory_budget::ReservedValue<Vec<NodeConsensusAction>> {
     let baseline = memory.used();
     let selected = select_borrowed_paid_prefix(originals.clone(), 2, memory)
         .unwrap()
@@ -173,8 +220,7 @@ pub(crate) fn assert_retained_window_selection<'a>(
         assert_eq!(copy, original);
         assert_ne!(copy.payload_cbor.as_ptr(), original.payload_cbor.as_ptr());
     }
-    drop(selected);
-    assert_eq!(memory.used(), baseline);
+    selected.fee.retain(selected.actions)
 }
 
 /// Select from the live queue immediately before constructing a new proposal.
@@ -184,7 +230,7 @@ pub(super) fn select_current_paid(
     context: &crate::NodeBftExecutionContextV3,
     engine_limit: usize,
     memory: &MemoryBudget,
-) -> Result<Option<PaidProposalActions>, NodeError> {
+) -> Result<Option<NodeBftPaidProposalV3>, NodeError> {
     {
         let bytes = pending
             .len()
@@ -254,7 +300,11 @@ mod tests {
             .unwrap();
         assert_eq!(pool.used(), n + 7);
         assert_eq!(paid.actions, original);
-        assert_eq!(paid.fee.bytes(), n);
+        assert_eq!(paid.reserved_bytes(), n);
+        assert!(paid.memory().same_pool(&pool));
+        assert_eq!(paid.actions().as_ptr(), paid.actions.as_ptr());
+        assert!(paid.memory().reserve(1, MemoryClass::Ordinary).is_err());
+        assert_eq!(pool.used(), n + 7);
         assert_ne!(
             paid.actions[0].payload_cbor.as_ptr(),
             original[0].payload_cbor.as_ptr()

@@ -21,7 +21,6 @@ use oasis7_world_state::{
     CrisisState, CrisisStatus, WorldState,
     world_rules::{SupplyAuthorizationV1, SupplyBatchV1, SupplyLineageV1, WorldRulesStateV1},
 };
-#[allow(dead_code)]
 #[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
 use fixture::{Directory, logical};
@@ -31,7 +30,6 @@ fn physical() -> PageIoBudget {
         ..fixture::physical()
     }
 }
-#[allow(dead_code)]
 #[path = "../support/incremental_world_rules_fixture.rs"]
 mod rules_fixture;
 use rules_fixture::*;

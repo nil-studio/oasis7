@@ -9,7 +9,7 @@
 
 ## 目标
 
-Launcher 后端负责配置和受控进程编排；`oasis7_chain_runtime` 负责链执行、执行世界持久化与运行时状态。托管的游戏与控制面进程（`oasis7_game_launcher`、`oasis7_web_launcher`）必须将 execution world 显式定向到 `output/chain-runtime/<node_id>/reward-runtime-execution-world`，不能依赖调用进程的 cwd。
+Game Launcher 负责已预置本地世界的受管进程和浏览器桥接，外部世界由认证 World Service 提供。Web Launcher 的独立节点运维与游戏会话分别管理。
 
 ## 范围
 
@@ -19,12 +19,12 @@ Launcher 后端负责配置和受控进程编排；`oasis7_chain_runtime` 负责
 
 ### 托管进程与输出
 
-- Launcher 只构造、启动、停止并观察既有 chain runtime；它不重算世界状态、共识或 execution-world 数据。
-- `oasis7_chain_runtime` 是 node/consensus/execution-world 的进程入口，Launcher 拥有其编排与 session continuity；`oasis7_viewer_live` 是独立的 Viewer live/Web 进程，可通过声明的 chain-status/submit client endpoints 消费 committed chain world 或提交动作，但不得内嵌 node、consensus gate、reward-runtime worker、topology、persistent execution world，也不得把 Viewer event drive 当作 consensus tick。
-- 托管启动必须为 chain runtime 传递显式 `--execution-world-dir`，其 node-scoped 输出规则为 `output/chain-runtime/<node_id>/reward-runtime-execution-world`。直接手工运行 runtime 的 cwd 行为不由 Launcher 保证。
+- 已预置的本地会话由 Game Launcher 启动一个 `oasis7_local_server` 写进程，核对世界与服务公钥后，再启动 `--profile=viewer-bridge`。重复写入退出码为 75。
+- 外部会话使用 `--profile=viewer`。Game Launcher 不再启动链进程，也不传递节点目录和提交地址。只有显式离线诊断可以选择调试场景。
+- Web Launcher 的独立节点操作仍可管理 `oasis7_chain_runtime` 及其 `--execution-world-dir`。该进程不作为 Game Launcher 的隐式世界来源。
 - chain runtime 的状态、余额、存储指标和执行错误以现有 runtime status 响应为真值；Launcher 只能呈现或转发，不得由空结果推断运行时健康。
 
-### Stale execution world 与恢复
+### Web Launcher 独立节点的 stale execution world 与恢复
 
 - 仅当**当前 chain 启动尝试**所属进程的日志同时表明 `DistributedValidationFailed` 与 latest state-root mismatch 时，Launcher 才把失败分类为 `stale_execution_world`；端口、参数、二进制或其他启动失败必须保持其原有错误语义。两个标记可以分属同次尝试的不同 poll，不能来自 game 日志或不同启动尝试。
 - 新启动尝试的诊断独立于历史日志。A 曾 stale 后，B 的 address-in-use、普通退出或先成功再退出都不能继承 A 的分类或恢复建议；拒绝重复 Start 时则保留仍在运行的原进程及其诊断归属。旧日志可以继续显示为历史，不能作为新尝试的当前失败证据。
@@ -32,7 +32,7 @@ Launcher 后端负责配置和受控进程编排；`oasis7_chain_runtime` 负责
 - 重置 execution world 属于破坏性操作，必须由明确确认的实现路径执行；本专题不授权按目录、时间或猜测自动清理运行时数据。
 - latest head、checkpoint、replay、GC、storage profile、pin set 与恢复一致性由 [运行态存储体积治理](../../world-runtime/runtime/runtime-storage-footprint-governance.prd.md) 定义。Launcher 只消费其已发布状态，不能替代该运行时合同。
 
-上述日志归属补齐 [#4406 L9](https://github.com/eng-cc/oasis7/issues/4406) 的目标合同。验收须实际经过跨尝试日志接收、poll 与退出分类；只预置状态或检查序列化不证明诊断隔离。它不改变恢复机制，也不授权清理 execution-world。
+上述日志归属补齐 [#4406 L9](https://github.com/nil-studio/oasis7/issues/4406) 的目标合同。验收须实际经过跨尝试日志接收、poll 与退出分类；只预置状态或检查序列化不证明诊断隔离。它不改变恢复机制，也不授权清理 execution-world。
 
 ### Web/WASM 会话兼容
 
@@ -41,8 +41,8 @@ Launcher 后端负责配置和受控进程编排；`oasis7_chain_runtime` 负责
 
 ## 接口 / 数据
 
-- 托管 runtime 参数：`--execution-world-dir` 与既有 node-scoped 输出路径。
-- 进程边界：正式/本地 chain-enabled gameplay 由 Launcher 编排 `oasis7_chain_runtime`；`oasis7_viewer_live` 不接受旧 node/consensus ownership，但可用 `--chain-status-bind` 观察 committed world，并在同时配置 status bind 时用 `--chain-submit-bind` 作为客户端提交端点。
+- 本地托管参数来自预置世界配置，包含节点标识、世界目录、节点配置和授权的 Viewer 读配置。
+- 在线游戏通过认证 World Service 查询和提交。独立节点控制面不再作为 Viewer 的直连读写端点。
 - Launcher 状态：既有 chain runtime status、`stale_execution_world` 分类和建议配置；具体 payload 以运行中实现为真值。
 - 运行态存储状态：profile、storage metrics、degraded reason 与 replay summary；字段和恢复规则由运行态存储治理专题定义。
 

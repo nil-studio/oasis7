@@ -1,4 +1,5 @@
 //! Incremental world state sparse field families, page trees, and owner-closure verification.
+extern crate self as oasis7_world_incremental;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_agent_authority_records;
 #[cfg(not(target_arch = "wasm32"))]
@@ -15,6 +16,8 @@ pub mod incremental_agent_subtree;
 pub mod incremental_authenticated_nonces;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_authorization_mapsets;
+#[cfg(not(target_arch = "wasm32"))]
+mod incremental_borrowed_records_genesis;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_cognition_absence;
 #[cfg(not(target_arch = "wasm32"))]
@@ -94,11 +97,17 @@ pub mod incremental_field_read;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_field_write;
 #[cfg(not(target_arch = "wasm32"))]
+mod incremental_fixed_column_records_closure;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_fixed_economy_records;
+#[cfg(not(target_arch = "wasm32"))]
+mod incremental_flat_value_read_overlay;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_governance_records;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_identity_amounts;
+#[cfg(not(target_arch = "wasm32"))]
+mod incremental_indexed_collection_schema_closure;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_industry_jobs;
 #[cfg(not(target_arch = "wasm32"))]
@@ -107,6 +116,9 @@ pub mod incremental_installed_module_targets;
 mod incremental_intent_fields;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_inventory_change;
+#[cfg(all(unix, not(target_arch = "wasm32"), any(test, feature = "test-support")))]
+#[doc(hidden)]
+pub mod incremental_inventory_fixture;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_inventory_genesis;
 #[cfg(not(target_arch = "wasm32"))]
@@ -147,6 +159,10 @@ pub mod incremental_pending_action_reference;
 pub mod incremental_projection;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_qualification_class;
+#[cfg(not(target_arch = "wasm32"))]
+mod incremental_qualified_record_lifecycle;
+#[cfg(not(target_arch = "wasm32"))]
+mod incremental_qualified_transition_receiver;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_record_columns_read;
 #[cfg(not(target_arch = "wasm32"))]
@@ -191,9 +207,13 @@ mod incremental_utf8_output;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_value_mutation;
 #[cfg(not(target_arch = "wasm32"))]
+mod incremental_value_read_family_qualification;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_world_balances;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_world_field_key;
+#[cfg(not(target_arch = "wasm32"))]
+mod incremental_world_field_records_family;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_world_id_sets;
 #[cfg(not(target_arch = "wasm32"))]

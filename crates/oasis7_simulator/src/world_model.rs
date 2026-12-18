@@ -383,6 +383,8 @@ pub struct WorldModel {
     pub social_stake_pool: ResourceStock,
     #[serde(default)]
     pub factories: BTreeMap<FacilityId, Factory>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub owner_materials: BTreeMap<String, BTreeMap<String, i64>>,
     #[serde(
         default,
         serialize_with = "serialize_chunk_states",

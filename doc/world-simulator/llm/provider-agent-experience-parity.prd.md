@@ -51,7 +51,7 @@ OpenClaw 与 Codex 分别保留真实 Runtime/version、model、adapter、profil
   1. Flow-PARITY-001（单场景对标）:
      `同一 observation fixture / 场景脚本 -> 内置 agent 运行 -> Local Provider provider（固定 agent_profile）运行 -> 对比完成率、等待差值、无效动作率、非法 schema 率、trace 完整度`。
   2. Flow-PARITY-002（玩家试玩盲测）:
-     `制作人或 QA 使用同一场景分别试玩 builtin / agent_direct_connect -> 记录主观评分与关键阻断差异 -> 汇总 parity 结论`。
+     `制作人或 QA 使用同一场景分别以 builtin_llm 和 provider_backed + loopback_http 试玩 -> 记录主观评分与关键阻断差异 -> 汇总 parity 结论`。
   3. Flow-PARITY-003（阻断判定）:
      `行为等价硬门禁未通过 -> 标记为 parity failed -> provider 保持 experimental；行为等价通过但 latency_class=B -> 仅允许受限试点，不进入默认体验`。
   4. Flow-PARITY-004（扩面准入）:

@@ -17,14 +17,14 @@ use std::{
 type Result<T> = std::result::Result<T, ControlPageError>;
 use ControlPageError::Invalid;
 
-pub(crate) struct NativeInput<'a> {
+struct NativeInput<'a> {
     image: File,
     descriptor: &'a [u8],
     _storage: MemoryReservation,
 }
 
 impl NativeInput<'_> {
-    pub(crate) fn executable(&self) -> WorkerExecutableV1<'_> {
+    fn executable(&self) -> WorkerExecutableV1<'_> {
         WorkerExecutableV1::NativeBoundSealedFd {
             file: &self.image,
             descriptor: self.descriptor,
@@ -32,7 +32,33 @@ impl NativeInput<'_> {
     }
 }
 
-pub(crate) fn prepare<'a, C: FnMut() -> bool>(
+/// The trusted consumer gets a temporary executable borrow, never the
+/// owning lease. Cloning a file or copying descriptor bytes would not
+/// grant permission to dispatch. This does not select a frame or a plan.
+pub(super) fn with_native_input<T, C: FnMut() -> bool, E: From<ControlPageError>>(
+    snapshot: &VerifiedFrozenSnapshot<'_>,
+    frozen: &ExecutableFormalFrozenV1,
+    authority: &VerifiedAuthorityV1,
+    parent: &VerifiedFormalCommitV1,
+    image_limit: u64,
+    ctx: &mut ControlPageContext<'_, C>,
+    consume: impl for<'op, 'io> FnOnce(
+        WorkerExecutableV1<'op>,
+        &'op mut ControlPageContext<'io, C>,
+    ) -> std::result::Result<T, E>,
+) -> std::result::Result<T, E> {
+    // The inner contribution checks cancellation after sealing and before
+    // dispatch. The outer one rechecks after consumption, while both the
+    // reservation and image are still held. Neither failure returns a value.
+    ctx.contribute(|ctx| {
+        let input = prepare(snapshot, frozen, authority, parent, image_limit, ctx)?;
+        let value = consume(input.executable(), ctx)?;
+        Ok((value, input))
+    })
+    .map(|(value, _input)| value)
+}
+
+fn prepare<'a, C: FnMut() -> bool>(
     snapshot: &'a VerifiedFrozenSnapshot<'_>,
     frozen: &'a ExecutableFormalFrozenV1,
     authority: &VerifiedAuthorityV1,

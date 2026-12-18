@@ -1,11 +1,11 @@
 //! Binds display freshness to the verified source actually mapped by Runtime.
 use super::*;
 use crate::viewer::world_view_authority::{SourceAuthority, spatial_state_digest};
-use crate::world_service::verified_view::ReadEvidencePolicy;
+use crate::world_service::verified_view::VerifiedWorldView;
 
 impl ViewerRuntimeLiveServer {
     pub(super) fn world_view_source_authority(&self, audience: &str) -> SourceAuthority {
-        let Some(config) = &self.config.world_service else {
+        if self.config.world_service.is_none() {
             return if self.chain_link_enabled() {
                 SourceAuthority::unknown()
             } else {
@@ -24,28 +24,29 @@ impl ViewerRuntimeLiveServer {
                     })
                     .unwrap_or_else(SourceAuthority::unknown)
             };
-        };
-        let Some(view) = &self.verified_world_view else {
-            return SourceAuthority::unknown();
-        };
-        let Ok(reader) = config.read_authority() else {
-            return SourceAuthority::unknown();
-        };
-        if view.version().commit.world != config.expected_world
-            || self.config.world_id != config.expected_world.world_id
-            || view.version().visibility_scope != config.scope_id
-            || !view.belongs_to(&reader)
-            || view.evidence_policy() != ReadEvidencePolicy::Ordinary
-            || view.execution_evidence_scope().is_some()
-            || view.logical_tick() != self.world.state().time
-        {
-            return SourceAuthority::unknown();
         }
-        let Some(actual_digest) = spatial_state_digest(self.world.state()) else {
-            return SourceAuthority::unknown();
-        };
-        if spatial_state_digest(&view.projection().state).as_ref() != Some(&actual_digest) {
-            return SourceAuthority::unknown();
+        self.published_spatial_source(audience)
+            .map(|(_, authority)| authority)
+            .unwrap_or_else(SourceAuthority::unknown)
+    }
+
+    pub(super) fn published_spatial_source(
+        &self,
+        audience: &str,
+    ) -> Option<(&VerifiedWorldView, SourceAuthority)> {
+        let reader = self.configured_service_reader()?;
+        let view = self
+            .published_verified_service_view()
+            .or_else(|| self.displaced_snapshot_recovery_view())?;
+        let state = &view.projection().state;
+        if state.time != view.logical_tick() || state.time != self.world.state().time {
+            return None;
+        }
+        let digest = spatial_state_digest(state)?;
+        // The mirror still fences an out-of-sync publication. Its state is
+        // never used to construct the spatial reply.
+        if spatial_state_digest(self.world.state()).as_ref() != Some(&digest) {
+            return None;
         }
         let version = view.version();
         let execution = &version.commit.binding;
@@ -66,20 +67,22 @@ impl ViewerRuntimeLiveServer {
             "contract_version":oasis7_client_api::world_service::WORLD_SERVICE_CONTRACT_VERSION,
             "reader_binding":reader.cache_partition_key()
         });
-        SourceAuthority::remote(binding, scope_binding, actual_digest).with_events(
+        let authority = SourceAuthority::remote(binding, scope_binding, digest).with_events(
             &view.projection().events,
             &self.config.world_id,
             self.reorg_epoch,
-        )
+        );
+        Some((view, authority))
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
+    mod snapshot_model;
     use super::*;
     use crate::world_service::{
         client::WorldServiceClientConfig, projection::WorldServiceProjection,
-        verified_view::VerifiedWorldView,
+        verified_view::ReadEvidencePolicy,
     };
     use oasis7_client_api::world_service::*;
 
@@ -182,6 +185,256 @@ mod tests {
             "unavailable attempt did not consume the signed nonce"
         );
         assert!(server.llm_sidecar.bound_agent_for_player("owner").is_none());
+    }
+
+    fn lifecycle_commands(old_key: &str, new_key: &str) -> [AuthoritativeRecoveryCommand; 4] {
+        let mut register = AuthoritativeSessionRegisterRequest {
+            player_id: "owner".into(),
+            public_key: Some(old_key.into()),
+            registration_grant: None,
+            auth: None,
+            requested_agent_id: None,
+            force_rebind: false,
+        };
+        register.auth = Some(
+            crate::viewer::sign_session_register_auth_proof(
+                &register,
+                7,
+                old_key,
+                &hex::encode([5; 32]),
+            )
+            .unwrap(),
+        );
+        [
+            AuthoritativeRecoveryCommand::RegisterSession { request: register },
+            AuthoritativeRecoveryCommand::ReconnectSync {
+                request: AuthoritativeReconnectSyncRequest {
+                    player_id: "owner".into(),
+                    session_pubkey: Some(old_key.into()),
+                    last_known_log_cursor: None,
+                    expected_reorg_epoch: None,
+                },
+            },
+            AuthoritativeRecoveryCommand::RotateSession {
+                request: crate::viewer::protocol::AuthoritativeSessionRotateRequest {
+                    player_id: "owner".into(),
+                    old_session_pubkey: old_key.into(),
+                    new_session_pubkey: new_key.into(),
+                    rotate_reason: "fixture rotation".into(),
+                    rotated_by: None,
+                },
+            },
+            AuthoritativeRecoveryCommand::RevokeSession {
+                request: crate::viewer::protocol::AuthoritativeSessionRevokeRequest {
+                    player_id: "owner".into(),
+                    session_pubkey: Some(new_key.into()),
+                    revoke_reason: "fixture revocation".into(),
+                    revoked_by: None,
+                },
+            },
+        ]
+    }
+
+    #[test]
+    fn session_recovery_lifecycle_uses_verified_cursor_tick_and_key_binding() {
+        let mut server = fixture_owned(41, 1, false, true);
+        let reread = super::super::chain_link::PreparedChainLinkedRuntimeUpdate {
+            committed_height: 41,
+            world: server.world.clone().into(),
+            verified_view: server.verified_world_view.as_ref().unwrap().clone(),
+            service_events: Vec::new(),
+            intent_results: Vec::new(),
+        };
+        replace_session_view_from_provider_read(&mut server, "unpublished-continuation");
+        assert!(server.published_verified_service_view().is_none());
+        let unchanged = server
+            .apply_chain_linked_runtime_update(reread, &mut RuntimeLiveSession::new())
+            .unwrap();
+        assert!(!unchanged.advanced && unchanged.responses.is_empty());
+        assert!(server.published_verified_service_view().is_some());
+
+        let mut mirror = server.world.state().clone();
+        mirror.time = 90;
+        mirror.starter_oc_claims.clear();
+        server.world = oasis7_runtime_host::world::new_with_state(mirror);
+        replace_session_view_from_provider_read(&mut server, "same-published-cut");
+        let old_key = owner_test_key();
+        let new_key = hex::encode([6; 32]);
+        let expected = [
+            (AuthoritativeRecoveryStatus::SessionRegistered, Some("a")),
+            (AuthoritativeRecoveryStatus::CatchUpReady, Some("a")),
+            (AuthoritativeRecoveryStatus::SessionRotated, None),
+            (AuthoritativeRecoveryStatus::SessionRevoked, None),
+        ];
+        for (command, (status, agent)) in lifecycle_commands(&old_key, &new_key)
+            .into_iter()
+            .zip(expected)
+        {
+            let (ack, _) = server.handle_authoritative_recovery(command).unwrap();
+            assert_eq!(ack.status, status);
+            assert_eq!(ack.snapshot_height, 41);
+            assert_eq!(ack.snapshot_hash, "root");
+            assert_eq!(ack.log_cursor, 1);
+            assert_eq!(ack.acknowledged_at_tick, 0);
+            assert_eq!(ack.agent_id.as_deref(), agent);
+        }
+    }
+
+    #[test]
+    fn session_recovery_lifecycle_preserves_offline_cursor_and_tick() {
+        let mut server = ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(
+            WorldScenario::Minimal,
+        ))
+        .unwrap();
+        let mut local = server.world.state().clone();
+        local.time = 17;
+        server.world = oasis7_runtime_host::world::new_with_state(local);
+        let old_key = owner_test_key();
+        let new_key = hex::encode([6; 32]);
+        for command in lifecycle_commands(&old_key, &new_key) {
+            let (ack, _) = server.handle_authoritative_recovery(command).unwrap();
+            assert_eq!(ack.snapshot_height, 17);
+            assert_eq!(ack.log_cursor, 0);
+            assert_eq!(ack.acknowledged_at_tick, 17);
+        }
+    }
+
+    #[test]
+    fn session_recovery_source_mismatch_precedes_session_side_effects() {
+        let old_key = owner_test_key();
+        let new_key = hex::encode([6; 32]);
+        for fault in [
+            "missing",
+            "unpublished",
+            "unpublished-branch",
+            "unpublished-root",
+            "unpublished-continuation",
+            "reader",
+            "world",
+            "genesis",
+            "scope",
+            "progress",
+            "controlled",
+        ] {
+            let mut server = fixture_owned(41, 1, fault == "controlled", true);
+            server
+                .session_policy
+                .register_session("owner", &old_key)
+                .unwrap();
+            let epoch = server.session_policy.session_epoch("owner");
+            let mut commands = lifecycle_commands(&old_key, &new_key);
+            // Revoke an active key so a skipped source check would mutate it.
+            if let AuthoritativeRecoveryCommand::RevokeSession { request } = &mut commands[3] {
+                request.session_pubkey = Some(old_key.clone());
+            }
+            match fault {
+                "missing" => server.verified_world_view = None,
+                "unpublished" => server.published_recovery_projection = None,
+                "unpublished-branch" | "unpublished-root" | "unpublished-continuation" => {
+                    replace_session_view_from_provider_read(&mut server, fault);
+                }
+                "reader" => {
+                    server
+                        .config
+                        .world_service
+                        .as_mut()
+                        .unwrap()
+                        .read_private_key_hex = hex::encode([8; 32])
+                }
+                "world" => server.config.world_id = "other-world".into(),
+                "genesis" => {
+                    server
+                        .config
+                        .world_service
+                        .as_mut()
+                        .unwrap()
+                        .expected_world
+                        .genesis_digest = "other-genesis".into();
+                }
+                "scope" => {
+                    server.config.world_service.as_mut().unwrap().scope_id = "other-scope".into();
+                }
+                "progress" => server.last_chain_committed_height = 40,
+                "controlled" => {}
+                _ => unreachable!(),
+            }
+            for command in commands {
+                let error = server.handle_authoritative_recovery(command).unwrap_err();
+                assert_eq!(error.code, "canonical_owner_not_ready", "{fault}");
+                assert_eq!(
+                    server.session_policy.session_epoch("owner"),
+                    epoch,
+                    "{fault}"
+                );
+                assert_eq!(
+                    server.session_policy.active_session_public_key("owner"),
+                    Some(old_key.as_str()),
+                    "{fault}"
+                );
+                assert!(server.session_revoke_metadata.is_empty(), "{fault}");
+                assert!(
+                    !server
+                        .llm_sidecar
+                        .player_auth_last_nonce
+                        .contains_key("owner"),
+                    "{fault}"
+                );
+            }
+        }
+    }
+
+    fn replace_session_view_from_provider_read(server: &mut ViewerRuntimeLiveServer, fault: &str) {
+        let old = server.verified_world_view.as_ref().unwrap();
+        let config = server.config.world_service.as_ref().unwrap();
+        let mut version = old.version().clone();
+        let mut continuation = old.continuation().clone();
+        let mut projection = old.projection().clone();
+        match fault {
+            "unpublished-branch" => version.commit.binding.branch_id = "other-branch".into(),
+            "unpublished-root" => version.commit.state_root_ref = "other-root".into(),
+            "unpublished-continuation" => continuation.sequence += 1,
+            "newer-owner-revoked" => {
+                version.commit.position += 1;
+                version.commit.state_root_ref = "newer-root".into();
+                continuation.sequence += 1;
+                projection.state.starter_oc_claims.clear();
+            }
+            "same-published-cut" => {}
+            _ => unreachable!(),
+        }
+        continuation.commit = version.commit.clone();
+        let response = ReadWorldViewResponse {
+            contract_version: WORLD_SERVICE_CONTRACT_VERSION,
+            formal_profile: None,
+            formal_proof: None,
+            execution_evidence_scope: None,
+            version,
+            logical_tick: old.logical_tick(),
+            continuation,
+            view: projection,
+        };
+        let request = ReadWorldViewRequest {
+            observation_nonce: None,
+            formal_anchor: None,
+            contract_version: WORLD_SERVICE_CONTRACT_VERSION,
+            world: config.expected_world.clone(),
+            scope_id: config.scope_id.clone(),
+            min_commit: None,
+            fixed_commit: None,
+            deadline_unix_ms: None,
+        };
+        let view =
+            authenticated_fixture_view(response, &request, config, ReadEvidencePolicy::Ordinary);
+        server.replace_working_service_view(view);
+        assert_eq!(
+            server
+                .configured_verified_service_view()
+                .unwrap()
+                .version()
+                .commit
+                .position,
+            server.last_chain_committed_height + u64::from(fault == "newer-owner-revoked")
+        );
     }
 
     #[test]
@@ -328,7 +581,7 @@ mod tests {
         );
     }
 
-    fn authenticated_fixture_view(
+    pub(in crate::viewer::runtime_live) fn authenticated_fixture_view(
         response: ReadWorldViewResponse<WorldServiceProjection>,
         request: &ReadWorldViewRequest,
         config: &WorldServiceClientConfig,
@@ -448,7 +701,7 @@ mod tests {
             },
             view: projection,
         };
-        server.verified_world_view = Some(authenticated_fixture_view(
+        let view = authenticated_fixture_view(
             response,
             &request,
             &config,
@@ -457,10 +710,289 @@ mod tests {
             } else {
                 ReadEvidencePolicy::Ordinary
             },
-        ));
+        );
         server.config.world_service = Some(config);
+        let snapshot = server.world.snapshot();
+        server
+            .install_published_recovery_view(view, &snapshot)
+            .unwrap();
+        server.last_chain_committed_height = position;
         server
     }
+    fn initial_snapshot_responses(
+        server: &mut ViewerRuntimeLiveServer,
+        subscription: ViewerStream,
+    ) -> Vec<ViewerResponse> {
+        let mut session = RuntimeLiveSession::new();
+        session.subscribed.insert(subscription);
+        let mut wire = Vec::new();
+        server
+            .handle_request_with_chain_prime(
+                ViewerRequest::RequestSnapshot,
+                &mut session,
+                &mut wire,
+                Some(Ok(())),
+            )
+            .unwrap();
+        let responses: Vec<_> = String::from_utf8(wire)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        if responses.iter().any(|response| matches!(response,
+            ViewerResponse::AuthoritativeRecoveryError { error } if error.code == "source_unavailable"))
+        {
+            assert!(session.last_world_service_snapshot.is_none());
+        }
+        responses
+    }
+
+    #[test]
+    fn displaced_snapshot_ack_is_public_and_bound_to_the_old_published_cut() {
+        let mut server = fixture_owned(41, 1, false, true);
+        let owner_key = owner_test_key();
+        let [register, _, rotate, _] = lifecycle_commands(&owner_key, &hex::encode([6; 32]));
+        server.handle_authoritative_recovery(register).unwrap();
+        assert_eq!(
+            server
+                .canonical_session_agent("owner", &owner_key)
+                .as_deref(),
+            Some("a")
+        );
+
+        replace_session_view_from_provider_read(&mut server, "newer-owner-revoked");
+        assert!(server.published_verified_service_view().is_none());
+        assert_eq!(
+            server
+                .handle_authoritative_recovery(rotate)
+                .unwrap_err()
+                .code,
+            "canonical_owner_not_ready"
+        );
+        assert_eq!(
+            server.session_policy.active_session_public_key("owner"),
+            Some(owner_key.as_str())
+        );
+
+        server
+            .llm_sidecar
+            .agent_player_bindings
+            .insert("a".into(), "unpublished-owner".into());
+        server
+            .llm_sidecar
+            .agent_public_key_bindings
+            .insert("a".into(), hex::encode([6; 32]));
+        server
+            .llm_sidecar
+            .player_auth_last_nonce
+            .insert("unpublished-owner".into(), 99);
+        let mut session = RuntimeLiveSession::new();
+        session.current_player_id = Some("owner".into());
+        session.subscribed.insert(ViewerStream::Snapshot);
+        let mut wire = Vec::new();
+        server
+            .handle_request_with_chain_prime(
+                ViewerRequest::RequestSnapshot,
+                &mut session,
+                &mut wire,
+                Some(Ok(())),
+            )
+            .unwrap();
+        let replies: Vec<ViewerResponse> = serde_json::Deserializer::from_slice(&wire)
+            .into_iter()
+            .map(Result::unwrap)
+            .collect();
+        let [
+            ViewerResponse::Snapshot { snapshot },
+            ViewerResponse::AuthoritativeRecoveryAck { ack },
+        ] = replies.as_slice()
+        else {
+            panic!("expected an ordered Snapshot and published recovery Ack");
+        };
+        assert_eq!(ack.status, AuthoritativeRecoveryStatus::CatchUpReady);
+        assert_eq!(ack.snapshot_height, 41);
+        assert_eq!(ack.snapshot_hash, "root");
+        assert_eq!(ack.log_cursor, 1);
+        assert_eq!(ack.acknowledged_at_tick, snapshot.time);
+        let public = snapshot.player_gameplay.as_ref().unwrap();
+        assert!(public.agent_claim.is_none() && public.canonical_agent_chat.is_none());
+        assert!(snapshot.model.agent_player_bindings.is_empty());
+        assert!(snapshot.model.agent_player_public_key_bindings.is_empty());
+        assert!(snapshot.model.player_auth_last_nonce.is_empty());
+        assert_eq!(
+            server.llm_sidecar.player_auth_last_nonce["unpublished-owner"],
+            99
+        );
+        let mut spatial_session = RuntimeLiveSession::new();
+        spatial_session.chain_runtime_authoritatively_primed = true;
+        let mut spatial_wire = Vec::new();
+        server
+            .handle_request_with_chain_prime(
+                ViewerRequest::RequestWorldView {
+                    query: serde_json::json!({"request_generation":"signed-cut","page_size":10}),
+                },
+                &mut spatial_session,
+                &mut spatial_wire,
+                None,
+            )
+            .unwrap();
+        let ViewerResponse::WorldView { view } = serde_json::from_slice(&spatial_wire).unwrap()
+        else {
+            panic!("expected a spatial projection");
+        };
+        assert_eq!(
+            view["source_binding"]["version"]["commit"]["position"],
+            "41"
+        );
+        assert_eq!(view["entities"][0]["entity_id"], "a");
+        assert!(spatial_session.last_world_service_snapshot.is_none());
+        assert!(!view.to_string().contains("unpublished-owner"));
+        let (version, cursor) = session.last_world_service_snapshot.unwrap();
+        assert_eq!(version.commit.position, 41);
+        assert_eq!(cursor.sequence, 1);
+
+        let mut mirror = server.world.state().clone();
+        mirror.reputation_scores.insert("a".into(), 100);
+        server.world = oasis7_runtime_host::world::new_with_state(mirror);
+        let responses = initial_snapshot_responses(&mut server, ViewerStream::Snapshot);
+        assert!(responses.iter().any(|reply| matches!(reply,
+            ViewerResponse::AuthoritativeRecoveryError { error } if error.code == "source_unavailable"
+        )));
+        server
+            .config
+            .world_service
+            .as_mut()
+            .unwrap()
+            .read_private_key_hex = hex::encode([8; 32]);
+        assert!(server.displaced_snapshot_recovery_view().is_none());
+    }
+
+    #[test]
+    fn initial_recovery_cursor_uses_verified_root_position_sequence_and_tick() {
+        let mut server = fixture_bound(41, 1, false);
+        server.last_chain_committed_height = 41;
+        let mut mirror = server.world.state().clone();
+        mirror.time = 90;
+        server.world = oasis7_runtime_host::world::new_with_state(mirror);
+        // An events-only connection requests a cursor without a snapshot body.
+        // A divergent local compatibility mirror cannot define that cursor.
+        let responses = initial_snapshot_responses(&mut server, ViewerStream::Events);
+        let ack = responses
+            .iter()
+            .find_map(|response| match response {
+                ViewerResponse::AuthoritativeRecoveryAck { ack } => Some(ack),
+                _ => None,
+            })
+            .expect("verified initial recovery ack");
+        assert_eq!(ack.status, AuthoritativeRecoveryStatus::CatchUpReady);
+        assert_eq!(ack.snapshot_hash, "root");
+        assert_eq!(ack.snapshot_height, 41);
+        assert_eq!(ack.log_cursor, 1);
+        assert_eq!(ack.acknowledged_at_tick, 0);
+        assert!(ack.stable_batch_id.is_none());
+    }
+
+    #[test]
+    fn initial_recovery_refuses_unverified_or_mismatched_snapshot_source() {
+        for mode in [
+            "no-view",
+            "reader",
+            "stale-height",
+            "unpublished-branch",
+            "unpublished-root",
+            "unpublished-continuation",
+            "diverged-snapshot",
+            "diverged-non-spatial",
+            "controlled",
+        ] {
+            let mut server = fixture_bound(41, 1, mode == "controlled");
+            server.last_chain_committed_height = 41;
+            match mode {
+                "no-view" => server.verified_world_view = None,
+                "reader" => {
+                    server
+                        .config
+                        .world_service
+                        .as_mut()
+                        .unwrap()
+                        .read_private_key_hex = hex::encode([8; 32]);
+                }
+                "stale-height" => server.last_chain_committed_height = 40,
+                "unpublished-branch" | "unpublished-root" | "unpublished-continuation" => {
+                    replace_session_view_from_provider_read(&mut server, mode);
+                }
+                "diverged-snapshot" => {
+                    let mut mirror = server.world.state().clone();
+                    mirror.agents.get_mut("a").unwrap().state.pos.x_cm += 1;
+                    server.world = oasis7_runtime_host::world::new_with_state(mirror);
+                }
+                "diverged-non-spatial" => {
+                    let mut mirror = server.world.state().clone();
+                    mirror.reputation_scores.insert("a".into(), 20);
+                    assert_eq!(
+                        spatial_state_digest(&mirror),
+                        spatial_state_digest(server.world.state())
+                    );
+                    server.world = oasis7_runtime_host::world::new_with_state(mirror);
+                }
+                _ => {}
+            }
+            let responses = initial_snapshot_responses(&mut server, ViewerStream::Snapshot);
+            assert!(
+                responses.iter().any(|response| matches!(
+                    response, ViewerResponse::AuthoritativeRecoveryError { error }
+                        if error.code == "source_unavailable"
+                )),
+                "{mode}"
+            );
+            assert!(
+                responses.iter().all(|response| !matches!(
+                    response,
+                    ViewerResponse::AuthoritativeRecoveryAck { .. }
+                )),
+                "{mode}"
+            );
+        }
+    }
+
+    #[test]
+    fn initial_recovery_keeps_matching_service_snapshot_and_offline_cursor() {
+        let mut remote = fixture_bound(41, 1, false);
+        remote.last_chain_committed_height = 41;
+        let mut offline = ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(
+            WorldScenario::Minimal,
+        ))
+        .unwrap();
+        let offline_cursor = offline.offline_recovery_cursor().unwrap();
+        for (server, expected_root, expected_height, expected_cursor) in [
+            (&mut remote, "root", 41, 1),
+            (
+                &mut offline,
+                offline_cursor.snapshot_hash.as_str(),
+                offline_cursor.snapshot_height,
+                offline_cursor.log_cursor,
+            ),
+        ] {
+            let responses = initial_snapshot_responses(server, ViewerStream::Snapshot);
+            let [
+                ViewerResponse::Snapshot { snapshot },
+                ViewerResponse::AuthoritativeRecoveryAck { ack },
+            ] = responses.as_slice()
+            else {
+                panic!("expected snapshot followed by recovery ack")
+            };
+            assert_eq!(ack.acknowledged_at_tick, snapshot.time);
+            assert_eq!(ack.snapshot_hash, expected_root);
+            assert_eq!(ack.snapshot_height, expected_height);
+            assert_eq!(ack.log_cursor, expected_cursor);
+            if let Some(view) = &server.verified_world_view {
+                assert!(
+                    snapshot.runtime_snapshot.as_ref().unwrap().state == view.projection().state
+                );
+            }
+        }
+    }
+
     #[test]
     fn verified_source_binds_current_to_actual_snapshot_without_private_reader_identity() {
         let mut server = fixture();
@@ -521,12 +1053,31 @@ mod tests {
             fixed_commit: None,
             deadline_unix_ms: None,
         };
-        server.verified_world_view = Some(authenticated_fixture_view(
-            response,
-            &request,
-            config,
-            ReadEvidencePolicy::Ordinary,
-        ));
+        let verified_view =
+            authenticated_fixture_view(response, &request, config, ReadEvidencePolicy::Ordinary);
+        let reread = super::super::chain_link::PreparedChainLinkedRuntimeUpdate {
+            committed_height: server.last_chain_committed_height,
+            world: oasis7_runtime_host::world::new_with_state(
+                verified_view.projection().state.clone(),
+            )
+            .into(),
+            verified_view,
+            service_events: Vec::new(),
+            intent_results: Vec::new(),
+        };
+        let batch = server.next_authoritative_batch_id;
+        let dispatch = server
+            .apply_chain_linked_runtime_update(reread, &mut RuntimeLiveSession::new())
+            .unwrap();
+        assert!(!dispatch.advanced && dispatch.responses.is_empty());
+        assert_eq!(server.next_authoritative_batch_id, batch);
+        let wire = server.compat_snapshot_for_session(&mut RuntimeLiveSession::new());
+        assert!(
+            server
+                .initial_snapshot_recovery(Some(&wire))
+                .unwrap()
+                .is_some()
+        );
         let rebound = server.world_view_source_authority("alice");
         assert!(rebound.current());
         assert_ne!(
@@ -636,12 +1187,12 @@ mod tests {
         assert_ne!(digest, spatial_state_digest(&state));
     }
     #[test]
-    fn observer_and_unbound_assertion_are_unknown() {
+    fn absent_or_unbound_world_service_view_is_unknown() {
         let mut server = fixture();
         server.verified_world_view = None;
         assert!(!server.world_view_source_authority("alice").current());
-        server.config.world_service = None;
-        server.config.chain_status_bind = Some("127.0.0.1:1".into());
+        let mut server = fixture();
+        server.config.world_id.push_str("-mismatch");
         assert!(!server.world_view_source_authority("alice").current());
     }
 }

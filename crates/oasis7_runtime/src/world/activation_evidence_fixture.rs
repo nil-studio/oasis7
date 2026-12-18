@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    GovernanceFinalitySignerRegistry, ProposalDecision, WorldEventBody,
+    GovernanceFinalitySignerRegistry, ProposalDecision,
     util::{hash_json, sha256_hex},
 };
 use ed25519_dalek::{Signer, SigningKey};
@@ -134,7 +134,17 @@ fn plan(manifest: &ModuleManifest) -> RulePlanV1 {
     }
 }
 
-fn approve(world: &mut World, key: &SigningKey, strip: bool) -> GovernanceFinalityCertificate {
+pub(super) static READER: PlanReader = PlanReader {
+    execution_version: "fixture-v1",
+    field: "fixture_plan",
+};
+
+fn approve(
+    world: &mut World,
+    key: &SigningKey,
+    strip: bool,
+    plan_ref: Option<serde_json::Value>,
+) -> GovernanceFinalityCertificate {
     let snapshot = world.governance_effective_finality_epoch_snapshot(0);
     world
         .set_governance_finality_epoch_snapshot(snapshot.clone())
@@ -143,6 +153,9 @@ fn approve(world: &mut World, key: &SigningKey, strip: bool) -> GovernanceFinali
     manifest.version += 1;
     if strip {
         manifest.content = serde_json::json!({"setting": 7, "module_changes": {}});
+    }
+    if let Some(entry) = plan_ref {
+        manifest.content[READER.field] = entry;
     }
     let proposal_id = world.propose_manifest_update(manifest, "operator").unwrap();
     let manifest_hash = world.shadow_proposal(proposal_id).unwrap();
@@ -181,7 +194,6 @@ fn approve(world: &mut World, key: &SigningKey, strip: bool) -> GovernanceFinali
 
 pub(super) struct Fixture {
     pub before: Box<World>,
-    pub applied: GovernanceEvent,
     pub after: Box<World>,
     pub core: Core,
     pub receipt: Vec<u8>,
@@ -189,6 +201,14 @@ pub(super) struct Fixture {
 }
 
 pub(super) fn fixture(strip: bool) -> Fixture {
+    signed_fixture(strip, |_, _| {})
+}
+
+// Alter the plan or its reference before proposal approval and signing.
+pub(super) fn signed_fixture(
+    strip: bool,
+    change: impl FnOnce(&mut Vec<u8>, &mut Option<serde_json::Value>),
+) -> Fixture {
     let key = SigningKey::from_bytes(&[42; 32]);
     let mut before = Box::new(World::new());
     before
@@ -217,15 +237,18 @@ pub(super) fn fixture(strip: bool) -> Fixture {
     before
         .module_artifact_bytes
         .insert(manifest.wasm_hash.clone(), std::sync::Arc::from(WASM));
-    let certificate = approve(&mut before, &key, strip);
+    let mut body = encode_rule_plan_v1(&plan(&manifest), LIMITS.plan).unwrap();
+    let mut plan_ref = Some(serde_json::json!({
+        "digest": sha256_hex(&body),
+        "byte_length": body.len().to_string(),
+    }));
+    change(&mut body, &mut plan_ref);
+    let certificate = approve(&mut before, &key, strip, plan_ref);
     let receipt = encode_canonical_cbor(&certificate).unwrap();
     let mut after = before.clone();
     let applied_hash = after
         .apply_proposal_with_finality(certificate.proposal_id, &certificate)
         .unwrap();
-    let WorldEventBody::Governance(applied) = &after.journal.events.last().unwrap().body else {
-        panic!("missing application")
-    };
     let binding = Binding {
         module_id: manifest.module_id.clone(),
         module_version: manifest.version.clone(),
@@ -255,10 +278,8 @@ pub(super) fn fixture(strip: bool) -> Fixture {
         migrations: vec![],
         governance_receipt_ref: reference(&receipt),
     };
-    let body = encode_rule_plan_v1(&plan(&manifest), LIMITS.plan).unwrap();
     Fixture {
         before,
-        applied: applied.clone(),
         after,
         core,
         receipt,

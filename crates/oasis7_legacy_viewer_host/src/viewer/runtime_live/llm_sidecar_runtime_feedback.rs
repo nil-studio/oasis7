@@ -3,8 +3,6 @@ use crate::runtime::{
     CausedBy as RuntimeCausedBy, DomainEvent as RuntimeDomainEvent,
     WorldEvent as RuntimeWorldEvent, WorldEventBody as RuntimeWorldEventBody,
 };
-#[cfg(target_arch = "wasm32")]
-use crate::simulator::ActionResult;
 use crate::simulator::FeedbackEnvelopeV1;
 use oasis7_runtime_host::runner::RuntimeRunnerHostExt;
 use oasis7_simulator::Action as SimulatorAction;
@@ -194,17 +192,6 @@ impl RuntimeLlmSidecar {
             self.persist_provider_lineage_best_effort();
             return;
         }
-        #[cfg(target_arch = "wasm32")]
-        let action_result = ActionResult {
-            action: pending.action.clone(),
-            action_id,
-            success: !rejected,
-            event: _event,
-        };
-        #[cfg(target_arch = "wasm32")]
-        if let Some(RuntimeDecisionRunner::Builtin(runner)) = self.runner.as_mut() {
-            let _ = runner.notify_action_result(pending.agent_id.as_str(), &action_result);
-        }
         // Native Builtin and ProviderBacked actors both use the typed Runtime
         // feedback seam. Sending the legacy action result here would bypass
         // receipt identity and make the two production lanes diverge.
@@ -310,9 +297,7 @@ impl RuntimeLlmSidecar {
     /// Apply intents captured by a native actor only after the Runtime has
     /// read back and verified the committed receipt lineage. Rejected or
     /// pending dispositions never enter the MemoryWriteStore. Native actors
-    /// retain their awaiting outcome in AsyncAgentRunner. The `wasm32` cfg
-    /// branch below is legacy source inside `viewer::runtime_live`, a module
-    /// that is itself excluded from wasm32 builds. Pass `None` for a canonical
+    /// retain their awaiting outcome in AsyncAgentRunner. Pass `None` for a canonical
     /// WorldService receipt absent from this local World: that path preserves
     /// lifecycle/replay handling without projecting local memory.
     pub(in crate::viewer::runtime_live) fn consume_provider_memory_after_receipt(
@@ -323,135 +308,40 @@ impl RuntimeLlmSidecar {
         receipt: &crate::runtime::RuntimeReceiptLineageV1,
         memory_write_intents: &[crate::simulator::MemoryWriteIntent],
     ) -> Result<(), String> {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let _ = memory_write_intents;
-            let Some(runner) = self
-                .runner
-                .as_mut()
-                .and_then(RuntimeDecisionRunner::async_runner_mut)
-            else {
-                return Ok(());
-            };
-            if let Some(world) = world {
-                runner
-                    .host_consume_feedback_from_outcome(
-                        agent_id,
-                        feedback,
-                        receipt,
-                        &oasis7_runtime_host::harness_authority::RuntimeWorldAuthority::new(world),
-                        &mut self.provider_memory_store,
-                    )
-                    .map_err(|error| {
-                        format!("provider memory receipt gate rejected intents: {error}")
-                    })?;
-                Ok(())
-            } else {
-                // Canonical WorldService receipts are not necessarily present
-                // in this process's local Runtime World. Preserve Harness
-                // lifecycle/replay handling, but do not infer memory authority
-                // from the service DTO or commit its memory intents locally.
-                runner
-                    .consume_runtime_feedback_with_lineage(
-                        agent_id,
-                        feedback,
-                        Some(receipt),
-                        &mut self.provider_memory_store,
-                    )
-                    .map_err(|error| {
-                        format!("provider feedback lifecycle gate rejected: {error}")
-                    })?;
-                Ok(())
-            }
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            let _ = world;
-            if feedback.status != "committed" {
-                return Ok(());
-            }
-            let Some(context) = self.provider_contexts.get(agent_id) else {
-                return Err("WASM memory receipt gate has no active cognition context".to_string());
-            };
-            if feedback.agent_subject != agent_id
-                || feedback.agent_session_id != context.request_context.agent_session_id
-                || feedback.agent_turn_id != context.request_context.agent_turn_id
-                || feedback.decision_request_id != context.request_context.decision_request_id
-                || feedback.request_digest != context.request_context.request_digest
-                || feedback.runtime_receipt_id.as_deref() != Some(receipt.receipt_id.as_str())
-            {
-                return Err("WASM memory receipt gate context mismatch".to_string());
-            }
-            receipt
-                .validate()
-                .map_err(|error| format!("WASM memory receipt lineage invalid: {error}"))?;
-            let source = match self.runner.as_ref() {
-                Some(RuntimeDecisionRunner::Builtin(_)) => "builtin",
-                Some(RuntimeDecisionRunner::ProviderBacked(_)) => "provider",
-                None => return Err("WASM memory runner is unavailable".to_string()),
-            };
-            let policy_context = MemoryWritePolicyContextV1 {
-                agent_id: context.request_context.agent_subject.clone(),
-                agent_session_id: context.request_context.agent_session_id.clone(),
-                agent_turn_id: context.request_context.agent_turn_id.clone(),
-                request_digest: context.request_context.request_digest.to_string(),
-                source: source.to_string(),
-                provenance: if source == "provider" {
-                    "provider_unverified".to_string()
-                } else {
-                    "builtin_unverified".to_string()
-                },
-            };
-            let policy = MemoryWriteIntentPolicyV1::default();
-            for intent in memory_write_intents {
-                let intent = MemoryWriteIntentV1 {
-                    schema_version: 1,
-                    scope: intent.scope.clone(),
-                    summary: Some(intent.summary.clone()),
-                    tags: intent.tags.clone(),
-                    compatibility_reason: None,
-                };
-                let normalized = match policy.normalize(intent, &policy_context) {
-                    Ok(intent) => intent,
-                    Err(error) => {
-                        tracing::warn!(
-                            agent_id,
-                            code = error.code(),
-                            error = %error,
-                            "WASM memory intent rejected after Runtime commit"
-                        );
-                        continue;
-                    }
-                };
-                let digest = match policy.intent_digest(&normalized, &policy_context) {
-                    Ok(digest) => digest,
-                    Err(error) => {
-                        tracing::warn!(
-                            agent_id,
-                            code = error.code(),
-                            error = %error,
-                            "WASM memory intent digest rejected after Runtime commit"
-                        );
-                        continue;
-                    }
-                };
-                if let Err(error) = self
-                    .provider_memory_store
-                    .apply_runtime_receipt_with_context(
-                        normalized,
-                        digest,
-                        receipt,
-                        Some(&policy_context),
-                    )
-                {
-                    tracing::warn!(
-                        agent_id,
-                        code = error.code(),
-                        error = %error,
-                        "WASM memory projection rejected after Runtime commit"
-                    );
-                }
-            }
+        let _ = memory_write_intents;
+        let Some(runner) = self
+            .runner
+            .as_mut()
+            .and_then(RuntimeDecisionRunner::async_runner_mut)
+        else {
+            return Ok(());
+        };
+        if let Some(world) = world {
+            runner
+                .host_consume_feedback_from_outcome(
+                    agent_id,
+                    feedback,
+                    receipt,
+                    &oasis7_runtime_host::harness_authority::RuntimeWorldAuthority::new(world),
+                    &mut self.provider_memory_store,
+                )
+                .map_err(|error| {
+                    format!("provider memory receipt gate rejected intents: {error}")
+                })?;
+            Ok(())
+        } else {
+            // Canonical WorldService receipts are not necessarily present
+            // in this process's local Runtime World. Preserve Harness
+            // lifecycle/replay handling, but do not infer memory authority
+            // from the service DTO or commit its memory intents locally.
+            runner
+                .consume_runtime_feedback_with_lineage(
+                    agent_id,
+                    feedback,
+                    Some(receipt),
+                    &mut self.provider_memory_store,
+                )
+                .map_err(|error| format!("provider feedback lifecycle gate rejected: {error}"))?;
             Ok(())
         }
     }
@@ -721,7 +611,6 @@ impl RuntimeLlmSidecar {
         if TERMINAL_CHECKPOINT_CUT.with(|cut| cut.replace(false)) {
             return Err("test crash cut after strict terminal checkpoint".to_string());
         }
-        #[cfg(not(target_arch = "wasm32"))]
         if let Some(runner) = self
             .runner
             .as_mut()
@@ -968,7 +857,6 @@ impl RuntimeLlmSidecar {
         self.persist_provider_lineage_best_effort();
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::viewer::runtime_live) fn expire_async_runtime_turn(
         &mut self,
         context: &cognition_context::ProviderContextState,
@@ -986,13 +874,6 @@ impl RuntimeLlmSidecar {
                 context.request_context.request_digest.to_string().as_str(),
             );
         }
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    pub(in crate::viewer::runtime_live) fn expire_async_runtime_turn(
-        &mut self,
-        _context: &cognition_context::ProviderContextState,
-    ) {
     }
 
     pub(in crate::viewer::runtime_live) fn schedule_provider_wait(

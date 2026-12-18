@@ -4,15 +4,12 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use oasis7_runtime_host::gameplay_actions::build_runtime_action_from_gameplay_request;
 use oasis7_client_api::viewer_auth::{
     VerifiedPlayerAuth, verify_collect_data_auth_proof, verify_gameplay_action_auth_proof,
 };
 use oasis7_node::NodeRuntime;
 use oasis7_proto::viewer::{CollectDataCommand, GameplayActionRequest};
-use oasis7_world_service::consensus_action_payload::{
-    ConsensusActionPayloadEnvelope, encode_consensus_action_payload,
-};
+use oasis7_runtime_host::gameplay_actions::build_runtime_action_from_gameplay_request;
 use serde::{Deserialize, Serialize};
 
 const GAMEPLAY_SUBMIT_PATH: &str = "/v1/chain/gameplay/submit";
@@ -347,11 +344,7 @@ fn build_gameplay_submit_action_payload(
     action: oasis7_runtime::Action,
     origin: Option<oasis7_runtime::GameplaySubmissionOrigin>,
 ) -> Result<Vec<u8>, String> {
-    let envelope = match origin {
-        Some(origin) => ConsensusActionPayloadEnvelope::from_recipe_submission(action, origin),
-        None => ConsensusActionPayloadEnvelope::from_runtime_action(action),
-    };
-    encode_consensus_action_payload(&envelope)
+    super::runtime_submission::encode_action(action, origin)
 }
 
 fn next_gameplay_action_id() -> Result<u64, String> {

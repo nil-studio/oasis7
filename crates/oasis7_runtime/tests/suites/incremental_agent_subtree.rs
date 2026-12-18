@@ -13,7 +13,6 @@ use oasis7_runtime::{
     incremental_field_read::WorldFieldReadContextV1,
 };
 use oasis7_world_state::AgentState;
-#[allow(dead_code)]
 #[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
 use fixture::Directory;
@@ -174,12 +173,21 @@ fn seed_shape(
 }
 #[test]
 fn actual_borrowed_agent_genesis_cold_root_structure_preserves_original_cells() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
-    for &compression in compressions {
+    actual_borrowed_agent_genesis_cold_root_structure_preserves_original_cells_case(
+        PageCompression::Raw,
+    );
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn actual_borrowed_agent_genesis_cold_root_structure_preserves_original_cells_zstd() {
+    actual_borrowed_agent_genesis_cold_root_structure_preserves_original_cells_case(
+        PageCompression::Zstd,
+    );
+}
+fn actual_borrowed_agent_genesis_cold_root_structure_preserves_original_cells_case(
+    compression: PageCompression,
+) {
+    {
         let directory = Directory::new();
         let path = directory.0.join("agent-subtree-pages");
         let roots = {

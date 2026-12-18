@@ -11,7 +11,6 @@ use oasis7_world_incremental::{
     incremental_field_member::*, incremental_field_read::*, incremental_world_id_sets::*,
 };
 use oasis7_world_state::WorldState;
-#[allow(dead_code)]
 #[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
 use fixture::{Directory, logical, physical};

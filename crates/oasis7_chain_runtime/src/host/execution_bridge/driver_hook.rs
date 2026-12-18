@@ -230,19 +230,13 @@ impl NodeExecutionHook for NodeRuntimeExecutionDriver {
             replicated_provider_backed_bootstrap,
             service_intents,
         ) = super::super::driver_replicated_input::decode_committed_actions(&context)?;
-        super::super::world_service_cleanup_v2::validate_batch(&service_intents)
-            .map_err(|e| format!("{e:?}"))?;
-        if service_intents.iter().any(|(_, request)| {
-            matches!(
-                request,
-                super::super::world_service_cleanup_v2::RegisteredServiceIntent::CleanupV2(_)
-            )
-        }) && (!decoded_runtime_actions.is_empty()
-            || !decoded_simulator_actions.is_empty()
-            || replicated_provider_backed_bootstrap.is_some())
-        {
-            return Err("UnsupportedMixedV2".into());
-        }
+        let service_intents = super::super::world_service_cleanup_v2::ServiceBatch::classify(
+            service_intents,
+            !decoded_runtime_actions.is_empty()
+                || !decoded_simulator_actions.is_empty()
+                || replicated_provider_backed_bootstrap.is_some(),
+        )
+        .map_err(|e| format!("{e:?}"))?;
         let decode_ms = decode_started_at.elapsed();
         let runtime_action_count = decoded_runtime_actions.len();
 
@@ -300,7 +294,7 @@ impl NodeExecutionHook for NodeRuntimeExecutionDriver {
             .transpose()?;
 
         let previous_execution_world = self.execution_world.clone();
-        let previous_simulator_mirror = self.simulator_mirror.clone();
+        let mut previous_simulator_mirror = None;
         let previous_state = self.state.clone();
         macro_rules! rollback_on_error {
             ($result:expr) => {
@@ -308,7 +302,9 @@ impl NodeExecutionHook for NodeRuntimeExecutionDriver {
                     Ok(value) => value,
                     Err(err) => {
                         self.execution_world = previous_execution_world;
-                        self.simulator_mirror = previous_simulator_mirror;
+                        if let Some(mirror) = previous_simulator_mirror {
+                            self.simulator_mirror = mirror;
+                        }
                         self.state = previous_state;
                         return Err(err);
                     }
@@ -342,9 +338,7 @@ impl NodeExecutionHook for NodeRuntimeExecutionDriver {
         let service_admin_only = !service_intents.is_empty()
             && decoded_runtime_actions.is_empty()
             && decoded_simulator_actions.is_empty()
-            && service_intents
-                .iter()
-                .all(|(_, request)| !request.is_gameplay());
+            && !service_intents.has_gameplay();
         let service_identity = if service_intents.is_empty() {
             None
         } else {
@@ -393,28 +387,29 @@ impl NodeExecutionHook for NodeRuntimeExecutionDriver {
                     })
             );
         } else if !service_admin_only {
-            let intent_world_dir = self.world_dir.clone();
-            let intent_records_dir = self.records_dir.clone();
+            let intent_world_dir = self.world_dir.as_path();
+            let intent_records_dir = self.records_dir.as_path();
             let intent_height = context.height;
-            let intent_pre_step_execution_state_root = pre_step_execution_state_root
-                .clone()
-                .ok_or_else(|| "missing pre-step execution state root for intent".to_string())?;
-            let intent_pre_step_external_effect = external_effect.clone();
-            let intent_controlled_preparation_ref = controlled_preparation_ref.clone();
-            let intent_commit_context = context.clone();
-            let mut publish_product_validation_intent = move |staged: &RuntimeWorld| {
+            let intent_pre_step_execution_state_root = rollback_on_error!(
+                pre_step_execution_state_root
+                    .as_deref()
+                    .ok_or_else(|| "missing pre-step execution state root for intent".to_string())
+            );
+            // This callback is synchronous. Only a published marker needs
+            // owned evidence, and the checkpoint may be called more than once.
+            let mut publish_product_validation_intent = |staged: &RuntimeWorld| {
                 // Publish the complete intent before the staged world. A
                 // crash after this write is recognizable as an exact
                 // predecessor marker; a crash after the world write leaves
                 // both artifacts available for continuation.
                 staged.validate_devlocal_participant_authority_context()?;
                 persist_product_validation_intent_for_staged_world(
-                    intent_records_dir.as_path(),
+                    intent_records_dir,
                     staged,
-                    &intent_commit_context,
-                    intent_pre_step_execution_state_root.as_str(),
-                    intent_pre_step_external_effect.clone(),
-                    intent_controlled_preparation_ref.clone(),
+                    &context,
+                    intent_pre_step_execution_state_root,
+                    external_effect.clone(),
+                    controlled_preparation_ref.clone(),
                 )
                 .map_err(|err| WorldError::DistributedValidationFailed {
                     reason: format!(
@@ -422,7 +417,7 @@ impl NodeExecutionHook for NodeRuntimeExecutionDriver {
                         intent_height, err
                     ),
                 })?;
-                persist_execution_world(intent_world_dir.as_path(), staged).map_err(|err| {
+                persist_execution_world(intent_world_dir, staged).map_err(|err| {
                     WorldError::DistributedValidationFailed {
                         reason: format!(
                             "publish product validation intent world failed at height {}: {}",
@@ -464,6 +459,11 @@ impl NodeExecutionHook for NodeRuntimeExecutionDriver {
         if self.formal_retention_enabled {
             rollback_on_error!(self.capture_formal_retention(&previous_execution_world));
         }
+        // Only this step mutates the mirror. Earlier failures and Runtime-only
+        // commits need no copy of the Simulator state or its journal.
+        if !decoded_simulator_actions.is_empty() {
+            previous_simulator_mirror = Some(self.simulator_mirror.clone());
+        }
         let simulator_step_started_at = Instant::now();
         let (simulator_mirror, simulator_observation) =
             rollback_on_error!(self.apply_simulator_actions(&context, decoded_simulator_actions));
@@ -492,10 +492,12 @@ impl NodeExecutionHook for NodeRuntimeExecutionDriver {
             runtime_resource_context_hash.clone(),
             runtime_resource_context_hash.clone(),
         );
-        let journal_value = self.execution_world.journal().clone();
         let serialize_started_at = Instant::now();
         let snapshot_bytes = rollback_on_error!(super::super::snapshot_to_cbor(&snapshot_value));
-        let journal_bytes = rollback_on_error!(super::super::journal_to_cbor(&journal_value));
+        drop(snapshot_value);
+        let journal_bytes = rollback_on_error!(super::super::journal_to_cbor(
+            self.execution_world.journal()
+        ));
         let serialize_ms = serialize_started_at.elapsed();
         let snapshot_bytes_len = snapshot_bytes.len();
         let journal_bytes_len = journal_bytes.len();
@@ -534,7 +536,9 @@ impl NodeExecutionHook for NodeRuntimeExecutionDriver {
                 || execution_state_root != expected_state_root)
         {
             self.execution_world = previous_execution_world;
-            self.simulator_mirror = previous_simulator_mirror;
+            if let Some(mirror) = previous_simulator_mirror {
+                self.simulator_mirror = mirror;
+            }
             self.state = previous_state;
             return Err(format!(
                 "execution driver peer mismatch at height {}: local_block={} peer_block={} local_state={} peer_state={}",
@@ -637,6 +641,8 @@ impl NodeExecutionHook for NodeRuntimeExecutionDriver {
                 )
             ));
         }
+        // Controlled capture is the last consumer of the encoded buffers.
+        drop((snapshot_bytes, journal_bytes));
         let checkpoint_started_at = Instant::now();
         record.checkpoint_ref = rollback_on_error!(self.persist_local_checkpoint(&record));
         let checkpoint_ms = checkpoint_started_at.elapsed();

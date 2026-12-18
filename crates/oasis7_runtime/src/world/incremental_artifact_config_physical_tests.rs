@@ -241,10 +241,13 @@ fn raw_zstd_cold_config_and_scalar_delta_do_not_scan_json_across_value_chunks() 
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn raw_zstd_cold_config_and_scalar_delta_do_not_scan_growing_json() {
-    exercise_growing_json(
-        &[64, 33 << 20],
-        &[PageCompression::Raw, PageCompression::Zstd],
-    );
+    exercise_growing_json(&[64, 33 << 20], &[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn raw_zstd_cold_config_and_scalar_delta_do_not_scan_growing_json_zstd() {
+    exercise_growing_json(&[64, 33 << 20], &[PageCompression::Zstd]);
 }
 fn run(length: usize, compression: PageCompression) -> [u64; 8] {
     let directory = Directory::new();

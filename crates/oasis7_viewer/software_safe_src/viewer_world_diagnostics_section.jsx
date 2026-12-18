@@ -65,9 +65,6 @@ export function WorldDiagnosticsSection(props) {
           >
             <HostedLoginForm
               locale={locale()}
-              channelId="diag-hosted-login-channel"
-              handleId="diag-hosted-login-handle"
-              codeId="diag-hosted-login-code"
             />
           </Show>
           <Show when={state.auth.recoveryErrorCode || state.auth.recoveryErrorMessage}>

@@ -86,6 +86,18 @@ fn write_violations_json(out: &mut String, violations: &[GraphReconcileViolation
 }
 
 pub fn cmd_check_graph(args: &[String]) -> i32 {
+    if args.iter().any(|a| {
+        matches!(
+            a.as_str(),
+            "--architecture-rules"
+                | "--feature-inventory"
+                | "--compare-feature-inventory"
+                | "--check-feature-policy"
+        )
+    }) {
+        return cmd_check_architecture_mode(args);
+    }
+
     let mut workspace_manifest: Option<PathBuf> = None;
     let mut legacy_capabilities: Option<PathBuf> = None;
     let mut json_out = false;
@@ -115,7 +127,7 @@ pub fn cmd_check_graph(args: &[String]) -> i32 {
             }
             "--help" | "-h" => {
                 println!(
-                    "Usage: oasis7-ci check-graph --workspace-manifest <path> [--legacy-capabilities <path>] [--json]"
+                    "Usage: oasis7-ci check-graph (--workspace-manifest <path> [--legacy-capabilities <path>] | --architecture-rules <path> [--architecture-supplement <path>] [--repo-root <path>] [--plan-file <path>|--plan <json>] [--graphs-only] [--profile <id>] | --feature-inventory | --compare-feature-inventory <baseline.json> | --check-feature-policy --plan-file <selection.json>) [--json]"
                 );
                 return 0;
             }
@@ -127,7 +139,9 @@ pub fn cmd_check_graph(args: &[String]) -> i32 {
     }
 
     let Some(manifest_path) = workspace_manifest else {
-        eprintln!("error: check-graph requires --workspace-manifest <path>");
+        eprintln!(
+            "error: check-graph requires --workspace-manifest <path> or --architecture-rules <path>"
+        );
         return 2;
     };
 
@@ -266,5 +280,265 @@ fn emit_cli_failure(err: &str, json_out: bool) {
         );
     } else {
         eprintln!("error: {err}");
+    }
+}
+
+fn cmd_check_architecture_mode(args: &[String]) -> i32 {
+    use crate::arch_check::inspect_architecture;
+    use crate::arch_feature_policy::{
+        check_feature_policy_gate, compare_feature_inventories, inspect_feature_inventory,
+    };
+    use crate::json_lite::{JsonValue, parse_json_strict};
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::fs;
+
+    let mut repo_root = PathBuf::from(".");
+    let mut arch_rules: Option<PathBuf> = None;
+    let mut arch_supplement: Option<PathBuf> = None;
+    let mut plan_inline: Option<String> = None;
+    let mut plan_file: Option<PathBuf> = None;
+    let mut graphs_only = false;
+    let mut profiles: BTreeSet<String> = BTreeSet::new();
+    let mut feature_inv = false;
+    let mut compare_inv: Option<PathBuf> = None;
+    let mut check_fp = false;
+    let mut i = 0;
+
+    while i < args.len() {
+        match args[i].as_str() {
+            "--repo-root" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("error: --repo-root requires a path");
+                    return 2;
+                };
+                repo_root = PathBuf::from(v);
+                i += 2;
+            }
+            "--architecture-rules" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("error: --architecture-rules requires a path");
+                    return 2;
+                };
+                arch_rules = Some(PathBuf::from(v));
+                i += 2;
+            }
+            "--architecture-supplement" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("error: --architecture-supplement requires a path");
+                    return 2;
+                };
+                arch_supplement = Some(PathBuf::from(v));
+                i += 2;
+            }
+            "--plan" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("error: --plan requires a JSON argument");
+                    return 2;
+                };
+                plan_inline = Some(v.clone());
+                i += 2;
+            }
+            "--plan-file" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("error: --plan-file requires a path");
+                    return 2;
+                };
+                plan_file = Some(PathBuf::from(v));
+                i += 2;
+            }
+            "--graphs-only" => {
+                graphs_only = true;
+                i += 1;
+            }
+            "--profile" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("error: --profile requires an id");
+                    return 2;
+                };
+                profiles.insert(v.clone());
+                i += 2;
+            }
+            "--feature-inventory" => {
+                feature_inv = true;
+                i += 1;
+            }
+            "--compare-feature-inventory" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("error: --compare-feature-inventory requires a path");
+                    return 2;
+                };
+                compare_inv = Some(PathBuf::from(v));
+                i += 2;
+            }
+            "--check-feature-policy" => {
+                check_fp = true;
+                i += 1;
+            }
+            "--json" => {
+                i += 1;
+            }
+            flag => {
+                eprintln!("error: unknown argument '{flag}' for check-graph");
+                return 2;
+            }
+        }
+    }
+
+    let emit_err = |reason: String| -> i32 {
+        let mut r = BTreeMap::new();
+        r.insert(
+            "status".to_string(),
+            JsonValue::Str("inspection_error".to_string()),
+        );
+        r.insert("reason".to_string(), JsonValue::Str(reason));
+        let mut top = BTreeMap::new();
+        top.insert(
+            "results".to_string(),
+            JsonValue::Array(vec![JsonValue::Object(r)]),
+        );
+        println!("{}", JsonValue::Object(top).to_pretty_json());
+        1
+    };
+
+    if plan_inline.is_some() && plan_file.is_some() {
+        return emit_err("--plan and --plan-file are mutually exclusive".to_string());
+    }
+
+    let fp_mode_count =
+        usize::from(feature_inv) + usize::from(compare_inv.is_some()) + usize::from(check_fp);
+    if fp_mode_count > 1 {
+        return emit_err(
+            "only one of --feature-inventory, --compare-feature-inventory, or --check-feature-policy may be specified"
+                .to_string(),
+        );
+    }
+
+    if check_fp {
+        if plan_file.is_none()
+            || plan_inline.is_some()
+            || arch_supplement.is_some()
+            || !profiles.is_empty()
+            || graphs_only
+        {
+            return emit_err("feature policy gate requires the trusted selection file".to_string());
+        }
+        let Some(rules_p) = &arch_rules else {
+            return emit_err(
+                "--check-feature-policy requires --architecture-rules <rel_path>".to_string(),
+            );
+        };
+        let norm_rel = (|| -> Result<String, String> {
+            if rules_p.is_absolute() {
+                let canon_root = repo_root.canonicalize().map_err(|e| e.to_string())?;
+                let stripped = rules_p
+                    .strip_prefix(&repo_root)
+                    .or_else(|_| rules_p.strip_prefix(&canon_root))
+                    .map_err(|_| "feature policy is not a regular committed file".to_string())?;
+                Ok(stripped.to_string_lossy().replace('\\', "/"))
+            } else {
+                Ok(rules_p.to_string_lossy().replace('\\', "/"))
+            }
+        })();
+        let res = norm_rel.and_then(|rel| {
+            let pf = plan_file.as_ref().unwrap();
+            let raw_plan = fs::read_to_string(pf).map_err(|e| e.to_string())?;
+            let plan_val = parse_json_strict(&raw_plan)?;
+            let pol_sha = std::env::var("POLICY_SHA").unwrap_or_default();
+            let tst_sha = std::env::var("TESTED_SHA").unwrap_or_default();
+            check_feature_policy_gate(&repo_root, &rel, &plan_val, &pol_sha, &tst_sha)
+        });
+        return match res {
+            Ok((doc, accepted)) => {
+                println!("{}", doc.to_compact_json());
+                if accepted { 0 } else { 1 }
+            }
+            Err(err) => emit_err(err),
+        };
+    }
+
+    if feature_inv || compare_inv.is_some() {
+        if arch_rules.is_some()
+            || arch_supplement.is_some()
+            || plan_inline.is_some()
+            || plan_file.is_some()
+            || !profiles.is_empty()
+            || graphs_only
+        {
+            return emit_err(
+                "feature inventory mode cannot inspect architecture profiles".to_string(),
+            );
+        }
+        let cand = match inspect_feature_inventory(&repo_root) {
+            Ok(c) => c,
+            Err(err) => return emit_err(err),
+        };
+        if feature_inv {
+            println!("{}", cand.to_pretty_json());
+            return 0;
+        }
+        let cmp_path = compare_inv.unwrap();
+        let res = fs::read_to_string(&cmp_path)
+            .map_err(|e| e.to_string())
+            .and_then(|s| parse_json_strict(&s))
+            .and_then(|base| compare_feature_inventories(&base, &cand));
+        return match res {
+            Ok((delta, has_added)) => {
+                println!("{}", delta.to_pretty_json());
+                if has_added { 1 } else { 0 }
+            }
+            Err(err) => emit_err(err),
+        };
+    }
+
+    let Some(rules_path) = arch_rules else {
+        return emit_err("missing --architecture-rules <path>".to_string());
+    };
+    let run_res = (|| -> Result<(JsonValue, bool), String> {
+        let cfg_raw = fs::read_to_string(&rules_path).map_err(|e| e.to_string())?;
+        let cfg_val = parse_json_strict(&cfg_raw)?;
+        let sup_val = match &arch_supplement {
+            Some(sp) => {
+                let sraw = fs::read_to_string(sp).map_err(|e| e.to_string())?;
+                Some(parse_json_strict(&sraw)?)
+            }
+            None => None,
+        };
+        let plan_val = if let Some(pf) = &plan_file {
+            let praw = fs::read_to_string(pf).map_err(|e| e.to_string())?;
+            let p = parse_json_strict(&praw)?;
+            if p.as_object().is_none() {
+                return Err("trusted selection plan must be an object".to_string());
+            }
+            Some(p)
+        } else if let Some(pi) = &plan_inline {
+            let p = parse_json_strict(pi)?;
+            if p.as_object().is_none() {
+                return Err("trusted selection plan must be an object".to_string());
+            }
+            Some(p)
+        } else {
+            None
+        };
+        let sel_profs = if profiles.is_empty() {
+            None
+        } else {
+            Some(&profiles)
+        };
+        inspect_architecture(
+            &repo_root,
+            &cfg_val,
+            sup_val.as_ref(),
+            !graphs_only,
+            sel_profs,
+            plan_val.as_ref(),
+        )
+    })();
+
+    match run_res {
+        Ok((report, passed)) => {
+            println!("{}", report.to_pretty_json());
+            if passed { 0 } else { 1 }
+        }
+        Err(err) => emit_err(err),
     }
 }

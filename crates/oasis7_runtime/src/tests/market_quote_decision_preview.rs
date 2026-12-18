@@ -99,3 +99,6 @@ fn authorize_policy_update(world: &mut World, operator_agent_id: &str, proposal_
         GovernanceProposalStatus::Passed
     );
 }
+
+#[path = "colocated_handoff_runtime_tests.rs"]
+mod colocated_handoff_runtime_tests;

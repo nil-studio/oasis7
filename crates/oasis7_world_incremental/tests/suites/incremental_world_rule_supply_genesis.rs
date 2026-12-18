@@ -18,7 +18,6 @@ use oasis7_world_state::{
     CrisisState, CrisisStatus, WorldState,
     world_rules::{SupplyAuthorizationV1, SupplyBatchV1, SupplyLineageV1, WorldRulesStateV1},
 };
-#[allow(dead_code)]
 #[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
 use fixture::{Directory, logical};
@@ -28,7 +27,6 @@ fn physical() -> PageIoBudget {
         ..fixture::physical()
     }
 }
-#[allow(dead_code)]
 #[path = "../support/incremental_world_rules_fixture.rs"]
 mod rules_fixture;
 use rules_fixture::*;
@@ -176,11 +174,16 @@ fn roots(root: &StateRootV1) -> RootSetV1 {
 }
 #[test]
 fn borrowed_supply_genesis_preserves_all_literal_fields_and_cold_root_only_closure() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
+    exercise_borrowed_supply_genesis_cold_root_only_closure(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn borrowed_supply_genesis_preserves_all_literal_fields_and_cold_root_only_closure_zstd() {
+    exercise_borrowed_supply_genesis_cold_root_only_closure(&[PageCompression::Zstd]);
+}
+
+fn exercise_borrowed_supply_genesis_cold_root_only_closure(compressions: &[PageCompression]) {
     for &compression in compressions {
         let directory = Directory::new();
         let path = directory.0.join("literal");

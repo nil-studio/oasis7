@@ -1,11 +1,9 @@
 //! Unified top-level `StagedRootTransaction` driver for the four public
-//! `World::step*` and `resume` entrypoints (`#6150 PR 3/4` Adapter slice).
+//! `World::step*` and `resume` entrypoints.
 //!
-//! This Adapter preserves the four outer `World::clone()` wrappers in `step.rs`
-//! until `PR 4/4` Cutover while routing all four paths through a single
-//! Stage 1 (prepare) -> Stage 2 (durable gate + base-head verify) -> Stage 3
-//! (`apply_infallible` via `RootInstallContext`) contract and verifying
-//! event-by-event equivalence plus five-domain fault/replay semantics.
+//! Routes all four paths through a single Stage 1 (prepare) -> Stage 2
+//! (durable gate + base-head verify) -> Stage 3 (`apply_infallible` via
+//! `RootInstallContext`) contract.
 
 use super::step_staged_clock::{NextTickClock, TickClockDelta};
 use super::transition::{

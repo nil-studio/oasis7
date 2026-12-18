@@ -186,13 +186,22 @@ impl World {
         &self,
         envelope: &ActionEnvelope,
     ) -> Result<WorldEventBody, WorldError> {
-        self.action_to_event_with_recipe_resources(envelope, None)
+        self.action_to_event_with_recipe_resources(envelope, None, false)
+    }
+
+    pub(super) fn action_to_event_with_module_provenance(
+        &self,
+        envelope: &ActionEnvelope,
+        from_module_resolution: bool,
+    ) -> Result<WorldEventBody, WorldError> {
+        self.action_to_event_with_recipe_resources(envelope, None, from_module_resolution)
     }
 
     fn action_to_event_with_recipe_resources(
         &self,
         envelope: &ActionEnvelope,
         recipe_resources: Option<RecipeResourceRead<'_>>,
+        from_module_resolution: bool,
     ) -> Result<WorldEventBody, WorldError> {
         self.validate_governance_action_authorization(envelope)?;
         let action_id = envelope.id;
@@ -267,11 +276,13 @@ impl World {
                 .count();
             reserved > 0
                 && (matches!(&envelope.action, Action::RecycleFactory { .. })
-                    || self
-                        .state
-                        .factories
-                        .get(id)
-                        .is_none_or(|f| jobs + reserved >= f.spec.recipe_slots as usize))
+                    || self.state.factories.get(id).is_none_or(|f| {
+                        jobs + reserved
+                            >= self.state.effective_factory_concurrent_job_slots_for_base(
+                                id,
+                                f.spec.recipe_slots,
+                            ) as usize
+                    }))
         }) {
             return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
                 action_id,
@@ -297,7 +308,7 @@ impl World {
         } = &envelope.action
         {
             let prepare = || -> Result<WorldEventBody, WorldError> {
-                let plan = crate::builtin_recipe_plan(recipe_id, *batches)
+                let plan = crate::builtin_or_progression_recipe_plan(recipe_id, *batches)
                     .ok_or_else(|| crate::world_rules::invalid("unsupported_essential_recipe"))?;
                 let rules = self
                     .state
@@ -351,6 +362,7 @@ impl World {
                         agent_id: requester_agent_id,
                         resources: &resources,
                     }),
+                    false,
                 )?;
                 if let WorldEventBody::Domain(DomainEvent::RecipeStarted {
                     emergency_power_obligation,
@@ -518,8 +530,12 @@ impl World {
             | Action::GovernProductProfile { .. }
             | Action::GovernRecipeProfile { .. }
             | Action::GovernFactoryProfile { .. } => {
-                let mut body =
-                    self.action_to_event_economy(action_id, &envelope.action, recipe_resources)?;
+                let mut body = self.action_to_event_economy_with_origin(
+                    action_id,
+                    &envelope.action,
+                    recipe_resources,
+                    from_module_resolution,
+                )?;
                 if let WorldEventBody::Domain(DomainEvent::RecipeStarted {
                     committed_recipe_origin,
                     ..

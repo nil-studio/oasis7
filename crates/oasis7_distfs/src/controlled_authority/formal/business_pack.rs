@@ -21,6 +21,8 @@ pub(crate) const MAX_PACK_NODE: u64 = 4 * 1024 * 1024 + 128;
 const MAX_ENTRIES: usize = BUSINESS_INDEX_MAX_UPDATES * (BUSINESS_INDEX_DEPTH + 1);
 #[path = "business_pack_bounded_read.rs"]
 mod bounded_read;
+#[cfg(all(test, unix))]
+pub(super) use bounded_read::sync_probe;
 #[path = "business_pack_legacy_batch.rs"]
 mod legacy_batch;
 pub(crate) use bounded_read::{LegacyReadWorkV1, read_legacy_unknown_length_durable_v1};

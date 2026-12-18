@@ -102,19 +102,14 @@ fn phase_report_preserves_unmeasured_counters() {
 
 #[test]
 fn reads_real_linux_process_memory() {
+    assert!(sample(Path::new("/nonexistent-iws-proc")).is_err());
     if std::env::consts::OS != "linux" {
-        assert!(sample(Path::new("/nonexistent-iws-proc")).is_err());
         return;
     }
     let observed = sample(Path::new("/proc/self")).unwrap();
     assert!(observed.rss_kib > 0);
     assert!(observed.pss_kib > 0);
     assert!(observed.peak_rss_kib > 0);
-}
-
-#[test]
-fn missing_proc_is_not_reported_as_zero() {
-    assert!(sample(Path::new("/nonexistent-iws-proc")).is_err());
 }
 
 #[cfg(target_os = "linux")]

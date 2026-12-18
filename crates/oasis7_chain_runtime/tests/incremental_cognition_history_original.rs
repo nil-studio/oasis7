@@ -78,21 +78,26 @@ impl Write for HashOutput {
 
 #[test]
 fn actual_cognition_history_original_finishes_then_reopens_without_dto_or_old_pool() {
+    exercise_cognition_history_original(&[PageCompression::Raw]);
+}
+
+#[test]
+fn actual_cognition_history_original_finishes_then_reopens_without_dto_or_old_pool_zstd() {
+    exercise_cognition_history_original(&[PageCompression::Zstd]);
+}
+
+fn exercise_cognition_history_original(compressions: &[PageCompression]) {
     let (large_len, input_pool, raw_writer_pool, raw_writer_rec, reader_pool, reader_rec) =
         if cfg!(feature = "test_tier_full") {
             (32 << 20, 64 << 20, 32 << 20, 4 << 20, 8 << 20, 4 << 20)
         } else {
             (8 << 20, 16 << 20, 8 << 20, 1 << 20, 6 << 20, 3 << 20)
         };
-    for (compression, length, writer_pool, writer_rec) in [
-        (
-            PageCompression::Raw,
-            large_len,
-            raw_writer_pool,
-            raw_writer_rec,
-        ),
-        (PageCompression::Zstd, 4096, 32 << 20, 4 << 20),
-    ] {
+    for &compression in compressions {
+        let (length, writer_pool, writer_rec) = match compression {
+            PageCompression::Raw => (large_len, raw_writer_pool, raw_writer_rec),
+            PageCompression::Zstd => (4096, 32 << 20, 4 << 20),
+        };
         let directory = Directory::new();
         let path = directory.0.join("pages");
         let (id, encoded) = {

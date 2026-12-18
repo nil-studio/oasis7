@@ -220,6 +220,9 @@ impl RuntimeLlmSidecar {
         result
     }
     fn persist_provider_lineage_inner(&self) -> Result<(), String> {
+        if self.provider_lineage_checkpoint_rejected {
+            return Err("rejected provider lineage checkpoint retained for recovery".into());
+        }
         if self.publication_capture_failed() {
             return Err("lineage capture failed; originals retained for recovery".into());
         }

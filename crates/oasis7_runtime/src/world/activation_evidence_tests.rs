@@ -2,6 +2,9 @@ use super::core::{Binding, Migration};
 use super::*;
 use crate::world::paged_actions::tests::{quota, work};
 use oasis7_proto::memory_budget::MemoryBudget;
+use oasis7_wasm_abi::rule_plan::decode_rule_plan_v1;
+#[path = "activation_core_storage_tests.rs"]
+mod core_storage;
 #[path = "activation_evidence_fixture.rs"]
 mod fixture;
 use fixture::{Fixture, LIMITS, WASM, fixture, reference};
@@ -15,15 +18,18 @@ impl Fixture {
             activation_id: domain_hash(b"oasis7/version-activation/v1", &bytes),
             before: &self.before,
             governance_receipt: &self.receipt,
-            applied: &self.applied,
             after: &self.after,
-            plan: Some(PlanBody {
-                execution_version: "fixture-v1",
-                manifest_hash: self.core.new_manifest_hash.0,
-                commitment: reference(&self.body),
-                bytes: &self.body,
-            }),
+            plan: Some(&self.body),
         })
+    }
+
+    fn applied_mut(&mut self) -> &mut GovernanceEvent {
+        let crate::WorldEventBody::Governance(event) =
+            &mut self.after.journal.events.last_mut().unwrap().body
+        else {
+            panic!("missing application")
+        };
+        event
     }
 
     fn check(&self) -> Result<Candidate> {
@@ -35,11 +41,18 @@ fn bounded(input: Evidence<'_>, limits: Limits, cancel: impl FnMut() -> bool) ->
     let memory = MemoryBudget::new(64 << 20, 0).unwrap();
     let mut io = quota();
     let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, cancel).unwrap();
-    let result = inspect(input, limits, &mut ctx);
+    let result = inspect(&fixture::READER, input, limits, &mut ctx);
     assert_eq!(ctx.is_poisoned(), result.is_err());
     drop(ctx);
     // A paid validation error can itself own an admitted diagnostic.
-    if !matches!(&result, Err(StageError::PaidWorld { .. })) {
+    if let Ok(candidate) = &result {
+        assert!(candidate.core.uses_budget(&memory));
+        assert!(candidate.plan.uses_budget(&memory));
+        assert_eq!(
+            memory.used(),
+            candidate.plan.reserved_bytes() + candidate.core.reserved_bytes()
+        );
+    } else if !matches!(&result, Err(StageError::PaidWorld { .. })) {
         assert_eq!(memory.used(), 0);
     }
     result
@@ -70,13 +83,74 @@ fn activation_preserves_distinct_approval_application_and_plan_digests() {
         );
         f.core.effective_canonical_height += 1;
         let later = f.check().unwrap();
-        assert_eq!(candidate.plan, later.plan);
+        assert_eq!(*candidate.plan, *later.plan);
         assert_ne!(candidate.activation_id, later.activation_id);
         assert_ne!(candidate.plan_hash, later.plan_hash);
         assert_eq!(
             f.before.current_manifest_hash().unwrap(),
             hex::encode(f.core.base_manifest_hash.0)
         );
+    }
+}
+
+#[test]
+fn activation_plan_holds_one_pool_charge_and_refuses_a_second_short_candidate() {
+    let f = fixture(false);
+    let mut required = size_of::<RulePlanV1>();
+    let expected =
+        oasis7_wasm_abi::rule_plan::decode_rule_plan_with_admission_v1(&f.body, LIMITS.plan, |n| {
+            required += n;
+            true
+        })
+        .unwrap();
+    const CAP: usize = 1 << 20;
+    let memory = MemoryBudget::new(CAP, 0).unwrap();
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
+    let rival = memory
+        .reserve_ordinary(CAP - memory.used() - 2 * required + 1)
+        .unwrap();
+    let base = memory.used();
+    let first = plan_decode::decode(&f.body, LIMITS.plan, &mut ctx).unwrap();
+    assert_eq!(*first, expected);
+    assert_eq!(first.reserved_bytes(), required);
+    assert!(first.uses_budget(&memory));
+    assert_eq!(memory.used(), base + required);
+    assert!(matches!(
+        plan_decode::decode(&f.body, LIMITS.plan, &mut ctx),
+        Err(StageError::Memory(_))
+    ));
+    assert!(ctx.is_poisoned());
+    assert_eq!(memory.used(), base + required);
+    drop(ctx);
+    drop(rival);
+    assert_eq!(memory.used(), required);
+    drop(first);
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn activation_plan_releases_partial_allocations_after_cancellation_or_bad_wire() {
+    let f = fixture(true);
+    for cancel in [true, false] {
+        let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+        let mut io = quota();
+        let base = std::cell::Cell::new(usize::MAX);
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || {
+            cancel && memory.used() > base.get()
+        })
+        .unwrap();
+        base.set(memory.used() + size_of::<RulePlanV1>() + "pre_fifo".len());
+        let end = f.body.len() - usize::from(!cancel);
+        let result = plan_decode::decode(&f.body[..end], LIMITS.plan, &mut ctx);
+        if cancel {
+            assert!(matches!(result, Err(StageError::Control(_))));
+        } else {
+            assert!(matches!(result, Err(Invalid("unsupported rule plan body"))));
+        }
+        assert!(ctx.is_poisoned());
+        drop(ctx);
+        assert_eq!(memory.used(), 0);
     }
 }
 
@@ -241,6 +315,22 @@ fn activation_sets_have_strict_complete_keys() {
 }
 
 #[test]
+fn activation_rejects_nonminimal_certificate_even_with_rebound_reference() {
+    let mut f = fixture(true);
+    // Retain the exact map entries and signatures, but widen the map header.
+    let count = f.receipt[0].checked_sub(0xa0).unwrap();
+    assert!(count < 24);
+    f.receipt.splice(..1, [0xb8, count]);
+    let cert: GovernanceFinalityCertificate = serde_cbor::from_slice(&f.receipt).unwrap();
+    assert_ne!(encode_canonical_cbor(&cert).unwrap(), f.receipt);
+    f.core.governance_receipt_ref = reference(&f.receipt);
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("noncanonical governance certificate"))
+    ));
+}
+
+#[test]
 fn governance_requires_original_receipt_and_authorized_historical_key() {
     let mut f = fixture(true);
     let receipt = f.receipt.clone();
@@ -258,7 +348,7 @@ fn governance_requires_original_receipt_and_authorized_historical_key() {
     f.core.governance_receipt_ref = reference(&f.receipt);
     let GovernanceEvent::Applied {
         consensus_height, ..
-    } = &mut f.applied
+    } = f.applied_mut()
     else {
         unreachable!()
     };
@@ -285,7 +375,7 @@ fn governance_rejects_approval_drift_and_substitution_of_applied_signers() {
     let mut f = fixture(true);
     let GovernanceEvent::Applied {
         signer_node_ids, ..
-    } = &mut f.applied
+    } = f.applied_mut()
     else {
         unreachable!()
     };
@@ -386,7 +476,6 @@ fn artifact_evidence_requires_every_exact_binary_manifest_and_real_signature() {
 fn no_implicit_legacy_plan_or_caller_digest_substitution() {
     let mut f = fixture(false);
     f.with(|input| {
-        let plan = input.plan.unwrap();
         assert!(
             run(Evidence {
                 plan: None,
@@ -394,33 +483,31 @@ fn no_implicit_legacy_plan_or_caller_digest_substitution() {
             })
             .is_err()
         );
-        let mut swapped = f.body.clone();
-        swapped[1] = 2;
-        let body = PlanBody {
-            bytes: &swapped,
-            ..plan
-        };
+        // Another canonical body with exactly the same encoded length.
+        let mut other = decode_rule_plan_v1(&f.body, LIMITS.plan).unwrap();
+        other.groups[0].group_id = "two".into();
+        let bytes = encode_rule_plan_v1(&other, LIMITS.plan).unwrap();
+        assert_eq!(bytes.len(), f.body.len());
+        assert_ne!(bytes, f.body);
         assert!(matches!(
             run(Evidence {
-                plan: Some(body),
+                plan: Some(&bytes),
                 ..input
             }),
             Err(Invalid("activation reference digest"))
         ));
-        let body = PlanBody {
-            commitment: reference(&swapped),
-            ..body
-        };
-        assert!(matches!(
-            run(Evidence {
-                plan: Some(body),
-                ..input
-            }),
-            Err(Invalid("unsupported rule plan body"))
-        ));
     });
+    // A genuinely approved commitment still cannot bless malformed plan bytes.
+    let bad = fixture::signed_fixture(false, |body, entry| {
+        body[1] = 2;
+        entry.as_mut().unwrap()["digest"] = hex::encode(Sha256::digest(body.as_slice())).into();
+    });
+    assert!(matches!(
+        bad.check(),
+        Err(Invalid("unsupported rule plan body"))
+    ));
     f.core.to_execution_version = "legacy".into();
-    assert!(f.check().is_err());
+    assert!(matches!(f.check(), Err(Invalid("unsupported plan reader"))));
     f.core.to_execution_version = "fixture-v1".into();
     f.core.metering_schedule_hash = Hash32([0; 32]);
     assert!(f.check().is_err());
@@ -486,13 +573,13 @@ fn activation_disallows_module_changes_requiring_unbounded_world_scans() {
         json!({"activate":null}),
     ] {
         manifest.content = json!({"module_changes":value});
-        assert!(governance::strip_empty_changes(&manifest).is_err());
+        assert!(governance::applied_projection(&manifest).is_err());
     }
     manifest.content = json!({"module_changes":null});
-    assert!(!governance::strip_empty_changes(&manifest).unwrap());
+    assert!(governance::applied_projection(&manifest).unwrap().is_none());
     manifest.content =
         json!({"module_changes":{"activate":[],"deactivate":[],"register":[],"upgrade":[]}});
-    assert!(governance::strip_empty_changes(&manifest).unwrap());
+    assert!(governance::applied_projection(&manifest).unwrap().is_some());
 }
 
 #[test]
@@ -532,4 +619,339 @@ fn activation_requires_bounded_preexisting_module_evidence() {
         limits.total_wasm_bytes += 1;
         bounded(input, limits, || false).unwrap();
     });
+}
+
+#[path = "activation_publication_tests.rs"]
+mod publication;
+
+#[test]
+fn plan_reference_requires_one_signed_commitment_without_alternate_body() {
+    use serde_json::json;
+    for strip in [false, true] {
+        let missing = fixture::signed_fixture(strip, |_, entry| *entry = None);
+        assert!(matches!(
+            missing.check(),
+            Err(Invalid("missing plan reference"))
+        ));
+        let ambiguous = fixture::signed_fixture(strip, |body, entry| {
+            entry.as_mut().unwrap()["body"] = json!(body);
+        });
+        assert!(matches!(
+            ambiguous.check(),
+            Err(Invalid("plan reference shape"))
+        ));
+        let multiple = fixture::signed_fixture(strip, |_, entry| {
+            let original = entry.take().unwrap();
+            *entry = Some(json!([original, original]));
+        });
+        assert!(matches!(
+            multiple.check(),
+            Err(Invalid("plan reference shape"))
+        ));
+    }
+}
+
+#[test]
+fn plan_reference_requires_canonical_decimal_length_in_signed_json() {
+    use serde_json::json;
+    for strip in [true, false] {
+        let numeric = fixture::signed_fixture(strip, |body, entry| {
+            entry.as_mut().unwrap()["byte_length"] = json!(body.len());
+        });
+        assert!(matches!(
+            numeric.check(),
+            Err(Invalid("plan reference length"))
+        ));
+        fixture(strip).check().unwrap();
+    }
+    for invalid in [
+        json!(0),
+        json!(-1),
+        json!(1.5),
+        json!(null),
+        json!(""),
+        json!("0"),
+        json!("01"),
+        json!("+1"),
+        json!("-1"),
+        json!("1 "),
+        json!("1e0"),
+        json!("１"),
+        json!("18446744073709551616"),
+        json!("1".repeat(21)),
+    ] {
+        let f = fixture::signed_fixture(true, |_, entry| {
+            entry.as_mut().unwrap()["byte_length"] = invalid;
+        });
+        assert!(matches!(f.check(), Err(Invalid("plan reference length"))));
+    }
+    // Both ends of the nonzero range parse. Neither matches the actual plan.
+    for length in [1, u64::MAX] {
+        let wrong_length = fixture::signed_fixture(true, |_, entry| {
+            entry.as_mut().unwrap()["byte_length"] = json!(length.to_string());
+        });
+        assert!(matches!(
+            wrong_length.check(),
+            Err(Invalid("activation reference length"))
+        ));
+    }
+}
+
+#[test]
+fn signed_plan_reference_rejects_malformed_digest_before_body_comparison() {
+    use serde_json::json;
+    for strip in [true, false] {
+        fixture(strip).check().unwrap();
+        for (digest, expected) in [
+            (json!(null), "plan reference digest"),
+            (json!("a".repeat(63)), "noncanonical digest"),
+            (json!("a".repeat(65)), "noncanonical digest"),
+            (json!(format!("{}g", "a".repeat(63))), "invalid digest"),
+        ] {
+            let f = fixture::signed_fixture(strip, |_, entry| {
+                entry.as_mut().unwrap()["digest"] = digest;
+            });
+            assert!(matches!(f.check(), Err(Invalid(reason)) if reason == expected));
+        }
+    }
+}
+
+#[test]
+fn plan_reference_checks_signed_length_and_canonical_digest() {
+    use serde_json::json;
+    let wrong_length = fixture::signed_fixture(true, |body, entry| {
+        entry.as_mut().unwrap()["byte_length"] = json!((body.len() + 1).to_string());
+    });
+    assert!(matches!(
+        wrong_length.check(),
+        Err(Invalid("activation reference length"))
+    ));
+    let uppercase = fixture::signed_fixture(false, |_, entry| {
+        entry.as_mut().unwrap()["digest"] = json!("AB".repeat(32));
+    });
+    assert!(matches!(
+        uppercase.check(),
+        Err(Invalid("noncanonical digest"))
+    ));
+    let wrong_digest = fixture::signed_fixture(false, |_, entry| {
+        entry.as_mut().unwrap()["digest"] = json!("00".repeat(32));
+    });
+    assert!(matches!(
+        wrong_digest.check(),
+        Err(Invalid("activation reference digest"))
+    ));
+}
+
+#[test]
+fn plan_reference_cannot_be_rebound_after_governance_approval() {
+    let mut f = fixture(true);
+    let id = f.core.proposal_id.parse::<u64>().unwrap();
+    let mut plan = decode_rule_plan_v1(&f.body, LIMITS.plan).unwrap();
+    plan.groups[0].group_id = "two".into();
+    f.body = encode_rule_plan_v1(&plan, LIMITS.plan).unwrap();
+    // Even a new digest matching the replacement bytes changes the approved
+    // proposal. The original certificate cannot authenticate that change.
+    let replacement = hex::encode(Sha256::digest(&f.body));
+    let proposal = f.before.proposals.get_mut(&id).unwrap();
+    proposal.manifest.content[fixture::READER.field]["digest"] = replacement.into();
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("governance approved or base manifest mismatch"))
+    ));
+}
+
+#[test]
+fn registration_continuity_rejects_rewritten_provenance() {
+    let key = ModuleRegistry::record_key("economy", "1");
+    for field in 0..3 {
+        let mut f = fixture(true);
+        let record = f.after.module_registry.records.get_mut(&key).unwrap();
+        match field {
+            0 => record.registered_at += 1,
+            1 => record.registered_by.push('!'),
+            _ => record.audit_event_id = Some(23),
+        }
+        assert!(matches!(
+            f.check(),
+            Err(Invalid("registration changed without approval"))
+        ));
+    }
+    let mut f = fixture(false);
+    let mut policy = f.after.release_security_policy().clone();
+    policy.allow_local_finality_signing = !policy.allow_local_finality_signing;
+    f.after.set_release_security_policy(policy);
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("release policy changed during publication"))
+    ));
+}
+
+#[test]
+fn registration_continuity_compares_active_mapping_without_selecting_it() {
+    for (prior, current) in [
+        (None, Some("1")),
+        (Some("1"), None),
+        (Some("1"), Some("2")),
+        (Some("2"), Some("2")),
+    ] {
+        let mut f = fixture(false);
+        for (world, version) in [(&mut f.before, prior), (&mut f.after, current)] {
+            world.module_registry.active.remove("economy");
+            if let Some(value) = version {
+                world
+                    .module_registry
+                    .active
+                    .insert("economy".into(), value.into());
+            }
+        }
+        if prior == current {
+            f.check().unwrap();
+        } else {
+            assert!(matches!(
+                f.check(),
+                Err(Invalid("active version changed without approval"))
+            ));
+        }
+    }
+}
+
+#[test]
+fn registration_continuity_checks_the_last_chunk() {
+    let mut f = fixture(true);
+    let key = ModuleRegistry::record_key("economy", "1");
+    for world in [&mut f.before, &mut f.after] {
+        world
+            .module_registry
+            .records
+            .get_mut(&key)
+            .unwrap()
+            .registered_by = "x".repeat(8192) + "a";
+    }
+    f.check().unwrap();
+    f.after
+        .module_registry
+        .records
+        .get_mut(&key)
+        .unwrap()
+        .registered_by
+        .replace_range(8192.., "b");
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("registration changed without approval"))
+    ));
+}
+
+#[test]
+fn applied_projection_preserves_manifest_bytes_and_hash_work() {
+    use serde_json::json;
+    fn trace(value: &impl Serialize) -> (String, Vec<(u64, u64)>) {
+        let mut work = Vec::new();
+        let hash = hash_json_with_work_v1(value, &mut |v, b| {
+            work.push((v, b));
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+        (hash, work)
+    }
+    for content in [
+        json!({"module_changes":{}}),
+        json!({"module_changes":{"activate":[]}, "z":null, "a":17, "x":1.25}),
+        json!({"first":{"module_changes":[1]}, "module_changes":{"upgrade":[]}, "n":"界\n".repeat(3000), "z":[true,null]}),
+    ] {
+        let original = crate::Manifest {
+            version: u64::MAX,
+            content,
+        };
+        let applied = governance::applied_projection(&original).unwrap().unwrap();
+        let expected = original.without_module_changes().unwrap();
+        assert_eq!(
+            serde_json::to_vec(&applied).unwrap(),
+            serde_json::to_vec(&expected).unwrap()
+        );
+        assert_eq!(trace(&applied), trace(&expected));
+        assert_ne!(trace(&applied).0, trace(&original).0);
+    }
+    for content in [json!({}), json!({"module_changes":null}), json!([42])] {
+        let manifest = crate::Manifest {
+            version: 1,
+            content,
+        };
+        assert!(governance::applied_projection(&manifest).unwrap().is_none());
+    }
+}
+
+#[test]
+fn activation_manifest_digest_reserves_and_releases_ordinary_memory() {
+    let manifest = crate::Manifest::default();
+    let required = serde_json::to_vec(&manifest).unwrap().len() as u64 + 64;
+    for (available, bytes, cancel) in [
+        (64, required, false),
+        (63, required, false),
+        (64, required - 1, false),
+        (64, required, true),
+    ] {
+        const CAP: usize = 1 << 20;
+        let memory = MemoryBudget::new(CAP, 0).unwrap();
+        let mut io = quota();
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || {
+            cancel && memory.used() == CAP
+        })
+        .unwrap();
+        let rival = memory
+            .reserve_ordinary(CAP - memory.used() - available)
+            .unwrap();
+        let mut left = bytes;
+        let result = ctx.contribute(|ctx| manifest_hash(&manifest, &mut left, ctx));
+        assert_eq!(ctx.is_poisoned(), result.is_err());
+        assert_eq!(memory.used(), CAP - available);
+        if available < 64 {
+            assert!(matches!(result, Err(StageError::Memory(_))));
+            assert_eq!(left, bytes);
+        } else if cancel {
+            assert!(matches!(result, Err(StageError::Control(_))));
+        } else if bytes < required {
+            assert!(matches!(result, Err(Invalid("manifest hash budget"))));
+        } else {
+            assert_eq!(left, 0);
+            assert_eq!(
+                hex::encode(result.unwrap()),
+                oasis7_world_state::util::hash_json(&manifest).unwrap()
+            );
+        }
+        drop(rival);
+        drop(ctx);
+        assert_eq!(memory.used(), 0);
+    }
+}
+
+#[test]
+fn activation_preflights_both_original_maps_before_canonical_comparison() {
+    fn indefinite(bytes: &mut Vec<u8>) {
+        assert!((0xa0..=0xb7).contains(&bytes[0]));
+        bytes[0] = 0xbf;
+        bytes.push(0xff);
+    }
+    let mut f = fixture(true);
+    f.with(|input| {
+        let mut bytes = input.core_bytes.to_vec();
+        indefinite(&mut bytes);
+        // The typed decoder accepts this equivalent map. Reject the wire
+        // shape even when the enclosing commitment is recomputed.
+        serde_cbor::from_slice::<Core>(&bytes).unwrap();
+        assert!(matches!(
+            run(Evidence {
+                core_bytes: &bytes,
+                activation_id: domain_hash(b"oasis7/version-activation/v1", &bytes),
+                ..input
+            }),
+            Err(Invalid("activation core shape"))
+        ));
+    });
+    indefinite(&mut f.receipt);
+    serde_cbor::from_slice::<GovernanceFinalityCertificate>(&f.receipt).unwrap();
+    f.core.governance_receipt_ref = reference(&f.receipt);
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("governance certificate shape"))
+    ));
 }

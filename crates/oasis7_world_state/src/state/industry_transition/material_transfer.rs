@@ -54,7 +54,12 @@ impl PreparedMaterialTransfer {
             event: event.clone(),
             materials: ledgers[&world_id].clone(),
             ledgers,
-            completed_route: transfer.route_id.map(str::to_owned),
+            completed_route: transfer
+                .route_id
+                .filter(|id| {
+                    !oasis7_agent_api::world_action::is_colocated_handoff_provenance_tag(id)
+                })
+                .map(str::to_owned),
             receipt: transfer
                 .receipt()
                 .map(|receipt| (receipt.transfer_id, receipt)),

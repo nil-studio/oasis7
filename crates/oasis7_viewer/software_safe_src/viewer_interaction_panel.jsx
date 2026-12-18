@@ -149,8 +149,7 @@ export function InteractionPanel(props) {
       .filter((entry) => entry.agentId === agentId() || entry.targetAgentId === agentId())
       .slice(0, 12);
   };
-  const interactionEnabled = () => promptCapability().enabled;
-  const promptControlsEnabled = () => interactionEnabled() && canControlSelectedAgent();
+  const promptControlsEnabled = () => promptCapability().enabled && canControlSelectedAgent();
   const chatControlsEnabled = () => {
     revision();
     return chatCapability().enabled && canControlSelectedAgent() && !core.isAgentChatInFlight();
@@ -195,8 +194,15 @@ export function InteractionPanel(props) {
       "当前 Agent 已绑定到你的本地玩家会话。可以直接发送第一条聊天指令；提示词和资产治理能力先收在后置区域。",
       "This Agent is bound to your local player session. Send the first chat command here; prompt and asset/governance controls stay in the deferred area.",
     );
-  const commandBoundaryCopy = () => canControlSelectedAgent() ? (interactionEnabled() ? playerSessionReadyCopy() : promptCapability().reason) : selectedAgentControlReason();
-  const promptControlDisabledReason = () => canControlSelectedAgent() ? promptCapability().reason : selectedAgentControlReason();
+  const commandBoundaryCopy = () => canControlSelectedAgent() ? chatCapability().reason : selectedAgentControlReason();
+  const promptControlDisabledReason = () => {
+    if (!canControlSelectedAgent()) return selectedAgentControlReason();
+    const { code, reason } = promptCapability();
+    if (code === "prompt_protocol_negotiating") return tr(locale(), "正在确认当前连接是否支持提示词操作。", reason);
+    if (code === "prompt_protocol_unsupported") return tr(locale(), "当前连接未协商提示词结果，暂时无法预览、应用或回滚。", reason);
+    if (code === "prompt_authority_epoch_unavailable") return tr(locale(), "正在等待运行时确认当前授权版本。", reason);
+    return reason;
+  };
   const promptRecoveryRequired = () => {
     const feedback = promptFeedback();
     return feedback?.kind === "prompt" && feedback?.stage === "blocked"
@@ -257,7 +263,7 @@ export function InteractionPanel(props) {
       </div>
       <AgentContextLite model={selectedAgentContextModel()} locale={locale()} fixtureMetadata={selectedAgentContextFixtureMetadata()} />
       <Show
-        when={interactionEnabled() && canControlSelectedAgent()}
+        when={chatCapability().enabled && canControlSelectedAgent()}
         fallback={
           <EmptyState class="command-surface__auth-boundary">
             {commandBoundaryCopy()}

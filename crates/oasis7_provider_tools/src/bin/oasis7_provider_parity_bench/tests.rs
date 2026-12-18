@@ -152,56 +152,31 @@ fn sample_patrol_observation() -> Observation {
 }
 
 #[test]
-fn builtin_parity_guardrail_reroutes_passive_patrol_decision_to_move() {
+fn builtin_parity_guardrail_reroutes_non_patrol_decisions_and_keeps_valid_move() {
     let observation = sample_patrol_observation();
-    let (decision, note) =
-        apply_builtin_parity_guardrail("P0-001", "agent-1", &observation, AgentDecision::Wait);
-    assert_eq!(
-        decision,
-        AgentDecision::Act(Action::MoveAgent {
-            agent_id: "agent-1".to_string(),
-            to: "loc-2".to_string(),
-        })
-    );
-    assert!(
-        note.unwrap_or_default()
-            .contains("builtin_parity_guardrail")
-    );
-}
-
-#[test]
-fn builtin_parity_guardrail_reroutes_non_move_patrol_decision_to_move() {
-    let observation = sample_patrol_observation();
-    let (decision, note) = apply_builtin_parity_guardrail(
-        "P0-001",
-        "agent-1",
-        &observation,
-        AgentDecision::Act(Action::HarvestRadiation {
-            agent_id: "agent-1".to_string(),
-            max_amount: 3,
-        }),
-    );
-    assert_eq!(
-        decision,
-        AgentDecision::Act(Action::MoveAgent {
-            agent_id: "agent-1".to_string(),
-            to: "loc-2".to_string(),
-        })
-    );
-    assert!(note.unwrap_or_default().contains("act:other"));
-}
-
-#[test]
-fn builtin_parity_guardrail_keeps_valid_move_agent_decision() {
-    let observation = sample_patrol_observation();
-    let decision = AgentDecision::Act(Action::MoveAgent {
+    let valid_move = AgentDecision::Act(Action::MoveAgent {
         agent_id: "agent-1".to_string(),
         to: "loc-2".to_string(),
     });
-    let (rewritten, note) =
-        apply_builtin_parity_guardrail("P0-001", "agent-1", &observation, decision.clone());
-    assert_eq!(rewritten, decision);
-    assert_eq!(note, None);
+    for (candidate, expected_note_substr) in [
+        (AgentDecision::Wait, Some("builtin_parity_guardrail")),
+        (
+            AgentDecision::Act(Action::HarvestRadiation {
+                agent_id: "agent-1".to_string(),
+                max_amount: 3,
+            }),
+            Some("act:other"),
+        ),
+        (valid_move.clone(), None),
+    ] {
+        let (rewritten, note) =
+            apply_builtin_parity_guardrail("P0-001", "agent-1", &observation, candidate);
+        assert_eq!(rewritten, valid_move);
+        match expected_note_substr {
+            Some(substr) => assert!(note.unwrap_or_default().contains(substr)),
+            None => assert_eq!(note, None),
+        }
+    }
 }
 
 #[test]
@@ -251,14 +226,10 @@ fn parity_target_context_starts_each_logical_turn_at_transport_attempt_one() {
 }
 
 #[test]
-fn blocked_or_failed_summary_returns_nonzero_exit_code() {
+fn summary_exit_codes_and_local_smoke_certification_invariants_hold() {
     assert_eq!(exit_code_for_status("passed"), 0);
     assert_ne!(exit_code_for_status("blocked"), 0);
     assert_ne!(exit_code_for_status("failed"), 0);
-}
-
-#[test]
-fn simulator_smoke_never_claims_runtime_certification() {
     assert_eq!(LOCAL_EXECUTION_AUTHORITY, "simulator_world_kernel");
     assert_eq!(RUNTIME_CERTIFICATION_STATUS, "not_certified");
     assert!(RUNTIME_CERTIFICATION_REASON.contains("local simulator smoke"));
@@ -635,8 +606,7 @@ fn recovery_ledger_rejects_resolution_before_semantic_retry() {
     }));
 }
 
-#[test]
-fn recovery_ledger_rejects_resolved_event_without_sample_identity() {
+fn sample_recovery_event_pair() -> (RecoveryEvent, RecoveryEvent) {
     let error = RecoveryEvent {
         event_kind: "recoverable_error".to_string(),
         event_seq: 1,
@@ -661,7 +631,7 @@ fn recovery_ledger_rejects_resolved_event_without_sample_identity() {
         event_seq: 2,
         error_id: "error-1".to_string(),
         error_code: None,
-        sample_id: None,
+        sample_id: Some("sample-recovery".to_string()),
         agent_id: "agent-1".to_string(),
         agent_session_id: "session-1".to_string(),
         recovery_chain_id: "chain-1".to_string(),
@@ -675,6 +645,13 @@ fn recovery_ledger_rejects_resolved_event_without_sample_identity() {
         runtime_outcome: Some("action_committed".to_string()),
         authority_ref: Some("fixture-action://action-1".to_string()),
     };
+    (error, resolved)
+}
+
+#[test]
+fn recovery_ledger_rejects_resolved_event_without_sample_identity() {
+    let (error, mut resolved) = sample_recovery_event_pair();
+    resolved.sample_id = None;
     let assessment = assess_recovery_events(vec![error, resolved]);
     assert_eq!(assessment.trace_validity.as_str(), "blocked");
     assert!(
@@ -1000,44 +977,8 @@ fn recovery_ledger_malformed_or_out_of_order_is_blocked() {
 
 #[test]
 fn recovery_ledger_binds_resolved_origin_digest_to_original_error() {
-    let error = RecoveryEvent {
-        event_kind: "recoverable_error".to_string(),
-        event_seq: 1,
-        error_id: "error-1".to_string(),
-        error_code: Some("timeout".to_string()),
-        sample_id: Some("sample-recovery".to_string()),
-        agent_id: "agent-1".to_string(),
-        agent_session_id: "session-1".to_string(),
-        recovery_chain_id: "chain-1".to_string(),
-        agent_turn_id: "turn-1".to_string(),
-        decision_request_id: Some("request-1".to_string()),
-        request_digest: Some(ORIGIN_DIGEST.to_string()),
-        retry_seq: Some(1),
-        origin_turn_id: None,
-        origin_request_digest: None,
-        authority: None,
-        runtime_outcome: None,
-        authority_ref: None,
-    };
-    let resolved = RecoveryEvent {
-        event_kind: "recovery_resolved".to_string(),
-        event_seq: 2,
-        error_id: "error-1".to_string(),
-        error_code: None,
-        sample_id: Some("sample-recovery".to_string()),
-        agent_id: "agent-1".to_string(),
-        agent_session_id: "session-1".to_string(),
-        recovery_chain_id: "chain-1".to_string(),
-        agent_turn_id: "turn-2".to_string(),
-        decision_request_id: Some("request-2".to_string()),
-        request_digest: Some(RECOVERY_DIGEST.to_string()),
-        retry_seq: Some(2),
-        origin_turn_id: Some("turn-1".to_string()),
-        origin_request_digest: Some(SECOND_ORIGIN_DIGEST.to_string()),
-        authority: Some("runtime_or_fixture_host".to_string()),
-        runtime_outcome: Some("action_committed".to_string()),
-        authority_ref: Some("fixture-action://action-1".to_string()),
-    };
+    let (error, mut resolved) = sample_recovery_event_pair();
+    resolved.origin_request_digest = Some(SECOND_ORIGIN_DIGEST.to_string());
     let assessment = assess_recovery_events(vec![error, resolved]);
     assert_eq!(assessment.trace_validity.as_str(), "blocked");
     assert_eq!(assessment.metric.gate_status, "blocked");
@@ -1049,44 +990,8 @@ fn recovery_ledger_binds_resolved_origin_digest_to_original_error() {
 
 #[test]
 fn recovery_ledger_rejects_malformed_origin_request_digest() {
-    let error = RecoveryEvent {
-        event_kind: "recoverable_error".to_string(),
-        event_seq: 1,
-        error_id: "error-1".to_string(),
-        error_code: Some("timeout".to_string()),
-        sample_id: Some("sample-recovery".to_string()),
-        agent_id: "agent-1".to_string(),
-        agent_session_id: "session-1".to_string(),
-        recovery_chain_id: "chain-1".to_string(),
-        agent_turn_id: "turn-1".to_string(),
-        decision_request_id: Some("request-1".to_string()),
-        request_digest: Some(ORIGIN_DIGEST.to_string()),
-        retry_seq: Some(1),
-        origin_turn_id: None,
-        origin_request_digest: None,
-        authority: None,
-        runtime_outcome: None,
-        authority_ref: None,
-    };
-    let resolved = RecoveryEvent {
-        event_kind: "recovery_resolved".to_string(),
-        event_seq: 2,
-        error_id: "error-1".to_string(),
-        error_code: None,
-        sample_id: Some("sample-recovery".to_string()),
-        agent_id: "agent-1".to_string(),
-        agent_session_id: "session-1".to_string(),
-        recovery_chain_id: "chain-1".to_string(),
-        agent_turn_id: "turn-2".to_string(),
-        decision_request_id: Some("request-2".to_string()),
-        request_digest: Some(RECOVERY_DIGEST.to_string()),
-        retry_seq: Some(2),
-        origin_turn_id: Some("turn-1".to_string()),
-        origin_request_digest: Some("blake3:origin".to_string()),
-        authority: Some("runtime_or_fixture_host".to_string()),
-        runtime_outcome: Some("action_committed".to_string()),
-        authority_ref: Some("fixture-action://action-1".to_string()),
-    };
+    let (error, mut resolved) = sample_recovery_event_pair();
+    resolved.origin_request_digest = Some("blake3:origin".to_string());
     let assessment = assess_recovery_events(vec![error, resolved]);
     assert_eq!(assessment.trace_validity.as_str(), "blocked");
     assert_eq!(assessment.metric.gate_status, "blocked");

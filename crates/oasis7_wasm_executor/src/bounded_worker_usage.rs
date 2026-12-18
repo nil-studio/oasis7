@@ -14,11 +14,19 @@ pub(super) use trap::TRAP_TAG;
 pub(super) struct UsageReceiver<'a> {
     request: &'a ModuleCallRequest,
     sink: &'a mut dyn ModuleRawOutputSinkV1,
+    expected_request: Option<[u8; 32]>,
     verified: Option<VerifiedUsageFrameV1>,
     trap_fuel: Option<TrapFuelObservationV1>,
 }
 
 pub(super) trait ReceiveUsage {
+    fn check_request(
+        &self,
+        actual: Option<[u8; 32]>,
+        cancelled: &mut dyn FnMut() -> bool,
+        work: &mut dyn FnMut(u64, u64) -> bool,
+    ) -> Result<(), ModuleCallFailure>;
+
     fn receive_trap(
         &mut self,
         input: &mut std::fs::File,
@@ -39,6 +47,41 @@ pub(super) trait ReceiveUsage {
 }
 
 impl ReceiveUsage for UsageReceiver<'_> {
+    fn check_request(
+        &self,
+        actual: Option<[u8; 32]>,
+        cancelled: &mut dyn FnMut() -> bool,
+        work: &mut dyn FnMut(u64, u64) -> bool,
+    ) -> Result<(), ModuleCallFailure> {
+        let Some(expected) = self.expected_request else {
+            // The last encoding or digest charge can request cancellation
+            // even when it admits the work. Check before resolving the image.
+            if cancelled() {
+                return Err(failure(
+                    self.request,
+                    ModuleCallErrorCode::Interrupted,
+                    "worker request cancelled",
+                ));
+            }
+            return Ok(());
+        };
+        if cancelled() || !work(1, 32) || cancelled() {
+            return Err(failure(
+                self.request,
+                ModuleCallErrorCode::Interrupted,
+                "worker replay request admission",
+            ));
+        }
+        if actual != Some(expected) {
+            return Err(failure(
+                self.request,
+                ModuleCallErrorCode::SandboxUnavailable,
+                "worker replay request mismatch",
+            ));
+        }
+        Ok(())
+    }
+
     fn receive_trap(
         &mut self,
         input: &mut std::fs::File,
@@ -144,7 +187,33 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
         cancelled: &mut impl FnMut() -> bool,
         work: &mut impl FnMut(u64, u64) -> bool,
     ) -> MeteredWorkerOutcomeV1 {
+        self.audited_usage(request, None, sink, cancelled, work)
+    }
+
+    /// Compare the original metered request before launching a replay worker.
+    /// The digest covers the exact wire bytes, including any native descriptor.
+    /// The host must independently authorize replay and verify the returned frame.
+    pub fn call_to_replayed_usage_v1(
+        &mut self,
+        request: &ModuleCallRequest,
+        expected_request: [u8; 32],
+        sink: &mut dyn ModuleRawOutputSinkV1,
+        cancelled: &mut impl FnMut() -> bool,
+        work: &mut impl FnMut(u64, u64) -> bool,
+    ) -> MeteredWorkerOutcomeV1 {
+        self.audited_usage(request, Some(expected_request), sink, cancelled, work)
+    }
+
+    fn audited_usage(
+        &mut self,
+        request: &ModuleCallRequest,
+        expected_request: Option<[u8; 32]>,
+        sink: &mut dyn ModuleRawOutputSinkV1,
+        cancelled: &mut impl FnMut() -> bool,
+        work: &mut impl FnMut(u64, u64) -> bool,
+    ) -> MeteredWorkerOutcomeV1 {
         let mut receiver = UsageReceiver {
+            expected_request,
             request,
             sink,
             verified: None,

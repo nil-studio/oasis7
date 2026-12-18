@@ -131,11 +131,20 @@ impl<V: ValueNodeReader> ValueNodeReader for Forbid<'_, V> {
 
 #[test]
 fn physical_instance_cold_recovery_and_fixed_delta_skip_unchanged_32m_version() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
+    physical_instance_cold_recovery_and_fixed_delta_skip_unchanged_32m_version_case(
+        PageCompression::Raw,
+    );
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn physical_instance_cold_recovery_and_fixed_delta_skip_unchanged_32m_version_zstd() {
+    physical_instance_cold_recovery_and_fixed_delta_skip_unchanged_32m_version_case(
+        PageCompression::Zstd,
+    );
+}
+fn physical_instance_cold_recovery_and_fixed_delta_skip_unchanged_32m_version_case(
+    compression: PageCompression,
+) {
     let lengths: &[usize] = if cfg!(feature = "test_tier_full") {
         &[64, 1 << 20, 32 << 20]
     } else {
@@ -144,15 +153,15 @@ fn physical_instance_cold_recovery_and_fixed_delta_skip_unchanged_32m_version() 
             2 * oasis7_formal_protocol::incremental_value::VALUE_CHUNK_BYTES + 17,
         ]
     };
-    for &compression in compressions {
+    {
         let mut baseline = None;
         for &length in lengths {
             let directory = Directory::new();
             let path = directory.0.join("pages");
             let roots = {
                 let memory = MemoryBudget::new(96 << 20, 4 << 20).unwrap();
-                let store = IncrementalPageStore::create(&path, memory.clone(), compression)
-                    .unwrap();
+                let store =
+                    IncrementalPageStore::create(&path, memory.clone(), compression).unwrap();
                 let (mut world, mut parent, _, _) = setup(&memory);
                 world.state.module_instances.clear();
                 let mut value = instance();
@@ -185,13 +194,9 @@ fn physical_instance_cold_recovery_and_fixed_delta_skip_unchanged_32m_version() 
             };
             // No World, original DTO, backing pool or retained source pages survive.
             let cold = MemoryBudget::new(8 << 20, 4 << 20).unwrap();
-            let store = IncrementalPageStore::open(
-                &path,
-                cold.clone(),
-                compression,
-                MemoryClass::Recovery,
-            )
-            .unwrap();
+            let store =
+                IncrementalPageStore::open(&path, cold.clone(), compression, MemoryClass::Recovery)
+                    .unwrap();
             let state = store
                 .state_session(physical(), MemoryClass::Recovery)
                 .unwrap();

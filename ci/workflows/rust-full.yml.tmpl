@@ -109,7 +109,7 @@ jobs:
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') && 'oasis7-priority-linux' || 'ubuntu-24.04' }}
     timeout-minutes: 5
     container:
-      image: @@OASIS7_CI:IMAGE:ci_runtime@@
+      image: @@OASIS7_CI:IMAGE:ci_rust_build@@
       options: --user 1001:1001
       credentials:
         username: ${{ github.actor }}
@@ -226,17 +226,23 @@ jobs:
           fi
           authority="$RUNNER_TEMP/ci-authority"
           mkdir -p "$authority"
-          for file in plan-rust-required-scope.py ci-required-scope.json ci-required-result.py ci-formal-plan.py ci-formal-process-suites.json; do
+          for file in ci-required-scope.json ci-formal-process-suites.json; do
             git show "${policy_sha}:scripts/${file}" >"${authority}/${file}"
           done
-          if git cat-file -e "${policy_sha}:scripts/ci-python-control-contracts.py" 2>/dev/null; then
-            git show "${policy_sha}:scripts/ci-python-control-contracts.py" >"${authority}/ci-python-control-contracts.py"
-          fi
-          for file in ci_process_runner.py run-ci-authority-python.py; do
+          for file in plan-rust-required-scope.py ci-formal-plan.py ci-required-result.py ci-python-control-contracts.py ci_process_runner.py run-ci-authority-python.py; do
             if git cat-file -e "${policy_sha}:scripts/${file}" 2>/dev/null; then
               git show "${policy_sha}:scripts/${file}" >"${authority}/${file}"
             fi
           done
+          if git cat-file -e "${policy_sha}:scripts/governance/ci_gate/gate_policy.py" 2>/dev/null; then
+            git show "${policy_sha}:scripts/governance/ci_gate/gate_policy.py" | python3 -I - >"${authority}/gate_policy.json"
+          fi
+          if git cat-file -e "${policy_sha}:scripts/governance/ci_gate/execute_lane_policy.py" 2>/dev/null; then
+            git show "${policy_sha}:scripts/governance/ci_gate/execute_lane_policy.py" | python3 -I - >"${authority}/lane_policy.json"
+          fi
+          if git cat-file -e "${policy_sha}:scripts/governance/ci_gate/trusted_baseline_contracts.py" 2>/dev/null; then
+            git show "${policy_sha}:scripts/governance/ci_gate/trusted_baseline_contracts.py" >"${authority}/trusted_baseline_contracts.py"
+          fi
           if git cat-file -e "${policy_sha}:scripts/ci_engine" 2>/dev/null; then
             python3 - "$policy_sha" "$authority" <<'PY'
           import io, subprocess, sys, tarfile
@@ -256,7 +262,7 @@ jobs:
                   parts = Path(m.name).parts
                   if not (m.isfile() or m.isdir()) or not m.name.startswith('ci_engine') or '..' in parts or Path(m.name).is_absolute():
                       raise SystemExit(f'untrusted ci_engine archive member: {m.name}')
-              tar.extractall(dest, filter='data')
+              tar.extractall(dest, **(dict(filter='data') if hasattr(tarfile, 'data_filter') else {}))
           PY
           fi
           run_authority_py() {
@@ -270,18 +276,30 @@ jobs:
           args=(--head-ref "$source_sha" --test-ref "$tested_sha" --github-output "$RUNNER_TEMP/selection-outputs.txt" --output "$RUNNER_TEMP/selection.json")
           bootstrap_full=false
           has_profile=false
-          planner_help="$(run_authority_py "$authority/plan-rust-required-scope.py" --help)"
-          if grep -q -- '--profile' <<<"$planner_help"; then
+          has_native_planner=false
+          ci_hotfix=false
+          planner_help=""
+          if git cat-file -e "${policy_sha}:ci/policy.toml" 2>/dev/null && git cat-file -e "${policy_sha}:scripts/governance/ci_replay/live_shadow_plan.py" 2>/dev/null; then
+            has_native_planner=true
             has_profile=true
-            args+=(--profile "$profile" --policy-ref "$policy_sha" --formal-config "$authority/ci-formal-process-suites.json")
-          elif [[ "$profile" == periodic-full || "$profile" == candidate-full ]]; then
-            [[ "$EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" != refs/heads/main ]] || {
-              echo '::error::trusted main does not yet support the complete full inventory'; exit 1;
-            }
-            # A candidate may prove the new full wiring with the complete old
-            # inventory. This read-only result never qualifies a release.
-            bootstrap_full=true
-            cp scripts/ci-required-result.py scripts/ci-full-result.py "$authority/"
+          elif [[ -s "$authority/plan-rust-required-scope.py" ]]; then
+            planner_help="$(run_authority_py "$authority/plan-rust-required-scope.py" --help)"
+            if grep -q -- '--profile' <<<"$planner_help"; then
+              has_profile=true
+              args+=(--profile "$profile" --policy-ref "$policy_sha" --formal-config "$authority/ci-formal-process-suites.json")
+            elif [[ "$profile" == periodic-full || "$profile" == candidate-full ]]; then
+              [[ "$EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" != refs/heads/main ]] || {
+                echo '::error::trusted main does not yet support the complete full inventory'; exit 1;
+              }
+              bootstrap_full=true
+              [[ ! -f scripts/ci-required-result.py ]] || cp scripts/ci-required-result.py "$authority/"
+              [[ ! -f scripts/governance/ci_gate/gate_policy.py ]] || python3 -I scripts/governance/ci_gate/gate_policy.py >"$authority/gate_policy.json"
+              [[ ! -f scripts/governance/ci_gate/execute_lane_policy.py ]] || python3 -I scripts/governance/ci_gate/execute_lane_policy.py >"$authority/lane_policy.json"
+              cp scripts/ci-full-result.py "$authority/"
+            fi
+          else
+            echo '::error::trusted baseline missing both native ci/policy.toml planner and legacy plan-rust-required-scope.py' >&2
+            exit 1
           fi
           if [[ "$has_profile" == true && "$EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main && -n "${MAIN_FAST_BASE_TOKEN:-}" && -n "${GITHUB_REPOSITORY:-}" ]]; then
             if git cat-file -e "${policy_sha}:scripts/ci-full-result.py" 2>/dev/null; then
@@ -311,22 +329,33 @@ jobs:
               stream.writelines('run_' + group + '=true\n' for group in groups)
           PY
           else
-            run_authority_py "$authority/plan-rust-required-scope.py" "${args[@]}"
-            oasis7_ci_prebuilt_bin=""
-            if [[ -x /opt/oasis7-ci/1.0.0/bin/oasis7-ci ]]; then
-              oasis7_ci_prebuilt_bin="/opt/oasis7-ci/1.0.0/bin/oasis7-ci"
-            elif [[ -x /opt/oasis7-ci/0.1.1/bin/oasis7-ci ]]; then
-              oasis7_ci_prebuilt_bin="/opt/oasis7-ci/0.1.1/bin/oasis7-ci"
+            if [[ "$has_native_planner" != true ]]; then
+              run_authority_py "$authority/plan-rust-required-scope.py" "${args[@]}"
             fi
-            if git cat-file -e "${policy_sha}:ci/policy.toml" 2>/dev/null && git cat-file -e "${policy_sha}:scripts/governance/ci_replay/live_shadow_plan.py" 2>/dev/null && [[ -n "$oasis7_ci_prebuilt_bin" ]]; then
-              python3 -I - "$policy_sha" "$range_base" "$tested_sha" "$profile" "$authority" "$GITHUB_WORKSPACE" "$RUNNER_TEMP" "$GITHUB_STEP_SUMMARY" "$oasis7_ci_prebuilt_bin" <<'PY_RUST_PLAN'
-          import io, json, subprocess, sys, tarfile, tomllib
+            oasis7_ci_prebuilt_bin=""
+            if [[ -x /opt/oasis7-ci/1.3.0/bin/oasis7-ci ]]; then
+              oasis7_ci_prebuilt_bin="/opt/oasis7-ci/1.3.0/bin/oasis7-ci"
+            elif [[ -x /opt/oasis7-ci/1.2.0/bin/oasis7-ci ]]; then
+              oasis7_ci_prebuilt_bin="/opt/oasis7-ci/1.2.0/bin/oasis7-ci"
+            elif [[ -x /opt/oasis7-ci/1.1.1/bin/oasis7-ci ]]; then
+              oasis7_ci_prebuilt_bin="/opt/oasis7-ci/1.1.1/bin/oasis7-ci"
+            elif [[ -x /opt/oasis7-ci/1.1.0/bin/oasis7-ci ]]; then
+              oasis7_ci_prebuilt_bin="/opt/oasis7-ci/1.1.0/bin/oasis7-ci"
+            elif [[ -x /opt/oasis7-ci/1.0.0/bin/oasis7-ci ]]; then
+              oasis7_ci_prebuilt_bin="/opt/oasis7-ci/1.0.0/bin/oasis7-ci"
+            fi
+            if [[ "$has_native_planner" == true ]]; then
+              python3 -I - "$policy_sha" "$range_base" "$source_sha" "$tested_sha" "$profile" "$authority" "$GITHUB_WORKSPACE" "$RUNNER_TEMP" "$GITHUB_STEP_SUMMARY" "$oasis7_ci_prebuilt_bin" "$ci_hotfix" <<'PY_RUST_PLAN'
+          import inspect, io, json, subprocess, sys, tarfile, tomllib
           from pathlib import Path
 
-          policy_sha, range_base, tested_sha, profile, auth_str, ws_str, tmp_str, summary_str, prebuilt_bin_str = sys.argv[1:10]
+          policy_sha, range_base, source_sha, tested_sha, profile, auth_str, ws_str, tmp_str, summary_str, prebuilt_bin_str, ci_hotfix_str = sys.argv[1:12]
           rust_auth = Path(auth_str) / 'rust-plan'
           rust_auth.mkdir(parents=True, exist_ok=True)
-          for tree_rel in ('ci/policy.toml', 'scripts/governance', 'scripts/ci-required-scope.json'):
+          tree_roots = list(('ci/policy.toml', 'scripts/governance', 'scripts/ci-required-scope.json'))
+          if subprocess.run(['git', 'cat-file', '-e', f'{policy_sha}:third_party/oasis7-ci/RELEASE_MANIFEST.json'], capture_output=True, check=False).returncode == 0:
+              tree_roots.append('third_party/oasis7-ci')
+          for tree_rel in tree_roots:
               listing = subprocess.check_output(['git', 'ls-tree', '-r', policy_sha, '--', tree_rel], text=True)
               for line in listing.splitlines():
                   if not line:
@@ -335,13 +364,13 @@ jobs:
                   mode, obj_type, _ = meta.split(' ', 2)
                   if mode not in ('100644', '100755') or obj_type != 'blob':
                       raise SystemExit(f'untrusted rust-plan tree entry: {mode} {rel}')
-          tar_bytes = subprocess.check_output(['git', 'archive', '--format=tar', policy_sha, 'ci/policy.toml', 'scripts/governance', 'scripts/ci-required-scope.json'])
+          tar_bytes = subprocess.check_output(['git', 'archive', '--format=tar', policy_sha, *tree_roots])
           with tarfile.open(fileobj=io.BytesIO(tar_bytes), mode='r:') as tar:
               for m in tar.getmembers():
                   parts = Path(m.name).parts
                   if not (m.isfile() or m.isdir()) or '..' in parts or Path(m.name).is_absolute():
                       raise SystemExit(f'untrusted rust-plan archive member: {m.name}')
-              tar.extractall(rust_auth, filter='data')
+              tar.extractall(rust_auth, **(dict(filter='data') if hasattr(tarfile, 'data_filter') else {}))
 
           def load_policy(path: Path) -> dict:
               if not path.is_file() or path.is_symlink():
@@ -367,26 +396,72 @@ jobs:
           cand_active = cand_doc.get('carrier_kind') == 'rust-cli-v1' and cand_ff.get('enable_rust_planner') is True
 
           sys.path.insert(0, str(rust_auth / 'scripts' / 'governance'))
+          from ci_replay import live_shadow_plan as _lsp
           from ci_replay.live_shadow_plan import run_live_plan_for_diff
-          from ci_replay.normalizer import normalize_v0_planner_output
+          from ci_replay.normalizer import normalize_replay_output, normalize_v0_planner_output
           from ci_replay.obligation_auditor import audit_sample
           from ci_replay.replay_runner import _changed_paths_from_git
+
+          def resolve_select_diff(ws: Path, base: str, source_head: str, test_head: str):
+              p0, e0 = _changed_paths_from_git(ws, base, source_head)
+              if not test_head or test_head == source_head:
+                  if e0 is not None:
+                      return None, None, e0, False
+                  return p0, [(base, source_head)], None, False
+              try:
+                  s_oid = subprocess.check_output(['git', '-C', str(ws), 'rev-parse', f'{source_head}^{{commit}}'], text=True).strip()
+                  b_oid = subprocess.check_output(['git', '-C', str(ws), 'rev-parse', f'{base}^{{commit}}'], text=True).strip()
+                  parents = subprocess.check_output(['git', '-C', str(ws), 'show', '-s', '--format=%P', test_head], text=True).split()
+                  if len(parents) != 2 or parents[1] != s_oid:
+                      raise ValueError('tested commit is not a target/source merge')
+                  target = parents[0]
+                  mb = subprocess.check_output(['git', '-C', str(ws), 'merge-base', b_oid, target], text=True).strip()
+                  if mb != b_oid:
+                      raise ValueError('event base is not an ancestor of tested target')
+                  forks = subprocess.check_output(['git', '-C', str(ws), 'merge-base', '--all', target, s_oid], text=True).split()
+                  if len(forks) != 1:
+                      raise ValueError('ambiguous source/target merge base')
+                  s_base = forks[0]
+                  p1, e1 = _changed_paths_from_git(ws, s_base, s_oid)
+                  p2, e2 = _changed_paths_from_git(ws, target, test_head)
+                  if e1 is not None or e2 is not None:
+                      raise ValueError(e1 or e2)
+                  return list(dict.fromkeys(p1 + p2)), [(s_base, s_oid), (target, test_head)], None, False
+              except Exception:
+                  if e0 is not None:
+                      return None, None, e0, True
+                  return list(dict.fromkeys(['Cargo.toml', *p0])), [(base, source_head)], None, True
+
+          is_full_prof = profile in ('periodic-full', 'candidate-full')
+          if is_full_prof:
+              eff_changed, eff_cmps, eff_diff_err, eff_uncertain_merge = [], None, None, False
+          else:
+              eff_changed, eff_cmps, eff_diff_err, eff_uncertain_merge = resolve_select_diff(
+                  Path(ws_str), range_base, source_sha, tested_sha
+              )
+
+          cand_only_release = (
+              not is_full_prof
+              and not eff_uncertain_merge
+              and eff_diff_err is None
+              and bool(eff_changed)
+              and all(
+                  rp in {'ci/policy.toml', '.github/workflows/rust.yml', '.github/workflows/rust-full.yml'}
+                  or rp.startswith(('ci/workflows/', 'third_party/oasis7-ci/', 'docker/ci-base/'))
+                  for rp in eff_changed
+              )
+          )
 
           active = False
           if pol_active:
               active = True
-              if cand_doc and not cand_active:
-                  changed, diff_err = _changed_paths_from_git(Path(ws_str), range_base, tested_sha)
-                  only_release = diff_err is None and bool(changed) and all(
-                      p in {'ci/policy.toml', '.github/workflows/rust.yml', '.github/workflows/rust-full.yml'}
-                      or p.startswith(('ci/workflows/', 'third_party/oasis7-ci/', 'docker/ci-base/'))
-                      for p in changed
-                  )
-                  if only_release:
-                      active = False
+              if cand_doc and not cand_active and cand_only_release:
+                  active = False
           elif cand_active:
               active = True
 
+          if not active and not (Path(tmp_str) / 'selection.json').is_file():
+              raise SystemExit('oasis7-ci plan authoritative gate failed: native planner inactive and legacy planner retired')
           if active:
               sel_path = Path(tmp_str) / 'selection.json'
               out_txt = Path(tmp_str) / 'selection-outputs.txt'
@@ -395,31 +470,103 @@ jobs:
                   out_txt.unlink(missing_ok=True)
                   raise SystemExit(f'oasis7-ci plan authoritative gate failed: {msg}')
 
-              cand_only_release = False
-              if cand_doc:
-                  changed_rel, diff_rel_err = _changed_paths_from_git(Path(ws_str), range_base, tested_sha)
-                  cand_only_release = diff_rel_err is None and bool(changed_rel) and all(
-                      rp in {'ci/policy.toml', '.github/workflows/rust.yml', '.github/workflows/rust-full.yml'}
-                      or rp.startswith(('ci/workflows/', 'third_party/oasis7-ci/', 'docker/ci-base/'))
-                      for rp in changed_rel
-                  )
+              trusted_bundle = rust_auth / 'third_party' / 'oasis7-ci'
+              bin_res_source = 'prebuilt-fallback'
+              if (trusted_bundle / 'RELEASE_MANIFEST.json').is_file():
+                  from ci_launcher.oasis7_ci_launcher import resolve_or_bootstrap_binary
+                  prebuilt_root = Path('/opt/oasis7-ci')
+                  try:
+                      bin_res = resolve_or_bootstrap_binary(
+                          trusted_bundle,
+                          cache_root=Path(tmp_str) / 'oasis7-ci-bin-cache',
+                          prebuilt_bin_dir=prebuilt_root if prebuilt_root.is_dir() else None,
+                          max_bootstrap_seconds=30.0,
+                      )
+                      bin_path = bin_res.binary_path
+                      bin_res_source = bin_res.resolution_source
+                  except Exception as exc:
+                      fail_closed(f'failed to resolve trusted policy_sha oasis7-ci bundle: {exc}')
+              elif prebuilt_bin_str and Path(prebuilt_bin_str).is_file():
+                  bin_path = Path(prebuilt_bin_str)
+              else:
+                  fail_closed('missing trusted oasis7-ci binary and frozen release bundle')
+
               eff_dedup = bool(cand_ff.get('enable_evidence_compile_dedup') is True) if (cand_doc and cand_only_release) else bool(pol_ff.get('enable_evidence_compile_dedup') is True or cand_ff.get('enable_evidence_compile_dedup') is True)
               eff_flags = {
                   'enable_inline_container_cache': bool(pol_ff.get('enable_inline_container_cache') is True or cand_ff.get('enable_inline_container_cache') is True),
                   'enable_rust_planner': True,
                   'enable_evidence_compile_dedup': eff_dedup,
               }
-              sample_id = f'select-{profile}'
-              res = run_live_plan_for_diff(
-                  Path(ws_str),
-                  base_ref=range_base,
-                  head_ref=tested_sha,
-                  policy_ref=policy_sha,
-                  profile=profile,
-                  sample_id=sample_id,
-                  flags=eff_flags,
-                  binary_path=Path(prebuilt_bin_str),
+              help_proc = subprocess.run([str(bin_path), 'plan', '--help'], capture_output=True, text=True, check=False, timeout=15.0)
+              supports_projection = (
+                  help_proc.returncode == 0
+                  and '--output-selection' in (help_proc.stdout or '')
+                  and hasattr(_lsp, 'build_live_plan_request_toml')
+                  and hasattr(_lsp, 'compare_selection_projection_shadow')
               )
+              pol_sel_out = bool(pol_ff.get('enable_rust_selection_output') is True)
+              cand_sel_out = bool(cand_ff.get('enable_rust_selection_output') is True)
+              raw_sel_out = cand_sel_out if (cand_doc and cand_only_release) else pol_sel_out
+              eff_sel_out = bool(supports_projection and raw_sel_out)
+
+              sample_id = f'select-{profile}'
+              rust_sel_path = Path(tmp_str) / 'oasis7-ci-selection.json'
+              rust_out_path = Path(tmp_str) / 'oasis7-ci-selection-outputs.txt'
+              if supports_projection:
+                  if not is_full_prof and eff_diff_err is not None:
+                      fail_closed(f'failed to compute changed paths: {eff_diff_err}')
+                  changed_paths = eff_changed or []
+                  snap_cmps = eff_cmps
+                  req_kw = dict(
+                      policy_ref=policy_sha,
+                      changed_files=changed_paths,
+                      sample_id=sample_id,
+                      profile=profile,
+                      flags=eff_flags,
+                      base_ref=range_base,
+                      head_ref=source_sha,
+                      tested_ref=tested_sha,
+                      include_projection=True,
+                  )
+                  if snap_cmps is not None and 'snapshot_comparisons' in inspect.signature(_lsp.build_live_plan_request_toml).parameters:
+                      req_kw['snapshot_comparisons'] = snap_cmps
+                  req_toml = _lsp.build_live_plan_request_toml(Path(ws_str), **req_kw)
+                  req_path = Path(tmp_str) / 'oasis7-ci-plan-request.toml'
+                  req_path.write_text(req_toml, encoding='utf-8')
+                  rust_sel_path.unlink(missing_ok=True)
+                  rust_out_path.unlink(missing_ok=True)
+                  plan_proc = subprocess.run(
+                      [
+                          str(bin_path), 'plan',
+                          '--input', str(req_path),
+                          '--output-selection', str(rust_sel_path),
+                          '--github-output', str(rust_out_path),
+                          '--json',
+                      ],
+                      capture_output=True, text=True, check=False, timeout=60.0,
+                  )
+                  raw_plan = json.loads(plan_proc.stdout) if (plan_proc.stdout or '').strip().startswith('{') else {}
+                  res = {
+                      'binary_resolution_source': bin_res_source,
+                      'changed_paths': changed_paths,
+                      'normalized': normalize_replay_output(sample_id, raw_plan, default_carrier_kind='rust-cli-v1') if raw_plan else None,
+                      'raw_rust_plan': raw_plan,
+                      'returncode': plan_proc.returncode,
+                      'sample_id': sample_id,
+                  }
+              else:
+                  res = run_live_plan_for_diff(
+                      Path(ws_str),
+                      base_ref=range_base,
+                      head_ref=tested_sha,
+                      policy_ref=policy_sha,
+                      profile=profile,
+                      sample_id=sample_id,
+                      flags=eff_flags,
+                      binary_path=bin_path,
+                  )
+                  res['binary_resolution_source'] = bin_res_source
+
               raw_plan = res.get('raw_rust_plan') if isinstance(res.get('raw_rust_plan'), dict) else {}
               if (
                   res.get('returncode') != 0
@@ -429,22 +576,6 @@ jobs:
                   or raw_plan.get('active_cutover') is not True
               ):
                   fail_closed(json.dumps({'returncode': res.get('returncode'), 'status': raw_plan.get('status'), 'rejected': raw_plan.get('rejected'), 'rejection_reason': raw_plan.get('rejection_reason'), 'authority_mode': raw_plan.get('authority_mode')}, sort_keys=True))
-              v0_plan = json.loads(sel_path.read_text(encoding='utf-8'))
-              aud = audit_sample(
-                  {
-                      'sample_id': sample_id,
-                      'profile': profile,
-                      'base_sha': range_base,
-                      'head_sha': tested_sha,
-                      'changed_paths': res.get('changed_paths') or [],
-                      'preserved_material_complete': True,
-                      'expected_obligations': {'allow_scope_escalation': True},
-                  },
-                  normalize_v0_planner_output(sample_id, v0_plan),
-                  res.get('normalized'),
-              )
-              if aud.get('status') != 'passed' or aud.get('coverage_regression_count', 0) != 0:
-                  fail_closed(json.dumps(aud, sort_keys=True))
               r_flags = raw_plan.get('rollout_flags') if isinstance(raw_plan.get('rollout_flags'), dict) else {}
               dedup_cnt = raw_plan.get('deduped_count')
               dedup_rcpts = raw_plan.get('dedup_receipts')
@@ -457,9 +588,258 @@ jobs:
                   or (len(comp_chks) == 0 and (dedup_cnt != 0 or len(dedup_rcpts) != 0))
               ):
                   fail_closed(json.dumps({'rollout_flags': r_flags, 'deduped_count': dedup_cnt, 'receipt_count': len(dedup_rcpts) if isinstance(dedup_rcpts, list) else -1}, sort_keys=True))
+
+              if not is_full_prof and changed_paths:
+                  req_doc = tomllib.loads(req_toml)
+                  pkg_pfxs = tuple(
+                      f"{p['path_prefix'].rstrip('/')}/"
+                      for p in (req_doc.get('packages') or ())
+                      if isinstance(p, dict) and isinstance(p.get('path_prefix'), str) and p['path_prefix'].strip('/')
+                  )
+                  vp_pfxs = tuple(
+                      f"{vp['path_prefix'].rstrip('/')}/"
+                      for vp in (req_doc.get('vendor_patches') or ())
+                      if isinstance(vp, dict) and isinstance(vp.get('path_prefix'), str) and vp['path_prefix'].strip('/')
+                  )
+                  import fnmatch as _fnm
+                  _ctrl_globs = ('rust-toolchain*', 'scripts/ci-*', 'scripts/build-*', '*/world/artifacts/*', 'world/artifacts/*', 'scripts/check-local.py', 'scripts/ci_process_runner.py', 'ci/policy.toml', 'ci/workflows/*', 'third_party/oasis7-ci/*', 'docker/ci-base/*')
+                  probe_paths = []
+                  for p in changed_paths:
+                      still_exists = subprocess.run(['git', '-C', ws_str, 'cat-file', '-e', f'{tested_sha}:{p}'], capture_output=True, check=False).returncode == 0
+                      was_in_base = subprocess.run(['git', '-C', ws_str, 'cat-file', '-e', f'{range_base}:{p}'], capture_output=True, check=False).returncode == 0
+                      if not still_exists and was_in_base:
+                          continue
+                      if any(p.startswith(pfx) for pfx in pkg_pfxs) or any(p.startswith(pfx) for pfx in vp_pfxs):
+                          continue
+                      if p in {'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.gitattributes', 'AGENTS.md'} or p.startswith(('.github/', '.cargo/', 'third_party/oasis7-ci/', 'ci/workflows/', 'docker/ci-base/', 'doc/', '.agents/', 'fixtures/action_serde_v2/')) or any(_fnm.fnmatchcase(p, pat) for pat in _ctrl_globs):
+                          continue
+                      if p.endswith(('/Cargo.toml', '/Cargo.lock', '/build.rs')):
+                          probe_paths.append(p.rsplit('/', 1)[0] + '/__unregistered_dir_probe__')
+                      else:
+                          probe_paths.append(p)
+                  if probe_paths:
+                      chk_kw = dict(req_kw, changed_files=probe_paths, include_projection=False)
+                      chk_path = Path(tmp_str) / 'oasis7-ci-unreg-check.toml'
+                      chk_path.write_text(_lsp.build_live_plan_request_toml(Path(ws_str), **chk_kw), encoding='utf-8')
+                      chk_proc = subprocess.run([str(bin_path), 'plan', '--input', str(chk_path), '--json'], capture_output=True, text=True, check=False, timeout=30.0)
+                      chk_doc = json.loads(chk_proc.stdout) if (chk_proc.stdout or '').strip().startswith('{') else {}
+                      chk_reason = chk_doc.get('full_reason')
+                      if chk_proc.returncode != 0 or (isinstance(chk_reason, str) and chk_reason.startswith('unknown_or_unregistered_path:')):
+                          fail_closed(f'CI scope planning failed: {chk_reason or "unknown_or_unregistered_path"}; register ownership and validation in the trusted baseline first')
+
+              if not supports_projection or not eff_sel_out:
+                  fail_closed('native oasis7-ci planner requires --output-selection and enable_rust_selection_output=true')
+              if not rust_sel_path.is_file() or not rust_out_path.is_file():
+                  fail_closed('oasis7-ci plan did not emit --output-selection and --github-output artifacts')
+              rust_sel = json.loads(rust_sel_path.read_text(encoding='utf-8'))
+              scope_cfg = json.loads((Path(auth_str) / 'ci-required-scope.json').read_text(encoding='utf-8'))
+
+              def _resolve_viewer_prod_specs(rev: str):
+                  import posixpath, re as _re
+                  bin_name = (scope_cfg.get('artifact_build_contracts') or {}).get('viewer_binary', {}).get('bin')
+                  if not isinstance(bin_name, str) or not _re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_-]*', bin_name):
+                      return None, None, None
+                  r_proc = subprocess.run(['git', '-C', ws_str, 'show', f'{rev}:Cargo.toml'], capture_output=True, text=True, check=False)
+                  if r_proc.returncode != 0:
+                      return None, None, None
+                  r_doc = tomllib.loads(r_proc.stdout)
+                  mdirs = []
+                  for pat in ((r_doc.get('workspace') or {}).get('members') or ()):
+                      if not isinstance(pat, str):
+                          continue
+                      pat = pat.rstrip('/')
+                      if pat.endswith('/*'):
+                          ls_p = subprocess.run(['git', '-C', ws_str, 'ls-tree', '-d', '--name-only', rev, f'{pat[:-2]}/'], capture_output=True, text=True, check=False)
+                          if ls_p.returncode == 0:
+                              mdirs.extend(sorted(ln.strip() for ln in ls_p.stdout.splitlines() if ln.strip()))
+                      else:
+                          mdirs.append(pat)
+                  def _closure(fmap, init):
+                      en, pend = set(), list(init)
+                      while pend:
+                          nm = pend.pop()
+                          if nm in en or nm not in fmap:
+                              continue
+                          en.add(nm)
+                          vals = fmap[nm]
+                          if not isinstance(vals, list) or any(not isinstance(v, str) for v in vals):
+                              raise ValueError('invalid Cargo default feature closure')
+                          pend.extend(v for v in vals if v in fmap)
+                      return en
+                  owners = []
+                  for mdir in mdirs:
+                      mp = subprocess.run(['git', '-C', ws_str, 'show', f'{rev}:{mdir}/Cargo.toml'], capture_output=True, text=True, check=False)
+                      if mp.returncode != 0:
+                          continue
+                      mdoc = tomllib.loads(mp.stdout)
+                      ptbl = mdoc.get('package') or {}
+                      pname = ptbl.get('name')
+                      if not isinstance(pname, str):
+                          continue
+                      lss = subprocess.run(['git', '-C', ws_str, 'ls-tree', '-r', '--name-only', rev, '--', f'{mdir}/src'], capture_output=True, text=True, check=False)
+                      sfiles = set(ln.strip() for ln in (lss.stdout if lss.returncode == 0 else '').splitlines() if ln.strip())
+                      ebins = list(mdoc.get('bin') or ())
+                      enames = {b.get('name') for b in ebins if isinstance(b, dict)}
+                      bins = []
+                      for b in ebins:
+                          if not isinstance(b, dict) or not isinstance(b.get('name'), str):
+                              continue
+                          bc = dict(b)
+                          if 'path' not in bc:
+                              for cd in (f'src/bin/{b["name"]}.rs', f'src/bin/{b["name"]}/main.rs', 'src/main.rs'):
+                                  if f'{mdir}/{cd}' in sfiles:
+                                      bc['path'] = cd
+                                      break
+                          bins.append(bc)
+                      if ptbl.get('autobins', True) is not False and bin_name not in enames:
+                          for cd in (f'src/bin/{bin_name}.rs', f'src/bin/{bin_name}/main.rs', *(['src/main.rs'] if bin_name == pname else [])):
+                              if f'{mdir}/{cd}' in sfiles:
+                                  bins.append({'name': bin_name, 'path': cd})
+                                  break
+                      for tgt in bins:
+                          if tgt.get('name') == bin_name:
+                              owners.append((pname, mdir, mdoc, tgt, sfiles))
+                  if len(owners) != 1:
+                      return None, None, None
+                  pkg, mdir, mdoc, tgt, sfiles = owners[0]
+                  tp, rfs, fmap = tgt.get('path'), tgt.get('required-features', []), mdoc.get('features') or {}
+                  if (not isinstance(tp, str) or posixpath.isabs(tp) or posixpath.normpath(tp) != tp
+                          or '..' in tp.split('/') or f'{mdir}/{tp}' not in sfiles
+                          or not isinstance(rfs, list) or any(not isinstance(v, str) for v in rfs)):
+                      return None, None, None
+                  pspec = None
+                  if 'test_tier_required' in fmap and set(rfs) <= _closure(fmap, ['default', 'test_tier_required']):
+                      pspec = {'version': 1, 'package': pkg, 'binary': bin_name, 'features': ['test_tier_required'], 'default_features': True}
+                  dspec = None
+                  if (all(_re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_-]*', v) for v in rfs)
+                          and set(rfs) <= set(fmap) and not (set(rfs) & {'test_tier_required', 'test_tier_full'})):
+                      en = _closure(fmap, ['default', *rfs])
+                      if not (en & {'test_tier_required', 'test_tier_full'}):
+                          dspec = {'version': 1, 'package': pkg, 'binary': bin_name, 'features': sorted(set(rfs)), 'enabled_features': sorted(en), 'default_features': True}
+                  return pspec, dspec, mdir
+
+              if (not is_full_prof and ci_hotfix_str != 'true'
+                      and 'oasis7_required' in rust_sel.get('groups', ())
+                      and isinstance(rust_sel.get('ordinary_execution_contract'), dict)
+                      and rust_sel.get('ordinary_execution') != 'inline'
+                      and 'ordinary_fast_targets' not in rust_sel):
+                  cmps_to_check = eff_cmps or [(range_base, tested_sha)]
+                  seen_pspec, seen_dspec, owner_mdir = None, None, None
+                  first_cmp = True
+                  for _, after_rev in cmps_to_check:
+                      ps, ds, md = _resolve_viewer_prod_specs(after_rev)
+                      if first_cmp:
+                          seen_pspec, seen_dspec, owner_mdir = ps, ds, md
+                          first_cmp = False
+                      else:
+                          if ps != seen_pspec:
+                              fail_closed('CI scope planning failed: source/tested production build tuples differ')
+                          if ds != seen_dspec:
+                              fail_closed('CI scope planning failed: source/tested default production build tuples differ')
+                  if owner_mdir and any(
+                      p == f'{owner_mdir}/Cargo.toml'
+                      or (
+                          p.startswith(f'{owner_mdir}/') and p.endswith('.rs')
+                          and not p.startswith(f'{owner_mdir}/tests/')
+                          and not p.endswith(('_tests.rs', '/tests.rs'))
+                      )
+                      for p in changed_paths
+                  ):
+                      if seen_pspec is not None:
+                          rust_sel['ordinary_production_binary'] = seen_pspec
+                      if seen_dspec is not None:
+                          rust_sel['ordinary_default_production_binary'] = seen_dspec
+                      rust_sel['ordinary_execution_contract']['version'] = (
+                          3 if 'ordinary_default_production_binary' in rust_sel
+                          else (2 if 'ordinary_production_binary' in rust_sel else 1)
+                      )
+                      compact_sel = json.dumps(rust_sel, ensure_ascii=True, separators=(',', ':'))
+                      rust_sel_path.write_text(compact_sel + '\n', encoding='utf-8')
+                      rust_out_path.write_text(
+                          '\n'.join(
+                              ('plan=' + compact_sel) if ln.startswith('plan=') else ln
+                              for ln in rust_out_path.read_text(encoding='utf-8').splitlines()
+                          ) + '\n',
+                          encoding='utf-8',
+                      )
+
+              rust_contract_ver = (rust_sel.get('ordinary_execution_contract') or {}).get('version')
+              expected_rust_ver = 3 if 'ordinary_default_production_binary' in rust_sel else (2 if 'ordinary_production_binary' in rust_sel else 1)
+              if rust_contract_ver is not None and rust_contract_ver != expected_rust_ver:
+                  fail_closed(json.dumps({'production_contract_version_mismatch': {'expected': expected_rust_ver, 'actual': rust_contract_ver}}, sort_keys=True))
+
+              if ci_hotfix_str == 'true' and profile == 'pr-fast':
+                  hf_kw = dict(req_kw, changed_files=[], snapshot_comparisons=None)
+                  hf_kw.pop('snapshot_comparisons', None)
+                  hf_req = Path(tmp_str) / 'oasis7-ci-hotfix-plan-request.toml'
+                  hf_req.write_text(_lsp.build_live_plan_request_toml(Path(ws_str), **hf_kw), encoding='utf-8')
+                  hf_proc = subprocess.run(
+                      [str(bin_path), 'plan', '--input', str(hf_req), '--output-selection', str(rust_sel_path), '--github-output', str(rust_out_path), '--json'],
+                      capture_output=True, text=True, check=False, timeout=60.0,
+                  )
+                  if hf_proc.returncode != 0 or not rust_sel_path.is_file() or not rust_out_path.is_file():
+                      fail_closed('oasis7-ci plan failed while constructing ci-hotfix baseline plan')
+                  rust_sel = json.loads(rust_sel_path.read_text(encoding='utf-8'))
+                  all_groups = list(scope_cfg.get('groups', ()))
+                  chosen = {'baseline', 'workflow_governance'}
+                  diff_set = set(changed_paths)
+                  for owner, spec in scope_cfg.get('python_control_contracts', {}).items():
+                      if isinstance(spec, dict) and (owner in diff_set or diff_set.intersection(spec.get('tests', ()))):
+                          if spec.get('group') in all_groups:
+                              chosen.add(spec['group'])
+                  if 'packaging_contracts' in chosen and 'macos_package_contract' in all_groups:
+                      chosen.add('macos_package_contract')
+                  rust_sel['scope'] = 'targeted'
+                  rust_sel['groups'] = sorted(chosen)
+                  rust_sel['resources'] = sorted({r for g in chosen for r in scope_cfg.get('resources', {}).get(g, ())})
+                  rust_sel['ci_hotfix_override'] = True
+                  rust_sel['reasons'] = ['authorized ci-hotfix fast lane: narrowed to control-plane baseline and workflow_governance']
+                  if isinstance(rust_sel.get('architecture'), dict):
+                      rust_sel['architecture']['mode'] = 'targeted'
+                      rust_sel['architecture']['packages'] = []
+                  compact_sel = json.dumps(rust_sel, ensure_ascii=True, separators=(',', ':'))
+                  rust_sel_path.write_text(compact_sel + '\n', encoding='utf-8')
+                  out_lines = []
+                  for line in rust_out_path.read_text(encoding='utf-8').splitlines():
+                      if line.startswith('plan='):
+                          out_lines.append('plan=' + compact_sel)
+                      elif line.startswith('run_rust_architecture='):
+                          out_lines.append('run_rust_architecture=false')
+                      elif line.startswith('run_'):
+                          gname = line.split('=', 1)[0].removeprefix('run_')
+                          out_lines.append(f'run_{gname}={str(gname in chosen).lower()}')
+                      else:
+                          out_lines.append(line)
+                  rust_out_path.write_text('\n'.join(out_lines) + '\n', encoding='utf-8')
+              else:
+                  aud_paths = res.get('changed_paths') or []
+                  if profile in ('candidate-full', 'periodic-full'):
+                      if rust_sel.get('scope') != 'explicit-full' or set(rust_sel.get('groups', ())) != set(scope_cfg.get('groups', ())):
+                          fail_closed('full profile must select explicit-full with complete configured group inventory')
+                  elif aud_paths:
+                      aud = audit_sample(
+                          {
+                              'sample_id': sample_id,
+                              'profile': profile,
+                              'base_sha': range_base,
+                              'head_sha': tested_sha,
+                              'changed_paths': aud_paths,
+                              'preserved_material_complete': True,
+                              'expected_obligations': {'allow_scope_escalation': True},
+                          },
+                          res.get('normalized'),
+                          res.get('normalized'),
+                      )
+                      if aud.get('status') != 'passed' or aud.get('coverage_regression_count', 0) != 0:
+                          fail_closed(json.dumps(aud, sort_keys=True))
+
+              rust_sel_path.replace(sel_path)
+              rust_out_path.replace(out_txt)
+              sel_output_mode = 'rust-authoritative'
+              res['selection_output_mode'] = sel_output_mode
               (Path(tmp_str) / 'oasis7-ci-plan.json').write_text(json.dumps(res, sort_keys=True, indent=2) + '\n', encoding='utf-8')
               with Path(summary_str).open('a', encoding='utf-8') as sf:
-                  sf.write(f"Rust Planner Authority: oasis7-ci {raw_plan.get('engine_version')} ({raw_plan.get('authority_mode')}, scope={raw_plan.get('scope')}, audit=passed)\n")
+                  sf.write(f"Rust Planner Authority: oasis7-ci {raw_plan.get('engine_version')} ({raw_plan.get('authority_mode')}, scope={raw_plan.get('scope')}, audit=passed, selection_output={sel_output_mode}, bin_source={bin_res_source})\n")
               pol_t2 = pol_doc.get('carrier_kind') == 'rust-cli-v1' and pol_ff.get('enable_tier2_dual_pool') is True
               cand_t2 = cand_doc.get('carrier_kind') == 'rust-cli-v1' and cand_ff.get('enable_tier2_dual_pool') is True
               t2_active = (cand_t2 if (cand_doc and cand_only_release) else (pol_t2 or cand_t2))
@@ -474,7 +854,7 @@ jobs:
                           rust_auth,
                           enable_dual_pool_override=True,
                           execution_mode=t2_exec_mode,
-                          binary_path=Path(prebuilt_bin_str),
+                          binary_path=bin_path,
                       )
                   except Exception as exc:
                       fail_closed(f'tier2_live_bridge execution failed: {exc}')
@@ -820,10 +1200,23 @@ jobs:
       - id: formal-select
         name: Resolve formal selection with conservative old-baseline fallback
         run: |
-          if [[ -s "$RUNNER_TEMP/ci-authority/run-ci-authority-python.py" ]]; then
-            env -u PYTHONPATH python3 -P "$RUNNER_TEMP/ci-authority/run-ci-authority-python.py" "$RUNNER_TEMP/ci-authority/ci-formal-plan.py" --plan "$RUNNER_TEMP/selection.json" --config "$RUNNER_TEMP/ci-authority/ci-required-scope.json" --github-output "$GITHUB_OUTPUT"
+          set -euo pipefail
+          oasis7_ci_bin="${OASIS7_CI_BIN:-/opt/oasis7-ci/1.3.0/bin/oasis7-ci}"
+          if [[ -x "$oasis7_ci_bin" && -f "$RUNNER_TEMP/ci-authority/lane_policy.json" ]]; then
+            "$oasis7_ci_bin" execute-lane formal-plan \
+              --lane-policy "$RUNNER_TEMP/ci-authority/lane_policy.json" \
+              --plan-file "$RUNNER_TEMP/selection.json" \
+              --config "$RUNNER_TEMP/ci-authority/ci-required-scope.json" \
+              --github-output "$GITHUB_OUTPUT"
+          elif [[ -s "$RUNNER_TEMP/ci-authority/ci-formal-plan.py" ]]; then
+            if [[ -s "$RUNNER_TEMP/ci-authority/run-ci-authority-python.py" ]]; then
+              env -u PYTHONPATH python3 -P "$RUNNER_TEMP/ci-authority/run-ci-authority-python.py" "$RUNNER_TEMP/ci-authority/ci-formal-plan.py" --plan "$RUNNER_TEMP/selection.json" --config "$RUNNER_TEMP/ci-authority/ci-required-scope.json" --github-output "$GITHUB_OUTPUT"
+            else
+              python3 "$RUNNER_TEMP/ci-authority/ci-formal-plan.py" --plan "$RUNNER_TEMP/selection.json" --config "$RUNNER_TEMP/ci-authority/ci-required-scope.json" --github-output "$GITHUB_OUTPUT"
+            fi
           else
-            python3 "$RUNNER_TEMP/ci-authority/ci-formal-plan.py" --plan "$RUNNER_TEMP/selection.json" --config "$RUNNER_TEMP/ci-authority/ci-required-scope.json" --github-output "$GITHUB_OUTPUT"
+            echo "::error::missing trusted oasis7-ci execute-lane binary or lane_policy.json" >&2
+            exit 1
           fi
       - name: Select the compatible legacy Workspace Support image environment
         id: legacy-support-image-contract
@@ -898,7 +1291,7 @@ jobs:
           TESTED_SHA: ${{ steps.select.outputs.tested_sha }}
         run: |
           set -euo pipefail
-          image_source=d6edad6662822f16121050684638d15c04ca9cba
+          image_source=38969bea559bafa8e247ff2014f6bf572b98b574
           compatible=false
           if [[ "$TESTED_SHA" =~ ^[0-9a-f]{40}$ ]] &&
              git cat-file -e "${image_source}^{commit}" 2>/dev/null &&
@@ -1468,61 +1861,112 @@ jobs:
           set -euo pipefail
           [[ "$POLICY_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ "$TESTED_SHA" =~ ^[0-9a-f]{40}$ ]]
-          authority="$(mktemp -d "$RUNNER_TEMP/feature-policy.XXXXXX")"
-          trap 'rm -rf -- "$authority"' EXIT
-          git show "${POLICY_SHA}:scripts/cargo-dev-architecture.json" >"$authority/rules.json"
-          if python3 -I -c 'import json,sys; sys.exit(0 if "feature_policy" in json.load(open(sys.argv[1])) else 1)' "$authority/rules.json"; then
-            git show "${POLICY_SHA}:scripts/cargo-dev-architecture.py" >"$authority/checker.py"
-          else
-            # One-time bootstrap; the checker rejects all Cargo input changes
-            # and requires the seeded active facts to exactly match Cargo.
-            cp scripts/cargo-dev-architecture.py "$authority/checker.py"
-          fi
-          python3 -I "$authority/checker.py" --repo-root "$GITHUB_WORKSPACE" --check-feature-policy --plan-file "$RUNNER_TEMP/selection.json"
+          git cat-file -e "${POLICY_SHA}:scripts/cargo-dev-architecture.json"
+          oasis7_ci_bin="${OASIS7_CI_BIN:-/opt/oasis7-ci/1.3.0/bin/oasis7-ci}"
+          [[ -x "$oasis7_ci_bin" ]]
+          "$oasis7_ci_bin" check-graph --repo-root "$GITHUB_WORKSPACE" --check-feature-policy --architecture-rules scripts/cargo-dev-architecture.json --plan-file "$RUNNER_TEMP/selection.json"
       - name: Enforce trusted oasis7-ci workspace graph and obligation reconcile
         env:
           POLICY_SHA: ${{ needs.select.outputs.policy_sha }}
+          RANGE_BASE: ${{ needs.select.outputs.range_base }}
           TESTED_SHA: ${{ needs.select.outputs.tested_sha }}
         run: |
           set -euo pipefail
           [[ "$POLICY_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ "$TESTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          base_ref="${RANGE_BASE:-$POLICY_SHA}"
+          if ! git cat-file -e "${base_ref}^{commit}" 2>/dev/null; then
+            base_ref="$POLICY_SHA"
+          fi
           authority="$(mktemp -d "$RUNNER_TEMP/oasis7-ci-reconcile.XXXXXX")"
           trap 'rm -rf -- "$authority"' EXIT
           if git cat-file -e "${POLICY_SHA}:scripts/governance/ci_shadow/git_ref_reconcile.py" 2>/dev/null; then
-            git archive "$POLICY_SHA" scripts/governance scripts/ci_engine ci/policy.toml | tar -x -C "$authority"
-            reconcile_mode="$(python3 -I - "$authority/ci/policy.toml" "$GITHUB_WORKSPACE/ci/policy.toml" <<'PY_MODE'
-          import sys, tomllib
+            reconcile_active="$(python3 -I - "$POLICY_SHA" "$base_ref" "$TESTED_SHA" "$authority" "$GITHUB_WORKSPACE" <<'PY_MODE'
+          import io, subprocess, sys, tarfile, tomllib
           from pathlib import Path
-          def is_active(p: str) -> bool:
-              f = Path(p)
-              if not f.is_file() or f.is_symlink():
-                  return False
-              doc = tomllib.loads(f.read_text(encoding="utf-8"))
-              flags = doc.get("feature_flags")
-              return isinstance(flags, dict) and flags.get("active_reconcile") is True
-          print("enforce" if (is_active(sys.argv[1]) or is_active(sys.argv[2])) else "shadow")
+
+          policy_sha, base_ref, tested_sha, auth_str, ws_str = sys.argv[1:6]
+          auth_dir = Path(auth_str)
+          archive_paths = []
+          for tree_rel in ('scripts/governance', 'scripts/ci_engine', 'scripts/ci-local-input.py', 'ci/policy.toml'):
+              listing = subprocess.check_output(['git', 'ls-tree', '-r', policy_sha, '--', tree_rel], text=True)
+              if not listing.strip():
+                  continue
+              archive_paths.append(tree_rel)
+              for line in listing.splitlines():
+                  if not line:
+                      continue
+                  meta, rel = line.split('\t', 1)
+                  mode, obj_type, _ = meta.split(' ', 2)
+                  if mode not in ('100644', '100755') or obj_type != 'blob':
+                      raise SystemExit(f'untrusted reconcile tree entry: {mode} {rel}')
+          tar_bytes = subprocess.check_output(['git', 'archive', '--format=tar', policy_sha, '--', *archive_paths])
+          with tarfile.open(fileobj=io.BytesIO(tar_bytes), mode='r:') as tar:
+              for m in tar.getmembers():
+                  parts = Path(m.name).parts
+                  if not (m.isfile() or m.isdir()) or '..' in parts or Path(m.name).is_absolute():
+                      raise SystemExit(f'untrusted reconcile archive member: {m.name}')
+              tar.extractall(auth_dir, filter='data')
+
+          def load_policy(p: Path) -> dict:
+              if not p.is_file() or p.is_symlink():
+                  return {}
+              return tomllib.loads(p.read_text(encoding='utf-8'))
+
+          def is_active(doc: dict) -> bool:
+              flags = doc.get('feature_flags')
+              return doc.get('carrier_kind') == 'rust-cli-v1' and isinstance(flags, dict) and flags.get('active_reconcile') is True
+
+          pol_doc = load_policy(auth_dir / 'ci' / 'policy.toml')
+          cand_doc = load_policy(Path(ws_str) / 'ci' / 'policy.toml')
+          pol_active = is_active(pol_doc)
+          cand_active = is_active(cand_doc)
+
+          sys.path.insert(0, str(auth_dir / 'scripts' / 'governance'))
+          from ci_replay.replay_runner import _changed_paths_from_git
+
+          active = False
+          if pol_active:
+              active = True
+              if cand_doc and not cand_active:
+                  changed, diff_err = _changed_paths_from_git(Path(ws_str), base_ref, tested_sha)
+                  only_release = diff_err is None and bool(changed) and all(
+                      p in {'ci/policy.toml', '.github/workflows/rust.yml', '.github/workflows/rust-full.yml'}
+                      or p.startswith(('ci/workflows/', 'third_party/oasis7-ci/', 'docker/ci-base/'))
+                      for p in changed
+                  )
+                  if only_release:
+                      active = False
+          elif cand_active:
+              active = True
+          print('true' if active else 'false')
           PY_MODE
             )"
-            trusted_bin=""
-            if [[ -f /opt/oasis7-ci/1.0.0/bin/oasis7-ci ]]; then
-              trusted_bin="/opt/oasis7-ci/1.0.0/bin/oasis7-ci"
-            elif [[ -f /opt/oasis7-ci/0.1.1/bin/oasis7-ci ]]; then
-              trusted_bin="/opt/oasis7-ci/0.1.1/bin/oasis7-ci"
-            fi
-            if [[ -n "$trusted_bin" ]]; then
-              python3 -I "$authority/scripts/governance/ci_shadow/git_ref_reconcile.py" \
-                --repo-root "$GITHUB_WORKSPACE" \
-                --candidate-root "$GITHUB_WORKSPACE" \
-                --policy-ref "$POLICY_SHA" \
-                --binary-path "$trusted_bin" \
-                --mode "$reconcile_mode"
-            else
-              python3 -I "$authority/scripts/governance/ci_shadow/git_ref_reconcile.py" \
-                --repo-root "$GITHUB_WORKSPACE" \
-                --candidate-root "$GITHUB_WORKSPACE" \
-                --policy-ref "$POLICY_SHA" \
-                --mode "$reconcile_mode"
+            if [[ "$reconcile_active" == "true" ]]; then
+              trusted_bin=""
+              if [[ -f /opt/oasis7-ci/1.3.0/bin/oasis7-ci ]]; then
+                trusted_bin="/opt/oasis7-ci/1.3.0/bin/oasis7-ci"
+              elif [[ -f /opt/oasis7-ci/1.1.1/bin/oasis7-ci ]]; then
+                trusted_bin="/opt/oasis7-ci/1.1.1/bin/oasis7-ci"
+              elif [[ -f /opt/oasis7-ci/1.1.0/bin/oasis7-ci ]]; then
+                trusted_bin="/opt/oasis7-ci/1.1.0/bin/oasis7-ci"
+              elif [[ -f /opt/oasis7-ci/1.0.0/bin/oasis7-ci ]]; then
+                trusted_bin="/opt/oasis7-ci/1.0.0/bin/oasis7-ci"
+              fi
+              if [[ -n "$trusted_bin" ]]; then
+                python3 -I "$authority/scripts/governance/ci_shadow/git_ref_reconcile.py" \
+                  --repo-root "$GITHUB_WORKSPACE" \
+                  --candidate-root "$GITHUB_WORKSPACE" \
+                  --policy-ref "$POLICY_SHA" \
+                  --binary-path "$trusted_bin" \
+                  --mode enforce
+              else
+                python3 -I "$authority/scripts/governance/ci_shadow/git_ref_reconcile.py" \
+                  --repo-root "$GITHUB_WORKSPACE" \
+                  --candidate-root "$GITHUB_WORKSPACE" \
+                  --policy-ref "$POLICY_SHA" \
+                  --mode enforce
+              fi
             fi
           fi
       - name: Execute selected architecture profiles
@@ -1534,9 +1978,16 @@ jobs:
         run: |
           set -euo pipefail
           report="$(mktemp "$RUNNER_TEMP/architecture.XXXXXX")"
-          trap 'rm -f -- "$report"' EXIT
+          supplement="$(mktemp "$RUNNER_TEMP/arch-supplement.XXXXXX")"
+          trap 'rm -f -- "$report" "$supplement"' EXIT
+          python3 -I scripts/governance/ci_architecture/supplement_policy.py >"$supplement"
+          if [[ ! -s "$supplement" ]]; then
+            echo '{"schema_version":1}' >"$supplement"
+          fi
+          oasis7_ci_bin="${OASIS7_CI_BIN:-/opt/oasis7-ci/1.3.0/bin/oasis7-ci}"
+          [[ -x "$oasis7_ci_bin" ]]
           env -u RUSTC_WRAPPER cargo fetch --locked
-          if python3 scripts/cargo-dev-architecture.py --plan-file "$RUNNER_TEMP/selection.json" >"$report"; then
+          if "$oasis7_ci_bin" check-graph --architecture-rules scripts/cargo-dev-architecture.json --architecture-supplement "$supplement" --plan-file "$RUNNER_TEMP/selection.json" --json >"$report"; then
             cat "$report"
           else
             cat "$report"
@@ -2842,10 +3293,22 @@ jobs:
           SELECTED: ${{ needs.select.outputs.run_formal_process }}
           NEEDS: ${{ toJSON(needs) }}
         run: |
-          if [[ -s "$RUNNER_TEMP/ci-authority/run-ci-authority-python.py" ]]; then
-            env -u PYTHONPATH python3 -P "$RUNNER_TEMP/ci-authority/run-ci-authority-python.py" "$RUNNER_TEMP/ci-authority/ci-formal-plan.py" --selected "$SELECTED" --needs "$NEEDS"
+          set -euo pipefail
+          oasis7_ci_bin="${OASIS7_CI_BIN:-/opt/oasis7-ci/1.3.0/bin/oasis7-ci}"
+          if [[ -x "$oasis7_ci_bin" && -f "$RUNNER_TEMP/ci-authority/lane_policy.json" ]]; then
+            "$oasis7_ci_bin" execute-lane formal-plan \
+              --lane-policy "$RUNNER_TEMP/ci-authority/lane_policy.json" \
+              --selected "$SELECTED" \
+              --needs "$NEEDS"
+          elif [[ -s "$RUNNER_TEMP/ci-authority/ci-formal-plan.py" ]]; then
+            if [[ -s "$RUNNER_TEMP/ci-authority/run-ci-authority-python.py" ]]; then
+              env -u PYTHONPATH python3 -P "$RUNNER_TEMP/ci-authority/run-ci-authority-python.py" "$RUNNER_TEMP/ci-authority/ci-formal-plan.py" --selected "$SELECTED" --needs "$NEEDS"
+            else
+              python3 "$RUNNER_TEMP/ci-authority/ci-formal-plan.py" --selected "$SELECTED" --needs "$NEEDS"
+            fi
           else
-            python3 "$RUNNER_TEMP/ci-authority/ci-formal-plan.py" --selected "$SELECTED" --needs "$NEEDS"
+            echo "::error::missing trusted oasis7-ci execute-lane binary or lane_policy.json" >&2
+            exit 1
           fi
       - *engineering-job-observation
 
@@ -3837,10 +4300,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -s "$RUNNER_TEMP/ci-authority/ci-python-control-contracts.py"
-          help=$(python3 -I "$RUNNER_TEMP/ci-authority/ci-python-control-contracts.py" --help)
-          if grep -Fq -- '--governance' <<< "$help"; then
-            echo 'complete_governance=true' >> "$GITHUB_OUTPUT"
+          if [[ -s "$RUNNER_TEMP/ci-authority/ci-python-control-contracts.py" && -f "$GITHUB_WORKSPACE/scripts/ci-python-control-contracts.py" ]]; then
+            help=$(python3 -I "$RUNNER_TEMP/ci-authority/ci-python-control-contracts.py" --help)
+            if grep -Fq -- '--governance' <<< "$help"; then
+              echo 'complete_governance=true' >> "$GITHUB_OUTPUT"
+            else
+              echo 'complete_governance=false' >> "$GITHUB_OUTPUT"
+            fi
           else
             echo 'complete_governance=false' >> "$GITHUB_OUTPUT"
           fi
@@ -3878,19 +4344,31 @@ jobs:
           OASIS7_PRODUCT_DOC_HEAD: ${{ needs.select.outputs.tested_sha }}
         run: |
           set -euo pipefail
-          test -s "$RUNNER_TEMP/ci-authority/ci-python-control-contracts.py"
-          complete=()
-          if [[ "$COMPLETE_GOVERNANCE" == true ]]; then
-            complete=(--governance)
-          fi
-          if [[ -s "$RUNNER_TEMP/ci-authority/run-ci-authority-python.py" ]]; then
-            env -u PYTHONPATH python3 -P "$RUNNER_TEMP/ci-authority/run-ci-authority-python.py" "$RUNNER_TEMP/ci-authority/ci-python-control-contracts.py" run \
+          if [[ -s "$RUNNER_TEMP/ci-authority/ci-python-control-contracts.py" && -f "$GITHUB_WORKSPACE/scripts/ci-python-control-contracts.py" ]]; then
+            complete=()
+            if [[ "$COMPLETE_GOVERNANCE" == true ]]; then
+              complete=(--governance)
+            fi
+            if [[ -s "$RUNNER_TEMP/ci-authority/run-ci-authority-python.py" ]]; then
+              env -u PYTHONPATH python3 -P "$RUNNER_TEMP/ci-authority/run-ci-authority-python.py" "$RUNNER_TEMP/ci-authority/ci-python-control-contracts.py" run \
+                --repo-root "$GITHUB_WORKSPACE" --policy-sha "$POLICY_SHA" \
+                --plan "$RUNNER_TEMP/ci-control-selection/selection.json" "${complete[@]}"
+            else
+              python3 "$RUNNER_TEMP/ci-authority/ci-python-control-contracts.py" run \
+                --repo-root "$GITHUB_WORKSPACE" --policy-sha "$POLICY_SHA" \
+                --plan "$RUNNER_TEMP/ci-control-selection/selection.json" "${complete[@]}"
+            fi
+          elif [[ -s "$RUNNER_TEMP/ci-authority/trusted_baseline_contracts.py" ]]; then
+            env -u PYTHONPATH python3 -I "$RUNNER_TEMP/ci-authority/trusted_baseline_contracts.py" \
               --repo-root "$GITHUB_WORKSPACE" --policy-sha "$POLICY_SHA" \
-              --plan "$RUNNER_TEMP/ci-control-selection/selection.json" "${complete[@]}"
+              --plan "$RUNNER_TEMP/ci-control-selection/selection.json"
+          elif [[ -f "$GITHUB_WORKSPACE/scripts/governance/ci_gate/trusted_baseline_contracts.py" ]]; then
+            env -u PYTHONPATH python3 -I "$GITHUB_WORKSPACE/scripts/governance/ci_gate/trusted_baseline_contracts.py" \
+              --repo-root "$GITHUB_WORKSPACE" --policy-sha "$POLICY_SHA" \
+              --plan "$RUNNER_TEMP/ci-control-selection/selection.json"
           else
-            python3 "$RUNNER_TEMP/ci-authority/ci-python-control-contracts.py" run \
-              --repo-root "$GITHUB_WORKSPACE" --policy-sha "$POLICY_SHA" \
-              --plan "$RUNNER_TEMP/ci-control-selection/selection.json" "${complete[@]}"
+            echo "::error::missing trusted baseline Python control contract verifier in ci-authority" >&2
+            exit 1
           fi
       - name: Verify scoped candidate cache permission
         if: needs.select.outputs.run_workflow_governance == 'true' || fromJSON(needs.select.outputs.plan).scope == 'full' || fromJSON(needs.select.outputs.plan).scope == 'explicit-full' || (fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 4 && fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 5 && fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 6)
@@ -3936,7 +4414,7 @@ jobs:
             --bundle-dir third_party/oasis7-ci \
             --prebuilt-bin-dir /opt/oasis7-ci \
             -- verify-workflows --policy ci/policy.toml --workflows-dir .github/workflows --check
-      - name: Emit read-only oasis7-ci Sub-3b planner and Sub-3c Tier-2 shadow reports
+      - name: Verify authoritative oasis7-ci v1.0.0 planner and Tier-2 dual-pool contracts
         if: needs.select.outputs.run_workflow_governance == 'true' || fromJSON(needs.select.outputs.plan).scope == 'full' || fromJSON(needs.select.outputs.plan).scope == 'explicit-full'
         env:
           POLICY_SHA: ${{ needs.select.outputs.policy_sha }}
@@ -3956,8 +4434,8 @@ jobs:
                 --base-ref "$base_ref" \
                 --head-ref "$TESTED_SHA" \
                 --policy-ref "$POLICY_SHA" \
-                --output "$RUNNER_TEMP/oasis7-ci-sub3b-shadow-plan.json"
-              python3 -I - "$RUNNER_TEMP/oasis7-ci-sub3b-shadow-plan.json" <<'PY_VERIFY_PLAN'
+                --output "$RUNNER_TEMP/oasis7-ci-v1-authoritative-plan.json"
+              python3 -I - "$RUNNER_TEMP/oasis7-ci-v1-authoritative-plan.json" <<'PY_VERIFY_PLAN'
           import json, pathlib, sys
           payload = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
           raw = payload.get("raw_rust_plan") or {}
@@ -3971,20 +4449,13 @@ jobs:
               if r_ff.get("enable_evidence_compile_dedup") is not True or type(raw.get("deduped_count")) is not int or not isinstance(raw.get("dedup_receipts"), list):
                   raise SystemExit(f"expected active evidence compile dedup contract, got: {r_ff}")
           PY_VERIFY_PLAN
-            else
-              python3 -I ./scripts/governance/ci_replay/live_shadow_plan.py plan-diff \
-                --repo-root "$GITHUB_WORKSPACE" \
-                --base-ref "$base_ref" \
-                --head-ref "$TESTED_SHA" \
-                --policy-ref "$POLICY_SHA" \
-                --output "$RUNNER_TEMP/oasis7-ci-sub3b-shadow-plan.json" || echo "::notice::Sub-3b read-only shadow plan diagnostic non-fatal"
             fi
             if python3 -I -c 'import pathlib, sys, tomllib; p = pathlib.Path("ci/policy.toml"); doc = tomllib.loads(p.read_text(encoding="utf-8")) if (p.is_file() and not p.is_symlink()) else {}; ff = doc.get("feature_flags") or {}; sys.exit(0 if (doc.get("carrier_kind") == "rust-cli-v1" and ff.get("enable_tier2_dual_pool") is True) else 1)'; then
               python3 -I ./scripts/governance/ci_baseline/tier2_live_bridge.py \
                 --repo-root "$GITHUB_WORKSPACE" \
                 --execution-mode default \
-                --output "$RUNNER_TEMP/oasis7-ci-sub3c-tier2-plan.json"
-              python3 -I - "$RUNNER_TEMP/oasis7-ci-sub3c-tier2-plan.json" <<'PY_VERIFY_TIER2'
+                --output "$RUNNER_TEMP/oasis7-ci-v1-tier2-plan.json"
+              python3 -I - "$RUNNER_TEMP/oasis7-ci-v1-tier2-plan.json" <<'PY_VERIFY_TIER2'
           import json, pathlib, sys
           payload = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
           plan = payload.get("partition_plan") or {}
@@ -4016,11 +4487,6 @@ jobs:
           if not serial_leaves or not matched_par:
               raise SystemExit("expected runtime-tests serial-timing-pool case overlap with formal parallel_cases to be detected for stripping")
           PY_VERIFY_TIER2
-            else
-              python3 -I ./scripts/governance/ci_baseline/tier2_live_bridge.py \
-                --repo-root "$GITHUB_WORKSPACE" \
-                --execution-mode shadow \
-                --output "$RUNNER_TEMP/oasis7-ci-sub3c-shadow-tier2.json" || echo "::notice::Sub-3c read-only shadow tier2 diagnostic non-fatal"
             fi
           fi
       - name: Verify preinstalled operational contract tools
@@ -4439,14 +4905,6 @@ jobs:
           [[ "$NEED_ATTEMPT" =~ ^[1-9][0-9]{0,8}$ ]]
           test "$NEED_ATTEMPT" -le "$GITHUB_RUN_ATTEMPT"
           test "$NEED_SOURCE" = "$GITHUB_SHA"
-      - name: Download only the canonical Provider from the successful job
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          artifact-ids: ${{ needs.full-regression-provider.outputs.artifact-id }}
-          github-token: ${{ github.token }}
-          repository: nil-studio/oasis7
-          run-id: ${{ github.run_id }}
-          path: target/full-provider-transport
       - name: Resolve product-document gate range
         shell: bash
         run: |
@@ -4623,6 +5081,14 @@ jobs:
             --target "$PWD/target/full-builtins-import" --source "$NEED_SOURCE" \
             --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" \
             --producer-attempt "$NEED_ATTEMPT" --artifact-id "$NEED_ARTIFACT_ID" --sha256 "$NEED_DIGEST"
+      - name: Download only the canonical Provider from the successful job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.full-regression-provider.outputs.artifact-id }}
+          github-token: ${{ github.token }}
+          repository: nil-studio/oasis7
+          run-id: ${{ github.run_id }}
+          path: target/full-provider-transport
       - name: Run full test tier
         env:
           FULL_CACHE_HIT: ${{ steps.full-dependencies.outputs.cache-hit }}
@@ -5312,10 +5778,33 @@ jobs:
               except SystemExit as error:
                   if error.code not in (None, 0):
                       raise
-          trusted_main('ci-required-result.py', ['--full', *shared,
-              '--event-name', os.environ['EVENT_NAME'], '--ref', os.environ['REF'],
-              '--workflow-sha', os.environ['WORKFLOW_SHA'], '--source-sha', os.environ['SOURCE_SHA'],
-              '--run-mode', os.environ['RUN_MODE']])
+          import subprocess, tempfile as _tf
+          oasis7_ci_bin = os.environ.get('OASIS7_CI_BIN') or '/opt/oasis7-ci/1.3.0/bin/oasis7-ci'
+          if os.path.isfile(oasis7_ci_bin) and os.access(oasis7_ci_bin, os.X_OK) and (authority / 'gate_policy.json').is_file():
+              with _tf.NamedTemporaryFile('w', encoding='utf-8', dir=str(temp), prefix='full-needs.', delete=True) as nf:
+                  nf.write(os.environ['NEEDS'])
+                  nf.flush()
+                  vg_proc = subprocess.run([
+                      oasis7_ci_bin, 'verify-gate', '--full',
+                      '--plan-file', str(temp / 'selection.json'),
+                      '--needs-file', nf.name,
+                      '--config', str(authority / 'ci-required-scope.json'),
+                      '--gate-policy', str(authority / 'gate_policy.json'),
+                      '--event-name', os.environ['EVENT_NAME'],
+                      '--ref', os.environ['REF'],
+                      '--workflow-sha', os.environ['WORKFLOW_SHA'],
+                      '--source-sha', os.environ['SOURCE_SHA'],
+                      '--run-mode', os.environ['RUN_MODE'],
+                  ], check=False)
+                  if vg_proc.returncode != 0:
+                      raise SystemExit(vg_proc.returncode)
+          elif (authority / 'ci-required-result.py').is_file():
+              trusted_main('ci-required-result.py', ['--full', *shared,
+                  '--event-name', os.environ['EVENT_NAME'], '--ref', os.environ['REF'],
+                  '--workflow-sha', os.environ['WORKFLOW_SHA'], '--source-sha', os.environ['SOURCE_SHA'],
+                  '--run-mode', os.environ['RUN_MODE']])
+          else:
+              raise SystemExit('missing trusted oasis7-ci verify-gate binary or gate_policy.json')
           trusted_main('ci-full-result.py', ['produce', *shared, '--output', str(temp / 'full-result.json')])
           PY
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

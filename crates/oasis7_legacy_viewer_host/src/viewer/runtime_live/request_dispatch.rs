@@ -2,6 +2,7 @@
 use super::*;
 
 impl ViewerRuntimeLiveServer {
+    #[cfg(test)]
     pub(super) fn handle_request(
         &mut self,
         request: ViewerRequest,
@@ -244,36 +245,42 @@ impl ViewerRuntimeLiveServer {
                     let prime_result = chain_prime.take().unwrap_or_else(|| {
                         self.prime_chain_linked_runtime_for_snapshot().map(|_| ())
                     });
-                    match prime_result {
-                        Ok(()) => {
-                            session.chain_runtime_authoritatively_primed = true;
-                        }
-                        Err(err) => {
-                            if self.config.world_service.is_some()
-                                || self.config.chain_link_policy == ChainLinkPolicy::Enforcing
-                            {
-                                return Err(err);
-                            }
-                            emit_stderr_or_event(
-                                Level::WARN,
-                                format!(
-                                    "viewer runtime live: initial chain sync skipped before snapshot: {err:?}"
-                                )
-                                .as_str(),
-                                "viewer runtime live initial chain sync skipped",
-                            );
-                        }
-                    }
+                    prime_result?;
+                    session.chain_runtime_authoritatively_primed = true;
                 }
-                if session.wants_initial_snapshot() {
-                    let snapshot = self.compat_snapshot_for_session(session);
+                let without_working_publication = self.config.uses_world_service()
+                    && self.published_verified_service_view().is_none();
+                let snapshot = session.wants_initial_snapshot().then(|| {
+                    if without_working_publication {
+                        // The working read can contain newer private ownership
+                        // or chat. Render only public data for a displaced cut.
+                        let mut snapshot = self.compat_snapshot(None);
+                        super::snapshot_privacy::omit_displaced_recovery_sidecar(&mut snapshot);
+                        snapshot
+                    } else {
+                        self.compat_snapshot_for_session(session)
+                    }
+                });
+                let wants_recovery = session.wants_initial_recovery_metadata();
+                let recovery = if wants_recovery {
+                    self.initial_snapshot_recovery(snapshot.as_ref())
+                } else {
+                    Ok(None)
+                };
+                if without_working_publication && matches!(&recovery, Ok(Some(_))) {
+                    session.last_world_service_snapshot = self
+                        .displaced_snapshot_recovery_view()
+                        .map(|view| (view.version().clone(), view.continuation().clone()));
+                    session.last_world_service_snapshot_source = self
+                        .configured_service_reader()
+                        .map(|reader| reader.cache_partition_key().to_owned());
+                }
+                if let Some(snapshot) = snapshot {
                     send_response(writer, &ViewerResponse::Snapshot { snapshot })?;
                 }
-                if session.wants_initial_recovery_metadata() {
-                    let cursor = self.current_recovery_cursor()?;
-                    send_response(
-                        writer,
-                        &ViewerResponse::AuthoritativeRecoveryAck {
+                if wants_recovery {
+                    let response = if let Some((cursor, acknowledged_at_tick)) = recovery? {
+                        ViewerResponse::AuthoritativeRecoveryAck {
                             ack: AuthoritativeRecoveryAck {
                                 status: AuthoritativeRecoveryStatus::CatchUpReady,
                                 reorg_epoch: self.reorg_epoch,
@@ -291,10 +298,32 @@ impl ViewerRuntimeLiveServer {
                                 revoke_reason: None,
                                 revoked_by: None,
                                 rollback_receipt: None,
-                                acknowledged_at_tick: self.world.state().time,
+                                acknowledged_at_tick,
                             },
-                        },
-                    )?;
+                        }
+                    } else {
+                        // Retry a missing view or mismatched snapshot for the same
+                        // reader. A present view for the wrong reader or commit
+                        // must never seed periodic reuse on this session.
+                        session.last_world_service_snapshot = None;
+                        if self.verified_world_view.is_some()
+                            && self.configured_verified_service_view().is_none_or(|view| {
+                                view.version().commit.position != self.last_chain_committed_height
+                            })
+                        {
+                            session.last_world_service_snapshot_source = None;
+                        }
+                        ViewerResponse::AuthoritativeRecoveryError {
+                            error: super::recovery_receipt::recovery_error(
+                                "source_unavailable",
+                                "initial snapshot recovery requires a current verified projection",
+                                None,
+                                None,
+                                None,
+                            ),
+                        }
+                    };
+                    send_response(writer, &response)?;
                 }
                 if session.explicitly_subscribed_to(ViewerStream::Metrics) {
                     session.metrics = runtime_metrics(&self.world);
@@ -367,15 +396,54 @@ impl ViewerRuntimeLiveServer {
                     .clone()
                     .unwrap_or_else(|| "public".into());
                 let epoch = self.reorg_epoch;
-                let authority = self.world_view_source_authority(&audience);
-                let view = crate::viewer::world_view::build_session_evolving(
-                    &mut cache,
-                    || self.compat_snapshot_for_session(session),
-                    (&world_id, epoch, &audience),
-                    query,
-                    authority,
-                    delta_enabled,
-                );
+                let context = (world_id.as_str(), epoch, audience.as_str());
+                let view = if self.config.uses_world_service() {
+                    let Some((source, authority)) = self.published_spatial_source(&audience) else {
+                        session.world_view_projection = None;
+                        let view = serde_json::json!({"world_id":world_id,"request_generation":query.get("request_generation"),"completeness":"unknown","entities":[],"unavailable_reasons":["source_unavailable"]});
+                        send_response(writer, &ViewerResponse::WorldView { view })?;
+                        return Ok(());
+                    };
+                    crate::viewer::world_view::build_session_evolving_from(
+                        &mut cache,
+                        |authority, _| {
+                            use crate::viewer::world_view::projection::{
+                                SpatialReadInput, prepare,
+                            };
+                            let state = &source.projection().state;
+                            let model = super::mapping::runtime_state_to_simulator_model(
+                                state,
+                                &self.llm_sidecar,
+                                self.seed_model.as_ref(),
+                            );
+                            let input = SpatialReadInput {
+                                time: source.logical_tick(),
+                                space: &self.snapshot_config.space,
+                                model: &model,
+                                state: Some(state),
+                            };
+                            if !authority.validate_spatial_input(input) {
+                                return None;
+                            }
+                            let prepared = prepare(input, &world_id, epoch, &audience, &authority)?;
+                            Some((prepared, authority.has_bound_cut()))
+                        },
+                        context,
+                        query,
+                        authority,
+                        delta_enabled,
+                    )
+                } else {
+                    let authority = self.world_view_source_authority(&audience);
+                    crate::viewer::world_view::build_session_evolving(
+                        &mut cache,
+                        || self.compat_snapshot_for_session(session),
+                        context,
+                        query,
+                        authority,
+                        delta_enabled,
+                    )
+                };
                 session.world_view_projection = cache;
                 send_response(writer, &ViewerResponse::WorldView { view })?;
             }
@@ -393,20 +461,24 @@ impl ViewerRuntimeLiveServer {
                 self.apply_control_mode(mode, request_id, session, writer)?;
             }
             ViewerRequest::PromptControl { command } => {
+                use crate::viewer::PromptControlCommand;
+                let negotiated =
+                    viewer_protocol_supports_prompt_control_result(&session.negotiated_protocol);
                 let request_auth_nonce = match command.as_ref() {
-                    crate::viewer::PromptControlCommand::Apply { request } => {
+                    PromptControlCommand::Preview { .. } if !negotiated => None,
+                    PromptControlCommand::Preview { request }
+                    | PromptControlCommand::Apply { request } => {
                         request.auth.as_ref().map(|auth| auth.nonce)
                     }
-                    crate::viewer::PromptControlCommand::Rollback { request } => {
+                    PromptControlCommand::Rollback { request } => {
                         request.auth.as_ref().map(|auth| auth.nonce)
                     }
-                    _ => None,
                 };
-                let feedback_request = matches!(
-                    command.as_ref(),
-                    crate::viewer::PromptControlCommand::Apply { .. }
-                        | crate::viewer::PromptControlCommand::Rollback { .. }
-                );
+                let feedback_request = negotiated
+                    && matches!(
+                        command.as_ref(),
+                        PromptControlCommand::Apply { .. } | PromptControlCommand::Rollback { .. }
+                    );
                 if feedback_request {
                     let origin =
                         self.gameplay_request_feedback_origin(&ViewerRequest::PromptControl {

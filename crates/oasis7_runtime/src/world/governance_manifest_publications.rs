@@ -10,6 +10,9 @@ use oasis7_world_state::util::{JsonHashWorkErrorV1, hash_json_with_work_v1};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
+#[path = "governance_manifest_approvals.rs"]
+mod approvals;
+
 #[cfg(test)]
 #[path = "governance_manifest_publications_tests.rs"]
 mod tests;
@@ -52,6 +55,7 @@ pub struct Limits {
 struct Material {
     manifest: Manifest,
     proposals: BTreeMap<ProposalId, Proposal>,
+    next_proposal_id: ProposalId,
     proposal_id_era: u64,
     journal_commitment: String,
 }
@@ -120,8 +124,78 @@ pub fn collect(
     before_bytes: &[u8],
     after: &VerifiedGovernanceHistorySnapshot,
     after_bytes: &[u8],
+    limits: Limits,
+    check: impl FnMut() -> Result<(), String>,
+) -> Result<Publications, Error> {
+    collect_interval::<false>(
+        before,
+        before_bytes,
+        after,
+        after_bytes,
+        limits,
+        check,
+        |_, _, _| Ok(()),
+    )
+}
+
+impl Publications {
+    /// Additionally require a complete ordinary proposal history across this
+    /// step, including when no manifest was applied. The caller must establish
+    /// the initial proposal state and verify every intervening step. Only
+    /// era zero, a stable execution policy and no guardian transitions are
+    /// supported. A changed policy since queuing can also block application.
+    /// This does not establish signature authority, inclusion or a rule plan.
+    pub fn collect_with_approvals(
+        before: &VerifiedGovernanceHistorySnapshot,
+        before_bytes: &[u8],
+        after: &VerifiedGovernanceHistorySnapshot,
+        after_bytes: &[u8],
+        limits: Limits,
+        check: impl FnMut() -> Result<(), String>,
+    ) -> Result<Self, Error> {
+        collect_interval::<true>(
+            before,
+            before_bytes,
+            after,
+            after_bytes,
+            limits,
+            check,
+            |_, _, _| Ok(()),
+        )
+    }
+
+    /// Observe bounded Applied fields in publication order during strict replay.
+    /// Observations are provisional until the entire interval succeeds. They
+    /// neither authenticate a certificate nor link an action to its effect.
+    pub fn collect_with_approval_details(
+        before: &VerifiedGovernanceHistorySnapshot,
+        before_bytes: &[u8],
+        after: &VerifiedGovernanceHistorySnapshot,
+        after_bytes: &[u8],
+        limits: Limits,
+        check: impl FnMut() -> Result<(), String>,
+        observe: impl FnMut(Option<u64>, Option<u16>, &[String]) -> Result<(), String>,
+    ) -> Result<Self, Error> {
+        collect_interval::<true>(
+            before,
+            before_bytes,
+            after,
+            after_bytes,
+            limits,
+            check,
+            observe,
+        )
+    }
+}
+
+fn collect_interval<const STRICT: bool>(
+    before: &VerifiedGovernanceHistorySnapshot,
+    before_bytes: &[u8],
+    after: &VerifiedGovernanceHistorySnapshot,
+    after_bytes: &[u8],
     mut limits: Limits,
     mut check: impl FnMut() -> Result<(), String>,
+    mut observe: impl FnMut(Option<u64>, Option<u16>, &[String]) -> Result<(), String>,
 ) -> Result<Publications, Error> {
     check().map_err(Error::Budget)?;
     let from = parent(before)?;
@@ -145,11 +219,14 @@ pub fn collect(
         return Err(Error::Capacity("manifest history event count limit".into()));
     }
     let previous = material(before, before_bytes, limits.snapshot_bytes, &mut check)?;
-    let current = material(after, after_bytes, limits.snapshot_bytes, &mut check)?;
+    let mut current = material(after, after_bytes, limits.snapshot_bytes, &mut check)?;
     if previous.proposal_id_era != current.proposal_id_era {
         return Err("ambiguous manifest proposal era".into());
     }
     let mut applied = digest(&previous.manifest, &mut limits.hash_bytes, &mut check)?;
+    let mut approvals = STRICT
+        .then(|| approvals::History::new(base, next, &previous))
+        .transpose()?;
     let mut pending = None;
     let mut submitted = BTreeSet::new();
     let mut reported = BTreeMap::new();
@@ -182,6 +259,9 @@ pub fn collect(
                 Error::Invalid(error.to_string())
             }
         })?;
+        if let Some(history) = &mut approvals {
+            history.observe(event, &mut current, &mut limits.hash_bytes, &mut check)?;
+        }
         match (&event.body, pending.take()) {
             (
                 WorldEventBody::Governance(GovernanceEvent::Proposed {
@@ -247,7 +327,9 @@ pub fn collect(
                 WorldEventBody::Governance(GovernanceEvent::Applied {
                     proposal_id,
                     manifest_hash,
-                    ..
+                    consensus_height,
+                    threshold,
+                    signer_node_ids,
                 }),
                 Some((manifest_event, hash)),
             ) => {
@@ -308,6 +390,7 @@ pub fn collect(
                 if projected != hash {
                     return Err("proposal does not produce published manifest".into());
                 }
+                observe(*consensus_height, *threshold, signer_node_ids).map_err(Error::Budget)?;
                 changes.push(Publication {
                     proposal_id: *proposal_id,
                     manifest_event,
@@ -330,10 +413,16 @@ pub fn collect(
     if pending.is_some() || cursor != end || time > next.state.time {
         return Err("incomplete manifest history interval".into());
     }
+    if let Some(history) = &approvals {
+        history.finish(&current, submitted.len())?;
+    }
     // A no-op or later restoration can leave the same manifest digest.
     // A newly applied proposal must still have its own publication pair.
     for (id, proposal) in &current.proposals {
         check().map_err(Error::Budget)?;
+        if let Some(history) = &approvals {
+            history.verify_row(*id, proposal, submitted.contains(id))?;
+        }
         if matches!(&proposal.status, ProposalStatus::Applied { .. })
             && !seen.contains(id)
             && previous.proposals.get(id) != Some(proposal)

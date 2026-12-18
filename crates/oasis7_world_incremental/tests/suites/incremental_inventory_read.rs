@@ -31,7 +31,16 @@ fn typed(error: PageStoreError) -> ValueTreeError {
 }
 #[test]
 fn typed_point_reads_preserve_quantities_presence_and_read_class_after_reopen() {
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    exercise_typed_point_reads_after_reopen(&[PageCompression::Raw]);
+}
+
+#[test]
+fn typed_point_reads_preserve_quantities_presence_and_read_class_after_reopen_zstd() {
+    exercise_typed_point_reads_after_reopen(&[PageCompression::Zstd]);
+}
+
+fn exercise_typed_point_reads_after_reopen(compressions: &[PageCompression]) {
+    for &compression in compressions {
         let directory = Directory::new();
         let path = directory.0.join("pages");
         let producer = MemoryBudget::new(32 << 20, 1 << 20).unwrap();
@@ -499,9 +508,18 @@ fn shared_point_budget_exhaustion_remains_a_typed_error_after_successful_reads()
 
 #[test]
 fn large_typed_ledger_query_keeps_request_charged_and_uses_only_recovery_headroom() {
+    exercise_large_typed_ledger_query_recovery_headroom(&[PageCompression::Raw]);
+}
+
+#[test]
+fn large_typed_ledger_query_keeps_request_charged_and_uses_only_recovery_headroom_zstd() {
+    exercise_large_typed_ledger_query_recovery_headroom(&[PageCompression::Zstd]);
+}
+
+fn exercise_large_typed_ledger_query_recovery_headroom(compressions: &[PageCompression]) {
     use oasis7_world_state::WorldState;
     use std::collections::BTreeMap;
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    for &compression in compressions {
         let directory = Directory::new();
         let path = directory.0.join("pages");
         let repetitions = (65 << 20) / 5 + 1;

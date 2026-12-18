@@ -270,7 +270,24 @@ fn anchored_missing_replaced_corrupt_names_and_epoch_are_rejected_before_write()
     let mut writer =
         AnchoredWriter::create_genesis(&directory, scope, [1; 32], WalFence::Fenced(&old, 1))
             .unwrap();
+    let before = writer
+        .qualify_intent_tip(WalFence::Fenced(&old, 2), |_, _| Ok(()))
+        .unwrap();
     let new = EpochFencedSequencer::acquire(&lease, scope.wire, 11, 20).unwrap();
+    assert!(
+        writer
+            .qualify_intent_tip(WalFence::Fenced(&old, 11), |_, _| Ok(()))
+            .is_err()
+    );
+    let after = writer
+        .qualify_intent_tip(WalFence::Fenced(&new, 11), |_, _| Ok(()))
+        .unwrap();
+    assert_eq!(before.world(), after.world());
+    assert_eq!(before.tick(), after.tick());
+    assert_eq!(before.ledger(), after.ledger());
+    assert_eq!(before.committed_epoch(), after.committed_epoch());
+    assert_eq!(before.fence_epoch(), Some(1));
+    assert_eq!(after.fence_epoch(), Some(2));
     assert!(
         writer
             .commit(&frame(1), [2; 32], WalFence::Fenced(&old, 11))

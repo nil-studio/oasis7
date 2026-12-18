@@ -36,12 +36,8 @@ impl ViewerRuntimeLiveServerConfig {
             chain_poll_interval: Duration::from_millis(200),
             auto_play_on_connect: false,
             hosted_public_join_mode: false,
-            chain_status_bind: None,
-            chain_execution_world_dir: None,
-            chain_submit_bind: None,
             world_service: None,
             world_service_agent_signer: None,
-            chain_link_policy: ChainLinkPolicy::Enforcing,
             agent_chat_echo_enabled: control_plane::runtime_agent_chat_echo_enabled_from_env(),
             major_world_event_visibility: MajorWorldEventVisibilityPermission::Unknown,
             generated_world_dir: None,
@@ -68,12 +64,8 @@ impl ViewerRuntimeLiveServerConfig {
             chain_poll_interval: Duration::from_millis(200),
             auto_play_on_connect: false,
             hosted_public_join_mode: false,
-            chain_status_bind: None,
-            chain_execution_world_dir: None,
-            chain_submit_bind: None,
             world_service: None,
             world_service_agent_signer: None,
-            chain_link_policy: ChainLinkPolicy::Enforcing,
             agent_chat_echo_enabled: control_plane::runtime_agent_chat_echo_enabled_from_env(),
             major_world_event_visibility: MajorWorldEventVisibilityPermission::Unknown,
             generated_world_dir: None,
@@ -115,27 +107,8 @@ impl ViewerRuntimeLiveServerConfig {
         self
     }
 
-    pub fn with_optional_scenario(mut self, scenario: Option<WorldScenario>) -> Self {
-        self.scenario = scenario;
-        if self.world_id.trim().is_empty() {
-            self.world_id = scenario
-                .map(|value| format!("live-runtime-{}", value.as_str()))
-                .unwrap_or_else(|| FORMAL_RELEASE_DEFAULT_WORLD_ID.to_string());
-        }
-        self
-    }
-
     pub fn with_decision_mode(mut self, mode: ViewerLiveDecisionMode) -> Self {
         self.decision_mode = mode;
-        self
-    }
-
-    pub fn with_llm_mode(mut self, enabled: bool) -> Self {
-        self.decision_mode = if enabled {
-            ViewerLiveDecisionMode::Llm
-        } else {
-            ViewerLiveDecisionMode::Script
-        };
         self
     }
 
@@ -156,26 +129,6 @@ impl ViewerRuntimeLiveServerConfig {
 
     pub fn with_hosted_public_join_mode(mut self, enabled: bool) -> Self {
         self.hosted_public_join_mode = enabled;
-        self
-    }
-
-    pub fn with_chain_execution_world_dir(mut self, path: impl Into<PathBuf>) -> Self {
-        self.chain_execution_world_dir = Some(path.into());
-        self
-    }
-
-    pub fn with_chain_status_bind(mut self, addr: impl Into<String>) -> Self {
-        self.chain_status_bind = Some(addr.into());
-        self
-    }
-
-    pub fn with_chain_submit_bind(mut self, addr: impl Into<String>) -> Self {
-        self.chain_submit_bind = Some(addr.into());
-        self
-    }
-
-    pub fn with_chain_link_policy(mut self, policy: ChainLinkPolicy) -> Self {
-        self.chain_link_policy = policy;
         self
     }
 
@@ -383,7 +336,7 @@ pub(super) fn bootstrap_runtime_live_world(
     ),
     String,
 > {
-    if config.world_service.is_some() {
+    if config.uses_world_service() {
         return Ok((
             oasis7_runtime_host::world::new_production_hardened(),
             WorldConfig::default(),
@@ -403,12 +356,6 @@ pub(super) fn bootstrap_runtime_live_world(
                 bootstrap_runtime_world_with_chunk_runtime(scenario)?;
             Ok((world, snapshot_config, None, chunk_runtime))
         }
-        None if config.world_service.is_some() || config.chain_status_bind.is_some() => Ok((
-            oasis7_runtime_host::world::new_production_hardened(),
-            WorldConfig::default(),
-            None,
-            ChunkRuntimeConfig::default(),
-        )),
         None => {
             let (world, snapshot_config) = bootstrap_formal_release_runtime_world()?;
             Ok((world, snapshot_config, None, ChunkRuntimeConfig::default()))

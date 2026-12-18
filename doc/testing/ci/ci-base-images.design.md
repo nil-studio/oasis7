@@ -13,6 +13,19 @@
 
 主干[可信发布流水线](https://github.com/nil-studio/oasis7/actions/runs/44685362408)已发布镜像。迁移清单和剩余验收见 [#6031](https://github.com/nil-studio/oasis7/issues/6031)；单个作业是否已迁移或验收，以其 workflow 配置、固定 digest 和实际运行证据为准。
 
+### 需求承接与验证映射
+
+| 上游要求 | 承接与分配 | 本设计条款 | 主责与消费方 | 边界 |
+| --- | --- | --- | --- | --- |
+| [APT 安装预算与故障处置](ci-tiered-execution.prd.md#ci-install-apt-budget) | 预构建分层基础镜像消除各常规 CI 作业现场 apt/rustup 联网安装波动 | [镜像结构与消费边界](#ci-base-image-structure) | CI/治理维护者；`rust.yml`、`rust-full.yml`、`site.yml`、`release-packages.yml` | 产品适用性：N/A；reason=纯 CI 执行底座与供应链隔离工程机制，不改变玩家产品体验；scope=Linux Hosted CI 基础镜像分层与离线工具链预装。 |
+| [缓存与镜像证据锁定](ci-tiered-execution.prd.md#ci-install-cache-evidence) | 统一登记 `PUBLISHED_CI_BASE_IMAGES` 摘要、`image_source` 及完整 digest 缓存命名空间隔离 | [构建、发布与信任决策](#ci-base-image-trust) | CI 发布工作流与缓存准入脚本 | 产品适用性：N/A；reason=CI 镜像摘要钉死与缓存命名空间治理不涉及产品规则；scope=GHCR 已发布镜像 digest 与 `FAMILIES` 同步契约。 |
+
+| 上游要求 | 本设计条款 | 机制与场景 | 验证来源 | 执行证据 | 未覆盖与状态 |
+| --- | --- | --- | --- | --- | --- |
+| [APT 安装预算与故障处置](ci-tiered-execution.prd.md#ci-install-apt-budget) | [镜像结构与消费边界](#ci-base-image-structure) | 校验工作流与缓存命名空间对已发布镜像 digest 的一致性及无回退约束 | [镜像缓存契约单测](../../../scripts/tests/ci-image-cache.test.py) | PR/主干 CI `workflow-governance` 作业输出 | 宿主特权/macOS/Windows 原生作业保持各自平台基线，不在 Linux 基础镜像覆盖范围内 |
+| [缓存与镜像证据锁定](ci-tiered-execution.prd.md#ci-install-cache-evidence) | [构建、发布与信任决策](#ci-base-image-trust) | 校验 `PUBLISHED_CI_BASE_IMAGES` 中 `digest`、`image_source` 与全仓消费入口成套对齐 | [Web 与基础镜像清单单测](../../../scripts/tests/ci-release-web-image.test.py) | PR/主干 CI `workflow-governance` 作业输出 | 新一代候选镜像冷拉取耗时与发布收据在每次摘要提升 PR 中单独采样核验 |
+
+<a id="ci-base-image-structure"></a>
 ## 镜像结构与消费边界
 
 Linux CI 共用一套 Ubuntu 24.04 底座、一份多阶段 Dockerfile 和一条可信发布流水线。按 job 实际依赖选择最小目标，避免浏览器和 Rust 工具链增加其他任务的镜像体积。
@@ -34,6 +47,7 @@ Rust 或 Node 依赖仍沿用仓库锁文件和相应的缓存策略。预装 ru
 
 Viewer 必需检查和历史性能报告共用 `rust-viewer`。可信选择作业用已选测 Git 对象核对镜像发布源码的浏览器包锁、浏览器准备代码、Rust 工具链与 wasm-bindgen 准备入口。兼容源码走固定摘要及独立只读 Cargo 缓存，确切版本的工具归档继续按原可信键读取。输入缺失或变动的历史源码沿用原宿主准备路径。业务源码继续按原选测版本，功能、安全、性能与站点质量测试保留各自原入口。
 
+<a id="ci-base-image-trust"></a>
 ## 构建、发布与信任决策
 
 独立工作流从受保护的 main 构建并发布到 GHCR。基础镜像以 digest 固定，记录 Dockerfile 与清单来源提交、目标架构、实际系统包及工具链版本、目标镜像 digest 和安全扫描结果。Rust 工具链合同或 Playwright 锁文件改变时，由发布流水线重建受影响目标，再以 PR 提升消费 digest。通过定期重建或安全更新触发候选构建，由更新 PR 审查并提升消费 digest。历史已采用 digest 至少保留到迁移验证结束并覆盖回退窗口。
@@ -366,7 +380,7 @@ ECS `publish-preview` 的 OSS SDK 运行时采用独立 `ecs-oss-publisher` leaf
 
 `docker/ci-base/ecs-oss/artifacts.json` 固定 Python3.12/Linux amd64 的 15 个 SDK 发行物（包括 `oss2==2.19.1`、`crcmod==1.7`）和三个构建工具的完整版本、官方 PyPI URL、字节数及 SHA256。下载阶段逐项校验；其后的 wheel 构建和安装以 `RUN --network=none`、`--no-index --no-deps --no-build-isolation` 执行，不允许 PEP517 另取未锁工具。最终层只复制 SDK 专用只读 venv，不包含编译器、构建工具或 pip。
 
-私有父镜像仅由新目标使用只读 packages token 登录拉取；其余目标的 token 为空且不进入该登录分支。临时 Docker 客户端配置不进入上下文或 Docker ARG，构建前清除 token 环境。实际受控 fork PR #7509（head `eng-cc/oasis7-ci-validation`、base `nil-studio/oasis7`）以原 fork 的 Contents/Packages read token 成功拉取固定 ba7 父并离线验证 Node24/Python3.12/GH2.105；本地匿名或个人 token 的拒绝不作为 fork 兼容性的依据。正式 leaf 发布后仍须复核该模型下的 leaf 读取。
+私有父镜像仅由新目标使用只读 packages token 登录拉取；其余目标的 token 为空且不进入该登录分支。临时 Docker 客户端配置不进入上下文或 Docker ARG，构建前清除 token 环境。实际受控 fork PR #7509（head `nil-studio/oasis7-ci-validation`、base `nil-studio/oasis7`）以原 fork 的 Contents/Packages read token 成功拉取固定 ba7 父并离线验证 Node24/Python3.12/GH2.105；本地匿名或个人 token 的拒绝不作为 fork 兼容性的依据。正式 leaf 发布后仍须复核该模型下的 leaf 读取。
 
 非 root、无网络 smoke 验证全部 SDK 版本、真实 crcmod C 扩展和 CRC 已知向量、显式虚假 STS 凭据的纯本地签名；禁止构造 live `OssStore`，不访问 OSS、IMDS，不申请 OIDC。后续消费者 PR 只有取得正式 digest 后才接线，保留原资格、10 分钟、环境审批、短期凭据动作与 immutable/channel-last CAS；真实合法发布仍由原授权运行验收，供应链 smoke 不代签发布。
 

@@ -18,6 +18,9 @@ mod frozen_snapshot;
 #[path = "formal_native_worker_handoff.rs"]
 #[allow(dead_code)] // Dark prerequisite for #9169, without a production caller.
 pub(super) mod native_worker_handoff;
+#[cfg(unix)]
+#[path = "formal_original_input.rs"]
+pub(crate) mod original_input;
 #[cfg(test)]
 #[path = "formal_package_tests.rs"]
 pub(crate) mod tests;
@@ -25,30 +28,39 @@ pub(super) use frozen_snapshot::VerifiedFrozenSnapshot;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct FormalExecutionManifestV1 {
+pub(super) struct FormalExecutionManifestV1<
+    Text = String,
+    Policy = Vec<u8>,
+    Roots = BTreeMap<ArtifactRole, String>,
+    WorldIdentity = FormalWorldIdentityV1,
+    Parent = FormalHeadRefV1,
+    Tree = oasis7_world_service::formal_result::FormalBusinessResultTreeV1,
+    Proof = FormalQualifiedCommitProofV1,
+    Transition = SignedNormalDurableSetTransitionV1,
+> {
     pub schema_version: u32,
-    pub domain: String,
-    pub world: FormalWorldIdentityV1,
-    pub authority_id: String,
-    pub activation_ref: String,
-    pub parent: FormalHeadRefV1,
+    pub domain: Text,
+    pub world: WorldIdentity,
+    pub authority_id: Text,
+    pub activation_ref: Text,
+    pub parent: Parent,
     pub continuation: NodeLocalExecutionContinuation,
     pub release_security_policy: ReleaseSecurityPolicy,
-    pub executable_digest: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub native_environment_ref: Option<String>,
-    pub execution_policy_cbor: Vec<u8>,
-    pub execution_policy_digest: String,
+    pub executable_digest: Text,
+    #[serde(default = "Option::default", skip_serializing_if = "Option::is_none")]
+    pub native_environment_ref: Option<Text>,
+    pub execution_policy_cbor: Policy,
+    pub execution_policy_digest: Text,
     /// Only current input dependencies; never recursive parent proof closures.
-    pub artifact_roots: BTreeMap<ArtifactRole, String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub business_tree: Option<oasis7_world_service::formal_result::FormalBusinessResultTreeV1>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub parent_qualified: Option<FormalQualifiedCommitProofV1>,
+    pub artifact_roots: Roots,
+    #[serde(default = "Option::default", skip_serializing_if = "Option::is_none")]
+    pub business_tree: Option<Tree>,
+    #[serde(default = "Option::default", skip_serializing_if = "Option::is_none")]
+    pub parent_qualified: Option<Proof>,
     /// A one-shot, old-writer-signed healthy durable-set transition. Omission
     /// preserves the historical Frozen input bytes exactly.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub durable_set_transition: Option<SignedNormalDurableSetTransitionV1>,
+    #[serde(default = "Option::default", skip_serializing_if = "Option::is_none")]
+    pub durable_set_transition: Option<Transition>,
 }
 
 pub(super) fn insert(
@@ -210,8 +222,7 @@ fn freeze_material_inner(
     for action in &c.committed_actions {
         action.validate().map_err(|e| format!("{e:?}"))?;
     }
-    let (_, simulator, bootstrap, _) = super::driver_replicated_input::decode_committed_actions(c)?;
-    if !simulator.is_empty() || bootstrap.is_some() {
+    if super::driver_replicated_input::has_simulator_or_bootstrap(c)? {
         return Err("formal execution does not support simulator/bootstrap mutation".into());
     }
     validate_modules(&snapshot)?;
@@ -305,7 +316,7 @@ fn freeze_material_inner(
         (ArtifactRole::Rules, rules),
         (ArtifactRole::Wasm, wasm),
     ]);
-    let manifest = FormalExecutionManifestV1 {
+    let manifest: FormalExecutionManifestV1 = FormalExecutionManifestV1 {
         schema_version: 1,
         domain: "oasis7.formal.execution_input.v1".into(),
         world: formal_world.clone(),
@@ -450,6 +461,52 @@ pub(super) fn validate_modules(snapshot: &Snapshot) -> Result<(), String> {
         return Err("formal prestate has missing or extra module bytes".into());
     }
     Ok(())
+}
+
+#[path = "formal_receipt_fields.rs"]
+mod receipt_fields;
+
+/// Only the continuation escapes. The receipt specialization cannot be
+/// serialized, signed or supplied to the full manifest verification path.
+pub(super) fn decode_receipt_continuation(
+    package: &ClosedRecord,
+    budget: Option<&oasis7_proto::memory_budget::MemoryBudget>,
+) -> Result<NodeLocalExecutionContinuation, String> {
+    let role = ArtifactRole::ExecutionManifest;
+    let Some(pool) = budget else {
+        return capture::decode_role::<FormalExecutionManifestV1>(package, role)
+            .map(|manifest| manifest.continuation);
+    };
+    let manifest: receipt_fields::ReceiptManifest =
+        decode_with_receipt_scratch(&capture::role_bytes(package, role)?, pool)?;
+    Ok(manifest.continuation)
+}
+
+fn decode_with_receipt_scratch<T: serde::de::DeserializeOwned>(
+    raw: &[u8],
+    pool: &oasis7_proto::memory_budget::MemoryBudget,
+) -> Result<T, String> {
+    // Definite strings borrow the input. Drop any partial result before
+    // retrying only scratch exhaustion, never malformed or trailing input.
+    match serde_cbor::de::from_slice_with_scratch(raw, &mut []) {
+        Err(error) if error.is_scratch_too_small() => {}
+        result => return result.map_err(|error| error.to_string()),
+    }
+    // Concatenated string chunks cannot exceed the complete encoded role.
+    // This covers decoder scratch only, not owned fields of the manifest.
+    let bytes = raw.len();
+    let _fee = pool
+        .reserve(bytes, oasis7_proto::memory_budget::MemoryClass::Ordinary)
+        .map_err(|_| "formal receipt scratch budget exhausted")?;
+    let mut scratch = Vec::new();
+    scratch
+        .try_reserve_exact(bytes)
+        .map_err(|_| "formal receipt scratch allocation failed")?;
+    if scratch.capacity() != bytes {
+        return Err("formal receipt scratch capacity mismatch".into());
+    }
+    scratch.resize(bytes, 0);
+    serde_cbor::de::from_slice_with_scratch(raw, &mut scratch).map_err(|error| error.to_string())
 }
 
 /// Only the coordinator's dual durable Frozen token can authorize execution.
@@ -953,4 +1010,39 @@ pub(crate) fn execution_policy_material(
         release_policy,
     ))?);
     Ok((policy_cbor, executable_digest, digest))
+}
+// Only mutate a detached fixture. Both readers must still validate every
+// nested DTO, including optional fields absent from the prepared package.
+#[cfg(test)]
+pub(super) fn check_nested_receipt_fields(raw: &[u8], original: &NodeLocalExecutionContinuation) {
+    use serde_cbor::Value;
+
+    let Value::Map(fields) = serde_cbor::from_slice(raw).unwrap() else {
+        panic!("expected a manifest map");
+    };
+    let encoded = serde_cbor::to_vec(&Value::Map(fields.clone())).unwrap();
+    let decoded: FormalExecutionManifestV1 = serde_cbor::from_slice(&encoded).unwrap();
+    assert_eq!(&decoded.continuation, original);
+    let streamed: receipt_fields::ReceiptManifest = serde_cbor::from_slice(&encoded).unwrap();
+    assert_eq!(&streamed.continuation, original);
+    for name in [
+        "world",
+        "parent",
+        "release_security_policy",
+        "business_tree",
+        "parent_qualified",
+        "durable_set_transition",
+    ] {
+        let mut invalid = fields.clone();
+        invalid.insert(Value::Text(name.into()), Value::Bool(false));
+        let bytes = serde_cbor::to_vec(&Value::Map(invalid)).unwrap();
+        assert!(
+            serde_cbor::from_slice::<FormalExecutionManifestV1>(&bytes).is_err(),
+            "{name}"
+        );
+        assert!(
+            serde_cbor::from_slice::<receipt_fields::ReceiptManifest>(&bytes).is_err(),
+            "{name}"
+        );
+    }
 }

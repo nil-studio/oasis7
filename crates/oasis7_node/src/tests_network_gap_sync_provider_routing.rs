@@ -72,10 +72,8 @@ impl oasis7_proto::distributed_net::DistributedNetwork<WorldError>
                     .lock()
                     .expect("lock successful bootstrap response"),
             )
-            .map_err(|err| {
-                WorldError::DistributedValidationFailed {
-                    reason: format!("encode successful bootstrap fetch-commit response failed: {err}"),
-                }
+            .map_err(|err| WorldError::DistributedValidationFailed {
+                reason: format!("encode successful bootstrap fetch-commit response failed: {err}"),
             });
         }
         Err(WorldError::NetworkProtocolUnavailable {
@@ -180,29 +178,31 @@ fn high_checkpoint_fetch_does_not_stop_at_found_provider_without_lineage_sidecar
     let generic_attempts = Arc::new(Mutex::new(0usize));
     let provider_attempts = Arc::new(Mutex::new(Vec::<Vec<String>>::new()));
     let peer_responses = Arc::new(Mutex::new(HashMap::new()));
-    let network: Arc<dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync> =
-        Arc::new(network_gap_sync_tests::PeerDirectedFetchCommitTestNetwork {
-            // The generic route models the first connected validator: it has
-            // the commit but not the authenticated checkpoint sidecar.
-            generic_response: super::replication::FetchCommitResponse {
-                found: true,
-                message: None,
-                lineage_envelope: None,
-            },
-            generic_unsupported: false,
-            peer_responses: Arc::clone(&peer_responses),
-            connected_peer_ids: vec!["validator-204".to_string(), "validator-205".to_string()],
-            generic_attempts: Arc::clone(&generic_attempts),
-            provider_attempts: Arc::clone(&provider_attempts),
-        });
-    let (_, _, endpoint, message) = network_gap_sync_tests::build_fetch_commit_success_cache_fixture(
-        world_id,
-        dir_remote.as_path(),
-        dir_local.as_path(),
-        210,
-        211,
-        Arc::clone(&network),
-    );
+    let network: Arc<
+        dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
+    > = Arc::new(network_gap_sync_tests::PeerDirectedFetchCommitTestNetwork {
+        // The generic route models the first connected validator: it has
+        // the commit but not the authenticated checkpoint sidecar.
+        generic_response: super::replication::FetchCommitResponse {
+            found: true,
+            message: None,
+            lineage_envelope: None,
+        },
+        generic_unsupported: false,
+        peer_responses: Arc::clone(&peer_responses),
+        connected_peer_ids: vec!["validator-204".to_string(), "validator-205".to_string()],
+        generic_attempts: Arc::clone(&generic_attempts),
+        provider_attempts: Arc::clone(&provider_attempts),
+    });
+    let (_, _, endpoint, message) =
+        network_gap_sync_tests::build_fetch_commit_success_cache_fixture(
+            world_id,
+            dir_remote.as_path(),
+            dir_local.as_path(),
+            210,
+            211,
+            Arc::clone(&network),
+        );
     peer_responses
         .lock()
         .expect("lock provider responses")
@@ -268,7 +268,7 @@ fn gap_sync_fetch_commit_caps_peer_route_sweep_after_generic_not_found() {
         generic_response: super::replication::FetchCommitResponse {
             found: false,
             message: None,
-        lineage_envelope: None,
+            lineage_envelope: None,
         },
         generic_unsupported: false,
         peer_responses,
@@ -385,7 +385,7 @@ fn fresh_checkpoint_fetch_prioritizes_static_validators_after_peer_head_discover
     let successful_response = Arc::new(Mutex::new(super::replication::FetchCommitResponse {
         found: false,
         message: None,
-    lineage_envelope: None,
+        lineage_envelope: None,
     }));
     let network: Arc<
         dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
@@ -396,14 +396,15 @@ fn fresh_checkpoint_fetch_prioritizes_static_validators_after_peer_head_discover
         successful_provider: successful_provider.clone(),
         successful_response: Arc::clone(&successful_response),
     });
-    let (_, _, endpoint, message) = network_gap_sync_tests::build_fetch_commit_success_cache_fixture(
-        world_id,
-        dir_remote.as_path(),
-        dir_local.as_path(),
-        208,
-        209,
-        Arc::clone(&network),
-    );
+    let (_, _, endpoint, message) =
+        network_gap_sync_tests::build_fetch_commit_success_cache_fixture(
+            world_id,
+            dir_remote.as_path(),
+            dir_local.as_path(),
+            208,
+            209,
+            Arc::clone(&network),
+        );
 
     *successful_response
         .lock()
@@ -418,9 +419,15 @@ fn fresh_checkpoint_fetch_prioritizes_static_validators_after_peer_head_discover
         .request_fetch_commit_for_gap_sync_single_probe(&request)
         .expect("fresh observer must fetch its checkpoint from the static validator whose signed head was selected");
 
-    assert!(response.response.found, "static validator must supply the signed checkpoint commit");
+    assert!(
+        response.response.found,
+        "static validator must supply the signed checkpoint commit"
+    );
     assert_eq!(
-        provider_attempts.lock().expect("lock provider attempts").as_slice(),
+        provider_attempts
+            .lock()
+            .expect("lock provider attempts")
+            .as_slice(),
         &[vec![successful_provider]],
         "checkpoint fetch must prioritize static validators before stale discovery candidates"
     );
@@ -583,36 +590,75 @@ fn runtime_network_replication_gap_sync_prefers_dht_blob_providers() {
     let _ = fs::remove_dir_all(&dir_b);
 }
 
-#[test]
-fn runtime_network_replication_gap_sync_blocks_without_generic_fallback_after_provider_route_unavailable() {
-    let world_id = "world-network-gap-provider-fallback";
-    let dir_a = temp_dir("network-gap-provider-fallback-a");
-    let dir_b = temp_dir("network-gap-provider-fallback-b");
+trait GapSyncProviderRouteFailureFixture:
+    oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync
+{
+    fn clear_fixture_topic(&self, topic: &str);
+    fn recorded_provider_attempts(&self) -> Vec<Vec<String>>;
+    fn recorded_generic_attempts(&self) -> usize;
+}
+
+impl GapSyncProviderRouteFailureFixture for ProviderFallbackTestNetwork {
+    fn clear_fixture_topic(&self, topic: &str) {
+        self.clear_topic(topic);
+    }
+    fn recorded_provider_attempts(&self) -> Vec<Vec<String>> {
+        self.provider_attempts()
+    }
+    fn recorded_generic_attempts(&self) -> usize {
+        self.generic_attempts()
+    }
+}
+
+impl GapSyncProviderRouteFailureFixture for ProviderNotFoundFallbackTestNetwork {
+    fn clear_fixture_topic(&self, topic: &str) {
+        self.clear_topic(topic);
+    }
+    fn recorded_provider_attempts(&self) -> Vec<Vec<String>> {
+        self.provider_attempts()
+    }
+    fn recorded_generic_attempts(&self) -> usize {
+        self.generic_attempts()
+    }
+}
+
+fn assert_gap_sync_blocks_without_generic_fallback(
+    tag: &str,
+    seed_a: u8,
+    seed_b: u8,
+    build_network: fn(PathBuf) -> Arc<dyn GapSyncProviderRouteFailureFixture>,
+    as_distributed: fn(
+        &Arc<dyn GapSyncProviderRouteFailureFixture>,
+    ) -> Arc<
+        dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
+    >,
+) {
+    let world_id = format!("world-network-gap-{tag}");
+    let dir_a = temp_dir(&format!("network-gap-{tag}-a"));
+    let dir_b = temp_dir(&format!("network-gap-{tag}-b"));
     let validators = vec![PosValidator {
         validator_id: "node-a".to_string(),
         stake: 100,
     }];
-    let pos_config = signed_pos_config_with_signer_seeds(validators, &[("node-a", 100)]);
-    let network_impl = Arc::new(ProviderFallbackTestNetwork::new(dir_a.clone()));
-    let network: Arc<
-        dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
-    > = network_impl.clone();
+    let pos_config = signed_pos_config_with_signer_seeds(validators, &[("node-a", seed_a)]);
+    let fixture_net = build_network(dir_a.clone());
+    let network = as_distributed(&fixture_net);
 
-    let config_a = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
+    let config_a = NodeConfig::new("node-a", world_id.as_str(), NodeRole::Sequencer)
         .expect("config a")
         .with_tick_interval(Duration::from_millis(10))
         .expect("tick a")
         .with_pos_config(pos_config.clone())
         .expect("pos config a")
         .with_auto_attest_all_validators(true)
-        .with_replication(signed_replication_config(dir_a.clone(), 100));
-    let config_b = NodeConfig::new("node-b", world_id, NodeRole::Observer)
+        .with_replication(signed_replication_config(dir_a.clone(), seed_a));
+    let config_b = NodeConfig::new("node-b", world_id.as_str(), NodeRole::Observer)
         .expect("config b")
         .with_tick_interval(Duration::from_millis(10))
         .expect("tick b")
         .with_pos_config(pos_config)
         .expect("pos config b")
-        .with_replication(signed_replication_config(dir_b.clone(), 101));
+        .with_replication(signed_replication_config(dir_b.clone(), seed_b));
 
     let mut runtime_a = with_noop_execution_hook(NodeRuntime::new(config_a));
     runtime_a.start().expect("start a");
@@ -626,23 +672,21 @@ fn runtime_network_replication_gap_sync_blocks_without_generic_fallback_after_pr
     });
     assert!(
         reached,
-        "sequencer did not reach target height in time: elapsed={:?}, rounds={}, snapshot={:?}",
-        start.elapsed(),
-        rounds,
-        last_snapshot
+        "sequencer did not reach target height for {tag}: elapsed={:?}, rounds={rounds}, snapshot={last_snapshot:?}",
+        start.elapsed()
     );
     let target_height = runtime_a.snapshot().consensus.committed_height;
     runtime_a.stop().expect("stop a");
 
     let mut commit_map = HashMap::<u64, super::replication::GossipReplicationMessage>::new();
     let replication_runtime_a = super::replication::ReplicationRuntime::new(
-        &signed_replication_config(dir_a.clone(), 100),
+        &signed_replication_config(dir_a.clone(), seed_a),
         "node-a",
     )
     .expect("open replication runtime a");
     for height in 1..=target_height {
         let message = replication_runtime_a
-            .load_commit_message_by_height(world_id, height)
+            .load_commit_message_by_height(world_id.as_str(), height)
             .expect("load commit by height")
             .expect("commit payload");
         commit_map.insert(height, message);
@@ -652,14 +696,17 @@ fn runtime_network_replication_gap_sync_blocks_without_generic_fallback_after_pr
         .cloned()
         .expect("high commit message");
 
-    let topic = super::network_bridge::default_replication_topic(world_id);
-    network_impl.clear_topic(topic.as_str());
-    network_impl
-        .clear_topic(super::network_bridge::default_consensus_proposal_topic(world_id).as_str());
-    network_impl
-        .clear_topic(super::network_bridge::default_consensus_attestation_topic(world_id).as_str());
-    network_impl
-        .clear_topic(super::network_bridge::default_consensus_commit_topic(world_id).as_str());
+    let topic = super::network_bridge::default_replication_topic(world_id.as_str());
+    fixture_net.clear_fixture_topic(topic.as_str());
+    fixture_net.clear_fixture_topic(
+        super::network_bridge::default_consensus_proposal_topic(world_id.as_str()).as_str(),
+    );
+    fixture_net.clear_fixture_topic(
+        super::network_bridge::default_consensus_attestation_topic(world_id.as_str()).as_str(),
+    );
+    fixture_net.clear_fixture_topic(
+        super::network_bridge::default_consensus_commit_topic(world_id.as_str()).as_str(),
+    );
     let high_payload = serde_json::to_vec(&high_message).expect("encode high message");
     network
         .publish(topic.as_str(), high_payload.as_slice())
@@ -679,7 +726,7 @@ fn runtime_network_replication_gap_sync_blocks_without_generic_fallback_after_pr
     runtime_b.start().expect("start b");
 
     let commit_map = Arc::new(commit_map);
-    let commit_world_id = world_id.to_string();
+    let commit_world_id = world_id.clone();
     network
         .register_handler(
             super::replication::REPLICATION_FETCH_COMMIT_PROTOCOL,
@@ -719,39 +766,36 @@ fn runtime_network_replication_gap_sync_blocks_without_generic_fallback_after_pr
             .is_some()
     });
     let snapshot_b = runtime_b.snapshot();
-    let provider_attempts = network_impl.provider_attempts();
-    let generic_attempts = network_impl.generic_attempts();
+    let provider_attempts = fixture_net.recorded_provider_attempts();
+    let generic_attempts = fixture_net.recorded_generic_attempts();
     assert!(
         blocked,
-        "observer did not expose provider-route gap-sync block: committed_height={} network_committed_height={} last_error={:?} provider_attempts={provider_attempts:?} generic_attempts={generic_attempts}",
+        "observer did not expose {tag} gap-sync block: committed_height={} network_committed_height={} last_error={:?} provider_attempts={provider_attempts:?} generic_attempts={generic_attempts}",
         snapshot_b.consensus.committed_height,
         snapshot_b.consensus.network_committed_height,
         snapshot_b.last_error
     );
     assert!(
-        provider_attempts.iter().any(|providers| {
-            providers
-                .iter()
-                .any(|provider| provider == "storage-provider-1")
-        }),
-        "expected gap sync to try DHT-selected provider before blocking: {provider_attempts:?}"
+        provider_attempts
+            .iter()
+            .any(|providers| providers.iter().any(|p| p == "storage-provider-1")),
+        "expected gap sync to try DHT-selected provider before blocking ({tag}): {provider_attempts:?}"
     );
     assert!(
         provider_attempts.len() <= 1,
-        "gap sync should not repeatedly spend request budget on the same unavailable provider route: {provider_attempts:?}"
+        "gap sync should not repeatedly spend request budget on failed provider route ({tag}): {provider_attempts:?}"
     );
-    assert!(
-        generic_attempts == 0,
-        "gap sync fetch-blob should not fall back to generic non-provider requests"
+    assert_eq!(
+        generic_attempts, 0,
+        "gap sync fetch-blob should not fall back to generic non-provider lane ({tag})"
     );
     assert!(
         snapshot_b
             .consensus
             .replication_gap_sync_blocked_reason
             .as_deref()
-            .map(|reason| reason.contains("provider route blocked"))
-            .unwrap_or(false),
-        "expected provider route block reason, got {:?}",
+            .is_some_and(|reason| reason.contains("provider route blocked")),
+        "expected provider route block reason for {tag}, got {:?}",
         snapshot_b.consensus.replication_gap_sync_blocked_reason
     );
 
@@ -761,178 +805,27 @@ fn runtime_network_replication_gap_sync_blocks_without_generic_fallback_after_pr
 }
 
 #[test]
-fn runtime_network_replication_gap_sync_blocks_without_generic_fallback_after_provider_route_not_found() {
-    let world_id = "world-network-gap-provider-not-found";
-    let dir_a = temp_dir("network-gap-provider-not-found-a");
-    let dir_b = temp_dir("network-gap-provider-not-found-b");
-    let validators = vec![PosValidator {
-        validator_id: "node-a".to_string(),
-        stake: 100,
-    }];
-    let pos_config = signed_pos_config_with_signer_seeds(validators, &[("node-a", 110)]);
-    let network_impl = Arc::new(ProviderNotFoundFallbackTestNetwork::new(dir_a.clone()));
-    let network: Arc<
-        dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
-    > = network_impl.clone();
-
-    let config_a = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
-        .expect("config a")
-        .with_tick_interval(Duration::from_millis(10))
-        .expect("tick a")
-        .with_pos_config(pos_config.clone())
-        .expect("pos config a")
-        .with_auto_attest_all_validators(true)
-        .with_replication(signed_replication_config(dir_a.clone(), 110));
-    let config_b = NodeConfig::new("node-b", world_id, NodeRole::Observer)
-        .expect("config b")
-        .with_tick_interval(Duration::from_millis(10))
-        .expect("tick b")
-        .with_pos_config(pos_config)
-        .expect("pos config b")
-        .with_replication(signed_replication_config(dir_b.clone(), 111));
-
-    let mut runtime_a = with_noop_execution_hook(NodeRuntime::new(config_a));
-    runtime_a.start().expect("start a");
-    let start = Instant::now();
-    let mut rounds = 0usize;
-    let mut last_snapshot = runtime_a.snapshot();
-    let reached = wait_until(start + Duration::from_secs(2), || {
-        rounds += 1;
-        last_snapshot = runtime_a.snapshot();
-        last_snapshot.consensus.committed_height >= 3
-    });
-    assert!(
-        reached,
-        "sequencer did not reach target height in time: elapsed={:?}, rounds={}, snapshot={:?}",
-        start.elapsed(),
-        rounds,
-        last_snapshot
-    );
-    let target_height = runtime_a.snapshot().consensus.committed_height;
-    runtime_a.stop().expect("stop a");
-
-    let mut commit_map = HashMap::<u64, super::replication::GossipReplicationMessage>::new();
-    let replication_runtime_a = super::replication::ReplicationRuntime::new(
-        &signed_replication_config(dir_a.clone(), 110),
-        "node-a",
-    )
-    .expect("open replication runtime a");
-    for height in 1..=target_height {
-        let message = replication_runtime_a
-            .load_commit_message_by_height(world_id, height)
-            .expect("load commit by height")
-            .expect("commit payload");
-        commit_map.insert(height, message);
+fn runtime_network_replication_gap_sync_blocks_without_generic_fallback_after_provider_route_failures()
+ {
+    fn upcast(
+        net: &Arc<dyn GapSyncProviderRouteFailureFixture>,
+    ) -> Arc<dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync> {
+        let cloned: Arc<dyn GapSyncProviderRouteFailureFixture> = Arc::clone(net);
+        cloned
     }
-    let high_message = commit_map
-        .get(&target_height)
-        .cloned()
-        .expect("high commit message");
 
-    let topic = super::network_bridge::default_replication_topic(world_id);
-    network_impl.clear_topic(topic.as_str());
-    network_impl
-        .clear_topic(super::network_bridge::default_consensus_proposal_topic(world_id).as_str());
-    network_impl
-        .clear_topic(super::network_bridge::default_consensus_attestation_topic(world_id).as_str());
-    network_impl
-        .clear_topic(super::network_bridge::default_consensus_commit_topic(world_id).as_str());
-    let high_payload = serde_json::to_vec(&high_message).expect("encode high message");
-    network
-        .publish(topic.as_str(), high_payload.as_slice())
-        .expect("publish high message");
-
-    let dht = Arc::new(TestReplicaMaintenanceDht::new(
-        "storage-provider-1",
-        "observer-provider",
-    ));
-    let mut runtime_b = NodeRuntime::new(config_b)
-        .with_replication_network(
-            NodeReplicationNetworkHandle::new(Arc::clone(&network))
-                .with_dht(dht)
-                .with_local_provider_id("observer-provider"),
-        )
-        .with_replication_network_consensus_enabled(false);
-    runtime_b.start().expect("start b");
-
-    let commit_map = Arc::new(commit_map);
-    let commit_world_id = world_id.to_string();
-    network
-        .register_handler(
-            super::replication::REPLICATION_FETCH_COMMIT_PROTOCOL,
-            Box::new(move |payload| {
-                let request =
-                    serde_json::from_slice::<super::replication::FetchCommitRequest>(payload)
-                        .map_err(|err| WorldError::DistributedValidationFailed {
-                            reason: format!("decode fetch commit request failed: {err}"),
-                        })?;
-                if request.world_id != commit_world_id {
-                    return Err(WorldError::DistributedValidationFailed {
-                        reason: format!(
-                            "world mismatch expected={} actual={}",
-                            commit_world_id, request.world_id
-                        ),
-                    });
-                }
-                let response = super::replication::FetchCommitResponse {
-                    found: commit_map.contains_key(&request.height),
-                    message: commit_map.get(&request.height).cloned(),
-                    lineage_envelope: None,
-                };
-                serde_json::to_vec(&response).map_err(|err| {
-                    WorldError::DistributedValidationFailed {
-                        reason: format!("encode fetch commit response failed: {err}"),
-                    }
-                })
-            }),
-        )
-        .expect("register commit handler");
-
-    let blocked = wait_until(Instant::now() + Duration::from_secs(3), || {
-        runtime_b
-            .snapshot()
-            .consensus
-            .replication_gap_sync_blocked_height
-            .is_some()
-    });
-    let snapshot_b = runtime_b.snapshot();
-    let provider_attempts = network_impl.provider_attempts();
-    let generic_attempts = network_impl.generic_attempts();
-    assert!(
-        blocked,
-        "observer did not expose provider-route not-found gap-sync block: committed_height={} network_committed_height={} last_error={:?} provider_attempts={provider_attempts:?} generic_attempts={generic_attempts}",
-        snapshot_b.consensus.committed_height,
-        snapshot_b.consensus.network_committed_height,
-        snapshot_b.last_error
+    assert_gap_sync_blocks_without_generic_fallback(
+        "provider-fallback",
+        100,
+        101,
+        |dir| Arc::new(ProviderFallbackTestNetwork::new(dir)),
+        upcast,
     );
-    assert!(
-        provider_attempts.iter().any(|providers| {
-            providers
-                .iter()
-                .any(|provider| provider == "storage-provider-1")
-        }),
-        "expected gap sync to try DHT-selected provider before blocking: {provider_attempts:?}"
+    assert_gap_sync_blocks_without_generic_fallback(
+        "provider-not-found",
+        110,
+        111,
+        |dir| Arc::new(ProviderNotFoundFallbackTestNetwork::new(dir)),
+        upcast,
     );
-    assert!(
-        provider_attempts.len() <= 1,
-        "gap sync should not repeatedly spend request budget on the same not-found provider route: {provider_attempts:?}"
-    );
-    assert!(
-        generic_attempts == 0,
-        "gap sync fetch-blob should not retry on generic non-provider lane after provider not-found"
-    );
-    assert!(
-        snapshot_b
-            .consensus
-            .replication_gap_sync_blocked_reason
-            .as_deref()
-            .map(|reason| reason.contains("provider route blocked"))
-            .unwrap_or(false),
-        "expected provider route block reason, got {:?}",
-        snapshot_b.consensus.replication_gap_sync_blocked_reason
-    );
-
-    runtime_b.stop().expect("stop b");
-    let _ = fs::remove_dir_all(&dir_a);
-    let _ = fs::remove_dir_all(&dir_b);
 }

@@ -359,8 +359,8 @@ C 正常提交后，只有 A 不再被完整历史或任何外部 pin 引用，�
 
 承接 [G1 普通事务结果](runtime-storage-footprint-governance.prd.md#storage-generation-g1)。
 owner 为 runtime_engineer；本节及 §§8.2、8.5、8.6 的审读基线为
-`eng-cc/oasis7@27db6f894bd106e9a4fee9ee3062cd8fd86e1056`，来源为
-[#4452](https://github.com/eng-cc/oasis7/issues/4452) 的独立 G1/G2/G3。以下为目标合同，
+`nil-studio/oasis7@27db6f894bd106e9a4fee9ee3062cd8fd86e1056`，来源为
+[#4452](https://github.com/nil-studio/oasis7/issues/4452) 的独立 G1/G2/G3。以下为目标合同，
 现有 ordinary save 与 authoritative recovery 的局部代码/测试不构成完整通过证据。
 
 普通事务在调用持久化前保留待安装 World、原 lease/receipt 返回值与精确候选身份。
@@ -654,7 +654,7 @@ GEN-G2 中允许回收 A 的本地 fixture 须明确 A 没有额外历史或外�
 - 正式世界先按无损物理合同共享/压缩；只有完整原字节、历史闭包与 J1/J2 等续跑证据成立后，才评估稀疏 checkpoint 加完整增量。该目标不把旧本地样本或当前局部实现升级为正式全历史能力。
 
 ## 存储适用设计承接视图
-owner runtime_engineer；原视图审读基线为 eng-cc/oasis7@f9d5a552d9af04c1b1398262808198a58e560230，本次 generation 增补及相关验收修订采用[G1](#storage-generation-g1-design)所列基线。旧 §§1–18 章节保留；尤其旧 §11.1 目标仍是 tick compaction anchor，不改名。新增“11.1 验证映射表”是 trace view，语义/heading 不覆盖旧 anchor。历史体积样本不是当前测量，定义结构/测试不是 proven capability。
+owner runtime_engineer；原视图审读基线为 nil-studio/oasis7@f9d5a552d9af04c1b1398262808198a58e560230，本次 generation 增补及相关验收修订采用[G1](#storage-generation-g1-design)所列基线。旧 §§1–18 章节保留；尤其旧 §11.1 目标仍是 tick compaction anchor，不改名。新增“11.1 验证映射表”是 trace view，语义/heading 不覆盖旧 anchor。历史体积样本不是当前测量，定义结构/测试不是 proven capability。
 
 <a id="storage-history-dependency"></a>
 ### 历史版本、引用与权威材料
@@ -679,119 +679,95 @@ restore root 相等仅本地历史材料条件，开放 voting/serving/new inten
 
 <a id="storage-case-ac1"></a>
 #### AC-1/SC-1：2500 committed heights llm_bootstrap dev/launcher store≤256 MiB，record引用无dangling
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-ac2"></a>
 #### AC-2/SC-2：提交确认且清理成功后收敛到latest+rollback-safe及外部pin，sidecar≤16 MiB，orphan=0；暂态/降级保留保护数据
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-ac3"></a>
 #### AC-3/SC-4：GC后latest restart，execution root/journal_len/module_registry相同
-遵循上方共同三节执行与独立阈值材料判断。
 该比较保留为存储恢复断言；恢复后继续执行的证明另按 [J1/J2 续跑](../design.md#runtime-journal-suffix-validation) 记录适用路径，空 suffix 结果不关闭非空 suffix 义务。
 
 <a id="storage-case-ac4"></a>
 #### AC-4：GC中断/partialwrite/pin失败保当前index完整闭包；未知另保候选并隔离旧World写入
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-ac5"></a>
 #### AC-5/SC-6：每policy-retained H由nearestC<=H+canonical log重建原root
-遵循上方共同三节执行与独立阈值材料判断。
 明确证据是 committed-input 重执行；若使用 WorldJournal 事件后缀，则独立满足 [控制记录兼容](../design.md#runtime-journal-suffix-compatibility) 和 [续跑矩阵](../design.md#runtime-journal-suffix-validation)，不相互替代。
 
 <a id="storage-case-ac6"></a>
 #### AC-6/SC-5：profile/effective_budget/bytes/retained/checkpoint/replay/lastgc/error/degraded可读，无额外扫描
 
 产品层 N/A；reason: 本条规定既有status/metrics接口字段及避免额外扫描的内部观测实现合同；scope: 仅profile/effective_budget/bytes/retained/checkpoint/replay/lastgc/error/degraded可读性与采集成本；字段可读不替代恢复正确性、服务资格或release判定。仅免新增产品叶分配，不免本条专业验收。
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-ac61"></a>
 #### AC-6.1：四入口同枚举无损透传，三wrapper OASIS7_CHAIN_STORAGE_PROFILE非空注入/默认继承/bundle runtime
 
 产品层 N/A；reason: 本条规定launcher与wrapper之间的同枚举配置接线和无损透传，不产生新的产品能力或默认部署承诺；scope: 仅四入口同枚举、三wrapper非空注入/默认继承/bundle runtime；保留全部原条件，不排除恢复、服务、经济及发布外部义务。仅免新增产品叶分配，不免本条专业验收。
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-ac7"></a>
 #### AC-7/SC-3：2500 heights snapshot≤512KiB，archive区间读取+链路校验
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-ac8"></a>
 #### AC-8：required/full分别含footprint/restart/failsafe/profile/archive/retained replay及独立G1/G2/G3/交叉矩阵
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-sc7"></a>
 #### SC-7：release_default hot_head_heights≤checkpoint_interval，不重复保留额外同区间snapshot
 
 产品层 N/A；reason: hot/checkpoint密度及避免额外重复snapshot是同一存储profile内的缓存保留策略验收，不单独定义产品恢复目标；scope: 仅release_default原hot_head_heights≤checkpoint_interval与同区间不重复保留额外snapshot；R0/R1恢复正确性、exact-height restore和服务资格仍分别按既有合同证明。仅免新增产品叶分配，不免本条专业验收。
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-nfr1"></a>
 #### NFR-1：2500 heights node root≤384MiB且store≤256MiB
 
 产品层 N/A；reason: 本条是在固定样本与profile下的工程磁盘预算，不新增面向玩家或网络的容量承诺；scope: 仅2500 heights下node root≤384MiB且store≤256MiB原条件；不排除材料完整性、恢复/服务和发布外部义务。仅免新增产品叶分配，不免本条专业验收。
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-nfr2"></a>
 #### NFR-2：2500 heights localSSD sweep p95≤500ms
 
 产品层 N/A；reason: 本条是固定本地SSD与样本条件下的sweep性能预算，不另设产品服务时限；scope: 仅2500 heights/localSSD/sweep p95≤500ms原条件；GC引用完整性、恢复/服务与发布仍独立验证。仅免新增产品叶分配，不免本条专业验收。
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-nfr3"></a>
 #### NFR-3：default latest restart p95≤5s
 
 产品层 N/A；reason: 本条是默认profile latest restart的工程性能预算，不替代同世界恢复结果或产品服务许可；scope: 仅default latest restart p95≤5s原条件；恢复正确性、非空事件后缀续跑、重新serving及发布保持外部义务。仅免新增产品叶分配，不免本条专业验收。
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-nfr4"></a>
 #### NFR-4：优化不能降低replay/recovery确定性，相关回归100%
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-nfr5"></a>
 #### NFR-5：所有policy retained heights replay成功100%且原root相等
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-nfr6"></a>
 #### NFR-6：metrics采集发布频率不高于每1s一次，额外CPU≤5% local单节点
 
 产品层 N/A；reason: 本条限定内部metrics采集发布频率与本地单节点额外CPU成本，不定义产品实时性或服务SLA；scope: 仅每1s最多一次与额外CPU≤5%原条件；状态可信性、恢复/服务及发布仍独立成立。仅免新增产品叶分配，不免本条专业验收。
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-nfr7"></a>
 #### NFR-7：soak显式更高占用、metrics增长/可配上限
 
 产品层 N/A；reason: 本条规定显式soak工程profile的资源可观测性与可配上限，不改变默认策略或新增无限容量保证；scope: 仅soak显式更高占用、metrics增长与可配上限原条件；不是泄漏豁免，不排除恢复、服务和发布外部义务。仅免新增产品叶分配，不免本条专业验收。
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-compression"></a>
 #### 原payload content_hash不变，compressed header后更小才压缩，读回rawbytes
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-cold-range"></a>
 #### continuous latest hot range/shared coldanchor scan seek同边界，pack len/offset/hash与canonical/legacy别名回填
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-legacy-height"></a>
 #### v3新写/V1V2兼容，stale/noncontiguous heightfailclosed；legacy仅latest-safe无aggressiveGC
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-save-failure"></a>
 #### save满盘/新generation中断按G1区分三态，保护材料不恢复旧写权，维护失败不撤销提交；pin/latestmissing停止，replay mismatch阻aggressiveGC
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-single-writer"></a>
 #### 仅runtime指定根删除，显式pin/无mtime猜测，第二writer检测阻止、metrics不新增payload
 
 产品层 N/A；reason: 本条规定runtime本地存储与metrics的工程安全机制，不独立定义网络提交权、产品数据访问权或新服务权限；scope: 仅授权runtime根、显式pin而非mtime猜测、第二writer拒绝与无敏感payload导出；原root DWE/DCS、G1–G3、恢复/服务闸门及全部删除/保护条件仍适用。仅免独立产品叶分配，不免本条专业验收。
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-version-dependency"></a>
 #### retained原manifest/artifact/moduleanchor唯一解析，missing/hashconflict停止unsafe sweep/不称matched
-遵循上方共同三节执行与独立阈值材料判断。
 
 <a id="storage-case-service-boundary"></a>
 #### localroot/restart仅历史条件，append/finality/version/head与redundantarchive仍外部
-遵循上方共同三节执行与独立阈值材料判断。
 
 ### 2.1 需求承接与分配表
 
@@ -803,7 +779,11 @@ restore root 相等仅本地历史材料条件，开放 voting/serving/new inten
 
 产品原部分覆盖/部分实现/未核实、各 AC 与 full QA 义务保持；本次仅静态关系核对，没有新实现或运行证据。其他独立行没有准确产品关系时继续由既有专业 owner 核对，不推定覆盖。
 
-原承接视图输入身份为 eng-cc/oasis7@f9d5a552d9af04c1b1398262808198a58e560230；本次 G1/G2/G3 及交叉边界增补按[G1](#storage-generation-g1-design)所列基线。local anchors 是本文技术接受关系，非机器 schema。每行范围独立，外部未决保留。
+原承接视图输入身份为 nil-studio/oasis7@f9d5a552d9af04c1b1398262808198a58e560230；本次 G1/G2/G3 及交叉边界增补按[G1](#storage-generation-g1-design)所列基线。local anchors 是本文技术接受关系，非机器 schema。每行范围独立，外部未决保留。
+
+> <a id="storage-demand-defaults"></a>**本表 `storage-accept-*` 条款共用默认声明（除前 8 行显式单列外）：**
+> - **外部 owner / dependency 默认**：`runtime storage；WASM历史artifact；launcher；P2P/ops proof；QA`。
+> - **排除或未覆盖默认**：`定义/局部material不证明量化阈值/BFT/服务`。
 
 | 上游 requirement / acceptance | 具体 obligation 与条件 | 本设计条款 | 外部 owner / dependency | 排除或未覆盖 |
 | --- | --- | --- | --- | --- |
@@ -815,30 +795,30 @@ restore root 相等仅本地历史材料条件，开放 voting/serving/new inten
 | [professional_acceptance: storage-generation-g2](runtime-storage-footprint-governance.prd.md#storage-generation-g2) | 替代 index 确认前保旧闭包，确认后回收，未知保护旧/新材料 | [G2 设计](#storage-generation-g2-design) | runtime storage 单 writer；DistFS 引用与 sync；QA | 不增加多 writer 协调或远端归档；未证明真实掉电 |
 | [professional_acceptance: storage-generation-g3](runtime-storage-footprint-governance.prd.md#storage-generation-g3) | 只读完整同代候选含 CAS 组装，typed 错误决定回退，健康 latest 优先 | [G3 设计](#storage-generation-g3-design) | 普通/authoritative loader；DistFS 解码校验；QA | 不吞全局错误、不改 legacy/index/schema 校验，不授予 serving |
 | [professional_acceptance: storage-generation-cross-boundary](runtime-storage-footprint-governance.prd.md#storage-generation-cross-boundary) | commit resolver 与 fallback loader 分离；可读旧代或可见 index 均不替代持久/服务证明 | [交叉设计](#storage-generation-cross-boundary-design) | runtime writer fence；既有恢复服务闸门；QA | 不实现正式 authority 或整个同世界恢复链 |
-| [professional_acceptance: storage-accept-ac1](runtime-storage-footprint-governance.prd.md#storage-accept-ac1) | AC-1/SC-1：2500 committed heights llm_bootstrap dev/launcher store≤256 MiB，record引用无dangling | [设计](#storage-case-ac1) | runtime storage；WASM历史artifact；launcher；P2P/ops proof；QA | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-ac2](runtime-storage-footprint-governance.prd.md#storage-accept-ac2) | AC-2/SC-2：提交确认且清理成功后收敛到latest+rollback-safe及外部pin，sidecar≤16 MiB，orphan=0；暂态/降级保留保护数据 | [设计](#storage-case-ac2) | runtime storage；WASM历史artifact；launcher；P2P/ops proof；QA | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-ac3](runtime-storage-footprint-governance.prd.md#storage-accept-ac3) | AC-3/SC-4：GC后latest restart，execution root/journal_len/module_registry相同 | [设计](#storage-case-ac3) | runtime storage；WASM历史artifact；launcher；P2P/ops proof；QA | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-ac4](runtime-storage-footprint-governance.prd.md#storage-accept-ac4) | AC-4：GC中断/partialwrite/pin失败保当前index完整闭包；未知另保候选并隔离旧World写入 | [设计](#storage-case-ac4) | runtime storage；WASM历史artifact；launcher；P2P/ops proof；QA | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-ac5](runtime-storage-footprint-governance.prd.md#storage-accept-ac5) | AC-5/SC-6：每policy-retained H由nearestC<=H+canonical log重建原root | [设计](#storage-case-ac5) | runtime storage；WASM历史artifact；launcher；P2P/ops proof；QA | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-ac6](runtime-storage-footprint-governance.prd.md#storage-accept-ac6) | AC-6/SC-5：profile/effective_budget/bytes/retained/checkpoint/replay/lastgc/error/degraded可读，无额外扫描 | [设计](#storage-case-ac6) | runtime storage；WASM历史artifact；launcher；P2P/ops proof；QA | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-ac61](runtime-storage-footprint-governance.prd.md#storage-accept-ac61) | AC-6.1：四入口同枚举无损透传，三wrapper OASIS7_CHAIN_STORAGE_PROFILE非空注入/默认继承/bundle runtime | [设计](#storage-case-ac61) | runtime storage；WASM历史artifact；launcher；P2P/ops proof；QA | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-ac7](runtime-storage-footprint-governance.prd.md#storage-accept-ac7) | AC-7/SC-3：2500 heights snapshot≤512KiB，archive区间读取+链路校验 | [设计](#storage-case-ac7) | runtime storage；WASM历史artifact；launcher；P2P/ops proof；QA | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-ac8](runtime-storage-footprint-governance.prd.md#storage-accept-ac8) | AC-8：required/full分别含footprint/restart/failsafe/profile/archive/retained replay及独立G1/G2/G3/交叉矩阵 | [设计](#storage-case-ac8) | runtime storage；WASM历史artifact；launcher；P2P/ops proof；QA | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-sc7](runtime-storage-footprint-governance.prd.md#storage-accept-sc7) | SC-7：release_default hot_head_heights≤checkpoint_interval，不重复保留额外同区间snapshot | [设计](#storage-case-sc7) | runtime storage；WASM历史artifact；launcher；P2P/ops proof；QA | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-nfr1](runtime-storage-footprint-governance.prd.md#storage-accept-nfr1) | NFR-1：2500 heights node root≤384MiB且store≤256MiB | [设计](#storage-case-nfr1) | runtime storage；WASM历史artifact；launcher；P2P/ops proof；QA | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-nfr2](runtime-storage-footprint-governance.prd.md#storage-accept-nfr2) | NFR-2：2500 heights localSSD sweep p95≤500ms | [设计](#storage-case-nfr2) | runtime storage；WASM历史artifact；launcher；P2P/ops proof；QA | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-nfr3](runtime-storage-footprint-governance.prd.md#storage-accept-nfr3) | NFR-3：default latest restart p95≤5s | [设计](#storage-case-nfr3) | runtime storage；WASM历史artifact；launcher；P2P/ops proof；QA | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-nfr4](runtime-storage-footprint-governance.prd.md#storage-accept-nfr4) | NFR-4：优化不能降低replay/recovery确定性，相关回归100% | [设计](#storage-case-nfr4) | runtime storage；WASM历史artifact；launcher；P2P/ops proof；QA | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-nfr5](runtime-storage-footprint-governance.prd.md#storage-accept-nfr5) | NFR-5：所有policy retained heights replay成功100%且原root相等 | [设计](#storage-case-nfr5) | runtime storage；WASM历史artifact；launcher；P2P/ops proof；QA | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-nfr6](runtime-storage-footprint-governance.prd.md#storage-accept-nfr6) | NFR-6：metrics采集发布频率不高于每1s一次，额外CPU≤5% local单节点 | [设计](#storage-case-nfr6) | runtime storage；WASM历史artifact；launcher；P2P/ops proof；QA | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-nfr7](runtime-storage-footprint-governance.prd.md#storage-accept-nfr7) | NFR-7：soak显式更高占用、metrics增长/可配上限 | [设计](#storage-case-nfr7) | runtime storage；WASM历史artifact；launcher；P2P/ops proof；QA | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-compression](runtime-storage-footprint-governance.prd.md#storage-accept-compression) | 原payload content_hash不变，compressed header后更小才压缩，读回rawbytes | [设计](#storage-case-compression) | runtime storage；WASM历史artifact；launcher；P2P/ops proof；QA | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-cold-range](runtime-storage-footprint-governance.prd.md#storage-accept-cold-range) | continuous latest hot range/shared coldanchor scan seek同边界，pack len/offset/hash与canonical/legacy别名回填 | [设计](#storage-case-cold-range) | runtime storage；WASM历史artifact；launcher；P2P/ops proof；QA | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-legacy-height](runtime-storage-footprint-governance.prd.md#storage-accept-legacy-height) | v3新写/V1V2兼容，stale/noncontiguous heightfailclosed；legacy仅latest-safe无aggressiveGC | [设计](#storage-case-legacy-height) | runtime storage；WASM历史artifact；launcher；P2P/ops proof；QA | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-save-failure](runtime-storage-footprint-governance.prd.md#storage-accept-save-failure) | save满盘/新generation中断按G1区分三态，保护材料不恢复旧写权，维护失败不撤销提交；pin/latestmissing停止，replay mismatch阻aggressiveGC | [设计](#storage-case-save-failure) | runtime storage；WASM历史artifact；launcher；P2P/ops proof；QA | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-single-writer](runtime-storage-footprint-governance.prd.md#storage-accept-single-writer) | 仅runtime指定根删除，显式pin/无mtime猜测，第二writer检测阻止、metrics不新增payload | [设计](#storage-case-single-writer) | runtime storage；WASM历史artifact；launcher；P2P/ops proof；QA | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-version-dependency](runtime-storage-footprint-governance.prd.md#storage-accept-version-dependency) | retained原manifest/artifact/moduleanchor唯一解析，missing/hashconflict停止unsafe sweep/不称matched | [设计](#storage-case-version-dependency) | runtime storage；WASM历史artifact；launcher；P2P/ops proof；QA | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-service-boundary](runtime-storage-footprint-governance.prd.md#storage-accept-service-boundary) | localroot/restart仅历史条件，append/finality/version/head与redundantarchive仍外部 | [设计](#storage-case-service-boundary) | runtime storage；WASM历史artifact；launcher；P2P/ops proof；QA | 定义/局部material不证明量化阈值/BFT/服务 |
+| [professional_acceptance: storage-accept-ac1](runtime-storage-footprint-governance.prd.md#storage-accept-ac1) | AC-1/SC-1：2500 committed heights llm_bootstrap dev/launcher store≤256 MiB，record引用无dangling | [设计](#storage-case-ac1) | 同[表首默认](#storage-demand-defaults) | 同[表首默认](#storage-demand-defaults) |
+| [professional_acceptance: storage-accept-ac2](runtime-storage-footprint-governance.prd.md#storage-accept-ac2) | AC-2/SC-2：提交确认且清理成功后收敛到latest+rollback-safe及外部pin，sidecar≤16 MiB，orphan=0；暂态/降级保留保护数据 | [设计](#storage-case-ac2) | 同[表首默认](#storage-demand-defaults) | 同[表首默认](#storage-demand-defaults) |
+| [professional_acceptance: storage-accept-ac3](runtime-storage-footprint-governance.prd.md#storage-accept-ac3) | AC-3/SC-4：GC后latest restart，execution root/journal_len/module_registry相同 | [设计](#storage-case-ac3) | 同[表首默认](#storage-demand-defaults) | 同[表首默认](#storage-demand-defaults) |
+| [professional_acceptance: storage-accept-ac4](runtime-storage-footprint-governance.prd.md#storage-accept-ac4) | AC-4：GC中断/partialwrite/pin失败保当前index完整闭包；未知另保候选并隔离旧World写入 | [设计](#storage-case-ac4) | 同[表首默认](#storage-demand-defaults) | 同[表首默认](#storage-demand-defaults) |
+| [professional_acceptance: storage-accept-ac5](runtime-storage-footprint-governance.prd.md#storage-accept-ac5) | AC-5/SC-6：每policy-retained H由nearestC<=H+canonical log重建原root | [设计](#storage-case-ac5) | 同[表首默认](#storage-demand-defaults) | 同[表首默认](#storage-demand-defaults) |
+| [professional_acceptance: storage-accept-ac6](runtime-storage-footprint-governance.prd.md#storage-accept-ac6) | AC-6/SC-5：profile/effective_budget/bytes/retained/checkpoint/replay/lastgc/error/degraded可读，无额外扫描 | [设计](#storage-case-ac6) | 同[表首默认](#storage-demand-defaults) | 同[表首默认](#storage-demand-defaults) |
+| [professional_acceptance: storage-accept-ac61](runtime-storage-footprint-governance.prd.md#storage-accept-ac61) | AC-6.1：四入口同枚举无损透传，三wrapper OASIS7_CHAIN_STORAGE_PROFILE非空注入/默认继承/bundle runtime | [设计](#storage-case-ac61) | 同[表首默认](#storage-demand-defaults) | 同[表首默认](#storage-demand-defaults) |
+| [professional_acceptance: storage-accept-ac7](runtime-storage-footprint-governance.prd.md#storage-accept-ac7) | AC-7/SC-3：2500 heights snapshot≤512KiB，archive区间读取+链路校验 | [设计](#storage-case-ac7) | 同[表首默认](#storage-demand-defaults) | 同[表首默认](#storage-demand-defaults) |
+| [professional_acceptance: storage-accept-ac8](runtime-storage-footprint-governance.prd.md#storage-accept-ac8) | AC-8：required/full分别含footprint/restart/failsafe/profile/archive/retained replay及独立G1/G2/G3/交叉矩阵 | [设计](#storage-case-ac8) | 同[表首默认](#storage-demand-defaults) | 同[表首默认](#storage-demand-defaults) |
+| [professional_acceptance: storage-accept-sc7](runtime-storage-footprint-governance.prd.md#storage-accept-sc7) | SC-7：release_default hot_head_heights≤checkpoint_interval，不重复保留额外同区间snapshot | [设计](#storage-case-sc7) | 同[表首默认](#storage-demand-defaults) | 同[表首默认](#storage-demand-defaults) |
+| [professional_acceptance: storage-accept-nfr1](runtime-storage-footprint-governance.prd.md#storage-accept-nfr1) | NFR-1：2500 heights node root≤384MiB且store≤256MiB | [设计](#storage-case-nfr1) | 同[表首默认](#storage-demand-defaults) | 同[表首默认](#storage-demand-defaults) |
+| [professional_acceptance: storage-accept-nfr2](runtime-storage-footprint-governance.prd.md#storage-accept-nfr2) | NFR-2：2500 heights localSSD sweep p95≤500ms | [设计](#storage-case-nfr2) | 同[表首默认](#storage-demand-defaults) | 同[表首默认](#storage-demand-defaults) |
+| [professional_acceptance: storage-accept-nfr3](runtime-storage-footprint-governance.prd.md#storage-accept-nfr3) | NFR-3：default latest restart p95≤5s | [设计](#storage-case-nfr3) | 同[表首默认](#storage-demand-defaults) | 同[表首默认](#storage-demand-defaults) |
+| [professional_acceptance: storage-accept-nfr4](runtime-storage-footprint-governance.prd.md#storage-accept-nfr4) | NFR-4：优化不能降低replay/recovery确定性，相关回归100% | [设计](#storage-case-nfr4) | 同[表首默认](#storage-demand-defaults) | 同[表首默认](#storage-demand-defaults) |
+| [professional_acceptance: storage-accept-nfr5](runtime-storage-footprint-governance.prd.md#storage-accept-nfr5) | NFR-5：所有policy retained heights replay成功100%且原root相等 | [设计](#storage-case-nfr5) | 同[表首默认](#storage-demand-defaults) | 同[表首默认](#storage-demand-defaults) |
+| [professional_acceptance: storage-accept-nfr6](runtime-storage-footprint-governance.prd.md#storage-accept-nfr6) | NFR-6：metrics采集发布频率不高于每1s一次，额外CPU≤5% local单节点 | [设计](#storage-case-nfr6) | 同[表首默认](#storage-demand-defaults) | 同[表首默认](#storage-demand-defaults) |
+| [professional_acceptance: storage-accept-nfr7](runtime-storage-footprint-governance.prd.md#storage-accept-nfr7) | NFR-7：soak显式更高占用、metrics增长/可配上限 | [设计](#storage-case-nfr7) | 同[表首默认](#storage-demand-defaults) | 同[表首默认](#storage-demand-defaults) |
+| [professional_acceptance: storage-accept-compression](runtime-storage-footprint-governance.prd.md#storage-accept-compression) | 原payload content_hash不变，compressed header后更小才压缩，读回rawbytes | [设计](#storage-case-compression) | 同[表首默认](#storage-demand-defaults) | 同[表首默认](#storage-demand-defaults) |
+| [professional_acceptance: storage-accept-cold-range](runtime-storage-footprint-governance.prd.md#storage-accept-cold-range) | continuous latest hot range/shared coldanchor scan seek同边界，pack len/offset/hash与canonical/legacy别名回填 | [设计](#storage-case-cold-range) | 同[表首默认](#storage-demand-defaults) | 同[表首默认](#storage-demand-defaults) |
+| [professional_acceptance: storage-accept-legacy-height](runtime-storage-footprint-governance.prd.md#storage-accept-legacy-height) | v3新写/V1V2兼容，stale/noncontiguous heightfailclosed；legacy仅latest-safe无aggressiveGC | [设计](#storage-case-legacy-height) | 同[表首默认](#storage-demand-defaults) | 同[表首默认](#storage-demand-defaults) |
+| [professional_acceptance: storage-accept-save-failure](runtime-storage-footprint-governance.prd.md#storage-accept-save-failure) | save满盘/新generation中断按G1区分三态，保护材料不恢复旧写权，维护失败不撤销提交；pin/latestmissing停止，replay mismatch阻aggressiveGC | [设计](#storage-case-save-failure) | 同[表首默认](#storage-demand-defaults) | 同[表首默认](#storage-demand-defaults) |
+| [professional_acceptance: storage-accept-single-writer](runtime-storage-footprint-governance.prd.md#storage-accept-single-writer) | 仅runtime指定根删除，显式pin/无mtime猜测，第二writer检测阻止、metrics不新增payload | [设计](#storage-case-single-writer) | 同[表首默认](#storage-demand-defaults) | 同[表首默认](#storage-demand-defaults) |
+| [professional_acceptance: storage-accept-version-dependency](runtime-storage-footprint-governance.prd.md#storage-accept-version-dependency) | retained原manifest/artifact/moduleanchor唯一解析，missing/hashconflict停止unsafe sweep/不称matched | [设计](#storage-case-version-dependency) | 同[表首默认](#storage-demand-defaults) | 同[表首默认](#storage-demand-defaults) |
+| [professional_acceptance: storage-accept-service-boundary](runtime-storage-footprint-governance.prd.md#storage-accept-service-boundary) | localroot/restart仅历史条件，append/finality/version/head与redundantarchive仍外部 | [设计](#storage-case-service-boundary) | 同[表首默认](#storage-demand-defaults) | 同[表首默认](#storage-demand-defaults) |
 
 ### 11.1 验证映射表
 
@@ -846,6 +826,11 @@ SC-7 原 [driver storage profile 入口](../../../crates/oasis7_chain_runtime/sr
 
 所有下列行为验证在本次文档编辑中未运行。定义/计划与当前实现、实际执行、发布分别成立；执行须另固定 source/integration/tested tree、config/world/entry/environment/window、exit/result/artifacts，并回 PR 与实际验证记录。target场景尚无完整runner时明确保持待证明，现有test/manual只是有界接收入口，不能伪称已实现或通过。
 新增正式边界的验证使用配套无损手册；原各 AC/NFR 数值及案例保持原负载/路径，不是正式端点、P/R 与冷归档的整体预算或验收替代。
+
+> <a id="storage-val-defaults"></a>**本表 `storage-accept-*` 条款共用采样、证据目标与未证明范围默认（除前 8 行显式单列外）：**
+> - **`S-2500`（共用采样与局部入口基线）**：固定 `2500 heights` / profile / `localSSD` 或适用 fault / target `H`，同 `candidate/config/world/window` 采样；所链 source 为局部定义或现行 manual 入口，本次未运行，无阈值通过声明。
+> - **证据目标默认**：`未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定`。
+> - **未证明范围默认**：`定义/局部material不证明量化阈值/BFT/服务`。
 
 | 上游 requirement / acceptance | 本设计条款 | 独立 obligation / 条件 | 验证 source / ID、层级及候选环境 | 证据目标 | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
@@ -857,27 +842,27 @@ SC-7 原 [driver storage profile 入口](../../../crates/oasis7_chain_runtime/sr
 | [professional_acceptance: storage-generation-g2](runtime-storage-footprint-governance.prd.md#storage-generation-g2) | [G2 设计](#storage-generation-g2-design) | GEN-G2 的 A/B/C 保护与提交后清理独立于 G1 | [局部基线](../../../crates/oasis7_runtime/src/tests/persistence.rs)；目标 required GEN-G2：同候选单 writer 临时目录，第三代 index.tmp open/write/sync 注入、坏 B/健康 A、提交后 GC 失败与重试；比旧 index 字节与全闭包 | PR 中实际 A/B/C 身份、故障窗、工件完整性和回收结果 | 本次未实现/运行；已有 interrupted-save 测试不代签全部窗口 |
 | [professional_acceptance: storage-generation-g3](runtime-storage-footprint-governance.prd.md#storage-generation-g3) | [G3 设计](#storage-generation-g3-design) | GEN-G3 八格、后续组装/World 构造及共享损坏/来源错误负例；返回同代且探测无副作用 | [局部基线](../../../crates/oasis7_runtime/src/tests/persistence.rs)；目标 required GEN-G3：同候选两入口临时目录，取 latest 独占 blobs 后分别缺失/损坏并注入后续构造失败；核对身份与同代材料、零文件/活 World 写入及零 provider/dispatcher 调用，保留 archive/index 负例 | PR 中实际独占/共享对象集合、各格错误、选择及非变更结果 | 本次未实现/运行；不证明业务恢复到最新 head 或正式 serving |
 | [professional_acceptance: storage-generation-cross-boundary](runtime-storage-footprint-governance.prd.md#storage-generation-cross-boundary) | [交叉设计](#storage-generation-cross-boundary-design) | GEN-G1-G3 不把回退当未提交、不把 rename 可见当 durable | [局部基线](../../../crates/oasis7_runtime/src/tests/persistence.rs)；目标 required GEN-G1-G3：同候选单 writer 注入 B 提交后损坏及目录 sync 未确认，分别观察提交分类、候选选择、维护状态和写入 fence | PR 中实际原提交证据、回退身份、同步结果与零旧 World 发布 | 本次未实现/运行；恢复服务闸门的完整证据仍由既有 owner 提供 |
-| [professional_acceptance: storage-accept-ac1](runtime-storage-footprint-governance.prd.md#storage-accept-ac1) | [设计](#storage-case-ac1) | AC-1/SC-1：2500 committed heights llm_bootstrap dev/launcher store≤256 MiB，record引用无dangling | [现有 test/manual](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/tests/retention.rs)；required 目标场景：AC-1/SC-1：2500 committed heights llm_bootstrap dev/launcher store≤256 MiB，record引用无dangling；固定2500 heights/profile/localSSD或适用fault/targetH，同candidate/config/world/window采样；source为局部定义/现行manual入口，未运行，无阈值通过声明 | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-ac2](runtime-storage-footprint-governance.prd.md#storage-accept-ac2) | [设计](#storage-case-ac2) | AC-2/SC-2：提交确认且清理成功后收敛到latest+rollback-safe及外部pin，sidecar≤16 MiB，orphan=0；暂态/降级保留保护数据 | [现有 test/manual](../../../crates/oasis7_runtime/src/tests/persistence.rs)；required 目标场景：AC-2/SC-2：提交确认且清理成功后收敛到latest+rollback-safe及外部pin，sidecar≤16 MiB，orphan=0；暂态/降级保留保护数据；固定2500 heights/profile/localSSD或适用fault/targetH，同candidate/config/world/window采样；source为局部定义/现行manual入口，未运行，无阈值通过声明 | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-ac3](runtime-storage-footprint-governance.prd.md#storage-accept-ac3) | [设计](#storage-case-ac3) | AC-3/SC-4：GC后latest restart，execution root/journal_len/module_registry相同 | [现有 test/manual](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/tests/driver_authoritative_recovery.rs)；required 目标场景：AC-3/SC-4：GC后latest restart，execution root/journal_len/module_registry相同；固定2500 heights/profile/localSSD或适用fault/targetH，同candidate/config/world/window采样；source为局部定义/现行manual入口，未运行，无阈值通过声明 | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-ac4](runtime-storage-footprint-governance.prd.md#storage-accept-ac4) | [设计](#storage-case-ac4) | AC-4：GC中断/partialwrite/pin失败保当前index完整闭包；未知另保候选并隔离旧World写入 | [现有 test/manual](../../../crates/oasis7_runtime/src/tests/persistence.rs)；full 目标场景：AC-4：GC中断/partialwrite/pin失败保当前index完整闭包；未知另保候选并隔离旧World写入；固定2500 heights/profile/localSSD或适用fault/targetH，同candidate/config/world/window采样；source为局部定义/现行manual入口，未运行，无阈值通过声明 | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-ac5](runtime-storage-footprint-governance.prd.md#storage-accept-ac5) | [设计](#storage-case-ac5) | AC-5/SC-6：每policy-retained H由nearestC<=H+canonical log重建原root | [现有 test/manual](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/tests/replay.rs)；required 目标场景：AC-5/SC-6：每policy-retained H由nearestC<=H+canonical log重建原root；固定2500 heights/profile/localSSD或适用fault/targetH，同candidate/config/world/window采样；source为局部定义/现行manual入口，未运行，无阈值通过声明 | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-ac6](runtime-storage-footprint-governance.prd.md#storage-accept-ac6) | [设计](#storage-case-ac6) | AC-6/SC-5：profile/effective_budget/bytes/retained/checkpoint/replay/lastgc/error/degraded可读，无额外扫描 | [现有 test/manual](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/tests/driver_observability.rs)；required 目标场景：AC-6/SC-5：profile/effective_budget/bytes/retained/checkpoint/replay/lastgc/error/degraded可读，无额外扫描；固定2500 heights/profile/localSSD或适用fault/targetH，同candidate/config/world/window采样；source为局部定义/现行manual入口，未运行，无阈值通过声明 | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-ac61](runtime-storage-footprint-governance.prd.md#storage-accept-ac61) | [设计](#storage-case-ac61) | AC-6.1：四入口同枚举无损透传，三wrapper OASIS7_CHAIN_STORAGE_PROFILE非空注入/默认继承/bundle runtime | [现有 test/manual](../../../testing-manual.md)；required 目标场景：AC-6.1：四入口同枚举无损透传，三wrapper OASIS7_CHAIN_STORAGE_PROFILE非空注入/默认继承/bundle runtime；固定2500 heights/profile/localSSD或适用fault/targetH，同candidate/config/world/window采样；source为局部定义/现行manual入口，未运行，无阈值通过声明 | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-ac7](runtime-storage-footprint-governance.prd.md#storage-accept-ac7) | [设计](#storage-case-ac7) | AC-7/SC-3：2500 heights snapshot≤512KiB，archive区间读取+链路校验 | [现有 test/manual](../../../crates/oasis7_runtime/src/tests/persistence.rs)；required 目标场景：AC-7/SC-3：2500 heights snapshot≤512KiB，archive区间读取+链路校验；固定2500 heights/profile/localSSD或适用fault/targetH，同candidate/config/world/window采样；source为局部定义/现行manual入口，未运行，无阈值通过声明 | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-ac8](runtime-storage-footprint-governance.prd.md#storage-accept-ac8) | [设计](#storage-case-ac8) | AC-8：required/full分别含footprint/restart/failsafe/profile/archive/retained replay及独立G1/G2/G3/交叉矩阵 | [现有 test/manual](../../../testing-manual.md)；required 目标场景：AC-8：required/full分别含footprint/restart/failsafe/profile/archive/retained replay及独立G1/G2/G3/交叉矩阵；固定2500 heights/profile/localSSD或适用fault/targetH，同candidate/config/world/window采样；source为局部定义/现行manual入口，未运行，无阈值通过声明 | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-sc7](runtime-storage-footprint-governance.prd.md#storage-accept-sc7) | [设计](#storage-case-sc7) | SC-7：release_default hot_head_heights≤checkpoint_interval，不重复保留额外同区间snapshot | [profile 配置局部验证方法](../../../testing-manual.md#storage-profile-retention-density-validation)；`storage_profiles_scale_retention_density` 定义断言 `release_default.execution_hot_head_heights == 64` 且等于 `execution_checkpoint_interval`；64 仅为当前 source 定义，不新增固定合同数值。未运行；不证明实际保留窗口、exact-height restore、2500 heights footprint 或未重复保留 snapshot；required 目标场景：SC-7：release_default hot_head_heights≤checkpoint_interval，不重复保留额外同区间snapshot；固定2500 heights/profile/localSSD或适用fault/targetH，同candidate/config/world/window采样；source为局部定义/现行manual入口，未运行，无阈值通过声明 | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-nfr1](runtime-storage-footprint-governance.prd.md#storage-accept-nfr1) | [设计](#storage-case-nfr1) | NFR-1：2500 heights node root≤384MiB且store≤256MiB | [现有 test/manual](../../../testing-manual.md)；required 目标场景：NFR-1：2500 heights node root≤384MiB且store≤256MiB；固定2500 heights/profile/localSSD或适用fault/targetH，同candidate/config/world/window采样；source为局部定义/现行manual入口，未运行，无阈值通过声明 | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-nfr2](runtime-storage-footprint-governance.prd.md#storage-accept-nfr2) | [设计](#storage-case-nfr2) | NFR-2：2500 heights localSSD sweep p95≤500ms | [现有 test/manual](../../../testing-manual.md)；required 目标场景：NFR-2：2500 heights localSSD sweep p95≤500ms；固定2500 heights/profile/localSSD或适用fault/targetH，同candidate/config/world/window采样；source为局部定义/现行manual入口，未运行，无阈值通过声明 | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-nfr3](runtime-storage-footprint-governance.prd.md#storage-accept-nfr3) | [设计](#storage-case-nfr3) | NFR-3：default latest restart p95≤5s | [现有 test/manual](../../../testing-manual.md)；required 目标场景：NFR-3：default latest restart p95≤5s；固定2500 heights/profile/localSSD或适用fault/targetH，同candidate/config/world/window采样；source为局部定义/现行manual入口，未运行，无阈值通过声明 | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-nfr4](runtime-storage-footprint-governance.prd.md#storage-accept-nfr4) | [设计](#storage-case-nfr4) | NFR-4：优化不能降低replay/recovery确定性，相关回归100% | [现有 test/manual](../../../testing-manual.md)；required 目标场景：NFR-4：优化不能降低replay/recovery确定性，相关回归100%；固定2500 heights/profile/localSSD或适用fault/targetH，同candidate/config/world/window采样；source为局部定义/现行manual入口，未运行，无阈值通过声明 | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-nfr5](runtime-storage-footprint-governance.prd.md#storage-accept-nfr5) | [设计](#storage-case-nfr5) | NFR-5：所有policy retained heights replay成功100%且原root相等 | [现有 test/manual](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/tests/replay.rs)；required 目标场景：NFR-5：所有policy retained heights replay成功100%且原root相等；固定2500 heights/profile/localSSD或适用fault/targetH，同candidate/config/world/window采样；source为局部定义/现行manual入口，未运行，无阈值通过声明 | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-nfr6](runtime-storage-footprint-governance.prd.md#storage-accept-nfr6) | [设计](#storage-case-nfr6) | NFR-6：metrics采集发布频率不高于每1s一次，额外CPU≤5% local单节点 | [现有 test/manual](../../../testing-manual.md)；required 目标场景：NFR-6：metrics采集发布频率不高于每1s一次，额外CPU≤5% local单节点；固定2500 heights/profile/localSSD或适用fault/targetH，同candidate/config/world/window采样；source为局部定义/现行manual入口，未运行，无阈值通过声明 | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-nfr7](runtime-storage-footprint-governance.prd.md#storage-accept-nfr7) | [设计](#storage-case-nfr7) | NFR-7：soak显式更高占用、metrics增长/可配上限 | [现有 test/manual](../../../testing-manual.md)；required 目标场景：NFR-7：soak显式更高占用、metrics增长/可配上限；固定2500 heights/profile/localSSD或适用fault/targetH，同candidate/config/world/window采样；source为局部定义/现行manual入口，未运行，无阈值通过声明 | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-compression](runtime-storage-footprint-governance.prd.md#storage-accept-compression) | [设计](#storage-case-compression) | 原payload content_hash不变，compressed header后更小才压缩，读回rawbytes | [现有 test/manual](../../../testing-manual.md)；required 目标场景：原payload content_hash不变，compressed header后更小才压缩，读回rawbytes；固定2500 heights/profile/localSSD或适用fault/targetH，同candidate/config/world/window采样；source为局部定义/现行manual入口，未运行，无阈值通过声明 | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-cold-range](runtime-storage-footprint-governance.prd.md#storage-accept-cold-range) | [设计](#storage-case-cold-range) | continuous latest hot range/shared coldanchor scan seek同边界，pack len/offset/hash与canonical/legacy别名回填 | [现有 test/manual](../../../testing-manual.md)；required 目标场景：continuous latest hot range/shared coldanchor scan seek同边界，pack len/offset/hash与canonical/legacy别名回填；固定2500 heights/profile/localSSD或适用fault/targetH，同candidate/config/world/window采样；source为局部定义/现行manual入口，未运行，无阈值通过声明 | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-legacy-height](runtime-storage-footprint-governance.prd.md#storage-accept-legacy-height) | [设计](#storage-case-legacy-height) | v3新写/V1V2兼容，stale/noncontiguous heightfailclosed；legacy仅latest-safe无aggressiveGC | [现有 test/manual](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/tests/driver_authoritative_recovery.rs)；required 目标场景：v3新写/V1V2兼容，stale/noncontiguous heightfailclosed；legacy仅latest-safe无aggressiveGC；固定2500 heights/profile/localSSD或适用fault/targetH，同candidate/config/world/window采样；source为局部定义/现行manual入口，未运行，无阈值通过声明 | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-save-failure](runtime-storage-footprint-governance.prd.md#storage-accept-save-failure) | [设计](#storage-case-save-failure) | save满盘/新generation中断按G1区分三态，保护材料不恢复旧写权，维护失败不撤销提交；pin/latestmissing停止，replay mismatch阻aggressiveGC | [现有 test/manual](../../../crates/oasis7_runtime/src/tests/persistence.rs)；full 目标场景：save满盘/新generation中断按G1区分三态，保护材料不恢复旧写权，维护失败不撤销提交；pin/latestmissing停止，replay mismatch阻aggressiveGC；固定2500 heights/profile/localSSD或适用fault/targetH，同candidate/config/world/window采样；source为局部定义/现行manual入口，未运行，无阈值通过声明 | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-single-writer](runtime-storage-footprint-governance.prd.md#storage-accept-single-writer) | [设计](#storage-case-single-writer) | 仅runtime指定根删除，显式pin/无mtime猜测，第二writer检测阻止、metrics不新增payload | [现有 test/manual](../../../testing-manual.md)；required 目标场景：仅runtime指定根删除，显式pin/无mtime猜测，第二writer检测阻止、metrics不新增payload；固定2500 heights/profile/localSSD或适用fault/targetH，同candidate/config/world/window采样；source为局部定义/现行manual入口，未运行，无阈值通过声明 | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-version-dependency](runtime-storage-footprint-governance.prd.md#storage-accept-version-dependency) | [设计](#storage-case-version-dependency) | retained原manifest/artifact/moduleanchor唯一解析，missing/hashconflict停止unsafe sweep/不称matched | [现有 test/manual](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/tests/replay.rs)；required 目标场景：retained原manifest/artifact/moduleanchor唯一解析，missing/hashconflict停止unsafe sweep/不称matched；固定2500 heights/profile/localSSD或适用fault/targetH，同candidate/config/world/window采样；source为局部定义/现行manual入口，未运行，无阈值通过声明 | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | 定义/局部material不证明量化阈值/BFT/服务 |
-| [professional_acceptance: storage-accept-service-boundary](runtime-storage-footprint-governance.prd.md#storage-accept-service-boundary) | [设计](#storage-case-service-boundary) | localroot/restart仅历史条件，append/finality/version/head与redundantarchive仍外部 | [现行 manual](../../../testing-manual.md)；精确局部 source ../../testing/templates/state-sync-closure-evidence-packet-template.md（定义/入口，非执行证据）；full 目标场景：localroot/restart仅历史条件，append/finality/version/head与redundantarchive仍外部；固定2500 heights/profile/localSSD或适用fault/targetH，同candidate/config/world/window采样；source为局部定义/现行manual入口，未运行，无阈值通过声明 | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | 定义/局部material不证明量化阈值/BFT/服务 |
+| [professional_acceptance: storage-accept-ac1](runtime-storage-footprint-governance.prd.md#storage-accept-ac1) | [设计](#storage-case-ac1) | AC-1/SC-1：2500 committed heights llm_bootstrap dev/launcher store≤256 MiB，record引用无dangling | [现有 test/manual](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/tests/retention.rs)；required 目标场景（核验本行条件，按表首 `S-2500` 基线采样） | 同[表首默认](#storage-val-defaults) | 同[表首默认](#storage-val-defaults) |
+| [professional_acceptance: storage-accept-ac2](runtime-storage-footprint-governance.prd.md#storage-accept-ac2) | [设计](#storage-case-ac2) | AC-2/SC-2：提交确认且清理成功后收敛到latest+rollback-safe及外部pin，sidecar≤16 MiB，orphan=0；暂态/降级保留保护数据 | [现有 test/manual](../../../crates/oasis7_runtime/src/tests/persistence.rs)；required 目标场景（核验本行条件，按表首 `S-2500` 基线采样） | 同[表首默认](#storage-val-defaults) | 同[表首默认](#storage-val-defaults) |
+| [professional_acceptance: storage-accept-ac3](runtime-storage-footprint-governance.prd.md#storage-accept-ac3) | [设计](#storage-case-ac3) | AC-3/SC-4：GC后latest restart，execution root/journal_len/module_registry相同 | [现有 test/manual](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/tests/driver_authoritative_recovery.rs)；required 目标场景（核验本行条件，按表首 `S-2500` 基线采样） | 同[表首默认](#storage-val-defaults) | 同[表首默认](#storage-val-defaults) |
+| [professional_acceptance: storage-accept-ac4](runtime-storage-footprint-governance.prd.md#storage-accept-ac4) | [设计](#storage-case-ac4) | AC-4：GC中断/partialwrite/pin失败保当前index完整闭包；未知另保候选并隔离旧World写入 | [现有 test/manual](../../../crates/oasis7_runtime/src/tests/persistence.rs)；full 目标场景（核验本行条件，按表首 `S-2500` 基线采样） | 同[表首默认](#storage-val-defaults) | 同[表首默认](#storage-val-defaults) |
+| [professional_acceptance: storage-accept-ac5](runtime-storage-footprint-governance.prd.md#storage-accept-ac5) | [设计](#storage-case-ac5) | AC-5/SC-6：每policy-retained H由nearestC<=H+canonical log重建原root | [现有 test/manual](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/tests/replay.rs)；required 目标场景（核验本行条件，按表首 `S-2500` 基线采样） | 同[表首默认](#storage-val-defaults) | 同[表首默认](#storage-val-defaults) |
+| [professional_acceptance: storage-accept-ac6](runtime-storage-footprint-governance.prd.md#storage-accept-ac6) | [设计](#storage-case-ac6) | AC-6/SC-5：profile/effective_budget/bytes/retained/checkpoint/replay/lastgc/error/degraded可读，无额外扫描 | [现有 test/manual](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/tests/driver_observability.rs)；required 目标场景（核验本行条件，按表首 `S-2500` 基线采样） | 同[表首默认](#storage-val-defaults) | 同[表首默认](#storage-val-defaults) |
+| [professional_acceptance: storage-accept-ac61](runtime-storage-footprint-governance.prd.md#storage-accept-ac61) | [设计](#storage-case-ac61) | AC-6.1：四入口同枚举无损透传，三wrapper OASIS7_CHAIN_STORAGE_PROFILE非空注入/默认继承/bundle runtime | [现有 test/manual](../../../testing-manual.md)；required 目标场景（核验本行条件，按表首 `S-2500` 基线采样） | 同[表首默认](#storage-val-defaults) | 同[表首默认](#storage-val-defaults) |
+| [professional_acceptance: storage-accept-ac7](runtime-storage-footprint-governance.prd.md#storage-accept-ac7) | [设计](#storage-case-ac7) | AC-7/SC-3：2500 heights snapshot≤512KiB，archive区间读取+链路校验 | [现有 test/manual](../../../crates/oasis7_runtime/src/tests/persistence.rs)；required 目标场景（核验本行条件，按表首 `S-2500` 基线采样） | 同[表首默认](#storage-val-defaults) | 同[表首默认](#storage-val-defaults) |
+| [professional_acceptance: storage-accept-ac8](runtime-storage-footprint-governance.prd.md#storage-accept-ac8) | [设计](#storage-case-ac8) | AC-8：required/full分别含footprint/restart/failsafe/profile/archive/retained replay及独立G1/G2/G3/交叉矩阵 | [现有 test/manual](../../../testing-manual.md)；required 目标场景（核验本行条件，按表首 `S-2500` 基线采样） | 同[表首默认](#storage-val-defaults) | 同[表首默认](#storage-val-defaults) |
+| [professional_acceptance: storage-accept-sc7](runtime-storage-footprint-governance.prd.md#storage-accept-sc7) | [设计](#storage-case-sc7) | SC-7：release_default hot_head_heights≤checkpoint_interval，不重复保留额外同区间snapshot | [profile 配置局部验证方法](../../../testing-manual.md#storage-profile-retention-density-validation)；`storage_profiles_scale_retention_density` 定义断言 `release_default.execution_hot_head_heights == 64` 且等于 `execution_checkpoint_interval`；64 仅为当前 source 定义，不新增固定合同数值。未运行；不证明实际保留窗口、exact-height restore、2500 heights footprint 或未重复保留 snapshot；required 目标场景（核验本行条件，按表首 `S-2500` 基线采样） | 同[表首默认](#storage-val-defaults) | 同[表首默认](#storage-val-defaults) |
+| [professional_acceptance: storage-accept-nfr1](runtime-storage-footprint-governance.prd.md#storage-accept-nfr1) | [设计](#storage-case-nfr1) | NFR-1：2500 heights node root≤384MiB且store≤256MiB | [现有 test/manual](../../../testing-manual.md)；required 目标场景（核验本行条件，按表首 `S-2500` 基线采样） | 同[表首默认](#storage-val-defaults) | 同[表首默认](#storage-val-defaults) |
+| [professional_acceptance: storage-accept-nfr2](runtime-storage-footprint-governance.prd.md#storage-accept-nfr2) | [设计](#storage-case-nfr2) | NFR-2：2500 heights localSSD sweep p95≤500ms | [现有 test/manual](../../../testing-manual.md)；required 目标场景（核验本行条件，按表首 `S-2500` 基线采样） | 同[表首默认](#storage-val-defaults) | 同[表首默认](#storage-val-defaults) |
+| [professional_acceptance: storage-accept-nfr3](runtime-storage-footprint-governance.prd.md#storage-accept-nfr3) | [设计](#storage-case-nfr3) | NFR-3：default latest restart p95≤5s | [现有 test/manual](../../../testing-manual.md)；required 目标场景（核验本行条件，按表首 `S-2500` 基线采样） | 同[表首默认](#storage-val-defaults) | 同[表首默认](#storage-val-defaults) |
+| [professional_acceptance: storage-accept-nfr4](runtime-storage-footprint-governance.prd.md#storage-accept-nfr4) | [设计](#storage-case-nfr4) | NFR-4：优化不能降低replay/recovery确定性，相关回归100% | [现有 test/manual](../../../testing-manual.md)；required 目标场景（核验本行条件，按表首 `S-2500` 基线采样） | 同[表首默认](#storage-val-defaults) | 同[表首默认](#storage-val-defaults) |
+| [professional_acceptance: storage-accept-nfr5](runtime-storage-footprint-governance.prd.md#storage-accept-nfr5) | [设计](#storage-case-nfr5) | NFR-5：所有policy retained heights replay成功100%且原root相等 | [现有 test/manual](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/tests/replay.rs)；required 目标场景（核验本行条件，按表首 `S-2500` 基线采样） | 同[表首默认](#storage-val-defaults) | 同[表首默认](#storage-val-defaults) |
+| [professional_acceptance: storage-accept-nfr6](runtime-storage-footprint-governance.prd.md#storage-accept-nfr6) | [设计](#storage-case-nfr6) | NFR-6：metrics采集发布频率不高于每1s一次，额外CPU≤5% local单节点 | [现有 test/manual](../../../testing-manual.md)；required 目标场景（核验本行条件，按表首 `S-2500` 基线采样） | 同[表首默认](#storage-val-defaults) | 同[表首默认](#storage-val-defaults) |
+| [professional_acceptance: storage-accept-nfr7](runtime-storage-footprint-governance.prd.md#storage-accept-nfr7) | [设计](#storage-case-nfr7) | NFR-7：soak显式更高占用、metrics增长/可配上限 | [现有 test/manual](../../../testing-manual.md)；required 目标场景（核验本行条件，按表首 `S-2500` 基线采样） | 同[表首默认](#storage-val-defaults) | 同[表首默认](#storage-val-defaults) |
+| [professional_acceptance: storage-accept-compression](runtime-storage-footprint-governance.prd.md#storage-accept-compression) | [设计](#storage-case-compression) | 原payload content_hash不变，compressed header后更小才压缩，读回rawbytes | [现有 test/manual](../../../testing-manual.md)；required 目标场景（核验本行条件，按表首 `S-2500` 基线采样） | 同[表首默认](#storage-val-defaults) | 同[表首默认](#storage-val-defaults) |
+| [professional_acceptance: storage-accept-cold-range](runtime-storage-footprint-governance.prd.md#storage-accept-cold-range) | [设计](#storage-case-cold-range) | continuous latest hot range/shared coldanchor scan seek同边界，pack len/offset/hash与canonical/legacy别名回填 | [现有 test/manual](../../../testing-manual.md)；required 目标场景（核验本行条件，按表首 `S-2500` 基线采样） | 同[表首默认](#storage-val-defaults) | 同[表首默认](#storage-val-defaults) |
+| [professional_acceptance: storage-accept-legacy-height](runtime-storage-footprint-governance.prd.md#storage-accept-legacy-height) | [设计](#storage-case-legacy-height) | v3新写/V1V2兼容，stale/noncontiguous heightfailclosed；legacy仅latest-safe无aggressiveGC | [现有 test/manual](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/tests/driver_authoritative_recovery.rs)；required 目标场景（核验本行条件，按表首 `S-2500` 基线采样） | 同[表首默认](#storage-val-defaults) | 同[表首默认](#storage-val-defaults) |
+| [professional_acceptance: storage-accept-save-failure](runtime-storage-footprint-governance.prd.md#storage-accept-save-failure) | [设计](#storage-case-save-failure) | save满盘/新generation中断按G1区分三态，保护材料不恢复旧写权，维护失败不撤销提交；pin/latestmissing停止，replay mismatch阻aggressiveGC | [现有 test/manual](../../../crates/oasis7_runtime/src/tests/persistence.rs)；full 目标场景（核验本行条件，按表首 `S-2500` 基线采样） | 同[表首默认](#storage-val-defaults) | 同[表首默认](#storage-val-defaults) |
+| [professional_acceptance: storage-accept-single-writer](runtime-storage-footprint-governance.prd.md#storage-accept-single-writer) | [设计](#storage-case-single-writer) | 仅runtime指定根删除，显式pin/无mtime猜测，第二writer检测阻止、metrics不新增payload | [现有 test/manual](../../../testing-manual.md)；required 目标场景（核验本行条件，按表首 `S-2500` 基线采样） | 同[表首默认](#storage-val-defaults) | 同[表首默认](#storage-val-defaults) |
+| [professional_acceptance: storage-accept-version-dependency](runtime-storage-footprint-governance.prd.md#storage-accept-version-dependency) | [设计](#storage-case-version-dependency) | retained原manifest/artifact/moduleanchor唯一解析，missing/hashconflict停止unsafe sweep/不称matched | [现有 test/manual](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/tests/replay.rs)；required 目标场景（核验本行条件，按表首 `S-2500` 基线采样） | 同[表首默认](#storage-val-defaults) | 同[表首默认](#storage-val-defaults) |
+| [professional_acceptance: storage-accept-service-boundary](runtime-storage-footprint-governance.prd.md#storage-accept-service-boundary) | [设计](#storage-case-service-boundary) | localroot/restart仅历史条件，append/finality/version/head与redundantarchive仍外部 | [现行 manual](../../../testing-manual.md)；精确局部 source ../../testing/templates/state-sync-closure-evidence-packet-template.md（定义/入口，非执行证据）；full 目标场景（核验本行条件，按表首 `S-2500` 基线采样） | 同[表首默认](#storage-val-defaults) | 同[表首默认](#storage-val-defaults) |

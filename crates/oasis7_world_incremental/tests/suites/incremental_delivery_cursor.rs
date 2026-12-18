@@ -11,13 +11,21 @@ use oasis7_world_incremental::{
     incremental_delivery_cursor::*, incremental_field_member::*, incremental_field_read::*,
 };
 use oasis7_world_state::ProductValidationDeliveryCursor;
-#[allow(dead_code)]
 #[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
 use fixture::{Directory, logical, physical};
 #[test]
 fn era_and_event_cursor_survive_real_cold_root_reads() {
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    exercise_era_and_event_cursor_cold_root_reads(&[PageCompression::Raw]);
+}
+
+#[test]
+fn era_and_event_cursor_survive_real_cold_root_reads_zstd() {
+    exercise_era_and_event_cursor_cold_root_reads(&[PageCompression::Zstd]);
+}
+
+fn exercise_era_and_event_cursor_cold_root_reads(compressions: &[PageCompression]) {
+    for &compression in compressions {
         let dir = Directory::new();
         let path = dir.0.join("pages");
         let producer = MemoryBudget::new(32 << 20, 1 << 20).unwrap();

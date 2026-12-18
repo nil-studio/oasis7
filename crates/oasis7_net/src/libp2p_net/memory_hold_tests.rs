@@ -189,8 +189,10 @@ fn held_pinned_codec_bounds_oversize_and_malformed_allocations_before_release() 
         malformed.push(key); // An indefinite key's final bogus segment must remain bounded.
         malformed.push(b"\xa2\x67payload\x80\x7f\x61\xff\xff\x00".to_vec());
         for bytes in malformed {
-            let mut codec = RequestCodec::default();
-            codec.outbound_memory = Some(pool.rpc().unwrap());
+            let mut codec = RequestCodec {
+                outbound_memory: Some(pool.rpc().unwrap()),
+                ..Default::default()
+            };
             assert!(
                 codec
                     .read_response(&protocol, &mut Cursor::new(bytes))
@@ -207,8 +209,10 @@ fn held_pinned_codec_bounds_oversize_and_malformed_allocations_before_release() 
             let length = RPC_RESPONSE_ENCODED_MAX + extra - bytes.len() - 4;
             bytes.extend_from_slice(&(length as u32).to_be_bytes());
             bytes.resize(RPC_RESPONSE_ENCODED_MAX + extra, 0);
-            let mut codec = RequestCodec::default();
-            codec.outbound_memory = Some(pool.rpc().unwrap());
+            let mut codec = RequestCodec {
+                outbound_memory: Some(pool.rpc().unwrap()),
+                ..Default::default()
+            };
             let mut source = Cursor::new(bytes);
             let response = codec.read_response(&protocol, &mut source).await;
             if extra == 0 {

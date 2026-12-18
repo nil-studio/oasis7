@@ -10,7 +10,6 @@ use oasis7_runtime::{
     WorldState, incremental_field_member::*, incremental_field_read::*,
     incremental_fixed_economy_records::*,
 };
-#[allow(dead_code)]
 #[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
 use fixture::{Directory, logical};
@@ -294,11 +293,16 @@ fn literal_key(field: FixedEconomyFieldV1, name: Option<&str>) -> (WorldFieldKey
 }
 #[test]
 fn fixed_economy_all_original_primitives_have_root_only_cold_literal_oracles() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
+    exercise_fixed_economy_cold_literal_oracles(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn fixed_economy_all_original_primitives_have_root_only_cold_literal_oracles_zstd() {
+    exercise_fixed_economy_cold_literal_oracles(&[PageCompression::Zstd]);
+}
+
+fn exercise_fixed_economy_cold_literal_oracles(compressions: &[PageCompression]) {
     for &compression in compressions {
         let directory = Directory::new();
         let path = directory.0.join("pages");

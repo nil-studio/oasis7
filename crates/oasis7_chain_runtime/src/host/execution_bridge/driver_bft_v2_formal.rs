@@ -274,20 +274,30 @@ impl FormalBftReadExecutionV1 {
         &self,
         actions: Vec<NodeConsensusAction>,
     ) -> Result<BftBlockV2, String> {
-        let actions_cbor = serde_cbor::to_vec(&actions)
-            .map_err(|error| format!("encode formal BFT actions: {error}"))?;
-        if actions_cbor.is_empty() || actions_cbor.len() > BFT_MAX_ACTIONS_CBOR_BYTES_V2 {
-            return Err("formal BFT actions exceed the protocol byte bound".into());
-        }
-        let action_root = super::super::action_root(actions.as_slice())?;
+        let actions_cbor = super::encode_bounded_actions(
+            &actions,
+            BFT_MAX_ACTIONS_CBOR_BYTES_V2,
+            "formal BFT actions exceed the protocol byte bound",
+        )?;
         let height = self.height();
         let parent_ref = self.handoff.handoff_head().record_id.as_str();
-        let (input_transition, input_transition_ref) = super::transition_metadata_for_schedule(
-            &self.schedule,
-            actions.as_slice(),
-            has_set_change_action_from_actions(&self.schedule, &actions)?,
-            None,
-        )?;
+        let (action_root, input_transition, input_transition_ref) = {
+            let context = super::make_commit_context_for_binding(
+                self.schedule.scope(),
+                self.schedule.authority_epoch(),
+                FORMAL_BFT_EXECUTION_TICK_AUTHORITY,
+                self.schedule.height(),
+                "00".repeat(32),
+                actions,
+            )?;
+            let decoded = super::super::decode_closed_runtime_actions(&context)?;
+            let (transition, transition_ref) = super::transition_metadata_for_schedule(
+                &self.schedule,
+                super::has_validator_set_change_action_v2(&decoded),
+                None,
+            )?;
+            (context.action_root, transition, transition_ref)
+        };
         let mut block = BftBlockV2 {
             protocol_version: BFT_PROTOCOL_VERSION_V2,
             scope: self.target.scope().clone(),
@@ -801,9 +811,7 @@ fn formal_execution_input_hash(
         manifest_hash: block.manifest_hash.as_str(),
         action_root: block.action_root.as_str(),
     };
-    let bytes = serde_cbor::to_vec(&payload)
-        .map_err(|error| format!("encode formal BFT execution input: {error}"))?;
-    Ok(blake3_hex(&bytes))
+    super::cbor_digest(&payload, "encode formal BFT execution input", None)
 }
 
 fn newly_recorded_results(
@@ -812,50 +820,50 @@ fn newly_recorded_results(
 ) -> Result<Vec<CanonicalIntentResultV1>, String> {
     let old = &parent.capability_revocation_state().world_service_results;
     let current = &after.capability_revocation_state().world_service_results;
+    let changed = current
+        .iter()
+        .filter(|(key, value)| old.get(*key) != Some(*value));
+    collect_formal_results(changed.map(|(_, value)| {
+        serde::Deserialize::deserialize(value)
+            .map_err(|error| format!("decode new formal BFT World result: {error}"))
+    }))
+}
+
+fn collect_formal_results<T>(
+    decoded: impl Iterator<Item = Result<T, String>>,
+) -> Result<Vec<T>, String> {
+    const LIMIT: usize = 1024;
     let mut results = Vec::new();
-    for (key, value) in current {
-        if old.get(key) == Some(value) {
-            continue;
+    let mut overflow = false;
+    for result in decoded {
+        // Decode even after overflow so a malformed record still takes precedence.
+        let result = result?;
+        if results.len() == LIMIT {
+            overflow = true;
+        } else {
+            results.push(result);
         }
-        let result: CanonicalIntentResultV1 = serde_json::from_value(value.clone())
-            .map_err(|error| format!("decode new formal BFT World result: {error}"))?;
-        results.push(result);
     }
-    if results.len() > 1024 {
+    if overflow {
         return Err("formal BFT candidate has too many new World results".into());
     }
     Ok(results)
-}
-
-fn has_set_change_action_from_actions(
-    schedule: &BftHeightProposerScheduleV2,
-    actions: &[NodeConsensusAction],
-) -> Result<bool, String> {
-    let context = super::make_commit_context_for_binding(
-        schedule.scope(),
-        schedule.authority_epoch(),
-        FORMAL_BFT_EXECUTION_TICK_AUTHORITY,
-        schedule.height(),
-        "00".repeat(32),
-        actions,
-    )?;
-    let decoded = super::super::decode_closed_runtime_actions(&context)?;
-    Ok(super::has_validator_set_change_action_v2(&decoded))
 }
 
 fn closed_material_digest(
     record: &CanonicalRecordV1,
     material: &ClosedRecord,
 ) -> Result<String, String> {
-    let bytes = serde_cbor::to_vec(&(record, material))
-        .map_err(|error| format!("encode qualified H closure digest: {error}"))?;
-    if bytes.len()
-        > oasis7_distfs::controlled_authority::replicated_protocol::package::MAX_RECORD_BYTES
-            + 1024 * 1024
-    {
-        return Err("qualified H closure exceeds formal BFT input byte bound".into());
-    }
-    Ok(blake3_hex(&bytes))
+    let limit = oasis7_distfs::controlled_authority::replicated_protocol::package::MAX_RECORD_BYTES
+        + 1024 * 1024;
+    super::cbor_digest(
+        &(record, material),
+        "encode qualified H closure digest",
+        Some((
+            limit,
+            "qualified H closure exceeds formal BFT input byte bound",
+        )),
+    )
 }
 
 // Test-only bridge for the trusted shipping CLI process owner; no production export.

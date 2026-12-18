@@ -1,6 +1,6 @@
 # 开发 Agent 自测操作手册：独立试玩与修复闭环
 
-- Owner role：qa_engineer；固定设计基线：`eng-cc/oasis7@e524debf4584e5e6f2ae5baf9d877e78c9d7bf7d`。
+- Owner role：qa_engineer；固定设计基线：`nil-studio/oasis7@e524debf4584e5e6f2ae5baf9d877e78c9d7bf7d`。
 - 合同：[自主试玩系统设计](../governance/agent-runtime-self-playtest.design.md)；策略：[testing PRD](../prd.md)、[总测试手册](../../../testing-manual.md)。
 - 本手册是开发自测的唯一操作入口；配套格式：[试玩任务模板](../templates/agent-runtime-playtester-task.template.md)、[报告模板](../templates/agent-runtime-playtest-report.template.md)。试玩 subagent 仍使用实际交付的正式游戏 Skill。
 

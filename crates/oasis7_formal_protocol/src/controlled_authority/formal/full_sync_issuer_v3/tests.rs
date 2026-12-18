@@ -21,11 +21,23 @@ mod migration_resume_tests;
 mod registry_capacity_tests;
 
 fn key(value: u8) -> SigningKey {
-    SigningKey::from_bytes(&[value; 32])
+    static KEYS: std::sync::OnceLock<Vec<SigningKey>> = std::sync::OnceLock::new();
+    KEYS.get_or_init(|| {
+        (0..=u8::MAX)
+            .map(|i| SigningKey::from_bytes(&[i; 32]))
+            .collect()
+    })[value as usize]
+        .clone()
 }
 
 fn public(value: u8) -> String {
-    hex::encode(key(value).verifying_key().as_bytes())
+    static PUBLICS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    PUBLICS.get_or_init(|| {
+        (0..=u8::MAX)
+            .map(|i| hex::encode(key(i).verifying_key().as_bytes()))
+            .collect()
+    })[value as usize]
+        .clone()
 }
 
 fn hash(value: u8) -> String {
@@ -162,6 +174,82 @@ fn capacity_id(domain: u8, sequence: u64) -> String {
     hex::encode(capacity_bytes(domain, sequence))
 }
 
+fn v2_capacity_history_triplet(
+    policy: &VerifiedFullSyncIssuerPolicyV2,
+) -> (
+    VerifiedFullSyncIssuerStateV2,
+    VerifiedFullSyncIssuerStateV2,
+    VerifiedFullSyncIssuerStateV2,
+) {
+    let mut state =
+        VerifiedFullSyncIssuerStateV2::from_committed_records(policy.clone(), vec![]).unwrap();
+    let target = FullSyncIssuerTargetV2 {
+        node_public_key: public(5),
+        role: FullSyncReadRoleV2::StateSync,
+    };
+    let mut v2_1022 = None;
+    let mut v2_1023 = None;
+    for sequence in 1..=1_024u64 {
+        let operation = if sequence == 1 {
+            FullSyncIssuerOperationV2::Issue {
+                not_before_unix_ms: 1_000,
+                expires_unix_ms: 1_000_000,
+            }
+        } else {
+            FullSyncIssuerOperationV2::Replace {
+                not_before_unix_ms: 1_000,
+                expires_unix_ms: 1_000_000,
+            }
+        };
+        let command = SignedFullSyncIssuerCommandV2::sign(
+            FullSyncIssuerCommandBodyV2 {
+                schema_version: 2,
+                world: policy.body().world.clone(),
+                authority_epoch: policy.body().authority_epoch,
+                scope_digest: policy.scope_digest().into(),
+                policy_digest: policy.policy_digest().into(),
+                signer_generation: policy.body().signer_generation,
+                transition: None,
+                target: target.clone(),
+                operation,
+                expected_head: state.anchor().clone(),
+                expected_target_generation: sequence - 1,
+                request_id: capacity_id(70, sequence),
+                command_nonce: capacity_id(71, sequence),
+            },
+            &key(2),
+        )
+        .unwrap();
+        let prepared = state.prepare(command).unwrap();
+        let record = prepared.record().unwrap().clone();
+        let query = SignedFullSyncIssuerQueryV2::sign(
+            policy,
+            record.previous_anchor.clone(),
+            capacity_bytes(72, sequence),
+            &key(3),
+        )
+        .unwrap();
+        let observation = SignedFullSyncIssuerObservationV2::sign(
+            FullSyncIssuerObservationBodyV2 {
+                schema_version: 2,
+                query,
+                current_anchor: record.previous_anchor.clone(),
+            },
+            &key(4),
+        )
+        .unwrap();
+        let receipt = SignedFullSyncIssuerReceiptV2::sign(observation, &record, &key(4)).unwrap();
+        state = prepared.commit(receipt).unwrap().state().clone();
+        if sequence == 1_022 {
+            v2_1022 = Some(state.clone());
+        } else if sequence == 1_023 {
+            v2_1023 = Some(state.clone());
+        }
+    }
+    (v2_1022.unwrap(), v2_1023.unwrap(), state)
+}
+
+#[allow(dead_code)]
 fn v2_state_with_capacity_history(
     policy: &VerifiedFullSyncIssuerPolicyV2,
     count: u64,
@@ -404,7 +492,7 @@ fn v3_migration_prepares_one_successor_after_verified_v2_prefix() {
 fn v3_migration_and_lease_share_the_lifecycle_record_capacity() {
     let old = old_policy();
     let v3 = new_policy(&old);
-    let full_v2 = v2_state_with_capacity_history(&old, 1_024);
+    let (v2_1022, v2_1023, full_v2) = v2_capacity_history_triplet(&old);
     assert_eq!(full_v2.records().len(), 1_024);
 
     let full_anchor = full_v2.anchor().clone();
@@ -430,11 +518,6 @@ fn v3_migration_and_lease_share_the_lifecycle_record_capacity() {
     assert_eq!(full_v2.anchor(), &full_anchor);
     assert_eq!(full_v2.records().len(), 1_024);
 
-    let v2_1023 = VerifiedFullSyncIssuerStateV2::from_committed_records(
-        old.clone(),
-        full_v2.records()[..1_023].to_vec(),
-    )
-    .unwrap();
     let (v3_at_capacity, _) = migrated_state(&old, &v3, &v2_1023, 133);
     assert_eq!(v3_at_capacity.v2_prefix().len(), 1_023);
     assert_eq!(v3_at_capacity.entries().len(), 1);
@@ -456,11 +539,6 @@ fn v3_migration_and_lease_share_the_lifecycle_record_capacity() {
         1_024
     );
 
-    let v2_1022 = VerifiedFullSyncIssuerStateV2::from_committed_records(
-        old.clone(),
-        full_v2.records()[..1_022].to_vec(),
-    )
-    .unwrap();
     let (v3_one_slot_left, _) = migrated_state(&old, &v3, &v2_1022, 138);
     assert_eq!(
         v3_one_slot_left.v2_prefix().len() + v3_one_slot_left.entries().len(),

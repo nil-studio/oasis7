@@ -1191,4 +1191,4 @@ mod group_tail;
 mod tls_crash;
 
 #[path = "stage_s1_factory_runtime_crash_tests.rs"]
-mod indexed;
+pub(super) mod indexed;

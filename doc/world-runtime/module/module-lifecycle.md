@@ -545,6 +545,34 @@ artifact_identity_hash = H("oasis7/module-artifact-identity/v1",
 
 旧记录的角色布局和哈希不变。变更前须逐项确定生产者、读取者、恢复入口、受保护引用与兼容测试范围。本节不分配版本号、角色、字段或新的证明格式，也不推定 BFT 支持。
 
+<a id="activation-carrier-compatibility"></a>
+#### 受控 profile 2 的载体兼容检查
+
+Trace refs: O7-REQ-8531ca96-5e0c-4893-b8ec-5c6ce8cd8a96
+
+**已有版本。** 下表限定[初始包生成器](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/formal_initial.rs)和[执行原件读取器](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/formal_original_input.rs)。签名正文与正式记录各有独立的 schema_version。初态核对初始签名正文，执行位置核对 Frozen 签名正文。清单列给出 ExecutionManifest 角色的域后缀，初态域以 `oasis7.formal.initial_execution_manifest.` 开头，执行域以 `oasis7.formal.execution_input.` 开头。执行清单的 schema_version 须与后缀数字一致。最后两列按有无持久端集合转换摘要区分正式记录版本。
+
+| 位置 | 原生环境角色 | 签名正文 | 执行清单 | 无转换 | 有转换 |
+| --- | --- | --- | --- | --- | --- |
+| 初态 | 无 | 1 | v1 | 1 | 不允许 |
+| 初态 | 有 | 2 | v2 | 5 | 不允许 |
+| 执行 | 无 | 2 | v1 | 3 | 4 |
+| 执行 | 有 | 3 | v2 | 5 | 6 |
+
+初态 v2 清单同时引用原 v1 清单和原生环境对象。执行位置的[原生附件](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/formal_native_environment.rs)同时更新清单域、角色根和 Frozen 承诺。执行读者须重算转换摘要，核对同一原生环境引用及清单内的角色根。版本 5 可能指初态或执行，必须先辨别记录种类。[前驱验证](../../../crates/oasis7_formal_protocol/src/controlled_authority/formal/proof.rs)还要求原生环境根与父记录完全相同，双方须同时缺失或同时存在且值相同。不能据表新增、替换或删除该根。
+
+表中组合只是必要条件，仍须验证原决定、双端证明、连续前驱及对象闭包。[记录校验器](../../../crates/oasis7_formal_protocol/src/controlled_authority/formal/record.rs)还识别其他布局。表外记录沿原协议处理，不能由此表推断其无效或用相近版本替读。
+
+**激活能力。** 上表没有一行能凭这些版本取得计划。新增组合须先由协议逐项确定下列承诺路径、编码、数量与累计字节上限。任何一项未定义，读者均不得交付可执行计划。
+
+| 切点 | 生产者需要固定的事实 | 读取或恢复时的反例 |
+| --- | --- | --- |
+| 初始或获准接续的切点 | 信任锚认可的世界、分支、链与创世对应关系、原执行版本、有效激活与尚未生效的完整历史 | 只验本地最新清单，或切换版本时遗失已包含但尚未生效的升级 |
+| 冻结前 | 写入者按同一前驱、位置和任期固定升级输入及原件引用，包含获批清单、治理证书、计划正文、发布授权和工件身份。分别核对每个引用的用途、长度、摘要和可恢复性 | 同一对象字节仍在，但改了引用边。[角色读取器](../../../crates/oasis7_chain_runtime/src/host/formal_live_rule_roles.rs)须另核对引用，不能只比对象内容摘要 |
+| 构造候选 | 写入者按本次决定承诺该位置完整、有序的激活 core 集合，含显式空集。按原件复验每次变更的紧邻前后态及执行所用版本，保留与原 Frozen 的关联 | 删除唯一一项后声称空集，或交换两个中间变更而保持首尾一致。均须在核对原承诺和转换顺序时拒绝 |
+| 发表前 | 证明提供方绑定正式记录身份、同一分支的规范块 ID 与高度、激活集合及执行结果。验证者核对共同包含或此前的连续包含历史 | 用正式位置、输入中的高度或另一条链的同高证明代替规范高度。不得将未来块哈希或分离证明放入其所证明的 core |
+| 冷恢复 | 从同一受保护决定取回原件与分离证明，按首次包含顺序恢复有效版本和待生效集合，与无故障执行逐位置比对 | 只恢复当前有效版本会漏掉延迟生效的升级。若决定已固定而证明缺失，保留原决定并阻断相关发表，禁止另选位置重做 |
+
 <a id="activation-evidence-recovery"></a>
 #### 写入和恢复的配对验收（目标）
 

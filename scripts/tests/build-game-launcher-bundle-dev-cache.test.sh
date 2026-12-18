@@ -13,7 +13,7 @@ printf '<!doctype html><script type="module" src="./viewer.js"></script>\n' >"$T
 printf 'export const viewer = true;\n' >"$TMP/web/viewer.js"
 printf 'import "./viewer.js";\n' >"$TMP/web/software_safe.js"
 printf '<!doctype html>\n' >"$TMP/launcher/index.html"
-for binary in oasis7_game_launcher oasis7_web_launcher oasis7_viewer_live oasis7_local_server oasis7_chain_runtime oasis7_client_launcher; do
+for binary in oasis7_game_launcher oasis7_web_launcher oasis7_local_server oasis7_chain_runtime oasis7_client_launcher; do
   printf '#!/usr/bin/env bash\nexit 0\n' >"$TMP/cache/debug/$binary"
   chmod +x "$TMP/cache/debug/$binary"
 done
@@ -30,11 +30,20 @@ TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-ga
   }
 mkdir -p "$TMP/cache/x86_64-unknown-linux-gnu"
 mv "$TMP/cache/debug" "$TMP/cache/x86_64-unknown-linux-gnu/debug"
+printf 'stale target\n' >"$TMP/cache/x86_64-unknown-linux-gnu/debug/oasis7_viewer_live"
+mkdir -p "$TMP/output/bin"
+printf 'stale bundle\n' >"$TMP/output/bin/oasis7_viewer_live"
+ln -s missing "$TMP/output/bin/oasis7_viewer_live.exe"
 TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-game-launcher-bundle.sh" \
   --profile dev --platform linux-x64 --target-triple x86_64-unknown-linux-gnu \
   --out-dir "$TMP/output" --web-dist "$TMP/web" --web-launcher-dist "$TMP/launcher" >"$TMP/log" 2>&1 || { cat "$TMP/log" >&2; exit 1; }
 test -x "$TMP/output/bin/oasis7_game_launcher"
+test -x "$TMP/output/bin/oasis7_local_server"
+test ! -e "$TMP/output/bin/oasis7_viewer_live"
+test ! -L "$TMP/output/bin/oasis7_viewer_live.exe"
+test -f "$TMP/cache/x86_64-unknown-linux-gnu/debug/oasis7_viewer_live"
 grep -Fq 'build --target x86_64-unknown-linux-gnu' "$TMP/calls"
+if grep -Fq 'oasis7_viewer_live' "$TMP/calls"; then exit 1; fi
 if grep -Eq 'world_repair|registry_import|registry_audit' "$TMP/calls"; then exit 1; fi
 # Native compilation can finish without Web inputs. Assembly must consume the exact
 # stage without invoking Cargo, and must reject changed bytes/build tuples.
@@ -46,14 +55,15 @@ TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-ga
   --out-dir "$TMP/native" --native-only >"$TMP/log" 2>&1 || { cat "$TMP/log" >&2; exit 1; }
 test -f "$TMP/native/native-build.json"
 test ! -f "$TMP/native/web/index.html"
+test ! -e "$TMP/native/bin/oasis7_viewer_live"
 cp "$TMP/calls" "$TMP/calls-before"
 TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-game-launcher-bundle.sh" \
   --profile dev --platform linux-x64 --target-triple x86_64-unknown-linux-gnu \
   --native-binaries "$TMP/native" --out-dir "$TMP/assembled" \
   --web-dist "$TMP/web" --web-launcher-dist "$TMP/launcher" >"$TMP/log" 2>&1 || { cat "$TMP/log" >&2; exit 1; }
 cmp "$TMP/calls-before" "$TMP/calls"
-cmp "$TMP/native/bin/oasis7_viewer_live" "$TMP/assembled/bin/oasis7_viewer_live"
 cmp "$TMP/native/bin/oasis7_local_server" "$TMP/assembled/bin/oasis7_local_server"
+test ! -e "$TMP/assembled/bin/oasis7_viewer_live"
 # Existing verified native stage can assemble a canonical-only Viewer without
 # rebuilding native binaries; a compat alias in prebuilt input must fail.
 canonical_web="$TMP/canonical-web"

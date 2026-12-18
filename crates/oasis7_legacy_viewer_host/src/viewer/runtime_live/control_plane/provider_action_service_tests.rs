@@ -1,5 +1,21 @@
 use super::*;
 
+fn test_world_service() -> crate::world_service::client::WorldServiceClientConfig {
+    crate::world_service::client::WorldServiceClientConfig {
+        formal_read_trust: None,
+        endpoint: "http://127.0.0.1:1".into(),
+        trusted_service_public_key: hex::encode([9; 32]),
+        expected_world: oasis7_client_api::world_service::WorldIdentity {
+            world_id: "world".into(),
+            genesis_digest: "genesis".into(),
+        },
+        scope_id: "public".into(),
+        read_private_key_hex: hex::encode([7; 32]),
+        timeout: std::time::Duration::from_millis(500),
+        max_response_bytes: 4096,
+    }
+}
+
 #[test]
 fn canonical_provider_summary_is_stable_without_io_events() {
     let server =
@@ -66,7 +82,7 @@ fn canonical_chat_unsigned_refusal_precedes_binding_and_world_mutation() {
         replaces_intent_id: None,
         canonical_authority: None,
     };
-    server.config.chain_status_bind = Some("127.0.0.1:1".into());
+    server.config.world_service = Some(test_world_service());
     let before = serde_json::to_value(server.world.snapshot()).unwrap();
     let before_sidecar = server.test_canonical_provider_summary();
     assert_eq!(
@@ -83,7 +99,6 @@ fn canonical_chat_unsigned_refusal_precedes_binding_and_world_mutation() {
         before
     );
     assert_eq!(server.test_canonical_provider_summary(), before_sidecar);
-    server.config.chain_status_bind = None;
     server.config.world_service = None;
     assert_eq!(
         server.handle_agent_chat(request).unwrap_err().code,
@@ -97,7 +112,6 @@ fn offline_provider_idle_pass_preserves_world_without_service() {
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .expect("offline server");
     server.config.world_service = None;
-    server.config.chain_status_bind = None;
     assert!(!server.chain_link_enabled());
     let before = serde_json::to_value(server.world.snapshot()).unwrap();
     assert!(server.enqueue_llm_action_from_sidecar().unwrap().is_none());
@@ -110,11 +124,10 @@ fn offline_provider_idle_pass_preserves_world_without_service() {
 
 #[test]
 fn chain_linked_provider_pass_cannot_mutate_projection_when_service_is_unavailable() {
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_chain_status_bind("127.0.0.1:1"),
-    )
-    .expect("create chain-linked provider server");
+    let mut config = ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal);
+    config.world_service = Some(test_world_service());
+    let mut server =
+        ViewerRuntimeLiveServer::new(config).expect("create service-linked provider server");
     let before = serde_json::to_value(server.world.snapshot()).expect("snapshot before");
     let error = server
         .enqueue_llm_action_from_sidecar()
@@ -123,13 +136,13 @@ fn chain_linked_provider_pass_cannot_mutate_projection_when_service_is_unavailab
         error
             .llm_error
             .as_deref()
-            .is_some_and(|message| message.contains("provider turn remains pending"))
+            .is_some_and(|message| message.contains("turn remains pending"))
     );
     assert_eq!(
         serde_json::to_value(server.world.snapshot()).expect("snapshot after"),
         before
     );
-    assert!(server.retry_committed_provider_action().is_err());
+    server.retry_committed_provider_action().unwrap();
     assert_eq!(
         serde_json::to_value(server.world.snapshot()).expect("snapshot after recovery"),
         before

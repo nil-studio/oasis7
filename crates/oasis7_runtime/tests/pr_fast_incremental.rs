@@ -5,7 +5,6 @@
 #![cfg(all(unix, not(target_arch = "wasm32")))]
 #![allow(clippy::duplicate_mod)]
 
-#[allow(dead_code)]
 #[path = "support/incremental_inventory_fixture.rs"]
 mod fixture;
 
@@ -26,21 +25,17 @@ mod runtime_allocators;
 #[path = "incremental_runtime_commit.rs"]
 mod runtime_commit;
 
-#[allow(dead_code)]
 #[path = "support/incremental_agent_event.rs"]
 mod agent_event_support;
-#[allow(dead_code, unused_imports)]
 #[path = "support/incremental_runtime_scheduler_fixture.rs"]
 mod scheduler_fixture;
 #[path = "support/incremental_runtime_scheduler_scaling.rs"]
 mod scheduler_scaling;
 
-#[allow(dead_code, unused_imports)]
 #[path = "support/incremental_agent_authority_scale_fixture.rs"]
 mod agent_authority_scale_fixture;
 #[path = "support/incremental_agent_authority_scaling.rs"]
 mod agent_authority_scaling;
-#[allow(dead_code, unused_imports)]
 #[path = "support/incremental_governance_scale_fixture.rs"]
 mod governance_scale_fixture;
 #[path = "support/incremental_governance_scaling.rs"]

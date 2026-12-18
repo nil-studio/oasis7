@@ -78,7 +78,7 @@ Trace refs: [O7-REQ-218aeae3-6a52-423a-9b69-9570975edc3c](../../product/world-ru
 
 初始化与补种共享同一厘米坐标落位约束：候选转换为整数 cm 后、进入 spacing/接纳与预算落账前，必须校验 `chunk_coord_of(center) == generating_chunk`。内部块采用半开边界，不能让 round 到内部上边界的中心留在原 chunk 预算；若采用确定性归一或拒绝候选，须受现有有界尝试与有效配置约束，并在相同 seed/config/trigger order 下可复现。世界最外沿沿用现有 clamp，碎片半径跨界仍合法。
 
-接纳后的 `Location.pos`、fragment 索引和初始化/补种预算必须使用同一个最终中心；后续消费按该中心定位同一预算。不能仅修预算或仅修显示坐标，也不能在 replay 重新随机生成。此设计对应 [#4497](https://github.com/eng-cc/oasis7/issues/4497) 的边界取整缺口；实际归一策略、生成版本兼容与 fixture 由实现 PR 验证，本文不宣称现有生成器已修。
+接纳后的 `Location.pos`、fragment 索引和初始化/补种预算必须使用同一个最终中心；后续消费按该中心定位同一预算。不能仅修预算或仅修显示坐标，也不能在 replay 重新随机生成。此设计对应 [#4497](https://github.com/nil-studio/oasis7/issues/4497) 的边界取整缺口；实际归一策略、生成版本兼容与 fixture 由实现 PR 验证，本文不宣称现有生成器已修。
 
 <a id="legacy-simulator-refining-design"></a>
 ### 4.1 旧精炼账本解释
@@ -99,7 +99,7 @@ M4 的 `MaterialStack.kind` 标签和独立材料账本遵循 [PRD 的领域边�
 
 Trace refs: [O7-REQ-ff33b61a-c81c-46f8-8e34-928af72858ef](../../product/world-rules-core-gameplay/prd.md#source-assessment-replenishment-truth)
 
-产品消费者仅为[既有补充决策切片](../../product/world-rules-core-gameplay/prd.md#source-assessment-replenishment-truth)；本节仅覆盖当前声明的后端与状态，不扩到全部 source profile。
+<a id="cf-consumer-scope"></a>产品消费者仅为[既有补充决策切片](../../product/world-rules-core-gameplay/prd.md#source-assessment-replenishment-truth)；本节仅覆盖当前声明的后端与状态，不扩到全部 source profile。
 
 [`handle_fragment_refill_preview`](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/fragment_refill_preview.rs) 先保留现有签名、session key、玩家 Agent 绑定和访问校验，再判断执行后端。`config.world_service.is_none()` 的本地 live 由 `RuntimeWorld::step` 推进，没有 fragment replenish 执行路径，因此返回 disabled。响应中的两个可选时间字段为 `None`，`replenishment_due=false`，不推荐 `wait_current_chunk`。`wait_cost_ticks=0` 与数量 `0` 只表示明确禁用后的既有协议数值；UI 显示没有等待选项，不能解释成免费即时补种。
 
@@ -108,7 +108,7 @@ world-service 模式的能力和资源来源无法由本地 Runtime 状态证明
 <a id="des-frfr-source"></a>
 ### 5.2 启动与当前状态来源
 
-产品消费者仅为[既有补充决策切片](../../product/world-rules-core-gameplay/prd.md#source-assessment-replenishment-truth)；本节仅覆盖当前声明的后端与状态，不扩到全部 source profile。
+产品消费者与后端/状态适用边界同 [`DES-FRFR-CAPABILITY` 消费者范围](#cf-consumer-scope)。
 
 [`bootstrap_runtime_live_world`](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/support.rs) / `bootstrap_runtime_world_with_chunk_runtime` 的 generated-world 分支保留 seed model；named scenario 的初始模型投影是独立边界。本次两种本地入口均按实际执行能力返回 disabled，不依赖 seed 是否存在来推断资源已耗尽。响应使用 `current_chunk_resources_unavailable` / `current_fragment_resources_unavailable` 摘要和空元素条目，UI 将前者显示为当前资源余量不可用；空条目不表示已核验库存为零。
 
@@ -117,7 +117,7 @@ world-service 即使偶然保留了含 chunk budget 的 `seed_model`，也不能
 <a id="des-frfr-time"></a>
 ### 5.3 完成 tick 与下一机会
 
-产品消费者仅为[既有补充决策切片](../../product/world-rules-core-gameplay/prd.md#source-assessment-replenishment-truth)；本节仅覆盖当前声明的后端与状态，不扩到全部 source profile。
+产品消费者与后端/状态适用边界同 [`DES-FRFR-CAPABILITY` 消费者范围](#cf-consumer-scope)。
 
 [`quote_fragment_refill_preview`](../../../crates/oasis7_simulator/src/kernel/fragment_refill_quote.rs) 读取处理完成的 kernel 状态。正常 `WorldKernel::step` / `step_intents_batch_from_envelopes` 返回前已完成当 tick 的补种尝试，包括候选全部被拒绝而没有 `FragmentsReplenished` 事件的情形。
 
@@ -128,7 +128,7 @@ world-service 即使偶然保留了含 chunk budget 的 `seed_model`，也不能
 <a id="des-frfr-estimate"></a>
 ### 5.4 数量、预算与错误
 
-产品消费者仅为[既有补充决策切片](../../product/world-rules-core-gameplay/prd.md#source-assessment-replenishment-truth)；本节仅覆盖当前声明的后端与状态，不扩到全部 source profile。
+产品消费者与后端/状态适用边界同 [`DES-FRFR-CAPABILITY` 消费者范围](#cf-consumer-scope)。
 
 启用条件仍是 kernel 的 asteroid-fragment runtime 开关、正周期、正比例和正数量上限。报价复用 [`compute_replenish_target`](../../../crates/oasis7_simulator/src/kernel/fragment_replenish.rs)，以所请求 chunk 的现有碎片数和缺口计算下一机会目标量，不以 due 作为计算开关。满 chunk 是已知零；生成时仍执行边界、spacing 与确定性候选校验，实际接纳可能低于目标，材料分布不作保证。
 
@@ -155,6 +155,11 @@ named scenario 初始快照投影的完整性、world-service 的权威碎片投
 
 ### 11.1 验证映射表
 
+> <a id="cf-val-defaults"></a>**本表恢复对账组共用验证方法、evidence target 与未证明范围简称（`V-PERSIST`）：**
+> - **验证方法**：固定同候选旧 snapshot/完整 journal，核对 `crates/oasis7_runtime_host/src/tests/persist.rs` 中 §13.3 具名断言及待补组合负例，按原配置/seed/version/order/前状态独立对账。
+> - **evidence target**：`重建模型、每次预算、拒绝原因及前后 checkpoint；不得只有最终“成功”标记`。
+> - **未证明范围**：`当前只读定义；未运行，缺失组合用例须由实施方补齐，不代签正式链或真实玩家`。
+
 本表定义验证计划与未覆盖范围；本次实际候选提交、命令、环境和结果记录在 PR 与实际测试输出。结构检查仅证明关系可解析。
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
@@ -172,9 +177,9 @@ named scenario 初始快照投影的完整性、world-service 的权威碎片投
 | [专业生成参数](chunked-fragment-generation.prd.md#chunk-floor-contract) | [既有生成承接](#chunk-generation-existing-obligations) | sanitize、core、有限保底、材质区间 | [tests/asteroid_fragment.rs](../../../crates/oasis7_simulator/src/tests/asteroid_fragment.rs) 的 floor/core/sanitize/zoned fixture，固定有效配置和 seed；未运行 | 接纳/拒绝、终止与生成结果 | 不保证首产物或所有邻域；参数非承诺不豁免验证 |
 | [CG9](chunked-fragment-generation.prd.md#chunk-hard-budget-contract) | [既有生成承接](#chunk-generation-existing-obligations) | 三档硬预算、既定降级与 init/action 路径 | [tests/init.rs](../../../crates/oasis7_simulator/src/tests/init.rs) 的 max_fragment/block/multichunk 断言；性能按原 DoD 另测 | 各块/碎片上限、裁剪后物理量和预算、实际性能证据 | 未运行；补种 block 截断与 OOM/耗时未核实；CG10 恢复另验 |
 | [补种落账](chunked-fragment-generation.prd.md#运行期-frag-补种与落账) | [补种实际结果](#des-frfr-readonly) | 正常 entries 恢复与异常批次不部分落账分别验证 | [tests/persist.rs](../../../crates/oasis7_runtime_host/src/tests/persist.rs) 的 replenish replay 与 fragment_replenish.rs apply 路径；异常重复 ID/失败批次需独立负例，原 FRFR 测试沿 §11.1 | 原事件 entries、目标 chunk/location/双级预算、异常前后模型 | 正常恢复不能代签异常整批原子性；不证明 live 补种 |
-| [CG6](chunked-fragment-generation.prd.md#chunk-cg6-replay-contract) | [回放裁决](#chunk-replay-conflict-register) | 初始重建校验、完整后继和消费后余额；原 R2/R6 消费者义务继续单验 | 固定同候选旧 snapshot/完整 journal；核[现有恢复测试源](../../../crates/oasis7_runtime_host/src/tests/persist.rs)中 §13.3 具名断言及待补组合负例，按原配置/seed/version/order/前状态独立对账 | 重建模型、每次预算、拒绝原因及前后 checkpoint；不得只有最终“成功”标记 | 当前只读定义；未运行，缺失组合用例须由实施方补齐，不代签正式链或真实玩家 |
-| [CG7](chunked-fragment-generation.prd.md#chunk-cg7-replay-wording) | [回放裁决](#chunk-replay-conflict-register) | 初始重建校验、完整后继和消费后余额；原 R2/R6 消费者义务继续单验 | 固定同候选旧 snapshot/完整 journal；核[现有恢复测试源](../../../crates/oasis7_runtime_host/src/tests/persist.rs)中 §13.3 具名断言及待补组合负例，按原配置/seed/version/order/前状态独立对账 | 重建模型、每次预算、拒绝原因及前后 checkpoint；不得只有最终“成功”标记 | 当前只读定义；未运行，缺失组合用例须由实施方补齐，不代签正式链或真实玩家 |
-| [CG10](chunked-fragment-generation.prd.md#chunk-budget-replay-validation) | [回放裁决](#chunk-replay-conflict-register) | 初始重建校验、完整后继和消费后余额；原 R2/R6 消费者义务继续单验 | 固定同候选旧 snapshot/完整 journal；核[现有恢复测试源](../../../crates/oasis7_runtime_host/src/tests/persist.rs)中 §13.3 具名断言及待补组合负例，按原配置/seed/version/order/前状态独立对账 | 重建模型、每次预算、拒绝原因及前后 checkpoint；不得只有最终“成功”标记 | 当前只读定义；未运行，缺失组合用例须由实施方补齐，不代签正式链或真实玩家 |
+| [CG6](chunked-fragment-generation.prd.md#chunk-cg6-replay-contract) | [回放裁决](#chunk-replay-conflict-register) | 初始重建校验、完整后继和消费后余额；原 R2/R6 消费者义务继续单验 | [现有恢复测试源](../../../crates/oasis7_runtime_host/src/tests/persist.rs)（同表首 `V-PERSIST`） | 同 [`V-PERSIST`](#cf-val-defaults) | 同 [`V-PERSIST`](#cf-val-defaults) |
+| [CG7](chunked-fragment-generation.prd.md#chunk-cg7-replay-wording) | [回放裁决](#chunk-replay-conflict-register) | 初始重建校验、完整后继和消费后余额；原 R2/R6 消费者义务继续单验 | [现有恢复测试源](../../../crates/oasis7_runtime_host/src/tests/persist.rs)（同表首 `V-PERSIST`） | 同 [`V-PERSIST`](#cf-val-defaults) | 同 [`V-PERSIST`](#cf-val-defaults) |
+| [CG10](chunked-fragment-generation.prd.md#chunk-budget-replay-validation) | [回放裁决](#chunk-replay-conflict-register) | 初始重建校验、完整后继和消费后余额；原 R2/R6 消费者义务继续单验 | [现有恢复测试源](../../../crates/oasis7_runtime_host/src/tests/persist.rs)（同表首 `V-PERSIST`） | 同 [`V-PERSIST`](#cf-val-defaults) | 同 [`V-PERSIST`](#cf-val-defaults) |
 | [产品既有能力与事实切片](../../product/world-rules-core-gameplay/prd.md#source-assessment-replenishment-truth) | [对应设计](#des-frfr-capability) | 仅已知禁用与来源未知的反馈；时间/数量仍由其余 FRFR 条款分配 | [真实测试源](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/auth_actions_fragment_replenishment.rs)；沿本表对应 FRFR 原行的具名用例、固定候选和实际入口执行，本次未运行 | 实施候选的签名请求/step/事件/快照与原断言输出 | 不证明真实网络、浏览器或全部 profile |
 | [产品既有只读与真实复查切片](../../product/world-rules-core-gameplay/prd.md#source-replenishment-effect-recheck) | [对应设计](#des-frfr-readonly) | 仅预览无效果、失效撤下和按目标 chunk 的真实增量复查 | [真实测试源](../../../crates/oasis7_simulator/src/tests/fragment_replenishment_quote.rs)；沿本表对应 FRFR 原行的具名用例、固定候选和实际入口执行，本次未运行 | 实施候选的签名请求/step/事件/快照与原断言输出 | 不证明真实网络、浏览器或全部 profile |
 | [产品既有生成场景的可测量物理真值](../../product/world-rules-core-gameplay/prd.md#generation-physical-truth) | [专业设计](#chunk-generation-existing-obligations) | 仅原文“一套可测量的物理真值”及确定、可追溯且不被表现抽象改写的映射；本切片适用于既有 chunk/fragment 场景的物理与资源量事实。 | [真实测试源](../../../crates/oasis7_simulator/src/tests/fragment_physics.rs)；沿同表原专业条目的现有断言或明确待补边界 fixture，固定候选输入，未运行 | 实施 PR 的物理/数量/预算或 D/M/H/B 前后净变化断言 | 不代签实现修复、全部跨层或玩家端到端 |

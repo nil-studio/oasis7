@@ -45,10 +45,8 @@ pub fn eligibility(
 }
 pub(crate) fn validate_result(
     world: &crate::World,
-    record: &serde_json::Value,
+    result: &CanonicalIntentResultV1,
 ) -> Result<(), String> {
-    let result: CanonicalIntentResultV1 =
-        serde_json::from_value(record.clone()).map_err(|e| e.to_string())?;
     if let WorldServicePayloadV1::GameStarterClaim(signed) = &result.request.signed_payload {
         if result.rejected.is_some() {
             if !result.receipt.is_null() {

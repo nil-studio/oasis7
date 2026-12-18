@@ -122,78 +122,83 @@ fn healthy_durable_set_record_version_is_strict_and_legacy_bytes_unchanged() {
 
 #[test]
 fn healthy_durable_set_activation_rejects_local_seal_and_unsigned_install_status() {
-    use crate::controlled_authority::replicated_protocol::HeadAnchor;
     let (signed, authority, parent, boundary) = transition_fixture();
     let transition =
         verify_normal_durable_set_transition(&signed, &authority, &parent, &boundary).unwrap();
-    let head = HeadAnchor {
-        position: boundary.head().position,
-        decision_hash: boundary.head().record_id,
-        qualified: true,
-    };
-    let checkpoint = fencing::EndpointCheckpointBindingV1 {
-        revision: 5,
-        commitment: h(131),
-        head,
-    };
-    let evidence = |instance: &fencing::EndpointInstanceBindingV1,
-                    checkpoint: fencing::EndpointCheckpointBindingV1| {
-        fencing::MonotonicProviderEvidenceV1 {
-            statement: fencing::MonotonicProviderStatementV1 {
-                schema_version: 1,
-                capability: fencing::ProviderCapabilityV1::ControlledLocalTest,
-                resource_binding: authority.policy().authorized_fencing_resource_bindings[0]
-                    .clone(),
-                instance_digest: instance.digest().unwrap(),
-                checkpoint,
-                epoch_floor: 2,
-                seal_digest: None,
-            },
-            signature: "00".repeat(64),
-        }
-    };
-    let seal = |instance: &fencing::EndpointInstanceBindingV1, signer| {
-        fencing::EpochSealReceiptV1::sign(
-            fencing::EpochSealBodyV1 {
-                schema_version: 1,
-                instance: instance.clone(),
-                recovery_operation: transition.digest().into(),
-                highest_complete: checkpoint.head.clone(),
-                checkpoint_before: checkpoint.clone(),
-                tail: fencing::SealedTailV1::empty(),
-                next_epoch_floor: 2,
-            },
-            evidence(instance, checkpoint.clone()),
-            &key(signer),
-        )
-        .unwrap()
-    };
-    let primary_seal = seal(&authority.definition().primary.instance, 5);
-    let replica_seal = seal(&authority.definition().replica.instance, 6);
-    let install = |instance: &fencing::EndpointInstanceBindingV1| DurableSetInstallReceiptV1 {
-        body: DurableSetInstallBodyV1 {
-            schema_version: 1,
-            transition_digest: transition.digest().into(),
-            successor_authority_id: signed.body.successor.authority_id().unwrap(),
-            instance: instance.clone(),
-            boundary: boundary.head(),
-            independent_closure_root: signed.body.independent_closure_root.clone(),
-            independent_inventory_digest: h(141),
-            checkpoint: checkpoint.clone(),
-        },
-        endpoint_signature_hex: "00".repeat(64),
-        provider_signature_hex: "00".repeat(64),
-        provider_evidence: evidence(instance, checkpoint.clone()),
-    };
-    let p = install(&signed.body.successor.primary.instance);
-    let r = install(&signed.body.successor.replica.instance);
+    let (seals, installs) = signed_activation_fixture(&transition);
+    verify_durable_set_activation(
+        &transition,
+        [&seals[0], &seals[1]],
+        [&installs[0], &installs[1]],
+    )
+    .expect("signed protected seals and installs must activate cleanly");
+
+    let mut local_seal = seals[0].clone();
+    local_seal.provider.statement.capability = fencing::ProviderCapabilityV1::ControlledLocalTest;
+    let local_err = verify_durable_set_activation(
+        &transition,
+        [&local_seal, &seals[1]],
+        [&installs[0], &installs[1]],
+    )
+    .err()
+    .expect("local test seal capability must be rejected");
     assert!(
-        verify_durable_set_activation(&transition, [&primary_seal, &replica_seal], [&p, &r])
-            .is_err()
+        local_err.to_string().contains("FENCING_UNPROVEN"),
+        "unexpected local seal rejection: {local_err}"
     );
+
+    let dup_seal_err = verify_durable_set_activation(
+        &transition,
+        [&seals[0], &seals[0]],
+        [&installs[0], &installs[1]],
+    )
+    .err()
+    .expect("duplicate primary seal for replica slot must fail");
     assert!(
-        verify_durable_set_activation(&transition, [&primary_seal, &primary_seal], [&p, &p])
-            .is_err()
+        dup_seal_err
+            .to_string()
+            .contains("durable set exact old seal/boundary/empty slot"),
+        "unexpected duplicate seal error: {dup_seal_err}"
+    );
+
+    let mut unsigned_endpoint_install = installs[0].clone();
+    unsigned_endpoint_install.endpoint_signature_hex = "00".repeat(64);
+    let endpoint_sig_err = verify_durable_set_activation(
+        &transition,
+        [&seals[0], &seals[1]],
+        [&unsigned_endpoint_install, &installs[1]],
+    )
+    .err()
+    .expect("zeroed endpoint install signature must fail");
+    assert!(
+        endpoint_sig_err
+            .to_string()
+            .to_ascii_lowercase()
+            .contains("signature")
+            || endpoint_sig_err
+                .to_string()
+                .contains("oasis7.formal.durable_set_install.endpoint.v1"),
+        "unexpected unsigned endpoint install error: {endpoint_sig_err}"
+    );
+
+    let mut unsigned_provider_install = installs[1].clone();
+    unsigned_provider_install.provider_signature_hex = "00".repeat(64);
+    let provider_sig_err = verify_durable_set_activation(
+        &transition,
+        [&seals[0], &seals[1]],
+        [&installs[0], &unsigned_provider_install],
+    )
+    .err()
+    .expect("zeroed provider install signature must fail");
+    assert!(
+        provider_sig_err
+            .to_string()
+            .to_ascii_lowercase()
+            .contains("signature")
+            || provider_sig_err
+                .to_string()
+                .contains("oasis7.formal.durable_set_install.provider.v1"),
+        "unexpected unsigned provider install error: {provider_sig_err}"
     );
 }
 

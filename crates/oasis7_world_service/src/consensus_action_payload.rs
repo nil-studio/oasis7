@@ -28,6 +28,18 @@ pub type ConsensusActionPayloadEnvelope =
         ConsensusActionPayloadBody,
     >;
 
+/// Shared Host checks after decoding and before routing or nested conversion.
+/// This does not authenticate the sender or authorize execution.
+pub fn validate_committed_envelope_v1(
+    envelope: &ConsensusActionPayloadEnvelope,
+) -> Result<(), String> {
+    oasis7_client_api::consensus_action_wire::validate_committed_payload_metadata_v1(envelope)?;
+    if let ConsensusActionPayloadBody::WorldCleanupV2 { request } = &envelope.body {
+        request.validate()?;
+    }
+    Ok(())
+}
+
 pub fn encode_consensus_action_payload(
     envelope: &ConsensusActionPayloadEnvelope,
 ) -> Result<Vec<u8>, String> {
@@ -41,14 +53,19 @@ mod producer;
 pub use producer::{
     RuntimeIntentConversionError, convert_paid_catalog_runtime_intent_v1,
     convert_paid_runtime_intent_v1, encode_paid_canonical_consensus_payload_v1,
+    encode_paid_canonical_result_v1, encode_paid_direct_cleanup_v2, encode_paid_direct_intent_v1,
 };
 
 // Dark #8337: full paid RuntimeAction root, not yet connected to ingress.
 #[path = "consensus_action_payload_strict.rs"]
 mod strict;
 pub use strict::{
-    decode_paid_consensus_batch_v1, decode_paid_consensus_catalog_v1,
-    decode_paid_runtime_consensus_payload_v1,
+    CommittedEnvelopeError, CommittedRoutesV1, RetainedCatalogV1, RetainedRecordV1,
+    decode_paid_canonical_result_v1, decode_paid_consensus_batch_v1,
+    decode_paid_consensus_catalog_v1, decode_paid_runtime_consensus_payload_v1,
+    inspect_paid_committed_routes_v1, probe_paid_committed_envelopes_v1,
+    probe_paid_consensus_batch_for_simulator_v1, retain_borrowed_committed_catalog_v1,
+    retain_paid_committed_catalog_v1,
 };
 
 #[path = "consensus_action_payload_simulator.rs"]

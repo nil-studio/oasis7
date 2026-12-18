@@ -15,6 +15,13 @@
 
 ### 2.1 需求承接与分配表
 
+> <a id="gtd-owner-defaults"></a>**本表外部 owner / dependency 常用权威簇简称：**
+> - **`O-IND`**：`claim、agency、M4、工业生命周期和处置 authority。`
+> - **`O-GR`**：`GAME018、GR 普通能力、许可、物流/escrow、ES authority。`
+> - **`O-FAC`**：`GAME016/017 及设施、区域、地点和 levy producer。`
+> - **`O-MW`**：`MW、恢复、情境来源与机会结算 producer。`
+> - **`O-CR`**：`CR 形成/履约、社会事实及真实领域 writer。`
+
 §7.1–§7.6 保留既有局部分配；§7.8 补充已采纳路径的 PE001 组合接收，原四层职责及尚需实施/取证的边界见 §8。每条关系以正文合同和实际方法为依据，不以有效链接代替完整设计。
 
 | 上游 requirement / product AC（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
@@ -26,41 +33,45 @@
 | [REQ-WR-PE-002](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-002) | 本专题评审将结构回归、live/provider、L4A/L4B 和 L5 的证明范围分开；低层不能代签真人继续意愿。 | [总纲评审证据分层](#evidence-layer-boundary) | testing 拥有方法与证据规则，QA 守边界，producer 作适用产品建议；gameplay 消费。 | 不接管其他 claim 消费者，不以本次局部条款宣称整项 PE-002 覆盖或发布就绪。 |
 | [REQ-WR-PE-003](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-003) | 本专题建议固定体验目标、formal 入口、候选或明确变更范围、证据窗口；环境影响解释时纳入范围。 | [总纲评审比较单位](#comparison-unit-boundary) | producer 定义 claim envelope，QA 核对证据，testing 持方法；公开状态仍归发行与根 README。 | 不新增产物 schema、统一 verdict 或替代全部消费者核对。 |
 | [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 同一目标/入口/candidate/profile/窗口，核玩家决定→真实结果→仍存义务→下一合法选择；用仅自主推进、成功颜色和无来源结果作反例。 | [共同组合](#playability-path-composition) | gameplay/领域 producer 保持原规则；Runtime、Viewer/API、QA 各守原职责。 | 技术/理解/继续意愿分别记录；本表不是执行报告。 |
-| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | production_only 逐阶段核 quote/接受/排程/实际正量结算及 Assembler 候选；拒绝把扣减、普通库存或不匹配结果当首产物，未知先查原请求。 | [首局结果](#playability-path-starter) | claim、agency、M4、工业生命周期和处置 authority。 | 不代签稳定窗口、建成或交付；各入口分别取证。 |
-| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 在原首局范围询问为什么做、实际改变什么、保留/损失及继续/离场选择；记录无提示接续、提示介入和未完成原因。 | [首局理解](#playability-starter-understanding) | claim、agency、M4、工业生命周期和处置 authority。 | 仅该手册的 starter-industrial/production_only；不代签其他七类或全部持续经营。 |
-| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 固定原配方、工厂、产能/维护/物流条件，分别看排程、消费、产出/损失、held/unmet 与原稳定/交付条件；漂移、失败和未知后不重复生效。 | [持续经营](#playability-starter-operation) | claim、agency、M4、工业生命周期和处置 authority。 | 纸面计算与一次首产物不代签持续能力；不补造未支持配方/物流。 |
-| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 对照取得、继续持有、暂缓及原释放选择的真实成本、provenance、维护和退出约束；只显示 free/owned 标签不能通过。 | [claim 取舍](#playability-starter-claim) | claim、agency、M4、工业生命周期和处置 authority。 | 不从额度或注册绑定推经济权，不扩大补贴/退款。 |
-| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 失去控制、维护/释放/回收、重入和结果未知保留原责任/期限；空 owned、不见旧回执或 restricted 来源失效不代 claim 终态。 | [claim 连续性](#playability-starter-claim-continuity) | claim、agency、M4、工业生命周期和处置 authority。 | 不把新处置规则追溯套旧 Release，不凭恢复重新赠款。 |
-| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 保留单主经营、可选制造、拒绝/恢复三分支；登记/开工不冒充交付或正式可控，新增成员不复制资金、权限或清旧暴露。 | [制造与团队](#playability-starter-manufacturing) | claim、agency、M4、工业生命周期和处置 authority。 | 自动化不代真人；claim/处置正例不代制造，未支持入口保持原不可用。 |
-| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | Begin 风险保全、Final 归属/控制与 Abort/Expire 分开；旧结果/资产/债务和私有历史按原 scope 保留，未知或权限漂移不重发处置。 | [处分与旧成果](#playability-starter-disposition) | claim、agency、M4、工业生命周期和处置 authority。 | Begin 不等于换主；不保证全部来源始终能终结，不将旧 private 内容给新主。 |
-| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 真实区域贡献形成能力/供给及后续可采用用途；对照只有产量/吞吐上涨、缺来源或缺后继的样本。 | [成熟能力](#playability-path-mature) | MW、恢复、情境来源与机会结算 producer。 | 供给用途不自动获认可；不把未执行算例当成长通过。 |
-| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 同目标比较 repair/rebuild/pivot、独立/协作成本与保留/损失；分别核实际恢复和交付完成，拒绝自然恢复或 accepted 代真实后果。 | [恢复到交付](#playability-mature-recovery) | MW、恢复、情境来源与机会结算 producer。 | 恢复完成不代交付完成；原 Site/授权兼容和正式来源边界保持。 |
-| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 对每个当前采用的 subject/purpose 消费者核来源、失效/更正与当前资格；对照旧 score、无用途或把成果当权利的误读。 | [认可的实际用途](#playability-mature-reputation) | MW、恢复、情境来源与机会结算 producer。 | 不把一条 local_route 代全部机会，不从认可生成 OC 票权。 |
-| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 候选/资格、容量竞争、明确采用和一次真实结算分别说明；拒绝重复 ID、未知重发或换用途重计。 | [一次机会](#playability-mature-opportunity) | MW、恢复、情境来源与机会结算 producer。 | 不保证获得机会或收入；各原 consumer 支持范围独立。 |
-| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 沟通→完整同版接受→真实 family 执行按原条件区分；缺一方/旧代表/越权拒绝，原 hard atomic 无部分世界效果。 | [共同形成与交换](#playability-path-cooperation) | CR 形成/履约、社会事实及真实领域 writer。 | 组织标签不授新权限，accepted 不等于履行；不新增 family。 |
-| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 供能、维护/维修、运输及原协作四域分别核真实净结果；accepted、checkpoint_due、在途和声明成功均不能代 fulfilled。 | [服务真实履行](#playability-cooperation-service-results) | CR 形成/履约、社会事实及真实领域 writer。 | 一域通过不代四域；持续服务不作尚未发生后果的原子保证。 |
-| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 残余范围修复/重作、终止结算、争议保全或明确继受保留已履行/已付和原责任；重连只查原件不重付。 | [服务恢复与理解](#playability-cooperation-service-recovery) | CR 形成/履约、社会事实及真实领域 writer。 | 继受/续期必须原合法接受；不能以新方覆盖旧方责任。 |
-| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 逐五动作说明事实来源、逐主体风险/维护与当前可选下一步；未知不显示零风险，预览不确认事实或预约资格。 | [社会动作后果](#playability-cooperation-social) | CR 形成/履约、社会事实及真实领域 writer。 | 只读不代关系改变；不由一个动作或入口代签所有支持面。 |
+| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | production_only 逐阶段核 quote/接受/排程/实际正量结算及 Assembler 候选；拒绝把扣减、普通库存或不匹配结果当首产物，未知先查原请求。 | [首局结果](#playability-path-starter) | 同 [`O-IND`](#gtd-owner-defaults) | 不代签稳定窗口、建成或交付；各入口分别取证。 |
+| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 在原首局范围询问为什么做、实际改变什么、保留/损失及继续/离场选择；记录无提示接续、提示介入和未完成原因。 | [首局理解](#playability-starter-understanding) | 同 [`O-IND`](#gtd-owner-defaults) | 仅该手册的 starter-industrial/production_only；不代签其他七类或全部持续经营。 |
+| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 固定原配方、工厂、产能/维护/物流条件，分别看排程、消费、产出/损失、held/unmet 与原稳定/交付条件；漂移、失败和未知后不重复生效。 | [持续经营](#playability-starter-operation) | 同 [`O-IND`](#gtd-owner-defaults) | 纸面计算与一次首产物不代签持续能力；不补造未支持配方/物流。 |
+| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 对照取得、继续持有、暂缓及原释放选择的真实成本、provenance、维护和退出约束；只显示 free/owned 标签不能通过。 | [claim 取舍](#playability-starter-claim) | 同 [`O-IND`](#gtd-owner-defaults) | 不从额度或注册绑定推经济权，不扩大补贴/退款。 |
+| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 失去控制、维护/释放/回收、重入和结果未知保留原责任/期限；空 owned、不见旧回执或 restricted 来源失效不代 claim 终态。 | [claim 连续性](#playability-starter-claim-continuity) | 同 [`O-IND`](#gtd-owner-defaults) | 不把新处置规则追溯套旧 Release，不凭恢复重新赠款。 |
+| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 保留单主经营、可选制造、拒绝/恢复三分支；登记/开工不冒充交付或正式可控，新增成员不复制资金、权限或清旧暴露。 | [制造与团队](#playability-starter-manufacturing) | 同 [`O-IND`](#gtd-owner-defaults) | 自动化不代真人；claim/处置正例不代制造，未支持入口保持原不可用。 |
+| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | Begin 风险保全、Final 归属/控制与 Abort/Expire 分开；旧结果/资产/债务和私有历史按原 scope 保留，未知或权限漂移不重发处置。 | [处分与旧成果](#playability-starter-disposition) | 同 [`O-IND`](#gtd-owner-defaults) | Begin 不等于换主；不保证全部来源始终能终结，不将旧 private 内容给新主。 |
+| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 真实区域贡献形成能力/供给及后续可采用用途；对照只有产量/吞吐上涨、缺来源或缺后继的样本。 | [成熟能力](#playability-path-mature) | 同 [`O-MW`](#gtd-owner-defaults) | 供给用途不自动获认可；不把未执行算例当成长通过。 |
+| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 同目标比较 repair/rebuild/pivot、独立/协作成本与保留/损失；分别核实际恢复和交付完成，拒绝自然恢复或 accepted 代真实后果。 | [恢复到交付](#playability-mature-recovery) | 同 [`O-MW`](#gtd-owner-defaults) | 恢复完成不代交付完成；原 Site/授权兼容和正式来源边界保持。 |
+| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 对每个当前采用的 subject/purpose 消费者核来源、失效/更正与当前资格；对照旧 score、无用途或把成果当权利的误读。 | [认可的实际用途](#playability-mature-reputation) | 同 [`O-MW`](#gtd-owner-defaults) | 不把一条 local_route 代全部机会，不从认可生成 OC 票权。 |
+| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 候选/资格、容量竞争、明确采用和一次真实结算分别说明；拒绝重复 ID、未知重发或换用途重计。 | [一次机会](#playability-mature-opportunity) | 同 [`O-MW`](#gtd-owner-defaults) | 不保证获得机会或收入；各原 consumer 支持范围独立。 |
+| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 沟通→完整同版接受→真实 family 执行按原条件区分；缺一方/旧代表/越权拒绝，原 hard atomic 无部分世界效果。 | [共同形成与交换](#playability-path-cooperation) | 同 [`O-CR`](#gtd-owner-defaults) | 组织标签不授新权限，accepted 不等于履行；不新增 family。 |
+| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 供能、维护/维修、运输及原协作四域分别核真实净结果；accepted、checkpoint_due、在途和声明成功均不能代 fulfilled。 | [服务真实履行](#playability-cooperation-service-results) | 同 [`O-CR`](#gtd-owner-defaults) | 一域通过不代四域；持续服务不作尚未发生后果的原子保证。 |
+| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 残余范围修复/重作、终止结算、争议保全或明确继受保留已履行/已付和原责任；重连只查原件不重付。 | [服务恢复与理解](#playability-cooperation-service-recovery) | 同 [`O-CR`](#gtd-owner-defaults) | 继受/续期必须原合法接受；不能以新方覆盖旧方责任。 |
+| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 逐五动作说明事实来源、逐主体风险/维护与当前可选下一步；未知不显示零风险，预览不确认事实或预约资格。 | [社会动作后果](#playability-cooperation-social) | 同 [`O-CR`](#gtd-owner-defaults) | 只读不代关系改变；不由一个动作或入口代签所有支持面。 |
 | [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 参加/拒绝/缩小未来/独立研究按真实预工作接受、贡献和权利解释；成果、准入、许可、earned/paid 不混同。 | [研究与原权益](#playability-path-rd) | 原 R&D 政策、工作/source/许可及原件 reader。 | charter、代码发布和理论收益不证明发现或到账。 |
 | [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 加入/退出/整槽转让前后保留旧贡献、slot/bps、累计与已付；旧代表失效、重复和 Unknown 不重开权益或未知工作。 | [成员与连续性](#playability-rd-membership) | 原 R&D 政策、工作/source/许可及原件 reader。 | 新成员不是旧人债务自动承受者；不保证未来生产准入。 |
-| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 核真实 service debit/receipt 及库存/合成 throughput 不足拒绝，前后状态和 revision/receipt 对应原受控输入。 | [micro 组件基础](#playability-path-regional) | GAME016/017 及设施、区域、地点和 levy producer。 | 直接注入库存/吞吐和 sandbox 不是自然耗尽、正式运行或玩家理解证明。 |
-| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 按原 design §10–12 核部署→服务至库存零→服务/upkeep 无收费拒绝→拆卸→全额新装及原操作恢复；quote 不扣减、无效模块输出无部分效果另验，玩家指出改变的 quote、成本与剩余 blocker。 | [micro 完整选择](#playability-regional-micro-lifecycle) | GAME016/017 及设施、区域、地点和 levy producer。 | 保留 opaque 及 post-first-capability 边界；不证 refill、自然 throughput blocker 或首局 0–10 分钟。 |
-| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | formation、双资格、退化/修复/申诉逐场景验当前 source；玩家指出自己的有权行为改变哪项可行选择，接受或自然退化不算成果。 | [charter](#playability-regional-charter) | GAME016/017 及设施、区域、地点和 levy producer。 | 不借 charter 代 tenure/levy 权；未接线/未运行按原范围记录。 |
-| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 取得/续期/转让/处置分别核地点、期限、占用、补偿与原责任；失效/争议/恢复不抹已发生结果。 | [tenure](#playability-regional-tenure) | GAME016/017 及设施、区域、地点和 levy producer。 | War Defer 不排除 tenure；通知或期限经过不代已完成处置。 |
-| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 征费资格、服务价、真实征收/剩余/期限分别可读；到期、重复、权限漂移、争议与查询恢复不重复收费。 | [levy](#playability-regional-levy) | GAME016/017 及设施、区域、地点和 levy producer。 | 不从 charter 或付款推征费权；无新增税率或退款。 |
-| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 提案/模拟/试点/准入/真实用途分开；失败、超范围、过期及未知保留证据和成本，再给补证、缩窄或停止。 | [创造与准入](#playability-path-industrial) | GAME018、GR 普通能力、许可、物流/escrow、ES authority。 | 模拟或 UI 展示不代准入/应用，也不代其他工业职责。 |
-| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 按原合法范围解释提交、安装/激活、实际调用、升级/退出与未决旧义务；失败/未知不把安装记成应用。 | [既有扩展](#playability-industrial-extension) | GAME018、GR 普通能力、许可、物流/escrow、ES authority。 | exact recipe 窄例不代普通 product/factory。 |
-| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 普通产品实际评价/消费与工厂准入、生产、原实体/库存/在途分别核 scope/期限/当前版；拒绝 silent intersection 或仅注册冒充效果。 | [普通产品/工厂](#playability-industrial-product-factory) | GAME018、GR 普通能力、许可、物流/escrow、ES authority。 | 一类产品或工厂正例不代全部支持的消费组合。 |
-| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 到期/撤销/升级/退出保留原实体、已产出、真实在途与旧义务；Unknown、固定决定恢复和原结果读取不重复生产/扣费。 | [普通退出与恢复](#playability-industrial-continuity) | GAME018、GR 普通能力、许可、物流/escrow、ES authority。 | 不以版本切换没收存量或重写历史；真实费用和下层限制保持。 |
-| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 当前用途/期限、实际消费、计费/收益与实际付款分别读；拒绝越权或重复，失效/更正保留历史和原合法下一步。 | [许可与收益](#playability-industrial-license) | GAME018、GR 普通能力、许可、物流/escrow、ES authority。 | 付款不自动造许可，报价不代实际 royalty。 |
-| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 发现新鲜度、物理在途/到达、目的地存储、escrow 和争议分别核；失败/漂移/Unknown 提供原合法等待/改道/处置。 | [跨区交付](#playability-industrial-cross-region) | GAME018、GR 普通能力、许可、物流/escrow、ES authority。 | production receipt 不代 delivery；不把网络发现当物理抵达。 |
-| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 资格/配给、真实物理结算、补偿与退出分别读；对照无资格、未抵达、重复/未知和原恢复。 | [紧急保供](#playability-industrial-emergency) | GAME018、GR 普通能力、许可、物流/escrow、ES authority。 | 保供/OC 不自动兑换其它权利，受理或承诺不冒充已供给。 |
+| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 核真实 service debit/receipt 及库存/合成 throughput 不足拒绝，前后状态和 revision/receipt 对应原受控输入。 | [micro 组件基础](#playability-path-regional) | 同 [`O-FAC`](#gtd-owner-defaults) | 直接注入库存/吞吐和 sandbox 不是自然耗尽、正式运行或玩家理解证明。 |
+| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 按原 design §10–12 核部署→服务至库存零→服务/upkeep 无收费拒绝→拆卸→全额新装及原操作恢复；quote 不扣减、无效模块输出无部分效果另验，玩家指出改变的 quote、成本与剩余 blocker。 | [micro 完整选择](#playability-regional-micro-lifecycle) | 同 [`O-FAC`](#gtd-owner-defaults) | 保留 opaque 及 post-first-capability 边界；不证 refill、自然 throughput blocker 或首局 0–10 分钟。 |
+| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | formation、双资格、退化/修复/申诉逐场景验当前 source；玩家指出自己的有权行为改变哪项可行选择，接受或自然退化不算成果。 | [charter](#playability-regional-charter) | 同 [`O-FAC`](#gtd-owner-defaults) | 不借 charter 代 tenure/levy 权；未接线/未运行按原范围记录。 |
+| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 取得/续期/转让/处置分别核地点、期限、占用、补偿与原责任；失效/争议/恢复不抹已发生结果。 | [tenure](#playability-regional-tenure) | 同 [`O-FAC`](#gtd-owner-defaults) | War Defer 不排除 tenure；通知或期限经过不代已完成处置。 |
+| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 征费资格、服务价、真实征收/剩余/期限分别可读；到期、重复、权限漂移、争议与查询恢复不重复收费。 | [levy](#playability-regional-levy) | 同 [`O-FAC`](#gtd-owner-defaults) | 不从 charter 或付款推征费权；无新增税率或退款。 |
+| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 提案/模拟/试点/准入/真实用途分开；失败、超范围、过期及未知保留证据和成本，再给补证、缩窄或停止。 | [创造与准入](#playability-path-industrial) | 同 [`O-GR`](#gtd-owner-defaults) | 模拟或 UI 展示不代准入/应用，也不代其他工业职责。 |
+| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 按原合法范围解释提交、安装/激活、实际调用、升级/退出与未决旧义务；失败/未知不把安装记成应用。 | [既有扩展](#playability-industrial-extension) | 同 [`O-GR`](#gtd-owner-defaults) | exact recipe 窄例不代普通 product/factory。 |
+| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 普通产品实际评价/消费与工厂准入、生产、原实体/库存/在途分别核 scope/期限/当前版；拒绝 silent intersection 或仅注册冒充效果。 | [普通产品/工厂](#playability-industrial-product-factory) | 同 [`O-GR`](#gtd-owner-defaults) | 一类产品或工厂正例不代全部支持的消费组合。 |
+| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 到期/撤销/升级/退出保留原实体、已产出、真实在途与旧义务；Unknown、固定决定恢复和原结果读取不重复生产/扣费。 | [普通退出与恢复](#playability-industrial-continuity) | 同 [`O-GR`](#gtd-owner-defaults) | 不以版本切换没收存量或重写历史；真实费用和下层限制保持。 |
+| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 当前用途/期限、实际消费、计费/收益与实际付款分别读；拒绝越权或重复，失效/更正保留历史和原合法下一步。 | [许可与收益](#playability-industrial-license) | 同 [`O-GR`](#gtd-owner-defaults) | 付款不自动造许可，报价不代实际 royalty。 |
+| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 发现新鲜度、物理在途/到达、目的地存储、escrow 和争议分别核；失败/漂移/Unknown 提供原合法等待/改道/处置。 | [跨区交付](#playability-industrial-cross-region) | 同 [`O-GR`](#gtd-owner-defaults) | production receipt 不代 delivery；不把网络发现当物理抵达。 |
+| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 资格/配给、真实物理结算、补偿与退出分别读；对照无资格、未抵达、重复/未知和原恢复。 | [紧急保供](#playability-industrial-emergency) | 同 [`O-GR`](#gtd-owner-defaults) | 保供/OC 不自动兑换其它权利，受理或承诺不冒充已供给。 |
 | [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 原 cut/绑定聚合、cap/委托/旧票占位与锁定退出分别说明；重复、撤权、过期和复核不造第二权利/抹旧票。 | [普通参与](#playability-path-governance) | GAME019、分类/执行、普通主体与保护 authority。 | 认可/OC 转让不代票权；旧 snapshot 不代当前新准入。 |
 | [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 原分类、Passed、合法执行与世界规则效果分开；缺当前条件/重复/Unknown 不能新执行，恢复保留已生效决定。 | [实际规则执行](#playability-governance-execution) | GAME019、分类/执行、普通主体与保护 authority。 | 技术 finality、安装、Passed 或文档 Go 不代玩家实际改变。 |
 | [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 受理≠处罚；有权精确限制、到期/撤销、复核/申诉与旧历史分别核，解除一案不复活其他失效 authority。 | [保护与申诉](#playability-governance-protection) | GAME019、分类/执行、普通主体与保护 authority。 | 新 cap 不重写确认票；不借保护开启新政治权限或战争。 |
 | [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 按当前支持且后果不同的 target 类型分别选原有效/缺来源、无实效、跨项目和重复负例；玩家指出合法贡献实际修复的目标与下一选择。 | [独立项目真实效果](#playability-path-recovery) | 独立恢复项目、target writer、组织连续性与原资产/责任 authority。 | 至少一类 target 正例不代全部声明类型；containment、计数和普通 resolved 不代恢复。 |
 | [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 取消/到期/withdraw/改投/申诉和部分结算竞态保留旧义务；commit/回复/重启切点、snapshot+非空 tail 与当前受众核原结果一次。 | [项目处置与续接](#playability-recovery-continuity) | 独立恢复项目、target writer、组织连续性与原资产/责任 authority。 | 一般 persistence 测试不证明该项目已接线；不把 expired 当全部返还或免费 bailout。 |
 | [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 预先安排、原有权恢复、有限接替/处置看真实权利/义务变化；阶段与请求分列，部分交接及无 authority 保持原状态。 | [组织连续性目标](#playability-recovery-organization) | 独立恢复项目、target writer、组织连续性与原资产/责任 authority。 | GAME020 仍 draft 目标；自然 dormancy 不算玩家成果，不宣称已开放。 |
+| [REQ-FIRST-INDUSTRIAL-002](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-002)；Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95 | 目标演进将首产铁经显式共址 `direct_handoff` 咬合至下游建设/供料，并在首产后衔接采矿与发电正净值自持环；三类能源域继续隔离。 | [真因果账本与能源自持环](#starter-causal-ledger-and-energy-loop) | gameplay 定义演进闭环，M4/Runtime 拥有账本与模块准入，Viewer/API 同义呈现，QA 验证。 | 目标设计（未实现）；不改变当前 `production_only` 首产物里程碑或免费跨账本合账。 |
+| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 中高级产物须经显式挂载结算才能改变运力、探测新鲜度或设施槽位，副产物受有界输出容器背压与清运/路基回填双路径约束，消除纯囤积 `grind_only`。 | [产物能力化与副产背压](#item-capability-and-byproduct-backpressure) | gameplay 定义挂载收益与背压取舍，M4/Runtime/WASM 拥有准入与容量守恒，QA 验证。 | 目标设计（未实现）；持有库存不产生被动增益，不开放免费销毁副产物。 |
+| [REQ-FIRST-BRANCH-001](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-branch-001)；Trace refs: O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1 | 工期与批量按阶梯解耦并在正式入口提供三档流动性/占槽取舍，设备耐久跨越确定性阈值时产生电耗或并发槽衰减，激活维修时机博弈。 | [批次节奏与渐进耐久](#batch-pacing-and-progressive-durability) | gameplay 定义节奏与阈值语义，Runtime/M4 拥有工期/折旧结算，Viewer/API 对齐预览。 | 目标设计（未实现）；不引入随机故障，不跳过提交时重验。 |
+| [REQ-WR-MW-002](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002)；Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | 五类碎片材质耦合选址磨损与产率，危机绑定 `chunk`/边空间锚点与确定性提前预警窗口，保留独立止损路线并支持站点/`micro_depot` 托管式异步挂单信标。 | [空间预警危机与异步信标](#spatial-hazard-forecast-and-async-beacon) | gameplay 定义空间风险收益与挂单规则，Simulator/Runtime 拥有生成、危机投影与托管结算，Viewer 渲染舞台提示。 | 目标设计（未实现）；不强迫全天在线值守，不把信标挂单等同双边长期合同或强制入会。 |
 
 ## 3. 关键接口 / 入口
 - gameplay 规则/模块入口
@@ -168,7 +179,7 @@ Trace refs: O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1; O7-REQ-bacdddac-0615-44
 
 这说明共享铜线会改变后继准备，不证明两条路线等价、长期互斥或哪条更好。需再核对合金用途、实际配方可达、供铜成本、槽位/时间与两次后继决定。当前数值先保留：只有在同目标同初态的验证中发现支配策略、不可恢复断链或无意义重复，才提出具体调参候选及反例，不把算术正确写成平衡或乐趣已通过。
 
-### 7.7.2 现有配方的依赖，而非十一项强制任务
+#### 7.7.2 现有配方的依赖，而非十一项强制任务
 
 同一固定版本的 [recipe catalog](https://github.com/nil-studio/oasis7/blob/9df20824f3f0418eef7bd732782bf99205ab7b5d/crates/oasis7_agent_api/src/world_quote/recipe_catalog.rs) 中，Smelter 的基础投入分别导向铁锭、铜线和树脂；铁锭与铜线又可合成合金板。Assembler 的依赖可按用途前沿解释，而不一次向新人罗列全部配方：
 
@@ -182,7 +193,7 @@ Trace refs: O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1; O7-REQ-bacdddac-0615-44
 此图不定义科技树、解锁顺序或互斥职业，也不证明全部配方已在当前玩家入口可执行；准入、能力与实际用途分别核对。存在配方只说明怎样转换，不能推出逆向拆解、退款或产物自动消费。每到一个用途前沿，只展示当前目标需要的上游与真实存在的竞争用途；若不存在竞争，则明确仅一条可达用途或用途尚未接入，允许维持基础生产、履行已有承诺或不追求末端产物。十一项配方不等于十一项有意义选择：若下游没有已接入用途，先标明缺口而非靠继续囤积制造成长。
 
 <a id="effective-numeric-review"></a>
-### 7.7.3 有效成本：目录值不等于实际可执行投入
+#### 7.7.3 有效成本：目录值不等于实际可执行投入
 
 以下数值审读按配置分别取值，固定源码 `2d9e32263d3dbc22595ff33b194b1da59165cf1f`，与 §7.7.1 的历史目录算例分开。它是源码及静态算术，不是游戏运行结果、当前线上初态或新的默认系数表。现行值仍由 recipe/factory/product 与执行 authority 唯一决定；本节的候选均未采纳、未部署。
 
@@ -196,7 +207,7 @@ Trace refs: O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1; O7-REQ-bacdddac-0615-44
 
 该版本 core 配方本身需要 1 rack、3 alloy，合并后为 1 rack、4 alloy、4 hardware。假设这些输入在实际消费账本、归属/权限有效且无占用：有 rack1/alloy3/hardware3 仍各缺 1 alloy 与 1 hardware，不是“有目录原料就可开工”。上游芯片/传感器/rack 的 hardware 尚须另算。每批 alloy 产2，需求3→4的最少完整批数同为2，但余量1→0；批数不变不能证明维护免费。跨账本、未知占用或未结算产物不抵扣缺口。
 
-### 7.7.4 条件 BOM 与规模断点
+#### 7.7.4 条件 BOM 与规模断点
 
 只在**已安装 M4 默认 product profile、上述 sink 生效**的分析世界，假设设备合法可用、无中间库存、无损耗且各级材料有合法到达消费账本的途径，按[同版本配方目录](https://github.com/nil-studio/oasis7/blob/2d9e32263d3dbc22595ff33b194b1da59165cf1f/crates/oasis7_agent_api/src/world_quote/recipe_catalog.rs)逆拓扑展开并向上取整。表内均为生产1单位终产物所需的外部投入；0表示该展开不需该物料，不表示实际余额。hardware 是外部必需供应，未展开为免费矿物。
 
@@ -218,7 +229,7 @@ core 的11 hardware=3个chip×1+2个sensor×1+1个rack×2+core×4。core总配�
 
 每种中间产物合并需求后再向上取整，余料留账而非销毁；不可将单core成本简单乘数量。例如2 core多出17电、4 core多出40电，证明单件余料掩盖的维护成本会在规模变化时显现。供应路径未接入、产品模块未安装或当前quote不同，整张表不能作为可提交报价。
 
-### 7.7.5 同一批量的三个分母
+#### 7.7.5 同一批量的三个分母
 
 [基础时长](https://github.com/nil-studio/oasis7/blob/2d9e32263d3dbc22595ff33b194b1da59165cf1f/crates/oasis7_agent_api/src/world_quote/duration.rs#L1-L33)与 [ScheduleRecipe admission](https://github.com/nil-studio/oasis7/blob/2d9e32263d3dbc22595ff33b194b1da59165cf1f/crates/oasis7_runtime/src/world/event_processing/action_to_event_economy.rs)要分开读：所审新提交路径绑定 factory.input_ledger，缺料拒绝；在已齐套的 site-only 路径，不走 world fallback 稀缺延迟，基础 duration 为1 tick。slots=2限制 pending jobs，不是每次最多2批。目录 throughput_bps=10000 与 base_power_draw=20 在已审 admission/start/complete 路径未成为额外吞吐限制/逐tick电扣款；不能据字段名补算20电/tick。其他模块、队列、profile和tick推进条件另核。
 
@@ -232,7 +243,7 @@ core 的11 hardware=3个chip×1+2个sensor×1+1个rack×2+core×4。core总配�
 
 未来**时长候选实验**只改变 D=ceil(b/K)：K=1、4、12时，b=12对应12、3、1 tick，单位铁的执行电仍为8/3。以同初态总12批比较一次12与三次4的总电、完工顺序、等待与槽占用；若改变时长只增加无决策等待，拒绝该候选。当前不推荐直接部署限批/改duration，先检验现有推荐批量能否保留真实后继选择；该公式不是新的runtime规则。
 
-### 7.7.6 本地 starter 初态：不是从零冶炼建设材料
+#### 7.7.6 本地 starter 初态：不是从零冶炼建设材料
 
 本表只读同版本[本地 host starter bootstrap](https://github.com/nil-studio/oasis7/blob/2d9e32263d3dbc22595ff33b194b1da59165cf1f/crates/oasis7/src/runtime_host/bootstrap.rs)所安装的初态；world_service、chain-linked 空世界及其他fixture不得套用。选中的本地seed路径仍须确认实际配置；它没有因此安装上一节的 M4 产品维护 profile。
 
@@ -247,7 +258,7 @@ core 的11 hardware=3个chip×1+2个sensor×1+1个rack×2+core×4。core总配�
 
 顺序反例：先建Smelter再做15铁批，得到45铁，剩132−10−120=2电，后继Assembler建设需10，缺8。首产里程碑仍成立，后继行动仍被资源条件阻断；它不是永久软锁或死亡证明。runtime Electricity、Agent battery及其他能源模块是不同系统，恢复须核真实报价与路径，不能免费补电。此算例不代签四个动作实际运行、冷启动入口或所有玩家初态。
 
-### 7.7.7 优先试验推荐批量，而非先改产率
+#### 7.7.7 优先试验推荐批量，而非先改产率
 
 在上一节同初态、两建设和4gear均需完成的条件下，先保持全部运行系数不变，比较以下**文档实验候选**。批数只是建议，不改变授权、合法上限或结算；无真实铁用途时，不因追求大数推荐更多生产。
 
@@ -262,7 +273,7 @@ core 的11 hardware=3个chip×1+2个sensor×1+1个rack×2+core×4。core总配�
 
 对要求保留R电的候选，b最大值=floor((96−R)/8)，另受矿/燃料等约束。R=0/4/8/12/16/24/32分别给b=12/11/11/10/10/9/8，实际留0/8/8/16/16/24/32：保留目标跨8电断点，不能线性插值。首轮比较固定初态、真实用途及相同可见信息；只要低批量导致关键已承诺用途无法完成，或高批量仍能合法便宜补电，推荐可反转。尚无运行、玩家偏好或最优策略结论。
 
-### 7.7.8 改产率、建设门槛与电价不是等价调节
+#### 7.7.8 改产率、建设门槛与电价不是等价调节
 
 以下是另一个**反事实分析初态**：Smelter已合法可用，中间铁/铜库存为零，建设所需8框架另有合法来源，所有材料可合法送达建设账本。目标仅为凑齐Assembler材料，不是本地starter既已预置iron10/wire8的关键路径。以 §7.7.1 同配方独立改变一个参数，未修改实际配置。
 
@@ -277,7 +288,7 @@ core 的11 hardware=3个chip×1+2个sensor×1+1个rack×2+core×4。core总配�
 
 当前建议保持系数，先做 §7.7.7 推荐批量对照。只有真实玩家仍因无意义重复而放弃、且后继用途/补给已可达，才优先检验局部H2而非全链H1；若问题实为恢复能耗而非批次负担，再单独检验H3。接受条件不是“数值变大”，而是同目标达成后仍有可解释代价和可达下一选择；没有用途时调低成本不能填平玩法缺口。
 
-### 7.7.9 首产后缺一单位，不等于上一成果失败
+#### 7.7.9 首产后缺一单位，不等于上一成果失败
 
 沿用 §7.7.8 的条件初态，但已有3铁已结算且仍可用于目标，铜线8及框架8另行可用。下表仅给额外铁批的资源上界 B=min(floor(矿/4),燃料,floor(执行电/8))，不承诺槽位、时间、输出空间、合法运输或提交通过。每行只改一个约束。
 
@@ -290,7 +301,7 @@ core 的11 hardware=3个chip×1+2个sensor×1+1个rack×2+core×4。core总配�
 
 这是输入完整批的台阶效应，不能输出2.75批或用9铁冒充10。补1矿/燃料/电只解除对应行的该瓶颈；报价后另一前置变化仍须重查。已有3铁若在另一账本且无合法桥，以上“总铁”只能作物料汇总，建设缺口不能据此归零。候选引导先显示最小可解缺口，再比较合法补料与延期，不自动消费全部剩余原料或强制借债。
 
-### 7.7.10 铜线先用在哪里：同初态可比，不混能力阶段
+#### 7.7.10 铜线先用在哪里：同初态可比，不混能力阶段
 
 在 §7.7.1 的假设可用库存12铁/8铜线/8框架、Smelter已可用、材料可合法送达相应账本下，比较首次Assembler建设与先做k批合金。下表追加补料只使用现有基础配方，尚需真实来源、权限和输出条件；无补料路径就只显示缺口。
 
@@ -306,7 +317,7 @@ core 的11 hardware=3个chip×1+2个sensor×1+1个rack×2+core×4。core总配�
 
 若另选**已经拥有可用Assembler**的扩建初态，8铜线可支撑2芯片的铜部分；仍另需4树脂、相应电力，启用M4 sink时另需2 hardware。全做芯片后铜为0，而sensor仍需铜；因此“高级产物”不是自动更优或自动第二次收益。研究启发来自 [Against the Storm 的配方替代与限产](https://eremitegames.com/recipes-cookbook-update/)：按真实用途和稀缺来源比较，不把物品等级、解锁标签或囤积本身当收益。
 
-### 7.7.11 副产物容量：先问容量量纲，再算能做几批
+#### 7.7.11 副产物容量：先问容量量纲，再算能做几批
 
 以下仅是现有 mandatory-output 合同的**待验证容量夹具**，不声称当前native路径已实现相同背压：4铁批产12铁和4slag，假设无中途合法出库、slag独立容量且初始占用0。
 
@@ -320,7 +331,7 @@ core 的11 hardware=3个chip×1+2个sensor×1+1个rack×2+core×4。core总配�
 
 候选比较是合法转出、降低本次批量与延期，不默认垃圾可丢弃、自动出售或免费换空间。持续净堆积率p−d>0时，剩余容量C的理想填满时间C/(p−d)仅在同量纲稳定流率且无离散突发时成立；例如C6、每tick产2/合法处置1，只给6tick连续近似，实际批事件另查。外部工厂设计的价值在于显式副产支路，而不是替oasis7新增回收奖励或免费sink。
 
-### 7.7.12 路线运输的损耗、时间与拆单代价
+#### 7.7.12 路线运输的损耗、时间与拆单代价
 
 同版本 [logistics authority](https://github.com/nil-studio/oasis7/blob/2d9e32263d3dbc22595ff33b194b1da59165cf1f/crates/oasis7_runtime/src/world/logistics.rs)区分路线运输与direct handoff。已审路线参数为100km/tick、最大10000km、全局pending transit上限2、最多8hops；无profile按Low，Low/Medium/High分别为5/10/20 bps/km。以下固定已安装M4默认铁矿High profile、单条100km路线，损失=floor(发送量×km×bps/km÷10000)，再夹至[0,发送量]，不是对到货量向下取整。
 
@@ -337,7 +348,7 @@ core 的11 hardware=3个chip×1+2个sensor×1+1个rack×2+core×4。core总配�
 
 候选优先展示总发送、预计到货、全部费用及槽占用差，而非先调损耗系数。下一轮运行验证需对单单与拆单比较相同总发送和真实总费用，确认差额由既有rounding还是重复结算产生；后者必须修实现，前者是否合理由真实稀缺/费用/用途决定。已在途与预留不得同时计为可发，未到货不抵扣当前输入缺口。
 
-### 7.7.13 同量拆分的维护压力：按真实时序取样
+#### 7.7.13 同量拆分的维护压力：按真实时序取样
 
 [折旧公式](https://github.com/nil-studio/oasis7/blob/2d9e32263d3dbc22595ff33b194b1da59165cf1f/crates/oasis7_runtime/src/world/economy.rs#L714-L782)在额外manufacturing workload为0、维护参数M=1的recipe-only比较中可简化为base_decay=1000M ppm；util=min(10000,floor(active_pending_jobs×10000/max(slots,1)))；本折旧tick扣floor(base_decay×(10000+util)/10000)。完整实现先加入manufacturing workload，并对base_decay与最终decay分别钳至耐久基数1000000；非零额外负载不能套用下表。M是公式输入系数，不是额外材料/电力扣款；建成当tick不折旧。
 
@@ -351,7 +362,7 @@ core 的11 hardware=3个chip×1+2个sensor×1+1个rack×2+core×4。core总配�
 
 可复核的候选夹具把12铁批在同一观察窗口前分别作为1个12批job或2个6批job，均在折旧前已合法入列、同起始耐久、无维修或额外manufacturing workload且到期条件可比：投入均48矿/12燃料/96配方电，产出均36铁/12slag，但该次折旧观察可为1500或2000ppm。不能由这一时点推出所有拆批总磨损更高；完整窗口累计各tick实际负载、空闲和结算顺序。候选推荐不得靠拆任务刷首产/稳定奖励，也不得为“平衡”偷加未生效的20电/tick。
 
-### 7.7.14 维修报价：申请上限与实际消耗不能互换
+#### 7.7.14 维修报价：申请上限与实际消耗不能互换
 
 [维修admission](https://github.com/nil-studio/oasis7/blob/2d9e32263d3dbc22595ff33b194b1da59165cf1f/crates/oasis7_runtime/src/world/event_processing/action_to_event_economy.rs#L290-L354)每hardware_part可恢复25000ppm，但先检查requested_parts库存，最终按ceil(实际恢复ppm/25000)扣除；满耐久拒绝。以下仅固定request2、库存至少2、其他前置合法且缺损不超过50000的算术。
 
@@ -367,7 +378,7 @@ core 的11 hardware=3个chip×1+2个sensor×1+1个rack×2+core×4。core总配�
 
 候选实验以缺损24000/25000/26000比较合法修复与继续，记录下一窗口实际磨损、需保留的hardware用途、维修后的可用预算与失败后果。若缺乏已核停机阈值/用途，不发明“26000危险线”，也不宣称晚修必更省或早修永远正确。产品sink硬件、维修硬件和建设材料需求分别算，一份库存不得同时承诺三次。
 
-### 7.7.15 能源不可跨系统相加，恢复先看真实报价
+#### 7.7.15 能源不可跨系统相加，恢复先看真实报价
 
 | 已审系统/适用范围 | 数字及含义 | 禁止推断 |
 | --- | --- | --- |
@@ -381,7 +392,7 @@ core 的11 hardware=3个chip×1+2个sensor×1+1个rack×2+core×4。core总配�
 
 runtime兑换电力的credits、reserve、nonce和授权条件不能省略；legacy入口有只读survival quote不代表已有BuyPower/Harvest/Mine闭环。候选预警应指出“下一项已核合法动作的缺口”，而不是统一20%死亡线；无安全可付恢复时诚实保留损失、既有债务、未知提交与退出选择，不免费发电或暂停世界。
 
-### 7.7.16 后继回本：先证明用途，再比较相同服务量
+#### 7.7.16 后继回本：先证明用途，再比较相同服务量
 
 本地starter两工厂20建设电是实际支出，不是Assembler未来每tick自动创造的收益；gear/core等名称也不自带市场价格、被动收入或运输能力。没有真实可达使用者、消费或节省时，回本标为“不可计算”，不把cost_index或物品等级乘产量当利润。
 
@@ -391,7 +402,7 @@ runtime兑换电力的credits、reserve、nonce和授权条件不能省略；leg
 
 比较窗口H=5/10/20周期时分别检查回本是否落在窗口内；持久世界窗口结束仍有剩余库存、设备和义务，末值不得默认为0。新厂增益必须扣新增维护、物流、等待及受影响旧链的机会成本。同目标下只看毛产量或最短回本容易排除更有恢复弹性的方案；将收益未知、无真实需求与窗口外回本分开呈现。
 
-### 7.7.17 合作可更划算，不以封死独立路线造优势
+#### 7.7.17 合作可更划算，不以封死独立路线造优势
 
 依据[自愿合作与独立止损](gameplay-top-level-design.prd.md#crisis-voluntary-cooperation)，只在两条真实可用、授权及结算边界明确的路径上比较同量交付；下列是未采纳的分析数字，不新增组织费、优惠或自动共享权限。
 
@@ -399,7 +410,7 @@ runtime兑换电力的credits、reserve、nonce和授权条件不能省略；leg
 
 玩家仍需比较交付风险、占用、退出损失和未知提交，而非只看平均成本。小额独立可能更省，稳定大额合作可能摊薄成本，但真实需求上限低于交叉点时此成本模型中的较省优势不成立，另有证据的风险/时效收益分别比较。候选首测n=交叉点前一档/持平档/后一档，不复制竞品回收率或虚构组织效率奖励。无真实第二路径时只报告能力缺口；不能为通过数值对照封锁独立补给、清除债务或免费回收旧资产。
 
-### 7.7.18 恢复尾部与再补库：扩仓不能修复负循环
+#### 7.7.18 恢复尾部与再补库：扩仓不能修复负循环
 
 生存建造研究强调区分历史版本与统计口径：[Timberborn Update5历史公告](https://store.steampowered.com/news/posts/?appids=1062090&enddate=1708005632&feed=steam_community_announcements)把easy食水需求60%改40%，相同库存、零供给下续航是×1.5，不是只多20%。不复制其难度或人口系数；oasis7以已支持资源/危机和真实恢复路径为限。
 
@@ -414,7 +425,7 @@ runtime兑换电力的credits、reserve、nonce和授权条件不能省略；leg
 
 P降20%却使补库时间翻倍，不能按产量同比线性估恢复。Q是库存底线，不在每个周期重复扣；若实际启动会消费Q，另加入周期负担。候选先比较恢复尾部0/1/2日：C60时缺口180/240/300、加Q库存220/280/340，而非武断给10%安全库存。真实耗用或到货有批事件时逐事件核最低余额：初存10、每小时耗1、第20小时才到24，按日汇总会算出日终余额10>0，仍在第10小时耗尽并在补给到达前无法继续满足需求。未知分布不能宣称95%安全。
 
-### 7.7.19 数值改善要说明每批、每分钟还是每个真实需求
+#### 7.7.19 数值改善要说明每批、每分钟还是每个真实需求
 
 [Against the Storm 1.7官方历史更新](https://eremitegames.com/quality-of-life-update-1-7/)将Parts配方油2→1、时间150→90秒；仅以批产量不变、连续满负荷且无上下游瓶颈推导：批吞吐0.4→2/3批/分钟，增加66⅔%；油/批减少50%，油流量却从0.8→2/3单位/分钟，只减少16⅔%。同样完成10批时才是20→10油、1500→900秒的比较；不据此宣称全城总成本降低50%。这些不是oasis7现行配方或时间单位。
 
@@ -422,7 +433,7 @@ P降20%却使补库时间翻倍，不能按产量同比线性估恢复。Q是库
 
 建议需求压力点为已确认目标的0.8/1/1.2倍，仅作待测变化：例如目标12铁对应需求9.6/12/14.4时，仅在本分析假设需求向上取整、起始可用铁为0时，目标为10/12/15，最少4/4/5批、余铁2/0/0；真实authority舍入或初态不同须重算，不能隐式按小数交付或把本分析取整当默认。若真实需求固定不可改，改做不同已存在订单样本而非生成买家。稀缺材料替代路线使用实际机会成本，不把市场cost_index当单价；无真实需求/价格时保留未知。
 
-### 7.7.20 扩产投向瓶颈，恢复需要净余量
+#### 7.7.20 扩产投向瓶颈，恢复需要净余量
 
 下面是工厂/城市经济研究迁移出的**归一化网络夹具**，不是oasis7运输带档位。先将上游、物流、下游统一成同种最终交付单位/分钟，并假设稳态、同路径且可用：
 
@@ -438,7 +449,7 @@ P降20%却使补库时间翻倍，不能按产量同比线性估恢复。Q是库
 
 候选先测瓶颈供给±10%/±20%及恢复尾部0/1/2，观察哪项改变真正增加可交付量、何时只转移瓶颈；不要同时修改全部参数后失去归因。额外工厂/路线成本、能源、维护与空间另计，不能只按上界增益自动推荐扩建。
 
-### 7.7.21 已安装validator的压力边界，不是统一批上限
+#### 7.7.21 已安装validator的压力边界，不是统一批上限
 
 仅在已安装适用product validator并经step_with_modules结算的路径，[到期产物验证](https://github.com/nil-studio/oasis7/blob/2d9e32263d3dbc22595ff33b194b1da59165cf1f/crates/oasis7_runtime/src/world/economy.rs#L498-L689)逐个读取job.produce与job.byproducts的stack，先校验后production settlement。它不是世界总库存或扣除维护后的净库存变化；native step不能直接套用该模块边界。
 
@@ -453,7 +464,7 @@ P降20%却使补库时间翻倍，不能按产量同比线性估恢复。Q是库
 
 已采纳的目标是[已知超限的 quote/admission 提前拒绝](../../world-simulator/m4/industrial-resource-flow-contract.design.md#known-product-stack-admission)：当前可信且有效的 validator 已能确定某主/副产物 stack 超限时，在投入/slot 前拒绝，不自动拆 stack、减批或提高上限。上表仍描述旧实现风险，不是目标允许先扣再拒绝。缺可信限制时保留未知与现有完成验证，不能一律关闭所有生产，也不保证最终成功。对166/167分别验收 quote、准入、sink与receipt，重复重试不能复制产物或恢复已消耗资源；候选代码 `cf8834a81e1ac71ca1c2e2faf23a8390535961c8` 已接通该提前准入：quote、native 与 module 排产共用投入前检查，只采用与当前 active 内置标准 validator 精确代码摘要绑定的已知上限，缺失、自定义或摘要变化的规则仍保留未知。真实标准铁 WASM 的166批结算、回执与恢复已验证，167批提前拒绝有回归覆盖；其余标准 validator 的完整实测、正式 Skill 实玩和整体跨入口验收尚未完成，不据候选实现宣称已交付或部署。
 
-### 7.7.22 数值方案的收敛顺序与反证
+#### 7.7.22 数值方案的收敛顺序与反证
 
 当前建议不改部署系数。按真实可达初态先检验推荐与可读性，再决定是否值得改规则；不存在相应可达路径时保留缺口，不能借未安装模块、免费资源或跨账本相加满足样例。
 
@@ -611,12 +622,63 @@ GAME020 仍是 draft 首版设计输入，**不与 CC003 合成已开放循环**
 
 **原后续边界。** [首局 profile 适用性](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#starter-profile-applicability)只把 starter terminal-admission 的正向专题放在后续，不排除本节已采纳跨区交付、服务检查点与成熟交付恢复；当前 production_only 保留 produced/undelivered 及不得伪造交付的负边界。总纲 PRD §2.12 的 mode Future 及[战争重启边界](gameplay-chartered-conflict-recovery-and-soft-season-contract.prd.md#chartered-conflict-recovery-goals-and-scope)保持，不以 War Defer 排除 CC003。新增支持或真实互斥选择仍交原 topic owner；本节不重开已明确后续的机制，不从缺实现制造新的产品延期。
 
+<a id="playability-flywheel-target-design"></a>
+### 7.9 可玩性飞轮演进目标设计（P0–P2 分阶段闭合）
+
+本节针对 §7.7 数值审读与前期体验暴露的五类设计断路（首产与下游账本脱钩、终端产物缺乏世界规则功能、单步大批耗尽非再生初始电力、小行星空间与无坐标危机扁平化、早期异步协作门槛过高），定义保持 **World-first、确定性回放、`WASM/领域提议 → Runtime 校验提交`** 不变的可玩性演进目标设计。以下条款均为**目标设计（当前实现状态：`未实现`）**，按 `P0 首局因果与节奏 → P1 持续自治与能源自持 → P2 空间危机与异步生态` 分切片落地；在对应代码切片与同候选证据合入前，不改变现行 `starter-industrial-smelter-to-assembler-v1` / `production_only` 完成边界与根 `README.md` 公开口径。跨组件状态机、数据模型与显示预算由下游系统设计承接：[M4 共址直交与发电环](../../world-simulator/m4/industrial-resource-flow-contract.design.md#m4-colocated-direct-handoff-and-power-loop)、[M4 产物挂载与输出背压](../../world-simulator/m4/industrial-resource-flow-contract.design.md#m4-item-capability-and-output-backpressure)、[M4 批次工期与耐久台阶](../../world-simulator/m4/industrial-resource-flow-contract.design.md#m4-batch-duration-and-durability-thresholds)、[M4 空间危机预警与托管信标](../../world-simulator/m4/industrial-resource-flow-contract.design.md#m4-spatial-hazard-and-escrow-beacon)及[Viewer 三档预览与认知折叠](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#viewer-flywheel-folding-and-dilemma-projection)。
+
+<a id="starter-causal-ledger-and-energy-loop"></a>
+#### 7.9.1 首局真因果账本咬合与采矿发电最小自持环
+
+Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95；承接 [REQ-FIRST-INDUSTRIAL-002](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-002) 与 [REQ-FIRST-INDUSTRIAL-008](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-008)。
+
+- **当前基线与体验断层**：§7.7.6 已核本地 starter 在 `builder` 账本预置 `iron10 / wire8`、在 `site-assembler` 预置 `iron8`，而 `site-smelter` 首产铁锭留在其输出账本且无首局转运闭环，导致玩家亲手炼出的首炉铁未实际参与后续 `Assembler` 建造或 `gear` 生产；同时 `owner Electricity = 132` 在原生 `2 工厂 / 11 配方` 目录内无再生来源，连续排产即单向归零。
+- **P0 首产真因果咬合（目标设计）**：在保持 `production_only` 首产物里程碑（匹配 `recipe.smelter.iron_ingot` 生产结算即达成首产物并开放 `Assembler` 候选）不变的前提下，将后续建设/首件加工的预置铁锭收敛至需由 `site-smelter` 产出补齐的差额（例如 `builder` 仅保留差额铁锭，缺口 `3~6` 单位须来自 `site-smelter` 已结算产出），并在共址条件下开放零距离 `direct_handoff`（无运输 ETA、无路径损耗、无路径容量预留，单次原子 `MaterialTransferred` receipt 守恒过账）。玩家由此直观体验“我炼出的第一批铁真正建起了第二座工厂或喂给了下一道工序”，消除假预置带来的因果割裂。
+- **P1 采矿与发电最小自持环（目标设计）**：在首产物完成后，将仓库既有内置模块 `m4_factory_miner_mk1` 与基础发电能力（燃料热电或碎片光照/温差发电设施）接入原生工业演进目录，闭合 `碎片采矿 → 燃料/电力再生 → 冶炼与组装` 的正净值循环。发电产出严格遵循 `BuildFactory` 合同中唯一声明的建设完成或激活边界入账，且继续严守 §7.7.15 的三域隔离：`owner Electricity`、`simulator Agent battery` 与可选 `M1 storage` 各自独立核算，禁止跨账本隐式充抵或离线免费回电。
+
+<a id="item-capability-and-byproduct-backpressure"></a>
+#### 7.9.2 终端产物规则功能化（Item-as-Capability）与副产物仓储背压
+
+Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3；承接 [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001) 与配对 PRD 反 `grind_only` 成长原则。
+
+- **当前基线与体验断层**：§7.7.2 指出当前 `logistics_drone`、`sensor_pack`、`module_rack`、`factory_core` 等终端产物仅有上游材料 BOM 依赖，结算后只增加账本整数，尚未改变运输、探测或设施能力；8 个带副产物的配方也未在主路径形成可感知的容器背压与处置分叉。
+- **显式挂载生效（Item-as-Capability 目标合同）**：规定中高级工业品**仅停留在库存中不产生任何被动数值光环**；玩家或获授权 Agent 必须提交显式的装备/设施挂载动作（`CommissionCapability` 或对应设施安装升级动作），经权威校验所有权、消费账本、槽位上限与维护条件后原子扣减物品并写入持久 receipt，方可激活对应有界规则增益：
+  1. **`logistics_drone`**：挂载至指定站点或物流边后，在对应 profile 上限内将该主体可用并发在途槽位提升 `+1`（缓解 §7.7.12 全局 `pending transit = 2` 瓶颈）或按固定档位降低该路线 `bps/km` 运输损耗；无人机受运行磨损或批次寿命约束，损毁/退役后恢复基础上限。
+  2. **`sensor_pack`**：挂载至探测 Agent 或区域设施后，延长邻近碎片 `source_assessment` 的权威新鲜度有效窗口，或解锁下一节空间危机的提前预警读面。
+  3. **`module_rack` / `factory_core`**：作为既有工厂扩展并发 job 槽位、升级 MK2 产线，或安装 `micro_depot` 的实体工业材料前置（与 `PRD-GAME-016` 既有 `Data` 成本共同校验，不替代 `Data` 预算或豁免 `upkeep`），使工业制造直接服务于区域基础设施扩张。
+- **副产物有界背压与双路径处置（目标合同）**：为工厂 `output_ledger` 启用可核查的主/副产物容量上界（明确区分单 stack 上限与容器总槽位，沿用 §7.7.11 量纲纪律）。当 `slag`、`waste_resin` 或 `*scrap` 达到容器上限时，后续排产在准入阶段明确返回输出容量阻塞（或将已产出批次置入 `buffer-held`），玩家可比较两条确定性路径：**清运排空**（消耗电力/运力移入废料仓或区域回收槽）与**炉渣路基回填**（在同站点新建工厂或铺设局部物流边时，用已结算 `slag` 按固定比例抵扣少量 `structural_frame` 建材需求）。禁止静默销毁副产物或将其直接折算为免费电力。
+
+<a id="batch-pacing-and-progressive-durability"></a>
+#### 7.9.3 批次工期解耦、三档流动性取舍与渐进耐久台阶
+
+Trace refs: O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1；承接 [REQ-FIRST-BRANCH-001](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-branch-001)。
+
+- **当前基线与体验断层**：§7.7.5 与 §7.7.13 揭示当前齐套路径下 `1 批` 与 `12 批` 基础工期同为 `1 tick` 且仅占 `1` 个 pending 槽，而 Viewer 铁锭快捷动作固定 `12 批`，一次点击即消耗 `96 Electricity` 并在完成 4 批 `gear` 后使初始 `132` 电力归零；同时工厂耐久降为 `0` 仍不改变排产准入或效率，`MaintainFactory` 缺乏紧迫时机差异。
+- **批量工期阶梯与三档可比方案（目标设计）**：将配方有效执行时长与批量按 $D = \lceil b / K \rceil$（$K$ 由配方与工厂 profile 唯一确定）关联，并在 Viewer 与 pure API 统一暴露三档可比较方案预览（仍保持 `quote` 只读、提交重验）：
+  - **小批保流动性**（如 `b = 2`）：`1 tick` 快速结算，保留充足 `Electricity` 与原料余量应对调运、勘探或后继建厂；
+  - **标准平衡批**（如 `b = 6`）：中等工期与适度电力留存（覆盖一次恢复或转移报价）；
+  - **满载冲刺批**（如 `b = 10` 或 `12`）：最大化单次占槽产出，但锁定较长完工窗口与大部分电力预算，承担期间缺电或无法及时改道的机会成本。
+  若某参数下调整 $K$ 仅增加无决策空等而不改变任何后继选择或竞争窗口，按 §7.7.5 反证规则拒绝该参数。
+- **渐进式确定性耐久性能台阶（目标设计）**：在不引入随机停机概率的前提下，为工厂 `durability_ppm`（满分 `1_000_000`）设定两档可读确定性台阶：
+  - **轻度劣化区（如低于 `500_000 ppm`）**：新排入 job 的有效配方执行电耗按 profile 固定比例上浮（例如 `+25%`，向上取整并在 `recipe_quote` 首读标明劣化附加电耗）；
+  - **临界磨损区（如低于 `200_000 ppm`）**：冻结第 2 并发 pending 槽位（仅保留单槽降载运行）或使副产物废料产出增加，直至通过 `MaintainFactory` 消费 `hardware_part`（每件恢复 `25_000 ppm`，维持 §7.7.14 `requested_parts` 准入与按实际恢复扣件规则）回到阈值之上；耐久真正归零时拒绝新排产但保留既有资产、库存与维修恢复入口。
+
+<a id="spatial-hazard-forecast-and-async-beacon"></a>
+#### 7.9.4 小行星碎片材质耦合、带预警空间危机与站点异步挂单信标
+
+Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182; O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8; O7-REQ-3f259d96-508e-462d-a8c9-e1851e85e1ed；承接 [REQ-WR-MW-002](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002)、[REQ-WR-GR-001](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-001) 与配对 PRD [危机自愿合作与独立止损](gameplay-top-level-design.prd.md#crisis-voluntary-cooperation)。
+
+- **五类碎片材质与空间分工耦合（目标设计）**：将 `Silicate / Metal / Ice / Carbon / Composite`（默认采样权重 `52/8/18/18/4`）的物理组成转化为玩家可读的选址与物流拓扑博弈：稀缺 `Metal` 碎片提供高品位铁/铜矿源但伴随较高辐射环境折旧乘数（$M > 1$，加速采矿与驻地设施耐久消耗）；常见 `Silicate` 站点贫矿但零辐射、折旧最低，适合作为核心组装与仓储基地；外围 `Ice / Carbon` 碎片提供燃料与树脂原料。由此自然形成“前线高损耗矿点 + 后方低损耗制造中心 + 中途 `micro_depot` 补给点”的空间结构。
+- **带空间锚点与提前预警窗口的区域危机（目标设计）**：将当前无空间锚点的 `P1-C` 危机扩展为绑定明确 `chunk_coord` 或 `logistics_edge_id` 的空间化事件，并在生效前提供确定性预警窗口（`lead_ticks`，已挂载 `sensor_pack` 或处于可读观测范围内的主体可见受影响区域、预计持续时长、具体规则修正如路线损耗倍率/发电衰减，以及推荐应对动作）。危机设计严守非强迫在线原则：玩家离线前配置的常驻安全库存护栏或 `micro_depot` 储备可自动承受冲击；危机过后受损区域产生的真实维修/燃料缺口，则为有准备的独立经营者打开高价值 `emergency-supply` 与本地服务机会，无需强制加入大组织。
+- **站点与 `micro_depot` 异步自动挂单信标（目标设计）**：在复杂的双边多轮合同（`agent-mediated-contract-formation`）之前，提供轻量级**托管式公开挂单槽（Site Vending / Bounty Beacon）**：设施 owner 将已结算的现货（如 `iron_ingot`、`hardware_part`）或明确收购预算锁入该站点托管子账本并声明固定单价与有效期限；路过的其他玩家受权 Agent 或低频世界 NPC 在本地满足价格与权限条件时，可原子完成单次交割并各自生成可审计 receipt。未成交挂单可随时撤回释放托管，重连/重放不复制成交，使早期世界在不要求双方同时在线谈判的前提下涌现真实的异步分工生态。
+
 ## 8. 未决问题、风险与仍未覆盖范围
 
 - 原 §2 四层和 §5 演进步骤继续适用。§7.8 已按原已采纳主题分配 PE001 的玩家因果→持续价值→下一选择、失败恢复与连续性设计消费，并在 §11.1 连接各原方法；§7.1–§7.6 的局部首产物/分支不再被当作这一组合的全部范围。各实际 candidate 的完整接线、可观测性、长期连续积累、发布/长稳运行和玩家证据仍须分别取证，不因设计接收而标为已完成。
 - 原 §3 运行/WASM/治理/观测接口及反馈/平衡继续由各专业 receiver 拥有；§7.8 不改其算法、预算、权限或当前可用性。已有设计下的未接线/未运行明确记为实施或验证剩余；若出现具体缺失的结果 producer、当前读面或恢复决定，则回到对应 owner 补该实质缺口，不能只加链接、把未知写成 N/A，或因没有一个永久全仓目录而无限悬置已核组合。原条件 profile、GAME020 draft、Future 与战争重启边界保持。
 - 危机参与方向按[自愿合作与独立止损](gameplay-top-level-design.prd.md#crisis-voluntary-cooperation)统一：合作可以更有利，不以加入组织作为唯一继续入口。Trace refs: O7-REQ-3f259d96-508e-462d-a8c9-e1851e85e1ed。gameplay 负责选择与代价解释，Runtime/组织与结算 authority 负责真实可执行恢复、资产和既有义务，Viewer/API 展示同义结果，QA 对照独立/协作与退出负例；未实现路径保持缺口，不能凭本条宣称已可用。恢复方案不得免除已发生的成本、债务、对方权利、归属/托管或未知提交；死亡和组织连续性不因更换目标自动逆转。
 - 配对 PRD §9 的既有指标目标与危机频次保留数值，适用与证据边界以该节为准；不重平衡、不宣称达到。生产窗口 W、资源奖励/难度、mode、权限/schema、战争重启均不在此次决定范围。
+- §7.9 的四项可玩性飞轮演进条款（首产真因果咬合与采矿发电自持环、终端产物挂载能力化与副产背压、批量工期阶梯与渐进耐久、空间预警危机与异步挂单信标）均为分阶段目标设计，当前实现状态为 `未实现`；后续须按 P0/P1/P2 独立代码切片落位至 M4、Runtime、WASM 与 Viewer/API，并分别取得同候选回归与真人体验反证，不得凭本设计建档宣称当前版本已开放对应机制。
 - runtime readiness、文档检查、fixture/单元回归或历史 pass/Go 不代签当前玩法、正式入口、live/provider、真人留存、release、rollback 或 longrun。原 §4 的核心体验与反馈清晰度约束不变；长期设计与验证债不能随本次结构诊断消失。
 
 ## 11. 验证计划与证据边界
@@ -629,7 +691,7 @@ GAME020 仍是 draft 首版设计输入，**不与 CC003 合成已开放循环**
 
 **PE001 逐主题方法矩阵。** 下列方法均待在明确的同一候选、原 profile/正式入口及窗口执行；既有场景 ID 的其余输入、负例与证据边界不因本表省写而取消。共同读者判据在各领域的真实正常、失败和恢复样本后核对；仅代表已验证的实际路径及后果类型。源码方法、领域执行、正式读面、玩家理解和继续意愿分别记录，不要求未支持入口运行，也不把缺实现的已采纳义务排除。每行方法格只指向一个真实入口，场景名沿原方法，不创建新测试通过结论。
 
-| 上游 requirement / product AC | 本设计条款 | 验证对象与失败边界 | 验证方法 / test/manual source | 证据与结果定位 | 覆盖限制 |
+| 上游 requirement / product AC | 本设计条款 | 独立义务与失败边界 | 验证方法 / test/manual source | 证据与结果定位 | 覆盖限制 |
 | --- | --- | --- | --- | --- | --- |
 | [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | [共同组合](#playability-path-composition) | 同一目标/入口/candidate/profile/窗口，核玩家决定→真实结果→仍存义务→下一合法选择；用仅自主推进、成功颜色和无来源结果作反例。 | [原 Playability review](../../../testing-manual.md#playability-review-persona-and-claim)：沿领域原方法后作 L4A/L4B/适用 L5 分层审读；不把样例外推全部 profile。 | 固定比较单位、原结果、读者解释与未覆盖项。 | 技术/理解/继续意愿分别记录；本表不是执行报告。 |
 | [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | [首局结果](#playability-path-starter) | production_only 逐阶段核 quote/接受/排程/实际正量结算及 Assembler 候选；拒绝把扣减、普通库存或不匹配结果当首产物，未知先查原请求。 | [原分层验证](../../../testing-manual.md#testing-layer-model)：按 §7.1–7.4、M4 原方案绑定/未知恢复及适用正式入口执行。 | 原请求/owner/output、结算与候选分列、阻塞与下一动作。 | 不代签稳定窗口、建成或交付；各入口分别取证。 |
@@ -673,3 +735,7 @@ GAME020 仍是 draft 首版设计输入，**不与 CC003 合成已开放循环**
 | [REQ-FIRST-BRANCH-002](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-branch-002) | [回退窗口边界](#rollback-window) | 分开核对截止前、截止时、incident 开始、修复后和完成态；不得在关闭后恢复 available，也不得以缺失/冲突 phase 推出可回退。 | 待执行：[测试手册](../../../testing-manual.md)。按适用 S6 场景核对展示与已授权能力；现有 Viewer fixture 窗口结构检查独立记为 fixture_structure_only，真实回退缺实现/入口时不执行或宣称通过。 | 当前 PR 与实际验证记录：窗口判断、回退报价与阶段一致性；fixture/真实入口分列及缺失前置。 | 现有 attraction fixture 窗口不证明真实 Runtime 回退；不新增回退权限或费用。 |
 | [REQ-WR-PE-002](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-002) | [总纲评审证据分层](#evidence-layer-boundary) | 评审仅自动化通过、仅 fixture/默认分数、L4A/L4B 正向但缺 L5、或存在高价值反证的输入；报告必须列直接证据/推断/未证明项，不升级为真人意愿或留存。 | 待执行：[测试手册](../../../testing-manual.md)。按手册 L4A/L4B/L5 与 Playability review 流程由 QA/producer 审阅当前输入；缺必要来源保留不足/阻断，不把评审计划当运行证据。 | 当前 PR 与实际验证记录：各层来源、证明范围、反证、未证明项及适用建议；不复制历史 pass。 | 不接管其他 claim 消费者，不以本次局部条款宣称整项 PE-002 覆盖或发布就绪。 |
 | [REQ-WR-PE-003](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-003) | [总纲评审比较单位](#comparison-unit-boundary) | 分别提供入口/目标/候选/窗口/适用环境不同的样本与无法回链样本；不匹配只作相邻观察，范围不明仅支持 watch，若支撑更强 claim 则 hold，不能抵消另一单位阻断。 | 待执行：[测试手册](../../../testing-manual.md)。按手册 Playability review 对照当前 packet 的 change scope、formal surfaces、evidence 与 blockers 及本条产品 AC 逐项人工复核；同单位也不能越过证据层级。 | 当前 PR 与实际验证记录：每个结论的比较单位、来源与缺项；不合并理由和残余 blocker。 | 不新增产物 schema、统一 verdict 或替代全部消费者核对。 |
+| [REQ-FIRST-INDUSTRIAL-002](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-002)；Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95 | [真因果账本与能源自持环](#starter-causal-ledger-and-energy-loop) | P0 核对 `site-smelter` 首产铁经共址 `direct_handoff` 成为下游建设/排产必需来源且三账本守恒；P1 核对采矿与发电接入后的净电力再生及三类能源域不串账。 | 待实现后执行：[IC-STARTER-GATE](industrial-native-content-delivery.manual.md#ic-starter-forward-gate) 与 [IC-CONTINUATION](industrial-native-content-delivery.manual.md#ic-first-capability-continuation)，同候选对照 Viewer 与 pure API。 | 实施切片 PR 的 quote/handoff/build/power receipt 账本轨迹与真人因果理解记录。 | 当前目标设计未实现；不改写既有 `production_only` 首产物基线历史样本。 |
+| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | [产物能力化与副产背压](#item-capability-and-byproduct-backpressure) | 核对仅持有库存无被动增益、显式挂载原子扣件并改变在途上限/观测新鲜度/设施前置，以及副产物满容触发 `buffer-held` 与清运/路基回填守恒。 | 待实现后执行：[测试手册分层模型](../../../testing-manual.md#testing-layer-model) 结合 L1–L3 确定性夹具与 S6 双入口读面核对正负样例及重放幂等。 | 实施切片 PR 的挂载/退役 receipt、容器满容拒绝/恢复记录及 `grind_only` 反例对照。 | 当前目标设计未实现；单类挂载正例不代签全部 11 配方与区域设施组合。 |
+| [REQ-FIRST-BRANCH-001](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-branch-001)；Trace refs: O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1 | [批次节奏与渐进耐久](#batch-pacing-and-progressive-durability) | 同初态比较三档批量的工期 $D = \lceil b / K \rceil$、占槽、剩余电力与后继两步选择差异；核对耐久跨 `50% / 20% / 0` 台阶时的电耗/槽位变化与 `MaintainFactory` 修复恢复。 | 待实现后执行：[首局真人分项观察](../../testing/manual/first-session-human-playtest.manual.md#human-study-assessment) 联合同源 quote/step 确定性回归。 | 实施切片 PR 的三档 quote/settlement 对照、磨损台阶回归与玩家选择理由记录。 | 当前目标设计未实现；算术差异不自动代签真人乐趣或留存通过。 |
+| [REQ-WR-MW-002](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002)；Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | [空间预警危机与异步信标](#spatial-hazard-forecast-and-async-beacon) | 核对五材质折旧/产率差异、`chunk`/边锚定危机的提前预警与离线独立止损可行性，以及站点异步挂单信标的托管锁定、单次成交 receipt 与撤单释放。 | 待实现后执行：[测试手册分层模型](../../../testing-manual.md#testing-layer-model) 覆盖独立经营者 vs 协作参与者的预警响应、离线结算与异步挂单竞态回归。 | 实施切片 PR 的空间危机投影、独立止损与灾后保供记录、信标托管对账输出。 | 当前目标设计未实现；不代签完整双边合同市场或强对抗战争平衡。 |

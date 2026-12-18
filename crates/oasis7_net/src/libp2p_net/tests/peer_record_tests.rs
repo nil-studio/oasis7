@@ -218,14 +218,22 @@ fn sign_v2_peer_record(record: &PeerRecord, keypair: &Keypair, sequence: u64) ->
     }
 }
 
-#[test]
-fn build_configured_peer_record_excludes_loopback_direct_addrs_by_default() {
+fn build_configured_peer_record_for_test(
+    node_id: &str,
+    role: PeerNodeRole,
+    deployment_mode: PeerDeploymentMode,
+    reachability_class: crate::dht::PeerReachabilityClass,
+    direct_listen_addr: &str,
+    confirmed_external_direct_addrs: Vec<String>,
+    allow_loopback_direct_addrs: bool,
+) -> SignedPeerRecord {
     let keypair = Keypair::generate_ed25519();
-    let reachability = Arc::new(Mutex::new(Libp2pReachabilitySnapshot::default()));
+    let reachability = Arc::new(Mutex::new(Libp2pReachabilitySnapshot {
+        confirmed_external_direct_addrs,
+        ..Libp2pReachabilitySnapshot::default()
+    }));
     let listening_addrs = Arc::new(Mutex::new(vec![
-        "/ip4/127.0.0.1/udp/4103/quic-v1"
-            .parse()
-            .expect("direct listen addr"),
+        direct_listen_addr.parse().expect("direct listen addr"),
         format!(
             "/dns4/relay.example/tcp/443/p2p/{}/p2p-circuit",
             PeerId::random()
@@ -233,21 +241,21 @@ fn build_configured_peer_record_excludes_loopback_direct_addrs_by_default() {
         .parse()
         .expect("relay listen addr"),
     ]));
-    let signed = build_configured_peer_record(
+    build_configured_peer_record(
         &keypair,
         &PeerRecord {
             peer_id: String::new(),
-            node_id: "node-a".to_string(),
+            node_id: node_id.to_string(),
             world_id: "world-a".to_string(),
             network_id: "network-a".to_string(),
-            node_role: PeerNodeRole::FullStorage.as_str().to_string(),
-            deployment_mode: PeerDeploymentMode::Hybrid,
-            reachability_class: crate::dht::PeerReachabilityClass::Hybrid,
+            node_role: role.as_str().to_string(),
+            deployment_mode,
+            reachability_class,
             direct_addrs: Vec::new(),
             hole_punch_addrs: Vec::new(),
             relay_addrs: Vec::new(),
             discovery_sources: vec![crate::dht::PeerDiscoverySource::Dht],
-            capability_lanes: PeerNodeRole::FullStorage.default_capability_lanes(),
+            capability_lanes: role.default_capability_lanes(),
             source_operator: None,
             source_asn: None,
             published_at_ms: 0,
@@ -255,13 +263,9 @@ fn build_configured_peer_record_excludes_loopback_direct_addrs_by_default() {
         },
         &listening_addrs,
         &reachability,
-        false,
+        allow_loopback_direct_addrs,
     )
-    .expect("build peer record");
-    assert!(signed.record.direct_addrs.is_empty());
-    assert_eq!(signed.record.hole_punch_addrs, Vec::<String>::new());
-    assert_eq!(signed.record.relay_addrs.len(), 1);
-    assert!(signed.record.relay_addrs[0].contains("/p2p-circuit"));
+    .expect("build configured peer record")
 }
 
 #[test]
@@ -323,150 +327,81 @@ fn peer_reachability_contract_normalizes_record_identity_policy_and_ranked_paths
 }
 
 #[test]
-fn build_configured_peer_record_keeps_private_validator_without_direct_addrs() {
-    let keypair = Keypair::generate_ed25519();
-    let reachability = Arc::new(Mutex::new(Libp2pReachabilitySnapshot::default()));
-    let listening_addrs = Arc::new(Mutex::new(vec![
-        "/ip4/127.0.0.1/tcp/4202"
-            .parse()
-            .expect("direct listen addr"),
-        format!(
-            "/dns4/relay.example/tcp/443/p2p/{}/p2p-circuit",
-            PeerId::random()
-        )
-        .parse()
-        .expect("relay listen addr"),
-    ]));
-    let signed = build_configured_peer_record(
-        &keypair,
-        &PeerRecord {
-            peer_id: String::new(),
-            node_id: "node-private-validator".to_string(),
-            world_id: "world-a".to_string(),
-            network_id: "network-a".to_string(),
-            node_role: PeerNodeRole::ValidatorCore.as_str().to_string(),
-            deployment_mode: PeerDeploymentMode::Private,
-            reachability_class: crate::dht::PeerReachabilityClass::Private,
-            direct_addrs: Vec::new(),
-            hole_punch_addrs: Vec::new(),
-            relay_addrs: Vec::new(),
-            discovery_sources: vec![
-                crate::dht::PeerDiscoverySource::StaticBootstrap,
-                crate::dht::PeerDiscoverySource::Dht,
-            ],
-            capability_lanes: PeerNodeRole::ValidatorCore.default_capability_lanes(),
-            source_operator: None,
-            source_asn: None,
-            published_at_ms: 0,
-            ttl_ms: 60_000,
-        },
-        &listening_addrs,
-        &reachability,
-        false,
-    )
-    .expect("build private validator peer record");
+fn build_configured_peer_record_enforces_direct_addr_policy_across_modes() {
+    let cases = [
+        (
+            "node-default-no-loopback",
+            PeerNodeRole::FullStorage,
+            PeerDeploymentMode::Hybrid,
+            crate::dht::PeerReachabilityClass::Hybrid,
+            "/ip4/127.0.0.1/udp/4103/quic-v1",
+            Vec::new(),
+            false,
+            Vec::<String>::new(),
+        ),
+        (
+            "node-private-validator",
+            PeerNodeRole::ValidatorCore,
+            PeerDeploymentMode::Private,
+            crate::dht::PeerReachabilityClass::Private,
+            "/ip4/127.0.0.1/tcp/4202",
+            Vec::new(),
+            false,
+            Vec::<String>::new(),
+        ),
+        (
+            "node-loopback-test",
+            PeerNodeRole::FullStorage,
+            PeerDeploymentMode::Hybrid,
+            crate::dht::PeerReachabilityClass::Hybrid,
+            "/ip4/127.0.0.1/udp/4103/quic-v1",
+            Vec::new(),
+            true,
+            vec!["/ip4/127.0.0.1/udp/4103/quic-v1".to_string()],
+        ),
+        (
+            "node-public",
+            PeerNodeRole::FullStorage,
+            PeerDeploymentMode::Hybrid,
+            crate::dht::PeerReachabilityClass::Hybrid,
+            "/ip4/10.0.0.2/udp/4103/quic-v1",
+            vec!["/dns4/public.example/tcp/4103".to_string()],
+            false,
+            vec!["/dns4/public.example/tcp/4103".to_string()],
+        ),
+    ];
 
-    assert!(signed.record.direct_addrs.is_empty());
-    assert_eq!(signed.record.relay_addrs.len(), 1);
-}
-
-#[test]
-fn build_configured_peer_record_allows_loopback_direct_addrs_for_testing() {
-    let keypair = Keypair::generate_ed25519();
-    let reachability = Arc::new(Mutex::new(Libp2pReachabilitySnapshot::default()));
-    let listening_addrs = Arc::new(Mutex::new(vec![
-        "/ip4/127.0.0.1/udp/4103/quic-v1"
-            .parse()
-            .expect("direct listen addr"),
-        format!(
-            "/dns4/relay.example/tcp/443/p2p/{}/p2p-circuit",
-            PeerId::random()
-        )
-        .parse()
-        .expect("relay listen addr"),
-    ]));
-    let signed = build_configured_peer_record(
-        &keypair,
-        &PeerRecord {
-            peer_id: String::new(),
-            node_id: "node-loopback-test".to_string(),
-            world_id: "world-a".to_string(),
-            network_id: "network-a".to_string(),
-            node_role: PeerNodeRole::FullStorage.as_str().to_string(),
-            deployment_mode: PeerDeploymentMode::Hybrid,
-            reachability_class: crate::dht::PeerReachabilityClass::Hybrid,
-            direct_addrs: Vec::new(),
-            hole_punch_addrs: Vec::new(),
-            relay_addrs: Vec::new(),
-            discovery_sources: vec![crate::dht::PeerDiscoverySource::Dht],
-            capability_lanes: PeerNodeRole::FullStorage.default_capability_lanes(),
-            source_operator: None,
-            source_asn: None,
-            published_at_ms: 0,
-            ttl_ms: 60_000,
-        },
-        &listening_addrs,
-        &reachability,
-        true,
-    )
-    .expect("build loopback testing peer record");
-
-    assert_eq!(
-        signed.record.direct_addrs,
-        vec!["/ip4/127.0.0.1/udp/4103/quic-v1".to_string()]
-    );
-    assert_eq!(signed.record.relay_addrs.len(), 1);
-}
-
-#[test]
-fn build_configured_peer_record_prefers_confirmed_external_direct_addrs() {
-    let keypair = Keypair::generate_ed25519();
-    let reachability = Arc::new(Mutex::new(Libp2pReachabilitySnapshot {
-        confirmed_external_direct_addrs: vec!["/dns4/public.example/tcp/4103".to_string()],
-        ..Libp2pReachabilitySnapshot::default()
-    }));
-    let listening_addrs = Arc::new(Mutex::new(vec![
-        "/ip4/10.0.0.2/udp/4103/quic-v1"
-            .parse()
-            .expect("private listen addr"),
-        format!(
-            "/dns4/relay.example/tcp/443/p2p/{}/p2p-circuit",
-            PeerId::random()
-        )
-        .parse()
-        .expect("relay listen addr"),
-    ]));
-    let signed = build_configured_peer_record(
-        &keypair,
-        &PeerRecord {
-            peer_id: String::new(),
-            node_id: "node-public".to_string(),
-            world_id: "world-a".to_string(),
-            network_id: "network-a".to_string(),
-            node_role: PeerNodeRole::FullStorage.as_str().to_string(),
-            deployment_mode: PeerDeploymentMode::Hybrid,
-            reachability_class: crate::dht::PeerReachabilityClass::Hybrid,
-            direct_addrs: Vec::new(),
-            hole_punch_addrs: Vec::new(),
-            relay_addrs: Vec::new(),
-            discovery_sources: vec![crate::dht::PeerDiscoverySource::Dht],
-            capability_lanes: PeerNodeRole::FullStorage.default_capability_lanes(),
-            source_operator: None,
-            source_asn: None,
-            published_at_ms: 0,
-            ttl_ms: 60_000,
-        },
-        &listening_addrs,
-        &reachability,
-        false,
-    )
-    .expect("build public peer record");
-
-    assert_eq!(
-        signed.record.direct_addrs,
-        vec!["/dns4/public.example/tcp/4103".to_string()]
-    );
-    assert_eq!(signed.record.relay_addrs.len(), 1);
+    for (
+        node_id,
+        role,
+        deployment_mode,
+        reachability_class,
+        listen_addr,
+        confirmed_external,
+        allow_loopback,
+        expected_direct,
+    ) in cases
+    {
+        let signed = build_configured_peer_record_for_test(
+            node_id,
+            role,
+            deployment_mode,
+            reachability_class,
+            listen_addr,
+            confirmed_external,
+            allow_loopback,
+        );
+        assert_eq!(
+            signed.record.direct_addrs, expected_direct,
+            "case {node_id}"
+        );
+        assert!(signed.record.hole_punch_addrs.is_empty(), "case {node_id}");
+        assert_eq!(signed.record.relay_addrs.len(), 1, "case {node_id}");
+        assert!(
+            signed.record.relay_addrs[0].contains("/p2p-circuit"),
+            "case {node_id}"
+        );
+    }
 }
 
 #[test]

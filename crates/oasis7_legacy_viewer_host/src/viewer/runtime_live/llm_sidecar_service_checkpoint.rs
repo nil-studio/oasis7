@@ -67,8 +67,8 @@ pub(in crate::viewer::runtime_live) struct PendingProviderSchedulerIntent {
 
 pub(super) fn decode_provider_lineage_checkpoint(
     bytes: &[u8],
-) -> Result<(PersistedProviderLineageV1, bool), String> {
-    let mut value: Value = serde_json::from_slice(bytes)
+) -> Result<PersistedProviderLineageV1, String> {
+    let value: Value = serde_json::from_slice(bytes)
         .map_err(|error| format!("provider lineage checkpoint decode failed: {error}"))?;
     let schema_version = value
         .get("schema_version")
@@ -76,11 +76,8 @@ pub(super) fn decode_provider_lineage_checkpoint(
         .ok_or_else(|| {
             "provider lineage checkpoint decode failed: missing schema_version".to_string()
         })?;
-    if matches!(schema_version, 1 | 2) && value.get("provider_raw_outcomes").is_some() {
-        return Err("legacy provider lineage schema cannot carry raw actor escrow".into());
-    }
-    let migrated = match u16::try_from(schema_version).unwrap_or(u16::MAX) {
-        RAW_PROVIDER_LINEAGE_SCHEMA_VERSION => {
+    match u16::try_from(schema_version) {
+        Ok(RAW_PROVIDER_LINEAGE_SCHEMA_VERSION) => {
             if !value
                 .get("provider_raw_outcomes")
                 .and_then(Value::as_array)
@@ -88,20 +85,18 @@ pub(super) fn decode_provider_lineage_checkpoint(
             {
                 return Err("raw provider lineage schema requires bounded nonempty escrow".into());
             }
-            false
         }
-        PROVIDER_LINEAGE_SCHEMA_VERSION => false,
-        LEGACY_PROVIDER_LINEAGE_SCHEMA_VERSION => {
-            lineage_recovery::migrate_legacy_budget_contracts(&mut value)?;
-            value["schema_version"] = json!(PROVIDER_LINEAGE_SCHEMA_VERSION);
-            true
+        Ok(PROVIDER_LINEAGE_SCHEMA_VERSION) => {
+            if value.get("provider_raw_outcomes").is_some() {
+                return Err("legacy provider lineage schema cannot carry raw actor escrow".into());
+            }
         }
-        other => {
+        _ => {
             return Err(format!(
-                "unsupported provider lineage checkpoint schema {other}"
+                "unsupported provider lineage checkpoint schema {schema_version}"
             ));
         }
-    };
+    }
     let checkpoint: PersistedProviderLineageV1 = serde_json::from_value(value)
         .map_err(|error| format!("provider lineage checkpoint decode failed: {error}"))?;
     RuntimeLlmSidecar::validate_raw_escrow(
@@ -190,5 +185,5 @@ pub(super) fn decode_provider_lineage_checkpoint(
             }
         }
     }
-    Ok((checkpoint, migrated))
+    Ok(checkpoint)
 }

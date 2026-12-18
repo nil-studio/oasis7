@@ -162,8 +162,16 @@ mod tests {
     #[test]
     fn small_static_set_configuration_fits_complete_udp_certificate() {
         let set = validator_set((0..4).map(|index| format!("validator-{index}")));
+        assert_eq!(set.validators().len(), 4);
 
-        validate_configuration(&set, 1).expect("small static set should fit UDP transport");
+        assert!(
+            validate_configuration(&set, 1).is_ok(),
+            "small static set should fit UDP transport"
+        );
+        assert!(
+            validate_capacity(&block(&set, 1_024), &set).is_ok(),
+            "4-validator set with bounded 1 KiB payload should fit UDP certificate budget"
+        );
     }
 
     #[test]

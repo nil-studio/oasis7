@@ -19,7 +19,6 @@ use oasis7_runtime::{
     incremental_diplomacy::*, incremental_field_member::*,
     incremental_field_read::WorldFieldReadContextV1,
 };
-#[allow(dead_code)]
 #[path = "support/incremental_inventory_fixture.rs"]
 mod fixture;
 use fixture::{Directory, logical};
@@ -29,7 +28,6 @@ fn physical() -> PageIoBudget {
         ..fixture::physical()
     }
 }
-#[allow(dead_code)]
 #[path = "support/incremental_diplomacy_fixture.rs"]
 mod diplomacy_fixture;
 use diplomacy_fixture::*;
@@ -165,11 +163,16 @@ fn source() -> WorldState {
 }
 #[test]
 fn four_owner_genesis_root_only_cold_and_ordered_points() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
+    exercise_four_owner_genesis_root_only_cold_and_ordered_points(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn four_owner_genesis_root_only_cold_and_ordered_points_zstd() {
+    exercise_four_owner_genesis_root_only_cold_and_ordered_points(&[PageCompression::Zstd]);
+}
+
+fn exercise_four_owner_genesis_root_only_cold_and_ordered_points(compressions: &[PageCompression]) {
     for &compression in compressions {
         let directory = Directory::new();
         let path = directory.0.join("diplomacy");

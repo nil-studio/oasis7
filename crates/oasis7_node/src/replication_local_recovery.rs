@@ -47,6 +47,9 @@ pub(super) fn reconcile_recovered_publication(
         ));
     }
     replication.validate_local_recovery_commit(&node, &message)?;
+    // Replay reloads the durable commit. Keep only the bindings needed to check its result.
+    drop(message);
+    drop(payload.actions);
     let previous = height
         .checked_sub(1)
         .filter(|h| *h > 0)
@@ -54,6 +57,7 @@ pub(super) fn reconcile_recovered_publication(
     let predecessor = load_validated_persisted_commit(replication, world_id, previous)?;
     replication.validate_local_recovery_commit(&node, &predecessor)?;
     let prior = parse_validated_persisted_commit_payload(world_id, previous, &predecessor)?;
+    drop(predecessor);
     let expected = NodeExecutionCommitResult {
         execution_height: previous,
         execution_block_hash: prior
@@ -69,17 +73,16 @@ pub(super) fn reconcile_recovered_publication(
     };
     let context = NodeExecutionCommitContext {
         world_id: world_id.into(),
-        node_id: prior.node_id.clone(),
+        node_id: prior.node_id,
         proposer_id: prior
             .proposer_id
-            .clone()
             .ok_or_else(|| error("predecessor proposer missing"))?,
         height: previous,
         slot: prior.slot,
         epoch: prior.epoch,
-        node_block_hash: prior.block_hash.clone(),
-        action_root: prior.action_root.clone(),
-        committed_actions: prior.actions.clone(),
+        node_block_hash: prior.block_hash,
+        action_root: prior.action_root,
+        committed_actions: prior.actions,
         committed_at_unix_ms: prior.committed_at_ms,
     };
     let verified = hook
@@ -90,9 +93,10 @@ pub(super) fn reconcile_recovered_publication(
     if !verified {
         return Err(error("verified predecessor restoration unavailable"));
     }
+    drop(context.committed_actions);
     engine.rollback_to_replicated_commit_boundary(
         previous,
-        prior.block_hash,
+        context.node_block_hash,
         prior.committed_at_ms,
         prior.execution_block_hash,
         prior.execution_state_root,

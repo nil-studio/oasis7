@@ -17,7 +17,6 @@ use std::{
     cell::Cell,
     io::{self, Write},
 };
-#[allow(dead_code)]
 #[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
 use fixture::{Directory, logical, physical};
