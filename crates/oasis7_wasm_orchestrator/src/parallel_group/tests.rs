@@ -394,7 +394,11 @@ impl ParallelNodeRunner<DualLedger> for SimRunner {
             output_bytes: raw.len() as u64,
             ..LogicalUsage::default()
         };
-        budget.calls.settle(completion.upper, actual)?;
+        if let Err(err) = budget.calls.settle(completion.upper, actual) {
+            let _ = budget.cancel_call(completion.upper);
+            budget.outstanding_tickets -= 1;
+            return Err(err);
+        }
         budget.outstanding_tickets -= 1;
         budget.settle_order.push((node_index, actual_fuel));
         let mut col = Vec::with_capacity(completion.expected_rows);
@@ -1087,3 +1091,5 @@ fn parallel_four_node_dag_matches_serial_across_completion_orders_batches_and_ti
 }
 
 mod errors_and_borrowed;
+mod plan_and_edge_cases;
+mod two_group_plan;

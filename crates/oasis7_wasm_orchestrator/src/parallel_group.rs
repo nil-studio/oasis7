@@ -72,6 +72,17 @@ pub trait ParallelNodeRunner<B: LogicalBudgetPort, R: Borrow<FrozenRows> = Froze
 
     /// Wait until at least one currently in-flight node finishes and return its
     /// `(node_index, Completion)` without settling logical usage out of order.
+    ///
+    /// Contract:
+    /// - Per-node execution failures (guest traps, per-call worker wall-clock
+    ///   timeouts `PortError::Unavailable`, malformed outputs) MUST be captured
+    ///   inside `Ok((node_index, Self::Completion))` and surfaced only when
+    ///   `settle` runs in declaration order, never returned as `Err(...)` here.
+    /// - Returning `Ok((node_index, completion))` transfers reservation ownership
+    ///   from `Self::Ticket` to `completion`.
+    /// - Returning `Err(...)` is reserved for host-wide wave aborts (such as
+    ///   cancellation while polling) and must leave all still-`InFlight` tickets
+    ///   intact for `abort_in_flight` cleanup.
     fn wait_one(
         &mut self,
         budget: &mut B,
@@ -79,7 +90,12 @@ pub trait ParallelNodeRunner<B: LogicalBudgetPort, R: Borrow<FrozenRows> = Froze
     ) -> Result<(usize, Self::Completion), PortError>;
 
     /// Verify and decode a completed node's output and settle its logical usage
-    /// in strict declaration order. Must release or consume the node's reservation.
+    /// in strict declaration order.
+    ///
+    /// Contract: implementations MUST consume, settle, or cancel/release
+    /// `completion`'s logical reservation on **both `Ok` and `Err`** returns, and
+    /// must inspect any captured worker failure before polling post-delivery
+    /// cancellation so a concurrent stop flag cannot mask a deterministic VM trap.
     fn settle(
         &mut self,
         budget: &mut B,
@@ -389,7 +405,7 @@ fn cleanup_slots<B, R, P>(
     R: Borrow<FrozenRows>,
     P: ParallelNodeRunner<B, R> + ?Sized,
 {
-    for (index, slot) in slots.iter_mut().enumerate() {
+    for (index, slot) in slots.iter_mut().enumerate().rev() {
         match std::mem::replace(slot, NodeSlot::Pending) {
             NodeSlot::InFlight(ticket) => runner.abort_in_flight(budget, index, ticket),
             NodeSlot::Completed(completion) => runner.discard_completed(budget, index, completion),
@@ -506,43 +522,45 @@ where
         // 1. Settle every contiguous prefix of completed (or admit-failed) nodes
         // in strict declaration order before admitting new dependents or waiting.
         while next_settle < node_count {
-            match std::mem::replace(&mut slots[next_settle], NodeSlot::Pending) {
-                NodeSlot::Completed(completion) => {
-                    cancellation.check()?;
-                    let site = sites.get(next_settle).ok_or(PortError::InvalidData)?;
-                    let retained =
-                        runner.settle(budget, next_settle, site, completion, cancellation)?;
-                    cancellation.check()?;
-                    let first_pos = *offsets.get(next_settle).ok_or(PortError::InvalidData)?;
-                    let read_slots = layout
-                        .reads(first_pos, group.nodes[next_settle].inputs.len())
-                        .ok_or(PortError::InvalidData)?;
-                    arena.retire_admitted_inputs(first_pos, read_slots)?;
-                    let outputs = layout
-                        .node_outputs(next_settle)
-                        .ok_or(PortError::InvalidData)?;
-                    let output = retained.borrow();
-                    if output.row_count() as u64 != batch.rows
-                        || output.column_count() != outputs.len()
-                    {
-                        return Err(PortError::InvalidData);
-                    }
-                    for (column, slot_id) in outputs.enumerate() {
-                        cancellation.check()?;
-                        let values = output.column(column).ok_or(PortError::InvalidData)?;
-                        arena.publish(batch, slot_id, values)?;
-                    }
-                    slots[next_settle] = NodeSlot::Settled;
-                    next_settle += 1;
-                }
-                NodeSlot::AdmitFailed(error) => {
+            match &slots[next_settle] {
+                NodeSlot::Completed(_) => {}
+                NodeSlot::AdmitFailed(_) => {
+                    let NodeSlot::AdmitFailed(error) =
+                        std::mem::replace(&mut slots[next_settle], NodeSlot::Pending)
+                    else {
+                        unreachable!();
+                    };
                     return Err(error);
                 }
-                other => {
-                    slots[next_settle] = other;
-                    break;
-                }
+                NodeSlot::Pending | NodeSlot::InFlight(_) | NodeSlot::Settled => break,
             }
+            let site = sites.get(next_settle).ok_or(PortError::InvalidData)?;
+            let NodeSlot::Completed(completion) =
+                std::mem::replace(&mut slots[next_settle], NodeSlot::Pending)
+            else {
+                unreachable!();
+            };
+            let retained = runner.settle(budget, next_settle, site, completion, cancellation)?;
+            cancellation.check()?;
+            let first_pos = *offsets.get(next_settle).ok_or(PortError::InvalidData)?;
+            let read_slots = layout
+                .reads(first_pos, group.nodes[next_settle].inputs.len())
+                .ok_or(PortError::InvalidData)?;
+            arena.retire_admitted_inputs(first_pos, read_slots)?;
+            let outputs = layout
+                .node_outputs(next_settle)
+                .ok_or(PortError::InvalidData)?;
+            let output = retained.borrow();
+            if output.row_count() as u64 != batch.rows || output.column_count() != outputs.len() {
+                return Err(PortError::InvalidData);
+            }
+            for (column, slot_id) in outputs.enumerate() {
+                cancellation.check()?;
+                let values = output.column(column).ok_or(PortError::InvalidData)?;
+                arena.publish(batch, slot_id, values)?;
+            }
+            slots[next_settle] = NodeSlot::Settled;
+            next_settle += 1;
         }
         if next_settle == node_count {
             break;
