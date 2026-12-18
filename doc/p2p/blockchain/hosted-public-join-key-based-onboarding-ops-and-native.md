@@ -23,9 +23,9 @@
 | `OASIS7_HOSTED_IDENTITY_TRUST_LOOPBACK_PROXY` | 默认关闭，仅 `1` 且直接 peer 是 loopback 才信指定来源头 | 不信任任意公网 X-Forwarded-For |
 | `OASIS7_HOSTED_WORLD_IDENTITY_SCOPE` | v2 必填稳定 world scope | 玩家映射与授权域隔离 |
 | session 摘要/HMAC、邮件加密、issuer 密钥配置 | 受限 secret 引用或已验收的部署注入 | 不提交仓库、不发送浏览器、不使用 node/governance key |
-正式 Hosted Launcher 未配置 Identity v2 时仍可启动并提供静态资源与访客入口。受保护的账号、会话发行、续期和释放路由返回 `identity_v2_required`，即使存在旧 SMTP 或账号存储设置也不会自动启用旧 broker。现有 v2 存储或状态无法确认时仍拒绝启动；已有 v2 数据的部署可关闭 v2 注册以暂停新增账号。
+正式 Hosted Launcher 未配置 Identity v2 时仍可启动并提供静态资源与访客入口。受保护的账号、会话发行、续期和释放路由返回 `identity_v2_required`。旧邮箱验证码接口和旧账号存储后端已经移除。现有 v2 存储或状态无法确认时仍拒绝启动；已有 v2 数据的部署可关闭 v2 注册以暂停新增账号。
 
-`scripts/hosted-account-staging-smoke.sh` 只诊断旧 SMTP 连续性。它在回环启动独立进程，生成每次运行独有的凭据，拒绝浏览器 Origin 和代理转发头。不得把该进程放在玩家反代后面，也不要给正式服务配置该诊断凭据。其 `--mode staging` 可以使用 staging 的 SMTP/存储，与浏览器 v2 注册、重连、撤销和按世界隔离验收不同。后者使用现行 `scripts/hosted-passkey-world-runtime-smoke.mjs` 与[托管 Passkey 验收手册](../../testing/manual/hosted-passkey-account.manual.md)。
+`scripts/hosted-account-staging-smoke.sh` 验证 Identity v2 邮箱账号连续性。在预配置 SMTP 的环境中指定测试邮箱和一次性验证码读取命令。命令从 `HOSTED_ACCOUNT_CHALLENGE_ID` 和 `HOSTED_ACCOUNT_LOGIN_HANDLE` 获取当次请求信息，只输出六位验证码。脚本在回环启动两次 Launcher，每次执行 v2 登录、会话查询与注销，间隔至少一分钟，检查重启后账号 ID 一致。local 使用独立临时 SQLite 和每次运行新建的密钥。staging 使用已配置的专用预发布身份服务与存储，禁止连接生产库。浏览器注册、世界入场、重连、撤销和按世界隔离另用 `scripts/hosted-passkey-world-runtime-smoke.mjs` 与[托管 Passkey 验收手册](../../testing/manual/hosted-passkey-account.manual.md)核验。
 
 本机 Viewer 回归的 `OASIS7_HOSTED_TEST_LOGIN_ENABLED=1` 仍可在未配置 v2 的实际回环监听上使用测试登录及其续期/释放。这条显式测试路径使用原有签名发行器和会话凭据，不初始化 SMTP broker，拒绝转发请求和不同源浏览器请求。`hosted-login-gate-env-lib.sh` 的历史 SMTP/文件默认值不提供正式登录；实际玩家部署须按上表配置 v2，不能依赖这些测试默认值。
 

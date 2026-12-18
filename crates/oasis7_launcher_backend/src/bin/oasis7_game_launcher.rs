@@ -24,10 +24,8 @@ use oasis7_hosted_access as hosted_access;
 #[cfg(not(feature = "hosted-custody"))]
 #[path = "../hosted_access_stub.rs"]
 mod hosted_access;
-#[path = "oasis7_game_launcher/hosted_account_identity.rs"]
-mod hosted_account_identity;
-#[path = "oasis7_game_launcher/hosted_account_store_backend.rs"]
-mod hosted_account_store_backend;
+#[path = "oasis7_game_launcher/hosted_account_routes.rs"]
+mod hosted_account_routes;
 #[path = "oasis7_game_launcher/hosted_identity/mod.rs"]
 mod hosted_identity;
 #[path = "oasis7_game_launcher/hosted_model_client/mod.rs"]
@@ -36,8 +34,6 @@ mod hosted_model_client;
 mod hosted_player_session;
 #[path = "oasis7_game_launcher/hosted_strong_auth.rs"]
 mod hosted_strong_auth;
-#[path = "oasis7_game_launcher/legacy_account_smoke.rs"]
-mod legacy_account_smoke;
 #[path = "oasis7_game_launcher/local_stack.rs"]
 mod local_stack;
 #[path = "oasis7_game_launcher/managed_local_server.rs"]
@@ -59,7 +55,6 @@ use cli::{
     uses_provider_http_transport, viewer_deployment_mode_from_options,
 };
 use hosted_access::{DEFAULT_DEPLOYMENT_MODE, DeploymentMode};
-use hosted_account_identity::HostedAccountIdentityBroker;
 use hosted_player_session::HostedPlayerSessionIssuer;
 use runtime_paths::resolve_viewer_static_dir;
 #[cfg(test)]
@@ -400,31 +395,6 @@ fn spawn_viewer_profile(
     })
 }
 
-#[cfg(test)]
-fn hosted_account_for_server(
-    _config: &static_http::StaticHttpRuntimeConfig,
-    root: &Path,
-) -> Result<HostedAccountIdentityBroker, String> {
-    HostedAccountIdentityBroker::with_store_path(root.join(".hosted-account-store-test.json"))
-}
-
-#[cfg(not(test))]
-fn hosted_account_for_server(
-    config: &static_http::StaticHttpRuntimeConfig,
-    _root: &Path,
-) -> Result<HostedAccountIdentityBroker, String> {
-    if config
-        .identity
-        .lock()
-        .map_err(|_| "identity lock poisoned")?
-        .is_some()
-    {
-        Ok(HostedAccountIdentityBroker::disabled())
-    } else {
-        HostedAccountIdentityBroker::from_env()
-    }
-}
-
 fn hosted_session_for_deployment(
     mode: DeploymentMode,
     path: PathBuf,
@@ -454,24 +424,10 @@ fn start_static_http_server(
     )?);
     let listener = TcpListener::bind((host, port))
         .map_err(|err| format!("failed to bind static HTTP server at {host}:{port}: {err}"))?;
-    let smoke_token = if deployment_mode == DeploymentMode::HostedPublicJoin
-        && runtime_config
-            .identity
-            .lock()
-            .map_err(|_| "identity lock poisoned")?
-            .is_none()
-    {
-        legacy_account_smoke::token_for_listener(&listener)?
-    } else {
-        None
-    };
-    let legacy_access = legacy_account_smoke::LegacyAccountAccess {
-        qa_enabled: static_http::hosted_test_login_allowed_on_host(host)
-            && listener
-                .local_addr()
-                .is_ok_and(|addr| addr.ip().is_loopback()),
-        smoke_token,
-    };
+    let qa_enabled = static_http::hosted_test_login_allowed_on_host(host)
+        && listener
+            .local_addr()
+            .is_ok_and(|addr| addr.ip().is_loopback());
     listener
         .set_nonblocking(true)
         .map_err(|err| format!("failed to set static HTTP listener nonblocking: {err}"))?;
@@ -492,11 +448,6 @@ fn start_static_http_server(
         deployment_mode,
         hosted_session_ledger_path,
     )?));
-    let hosted_account_broker = Arc::new(Mutex::new(if legacy_access.smoke_token.is_some() {
-        hosted_account_for_server(&runtime_config, &root_dir)?
-    } else {
-        HostedAccountIdentityBroker::disabled()
-    }));
     let runtime_presence_join_handle = if deployment_mode == DeploymentMode::HostedPublicJoin {
         let stop_requested = Arc::clone(&stop_requested);
         let live_bind = Arc::clone(&live_bind);
@@ -522,8 +473,7 @@ fn start_static_http_server(
             runtime_config,
             default_viewer_player_id,
             hosted_session_issuer,
-            hosted_account_broker,
-            legacy_access,
+            qa_enabled,
             stop_rx,
         ) {
             let _ = error_tx.send(err);
@@ -551,8 +501,7 @@ fn run_static_http_loop(
     runtime_config: Arc<static_http::StaticHttpRuntimeConfig>,
     default_viewer_player_id: Arc<Option<String>>,
     hosted_session_issuer: Arc<Mutex<HostedPlayerSessionIssuer>>,
-    hosted_account_broker: Arc<Mutex<HostedAccountIdentityBroker>>,
-    legacy_access: legacy_account_smoke::LegacyAccountAccess,
+    qa_enabled: bool,
     stop_rx: Receiver<()>,
 ) -> Result<(), String> {
     let connection_budget = static_http::ConnectionBudget::new();
@@ -575,18 +524,16 @@ fn run_static_http_loop(
                 let runtime_config = Arc::clone(&runtime_config);
                 let default_viewer_player_id = Arc::clone(&default_viewer_player_id);
                 let hosted_session_issuer = Arc::clone(&hosted_session_issuer);
-                let hosted_account_broker = Arc::clone(&hosted_account_broker);
                 thread::spawn(move || {
                     let _permit = permit;
                     if let Err(err) = handle_http_connection(
                         stream,
                         root_dir.as_path(),
                         &runtime_config,
-                        legacy_access,
+                        qa_enabled,
                         default_viewer_player_id.as_deref(),
                         deployment_mode,
                         &hosted_session_issuer,
-                        &hosted_account_broker,
                     ) {
                         let stderr_message =
                             format!("warning: static HTTP connection failed: {err}");

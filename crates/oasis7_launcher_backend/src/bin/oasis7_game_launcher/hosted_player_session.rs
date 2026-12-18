@@ -494,21 +494,13 @@ impl HostedPlayerSessionIssuer {
         self.issue_internal(deployment_mode, None, Some(public_key))
     }
 
+    #[cfg(test)]
     pub(super) fn issue_for_player(
         &mut self,
         deployment_mode: DeploymentMode,
         player_id: &str,
     ) -> HostedPlayerSessionIssueResponse {
         self.issue_internal(deployment_mode, Some(player_id), None)
-    }
-
-    pub(super) fn issue_for_player_and_key(
-        &mut self,
-        deployment_mode: DeploymentMode,
-        player_id: &str,
-        public_key: &str,
-    ) -> HostedPlayerSessionIssueResponse {
-        self.issue_internal(deployment_mode, Some(player_id), Some(public_key))
     }
 
     fn issue_internal(
