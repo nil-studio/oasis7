@@ -221,7 +221,7 @@ flowchart TB
 | **L3** | **Service Facades, Runtime Host, Bridges, Workers & Agent Harness（服务门面、运行时宿主、桥接、工作节点与驱动层）** | `oasis7_world_service`、`oasis7_chain_runtime`、`oasis7_runtime_host`（承接原 `runtime_host`、`harness_authority`、`runner`、`feedback` 等宿主实现）、`oasis7_agent_harness`、`oasis7_model_provider`、`oasis7_provider_local_bridge`、`oasis7_dev_test_worker`（历史兼容伞包 `oasis7` 已于 `#7440` / `#6152` 从 `workspace.members` 退役） | 组装受权服务用例、链运行宿主、运行时宿主、模型提供方桥接与 Agent harness；严禁绕过 `L2` 准入门禁直接修改权威状态或伪造恢复凭据。 |
 | **L4** | **Surface Apps, Viewers, Launchers & CLI/Tooling（终端宿主、视图、启动器与工具层）** | `oasis7_viewer_codec`、`oasis7_viewer_runtime`、`oasis7_launcher_backend`、`oasis7_client_cli`、`oasis7_ops_tools`、`oasis7_protocol_tools`、`oasis7_provider_tools`、`tools/scenario_test_runner`、`tools/wasm_build_suite`、`tools/wasm_module_observe` | 进程入口与运维/测试工具；可执行包之间不跨包借用源码，轻量入口（`oasis7_launcher_backend`、`oasis7_protocol_tools`、`oasis7_client_cli` 生产默认）继续遵循 `§4.3` 边界，并已在 `scripts/cargo-dev-architecture.json` 锁定对 `oasis7` 伞包的禁止边。 |
 
-### Unix 私有文件叶子
+##### Unix 私有文件叶子
 
 `oasis7_private_fs` 是无内部workspace依赖的带I/O L0叶子，当前仅承接现Unix IWS真实使用的私有路径类型/current UID/禁止022写权限、0600/0700创建、nofollow和named/held身份、文件/目录fsync及固定空lease身份校验。实际消费者为Distfs物理页、pack、原件对象和保守回收；数据hash、逻辑权限、PageIoBudget、取消、publication顺序、共享锁持有与故障注入仍由IWS维护。错误按类别映射回原PageStoreError，保原Unix路径别名、多hardlink及持久化语义，不改变格式或回执。本次机械提取不启Windows，不预设客户端confidentiality政策；客户端现cap-std、精确0600/0700和单链接合同继续留其owner。后继Windows必须实现真实SID/DACL、完整身份/namespace与原生故障后才由真实消费者显式启用，不能把Unsupported或cross-check当支持。 私有创建通过叶子自有打开能力表达现有read/write/create_new/create+truncate(false)，IWS的store、staging及retirement实际消费，不向调用方泄漏平台OpenOptions。存在性入口携原路径：Unix保持symlink_metadata后type/currentUID/022校验，合法000或write-only owner文件无需read-open；未来Windows才由其真实句柄/READ_CONTROL核SID/DACL，不能反向缩窄Unix合同。兼容迁移不启Windows IWS，独立平台门槛和原错误/IO/故障hooks不变。
 
@@ -232,7 +232,7 @@ flowchart TB
 3. **`crates/oasis7` 兼容伞包退役门禁（已完成，#7440）**：`crates/oasis7` 已从根 `Cargo.toml` `workspace.members`、`Cargo.lock` 与 `scripts/ci-required-scope.json` 正式退役移除，且 `L3` / `L4` 原消费者对 `oasis7` 的禁止边已在 `scripts/cargo-dev-architecture.json` 锁定；禁止向 `crates/oasis7` 新增业务实现、可执行目标或回归引用（历史迁移归位见 [world-runtime 退役矩阵](../../world-runtime/design-architecture-and-migration.md#crates-oasis7-retirement-matrix)）。
 
 <a id="compile-topology-governance"></a>
-### 4.3.2 编译拓扑与领域 crate 边界（Target，Refs #8416）
+#### 4.3.2 编译拓扑与领域 crate 边界（Target，Refs #8416）
 
 Trace refs: O7-REQ-de947843-4659-4468-8dab-919e6b3924e9；承接 [REQ-RUST-005](rust-engineering-contracts.prd.md#req-rust-005)。
 
@@ -490,7 +490,7 @@ Cargo manifest/lock/build script/toolchain、检查器/规则/profile 或 CI 控
 
 Trace refs: O7-REQ-ec0b7657-ce01-4a15-9040-bdb350cf1164。
 
-`cargo-dev-architecture.py` 在 Cargo 声明/图与编译检查之外，已通过 `source_rules` 扩展复用 [rust_source_graph.py](../../../tools/oasis7-ci/src/rust_lexer.rs)（与 [plan-rust-required-scope.py](../../../tools/oasis7-ci/src/planner_cache_dedup.rs) 共用 `tokenize_rust_source` 词法读取能力，能区分注释、字符串和括号，不是 Rust 类型解析器）落地首条源级规则 `node-network-policy-facts`。规则登记精确文件/函数、禁止语法、允许入口、依据与 owner；测试夹具和注释/字符串字面量不会被误判为调用。
+`oasis7-ci check-graph --architecture-rules`（[`arch_check.rs`](../../../tools/oasis7-ci/src/arch_check.rs)，承接已退役的旧 `cargo-dev-architecture.py`）在 Cargo 声明/图与编译检查之外，已通过 `source_rules` 扩展复用 [`rust_lexer.rs`](../../../tools/oasis7-ci/src/rust_lexer.rs)（与原生选测规划器 [`plan_projection.rs`](../../../tools/oasis7-ci/src/plan_projection.rs) / [`planner_cache_dedup.rs`](../../../tools/oasis7-ci/src/planner_cache_dedup.rs) 共用词法分词能力，能区分注释、字符串和括号，不是 Rust 类型解析器）落地首条源级规则 `node-network-policy-facts`。规则登记精确文件/函数、禁止语法、允许入口、依据与 owner；测试夹具和注释/字符串字面量不会被误判为调用。
 
 | 阶段/级别 | 执行与结果 | 是否阻断 |
 | --- | --- | --- |

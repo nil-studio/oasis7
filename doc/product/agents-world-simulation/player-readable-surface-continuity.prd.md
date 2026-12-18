@@ -97,7 +97,7 @@ Trace ID: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef
 - 验证方法：[LH-LOCALE](../../world-simulator/viewer/viewer-localization-and-context-help.manual.md#lh-locale)、[LH-FALLBACK](../../world-simulator/viewer/viewer-localization-and-context-help.manual.md#lh-fallback)、[LH-ACCESSIBILITY](../../world-simulator/viewer/viewer-localization-and-context-help.manual.md#lh-accessibility)及 [PW-FRESHNESS](../../testing/manual/pixel-world-visualization-validation.manual.md#pw-freshness)，同候选逐项核桌面/窄屏/低高度、200%/IME、当前身份与恢复状态。
 - 实现状态：部分实现
 - 实现与验证依据：[Runtime gameplay快照生产](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/control_blocking.rs#L345-L455)→[snapshot到玩家摘要](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_feedback_module.js#L332-L380)→[snapshot/summary输入host](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx#L44-L65)→[世界HUD目标/blocker/next入口](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx#L315-L350)及[同一原回执读取](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx#L231-L273)构成真实生产/读取链；[双语locale选择与fallback](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_locale_preferences_module.js#L68-L78)与[Web世界host与图形失败文本/恢复](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx#L1255-L1325)支持双语及图形失效保留目标/回执的直接子范围。
-- 核对日期与基线：2026-11-05 设计 `B-4f6f` / 2026-10-17 实现 `B-3c0a`（[同本节共同基线](#surface-shared-review-baselines)，静态审读环境，未执行验收）。
+- 核对日期与基线：2026-11-05 设计 `B-4f6f` / 2026-10-17 实现 `B-3c0a`。
 - 剩余范围：设计已分别规定布局重排/四个锚点、语言与字体降级、连接/权限/原结果的组合语义；实际各 Web/native/适用相邻表面是否完整实现、当前状态消费者、目标设备可读性与真实下一步仍须逐项实施核验，不能写成仅欠测试。
 
 - 要求：在受支持 viewport、语言和连接状态下，玩家必须能找到当前目标、主要 blocker、最近可信反馈和下一决策或恢复入口；呈现变化不得改写权限或世界结果。
@@ -121,7 +121,7 @@ Trace ID: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64
 - 验证方法：[LH-OUTCOME O1/O3](../../world-simulator/viewer/viewer-localization-and-context-help.manual.md#lh-outcome)、[H05 独立审校](../../world-simulator/viewer/viewer-localization-and-context-help.manual.md#lh-review)及 [Viewer QA 清单](../../world-simulator/viewer/viewer-manual.manual.md#target-qa-evidence-checklist)，分别核当前模式未支持、权限阻塞、原件未知和断连的叠加；无查询能力时保留受阻/安全返回。
 - 实现状态：部分实现
 - 实现与验证依据：[模式/就绪拒绝代码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/control_blocking.rs#L482-L527)生产 `llm_mode_required`/`llm_init_failed`；[实际发送前gate及请求状态](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/legacy_core.js#L1207-L1297)区分 blocked、unsupported-before-send 与 queued，[状态读取和可读解释](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_feedback_module.js#L475-L553)区分 accepted 等待 committed、`world_constraint`、rejected 及 completed；[FeedbackCard 实际界面](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L491-L516)与[gameplay 执行状态实际界面](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L2575-L2602)消费独立状态（非仅凭 enum 存在）。
-- 核对日期与基线：2026-11-05 设计 `B-4f6f` / 2026-10-17 实现 `B-3c0a`（[同本节共同基线](#surface-shared-review-baselines)，静态审读环境，未执行验收）。
+- 核对日期与基线：2026-11-05 设计 `B-4f6f` / 2026-10-17 实现 `B-3c0a`。
 - 剩余范围：仍须核验各入口实际能力、原请求持久恢复/授权 lookup 与消费者接线，验证断连/刷新/迟到不改变原结果或创造第二次效果；历史局部 pending 实现与当前真实行为应按各候选独立复核。
 
 - 要求：当当前模式不支持某行动、权限/规则阻塞或请求已被接受时，surface 必须与连接中断和未确认请求区分，并给出适用的替代、等待、返回或重新验证路径。
@@ -145,7 +145,7 @@ Trace ID: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6
 - 验证方法：上述控制面验证映射中的 A/B/匿名、同玩家多连接、切换/轮换/撤销、迟到及公共故障恢复矩阵，结合 [LH-OUTCOME O2](../../world-simulator/viewer/viewer-localization-and-context-help.manual.md#lh-outcome)与 [Viewer QA 清单](../../world-simulator/viewer/viewer-manual.manual.md#target-qa-evidence-checklist)，核对每份实际可读反馈及原 correlation。
 - 实现状态：部分实现
 - 实现与验证依据：[固定生产源码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/gameplay_feedback_scope.rs#L60)按已验证 player/key/session/world/binding 归属反馈并隔离旧代次；[对应隔离回归源码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/tests/auth_actions_feedback.rs#L263)已审读但未重跑；实际交付 PR 映射未核清，文档任务 [#4694](https://github.com/nil-studio/oasis7/issues/4694) 不代签。
-- 核对日期与基线：2026-11-05 设计 `B-4f6f` / 2026-10-15 实现 `B-ef28`（[同本节共同基线](#surface-shared-review-baselines)，静态审读环境，未执行验收）。
+- 核对日期与基线：2026-11-05 设计 `B-4f6f` / 2026-10-15 实现 `B-ef28`。
 - 剩余范围：实际跨 Runtime/浏览器重启、两玩家与匿名、各表面的消费者完整性和真实多人组合仍需核验；不从目标合同推定全部私有反馈隔离已交付。
 
 - 适用条件：适用于正式玩家表面的个人行动反馈及其重连、刷新和身份切换。
@@ -173,7 +173,7 @@ Trace ID: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4
 - 验证方法：控制面合法鉴权后的精确 builder code 矩阵，结合 [LH-REVIEW H03a/H05](../../world-simulator/viewer/viewer-localization-and-context-help.manual.md#lh-review)、[LH-OUTCOME O3](../../world-simulator/viewer/viewer-localization-and-context-help.manual.md#lh-outcome)及 [LH-PLAYER](../../world-simulator/viewer/viewer-localization-and-context-help.manual.md#lh-player)的真实原因/下一步独立对照；所有实际 surface 均按同候选取证。
 - 实现状态：部分实现
 - 实现与验证依据：[合法鉴权后builder错误码保真](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/gameplay_submit_api.rs#L275-L295)当前直接返回 `err.code`/`err.message`，不再把该分支统一改写为 `invalid_request`（属 HTTP adapter 切片，非所有失败类型的玩家恢复体验）；历史 [PR #2485 review](https://github.com/nil-studio/oasis7/pull/2485#discussion_r3614431998) 保留原问题语境。
-- 核对日期与基线：2026-11-05 设计 `B-4f6f` / 2026-10-17 实现 `B-3c0a`（[同本节共同基线](#surface-shared-review-baselines)，静态审读环境，未执行验收）。
+- 核对日期与基线：2026-11-05 设计 `B-4f6f` / 2026-10-17 实现 `B-3c0a`。
 - 剩余范围：仍须实施/核对各正式入口实际接线、权限下的可读内容、翻译/缺译表现及世界结果；既有 HTTP adapter 静态事实不代签全入口恢复或真实玩家理解。
 
 - 适用条件：适用于本人有权获得的行动拒绝与失败说明。
@@ -201,7 +201,7 @@ Trace ID: O7-REQ-e393156d-2326-4d75-a0cb-ffba6ed74e5d
 - 验证方法：[PF-01～06](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#preflight-applicability-validation)要求独立导出全入口清单、固定同 cut 对照真实准入、非 canonical/估计反例、漂移/乱序、无玩法/实际配置写入、认证/控制元数据按原合同独立核验与原请求未知；依 [LH-REVIEW H03b](../../world-simulator/viewer/viewer-localization-and-context-help.manual.md#lh-review)核文本，不将文案核对代签真实资格一致。
 - 实现状态：部分实现
 - 实现与验证依据：[CollectData共同授权和资格计算](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/collect_data.rs#L113-L164)确认 Preflight/Submit 消费同一请求及 `data_collection_preflight`，blocked 时拒绝；[精确签名请求测试](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/tests/auth_actions_collect_data.rs#L855)为已读测试定义；[原交付 #2485](https://github.com/nil-studio/oasis7/pull/2485) 在 source `cac54892196bfd304401cebc6bb70d2b3ea3d681` 报告局部测试通过，不能代签当前全部受支持行动。
-- 核对日期与基线：2026-11-05 设计 `B-4f6f` / 2026-10-17 实现 `B-3c0a`（[同本节共同基线](#surface-shared-review-baselines)，静态审读环境，未执行验收）。
+- 核对日期与基线：2026-11-05 设计 `B-4f6f` / 2026-10-17 实现 `B-3c0a`。
 - 剩余范围：设计已覆盖安全替代候选、Prompt 配置预览、CollectData、精炼、排产/原生建厂、运输、售电/续航、Product、市场、fragment、治理/战争与社会预览并区分仅估计或当前无提交项；各实际受支持入口的 authority/参数/共享准入、消费者接线及组合运行仍待实施验证。
 
 - 适用条件：仅适用于已提供提交前检查的受支持行动，不要求所有行动新增检查入口。
@@ -233,7 +233,7 @@ Trace ID: O7-REQ-f914fafa-e682-4216-aef2-23354792cf34
 - 验证方法：[AU-EVENT AE01～13](../../world-simulator/viewer/viewer-audio-content-delivery.manual.md#audio-event-cases)、[AU-STATE AS01～12](../../world-simulator/viewer/viewer-audio-content-delivery.manual.md#audio-state-cases)及[AU-EQUIVALENCE](../../world-simulator/viewer/viewer-audio-content-delivery.manual.md#audio-equivalence-cases)核事实、归属、重复/迟到、设备失败及静音/双语/输入等价；[AU-ASSET](../../world-simulator/viewer/viewer-audio-content-delivery.manual.md#audio-asset-check)、[AU-RUNTIME](../../world-simulator/viewer/viewer-audio-content-delivery.manual.md#audio-runtime-cases)与[AU-CANDIDATE](../../world-simulator/viewer/viewer-audio-content-delivery.manual.md#audio-candidate-binding)分别核实际声波、同候选 Web/native 播放和内容消费。
 - 实现状态：未核实
 - 实现与验证依据：固定源码 `f4f8e1bb1be6cb9746ea767af3bdf71204e347e3` 的 Viewer、pixel-world bridge、Launcher 和官网入口审读未定位到本条可选音频接入；所审路径和检索边界见[音频当前基线](../../world-simulator/viewer/viewer-audio-content-delivery.design.md#audio-current-baseline)。这不证明全部部署、第三方依赖或未经审读入口没有声音。
-- 核对日期与基线：2026-11-06 设计 `B-4c80` / 2026-11-04 实现 `B-f4f8`（[同本节共同基线](#surface-shared-review-baselines)，静态审读环境，未执行验收）。
+- 核对日期与基线：2026-11-06 设计 `B-4c80` / 2026-11-04 实现 `B-f4f8`。
 - 剩余范围：实际生成器/参考声波、反馈与设置/播放接入、身份/世界切换及重连恢复组合、目标设备试听、静音等价和真人理解仍须分别交付核验；既有页面布局无这些控件，设计覆盖不改变未核实状态。
 - 验收：[AC-AGENT-SURFACE-006](#ac-agent-surface-006)。
 

@@ -27,6 +27,7 @@ describe("PowerSurvivalQuote", () => {
     expect(within(card).getByText("Next action limited")).toBeInTheDocument();
     expect(within(card).getByTestId("power-survival-shutdown-avoidance")).toHaveTextContent(/restores 18 ticks of runway and lifts the Agent from Shutdown to Low power/i);
     expect(within(card).getByTestId("power-survival-recommendation")).toHaveTextContent(/Buy more power before acting/i);
+    expect(within(card).getByTestId("power-survival-domain-separation")).toHaveTextContent(/Action runway tracks the Agent idle battery.*strictly separate from factory-owner Electricity/i);
     expect(within(card).queryByText("buy_power_partial")).not.toBeInTheDocument();
     expect(within(card).queryByText("low_power")).not.toBeInTheDocument();
     expect(within(card).queryByText(quote.shutdown_avoidance_reason)).not.toBeInTheDocument();

@@ -80,6 +80,8 @@ pub struct GameplayCapabilityQuery {
     pub current_recipe_id: Option<String>,
     pub current_stable_line: Option<bool>,
     pub first_settlement: Option<FirstSettlementEvidence>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub energy_loop: Option<oasis7_agent_api::world_quote::OwnerEnergyLoopProjectionV1>,
     pub recovery: Vec<RecoveryAssessment>,
 }
 impl GameplayCapabilityQuery {
@@ -105,11 +107,33 @@ impl WorldState {
         subject: GameplaySubject,
         goal_id: &str,
     ) -> GameplayCapabilityQuery {
-        gameplay_capability_query_from_facts_v1(
+        let mut query = gameplay_capability_query_from_facts_v1(
             &GameplayCapabilityFactsV1::from_world(self),
             subject,
             goal_id,
-        )
+        );
+        if goal_id == CURRENT_INDUSTRIAL_CAPABILITY_GOAL
+            && let Some(owner) = query.subject.owner()
+            && self.has_mining_power_progression_surface()
+        {
+            query.energy_loop = Some(self.owner_energy_loop_projection(owner));
+        }
+        query
+    }
+
+    fn has_mining_power_progression_surface(&self) -> bool {
+        use oasis7_agent_api::world_quote::{
+            is_progression_factory_kind_id, power_plant_generation_profile_for_spec,
+        };
+        self.starter_first_product_settled()
+            || self
+                .factory_profiles
+                .keys()
+                .any(|id| is_progression_factory_kind_id(id))
+            || self.factories.values().any(|f| {
+                is_progression_factory_kind_id(&f.spec.factory_id)
+                    || power_plant_generation_profile_for_spec(&f.spec).is_some()
+            })
     }
 }
 

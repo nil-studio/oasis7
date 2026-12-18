@@ -36,29 +36,29 @@ Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607；产品承接子范围�
 > - **设计接收**：各行均承接至 `[本地 observation window 合同](wasm-observability-timing-metrics.design.md#sr2-metrics-contract)`，下方第 1–6 章继续规定各条款内具体 limits / policy / tooling。
 > - **验证与历史测试清退边界**：原 `oasis7-node-wasm-metrics-monitor.test.sh` 已按 `#7378` 清退（现行本地窗口回归见 Python 套件 `[oasis7-node-wasm-metrics-monitor.test.py](../../../scripts/tests/oasis7-node-wasm-metrics-monitor.test.py)`），逐项精确目标验证场景见配对设计 `§11.1`；本次仅文档采纳，运行 proof 未执行。
 
-| 原 obligation identity（下方完整原文） | 具体承接结果 / 适用条件 | 精确设计 receiver | 验证范围 / evidence |
-| --- | --- | --- | --- |
-| [SC-1 原文](#sr2-obligation-sc-1) | SC-1：`/v1/chain/status.wasm` 稳定暴露 `build/executor/router` 三组 machine-readable 指标并与节点生命周期累计同步 | [本域合同](wasm-observability-timing-metrics.design.md#sr2-metrics-contract) | 同表首 [`#7378` 与验证边界](#obs-prd-sr2-shared) |
-| [SC-2 原文](#sr2-obligation-sc-2) | SC-2：执行器区分 `memory cache hit`、`disk cache hit`、`compile miss` 三条路径并提供对应 wall-clock timing 聚合 | [本域合同](wasm-observability-timing-metrics.design.md#sr2-metrics-contract) | 同表首 [`#7378` 与验证边界](#obs-prd-sr2-shared) |
-| [SC-3 原文](#sr2-obligation-sc-3) | SC-3：build suite 输出 `total_build_wall_ms` 与至少 3 个阶段耗时字段 | [本域合同](wasm-observability-timing-metrics.design.md#sr2-metrics-contract) | 同表首 [`#7378` 与验证边界](#obs-prd-sr2-shared) |
-| [SC-4 原文](#sr2-obligation-sc-4) | SC-4：router 提供 prepared subscription 与 parse-each-time 的 timing 对比入口 | [本域合同](wasm-observability-timing-metrics.design.md#sr2-metrics-contract) | 同表首 [`#7378` 与验证边界](#obs-prd-sr2-shared) |
-| [SC-5 原文](#sr2-obligation-sc-5) | SC-5：默认 status payload 禁写 `trace_id`、原始 payload 或无界 `module_id` 明细，满足 bounded cardinality 与确定性隔离 | [本域合同](wasm-observability-timing-metrics.design.md#sr2-metrics-contract) | 同表首 [`#7378` 与验证边界](#obs-prd-sr2-shared) |
-| [PRD-WORLD_RUNTIME-036 原文](#sr2-obligation-prd-world_runtime-036) | PRD-WORLD_RUNTIME-036：WASM build/executor/router 输出有界累计 timing 指标与 status 快照，支撑热点归因 | [本域合同](wasm-observability-timing-metrics.design.md#sr2-metrics-contract) | 同表首 [`#7378` 与验证边界](#obs-prd-sr2-shared) |
-| [AC-1 原文](#sr2-obligation-ac-1) | AC-1：`tools/wasm_build_suite` 输出 `total_build_wall_ms` 与阶段耗时字段，且 dry-run 与真实构建在 schema 上可区分 | [本域合同](wasm-observability-timing-metrics.design.md#sr2-metrics-contract) | 同表首 [`#7378` 与验证边界](#obs-prd-sr2-shared) |
-| [AC-2 原文](#sr2-obligation-ac-2) | AC-2：`oasis7_wasm_executor` 区分三类缓存路径并为 `compile/deserialize/instantiate/entrypoint/decode` 提供累计耗时或固定 bucket | [本域合同](wasm-observability-timing-metrics.design.md#sr2-metrics-contract) | 同表首 [`#7378` 与验证边界](#obs-prd-sr2-shared) |
-| [AC-3 原文](#sr2-obligation-ac-3) | AC-3：`oasis7_wasm_router` 输出 prepare/match timing 与 counter，覆盖 `prepared-hit`、`parse-fallback` 与 `regex-compile` | [本域合同](wasm-observability-timing-metrics.design.md#sr2-metrics-contract) | 同表首 [`#7378` 与验证边界](#obs-prd-sr2-shared) |
-| [AC-4 原文](#sr2-obligation-ac-4) | AC-4：`/v1/chain/status` 新增 `wasm` section，沿用共享 snapshot 语义，不进入世界状态或共识数据 | [本域合同](wasm-observability-timing-metrics.design.md#sr2-metrics-contract) | 同表首 [`#7378` 与验证边界](#obs-prd-sr2-shared) |
-| [AC-5 原文](#sr2-obligation-ac-5) | AC-5：默认 status payload 不含 `trace_id`、原始 bytes 或无界 `module_id` map；模块级明细限 top-N 或显式 allowlist | [本域合同](wasm-observability-timing-metrics.design.md#sr2-metrics-contract) | 同表首 [`#7378` 与验证边界](#obs-prd-sr2-shared) |
-| [AC-6 原文](#sr2-obligation-ac-6) | AC-6：节点或 status lock 降级时 `degraded_reason` 显式说明不可用，模块执行本身不失败 | [本域合同](wasm-observability-timing-metrics.design.md#sr2-metrics-contract) | 同表首 [`#7378` 与验证边界](#obs-prd-sr2-shared) |
-| [AC-7 原文](#sr2-obligation-ac-7) | AC-7：仓库提供可复用 summary 入口，把累计快照转为窗口 delta、bucket-derived p50/p95 与热点摘要 | [本域合同](wasm-observability-timing-metrics.design.md#sr2-metrics-contract) | 同表首 [`#7378` 与验证边界](#obs-prd-sr2-shared) |
-| [AC-8 原文](#sr2-obligation-ac-8) | AC-8：与 `TASK-WORLD_RUNTIME-060` perf probe、`chain-status-traffic-metrics` 及 `runtime-release-gate-metrics-template` 兼容 | [本域合同](wasm-observability-timing-metrics.design.md#sr2-metrics-contract) | 同表首 [`#7378` 与验证边界](#obs-prd-sr2-shared) |
-| [NFR-1 原文](#sr2-obligation-nfr-1) | NFR-1：默认 `/v1/chain/status.wasm` payload 保持 bounded cardinality，不随模块总数线性增长 | [本域合同](wasm-observability-timing-metrics.design.md#sr2-metrics-contract) | 同表首 [`#7378` 与验证边界](#obs-prd-sr2-shared) |
-| [NFR-2 原文](#sr2-obligation-nfr-2) | NFR-2：观测写入不改变确定性执行输出，仅限本地观测层 | [本域合同](wasm-observability-timing-metrics.design.md#sr2-metrics-contract) | 同表首 [`#7378` 与验证边界](#obs-prd-sr2-shared) |
-| [NFR-3 原文](#sr2-obligation-nfr-3) | NFR-3：默认状态下对 release perf probe 的额外 wall-clock 开销目标 `<=10%` | [本域合同](wasm-observability-timing-metrics.design.md#sr2-metrics-contract) | 同表首 [`#7378` 与验证边界](#obs-prd-sr2-shared) |
-| [NFR-4 原文](#sr2-obligation-nfr-4) | NFR-4：status payload 单次稳定序列化预算默认 `<=64 KiB`、开启 top-N 后 `<=128 KiB` | [本域合同](wasm-observability-timing-metrics.design.md#sr2-metrics-contract) | 同表首 [`#7378` 与验证边界](#obs-prd-sr2-shared) |
-| [NFR-5 原文](#sr2-obligation-nfr-5) | NFR-5：计时字段统一使用毫秒或微秒语义并显式标注单位 | [本域合同](wasm-observability-timing-metrics.design.md#sr2-metrics-contract) | 同表首 [`#7378` 与验证边界](#obs-prd-sr2-shared) |
-| [NFR-6 原文](#sr2-obligation-nfr-6) | NFR-6：模块级明细默认上限 `top 10`，不含原始 payload 内容 | [本域合同](wasm-observability-timing-metrics.design.md#sr2-metrics-contract) | 同表首 [`#7378` 与验证边界](#obs-prd-sr2-shared) |
-| [PRD-WORLD_RUNTIME-037 原文](#sr2-obligation-prd-world_runtime-037) | PRD-WORLD_RUNTIME-037（`test_tier_required`）：覆盖 observe runner 测试、代表模块 spec、wrapper shell 检查与 JSON/Markdown 汇总，保障模块级 contract/perf 证据与新模块接入 | [本域合同](wasm-observability-timing-metrics.design.md#sr2-metrics-contract) | 同表首 [`#7378` 与验证边界](#obs-prd-sr2-shared) |
+| 原 obligation identity（下方完整原文） | 具体承接结果 / 适用条件 |
+| --- | --- |
+| [SC-1 原文](#sr2-obligation-sc-1) | SC-1：`/v1/chain/status.wasm` 稳定暴露 `build/executor/router` 三组 machine-readable 指标并与节点生命周期累计同步 |
+| [SC-2 原文](#sr2-obligation-sc-2) | SC-2：执行器区分 `memory cache hit`、`disk cache hit`、`compile miss` 三条路径并提供对应 wall-clock timing 聚合 |
+| [SC-3 原文](#sr2-obligation-sc-3) | SC-3：build suite 输出 `total_build_wall_ms` 与至少 3 个阶段耗时字段 |
+| [SC-4 原文](#sr2-obligation-sc-4) | SC-4：router 提供 prepared subscription 与 parse-each-time 的 timing 对比入口 |
+| [SC-5 原文](#sr2-obligation-sc-5) | SC-5：默认 status payload 禁写 `trace_id`、原始 payload 或无界 `module_id` 明细，满足 bounded cardinality 与确定性隔离 |
+| [PRD-WORLD_RUNTIME-036 原文](#sr2-obligation-prd-world_runtime-036) | PRD-WORLD_RUNTIME-036：WASM build/executor/router 输出有界累计 timing 指标与 status 快照，支撑热点归因 |
+| [AC-1 原文](#sr2-obligation-ac-1) | AC-1：`tools/wasm_build_suite` 输出 `total_build_wall_ms` 与阶段耗时字段，且 dry-run 与真实构建在 schema 上可区分 |
+| [AC-2 原文](#sr2-obligation-ac-2) | AC-2：`oasis7_wasm_executor` 区分三类缓存路径并为 `compile/deserialize/instantiate/entrypoint/decode` 提供累计耗时或固定 bucket |
+| [AC-3 原文](#sr2-obligation-ac-3) | AC-3：`oasis7_wasm_router` 输出 prepare/match timing 与 counter，覆盖 `prepared-hit`、`parse-fallback` 与 `regex-compile` |
+| [AC-4 原文](#sr2-obligation-ac-4) | AC-4：`/v1/chain/status` 新增 `wasm` section，沿用共享 snapshot 语义，不进入世界状态或共识数据 |
+| [AC-5 原文](#sr2-obligation-ac-5) | AC-5：默认 status payload 不含 `trace_id`、原始 bytes 或无界 `module_id` map；模块级明细限 top-N 或显式 allowlist |
+| [AC-6 原文](#sr2-obligation-ac-6) | AC-6：节点或 status lock 降级时 `degraded_reason` 显式说明不可用，模块执行本身不失败 |
+| [AC-7 原文](#sr2-obligation-ac-7) | AC-7：仓库提供可复用 summary 入口，把累计快照转为窗口 delta、bucket-derived p50/p95 与热点摘要 |
+| [AC-8 原文](#sr2-obligation-ac-8) | AC-8：与 `TASK-WORLD_RUNTIME-060` perf probe、`chain-status-traffic-metrics` 及 `runtime-release-gate-metrics-template` 兼容 |
+| [NFR-1 原文](#sr2-obligation-nfr-1) | NFR-1：默认 `/v1/chain/status.wasm` payload 保持 bounded cardinality，不随模块总数线性增长 |
+| [NFR-2 原文](#sr2-obligation-nfr-2) | NFR-2：观测写入不改变确定性执行输出，仅限本地观测层 |
+| [NFR-3 原文](#sr2-obligation-nfr-3) | NFR-3：默认状态下对 release perf probe 的额外 wall-clock 开销目标 `<=10%` |
+| [NFR-4 原文](#sr2-obligation-nfr-4) | NFR-4：status payload 单次稳定序列化预算默认 `<=64 KiB`、开启 top-N 后 `<=128 KiB` |
+| [NFR-5 原文](#sr2-obligation-nfr-5) | NFR-5：计时字段统一使用毫秒或微秒语义并显式标注单位 |
+| [NFR-6 原文](#sr2-obligation-nfr-6) | NFR-6：模块级明细默认上限 `top 10`，不含原始 payload 内容 |
+| [PRD-WORLD_RUNTIME-037 原文](#sr2-obligation-prd-world_runtime-037) | PRD-WORLD_RUNTIME-037（`test_tier_required`）：覆盖 observe runner 测试、代表模块 spec、wrapper shell 检查与 JSON/Markdown 汇总，保障模块级 contract/perf 证据与新模块接入 |
 
 目标 acceptance 另外要求：有效 `ModuleExecutionReceiptV1` 仅 `committed_success`；canonical no-effect 由 runtime `IntentDecisionV1` 区分；world branch、`member_generation`、decimal U64 与 UTF8 byte bound 全链一致；receipt core 不包含递归 block proof。migration/state/schedule/replay 精确字段由 interface 独占，运行发布点由 lifecycle/executor 独占。观测不可进入计费/世界 hash；Docker 构建 proof 与 external release finality 独立；SDK 旧 `wasm-1` optional/default 不变。完整 DC5 attachment 由 GWSC/schema 接收，SC9 全部 8 cells 与 provider/headed proof 不裁剪。
 

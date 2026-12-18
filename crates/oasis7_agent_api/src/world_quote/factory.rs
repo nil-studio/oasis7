@@ -36,7 +36,6 @@ impl NativeBuiltinFactoryQuote {
         self.validate_spec_selection(agent, site, factory, &spec)
     }
 
-    // dark: #9837
     /// Validates a native factory build quote against either the starter built-in
     /// catalog or the post-first-product mining & power progression catalog.
     pub fn validate_builtin_or_progression_selection(

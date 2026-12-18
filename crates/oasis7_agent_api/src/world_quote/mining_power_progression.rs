@@ -1,6 +1,5 @@
 //! Post-first-product mining & power generation progression catalog, single-boundary
 //! `owner Electricity` regeneration contracts, and energy-domain separation DTOs.
-// dark: #9837
 
 use super::{
     BuiltinRecipePacingParams, effective_batch_duration_ticks, evaluate_factory_durability_step,
@@ -10,27 +9,20 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 /// Canonical progression factory kind ID for `Miner MK1` (`m4.factory.miner.mk1`).
-// dark: #9837
 pub const FACTORY_KIND_MINER_MK1: &str = "factory.miner.mk1";
 
 /// Canonical progression factory kind ID for passive `Radiation Power Plant MK1`.
-// dark: #9837
 pub const FACTORY_KIND_RADIATION_POWER_MK1: &str = "factory.power.radiation.mk1";
 
 /// Canonical progression factory kind ID for fuel-fed `Carbon Thermal Power Plant MK1`.
-// dark: #9837
 pub const FACTORY_KIND_THERMAL_POWER_MK1: &str = "factory.power.thermal.mk1";
 
 /// Canonical default site IDs for starter post-first-product progression facilities.
-// dark: #9837
 pub const DEFAULT_SITE_MINER_MK1: &str = "site-miner";
-// dark: #9837
 pub const DEFAULT_SITE_RADIATION_POWER_MK1: &str = "site-power";
-// dark: #9837
 pub const DEFAULT_SITE_THERMAL_POWER_MK1: &str = "site-power-thermal";
 
 /// Zero-alloc list of post-first-product progression factory kind IDs.
-// dark: #9837
 pub const PROGRESSION_FACTORY_KIND_IDS: &[&str] = &[
     FACTORY_KIND_MINER_MK1,
     FACTORY_KIND_RADIATION_POWER_MK1,
@@ -38,15 +30,11 @@ pub const PROGRESSION_FACTORY_KIND_IDS: &[&str] = &[
 ];
 
 /// Finite site-fragment deposit material kinds consumed by `Miner MK1`.
-// dark: #9837
 pub const MATERIAL_FRAGMENT_IRON_VEIN: &str = "fragment_iron_vein";
-// dark: #9837
 pub const MATERIAL_FRAGMENT_COPPER_VEIN: &str = "fragment_copper_vein";
-// dark: #9837
 pub const MATERIAL_FRAGMENT_CARBON_VEIN: &str = "fragment_carbon_vein";
 
 /// Zero-alloc list of finite site-fragment vein material kinds.
-// dark: #9837
 pub const PROGRESSION_VEIN_MATERIAL_KINDS: &[&str] = &[
     MATERIAL_FRAGMENT_IRON_VEIN,
     MATERIAL_FRAGMENT_COPPER_VEIN,
@@ -54,15 +42,11 @@ pub const PROGRESSION_VEIN_MATERIAL_KINDS: &[&str] = &[
 ];
 
 /// Canonical progression mining extraction recipe IDs executed on `Miner MK1`.
-// dark: #9837
 pub const RECIPE_MINER_EXTRACT_IRON_ORE: &str = "recipe.miner.extract_iron_ore";
-// dark: #9837
 pub const RECIPE_MINER_EXTRACT_COPPER_ORE: &str = "recipe.miner.extract_copper_ore";
-// dark: #9837
 pub const RECIPE_MINER_EXTRACT_CARBON_FUEL: &str = "recipe.miner.extract_carbon_fuel";
 
 /// Zero-alloc list of canonical progression mining extraction recipe IDs.
-// dark: #9837
 pub const PROGRESSION_MINING_RECIPE_IDS: &[&str] = &[
     RECIPE_MINER_EXTRACT_IRON_ORE,
     RECIPE_MINER_EXTRACT_COPPER_ORE,
@@ -70,19 +54,16 @@ pub const PROGRESSION_MINING_RECIPE_IDS: &[&str] = &[
 ];
 
 /// Returns `true` if `factory_kind` is a canonical post-first-product progression kind.
-// dark: #9837
 pub fn is_progression_factory_kind_id(factory_kind: &str) -> bool {
     PROGRESSION_FACTORY_KIND_IDS.contains(&factory_kind)
 }
 
 /// Returns `true` if `recipe_id` is a canonical progression mining extraction recipe ID.
-// dark: #9837
 pub fn is_progression_mining_recipe_id(recipe_id: &str) -> bool {
     PROGRESSION_MINING_RECIPE_IDS.contains(&recipe_id)
 }
 
 /// Returns the default starter site ID for a canonical progression `factory_kind`.
-// dark: #9837
 pub fn default_progression_site_id(factory_kind: &str) -> Option<&'static str> {
     match factory_kind {
         FACTORY_KIND_MINER_MK1 => Some(DEFAULT_SITE_MINER_MK1),
@@ -97,7 +78,6 @@ pub fn default_progression_site_id(factory_kind: &str) -> Option<&'static str> {
 ///
 /// Kept in a dedicated progression catalog so `builtin_factory_spec` and its
 /// codegen-fingerprinted starter catalog remain byte-stable.
-// dark: #9837
 pub fn progression_factory_spec(factory_kind: &str, factory_id: &str) -> Option<FactoryModuleSpec> {
     if factory_id.is_empty() || factory_id.trim() != factory_id {
         return None;
@@ -149,7 +129,6 @@ pub fn progression_factory_spec(factory_kind: &str, factory_id: &str) -> Option<
 }
 
 /// Resolves either a starter built-in factory spec or a post-first-product progression spec.
-// dark: #9837
 pub fn builtin_or_progression_factory_spec(
     factory_kind: &str,
     factory_id: &str,
@@ -168,7 +147,6 @@ pub fn builtin_or_progression_factory_spec(
 ///   passive regeneration from their settled `iron_ingot` output without soft-locking.
 /// - `factory.miner.mk1` costs `4` electricity, matching `m4.factory.miner.mk1` WASM `FACTORY_MIN_POWER`.
 /// - `factory.power.thermal.mk1` costs `6` electricity.
-// dark: #9837
 pub fn progression_factory_construction_electricity_cost(factory_kind: &str) -> Option<i64> {
     match factory_kind {
         FACTORY_KIND_MINER_MK1 => Some(4),
@@ -183,7 +161,6 @@ pub fn progression_factory_construction_electricity_cost(factory_kind: &str) -> 
 /// Power plants credit `owner Electricity` strictly once per `depreciation_tick`
 /// durability transition (`t > built_at`), never at `FactoryBuilt` activation and
 /// never via wall-clock offline time.
-// dark: #9837
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PowerGenerationSettlementBoundary {
@@ -191,7 +168,6 @@ pub enum PowerGenerationSettlementBoundary {
 }
 
 /// Authoritative per-tick `owner Electricity` generation contract for a power facility.
-// dark: #9837
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PowerPlantGenerationProfileV1 {
     pub factory_kind: String,
@@ -202,7 +178,6 @@ pub struct PowerPlantGenerationProfileV1 {
 }
 
 /// Returns the canonical generation profile for a power plant `factory_kind`.
-// dark: #9837
 pub fn power_plant_generation_profile(factory_kind: &str) -> Option<PowerPlantGenerationProfileV1> {
     match factory_kind {
         FACTORY_KIND_RADIATION_POWER_MK1 => Some(PowerPlantGenerationProfileV1 {
@@ -231,7 +206,6 @@ fn normalized_tag_set(tags: &[String]) -> BTreeSet<String> {
 /// Resolves the canonical generation profile for an installed [`FactoryModuleSpec`],
 /// supporting both canonical `factory_id == factory_kind` and delegated custom
 /// `factory_id` instances built from [`progression_factory_spec`].
-// dark: #9837
 pub fn power_plant_generation_profile_for_spec(
     spec: &FactoryModuleSpec,
 ) -> Option<PowerPlantGenerationProfileV1> {
@@ -252,7 +226,6 @@ pub fn power_plant_generation_profile_for_spec(
 }
 
 /// Returns `true` when `spec` represents a Miner facility (`factory.miner.mk1` or canonical `["miner", "extraction"]` tags).
-// dark: #9837
 pub fn is_miner_factory_spec(spec: &FactoryModuleSpec) -> bool {
     if spec.factory_id == FACTORY_KIND_MINER_MK1 {
         return true;
@@ -262,7 +235,6 @@ pub fn is_miner_factory_spec(spec: &FactoryModuleSpec) -> bool {
 }
 
 /// Canonical base duration (`1` tick) for progression mining extraction recipes.
-// dark: #9837
 pub fn progression_mining_recipe_base_duration_ticks(recipe_id: &str) -> Option<u32> {
     match recipe_id.trim().to_ascii_lowercase().as_str() {
         RECIPE_MINER_EXTRACT_IRON_ORE
@@ -273,7 +245,6 @@ pub fn progression_mining_recipe_base_duration_ticks(recipe_id: &str) -> Option<
 }
 
 /// Canonical throughput quantum `K` (`K = 2`) for progression mining extraction recipes.
-// dark: #9837
 pub fn progression_mining_recipe_throughput_quantum_k(recipe_id: &str) -> Option<u32> {
     match recipe_id {
         RECIPE_MINER_EXTRACT_IRON_ORE
@@ -284,7 +255,6 @@ pub fn progression_mining_recipe_throughput_quantum_k(recipe_id: &str) -> Option
 }
 
 /// Canonical `[Small, Balanced, FullLoad]` batch counts for progression mining recipes.
-// dark: #9837
 pub fn progression_mining_recipe_batch_preset_counts(recipe_id: &str) -> Option<[u32; 3]> {
     match recipe_id {
         RECIPE_MINER_EXTRACT_IRON_ORE
@@ -326,7 +296,6 @@ fn scale_stacks<E>(
 
 /// Metered plan constructor for progression mining extraction recipes consuming
 /// finite site-fragment vein deposits on `Miner MK1`.
-// dark: #9837
 pub fn progression_mining_recipe_plan_with_work_v1<E>(
     recipe_id: &str,
     accepted_batches: u32,
@@ -383,7 +352,6 @@ pub fn progression_mining_recipe_plan_with_work_v1<E>(
 }
 
 /// Non-metered wrapper around [`progression_mining_recipe_plan_with_work_v1`].
-// dark: #9837
 pub fn progression_mining_recipe_plan(
     recipe_id: &str,
     accepted_batches: u32,
@@ -400,7 +368,6 @@ pub fn progression_mining_recipe_plan(
 
 /// Metered resolver covering both the 11 starter built-in recipes and the 3
 /// progression mining extraction recipes.
-// dark: #9837
 pub fn builtin_or_progression_recipe_plan_with_work_v1<E>(
     recipe_id: &str,
     accepted_batches: u32,
@@ -414,7 +381,6 @@ pub fn builtin_or_progression_recipe_plan_with_work_v1<E>(
 }
 
 /// Non-metered wrapper around [`builtin_or_progression_recipe_plan_with_work_v1`].
-// dark: #9837
 pub fn builtin_or_progression_recipe_plan(
     recipe_id: &str,
     accepted_batches: u32,
@@ -431,7 +397,6 @@ pub fn builtin_or_progression_recipe_plan(
 
 /// Metered paced recipe plan constructor covering both starter built-in recipes
 /// and progression mining extraction recipes.
-// dark: #9837
 pub fn builtin_or_progression_paced_recipe_plan_with_work_v1<E>(
     recipe_id: &str,
     accepted_batches: u32,
@@ -478,7 +443,6 @@ pub fn builtin_or_progression_paced_recipe_plan_with_work_v1<E>(
 }
 
 /// Non-metered wrapper around [`builtin_or_progression_paced_recipe_plan_with_work_v1`].
-// dark: #9837
 pub fn builtin_or_progression_paced_recipe_plan(
     recipe_id: &str,
     accepted_batches: u32,
@@ -496,7 +460,6 @@ pub fn builtin_or_progression_paced_recipe_plan(
 }
 
 /// Explicit 3-domain energy isolation invariant projected into pure API & Viewer read models.
-// dark: #9837
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EnergyDomainSeparationContractV1 {
     pub owner_electricity_authoritative: bool,
@@ -517,7 +480,6 @@ impl Default for EnergyDomainSeparationContractV1 {
 }
 
 /// Candidate readiness and build quote summary for one post-first-product progression facility.
-// dark: #9837
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProgressionFacilityCandidateV1 {
     pub factory_kind: String,
@@ -537,7 +499,6 @@ pub struct ProgressionFacilityCandidateV1 {
 
 /// Owner-scoped `Electricity` regeneration, demand, and post-first-product progression
 /// read model shared by pure API queries and Viewer cards.
-// dark: #9837
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OwnerEnergyLoopProjectionV1 {
     pub owner_agent_id: String,

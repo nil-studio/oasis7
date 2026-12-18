@@ -77,7 +77,7 @@ Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096；承接[REQ-AGENT-STAGE
 
 展示焦点、提交主体和回执主体分别解析。已提交对象由原operation固定，不随selection、推荐、列表顺序或重连变化。无明确操作/主体关联时不渲染该Agent的成功；有合法玩家级结果但没有Agent目标时保留玩家级，不强造Agent。当前first-agent fallback和target串联是待整改的历史实现，不再作为正确行为要求。
 
-### 4.1.1 Action Receipt DTO/state mapping
+#### 4.1.1 Action Receipt DTO/state mapping
 
 Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616；承接[AC-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-001)。
 
@@ -92,13 +92,13 @@ Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616；承接[AC-AGENT-STAGE-
 
 accepted/submitted/queued/ack是pending；completed_advanced表示进展，completed_no_progress仍是无进展结果；blocked/rejected保留原因与恢复。recovery_required/未知结果先查原操作，不伪装失败并发新请求。缺权威回执显示 `No action receipt yet`；Recent Events/Feed不能补回执。不能用较新的acceptedIntentTarget或recommendedAction给较早回执猜归属。
 
-### 4.1.2 World Feed v1 implementation contract
+#### 4.1.2 World Feed v1 implementation contract
 
 Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616；局部承接[REQ-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001)。
 
 Viewer owner消费有序持久WorldEvent journal，稳定anchor为 `#viewer-world-feed`。环境事件与receipt视觉独立；缺失/loading/unavailable解释原因与恢复；gap/reorg按cursor恢复并重取snapshot。当前Recent Events/Feedback保留原名，不静默重命名或转成因果结果。
 
-### 4.1.3 World Feed v1 additive schema (implemented)
+#### 4.1.3 World Feed v1 additive schema (implemented)
 
 | Field | Required contract |
 | --- | --- |
