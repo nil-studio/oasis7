@@ -1,11 +1,11 @@
-import { createViewerModelConnectionClient } from "./viewer_model_connection_client.js";
+import { createViewerModelConnectionClient, hostedRunState } from "./viewer_model_connection_client.js";
 export class LegacyRunGuardError extends Error {
  constructor(code) { super(code); this.name = "LegacyRunGuardError"; this.code = code; }
 }
 const reject = (code) => { throw new LegacyRunGuardError(code); };
-export async function assertNoLegacyRun({ client = createViewerModelConnectionClient() } = {}) {
+export async function assertNoLegacyRun({ client = createViewerModelConnectionClient(), signal } = {}) {
  try {
-  const cap = await client.capabilities();
+  const cap = await client.capabilities({ signal });
   if (cap?.ok !== true) reject("legacy_state_unknown");
   // A missing/unreachable endpoint is not evidence of a disabled deployment.
   if (cap.enabled === false && cap.authenticated === false
@@ -15,13 +15,12 @@ export async function assertNoLegacyRun({ client = createViewerModelConnectionCl
   // This startup policy forbids legacy workers for every session. The list is
   // still checked for inconsistent local projections; a session list alone
   // never proves that another session has no worker.
-  const connections = await client.list();
+  const connections = await client.list({ signal });
   if (!Array.isArray(connections)) reject("legacy_state_unknown");
   for (const item of connections) {
-   if (item?.run_state === "running" || item?.execution?.phase === "running") reject("legacy_run_active");
-   if (!item || !["stopped", "idle", "unavailable"].includes(item.run_state)
-    || !["checking", "ready", "blocked", "revoked", "expired"].includes(item.state)
-    || (item.execution != null && !["finished", "stopped"].includes(item.execution.phase))) reject("legacy_state_unknown");
+   const state = hostedRunState(item);
+   if (state === "running") reject("legacy_run_active");
+   if (state === "unknown") reject("legacy_state_unknown");
   }
  } catch (error) {
   if (error instanceof LegacyRunGuardError) throw error;

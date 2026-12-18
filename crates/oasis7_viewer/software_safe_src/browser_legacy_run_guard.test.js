@@ -42,6 +42,26 @@ describe("legacy execution guard with the production model connection decoder", 
     return { api: createViewerModelConnectionClient({ fetch }), fetch };
   }
 
+  it.each([1, 2, 3])("fails closed if read %i returns after cancellation and stops pagination", async (cancelAt) => {
+    const controller = new AbortController();
+    const responses = [
+      management,
+      { page_limit: 64, connections: [stopped], list_cut: "cut", next_cursor: "next" },
+      { page_limit: 64, connections: [], list_cut: "cut", next_cursor: null },
+    ];
+    const fetch = vi.fn(async () => ({
+      ok: true,
+      json: async () => {
+        if (fetch.mock.calls.length === cancelAt) controller.abort();
+        return responses.shift();
+      },
+    }));
+    const client = createViewerModelConnectionClient({ fetch });
+    await expect(assertNoLegacyRun({ client, signal: controller.signal })).rejects.toMatchObject({ code: "legacy_state_unknown" });
+    expect(fetch).toHaveBeenCalledTimes(cancelAt);
+    for (const [, options] of fetch.mock.calls) expect(options.signal).toBe(controller.signal);
+  });
+
   it.each([
     { ...disabled, enabled: undefined },
     { ...disabled, enabled: "false" },

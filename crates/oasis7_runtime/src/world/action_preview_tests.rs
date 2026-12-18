@@ -379,11 +379,13 @@ impl World {
                 .count();
             reserved > 0
                 && (matches!(&envelope.action, Action::RecycleFactory { .. })
-                    || self
-                        .state
-                        .factories
-                        .get(id)
-                        .is_none_or(|f| jobs + reserved >= f.spec.recipe_slots as usize))
+                    || self.state.factories.get(id).is_none_or(|f| {
+                        jobs + reserved
+                            >= self.state.effective_factory_concurrent_job_slots_for_base(
+                                id,
+                                f.spec.recipe_slots,
+                            ) as usize
+                    }))
         }) {
             return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
                 action_id,

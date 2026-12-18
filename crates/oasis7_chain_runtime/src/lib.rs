@@ -7,6 +7,9 @@
 #[cfg(not(target_arch = "wasm32"))]
 pub mod execution_config;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod viewer_demo;
+
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 include!("host.rs");
 

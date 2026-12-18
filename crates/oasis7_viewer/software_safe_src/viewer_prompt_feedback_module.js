@@ -173,10 +173,13 @@ export function createViewerPromptFeedbackModule({ feedbackBadgeClass, isLocaleZ
     );
     const responseVersion = Number(feedback?.response?.version);
     const ackVersion = Number.isFinite(responseVersion) ? Math.max(0, Math.floor(responseVersion)) : currentVersion;
-    const responseRollbackVersion = Number(feedback?.response?.rolled_back_to_version);
+    const responseRollbackVersion = feedback?.response?.rolled_back_to_version;
     const restoredFromVersion =
-      feedback?.stage === "rollback_ack" && Number.isFinite(responseRollbackVersion)
-        ? Math.max(0, Math.floor(responseRollbackVersion))
+      feedback?.stage === "applied" && feedback.response?.status === "applied"
+      && feedback.response.operation === "rollback" && feedback.response.preview === false
+      && feedback.response.agent_id === state.promptDraft.agentId && responseVersion === currentVersion
+      && Number.isSafeInteger(responseRollbackVersion) && responseRollbackVersion >= 0
+        ? responseRollbackVersion
         : null;
     const summary = restoredFromVersion == null
       ? (isLocaleZh(locale)
@@ -190,8 +193,8 @@ export function createViewerPromptFeedbackModule({ feedbackBadgeClass, isLocaleZ
           ? `回滚输入框默认指向下一次目标 ${formatPromptVersionLabel(nextRollbackTargetVersion)}。`
           : `The rollback input defaults to the next target ${formatPromptVersionLabel(nextRollbackTargetVersion)}.`)
       : (isLocaleZh(locale)
-          ? `这次回滚生成了新的保存版本 ${formatPromptVersionLabel(ackVersion)}。下面输入框现在指向下一次目标 ${formatPromptVersionLabel(nextRollbackTargetVersion)}，不是刚恢复的版本。`
-          : `The rollback created a new saved version ${formatPromptVersionLabel(ackVersion)}. The input below now points to the next target ${formatPromptVersionLabel(nextRollbackTargetVersion)}, not the restored version.`);
+          ? `这次回滚在当前运行时生成了版本 ${formatPromptVersionLabel(ackVersion)}。下面输入框现在指向下一次目标 ${formatPromptVersionLabel(nextRollbackTargetVersion)}，不是刚恢复的版本。`
+          : `The rollback created runtime version ${formatPromptVersionLabel(ackVersion)}. The input below now points to the next target ${formatPromptVersionLabel(nextRollbackTargetVersion)}, not the restored version.`);
     return {
       currentVersion,
       nextRollbackTargetVersion,

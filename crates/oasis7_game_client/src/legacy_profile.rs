@@ -1,5 +1,5 @@
 //! Independently consumable complete legacy profile. Runtime admission remains authoritative.
-use crate::world_service_client::ClientWorldProfile;
+use crate::world_service_client::{ClientWorldProfile, TerminalPrefixRef};
 use oasis7_client_api::{legacy_world_service as contract, world_service::*};
 #[derive(Debug, Clone)]
 pub struct LegacyClientProfile<P = crate::read_projection::WorldReadProjectionV1>(
@@ -11,6 +11,24 @@ impl<P: crate::formal_read::FormalReadProjection + Clone + std::fmt::Debug> Clie
     type Projection = P;
     type Chat = oasis7_proto::viewer::AgentChatRequest;
     type Scheduler = contract::SchedulerIntentV1;
+    fn terminal_prefix(
+        original: &contract::WorldServicePayloadV1,
+    ) -> Option<TerminalPrefixRef<'_>> {
+        let contract::WorldServicePayloadV1::Scheduler(signed) = original else {
+            return None;
+        };
+        let contract::SchedulerOperationV1::ProviderPrefix { request, .. } =
+            &signed.request.operation
+        else {
+            return None;
+        };
+        Some(TerminalPrefixRef {
+            agent_id: &signed.request.agent_id,
+            writer_public_key: &signed.subject_public_key,
+            delegation_generation: signed.request.delegation_generation,
+            request,
+        })
+    }
     fn derive_correlation(
         world: WorldIdentity,
         payload: &contract::WorldServicePayloadV1,

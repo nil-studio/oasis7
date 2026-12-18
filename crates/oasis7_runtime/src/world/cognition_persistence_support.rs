@@ -14,9 +14,10 @@ use super::{
 };
 use crate::cognition::{AgentDecisionEnvelopeV1, world_state_binding_digest_v1};
 use crate::cognition_recovery::{
-    RuntimeCognitionCommitRequestV1, RuntimeCognitionResponseArtifactV1, RuntimeReceiptLineageV1,
-    WorldCommitRecordV1, WorldRootViewV1, cognition_digest_v1,
-    default_cognition_persistence_projection, response_artifact_digest,
+    RuntimeCognitionBaseBindingV1, RuntimeCognitionCommitRequestV1,
+    RuntimeCognitionResponseArtifactV1, RuntimeReceiptLineageV1, WorldCommitRecordV1,
+    WorldRootViewV1, cognition_digest_v1, default_cognition_persistence_projection,
+    response_artifact_digest,
 };
 use crate::cognition_scheduler::SchedulerWakeV1;
 use crate::error::WorldError;
@@ -106,22 +107,77 @@ pub(super) fn validate_prepare_response_artifact(
 
 fn response_artifact_with_outer_lineage(
     artifact: &RuntimeCognitionResponseArtifactV1,
-    request: &RuntimeCognitionCommitRequestV1,
+    agent_id: &str,
+    base_binding: &RuntimeCognitionBaseBindingV1,
 ) -> Result<JsonValue, WorldError> {
     let mut value = serde_json::to_value(artifact).map_err(WorldError::from)?;
     value["outer_lineage"] = json!({
-        "agent_id": request.agent_id,
-        "world_id": request.captured_base_binding.world_id,
-        "branch_id": request.captured_base_binding.branch_id,
-        "finality_epoch": request.captured_base_binding.finality_epoch,
-        "finality_block_hash": request.captured_base_binding.finality_block_hash,
-        "finality_status": request.captured_base_binding.finality_status,
-        "base_tick": request.captured_base_binding.base_tick,
-        "base_world_hash": request.captured_base_binding.base_world_hash,
-        "reorg_epoch": request.captured_base_binding.reorg_epoch,
-        "runtime_manifest_hash": request.captured_base_binding.runtime_manifest_hash,
+        "agent_id": agent_id,
+        "world_id": base_binding.world_id,
+        "branch_id": base_binding.branch_id,
+        "finality_epoch": base_binding.finality_epoch,
+        "finality_block_hash": base_binding.finality_block_hash,
+        "finality_status": base_binding.finality_status,
+        "base_tick": base_binding.base_tick,
+        "base_world_hash": base_binding.base_world_hash,
+        "reorg_epoch": base_binding.reorg_epoch,
+        "runtime_manifest_hash": base_binding.runtime_manifest_hash,
     });
     Ok(value)
+}
+
+fn task_fenced_base_binding_compatible(
+    captured: &RuntimeCognitionBaseBindingV1,
+    current: &RuntimeCognitionBaseBindingV1,
+    lease_valid_until_tick: u64,
+) -> bool {
+    captured.validate().is_ok()
+        && !matches!(current.finality_status.as_str(), "reorged" | "suspended")
+        && captured.world_id == current.world_id
+        && captured.branch_id == current.branch_id
+        && captured.finality_epoch == current.finality_epoch
+        && captured.finality_block_hash == current.finality_block_hash
+        && captured.finality_status == current.finality_status
+        && captured.reorg_epoch == current.reorg_epoch
+        && captured.runtime_manifest_hash == current.runtime_manifest_hash
+        && captured.base_tick <= current.base_tick
+        && current.base_tick <= lease_valid_until_tick
+        && (captured.base_tick < current.base_tick
+            || captured.base_world_hash == current.base_world_hash)
+}
+
+fn commit_record_base_binding(record: &WorldCommitRecordV1) -> RuntimeCognitionBaseBindingV1 {
+    let base_world_hash = if record.parent_world_hash.starts_with("blake3:") {
+        record.parent_world_hash.clone()
+    } else {
+        world_state_binding_digest_v1(
+            &record.world_id,
+            &record.branch_id,
+            record.finality_epoch,
+            record.finality_block_hash.as_deref(),
+            &record.finality_status,
+            record.parent_tick,
+            &record.parent_world_hash,
+            record.reorg_epoch,
+            &record.runtime_manifest_hash,
+        )
+    };
+    let runtime_manifest_hash = if record.runtime_manifest_hash.starts_with("blake3:") {
+        record.runtime_manifest_hash.clone()
+    } else {
+        cognition_digest_v1("oasis7.runtime.manifest.v1", &record.runtime_manifest_hash)
+    };
+    RuntimeCognitionBaseBindingV1 {
+        world_id: record.world_id.clone(),
+        branch_id: record.branch_id.clone(),
+        finality_epoch: record.finality_epoch,
+        finality_block_hash: record.finality_block_hash.clone(),
+        finality_status: record.finality_status.clone(),
+        base_tick: record.parent_tick,
+        base_world_hash,
+        reorg_epoch: record.reorg_epoch,
+        runtime_manifest_hash,
+    }
 }
 
 impl World {
@@ -299,8 +355,6 @@ impl World {
             .validate_for_request(&request)
             .map_err(|error| cognition_validation(error.code()))?;
         let action_value = serde_json::to_value(&action).map_err(WorldError::from)?;
-        let response_artifact_value =
-            response_artifact_with_outer_lineage(&response_artifact, &request)?;
         let action_digest = cognition_digest_v1("oasis7.cognition.action.v1", &action_value);
 
         // Idempotency is keyed by the complete outer request identity, not by
@@ -352,9 +406,30 @@ impl World {
                         .unwrap_or("cognition_commit_aborted"),
                 ));
             }
+            let replay_artifact_value = if task_authority.is_some() {
+                let existing_binding = commit_record_base_binding(existing);
+                if !task_fenced_base_binding_compatible(
+                    &request.captured_base_binding,
+                    &existing_binding,
+                    existing_binding.base_tick,
+                ) {
+                    return Err(cognition_validation("response_artifact_lineage_mismatch"));
+                }
+                response_artifact_with_outer_lineage(
+                    &response_artifact,
+                    &request.agent_id,
+                    &existing_binding,
+                )?
+            } else {
+                response_artifact_with_outer_lineage(
+                    &response_artifact,
+                    &request.agent_id,
+                    &request.captured_base_binding,
+                )?
+            };
             let response_matches = parsed.responses.iter().any(|response| {
                 response.envelope_digest == existing.envelope_digest
-                    && response.response_artifact.as_ref() == Some(&response_artifact_value)
+                    && response.response_artifact.as_ref() == Some(&replay_artifact_value)
             });
             if !response_matches {
                 return Err(cognition_validation("response_artifact_lineage_mismatch"));
@@ -366,17 +441,26 @@ impl World {
             }
         }
 
-        crate::service_admission::game_task::validate_task_cognition_admission(
-            self,
-            &request,
-            task_authority,
-            staged,
-        )
-        .map_err(|_| cognition_validation("cognition_task_fenced"))?;
+        let validated_task_context =
+            crate::service_admission::game_task::validate_task_cognition_admission(
+                self,
+                &request,
+                task_authority,
+                staged,
+            )
+            .map_err(|_| cognition_validation("cognition_task_fenced"))?;
 
         let authority = self.current_cognition_runtime_authority()?;
         let base_binding = self.cognition_runtime_base_binding(&authority);
-        if request.captured_base_binding != base_binding {
+        let base_binding_compatible = match validated_task_context.as_ref() {
+            Some(context) => task_fenced_base_binding_compatible(
+                &request.captured_base_binding,
+                &base_binding,
+                context.valid_until_tick.0,
+            ),
+            None => request.captured_base_binding == base_binding,
+        };
+        if !base_binding_compatible {
             let (stale_digest, stale_key) =
                 Self::stale_cognition_rejection_identity(&request, &action)?;
             let mut transaction = self.clone();
@@ -399,6 +483,14 @@ impl World {
         if action.actor_id() != Some(request.agent_id.as_str()) {
             return Err(cognition_validation("cognition_action_identity_mismatch"));
         }
+        let response_artifact_value = response_artifact_with_outer_lineage(
+            &response_artifact,
+            &request.agent_id,
+            &base_binding,
+        )?;
+        let valid_until_tick = validated_task_context
+            .as_ref()
+            .map_or(self.state.time, |context| context.valid_until_tick.0);
         let mut transaction = self.clone();
         let envelope = AgentDecisionEnvelopeV1 {
             schema_version: crate::cognition::AGENT_DECISION_ENVELOPE_V1_SCHEMA.to_string(),
@@ -421,7 +513,7 @@ impl World {
             observation_digest: request.observation_digest,
             context_digest: request.context_digest,
             issued_at_tick: self.state.time,
-            valid_until_tick: self.state.time,
+            valid_until_tick,
             preconditions: Vec::new(),
             decision_kind: "act".to_string(),
             action: action_value,

@@ -87,7 +87,7 @@ fn verified_service_commit_can_advance_without_advancing_clock_or_events() {
         .unwrap();
         PreparedChainLinkedRuntimeUpdate {
             committed_height: position,
-            world: projected_world.clone(),
+            world: projected_world.clone().into(),
             verified_view: VerifiedWorldView::verify_service_assertion(
                 response,
                 &request,
