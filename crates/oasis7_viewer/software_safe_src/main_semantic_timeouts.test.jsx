@@ -24,6 +24,13 @@ import {
 } from "./test_support/main_test_harness.jsx";
 installMainTestLifecycleHooks();
 
+function negotiatePromptForTimeout(core) {
+  core.state.viewerProtocol = {
+    negotiated: true, version: 2, capabilities: ["prompt_control_result_v1"], authorityEpoch: "timeout-test",
+  };
+  Object.assign(core.state.auth, { sessionEpoch: 1, bindingEpoch: 1, authorityEpoch: "timeout-test" });
+}
+
 describe("viewer semantic timeouts and session registration", () => {
   it("times out queued chat commands that never reach ack or error", async () => {
     const { core } = await renderViewerApp({
@@ -147,6 +154,7 @@ describe("viewer semantic timeouts and session registration", () => {
       },
     });
 
+    negotiatePromptForTimeout(core);
     expect(core.sendPromptControl("preview", { agentId: "agent-0" })).toEqual(
       expect.objectContaining({ ok: true }),
     );
@@ -180,6 +188,7 @@ describe("viewer semantic timeouts and session registration", () => {
   it("times out prompt_control requests that were sent but never acked", async () => {
     const { core, sentMessages } = await setupConnectedSemanticCore();
 
+    negotiatePromptForTimeout(core);
     expect(core.sendPromptControl("preview", {
       agentId: "agent-0",
       shortTermGoal: "keep the forge queue moving",
@@ -247,6 +256,7 @@ describe("viewer semantic timeouts and session registration", () => {
       },
     });
 
+    negotiatePromptForTimeout(core);
     const first = core.sendPromptControl("preview", {
       agentId: "agent-0",
       shortTermGoal: "first hanging prompt",

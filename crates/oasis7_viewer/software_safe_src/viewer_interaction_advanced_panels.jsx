@@ -1,7 +1,6 @@
 import { Show } from "solid-js";
 import * as core from "./legacy_core.js";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
-import { promptWriteProtocolError } from "./viewer_prompt_control_module.js";
 import { isHostedPublicJoinDeploymentMode } from "./software_safe_constants.js";
 
 function tr(locale, zh, en) {
@@ -29,8 +28,6 @@ export function InteractionAdvancedPanels(props) {
     mainTokenTransferPolicy,
     assetLaneDetail,
   } = props;
-  const promptWriteBlockedReason = () => promptControlsEnabled() && promptWriteProtocolError(core.state);
-  const promptWriteEnabled = () => promptControlsEnabled() && !promptWriteBlockedReason();
   return (
     <>
       <details class="diagnostic command-surface__advanced-details">
@@ -66,13 +63,6 @@ export function InteractionAdvancedPanels(props) {
           <div class="feedback-detail">{promptVersionState().detail}</div>
           <Show when={!promptControlsEnabled()}>
             <div class="feedback-detail" data-prompt-readiness="blocked" role="status" aria-live="polite">{promptControlDisabledReason()}</div>
-          </Show>
-          <Show when={promptWriteBlockedReason()}>
-            <div class="feedback-detail" role="status" aria-live="polite">
-              {tr(locale(),
-                "应用和回滚需在当前连接协商提示词结果能力。仍可预览。",
-                "Apply and Rollback require prompt results on this connection. Preview remains available.")}
-            </div>
           </Show>
           <Show
             when={
@@ -142,7 +132,7 @@ export function InteractionAdvancedPanels(props) {
             </button>
               <button
                 data-prompt-action="apply"
-                disabled={!promptWriteEnabled()}
+                disabled={!promptControlsEnabled()}
                 onClick={() => core.sendPromptControl("apply", null)}
             >
               {tr(locale(), "应用提示词", "Apply Prompt")}
@@ -156,7 +146,7 @@ export function InteractionAdvancedPanels(props) {
                   type="number"
                   min="0"
                   step="1"
-                  disabled={!promptWriteEnabled()}
+                  disabled={!promptControlsEnabled()}
                 value={Number(core.state.promptDraft.rollbackTargetVersion || 0)}
                 onInput={(event) => {
                   const nextValue = Number(event.currentTarget.value || 0);
@@ -167,7 +157,7 @@ export function InteractionAdvancedPanels(props) {
             </div>
               <button
                 data-prompt-action="rollback"
-                disabled={!promptWriteEnabled()}
+                disabled={!promptControlsEnabled()}
                 onClick={() => {
                 core.sendPromptControl("rollback", {
                   toVersion: Number(core.state.promptDraft.rollbackTargetVersion || 0),

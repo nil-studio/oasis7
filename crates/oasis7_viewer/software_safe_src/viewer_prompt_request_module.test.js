@@ -3,9 +3,9 @@ import { invalidateAuthConnection } from "./viewer_auth_session_module.js";
 import { createViewerPromptRequestModule } from "./viewer_prompt_request_module.js";
 
 const ENHANCED = { negotiated: true, version: 2, capabilities: ["prompt_control_result_v1"], authorityEpoch: "authority-1" };
-const PREVIEW_ONLY = { negotiated: true, version: 2, capabilities: [], authorityEpoch: null };
+const NO_RESULTS = { negotiated: true, version: 2, capabilities: [], authorityEpoch: null };
 
-function fixture(viewerProtocol = PREVIEW_ONLY, deploymentMode = "hosted_public_join") {
+function fixture(viewerProtocol = NO_RESULTS, deploymentMode = "hosted_public_join") {
   const state = {
     auth: { playerId: "player", publicKey: "key", sessionEpoch: 12, bindingEpoch: 9, boundAgentId: "agent" },
     hostedAccess: { deployment_mode: deploymentMode },
@@ -15,16 +15,14 @@ function fixture(viewerProtocol = PREVIEW_ONLY, deploymentMode = "hosted_public_
   const sendJson = vi.fn();
   const ensureHostedPlayerAuthAvailable = vi.fn();
   const ensureRegisteredPlayerSession = vi.fn();
-  const requestHostedStrongAuthGrant = vi.fn();
+  const requestHostedStrongAuthGrant = vi.fn(async () => ({ grant_id: "grant" }));
   const buildPromptControlAuthProof = vi.fn(async () => ({ nonce: 1 }));
-  const buildPromptRollbackAuthProof = vi.fn(async () => ({ nonce: 2 }));
   const queued = [];
   const prompt = createViewerPromptRequestModule({
     state,
     selectedAgentId: () => "agent",
     selectedAgentPromptProfile: () => ({ version: 3 }),
     currentBoundAgentControlError: () => null,
-    promptControlCapabilitySelected: () => state.viewerProtocol.capabilities.includes("prompt_control_result_v1"),
     promptControlReadinessError: () => null,
     attachPromptControlIdentity: (request) => {
       request.expected_authority_epoch = state.viewerProtocol.authorityEpoch;
@@ -42,26 +40,26 @@ function fixture(viewerProtocol = PREVIEW_ONLY, deploymentMode = "hosted_public_
     ensureRegisteredPlayerSession,
     requestHostedStrongAuthGrant,
     buildPromptControlAuthProof,
-    buildPromptRollbackAuthProof,
     sendJson,
     schedulePromptControlAckTimeout: () => {},
     render: () => {},
   });
   return {
     state, prompt, queued, ensureHostedPlayerAuthAvailable, ensureRegisteredPlayerSession,
-    requestHostedStrongAuthGrant, buildPromptControlAuthProof, buildPromptRollbackAuthProof, sendJson,
+    requestHostedStrongAuthGrant, buildPromptControlAuthProof, sendJson,
   };
 }
 
-describe("Hosted Prompt write protocol", () => {
+describe("Viewer Prompt protocol", () => {
   it.each([
-    ["missing capability", PREVIEW_ONLY],
+    ["missing capability", NO_RESULTS],
     ["v1", { ...ENHANCED, version: 1 }],
     ["connection negotiating", { ...ENHANCED, negotiated: false }],
+    ["malformed authority epoch", { ...ENHANCED, authorityEpoch: {} }],
     ["missing authority epoch", { ...ENHANCED, authorityEpoch: null }],
-  ])("blocks Apply and Rollback before auth when %s", (_, protocol) => {
+  ])("blocks Preview, Apply and Rollback before auth when %s", (_, protocol) => {
     const f = fixture(protocol);
-    for (const mode of ["apply", "rollback"]) {
+    for (const mode of ["preview", "apply", "rollback"]) {
       expect(f.prompt.sendPromptControl(mode)).toMatchObject({
         ok: false, reason: expect.stringContaining("current Viewer connection"),
       });
@@ -71,19 +69,12 @@ describe("Hosted Prompt write protocol", () => {
     expect(f.ensureRegisteredPlayerSession).not.toHaveBeenCalled();
     expect(f.requestHostedStrongAuthGrant).not.toHaveBeenCalled();
     expect(f.buildPromptControlAuthProof).not.toHaveBeenCalled();
-    expect(f.buildPromptRollbackAuthProof).not.toHaveBeenCalled();
     expect(f.sendJson).not.toHaveBeenCalled();
   });
 
-  it("preserves Hosted Preview and upgrades trusted-local writes", async () => {
-    const hosted = fixture();
-    expect(hosted.prompt.sendPromptControl("preview").ok).toBe(true);
-    await hosted.queued[0]();
-    expect(hosted.sendJson).toHaveBeenCalledWith(expect.objectContaining({
-      command: expect.objectContaining({ mode: "preview" }),
-    }));
-
-    const unsupportedLocal = fixture(PREVIEW_ONLY, "trusted_local_only");
+  it("requires negotiation and registration for trusted-local previews and writes", async () => {
+    const unsupportedLocal = fixture(NO_RESULTS, "trusted_local_only");
+    expect(unsupportedLocal.prompt.sendPromptControl("preview").ok).toBe(false);
     expect(unsupportedLocal.prompt.sendPromptControl("apply").ok).toBe(false);
     expect(unsupportedLocal.queued).toHaveLength(0);
 
@@ -94,22 +85,27 @@ describe("Hosted Prompt write protocol", () => {
       local.state.auth.sessionEpoch = 42;
       local.state.auth.bindingEpoch = 11;
     });
+    expect(local.prompt.sendPromptControl("preview").ok).toBe(true);
     expect(local.prompt.sendPromptControl("apply").ok).toBe(true);
     expect(local.prompt.sendPromptControl("rollback").ok).toBe(true);
     for (const execute of local.queued) await execute();
     expect(local.ensureRegisteredPlayerSession).toHaveBeenCalledWith("agent", { requireBindingEpoch: true });
-    expect(local.sendJson.mock.calls.map(([frame]) => frame.command.mode)).toEqual(["apply", "rollback"]);
+    expect(local.sendJson.mock.calls.map(([frame]) => frame.command.mode)).toEqual(["preview", "apply", "rollback"]);
     for (const [frame] of local.sendJson.mock.calls) {
       expect(frame.command.request).toMatchObject({ session_epoch: 42, binding_epoch: 11 });
     }
     expect(local.requestHostedStrongAuthGrant).not.toHaveBeenCalled();
   });
 
-  it.each(["apply", "rollback"])("sends %s with current enhanced authority and existing grant", async (mode) => {
+  it.each(["preview", "apply", "rollback"])("sends %s with current enhanced authority and existing grant", async (mode) => {
     const f = fixture(ENHANCED);
     f.requestHostedStrongAuthGrant.mockResolvedValue({ grant_id: "grant" });
     expect(f.prompt.sendPromptControl(mode).ok).toBe(true);
     await f.queued[0]();
+    expect(f.requestHostedStrongAuthGrant).toHaveBeenCalledWith(`prompt_control_${mode}`, "agent");
+    expect(f.buildPromptControlAuthProof).toHaveBeenCalledWith(mode, expect.objectContaining({
+      request_id: "pc-00000017", session_epoch: 12, binding_epoch: 9, expected_authority_epoch: "authority-1",
+    }), f.state.auth);
     expect(f.sendJson).toHaveBeenCalledOnce();
     expect(f.sendJson).toHaveBeenCalledWith({
       type: "prompt_control",
@@ -124,25 +120,46 @@ describe("Hosted Prompt write protocol", () => {
     });
   });
 
-  it("does not start queued auth after the same authority epoch reconnects", async () => {
+  it("does not sign a preview after the Agent binding changes during authorization", async () => {
     const f = fixture(ENHANCED);
-    expect(f.prompt.sendPromptControl("apply").ok).toBe(true);
+    f.requestHostedStrongAuthGrant.mockImplementation(async () => {
+      f.state.auth.bindingEpoch++;
+      return { grant_id: "grant" };
+    });
+    expect(f.prompt.sendPromptControl("preview").ok).toBe(true);
+    await expect(f.queued[0]()).rejects.toThrow("binding changed");
+    expect(f.buildPromptControlAuthProof).not.toHaveBeenCalled();
+    expect(f.sendJson).not.toHaveBeenCalled();
+  });
+
+  it("refuses hosted preview without a grant", async () => {
+    const f = fixture(ENHANCED);
+    f.requestHostedStrongAuthGrant.mockResolvedValue(null);
+    expect(f.prompt.sendPromptControl("preview").ok).toBe(true);
+    await expect(f.queued[0]()).rejects.toThrow("strong auth");
+    expect(f.buildPromptControlAuthProof).not.toHaveBeenCalled();
+    expect(f.sendJson).not.toHaveBeenCalled();
+  });
+
+  it.each(["preview", "apply"])("does not start queued %s after a same-authority reconnect", async (mode) => {
+    const f = fixture(ENHANCED);
+    expect(f.prompt.sendPromptControl(mode).ok).toBe(true);
     invalidateAuthConnection();
     await expect(f.queued[0]()).rejects.toThrow("authority changed");
     expect(f.ensureHostedPlayerAuthAvailable).not.toHaveBeenCalled();
     expect(f.sendJson).not.toHaveBeenCalled();
   });
 
-  it("does not send an already signed request after a reconnect drops the capability", async () => {
+  it.each(["preview", "rollback"])("does not send a signed %s after a reconnect drops the capability", async (mode) => {
     const f = fixture(ENHANCED);
-    f.buildPromptRollbackAuthProof.mockImplementation(async () => {
+    f.buildPromptControlAuthProof.mockImplementation(async () => {
       invalidateAuthConnection();
-      f.state.viewerProtocol = PREVIEW_ONLY;
+      f.state.viewerProtocol = NO_RESULTS;
       return { nonce: 2 };
     });
-    expect(f.prompt.sendPromptControl("rollback").ok).toBe(true);
+    expect(f.prompt.sendPromptControl(mode).ok).toBe(true);
     await expect(f.queued[0]()).rejects.toThrow("current Viewer connection");
-    expect(f.buildPromptRollbackAuthProof).toHaveBeenCalledOnce();
+    expect(f.buildPromptControlAuthProof).toHaveBeenCalledOnce();
     expect(f.sendJson).not.toHaveBeenCalled();
   });
 });
