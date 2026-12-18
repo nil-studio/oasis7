@@ -483,7 +483,6 @@ fn retired_config_keys_fail_closed() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn configured_receiver_starts_with_real_identity_and_no_executor() {
     const CHILD: &str = "OASIS7_TEST_HOSTED_MODEL_MANAGEMENT_CHILD";
@@ -510,11 +509,18 @@ fn configured_receiver_starts_with_real_identity_and_no_executor() {
     assert!(stdout.contains("1 passed"), "{stdout}");
 }
 
-#[cfg(unix)]
 fn assert_configured_receiver_starts() {
     let fixture = IdentityService::model_executor_test_fixture();
     let identity = Arc::new(Mutex::new(Some(fixture.service)));
-    let host = HostedModelClient::from_env(&identity).unwrap().unwrap();
+    let startup = HostedModelClient::from_env(&identity);
+    if std::env::consts::FAMILY != "unix" {
+        assert_eq!(
+            startup.err().as_deref(),
+            Some("session model receiver is not qualified on this platform")
+        );
+        return;
+    }
+    let host = startup.unwrap().unwrap();
     let principal = identity
         .lock()
         .unwrap()
