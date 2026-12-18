@@ -98,7 +98,6 @@ fn hosted_passkey_virtual_authenticator_fixture() {
         )
         .unwrap(),
     ));
-    let broker = Arc::new(Mutex::new(HostedAccountIdentityBroker::disabled()));
     let listener = std::net::TcpListener::bind(http_bind).unwrap();
     listener.set_nonblocking(true).unwrap();
     eprintln!("virtual_fixture_ready");
@@ -115,7 +114,6 @@ fn hosted_passkey_virtual_authenticator_fixture() {
                     None,
                     DeploymentMode::HostedPublicJoin,
                     &issuer,
-                    &broker,
                 )
                 .unwrap();
             }

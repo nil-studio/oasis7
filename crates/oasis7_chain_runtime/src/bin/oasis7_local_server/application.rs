@@ -360,7 +360,7 @@ fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<CliOptions, 
             "--major-world-event-visibility" => {
                 let raw = parse_required_value(&mut iter, "--major-world-event-visibility")?;
                 options.major_world_event_visibility =
-                    parse_major_world_event_visibility(raw.as_str())?;
+                    MajorWorldEventVisibilityPermission::parse_cli_flag(raw.as_str())?;
             }
             "--generated-world-dir" => {
                 options.generated_world_dir = Some(PathBuf::from(parse_required_value(
@@ -466,20 +466,6 @@ rerun with `--allow-debug-scenario` only for targeted diagnostics, or omit the s
         ));
     }
     Ok(())
-}
-
-fn parse_major_world_event_visibility(
-    raw: &str,
-) -> Result<MajorWorldEventVisibilityPermission, String> {
-    match raw.trim() {
-        "unknown" => Ok(MajorWorldEventVisibilityPermission::Unknown),
-        "public" => Ok(MajorWorldEventVisibilityPermission::Public),
-        "restricted" => Ok(MajorWorldEventVisibilityPermission::Restricted),
-        "denied" => Ok(MajorWorldEventVisibilityPermission::Denied),
-        value => Err(format!(
-            "--major-world-event-visibility must be one of unknown|public|restricted|denied, got `{value}`"
-        )),
-    }
 }
 
 fn parse_deployment_mode(raw: &str) -> Result<&'static str, String> {

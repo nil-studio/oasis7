@@ -477,6 +477,8 @@ def _resolve_rust_scanner(planner_path):
     if planner_path is None:
         return _BuiltinRustScanner
     planner_file = Path(planner_path)
+    if not planner_file.is_symlink() and not planner_file.exists() and not planner_file.parent.is_symlink():
+        return _BuiltinRustScanner
     _assert_no_symlinks(planner_file)
     if planner_file.parent.is_symlink():
         raise Blocked(f'refusing symlinked trusted policy directory: {planner_file.parent}')

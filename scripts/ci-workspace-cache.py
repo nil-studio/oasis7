@@ -38,7 +38,92 @@ def load(name, filename):
 
 
 units = load('workspace_units', 'ci-test-artifacts.py')
-archive = load('workspace_archive', 'ci-cache-archive.py')
+class _NativeCacheArchive:
+    ARCHIVE_NAME = 'workspace-units.tar.gz'
+    COMPACT_ARCHIVE_NAME = 'workspace-units.tar.zst'
+    MANIFEST_BYTES = 16 * 1024 * 1024
+    MAX_FILES = 100_000
+    _BIN_CACHE = None
+
+    @classmethod
+    def _bin(cls) -> Path:
+        env_bin = os.environ.get('OASIS7_CI_BIN')
+        if env_bin and Path(env_bin).is_file():
+            return Path(env_bin)
+        if cls._BIN_CACHE is not None and cls._BIN_CACHE.is_file():
+            return cls._BIN_CACHE
+        repo_root = Path(__file__).resolve().parent.parent
+        for ver in ('1.3.0', '1.2.0', '1.1.0'):
+            cand = Path(f'/opt/oasis7-ci/{ver}/bin/oasis7-ci')
+            if cand.is_file():
+                cls._BIN_CACHE = cand
+                return cand
+        for prof in ('release', 'debug'):
+            cand = repo_root / 'tools' / 'oasis7-ci' / 'target' / prof / 'oasis7-ci'
+            if cand.is_file():
+                cls._BIN_CACHE = cand
+                return cand
+        manifest = repo_root / 'tools' / 'oasis7-ci' / 'Cargo.toml'
+        subprocess.run(
+            ['cargo', 'build', '--manifest-path', str(manifest), '--locked', '--offline'],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+        )
+        cls._BIN_CACHE = repo_root / 'tools' / 'oasis7-ci' / 'target' / 'debug' / 'oasis7-ci'
+        return cls._BIN_CACHE
+
+    @classmethod
+    def _invoke(cls, subcmd: str, *args: str, non_compact_pack: bool = False) -> dict:
+        proc = subprocess.run(
+            [str(cls._bin()), 'cache-archive', subcmd, *args],
+            capture_output=True, text=True,
+        )
+        if proc.returncode != 0:
+            msg = (proc.stderr or proc.stdout or f'cache-archive {subcmd} failed').strip()
+            if msg.startswith('ci-cache-archive: '):
+                msg = msg[len('ci-cache-archive: '):]
+            if non_compact_pack and 'checksum or size changed while packing' in msg:
+                raise OSError(msg)
+            raise ValueError(msg)
+        return json.loads(proc.stdout)
+
+    @classmethod
+    def archive_manifest(cls, raw_bytes: bytes, max_bytes: int = 10 * 1024 ** 3) -> dict:
+        if len(raw_bytes) > cls.MANIFEST_BYTES:
+            raise ValueError('cache manifest exceeds its byte limit')
+        with tempfile.TemporaryDirectory(prefix='oasis7-manifest-chk-') as td:
+            mp = Path(td) / 'manifest.json'
+            mp.write_bytes(raw_bytes)
+            cls._invoke('validate-manifest', '--manifest', str(mp), '--max-bytes', str(int(max_bytes)))
+        return json.loads(raw_bytes.decode('utf-8'))
+
+    @classmethod
+    def pack_archive(cls, staged: Path, destination: Path, max_bytes: int = 10 * 1024 ** 3, *, compact: bool = False) -> dict:
+        extra = ('--compact',) if compact else ()
+        return cls._invoke(
+            'pack',
+            '--staged', str(staged),
+            '--archive', str(destination),
+            '--max-bytes', str(int(max_bytes)),
+            *extra,
+            non_compact_pack=not compact,
+        )
+
+    @classmethod
+    def unpack_archive(cls, archive_path: Path, destination: Path, max_bytes: int = 10 * 1024 ** 3) -> dict:
+        return cls._invoke(
+            'unpack',
+            '--archive', str(archive_path),
+            '--destination', str(destination),
+            '--max-bytes', str(int(max_bytes)),
+        )
+
+    @classmethod
+    def upload_bound(cls, archive_path: Path, root: Path | None = None) -> dict:
+        base = root if root is not None else ROOT
+        return cls._invoke('upload-bound', '--archive', str(archive_path), '--root', str(base))
+
+
+archive = _NativeCacheArchive()
 ARCHIVE_NAME = archive.COMPACT_ARCHIVE_NAME
 policy = load('workspace_policy', 'ci-cache-policy.py')
 maintenance = load('workspace_maintenance', 'ci-cache-maintenance.py')
@@ -139,8 +224,9 @@ def identity(scope):
         member_manifests = sorted(selected)
         files.remove('Cargo.toml')
     if scope != 'ordinary':
-        files.update(('scripts/ci-workspace-cache.py', 'scripts/ci-cache-archive.py',
-                      'scripts/ci-rust-cache-toolchains.py'))
+        files.update(('scripts/ci-workspace-cache.py', 'scripts/ci-rust-cache-toolchains.py'))
+        if (ROOT / 'scripts/ci-cache-archive.py').is_file():
+            files.add('scripts/ci-cache-archive.py')
         files.update(('Cargo.lock', 'scripts/ci-test-artifacts.py', 'scripts/ci-formal-process-suites.json'))
         files.update(member_manifests)
     files.update(str(path.relative_to(ROOT)) for path in (ROOT / '.cargo').rglob('*') if path.is_file())

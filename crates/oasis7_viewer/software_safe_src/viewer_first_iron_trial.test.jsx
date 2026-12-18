@@ -31,7 +31,7 @@ function mountGate(status = 401, decide) {
         : { ok: true, registration_enabled: true, native_key: { available: true }, passkey: { available: true } } };
   });
   vi.stubGlobal("fetch", fetch);
-  render(() => <HostedLoginGate observeViewerStateRevision={() => {}} />);
+  render(() => <HostedLoginGate />);
   return fetch;
 }
 const click = name => fireEvent.click(screen.getByRole("button", { name }));

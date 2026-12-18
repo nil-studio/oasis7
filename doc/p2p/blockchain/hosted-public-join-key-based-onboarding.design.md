@@ -840,8 +840,8 @@ P0 放量必须同时满足全部 P0 AC、NFR 安全不变量、真实支持矩�
 表中“现有”路径已在基线或本次输入中核对；“建议新增”是待实施结构，不是仓库现存文件的声明。
 | 位置 | 类型 | 改造 |
 | --- | --- | --- |
-| `crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_account_identity.rs` | 现有 | legacy email façade 仅在 v2 未开启且满足 §13.4 时保留；v2 使用 §11.2 的 EmailAdapter / AccountSession 路由，拒绝旧登录和 player-session 发行/续期/释放入口 |
-| `.../hosted_account_store_backend.rs` | 现有 | 分离旧格式 reader / v2 store adapter；不再 login touch 解冻；事务先于内存可见 |
+| `crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_identity/email.rs` | 现有 | v2 通过 EmailAdapter 完成邮箱验证并建立账号会话。已移除旧邮箱登录和回环诊断入口 |
+| `crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_identity/store.rs` | 现有 | IdentityStore 使用 SQLite 或 Tablestore 持久化 v2 身份。启动时拒绝旧账号文件，不导入旧格式 |
 | `.../hosted_player_session.rs` | 现有 | 账号 session 与控制 lease 关联，重排接管顺序，旧 release 绑定 epoch |
 | `crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/session_policy.rs` | 现有 | 保留单控制 key/epoch；增加身份上下文版本和短期新鲜度校验 |
 | `crates/oasis7_viewer/software_safe_src/viewer_hosted_auth_state_module.js` | 现有 | 新 cookie 登录态、旧私钥/敏感恢复材料清理、正交状态投影 |

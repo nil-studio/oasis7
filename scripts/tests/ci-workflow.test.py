@@ -1191,10 +1191,12 @@ class Workflow(unittest.TestCase):
         git('config', 'user.name', 'CI fixture')
         git('config', 'user.email', 'fixture@example.invalid')
         (repo / 'scripts').mkdir()
-        files = ('plan-rust-required-scope.py', 'ci-required-scope.json', 'ci-required-result.py',
-                 'ci-formal-plan.py', 'ci-formal-process-suites.json')
-        for name in files:
+        for name in ('plan-rust-required-scope.py', 'ci-required-scope.json', 'ci-required-result.py', 'ci-formal-plan.py', 'ci-formal-process-suites.json'):
             if (ROOT / 'scripts' / name).is_file(): (repo / 'scripts' / name).write_bytes((ROOT / 'scripts' / name).read_bytes())
+        if not legacy and not (ROOT / 'scripts/plan-rust-required-scope.py').is_file():
+            import shutil
+            for rel in ('ci/policy.toml', 'third_party/oasis7-ci', 'scripts/governance'):
+                src, dst = ROOT / rel, repo / rel; dst.parent.mkdir(parents=True, exist_ok=True); (shutil.copytree(src, dst, dirs_exist_ok=True) if src.is_dir() else dst.write_bytes(src.read_bytes()))
         for pf in ('gate_policy.py', 'full_result_policy.py', 'execute_lane_policy.py', 'workspace_cache_policy.py'):
             gp = ROOT / 'scripts/governance/ci_gate' / pf
             if gp.is_file(): (repo / 'scripts/governance/ci_gate').mkdir(parents=True, exist_ok=True); (repo / 'scripts/governance/ci_gate' / pf).write_bytes(gp.read_bytes())

@@ -13,7 +13,6 @@ use super::micro_depot_validation::validate_micro_depot_exact_resource_debits;
 use super::types::WorldEventKind;
 
 const LOCATION_ELECTRICITY_POOL_REMOVED_NOTE: &str = "location electricity pool removed";
-const FACTORY_KIND_RADIATION_POWER_MK1: &str = "factory.power.radiation.mk1";
 
 impl WorldKernel {
     pub(super) fn apply_event(&mut self, event: &KernelEvent) -> Result<(), PersistError> {
@@ -349,7 +348,9 @@ impl WorldKernel {
                         kind: factory_kind.clone(),
                     },
                 );
-                if factory_kind.eq_ignore_ascii_case(FACTORY_KIND_RADIATION_POWER_MK1) {
+                if let Some(plant) =
+                    self.power_plant_for_built_factory(factory_id, factory_kind, location_id, owner)
+                {
                     if self.model.power_plants.contains_key(factory_id) {
                         return Err(PersistError::ReplayConflict {
                             message: format!(
@@ -357,24 +358,7 @@ impl WorldKernel {
                             ),
                         });
                     }
-                    self.model.power_plants.insert(
-                        factory_id.clone(),
-                        super::super::power::PowerPlant {
-                            id: factory_id.clone(),
-                            location_id: location_id.clone(),
-                            owner: owner.clone(),
-                            capacity_per_tick: self
-                                .config
-                                .economy
-                                .radiation_power_plant_output_per_tick,
-                            current_output: 0,
-                            fuel_cost_per_pu: 0,
-                            maintenance_cost: 0,
-                            status: super::super::power::PlantStatus::Running,
-                            efficiency: 1.0,
-                            degradation: 0.0,
-                        },
-                    );
+                    self.model.power_plants.insert(factory_id.clone(), plant);
                 }
             }
             WorldEventKind::RecipeScheduled {
@@ -401,17 +385,19 @@ impl WorldKernel {
                     .map_err(|reason| PersistError::ReplayConflict {
                         message: format!("invalid recipe owner: {reason:?}"),
                     })?;
-                let Some(factory) = self.model.factories.get(factory_id) else {
-                    return Err(PersistError::ReplayConflict {
-                        message: format!("factory not found for recipe: {factory_id}"),
-                    });
+                let (factory_owner, factory_location_id) = {
+                    let Some(factory) = self.model.factories.get(factory_id) else {
+                        return Err(PersistError::ReplayConflict {
+                            message: format!("factory not found for recipe: {factory_id}"),
+                        });
+                    };
+                    (factory.owner.clone(), factory.location_id.clone())
                 };
-                if &factory.owner != owner {
+                if &factory_owner != owner {
                     return Err(PersistError::ReplayConflict {
                         message: format!("factory owner mismatch: {factory_id}"),
                     });
                 }
-
                 self.remove_from_owner_for_replay(
                     owner,
                     ResourceKind::Electricity,
@@ -421,6 +407,14 @@ impl WorldKernel {
                 if *data_output > 0 {
                     self.add_to_owner_for_replay(owner, ResourceKind::Data, *data_output)?;
                 }
+                self.replay_recipe_deposit_and_fuel(
+                    owner,
+                    factory_location_id.as_str(),
+                    recipe_id.as_str(),
+                    *batches,
+                    finished_product_id.as_str(),
+                    *finished_product_units,
+                )?;
             }
             WorldEventKind::ChunkGenerated {
                 coord,

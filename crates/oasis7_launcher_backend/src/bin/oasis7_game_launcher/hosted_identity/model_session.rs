@@ -25,24 +25,6 @@ impl IdentityService {
             auth_ref: service::session_key(&self.config.session_key, token),
         })
     }
-    /// Read existing account/player ownership only; never allocates or grants.
-    pub(crate) fn model_account_owns_player(&mut self, account_id: &str, player_id: &str) -> bool {
-        let key = format!("binding:{account_id}:{}", self.config.world_scope);
-        self.store
-            .transaction(|tx| {
-                let account =
-                    tx.get::<super::model::AccountRecord>(&format!("account:{account_id}"))?;
-                let binding = tx.get::<super::model::PlayerBinding>(&key)?;
-                Ok(account.is_some_and(|a| {
-                    a.value.account_id == account_id && a.value.status == "active"
-                }) && binding.is_some_and(|b| {
-                    b.value.account_id == account_id
-                        && b.value.world_identity_scope == self.config.world_scope
-                        && b.value.player_id == player_id
-                }))
-            })
-            .unwrap_or(false)
-    }
     pub(crate) fn model_session_current(&mut self, principal: &Principal) -> bool {
         let now = now_ms();
         if !self.clock.observe(now) {

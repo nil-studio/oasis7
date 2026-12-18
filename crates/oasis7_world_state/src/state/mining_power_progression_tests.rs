@@ -502,3 +502,96 @@ fn periodic_settlement_enforces_three_domain_isolation_fuel_stalls_overflow_and_
         }
     );
 }
+
+#[test]
+fn apply_domain_event_factory_durability_changed_commits_power_plant_credit_and_fuel_debit_once() {
+    let mut state = configure_starter_and_progression_world();
+    mark_first_starter_product_settled(&mut state);
+    install_factory(
+        &mut state,
+        FACTORY_KIND_RADIATION_POWER_MK1,
+        FACTORY_KIND_RADIATION_POWER_MK1,
+        DEFAULT_SITE_RADIATION_POWER_MK1,
+        5,
+    );
+    install_factory(
+        &mut state,
+        FACTORY_KIND_THERMAL_POWER_MK1,
+        FACTORY_KIND_THERMAL_POWER_MK1,
+        DEFAULT_SITE_THERMAL_POWER_MK1,
+        5,
+    );
+    state.material_ledgers.insert(
+        MaterialLedgerId::site(DEFAULT_SITE_THERMAL_POWER_MK1),
+        BTreeMap::from([("carbon_fuel".to_string(), 1)]),
+    );
+
+    let rad_event = DomainEvent::FactoryDurabilityChanged {
+        factory_id: FACTORY_KIND_RADIATION_POWER_MK1.to_string(),
+        previous_durability_ppm: 1_000_000,
+        durability_ppm: 999_000,
+        reason: POWER_PLANT_DEPRECIATION_SETTLEMENT_REASON.to_string(),
+    };
+    state.apply_domain_event(&rad_event, 6).unwrap();
+    assert_eq!(
+        state.agents[OWNER]
+            .state
+            .resources
+            .get(ResourceKind::Electricity),
+        12
+    );
+
+    // Duplicate replay of the same durability decrement must not double-credit.
+    state.apply_domain_event(&rad_event, 6).unwrap();
+    assert_eq!(
+        state.agents[OWNER]
+            .state
+            .resources
+            .get(ResourceKind::Electricity),
+        12
+    );
+
+    let thermal_event = DomainEvent::FactoryDurabilityChanged {
+        factory_id: FACTORY_KIND_THERMAL_POWER_MK1.to_string(),
+        previous_durability_ppm: 1_000_000,
+        durability_ppm: 999_000,
+        reason: POWER_PLANT_DEPRECIATION_SETTLEMENT_REASON.to_string(),
+    };
+    state.apply_domain_event(&thermal_event, 6).unwrap();
+    assert_eq!(
+        state.agents[OWNER]
+            .state
+            .resources
+            .get(ResourceKind::Electricity),
+        36
+    );
+    assert_eq!(
+        state
+            .material_ledgers
+            .get(&MaterialLedgerId::site(DEFAULT_SITE_THERMAL_POWER_MK1))
+            .and_then(|b| b.get("carbon_fuel"))
+            .copied()
+            .unwrap_or(0),
+        0
+    );
+
+    // Fuel-starved next tick decrements durability without crediting or underflowing fuel.
+    let starved_event = DomainEvent::FactoryDurabilityChanged {
+        factory_id: FACTORY_KIND_THERMAL_POWER_MK1.to_string(),
+        previous_durability_ppm: 999_000,
+        durability_ppm: 998_000,
+        reason: POWER_PLANT_DEPRECIATION_SETTLEMENT_REASON.to_string(),
+    };
+    state.apply_domain_event(&starved_event, 7).unwrap();
+    assert_eq!(
+        state.agents[OWNER]
+            .state
+            .resources
+            .get(ResourceKind::Electricity),
+        36
+    );
+    assert_eq!(
+        state.factories[FACTORY_KIND_THERMAL_POWER_MK1].durability_ppm,
+        998_000
+    );
+}

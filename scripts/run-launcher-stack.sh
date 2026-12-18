@@ -741,13 +741,12 @@ WORLD_LOG="$OUTPUT_DIR/oasis7_local_server.log"
 WEB_LOG="$OUTPUT_DIR/web_viewer.log"
 LLM_PROVIDER_PROBE_JSON="$OUTPUT_DIR/oasis7_llm_provider_probe.json"
 LLM_PROVIDER_PROBE_LOG="$OUTPUT_DIR/oasis7_llm_provider_probe.log"
-HOSTED_ACCOUNT_STORE_PATH="$OUTPUT_DIR/hosted-account-store.json"
 HOSTED_PLAYER_SESSION_LEDGER_PATH="$OUTPUT_DIR/hosted-player-sessions.json"
 HOSTED_REGISTRATION_REPLAY_LEDGER_PATH="$OUTPUT_DIR/hosted-registration-replay.json"
 LAUNCHER_ENV_DEFAULTS=()
 while IFS= read -r env_default; do
   LAUNCHER_ENV_DEFAULTS+=("$env_default")
-done < <(oasis7_hosted_login_gate_env_defaults "$HOSTED_ACCOUNT_STORE_PATH")
+done < <(oasis7_hosted_login_gate_env_defaults)
 LAUNCHER_ENV_DEFAULTS+=(
   "OASIS7_HOSTED_PLAYER_SESSION_LEDGER_PATH=$HOSTED_PLAYER_SESSION_LEDGER_PATH"
   "OASIS7_HOSTED_REGISTRATION_REPLAY_LEDGER_PATH=$HOSTED_REGISTRATION_REPLAY_LEDGER_PATH"
@@ -790,7 +789,6 @@ write_session_meta() {
     printf 'LLM_PROVIDER_PROBE_JSON=%s\n' "$LLM_PROVIDER_PROBE_JSON"
     printf 'LLM_PROVIDER_PROBE_LOG=%s\n' "$LLM_PROVIDER_PROBE_LOG"
     printf 'PROVIDER_LINEAGE_STORE_PATH=%s\n' "$OUTPUT_DIR/viewer-provider-lineage.json"
-    printf 'HOSTED_ACCOUNT_STORE_PATH=%s\n' "$HOSTED_ACCOUNT_STORE_PATH"
     printf 'STACK_READY=%s\n' "$stack_ready"
     if [[ "$stack_ready" == "1" ]]; then
       printf 'GAME_URL=%s\n' "$GAME_URL"

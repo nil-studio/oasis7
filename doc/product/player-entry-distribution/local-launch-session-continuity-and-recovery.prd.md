@@ -7,7 +7,7 @@
 - 配对产品设计：[`local-launch-session-continuity-and-recovery.design.md`](local-launch-session-continuity-and-recovery.design.md)
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
-- Last reviewed：2026-12-01
+- Last reviewed：2026-12-17
 - 公开状态权威：[`README.md`](../../../README.md)
 - 专业域权威：[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`Launcher 子域入口`](../../world-simulator/launcher/README.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)
 
@@ -20,11 +20,12 @@
 - 设计判定：`paired-design`。
 - 配对关系：[local-launch-session-continuity-and-recovery.design.md](local-launch-session-continuity-and-recovery.design.md) 承接本 PRD 的玩家经历、信息层级、状态反馈与恢复解释；产品真值仍由本 PRD 拥有。
 - 设计适用性理由：本地 session 的状态优先级、恢复动作和 blocked 边界由同名 design 承接。
+
 ## 1. 目标
 
 玩家通过受支持的本地 Launcher 进入已声明的 `viewer` 或 `pure_api` 路径时，能够辨认当前会话是准备、可用、阻塞、停止还是恢复中；发生中断、陈旧状态或配置问题时，能够采取真实的恢复下一步，而非把已启动进程、旧本地状态、浏览器页面或设置编辑误认为当前世界已健康、已连接或可玩。
 
-## 1.1 体验决策
+### 1.1 体验决策
 
 玩家根据当前模式、会话可信状态、配置阶段和 blocker，选择启动、修复输入、重试、等待或停止。各动作的阅读顺序和失败恢复见[配对产品设计](local-launch-session-continuity-and-recovery.design.md#21-状态动作结果恢复决策)；不得用局部成功替代当前 authority 确认。
 
@@ -55,7 +56,14 @@
 - 当本地托管的 Web `viewer` 或控制面表面不可初始化、不可轮询或发生致命错误时，玩家得到可理解的失败或恢复状态，而不是无限加载、假连接或假成功。
 - CLI/控制面与浏览器表面可以使用不同的表现、存储和恢复机制，且不能因入口不同而把配置编辑、本地 session 或诊断成功表达为不同的 primary-mode 或权威世界结果。
 
-## 2.5 叶级产品要求与验收
+### 2.5 叶级产品要求与验收
+
+<a id="entry-launch-shared-baselines"></a>
+> **本节状态卡共同系统设计前缀与静态审读基线：**
+> - **共同适用与系统设计前缀**：`REQ-ENTRY-LAUNCH-001`、`002` 均沿用原有阶段和前置条件，共同依托三项专业设计基线——[会话重新验证](../../world-simulator/launcher/game-client-launcher-runtime-session-continuity.design.md#session-revalidation)已承接当前进程探测、失效快照撤销、停止/失败后重验及响应代次隔离；[配置草稿/确认](../../world-simulator/launcher/game-client-launcher-guided-configuration-and-usability.design.md#launcher-config-draft-design)承接 Restore 与已接受配置的区分；[Reload 结果](../../world-simulator/launcher/game-client-launcher-cross-surface-action-parity.design.md#action-result-continuity)承接 native/Web 读回失败保草稿与成功后更新。后二者不证明 provider 鉴权、凭据注入或全部配置已应用。
+> - **`B-ef28`（实现源码静态审读，2026-10-15）**：需求与实现源码固定 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`（关联 [核验任务 #4696](https://github.com/nil-studio/oasis7/issues/4696)）；仅做 GitHub 固定源码审读，回归定义不等于实际通过，未执行运行、浏览器、部署或真人验收，原验收条件与层级不变。
+> - **`B-dffd`（设计复核，2026-10-15）**：`dffd797f` 文档候选；上述三份专业设计的五/六列表只接收各自子义务，未闭合跨模式/world authority 与凭据接线。
+> - **`B-4f6f`（局部设计核对，2026-11-05）**：已合入源码 `4f6f20ece923c5705e26ef879c2b83e0e637b3f9` 与本次文档候选，仅核 Launcher 引导表面的具体交接；系统设计仍为部分覆盖，完整跨入口/权限/凭据/世界组合须沿原范围逐项核对，原实现状态及历史证据保留，未新增运行或真人验收。
 
 <a id="req-entry-launch-001"></a>
 ### REQ-ENTRY-LAUNCH-001：本地 session 可用不得代签世界结果
@@ -63,28 +71,20 @@
 Trace ID: O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1
 
 - 要求：Launcher 必须把入口、primary mode、本地 session、配置和当前 authority 的可用性与 Agent/world 行动结果分开表达；进程存在、页面可见、本地保存或请求受理不能单独证明可玩或世界行动成功。
-- 验收：AC-ENTRY-LAUNCH-001
-
-
-- 功能点：[REQ-ENTRY-LAUNCH-001](#req-entry-launch-001)；验收 [AC-ENTRY-LAUNCH-001](#ac-entry-launch-001)。
-- 适用范围：受支持 native/Web Launcher 的 session、配置、primary mode 与世界结果区分；沿用本条原有阶段和前置条件。
+- 验收：[AC-ENTRY-LAUNCH-001](#ac-entry-launch-001)
+- 适用范围：受支持 native/Web Launcher 的 session、配置、primary mode 与世界结果区分。
 - 系统设计状态：部分覆盖
-- 系统设计依据：[会话重新验证](../../world-simulator/launcher/game-client-launcher-runtime-session-continuity.design.md#session-revalidation)已承接当前进程探测、失效快照撤销、停止/失败后重验及响应代次隔离；[配置草稿/确认](../../world-simulator/launcher/game-client-launcher-guided-configuration-and-usability.design.md#launcher-config-draft-design)承接 Restore 与已接受配置的区分；[Reload 结果](../../world-simulator/launcher/game-client-launcher-cross-surface-action-parity.design.md#action-result-continuity)承接 native/Web 读回失败保草稿与成功后更新。后二者不证明 provider 鉴权、凭据注入或全部配置已应用。[本地交付合同](../../world-simulator/llm/provider-loopback-http-contract.design.md#local-provider-delivery-contract)仅补充配置输入与实际应用的区分，以及停止不撤销已接受世界请求；产物选择和进程清理本身不算作本要求覆盖，不证明provider鉴权或世界结果。 本轮 [配置四层](../../world-simulator/launcher/game-client-launcher-guided-configuration-and-usability.design.md#launcher-uiux-config-states)及[当前请求与旧结果](../../world-simulator/launcher/game-client-launcher-guided-configuration-and-usability.design.md#launcher-uiux-request-result)补齐 Launcher 的具体信息层级、已有动作与结果呈现；桌面/窄屏目标稿和方法是设计交付，不是运行截图或世界结果。
-- 反馈结果局部设计依据：[反馈结果边界](../../world-simulator/launcher/game-client-launcher-feedback.design.md#feedback-result-boundary)仅承接本条本地保存/请求受理不代签世界成功的子义务；Trace refs: O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1。native 本地包、distributed receipt 与 Web proxy 结果不证明可玩性、配置应用或完整 session/权限；F1–F5 专业算法不作为本条全量覆盖。静态复核基线为 2026-10-15 `b57e30eaaa0f3eb48c273eb62363d2ac2ada8981` 及本次文档候选，未新增行为验收，既有状态、AC 与剩余范围不变。
+- 系统设计依据：除本节共同三项专业设计前缀外，[本地交付合同](../../world-simulator/llm/provider-loopback-http-contract.design.md#local-provider-delivery-contract)补充配置输入与实际应用的区分及停止不撤销已接受世界请求（产物选择和进程清理本身不算本要求覆盖，不证明 provider 鉴权或世界结果）；[配置四层](../../world-simulator/launcher/game-client-launcher-guided-configuration-and-usability.design.md#launcher-uiux-config-states)及[当前请求与旧结果](../../world-simulator/launcher/game-client-launcher-guided-configuration-and-usability.design.md#launcher-uiux-request-result)补齐 Launcher 具体信息层级、已有动作与结果呈现（桌面/窄屏目标稿和方法属设计交付，不是运行截图或世界结果）。
+- 反馈结果局部设计依据：[反馈结果边界](../../world-simulator/launcher/game-client-launcher-feedback.design.md#feedback-result-boundary)仅承接本条本地保存/请求受理不代签世界成功的子义务；Trace refs: O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1。native 本地包、distributed receipt 与 Web proxy 结果不证明可玩性、配置应用或完整 session/权限；F1–F5 专业算法不作为本条全量覆盖（静态复核基线 2026-10-15 `b57e30eaaa0f3eb48c273eb62363d2ac2ada8981`，未新增行为验收）。
 - 实现状态：部分实现
-- 实现与验证依据：控制面 clear_chain_session_evidence 与客户端 invalidate_chain_session_evidence/clear_chain_session_evidence 清除 identity/P2P/observability/replication；spawn 只进 Starting，状态探测后才 Ready。 [源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/control_plane.rs)、[源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/control_plane/tests.rs)、[源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7_client_launcher/src/main_chain_status.rs)、[源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/control_plane/chain_status_probe.rs)；[核验任务](https://github.com/nil-studio/oasis7/issues/4696)。本轮为固定源码审读，回归定义不等于实际通过。
-- 核对日期与基线：2026-10-15；需求与实现源码 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`；GitHub 固定源码审读；入口与已核对范围见上，未执行运行、浏览器、部署或真人验收；本条原验收条件与层级不变。 新增loopback局部关系审读基线为2026-10-15的`4e94163a3dff9ba69f6959b406ca3fcedf8aa097`及本次文档候选；未新增行为验证。
-- 剩余范围：设计仍按上述准确承接及其未覆盖边界；实现与验证方面，primary mode、配置应用/凭据、world authority 与行为结果的全部 native/Web 组合尚未核清；局部 Ready 仅为探测成功，测试定义未在本轮执行。
-
-- 设计复核日期与基线：2026-10-15；`dffd797f` 文档候选；上述三份专业设计的五/六列表只接收各自子义务，未闭合跨模式/world authority 与凭据接线。
-
-- 本轮局部设计核对：2026-11-05；已合入源码 `4f6f20ece923c5705e26ef879c2b83e0e637b3f9` 与本次文档候选，仅核 Launcher 引导表面的具体交接。系统设计仍为部分覆盖，完整跨入口/权限/凭据/世界组合须沿原范围逐项核对；原实现状态及历史证据保留，未新增运行或真人验收。
+- 实现与验证依据：控制面 `clear_chain_session_evidence` 与客户端 `invalidate_chain_session_evidence`/`clear_chain_session_evidence` 清除 identity/P2P/observability/replication，`spawn` 只进 `Starting`、状态探测后才 `Ready`：[control_plane.rs](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/control_plane.rs)、[control_plane/tests.rs](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/control_plane/tests.rs)、[main_chain_status.rs](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7_client_launcher/src/main_chain_status.rs)、[chain_status_probe.rs](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/control_plane/chain_status_probe.rs)。
+- 核对日期与基线：2026-10-15 `B-ef28` / `B-dffd`、2026-11-05 `B-4f6f`（[同本节共同基线](#entry-launch-shared-baselines)）；另于 2026-10-15 基于 `4e94163a3dff9ba69f6959b406ca3fcedf8aa097` 补核 loopback 局部设计关系（未新增行为验证）。
+- 剩余范围：设计仍按上述准确承接及其未覆盖边界；实现与验证方面，primary mode、配置应用/凭据、world authority 与行为结果的全部 native/Web 组合尚未核清；局部 `Ready` 仅为探测成功，测试定义未在本轮执行。
 
 <a id="ac-entry-launch-001"></a>
 ### AC-ENTRY-LAUNCH-001：启动子步骤成功仍保持结果边界
 
-- 覆盖要求：REQ-ENTRY-LAUNCH-001
-- 场景与结果：启动、配置应用、Web 初始化或控制面局部成功但权威条件未确认时，玩家看到准备/恢复中/blocked/未知语义；世界行动保持未确认，且玩家能查看原因和适用下一步。
+- 场景与结果（承接 [REQ-ENTRY-LAUNCH-001](#req-entry-launch-001)）：启动、配置应用、Web 初始化或控制面局部成功但权威条件未确认时，玩家看到准备/恢复中/blocked/未知语义；世界行动保持未确认，且玩家能查看原因和适用下一步。
 - 证据边界：进程、配置、Web/WASM、runtime 和 world 结果由专业 authority/QA 分别验证；产品层不定义命令、字段或错误码。
 
 <a id="req-entry-launch-002"></a>
@@ -93,27 +93,19 @@ Trace ID: O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1
 Trace ID: O7-REQ-1d9a996e-dd9d-4d59-9b3b-b79191f17676
 
 - 要求：停止、重启、清理、陈旧状态或启动失败后的重新进入必须重新验证当前 authority、session、配置和 primary mode，不得静默复用旧上下文、权限或待决行动。
-- 验收：AC-ENTRY-LAUNCH-002
-
-
-- 功能点：[REQ-ENTRY-LAUNCH-002](#req-entry-launch-002)；验收 [AC-ENTRY-LAUNCH-002](#ac-entry-launch-002)。
-- 适用范围：本地停止、重启、清理、陈旧及失败后 authority/session/配置/模式的重新验证；沿用本条原有阶段和前置条件。
+- 验收：[AC-ENTRY-LAUNCH-002](#ac-entry-launch-002)
+- 适用范围：本地停止、重启、清理、陈旧及失败后 authority/session/配置/模式的重新验证。
 - 系统设计状态：部分覆盖
-- 系统设计依据：[会话重新验证](../../world-simulator/launcher/game-client-launcher-runtime-session-continuity.design.md#session-revalidation)已承接当前进程探测、失效快照撤销、停止/失败后重验及响应代次隔离；[配置草稿/确认](../../world-simulator/launcher/game-client-launcher-guided-configuration-and-usability.design.md#launcher-config-draft-design)承接 Restore 与已接受配置的区分；[Reload 结果](../../world-simulator/launcher/game-client-launcher-cross-surface-action-parity.design.md#action-result-continuity)承接 native/Web 读回失败保草稿与成功后更新。后二者不证明 provider 鉴权、凭据注入或全部配置已应用。 本轮 [失败恢复旅程](../../world-simulator/launcher/game-client-launcher-guided-configuration-and-usability.design.md#launcher-uiux-recovery)及[原请求结果表达](../../world-simulator/launcher/game-client-launcher-guided-configuration-and-usability.design.md#launcher-uiux-request-result)补齐旧结果、陈旧快照、停止/失败后的可见处置与重验动作；不改变下层原决定、权限或自动重试合同。
+- 系统设计依据：除本节共同三项专业设计前缀外，[失败恢复旅程](../../world-simulator/launcher/game-client-launcher-guided-configuration-and-usability.design.md#launcher-uiux-recovery)及[原请求结果表达](../../world-simulator/launcher/game-client-launcher-guided-configuration-and-usability.design.md#launcher-uiux-request-result)补齐旧结果、陈旧快照、停止/失败后的可见处置与重验动作（不改变下层原决定、权限或自动重试合同）。
 - 实现状态：部分实现
-- 实现与验证依据：停止、失败启动、缺进程、退出清空证据，并有 session_* 回归；客户端代次拒绝 late poll/queued action 恢复旧快照。 [源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/control_plane.rs)、[源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/control_plane/tests.rs)、[源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7_client_launcher/src/main_chain_status.rs)；[核验任务](https://github.com/nil-studio/oasis7/issues/4696)。本轮为固定源码审读，回归定义不等于实际通过。
-- 核对日期与基线：2026-10-15；需求与实现源码 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`；GitHub 固定源码审读；入口与已核对范围见上，未执行运行、浏览器、部署或真人验收；本条原验收条件与层级不变。
+- 实现与验证依据：停止、失败启动、缺进程、退出清空证据并有 `session_*` 回归，客户端代次拒绝 late poll/queued action 恢复旧快照：[control_plane.rs](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/control_plane.rs)、[control_plane/tests.rs](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/control_plane/tests.rs)、[main_chain_status.rs](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7_client_launcher/src/main_chain_status.rs)。
+- 核对日期与基线：2026-10-15 `B-ef28` / `B-dffd`、2026-11-05 `B-4f6f`（[同本节共同基线](#entry-launch-shared-baselines)）。
 - 剩余范围：设计仍按上述准确承接及其未覆盖边界；实现与验证方面，当前分类器仍混用共享日志最后 64 行与本轮日志，未实现当前尝试隔离；全部设置/凭据/权限重验、真实 Web 浏览器和世界恢复续跑未验证。
-
-- 设计复核日期与基线：2026-10-15；`dffd797f` 文档候选；上述三份专业设计的五/六列表只接收各自子义务，未闭合跨模式/world authority 与凭据接线。
-
-- 本轮局部设计核对：2026-11-05；已合入源码 `4f6f20ece923c5705e26ef879c2b83e0e637b3f9` 与本次文档候选，仅核 Launcher 引导表面的具体交接。系统设计仍为部分覆盖，完整跨入口/权限/凭据/世界组合须沿原范围逐项核对；原实现状态及历史证据保留，未新增运行或真人验收。
 
 <a id="ac-entry-launch-002"></a>
 ### AC-ENTRY-LAUNCH-002：没有安全路径时保持 blocked
 
-- 覆盖要求：REQ-ENTRY-LAUNCH-002
-- 场景与结果：停止后重入、陈旧本地状态、Web 初始化失败和恢复证据冲突的样例只进入重新验证、blocked、未知/中断或安全返回；重启、刷新或自动恢复不确认、回滚、保存或重放世界结果。
+- 场景与结果（承接 [REQ-ENTRY-LAUNCH-002](#req-entry-launch-002)）：停止后重入、陈旧本地状态、Web 初始化失败和恢复证据冲突的样例只进入重新验证、blocked、未知/中断或安全返回；重启、刷新或自动恢复不确认、回滚、保存或重放世界结果。
 - 证据边界：恢复协议、存储、时钟、Web API 和 session 分类由 Launcher/runtime/WASM/Viewer/QA authority 决定；产品层只规定禁止推断和安全下一步。
 
 ## 3. 组合验收
@@ -168,7 +160,10 @@ Trace ID: O7-REQ-1d9a996e-dd9d-4d59-9b3b-b79191f17676
 
 ## 全量语义追踪
 
+<a id="entry-launch-trace-defaults"></a>
+> **表注：** 下表各行除表内会话重新验证主设计锚点外，均共同联合 [`doc/world-simulator/prd.md`](../../world-simulator/prd.md#目标)、[验证映射](../../world-simulator/launcher/game-client-launcher-runtime-session-continuity.design.md#111-验证映射表)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md) 与 [`doc/testing/prd.md`](../../testing/prd.md) 取证；所列验证均为待执行方法，导航关系不等于通过证据。
+
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-ENTRY-LAUNCH-001](#req-entry-launch-001) / [AC-ENTRY-LAUNCH-001](#ac-entry-launch-001) | `producer_system_designer` | [`doc/world-simulator/prd.md`](../../world-simulator/prd.md#目标)、[会话重新验证](../../world-simulator/launcher/game-client-launcher-runtime-session-continuity.design.md#session-revalidation)及其[验证映射](../../world-simulator/launcher/game-client-launcher-runtime-session-continuity.design.md#111-验证映射表)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md) | 待执行方法：按专业设计 §11.1 的 session 单元回归与 AC 对账；设置结果、世界结果及 Web 表现另取同候选证据，尚未执行；导航关系不等于通过证据 | `test_tier_required` |
-| [REQ-ENTRY-LAUNCH-002](#req-entry-launch-002) / [AC-ENTRY-LAUNCH-002](#ac-entry-launch-002) | `producer_system_designer` | [`doc/world-simulator/prd.md`](../../world-simulator/prd.md#目标)、[会话重新验证](../../world-simulator/launcher/game-client-launcher-runtime-session-continuity.design.md#session-revalidation)及其[验证映射](../../world-simulator/launcher/game-client-launcher-runtime-session-continuity.design.md#111-验证映射表)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md) | 待执行方法：按专业设计 §11.1 的停止/失败/退出/陈旧回归与 AC 对账；配置、授权、Web 恢复与世界结果另取证，尚未执行；导航关系不等于通过证据 | `test_tier_required` |
+| [REQ-ENTRY-LAUNCH-001](#req-entry-launch-001) / [AC-ENTRY-LAUNCH-001](#ac-entry-launch-001) | `producer_system_designer` | [会话重新验证](../../world-simulator/launcher/game-client-launcher-runtime-session-continuity.design.md#session-revalidation) | 按专业设计 §11.1 的 session 单元回归与 AC 对账；设置结果、世界结果及 Web 表现另取同候选证据（尚未执行） | `test_tier_required` |
+| [REQ-ENTRY-LAUNCH-002](#req-entry-launch-002) / [AC-ENTRY-LAUNCH-002](#ac-entry-launch-002) | `producer_system_designer` | [会话重新验证](../../world-simulator/launcher/game-client-launcher-runtime-session-continuity.design.md#session-revalidation) | 按专业设计 §11.1 的停止/失败/退出/陈旧回归与 AC 对账；配置、授权、Web 恢复与世界结果另取证（尚未执行） | `test_tier_required` |

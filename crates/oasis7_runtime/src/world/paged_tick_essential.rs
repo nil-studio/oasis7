@@ -82,7 +82,7 @@ pub(super) fn prepare<C: FnMut() -> bool>(
             ))
         };
     }
-    let plan = oasis7_agent_api::world_quote::builtin_recipe_plan_with_work_v1(
+    let plan = oasis7_agent_api::world_quote::builtin_or_progression_recipe_plan_with_work_v1(
         recipe,
         *batches,
         &mut |n, bytes, heap| {

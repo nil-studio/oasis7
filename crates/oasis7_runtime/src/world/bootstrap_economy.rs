@@ -394,6 +394,9 @@ pub(crate) fn m4_default_material_profiles() -> Vec<MaterialProfileV1> {
             default_priority: MaterialDefaultPriority::Urgent,
         },
     ]
+    .into_iter()
+    .chain(oasis7_world_state::default_progression_vein_material_profiles())
+    .collect()
 }
 
 fn material_profile(
@@ -563,6 +566,9 @@ pub(crate) fn m4_default_recipe_profiles() -> Vec<RecipeProfileV1> {
             vec!["assembler", "heavy"],
         ),
     ]
+    .into_iter()
+    .chain(oasis7_world_state::default_progression_mining_recipe_profiles())
+    .collect()
 }
 
 fn recipe_profile(

@@ -306,7 +306,7 @@ impl World {
         } = &envelope.action
         {
             let prepare = || -> Result<WorldEventBody, WorldError> {
-                let plan = crate::builtin_recipe_plan(recipe_id, *batches)
+                let plan = crate::builtin_or_progression_recipe_plan(recipe_id, *batches)
                     .ok_or_else(|| crate::world_rules::invalid("unsupported_essential_recipe"))?;
                 let rules = self
                     .state

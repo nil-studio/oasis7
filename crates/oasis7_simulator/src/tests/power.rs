@@ -1039,3 +1039,6 @@ fn power_order_match_sweeps_many_resting_orders_in_priority_order() {
     }
     assert!(kernel.model().power_order_book.open_orders.is_empty());
 }
+
+#[path = "power_thermal_mining.rs"]
+mod power_thermal_mining;

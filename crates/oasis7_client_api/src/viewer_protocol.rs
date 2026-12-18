@@ -95,6 +95,20 @@ pub enum MajorWorldEventVisibilityPermission {
     Unknown,
 }
 
+impl MajorWorldEventVisibilityPermission {
+    pub fn parse_cli_flag(raw: &str) -> Result<Self, String> {
+        match raw.trim() {
+            "unknown" => Ok(Self::Unknown),
+            "public" => Ok(Self::Public),
+            "restricted" => Ok(Self::Restricted),
+            "denied" => Ok(Self::Denied),
+            value => Err(format!(
+                "--major-world-event-visibility must be one of unknown|public|restricted|denied, got `{value}`"
+            )),
+        }
+    }
+}
+
 /// A client wire reader may retain rich host payloads as JSON without linking a world.
 pub type ViewerResponse = proto::ViewerResponse<
     serde_json::Value,
@@ -148,5 +162,27 @@ mod tests {
         for invalid in ["\"all\"", "\"PUBLIC\"", "null"] {
             assert!(serde_json::from_str::<MajorWorldEventVisibilityPermission>(invalid).is_err());
         }
+    }
+
+    #[test]
+    fn major_world_event_visibility_parses_cli_flag_and_preserves_error_contract() {
+        for (raw, expected) in [
+            (" unknown ", MajorWorldEventVisibilityPermission::Unknown),
+            ("public", MajorWorldEventVisibilityPermission::Public),
+            (
+                "\trestricted\n",
+                MajorWorldEventVisibilityPermission::Restricted,
+            ),
+            ("denied", MajorWorldEventVisibilityPermission::Denied),
+        ] {
+            assert_eq!(
+                MajorWorldEventVisibilityPermission::parse_cli_flag(raw).unwrap(),
+                expected
+            );
+        }
+        assert_eq!(
+            MajorWorldEventVisibilityPermission::parse_cli_flag(" authenticated ").unwrap_err(),
+            "--major-world-event-visibility must be one of unknown|public|restricted|denied, got `authenticated`"
+        );
     }
 }

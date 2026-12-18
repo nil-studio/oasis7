@@ -399,15 +399,54 @@ impl ViewerRuntimeLiveServer {
                     .clone()
                     .unwrap_or_else(|| "public".into());
                 let epoch = self.reorg_epoch;
-                let authority = self.world_view_source_authority(&audience);
-                let view = crate::viewer::world_view::build_session_evolving(
-                    &mut cache,
-                    || self.compat_snapshot_for_session(session),
-                    (&world_id, epoch, &audience),
-                    query,
-                    authority,
-                    delta_enabled,
-                );
+                let context = (world_id.as_str(), epoch, audience.as_str());
+                let view = if self.config.uses_world_service() {
+                    let Some((source, authority)) = self.published_spatial_source(&audience) else {
+                        session.world_view_projection = None;
+                        let view = serde_json::json!({"world_id":world_id,"request_generation":query.get("request_generation"),"completeness":"unknown","entities":[],"unavailable_reasons":["source_unavailable"]});
+                        send_response(writer, &ViewerResponse::WorldView { view })?;
+                        return Ok(());
+                    };
+                    crate::viewer::world_view::build_session_evolving_from(
+                        &mut cache,
+                        |authority, _| {
+                            use crate::viewer::world_view::projection::{
+                                SpatialReadInput, prepare,
+                            };
+                            let state = &source.projection().state;
+                            let model = super::mapping::runtime_state_to_simulator_model(
+                                state,
+                                &self.llm_sidecar,
+                                self.seed_model.as_ref(),
+                            );
+                            let input = SpatialReadInput {
+                                time: source.logical_tick(),
+                                space: &self.snapshot_config.space,
+                                model: &model,
+                                state: Some(state),
+                            };
+                            if !authority.validate_spatial_input(input) {
+                                return None;
+                            }
+                            let prepared = prepare(input, &world_id, epoch, &audience, &authority)?;
+                            Some((prepared, authority.has_bound_cut()))
+                        },
+                        context,
+                        query,
+                        authority,
+                        delta_enabled,
+                    )
+                } else {
+                    let authority = self.world_view_source_authority(&audience);
+                    crate::viewer::world_view::build_session_evolving(
+                        &mut cache,
+                        || self.compat_snapshot_for_session(session),
+                        context,
+                        query,
+                        authority,
+                        delta_enabled,
+                    )
+                };
                 session.world_view_projection = cache;
                 send_response(writer, &ViewerResponse::WorldView { view })?;
             }
