@@ -87,7 +87,7 @@ pub(super) fn check<'a, C: FnMut() -> bool>(
             proposal.id,
             approved,
             epoch,
-            &cert,
+            cert,
             snapshot,
             &mut work,
         );

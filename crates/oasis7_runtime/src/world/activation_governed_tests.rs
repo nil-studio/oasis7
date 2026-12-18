@@ -154,20 +154,22 @@ fn manifest_json_matches_typed_handles_sorted_keys_defaults_and_rejects_drift() 
 #[test]
 fn inspect_governed_rejects_tampered_publication_freezes_and_precondition_violations() {
     // Gameplay role module changes require an unbounded slot scan and must be rejected.
-    let mut gameplay_manifest = crate::Manifest::default();
-    gameplay_manifest.content = json!({
-        "module_changes": {
-            "register": [{
-                "module_id": "combat",
-                "name": "Combat",
-                "version": "1",
-                "kind": "reducer",
-                "role": "gameplay",
-                "wasm_hash": "11".repeat(32),
-                "interface_version": "wasm-1",
-            }]
-        }
-    });
+    let gameplay_manifest = crate::Manifest {
+        content: json!({
+            "module_changes": {
+                "register": [{
+                    "module_id": "combat",
+                    "name": "Combat",
+                    "version": "1",
+                    "kind": "reducer",
+                    "role": "gameplay",
+                    "wasm_hash": "11".repeat(32),
+                    "interface_version": "wasm-1",
+                }]
+            }
+        }),
+        ..Default::default()
+    };
     assert!(governance::applied_projection(&gameplay_manifest).is_err());
 
     // Tampering with post-application active version fails closed.
@@ -192,7 +194,7 @@ fn inspect_governed_rejects_tampered_publication_freezes_and_precondition_violat
         Err(Invalid("registration changed without approval"))
     ));
 
-    //Tampering with post-application manifest limits fails closed via structural equivalence.
+    // Tampering with post-application manifest limits fails closed via structural equivalence.
     let mut bad_manifest = fixture::governed_atomic_module_change_fixture();
     bad_manifest
         .after
@@ -271,37 +273,41 @@ fn module_changes_rejects_register_upgrade_collision_missing_upgrade_source_and_
         "wasm_hash": "33".repeat(32),
         "interface_version": "wasm-1",
     });
-    let mut collision_manifest = crate::Manifest::default();
-    collision_manifest.content = json!({
-        "module_changes": {
-            "register": [entry_json],
-            "upgrade": [{
-                "module_id": "economy",
-                "from_version": "1",
-                "to_version": "2",
-                "wasm_hash": "33".repeat(32),
-                "manifest": entry_json,
-            }],
-        }
-    });
+    let collision_manifest = crate::Manifest {
+        content: json!({
+            "module_changes": {
+                "register": [entry_json],
+                "upgrade": [{
+                    "module_id": "economy",
+                    "from_version": "1",
+                    "to_version": "2",
+                    "wasm_hash": "33".repeat(32),
+                    "manifest": entry_json,
+                }],
+            }
+        }),
+        ..Default::default()
+    };
     assert!(matches!(
         run_parse(&collision_manifest, &base.before, &base.after),
         Err(Invalid("conflicting register and upgrade module change"))
     ));
 
     // 2. Upgrade with missing source record in `before` fails closed.
-    let mut missing_src_manifest = crate::Manifest::default();
-    missing_src_manifest.content = json!({
-        "module_changes": {
-            "upgrade": [{
-                "module_id": "economy",
-                "from_version": "1",
-                "to_version": "2",
-                "wasm_hash": "33".repeat(32),
-                "manifest": entry_json,
-            }],
-        }
-    });
+    let missing_src_manifest = crate::Manifest {
+        content: json!({
+            "module_changes": {
+                "upgrade": [{
+                    "module_id": "economy",
+                    "from_version": "1",
+                    "to_version": "2",
+                    "wasm_hash": "33".repeat(32),
+                    "manifest": entry_json,
+                }],
+            }
+        }),
+        ..Default::default()
+    };
     assert!(matches!(
         run_parse(&missing_src_manifest, &base.before, &base.after),
         Err(Invalid("upgrade source module missing before proposal"))
@@ -319,15 +325,17 @@ fn module_changes_rejects_register_upgrade_collision_missing_upgrade_source_and_
     ));
 
     // 4. Deactivating an inactive module not in `activate` fails closed.
-    let mut deact_manifest = crate::Manifest::default();
-    deact_manifest.content = json!({
-        "module_changes": {
-            "deactivate": [{
-                "module_id": "economy",
-                "reason": "retire",
-            }],
-        }
-    });
+    let deact_manifest = crate::Manifest {
+        content: json!({
+            "module_changes": {
+                "deactivate": [{
+                    "module_id": "economy",
+                    "reason": "retire",
+                }],
+            }
+        }),
+        ..Default::default()
+    };
     assert!(matches!(
         run_parse(&deact_manifest, &base.before, &base.after),
         Err(Invalid("deactivate target not active before proposal"))
