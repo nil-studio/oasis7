@@ -803,37 +803,26 @@ class WorkflowCorePart11(unittest.TestCase):
             git('init', '-q', '-b', 'main')
             git('config', 'user.name', 'Fixture')
             git('config', 'user.email', 'fixture@example.invalid')
+            import shutil
             (repo / 'scripts').mkdir()
-            for name in ('ci-required-scope.json', 'ci-required-result.py', 'ci-formal-plan.py',
-                         'ci-formal-process-suites.json'):
+            for name in ('ci-required-scope.json', 'ci-formal-process-suites.json'):
                 if (ROOT / 'scripts' / name).is_file():
                     (repo / 'scripts' / name).write_bytes((ROOT / 'scripts' / name).read_bytes())
-            if (ROOT / 'scripts/governance/ci_gate/gate_policy.py').is_file():
-                (repo / 'scripts/governance/ci_gate').mkdir(parents=True, exist_ok=True)
-                (repo / 'scripts/governance/ci_gate/gate_policy.py').write_bytes(
-                    (ROOT / 'scripts/governance/ci_gate/gate_policy.py').read_bytes())
-            (repo / 'scripts/plan-rust-required-scope.py').write_text('''import argparse, json, pathlib, subprocess
-p = argparse.ArgumentParser()
-for key in ('profile', 'base-ref', 'head-ref', 'test-ref', 'policy-ref', 'formal-config', 'github-output', 'output'):
-    p.add_argument('--' + key)
-a = p.parse_args()
-diff_files = subprocess.check_output(['git', 'diff', '--name-only', a.base_ref, a.head_ref], text=True).splitlines()
-groups = ['baseline', 'oasis7_required'] if 'rust_touch.txt' in diff_files else ['baseline']
-plan = {'scope': 'targeted', 'execution_profile': a.profile, 'fast_plan_version': 1,
-        'check_inventory_version': 1, 'groups': groups,
-        'source_sha': a.head_ref, 'tested_sha': a.test_ref, 'policy_sha': a.policy_ref}
-pathlib.Path(a.output).write_text(json.dumps(plan))
-with pathlib.Path(a.github_output).open('a') as f:
-    for g in groups:
-        f.write(f'run_{g}=true\\n')
-''')
-            (repo / 'README.md').write_text('m0\n')
-            git('add', '.')
-            git('commit', '-qm', 'm0')
-            m0 = git('rev-parse', 'HEAD')
-            # m1 changes rust_touch.txt AND installs a deterministic resolve-main-fast-base stub in trusted policy.
-            (repo / 'rust_touch.txt').write_text('changed in cancelled m1\n')
-            (repo / 'scripts/ci-full-result.py').write_text(f'''import argparse, os, sys
+            for rel in ('ci/policy.toml', 'third_party/oasis7-ci', 'scripts/governance', 'rust-toolchain.toml'):
+                src, dst = ROOT / rel, repo / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copytree(src, dst, dirs_exist_ok=True) if src.is_dir() else dst.write_bytes(src.read_bytes())
+            (repo / 'Cargo.toml').write_text('[workspace]\nmembers = ["crates/oasis7_world_state"]\nresolver = "2"\n', encoding='utf-8')
+            (repo / 'Cargo.lock').write_text('version = 3\n', encoding='utf-8')
+            (repo / 'crates/oasis7_world_state/src').mkdir(parents=True)
+            (repo / 'crates/oasis7_world_state/tests').mkdir(parents=True)
+            (repo / 'crates/oasis7_world_state/Cargo.toml').write_text(
+                '[package]\nname = "oasis7_world_state"\nversion = "0.1.0"\nedition = "2024"\n'
+                '[package.metadata.ci]\nschema_version = 1\nring = "L0"\n'
+                'required_lanes = ["oasis7-required", "clippy-strict", "unit-tests"]\n', encoding='utf-8')
+            (repo / 'crates/oasis7_world_state/src/lib.rs').write_text('pub fn v() -> u8 { 0 }\n', encoding='utf-8')
+            (repo / 'crates/oasis7_world_state/tests/smoke.rs').write_text('#[test] fn smoke() { assert_eq!(oasis7_world_state::v(), 0); }\n', encoding='utf-8')
+            (repo / 'scripts/ci-full-result.py').write_text('''import argparse, os, subprocess
 p = argparse.ArgumentParser()
 sub = p.add_subparsers(dest='command', required=True)
 r = sub.add_parser('resolve-main-fast-base')
@@ -841,13 +830,19 @@ for k in ('repo-root', 'before', 'head'):
     r.add_argument('--' + k, required=True)
 a = p.parse_args()
 assert os.environ.get('MAIN_FAST_BASE_TOKEN') == 'push-read-token'
-print({m0!r})
-''')
+print(subprocess.check_output(['git', '-C', a.repo_root, 'rev-parse', f'{a.before}~1'], text=True).strip())
+''', encoding='utf-8')
+            (repo / 'README.md').write_text('m0\n', encoding='utf-8')
+            git('add', '.')
+            git('commit', '-qm', 'm0')
+            m0 = git('rev-parse', 'HEAD')
+            # m1 changes crates/oasis7_world_state/src/lib.rs in the cancelled push.
+            (repo / 'crates/oasis7_world_state/src/lib.rs').write_text('pub fn v() -> u8 { 1 }\n', encoding='utf-8')
             git('add', '.')
             git('commit', '-qm', 'm1')
             m1 = git('rev-parse', 'HEAD')
-            # m2 only touches README.md; without range recovery m1..m2 would miss rust_touch.txt!
-            (repo / 'README.md').write_text('m2 doc-only\n')
+            # m2 only touches README.md; without range recovery m1..m2 would miss the crate change!
+            (repo / 'README.md').write_text('m2 doc-only\n', encoding='utf-8')
             git('add', '.')
             git('commit', '-qm', 'm2')
             m2 = git('rev-parse', 'HEAD')
