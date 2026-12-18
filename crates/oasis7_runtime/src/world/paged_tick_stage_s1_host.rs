@@ -544,10 +544,19 @@ mod fenced_leader_epoch_tests {
         let foreign_wire =
             oasis7_proto::orthogonal_intent::world_wire_id("other-9410", "genesis-9410");
         let local_lock = LocalFlockSequencer::acquire(&dir.join("local")).unwrap();
-        let fenced_lock = EpochFencedSequencer::acquire(&dir.join("LEASE"), wire, 10, 100).unwrap();
-        let foreign_lock =
-            EpochFencedSequencer::acquire(&dir.join("FOREIGN_LEASE"), foreign_wire, 10, 100)
-                .unwrap();
+        let fenced_lease_dir = dir.join("fenced-lease");
+        std::fs::create_dir_all(&fenced_lease_dir).unwrap();
+        let foreign_lease_dir = dir.join("foreign-lease");
+        std::fs::create_dir_all(&foreign_lease_dir).unwrap();
+        let fenced_lock =
+            EpochFencedSequencer::acquire(&fenced_lease_dir.join("LEASE"), wire, 10, 100).unwrap();
+        let foreign_lock = EpochFencedSequencer::acquire(
+            &foreign_lease_dir.join("FOREIGN_LEASE"),
+            foreign_wire,
+            10,
+            100,
+        )
+        .unwrap();
 
         let local_wal = dir.join("local-wal");
         let mut local_writer = AnchoredWriter::create_genesis(

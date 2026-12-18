@@ -479,8 +479,8 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
     std::fs::create_dir_all(&dir).unwrap();
 
     let memory = MemoryBudget::new((image_limit as usize) + (512 << 20), 0).unwrap();
-    let make_pages = |create: bool| {
-        let page_dir = dir.join("pages");
+    let make_pages = |subdir: &str, create: bool| {
+        let page_dir = dir.join(subdir);
         let store = if create {
             IncrementalPageStore::create(&page_dir, memory.clone(), PageCompression::Raw).unwrap()
         } else {
@@ -564,7 +564,7 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
             &local_root.join("wal"),
             &local_lock,
             Box::new(base_world.clone()),
-            make_pages(true),
+            make_pages("local-pages", true),
             &mut ctx,
         )
         .unwrap();
@@ -580,7 +580,6 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
             ),
             Err(Failure::Admission(HostAdmissionError::Unauthorized(_)))
         ));
-        let _ = std::fs::remove_dir_all(dir.join("pages"));
     }
 
     // 1b. Negative: empty runtime chain_id must never wildcard-match formal_world.chain_id.
@@ -611,7 +610,7 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
             &empty_dir.join("wal"),
             WalFence::Fenced(&empty_fence, 20),
             Box::new(empty_chain_world),
-            make_pages(true),
+            make_pages("empty-pages", true),
             &mut ctx,
         )
         .unwrap();
@@ -627,18 +626,19 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
             ),
             Err(Failure::Admission(HostAdmissionError::Unauthorized(_)))
         ));
-        let _ = std::fs::remove_dir_all(dir.join("pages"));
     }
 
     // 2. Negative: cross-world Frozen authority mismatch and expired lease deadline (without successor) fail closed.
-    let lease_path = dir.join("LEASE");
+    let main_lease_dir = dir.join("main-lease");
+    std::fs::create_dir_all(&main_lease_dir).unwrap();
+    let lease_path = main_lease_dir.join("LEASE");
     let fence1 = EpochFencedSequencer::acquire(&lease_path, wire, 10, 100).unwrap();
     let wal_dir = dir.join("fenced-wal");
     let mut host = FactoryHost::create_with_fence(
         &wal_dir,
         WalFence::Fenced(&fence1, 20),
         Box::new(base_world.clone()),
-        make_pages(true),
+        make_pages("main-pages", true),
         &mut ctx,
     )
     .unwrap();
@@ -726,7 +726,7 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
     let publish_blob = |bytes: &[u8]| -> BlobRef {
         let cid = *blake3::hash(bytes).as_bytes();
         let mut writer = BaoVerifiedStreamWriter::new(
-            dir.join("cas").join("upload"),
+            dir.join("cas").join(format!("upload-{}", hex::encode(cid))),
             cid,
             leaf_hash(0, bytes),
             bytes.len() as u64,
@@ -825,7 +825,7 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
         WalFence::Fenced(&fence2, 120),
         handoff(),
         Box::new(base_world),
-        make_pages(false),
+        make_pages("main-pages", false),
         &mut recovery_work,
         bounds(),
         &mut ctx,
