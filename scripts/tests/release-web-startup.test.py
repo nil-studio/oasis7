@@ -514,6 +514,22 @@ test "$release_web_fixture_bin" = /fixture/chain-runtime-test
             worker.join(timeout=2)
 
 
+    def test_qa_login_defaults_supply_only_a_missing_registration_issuer(self):
+        helper = ROOT / "scripts/hosted-login-gate-env-lib.sh"
+        key = "OASIS7_HOSTED_REGISTRATION_ISSUER_PRIVATE_KEY"
+        for issuer in (None, "  ", "configured"):
+            env = {"PATH": os.environ["PATH"]}
+            if issuer is not None:
+                env[key] = issuer
+            output = subprocess.check_output(
+                ["bash", "-euc", 'source "$1"; oasis7_hosted_login_gate_env_defaults',
+                 "test", str(helper)], env=env, text=True, timeout=5,
+            )
+            if issuer == "configured":
+                self.assertEqual(output, "")
+            else:
+                self.assertRegex(output, "^" + key + r"=[0-9a-f]{64}\n\Z")
+
     def test_launcher_metadata_and_ready_json_use_only_canonical_viewer_urls(self):
         """Execute the production metadata writer and ready JSON emitter without a live stack."""
         source = (ROOT / "scripts/run-launcher-stack.sh").read_text()
@@ -542,7 +558,7 @@ test "$release_web_fixture_bin" = /fixture/chain-runtime-test
                 "LAUNCH_MODE": "bundle", "LAUNCH_CMD": "fixture-launcher",
                 "BUNDLE_DIR": tmp, "SKIP_LLM_PROVIDER_PREFLIGHT": "1",
                 "LLM_PROVIDER_PROBE_JSON": "{}", "LLM_PROVIDER_PROBE_LOG": "",
-                "HOSTED_ACCOUNT_STORE_PATH": "", "JSON_READY": "1",
+                "JSON_READY": "1",
             })
             shell = (
                 "set -euo pipefail\n"
@@ -567,6 +583,8 @@ test "$release_web_fixture_bin" = /fixture/chain-runtime-test
 
             before = parse_meta(pathlib.Path(str(meta_path) + ".before"))
             values = parse_meta(meta_path)
+            self.assertNotIn("HOSTED_ACCOUNT_STORE_PATH", before)
+            self.assertNotIn("HOSTED_ACCOUNT_STORE_PATH", values)
             self.assertEqual(before["STACK_READY"], "0")
             self.assertNotIn("GAME_URL", before)
             self.assertEqual(values["STACK_READY"], "1")

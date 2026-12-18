@@ -27,7 +27,7 @@
 
 `scripts/hosted-account-staging-smoke.sh` 验证 Identity v2 邮箱账号连续性。在预配置 SMTP 的环境中指定测试邮箱和一次性验证码读取命令。命令从 `HOSTED_ACCOUNT_CHALLENGE_ID` 和 `HOSTED_ACCOUNT_LOGIN_HANDLE` 获取当次请求信息，只输出六位验证码。脚本在回环启动两次 Launcher，每次执行 v2 登录、会话查询与注销，间隔至少一分钟，检查重启后账号 ID 一致。local 使用独立临时 SQLite 和每次运行新建的密钥。staging 使用已配置的专用预发布身份服务与存储，禁止连接生产库。浏览器注册、世界入场、重连、撤销和按世界隔离另用 `scripts/hosted-passkey-world-runtime-smoke.mjs` 与[托管 Passkey 验收手册](../../testing/manual/hosted-passkey-account.manual.md)核验。
 
-本机 Viewer 回归的 `OASIS7_HOSTED_TEST_LOGIN_ENABLED=1` 仍可在未配置 v2 的实际回环监听上使用测试登录及其续期/释放。这条显式测试路径使用原有签名发行器和会话凭据，不初始化 SMTP broker，拒绝转发请求和不同源浏览器请求。`hosted-login-gate-env-lib.sh` 的历史 SMTP/文件默认值不提供正式登录；实际玩家部署须按上表配置 v2，不能依赖这些测试默认值。
+本机 Viewer 回归的 `OASIS7_HOSTED_TEST_LOGIN_ENABLED=1` 仍可在未配置 v2 的实际回环监听上使用测试登录及其续期/释放。这条显式测试路径使用原有签名发行器和会话凭据，不初始化 SMTP broker，拒绝转发请求和不同源浏览器请求。`hosted-login-gate-env-lib.sh` 仅在缺少注册签发密钥时生成临时密钥。实际玩家部署须按上表配置 v2，不再注入占位 SMTP 凭据或旧账号文件路径。
 
 当前 `/capabilities` 返回 `registration_enabled` 及各方式的 `available`，不包含完整分层 readiness 或每通道 `reason` 合同；这些诊断与真实可用性仍须在上线门禁核对。邮件未配置不使公钥认证进程退出。`OASIS7_HOSTED_PASSKEY_LOGIN_ENABLED` / `OASIS7_HOSTED_IDENTITY_SCHEMA_MIN` 并非当前可用开关，不应从旧设计示意复制进部署配置。
 
