@@ -16,6 +16,10 @@ sys.path.insert(0, str(HERE))
 
 
 def module(name):
+    if not (HERE / (name + '.py')).is_file():
+        sys.path.insert(0, str(HERE / 'governance'))
+        from ci_gate.full_result_policy import load_native_legacy_shim
+        return load_native_legacy_shim(name)
     spec = importlib.util.spec_from_file_location(name.replace('-', '_'), HERE / (name + '.py'))
     result = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(result)
