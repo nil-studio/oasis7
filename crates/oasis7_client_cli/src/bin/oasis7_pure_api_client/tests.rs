@@ -480,3 +480,43 @@ fn quote_transfer_material_cli_signs_and_projects_colocated_handoff_parity() {
     );
     assert_eq!(transit["response"]["quote"]["colocated_slot_exempt"], false);
 }
+
+#[test]
+fn quote_schedule_recipe_cli_signs_and_preserves_three_tier_liquidity_presets() {
+    let key = "22".repeat(32);
+    let raw = [
+        "quote-schedule-recipe",
+        "--factory-id",
+        "factory.smelter.mk1",
+        "--recipe-id",
+        "recipe.smelter.iron_ingot",
+        "--batches",
+        "6",
+        "--player-id",
+        "player-1",
+        "--private-key-hex",
+        key.as_str(),
+    ];
+    let mut args = ArgCursor {
+        args: raw.into_iter().map(str::to_owned).collect(),
+        pos: 0,
+    };
+    let Command::QuoteScheduleRecipe {
+        request,
+        private_key_hex,
+    } = parse_cli(&mut args).unwrap().command
+    else {
+        panic!("expected QuoteScheduleRecipe");
+    };
+    assert_eq!(request.batches, 6);
+    let signed = build_signed_schedule_recipe_quote_request(request, &private_key_hex).unwrap();
+    verify_schedule_recipe_quote_auth_proof(&signed, signed.auth.as_ref().unwrap()).unwrap();
+    let out = enrich_schedule_recipe_quote_response(&Value::Null, json!({"type": "schedule_recipe_quote_preflight", "quote": {"durability_power_surcharge": 12, "batch_presets": [1, 2, 3]}})).unwrap();
+    assert_eq!(
+        out["response"]["quote"]["batch_presets"]
+            .as_array()
+            .map(Vec::len),
+        Some(3)
+    );
+    assert_eq!(out["response"]["quote"]["durability_power_surcharge"], 12);
+}

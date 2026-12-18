@@ -223,7 +223,7 @@
 
 <a id="first-session-status-baselines"></a>
 > **本节及 §3.1 状态卡共同审读基线与范围契约：**
-> - **共同证据与导航边界**：所有状态卡均在只读静态源码/断言/CI 日志审读环境下核对，未运行游戏、Rust、Runtime、模型、正式入口或真人验收，不由设计覆盖升级实现或验收状态。带“局部专业设计导航”的条目仅引用玩法总纲局部职责与待执行验证计划，不构成完整系统设计或实现通过依据，原状态、剩余范围及既有证据边界保持不变。
+> - **共同证据与导航边界**：所有状态卡均在只读静态源码/断言/CI 日志审读环境下核对（各卡`核对日期与基线`所列 `B-*` 均指代下方同名基线），未运行游戏、Rust、Runtime、模型、正式入口或真人验收，不由设计覆盖升级实现或验收状态。带“局部专业设计导航”的条目仅引用玩法总纲局部职责与待执行验证计划，不构成完整系统设计或实现通过依据，原状态、剩余范围及既有证据边界保持不变。
 > - **基线 `B-ef28`（2026-10-15）**：固定 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`（历史样本按原候选/环境限定，其余交付 PR 映射待逐条核定，[#4698](https://github.com/nil-studio/oasis7/issues/4698) 仅记录审查）。
 > - **基线 `B-3c0a`（2026-10-17；`006`/`007` 于 2026-10-26 复核新增系统设计）**：固定 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`（同 SHA CI 业务 job 为 skipped，不记测试通过，交付 PR 完整映射待核清）。
 > - **基线 `B-e27f`（2026-10-17）**：需求固定 PR #4844 `5d03f1fcda523b071c2d75f634165af344ca7b6b`、实现固定 `main` `e27f4d990bc4d481097c003ff75afc582fd8f65d` 逐 Git blob 复验（仅当前仓库默认/内置及已审正式路径，不含未提供的线上自定义 artifact）。
@@ -240,7 +240,7 @@ Trace ID: O7-REQ-68214dc7-c00b-4c0d-8c3b-c1c24fb52502
 - 系统设计依据：[同一初态的前向可行性组合](../../game/gameplay/industrial-native-content-delivery.design.md#starter-fresh-forward-gate)与[实际初态关系](../../game/gameplay/industrial-native-content-delivery.design.md#starter-and-initial-state-applicability)承接当前已采纳profile的完整有限路径、累计材料/电力/授权、候选绑定、无副作用和漂移后重验；单步quote不构成整链证明。
 - 设计验证方法：[IC-STARTER-GATE FG01/03–07](../../game/gameplay/industrial-native-content-delivery.manual.md#ic-starter-forward-gate)分别核已建/待建、累计不足、target/unknown、绑定/恢复及两入口；完整评估者和适用运行证据仍须交付。
 - 实现与验证依据：已交付 canonical Smelter→Assembler 的只读 feasibility，生成 authority_snapshot，返回 candidate_available/no_safe_starter_chain 与 blocker/next_action。实现定位：[代码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/state/starter_industrial.rs#L106-L216)；断言/历史样本：[证据](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/tests/industrial_progression_readiness/starter_chain_prerequisite.rs#L27-L74)。
-- 核对日期与基线：2026-11-06 `B-4c80` / 2026-10-15 `B-ef28`（[同本节共同基线](#first-session-status-baselines)）。
+- 核对日期与基线：2026-11-06 `B-4c80` / 2026-10-15 `B-ef28`。
 - 剩余范围：当前核对 canonical Smelter→Assembler 只读 feasibility；推荐前所有目标/profile 的安全可行性与正式入口调用覆盖仍需验收。
 
 - 适用条件：系统准备把预设工业目标作为首局引导脊柱或当前主推荐。
@@ -258,7 +258,7 @@ Trace ID: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95
 - 实现状态：部分实现
 - 系统设计依据：[viewer-gameplay-release-experience-overhaul.design / starter-plan-interaction](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#starter-plan-interaction)；[industrial-resource-flow-contract.design / starter-quote-submit-binding](../../world-simulator/m4/industrial-resource-flow-contract.design.md#starter-quote-submit-binding)。已承接：同一方案的查询/提交、事实漂移/未知结果或成果后继交互。
 - 实现与验证依据：已交付 canonical owner-bound 首产物投影与 milestone→Assembler 候选承接；历史独立 prepared-world 样本有构建、供料、生产和原结果恢复（[实施 PR #4662 的原始样本](https://github.com/nil-studio/oasis7/pull/4662#issuecomment-6162409087)只支持其 prepared-world 范围，不代表当前 main 重跑）。实现定位：[代码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/starter_industrial_outcome.rs#L11-L58)、[代码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/state/starter_industrial.rs#L155-L200)；断言/历史样本：[证据](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/starter_industrial_outcome.rs#L152-L179)、[证据](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/doc/testing/evidence/native-task-starter-chain-2026-10-13/bounded-retry/README.md#L3-L11)。
-- 核对日期与基线：2026-10-15（[同本节 `B-ef28` 基线](#first-session-status-baselines)）。
+- 核对日期与基线：2026-10-15（`B-ef28`）。
 - 剩余范围：已核对 canonical 首产物投影与历史 prepared-world 构建/供料/生产样本；需按适用 profile 另核来源精炼、handoff、物流/多输入与 terminal-admission，不能将 produced 写成交付。
 
 - 适用条件：玩家选择一个可行的首局工业目标。
@@ -279,7 +279,7 @@ Trace ID: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51
 - 系统设计依据：[当前直接输入与条件来源链](../../game/gameplay/industrial-native-content-delivery.design.md#starter-canonical-source-boundary)已核清已采纳canonical路径的三类合法初态账本、direct空route/path及不额外生成source/handoff receipt的条件；对真正依赖来源链但authority未知的候选仍拒绝。此接收不表示未选定条件profile的来源/精炼/物流全链已设计完成。
 - 设计验证方法：[IC-STARTER-GATE FG02/04/05](../../game/gameplay/industrial-native-content-delivery.manual.md#ic-starter-forward-gate)核当前直接输入正向与真实依赖缺失的反例；未来选定条件profile后沿原M4条款独立验证来源结果、handoff、lineage与到达/适用性。
 - 实现与验证依据：已追真实报价入口：[Viewer refine报价](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7/src/viewer/runtime_live/player_gameplay.rs#L398-L430)将Runtime模型投影后调用兼容WorldKernel报价；[旧Data账本报价](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_simulator/src/kernel/actions_refine_quote.rs#L22-L49)仍将compound/hardware记在Data余额。[Simulator实际精炼结算](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_simulator/src/kernel/actions_core.rs#L812-L888)确有扣Data/电力与CompoundRefined，但不能据此认定source/owner handoff及lineage material batch；[完整provider动作映射边界](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7/src/viewer/runtime_live/llm_sidecar_runtime_support.rs#L93-L379)未映射MineCompound/RefineCompound而以None结束，[实际消费与拒绝](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7/src/viewer/runtime_live/control_plane/provider_action.rs#L385-L405)区分可映射提交和不可映射动作。[后续物流独立验证](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_runtime/src/world/event_processing/action_to_event_core.rs#L587-L700)有库存、路径、运费及MaterialTransitStarted等独立逻辑，但尚未与本条条件适用的source-settled→handoff→ready批次绑定。
-- 核对日期与基线：2026-11-06 `B-4c80` / 2026-10-18 `B-d0b1`（[同本节共同基线](#first-session-status-baselines)）。
+- 核对日期与基线：2026-11-06 `B-4c80` / 2026-10-18 `B-d0b1`。
 - 剩余范围：必须先定位明确适用source/refinement与handoff的真实profile/生产入口，再核source/refinement receipt、owner ledger交接、实际数量/损耗、lineage及ready_for_logistics batch，并把transfer submit/in-transit/arrival独立重验。canonical已合法输入/production_only不自动适用该前置；普通物流、旧Data转换或production receipt均不能代签。当前未闭合该profile入口及领域receipt生产消费链，不作全仓未实现断言。
 
 - 适用条件：选定配方/profile 明确要求来源获取/精炼、source/owner ledger handoff 及物流供应输入；不适用于已由其专业 authority 证明无需这些阶段的 canonical 输入路径。
@@ -297,7 +297,7 @@ Trace ID: O7-REQ-81c0bc21-36ef-400d-9398-31859b9a08b2
 - 实现状态：部分实现
 - 系统设计依据：本条产品与专业权威已按原适用范围复核；尚未建立覆盖下列剩余义务的准确专业设计条款、反向承接和验证计划组合。相邻设计或产品体验 design 不作为完整技术覆盖依据。
 - 实现与验证依据：已交付只消费匹配当前 owner、profile、recipe、site、正量 iron_ingot 的持久首产物投影；不由当前余额反推结算。实现定位：[代码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/starter_industrial_outcome.rs#L11-L58)；断言/历史样本：[证据](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/starter_industrial_outcome.rs#L152-L179)。
-- 核对日期与基线：2026-10-15（[同本节 `B-ef28` 基线](#first-session-status-baselines)）。
+- 核对日期与基线：2026-10-15（`B-ef28`）。
 - 剩余范围：owner-bound 正量首产物投影已核；accepted/executing/produced/delivered 四态在全部入口及 terminal-admission profile 的区分仍未闭合。
 
 - 适用条件：工业链路处于接受、执行、生产或终端阶段。
@@ -315,7 +315,7 @@ Trace ID: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48
 - 实现状态：部分实现
 - 系统设计依据：[viewer-gameplay-release-experience-overhaul.design / starter-plan-interaction](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#starter-plan-interaction)；[industrial-resource-flow-contract.design / starter-quote-submit-binding](../../world-simulator/m4/industrial-resource-flow-contract.design.md#starter-quote-submit-binding)；[industrial-resource-flow-contract.design / request-outcome-observation-separation](../../world-simulator/m4/industrial-resource-flow-contract.design.md#request-outcome-observation-separation)。已承接：同一方案的查询/提交、事实漂移/未知结果或成果后继交互。
 - 实现与验证依据：已交付 canonical 首产物投影的 owner/origin 重验及缺失历史事实不回填；局部 prerequisite 拒绝断言核对资源和待建队列不变。实现定位：[代码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/starter_industrial_outcome.rs#L11-L58)；断言/历史样本：[证据](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/starter_industrial_outcome.rs#L152-L197)、[证据](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/tests/industrial_progression_readiness/starter_chain_prerequisite.rs#L77-L130)。
-- 核对日期与基线：2026-10-15（[同本节 `B-ef28` 基线](#first-session-status-baselines)）。
+- 核对日期与基线：2026-10-15（`B-ef28`）。
 - 剩余范围：已有 intent 原请求去重、首产物归属和拒绝无副作用的局部断言；工业所有 action/profile 在漂移、乱序、restore/replay 下材料/资格/奖励不复制未核清。
 
 - 适用条件：报价后事实变化，或玩家重连、重复提交、乱序、Agent retry、snapshot restore 或 replay。
@@ -333,7 +333,7 @@ Trace ID: O7-REQ-d0041aa9-1dfb-46a0-95e0-67417b39bfa3
 - 实现状态：部分实现
 - 系统设计依据：[主体能力与恢复查询合同](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#subject-capability-recovery-query)承接主体与目标限定的恢复可行性、available/blocked/unknown、真实动作引用及当前事实重验。仅覆盖该查询/呈现边界（其余阶段见剩余范围）。
 - 实现与验证依据：已交付工业快照的 blocker/复查提示及 enabled-action fallback；无安全 fallback 显示下一决策，failure disposition 存在时清除过时恢复选择；全部工业来源/物流/接收类 blocker 与实际恢复效果仍未闭合。[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/gameplay_snapshot.rs#L124-L248)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/gameplay_snapshot_fallback.rs#L6-L105)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/player_gameplay.rs#L480-L525)；[测试定义](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/tests/industrial_progression.rs#L294-L380)。
-- 核对日期与基线：2026-10-26 设计复核 / 2026-10-17 `B-3c0a`（[同本节共同基线](#first-session-status-baselines)）。
+- 核对日期与基线：2026-10-26 设计复核 / 2026-10-17 `B-3c0a`。
 - 剩余范围：存在工业阻塞与 fallback 投影；所有来源、规格、电力、物流、齐套、接收/终端 blocker 的最早可行动原因、已保留价值及真实恢复动作未逐项证明。
 
 - 适用条件：工业链路出现来源、规格、权限、电力、物流、容量、输入齐套、产出接收或终端阻塞。
@@ -351,7 +351,7 @@ Trace ID: O7-REQ-df0617cf-2ab6-40ca-934b-f050d6a66812
 - 实现状态：部分实现
 - 系统设计依据：[主体能力与恢复查询合同](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#subject-capability-recovery-query)承接个人能力与世界上下文分离、Viewer/pure API 适配同一查询结果与呈现不得新增事实。仅覆盖该查询/呈现边界（其余阶段见剩余范围）。
 - 实现与验证依据：已核清两入口真实消费者接线：pure API 发 RequestSnapshot 并序列化最新 player_gameplay；Viewer buildGameplaySummary 从同一 snapshot 读取目标、blocker、下一步/恢复及工业 profile，并实际渲染首工业结果卡；首工业完成边界按 settlement、正量 iron_ingot 和 durable milestone 归一化，不是只有共享 DTO。[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/control_blocking.rs#L373-L413)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_client_cli/src/bin/oasis7_pure_api_client.rs#L82-L103)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_feedback_module.js#L332-L350)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_feedback_module.js#L1115-L1157)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/industrial_starter_outcome.js#L5-L16)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L2690-L2700)。
-- 核对日期与基线：2026-10-26 设计复核 / 2026-10-17 `B-3c0a`（[同本节共同基线](#first-session-status-baselines)）。
+- 核对日期与基线：2026-10-26 设计复核 / 2026-10-17 `B-3c0a`。
 - 剩余范围：已核清两入口实际consumer，不再以仅共享DTO作为缺口；Viewer存在缺实体/本地fallback归一化，需逐字段核清中断/重连、旧feedback隔离、主blocker优先级、恢复动作和复查点与pure API原始读面同义，含每种适用工业profile。未取得同候选双入口组合运行证据。
 
 - 适用条件：Viewer 与 pure API 表达同一工业链路或恢复状态。
@@ -370,7 +370,7 @@ Trace ID: O7-REQ-757636b1-c9e9-4e7a-97d1-460de105daf3
 - 系统设计依据：[当前可选持续目标](../../game/gameplay/gameplay-decision-delegation-return.design.md#first-capability-continuation)与[成果、自然停点和回访](../../game/gameplay/gameplay-decision-delegation-return.design.md#des-adopt-004)承接原成果、真实分账用途、重复产线、低电后的明确选择与后继扩展；技术stable、首次持续能力、信任、分支和继续意愿分别判定，不增加首产物门槛。
 - 设计验证方法：[IC-CONTINUATION CN01–09](../../game/gameplay/industrial-native-content-delivery.manual.md#ic-first-capability-continuation)给三账/电力独立预期、真实拒绝与合法减量、入口能力差异、未知原结果和回访/真人分项观察；原12批Viewer不能由native小批样例代签。
 - 实现与验证依据：已交付匹配持久 milestone 后的 build_factory_assembler_mk1 候选和明确 next_action/progression_effect；只证明候选承接切片。实现定位：[代码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/state/starter_industrial.rs#L155-L200)；断言/历史样本：[证据](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/tests/industrial_progression.rs#L514-L528)。
-- 核对日期与基线：2026-11-06 `B-4c80` / 2026-10-15 `B-ef28`（[同本节共同基线](#first-session-status-baselines)）。
+- 核对日期与基线：2026-11-06 `B-4c80` / 2026-10-15 `B-ef28`。
 - 剩余范围：canonical milestone 可开放 Assembler 候选；持续能力、一次动作成功、首局信任和安全停止后的下一决策需分别验收，静态阶段文案不能代签。
 
 - 适用条件：玩家完成代表性首局工业阶段成果或安全结束不可达目标。
@@ -489,7 +489,7 @@ Trace ID: O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1
 - 实现状态：部分实现
 - 系统设计依据：[viewer-gameplay-release-experience-overhaul.design / branch-stage-projection](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#branch-stage-projection)。已承接：分支当前阶段投影或样例回退窗口的一致性。
 - 实现与验证依据：已交付按当前工业阶段和可执行动作过滤的分支解释，snapshot 实际消费该投影；禁用动作不推荐，regional specialist 保留工业路线；local_need 与后续两步仍是静态说明，不能当作当前区域真实需求或可玩结果。[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/branch_commitment.rs#L8-L167)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/gameplay_snapshot.rs#L139-L160)；[测试定义](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/branch_commitment.rs#L200-L265)。
-- 核对日期与基线：2026-10-17（[同本节 `B-3c0a` 基线](#first-session-status-baselines)）。
+- 核对日期与基线：2026-10-17（[`B-3c0a`](#first-session-status-baselines)）。
 - 剩余范围：Viewer 分支条款与工业阶段投影存在；尚未证明模块/工厂核心/合金选择的真实本地需求、风险及后续两步在正式入口可达。
 
 - 适用条件：当前主目标允许玩家从已形成的工业能力转向本地或区域专业化。
@@ -518,7 +518,7 @@ Trace ID: O7-REQ-2e82fef6-bbb5-43b6-a7d0-833905e8e8a3
 - 实现状态：未实现
 - 系统设计依据：[viewer-gameplay-release-experience-overhaul.design / fixture-rollback-window](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#fixture-rollback-window)。已承接：分支当前阶段投影或样例回退窗口的一致性。
 - 实现与验证依据：适用前提是路线自身提供明确有效回退窗口；当前推荐不存在该authority，故不因保留通用收益或有world rollback就判本卡partial。 [typed-action](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7_agent_api/src/world_action/action.rs#L355-L418)；[dispatcher](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7/src/runtime/world/event_processing.rs#L379-L478)；[branch-read](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7/src/viewer/runtime_live/branch_commitment.rs#L61-L168)；[loss-read](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7/src/viewer/runtime_live/gameplay_snapshot.rs#L227-L290)；[world-rollback](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7/src/viewer/runtime_live/recovery.rs#L20-L125)；[restore](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7/src/runtime/world/persistence.rs#L735-L785)。
-- 核对日期与基线：2026-10-17（[同本节 `B-e27f` 基线](#first-session-status-baselines)）。
+- 核对日期与基线：2026-10-17（[`B-e27f`](#first-session-status-baselines)）。
 - 剩余范围：提供回退的路线在比较/下一阶段/恢复后三时点共享有效窗口：正式branch producer只对当前enabled动作作推荐，无窗口期限或关闭authority；fixture文案不是生产消费者；窗口关闭说明原因并保留真正修复/重排/重新定目标：当前fallback或失败reschedule有用，但没有回退窗口关闭因果；不能以普通恢复代签；回退/换向不抹兑现收益或义务，冲突未知不承诺：模块实例rollback与signed checkpoint rollback属于代码/世界恢复，并不是保留已兑现收益的路线选择合同。
 
 - 适用条件：当前路线提供有明确有效窗口的回退选择。
@@ -602,26 +602,26 @@ Trace ID: O7-REQ-f6aebb85-7a07-4e0b-a3cf-f23655f293a2
 
 ### 6.1 验收追踪
 
-> **表注（权威文档组合简称）：** `四域基线` 指 [`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md) 与 [`doc/testing/prd.md`](../../testing/prd.md)；缺省单域时标 `四域（不含 runtime）` 或 `四域（不含 testing）`。
+> **表注（角色与权威文档组合简称）：** `四角色联审` 指 `gameplay_designer / runtime_engineer / viewer_engineer / qa_engineer`（加 `producer_system_designer` 时标 `五角色联审`）；`四域基线` 指 [`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md) 与 [`doc/testing/prd.md`](../../testing/prd.md)，缺省单域时标 `四域（不含 runtime）` 或 `四域（不含 testing）`。
 
 | 成功标准 | 专业 owner | 专业域 PRD-ID | 权威文档 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- | --- |
 | FS-1 | gameplay_designer / runtime_engineer / viewer_engineer | PRD-GAME-004 / PRD-WORLD_RUNTIME-001 / PRD-WORLD_SIMULATOR-001 | `四域（不含 testing）` | 首局目标、行动、接受/拒绝、推进/阻塞、权威后果和下一步的 S6 组合证据 | test_tier_required |
 | FS-2 | gameplay_designer / runtime_engineer / agent_engineer / viewer_engineer | PRD-GAME-004 / PRD-GAME-014 / PRD-WORLD_RUNTIME-001 / PRD-WORLD_SIMULATOR-001 | `四域（不含 testing）` | blocker、恢复、重排及无安全路径时返回决策面的 S6 证据 | test_tier_required |
 | FS-3 | gameplay_designer / viewer_engineer / qa_engineer | PRD-GAME-007 / PRD-WORLD_SIMULATOR-001 / PRD-TESTING-003 | `四域（不含 runtime）` | PostOnboarding 转换、目标恢复、重连续玩的 S6 与 playability 证据 | test_tier_required |
-| FS-4 | gameplay_designer / runtime_engineer / viewer_engineer / qa_engineer | PRD-GAME-007 / PRD-GAME-012 / PRD-WORLD_RUNTIME-001 / PRD-WORLD_SIMULATOR-001 / PRD-TESTING-003 | `四域基线` | 首次持续能力的投入、产出、用途、维护/恢复和后续价值组合证据 | test_tier_required |
+| FS-4 | `四角色联审` | PRD-GAME-007 / PRD-GAME-012 / PRD-WORLD_RUNTIME-001 / PRD-WORLD_SIMULATOR-001 / PRD-TESTING-003 | `四域基线` | 首次持续能力的投入、产出、用途、维护/恢复和后续价值组合证据 | test_tier_required |
 | FS-5 | gameplay_designer / viewer_engineer / qa_engineer | PRD-GAME-007 / PRD-GAME-012 / PRD-WORLD_SIMULATOR-001 / PRD-TESTING-003 | `四域（不含 runtime）` | 分支收益、体验变化、风险/约束和继续游玩 hook 的 S6 证据 | test_tier_required |
 | FS-6 | gameplay_designer / viewer_engineer / qa_engineer | PRD-GAME-008 / PRD-WORLD_SIMULATOR-039 / PRD-WORLD_SIMULATOR-041 / PRD-WORLD_SIMULATOR-046 / PRD-TESTING-003 | `四域（不含 runtime）` | Viewer 与 pure API 各自入口证据及权威事实、动作能力、主要因果 parity 对账 | test_tier_full |
 | FS-7 | gameplay_designer / viewer_engineer / qa_engineer | PRD-GAME-004 / PRD-GAME-012 / PRD-WORLD_SIMULATOR-001 / PRD-TESTING-003 | `四域基线` | 首局主目标结构、首屏优先级、推荐理由、阻塞恢复与 PostOnboarding 交接的 S6 入口证据 | test_tier_required |
-| FS-8 | producer_system_designer / gameplay_designer / runtime_engineer / viewer_engineer / qa_engineer | PRD-GAME-007 / PRD-GAME-012 / PRD-WORLD_RUNTIME-001 / PRD-WORLD_SIMULATOR-001 / PRD-TESTING-003 | `四域基线` | 信任、继续动机与持续能力的分离证据；能力恢复、路线取舍与专业留存/提供方 readiness 验证的组合审计 | test_tier_full |
-| FS-9 | gameplay_designer / runtime_engineer / viewer_engineer / qa_engineer | PRD-GAME-004 / PRD-GAME-008 / PRD-WORLD_RUNTIME-001 / PRD-WORLD_SIMULATOR-001 / PRD-TESTING-003 | `四域基线` | 两个正式入口在 cold start、进行中、重连及空/阻塞快照的有效动作、不可用原因和解锁/恢复路径 parity 证据 | test_tier_required |
-| FS-10 | gameplay_designer / runtime_engineer / viewer_engineer / qa_engineer | PRD-GAME-007 / PRD-GAME-012 / PRD-WORLD_SIMULATOR-001 / PRD-TESTING-003 | `四域（不含 runtime）` | 当前可达分支的即时收益、两个不同后续 beat、约束/锁定、回访第一动作及适用时的回退取舍证据 | test_tier_required |
-| FS-11 | gameplay_designer / runtime_engineer / viewer_engineer / qa_engineer | PRD-GAME-012 / PRD-WORLD_RUNTIME-001 / PRD-WORLD_SIMULATOR-001 / PRD-TESTING-003 | `四域基线` | 首局 quote/preview 的主要决策、主导成本/阻塞、延后信息回看与高后果信息提升证据 | test_tier_required |
+| FS-8 | `五角色联审` | PRD-GAME-007 / PRD-GAME-012 / PRD-WORLD_RUNTIME-001 / PRD-WORLD_SIMULATOR-001 / PRD-TESTING-003 | `四域基线` | 信任、继续动机与持续能力的分离证据；能力恢复、路线取舍与专业留存/提供方 readiness 验证的组合审计 | test_tier_full |
+| FS-9 | `四角色联审` | PRD-GAME-004 / PRD-GAME-008 / PRD-WORLD_RUNTIME-001 / PRD-WORLD_SIMULATOR-001 / PRD-TESTING-003 | `四域基线` | 两个正式入口在 cold start、进行中、重连及空/阻塞快照的有效动作、不可用原因和解锁/恢复路径 parity 证据 | test_tier_required |
+| FS-10 | `四角色联审` | PRD-GAME-007 / PRD-GAME-012 / PRD-WORLD_SIMULATOR-001 / PRD-TESTING-003 | `四域（不含 runtime）` | 当前可达分支的即时收益、两个不同后续 beat、约束/锁定、回访第一动作及适用时的回退取舍证据 | test_tier_required |
+| FS-11 | `四角色联审` | PRD-GAME-012 / PRD-WORLD_RUNTIME-001 / PRD-WORLD_SIMULATOR-001 / PRD-TESTING-003 | `四域基线` | 首局 quote/preview 的主要决策、主导成本/阻塞、延后信息回看与高后果信息提升证据 | test_tier_required |
 | FS-12 | producer_system_designer / gameplay_designer / agent_engineer / runtime_engineer / viewer_engineer / qa_engineer | PRD-GAME-004 / PRD-GAME-007 / PRD-GAME-014 / PRD-WORLD_RUNTIME-001 / PRD-WORLD_SIMULATOR-001 / PRD-TESTING-003 | `四域基线` | 单一主目标、预设引导脊柱、继续/分支/换向及仅在实质相关时出现的后台护栏 S6 组合证据 | test_tier_required |
 | FS-13 | producer_system_designer / gameplay_designer / runtime_engineer / agent_engineer / viewer_engineer / qa_engineer | PRD-GAME-004 / PRD-GAME-014 / PRD-WORLD_RUNTIME-001 / PRD-WORLD_SIMULATOR-001 / PRD-TESTING-003 | `四域基线` | 换向、重连、并发与重试下的预览/已接受承诺或待决/receipt 支持的已结算结果分类，缺适用证据保持结果尚未确认而非未生效、部分结算不冒充整体完成、旧请求不自动迁移、已结算结果不追溯取消、单次 receipt、新目标独立形成，以及旧义务/风险与下一步的玩家可读性组合证据 | test_tier_full |
-| FS-14 | producer_system_designer / gameplay_designer / runtime_engineer / viewer_engineer / qa_engineer | PRD-GAME-004 / PRD-WORLD_RUNTIME-001 / PRD-WORLD_SIMULATOR-001 / PRD-TESTING-003 | `四域基线` | 空/陈旧/冲突状态与多 blocker 的状态置信度闸门、稳定优先级、同级路径比较、展示后重新判断，以及无猜测动作/无静默改道/无第二次效果的 Viewer + pure API 组合证据 | test_tier_full |
-| FS-15 | producer_system_designer / gameplay_designer / runtime_engineer / viewer_engineer / qa_engineer | PRD-GAME-007 / PRD-GAME-012 / PRD-WORLD_RUNTIME-019 / PRD-WORLD_SIMULATOR-047 / PRD-TESTING-003 | `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/world-simulator/m4/industrial-resource-flow-contract.prd.md`; `doc/testing/prd.md` | 按[profile 适用性](#starter-profile-applicability)固定 Gate 两结果、candidate/snapshot identity、current/target/unknown 与 blocker/恢复/复查；当前 required 核验 Smelter 正向/阻塞、matching receipt/正量铁锭/持久里程碑/Assembler 候选一致、不得伪造 delivery/reward，以及重复/重连/回放单次结果。来源/handoff/物流/多输入及 arrival-order 仅在所选依赖成立时追加；terminal-admission 正向及交付失败/未确认在后续专题独立取证；适用 full 证据核验跨窗口、持久化恢复与 Viewer/pure API 同义。fresh composite runtime + QA evidence 前不作 current claim | test_tier_required + test_tier_full（按 profile 适用性） |
-| FS-16 | gameplay_designer / runtime_engineer / viewer_engineer / qa_engineer | PRD-GAME-007 / PRD-GAME-012 / PRD-WORLD_RUNTIME-001 / PRD-TESTING-003 | `doc/game/gameplay/gameplay-industrial-representative-execution-walkthrough.prd.md`; `doc/world-runtime/prd.md`; `doc/testing/prd.md` | 2.2.5 单约束配对样例的完成基线、权威变化与保留价值/安全动作合同证据；入口观察分别记录理解、续玩意愿与提示介入，沿 testing 既有层级独立给出结论 | test_tier_required（合同） + test_tier_full（适用入口组合）；playability 独立 |
+| FS-14 | `五角色联审` | PRD-GAME-004 / PRD-WORLD_RUNTIME-001 / PRD-WORLD_SIMULATOR-001 / PRD-TESTING-003 | `四域基线` | 空/陈旧/冲突状态与多 blocker 的状态置信度闸门、稳定优先级、同级路径比较、展示后重新判断，以及无猜测动作/无静默改道/无第二次效果的 Viewer + pure API 组合证据 | test_tier_full |
+| FS-15 | `五角色联审` | PRD-GAME-007 / PRD-GAME-012 / PRD-WORLD_RUNTIME-019 / PRD-WORLD_SIMULATOR-047 / PRD-TESTING-003 | `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/world-simulator/m4/industrial-resource-flow-contract.prd.md`; `doc/testing/prd.md` | 按[profile 适用性](#starter-profile-applicability)固定 Gate 两结果、candidate/snapshot identity、current/target/unknown 与 blocker/恢复/复查；当前 required 核验 Smelter 正向/阻塞、matching receipt/正量铁锭/持久里程碑/Assembler 候选一致、不得伪造 delivery/reward，以及重复/重连/回放单次结果。来源/handoff/物流/多输入及 arrival-order 仅在所选依赖成立时追加；terminal-admission 正向及交付失败/未确认在后续专题独立取证；适用 full 证据核验跨窗口、持久化恢复与 Viewer/pure API 同义。fresh composite runtime + QA evidence 前不作 current claim | test_tier_required + test_tier_full（按 profile 适用性） |
+| FS-16 | `四角色联审` | PRD-GAME-007 / PRD-GAME-012 / PRD-WORLD_RUNTIME-001 / PRD-TESTING-003 | `doc/game/gameplay/gameplay-industrial-representative-execution-walkthrough.prd.md`; `doc/world-runtime/prd.md`; `doc/testing/prd.md` | 2.2.5 单约束配对样例的完成基线、权威变化与保留价值/安全动作合同证据；入口观察分别记录理解、续玩意愿与提示介入，沿 testing 既有层级独立给出结论 | test_tier_required（合同） + test_tier_full（适用入口组合）；playability 独立 |
 
 具体字段矩阵、测试命令与历史 verdict 不复制到本分册。当前样本按[配对设计的分项验证](first-session-and-continuation.design.md#val-first-decision-sample)分别记录操作正确性、玩家理解、经营选择、Agent 主体感与继续/回访意愿；给玩家目标和必要情境，不给按钮名称或点击路径，提示/代操作前后分别记录。固定脚本、fixture、内容量和 Agent 自报不代签自主理解或真人留存。
 

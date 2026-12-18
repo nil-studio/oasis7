@@ -30,6 +30,11 @@ pub mod policy_pins;
 pub mod r1_audit;
 pub mod rust_lexer;
 pub mod sha256;
+pub mod test_bundle;
+pub mod test_bundle_delivery;
+pub mod test_bundle_partition;
+pub mod test_bundle_planner;
+pub mod test_bundle_runner;
 pub mod tier2_health;
 pub mod tier2_health_validate;
 pub mod tier2_partition;
@@ -90,6 +95,7 @@ where
         "workspace-cache" => workspace_cache::cmd_workspace_cache(&argv[2..]),
         "cache-archive" => cache_archive::cmd_cache_archive(&argv[2..]),
         "execute-lane" => execute_lane::cmd_execute_lane(&argv[2..]),
+        "test-bundle" => test_bundle::cmd_test_bundle(&argv[2..]),
         other => {
             eprintln!("error: unknown subcommand '{other}'\n\n{}", usage_text());
             2
@@ -396,5 +402,6 @@ Usage:
   oasis7-ci full-result <definition-digest|produce|verify-receipt|periodic-decision|periodic-health|main-fast-rotation> [options]
   oasis7-ci workspace-cache <identity|writer-policy|trusted-writer|dependency-reserve|production-decision|observe-save|bounded-select> [options]
   oasis7-ci cache-archive <validate-manifest|validate-zstd-frame|pack|unpack|upload-bound> [options]
-  oasis7-ci execute-lane <formal-plan|shards|required-args> [options]"
+  oasis7-ci execute-lane <formal-plan|shards|required-args> [options]
+  oasis7-ci test-bundle <merge|delivery-layout|pack-delivery|unpack-delivery|filter-entries|run-shard> [options]"
 }

@@ -144,7 +144,7 @@ World/Region/Node分别突出热区/主干流、区域关系、配方/库存细�
 
 <a id="stage-shared-baseline"></a>
 > **本节共同审读基线 `B-bb27` 与 Web 子集默认依据（`W-web-subset`）：**
-> - **`B-bb27`（2026-10-17）**：`REQ-AGENT-STAGE-001`～`005` 五卡均按实现基线 `bb27f5c033674419d24575872bd64e8a0c44a4d0`（静态与局部测试环境）核对，待完整验收；局部测试不代签完整产品验收。
+> - **`B-bb27`（2026-10-17）**：`REQ-AGENT-STAGE-001`～`005` 五卡核对日期与基线均统一为 `2026-10-17` 实现基线 `bb27f5c033674419d24575872bd64e8a0c44a4d0`（静态与局部测试环境，卡内不再重复单列），待完整验收；局部测试不代签完整产品验收。
 > - **`W-web-subset`**：`002`～`005` 标注“同 `W-web-subset`”者均指对应 Web 子集切片已实现、待完整测试，详细子范围与交付 PR（`#4825` / `#4834`）统一见[历史切片交付摘要](#stage-implementation-status)。
 
 <a id="req-agent-stage-001"></a>
@@ -157,7 +157,6 @@ Trace ID: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616
 - 系统设计依据：[共享舞台与主体边界](../../world-simulator/viewer/external-agent-world-view.design.md#view-scene)承接目标架构、原操作和显示分层，专业渲染及质量条款共同细化；不代表实现通过。
 - 实现状态：已实现待验证
 - 实现与验证依据：主体绑定隔离已实现（焦点、推荐对象、原回执及显式空主体分离），见 [PR #4825](https://github.com/nil-studio/oasis7/pull/4825) 和[本轮摘要](#stage-implementation-status)。
-- 核对日期与基线：2026-10-17（[`B-bb27`](#stage-shared-baseline)）。
 - 剩余范围：同候选端到端因果/理解、双主体延迟结果及正式独立试玩。
 - 验收：[AC-AGENT-STAGE-001](#ac-agent-stage-001)。
 
@@ -180,7 +179,6 @@ Trace ID: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3
 - 系统设计依据：[观察到生效的权威重验](../../world-simulator/viewer/external-agent-world-view.design.md#view-admission)承接只读/预览/高后果生效和安全控制，查询/适配保留来源与竞态语义。
 - 实现状态：部分实现
 - 实现与验证依据：同 [`W-web-subset`](#stage-shared-baseline)。
-- 核对日期与基线：2026-10-17（[`B-bb27`](#stage-shared-baseline)）。
 - 剩余范围：真实Context/fence/控制版本接线、原结果恢复、权限/提交竞态与客户端验收。
 - 验收：[AC-AGENT-STAGE-002](#ac-agent-stage-002)。
 
@@ -203,7 +201,6 @@ Trace ID: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf
 - 系统设计依据：[空间查询与探索](../../world-simulator/viewer/external-agent-world-view.design.md#view-query)组合适配/partial/容量合同；Fragment LOD仅承接背景细节，不替代完整探索。
 - 实现状态：部分实现
 - 实现与验证依据：同 [`W-web-subset`](#stage-shared-baseline)。
-- 核对日期与基线：2026-10-17（[`B-bb27`](#stage-shared-baseline)）。
 - 剩余范围：授权空间投影、分页/聚合、可靠交互、密集质量与真实浏览器证据。
 - 验收：[AC-AGENT-STAGE-003](#ac-agent-stage-003)。
 
@@ -227,7 +224,6 @@ Trace ID: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a
 - 系统设计依据：[原生容器与支持边界](../../world-simulator/viewer/external-agent-world-view.design.md#view-native)组合共享Viewer和恢复合同；目标平台表不是当前支持声明。
 - 实现状态：部分实现
 - 实现与验证依据：同 [`W-web-subset`](#stage-shared-baseline)。
-- 核对日期与基线：2026-10-17（[`B-bb27`](#stage-shared-baseline)）。
 - 剩余范围：实际WebView依赖/最低版本锁定、OS/架构发行资产、安全/恢复与质量验证。
 - 验收：[AC-AGENT-STAGE-004](#ac-agent-stage-004)。
 
@@ -251,7 +247,6 @@ Trace ID: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096
 - 系统设计依据：[合法高层指导](../../world-simulator/viewer/external-agent-world-view.design.md#view-guidance)组合主体固定、服务器重验和原操作恢复，不建立地图直接行动。
 - 实现状态：部分实现
 - 实现与验证依据：同 [`W-web-subset`](#stage-shared-baseline)。
-- 核对日期与基线：2026-10-17（[`B-bb27`](#stage-shared-baseline)）。
 - 剩余范围：服务器接线、原操作幂等恢复、无权/转让/主体切换负例与真实世界结果。
 - 验收：[AC-AGENT-STAGE-005](#ac-agent-stage-005)。
 
