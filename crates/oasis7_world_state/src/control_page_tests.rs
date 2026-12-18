@@ -519,7 +519,9 @@ fn closed_metadata_and_payload_ranges_are_bound_to_actual_value_and_root() {
             ));
             assert_eq!(provisional, raw);
         } else {
-            let err = result.expect_err(&format!("accepted damage {damage}"));
+            let Err(err) = result else {
+                panic!("accepted damage {damage}");
+            };
             assert!(matches!(
                 err,
                 ControlPageError::Invalid(_)

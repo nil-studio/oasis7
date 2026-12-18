@@ -342,9 +342,9 @@ fn get_request_binds_exact_route_metadata_current_certificate_and_scope() {
             "blob read subject differs",
         ),
     ] {
-        let err = a
-            .authorize_blob_read(&bad, &f.cert.encode())
-            .expect_err("wrong domain or signer must fail");
+        let Err(err) = a.authorize_blob_read(&bad, &f.cert.encode()) else {
+            panic!("wrong domain or signer must fail");
+        };
         assert!(err.contains(expected), "{err}");
     }
     for mutate in 0..5 {
@@ -371,9 +371,11 @@ fn get_request_binds_exact_route_metadata_current_certificate_and_scope() {
                 "blob read subject differs"
             }
         };
-        let err = a
-            .authorize_blob_read(&raw(&blob_read_path(&r.cid), &r, 8), &f.cert.encode())
-            .expect_err("mutated read metadata must fail");
+        let Err(err) =
+            a.authorize_blob_read(&raw(&blob_read_path(&r.cid), &r, 8), &f.cert.encode())
+        else {
+            panic!("mutated read metadata must fail");
+        };
         assert_eq!(err, expected);
     }
     let upload_only = Fixture::with_scope(SCOPE_BLOB_UPLOAD);
