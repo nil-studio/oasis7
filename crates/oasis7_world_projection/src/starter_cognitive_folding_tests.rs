@@ -150,6 +150,25 @@ fn pipeline_summary_projects_stages_and_excludes_consumed_outputs_and_resumed_fa
         throughput_bps: 10_000,
         maintenance_per_tick: 0,
     };
+    let mk_build = |job_id: u64, factory_id: &str, ready_at: u64| FactoryBuildJobState {
+        job_id,
+        builder_agent_id: "agent-1".into(),
+        site_id: "site-1".into(),
+        spec: FactoryModuleSpec {
+            factory_id: factory_id.into(),
+            ..spec.clone()
+        },
+        consume_ledger: MaterialLedgerId::agent("agent-1"),
+        ready_at,
+        contract_version: 1,
+        site_authority_revision: None,
+        site_location_id: None,
+        location_anchor_revision: None,
+        construction_power_obligation: None,
+    };
+    state
+        .pending_factory_builds
+        .insert(90, mk_build(90, "fac-1", 1));
     state
         .apply_domain_event(
             &DomainEvent::FactoryBuilt {
@@ -169,22 +188,9 @@ fn pipeline_summary_projects_stages_and_excludes_consumed_outputs_and_resumed_fa
         MaterialLedgerId::Factory("fac-1".into()),
         BTreeMap::from([("iron_ore".to_string(), 4)]),
     );
-    state.pending_factory_builds.insert(
-        1,
-        FactoryBuildJobState {
-            job_id: 1,
-            builder_agent_id: "agent-1".into(),
-            site_id: "site-1".into(),
-            spec,
-            consume_ledger: MaterialLedgerId::agent("agent-1"),
-            ready_at: 10,
-            contract_version: 1,
-            site_authority_revision: None,
-            site_location_id: None,
-            location_anchor_revision: None,
-            construction_power_obligation: None,
-        },
-    );
+    state
+        .pending_factory_builds
+        .insert(1, mk_build(1, "fac-2", 10));
     state.pending_recipe_jobs.insert(
         2,
         RecipeJobState {
