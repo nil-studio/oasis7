@@ -169,7 +169,16 @@ fn quantity(
 }
 #[test]
 fn point_changes_preserve_old_root_and_touch_only_their_exact_leaves() {
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    point_changes_preserve_old_root_and_touch_only_their_exact_leaves_case(PageCompression::Raw);
+}
+#[test]
+fn point_changes_preserve_old_root_and_touch_only_their_exact_leaves_zstd() {
+    point_changes_preserve_old_root_and_touch_only_their_exact_leaves_case(PageCompression::Zstd);
+}
+fn point_changes_preserve_old_root_and_touch_only_their_exact_leaves_case(
+    compression: PageCompression,
+) {
+    {
         let directory = Directory::new();
         let path = directory.0.join("pages");
         let memory = MemoryBudget::new(32 << 20, 1 << 20).unwrap();

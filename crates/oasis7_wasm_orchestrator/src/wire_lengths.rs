@@ -148,10 +148,15 @@ where
     let output_len = stream_canonical_cbor_v1(output, context, &mut sink)
         .map_err(map_error)?
         .encoded_bytes;
+    // The host ABI omits an absent lifecycle. The guest SDK encodes its
+    // key and null value. Both four- and five-entry maps have a one-byte head.
+    let sdk_output_len = add(output_len, add(text_len("tick_lifecycle")?, 1)?)?;
     Ok(WireEnvelopeFixed {
         input: input_len.checked_sub(1).ok_or(PortError::InvalidData)?,
         request: request_len.checked_sub(1).ok_or(PortError::InvalidData)?,
-        output: output_len.checked_sub(1).ok_or(PortError::InvalidData)?,
+        output: sdk_output_len
+            .checked_sub(1)
+            .ok_or(PortError::InvalidData)?,
     })
 }
 
@@ -451,10 +456,8 @@ mod tests {
             fixed.request + 1,
             encode_canonical_cbor(&request).unwrap().len() as u64
         );
-        assert_eq!(
-            fixed.output + 1,
-            encode_canonical_cbor(&output).unwrap().len() as u64
-        );
+        // Five SDK keys, 64-byte trace, maximal output_bytes, excluding the rows head.
+        assert_eq!(fixed.output, 171);
         request.trace_id = "b".repeat(64);
         assert_eq!(
             measure_wire_envelope(&input, &request, &output, &mut ctx),

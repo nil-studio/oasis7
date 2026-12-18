@@ -1,18 +1,24 @@
-use super::*;
+use std::collections::BTreeMap;
+
+use ed25519_dalek::{Signer, SigningKey};
+use oasis7_agent_api::game::GameIdentityNamespaceV1;
+use oasis7_client_api::world_service::WorldIdentity;
 use oasis7_runtime::World as RuntimeWorld;
 use oasis7_runtime::service_admission::participant::ParticipantEntryPolicyV1;
-use ed25519_dalek::Signer;
 use oasis7_runtime::service_admission::participant_policy::*;
 use oasis7_runtime::{
     GovernanceFinalityCertificate, GovernanceFinalityEpochSnapshot, Manifest, ProposalDecision,
     ProposalStatus,
 };
-use std::collections::BTreeMap;
+use oasis7_world_service::authority::sign_read_request;
+
 const GOVERNORS: [&str; 2] = ["participant-governor-a", "participant-governor-b"];
+
 fn governor(index: usize) -> SigningKey {
     SigningKey::from_bytes(&[91 + index as u8; 32])
 }
-pub(super) fn install_for_identity(
+
+pub(crate) fn install_for_identity(
     world: &mut RuntimeWorld,
     identity: &WorldIdentity,
     generation: u64,
@@ -81,7 +87,17 @@ pub(super) fn install_for_identity(
         &hex::encode([issuer_seed; 32]),
     )
     .unwrap();
-    let proposal=world.propose_manifest_update(Manifest {version:world.manifest().version+1,content:serde_json::json!({"participant_policy_authorization":policy_proposal_commitment(&policy,&manifest).unwrap()})},"private-fixture").unwrap();
+    let proposal = world
+        .propose_manifest_update(
+            Manifest {
+                version: world.manifest().version + 1,
+                content: serde_json::json!({
+                    "participant_policy_authorization": policy_proposal_commitment(&policy, &manifest).unwrap()
+                }),
+            },
+            "private-fixture",
+        )
+        .unwrap();
     world.shadow_proposal(proposal).unwrap();
     world
         .approve_proposal(proposal, "private-fixture", ProposalDecision::Approve)

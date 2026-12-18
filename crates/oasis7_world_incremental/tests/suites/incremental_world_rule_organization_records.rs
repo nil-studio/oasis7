@@ -26,7 +26,6 @@ use oasis7_world_state::{
         OrganizationRecoveryRequestV1, WorldRulesStateV1,
     },
 };
-#[allow(dead_code)]
 #[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
 use fixture::{Directory, logical};
@@ -38,7 +37,6 @@ fn physical() -> PageIoBudget {
         ..fixture::physical()
     }
 }
-#[allow(dead_code)]
 #[path = "../support/incremental_world_rules_fixture.rs"]
 mod rules_fixture;
 use rules_fixture::*;
@@ -377,11 +375,16 @@ fn produce_all(store: &IncrementalPageStore, memory: &MemoryBudget, source: &Wor
 }
 #[test]
 fn original_owner_fields_and_dynamic_identities_have_literal_cold_records() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
+    exercise_original_owner_fields_and_dynamic_identities(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn original_owner_fields_and_dynamic_identities_have_literal_cold_records_zstd() {
+    exercise_original_owner_fields_and_dynamic_identities(&[PageCompression::Zstd]);
+}
+
+fn exercise_original_owner_fields_and_dynamic_identities(compressions: &[PageCompression]) {
     for &compression in compressions {
         let directory = Directory::new();
         let path = directory.0.join("pages");

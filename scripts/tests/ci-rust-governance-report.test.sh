@@ -26,7 +26,7 @@ HITS = (
 
 class GovernanceReport(unittest.TestCase):
     def report(self, *, scanner=None, scan_rc=0, scan_output="", deny_rc=0,
-               deny_output="", deny_available=True):
+               deny_output="", deny_available=True, job="", transport=None, version=None):
         with tempfile.TemporaryDirectory(prefix="o7-governance-report-") as work:
             root = Path(work)
             tools = root / "bin"
@@ -73,10 +73,16 @@ class GovernanceReport(unittest.TestCase):
                      f'  grep)\n{emit(scan_output, scan_rc)}\n;;\n'
                      '  *) exit 99 ;;\nesac')
 
+            if transport is not None:
+                folder = root / "target/full-provider-transport"
+                folder.mkdir(parents=True)
+                transport(folder)
+            if version is not None:
+                tool(tools / "cargo-deny", '[[ "$*" == --version ]] || exit 98\n' + emit(*version))
             out = root / "reports"
             result = subprocess.run(
                 [BASH, str(report), "--out-dir", str(out)], cwd=root,
-                env={"PATH": str(tools), "LC_ALL": "C"}, capture_output=True,
+                env={"PATH": str(tools), "LC_ALL": "C", "GITHUB_JOB": job}, capture_output=True,
                 text=True, encoding="utf-8", timeout=15,
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -86,6 +92,49 @@ class GovernanceReport(unittest.TestCase):
             self.assertIn("| duplicate dependency baseline | 5 |", markdown)
             self.assertEqual(result.stdout, markdown)
             return summary, markdown
+
+    def test_full_post_run_preserves_report_results(self):
+        summary, markdown = self.report(job="baseline")
+        self.assertNotIn("full_post_run", summary)
+        self.assertNotIn("Full post-run", markdown)
+        for job in ("full-regression", "candidate-full-regression"):
+            summary, markdown = self.report(
+                job=job, transport=lambda d: (d / "provider.tar").touch(),
+                version=("cargo-deny 0.19.9\n", 0), deny_rc=4,
+            )
+            self.assertEqual(summary["cargo_deny_rc"], 4)
+            self.assertEqual(summary["full_post_run"], {
+                "provider_transport": "single_regular", "cargo_deny_version": "match",
+            })
+            self.assertIn("Full post-run", markdown)
+
+    def test_full_post_run_classifies_without_printing_inputs(self):
+        def extra(folder):
+            (folder / "provider.tar").touch()
+            (folder / "private-name").touch()
+
+        def linked(folder):
+            folder.rmdir()
+            folder.symlink_to(folder.parent, target_is_directory=True)
+
+        for layout, expected in [
+            (None, "missing"), (lambda d: None, "empty"), (extra, "multiple"),
+            (lambda d: (d / "private-name").touch(), "unexpected_name"),
+            (lambda d: (d / "provider.tar").symlink_to(REPORT), "non_regular"),
+            (linked, "not_directory"),
+        ]:
+            with self.subTest(expected=expected):
+                summary, markdown = self.report(
+                    job="full-regression", transport=layout,
+                    version=("cargo-deny 0.19.9 private-output\n", 0),
+                )
+                self.assertEqual(summary["full_post_run"]["provider_transport"], expected)
+                self.assertEqual(summary["full_post_run"]["cargo_deny_version"], "mismatch")
+                self.assertNotIn("private-", markdown + json.dumps(summary))
+        for version, expected in [(None, "unavailable"), (("error", 1), "failed")]:
+            summary, _ = self.report(job="full-regression", version=version, deny_available=False)
+            self.assertEqual(summary["full_post_run"]["cargo_deny_version"], expected)
+            self.assertEqual(summary["cargo_deny_rc"], 127)
 
     def test_missing_scanner_is_unknown_not_a_hit(self):
         summary, markdown = self.report()

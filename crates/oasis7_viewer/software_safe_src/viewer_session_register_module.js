@@ -185,6 +185,7 @@ export function createViewerSessionRegisterModule({
       && (state.auth.runtimeStatus === "registered" || state.auth.runtimeStatus === "registered_unbound")
       && !forceRebind
       && options?.renewAuthorization !== true
+      && (!options?.requireBindingEpoch || (state.auth.sessionEpoch != null && state.auth.bindingEpoch != null))
       && (normalizedRequestedAgentId == null || normalizedRequestedAgentId === state.auth.boundAgentId)
     ) {
       return state.auth;

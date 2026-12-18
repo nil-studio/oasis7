@@ -19,7 +19,8 @@ fn frozen_legacy_scheduler_originals_survive_both_consensus_envelopes() {
     .unwrap();
     let records = baseline["records"].as_array().unwrap();
     assert_eq!(records.len(), 19);
-    let memory = MemoryBudget::new(16 << 20, 0).unwrap();
+    use crate::consensus_action_payload::catalog_tests;
+    let memory = catalog_tests::pool();
     for record in records {
         let original = record["json"].as_str().unwrap();
         let payload: WorldServicePayloadV1 = serde_json::from_str(original).unwrap();
@@ -129,6 +130,68 @@ fn frozen_legacy_scheduler_originals_survive_both_consensus_envelopes() {
             // Compare both representations before releasing the typed owner.
             // The decode cap covers the typed root and children, not just wire bytes.
             let maximum = 16 << 20;
+            catalog_tests::assert_refunds(&paid, &memory, &work, maximum);
+            let unified = crate::consensus_action_payload::decode_paid_consensus_catalog_v1(
+                &paid,
+                &memory,
+                &mut work,
+                &mut || false,
+                maximum,
+            )
+            .unwrap();
+            assert_eq!(unified.value(), &envelope);
+            assert_eq!(
+                memory.used(),
+                paid.reserved_bytes() + unified.reserved_bytes()
+            );
+            let baseline = memory.used();
+            let before = work.bytes_remaining;
+            let foreign = MemoryBudget::new(maximum, 0).unwrap();
+            assert!(matches!(
+                convert_paid_catalog_runtime_intent_v1(
+                    &unified,
+                    &foreign,
+                    &mut work,
+                    &mut || false,
+                    maximum
+                ),
+                Err(RuntimeIntentConversionError::Decode(
+                    oasis7_proto::budgeted_cbor::DecodeError::Memory
+                ))
+            ));
+            assert_eq!(foreign.used(), 0);
+            assert_eq!(work.bytes_remaining, before);
+            let converted = convert_paid_catalog_runtime_intent_v1(
+                &unified,
+                &memory,
+                &mut work,
+                &mut || false,
+                maximum,
+            );
+            match &envelope.body {
+                ConsensusActionPayloadBody::RuntimeAction { .. } => {
+                    let converted = converted.unwrap();
+                    assert!(work.bytes_remaining < before);
+                    assert_eq!(memory.used(), baseline + converted.reserved_bytes());
+                    drop(unified);
+                    assert_eq!(memory.used(), retained + converted.reserved_bytes());
+                    assert!(converted.uses_budget(&memory));
+                    assert_eq!(converted.value(), &request);
+                }
+                ConsensusActionPayloadBody::WorldServiceIntent { .. } => {
+                    assert!(matches!(
+                        converted,
+                        Err(RuntimeIntentConversionError::Decode(
+                            oasis7_proto::budgeted_cbor::DecodeError::Invalid
+                        ))
+                    ));
+                    assert_eq!(work.bytes_remaining, before);
+                    assert_eq!(memory.used(), baseline);
+                    drop(unified);
+                }
+                _ => unreachable!(),
+            }
+            assert_eq!(memory.used(), paid.reserved_bytes());
             let before = work.bytes_remaining;
             let typed =
                 decode_paid_native_catalog_v1(&paid, &memory, &mut work, &mut || false, maximum)
@@ -214,11 +277,15 @@ fn frozen_legacy_scheduler_originals_survive_both_consensus_envelopes() {
                     assert_eq!(memory.used(), baseline);
                     // Retry against the same owners after pressure clears.
                     let start = work.bytes_remaining;
+                    let mut polls = 0usize;
                     let converted = convert_paid_runtime_intent_v1(
                         &typed,
                         &memory,
                         &mut work,
-                        &mut || false,
+                        &mut || {
+                            polls += 1;
+                            false
+                        },
                         maximum,
                     )
                     .unwrap();
@@ -233,6 +300,28 @@ fn frozen_legacy_scheduler_originals_survive_both_consensus_envelopes() {
                     verify_read_request("scheduler", signed).unwrap();
                     drop(converted);
                     assert_eq!(memory.used(), baseline);
+                    // Replay up to the final cancellation check without pinning
+                    // the verifier's poll count to a particular implementation.
+                    assert!(polls > 0);
+                    let mut replay = allowance();
+                    let mut seen = 0usize;
+                    assert!(matches!(
+                        convert_paid_runtime_intent_v1(
+                            &typed,
+                            &memory,
+                            &mut replay,
+                            &mut || {
+                                seen += 1;
+                                seen >= polls
+                            },
+                            maximum
+                        ),
+                        Err(RuntimeIntentConversionError::Decode(
+                            oasis7_proto::budgeted_cbor::DecodeError::Cancelled
+                        ))
+                    ));
+                    assert_eq!(memory.used(), baseline);
+                    assert_eq!(actual, expected);
                     let mut short = allowance();
                     short.bytes_remaining = start - work.bytes_remaining - 1;
                     assert!(matches!(
@@ -319,7 +408,7 @@ fn typed_scheduler_refusal_releases_scratch_and_preserves_public_json() {
     .unwrap();
     let mut unknown = valid.clone();
     unknown["signed_payload"]["payload"]["request"]["unexpected_field"] = Value::Bool(true);
-    let mut malformed = valid;
+    let mut malformed = valid.clone();
     malformed["signed_payload"]["payload"]["request"]["agent_id"] = Value::Bool(false);
 
     let maximum = 16 << 20;
@@ -362,7 +451,78 @@ fn typed_scheduler_refusal_releases_scratch_and_preserves_public_json() {
         }
         drop(source);
         assert_eq!(memory.used(), raw.reserved_bytes());
-        drop(raw);
+
+        // The Host admits public JSON before converting the nested request.
+        // Keep a valid prefix live while the second conversion fails.
+        let first = ConsensusActionPayloadEnvelope::from_runtime_action(
+            runtime::Action::WorldServiceIntent {
+                request: valid.clone(),
+            },
+        );
+        let prefix = encode_paid_canonical_consensus_payload_v1(
+            &first,
+            &memory,
+            &mut work,
+            &mut || false,
+            maximum,
+        )
+        .unwrap();
+        let inputs = [prefix, raw];
+        let original_bytes = memory.used();
+        assert!(
+            !probe_paid_consensus_batch_for_simulator_v1(
+                &inputs[..1],
+                &memory,
+                &mut work,
+                &mut || false,
+                maximum,
+            )
+            .unwrap()
+        );
+        assert_eq!(memory.used(), original_bytes);
+        assert!(matches!(
+            probe_paid_consensus_batch_for_simulator_v1(
+                &inputs,
+                &memory,
+                &mut work,
+                &mut || false,
+                maximum,
+            ),
+            Err(RuntimeIntentConversionError::Decode(DecodeError::Invalid))
+        ));
+        assert_eq!(memory.used(), original_bytes);
+        let batch =
+            decode_paid_consensus_batch_v1(&inputs, &memory, &mut work, &mut || false, maximum)
+                .unwrap();
+        let retained = convert_paid_catalog_runtime_intent_v1(
+            &batch[0],
+            &memory,
+            &mut work,
+            &mut || false,
+            maximum,
+        )
+        .unwrap();
+        let baseline = memory.used();
+        let before = work.bytes_remaining;
+        assert!(matches!(
+            convert_paid_catalog_runtime_intent_v1(
+                &batch[1],
+                &memory,
+                &mut work,
+                &mut || false,
+                maximum,
+            ),
+            Err(RuntimeIntentConversionError::Decode(DecodeError::Invalid))
+        ));
+        assert!(work.bytes_remaining < before);
+        assert_eq!(memory.used(), baseline);
+        assert_eq!(batch[1].value(), &envelope);
+        drop(batch);
+        drop(inputs);
+        assert_eq!(memory.used(), retained.reserved_bytes());
+        assert_eq!(serde_json::to_value(retained.value()).unwrap(), valid);
+        drop(retained);
+
         assert_eq!(memory.used(), 0);
     }
 }

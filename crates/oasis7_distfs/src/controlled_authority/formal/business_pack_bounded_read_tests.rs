@@ -288,3 +288,32 @@ fn memory_and_continuous_work_are_admitted_and_released() {
     assert_eq!(w.remaining_read_bytes, 0);
     assert_eq!(memory.used(), 0);
 }
+
+#[test]
+fn legacy_sync_probe_counts_completed_reads_per_request() {
+    let f = Fixture::new();
+    let a = raw(&f, b"first");
+    let b = raw(&f, b"second");
+    let memory = memory();
+    sync_probe::begin();
+    for (id, path) in [&a, &a, &b] {
+        let owner =
+            read_legacy_unknown_length_durable_v1(path, id, 100, &memory, &mut work(), &mut || {
+                false
+            })
+            .unwrap()
+            .unwrap();
+        drop(owner);
+    }
+    let sample = sync_probe::finish().unwrap();
+    assert_eq!((sample.completed, sample.adjacent_same_file), (3, 1));
+    assert!(sample.longest <= sample.total);
+    assert_eq!(memory.used(), 0);
+    sync_probe::begin();
+    assert!(
+        read_legacy_unknown_length_durable_v1(&b.1, &b.0, 100, &memory, &mut work(), &mut || true,)
+            .is_err()
+    );
+    assert_eq!(sync_probe::finish().unwrap().completed, 0);
+    assert!(sync_probe::finish().is_none());
+}

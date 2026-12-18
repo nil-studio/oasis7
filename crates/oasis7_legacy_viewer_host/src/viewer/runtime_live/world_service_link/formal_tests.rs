@@ -1,6 +1,5 @@
 use super::*;
-#[path = "formal_read_fixtures.rs"]
-mod fixtures;
+use crate::formal_read_fixtures as fixtures;
 use crate::world_service::{
     SignedReadRequest, authority, client::FormalReadTrustConfigV1,
     formal_projection::ProjectionAudienceV1, formal_read::*, projection::WorldServiceProjection,
@@ -111,7 +110,7 @@ fn configured_formal_viewer_refresh_consumes_qualified_projection_without_change
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = format!("http://{}", listener.local_addr().unwrap());
     let server = thread::spawn(move || {
-        for _ in 0..2 {
+        for _ in 0..4 {
             let (mut stream, _) = listener.accept().unwrap();
             stream
                 .set_read_timeout(Some(Duration::from_secs(5)))
@@ -181,15 +180,105 @@ fn configured_formal_viewer_refresh_consumes_qualified_projection_without_change
     };
     let first =
         prepare_world_service_update(config.clone(), None, vec![], Default::default()).unwrap();
-    let first_view = first.verified_view.unwrap();
+    assert!(first.world.is_some());
+    let first_view = first.verified_view.clone();
     assert!(first_view.formal_commit().is_some());
     assert_eq!(
         first_view.projection().state.time,
         world.snapshot().state.time
     );
-    let second =
-        prepare_world_service_update(config, Some(first_view), vec![], Default::default()).unwrap();
-    assert!(second.verified_view.unwrap().formal_commit().is_some());
-    assert!(second.service_events.unwrap().is_empty());
+    let mut viewer =
+        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
+            .unwrap();
+    viewer.config.world_id = config.expected_world.world_id.clone();
+    viewer.config.world_service = Some(config.clone());
+    let mut session = RuntimeLiveSession::new();
+    assert!(
+        viewer
+            .apply_chain_linked_runtime_update(first, &mut session)
+            .unwrap()
+            .advanced
+    );
+    let fetch = || {
+        prepare_world_service_update(
+            config.clone(),
+            Some(first_view.clone()),
+            vec![],
+            Default::default(),
+        )
+        .unwrap()
+    };
+    let stale = fetch();
+    assert!(stale.verified_view.formal_commit().is_some());
+    assert!(stale.service_events.is_empty());
+    assert!(stale.world.is_none());
+    assert!(viewer.can_reuse_service_refresh(&stale).unwrap());
+
+    // Neither a missing proof pin nor a changed one may inherit this read.
+    viewer
+        .config
+        .world_service
+        .as_mut()
+        .unwrap()
+        .formal_read_trust = None;
+    assert!(!viewer.can_reuse_service_refresh(&stale).unwrap());
+    assert!(viewer.published_verified_service_view().is_none());
+    viewer.config.world_service = Some(config.clone());
+    viewer
+        .config
+        .world_service
+        .as_mut()
+        .unwrap()
+        .formal_read_trust
+        .as_mut()
+        .unwrap()
+        .checkpoint_digest
+        .push('0');
+    let batch = viewer.next_authoritative_batch_id;
+    let rejected = viewer
+        .apply_chain_linked_runtime_update(stale, &mut session)
+        .unwrap();
+    assert!(!rejected.advanced && rejected.responses.is_empty());
+    assert!(viewer.published_spatial_source("public").is_none());
+    assert!(viewer.initial_snapshot_recovery(None).unwrap().is_none());
+
+    // The rejected result must not displace the original working publication.
+    viewer.config.world_service = Some(config.clone());
+    let repeat = fetch();
+    assert!(viewer.can_reuse_service_refresh(&repeat).unwrap());
+    let dispatch = viewer
+        .apply_chain_linked_runtime_update(repeat, &mut session)
+        .unwrap();
+    assert!(!dispatch.advanced && dispatch.responses.is_empty());
+    assert_eq!(viewer.next_authoritative_batch_id, batch);
+    let wire = viewer.compat_snapshot_for_session(&mut session);
+    assert!(
+        viewer
+            .initial_snapshot_recovery(Some(&wire))
+            .unwrap()
+            .is_some()
+    );
+    assert!(viewer.published_spatial_source("public").is_some());
+
+    // A non-spatial mutation of an empty installation still requires repair.
+    let mut drift = viewer.world.state().clone();
+    drift.reputation_scores.insert("local-drift".into(), 100);
+    viewer.world = oasis7_runtime_host::world::new_with_state(drift);
+    let repair = fetch();
+    assert!(repair.world.is_none());
+    assert!(!viewer.can_reuse_service_refresh(&repair).unwrap());
+    assert!(
+        viewer
+            .apply_chain_linked_runtime_update(repair, &mut session)
+            .unwrap()
+            .advanced
+    );
+    assert!(
+        !viewer
+            .world
+            .state()
+            .reputation_scores
+            .contains_key("local-drift")
+    );
     server.join().unwrap();
 }

@@ -445,100 +445,103 @@ fn schedule_recipe_with_module_blocks_atomic_commit_when_byproduct_validation_fa
 
 #[cfg(feature = "test_tier_full")]
 #[test]
-fn industrial_integrity_schedule_recipe_with_module_rejects_plan_over_requested_batches_before_sink()
- {
-    let mut world = World::new();
-    world.submit_action(Action::RegisterAgent {
-        agent_id: "builder-a".to_string(),
-        pos: pos(0, 0),
-    });
-    world.step().expect("register agent");
+fn schedule_recipe_with_module_rejects_non_owner_or_over_requested_batches_before_sink() {
+    for (label, requester, accepted_batches, expect_module_call) in [
+        ("batch-bound", "builder-a", 2u32, true),
+        ("module-owner", "builder-b", 1u32, false),
+    ] {
+        let mut world = World::new();
+        for (agent_id, x) in [("builder-a", 0), ("builder-b", 1)] {
+            world.submit_action(Action::RegisterAgent {
+                agent_id: agent_id.to_string(),
+                pos: pos(x, 0),
+            });
+            world.step().expect("register agent");
+        }
+        world
+            .set_material_balance("steel_plate", 10)
+            .expect("seed steel");
+        world
+            .set_material_balance("circuit_board", 2)
+            .expect("seed circuits");
+        let factory_id = format!("factory.recipe.{label}");
+        let module_id = format!("m4.recipe.{label}");
+        let spec = factory_spec(&factory_id, 1, 1);
+        prepare_module_test_factory_build(&mut world, "builder-a", "site-1", &spec);
+        world.submit_action(Action::BuildFactory {
+            builder_agent_id: "builder-a".to_string(),
+            site_id: "site-1".to_string(),
+            spec,
+        });
+        world.step().expect("start build");
+        world.step().expect("complete build");
+        world
+            .set_ledger_material_balance(MaterialLedgerId::site("site-1"), "iron_ingot", 2)
+            .expect("seed recipe input");
+        world.set_resource_balance(ResourceKind::Electricity, 40);
+        activate_pure_module(&mut world, &module_id, label.as_bytes());
+        world.submit_action(Action::ScheduleRecipeWithModule {
+            requester_agent_id: requester.to_string(),
+            factory_id,
+            recipe_id: format!("recipe.{label}"),
+            module_id,
+            desired_batches: 1,
+            deterministic_seed: 20260214,
+        });
 
-    world
-        .set_material_balance("steel_plate", 10)
-        .expect("seed steel");
-    world
-        .set_material_balance("circuit_board", 2)
-        .expect("seed circuits");
-    world
-        .set_material_balance("iron_ingot", 1)
-        .expect("seed recipe input");
-    world.set_resource_balance(ResourceKind::Electricity, 40);
-    let spec = factory_spec("factory.recipe.batch-bound", 1, 1);
-    prepare_module_test_factory_build(&mut world, "builder-a", "site-1", &spec);
-    world.submit_action(Action::BuildFactory {
-        builder_agent_id: "builder-a".to_string(),
-        site_id: "site-1".to_string(),
-        spec,
-    });
-    world.step().expect("start build");
-    world.step().expect("build complete");
-    activate_pure_module(
-        &mut world,
-        "m4.recipe.batch-bound",
-        b"batch-bound-recipe-module",
-    );
-    world.submit_action(Action::ScheduleRecipeWithModule {
-        requester_agent_id: "builder-a".to_string(),
-        factory_id: "factory.recipe.batch-bound".to_string(),
-        recipe_id: "recipe.batch-bound".to_string(),
-        module_id: "m4.recipe.batch-bound".to_string(),
-        desired_batches: 1,
-        deterministic_seed: 20260214,
-    });
+        let input_before =
+            world.ledger_material_balance(&MaterialLedgerId::site("site-1"), "iron_ingot");
+        let power_before = world.resource_balance(ResourceKind::Electricity);
+        let journal_start = world.journal().events.len();
+        let mut sandbox = CaptureContextSandbox::with_outputs(vec![ModuleOutput {
+            new_state: None,
+            effects: Vec::new(),
+            emits: vec![ModuleEmit {
+                kind: "economy.recipe_execution_plan".to_string(),
+                payload: serde_json::to_value(RecipeExecutionPlan::accepted(
+                    accepted_batches,
+                    vec![MaterialStack::new("iron_ingot", 1)],
+                    vec![MaterialStack::new("gear", 2)],
+                    Vec::new(),
+                    10,
+                    1,
+                ))
+                .expect("serialize recipe plan"),
+            }],
+            tick_lifecycle: None,
+            output_bytes: 256,
+        }]);
+        world
+            .step_with_modules(&mut sandbox)
+            .expect("reject invalid module recipe schedule");
 
-    let input_before = world.material_balance("iron_ingot");
-    let power_before = world.resource_balance(ResourceKind::Electricity);
-    let journal_start = world.journal().events.len();
-    let output = ModuleOutput {
-        new_state: None,
-        effects: Vec::new(),
-        emits: vec![ModuleEmit {
-            kind: "economy.recipe_execution_plan".to_string(),
-            payload: serde_json::to_value(RecipeExecutionPlan::accepted(
-                2,
-                vec![MaterialStack::new("iron_ingot", 1)],
-                vec![MaterialStack::new("gear", 2)],
-                Vec::new(),
-                10,
-                1,
-            ))
-            .expect("serialize over-accepted recipe plan"),
-        }],
-        tick_lifecycle: None,
-        output_bytes: 256,
-    };
-    let mut sandbox = FixedSandbox::succeed(output);
-    world
-        .step_with_modules(&mut sandbox)
-        .expect("over-accepted recipe plan should produce a rejection event");
-
-    assert_eq!(world.pending_recipe_jobs_len(), 0);
-    assert_eq!(world.material_balance("iron_ingot"), input_before);
-    assert_eq!(
-        world.resource_balance(ResourceKind::Electricity),
-        power_before,
-        "over-accepted plan must reject before power sink"
-    );
-    assert!(
-        !world.journal().events[journal_start..].iter().any(|event| {
+        assert_eq!(!sandbox.requests.is_empty(), expect_module_call);
+        assert_eq!(world.pending_recipe_jobs_len(), 0);
+        assert_eq!(
+            world.ledger_material_balance(&MaterialLedgerId::site("site-1"), "iron_ingot"),
+            input_before
+        );
+        assert_eq!(
+            world.resource_balance(ResourceKind::Electricity),
+            power_before
+        );
+        assert!(!world.journal().events[journal_start..].iter().any(|e| {
             matches!(
-                &event.body,
+                &e.body,
                 WorldEventBody::Domain(DomainEvent::RecipeStarted { .. })
             )
-        })
-    );
-    assert!(world.journal().events[journal_start..].iter().any(|event| {
-        matches!(
-            &event.body,
-            WorldEventBody::Domain(DomainEvent::ActionRejected {
-                reason: RejectReason::RuleDenied { notes },
-                ..
-            }) if notes.iter().any(|note| {
-                note.contains("accepted_batches") || note.contains("desired_batches")
-            })
-        )
-    }));
+        }));
+        assert!(world.journal().events[journal_start..].iter().any(|event| {
+            matches!(
+                &event.body,
+                WorldEventBody::Domain(DomainEvent::ActionRejected {
+                    reason: RejectReason::RuleDenied { notes },
+                    ..
+                }) if !expect_module_call
+                    || notes.iter().any(|n| n.contains("accepted_batches") || n.contains("desired_batches"))
+            )
+        }));
+    }
 }
 
 #[cfg(feature = "test_tier_full")]
@@ -1087,106 +1090,6 @@ fn schedule_recipe_post_action_uses_primary_result_event_before_followup() {
         }
         other => panic!("expected FactoryProductionResumed, got {other:?}"),
     }
-}
-
-#[cfg(feature = "test_tier_full")]
-#[test]
-fn non_owner_schedule_recipe_with_module_rejects_before_module_plan_or_sink() {
-    let mut world = World::new();
-    world.submit_action(Action::RegisterAgent {
-        agent_id: "builder-a".to_string(),
-        pos: pos(0, 0),
-    });
-    world.step().expect("register owner");
-    world.submit_action(Action::RegisterAgent {
-        agent_id: "builder-b".to_string(),
-        pos: pos(1, 0),
-    });
-    world.step().expect("register non-owner");
-    world
-        .set_material_balance("steel_plate", 10)
-        .expect("seed steel");
-    world
-        .set_material_balance("circuit_board", 2)
-        .expect("seed circuits");
-    let spec = factory_spec("factory.recipe.module-owner", 1, 1);
-    prepare_module_test_factory_build(&mut world, "builder-a", "site-1", &spec);
-    world.submit_action(Action::BuildFactory {
-        builder_agent_id: "builder-a".to_string(),
-        site_id: "site-1".to_string(),
-        spec,
-    });
-    world.step().expect("start build");
-    world.step().expect("complete build");
-    world
-        .set_ledger_material_balance(MaterialLedgerId::site("site-1"), "iron_ingot", 2)
-        .expect("seed recipe input");
-    world.set_resource_balance(ResourceKind::Electricity, 30);
-    activate_pure_module(
-        &mut world,
-        "m4.recipe.module-owner",
-        b"recipe-module-owner-guard",
-    );
-    world.submit_action(Action::ScheduleRecipeWithModule {
-        requester_agent_id: "builder-b".to_string(),
-        factory_id: "factory.recipe.module-owner".to_string(),
-        recipe_id: "recipe.module-owner".to_string(),
-        module_id: "m4.recipe.module-owner".to_string(),
-        desired_batches: 1,
-        deterministic_seed: 20260818,
-    });
-
-    let input_before =
-        world.ledger_material_balance(&MaterialLedgerId::site("site-1"), "iron_ingot");
-    let power_before = world.resource_balance(ResourceKind::Electricity);
-    let journal_start = world.journal().events.len();
-    let mut sandbox = CaptureContextSandbox::with_outputs(vec![ModuleOutput {
-        new_state: None,
-        effects: Vec::new(),
-        emits: vec![ModuleEmit {
-            kind: "economy.recipe_execution_plan".to_string(),
-            payload: serde_json::to_value(RecipeExecutionPlan::accepted(
-                1,
-                vec![MaterialStack::new("iron_ingot", 2)],
-                vec![MaterialStack::new("gear", 1)],
-                Vec::new(),
-                5,
-                1,
-            ))
-            .expect("serialize owner-guard recipe plan"),
-        }],
-        tick_lifecycle: None,
-        output_bytes: 256,
-    }]);
-
-    world
-        .step_with_modules(&mut sandbox)
-        .expect("reject non-owner module schedule");
-
-    assert!(
-        sandbox.requests.is_empty(),
-        "non-owner schedule must be rejected before invoking the recipe module"
-    );
-    assert_eq!(world.pending_recipe_jobs_len(), 0);
-    assert_eq!(
-        world.ledger_material_balance(&MaterialLedgerId::site("site-1"), "iron_ingot"),
-        input_before,
-        "non-owner module schedule must not sink input"
-    );
-    assert_eq!(
-        world.resource_balance(ResourceKind::Electricity),
-        power_before,
-        "non-owner module schedule must not sink power"
-    );
-    assert!(world.journal().events[journal_start..].iter().any(|event| {
-        matches!(
-            &event.body,
-            WorldEventBody::Domain(DomainEvent::ActionRejected {
-                reason: RejectReason::RuleDenied { .. },
-                ..
-            })
-        )
-    }));
 }
 
 #[path = "economy_module_origin_tests.rs"]

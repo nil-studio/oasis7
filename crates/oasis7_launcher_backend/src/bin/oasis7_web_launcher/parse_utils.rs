@@ -1,3 +1,4 @@
+use super::{RETIRED_SCENARIO_OPTION, is_retired_scenario_option};
 use multiaddr::Multiaddr;
 
 const MULTIADDR_EXAMPLE: &str = "/dns4/bootstrap1.oasis7.tech/tcp/5612";
@@ -34,9 +35,13 @@ pub(super) fn next_value<'a, I>(
 where
     I: Iterator<Item = &'a str>,
 {
-    iter.next()
-        .map(str::to_string)
-        .ok_or_else(|| format!("{flag} requires a value"))
+    let value = iter
+        .next()
+        .ok_or_else(|| format!("{flag} requires a value"))?;
+    if is_retired_scenario_option(value) {
+        return Err(RETIRED_SCENARIO_OPTION.into());
+    }
+    Ok(value.to_string())
 }
 
 pub(super) fn parse_port(raw: &str, label: &str) -> Result<u16, String> {

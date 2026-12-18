@@ -800,17 +800,22 @@ fn restricted_grant_issue_records_metadata_and_moves_treasury_to_restricted_bala
     }
 }
 
-#[test]
-fn expired_restricted_grant_returns_remaining_balance_and_redirects_release_refund_to_treasury() {
+fn assert_terminated_restricted_grant_redirects_release_refund_to_treasury(
+    amount: u64,
+    issuance_reason: &str,
+    expires_at_epoch: u64,
+    expected_post_claim_balance: u64,
+    revoke_reason: Option<&str>,
+) {
     let mut world = setup_claim_world_with_treasury(1_000, 150, 0);
     allowlist_restricted_grant_admins(&mut world, &["liveops"]);
 
     world.submit_action(Action::IssueRestrictedStarterClaimGrant {
         issuer_account_id: "liveops".to_string(),
         beneficiary_account_id: "alice".to_string(),
-        amount: 500,
-        issuance_reason: "preview_allowlist".to_string(),
-        expires_at_epoch: 6,
+        amount,
+        issuance_reason: issuance_reason.to_string(),
+        expires_at_epoch,
     });
     world.step().expect("issue restricted grant");
 
@@ -823,14 +828,28 @@ fn expired_restricted_grant_returns_remaining_balance_and_redirects_release_refu
     assert_eq!(claim.claim_bond_locked_restricted_amount, 200);
     assert_eq!(
         world.main_token_restricted_starter_claim_balance("alice"),
-        175
+        expected_post_claim_balance
     );
 
-    world.step().expect("expire grant and settle upkeep");
-    let grant = world
-        .restricted_starter_claim_grant("alice")
-        .expect("grant still tracked after expiry");
-    assert_eq!(grant.status, RestrictedStarterClaimGrantStatus::Expired);
+    if let Some(reason) = revoke_reason {
+        world.submit_action(Action::RevokeRestrictedStarterClaimGrant {
+            issuer_account_id: "liveops".to_string(),
+            beneficiary_account_id: "alice".to_string(),
+            revoke_reason: reason.to_string(),
+        });
+        world.step().expect("revoke restricted grant");
+        let grant = world
+            .restricted_starter_claim_grant("alice")
+            .expect("revoked grant remains tracked");
+        assert_eq!(grant.status, RestrictedStarterClaimGrantStatus::Revoked);
+        assert_eq!(grant.status_reason.as_deref(), Some(reason));
+    } else {
+        world.step().expect("expire grant and settle upkeep");
+        let grant = world
+            .restricted_starter_claim_grant("alice")
+            .expect("grant still tracked after expiry");
+        assert_eq!(grant.status, RestrictedStarterClaimGrantStatus::Expired);
+    }
     assert_eq!(
         world.main_token_restricted_starter_claim_balance("alice"),
         0
@@ -840,25 +859,26 @@ fn expired_restricted_grant_returns_remaining_balance_and_redirects_release_refu
         claimer_agent_id: "alice".to_string(),
         target_agent_id: "bob".to_string(),
     });
-    world.step().expect("request release after grant expiry");
+    world
+        .step()
+        .expect("request release after grant termination");
     for _ in 0..claim.release_cooldown_epochs.saturating_sub(1) {
-        world.step().expect("advance release cooldown after expiry");
+        world.step().expect("advance release cooldown");
     }
-    world.step().expect("finalize release after grant expiry");
+    world.step().expect("finalize release");
 
     let released_event = world
         .journal()
         .events
         .iter()
         .rev()
-        .find(|event| {
+        .find(|e| {
             matches!(
-                event.body,
+                e.body,
                 WorldEventBody::Domain(DomainEvent::AgentClaimReleased { .. })
             )
         })
         .expect("missing AgentClaimReleased event");
-
     match &released_event.body {
         WorldEventBody::Domain(DomainEvent::AgentClaimReleased {
             refunded_bond_restricted_amount,
@@ -881,6 +901,17 @@ fn expired_restricted_grant_returns_remaining_balance_and_redirects_release_refu
     assert_eq!(
         world.main_token_restricted_starter_claim_balance("alice"),
         0
+    );
+}
+
+#[test]
+fn expired_restricted_grant_returns_remaining_balance_and_redirects_release_refund_to_treasury() {
+    assert_terminated_restricted_grant_redirects_release_refund_to_treasury(
+        500,
+        "preview_allowlist",
+        6,
+        175,
+        None,
     );
 }
 
@@ -927,210 +958,84 @@ fn expired_restricted_grants_follow_btreemap_account_order() {
 
 #[test]
 fn revoked_restricted_grant_returns_spendable_balance_and_redirects_release_refund_to_treasury() {
-    let mut world = setup_claim_world_with_treasury(1_000, 150, 0);
-    allowlist_restricted_grant_admins(&mut world, &["liveops"]);
-
-    world.submit_action(Action::IssueRestrictedStarterClaimGrant {
-        issuer_account_id: "liveops".to_string(),
-        beneficiary_account_id: "alice".to_string(),
-        amount: 400,
-        issuance_reason: "qa_seed".to_string(),
-        expires_at_epoch: 10,
-    });
-    world.step().expect("issue restricted grant");
-
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "alice".to_string(),
-        target_agent_id: "bob".to_string(),
-    });
-    world.step().expect("claim with restricted grant");
-    let claim = world.agent_claim("bob").expect("claim exists").clone();
-    assert_eq!(
-        world.main_token_restricted_starter_claim_balance("alice"),
-        75
-    );
-
-    world.submit_action(Action::RevokeRestrictedStarterClaimGrant {
-        issuer_account_id: "liveops".to_string(),
-        beneficiary_account_id: "alice".to_string(),
-        revoke_reason: "campaign_closed".to_string(),
-    });
-    world.step().expect("revoke restricted grant");
-
-    let grant = world
-        .restricted_starter_claim_grant("alice")
-        .expect("revoked grant remains tracked");
-    assert_eq!(grant.status, RestrictedStarterClaimGrantStatus::Revoked);
-    assert_eq!(grant.status_reason.as_deref(), Some("campaign_closed"));
-    assert_eq!(
-        world.main_token_restricted_starter_claim_balance("alice"),
-        0
-    );
-
-    world.submit_action(Action::ReleaseAgentClaim {
-        claimer_agent_id: "alice".to_string(),
-        target_agent_id: "bob".to_string(),
-    });
-    world.step().expect("request release after revoke");
-    for _ in 0..claim.release_cooldown_epochs.saturating_sub(1) {
-        world.step().expect("advance release cooldown after revoke");
-    }
-    world.step().expect("finalize release after revoke");
-
-    let released_event = world
-        .journal()
-        .events
-        .iter()
-        .rev()
-        .find(|event| {
-            matches!(
-                event.body,
-                WorldEventBody::Domain(DomainEvent::AgentClaimReleased { .. })
-            )
-        })
-        .expect("missing AgentClaimReleased event");
-
-    match &released_event.body {
-        WorldEventBody::Domain(DomainEvent::AgentClaimReleased {
-            refunded_bond_restricted_amount,
-            refunded_bond_restricted_sink,
-            refunded_bond_restricted_sink_bucket_id,
-            ..
-        }) => {
-            assert_eq!(*refunded_bond_restricted_amount, 200);
-            assert_eq!(
-                *refunded_bond_restricted_sink,
-                RestrictedStarterClaimRefundSink::SourceTreasuryBucket
-            );
-            assert_eq!(
-                refunded_bond_restricted_sink_bucket_id,
-                MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL
-            );
-        }
-        other => panic!("expected AgentClaimReleased, got {other:?}"),
-    }
-    assert_eq!(
-        world.main_token_restricted_starter_claim_balance("alice"),
-        0
+    assert_terminated_restricted_grant_redirects_release_refund_to_treasury(
+        400,
+        "qa_seed",
+        10,
+        75,
+        Some("campaign_closed"),
     );
 }
 
 #[test]
-fn restricted_grant_issue_rejects_when_admin_registry_is_missing() {
-    let mut world = setup_claim_world_with_treasury(1_000, 0, 0);
-    let journal_len_before = world.journal().events.len();
-
-    world.submit_action(Action::IssueRestrictedStarterClaimGrant {
-        issuer_account_id: "liveops".to_string(),
-        beneficiary_account_id: "alice".to_string(),
-        amount: 325,
-        issuance_reason: "qa_seed".to_string(),
-        expires_at_epoch: 10,
-    });
-    world.step().expect("reject issue without admin registry");
-
-    let rejection = world.journal().events[journal_len_before..]
-        .iter()
-        .find_map(|event| match &event.body {
-            WorldEventBody::Domain(DomainEvent::ActionRejected { reason, .. }) => Some(reason),
-            _ => None,
-        })
-        .expect("missing admin registry rejection event");
-    match rejection {
-        RejectReason::RuleDenied { notes } => {
-            assert!(
-                notes
-                    .iter()
-                    .any(|note| note.contains("admin registry is not configured"))
-            );
+fn restricted_grant_issue_and_revoke_enforce_admin_registry_allowlist_before_checks() {
+    for (configure_registry, revoke_existing, expected_note) in [
+        (false, false, "admin registry is not configured"),
+        (true, false, "not allowlisted admin"),
+        (true, true, "not allowlisted admin"),
+    ] {
+        let mut world = setup_claim_world_with_treasury(1_000, 0, 0);
+        if configure_registry {
+            allowlist_restricted_grant_admins(&mut world, &["liveops"]);
         }
-        other => panic!("expected rule denied, got {other:?}"),
-    }
-    assert!(world.restricted_starter_claim_grant("alice").is_none());
-}
-
-#[test]
-fn restricted_grant_issue_rejects_non_admin_issuer_before_grant_checks() {
-    let mut world = setup_claim_world_with_treasury(1_000, 0, 0);
-    allowlist_restricted_grant_admins(&mut world, &["liveops"]);
-    let journal_len_before = world.journal().events.len();
-
-    world.submit_action(Action::IssueRestrictedStarterClaimGrant {
-        issuer_account_id: "qa".to_string(),
-        beneficiary_account_id: "alice".to_string(),
-        amount: 325,
-        issuance_reason: "qa_seed".to_string(),
-        expires_at_epoch: 5,
-    });
-    world.step().expect("reject non-admin issue");
-
-    let rejection = world.journal().events[journal_len_before..]
-        .iter()
-        .find_map(|event| match &event.body {
-            WorldEventBody::Domain(DomainEvent::ActionRejected { reason, .. }) => Some(reason),
-            _ => None,
-        })
-        .expect("non-admin rejection event");
-    match rejection {
-        RejectReason::RuleDenied { notes } => {
-            assert!(
-                notes
-                    .iter()
-                    .any(|note| note.contains("not allowlisted admin"))
-            );
+        if revoke_existing {
+            world.submit_action(Action::IssueRestrictedStarterClaimGrant {
+                issuer_account_id: "liveops".to_string(),
+                beneficiary_account_id: "alice".to_string(),
+                amount: 325,
+                issuance_reason: "qa_seed".to_string(),
+                expires_at_epoch: 10,
+            });
+            world.step().expect("issue restricted grant");
         }
-        other => panic!("expected rule denied, got {other:?}"),
-    }
-    assert!(world.restricted_starter_claim_grant("alice").is_none());
-}
-
-#[test]
-fn restricted_grant_revoke_rejects_non_admin_before_issuer_match_checks() {
-    let mut world = setup_claim_world_with_treasury(1_000, 0, 0);
-    allowlist_restricted_grant_admins(&mut world, &["liveops"]);
-
-    world.submit_action(Action::IssueRestrictedStarterClaimGrant {
-        issuer_account_id: "liveops".to_string(),
-        beneficiary_account_id: "alice".to_string(),
-        amount: 325,
-        issuance_reason: "qa_seed".to_string(),
-        expires_at_epoch: 10,
-    });
-    world.step().expect("issue restricted grant");
-
-    let journal_len_before = world.journal().events.len();
-    world.submit_action(Action::RevokeRestrictedStarterClaimGrant {
-        issuer_account_id: "qa".to_string(),
-        beneficiary_account_id: "alice".to_string(),
-        revoke_reason: "qa_window_closed".to_string(),
-    });
-    world.step().expect("reject non-admin revoke");
-
-    let rejection = world.journal().events[journal_len_before..]
-        .iter()
-        .find_map(|event| match &event.body {
-            WorldEventBody::Domain(DomainEvent::ActionRejected { reason, .. }) => Some(reason),
-            _ => None,
-        })
-        .expect("non-admin revoke rejection event");
-    match rejection {
-        RejectReason::RuleDenied { notes } => {
-            assert!(
-                notes
-                    .iter()
-                    .any(|note| note.contains("not allowlisted admin"))
-            );
-            assert!(!notes.iter().any(|note| note.contains("issuer mismatch")));
+        let journal_len_before = world.journal().events.len();
+        if revoke_existing {
+            world.submit_action(Action::RevokeRestrictedStarterClaimGrant {
+                issuer_account_id: "qa".to_string(),
+                beneficiary_account_id: "alice".to_string(),
+                revoke_reason: "qa_window_closed".to_string(),
+            });
+        } else {
+            world.submit_action(Action::IssueRestrictedStarterClaimGrant {
+                issuer_account_id: if configure_registry { "qa" } else { "liveops" }.to_string(),
+                beneficiary_account_id: "alice".to_string(),
+                amount: 325,
+                issuance_reason: "qa_seed".to_string(),
+                expires_at_epoch: if configure_registry { 5 } else { 10 },
+            });
         }
-        other => panic!("expected rule denied, got {other:?}"),
-    }
-    assert_eq!(
         world
-            .restricted_starter_claim_grant("alice")
-            .expect("grant still tracked")
-            .status,
-        RestrictedStarterClaimGrantStatus::Issued
-    );
+            .step()
+            .expect("reject unauthorized restricted grant action");
+
+        let rejection = world.journal().events[journal_len_before..]
+            .iter()
+            .find_map(|event| match &event.body {
+                WorldEventBody::Domain(DomainEvent::ActionRejected { reason, .. }) => Some(reason),
+                _ => None,
+            })
+            .expect("missing admin rejection event");
+        match rejection {
+            RejectReason::RuleDenied { notes } => {
+                assert!(notes.iter().any(|note| note.contains(expected_note)));
+                if revoke_existing {
+                    assert!(!notes.iter().any(|note| note.contains("issuer mismatch")));
+                }
+            }
+            other => panic!("expected rule denied, got {other:?}"),
+        }
+        if revoke_existing {
+            assert_eq!(
+                world
+                    .restricted_starter_claim_grant("alice")
+                    .expect("grant still tracked")
+                    .status,
+                RestrictedStarterClaimGrantStatus::Issued
+            );
+        } else {
+            assert!(world.restricted_starter_claim_grant("alice").is_none());
+        }
+    }
 }
 
 #[test]

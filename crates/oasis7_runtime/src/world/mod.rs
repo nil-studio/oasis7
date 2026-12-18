@@ -34,8 +34,13 @@ mod bootstrap_power;
 #[path = "../domains/industrial/mod.rs"]
 pub mod industrial;
 pub use industrial::{
-    BuiltinFactoryStartPreview, BuiltinRecipeStartPreview, NativeBuiltinFactoryQuote,
-    NativeBuiltinRecipeQuote,
+    BatchPreset, BuiltinFactoryStartPreview, BuiltinRecipeDownstreamAffordability,
+    BuiltinRecipePresetOptionQuote, BuiltinRecipeStartPreview, FactoryDurabilityStepEvaluation,
+    FactoryDurabilityTier, NativeBuiltinFactoryQuote, NativeBuiltinRecipeLiquidityQuote,
+    NativeBuiltinRecipeQuote, build_world_paced_builtin_recipe_plan,
+    build_world_preset_builtin_recipe_plan, evaluate_world_downstream_affordability,
+    evaluate_world_factory_durability_for_recipe, resolve_world_liquidity_preset_pacing_params,
+    resolve_world_recipe_pacing_params,
 };
 mod native_resource_basis;
 mod ordinary_starter;
@@ -52,9 +57,9 @@ pub mod capability_authz;
 mod provider_terminal_authority;
 pub(crate) mod session_delegation;
 // dark: #8600
-pub(crate) mod stage_s1_paid_gameplay;
 #[cfg(test)]
 mod session_delegation_tests;
+pub(crate) mod stage_s1_paid_gameplay;
 pub use provider_terminal_authority::ProviderCapabilityAvailability;
 #[cfg(any(test, feature = "test_tier_required", feature = "test-support"))]
 mod capability_test_fixture;
@@ -63,12 +68,11 @@ mod claim_due_decision;
 mod claim_release_admission;
 mod cognition_command;
 mod cognition_economy;
+#[cfg(test)]
 mod cognition_economy_staged;
 #[path = "cognition_economy_world.rs"]
 mod cognition_economy_world;
 mod cognition_expiry;
-#[path = "paid_cognition_json_image.rs"]
-mod paid_json_image;
 mod cognition_feedback;
 mod cognition_gpd;
 mod cognition_lifecycle_event;
@@ -82,12 +86,14 @@ mod economy_product_validation;
 mod factory_build_admission;
 mod factory_service_admission;
 mod gameplay_alliance_admission;
+mod gameplay_crisis_admission;
 mod gameplay_meta_admission;
 mod gameplay_policy_admission;
-mod gameplay_crisis_admission;
 mod gameplay_proposal_admission;
 mod gameplay_vote_admission;
 mod paid_diagnostic;
+#[path = "paid_cognition_json_image.rs"]
+mod paid_json_image;
 // dark: #8600
 #[allow(dead_code)]
 mod paid_rule_preparation;
@@ -99,7 +105,7 @@ mod paid_rule_worker;
 // dark: #9169, scoped candidate accounting before full host integration.
 #[allow(dead_code)]
 mod paid_rule_budget_scope;
-// dark: #8344 — the sole paged Effects owner consumes this private stage.
+// The sole paged Effects owner consumes this private stage.
 mod effect_event_stage;
 #[cfg(test)]
 mod effect_publication_transaction_regressions;
@@ -123,6 +129,9 @@ pub(crate) use runtime_support::SharedFormalHistoryReader;
 mod gameplay_layer;
 mod gameplay_loop;
 mod governance;
+// dark: #9415, evidence consistency only.
+#[allow(dead_code)]
+mod activation_evidence;
 mod governance_authorization;
 mod governance_bft_parent;
 mod governance_bootstrap_finality_key_rotation;
@@ -135,6 +144,10 @@ mod governance_proposal_status_publication_transaction_regressions;
 mod governance_proposal_transition;
 pub(crate) mod governance_publication;
 pub(crate) mod governance_registry_publication;
+pub use governance_history_snapshot::publications::{
+    Limits as ManifestHistoryLimits, Publication as ManifestPublication,
+    Publications as ManifestPublications, collect as collect_manifest_publications,
+};
 pub use governance_history_snapshot::{
     GovernanceHistoryVerificationError, VerifiedGovernanceHistorySnapshot,
 };
@@ -180,7 +193,7 @@ mod war_settlement;
 pub use war_declaration_quote::WarDeclarationQuote;
 pub(crate) mod logistics;
 mod material_transfer_admission;
-pub use logistics::LogisticsTransferQuote;
+pub use logistics::{DIRECT_COLOCATED_QUOTE_PATH_PREFIX, LogisticsTransferQuote};
 mod market_quote_decision_preview;
 pub use market_quote_decision_preview::{MarketQuoteDecisionPreview, MarketQuoteSupplyDelta};
 mod defaults;
@@ -229,7 +242,8 @@ mod starter_claim_admission;
 mod step;
 pub(crate) mod step_staged_clock;
 pub(crate) mod step_staged_driver;
-pub(crate) mod step_staged_shared;
+#[cfg(test)]
+mod step_staged_shared;
 pub(crate) mod task_terminal_v2;
 mod tick_consensus;
 mod tick_consensus_state_root;

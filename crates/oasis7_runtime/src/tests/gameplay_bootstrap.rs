@@ -18,12 +18,24 @@ fn m5_builtin_module_ids_manifest_matches_runtime_constants() {
     assert_eq!(m5_builtin_module_ids_manifest(), expected);
 }
 
+fn bootstrapped_m5_gameplay_world() -> World {
+    static WORLD: std::sync::OnceLock<std::sync::Mutex<World>> = std::sync::OnceLock::new();
+    WORLD
+        .get_or_init(|| {
+            let mut world = World::new();
+            world
+                .install_m5_gameplay_bootstrap_modules("bootstrap")
+                .expect("install m5 gameplay modules");
+            std::sync::Mutex::new(world)
+        })
+        .lock()
+        .unwrap()
+        .clone()
+}
+
 #[test]
 fn install_m5_gameplay_bootstrap_modules_registers_and_activates() {
-    let mut world = World::new();
-    world
-        .install_m5_gameplay_bootstrap_modules("bootstrap")
-        .expect("install m5 gameplay modules");
+    let world = bootstrapped_m5_gameplay_world();
 
     for module_id in m5_builtin_module_ids_manifest() {
         assert!(has_active(&world, module_id));

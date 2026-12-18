@@ -2,8 +2,6 @@
 //! The host must authenticate and independently derive each bound.
 //! This helper does not prove a batch envelope or grant execution authority.
 
-use std::collections::BTreeMap;
-
 use crate::{
     LogicalUsage, PortError,
     rule_plan::{RulePlanLimitsV1, RulePlanV1, RuleWireBoundsV1, decode_rule_plan_v1},
@@ -76,6 +74,63 @@ pub fn bound_plan_resources(
     bound_decoded(&plan, host, resolved, persistent_live_bytes)
 }
 
+struct InstanceCalls<'a> {
+    id: &'a str,
+    used: u64,
+    limit: u64,
+}
+
+impl InstanceCalls<'_> {
+    fn charge(&mut self, batches: u64, limit: u64) -> Result<(), PortError> {
+        // Both values were checked as positive before this call.
+        if self.used != 0 && self.limit != limit {
+            return Err(PortError::InvalidData);
+        }
+        let next = add(self.used, batches)?;
+        if next > limit {
+            return Err(PortError::Limit);
+        }
+        self.limit = limit;
+        self.used = next;
+        Ok(())
+    }
+}
+
+// The first instance is charged inline. Only a second distinct instance
+// needs an index. Size it from the decoded plan, skipping the inline ID
+// and collapsing consecutive matches before the single fallible allocation.
+fn other_counters<'a>(
+    plan: &'a RulePlanV1,
+    first: &str,
+) -> Result<Vec<InstanceCalls<'a>>, PortError> {
+    let mut previous = None;
+    let runs = plan
+        .groups
+        .iter()
+        .flat_map(|group| &group.nodes)
+        .map(|node| node.instance_id.as_str())
+        .filter(|&id| id != first)
+        .filter(move |&id| previous.replace(id) != Some(id));
+    let count = runs
+        .clone()
+        .try_fold(0usize, |n, _| n.checked_add(1))
+        .ok_or(PortError::Limit)?;
+    let mut counters = Vec::new();
+    counters
+        .try_reserve_exact(count)
+        .map_err(|_| PortError::Limit)?;
+    for id in runs {
+        counters.push(InstanceCalls {
+            id,
+            used: 0,
+            limit: 0,
+        });
+    }
+    counters.sort_unstable_by_key(|entry| entry.id);
+    counters.dedup_by_key(|entry| entry.id);
+    Ok(counters)
+}
+
 pub(crate) fn bound_decoded(
     plan: &RulePlanV1,
     host: LogicalUsage,
@@ -93,7 +148,8 @@ pub(crate) fn bound_decoded(
         live_bytes: persistent_live_bytes,
         ..Default::default()
     };
-    let mut instance_calls: BTreeMap<&str, (u64, u64)> = BTreeMap::new();
+    let mut first = None;
+    let mut others = Vec::new();
     for (group, bound) in plan.groups.iter().zip(resolved) {
         if group.group_id != bound.group_id || group.nodes.len() != bound.nodes.len() {
             return Err(PortError::InvalidData);
@@ -126,16 +182,25 @@ pub(crate) fn bound_decoded(
             {
                 return Err(PortError::Limit);
             }
-            let entry = instance_calls
-                .entry(resource.instance_id)
-                .or_insert((0, resource.instance_call_limit));
-            if entry.1 != resource.instance_call_limit {
-                return Err(PortError::InvalidData);
-            }
-            entry.0 = add(entry.0, resource.batches)?;
-            if entry.0 > entry.1 {
-                return Err(PortError::Limit);
-            }
+            // Resolve the counter only after the current node has passed
+            // validation. Sorted lookup must not reorder charges or errors.
+            let first = first.get_or_insert(InstanceCalls {
+                id: &node.instance_id,
+                used: 0,
+                limit: 0,
+            });
+            let counter = if resource.instance_id == first.id {
+                first
+            } else {
+                if others.is_empty() {
+                    others = other_counters(plan, first.id)?;
+                }
+                let slot = others
+                    .binary_search_by_key(&resource.instance_id, |entry| entry.id)
+                    .map_err(|_| PortError::InvalidData)?;
+                &mut others[slot]
+            };
+            counter.charge(resource.batches, resource.instance_call_limit)?;
             usage.calls = add(usage.calls, resource.batches)?;
             accumulate(&mut usage.fuel, resource.batches, resource.fuel_per_call)?;
             accumulate(&mut usage.work, resource.batches, resource.work_per_call)?;
@@ -301,5 +366,94 @@ mod tests {
             bound_decoded(&plan, usage_limit(&plan.limits), &groups, 20),
             Err(PortError::Limit)
         );
+    }
+
+    #[test]
+    fn instance_index_counts_actual_runs_and_checks_in_plan_order() {
+        let mut plan = plan();
+        plan.limits.nodes = u64::MAX;
+        assert!(other_counters(&plan, "i").unwrap().is_empty());
+        let mut middle = plan.groups[0].nodes[0].clone();
+        middle.node_id = "m".into();
+        middle.instance_id = "a".into();
+        plan.groups[0].nodes.push(middle);
+        let counters = other_counters(&plan, "i").unwrap();
+        assert_eq!(counters.len(), 1);
+        assert_eq!(counters[0].id, "a");
+
+        plan.groups[0].max_rows = 2;
+        let check = |plan: &RulePlanV1, first, middle, last| {
+            let left = [
+                NodeResourceBound {
+                    batches: 1,
+                    ..node(first)
+                },
+                NodeResourceBound {
+                    node_id: "m",
+                    instance_id: "a",
+                    batches: 1,
+                    ..node(middle)
+                },
+            ];
+            let right = [NodeResourceBound {
+                instance_id: &plan.groups[1].nodes[0].instance_id,
+                ..node(last)
+            }];
+            let groups = [
+                GroupResourceBound {
+                    group_id: "a",
+                    nodes: &left,
+                    other_work: 0,
+                    original_events: 0,
+                    live_bytes: 0,
+                },
+                GroupResourceBound {
+                    group_id: "b",
+                    nodes: &right,
+                    other_work: 0,
+                    original_events: 0,
+                    live_bytes: 0,
+                },
+            ];
+            bound_decoded(plan, usage_limit(&plan.limits), &groups, 0)
+        };
+        // Reject a zero limit on the second node before the third can
+        // report a conflicting limit for the original instance.
+        assert_eq!(check(&plan, 3, 0, 4), Err(PortError::Limit));
+        assert_eq!(check(&plan, 3, 1, 4), Err(PortError::InvalidData));
+        assert_eq!(check(&plan, 2, 1, 2), Err(PortError::Limit));
+        assert_eq!(check(&plan, 3, 1, 3).unwrap().calls, 4);
+
+        // Reuse the indexed counter across groups instead of the inline one.
+        plan.groups[1].nodes[0].instance_id = "a".into();
+        assert_eq!(check(&plan, 1, 2, 2), Err(PortError::Limit));
+        assert_eq!(check(&plan, 1, 3, 4), Err(PortError::InvalidData));
+        assert_eq!(check(&plan, 1, 3, 3).unwrap().calls, 4);
+    }
+
+    #[test]
+    fn instance_index_sorts_and_merges_only_non_inline_counters() {
+        let mut plan = plan();
+        let template = plan.groups[0].nodes[0].clone();
+        for id in ["z", "z", "i", "a", "z"] {
+            plan.groups[0].nodes.push(RuleNodeV1 {
+                instance_id: id.into(),
+                ..template.clone()
+            });
+        }
+        let counters = other_counters(&plan, "i").unwrap();
+        assert_eq!(counters.len(), 2);
+        assert_eq!((counters[0].id, counters[1].id), ("a", "z"));
+    }
+
+    #[test]
+    fn instance_counters_reject_overflow() {
+        let mut large = InstanceCalls {
+            id: "x",
+            used: 0,
+            limit: 0,
+        };
+        large.charge(u64::MAX, u64::MAX).unwrap();
+        assert_eq!(large.charge(1, u64::MAX), Err(PortError::Limit));
     }
 }

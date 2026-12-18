@@ -205,11 +205,13 @@ OASIS7_REMOTE_LLM_USER_AGENT=curl/8.5.0
 
 ## Runtime 接入
 
+在启动 Viewer 前，从私有配置载入已授权的 World Service 端点、世界身份和读写所需凭据。核对实际服务公钥和签名读，独立验证远程 Provider 桥。
+
 ```bash
 env -u RUSTC_WRAPPER cargo run -p oasis7_launcher_backend --bin oasis7_game_launcher -- \
-  --scenario llm_bootstrap \
+  --chain-disable \
   --with-llm \
-  --agent-provider-mode provider_backed \
+  --agent-decision-source provider_backed \
   --agent-provider-backend provider_local_bridge \
   --agent-provider-contract worldsim_provider_v1 \
   --agent-provider-transport remote_https \

@@ -29,28 +29,22 @@ fn classify_transport_stability_marks_repeated_transport_errors_unstable() {
 }
 
 #[test]
-fn classify_transport_stability_ignores_reachability_diagnostics() {
-    let stability =
-        super::status_payload::classify_transport_stability(&super::ChainReplicationDebugStatus {
+fn classify_transport_stability_scores_100_across_diagnostic_noise_and_healthy_failover() {
+    let active_peer = |peer_id: &str, operator: Option<&str>| super::ChainPeerHealthStatus {
+        peer_id: peer_id.to_string(),
+        status: "active".to_string(),
+        issues: Vec::new(),
+        discovery_sources: vec!["static_bootstrap".to_string()],
+        active_path_kind: Some("direct".to_string()),
+        source_operator: operator.map(str::to_string),
+        source_asn: None,
+    };
+
+    let cases = [
+        super::ChainReplicationDebugStatus {
             local_peer_id: "peer-local".to_string(),
             connected_peers: vec!["peer-a".to_string(), "peer-b".to_string()],
-            peer_healths: vec![super::ChainPeerHealthStatus {
-                peer_id: "peer-a".to_string(),
-                status: "active".to_string(),
-                issues: Vec::new(),
-                discovery_sources: vec!["static_bootstrap".to_string()],
-                active_path_kind: Some("direct".to_string()),
-                source_operator: None,
-                source_asn: None,
-            }, super::ChainPeerHealthStatus {
-                peer_id: "peer-b".to_string(),
-                status: "active".to_string(),
-                issues: Vec::new(),
-                discovery_sources: vec!["static_bootstrap".to_string()],
-                active_path_kind: Some("direct".to_string()),
-                source_operator: None,
-                source_asn: None,
-            }],
+            peer_healths: vec![active_peer("peer-a", None), active_peer("peer-b", None)],
             registered_protocols: Vec::new(),
             protocol_retry_cooldown_peers: BTreeMap::from([(
                 "/aw/node/replication/fetch-commit/1.0.0".to_string(),
@@ -72,30 +66,11 @@ fn classify_transport_stability_ignores_reachability_diagnostics() {
                 "libp2p outgoing connection error peer=None: Transport([(/ip4/203.0.113.10/tcp/4001, Other(Custom { kind: Other, error: Connection refused }))])".to_string(),
                 "libp2p redundant connections pruned peer=peer-a count=1".to_string(),
             ],
-        });
-
-    assert!(stability.stable);
-    assert_eq!(stability.score, 100);
-    assert_eq!(stability.blocking_error_count, 0);
-    assert_eq!(stability.connection_closed_count, 0);
-    assert_eq!(stability.protocol_error_count, 0);
-}
-
-#[test]
-fn classify_transport_stability_ignores_local_peer_id_startup_noise() {
-    let stability =
-        super::status_payload::classify_transport_stability(&super::ChainReplicationDebugStatus {
+        },
+        super::ChainReplicationDebugStatus {
             local_peer_id: "validator-a".to_string(),
             connected_peers: vec!["validator-b".to_string()],
-            peer_healths: vec![super::ChainPeerHealthStatus {
-                peer_id: "validator-b".to_string(),
-                status: "active".to_string(),
-                issues: Vec::new(),
-                discovery_sources: vec!["static_bootstrap".to_string()],
-                active_path_kind: Some("direct".to_string()),
-                source_operator: Some("validator".to_string()),
-                source_asn: None,
-            }],
+            peer_healths: vec![active_peer("validator-b", Some("validator"))],
             registered_protocols: Vec::new(),
             protocol_retry_cooldown_peers: BTreeMap::new(),
             transport_retry_cooldown_peers: Vec::new(),
@@ -106,30 +81,11 @@ fn classify_transport_stability_ignores_local_peer_id_startup_noise() {
                 "libp2p outgoing connection error peer=Some(PeerId(\"validator-a\")): LocalPeerId { endpoint: Dialer { address: /ip4/39.104.204.172/tcp/6831/p2p/validator-a, role_override: Dialer } }".to_string(),
                 "libp2p connection established peer=validator-b direction=outbound addr=/ip4/39.104.205.67/tcp/6832/p2p/validator-b".to_string(),
             ],
-        });
-
-    assert!(stability.stable);
-    assert_eq!(stability.score, 100);
-    assert_eq!(stability.blocking_error_count, 0);
-    assert_eq!(stability.connection_closed_count, 0);
-    assert_eq!(stability.protocol_error_count, 0);
-}
-
-#[test]
-fn classify_transport_stability_recovers_when_active_request_peer_is_healthy() {
-    let stability =
-        super::status_payload::classify_transport_stability(&super::ChainReplicationDebugStatus {
+        },
+        super::ChainReplicationDebugStatus {
             local_peer_id: "peer-local".to_string(),
             connected_peers: vec!["peer-a".to_string()],
-            peer_healths: vec![super::ChainPeerHealthStatus {
-                peer_id: "peer-a".to_string(),
-                status: "active".to_string(),
-                issues: Vec::new(),
-                discovery_sources: vec!["static_bootstrap".to_string()],
-                active_path_kind: Some("direct".to_string()),
-                source_operator: None,
-                source_asn: None,
-            }],
+            peer_healths: vec![active_peer("peer-a", None)],
             registered_protocols: Vec::new(),
             protocol_retry_cooldown_peers: BTreeMap::new(),
             transport_retry_cooldown_peers: Vec::new(),
@@ -139,40 +95,40 @@ fn classify_transport_stability_recovers_when_active_request_peer_is_healthy() {
                 "request failed: Timeout protocol=/aw/node/replication/fetch-commit/1.0.0 peer=peer-b".to_string(),
                 "request failed: Io(Custom { kind: UnexpectedEof, error: Eof { name: \"map\" } }) protocol=/aw/node/replication/fetch-commit/head/1.0.0 peer=peer-b".to_string(),
             ],
-        });
+        },
+    ];
 
-    assert!(stability.stable);
-    assert_eq!(stability.score, 100);
-    assert_eq!(stability.blocking_error_count, 0);
-    assert_eq!(stability.timeout_count, 0);
-    assert_eq!(stability.protocol_error_count, 0);
+    for status in cases {
+        let stability = super::status_payload::classify_transport_stability(&status);
+        assert!(stability.stable);
+        assert_eq!(stability.score, 100);
+        assert_eq!(stability.blocking_error_count, 0);
+        assert_eq!(stability.connection_closed_count, 0);
+        assert_eq!(stability.timeout_count, 0);
+        assert_eq!(stability.protocol_error_count, 0);
+    }
 }
 
 #[test]
-fn classify_transport_stability_tolerates_noisy_external_peer_with_healthy_validator_path() {
-    let stability =
+fn classify_transport_stability_distinguishes_external_noise_from_core_and_request_blockers() {
+    let active_peer =
+        |peer_id: &str, discovery: &str, operator: Option<&str>| super::ChainPeerHealthStatus {
+            peer_id: peer_id.to_string(),
+            status: "active".to_string(),
+            issues: Vec::new(),
+            discovery_sources: vec![discovery.to_string()],
+            active_path_kind: Some("direct".to_string()),
+            source_operator: operator.map(str::to_string),
+            source_asn: None,
+        };
+
+    let external_noisy =
         super::status_payload::classify_transport_stability(&super::ChainReplicationDebugStatus {
             local_peer_id: "validator-a".to_string(),
             connected_peers: vec!["validator-b".to_string(), "observer-noisy".to_string()],
             peer_healths: vec![
-                super::ChainPeerHealthStatus {
-                    peer_id: "validator-b".to_string(),
-                    status: "active".to_string(),
-                    issues: Vec::new(),
-                    discovery_sources: vec!["static_bootstrap".to_string()],
-                    active_path_kind: Some("direct".to_string()),
-                    source_operator: Some("validator".to_string()),
-                    source_asn: None,
-                },
-                super::ChainPeerHealthStatus {
-                    peer_id: "observer-noisy".to_string(),
-                    status: "active".to_string(),
-                    issues: Vec::new(),
-                    discovery_sources: vec!["dht".to_string()],
-                    active_path_kind: Some("direct".to_string()),
-                    source_operator: Some("observer".to_string()),
-                    source_asn: None,
-                },
+                active_peer("validator-b", "static_bootstrap", Some("validator")),
+                active_peer("observer-noisy", "dht", Some("observer")),
             ],
             registered_protocols: Vec::new(),
             protocol_retry_cooldown_peers: BTreeMap::new(),
@@ -190,39 +146,24 @@ fn classify_transport_stability_tolerates_noisy_external_peer_with_healthy_valid
                 "libp2p incoming connection error: Transport(Other(Custom { kind: Other, error: ProtocolError(InvalidMessage) }))".to_string(),
             ],
         });
+    assert!(external_noisy.stable);
+    assert_eq!(
+        (
+            external_noisy.score,
+            external_noisy.blocking_error_count,
+            external_noisy.timeout_count,
+            external_noisy.protocol_error_count,
+        ),
+        (100, 0, 0, 0)
+    );
 
-    assert!(stability.stable);
-    assert_eq!(stability.score, 100);
-    assert_eq!(stability.blocking_error_count, 0);
-    assert_eq!(stability.timeout_count, 0);
-    assert_eq!(stability.protocol_error_count, 0);
-}
-
-#[test]
-fn classify_transport_stability_keeps_degraded_core_peer_inbound_errors_blocking() {
-    let stability =
+    let degraded_core =
         super::status_payload::classify_transport_stability(&super::ChainReplicationDebugStatus {
             local_peer_id: "validator-a".to_string(),
             connected_peers: vec!["validator-b".to_string(), "validator-c".to_string()],
             peer_healths: vec![
-                super::ChainPeerHealthStatus {
-                    peer_id: "validator-b".to_string(),
-                    status: "active".to_string(),
-                    issues: Vec::new(),
-                    discovery_sources: vec!["static_bootstrap".to_string()],
-                    active_path_kind: Some("direct".to_string()),
-                    source_operator: Some("validator".to_string()),
-                    source_asn: None,
-                },
-                super::ChainPeerHealthStatus {
-                    peer_id: "validator-c".to_string(),
-                    status: "active".to_string(),
-                    issues: Vec::new(),
-                    discovery_sources: vec!["static_bootstrap".to_string()],
-                    active_path_kind: Some("direct".to_string()),
-                    source_operator: Some("validator".to_string()),
-                    source_asn: None,
-                },
+                active_peer("validator-b", "static_bootstrap", Some("validator")),
+                active_peer("validator-c", "static_bootstrap", Some("validator")),
             ],
             registered_protocols: Vec::new(),
             protocol_retry_cooldown_peers: BTreeMap::new(),
@@ -233,34 +174,26 @@ fn classify_transport_stability_keeps_degraded_core_peer_inbound_errors_blocking
             ]),
             connection_events: Vec::new(),
             recent_errors: vec![
-                "libp2p inbound failure from PeerId(\"validator-c\"): Timeout".to_string(),
-                "libp2p inbound failure from PeerId(\"validator-c\"): Timeout".to_string(),
-                "libp2p inbound failure from PeerId(\"validator-c\"): Timeout".to_string(),
-                "libp2p inbound failure from PeerId(\"validator-c\"): Timeout".to_string(),
+                "libp2p inbound failure from PeerId(\"validator-c\"): Timeout"
+                    .to_string();
+                4
             ],
         });
+    assert!(!degraded_core.stable);
+    assert!(degraded_core.score < 70);
+    assert_eq!(
+        (
+            degraded_core.blocking_error_count,
+            degraded_core.timeout_count
+        ),
+        (4, 4)
+    );
 
-    assert!(!stability.stable);
-    assert!(stability.score < 70);
-    assert_eq!(stability.blocking_error_count, 4);
-    assert_eq!(stability.timeout_count, 4);
-}
-
-#[test]
-fn classify_transport_stability_keeps_request_errors_blocking_without_requestable_peer() {
-    let stability =
+    let cooled_request =
         super::status_payload::classify_transport_stability(&super::ChainReplicationDebugStatus {
             local_peer_id: "peer-local".to_string(),
             connected_peers: vec!["peer-a".to_string()],
-            peer_healths: vec![super::ChainPeerHealthStatus {
-                peer_id: "peer-a".to_string(),
-                status: "active".to_string(),
-                issues: Vec::new(),
-                discovery_sources: vec!["static_bootstrap".to_string()],
-                active_path_kind: Some("direct".to_string()),
-                source_operator: None,
-                source_asn: None,
-            }],
+            peer_healths: vec![active_peer("peer-a", "static_bootstrap", None)],
             registered_protocols: Vec::new(),
             protocol_retry_cooldown_peers: BTreeMap::new(),
             transport_retry_cooldown_peers: vec!["peer-a".to_string()],
@@ -273,10 +206,14 @@ fn classify_transport_stability_keeps_request_errors_blocking_without_requestabl
                 "request failed: Timeout protocol=/aw/node/replication/fetch-commit/1.0.0 peer=peer-a".to_string(),
             ],
         });
-
-    assert!(!stability.stable);
-    assert!(stability.score < 70);
-    assert_eq!(stability.blocking_error_count, 4);
-    assert_eq!(stability.timeout_count, 3);
-    assert_eq!(stability.protocol_error_count, 4);
+    assert!(!cooled_request.stable);
+    assert!(cooled_request.score < 70);
+    assert_eq!(
+        (
+            cooled_request.blocking_error_count,
+            cooled_request.timeout_count,
+            cooled_request.protocol_error_count,
+        ),
+        (4, 3, 4)
+    );
 }

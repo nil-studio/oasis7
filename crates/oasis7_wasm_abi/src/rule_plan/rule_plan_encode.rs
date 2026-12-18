@@ -2,42 +2,56 @@
 use super::*;
 use sha2::{Digest, Sha256};
 
-struct Writer {
-    bytes: Vec<u8>,
-    bounds: RuleWireBoundsV1,
-    items: usize,
+// All destinations use the same syntax and bounds. Only callers that
+// return encoded bytes need to retain the complete CBOR value.
+trait Output {
+    fn write_chunk(&mut self, bytes: &[u8]) -> Result<()>;
 }
 
-impl Writer {
-    fn new(bounds: RuleWireBoundsV1) -> Self {
+impl Output for Vec<u8> {
+    fn write_chunk(&mut self, bytes: &[u8]) -> Result<()> {
+        self.try_reserve(bytes.len())
+            .map_err(|_| RuleWireErrorV1::Bounds)?;
+        self.extend_from_slice(bytes);
+        Ok(())
+    }
+}
+
+impl Output for Sha256 {
+    fn write_chunk(&mut self, bytes: &[u8]) -> Result<()> {
+        self.update(bytes);
+        Ok(())
+    }
+}
+
+struct Writer<T> {
+    output: T,
+    remaining: RuleWireBoundsV1,
+}
+
+impl<O: Output> Writer<O> {
+    fn new(output: O, bounds: RuleWireBoundsV1) -> Self {
         Self {
-            bytes: Vec::new(),
-            bounds,
-            items: 0,
+            output,
+            remaining: bounds,
         }
     }
 
     fn append(&mut self, bytes: &[u8]) -> Result<()> {
-        let end = self
-            .bytes
-            .len()
-            .checked_add(bytes.len())
+        self.remaining.max_bytes = self
+            .remaining
+            .max_bytes
+            .checked_sub(bytes.len())
             .ok_or(RuleWireErrorV1::Bounds)?;
-        if end > self.bounds.max_bytes {
-            return Err(RuleWireErrorV1::Bounds);
-        }
-        self.bytes
-            .try_reserve(bytes.len())
-            .map_err(|_| RuleWireErrorV1::Bounds)?;
-        self.bytes.extend_from_slice(bytes);
-        Ok(())
+        self.output.write_chunk(bytes)
     }
 
     fn head(&mut self, major: u8, value: u64) -> Result<()> {
-        self.items = self.items.checked_add(1).ok_or(RuleWireErrorV1::Bounds)?;
-        if self.items > self.bounds.max_items {
-            return Err(RuleWireErrorV1::Bounds);
-        }
+        self.remaining.max_items = self
+            .remaining
+            .max_items
+            .checked_sub(1)
+            .ok_or(RuleWireErrorV1::Bounds)?;
         let tag = major << 5;
         let bytes = value.to_be_bytes();
         match value {
@@ -108,14 +122,14 @@ impl Writer {
     }
 }
 
-fn descriptor(w: &mut Writer, value: &RuleDescriptorRefV1) -> Result<()> {
+fn descriptor(w: &mut Writer<impl Output>, value: &RuleDescriptorRefV1) -> Result<()> {
     w.array(3)?;
     w.id(&value.id)?;
     w.id(&value.version)?;
     w.bytes(&value.hash)
 }
 
-fn input_ref(w: &mut Writer, value: &RuleInputRefV1) -> Result<()> {
+fn input_ref(w: &mut Writer<impl Output>, value: &RuleInputRefV1) -> Result<()> {
     match *value {
         RuleInputRefV1::Source(column) => {
             w.array(2)?;
@@ -131,7 +145,7 @@ fn input_ref(w: &mut Writer, value: &RuleInputRefV1) -> Result<()> {
     }
 }
 
-fn node(w: &mut Writer, value: &RuleNodeV1) -> Result<()> {
+fn node(w: &mut Writer<impl Output>, value: &RuleNodeV1) -> Result<()> {
     w.array(12)?;
     for id in [
         &value.node_id,
@@ -162,13 +176,13 @@ fn node(w: &mut Writer, value: &RuleNodeV1) -> Result<()> {
     Ok(())
 }
 
-fn sink(w: &mut Writer, value: &RuleSinkV1) -> Result<()> {
+fn sink(w: &mut Writer<impl Output>, value: &RuleSinkV1) -> Result<()> {
     w.array(2)?;
     descriptor(w, &value.adapter)?;
     w.list(&value.inputs, input_ref)
 }
 
-fn group(w: &mut Writer, value: &RuleGroupV1) -> Result<()> {
+fn group(w: &mut Writer<impl Output>, value: &RuleGroupV1) -> Result<()> {
     if value.nodes.is_empty() || value.sinks.is_empty() {
         return Err(RuleWireErrorV1::Shape);
     }
@@ -180,7 +194,7 @@ fn group(w: &mut Writer, value: &RuleGroupV1) -> Result<()> {
     w.list(&value.sinks, sink)
 }
 
-fn plan(w: &mut Writer, value: &RulePlanV1) -> Result<()> {
+fn plan(w: &mut Writer<impl Output>, value: &RulePlanV1) -> Result<()> {
     if value.groups.is_empty() {
         return Err(RuleWireErrorV1::Shape);
     }
@@ -211,9 +225,30 @@ fn plan(w: &mut Writer, value: &RulePlanV1) -> Result<()> {
 }
 
 pub fn encode_rule_plan_v1(value: &RulePlanV1, bounds: RuleWireBoundsV1) -> Result<Vec<u8>> {
-    let mut w = Writer::new(bounds);
+    let mut w = Writer::new(Vec::new(), bounds);
     plan(&mut w, value)?;
-    Ok(w.bytes)
+    Ok(w.output)
+}
+
+/// Compare the entire canonical encoding with a borrowed body. A mismatch
+/// does not hide a subsequent encoding error or relax either writer bound.
+pub fn rule_plan_encoding_matches_v1(
+    value: &RulePlanV1,
+    body: &[u8],
+    bounds: RuleWireBoundsV1,
+) -> Result<bool> {
+    struct Comparison<'a>(Option<&'a [u8]>);
+
+    impl Output for Comparison<'_> {
+        fn write_chunk(&mut self, bytes: &[u8]) -> Result<()> {
+            self.0 = self.0.and_then(|rest| rest.strip_prefix(bytes));
+            Ok(())
+        }
+    }
+
+    let mut w = Writer::new(Comparison(Some(body)), bounds);
+    plan(&mut w, value)?;
+    Ok(matches!(w.output.0, Some([])))
 }
 
 pub fn encode_rule_batch_input_v1(
@@ -230,22 +265,21 @@ pub fn encode_rule_batch_input_v1(
         .first
         .checked_add((value.rows.len() - 1) as u64)
         .ok_or(RuleWireErrorV1::Bounds)?;
-    let mut w = Writer::new(bounds);
+    let mut w = Writer::new(Vec::new(), bounds);
     w.array(5)?;
     w.uint(1)?;
     w.id(&value.group_id)?;
     w.id(&value.node_id)?;
     w.uint(value.first)?;
     w.list(&value.rows, |w, row| w.list(row, |w, n| w.uint(*n)))?;
-    Ok(w.bytes)
+    Ok(w.output)
 }
 
-fn hash(domain: &str, body: &[u8]) -> RuleHashV1 {
+fn start_hash(domain: &str) -> Sha256 {
     let mut digest = Sha256::new();
     digest.update(domain.as_bytes());
     digest.update([0]);
-    digest.update(body);
-    digest.finalize().into()
+    digest
 }
 
 /// The position is the original batch and ordinary-Tick ordinal, not wall clock.
@@ -262,7 +296,7 @@ pub fn rule_execution_hash_v1(
     value: &RuleExecutionBindingV1<'_>,
     bounds: RuleWireBoundsV1,
 ) -> Result<RuleHashV1> {
-    let mut w = Writer::new(bounds);
+    let mut w = Writer::new(start_hash("oasis7/rule-execution/v1"), bounds);
     w.array(6)?;
     w.id(value.world_id)?;
     w.id(value.branch_id)?;
@@ -272,7 +306,7 @@ pub fn rule_execution_hash_v1(
     w.uint(value.position[1])?;
     w.bytes(&value.parent_root)?;
     w.bytes(&value.ordered_input_hash)?;
-    Ok(hash("oasis7/rule-execution/v1", &w.bytes))
+    Ok(w.output.finalize().into())
 }
 
 pub fn rule_plan_hash_v1(
@@ -282,13 +316,14 @@ pub fn rule_plan_hash_v1(
     value: &RulePlanV1,
     bounds: RuleWireBoundsV1,
 ) -> Result<RuleHashV1> {
-    let mut w = Writer::new(bounds);
+    // The domain separator stays outside the bounded CBOR preimage.
+    let mut w = Writer::new(start_hash("oasis7/rule-plan/v1"), bounds);
     w.array(4)?;
     w.id(execution_version)?;
     w.bytes(&governing_manifest_hash)?;
     w.bytes(&activation_id)?;
     plan(&mut w, value)?;
-    Ok(hash("oasis7/rule-plan/v1", &w.bytes))
+    Ok(w.output.finalize().into())
 }
 
 pub fn rule_call_hash_v1(
@@ -299,14 +334,14 @@ pub fn rule_call_hash_v1(
     action_bytes: &[u8],
     bounds: RuleWireBoundsV1,
 ) -> Result<RuleHashV1> {
-    let mut w = Writer::new(bounds);
+    let mut w = Writer::new(start_hash("oasis7/rule-call/v1"), bounds);
     w.array(5)?;
     w.bytes(&execution)?;
     w.bytes(&plan_hash)?;
     w.uint(time)?;
     w.uint(journal_height)?;
     w.bytes(action_bytes)?;
-    Ok(hash("oasis7/rule-call/v1", &w.bytes))
+    Ok(w.output.finalize().into())
 }
 
 pub fn rule_hash_hex_v1(value: &RuleHashV1) -> String {

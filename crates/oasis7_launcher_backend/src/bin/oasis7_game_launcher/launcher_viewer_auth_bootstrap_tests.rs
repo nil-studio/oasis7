@@ -33,48 +33,29 @@ fn removed_old_brand_viewer_auth_env_keys() -> [String; 3] {
 }
 
 #[test]
-fn sanitize_index_html_for_embedded_server_injects_viewer_auth_bootstrap() {
-    let html = "<html><head></head><body><div id=\"app\"></div></body></html>";
+fn sanitize_index_html_for_embedded_server_injects_viewer_auth_bootstrap_across_html_entrypoints() {
     let auth = ViewerAuthBootstrap {
         player_id: "viewer-player".to_string(),
         public_key: "pub-hex".to_string(),
         private_key: "priv-hex".to_string(),
     };
-    let sanitized = sanitize_index_html_for_embedded_server(
-        Path::new("index.html"),
-        html.as_bytes(),
-        Some(&auth),
-    );
-    let sanitized = String::from_utf8(sanitized).expect("utf-8");
-    assert!(sanitized.contains(VIEWER_AUTH_BOOTSTRAP_OBJECT));
-    assert!(sanitized.contains(VIEWER_PLAYER_ID_ENV));
-    assert!(sanitized.contains(VIEWER_AUTH_PUBLIC_KEY_ENV));
-    assert!(sanitized.contains(VIEWER_AUTH_PRIVATE_KEY_ENV));
-    assert_removed_old_brand_viewer_auth_env_absent(&sanitized);
-    assert!(sanitized.contains("viewer-player"));
-    assert!(sanitized.contains("pub-hex"));
-    assert!(sanitized.contains("priv-hex"));
-}
-
-#[test]
-fn sanitize_index_html_for_embedded_server_injects_viewer_auth_bootstrap_into_non_index_html() {
-    let html = "<html><head></head><body><div id=\"safe\"></div></body></html>";
-    let auth = ViewerAuthBootstrap {
-        player_id: "viewer-player".to_string(),
-        public_key: "pub-hex".to_string(),
-        private_key: "priv-hex".to_string(),
-    };
-    let sanitized = sanitize_index_html_for_embedded_server(
-        Path::new("software_safe.html"),
-        html.as_bytes(),
-        Some(&auth),
-    );
-    let sanitized = String::from_utf8(sanitized).expect("utf-8");
-    assert!(sanitized.contains(VIEWER_AUTH_BOOTSTRAP_OBJECT));
-    assert_removed_old_brand_viewer_auth_env_absent(&sanitized);
-    assert!(sanitized.contains("viewer-player"));
-    assert!(sanitized.contains("pub-hex"));
-    assert!(sanitized.contains("priv-hex"));
+    for (filename, div_id) in [("index.html", "app"), ("software_safe.html", "safe")] {
+        let html = format!("<html><head></head><body><div id=\"{div_id}\"></div></body></html>");
+        let sanitized = sanitize_index_html_for_embedded_server(
+            Path::new(filename),
+            html.as_bytes(),
+            Some(&auth),
+        );
+        let sanitized = String::from_utf8(sanitized).expect("utf-8");
+        assert!(sanitized.contains(VIEWER_AUTH_BOOTSTRAP_OBJECT));
+        assert!(sanitized.contains(VIEWER_PLAYER_ID_ENV));
+        assert!(sanitized.contains(VIEWER_AUTH_PUBLIC_KEY_ENV));
+        assert!(sanitized.contains(VIEWER_AUTH_PRIVATE_KEY_ENV));
+        assert_removed_old_brand_viewer_auth_env_absent(&sanitized);
+        assert!(sanitized.contains("viewer-player"));
+        assert!(sanitized.contains("pub-hex"));
+        assert!(sanitized.contains("priv-hex"));
+    }
 }
 
 #[test]

@@ -80,8 +80,7 @@ impl Client {
     }
     /// Only a newly cached first attempt may skip recovery before its single send.
     /// A retry must use lookup/poll instead; this is not a consumer-controlled mode.
-    #[cfg(unix)]
-    #[allow(dead_code)] // Used by hosted-custody targets and unit tests (#7609).
+    #[cfg(all(unix, any(feature = "hosted-custody", test)))]
     pub(crate) fn submit_new_and_poll_until(
         &self,
         request: &SubmitIntentRequest<WorldServicePayloadV1>,
@@ -141,14 +140,20 @@ impl Client {
         request: &SubmitIntentRequest<WorldServicePayloadV1>,
         deadline: Option<Instant>,
     ) -> Result<IntentResponse<Value>, String> {
-        // Keep the former forty 200ms polls within their existing eight-second
-        // window. A single bounded five-second HTTP read already in flight may
-        // finish after the deadline; no further HTTP call then starts.
-        let window = crate::request_deadline::now() + POLL_WINDOW;
+        // Keep test runs within the fast 8-second window; in production allow
+        // up to 24 seconds so ~15-second BFT ticks confirm on the first call
+        // without requiring a follow-up `recover`. Caller deadlines still cap.
+        let poll_window = if cfg!(test) {
+            POLL_WINDOW
+        } else {
+            Duration::from_secs(24)
+        };
+        let poll_attempts = if cfg!(test) { POLL_ATTEMPTS } else { 80 };
+        let window = crate::request_deadline::now() + poll_window;
         let deadline = deadline.map_or(window, |deadline| deadline.min(window));
         let mut last_response = None;
         let mut last_error = None;
-        for _ in 0..POLL_ATTEMPTS {
+        for _ in 0..poll_attempts {
             if crate::request_deadline::now() >= deadline {
                 break;
             }

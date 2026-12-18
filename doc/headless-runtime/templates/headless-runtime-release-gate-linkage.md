@@ -1,9 +1,8 @@
 # Headless-Runtime 长稳门禁对接说明
 
-审计轮次: 4
 
 ## 目的
-- 为 `TASK-NONVIEWER-004` 提供 headless-runtime 与 testing 模块之间的门禁对接说明。
+- 提供 headless-runtime 与 testing 模块之间的长稳门禁与证据包对接说明。
 - 明确 headless-runtime 长稳证据如何进入 `doc/testing/templates/release-evidence-bundle-template.md` 与 `core` go/no-go 评审。
 
 ## 对接规则

@@ -38,28 +38,27 @@ pub(super) fn validate_prefix_result<H: ClientWorldProfile>(
         .map_err(|e| fail(&e.to_string()))?,
         _ => return Err(fail("terminal recovery original evidence mode differs")),
     };
-    let legacy: oasis7_client_api::legacy_world_service::WorldServicePayloadV1 =
-        serde_json::from_value(serde_json::to_value(original).map_err(|e| fail(&e.to_string()))?)
-            .map_err(|_| fail("terminal recovery requires an original legacy ProviderPrefix"))?;
-    let oasis7_client_api::legacy_world_service::WorldServicePayloadV1::Scheduler(signed) = &legacy
-    else {
-        return Err(fail("terminal recovery requires a signed Prefix"));
-    };
-    let oasis7_client_api::legacy_world_service::SchedulerOperationV1::ProviderPrefix {
-        request,
-        ..
-    } = &signed.request.operation
-    else {
-        return Err(fail(
-            "terminal recovery requires an original ProviderPrefix",
-        ));
-    };
+    validate_terminal_prefix_identity::<H>(original, proof)
+        .map_err(WorldServiceClientError::Assurance)?;
+    validate_full_result::<H>(response, original, proof, &receipt)
+}
+
+/// Compare the terminal assertion with the original typed request. Callers
+/// still authenticate the envelope and verify the correlation, result digest,
+/// current runtime binding and any local lease or checkpoint independently.
+pub fn validate_terminal_prefix_identity<'a, H: ClientWorldProfile>(
+    original: &'a Payload<H>,
+    proof: &TerminalRecoveryAuthorityV1,
+) -> Result<&'a oasis7_agent_api::ContinuousAgentRequestContextV1, String> {
+    let prefix = H::terminal_prefix(original)
+        .ok_or("terminal recovery requires an original ProviderPrefix")?;
+    let request = prefix.request;
     let invocation = request
         .base_decision_request
         .capability_invocation_context
         .as_ref()
-        .ok_or_else(|| fail("terminal Prefix invocation missing"))?;
-    if proof.agent_id != signed.request.agent_id
+        .ok_or("terminal Prefix invocation missing")?;
+    if proof.agent_id != prefix.agent_id
         || proof.agent_id != request.agent_subject
         || proof.agent_session_id != request.agent_session_id
         || proof.agent_turn_id != request.agent_turn_id
@@ -68,8 +67,8 @@ pub(super) fn validate_prefix_result<H: ClientWorldProfile>(
         || proof.retry_seq != request.retry_seq
         || proof.transport_attempt != request.transport_attempt
         || proof.grant_id != invocation.grant_id
-        || proof.writer_public_key != signed.subject_public_key
-        || proof.delegation_generation != signed.request.delegation_generation
+        || proof.writer_public_key != prefix.writer_public_key
+        || proof.delegation_generation != prefix.delegation_generation
         || invocation.subject
             != (oasis7_wasm_abi::CapabilitySubject::Agent {
                 agent_id: proof.agent_id.clone(),
@@ -77,11 +76,9 @@ pub(super) fn validate_prefix_result<H: ClientWorldProfile>(
                 generation: proof.identity_generation,
             })
     {
-        return Err(fail(
-            "terminal recovery differs from the exact original request authority",
-        ));
+        return Err("terminal recovery differs from the exact original request authority".into());
     }
-    validate_full_result::<H>(response, original, proof, &receipt)
+    Ok(request)
 }
 
 fn validate_full_result<H: ClientWorldProfile>(
@@ -270,6 +267,21 @@ mod tests {
             },
             original,
         )
+    }
+
+    #[test]
+    fn terminal_attachment_requires_profile_support_even_for_a_valid_result_digest() {
+        let (response, original) = fixture();
+        let proof = response.terminal_recovery_authority.as_ref().unwrap();
+        let IntentOutcome::Committed { receipt, .. } = &response.outcome else {
+            unreachable!()
+        };
+        validate_full_result::<TestProfile>(&response, &original, proof, receipt).unwrap();
+        assert!(validate_terminal_prefix_identity::<TestProfile>(&original, proof).is_err());
+        assert!(validate_prefix_result::<TestProfile>(&response, &original).is_err());
+        let mut ordinary = response;
+        ordinary.terminal_recovery_authority = None;
+        validate_prefix_result::<TestProfile>(&ordinary, &original).unwrap();
     }
 
     #[test]

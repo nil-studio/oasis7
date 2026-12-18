@@ -5,9 +5,6 @@ use std::sync::{Arc, Mutex};
 
 use oasis7_node::NodeRuntime;
 use oasis7_runtime::{Action, DomainEvent, RejectReason, World, WorldEventBody};
-use oasis7_world_service::consensus_action_payload::{
-    ConsensusActionPayloadEnvelope, encode_consensus_action_payload,
-};
 use serde::{Deserialize, Serialize};
 
 const AGENT_CLAIM_SUBMIT_PATH: &str = "/v1/chain/agent-claim/submit";
@@ -327,8 +324,7 @@ fn submit_runtime_action(runtime: &Arc<Mutex<NodeRuntime>>, action: Action) -> R
 }
 
 fn build_runtime_action_payload(action: Action) -> Result<Vec<u8>, String> {
-    let envelope = ConsensusActionPayloadEnvelope::from_runtime_action(action);
-    encode_consensus_action_payload(&envelope)
+    super::runtime_submission::encode_action(action, None)
         .map_err(|err| format!("encode agent claim consensus action payload failed: {err}"))
 }
 

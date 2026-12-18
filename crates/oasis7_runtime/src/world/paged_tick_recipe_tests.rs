@@ -974,3 +974,5 @@ pub(in super::super) fn recipe_fifo_source() -> (World, &'static str, &'static s
 
 #[path = "paged_tick_recipe_due_tests.rs"]
 mod due;
+#[path = "paged_tick_recipe_durability_tests.rs"]
+mod durability;

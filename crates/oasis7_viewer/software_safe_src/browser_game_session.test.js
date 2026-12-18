@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { assertNoLegacyRun } from "./browser_legacy_run_guard.js";
+import { createViewerModelConnectionClient } from "./viewer_model_connection_client.js";
 import { createBrowserGameSession } from "./browser_game_session.js";
 import { createBrowserParticipantGateway } from "./browser_participant_entry.js";
 import { directActionSelection } from "./browser_game_permit.js";
@@ -247,6 +249,54 @@ describe("browser game session authorization", () => {
     env.hooks.legacy = async () => { throw failure("legacy_state_unknown"); };
     await expect(session.start()).rejects.toMatchObject({ code: "legacy_state_unknown" });
     expect(env.modelSession.beginExecution).not.toHaveBeenCalled();
+  });
+  it.each(["start", "directAction"])("releases the exclusive lock when a pending %s list read is cancelled", async (operation) => {
+    const env = setup({ bound: true }), reading = deferred();
+    let held = false;
+    const locks = { request: vi.fn(async (name, options, action) => {
+      if (held) return action(null);
+      held = true;
+      try { return await action({ name }); } finally { held = false; }
+    }) };
+    const fetch = vi.fn(async (path, { signal }) => {
+      if (path.endsWith("/capabilities")) return { ok: true, json: async () => ({
+        ok: true, enabled: true, authenticated: true, legacy_execution_policy: "management_only",
+      }) };
+      if (!held) return { ok: true, json: async () => ({ page_limit: 64, connections: [], list_cut: "cut", next_cursor: null }) };
+      reading.resolve(signal);
+      return new Promise((_, reject) => signal.addEventListener("abort", () => reject(failure("aborted")), { once: true }));
+    });
+    const client = createViewerModelConnectionClient({ fetch });
+    const session = env.create({ locks, legacyGuard: ({ signal }) => assertNoLegacyRun({ client, signal }) });
+    await session.prepare({ confirmedFence: env.initial });
+    expect(locks.request).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    const pending = expect(session[operation]({ confirmedFence: env.initial, permitId: "claim", selection: claimSelection() }))
+      .rejects.toMatchObject({ code: "stopped" });
+    const signal = await reading.promise;
+    expect(held).toBe(true);
+    expect(locks.request.mock.calls[0][1]).toEqual({ mode: "exclusive", ifAvailable: true });
+    expect(signal.aborted).toBe(false);
+    if (operation === "start") session.stop();
+    else await session.logout();
+    await pending;
+    expect(signal.aborted).toBe(true);
+    expect(held).toBe(false);
+    expect(env.effects()).toBe(0);
+    expect(env.modelSession.beginExecution).not.toHaveBeenCalled();
+    expect(session.snapshot().phase).toBe("stopped");
+  });
+  it("never registers after a stopped hosted check settles in a later generation", async () => {
+    const env = setup(), session = env.create(), pending = deferred();
+    env.hooks.legacy = () => pending.promise;
+    const old = expect(session.prepare({ confirmedFence: env.initial })).rejects.toMatchObject({ code: "stopped" });
+    await flush();
+    expect(env.legacyGuard).toHaveBeenCalledOnce();
+    session.stop();
+    await session.prepare({ inspectOnly: true });
+    pending.resolve(); await old;
+    expect(env.effects()).toBe(0);
+    expect(session.snapshot().phase).toBe("inspected");
   });
   it("aborts a stopped preparation and keeps its late result from overriding a newer inspection", async () => {
     const env = setup(); const session = env.create(); const pending = deferred();

@@ -23,8 +23,7 @@ VIEWPORT_WIDTH=""
 VIEWPORT_HEIGHT=""
 TEST_LOGIN=0
 STACK_ARGS=()
-STACK_BOOTSTRAPPED=0
-STACK_CHAIN_ARG_EXPLICIT=0
+DEPLOYMENT_MODE=hosted_public_join
 FIRST_AGENT_CLAIM_PERFORMED=0
 
 usage() {
@@ -38,14 +37,14 @@ browser, game process, or model provider.
 Options:
   --headed | --headless
   --contract-only
-  --full-gameplay         launch the trusted-local chain-backed gameplay lane
-  --hosted-local-mock     launch the Hosted local-mock seeded-Agent lane
-  --test-tier-required    build/launch oasis7 binaries with test_tier_required
+  --full-gameplay         launch the trusted-local Viewer against an authorized external World Service
+  --hosted-local-mock     use an external QA World Service with a preconfigured mock Agent
+  --test-tier-required    enable the Provider tools and Chain Runtime test tier
   --test-signer-seed N    deterministic Hosted test signer fixture (currently 42)
   --source-base REF       immutable source comparison/base ref for binary provenance
   --case-id ID
   --out-dir DIR
-  --url URL
+  --url URL               use an existing loopback Viewer for the ordinary prompt flow
   --test-login             use the visible local hosted test-login flow
   --agent-id ID
   --prompt-goal TEXT
@@ -53,6 +52,9 @@ Options:
   --action-timeout-ms MILLISECONDS
   --viewport-width PIXELS
   --viewport-height PIXELS
+
+Launcher-backed modes require the standard OASIS7_WORLD_SERVICE_* configuration.
+The service must already be running and authorize the chosen test actor.
 EOF
 }
 
@@ -77,6 +79,10 @@ while (($# > 0)); do
     --viewport-width) shift; VIEWPORT_WIDTH="${1:?missing value for --viewport-width}" ;;
     --viewport-height) shift; VIEWPORT_HEIGHT="${1:?missing value for --viewport-height}" ;;
     -h|--help) usage; exit 0 ;;
+    --chain-enable*|--chain-execution-world-dir*|--chain-status-bind*|--chain-local-standalone-test*|--chain-node-*attest*|--chain-node-validator*|--local-test-provider-*|--provider-bootstrap-authority*)
+      echo "error: ${1%%=*} was retired; configure an external World Service" >&2
+      exit 2
+      ;;
     *) STACK_ARGS+=("$1") ;;
   esac
   shift
@@ -105,14 +111,12 @@ if [[ -n "$TEST_SIGNER_SEED" && "$HOSTED_LOCAL_MOCK" != "1" ]]; then
   exit 2
 fi
 
-if ((${#STACK_ARGS[@]} > 0)); then
-  for stack_arg in "${STACK_ARGS[@]}"; do
-    # An explicit chain argument from the caller is authoritative.
-    if [[ "$stack_arg" == --chain-* ]]; then
-      STACK_CHAIN_ARG_EXPLICIT=1
-      break
-    fi
-  done
+if (( FULL_GAMEPLAY == 1 )); then
+  DEPLOYMENT_MODE=trusted_local_only
+fi
+if [[ -n "$GAME_URL" ]] && (( FULL_GAMEPLAY == 1 || HOSTED_LOCAL_MOCK == 1 )); then
+  echo "error: --full-gameplay and --hosted-local-mock require a verified launcher route; omit --url" >&2
+  exit 2
 fi
 
 if (( HEADED == 0 )); then
@@ -138,29 +142,13 @@ if [[ -n "$VIEWPORT_WIDTH" || -n "$VIEWPORT_HEIGHT" ]]; then
   fi
 fi
 
-LOCAL_PROVIDER_AUTHORITY="$OUT_DIR/runtime/local-test-provider-authority.json"
-LOCAL_PROVIDER_DIR="$ROOT_DIR/.tmp/wasm-build-suite/local-test-provider"
-LOCAL_PROVIDER_WASM="$LOCAL_PROVIDER_DIR/module.runtime.local-test-provider.wasm"
-LOCAL_PROVIDER_METADATA="$LOCAL_PROVIDER_DIR/module.runtime.local-test-provider.metadata.json"
-
 if (( CONTRACT_ONLY == 0 )); then
-  for stale_artifact in binary-provenance.json artifact-manifest.json run-summary.json; do
+  for stale_artifact in binary-provenance.json artifact-manifest.json run-summary.json runtime/session.meta; do
     if [[ -e "$OUT_DIR/$stale_artifact" ]]; then
       echo "error: refusing to reuse existing provenance output: $OUT_DIR/$stale_artifact" >&2
       exit 2
     fi
   done
-fi
-
-if (( CONTRACT_ONLY == 0 && (FULL_GAMEPLAY == 1 || HOSTED_LOCAL_MOCK == 1) )); then
-  if [[ ! -f "$LOCAL_PROVIDER_WASM" ]]; then
-    echo "error: local test provider artifact WASM is missing: $LOCAL_PROVIDER_WASM" >&2
-    exit 2
-  fi
-  if [[ ! -f "$LOCAL_PROVIDER_METADATA" ]]; then
-    echo "error: local test provider artifact metadata is missing: $LOCAL_PROVIDER_METADATA" >&2
-    exit 2
-  fi
 fi
 
 AGENT_SELECTOR="[data-pixel-world-agent-marker=\"true\"][data-agent-id=\"${AGENT_ID}\"]"
@@ -243,6 +231,12 @@ build_log_bytes = build_log.read_bytes()
 build_command = command_record.get("argv")
 if not isinstance(build_command, list) or not build_command:
     raise SystemExit("binary provenance build command is invalid")
+build_features = [
+    feature
+    for index, arg in enumerate(build_command[:-1])
+    if arg == "--features"
+    for feature in build_command[index + 1].split(",")
+]
 
 binaries = {}
 for name in binary_names:
@@ -272,7 +266,7 @@ output.write_text(
             "build": {
                 "command": build_command,
                 "commandRecord": str(build_command_path),
-                "features": ["test_tier_required"],
+                "features": build_features,
                 "profile": "debug",
                 "targetDir": str(target_dir),
                 "startedAt": build_started,
@@ -306,7 +300,7 @@ PY
 
 write_runner_config() {
   mkdir -p "$OUT_DIR"
-  python3 - "$OUT_DIR/runner-config.json" "$TEST_TIER_REQUIRED" "$HOSTED_LOCAL_MOCK" "$TEST_SIGNER_SEED" "$AGENT_ID" "$VIEWPORT_WIDTH" "$VIEWPORT_HEIGHT" "$SOURCE_HEAD" "$SOURCE_BASE" "$SOURCE_BASE_REF" "$SOURCE_TREE_CLEAN" <<'PY'
+  python3 - "$OUT_DIR/runner-config.json" "$TEST_TIER_REQUIRED" "$HOSTED_LOCAL_MOCK" "$TEST_SIGNER_SEED" "$AGENT_ID" "$VIEWPORT_WIDTH" "$VIEWPORT_HEIGHT" "$SOURCE_HEAD" "$SOURCE_BASE" "$SOURCE_BASE_REF" "$SOURCE_TREE_CLEAN" "$DEPLOYMENT_MODE" "$CONTRACT_ONLY" <<'PY'
 import json
 import pathlib
 import sys
@@ -320,6 +314,8 @@ source_head = sys.argv[8] or None
 source_base = sys.argv[9] or None
 source_base_ref = sys.argv[10] or None
 source_tree_clean = sys.argv[11] == "1" if sys.argv[11] else None
+deployment_mode = sys.argv[12]
+contract_only = sys.argv[13] == "1"
 path.write_text(
     json.dumps(
         {
@@ -335,27 +331,15 @@ path.write_text(
                 "path": "binary-provenance.json" if source_head else None,
                 "status": "verified" if source_head else None,
             },
-            "deploymentMode": "hosted_public_join" if hosted_local_mock else "caller_or_default",
+            "deploymentMode": deployment_mode,
             "evidenceBoundary": {
-                "providerCallsDuringVerification": False,
-                "realInference": False,
+                "providerCallsDuringVerification": False if contract_only else None,
+                "realInference": False if contract_only else None,
                 "worldConsequenceClaim": False,
             },
-            "launchRoute": "hosted_local_mock_seeded_agent" if hosted_local_mock else "legacy_prompt_control",
-            "chain": {
-                "autoPlay": False,
-                "enabled": hosted_local_mock,
-                "standaloneTest": hosted_local_mock,
-                "storageProfile": "dev_local" if hosted_local_mock else None,
-            },
-            "localAuthority": {
-                "authorityArtifact": "runtime/local-test-provider-authority.json" if hosted_local_mock else None,
-                "finalityBlockHash": "blake3:" + "0" * 64 if hosted_local_mock else None,
-                "ownerBinding": "local-test-owner-0" if hosted_local_mock else None,
-                "sessionMode": "hosted_public_join" if hosted_local_mock else None,
-                "wasmArtifact": ".tmp/wasm-build-suite/local-test-provider/module.runtime.local-test-provider.wasm" if hosted_local_mock else None,
-                "metadataArtifact": ".tmp/wasm-build-suite/local-test-provider/module.runtime.local-test-provider.metadata.json" if hosted_local_mock else None,
-            },
+            "launchRoute": ("external_world_service_hosted_mock" if hosted_local_mock else
+                            "external_world_service_full_gameplay" if deployment_mode == "trusted_local_only" else
+                            "prompt_control"),
             "provider": {
                 "backend": "provider_local_mock" if hosted_local_mock else None,
                 "contract": "worldsim_provider_v1" if hosted_local_mock else None,
@@ -363,7 +347,6 @@ path.write_text(
                 "transport": "loopback_http" if hosted_local_mock else None,
                 "url": "http://127.0.0.1:5841" if hosted_local_mock else None,
             },
-            "seededAgent": hosted_local_mock,
             "testSigner": {
                 "seed": int(sys.argv[4]) if sys.argv[4] else None,
                 "privateKeyRecorded": False,
@@ -395,20 +378,18 @@ build_test_tier_binaries() {
   local cargo_version
   local rustup_toolchain
   local host_triple
+  local test_features=oasis7_provider_tools/test_tier_required,oasis7_chain_runtime/test_tier_required
   local -a build_args=(
     build
     -p oasis7_provider_tools
     -p oasis7_launcher_backend
-    -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host
-    --features test_tier_required
+    -p oasis7_chain_runtime
+    --features "$test_features"
     --locked
     --bin oasis7_llm_provider_probe
     --bin oasis7_game_launcher
-    --bin oasis7_viewer_live
+    --bin oasis7_local_server
   )
-  if (( FULL_GAMEPLAY == 1 || HOSTED_LOCAL_MOCK == 1 )); then
-    build_args+=(-p oasis7_chain_runtime --bin oasis7_chain_runtime)
-  fi
 
   build_started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   printf 'oasis7_cargo_dev' >"$build_command"
@@ -425,11 +406,8 @@ build_test_tier_binaries() {
   local -a required_binaries=(
     oasis7_llm_provider_probe
     oasis7_game_launcher
-    oasis7_viewer_live
+    oasis7_local_server
   )
-  if (( FULL_GAMEPLAY == 1 || HOSTED_LOCAL_MOCK == 1 )); then
-    required_binaries+=(oasis7_chain_runtime)
-  fi
   for binary in "${required_binaries[@]}"; do
     if [[ ! -x "$target_dir/$binary" ]]; then
       echo "error: test_tier_required binary missing after build: $target_dir/$binary" >&2
@@ -445,8 +423,8 @@ build_test_tier_binaries() {
     echo "error: cannot resolve Rust toolchain identity for binary provenance" >&2
     return 1
   fi
-  printf 'target_dir=%s\nfeatures=test_tier_required\nprofile=debug\nsource_head=%s\nsource_base=%s\nsource_base_ref=%s\nrustc_release=%s\ncargo_version=%s\nactive_toolchain=%s\nhost_triple=%s\n' \
-    "$target_dir" "$SOURCE_HEAD" "$SOURCE_BASE" "$SOURCE_BASE_REF" "$rustc_release" "$cargo_version" "$rustup_toolchain" "$host_triple" \
+  printf 'target_dir=%s\nfeatures=%s\nprofile=debug\nsource_head=%s\nsource_base=%s\nsource_base_ref=%s\nrustc_release=%s\ncargo_version=%s\nactive_toolchain=%s\nhost_triple=%s\n' \
+    "$target_dir" "$test_features" "$SOURCE_HEAD" "$SOURCE_BASE" "$SOURCE_BASE_REF" "$rustc_release" "$cargo_version" "$rustup_toolchain" "$host_triple" \
     >"$OUT_DIR/test-tier-required-binaries.meta"
   write_binary_provenance \
     "$target_dir" \
@@ -520,7 +498,7 @@ PY
 }
 
 read_authoritative_hosted_url() {
-  local runtime_log="$OUT_DIR/runtime/oasis7_viewer_live.log"
+  local runtime_log="$OUT_DIR/runtime/oasis7_local_server.log"
   python3 - "$runtime_log" <<'PY'
 import pathlib
 import re
@@ -558,7 +536,7 @@ wait_for_authoritative_hosted_url() {
     fi
     sleep 1
   done
-  echo "error: authoritative hosted URL with hosted_access was not published under $OUT_DIR/runtime/oasis7_viewer_live.log" >&2
+  echo "error: authoritative hosted URL with hosted_access was not published under $OUT_DIR/runtime/oasis7_local_server.log" >&2
   return 1
 }
 
@@ -568,50 +546,25 @@ meta_value() {
   sed -n "s/^${key}=//p" "$path" | tail -n 1
 }
 
-wait_for_full_gameplay_readiness() {
+wait_for_external_viewer_startup() {
   local stack_meta="$OUT_DIR/runtime/session.meta"
   local deadline=$((SECONDS + STARTUP_TIMEOUT))
   while (( SECONDS < deadline )); do
     if [[ -n "$LAUNCH_PID" ]] && ! kill -0 "$LAUNCH_PID" 2>/dev/null; then
-      echo "error: full-gameplay launcher exited before readiness" >&2
+      echo "error: launcher exited before Viewer startup with external World Service configuration" >&2
       return 1
     fi
-    if [[ -f "$stack_meta" ]] \
-      && [[ "$(meta_value STACK_READY "$stack_meta")" == "1" ]] \
-      && [[ "$(meta_value LOCAL_TEST_PROVIDER_SETUP_ENABLED "$stack_meta")" == "1" ]] \
-      && [[ "$(meta_value CHAIN_ENABLED "$stack_meta")" == "1" ]] \
-      && [[ "$(meta_value DEPLOYMENT_MODE "$stack_meta")" == "trusted_local_only" ]] \
-      && [[ -f "$LOCAL_PROVIDER_AUTHORITY" ]]; then
-      if python3 - "$LOCAL_PROVIDER_AUTHORITY" "$AGENT_ID" <<'PY'
-import json
-import pathlib
-import sys
-
-authority_path = pathlib.Path(sys.argv[1])
-agent_id = sys.argv[2]
-try:
-    authority = json.loads(authority_path.read_text(encoding="utf-8"))
-except (OSError, ValueError):
-    raise SystemExit(1)
-authority_grant = authority.get("grant")
-capability_invocation_context = authority.get("invocation_context")
-if not isinstance(authority_grant, dict) or not isinstance(capability_invocation_context, dict):
-    raise SystemExit(1)
-if authority.get("agent_id") != agent_id:
-    raise SystemExit(1)
-if not authority_grant.get("grant_id") or authority_grant.get("grant_id") != capability_invocation_context.get("grant_id"):
-    raise SystemExit(1)
-subject = capability_invocation_context.get("subject")
-if isinstance(subject, dict) and subject.get("agent_id") not in (None, agent_id):
-    raise SystemExit(1)
-PY
-      then
-        return 0
+    if [[ -f "$stack_meta" && "$(meta_value STACK_READY "$stack_meta")" == "1" ]]; then
+      if [[ "$(meta_value WORLD_SERVICE_MODE "$stack_meta")" != "external" \
+        || "$(meta_value DEPLOYMENT_MODE "$stack_meta")" != "$DEPLOYMENT_MODE" ]]; then
+        echo "error: launcher did not report Viewer startup with external World Service configuration for $DEPLOYMENT_MODE" >&2
+        return 1
       fi
+      return 0
     fi
     sleep 1
   done
-  echo "error: full-gameplay readiness requires STACK_READY=1, LOCAL_TEST_PROVIDER_SETUP_ENABLED=1, CHAIN_ENABLED=1, DEPLOYMENT_MODE=trusted_local_only, and consistent authority_grant/capability_invocation_context" >&2
+  echo "error: Viewer startup with external World Service configuration timed out" >&2
   return 1
 }
 
@@ -644,7 +597,7 @@ write_manifest() {
   local eligible="$3"
   local provider_calls="$4"
   local agent_id="${5:-\${AGENT_ID}}"
-  python3 - "$root" "$CASE_ID" "$tier" "$eligible" "$provider_calls" "$agent_id" "$TEST_TIER_REQUIRED" "$HOSTED_LOCAL_MOCK" "$TEST_SIGNER_SEED" <<'PY'
+  python3 - "$root" "$CASE_ID" "$tier" "$eligible" "$provider_calls" "$agent_id" "$TEST_TIER_REQUIRED" "$HOSTED_LOCAL_MOCK" "$TEST_SIGNER_SEED" "$DEPLOYMENT_MODE" <<'PY'
 import hashlib
 import json
 import pathlib
@@ -653,11 +606,12 @@ import sys
 root = pathlib.Path(sys.argv[1])
 case_id, tier = sys.argv[2], sys.argv[3]
 eligible = sys.argv[4].lower() == "true"
-provider_calls = sys.argv[5].lower() == "true"
+provider_calls = None if sys.argv[5] == "unknown" else sys.argv[5] == "true"
 agent_id = sys.argv[6]
 test_tier_required = sys.argv[7] == "1"
 hosted_local_mock = sys.argv[8] == "1"
 test_signer_seed = int(sys.argv[9]) if sys.argv[9] else None
+deployment_mode = sys.argv[10]
 provenance_path = root / "binary-provenance.json"
 binary_provenance = None
 if test_tier_required and tier != "contract_only":
@@ -722,8 +676,10 @@ manifest = {
     "binaryProvenance": binary_provenance,
     "evidenceTier": tier,
     "externalProviderCallsDuringVerification": provider_calls,
-    "launchRoute": "hosted_local_mock_seeded_agent" if hosted_local_mock else "legacy_prompt_control",
-    "localMockCallsDuringVerification": hosted_local_mock,
+    "launchRoute": ("external_world_service_hosted_mock" if hosted_local_mock else
+                    "external_world_service_full_gameplay" if deployment_mode == "trusted_local_only" else
+                    "prompt_control"),
+    "localMockCallsDuringVerification": False if tier == "contract_only" else None,
     "providerCallsDuringVerification": provider_calls,
     "source": (binary_provenance or {}).get("source"),
     "schema": "oasis7.viewer.prompt-control-artifact-manifest/v1",
@@ -784,6 +740,16 @@ if (( CONTRACT_ONLY == 1 )); then
   write_runner_config
   write_contract_artifacts
   exit 0
+fi
+
+if [[ -z "$GAME_URL" ]]; then
+  for name in ENDPOINT PUBLIC_KEY WORLD_ID GENESIS_DIGEST SCOPE READ_PRIVATE_KEY; do
+    service_env="OASIS7_WORLD_SERVICE_${name}"
+    if [[ -z "${!service_env:-}" ]]; then
+      echo "error: external World Service configuration requires $service_env" >&2
+      exit 2
+    fi
+  done
 fi
 
 require_nonempty_env OASIS7_HOSTED_STRONG_AUTH_PUBLIC_KEY
@@ -1359,119 +1325,46 @@ wait_for_rollback_version_convergence() {
 }
 
 if [[ -z "$GAME_URL" ]]; then
-  STACK_BOOTSTRAPPED=1
-  if (( HOSTED_LOCAL_MOCK == 1 )); then
-    # This is the only headed Hosted local-mock route.  It uses the existing
-    # run-scoped W3 DevLocal authority/funding fixture so starter-agent-0 has
-    # canonical starter ownership/funding while HostedPublicJoin + strong-auth
-    # remain the browser-facing authority surfaces.  No external bridge or
-    # inference provider is started.
-    if ((${#STACK_ARGS[@]} > 0)); then
-      STACK_ARGS=(
-        --chain-enable
-        --chain-local-standalone-test
-        --chain-node-auto-attest-all
-        --major-world-event-visibility restricted
-        --local-test-provider-authority "$LOCAL_PROVIDER_AUTHORITY"
-        --local-test-provider-wasm "$LOCAL_PROVIDER_WASM"
-        --local-test-provider-metadata "$LOCAL_PROVIDER_METADATA"
-        --local-test-provider-agent-id "$AGENT_ID"
-        --local-test-provider-owner-binding local-test-owner-0
-        --local-test-provider-finality-block-hash blake3:0000000000000000000000000000000000000000000000000000000000000000
-        --local-test-provider-session-mode hosted_public_join
-        --skip-llm-provider-preflight
-        --agent-decision-source provider_backed
-        --agent-provider-lane local-mock
-        --agent-provider-transport loopback_http
-        --agent-provider-url http://127.0.0.1:5841
-        --agent-execution-lane player_parity
-        --no-auto-play
-        "${STACK_ARGS[@]}"
-      )
-    else
-      STACK_ARGS=(
-        --chain-enable
-        --chain-local-standalone-test
-        --chain-node-auto-attest-all
-        --major-world-event-visibility restricted
-        --local-test-provider-authority "$LOCAL_PROVIDER_AUTHORITY"
-        --local-test-provider-wasm "$LOCAL_PROVIDER_WASM"
-        --local-test-provider-metadata "$LOCAL_PROVIDER_METADATA"
-        --local-test-provider-agent-id "$AGENT_ID"
-        --local-test-provider-owner-binding local-test-owner-0
-        --local-test-provider-finality-block-hash blake3:0000000000000000000000000000000000000000000000000000000000000000
-        --local-test-provider-session-mode hosted_public_join
-        --skip-llm-provider-preflight
-        --agent-decision-source provider_backed
-        --agent-provider-lane local-mock
-        --agent-provider-transport loopback_http
-        --agent-provider-url http://127.0.0.1:5841
-        --agent-execution-lane player_parity
-        --no-auto-play
-      )
-    fi
-  elif (( FULL_GAMEPLAY == 1 )); then
-    if ((${#STACK_ARGS[@]} > 0)); then
-      STACK_ARGS=(
-        --allow-trusted-local-playtest
-        --chain-enable
-        --chain-local-standalone-test
-        --chain-node-auto-attest-all
-        --chain-link-policy shadow
-        --major-world-event-visibility restricted
-        --local-test-provider-authority "$LOCAL_PROVIDER_AUTHORITY"
-        --local-test-provider-wasm "$LOCAL_PROVIDER_WASM"
-        --local-test-provider-metadata "$LOCAL_PROVIDER_METADATA"
-        --local-test-provider-agent-id starter-agent-0
-        --local-test-provider-owner-binding local-test-owner-0
-        --local-test-provider-finality-block-hash blake3:0000000000000000000000000000000000000000000000000000000000000000
-        --local-test-provider-session-mode hosted_public_join
-        "${STACK_ARGS[@]}"
-      )
-    else
-      STACK_ARGS=(
-        --allow-trusted-local-playtest
-        --chain-enable
-        --chain-local-standalone-test
-        --chain-node-auto-attest-all
-        --chain-link-policy shadow
-        --major-world-event-visibility restricted
-        --local-test-provider-authority "$LOCAL_PROVIDER_AUTHORITY"
-        --local-test-provider-wasm "$LOCAL_PROVIDER_WASM"
-        --local-test-provider-metadata "$LOCAL_PROVIDER_METADATA"
-        --local-test-provider-agent-id starter-agent-0
-        --local-test-provider-owner-binding local-test-owner-0
-        --local-test-provider-finality-block-hash blake3:0000000000000000000000000000000000000000000000000000000000000000
-        --local-test-provider-session-mode hosted_public_join
-      )
-    fi
-  elif (( STACK_CHAIN_ARG_EXPLICIT == 0 )); then
-    # Hosted bootstrap defaults to a chain-disabled page-play lane.  Any
-    # explicit --chain-* caller argument remains authoritative.
-    STACK_ARGS+=(--chain-disable)
+  launch_args=(
+    --viewer-static-dir "$ROOT_DIR/crates/oasis7_viewer/.viewer-test-dist"
+    --with-llm
+    --agent-decision-source builtin_llm
+    --deployment-mode "$DEPLOYMENT_MODE"
+    --chain-disable
+    --json-ready
+    --run-id "$RUN_ID"
+  )
+  if (( FULL_GAMEPLAY == 1 )); then
+    launch_args+=(--allow-trusted-local-playtest)
   fi
-  if ((${#STACK_ARGS[@]} > 0)); then
-    "$ROOT_DIR/scripts/run-launcher-stack.sh" --viewer-static-dir "$ROOT_DIR/crates/oasis7_viewer/.viewer-test-dist" \
-      --with-llm \
-      --agent-decision-source "$([[ "$HOSTED_LOCAL_MOCK" == "1" ]] && printf provider_backed || printf builtin_llm)" \
-      --deployment-mode "$([[ "$FULL_GAMEPLAY" == "1" ]] && printf trusted_local_only || printf hosted_public_join)" \
-      --json-ready \
-      --run-id "$RUN_ID" \
-      --output-dir "$OUT_DIR/runtime" \
-      "${STACK_ARGS[@]}" >"$LAUNCH_LOG" 2>&1 &
+  if (( FULL_GAMEPLAY == 1 || HOSTED_LOCAL_MOCK == 1 )); then
+    launch_args+=(--major-world-event-visibility restricted)
+  fi
+  launch_args+=(
+    ${STACK_ARGS[@]+"${STACK_ARGS[@]}"}
+    --output-dir "$OUT_DIR/runtime"
+    --meta-file "$OUT_DIR/runtime/session.meta"
+  )
+  if (( HOSTED_LOCAL_MOCK == 1 )); then
+    # The external QA service owns seeding and grant setup. Keep the Viewer on
+    # its bounded mock lane even if generic stack options specify a provider.
+    launch_args+=(
+      --skip-llm-provider-preflight
+      --agent-decision-source provider_backed
+      --agent-provider-lane local-mock
+      --agent-provider-transport loopback_http
+      --agent-provider-url http://127.0.0.1:5841
+      --agent-execution-lane player_parity
+      --no-auto-play
+    )
+    OASIS7_AGENT_PROVIDER_BACKEND=provider_local_mock \
+      OASIS7_AGENT_PROVIDER_CONTRACT=worldsim_provider_v1 \
+      "$ROOT_DIR/scripts/run-launcher-stack.sh" "${launch_args[@]}" >"$LAUNCH_LOG" 2>&1 &
   else
-    "$ROOT_DIR/scripts/run-launcher-stack.sh" --viewer-static-dir "$ROOT_DIR/crates/oasis7_viewer/.viewer-test-dist" \
-      --with-llm \
-      --agent-decision-source "$([[ "$HOSTED_LOCAL_MOCK" == "1" ]] && printf provider_backed || printf builtin_llm)" \
-      --deployment-mode "$([[ "$FULL_GAMEPLAY" == "1" ]] && printf trusted_local_only || printf hosted_public_join)" \
-      --json-ready \
-      --run-id "$RUN_ID" \
-      --output-dir "$OUT_DIR/runtime" >"$LAUNCH_LOG" 2>&1 &
+    "$ROOT_DIR/scripts/run-launcher-stack.sh" "${launch_args[@]}" >"$LAUNCH_LOG" 2>&1 &
   fi
   LAUNCH_PID=$!
-  if (( FULL_GAMEPLAY == 1 )); then
-    wait_for_full_gameplay_readiness || exit 1
-  fi
+  wait_for_external_viewer_startup || exit 1
   deadline=$((SECONDS + STARTUP_TIMEOUT))
   while (( SECONDS < deadline )); do
     GAME_URL="$(python3 - "$LAUNCH_LOG" <<'PY'
@@ -1622,13 +1515,6 @@ summary = {
 }
 (root / "run-summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 PY
-provider_calls_during_verification=true
-if (( HOSTED_LOCAL_MOCK == 1 )); then
-  # The local Runtime fixture is an in-process bounded provider lane.  It is
-  # recorded separately from external provider calls and never counts as real
-  # inference or external provider spend.
-  provider_calls_during_verification=false
-fi
-write_manifest "$OUT_DIR" "real_browser_single_actor_strong_auth" true "$provider_calls_during_verification" "$AGENT_ID"
+write_manifest "$OUT_DIR" "real_browser_single_actor_strong_auth" true unknown "$AGENT_ID"
 echo "headed single-actor strong-auth prompt flow complete (manifest: $OUT_DIR/artifact-manifest.json)"
 exit 0

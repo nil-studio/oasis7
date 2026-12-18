@@ -23,7 +23,7 @@
 
 ### Unresolved player-readable debts
 
-GitHub #2166 中的 `schedule_quote`、`logistics_transfer_quote` / `transfer_impact_preview`、`product_validation_quote` / `validation_unlock_preview`、`power_survival_quote` / `energy_recovery_preview`、`power_sale_quote` / `energy_liquidity_preview`、`market_quote_decision_preview`、`refine_quote` / `refine_preview` 与 data-access recovery 的可读性按实际交付范围验收。现有 quote、DTO 或局部 consumer 不应重新写成完全未实现；[#3510](https://github.com/eng-cc/oasis7/issues/3510) 承接仍未收口的独立语义/验收项。文档补充不证明代码修复、全部 Viewer/Agent surface、ABI 变更或发布 readiness。
+GitHub #2166 中的 `schedule_quote`、`logistics_transfer_quote` / `transfer_impact_preview`、`product_validation_quote` / `validation_unlock_preview`、`power_survival_quote` / `energy_recovery_preview`、`power_sale_quote` / `energy_liquidity_preview`、`market_quote_decision_preview`、`refine_quote` / `refine_preview` 与 data-access recovery 的可读性按实际交付范围验收。现有 quote、DTO 或局部 consumer 不应重新写成完全未实现；[#3510](https://github.com/nil-studio/oasis7/issues/3510) 承接仍未收口的独立语义/验收项。文档补充不证明代码修复、全部 Viewer/Agent surface、ABI 变更或发布 readiness。
 
 工业恢复的玩家语义由 gameplay agency/top-level 合同承接：资源不足、采空、不可达或精炼短缺不能把 Agent 的自动裁剪、改道或拒绝伪装成原意图已经完成；正式 surface 将原 accepted intent、约束原因、保留进度和 wait / repair / reroute / reprioritize 的下一决策连在同一因果链。`refine_value_class` 的玩家词表保留 `enough_to_advance / partial_progress / poor_power_tradeoff`，不表示各项在当前资源模型都可达，适用范围见下文净缺口合同；历史 `enough_for_next_step` 只作该首项的迁移别名，不另行冻结公式或行为。
 

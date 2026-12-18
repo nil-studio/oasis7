@@ -47,6 +47,7 @@ pub use kernel::*;
 pub use kernel_snapshot::*;
 pub use memory_entry::*;
 pub use module_visual::*;
+pub use oasis7_agent_api::world_action::HandoffMode;
 pub use persist_error::*;
 pub use power::*;
 pub use runner_stats::*;

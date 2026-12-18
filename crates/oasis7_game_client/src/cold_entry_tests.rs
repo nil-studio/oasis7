@@ -40,6 +40,7 @@ pub(super) fn fixture(endpoint: String) -> (Directory, ColdEntryPlan) {
                 environment_id: "test".into(),
                 audience: "https://identity.example".into(),
                 state_directory: root.0.join("identity"),
+                connect_proxy: None,
                 test_loopback: true,
             },
             identity_instance_epoch: DecimalU64(1),
@@ -251,13 +252,98 @@ fn partial_initialization_is_explicitly_blocked_and_never_rekeys() {
     assert!(execution::verify_keys(&store, &plan, PASSWORD).is_err());
     assert!(!plan.entry.identity.state_directory.exists());
 }
+fn seed_initialized_vaults(plan: &ColdEntryPlan) -> (OwnerControlStore, ImmutablePlan) {
+    type RoleFiles = (Vec<u8>, Vec<u8>);
+    type RoleKeys = (String, String, String);
+    static ROLE_TEMPLATES: std::sync::OnceLock<([RoleFiles; 3], RoleKeys)> =
+        std::sync::OnceLock::new();
+    let (templates, (identity, owner, executor)) = ROLE_TEMPLATES.get_or_init(|| {
+        let (_seed_root, seed_plan) = fixture("https://identity.example".into());
+        let identity = IdentityClient::initialize(&seed_plan.entry.identity, PASSWORD).unwrap();
+        let owner = ParticipantClient::initialize_owner(&seed_plan.entry, PASSWORD).unwrap();
+        let exec_store =
+            ExecutorControlStore::create(&seed_plan.executor_vault_directory, PASSWORD).unwrap();
+        let executor = hex::encode(
+            SigningKey::from_bytes(exec_store.executor_seed())
+                .verifying_key()
+                .to_bytes(),
+        );
+        let read_pair = |dir_path: &Path, key_file: &str| {
+            let dir = private_storage::open_root(dir_path).unwrap();
+            let verifier = private_storage::read_private(&dir, ".key-verifier-v1", 256).unwrap();
+            let envelope = private_storage::read_private(&dir, key_file, 4096).unwrap();
+            (verifier, envelope)
+        };
+        let files = [
+            read_pair(
+                &seed_plan.entry.identity.state_directory,
+                "login-identity.encrypted-v1",
+            ),
+            read_pair(
+                &seed_plan.entry.owner_state_directory,
+                "owner-control.encrypted-v1",
+            ),
+            read_pair(
+                &seed_plan.executor_vault_directory,
+                "executor-control.encrypted-v1",
+            ),
+        ];
+        (files, (identity, owner, executor))
+    });
+    plan.validate().unwrap();
+    let store = OwnerControlStore::create(&plan.orchestration_directory, PASSWORD).unwrap();
+    let _lock = store.lock_workflow().unwrap();
+    let immutable = ImmutablePlan {
+        plan: plan.clone(),
+        operations: (0..STAGES.len())
+            .map(|_| random_operation().unwrap())
+            .collect(),
+    };
+    store.put_original(SCOPE, PLAN, "plan", &immutable).unwrap();
+    for ((dir_path, key_file), (verifier, envelope)) in [
+        (
+            &plan.entry.identity.state_directory,
+            "login-identity.encrypted-v1",
+        ),
+        (
+            &plan.entry.owner_state_directory,
+            "owner-control.encrypted-v1",
+        ),
+        (
+            &plan.executor_vault_directory,
+            "executor-control.encrypted-v1",
+        ),
+    ]
+    .into_iter()
+    .zip(templates.iter())
+    {
+        let dir = private_storage::open_root(dir_path).unwrap();
+        assert!(private_storage::publish_immutable(&dir, ".key-verifier-v1", verifier).unwrap());
+        assert!(private_storage::publish_immutable(&dir, key_file, envelope).unwrap());
+    }
+    private_storage::open_root(&plan.executor_state_directory).unwrap();
+    private_storage::open_root(&plan.executor_config_directory).unwrap();
+    store
+        .put_original(
+            SCOPE,
+            PLAN,
+            "initialized-keys",
+            &Keys {
+                identity: identity.clone(),
+                owner: owner.clone(),
+                executor: executor.clone(),
+            },
+        )
+        .unwrap();
+    (store, immutable)
+}
+
 #[test]
 fn unknown_registration_restart_replays_exact_signed_original_and_stops_same_stage() {
     use oasis7_agent_api::identity::{NativeIdentityChallengeV1, NativeIdentityPurposeV1};
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let (_d, plan) = fixture("https://identity.example".into());
-    initialize_vaults(plan.clone(), PASSWORD).unwrap();
-    let (store, mut immutable) = open(&plan.orchestration_directory, PASSWORD).unwrap();
+    let (store, mut immutable) = seed_initialized_vaults(&plan);
     // Only this compiled test injects its loopback transport; the production
     // plan codec keeps rejecting a supplied test_loopback field.
     immutable.plan.entry.identity.endpoint = format!("http://{}", listener.local_addr().unwrap());
@@ -363,8 +449,7 @@ fn lost_login_cookie_requires_explicit_fresh_id_and_resumes_same_new_original() 
     use oasis7_agent_api::identity::{NativeIdentityChallengeV1, NativeIdentityPurposeV1};
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let (_d, plan) = fixture("https://identity.example".into());
-    initialize_vaults(plan.clone(), PASSWORD).unwrap();
-    let (store, mut immutable) = open(&plan.orchestration_directory, PASSWORD).unwrap();
+    let (store, mut immutable) = seed_initialized_vaults(&plan);
     immutable.plan.entry.identity.endpoint = format!("http://{}", listener.local_addr().unwrap());
     immutable.plan.entry.identity.test_loopback = true;
     store
@@ -512,8 +597,7 @@ fn participant_pending_or_unknown_requires_original_reconciliation_before_canoni
 #[test]
 fn completed_historical_status_exposes_only_original_owner_cli_references() {
     let (_d, plan) = fixture("https://identity.example".into());
-    initialize_vaults(plan.clone(), PASSWORD).unwrap();
-    let (store, immutable) = open(&plan.orchestration_directory, PASSWORD).unwrap();
+    let (store, immutable) = seed_initialized_vaults(&plan);
     // This is a local history projection, deliberately not world certification.
     // Reconstruct persisted completed history without any network authority.
     for operation in &immutable.operations {
@@ -539,7 +623,7 @@ fn completed_historical_status_exposes_only_original_owner_cli_references() {
 }
 
 #[test]
-fn completed_executor_export_preserves_exact_legacy_provider_bytes_on_restart() {
+fn executor_export_requires_exact_native_bytes_on_restart() {
     let (_root, plan) = fixture("https://identity.example".into());
     let snapshot: oasis7_client_api::world_service::task_context::GoalExecutionSnapshotV1 =
         serde_json::from_slice(include_bytes!(
@@ -564,40 +648,37 @@ fn completed_executor_export_preserves_exact_legacy_provider_bytes_on_restart() 
         );
     }
     for _restart in 0..2 {
-        execution::publish_executor_config(
+        let error = execution::publish_executor_config(
             &plan.executor_config_directory,
             "executor.json",
             &native,
         )
-        .unwrap();
+        .unwrap_err();
+        assert!(error.starts_with("action_required:"));
         assert_eq!(
             std::fs::read(plan.executor_config_directory.join("executor.json")).unwrap(),
             original
         );
+        execution::publish_executor_config(
+            &plan.executor_config_directory,
+            "new-executor.json",
+            &native,
+        )
+        .unwrap();
     }
     let mut changed = native.clone();
     changed["fence"]["owner_generation"] = json!((fence.owner_generation.0 + 1).to_string());
     assert!(
         execution::publish_executor_config(
             &plan.executor_config_directory,
-            "executor.json",
+            "new-executor.json",
             &changed
         )
         .is_err()
     );
-    assert_eq!(
-        std::fs::read(plan.executor_config_directory.join("executor.json")).unwrap(),
-        original
-    );
-    execution::publish_executor_config(
-        &plan.executor_config_directory,
-        "new-executor.json",
-        &native,
-    )
-    .unwrap();
     let fresh: Value = serde_json::from_slice(
         &std::fs::read(plan.executor_config_directory.join("new-executor.json")).unwrap(),
     )
     .unwrap();
-    assert_eq!(fresh["authority_mode"], "native_executor_v1");
+    assert_eq!(fresh, native);
 }

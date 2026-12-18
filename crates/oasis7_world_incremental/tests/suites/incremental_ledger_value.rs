@@ -64,7 +64,16 @@ impl Write for HashOutput {
 
 #[test]
 fn large_unicode_ledger_reopens_raw_and_zstd_with_bounded_ordinary_and_recovery_reads() {
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    exercise_large_unicode_ledger_reopens(&[PageCompression::Raw]);
+}
+
+#[test]
+fn large_unicode_ledger_reopens_raw_and_zstd_with_bounded_ordinary_and_recovery_reads_zstd() {
+    exercise_large_unicode_ledger_reopens(&[PageCompression::Zstd]);
+}
+
+fn exercise_large_unicode_ledger_reopens(compressions: &[PageCompression]) {
+    for &compression in compressions {
         let directory = Directory::new();
         let path = directory.0.join("pages");
         let memory = MemoryBudget::new(96 << 20, 4 << 20).unwrap();

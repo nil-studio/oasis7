@@ -7,6 +7,10 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use oasis7_client_api::chain_transfer_wire::{
+    ChainTransferAccountEntry, ChainTransferAccountsResponse, ChainTransferSubmitRequest,
+    ChainTransferSubmitResponse,
+};
 use oasis7_runtime::{
     Action, MainTokenGenesisAllocationPlan, main_token_account_id_from_node_public_key,
 };
@@ -96,80 +100,6 @@ struct FaucetState {
     next_nonce: Option<u64>,
     last_account_claim_unix_ms: HashMap<String, i64>,
     last_ip_claim_unix_ms: HashMap<String, i64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-struct ChainTransferSubmitRequest {
-    from_account_id: String,
-    to_account_id: String,
-    amount: u64,
-    nonce: u64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    asset_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    memo: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    chain_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    network_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    tx_version: Option<u8>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    tx_type: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    valid_until_unix_ms: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    client_request_id: Option<String>,
-    public_key: String,
-    signature: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-struct ChainTransferSubmitResponse {
-    ok: bool,
-    #[serde(default)]
-    action_id: Option<u64>,
-    #[serde(default)]
-    submitted_at_unix_ms: Option<i64>,
-    #[serde(default)]
-    error_code: Option<String>,
-    #[serde(default)]
-    error: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-struct ChainMainTokenSubmitResponse {
-    ok: bool,
-    #[serde(default)]
-    action_id: Option<u64>,
-    #[serde(default)]
-    submitted_at_unix_ms: Option<i64>,
-    #[serde(default)]
-    error_code: Option<String>,
-    #[serde(default)]
-    error: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-struct ChainTransferAccountEntry {
-    account_id: String,
-    liquid_balance: u64,
-    vested_balance: u64,
-    restricted_starter_claim_balance: u64,
-    #[serde(default)]
-    last_transfer_nonce: Option<u64>,
-    next_nonce_hint: u64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-struct ChainTransferAccountsResponse {
-    ok: bool,
-    #[serde(default)]
-    accounts: Vec<ChainTransferAccountEntry>,
-    #[serde(default)]
-    error_code: Option<String>,
-    #[serde(default)]
-    error: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -572,7 +502,7 @@ fn run_submit_genesis(options: SubmitGenesisOptions) -> Result<(), String> {
         }],
         "auth": proof,
     });
-    let response: ChainMainTokenSubmitResponse = post_json(
+    let response: ChainTransferSubmitResponse = post_json(
         &client,
         options.upstream.as_str(),
         "/v1/chain/main-token/submit",
@@ -615,7 +545,7 @@ fn run_claim_vesting(options: ClaimVestingOptions) -> Result<(), String> {
         "nonce": options.nonce,
         "auth": proof,
     });
-    let response: ChainMainTokenSubmitResponse = post_json(
+    let response: ChainTransferSubmitResponse = post_json(
         &client,
         options.upstream.as_str(),
         "/v1/chain/main-token/submit",
@@ -979,26 +909,18 @@ fn build_signed_transfer_request(
     let proof =
         sign_main_token_runtime_action_auth(&action, from_account_id, public_key, private_key)
             .map_err(|err| format!("sign transfer request failed: {err}"))?;
-    Ok(ChainTransferSubmitRequest {
-        from_account_id: from_account_id.to_string(),
-        to_account_id: to_account_id.to_string(),
+    Ok(ChainTransferSubmitRequest::new_signed(
+        from_account_id,
+        to_account_id,
         amount,
         nonce,
-        asset_id: None,
-        memo: None,
-        chain_id: None,
-        network_id: None,
-        tx_version: None,
-        tx_type: None,
-        valid_until_unix_ms: None,
-        client_request_id: None,
-        public_key: proof
+        proof
             .public_key
             .ok_or_else(|| "signed transfer proof missing public_key".to_string())?,
-        signature: proof
+        proof
             .signature
             .ok_or_else(|| "signed transfer proof missing signature".to_string())?,
-    })
+    ))
 }
 
 fn fetch_faucet_account_snapshot(

@@ -417,112 +417,93 @@ fn llm_agent_parse_debug_grant_resource_action_when_debug_mode_enabled() {
 }
 
 #[test]
-fn llm_agent_rejects_debug_grant_resource_action_when_debug_mode_disabled() {
-    let client = MockClient {
-        output: Some(
-            "{\"decision\":\"debug_grant_resource\",\"kind\":\"data\",\"amount\":9}".to_string(),
+fn llm_agent_rejects_invalid_or_disabled_tool_payloads_with_wait_and_parse_error() {
+    let cases = [
+        (
+            r#"{"decision":"debug_grant_resource","kind":"data","amount":9}"#,
+            "debug_grant_resource is disabled",
         ),
-        err: None,
-    };
-    let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
-    let decision = behavior.decide(&make_observation());
-    assert_eq!(decision, AgentDecision::Wait);
+        (
+            r#"{"decision":"transfer_resource","from_owner":"self","to_owner":"location:loc-1","kind":"invalid_kind","amount":3}"#,
+            "invalid kind",
+        ),
+        (
+            r#"{"decision":"build_factory","owner":"self","location_id":"loc-1","factory_id":"factory.alpha"}"#,
+            "build_factory missing `factory_kind`",
+        ),
+        (
+            r#"{"decision":"cast_governance_vote","voter_agent_id":"self","proposal_key":"proposal.power.tax","option":"approve","weight":101}"#,
+            "weight must be within 1..=100",
+        ),
+        (
+            r#"{"decision":"open_economic_contract","creator_agent_id":"self","contract_id":"contract.alpha","counterparty_agent_id":"agent:agent-2","settlement_kind":"ore","settlement_amount":12,"reputation_stake":4,"expires_at":88,"description":"labeling batch"}"#,
+            "invalid settlement_kind",
+        ),
+        (
+            r#"{"decision":"grant_meta_progress","operator_agent_id":"self","target_agent_id":"self","track":"campaign.alpha","points":0}"#,
+            "points must be non-zero",
+        ),
+        (
+            r#"{"decision":"place_power_order","owner":"self","side":"hold","amount":9,"limit_price_per_pu":3}"#,
+            "invalid side",
+        ),
+    ];
 
-    let trace = behavior.take_decision_trace().expect("trace exists");
-    assert!(trace
-        .parse_error
-        .as_deref()
-        .unwrap_or_default()
-        .contains("debug_grant_resource is disabled"));
+    for (raw_output, expected_error) in cases {
+        let client = MockClient {
+            output: Some(raw_output.to_string()),
+            err: None,
+        };
+        let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
+        let decision = behavior.decide(&make_observation());
+        assert_eq!(
+            decision,
+            AgentDecision::Wait,
+            "expected Wait for {raw_output}"
+        );
+
+        let trace = behavior.take_decision_trace().expect("trace exists");
+        let parse_err = trace.parse_error.as_deref().unwrap_or_default();
+        assert!(
+            parse_err.contains(expected_error),
+            "expected `{expected_error}` in `{parse_err}`"
+        );
+    }
 }
 
 #[test]
-fn llm_agent_rejects_transfer_resource_with_invalid_kind() {
-    let client = MockClient {
-        output: Some(
-            "{\"decision\":\"transfer_resource\",\"from_owner\":\"self\",\"to_owner\":\"location:loc-1\",\"kind\":\"invalid_kind\",\"amount\":3}".to_string(),
+fn llm_agent_parses_explicit_and_inferred_build_factory_actions() {
+    for (raw_output, expected_factory_id, expected_factory_kind) in [
+        (
+            r#"{"decision":"build_factory","owner":"self","location_id":"loc-1","factory_id":"factory.alpha","factory_kind":"factory.assembler.mk1"}"#,
+            "factory.alpha",
+            "factory.assembler.mk1",
         ),
-        err: None,
-    };
-    let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
-    let decision = behavior.decide(&make_observation());
-    assert_eq!(decision, AgentDecision::Wait);
-
-    let trace = behavior.take_decision_trace().expect("trace exists");
-    assert!(trace
-        .parse_error
-        .as_deref()
-        .unwrap_or_default()
-        .contains("invalid kind"));
-}
-
-#[test]
-fn llm_agent_parse_build_factory_action() {
-    let client = MockClient {
-        output: Some(
-            "{\"decision\":\"build_factory\",\"owner\":\"self\",\"location_id\":\"loc-1\",\"factory_id\":\"factory.alpha\",\"factory_kind\":\"factory.assembler.mk1\"}".to_string(),
+        (
+            r#"{"decision":"build_factory","owner":"self","location_id":"loc-1","factory_id":"factory.smelter.mk1"}"#,
+            "factory.smelter.mk1",
+            "factory.smelter.mk1",
         ),
-        err: None,
-    };
-    let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
-    let decision = behavior.decide(&make_observation());
+    ] {
+        let client = MockClient {
+            output: Some(raw_output.to_string()),
+            err: None,
+        };
+        let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
+        let decision = behavior.decide(&make_observation());
 
-    assert_eq!(
-        decision,
-        AgentDecision::Act(Action::BuildFactory {
-            owner: ResourceOwner::Agent {
-                agent_id: "agent-1".to_string(),
-            },
-            location_id: "loc-2".to_string(),
-            factory_id: "factory.alpha".to_string(),
-            factory_kind: "factory.assembler.mk1".to_string(),
-        })
-    );
-}
-
-#[test]
-fn llm_agent_infers_build_factory_kind_from_supported_factory_id() {
-    let client = MockClient {
-        output: Some(
-            "{\"decision\":\"build_factory\",\"owner\":\"self\",\"location_id\":\"loc-1\",\"factory_id\":\"factory.smelter.mk1\"}".to_string(),
-        ),
-        err: None,
-    };
-    let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
-    let decision = behavior.decide(&make_observation());
-
-    assert_eq!(
-        decision,
-        AgentDecision::Act(Action::BuildFactory {
-            owner: ResourceOwner::Agent {
-                agent_id: "agent-1".to_string(),
-            },
-            location_id: "loc-2".to_string(),
-            factory_id: "factory.smelter.mk1".to_string(),
-            factory_kind: "factory.smelter.mk1".to_string(),
-        })
-    );
-}
-
-#[test]
-fn llm_agent_rejects_build_factory_without_factory_kind() {
-    let client = MockClient {
-        output: Some(
-            "{\"decision\":\"build_factory\",\"owner\":\"self\",\"location_id\":\"loc-1\",\"factory_id\":\"factory.alpha\"}".to_string(),
-        ),
-        err: None,
-    };
-    let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
-    let decision = behavior.decide(&make_observation());
-
-    assert_eq!(decision, AgentDecision::Wait);
-
-    let trace = behavior.take_decision_trace().expect("trace exists");
-    assert!(trace
-        .parse_error
-        .as_deref()
-        .unwrap_or_default()
-        .contains("build_factory missing `factory_kind`"));
+        assert_eq!(
+            decision,
+            AgentDecision::Act(Action::BuildFactory {
+                owner: ResourceOwner::Agent {
+                    agent_id: "agent-1".to_string(),
+                },
+                location_id: "loc-2".to_string(),
+                factory_id: expected_factory_id.to_string(),
+                factory_kind: expected_factory_kind.to_string(),
+            })
+        );
+    }
 }
 
 #[test]
@@ -796,26 +777,6 @@ fn llm_agent_parse_cast_governance_vote_action() {
 }
 
 #[test]
-fn llm_agent_rejects_cast_governance_vote_weight_over_limit() {
-    let client = MockClient {
-        output: Some(
-            "{\"decision\":\"cast_governance_vote\",\"voter_agent_id\":\"self\",\"proposal_key\":\"proposal.power.tax\",\"option\":\"approve\",\"weight\":101}".to_string(),
-        ),
-        err: None,
-    };
-    let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
-    let decision = behavior.decide(&make_observation());
-    assert_eq!(decision, AgentDecision::Wait);
-
-    let trace = behavior.take_decision_trace().expect("trace exists");
-    assert!(trace
-        .parse_error
-        .as_deref()
-        .unwrap_or_default()
-        .contains("weight must be within 1..=100"));
-}
-
-#[test]
 fn llm_agent_parse_grant_meta_progress_action() {
     let client = MockClient {
         output: Some(
@@ -907,66 +868,6 @@ fn llm_agent_parse_settle_economic_contract_action() {
 }
 
 #[test]
-fn llm_agent_rejects_open_economic_contract_invalid_settlement_kind() {
-    let client = MockClient {
-        output: Some(
-            "{\"decision\":\"open_economic_contract\",\"creator_agent_id\":\"self\",\"contract_id\":\"contract.alpha\",\"counterparty_agent_id\":\"agent:agent-2\",\"settlement_kind\":\"ore\",\"settlement_amount\":12,\"reputation_stake\":4,\"expires_at\":88,\"description\":\"labeling batch\"}".to_string(),
-        ),
-        err: None,
-    };
-    let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
-    let decision = behavior.decide(&make_observation());
-    assert_eq!(decision, AgentDecision::Wait);
-
-    let trace = behavior.take_decision_trace().expect("trace exists");
-    assert!(trace
-        .parse_error
-        .as_deref()
-        .unwrap_or_default()
-        .contains("invalid settlement_kind"));
-}
-
-#[test]
-fn llm_agent_rejects_grant_meta_progress_zero_points() {
-    let client = MockClient {
-        output: Some(
-            "{\"decision\":\"grant_meta_progress\",\"operator_agent_id\":\"self\",\"target_agent_id\":\"self\",\"track\":\"campaign.alpha\",\"points\":0}".to_string(),
-        ),
-        err: None,
-    };
-    let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
-    let decision = behavior.decide(&make_observation());
-    assert_eq!(decision, AgentDecision::Wait);
-
-    let trace = behavior.take_decision_trace().expect("trace exists");
-    assert!(trace
-        .parse_error
-        .as_deref()
-        .unwrap_or_default()
-        .contains("points must be non-zero"));
-}
-
-#[test]
-fn llm_agent_rejects_place_power_order_with_invalid_side() {
-    let client = MockClient {
-        output: Some(
-            "{\"decision\":\"place_power_order\",\"owner\":\"self\",\"side\":\"hold\",\"amount\":9,\"limit_price_per_pu\":3}".to_string(),
-        ),
-        err: None,
-    };
-    let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
-    let decision = behavior.decide(&make_observation());
-    assert_eq!(decision, AgentDecision::Wait);
-
-    let trace = behavior.take_decision_trace().expect("trace exists");
-    assert!(trace
-        .parse_error
-        .as_deref()
-        .unwrap_or_default()
-        .contains("invalid side"));
-}
-
-#[test]
 fn llm_agent_parse_json_in_markdown_block() {
     let client = MockClient {
         output: Some(
@@ -1026,16 +927,20 @@ fn llm_agent_emits_decision_trace_with_io() {
 
     let trace = behavior.take_decision_trace().expect("trace should exist");
     assert_eq!(trace.agent_id, "agent-1");
-    assert!(trace
-        .llm_input
-        .as_deref()
-        .unwrap_or_default()
-        .contains("[system]"));
-    assert!(trace
-        .llm_output
-        .as_deref()
-        .unwrap_or_default()
-        .contains("move_agent"));
+    assert!(
+        trace
+            .llm_input
+            .as_deref()
+            .unwrap_or_default()
+            .contains("[system]")
+    );
+    assert!(
+        trace
+            .llm_output
+            .as_deref()
+            .unwrap_or_default()
+            .contains("move_agent")
+    );
     assert_eq!(trace.llm_error, None);
     assert_eq!(trace.parse_error, None);
     let diagnostics = trace.llm_diagnostics.as_ref().expect("diagnostics");
@@ -1156,7 +1061,8 @@ fn llm_agent_collapses_multi_json_output_to_terminal_decision_without_repair() {
         0,
         "collapsed output should not consume repair rounds"
     );
-    assert!(trace.llm_chat_messages.iter().any(|msg| msg
-        .content
-        .contains("multi-turn output collapsed by guardrail")));
+    assert!(trace.llm_chat_messages.iter().any(|msg| {
+        msg.content
+            .contains("multi-turn output collapsed by guardrail")
+    }));
 }

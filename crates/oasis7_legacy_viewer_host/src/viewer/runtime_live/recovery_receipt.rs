@@ -1,8 +1,23 @@
 use super::*;
 use sha2::{Digest, Sha256};
 
+pub(super) const RECOVERY_SCHEMA: u32 = 2;
+
+// Startup and fenced reconciliation must both reject stale generations before
+// installing session policy, nonce history or any world state.
+fn current_schema<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+    let version = <u32 as serde::Deserialize>::deserialize(deserializer)?;
+    if version != RECOVERY_SCHEMA {
+        return Err(serde::de::Error::custom(
+            "unsupported Viewer recovery schema",
+        ));
+    }
+    Ok(version)
+}
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(super) struct RuntimeAuthoritativeRecoveryGeneration {
+    #[serde(deserialize_with = "current_schema")]
     pub(super) schema_version: u32,
     pub(super) ack: AuthoritativeRecoveryAck<u64>,
     pub(super) authoritative_batches: VecDeque<RuntimeAuthoritativeBatchRecord>,
@@ -11,19 +26,12 @@ pub(super) struct RuntimeAuthoritativeRecoveryGeneration {
     pub(super) next_authoritative_challenge_id: u64,
     pub(super) stable_checkpoints: VecDeque<RuntimeStableCheckpoint>,
     pub(super) reorg_epoch: u64,
-    #[serde(default)]
     pub(super) session_policy: RuntimeSessionPolicy,
-    #[serde(default)]
     pub(super) session_revoke_metadata: Vec<RuntimePersistedSessionRevokeMetadata>,
-    #[serde(default)]
     pub(super) rollback_readiness: BTreeMap<String, RuntimeRollbackReadinessRecord>,
-    #[serde(default)]
     pub(super) consumed_strict_audit_nonces: BTreeSet<String>,
-    #[serde(default)]
     pub(super) runtime_action_players: BTreeMap<u64, String>,
-    #[serde(default)]
     pub(super) consumed_rollback_operator_nonces: BTreeSet<String>,
-    #[serde(default)]
     pub(super) session_side_effects: RuntimePersistedSessionSideEffects,
 }
 
@@ -34,7 +42,6 @@ pub(super) struct RuntimePersistedSessionSideEffects {
     pub(super) agent_public_key_bindings: BTreeMap<String, String>,
     pub(super) player_auth_last_nonce: BTreeMap<String, u64>,
     pub(super) player_chat_intent_acks: Vec<RuntimePersistedChatIntentAck>,
-    #[serde(default)]
     pub(super) primary_intents: BTreeMap<String, super::control_plane::RuntimePrimaryIntent>,
     pub(super) pending_virtual_events: VecDeque<WorldEvent>,
 }
@@ -58,21 +65,14 @@ pub(super) struct RuntimePersistedSessionRevokeMetadata {
 pub(super) struct RuntimeRollbackReadinessRecord {
     pub(super) canonical_intent_digest: String,
     pub(super) affected_census_digest: String,
-    #[serde(default)]
     pub(super) rollback_ticket: String,
-    #[serde(default)]
     pub(super) receipt_id: String,
-    #[serde(default)]
     pub(super) recovery_snapshot_hash: String,
-    #[serde(default)]
     pub(super) reorg_epoch: u64,
-    #[serde(default)]
     pub(super) candidate_state_root: String,
-    #[serde(default)]
     pub(super) strict_audit_evidence_digest: String,
-    #[serde(default)]
     pub(super) strict_audit_observed_at_ms: u64,
-    #[serde(default)]
+    #[serde(deserialize_with = "serde::Deserialize::deserialize")]
     pub(super) strict_audit_evidence: Option<crate::viewer::protocol::RollbackStrictAuditEvidence>,
     pub(super) ready: bool,
     pub(super) blockers: Vec<String>,
@@ -193,7 +193,7 @@ impl ViewerRuntimeLiveServer {
             return Ok(());
         }
         let metadata = serde_json::to_vec(&RuntimeAuthoritativeRecoveryGeneration {
-            schema_version: 2,
+            schema_version: RECOVERY_SCHEMA,
             ack: ack.clone(),
             authoritative_batches: self.authoritative_batches.clone(),
             next_authoritative_batch_id: self.next_authoritative_batch_id,
@@ -577,7 +577,7 @@ impl ViewerRuntimeLiveServer {
             public_receipt.readiness_blockers = blockers;
         }
         let metadata = serde_json::to_vec(&RuntimeAuthoritativeRecoveryGeneration {
-            schema_version: 2,
+            schema_version: RECOVERY_SCHEMA,
             ack: ack.clone(),
             authoritative_batches: self.authoritative_batches.clone(),
             next_authoritative_batch_id: self.next_authoritative_batch_id,

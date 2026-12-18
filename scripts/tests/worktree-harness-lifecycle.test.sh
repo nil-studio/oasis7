@@ -592,6 +592,10 @@ while [[ $# -gt 0 ]]; do
     --viewer-port) viewer_port="$2"; shift 2 ;;
     --meta-file) meta_file="$2"; shift 2 ;;
     --run-id) run_id="$2"; shift 2 ;;
+    --chain-node-id|--chain-status-bind)
+      echo "fake launcher: retired chain flag $1" >&2
+      exit 1
+      ;;
     *) shift ;;
   esac
 done
@@ -869,6 +873,9 @@ REAL_STACK_RUN_ARGS=(
   --allow-stale-bundle
   --skip-llm-provider-preflight
   --chain-disable
+  --allow-debug-scenario
+  --deployment-mode trusted_local_only
+  --allow-trusted-local-playtest
   --viewer-static-dir "$ROOT_DIR/web"
   --viewer-port "$REAL_STACK_VIEWER_PORT"
   --web-bind "127.0.0.1:$REAL_STACK_WEB_PORT"
@@ -901,11 +908,13 @@ while True:
                     values[key] = value
             required = {
                 "RUN_ID", "OUTPUT_DIR", "LAUNCHER_PID", "LAUNCHER_PGID",
-                "LAUNCHER_IDENTITY", "VIEWER_PORT", "STACK_READY",
+                "LAUNCHER_IDENTITY", "VIEWER_PORT", "STACK_READY", "WORLD_SERVICE_MODE",
             }
             missing = required - values.keys()
             if missing:
                 raise AssertionError(f"session.meta missing keys: {sorted(missing)}")
+            assert values["WORLD_SERVICE_MODE"] == "offline", values
+            assert not {"CHAIN_ENABLED", "CHAIN_NODE_ID", "CHAIN_STATUS_BIND_ADDR"} & values.keys(), values
             if values["STACK_READY"] == "0":
                 meta_zero.touch()
                 meta_zero_ack.touch()
@@ -921,7 +930,7 @@ while True:
                 required_json = {
                     "run_id", "output_dir", "launcher_pid", "launcher_pgid",
                     "live_bind_addr", "web_bridge_addr", "viewer_host", "viewer_port",
-                    "chain_enabled", "chain_node_id", "chain_status_bind_addr",
+                    "world_service_mode",
                     "launch_mode", "launch_cmd", "bundle_dir", "game_url",
                     "viewer_url_zh", "viewer_url_en",
                     "meta_file",
@@ -935,7 +944,7 @@ while True:
                 assert payload["viewer_port"] > 0, payload
                 assert payload["meta_file"] == str(meta_path), payload
                 assert payload["output_dir"] == str(meta_path.parent), payload
-                assert payload["chain_enabled"] is False, payload
+                assert payload["world_service_mode"] == "offline", payload
                 assert payload["launch_mode"] == "bundle", payload
                 json_ready.touch()
         if meta_ready.exists() and json_ready.exists():
@@ -993,12 +1002,14 @@ assert len(payloads) == 1, payloads
 payload = payloads[0]
 required_json = {
     "run_id", "output_dir", "launcher_pid", "launcher_pgid", "live_bind_addr",
-    "web_bridge_addr", "viewer_host", "viewer_port", "chain_enabled",
-    "chain_node_id", "chain_status_bind_addr", "launch_mode", "launch_cmd",
+    "web_bridge_addr", "viewer_host", "viewer_port", "world_service_mode",
+    "launch_mode", "launch_cmd",
     "bundle_dir", "game_url", "viewer_url_zh", "viewer_url_en",
     "meta_file",
 }
 assert required_json <= payload.keys(), payload
+assert payload["world_service_mode"] == values["WORLD_SERVICE_MODE"] == "offline", payload
+assert not {"chain_enabled", "chain_node_id", "chain_status_bind_addr"} & payload.keys(), payload
 assert not {"software_safe_compat_viewer_url_zh", "software_safe_compat_viewer_url_en"} & payload.keys(), payload
 assert not {"SOFTWARE_SAFE_VIEWER_URL_ZH", "SOFTWARE_SAFE_VIEWER_URL_EN"} & values.keys(), values
 assert payload["viewer_url_zh"] == values["VIEWER_URL_ZH"], payload

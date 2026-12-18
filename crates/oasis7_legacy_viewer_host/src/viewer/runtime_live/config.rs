@@ -8,8 +8,6 @@ use crate::runtime::{MajorWorldEventVisibilityPermission, ProviderBackedBootstra
 pub(crate) const DEFAULT_PROMPT_RESULT_CACHE_CAPACITY: usize = 256;
 pub(crate) const DEFAULT_PROMPT_RESULT_RECEIPT_MAX_BYTES: usize = 65_536;
 
-pub use oasis7_client_api::viewer_protocol::ChainLinkPolicy;
-
 #[derive(Debug, Clone)]
 pub struct ViewerRuntimeLiveServerConfig {
     /// Finite protocol output limits; oversized responses close that connection.
@@ -25,15 +23,11 @@ pub struct ViewerRuntimeLiveServerConfig {
     pub chain_poll_interval: Duration,
     pub auto_play_on_connect: bool,
     pub hosted_public_join_mode: bool,
-    pub chain_status_bind: Option<String>,
-    pub chain_execution_world_dir: Option<PathBuf>,
-    pub chain_submit_bind: Option<String>,
     /// Logical world endpoint and pinned service trust. Node paths are never
     /// part of this application connection.
     pub world_service: Option<crate::world_service::client::WorldServiceClientConfig>,
     pub world_service_agent_signer:
         Option<crate::world_service::client::WorldServiceAgentSignerConfig>,
-    pub chain_link_policy: ChainLinkPolicy,
     pub agent_chat_echo_enabled: bool,
     /// Explicit operator/session audience decision for Major World Events.
     /// Defaults to Unknown; authentication, control, and Director access do
@@ -55,23 +49,49 @@ pub struct ViewerRuntimeLiveServerConfig {
     pub(crate) test_cognition_runtime_binding: Option<(String, u64, Option<String>, String, u64)>,
 }
 
+// #9730. Cargo tracks option_env! in the artifact fingerprint. A Cargo feature
+// would also be selected by --all-features in the general-purpose build.
+const fn hosted_build(value: Option<&str>) -> bool {
+    match value {
+        Some(mode) => matches!(mode.as_bytes(), b"hosted"),
+        None => false,
+    }
+}
+
 impl ViewerRuntimeLiveServerConfig {
-    fn validate_production_connection_mode(&self) -> Result<(), String> {
-        if self.chain_status_bind.is_some() && self.world_service.is_none() {
-            return Err(
-                "node-directory chain sync is closed; configure the authenticated world service"
-                    .into(),
-            );
+    /// The hosted ECS binary only accepts authenticated service connections.
+    pub const HOSTED_ONLY: bool = !cfg!(any(test, feature = "test_tier_required"))
+        && hosted_build(option_env!("OASIS7_ECS_VIEWER_MODE"));
+
+    fn validate_hosted_mode(&self) -> Result<(), String> {
+        if self.world_service.is_none() {
+            return Err("hosted Viewer requires authenticated world service".into());
+        }
+        if self.generated_world_dir.is_some() {
+            return Err("hosted Viewer cannot use a local world directory".into());
         }
         Ok(())
     }
-    pub(super) fn validate_connection_mode(&self) -> Result<(), String> {
-        if cfg!(test) {
-            Ok(())
-        } else {
-            self.validate_production_connection_mode()
-        }
+
+    // Only use after validate_connection_mode. The fixed branch lets the linker
+    // discard local execution without changing the general-purpose Viewer.
+    pub(super) fn uses_world_service(&self) -> bool {
+        Self::HOSTED_ONLY || self.world_service.is_some()
     }
+
+    pub(super) fn validate_connection_mode(&self) -> Result<(), String> {
+        if self.world_service.is_some() && !self.provider_backed_bootstrap_authorities.is_empty() {
+            return Err("World Service mode cannot use local Provider bootstrap authority".into());
+        }
+        if Self::HOSTED_ONLY {
+            return self.validate_hosted_mode();
+        }
+        if self.world_service.is_some() && self.generated_world_dir.is_some() {
+            return Err("World Service mode cannot use a generated world directory".into());
+        }
+        Ok(())
+    }
+
     pub(super) fn validate_response_limits(&self) -> Result<(), String> {
         if self.response_frame_max_bytes == 0
             || self.response_turn_max_bytes < self.response_frame_max_bytes
@@ -136,23 +156,8 @@ impl From<RuntimeWorldError> for ViewerRuntimeLiveServerError {
 mod response_limit_tests {
     use super::*;
 
-    #[test]
-    fn connection_mode_preserves_production_refusal_and_existing_unit_exemption() {
-        let mut config = ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal);
-        config.world_service = None;
-        config.chain_status_bind = Some("127.0.0.1:9".into());
-        assert_eq!(
-            config.validate_production_connection_mode().unwrap_err(),
-            "node-directory chain sync is closed; configure the authenticated world service"
-        );
-        assert!(
-            config.validate_connection_mode().is_ok(),
-            "the existing unit-only chain fixture exemption remains"
-        );
-        config.chain_status_bind = None;
-        assert!(config.validate_production_connection_mode().is_ok());
-        config.chain_status_bind = Some("127.0.0.1:9".into());
-        config.world_service = Some(crate::world_service::client::WorldServiceClientConfig {
+    fn fixture_world_service() -> crate::world_service::client::WorldServiceClientConfig {
+        crate::world_service::client::WorldServiceClientConfig {
             formal_read_trust: None,
             endpoint: "http://127.0.0.1:1".into(),
             trusted_service_public_key: hex::encode([9; 32]),
@@ -164,8 +169,67 @@ mod response_limit_tests {
             read_private_key_hex: hex::encode([7; 32]),
             timeout: Duration::from_millis(500),
             max_response_bytes: 4096,
+        }
+    }
+
+    #[test]
+    fn hosted_connection_requires_a_service_and_rejects_local_worlds() {
+        let mut config = ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal);
+        config.world_service = None;
+        assert!(config.validate_hosted_mode().is_err());
+        config.world_service = Some(fixture_world_service());
+        assert!(config.validate_hosted_mode().is_ok());
+        config.generated_world_dir = Some("generated".into());
+        assert!(config.validate_hosted_mode().is_err());
+        assert!(matches!(
+            super::super::ViewerRuntimeLiveServer::new(config),
+            Err(ViewerRuntimeLiveServerError::Init(message))
+                if message == "World Service mode cannot use a generated world directory"
+        ));
+    }
+
+    #[test]
+    fn runtime_viewer_constructor_rejects_service_with_local_bootstrap_authority() {
+        let mut world = crate::runtime::World::new();
+        world
+            .bind_cognition_runtime("world", "main", 0, None, "pending", 0)
+            .unwrap();
+        world.submit_action(crate::runtime::Action::RegisterAgent {
+            agent_id: "agent-a".into(),
+            pos: crate::GeoPos::new(0, 0, 0),
         });
-        assert!(config.validate_production_connection_mode().is_ok());
+        world.step().unwrap();
+        world
+            .install_test_provider_capability_fixture_without_cognition_balance("agent-a")
+            .unwrap();
+        let authority = world
+            .test_provider_backed_bootstrap_authority("agent-a", "offline-provision", "fixture", 1)
+            .unwrap();
+
+        let mut config = ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
+            .with_provider_backed_bootstrap_authority(authority);
+        assert!(config.validate_connection_mode().is_ok());
+        config.world_service = Some(fixture_world_service());
+        config.world_service_agent_signer = Some(
+            crate::world_service::client::WorldServiceAgentSignerConfig {
+                private_key_hex: hex::encode([8; 32]),
+                delegation_generation: 1,
+            },
+        );
+
+        assert!(matches!(
+            super::super::ViewerRuntimeLiveServer::new(config),
+            Err(ViewerRuntimeLiveServerError::Init(message))
+                if message == "World Service mode cannot use local Provider bootstrap authority"
+        ));
+    }
+
+    #[test]
+    fn only_the_explicit_hosted_build_value_enables_specialization() {
+        assert!(hosted_build(Some("hosted")));
+        for value in [None, Some(""), Some("0"), Some("true"), Some("hosted ")] {
+            assert!(!hosted_build(value));
+        }
     }
 
     #[test]

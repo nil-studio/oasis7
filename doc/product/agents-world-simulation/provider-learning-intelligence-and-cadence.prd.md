@@ -9,7 +9,7 @@
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
 - 专业域权威：[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)
-- Last reviewed：2026-09-13
+- Last reviewed：2026-12-17
 
 本文是长期产品分册，定义 provider 选择、准入与固定权威节奏，及 Agent 学习/认证和情报连续性的产品边界。它不定义模型、profile 字段、评测方法或阈值、训练算法、模块 ABI、情报分类技术、action slot 实现、当前 provider 支持矩阵或 readiness verdict。
 
@@ -18,7 +18,8 @@
 - 设计判定：`simple-topic-exemption`（`PRD-only-sufficient`）。
 - 历史设计判定 Issue：#3680。
 - 设计适用性理由：本 PRD 只定义准入、节奏、暂停、训练和能力范围的产品边界；具体学习交互由专业 authority 决定，独立 design 会复制产品或实现 authority。
-- 历史设计判定记录：本次分类见 [Issue #3680 C4 设计判定](https://github.com/eng-cc/oasis7/issues/3680#issuecomment-5652452993)，本次闭合要求见 [Issue #3680 accepted repair](https://github.com/eng-cc/oasis7/issues/3680#issuecomment-5652870280)。
+- 历史设计判定记录：本次分类见 [Issue #3680 C4 设计判定](https://github.com/nil-studio/oasis7/issues/3680#issuecomment-5652452993)，本次闭合要求见 [Issue #3680 accepted repair](https://github.com/nil-studio/oasis7/issues/3680#issuecomment-5652870280)。
+
 ## 1. 产品目标
 
 玩家可以在获认证且适用的 provider profile 间作出可读选择，但 provider 质量或商业条件不能改写权威世界的节奏、规则或行动容量。Agent 通过可审计的经验、训练、认证和受治理模块形成有来源的能力历史；需要重训时承担真实成本并保留历史。情报在合理私有、必要安全披露和最终公共基线之间平衡，且始终说明新鲜度和不确定性。
@@ -76,30 +77,32 @@ provider profile 的产品基础状态依次为 `证据不足 -> 评估中 -> �
 3. 可追溯学习：把经验、训练、认证、模块和重训接入同一可审计历史。
 4. 有效情报：在有限私有、最小安全披露、最终公共 baseline 与 freshness 之间维持可解释平衡。
 
-## 4.1 叶级产品要求与验收
+### 4.1 叶级产品要求与验收
+
+<a id="agent-learning-shared-baseline"></a>
+> **本节状态卡共同适用范围与静态审读基线 `B-8a9d`（`REQ-AGENT-LEARNING-001`、`002`，2026-10-17）：**
+> - **共同适用与系统设计核查边界**：两条适用范围均沿原条件与对应 `AC-AGENT-LEARNING-*`，不扩大入口或阶段；已读对应要求、验收及所列专业 authority，产品体验 design 或模块入口本身不作技术覆盖证明，尚未核清逐项专业设计承接（不据此断言无设计）。
+> - **`B-8a9d` 静态实现核对基线**：需求与静态实现统一固定 `main` `8a9d6b78c6fc94f1676cb29537c7af97665c3d0d`（引用源码逐文件 Git blob 与完整 tree 核验；未合入的 `#4865` 候选类型不使用）；仅只读源码/本地产物静态审读，未执行模型、Runtime、产品验收或部署，测试源码与历史 QA 报告不代签当前候选 PASS。
 
 <a id="req-agent-learning-001"></a>
 ### REQ-AGENT-LEARNING-001：provider 准入必须受范围与固定节奏约束
 
 Trace ID: O7-REQ-86ed9522-e22d-4706-9b1e-3e1452a9fb3c
 
-- 功能点：[REQ-AGENT-LEARNING-001](#req-agent-learning-001)；适用范围沿本条原条件与 [AC-AGENT-LEARNING-001](#ac-agent-learning-001)，不扩大入口或阶段。
 - 系统设计状态：未核实
-- 系统设计依据：本轮已读本条、对应验收及所列专业 authority；尚未核清“准入生命周期、权限/tier与固定cadence公平”的逐项专业设计承接。产品体验 design 或模块入口本身不作技术覆盖证明；不据此断言无设计。
+- 系统设计依据：尚未核清“准入生命周期、权限/tier 与固定 cadence 公平”的逐项专业设计承接（同本节共同核查边界）。
 - 实现状态：未核实
-- 实现与验证依据：[bootstrap完整输入与原子安装](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/provider_backed_bootstrap.rs#L19-L80)接受治理finality、identity、grant、invocation与cognition allowance，[catalog消费者](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/capability_catalog.rs#L17-L100)读取当前identity及verified/有效grant；[live撤销](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/capability_authorization.rs#L327-L340)拒绝revoked/superseded。闭合的是治理授权链，尚未核到产品认证证据/tier/试点scope的producer如何生成或限制该输入。[认知调度](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/cognition_scheduler.rs#L635-L676)限制每Agent每tick wake，并不证明认证恢复后的权威action slot公平；[DevLocal生命周期](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/local_test_provider_grant_lifecycle.rs#L18-L36)明确startup-only。本轮未执行验收。
-- 核对日期与基线：2026-10-17；需求与静态实现固定main `8a9d6b78c6fc94f1676cb29537c7af97665c3d0d`，引用源码逐文件Git blob与当前完整tree核验；#4865未合并，不使用其候选类型。本轮只读源码/本地产物，未执行模型、Runtime、产品验收或部署；测试源码和历史QA报告不改称本候选PASS。
-- 剩余范围：待定位认证profile状态authority及正式选择入口、暂停/撤销向new-intent准入和未committed请求重评估的消费者、恢复新scope的显式重确认及同eligible actor/action slot排序。cognition wake配额、普通grant状态或本地启动续期均不作为该产品认证准入的直接交付。
-
+- 实现与验证依据：[bootstrap 完整输入与原子安装](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/provider_backed_bootstrap.rs#L19-L80)接受治理 finality、identity、grant、invocation 与 cognition allowance，[catalog 消费者](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/capability_catalog.rs#L17-L100)读取当前 identity 及 verified/有效 grant，[live 撤销](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/capability_authorization.rs#L327-L340)拒绝 revoked/superseded（闭合治理授权链，尚未核到产品认证证据/tier/试点 scope 的 producer 如何生成或限制该输入）；[认知调度](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/cognition_scheduler.rs#L635-L676)限制每 Agent 每 tick wake 而不证明认证恢复后的权威 action slot 公平；[DevLocal 生命周期](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/local_test_provider_grant_lifecycle.rs#L18-L36)明确 startup-only。
+- 核对日期与基线：2026-10-17（[基线 `B-8a9d`](#agent-learning-shared-baseline)）。
+- 剩余范围：待定位认证 profile 状态 authority 及正式选择入口、暂停/撤销向 new-intent 准入和未 committed 请求重评估的消费者、恢复新 scope 的显式重确认及同 eligible actor/action slot 排序；cognition wake 配额、普通 grant 状态或本地启动续期不作为该产品认证准入的直接交付。
 - 要求：provider profile 只有在适用场景、权限、tier 和证据范围内才可被选择或形成新的权威意图来源；所有 provider 共享同一权威 cadence 与 action slots，不因性能、调用量或付费便利获得额外世界机会。
-- 验收：AC-AGENT-LEARNING-001
+- 验收：[AC-AGENT-LEARNING-001](#ac-agent-learning-001)
 
 <a id="ac-agent-learning-001"></a>
 ### AC-AGENT-LEARNING-001：暂停、撤销与恢复不绕过权威节奏
 
 Trace refs: O7-REQ-86ed9522-e22d-4706-9b1e-3e1452a9fb3c；承接[REQ-AGENT-LEARNING-001](#req-agent-learning-001)。
 
-- 覆盖要求：REQ-AGENT-LEARNING-001
 - 场景与结果：证据不足、超出范围、暂停或撤销的 profile 不能提交新的权威意图；恢复只进入新的已证实范围，重新确认后的请求仍按正常 slot 进入，不增加排序优先级或额外世界效果。
 - 证据边界：准入状态、slot、公平排序和请求再评估由 Agent/runtime/QA authority 验证；产品层不定义状态字段或阈值。
 
@@ -108,23 +111,20 @@ Trace refs: O7-REQ-86ed9522-e22d-4706-9b1e-3e1452a9fb3c；承接[REQ-AGENT-LEARN
 
 Trace ID: O7-REQ-dc313559-e262-478c-8a8d-ee2f9817e5e7
 
-- 功能点：[REQ-AGENT-LEARNING-002](#req-agent-learning-002)；适用范围沿本条原条件与 [AC-AGENT-LEARNING-002](#ac-agent-learning-002)，不扩大入口或阶段。
 - 系统设计状态：未核实
-- 系统设计依据：本轮已读本条、对应验收及所列专业 authority；尚未核清“训练/认证变化、当前能力与历史及待决重确认”的逐项专业设计承接。产品体验 design 或模块入口本身不作技术覆盖证明；不据此断言无设计。
+- 系统设计依据：尚未核清“训练/认证变化、当前能力与历史及待决重确认”的逐项专业设计承接（同本节共同核查边界）。
 - 实现状态：未核实
-- 实现与验证依据：[授权持久状态字段](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/capability_authorization.rs#L166-L196)与[授权root](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/capability_authorization_state.rs#L71-L115)保存grant/revocation/context/nonce/receipt/effect link；[模块command成本证据](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/cognition_command.rs#L19-L69)绑定host quote及module/version，不是训练成本或认证provenance。[普通命令幂等执行](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/cognition_command.rs#L74-L145)与live grant消费者已经存在，但训练完成/失败/到期/重训事件→当前scope→旧待决重新确认/关联新请求→玩家历史读取仍未核到。本轮静态审读，不将QA复签或grant verified当作产品认证。
-- 核对日期与基线：2026-10-17；需求与静态实现固定main `8a9d6b78c6fc94f1676cb29537c7af97665c3d0d`，引用源码逐文件Git blob与当前完整tree核验；#4865未合并，不使用其候选类型。本轮只读源码/本地产物，未执行模型、Runtime、产品验收或部署；测试源码和历史QA报告不改称本候选PASS。
-- 剩余范围：具体未知为训练/认证provenance、成本、模块来源和复核/重训/撤销状态的生产writer与持久权威；相应有效scope及受影响行动reader、成功后不自动恢复旧待决的确认入口、责任/已结算结果保留。普通nonce/receipt历史和治理finality不能代签。
-
+- 实现与验证依据：[授权持久状态字段](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/capability_authorization.rs#L166-L196)与[授权 root](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/capability_authorization_state.rs#L71-L115)保存 grant/revocation/context/nonce/receipt/effect link；[模块 command 成本证据](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/cognition_command.rs#L19-L69)绑定 host quote 及 module/version，非训练成本或认证 provenance；[普通命令幂等执行](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/cognition_command.rs#L74-L145)与 live grant 消费者已存在，但训练完成/失败/到期/重训事件→当前 scope→旧待决重新确认/关联新请求→玩家历史读取仍未核到（不将 QA 复签或 grant verified 当作产品认证）。
+- 核对日期与基线：2026-10-17（[基线 `B-8a9d`](#agent-learning-shared-baseline)）。
+- 剩余范围：训练/认证 provenance、成本、模块来源和复核/重训/撤销状态的生产 writer 与持久权威，相应有效 scope 及受影响行动 reader、成功后不自动恢复旧待决的确认入口与责任/已结算结果保留；普通 nonce/receipt 历史和治理 finality 不能代签。
 - 要求：训练、认证、模块和重训只能在新证据明确支持的范围内改变能力；复核、失败、到期或撤销期间必须显示当前有效范围与受影响行动，并保留既有 provenance、责任和已结算结果。
-- 验收：AC-AGENT-LEARNING-002
+- 验收：[AC-AGENT-LEARNING-002](#ac-agent-learning-002)
 
 <a id="ac-agent-learning-002"></a>
 ### AC-AGENT-LEARNING-002：重训成功不会自动恢复旧待决请求
 
 Trace refs: O7-REQ-dc313559-e262-478c-8a8d-ee2f9817e5e7；承接[REQ-AGENT-LEARNING-002](#req-agent-learning-002)。
 
-- 覆盖要求：REQ-AGENT-LEARNING-002
 - 场景与结果：能力复核/重训/撤销期间，超出当前范围的请求进入 Wait、拒绝、过期或明确低风险替代；后续训练成功也不自动恢复旧待决请求，必须在当前 scope 重新确认或以关联新请求提交，且不产生重复世界效果。
 - 证据边界：训练/认证 provenance、scope、guardrail、重训成本和待决请求处理由 Agent/runtime/QA authority 定义；产品层不声称当前能力已实现。
 
@@ -148,22 +148,26 @@ Trace refs: O7-REQ-dc313559-e262-478c-8a8d-ee2f9817e5e7；承接[REQ-AGENT-LEARN
 
 ### 5.1 验收追踪
 
-| 成功标准 | 专业 owner | 专业域 PRD-ID | 权威文档 | 验证证据 | 测试层级 |
+<a id="pl-acceptance-trace-defaults"></a>
+> **表注：** 下表各标准均共同由 `producer_system_designer / agent_engineer / qa_engineer` 参与，依托 [`world-simulator PRD`](../../world-simulator/prd.md)（`PRD-WORLD_SIMULATOR-016`）与 [`testing PRD`](../../testing/prd.md)（`PRD-TESTING-003`）；除 `PL-5` 外均另含 `runtime_engineer` 与 [`world-runtime PRD`](../../world-runtime/prd.md)（`PRD-WORLD_RUNTIME-001`）。
+
+| 成功标准 | 附加专业 owner | 专业域 PRD-ID 组合 | 附加权威文档 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- | --- |
-| PL-1 / PL-2 | producer_system_designer / agent_engineer / runtime_engineer / qa_engineer | PRD-WORLD_SIMULATOR-016 / PRD-WORLD_RUNTIME-001 / PRD-TESTING-003 | `doc/world-simulator/prd.md`; `doc/world-runtime/prd.md`; `doc/testing/prd.md` | 未来 full-tier 场景 `provider_admission_scope_rejection`、`provider_pause_rechecks_pending_request`、`provider_revocation_rejects_old_request_or_receipt`、`provider_transition_preserves_slot_fairness`；每例记录初始状态/范围、操作、权威提交结果、slot 数量/排序与 committed 结果 | test_tier_full |
-| PL-3 | producer_system_designer / agent_engineer / wasm_platform_engineer / runtime_engineer / qa_engineer | PRD-WORLD_SIMULATOR-016 / PRD-WORLD_RUNTIME-001 / PRD-TESTING-003 | `doc/world-simulator/prd.md`; `doc/world-runtime/prd.md`; `doc/testing/prd.md` | 训练/认证/模块/重训的 provenance、成本、撤销和历史连续性证据 | test_tier_full |
-| PL-4 | producer_system_designer / agent_engineer / runtime_engineer / viewer_engineer / qa_engineer | PRD-WORLD_SIMULATOR-016 / PRD-WORLD_RUNTIME-001 / PRD-TESTING-003 | `doc/world-simulator/prd.md`; `doc/world-runtime/prd.md`; `doc/testing/prd.md` | 私有/安全披露/公共 baseline、freshness/uncertainty 和刷新/纠正组合证据 | test_tier_required |
-| PL-5 | producer_system_designer / agent_engineer / qa_engineer / liveops_community | PRD-WORLD_SIMULATOR-016 / PRD-TESTING-003 | `README.md`; `doc/world-simulator/prd.md`; `doc/testing/prd.md` | Local Provider/social-fact/industry 现状与长期专题 claim 分离审计 | test_tier_required |
-| [PL-6](#pl-6) | producer_system_designer / agent_engineer / runtime_engineer / viewer_engineer / qa_engineer | PRD-WORLD_SIMULATOR-016 / PRD-WORLD_RUNTIME-001 / PRD-TESTING-003 | [`world-simulator PRD`](../../world-simulator/prd.md); [`world-runtime PRD`](../../world-runtime/prd.md); [`testing PRD`](../../testing/prd.md) | 见 [REQ-AGENT-LEARNING-001](#req-agent-learning-001) / [AC-AGENT-LEARNING-001](#ac-agent-learning-001) 与 [REQ-AGENT-LEARNING-002](#req-agent-learning-002) / [AC-AGENT-LEARNING-002](#ac-agent-learning-002) 的未来 full-tier 组合证据：当前有效 scope、guardrail/catalog/fallback 边界、待决再评估、provenance 连续性、slot 公平、重新确认和无重复世界效果；不以局部训练成功或界面显示代签当前 readiness。 | `test_tier_full` |
+| PL-1 / PL-2 | 同表首四角色 | 同表首三域基线 | 同表首三域基线 | 未来 full-tier 场景 `provider_admission_scope_rejection`、`provider_pause_rechecks_pending_request`、`provider_revocation_rejects_old_request_or_receipt`、`provider_transition_preserves_slot_fairness`；每例记录初始状态/范围、操作、权威提交结果、slot 数量/排序与 committed 结果 | test_tier_full |
+| PL-3 | wasm_platform_engineer | 同表首三域基线 | 同表首三域基线 | 训练/认证/模块/重训的 provenance、成本、撤销和历史连续性证据 | test_tier_full |
+| PL-4 | viewer_engineer | 同表首三域基线 | 同表首三域基线 | 私有/安全披露/公共 baseline、freshness/uncertainty 和刷新/纠正组合证据 | test_tier_required |
+| PL-5 | liveops_community | `PRD-WORLD_SIMULATOR-016 / PRD-TESTING-003` | `README.md` | Local Provider/social-fact/industry 现状与长期专题 claim 分离审计 | test_tier_required |
+| [PL-6](#pl-6) | viewer_engineer | 同表首三域基线 | 同表首三域基线 | 见 [REQ-AGENT-LEARNING-001](#req-agent-learning-001) / [AC-AGENT-LEARNING-001](#ac-agent-learning-001) 与 [REQ-AGENT-LEARNING-002](#req-agent-learning-002) / [AC-AGENT-LEARNING-002](#ac-agent-learning-002) 的未来 full-tier 组合证据：当前有效 scope、guardrail/catalog/fallback 边界、待决再评估、provenance 连续性、slot 公平、重新确认和无重复世界效果；不以局部训练成功或界面显示代签当前 readiness | `test_tier_full` |
 
 ### 5.2 叶级 owner、authority、evidence 与 test tier 追踪
 
-本表为每个新叶级产品关系列出专业 owner、权威文档和未来验证证据；不定义 profile 字段、评测阈值、训练算法、action slot 实现或当前 provider 支持。
+<a id="pl-leaf-trace-defaults"></a>
+> **表注：** 下表不定义 profile 字段、评测阈值、训练算法、action slot 实现或当前 provider 支持；各行均共同关联 `PRD-WORLD_SIMULATOR-016` / `PRD-WORLD_RUNTIME-001/031/033` / `PRD-TESTING-003` 及 [`world-runtime PRD`](../../world-runtime/prd.md)、[`testing PRD`](../../testing/prd.md)，测试层级均为 `test_tier_full`。
 
-| REQ / AC 关系 | 专业 owner 与真实边界 | 专业域 PRD-ID | 专业权威（可导航） | 验证证据（应提供，不预示当前结果） | 测试层级 |
-| --- | --- | --- | --- | --- | --- |
-| [REQ-AGENT-LEARNING-001](#req-agent-learning-001) / [AC-AGENT-LEARNING-001](#ac-agent-learning-001) | `producer_system_designer`：准入范围、固定 cadence 和公平语义；`agent_engineer`：profile/Agent 意图与状态反馈；`runtime_engineer`：资格、slot、请求再评估与权威提交；`qa_engineer`：准入、暂停、撤销和恢复证据；任何角色都不把局部演示或性能优势提升为额外世界权力。 | `PRD-WORLD_SIMULATOR-016` / `PRD-WORLD_RUNTIME-001/031/033` / `PRD-TESTING-003` | [`world-simulator PRD`](../../world-simulator/prd.md#目标); [`world-runtime PRD`](../../world-runtime/prd.md); [`testing PRD`](../../testing/prd.md) | 未来 full-tier 对相同 eligible actor、场景和 slot 输入覆盖证据不足/超范围拒绝、暂停/撤销阻断、恢复范围和重新确认；对账 slot 数量/排序、无额外世界效果与玩家可读原因。 | `test_tier_full` |
-| [REQ-AGENT-LEARNING-002](#req-agent-learning-002) / [AC-AGENT-LEARNING-002](#ac-agent-learning-002) | `producer_system_designer`：能力范围、历史与成本边界；`agent_engineer`：训练/认证/能力 provenance 与 Agent 反馈；`wasm_platform_engineer`：受治理模块的工件/能力边界；`runtime_engineer`：有效 scope、待决请求和 committed receipt；`qa_engineer`：重训、撤销、失败与恢复组合证据；产品层不裁定实现字段或 readiness。 | `PRD-WORLD_SIMULATOR-016` / `PRD-WORLD_RUNTIME-001/031/033` / `PRD-TESTING-003` | [`world-simulator PRD`](../../world-simulator/prd.md#目标); [`world-runtime PRD`](../../world-runtime/prd.md); [`testing PRD`](../../testing/prd.md) | 未来 full-tier 覆盖复核/重训、到期/撤销/失败期间的当前有效 scope、guardrail/catalog/fallback 检查、待决请求重新评估、已结算 provenance 保留、重新确认或关联新请求，以及无重复世界效果/额外 slot。 | `test_tier_full` |
+| REQ / AC 关系 | 专业 owner 与真实边界 | 专业权威（可导航） | 验证证据（应提供，不预示当前结果） | 测试层级 |
+| --- | --- | --- | --- | --- |
+| [REQ-AGENT-LEARNING-001](#req-agent-learning-001) / [AC-AGENT-LEARNING-001](#ac-agent-learning-001) | `producer_system_designer`（准入范围/固定 cadence/公平语义）、`agent_engineer`（profile/Agent 意图与状态反馈）、`runtime_engineer`（资格/slot/请求再评估与权威提交）、`qa_engineer`（准入/暂停/撤销/恢复证据）；不把局部演示或性能优势提升为额外世界权力 | [`world-simulator PRD`](../../world-simulator/prd.md#目标) | 未来 full-tier 对相同 eligible actor、场景和 slot 输入覆盖证据不足/超范围拒绝、暂停/撤销阻断、恢复范围和重新确认；对账 slot 数量/排序、无额外世界效果与玩家可读原因 | `test_tier_full` |
+| [REQ-AGENT-LEARNING-002](#req-agent-learning-002) / [AC-AGENT-LEARNING-002](#ac-agent-learning-002) | `producer_system_designer`（能力范围/历史/成本边界）、`agent_engineer`（训练/认证 provenance 与反馈）、`wasm_platform_engineer`（受治理模块工件/能力边界）、`runtime_engineer`（有效 scope/待决请求/committed receipt）、`qa_engineer`（重训/撤销/失败/恢复证据）；产品层不裁定实现字段或 readiness | [`world-simulator PRD`](../../world-simulator/prd.md#目标) | 未来 full-tier 覆盖复核/重训、到期/撤销/失败期间的当前有效 scope、guardrail/catalog/fallback 检查、待决请求重新评估、已结算 provenance 保留、重新确认或关联新请求，以及无重复世界效果/额外 slot | `test_tier_full` |
 
 ## 6. Non-Goals
 

@@ -8,7 +8,7 @@
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
 - 专业域权威：[Continuous Harness](../../world-simulator/llm/continuous-agent-harness.prd.md)、[Runtime lifecycle](../../world-runtime/runtime/agent-cognition-lifecycle.prd.md)、[Viewer](../../world-simulator/viewer/README.md)
-- Last reviewed：2026-11-04
+- Last reviewed：2026-12-17
 
 本文细化[外部 Runtime 游玩](external-agent-runtime-play.prd.md)中的目标应用、玩家指导与持续执行：Web/桌面玩家如何把目标交给 OpenClaw/Codex，如何得到回应、处理授权并在离线后继续。本文只定义产品合同，不表示消息通道、适配器、托管执行或真实协作已经实现。
 
@@ -121,25 +121,28 @@ Runtime 重启或交接先校验当前执行方资格，取最新目标与未决
 
 ## 5. 产品要求与验收
 
+<a id="collab-shared-review-baselines"></a>
+> **本节状态卡共同适用范围、设计覆盖契约与审读基线：**
+> - **共同适用边界与上位承诺**：各 `REQ-COLLAB-*` 适用范围均沿本条原条件与对应 `AC-COLLAB-*`，不扩大入口或阶段，共同细化上位承诺[根 SC-14](prd.md#external-runtime-play)；同文件需求承接/验证表均按原 Trace 反链本条 AC，目标设计覆盖不代表实现、已可用或发布，局部切片不推导端到端完成。
+> - **`B-ef28` 静态审读与 PR #4628 历史切片基线（`REQ-COLLAB-001`、`002`、`006`、`007`，2026-10-15）**：固定需求、设计与静态实现基线 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`（只读静态审读环境，未执行真实 Runtime、浏览器、部署或真人验收），共同依托 [交付 PR #4628](https://github.com/nil-studio/oasis7/pull/4628) 与[历史 prepared-world 真实模型记录](../../testing/evidence/external-task-native-execution-2026-10-12/README.md)（仅证明固定候选 `b59d010556e39beaf1928eb1e95aa9aad099e180` 的 targeted 切片，包含原 cleanup 失败事实，不外推当前 `main` 或完整首局）。其中 `001` 与 `007` 另于 2026-11-05 基于已合入 `main` `b3658f94a7755fc766fbefe95e83a24566e6068c` 完成专业接收与设计验证方法静态补核（`B-b365`，原历史实现与 cleanup 失败记录不变，未运行验收）。
+> - **`B-e27f` 静态审读与共同存储/读面链（`REQ-COLLAB-003`、`004`、`005`，2026-10-17）**：状态卡按 `0901927131b3e7c919fc6b092e77ae8895579989`、静态生产源码固定 `main` `e27f4d990bc4d481097c003ff75afc582fd8f65d`（22 个引用/闭包源逐 Git blob 校验并对照迁移前 `5d503f0ca79bcc68708a32672a48a2786ad51395`，只读审读环境，未运行模型、Runtime、浏览器或行为验收，测试源码不计 PASS；未穷尽其他 external adapter，不将当前 native 子集缺项判作整条未实现）。共同审读代码链：[已交付 Skill 范围](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/skills/oasis7-play/SKILL.md#L1-L25)（明确为 prepared-world 签名客户端而非两 Runtime 完整首局）、[私有路由分派](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/world_service_private_goal.rs#L380-L431)（只接 goal/context/quote，真实身份为 context operation）、[共享存储实际 schema](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7_client_api/src/world_service/client_state.rs#L8-L27)（委托 `oasis7_client_storage`，仅保存 prepare/public intent 及反馈 journal）、[实际 HTTP 读面](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7_viewer_runtime/src/game_read_api.rs#L124-L156)（仅读 observation/capabilities/task-control 且 `writes_available=false`）、[两 Runtime 声明 profile](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/doc/world-simulator/llm/external-agent-runtime-adapter.design.md#L71-L79)。
+
 <a id="req-collab-001"></a>
 ### REQ-COLLAB-001：协作必须关联同一游戏任务和有效执行方
 
 Trace ID: O7-REQ-62007da5-b12a-4b8c-98bb-82ab53a35069
 
-- 功能点：[REQ-COLLAB-001](#req-collab-001)；适用范围沿本条原条件与 [AC-COLLAB-001](#ac-collab-001)，不扩大入口或阶段。
 - 系统设计状态：已覆盖
-- 系统设计依据：[唯一任务、当前执行方与权限](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-binding)及[双表面同任务的完整消费与恢复](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-shared-surfaces)按原 Trace 接收 Web/native 的同一 world/Agent/task、当前 executor、完整同切点基线与 after-S、当前受众及旧 fence 隔离。两端回访分别重新取得合法完整状态，身份或执行方变化不拼旧页、不续旧写权，也不新建任务或抹历史；设计覆盖不代表实现或发布。
-- 实现状态：部分实现
-- 实现与验证依据：[实现任务 PR #4628](https://github.com/eng-cc/oasis7/pull/4628)；[固定实现源码](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_game_client/client.rs#L295)：原生TaskControl/executor fence与私有context主体绑定；[历史prepared-world真实模型记录](../../testing/evidence/external-task-native-execution-2026-10-12/README.md)仅证明其固定候选的targeted切片，包含原cleanup失败。剩余Web/native协作显示、完整TaskSnapshot与跨客户端隐私，不推导端到端完成。
-- 核对日期与基线：2026-10-15；需求/设计与静态实现基线 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`；入口为条目所述子集；本轮未执行真实Runtime、浏览器、部署或真人验收，历史运行候选依各记录独立限定。
-- 剩余范围：设计已准确组合接收原绑定、快照/恢复与双表面消费者；实现/验证仍为Web/native协作显示、完整TaskSnapshot与跨客户端隐私，须按实际声明组合取得同候选证据，不能以单端截图或两份无关联样例代签。
-
+- 系统设计依据：[唯一任务、当前执行方与权限](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-binding)及[双表面同任务的完整消费与恢复](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-shared-surfaces)按原 Trace 接收 Web/native 的同一 world/Agent/task、当前 executor、完整同切点基线与 after-S、当前受众及旧 fence 隔离；两端回访分别重新取得合法完整状态，身份或执行方变化不拼旧页、不续旧写权，也不新建任务或抹历史。
 - 设计验证方法：[同任务双表面绑定与交接](../../testing/manual/external-agent-runtime-contract-validation.manual.md#collab-bind)分别核合法回访、E1→E2、分页中 authority/goal/fence 变化、错身份/Agent/旧执行方和原 operation 连续性；同案对比准确主体与时点，组件 fixture 与正式双端证据分开。
-- 设计补核日期与基线：2026-11-05；已合入 main `b3658f94a7755fc766fbefe95e83a24566e6068c` 及本次专业接收。原历史实现、候选与 cleanup 失败记录不变；本次静态审阅，未运行 Runtime、浏览器、游戏或真人验收。
+- 实现状态：部分实现
+- 实现与验证依据：[固定实现源码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_game_client/client.rs#L295)核实原生 TaskControl/executor fence 与私有 context 主体绑定（[共同 PR #4628 与历史记录见 `B-ef28`](#collab-shared-review-baselines)）。
+- 核对日期与基线：2026-11-05 设计补核 `B-b365` / 2026-10-15 实现 `B-ef28`（[同本节共同基线](#collab-shared-review-baselines)，静态审读环境，未执行验收）。
+- 剩余范围：实现并验证 Web/native 协作显示、完整 TaskSnapshot 与跨客户端隐私，须按实际声明组合取得同候选证据，不能以单端截图或两份无关联样例代签。
 
 - 要求：Web/桌面玩家与外部 Runtime 必须共享可恢复的世界、Agent、任务及执行绑定，显示当前合法执行方；未经授权的其他客户端、Agent 或旧执行方不能读取私有协作内容、修改目标或提交新行动。
 - 理由：跨设备继续不依赖原聊天窗口，也不能因此扩大权限。
-- 上位承诺：[根 SC-14](prd.md#external-runtime-play)；消费[外部 Runtime 绑定要求](external-agent-runtime-play.prd.md#req-ext-002)。
+- 上位与消费：同本节根 SC-14；消费[外部 Runtime 绑定要求](external-agent-runtime-play.prd.md#req-ext-002)。
 - 验收：[AC-COLLAB-001](#ac-collab-001)。
 
 <a id="ac-collab-001"></a>
@@ -147,7 +150,6 @@ Trace ID: O7-REQ-62007da5-b12a-4b8c-98bb-82ab53a35069
 
 Trace refs: O7-REQ-62007da5-b12a-4b8c-98bb-82ab53a35069；承接[REQ-COLLAB-001](#req-collab-001)。
 
-- 覆盖要求：[REQ-COLLAB-001](#req-collab-001)。
 - 给定：一个合法 Agent/任务、Web 与桌面登录，以及另一身份、另一个 Agent 和已被替换的执行方作为负例。
 - 当：玩家切换表面，执行方重启或交接后读取与提交。
 - 则：合法用户仍看到同一任务与正确当前执行方；无权内容不泄露，旧执行方不能继续新提交，内部 session 变化不会新建游戏 Agent 或丢弃历史。
@@ -157,17 +159,16 @@ Trace refs: O7-REQ-62007da5-b12a-4b8c-98bb-82ab53a35069；承接[REQ-COLLAB-001]
 
 Trace ID: O7-REQ-edd52061-73c0-433c-9531-30d86b1db459
 
-- 功能点：[REQ-COLLAB-002](#req-collab-002)；适用范围沿本条原条件与 [AC-COLLAB-002](#ac-collab-002)，不扩大入口或阶段。
 - 系统设计状态：已覆盖
-- 系统设计依据：[专业承接条款](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-goal)覆盖目标版本、采纳自报与真实context/decision证据分离；同文件需求承接/验证表反链本条AC。此为目标设计覆盖，不代表实现或发布。
+- 系统设计依据：[专业承接条款](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-goal)覆盖目标版本、采纳自报与真实 context/decision 证据分离。
 - 实现状态：部分实现
-- 实现与验证依据：[实现任务 PR #4628](https://github.com/eng-cc/oasis7/pull/4628)；[固定实现源码](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_game_client/client.rs#L505)：完整激活目标进入context、固定goal revision的真实模型决策；[历史prepared-world真实模型记录](../../testing/evidence/external-task-native-execution-2026-10-12/README.md)仅证明其固定候选的targeted切片，包含原cleanup失败。剩余received/adoption报告和多窗口/迟到确认的完整UI，不推导端到端完成。
-- 核对日期与基线：2026-10-15；需求/设计与静态实现基线 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`；入口为条目所述子集；本轮未执行真实Runtime、浏览器、部署或真人验收，历史运行候选依各记录独立限定。
-- 剩余范围：设计：本条范围及主要失败边界已有专业承接；实现/验证：received/adoption报告和多窗口/迟到确认的完整UI。
+- 实现与验证依据：[固定实现源码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_game_client/client.rs#L505)核实完整激活目标进入 context 及固定 goal revision 的真实模型决策（[共同 PR #4628 与历史记录见 `B-ef28`](#collab-shared-review-baselines)）。
+- 核对日期与基线：2026-10-15（基线 `B-ef28`，静态审读环境，未执行验收）。
+- 剩余范围：实现并验证 received/adoption 报告和多窗口/迟到确认的完整 UI。
 
 - 要求：系统必须区分目标保存、执行方读取、采纳声明和实际用于新决策，并将后续提交关联当前有效目标及委托；过期编辑、旧规划和迟到确认不能覆盖新目标或绕过已生效约束。
 - 理由：玩家知道指导传到了哪里，而非把保存成功当作 Agent 执行成功。
-- 上位承诺：[根 SC-14](prd.md#external-runtime-play)；消费[目标应用](external-agent-runtime-play.prd.md#req-ext-006)。
+- 上位与消费：同本节根 SC-14；消费[目标应用](external-agent-runtime-play.prd.md#req-ext-006)。
 - 验收：[AC-COLLAB-002](#ac-collab-002)。
 
 <a id="ac-collab-002"></a>
@@ -175,7 +176,6 @@ Trace ID: O7-REQ-edd52061-73c0-433c-9531-30d86b1db459
 
 Trace refs: O7-REQ-edd52061-73c0-433c-9531-30d86b1db459；承接[REQ-COLLAB-002](#req-collab-002)。
 
-- 覆盖要求：[REQ-COLLAB-002](#req-collab-002)。
 - 给定：执行方离线时发布的新目标，以及另一表面的旧草稿和按旧目标启动的推理。
 - 当：执行方重新接入，玩家再修改目标，旧草稿/确认/行动迟到。
 - 则：保存后显示等待执行方；确认和新决策可核对各自版本，旧写入不覆盖新目标，旧行动需重新校验；授权撤销不等待已读，已有世界结果不被改写。
@@ -185,17 +185,16 @@ Trace refs: O7-REQ-edd52061-73c0-433c-9531-30d86b1db459；承接[REQ-COLLAB-002]
 
 Trace ID: O7-REQ-b100c55e-5c35-46dc-aaf6-e66c02b323d8
 
-- 功能点：[REQ-COLLAB-003](#req-collab-003)；适用范围沿本条原条件与 [AC-COLLAB-003](#ac-collab-003)，不扩大入口或阶段。
 - 系统设计状态：已覆盖
-- 系统设计依据：[专业承接条款](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-content)覆盖报告来源/更新时间/证据、真实完成判定；同文件需求承接/验证表反链本条AC。此为目标设计覆盖，不代表实现或发布。
+- 系统设计依据：[专业承接条款](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-content)覆盖报告来源/更新时间/证据与真实完成判定。
 - 实现状态：未核实
-- 实现与验证依据：[已交付Skill范围](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/skills/oasis7-play/SKILL.md#L1-L25)明确prepared-world签名客户端而非两Runtime完整首局；[私有路由分派](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/world_service_private_goal.rs#L380-L431)只接goal/context/quote，[共享存储实际schema](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7_client_api/src/world_service/client_state.rs#L8-L27)只保存prepare/public intent及反馈journal。[执行诊断投影](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_model_client/execution.rs#L166-L170)明确goal_completion_verified=false，但它是第一方run诊断，未绑定TaskReport的reported_at/received_at、next_actor与证据；[实际HTTP读面](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7_viewer_runtime/src/game_read_api.rs#L124-L156)仍只读observation/capabilities/task-control且writes_available=false。新存储抽取未增加任务报告生产或双方恢复读取。
-- 核对日期与基线：2026-10-17；状态卡按 A `0901927131b3e7c919fc6b092e77ae8895579989`，静态生产源码固定 main `e27f4d990bc4d481097c003ff75afc582fd8f65d`，22个引用/闭包源逐 Git blob 校验；另比较 `5d503f0ca79bcc68708a32672a48a2786ad51395` 迁移前源码。未运行模型、Runtime、浏览器或行为验收，未把测试源码当本轮PASS。
-- 剩余范围：两Runtime各自TaskReport写入/持久身份、目标revision/来源/时间/证据核验、Web与桌面同任务读取及过时报告处理尚未闭包；native已核范围不提供完整报告，不能推导所有adapter未实现，也不以第一方诊断的诚实完成标记代签本条报告义务。
+- 实现与验证依据：[执行诊断投影](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_model_client/execution.rs#L166-L170)虽明确 `goal_completion_verified=false`，但属第一方 run 诊断，未绑定 TaskReport 的 `reported_at`/`received_at`、`next_actor` 与证据；结合[共同存储/读面链 `B-e27f`](#collab-shared-review-baselines)，新存储抽取未增加任务报告生产或双方恢复读取。
+- 核对日期与基线：2026-10-17（基线 `B-e27f`，静态审读环境，未执行验收）。
+- 剩余范围：两 Runtime 各自 TaskReport 写入/持久身份、目标 revision/来源/时间/证据核验、Web 与桌面同任务读取及过时报告处理尚未闭包；不以第一方诊断的诚实完成标记代签本条报告义务。
 
 - 要求：Runtime 必须可汇报任务相关计划摘要、阶段状态、阻塞及需要谁处理，并关联适用目标和证据；玩家能区分 Runtime 报告、估计、最后更新时间与世界已确认结果，不得仅凭自报完成标记游戏目标完成。
 - 理由：让玩家理解进展而不泄露模型内部思维或伪造成果。
-- 上位承诺：[根 SC-14](prd.md#external-runtime-play)；消费[权威反馈](external-agent-runtime-play.prd.md#req-ext-005)。
+- 上位与消费：同本节根 SC-14；消费[权威反馈](external-agent-runtime-play.prd.md#req-ext-005)。
 - 验收：[AC-COLLAB-003](#ac-collab-003)。
 
 <a id="ac-collab-003"></a>
@@ -203,7 +202,6 @@ Trace ID: O7-REQ-b100c55e-5c35-46dc-aaf6-e66c02b323d8
 
 Trace refs: O7-REQ-b100c55e-5c35-46dc-aaf6-e66c02b323d8；承接[REQ-COLLAB-003](#req-collab-003)。
 
-- 覆盖要求：[REQ-COLLAB-003](#req-collab-003)。
 - 给定：计划/阻塞报告、自报完成但缺少成果的任务，以及实际 committed 与 pending 回执。
 - 当：玩家在两种表面阅读报告，并收到一份较旧报告。
 - 则：来源、时效和需要谁处理可读，旧报告不覆盖当前状态；自报不能替代完成证据，报告不暴露凭据、其他任务私有内容或模型内部思维过程。
@@ -213,18 +211,17 @@ Trace refs: O7-REQ-b100c55e-5c35-46dc-aaf6-e66c02b323d8；承接[REQ-COLLAB-003]
 
 Trace ID: O7-REQ-2f463269-c3c0-4da1-95f8-90011c35799a
 
-- 功能点：[REQ-COLLAB-004](#req-collab-004)；适用范围沿本条原条件与 [AC-COLLAB-004](#ac-collab-004)，不扩大入口或阶段。
 - 系统设计状态：已覆盖
-- 系统设计依据：[逐条问答交付](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-question-delivery)、[Game API 问答合同](../../world-simulator/llm/external-agent-game-api.design.md#api-question-delivery)与[执行器消费](../../world-simulator/llm/external-agent-runtime-adapter.design.md#adapter-question-delivery)定义双向角色、服务保存/接收报告/处理报告、竞答与幂等、当前归属和失效，并承接未完线程恢复与消费者。此为目标设计覆盖，不证明两个 Runtime 或 Web/桌面问答已经可用。
+- 系统设计依据：[逐条问答交付](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-question-delivery)、[Game API 问答合同](../../world-simulator/llm/external-agent-game-api.design.md#api-question-delivery)与[执行器消费](../../world-simulator/llm/external-agent-runtime-adapter.design.md#adapter-question-delivery)定义双向角色、服务保存/接收报告/处理报告、竞答与幂等、当前归属和失效，并承接未完线程恢复与消费者。
 - 产品表达与验证方法：[玩家问答表达](player-runtime-collaboration.design.md#collaboration-question-delivery)与[逐条交付核验](../../testing/manual/external-agent-runtime-contract-validation.manual.md#collab-question-delivery)分别承接界面正文和成功/失败/恢复方法；当前态恢复同时消费 COLLAB-006 的[同切点分页](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-snapshot-pages)。
 - 实现状态：未核实
-- 实现与验证依据：[私有路由分派](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/world_service_private_goal.rs#L380-L431)与[共享存储实际schema](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7_client_api/src/world_service/client_state.rs#L8-L27)的真实身份是context operation，既有GoalExecutionSnapshot为控制/完整目标/授权观察，未承载question_id/message_id/in_reply_to集合；[实际HTTP读面](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7_viewer_runtime/src/game_read_api.rs#L124-L156)仅消费当前task-control。迁移后的private_goal_store/client_state直接委托oasis7_client_storage，保留原prepare签名及操作恢复，而非协作inbox。[两Runtime声明profile](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/doc/world-simulator/llm/external-agent-runtime-adapter.design.md#L71-L79)各自仍需绑定声明profile到实际问答producer/consumer；普通chat、PromptControl ack与Skill自然语言汇报不充当该链。
-- 核对日期与基线：2026-10-17；状态卡按 A `0901927131b3e7c919fc6b092e77ae8895579989`，静态生产源码固定 main `e27f4d990bc4d481097c003ff75afc582fd8f65d`，22个引用/闭包源逐 Git blob 校验；另比较 `5d503f0ca79bcc68708a32672a48a2786ad51395` 迁移前源码。未运行模型、Runtime、浏览器或行为验收，未把测试源码当本轮PASS。
-- 剩余范围：设计：本条的接收、后续处理及恢复已由上述专业合同承接，设计审读基线为 `a23bc41943893da72dbbd78df65214a8a0ae964c`（2026-11-04）。实现/验证：仍需两个 Runtime 各自问题/回答生产、持久 inbox 与回执、完整未完线程快照、旧消息隔离和 Web/桌面读取闭包；上列历史实现证据保持原范围。未穷尽其他 adapter，不将当前 native 子集缺项判作整条未实现。
+- 实现与验证依据：按[共同存储/读面链 `B-e27f`](#collab-shared-review-baselines)，既有 `GoalExecutionSnapshot` 为控制/完整目标/授权观察，未承载 `question_id`/`message_id`/`in_reply_to` 集合，保留原 prepare 签名及操作恢复而非协作 inbox；两 Runtime 声明 profile 各自仍需绑定到实际问答 producer/consumer，普通 chat、PromptControl ack 与 Skill 自然语言汇报不充当该链。
+- 核对日期与基线：2026-11-04 设计 `a23bc41943893da72dbbd78df65214a8a0ae964c` / 2026-10-17 实现 `B-e27f`（[同本节共同基线](#collab-shared-review-baselines)，静态审读环境，未执行验收）。
+- 剩余范围：仍需两个 Runtime 各自问题/回答生产、持久 inbox 与回执、完整未完线程快照、旧消息隔离和 Web/桌面读取闭包。
 
 - 要求：玩家与 Runtime 必须能围绕同一任务提出问题、回复并核对接收/后续处理；回答绑定原问题及适用目标，已过时问题或普通聊天不得自动改写目标、批准权限或产生世界动作。
 - 理由：异步协作不依赖玩家与模型同时在线，也不把自然语言回复当作授权凭据。
-- 上位承诺：[根 SC-14](prd.md#external-runtime-play)；消费[对话与目标区分](agent-conversation-and-prompt-control.prd.md#23-agent-prompt-与目标调整)。
+- 上位与消费：同本节根 SC-14；消费[对话与目标区分](agent-conversation-and-prompt-control.prd.md#23-agent-prompt-与目标调整)。
 - 验收：[AC-COLLAB-004](#ac-collab-004)。
 
 <a id="ac-collab-004"></a>
@@ -232,7 +229,6 @@ Trace ID: O7-REQ-2f463269-c3c0-4da1-95f8-90011c35799a
 
 Trace refs: O7-REQ-2f463269-c3c0-4da1-95f8-90011c35799a；承接[REQ-COLLAB-004](#req-collab-004)。
 
-- 覆盖要求：[REQ-COLLAB-004](#req-collab-004)。
 - 给定：Runtime 提问后离线、玩家从另一表面回复，以及目标已变更的问题和无权回复者。
 - 当：执行方恢复读取，并重复取得同一回复。
 - 则：回复只进入原任务且不重复产生效果，过时问题标明需重评估；无权回复被拒绝，聊天“同意”不变成授权或持续目标修改。
@@ -244,17 +240,16 @@ Trace refs: O7-REQ-2f463269-c3c0-4da1-95f8-90011c35799a；承接[REQ-COLLAB-004]
 
 Trace ID: O7-REQ-f5341eef-d8f6-42ae-b7b6-751803abd588
 
-- 功能点：[REQ-COLLAB-005](#req-collab-005)；适用范围沿本条原条件与 [AC-COLLAB-005](#ac-collab-005)，不扩大入口或阶段。
 - 系统设计状态：已覆盖
-- 系统设计依据：[专业承接条款](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-approval)覆盖精确申请、明确owner决定、累计授权和执行时重验；同文件需求承接/验证表反链本条AC。此为目标设计覆盖，不代表实现或发布。
+- 系统设计依据：[专业承接条款](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-approval)覆盖精确申请、明确 owner 决定、累计授权和执行时重验。
 - 实现状态：未核实
-- 实现与验证依据：[私有路由分派](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/world_service_private_goal.rs#L380-L431)的完整分派与[共享存储实际schema](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7_client_api/src/world_service/client_state.rs#L8-L27)的实际记录类型未增加ApprovalRequest/Decision；现有task控制和grant消费继续是授权边界，不能代替申请→owner明确决定的生产端。[已交付Skill范围](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/skills/oasis7-play/SKILL.md#L1-L25)要求缺grant时询问owner或停止，并不提供正式approval-request/decision接口；[两Runtime声明profile](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/doc/world-simulator/llm/external-agent-runtime-adapter.design.md#L71-L79)区分Codex本机sandbox审批、OpenClaw会话权限与游戏授权。共享operation cache重导出不产生新grant或世界写权。
-- 核对日期与基线：2026-10-17；状态卡按 A `0901927131b3e7c919fc6b092e77ae8895579989`，静态生产源码固定 main `e27f4d990bc4d481097c003ff75afc582fd8f65d`，22个引用/闭包源逐 Git blob 校验；另比较 `5d503f0ca79bcc68708a32672a48a2786ad51395` 迁移前源码。未运行模型、Runtime、浏览器或行为验收，未把测试源码当本轮PASS。
-- 剩余范围：两个Runtime分别需申请身份/proposal digest/goal revision→当前owner批准拒绝或调整→grant→累计额度/有效期/撤销及执行重验→双方当前状态读取的闭包；底层授权与本机工具审批均不代签游戏审批协作。当前native缺项已定位，全部external adapter尚未穷尽。
+- 实现与验证依据：按[共同存储/读面链 `B-e27f`](#collab-shared-review-baselines)，分派与实际记录类型未增加 `ApprovalRequest`/`Decision`，现有 task 控制和 grant 消费不能代替申请→owner 明确决定的生产端；已交付 Skill 要求缺 grant 时询问 owner 或停止而不提供正式接口，两 Runtime profile 区分 Codex 本机 sandbox 审批、OpenClaw 会话权限与游戏授权，共享 operation cache 重导出不产生新 grant 或世界写权。
+- 核对日期与基线：2026-10-17（基线 `B-e27f`，静态审读环境，未执行验收）。
+- 剩余范围：两个 Runtime 分别需申请身份/proposal digest/goal revision→当前 owner 批准拒绝或调整→grant→累计额度/有效期/撤销及执行重验→双方当前状态读取的闭包；底层授权与本机工具审批均不代签游戏审批协作。
 
 - 要求：Runtime 必须能提出符合既有授权规则的申请，玩家能够批准、拒绝或调整范围；只有当前有权主体对适用目标、对象、累计额度、风险和有效期的明确决定可用于后续行动，拒绝、超时、撤销和条件漂移不能默认为继续。
 - 理由：避免逐动作遥控，同时保留重大选择与成本控制。
-- 上位承诺：[根 SC-14](prd.md#external-runtime-play)；消费[累计授权与责任](agent-authority-ownership-and-accountability.prd.md#req-agent-auth-001)。
+- 上位与消费：同本节根 SC-14；消费[累计授权与责任](agent-authority-ownership-and-accountability.prd.md#req-agent-auth-001)。
 - 验收：[AC-COLLAB-005](#ac-collab-005)。
 
 <a id="ac-collab-005"></a>
@@ -262,7 +257,6 @@ Trace ID: O7-REQ-f5341eef-d8f6-42ae-b7b6-751803abd588
 
 Trace refs: O7-REQ-f5341eef-d8f6-42ae-b7b6-751803abd588；承接[REQ-COLLAB-005](#req-collab-005)。
 
-- 覆盖要求：[REQ-COLLAB-005](#req-collab-005)。
 - 给定：一次超范围投入申请，另有重复批准、拒绝、超时、owner/目标变化及额度已消耗的负例。
 - 当：玩家决定后 Runtime 尝试执行，包括批准后、执行前发生撤销的情形。
 - 则：符合当前范围的请求才可进入世界裁决；其余阻塞或重新确认，重复批准不复制累计额度；普通聊天和游戏批准不赋予本机文件/第三方工具权限，批准不代签结算。
@@ -272,17 +266,16 @@ Trace refs: O7-REQ-f5341eef-d8f6-42ae-b7b6-751803abd588；承接[REQ-COLLAB-005]
 
 Trace ID: O7-REQ-6044cb04-5fbb-4c68-81a6-fc57cfdd608a
 
-- 功能点：[REQ-COLLAB-006](#req-collab-006)；适用范围沿本条原条件与 [AC-COLLAB-006](#ac-collab-006)，不扩大入口或阶段。
 - 系统设计状态：已覆盖
-- 系统设计依据：[专业承接条款](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-recovery)覆盖原操作恢复、快照分页与增量切点、旧授权不复活；同文件需求承接/验证表反链本条AC。此为目标设计覆盖，不代表实现或发布。
+- 系统设计依据：[专业承接条款](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-recovery)覆盖原操作恢复、快照分页与增量切点、旧授权不复活。
 - 实现状态：部分实现
-- 实现与验证依据：[实现任务 PR #4628](https://github.com/eng-cc/oasis7/pull/4628)；[固定实现源码](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_game_client/client.rs#L322)：原prepare及原签名行动安全恢复；[历史prepared-world真实模型记录](../../testing/evidence/external-task-native-execution-2026-10-12/README.md)仅证明其固定候选的targeted切片，包含原cleanup失败。剩余未答问题/待决审批的快照分页、补送与重复批准，不推导端到端完成。
-- 核对日期与基线：2026-10-15；需求/设计与静态实现基线 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`；入口为条目所述子集；本轮未执行真实Runtime、浏览器、部署或真人验收，历史运行候选依各记录独立限定。
-- 剩余范围：设计：本条范围及主要失败边界已有专业承接；实现/验证：未完问答（含已答待处理）/待决审批的快照分页、补送与重复批准。
+- 实现与验证依据：[固定实现源码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_game_client/client.rs#L322)核实原 prepare 及原签名行动安全恢复（[共同 PR #4628 与历史记录见 `B-ef28`](#collab-shared-review-baselines)）。
+- 核对日期与基线：2026-10-15（基线 `B-ef28`，静态审读环境，未执行验收）。
+- 剩余范围：实现并验证未完问答（含已答待处理）/待决审批的快照分页、补送与重复批准保护。
 
 - 要求：双方断线后必须能恢复当前目标、委托、未完问答（含已答待处理）、待决申请及世界结果，并识别重复、迟到、过时和历史缺口；消息补送不得导致重复批准、旧目标复活或第二次世界效果。
 - 理由：持续协作需要可信的当前状态，而不是机械重放所有历史消息。
-- 上位承诺：[根 SC-14](prd.md#external-runtime-play)；消费[断连恢复](external-agent-runtime-play.prd.md#req-ext-008)。
+- 上位与消费：同本节根 SC-14；消费[断连恢复](external-agent-runtime-play.prd.md#req-ext-008)。
 - 验收：[AC-COLLAB-006](#ac-collab-006)。
 
 <a id="ac-collab-006"></a>
@@ -290,7 +283,6 @@ Trace ID: O7-REQ-6044cb04-5fbb-4c68-81a6-fc57cfdd608a
 
 Trace refs: O7-REQ-6044cb04-5fbb-4c68-81a6-fc57cfdd608a；承接[REQ-COLLAB-006](#req-collab-006)。
 
-- 覆盖要求：[REQ-COLLAB-006](#req-collab-006)。
 - 给定：双方先后断线、消息补送、失效游标、同标识不同内容以及结果未知的提交。
 - 当：恢复并继续任务。
 - 则：去重、冲突和缺口明确，必要时重读可信当前快照；最新有效目标而非旧历史驱动后续决策，未知世界请求先核对，旧已读/批准不恢复权限或重复世界效果。
@@ -300,20 +292,17 @@ Trace refs: O7-REQ-6044cb04-5fbb-4c68-81a6-fc57cfdd608a；承接[REQ-COLLAB-006]
 
 Trace ID: O7-REQ-8dad5caa-d064-4ac8-8c98-40a702b13685
 
-- 功能点：[REQ-COLLAB-007](#req-collab-007)；适用范围沿本条原条件与 [AC-COLLAB-007](#ac-collab-007)，不扩大入口或阶段。
 - 系统设计状态：已覆盖
-- 系统设计依据：[实际 Runtime 的运行合同组合](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-runtime-operation)及[同任务异步协作经历](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-runtime-journey)按原 Trace 接收真实 driver/用户启动、控制与决策循环、等待/唤醒、有限预算、观战/执行方/任务/世界四层事实、Stop/offline 更新与当前资格恢复。运行合同沿已有 adapter/Game API 消费，验收另核各真实 Runtime；不将 journey 方法本身当作已启动执行方，设计覆盖不代表实现或发布。
+- 系统设计依据：[实际 Runtime 的运行合同组合](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-runtime-operation)及[同任务异步协作经历](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-runtime-journey)按原 Trace 接收真实 driver/用户启动、控制与决策循环、等待/唤醒、有限预算、观战/执行方/任务/世界四层事实、Stop/offline 更新与当前资格恢复；运行合同沿已有 adapter/Game API 消费，不将 journey 方法当作已启动执行方。
+- 设计验证方法：[同任务真实异步协作](../../testing/manual/external-agent-runtime-contract-validation.manual.md#collab-session)复用原 `adapter-loop`、`adapter-liveness`、`adapter-private-context-recovery` 与 `collab-executor` 方法，在同一任务关联关闭观战、Stop、离线 G2、E2 重启、问答、明确授权及唯一世界效果；OpenClaw 与 Codex 各自取得原范围证据。
 - 实现状态：部分实现
-- 实现与验证依据：[交付 PR #4628](https://github.com/eng-cc/oasis7/pull/4628)；[固定静态源码](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_game_client/client.rs#L295)核实原生当前executor fence读回/校验及消费。历史prepared-world固定候选 `b59d010556e39beaf1928eb1e95aa9aad099e180` 的两次真实目标决策、正式Skill使用及原结果回放只由[历史运行记录](../../testing/evidence/external-task-native-execution-2026-10-12/README.md)支持；其中原cleanup失败保持不变，不能外推当前main或完整首局。剩余每个Runtime持续运行、等待/唤醒、离线更新和组合恢复，不推导端到端完成。
-- 核对日期与基线：2026-10-15；需求/设计与静态实现基线 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`；入口为条目所述子集；本轮未执行真实Runtime、浏览器、部署或真人验收，历史运行候选依各记录独立限定。
-- 剩余范围：设计已准确接收原 driver、控制循环、等待/唤醒、恢复和协作 fence 的完整关系；实现/验证仍为每个Runtime持续运行、等待/唤醒、离线更新和组合恢复，真实版本/环境与声明表面分别取证，保留历史样本原范围和失败事实。
-
-- 设计验证方法：[同任务真实异步协作](../../testing/manual/external-agent-runtime-contract-validation.manual.md#collab-session)复用原 adapter-loop、adapter-liveness、adapter-private-context-recovery 与 collab-executor 方法，在同一任务关联关闭观战、Stop、离线 G2、E2 重启、问答、明确授权及唯一世界效果；OpenClaw 与 Codex 各自取得原范围证据。
-- 设计补核日期与基线：2026-11-05；已合入 main `b3658f94a7755fc766fbefe95e83a24566e6068c` 及本次专业接收。原历史实现、候选与 cleanup 失败记录不变；本次静态审阅，未运行 Runtime、浏览器、游戏或真人验收。
+- 实现与验证依据：[固定静态源码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_game_client/client.rs#L295)核实原生当前 executor fence 读回/校验及消费；固定候选 `b59d010556e39beaf1928eb1e95aa9aad099e180` 的两次真实目标决策、正式 Skill 使用与原结果回放详见[共同 PR #4628 与历史记录 `B-ef28`](#collab-shared-review-baselines)。
+- 核对日期与基线：2026-11-05 设计补核 `B-b365` / 2026-10-15 实现 `B-ef28`（[同本节共同基线](#collab-shared-review-baselines)，静态审读环境，未执行验收）。
+- 剩余范围：实现并验证每个 Runtime 的持续运行、等待/唤醒、离线更新和组合恢复，按真实版本/环境与声明表面分别取证，保留历史样本原范围和失败事实。
 
 - 要求：每个受支持 Runtime 组合必须提供实际启动、接收更新、等待/唤醒与恢复路径，准确区分观战连接、执行方可用性、任务状态和世界状态；执行方停止后不得承诺新决策，停止或替换执行方必须保留世界历史并重新核验资格。
 - 理由：Skill 是说明而非常驻进程，关闭 GUI 与关闭执行方是不同操作。
-- 上位承诺：[根 SC-14](prd.md#external-runtime-play)；消费[独立运行](external-agent-runtime-play.prd.md#req-ext-007)。
+- 上位与消费：同本节根 SC-14；消费[独立运行](external-agent-runtime-play.prd.md#req-ext-007)。
 - 验收：[AC-COLLAB-007](#ac-collab-007)。
 
 <a id="ac-collab-007"></a>
@@ -321,22 +310,23 @@ Trace ID: O7-REQ-8dad5caa-d064-4ac8-8c98-40a702b13685
 
 Trace refs: O7-REQ-8dad5caa-d064-4ac8-8c98-40a702b13685；承接[REQ-COLLAB-007](#req-collab-007)。
 
-- 覆盖要求：[REQ-COLLAB-007](#req-collab-007)。
 - 给定：分别声明的 OpenClaw 与 Codex 执行组合及有权任务。
 - 当：玩家发布目标后关闭观战，执行方继续；再停止执行方、离线更新目标、重启并恢复，期间完成一次问答及一次显式授权决定。
 - 则：两个 Runtime 各自能确认新目标、回应并继续合法行动；停止时显示等待执行方而非假运行，恢复使用当前目标和授权；实际成果仍由世界证据确认。Web/桌面按声明范围覆盖，证据不足的组合不自动扩大支持。
 
 ### 5.1 叶级追踪
 
-| REQ / AC 关系 | 专业 owner | 专业权威 | 验证证据（应提供） | 测试层级 |
+> **表注：** 下表各行均共同由 `agent_engineer` 与 `qa_engineer` 参与责任边界核验（表中列附加联合 owner）。
+
+| REQ / AC 关系 | 附加联合专业 owner | 专业权威 | 验证证据（应提供） | 测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-COLLAB-001](#req-collab-001) / [AC-COLLAB-001](#ac-collab-001) | agent_engineer / runtime_engineer / viewer_engineer / qa_engineer | [绑定与授权](external-agent-runtime-play.prd.md#req-ext-002) | 跨表面同任务、错误身份隔离、执行方交接和旧提交拒绝 | test_tier_required |
-| [REQ-COLLAB-002](#req-collab-002) / [AC-COLLAB-002](#ac-collab-002) | agent_engineer / runtime_engineer / viewer_engineer / qa_engineer | [目标与 continuation](../../world-simulator/llm/continuous-agent-harness.prd.md#9-goal-与-continuation-边界) | 保存/读取/采纳/使用分离、并发编辑、迟到确认与旧版本行动 | test_tier_required |
-| [REQ-COLLAB-003](#req-collab-003) / [AC-COLLAB-003](#ac-collab-003) | agent_engineer / viewer_engineer / gameplay_designer / qa_engineer | [权威反馈](external-agent-runtime-play.prd.md#req-ext-005) | 报告与世界成果对账、时效、来源和私有信息负例 | test_tier_required |
-| [REQ-COLLAB-004](#req-collab-004) / [AC-COLLAB-004](#ac-collab-004) | agent_engineer / viewer_engineer / qa_engineer | [Prompt 与对话](agent-conversation-and-prompt-control.prd.md#23-agent-prompt-与目标调整) | 双向问题、跨设备回答、重复/过时/无权回复不转为指令 | test_tier_required |
-| [REQ-COLLAB-005](#req-collab-005) / [AC-COLLAB-005](#ac-collab-005) | agent_engineer / runtime_engineer / viewer_engineer / qa_engineer | [累计授权](agent-authority-ownership-and-accountability.prd.md#req-agent-auth-001) | 明确批准/拒绝、超时撤销、目标/owner 变化与剩余额度 | test_tier_required |
-| [REQ-COLLAB-006](#req-collab-006) / [AC-COLLAB-006](#ac-collab-006) | agent_engineer / runtime_engineer / qa_engineer | [Runtime 恢复](../../world-runtime/runtime/agent-cognition-lifecycle.prd.md#42-recovery-rules) | 断线补送、幂等、游标缺口、未知世界提交与权限重验 | test_tier_required |
-| [REQ-COLLAB-007](#req-collab-007) / [AC-COLLAB-007](#ac-collab-007) | producer_system_designer / agent_engineer / viewer_engineer / qa_engineer | [实际执行与观战](external-agent-runtime-play.prd.md#req-ext-007) | 两个实际 Runtime 各自运行、问答/授权、离开、停止、更新和恢复 | test_tier_full |
+| [REQ-COLLAB-001](#req-collab-001) / [AC-COLLAB-001](#ac-collab-001) | runtime_engineer / viewer_engineer | [绑定与授权](external-agent-runtime-play.prd.md#req-ext-002) | 跨表面同任务、错误身份隔离、执行方交接和旧提交拒绝 | test_tier_required |
+| [REQ-COLLAB-002](#req-collab-002) / [AC-COLLAB-002](#ac-collab-002) | runtime_engineer / viewer_engineer | [目标与 continuation](../../world-simulator/llm/continuous-agent-harness.prd.md#9-goal-与-continuation-边界) | 保存/读取/采纳/使用分离、并发编辑、迟到确认与旧版本行动 | test_tier_required |
+| [REQ-COLLAB-003](#req-collab-003) / [AC-COLLAB-003](#ac-collab-003) | viewer_engineer / gameplay_designer | [权威反馈](external-agent-runtime-play.prd.md#req-ext-005) | 报告与世界成果对账、时效、来源和私有信息负例 | test_tier_required |
+| [REQ-COLLAB-004](#req-collab-004) / [AC-COLLAB-004](#ac-collab-004) | viewer_engineer | [Prompt 与对话](agent-conversation-and-prompt-control.prd.md#23-agent-prompt-与目标调整) | 双向问题、跨设备回答、重复/过时/无权回复不转为指令 | test_tier_required |
+| [REQ-COLLAB-005](#req-collab-005) / [AC-COLLAB-005](#ac-collab-005) | runtime_engineer / viewer_engineer | [累计授权](agent-authority-ownership-and-accountability.prd.md#req-agent-auth-001) | 明确批准/拒绝、超时撤销、目标/owner 变化与剩余额度 | test_tier_required |
+| [REQ-COLLAB-006](#req-collab-006) / [AC-COLLAB-006](#ac-collab-006) | runtime_engineer | [Runtime 恢复](../../world-runtime/runtime/agent-cognition-lifecycle.prd.md#42-recovery-rules) | 断线补送、幂等、游标缺口、未知世界提交与权限重验 | test_tier_required |
+| [REQ-COLLAB-007](#req-collab-007) / [AC-COLLAB-007](#ac-collab-007) | producer_system_designer / viewer_engineer | [实际执行与观战](external-agent-runtime-play.prd.md#req-ext-007) | 两个实际 Runtime 各自运行、问答/授权、离开、停止、更新和恢复 | test_tier_full |
 
 ### 5.2 验收范围与证据
 

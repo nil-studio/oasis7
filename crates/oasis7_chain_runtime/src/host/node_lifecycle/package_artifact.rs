@@ -530,7 +530,12 @@ pub(super) fn run_helper(
             command.arg("--artifact-ref").arg(artifact_ref);
         }
     }
-    let output = command.output().map_err(|error| {
+    #[cfg(all(test, unix))]
+    io::package_test_event("helper_begin");
+    let output = command.output();
+    #[cfg(all(test, unix))]
+    io::package_test_event("helper_end");
+    let output = output.map_err(|error| {
         format!(
             "cannot execute package helper {}: {error}",
             helper_script.display()

@@ -1,9 +1,39 @@
 name: ECS Server Package
-run-name: ECS Server Package (jobs=${{ inputs.native_build_jobs || '2' }}, ${{ github.ref_name }})
+run-name: ECS Server Package (${{ inputs.package_profile }}, ${{ inputs.native_optimization || 'speed' }}, jobs=${{ inputs.native_build_jobs || '2' }}, ${{ github.ref_name }})
 
 on:
   workflow_dispatch:
     inputs:
+      package_profile:
+        description: ECS content (ecs-hosted is ecs-lite with a World Service only Viewer)
+        type: choice
+        required: true
+        default: ecs
+        options: [ecs, ecs-lite, ecs-hosted, full, custom]
+      include_chain_runtime:
+        description: Custom only — chain_runtime
+        type: boolean
+        default: true
+      include_game_launcher:
+        description: Custom only — game_launcher
+        type: boolean
+        default: true
+      include_local_server:
+        description: Custom only — local_server
+        type: boolean
+        default: true
+      include_game_client:
+        description: Custom only — game_client
+        type: boolean
+        default: true
+      include_web:
+        description: Custom only — web
+        type: boolean
+        default: true
+      include_skills:
+        description: Custom only — skills
+        type: boolean
+        default: true
       publish_preview:
         description: Publish a qualified main bundle to the Preview channel
         type: boolean
@@ -26,6 +56,11 @@ on:
         required: true
         default: '2'
         options: ['1', '2']
+      native_optimization:
+        description: Native builds (size reduces download size, may lower throughput, download only)
+        type: choice
+        default: speed
+        options: [speed, size]
 
 permissions:
   contents: read
@@ -33,17 +68,41 @@ permissions:
 cache-mode: read
 
 env:
+  ECS_OPTIMIZATION: ${{ inputs.native_optimization || 'speed' }}
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
   CARGO_NET_RETRY: 10
   RUST_TOOLCHAIN: 1.96.0
-  # Configured repository cache budget: 20 GB (decimal bytes).
+  # Configured repository cache budget: 30 GB (decimal bytes).
   # GitHub cache limits and billing budgets must also allow this capacity.
-  ECS_CACHE_REPOSITORY_BUDGET_BYTES: '20000000000'
+  ECS_CACHE_REPOSITORY_BUDGET_BYTES: '30000000000'
 
 jobs:
-  web:
+  plan:
     if: inputs.retained_release == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      components: ${{ steps.select.outputs.components }}
+      standard_programs: ${{ steps.select.outputs.standard_programs }}
+      native: ${{ steps.select.outputs.native }}
+      web: ${{ steps.select.outputs.web }}
+      smoke: ${{ steps.select.outputs.smoke }}
+      preview: ${{ steps.select.outputs.preview }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - id: select
+        name: Validate ECS package selection
+        env:
+          ECS_INPUTS: ${{ toJSON(inputs) }}
+        run: python3 scripts/package-ecs.py plan >> "$GITHUB_OUTPUT"
+
+  web:
+    needs: plan
+    if: needs.plan.outputs.web == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     permissions:
@@ -51,7 +110,7 @@ jobs:
       actions: read
       packages: read
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:307e0ed9db69dc7376f18350b2c9d1d3ddc85bad4b30475e4845795fd7b028ad
+      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:845e441a43e89c546e622975a1fb39bec186d48d11bd50b89c753168d23250eb
       options: --user 1001:1001
       credentials:
         username: ${{ github.actor }}
@@ -90,7 +149,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: hashFiles('scripts/ci-rust-cache-toolchains.py') != ''
         with:
-          shared-key: ecs-web-ci-rust-build-307e0ed9db69dc7376f18350b2c9d1d3ddc85bad4b30475e4845795fd7b028ad
+          shared-key: ecs-web-ci-rust-build-845e441a43e89c546e622975a1fb39bec186d48d11bd50b89c753168d23250eb
           add-rust-environment-hash-key: true
           save-if: false
           cache-on-failure: false
@@ -110,7 +169,8 @@ jobs:
           if-no-files-found: error
 
   native:
-    if: inputs.retained_release == '' && (github.ref != 'refs/heads/main' || github.workflow_sha != github.sha)
+    needs: plan
+    if: needs.plan.outputs.native == 'true' && (github.ref != 'refs/heads/main' || github.workflow_sha != github.sha)
     runs-on: ubuntu-24.04
     timeout-minutes: 135
     cache-mode: read
@@ -119,7 +179,7 @@ jobs:
       actions: read
       packages: read
     container: &ecs-native-container
-      image: &ecs-native-trusted-image ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:307e0ed9db69dc7376f18350b2c9d1d3ddc85bad4b30475e4845795fd7b028ad
+      image: &ecs-native-trusted-image ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:845e441a43e89c546e622975a1fb39bec186d48d11bd50b89c753168d23250eb
       options: --user 1001:1001 --init
       credentials:
         username: ${{ github.actor }}
@@ -128,9 +188,11 @@ jobs:
       run:
         shell: bash
     env: &ecs-native-image-environment
+      ECS_COMPONENTS: ${{ needs.plan.outputs.components }}
+      ECS_PROFILE: ${{ inputs.package_profile }}
       # The workspace cache hashes the complete Rust configuration, including this digest.
       RUST_ECS_NATIVE_IMAGE: *ecs-native-trusted-image
-      ECS_NATIVE_DEPENDENCY_NAMESPACE: oasis7-ecs-native-image-307e0ed9db69dc7376f18350b2c9d1d3ddc85bad4b30475e4845795fd7b028ad
+      ECS_NATIVE_DEPENDENCY_NAMESPACE: oasis7-ecs-native-image-845e441a43e89c546e622975a1fb39bec186d48d11bd50b89c753168d23250eb
       OASIS7_WASM_TOOLCHAIN: nightly-2025-12-11
     steps: &native-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -199,6 +261,8 @@ jobs:
           cache-on-failure: false
       - name: Identify ECS workspace cache
         id: ecs-cache-identity
+        # Only the standard program set owns the rotating workspace cache.
+        if: needs.plan.outputs.standard_programs == 'true'
         continue-on-error: true
         run: |
           printf 'archive=%s/ecs-workspace-cache/workspace-units.tar.gz\n' "$(realpath -- "$RUNNER_TEMP")" >> "$GITHUB_OUTPUT"
@@ -212,6 +276,7 @@ jobs:
           key: ${{ steps.ecs-cache-identity.outputs.key }}
           restore-keys: ${{ steps.ecs-cache-identity.outputs.prefix }}
       - name: Validate ECS workspace cache
+        if: steps.ecs-cache-identity.outputs.key != ''
         continue-on-error: true
         env:
           ECS_REQUESTED_KEY: ${{ steps.ecs-cache-identity.outputs.key }}
@@ -243,17 +308,48 @@ jobs:
           }
           trap finish_resources EXIT
           /usr/bin/time -v -o "$resource_dir/ecs-time.txt" \
-            python3 scripts/package-ecs.py native --out "$RUNNER_TEMP/ecs-native" --cache-state "$RUNNER_TEMP/ecs-cache-state.json"
+            python3 scripts/package-ecs.py native --package-profile "$ECS_PROFILE" --native-optimization "$ECS_OPTIMIZATION" \
+              --components "$ECS_COMPONENTS" --out "$RUNNER_TEMP/ecs-native" --cache-state "$RUNNER_TEMP/ecs-cache-state.json"
+      - name: Verify the hosted Viewer rejects offline startup
+        if: inputs.package_profile == 'ecs-hosted'
+        shell: bash
+        run: |
+          server="$RUNNER_TEMP/ecs-native/oasis7_local_server"
+          "$server" --profile=viewer --help | grep -F 'ECS hosted Viewer requires authenticated World Service'
+          status=0
+          env -i PATH="$PATH" HOME="$RUNNER_TEMP" RUST_LOG=error timeout 10 "$server" --profile=viewer \
+            minimal --allow-debug-scenario --no-web-bind --bind 127.0.0.1:0 \
+            2>"$RUNNER_TEMP/viewer-error" || status=$?
+          test "$status" -eq 1
+          grep -qF 'hosted Viewer requires authenticated world service' "$RUNNER_TEMP/viewer-error"
+          for profile in implicit explicit; do
+            args=()
+            if [[ "$profile" == explicit ]]; then args+=(--profile=local); fi
+            status=0
+            env -i PATH="$PATH" HOME="$RUNNER_TEMP" RUST_LOG=error timeout 10 "$server" "${args[@]}" \
+              --world-dir "$RUNNER_TEMP/forbidden-local-world" --world-id ecs-hosted-refusal \
+              --node-id ecs-hosted-refusal --node-config "$RUNNER_TEMP/forbidden-local.toml" \
+              2>"$RUNNER_TEMP/local-startup-error" || status=$?
+            test "$status" -eq 64
+            grep -qF 'ECS hosted Viewer cannot start a local world' "$RUNNER_TEMP/local-startup-error"
+            test ! -e "$RUNNER_TEMP/forbidden-local-world"
+          done
       - name: Compile actual cold entry integration probe
+        if: needs.plan.outputs.smoke == 'true'
         id: cold-entry-probe
         env:
           CARGO_BUILD_JOBS: ${{ inputs.native_build_jobs || '2' }}
         run: |
-          env -u RUSTC_WRAPPER cargo build --locked --profile ecs -p oasis7_game_client --example cold_entry_probe
+          config=()
+          if [[ "$ECS_OPTIMIZATION" == size ]]; then
+            config+=(--config 'profile.ecs.opt-level="s"' --config 'profile.ecs.package."*".opt-level=3')
+          fi
+          env -u RUSTC_WRAPPER cargo build --locked --profile ecs -p oasis7_game_client --example cold_entry_probe "${config[@]}"
           mkdir -p "$RUNNER_TEMP/ecs-cold-entry-probe"
           cp target/ecs/examples/cold_entry_probe "$RUNNER_TEMP/ecs-cold-entry-probe/cold_entry_probe"
           printf 'binary=%s/ecs-cold-entry-probe/cold_entry_probe\n' "$(realpath -- "$RUNNER_TEMP")" >> "$GITHUB_OUTPUT"
       - name: Stage separate cold entry probe
+        if: needs.plan.outputs.smoke == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ecs-cold-entry-probe-stage
@@ -261,7 +357,7 @@ jobs:
           if-no-files-found: error
       - name: Stage ECS workspace cache
         id: ecs-cache-stage
-        if: github.job != 'native-trusted' || steps.ecs-workspace-cache.outputs.cache-hit != 'true'
+        if: needs.plan.outputs.standard_programs == 'true' && (github.job != 'native-trusted' || steps.ecs-workspace-cache.outputs.cache-hit != 'true')
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -285,7 +381,7 @@ jobs:
       - name: Confirm ECS workspace cache save
         id: ecs-cache-observe
         if: >-
-          github.job == 'native-trusted' &&
+          github.job == 'native-trusted' && needs.plan.outputs.standard_programs == 'true' &&
           ((steps.ecs-cache-stage.outputs.save == 'true' && steps.ecs-cache-save.outcome == 'success') ||
            steps.ecs-workspace-cache.outputs.cache-hit == 'true')
         continue-on-error: true
@@ -325,13 +421,14 @@ jobs:
           if-no-files-found: ignore
 
   native-trusted:
+    needs: plan
     outputs:
       cache_key: ${{ steps.ecs-cache-identity.outputs.key }}
       cache_confirmed: ${{ steps.ecs-cache-observe.outputs.saved_confirmed }}
     concurrency:
       group: ecs-workspace-cache-main-writer
       cancel-in-progress: false
-    if: inputs.retained_release == '' && github.ref == 'refs/heads/main' && github.workflow_sha == github.sha
+    if: needs.plan.outputs.native == 'true' && github.ref == 'refs/heads/main' && github.workflow_sha == github.sha
     cache-mode: write
     runs-on: ubuntu-24.04
     timeout-minutes: 135
@@ -362,7 +459,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:f5ac91b073678556ba8353a72caeb57c428c38464a7865d741a47d2aa00579a7
+      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:c8c28e8ec6218efea5b0d4bc268c95392e2486f9246d78bb6e240f2656589700
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -393,11 +490,17 @@ jobs:
           python3 scripts/ci-cache-maintenance.py --recover --apply "${args[@]}"
 
   package:
-    needs: [web, native, native-trusted]
+    needs: [plan, web, native, native-trusted]
+    outputs:
+      preview_ready: ${{ needs.plan.outputs.preview == 'true' && steps.cold_entry_smoke.outcome == 'success' }}
     if: >-
-      !cancelled() && needs.web.result == 'success' &&
-      ((needs.native.result == 'success' && needs.native-trusted.result == 'skipped') ||
-       (needs.native.result == 'skipped' && needs.native-trusted.result == 'success'))
+      !cancelled() && needs.plan.result == 'success' &&
+      ((needs.plan.outputs.web == 'true' && needs.web.result == 'success') ||
+       (needs.plan.outputs.web == 'false' && needs.web.result == 'skipped')) &&
+      ((needs.plan.outputs.native == 'true' &&
+        ((needs.native.result == 'success' && needs.native-trusted.result == 'skipped') ||
+         (needs.native.result == 'skipped' && needs.native-trusted.result == 'success'))) ||
+       (needs.plan.outputs.native == 'false' && needs.native.result == 'skipped' && needs.native-trusted.result == 'skipped'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -405,7 +508,7 @@ jobs:
       actions: read
       packages: read
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:f5ac91b073678556ba8353a72caeb57c428c38464a7865d741a47d2aa00579a7
+      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:c8c28e8ec6218efea5b0d4bc268c95392e2486f9246d78bb6e240f2656589700
       options: --user 1001:1001 --init
       credentials:
         username: ${{ github.actor }}
@@ -419,35 +522,65 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.plan.outputs.native == 'true'
         with:
           name: ecs-native-stage
           path: output
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.plan.outputs.web == 'true'
         with:
           name: ecs-web-stage
           path: output
       - name: Assemble versioned ECS bundle
         env:
           SOURCE_SHA: ${{ github.sha }}
+          ECS_PROFILE: ${{ inputs.package_profile }}
+          ECS_COMPONENTS: ${{ needs.plan.outputs.components }}
+          HAS_NATIVE: ${{ needs.plan.outputs.native }}
+          HAS_WEB: ${{ needs.plan.outputs.web }}
           RUN_NUMBER: ${{ github.run_number }}
         run: |
+          umask 022
           mkdir -p output/native output/web
-          tar -xzf output/native.tar.gz -C output/native
-          tar -xzf output/web.tar.gz -C output/web
+          stages=()
+          if [[ "$HAS_NATIVE" == true ]]; then
+            tar -xzf output/native.tar.gz -C output/native
+            stages+=(--native output/native)
+          fi
+          if [[ "$HAS_WEB" == true ]]; then
+            tar -xzf output/web.tar.gz -C output/web
+            stages+=(--web output/web)
+          fi
           canonical_args=()
           if [[ "${{ inputs.canonical_only_web }}" == true ]]; then
             canonical_args+=(--canonical-only)
           fi
-          python3 scripts/package-ecs.py assemble --native output/native --web output/web --out output/ecs "${canonical_args[@]}"
-          asset="oasis7-ecs-linux-x64-${RUN_NUMBER}-${SOURCE_SHA:0:12}.tar.gz"
+          python3 scripts/package-ecs.py assemble --package-profile "$ECS_PROFILE" --native-optimization "$ECS_OPTIMIZATION" \
+            --components "$ECS_COMPONENTS" "${stages[@]}" --out output/ecs "${canonical_args[@]}"
+          suffix=""
+          if [[ "$ECS_OPTIMIZATION" == size ]]; then
+            suffix="-size"
+          fi
+          asset="oasis7-ecs-linux-x64-${ECS_PROFILE}${suffix}-${RUN_NUMBER}-${SOURCE_SHA:0:12}.tar.gz"
           tar -C output/ecs -czf "output/$asset" .
           (cd output && sha256sum "$asset" > "$asset.sha256")
+          {
+            echo "### ECS · $ECS_PROFILE"
+            echo "Native optimization · $ECS_OPTIMIZATION"
+            echo "$ECS_COMPONENTS"
+            echo '~~~'
+            du -h --apparent-size "output/$asset"
+            du -ah --apparent-size output/ecs | sort -rh | sed -n '1,15p'
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Download same-source cold entry probe
+        if: needs.plan.outputs.smoke == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ecs-cold-entry-probe-stage
           path: output/cold-entry-probe
       - name: Verify assembled bundle through actual cold entry services
+        if: needs.plan.outputs.smoke == 'true'
         id: cold_entry_smoke
         timeout-minutes: 15
         run: |
@@ -486,7 +619,7 @@ jobs:
       always() && !cancelled() && inputs.publish_preview && !inputs.canonical_only_web &&
       github.repository == 'nil-studio/oasis7' && github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
-      ((inputs.retained_release == '' && needs.package.result == 'success' && needs.native-trusted.result == 'success') ||
+      ((inputs.retained_release == '' && needs.package.result == 'success' && needs.package.outputs.preview_ready == 'true' && needs.native-trusted.result == 'success') ||
        (inputs.retained_release != '' && needs.package.result == 'skipped' && needs.native-trusted.result == 'skipped'))
     permissions:
       contents: read
@@ -500,7 +633,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-ecs-oss-publisher@sha256:a5ba2c209a3beef6bd0d85e67713b853d56e125c1bd5ca309438682b28272ec7
+      image: ghcr.io/nil-studio/oasis7/ci-ecs-oss-publisher@sha256:601ae38f3fe1fc5088f423d95135ad916df6206b222f2ed6892f894bcd40a899
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}

@@ -10,20 +10,21 @@
 //! Missing/truncated traces do not prove that no request or world effect occurred.
 //! Recording has bounded in-memory overhead; final output is best-effort and may
 //! fail. This is diagnostic evidence, not authority or a deadline replacement.
-// Used by hosted-custody targets and unit tests when default features are enabled (#7609).
-#![allow(dead_code)]
 use serde::Serialize;
+#[cfg(any(test, all(unix, feature = "hosted-custody")))]
 use std::{
-    cell::{Cell, RefCell},
-    marker::PhantomData,
-    rc::Rc,
+    cell::Cell,
     sync::atomic::{AtomicU64, Ordering},
-    time::Instant,
 };
+use std::{cell::RefCell, marker::PhantomData, rc::Rc, time::Instant};
 thread_local! {
     static CURRENT: RefCell<Option<State>> = const { RefCell::new(None) };
+}
+#[cfg(any(test, all(unix, feature = "hosted-custody")))]
+thread_local! {
     static DEPTH: Cell<usize> = const { Cell::new(0) };
 }
+#[cfg(any(test, all(unix, feature = "hosted-custody")))]
 static NEXT: AtomicU64 = AtomicU64::new(0);
 #[derive(Serialize)]
 struct Event {
@@ -43,12 +44,15 @@ struct State {
     #[serde(skip)]
     submit: bool,
 }
+#[cfg(any(test, all(unix, feature = "hosted-custody")))]
 pub(crate) struct Scope {
     active: bool,
     saved: Option<State>,
     _thread: PhantomData<Rc<()>>,
 }
+#[cfg(any(test, all(unix, feature = "hosted-custody")))]
 impl Scope {
+    #[cfg(all(unix, any(feature = "hosted-custody", test)))]
     pub(crate) fn operator_enabled() -> Self {
         Self::enter(std::env::var_os("OASIS7_CLIENT_FRESH_SUBMIT_TIMING").is_some_and(|v| v == "1"))
     }
@@ -91,6 +95,7 @@ impl Scope {
         }
     }
 }
+#[cfg(any(test, all(unix, feature = "hosted-custody")))]
 impl Drop for Scope {
     fn drop(&mut self) {
         DEPTH.with(|depth| depth.set(depth.get() - 1));
@@ -133,11 +138,13 @@ pub(crate) fn event(stage: &'static str) {
         }
     });
 }
+#[cfg(unix)]
 pub(crate) fn submit_event(stage: &'static str) {
     if CURRENT.with(|s| s.borrow().as_ref().is_some_and(|s| s.submit)) {
         event(stage);
     }
 }
+#[cfg(any(test, all(unix, feature = "hosted-custody")))]
 pub(crate) fn arm() {
     CURRENT.with(|s| {
         if let Some(s) = s.borrow_mut().as_mut() {

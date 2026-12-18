@@ -1,6 +1,5 @@
 //! OS-file-locked single-unsettled-slot index scoped by `(world_id, genesis_digest, agent_id)`.
 //! Local slot tracking never grants world admission or replaces authoritative recovery.
-// dark: #9423
 
 use crate::operation_store::OperationStore;
 use oasis7_agent_api::game::GameTaskFenceV1;
@@ -21,7 +20,6 @@ fn valid_id(value: &str) -> bool {
 }
 
 /// Partition key for a single agent's unsettled task slot in a specific world.
-// dark: #9423
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TaskSlotScope {
@@ -55,7 +53,6 @@ impl TaskSlotScope {
 }
 
 /// Durable metadata for the single active unsettled slot of a `(world, agent)` scope.
-// dark: #9423
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TaskSlotRecord {
@@ -143,7 +140,6 @@ fn index_aad(index_name: &str, scope: &TaskSlotScope) -> Result<Vec<u8>, String>
 
 /// Exclusive OS-file-locked handle to a single `(world_id, genesis_digest, agent_id)` slot index.
 /// Dropping this guard releases the advisory OS file lock.
-// dark: #9423
 pub struct TaskSlotGuard<'a> {
     #[cfg(any(unix, windows))]
     store: &'a OperationStore,
@@ -309,7 +305,6 @@ impl<'a> TaskSlotGuard<'a> {
 
 impl OperationStore {
     /// Acquire the exclusive `(world_id, genesis_digest, agent_id)` task slot index lock.
-    // dark: #9423
     pub fn lock_task_slot(&self, scope: TaskSlotScope) -> Result<TaskSlotGuard<'_>, String> {
         TaskSlotGuard::lock(self, scope)
     }

@@ -25,7 +25,6 @@ use oasis7_world_state::{
         WorldRulesStateV1,
     },
 };
-#[allow(dead_code)]
 #[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
 use fixture::{Directory, logical};
@@ -35,7 +34,6 @@ fn physical() -> PageIoBudget {
         ..fixture::physical()
     }
 }
-#[allow(dead_code)]
 #[path = "../support/incremental_world_rules_fixture.rs"]
 mod rules_fixture;
 use rules_fixture::*;
@@ -635,25 +633,23 @@ fn creation(
 }
 #[test]
 fn qualified_parent_rejects_original_orphan_and_poisons_prior_prefix() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
-    for &compression in compressions {
-        creation(true, compression, 165, StateArcMode::Good, false);
-    }
+    creation(true, PageCompression::Raw, 165, StateArcMode::Good, false);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn qualified_parent_rejects_original_orphan_and_poisons_prior_prefix_zstd() {
+    creation(true, PageCompression::Zstd, 165, StateArcMode::Good, false);
 }
 #[test]
 fn fresh_inner_case_accepts_same_transaction_member_and_cold_root_only_recovery() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
-    for &compression in compressions {
-        creation(false, compression, 165, StateArcMode::Good, false);
-    }
+    creation(false, PageCompression::Raw, 165, StateArcMode::Good, false);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn fresh_inner_case_accepts_same_transaction_member_and_cold_root_only_recovery_zstd() {
+    creation(false, PageCompression::Zstd, 165, StateArcMode::Good, false);
 }
 
 #[test]
@@ -695,14 +691,13 @@ fn undercharged_state_page_arc_must_reject_and_poison_typed_prefix() {
 
 #[test]
 fn post_batch_real_put_cancellation_poisons_and_original_root_can_retry() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
-    for &compression in compressions {
-        creation(false, compression, 165, StateArcMode::Good, true);
-    }
+    creation(false, PageCompression::Raw, 165, StateArcMode::Good, true);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn post_batch_real_put_cancellation_poisons_and_original_root_can_retry_zstd() {
+    creation(false, PageCompression::Zstd, 165, StateArcMode::Good, true);
 }
 
 #[path = "../support/incremental_world_rule_organization_root_receipts.rs"]

@@ -51,6 +51,7 @@ impl ViewerRuntimeLiveServer {
         self.latest_player_gameplay_feedback = Some(feedback);
     }
 
+    #[cfg(test)]
     pub(super) fn record_chain_sync_failure(&mut self, error: &ViewerRuntimeLiveServerError) {
         let reason = match error {
             ViewerRuntimeLiveServerError::Serde(message) => message.clone(),
@@ -98,16 +99,6 @@ impl ViewerRuntimeLiveServer {
             0,
             0,
         )
-    }
-
-    pub(super) fn clear_chain_sync_failure_feedback(&mut self) {
-        if self
-            .latest_player_gameplay_feedback
-            .as_ref()
-            .is_some_and(|feedback| feedback.action == "chain_sync")
-        {
-            self.latest_player_gameplay_feedback = None;
-        }
     }
 
     pub(super) fn confirm_player_gameplay_progress(&mut self) {

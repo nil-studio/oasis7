@@ -999,3 +999,25 @@ fn formal_bft_cli_http_case() {
 #[cfg(all(test, unix, not(target_arch = "wasm32")))]
 #[allow(unused_imports)] // The same execution module also has an independent test mount.
 pub(crate) use header_certificate_v3_tests::wire3_shipping_node_process_output_failure;
+
+#[test]
+fn formal_result_limit_preserves_order_and_late_decode_errors() {
+    use super::collect_formal_results;
+    let exact = collect_formal_results((0..1024).map(Ok)).unwrap();
+    assert!(exact.into_iter().eq(0..1024));
+    assert_eq!(
+        collect_formal_results((0..1025).map(Ok)).unwrap_err(),
+        "formal BFT candidate has too many new World results"
+    );
+    let receipt = std::rc::Rc::new(());
+    let overflow = (0..1026).map(|_| {
+        assert!(std::rc::Rc::strong_count(&receipt) <= 1025);
+        Ok(receipt.clone())
+    });
+    assert!(collect_formal_results(overflow).is_err());
+    let malformed = (0..1025).map(Ok).chain([Err("bad receipt".into())]);
+    assert_eq!(
+        collect_formal_results(malformed).unwrap_err(),
+        "bad receipt"
+    );
+}

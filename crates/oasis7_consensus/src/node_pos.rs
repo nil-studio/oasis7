@@ -70,6 +70,34 @@ pub fn decision_from_proposal<TAction: Clone, TStatus: Copy>(
     required_stake: u64,
     total_stake: u64,
 ) -> NodePosDecision<TAction, TStatus> {
+    project_decision(
+        proposal,
+        required_stake,
+        total_stake,
+        proposal.committed_actions.clone(),
+    )
+}
+
+/// For an existing proposal after all tick votes. Pending actions remain
+/// exclusively in the proposal. Both terminal outcomes need the full batch.
+pub fn decision_after_tick_votes<TAction: Clone, TStatus: NodePosStatusAdapter>(
+    proposal: &NodePosPendingProposal<TAction, TStatus>,
+    required_stake: u64,
+    total_stake: u64,
+) -> NodePosDecision<TAction, TStatus> {
+    if proposal.status == TStatus::pending() {
+        project_decision(proposal, required_stake, total_stake, Vec::new())
+    } else {
+        decision_from_proposal(proposal, required_stake, total_stake)
+    }
+}
+
+fn project_decision<TAction, TStatus: Copy>(
+    proposal: &NodePosPendingProposal<TAction, TStatus>,
+    required_stake: u64,
+    total_stake: u64,
+    committed_actions: Vec<TAction>,
+) -> NodePosDecision<TAction, TStatus> {
     NodePosDecision {
         height: proposal.height,
         slot: proposal.slot,
@@ -78,7 +106,7 @@ pub fn decision_from_proposal<TAction: Clone, TStatus: Copy>(
         status: proposal.status,
         block_hash: proposal.block_hash.clone(),
         action_root: proposal.action_root.clone(),
-        committed_actions: proposal.committed_actions.clone(),
+        committed_actions,
         approved_stake: proposal.approved_stake,
         rejected_stake: proposal.rejected_stake,
         required_stake,
@@ -182,10 +210,49 @@ pub fn propose_next_head<TAction: Clone, TStatus: NodePosStatusAdapter>(
     accepted_by_node_id: &str,
     proposed_at_ms: i64,
 ) -> Result<NodePosDecision<TAction, TStatus>, NodePosError> {
+    let proposal = build_next_proposal(
+        validators,
+        total_stake,
+        required_stake,
+        epoch_length_slots,
+        *next_height,
+        next_slot,
+        proposer_id,
+        block_hash,
+        action_root,
+        committed_actions,
+        accepted_by_node_id,
+        proposed_at_ms,
+    )?;
+    let decision = decision_from_proposal(&proposal, required_stake, total_stake);
+    *pending = Some(proposal);
+    Ok(decision)
+}
+
+/// Construct the original proposal without allocating a decision batch.
+/// Callers install the proposal before attempting any further votes.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Node proposal state-machine adapter keeps explicit consensus transition seams"
+)]
+pub fn build_next_proposal<TAction, TStatus: NodePosStatusAdapter>(
+    validators: &BTreeMap<String, u64>,
+    total_stake: u64,
+    required_stake: u64,
+    epoch_length_slots: u64,
+    next_height: u64,
+    next_slot: &mut u64,
+    proposer_id: String,
+    block_hash: String,
+    action_root: String,
+    committed_actions: Vec<TAction>,
+    accepted_by_node_id: &str,
+    proposed_at_ms: i64,
+) -> Result<NodePosPendingProposal<TAction, TStatus>, NodePosError> {
     let slot = *next_slot;
     let epoch = shared_slot_epoch(epoch_length_slots, slot);
     let mut proposal = NodePosPendingProposal {
-        height: *next_height,
+        height: next_height,
         slot,
         epoch,
         opened_at_ms: proposed_at_ms,
@@ -216,9 +283,7 @@ pub fn propose_next_head<TAction: Clone, TStatus: NodePosStatusAdapter>(
         reason: format!("slot overflow at {}", *next_slot),
     })?;
     *next_slot = next_slot_value;
-    let decision = decision_from_proposal(&proposal, required_stake, total_stake);
-    *pending = Some(proposal);
-    Ok(decision)
+    Ok(proposal)
 }
 
 pub fn advance_pending_attestations<TAction: Clone, TStatus: NodePosStatusAdapter>(
@@ -233,9 +298,35 @@ pub fn advance_pending_attestations<TAction: Clone, TStatus: NodePosStatusAdapte
     let original = pending.as_mut().ok_or_else(|| NodePosError {
         reason: "missing pending proposal".to_string(),
     })?;
+    advance_proposal_votes(
+        validators,
+        total_stake,
+        required_stake,
+        local_validator_id,
+        auto_attest_all_validators,
+        original,
+        now_ms,
+    )?;
+    Ok(decision_from_proposal(
+        original,
+        required_stake,
+        total_stake,
+    ))
+}
+
+/// Commit only vote state after all attestations succeed. Actions never leave their owner.
+pub fn advance_proposal_votes<TAction, TStatus: NodePosStatusAdapter>(
+    validators: &BTreeMap<String, u64>,
+    total_stake: u64,
+    required_stake: u64,
+    local_validator_id: &str,
+    auto_attest_all_validators: bool,
+    original: &mut NodePosPendingProposal<TAction, TStatus>,
+    now_ms: i64,
+) -> Result<(), NodePosError> {
     // Stage only the metadata changed by attestations. Keep the original
     // Action allocations in pending until all fallible work has succeeded.
-    let mut proposal = NodePosPendingProposal {
+    let mut proposal = NodePosPendingProposal::<(), TStatus> {
         height: original.height,
         slot: original.slot,
         epoch: original.epoch,
@@ -290,10 +381,11 @@ pub fn advance_pending_attestations<TAction: Clone, TStatus: NodePosStatusAdapte
         )?;
     }
 
-    proposal.committed_actions = std::mem::take(&mut original.committed_actions);
-    let decision = decision_from_proposal(&proposal, required_stake, total_stake);
-    *pending = Some(proposal);
-    Ok(decision)
+    original.attestations = proposal.attestations;
+    original.approved_stake = proposal.approved_stake;
+    original.rejected_stake = proposal.rejected_stake;
+    original.status = proposal.status;
+    Ok(())
 }
 
 fn decide_status<TStatus: NodePosStatusAdapter>(
@@ -356,6 +448,26 @@ mod tests {
     }
 
     #[test]
+    fn tick_projection_only_omits_actions_while_pending() {
+        let mut proposal = sample_proposal();
+        proposal.committed_actions.push(());
+        for status in [
+            TestStatus::Pending,
+            TestStatus::Rejected,
+            TestStatus::Committed,
+        ] {
+            proposal.status = status;
+            let mut expected = decision_from_proposal(&proposal, 7, 10);
+            assert_eq!(expected.committed_actions.len(), 1);
+            if status == TestStatus::Pending {
+                expected.committed_actions.clear();
+            }
+            assert_eq!(decision_after_tick_votes(&proposal, 7, 10), expected);
+            assert_eq!(proposal.committed_actions.len(), 1);
+        }
+    }
+
+    #[test]
     fn insert_attestation_rejects_overflow_without_mutating_proposal() {
         let validators = BTreeMap::from([("val-a".to_string(), u64::MAX)]);
         let mut proposal = sample_proposal();
@@ -379,6 +491,50 @@ mod tests {
         assert_eq!(proposal.approved_stake, 1);
         assert_eq!(proposal.rejected_stake, 0);
         assert_eq!(proposal.status, TestStatus::Pending);
+    }
+
+    #[test]
+    fn vote_refresh_keeps_non_clone_actions_and_rolls_back_partial_votes() {
+        struct Action(u64);
+        let template = sample_proposal();
+        let mut proposal = NodePosPendingProposal {
+            height: template.height,
+            slot: template.slot,
+            epoch: template.epoch,
+            opened_at_ms: template.opened_at_ms,
+            proposer_id: template.proposer_id,
+            block_hash: template.block_hash,
+            action_root: template.action_root,
+            committed_actions: vec![Action(42)],
+            attestations: BTreeMap::new(),
+            approved_stake: u64::MAX - 2,
+            rejected_stake: 0,
+            status: TestStatus::Pending,
+        };
+        let backing = proposal.committed_actions.as_ptr();
+        let validators = BTreeMap::from([("a".to_owned(), 1), ("b".to_owned(), 2)]);
+        let err = advance_proposal_votes(
+            &validators,
+            u64::MAX,
+            u64::MAX,
+            "a",
+            true,
+            &mut proposal,
+            20,
+        )
+        .unwrap_err();
+        assert!(err.reason.contains("approved stake overflow"));
+        assert!(proposal.attestations.is_empty());
+        assert_eq!(proposal.approved_stake, u64::MAX - 2);
+        assert_eq!(proposal.status, TestStatus::Pending);
+        assert_eq!(proposal.committed_actions.as_ptr(), backing);
+        proposal.approved_stake = 0;
+        advance_proposal_votes(&validators, 3, 3, "a", true, &mut proposal, 21).unwrap();
+        assert_eq!(proposal.attestations.len(), 2);
+        assert_eq!(proposal.approved_stake, 3);
+        assert_eq!(proposal.status, TestStatus::Committed);
+        assert_eq!(proposal.committed_actions.as_ptr(), backing);
+        assert_eq!(proposal.committed_actions[0].0, 42);
     }
 
     #[test]
@@ -434,6 +590,36 @@ mod tests {
         assert_eq!(proposal, &before);
         assert_eq!(proposal.committed_actions.as_ptr(), backing);
         assert_eq!(proposal.committed_actions[0].as_ptr(), payload);
+    }
+
+    #[test]
+    fn fresh_proposal_accepts_non_clone_actions_without_moving_their_backing() {
+        struct Action(u64);
+        let actions = vec![Action(42)];
+        let backing = actions.as_ptr();
+        let validators = BTreeMap::from([("val-a".to_string(), 6), ("val-b".to_string(), 4)]);
+        let mut slot = 31;
+        let proposal = build_next_proposal::<_, TestStatus>(
+            &validators,
+            10,
+            7,
+            32,
+            5,
+            &mut slot,
+            "val-a".into(),
+            "block".into(),
+            "root".into(),
+            actions,
+            "val-a",
+            100,
+        )
+        .unwrap();
+        assert_eq!(slot, 32);
+        assert_eq!(proposal.height, 5);
+        assert_eq!(proposal.status, TestStatus::Pending);
+        assert_eq!(proposal.approved_stake, 6);
+        assert_eq!(proposal.committed_actions.as_ptr(), backing);
+        assert_eq!(proposal.committed_actions[0].0, 42);
     }
 
     #[test]

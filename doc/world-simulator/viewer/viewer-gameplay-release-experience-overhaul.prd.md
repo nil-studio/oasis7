@@ -52,7 +52,7 @@ Player shell、World Feed v1 DTO/anchor，以及 Director 的服务端核验与 
 
 ### Shell 局部交互与恢复合同
 
-以下条款承接 [#3425](https://github.com/eng-cc/oasis7/issues/3425) 当前 S3–S5、S7 与 G3，
+以下条款承接 [#3425](https://github.com/nil-studio/oasis7/issues/3425) 当前 S3–S5、S7 与 G3，
 补足既有 shell 的可判定边界；它们是实现/验收要求，不是本次文档修改已修复行为的声明。
 
 | 场景 | 必须保持的玩家结果 | 验收边界 |
@@ -424,7 +424,7 @@ completed action. Action Receipt remains the sole player-causality surface.
 
 ### Previously reported feed/readout defects — resolved by #3315
 
-历史实施、测试与 headed 观察见 [历史实施与验收记录](https://github.com/eng-cc/oasis7/issues/3315#issuecomment-6162410991)。该窗口只复核 GPU-unavailable fallback 的 `1440x1000` / `390x844`；不覆盖 `ready=true` WebGL2/Cinematic、probe 后异步 GPU failure、tablet `641–1240`，不构成发行放行。#3248 的浏览器结果仍是自己的历史窗口。
+历史实施、测试与 headed 观察见 [历史实施与验收记录](https://github.com/nil-studio/oasis7/issues/3315#issuecomment-6162410991)。该窗口只复核 GPU-unavailable fallback 的 `1440x1000` / `390x844`；不覆盖 `ready=true` WebGL2/Cinematic、probe 后异步 GPU failure、tablet `641–1240`，不构成发行放行。#3248 的浏览器结果仍是自己的历史窗口。
 
 持续验收分别核对 initial-page cursor continuation、gap/reorg 后清空旧 events 再 reload，以及多资源逐项格式化，不能将 reconnect 连续性外推为已覆盖。测试定位为 `world_feed_transport.test.js`、`world_feed_state.test.js` 和 `render_selected_resource_readout.rs`；当前合同和后续验证要求继续由本文件持有。
 

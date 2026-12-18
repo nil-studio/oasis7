@@ -116,9 +116,7 @@ fn validate_context_capture_inner(
     } else {
         let mut matched = false;
         for (key, value) in &world.capability_revocation_state().world_service_results {
-            correlation::validate_result(key, value)?;
-            let result: CanonicalIntentResultV1 =
-                serde_json::from_value(value.clone()).map_err(|_| "invalid task prefix result")?;
+            let result = correlation::validate_result_record(key, value)?;
             matched |= matches_task_prefix(&result, context, subject);
         }
         for result in staged {
@@ -223,26 +221,23 @@ pub fn validate_task_commit_context(
     fence: &oasis7_agent_api::game::GameTaskFenceV1,
     subject: &str,
     staged: &[CanonicalIntentResultV1],
-) -> Result<(), String> {
-    let mut prefixes = Vec::new();
-    for (key, value) in &world.capability_revocation_state().world_service_results {
-        correlation::validate_result(key, value)?;
-        let result: CanonicalIntentResultV1 =
-            serde_json::from_value(value.clone()).map_err(|_| "invalid task prefix")?;
-        prefixes.push(result);
-    }
-    prefixes.extend_from_slice(staged);
-    for result in prefixes {
+) -> Result<oasis7_agent_api::game::TaskContextIdentityV1, String> {
+    fn matching_prefix<'a>(
+        result: &'a CanonicalIntentResultV1,
+        request: &crate::RuntimeCognitionCommitRequestV1,
+        fence: &oasis7_agent_api::game::GameTaskFenceV1,
+        subject: &str,
+    ) -> Option<&'a oasis7_agent_api::game::TaskContextIdentityV1> {
         if result.rejected.is_some() {
-            continue;
+            return None;
         }
         let WorldServicePayloadV1::Scheduler(signed) = &result.request.signed_payload else {
-            continue;
+            return None;
         };
         let SchedulerOperationV1::TaskProviderPrefix { context } = &signed.request.operation else {
-            continue;
+            return None;
         };
-        if signed.subject_public_key == subject
+        (signed.subject_public_key == subject
             && context.fence == *fence
             && context.agent_session_id == request.agent_session_id
             && context.agent_turn_id == request.agent_turn_id
@@ -250,20 +245,36 @@ pub fn validate_task_commit_context(
             && context.request_commitment == request.request_digest
             && context.context_commitment == request.context_digest
             && context.retry_seq == request.retry_seq
-            && context.transport_attempt == request.transport_attempt
-        {
-            if context.authority_mode.is_some() {
-                let current = world.canonical_native_task_authority(&context.fence)?;
-                if request.capability_snapshot_hash != current.capability_snapshot_hash
-                    || request.authority_context_hash != current.authority_context_hash
-                {
-                    return Err("native task action authority root changed".into());
-                }
-            }
-            return validate_context_capture_staged(world, context, subject, staged);
+            && context.transport_attempt == request.transport_attempt)
+            .then_some(context)
+    }
+    // Keep the first match, but validate every stored result before acting on it.
+    // A corrupt later record must still take precedence over a matching prefix.
+    let mut matched = None;
+    for (key, value) in &world.capability_revocation_state().world_service_results {
+        let result = correlation::validate_result_record(key, value)?;
+        if matched.is_none() {
+            matched = matching_prefix(&result, request, fence, subject).cloned();
         }
     }
-    Err("task action has no matching canonical context".into())
+    let context = matched
+        .as_ref()
+        .or_else(|| {
+            staged
+                .iter()
+                .find_map(|result| matching_prefix(result, request, fence, subject))
+        })
+        .ok_or("task action has no matching canonical context")?;
+    if context.authority_mode.is_some() {
+        let current = world.canonical_native_task_authority(&context.fence)?;
+        if request.capability_snapshot_hash != current.capability_snapshot_hash
+            || request.authority_context_hash != current.authority_context_hash
+        {
+            return Err("native task action authority root changed".into());
+        }
+    }
+    validate_context_capture_staged(world, context, subject, staged)?;
+    Ok(context.clone())
 }
 
 /// Shared task gate for the core commit path, including legacy no-fence calls.
@@ -272,16 +283,16 @@ pub fn validate_task_cognition_admission(
     request: &crate::RuntimeCognitionCommitRequestV1,
     authority: Option<(&oasis7_agent_api::game::GameTaskFenceV1, &str, u64)>,
     staged: &[CanonicalIntentResultV1],
-) -> Result<(), String> {
+) -> Result<Option<oasis7_agent_api::game::TaskContextIdentityV1>, String> {
     let (fence, subject, generation) = match authority {
         Some((fence, subject, generation)) => (Some(fence), subject, generation),
         None => (None, "", 0),
     };
     validate_cognition_fence_staged(world, &request.agent_id, fence, subject, generation, staged)?;
     if let Some(fence) = fence {
-        validate_task_commit_context(world, request, fence, subject, staged)?;
+        return validate_task_commit_context(world, request, fence, subject, staged).map(Some);
     }
-    Ok(())
+    Ok(None)
 }
 
 pub fn validate_task_failure_context(

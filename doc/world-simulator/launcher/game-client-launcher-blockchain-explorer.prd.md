@@ -35,7 +35,7 @@ native 与 Web 复用同一 launcher UI 与控制面语义；Web 经既有 `/api
 
 ## 查询一致性要求
 
-以下为现有查询能力需要满足的目标合同；[Issue #4450](https://github.com/eng-cc/oasis7/issues/4450#issuecomment-6126251006) 已按文档承接决定以 `not_planned` 停止独立跟踪，仅保留历史来源；H1～H4 的原要求、实现缺口与各项行为验收继续由规范承接，实际交付记录在对应实现 PR。采纳本节不表示 H1～H4 已实现或验收通过。本文拥有可观察结果，后台状态合并、锁序和批次同步由后端专业设计定义。
+以下为现有查询能力需要满足的目标合同；[Issue #4450](https://github.com/nil-studio/oasis7/issues/4450#issuecomment-6126251006) 已按文档承接决定以 `not_planned` 停止独立跟踪，仅保留历史来源；H1～H4 的原要求、实现缺口与各项行为验收继续由规范承接，实际交付记录在对应实现 PR。采纳本节不表示 H1～H4 已实现或验收通过。本文拥有可观察结果，后台状态合并、锁序和批次同步由后端专业设计定义。
 
 <a id="explorer-query-lifecycle"></a>
 ### 已确认事实与观察超时
@@ -61,7 +61,7 @@ native 与 Web 复用同一 launcher UI 与控制面语义；Web 经既有 `/api
 <a id="explorer-client-refresh-continuity"></a>
 ## 客户端刷新与详情连续性
 
-以下补充 [#4406 Explorer E1–E3](https://github.com/eng-cc/oasis7/issues/4406) 的客户端目标，与上文后端查询一致性分别验收：
+以下补充 [#4406 Explorer E1–E3](https://github.com/nil-studio/oasis7/issues/4406) 的客户端目标，与上文后端查询一致性分别验收：
 
 - **空结果已加载**：成功返回的空 Blocks 或 filtered Txs 是正常加载结果，不能在每帧被解释为“从未请求”。非活动空列表不得持续占用调度，使 Search、Address 或其他当前 tab 的有效请求无法发出。显式刷新、过滤变化、当前 tab 的周期刷新及真实错误恢复仍可触发新请求。
 - **当前请求能被调度**：概览和当前 tab 各自的刷新需求不能互相覆盖。即使 overview 连续耗时约 1100ms，当前 tab 的待处理请求仍须在有限轮次发出并消费响应；不能只改超时、只设置 pending，或把快响应/切 tab 的通过当作慢 overview 通过。保持既有 in-flight 上限，避免逐帧请求风暴；不新增对外时延 SLA。

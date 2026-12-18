@@ -186,34 +186,48 @@ fn operation_store_real_stop_readback_cas_identity_and_reserved_resources() {
 }
 #[cfg(feature = "test_tier_full")]
 #[test]
-fn operation_prepared_cancel_has_no_process_effect() {
+fn operation_cancel_before_or_without_native_admission_keeps_process_running() {
     let (_fixture, config, handle, current) = operation_fixture();
     let binding = actions::binding(&config).unwrap();
     let root = binding.data_dir.join("management");
-    let request = Request {
-        api_version: "oasis7.local-operation/v1".into(),
-        operation_id: "cancel-before".into(),
-        world_id: binding.world_id,
-        chain_id: binding.chain_id,
-        kind: Kind::Stop,
-        config,
-        expected_generation: current.generation,
-        expected_config_digest: binding.config_digest,
-        expected_instance: Some(current.clone()),
-        managed_target: None,
-        migration: None,
-        authorization: None,
-        package_upgrade: None,
-    };
     let mut store = Store::open(&root).unwrap();
-    let record = store.admit(planner::plan(request).unwrap()).unwrap();
-    let cancelled = executor::cancel(&mut store, "cancel-before", record.revision).unwrap();
-    assert_eq!(cancelled.state, "cancelled");
-    assert!(cancelled.results.is_empty());
-    assert_eq!(
-        actions::inspect(&binding.data_dir).unwrap()["instance"]["state"],
-        "running"
-    );
+
+    for (operation_id, mark_dispatched) in [("cancel-before", false), ("cancel-no-admission", true)]
+    {
+        let request = Request {
+            api_version: "oasis7.local-operation/v1".into(),
+            operation_id: operation_id.into(),
+            world_id: binding.world_id.clone(),
+            chain_id: binding.chain_id.clone(),
+            kind: Kind::Stop,
+            config: config.clone(),
+            expected_generation: current.generation,
+            expected_config_digest: binding.config_digest.clone(),
+            expected_instance: Some(current.clone()),
+            managed_target: None,
+            migration: None,
+            authorization: None,
+            package_upgrade: None,
+        };
+        let mut record = store.admit(planner::plan(request).unwrap()).unwrap();
+        if mark_dispatched {
+            record.dispatched = true;
+            let rev = record.revision;
+            record = store.cas(record, rev).unwrap();
+        }
+        let cancelled = executor::cancel(&mut store, operation_id, record.revision).unwrap();
+        assert_eq!(cancelled.state, "cancelled");
+        if mark_dispatched {
+            assert_eq!(cancelled.stage, "no_native_admission_verified");
+        } else {
+            assert!(cancelled.results.is_empty());
+        }
+        assert_eq!(
+            actions::inspect(&binding.data_dir).unwrap()["instance"]["state"],
+            "running"
+        );
+    }
+
     actions::stop(&binding.data_dir, "cleanup-after-cancel", &current, 2000).unwrap();
     handle.join().unwrap().unwrap();
 }
@@ -273,43 +287,6 @@ fn operation_store_opens_pre_result_v1_records_without_rewriting_their_identity(
         2000,
     )
     .unwrap();
-    handle.join().unwrap().unwrap();
-}
-
-#[cfg(feature = "test_tier_full")]
-#[test]
-fn operation_cancel_after_dispatch_intent_queries_real_absence_before_cancel() {
-    let (_fixture, config, handle, current) = operation_fixture();
-    let binding = actions::binding(&config).unwrap();
-    let root = binding.data_dir.join("management");
-    let request = Request {
-        api_version: "oasis7.local-operation/v1".into(),
-        operation_id: "cancel-no-admission".into(),
-        world_id: binding.world_id,
-        chain_id: binding.chain_id,
-        kind: Kind::Stop,
-        config,
-        expected_generation: current.generation,
-        expected_config_digest: binding.config_digest,
-        expected_instance: Some(current.clone()),
-        managed_target: None,
-        migration: None,
-        authorization: None,
-        package_upgrade: None,
-    };
-    let mut store = Store::open(&root).unwrap();
-    let mut record = store.admit(planner::plan(request).unwrap()).unwrap();
-    record.dispatched = true;
-    let rev = record.revision;
-    record = store.cas(record, rev).unwrap();
-    let cancelled = executor::cancel(&mut store, "cancel-no-admission", record.revision).unwrap();
-    assert_eq!(cancelled.state, "cancelled");
-    assert_eq!(cancelled.stage, "no_native_admission_verified");
-    assert_eq!(
-        actions::inspect(&binding.data_dir).unwrap()["instance"]["state"],
-        "running"
-    );
-    actions::stop(&binding.data_dir, "cleanup-no-admission", &current, 2000).unwrap();
     handle.join().unwrap().unwrap();
 }
 
@@ -839,6 +816,9 @@ fn package_plan_rejects_non_symlink_current_before_operation_admission() {
 #[test]
 fn operation_result_binds_verified_formal_read_to_exact_operation_and_instance() {
     use crate::formal_read_fixtures as fixtures;
+    use oasis7_client_api::world_service::{
+        ReadWorldViewRequest, WORLD_SERVICE_CONTRACT_VERSION, WorldIdentity,
+    };
     use oasis7_world_service::{
         authority,
         client::{
@@ -848,9 +828,6 @@ fn operation_result_binds_verified_formal_read_to_exact_operation_and_instance()
         formal_read::FormalReadHistoryV1,
         formal_read_service::{FormalCommittedReadService, FormalReadPublication},
         wire::SignedReadRequest,
-    };
-    use oasis7_client_api::world_service::{
-        ReadWorldViewRequest, WORLD_SERVICE_CONTRACT_VERSION, WorldIdentity,
     };
     use std::{
         io::{Read, Write},

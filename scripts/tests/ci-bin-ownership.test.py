@@ -29,7 +29,6 @@ ORIGINAL_EXECUTABLE_NAMES = frozenset({
     'oasis7_runtime_module_routing_perf',
     'oasis7_testnet_faucet',
     'oasis7_viewer_demo',
-    'oasis7_viewer_live',
     'oasis7_viewer_server',
     'oasis7_web_launcher',
     'oasis7_world_repair_rebuild',
@@ -218,12 +217,29 @@ class Ownership(unittest.TestCase):
         for package, relative, function in (
             ('oasis7_chain_runtime', 'host.rs', 'resolve_trace_session_id'),
             ('oasis7_chain_runtime', 'host/execution_bridge/driver_observability.rs', 'emit_stderr_or_event'),
-            ('oasis7_chain_runtime', 'bin/oasis7_viewer_live.rs', 'resolve_trace_session_id'),
+            ('oasis7_chain_runtime', 'bin/oasis7_local_server.rs', 'resolve_trace_session_id'),
             ('oasis7_chain_runtime', 'bin/oasis7_viewer_server.rs', 'init_tracing'),
             ('oasis7_game_client', 'viewer_web_bridge.rs', 'emit_stderr_or_event'),
         ):
             source = (ROOT / 'crates' / package / 'src' / relative).read_text()
             self.assertIn(f'oasis7_observability::{function}', source, relative)
+
+    def test_offline_demo_and_web_bridge_do_not_route_through_the_legacy_host(self):
+        chain = manifest('oasis7_chain_runtime')
+        bins = {entry['name']: entry for entry in chain['bin']}
+        self.assertFalse(bins['oasis7_viewer_demo'].get('required-features'))
+        self.assertIn('legacy-viewer-host', bins['oasis7_viewer_server']['required-features'])
+        self.assertNotIn('legacy-viewer-host', chain['features']['default'])
+        native = ROOT / 'crates/oasis7_chain_runtime/src'
+        cli = (native / 'bin/oasis7_viewer_demo.rs').read_text()
+        demo = (native / 'viewer_demo.rs').read_text()
+        self.assertNotIn('oasis7_legacy_viewer_host', cli + demo)
+        self.assertIn('oasis7_chain_runtime::viewer_demo::generate_viewer_demo', cli)
+        self.assertIn('WorldKernel', flat_rust_imports(
+            demo, 'oasis7_runtime_host::simulator_archive::kernel_host'))
+        app = (native / 'bin/oasis7_local_server/application.rs').read_text()
+        self.assertEqual({'ViewerWebBridge', 'ViewerWebBridgeConfig'},
+                         flat_rust_imports(app, 'oasis7_game_client::viewer_web_bridge'))
 
     def test_native_viewer_value_types_and_retired_service_consumers(self):
         """Seal native Service consumers, preserve the composite historical kernel."""
@@ -673,7 +689,7 @@ class Ownership(unittest.TestCase):
         for relative in (
             'crates/oasis7_provider_tools/src/bin/oasis7_llm_agent_demo/runtime_bridge.rs',
             'crates/oasis7_provider_tools/src/bin/oasis7_llm_agent_demo/tests.rs',
-            'crates/oasis7_chain_runtime/src/bin/oasis7_viewer_live.rs',
+            'crates/oasis7_chain_runtime/src/bin/oasis7_local_server.rs',
         ):
             source = (ROOT / relative).read_text()
             self.assertNotIn('oasis7::runtime::', source, relative)
@@ -816,6 +832,7 @@ class Ownership(unittest.TestCase):
             self.assertFalse(core.get('bin', []))
             self.assertFalse(list((ROOT / 'crates/oasis7/src/bin').glob('**/*.rs')))
         actual, _ = workspace_ownership(ROOT)
+        self.assertNotIn('oasis7_viewer_live', actual, 'use oasis7_local_server --profile=viewer')
         self.assertTrue(ORIGINAL_EXECUTABLE_NAMES.issubset(actual),
                         ORIGINAL_EXECUTABLE_NAMES - actual.keys())
 
@@ -1164,7 +1181,7 @@ class Ownership(unittest.TestCase):
         for symbol in (
             'pub fn bootstrap_formal_release_runtime_world(',
             'pub fn bootstrap_runtime_world_with_chunk_runtime(',
-            'fn install_starter_factory_authorities(',
+            'fn install_starter_factory_authorities_with_ledger_mode(',
             'native_formal_release_bootstrap_installs_original_agent_and_resources',
         ):
             self.assertIn(symbol, source)
@@ -1174,7 +1191,7 @@ class Ownership(unittest.TestCase):
             legacy_source = legacy.read_text()
             self.assertIn('pub use oasis7_runtime_host::bootstrap::*;', legacy_source)
             self.assertNotIn('fn bootstrap_formal_release_runtime_world(', legacy_source)
-            self.assertNotIn('fn install_starter_factory_authorities(', legacy_source)
+            self.assertNotIn('fn install_starter_factory_authorities', legacy_source)
             sidecar_owners = [text for text in (legacy_source, source) if sidecar_fn in text]
             self.assertEqual(len(sidecar_owners), 1, 'sidecar bootstrap must have exactly one owner')
             self.assertIn('WorldKernel::load_from_dir(', sidecar_owners[0])
@@ -1257,7 +1274,7 @@ class ExecutableOwnership(unittest.TestCase):
         (root / 'Cargo.toml').write_text('[workspace]\nmembers=["crates/next_owner"]\n')
         (directory / 'src/bin/additional_tool.rs').write_text('fn main() {}')
         self.fixed(root)
-        self.assertEqual(workspace_ownership(root)[0]['oasis7_viewer_live'][0], 'next_owner')
+        self.assertEqual(workspace_ownership(root)[0]['oasis7_local_server'][0], 'next_owner')
 
     def test_missing_original_duplicate_member_and_implicit_path_member_fail(self):
         for damage in ('missing', 'duplicate', 'implicit'):
@@ -1265,9 +1282,9 @@ class ExecutableOwnership(unittest.TestCase):
                 root = self.fixture({'app': ORIGINAL_EXECUTABLE_NAMES, 'other': []})
                 directory = root / 'crates/app'
                 if damage == 'missing':
-                    (directory / 'src/bin/oasis7_viewer_live.rs').unlink()
+                    (directory / 'src/bin/oasis7_local_server.rs').unlink()
                 else:
-                    (root / 'crates/other/src/bin/oasis7_viewer_live.rs').write_text('fn main() {}')
+                    (root / 'crates/other/src/bin/oasis7_local_server.rs').write_text('fn main() {}')
                     if damage == 'implicit':
                         (root / 'Cargo.toml').write_text('[workspace]\nmembers=["crates/app"]\n')
                         with (directory / 'Cargo.toml').open('a') as file:
@@ -1278,8 +1295,8 @@ class ExecutableOwnership(unittest.TestCase):
     def test_explicit_directory_and_main_targets_and_disabled_autobins(self):
         root = self.fixture({'app': ORIGINAL_EXECUTABLE_NAMES, 'main_tool': []})
         directory = root / 'crates/app'
-        (directory / 'src/bin/oasis7_viewer_live.rs').unlink()
-        nested = directory / 'src/bin/oasis7_viewer_live/main.rs'
+        (directory / 'src/bin/oasis7_local_server.rs').unlink()
+        nested = directory / 'src/bin/oasis7_local_server/main.rs'
         nested.parent.mkdir()
         nested.write_text('fn main() {}')
         (root / 'crates/main_tool/src/main.rs').write_text('fn main() {}')
@@ -1291,7 +1308,7 @@ class ExecutableOwnership(unittest.TestCase):
             self.fixed(root)
         with (directory / 'Cargo.toml').open('a') as file:
             for name in sorted(ORIGINAL_EXECUTABLE_NAMES):
-                path = 'src/bin/oasis7_viewer_live/main.rs' if name == 'oasis7_viewer_live' else f'src/bin/{name}.rs'
+                path = 'src/bin/oasis7_local_server/main.rs' if name == 'oasis7_local_server' else f'src/bin/{name}.rs'
                 file.write(f'[[bin]]\nname="{name}"\npath="{path}"\n')
         self.fixed(root)
 
@@ -1299,10 +1316,10 @@ class ExecutableOwnership(unittest.TestCase):
         root = self.fixture({'app': ORIGINAL_EXECUTABLE_NAMES})
         directory = root / 'crates/app'
         with (directory / 'Cargo.toml').open('a') as file:
-            file.write('[[bin]]\nname="oasis7_viewer_live"\n'
-                       'path="src/bin/../bin/oasis7_viewer_live.rs"\n')
+            file.write('[[bin]]\nname="oasis7_local_server"\n'
+                       'path="src/bin/../bin/oasis7_local_server.rs"\n')
         self.fixed(root)
-        source = directory / 'src/bin/oasis7_viewer_live.rs'
+        source = directory / 'src/bin/oasis7_local_server.rs'
         source.unlink()
         source.symlink_to(directory / 'src/lib.rs')
         with self.assertRaises(AssertionError):
@@ -1310,10 +1327,10 @@ class ExecutableOwnership(unittest.TestCase):
 
     def test_invalid_and_duplicate_explicit_targets_cannot_hide_automatic_sources(self):
         for source, duplicate in [('src/missing.rs', False), ('../foreign.rs', False),
-                                  ('src/bin/oasis7_viewer_live.rs', True)]:
+                                  ('src/bin/oasis7_local_server.rs', True)]:
             root = self.fixture({'app': ORIGINAL_EXECUTABLE_NAMES})
             (root / 'crates/foreign.rs').write_text('fn main() {}')
-            target = f'[[bin]]\nname="oasis7_viewer_live"\npath="{source}"\n'
+            target = f'[[bin]]\nname="oasis7_local_server"\npath="{source}"\n'
             with (root / 'crates/app/Cargo.toml').open('a') as file:
                 file.write(target * (2 if duplicate else 1))
             with self.assertRaises(AssertionError):
@@ -1322,7 +1339,7 @@ class ExecutableOwnership(unittest.TestCase):
     def test_explicit_source_rename_retires_the_implicit_original_identity(self):
         for shape in ('main', 'file', 'directory'):
             with self.subTest(shape=shape):
-                name = 'oasis7_viewer_live'
+                name = 'oasis7_local_server'
                 root = self.fixture({'app': ORIGINAL_EXECUTABLE_NAMES - {name}, name: []})
                 directory = root / 'crates' / name
                 source = {'main': 'src/main.rs', 'file': f'src/bin/{name}.rs',

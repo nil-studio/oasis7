@@ -785,7 +785,7 @@ def cache_identity(workflow: str, name: str, non_linux: bool = False, image_web:
     assert len(matches) == 1, (name, "expected one selected Rust cache")
     cache = matches[0]
     inputs = values(cache[2], 10)
-    sync_digest = '676a45c38095a2c94d3cb359544974943b0ca4bf5249c7937e758cbccb7dc0d0'
+    sync_digest = '098efa0b715c5ff6dcd6ca3f445bba5803954c04b92176264fd833f733383188'
     if name == 'release_gate_runtime_sync' and '    container:' in body:
         key = 'ci-ordinary-image-' + sync_digest
         assert inputs['shared-key'] == key
@@ -796,7 +796,7 @@ def cache_identity(workflow: str, name: str, non_linux: bool = False, image_web:
         assert inputs['save-if'] == inputs['cache-on-failure'] == 'false'
     elif name in ('release_gate_runtime_core', 'release_gate_runtime_support') and '    container:' in body:
         assert not image_sync
-        package_digest = '0ef40b72abb6374efbb3817fe9f4bf6b9a1603c87de17e7b614623f9fabdde19'
+        package_digest = '24235ad808a0785f0fc881efd0ec241bb461bc23ee2f6c4de87f0fbf6e144e04'
         family = 'ci-package-runtime-image-' + package_digest
         assert inputs['shared-key'] == "${{ job.container.id && '" + family + "' || 'ci-shared-native-trusted-v4' }}"
         assert ("image: ${{ needs.plan.outputs.runtimePackageImage == 'true' && "
@@ -860,8 +860,8 @@ def cache_identity(workflow: str, name: str, non_linux: bool = False, image_web:
             assert "pkg-config --exists wayland-client x11 alsa libudev openssl" in before_cache
         default = env["RUST_TOOLCHAIN"]
         toolchains.add(default)
-    web_image = 'ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:38fa5cf05b07dce99dd5ccba8cc93f14e2e0f1ed0f24cf2ee885c7dca0aa40e2'
-    web_image_source = 'd6edad6662822f16121050684638d15c04ca9cba'
+    web_image = 'ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:c1bf7a7e97dfc77004f957dc0ca3b89f06508bee4985fc276b69feec3fe1a78b'
+    web_image_source = '38969bea559bafa8e247ff2014f6bf572b98b574'
     image_lane = (name == 'web-wasm-cache' and '      image: ' + web_image + '\n' in body) or image_web
     if image_lane:
         before_cache = body[:cache.start()]
@@ -924,7 +924,23 @@ ecs = (root / ".github/workflows/ecs-packages.yml").read_text()
 # Trace refs: O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7.
 # One repository pool, not a separate allowance for each producer. This is a
 # contract for the checked-in block-style env declarations, not a YAML parser.
-repository_budget = '20000000000'
+repository_budget = '30000000000'
+# Generated workflows ship separately. Only the exact pre-upgrade template pair
+# may still use the previous limit until the CI-Release lands.
+import hashlib
+prior_templates = {
+    'rust.yml': '410771d8f8d8467d9b5c32cda7d9d0f3214989cd4504ce895cecd88dcbf0e681',
+    'rust-full.yml': 'f11e4a1fd819847df040bb1d5fc906954533e5b9352f1eb4448ff088deafbd9a',
+}
+prior_release = all(hashlib.sha256((root / 'ci/workflows' / (name + '.tmpl')).read_bytes()).hexdigest() == digest
+                    for name, digest in prior_templates.items())
+
+
+def expected_budget(name):
+    return '20000000000' if prior_release and name in prior_templates else repository_budget
+
+
+
 budget_entries = {
     'rust.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES',
                  1 if 'uses: ./.github/workflows/_reusable-rust-formal-debug-builds.yml' in rust
@@ -959,9 +975,9 @@ def check_repository_cache_budgets(workflows):
     for name, (variable, dependency_steps) in budget_entries.items():
         text = workflows[name]
         header = text.split('\njobs:\n', 1)[0]
-        assert declared_env(header, 0).get(variable) == repository_budget, (name, 'repository budget')
+        assert declared_env(header, 0).get(variable) == expected_budget(name), (name, 'repository budget')
         reference = '${{ env.' + variable + ' }}'
-        expected = [(2, variable, repository_budget)]
+        expected = [(2, variable, expected_budget(name))]
         if name in ('rust.yml', 'rust-full.yml'):
             formal = {
                 role: (
@@ -1021,9 +1037,12 @@ def reject_budget_mutation(workflows, label):
 for name, (variable, dependency_steps) in budget_entries.items():
     text = budget_workflows[name]
     declaration = re.search(rf'^  {variable}: [^\n]+\n', text, re.M)[0]
+    current = expected_budget(name)
+    other = '20000000000' if current == repository_budget else repository_budget
     for label, replacement in (
-        ('old 10 GB', declaration.replace(repository_budget, '10000000000')),
-        ('20 GiB instead of decimal GB', declaration.replace(repository_budget, '21474836480')),
+        ('wrong release budget', declaration.replace(current, other)),
+        ('old 10 GB', declaration.replace(current, '10000000000')),
+        ('30 GiB instead of decimal GB', declaration.replace(current, '32212254720')),
         ('missing declaration', ''),
         ('duplicate declaration', declaration + declaration),
     ):
@@ -1052,9 +1071,9 @@ reject_budget_mutation(budget_workflows | {
         'CI_CACHE_REPOSITORY_BUDGET_BYTES: ${{ env.ECS_CACHE_REPOSITORY_BUDGET_BYTES }}',
         'CI_CACHE_REPOSITORY_BUDGET_BYTES: "10000000000"')}, 'stale ECS maintenance bridge')
 reject_budget_mutation(budget_workflows | {
-    'unregistered-budget.yml': 'env:\n  CI_CACHE_REPOSITORY_BUDGET_BYTES: "20000000000"\n'},
+    'unregistered-budget.yml': 'env:\n  CI_CACHE_REPOSITORY_BUDGET_BYTES: "30000000000"\n'},
     'new budget-bearing workflow')
-print(f'ok: {len(budget_entries)} repository-wide 20 GB budgets and forwarding; {budget_negative_cases} drift mutations rejected')
+print(f'ok: {len(budget_entries)} release-specific repository budgets and forwarding; {budget_negative_cases} drift mutations rejected')
 
 native_gates = ("release_gate_runtime_core", "release_gate_runtime_support",
                 "release_gate_soak")
@@ -1064,16 +1083,16 @@ for workflow in (release,):
     for name in ('release_gate_runtime_core', 'release_gate_runtime_support'):
         if '    container:' in job_body(workflow, name):
             image = cache_identity(workflow, name, image_package=True)
-            assert image['shared-key'] == 'ci-package-runtime-image-0ef40b72abb6374efbb3817fe9f4bf6b9a1603c87de17e7b614623f9fabdde19'
+            assert image['shared-key'] == 'ci-package-runtime-image-24235ad808a0785f0fc881efd0ec241bb461bc23ee2f6c4de87f0fbf6e144e04'
             with_image = job_body(workflow, name)
-            invalid = workflow.replace(with_image, with_image.replace('0ef40b72abb6374efbb3817fe9f4bf6b9a1603c87de17e7b614623f9fabdde19', '0' * 64))
+            invalid = workflow.replace(with_image, with_image.replace('24235ad808a0785f0fc881efd0ec241bb461bc23ee2f6c4de87f0fbf6e144e04', '0' * 64))
             try:
                 cache_identity(invalid, name, image_package=True)
             except AssertionError:
                 pass
             else:
                 raise AssertionError('wrong package image accepted')
-    assert cache_identity(workflow, 'release_gate_runtime_sync')['shared-key'] == 'ci-ordinary-image-676a45c38095a2c94d3cb359544974943b0ca4bf5249c7937e758cbccb7dc0d0'
+    assert cache_identity(workflow, 'release_gate_runtime_sync')['shared-key'] == 'ci-ordinary-image-098efa0b715c5ff6dcd6ca3f445bba5803954c04b92176264fd833f733383188'
     assert "save-if: false" in job_body(workflow, 'release_gate_runtime_sync')
     assert "    cache-mode: read\n" in job_body(workflow, 'release_gate_runtime_sync')
 for wf_label, wf_text, allow_candidate in (
@@ -1130,9 +1149,9 @@ if new_web_image:
                 workflow.replace('env-vars: CARGO CC CFLAGS CXX CMAKE RUST', 'env-vars: CARGO'),
                 workflow.replace('ci-rust-release-web@sha256:', 'ci-rust-build@sha256:'),
                 workflow.replace(' --preflight --image-source ', ' --lookup-only --image-source '),
-                workflow.replace('--release-web-image-source d6edad6662822f16121050684638d15c04ca9cba',
+                workflow.replace('--release-web-image-source 38969bea559bafa8e247ff2014f6bf572b98b574',
                                  '--release-web-image-source ' + '0' * 40) if selected else workflow.replace(
-                                 '--image-source d6edad6662822f16121050684638d15c04ca9cba',
+                                 '--image-source 38969bea559bafa8e247ff2014f6bf572b98b574',
                                  '--image-source ' + '0' * 40)):
             try:
                 cache_identity(broken, name, image_web=selected)
@@ -1537,7 +1556,7 @@ if "Select runtime sync image" in release or "Select runtime core image" in rele
 
 # The whole sync job now executes in the fixed image; old toolchains still take
 # the original host path. Validate preflight order before any source execution.
-sync_pin = '676a45c38095a2c94d3cb359544974943b0ca4bf5249c7937e758cbccb7dc0d0'
+sync_pin = '098efa0b715c5ff6dcd6ca3f445bba5803954c04b92176264fd833f733383188'
 
 def sync_container_contract(workflow):
     body = job_body(workflow, 'release_gate_runtime_sync')

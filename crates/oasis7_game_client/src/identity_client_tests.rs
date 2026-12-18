@@ -1,10 +1,30 @@
 use super::*;
+use oasis7_client_storage::private_storage;
 use std::{
     io::Write,
     net::TcpListener,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
     thread,
 };
+
+fn seed_empty_identity_vault(c: &IdentityClientConfig) {
+    static TEMPLATE: OnceLock<(Vec<u8>, Vec<u8>)> = OnceLock::new();
+    let (verifier, envelope) = TEMPLATE.get_or_init(|| {
+        let seed_dir = directory();
+        let seed_cfg = config(&seed_dir);
+        IdentityClient::initialize(&seed_cfg, PASSWORD).unwrap();
+        let dir = private_storage::open_root(&seed_cfg.state_directory).unwrap();
+        let verifier = private_storage::read_private(&dir, ".key-verifier-v1", 256).unwrap();
+        let envelope =
+            private_storage::read_private(&dir, "login-identity.encrypted-v1", 4096).unwrap();
+        (verifier, envelope)
+    });
+    let dir = private_storage::open_root(&c.state_directory).unwrap();
+    assert!(private_storage::publish_immutable(&dir, ".key-verifier-v1", verifier).unwrap());
+    assert!(
+        private_storage::publish_immutable(&dir, "login-identity.encrypted-v1", envelope).unwrap()
+    );
+}
 struct Directory(PathBuf);
 impl Drop for Directory {
     fn drop(&mut self) {
@@ -29,6 +49,7 @@ fn config(root: &Directory) -> IdentityClientConfig {
         environment_id: "test".into(),
         audience: "https://identity.example".into(),
         state_directory: root.0.clone(),
+        connect_proxy: None,
         test_loopback: false,
     }
 }
@@ -101,7 +122,7 @@ fn password_vault_preserves_identity_and_fails_closed_on_replacement_or_wrong_un
 fn client_recomputes_every_trusted_challenge_binding_before_signing() {
     let d = directory();
     let c = config(&d);
-    IdentityClient::initialize(&c, PASSWORD).unwrap();
+    seed_empty_identity_vault(&c);
     let client = IdentityClient::new(c, PASSWORD).unwrap();
     let id = URL_SAFE_NO_PAD.encode([9; 32]);
     let good = challenge(&client, NativeIdentityPurposeV1::Register, &id);
@@ -173,7 +194,7 @@ fn trust_configuration_and_plaintext_credentials_are_rejected_before_unlock_or_n
 fn status_projects_known_login_without_exposing_cookie_or_claiming_current_authority() {
     let d = directory();
     let c = config(&d);
-    IdentityClient::initialize(&c, PASSWORD).unwrap();
+    seed_empty_identity_vault(&c);
     let client = IdentityClient::new(c, PASSWORD).unwrap();
     let session = IdentitySession {
         account_id: "stable-account".into(),
@@ -202,7 +223,7 @@ fn registration_lost_commit_reply_reuses_exact_original_after_client_restart() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     c.endpoint = format!("http://{}", listener.local_addr().unwrap());
     c.test_loopback = true;
-    IdentityClient::initialize(&c, PASSWORD).unwrap();
+    seed_empty_identity_vault(&c);
     let client = IdentityClient::new(c.clone(), PASSWORD).unwrap();
     let id = URL_SAFE_NO_PAD.encode([9; 32]);
     let reply = challenge(&client, NativeIdentityPurposeV1::Register, &id);
@@ -284,7 +305,7 @@ fn current_account_requires_authority_session_subject_match() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     c.endpoint = format!("http://{}", listener.local_addr().unwrap());
     c.test_loopback = true;
-    IdentityClient::initialize(&c, PASSWORD).unwrap();
+    seed_empty_identity_vault(&c);
     let client = IdentityClient::new(c, PASSWORD).unwrap();
     let _: IdentitySession = client
         .store
@@ -319,4 +340,276 @@ fn current_account_requires_authority_session_subject_match() {
         "identity session subject changed"
     );
     server.join().unwrap();
+}
+
+#[test]
+fn explicit_connect_uses_https_tunnel_for_hosted_discovery() {
+    use std::io::{BufRead, BufReader};
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let address = listener.local_addr().unwrap();
+    let proxy = thread::spawn(move || {
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let mut stream = loop {
+            match listener.accept() {
+                Ok((stream, _)) => break stream,
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::WouldBlock
+                        && std::time::Instant::now() < deadline =>
+                {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                Err(error) => panic!("CONNECT not received: {error}"),
+            }
+        };
+        stream
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let mut reader = BufReader::new(&mut stream);
+        let mut request = String::new();
+        reader.read_line(&mut request).unwrap();
+        assert_eq!(request.trim_end(), "CONNECT identity.example:443 HTTP/1.1");
+        loop {
+            let mut line = String::new();
+            assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+            assert!(
+                !line
+                    .to_ascii_lowercase()
+                    .starts_with("proxy-authorization:")
+            );
+            if line == "\r\n" {
+                break;
+            }
+        }
+        stream
+            .write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
+            .unwrap();
+    });
+
+    let root = directory();
+    let mut config = config(&root);
+    config.connect_proxy = Some(format!("http://{address}"));
+    let encoded = serde_json::to_vec(&config).unwrap();
+    let reopened: IdentityClientConfig = serde_json::from_slice(&encoded).unwrap();
+    assert!(IdentityClient::discover_entry(&reopened).is_err());
+    proxy.join().unwrap();
+}
+
+#[test]
+fn connect_proxy_rejects_credentials_paths_and_insecure_targets() {
+    for malformed in [
+        "https://proxy.example:8080",
+        "socks5://proxy.example:1080",
+        "http://user:password@proxy.example:8080",
+        "http://proxy.example:8080/",
+        "http://proxy.example:8080?x=1",
+        "http://proxy.example:8080#fragment",
+        "http://proxy.example:8080 with space",
+        "http://",
+    ] {
+        assert!(validate_connect_proxy("https://identity.example", malformed).is_err());
+    }
+    assert!(
+        validate_connect_proxy("http://identity.example", "http://proxy.example:8080").is_err()
+    );
+    assert!(
+        validate_connect_proxy("https://identity.example", "http://proxy.example:8080").is_ok()
+    );
+    assert!(validate_connect_proxy("https://identity.example", "http://[::1]:8080").is_ok());
+    let root = directory();
+    assert!(
+        serde_json::to_value(config(&root))
+            .unwrap()
+            .get("connect_proxy")
+            .is_none()
+    );
+}
+
+#[test]
+fn authenticated_entry_call_caches_session_and_csrf_and_refreshes_once_on_403() {
+    use std::io::{BufRead, BufReader};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let d = directory();
+    let mut c = config(&d);
+    c.endpoint = format!("http://{}", listener.local_addr().unwrap());
+    c.test_loopback = true;
+    seed_empty_identity_vault(&c);
+    let client = IdentityClient::new(c, PASSWORD).unwrap();
+    let session = IdentitySession {
+        account_id: "acct-cache-1".into(),
+        cookie: format!("__Host-oasis7_sid={}", URL_SAFE_NO_PAD.encode([7; 32])),
+    };
+    let _: IdentitySession = client
+        .store
+        .put_original(&client.scope, "login-cache", "login-session", &session)
+        .unwrap();
+
+    let session_hits = Arc::new(AtomicUsize::new(0));
+    let caps_hits = Arc::new(AtomicUsize::new(0));
+    let post_hits = Arc::new(AtomicUsize::new(0));
+    let (s_cnt, c_cnt, p_cnt) = (session_hits.clone(), caps_hits.clone(), post_hits.clone());
+
+    // Expected request sequence:
+    // Call 1 (cold): GET /session, GET /capabilities (csrf_1), POST (csrf_1 -> 200)
+    // Call 2 (warm): POST (csrf_1 -> 200)
+    // Call 3 (stale CSRF): POST (csrf_1 -> 403), GET /session, GET /capabilities (csrf_2), POST (csrf_2 -> 200)
+    // Call 4 (rate-limited): POST (csrf_2 -> 429 Retry-After: 9, no retry)
+    let csrf_1 = "a".repeat(64);
+    let csrf_2 = "b".repeat(64);
+    let server = thread::spawn(move || {
+        for _ in 0..9 {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
+            let mut reader = BufReader::new(&stream);
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let path = line.split_whitespace().nth(1).unwrap().to_owned();
+            let mut content_len = 0usize;
+            let mut csrf_header = String::new();
+            loop {
+                let mut h = String::new();
+                reader.read_line(&mut h).unwrap();
+                if h == "\r\n" || h.is_empty() {
+                    break;
+                }
+                if let Some((k, v)) = h.split_once(':') {
+                    if k.eq_ignore_ascii_case("content-length") {
+                        content_len = v.trim().parse().unwrap_or(0);
+                    } else if k.eq_ignore_ascii_case("x-oasis7-csrf") {
+                        csrf_header = v.trim().to_owned();
+                    }
+                }
+            }
+            if content_len > 0 {
+                let mut body = vec![0u8; content_len];
+                reader.read_exact(&mut body).unwrap();
+            }
+            let (status, extra_header, reply) = if path.ends_with("/session") {
+                s_cnt.fetch_add(1, Ordering::SeqCst);
+                (
+                    "200 OK",
+                    "",
+                    json!({"api_version": 2, "ok": true, "account": {"account_id": "acct-cache-1"}}),
+                )
+            } else if path.ends_with("/capabilities") {
+                let n = c_cnt.fetch_add(1, Ordering::SeqCst);
+                let token = if n == 0 { &csrf_1 } else { &csrf_2 };
+                (
+                    "200 OK",
+                    "",
+                    json!({"api_version": 2, "ok": true, "csrf_token": token}),
+                )
+            } else {
+                let n = p_cnt.fetch_add(1, Ordering::SeqCst);
+                match n {
+                    0 | 1 => {
+                        assert_eq!(csrf_header, csrf_1);
+                        (
+                            "200 OK",
+                            "",
+                            json!({"api_version": 2, "ok": true, "call": n}),
+                        )
+                    }
+                    2 => {
+                        assert_eq!(csrf_header, csrf_1);
+                        (
+                            "403 Forbidden",
+                            "",
+                            json!({"api_version": 2, "ok": false, "error_code": "authentication_failed"}),
+                        )
+                    }
+                    3 => {
+                        assert_eq!(csrf_header, csrf_2);
+                        (
+                            "200 OK",
+                            "",
+                            json!({"api_version": 2, "ok": true, "call": 3}),
+                        )
+                    }
+                    4 => {
+                        assert_eq!(csrf_header, csrf_2);
+                        (
+                            "429 Too Many Requests",
+                            "Retry-After: 9\r\n",
+                            json!({"api_version": 2, "ok": false, "error_code": "rate_limited"}),
+                        )
+                    }
+                    other => panic!("unexpected POST #{other}"),
+                }
+            };
+            let bytes = serde_json::to_vec(&reply).unwrap();
+            write!(
+                stream,
+                "HTTP/1.1 {status}\r\n{extra_header}Content-Length: {}\r\nConnection: close\r\n\r\n",
+                bytes.len()
+            )
+            .unwrap();
+            stream.write_all(&bytes).unwrap();
+        }
+    });
+
+    // Call 1 + Call 2: only 1 GET /session + 1 GET /capabilities for 2 POSTs.
+    let first = client
+        .authenticated_entry_call("login-cache", "/entry-executor/control", &json!({"n": 1}))
+        .unwrap();
+    assert_eq!(first["call"], 0);
+    let second = client
+        .authenticated_entry_call("login-cache", "/entry-executor/control", &json!({"n": 2}))
+        .unwrap();
+    assert_eq!(second["call"], 1);
+    assert_eq!(session_hits.load(Ordering::SeqCst), 1);
+    assert_eq!(caps_hits.load(Ordering::SeqCst), 1);
+    assert_eq!(post_hits.load(Ordering::SeqCst), 2);
+
+    // Call 3: 403 triggers single cache invalidation + refresh + retry.
+    let third = client
+        .authenticated_entry_call("login-cache", "/entry-executor/control", &json!({"n": 3}))
+        .unwrap();
+    assert_eq!(third["call"], 3);
+    assert_eq!(session_hits.load(Ordering::SeqCst), 2);
+    assert_eq!(caps_hits.load(Ordering::SeqCst), 2);
+    assert_eq!(post_hits.load(Ordering::SeqCst), 4);
+
+    // Call 4: 429 preserves status and Retry-After without retrying.
+    let fourth = client
+        .authenticated_entry_call("login-cache", "/entry-executor/control", &json!({"n": 4}))
+        .unwrap_err();
+    assert!(matches!(
+        fourth,
+        IdentityHttpError::HttpStatus {
+            status: 429,
+            retry_after: Some(d),
+            ..
+        } if d == Duration::from_secs(9)
+    ));
+    server.join().unwrap();
+}
+
+#[test]
+fn discover_entry_reports_actionable_rate_limit_guidance_on_429() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let d = directory();
+    let mut c = config(&d);
+    c.endpoint = format!("http://{}", listener.local_addr().unwrap());
+    c.test_loopback = true;
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut buf = [0u8; 1024];
+        let _ = stream.read(&mut buf);
+        stream
+            .write_all(
+                b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 12\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            )
+            .unwrap();
+    });
+    let err = IdentityClient::discover_entry(&c).unwrap_err();
+    server.join().unwrap();
+    assert!(
+        err.contains("rate limited (HTTP 429)") && err.contains("12s"),
+        "expected actionable 429 guidance, got: {err}"
+    );
 }

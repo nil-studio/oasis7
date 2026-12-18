@@ -63,10 +63,19 @@ fn counts(root: &Path) -> (usize, usize) {
 
 #[test]
 fn real_store_reopens_exact_pages_without_duplicate_payload_or_authority() {
+    exercise_real_store_reopens_exact_pages(&[PageCompression::Raw]);
+}
+
+#[test]
+fn real_store_reopens_exact_pages_without_duplicate_payload_or_authority_zstd() {
+    exercise_real_store_reopens_exact_pages(&[PageCompression::Zstd]);
+}
+
+fn exercise_real_store_reopens_exact_pages(compressions: &[PageCompression]) {
     let fixture = Fixture::new();
     let memory = MemoryBudget::new(24 << 20, 4 << 20).unwrap();
     let cancelled = AtomicBool::new(false);
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    for &compression in compressions {
         let path = fixture.0.join(match compression {
             PageCompression::Raw => "raw",
             PageCompression::Zstd => "zstd",

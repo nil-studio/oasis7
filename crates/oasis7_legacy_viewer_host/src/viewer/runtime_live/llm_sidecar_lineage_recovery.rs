@@ -1,5 +1,4 @@
 use super::lineage_persistence::ProviderTerminalState;
-use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 fn wake_identity_without_digest_matches(
@@ -88,44 +87,4 @@ pub(super) fn hydrate_pending_runtime_wake_identities(
         }
     }
     Ok(migrated)
-}
-
-/// V1 checkpoints predate the explicit provider/tool budget limits. A
-/// missing limit is an explicit zero deny after migration; treating it as an
-/// unlimited/default budget could spend credits that the checkpoint cannot
-/// account for. Only nested budget objects are changed, preserving all saved
-/// session, turn, request, and recovery identities.
-pub(super) fn migrate_legacy_budget_contracts(value: &mut Value) -> Result<(), String> {
-    fn visit(value: &mut Value, migrated: &mut usize) {
-        match value {
-            Value::Object(fields) => {
-                if let Some(Value::Object(budget)) = fields.get_mut("budget_contract") {
-                    if !budget.contains_key("max_model_calls") {
-                        budget.insert("max_model_calls".to_string(), json!(0));
-                        *migrated = migrated.saturating_add(1);
-                    }
-                    if !budget.contains_key("max_tool_calls") {
-                        budget.insert("max_tool_calls".to_string(), json!(0));
-                        *migrated = migrated.saturating_add(1);
-                    }
-                }
-                for child in fields.values_mut() {
-                    visit(child, migrated);
-                }
-            }
-            Value::Array(values) => {
-                for child in values {
-                    visit(child, migrated);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    let mut migrated = 0;
-    visit(value, &mut migrated);
-    // An empty V1 checkpoint is valid and needs only a schema bump. Any
-    // non-empty budget object still receives explicit zero-deny limits above;
-    // malformed objects fail closed during the typed decode below.
-    Ok(())
 }

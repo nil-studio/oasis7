@@ -391,7 +391,6 @@ impl RuntimeLlmSidecar {
             policy_digest: context.policy_digest.clone(),
             precondition_digest: context.precondition_digest.clone(),
         };
-        #[cfg(not(target_arch = "wasm32"))]
         match runner {
             RuntimeDecisionRunner::ProviderBacked(runner)
             | RuntimeDecisionRunner::Builtin(runner) => runner
@@ -399,13 +398,6 @@ impl RuntimeLlmSidecar {
                 .map_err(|error| {
                     format!("canonical Wait Harness admission validation failed: {error}")
                 }),
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            let _ = (runner, authority);
-            runtime
-                .validate_authoritative()
-                .map_err(|error| error.to_string())
         }
     }
 
@@ -576,7 +568,6 @@ impl RuntimeLlmSidecar {
         self.persist_provider_lineage()
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::viewer::runtime_live) fn retry_service_wait_admission(
         &mut self,
         world: &mut RuntimeWorld,

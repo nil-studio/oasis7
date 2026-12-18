@@ -78,21 +78,17 @@ impl ViewerRuntimeLiveServer {
             ));
         }
 
-        if self.config.world_service.is_some() && self.canonical_binding_source().is_none() {
-            return Err(recovery_error(
-                "canonical_owner_not_ready",
-                "verified canonical binding source unavailable",
-                None,
-                Some(player_id),
-                request.session_pubkey,
-            ));
-        }
         let mut session_pubkey = request
             .session_pubkey
             .as_deref()
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(ToOwned::to_owned);
+        let verified_recovery = self
+            .config
+            .uses_world_service()
+            .then(|| self.session_recovery_point(&player_id, session_pubkey.as_deref()))
+            .transpose()?;
         let mut session_epoch = None;
         if let Some(pubkey) = session_pubkey.as_deref() {
             let epoch = match self
@@ -121,20 +117,17 @@ impl ViewerRuntimeLiveServer {
             session_epoch = Some(self.session_policy.session_epoch(&player_id));
         }
 
-        let cursor = self.current_recovery_cursor().map_err(|err| {
-            recovery_error(
-                "cursor_compute_failed",
-                format!("{err:?}"),
-                None,
-                Some(player_id.clone()),
-                session_pubkey.clone(),
-            )
-        })?;
-        let stable_cursor = self
-            .stable_checkpoints
-            .back()
-            .map(|entry| entry.log_cursor)
-            .unwrap_or(0);
+        let (cursor, acknowledged_at_tick) = match verified_recovery {
+            Some(point) => point,
+            None => self.session_recovery_point(&player_id, session_pubkey.as_deref())?,
+        };
+        let stable_cursor = if self.config.uses_world_service() {
+            0
+        } else {
+            self.stable_checkpoints
+                .back()
+                .map_or(0, |entry| entry.log_cursor)
+        };
 
         let mut reasons = Vec::new();
         if request
@@ -166,10 +159,10 @@ impl ViewerRuntimeLiveServer {
         } else {
             Some(format!("snapshot_reload_required: {}", reasons.join("; ")))
         };
-        let bound_agent_id = if self.config.world_service.is_some() {
+        let bound_agent_id = if self.config.uses_world_service() {
             session_pubkey
                 .as_deref()
-                .and_then(|key| self.canonical_session_agent(&player_id, key))
+                .and_then(|key| self.published_canonical_session_agent(&player_id, key))
         } else {
             self.llm_sidecar
                 .bound_agent_for_player(&player_id)
@@ -196,7 +189,7 @@ impl ViewerRuntimeLiveServer {
             revoke_reason: None,
             revoked_by: None,
             rollback_receipt: None,
-            acknowledged_at_tick: self.world.state().time,
+            acknowledged_at_tick,
         })
     }
 
@@ -219,6 +212,8 @@ impl ViewerRuntimeLiveServer {
             ));
         }
 
+        let (cursor, acknowledged_at_tick) =
+            self.session_recovery_point(&player_id, request.session_pubkey.as_deref())?;
         let mutation_snapshot = self.session_mutation_snapshot();
         let (revoked_pubkey, session_epoch) = self
             .session_policy
@@ -244,15 +239,6 @@ impl ViewerRuntimeLiveServer {
         self.clear_player_auth_runtime_state(player_id.as_str());
         self.apply_session_revoke_binding(player_id.as_str(), revoked_pubkey.as_str());
 
-        let cursor = self.current_recovery_cursor().map_err(|err| {
-            recovery_error(
-                "cursor_compute_failed",
-                format!("{err:?}"),
-                None,
-                Some(player_id.clone()),
-                Some(revoked_pubkey.clone()),
-            )
-        })?;
         let ack = AuthoritativeRecoveryAck {
             status: AuthoritativeRecoveryStatus::SessionRevoked,
             reorg_epoch: self.reorg_epoch,
@@ -270,7 +256,7 @@ impl ViewerRuntimeLiveServer {
             revoke_reason: revoke_metadata.revoke_reason,
             revoked_by: revoke_metadata.revoked_by,
             rollback_receipt: None,
-            acknowledged_at_tick: self.world.state().time,
+            acknowledged_at_tick,
         };
         if let Err(error) = self.persist_current_recovery_generation(&ack) {
             self.restore_session_mutation_snapshot(mutation_snapshot);
@@ -298,6 +284,8 @@ impl ViewerRuntimeLiveServer {
             ));
         }
 
+        let (cursor, acknowledged_at_tick) =
+            self.session_recovery_point(&player_id, Some(&request.old_session_pubkey))?;
         let mutation_snapshot = self.session_mutation_snapshot();
         let session_epoch = self
             .session_policy
@@ -331,15 +319,15 @@ impl ViewerRuntimeLiveServer {
             request.new_session_pubkey.as_str(),
         );
 
-        let cursor = self.current_recovery_cursor().map_err(|err| {
-            recovery_error(
-                "cursor_compute_failed",
-                format!("{err:?}"),
-                None,
-                Some(player_id.clone()),
-                Some(request.old_session_pubkey.clone()),
-            )
-        })?;
+        let agent_id = if self.config.uses_world_service() {
+            self.session_policy
+                .active_session_public_key(&player_id)
+                .and_then(|key| self.published_canonical_session_agent(&player_id, key))
+        } else {
+            self.llm_sidecar
+                .bound_agent_for_player(request.player_id.as_str())
+                .map(ToOwned::to_owned)
+        };
         let ack = AuthoritativeRecoveryAck {
             status: AuthoritativeRecoveryStatus::SessionRotated,
             reorg_epoch: self.reorg_epoch,
@@ -348,10 +336,7 @@ impl ViewerRuntimeLiveServer {
             log_cursor: cursor.log_cursor,
             stable_batch_id: cursor.stable_batch_id,
             player_id: Some(player_id),
-            agent_id: self
-                .llm_sidecar
-                .bound_agent_for_player(request.player_id.as_str())
-                .map(ToOwned::to_owned),
+            agent_id,
             session_pubkey: Some(request.old_session_pubkey),
             replaced_by_pubkey: Some(request.new_session_pubkey),
             session_epoch: Some(session_epoch),
@@ -360,7 +345,7 @@ impl ViewerRuntimeLiveServer {
             revoke_reason: rotation_metadata.revoke_reason,
             revoked_by: rotation_metadata.revoked_by,
             rollback_receipt: None,
-            acknowledged_at_tick: self.world.state().time,
+            acknowledged_at_tick,
         };
         if let Err(error) = self.persist_current_recovery_generation(&ack) {
             self.restore_session_mutation_snapshot(mutation_snapshot);

@@ -622,7 +622,16 @@ fn caller_owned_state_session_uses_real_transaction_pages_and_never_debits_pre_c
 
 #[test]
 fn caller_cancel_at_real_state_recipe_fsync_never_reports_durable_success() {
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    exercise_caller_cancel_at_real_state_recipe_fsync(&[PageCompression::Raw]);
+}
+
+#[test]
+fn caller_cancel_at_real_state_recipe_fsync_never_reports_durable_success_zstd() {
+    exercise_caller_cancel_at_real_state_recipe_fsync(&[PageCompression::Zstd]);
+}
+
+fn exercise_caller_cancel_at_real_state_recipe_fsync(compressions: &[PageCompression]) {
+    for &compression in compressions {
         let fixture = Fixture::new();
         let memory = MemoryBudget::new(32 << 20, 4 << 20).unwrap();
         let store =

@@ -350,7 +350,13 @@ class WorkflowCorePart6(unittest.TestCase):
 
     def test_formal_mergers_reject_every_incomplete_producer_combination(self):
         import runpy
-        aggregate = runpy.run_path(str(ROOT / 'scripts/ci-formal-plan.py'))['aggregate']
+        if (ROOT / 'scripts/ci-formal-plan.py').is_file():
+            aggregate = runpy.run_path(str(ROOT / 'scripts/ci-formal-plan.py'))['aggregate']
+        else:
+            import sys
+            sys.path.insert(0, str(ROOT / 'scripts/governance'))
+            from ci_gate.full_result_policy import load_native_legacy_shim
+            aggregate = load_native_legacy_shim('ci-formal-plan').aggregate
         producers = ('formal-debug-build', 'formal-debug-build-trusted',
                      'formal-endpoint-build', 'formal-endpoint-build-trusted')
         # These states include absent/unknown API results, not just ordinary

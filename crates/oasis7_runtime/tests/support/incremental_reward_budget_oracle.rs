@@ -137,11 +137,16 @@ fn expected(pool: bool, source: &Value) -> Rows {
 }
 #[test]
 fn literal_ordered_and_map_keys_preserve_every_original_reward_column_and_member() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
+    exercise_literal_ordered_and_map_keys_oracle(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn literal_ordered_and_map_keys_preserve_every_original_reward_column_and_member_zstd() {
+    exercise_literal_ordered_and_map_keys_oracle(&[PageCompression::Zstd]);
+}
+
+fn exercise_literal_ordered_and_map_keys_oracle(compressions: &[PageCompression]) {
     for &compression in compressions {
         let directory = Directory::new();
         let path = directory.0.join("literal");

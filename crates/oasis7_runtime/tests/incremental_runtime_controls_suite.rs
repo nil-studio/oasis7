@@ -2,7 +2,6 @@
 #![allow(dead_code, unused_imports)]
 #![allow(clippy::duplicate_mod)]
 
-#[allow(dead_code)]
 #[path = "support/incremental_inventory_fixture.rs"]
 mod fixture;
 

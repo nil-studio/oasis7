@@ -125,6 +125,7 @@ mod agent_intent_v2;
 mod alliance_war_publication_transaction_regressions;
 mod apply_domain_event_guards;
 mod basic;
+mod batch_duration_and_durability;
 mod body;
 #[cfg(feature = "test_tier_full")]
 mod builtin_wasm_identity;
@@ -166,6 +167,7 @@ pub(super) fn seed_expired_requirement(world: &mut crate::World) -> String {
     );
     grant.grant_id
 }
+mod capability_backpressure_runtime_tests;
 mod capability_grant_v2_catalog;
 mod capability_grant_v2_fixture;
 #[cfg(feature = "test_tier_full")]
@@ -251,6 +253,7 @@ mod main_token_economy_audit;
 mod major_world_event_projection;
 #[cfg(feature = "test_tier_full")]
 mod market_quote_decision_preview;
+mod mining_power_loop;
 #[cfg(feature = "test_tier_full")]
 mod module_action_loop;
 #[cfg(feature = "test_tier_full")]

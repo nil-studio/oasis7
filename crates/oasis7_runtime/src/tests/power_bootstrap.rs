@@ -25,6 +25,38 @@ fn power_module_sandbox() -> WasmExecutor {
     shared_test_wasm_executor()
 }
 
+fn cached_power_bootstrap_world() -> World {
+    use std::sync::{Mutex, OnceLock};
+    static BASELINE: OnceLock<Mutex<World>> = OnceLock::new();
+    BASELINE
+        .get_or_init(|| {
+            let mut world = World::new();
+            world
+                .install_m1_power_bootstrap_modules("bootstrap")
+                .expect("install modules");
+            Mutex::new(world)
+        })
+        .lock()
+        .expect("lock cached power bootstrap world")
+        .clone()
+}
+
+fn cached_agent_default_modules_world() -> World {
+    use std::sync::{Mutex, OnceLock};
+    static BASELINE: OnceLock<Mutex<World>> = OnceLock::new();
+    BASELINE
+        .get_or_init(|| {
+            let mut world = World::new();
+            world
+                .install_m1_agent_default_modules("bootstrap")
+                .expect("install default modules");
+            Mutex::new(world)
+        })
+        .lock()
+        .expect("lock cached agent default modules world")
+        .clone()
+}
+
 fn apply_module_changes(world: &mut World, actor: &str, changes: ModuleChangeSet) {
     let mut content = serde_json::Map::new();
     content.insert(
@@ -94,10 +126,7 @@ fn m1_builtin_module_ids_manifest_matches_runtime_constants() {
 
 #[test]
 fn install_power_bootstrap_modules_registers_and_activates() {
-    let mut world = World::new();
-    world
-        .install_m1_power_bootstrap_modules("bootstrap")
-        .expect("install modules");
+    let world = cached_power_bootstrap_world();
 
     assert!(has_active(&world, M1_RADIATION_POWER_MODULE_ID));
     assert!(has_active(&world, M1_STORAGE_POWER_MODULE_ID));
@@ -149,10 +178,7 @@ fn production_policy_rejects_identity_hash_even_with_online_manifest() {
 
 #[test]
 fn install_agent_default_modules_registers_and_activates() {
-    let mut world = World::new();
-    world
-        .install_m1_agent_default_modules("bootstrap")
-        .expect("install default modules");
+    let world = cached_agent_default_modules_world();
 
     assert!(has_active(&world, M1_SENSOR_MODULE_ID));
     assert!(has_active(&world, M1_MOBILITY_MODULE_ID));
@@ -176,10 +202,7 @@ fn install_agent_default_modules_registers_and_activates() {
 
 #[test]
 fn install_agent_default_modules_is_idempotent() {
-    let mut world = World::new();
-    world
-        .install_m1_agent_default_modules("bootstrap")
-        .expect("first install");
+    let mut world = cached_agent_default_modules_world();
     let event_len = world.journal().len();
 
     world
@@ -234,10 +257,7 @@ fn install_scenario_bootstrap_modules_is_idempotent() {
 
 #[test]
 fn install_power_bootstrap_modules_is_idempotent() {
-    let mut world = World::new();
-    world
-        .install_m1_power_bootstrap_modules("bootstrap")
-        .expect("first install");
+    let mut world = cached_power_bootstrap_world();
     let event_len = world.journal().len();
 
     world
@@ -249,10 +269,7 @@ fn install_power_bootstrap_modules_is_idempotent() {
 
 #[test]
 fn install_power_bootstrap_modules_reactivates_registered_version() {
-    let mut world = World::new();
-    world
-        .install_m1_power_bootstrap_modules("bootstrap")
-        .expect("initial install");
+    let mut world = cached_power_bootstrap_world();
 
     let registered_count = world.module_registry().records.len();
     apply_module_changes(
@@ -278,10 +295,7 @@ fn install_power_bootstrap_modules_reactivates_registered_version() {
 
 #[test]
 fn radiation_module_emits_harvest_event() {
-    let mut world = World::new();
-    world
-        .install_m1_power_bootstrap_modules("bootstrap")
-        .expect("install modules");
+    let mut world = cached_power_bootstrap_world();
 
     let mut sandbox = power_module_sandbox();
 
@@ -319,10 +333,7 @@ fn radiation_module_emits_harvest_event() {
 
 #[test]
 fn storage_module_blocks_continuous_move_when_power_runs_out() {
-    let mut world = World::new();
-    world
-        .install_m1_power_bootstrap_modules("bootstrap")
-        .expect("install modules");
+    let mut world = cached_power_bootstrap_world();
 
     let mut sandbox = power_module_sandbox();
 

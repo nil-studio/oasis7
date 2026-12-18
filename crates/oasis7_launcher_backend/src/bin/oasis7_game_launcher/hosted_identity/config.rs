@@ -1,6 +1,47 @@
 use super::model::{IdentityNamespace, RpConfig};
 use std::{env, path::PathBuf, time::Duration};
 
+/// Refuse retired imports before the identity service can open its destination.
+pub(super) fn reject_legacy_import_settings() -> Result<(), String> {
+    for key in [
+        "OASIS7_HOSTED_IDENTITY_LEGACY_SNAPSHOT",
+        "OASIS7_HOSTED_IDENTITY_LEGACY_WRITERS_FENCED",
+    ] {
+        if env::var_os(key).is_some() {
+            return Err(format!(
+                "{key} is unsupported because legacy account import was removed"
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn reject_legacy_account_file() -> Result<(), String> {
+    const KEY: &str = "OASIS7_HOSTED_ACCOUNT_STORE_PATH";
+    let configured = match env::var(KEY) {
+        Ok(value) => Some(value),
+        Err(env::VarError::NotPresent) => None,
+        Err(env::VarError::NotUnicode(_)) => return Err(format!("{KEY} is not valid Unicode")),
+    };
+    let (path, source) = match configured
+        .as_deref()
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+    {
+        Some(path) => (PathBuf::from(path), KEY),
+        None => {
+            const DEFAULT_FILE: &str = ".oasis7-hosted-account-store.json";
+            (PathBuf::from(DEFAULT_FILE), DEFAULT_FILE)
+        }
+    };
+    match std::fs::symlink_metadata(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        _ => Err(format!(
+            "identity v2 cannot start with existing or inaccessible legacy account data at {source}"
+        )),
+    }
+}
+
 pub(super) fn runtime_control_timeout() -> Result<Duration, String> {
     match env::var("OASIS7_WORLD_SERVICE_TIMEOUT_MS") {
         Ok(value) => value
@@ -33,6 +74,7 @@ pub(crate) struct IdentityConfig {
 
 impl IdentityConfig {
     pub fn from_env() -> Result<Option<Self>, String> {
+        reject_legacy_import_settings()?;
         if !oasis7_client_api::viewer_auth::hosted_identity_v2_enabled_checked()? {
             const ROLLBACK_BOUNDARY: &str = "identity v2 storage prevents legacy startup; keep identity v2 enabled and close registration instead";
             if let Some(path) =
@@ -53,6 +95,7 @@ impl IdentityConfig {
             }
             return Ok(None);
         }
+        reject_legacy_account_file()?;
         runtime_control_timeout()?;
         fn required(key: &str) -> Result<String, String> {
             env::var(key)

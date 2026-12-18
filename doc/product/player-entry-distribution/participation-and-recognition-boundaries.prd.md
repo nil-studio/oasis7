@@ -8,7 +8,7 @@
 - Owner role：`producer_system_designer`
 - 专业域权威：[`readme 产品与治理 PRD`](../../readme/prd.md)、[`testing PRD`](../../testing/prd.md)、[`README.md`](../../../README.md)
 - 专业与执行入口：[`doc/readme/prd.md`](../../readme/prd.md)
-- Last reviewed：2026-11-05
+- Last reviewed：2026-12-17
 
 本文是长期产品分册，定义有限预览中参与、贡献、认可与权益之间的产品边界。它不定义奖励金额、比例、兑换、资格评分、审批字段、发放流程、渠道活动或历史记录的字段、存储与归档实现；具体 intake、审核、台账和对外执行状态仍由适用专业权威定义。
 
@@ -18,7 +18,8 @@
 - 适用边界：仅豁免重复的产品体验配对 design；专业系统设计仍按各功能状态和准确承接独立判定，不因此变为“不适用”。
 - 历史设计判定 Issue：#3680。
 - 设计适用性理由：本 PRD 直接表达贡献信号、审核、失效和补救边界；独立 design 会重复该资格与 claim 分离合同。
-- 历史设计判定记录：历史分类见 [Issue #3680 C4 设计判定](https://github.com/eng-cc/oasis7/issues/3680#issuecomment-5652452993)，历史闭合要求见 [Issue #3680 accepted repair](https://github.com/eng-cc/oasis7/issues/3680#issuecomment-5652870280)。
+- 历史设计判定记录：历史分类见 [Issue #3680 C4 设计判定](https://github.com/nil-studio/oasis7/issues/3680#issuecomment-5652452993)，历史闭合要求见 [Issue #3680 accepted repair](https://github.com/nil-studio/oasis7/issues/3680#issuecomment-5652870280)。
+
 ## 1. 产品目标
 
 有限预览中的参与者可以通过反馈、测试、建设、文档或其他可验证的协作行为，形成供团队审核的贡献信号。玩家应能理解：参与和贡献可以被认真对待，但产品不会把进入、游玩、互动或贡献本身说成自动取得任何权益。
@@ -48,13 +49,20 @@
 
 产品层不得用认可语言暗示固定金额、比例、兑换、收益率、按时长获得回报或 play-to-earn。涉及具体资格、审核结论、分配、渠道活动或公开说明时，以相应专业计划、当前证据和审批结果为准；冲突或缺证时采用更窄边界。
 
-## 3.1 决策、失败、恢复与未决
+### 3.1 决策、失败、恢复与未决
 
 - 决策：产品只决定参与信号可被提交、核验、记录和转入适用计划；是否认可、分配或形成权益由相应治理计划和执行权威单独决定。
 - 失败与恢复：入口不可用、证据不足、身份不确定、范围不符或窗口关闭时，玩家应看到真实 blocker，并按适用计划补充证据、等待核验、转入正确入口或结束流程；重试和切换入口不能伪造认可或重置机会。
 - 未决：具体资格、评分、审批、台账与发布路径仍由 `liveops_community` 及 readme 治理专题确认；缺少当前权威时保持为未核验、延期或关闭。
 
-## 3.2 叶级产品要求与验收
+### 3.2 叶级产品要求与验收
+
+<a id="entry-part-shared-baselines"></a>
+> **本节状态卡共同适用条件与静态审读基线：**
+> - **共同适用与证据边界**：`REQ-ENTRY-PART-001`、`002` 均沿用原有阶段和前置条件；验证方法文字、测试源码与历史 round/PR 自报结果均不等于当前候选运行通过，各轮均仅做固定源码/文档只读静态审读，未执行仓库业务测试、浏览器、安装、部署或实际业务操作。
+> - **`B-d53e`（`001`、`002` 设计核对，2026-11-05）**：固定已合入基线 `d53e6e745d68c88f59d9aca009cd94451fb6be44` 与本次专业设计及验证方法；原实现状态、历史运行记录和原条款不升格。
+> - **`B-7f8a / B-3c0a`（`001` 静态核对，2026-10-14）**：需求与专业文档固定 `7f8a77069c9f7d316500dce11c6ab65da5ac36b3`，实现切片引用固定 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9` 及历史交付 [PR #56](https://github.com/nil-studio/oasis7/pull/56) / [PR #61](https://github.com/nil-studio/oasis7/pull/61)（该批导入/round smoke 属历史候选自报，未在当前固定 `main` 复跑）。
+> - **`B-0901 / B-e27f`（`002` 静态核对，2026-10-17）**：需求固定 PR #4842 `0901927131b3e7c919fc6b092e77ae8895579989`，源码固定 `main` `e27f4d990bc4d481097c003ff75afc582fd8f65d`（逐 Git blob 匹配固定树，实际交付 PR 映射未逐条核清）。
 
 <a id="req-entry-part-001"></a>
 ### REQ-ENTRY-PART-001：贡献信号必须与批准权益分离
@@ -62,27 +70,20 @@
 Trace ID: O7-REQ-c980624f-bb15-4fab-bc95-d950f6d83de5
 
 - 要求：产品必须区分已收到/待核验、核验中、结果已记录、关闭/延期/需补充与已批准/执行的语义；参与、访问、游玩、互动或贡献本身不得自动产生代币、支付、所有权、治理权或后续访问权。
-- 验收：AC-ENTRY-PART-001
-
-
-- 功能点：[REQ-ENTRY-PART-001](#req-entry-part-001)；验收 [AC-ENTRY-PART-001](#ac-entry-part-001)。
-- 适用范围：贡献信号从收到、核验到记录/关闭与批准/执行的独立状态；沿用本条原有阶段和前置条件。
+- 验收：[AC-ENTRY-PART-001](#ac-entry-part-001)
+- 适用范围：贡献信号从收到、核验到记录/关闭与批准/执行的独立状态。
 - 系统设计状态：已覆盖
-- 系统设计依据：[各实际渠道的受理与独立状态](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-intake-source)、[不可变决定与当前资格](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-decision-lifecycle)、[批准到原执行的唯一接收](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-distribution-consumer)及[玩家反馈/回访](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-feedback-recovery)组合承接原范围、证据/无证据、状态、blocker和下一步；收到、审核、批准、对外签发与真实执行分别表达，入口和标签不授予世界权益。
-- 设计验证方法：[RI01受理](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-01-intake)、[RI03评分边界](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-03-scoring)、[RI04决定](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-04-decisions)、[RI05执行](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-05-distribution)及[RI06反馈](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-06-feedback)保留独立expected与真正结果；方法文字不算实际通过。
-- 本次设计核对：2026-11-05；已合基线 `d53e6e745d68c88f59d9aca009cd94451fb6be44` 与本次专业设计/方法；原实现状态、历史运行记录和原条款不升格。
+- 系统设计依据：[各实际渠道的受理与独立状态](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-intake-source)、[不可变决定与当前资格](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-decision-lifecycle)、[批准到原执行的唯一接收](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-distribution-consumer)及[玩家反馈/回访](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-feedback-recovery)组合承接原范围、证据/无证据、状态、blocker 和下一步；收到、审核、批准、对外签发与真实执行分别表达，入口和标签不授予世界权益。
+- 设计验证方法：[RI01 受理](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-01-intake)、[RI03 评分边界](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-03-scoring)、[RI04 决定](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-04-decisions)、[RI05 执行](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-05-distribution)及[RI06 反馈](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-06-feedback)保留独立 expected 与真正结果。
 - 实现状态：部分实现
-- 实现与验证依据：PR intake导入已交付：显式请求进入ready/deferred等导入状态，ready仅生成draft，缺字段为deferred；未填批准/实际发放字段，未自动付款或授予世界权益。 [intake独立状态与draft/deferred输出](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/scripts/readme_reward_pr_intake_lib.py#L150-L232)；[ready只生成draft的回归定义](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/scripts/readme-reward-pr-intake-import-smoke.sh#L20-L64)；[审查/批准/实际分发列独立](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/doc/readme/governance/readme-limited-preview-contributor-reward-ledger.md#L20-L26)。[交付PR #56](https://github.com/nil-studio/oasis7/pull/56)；[交付PR #61](https://github.com/nil-studio/oasis7/pull/61)。本次未执行仓库测试、浏览器、安装、部署或实际业务操作；测试源码仅为定义。 PR #56/#61报告对应导入/round smoke检查；属于历史候选自报，未在本固定main复跑。
-- 核对日期与基线：2026-10-14；需求与专业文档基线 `7f8a77069c9f7d316500dce11c6ab65da5ac36b3`；只读文本快照审读；入口和验收范围见上述功能点；未执行运行环境或浏览器验收。
-- 剩余范围：专业设计与方法已承接；仍须由原producer按真实计划评审采用具体政策，并实现各已支持渠道的受理/主记录/决定与授权反馈消费者、批准分配到原执行的实际接线和有限读取。旧PR导入只生成draft/deferred的切片不代签全渠道；真实人工审核、批准、发放、并发/容量与玩家可读性须按同候选分别取得证据，本次未执行。
-
-- 本次实现复核：2026-10-17；需求与源码固定基线 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；GitHub固定文本/PR记录审读；覆盖本条原入口/阶段及验收范围，未执行浏览器、安装或业务验收；旧核对基线只保留历史语境。
+- 实现与验证依据：PR intake 导入已交付（显式请求进入 `ready`/`deferred` 等导入状态，`ready` 仅生成 draft、缺字段为 `deferred`，未填批准/实际发放字段，未自动付款或授予世界权益）：[intake 独立状态与 draft/deferred 输出](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/scripts/readme_reward_pr_intake_lib.py#L150-L232)、[ready 只生成 draft 的回归定义](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/scripts/readme-reward-pr-intake-import-smoke.sh#L20-L64)、[审查/批准/实际分发列独立](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/doc/readme/governance/readme-limited-preview-contributor-reward-ledger.md#L20-L26)。
+- 核对日期与基线：2026-11-05 设计 `B-d53e` / 2026-10-14 实现 `B-7f8a / B-3c0a`（[同本节共同基线](#entry-part-shared-baselines)）。
+- 剩余范围：仍须由原 producer 按真实计划评审采用具体政策，并实现各已支持渠道的受理/主记录/决定与授权反馈消费者、批准分配到原执行的实际接线和有限读取；旧 PR 导入只生成 draft/deferred 的切片不代签全渠道，真实人工审核、批准、发放、并发/容量与玩家可读性须按同候选分别取证。
 
 <a id="ac-entry-part-001"></a>
 ### AC-ENTRY-PART-001：审核路径不会代签权益
 
-- 覆盖要求：REQ-ENTRY-PART-001
-- 场景与结果：代表性贡献进入 intake、核验、记录、延期或关闭时，玩家能看到范围、证据摘要/无证据说明、当前状态、blocker 和下一步；只有适用计划另行批准并执行后才表达认可或权益。
+- 场景与结果（承接 [REQ-ENTRY-PART-001](#req-entry-part-001)）：代表性贡献进入 intake、核验、记录、延期或关闭时，玩家能看到范围、证据摘要/无证据说明、当前状态、blocker 和下一步；只有适用计划另行批准并执行后才表达认可或权益。
 - 证据边界：intake 字段、评分、台账、审批与渠道执行由 readme 治理和 LiveOps authority/QA 验证；产品层不定义奖励数值或资格算法。
 
 <a id="req-entry-part-002"></a>
@@ -91,27 +92,20 @@ Trace ID: O7-REQ-c980624f-bb15-4fab-bc95-d950f6d83de5
 Trace ID: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a
 
 - 要求：重复提交、跨渠道申报、重连重试、证据撤回/失效、超出计划范围或窗口关闭时，产品必须保持不可变 trace、来源和处置原因，不得产生第二条认可依据、优先权、资格或隐性债务。
-- 验收：AC-ENTRY-PART-002
-
-
-- 功能点：[REQ-ENTRY-PART-002](#req-entry-part-002)；验收 [AC-ENTRY-PART-002](#ac-entry-part-002)。
-- 适用范围：重复、跨渠道、重试、撤回、失效及窗口关闭时的来源、去重和处置；沿用本条原有阶段和前置条件。
+- 验收：[AC-ENTRY-PART-002](#ac-entry-part-002)
+- 适用范围：重复、跨渠道、重试、撤回、失效及窗口关闭时的来源、去重和处置。
 - 系统设计状态：已覆盖
-- 系统设计依据：[同成果稳定主项与归属](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-contribution-identity)、[失证后的当前决定与历史](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-decision-lifecycle)、[同一有效分配族/在途原件](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-distribution-consumer)、[反馈与关闭后回访](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-feedback-recovery)及[完整有限读取](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-bounds)承接跨渠道/重连/换handle/窗口去重、不可变trace、证据可用性、当前hold与无隐性债务；本地hold不虚构撤回已可能外发的付款原件。
-- 设计验证方法：[RI02去重](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-02-dedup)、[RI04失证与决定](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-04-decisions)、[RI05原执行恢复](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-05-distribution)及[RI06窗口/反馈/容量](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-06-feedback)分别核正常、单变量反例与恢复，不把历史round或未执行方法改作新结果。
-- 本次设计核对：2026-11-05；已合基线 `d53e6e745d68c88f59d9aca009cd94451fb6be44` 与本次专业设计/方法；原实现状态、历史运行记录和原条款不升格。
+- 系统设计依据：[同成果稳定主项与归属](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-contribution-identity)、[失证后的当前决定与历史](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-decision-lifecycle)、[同一有效分配族/在途原件](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-distribution-consumer)、[反馈与关闭后回访](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-feedback-recovery)及[完整有限读取](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-bounds)承接跨渠道/重连/换 handle/窗口去重、不可变 trace、证据可用性、当前 hold 与无隐性债务；本地 hold 不虚构撤回已可能外发的付款原件。
+- 设计验证方法：[RI02 去重](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-02-dedup)、[RI04 失证与决定](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-04-decisions)、[RI05 原执行恢复](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-05-distribution)及[RI06 窗口/反馈/容量](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-06-feedback)分别核正常、单变量反例与恢复。
 - 实现状态：未核实
-- 实现与验证依据：已核PR/body→build_result→逐entry ledger row→stdout，以及历史人工approved/pending round。程序保留来源和部分处置原因，但每entry append、PR号命名不具同贡献跨渠道唯一性；人工unique/exclusion只证明该轮决定。没有把普通auth nonce、合同去重或字段名冒充参与认可去重。 [import-entry](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/scripts/readme-reward-pr-intake-import.py#L67-L114)；[intake](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/scripts/readme_reward_pr_intake_lib.py#L150-L232)；[scan](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/scripts/readme-reward-pr-intake-round-scan.py#L104-L153)；[scan-output](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/scripts/readme-reward-pr-intake-round-scan.py#L204-L361)；[actual-round](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/doc/readme/governance/readme-limited-preview-contributor-reward-ledger-round-2026-04-13.md#L3-L24)；[actual-pending](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/doc/readme/governance/readme-limited-preview-contributor-reward-distribution-closure-round-2026-04-13.md#L3-L30)。本轮仅固定源码/文档静态审读，未执行业务测试；未取得本卡同候选完整验收证据。实际交付PR映射未逐条核清，不把旧测试定义或历史round当新运行证据。
-- 核对日期与基线：2026-10-17；需求PR #4842 `0901927131b3e7c919fc6b092e77ae8895579989`；源码main `e27f4d990bc4d481097c003ff75afc582fd8f65d`；缓存逐Git blob匹配此固定树。本轮无安装/部署/业务执行，无新产品验收。
-- 剩余范围：设计规则已给定；仍须实现跨渠道稳定主项/别名和不可变修订的共同存储、全部writer的当前版本比较与分配占用、对外签发登记、原执行unknown查询和当前权限反馈。旧importer/round输出候选不具该唯一性，不能由它重复输出推断已实际重复发奖；以RI02/04/05/06取得去重、撤回失效、窗口/权限变化、容量及恢复的同候选证据，真实历史决定和付款保持原记录。
-
-- 本次实现复核：2026-10-17；需求与源码固定基线 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；GitHub固定文本/PR记录审读；覆盖本条原入口/阶段及验收范围，未执行浏览器、安装或业务验收；旧核对基线只保留历史语境。
+- 实现与验证依据：已核 `PR/body → build_result → 逐 entry ledger row → stdout` 及历史人工 approved/pending round（程序保留来源和部分处置原因，但每 entry append、PR 号命名不具同贡献跨渠道唯一性，人工 unique/exclusion 只证明该轮决定，不以普通 auth nonce 或合同去重冒充参与认可去重）：[import-entry](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/scripts/readme-reward-pr-intake-import.py#L67-L114)、[intake](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/scripts/readme_reward_pr_intake_lib.py#L150-L232)、[scan](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/scripts/readme-reward-pr-intake-round-scan.py#L104-L153)、[scan-output](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/scripts/readme-reward-pr-intake-round-scan.py#L204-L361)、[actual-round](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/doc/readme/governance/readme-limited-preview-contributor-reward-ledger-round-2026-04-13.md#L3-L24)、[actual-pending](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/doc/readme/governance/readme-limited-preview-contributor-reward-distribution-closure-round-2026-04-13.md#L3-L30)。
+- 核对日期与基线：2026-11-05 设计 `B-d53e` / 2026-10-17 实现 `B-0901 / B-e27f`（[同本节共同基线](#entry-part-shared-baselines)）。
+- 剩余范围：仍须实现跨渠道稳定主项/别名和不可变修订的共同存储、全部 writer 当前版本比较与分配占用、对外签发登记、原执行 unknown 查询和当前权限反馈；旧 importer/round 输出不具该唯一性（亦不能据此推断已重复发奖），需以 RI02/04/05/06 取得同候选证据，真实历史决定和付款保持原记录。
 
 <a id="ac-entry-part-002"></a>
 ### AC-ENTRY-PART-002：失效证据回到真实补救路径
 
-- 覆盖要求：REQ-ENTRY-PART-002
-- 场景与结果：重复或跨渠道信号被关联/合并，失效证据显示不可核验、待补充、延期或关闭；窗口关闭、入口切换或重新注册不能重置资格，玩家只能按计划补证、等待、改投适用路径或结束。
+- 场景与结果（承接 [REQ-ENTRY-PART-002](#req-entry-part-002)）：重复或跨渠道信号被关联/合并，失效证据显示不可核验、待补充、延期或关闭；窗口关闭、入口切换或重新注册不能重置资格，玩家只能按计划补证、等待、改投适用路径或结束。
 - 证据边界：canonical status/ledger、来源引用、证据可用性和执行记录由 readme/LiveOps/QA authority 定义；产品层不把删除的源内容呈现为仍可访问。
 
 ## 4. 组合验收
@@ -127,11 +121,14 @@ Trace ID: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a
 
 ### 4.1 验收追踪
 
-| 成功标准 | 专业 owner | 权威文档 | 验证证据 | 测试层级 |
+<a id="entry-part-acceptance-trace-defaults"></a>
+> **表注：** 下表各行均共同由 `producer_system_designer / liveops_community / qa_engineer` 负责，并依托 `doc/readme/prd.md` 取证。
+
+| 成功标准 | 附加专业 owner | 附加权威文档 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
-| PR-1 / PR-4 / PR-5 | producer_system_designer / liveops_community / qa_engineer | `doc/readme/prd.md`; `doc/readme/governance/readme-limited-preview-contributor-reward-pack.prd.md`; `README.md` | 有限预览入口、贡献审核说明与治理计划对账；验证 intake receipt 与适用 canonical status/ledger（如 `captured/scored/reviewed`）的映射，玩家能区分收到、核验、结果记录和批准/执行 | test_tier_required |
-| PR-6 / PR-8 | producer_system_designer / liveops_community / qa_engineer | `doc/readme/prd.md`; `doc/readme/governance/readme-limited-preview-contributor-reward-ledger.prd.md`; `doc/testing/prd.md` | 重复、重试、撤回/失效证据、范围/窗口关闭、身份冲突和入口切换负例；不可变 trace、来源引用、证据可用性、处置状态和非自动权益保持可追溯 | test_tier_full |
-| PR-7 | producer_system_designer / liveops_community / viewer_engineer / qa_engineer | `doc/readme/prd.md`; `doc/testing/prd.md` | 当前受支持玩家入口对范围、证据摘要或无证据说明、状态映射、blocker 与下一步的可读反馈；缺证或不可用入口不以感谢/空白代签结果 | test_tier_required |
+| PR-1 / PR-4 / PR-5 | 同表首三角色 | `doc/readme/governance/readme-limited-preview-contributor-reward-pack.prd.md`; `README.md` | 有限预览入口、贡献审核说明与治理计划对账；验证 intake receipt 与适用 canonical status/ledger（如 `captured/scored/reviewed`）的映射，玩家能区分收到、核验、结果记录和批准/执行 | test_tier_required |
+| PR-6 / PR-8 | 同表首三角色 | `doc/readme/governance/readme-limited-preview-contributor-reward-ledger.prd.md`; `doc/testing/prd.md` | 重复、重试、撤回/失效证据、范围/窗口关闭、身份冲突和入口切换负例；不可变 trace、来源引用、证据可用性、处置状态和非自动权益保持可追溯 | test_tier_full |
+| PR-7 | viewer_engineer | `doc/testing/prd.md` | 当前受支持玩家入口对范围、证据摘要或无证据说明、状态映射、blocker 与下一步的可读反馈；缺证或不可用入口不以感谢/空白代签结果 | test_tier_required |
 
 ## 5. Non-Goals
 
@@ -141,7 +138,10 @@ Trace ID: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a
 
 ## 全量语义追踪
 
+<a id="entry-part-trace-defaults"></a>
+> **表注：** 下表各行除表内治理主锚点外，均共同联合 [`testing PRD`](../../testing/prd.md) 与 [`README.md`](../../../README.md) 取证；所列验证均为待执行方法，导航关系不等于通过证据。
+
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-ENTRY-PART-001](#req-entry-part-001) / [AC-ENTRY-PART-001](#ac-entry-part-001) | `producer_system_designer` | [`readme 产品与治理 PRD`](../../readme/prd.md#目标)、[`testing PRD`](../../testing/prd.md)、[`README.md`](../../../README.md) | 待执行方法：按 AC 抽样 intake、核验、记录、批准及执行，逐项对账适用治理状态；待取得审核和玩家反馈记录；导航关系不等于通过证据 | `test_tier_required` |
-| [REQ-ENTRY-PART-002](#req-entry-part-002) / [AC-ENTRY-PART-002](#ac-entry-part-002) | `producer_system_designer` | [`readme 产品与治理 PRD`](../../readme/prd.md#目标)、[`testing PRD`](../../testing/prd.md)、[`README.md`](../../../README.md) | 待执行方法：按 AC 核对跨渠道重复、撤回、失效及窗口关闭负例，检查不可变来源和处置；待取得实际去重/审核记录；导航关系不等于通过证据 | `test_tier_required` |
+| [REQ-ENTRY-PART-001](#req-entry-part-001) / [AC-ENTRY-PART-001](#ac-entry-part-001) | `producer_system_designer` | [`readme 产品与治理 PRD`](../../readme/prd.md#目标) | 按 AC 抽样 intake、核验、记录、批准及执行，逐项对账适用治理状态（待取得审核和玩家反馈记录） | `test_tier_required` |
+| [REQ-ENTRY-PART-002](#req-entry-part-002) / [AC-ENTRY-PART-002](#ac-entry-part-002) | `producer_system_designer` | [`readme 产品与治理 PRD`](../../readme/prd.md#目标) | 按 AC 核对跨渠道重复、撤回、失效及窗口关闭负例，检查不可变来源和处置（待取得实际去重/审核记录） | `test_tier_required` |

@@ -51,10 +51,45 @@ impl PreparedFactoryLifecycle {
             DomainEvent::FactoryBuilt { .. } => Self::prepare_built(state, event, now),
             DomainEvent::FactoryDurabilityChanged {
                 factory_id,
+                previous_durability_ppm,
                 durability_ppm,
-                ..
+                reason,
             } => {
-                let (materials, world) = normalized_materials(state);
+                let (_, world) = normalized_materials(state);
+                let mut ledgers = BTreeMap::from([(MaterialLedgerId::world(), world)]);
+                let mut agent = None;
+                let outcome = state.plan_power_plant_periodic_settlement(
+                    factory_id,
+                    *previous_durability_ppm,
+                    *durability_ppm,
+                    reason,
+                );
+                if let super::super::PowerPlantTickSettlementOutcome::Credited(credit) = outcome {
+                    if let Some(debit) = credit.fuel_debit {
+                        let balances = ledgers.entry(debit.ledger.clone()).or_insert_with(|| {
+                            state
+                                .material_ledgers
+                                .get(&debit.ledger)
+                                .cloned()
+                                .unwrap_or_default()
+                        });
+                        if debit.balance_after == 0 {
+                            balances.remove(debit.material_kind.as_str());
+                        } else {
+                            balances.insert(debit.material_kind, debit.balance_after);
+                        }
+                    }
+                    if let Some(mut owner_cell) = state.agents.get(&credit.owner_agent_id).cloned()
+                    {
+                        owner_cell
+                            .state
+                            .resources
+                            .set(ResourceKind::Electricity, credit.electricity_after)
+                            .expect("checked power plant electricity credit");
+                        agent = Some((credit.owner_agent_id, owner_cell));
+                    }
+                }
+                let materials = ledgers[&MaterialLedgerId::world()].clone();
                 let factory = state.factories.get(factory_id).cloned().map(|mut value| {
                     value.durability_ppm = super::super::factory_durability_projection::
                         normalized_factory_durability_ppm(*durability_ppm);
@@ -67,9 +102,9 @@ impl PreparedFactoryLifecycle {
                     settled_id: None,
                     retired_insert: None,
                     pending_recipe_deletions: BTreeSet::new(),
-                    ledgers: BTreeMap::from([(MaterialLedgerId::world(), world)]),
+                    ledgers,
                     materials,
-                    agent: None,
+                    agent,
                     progress: None,
                     construction_receipt: None,
                     recycle_receipt: None,

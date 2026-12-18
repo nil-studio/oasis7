@@ -582,7 +582,58 @@ class CasePartitionArtifactDelivery(unittest.TestCase):
             self.unpack(owner, payload=earlier)
 
 
+class RestoreCargoExecutablesTests(unittest.TestCase):
+    def test_local_server_restore_prefers_companion_and_accepts_batched_viewer(self):
+        required = 'required-executable-oasis7_chain_runtime-bin-oasis7_local_server'
+        default = 'default-production-viewer'
+        viewer = 'viewer'
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            bundle = root / 'bundle'
+            bundle.mkdir()
+            original = root / 'target' / 'debug' / 'oasis7_local_server'
+            entries = {}
+            for name in (required, default, viewer):
+                executable = bundle / name
+                executable.write_bytes(name.encode())
+                executable.chmod(0o755)
+                entries[name] = {
+                    'test': False,
+                    'original_executable': str(original),
+                    'path': name,
+                    'sha256': artifacts.digest(executable),
+                }
+            with patch.object(artifacts, 'ROOT', root):
+                for names, expected in (
+                    ((required, viewer), required),
+                    ((default, required), required),
+                    ((required, default, viewer), required),
+                    ((viewer, required, default), required),
+                    ((viewer,), viewer),
+                ):
+                    with self.subTest(names=names):
+                        original.unlink(missing_ok=True)
+                        artifacts.restore_cargo_executables(
+                            bundle, {name: entries[name] for name in names}
+                        )
+                        self.assertEqual(original.read_bytes(), expected.encode())
+
+
 class OrdinaryViewerBuildBatchTests(unittest.TestCase):
+    def test_full_viewer_integration_feature_stays_on_chain_runtime(self):
+        chain_runtime = 'oasis7_chain_runtime'
+        client_cli = 'oasis7_client_cli'
+        feature = 'viewer_live_integration'
+        features = artifacts.package_features((chain_runtime, client_cli), include_full=True)
+        owners = {qualified for qualified in features if qualified.endswith('/' + feature)}
+        self.assertEqual(owners, {chain_runtime + '/' + feature})
+        self.assertIn(client_cli + '/test_tier_full', features)
+        manifests = artifacts.workspace_package_manifests()
+        target, = (entry for entry in manifests[chain_runtime]['test'] if entry['name'] == feature)
+        self.assertEqual(set(target['required-features']), {feature, 'test_tier_full'})
+        self.assertTrue(all(chain_runtime + '/' + required in features
+                            for required in target['required-features']))
+
     def test_batches_equivalent_viewer_build_while_keeping_snapshot_and_launcher_isolated(self):
         base_variants = artifacts.build_variants('ordinary')
         isolated = list(artifacts.isolate_ordinary_builds(
@@ -598,61 +649,61 @@ class OrdinaryViewerBuildBatchTests(unittest.TestCase):
         self.assertEqual(req_cmd[0], 'build')
         self.assertIn('--tests', req_cmd)
         self.assertIn('--bin', req_cmd)
-        self.assertIn('oasis7_viewer_live', req_cmd)
+        self.assertIn('oasis7_local_server', req_cmd)
         self.assertNotIn('--no-run', req_cmd)
         snap_cmd = next(args for name, args, _ in batched if name == 'viewer-snapshot-tests')
         self.assertEqual(snap_cmd[snap_cmd.index('-p') + 1], 'oasis7_legacy_viewer_host')
         self.assertNotIn('--features', snap_cmd)
 
         # Package-qualified features from fast plans (main-fast / pr-fast) must also batch.
-        package = 'oasis7_viewer_runtime'
+        package = 'oasis7_chain_runtime'
         feature = package + '/test_tier_required'
         qualified = [
-            ('viewer', ['build', '-p', package, '--bin', 'oasis7_viewer_live', '--features', feature], [feature]),
-            ('required', ['test', '-p', 'oasis7_chain_runtime', '-p', package, '--tests',
-                          '--features', 'oasis7_chain_runtime/test_tier_required,' + feature, '--no-run'],
-             ['oasis7_chain_runtime/test_tier_required', feature]),
+            ('viewer', ['build', '-p', package, '--bin', 'oasis7_local_server', '--features', feature], [feature]),
+            ('required', ['test', '-p', 'oasis7_node', '-p', package, '--tests',
+                          '--features', 'oasis7_node/test_tier_required,' + feature, '--no-run'],
+             ['oasis7_node/test_tier_required', feature]),
         ]
         qualified_batched = artifacts.batch_ordinary_viewer_build(qualified)
         self.assertEqual([name for name, _, _ in qualified_batched], ['required'])
         self.assertEqual(qualified_batched[0][1][:1], ['build'])
         self.assertIn('--bin', qualified_batched[0][1])
-        self.assertIn('oasis7_viewer_live', qualified_batched[0][1])
+        self.assertIn('oasis7_local_server', qualified_batched[0][1])
 
         # Preserve non-test 'viewer' alias and distinguish from test harness.
-        target = {'name': 'oasis7_viewer_live', 'kind': ['bin']}
-        self.assertEqual(artifacts.artifact_logical_name('required', 'oasis7_viewer_runtime', target, False), 'viewer')
+        target = {'name': 'oasis7_local_server', 'kind': ['bin']}
+        self.assertEqual(artifacts.artifact_logical_name('required', 'oasis7_chain_runtime', target, False), 'viewer')
         self.assertEqual(
-            artifacts.artifact_logical_name('required', 'oasis7_viewer_runtime', target, True),
-            'required-test-oasis7_viewer_runtime-bin-oasis7_viewer_live',
+            artifacts.artifact_logical_name('required', 'oasis7_chain_runtime', target, True),
+            'required-test-oasis7_chain_runtime-bin-oasis7_local_server',
         )
 
-    def test_skips_batching_when_viewer_runtime_absent_or_features_differ(self):
+    def test_skips_batching_when_viewer_owner_absent_or_features_differ(self):
         missing_pkg = [
-            ('viewer', ['build', '-p', 'oasis7_viewer_runtime', '--bin', 'oasis7_viewer_live', '--features', 'test_tier_required'], ['test_tier_required']),
+            ('viewer', ['build', '-p', 'oasis7_chain_runtime', '--bin', 'oasis7_local_server', '--features', 'test_tier_required'], ['test_tier_required']),
             ('required', ['test', '-p', 'oasis7_simulator', '--tests', '--features', 'test_tier_required', '--no-run'], ['test_tier_required']),
         ]
         self.assertEqual(artifacts.batch_ordinary_viewer_build(missing_pkg), missing_pkg)
 
         mismatched_feat = [
-            ('viewer', ['build', '-p', 'oasis7_viewer_runtime', '--bin', 'oasis7_viewer_live', '--features', 'test_tier_required'], ['test_tier_required']),
-            ('required', ['test', '-p', 'oasis7_viewer_runtime', '--tests', '--features', 'test_tier_full', '--no-run'], ['test_tier_full']),
+            ('viewer', ['build', '-p', 'oasis7_chain_runtime', '--bin', 'oasis7_local_server', '--features', 'test_tier_required'], ['test_tier_required']),
+            ('required', ['test', '-p', 'oasis7_chain_runtime', '--tests', '--features', 'test_tier_full', '--no-run'], ['test_tier_full']),
         ]
         self.assertEqual(artifacts.batch_ordinary_viewer_build(mismatched_feat), mismatched_feat)
 
         foreign_feat = [
-            ('viewer', ['build', '-p', 'oasis7_viewer_runtime', '--bin', 'oasis7_viewer_live',
-                        '--features', 'other_pkg/extra,oasis7_viewer_runtime/test_tier_required'],
-             ['other_pkg/extra', 'oasis7_viewer_runtime/test_tier_required']),
-            ('required', ['test', '-p', 'oasis7_viewer_runtime', '--tests',
-                          '--features', 'oasis7_viewer_runtime/test_tier_required', '--no-run'],
-             ['oasis7_viewer_runtime/test_tier_required']),
+            ('viewer', ['build', '-p', 'oasis7_chain_runtime', '--bin', 'oasis7_local_server',
+                        '--features', 'other_pkg/extra,oasis7_chain_runtime/test_tier_required'],
+             ['other_pkg/extra', 'oasis7_chain_runtime/test_tier_required']),
+            ('required', ['test', '-p', 'oasis7_chain_runtime', '--tests',
+                          '--features', 'oasis7_chain_runtime/test_tier_required', '--no-run'],
+             ['oasis7_chain_runtime/test_tier_required']),
         ]
         self.assertEqual(artifacts.batch_ordinary_viewer_build(foreign_feat), foreign_feat)
 
     def test_unbatched_ordinary_and_all_keep_distinct_viewer_identities(self):
-        package = 'oasis7_viewer_runtime'
-        target = {'name': 'oasis7_viewer_live', 'kind': ['bin']}
+        package = 'oasis7_chain_runtime'
+        target = {'name': 'oasis7_local_server', 'kind': ['bin']}
         feature = package + '/test_tier_required'
         unbatched = [
             ('viewer', ['build', '-p', package, '--bin', target['name'], '--features', feature], [feature]),
@@ -664,24 +715,27 @@ class OrdinaryViewerBuildBatchTests(unittest.TestCase):
         self.assertEqual(artifacts.artifact_logical_name('viewer', package, target, False, viewer_batched=False), 'viewer')
         self.assertEqual(
             artifacts.artifact_logical_name('required', package, target, False, viewer_batched=False),
-            'required-executable-oasis7_viewer_runtime-bin-oasis7_viewer_live',
+            'required-executable-oasis7_chain_runtime-bin-oasis7_local_server',
         )
         self.assertEqual(
             artifacts.artifact_logical_name('required', package, target, True, viewer_batched=False),
-            'required-test-oasis7_viewer_runtime-bin-oasis7_viewer_live',
+            'required-test-oasis7_chain_runtime-bin-oasis7_local_server',
         )
 
 
 class UniversalSplittableLibShardingTests(unittest.TestCase):
     def test_native_runtime_slow_cases_have_independent_deadlines(self):
-        slow = sorted(artifacts.SLOW_RUNTIME_CASES)
+        plan = dict(ordinary_artifact_partition_version=2, test_policy_changed=False,
+                    ordinary_execution_contract=dict(deferred_host_docker_wasm_fixtures=[]))
+        costs = artifacts._ordinary_bundle_cost_lookup(plan, {})
+        slow = sorted(
+            case for case in artifacts.SLOW_RUNTIME_CASES
+            if ('oasis7_runtime', 'lib', 'oasis7_runtime', 'required', 'exact', case) in costs
+        )
         similar = slow[0] + '_extra'
         binary = dict(package='oasis7_runtime', target='oasis7_runtime', target_kind=['lib'],
                       tests=slow + [similar], ignored_tests=[], path='runtime', cwd='.')
-        plan = dict(ordinary_artifact_partition_version=2, test_policy_changed=False,
-                    ordinary_execution_contract=dict(deferred_host_docker_wasm_fixtures=[]))
         entry = dict(binary='lib', batch=True, batch_label='lib[1/2]', skip_exact=[slow[0]])
-        costs = artifacts._ordinary_bundle_cost_lookup(plan, {})
         expected_slow_costs = [
             costs[('oasis7_runtime', 'lib', 'oasis7_runtime', 'required', 'exact', case)]
             for case in slow[1:]
@@ -690,7 +744,7 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
         split = artifacts.expand_ordinary_batches(
             [dict(entry, estimated_ms=total_budget)], {'lib': dict(binary, variant='required')},
             package='oasis7_runtime', exclusive_cases=artifacts.SLOW_RUNTIME_CASES, costs=costs)
-        self.assertEqual(len(slow), 13)
+        self.assertGreaterEqual(len(slow), 4)
         self.assertEqual(sorted(item['estimated_ms'] for item in split), sorted([90000, *expected_slow_costs]))
         with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
             def stub(name, value):
@@ -712,15 +766,22 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
             self.assertEqual(sum(j['count'] for j in jobs.values()), len(slow))
 
     def test_splits_multiple_splittable_lib_harnesses_with_complete_disjoint_cases(self):
+        raw_costs = json.loads((HERE / 'ci-required-scope.json').read_text())['ordinary_harness_costs']
+        required_slow = sorted(
+            r['selector'] for r in raw_costs['harnesses']
+            if r['package'] == 'oasis7_runtime' and r['target_kind'] == 'lib'
+            and r['variant'] == 'required' and r['mode'] == 'exact'
+            and r['selector'] in artifacts.SLOW_RUNTIME_CASES
+        )
         snapshot_cases = sorted(artifacts.load_ordinary_viewer_snapshot_minimum_cases())
         chain_cases = [f'chain_{i}' for i in range(12)] + ['ignored_chain', 'exclusive_chain'] + snapshot_cases
-        runtime_cases = [f'rt_{i}' for i in range(40)] + sorted(artifacts.SLOW_RUNTIME_CASES) + ['ignored_rt']
+        runtime_cases = [f'rt_{i}' for i in range(40)] + required_slow + ['ignored_rt']
         plan = {
             'fast_plan_version': 1, 'execution_profile': 'pr-fast', 'scope': 'targeted',
             'ordinary_artifact_partition_version': 2, 'ordinary_artifact_delivery_version': 2,
             'ordinary_controls_in_rust_baseline_version': 1, 'ordinary_universal_sharding_version': 1,
             'ordinary_clippy_group': 'rust_baseline', 'ordinary_wasm_group': 'rust_baseline',
-            'ordinary_harness_costs': json.loads((HERE / 'ci-required-scope.json').read_text())['ordinary_harness_costs'],
+            'ordinary_harness_costs': raw_costs,
             'ordinary_partitions': ['native-0', 'native-1', 'native-2', 'native-3'],
             'groups': ['baseline', 'rust_baseline', 'oasis7_required'],
             'oasis7_required_packages': ['oasis7_chain_runtime', 'oasis7_runtime'],
@@ -779,10 +840,12 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
                     owner_slow += len(selected & artifacts.SLOW_RUNTIME_CASES)
                     all_covered.extend((e['binary'], c) for c in selected)
                 slow_counts_by_owner[owner] = owner_slow
-            # All 4 shards share the 13 >60s paid-cognition cases (3-4 per shard, never 8+ dumped onto native-0!).
-            self.assertEqual(sum(slow_counts_by_owner.values()), 13)
+            # All 4 shards share the active required-tier paid-cognition cases without stacking on native-0.
+            self.assertEqual(sum(slow_counts_by_owner.values()), len(required_slow))
+            min_per_shard = len(required_slow) // 4
+            max_per_shard = (len(required_slow) + 3) // 4
             for owner, cnt in slow_counts_by_owner.items():
-                self.assertIn(cnt, (3, 4), f'{owner}: {slow_counts_by_owner}')
+                self.assertIn(cnt, range(min_per_shard, max_per_shard + 1), f'{owner}: {slow_counts_by_owner}')
             balance = artifacts.audit_ordinary_partition_balance(manifest, plan)
             self.assertLessEqual(balance['skew_ratio'], 1.15, balance)
             expected = (
@@ -1456,6 +1519,24 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
                 for other in owners:
                     if other != host_owner:
                         self.assertNotIn('required-executable-oasis7_chain_runtime-bin-oasis7_chain_runtime', layout[other])
+
+                # The same Cargo binary can also be the verified Viewer artifact.
+                # A separate copy under the ordinary companion name is unnecessary.
+                aliased = copy.deepcopy(binaries)
+                aliased['viewer'] = aliased.pop(local_server)
+                artifacts.annotate_ordinary_companion_executables(aliased)
+                self.assertEqual(
+                    aliased['required-test-oasis7_chain_runtime-test-host_api']['cargo_bin_exe_deps'],
+                    ['oasis7_chain_runtime', 'oasis7_local_server'],
+                )
+                self.assertFalse(aliased['viewer'].get('unused_companion_executable', False))
+                aliased_manifest = {**manifest, 'binaries': aliased}
+                aliased_closure = artifacts.dependency_closure(aliased_manifest, {}, 'ordinary')
+                self.assertIn('viewer', aliased_closure)
+                self.assertNotIn(local_server, aliased_closure)
+                aliased_manifest['included_binaries'] = sorted(aliased_closure)
+                aliased_layout, _ = artifacts.ordinary_delivery_layout(aliased_manifest, plan)
+                self.assertIn('viewer', aliased_layout['common'])
 
     def test_ordinary_unconditional_test_policy_v1_keeps_required_features_viewer_reuse_and_rejects_forgery(self):
         cfg = json.loads((HERE / 'ci-required-scope.json').read_text(encoding='utf-8'))

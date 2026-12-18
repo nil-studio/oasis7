@@ -26,15 +26,17 @@ class CheckLocal(unittest.TestCase):
         self.assertEqual(config['workflow_governance_python_tests'].count(path), 1)
         (self.root / 'scripts/ci-required-scope.json').write_text(json.dumps(
             dict(workflow_governance_python_tests=[path])))
-        (self.root / 'scripts/ci-tests.sh').write_text(
-            'run_workflow_governance_remaining_contract_tests() { echo completed; }\n')
+        driver_sh = str(ENTRY.parent / 'ci-tests.sh')
         for status in (0, 37):
             with self.subTest(status=status):
                 (self.root / path).parent.mkdir(parents=True, exist_ok=True)
                 (self.root / path).write_text(f'print("adapter")\nraise SystemExit({status})\n')
-                result = subprocess.run([sys.executable, str(ENTRY.parent / 'ci-python-control-contracts.py'),
-                                         'local-governance', '--repo-root', str(self.root)],
-                                        text=True, capture_output=True)
+                result = subprocess.run(
+                    ['bash', '-c', 'source "$1"; ci_python="$2"; repo_root="$3"; '
+                     'run_workflow_governance_remaining_contract_tests() { echo completed; }; '
+                     'run_workflow_governance_contract_tests',
+                     'gov-test', driver_sh, sys.executable, str(self.root)],
+                    cwd=self.root, text=True, capture_output=True)
                 self.assertEqual(result.returncode, status, result.stderr)
                 self.assertEqual(result.stdout.splitlines().count('adapter'), 1)
                 self.assertEqual('completed' in result.stdout.splitlines(), status == 0)

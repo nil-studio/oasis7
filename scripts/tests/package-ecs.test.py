@@ -842,7 +842,9 @@ class PackageTests(unittest.TestCase):
         self.assertIn('--bundle "$GITHUB_WORKSPACE/output/ecs"', smoke)
         self.assertIn('--probe-binary "$GITHUB_WORKSPACE/output/cold-entry-probe/cold_entry_probe"', smoke)
         self.assertNotIn("continue-on-error", smoke)
-        self.assertNotIn("if:", smoke)
+        self.assertEqual([line.strip() for line in smoke.splitlines() if "if:" in line],
+                         ["if: needs.plan.outputs.smoke == 'true'"])
+        self.assertIn("needs.plan.outputs.preview == 'true' && steps.cold_entry_smoke.outcome == 'success'", package)
         self.assertNotIn("|| true", smoke)
         self.assertIn("ref: ${{ github.sha }}", package)
 
@@ -897,6 +899,234 @@ class PackageTests(unittest.TestCase):
                         report = json.loads((root / "runner-temp/ecs-reports/ecs-resources.json").read_text())
                         self.assertTrue(report["complete"])
 
+    def test_selection_matrix_and_preview_requirements(self):
+        defaults = {"package_profile": "ecs", "publish_preview": False, "canonical_only_web": False}
+        for profile, names in (
+            ("ecs", "chain_runtime,game_launcher,local_server,game_client,web,skills"),
+            ("ecs-lite", "chain_runtime,game_launcher,local_server,game_client"),
+            ("full", "chain_runtime,game_launcher,local_server,game_client,web,skills"),
+        ):
+            plan = ecs.dispatch_plan(dict(defaults, package_profile=profile, include_web=False))
+            self.assertEqual(plan["components"], names)
+            self.assertTrue(plan["smoke"])
+            self.assertEqual(plan["preview"], profile != "ecs-lite")
+        for mask in range(1 << len(ecs.ALL)):
+            flags = {"include_" + name: bool(mask & (1 << i)) for i, name in enumerate(ecs.ALL)}
+            inputs = dict(defaults, package_profile="custom", **flags)
+            if not mask:
+                with self.assertRaises(ValueError):
+                    ecs.dispatch_plan(inputs)
+                continue
+            names = [key[8:] for key, include in flags.items() if include]
+            plan = ecs.dispatch_plan(inputs)
+            self.assertEqual(plan["components"], ",".join(names))
+            self.assertEqual(plan["web"], "web" in names)
+            self.assertEqual(plan["native"], bool(set(names) & set(ecs.PACKAGES)))
+            self.assertEqual(plan["smoke"], set(ecs.CORE) <= set(names))
+            self.assertEqual(plan["standard_programs"], set(ecs.PACKAGES).intersection(names) == set(ecs.CORE))
+            if plan["native"]:
+                command = ecs.cargo_command(names)
+                self.assertEqual([command[i + 1] for i, v in enumerate(command) if v == "--bin"],
+                                 ["oasis7_" + n for n in names if n in ecs.PACKAGES])
+                self.assertEqual([command[i + 1] for i, v in enumerate(command) if v == "-p"],
+                                 list(dict.fromkeys(ecs.PACKAGES[n] for n in names if n in ecs.PACKAGES)))
+                self.assertEqual("--features" in command, "local_server" in names)
+            if set(ecs.PRESETS["ecs"]) <= set(names):
+                self.assertTrue(ecs.dispatch_plan(dict(inputs, publish_preview=True))["preview"])
+            else:
+                with self.assertRaisesRegex(ValueError, "Preview requires"):
+                    ecs.dispatch_plan(dict(inputs, publish_preview=True))
+        with self.assertRaisesRegex(ValueError, "requires Web"):
+            ecs.dispatch_plan(dict(defaults, package_profile="ecs-lite", canonical_only_web=True))
+        with self.assertRaises(ValueError):
+            ecs.dispatch_plan(dict(defaults, publish_preview=True, canonical_only_web=True))
+        for profile, parts in [("invalid", []), ("custom", ["oops"]), ("custom", ["viewer_live"]), ("custom", ["web", "web"]),
+                               ("ecs", ["web"]), ("full", ecs.CORE)]:
+            with self.assertRaises(ValueError):
+                ecs.selection(profile, parts)
+
+    def test_hosted_is_explicit_and_keeps_cold_entry_without_preview_or_workspace_cache(self):
+        inputs = dict(package_profile="ecs-hosted", include_local_server=True,
+                      include_web=True, publish_preview=False, canonical_only_web=False)
+        plan = ecs.dispatch_plan(inputs)
+        self.assertEqual(plan, dict(components="chain_runtime,game_launcher,local_server,game_client",
+                                    native=True, web=False, smoke=True, preview=False, standard_programs=False))
+        with self.assertRaisesRegex(ValueError, "Preview requires"):
+            ecs.dispatch_plan(dict(inputs, publish_preview=True))
+        with self.assertRaisesRegex(ValueError, "requires Web"):
+            ecs.dispatch_plan(dict(inputs, canonical_only_web=True))
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            ecs.selection("ecs-hosted", [*ecs.CORE, "local_server"])
+        for profile in ("ecs", "ecs-lite"):
+            self.assertTrue(ecs.dispatch_plan(dict(inputs, package_profile=profile))["standard_programs"])
+
+    def test_reject_mislabeled_compiled_viewer(self):
+        binary = Path("/build/oasis7_local_server")
+        banner = "ECS hosted Viewer requires authenticated World Service"
+        for hosted in (True, False):
+            def help_text(command, **_):
+                profile = command[1]
+                return f"Usage: oasis7_local_server {profile} [options]\n" + (banner if hosted else "")
+
+            with patch.object(subprocess, "check_output", side_effect=help_text) as invocation:
+                ecs.check_viewer_mode(binary, hosted)
+                self.assertEqual([call.args[0] for call in invocation.call_args_list], [
+                    [str(binary), "--profile=viewer", "--help"],
+                    [str(binary), "--profile=viewer-bridge", "--help"],
+                ])
+                with self.assertRaisesRegex(ValueError, "compiled Viewer mode"):
+                    ecs.check_viewer_mode(binary, not hosted)
+            with patch.object(subprocess, "check_output", return_value=banner):
+                with self.assertRaisesRegex(ValueError, "compiled Viewer mode"):
+                    ecs.check_viewer_mode(binary, hosted)
+
+    def test_workflow_hosted_profile_and_refusal(self):
+        workflow = (ROOT / ".github/workflows/ecs-packages.yml").read_text()
+        self.assertIn("options: [ecs, ecs-lite, ecs-hosted, full, custom]", workflow)
+        self.assertIn("if: inputs.package_profile == 'ecs-hosted'", workflow)
+        self.assertIn("minimal --allow-debug-scenario --no-web-bind", workflow)
+        self.assertIn('timeout 10 "$server" --profile=viewer', workflow)
+        self.assertIn("for profile in implicit explicit", workflow)
+        self.assertIn("args+=(--profile=local)", workflow)
+        self.assertIn("ECS hosted Viewer cannot start a local world", workflow)
+        self.assertNotIn("include_viewer_live", workflow)
+        self.assertNotIn("oasis7_viewer_live", workflow)
+
+    def test_size_is_explicit_and_keeps_the_smoke_matrix(self):
+        inputs = dict(native_optimization="size", publish_preview=False, canonical_only_web=False)
+        for profile in ecs.PRESETS:
+            plan = ecs.dispatch_plan(dict(inputs, package_profile=profile))
+            self.assertTrue(plan["smoke"])
+            self.assertFalse(plan["standard_programs"])
+            self.assertFalse(plan["preview"])
+            with self.assertRaisesRegex(ValueError, "Preview requires"):
+                ecs.dispatch_plan(dict(inputs, package_profile=profile, publish_preview=True))
+        flags = {"include_" + name: name == "web" for name in ecs.ALL}
+        custom = dict(inputs, package_profile="custom", **flags)
+        with self.assertRaisesRegex(ValueError, "native program"):
+            ecs.dispatch_plan(custom)
+        self.assertFalse(ecs.dispatch_plan(dict(custom, include_game_client=True))["smoke"])
+        with self.assertRaisesRegex(ValueError, "unknown native optimization"):
+            ecs.dispatch_plan(dict(custom, native_optimization="invalid"))
+
+    def test_native_size_config_and_workflow(self):
+        import shlex
+        import tomllib
+        workflow = (ROOT / ".github/workflows/ecs-packages.yml").read_text()
+        self.assertIn("options: [speed, size]", workflow)
+        self.assertIn("default: speed", workflow)
+        self.assertEqual(workflow.count('--native-optimization "$ECS_OPTIMIZATION"'), 2)
+        self.assertNotIn("--config", ecs.cargo_command(ecs.CORE))
+        compact = ecs.cargo_command(ecs.CORE, "size")
+        config = compact[compact.index("--config"):compact.index("-p")]
+        self.assertEqual(config[::2], ["--config", "--config"])
+        probe_args = re.findall(r"config\+=\((--config .*)\)", workflow)
+        self.assertEqual([shlex.split(args) for args in probe_args], [config])
+        self.assertEqual(tomllib.loads("\n".join(config[1::2])), {
+            "profile": {"ecs": {"opt-level": "s", "package": {"*": {"opt-level": 3}}}}
+        })
+
+    def test_selected_native_and_assembly_payloads(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / "target/ecs"
+            target.mkdir(parents=True)
+            for key in ecs.PACKAGES:
+                binary = target / ("oasis7_" + key)
+                binary.write_bytes(b"native fixture")
+                binary.chmod(0o755)
+            web = root / "web"
+            web.mkdir()
+            (web / "index.html").write_text("Viewer")
+
+            def invoke(mode, out, profile, components, *stages):
+                args = ["ecs", mode, "--out", str(out), "--package-profile", profile, *stages]
+                if components:
+                    args.extend(["--components", components])
+                if mode == "native" and (profile == "ecs-hosted" or "--native-optimization" in stages):
+                    args.extend(["--cache-state", str(root / "unused-cache.json")])
+                # Existing packages must ignore an inherited hosted selector.
+                inherited = "" if profile == "ecs-hosted" else "hosted"
+
+                def command_output(command, **_):
+                    if command[0] == "git":
+                        return "a" * 40
+                    self.assertEqual(mode, "native")
+                    banner = "ECS hosted Viewer requires authenticated World Service" if profile == "ecs-hosted" else ""
+                    return f"Usage: oasis7_local_server {command[1]} [options]\n{banner}"
+
+                with patch.object(sys, "argv", args), patch.dict(os.environ, OASIS7_ECS_VIEWER_MODE=inherited,
+                                                                 CARGO_TARGET_DIR=str(target.parent)), \
+                        patch.object(subprocess, "check_output", side_effect=command_output), \
+                        patch.object(ecs.compatibility, "source_evidence", return_value={}), \
+                        patch.object(ecs.skills, "source_files", return_value={"SKILL.md": b"sample"}), \
+                        patch.object(subprocess, "run") as cargo:
+                    ecs.main()
+                    self.assertEqual(cargo.call_count, int(mode == "native"))
+                    if mode == "native":
+                        self.assertEqual("--config" in cargo.call_args.args[0], "--native-optimization" in stages)
+                        selector = cargo.call_args.kwargs["env"].get("OASIS7_ECS_VIEWER_MODE")
+                        self.assertEqual(selector, "hosted" if profile == "ecs-hosted" else None)
+
+            for i, (profile, components) in enumerate([
+                ("full", None), ("ecs-lite", None), ("custom", "web"), ("custom", "skills"),
+                ("custom", "local_server"), ("custom", "game_client,web"), ("custom", "web,skills"),
+                ("ecs-hosted", None),
+            ]):
+                names = ecs.selection(profile, components.split(",") if components else None)
+                bins = ["oasis7_" + name for name in names if name in ecs.PACKAGES]
+                stage, out = root / f"stage{i}", root / f"bundle{i}"
+                stages = []
+                if bins:
+                    invoke("native", stage, profile, components)
+                    self.assertEqual({p.name for p in stage.iterdir()}, {*bins, "native.json"})
+                    stages.extend(["--native", str(stage)])
+                if "web" in names:
+                    stages.extend(["--web", str(web)])
+                invoke("assemble", out, profile, components, *stages)
+                identity = json.loads((out / "manifest.json").read_text())
+                self.assertEqual(identity["package_profile"], profile)
+                self.assertEqual(identity.get("viewer_mode"), "hosted" if profile == "ecs-hosted" else None)
+                if profile == "ecs-hosted":
+                    self.assertIn("package_profile=ecs-hosted\n", (out / "BUILDINFO").read_text())
+                    with self.assertRaisesRegex(ValueError, "identity mismatch"):
+                        invoke("assemble", root / "wrong-lite", "ecs-lite", None, "--native", str(stage))
+                    with self.assertRaisesRegex(ValueError, "identity mismatch"):
+                        invoke("assemble", root / "wrong-hosted", "ecs-hosted", None, "--native", str(root / "stage1"))
+                    manifest = json.loads((stage / "native.json").read_text())
+                    del manifest["viewer_mode"]
+                    (stage / "native.json").write_text(json.dumps(manifest))
+                    with self.assertRaisesRegex(ValueError, "Viewer identity mismatch"):
+                        invoke("assemble", root / "missing-mode", "ecs-hosted", None, "--native", str(stage))
+                self.assertEqual(identity["components"], list(names))
+                self.assertEqual(identity["binaries"], bins)
+                self.assertEqual({p.name for p in (out / "bin").glob("*")}, set(bins))
+                self.assertEqual((out / "web-dist/index.html").exists(), "web" in names)
+                self.assertEqual((out / "web-dist/skills").exists(), "skills" in names)
+                self.assertEqual((out / "deployment").exists(), {"skills", "game_launcher"} <= set(names))
+                self.assertEqual((out / "compatibility-inputs.json").exists(), set(ecs.PRESETS["ecs"]) <= set(names))
+                self.assertEqual((out / "web-dist").exists(), bool({"web", "skills"} & set(names)))
+            for profile in ("ecs-lite", "ecs-hosted"):
+                option = ["--native-optimization", "size"]
+                compact_stage = root / f"{profile}-size-stage"
+                compact_out = root / f"{profile}-size"
+                invoke("native", compact_stage, profile, None, *option)
+                native = ["--native", str(compact_stage)]
+                invoke("assemble", compact_out, profile, None, *native, *option)
+                manifest = json.loads((compact_out / "manifest.json").read_text())
+                self.assertEqual(manifest["native_optimization"], "size")
+                self.assertEqual(manifest["package_profile"], profile)
+                self.assertIn("native_optimization=size\n", (compact_out / "BUILDINFO").read_text())
+                with self.assertRaisesRegex(ValueError, "optimization mismatch"):
+                    invoke("assemble", root / f"{profile}-wrong", profile, None, *native)
+            with self.assertRaisesRegex(ValueError, "optimization mismatch"):
+                invoke("assemble", root / "wrong-size", "ecs-lite", None, "--native", str(root / "stage1"), *option)
+            with self.assertRaisesRegex(ValueError, "identity mismatch"):
+                invoke("assemble", root / "mixed", "ecs", None, "--native", str(root / "stage1"), "--web", str(web))
+            (web / "skills").mkdir()
+            with self.assertRaisesRegex(ValueError, "ECS-owned"):
+                invoke("assemble", root / "stale", "custom", "web", "--web", str(web))
+
     def test_build_assembly_and_rejection(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -910,7 +1140,12 @@ class PackageTests(unittest.TestCase):
             (web / "index.html").write_text("<html>Viewer</html>")
             (web / "viewer-optional-payload").mkdir()
             (web / "viewer-optional-payload/payload.wasm").write_bytes(b"wasm")
-            with patch.object(subprocess, "check_output", return_value="a" * 40), patch.dict(os.environ, {"CARGO_TARGET_DIR": str(target.parent), "RUSTC_WRAPPER": "wrong"}), patch.object(subprocess, "run") as cargo:
+            def command_output(command, **_):
+                if command[0] == "git":
+                    return "a" * 40
+                return f"Usage: oasis7_local_server {command[1]} [options]"
+
+            with patch.object(subprocess, "check_output", side_effect=command_output), patch.dict(os.environ, {"CARGO_TARGET_DIR": str(target.parent), "RUSTC_WRAPPER": "wrong"}), patch.object(subprocess, "run") as cargo:
                 with patch.object(sys, "argv", ["ecs", "native", "--out", str(stage)]):
                     ecs.main()
                 command = cargo.call_args.args[0]
@@ -941,7 +1176,7 @@ class PackageTests(unittest.TestCase):
                 self.assertEqual(sha, ecs.digest(out / path))
             with self.assertRaises(FileExistsError):
                 assemble(out)
-            for key in ("source", "profile", "platform", "binaries"):
+            for key in ("source", "profile", "platform", "binaries", "package_profile", "components"):
                 bad = json.loads(original)
                 bad[key] = "wrong"
                 (stage / "native.json").write_text(json.dumps(bad))
@@ -1014,7 +1249,7 @@ class PackageTests(unittest.TestCase):
         self.assertNotIn("ref_or_sha", text)
         self.assertNotIn("secrets.", text)
         self.assertNotIn("contents: write", text)
-        self.assertIn("needs: [web, native, native-trusted]", text)
+        self.assertIn("needs: [plan, web, native, native-trusted]", text)
         self.assertIn("--web output/web", text)
         assemble_step = text.split("      - name: Assemble versioned ECS bundle\n", 1)[1].split("      - name:", 1)[0]
         self.assertIn('if [[ "${{ inputs.canonical_only_web }}" == true ]]; then', assemble_step)
@@ -1047,13 +1282,19 @@ class PackageTests(unittest.TestCase):
         self.assertIn(f"ECS_NATIVE_DEPENDENCY_NAMESPACE: oasis7-ecs-native-image-{digest}", candidate)
         self.assertIn("container: *ecs-native-container", trusted)
         self.assertIn("env: *ecs-native-image-environment", trusted)
+        for step in ("ecs-cache-identity", "ecs-cache-stage", "ecs-cache-observe"):
+            header = candidate.split("id: " + step + "\n", 1)[1].split("continue-on-error:", 1)[0]
+            self.assertIn("needs.plan.outputs.standard_programs == 'true'", header)
         self.assertIn("cache-mode: write", trusted)
-        self.assertIn("!cancelled() && needs.web.result == 'success'", text)
+        self.assertIn("!cancelled() && needs.plan.result == 'success'", text)
+        self.assertIn("needs.plan.outputs.web == 'true' && needs.web.result == 'success'", text)
+        self.assertIn("needs.plan.outputs.web == 'false' && needs.web.result == 'skipped'", text)
+        self.assertIn("needs.plan.outputs.native == 'false' && needs.native.result == 'skipped' && needs.native-trusted.result == 'skipped'", text)
         self.assertIn("needs.native.result == 'success' && needs.native-trusted.result == 'skipped'", text)
         self.assertIn("needs.native.result == 'skipped' && needs.native-trusted.result == 'success'", text)
         for section in (text.split("  web:\n", 1)[1].split("  native:", 1)[0], text.split("  native:\n", 1)[1].split("  native-trusted:", 1)[0]):
-            self.assertNotIn("needs:", section)
-        self.assertEqual(text.count("ref: ${{ github.sha }}"), 5)
+            self.assertIn("needs: plan", section)
+        self.assertEqual(text.count("ref: ${{ github.sha }}"), 6)
         maintenance = text.split("  cache-maintenance:\n", 1)[1].split("  package:\n", 1)[0]
         self.assertIn("needs: native-trusted", maintenance)
         self.assertIn("always() && !cancelled() && needs.native-trusted.result == 'success'", maintenance)
@@ -1065,7 +1306,7 @@ class PackageTests(unittest.TestCase):
         self.assertIn("actions: write", maintenance)
         self.assertEqual(text.count("actions: write"), 1)
         package_header = text.split("  package:\n", 1)[1].split("    steps:", 1)[0]
-        self.assertIn("needs: [web, native, native-trusted]", package_header)
+        self.assertIn("needs: [plan, web, native, native-trusted]", package_header)
         self.assertNotIn("cache-maintenance", package_header)
 
 

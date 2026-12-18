@@ -52,17 +52,7 @@ fn cleanup_root(
         return Err(DecodeError::Invalid);
     }
     let [request] = frame.fields(body.ok_or(DecodeError::Invalid)?, ["request"], None, depth)?;
-    let [api_revision, expected_world, original] = frame.fields(
-        request.ok_or(DecodeError::Invalid)?,
-        ["api_revision", "expected_world", "original"],
-        None,
-        depth + 1,
-    )?;
-    let request = TaskCleanupSubmitV2 {
-        api_revision: required(frame, api_revision, depth + 2)?,
-        expected_world: required(frame, expected_world, depth + 2)?,
-        original: required(frame, original, depth + 2)?,
-    };
+    let request = required(frame, request, depth + 1)?;
     Ok(ConsensusActionPayloadEnvelope {
         version,
         gameplay_submission_origin: None,
@@ -129,48 +119,43 @@ fn native_catalog_root(
         None,
     )?;
     frame.comparisons(3, tag.0.len())?;
-    match tag.0 {
-        "world_cleanup_v2" => {
-            let cleanup = cleanup_root(frame, span)?;
-            let ConsensusActionPayloadBody::WorldCleanupV2 { request } = cleanup.body else {
-                return Err(DecodeError::Invalid);
-            };
-            Ok(ConsensusActionPayloadEnvelope {
-                version: cleanup.version,
-                gameplay_submission_origin: None,
-                auth: None,
-                body: ConsensusActionPayloadBody::WorldCleanupV2 { request },
-            })
-        }
-        "world_service_intent" => {
-            let version = required::<u8>(frame, version, 1)?;
-            if version != 1 || origin.is_some() || auth.is_some() {
-                return Err(DecodeError::Invalid);
-            }
-            let [request] =
-                frame.fields(data.ok_or(DecodeError::Invalid)?, ["request"], None, depth)?;
-            let request = required(frame, request, depth + 1)?;
-            Ok(ConsensusActionPayloadEnvelope {
-                version,
-                gameplay_submission_origin: None,
-                auth: None,
-                body: ConsensusActionPayloadBody::WorldServiceIntent { request },
-            })
-        }
+    let cleanup = match tag.0 {
+        "world_cleanup_v2" => true,
+        "world_service_intent" => false,
         "runtime_action" => {
             let runtime = read_runtime_envelope_in_frame_v1(frame, span)?;
             let ConsensusActionPayloadBody::RuntimeAction { action } = runtime.body else {
                 return Err(DecodeError::Invalid);
             };
-            Ok(ConsensusActionPayloadEnvelope {
+            return Ok(ConsensusActionPayloadEnvelope {
                 version: runtime.version,
                 gameplay_submission_origin: runtime.gameplay_submission_origin,
                 auth: runtime.auth,
                 body: ConsensusActionPayloadBody::RuntimeAction { action },
-            })
+            });
         }
-        _ => Err(DecodeError::Invalid),
+        _ => return Err(DecodeError::Invalid),
+    };
+    let version = required::<u8>(frame, version, 1)?;
+    if version != 1 || origin.is_some() || auth.is_some() {
+        return Err(DecodeError::Invalid);
     }
+    let [request] = frame.fields(data.ok_or(DecodeError::Invalid)?, ["request"], None, depth)?;
+    let body = if cleanup {
+        ConsensusActionPayloadBody::WorldCleanupV2 {
+            request: required(frame, request, depth + 1)?,
+        }
+    } else {
+        ConsensusActionPayloadBody::WorldServiceIntent {
+            request: required(frame, request, depth + 1)?,
+        }
+    };
+    Ok(ConsensusActionPayloadEnvelope {
+        version,
+        gameplay_submission_origin: None,
+        auth: None,
+        body,
+    })
 }
 
 /// Dark #8337: fixed native catalog admission; integrate into actual Node/Host

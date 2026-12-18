@@ -169,7 +169,7 @@ dependencies = [
  "hmac 0.12.1",
  "hmac-sha1",
  "log",
- "md5",
+ "md5 0.7.0",
  "proc-macro2",
  "prost 0.13.5",
  "prost-build",
@@ -5273,6 +5273,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "490cc448043f947bae3cbee9c203358d62dbee0db12107a74be5c30ccfd09771"
 
 [[package]]
+name = "md5"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7ebb8d8732c6a6df3d8f032a82911cfc747e00efb95cc46e8d0acd5b5b88570c"
+
+[[package]]
 name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6102,7 +6108,7 @@ dependencies = [
  "hmac 0.12.1",
  "lettre",
  "libc",
- "md5",
+ "md5 0.8.1",
  "multiaddr",
  "oasis7_agent_api",
  "oasis7_agent_harness",
@@ -6147,7 +6153,6 @@ dependencies = [
  "oasis7_formal_protocol",
  "oasis7_game_client",
  "oasis7_hosted_access",
- "oasis7_node",
  "oasis7_observability",
  "oasis7_proto",
  "oasis7_runtime",
@@ -9716,12 +9721,12 @@ dependencies = [
 
 [[package]]
 name = "wasm-encoder"
-version = "0.264.0"
+version = "0.258.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "574848c680febb315739f766586b322da8ef271572c495ff5504c780d5de40ad"
+checksum = "f64765e43c000fae008a48db8b288e175e237fc9ce20a26586836878c1bee89f"
 dependencies = [
  "leb128fmt",
- "wasmparser 0.264.0",
+ "wasmparser 0.258.3",
 ]
 
 [[package]]
@@ -9759,7 +9764,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.0",
- "wasm-encoder 0.264.0",
+ "wasm-encoder 0.258.3",
  "wasmparser 0.258.3",
 ]
 
@@ -9800,17 +9805,6 @@ dependencies = [
  "indexmap",
  "semver",
  "serde",
-]
-
-[[package]]
-name = "wasmparser"
-version = "0.264.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fef67d509e777f18cd3854c71b8ed194dec928860e306f620077d9b7c9b32224"
-dependencies = [
- "bitflags 2.13.1",
- "indexmap",
- "semver",
 ]
 
 [[package]]

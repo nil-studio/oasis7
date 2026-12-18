@@ -231,7 +231,7 @@ fn parse<T: DeserializeOwned>(body: &[u8]) -> Result<T, String> {
     }
     let mut decoder = serde_json::Deserializer::from_slice(body);
     let mut ignored = false;
-    let request = serde_ignored::deserialize(&mut decoder, |_| ignored = true)
+    let request = serde_ignored::deserialize(&mut decoder, super::mark_ignored_field(&mut ignored))
         .map_err(|error| error.to_string())?;
     decoder.end().map_err(|error| error.to_string())?;
     if ignored {
@@ -459,6 +459,32 @@ mod strict_parser_tests {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         items: Vec<String>,
         extension: Value,
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn strict_parsers_keep_error_policy_and_ignored_fields_local_to_each_request() {
+        use crate::formal_live_service::parse_strict;
+
+        let unknown = br#"[{"extension":null,"unrecognized":true}]"#;
+        assert_eq!(
+            parse::<Vec<KnownOptional>>(unknown).unwrap_err(),
+            UNSUPPORTED_REQUEST_FIELD
+        );
+        assert_eq!(
+            parse_strict::<Vec<KnownOptional>>(unknown).unwrap_err(),
+            "unsupported request field"
+        );
+        let valid = br#"[{"extension":{"unrecognized":true}}]"#;
+        assert!(parse::<Vec<KnownOptional>>(valid).is_ok());
+        assert!(parse_strict::<Vec<KnownOptional>>(valid).is_ok());
+
+        let trailing = br#"[{"extension":null}] true"#;
+        assert!(parse::<Vec<KnownOptional>>(trailing).is_err());
+        assert_eq!(
+            parse_strict::<Vec<KnownOptional>>(trailing).unwrap_err(),
+            "invalid trailing JSON request data"
+        );
     }
 
     #[test]

@@ -337,6 +337,29 @@ describe("viewer prompt control protocol", () => {
         }),
       ]));
     });
+    const request = sentMessages.find((message) => message.type === "prompt_control").command.request;
+    const receipt = {
+      request_id: request.request_id, operation: "apply", status: "accepted", preview: true,
+      agent_id: request.agent_id, session_epoch: 12, binding_epoch: 9, authority_epoch: "authority-test-1",
+    };
+    const deliver = ack => sockets[0].receive({ type: "prompt_control_ack", request_auth_nonce: request.auth.nonce, ack });
+    const snapshots = () => sentMessages.filter(message => message.type === "request_snapshot").length;
+    const before = snapshots();
+    const draft = { ...core.state.promptDraft };
+    for (const invalid of [
+      { agent_id: request.agent_id, version: 55, preview: true },
+      { ...receipt, request_id: undefined }, { ...receipt, status: undefined },
+      { ...receipt, preview: false, status: "applied" }, { ...receipt, authority_epoch: "stale" },
+      { ...receipt, binding_epoch: 10 },
+    ]) {
+      deliver(invalid);
+      expect(core.state.lastPromptFeedback.stage).toBe("sent");
+    }
+    deliver(receipt);
+    expect(core.state.lastPromptFeedback.stage).toBe("accepted");
+    expect(core.describeSemanticFeedback(core.state.lastPromptFeedback, "en").summary).toContain("no changes were applied");
+    expect(core.state.promptDraft).toEqual(draft);
+    expect(snapshots()).toBe(before);
     sockets[0].close();
     expect(core.state.viewerProtocol.authorityEpoch).toBeNull();
     expect(core.state.auth.sessionEpoch).toBeNull();
@@ -411,6 +434,79 @@ describe("viewer prompt control protocol", () => {
       session_epoch: 1,
     }));
     expect(core.state.auth.registrationGrant).toBeUndefined();
+  }, HEAVY_UI_TEST_TIMEOUT_MS);
+
+  it("registers the trusted-local bootstrap key before signing an enhanced write", async () => {
+    const { core, sockets, sentMessages } = await setupConnectedSemanticCore({ avoidLocalAutoAuth: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    core.state.hostedAccess = { deployment_mode: "trusted_local_only", action_matrix: [] };
+    sockets[0].receive({
+      type: "hello_ack", version: 2, capabilities: ["prompt_control_result_v1"],
+      authority_epoch: "local-authority", server: "test-live", world_id: "test-world",
+    });
+    const { createPrivateKey, createPublicKey, verify, webcrypto } = await import("node:crypto");
+    const { buildAuthEnvelope } = await import("./viewer_auth_crypto.js");
+    Object.defineProperty(window, "crypto", { configurable: true, value: webcrypto });
+    const seed = Buffer.alloc(32, 23);
+    const signingKey = createPrivateKey({
+      key: Buffer.concat([Buffer.from(TEST_ED25519_PKCS8_PREFIX), seed]), type: "pkcs8", format: "der",
+    });
+    const publicKey = createPublicKey(signingKey);
+    const publicKeyHex = publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("hex");
+    const verifyProof = (payload, auth) => {
+      expect(auth.signature).toMatch(/^awviewauth:v1:[0-9a-f]{128}$/);
+      expect(verify(null, Buffer.from(buildAuthEnvelope(payload)), publicKey,
+        Buffer.from(auth.signature.slice("awviewauth:v1:".length), "hex"))).toBe(true);
+    };
+    core.state.auth = {
+      ...core.state.auth,
+      available: true,
+      playerId: "local-test-player-bound",
+      publicKey: publicKeyHex,
+      privateKey: seed.toString("hex"),
+      source: "legacy_viewer_auth_bootstrap",
+      registrationStatus: "registered",
+      runtimeStatus: "registered",
+      sessionEpoch: null,
+      bindingEpoch: null,
+      boundAgentId: "agent-0",
+    };
+    await installSession(core.state, core.state.auth);
+    expect(core.sendPromptControl("apply", { agentId: "agent-0", shortTermGoal: "Keep the forge moving" }).ok).toBe(true);
+    await waitFor(() => {
+      expect(sentMessages.find((message) => message.command?.mode === "register_session")?.command.request)
+        .toMatchObject({ requested_agent_id: "agent-0", auth: { scheme: "ed25519" } });
+    });
+    const registration = sentMessages.find((message) => message.command?.mode === "register_session").command.request;
+    verifyProof({
+      operation: "session_register", player_id: registration.player_id, public_key: registration.public_key,
+      nonce: registration.auth.nonce, requested_agent_id: "agent-0", force_rebind: false,
+    }, registration.auth);
+    expect(sentMessages.some((message) => message.type === "prompt_control")).toBe(false);
+    sockets[0].receive({
+      type: "authoritative_recovery_ack",
+      ack: {
+        status: "session_registered", player_id: "local-test-player-bound",
+        session_pubkey: core.state.auth.publicKey, agent_id: "agent-0", session_epoch: 42, binding_epoch: 11,
+      },
+    });
+    await waitFor(() => {
+      const request = sentMessages.find((message) => message.type === "prompt_control")?.command.request;
+      expect(request).toMatchObject({
+        agent_id: "agent-0", request_id: expect.any(String),
+        session_epoch: 42, binding_epoch: 11, expected_authority_epoch: "local-authority",
+        auth: { scheme: "ed25519" },
+      });
+      expect(request).not.toHaveProperty("strong_auth_grant");
+      verifyProof({
+        operation: "prompt_control_apply", preview: false, request_id: request.request_id,
+        agent_id: "agent-0", player_id: request.player_id, public_key: publicKeyHex, nonce: request.auth.nonce,
+        session_epoch: 42, binding_epoch: 11, expected_authority_epoch: "local-authority",
+        expected_version: request.expected_version, system_prompt: "unchanged",
+        short_term_goal: { set: "Keep the forge moving" }, long_term_goal: "unchanged",
+        rollback_target: null, updated_by: request.updated_by,
+      }, request.auth);
+    });
   }, HEAVY_UI_TEST_TIMEOUT_MS);
 
   it("waits for the authoritative snapshot after an enhanced applied receipt", async () => {

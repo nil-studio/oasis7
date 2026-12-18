@@ -1,5 +1,9 @@
 use super::*;
-use std::cell::RefCell;
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    sync::OnceLock,
+};
 
 // Deliberately ordered raw keys: these exercise prefix arithmetic independently
 // of the production codecs' hashes and of Updater's path construction.
@@ -34,9 +38,10 @@ impl Codec for Raw {
         }
     }
 }
+
 #[derive(Default)]
 struct Pages {
-    nodes: BTreeMap<String, Vec<u8>>,
+    nodes: HashMap<String, Vec<u8>>,
     reads: RefCell<Vec<String>>,
 }
 impl MerkleNodeReader for Pages {
@@ -46,6 +51,43 @@ impl MerkleNodeReader for Pages {
         Ok(self.nodes.get(id).cloned())
     }
 }
+
+struct SharedFixture {
+    nodes: HashMap<String, Vec<u8>>,
+    empty: Vec<String>,
+    root: String,
+    keys: Vec<[u8; 32]>,
+}
+
+struct PagesView<'a> {
+    nodes: &'a HashMap<String, Vec<u8>>,
+    omitted: Option<&'a str>,
+    track_reads: Cell<bool>,
+    reads: RefCell<Vec<String>>,
+}
+impl<'a> PagesView<'a> {
+    fn new(nodes: &'a HashMap<String, Vec<u8>>, omitted: Option<&'a str>, track: bool) -> Self {
+        Self {
+            nodes,
+            omitted,
+            track_reads: Cell::new(track),
+            reads: RefCell::new(Vec::new()),
+        }
+    }
+}
+impl MerkleNodeReader for PagesView<'_> {
+    type Node = Vec<u8>;
+    fn read_node(&self, id: &str, _: usize) -> Result<Option<Self::Node>, String> {
+        if self.track_reads.get() {
+            self.reads.borrow_mut().push(id.to_owned());
+        }
+        if self.omitted == Some(id) {
+            return Ok(None);
+        }
+        Ok(self.nodes.get(id).cloned())
+    }
+}
+
 fn store(pages: &mut Pages, node: Node<[u8; 32]>) -> String {
     let bytes = Raw::encode(node).unwrap();
     let id = blake3::hash(&bytes).to_hex().to_string();
@@ -66,8 +108,8 @@ fn tree(pages: &mut Pages, empty: &[String], keys: &[[u8; 32]], depth: usize) ->
     let right = tree(pages, empty, &keys[split..], depth + 1);
     store(pages, Node::Branch { depth, left, right })
 }
-fn scan(
-    pages: &Pages,
+fn scan<R: MerkleNodeReader<Node = Vec<u8>>>(
+    pages: &R,
     empty: &[String],
     root: &str,
     lower: [u8; 32],
@@ -82,33 +124,47 @@ fn scan(
     assert_eq!(count as usize, result.len());
     Ok(result)
 }
-fn fixture() -> (Pages, Vec<String>, String, Vec<[u8; 32]>) {
-    let empty = build_empty_hashes::<Raw>(b"raw-empty").unwrap();
-    let mut keys = vec![[0; 32], [255; 32]];
-    for bit in 0..256 {
-        let mut key = [0; 32];
-        key[bit / 8] = 128 >> (bit % 8);
-        keys.push(key);
-    }
-    keys.sort();
-    let mut pages = Pages::default();
-    let root = tree(&mut pages, &empty, &keys, 0);
-    (pages, empty, root, keys)
+fn shared_fixture() -> &'static SharedFixture {
+    static FIXTURE: OnceLock<SharedFixture> = OnceLock::new();
+    FIXTURE.get_or_init(|| {
+        let empty = build_empty_hashes::<Raw>(b"raw-empty").unwrap();
+        let mut keys = vec![[0; 32], [255; 32]];
+        for bit in 0..256 {
+            let mut key = [0; 32];
+            key[bit / 8] = 128 >> (bit % 8);
+            keys.push(key);
+        }
+        keys.sort();
+        let mut pages = Pages::default();
+        let root = tree(&mut pages, &empty, &keys, 0);
+        SharedFixture {
+            nodes: pages.nodes,
+            empty,
+            root,
+            keys,
+        }
+    })
 }
 
 #[test]
 fn inclusive_ranges_match_independent_oracle_at_every_bit_boundary() {
-    let (pages, empty, root, keys) = fixture();
+    let SharedFixture {
+        nodes,
+        empty,
+        root,
+        keys,
+    } = shared_fixture();
+    let pages = PagesView::new(nodes, None, false);
     assert_eq!(
-        scan(&pages, &empty, &root, [0; 32], [255; 32]).unwrap(),
-        keys
+        scan(&pages, empty, root, [0; 32], [255; 32]).unwrap(),
+        *keys
     );
     for (index, key) in keys.iter().enumerate() {
-        assert_eq!(scan(&pages, &empty, &root, *key, *key).unwrap(), vec![*key]);
+        assert_eq!(scan(&pages, empty, root, *key, *key).unwrap(), vec![*key]);
         if index % 7 == 0 {
             let end = (index + 13).min(keys.len() - 1);
             assert_eq!(
-                scan(&pages, &empty, &root, *key, keys[end]).unwrap(),
+                scan(&pages, empty, root, *key, keys[end]).unwrap(),
                 keys[index..=end]
             );
         }
@@ -116,18 +172,19 @@ fn inclusive_ranges_match_independent_oracle_at_every_bit_boundary() {
     let mut absent = [0; 32];
     absent[31] = 3;
     assert!(
-        scan(&pages, &empty, &root, absent, absent)
+        scan(&pages, empty, root, absent, absent)
             .unwrap()
             .is_empty()
     );
     assert!(
-        scan(&pages, &empty, &empty[0], [0; 32], [255; 32])
+        scan(&pages, empty, &empty[0], [0; 32], [255; 32])
             .unwrap()
             .is_empty()
     );
+    pages.track_reads.set(true);
     pages.reads.borrow_mut().clear();
     assert!(matches!(
-        scan(&pages, &empty, &root, [255; 32], [0; 32]),
+        scan(&pages, empty, root, [255; 32], [0; 32]),
         Err(VisitError::Tree(_))
     ));
     assert!(pages.reads.borrow().is_empty());
@@ -135,24 +192,26 @@ fn inclusive_ranges_match_independent_oracle_at_every_bit_boundary() {
 
 #[test]
 fn future_subtree_is_not_read_but_requested_missing_nodes_fail() {
-    let (mut pages, empty, root, _) = fixture();
-    let Node::Branch { right, .. } = Raw::decode(&pages.nodes[&root]).unwrap() else {
+    let SharedFixture {
+        nodes, empty, root, ..
+    } = shared_fixture();
+    let Node::Branch { right, .. } = Raw::decode(&nodes[root]).unwrap() else {
         panic!()
     };
-    pages.nodes.remove(&right);
+    let pages = PagesView::new(nodes, Some(&right), true);
     let lower = [0; 32];
     let mut upper = [255; 32];
     upper[0] = 127;
-    assert!(scan(&pages, &empty, &root, lower, upper).is_ok());
+    assert!(scan(&pages, empty, root, lower, upper).is_ok());
     assert!(!pages.reads.borrow().contains(&right));
     assert!(matches!(
-        scan(&pages, &empty, &root, [0; 32], [255; 32]),
+        scan(&pages, empty, root, [0; 32], [255; 32]),
         Err(VisitError::Tree(_))
     ));
     // A single requested leaf reads exactly its 257 authenticated path pages.
     pages.reads.borrow_mut().clear();
     assert_eq!(
-        scan(&pages, &empty, &root, lower, lower).unwrap(),
+        scan(&pages, empty, root, lower, lower).unwrap(),
         vec![lower]
     );
     assert_eq!(pages.reads.borrow().len(), DEPTH + 1);
@@ -189,10 +248,13 @@ fn range_does_not_bypass_hash_depth_or_leaf_path_validation() {
 
 #[test]
 fn visitor_failure_stops_before_later_leaves() {
-    let (pages, empty, root, _) = fixture();
+    let SharedFixture {
+        nodes, empty, root, ..
+    } = shared_fixture();
+    let pages = PagesView::new(nodes, None, true);
     let mut calls = 0;
-    let result = Updater::<Raw, _>::new(&pages, &empty, 0).visit_key_range(
-        &root,
+    let result = Updater::<Raw, _>::new(&pages, empty, 0).visit_key_range(
+        root,
         &[0; 32],
         &[255; 32],
         |_| {

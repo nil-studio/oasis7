@@ -3,7 +3,7 @@ use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader, incremental_value::ValueNodeWriter,
 };
 use std::cell::Cell;
-#[path = "incremental_organization_flush.rs"]
+#[path = "incremental_noop_flush.rs"]
 mod flush;
 struct FaultSink<'a, W> {
     sink: &'a mut W,

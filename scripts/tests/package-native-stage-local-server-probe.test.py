@@ -71,7 +71,8 @@ GAME_FIXTURE = (
     '    assert "OASIS7_CHAIN_RUNTIME_BIN" not in os.environ\n'
     'else:\n'
     '    assert sys.argv[1:] == ["--viewer-static-dir", str(bundle / "web"), "--help"]\n'
-    '    assert os.environ["OASIS7_CHAIN_RUNTIME_BIN"] == str(bundle / "bin/oasis7_chain_runtime")\n'
+    '    assert "OASIS7_CHAIN_RUNTIME_BIN" not in os.environ\n'
+    '    assert os.environ["OASIS7_LOCAL_SERVER_BIN"] == str(bundle / "bin/oasis7_local_server")\n'
     '    assert (bundle / "web").is_dir()\n'
     'assert Path.cwd() == Path(os.environ["HOME"]).parent\n'
     'assert os.environ["HOME"] == os.environ["TMPDIR"]\n'
@@ -95,6 +96,7 @@ def emitted_launcher_scripts():
         script = bundle.split(start, 1)[1].split('\nLAUNCH"', 1)[0]
         return (script.replace(r'\"', '"').replace(r'\$', '$')
                 .replace('$CHAIN_BIN_NAME', 'oasis7_chain_runtime')
+                .replace('$LOCAL_SERVER_BIN_NAME', 'oasis7_local_server')
                 .replace('$LAUNCHER_BIN_NAME', 'oasis7_game_launcher') + '\n')
 
     names = ('game', 'client')

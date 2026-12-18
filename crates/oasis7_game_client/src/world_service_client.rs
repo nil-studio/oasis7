@@ -9,10 +9,24 @@ use crate::{WorldServiceClientError, WorldServiceQueryState, authority};
 use oasis7_client_api::world_service::*;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
+
+/// Borrowed fields of the original signed scheduler request. The profile
+/// interprets its own payload. The SDK checks the identity against the proof.
+pub struct TerminalPrefixRef<'a> {
+    pub agent_id: &'a str,
+    pub writer_public_key: &'a str,
+    pub delegation_generation: u64,
+    pub request: &'a oasis7_agent_api::ContinuousAgentRequestContextV1,
+}
+
 pub trait ClientWorldProfile: Clone + std::fmt::Debug {
     type Projection: FormalReadProjection;
     type Chat: Serialize + DeserializeOwned + Clone + PartialEq + std::fmt::Debug;
     type Scheduler: Serialize + DeserializeOwned + Clone + PartialEq + std::fmt::Debug;
+    /// Only profiles with a typed ProviderPrefix may opt in to terminal recovery.
+    fn terminal_prefix(_original: &Payload<Self>) -> Option<TerminalPrefixRef<'_>> {
+        None
+    }
     fn derive_correlation(
         world: WorldIdentity,
         payload: &Payload<Self>,
@@ -27,6 +41,16 @@ pub trait ClientWorldProfile: Clone + std::fmt::Debug {
         >,
     ) -> Result<(), String>;
     fn validate_canonical_result(key: &str, value: &Value) -> Result<(), String>;
+    /// Validate a decoded retained result. Profiles with JSON-only validators keep their codec.
+    fn validate_retained_result(
+        key: &str,
+        result: &CanonicalIntentResultV1<Self>,
+    ) -> Result<(), String> {
+        Self::validate_canonical_result(
+            key,
+            &serde_json::to_value(result).map_err(|e| e.to_string())?,
+        )
+    }
 }
 pub type Payload<H> = oasis7_client_api::world_service_wire::WorldServicePayloadV1<
     <H as ClientWorldProfile>::Chat,
@@ -61,6 +85,7 @@ mod changes;
 mod operations;
 #[path = "world_service_client_terminal_recovery.rs"]
 mod terminal_recovery;
+pub use terminal_recovery::validate_terminal_prefix_identity;
 pub trait WorldServicePort<H: ClientWorldProfile> {
     fn describe(&self) -> Result<DescribeWorldResponse, WorldServiceClientError>;
     fn submit(

@@ -195,10 +195,12 @@ fn llm_agent_clamps_schedule_recipe_batches_by_available_hardware() {
     );
 
     let trace = behavior.take_decision_trace().expect("trace");
-    assert!(trace
-        .llm_step_trace
-        .iter()
-        .any(|step| step.output_summary.contains("batches clamped")));
+    assert!(
+        trace
+            .llm_step_trace
+            .iter()
+            .any(|step| step.output_summary.contains("batches clamped"))
+    );
 }
 
 #[test]
@@ -236,9 +238,10 @@ fn llm_agent_reroutes_schedule_recipe_to_harvest_when_electricity_is_insufficien
     );
 
     let trace = behavior.take_decision_trace().expect("trace");
-    assert!(trace.llm_step_trace.iter().any(|step| step
-        .output_summary
-        .contains("schedule_recipe electricity precheck rerouted")));
+    assert!(trace.llm_step_trace.iter().any(|step| {
+        step.output_summary
+            .contains("schedule_recipe electricity precheck rerouted")
+    }));
 }
 
 #[test]
@@ -264,9 +267,10 @@ fn llm_agent_reroutes_move_agent_to_harvest_when_electricity_is_insufficient() {
     );
 
     let trace = behavior.take_decision_trace().expect("trace");
-    assert!(trace.llm_step_trace.iter().any(|step| step
-        .output_summary
-        .contains("move_agent electricity precheck rerouted")));
+    assert!(trace.llm_step_trace.iter().any(|step| {
+        step.output_summary
+            .contains("move_agent electricity precheck rerouted")
+    }));
 }
 
 #[test]
@@ -292,10 +296,12 @@ fn llm_agent_rewrites_execute_until_wait_action_to_actionable_harvest() {
 
     let trace = behavior.take_decision_trace().expect("trace");
     assert!(trace.parse_error.is_none());
-    assert!(trace
-        .llm_step_trace
-        .iter()
-        .any(|step| step.output_summary.contains("decision_rewrite={")));
+    assert!(
+        trace
+            .llm_step_trace
+            .iter()
+            .any(|step| step.output_summary.contains("decision_rewrite={"))
+    );
 
     behavior.on_action_result(&ActionResult {
         action: Action::HarvestRadiation {
@@ -345,10 +351,12 @@ fn llm_agent_clamps_execute_until_harvest_action_to_configured_cap() {
     );
 
     let trace = behavior.take_decision_trace().expect("trace");
-    assert!(trace
-        .llm_step_trace
-        .iter()
-        .any(|step| step.output_summary.contains("max_amount clamped")));
+    assert!(
+        trace
+            .llm_step_trace
+            .iter()
+            .any(|step| step.output_summary.contains("max_amount clamped"))
+    );
 }
 
 #[test]
@@ -371,14 +379,18 @@ fn llm_agent_clamps_execute_until_harvest_max_ticks_to_short_cap() {
         AgentDecision::Act(Action::HarvestRadiation { max_amount: 8, .. })
     ));
     let first_trace = behavior.take_decision_trace().expect("first trace");
-    assert!(first_trace
-        .llm_step_trace
-        .iter()
-        .any(|step| step.output_summary.contains("max_ticks=3")));
-    assert!(first_trace
-        .llm_step_trace
-        .iter()
-        .any(|step| step.output_summary.contains("max_ticks clamped")));
+    assert!(
+        first_trace
+            .llm_step_trace
+            .iter()
+            .any(|step| step.output_summary.contains("max_ticks=3"))
+    );
+    assert!(
+        first_trace
+            .llm_step_trace
+            .iter()
+            .any(|step| step.output_summary.contains("max_ticks clamped"))
+    );
 
     for offset in 0..4_u64 {
         behavior.on_action_result(&ActionResult {
@@ -516,19 +528,23 @@ fn llm_agent_collapses_multiple_tool_calls_in_single_turn() {
 
     let trace = behavior.take_decision_trace().expect("trace");
     assert!(trace.parse_error.is_none());
-    assert!(trace
-        .llm_output
-        .as_deref()
-        .is_some_and(|output| output.contains("---")));
+    assert!(
+        trace
+            .llm_output
+            .as_deref()
+            .is_some_and(|output| output.contains("---"))
+    );
     let notes = trace
         .llm_chat_messages
         .iter()
         .filter(|msg| matches!(msg.role, LlmChatRole::System))
         .map(|msg| msg.content.as_str())
         .collect::<Vec<_>>();
-    assert!(notes
-        .iter()
-        .any(|note| note.contains("multi-turn output collapsed by guardrail")));
+    assert!(
+        notes
+            .iter()
+            .any(|note| note.contains("multi-turn output collapsed by guardrail"))
+    );
 }
 
 #[test]
@@ -901,206 +917,8 @@ fn llm_parse_turn_response_normalizes_module_alias_name() {
 }
 
 #[test]
-fn llm_agent_reroutes_mine_compound_from_depleted_location_to_alternative_location() {
-    let client = MockClient {
-        output: Some(
-            r#"{"decision":"mine_compound","owner":"self","location_id":"loc-home","compound_mass_g":3000}"#
-                .to_string(),
-        ),
-        err: None,
-    };
-    let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
-    behavior.on_action_result(&ActionResult {
-        action: Action::MineCompound {
-            owner: ResourceOwner::Agent {
-                agent_id: "agent-1".to_string(),
-            },
-            location_id: "loc-home".to_string(),
-            compound_mass_g: 3_000,
-        },
-        action_id: 613,
-        success: false,
-        event: WorldEvent {
-            id: 713,
-            time: 162,
-            kind: WorldEventKind::ActionRejected {
-                reason: RejectReason::InsufficientResource {
-                    owner: ResourceOwner::Location {
-                        location_id: "loc-home".to_string(),
-                    },
-                    kind: ResourceKind::Data,
-                    requested: 3_000,
-                    available: 0,
-                },
-            },
-            runtime_event: None,
-        },
-    });
-
-    let mut observation = make_observation();
-    observation.visible_locations = vec![
-        ObservedLocation {
-            location_id: "loc-home".to_string(),
-            name: "home".to_string(),
-            pos: GeoPos {
-                x_cm: 0,
-                y_cm: 0,
-                z_cm: 0,
-            },
-            profile: Default::default(),
-            distance_cm: 0,
-        },
-        ObservedLocation {
-            location_id: "loc-alt".to_string(),
-            name: "alt".to_string(),
-            pos: GeoPos {
-                x_cm: 700_000,
-                y_cm: 0,
-                z_cm: 0,
-            },
-            profile: Default::default(),
-            distance_cm: 700_000,
-        },
-    ];
-    observation.time = 163;
-
-    let decision = behavior.decide(&observation);
-    assert_eq!(
-        decision,
-        AgentDecision::Act(Action::MoveAgent {
-            agent_id: "agent-1".to_string(),
-            to: "loc-alt".to_string(),
-        })
-    );
-
-    let trace = behavior.take_decision_trace().expect("trace");
-    assert!(trace
-        .llm_step_trace
-        .iter()
-        .any(|step| step.output_summary.contains("rerouted to move_agent")));
-}
-
-#[test]
-fn llm_agent_skips_depleted_location_during_cooldown_window() {
-    let client = MockClient {
-        output: Some(
-            r#"{"decision":"mine_compound","owner":"self","location_id":"loc-home","compound_mass_g":3000}"#
-                .to_string(),
-        ),
-        err: None,
-    };
-    let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
-
-    behavior.on_action_result(&ActionResult {
-        action: Action::MineCompound {
-            owner: ResourceOwner::Agent {
-                agent_id: "agent-1".to_string(),
-            },
-            location_id: "loc-home".to_string(),
-            compound_mass_g: 3_000,
-        },
-        action_id: 1_000,
-        success: false,
-        event: WorldEvent {
-            id: 1_001,
-            time: 220,
-            kind: WorldEventKind::ActionRejected {
-                reason: RejectReason::InsufficientResource {
-                    owner: ResourceOwner::Location {
-                        location_id: "loc-home".to_string(),
-                    },
-                    kind: ResourceKind::Data,
-                    requested: 3_000,
-                    available: 0,
-                },
-            },
-            runtime_event: None,
-        },
-    });
-
-    let mut observation = make_observation();
-    observation.time = 221;
-    observation.visible_locations = vec![
-        ObservedLocation {
-            location_id: "loc-home".to_string(),
-            name: "home".to_string(),
-            pos: GeoPos {
-                x_cm: 0,
-                y_cm: 0,
-                z_cm: 0,
-            },
-            profile: Default::default(),
-            distance_cm: 0,
-        },
-        ObservedLocation {
-            location_id: "loc-alt".to_string(),
-            name: "alt".to_string(),
-            pos: GeoPos {
-                x_cm: 700_000,
-                y_cm: 0,
-                z_cm: 0,
-            },
-            profile: Default::default(),
-            distance_cm: 700_000,
-        },
-    ];
-
-    let decision = behavior.decide(&observation);
-    assert_eq!(
-        decision,
-        AgentDecision::Act(Action::MoveAgent {
-            agent_id: "agent-1".to_string(),
-            to: "loc-alt".to_string(),
-        })
-    );
-
-    let trace = behavior.take_decision_trace().expect("trace");
-    assert!(trace.llm_step_trace.iter().any(|step| step
-        .output_summary
-        .contains("cooldown guardrail rerouted to move_agent")));
-}
-
-#[test]
-fn llm_agent_allows_retry_depleted_location_after_cooldown_expires() {
-    let client = MockClient {
-        output: Some(
-            r#"{"decision":"mine_compound","owner":"self","location_id":"loc-home","compound_mass_g":3000}"#
-                .to_string(),
-        ),
-        err: None,
-    };
-    let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
-
-    behavior.on_action_result(&ActionResult {
-        action: Action::MineCompound {
-            owner: ResourceOwner::Agent {
-                agent_id: "agent-1".to_string(),
-            },
-            location_id: "loc-home".to_string(),
-            compound_mass_g: 3_000,
-        },
-        action_id: 1_002,
-        success: false,
-        event: WorldEvent {
-            id: 1_003,
-            time: 230,
-            kind: WorldEventKind::ActionRejected {
-                reason: RejectReason::InsufficientResource {
-                    owner: ResourceOwner::Location {
-                        location_id: "loc-home".to_string(),
-                    },
-                    kind: ResourceKind::Data,
-                    requested: 3_000,
-                    available: 0,
-                },
-            },
-            runtime_event: None,
-        },
-    });
-
-    let mut observation = make_observation();
-    observation.time = 240;
-    observation.visible_locations = vec![ObservedLocation {
+fn llm_agent_reroutes_depleted_location_during_cooldown_and_retries_after_expiry() {
+    let loc_home = ObservedLocation {
         location_id: "loc-home".to_string(),
         name: "home".to_string(),
         pos: GeoPos {
@@ -1110,25 +928,99 @@ fn llm_agent_allows_retry_depleted_location_after_cooldown_expires() {
         },
         profile: Default::default(),
         distance_cm: 0,
-    }];
+    };
+    let loc_alt = ObservedLocation {
+        location_id: "loc-alt".to_string(),
+        name: "alt".to_string(),
+        pos: GeoPos {
+            x_cm: 700_000,
+            y_cm: 0,
+            z_cm: 0,
+        },
+        profile: Default::default(),
+        distance_cm: 700_000,
+    };
 
-    let decision = behavior.decide(&observation);
-    assert_eq!(
-        decision,
-        AgentDecision::Act(Action::MineCompound {
-            owner: ResourceOwner::Agent {
-                agent_id: "agent-1".to_string(),
+    for (reject_time, decide_time, include_alt, expect_reroute) in [
+        (220_u64, 221_u64, true, true),
+        (230_u64, 240_u64, false, false),
+    ] {
+        let client = MockClient {
+            output: Some(
+                r#"{"decision":"mine_compound","owner":"self","location_id":"loc-home","compound_mass_g":3000}"#
+                    .to_string(),
+            ),
+            err: None,
+        };
+        let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
+        behavior.on_action_result(&ActionResult {
+            action: Action::MineCompound {
+                owner: ResourceOwner::Agent {
+                    agent_id: "agent-1".to_string(),
+                },
+                location_id: "loc-home".to_string(),
+                compound_mass_g: 3_000,
             },
-            location_id: "loc-home".to_string(),
-            compound_mass_g: 3_000,
-        })
-    );
+            action_id: 1_000,
+            success: false,
+            event: WorldEvent {
+                id: 1_001,
+                time: reject_time,
+                kind: WorldEventKind::ActionRejected {
+                    reason: RejectReason::InsufficientResource {
+                        owner: ResourceOwner::Location {
+                            location_id: "loc-home".to_string(),
+                        },
+                        kind: ResourceKind::Data,
+                        requested: 3_000,
+                        available: 0,
+                    },
+                },
+                runtime_event: None,
+            },
+        });
 
-    let trace = behavior.take_decision_trace().expect("trace");
-    assert!(!trace
-        .llm_step_trace
-        .iter()
-        .any(|step| step.output_summary.contains("cooldown guardrail rerouted")));
+        let mut observation = make_observation();
+        observation.time = decide_time;
+        observation.visible_locations = if include_alt {
+            vec![loc_home.clone(), loc_alt.clone()]
+        } else {
+            vec![loc_home.clone()]
+        };
+
+        let decision = behavior.decide(&observation);
+        let trace = behavior.take_decision_trace().expect("trace");
+        if expect_reroute {
+            assert_eq!(
+                decision,
+                AgentDecision::Act(Action::MoveAgent {
+                    agent_id: "agent-1".to_string(),
+                    to: "loc-alt".to_string(),
+                })
+            );
+            assert!(trace.llm_step_trace.iter().any(|step| {
+                step.output_summary
+                    .contains("cooldown guardrail rerouted to move_agent")
+            }));
+        } else {
+            assert_eq!(
+                decision,
+                AgentDecision::Act(Action::MineCompound {
+                    owner: ResourceOwner::Agent {
+                        agent_id: "agent-1".to_string(),
+                    },
+                    location_id: "loc-home".to_string(),
+                    compound_mass_g: 3_000,
+                })
+            );
+            assert!(
+                !trace
+                    .llm_step_trace
+                    .iter()
+                    .any(|step| step.output_summary.contains("cooldown guardrail rerouted"))
+            );
+        }
+    }
 }
 
 #[test]

@@ -1,6 +1,5 @@
 #[cfg(test)]
-#[path = "host/formal_read_fixtures.rs"]
-mod formal_read_fixtures;
+use oasis7_legacy_viewer_host::formal_read_fixtures;
 
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -26,6 +25,8 @@ use serde::Serialize;
 use tracing::{Level, error, info};
 #[path = "host/agent_claim_api.rs"]
 mod agent_claim_api;
+#[path = "host/runtime_submission.rs"]
+mod runtime_submission;
 #[path = "host/balances_api.rs"]
 mod balances_api;
 #[path = "host/signer_derivation.rs"]
@@ -65,6 +66,9 @@ mod execution_role;
 mod explorer_p0_api;
 #[path = "host/feedback_submit_api.rs"]
 mod feedback_submit_api;
+#[cfg(unix)]
+#[path = "host/formal_bft_fixed_read_http.rs"]
+mod formal_bft_fixed_read_http;
 #[cfg(unix)]
 #[path = "host/formal_bft_header_cli.rs"]
 mod formal_bft_header_cli;
@@ -110,16 +114,17 @@ mod formal_live_history;
 #[path = "host/formal_live_reconcile.rs"]
 mod formal_live_reconcile;
 #[cfg(unix)]
-#[allow(dead_code)] // Compatible preparation, not yet wired into an active recovery owner.
 #[path = "host/formal_live_recovery_original_adapter.rs"]
 mod formal_live_recovery_original_adapter;
 #[cfg(unix)]
-#[allow(dead_code)] // Awaiting exact real owner enqueue/Frozen adapter slice.
 #[path = "host/formal_live_original_pending_producer.rs"]
 mod formal_live_original_pending_producer;
 #[cfg(test)]
 #[path = "host/formal_live_recovery_test_support.rs"]
 mod formal_live_recovery_test_support;
+#[cfg(all(test, any(unix, feature = "test_tier_full")))]
+#[path = "host/formal_live_survivor_participant_policy.rs"]
+mod formal_live_survivor_participant_policy;
 #[cfg(unix)]
 #[path = "host/formal_live_runtime.rs"]
 mod formal_live_runtime;
@@ -284,6 +289,12 @@ const STORAGE_METRICS_REFRESH_INTERVAL: Duration = Duration::from_secs(30);
 use crate::execution_config::{
     EXECUTION_BRIDGE_RETENTION_DEGRADED_MARKER, release_security_policy_for_storage_profile,
 };
+
+// Both JSON parsers need one callback type independent of the request type.
+// serde_ignored carries it through every nested visitor and deserializer.
+fn mark_ignored_field(ignored: &mut bool) -> impl for<'a> FnMut(serde_ignored::Path<'a>) + '_ {
+    move |_| *ignored = true
+}
 
 #[derive(Debug, Clone)]
 pub struct RuntimePaths {

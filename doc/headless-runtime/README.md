@@ -1,6 +1,5 @@
 # headless-runtime 文档索引（原 nonviewer）
 
-审计轮次: 10
 
 ## 说明
 - 模块目录已从旧名称 `nonviewer` 重命名为 `headless-runtime`。
@@ -19,7 +18,7 @@
 - 想确认模块是否还有活跃执行项及最近一次完成的范围：读对应 PR/已有 Task、实际 CI 与评审证据。
 - 想理解旧 `nonviewer` 命名及已退役专题的追溯边界：读上面的“说明”。
 - 想查生命周期 / 鉴权一致性自检入口：先读 `doc/headless-runtime/checklists/lifecycle-auth-consistency-checklist.md`。
-- 想查长稳归档、事故追溯或 release gate 对接模板：进入 `doc/headless-runtime/templates/`。
+- 想查长稳归档、事故追溯或 release gate 对接模板：进入 [`templates/longrun-archive-incident-template.md`](templates/longrun-archive-incident-template.md) 与 [`templates/headless-runtime-release-gate-linkage.md`](templates/headless-runtime-release-gate-linkage.md)。
 
 ## 模块职责
 - 维护无界面运行链路的生命周期、鉴权与长稳追溯口径。

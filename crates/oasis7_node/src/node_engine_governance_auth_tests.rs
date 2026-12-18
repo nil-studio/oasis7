@@ -198,3 +198,81 @@ fn malformed_raw_admission_and_malformed_proof_never_reach_oracle() {
         ordinary.payload_cbor.len()
     );
 }
+
+#[test]
+fn fresh_proposal_retains_actions_across_paid_inspection_pressure_and_failure() {
+    use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
+    let action = registration(1);
+    let backing = action.payload_cbor.as_ptr();
+    let payload = action.payload_cbor.len();
+    let bytes =
+        crate::consensus_support::proposal_action_copy_layout(std::slice::from_ref(&action))
+            .unwrap();
+    let (config, mut engine) = queued(vec![action]);
+    engine.validators = BTreeMap::from([(config.node_id.clone(), 60), ("peer".to_string(), 40)]);
+    engine.total_stake = 100;
+    engine.required_stake = 67;
+    engine.auto_attest_all_validators = false;
+    engine.next_slot = (0..100)
+        .find(|slot| engine.expected_proposer(*slot).as_deref() == Some(config.node_id.as_str()))
+        .unwrap();
+    let first = engine
+        .propose_next_head(&config.node_id, &config.world_id, 1)
+        .unwrap();
+    assert_eq!(first.status, PosConsensusStatus::Pending);
+    assert!(first.committed_actions.is_empty());
+    assert_eq!(engine.pending_action_reservation_bytes(), payload);
+    assert_eq!(
+        engine.pending.as_ref().unwrap().committed_actions[0]
+            .payload_cbor
+            .as_ptr(),
+        backing
+    );
+    engine.auto_attest_all_validators = true;
+    assert_eq!(
+        engine.advance_pending_attestations(2).unwrap().status,
+        PosConsensusStatus::Committed
+    );
+    engine.action_merge_memory = MemoryBudget::new(bytes, 0).unwrap();
+    let other = engine
+        .action_merge_memory
+        .reserve(1, MemoryClass::Ordinary)
+        .unwrap();
+    assert!(
+        engine
+            .inspect_paid_local_actions::<()>(&config.node_id, &config.world_id, 3, |_| panic!(
+                "unpaid callback"
+            ))
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(engine.action_merge_memory.used(), 1);
+    drop(other);
+    let err = engine
+        .inspect_paid_local_actions::<()>(&config.node_id, &config.world_id, 3, |context| {
+            assert_eq!(engine.action_merge_memory.used(), bytes);
+            assert_ne!(context.committed_actions[0].payload_cbor.as_ptr(), backing);
+            Err("inspection failed".into())
+        })
+        .unwrap_err();
+    assert!(matches!(err, NodeError::Execution { .. }));
+    assert_eq!(engine.action_merge_memory.used(), 0);
+    let result = engine
+        .inspect_paid_local_actions(&config.node_id, &config.world_id, 4, |context| {
+            assert_eq!(
+                context.committed_actions,
+                engine.pending.as_ref().unwrap().committed_actions
+            );
+            Ok(context.committed_actions.len())
+        })
+        .unwrap();
+    assert_eq!(result, Some(1));
+    assert_eq!(engine.action_merge_memory.used(), 0);
+    assert_eq!(engine.pending_action_reservation_bytes(), payload);
+    assert_eq!(
+        engine.pending.as_ref().unwrap().committed_actions[0]
+            .payload_cbor
+            .as_ptr(),
+        backing
+    );
+}

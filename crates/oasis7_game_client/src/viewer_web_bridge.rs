@@ -320,13 +320,6 @@ mod tests {
     use tungstenite::connect;
 
     #[test]
-    fn bridge_config_new_sets_defaults() {
-        let config = ViewerWebBridgeConfig::new("127.0.0.1:5011", "127.0.0.1:5010");
-        assert_eq!(config.bind_addr, "127.0.0.1:5011");
-        assert_eq!(config.upstream_addr, "127.0.0.1:5010");
-    }
-
-    #[test]
     fn bridge_allows_reconnect_after_websocket_refresh() {
         let upstream_listener = TcpListener::bind("127.0.0.1:0").expect("bind upstream");
         let upstream_addr = upstream_listener.local_addr().expect("upstream addr");

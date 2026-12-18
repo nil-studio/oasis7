@@ -459,10 +459,12 @@ fn llm_agent_clamps_harvest_max_amount_to_configured_cap() {
     );
 
     let trace = behavior.take_decision_trace().expect("trace");
-    assert!(trace
-        .llm_step_trace
-        .iter()
-        .any(|step| step.output_summary.contains("max_amount clamped")));
+    assert!(
+        trace
+            .llm_step_trace
+            .iter()
+            .any(|step| step.output_summary.contains("max_amount clamped"))
+    );
 }
 
 #[test]
@@ -535,83 +537,130 @@ fn llm_agent_prechecks_schedule_recipe_location_and_reroutes_to_move_agent() {
     );
 
     let trace = behavior.take_decision_trace().expect("trace");
-    assert!(trace.llm_step_trace.iter().any(|step| step
-        .output_summary
-        .contains("factory location precheck rerouted")));
+    assert!(trace.llm_step_trace.iter().any(|step| {
+        step.output_summary
+            .contains("factory location precheck rerouted")
+    }));
 }
 
 #[test]
-fn llm_agent_normalizes_schedule_factory_id_from_kind_alias() {
-    let client = MockClient {
-        output: Some(
-            r#"{"decision":"schedule_recipe","owner":"self","factory_id":"factory.assembler.mk1","recipe_id":"recipe.assembler.control_chip","batches":1}"#
-                .to_string(),
-        ),
-        err: None,
-    };
-    let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
-    behavior.on_action_result(&ActionResult {
-        action: Action::BuildFactory {
-            owner: ResourceOwner::Agent {
-                agent_id: "agent-1".to_string(),
+fn llm_agent_factory_guardrails_normalize_and_reroute_single_known_factory_decisions() {
+    let cases = [
+        (
+            r#"{"decision":"schedule_recipe","owner":"self","factory_id":"factory.assembler.mk1","recipe_id":"recipe.assembler.control_chip","batches":1}"#,
+            "factory.alpha",
+            "factory.assembler.mk1",
+            10_i64,
+            Action::ScheduleRecipe {
+                owner: ResourceOwner::Agent {
+                    agent_id: "agent-1".to_string(),
+                },
+                factory_id: "factory.alpha".to_string(),
+                recipe_id: "recipe.assembler.control_chip".to_string(),
+                batches: 1,
             },
-            location_id: "loc-home".to_string(),
-            factory_id: "factory.alpha".to_string(),
-            factory_kind: "factory.assembler.mk1".to_string(),
-        },
-        action_id: 531,
-        success: true,
-        event: WorldEvent {
-            id: 631,
-            time: 140,
-            kind: WorldEventKind::FactoryBuilt {
+            "factory_id normalized by guardrail",
+        ),
+        (
+            r#"{"decision":"schedule_recipe","owner":"self","factory_id":"factory.assembler.mk1.0","recipe_id":"recipe.assembler.control_chip","batches":1}"#,
+            "factory.power.1",
+            "factory.power.radiation.mk1",
+            0_i64,
+            Action::BuildFactory {
                 owner: ResourceOwner::Agent {
                     agent_id: "agent-1".to_string(),
                 },
                 location_id: "loc-home".to_string(),
-                factory_id: "factory.alpha".to_string(),
+                factory_id: "factory.assembler.mk1".to_string(),
                 factory_kind: "factory.assembler.mk1".to_string(),
-                electricity_cost: 10,
-                hardware_cost: 5,
             },
-            runtime_event: None,
-        },
-    });
-
-    let mut observation = make_observation();
-    observation.visible_locations = vec![ObservedLocation {
-        location_id: "loc-home".to_string(),
-        name: "home".to_string(),
-        pos: GeoPos {
-            x_cm: 0,
-            y_cm: 0,
-            z_cm: 0,
-        },
-        profile: Default::default(),
-        distance_cm: 0,
-    }];
-    observation
-        .self_resources
-        .add(ResourceKind::Data, 10)
-        .expect("add test hardware");
-
-    let decision = behavior.decide(&observation);
-    assert_eq!(
-        decision,
-        AgentDecision::Act(Action::ScheduleRecipe {
-            owner: ResourceOwner::Agent {
-                agent_id: "agent-1".to_string(),
+            "missing required factory kind rerouted to build_factory",
+        ),
+        (
+            r#"{"decision":"build_factory","owner":"self","location_id":"loc-home","factory_id":"factory.assembler.mk1","factory_kind":"factory.assembler.mk1"}"#,
+            "factory.alpha",
+            "factory.assembler.mk1",
+            16_i64,
+            Action::ScheduleRecipe {
+                owner: ResourceOwner::Agent {
+                    agent_id: "agent-1".to_string(),
+                },
+                factory_id: "factory.alpha".to_string(),
+                recipe_id: "recipe.assembler.gear".to_string(),
+                batches: 1,
             },
-            factory_id: "factory.alpha".to_string(),
-            recipe_id: "recipe.assembler.control_chip".to_string(),
-            batches: 1,
-        })
-    );
+            "build_factory dedup guardrail rerouted to schedule_recipe",
+        ),
+    ];
 
-    let trace = behavior.take_decision_trace().expect("trace");
-    assert!(trace.llm_step_trace.iter().any(|step| step
-        .output_summary
-        .contains("factory_id normalized by guardrail")));
+    for (idx, (raw_output, built_id, built_kind, data_amount, expected_action, expected_summary)) in
+        cases.into_iter().enumerate()
+    {
+        let client = MockClient {
+            output: Some(raw_output.to_string()),
+            err: None,
+        };
+        let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
+        let seq = idx as u64;
+        behavior.on_action_result(&ActionResult {
+            action: Action::BuildFactory {
+                owner: ResourceOwner::Agent {
+                    agent_id: "agent-1".to_string(),
+                },
+                location_id: "loc-home".to_string(),
+                factory_id: built_id.to_string(),
+                factory_kind: built_kind.to_string(),
+            },
+            action_id: 531 + seq,
+            success: true,
+            event: WorldEvent {
+                id: 631 + seq,
+                time: 140 + seq,
+                kind: WorldEventKind::FactoryBuilt {
+                    owner: ResourceOwner::Agent {
+                        agent_id: "agent-1".to_string(),
+                    },
+                    location_id: "loc-home".to_string(),
+                    factory_id: built_id.to_string(),
+                    factory_kind: built_kind.to_string(),
+                    electricity_cost: 10,
+                    hardware_cost: 5,
+                },
+                runtime_event: None,
+            },
+        });
+
+        let mut observation = make_observation();
+        observation.visible_locations = vec![ObservedLocation {
+            location_id: "loc-home".to_string(),
+            name: "home".to_string(),
+            pos: GeoPos {
+                x_cm: 0,
+                y_cm: 0,
+                z_cm: 0,
+            },
+            profile: Default::default(),
+            distance_cm: 0,
+        }];
+        if data_amount > 0 {
+            observation
+                .self_resources
+                .add(ResourceKind::Data, data_amount)
+                .expect("add test data");
+        }
+
+        let decision = behavior.decide(&observation);
+        assert_eq!(decision, AgentDecision::Act(expected_action));
+
+        let trace = behavior.take_decision_trace().expect("trace");
+        assert!(
+            trace
+                .llm_step_trace
+                .iter()
+                .any(|step| step.output_summary.contains(expected_summary)),
+            "missing `{expected_summary}` in step trace"
+        );
+    }
 }
 
 #[test]
@@ -703,245 +752,79 @@ fn llm_agent_reroutes_schedule_recipe_from_incompatible_factory_to_compatible_fa
 }
 
 #[test]
-fn llm_agent_reroutes_schedule_recipe_to_build_required_factory_when_kind_missing() {
-    let client = MockClient {
-        output: Some(
-            r#"{"decision":"schedule_recipe","owner":"self","factory_id":"factory.assembler.mk1.0","recipe_id":"recipe.assembler.control_chip","batches":1}"#
-                .to_string(),
+fn llm_agent_build_factory_normalizes_unknown_location_to_current_or_nearest_visible() {
+    for (raw_loc, visible_locations, expected_loc) in [
+        (
+            "loc.unknown",
+            vec![ObservedLocation {
+                location_id: "loc-home".to_string(),
+                name: "home".to_string(),
+                pos: GeoPos {
+                    x_cm: 0,
+                    y_cm: 0,
+                    z_cm: 0,
+                },
+                profile: Default::default(),
+                distance_cm: 0,
+            }],
+            "loc-home",
         ),
-        err: None,
-    };
-    let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
+        (
+            "loc.current",
+            vec![
+                ObservedLocation {
+                    location_id: "loc-nearest".to_string(),
+                    name: "near".to_string(),
+                    pos: GeoPos {
+                        x_cm: 50_000,
+                        y_cm: 0,
+                        z_cm: 0,
+                    },
+                    profile: Default::default(),
+                    distance_cm: 50_000,
+                },
+                ObservedLocation {
+                    location_id: "loc-far".to_string(),
+                    name: "far".to_string(),
+                    pos: GeoPos {
+                        x_cm: 200_000,
+                        y_cm: 0,
+                        z_cm: 0,
+                    },
+                    profile: Default::default(),
+                    distance_cm: 200_000,
+                },
+            ],
+            "loc-nearest",
+        ),
+    ] {
+        let client = MockClient {
+            output: Some(format!(
+                r#"{{"decision":"build_factory","owner":"self","location_id":"{raw_loc}","factory_id":"factory.assembler.mk1","factory_kind":"factory.assembler.mk1"}}"#
+            )),
+            err: None,
+        };
+        let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
+        let mut observation = make_observation();
+        observation.visible_locations = visible_locations;
 
-    behavior.on_action_result(&ActionResult {
-        action: Action::BuildFactory {
-            owner: ResourceOwner::Agent {
-                agent_id: "agent-1".to_string(),
-            },
-            location_id: "loc-home".to_string(),
-            factory_id: "factory.power.1".to_string(),
-            factory_kind: "factory.power.radiation.mk1".to_string(),
-        },
-        action_id: 2100,
-        success: true,
-        event: WorldEvent {
-            id: 3100,
-            time: 182,
-            kind: WorldEventKind::FactoryBuilt {
+        let decision = behavior.decide(&observation);
+        assert_eq!(
+            decision,
+            AgentDecision::Act(Action::BuildFactory {
                 owner: ResourceOwner::Agent {
                     agent_id: "agent-1".to_string(),
                 },
-                location_id: "loc-home".to_string(),
-                factory_id: "factory.power.1".to_string(),
-                factory_kind: "factory.power.radiation.mk1".to_string(),
-                electricity_cost: 8,
-                hardware_cost: 4,
-            },
-            runtime_event: None,
-        },
-    });
-
-    let mut observation = make_observation();
-    observation.visible_locations = vec![ObservedLocation {
-        location_id: "loc-home".to_string(),
-        name: "home".to_string(),
-        pos: GeoPos {
-            x_cm: 0,
-            y_cm: 0,
-            z_cm: 0,
-        },
-        profile: Default::default(),
-        distance_cm: 0,
-    }];
-
-    let decision = behavior.decide(&observation);
-    assert_eq!(
-        decision,
-        AgentDecision::Act(Action::BuildFactory {
-            owner: ResourceOwner::Agent {
-                agent_id: "agent-1".to_string(),
-            },
-            location_id: "loc-home".to_string(),
-            factory_id: "factory.assembler.mk1".to_string(),
-            factory_kind: "factory.assembler.mk1".to_string(),
-        })
-    );
-
-    let trace = behavior.take_decision_trace().expect("trace");
-    assert!(trace.llm_step_trace.iter().any(|step| step
-        .output_summary
-        .contains("missing required factory kind rerouted to build_factory")));
-}
-
-#[test]
-fn llm_agent_reroutes_duplicate_build_factory_to_schedule_on_known_factory() {
-    let client = MockClient {
-        output: Some(
-            r#"{"decision":"build_factory","owner":"self","location_id":"loc-home","factory_id":"factory.assembler.mk1","factory_kind":"factory.assembler.mk1"}"#
-                .to_string(),
-        ),
-        err: None,
-    };
-    let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
-    behavior.on_action_result(&ActionResult {
-        action: Action::BuildFactory {
-            owner: ResourceOwner::Agent {
-                agent_id: "agent-1".to_string(),
-            },
-            location_id: "loc-home".to_string(),
-            factory_id: "factory.alpha".to_string(),
-            factory_kind: "factory.assembler.mk1".to_string(),
-        },
-        action_id: 532,
-        success: true,
-        event: WorldEvent {
-            id: 632,
-            time: 141,
-            kind: WorldEventKind::FactoryBuilt {
-                owner: ResourceOwner::Agent {
-                    agent_id: "agent-1".to_string(),
-                },
-                location_id: "loc-home".to_string(),
-                factory_id: "factory.alpha".to_string(),
+                location_id: expected_loc.to_string(),
+                factory_id: "factory.assembler.mk1".to_string(),
                 factory_kind: "factory.assembler.mk1".to_string(),
-                electricity_cost: 10,
-                hardware_cost: 5,
-            },
-            runtime_event: None,
-        },
-    });
+            })
+        );
 
-    let mut observation = make_observation();
-    observation.visible_locations = vec![ObservedLocation {
-        location_id: "loc-home".to_string(),
-        name: "home".to_string(),
-        pos: GeoPos {
-            x_cm: 0,
-            y_cm: 0,
-            z_cm: 0,
-        },
-        profile: Default::default(),
-        distance_cm: 0,
-    }];
-    observation
-        .self_resources
-        .add(ResourceKind::Data, 16)
-        .expect("add test hardware");
-
-    let decision = behavior.decide(&observation);
-    assert_eq!(
-        decision,
-        AgentDecision::Act(Action::ScheduleRecipe {
-            owner: ResourceOwner::Agent {
-                agent_id: "agent-1".to_string(),
-            },
-            factory_id: "factory.alpha".to_string(),
-            recipe_id: "recipe.assembler.gear".to_string(),
-            batches: 1,
-        })
-    );
-
-    let trace = behavior.take_decision_trace().expect("trace");
-    assert!(trace.llm_step_trace.iter().any(|step| step
-        .output_summary
-        .contains("build_factory dedup guardrail rerouted to schedule_recipe")));
-}
-
-#[test]
-fn llm_agent_build_factory_normalizes_unknown_location_to_current_location() {
-    let client = MockClient {
-        output: Some(
-            r#"{"decision":"build_factory","owner":"self","location_id":"loc.unknown","factory_id":"factory.assembler.mk1","factory_kind":"factory.assembler.mk1"}"#
-                .to_string(),
-        ),
-        err: None,
-    };
-    let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
-
-    let mut observation = make_observation();
-    observation.visible_locations = vec![ObservedLocation {
-        location_id: "loc-home".to_string(),
-        name: "home".to_string(),
-        pos: GeoPos {
-            x_cm: 0,
-            y_cm: 0,
-            z_cm: 0,
-        },
-        profile: Default::default(),
-        distance_cm: 0,
-    }];
-
-    let decision = behavior.decide(&observation);
-    assert_eq!(
-        decision,
-        AgentDecision::Act(Action::BuildFactory {
-            owner: ResourceOwner::Agent {
-                agent_id: "agent-1".to_string(),
-            },
-            location_id: "loc-home".to_string(),
-            factory_id: "factory.assembler.mk1".to_string(),
-            factory_kind: "factory.assembler.mk1".to_string(),
-        })
-    );
-
-    let trace = behavior.take_decision_trace().expect("trace");
-    assert!(trace.llm_step_trace.iter().any(|step| step
-        .output_summary
-        .contains("build_factory.location_id normalized by guardrail")));
-}
-
-#[test]
-fn llm_agent_build_factory_normalizes_unknown_location_to_nearest_visible_when_current_unknown() {
-    let client = MockClient {
-        output: Some(
-            r#"{"decision":"build_factory","owner":"self","location_id":"loc.current","factory_id":"factory.assembler.mk1","factory_kind":"factory.assembler.mk1"}"#
-                .to_string(),
-        ),
-        err: None,
-    };
-    let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
-
-    let mut observation = make_observation();
-    observation.visible_locations = vec![
-        ObservedLocation {
-            location_id: "loc-nearest".to_string(),
-            name: "near".to_string(),
-            pos: GeoPos {
-                x_cm: 50_000,
-                y_cm: 0,
-                z_cm: 0,
-            },
-            profile: Default::default(),
-            distance_cm: 50_000,
-        },
-        ObservedLocation {
-            location_id: "loc-far".to_string(),
-            name: "far".to_string(),
-            pos: GeoPos {
-                x_cm: 200_000,
-                y_cm: 0,
-                z_cm: 0,
-            },
-            profile: Default::default(),
-            distance_cm: 200_000,
-        },
-    ];
-
-    let decision = behavior.decide(&observation);
-    assert_eq!(
-        decision,
-        AgentDecision::Act(Action::BuildFactory {
-            owner: ResourceOwner::Agent {
-                agent_id: "agent-1".to_string(),
-            },
-            location_id: "loc-nearest".to_string(),
-            factory_id: "factory.assembler.mk1".to_string(),
-            factory_kind: "factory.assembler.mk1".to_string(),
-        })
-    );
-
-    let trace = behavior.take_decision_trace().expect("trace");
-    assert!(trace.llm_step_trace.iter().any(|step| step
-        .output_summary
-        .contains("build_factory.location_id normalized by guardrail")));
+        let trace = behavior.take_decision_trace().expect("trace");
+        assert!(trace.llm_step_trace.iter().any(|step| {
+            step.output_summary
+                .contains("build_factory.location_id normalized by guardrail")
+        }));
+    }
 }

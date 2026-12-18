@@ -1,7 +1,5 @@
 # world-runtime 模块设计总览
 
-审计轮次: 7
-
 - 对应需求文档: `doc/world-runtime/prd.md`
 - 设计身份与审读基线：`Owner role：runtime_engineer`；审读基线：`3beaf64db62a95c33937aa960ccb7b1793c54ec7`，`2026-12-01`（对应 `#7777` `PR-2.1`）
 - 当前任务状态与变更过程：对应 GitHub task issue / Project 与 Git history
@@ -26,7 +24,6 @@ Legacy Scheduler 的纯合同由 `oasis7_agent_api::{legacy_economy, legacy_sche
 状态库集中 Snapshot/Journal 的具体 JSON/CBOR codec 及状态投影 root 编码/哈希；投影库集中完整投影和既有 response envelope 的具体 codec/验证入口，生产消费者调用这些入口。迁移必须保留 compact/pretty JSON、普通/规范 CBOR、字段/tag/default/skip、数字 map key、未知/重复字段处理、错误语义、hash domain 和签名 payload。解码不授予恢复资格，普通视图不替代执行快照；现有 public/owner/delegate/撤销后权限、私有内容白名单及 native/WASM 能力边界保持。
 
 这两个边界不保证所有 Runtime 修改均免于重编：状态 schema 或下沉 reducer 改变必须使真实依赖闭包失效。收益用固定工具链、profile、features、jobs、target 和缓存条件的同配置单元/timings 测量；架构成立与跨 run ECS 缓存消费分别验收，不能用普通 CI 或缓存命中代替实际 Cargo Fresh、测试执行与包身份验证。
-
 
 <a id="cognition-projection-read-contract"></a>
 ### Cognition 投影的只读解码边界
@@ -64,7 +61,6 @@ Trace ID: O7-REQ-b47433b0-57bd-4b7c-8f31-dc61bd93f8b4
 
 **迁移与验收。** 先在 projection codec 提供上述两个窄 decoder，再替换 Service 的两个 `serde_json::from_value` 调用；raw accessor 的其他生产调用保持原范围。以旧实现作为对照，使用含已填充 continuation/context 的 fixture 覆盖矩阵、重复引用/原顺序、终态和 sparse legacy，分别运行在线与 snapshot/journal restore 后的读取。对 public/owner/delegate/撤销路径、同时存在多处损坏的错误优先级、新旧外部错误文本、投影 JSON/CBOR/default、formal commitment 与签名输入做等价比较；空 golden 或依赖图检查不能单独证明兼容。不得迁移 ledger/schema 或改写 Snapshot/Journal；回退只恢复消费者调用，不做数据回滚。Runtime 的 scheduler、admission、恢复和权限资格仍由各自原 owner 验证。
 
-
 `oasis7_runtime` 拥有完整活 World、准入、事务、cognition 执行、持久化与恢复编排；权威状态值由 `oasis7_world_state` 拥有并经 Runtime 兼容再导出；`oasis7_world_service` 拥有受权服务用例、已提交投影、结果与发布，依赖 Runtime 与合同层。`oasis7` 保留宿主组装及现有消费者需要的兼容门面。Runtime 与 Simulator 是并列的执行实现，不通过对方拥有共享领域值。资源库存和元素预算、机器人规格和视觉实体、chunk 坐标与纯几何派生分别由 `oasis7_domain_types::{world_resource, world_entity, world_geometry}` 拥有，`oasis7_agent_api` 保留对应的兼容导出；权威 Agent/body 状态归 `oasis7_world_state::agent_state`，`oasis7_runtime::agent_state` 兼容再导出同一声明。旧 `models` 和 Simulator 类型路径仅作为现有消费者的兼容导出。
 
 资源清单 DTO、规范 hash 和纯上下文由 API 拥有；`runtime::chain_resource` 从权威状态派生，`simulator::chain_resource` 从内核状态派生。派生是两侧的 free function，不在共享 DTO 上挂接执行层固有方法。资源 commit 引用仍是既有资源关联合同，不扩大为共识最终性证明。
@@ -93,11 +89,9 @@ Bridge service, local provider bridge and provider diagnostics/benchmarks have s
 
 Client CLI production defaults exclude Wasmtime/libp2p. Entrypoints that execute local worlds, resolve authoritative simulator configuration or serve viewers retain explicit world-library dependencies instead of duplicating protocol, authorization or recovery logic. Executable names, CLI, serialized formats and persistence behavior remain unchanged.
 
-
 Launcher bootstrap address parsing is shared by desktop and backend launchers in `oasis7_launcher_config`; world execution does not own CLI topology parsing. Explicit native legacy Viewer HTTP/WebSocket and offline socket hosting belong to `oasis7_legacy_viewer_host` (with the `oasis7_viewer_*` binaries remaining in `oasis7_chain_runtime` behind `--features legacy-viewer-host`), while `oasis7_viewer_runtime` remains a thin client library consuming `oasis7_viewer_codec` and `oasis7_client_api` (existing Cargo closure isolation checks do not substitute for default Viewer cutover under #7863/#7958/#7959). `oasis7_wasm_materializer` owns artifact transport, external build invocation and cache resolution, while the world adapter preserves module identity, hash validation and admission failures. Independent formal read proof verification belongs to the client layer; world-specific projection construction and typed gameplay adapters remain with the world. These ownership boundaries preserve existing wire bytes, signer/trust configuration, recovery behavior and artifact fallback order.
 
 Launcher 后端只消费启动配置、共享协议和进程控制接口，其 normal/build 依赖闭包不包含 `oasis7_runtime` 或 `oasis7_simulator`。重大世界事件的可见性枚举由 `oasis7_client_api::viewer_protocol` 唯一声明，Runtime 保留原公开路径的再导出及全部投影授权判断；枚举值本身不授予读取权。内置场景的规范 ID、CLI 别名与调试分类由 `oasis7_agent_api::world_scenario` 提供，Launcher 与 Simulator 共用解析。Simulator 仍拥有 `WorldScenario`、场景文件加载和初始化方法，旧 Rust 路径、枚举序列化与构建调用保持兼容。Launcher 的 `Unknown` 默认值、四种可见性字符串和 `--allow-debug-scenario` 防护不变；类型下沉不改变启动参数、世界执行或恢复语义。
-
 
 架构检查中的测试范围沿本节专业职责投影：Projection、Runtime、Launcher Backend 的禁令限 normal/build 生产闭包；其测试构建仍含 dev，真实世界集成归 Service 或宿主测试，不由工具扩大为 dev 禁令。World State 下层 codec 单测与 Game Client/cache 单测保持后端 dev 隔离。Protocol Tools 测试图仍检查 dev，只有上文精确的签名互操作首边允许；Client Launcher 保留原 host/无默认/含 dev 的版本范围。
 
@@ -240,7 +234,6 @@ Windows原生Runtime qualification由主Rust workflow消费既有StageS1 codec�
 
 Windows客户端库另用独立的Windows2022 qualification：完整发现并执行ClientStorage与GameClient的当前库用例，保ClientStorage十个portable Outbox用例和GameClient三个deadline用例作为非零基线，执行strict检查并记录逐包清单摘要、精确计数及tested SHA。select与required各自按可信architecture包集合独立重算，缺失或未知字段保守选；只在选中job成功、两包清单/计数/SHA均有效后剥离该job，其余结果校验不变。现有NativeOutbox七项与SDK六项仍Unix gated，OperationStore/private_key_file在Windows仍Unsupported；本资格入口不表示Windows持久后端、CLI、Host或Continue已交付，后继实际平台实现必须在同入口验证完整原bank与新增Windows故障。Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c。
 
-
 #### Windows本地进程故障后端
 
 Windows local沿既有单机进程Crash-Recovery故障域：操作系统与本地卷继续运行，writer进程退出或被终止后由新PID恢复；不把进程kill测试当成断电、OS crash、整卷rollback或Cloud storage硬fence证据。Unix祖先directory fsync与文件同步合同不变。Windows首次支持仅本地磁盘路径，拒UNC/设备/ADS/reparse等不能归入同一受控owner的别名；不吞平台错误或返回假的directory sync成功。
@@ -252,7 +245,6 @@ Windows锁与事务保持固定LOCK、mode/leaf与32B lease规则；句柄不公
 同一进程/文件故障bank在Unix也实际执行kill、rotation与恢复，使用各平台真实的rename/canonical alias语义；Windows专属F2/noDELETE/reparse拒绝断言必须在原生Windows执行，不以早退或条件忽略代签。
 
 正式Windows CI必须执行非零真实父子进程用例：持锁新进程拒绝、TerminateProcess后新PID获得同owner并恢复已ACK帧、未确认body/guard阶段、rotation/inventory、known metadata与新FileId替换、路径/reparse及CRC/截尾拒绝；仅cross-compile、历史hosted_access锁测试或Unix故障bank不代签。Runtime后端只交付现有sequencer/Writer/Reader闭包，CAS可信manifest与IWS物理页仍需各自Windows后端；完整Host/RootSet/worker与默认切流另验。Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4、O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39。
-
 
 ### 4.3 两档单写者隔离与四步确定性冷启动恢复状态机
 
@@ -281,61 +273,15 @@ Restricted starter-grant expiry now follows the same immutable preparation patte
 
 Threat-heatmap preparation follows the same composable boundary: `prepare_threat_heatmap(&self)` derives a fresh `BTreeMap` from the immutable world view, while `refresh_threat_heatmap()` installs that prepared map once. The pure preparation is covered for snapshot, journal, and prior-heatmap nonmutation; this exposes composability only and does not claim new root transaction atomicity or alter War/Crisis semantics.
 
-Emergency-brake activation and release now use a typed prepared sidecar delta: guardian validation and the existing activation-max/release-`None` reducer semantics are preserved, while event id/era, journal, backpressure, and tick-consensus preparation complete before one installation of the World brake field. A post-prepare failure leaves the snapshot, brake, journal, allocator, and consensus unchanged. The brake sidecar remains outside the canonical `WorldState` root schema, and this bounded publication seam does not claim a whole-World root transaction.
+Direct governance and safety mutators likewise use bounded prepared publication seams (none claiming a whole-World root transaction; post-prepare failures leave sidecar maps, `WorldState`, allocators, journal, backpressure, and tick consensus unchanged, and sidecar maps remain outside the canonical `WorldState` root projection except where noted):
+- **Emergency brake & finality epoch snapshots**: Brake activation/release preserves guardian validation and activation-max/release-`None` reducer semantics; finality epoch snapshot set/remove shares predecessor, normalization, and removal-drift checks with replay reduction.
+- **Governance proposals (create, shadow, approve/queue, emergency veto)**: Proposal creation previews proposal id/era and shadowing stages `ShadowReport`, preserving caller manifest/patch/status/hash checks and replay rollover; approval/queueing stages the ordered `Approved` + `Queued` pair (or single `Approved` on reject) with bounded-journal eviction; emergency veto stages the rejected proposal sidecar under existing guardian, approved-status, and queued-state checks.
+- **Identity penalties (apply, appeal, resolve)**: Application previews the next penalty id without consuming the allocator on invalid stake/duplicate/signer errors and overlays sorted absent-profile insertion in the borrowed `WorldState` root projection; appeals stage immutable replacement records preserving appellant/reason, `Applied` status, deadline, legacy detection-field backfill, and evidence-chain hashes; appeal resolution stages both the penalty replacement and overlaid target identity profile (slash refund/restoration on accept, timestamp-only update on reject).
 
-Finality epoch snapshot set/remove now uses a dedicated prepared governance sidecar delta. Predecessor, normalization, and removal-drift checks are shared with replay reduction; post-prepare failure leaves the persisted snapshot map, event allocator, journal, and tick consensus unchanged. The map remains outside the canonical `WorldState` root projection, so this closes one direct publication boundary without claiming a whole-World transaction.
-
-Emergency-veto proposal publication now prepares the exact rejected proposal sidecar before the canonical event envelope, journal, allocator, and tick-consensus install. The existing guardian, approved-status, queued-state, reason, and replay checks remain authoritative; a post-prepare failure leaves the proposal map and all publication observables unchanged. Proposal sidecar data remains outside the `WorldState` root projection, so this is a bounded direct-mutator seam rather than a whole-World transaction.
-
-Identity-penalty appeals now prepare an immutable replacement record before canonical event publication, and replay uses the same replacement helper. Existing appellant/reason, Applied-status, deadline, legacy detection-field backfill, stage-evidence hash, and chain-extension semantics remain unchanged; a post-prepare failure leaves the penalty map and publication observables unchanged. The penalty sidecar remains outside the `WorldState` root projection, so this is a bounded direct-mutator seam rather than a whole-World transaction.
-
-Identity-penalty appeal resolution now prepares both the replacement penalty record and target identity profile before publication; the canonical borrowed state projection overlays the profile map entry for the next tick-consensus root. Accepted resolution retains slash refund/status restoration, rejected resolution retains timestamp-only profile updates, and both paths reuse the exact replay helper and evidence-chain hashes. Missing profiles and post-prepare failures leave all observables unchanged; this remains a bounded seam, not a whole-World transaction.
-
-Identity-penalty application now previews the next penalty id and prepares the penalty record, profile mutation, and allocator successor before publication. The borrowed profile-map projection preserves sorted insertion for an absent profile, while retry/replay use the same staged result and consensus root. Invalid stake, duplicate, signer, and post-prepare failures do not consume the allocator or publish partial state; this remains a bounded seam, not a whole-World transaction.
-
-Governance proposal creation and shadowing now use the same prepared publication seam: proposal creation previews the proposal id and id era, while both the proposal sidecar replacement and event publication are installed only after journal, allocator, and tick-consensus preparation succeeds. Existing manifest/patch, module-change, status, and manifest-hash validation remains in the public callers; replay retains the raw Proposed/ShadowReport payloads and proposal-id rollover semantics. The proposal sidecar remains outside the canonical WorldState root, so this closes two direct public mutator boundaries without claiming a whole-World transaction.
-
-Approval and queueing now prepare the `Approved` and `Queued` event pair against an immutable proposal view and install the final proposal replacement, retained journal suffix, event allocator, backpressure count, and tick-consensus candidate together. The pair remains ordered and retains the existing bounded-journal eviction semantics; reject decisions retain their single `Approved` event shape. This is a bounded direct-mutator publication seam, not a whole-World transaction.
-
-Standalone public action-module routing now uses the same borrowed
-`TrustedCommandStage` for the complete sorted invocation set. Module state,
-effects, emits, runtime charges, cache-miss additions, allocators, journal, and
-the single tick-consensus candidate are prepared against the staged context and
-installed once. A durable grouped base-head (state, journal, authorization,
-policy, artifacts, scheduling, consensus, and governance) is checked before
-any install write; a stale head returns `DistributedValidationFailed`. A module fault discards staged business output before one existing
-`ModuleCallFailed` audit; an infrastructure failure after preparation installs
-nothing and emits no audit. This closes only the direct action-route seam and
-does not claim a root `ExecutionTransaction` for `step()` or other nested
-event/tick paths.
-
-Standalone public event-module routing now uses that same borrowed stage for
-the sorted subscribed invocation set. The input event bytes and post-event
-context are prepared together with module state, effects, emits, runtime
-charges, cache-miss additions, allocators, journal, and tick consensus before
-one install. The same durable base-head check runs before publication, while
-live process-local cache entries and wall-clock telemetry are preserved.
-Module faults discard staged business output before one existing
-`ModuleCallFailed` audit; post-prepare infrastructure failures install
-nothing and emit no audit. Tick schedule and routing metrics remain a separate
-lifecycle boundary and are not implied by this event-route guarantee.
-
-Standalone public tick routing now stages due schedule removals, wake
-directives, deterministic routing metrics, module business output, cache-miss
-additions, allocators, journal, and backpressure together. Its prepared envelope carries
-no consensus candidate: `run_modules_for_current_tick()` remains the owner of
-the single final tick record. A snapshot taken after direct routing but before
-that finalization is not a replayable canonical checkpoint. A finalized
-checkpoint is a valid starting cut; relative to the earlier `27db6f` baseline,
-#7245 has landed scripted-sandbox non-empty C→T schedule wake/clear, tamper
-rejection, and continuation-call recovery coverage in
-`crates/oasis7_runtime/src/world/snapshot.rs` (with its candidate Runtime job
-and `required-gate` passing; per-case log not inspected here). This covers only
-the schedule record/replay sub-item and does not close metric reconstruction,
-real WASM, governance signature rollback, independent-environment, IWS Host, or
-full-matrix acceptance, nor does it remove the [earlier-checkpoint recovery target](#runtime-journal-suffix-recovery-design).
-Due-record preflight errors retain the compatibility exception of
-recording metrics directly while leaving the schedule unchanged.
+Standalone public action-, event-, and tick-module routing share the borrowed `TrustedCommandStage` preparation seam without claiming a root `ExecutionTransaction` for `step()` or outer nested paths:
+- **Action-module routing** stages module state, effects, emits, runtime charges, cache-miss additions, allocators, journal, and the single tick-consensus candidate across the sorted invocation set, checking the durable grouped base-head (state, journal, authorization, policy, artifacts, scheduling, consensus, governance; stale head returns `DistributedValidationFailed`) before single installation. Module faults discard staged business output before emitting one `ModuleCallFailed` audit; post-prepare infrastructure failures install nothing and emit no audit.
+- **Event-module routing** stages input event bytes and post-event context with the same module/journal/consensus fields and grouped base-head check across the sorted subscribed set while preserving process-local cache entries and wall-clock telemetry; tick schedule and routing metrics remain separate.
+- **Tick-module routing** stages due schedule removals, wake directives, deterministic routing metrics, module business output, cache-miss additions, allocators, journal, and backpressure without a consensus candidate (`run_modules_for_current_tick()` owns the single final tick record, so only a finalized checkpoint is a replayable starting cut). Scripted-sandbox non-empty C→T schedule wake/clear, tamper rejection, and continuation-call recovery are covered in `crates/oasis7_runtime/src/world/snapshot.rs`, without closing metric reconstruction, real WASM, governance signature rollback, independent-environment, IWS Host, full-matrix acceptance, or the [earlier-checkpoint recovery target](#runtime-journal-suffix-recovery-design); due-record preflight errors retain direct metric recording while leaving the schedule unchanged.
 
 Gameplay-cycle migration is stage-scoped: economic-contract expiry now freezes the due atomic-contract set, contract-id order, status-derived reputation deltas, and event bodies from an immutable view before publication. Governance proposal finalization is prepared only after those economic events apply; it freezes the sorted due proposal keys and the vote-derived winner, quorum, threshold, and final event payloads from that immutable post-economic state before publication. Crisis lifecycle then prepares at most one deterministic auto-spawn event from the post-governance state and publishes it before freezing the crisis-id-sorted timeout vector from the resulting state.
 
@@ -400,11 +346,11 @@ These stage-local prepared decisions and vectors remain composable precursors un
 - The six simple capability-admission events reuse the batch projector through a standard full-body-bound publication delta containing grants, revocation/identity state, invocation contexts, budget accounts, and the derived authorization root. Grant projection shares the replay reducer's body, issuer, revocation, parent-chain, and immutability validation order. Compound command and effect-receipt events are deliberately excluded because their atomic boundaries include world state, journal-head, and effect queues.
 - Module instance identity/version/hash, owner, install target, active state, and install time are persisted for replay routing. The [instance-upgrade design](module/module-lifecycle.md#instance-upgrade-version-reuse) separates exact registered-target reuse from instance migration and validates the source against that instance. Existing compatibility/prepared-publication slices do not prove rolling A/B upgrades; [independent recovery cases](module/module-lifecycle.md#module-lifecycle-recovery-validation) remain required.
 - Gameplay validation, active-slot planning, readiness and restored projections share the [derived mode key](module/module-lifecycle.md#gameplay-mode-key-design), without rewriting raw manifest bytes or their identity. This closes a target consistency gap, not a claim that current raw-string comparisons are already unified.
+- Alliance/war raw publication uses a full-body-bound sparse projector staging touched alliances, wars, participants, reputation, and compatibility materials, deriving the canonical root through borrowed untouched state plus the existing route before the failure seam, and sharing reducer semantics across replay and action preflight.
+- Governance proposal, crisis, meta-progress, and product-validation events use four narrow prepared projections behind one publication dispatch type, staging only touched records and AgentCells with borrowed routed canonical serialization before unrouted installation and shared replay semantics.
 - Runtime anchors are `crates/oasis7_runtime/src/module_store.rs`, `runtime/error.rs`, `runtime/tests/persistence.rs`, and `runtime/world/module_store_load_transaction_regressions.rs`.
 
-## 设计目标
-
-### Chain Observer 本地只读加载
+### 9.1 Chain Observer 本地只读加载
 
 launcher 的 `--chain-execution-world-dir` 固定本地 execution root；托管 chain 的 writer 和 Viewer 使用同一解析结果，未指定时保持 `output/chain-runtime/<node_id>/reward-runtime-execution-world`。独立 `oasis7_viewer_live --chain-status-bind` 必须同时指定该本地目录，远端 status 的 `execution_world_dir` 不参与任何文件访问。
 
@@ -414,39 +360,13 @@ Observer 只接收带不可变 generation index 的 checkpoint。capability read
 
 部署目录仍由受信 writer 管理；目录能力和 no-follow 不提供对具有本地写权限的恶意进程、hardlink 或原地内容修改的隔离。默认输入单文件为 64 MiB、单 blob/缓冲为 128 MiB、累计读取/解码/组装为 512 MiB；预算不足拒收而不修改世界。
 
-- 提供 `world-runtime` 模块的总体设计入口，并明确其在 world-infrastructure 中的确定性执行责任、版本化协议与可恢复性边界。
+### 9.2 设计风险与维护边界
 
-## 设计范围
-
-- 覆盖模块级结构、主链路、分层、target/current gap 与专题导航。
-- 不替代 `doc/p2p/` 的 consensus/topology/finality authority、专题 `*.design.md` 的细化设计，或产品规则与客户端交互定义。
-
-## 关键接口 / 入口
-- 需求入口：`doc/world-runtime/prd.md`
-- 当前任务入口：对应 GitHub task issue / Project
-- 索引入口：`doc/world-runtime/prd.index.md`
-
-## 设计演进计划
-- 历史建档（2026-03-09，ROUND-006）：模块级 `design.md` 入口来源；原 Task 未唯一定位，记录保留，不作为当前排期。
-- 持续结构要求：高复杂度专题在对应 `*.design.md` 维护细化合同；不恢复旧 M2 任务。
-
-Alliance/war raw publication uses a full-body-bound sparse projector. It prepares touched
-alliances, wars, participants, reputation, and compatibility materials, derives the canonical
-root through borrowed untouched state plus the existing route, and installs only after the
-publication failure boundary. Replay and action preflight reuse the same reducer semantics.
-
-Governance proposal, crisis, meta-progress, and product-validation events use four narrow
-prepared projections behind one publication dispatch type. Each stages only its touched records
-and AgentCells; borrowed canonical serialization adds the existing route before the failure seam,
-while installation remains unrouted and replay shares the same raw reducer semantics.
-
-## 设计风险
-- 若专题级设计未及时补齐，模块级 `design.md` 可能承载过多导航职责。
-- 若 legacy redirect 未明确标注为兼容跳转，读者可能误判历史入口为当前执行入口。
+高复杂度专题须在对应 `*.design.md` 维护细化合同并由 `prd.index.md` 可达，避免模块根 `design.md` 膨胀或将历史兼容锚点误判为当前活跃执行入口。
 
 ## 基础设施设计承接与验证视图
 
-本视图补充既有 §§3–6/9，保留其边界、阶段、接口、错误优先级、兼容与原子/非原子区别。owner runtime_engineer；原视图输入审读基线为 eng-cc/oasis7@f9d5a552d9af04c1b1398262808198a58e560230，本次普通 generation 增补与失败语义修订采用[保存合同](#runtime-generation-persistence-design)所列基线。这里只固定目标设计和验证要求；现有实现仍由 §5/§6.2.4 的 partial 和具体入口限定。它不定义 BFT 算法、外部 DTO、工业 schema、成本/容量数值、UX 或 release authority。外部 P2P 的未合并草案不是本设计输入。
+本视图补充既有 §§3–6/9，保留其边界、阶段、接口、错误优先级、兼容与原子/非原子区别。owner runtime_engineer；原视图输入审读基线为 nil-studio/oasis7@f9d5a552d9af04c1b1398262808198a58e560230，本次普通 generation 增补与失败语义修订采用[保存合同](#runtime-generation-persistence-design)所列基线。这里只固定目标设计和验证要求；现有实现仍由 §5/§6.2.4 的 partial 和具体入口限定。它不定义 BFT 算法、外部 DTO、工业 schema、成本/容量数值、UX 或 release authority。外部 P2P 的未合并草案不是本设计输入。
 
 <a id="runtime-deterministic-design"></a>
 ### 确定性执行与证书绑定
@@ -525,6 +445,20 @@ Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；承接 [REQ-DWE-004 / 
 | 已正式提交 | 原 block、activation、manifest、receipt 和费用绑定不变 | 新版本、新权限或重连不能回溯改写历史；只读授权变化与历史执行是否合法分别判断 |
 
 准备的版本与实际允许提交的位置不一致时，只有尚无 canonical 决定且未固定 continuation 的候选可以整体丢弃，再基于合法上下文准备。一旦已有正式区块或固定原决定，就保留原身份、位置与绑定；冲突进入隔离核对，不能因本地未落盘而重选输入或版本。业务状态、资源/费用、事件、receipt、lineage winner/loser 和版本引用在同一完整事务内发表，不允许先提交旧版本部分效果再补新版本。缺正式证明时可以保留本地待决诊断，不能伪造 finalized rejection 或成功 receipt。
+
+<a id="runtime-activation-history-vectors"></a>
+#### 计划激活的历史验证向量（目标）
+
+普通和分页入口须从同一已验证历史取得[治理及激活证明](module/module-lifecycle.md#activation-governance-evidence)、[签名身份](module/module-lifecycle.md#activation-artifact-identity)与[计划正文](wasm/wasm-interface.md#rule-plan-activation-binding)。固定 world、branch、权威 profile、目标高度与块 ID，按该 profile 验证自可信锚至目标的连续前缀，包括无升级的位置。受控位置须能对应原决定与已发表证明，不能用本地 Tick 或缓存高度换算正式高度。下表各例独立，设 M0 有合法初锚，升级 A 在高度 12 生效并选择 M1。
+
+| 输入 | 预期判定 |
+| --- | --- |
+| 10 已正式包含 A，11 的 checkpoint 只保留 M0 | 11 仍执行 M0，提前包含不能改变生效高度。查 12 时回到 10 之前的可信锚复验原包含证明及后续连续区间，核对应用清单与 A 后选 M1。仅凭 11 的快照不得选版 |
+| 12 同块包含 A 与首次执行 | 准备结果仅暂存。共同证明须把 A 和执行 core 绑定到同一正式块，成立后整块采用 M1。首次在 13 包含 A 则拒绝追溯生效 |
+| 10 至 12 缺中间页、分页到一半取消、缓存只返回旧计划或以目标自身作无依据的空区间锚 | 阻断选版，释放临时预留，不推断缺页内无升级。命中缓存也需独立核对历史覆盖。原切点补全后重新验证 |
+| 同高不同块、同一生效高度有冲突记录、前驱或历史签名者不符 | 保留最后已验证边界，拒绝按返回顺序择一。普通治理变更缺少相应激活证明时不得升级 |
+| 11 固定的受控决定中断，或在 12 后读取 11 的旧历史 | 先在原位置恢复原决定。已提交的事件按原字节恢复，隔离重执行使用 M0 的原程序与计量表。历史版本未声明计划时保留其原语义，不补写计划或激活。声明必需计划却缺原件时阻断 |
+| 受控 profile 2 冷恢复时只取得已发表的 Rules、Wasm 和提交证明 | 依[原件与版本边界](module/module-lifecycle.md#activation-evidence-retention)核对原包，按[载体兼容检查](module/module-lifecycle.md#activation-carrier-compatibility)区分初始与执行组合。缺激活承诺时仅保留原版本语义。对已声明计划的版本，按[恢复矩阵](module/module-lifecycle.md#activation-evidence-recovery)核对初锚、冻结输入和原决定，缺证时阻断选版 |
 
 <a id="runtime-activation-lineage-history"></a>
 #### 跨版本替代、历史与消费者
@@ -676,7 +610,6 @@ F1/F4/F7 的基线测量先并行，F2/F3 依接口并行。先建立独立 crat
 
 #### 首产物提交来源 schema 边界
 
-
 新 v2、origin-bearing 首产物结算还把已验证 pending 的批次、投入材料、配方用电需求、产出与 requester 复制到既有 milestone 的可选 settlement summary；不从当前余额或可变配方估计首产物成本。该 summary 随 milestone 保留，独立于 bounded receipt pruning。旧 origin=None job 与旧 milestone 不反填，缺省字段不序列化，保留旧重放 state-root；新生产者和执行器仍须同候选升级。Viewer 的既有 starter profile 仅向当前控制的、factory builder/site owner/output ledger 一致的 Agent 发布已结算 outcome；界面分别显示 production_only 首产物、Assembler 候选资格和仍未证明的稳定/交付，不把配方用电需求称为现金扣费。
 
 纯 API 的 chain 提交 ack 中 `runtime_action_id` 是提交侧 consensus action ID，不等于执行世界重新分配的 recipe job ID。新 `ScheduleRecipe` 提交使用 consensus payload envelope v2：来源身份只取已通过既有 gameplay 签名和持久 nonce 校验的玩家、公钥及 nonce；ack 的 `consensus_action_payload_hash` 取实际提交 CBOR 字节的哈希。执行桥从已验证 committed action 取得同一 payload hash、consensus ID、node transport submitter、committed height 与 action root，将其作为 `committed_recipe_origin` 沿 pending action、RecipeStarted、pending recipe、RecipeCompleted、完成 receipt 和首产 milestone 持久保留。browser 玩家和 node transport submitter 是两个事实，来源字段不授予权限。
@@ -724,7 +657,6 @@ WorldService / Client API 的共识 payload 目标仅接受当前类型 owner �
 正式正交控制请求沿既有 `SignedReadRequest` 与 `world_service::signing_bytes(route, request)` 的 canonical CBOR签名像。Authority/Presign/Resume 的nonce在JSON中必须为规范十进制字符串（拒绝数字、负号、前导零及u64溢出），在非human-readable canonical CBOR中保持原u64整数，不能把response的字符串编码无意替换现有请求签名像。该新请求wire未从旧donor发布；双序列化必须用固定MAX nonce签名像与跨语言BigInt/Ed25519向量验证。request outer与inner均有限、拒绝重复及未知字段，strict Ed25519验签拒绝弱key；master authority查询要求签名key精确等于actor，session控制要求真实注册表的epoch/key/完整证书摘要/scope/quota与Host durable tick。服务响应复用既有7992的完整world/genesis/service/route及exact raw signed HTTP request bytes绑定；presign数据结果由完整HTTP消费者定义并签名，不从DedupSlot制造历史proof或扩充既有response放松校验。
 
 `WorldAuthority` 必须借用唯一 canonical World，由其所有者提供真实 durable Host commit tick。只读查询直接消费 World 的持久注册/撤销状态，不能以请求、simulation tick 或另建内存权限表授予当前资格；成功的 `AuthorizedBlob` 只私有封装预检过的请求、原证书与原签名字节摘要。数据流每次继续及最终发布前必须对当前借入 World 重新核验，不能将该 token 当成 Host 的当前费用/Agent owner/epoch 提交证明。Resume 的 requested epoch不得高于当前已认证会话 epoch；返回的授权请求本身不是历史提交证明，不从 DedupSlot 或 current-authority 水位制造原件 receipt。
-
 
 1. **双层委托会话密钥与 `4 KiB` 规范意图信封**：
    - **免打扰会话委托（`SessionDelegationCert`）**：玩家主身份密钥仅在登录建联时一次性签发绑定 `(world_id, actor_id, session_pubkey, session_epoch, issued_at_tick, expires_at_tick, allowed_scope_mask, max_quota_spend, master_sig)` 的有界委托证书；会话期内高频交互与本地 Agent 自主动作均由对应的短期**会话私钥**自动签名、服务端以证书中的 `session_pubkey` 验签，支持随时吊销轮换。
@@ -779,7 +711,7 @@ status/metrics 只投影真实 committed/pending/blocked/partial，read 不推�
 
 ### 2.1 需求承接与分配表
 
-原承接视图输入身份为 eng-cc/oasis7@f9d5a552d9af04c1b1398262808198a58e560230；本次理想态分层、正交协议与 WAL+CoW 恢复增补审读基线为 `3beaf64db62a95c33937aa960ccb7b1793c54ec7`（2026-12-01）。local anchors 是本文技术接受关系，非机器 schema。每行范围独立，外部未决保留。
+原承接视图输入身份为 nil-studio/oasis7@f9d5a552d9af04c1b1398262808198a58e560230；本次理想态分层、正交协议与 WAL+CoW 恢复增补审读基线为 `3beaf64db62a95c33937aa960ccb7b1793c54ec7`（2026-12-01）。local anchors 是本文技术接受关系，非机器 schema。每行范围独立，外部未决保留。
 
 | 上游 requirement / acceptance | 具体 obligation 与条件 | 本设计条款 | 外部 owner / dependency | 排除或未覆盖 |
 | --- | --- | --- | --- | --- |
@@ -857,13 +789,11 @@ status/metrics 只投影真实 committed/pending/blocked/partial，read 不推�
 
 本地锁由成功获取锁后建立的私有guard拥有，正常退出、错误及Drop均显式unlock再关闭句柄。CLOEXEC只在exec时关闭，fork/pre-exec复制的open-file-description可在父close后继续保留flock，不能靠close代替释放。guard的创建PID只限定cleanup责任：fork子副本只close，不unlock父同一OFD；它不构成持久fence或云授权。Epoch同时持有的lease与固定LOCK按相反获取顺序释放；正常事务只有两者释放确认后返回。若WAL已经sync而unlock失败，结果为未知完成/RecoveryRequired，真实CommandWal与AnchoredWriter均poison且不得原实例重试、回滚或发成功ACK；必须从原件恢复。前置拒绝且未写WAL的既有可重试语义不变。
 
-
 #### 已认证CAS provider的所有权
 
 BlobProvider（进度与交付见 #7864、#8057、#8079）消费已合入的只读 World 授权与 R0 scope：BlobProvider 从同一完整 WorldIdentity、LocalCasStore 与共享 TransferPool 的父 MemoryBudget 创建或显式恢复 scope，不接收可拼接的外部 scope。所有 provider 的 GET/完整现存对象导入/待上传 token 共用16个网络槽；待上传只持 owned 元数据与槽，实际 PUT 开始才取得 Publication 与同父512KiB完整工作区。同份工作区覆盖 push、释放实际入站块、finish、publish（包括 AlreadyExists decoder）与 manifest commit。已有私有索引命中必须 renew_existing 持久续租后才 AlreadyPresent；缺索引走完整 commit_existing，不以裸 presence 发 ACK。
 
 GET 请求由独立 BlobReadRequest 的 CID 精确路由 `/v1/blobs/{lowerhexCID}` 签名，nonce JSON规范十进制串、canonical CBOR数字与既有控件一致；当前已注册 READ 权限和完整 World tuple 产生私有 token。CurrentWorld owner 每次只在闭包内短借真实 World 与 durable Host tick，返回即释放世界锁，再进行慢磁盘/网络IO。流式输出均 provisional，只有 scope 完整 EOF/CID/长度验证及末次当前权限复核后返回 opaque receipt。HTTP 后继必须在该成功后才发最终 chunk terminator，失败中断连接；本库不生成 Bao 下载证明，不声称实际 listener、Host admission 或 closedEpoch 证明。未ACK publication错误遵循R0仅回滚本次新pin、保留既有pin的合同并停scope；manifest未知失败保留已安装pin。坏上传proof/不完整内容在发布前拒绝，不毒化共享scope。慢上传或导入若已超原publication TTL，alive-only续租false必须返回AdmissionExpired而非成功；按原CID重新presign走真实导入取得新600TTL，不新增隐式上传deadline、不伪造续租。
-
 
 #### Native SDK、CLI 与 HTTP 载体合同
 
@@ -899,7 +829,6 @@ HTTP沿前述正式载体：Intent原binary body≤4096，GET携SignedReadReques
 
 真实 HTTP 服务端仍须实现浏览器受控的CORS/preflight：明确允许的Origin、方法和两个自定义签名/证书header，执行实际总头限额、重复/非法载体与413检查；fixture的跨源响应不代签该生产能力。真实Chrome验收须涵盖IDB重开/跨Tab冲突、持久成功前不发送、网络unknown、有效签名但错误绑定、ACK无proof不清及旧原件恢复；签名HTTP fixture仍不证明Host WAL/current owner/费用/epoch提交复核、闭epoch原件账本或世界40/41/42结果。
 
-
 #### Native 带外上传与运输票据（完整consumer，服务端后继）
 Native可选上传API复用正式`SignedReadRequest<PresignRequest>`，原签名域`/v1/blobs/presign`及numeric-CBOR nonce不变，JSON使用decimal字符串。presign为POST原JSON body≤4096、固定证书lowerhex header；传输回复是封闭signed Data家族（Upload/AlreadyPresent/Stored），strict绑定完整World/genesis/wire/service、精确route、exact原JSON digest及全部CID/len/kind/proof-root。Upload另含随机generation/token各32B与1..120000ms lifetime；Stored必须匹配原ticket，不能变业务提交/安装/Outbox证明。
 Native上传POST `/v1/blobs/upload`，原JSON lowerhex≤8192、证书为唯一L0 encode原件的lowerhex（实际固定宽度由decode核定）、`X-Oasis7-Upload-Token`仅header承载`generation_hex.token_hex`，不入URL/日志。HTTP1.1已知Content-Length是本Native传输选择，不是跨端唯一协议：Web Fetch duplex/HTTP2或代理chunked及实际网关/CORS streaming仍须后继真实验证，不能由Native通过代签。
@@ -907,7 +836,6 @@ Native上传POST `/v1/blobs/upload`，原JSON lowerhex≤8192、证书为唯一L
 仅strict presign回复后才读源/send；AlreadyPresent不读源。Native复用无proxy/redirect/retry/自动解压HTTP策略，一个操作绝对deadline，ticket期限从presign开始保守计，不因响应晚到重置；所有回复有界读取且严格EOF/shape/签名，unknown不伪造Stored。票据期限独立于成功发布资产600 Host ticks TTL。
 后继唯一HTTP owner将共享header8/IO16/8MiB预算；有效generation内actor/epoch/nonce原digest冲突409，同原件重用，失败/完成记录至票据截止，满429不逐出有效历史，截止或重启旧token无效；重新presign重查当前授权/CAS，不声称跨restart永久nonce ledger。持久业务幂等仍唯一Host WAL。服务端必须实际lease+slot保持到末次World授权与ACK完成，释放实际入站chunk后finish；Native TCP fixture不证明该服务、GC、Host或Web实现。
 Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c, O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1；承接上文正交wire与resource预算，完整Web上传/Host/Continue仍后继。
-
 
 #### 共享HTTP数据服务的运输生命周期
 
@@ -922,7 +850,6 @@ Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c, O7-REQ-728f73a0-995a-49
 帧逐index/精确raw长/由总长推导的proof深度读取，单块≤256KiB，完整CID/尾和声明CL必须一致；错误、断流或deadline均无Stored。CORS只反射配置的精确Origin，OPTIONS只允许相应路由/方法及实际使用的签名、证书、token、content-type字段。所有响应从正式signed Data家族构造，绑定完整World/genesis/service/route/exact raw及全部目标metadata和ticket；签名存储结果不代Host WAL、closedEpoch、World安装或Continue。
 
 HTTP 成功存储回复的线性化点是实际租约存续下的末次完整 World 授权。末次续租以该授权 tick 建立至少600tick资产窗；续租 IO 后再完整授权且 tick 必须相等，否则本次明确拒绝成功，不无限追逐 tick，也不持 World 锁跨 CAS/网络 IO。上传票据签发同样使用完整 refresh 的 tick，不能以只读时钟代替授权。
-
 
 #### Windows Native SDK 的私有持久消费者
 
@@ -982,7 +909,6 @@ owned读取复用原decoder，每次最多16KiB且只有一个输出credit；不
 
 已提交但仍被phase持有的publication仍计入容量预留，故entries与publications之和是保守上界而非精确未安装数；达到或超过MAX_VERIFIED_BLOBS一律拒绝新publication，释放phase不能为已满索引凭空增加条目容量，只有实际过期回收/恢复后才恢复相应准入。
 
-
 #### Opt-in Actions 与 Effects 的同一 World 控制 owner
 
 有序节点、identity 原件和 payload 各自是同一 Effects namespace 的直属 State 叶：固定 node ID 的 tag 区分 metadata/key/payload，后两叶直接指向 ValueRoot。metadata 不隐藏二级 ValueRoot 边；equal update 复用既有 ID，旋转只更新 metadata，两子删除保留提位 successor 的直属叶并删除原移除 ID 的三叶。普通 State/Value closure 遍历即足以复制和保留新旧不可变 root，不依赖识别 CBOR 内 CID 或外部 pin。
@@ -1020,7 +946,6 @@ replay 保留原事件 ID、era、time、cause、body 和签名；沿原事件 d
 入口借用原 Journal DTO，以同一 ctx 的 canonical DATA 编码和唯一 generated WorldEvent reader 建立逐行 paid owned 原件；这不是生产 WAL 原 wire 解码器。原 retained prefix commitment 与完整 Journal 的旧读取 head 语义保持，原件行、临时消费行与编码峰值同时计费。调用者提供真实 TX，整尾只贡献一次；Prepared 仅提供最终逻辑 simulation tick，外层单次 seal 后，qualify 必须核 after.simulation_tick 与候选实际 WorldTime 相同，外部提交 height 不与 WorldTime 混用。
 
 此组件沿当前 StageS1 profile；旧 attached BFT history profile 保持明确不支持并在迁移/IO 前拒绝。checkpoint/tail 可信来源、durable floor、Host 安装与可服务判定仍由外层承担；DATA Root、prefix carrier 或内部 replay 成功不能替代这些资格。新增冷 owned 输出继续使用同 pool/Ordinary、连续 work/IO/取消和 value-first/fee-last 生命周期；剩余 legacy Hot 状态不因此取得全 H 或 RSS 资格。
-
 
 ### 同一 command owner 的付费 raw Wasm 输出
 

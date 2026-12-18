@@ -217,8 +217,27 @@ pub(super) fn write_bounded_json<T: Serialize>(path: &Path, value: &T, limit: u6
     }
     result
 }
+// Only the isolated rollback manager sets this clock. Its stderr is captured
+// by the parent even when the watchdog kills the manager mid-operation.
+#[cfg(all(test, unix))]
+pub(super) static PACKAGE_TEST_CLOCK: std::sync::OnceLock<std::time::Instant> =
+    std::sync::OnceLock::new();
+
+#[cfg(all(test, unix))]
+pub(super) fn package_test_event(event: &'static str) {
+    if let Some(start) = PACKAGE_TEST_CLOCK.get() {
+        let _ = writeln!(
+            std::io::stderr().lock(),
+            "package_test {event} elapsed_us={}",
+            start.elapsed().as_micros()
+        );
+    }
+}
+
 pub(crate) fn sha256(path: &Path) -> Result<String, String> {
     let mut file = open_checked_regular(path)?;
+    #[cfg(all(test, unix))]
+    package_test_event("sha256_begin");
     let mut hash = Sha256::new();
     let mut buffer = [0u8; 64 * 1024];
     loop {
@@ -228,7 +247,10 @@ pub(crate) fn sha256(path: &Path) -> Result<String, String> {
         }
         hash.update(&buffer[..n]);
     }
-    Ok(hex::encode(hash.finalize()))
+    let digest = hex::encode(hash.finalize());
+    #[cfg(all(test, unix))]
+    package_test_event("sha256_end");
+    Ok(digest)
 }
 pub(crate) fn digest<T: Serialize>(value: &T) -> Result<String, String> {
     Ok(hex::encode(Sha256::digest(

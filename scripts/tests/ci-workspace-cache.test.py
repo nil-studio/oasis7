@@ -288,7 +288,7 @@ class Workspace(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             inputs = ('Cargo.toml', 'Cargo.lock', 'scripts/ci-workspace-cache.py',
-                      'scripts/ci-cache-archive.py', 'scripts/ci-test-artifacts.py',
+                      'scripts/ci-test-artifacts.py',
                       'scripts/ci-formal-process-suites.json', 'scripts/ci-rust-cache-toolchains.py',
                       '.cargo/config.toml', 'rust-toolchain.toml', 'crates/leaf/Cargo.toml')
             operational = (cache.WORKFLOW, 'scripts/ci-cache-policy.py')
@@ -363,7 +363,7 @@ class Workspace(unittest.TestCase):
                         with self.subTest(scope=scope, variable=variable), patch.dict(os.environ, {variable: 'changed'}):
                             self.assertNotEqual(cache.identity(scope)['prefix'], baseline)
                     ordinary_stable = (
-                        ('Cargo.lock', 'scripts/ci-workspace-cache.py', 'scripts/ci-cache-archive.py',
+                        ('Cargo.lock', 'scripts/ci-workspace-cache.py',
                          'scripts/ci-rust-cache-toolchains.py', 'scripts/ci-test-artifacts.py',
                          'scripts/ci-formal-process-suites.json',
                          'crates/leaf/Cargo.toml')
@@ -1016,7 +1016,7 @@ class RealCargoCompact(unittest.TestCase):
                                                 '--message-format=json'], cwd=root, text=True)
                 return [m for m in map(json.loads, data.splitlines()) if m['reason'] == 'compiler-artifact']
 
-            for script in ('ci-workspace-cache.py', 'ci-cache-archive.py', 'ci-rust-cache-toolchains.py',
+            for script in ('ci-workspace-cache.py', 'ci-rust-cache-toolchains.py',
                            'ci-test-artifacts.py', 'ci-formal-process-suites.json'):
                 write('scripts/' + script, script)
             member('app', '[dependencies]\nalias={package="leaf",path="../leaf"}\n')

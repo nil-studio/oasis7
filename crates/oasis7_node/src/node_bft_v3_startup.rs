@@ -146,6 +146,17 @@ pub(super) fn validate_private(
     candidate: &NodeBftPrivateCandidateV3,
     selected: &SelectedNodeBftConfigV3,
 ) -> Result<(), NodeError> {
+    validate_private_with_originals(config, hook, schedule, candidate, selected, None)
+}
+
+pub(super) fn validate_private_with_originals(
+    config: &crate::NodeConfig,
+    hook: &mut dyn NodeExecutionHook,
+    schedule: &BftHeaderHeightScheduleV3,
+    candidate: &NodeBftPrivateCandidateV3,
+    selected: &SelectedNodeBftConfigV3,
+    originals: Option<&[crate::NodeConsensusAction]>,
+) -> Result<(), NodeError> {
     candidate
         .public_value
         .validate_for_schedule(schedule)
@@ -168,12 +179,17 @@ pub(super) fn validate_private(
         .public_value
         .validate_binding()
         .map_err(|_| error("wire-3 candidate header binding rejected"))?;
-    let payload = oasis7_consensus::formal_bft_payload_v3::ValidatedBftPrivatePayloadV3::decode(
-        bound,
-        &candidate.actions_cbor,
-    )
-    .map_err(|_| error("wire-3 private payload rejected"))?;
-    let actions = payload.actions();
+    use oasis7_consensus::formal_bft_payload_v3::ValidatedBftPrivatePayloadV3;
+    let decoded;
+    let actions = if let Some(originals) = originals {
+        ValidatedBftPrivatePayloadV3::verify_originals(bound, &candidate.actions_cbor, originals)
+            .map_err(|_| error("wire-3 private originals rejected"))?;
+        originals
+    } else {
+        decoded = ValidatedBftPrivatePayloadV3::decode(bound, &candidate.actions_cbor)
+            .map_err(|_| error("wire-3 private payload rejected"))?;
+        decoded.actions()
+    };
     if actions.len() > config.max_engine_pending_consensus_actions {
         return Err(error("wire-3 candidate action count exceeded"));
     }
@@ -186,8 +202,12 @@ pub(super) fn validate_private(
             &action.payload_cbor,
         )?;
     }
-    hook.validate_bft_v3_action_batch(schedule, actions)
-        .map_err(|_| error("wire-3 parent-policy admission rejected"))?;
+    if originals.is_some() {
+        hook.validate_bft_v3_bound_local_batch(schedule, actions, candidate)
+    } else {
+        hook.validate_bft_v3_action_batch(schedule, actions)
+    }
+    .map_err(|_| error("wire-3 parent-policy admission rejected"))?;
     let expected = NodeBftExecutionContextV3::from_schedule(schedule);
     if hook
         .current_bft_v3_execution_context(schedule)

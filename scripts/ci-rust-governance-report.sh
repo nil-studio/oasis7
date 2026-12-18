@@ -103,7 +103,9 @@ from __future__ import annotations
 from collections import Counter
 from pathlib import Path
 import json
+import os
 import re
+import subprocess
 import sys
 
 out_dir = Path(sys.argv[1])
@@ -184,6 +186,49 @@ duplicate_crates = [
     for crate_name, duplicate_count in sorted(duplicate_crate_counts.items())
 ]
 
+def provider_transport():
+    # Inspect at most two entries. Never follow links or open the transport payload.
+    flags = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
+    try:
+        target = os.open("target", flags)
+        try:
+            folder = os.open("full-provider-transport", flags, dir_fd=target)
+        finally:
+            os.close(target)
+        try:
+            with os.scandir(folder) as entries:
+                first = next(entries, None)
+                if first is None:
+                    return "empty"
+                if next(entries, None) is not None:
+                    return "multiple"
+                if first.name != "provider.tar":
+                    return "unexpected_name"
+                return "single_regular" if first.is_file(follow_symlinks=False) else "non_regular"
+        finally:
+            os.close(folder)
+    except FileNotFoundError:
+        return "missing"
+    except NotADirectoryError:
+        return "not_directory"
+    except OSError:
+        return "unavailable"
+
+
+def deny_version():
+    # The install check compares the second field. Full compares the entire line.
+    try:
+        probe = subprocess.run(
+            ["cargo-deny", "--version"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            timeout=5, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return "unavailable"
+    if probe.returncode:
+        return "failed"
+    return "match" if probe.stdout.rstrip(b"\n") == b"cargo-deny 0.19.9" else "mismatch"
+
+
 summary = {
     "rustsec_ignore_baseline_rc": read_rc("rustsec-ignore-baseline.log"),
     "standalone_tool_lockfiles_rc": read_rc("standalone-tool-lockfiles.log"),
@@ -202,6 +247,12 @@ summary = {
     "unsafe_usage_total": unsafe_total,
     "unsafe_usage_top_buckets": unsafe_counts.most_common(20),
 }
+
+if os.environ.get("GITHUB_JOB") in {"full-regression", "candidate-full-regression"}:
+    summary["full_post_run"] = {
+        "provider_transport": provider_transport(),
+        "cargo_deny_version": deny_version(),
+    }
 
 (out_dir / "summary.json").write_text(
     json.dumps(summary, ensure_ascii=False, indent=2) + "\n",
@@ -241,6 +292,13 @@ lines = [
     f"- Duplicate dependency tree output lines: `{summary['duplicate_dependency_tree_output_lines']}`",
     f"- Unsafe usage matches: `{unsafe_matches_display}`",
 ]
+
+if "full_post_run" in summary:
+    observation = summary["full_post_run"]
+    lines.append(
+        f"- Full post-run observation — Provider transport `{observation['provider_transport']}`, "
+        f"cargo-deny version `{observation['cargo_deny_version']}`"
+    )
 
 if summary["duplicate_dependency_top_crates"]:
     lines.append("")

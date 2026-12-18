@@ -7,9 +7,7 @@
 use super::super::*;
 use serde_json::{Value, json};
 
-use crate::{
-    AgentCognitionMailbox, AgentDecisionEnvelopeV1, MvccValidator, PreconditionV1,
-};
+use crate::{AgentCognitionMailbox, AgentDecisionEnvelopeV1, MvccValidator, PreconditionV1};
 
 const WORLD_ID: &str = "world-1";
 const AGENT_ID: &str = "agent-1";
@@ -152,12 +150,12 @@ fn stale_head_finality_reorg_and_capability_rejections_have_no_effect() {
 
 #[test]
 fn precondition_registry_accepts_supported_paths_and_declared_operators() {
-    let numeric_paths = [
+    let mut numeric_checked = 0_usize;
+    for path in [
         "world.logical_tick",
         "world.reorg_epoch",
         "agent.resource.data",
-    ];
-    for path in numeric_paths {
+    ] {
         for operator in ["eq", "neq", "lt", "lte", "gt", "gte"] {
             let condition: PreconditionV1 = serde_json::from_value(json!({
                 "schema_version": 1,
@@ -168,11 +166,13 @@ fn precondition_registry_accepts_supported_paths_and_declared_operators() {
                 "missing_behavior": "fail"
             }))
             .expect("decode supported numeric precondition");
-            MvccValidator::validate_precondition_shape(&condition)
-                .expect("supported numeric precondition shape");
+            assert!(MvccValidator::validate_precondition_shape(&condition).is_ok());
+            numeric_checked += 1;
         }
     }
+    assert_eq!(numeric_checked, 18);
 
+    let mut equality_checked = 0_usize;
     for path in [
         "world.state_root",
         "world.runtime_manifest_hash",
@@ -192,10 +192,21 @@ fn precondition_registry_accepts_supported_paths_and_declared_operators() {
                 "missing_behavior": "fail"
             }))
             .expect("decode supported equality precondition");
-            MvccValidator::validate_precondition_shape(&condition)
-                .expect("supported equality precondition shape");
+            assert!(MvccValidator::validate_precondition_shape(&condition).is_ok());
+            equality_checked += 1;
         }
+        let invalid_ordering: PreconditionV1 = serde_json::from_value(json!({
+            "schema_version": 1,
+            "subject": {"kind": "world", "id": WORLD_ID},
+            "path_or_rule": path,
+            "operator": "gt",
+            "expected_value_bytes": [1],
+            "missing_behavior": "fail"
+        }))
+        .expect("decode invalid ordering precondition");
+        assert!(MvccValidator::validate_precondition_shape(&invalid_ordering).is_err());
     }
+    assert_eq!(equality_checked, 14);
 }
 
 #[test]

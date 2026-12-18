@@ -10,7 +10,7 @@
 审计轮次: 1
 
 ## 目标
-- 建立 provider-backed Local Provider 当前组合（`agent_decision_source=provider_backed + agent_provider_backend=provider_local_bridge + agent_provider_contract=worldsim_provider_v1 + agent_provider_transport=loopback_http`）的统一执行 lane 口径（`player_parity` / `headless_agent`）；`agent_direct_connect/provider_loopback_http` 只保留为兼容 alias。
+- 建立 provider-backed Local Provider 当前组合（`agent_decision_source=provider_backed + agent_provider_backend=provider_local_bridge + agent_provider_contract=worldsim_provider_v1 + agent_provider_transport=loopback_http`）的统一执行 lane 口径（`player_parity` / `headless_agent`）。
 - 按 `PRD-CORE-009` 明确本专题定义的是 agent 直连接入下的 execution lane；正式玩家访问模式只有 `viewer` / `pure_api`，`software_safe` 仅为兼容 alias，不是第三种访问模式。
 - 明确图形界面是可选观战/调试层，而不是 Local Provider Agent 主执行闭环的必需依赖。
 - 为后续 `agent_engineer` / `runtime_engineer` / `viewer_engineer` / `qa_engineer` 的 contract、实现与验证任务提供正式 PRD 边界。
@@ -39,7 +39,7 @@
 
 
 ## 1. Executive Summary
-- Problem Statement: 当前 provider-backed Local Provider 路径（兼容 alias=`agent_direct_connect/provider_loopback_http`）真实试玩与 parity 采证虽然已经回答了“能否接入”“是否接近内置 agent 体验”，但默认工作流仍容易将 agent 可玩性验证与图形界面、GPU/浏览器环境耦合，导致自动化回归、低配部署与失败分诊成本偏高。若不把“图形界面是可选调试层而非主执行依赖”写成正式产品要求，后续 agent 直连玩法能力会继续受 GUI 环境稳定性制约。
+- Problem Statement: 当前 provider-backed Local Provider 路径真实试玩与 parity 采证虽然已经回答了“能否接入”“是否接近内置 agent 体验”，但默认工作流仍容易将 agent 可玩性验证与图形界面、GPU/浏览器环境耦合，导致自动化回归、低配部署与失败分诊成本偏高。若不把“图形界面是可选调试层而非主执行依赖”写成正式产品要求，后续 agent 直连玩法能力会继续受 GUI 环境稳定性制约。
 - Proposed Solution: 为当前 provider-backed Local Provider 路径定义双轨执行 lane：`player_parity` 保留受约束、接近玩家的信息视角，用于评估“像不像玩家在玩”；`headless_agent` 提供不依赖图形界面的结构化观测与统一动作接口，用于稳定自动化、回归和低配环境运行。
 - Success Criteria:
   - SC-1: 在无 GUI / 无 GPU / 无浏览器环境下，`headless_agent` 能完成首期 `P0` Local Provider 核心玩法 smoke，成功率不低于 95%。

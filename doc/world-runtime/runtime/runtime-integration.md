@@ -114,7 +114,7 @@ Agent-owned session/turn/provider/context/memory/goal 合同见
 - 审计导出支持 `module_call_failed` 与 `governance` 记录
 
 ## 集成合同的适用设计视图
-owner runtime_engineer；本分册是 active runtime integration design，旧“草案”标题和接口清单保留其历史/混合成熟度，不宣告每个接口已持久完成。审读输入 eng-cc/oasis7@f9d5a552d9af04c1b1398262808198a58e560230，当前实现以对应源码入口为准，测试定义不等于已运行。
+owner runtime_engineer；本分册是 active runtime integration design，旧“草案”标题和接口清单保留其历史/混合成熟度，不宣告每个接口已持久完成。审读输入 nil-studio/oasis7@f9d5a552d9af04c1b1398262808198a58e560230，当前实现以对应源码入口为准，测试定义不等于已运行。
 
 目标是 sandbox/module/LLM 输出经统一 Kernel/proof/transaction 边界；非目标是重定义 ABI、Agent cognition、BFT 或消费者 DTO。
 
@@ -188,6 +188,24 @@ LLM observation/decision/provider/context/memory/goal 依赖原 cognition/harnes
 系统计划显式采用经济扣款系数为零的计量表，保留实际用量。[普通调用计费](../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs)保持原义。新执行版本在同一执行承诺内按逻辑顺序记录计划绑定、组与批次、节点、行范围、调用及结果摘要、实际长度、fuel 和计量表引用，不占业务事件 ID。旧版本保持原编码。当前 Worker 结果不能证明实际 fuel，须由可信执行器提供与调用绑定的用量证据，不能用限额或来宾自报值代替。缺少可重放的记录格式或可信证据时不得激活。
 
 任何一组求值、验收、事件准入、订阅或取消检查失败均丢弃整个私有候选，保留原错误分类及适用失败审计，不继续 FIFO。业务动作自身的正常拒绝仍按原规则处理。提交状态未知先查原决定。产品验证中断时，[执行桥](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/driver_hook.rs)先校验世界、原记录与输入。只有[恢复判定](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/product_validation_intent.rs)确认同高度的当前或前次暂存版本，才跳过推进时钟、前序及 FIFO，续接到期处理。仅有标记和匹配前一高度原状态时按原决定完整重建。权威记录已存在则核对并恢复该记录，证据矛盾则停止。
+
+<a id="rule-plan-factory-recovery"></a>
+##### Stage S1 逐帧交接与恢复（目标）
+
+[Factory 的提交与恢复](../../../crates/oasis7_runtime/src/world/paged_tick_stage_s1_host.rs)共用同一次帧执行入口。恢复时的 `profile()` 没有位置参数，只能提供运行配置。[原件元数据](../../../crates/oasis7_world_state/src/stage_s1_original_record.rs)中的父账本与[签名 Frozen](../../../crates/oasis7_formal_protocol/src/controlled_authority/formal/frozen.rs)中的正式前驱分别属于两条历史。当前没有可据此授予规则执行权的逐帧映射。
+
+1. **确定位置。** 在线提交从[独占写者的尖端](../../../crates/oasis7_local_wal/src/stage_s1/anchored_writer.rs)确定世界与创世范围、下一提交序号、写者任期和父账本。执行前根取自同一 Runtime，核对写者绑定和前帧后根，首帧核对创世根。恢复从已验证的连续帧、前帧和已重建状态取得同一组事实。每个提交帧递增一次序号，纯注册、撤销或全过期批次也占一帧，混合批次不按条目数递增。禁止按回调次数、模拟时间或相等的高度推算正式位置。
+2. **证明对应关系。** 由 Chain Host 核对获准版本下受原决定保护的对应依据，唯一绑定该帧及输入、正式世界与分支、前驱、位置、冻结原件和执行版本。分别验证两侧的任期与执行前态。规则版本、计划、实例、工件和计量表须在该切点共同有效。缺失、歧义、跨分支或无法核验时拒绝该能力，不能用当前配置补写历史。
+3. **交接与计量。** 在同一次原件借用内核对角色、原生描述符及密封执行映像。正式子进程须在同映像入口分派，执行前后均验证当前映像及依赖。描述符、用量帧和成功输出各自不能代替历史授权。由同一付费上下文承担验证、调用、取消与内存预留。缺少可信实耗、证据饱和或末次准入失败均不交付成功。
+4. **提交。** 在原候选内核对上节的按序用量与结果承诺，随原决定保留重放所需的材料。沿用唯一写者和原提交点，确认持久后才安装并返回原回执。禁止另写一条可独立生效的用量日志。旧帧沿原版本恢复。新增载体须先确定写入者、读者、版本边界、材料保留期和恢复测试。
+
+| 故障或换版场景 | 新进程的验收条件 |
+| --- | --- |
+| 提交前取消或明确拒绝 | 确认未提交才可丢弃候选。写者返回 `Rejected` 时可继续使用。未安装的页或暂存结果不证明成功 |
+| 提交中断、持久确认不明或[确认身份不符](../../../crates/oasis7_runtime/src/world/paged_tick_stage_s1_install.rs) | 遇到 `RecoveryRequired` 必须停用写者并保留输入及工件，待权威恢复判定，禁止重试推进。超出持久水位的完整尾帧在[现有 Factory 恢复路径](../../../crates/oasis7_local_wal/src/stage_s1/anchored_recovery.rs)上停止，不能自动采纳或截断 |
+| 已同步但未安装、未送达回执 | 先核实原决定。已提交帧隔离重放，逐字节核对原件、前后根集及回执。恢复仍计校验和执行资源，禁止再次提交、产生业务扣费或对外派发 |
+| 换版前后夹有不推进模拟时间的帧 | 逐帧复验受保护的映射和适用版本。比较连续执行与跨进程恢复的调用顺序、摘要、用量和最后账本。旧帧不能自动获得新能力 |
+| 调换相邻帧的证明、替换映像或尾帧校验失败 | 拒绝整次未安装的恢复候选，只释放临时计算预留，保留未裁定的输入。沿用原 WAL 尾部损坏判定，不得截去已提交帧或降级执行 |
 
 <a id="factory-wear-integration"></a>
 #### 应用示例 · 厂房折旧
@@ -290,7 +308,7 @@ replay 路径设置 sandbox 调用为零的断言。mock 的局部 route 测试�
 
 ### 2.1 需求承接与分配表
 
-输入身份 eng-cc/oasis7@f9d5a552d9af04c1b1398262808198a58e560230；新增 local anchors 是本文技术接受关系，非机器 schema。每行范围独立，外部未决保留。
+输入身份 nil-studio/oasis7@f9d5a552d9af04c1b1398262808198a58e560230；新增 local anchors 是本文技术接受关系，非机器 schema。每行范围独立，外部未决保留。
 
 | 上游 requirement / acceptance | 具体 obligation 与条件 | 本设计条款 | 外部 owner / dependency | 排除或未覆盖 |
 | --- | --- | --- | --- | --- |

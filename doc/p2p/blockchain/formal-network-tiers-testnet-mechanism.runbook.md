@@ -18,7 +18,7 @@
   - `qa_engineer`
   - `liveops_community`
 - Scope: formal `public_testnet` 从 skeleton / governed-bootstrap rehearsal 进入 controlled `ready_for_live_candidate` 前的最小执行闭环
-- 历史验收入口：[Task #2059 最终验证](https://github.com/eng-cc/oasis7/issues/2059#issuecomment-4890065749)（2026-07-06）；当前窗口 verdict 必须由同候选输入重新验证，不能沿用历史 PASS。
+- 历史验收入口：[Task #2059 最终验证](https://github.com/nil-studio/oasis7/issues/2059#issuecomment-4890065749)（2026-07-06）；当前窗口 verdict 必须由同候选输入重新验证，不能沿用历史 PASS。
 
 ## 1. 适用范围
 - 本 runbook 只定义 formal `public_testnet` 的 live-candidate checklist。
@@ -180,7 +180,7 @@
 <a id="7-当前状态2026-07-06"></a>
 ## 7. 证据入口与历史验收
 
-2026-07-06 的 11-lane PASS、实际命令输出和当轮 residual risk 已由 [Task #2059 最终验证评论](https://github.com/eng-cc/oasis7/issues/2059#issuecomment-4890065749)承接。该记录仅证明当时 controlled / resettable / non-mainnet `public_testnet` live-candidate 的证据窗口，不证明当前 readiness、节点健康或 public launch。原 runbook 段落可从[固定来源](https://github.com/eng-cc/oasis7/blob/38144f7df49f72d9f1c863ef04758352b57fcec7/doc/p2p/blockchain/formal-network-tiers-testnet-mechanism.runbook.md#L181-L246)追溯。
+2026-07-06 的 11-lane PASS、实际命令输出和当轮 residual risk 已由 [Task #2059 最终验证评论](https://github.com/nil-studio/oasis7/issues/2059#issuecomment-4890065749)承接。该记录仅证明当时 controlled / resettable / non-mainnet `public_testnet` live-candidate 的证据窗口，不证明当前 readiness、节点健康或 public launch。原 runbook 段落可从[固定来源](https://github.com/nil-studio/oasis7/blob/38144f7df49f72d9f1c863ef04758352b57fcec7/doc/p2p/blockchain/formal-network-tiers-testnet-mechanism.runbook.md#L181-L246)追溯。
 
 候选输入与 governed-bootstrap 原始证据继续保留在仓库；下列路径是历史证据索引，实际验证按 §2 固定当轮输入，并按 §6 执行命令：
   - `doc/testing/evidence/public-testnet-live-candidate-manifest-2026-05-22.json`

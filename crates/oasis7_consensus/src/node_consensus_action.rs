@@ -25,16 +25,23 @@ impl NodeConsensusAction {
             });
         }
         let submitter_player_id = submitter_player_id.into();
-        let submitter_player_id = submitter_player_id.trim();
-        if submitter_player_id.is_empty() {
+        let trimmed = submitter_player_id.trim();
+        if trimmed.is_empty() {
             return Err(NodeConsensusError {
                 reason: "consensus action submitter_player_id cannot be empty".to_string(),
             });
         }
+        // Keep exact-size Node allocations, but never retain excess capacity
+        // from a transport buffer or whitespace removed during normalization.
+        let submitter_player_id = if trimmed.len() == submitter_player_id.capacity() {
+            submitter_player_id
+        } else {
+            trimmed.to_owned()
+        };
         let payload_hash = blake3_hex(payload_cbor.as_slice());
         Ok(Self {
             action_id,
-            submitter_player_id: submitter_player_id.to_string(),
+            submitter_player_id,
             payload_cbor,
             payload_hash,
         })
@@ -188,6 +195,30 @@ pub fn drain_ordered_consensus_actions(
     drained
 }
 
+/// Compare a BFT action batch with its exact CBOR encoding without retaining a second batch.
+/// A mismatch is sticky, but keep serializing so codec errors still take precedence.
+pub fn matches_bft_action_encoding(
+    actions: &[NodeConsensusAction],
+    bytes: &[u8],
+) -> Result<bool, String> {
+    struct Compare<'a>(Option<&'a [u8]>);
+
+    impl std::io::Write for Compare<'_> {
+        fn write(&mut self, chunk: &[u8]) -> std::io::Result<usize> {
+            self.0 = self.0.and_then(|rest| rest.strip_prefix(chunk));
+            Ok(chunk.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let mut compare = Compare(Some(bytes));
+    serde_cbor::to_writer(&mut compare, &actions).map_err(|error| error.to_string())?;
+    Ok(matches!(compare.0, Some([])))
+}
+
 pub fn compute_consensus_action_root(
     actions: &[NodeConsensusAction],
 ) -> Result<String, NodeConsensusError> {
@@ -282,6 +313,29 @@ mod tests {
     struct MaterializedRoot<T> {
         version: u8,
         actions: Vec<T>,
+    }
+
+    #[test]
+    fn action_reuses_exact_submitter_storage_and_compacts_other_inputs() {
+        let name = "player-世界";
+        let exact = name.to_owned();
+        assert_eq!(exact.capacity(), name.len());
+        let original = exact.as_ptr();
+        let action = NodeConsensusAction::from_payload(7, exact, vec![1, 2]).unwrap();
+        assert_eq!(action.submitter_player_id.as_ptr(), original);
+        assert_eq!(action.submitter_player_id, name);
+        let mut oversized = String::with_capacity(4096);
+        oversized.push_str(name);
+        for input in [oversized, format!("\u{3000}{name}\t")] {
+            let compact = NodeConsensusAction::from_payload(7, input, vec![1, 2]).unwrap();
+            assert_eq!(compact.submitter_player_id.capacity(), name.len());
+            assert_eq!(compact, action);
+        }
+        let error = NodeConsensusAction::from_payload(7, "\u{3000}\t", vec![1, 2]).unwrap_err();
+        assert_eq!(
+            error.reason,
+            "consensus action submitter_player_id cannot be empty"
+        );
     }
 
     #[test]

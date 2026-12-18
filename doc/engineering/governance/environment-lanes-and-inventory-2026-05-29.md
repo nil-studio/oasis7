@@ -149,21 +149,14 @@ Last Verified: 2026-06-23 Asia/Shanghai. The underlying verification evidence is
 | OTP delivery | SMTP only | SMTP only |
 | Inline preview OTP | forbidden | forbidden |
 
-Hosted-login 最小验证：
-```bash
-curl -fsS http://<host>:4373/
+上表记录当时的部署。旧邮箱登录接口已经退役。现行最小验证使用 [Identity v2 邮箱验收说明](../../p2p/blockchain/hosted-public-join-key-based-onboarding-ops-and-native.md) 和回环 Launcher。请使用专用测试邮箱、SMTP 及验证码读取命令，禁止连接生产库或向公开响应写入验证码。
 
-curl -fsS -X POST http://<host>:4373/api/public/hosted-account/login/start \
-  -H 'Content-Type: application/json' \
-  --data '{"channel":"email","handle":"<test-email>"}'
+```bash
+bash scripts/hosted-account-staging-smoke.sh --mode local \
+  --login-handle "$QA_EMAIL" --otp-fetch-command ./read-qa-otp.sh
 ```
 
-验收口径：
-1. 根路径返回 `200`。
-2. `login/start` 返回 `ok=true`。
-3. `challenge.delivery_mode=smtp`。
-4. 响应中没有 `preview_code`。
-5. 完整 smoke 还必须用真实邮箱 OTP 调 `/api/public/hosted-account/login/complete`，并确认同一邮箱跨重启后账号映射稳定。
+两轮均须完成 v2 能力查询、邮箱验证码登录、会话查询及注销。重启后应返回同一账号，报告中的 `same_account` 与 `logout` 均为 `true`。使用隔离签名世界服务的本地结果仅证明账号连续性。预发布需单独配置 staging 身份库和对应的受信 World Service，再用 `--mode staging` 验证。
 
 Hosted-login 形态接入 testnet 大世界的追加验证：
 1. 记录本机节点的 `NETWORK_TIER_MANIFEST_PATH`、`WORLD_ID`、`CHAIN_ID`、genesis 与 bootstrap peers，且这些值来自 formal `public_testnet` manifest / governed-bootstrap evidence，而不是 local/example/placeholder 配置。

@@ -61,11 +61,19 @@ COLLECTION_READ_ATTEMPTS = 3
 ACTIVE_STATUSES = {"queued", "in_progress", "waiting", "pending", "requested"}
 POLICY_FILES = (
     WORKFLOW,
-    "scripts/ci-required-scope.json", "scripts/plan-rust-required-scope.py",
+    "scripts/ci-required-scope.json",
     "scripts/ci-tests.sh", "scripts/ci-test-artifacts.py",
-    "scripts/ci-formal-process-suites.json", "scripts/ci-formal-plan.py",
-    "scripts/ci_process_runner.py", "scripts/ci-required-result.py",
-    "scripts/ci-full-result.py", "scripts/ci-python-control-contracts.py",
+    "scripts/ci-formal-process-suites.json",
+    "scripts/ci_process_runner.py",
+    "scripts/ci-full-result.py",
+)
+OPTIONAL_POLICY_FILES_BEFORE_TREE = (
+    "scripts/plan-rust-required-scope.py",
+    "scripts/ci-formal-plan.py",
+    "scripts/ci-required-result.py",
+    "scripts/ci-python-control-contracts.py",
+    "scripts/run-ci-authority-python.py",
+    "scripts/governance/ci_gate/trusted_baseline_contracts.py",
 )
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -212,14 +220,14 @@ def definition_digest(root, revision):
     # immutable revision as the runner and scope. Never load candidate Python.
     for path in sorted(contract_tests.difference(contents)):
         contents[path] = read(path)
-    # Bind trusted authority launcher and pure engine modules when present at
-    # this revision; older commits without them keep their historical digest.
-    launcher_path = "scripts/run-ci-authority-python.py"
-    if subprocess.run(
-        ["git", "-C", str(root), "cat-file", "-e", f"{revision}:{launcher_path}"],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    ).returncode == 0:
-        contents[launcher_path] = read(launcher_path)
+    # Bind optional legacy control scripts, authority launcher, and pure engine
+    # modules when present at this revision; retired revisions skip removed blobs.
+    for optional_path in OPTIONAL_POLICY_FILES_BEFORE_TREE:
+        if optional_path not in contents and subprocess.run(
+            ["git", "-C", str(root), "cat-file", "-e", f"{revision}:{optional_path}"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        ).returncode == 0:
+            contents[optional_path] = read(optional_path)
     engine_tree = subprocess.check_output(
         ["git", "-C", str(root), "ls-tree", "-r", "--name-only", revision, "--", "scripts/ci_engine"],
         stderr=subprocess.PIPE,
@@ -237,32 +245,125 @@ def definition_digest(root, revision):
     return digest.hexdigest()
 
 
-def validator_module():
-    path = Path(__file__).with_name("ci-required-result.py")
-    spec = importlib.util.spec_from_file_location("ci_required_full_result", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+def _resolve_oasis7_ci_bin() -> Path:
+    env_bin = os.environ.get("OASIS7_CI_BIN")
+    if env_bin and Path(env_bin).is_file():
+        return Path(env_bin)
+    for ver in ("1.3.0", "1.2.0", "1.1.0"):
+        cand = Path(f"/opt/oasis7-ci/{ver}/bin/oasis7-ci")
+        if cand.is_file():
+            return cand
+    for prof in ("release", "debug"):
+        cand = ROOT / "tools" / "oasis7-ci" / "target" / prof / "oasis7-ci"
+        if cand.is_file():
+            return cand
+    manifest = ROOT / "tools" / "oasis7-ci" / "Cargo.toml"
+    subprocess.run(
+        ["cargo", "build", "--manifest-path", str(manifest), "--locked", "--offline"],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+    )
+    return ROOT / "tools" / "oasis7-ci" / "target" / "debug" / "oasis7-ci"
 
 
-def validator():
-    return validator_module().validate_full
+def _gate_policy_json() -> str:
+    sibling = Path(__file__).resolve().with_name("gate_policy.json")
+    if sibling.is_file():
+        return sibling.read_text(encoding="utf-8")
+    gate_pol_path = ROOT / "scripts" / "governance" / "ci_gate" / "gate_policy.py"
+    spec = importlib.util.spec_from_file_location("_oasis7_gate_policy", gate_pol_path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.dump_gate_policy_json()
 
 
 def validate_plan(plan, needs, config, context):
-    module = validator_module()
-    jobs = (module.configured_group_jobs(config, plan)
-            if hasattr(module, "configured_group_jobs")
-            else {name: name.replace("_", "-") for name in config["groups"]})
-    retired = ({job for job in module.retired_group_jobs(config, plan) if job in needs}
-               if hasattr(module, "retired_group_jobs") else ())
-    extra = {"retired_jobs": retired} if retired else {}
-    module.validate_full(
-        plan, needs, jobs, event_name=context["event_name"], ref=context["ref"],
-        workflow_sha=context["workflow_sha"], source_sha=plan["source_sha"],
-        run_mode="full" if context["event_name"] == "workflow_dispatch" else "",
-        **extra,
-    )
+    import tempfile
+    if not isinstance(plan, dict) or not isinstance(needs, dict) or not isinstance(config, dict):
+        raise ValueError("plan, needs and config must be JSON objects")
+    source_sha = plan.get("source_sha")
+    if not isinstance(source_sha, str):
+        raise ValueError("plan missing source_sha")
+    bin_path = _resolve_oasis7_ci_bin()
+    run_mode = "full" if context["event_name"] == "workflow_dispatch" else ""
+    with tempfile.TemporaryDirectory(prefix="oasis7-full-gate-") as td:
+        tmp = Path(td)
+        (tmp / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+        (tmp / "needs.json").write_text(json.dumps(needs), encoding="utf-8")
+        (tmp / "scope.json").write_text(json.dumps(config), encoding="utf-8")
+        (tmp / "gate_policy.json").write_text(_gate_policy_json(), encoding="utf-8")
+        cmd = [
+            str(bin_path), "verify-gate",
+            "--plan-file", str(tmp / "plan.json"),
+            "--needs-file", str(tmp / "needs.json"),
+            "--config", str(tmp / "scope.json"),
+            "--gate-policy", str(tmp / "gate_policy.json"),
+            "--full",
+            "--event-name", str(context["event_name"]),
+            "--ref", str(context["ref"]),
+            "--workflow-sha", str(context["workflow_sha"]),
+            "--source-sha", source_sha,
+        ]
+        if run_mode:
+            cmd.extend(["--run-mode", run_mode])
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        if proc.returncode != 0:
+            msg = (proc.stderr or proc.stdout or "full gate verification failed").strip()
+            raise ValueError(msg)
+    return True
+
+
+def validator_module():
+    legacy = Path(__file__).with_name("ci-required-result.py")
+    if legacy.is_file():
+        spec = importlib.util.spec_from_file_location("ci_required_full_result", legacy)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    class _NativeValidatorModule:
+        @staticmethod
+        def configured_group_jobs(config, plan=None):
+            jobs = {g: g.replace("_", "-") for g in config["groups"]}
+            if isinstance(plan, dict) and plan.get("contract_job_consolidation_version"):
+                overrides = dict(config.get("group_jobs") or {})
+                if plan.get("command_center_offline_version") != 1:
+                    overrides.pop("command_center", None)
+                jobs.update(overrides)
+            direct = (plan or {}).get("workspace_support_direct_gate_version", 0) if isinstance(plan, dict) else 0
+            if direct:
+                jobs["workspace_support"] = (
+                    "custody-node" if (direct == 2 and plan.get("custody_execution_version") == 1)
+                    else "workspace-support-other"
+                )
+            elif config.get("workspace_support_direct_gate_version") == 3 and "workspace_support" not in (plan or {}).get("groups", ()):
+                jobs["workspace_support"] = "workspace-support-other"
+            if isinstance(plan, dict) and plan.get("native_domain_consolidation_version") == 1:
+                for grp in ("consensus", "node"):
+                    if grp in jobs:
+                        jobs[grp] = "oasis7-required"
+            return jobs
+
+        validate_full = staticmethod(validator())
+
+    return _NativeValidatorModule
+
+
+def validator():
+    def _validate_full(plan, needs, jobs, *, event_name, ref, workflow_sha, source_sha, run_mode="", **_extra):
+        groups = list(jobs.keys())
+        group_jobs = {g: j for g, j in jobs.items() if j != g.replace("_", "-")}
+        synth_cfg = {"groups": groups}
+        if group_jobs:
+            synth_cfg["contract_job_consolidation_version"] = 6
+            synth_cfg["group_jobs"] = group_jobs
+        ctx = {"event_name": event_name, "ref": ref, "workflow_sha": workflow_sha}
+        plan_with_sha = dict(plan) if isinstance(plan, dict) else plan
+        if isinstance(plan_with_sha, dict) and "source_sha" not in plan_with_sha:
+            plan_with_sha["source_sha"] = source_sha
+        if event_name == "workflow_dispatch" and run_mode != "full":
+            raise ValueError("workflow_dispatch full result requires run_mode=full")
+        return validate_plan(plan_with_sha, needs, synth_cfg, ctx)
+    return _validate_full
 
 
 def make_receipt(plan, needs, config, context, digest):

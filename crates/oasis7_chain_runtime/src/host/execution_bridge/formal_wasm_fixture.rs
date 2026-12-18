@@ -7,7 +7,7 @@ use oasis7_runtime::{
     ProposalDecision,
 };
 use sha2::{Digest, Sha256};
-const WASM_EXECUTOR_TEST_MODULE: &[u8] = &[
+pub(super) const WASM_EXECUTOR_TEST_MODULE: &[u8] = &[
     0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x0d, 0x02, 0x60, 0x01, 0x7f, 0x01, 0x7f,
     0x60, 0x02, 0x7f, 0x7f, 0x02, 0x7f, 0x7f, 0x03, 0x03, 0x02, 0x00, 0x01, 0x05, 0x03, 0x01, 0x00,
     0x01, 0x07, 0x19, 0x03, 0x06, 0x6d, 0x65, 0x6d, 0x6f, 0x72, 0x79, 0x02, 0x00, 0x05, 0x61, 0x6c,
@@ -84,6 +84,12 @@ fn apply_module_manifest(world: &mut World, module_manifest: ModuleManifest) {
 }
 
 pub(crate) fn world_and_anchor() -> (World, VerifiedFormalReadAnchorV1) {
+    world_and_anchor_with_native(None)
+}
+
+pub(super) fn world_and_anchor_with_native(
+    native: Option<&oasis7_formal_protocol::native_environment::NativeExecutionEnvironmentV1>,
+) -> (World, VerifiedFormalReadAnchorV1) {
     let (_, mut trust, old, _) = fixtures::actual_world_initial_fixture();
     let identity = &old.authority().definition().world;
     let world = prepared_wasm_world(identity, false);
@@ -93,6 +99,10 @@ pub(crate) fn world_and_anchor() -> (World, VerifiedFormalReadAnchorV1) {
         &ReleaseSecurityPolicy::default(),
     )
     .unwrap();
+    let draft = match native {
+        Some(descriptor) => draft.with_native_environment(descriptor).unwrap(),
+        None => draft,
+    };
     let body = draft
         .activation_body(
             old.authority().definition().clone(),

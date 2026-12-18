@@ -369,7 +369,7 @@ K_case = m × (1次受理/并案 + 16次初审证据 + 16次复核证据 + 1次�
 
 ### 11.1 验证映射表
 
-| 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 验证目标 | 验证方法 / 测试入口 | 证据与版本 | 外部依赖 / 未覆盖范围 |
+| 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立义务与失败边界 | 验证方法 / 测试入口 | 证据与版本 | 外部依赖 / 未覆盖范围 |
 | --- | --- | --- | --- | --- | --- |
 | [REQ-WR-GR-010](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-010)；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | [许可 authority](#license-authority) | 全条款、归属、来源/lineage、当前范围和维护责任完整 | [IL01](../../testing/manual/industrial-license-and-royalty-settlement.manual.md#il01-authority)：固定来源逐项缺失/派生/身份漂移对照 | exact source/terms/authority、原后状态；实施候选记录 | 通用 R&D、外部知识产权不在本次 |
 | [AC-WR-GR-010](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-010)；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | [正式使用](#license-use) | 正式所有入口的 current gate、生产/费用/闭合合取与并发额度 | [IL02](../../testing/manual/industrial-license-and-royalty-settlement.manual.md#il02-use)：native/WASM/自动/直接入口竞争，边界/余额/hold/预算反例 | 同根资源、费用、scope/slot 和拒绝差分 | 未适配入口不可由一个 handler 成功代签 |

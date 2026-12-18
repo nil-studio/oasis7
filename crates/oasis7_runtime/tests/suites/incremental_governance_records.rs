@@ -42,17 +42,22 @@ fn qualify(
 
 #[test]
 fn original_governance_three_families_cold_recover_all_original_member_shapes() {
+    exercise_original_governance_three_families_cold_recover(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn original_governance_three_families_cold_recover_all_original_member_shapes_zstd() {
+    exercise_original_governance_three_families_cold_recover(&[PageCompression::Zstd]);
+}
+
+fn exercise_original_governance_three_families_cold_recover(compressions: &[PageCompression]) {
     use GovernanceBallotColumnV1 as B;
     use GovernanceCellV1 as C;
     use GovernanceCollectionV1 as G;
     use GovernanceColumnV1 as F;
     use GovernanceRecordKindV1 as K;
     use GovernanceSnapshotColumnV1 as S;
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
     for &compression in compressions {
         let directory = Directory::new();
         let path = directory.0.join("governance-pages");

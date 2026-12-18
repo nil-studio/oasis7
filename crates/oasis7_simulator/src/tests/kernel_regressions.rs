@@ -1008,9 +1008,84 @@ fn kernel_post_action_hook_receives_emitted_event() {
     let submitted_action_id = kernel.submit_action(action.clone());
     let emitted_event = kernel.step().expect("step with post hook");
 
-    let captured = captured.lock().expect("lock captured");
-    let (hook_action_id, hook_action, hook_event) = captured.clone().expect("captured event");
+    let (hook_action_id, hook_action, hook_event) = captured
+        .lock()
+        .expect("lock captured")
+        .take()
+        .expect("captured event");
     assert_eq!(hook_action_id, submitted_action_id);
     assert_eq!(hook_action, action);
     assert_eq!(hook_event, emitted_event);
+
+    let duplicate_id = kernel.submit_action(action.clone());
+    assert_eq!(kernel.step_and_check_rejection(), Some(true));
+    let (id, original, rejected) = captured
+        .lock()
+        .expect("lock captured")
+        .take()
+        .expect("captured rejection");
+    assert_eq!(id, duplicate_id);
+    assert_eq!(original, action);
+    assert_eq!(kernel.journal().last(), Some(&rejected));
+}
+
+#[test]
+fn kernel_classify_owner_handoff_mode_distinguishes_colocated_and_cross_location() {
+    let mut kernel = WorldKernel::new();
+    for (location_id, x) in [("loc-alpha", 0), ("loc-beta", 500_000)] {
+        kernel.submit_action(Action::RegisterLocation {
+            location_id: location_id.to_string(),
+            name: location_id.to_string(),
+            pos: pos(x, 0),
+            profile: LocationProfile::default(),
+        });
+    }
+    for (agent_id, location_id) in [
+        ("agent-a1", "loc-alpha"),
+        ("agent-a2", "loc-alpha"),
+        ("agent-b1", "loc-beta"),
+    ] {
+        kernel.submit_action(Action::RegisterAgent {
+            agent_id: agent_id.to_string(),
+            location_id: location_id.to_string(),
+        });
+    }
+    kernel.step_until_empty();
+
+    let a1 = ResourceOwner::Agent {
+        agent_id: "agent-a1".to_string(),
+    };
+    let a2 = ResourceOwner::Agent {
+        agent_id: "agent-a2".to_string(),
+    };
+    let b1 = ResourceOwner::Agent {
+        agent_id: "agent-b1".to_string(),
+    };
+    let loc_alpha = ResourceOwner::Location {
+        location_id: "loc-alpha".to_string(),
+    };
+    let loc_beta = ResourceOwner::Location {
+        location_id: "loc-beta".to_string(),
+    };
+
+    assert_eq!(
+        kernel.classify_owner_handoff_mode(&a1, &a2),
+        Ok(crate::HandoffMode::DirectColocated)
+    );
+    assert_eq!(
+        kernel.classify_owner_handoff_mode(&a1, &loc_alpha),
+        Ok(crate::HandoffMode::DirectColocated)
+    );
+    assert_eq!(
+        kernel.classify_owner_handoff_mode(&a1, &b1),
+        Ok(crate::HandoffMode::TransitLogistics)
+    );
+    assert_eq!(
+        kernel.classify_owner_handoff_mode(&loc_alpha, &loc_beta),
+        Ok(crate::HandoffMode::TransitLogistics)
+    );
+    assert!(matches!(
+        kernel.classify_owner_handoff_mode(&loc_alpha, &loc_alpha),
+        Err(RejectReason::LocationTransferNotAllowed { .. })
+    ));
 }

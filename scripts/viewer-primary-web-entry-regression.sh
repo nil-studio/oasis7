@@ -390,11 +390,10 @@ default_screenshot_log_path="$out_dir/default-entry.screenshot.log"
 auto_screenshot_log_path="$out_dir/auto-entry.screenshot.log"
 summary_json_path="$out_dir/summary.json"
 summary_md_path="$out_dir/summary.md"
-hosted_account_store_path="$out_dir/hosted-account-store.json"
 launcher_env_defaults=()
 while IFS= read -r env_default; do
   launcher_env_defaults+=("$env_default")
-done < <(oasis7_hosted_login_gate_env_defaults "$hosted_account_store_path")
+done < <(oasis7_hosted_login_gate_env_defaults)
 launcher_env_defaults+=(
   "OASIS7_HOSTED_TEST_LOGIN_ENABLED=1"
   "OASIS7_HOSTED_PLAYER_SESSION_LEDGER_PATH=$out_dir/hosted-player-sessions.json"
@@ -443,8 +442,8 @@ trap cleanup EXIT
 
 release_web_fixture_build "$out_dir/fixture-build.json"
 
-echo "+ oasis7_cargo_dev build -p oasis7_launcher_backend -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host --bin oasis7_viewer_live --bin oasis7_game_launcher"
-if ! OASIS7_CARGO_DEV_REPO_ROOT="$repo_root" oasis7_cargo_dev build -p oasis7_launcher_backend -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host --bin oasis7_viewer_live --bin oasis7_game_launcher >>"$launcher_log" 2>&1; then
+echo "+ oasis7_cargo_dev build -p oasis7_launcher_backend -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host --bin oasis7_local_server --bin oasis7_game_launcher"
+if ! OASIS7_CARGO_DEV_REPO_ROOT="$repo_root" oasis7_cargo_dev build -p oasis7_launcher_backend -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host --bin oasis7_local_server --bin oasis7_game_launcher >>"$launcher_log" 2>&1; then
   print_launcher_failure_context "launcher prebuild failed"
   exit 1
 fi

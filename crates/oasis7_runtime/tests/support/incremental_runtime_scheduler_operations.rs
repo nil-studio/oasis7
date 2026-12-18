@@ -2,12 +2,15 @@ use super::*;
 use oasis7_runtime::incremental_field_overlay::WorldFieldOverlayContextV1;
 #[test]
 fn scheduler_controls_same_transaction_and_changed_receiver() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
-    for &compression in compressions {
+    scheduler_controls_same_transaction_and_changed_receiver_case(PageCompression::Raw);
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn scheduler_controls_same_transaction_and_changed_receiver_zstd() {
+    scheduler_controls_same_transaction_and_changed_receiver_case(PageCompression::Zstd);
+}
+fn scheduler_controls_same_transaction_and_changed_receiver_case(compression: PageCompression) {
+    {
         let directory = Directory::new();
         let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();
         let store =

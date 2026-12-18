@@ -327,7 +327,25 @@ impl WorldKernel {
                     plant.current_output = *amount;
                     plant.owner.clone()
                 };
-                self.add_to_owner_for_replay(&owner, ResourceKind::Electricity, *amount)?;
+                if self.is_thermal_power_plant_id(plant_id)
+                    && *amount > 0
+                    && !self.try_debit_owner_material(&owner, "carbon_fuel", 1)
+                {
+                    return Err(PersistError::ReplayConflict {
+                        message: format!(
+                            "thermal power plant {plant_id} generated power without carbon_fuel"
+                        ),
+                    });
+                }
+                if *amount > 0 {
+                    self.add_to_owner_for_replay(&owner, ResourceKind::Electricity, *amount)?;
+                } else {
+                    self.ensure_owner_exists(&owner).map_err(|reason| {
+                        PersistError::ReplayConflict {
+                            message: format!("invalid power plant owner: {reason:?}"),
+                        }
+                    })?;
+                }
             }
             PowerEvent::PowerConsumed {
                 agent_id, amount, ..

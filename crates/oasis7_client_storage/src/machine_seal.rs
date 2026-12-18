@@ -1,10 +1,9 @@
 //! Local `0700/0600` no-symlink CSPRNG machine-seal storage profile for
-//! self-owned autonomous agent vaults (dark: #9439).
+//! self-owned autonomous agent vaults.
 //!
 //! Never rotates or regenerates a missing/corrupt seal inside an already
 //! initialized state directory. Local filesystem permissions do not isolate a
 //! compromised same-UID process.
-// dark: #9439
 
 use crate::private_storage as storage;
 use cap_std::fs::Dir;
@@ -12,7 +11,6 @@ use std::path::Path;
 use zeroize::Zeroizing;
 
 /// Filename of the `0600` CSPRNG machine-seal secret inside the `0700` state directory.
-// dark: #9439
 pub const SEAL_FILE_NAME: &str = ".machine-seal-v1";
 
 const SEAL_RAW_BYTES: usize = 32;
@@ -20,7 +18,6 @@ const SEAL_HEX_BYTES: usize = SEAL_RAW_BYTES * 2;
 
 /// Zeroizing CSPRNG machine-seal secret (64 lowercase ASCII hex bytes, within
 /// the `12..=1024` byte vault unlock bound).
-// dark: #9439
 pub struct MachineSeal {
     secret: Zeroizing<Vec<u8>>,
 }
@@ -34,7 +31,6 @@ impl std::fmt::Debug for MachineSeal {
 impl MachineSeal {
     /// Raw unlock bytes suitable for `IdentityStore`, `OwnerControlStore`, and
     /// `ExecutorControlStore`.
-    // dark: #9439
     pub fn as_bytes(&self) -> &[u8] {
         &self.secret
     }
@@ -46,7 +42,6 @@ impl MachineSeal {
 /// Fails closed if `state_dir` already contains any initialized artifacts or
 /// vaults while the seal file is missing or corrupt. Never silently rotates or
 /// recreates a lost seal key.
-// dark: #9439
 pub fn load_or_create(state_dir: &Path) -> Result<MachineSeal, String> {
     let dir = storage::open_root(state_dir)?;
     match dir.symlink_metadata(Path::new(SEAL_FILE_NAME)) {
@@ -81,7 +76,6 @@ pub fn load_or_create(state_dir: &Path) -> Result<MachineSeal, String> {
 /// Loads an existing machine seal without creating `state_dir` or generating a
 /// new key. Fails closed on missing directory, missing seal, symlink, wrong
 /// permissions, or corrupt content.
-// dark: #9439
 pub fn load_existing(state_dir: &Path) -> Result<MachineSeal, String> {
     let meta =
         std::fs::symlink_metadata(state_dir).map_err(|_| "machine seal state directory missing")?;

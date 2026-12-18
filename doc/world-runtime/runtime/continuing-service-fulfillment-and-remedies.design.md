@@ -2,7 +2,7 @@
 
 - 生命周期：active（目标技术合同；不表示代码、治理激活或运行验证完成）。
 - Owner role：runtime_engineer；gameplay_designer 拥有服务政策，Agent/Viewer 消费结果，治理/P2P 拥有真实身份、权限和随机来源，qa_engineer 负责独立验收。
-- 固定审读输入：eng-cc/oasis7，ebd9b8431f2dc084c4ef6be3bcea9ca054ab2a81，2026-11-05。
+- 固定审读输入：nil-studio/oasis7，ebd9b8431f2dc084c4ef6be3bcea9ca054ab2a81，2026-11-05。
 - 上游：[CR002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-002)；政策：[持续服务合同](../../game/gameplay/gameplay-continuing-service-fulfillment-and-remedies-contract.prd.md#continuing-service-policy)；方法：[验收手册](../../testing/manual/continuing-service-fulfillment-and-remedies-acceptance.manual.md#service-acceptance-scope)。
 
 ## 1. 问题、目标与非目标

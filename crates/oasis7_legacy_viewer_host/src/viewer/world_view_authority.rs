@@ -143,20 +143,27 @@ impl SourceAuthority {
         .to_string()
     }
     pub(super) fn validate_snapshot(&self, snapshot: &WorldSnapshot) -> bool {
+        self.validate_spatial_input(snapshot.into())
+    }
+
+    pub(super) fn validate_spatial_input(
+        &self,
+        snapshot: super::world_view::projection::SpatialReadInput<'_>,
+    ) -> bool {
         if !self.current() {
             return false;
         }
         let Some(expected) = &self.snapshot_digest else {
             return self.kind == SourceKind::LocalRuntime;
         };
-        let Some(runtime) = &snapshot.runtime_snapshot else {
+        let Some(state) = snapshot.state else {
             return false;
         };
-        snapshot.time == runtime.state.time
-            && spatial_state_digest(&runtime.state).as_ref() == Some(expected)
-            && snapshot.model.agents.len() == runtime.state.agents.len()
+        snapshot.time == state.time
+            && spatial_state_digest(state).as_ref() == Some(expected)
+            && snapshot.model.agents.len() == state.agents.len()
             && snapshot.model.agents.iter().all(|(id, agent)| {
-                runtime.state.agents.get(id).is_some_and(|cell| {
+                state.agents.get(id).is_some_and(|cell| {
                     agent.id == *id
                         && agent.pos == cell.state.pos
                         && agent.resources == cell.state.resources

@@ -61,7 +61,7 @@ impl ViewerRuntimeLiveServer {
             .world_service_client()
             .map_err(|error| format!("{error:?}"))?
             .ok_or("test requires actual service client")?;
-        self.verified_world_view = Some(
+        self.replace_working_service_view(
             client
                 .read_view(ReadWorldViewRequest {
                     observation_nonce: None,
@@ -108,7 +108,7 @@ impl ViewerRuntimeLiveServer {
                 deadline_unix_ms: None,
             })
             .map_err(|error| error.to_string())?;
-        self.verified_world_view = Some(view);
+        self.replace_working_service_view(view);
         self.configure_service_provider();
         let cognition: super::llm_sidecar::RuntimeProviderActionContext =
             serde_json::from_value(cognition).map_err(|error| error.to_string())?;
@@ -335,7 +335,7 @@ impl ViewerRuntimeLiveServer {
                 deadline_unix_ms: None,
             })
             .map_err(|error| wake_handoff_error_trace(&agent_id, tick, error.to_string()))?;
-        self.verified_world_view = Some(view);
+        self.replace_working_service_view(view);
         self.configure_service_provider();
         self.llm_sidecar
             .validate_admitted_service_wait(&agent_id)

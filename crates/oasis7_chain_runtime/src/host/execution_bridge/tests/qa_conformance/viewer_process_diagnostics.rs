@@ -67,7 +67,7 @@ fn classify(bytes: &[u8]) -> String {
     // Only fixed booleans leave this function, even for invalid UTF-8 or secret text.
     format!(
         "startup_failure_marker={} session_error_marker={} bind_conflict_marker={} panic_marker={}",
-        text.contains("oasis7_viewer_live failed")
+        text.contains("local server Viewer failed")
             || text.contains("failed to parse viewer live options"),
         text.contains("viewer runtime live server error"),
         text.contains("Address already in use") || text.contains("AddrInUse"),
@@ -101,7 +101,7 @@ mod tests {
     #[test]
     fn classifies_without_relaying_private_output() {
         let result =
-            classify(b"secret-token /private/path oasis7_viewer_live failed AddrInUse\xff");
+            classify(b"secret-token /private/path local server Viewer failed AddrInUse\xff");
         assert_eq!(
             result,
             "startup_failure_marker=true session_error_marker=false bind_conflict_marker=true panic_marker=false"

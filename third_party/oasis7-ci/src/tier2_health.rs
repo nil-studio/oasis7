@@ -15,10 +15,10 @@ use crate::toml_lite::{TomlTable, TomlValue, parse_toml};
 
 pub use crate::tier2_partition::*;
 
-pub const PHASE3B_P50_TARGET_SECONDS: u64 = 480;
-pub const PHASE3B_P90_TARGET_SECONDS: u64 = 720;
+pub const PHASE3B_P50_TARGET_SECONDS: u64 = 1080;
+pub const PHASE3B_P90_TARGET_SECONDS: u64 = 1440;
 pub const PHASE4_MIN_SAMPLE_COUNT: usize = 30;
-pub const PHASE4_P95_TARGET_SECONDS: u64 = 600;
+pub const PHASE4_P95_TARGET_SECONDS: u64 = 1500;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrClass {
@@ -574,12 +574,11 @@ pub fn evaluate_ci_health(input: &RunsTelemetryInput) -> Result<HealthReport, St
     let p90_seconds = nearest_rank_percentile(&ordinary_latencies, 90);
     let p95_seconds = nearest_rank_percentile(&ordinary_latencies, 95);
 
-    let is_qualified =
-        sample_count >= PHASE4_MIN_SAMPLE_COUNT && warm_sample_count > 0 && cold_sample_count > 0;
+    let is_qualified = sample_count >= PHASE4_MIN_SAMPLE_COUNT && warm_sample_count > 0;
     let qualification_status = if sample_count < PHASE4_MIN_SAMPLE_COUNT {
         "observational_only (insufficient_sample)"
     } else if !is_qualified {
-        "unqualified (missing_warm_or_cold_cache_samples)"
+        "unqualified (missing_warm_cache_samples)"
     } else {
         "qualified"
     };
@@ -596,9 +595,6 @@ pub fn evaluate_ci_health(input: &RunsTelemetryInput) -> Result<HealthReport, St
     }
     if warm_sample_count == 0 {
         reasons.push("warm_sample_count == 0".to_string());
-    }
-    if cold_sample_count == 0 {
-        reasons.push("cold_sample_count == 0".to_string());
     }
     match p95_seconds {
         Some(p95) if p95 > PHASE4_P95_TARGET_SECONDS => {

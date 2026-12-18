@@ -24,6 +24,32 @@ impl ClientCache {
         &self,
         config: Option<&WorldServiceClientConfig>,
     ) -> Result<Option<RemoteWorldServiceClient>, ViewerRuntimeLiveServerError> {
+        self.with_seed(config, |client| {
+            client
+                .independent_clone()
+                .map_err(|error| ViewerRuntimeLiveServerError::Init(error.to_string()))
+        })
+    }
+
+    /// Partition checks only need the identity, never a cloned formal verifier.
+    pub(super) fn reader(
+        &self,
+        config: &WorldServiceClientConfig,
+    ) -> Option<oasis7_game_client::remote_world_service::ReadAuthorityId> {
+        self.with_seed(Some(config), |client| {
+            client
+                .read_authority()
+                .map_err(ViewerRuntimeLiveServerError::Init)
+        })
+        .ok()
+        .flatten()
+    }
+
+    fn with_seed<T>(
+        &self,
+        config: Option<&WorldServiceClientConfig>,
+        read: impl FnOnce(&RemoteWorldServiceClient) -> Result<T, ViewerRuntimeLiveServerError>,
+    ) -> Result<Option<T>, ViewerRuntimeLiveServerError> {
         let mut seed = self.seed.borrow_mut();
         let Some(config) = config else {
             *seed = None;
@@ -37,11 +63,7 @@ impl ClientCache {
                 .map_err(|error| ViewerRuntimeLiveServerError::Init(error.to_string()))?;
             *seed = Some(next);
         }
-        seed.as_ref()
-            .unwrap()
-            .independent_clone()
-            .map(Some)
-            .map_err(|error| ViewerRuntimeLiveServerError::Init(error.to_string()))
+        read(seed.as_ref().unwrap()).map(Some)
     }
 }
 

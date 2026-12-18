@@ -53,7 +53,7 @@ env -u RUSTC_WRAPPER cargo fmt --all -- --check
 先用适用局部验证获得反馈，再核对 GitHub 当前版本的真实 required-gate 结果；S1 是显式本地诊断命令。
 - 覆盖重点：
   - runtime/simulator 大量单元与集成测试
-  - `oasis7_viewer_live` 二进制测试
+  - `oasis7_local_server --profile=viewer` 二进制测试
   - viewer offline integration
   - 分布式基础子系统（轻量）：`oasis7_consensus`、`oasis7_distfs`
   - release 关键脚本执行位前置校验，避免只在 `release-gate-web` / `package-native` runner 上才暴露 `Permission denied`
@@ -147,15 +147,15 @@ env -u RUSTC_WRAPPER cargo check -p pixel_world_bridge --target wasm32-unknown-u
 - 模式总口径（`PRD-CORE-009`）：
   - `viewer` 是技术预览唯一玩家主验收面；`pure_api` 保留为协议 L1–L3 回归与实验性扩展，旧兼容入口不代签。
   - `pure_api` 的适用 L1–L3 live 协议回归需要 active LLM access；禁用 LLM 后只能做 blocked/observer-debug 诊断，任何协议 PASS 均不代签 Viewer L4/L5 玩家主验收。
-  - `player_parity` / `headless_agent` 是 agent provider 的 execution lane；当前 Local Provider provider-backed 主口径必须写成 `agent_decision_source=provider_backed + agent_provider_backend=provider_local_bridge + agent_provider_contract=worldsim_provider_v1 + agent_provider_transport=loopback_http`，远程托管 bridge 则必须显式写成 `agent_provider_transport=remote_https`，`agent_direct_connect/provider_loopback_http` 只保留为兼容 alias，这些字段都不构成额外玩家访问模式。仅做本地 plumbing / UI 闭环时可使用 `provider_local_mock` deterministic loopback bridge；它不调用 LLM、不计费、不限额，但不能替代真实 LLM / parity / release playability evidence。
+  - `player_parity` / `headless_agent` 是 agent provider 的 execution lane；当前 Local Provider provider-backed 主口径必须写成 `agent_decision_source=provider_backed + agent_provider_backend=provider_local_bridge + agent_provider_contract=worldsim_provider_v1 + agent_provider_transport=loopback_http`，远程托管 bridge 则必须显式写成 `agent_provider_transport=remote_https`。这些字段都不构成额外玩家访问模式。仅做本地 plumbing / UI 闭环时可使用 `provider_local_mock` deterministic loopback bridge；它不调用 LLM、不计费、不限额，但不能替代真实 LLM / parity / release playability evidence。
   - repo-owned `remote_https` 参考装配当前采用 `oasis7_provider_local_bridge` + 显式配置的 Provider CLI + `nginx` HTTPS 反代；操作步骤见 `doc/world-runtime/runtime/provider-remote-https-bridge-operator-runbook.md`。
   - 任何 QA / release / playability 结论都应先标明玩家访问模式，再补充 execution lane；不得把 `headless_agent` 直接当成“第三种入口”。
-- `oasis7_viewer_live` / Viewer 页面：默认使用 `agent-browser` 驱动页面与采集证据；当 `renderMode=viewer`且带 viewer auth bootstrap 时，允许继续验证选中 Agent 的最小 `prompt/chat` 闭环。
-- 需要验证真实玩家输入流程、真实 provider、真实本地栈的一整条 Playwright 闭环时，进入 `doc/testing/manual/web-ui-playwright-closure-manual.manual.md`。当前首个用例是 `PWT-001 Real Agent Chat`：`./scripts/viewer-real-agent-chat-regression.sh` 使用已启动的真实 Provider 桥启动本地 launcher（或通过 `--url` 复用现有 Viewer）、打开 Viewer、通过可见 UI 聊天输入框和发送按钮发消息、等待真实 Agent 回复，并断言不含 mock 标记；后续所有 Playwright 实跑用例按该手册的 `PWT-###` 矩阵扩展。
-- 若只需要回归 canonical Viewer 纯实时最小闭环（加载 -> 连接 -> 选择目标 -> 实时事件/语义摘要可见，且页面不再暴露回放控件），优先执行 `./scripts/viewer-software-safe-step-regression.sh`；该脚本不再主动调用 `__AW_TEST__.sendControl('step')`，而是等待 `logicalTime/eventSeq` 自然增长；若当前 runtime 被 `llm_required` 等 gameplay blocker 卡住，则要求页面显式暴露 blocker，而不是再用手动步进补推进。
+- `oasis7_local_server --profile=viewer` / Viewer 页面：默认使用 `agent-browser` 驱动页面与采集证据；当 `renderMode=viewer`且带 viewer auth bootstrap 时，允许继续验证选中 Agent 的最小 `prompt/chat` 闭环。
+- 需要验证真实玩家输入流程、真实 provider、真实本地栈的一整条 Playwright 闭环时，进入 `doc/testing/manual/web-ui-playwright-closure-manual.manual.md`。当前首个用例是 `PWT-001 Real Agent Chat`：`./scripts/viewer-real-agent-chat-regression.sh --url "$GAME_URL"` 使用已接入已授权 World Service 和真实 Provider 桥的 Viewer、打开 Viewer、通过可见 UI 聊天输入框和发送按钮发消息、等待真实 Agent 回复，并断言不含 mock 标记；后续所有 Playwright 实跑用例按该手册的 `PWT-###` 矩阵扩展。
+- 若只需要回归 canonical Viewer 纯实时最小闭环（加载 -> 连接 -> 选择目标 -> 实时事件/语义摘要可见，且页面不再暴露回放控件），优先执行 `./scripts/viewer-software-safe-step-regression.sh`；该脚本不再主动调用 `__AW_TEST__.sendControl('step')`，而是等待 `logicalTime/eventSeq` 自然增长；若当前 runtime 被 `llm_required` 等 gameplay blocker 卡住，则要求页面显式暴露 blocker；只记录诊断结果，不能以手动步进补足真实推进证据。
 - 历史轻量 tooling fixture 预检脚本 `scripts/viewer-software-safe-step-regression-smoke.sh` 已随 #7446 移除，当前不再作为可运行入口（该免 Runtime 轻量夹具范围当前未覆盖）；现存 `./scripts/viewer-software-safe-step-regression.sh` 依赖真实 Runtime，不得当作等价轻量夹具，浏览器端回归、状态与产物契约要求仍保留。
 - 若需要把 canonical Viewer 的 prompt/chat/rollback/message-flow 做成独立 QA smoke，优先执行 `./scripts/viewer-software-safe-chat-regression.sh`；当脚本自举 source stack 并自动启用 `OASIS7_RUNTIME_AGENT_CHAT_ECHO=1` 时，若 QA echo 没有在 `chat ack` 后、无额外 `step/play` 的同一轮交互里进入消息流，会直接判为阻断失败；外部 URL 场景仍默认把 `agent_spoke` 缺失记为可追溯 warning，显式加 `--require-agent-spoke` 时再升级为阻断失败。
-- Viewer 浏览器测试（`__AW_TEST__`、visual fixture 或性能快照注入）先执行 `npm --prefix crates/oasis7_viewer run build:viewer:visual-test`；本地测试启动器默认使用 `crates/oasis7_viewer/.viewer-test-dist`。Live 测试仍由 launcher 注入可信 WS 配置；外部 URL 必须来自显式测试部署。
+- Viewer 浏览器测试（`__AW_TEST__`、visual fixture 或性能快照注入）先执行 `npm --prefix crates/oasis7_viewer run build:viewer:visual-test`；本地测试启动器默认使用 `crates/oasis7_viewer/.viewer-test-dist`。Live 测试由 Launcher 注入可信 WS 配置；外部 URL 必须来自显式授权的测试部署。
 
 - 若用户反馈“Viewer 发卡 / 掉帧”，优先执行 `./scripts/viewer-performance-probe.sh --profile smoke --min-fps 55 --max-frame-p95-ms 20 --max-long-task-count 0`。该链路使用 `crates/oasis7_viewer/scripts/viewer-performance-probe.mjs` + `agent-browser` 直接采集 `requestAnimationFrame` frame timings / FPS、`PerformanceObserver` long tasks（浏览器支持时）、navigation DOM readiness、DOM 规模与截图，并输出 `output/playwright/viewer-performance/<run-id>/summary.json` 与 `summary.md`。
 - 若改动只触达 Viewer feedback 语义映射而不需要浏览器自举，优先执行 `npm --prefix crates/oasis7_viewer run test:feedback-contract`；该 deterministic contract regression 已纳入 `./scripts/ci-tests.sh required`。
@@ -170,7 +170,7 @@ env -u RUSTC_WRAPPER cargo check -p pixel_world_bridge --target wasm32-unknown-u
   - `renderMode` 不是 canonical `viewer`：仍按图形环境阻断处理；默认先使用 `--use-angle=gl,--ignore-gpu-blocklist` 固定硬件路径。
 - **原 lane 有限继续、另开调试、实际切换 lane 分别记账**：允许的软件 DOM 采样只收窄本次观察范围，保持原访问模式、身份与 execution lane。若另开受控调试会话，原尝试及其 blocker 保留，新会话按其实际配置和证据单独记录；若确需改变访问模式或 execution lane，须在既有授权范围内显式操作，记录能力/玩家可见差异、实际配置和新证据归属。`fallback_reason` 只是诊断，不授予切换权限，也不允许自动降到 trusted-local 或把 `headless_agent` 增强样本重标为 `player_parity`。
 - `oasis7_web_launcher` / launcher Web 控制面：默认优先使用 GUI Agent 驱动产品动作，再用 Web 页面做状态与字段校验；Canvas 直点仅作补充。若目标是 `L4A synthetic`，优先走 harness / Web UI 闭环；若目标是 `L4B embodied-agent`，按本手册 L4B 的 release 正式 UI、实际 Hosted 会话和当前尝试结果合同执行，验收见 [L4-C01..06](testing-manual-local-and-selection.manual.md#l4-toolchain-validation)。旧 `run-playability-l4b-agent.sh` 仍有上述实现差距，不能因自动生成 summary 就判定 L4B 完成。内部人类 spot-check 可用 `./scripts/run-producer-playtest.sh --open-headed`，结果写进 `optional-internal-human-corroboration.md` 或等价正式卡片，作为 `L4B` 校准附录；如需手动控制 bundle，再使用 `<bundle>/run-game.sh` 或 `./scripts/run-launcher-stack.sh --bundle-dir <bundle>` 启动。
-- agent / QA 若只是想在当前 worktree 内起一套隔离回归栈，优先执行 `./scripts/worktree-harness.sh up`，然后通过 `./scripts/worktree-harness.sh url` / `status --json` / `logs` 获取 URL 与状态；`run-launcher-stack.sh` 继续作为该 harness 的底层启动器，不应再被当作并行 worktree 回归的顶层主入口。
+- agent / QA 在当前 worktree 启动隔离回归栈前，先配置已授权的 World Service 或预置 managed world，再执行 `./scripts/worktree-harness.sh up`，然后通过 `./scripts/worktree-harness.sh url` / `status --json` / `logs` 获取 URL 与状态；`run-launcher-stack.sh` 继续作为该 harness 的底层启动器，不应再被当作并行 worktree 回归的顶层主入口。
 - 不要把 Viewer 页面专用的 `agent-browser` 操作步骤直接套用到 launcher 控制面动作执行上。
 - 涉及 `Explorer / Transfer` 的闭环时，先准备可观测数据，再执行查询与字段断言；不得只以“页面打开了/接口返回 200”判定通过。
 - 防误用约束：
@@ -182,7 +182,7 @@ env -u RUSTC_WRAPPER cargo check -p pixel_world_bridge --target wasm32-unknown-u
 - 若需要为 `#46 PostOnboarding` 补无 UI / 非浏览器验证，执行 `./scripts/viewer-post-onboarding-headless-smoke.sh`。
   - 该脚本只验证 live TCP 协议、快照推进、控制完成 ack 与 runtime event feed；不替代 headed Web/UI 截图复核。
 - 若需要直接以纯 API 客户端操作 live 会话，可使用 `cargo run -q -p oasis7_client_cli --bin oasis7_pure_api_client -- ...`。
-  - 该链路属于 `pure_api` 玩家访问模式；若同时牵涉 Local Provider provider-backed 路径，应额外标注 `agent_decision_source + agent_provider_backend/contract/transport` 与实际 execution lane；`agent_direct_connect/provider_loopback_http` 只在兼容迁移说明里保留。
+  - 该链路属于 `pure_api` 玩家访问模式；若同时牵涉 Local Provider provider-backed 路径，应额外标注 `agent_decision_source + agent_provider_backend/contract/transport` 与实际 execution lane。
   - 推荐最小链路：
 ```bash
 cargo run -q -p oasis7_client_cli --bin oasis7_pure_api_client -- --addr 127.0.0.1:5023 snapshot --player-gameplay-only
@@ -214,15 +214,21 @@ cargo run -q -p oasis7_client_cli --bin oasis7_pure_api_client -- --addr 127.0.0
 
 | 意图 | 入口 | 连接的 world state | 不能声明 |
 | --- | --- | --- | --- |
-| 纯本地试玩 / local-only gameplay | 已配置的 Provider 桥 + `./scripts/run-launcher-stack.sh --agent-provider-lane local --chain-local-standalone-test` | local-standalone-chain（核对实际持久化结果） | formal/public testnet connected |
+| 纯本地试玩 / local-only gameplay | 已授权的隔离 DevLocal World Service + 实际 Provider 桥，或预置 managed local world + 实际 Provider 桥 | 指定的 DevLocal World（核对实际提交和持久化） | formal/public testnet connected |
 | 本地接入 public_testnet 测试环境 | [governed bootstrap runbook](../../../doc/p2p/blockchain/public-testnet-governed-bootstrap.runbook.md) 与实际获准的接入配置 | formal `public_testnet` node + submit-capable endpoint | 仅因页面打开就声明 public_testnet ready |
 
-  - 本地真实 Provider bridge + runtime/game（先按 Viewer 手册配置并启动桥）：
+  - 已授权外部 World Service + 本地真实 Provider 桥。先从私有配置载入
+    `OASIS7_WORLD_SERVICE_ENDPOINT`、`OASIS7_WORLD_SERVICE_PUBLIC_KEY`、`OASIS7_WORLD_SERVICE_WORLD_ID`、
+    `OASIS7_WORLD_SERVICE_GENESIS_DIGEST`、`OASIS7_WORLD_SERVICE_SCOPE` 和 `OASIS7_WORLD_SERVICE_READ_PRIVATE_KEY`。
+    对需要写入的操作，另核对有效 owner/Agent 签名、委托、generation 和 scope。公开读取授权不授予写权限。
+    使用同一组固定身份验证真实服务读，再启动 Viewer：
 ```bash
-./scripts/run-launcher-stack.sh --agent-provider-lane local --chain-local-standalone-test \
+./scripts/run-launcher-stack.sh --chain-disable \
+  --deployment-mode trusted_local_only --allow-trusted-local-playtest --agent-provider-lane local \
   --viewer-port 48420 --web-bind 127.0.0.1:48421 --live-bind 127.0.0.1:48422 --json-ready
 ```
-    分别确认 GAME_URL、链持久化、正式授权和真实 provider 响应；本地模式不等于 formal/public testnet。手动 Play 追加 `--no-auto-play`，不跳过 provider 预检。真实请求可能产生费用；保持 chat echo 关闭，mock/receipt 不代签真实试玩。启动所需构建及权威输入以实际候选为准，不宣称零配置启动。
+    从 `session.meta` 检查 `STACK_READY=1` 和 `WORLD_SERVICE_MODE=external`。核对 `GAME_URL`、真实 Provider 响应、操作对应的已提交回执和同一 World 的持久化推进。手动 Play 追加 `--no-auto-play`。真实试玩保留 Provider 预检并关闭 chat echo。需要 W3 预置资金、免邮箱注册和强授权回归时，按 [W3 Viewer 手册](web-ui-agent-browser-closure-manual.manual.md#w3-devlocal-builtin-llm) 核验实际 325 OC 和未过期授权记录，再执行真实浏览器动作。
+  - 使用预置 managed world 时，先准备好原有 World 和节点配置，载入 `OASIS7_LOCAL_WORLD_DIR`、`OASIS7_LOCAL_NODE_CONFIG`、`OASIS7_LOCAL_NODE_ID` 及该 World 的私有 Viewer 配置。Launcher 管理 `oasis7_local_server --profile=local`，此模式应报告 `WORLD_SERVICE_MODE=managed`。外部接入模式的 `--chain-disable` 只禁止 Launcher 启动本地 writer。
   - 制作人 / 发布前人工验收：
 ```bash
 ./scripts/run-producer-playtest.sh --open-headed
@@ -248,8 +254,8 @@ cargo run -q -p oasis7_client_cli --bin oasis7_pure_api_client -- --addr 127.0.0
 ./scripts/oasis7-pure-api-parity-smoke.sh --tier required --bundle-dir output/release/game-launcher-local --with-llm
 ```
   - active-LLM / provider 预检：
-    `run-launcher-stack.sh` 仍是底层 launcher/runtime bootstrap。它会在启动 launcher 前先跑一次 active LLM provider probe，复用同一套 `config.toml` / `OASIS7_LLM_*` 配置，并同时验证 Responses hello 文本响应与 required tool-call 合约；若 provider/model/auth/base URL 当前不可用，或模型能回文本但不能稳定返回 tool call，会直接 fail-fast，不再等到首个 `step` 才暴露。需要故意保留“stack 可启动但 formal lane 在首步 blocked”的负向验证时，显式加 `--skip-llm-provider-preflight`。
-    若本地只验证 provider-backed plumbing，可先启动 `oasis7_provider_local_bridge --mode mock`，再用 `run-launcher-stack.sh --agent-provider-lane local-mock` 指向 deterministic `provider_local_mock`。
+    `run-launcher-stack.sh` 是底层 Viewer 启动入口。在适用的 Builtin LLM 路径，它会在启动 Launcher 前先跑一次 active LLM provider probe，复用同一套 `config.toml` / `OASIS7_LLM_*` 配置，并同时验证 Responses hello 文本响应与 required tool-call 合约；若 provider/model/auth/base URL 当前不可用，或模型能回文本但不能稳定返回 tool call，会直接 fail-fast，不再等到首个 `step` 才暴露。需要故意保留“stack 可启动但 formal lane 在首步 blocked”的负向验证时，显式加 `--skip-llm-provider-preflight`。
+    若本地只验证 provider-backed plumbing，用独立的已授权测试 World Service 和 deterministic `provider_local_mock`。该证据只覆盖 mock 路径。
     builtin LLM 直连诊断使用 `config.toml` / `OASIS7_LLM_*` 与 `./scripts/check-active-llm-provider.sh --pretty`；通用 Provider 桥使用实际 CLI 配置及 [Provider 合同 smoke](../../../doc/world-runtime/runtime/provider-remote-https-bridge-operator-runbook.md) 检查 Runtime-issued decision/feedback pair。额度不足、不可达等错误如实报告，不自动充值或转为 mock。不得将密钥或敏感配置写入仓库、日志、公开证据。
 
 <a id="browser-functional-regression-validation"></a>

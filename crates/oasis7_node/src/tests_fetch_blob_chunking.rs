@@ -794,10 +794,20 @@ fn fetch_blob_chunk_progress_overflow_clears_before_partial_blob_can_complete() 
     );
 }
 
-#[test]
-fn fetch_blob_route_fallback_tries_connected_peers_without_provider_routes() {
-    let world_id = "world-blob-connected-peer-fallback";
-    let dir = temp_dir("blob-connected-peer-fallback-endpoint");
+#[allow(clippy::type_complexity)]
+fn make_connected_peer_blob_fallback_fixture(
+    world_id: &str,
+    dir_tag: &str,
+    seed: u8,
+    connected_peer_ids: &[&str],
+    unsupported_provider_ids: &[&str],
+) -> (
+    NodeReplicationNetworkHandle,
+    NodeConfig,
+    super::replication::FetchBlobRequest,
+    Arc<Mutex<usize>>,
+    Arc<Mutex<Vec<Vec<String>>>>,
+) {
     let generic_attempts = Arc::new(Mutex::new(0usize));
     let provider_attempts = Arc::new(Mutex::new(Vec::<Vec<String>>::new()));
     let network = Arc::new(ConnectedPeerBlobFallbackNetwork {
@@ -805,20 +815,18 @@ fn fetch_blob_route_fallback_tries_connected_peers_without_provider_routes() {
         blob: b"checkpoint-payload-from-storage".to_vec(),
         generic_attempts: Arc::clone(&generic_attempts),
         provider_attempts: Arc::clone(&provider_attempts),
-        connected_peer_ids: vec![
-            "sequencer-peer".to_string(),
-            "storage-peer".to_string(),
-            "sequencer-peer".to_string(),
-        ],
-        unsupported_provider_ids: Vec::new(),
+        connected_peer_ids: connected_peer_ids
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect(),
+        unsupported_provider_ids: unsupported_provider_ids
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect(),
     });
     let config = NodeConfig::new("node-b", world_id, NodeRole::Observer)
         .expect("config")
-        .with_replication(signed_replication_config(dir, 42));
-    let handle = NodeReplicationNetworkHandle::new(network);
-    let endpoint =
-        ReplicationNetworkEndpoint::new(&handle, world_id, false, &config.network_policy)
-            .expect("endpoint");
+        .with_replication(signed_replication_config(temp_dir(dir_tag), seed));
     let request = super::replication::FetchBlobRequest {
         content_hash: "checkpoint-payload".to_string(),
         offset_bytes: None,
@@ -826,153 +834,127 @@ fn fetch_blob_route_fallback_tries_connected_peers_without_provider_routes() {
         requester_public_key_hex: None,
         requester_signature_hex: None,
     };
-
-    let response = super::request_fetch_blob_with_route_fallback(
-        &endpoint,
-        world_id,
-        "checkpoint-payload",
-        &request,
-        None,
+    (
+        NodeReplicationNetworkHandle::new(network),
+        config,
+        request,
+        generic_attempts,
+        provider_attempts,
     )
-    .expect("fetch blob");
-
-    assert!(response.found);
-    assert_eq!(
-        response.blob.as_deref(),
-        Some(b"checkpoint-payload-from-storage".as_slice())
-    );
-    assert_eq!(
-        *generic_attempts.lock().expect("lock generic attempts"),
-        1,
-        "expected one generic miss before connected-peer fallback"
-    );
-    assert_eq!(
-        provider_attempts
-            .lock()
-            .expect("lock provider attempts")
-            .as_slice(),
-        &[
-            vec!["sequencer-peer".to_string()],
-            vec!["storage-peer".to_string()],
-        ],
-        "expected generic miss, then each connected peer until storage returns the blob"
-    );
 }
 
 #[test]
-fn fetch_blob_provider_route_miss_does_not_probe_generic_or_connected_peers() {
-    let world_id = "world-blob-provider-miss-strict";
-    let dir = temp_dir("blob-provider-miss-strict-endpoint");
-    let generic_attempts = Arc::new(Mutex::new(0usize));
-    let provider_attempts = Arc::new(Mutex::new(Vec::<Vec<String>>::new()));
-    let network = Arc::new(ConnectedPeerBlobFallbackNetwork {
-        blob_provider_id: "storage-peer".to_string(),
-        blob: b"checkpoint-payload-from-storage".to_vec(),
-        generic_attempts: Arc::clone(&generic_attempts),
-        provider_attempts: Arc::clone(&provider_attempts),
-        connected_peer_ids: vec![
-            "observer-light-peer".to_string(),
-            "storage-peer".to_string(),
-        ],
-        unsupported_provider_ids: Vec::new(),
-    });
-    let config = NodeConfig::new("node-b", world_id, NodeRole::Observer)
-        .expect("config")
-        .with_replication(signed_replication_config(dir, 44));
-    let handle = NodeReplicationNetworkHandle::new(network);
-    let endpoint =
-        ReplicationNetworkEndpoint::new(&handle, world_id, false, &config.network_policy)
-            .expect("endpoint");
-    let request = super::replication::FetchBlobRequest {
-        content_hash: "checkpoint-payload".to_string(),
-        offset_bytes: None,
-        limit_bytes: None,
-        requester_public_key_hex: None,
-        requester_signature_hex: None,
-    };
+fn fetch_blob_route_fallback_tries_connected_peers_and_skips_unsupported() {
+    for (world_id, dir_tag, seed, connected, unsupported, expected_first_peer) in [
+        (
+            "world-blob-connected-peer-fallback",
+            "blob-connected-peer-fallback-endpoint",
+            42u8,
+            &["sequencer-peer", "storage-peer", "sequencer-peer"][..],
+            &[][..],
+            "sequencer-peer",
+        ),
+        (
+            "world-blob-connected-peer-unsupported-fallback",
+            "blob-connected-peer-unsupported-fallback-endpoint",
+            43u8,
+            &["legacy-peer", "storage-peer"][..],
+            &["legacy-peer"][..],
+            "legacy-peer",
+        ),
+    ] {
+        let (handle, config, request, generic_attempts, provider_attempts) =
+            make_connected_peer_blob_fallback_fixture(
+                world_id,
+                dir_tag,
+                seed,
+                connected,
+                unsupported,
+            );
+        let endpoint =
+            ReplicationNetworkEndpoint::new(&handle, world_id, false, &config.network_policy)
+                .expect("endpoint");
+        let response = super::request_fetch_blob_with_route_fallback(
+            &endpoint,
+            world_id,
+            "checkpoint-payload",
+            &request,
+            None,
+        )
+        .expect("fetch blob");
 
-    let response = super::request_fetch_blob_with_storage_challenge_routes(
-        &endpoint,
-        world_id,
-        "checkpoint-payload",
-        &request,
-        Some(&["stale-provider".to_string()]),
-    )
-    .expect("provider miss should return not-found");
-
-    assert!(!response.found);
-    assert_eq!(
-        *generic_attempts.lock().expect("lock generic attempts"),
-        0,
-        "provider-aware blob fetch should not spend budget on generic non-provider routing"
-    );
-    assert_eq!(
-        provider_attempts
-            .lock()
-            .expect("lock provider attempts")
-            .as_slice(),
-        &[vec!["stale-provider".to_string()]],
-        "provider-aware blob fetch should not probe arbitrary connected observer/storage peers after a provider miss"
-    );
+        assert!(response.found);
+        assert_eq!(
+            response.blob.as_deref(),
+            Some(b"checkpoint-payload-from-storage".as_slice())
+        );
+        assert_eq!(*generic_attempts.lock().expect("lock generic attempts"), 1);
+        assert_eq!(
+            provider_attempts
+                .lock()
+                .expect("lock provider attempts")
+                .as_slice(),
+            &[
+                vec![expected_first_peer.to_string()],
+                vec!["storage-peer".to_string()],
+            ],
+        );
+    }
 }
 
 #[test]
-fn fetch_blob_provider_route_unavailable_falls_back_to_generic_route() {
-    let world_id = "world-blob-provider-unavailable-strict";
-    let dir = temp_dir("blob-provider-unavailable-strict-endpoint");
-    let generic_attempts = Arc::new(Mutex::new(0usize));
-    let provider_attempts = Arc::new(Mutex::new(Vec::<Vec<String>>::new()));
-    let network = Arc::new(ConnectedPeerBlobFallbackNetwork {
-        blob_provider_id: "storage-peer".to_string(),
-        blob: b"checkpoint-payload-from-storage".to_vec(),
-        generic_attempts: Arc::clone(&generic_attempts),
-        provider_attempts: Arc::clone(&provider_attempts),
-        connected_peer_ids: vec![
-            "observer-light-peer".to_string(),
-            "storage-peer".to_string(),
-        ],
-        unsupported_provider_ids: vec!["stale-provider".to_string()],
-    });
-    let config = NodeConfig::new("node-b", world_id, NodeRole::Observer)
-        .expect("config")
-        .with_replication(signed_replication_config(dir, 45));
-    let handle = NodeReplicationNetworkHandle::new(network);
-    let endpoint =
-        ReplicationNetworkEndpoint::new(&handle, world_id, false, &config.network_policy)
-            .expect("endpoint");
-    let request = super::replication::FetchBlobRequest {
-        content_hash: "checkpoint-payload".to_string(),
-        offset_bytes: None,
-        limit_bytes: None,
-        requester_public_key_hex: None,
-        requester_signature_hex: None,
-    };
+fn fetch_blob_provider_route_miss_is_strict_while_unavailable_falls_back_to_generic() {
+    for (world_id, dir_tag, seed, unsupported, expect_generic_fallback) in [
+        (
+            "world-blob-provider-miss-strict",
+            "blob-provider-miss-strict-endpoint",
+            44u8,
+            &[][..],
+            false,
+        ),
+        (
+            "world-blob-provider-unavailable-strict",
+            "blob-provider-unavailable-strict-endpoint",
+            45u8,
+            &["stale-provider"][..],
+            true,
+        ),
+    ] {
+        let (handle, config, request, generic_attempts, provider_attempts) =
+            make_connected_peer_blob_fallback_fixture(
+                world_id,
+                dir_tag,
+                seed,
+                &["observer-light-peer", "storage-peer"],
+                unsupported,
+            );
+        let endpoint =
+            ReplicationNetworkEndpoint::new(&handle, world_id, false, &config.network_policy)
+                .expect("endpoint");
+        let response = super::request_fetch_blob_with_storage_challenge_routes(
+            &endpoint,
+            world_id,
+            "checkpoint-payload",
+            &request,
+            Some(&["stale-provider".to_string()]),
+        )
+        .expect("storage challenge route probe");
 
-    let response = super::request_fetch_blob_with_storage_challenge_routes(
-        &endpoint,
-        world_id,
-        "checkpoint-payload",
-        &request,
-        Some(&["stale-provider".to_string()]),
-    )
-    .expect("retryable provider route unavailability should fall back");
-
-    assert!(
-        !response.found,
-        "generic fallback should be attempted but still surface not-found when no fallback peer has the blob"
-    );
-    assert!(
-        *generic_attempts.lock().expect("lock generic attempts") > 0,
-        "provider-aware blob fetch should spend bounded generic attempts after retryable provider route unavailability"
-    );
-    assert_eq!(
-        provider_attempts
-            .lock()
-            .expect("lock provider attempts")
-            .as_slice(),
-        &[vec!["stale-provider".to_string()]],
-        "provider-aware blob fetch should try the stale provider before bounded generic fallback"
-    );
+        assert!(!response.found);
+        let generic_count = *generic_attempts.lock().expect("lock generic attempts");
+        if expect_generic_fallback {
+            assert!(generic_count > 0);
+        } else {
+            assert_eq!(generic_count, 0);
+        }
+        assert_eq!(
+            provider_attempts
+                .lock()
+                .expect("lock provider attempts")
+                .as_slice(),
+            &[vec!["stale-provider".to_string()]],
+        );
+    }
 }
 
 #[test]
@@ -1085,61 +1067,5 @@ fn fetch_blob_storage_challenge_empty_provider_routes_probe_bounded_generic_rout
             .expect("lock provider attempts")
             .is_empty(),
         "storage challenge should not try provider routes when DHT returns no non-local providers"
-    );
-}
-
-#[test]
-fn fetch_blob_route_fallback_skips_unsupported_connected_peers() {
-    let world_id = "world-blob-connected-peer-unsupported-fallback";
-    let dir = temp_dir("blob-connected-peer-unsupported-fallback-endpoint");
-    let generic_attempts = Arc::new(Mutex::new(0usize));
-    let provider_attempts = Arc::new(Mutex::new(Vec::<Vec<String>>::new()));
-    let network = Arc::new(ConnectedPeerBlobFallbackNetwork {
-        blob_provider_id: "storage-peer".to_string(),
-        blob: b"checkpoint-payload-from-storage".to_vec(),
-        generic_attempts: Arc::clone(&generic_attempts),
-        provider_attempts: Arc::clone(&provider_attempts),
-        connected_peer_ids: vec!["legacy-peer".to_string(), "storage-peer".to_string()],
-        unsupported_provider_ids: vec!["legacy-peer".to_string()],
-    });
-    let config = NodeConfig::new("node-b", world_id, NodeRole::Observer)
-        .expect("config")
-        .with_replication(signed_replication_config(dir, 43));
-    let handle = NodeReplicationNetworkHandle::new(network);
-    let endpoint =
-        ReplicationNetworkEndpoint::new(&handle, world_id, false, &config.network_policy)
-            .expect("endpoint");
-    let request = super::replication::FetchBlobRequest {
-        content_hash: "checkpoint-payload".to_string(),
-        offset_bytes: None,
-        limit_bytes: None,
-        requester_public_key_hex: None,
-        requester_signature_hex: None,
-    };
-
-    let response = super::request_fetch_blob_with_route_fallback(
-        &endpoint,
-        world_id,
-        "checkpoint-payload",
-        &request,
-        None,
-    )
-    .expect("fetch blob");
-
-    assert!(response.found);
-    assert_eq!(
-        response.blob.as_deref(),
-        Some(b"checkpoint-payload-from-storage".as_slice())
-    );
-    assert_eq!(
-        provider_attempts
-            .lock()
-            .expect("lock provider attempts")
-            .as_slice(),
-        &[
-            vec!["legacy-peer".to_string()],
-            vec!["storage-peer".to_string()],
-        ],
-        "expected unsupported legacy peer to be skipped before trying storage"
     );
 }

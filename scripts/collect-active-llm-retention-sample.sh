@@ -11,14 +11,14 @@ usage() {
 Usage: ./scripts/collect-active-llm-retention-sample.sh [options] [run-launcher-stack options...]
 
 Collect one active-LLM retention sample through the canonical Web Viewer test API:
-1. bootstrap or reuse a launcher stack
+1. bootstrap a Viewer against an authorized external World Service or reuse a configured Viewer
 2. advance through the canonical viewer first-session floor
 3. confirm PostOnboarding entry
 4. run a longer live-play window and capture state samples
 This explicit test-API sample is not release UI, player L4/L5 or RC evidence.
 
 Options:
-  --url <url>                 Reuse an existing Viewer URL instead of bootstrapping a stack
+  --url <url>                 Reuse a Viewer attached to an authorized World Service
   --out-dir <path>            Artifact root (default: output/playwright/retention-active-llm-formal)
   --startup-timeout <secs>    Wait timeout for stack URL (default: 240)
   --feedback-timeout-ms <n>   Wait timeout for step feedback completion (default: 30000)
@@ -28,8 +28,10 @@ Options:
   --session <name>            agent-browser session name prefix
   -h, --help                  Show this help
 
+Launcher bootstrap requires the standard authenticated OASIS7_WORLD_SERVICE_* configuration.
+
 Examples:
-  ./scripts/collect-active-llm-retention-sample.sh --viewer-port 4673 --web-bind 127.0.0.1:5511 --live-bind 127.0.0.1:5523 --chain-status-bind 127.0.0.1:5621
+  ./scripts/collect-active-llm-retention-sample.sh --viewer-port 4673 --web-bind 127.0.0.1:5511 --live-bind 127.0.0.1:5523
   ./scripts/collect-active-llm-retention-sample.sh --url 'http://127.0.0.1:4173/viewer.html?ws=ws://127.0.0.1:5011&test_api=1&render_mode=viewer' --play-duration-secs 180
 USAGE
 }
@@ -104,6 +106,14 @@ while [[ $# -gt 0 ]]; do
       usage
       exit 0
       ;;
+    --chain-enable*|--chain-execution-world-dir*|--chain-status-bind*|--chain-local-standalone-test*|--chain-node-*attest*|--chain-node-validator*|--local-test-provider-*|--provider-bootstrap-authority*)
+      echo "error: ${1%%=*} was retired; configure an external World Service" >&2
+      exit 2
+      ;;
+    --scenario*|--generated-world-dir*|--allow-debug-scenario)
+      echo "error: ${1%%=*} is incompatible with active-LLM retention evidence" >&2
+      exit 2
+      ;;
     *)
       stack_args+=("$1")
       shift
@@ -128,6 +138,17 @@ done
   echo "error: --sample-interval-ms must be a positive integer" >&2
   exit 2
 }
+
+if [[ -z "$game_url" ]]; then
+  for name in ENDPOINT PUBLIC_KEY WORLD_ID GENESIS_DIGEST SCOPE READ_PRIVATE_KEY; do
+    service_env="OASIS7_WORLD_SERVICE_${name}"
+    if [[ -z "${!service_env:-}" ]]; then
+      echo "error: external World Service configuration requires $service_env" >&2
+      exit 2
+    fi
+  done
+  stack_args+=(--chain-disable)
+fi
 
 ab_require
 require_cmd rg
@@ -179,10 +200,22 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 if [[ -z "$game_url" ]]; then
+  stack_meta="$out_dir/launcher-session.meta"
+  if [[ -e "$stack_meta" ]]; then
+    echo "error: refusing to reuse existing launcher metadata: $stack_meta" >&2
+    exit 2
+  fi
+  stack_launch=(
+    ./scripts/run-launcher-stack.sh
+    --viewer-static-dir crates/oasis7_viewer/.viewer-test-dist
+    --run-id "$run_id"
+    "${stack_args[@]}"
+    --meta-file "$stack_meta"
+  )
   if command -v stdbuf >/dev/null 2>&1; then
-    stdbuf -oL -eL ./scripts/run-launcher-stack.sh --viewer-static-dir crates/oasis7_viewer/.viewer-test-dist --run-id "$run_id" "${stack_args[@]}" > >(tee "$run_log") 2>&1 &
+    stdbuf -oL -eL "${stack_launch[@]}" > >(tee "$run_log") 2>&1 &
   else
-    ./scripts/run-launcher-stack.sh --viewer-static-dir crates/oasis7_viewer/.viewer-test-dist --run-id "$run_id" "${stack_args[@]}" > >(tee "$run_log") 2>&1 &
+    "${stack_launch[@]}" > >(tee "$run_log") 2>&1 &
   fi
   stack_pid=$!
 
@@ -194,12 +227,20 @@ if [[ -z "$game_url" ]]; then
     fi
     game_url="$(sed -n 's/^- URL: \(http[^[:space:]]*\)$/\1/p' "$run_log" | tail -n 1)"
     stack_logs_dir="$(sed -n 's/^- Logs: \(.*\)$/\1/p' "$run_log" | tail -n 1)"
-    [[ -n "$game_url" ]] && break
+    if [[ -f "$stack_meta" ]] && grep -qx 'STACK_READY=1' "$stack_meta"; then
+      if ! grep -qx 'WORLD_SERVICE_MODE=external' "$stack_meta"; then
+        echo "error: launcher did not report Viewer startup with external World Service configuration" >&2
+        exit 1
+      fi
+      [[ -n "$game_url" ]] && break
+    fi
     sleep 1
   done
 
-  [[ -n "$game_url" ]] || {
-    echo "error: timeout waiting for Viewer URL from run-launcher-stack.sh" >&2
+  [[ -n "$game_url" && -f "$stack_meta" ]] \
+    && grep -qx 'STACK_READY=1' "$stack_meta" \
+    && grep -qx 'WORLD_SERVICE_MODE=external' "$stack_meta" || {
+    echo "error: timeout waiting for Viewer URL and Viewer startup with external World Service configuration" >&2
     tail -n 120 "$run_log" >&2 || true
     exit 1
   }

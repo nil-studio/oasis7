@@ -4,11 +4,10 @@
 - 实现入口: `crates/oasis7_chain_runtime/src/host/node_lifecycle/legacy_migration.rs`
 - 方案: [Persistent World Node Lifecycle](persistent-world-node-lifecycle.runbook.md)
 
-审计轮次: 1
 
 ## Source availability and deployed-binary gate
 
-The implementation from [code PR #4683](https://github.com/eng-cc/oasis7/pull/4683) is merged and available in main. Source availability does not establish deployed-binary compatibility or a successful migration. Before running the commands below, verify that the deployed binary includes that implementation and that its `--help` plus the relevant subcommand `--help` confirm `legacy-migrate` / `legacy-run` and the required options. Retain the source, backup, verification and stopped-observer restrictions below; a documentation or code merge alone does not prove an actual migration.
+The implementation from [code PR #4683](https://github.com/nil-studio/oasis7/pull/4683) is merged and available in main. Source availability does not establish deployed-binary compatibility or a successful migration. Before running the commands below, verify that the deployed binary includes that implementation and that its `--help` plus the relevant subcommand `--help` confirm `legacy-migrate` / `legacy-run` and the required options. Retain the source, backup, verification and stopped-observer restrictions below; a documentation or code merge alone does not prove an actual migration.
 
 ## Source contract and supported boundary
 

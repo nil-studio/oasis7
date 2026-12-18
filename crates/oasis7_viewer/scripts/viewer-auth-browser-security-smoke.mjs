@@ -23,8 +23,7 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url, "http://localhost");
     let body = ""; for await (const chunk of req) body += chunk;
     const json = (value) => { res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify(value)); };
-    if (url.pathname.endsWith("/login/start")) return json({ ok: true, challenge: { challenge_id: "challenge", delivery_mode: "email" } });
-    if (url.pathname.endsWith("/login/complete")) {
+    if (url.pathname === "/api/public/hosted-account/test-login") {
       counters.login++; publicKey = JSON.parse(body).public_key;
       return json({ ok: true, account: { hosted_account_id: "account" }, grant: { player_id: "alice", release_token: "issuer-token", registration_grant: "issuer-grant", device_session_id: "device" } });
     }
@@ -90,9 +89,9 @@ async function evaluate(code) { return (await run(["eval", code])).result; }
 await new Promise(r => server.listen(0, "127.0.0.1", r));
 const base = `http://127.0.0.1:${server.address().port}`;
 try {
-  await run(["open", `${base}/harness.html?test_api=1&connect=1&hosted_bootstrap=0`]);
+  await run(["open", `${base}/harness.html?test_api=1&connect=1&hosted_bootstrap=0&hosted_test_login=1`]);
   await evaluate(`(async()=>{for(let n=0;n<100;n++){if(window.ready&&securityCore.state.connectionStatus==='connected')return true;await new Promise(r=>setTimeout(r,20));}throw Error('core not ready')})()`);
-  const login = await evaluate(`(async()=>{securityCore.state.hostedLogin.handle='alice@example.test';await securityCore.startHostedAccountLogin();securityCore.state.hostedLogin.code='123456';await securityCore.completeHostedAccountLogin();await securityCore.registerPlayerSessionForTest('agent-0');return {player:securityCore.state.auth.playerId,registered:securityCore.state.auth.registrationStatus,secretFields:['privateKey','releaseToken','registrationGrant'].filter(k=>securityCore.state.auth[k]!=null)}})()`);
+  const login = await evaluate(`(async()=>{await securityCore.startHostedTestLogin();await securityCore.registerPlayerSessionForTest('agent-0');return {player:securityCore.state.auth.playerId,registered:securityCore.state.auth.registrationStatus,secretFields:['privateKey','releaseToken','registrationGrant'].filter(k=>securityCore.state.auth[k]!=null)}})()`);
   assert.equal(login.player, "alice"); assert.equal(login.registered, "registered"); assert.deepEqual(login.secretFields, []); assert.equal(counters.register, 1);
   await evaluate(`new Promise(r=>setTimeout(r,100))`);
   const before = { ...counters };

@@ -75,7 +75,7 @@ and read-only Game HTTP bootstrap retain their actual scope. Internal calls may
 avoid network serialization only if they preserve the same identity, capability,
 fence and receipt checks. World-owned tasks, leases, deterministic jobs, durable
 results and recovery stay in Runtime. See [migration and verification](agent-game-client-boundary.design.md#des-agc-006)
-and [implementation tracking](https://github.com/eng-cc/oasis7/issues/4726).
+and [implementation tracking](https://github.com/nil-studio/oasis7/issues/4726).
 The external Skill/HTTP product goal and independent Runtime acceptance remain
 unchanged; SDK extraction does not turn the product into a CLI-only interface.
 

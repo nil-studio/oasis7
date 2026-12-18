@@ -839,3 +839,131 @@ fn sorted_bodies_keep_outer_key_order_when_embedded_factory_ids_tie() {
     drop(ctx);
     assert_eq!(memory.used(), 0);
 }
+
+#[test]
+fn paged_prologue_power_plant_credits_owner_electricity_and_debits_fuel_matching_hot() {
+    use oasis7_agent_api::world_action::ResourceKind;
+    use oasis7_agent_api::world_quote::{
+        DEFAULT_SITE_RADIATION_POWER_MK1, DEFAULT_SITE_THERMAL_POWER_MK1,
+        FACTORY_KIND_RADIATION_POWER_MK1, FACTORY_KIND_THERMAL_POWER_MK1, progression_factory_spec,
+    };
+
+    for initial_fuel in [1_i64, 0_i64] {
+        let memory = MemoryBudget::new(128 << 20, 0).unwrap();
+        let pages = pages(&memory);
+        let mut world = World::new();
+        let mut builder_cell = AgentCell::new(
+            AgentState::new(
+                "builder".to_owned(),
+                GeoPos {
+                    x_cm: 0,
+                    y_cm: 0,
+                    z_cm: 0,
+                },
+            ),
+            0,
+        );
+        builder_cell
+            .state
+            .resources
+            .set(ResourceKind::Electricity, 5)
+            .unwrap();
+        world
+            .state
+            .agents
+            .insert("builder".to_owned(), builder_cell);
+
+        let mut rad_factory = factory(FACTORY_KIND_RADIATION_POWER_MK1, 1_000_000);
+        rad_factory.site_id = DEFAULT_SITE_RADIATION_POWER_MK1.to_owned();
+        rad_factory.spec = progression_factory_spec(
+            FACTORY_KIND_RADIATION_POWER_MK1,
+            FACTORY_KIND_RADIATION_POWER_MK1,
+        )
+        .unwrap();
+        rad_factory.input_ledger = MaterialLedgerId::site(DEFAULT_SITE_RADIATION_POWER_MK1);
+        rad_factory.output_ledger = MaterialLedgerId::site(DEFAULT_SITE_RADIATION_POWER_MK1);
+
+        let mut thermal_factory = factory(FACTORY_KIND_THERMAL_POWER_MK1, 1_000_000);
+        thermal_factory.site_id = DEFAULT_SITE_THERMAL_POWER_MK1.to_owned();
+        thermal_factory.spec = progression_factory_spec(
+            FACTORY_KIND_THERMAL_POWER_MK1,
+            FACTORY_KIND_THERMAL_POWER_MK1,
+        )
+        .unwrap();
+        thermal_factory.input_ledger = MaterialLedgerId::site(DEFAULT_SITE_THERMAL_POWER_MK1);
+        thermal_factory.output_ledger = MaterialLedgerId::site(DEFAULT_SITE_THERMAL_POWER_MK1);
+
+        world
+            .state
+            .factories
+            .insert(FACTORY_KIND_RADIATION_POWER_MK1.to_owned(), rad_factory);
+        world
+            .state
+            .factories
+            .insert(FACTORY_KIND_THERMAL_POWER_MK1.to_owned(), thermal_factory);
+        if initial_fuel > 0 {
+            world.state.material_ledgers.insert(
+                MaterialLedgerId::site(DEFAULT_SITE_THERMAL_POWER_MK1),
+                BTreeMap::from([("carbon_fuel".to_owned(), initial_fuel)]),
+            );
+        }
+
+        let mut hot = world.clone();
+        let owner = ready_owner(world, &pages);
+        let before = owner.roots().clone();
+        hot.state.time += 1;
+        let expected_events = hot.process_factory_depreciation().unwrap();
+        assert_eq!(expected_events.len(), 2);
+        let expected_electricity = if initial_fuel > 0 {
+            5 + 12 + 24
+        } else {
+            5 + 12
+        };
+        assert_eq!(
+            hot.state.agents["builder"]
+                .state
+                .resources
+                .get(ResourceKind::Electricity),
+            expected_electricity
+        );
+
+        prologue_control!(control, pages, before, no_stop);
+        let phase = TickFrame::begin_before_fifo(
+            &owner,
+            &control,
+            FactoryDepreciationRoute::Plain,
+            MAXIMUM,
+        )
+        .unwrap_or_else(|_| panic!("power plant depreciation prologue must succeed"));
+        let frame = phase.into_tick();
+        let stage = frame.commands.stage.as_ref().unwrap();
+        assert_eq!(stage.private_event_count(), expected_events.len());
+        for (index, event) in expected_events.iter().enumerate() {
+            let actual = stage
+                .clone_private_tick_event(&control, index, MAXIMUM)
+                .unwrap();
+            assert_eq!(actual.value(), event);
+        }
+        control.with_io(|_, _, _, ctx| {
+            let thermal_ledger = MaterialLedgerId::site(DEFAULT_SITE_THERMAL_POWER_MK1);
+            assert_eq!(
+                stage.supply_power("builder", ctx).unwrap(),
+                Some(expected_electricity)
+            );
+            assert_eq!(
+                frame
+                    .agents
+                    .latest_actor_stock("builder", ResourceKind::Electricity, ctx)
+                    .unwrap(),
+                Some(expected_electricity)
+            );
+            assert_eq!(
+                frame
+                    .materials
+                    .build_balance(&thermal_ledger, "carbon_fuel", ctx)
+                    .unwrap(),
+                hot.ledger_material_balance(&thermal_ledger, "carbon_fuel")
+            );
+        });
+    }
+}

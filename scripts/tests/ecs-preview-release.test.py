@@ -34,7 +34,7 @@ ORIGINAL_PUBLISHER = r'''  publish-preview:
       always() && !cancelled() && inputs.publish_preview && !inputs.canonical_only_web &&
       github.repository == 'nil-studio/oasis7' && github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
-      ((inputs.retained_release == '' && needs.package.result == 'success' && needs.native-trusted.result == 'success') ||
+      ((inputs.retained_release == '' && needs.package.result == 'success' && needs.package.outputs.preview_ready == 'true' && needs.native-trusted.result == 'success') ||
        (inputs.retained_release != '' && needs.package.result == 'skipped' && needs.native-trusted.result == 'skipped'))
     permissions:
       contents: read
@@ -96,7 +96,7 @@ ORIGINAL_PUBLISHER = r'''  publish-preview:
           python3 scripts/ecs-preview-release.py "${args[@]}"
 '''
 PUBLISHER_CONTAINER = r'''    container:
-      image: ghcr.io/nil-studio/oasis7/ci-ecs-oss-publisher@sha256:a5ba2c209a3beef6bd0d85e67713b853d56e125c1bd5ca309438682b28272ec7
+      image: ghcr.io/nil-studio/oasis7/ci-ecs-oss-publisher@sha256:601ae38f3fe1fc5088f423d95135ad916df6206b222f2ed6892f894bcd40a899
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -384,10 +384,11 @@ class ReleaseTests(unittest.TestCase):
         validate_publisher_image(text)
         publisher = text.split('  publish-preview:\n', 1)[1]
         for old, new in (
-            ('a5ba2c209a3beef6bd0d85e67713b853d56e125c1bd5ca309438682b28272ec7', '0' * 64),
+            ('601ae38f3fe1fc5088f423d95135ad916df6206b222f2ed6892f894bcd40a899', '0' * 64),
             ('--user 1001:1001 --init', '--privileged'),
             ('packages: read', 'packages: write'),
             ('timeout-minutes: 10', 'timeout-minutes: 11'),
+            ("needs.package.outputs.preview_ready == 'true' &&", ""),
             ('inputs.publish_preview &&', 'true &&'),
             ('test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"', 'true'),
             ('role-session-expiration: 1800', 'role-session-expiration: 3600'),

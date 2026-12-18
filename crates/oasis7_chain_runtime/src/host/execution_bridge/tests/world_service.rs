@@ -181,7 +181,8 @@ fn world_service_driver_admin_commit_pin_restart_and_stale_fence() {
     );
     node.submit_consensus_action_payload(100, old_frame)
         .unwrap();
-    let registered_frame = oasis7_world_service::correlation::encode_consensus_intent(&registration).unwrap();
+    let registered_frame =
+        oasis7_world_service::correlation::encode_consensus_intent(&registration).unwrap();
     let ConsensusActionPayloadBody::RuntimeAction {
         action: Action::WorldServiceIntent { request: decoded },
     } = decode_consensus_action_payload(&registered_frame).unwrap()
@@ -361,8 +362,7 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
         .unwrap()
         .subject_public_key;
     let mut gameplay = oasis7_legacy_viewer_host::viewer::GameplayActionRequest {
-        action_id: oasis7_runtime_host::gameplay_actions::ACTION_SCHEDULE_SMELTER_IRON_INGOT
-            .into(),
+        action_id: oasis7_runtime_host::gameplay_actions::ACTION_SCHEDULE_SMELTER_IRON_INGOT.into(),
         target_agent_id: "builder-a".into(),
         actor_agent_id: None,
         player_id: "browser-player".into(),
@@ -385,6 +385,23 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
     );
     let payload = oasis7_world_service::correlation::encode_consensus_intent(&original).unwrap();
     let committed = NodeConsensusAction::from_payload(17, "node-transport", payload).unwrap();
+    let mut followup = gameplay.clone();
+    followup.auth = None;
+    followup.auth = Some(
+        oasis7_legacy_viewer_host::viewer::sign_gameplay_action_auth_proof(
+            &followup, 8, &public, &private,
+        )
+        .unwrap(),
+    );
+    let second = request(
+        &identity,
+        WorldServicePayloadV1::GameplayJson(serde_json::to_vec(&followup).unwrap()),
+    );
+    let payload = oasis7_world_service::correlation::encode_consensus_intent(&second).unwrap();
+    let batch = vec![
+        committed.clone(),
+        NodeConsensusAction::from_payload(18, "node-transport", payload).unwrap(),
+    ];
     let context = NodeExecutionCommitContext {
         world_id: "w1".into(),
         node_id: "node-a".into(),
@@ -393,8 +410,8 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
         slot: 3,
         epoch: 0,
         node_block_hash: "node-h3".into(),
-        action_root: compute_consensus_action_root(std::slice::from_ref(&committed)).unwrap(),
-        committed_actions: vec![committed.clone()],
+        action_root: compute_consensus_action_root(&batch).unwrap(),
+        committed_actions: batch,
         committed_at_unix_ms: 3000,
     };
     let mut world = oasis7_runtime_host::world::new();
@@ -404,15 +421,21 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
             pos: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
         });
     }
-    let staged = super::super::world_service_execution::apply_intents(
+    let (runtime, simulator, bootstrap, mut intents) =
+        super::super::driver_replicated_input::decode_committed_actions(&context).unwrap();
+    assert!(runtime.is_empty() && simulator.is_empty() && bootstrap.is_none());
+    assert_eq!(intents.len(), 2);
+    // Duplicate the first request after decoding so committed IDs remain unique.
+    intents.insert(1, intents[0].clone());
+    let staged = super::super::world_service_cleanup_v2::apply_registered_intents(
         &mut world,
         &context,
         Some(&identity),
-        vec![(17, original.clone()), (17, original.clone())],
+        super::super::world_service_cleanup_v2::ServiceBatch::classify(intents, false).unwrap(),
     )
     .unwrap();
     let snapshot = world.snapshot();
-    assert_eq!(snapshot.pending_actions.len(), 5);
+    assert_eq!(snapshot.pending_actions.len(), 6);
     assert_eq!(snapshot.pending_actions[4].id, 5);
     let origin = snapshot.pending_actions[4]
         .committed_recipe_origin
@@ -439,9 +462,210 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
         restored.snapshot().pending_actions[4].committed_recipe_origin,
         Some(origin)
     );
+    let maximum = 16 << 20;
+    // Separate fixture headroom for five concurrent JSON copies. Keep the codec limit unchanged.
+    let publication_limit = 64 << 20;
+    let pool = oasis7_proto::memory_budget::MemoryBudget::new(publication_limit, 0).unwrap();
+    let allowance = || oasis7_wasm_abi::CanonicalCborWorkV1 {
+        visits_remaining: 100_000_000,
+        bytes_remaining: 1 << 30,
+        max_depth: 64,
+        max_map_keys: 4096,
+        max_key_bytes: 4096,
+    };
+    assert!(
+        matches!(staged.paid_journal_copy(&world,&pool,&mut allowance(),&mut ||false,maximum),Err(e) if e.contains("no correlated event evidence"))
+    );
+    assert_eq!(pool.used(), 0);
     world.step().unwrap();
+    let mut empty = allowance();
+    empty.visits_remaining = 0;
+    assert!(
+        matches!(staged.paid_journal_copy(&world,&pool,&mut empty,&mut ||false,maximum),Err(e) if e=="journal visit budget")
+    );
+    assert_eq!(pool.used(), 0);
+    let mut short = allowance();
+    short.bytes_remaining = 0;
+    assert!(
+        matches!(staged.paid_journal_copy(&world,&pool,&mut short,&mut ||false,maximum),Err(e) if e=="journal byte budget")
+    );
+    assert_eq!(pool.used(), 0);
+    assert!(
+        matches!(staged.paid_journal_copy(&world,&pool,&mut allowance(),&mut ||false,1),Err(e) if e=="journal event byte limit")
+    );
+    assert_eq!(pool.used(), 0);
+    {
+        use super::super::world_service_execution::paid_diagnostic;
+        use oasis7_proto::memory_budget::MemoryClass;
+        let reason = "拒绝\n\0";
+        let expected = format!("{reason:?}");
+        let mut fee = pool.reserve(1, MemoryClass::Ordinary).unwrap();
+        assert!(
+            paid_diagnostic(
+                &reason,
+                &pool,
+                &mut fee,
+                &mut allowance(),
+                &mut || false,
+                expected.len() - 1
+            )
+            .is_err()
+        );
+        assert_eq!(pool.used(), 1);
+        assert!(
+            paid_diagnostic(
+                &reason,
+                &pool,
+                &mut fee,
+                &mut allowance(),
+                &mut || pool.used() > 1,
+                maximum
+            )
+            .is_err()
+        );
+        assert_eq!(pool.used(), 1 + expected.len());
+        drop(fee);
+        assert_eq!(pool.used(), 0);
+        let mut fee = pool.reserve(1, MemoryClass::Ordinary).unwrap();
+        let mut budget = allowance();
+        budget.bytes_remaining = 2 * u64::try_from(expected.len()).unwrap();
+        let output = paid_diagnostic(
+            &reason,
+            &pool,
+            &mut fee,
+            &mut budget,
+            &mut || false,
+            expected.len(),
+        )
+        .unwrap();
+        assert_eq!(output, expected);
+        assert_eq!(budget.bytes_remaining, 0);
+        assert_eq!(pool.used(), 1 + output.capacity());
+    }
+    assert_eq!(pool.used(), 0);
+    let slots = staged.len()
+        * (std::mem::size_of::<CanonicalIntentResultV1>() + std::mem::size_of::<Option<u64>>());
+    let pressure = pool
+        .reserve(
+            publication_limit - slots,
+            oasis7_proto::memory_budget::MemoryClass::Ordinary,
+        )
+        .unwrap();
+    assert!(
+        matches!(staged.paid_journal_copy(&world,&pool,&mut allowance(),&mut ||false,maximum),Err(e) if e=="journal event memory")
+    );
+    drop(pressure);
+    assert_eq!(pool.used(), 0);
+    // Cancel on the first journal visit after event storage is admitted.
+    assert!(
+        matches!(staged.paid_journal_copy(&world,&pool,&mut allowance(),&mut ||pool.used()>slots,maximum),Err(e) if e=="cancelled journal scan")
+    );
+    assert_eq!(pool.used(), 0);
+    let mut polls = 0;
+    let probe = staged
+        .paid_journal_copy(
+            &world,
+            &pool,
+            &mut allowance(),
+            &mut || {
+                polls += 1;
+                false
+            },
+            maximum,
+        )
+        .unwrap();
+    assert_eq!(probe.len(), 2);
+    assert_eq!(pool.used(), probe.reserved_bytes());
+    let live = pool.used();
+    let pressure = pool
+        .reserve(
+            publication_limit - live,
+            oasis7_proto::memory_budget::MemoryClass::Ordinary,
+        )
+        .unwrap();
+    assert!(
+        matches!(probe.publish(world.clone(),&pool,&mut allowance(),&mut ||false,publication_limit),Err(e) if e=="projection memory")
+    );
+    drop(pressure);
+    assert_eq!(pool.used(), 0);
+    let retry = staged
+        .paid_journal_copy(&world, &pool, &mut allowance(), &mut || false, maximum)
+        .unwrap();
+    let source = pool.used();
+    let mut peak = 0;
+    let mut retained = 0;
+    // Observe the destination fee, then cancel after the staging fee drops.
+    let late = retry.publish(
+        world.clone(),
+        &pool,
+        &mut allowance(),
+        &mut || {
+            if peak != 0 {
+                retained = pool.used();
+                return true;
+            }
+            if pool.used() > source {
+                peak = pool.used() - source;
+            }
+            false
+        },
+        publication_limit,
+    );
+    assert!(matches!(late, Err(e) if e=="cancelled projection"));
+    assert_eq!(pool.used(), 0);
+    assert!(peak > retained && retained > 0);
+    let short = staged
+        .paid_journal_copy(&world, &pool, &mut allowance(), &mut || false, maximum)
+        .unwrap();
+    let pressure = pool
+        .reserve(
+            publication_limit - pool.used() - peak + 1,
+            oasis7_proto::memory_budget::MemoryClass::Ordinary,
+        )
+        .unwrap();
+    let refused = short.publish(world.clone(), &pool, &mut allowance(), &mut || false, peak);
+    assert!(matches!(refused,Err(e) if e=="projection memory"));
+    assert_eq!(pool.used(), pressure.bytes());
+    drop(pressure);
+    assert_eq!(pool.used(), 0);
+    // Interrupt the final codec checkpoint, then the completed batch.
+    for stop in [polls - 1, polls] {
+        let mut seen = 0;
+        assert!(
+            staged
+                .paid_journal_copy(
+                    &world,
+                    &pool,
+                    &mut allowance(),
+                    &mut || {
+                        seen += 1;
+                        seen == stop
+                    },
+                    maximum
+                )
+                .is_err()
+        );
+        assert_eq!(seen, stop);
+        assert_eq!(pool.used(), 0);
+    }
+    let mut remaining = allowance();
+    let paid = staged
+        .paid_journal_copy(&world, &pool, &mut remaining, &mut || false, maximum)
+        .unwrap();
+    let publication = paid
+        .publish(world.clone(), &pool, &mut remaining, &mut || false, peak)
+        .unwrap();
     super::super::world_service_execution::finalize_intents(&mut world, staged).unwrap();
+    assert!(publication.matches(&world));
+    assert_eq!(publication.reserved_bytes(), retained);
+    assert_eq!(pool.used(), publication.reserved_bytes());
+    drop(publication);
+    assert_eq!(pool.used(), 0);
     let key = correlation::key_digest(&original.correlation.key).unwrap();
+    assert_eq!(
+        key.len(),
+        super::super::world_service_execution::RESULT_KEY_BYTES
+    );
     let result: CanonicalIntentResultV1 = serde_json::from_value(
         world.capability_revocation_state().world_service_results[&key].clone(),
     )
@@ -452,12 +676,43 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
         result.receipt["consensus_action_payload_hash"],
         committed.payload_hash
     );
+    // The duplicate must not shift event attribution for the next submission.
+    for (intent, consensus_id, runtime_id) in [(&original, 17, 5), (&second, 18, 6)] {
+        let key = correlation::key_digest(&intent.correlation.key).unwrap();
+        let stored: CanonicalIntentResultV1 = serde_json::from_value(
+            world.capability_revocation_state().world_service_results[&key].clone(),
+        )
+        .unwrap();
+        assert_eq!(&stored.request, intent);
+        assert_eq!(stored.action_id, consensus_id);
+        assert_eq!(stored.receipt["runtime_action_id"], runtime_id);
+        // Keep the owned-event serialization as the reference for borrowed receipts.
+        let events: Vec<_> = world
+            .journal()
+            .events
+            .iter()
+            .filter(|event| event.caused_by == Some(oasis7_runtime::CausedBy::Action(runtime_id)))
+            .cloned()
+            .collect();
+        assert!(!events.is_empty());
+        let rejection = events.iter().find_map(|event| match &event.body {
+            oasis7_runtime::WorldEventBody::Domain(
+                oasis7_runtime::DomainEvent::ActionRejected { action_id, reason },
+            ) if *action_id == runtime_id => Some(format!("{reason:?}")),
+            _ => None,
+        });
+        assert_eq!(stored.rejected, rejection);
+        assert_eq!(
+            stored.receipt["events"],
+            serde_json::to_value(events).unwrap()
+        );
+    }
     let before = serde_json::to_value(world.snapshot()).unwrap();
     let replay = super::super::world_service_execution::apply_intents(
         &mut world,
         &context,
         Some(&identity),
-        vec![(17, original)],
+        vec![(17, original), (18, second)],
     )
     .unwrap();
     super::super::world_service_execution::finalize_intents(&mut world, replay).unwrap();
@@ -468,6 +723,10 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
 #[path = "world_service_game_task.rs"]
 #[cfg(feature = "test_tier_full")]
 mod game_task_tests;
+#[path = "world_service_task_requests.rs"]
+mod task_requests;
+#[path = "world_service_terminal_history.rs"]
+mod terminal_history;
 
 #[cfg(unix)]
 #[path = "world_service_private_goal.rs"]
