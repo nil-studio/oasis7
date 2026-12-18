@@ -250,7 +250,7 @@ impl ViewerRuntimeLiveServer {
                 }
                 let without_working_publication = self.config.uses_world_service()
                     && self.published_verified_service_view().is_none();
-                let mut snapshot = session.wants_initial_snapshot().then(|| {
+                let snapshot = session.wants_initial_snapshot().then(|| {
                     if without_working_publication {
                         // The working read can contain newer private ownership
                         // or chat. Render only public data for a displaced cut.
@@ -263,7 +263,7 @@ impl ViewerRuntimeLiveServer {
                 });
                 let wants_recovery = session.wants_initial_recovery_metadata();
                 let recovery = if wants_recovery {
-                    self.initial_snapshot_recovery(snapshot.as_mut())
+                    self.initial_snapshot_recovery(snapshot.as_ref())
                 } else {
                     Ok(None)
                 };

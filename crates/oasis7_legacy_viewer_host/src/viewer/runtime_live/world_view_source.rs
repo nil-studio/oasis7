@@ -79,6 +79,7 @@ impl ViewerRuntimeLiveServer {
 
 #[cfg(test)]
 pub(super) mod tests {
+    mod snapshot_model;
     use super::*;
     use crate::world_service::{
         client::WorldServiceClientConfig, projection::WorldServiceProjection,
