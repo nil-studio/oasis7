@@ -383,7 +383,10 @@ fn truncation_and_forged_reference_lengths_fail_closed() {
     let reference = store.persist_bytes(original).unwrap();
     let mut forged = reference.clone();
     forged.bytes += 1;
-    assert_archive_err(store.load_bytes(&forged), "successor archive CAS: ");
+    assert_archive_err(
+        store.load_bytes(&forged),
+        "successor archive object length/hash mismatch",
+    );
     forged.bytes = reference.bytes - 1;
     assert_archive_err(store.load_bytes(&forged), "successor archive CAS: ");
     forged.bytes = 0;
@@ -516,7 +519,7 @@ fn blob_symlink_is_rejected_on_load_and_persist_without_modifying_target() {
     );
     assert_archive_err(
         root.store().persist_bytes(original),
-        "successor archive I/O: ",
+        "CAS blob is not a regular file",
     );
     assert_eq!(fs::read(&target).unwrap(), original);
     assert!(
