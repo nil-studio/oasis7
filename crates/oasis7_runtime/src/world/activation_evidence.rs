@@ -58,10 +58,18 @@ pub(super) struct PlanReader {
 
 impl PlanReader {
     // dark: #9415
-    pub(super) const fn from_spec(spec: &'static ExecutionVersionSpecV1) -> Self {
-        Self {
-            execution_version: spec.version_id,
-            field: spec.manifest_field,
+    pub(super) fn from_spec(spec: &'static ExecutionVersionSpecV1) -> Option<Self> {
+        use oasis7_wasm_abi::rule_plan::{RULE_PLAN_PHASE_PRE_FIFO_V1, RulePlanCarrierKindV1};
+        match spec.carrier {
+            RulePlanCarrierKindV1::ContentAddressedRefV1
+                if spec.phase == RULE_PLAN_PHASE_PRE_FIFO_V1 =>
+            {
+                Some(Self {
+                    execution_version: spec.version_id,
+                    field: spec.manifest_field,
+                })
+            }
+            _ => None,
         }
     }
 
@@ -153,7 +161,7 @@ pub(super) fn inspect_governed<C: FnMut() -> bool>(
 ) -> Result<GovernedCandidate> {
     inspect_with_resolver(input, limits, ctx, |version| {
         let spec = resolve_execution_version_spec_v1(version)?;
-        Some((spec, PlanReader::from_spec(spec)))
+        Some((spec, PlanReader::from_spec(spec)?))
     })
     .map(|(spec, candidate)| GovernedCandidate { spec, candidate })
 }

@@ -187,6 +187,19 @@ pub(super) fn check<C: FnMut() -> bool>(
             if input.before.module_registry.records.contains_key(key) {
                 return Err(Invalid("module version already registered before proposal"));
             }
+            lookup(ctx, input.before.module_artifacts.len(), wasm_key.len())?;
+            lookup(
+                ctx,
+                input.before.module_artifact_bytes.len(),
+                wasm_key.len(),
+            )?;
+            let prior_bytes = input
+                .before
+                .module_artifact_bytes
+                .get(wasm_key)
+                .filter(|_| input.before.module_artifacts.contains(wasm_key))
+                .ok_or(Invalid("historical artifact unavailable"))?
+                .as_ref();
             let (current, wasm) = historical(input.after, key, wasm_key, ctx)?;
             let manifest = &current.manifest;
             ctx.charge_work(3, 64)?;
@@ -197,23 +210,25 @@ pub(super) fn check<C: FnMut() -> bool>(
                 return Err(Invalid("registration changed without approval"));
             }
             check_active_transition(input, &binding.module_id, changes, ctx)?;
-            if wasm.is_empty() {
+            if wasm.is_empty() || prior_bytes.len() != wasm.len() {
                 return Err(Invalid("incorrect module or artifact bytes"));
             }
-            limits.total_wasm_bytes = limits
-                .total_wasm_bytes
-                .checked_sub(wasm.len())
+            limits.total_wasm_bytes = wasm
+                .len()
+                .checked_mul(2)
+                .and_then(|len| limits.total_wasm_bytes.checked_sub(len))
                 .ok_or(Invalid("cumulative module byte limit"))?;
             if manifest.module_id != binding.module_id
                 || manifest.version != binding.module_version
                 || Hash32::hex(&manifest.wasm_hash)? != binding.wasm_hash
                 || super::core::sha256(wasm, ctx)? != binding.wasm_hash.0
+                || super::core::sha256(prior_bytes, ctx)? != binding.wasm_hash.0
             {
                 return Err(Invalid("incorrect module or artifact bytes"));
             }
             let remaining = &mut limits.total_manifest_bytes;
             let hash = manifest_hash(manifest, remaining, ctx)?;
-            if manifest_hash(submitted_json, remaining, ctx)? != hash {
+            if !super::governance::manifest_json_matches_typed(submitted_json, manifest, ctx)? {
                 return Err(Invalid("module changed without approval"));
             }
             (manifest, hash)
