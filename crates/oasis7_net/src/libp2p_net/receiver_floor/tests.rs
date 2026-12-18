@@ -583,7 +583,7 @@ fn missing_corrupt_future_and_unknown_temp_receiver_state_is_preserved_and_rejec
         &temp_fixture,
         &temp_path,
         temp_bytes,
-        "receiver state temp file remains; refusing to overwrite evidence",
+        "receiver has incomplete initialization material",
     );
 }
 
@@ -879,7 +879,7 @@ fn policy_upgrade_rejects_wrong_identity_and_unknown_writes_without_mutation() {
     for (name, expected) in [
         (
             STATE_TEMP_FILE,
-            "receiver state temp file remains; refusing to overwrite evidence",
+            "receiver has incomplete initialization material",
         ),
         (
             "peer-record-receiver-v2.initializing.cbor",
