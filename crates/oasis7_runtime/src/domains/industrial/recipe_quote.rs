@@ -169,11 +169,7 @@ impl World {
             .ok_or_else(|| invalid("missing throughput quantum"))?;
         let specs = resolve_recipe_batch_preset_specs(recipe, Some(throughput_quantum_k))
             .ok_or_else(|| invalid("unsupported builtin recipe selection"))?;
-        let unlocked_slots = self
-            .state
-            .factories
-            .get(factory)
-            .map_or(0, |row| row.spec.recipe_slots);
+        let unlocked_slots = self.state.effective_factory_concurrent_job_slots(factory);
         let step_summary = evaluate_factory_durability_step(
             pacing.durability_ppm,
             unlocked_slots,

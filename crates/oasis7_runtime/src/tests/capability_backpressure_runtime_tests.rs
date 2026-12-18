@@ -13,7 +13,7 @@ use crate::gameplay_state::StarterOcClaimState;
 use crate::{
     Action, AgentDelegationGrantV1, AgentLocationAuthorityV1, DomainEvent,
     FactoryConstructionPowerMode, FactoryConstructionPowerProfileV1, FactoryProfileV1,
-    FactorySiteAuthorityV1, Journal, LocationAnchorV1, MaterialLedgerId, RejectReason, World,
+    FactorySiteAuthorityV1, LocationAnchorV1, MaterialLedgerId, RejectReason, World,
     WorldEventBody, builtin_recipe_plan,
 };
 
@@ -573,6 +573,11 @@ fn output_container_backpressure_zero_sink_rejection_shrunk_buffer_dual_clearanc
     world
         .step()
         .expect("start first smelt + mount smelter ModuleRack");
+    let liq = world
+        .builtin_recipe_liquidity_quote(OPERATOR, SMELTER_ID, "recipe.smelter.iron_ingot")
+        .expect("liquidity quote reflects mounted ModuleRack");
+    assert_eq!(liq.unlocked_concurrent_job_slots, 2);
+    assert_eq!(liq.effective_concurrent_job_slots, 2);
 
     // 1. Both builtin_recipe_quote and ScheduleRecipe must reject with OutputContainerFull BEFORE any input/Electricity sink!
     let ore_before_reject = world.ledger_material_balance(&smelter_site, "iron_ore");
@@ -681,7 +686,6 @@ fn output_container_backpressure_zero_sink_rejection_shrunk_buffer_dual_clearanc
 
     // Capture mid-run snapshot before dual clearance + factory build + replay test!
     let mid_snapshot = world.snapshot();
-    let mid_journal_len = world.journal().events.len();
     let total_slag_before = total_material_across_world(&world, "slag");
     let total_elec_before = total_resource_across_world(&world, ResourceKind::Electricity);
 
@@ -809,14 +813,8 @@ fn output_container_backpressure_zero_sink_rejection_shrunk_buffer_dual_clearanc
     );
 
     // 5. Snapshot restore + tail journal replay produces bit-for-bit identical WorldState, and duplicate request_id retry is idempotent with zero ActionRejected events!
-    let tail_events = world.journal().events[mid_journal_len..].to_vec();
-    let mut replayed = World::from_snapshot(
-        mid_snapshot,
-        Journal {
-            events: tail_events,
-        },
-    )
-    .expect("replay tail");
+    let mut replayed =
+        World::from_snapshot(mid_snapshot, world.journal().clone()).expect("replay tail");
     assert_eq!(replayed.state(), world.state());
 
     let retry_event_start = replayed.journal().events.len();
