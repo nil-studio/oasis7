@@ -222,13 +222,13 @@ impl<'a> TransitRows<'a> {
     }
 }
 
-struct TransferView<'r, 'w, 'c, 'ctx, C> {
-    logistics: &'r TransitRows<'w>,
-    materials: &'r MaterialRows<'w>,
-    factories: &'r FactoryRows<'w>,
-    actors: &'r AgentRows<'w>,
-    stock: Option<&'r BTreeMap<String, CommandAgentResourceUpdate>>,
-    ctx: &'c mut ControlPageContext<'ctx, C>,
+pub(super) struct TransferView<'r, 'w, 'c, 'ctx, C> {
+    pub(super) logistics: &'r TransitRows<'w>,
+    pub(super) materials: &'r MaterialRows<'w>,
+    pub(super) factories: &'r FactoryRows<'w>,
+    pub(super) actors: &'r AgentRows<'w>,
+    pub(super) stock: Option<&'r BTreeMap<String, CommandAgentResourceUpdate>>,
+    pub(super) ctx: &'c mut ControlPageContext<'ctx, C>,
 }
 
 fn staged_stock<'a, C: FnMut() -> bool>(
@@ -501,7 +501,7 @@ struct NewRow<T> {
     growth: MapGrowth,
 }
 
-struct TransferWrites {
+pub(super) struct TransferWrites {
     materials: PreparedTransitMaterials,
     actor: Option<PreparedBuildActor>,
     tariff_electricity: Option<i64>,
@@ -526,7 +526,7 @@ impl<'a> NativeTransitTariff<'a> {
 }
 
 impl TransferWrites {
-    fn apply(
+    pub(super) fn apply(
         self,
         materials: &mut MaterialRows<'_>,
         actors: &mut AgentRows<'_>,
@@ -614,7 +614,7 @@ fn replay_error<C: FnMut() -> bool>(
     }
 }
 
-fn prepare_direct<C: FnMut() -> bool>(
+pub(super) fn prepare_direct<C: FnMut() -> bool>(
     input: DirectTransferReplay<'_>,
     now: u64,
     maximum: usize,
@@ -1167,45 +1167,6 @@ where
             };
             let bodies = TransferBodies { event, reroute };
             Ok(admit(&bodies, ctx)?.then_some((bodies, writes)))
-        })
-    }
-    // dark: #9840
-    pub(in super::super) fn apply_recorded_direct_material_transfer(
-        &mut self,
-        event: &DomainEvent,
-        maximum: usize,
-    ) -> Result<()> {
-        let (now, st) = (self.clock.time(), self.commands.stage.as_ref());
-        let stock = st
-            .and_then(|s| s.indexed_state_root_fields(self.control).ok())
-            .map(|f| f.agent_resources);
-        let writes = self.contribute(|ctx| {
-            self.transit.qualify(ctx)?;
-            let d = DirectTransferReplay::from_event(event).ok_or_else(invalid)?;
-            let (logistics, materials, factories, actors) = (
-                &self.transit,
-                &self.materials,
-                &self.factories,
-                &self.agents,
-            );
-            prepare_direct(
-                d,
-                now,
-                maximum,
-                TransferView {
-                    logistics,
-                    materials,
-                    factories,
-                    actors,
-                    stock,
-                    ctx,
-                },
-            )
-        })?;
-        writes.apply(&mut self.materials, &mut self.agents, &mut self.transit);
-        let (ctrl, agents) = (self.control, &mut self.agents);
-        ctrl.with_io(|tx, _, _, ctx| {
-            tx.contribute(|_| agents.route_mailbox_data(event, maximum, ctx))
         })
     }
 }
