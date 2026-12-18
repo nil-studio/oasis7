@@ -601,10 +601,7 @@ impl WorldState {
     pub fn has_spatial_beacon_registry(&self) -> bool {
         self.module_states.contains_key(M4_SPATIAL_BEACON_STATE_KEY)
     }
-    pub fn has_conflict_logistics_registry(&self) -> bool {
-        self.module_states
-            .contains_key(CONFLICT_LOGISTICS_STATE_KEY)
-    }
+
     pub fn site_ambient_wear_factor_bps(&self, site_id: &str, now: WorldTime) -> u32 {
         let Some(b) = self
             .has_spatial_beacon_registry()
@@ -653,40 +650,14 @@ impl WorldState {
         routes: &[String],
         now: WorldTime,
     ) -> i64 {
-        let base = base_bps.max(0);
-        let Some(reg) = self
-            .has_spatial_beacon_registry()
-            .then(|| self.spatial_beacon_registry().ok())
-            .flatten()
-        else {
-            return base;
-        };
-        if reg.spatial_crises_v2.is_empty() {
-            return base;
+        if !self.has_spatial_beacon_registry() {
+            return base_bps.max(0);
         }
         let chunks: Vec<_> = [from, to]
             .into_iter()
             .filter_map(|l| self.ledger_spatial_chunk(l))
             .collect();
-        let (mut mult, mut sur) = (10_000u64, 0u64);
-        for c in reg.spatial_crises_v2.values() {
-            let eff = c.effective_modifier_at_tick(now);
-            let hit = eff != CrisisRuleModifier::identity()
-                && match &c.anchor {
-                    SpatialCrisisAnchor::LogisticsEdge(e) => routes.iter().any(|r| r == e),
-                    SpatialCrisisAnchor::Chunk(ch) => chunks.contains(ch),
-                };
-            if hit {
-                mult = mult.max(u64::from(eff.route_loss_multiplier_bps));
-                sur = sur.saturating_add(u64::from(eff.route_loss_surcharge_bps_per_km));
-            }
-        }
-        ((((base as i128)
-            .saturating_mul(mult as i128)
-            .saturating_add(9_999))
-            / 10_000)
-            .saturating_add(sur as i128))
-        .clamp(0, 10_000) as i64
+        self.effective_transit_loss_bps_with_spatial_crises(base_bps, 1, routes, &chunks, now)
     }
     pub fn is_site_mining_ore_kind(k: &str) -> bool {
         matches!(
