@@ -62,6 +62,28 @@ fn read(archive: &Archive, target: &Point) -> Result<Interval, FormalReadError> 
         .rule_interval(&requested(target), LIMITS, deadline(), || false)
 }
 
+fn published_path(archive: &Archive, point: &Point) -> std::path::PathBuf {
+    archive
+        .root
+        .join("published")
+        .join(format!("{:020}.cbor", requested(point).position))
+}
+
+fn assert_unavailable<T>(result: Result<T, FormalReadError>) {
+    assert!(matches!(
+        result,
+        Err(FormalReadError::HistoryUnavailable(_))
+    ));
+}
+
+fn assert_integrity<T>(result: Result<T, FormalReadError>) {
+    assert!(matches!(result, Err(FormalReadError::Integrity(_))));
+}
+
+fn assert_internal<T>(result: Result<T, FormalReadError>) {
+    assert!(matches!(result, Err(FormalReadError::Internal(_))));
+}
+
 fn object(material: &mut ClosedRecord, bytes: Vec<u8>, mut references: Vec<String>) -> String {
     let content_hash = oasis7_runtime::blake3_hex(&bytes);
     if !material
@@ -324,16 +346,13 @@ fn rule_interval_does_not_substitute_a_cached_target_for_a_missing_page() {
             .unwrap()
             .is_some()
     );
-    let middle = archive
-        .root
-        .join("published")
-        .join(format!("{:020}.cbor", requested(&second).position));
+    let middle = published_path(&archive, &second);
     fs::rename(&middle, archive.root.join("unavailable")).unwrap();
-    assert!(read(&archive, &third).is_err());
+    assert_unavailable(read(&archive, &third));
     archive.save(&second.candidate, &second.proof);
     assert_eq!(read(&archive, &third).unwrap().steps.len(), 3);
     fs::write(&middle, b"truncated publication").unwrap();
-    assert!(read(&archive, &third).is_err());
+    assert_internal(read(&archive, &third));
 }
 
 #[test]
@@ -345,27 +364,21 @@ fn rule_interval_proves_the_origin_and_rejects_wrong_record_or_authority() {
     let second = successor(&archive, &first, Change::None);
     let mut wrong = requested(&second);
     wrong.record_id = requested(&first).record_id;
-    assert!(
+    assert_integrity(
         archive
             .resolver
-            .rule_interval(&wrong, LIMITS, deadline(), || false)
-            .is_err()
+            .rule_interval(&wrong, LIMITS, deadline(), || false),
     );
     wrong = requested(&second);
     wrong.active_authority_id = "b".repeat(64);
-    assert!(
+    assert_integrity(
         archive
             .resolver
-            .rule_interval(&wrong, LIMITS, deadline(), || false)
-            .is_err()
+            .rule_interval(&wrong, LIMITS, deadline(), || false),
     );
-    let path = archive
-        .root
-        .join("published")
-        .join(format!("{:020}.cbor", requested(&first).position));
-    fs::write(&path, b"invalid origin").unwrap();
-    assert!(read(&archive, &first).is_err());
-    assert!(read(&archive, &second).is_err());
+    fs::write(published_path(&archive, &first), b"invalid origin").unwrap();
+    assert_internal(read(&archive, &first));
+    assert_internal(read(&archive, &second));
 }
 
 #[test]
@@ -395,19 +408,16 @@ fn rule_interval_retains_cumulative_limits_and_rechecks_cancellation() {
             ..LIMITS
         },
     ] {
-        let result = archive
-            .resolver
-            .rule_interval(&target, limits, deadline(), || false);
-        assert!(
-            matches!(result, Err(FormalReadError::HistoryUnavailable(_))),
-            "{result:?}"
+        assert_unavailable(
+            archive
+                .resolver
+                .rule_interval(&target, limits, deadline(), || false),
         );
     }
-    assert!(
+    assert_unavailable(
         archive
             .resolver
-            .rule_interval(&target, LIMITS, Instant::now(), || false)
-            .is_err()
+            .rule_interval(&target, LIMITS, Instant::now(), || false),
     );
     let checks = Cell::new(0);
     archive
@@ -420,16 +430,14 @@ fn rule_interval_retains_cumulative_limits_and_rechecks_cancellation() {
     let calls = checks.get();
     for stop in [1, calls / 2, calls] {
         checks.set(0);
-        let result = archive
-            .resolver
-            .rule_interval(&target, LIMITS, deadline(), || {
-                checks.set(checks.get() + 1);
-                checks.get() >= stop
-            });
-        assert!(matches!(
-            result,
-            Err(FormalReadError::HistoryUnavailable(_))
-        ));
+        assert_unavailable(
+            archive
+                .resolver
+                .rule_interval(&target, LIMITS, deadline(), || {
+                    checks.set(checks.get() + 1);
+                    checks.get() >= stop
+                }),
+        );
     }
 }
 
@@ -442,11 +450,10 @@ fn rule_interval_rejects_a_different_world_even_when_requested_position_matches(
     wrong_world.world_id.push_str(".other");
     second.candidate.candidate.record.world = wrong_world.clone();
     archive.save(&second.candidate, &second.proof);
-    assert!(
+    assert_integrity(
         archive
             .resolver
-            .rule_interval(&requested, LIMITS, deadline(), || false)
-            .is_err()
+            .rule_interval(&requested, LIMITS, deadline(), || false),
     );
 }
 
@@ -457,8 +464,8 @@ fn rule_interval_never_uses_a_local_initial_proof_as_its_own_verifier() {
     let mut proof = first.proof.clone();
     proof.decision.primary.signature_hex = "00".repeat(64);
     archive.save(&first.candidate, &proof);
-    assert!(read(&archive, &first).is_err());
-    assert!(read(&archive, &second).is_err());
+    assert_integrity(read(&archive, &first));
+    assert_integrity(read(&archive, &second));
 }
 
 #[test]
@@ -535,6 +542,10 @@ mod original {
 
     // Construct real local signatures independently of the queried archive.
     // The archive only attests inclusion of the input, never its application.
+    fn budget() -> MemoryBudget {
+        MemoryBudget::new(16 << 20, 0).unwrap()
+    }
+
     fn certificate() -> GovernanceFinalityCertificate {
         let mut world = World::new();
         let id = world
@@ -639,7 +650,7 @@ mod original {
     fn published_input_matches_the_approved_hash_only_at_the_target() {
         let (archive, first) = initial();
         let (second, cert) = published(&archive, &first, |_, _| {});
-        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let memory = budget();
         let q = query(&cert, &memory);
         let target = requested(&second);
         let matched = archive
@@ -674,7 +685,7 @@ mod original {
 
     #[test]
     fn published_input_refuses_another_id_or_the_projected_manifest() {
-        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let memory = budget();
         for change_id in [false, true] {
             let (archive, first) = initial();
             let (second, cert) = published(&archive, &first, |cert, applied| {
@@ -711,7 +722,7 @@ mod original {
             cert.threshold = cert.effective_min_unique_signers();
             cert.min_unique_signers = 0;
         });
-        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let memory = budget();
         drop(
             archive
                 .resolver
@@ -729,7 +740,7 @@ mod original {
 
     #[test]
     fn published_input_compares_applied_finality_to_original_certificate() {
-        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let memory = budget();
         for field in ["height", "minimum", "signer"] {
             let (archive, first) = initial();
             let (second, cert) = published(&archive, &first, |cert, _| match field {
@@ -769,7 +780,7 @@ mod original {
         let (archive, first) = initial();
         let (second, cert) = published(&archive, &first, |_, _| {});
         let target = requested(&second);
-        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let memory = budget();
         let q = query(&cert, &memory);
         let checks = Cell::new(0usize);
         let run = |stop| {
@@ -798,7 +809,7 @@ mod original {
         let cert = certificate();
         let second = successor_with_inputs(&archive, &first, Change::None, vec![action(7, &cert)]);
         let third = successor_with_inputs(&archive, &second, Change::None, vec![action(31, &cert)]);
-        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let memory = budget();
         let q = query(&cert, &memory);
         let result = archive
             .resolver
@@ -820,15 +831,12 @@ mod original {
         drop(result);
         let fourth = successor(&archive, &third, Change::None);
         for point in [&first, &fourth] {
-            assert!(matches!(
-                archive.resolver.rule_joint_history(
-                    &requested(point),
-                    LIMITS,
-                    q,
-                    deadline(),
-                    || false,
-                ),
-                Err(FormalReadError::HistoryUnavailable(_))
+            assert_unavailable(archive.resolver.rule_joint_history(
+                &requested(point),
+                LIMITS,
+                q,
+                deadline(),
+                || false,
             ));
         }
         assert_eq!(memory.used(), 0);
@@ -840,7 +848,7 @@ mod original {
         let second = successor(&archive, &first, Change::ChangedApprovalPolicy);
         let cert = certificate();
         let third = successor_with_inputs(&archive, &second, Change::None, vec![action(42, &cert)]);
-        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let memory = budget();
         let q = query(&cert, &memory);
         // Both independent observations remain available. Checking only the
         // final pair would miss the unsupported first transition.
@@ -863,17 +871,18 @@ mod original {
         let (archive, first) = initial();
         let cert = certificate();
         let second = successor_with_inputs(&archive, &first, Change::None, vec![action(8, &cert)]);
-        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let memory = budget();
         let q = query(&cert, &memory);
         let target = requested(&second);
         let mut wrong = target.clone();
         wrong.active_authority_id = "b".repeat(64);
-        assert!(
-            archive
-                .resolver
-                .rule_joint_history(&wrong, LIMITS, q, deadline(), || false)
-                .is_err()
-        );
+        assert_integrity(archive.resolver.rule_joint_history(
+            &wrong,
+            LIMITS,
+            q,
+            deadline(),
+            || false,
+        ));
         assert_eq!(memory.used(), 0);
         for (limits, query) in [
             (
@@ -885,11 +894,12 @@ mod original {
             ),
             (LIMITS, Query { scan_bytes: 0, ..q }),
         ] {
-            assert!(matches!(
-                archive
-                    .resolver
-                    .rule_joint_history(&target, limits, query, deadline(), || false,),
-                Err(FormalReadError::HistoryUnavailable(_))
+            assert_unavailable(archive.resolver.rule_joint_history(
+                &target,
+                limits,
+                query,
+                deadline(),
+                || false,
             ));
             assert_eq!(memory.used(), 0);
         }
@@ -915,10 +925,7 @@ mod original {
                 false
             });
         assert!(held.get());
-        assert!(matches!(
-            result,
-            Err(FormalReadError::HistoryUnavailable(_))
-        ));
+        assert_unavailable(result);
         assert_eq!(memory.used(), 0);
     }
 
@@ -934,7 +941,7 @@ mod original {
         assert!(n <= limits.max_single_allocation_bytes / width);
         World::validate_offline_cbor_budget(&input, limits).unwrap();
         let point = successor_with_inputs(&archive, &first, Change::None, actions);
-        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let memory = budget();
         let q = Query {
             actions: 1,
             per_payload: n,
@@ -983,7 +990,7 @@ mod original {
             Change::None,
             vec![action(7, &other), action(41, &cert)],
         );
-        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let memory = budget();
         let q = query(&cert, &memory);
         let found = lookup(&archive, &point, q).unwrap();
         assert_eq!(
@@ -998,22 +1005,16 @@ mod original {
         drop(found);
         assert_eq!(memory.used(), 0);
         let next = successor(&archive, &point, Change::None);
-        assert!(matches!(
-            lookup(&archive, &next, q),
-            Err(FormalReadError::HistoryUnavailable(_))
-        ));
-        assert!(matches!(
-            lookup(&archive, &first, q),
-            Err(FormalReadError::HistoryUnavailable(_))
-        ));
-        assert!(lookup(&archive, &point, q).is_ok());
+        assert_unavailable(lookup(&archive, &next, q));
+        assert_unavailable(lookup(&archive, &first, q));
+        assert_eq!(lookup(&archive, &point, q).unwrap().node_action_id, 41);
     }
 
     #[test]
     fn original_input_distinguishes_missing_and_inconsistent_evidence() {
         let (archive, first) = initial();
         let cert = certificate();
-        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let memory = budget();
         let q = query(&cert, &memory);
         let point = successor_with_inputs(&archive, &first, Change::None, vec![action(3, &cert)]);
         assert!(
@@ -1052,7 +1053,7 @@ mod original {
     fn original_input_does_not_upgrade_a_legacy_payload_or_accept_a_substitution() {
         let cert = certificate();
         let (archive, first) = initial();
-        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let memory = budget();
         let q = query(&cert, &memory);
         let legacy = Action::ModuleReleaseApplyWithFinality {
             operator_agent_id: "operator".into(),
@@ -1080,7 +1081,7 @@ mod original {
     #[test]
     fn original_input_rejects_resigned_inconsistent_action_roots_and_role_references() {
         let cert = certificate();
-        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let memory = budget();
         for change in [
             Change::WrongActionRoot,
             Change::WrongOriginalReferences,
@@ -1088,11 +1089,8 @@ mod original {
         ] {
             let (archive, first) = initial();
             let point = successor_with_inputs(&archive, &first, change, vec![action(10, &cert)]);
-            assert!(read(&archive, &point).is_ok());
-            assert!(matches!(
-                lookup(&archive, &point, query(&cert, &memory)),
-                Err(FormalReadError::Integrity(_))
-            ));
+            assert_eq!(read(&archive, &point).unwrap().steps.len(), 2);
+            assert_integrity(lookup(&archive, &point, query(&cert, &memory)));
             assert_eq!(memory.used(), 0);
         }
     }
@@ -1101,29 +1099,31 @@ mod original {
     fn original_input_rejects_substituted_target_and_invalid_archive_signature() {
         let (archive, first) = initial();
         let cert = certificate();
-        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let memory = budget();
         let q = query(&cert, &memory);
         let mut point =
             successor_with_inputs(&archive, &first, Change::None, vec![action(19, &cert)]);
         let mut target = requested(&point);
         target.record_id = fixtures::h(72);
-        assert!(
-            archive
-                .resolver
-                .rule_original_input(&target, LIMITS, q, deadline(), || false)
-                .is_err()
-        );
+        assert_integrity(archive.resolver.rule_original_input(
+            &target,
+            LIMITS,
+            q,
+            deadline(),
+            || false,
+        ));
         target = requested(&point);
         target.active_authority_id = fixtures::h(73);
-        assert!(
-            archive
-                .resolver
-                .rule_original_input(&target, LIMITS, q, deadline(), || false)
-                .is_err()
-        );
+        assert_integrity(archive.resolver.rule_original_input(
+            &target,
+            LIMITS,
+            q,
+            deadline(),
+            || false,
+        ));
         point.proof.decision.primary.signature_hex = "00".repeat(64);
         archive.save(&point.candidate, &point.proof);
-        assert!(lookup(&archive, &point, q).is_err());
+        assert_integrity(lookup(&archive, &point, q));
         assert_eq!(memory.used(), 0);
     }
 
@@ -1131,7 +1131,7 @@ mod original {
     fn original_input_checks_all_limits_and_drops_partial_matches_on_cancel() {
         let (archive, first) = initial();
         let cert = certificate();
-        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let memory = budget();
         let q = query(&cert, &memory);
         let mut other = cert.clone();
         other.proposal_id += 1;
@@ -1142,30 +1142,24 @@ mod original {
             vec![action(12, &cert), action(15, &other)],
         );
         let empty = MemoryBudget::new(0, 0).unwrap();
+        let mut one_byte_cert = q;
+        one_byte_cert.certificate_bytes = 1;
+        let mut one_byte_payload = q;
+        one_byte_payload.per_payload = 1;
+        let mut one_byte_total = q;
+        one_byte_total.total_payload = 1;
         for limited in [
             Query { actions: 1, ..q },
-            Query {
-                per_payload: 1,
-                ..q
-            },
-            Query {
-                total_payload: 1,
-                ..q
-            },
-            Query {
-                certificate_bytes: 1,
-                ..q
-            },
+            one_byte_payload,
+            one_byte_total,
+            one_byte_cert,
             Query {
                 memory: &empty,
                 ..q
             },
             Query { scan_bytes: 1, ..q },
         ] {
-            assert!(matches!(
-                lookup(&archive, &point, limited),
-                Err(FormalReadError::HistoryUnavailable(_))
-            ));
+            assert_unavailable(lookup(&archive, &point, limited));
             assert_eq!(memory.used(), 0);
         }
         let target = requested(&point);
@@ -1180,16 +1174,15 @@ mod original {
         assert_eq!(memory.used(), 0);
         for stop in [1, baseline.get() / 2, baseline.get() - 1] {
             let checks = Cell::new(0);
-            let result =
-                archive
-                    .resolver
-                    .rule_original_input(&target, LIMITS, q, deadline(), || {
-                        checks.set(checks.get() + 1);
-                        checks.get() >= stop
-                    });
-            assert!(matches!(
-                result,
-                Err(FormalReadError::HistoryUnavailable(_))
+            assert_unavailable(archive.resolver.rule_original_input(
+                &target,
+                LIMITS,
+                q,
+                deadline(),
+                || {
+                    checks.set(checks.get() + 1);
+                    checks.get() >= stop
+                },
             ));
             assert_eq!(memory.used(), 0);
         }
