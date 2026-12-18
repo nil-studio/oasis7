@@ -24,7 +24,7 @@
 - 稳定内容支柱为 World Proof、Agent Behavior、Builder Question、Co-Creation；每次使用都必须重新绑定当前公开 claim、受支持入口与证据。
 - 产品、缺陷与合作信号分别回流正式 owner；互动量、关注或回复不能升级 roadmap、readiness 或公开承诺。
 
-## 1.2 执行环境与平台预检
+### 1.2 执行环境与平台预检
 - 凭据只存在于受控 secret store；文档、日志、截图和命令输出不得记录 token、cookie 或本地 secret 路径。
 - 执行前记录绝对时间与官方验证来源，分别确认浏览器、API 和网络/proxy 链路；任一路径成功不能代签另一条路径。
 - 若平台机制、endpoint 或发布可见性无法复验，停止自动发布；仅执行人工检查、记录 blocker 或等待 owner 恢复权限。
