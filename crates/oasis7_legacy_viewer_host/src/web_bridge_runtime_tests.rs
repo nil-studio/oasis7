@@ -1,8 +1,8 @@
-use super::*;
 use crate::viewer::{
     VIEWER_PROTOCOL_VERSION, ViewerRequest, ViewerResponse, ViewerRuntimeLiveServer,
     ViewerRuntimeLiveServerConfig, ViewerStream,
 };
+use oasis7_game_client::viewer_web_bridge::{ViewerWebBridge, ViewerWebBridgeConfig};
 use oasis7_simulator::WorldScenario;
 use std::{
     net::{TcpListener, TcpStream},
