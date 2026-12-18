@@ -326,7 +326,7 @@ pub(super) fn parse_cli(args: &mut ArgCursor) -> Result<CliConfig, String> {
             let mut system_prompt_override = None;
             let mut short_term_goal_override = None;
             let mut long_term_goal_override = None;
-            let mut write = super::prompt_write::PromptWriteOptions::default();
+            let mut options = super::prompt_write::PromptOptions::default();
             let mut with_snapshot = false;
             while let Some(flag) = args.peek() {
                 match flag {
@@ -381,11 +381,9 @@ pub(super) fn parse_cli(args: &mut ArgCursor) -> Result<CliConfig, String> {
                         args.next();
                         long_term_goal_override = Some(None);
                     }
-                    "--request-id" | "--session-receipt-file" | "--strong-auth-grant-file"
-                        if !preview =>
-                    {
+                    "--request-id" | "--session-receipt-file" | "--strong-auth-grant-file" => {
                         let flag = flag.to_owned();
-                        write.read_flag(args, &flag)?;
+                        options.read_flag(args, &flag)?;
                     }
                     "--with-snapshot" => {
                         args.next();
@@ -402,7 +400,7 @@ pub(super) fn parse_cli(args: &mut ArgCursor) -> Result<CliConfig, String> {
                 public_key_hex,
                 expected_version,
                 updated_by,
-                write,
+                options,
                 system_prompt_override,
                 short_term_goal_override,
                 long_term_goal_override,
@@ -418,7 +416,7 @@ pub(super) fn parse_cli(args: &mut ArgCursor) -> Result<CliConfig, String> {
             let mut to_version = None;
             let mut expected_version = None;
             let mut updated_by = None;
-            let mut write = super::prompt_write::PromptWriteOptions::default();
+            let mut options = super::prompt_write::PromptOptions::default();
             let mut with_snapshot = false;
             while let Some(flag) = args.peek() {
                 match flag {
@@ -456,7 +454,7 @@ pub(super) fn parse_cli(args: &mut ArgCursor) -> Result<CliConfig, String> {
                     }
                     "--request-id" | "--session-receipt-file" | "--strong-auth-grant-file" => {
                         let flag = flag.to_owned();
-                        write.read_flag(args, &flag)?;
+                        options.read_flag(args, &flag)?;
                     }
                     "--with-snapshot" => {
                         args.next();
@@ -474,7 +472,7 @@ pub(super) fn parse_cli(args: &mut ArgCursor) -> Result<CliConfig, String> {
                 to_version: required_flag(to_version, "--to-version")?,
                 expected_version,
                 updated_by,
-                write,
+                options,
                 with_snapshot,
             }
         }

@@ -764,6 +764,7 @@ operation_transaction_tool() {
   python3 - "$@" <<'PY'
 from __future__ import annotations
 
+from contextlib import contextmanager
 import hashlib
 import fcntl
 import json
@@ -1409,9 +1410,11 @@ def revalidate_runtime_compatibility(request: dict[str, object], executable_role
     return actual
 
 
-def tree_digest(root: Path) -> str:
+def tree_digest(root: Path, *, observed: dict | None = None) -> str:
     if root.is_symlink() or not root.is_dir():
         fail(f"prepared package is not a real directory: {root}")
+    if observed is not None:
+        observed[root] = metadata_identity(root.lstat())
     entries: list[dict[str, object]] = []
     for directory, names, filenames in os.walk(root, topdown=True, followlinks=False):
         parent = Path(directory)
@@ -1420,17 +1423,48 @@ def tree_digest(root: Path) -> str:
         for name in list(names):
             path = parent / name
             metadata = path.lstat()
+            if observed is not None:
+                observed[path] = metadata_identity(metadata)
             if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISDIR(metadata.st_mode):
                 fail(f"prepared package contains a non-directory or symlink: {path}")
             entries.append({"path": path.relative_to(root).as_posix() + "/", "kind": "directory", "mode": stat.S_IMODE(metadata.st_mode)})
         for name in filenames:
             path = parent / name
             metadata = path.lstat()
+            if observed is not None:
+                observed[path] = metadata_identity(metadata)
             if not stat.S_ISREG(metadata.st_mode):
                 fail(f"prepared package contains a non-regular file: {path}")
             entries.append({"path": path.relative_to(root).as_posix(), "kind": "file", "mode": stat.S_IMODE(metadata.st_mode), "size": metadata.st_size, "sha256": digest_file(path)})
     entries.sort(key=lambda entry: str(entry["path"]))
     return digest_bytes(canonical(entries))
+
+
+@contextmanager
+def staged_tree_check(profile: str | None, prepared: Path):
+    # The native package and prepared tree are separate private copies. Only
+    # overlap reads within one check. Consume failures in the original order
+    # and join the worker before publishing receipts or leaving on error.
+    if profile != "local_native_package_v1":
+        yield lambda: tree_digest(prepared)
+        return
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    observed = {}
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(tree_digest, prepared, observed=observed)
+
+        def finish() -> str:
+            digest = pending.result()
+            # The scan can finish before artifact verification. Reject changes
+            # to any visited directory or file while the two reads overlap.
+            for path, identity in observed.items():
+                if metadata_identity(path.lstat()) != identity:
+                    fail("prepared package changed during verification")
+            return digest
+
+        yield finish
 
 
 def file_state(path: Path, root: Path) -> dict[str, object]:
@@ -1893,6 +1927,16 @@ def request_for(args: list[str]) -> dict[str, object]:
     )
     if current_binding is not None and preimage.get("current") != current_binding.get("current"):
         fail("live current changed while capturing the immutable package preimage")
+    with staged_tree_check(profile, prepared) as prepared_digest:
+        inputs = {
+            "package_deb_sha256": digest_file(package_path),
+            "ops_tools_tar_sha256": digest_file(ops_path),
+            "ops_tools_manifest_sha256": digest_file(ops_manifest),
+            "buildinfo_sha256": digest_file(buildinfo_path),
+            "buildinfo": buildinfo,
+            "runtime_sha256": digest_file(runtime_path),
+            "prepared_bundle_sha256": prepared_digest(),
+        }
     request = {
         "schema_version": (
             "oasis7.package_upgrade_operation_request.v2"
@@ -1912,15 +1956,7 @@ def request_for(args: list[str]) -> dict[str, object]:
             "run_id": run_id,
             "artifact_ref": artifact_ref,
         },
-        "inputs": {
-            "package_deb_sha256": digest_file(package_path),
-            "ops_tools_tar_sha256": digest_file(ops_path),
-            "ops_tools_manifest_sha256": digest_file(ops_manifest),
-            "buildinfo_sha256": digest_file(buildinfo_path),
-            "buildinfo": buildinfo,
-            "runtime_sha256": digest_file(runtime_path),
-            "prepared_bundle_sha256": tree_digest(prepared),
-        },
+        "inputs": inputs,
         "preimage": preimage,
     }
     if profile:
@@ -2637,19 +2673,20 @@ def load_and_verify_record(record_dir: Path, node_root: Path, operation_id: str,
 
     artifacts = record_dir / "artifacts"
     prepared = record_dir / "prepared" / "oasis7-linux-x64"
-    input_hashes = {
-        "package.deb": digest_file(artifacts / "package.deb"),
-        "ops-tools.tar.gz": digest_file(artifacts / "ops-tools.tar.gz"),
-        "ops-tools.manifest": digest_file(artifacts / "ops-tools.manifest"),
-    }
-    if input_hashes != {
-        "package.deb": request["inputs"]["package_deb_sha256"],
-        "ops-tools.tar.gz": request["inputs"]["ops_tools_tar_sha256"],
-        "ops-tools.manifest": request["inputs"]["ops_tools_manifest_sha256"],
-    }:
-        fail("persisted stage input artifact hash mismatch")
-    if tree_digest(prepared) != request["inputs"]["prepared_bundle_sha256"]:
-        fail("persisted prepared package hash mismatch")
+    with staged_tree_check(request.get("profile"), prepared) as prepared_digest:
+        input_hashes = {
+            "package.deb": digest_file(artifacts / "package.deb"),
+            "ops-tools.tar.gz": digest_file(artifacts / "ops-tools.tar.gz"),
+            "ops-tools.manifest": digest_file(artifacts / "ops-tools.manifest"),
+        }
+        if input_hashes != {
+            "package.deb": request["inputs"]["package_deb_sha256"],
+            "ops-tools.tar.gz": request["inputs"]["ops_tools_tar_sha256"],
+            "ops-tools.manifest": request["inputs"]["ops_tools_manifest_sha256"],
+        }:
+            fail("persisted stage input artifact hash mismatch")
+        if prepared_digest() != request["inputs"]["prepared_bundle_sha256"]:
+            fail("persisted prepared package hash mismatch")
     if digest_file(prepared / "BUILDINFO") != request["inputs"]["buildinfo_sha256"]:
         fail("persisted BUILDINFO hash mismatch")
     if digest_file(prepared / "bin" / "oasis7_chain_runtime") != request["inputs"]["runtime_sha256"]:
@@ -2859,12 +2896,13 @@ def persist_stage(temp_dir: Path, record_dir: Path, request: dict[str, object], 
             fail("candidate-chain plan digest/runtime/BUILDINFO differs from immutable package inputs")
     artifacts = temp_dir / "artifacts"
     prepared = temp_dir / "prepared" / "oasis7-linux-x64"
-    if digest_file(artifacts / "package.deb") != request["inputs"]["package_deb_sha256"]:
-        fail("staged package hash changed before persistence")
-    if digest_file(artifacts / "ops-tools.tar.gz") != request["inputs"]["ops_tools_tar_sha256"]:
-        fail("staged ops-tools hash changed before persistence")
-    if tree_digest(prepared) != request["inputs"]["prepared_bundle_sha256"]:
-        fail("prepared package tree changed before persistence")
+    with staged_tree_check(profile, prepared) as prepared_digest:
+        if digest_file(artifacts / "package.deb") != request["inputs"]["package_deb_sha256"]:
+            fail("staged package hash changed before persistence")
+        if digest_file(artifacts / "ops-tools.tar.gz") != request["inputs"]["ops_tools_tar_sha256"]:
+            fail("staged ops-tools hash changed before persistence")
+        if prepared_digest() != request["inputs"]["prepared_bundle_sha256"]:
+            fail("prepared package tree changed before persistence")
     request_bytes = canonical(request) + b"\n"
     manifest = {
         "schema_version": (
@@ -4249,7 +4287,11 @@ runtime = prepared / "bin" / "oasis7_chain_runtime"
 shutil.copy2(runtime_source, runtime)
 os.chmod(runtime, stat.S_IMODE(runtime.stat().st_mode) | 0o111)
 shutil.copy2(buildinfo_source, prepared / "BUILDINFO")
-actual_runtime_sha = hashlib.sha256(runtime.read_bytes()).hexdigest()
+digest = hashlib.sha256()
+with runtime.open("rb") as handle:
+    for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+        digest.update(chunk)
+actual_runtime_sha = digest.hexdigest()
 if actual_runtime_sha != expected_runtime_sha:
     raise SystemExit("staged local native runtime digest mismatch")
 fields = {}

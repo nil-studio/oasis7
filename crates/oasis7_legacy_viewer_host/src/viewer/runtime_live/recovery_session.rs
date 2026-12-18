@@ -1,4 +1,5 @@
 use super::authoritative::compute_runtime_snapshot_hash;
+use super::chain_link::LocalRecoveryMetadata;
 use super::recovery_receipt::recovery_error;
 use super::session_policy::RuntimeRecoveryCursor;
 use super::*;
@@ -218,25 +219,32 @@ impl ViewerRuntimeLiveServer {
         continues.then_some(view)
     }
 
-    fn snapshot_publication(&self, allow_displaced: bool) -> Option<&VerifiedWorldView> {
-        self.published_verified_service_view().or_else(|| {
+    fn snapshot_publication(
+        &self,
+        allow_displaced: bool,
+    ) -> Option<(&VerifiedWorldView, &LocalRecoveryMetadata)> {
+        let published = self.published_recovery_projection.as_ref()?;
+        let view = self.published_verified_service_view().or_else(|| {
             if allow_displaced {
                 self.displaced_snapshot_recovery_view()
             } else {
                 None
             }
-        })
+        })?;
+        Some((view, &published.local))
     }
 
-    /// Use the published state for the public model and gameplay projection.
-    /// The embedded runtime snapshot still supplies recovery metadata. Normalize
-    /// only the two node bindings hydrated locally by the mirror constructor.
+    /// Select state and recovery metadata as a unit. Normalize only the
+    /// two node bindings hydrated locally by the mirror constructor.
     pub(super) fn published_snapshot_state(
         &self,
         snapshot: &mut RuntimeSnapshot,
         anonymous: bool,
-    ) -> Option<&crate::runtime::WorldState> {
-        let view = self.snapshot_publication(anonymous)?;
+    ) -> Option<(&crate::runtime::WorldState, &LocalRecoveryMetadata)> {
+        let (view, local) = self.snapshot_publication(anonymous)?;
+        if !local.matches_runtime(snapshot) {
+            return None;
+        }
         let state = &view.projection().state;
         if state.time != view.logical_tick() || snapshot.state.time != view.logical_tick() {
             return None;
@@ -257,7 +265,7 @@ impl ViewerRuntimeLiveServer {
             mirror.node_main_token_account_bindings = accounts;
             return None;
         }
-        Some(state)
+        Some((state, local))
     }
 
     pub(super) fn initial_snapshot_recovery(
@@ -270,7 +278,7 @@ impl ViewerRuntimeLiveServer {
                 self.world.state().time,
             )));
         }
-        let Some(view) = self.snapshot_publication(snapshot.is_some()) else {
+        let Some((view, local)) = self.snapshot_publication(snapshot.is_some()) else {
             return Ok(None);
         };
         // Check the final wire state independently of model construction.
@@ -281,6 +289,8 @@ impl ViewerRuntimeLiveServer {
             };
             if snapshot.time != view.logical_tick()
                 || runtime.state.time != view.logical_tick()
+                || !local.matches_runtime(runtime)
+                || !local.matches_wire(snapshot)
                 || runtime.state != view.projection().state
             {
                 return Ok(None);
