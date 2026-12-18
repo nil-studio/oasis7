@@ -473,7 +473,7 @@ fn receiver_lock_and_binding_mismatches_fail_without_rewriting_state() {
     let wrong_key = Keypair::generate_ed25519();
     assert_protocol_err(
         PeerRecordReceiver::open(&fixture.config, &wrong_key, Some(&fixture.template)),
-        "receiver state schema, identity, scope, or mode mismatch",
+        "receiver template peer identity does not match configured key",
     );
 
     let wrong_mode = PeerRecordReceiverConfig {
@@ -523,7 +523,7 @@ fn missing_corrupt_future_and_unknown_temp_receiver_state_is_preserved_and_rejec
     fs::remove_file(&missing_state).expect("remove receiver state");
     assert_protocol_err(
         PeerRecordReceiver::open(&missing.config, &missing.local_key, Some(&missing.template)),
-        "stat receiver file failed",
+        "inspect publication file failed",
     );
     assert!(
         !missing_state.exists(),
@@ -860,7 +860,7 @@ fn policy_upgrade_rejects_wrong_identity_and_unknown_writes_without_mutation() {
     let wrong_key = Keypair::generate_ed25519();
     assert_protocol_err(
         PeerRecordReceiver::upgrade_to_v2_only(&target, &wrong_key, &fixture.template),
-        "receiver upgrade source schema, identity, scope, or mode mismatch",
+        "receiver template peer identity does not match configured key",
     );
     let mut wrong_domain = fixture.template.clone();
     wrong_domain.network_id = "another-network".into();

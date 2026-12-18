@@ -628,7 +628,7 @@ fn stale_initialization_temp_fd_cannot_publish_over_replacement_inode() {
 
     assert_protocol_err(
         super::initialization::ensure_file_is_current_path(&stale, &temp_path),
-        "locked publication file no longer matches its path",
+        "inspect locked publication path failed",
     );
     assert_protocol_err(
         super::initialization::publish_intent_no_replace(
@@ -637,7 +637,7 @@ fn stale_initialization_temp_fd_cannot_publish_over_replacement_inode() {
             &intent_path,
             &directory.0,
         ),
-        "locked publication file no longer matches its path",
+        "inspect locked publication path failed",
     );
     assert_eq!(
         std::fs::read(intent_path).expect("retain current intent"),
