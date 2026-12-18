@@ -5980,6 +5980,7 @@ dependencies = [
  "oasis7_private_fs",
  "oasis7_proto",
  "oasis7_wasm_build",
+ "oasis7_wasm_materializer",
  "oasis7_world_incremental",
  "oasis7_world_state",
  "polling",
@@ -6577,7 +6578,10 @@ dependencies = [
  "hex",
  "oasis7_cas",
  "oasis7_proto",
+ "oasis7_wasm_build",
  "reqwest 0.13.5",
+ "serde",
+ "serde_json",
  "sha2 0.11.0",
 ]
 

@@ -118,7 +118,7 @@ def hydrate(root, archive, target, sha, expected, run, producer_attempt, modules
     distfs.mkdir()
     subprocess.run([
         'env', '-u', 'RUSTC_WRAPPER', 'cargo', 'run', '--quiet', '--locked',
-        '-p', 'oasis7_distfs', '--bin', 'hydrate_builtin_wasm', '--',
+        '-p', 'oasis7_wasm_materializer', '--bin', 'hydrate_builtin_wasm', '--',
         '--root', str(distfs), '--manifest', str(manifest), '--built-dir', str(target),
     ], cwd=root, check=True)
     print(f'verified_builtin_materials={len(modules)} source={source}', flush=True)
