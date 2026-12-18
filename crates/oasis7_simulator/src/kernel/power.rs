@@ -486,7 +486,8 @@ impl WorldKernel {
     ) -> Result<(), super::super::persist_error::PersistError> {
         use super::super::persist_error::PersistError;
         use super::super::types::ResourceOwner;
-        if let Some((deposit_kind, deposit_per_batch)) = match recipe_id {
+        let normalized_recipe_id = recipe_id.trim().to_ascii_lowercase();
+        if let Some((deposit_kind, deposit_per_batch)) = match normalized_recipe_id.as_str() {
             "recipe.miner.extract_iron_ore" => Some(("fragment_iron_vein", 4_i64)),
             "recipe.miner.extract_copper_ore" => Some(("fragment_copper_vein", 3_i64)),
             "recipe.miner.extract_carbon_fuel" => Some(("fragment_carbon_vein", 3_i64)),

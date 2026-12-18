@@ -189,6 +189,37 @@ fn bootstrap_starter_and_progression_world() -> World {
     world
 }
 
+fn quote_world(world: &World) -> World {
+    let mut cloned = world.clone();
+    for (grant_idx, object_id, action_kind) in [
+        (1, FACTORY_KIND_RADIATION_POWER_MK1, "BuildFactory"),
+        (2, FACTORY_KIND_THERMAL_POWER_MK1, "BuildFactory"),
+        (3, FACTORY_KIND_MINER_MK1, "BuildFactory"),
+        (4, FACTORY_KIND_MINER_MK1, "ScheduleRecipe"),
+    ] {
+        cloned
+            .install_agent_delegation_grant(AgentDelegationGrantV1 {
+                grant_id: format!("grant-{grant_idx}"),
+                source_id: format!("starter_claim:{OPERATOR}:0"),
+                issuer_id: "player-operator".to_string(),
+                owner_id: "player-operator".to_string(),
+                organization_id: None,
+                agent_id: OPERATOR.to_string(),
+                object_id: object_id.to_string(),
+                action_kinds: vec![action_kind.to_string()],
+                revision: 1,
+                period_id: "period-1".to_string(),
+                valid_from_tick: 0,
+                valid_until_tick: 10_000,
+                limit_units: 1_000,
+                resource_kind: "electricity".to_string(),
+                revoked: false,
+            })
+            .expect("install progression quote delegation grant");
+    }
+    cloned
+}
+
 fn owner_electricity(world: &World) -> i64 {
     world.state().agents[OPERATOR]
         .state
@@ -311,7 +342,7 @@ fn starter_132_electricity_depletion_to_mining_power_self_sustaining_loop_and_sn
     world
         .set_ledger_material_balance(operator_ledger.clone(), "iron_ingot", 8)
         .expect("temporarily seed iron_ingot to test pre-first-product gate");
-    let pre_unlock_quote = world
+    let pre_unlock_quote = quote_world(&world)
         .builtin_factory_quote(
             OPERATOR,
             DEFAULT_SITE_RADIATION_POWER_MK1,
@@ -445,7 +476,7 @@ fn starter_132_electricity_depletion_to_mining_power_self_sustaining_loop_and_sn
     );
     colocated_transfer(&mut world, &assembler_ledger, &operator_ledger, "gear", 4);
 
-    let rad_quote = world
+    let rad_quote = quote_world(&world)
         .builtin_factory_quote(
             OPERATOR,
             DEFAULT_SITE_RADIATION_POWER_MK1,
@@ -491,7 +522,7 @@ fn starter_132_electricity_depletion_to_mining_power_self_sustaining_loop_and_sn
     assert_three_domain_energy_invariants(&world);
 
     // 4. Build Miner MK1 (-4 Electricity, -8 iron_ingot, leaving 4 iron_ingot on operator) and extract ore + carbon fuel.
-    let miner_quote = world
+    let miner_quote = quote_world(&world)
         .builtin_factory_quote(
             OPERATOR,
             DEFAULT_SITE_MINER_MK1,
@@ -508,53 +539,23 @@ fn starter_132_electricity_depletion_to_mining_power_self_sustaining_loop_and_sn
     assert_eq!(owner_electricity(&world), 44);
 
     // Verify delegation grant authorization and 3-tier liquidity quotes on progression facilities/recipes.
-    let mut delegated = world.clone();
-    for (grant_id, object_id, action_kind) in [
-        (
-            "grant-miner-recipe",
-            FACTORY_KIND_MINER_MK1,
-            "ScheduleRecipe",
-        ),
-        (
-            "grant-thermal-build",
-            FACTORY_KIND_THERMAL_POWER_MK1,
-            "BuildFactory",
-        ),
-    ] {
-        delegated
-            .install_agent_delegation_grant(AgentDelegationGrantV1 {
-                grant_id: grant_id.to_string(),
-                source_id: format!("starter_claim:{OPERATOR}:0"),
-                issuer_id: "player-operator".to_string(),
-                owner_id: "player-operator".to_string(),
-                organization_id: None,
-                agent_id: OPERATOR.to_string(),
-                object_id: object_id.to_string(),
-                action_kinds: vec![action_kind.to_string()],
-                revision: 1,
-                period_id: "period-1".to_string(),
-                valid_from_tick: 0,
-                valid_until_tick: 10_000,
-                limit_units: 1_000,
-                resource_kind: "electricity".to_string(),
-                revoked: false,
-            })
-            .expect("install progression delegation grant");
-    }
-    let delegated_extract = delegated
+    let delegated = quote_world(&world);
+    let extract_quote = delegated
         .builtin_recipe_quote(
             OPERATOR,
             FACTORY_KIND_MINER_MK1,
             RECIPE_MINER_EXTRACT_IRON_ORE,
             1,
         )
-        .expect("delegated Miner MK1 recipe quote");
-    assert!(delegated_extract.rejection.is_none());
+        .expect("quote Miner MK1 iron ore extraction");
+    assert!(extract_quote.rejection.is_none());
     assert_eq!(
-        delegated_extract.authorization.grant_id.as_deref(),
-        Some("grant-miner-recipe")
+        extract_quote.authorization.grant.grant_id.as_str(),
+        "grant-4"
     );
-    let miner_liquidity = delegated
+    assert_eq!(extract_quote.authorization.cost_units, 3);
+
+    let miner_liquidity = world
         .builtin_recipe_liquidity_quote(
             OPERATOR,
             FACTORY_KIND_MINER_MK1,
@@ -576,17 +577,6 @@ fn starter_132_electricity_depletion_to_mining_power_self_sustaining_loop_and_sn
             .rejection
             .is_none()
     );
-
-    let extract_quote = world
-        .builtin_recipe_quote(
-            OPERATOR,
-            FACTORY_KIND_MINER_MK1,
-            RECIPE_MINER_EXTRACT_IRON_ORE,
-            1,
-        )
-        .expect("quote Miner MK1 iron ore extraction");
-    assert!(extract_quote.rejection.is_none());
-    assert_eq!(extract_quote.authorization.cost_units, 3);
 
     run_recipe_to_completion(
         &mut world,
@@ -653,7 +643,7 @@ fn starter_132_electricity_depletion_to_mining_power_self_sustaining_loop_and_sn
     // 6. Build Carbon Thermal Power Plant MK1 (-6 Electricity, -8 iron_ingot, -2 gear), fuel via DirectColocated,
     //    and verify +24/tick credit when fueled followed by deterministic 0-credit stall on fuel starvation!
     colocated_transfer(&mut world, &miner_ledger, &thermal_ledger, "carbon_fuel", 2);
-    let thermal_quote = world
+    let thermal_quote = quote_world(&world)
         .builtin_factory_quote(
             OPERATOR,
             DEFAULT_SITE_THERMAL_POWER_MK1,
@@ -718,7 +708,7 @@ fn starter_132_electricity_depletion_to_mining_power_self_sustaining_loop_and_sn
         0
     );
 
-    let depleted_quote = world
+    let depleted_quote = quote_world(&world)
         .builtin_recipe_quote(
             OPERATOR,
             FACTORY_KIND_MINER_MK1,

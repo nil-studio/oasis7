@@ -65,11 +65,11 @@ fn thermal_power_plant_and_miner_recipes_isolate_idle_battery_debit_deposits_and
         0
     );
 
-    // Extract carbon_fuel via Miner MK1 (1 batch: -3 fragment_carbon_vein -> 6 carbon_fuel, -3 Electricity).
+    // Extract carbon_fuel via Miner MK1 using mixed-case whitespace-padded recipe_id to verify replay normalization.
     kernel.submit_action(Action::ScheduleRecipe {
         owner: owner.clone(),
         factory_id: "factory.miner.mk1".to_string(),
-        recipe_id: "recipe.miner.extract_carbon_fuel".to_string(),
+        recipe_id: "  Recipe.Miner.Extract_Carbon_Fuel  ".to_string(),
         batches: 1,
     });
     let fuel_event = kernel.step().expect("extract carbon_fuel");
