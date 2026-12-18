@@ -14,7 +14,10 @@ impl IdentityClient {
             .send()
             .map_err(|_| "identity discovery unavailable")?;
         if response.status() != reqwest::StatusCode::OK {
-            return Err("identity discovery unavailable".into());
+            return Err(http::discovery_status_error(
+                "identity discovery",
+                &response,
+            ));
         }
         let mut bytes = Vec::new();
         response
