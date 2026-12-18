@@ -32,7 +32,8 @@ impl ViewerRuntimeLiveServer {
         let Some(expected) = self
             .published_recovery_projection
             .as_ref()
-            .and_then(|published| published.installed_snapshot_hash.as_deref())
+            .filter(|published| published.working_is_batch_view)
+            .map(|published| published.installed_snapshot_hash.as_str())
         else {
             return Ok(false);
         };
@@ -72,6 +73,10 @@ impl ViewerRuntimeLiveServer {
             }
             if let (Some(config), Some(view)) =
                 (&server.config.world_service, &server.verified_world_view)
+                // A cached observation cannot publish a new reader identity.
+                && server.published_recovery_projection.as_ref()
+                    .is_none_or(|published| published.same_reader(view))
+                && config.formal_read_trust.is_none()
                 && server.pending_world_service_gameplay.is_empty()
                 && view.version().commit.world == config.expected_world
                 && view.version().visibility_scope == config.scope_id
@@ -84,9 +89,7 @@ impl ViewerRuntimeLiveServer {
                 let view = view.clone();
                 let prepared = PreparedChainLinkedRuntimeUpdate {
                     committed_height: view.version().commit.position,
-                    world: oasis7_runtime_host::world::new_with_state(
-                        view.projection().state.clone(),
-                    ),
+                    world: materialize(&view).into(),
                     verified_view: view,
                     // No new cursor, event or intent disposition is observed.
                     service_events: Vec::new(),

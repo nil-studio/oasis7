@@ -22,6 +22,79 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 class StartupTests(unittest.TestCase):
 
+    def test_email_smoke_replays_revoked_cookie_before_second_login(self):
+        runner = (ROOT / "scripts/hosted-account-staging-smoke.sh").read_text()
+        # Exercise both real login rounds and the pipe between them, with a
+        # loopback responder and simulated restart instead of a one-minute wait.
+        code = """set -euo pipefail
+run_dir=$1 viewer_port=$2 otp_timeout_secs=3 login_handle=qa@example.test
+otp_fetch_command='echo 009876' check_model_management=0 check_browser_continue=0
+export OASIS7_HOSTED_WEBAUTHN_ORIGINS=https://smoke.example.org
+start_launcher() { :; }
+stop_launcher() { :; }
+sleep() { test "$1" == 61; }
+release_web_check_startup() { :; }
+""" + runner[runner.index("login_round() {"):]
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                path = self.path.split("/v2/")[-1]
+                paths.append(path)
+                response = dict(api_version=2, ok=True)
+                cookie, status = None, 200
+                if path == "capabilities":
+                    response.update(email={"available": True}, csrf_token="csrf")
+                elif path == "email/login/options":
+                    response.update(otp_id="otp")
+                elif path == "logout":
+                    cookie = ""
+                elif path == "session" and paths.count("logout") == paths.count("email/login/complete"):
+                    replays.append(self.headers.get("Cookie"))
+                    status = 200 if failure == len(replays) else 401
+                    response.update(ok=False, error_code="session_expired")
+                else:
+                    response.update(phase="authenticated", account={"account_id": "mail-account"},
+                                    authentication={"state": "authenticated", "method": "email"},
+                                    world={"state": "not_requested"})
+                    if path == "email/login/complete":
+                        cookie = "private-" + str(paths.count(path))
+                self.send_response(status)
+                if cookie is not None:
+                    self.send_header("Set-Cookie", "__Host-oasis7_sid=" + cookie + "; Path=/; Secure")
+                self.end_headers()
+                self.wfile.write(json.dumps(response).encode())
+
+            do_POST = do_GET
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                for failure in (1, 2, 3, None):
+                    with self.subTest(replay=failure), tempfile.TemporaryDirectory() as tmp:
+                        paths, replays = [], []
+                        result = subprocess.run(["bash", "-c", code, "_", tmp, str(server.server_port)],
+                                                text=True, capture_output=True, timeout=10)
+                        summary = Path(tmp, "hosted-account-smoke-summary.json")
+                        self.assertNotIn("private-", result.stdout + result.stderr)
+                        self.assertEqual(replays, ["__Host-oasis7_sid=private-" + n
+                                                  for n in ("1", "1", "2")[:failure]])
+                        if failure:
+                            self.assertNotEqual(result.returncode, 0)
+                            self.assertIn("expected 401", result.stderr)
+                            self.assertFalse(summary.exists())
+                            self.assertEqual(paths.count("capabilities"), 1 if failure < 3 else 2)
+                        else:
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                            self.assertTrue(json.loads(summary.read_text())["revoked_after_restart"])
+                            self.assertNotIn("private-", summary.read_text())
+            finally:
+                server.shutdown()
+                thread.join()
+
     def test_email_smoke_checks_continue_against_independent_service_pins(self):
         source = (ROOT / "scripts/hosted-account-staging-smoke.sh").read_text()
         probe = "def verify_continue():" + source.split("def verify_continue():", 1)[1].split("\nverify_continue()", 1)[0]
@@ -251,6 +324,68 @@ printf '%s\n' "$@" > "$COPY_ARGS_LOG"
                             server.wait(timeout=5)
                         if server.stderr:
                             server.stderr.close()
+
+    def test_pure_api_preview_probes_the_registered_agent_without_guessing_a_version(self):
+        script = ROOT / "scripts/oasis7-pure-api-parity-smoke.sh"
+        flag = "--check-prompt-preview"
+        for flags in ([flag], [flag, "-1"], [flag, str(2**64)], [flag, "0", flag, "1"]):
+            result = subprocess.run(["bash", script, *flags, "--help"], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2, result.stderr)
+        source = script.read_text()
+        start = source.index("verify_prompt_profile() {")
+        probe = source[start:source.index('\nfi\n', start) + 4]
+        fixture = """
+set -eu
+out_dir=$1
+registration_path=$out_dir/registration.json
+client_bin=fake_client
+preview_version=$2
+target_agent_id=bound
+probe_live_addr=127.0.0.1:5023
+client_timeout_ms=1000
+player_id=player
+private_key_hex=fixture
+public_key_hex=public
+run_id=probe
+fake_client() {
+  printf '%s\\n' "$@" >"$out_dir/args"
+  cat "$out_dir/after.json"
+}
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            args = path / "args"
+
+            def run(before, after, expected="3"):
+                args.unlink(missing_ok=True)
+                for name, version in (("registration", before), ("after", after)):
+                    profile = (version if isinstance(version, (dict, list)) else
+                               {"bound": {"agent_id": "bound", "version": version}, "other": {"version": 8}})
+                    snapshot = {"model": {"agent_prompt_profiles": profile}}
+                    (path / (name + ".json")).write_text(json.dumps({"latest_snapshot": snapshot}))
+                return subprocess.run(["bash", "-c", fixture + probe, "_", directory, expected],
+                                      capture_output=True, text=True, timeout=10)
+
+            self.assertEqual(run(3, 3, "").returncode, 0)
+            self.assertFalse(args.exists())
+            for missing in (None, False, -1, "0", 4, [], {"bound": {"agent_id": "wrong", "version": 3}}):
+                self.assertNotEqual(run(missing, missing).returncode, 0)
+                self.assertFalse(args.exists())
+            self.assertEqual(run({}, {}, "0").returncode, 0)
+            self.assertIn("prompt-preview", args.read_text())
+            self.assertIn("profile changed", run({}, 0, "0").stderr)
+            self.assertIn("profile changed", run(3, {}).stderr)
+            for version in (0, 3):
+                result = run(version, version, str(version))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                argv = args.read_text().splitlines()
+                self.assertIn("prompt-preview", argv)
+                self.assertIn("--with-snapshot", argv)
+                for flag, expected in (("--agent-id", "bound"), ("--request-id", "preview-probe"),
+                                       ("--session-receipt-file", str(path / "registration.json")),
+                                       ("--expected-version", str(version))):
+                    self.assertEqual(argv[argv.index(flag) + 1], expected)
+            self.assertIn("profile changed", run(3, 4).stderr)
 
     def test_pure_api_smoke_reports_protocol_only_evidence(self):
         source = (ROOT / "scripts/oasis7-pure-api-parity-smoke.sh").read_text()

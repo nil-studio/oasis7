@@ -36,13 +36,8 @@ export function ReprioritizeActionForm(props) {
       && pending.requestId != null && receipt?.request_id === pending.requestId
       && pending.authorityEpoch != null && receipt?.authority_epoch === pending.authorityEpoch
       && receipt.status === "applied" && receipt.operation === "apply" && receipt.preview === false;
-    const legacyApplied = current.stage === "apply_ack" && current.ok === true
-      && pending.requestId == null && receipt?.request_id == null
-      && receipt?.preview === false && (receipt.operation == null || receipt.operation === "apply");
-    if (enhancedApplied || legacyApplied) {
+    if (enhancedApplied) {
       cancel();
-      // The enhanced receipt handler already requests its authoritative snapshot.
-      if (legacyApplied) core.sendGameplayAction({ protocol_action: "request_snapshot", action_id: "request_snapshot" });
     } else if (["error", "stale", "rejected", "blocked"].includes(current.stage)) {
       setLocalError(current.reason || current.effect || props.tr(props.locale, "目标替换失败，请检查后重试。", "Goal replacement failed; review the error and retry."));
       queueMicrotask(() => errorNode?.focus());

@@ -440,7 +440,8 @@ def validate_candidate_graph(workflow, config):
         if 'ci-authority' in job and group != 'workflow_governance':
             raise ValueError('execution must use candidate checkout')
         if group == 'workflow_governance' and (
-                'python3 "$RUNNER_TEMP/ci-authority/ci-python-control-contracts.py" run' not in job
+                ('python3 "$RUNNER_TEMP/ci-authority/ci-python-control-contracts.py" run' not in job
+                 and '"$RUNNER_TEMP/ci-authority/trusted_baseline_contracts.py"' not in job)
                 or 'bash ./scripts/ci-tests.sh required --group "workflow_governance"' not in job):
             raise ValueError('trusted Python assertions and candidate governance must both execute')
         if group in ('operational_contracts', 'packaging_contracts'):

@@ -26,7 +26,7 @@ mod canonical_chat;
 mod oasis7_pure_api_client_support;
 #[path = "oasis7_pure_api_client/prompt_write.rs"]
 mod prompt_write;
-use prompt_write::{PromptWriteOptions, require_write_receipt};
+use prompt_write::{ExpectedPrompt, PromptOptions, require_prompt_receipt};
 #[cfg(test)]
 #[path = "oasis7_pure_api_client/tests.rs"]
 mod tests;
@@ -268,43 +268,33 @@ fn execute(config: CliConfig) -> Result<(), String> {
             public_key_hex,
             expected_version,
             updated_by,
-            write,
+            options,
             system_prompt_override,
             short_term_goal_override,
             long_term_goal_override,
             preview,
             with_snapshot,
         } => {
-            let mut conn =
-                ViewerConnection::connect_with_prompt(&addr, &client, timeout, !preview)?;
-            let identity = if preview {
-                None
-            } else {
-                Some(write.prepare(
-                    expected_version,
-                    &agent_id,
-                    &player_id,
-                    (&private_key_hex, public_key_hex.as_deref()),
-                    &conn.hello_ack,
-                )?)
-            };
-            let updated_by = if preview {
-                updated_by
-            } else {
-                updated_by.or_else(|| Some(player_id.trim().to_owned()))
-            };
+            let mut conn = ViewerConnection::connect_with_prompt(&addr, &client, timeout, true)?;
+            let identity = options.prepare(
+                expected_version,
+                &agent_id,
+                &player_id,
+                (&private_key_hex, public_key_hex.as_deref()),
+                &conn.hello_ack,
+            )?;
+            let updated_by = updated_by.or_else(|| Some(player_id.trim().to_owned()));
             let request = build_signed_prompt_apply_request(
                 agent_id.as_str(),
                 player_id.as_str(),
                 private_key_hex.as_str(),
                 public_key_hex.as_deref(),
-                expected_version,
                 updated_by,
                 system_prompt_override,
                 short_term_goal_override,
                 long_term_goal_override,
                 preview,
-                identity.as_ref(),
+                &identity,
             )?;
             let nonce = request.auth.as_ref().map(|proof| proof.nonce);
             let command = if preview {
@@ -320,9 +310,18 @@ fn execute(config: CliConfig) -> Result<(), String> {
                 terminal_prompt_control,
                 "waiting for prompt_control ack/error",
             )?;
-            if let Some(identity) = &identity {
-                require_write_receipt(&responses, identity, &agent_id, &player_id, nonce, None)?;
-            }
+            require_prompt_receipt(
+                &responses,
+                &identity,
+                &agent_id,
+                &player_id,
+                nonce,
+                if preview {
+                    ExpectedPrompt::Preview
+                } else {
+                    ExpectedPrompt::Apply
+                },
+            )?;
             maybe_request_snapshot(&mut conn, with_snapshot, &mut responses, timeout)?;
             print_json(&command_output(&conn.hello_ack, &responses))?;
             Ok(())
@@ -335,11 +334,11 @@ fn execute(config: CliConfig) -> Result<(), String> {
             to_version,
             expected_version,
             updated_by,
-            write,
+            options,
             with_snapshot,
         } => {
             let mut conn = ViewerConnection::connect_with_prompt(&addr, &client, timeout, true)?;
-            let identity = write.prepare(
+            let identity = options.prepare(
                 expected_version,
                 &agent_id,
                 &player_id,
@@ -365,13 +364,13 @@ fn execute(config: CliConfig) -> Result<(), String> {
                 terminal_prompt_control,
                 "waiting for prompt_control rollback ack/error",
             )?;
-            require_write_receipt(
+            require_prompt_receipt(
                 &responses,
                 &identity,
                 &agent_id,
                 &player_id,
                 nonce,
-                Some(to_version),
+                ExpectedPrompt::Rollback(to_version),
             )?;
             maybe_request_snapshot(&mut conn, with_snapshot, &mut responses, timeout)?;
             print_json(&command_output(&conn.hello_ack, &responses))?;
@@ -564,7 +563,7 @@ enum Command {
         public_key_hex: Option<String>,
         expected_version: Option<u64>,
         updated_by: Option<String>,
-        write: PromptWriteOptions,
+        options: PromptOptions,
         system_prompt_override: Option<Option<String>>,
         short_term_goal_override: Option<Option<String>>,
         long_term_goal_override: Option<Option<String>>,
@@ -579,7 +578,7 @@ enum Command {
         to_version: u64,
         expected_version: Option<u64>,
         updated_by: Option<String>,
-        write: PromptWriteOptions,
+        options: PromptOptions,
         with_snapshot: bool,
     },
     RegisterSession {
@@ -820,8 +819,10 @@ Commands:\n\
     Submit an enhanced Prompt update. Hosted writes require an issued strong-auth grant.\n\
 \n\
   prompt-preview --agent-id <id> --player-id <id> --private-key-hex <hex>\n\
-       [--expected-version <n>] [same Prompt patch options as prompt-apply]\n\
-    Send a signed dry-run preview using the existing preview protocol.\n\
+       --session-receipt-file <path> --request-id <id> --expected-version <n>\n\
+       [--strong-auth-grant-file <path>] [--public-key-hex <hex>] [--with-snapshot]\n\
+       [same Prompt patch options as prompt-apply]\n\
+    Verify a signed read-only preview. Hosted previews require an issued preview grant.\n\
 \n\
   prompt-rollback --agent-id <id> --player-id <id> --private-key-hex <hex> --to-version <n>\n\
        --session-receipt-file <path> --request-id <id> --expected-version <n>\n\

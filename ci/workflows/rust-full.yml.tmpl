@@ -1887,8 +1887,12 @@ jobs:
 
           policy_sha, base_ref, tested_sha, auth_str, ws_str = sys.argv[1:6]
           auth_dir = Path(auth_str)
-          for tree_rel in ('scripts/governance', 'scripts/ci_engine', 'ci/policy.toml'):
+          archive_paths = []
+          for tree_rel in ('scripts/governance', 'scripts/ci_engine', 'scripts/ci-local-input.py', 'ci/policy.toml'):
               listing = subprocess.check_output(['git', 'ls-tree', '-r', policy_sha, '--', tree_rel], text=True)
+              if not listing.strip():
+                  continue
+              archive_paths.append(tree_rel)
               for line in listing.splitlines():
                   if not line:
                       continue
@@ -1896,7 +1900,7 @@ jobs:
                   mode, obj_type, _ = meta.split(' ', 2)
                   if mode not in ('100644', '100755') or obj_type != 'blob':
                       raise SystemExit(f'untrusted reconcile tree entry: {mode} {rel}')
-          tar_bytes = subprocess.check_output(['git', 'archive', '--format=tar', policy_sha, 'scripts/governance', 'scripts/ci_engine', 'ci/policy.toml'])
+          tar_bytes = subprocess.check_output(['git', 'archive', '--format=tar', policy_sha, '--', *archive_paths])
           with tarfile.open(fileobj=io.BytesIO(tar_bytes), mode='r:') as tar:
               for m in tar.getmembers():
                   parts = Path(m.name).parts

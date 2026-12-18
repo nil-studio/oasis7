@@ -8,9 +8,9 @@ use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use oasis7_chain_runtime::viewer_demo::generate_viewer_demo;
 use oasis7_legacy_viewer_host::viewer::{
     VIEWER_PROTOCOL_VERSION, ViewerControl, ViewerRequest, ViewerResponse, ViewerStream,
-    generate_viewer_demo,
 };
 use oasis7_simulator::WorldScenario;
 
