@@ -435,7 +435,7 @@ pub(super) fn event<'a, C: FnMut() -> bool>(
             &plan.produce,
         ));
     }
-    let effective_produce = scaled_produce.as_deref().unwrap_or(&plan.produce);
+    let effective_produce: &Vec<MaterialStack> = scaled_produce.as_ref().unwrap_or(&plan.produce);
     let (consume, _consume_fee) = assembly(
         world,
         read.transit,
