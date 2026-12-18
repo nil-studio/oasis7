@@ -22,12 +22,9 @@ use oasis7_world_state::{
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Critical factory durability threshold (`20%` = `200_000 ppm`) requiring player decision.
 // dark: #9838
 pub const CRITICAL_FACTORY_DURABILITY_PPM: i64 = 200_000;
 
-/// Committed causal receipt lineage fact used to attribute return-window outputs
-/// and grant spending strictly to the matching policy, intent, or target scope.
 // dark: #9838
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct DilemmaCommittedReceiptV1 {
@@ -53,17 +50,10 @@ impl DilemmaCommittedReceiptV1 {
 #[derive(Debug, Clone)]
 pub struct DilemmaInboxProjectionInputV1<'a> {
     pub state: &'a WorldState,
-    /// Retained `(event_seq, DomainEvent)` window in ascending sequence order.
     pub retained_domain_events: &'a [(u64, DomainEvent)],
     pub journal_evicted_count: u64,
-    /// Earliest retained `WorldEvent` sequence id across all journal event bodies.
     pub earliest_retained_event_seq_override: Option<u64>,
-    /// Latest committed `WorldEvent` sequence id observed by the host journal/snapshot.
     pub latest_known_event_seq_override: Option<u64>,
-    /// Optional authoritative live owner resolution from `World::current_agent_owner`:
-    /// `Some(Some(owner))` uses `owner`, `Some(None)` denies access even if `WorldState`
-    /// retains a starter row (e.g. revoked participant session), and `None` resolves via
-    /// `WorldState::resolved_agent_owner`.
     pub authoritative_live_owner_id: Option<Option<&'a str>>,
     pub caller_owner_id: Option<&'a str>,
     pub controlled_agent_id: Option<&'a str>,
@@ -672,8 +662,6 @@ fn build_policy_dilemma_options(
     }
 }
 
-/// Builds a deterministic, owner-scoped `DilemmaInboxView` (`<= 2` cards) from
-/// authoritative `WorldState` and standing-policy escalations (`DES-WR-IA-014`).
 // dark: #9838
 pub fn build_dilemma_inbox_view(input: &DilemmaInboxProjectionInputV1<'_>) -> DilemmaInboxView {
     let (Some(caller_owner_id), Some(agent_id)) =

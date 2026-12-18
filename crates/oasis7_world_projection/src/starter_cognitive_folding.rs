@@ -24,7 +24,6 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Debug, Clone)]
 pub struct StarterCognitiveFoldingInputV1<'a> {
     pub state: &'a WorldState,
-    /// Optional authoritative live owner resolution from `World::current_agent_owner`.
     pub authoritative_live_owner_id: Option<Option<&'a str>>,
     pub caller_owner_id: Option<&'a str>,
     pub controlled_agent_id: Option<&'a str>,
@@ -36,8 +35,6 @@ pub struct StarterCognitiveFoldingInputV1<'a> {
     pub requester_transit_job_ids: &'a [u64],
 }
 
-/// Unified shared read-model bundle injected identically into Viewer and pure-API
-/// `player_gameplay` / `player_summary` responses.
 // dark: #9838
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct PlayerFlywheelReadProjectionV1 {
@@ -50,8 +47,6 @@ pub struct PlayerFlywheelReadProjectionV1 {
 }
 
 impl PlayerFlywheelReadProjectionV1 {
-    /// Attaches `standing_policies`, `standing_policy_events`, `dilemma_inbox`, and
-    /// `starter_cognitive_folding` onto a serialized `player_gameplay` JSON object.
     // dark: #9838
     pub fn inject_into_player_gameplay_json(&self, player_gameplay: &mut Value) {
         let Some(obj) = player_gameplay.as_object_mut() else {
@@ -175,9 +170,9 @@ fn build_secondary_metrics(
     owner_id: Option<&str>,
     agent_id: Option<&str>,
 ) -> Vec<SecondaryMetricReadoutV1> {
-    let account_balance = owner_id
-        .and_then(|oid| input.state.main_token_balances.get(oid))
-        .or_else(|| agent_id.and_then(|aid| input.state.main_token_balances.get(aid)));
+    let account_balance = agent_id
+        .and_then(|aid| input.state.main_token_balances.get(aid))
+        .or_else(|| owner_id.and_then(|oid| input.state.main_token_balances.get(oid)));
 
     let restricted_claim_balance = account_balance
         .map(|b| b.restricted_starter_claim_balance)
@@ -208,11 +203,13 @@ fn build_secondary_metrics(
     let consumes_liquid_oc = input
         .selected_candidate_consumes
         .contains(&SecondaryMetricKindV1::LiquidOc);
-    let claim_in_grace = agent_id
-        .and_then(|aid| input.state.agent_claims.get(aid))
-        .is_some_and(|claim| {
-            (claim.delinquent_since_epoch.is_some() || claim.grace_deadline_epoch.is_some())
-                && liquid_oc_balance == 0
+    let claim_in_grace = liquid_oc_balance == 0
+        && agent_id.is_some_and(|aid| {
+            input.state.agent_claims.values().any(|claim| {
+                (claim.claim_owner_id == aid || claim.target_agent_id == aid)
+                    && (claim.delinquent_since_epoch.is_some()
+                        || claim.grace_deadline_epoch.is_some())
+            })
         });
     let liquid_elevated = consumes_liquid_oc || claim_in_grace;
     let liquid_reason = if consumes_liquid_oc {
@@ -773,8 +770,6 @@ fn collect_m4_lifecycle_bucket_entries(
     entries
 }
 
-/// Builds `StarterCognitiveFoldingViewV1` (`Viewer §8.5` item 2) shared across
-/// Viewer HUD and pure-API `player_summary`.
 // dark: #9838
 pub fn build_starter_cognitive_folding_view(
     input: &StarterCognitiveFoldingInputV1<'_>,

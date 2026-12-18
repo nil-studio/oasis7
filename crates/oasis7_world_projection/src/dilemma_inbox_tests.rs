@@ -357,55 +357,23 @@ fn card_summary_scopes_outputs_and_grant_spend_without_double_counting_internal_
     );
     policy_b.target_scope.object_id = "factory-2".into();
 
+    let mk_rcpt =
+        |id: &str, pid: &str, tid: &str, aid: u64, cost: u64, ev: u64| DilemmaCommittedReceiptV1 {
+            receipt_id: id.into(),
+            applied: true,
+            policy_id: Some(pid.into()),
+            grant_id: Some("grant-1".into()),
+            target_object_id: Some(tid.into()),
+            action_id: aid,
+            cost_units: cost,
+            domain_event_refs: vec![ev],
+            ..Default::default()
+        };
     let receipts = vec![
-        DilemmaCommittedReceiptV1 {
-            receipt_id: "rcpt-pre-ack".into(),
-            applied: true,
-            policy_id: Some("policy-a".into()),
-            intent_id: None,
-            grant_id: Some("grant-1".into()),
-            target_object_id: Some("factory-1".into()),
-            action_id: 100,
-            cost_units: 80,
-            domain_event_refs: vec![5],
-            owner_control_refs: vec![],
-        },
-        DilemmaCommittedReceiptV1 {
-            receipt_id: "rcpt-post-a".into(),
-            applied: true,
-            policy_id: Some("policy-a".into()),
-            intent_id: None,
-            grant_id: Some("grant-1".into()),
-            target_object_id: Some("factory-1".into()),
-            action_id: 101,
-            cost_units: 12,
-            domain_event_refs: vec![15],
-            owner_control_refs: vec![],
-        },
-        DilemmaCommittedReceiptV1 {
-            receipt_id: "rcpt-transit-a".into(),
-            applied: true,
-            policy_id: Some("policy-a".into()),
-            intent_id: None,
-            grant_id: Some("grant-1".into()),
-            target_object_id: Some("factory-1".into()),
-            action_id: 103,
-            cost_units: 0,
-            domain_event_refs: vec![21],
-            owner_control_refs: vec![],
-        },
-        DilemmaCommittedReceiptV1 {
-            receipt_id: "rcpt-post-b".into(),
-            applied: true,
-            policy_id: Some("policy-b".into()),
-            intent_id: None,
-            grant_id: Some("grant-1".into()),
-            target_object_id: Some("factory-2".into()),
-            action_id: 202,
-            cost_units: 19,
-            domain_event_refs: vec![18],
-            owner_control_refs: vec![],
-        },
+        mk_rcpt("rcpt-pre-ack", "policy-a", "factory-1", 100, 80, 5),
+        mk_rcpt("rcpt-post-a", "policy-a", "factory-1", 101, 12, 15),
+        mk_rcpt("rcpt-transit-a", "policy-a", "factory-1", 103, 0, 21),
+        mk_rcpt("rcpt-post-b", "policy-b", "factory-2", 202, 19, 18),
     ];
     let retained = vec![
         (

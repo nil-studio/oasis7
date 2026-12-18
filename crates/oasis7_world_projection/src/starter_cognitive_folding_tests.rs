@@ -85,6 +85,21 @@ fn starter_folding_foregrounds_materials_and_elevates_consumed_secondary_metrics
     assert!(!elevated.secondary_drawer_default_collapsed);
     assert_eq!(elevated.elevated_metric_ids, vec!["data_resource"]);
 
+    let owned_claim: oasis7_world_state::AgentClaimState =
+        serde_json::from_value(serde_json::json!({
+            "target_agent_id": "agent-claimed-2",
+            "claim_owner_id": "agent-1",
+            "delinquent_since_epoch": 3
+        }))
+        .unwrap();
+    state
+        .agent_claims
+        .insert("agent-claimed-2".into(), owned_claim);
+    let grace_view =
+        build_starter_cognitive_folding_view(&base_folding_input(&state, "player-1", "agent-1"));
+    assert!(!grace_view.secondary_drawer_default_collapsed);
+    assert_eq!(grace_view.elevated_metric_ids, vec!["liquid_oc"]);
+
     let unauthorized =
         build_starter_cognitive_folding_view(&base_folding_input(&state, "player-2", "agent-1"));
     assert_eq!(unauthorized.owner_electricity, 0);
