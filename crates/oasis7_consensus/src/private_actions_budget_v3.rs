@@ -23,7 +23,7 @@ fn capacity(a: &Vec<Action>) -> usize {
 // Isolated private V3 wire candidate. No authority or routing change.
 // Definite, shortest CBOR in serde field order. The shared structural scan never authorizes typed input.
 #[derive(Debug, PartialEq, Eq)]
-enum DecodeError {
+pub(crate) enum DecodeError {
     Invalid,
     Cancelled,
     WorkLimit,
@@ -157,7 +157,7 @@ fn materialize(mut c: Cursor, count: usize, mut credit: usize) -> R<Vec<Action>>
     Ok(out)
 }
 
-fn receive(
+pub(crate) fn receive(
     raw: &Held<Vec<u8>>,
     pool: &Pool,
     work: &mut usize,
