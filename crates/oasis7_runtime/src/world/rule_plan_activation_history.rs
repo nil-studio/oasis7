@@ -130,11 +130,13 @@ impl<'a> History<'a> {
         let mut selected = self.initial;
         let mut previous = self.initial;
         let mut boundary = self.anchor.height;
+        let mut last_inclusion = self.anchor.height;
         for record in self.transitions {
             ctx.charge_work(visits, scan_bytes)?;
             let inclusion = record.inclusion;
             if inclusion.scope != target.scope
                 || inclusion.height <= self.anchor.height
+                || inclusion.height < last_inclusion
                 || inclusion.height > target.height
                 || (inclusion.height == target.height && inclusion.block != target.block)
                 || inclusion.height > record.effective
@@ -152,6 +154,7 @@ impl<'a> History<'a> {
             }
             previous = record.next;
             boundary = record.effective;
+            last_inclusion = inclusion.height;
             if boundary <= target.height {
                 selected = previous;
             }
@@ -350,6 +353,18 @@ mod tests {
             },
         ];
         at.transitions = &conflict;
+        assert_eq!(at.select(cut(10), 2), None);
+        let decreasing_inclusion = [
+            Transition {
+                inclusion: cut(10),
+                ..change
+            },
+            Transition {
+                inclusion: cut(9),
+                ..later
+            },
+        ];
+        at.transitions = &decreasing_inclusion;
         assert_eq!(at.select(cut(10), 2), None);
     }
 }

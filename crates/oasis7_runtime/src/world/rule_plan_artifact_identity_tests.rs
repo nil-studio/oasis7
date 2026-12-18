@@ -51,6 +51,27 @@ fn candidate_requires_the_signed_artifact_and_the_matching_world_key() {
     other.artifact_identity = Some(forged.clone());
     assert_eq!(check(&world, &other, &forged), rejected);
 
+    let key = SigningKey::from_bytes(&[17; 32]);
+    let upper_source = identity.source_hash.to_ascii_uppercase();
+    let upper_payload = ModuleArtifactIdentity::signing_payload_v1(
+        &manifest.wasm_hash,
+        &upper_source,
+        &identity.build_manifest_hash,
+        &identity.signer_node_id,
+    );
+    let upper_identity = ModuleArtifactIdentity {
+        source_hash: upper_source,
+        artifact_signature: format!(
+            "{}{}",
+            ModuleArtifactIdentity::SIGNATURE_PREFIX_ED25519_V1,
+            hex::encode(key.sign(&upper_payload).to_bytes())
+        ),
+        ..identity.clone()
+    };
+    other = manifest.clone();
+    other.artifact_identity = Some(upper_identity.clone());
+    assert_eq!(check(&world, &other, &upper_identity), rejected);
+
     world.release_security_policy.allow_identity_hash_signature = true;
     let mut local = identity.clone();
     local.signature_scheme = "identity_hash_v1".into();

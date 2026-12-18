@@ -73,7 +73,7 @@ fn fixture() -> (RuleNodeV1, ModuleManifest) {
         batch_limits: RuleBatchLimitsV1 {
             rows: 1,
             input_bytes: 10,
-            request_bytes: 20,
+            request_bytes: 64,
             output_bytes: 10,
             batches: 1,
         },
@@ -116,6 +116,13 @@ fn matching_hash_is_not_enough_for_a_rule_node() {
         Err(NodeManifestError::UnsupportedContract)
     );
     manifest.kind = ModuleKind::Pure;
+    manifest.abi_contract.abi_version = Some(2);
+    bind_hash(&mut node, &manifest);
+    assert_eq!(
+        inspect(|ctx| check_node_manifest(&node, &manifest, ctx)),
+        Err(NodeManifestError::UnsupportedContract)
+    );
+    manifest.abi_contract.abi_version = Some(1);
     manifest.required_caps.push("external".into());
     bind_hash(&mut node, &manifest);
     assert_eq!(
@@ -389,7 +396,7 @@ fn assert_compiler_adapter(
         rows: 1,
         calls: 1,
         input_bytes: 10,
-        request_bytes: 20,
+        request_bytes: 64,
         output_bytes: 10,
         fuel: 4,
         work: 5,
@@ -477,7 +484,7 @@ fn assert_compiler_adapter(
         instance_id: "i",
         batches: 1,
         input_per_call: 10,
-        request_per_call: 20,
+        request_per_call: 64,
         output_per_call: 10,
         fuel_per_call: 4,
         work_per_call: 3,
@@ -506,7 +513,7 @@ fn assert_compiler_adapter(
     let usage = LogicalUsage {
         calls: 1,
         input_bytes: 10,
-        request_bytes: 20,
+        request_bytes: 64,
         output_bytes: 10,
         fuel: 4,
         work: 5,
@@ -685,6 +692,77 @@ fn assert_compiler_adapter(
         compile(world, &wire, invalid),
         Err(PlanCandidateError::Nodes(NodeManifestError::ArtifactLimit))
     ));
+    // Exceeding any of the module manifest's max_call_rate (2), max_gas (100),
+    // or max_output_bytes (10) ceilings must reject with ModuleResourceLimit.
+    {
+        let over_rate_node = [NodeResourceBound {
+            instance_call_limit: 3,
+            ..node_resources[0]
+        }];
+        let over_rate_group = [GroupResourceBound {
+            nodes: &over_rate_node,
+            ..resources[0]
+        }];
+        let mut invalid = input();
+        invalid.contracts.resources = &over_rate_group;
+        assert!(matches!(
+            compile(world, &wire, invalid),
+            Err(PlanCandidateError::ModuleResourceLimit)
+        ));
+    }
+    {
+        let mut over_fuel_limits = limits.clone();
+        over_fuel_limits.fuel = 101;
+        let mut over_fuel_plan = plan.clone();
+        over_fuel_plan.limits = over_fuel_limits.clone();
+        let over_fuel_wire = encode_rule_plan_v1(&over_fuel_plan, bounds).unwrap();
+        let over_fuel_hash =
+            rule_plan_hash_v1("v1", world_manifest_hash, [8; 32], &over_fuel_plan, bounds).unwrap();
+        let over_fuel_node = [NodeResourceBound {
+            fuel_per_call: 101,
+            ..node_resources[0]
+        }];
+        let over_fuel_group = [GroupResourceBound {
+            nodes: &over_fuel_node,
+            ..resources[0]
+        }];
+        let mut invalid = input();
+        invalid.host_limits = &over_fuel_limits;
+        invalid.host_usage.fuel = 101;
+        invalid.contracts.resources = &over_fuel_group;
+        invalid.identity.expected_plan_hash = over_fuel_hash;
+        assert!(matches!(
+            compile(world, &over_fuel_wire, invalid),
+            Err(PlanCandidateError::ModuleResourceLimit)
+        ));
+    }
+    {
+        let mut over_out_limits = limits.clone();
+        over_out_limits.output_bytes = 11;
+        let mut over_out_plan = plan.clone();
+        over_out_plan.limits = over_out_limits.clone();
+        over_out_plan.groups[0].nodes[0].batch_limits.output_bytes = 11;
+        let over_out_wire = encode_rule_plan_v1(&over_out_plan, bounds).unwrap();
+        let over_out_hash =
+            rule_plan_hash_v1("v1", world_manifest_hash, [8; 32], &over_out_plan, bounds).unwrap();
+        let over_out_node = [NodeResourceBound {
+            output_per_call: 11,
+            ..node_resources[0]
+        }];
+        let over_out_group = [GroupResourceBound {
+            nodes: &over_out_node,
+            ..resources[0]
+        }];
+        let mut invalid = input();
+        invalid.host_limits = &over_out_limits;
+        invalid.host_usage.output_bytes = 11;
+        invalid.contracts.resources = &over_out_group;
+        invalid.identity.expected_plan_hash = over_out_hash;
+        assert!(matches!(
+            compile(world, &over_out_wire, invalid),
+            Err(PlanCandidateError::ModuleResourceLimit)
+        ));
+    }
     assert_eq!(world.module_cache_len(), cache_len);
 }
 

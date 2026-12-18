@@ -103,6 +103,7 @@ fn check_node_manifest<C: FnMut() -> bool>(
         }
     }
     if manifest.interface_version != "wasm-1"
+        || manifest.abi_contract.abi_version.is_some_and(|v| v != 1)
         || manifest.kind != ModuleKind::Pure
         || manifest.role != ModuleRole::Domain
         || !callable
@@ -151,6 +152,13 @@ pub(super) fn check_resolved_node_binding(
 pub(super) struct ResolvedRuleNodeCandidate<'a> {
     pub(super) manifest: &'a ModuleManifest,
     pub(super) artifact_bytes: &'a [u8],
+}
+
+fn is_canonical_lower_hex32(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn check_artifact_bytes<C: FnMut() -> bool>(
@@ -202,7 +210,12 @@ impl World {
             .checked_mul(2 * probes)
             .ok_or(NodeManifestError::PlanLimit)?;
         ctx.charge_work(probes, lookup)?;
-        if self.node_identity_public_key(signer).map(str::len) != Some(64) {
+        if !(1..=256).contains(&signer.len())
+            || !(1..=256).contains(&identity.artifact_signature.len())
+            || !is_canonical_lower_hex32(&identity.source_hash)
+            || !is_canonical_lower_hex32(&identity.build_manifest_hash)
+            || self.node_identity_public_key(signer).map(str::len) != Some(64)
+        {
             return Err(NodeManifestError::ArtifactIdentity.into());
         }
 
