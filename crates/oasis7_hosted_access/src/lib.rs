@@ -311,8 +311,6 @@ pub fn web_launcher_public_endpoints() -> &'static [&'static str] {
         "/api/public/hosted-account/v2/world/refresh",
         "/api/public/hosted-account/v2/world/release",
         "/api/public/hosted-account/v2/account/freeze",
-        "/api/public/hosted-account/login/start",
-        "/api/public/hosted-account/login/complete",
         "/api/public/hosted-account/test-login",
         "/api/public/state",
         "/api/public/player-session/issue",
@@ -487,12 +485,20 @@ mod tests {
     #[test]
     fn web_launcher_public_endpoints_expose_hosted_account_login_routes() {
         assert!(
-            web_launcher_public_endpoints().contains(&"/api/public/hosted-account/login/start")
+            !web_launcher_public_endpoints().contains(&"/api/public/hosted-account/login/start")
         );
         assert!(
-            web_launcher_public_endpoints().contains(&"/api/public/hosted-account/login/complete")
+            !web_launcher_public_endpoints().contains(&"/api/public/hosted-account/login/complete")
         );
         assert!(web_launcher_public_endpoints().contains(&"/api/public/hosted-account/test-login"));
+        assert!(
+            web_launcher_public_endpoints()
+                .contains(&"/api/public/hosted-account/v2/email/login/options")
+        );
+        assert!(
+            web_launcher_public_endpoints()
+                .contains(&"/api/public/hosted-account/v2/email/login/complete")
+        );
     }
 }
 

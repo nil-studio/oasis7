@@ -31,99 +31,12 @@ function localeCode(locale) {
 export function HostedLoginForm(props) {
   return <PasskeyAccountSurface
     gateLocale={props.beginHandoff ? localeCode(props.locale) : undefined}
+    locale={localeCode(props.locale ?? uiLocale())}
     beginHandoff={props.beginHandoff}
     onAccountState={props.onAccountState}
     onJoinWorld={(account, options) => core.joinHostedAccountWorld(account, options)}
     onV2Detected={() => core.disableLegacyHostedSession()}
-    onSessionInvalidated={() => core.invalidateHostedAccountSession()}
-    legacyForm={() => <LegacyHostedLoginForm {...props} />} />;
-}
-
-function LegacyHostedLoginForm(props) {
-  const locale = () => props.locale ?? uiLocale();
-  const clearHostedLoginError = () => {
-    if (core.state.hostedLogin.error != null || core.state.hostedLogin.retryAfterSeconds != null) {
-      core.state.hostedLogin.error = null;
-      core.state.hostedLogin.retryAfterSeconds = null;
-      core.requestRender();
-    }
-  };
-  return (
-    <div class="stack">
-      <div class="control-grid">
-        <div class="field">
-          <label for={props.handleId ?? "hosted-login-handle"}>
-            {tr(locale(), "邮箱", "Email")}
-          </label>
-          <input
-            id={props.handleId ?? "hosted-login-handle"}
-            type="email"
-            autocomplete="email"
-            value={core.state.hostedLogin.handle}
-            onInput={(event) => {
-              core.state.hostedLogin.handle = String(event.currentTarget.value || "");
-              clearHostedLoginError();
-            }}
-          />
-        </div>
-      </div>
-      <div class="toolbar">
-        <button
-          data-auth-action="start-login"
-          disabled={core.state.hostedLogin.startInFlight}
-          onClick={() => {
-            void core.startHostedAccountLogin();
-          }}
-        >
-          {tr(locale(), "请求登录验证码", "Request Login Code")}
-        </button>
-      </div>
-      <Show when={core.state.hostedLogin.challengeId}>
-        <div class="badge-row">
-          <Badge>{`challenge=${core.state.hostedLogin.challengeId}`}</Badge>
-          <Badge>{`target=${core.state.hostedLogin.maskedLoginHint || "-"}`}</Badge>
-          <Badge>{`delivery=${core.state.hostedLogin.deliveryMode || "-"}`}</Badge>
-          <Badge>{core.state.hostedLogin.accountExists ? "account=existing" : "account=new"}</Badge>
-        </div>
-        <div class="field">
-          <label for={props.codeId ?? "hosted-login-code"}>
-            {tr(locale(), "验证码", "Verification Code")}
-          </label>
-          <input
-            id={props.codeId ?? "hosted-login-code"}
-            type="text"
-            autocomplete="off"
-            value={core.state.hostedLogin.code}
-            onInput={(event) => {
-              core.state.hostedLogin.code = String(event.currentTarget.value || "");
-              clearHostedLoginError();
-            }}
-          />
-        </div>
-        <div class="toolbar">
-          <button
-            data-auth-action="complete-login"
-            disabled={core.state.hostedLogin.completeInFlight || core.state.auth.issueInFlight}
-            onClick={() => {
-              void core.completeHostedAccountLogin();
-            }}
-          >
-            {tr(locale(), "登录并领取玩家会话", "Sign In and Acquire Player Session")}
-          </button>
-        </div>
-      </Show>
-      <Show when={core.state.hostedLogin.error}>
-        <div class="stack">
-          <EmptyState>{core.state.hostedLogin.error}</EmptyState>
-          <Show when={core.state.hostedLogin.retryAfterSeconds != null}>
-            <div class="badge-row">
-              <Badge>{`retry_after=${core.state.hostedLogin.retryAfterSeconds}s`}</Badge>
-            </div>
-          </Show>
-        </div>
-      </Show>
-    </div>
-  );
+    onSessionInvalidated={() => core.invalidateHostedAccountSession()} />;
 }
 
 export function shouldShowHostedLoginGate() {
@@ -146,20 +59,13 @@ function focusableElements(root) {
 
 export function HostedLoginGate(props) {
   return <Show when={shouldShowHostedLoginGate()}>
-    <TrialAccountDialog observeViewerStateRevision={props.observeViewerStateRevision} />
+    <TrialAccountDialog openAccount={props.openAccount} />
   </Show>;
 }
 
-function TrialAccountDialog({ observeViewerStateRevision }) {
+function TrialAccountDialog(props) {
   const flow = createTrialFlow();
-  if (shouldShowHostedTestLogin()) flow.open("account");
-  let prompted = false;
-  createEffect(() => {
-    observeViewerStateRevision();
-    const pending = core.state.hostedLogin.challengeId || core.state.hostedLogin.retryAfterSeconds;
-    if (!prompted && pending && flow.page() === "welcome") flow.open("account");
-    prompted = Boolean(pending);
-  });
+  if (shouldShowHostedTestLogin() || props.openAccount) flow.open("account");
   const t = (zh, en) => tr(uiLocale(), zh, en);
   const accountPage = () => flow.page() === "account";
   const [accountSignedIn, setAccountSignedIn] = createSignal(false);
@@ -198,7 +104,7 @@ function TrialAccountDialog({ observeViewerStateRevision }) {
 
   function leaveAccount() {
     // Keep pending ceremonies mounted, but discard unsubmitted secret/OTP drafts.
-    for (const field of dialogRef.querySelectorAll('input[type="password"],input[autocomplete="one-time-code"],#gate-hosted-login-code')) {
+    for (const field of dialogRef.querySelectorAll('input[type="password"],input[autocomplete="one-time-code"]')) {
       field.value = "";
       field.dispatchEvent(new Event("input", { bubbles: true }));
     }
@@ -278,8 +184,6 @@ function TrialAccountDialog({ observeViewerStateRevision }) {
               beginHandoff={flow.beginHandoff}
               onAccountState={state => { setAccountSignedIn(state.signedIn); flow.accountChanged(state); }}
               locale={locale()}
-              handleId="gate-hosted-login-handle"
-              codeId="gate-hosted-login-code"
             />
             <HostedTestLoginOptIn core={core} locale={locale} tr={tr} />
             <Show when={core.state.auth.rebindNotice || (core.state.auth.error !== "viewer auth bootstrap is unavailable" && core.state.auth.error)}>
