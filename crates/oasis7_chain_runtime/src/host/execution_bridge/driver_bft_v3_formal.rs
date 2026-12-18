@@ -562,7 +562,7 @@ mod paid_formal_verify_tests {
                     maximum,
                 },
             ),
-            Err(PaidFormalVerifyError::Actions(DecodeError::Invalid))
+            Err(PaidFormalVerifyError::Actions(DecodeError::WrongDigest))
         ));
         assert_eq!(memory.used(), 0);
 
