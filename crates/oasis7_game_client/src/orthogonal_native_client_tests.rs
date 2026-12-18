@@ -1,5 +1,5 @@
 #![cfg(any(unix, windows))]
-// Public SDK/files/TCP tests; actual CLI subprocess coverage remains in the Adapter successor.
+// SDK and CLI command dispatch share these signed TCP and durable storage fixtures.
 use ed25519_dalek::SigningKey;
 use oasis7_client_api::{
     orthogonal_control::*,
@@ -104,6 +104,43 @@ impl Fixture {
             &key(8),
         )
     }
+    #[cfg(unix)]
+    fn continue_cli(&self) -> Result<(), String> {
+        use std::os::unix::fs::OpenOptionsExt;
+
+        let private = |name, seed| {
+            let path = self.root.join(name);
+            std::fs::OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .mode(0o600)
+                .open(&path)
+                .unwrap()
+                .write_all(&[seed; 32])
+                .unwrap();
+            path
+        };
+        let path = self.root.join("continue.json");
+        let request = json!({
+            "request": {
+                "endpoint": self.endpoint,
+                "world": world(),
+                "service_public_key": hex::encode(key(9).verifying_key().to_bytes()),
+                "state_directory": self.root.join("state"),
+                "certificate_hex": hex::encode(self.cert.encode()),
+                "timeout_ms": 10000,
+            },
+            "master_key_file": private("master.key", 7),
+            "session_key_file": private("session.key", 8),
+        });
+        std::fs::write(&path, serde_json::to_vec(&request).unwrap()).unwrap();
+        crate::commands::run(vec![
+            "orthogonal-continue".into(),
+            "--request".into(),
+            path.to_str().unwrap().into(),
+        ])
+    }
+
     fn serve(
         self: Arc<Self>,
         listener: TcpListener,
@@ -339,8 +376,15 @@ fn actual_sdk_persists_before_http_ack_does_not_trim_and_recovery_keeps_original
         assert_eq!(first.is_ok(), !lost, "{first:?}");
         assert_eq!(f.pending().len(), 1);
         f.tick.store(200, Ordering::Release);
-        let recovered = f.sdk(false, false);
-        assert!(recovered.is_ok(), "{recovered:?}");
+        #[cfg(unix)]
+        if lost {
+            let recovered = f.continue_cli();
+            assert!(recovered.is_ok(), "{recovered:?}");
+        } else {
+            assert!(f.sdk(false, false).is_ok());
+        }
+        #[cfg(not(unix))]
+        assert!(f.sdk(false, false).is_ok());
         server.join().unwrap();
         let originals = f.originals.lock().unwrap();
         assert_eq!(originals.len(), 2);
