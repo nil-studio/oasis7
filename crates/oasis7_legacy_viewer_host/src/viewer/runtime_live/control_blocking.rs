@@ -254,7 +254,6 @@ impl ViewerRuntimeLiveServer {
     ) -> WorldSnapshot {
         let mut runtime_snapshot = self.world.snapshot();
         super::snapshot_privacy::omit_private_canonical_chat(&mut runtime_snapshot);
-        let runtime_state = &runtime_snapshot.state;
         let runtime_journal_len = runtime_snapshot.journal_len;
         let next_event_id = runtime_snapshot.last_event_id.saturating_add(1).max(1);
         let next_action_id = runtime_snapshot.next_action_id.max(1);
@@ -271,6 +270,14 @@ impl ViewerRuntimeLiveServer {
         let snapshot_player_id = current_player_id
             .map(str::trim)
             .filter(|player_id| !player_id.is_empty());
+        // A displaced publication may serve public content only. Without a
+        // matching source, preserve the existing compatibility snapshot and
+        // let recovery refuse its acknowledgement.
+        let published_state = self.published_snapshot_state(
+            &mut runtime_snapshot,
+            snapshot_player_id.is_none() && owner_view.is_none(),
+        );
+        let runtime_state = published_state.unwrap_or(&runtime_snapshot.state);
         let canonical_chat = owner_view
             .and_then(|view| view.projection().canonical_agent_chat.as_ref())
             .or_else(|| {
@@ -617,9 +624,7 @@ impl ViewerRuntimeLiveServer {
                 .get(agent_id)
                 .map(String::as_str)
                 == Some(player_id)
-            && self
-                .world
-                .state()
+            && runtime_state
                 .starter_oc_claims
                 .get(agent_id)
                 .is_some_and(|claim| claim.player_id == player_id)

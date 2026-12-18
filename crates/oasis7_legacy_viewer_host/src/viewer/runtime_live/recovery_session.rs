@@ -218,9 +218,44 @@ impl ViewerRuntimeLiveServer {
         continues.then_some(view)
     }
 
+    fn snapshot_publication(&self, allow_displaced: bool) -> Option<&VerifiedWorldView> {
+        self.published_verified_service_view().or_else(|| {
+            if allow_displaced {
+                self.displaced_snapshot_recovery_view()
+            } else {
+                None
+            }
+        })
+    }
+
+    /// Use the published state for the public model and gameplay projection.
+    /// The embedded runtime snapshot still supplies recovery metadata. Normalize
+    /// only the two node bindings hydrated locally by the mirror constructor.
+    pub(super) fn published_snapshot_state(
+        &self,
+        snapshot: &mut RuntimeSnapshot,
+        anonymous: bool,
+    ) -> Option<&crate::runtime::WorldState> {
+        let view = self.snapshot_publication(anonymous)?;
+        let state = &view.projection().state;
+        if state.time != view.logical_tick() || snapshot.state.time != view.logical_tick() {
+            return None;
+        }
+        snapshot
+            .state
+            .node_identity_bindings
+            .clone_from(&state.node_identity_bindings);
+        snapshot
+            .state
+            .node_main_token_account_bindings
+            .clone_from(&state.node_main_token_account_bindings);
+        // A different mirror cannot be used to supply metadata for this cut.
+        (&snapshot.state == state).then_some(state)
+    }
+
     pub(super) fn initial_snapshot_recovery(
         &self,
-        snapshot: Option<&mut WorldSnapshot>,
+        snapshot: Option<&WorldSnapshot>,
     ) -> Result<Option<(RuntimeRecoveryCursor, u64)>, ViewerRuntimeLiveServerError> {
         if !self.config.uses_world_service() {
             return Ok(Some((
@@ -228,37 +263,19 @@ impl ViewerRuntimeLiveServer {
                 self.world.state().time,
             )));
         }
-        let source = self.published_verified_service_view().or_else(|| {
-            if snapshot.is_some() {
-                self.displaced_snapshot_recovery_view()
-            } else {
-                None
-            }
-        });
-        let Some(view) = source else {
+        let Some(view) = self.snapshot_publication(snapshot.is_some()) else {
             return Ok(None);
         };
-        // Bind the entire transmitted state, including non-spatial claims
-        // and governance data. The compatibility RuntimeWorld constructor
-        // hydrates local node bindings that the service projection may omit.
-        // Only the authenticated versions belong in the outbound snapshot.
+        // Check the final wire state independently of model construction.
+        // No normalization here: even mismatched node bindings must fail.
         if let Some(snapshot) = snapshot {
-            if snapshot.time != view.logical_tick() {
-                return Ok(None);
-            }
-            let Some(runtime) = snapshot.runtime_snapshot.as_mut() else {
+            let Some(runtime) = snapshot.runtime_snapshot.as_ref() else {
                 return Ok(None);
             };
-            let expected = &view.projection().state;
-            runtime
-                .state
-                .node_identity_bindings
-                .clone_from(&expected.node_identity_bindings);
-            runtime
-                .state
-                .node_main_token_account_bindings
-                .clone_from(&expected.node_main_token_account_bindings);
-            if &runtime.state != expected {
+            if snapshot.time != view.logical_tick()
+                || runtime.state.time != view.logical_tick()
+                || runtime.state != view.projection().state
+            {
                 return Ok(None);
             }
         }
