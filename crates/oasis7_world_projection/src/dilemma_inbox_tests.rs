@@ -497,3 +497,90 @@ fn card_summary_scopes_outputs_and_grant_spend_to_matching_policy_within_ack_win
         }]
     );
 }
+
+#[test]
+fn grant_risk_cards_ignore_unrelated_grants_not_bound_to_active_intent() {
+    use oasis7_world_state::agent_cell::{AGENT_INTENT_V2_SCHEMA_VERSION, AgentIntentV2};
+
+    let mut state = sample_state_with_owner("agent-1", "player-a");
+    state.time = 200;
+    state.agents.get_mut("agent-1").unwrap().intent = Some(AgentIntentV2 {
+        schema_version: AGENT_INTENT_V2_SCHEMA_VERSION,
+        agent_id: "agent-1".into(),
+        intent_id: "intent-fac-2".into(),
+        kind: "gameplay_directive".into(),
+        summary: "Run factory-2".into(),
+        target_id: Some("factory-2".into()),
+        effect_intent_id: None,
+        intent_tick: Some(150),
+        world_id: Some("w1".into()),
+        reorg_epoch: None,
+        authority_scope: None,
+        status: "accepted".into(),
+        source: "player".into(),
+        logical_time: 150,
+        event_seq: 12,
+        updated_at: 150,
+        receipt_ref: None,
+        reason_code: None,
+        reason_summary: None,
+        replaced_by: None,
+        actor_id: "player-a".into(),
+        request_digest: "dig-1".into(),
+    });
+
+    let unrelated_exhausted = AgentDelegationAuthorizationV1 {
+        grant: AgentDelegationGrantV1 {
+            grant_id: "grant-fac-1".into(),
+            source_id: "starter_claim:agent-1:0".into(),
+            issuer_id: "player-a".into(),
+            owner_id: "player-a".into(),
+            organization_id: None,
+            agent_id: "agent-1".into(),
+            object_id: "factory-1".into(),
+            action_kinds: vec!["ScheduleRecipe".into()],
+            revision: 1,
+            period_id: "p1".into(),
+            valid_from_tick: 0,
+            valid_until_tick: 500,
+            limit_units: 50,
+            resource_kind: "electricity".into(),
+            revoked: false,
+        },
+        cost_units: 0,
+        spent_units: 50,
+        remaining_units: 0,
+    };
+    let bound_exhausted = AgentDelegationAuthorizationV1 {
+        grant: AgentDelegationGrantV1 {
+            grant_id: "grant-fac-2".into(),
+            object_id: "factory-2".into(),
+            ..unrelated_exhausted.grant.clone()
+        },
+        cost_units: 0,
+        spent_units: 50,
+        remaining_units: 0,
+    };
+
+    let auths = vec![unrelated_exhausted, bound_exhausted];
+    let view = build_dilemma_inbox_view(&DilemmaInboxProjectionInputV1 {
+        state: &state,
+        retained_domain_events: &[],
+        journal_evicted_count: 0,
+        earliest_retained_event_seq_override: Some(1),
+        latest_known_event_seq_override: Some(12),
+        authoritative_live_owner_id: None,
+        caller_owner_id: Some("player-a"),
+        controlled_agent_id: Some("agent-1"),
+        last_acknowledged_seq: Some(0),
+        standing_policies: &[],
+        delegation_authorizations: &auths,
+        committed_receipts: &[],
+        receipt_refs: &[],
+    });
+    assert_eq!(view.cards.len(), 1);
+    assert_eq!(
+        view.cards[0].escalation_cause.target_object_id.as_deref(),
+        Some("factory-2")
+    );
+}

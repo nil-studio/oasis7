@@ -761,7 +761,33 @@ pub fn build_dilemma_inbox_view(input: &DilemmaInboxProjectionInputV1<'_>) -> Di
                 && matches!(intent.status.as_str(), "accepted" | "blocked")
         });
     if let Some(intent) = active_intent {
+        let intent_has_receipts = input
+            .committed_receipts
+            .iter()
+            .any(|r| r.intent_id.as_deref() == Some(intent.intent_id.as_str()));
         for auth in &owner_authorizations {
+            let bound_to_intent = if intent_has_receipts {
+                input.committed_receipts.iter().any(|r| {
+                    r.intent_id.as_deref() == Some(intent.intent_id.as_str())
+                        && r.grant_id.as_deref() == Some(auth.grant.grant_id.as_str())
+                })
+            } else {
+                intent
+                    .target_id
+                    .as_deref()
+                    .is_some_and(|target| target == auth.grant.object_id)
+                    && auth.grant.valid_until_tick >= intent.logical_time
+            };
+            let has_funded_active_grant_for_object = owner_authorizations.iter().any(|other| {
+                other.grant.object_id == auth.grant.object_id
+                    && !other.grant.revoked
+                    && input.state.time >= other.grant.valid_from_tick
+                    && input.state.time <= other.grant.valid_until_tick
+                    && other.remaining_units > 0
+            });
+            if !bound_to_intent || has_funded_active_grant_for_object {
+                continue;
+            }
             let expired = input.state.time > auth.grant.valid_until_tick;
             let exhausted = auth.remaining_units == 0;
             if !auth.grant.revoked && (expired || exhausted) {
