@@ -65,8 +65,6 @@ def _postgres_prerequisite_paths(repo_root: Path, data: dict) -> set[tuple[str, 
     if 'postgres_test_contract' not in data:
         return set()
     planner_candidate = Path(__file__).with_name('plan-rust-required-scope.py')
-    if not planner_candidate.is_file():
-        return set()
     try:
         planner = _load_planner_module(planner_candidate)
         contract = planner.postgres_test_contract(data)
@@ -258,6 +256,73 @@ def find_unregistered_tracked_paths(
 
 
 def _load_planner_module(planner_path: Path):
+    if not planner_path.is_file():
+        import posixpath
+        inp_spec = importlib.util.spec_from_file_location("_ci_local_input_scan", Path(__file__).with_name("ci-local-input.py"))
+        assert inp_spec is not None and inp_spec.loader is not None
+        inp_mod = importlib.util.module_from_spec(inp_spec)
+        inp_spec.loader.exec_module(inp_mod)
+        class _NativeScannerShim:
+            TestPolicyError = ValueError
+            tokenize_rust_source = staticmethod((lambda s: inp_mod._BuiltinRustScanner.rust_source_inputs(s, return_tokens=True)))
+            rust_source_inputs = staticmethod(inp_mod._BuiltinRustScanner.rust_source_inputs)
+            @staticmethod
+            def changed_test_policy(*_args, **_kwargs):
+                return set(), False, set()
+            @staticmethod
+            def _load_sibling_ci_engine():
+                return None
+            @staticmethod
+            def postgres_test_contract(config):
+                contract = config.get('postgres_test_contract')
+                if contract is None:
+                    return None
+                keys = {'version', 'group', 'runner', 'server_version_num', 'module', 'source', 'target', 'case'}
+                if not isinstance(contract, dict) or set(contract) not in (keys, keys | {'handoff'}):
+                    raise ValueError('invalid PostgreSQL test contract')
+                target = contract['target']
+                if (type(contract['version']) is not int or contract['version'] != 1
+                        or contract['group'] != 'distfs' or contract['group'] not in config['groups']
+                        or contract['runner'] != 'scripts/ci-postgres.py'
+                        or type(contract['server_version_num']) is not int
+                        or not 170000 <= contract['server_version_num'] < 180000
+                        or not isinstance(target, dict)
+                        or set(target) != {'package', 'target_kind', 'target_name', 'default_features', 'features'}
+                        or target['target_kind'] != 'lib' or target['default_features'] is not True
+                        or target['features'] != []
+                        or any(not isinstance(target[key], str)
+                               or not re.fullmatch(r'[A-Za-z_][A-Za-z_0-9-]*', target[key])
+                               for key in ('package', 'target_name'))
+                        or 'distfs' not in config['package_groups'].get(target['package'], ())
+                        or not isinstance(contract['case'], str)
+                        or not re.fullmatch(r'[A-Za-z_][A-Za-z_0-9]*(?:::[A-Za-z_][A-Za-z_0-9]*)+', contract['case'])):
+                    raise ValueError('invalid PostgreSQL runner target or case')
+                for key in ('module', 'source'):
+                    p = contract[key]
+                    if (not isinstance(p, str) or not p.endswith('.rs') or p.startswith('/')
+                            or posixpath.normpath(p) != p or '..' in p.split('/')
+                            or any(char in p for char in '\\*?[]\x00')):
+                        raise ValueError('invalid PostgreSQL source proof path')
+                handoff = contract.get('handoff')
+                if handoff is not None:
+                    if (not isinstance(handoff, dict) or set(handoff) != {'package', 'target_name', 'module', 'source'}
+                            or any(not isinstance(handoff[key], str)
+                                   or not re.fullmatch(r'[A-Za-z_][A-Za-z_0-9-]*', handoff[key])
+                                   for key in ('package', 'target_name'))
+                            or handoff['package'] == target['package']):
+                        raise ValueError('invalid PostgreSQL handoff contract')
+                    for key in ('module', 'source'):
+                        p = handoff[key]
+                        if (not isinstance(p, str) or not p.endswith('.rs') or p.startswith('/')
+                                or posixpath.normpath(p) != p or '..' in p.split('/')
+                                or any(char in p for char in '\\*?[]\x00')):
+                            raise ValueError('invalid PostgreSQL handoff source proof path')
+                    if (handoff['source'] != handoff['module'][:-3] + '/tests.rs'
+                            or handoff['module'] == contract['module']
+                            or handoff['source'] == contract['source']):
+                        raise ValueError('invalid PostgreSQL handoff source proof path')
+                return contract
+        return _NativeScannerShim
     spec = importlib.util.spec_from_file_location("_ci_scope_planner_canary", planner_path)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"unable to load planner module from {planner_path}")

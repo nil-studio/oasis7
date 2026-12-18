@@ -977,9 +977,9 @@ print({m0!r})
                 cond, dict(vals, **{'needs.fast-preflight.result': 'skipped'}), ('success', 'skipped'),
             ), f'{host_job} consolidated trigger must run when fast-preflight is skipped')
 
-        spec = importlib.util.spec_from_file_location('ci_required_result', ROOT / 'scripts/ci-required-result.py')
-        required_result = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(required_result)
+        sys.path.insert(0, str(ROOT / 'scripts/governance'))
+        from ci_gate.full_result_policy import load_native_legacy_shim
+        required_result = load_native_legacy_shim('ci-required-result')
         plan = {'scope': 'targeted', 'contract_job_consolidation_version': 5, 'groups': ['baseline']}
         group_jobs = required_result.configured_group_jobs(CONFIG, plan)
         retired_jobs = required_result.retired_group_jobs(CONFIG, plan)
@@ -994,9 +994,9 @@ print({m0!r})
             for rj in retired_jobs:
                 needs[rj] = {'result': 'skipped'}
             with self.subTest(skipped_group=selected_group), self.assertRaisesRegex(
-                ValueError, rf'{selected_group}: unexpected result \'skipped\'',
+                ValueError, rf'{selected_group}: unexpected result (?:\'skipped\'|Some\("skipped"\))',
             ):
-                required_result.validate(plan_with_group, needs, group_jobs, retired_jobs=retired_jobs)
+                required_result.validate(plan_with_group, needs, group_jobs, retired_jobs=retired_jobs, config_doc=CONFIG)
 
         inline_job = JOBS['oasis7-required']
         self.assertIn('needs: [select, fast-preflight, oasis7-test-build-candidate, oasis7-test-build-trusted]', inline_job)

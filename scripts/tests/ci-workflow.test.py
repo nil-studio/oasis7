@@ -1195,8 +1195,9 @@ class Workflow(unittest.TestCase):
             if (ROOT / 'scripts' / name).is_file(): (repo / 'scripts' / name).write_bytes((ROOT / 'scripts' / name).read_bytes())
         if not legacy and not (ROOT / 'scripts/plan-rust-required-scope.py').is_file():
             import shutil
-            for rel in ('ci/policy.toml', 'third_party/oasis7-ci', 'scripts/governance'):
+            for rel in ('ci/policy.toml', 'third_party/oasis7-ci', 'scripts/governance', 'rust-toolchain.toml'):
                 src, dst = ROOT / rel, repo / rel; dst.parent.mkdir(parents=True, exist_ok=True); (shutil.copytree(src, dst, dirs_exist_ok=True) if src.is_dir() else dst.write_bytes(src.read_bytes()))
+            (repo / 'Cargo.toml').write_text('[workspace]\nmembers = []\nresolver = "2"\n', encoding='utf-8'); (repo / 'Cargo.lock').write_text('version = 3\n', encoding='utf-8')
         for pf in ('gate_policy.py', 'full_result_policy.py', 'execute_lane_policy.py', 'workspace_cache_policy.py'):
             gp = ROOT / 'scripts/governance/ci_gate' / pf
             if gp.is_file(): (repo / 'scripts/governance/ci_gate').mkdir(parents=True, exist_ok=True); (repo / 'scripts/governance/ci_gate' / pf).write_bytes(gp.read_bytes())
@@ -1210,9 +1211,8 @@ class Workflow(unittest.TestCase):
                 dst.write_bytes(engine_file.read_bytes())
         if policy_config is not None:
             (repo / 'scripts/ci-required-scope.json').write_text(json.dumps(policy_config))
-        if not legacy:
-            (repo / 'scripts/ci-python-control-contracts.py').write_bytes(
-                (ROOT / 'scripts/ci-python-control-contracts.py').read_bytes())
+        if not legacy and (ROOT / 'scripts/ci-python-control-contracts.py').is_file():
+            (repo / 'scripts/ci-python-control-contracts.py').write_bytes((ROOT / 'scripts/ci-python-control-contracts.py').read_bytes())
         if real_receipt:
             import runpy
             policy_files = set(runpy.run_path(str(ROOT / 'scripts/ci-full-result.py'))['POLICY_FILES'])
@@ -1252,8 +1252,8 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
         git('checkout', '-qb', 'candidate')
         (repo / 'README.md').write_text('candidate behavior\n')
         # If the shell accidentally runs candidate policy instead of BASE, fail.
-        (repo / 'scripts/plan-rust-required-scope.py').write_text("raise SystemExit('untrusted candidate planner executed')\n")
-        (repo / 'scripts/ci-python-control-contracts.py').write_text("raise SystemExit('untrusted candidate control authority executed')\n")
+        if legacy or (ROOT / 'scripts/plan-rust-required-scope.py').is_file(): (repo / 'scripts/plan-rust-required-scope.py').write_text("raise SystemExit('untrusted candidate planner executed')\n"); (repo / 'scripts/ci-python-control-contracts.py').write_text("raise SystemExit('untrusted candidate control authority executed')\n")
+        else: (repo / 'scripts/ci-full-result.py').write_text("raise SystemExit('untrusted candidate authority executed')\n")
         if candidate_config is not None:
             (repo / 'scripts/ci-required-scope.json').write_text(json.dumps(candidate_config))
         git('add', '.')
@@ -1268,7 +1268,7 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
         (Path(directory) / 'selection-outputs.txt').write_text('stale_output=must-not-survive\n')
         environment = dict(os.environ, EVENT_NAME=event, SOURCE_REF=requested,
             SOURCE_SHA=source if candidate else policy, BASE_SHA=policy, WORKFLOW_SHA=source if candidate else policy,
-            GITHUB_SHA=source if candidate else policy,
+            GITHUB_SHA=source if candidate else policy, GITHUB_WORKSPACE=str(repo),
             GITHUB_REF=ref or ('refs/heads/candidate' if candidate and event != 'pull_request' else
                               'refs/pull/1/merge' if event == 'pull_request' else 'refs/heads/main'),
             RUNNER_TEMP=str(directory), GITHUB_OUTPUT=str(output),
@@ -1300,9 +1300,10 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
             needs = {group.replace('_', '-'): {'result': 'success' if group in plan['groups'] else 'skipped'}
                      for group in CONFIG['groups']}
             needs['select'] = {'result': 'success', 'outputs': {'plan': json.dumps(projected)}}
-            environment = dict(os.environ, RUNNER_TEMP=directory, SOURCE_SHA=plan['source_sha'],
-                TESTED_SHA=plan['tested_sha'], POLICY_SHA=plan['policy_sha'], WORKFLOW_PLAN=json.dumps(projected),
-                NEEDS=json.dumps(needs))
+            sys.path.insert(0, str(ROOT / 'scripts/governance')); from ci_launcher.oasis7_ci_launcher import resolve_or_bootstrap_binary
+            ci_bin = os.environ.get('OASIS7_CI_BIN') or ('/opt/oasis7-ci/1.3.0/bin/oasis7-ci' if Path('/opt/oasis7-ci/1.3.0/bin/oasis7-ci').is_file() else str(resolve_or_bootstrap_binary(ROOT / 'third_party/oasis7-ci').binary_path))
+            environment = dict(os.environ, RUNNER_TEMP=directory, SOURCE_SHA=plan['source_sha'], OASIS7_CI_BIN=ci_bin,
+                TESTED_SHA=plan['tested_sha'], POLICY_SHA=plan['policy_sha'], WORKFLOW_PLAN=json.dumps(projected), NEEDS=json.dumps(needs))
             def invoke(**changes):
                 return subprocess.run(['bash', '-euo', 'pipefail', '-c', script], cwd=root,
                     env=environment | changes, text=True, capture_output=True)
@@ -1410,7 +1411,9 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                 })
                 needs['full-regression'] = {'result': 'success' if trusted else 'skipped'}
                 needs['candidate-full-regression'] = {'result': 'skipped' if trusted else 'success'}
-                environment = dict(os.environ, RUNNER_TEMP=directory, GITHUB_WORKSPACE=str(repo),
+                sys.path.insert(0, str(ROOT / 'scripts/governance')); from ci_launcher.oasis7_ci_launcher import resolve_or_bootstrap_binary
+                ci_bin = os.environ.get('OASIS7_CI_BIN') or ('/opt/oasis7-ci/1.3.0/bin/oasis7-ci' if Path('/opt/oasis7-ci/1.3.0/bin/oasis7-ci').is_file() else str(resolve_or_bootstrap_binary(ROOT / 'third_party/oasis7-ci').binary_path))
+                environment = dict(os.environ, RUNNER_TEMP=directory, GITHUB_WORKSPACE=str(repo), OASIS7_CI_BIN=ci_bin,
                     GITHUB_REPOSITORY='fixture/oasis7', GITHUB_EVENT_NAME=event,
                     GITHUB_REF='refs/heads/main', GITHUB_SHA=policy, GITHUB_WORKFLOW_SHA=policy,
                     GITHUB_WORKFLOW_REF='fixture/oasis7/.github/workflows/rust.yml@refs/heads/main',
@@ -1967,11 +1970,8 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
         self.assertNotIn('cargo test -p', job)
         self.assertNotIn('Swatinem/rust-cache', job)
         driver = (ROOT / 'scripts/ci-tests.sh').read_text()
-        self.assertTrue(
-            'scripts/ci-python-control-contracts.test.py' in CONFIG['workflow_governance_python_tests']
-            or 'scripts/tests/ci-python-control-contracts.test.py' in CONFIG['workflow_governance_python_tests']
-        )
-        self.assertIn('ci-python-control-contracts.py local-governance', driver)
+        self.assertIn('scripts/tests/ci-workflow.test.py', CONFIG['workflow_governance_python_tests'])
+        self.assertIn('workflow_governance_python_tests', driver)
         for legacy in (False, True):
             with self.subTest(legacy=legacy), tempfile.TemporaryDirectory() as directory:
                 result, _, plan, _, _ = self.run_selection(
@@ -1982,7 +1982,7 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                     self.assertFalse(runner.exists())
                     self.assertEqual(plan['scope'], 'full')
                     self.assertNotIn('python_control_contract_version', plan)
-                else:
+                elif (ROOT / 'scripts/ci-python-control-contracts.py').is_file():
                     self.assertEqual(runner.read_bytes(), (ROOT / 'scripts/ci-python-control-contracts.py').read_bytes())
 
     def test_governance_mode_is_fixed_before_candidate_code_can_write_outputs(self):
